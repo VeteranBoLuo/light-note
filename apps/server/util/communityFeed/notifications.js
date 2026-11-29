@@ -4,13 +4,31 @@ import { communityGrowthMetrics } from './growthMetrics.js';
 import { persistAchievementUnlocksForMetrics } from '../growthAchievementState.js';
 import { createNotification } from '../notification.js';
 import { queueNotificationChange } from '../notificationRealtimeEvents.js';
-import { first, feature, parseJson, pairAllowed, authorVisibleSql } from './core.js';
+import { first, feature, parseJson, pairAllowed, authorVisibleSql, unblockedSql } from './core.js';
 import { REVIEW_SYSTEM_ACTOR } from './reviewPolicy.js';
+
+const AUTO_APPROVED_SOURCE = 'community_feed_auto_approved';
+
+function approvedPostVisibleSql(alias, viewer) {
+  return `${alias}.status='published' AND ${alias}.published_revision_id IS NOT NULL
+    AND ${authorVisibleSql(alias)} AND ${unblockedSql(alias, viewer)}`;
+}
 
 // No body snippets: unavailable sources must not leak through historical notifications.
 export function feedNotificationVisibleSql(ready) {
   if (!ready) return "type <> 'community_feed'";
-  return `(type<>'community_feed' OR (source_type='community_feed_review' AND EXISTS(SELECT 1 FROM user reviewer WHERE reviewer.id=notification.user_id AND reviewer.role='root' AND reviewer.del_flag='0') AND EXISTS(SELECT 1 FROM community_posts pending WHERE CONVERT(pending.public_id USING utf8mb4) COLLATE utf8mb4_bin=notification.source_id AND pending.pending_revision_id=CAST(JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.revisionId')) AS UNSIGNED))) OR (source_type='community_feed_result' AND EXISTS (SELECT 1 FROM community_moderation_actions result_action WHERE result_action.public_id=notification.source_id AND result_action.subject_id=notification.user_id)) OR (source_type IN ('community_feed_comment','community_feed_post','community_feed_post_like','community_feed_comment_like') AND EXISTS (
+  return `(type<>'community_feed' OR (
+    source_type IN ('community_feed_review','${AUTO_APPROVED_SOURCE}')
+    AND EXISTS (SELECT 1 FROM user reviewer WHERE reviewer.id=notification.user_id AND reviewer.role='root' AND reviewer.del_flag='0')
+    AND EXISTS (
+      SELECT 1 FROM community_posts reviewed
+      WHERE reviewed.public_id=CONVERT(notification.source_id USING ascii) COLLATE ascii_bin
+      AND (
+        (source_type='community_feed_review' AND reviewed.pending_revision_id=CAST(JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.revisionId')) AS UNSIGNED))
+        OR (source_type='${AUTO_APPROVED_SOURCE}' AND ${approvedPostVisibleSql('reviewed', 'notification.user_id')})
+      )
+    )
+  ) OR (source_type='community_feed_result' AND EXISTS (SELECT 1 FROM community_moderation_actions result_action WHERE result_action.public_id=notification.source_id AND result_action.subject_id=notification.user_id)) OR (source_type IN ('community_feed_comment','community_feed_post','community_feed_post_like','community_feed_comment_like') AND EXISTS (
     SELECT 1 FROM community_posts fp WHERE CONVERT(fp.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.postId')) AND fp.status='published' AND ${authorVisibleSql('fp')}
     AND NOT EXISTS (SELECT 1 FROM community_chat_blocks fb WHERE (fb.user_id=notification.user_id AND fb.blocked_user_id=fp.author_id) OR (fb.blocked_user_id=notification.user_id AND fb.user_id=fp.author_id))
     AND EXISTS (SELECT 1 FROM community_chat_user_identities actor JOIN user au ON au.id=actor.user_id AND au.del_flag='0' AND au.role<>'visitor' WHERE NOT EXISTS(SELECT 1 FROM community_chat_members am WHERE am.user_id=actor.user_id AND am.status='banned') AND CONVERT(actor.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.actorId')) AND NOT EXISTS (SELECT 1 FROM community_chat_blocks ab WHERE (ab.user_id=notification.user_id AND ab.blocked_user_id=actor.user_id) OR (ab.blocked_user_id=notification.user_id AND ab.user_id=actor.user_id)))
@@ -20,6 +38,13 @@ export function feedNotificationVisibleSql(ready) {
 export function feedNotificationContentSql(ready) {
   if (!ready) return 'content';
   return `CASE
+    WHEN source_type='${AUTO_APPROVED_SOURCE}' THEN (
+      SELECT CONCAT_WS(' · ', COALESCE(NULLIF(u.alias,''),'成员'), NULLIF(r.title,''))
+      FROM community_posts p
+      JOIN community_post_revisions r ON r.id=p.published_revision_id
+      JOIN user u ON u.id=p.author_id
+      WHERE p.public_id=CONVERT(notification.source_id USING ascii) COLLATE ascii_bin
+    )
     WHEN source_type='community_feed_post_like' THEN (SELECT r.title FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id WHERE CONVERT(p.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.postId')) LIMIT 1)
     WHEN source_type='community_feed_comment_like' THEN (SELECT LEFT(c.body,160) FROM community_comments c WHERE CONVERT(c.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.commentId')) LIMIT 1)
     ELSE content END`;
@@ -83,11 +108,12 @@ async function deliver(db, event, userId) {
       [userId, event.post_id],
     );
     const review = event.kind === 'review';
+    const autoApproved = event.kind === 'auto_approved';
     const like = event.kind === 'like';
-    let kind = like
+    const kind = like
       ? 'like'
-      : review
-        ? 'review'
+      : review || autoApproved
+        ? event.kind
         : action
           ? 'result'
           : direct?.author_id === userId
@@ -123,6 +149,17 @@ async function deliver(db, event, userId) {
         recipient.role === 'root' &&
         Number(post.pending_revision_id) === Number(event.revision_id) &&
         revision?.status === 'pending_review';
+    else if (autoApproved)
+      allowed =
+        allowed &&
+        recipient.role === 'root' &&
+        Boolean(
+          await first(c, `SELECT p.id FROM community_posts p WHERE p.id=? AND ${approvedPostVisibleSql('p')}`, [
+            post.id,
+            userId,
+            userId,
+          ]),
+        );
     else if (action) allowed = allowed && action.subject_id === userId;
     else {
       allowed =
@@ -175,7 +212,22 @@ async function deliver(db, event, userId) {
         allowed = false;
     }
     let notificationId = allowed ? randomUUID() : null;
-    if (allowed) {
+    if (allowed && autoApproved) {
+      await createNotification(
+        userId,
+        {
+          id: notificationId,
+          type: 'community_feed',
+          title: '新帖已自动审核通过',
+          link: `/community/posts/${post.public_id}`,
+          sourceType: AUTO_APPROVED_SOURCE,
+          sourceId: post.public_id,
+          meta: { kind, postId: post.public_id },
+          inAppOnly: true,
+        },
+        c,
+      );
+    } else if (allowed) {
       const actor = await first(c, 'SELECT public_id FROM community_chat_user_identities WHERE user_id=?', [
         event.actor_id,
       ]);
@@ -290,6 +342,7 @@ export async function consumeCommunityEvent({ db = pool, env = process.env } = {
       return true;
     }
     // Bounded recipient walk. Subscription/mention membership is checked when dispatching, not inferred from cached counts.
+    const rootReview = row.kind === 'review' || row.kind === 'auto_approved';
     const candidates = [];
     if (row.action_id) {
       const action = await first(db, 'SELECT subject_id FROM community_moderation_actions WHERE id=?', [row.action_id]);
@@ -299,7 +352,7 @@ export async function consumeCommunityEvent({ db = pool, env = process.env } = {
         ? await first(db, 'SELECT author_id FROM community_comments WHERE id=?', [row.comment_id])
         : await first(db, 'SELECT author_id FROM community_posts WHERE id=?', [row.post_id]);
       if (target) candidates.push(target.author_id);
-    } else if (row.kind !== 'review') {
+    } else if (!rootReview) {
       const source = row.comment_id
         ? await first(db, 'SELECT author_id,mentions,reply_to_comment_id FROM community_comments WHERE id=?', [
             row.comment_id,
@@ -325,7 +378,7 @@ export async function consumeCommunityEvent({ db = pool, env = process.env } = {
       }
     }
     const branches = candidates.map(() => 'SELECT CAST(? AS CHAR CHARACTER SET utf8) COLLATE utf8_general_ci AS id');
-    if (row.kind === 'review') branches.push("SELECT id FROM user WHERE role='root' AND del_flag='0'");
+    if (rootReview) branches.push("SELECT id FROM user WHERE role='root' AND del_flag='0'");
     if (row.comment_id && row.kind !== 'like')
       branches.push("SELECT user_id AS id FROM community_post_user_states WHERE post_id=? AND subscription='enabled'");
     const [users] = branches.length

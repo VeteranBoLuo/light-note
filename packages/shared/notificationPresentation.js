@@ -62,6 +62,7 @@ export const notificationMessages = {
     },
     communityTitles: {
       review: "有新帖子待审核",
+      auto_approved: "新帖已自动审核通过",
       reply: "有人回复了你",
       mention: "有人在帖子中提及你",
       comment: "你的帖子收到新评论",
@@ -132,6 +133,7 @@ export const notificationMessages = {
     },
     communityTitles: {
       review: "New post awaiting review",
+      auto_approved: "New post automatically approved",
       reply: "Someone replied to you",
       mention: "Someone mentioned you in a post",
       comment: "New comment on your post",

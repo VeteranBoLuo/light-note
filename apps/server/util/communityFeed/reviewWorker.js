@@ -154,6 +154,14 @@ async function finishReview(db, job, { postSnapshot, result, reason = 'ai_unavai
         reason: 'ai_pass',
         revision: post.row_revision,
       });
+      if (post.published_at === null) {
+        await outbox(c, {
+          key: `auto-approved:${post.public_id}`,
+          kind: 'auto_approved',
+          actorId: post.author_id,
+          postId: post.id,
+        });
+      }
       status = 'passed';
       reason = 'ai_pass';
     } else if (current) {

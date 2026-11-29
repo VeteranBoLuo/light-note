@@ -148,6 +148,7 @@ describe("shared notification presentation", () => {
 it("distinguishes existing review, result and conversation notifications", () => {
   for (const [kind, title] of Object.entries({
     review: "有新帖子待审核",
+    auto_approved: "新帖已自动审核通过",
     reply: "有人回复了你",
     mention: "有人在帖子中提及你",
     comment: "你的帖子收到新评论",

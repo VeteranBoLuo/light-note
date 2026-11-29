@@ -69,6 +69,14 @@ async function reviewNotifications(user) {
   );
   return rows.map(withFeedNotificationPostReview);
 }
+async function automaticApprovalNotices() {
+  const [rows] = await db.query(
+    `SELECT id, user_id, title, ${feedNotificationContentSql(true)} AS content, link, meta,
+       browser_push_pending, browser_push_created_at
+     FROM notification WHERE source_type='community_feed_auto_approved' AND ${feedNotificationVisibleSql(true)}`,
+  );
+  return rows;
+}
 async function published(user = A) {
   const p = await run(submitPost, user, postInput());
   if (user.role !== 'root')
@@ -173,7 +181,8 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
       await db.query('INSERT INTO ai_provider_spans VALUES (?,?,?)', [randomUUID(), executionId, 'reported']);
     }),
   });
-  it('automatically publishes pure text once with platform budget, audit and result notification', async () => {
+  it('automatically publishes pure text and sends the author result and one Root inbox notice', async () => {
+    await db.query("INSERT INTO user (id,role,preferences) VALUES ('quiet-root','root',JSON_OBJECT('notificationsInApp',FALSE))");
     const submitted = await reviewSubmit();
     expect((await db.query("SELECT * FROM community_outbox WHERE kind='review'"))[0]).toHaveLength(0);
     const dependencies = reviewDependencies();
@@ -197,9 +206,47 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     ]);
     expect(await reviewNotifications(A)).toEqual([notice]);
     expect(await reviewNotifications(B)).toEqual([]);
+    const rootNotices = await automaticApprovalNotices();
+    expect(rootNotices).toMatchObject([
+      {
+        user_id: ROOT.id,
+        title: '新帖已自动审核通过',
+        content: `测试成员a · ${postInput().title}`,
+        link: `/community/posts/${submitted.publicId}`,
+        meta: { kind: 'auto_approved', postId: submitted.publicId },
+        browser_push_pending: 0,
+        browser_push_created_at: null,
+      },
+    ]);
+    await db.query("UPDATE community_outbox SET status='pending',recipient_cursor='' WHERE kind='auto_approved'");
+    while (await consumeCommunityEvent({ db, env })) {}
+    expect(await automaticApprovalNotices()).toEqual(rootNotices);
     expect(
       Number((await db.query('SELECT consumed_tokens FROM community_review_daily_budget'))[0][0].consumed_tokens),
     ).toBe(1000);
+  });
+  it.each(['edit', 'republish'])('skips the Root notice on an automatic %s after manual publication', async (mode) => {
+    const post = await published();
+    const target = mode === 'republish'
+      ? await run(withdrawPost, A, input({ postId: post.publicId, expectedRevision: post.revision }))
+      : post;
+    await reviewSubmit({ postId: post.publicId, expectedRevision: target.revision, title: '已公开帖子的修订' });
+    await consumePostReview(reviewDependencies());
+    while (await consumeCommunityEvent({ db, env })) {}
+    expect((await postDetail({ user: ROOT, id: post.publicId, env, db })).title).toBe('已公开帖子的修订');
+    expect(await automaticApprovalNotices()).toEqual([]);
+  });
+  it('hides the automatic approval notice after a role change or withdrawal', async () => {
+    const submitted = await reviewSubmit({ kind: 'thought', title: '' });
+    await consumePostReview(reviewDependencies());
+    while (await consumeCommunityEvent({ db, env })) {}
+    expect(await automaticApprovalNotices()).toMatchObject([{ content: '测试成员a' }]);
+    await db.query("UPDATE user SET role='user' WHERE id=?", [ROOT.id]);
+    expect(await automaticApprovalNotices()).toEqual([]);
+    await db.query("UPDATE user SET role='root' WHERE id=?", [ROOT.id]);
+    const post = await postDetail({ user: A, id: submitted.publicId, env, db });
+    await run(withdrawPost, A, input({ postId: post.publicId, expectedRevision: post.revision }));
+    expect(await automaticApprovalNotices()).toEqual([]);
   });
   it.each(['hold', 'failure', 'disabled', 'budget', 'expired'])(
     'falls back to manual review on %s without publishing',

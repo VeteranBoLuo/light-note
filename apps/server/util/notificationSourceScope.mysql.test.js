@@ -96,6 +96,8 @@ describe.skipIf(!socketPath)('notification source recipient SQL', () => {
     expect(await recipients('feed_comment', ['comment'])).toEqual(['bob']);
     await add('alice', 'community_feed_result', 'approved-action', { postId: 'approved-post' });
     expect(await recipients('feed_post', ['approved-post'])).toEqual(['alice']);
+    await add('bob', 'community_feed_auto_approved', 'automatically-approved-post');
+    expect(await recipients('feed_post', ['automatically-approved-post'])).toEqual(['bob']);
     await add('alice', 'public_resource_review', 'publication:1', { publicationId: 'publication' });
     await add('bob', 'public_resource_result', 'action', { publicationId: 'publication' });
     expect(await recipients('publication', ['publication'])).toEqual(['alice', 'bob']);

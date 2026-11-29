@@ -175,8 +175,8 @@ export async function operationReceipt({ user, requestId, env = process.env, db 
 export function authorVisibleSql(alias) {
   return `EXISTS (SELECT 1 FROM user active_author WHERE active_author.id=${alias}.author_id AND active_author.del_flag='0' AND active_author.role<>'visitor') AND NOT EXISTS (SELECT 1 FROM community_chat_members banned_author WHERE banned_author.user_id=${alias}.author_id AND banned_author.status='banned')`;
 }
-export function unblockedSql(alias) {
-  return `NOT EXISTS (SELECT 1 FROM community_chat_blocks blocked WHERE (blocked.user_id=? AND blocked.blocked_user_id=${alias}.author_id) OR (blocked.blocked_user_id=? AND blocked.user_id=${alias}.author_id))`;
+export function unblockedSql(alias, viewer = '?') {
+  return `NOT EXISTS (SELECT 1 FROM community_chat_blocks blocked WHERE (blocked.user_id=${viewer} AND blocked.blocked_user_id=${alias}.author_id) OR (blocked.blocked_user_id=${viewer} AND blocked.user_id=${alias}.author_id))`;
 }
 export async function loadPost(db, id, user, { owner = false, moderator = false, lock = false } = {}) {
   publicId(id);
