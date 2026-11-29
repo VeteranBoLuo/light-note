@@ -442,6 +442,7 @@ export async function prepareFileSharePreview(req, res) {
         ownerUserId: row.file_owner_id,
         fileId: row.file_id,
         retry: req.body?.retry === true,
+        ...(req.body?.workbook === true && { workbook: true }),
       }),
       issueFilePreviewShareTicket({
         shareId: row.id,
@@ -450,12 +451,9 @@ export async function prepareFileSharePreview(req, res) {
       }),
     ]);
     const sourceObjectKey = row.obs_key || buildObjectKey(row.file_owner_id, row.file_name);
-    const { url: sourceDownloadUrl, expiresIn: sourceUrlExpiresIn } = state.previewType === 'image' && state.sourceDownloadUrl
+    const { url: sourceDownloadUrl, expiresIn: sourceUrlExpiresIn } = state.sourceDownloadUrl
       ? { url: state.sourceDownloadUrl, expiresIn: state.sourceUrlExpiresIn }
-      : createDownloadSignedUrl({
-      objectKey: sourceObjectKey,
-      expires: 600,
-    });
+      : createDownloadSignedUrl({ objectKey: sourceObjectKey, expires: 600 });
     return res.send(
       resultData({
         ...state,
@@ -474,7 +472,11 @@ export async function resolveFileSharePreview(req, res) {
   const row = await authorizePreviewTicket(req, res);
   if (!row) return;
   try {
-    const state = await resolveFilePreview({ ownerUserId: row.file_owner_id, fileId: row.file_id });
+    const state = await resolveFilePreview({
+      ownerUserId: row.file_owner_id,
+      fileId: row.file_id,
+      ...(req.body?.workbook === true && { workbook: true }),
+    });
     return res.send(resultData(state));
   } catch (error) {
     return sendPreviewError(req, res, error, 'share-resolve');

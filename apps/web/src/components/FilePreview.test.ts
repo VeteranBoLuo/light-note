@@ -109,8 +109,9 @@ vi.mock('@vue-office/docx/lib/v3/vue-office-docx.mjs', () => ({
 vi.mock('@vue-office/excel/lib/v3/vue-office-excel.mjs', () => ({
   __esModule: true,
   default: {
+    props: ['src'],
     emits: ['error'],
-    template: `<div class="office-retry-fixture"><button class="office-fail" @click="$emit('error', new Error('invalid office file'))" /></div>`,
+    template: `<div class="office-retry-fixture" :data-src="src"><button class="office-fail" @click="$emit('error', new Error('invalid office file'))" /></div>`,
   },
 }));
 vi.mock('@vue-office/pptx/lib/v3/vue-office-pptx.mjs', () => ({
@@ -707,25 +708,40 @@ describe('FilePreview derived previews', () => {
     expect(document.body.querySelector('.preview-error')).toBeNull();
   });
 
-  it('prepares a legacy Office document and reuses the local PDF renderer', async () => {
-    filePreviewApiMocks.resolveOwnedFilePreview.mockResolvedValue({
-      fileId: 'legacy-1',
+  it.each([
+    {
+      fileName: 'legacy.doc',
+      fileType: 'application/msword',
       strategy: 'converted_pdf',
       previewType: 'converted-pdf',
       formatId: 'legacy-word',
-      status: 'missing',
+      selector: '.pdf-preview-stub',
+      artifact: 'derived.pdf',
+    },
+    {
+      fileName: 'legacy.xls',
+      fileType: 'application/vnd.ms-excel',
+      strategy: 'converted_xlsx',
+      previewType: 'converted-xlsx',
+      formatId: 'legacy-excel',
+      selector: '.office-retry-fixture',
+      artifact: 'derived.xlsx',
+    },
+  ])('opens $fileName in the viewer for its derived format', async (fixture) => {
+    const state = {
+      fileId: 'legacy-1',
+      strategy: fixture.strategy,
+      previewType: fixture.previewType,
+      formatId: fixture.formatId,
       errorCode: '',
       pollAfterMs: 0,
-    });
+    };
+    const previewUrl = `https://files.example/${fixture.artifact}?signature=test`;
+    filePreviewApiMocks.resolveOwnedFilePreview.mockResolvedValue({ ...state, status: 'missing' });
     filePreviewApiMocks.prepareOwnedFilePreview.mockResolvedValue({
-      fileId: 'legacy-1',
-      strategy: 'converted_pdf',
-      previewType: 'converted-pdf',
-      formatId: 'legacy-word',
+      ...state,
       status: 'ready',
-      errorCode: '',
-      pollAfterMs: 0,
-      previewUrl: 'https://files.example/derived.pdf?signature=test',
+      previewUrl,
     });
     const host = document.createElement('div');
     document.body.append(host);
@@ -736,10 +752,9 @@ describe('FilePreview derived previews', () => {
             visible: true,
             fileInfo: {
               id: 'legacy-1',
-              fileName: 'legacy.doc',
-              fileType: 'application/msword',
-              fileUrl: 'https://files.example/legacy.doc?signature=test',
-              category: 'word',
+              fileName: fixture.fileName,
+              fileType: fixture.fileType,
+              fileUrl: `https://files.example/${fixture.fileName}?signature=test`,
             },
           });
       },
@@ -751,9 +766,7 @@ describe('FilePreview derived previews', () => {
     };
 
     await vi.waitFor(() =>
-      expect(document.body.querySelector<HTMLElement>('.pdf-preview-stub')?.dataset.src).toBe(
-        'https://files.example/derived.pdf?signature=test',
-      ),
+      expect(document.body.querySelector<HTMLElement>(fixture.selector)?.dataset.src).toBe(previewUrl),
     );
     expect(filePreviewApiMocks.prepareOwnedFilePreview).toHaveBeenCalledWith('legacy-1', false);
   });

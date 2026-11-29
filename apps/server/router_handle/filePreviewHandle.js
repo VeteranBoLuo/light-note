@@ -52,6 +52,7 @@ export async function resolveOwnedFilePreview(req, res) {
       ownerUserId: req.user.id,
       fileId: fileIdFromRequest(req),
       touch: !req.adminContext,
+      ...(req.body?.workbook === true && { workbook: true }),
     });
     if (req.adminContext?.mode === 'readonly' && data.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY) {
       return res.send(resultData({ ...data, temporaryImagePreview: true }));
@@ -92,6 +93,7 @@ export async function prepareOwnedFilePreview(req, res) {
       ownerUserId: req.user.id,
       fileId: fileIdFromRequest(req),
       retry: req.body?.retry === true,
+      ...(req.body?.workbook === true && { workbook: true }),
     });
     return res.send(resultData(data));
   } catch (error) {

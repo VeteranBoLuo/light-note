@@ -263,6 +263,7 @@ export const SUPPORT_PACKAGE_CATALOG = Object.freeze([
 export const FILE_PREVIEW_STRATEGY = Object.freeze({
   ARCHIVE_MANIFEST: 'archive_manifest',
   CONVERTED_PDF: 'converted_pdf',
+  CONVERTED_XLSX: 'converted_xlsx',
   IMAGE_DISPLAY: 'image_display',
 });
 
@@ -321,11 +322,16 @@ export const FILE_PREVIEW_FORMATS = Object.freeze([
     category: 'excel',
     previewType: 'converted-pdf',
     strategy: FILE_PREVIEW_STRATEGY.CONVERTED_PDF,
-    extensions: Object.freeze(['xls', 'ods']),
-    mimeTypes: Object.freeze([
-      'application/vnd.ms-excel',
-      'application/vnd.oasis.opendocument.spreadsheet',
-    ]),
+    extensions: Object.freeze(['ods']),
+    mimeTypes: Object.freeze(['application/vnd.oasis.opendocument.spreadsheet']),
+  }),
+  Object.freeze({
+    id: 'legacy-excel',
+    category: 'excel',
+    previewType: 'converted-xlsx',
+    strategy: FILE_PREVIEW_STRATEGY.CONVERTED_XLSX,
+    extensions: Object.freeze(['xls']),
+    mimeTypes: Object.freeze(['application/vnd.ms-excel']),
   }),
   Object.freeze({
     id: 'legacy-presentation',

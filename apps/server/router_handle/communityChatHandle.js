@@ -609,6 +609,7 @@ export async function resolveFilePreview(req, res) {
       ownerUserId: source.ownerUserId,
       fileId: source.id,
       sourceType: FILE_PREVIEW_SOURCE_TYPE.COMMUNITY_CHAT_FILE,
+      ...(req.body?.workbook === true && { workbook: true }),
     });
     return res.send(resultData(publicCommunityChatPreviewState(data, source)));
   } catch (error) {
@@ -626,6 +627,7 @@ export async function prepareFilePreview(req, res) {
       fileId: source.id,
       sourceType: FILE_PREVIEW_SOURCE_TYPE.COMMUNITY_CHAT_FILE,
       retry: req.body?.retry === true,
+      ...(req.body?.workbook === true && { workbook: true }),
     });
     return res.send(resultData(publicCommunityChatPreviewState(data, source)));
   } catch (error) {

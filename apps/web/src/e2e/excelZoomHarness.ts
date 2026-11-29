@@ -73,6 +73,7 @@ if (params.has('fullPreview')) {
         params.has('searchRegression') ? h(GlobalSearch) : null,
         h(FilePreview, {
           visible: visible.value,
+          showNext: params.has('adjacentFiles'),
           'onUpdate:visible': (value: boolean) => {
             visible.value = value;
           },

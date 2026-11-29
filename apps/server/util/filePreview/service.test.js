@@ -12,7 +12,7 @@ const obsMocks = vi.hoisted(() => ({
   getObjectRangeFromObs: vi.fn(),
   putObjectBodyToObs: vi.fn(),
 }));
-const officeMocks = vi.hoisted(() => ({ convertOfficeToPdf: vi.fn() }));
+const officeMocks = vi.hoisted(() => ({ convertOfficeToPdf: vi.fn(), convertLegacyWorkbookToXlsx: vi.fn() }));
 const archiveMocks = vi.hoisted(() => ({
   buildArchiveDirectoryPage: vi.fn(),
   createArchiveManifest: vi.fn(),
@@ -392,6 +392,66 @@ describe('file preview service', () => {
       ),
     ).toBe(true);
     expect(obsMocks.deleteObjectFromObs).not.toHaveBeenCalled();
+  });
+
+  it('publishes an XLSX artifact for XLS jobs independently of the legacy PDF', async () => {
+    const workbook = Buffer.from('PK workbook');
+    officeMocks.convertLegacyWorkbookToXlsx.mockResolvedValue(workbook);
+    const arranged = arrangeConvertedWorker({
+      jobOverrides: { strategy: 'converted_xlsx', format_id: 'legacy-excel', file_name: 'book.xls' },
+    });
+
+    await expect(runSingleFilePreviewJob('worker-a')).resolves.toBe(true);
+
+    expect(officeMocks.convertLegacyWorkbookToXlsx).toHaveBeenCalledWith(
+      expect.objectContaining({ extension: 'xls', buffer: sourceBuffer }),
+    );
+    expect(officeMocks.convertOfficeToPdf).not.toHaveBeenCalled();
+    const [key, body, contentType] = obsMocks.putObjectBodyToObs.mock.calls[0];
+    expect(key).toMatch(/\.xlsx$/u);
+    expect(body).toBe(workbook);
+    expect(contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(arranged.completeConnection.query).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'ready'"),
+      expect.arrayContaining([key]),
+    );
+  });
+
+  it('uses separate caches for workbook-aware clients and existing PDF clients', async () => {
+    poolMocks.query.mockImplementation(async (sql, params) => {
+      if (sql.includes('FROM files WHERE')) {
+        return [[{
+          id: 42,
+          create_by: 'user-1',
+          file_name: 'book.xls',
+          file_size: sourceBuffer.length,
+          obs_key: 'source-key',
+        }]];
+      }
+      if (sql.includes('FROM file_preview_artifacts') && params[2] === 'converted_pdf') {
+        return [[{
+          ...convertedJob({ format_id: 'legacy-spreadsheet' }),
+          status: 'ready',
+          artifact_object_key: 'cached.pdf',
+        }]];
+      }
+      return [[]];
+    });
+    obsMocks.createDownloadSignedUrl.mockImplementation(({ objectKey }) => ({
+      url: objectKey === 'source-key' ? 'https://preview.example/original.xls' : 'https://preview.example/cached.pdf',
+    }));
+    const file = { ownerUserId: 'user-1', fileId: 42, touch: false };
+
+    await expect(resolveFilePreview({ ...file, workbook: true })).resolves.toMatchObject({
+      status: 'missing',
+      previewType: 'converted-xlsx',
+      sourceDownloadUrl: 'https://preview.example/original.xls',
+    });
+    await expect(resolveFilePreview(file)).resolves.toMatchObject({
+      status: 'ready',
+      previewType: 'converted-pdf',
+      previewUrl: 'https://preview.example/cached.pdf',
+    });
   });
 
   it('deletes an upload produced by a stale lease instead of overwriting the active attempt', async () => {

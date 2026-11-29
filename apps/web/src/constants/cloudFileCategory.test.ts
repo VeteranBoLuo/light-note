@@ -37,12 +37,17 @@ describe('cloudFileCategory preview compatibility', () => {
   });
   it.each([
     ['legacy.doc', 'application/msword'],
-    ['legacy.xls', 'application/vnd.ms-excel'],
     ['legacy.ppt', 'application/vnd.ms-powerpoint'],
   ])('旧版 Office 文件 %s 进入服务端 PDF 转换预览', (fileName, fileType) => {
     const file = { fileName, fileType };
     expect(isLegacyOfficeFile(file)).toBe(true);
     expect(getCloudPreviewType(file)).toBe('converted-pdf');
+  });
+
+  it('旧版 XLS 工作簿进入工作表预览', () => {
+    const file = { fileName: 'legacy.xls', fileType: 'application/vnd.ms-excel' };
+    expect(isLegacyOfficeFile(file)).toBe(true);
+    expect(getCloudPreviewType(file)).toBe('converted-xlsx');
   });
 
   it.each([

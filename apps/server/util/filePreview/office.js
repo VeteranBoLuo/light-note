@@ -46,17 +46,19 @@ export function getOfficePdfExportFilter(extension) {
   throw previewError('FILE_CONTENT_INVALID');
 }
 
-export async function convertOfficeToPdf({ buffer, extension, bin, limits, runner = execFileAsync }) {
+async function convertOffice(
+  { buffer, extension, bin, limits, runner = execFileAsync },
+  { outputExtension, exportFilter, signature, maxBytes },
+) {
   validateConvertibleOfficeSignature(buffer, extension);
-  const exportFilter = getOfficePdfExportFilter(extension);
+  const safeExtension = String(extension || '').toLowerCase();
+  if (!/^[a-z]+$/u.test(safeExtension)) throw previewError('FILE_CONTENT_INVALID');
   const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'light-note-preview-'));
   const inputDirectory = path.join(temporaryDirectory, 'input');
   const outputDirectory = path.join(temporaryDirectory, 'output');
   const profileDirectory = path.join(temporaryDirectory, 'profile');
-  const safeExtension = String(extension || '').replace(/[^a-z0-9]/giu, '');
-  if (!safeExtension) throw previewError('FILE_CONTENT_INVALID');
   const inputPath = path.join(inputDirectory, `source.${safeExtension}`);
-  const outputPath = path.join(outputDirectory, 'source.pdf');
+  const outputPath = path.join(outputDirectory, `source.${outputExtension}`);
   try {
     await Promise.all([
       fs.mkdir(inputDirectory, { recursive: true, mode: 0o700 }),
@@ -91,16 +93,37 @@ export async function convertOfficeToPdf({ buffer, extension, bin, limits, runne
     } catch (error) {
       throw mapOfficeExecutionError(error);
     }
-    let pdf;
+    let output;
     try {
-      pdf = await fs.readFile(outputPath);
-    } catch {
+      const stat = await fs.stat(outputPath);
+      if (stat.size > maxBytes) throw previewError('OFFICE_OUTPUT_TOO_LARGE');
+      output = await fs.readFile(outputPath);
+    } catch (error) {
+      if (error.code === 'OFFICE_OUTPUT_TOO_LARGE') throw error;
       throw previewError('OFFICE_CONVERSION_FAILED');
     }
-    if (!startsWithBytes(pdf, [0x25, 0x50, 0x44, 0x46, 0x2d])) throw previewError('OFFICE_OUTPUT_INVALID');
-    if (pdf.length <= 0 || pdf.length > limits.convertedPdfMaxBytes) throw previewError('OFFICE_OUTPUT_TOO_LARGE');
-    return pdf;
+    if (!startsWithBytes(output, signature)) throw previewError('OFFICE_OUTPUT_INVALID');
+    return output;
   } finally {
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
   }
+}
+
+export async function convertOfficeToPdf(input) {
+  return convertOffice(input, {
+    outputExtension: 'pdf',
+    exportFilter: getOfficePdfExportFilter(input.extension),
+    signature: [0x25, 0x50, 0x44, 0x46, 0x2d],
+    maxBytes: input.limits.convertedPdfMaxBytes,
+  });
+}
+
+export async function convertLegacyWorkbookToXlsx(input) {
+  if (String(input.extension).toLowerCase() !== 'xls') throw previewError('FILE_CONTENT_INVALID');
+  return convertOffice(input, {
+    outputExtension: 'xlsx',
+    exportFilter: 'xlsx:Calc MS Excel 2007 XML',
+    signature: [0x50, 0x4b, 0x03, 0x04],
+    maxBytes: input.limits.officeMaxBytes,
+  });
 }

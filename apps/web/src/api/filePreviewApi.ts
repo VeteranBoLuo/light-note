@@ -1,11 +1,12 @@
 import request, { apiBasePost, type ApiResponse, type RequestOptions } from '@/http/request.ts';
+import type { DerivedFilePreviewType, FilePreviewStrategy } from '@lightnote/shared';
 
 export type FilePreviewJobStatus = 'missing' | 'queued' | 'processing' | 'ready' | 'failed';
 
 export interface FilePreviewState {
   fileId: string;
-  strategy?: 'archive_manifest' | 'converted_pdf' | 'image_display';
-  previewType: 'archive' | 'converted-pdf' | 'image' | 'unsupported';
+  strategy?: FilePreviewStrategy | 'image_display';
+  previewType: DerivedFilePreviewType | 'image' | 'unsupported';
   sourceMimeType?: string;
   formatId: string;
   status: FilePreviewJobStatus;
@@ -59,11 +60,11 @@ function unwrap<T>(response: any): T {
 }
 
 export async function resolveOwnedFilePreview(fileId: string): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost('/api/file/preview/resolve', { fileId }, { silent: true }));
+  return unwrap(await apiBasePost('/api/file/preview/resolve', { fileId, workbook: true }, { silent: true }));
 }
 
 export async function prepareOwnedFilePreview(fileId: string, retry = false): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost('/api/file/preview/prepare', { fileId, retry }, { silent: true }));
+  return unwrap(await apiBasePost('/api/file/preview/prepare', { fileId, retry, workbook: true }, { silent: true }));
 }
 
 export async function renderOwnedTemporaryImagePreview(fileId: string, signal: AbortSignal): Promise<Blob> {
@@ -105,11 +106,15 @@ export async function prepareSharedFilePreview(
   accessCode = '',
   retry = false,
 ): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost('/api/file/share/preview/prepare', { token, accessCode, retry }, { silent: true }));
+  return unwrap(
+    await apiBasePost('/api/file/share/preview/prepare', { token, accessCode, retry, workbook: true }, { silent: true }),
+  );
 }
 
 export async function resolveSharedFilePreview(previewTicket: string): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost('/api/file/share/preview/resolve', { previewTicket }, { silent: true }));
+  return unwrap(
+    await apiBasePost('/api/file/share/preview/resolve', { previewTicket, workbook: true }, { silent: true }),
+  );
 }
 
 export async function listSharedArchivePreview(
@@ -122,11 +127,13 @@ export async function listSharedArchivePreview(
 const communityChatFilePath = (publicId: string) => `/api/community-chat/files/${encodeURIComponent(publicId)}/preview`;
 
 export async function resolveCommunityChatFilePreview(publicId: string): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost(`${communityChatFilePath(publicId)}/resolve`, {}, { silent: true }));
+  return unwrap(await apiBasePost(`${communityChatFilePath(publicId)}/resolve`, { workbook: true }, { silent: true }));
 }
 
 export async function prepareCommunityChatFilePreview(publicId: string, retry = false): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost(`${communityChatFilePath(publicId)}/prepare`, { retry }, { silent: true }));
+  return unwrap(
+    await apiBasePost(`${communityChatFilePath(publicId)}/prepare`, { retry, workbook: true }, { silent: true }),
+  );
 }
 
 export async function listCommunityChatArchivePreview(

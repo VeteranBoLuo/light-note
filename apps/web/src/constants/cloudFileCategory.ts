@@ -27,7 +27,8 @@ export const CLOUD_FILE_CATEGORY_LABEL_KEY: Record<CloudFileCategory, string> = 
 };
 
 export function isLegacyOfficeFile(file?: { fileName?: string; fileType?: string; ext?: string }): boolean {
-  return getCloudPreviewType(file) === 'converted-pdf';
+  const type = getCloudPreviewType(file);
+  return type === 'converted-pdf' || type === 'converted-xlsx';
 }
 export function isHtmlFile(file?: { fileName?: string; fileType?: string; ext?: string }): boolean {
   return getCloudPreviewType(file) === 'html';

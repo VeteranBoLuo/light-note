@@ -1054,7 +1054,7 @@
   }
   function filePreviewStrategyLabel(strategy: string) {
     const key =
-      strategy === 'archive_manifest' || strategy === 'converted_pdf' || strategy === 'image_display'
+      ['archive_manifest', 'converted_pdf', 'converted_xlsx', 'image_display'].includes(strategy)
         ? strategy
         : 'unknown';
     return t(`adminActionCenter.filePreviewDiagnostic.strategy.${key}`);

@@ -120,8 +120,8 @@ export declare const SUPPORT_PACKAGE_CATALOG_VERSION: 'support-packages-v5';
 /** 常驻套餐的价格、固定权益与历史首购兼容字段的唯一事实源。 */
 export declare const SUPPORT_PACKAGE_CATALOG: readonly SupportPackageDefinition[];
 
-export type FilePreviewStrategy = 'archive_manifest' | 'converted_pdf';
-export type DerivedFilePreviewType = 'archive' | 'converted-pdf';
+export type FilePreviewStrategy = 'archive_manifest' | 'converted_pdf' | 'converted_xlsx';
+export type DerivedFilePreviewType = 'archive' | 'converted-pdf' | 'converted-xlsx';
 
 export interface FilePreviewFormatDefinition {
   readonly id: string;
@@ -135,6 +135,7 @@ export interface FilePreviewFormatDefinition {
 export declare const FILE_PREVIEW_STRATEGY: {
   readonly ARCHIVE_MANIFEST: 'archive_manifest';
   readonly CONVERTED_PDF: 'converted_pdf';
+  readonly CONVERTED_XLSX: 'converted_xlsx';
   readonly IMAGE_DISPLAY: 'image_display';
 };
 

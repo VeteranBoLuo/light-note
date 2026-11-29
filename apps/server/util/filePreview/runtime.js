@@ -94,7 +94,7 @@ export async function inspectFilePreviewRuntime(
   const errorCode = archive ? 'ARCHIVE_RUNTIME_UNAVAILABLE' : 'OFFICE_RUNTIME_UNAVAILABLE';
   if (!featureEnabled) return { ready: false, errorCode: 'FILE_PREVIEW_DISABLED', bin, config };
 
-  const key = `${strategy}:${bin}`;
+  const key = `${archive ? 'archive' : 'office'}:${bin}`;
   const cached = runtimeCache.get(key);
   if (!force && cached && Date.now() - cached.checkedAt < RUNTIME_CACHE_MS) {
     return { ...cached.result, bin, config };

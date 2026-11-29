@@ -18,7 +18,7 @@ import {
 import { stableAgentErrorCode } from '../agent/logSafety.js';
 import { expirePreviewLeases, withNextPreviewJob, withPreviewJobLock } from '../previewJobQueue.js';
 import { buildArchiveDirectoryPage, createArchiveManifest } from './archive.js';
-import { convertOfficeToPdf } from './office.js';
+import { convertLegacyWorkbookToXlsx, convertOfficeToPdf } from './office.js';
 import { getFilePreviewRuntimeConfig, inspectFilePreviewRuntime } from './runtime.js';
 
 export const FILE_PREVIEW_STRATEGY_VERSION = 1;
@@ -31,6 +31,18 @@ const PREVIEW_URL_EXPIRES_SECONDS = 600;
 const TEMPORARY_IMAGE_PREVIEW_TIMEOUT_MS = 50_000;
 let temporaryImagePreviewInProgress = false;
 const PREVIEW_CLEANUP_PENDING_ERROR = 'FILE_PREVIEW_CLEANUP_PENDING';
+const OFFICE_OUTPUTS = {
+  [FILE_PREVIEW_STRATEGY.CONVERTED_PDF]: {
+    extension: 'pdf',
+    contentType: 'application/pdf',
+    convert: convertOfficeToPdf,
+  },
+  [FILE_PREVIEW_STRATEGY.CONVERTED_XLSX]: {
+    extension: 'xlsx',
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    convert: convertLegacyWorkbookToXlsx,
+  },
+};
 const NON_RETRYABLE_ERRORS = new Set([
   'FILE_CONTENT_INVALID',
   'FILE_SIZE_INVALID',
@@ -91,17 +103,26 @@ const HEIF_DESCRIPTOR = {
   extension: 'heic',
 };
 
-async function resolvePreviewInput(file) {
+async function resolvePreviewInput(file, workbook) {
   if (!isImagePreviewCandidate({ fileName: file.file_name, fileType: file.file_type }))
-    return { descriptor: resolveDescriptor(file) };
+    return { descriptor: resolveDescriptor(file, workbook) };
   const state = await resolveImageSourcePreview(file);
   return state.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY ? { descriptor: HEIF_DESCRIPTOR } : { state };
 }
 
-function resolveDescriptor(file) {
-  const format = resolveFilePreviewFormat({ fileName: file.file_name, fileType: file.file_type });
+function resolveDescriptor(file, workbook) {
+  let format = resolveFilePreviewFormat({ fileName: file.file_name, fileType: file.file_type });
   if (!format) throw previewError('FILE_PREVIEW_UNSUPPORTED', 415);
   const extension = getFilePreviewExtension(file.file_name) || format.extensions[0];
+  // 已打开的旧版网页仍使用 PDF 查看器及其历史缓存。
+  if (!workbook && format.strategy === FILE_PREVIEW_STRATEGY.CONVERTED_XLSX) {
+    format = {
+      ...format,
+      id: 'legacy-spreadsheet',
+      strategy: FILE_PREVIEW_STRATEGY.CONVERTED_PDF,
+      previewType: 'converted-pdf',
+    };
+  }
   return { format, extension };
 }
 
@@ -145,12 +166,11 @@ function previewUrlExpiresSeconds(file) {
   return Math.min(PREVIEW_URL_EXPIRES_SECONDS, remaining - 1);
 }
 
+function hasFileArtifact(strategy) {
+  return Object.hasOwn(OFFICE_OUTPUTS, strategy) || strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY;
+}
+
 function createArtifactPreviewUrl(row, file) {
-  if (
-    row?.status !== 'ready' ||
-    ![FILE_PREVIEW_STRATEGY.CONVERTED_PDF, FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY].includes(row?.strategy)
-  )
-    return '';
   if (!row.artifact_object_key) throw previewError('FILE_PREVIEW_ARTIFACT_MISSING', 503);
   const expires = previewUrlExpiresSeconds(file);
   const signed = createDownloadSignedUrl({
@@ -163,21 +183,25 @@ function createArtifactPreviewUrl(row, file) {
 }
 
 function formatPreviewState(file, descriptor, artifact) {
+  const imagePreview = descriptor.format.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY;
+  const sourceMimeType = imagePreview ? 'image/heif' : '';
+  const includeSourceDownload = imagePreview || descriptor.format.strategy === FILE_PREVIEW_STRATEGY.CONVERTED_XLSX;
+  const sourceUrlExpiresIn = includeSourceDownload ? previewUrlExpiresSeconds(file) : undefined;
   const base = {
     fileId: String(file.id),
     strategy: descriptor.format.strategy,
     previewType: descriptor.format.previewType,
     formatId: descriptor.format.id,
-    ...(descriptor.format.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY
+    ...(sourceMimeType && { sourceMimeType }),
+    ...(includeSourceDownload
       ? {
-          sourceMimeType: 'image/heif',
           sourceDownloadUrl: createDownloadSignedUrl({
             objectKey: sourceObjectKey(file),
             fileName: file.file_name,
-            expires: previewUrlExpiresSeconds(file),
-            responseContentType: 'image/heif',
+            expires: sourceUrlExpiresIn,
+            responseContentType: sourceMimeType,
           }).url,
-          sourceUrlExpiresIn: previewUrlExpiresSeconds(file),
+          sourceUrlExpiresIn,
         }
       : {}),
     status: artifact?.status || 'missing',
@@ -185,10 +209,7 @@ function formatPreviewState(file, descriptor, artifact) {
     pollAfterMs: artifact && ['queued', 'processing'].includes(artifact.status) ? 1500 : 0,
   };
   if (!artifact) return base;
-  if (
-    artifact.status === 'ready' &&
-    [FILE_PREVIEW_STRATEGY.CONVERTED_PDF, FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY].includes(artifact.strategy)
-  ) {
+  if (artifact.status === 'ready' && hasFileArtifact(artifact.strategy)) {
     const signed = createArtifactPreviewUrl(artifact, file);
     return {
       ...base,
@@ -243,11 +264,12 @@ export async function resolveFilePreview({
   fileId,
   sourceType = FILE_PREVIEW_SOURCE_TYPE.CLOUD_FILE,
   touch = true,
+  workbook = false,
 }) {
   const normalizedSourceType = normalizeSourceType(sourceType);
   const file = await selectOwnedFile(pool, ownerUserId, fileId, false, normalizedSourceType);
   if (!file) throw sourceUnavailableError(normalizedSourceType);
-  const { state, descriptor } = await resolvePreviewInput(file);
+  const { state, descriptor } = await resolvePreviewInput(file, workbook);
   if (state) return state;
   let artifact = await selectArtifact(pool, file.id, descriptor.format.strategy, false, normalizedSourceType);
   if (artifact && !artifactMatchesFileIdentity(file, descriptor, artifact, normalizedSourceType)) {
@@ -337,11 +359,12 @@ export async function prepareFilePreview({
   fileId,
   sourceType = FILE_PREVIEW_SOURCE_TYPE.CLOUD_FILE,
   retry = false,
+  workbook = false,
 }) {
   const normalizedSourceType = normalizeSourceType(sourceType);
   const initialFile = await selectOwnedFile(pool, ownerUserId, fileId, false, normalizedSourceType);
   if (!initialFile) throw sourceUnavailableError(normalizedSourceType);
-  const { state, descriptor } = await resolvePreviewInput(initialFile);
+  const { state, descriptor } = await resolvePreviewInput(initialFile, workbook);
   if (state) return state;
   const metadata = await loadSourceMetadata(initialFile, descriptor);
   const connection = await pool.getConnection();
@@ -433,7 +456,7 @@ export async function prepareFilePreview({
       console.warn('[file-preview] pending artifact cleanup failed code=%s', stableAgentErrorCode(error)),
     );
   }
-  return resolveFilePreview({ ownerUserId, fileId, sourceType: normalizedSourceType });
+  return resolveFilePreview({ ownerUserId, fileId, sourceType: normalizedSourceType, workbook });
 }
 
 export async function listArchivePreview({
@@ -508,7 +531,7 @@ async function claimNextJob(workerId) {
          (a.source_type = 'community_chat_file' AND chat_file.id IS NOT NULL
           AND chat_file.status = 'attached' AND chat_file.object_key IS NOT NULL AND chat_file.expires_at > NOW())
        )
-       AND a.strategy IN ('archive_manifest', 'converted_pdf', 'image_display')
+       AND a.strategy IN ('archive_manifest', 'converted_pdf', 'converted_xlsx', 'image_display')
        AND (a.strategy <> 'image_display' OR (a.format_id = 'heif' AND ? = 1))
        AND j.attempts < ? AND (
          (j.status = 'queued' AND j.available_at <= NOW()) OR
@@ -542,7 +565,7 @@ async function claimNextJob(workerId) {
   return job;
 }
 
-function artifactObjectKey(job) {
+function artifactObjectKey(job, extension) {
   const sourceType = normalizeSourceType(job.source_type);
   const sourceIdentity = sourceType === FILE_PREVIEW_SOURCE_TYPE.CLOUD_FILE ? '' : `${sourceType}:`;
   const digest = crypto
@@ -556,7 +579,7 @@ function artifactObjectKey(job) {
     sourceType === FILE_PREVIEW_SOURCE_TYPE.CLOUD_FILE
       ? `file-previews/${job.owner_user_id}`
       : `file-previews/${sourceType}/${job.owner_user_id}`;
-  return `${prefix}/${job.file_id}/${digest}.${job.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY ? 'webp' : 'pdf'}`;
+  return `${prefix}/${job.file_id}/${digest}.${extension}`;
 }
 
 async function recordPendingObjectKey(job, objectKey) {
@@ -668,6 +691,7 @@ export async function runSingleFilePreviewJob(workerId) {
   let completed = false;
   try {
     const config = getFilePreviewRuntimeConfig();
+    const officeOutput = OFFICE_OUTPUTS[job.strategy];
     const objectKey = sourceObjectKey(job);
     const metadata = await getObjectMetadataFromObs(objectKey);
     if (
@@ -678,7 +702,11 @@ export async function runSingleFilePreviewJob(workerId) {
     }
     const buffer = await getObjectBufferFromObs(
       objectKey,
-      job.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY ? { maxBytes: MAX_SOURCE_BYTES } : undefined,
+      officeOutput
+        ? { maxBytes: config.limits.officeMaxBytes }
+        : job.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY
+          ? { maxBytes: MAX_SOURCE_BYTES }
+          : undefined,
     );
     if (buffer.length !== Number(job.source_size)) throw previewError('FILE_SIZE_MISMATCH', 409);
     if (job.strategy === FILE_PREVIEW_STRATEGY.ARCHIVE_MANIFEST) {
@@ -696,19 +724,19 @@ export async function runSingleFilePreviewJob(workerId) {
         containsEncrypted: manifest.containsEncrypted,
         suspiciousExpansion: manifest.suspiciousExpansion,
       });
-    } else if (job.strategy === FILE_PREVIEW_STRATEGY.CONVERTED_PDF) {
-      const descriptor = resolveDescriptor(job);
-      const pdf = await convertOfficeToPdf({
+    } else if (officeOutput) {
+      const descriptor = resolveDescriptor(job, job.strategy === FILE_PREVIEW_STRATEGY.CONVERTED_XLSX);
+      const output = await officeOutput.convert({
         buffer,
         extension: descriptor.extension,
         bin: config.officeBin,
         limits: config.limits,
       });
-      const outputKey = artifactObjectKey(job);
+      const outputKey = artifactObjectKey(job, officeOutput.extension);
       await recordPendingObjectKey(job, outputKey);
       uploadedObjectKey = outputKey;
-      await putObjectBodyToObs(outputKey, pdf, 'application/pdf');
-      completed = await completeJob(job, { objectKey: outputKey, artifactSize: pdf.length });
+      await putObjectBodyToObs(outputKey, output, officeOutput.contentType);
+      completed = await completeJob(job, { objectKey: outputKey, artifactSize: output.length });
     } else if (job.strategy === FILE_PREVIEW_STRATEGY.IMAGE_DISPLAY) {
       const output = await convertImageDisplay(buffer);
       const currentMetadata = await getObjectMetadataFromObs(objectKey);
@@ -717,7 +745,7 @@ export async function runSingleFilePreviewJob(workerId) {
         normalizeEtag(currentMetadata.etag) !== job.source_etag
       )
         throw previewError('FILE_PREVIEW_SOURCE_CHANGED', 409);
-      const outputKey = artifactObjectKey(job);
+      const outputKey = artifactObjectKey(job, 'webp');
       await recordPendingObjectKey(job, outputKey);
       uploadedObjectKey = outputKey;
       await putObjectBodyToObs(outputKey, output.body, 'image/webp');

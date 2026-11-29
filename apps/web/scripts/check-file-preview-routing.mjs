@@ -26,7 +26,7 @@ const cases = [
   },
   {
     id: 'xlsx-wrong-category',
-    input: { fileName: '工作簿.xlsx', fileType: 'text/plain', category: 'text' },
+    input: { fileName: '工作簿.xlsx', fileType: 'text/plain', category: 'text', adjacentFiles: '1' },
     selector: '.x-spreadsheet-bottombar li.active',
     label: 'Excel',
   },
@@ -68,6 +68,11 @@ try {
         if (test.id === 'unknown-extension') {
           assert.equal(await page.locator('iframe').count(), 0);
           assert.equal(await page.evaluate(() => window.blobReads), 0);
+        }
+        if (test.id === 'xlsx-wrong-category') {
+          const secondSheet = page.locator('.x-spreadsheet-bottombar li').filter({ hasText: /^第二张表$/ });
+          await secondSheet.click();
+          assert.equal(await secondSheet.evaluate((sheet) => sheet.classList.contains('active')), true);
         }
         assert.deepEqual(errors, []);
         if (screenshotDir)

@@ -33,7 +33,7 @@ describe('shared file formats', () => {
         expect(resolveFileCategory(file)).toBe(format.category);
         expect(resolveFilePreviewType(file)).toBe(format.previewType);
         expect(Boolean(resolveFilePreviewFormat(file))).toBe(
-          ['archive', 'converted-pdf'].includes(format.previewType),
+          ['archive', 'converted-pdf', 'converted-xlsx'].includes(format.previewType),
         );
       }
   });

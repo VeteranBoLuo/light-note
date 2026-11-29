@@ -23,6 +23,15 @@ describe('file preview shared format registry', () => {
     expect(result?.id).toBe(formatId);
   });
 
+  it('routes legacy Excel to a workbook artifact and leaves XLSX direct', () => {
+    expect(resolveFilePreviewFormat({ fileName: 'book.XLS', fileType: 'application/pdf' })).toMatchObject({
+      id: 'legacy-excel',
+      strategy: FILE_PREVIEW_STRATEGY.CONVERTED_XLSX,
+      previewType: 'converted-xlsx',
+    });
+    expect(resolveFilePreviewFormat({ fileName: 'book.xlsx', fileType: 'application/vnd.ms-excel' })).toBeNull();
+  });
+
   it('keeps modern OOXML direct even when a stale MIME says legacy Office', () => {
     expect(
       resolveFilePreviewFormat({

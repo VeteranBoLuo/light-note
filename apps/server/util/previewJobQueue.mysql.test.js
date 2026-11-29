@@ -20,7 +20,10 @@ vi.mock('./obsClient.js', () => ({
   putObjectBodyToObs: async () => {},
   deleteObjectFromObs: async () => {},
 }));
-vi.mock('./filePreview/office.js', () => ({ convertOfficeToPdf: async () => Buffer.from('%PDF-preview') }));
+vi.mock('./filePreview/office.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  convertOfficeToPdf: async () => Buffer.from('%PDF-preview'),
+}));
 
 import { imageSchemaStatements } from './imagePreview/schema.js';
 import { registerCloudImage, queuePreview } from './imagePreview/references.js';

@@ -3777,6 +3777,9 @@ WHERE c.column_name IS NULL;
 SELECT 'file_preview_artifacts.preview_metadata_json missing' AS assertion_failure FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
   AND TABLE_NAME='file_preview_artifacts' AND COLUMN_NAME='preview_metadata_json');
+SELECT 'file_preview_artifacts.strategy missing converted_xlsx' AS assertion_failure FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
+  AND TABLE_NAME='file_preview_artifacts' AND COLUMN_NAME='strategy' AND LOCATE('converted_xlsx', COLUMN_TYPE) > 0);
 
 -- AI organize file evidence (additive migration required before Worker startup).
 SELECT 'ai_document_sources.visual_evidence_json missing' AS issue FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ai_document_sources' AND COLUMN_NAME='visual_evidence_json');

@@ -25,7 +25,7 @@
         </div>
         <div class="preview-actions">
           <BTooltip
-            v-if="previewType === 'excel' && !loading && !error"
+            v-if="isExcelPreview && !loading && !error"
             :title="t('cloudSpace.previewPanel.findInWorkbook')"
             :shortcut="getGlobalShortcutLabel('globalSearch')"
           >
@@ -76,7 +76,7 @@
           </BButton>
         </BTooltip>
       </div>
-      <div class="preview-content" @click.stop>
+      <div class="preview-content" :class="{ 'worksheet-preview-content': isExcelPreview }" @click.stop>
         <!-- 加载状态 -->
         <div v-if="loading" class="preview-loading">
           <BLoading
@@ -242,7 +242,7 @@
             />
           </div>
           <div
-            v-else-if="previewType === 'excel' && effectiveFileUrl"
+            v-else-if="isExcelPreview && effectiveFileUrl"
             class="office-preview-container"
           >
             <ExcelPreview
@@ -572,6 +572,10 @@
   const previewType = computed(() =>
     isImageCandidate.value ? imageSourceState.value?.previewType || 'unsupported' : getCloudPreviewType(props.fileInfo),
   );
+  const isExcelPreview = computed(() => previewType.value === 'excel' || previewType.value === 'converted-xlsx');
+  const isConvertedOfficePreview = computed(
+    () => previewType.value === 'converted-pdf' || previewType.value === 'converted-xlsx',
+  );
   const mediaMimeType = computed(() => getCloudMediaMimeType(props.fileInfo));
   const mediaPlaybackSupport = computed(() => getCloudMediaPlaybackSupport(props.fileInfo));
   const mediaFormatLabel = computed(() => {
@@ -700,7 +704,7 @@
 
   const sourceDownloadUrl = computed(() => sharedSourceFileUrl.value || props.fileInfo.fileUrl || '');
   const effectiveFileUrl = computed(() => {
-    if (previewType.value === 'converted-pdf' || imageSourceState.value?.strategy === 'image_display') {
+    if (isConvertedOfficePreview.value || imageSourceState.value?.strategy === 'image_display') {
       return derivedPreviewUrl.value;
     }
     return sourceDownloadUrl.value;
@@ -824,7 +828,7 @@
         if (state.previewType !== 'image') loading.value = false;
         return;
       }
-      if (previewType.value === 'archive' || previewType.value === 'converted-pdf') {
+      if (previewType.value === 'archive' || isConvertedOfficePreview.value) {
         await loadDerivedPreview(retryDerived);
         return;
       }
@@ -988,29 +992,29 @@
           if (temporaryImageRequest === controller) temporaryImageRequest = null;
         }
       }
-      if (state.status === 'ready') {
-        derivedReady.value = true;
-        if (state.previewType === 'image') {
-          if (!state.previewUrl) throw new Error(t('cloudSpace.previewPanel.derivedPreviewFailed'));
-          derivedPreviewUrl.value = state.previewUrl;
-          imageSourceState.value = state;
-          // 图片仍等待 load/error 事件；下载继续使用原件地址。
-        } else if (state.previewType === 'converted-pdf') {
-          if (!state.previewUrl) throw new Error(t('cloudSpace.previewPanel.derivedPreviewFailed'));
-          derivedPreviewUrl.value = state.previewUrl;
-          // PDF 保持加载态，交给 PdfPreview 的 rendered/error 事件结算。
-        } else {
-          loading.value = false;
-        }
-        return;
-      }
       if (state.status === 'failed') {
         const failure = new Error(derivedFailureMessage(state.errorCode));
         Object.assign(failure, { code: state.errorCode });
         throw failure;
       }
-      if (state.previewType !== 'archive' && state.previewType !== 'converted-pdf' && state.previewType !== 'image') {
+      if (state.previewType === 'unsupported' || state.previewType !== previewType.value) {
         throw new Error(t('cloudSpace.previewPanel.derivedPreviewFailed'));
+      }
+      if (state.status === 'ready') {
+        if (state.previewType === 'archive') {
+          loading.value = false;
+        } else {
+          if (!state.previewUrl) throw new Error(t('cloudSpace.previewPanel.derivedPreviewFailed'));
+          if (state.previewType === 'converted-xlsx') {
+            await ensureOfficeStylesLoaded();
+            if (requestAttempt !== previewAttempt.value || !props.visible) return;
+          }
+          derivedPreviewUrl.value = state.previewUrl;
+          if (state.previewType === 'image') imageSourceState.value = state;
+          // 文件产物保持加载态，等对应查看器渲染完成。
+        }
+        derivedReady.value = true;
+        return;
       }
       if (hasFilePreviewPollingTimedOut(state.previewType, pollingStartedAt)) {
         throw new Error(t('cloudSpace.previewPanel.derivedPreviewTimeout'));
@@ -1853,6 +1857,21 @@
       background:
         radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--primary-color) 5%, transparent), transparent 30%),
         var(--background-color);
+
+      &.worksheet-preview-content {
+        flex-direction: column;
+
+        .preview-main {
+          flex: 1;
+        }
+
+        .preview-controls {
+          position: static;
+          flex: 0 0 auto;
+          margin-block: var(--ui-space-6, 6px) max(var(--ui-space-6, 6px), env(safe-area-inset-bottom));
+          transform: none;
+        }
+      }
 
       .preview-loading {
         position: absolute;

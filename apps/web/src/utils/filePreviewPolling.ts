@@ -1,4 +1,6 @@
-export type DerivedFilePreviewType = 'archive' | 'converted-pdf' | 'image';
+import type { DerivedFilePreviewType } from '@lightnote/shared';
+
+type PollableFilePreviewType = DerivedFilePreviewType | 'image';
 
 const ARCHIVE_POLL_TIMEOUT_MS = 60_000;
 const OFFICE_POLL_TIMEOUT_MS = 150_000;
@@ -10,12 +12,12 @@ export function getFilePreviewPollDelay(pollCount: number, requestedDelayMs = 15
   return Math.max(requested, 5000);
 }
 
-export function getFilePreviewPollTimeout(previewType: DerivedFilePreviewType) {
+export function getFilePreviewPollTimeout(previewType: PollableFilePreviewType) {
   return previewType === 'archive' ? ARCHIVE_POLL_TIMEOUT_MS : OFFICE_POLL_TIMEOUT_MS;
 }
 
 export function hasFilePreviewPollingTimedOut(
-  previewType: DerivedFilePreviewType,
+  previewType: PollableFilePreviewType,
   startedAt: number,
   now = Date.now(),
 ) {

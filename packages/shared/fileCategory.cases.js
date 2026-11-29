@@ -16,6 +16,8 @@ export const FILE_CATEGORY_CASES = [
   [{ fileName: '数据', fileType: ' TEXT/CSV ; charset=utf-8 ' }, 'excel', 'csv'],
   [{ fileName: 'document.docx', fileType: 'application/msword', category: 'text' }, 'word', 'word'],
   [{ fileName: 'sheet.xlsx', fileType: 'text/plain' }, 'excel', 'excel'],
+  [{ fileName: 'sheet.XLS', fileType: 'application/pdf', category: 'pdf' }, 'excel', 'converted-xlsx'],
+  [{ fileName: '无后缀', fileType: 'application/vnd.ms-excel' }, 'excel', 'converted-xlsx'],
   [{ fileName: 'slides.pptx', fileType: 'application/vnd.ms-powerpoint' }, 'ppt', 'ppt'],
   [{ fileName: 'page.html', fileType: 'image/png', category: 'image' }, 'text', 'html'],
   [{ fileName: 'readme.txt', fileType: 'text/html' }, 'text', 'text'],

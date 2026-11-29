@@ -13,6 +13,7 @@ export type FilePreviewType =
   | 'text'
   | 'archive'
   | 'converted-pdf'
+  | 'converted-xlsx'
   | 'unsupported';
 export interface FileCategoryInput {
   fileName?: string;

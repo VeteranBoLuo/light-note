@@ -33,6 +33,7 @@ const migrations = [
   '20261116_points_leaderboard.sql',
   '20261116_points_leaderboard_freeze_lock.sql',
   '20261124_community_comment_resources.sql',
+  '20261129_xls_workbook_preview.sql',
 ];
 const ensureModules = [
   ['security/index.js', 'ensureSecurityTables'], ['notification.js', 'ensureNotificationTable'],

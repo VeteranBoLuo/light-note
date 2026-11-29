@@ -203,7 +203,7 @@ CREATE TABLE `file_preview_artifacts` (
   `source_type` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'cloud_file',
   `file_id` bigint(20) unsigned NOT NULL,
   `owner_user_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `strategy` enum('archive_manifest','converted_pdf','image_thumbnail','image_display') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `strategy` enum('archive_manifest','converted_pdf','image_thumbnail','image_display','converted_xlsx') COLLATE utf8mb4_unicode_ci NOT NULL,
   `strategy_version` smallint(5) unsigned NOT NULL,
   `format_id` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `source_etag` varchar(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
