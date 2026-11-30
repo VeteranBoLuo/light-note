@@ -11,7 +11,7 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
   it('复用全站桌面与紧凑布局判断，只在宽屏显示左侧导航', () => {
     expect(source).toContain('bookmark.isDesktop && !bookmark.isCompactLayout');
     expect(source).toContain('<aside v-if="useWideDesktopLayout" class="growth-desktop-sidebar">');
-    expect(source).toMatch(/<BTabs[\s\S]*?v-if="!useWideDesktopLayout"[\s\S]*?class="growth-section-tabs"/);
+    expect(source).toMatch(/<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventory"[\s\S]*?class="growth-section-tabs"/);
     expect(source).toMatch(/\.growth-workspace--wide\s*\{[\s\S]*?grid-template-columns:\s*200px minmax\(0, 1fr\)/);
     expect(source).toContain('max-width: 1480px');
   });
@@ -43,12 +43,11 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).toContain('key: `reward-${option.key}`');
     expect(source).not.toContain('growth-side-subnav');
     expect(source).toMatch(
-      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="!useWideDesktopLayout"[\s\S]*?class="growth-reward-tabs"/,
+      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventory"[\s\S]*?class="growth-reward-tabs"/,
     );
   });
 
   it('奖励页归并为背包、兑换和抽奖，积分旧入口交由导航兼容层处理', () => {
-    expect(source).toContain('inventoryPointsRoute(route.query)');
     expect(source).toMatch(/const options:[\s\S]*?key: 'inventory'[\s\S]*?key: 'shop'[\s\S]*?key: 'lottery'/);
     expect(source).not.toContain("{ key: 'ledger', label:");
     expect(source).toContain('v-model:active-tab="inventoryTab"');

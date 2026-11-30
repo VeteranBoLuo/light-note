@@ -23,8 +23,8 @@ describe('积分资产入口与明细页契约', () => {
       expect(profileSource).toContain('<AiQuotaSummary');
       expect(profileSource).toContain('@open-details="goPointsDetails"');
     }
-    expect(desktopProfileSource).toContain("navigateFromProfile('/settings?section=points')");
-    expect(mobileProfileSource).toContain("router.push({ path: '/settings', query: { section: 'points' } })");
+    expect(desktopProfileSource).toContain("navigateFromProfile(inventoryRoute('points'))");
+    expect(mobileProfileSource).toContain("router.push(inventoryRoute('points'))");
     expect(desktopProfileSource).toContain('class="profile-asset-grid"');
     expect(mobileProfileSource).toContain('class="profile-card__assets"');
     expect(desktopProfileSource).toMatch(/\.profile-asset-grid\s*\{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);

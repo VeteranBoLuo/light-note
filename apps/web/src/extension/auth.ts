@@ -1,9 +1,8 @@
-import { EXTENSION_APP_ORIGIN, extensionGet, extensionPost, isExtensionAuthError } from './api';
+import { EXTENSION_APP_ORIGIN, EXTENSION_REQUEST_TIMEOUT_MS, extensionRequest, isExtensionAuthError } from './api';
 import {
-  clearExtensionSession,
   getExtensionSession,
   getOrCreateDeviceId,
-  saveExtensionSession,
+  replaceExtensionSession,
 } from './storage';
 import type { ExtensionSession, ExtensionUser } from './types';
 
@@ -38,27 +37,33 @@ function normalizeUser(value: any): ExtensionUser {
   };
 }
 
-async function persistSession(sid: string, user: any): Promise<ExtensionSession> {
+async function persistSession(sid: string, user: unknown, previousSid: string | null, signal?: AbortSignal) {
   const session = {
     sid: String(sid || ''),
     deviceId: await getOrCreateDeviceId(),
     user: normalizeUser(user),
   };
   if (!session.sid || !session.user.id) throw new Error('登录结果无效，请重试');
-  await saveExtensionSession(session);
+  signal?.throwIfAborted();
+  if (!(await replaceExtensionSession(previousSid, session, signal))) {
+    signal?.throwIfAborted();
+    throw new Error('EXTENSION_IDENTITY_CHANGED');
+  }
   return session;
 }
 
-export async function loginExtensionWithEmail(email: string, password: string): Promise<ExtensionSession> {
-  const data = await extensionPost<any>(
-    '/api/user/login',
-    { email: email.trim(), password, rememberMe: true },
-    false,
-  );
-  return persistSession(data?.sid, data);
+export async function loginExtensionWithEmail(email: string, password: string, signal?: AbortSignal): Promise<ExtensionSession> {
+  const previous = await getExtensionSession();
+  const data = await extensionRequest('/api/user/login', {
+    body: { email: email.trim(), password, rememberMe: true },
+    requireAuth: false,
+    signal,
+  });
+  return persistSession(data?.sid, data, previous?.sid ?? null, signal);
 }
 
-export async function loginExtensionThroughWebsite(): Promise<ExtensionSession> {
+export async function loginExtensionThroughWebsite(signal?: AbortSignal): Promise<ExtensionSession> {
+  const previous = await getExtensionSession();
   const deviceId = await getOrCreateDeviceId();
   const clientId = chrome.runtime.id;
   const redirectUri = chrome.identity.getRedirectURL('light-note-auth');
@@ -72,10 +77,12 @@ export async function loginExtensionThroughWebsite(): Promise<ExtensionSession> 
     code_challenge_method: 'S256',
     device_digest: await sha256Hex(deviceId),
   });
+  signal?.throwIfAborted();
   const resultUrl = await chrome.identity.launchWebAuthFlow({
     url: `${EXTENSION_APP_ORIGIN}/extension/authorize?${params.toString()}`,
     interactive: true,
   });
+  signal?.throwIfAborted();
   if (!resultUrl) throw new Error('网站授权已取消');
   const callback = new URL(resultUrl);
   if (callback.searchParams.get('state') !== state) throw new Error('网站授权状态校验失败，请重试');
@@ -83,37 +90,46 @@ export async function loginExtensionThroughWebsite(): Promise<ExtensionSession> 
   if (providerError) throw new Error(callback.searchParams.get('error_description') || '网站授权未完成');
   const code = callback.searchParams.get('code');
   if (!code) throw new Error('网站没有返回授权码');
-  const data = await extensionPost<any>(
-    '/api/user/extension/exchange',
-    { code, codeVerifier, clientId, redirectUri },
-    false,
-  );
-  return persistSession(data?.sid, data?.user);
+  const data = await extensionRequest('/api/user/extension/exchange', {
+    body: { code, codeVerifier, clientId, redirectUri },
+    requireAuth: false,
+    signal,
+  });
+  return persistSession(data?.sid, data?.user, previous?.sid ?? null, signal);
 }
 
 export async function restoreExtensionSession(): Promise<ExtensionSession | null> {
   const stored = await getExtensionSession();
   if (!stored?.sid) return null;
   try {
-    const user = await extensionGet<any>('/api/user/me');
-    return persistSession(stored.sid, user);
+    const user = normalizeUser(await extensionRequest('/api/user/me', {
+      requireAuth: true,
+      expectedSid: stored.sid,
+      silentAuthFailure: true,
+      signal: AbortSignal.timeout(EXTENSION_REQUEST_TIMEOUT_MS),
+    }));
+    if (user.id === stored.user.id) await replaceExtensionSession(stored.sid, { ...stored, user });
+    else await replaceExtensionSession(stored.sid, null);
   } catch (error) {
-    if (isExtensionAuthError(error)) {
-      await clearExtensionSession();
-      return null;
-    }
     // 临时断网不应把仍可能有效的设备会话抹掉，保留本地身份供用户重试。
-    return stored;
+    if (isExtensionAuthError(error)) await replaceExtensionSession(stored.sid, null);
   }
+  return getExtensionSession();
 }
 
-export async function logoutExtension(): Promise<void> {
+export async function logoutExtension(session: ExtensionSession): Promise<void> {
   try {
-    await extensionPost('/api/user/logout', {});
+    await extensionRequest('/api/user/logout', {
+      body: {},
+      requireAuth: true,
+      expectedSid: session.sid,
+      silentAuthFailure: true,
+      signal: AbortSignal.timeout(EXTENSION_REQUEST_TIMEOUT_MS),
+    });
   } catch {
     // 本地会话必须始终可清除；服务端会话过期或断网不阻断退出界面。
   } finally {
-    await clearExtensionSession();
+    await replaceExtensionSession(session.sid, null);
   }
 }
 

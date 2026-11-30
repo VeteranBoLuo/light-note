@@ -88,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
+  import { computed, onBeforeUnmount, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BProgress from '@/components/base/BasicComponents/BProgress.vue';
@@ -114,14 +114,20 @@
 
   const MAX_TOTAL_BYTES = EXTENSION_UPLOAD_MAX_TOTAL_BYTES;
   const CONCURRENCY = 3;
-  const props = defineProps<{ authenticated: boolean }>();
-  const emit = defineEmits<{ 'auth-required': []; success: [result: ExtensionSuccess] }>();
+  const props = defineProps<{ ownerId: string }>();
+  const emit = defineEmits<{ 'auth-required': []; busy: [value: boolean]; success: [result: ExtensionSuccess] }>();
   const { t } = useI18n();
   const tasks = ref<UploadTask[]>([]);
   const addToInbox = ref(true);
   const dragActive = ref(false);
   const uploading = ref(false);
   const errorMessage = ref('');
+  let disposed = false;
+
+  onBeforeUnmount(() => {
+    disposed = true;
+    for (const task of tasks.value) task.controller?.abort();
+  });
 
   const pendingTasks = computed(() => tasks.value.filter((task) => task.status !== 'success'));
   const canUpload = computed(() => !uploading.value && pendingTasks.value.length > 0);
@@ -181,13 +187,15 @@
     task.controller?.abort();
   }
 
-  async function runTask(task: UploadTask) {
+  async function runTask(task: UploadTask, ownerId: string) {
+    if (disposed || props.ownerId !== ownerId) return;
     task.controller = new AbortController();
     task.status = 'uploading';
     task.progress = 0;
     task.error = '';
     try {
       const result = await uploadExtensionFile(task.file, {
+        ownerId,
         addToInbox: addToInbox.value,
         signal: task.controller.signal,
         onProgress: (percent) => { task.progress = percent; },
@@ -196,6 +204,7 @@
       task.progress = 100;
       task.status = 'success';
     } catch (error: any) {
+      if (disposed) return;
       if (isExtensionAuthError(error)) {
         task.status = 'queued';
         emit('auth-required');
@@ -211,18 +220,21 @@
     }
   }
 
-  async function runQueue(queue: UploadTask[]) {
-    await runConcurrentExtensionQueue(queue, CONCURRENCY, runTask);
+  function setUploading(value: boolean) {
+    uploading.value = value;
+    if (!disposed) emit('busy', value);
   }
 
   async function uploadAll() {
-    if (!props.authenticated) return emit('auth-required');
+    const owner = props.ownerId;
+    if (!owner) return emit('auth-required');
     const queue = tasks.value.filter((task) => ['queued', 'error', 'cancelled'].includes(task.status));
     if (!queue.length) return;
-    uploading.value = true;
+    setUploading(true);
     errorMessage.value = '';
-    await runQueue(queue);
-    uploading.value = false;
+    await runConcurrentExtensionQueue(queue, CONCURRENCY, (task) => runTask(task, owner));
+    setUploading(false);
+    if (disposed || props.ownerId !== owner) return;
     const summary = summarizeExtensionUploads(tasks.value);
     if (summary.failed) {
       errorMessage.value = t('browserExtension.file.partialFailure', {
@@ -242,10 +254,12 @@
   }
 
   async function retryTask(task: UploadTask) {
-    if (!props.authenticated) return emit('auth-required');
-    uploading.value = true;
-    await runTask(task);
-    uploading.value = tasks.value.some((item) => item.status === 'uploading');
+    const owner = props.ownerId;
+    if (!owner) return emit('auth-required');
+    setUploading(true);
+    await runTask(task, owner);
+    setUploading(tasks.value.some((item) => item.status === 'uploading'));
+    if (disposed || props.ownerId !== owner) return;
     if (summarizeExtensionUploads(tasks.value).complete) {
       emit('success', {
         type: 'file',

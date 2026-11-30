@@ -1,23 +1,24 @@
 <template>
-  <section class="ai-usage-center" :class="{ 'is-settings': settingsLayout }" aria-labelledby="ai-usage-center-title">
+  <section class="ai-usage-center" aria-labelledby="ai-usage-center-title">
     <div class="usage-head">
-      <div>
-        <h3 id="ai-usage-center-title">{{ t('settings.ai.usage.title') }}</h3>
-        <p>{{ t('settings.ai.usage.description') }}</p>
+      <h3 id="ai-usage-center-title">{{ t('settings.ai.usage.recentUsageTitle') }}</h3>
+      <div class="usage-head-actions">
+        <BButton type="text" class="usage-rules-button" :disabled="!data" @click="openRules">
+          {{ t('settings.ai.usage.rulesTab') }}
+          <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+        </BButton>
+        <BButton
+          class="usage-refresh"
+          size="small"
+          :loading="loading"
+          :aria-label="t('settings.ai.usage.refresh')"
+          @click="refresh"
+        >
+          <SvgIcon v-if="!loading" :src="icon.infrastructure.refresh" size="14" aria-hidden="true" />
+          {{ t('settings.ai.usage.refresh') }}
+        </BButton>
       </div>
-      <BButton
-        class="usage-refresh"
-        size="small"
-        :loading="loading"
-        :aria-label="t('settings.ai.usage.refresh')"
-        @click="load(true)"
-      >
-        <SvgIcon v-if="!loading" :src="icon.infrastructure.refresh" size="14" aria-hidden="true" />
-        {{ t('settings.ai.usage.refresh') }}
-      </BButton>
     </div>
-
-    <BTabs v-model:active-tab="activeTab" variant="line" :options="tabOptions" @change="handleTabChange" />
 
     <div v-if="errorCode && data" class="usage-inline-warning" role="status">
       <SvgIcon :src="icon.message.warning" size="15" aria-hidden="true" />
@@ -35,7 +36,7 @@
       <BLoading inline :loading="true" :title="t('settings.ai.usage.loadingTitle')" />
     </div>
 
-    <div v-else-if="activeTab === 'details'" class="usage-details">
+    <div v-else class="usage-details">
       <div class="usage-filters">
         <label>
           <span>{{ t('settings.ai.usage.period') }}</span>
@@ -70,7 +71,7 @@
       </div>
 
       <BButton
-        v-if="settingsLayout && data?.modules.length"
+        v-if="data?.modules.length"
         class="usage-disclosure"
         :aria-expanded="breakdownOpen"
         aria-controls="settings-usage-modules"
@@ -82,7 +83,7 @@
         />{{ t('settings.ai.usage.moduleBreakdown') }}</BButton
       >
       <section
-        v-if="data?.modules.length && (!settingsLayout || breakdownOpen)"
+        v-if="data?.modules.length && breakdownOpen"
         id="settings-usage-modules"
         class="usage-section"
         aria-labelledby="usage-modules-title"
@@ -106,7 +107,6 @@
       </section>
 
       <BButton
-        v-if="settingsLayout"
         class="usage-disclosure"
         :aria-expanded="trendOpen"
         aria-controls="settings-usage-trend"
@@ -116,7 +116,7 @@
         }}</BButton
       >
       <section
-        v-if="!settingsLayout || trendOpen"
+        v-if="trendOpen"
         id="settings-usage-trend"
         class="usage-section"
         aria-labelledby="usage-trend-title"
@@ -188,7 +188,7 @@
                 </span>
               </div>
               <div class="record-meta">
-                <span :class="{ 'record-time-inline': settingsLayout }">{{ formatDateTime(item.createdAt) }}</span>
+                <span class="record-time-inline">{{ formatDateTime(item.createdAt) }}</span>
                 <span>{{ moduleLabel(item.module) }}</span>
                 <span v-if="item.organizeRunId">{{
                   t('settings.ai.usage.runResources', { n: item.resourceCount })
@@ -203,7 +203,7 @@
                 {{ t('settings.ai.usage.settlementPending') }}
               </small>
             </div>
-            <time v-if="settingsLayout" class="record-time">{{ formatDateTime(item.createdAt) }}</time>
+            <time class="record-time">{{ formatDateTime(item.createdAt) }}</time>
             <div class="record-charge">
               <strong>{{ formatExactTokens(item.chargedTokens) }}</strong>
               <span>tokens</span>
@@ -230,73 +230,81 @@
       </section>
     </div>
 
-    <div v-else class="usage-rules">
-      <div class="rule-callout">
-        <span class="rule-callout-icon">
-          <SvgIcon :src="icon.common.magicWand" size="19" aria-hidden="true" />
-        </span>
-        <div>
-          <strong>{{ t('settings.ai.usage.ruleTitle') }}</strong>
-          <p>{{ t('settings.ai.usage.ruleDescription') }}</p>
-        </div>
-      </div>
-
-      <section class="rule-section">
-        <div class="rule-section-title">
-          <span class="rule-dot rule-dot--charged"></span>
+    <BDrawer
+      :open="rulesOpen"
+      :title="t('settings.ai.usage.rulesTab')"
+      width="var(--ui-layout-720, 720px)"
+      mobile-full-screen
+      @close="rulesOpen = false"
+    >
+      <div class="usage-rules">
+        <div class="rule-callout">
+          <span class="rule-callout-icon">
+            <SvgIcon :src="icon.common.magicWand" size="19" aria-hidden="true" />
+          </span>
           <div>
-            <h4>{{ t('settings.ai.usage.chargedTitle') }}</h4>
-            <p>{{ t('settings.ai.usage.chargedDescription') }}</p>
+            <strong>{{ t('settings.ai.usage.ruleTitle') }}</strong>
+            <p>{{ t('settings.ai.usage.ruleDescription') }}</p>
           </div>
         </div>
-        <div class="rule-groups">
-          <article v-for="group in tokenActionGroups" :key="group.module" class="rule-group">
-            <strong>{{ moduleLabel(group.module) }}</strong>
-            <div class="rule-action-list">
-              <span v-for="action in group.actions" :key="action.id" class="rule-action">
-                {{ actionLabel(action.labelKey) }}
-                <small v-if="action.unit === 'item'">{{ t('settings.ai.usage.perItem') }}</small>
-              </span>
-            </div>
-          </article>
-        </div>
-      </section>
 
-      <section class="rule-section">
-        <div class="rule-section-title">
-          <span class="rule-dot rule-dot--free"></span>
-          <div>
-            <h4>{{ t('settings.ai.usage.freeTitle') }}</h4>
-            <p>{{ t('settings.ai.usage.freeDescription') }}</p>
-          </div>
-        </div>
-        <div class="free-grid">
-          <article v-for="action in data?.catalog.freeActions || []" :key="action.id" class="free-card">
-            <SvgIcon :src="icon.message.success" size="15" aria-hidden="true" />
+        <section class="rule-section">
+          <div class="rule-section-title">
+            <span class="rule-dot rule-dot--charged"></span>
             <div>
-              <strong>{{ freeActionLabel(action.labelKey) }}</strong>
-              <p>{{ freeActionDescription(action.labelKey) }}</p>
+              <h4>{{ t('settings.ai.usage.chargedTitle') }}</h4>
+              <p>{{ t('settings.ai.usage.chargedDescription') }}</p>
             </div>
-          </article>
-        </div>
-      </section>
+          </div>
+          <div class="rule-groups">
+            <article v-for="group in tokenActionGroups" :key="group.module" class="rule-group">
+              <strong>{{ moduleLabel(group.module) }}</strong>
+              <div class="rule-action-list">
+                <span v-for="action in group.actions" :key="action.id" class="rule-action">
+                  {{ actionLabel(action.labelKey) }}
+                  <small v-if="action.unit === 'item'">{{ t('settings.ai.usage.perItem') }}</small>
+                </span>
+              </div>
+            </article>
+          </div>
+        </section>
 
-      <div class="boundary-notes">
-        <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.cacheRule') }}</p>
-        <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.repairRule') }}</p>
-        <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.failureRule') }}</p>
-        <p
-          ><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{
-            t('settings.ai.usage.missingUsageRule')
-          }}</p
-        >
-        <p
-          ><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{
-            t('settings.ai.usage.freeLimitRule')
-          }}</p
-        >
+        <section class="rule-section">
+          <div class="rule-section-title">
+            <span class="rule-dot rule-dot--free"></span>
+            <div>
+              <h4>{{ t('settings.ai.usage.freeTitle') }}</h4>
+              <p>{{ t('settings.ai.usage.freeDescription') }}</p>
+            </div>
+          </div>
+          <div class="free-grid">
+            <article v-for="action in data?.catalog.freeActions || []" :key="action.id" class="free-card">
+              <SvgIcon :src="icon.message.success" size="15" aria-hidden="true" />
+              <div>
+                <strong>{{ freeActionLabel(action.labelKey) }}</strong>
+                <p>{{ freeActionDescription(action.labelKey) }}</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <div class="boundary-notes">
+          <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.cacheRule') }}</p>
+          <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.repairRule') }}</p>
+          <p><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{ t('settings.ai.usage.failureRule') }}</p>
+          <p
+            ><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{
+              t('settings.ai.usage.missingUsageRule')
+            }}</p
+          >
+          <p
+            ><SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />{{
+              t('settings.ai.usage.freeLimitRule')
+            }}</p
+          >
+        </div>
       </div>
-    </div>
+    </BDrawer>
 
     <AiUsageRunModal v-model:visible="runDetailVisible" :run="selectedUsage" :days="days" />
     <AiUsageDetailModal v-model:visible="detailVisible" :execution="selectedUsage" />
@@ -313,14 +321,14 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BPagination from '@/components/base/BasicComponents/BPagination.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import AiUsageRunModal from './AiUsageRunModal.vue';
   import AiUsageDetailModal from '@/components/aiSkills/AiUsageDetailModal.vue';
   import { AI_USAGE_FILTER_MODULE_KEYS, aiUsageModuleKey } from '@/components/aiSkills/aiUsageModules';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
-  withDefaults(defineProps<{ settingsLayout?: boolean }>(), { settingsLayout: false });
+  const emit = defineEmits<{ refresh: [] }>();
   const breakdownOpen = ref(false);
   const trendOpen = ref(false);
 
@@ -376,7 +384,7 @@
   }
 
   const { t, locale } = useI18n();
-  const activeTab = ref('details');
+  const rulesOpen = ref(false);
   const days = ref(7);
   const moduleFilter = ref('all');
   const runDetailVisible = ref(false);
@@ -389,10 +397,6 @@
   const detailVisible = ref(false);
   let requestSequence = 0;
 
-  const tabOptions = computed(() => [
-    { key: 'details', label: t('settings.ai.usage.detailsTab') },
-    { key: 'rules', label: t('settings.ai.usage.rulesTab') },
-  ]);
   const periodOptions = computed(() =>
     [7, 30, 90].map((value) => ({ label: t('settings.ai.usage.days', { n: value }), value })),
   );
@@ -497,8 +501,13 @@
     });
   }
 
-  function handleTabChange(value: string) {
-    if (value !== 'rules') return;
+  function refresh() {
+    emit('refresh');
+    void load(true);
+  }
+
+  function openRules() {
+    rulesOpen.value = true;
     recordOperation({ module: 'AI 用量与计费', operation: '查看计费规则' });
   }
 
@@ -634,10 +643,9 @@
   }
 
   .usage-head h3 {
-    font-size: var(--ui-font-14, 14px);
+    font-size: var(--ui-font-17, 17px);
   }
 
-  .usage-head p,
   .usage-section-head p,
   .rule-section-title p,
   .rule-callout p,
@@ -901,6 +909,7 @@
 
   .record-title-row > strong {
     min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--text-color);
     font-size: var(--ui-font-12_5, 12.5px);
   }
@@ -1130,12 +1139,6 @@
       padding-inline: 12px;
     }
 
-    :deep(.tab-container .tab) {
-      min-height: 44px;
-      box-sizing: border-box;
-      padding-block: 10px;
-    }
-
     .usage-filters {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1203,72 +1206,80 @@
     }
   }
 
-  .ai-usage-center.is-settings {
-    .usage-head {
-      padding-bottom: var(--ui-space-18, 18px);
-      border-bottom: 1px solid var(--card-border-color);
-    }
-    .usage-head h3 {
-      font-size: var(--ui-font-16, 16px);
-    }
-    .usage-head p {
-      font-size: var(--ui-font-13, 13px);
-    }
-    .usage-summary {
-      gap: var(--ui-space-12, 12px);
-    }
-    .summary-card {
-      background: transparent;
-    }
-    .usage-disclosure {
-      align-self: flex-start;
-      justify-content: flex-start;
-      width: auto;
-      gap: var(--ui-space-8, 8px);
-      padding: var(--ui-space-8, 8px) 0;
-      border: 0;
-      background: transparent;
-    }
-    .usage-records {
-      gap: 0;
-    }
+  .usage-head-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ui-space-8, 8px);
+  }
+  .usage-rules-button.b_btn {
+    color: var(--workspace-purple-text);
+  }
+  .usage-summary {
+    gap: 0;
+    border: 1px solid var(--workspace-divider);
+    border-radius: 10px;
+    background: var(--workspace-canvas);
+  }
+  .summary-card {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    overflow-wrap: anywhere;
+  }
+  .summary-card + .summary-card {
+    border-inline-start: 1px solid var(--workspace-divider);
+  }
+  .usage-disclosure {
+    justify-content: flex-start;
+    width: auto;
+    margin-block-start: var(--ui-space-7, 7px);
+    margin-inline-end: var(--ui-space-14, 14px);
+    gap: var(--ui-space-6, 6px);
+    padding-inline: 0;
+    border: 0;
+    background: transparent;
+  }
+  .usage-records {
+    gap: 0;
+  }
+  .usage-record {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-110, 110px), 17%)
+      minmax(var(--ui-layout-75, 75px), 13%) var(--ui-layout-16, 16px);
+    min-height: var(--ui-layout-62, 62px);
+    padding: var(--ui-space-10, 10px) 0;
+    border: 0;
+    border-bottom: 1px solid var(--workspace-divider);
+    border-radius: 0;
+    background: transparent;
+  }
+  .record-icon,
+  .record-time-inline {
+    display: none;
+  }
+  .record-time {
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
+  }
+  @media (max-width: 767px) {
     .usage-record {
-      grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-130, 130px), 19%) minmax(
-          var(--ui-layout-75, 75px),
-          12%
-        ) var(--ui-layout-16, 16px);
-      min-height: var(--ui-layout-90, 90px);
-      padding: var(--ui-space-18, 18px) 0;
-      border: 0;
-      border-bottom: 1px solid var(--card-border-color);
-      border-radius: 0;
-      background: transparent;
+      grid-template-columns: minmax(0, 1fr) auto var(--ui-layout-16, 16px);
     }
-    .record-icon {
+    .record-time {
       display: none;
     }
     .record-time-inline {
-      display: none;
+      display: inline;
     }
-    .record-time {
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
+    .usage-summary {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-  }
-  @media (max-width: 767px) {
-    .ai-usage-center.is-settings {
-      .usage-record {
-        grid-template-columns: minmax(0, 1fr) auto 16px;
-      }
-      .record-time {
-        display: none;
-      }
-      .record-time-inline {
-        display: inline;
-      }
-      .usage-filters {
-        flex-wrap: wrap;
-      }
+    .summary-card {
+      padding: var(--ui-space-8, 8px);
+    }
+    .usage-head {
+      flex-wrap: wrap;
     }
   }
 </style>

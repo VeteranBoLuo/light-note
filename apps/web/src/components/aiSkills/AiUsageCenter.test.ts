@@ -34,12 +34,11 @@ vi.mock('@/components/base/BasicComponents/BSelect.vue', () => ({
 vi.mock('@/components/base/BasicComponents/BPagination.vue', () => ({
   default: { template: '<div class="pagination-stub" />' },
 }));
-vi.mock('@/components/base/BasicComponents/BTabs.vue', () => ({
+vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
   default: {
-    props: ['activeTab', 'options'],
-    emits: ['update:activeTab', 'change'],
-    template:
-      '<div><button v-for="item in options" :key="item.key" @click="$emit(\'update:activeTab\', item.key); $emit(\'change\', item.key)">{{ item.label }}</button></div>',
+    props: ['open'],
+    emits: ['close'],
+    template: '<aside v-if="open"><slot /><button @click="$emit(\'close\')">close</button></aside>',
   },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
@@ -190,6 +189,9 @@ describe('AiUsageCenter', () => {
       operation: '查看计费规则',
     });
     expect(host.textContent).toContain('settings.ai.usage.freeActions.coreEditing.title');
+    host.querySelector<HTMLButtonElement>('aside button')?.click();
+    await vi.waitFor(() => expect(host.querySelector('aside')).toBeNull());
+    expect(host.querySelector('.usage-record')).toBe(record);
   });
 
   it('账本不可用时显示稳定错误和重试入口', async () => {

@@ -1,10 +1,6 @@
 import { publicResourceNotificationVisibleSql } from '../util/publicResources/notifications.js';
 import { publicResourceSchemaReady } from '../util/publicResources/schema.js';
-import {
-  COMMUNITY_CHAT_NOTIFICATION_PREVIEW_SQL,
-  COMMUNITY_CHAT_TARGETED_NOTIFICATION_SQL,
-} from '../util/notificationVisibility.js';
-import { withCommunityChatNotificationPreview } from '../util/services/communityChatNotificationService.js';
+import { COMMUNITY_CHAT_TARGETED_NOTIFICATION_SQL } from '../util/notificationVisibility.js';
 import { readNativeNotifications } from '../util/nativeNotificationSync.js';
 import { markNotificationSnapshotRead } from '../util/notificationReadSnapshot.js';
 import { communityFeedSchemaReady } from '../util/communityFeed/schema.js';
@@ -190,13 +186,12 @@ export const list = async (req, res) => {
     const readItems = async () => {
       const [rows] = await db.query(
         `SELECT id, type, title, ${feedNotificationContentSql(feedReady)} AS content, link, meta, is_read, create_time,
-          ${feedNotificationPostReviewSql(feedReady)} AS post_review,
-          ${COMMUNITY_CHAT_NOTIFICATION_PREVIEW_SQL} AS chat_preview
+          ${feedNotificationPostReviewSql(feedReady)} AS post_review
          FROM notification WHERE ${whereSql}
          ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?`,
         [...params, pageSize, offset],
       );
-      const items = rows.map((row) => withCommunityChatNotificationPreview(withFeedNotificationPostReview(row)));
+      const items = rows.map(withFeedNotificationPostReview);
       await attachTodoStates(items, userId, db);
       return items;
     };

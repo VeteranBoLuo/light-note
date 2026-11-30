@@ -5,18 +5,21 @@ import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
 import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 import { useGrowth } from '@/composables/useGrowth.ts';
+import { useUserStore } from '@/store';
 import { recordOperation } from '@/api/commonApi.ts';
 import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
 import cloudSpaceStore from '@/store/cloudSpace.ts';
 
-export type TrashResourceType = 'bookmark' | 'note' | 'file';
+export type TrashResourceType = 'bookmark' | 'note' | 'file' | 'todo';
 export interface TrashItem {
   id: string;
+  key: string;
   resourceType: TrashResourceType;
   name?: string;
   deletedAt?: string;
   fileSize?: number;
   batchCount?: number;
+  occurrenceDate?: string | null;
 }
 export type TrashEntry = Pick<TrashItem, 'id' | 'resourceType' | 'batchCount'>;
 
@@ -38,214 +41,348 @@ export function getTrashStorageWarnLevel(percent: number): 'danger' | 'warning' 
   return '';
 }
 
+export function formatTrashDeletedAt(value = '', mobile = false, year = new Date().getFullYear()) {
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+  if (!match) return value || '-';
+  const date = mobile && match[1].startsWith(String(year)) ? match[1].slice(5) : match[1];
+  return `${date} ${match[2]}`;
+}
+
+export function trashNameParts(item: Pick<TrashItem, 'name' | 'resourceType'>) {
+  const name = item.name || '-';
+  const dot = name.lastIndexOf('.');
+  if (item.resourceType !== 'file' || dot < 1 || name.length - dot > 16) return [name, ''];
+  const stem = Array.from(name.slice(0, dot));
+  const tailLength = stem.length > 12 ? 6 : 0;
+  return [
+    stem.slice(0, stem.length - tailLength).join(''),
+    stem.slice(stem.length - tailLength).join('') + name.slice(dot),
+  ];
+}
+
+const PAGE_SIZE = 100;
+
 export function useTrash() {
   const { t } = useI18n();
   const { growth, load: loadGrowth } = useGrowth();
   const cloud = cloudSpaceStore();
+  const user = useUserStore();
   const loading = ref(false);
+  const loadingMore = ref(false);
+  const failed = ref(false);
+  const loadMoreFailed = ref(false);
+  const hasMore = ref(false);
+  const initialized = ref(false);
+  const scopePending = ref(false);
+  const actionPending = ref(false);
   const emptyingAll = ref(false);
   const restoringAll = ref(false);
   const items = ref<TrashItem[]>([]);
   const total = ref(0);
+  const trashTotal = ref(0);
   const filterType = ref<'' | TrashResourceType>('');
   const keyword = ref('');
   const selectedIds = ref<string[]>([]);
+  const selectionResetVersion = ref(0);
   const trashFileSize = ref(0);
+  const storageKnown = ref(false);
   let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+  let requestSeq = 0;
+  let mutationSeq = 0;
+  let nextCursor: string | null = null;
+  let appliedFilters = { resourceType: '', keyword: '' };
 
   const retainDays = computed(() => growth.value?.trashDays || 30);
-  const trashFileSizeText = computed(() => formatTrashSize(trashFileSize.value));
+  const trashFileSizeText = computed(() => (storageKnown.value ? formatTrashSize(trashFileSize.value) : '—'));
   const trashFileSizePercent = computed(() =>
     getTrashStorageUsagePercent(trashFileSize.value, Number(growth.value?.spaceMb || cloud.maxSpace || 1024)),
   );
-  const trashFileSizeWarnLevel = computed(() => getTrashStorageWarnLevel(trashFileSizePercent.value));
+  const trashFileSizeWarnLevel = computed(() =>
+    storageKnown.value ? getTrashStorageWarnLevel(trashFileSizePercent.value) : '',
+  );
+  const listLocked = computed(() => loading.value || scopePending.value || failed.value || actionPending.value);
   const selectedItems = computed<TrashEntry[]>(() => {
     const selected = new Set(selectedIds.value);
     return items.value
-      .filter((item) => selected.has(item.id))
-      .map((item) => ({ id: item.id, resourceType: item.resourceType, batchCount: item.batchCount }));
+      .filter((item) => selected.has(item.key))
+      .map(({ id, resourceType, batchCount }) => ({ id, resourceType, batchCount }));
   });
-  const pageSubtitle = computed(() =>
-    total.value ? t('trash.summary', { count: total.value, size: trashFileSizeText.value }) : t('trash.subtitle'),
+  const pageSubtitle = computed(() => t('trash.summary', { count: trashTotal.value, size: trashFileSizeText.value }));
+  const mobileSummary = computed(() =>
+    t('trash.mobileSummary', { count: trashTotal.value, size: trashFileSizeText.value }),
   );
+  const normalize = (page: any[]): TrashItem[] =>
+    page.map((item) => ({
+      ...item,
+      id: String(item.id),
+      key: `${item.resourceType}:${item.id}`,
+      deletedAt: typeof item.deletedAt === 'string' ? item.deletedAt : '',
+      fileSize: Number(item.fileSize || 0),
+      batchCount: Math.max(1, Number(item.batchCount || 1)),
+    }));
+  const filters = () => ({ resourceType: filterType.value, keyword: keyword.value.trim() });
+  const sameFilters = (a: typeof appliedFilters, b: typeof appliedFilters) =>
+    a.resourceType === b.resourceType && a.keyword === b.keyword;
 
-  async function fetchTrashFileSize() {
+  function clearSelection() {
+    selectedIds.value = [];
+    selectionResetVersion.value += 1;
+  }
+
+  async function requestPage(snapshot: typeof appliedFilters, cursor: string | null) {
+    const response = await apiBasePost(
+      '/api/trash/list',
+      {
+        resourceType: snapshot.resourceType || undefined,
+        keyword: snapshot.keyword || undefined,
+        pageSize: PAGE_SIZE,
+        cursor,
+      },
+      { silent: true, activity: cursor ? 'incremental' : 'foreground' },
+    );
+    if (response.status !== 200) throw new Error('Trash list request failed');
+    return response.data || {};
+  }
+
+  async function fetchList(options: { preserveRange?: boolean; preserveSelection?: boolean } = {}) {
+    if (keywordTimer) clearTimeout(keywordTimer);
+    const snapshot = filters();
+    const seq = ++requestSeq;
+    const target = options.preserveRange ? Math.max(PAGE_SIZE, items.value.length) : PAGE_SIZE;
+    const selection = [...selectedIds.value];
+    if (!options.preserveSelection) clearSelection();
+    loading.value = true;
+    loadingMore.value = false;
+    failed.value = false;
+    loadMoreFailed.value = false;
+    hasMore.value = false;
+    const sizeRequest = apiBasePost('/api/trash/fileSize', {}, { silent: true, activity: 'background' })
+      .then((response) => {
+        if (seq === requestSeq && response.status === 200) {
+          trashFileSize.value = Number(response.data?.totalSize || 0);
+          storageKnown.value = true;
+        }
+      })
+      .catch(() => {});
     try {
-      const response = await apiBasePost('/api/trash/fileSize', {});
-      if (response.status === 200) trashFileSize.value = response.data?.totalSize || 0;
+      let page = await requestPage(snapshot, null);
+      if (seq !== requestSeq) return false;
+      const first = page;
+      const loaded = new Map(normalize(page.items || []).map((item) => [item.key, item]));
+      while (loaded.size < target && page.hasMore && page.nextCursor) {
+        const cursor = page.nextCursor;
+        page = await requestPage(snapshot, cursor);
+        if (seq !== requestSeq) return false;
+        if (page.hasMore && page.nextCursor === cursor) throw new Error('Trash cursor did not advance');
+        for (const item of normalize(page.items || [])) loaded.set(item.key, item);
+      }
+      items.value = [...loaded.values()];
+      total.value = Number(first.total || 0);
+      trashTotal.value = Number(first.trashTotal ?? first.total ?? 0);
+      nextCursor = page.nextCursor || null;
+      hasMore.value = Boolean(page.hasMore && nextCursor);
+      initialized.value = true;
+      appliedFilters = snapshot;
+      if (options.preserveSelection) selectedIds.value = selection.filter((key) => loaded.has(key));
+      return true;
     } catch {
-      trashFileSize.value = 0;
+      if (seq === requestSeq) {
+        failed.value = true;
+        if (!sameFilters(appliedFilters, snapshot)) items.value = [];
+      }
+      return false;
+    } finally {
+      if (seq === requestSeq) {
+        loading.value = false;
+        scopePending.value = false;
+      }
+      void sizeRequest;
     }
   }
 
-  async function fetchList() {
-    loading.value = true;
-    selectedIds.value = [];
+  async function loadMore() {
+    if (listLocked.value || loadingMore.value || loadMoreFailed.value || !hasMore.value || !nextCursor) return false;
+    const seq = requestSeq;
+    const cursor = nextCursor;
+    loadingMore.value = true;
     try {
-      const [response] = await Promise.all([
-        apiBasePost('/api/trash/list', {
-          resourceType: filterType.value || undefined,
-          keyword: keyword.value.trim() || undefined,
-          pageSize: 200,
-          currentPage: 1,
-        }),
-        fetchTrashFileSize(),
-      ]);
-      if (response.status !== 200) return;
-      items.value = response.data?.items || [];
-      total.value = response.data?.total || 0;
+      const page = await requestPage(appliedFilters, cursor);
+      if (seq !== requestSeq) return false;
+      if (page.hasMore && page.nextCursor === cursor) throw new Error('Trash cursor did not advance');
+      const merged = new Map(items.value.map((item) => [item.key, item]));
+      for (const item of normalize(page.items || [])) merged.set(item.key, item);
+      items.value = [...merged.values()];
+      nextCursor = page.nextCursor || null;
+      hasMore.value = Boolean(page.hasMore && nextCursor);
+      return true;
+    } catch {
+      if (seq === requestSeq) loadMoreFailed.value = true;
+      return false;
     } finally {
-      loading.value = false;
+      if (seq === requestSeq) loadingMore.value = false;
     }
+  }
+
+  function retry() {
+    if (failed.value) return fetchList({ preserveRange: true, preserveSelection: true });
+    loadMoreFailed.value = false;
+    return loadMore();
   }
 
   function setFilter(type: '' | TrashResourceType) {
-    if (filterType.value === type) return;
+    if (actionPending.value || filterType.value === type) return;
     filterType.value = type;
-    fetchList();
-  }
-
-  function groupByType(entries: TrashEntry[]) {
-    const groups = new Map<TrashResourceType, string[]>();
-    entries.forEach(({ id, resourceType }) => {
-      if (!groups.has(resourceType)) groups.set(resourceType, []);
-      groups.get(resourceType)!.push(id);
-    });
-    return [...groups.entries()];
+    void fetchList();
   }
 
   function normalizeEntries(value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>): TrashEntry[] {
-    const entries = Array.isArray(value) ? value : [value];
-    return entries.map(({ id, resourceType, batchCount }) => ({ id, resourceType, batchCount }));
+    return (Array.isArray(value) ? value : [value]).map(({ id, resourceType, batchCount }) => ({
+      id,
+      resourceType,
+      batchCount,
+    }));
   }
 
-  function affectedEntryCount(entries: TrashEntry[]) {
-    return entries.reduce((total, entry) => total + Math.max(1, Number(entry.batchCount || 1)), 0);
-  }
-
-  async function restore(entries: TrashEntry[]) {
-    if (blockGuestWrite('restore-trash') || !entries.length) return;
+  async function mutateEntries(mode: 'restore' | 'permanentDelete', entries: TrashEntry[]) {
+    if (
+      actionPending.value ||
+      !entries.length ||
+      blockGuestWrite(mode === 'restore' ? 'restore-trash' : 'delete-trash')
+    )
+      return;
+    const operation = ++mutationSeq;
+    actionPending.value = true;
+    const groups = new Map<TrashResourceType, string[]>();
+    for (const entry of entries) {
+      if (!groups.has(entry.resourceType)) groups.set(entry.resourceType, []);
+      groups.get(entry.resourceType)!.push(entry.id);
+    }
+    let success = 0;
+    let complete = false;
     try {
-      let success = 0;
-      for (const [resourceType, ids] of groupByType(entries)) {
-        const response = await apiBasePost('/api/trash/restore', { resourceType, ids });
-        if (response.status === 200) success += response.data?.restored || 0;
+      for (const [resourceType, ids] of groups) {
+        // Permanent deletion accepts at most 100 IDs; large selections use bounded requests.
+        for (let offset = 0; offset < ids.length; offset += 100) {
+          const response = await apiBasePost(`/api/trash/${mode}`, {
+            resourceType,
+            ids: ids.slice(offset, offset + 100),
+          });
+          if (operation !== mutationSeq) return;
+          if (response.status !== 200) return;
+          success += Number(response.data?.[mode === 'restore' ? 'restored' : 'deleted'] || 0);
+        }
       }
-      if (!success) {
-        // 此前静默 return:用户点了恢复却毫无反馈,无法区分失败与未生效
-        message.warning(t('trash.restoreFailed'));
-        return;
+      complete = true;
+      if (success) message.success(t(mode === 'restore' ? 'trash.restoreSuccess' : 'trash.permanentDeleteSuccess'));
+      else message.warning(t(mode === 'restore' ? 'trash.restoreFailed' : 'common.deleteFailed'));
+    } catch {
+      // The request layer already reports transport and business errors.
+    } finally {
+      if (operation === mutationSeq) {
+        if (success) {
+          if (!complete) message.warning(t('trash.partialSuccess', { count: success }));
+          const log = mode === 'restore' ? OPERATION_LOG_MAP.trash.restore : OPERATION_LOG_MAP.trash.permanentDelete;
+          recordOperation({
+            ...log,
+            operation: `${mode === 'restore' ? '恢复' : '永久删除'}回收站资源成功【${success}项】`,
+          });
+          await Promise.all([fetchList({ preserveRange: true, preserveSelection: !complete }), cloud.getUsedSpace()]);
+        }
+        if (operation === mutationSeq) actionPending.value = false;
       }
-      message.success(t('trash.restoreSuccess'));
-      recordOperation({ ...OPERATION_LOG_MAP.trash.restore, operation: `恢复回收站资源成功【${success}项】` });
-      await Promise.all([fetchList(), cloud.getUsedSpace()]);
-    } catch (error: any) {
-      message.error(error?.message || t('trash.restoreFailed'));
     }
   }
 
-  function confirmRestore(value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>) {
+  function confirmEntries(
+    mode: 'restore' | 'permanentDelete',
+    value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>,
+  ) {
+    if (listLocked.value) return;
     const entries = normalizeEntries(value);
+    if (!entries.length) return;
     Alert.alert({
-      title: t('trash.restore'),
-      content: t('trash.restoreConfirm', { count: affectedEntryCount(entries) }),
-      onOk: () => restore(entries),
+      title: t(`trash.${mode}`),
+      okType: mode === 'permanentDelete' ? 'danger' : 'primary',
+      okText: t(`trash.${mode}`),
+      content: t(mode === 'restore' ? 'trash.restoreConfirm' : 'trash.permanentDeleteConfirm', {
+        count: entries.reduce((count, entry) => count + Math.max(1, Number(entry.batchCount || 1)), 0),
+      }),
+      onOk: () => mutateEntries(mode, entries),
     });
   }
 
-  async function permanentlyDelete(entries: TrashEntry[]) {
-    if (blockGuestWrite('delete-trash') || !entries.length) return;
+  async function mutateAll(mode: 'restoreAll' | 'emptyAll') {
+    if (actionPending.value || blockGuestWrite(mode === 'restoreAll' ? 'restore-trash' : 'delete-trash')) return;
+    const operation = ++mutationSeq;
+    actionPending.value = true;
+    const pending = mode === 'restoreAll' ? restoringAll : emptyingAll;
+    pending.value = true;
     try {
-      let success = 0;
-      for (const [resourceType, ids] of groupByType(entries)) {
-        const response = await apiBasePost('/api/trash/permanentDelete', { resourceType, ids });
-        if (response.status === 200) success += response.data?.deleted || 0;
-      }
-      if (!success) {
-        message.warning(t('common.deleteFailed'));
-        return;
-      }
-      message.success(t('trash.permanentDeleteSuccess'));
-      recordOperation({
-        ...OPERATION_LOG_MAP.trash.permanentDelete,
-        operation: `永久删除回收站资源成功【${success}项】`,
-      });
-      await Promise.all([fetchList(), cloud.getUsedSpace()]);
-    } catch (error: any) {
-      message.error(error?.message || t('common.deleteFailed'));
-    }
-  }
-
-  function confirmDelete(value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>) {
-    const entries = normalizeEntries(value);
-    Alert.alert({
-      title: t('trash.permanentDelete'),
-      content: t('trash.permanentDeleteConfirm', { count: affectedEntryCount(entries) }),
-      onOk: () => permanentlyDelete(entries),
-    });
-  }
-
-  function confirmRestoreAll() {
-    Alert.alert({
-      title: t('trash.restoreAll'),
-      content: t('trash.restoreAllConfirm', { count: total.value }),
-      onOk: restoreAll,
-    });
-  }
-
-  async function restoreAll() {
-    if (blockGuestWrite('restore-trash')) return;
-    restoringAll.value = true;
-    try {
-      const response = await apiBasePost('/api/trash/restoreAll', {});
-      if (response.status !== 200) return;
-      const restored = Number(response.data?.restored || 0);
-      message.success(response.msg || t('trash.restoreSuccess'));
-      if (restored > 0) {
+      const response = await apiBasePost(`/api/trash/${mode}`, {});
+      if (operation !== mutationSeq || response.status !== 200) return;
+      message.success(t(mode === 'restoreAll' ? 'trash.restoreSuccess' : 'trash.emptyAllSuccess'));
+      const affected = Number(response.data?.[mode === 'restoreAll' ? 'restored' : 'deleted'] || 0);
+      if (affected)
         recordOperation({
-          ...OPERATION_LOG_MAP.trash.restoreAll,
-          operation: `一键恢复全部回收站资源成功【${restored}项】`,
+          ...OPERATION_LOG_MAP.trash[mode],
+          operation: `${mode === 'restoreAll' ? '恢复' : '清空'}全部回收站资源成功【${affected}项】`,
         });
-      }
-      await Promise.all([fetchList(), cloud.getUsedSpace()]);
-    } catch (error: any) {
-      message.error(error?.message || t('trash.restoreFailed'));
+      await Promise.all([fetchList({ preserveRange: true }), cloud.getUsedSpace()]);
+    } catch {
+      // The request layer owns the error toast.
     } finally {
-      restoringAll.value = false;
+      if (operation === mutationSeq) {
+        pending.value = false;
+        actionPending.value = false;
+      }
     }
   }
 
-  function confirmEmptyAll() {
+  function confirmAll(mode: 'restoreAll' | 'emptyAll') {
+    if (listLocked.value || !trashTotal.value) return;
     Alert.alert({
-      title: t('trash.emptyAll'),
-      content: t('trash.emptyAllConfirm'),
-      onOk: emptyAll,
+      title: t(`trash.${mode}`),
+      okType: mode === 'emptyAll' ? 'danger' : 'primary',
+      okText: t(`trash.${mode}`),
+      content: t(mode === 'restoreAll' ? 'trash.restoreAllConfirm' : 'trash.emptyAllConfirm', {
+        count: trashTotal.value,
+      }),
+      onOk: () => mutateAll(mode),
     });
   }
 
-  async function emptyAll() {
-    if (blockGuestWrite('delete-trash')) return;
-    emptyingAll.value = true;
-    try {
-      const response = await apiBasePost('/api/trash/emptyAll', {});
-      if (response.status !== 200) return;
-      const deleted = Number(response.data?.deleted || 0);
-      message.success(t('trash.emptyAllSuccess'));
-      if (deleted > 0) {
-        recordOperation({ ...OPERATION_LOG_MAP.trash.emptyAll, operation: `清空回收站成功【${deleted}项】` });
-      }
-      await Promise.all([fetchList(), cloud.getUsedSpace()]);
-    } catch (error: any) {
-      message.error(error?.message || t('common.deleteFailed'));
-    } finally {
-      emptyingAll.value = false;
-    }
-  }
+  watch(
+    keyword,
+    () => {
+      if (keywordTimer) clearTimeout(keywordTimer);
+      requestSeq += 1;
+      loading.value = false;
+      loadingMore.value = false;
+      scopePending.value = true;
+      clearSelection();
+      keywordTimer = setTimeout(() => void fetchList(), 300);
+    },
+    { flush: 'sync' },
+  );
 
-  watch(keyword, () => {
-    if (keywordTimer) clearTimeout(keywordTimer);
-    keywordTimer = setTimeout(fetchList, 300);
-  });
+  watch(
+    () => user.id,
+    () => {
+      requestSeq += 1;
+      mutationSeq += 1;
+      actionPending.value = false;
+      emptyingAll.value = false;
+      restoringAll.value = false;
+      items.value = [];
+      total.value = trashTotal.value = trashFileSize.value = 0;
+      storageKnown.value = false;
+      initialized.value = false;
+      void fetchList();
+      void loadGrowth();
+      void cloud.getUsedSpace();
+    },
+    { flush: 'sync' },
+  );
 
   onMounted(() => {
     void fetchList();
@@ -253,30 +390,46 @@ export function useTrash() {
     void cloud.getUsedSpace();
   });
   onBeforeUnmount(() => {
+    requestSeq += 1;
+    mutationSeq += 1;
     if (keywordTimer) clearTimeout(keywordTimer);
   });
 
   return {
     loading,
+    loadingMore,
+    failed,
+    loadMoreFailed,
+    hasMore,
+    initialized,
+    scopePending,
+    actionPending,
+    listLocked,
     emptyingAll,
     restoringAll,
     items,
     total,
+    trashTotal,
     filterType,
     keyword,
     selectedIds,
     selectedItems,
+    selectionResetVersion,
     retainDays,
     trashFileSize,
     trashFileSizeText,
     trashFileSizePercent,
     trashFileSizeWarnLevel,
     pageSubtitle,
+    mobileSummary,
     fetchList,
+    loadMore,
+    retry,
     setFilter,
-    confirmRestore,
-    confirmDelete,
-    confirmRestoreAll,
-    confirmEmptyAll,
+    confirmRestore: (value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>) => confirmEntries('restore', value),
+    confirmDelete: (value: TrashItem | TrashEntry | Array<TrashItem | TrashEntry>) =>
+      confirmEntries('permanentDelete', value),
+    confirmRestoreAll: () => confirmAll('restoreAll'),
+    confirmEmptyAll: () => confirmAll('emptyAll'),
   };
 }

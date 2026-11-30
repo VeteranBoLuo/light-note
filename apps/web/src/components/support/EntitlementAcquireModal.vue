@@ -76,7 +76,7 @@
   );
   function begin(event: 'enter_points' | 'enter_store') {
     const existing = readEntitlementJourney(user.id);
-    const routePath = router.currentRoute?.value?.fullPath || '/aiUsage';
+    const routePath = router.currentRoute?.value?.fullPath || '/ai-usage';
     const journey =
       existing &&
       existing.asset === props.asset &&

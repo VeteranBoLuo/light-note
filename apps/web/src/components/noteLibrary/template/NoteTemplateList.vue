@@ -7,7 +7,7 @@
       <BTabs v-model:active-tab="filter" variant="segment" :options="filterOptions" />
     </div>
 
-    <div v-auto-scrollbar class="note-template-list__scroll">
+    <div ref="scrollRef" v-auto-scrollbar class="note-template-list__scroll">
       <div v-if="loading" class="note-template-list__status">
         <BLoading inline loading :title="t('note.tplLoading')" />
       </div>
@@ -23,11 +23,11 @@
         <MobileListRow
           v-for="template in filteredTemplates"
           :key="template.id"
-          interactive
+          :interactive="!disabled"
           complex
           :selected="template.id === activeId"
           accent="var(--resource-note-color)"
-          @click="emit('select', template.id)"
+          @click="!disabled && emit('select', template.id)"
         >
           <template #leading>
             <span class="note-template-list__format-icon">
@@ -35,7 +35,7 @@
             </span>
           </template>
           <template #title>{{ template.name }}</template>
-          <template #subtitle>{{ template.description || t('note.templateManager.noDescription') }}</template>
+          <template v-if="template.description" #subtitle>{{ template.description }}</template>
           <template #meta>{{ typeLabel(template.type) }} · {{ formatTime(template.updateTime) }}</template>
           <template #trailing><SvgIcon :src="icon.arrow_right" size="15" aria-hidden="true" /></template>
         </MobileListRow>
@@ -53,6 +53,7 @@
           class="note-template-list__item"
           :class="{ 'is-selected': template.id === activeId }"
           :aria-current="template.id === activeId ? 'true' : undefined"
+          :disabled="disabled"
           @click="emit('select', template.id)"
         >
           <span class="note-template-list__format-icon">
@@ -60,10 +61,10 @@
           </span>
           <span class="note-template-list__copy">
             <strong>{{ template.name }}</strong>
-            <small>{{ template.description || t('note.templateManager.noDescription') }}</small>
+            <small v-if="template.description">{{ template.description }}</small>
             <span>
-              <BChip tone="neutral" size="small">{{ typeLabel(template.type) }}</BChip>
-              <time>{{ formatTime(template.updateTime) }}</time>
+              <span>{{ typeLabel(template.type) }}</span>
+              <time v-if="template.updateTime">{{ formatTime(template.updateTime) }}</time>
             </span>
           </span>
         </BButton>
@@ -76,7 +77,6 @@
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -84,6 +84,7 @@
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import type { NoteTemplateSummary, NoteTemplateType } from '@/types/noteTemplate';
 
   const props = withDefaults(
@@ -93,11 +94,14 @@
       loading?: boolean;
       error?: boolean;
       mobile?: boolean;
+      disabled?: boolean;
     }>(),
-    { activeId: '', loading: false, error: false, mobile: false },
+    { activeId: '', loading: false, error: false, mobile: false, disabled: false },
   );
   const emit = defineEmits<{ select: [id: string]; retry: [] }>();
   const { t, locale } = useI18n();
+  const scrollRef = ref<HTMLElement | null>(null);
+  useDensityScrollAnchor(scrollRef);
   const search = ref('');
   const filter = ref<'all' | NoteTemplateType>('all');
   const filterOptions = computed(() => [
@@ -122,20 +126,28 @@
     if (!value) return t('note.templateManager.neverUpdated');
     const date = new Date(String(value).replace(' ', 'T'));
     if (Number.isNaN(date.getTime())) return String(value).slice(0, 16);
-    return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+    return new Intl.DateTimeFormat(locale.value, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
   }
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .note-template-list {
-    width: var(--ui-layout-320, 320px);
+    .workspace-open-surface();
+    .workspace-navigation-colors(note);
+    width: var(--ui-layout-280, 280px);
     min-width: 0;
     min-height: 0;
     display: flex;
-    flex: 0 0 var(--ui-layout-320, 320px);
+    flex: 0 0 var(--ui-layout-280, 280px);
     flex-direction: column;
-    border-right: 1px solid var(--surface-border-color);
-    background: var(--workspace-panel-bg-color);
+    border-right: 1px solid var(--workspace-border);
   }
   .note-template-list.is-mobile {
     width: 100%;
@@ -148,26 +160,6 @@
     gap: var(--ui-space-8, 8px);
     padding: var(--ui-space-10, 10px);
     border-bottom: 1px solid var(--surface-divider-color);
-  }
-  .note-template-list__tools :deep(.b-input) {
-    border: 1px solid var(--surface-border-color) !important;
-    background: var(--card-background) !important;
-    color: var(--text-color);
-    transition:
-      border-color 0.16s ease,
-      background-color 0.16s ease;
-  }
-  .note-template-list__tools :deep(.b-input::placeholder) {
-    color: var(--desc-color);
-    opacity: 1;
-  }
-  .note-template-list__tools :deep(.b-input:hover) {
-    border-color: var(--sub-text-color) !important;
-  }
-  .note-template-list__tools :deep(.b-input:focus-visible) {
-    border-color: var(--resource-note-color) !important;
-    outline: 2px solid var(--resource-note-color);
-    outline-offset: 1px;
   }
   :deep(.note-template-list__tools .tab-container) {
     width: 100%;
@@ -205,37 +197,32 @@
   .note-template-list__item {
     width: 100%;
     height: auto;
-    min-height: var(--ui-layout-82, 82px);
+    min-height: var(--ui-layout-80, 80px);
+    align-items: flex-start;
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
     padding: var(--ui-space-11, 11px);
-    border: 1px solid transparent !important;
+    border: 1px solid transparent;
     border-radius: 11px;
-    color: var(--text-color);
+    color: var(--workspace-text);
     background: transparent;
     text-align: left;
   }
   .note-template-list__item:hover {
-    border-color: var(--surface-border-color) !important;
-    background: var(--hover-background);
+    .workspace-navigation-hover();
   }
   .note-template-list__item.is-selected {
-    border-color: var(--resource-note-color) !important;
-    background: var(--mobile-selected-bg);
-    color: var(--resource-note-color);
+    .workspace-navigation-selected();
     font-weight: 650;
   }
   .note-template-list__format-icon {
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    flex: 0 0 var(--ui-layout-36, 36px);
+    width: var(--ui-layout-22, 22px);
+    height: var(--ui-layout-22, 22px);
+    flex: 0 0 var(--ui-layout-22, 22px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--resource-note-color);
-    border-radius: 10px;
-    color: var(--resource-note-color);
-    background: var(--resource-note-soft-bg, var(--card-background));
+    color: var(--workspace-note-text);
   }
   .note-template-list__copy {
     min-width: 0;
@@ -264,14 +251,23 @@
     font-weight: 400;
   }
   .note-template-list__copy > span {
+    max-width: 100%;
+    overflow: hidden;
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
+    gap: var(--ui-space-6, 6px);
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-11, 11px);
+    font-weight: 400;
+    white-space: nowrap;
   }
   .note-template-list__copy time {
-    color: var(--muted-text-color, var(--desc-color));
-    font-size: var(--ui-font-10, 10px);
-    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .note-template-list__copy time::before {
+    content: '·';
+    margin-right: var(--ui-space-6, 6px);
   }
   .is-mobile .note-template-list__scroll {
     padding: 12px var(--mobile-page-gutter, 14px) 28px;

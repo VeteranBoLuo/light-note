@@ -11,7 +11,6 @@ const sidepanelSource = readSource('extension/sidepanel.html');
 const serviceWorkerSource = readSource('src/extension/service-worker.ts');
 const captureSource = readSource('src/extension/capture.ts');
 const appSource = readSource('src/extension/ExtensionApp.vue');
-const homeSource = readSource('src/extension/components/ExtensionHome.vue');
 const loginSource = readSource('src/extension/components/ExtensionLogin.vue');
 const bookmarkSource = readSource('src/extension/components/BookmarkCapture.vue');
 const bookmarkCaptureSource = readSource('src/utils/bookmarkCapture.ts');
@@ -19,7 +18,6 @@ const noteSource = readSource('src/extension/components/NoteCapture.vue');
 const fileSource = readSource('src/extension/components/FileCapture.vue');
 const successSource = readSource('src/extension/components/ExtensionSuccessView.vue');
 const richTextSource = readSource('src/extension/components/ExtensionRichTextEditor.vue');
-const draftPersistenceSource = readSource('src/extension/draftPersistence.ts');
 const operationIdempotencySource = readSource('src/extension/operationIdempotency.ts');
 const pageTextImportSource = readSource('src/extension/pageTextImport.ts');
 const viteConfigSource = readSource('vite.extension.config.ts');
@@ -49,9 +47,10 @@ describe('浏览器插件 Manifest 与隐私边界', () => {
     expect(manifest.action.default_title).toBe('__MSG_extensionActionTitle__');
     expect(zhManifestMessages.extensionName.message).toBe('轻笺 · 随手收');
     expect(zhManifestMessages.extensionShortName.message).toBe('轻笺');
-    expect(zhManifestMessages.extensionDescription.message).toBe('随手收下网页、灵感和文件，稍后在轻笺慢慢整理。');
+    expect(storeListingSource).toContain(zhManifestMessages.extensionDescription.message);
     expect(enManifestMessages.extensionName.message).toBe('Light Note · Quick Capture');
     expect(enManifestMessages.extensionShortName.message).toBe('Light Note');
+    expect(storeListingSource).toContain(enManifestMessages.extensionDescription.message);
     expect(sidepanelSource).toContain('<title>轻笺 · 随手收</title>');
     expect(zhLocaleSource).toContain("title: '授权“轻笺 · 随手收”'");
     expect(enLocaleSource).toContain("title: 'Authorize Light Note · Quick Capture'");
@@ -121,18 +120,14 @@ describe('浏览器插件 Manifest 与隐私边界', () => {
   });
 });
 
-describe('浏览器插件三类流程接线', () => {
-  it('入口页明确让用户选择书签、笔记或文件', () => {
-    expect(homeSource).toContain("emit('select', 'bookmark')");
-    expect(homeSource).toContain("emit('select', 'note')");
-    expect(homeSource).toContain("emit('select', 'file')");
-    expect(homeSource).not.toContain('browserExtension.home.description');
+describe('浏览器插件侧栏交互', () => {
+  it('侧栏使用返回图标，登录弹层可通过 Escape 关闭', () => {
     expect(appSource).toContain(':src="icon.arrow_left"');
     expect(appSource).not.toContain(':src="icon.back"');
     expect(loginSource).toContain('@keydown.esc.stop.prevent="emit(\'close\')"');
   });
 
-  it('侧栏只让主内容区滚动，并在三类视图切换后回到顶部', () => {
+  it('侧栏只让主内容区滚动，并在视图切换后回到顶部', () => {
     expect(appSource).toContain('ref="mainRef"');
     expect(appSource).toContain('watch(view, async () =>');
     expect(appSource).toContain('mainRef.value.scrollTop = 0');
@@ -142,13 +137,6 @@ describe('浏览器插件三类流程接线', () => {
       /\.ln-extension-shell \{[\s\S]*grid-template-rows: auto minmax\(0, 1fr\);[\s\S]*overflow: hidden;/u,
     );
     expect(stylesSource).toMatch(/\.ln-extension-main \{[\s\S]*min-height: 0;[\s\S]*overflow-y: auto;/u);
-  });
-
-  it('未登录状态同时提供可点击页头和明确主按钮', () => {
-    expect(appSource).toContain("t('browserExtension.login.headerAction')");
-    expect(appSource).toContain('@click="openAuth"');
-    expect(homeSource).toContain("'is-unauthenticated': !authenticated");
-    expect(homeSource).toContain('<BButton v-else type="primary" @click="emit(\'login\')">');
   });
 
   it('书签视图读取当前页并支持网址与名称一起回填，同时保留 AI、正式保存与待整理三条路径', () => {
@@ -183,16 +171,6 @@ describe('浏览器插件三类流程接线', () => {
     );
   });
 
-  it('书签草稿只在同一次侧栏实例内恢复，重新打开后从当前页开始', () => {
-    expect(appSource).toContain('const draftSessionId = crypto.randomUUID()');
-    expect(appSource).toContain(':draft-session-id="draftSessionId"');
-    expect(bookmarkSource).toContain('draftSessionId: string');
-    expect(bookmarkSource).toContain('sessionId: props.draftSessionId');
-    expect(bookmarkSource).toContain('belongsToExtensionDraftSession(stored.sessionId, props.draftSessionId)');
-    expect(bookmarkSource).toContain('await clearBookmarkDraft()');
-    expect(draftPersistenceSource).toContain('belongsToExtensionDraftSession');
-  });
-
   it('笔记支持两种格式、安全预览和非空正文切换确认', () => {
     expect(noteSource).toContain("draft.type === 'markdown'");
     expect(noteSource).toContain('v-if="draft.type === \'markdown\'"');
@@ -213,11 +191,6 @@ describe('浏览器插件三类流程接线', () => {
     expect(pageTextImportSource).toContain('document.createTextNode(line)');
     expect(pageTextImportSource).toContain('DOMPurify.sanitize');
     expect(noteSource).toContain('page.title.slice(0, 255)');
-    expect(noteSource).toContain('isUntouchedDraft()');
-    expect(draftPersistenceSource).toContain('await tail.catch');
-    expect(draftPersistenceSource).toContain('await clear()');
-    expect(noteSource).toContain('await draftPersistence.save(noteDraftSnapshot())');
-    expect(bookmarkSource).toContain('await draftPersistence.save(bookmarkDraftSnapshot())');
     expect(operationIdempotencySource).toContain("crypto.subtle.digest('SHA-256'");
     expect(noteSource).toContain('ln-extension-note-title-field');
     expect(stylesSource).toContain('.ln-extension-note-title-field');

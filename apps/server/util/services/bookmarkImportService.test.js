@@ -39,6 +39,7 @@ describe('importBookmarksWithTags', () => {
     connection.query
       .mockResolvedValueOnce([[{ id: 'tag-ai', name: 'AI' }]])
       .mockResolvedValueOnce([[{ id: 'bookmark-existing', name: '已有书签', url: 'https://old.example' }]])
+      .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([{ affectedRows: 1 }]);
 
@@ -60,11 +61,11 @@ describe('importBookmarksWithTags', () => {
       ],
     });
 
-    expect(connection.query).toHaveBeenCalledTimes(4);
-    expect(connection.query.mock.calls[2][0]).toBe('INSERT INTO tag SET ?');
-    expect(connection.query.mock.calls[3][0]).toBe('INSERT INTO bookmark SET ?');
-    expect(connection.query.mock.calls[3][1][0].url_exact_hash).toBeInstanceOf(Buffer);
-    expect(connection.query.mock.calls[3][1][0].url_exact_hash).toHaveLength(32);
+    expect(connection.query).toHaveBeenCalledTimes(5);
+    expect(connection.query.mock.calls[3][0]).toBe('INSERT INTO tag SET ?');
+    expect(connection.query.mock.calls[4][0]).toBe('INSERT INTO bookmark SET ?');
+    expect(connection.query.mock.calls[4][1][0].url_exact_hash).toBeInstanceOf(Buffer);
+    expect(connection.query.mock.calls[4][1][0].url_exact_hash).toHaveLength(32);
     expect(mocks.insertData).toHaveBeenCalledTimes(2);
     expect(mocks.insertResourceTagRelations).toHaveBeenNthCalledWith(1, connection, {
       tagIds: ['tag-ai', 'tag-new'],

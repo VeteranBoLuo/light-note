@@ -4209,6 +4209,11 @@
         ? undefined
         : action('fontSize', t('noteDetail.editor.fontSize'), icon.noteDetail.toolbar.fontSize, {
             disabled: fontSizeDisabled,
+            valueLabel: fontSize.enabled
+              ? fontSize.value === null
+                ? '—'
+                : fontSize.value.replace(/^(\d+(?:\.\d+)?)px$/u, '$1') || t('noteDetail.editor.fontSizeDefault')
+              : undefined,
           }),
       fontSizeOptions: richFontSizeChoices.value.map((choice) =>
         action(`fontSize:${choice.value}`, choice.label, '', {

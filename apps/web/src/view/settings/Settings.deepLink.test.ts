@@ -1,70 +1,65 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { resolveSettingsAndInventoryRedirect } from '@/router/settingsNavigation';
 
-const source = readFileSync(resolve(process.cwd(), 'src/view/settings/Settings.vue'), 'utf8');
-const commonRouterSource = readFileSync(resolve(process.cwd(), 'src/router/modules/common.ts'), 'utf8');
-const preferenceSource = readFileSync(resolve(process.cwd(), 'src/view/settings/useDailyBriefPreference.ts'), 'utf8');
+const emptyView = { render: () => null };
 
-describe('设置页端型与深链接状态矩阵', () => {
-  it('桌面端使用左侧分类目录，目录由 settingsRegistry 的唯一事实源生成', () => {
-    expect(source).toContain('class="settings-desktop-sidebar"');
-    expect(source).toContain("'is-full-desktop': bookmark.isDesktop");
-    expect(source).toContain('v-for="section in desktopNavigationRows"');
-    expect(source).toContain('visibleSettingsSections(settingsEnv.value).map((meta)');
-    expect(source).toContain('title: t(meta.titleKey)');
-    expect(source).not.toContain('const anchors = computed');
+function testRouter(mobile = false) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/source', component: emptyView },
+      { path: '/growth', name: 'growth', component: emptyView },
+      { path: '/settings', name: 'settings', component: emptyView },
+      { path: '/browser-extension', name: 'browserExtensionLanding', component: emptyView },
+    ],
+  });
+  router.beforeEach((to) => resolveSettingsAndInventoryRedirect(to, mobile));
+  return router;
+}
+
+describe('设置与背包旧入口', () => {
+  it.each([
+    ['/settings?section=ai', 'ai'],
+    ['/settings?section=ai&panel=usage', 'ai'],
+    ['/settings?section=points', 'points'],
+    ['/growth?section=rewards&reward=ledger', 'points'],
+    ['/growth?section=rewards&reward=center', 'points'],
+  ])('%s 首次挂载即打开 %s 明细，返回原入口', async (link, inventoryTab) => {
+    const router = testRouter();
+    await router.push('/source');
+    await router.push(link + '&renderProfile=mobile');
+    expect(router.currentRoute.value).toMatchObject({
+      name: 'growth',
+      query: { section: 'rewards', reward: 'inventory', inventoryTab, renderProfile: 'mobile' },
+    });
+    const returned = new Promise<void>((resolve) => {
+      const stop = router.afterEach(() => { stop(); resolve(); });
+    });
+    router.back();
+    await returned;
+    expect(router.currentRoute.value.path).toBe('/source');
   });
 
-  it('桌面选中态直接解析 section query，刷新和深链接不依赖本地状态', () => {
-    expect(source).toContain('parseSettingsSection(route.query.section, settingsEnv.value)');
-    expect(source).toMatch(
-      /const desktopSection = computed<SettingsIndexSectionId>\([\s\S]*?parsedSection\.value[\s\S]*?['"]appearance['"]/,
-    );
-    expect(source).toContain("const targetPanel = id === 'ai' ? 'usage' : undefined");
-    expect(source).toContain("void router.replace({ path: '/settings', query })");
-    expect(source).toMatch(/return bookmark\.isMobile \? mobileSection\.value === id : desktopSection\.value === id/);
+  it('例行任务链接直达通用的今日简报，保留渲染配置', async () => {
+    const router = testRouter(true);
+    await router.push('/settings?section=ai&panel=routines&renderProfile=mobile');
+    expect(router.currentRoute.value.query).toEqual({
+      section: 'general', focus: 'daily-brief', renderProfile: 'mobile',
+    });
   });
 
-  it('桌面 AI 分类在设置壳内展示用量，独立旧路由仍保留兼容', () => {
-    const settingsRecord = commonRouterSource.slice(
-      commonRouterSource.indexOf("path: '/settings'"),
-      commonRouterSource.indexOf("path: '/ai-usage'"),
-    );
-    expect(settingsRecord).not.toContain('beforeEnter');
-    expect(commonRouterSource).toContain("path: '/ai-usage'");
-    expect(source).toContain('<AiUsagePage v-if="aiSettingsPanel === \'usage\'"');
-    expect(source).toContain("route.query.panel === 'routines' ? 'routines' : 'usage'");
-    expect(source).not.toContain("router.push('/ai-usage')");
+  it('旧书签栏链接进浏览器收集，智能体内部工具页仍使用原面板参数', async () => {
+    const router = testRouter();
+    await router.push('/settings?lang=en-US#set-quicksave');
+    expect(router.currentRoute.value.query).toEqual({ section: 'agent', panel: 'browser', lang: 'en-US' });
+    await router.replace('/settings?section=agent&panel=tools');
+    expect(router.currentRoute.value.query).toEqual({ section: 'agent', panel: 'tools' });
   });
 
-  it('移动端仍使用原目录/子页，AI 用量也留在设置子页', () => {
-    expect(source).toContain('<SettingsMobileIndex v-if="showMobileIndex"');
-    expect(source).toContain(
-      'const showMobileIndex = computed(() => bookmark.isMobile && mobileSection.value === null)',
-    );
-    expect(source).toContain(
-      "router.push({ path: '/settings', query: { section: id, ...(id === 'ai' ? { panel: 'usage' } : {}) } })",
-    );
-    expect(source).toContain("function selectAiSettingsPanel(panel: 'usage' | 'routines')");
-    expect(source).not.toMatch(/section === 'ai'[\s\S]{0,180}\/ai-usage/);
-  });
-
-  it('今日简报开关只在 AI 例行任务面板懒加载，保存失败会回滚并通知', () => {
-    expect(source).toContain("if (section === 'ai' && panel === 'routines' && dailyBriefPreferenceWritable.value)");
-    expect(source).toContain('parsedSection, aiSettingsPanel, dailyBriefPreferenceOwnerKey');
-    expect(source).toContain('user.adminContext?.subjectUserId');
-    expect(source).toContain('ownerKey: dailyBriefPreferenceOwnerKey');
-    expect(source).toContain('writable: dailyBriefPreferenceWritable');
-    expect(source).toMatch(
-      /<div v-if="dailyBriefPreferenceWritable" class="field ai-daily-brief-field">\s*<div class="field-head">[\s\S]*?<span class="field-label">\{\{ t\('settings\.ai\.dailyBriefTitle'\)/,
-    );
-    expect(source).toContain(
-      ':disabled="dailyBriefPreferenceLoading || dailyBriefPreferenceSaving || !dailyBriefFeatureEnabled"',
-    );
-    expect(preferenceSource).toMatch(
-      /async function save[\s\S]*?const previous = enabled\.value[\s\S]*?enabled\.value = previous[\s\S]*?message\.warning/,
-    );
-    expect(source).not.toMatch(/dailyBrief[\s\S]{0,120}(estimated|tokens|cost)/i);
+  it('移动端打开桌面安装深链接会到公开介绍页', async () => {
+    const router = testRouter(true);
+    await router.push('/settings?section=agent&panel=browser');
+    expect(router.currentRoute.value.name).toBe('browserExtensionLanding');
   });
 });

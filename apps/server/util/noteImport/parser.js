@@ -23,7 +23,7 @@ export function safeArchivePath(name) {
     throw importError('NOTE_IMPORT_UNSAFE_ARCHIVE');
   return value.replace(/^\.\//, '').normalize('NFC');
 }
-export async function readZip(buffer, budget) {
+export async function readZip(buffer, budget, limits = LIMIT) {
   const zip = await new Promise((resolve, reject) =>
     yauzl.fromBuffer(buffer, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true }, (e, z) =>
       e ? reject(e) : resolve(z),
@@ -41,7 +41,7 @@ export async function readZip(buffer, budget) {
       try {
         const name = safeArchivePath(entry.fileName);
         if (
-          ++budget.entries > LIMIT.entries ||
+          ++budget.entries > limits.entries ||
           entry.generalPurposeBitFlag & 1 ||
           ((entry.externalFileAttributes >>> 16) & 0o170000) === 0o120000
         )
@@ -52,13 +52,13 @@ export async function readZip(buffer, budget) {
         }
         if (files.has(name)) throw importError('NOTE_IMPORT_DUPLICATE_PATH');
         budget.bytes += entry.uncompressedSize;
-        if (budget.bytes > LIMIT.expandedBytes) throw importError('NOTE_IMPORT_EXPANDED_LIMIT');
+        if (budget.bytes > limits.expandedBytes) throw importError('NOTE_IMPORT_EXPANDED_LIMIT');
         const stream = await new Promise((r, j) => zip.openReadStream(entry, (e, s) => (e ? j(e) : r(s))));
         const chunks = [];
         let size = 0;
         for await (const chunk of stream) {
           size += chunk.length;
-          if (size > entry.uncompressedSize || size > LIMIT.expandedBytes)
+          if (size > entry.uncompressedSize || size > limits.expandedBytes)
             throw importError('NOTE_IMPORT_EXPANDED_LIMIT');
           chunks.push(chunk);
         }

@@ -1,3 +1,5 @@
+import { isAgentIntegrationPath } from './agentIntegration/requestPolicy.js';
+
 const API_LOG_SKIP_SUBSTRINGS = Object.freeze([
   'Logs',
   'getUserInfo',
@@ -81,6 +83,7 @@ function optionalScalar(value, maxLength = 255) {
  * 又会在自动保存中反复出现；这些路由只记 ID、版本、类型和长度，不复制原文。
  */
 export function summarizeApiLogPayload(originalUrl, payload) {
+  if (isAgentIntegrationPath(originalUrl)) return { payloadSummary: 'agent_integration' };
   if (['/user/github', '/user/github/bind'].includes(normalizeApiPath(originalUrl)))
     return { payloadSummary: 'github_oauth_omitted', confirmed: payload?.confirm === true };
   const path = normalizeApiPath(originalUrl);

@@ -6,7 +6,7 @@
         <p v-if="inventory">{{ t('growth.inventoryRecentScope') }}</p></div
       >
       <BButton type="text" @click="openRecords()"
-        >{{ t('growth.lotteryAllRecords') }} <SvgIcon :src="icon.arrow_right" :size="15"
+        >{{ t(inventory ? 'growth.inventoryHistoryTitle' : 'growth.lotteryAllRecords') }} <SvgIcon :src="icon.arrow_right" :size="15"
       /></BButton>
     </header>
     <div v-if="recentLoading && !recent.length" class="lr-state"><BLoading inline loading /></div>

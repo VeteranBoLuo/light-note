@@ -68,6 +68,8 @@
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",
     "@lightnote/shared": "workspace:*",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "archiver": "^7.0.1",
     "axios": "^1.21.0",
     "body-parser": "^1.20.9",
@@ -93,7 +95,8 @@
     "turndown-plugin-gfm": "^1.0.2",
     "web-push": "^3.6.7",
     "ws": "^8.18.0",
-    "yauzl": "3.2.1"
+    "yauzl": "3.2.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "prettier": "^3.4.2",

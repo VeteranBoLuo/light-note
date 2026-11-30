@@ -12,7 +12,7 @@
       <BButton
         :class="{ 'is-active': draft.type === 'markdown' }"
         block
-        :disabled="saving || importingPageText"
+        :disabled="formBusy || importingPageText"
         @click="requestType('markdown')"
       >
         <SvgIcon :src="icon.resource.noteMarkdown" size="17" aria-hidden="true" />
@@ -21,7 +21,7 @@
       <BButton
         :class="{ 'is-active': draft.type === 'html' }"
         block
-        :disabled="saving || importingPageText"
+        :disabled="formBusy || importingPageText"
         @click="requestType('html')"
       >
         <SvgIcon :src="icon.resource.noteHtml" size="17" aria-hidden="true" />
@@ -35,6 +35,7 @@
         id="extension-note-title"
         v-model:value="draft.title"
         height="38px"
+        :disabled="formBusy"
         :placeholder="t('browserExtension.note.titlePlaceholder')"
       />
     </div>
@@ -46,7 +47,7 @@
       </div>
       <BButton
         :loading="importingPageText"
-        :disabled="saving || importingPageText"
+        :disabled="formBusy || importingPageText"
         @pointerenter="refreshPageCaptureTarget"
         @focus="refreshPageCaptureTarget"
         @click="importCurrentPageText"
@@ -67,7 +68,7 @@
       :options="editorTabs"
     />
 
-    <div v-if="draft.type === 'html' || editorMode === 'edit'" class="ln-extension-note-editor">
+    <div v-if="draft.type === 'html' || editorMode === 'edit'" class="ln-extension-note-editor" :inert="formBusy">
       <BInput
         v-if="draft.type === 'markdown'"
         v-model:value="draft.content"
@@ -88,18 +89,20 @@
         <strong>{{ t('browserExtension.note.addToInbox') }}</strong>
         <small>{{ t('browserExtension.note.addToInboxHint') }}</small>
       </div>
-      <BSwitch v-model:checked="draft.addToInbox" :aria-label="t('browserExtension.note.addToInbox')" />
+      <BSwitch v-model:checked="draft.addToInbox" :disabled="formBusy" :aria-label="t('browserExtension.note.addToInbox')" />
     </div>
 
-    <p v-if="errorMessage" class="ln-extension-inline-error" role="alert">{{ errorMessage }}</p>
-    <BButton type="primary" block :loading="saving" :disabled="importingPageText" @click="saveNote">
+    <p v-if="draftStateError || errorMessage" class="ln-extension-inline-error" role="alert">
+      {{ draftStateError ? t(`browserExtension.draft.${draftStateError}`) : errorMessage }}
+    </p>
+    <BButton type="primary" block :loading="saving" :disabled="draftLoading || importingPageText" @click="saveNote">
       {{ t('browserExtension.note.save') }}
     </BButton>
   </section>
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import DOMPurify from 'dompurify';
   import { marked } from 'marked';
@@ -111,16 +114,15 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import ExtensionRichTextEditor from './ExtensionRichTextEditor.vue';
-  import { extensionPost, isExtensionAuthError } from '../api';
+  import { extensionRequest, isExtensionAuthError } from '../api';
   import { captureCurrentPageText, prepareCurrentPageTextCapture } from '../capture';
   import { appendPageTextToHtml, appendPageTextToMarkdown } from '../pageTextImport';
-  import { clearNoteDraft, getNoteDraft, saveNoteDraft } from '../storage';
-  import { createExtensionDraftPersistence } from '../draftPersistence';
+  import { useExtensionAccountDraft } from '../useAccountDraft';
   import { resolveExtensionOperationReceipt } from '../operationIdempotency';
   import type { ExtensionSuccess, NoteDraft, PreparedPageTextCapture } from '../types';
 
-  const props = defineProps<{ authenticated: boolean }>();
-  const emit = defineEmits<{ 'auth-required': []; success: [result: ExtensionSuccess] }>();
+  const props = defineProps<{ ownerId: string; draftOwnerId: string }>();
+  const emit = defineEmits<{ 'auth-required': []; busy: [value: boolean]; success: [result: ExtensionSuccess] }>();
   const { t } = useI18n();
   const draft = reactive<NoteDraft>({ title: '', content: '', type: 'markdown', addToInbox: true });
   const editorMode = ref<'edit' | 'preview'>('edit');
@@ -131,7 +133,19 @@
   const errorMessage = ref('');
   const pageCaptureTarget = ref<PreparedPageTextCapture | null>(null);
   let pageCaptureTargetRequest = 0;
-  const draftPersistence = createExtensionDraftPersistence(saveNoteDraft, clearNoteDraft);
+  const requests = new AbortController();
+  const draftState = useExtensionAccountDraft<NoteDraft>(
+    'note',
+    () => props.draftOwnerId,
+    () => isUntouchedDraft() ? null : noteDraftSnapshot(),
+    (stored) => {
+      if (isUntouchedDraft()) Object.assign(draft, stored);
+      else if (stored.title === draft.title && stored.content === draft.content && stored.type === draft.type
+        && stored.addToInbox === draft.addToInbox) draft.operation = stored.operation;
+    },
+  );
+  const { loading: draftLoading, error: draftStateError } = draftState;
+  const formBusy = computed(() => saving.value || draftLoading.value);
 
   function isUntouchedDraft() {
     return !draft.title && !draft.content && draft.type === 'markdown' && draft.addToInbox;
@@ -163,7 +177,7 @@
   });
 
   function requestType(type: 'markdown' | 'html') {
-    if (saving.value || importingPageText.value) return;
+    if (formBusy.value || importingPageText.value) return;
     if (draft.type === type) return;
     const apply = () => {
       draft.content = '';
@@ -212,7 +226,7 @@
   }
 
   function importCurrentPageText() {
-    if (saving.value || importingPageText.value) return;
+    if (formBusy.value || importingPageText.value) return;
     const target = pageCaptureTarget.value;
     if (!target) {
       pageImportStatus.value = '';
@@ -236,6 +250,7 @@
     }
     void capturePromise
       .then((page) => {
+        if (requests.signal.aborted) return;
         if (!page.text) {
           pageImportError.value = t('browserExtension.note.pageImportEmpty');
           return;
@@ -256,12 +271,15 @@
   }
 
   async function saveNote() {
-    if (!props.authenticated) return emit('auth-required');
+    const owner = props.ownerId;
+    if (formBusy.value || importingPageText.value) return;
+    if (!owner || owner !== props.draftOwnerId) return emit('auth-required');
     if (!draft.title.trim() && !hasBody.value) {
       errorMessage.value = t('browserExtension.note.emptyError');
       return;
     }
     saving.value = true;
+    emit('busy', true);
     errorMessage.value = '';
     const payload = {
       title: draft.title.trim(),
@@ -278,27 +296,29 @@
       });
       draft.operation = operation;
       // 请求响应丢失或侧栏被关闭时，重新打开仍能用同一载荷和同一幂等键恢复。
-      await draftPersistence.save(noteDraftSnapshot());
-      const result = await extensionPost<any>('/api/note/addNote', {
-        ...payload,
-        idempotencyKey: operation.key,
+      await draftState.save();
+      const result = await extensionRequest('/api/note/addNote', {
+        body: { ...payload, idempotencyKey: operation.key },
+        requireAuth: true,
+        expectedUserId: owner,
+        signal: requests.signal,
       });
+      if (!result?.id) throw new Error(t('browserExtension.note.saveFailed'));
       const title = draft.title.trim() || t('browserExtension.note.untitled');
-      await draftPersistence.discard();
-      emit('success', { type: 'note', resourceId: String(result.id || ''), title });
+      await draftState.discard()?.catch(() => undefined);
+      if (!requests.signal.aborted && props.ownerId === owner) {
+        emit('success', { type: 'note', resourceId: String(result.id), title });
+      }
     } catch (error: any) {
+      if (requests.signal.aborted) return;
       if (isExtensionAuthError(error)) emit('auth-required');
       else errorMessage.value = error?.message || t('browserExtension.note.saveFailed');
     } finally {
       saving.value = false;
+      if (!requests.signal.aborted) emit('busy', false);
     }
   }
 
-  watch(draft, () => void draftPersistence.save(noteDraftSnapshot()), { deep: true });
-
-  onMounted(async () => {
-    void refreshPageCaptureTarget();
-    const stored = await getNoteDraft();
-    if (stored && isUntouchedDraft()) Object.assign(draft, stored);
-  });
+  onMounted(() => void refreshPageCaptureTarget());
+  onBeforeUnmount(() => requests.abort());
 </script>

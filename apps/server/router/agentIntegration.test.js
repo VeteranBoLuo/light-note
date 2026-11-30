@@ -1,0 +1,234 @@
+import { createServer } from 'node:http';
+import express from 'express';
+import { afterEach, beforeAll, afterAll, expect, it, vi } from 'vitest';
+
+const fixture = vi.hoisted(() => ({
+  grants: new Map(),
+  catalog: {},
+  quotaTool: null,
+  receiveHint: null,
+  publish: vi.fn(),
+}));
+
+vi.mock('../db/index.js', () => ({ default: {} }));
+vi.mock('../util/redisClient.js', () => ({
+  default: {
+    isReady: true,
+    publish: fixture.publish,
+    duplicate: () => ({
+      on: () => {},
+      connect: async () => {},
+      subscribe: async (_channel, receive) => { fixture.receiveHint = receive; },
+    }),
+  },
+}));
+vi.mock('../util/agentIntegration/grants.js', async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    requireAgentGrant: async (authorization) => {
+      const grant = fixture.grants.get(authorization);
+      if (!grant || grant.revoked) throw new original.AgentAccessError('AGENT_AUTH_INVALID', 401, 'Invalid grant');
+      return { ...grant };
+    },
+    revokeAgentGrant: async (user, id) => {
+      const grant = [...fixture.grants.values()].find((item) => item.id === id && item.userId === user);
+      if (!grant) throw new original.AgentAccessError('GRANT_NOT_FOUND', 404, 'Missing grant');
+      grant.revoked = true;
+    },
+    recordAgentUse: async () => {},
+  };
+});
+
+vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
+  const original = await importOriginal();
+  fixture.catalog.whoami = original.AGENT_TOOLS.whoami;
+  const quota = original.AGENT_TOOLS.get_cloud_storage_usage;
+  fixture.quotaTool = { ...quota, run: () => quota.exampleOutput };
+  return {
+    ...original,
+    AGENT_TOOLS: fixture.catalog,
+    get AGENT_TOOL_NAMES() { return Object.keys(fixture.catalog); },
+  };
+});
+
+import router, { authenticateAgentRequest } from './agentIntegration.js';
+
+const agents = [
+  { authorization: 'Bearer fixture-one', id: 'c7316f72-ec32-4c57-8c4e-25a4513c7a00', userId: 'alice' },
+  { authorization: 'Bearer fixture-two', id: '4b417a8d-b761-49ba-a194-dc02309f8019', userId: 'alice' },
+  { authorization: 'Bearer fixture-three', id: '16c8e44b-1d1c-40c5-b390-171f89d22a8a', userId: 'bob' },
+];
+const aborts = [];
+let server;
+let baseUrl;
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const user = req.get('X-Fixture-Website-User');
+    if (user) req.user = { id: user, isAuthenticated: true, sessionId: 'fixture-session', role: 'user' };
+    next();
+  });
+  app.use('/api/agent/v1', authenticateAgentRequest, router);
+  server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api/agent/v1`;
+});
+
+afterEach(() => {
+  for (const controller of aborts.splice(0)) controller.abort();
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+const modernVersion = '2026-07-28';
+function rpc(authorization, method, { modern = true, params = {}, signal } = {}) {
+  const headers = {
+    Authorization: authorization,
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  if (modern) {
+    headers['MCP-Protocol-Version'] = modernVersion;
+    headers['Mcp-Method'] = method;
+    if (method === 'tools/call') headers['Mcp-Name'] = params.name;
+    params = {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': modernVersion,
+        'io.modelcontextprotocol/clientInfo': { name: 'fixture', version: '1.0.0' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      },
+    };
+  }
+  return fetch(baseUrl + '/mcp', {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+}
+
+async function rpcResult(response) {
+  expect(response.status).toBe(200);
+  if (response.headers.get('content-type').includes('text/event-stream')) {
+    const data = (await response.text()).split('\n').find((line) => line.startsWith('data: {'));
+    return JSON.parse(data.slice(6)).result;
+  }
+  return (await response.json()).result;
+}
+
+async function openStream(authorization, modern) {
+  const controller = new AbortController();
+  aborts.push(controller);
+  const response = modern
+    ? await rpc(authorization, 'subscriptions/listen', {
+        params: { notifications: { toolsListChanged: true } },
+        signal: controller.signal,
+      })
+    : await fetch(baseUrl + '/mcp', {
+        headers: { Authorization: authorization, Accept: 'text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
+        signal: controller.signal,
+      });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('text/event-stream');
+  const events = [];
+  const closed = (async () => {
+    let buffer = '';
+    try {
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        buffer += chunk;
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop();
+        for (const frame of frames) {
+          const data = frame.split('\n').find((line) => line.startsWith('data: '));
+          if (data) events.push(JSON.parse(data.slice(6)));
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && error.cause?.code !== 'UND_ERR_SOCKET') throw error;
+    }
+  })();
+  if (modern) {
+    await expect.poll(() => events[0]).toMatchObject({
+      method: 'notifications/subscriptions/acknowledged',
+      params: { notifications: { toolsListChanged: true } },
+    });
+  }
+  return { events, closed, disconnect: () => controller.abort() };
+}
+
+const listChangeMethod = 'notifications/tools/list_changed';
+const changes = ({ events }) => events.filter((message) => message.method === listChangeMethod);
+
+it('advertises additions and removals to the same bearer and signals on subscription', async () => {
+  for (const agent of agents) {
+    fixture.grants.set(agent.authorization, { ...agent, role: 'user', expiresAt: null });
+  }
+  const [owner, sameAccount, otherAccount] = agents;
+  const initialization = await rpc(owner.authorization, 'initialize', {
+    modern: false,
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fixture', version: '1.0.0' } },
+  });
+  expect((await rpcResult(initialization)).capabilities.tools.listChanged).toBe(true);
+  expect(initialization.headers.get('mcp-session-id')).toBeNull();
+  const [modern, legacy, sameAccountStream, otherAccountStream] = await Promise.all([
+    openStream(owner.authorization, true),
+    openStream(owner.authorization, false),
+    openStream(sameAccount.authorization, true),
+    openStream(otherAccount.authorization, false),
+  ]);
+  const before = await rpc(owner.authorization, 'tools/list');
+  expect((await rpcResult(before)).tools.map(({ name }) => name)).toEqual(['whoami']);
+
+  await expect.poll(() => changes(modern)).toEqual([{
+    jsonrpc: '2.0',
+    method: listChangeMethod,
+    params: { _meta: { 'io.modelcontextprotocol/subscriptionId': 1 } },
+  }]);
+  await expect.poll(() => changes(legacy)).toEqual([{ jsonrpc: '2.0', method: listChangeMethod }]);
+  // Simulate a new API version publishing a catalog with one additional tool.
+  fixture.catalog.get_cloud_storage_usage = fixture.quotaTool;
+  for (const useModernProtocol of [true, false]) {
+    const refreshed = await rpc(owner.authorization, 'tools/list', { modern: useModernProtocol });
+    expect((await rpcResult(refreshed)).tools.map(({ name }) => name)).toEqual(['whoami', 'get_cloud_storage_usage']);
+  }
+  const quotaCall = await rpc(owner.authorization, 'tools/call', {
+    params: { name: 'get_cloud_storage_usage', arguments: {} },
+  });
+  expect((await rpcResult(quotaCall)).structuredContent).toEqual(fixture.quotaTool.exampleOutput);
+  modern.disconnect();
+  legacy.disconnect();
+  await Promise.all([modern.closed, legacy.closed]);
+  const reconnected = await openStream(owner.authorization, true);
+  await expect.poll(() => changes(reconnected)).toHaveLength(1);
+  delete fixture.catalog.get_cloud_storage_usage;
+  const retired = await rpc(owner.authorization, 'tools/list');
+  expect((await rpcResult(retired)).tools.map(({ name }) => name)).toEqual(['whoami']);
+  const retiredCall = await rpc(owner.authorization, 'tools/call', {
+    params: { name: 'get_cloud_storage_usage', arguments: {} },
+  });
+  const rejection = await retiredCall.json();
+  expect(Boolean(rejection.error || rejection.result?.isError)).toBe(true);
+
+  const revoked = await fetch(baseUrl + '/grants/' + owner.id + '/revoke', {
+    method: 'POST', headers: { 'X-Fixture-Website-User': owner.userId },
+  });
+  expect(revoked.status).toBe(200);
+  await reconnected.closed;
+  expect((await rpc(owner.authorization, 'tools/list')).status).toBe(401);
+  expect((await rpc(sameAccount.authorization, 'tools/list')).status).toBe(200);
+  expect((await rpc(otherAccount.authorization, 'tools/list')).status).toBe(200);
+
+  // A different node's grant-revocation hint closes only the addressed stream.
+  fixture.grants.get(sameAccount.authorization).revoked = true;
+  fixture.receiveHint(JSON.stringify({ source: 'another-instance', userIds: [sameAccount.id] }));
+  await sameAccountStream.closed;
+  expect(changes(otherAccountStream)).toHaveLength(1);
+  expect((await rpc(otherAccount.authorization, 'tools/list')).status).toBe(200);
+});

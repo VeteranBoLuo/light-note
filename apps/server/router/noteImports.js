@@ -1,18 +1,15 @@
 import express from 'express';
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import pool from '../db/index.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { resultData, L } from '../util/common.js';
-import { NOTE_IMPORT_LIMITS as LIMIT } from '@lightnote/shared/note-transfer';
-import { createImportTask, clearImportHistory, dismissImport, getImportTask, startImport, ownedTask, transaction } from '../util/noteImport/service.js';
-import { taskDirectory, importError, readJson, writeJson } from '../util/noteImport/storage.js';
-import { receiveImportUpload } from '../util/noteImport/upload.js';
+import { createImportTask, clearImportHistory, dismissImport, getImportTask, requestNoteImportParse, startImport, ownedTask, transaction } from '../util/noteImport/service.js';
+import { taskDirectory, importError, readJson } from '../util/noteImport/storage.js';
+import { stageNoteImportUpload } from '../util/noteImport/stageUpload.js';
 const router = express.Router();
 const handler = (fn) => async (req, res) => {
   try {
-    return res.send(resultData(await fn(req)));
+    return res.send(resultData(await fn(req, res)));
   } catch (e) {
     const code = /^(NOTE_IMPORT_|NOTE_SHARE_|NOTE_TREE_)/.test(e.code) ? e.code : 'NOTE_IMPORT_FAILED';
     return res.send(
@@ -83,69 +80,10 @@ router.post(
   handler((req) => createImportTask(owner(req))),
 );
 // All upload payloads stay in private staging, with both per-file and total budget checks.
-router.post('/upload', writeGuard, async (req, res) => {
-  const id = String(req.query.id || '');
-  let temporary;
-  try {
-    const task = await ownedTask(pool, owner(req), id);
-    if (task.status !== 'uploading') throw importError('NOTE_IMPORT_STATE', 409);
-    temporary = path.join(taskDirectory(id), `incoming-${randomUUID()}`);
-    await receiveImportUpload(req, res, temporary);
-    await transaction(async (db) => {
-      const current = await ownedTask(db, owner(req), id, true);
-      const files = req.files || [];
-      const size = files.reduce((n, f) => n + f.size, 0);
-      if (current.status !== 'uploading' || !files.length || Number(current.upload_bytes) + size > LIMIT.uploadBytes)
-        throw importError('NOTE_IMPORT_UPLOAD_LIMIT', 413);
-      const destination = path.join(taskDirectory(id), 'uploads');
-      await fs.mkdir(destination, { recursive: true, mode: 0o700 });
-      const existing = await fs.readdir(destination);
-      if (existing.filter((f) => f.endsWith('.json')).length + files.length > LIMIT.documents)
-        throw importError('NOTE_IMPORT_DOCUMENT_LIMIT');
-      for (const file of files) {
-        const key = randomUUID();
-        let name = file.originalname; // Multipart browser filenames use UTF-8 bytes represented as latin1.
-        if (!/[^\u0000-\u00ff]/.test(name)) {
-          const decoded = Buffer.from(name, 'latin1').toString('utf8');
-          if (!decoded.includes('\ufffd')) name = decoded;
-        }
-        await fs.rename(file.path, path.join(destination, key));
-        await writeJson(path.join(destination, `${key}.json`), { key, name: path.basename(name) });
-      }
-      await db.query('UPDATE note_import_tasks SET upload_bytes=upload_bytes+? WHERE id=?', [size, id]);
-    });
-    return res.send(resultData({ id }));
-  } catch (e) {
-    return res.send(
-      resultData(
-        { errorCode: e.code || 'NOTE_IMPORT_UPLOAD_FAILED' },
-        400,
-        L(req, '上传失败或超过导入限制', 'Upload failed or import limit exceeded'),
-      ),
-    );
-  } finally {
-    if (temporary) await fs.rm(temporary, { recursive: true, force: true });
-  }
-});
-router.post(
-  '/parse',
-  writeGuard,
-  handler(async (req) =>
-    transaction(async (db) => {
-      await db.query('SELECT id FROM user WHERE id=? FOR UPDATE', [owner(req)]);
-      const task = await ownedTask(db, owner(req), req.body.id, true);
-      if (task.status === 'parsing') return { id: task.id };
-      if (task.status !== 'uploading' || !Number(task.upload_bytes)) throw importError('NOTE_IMPORT_STATE', 409);
-      const [active] = await db.query(
-        "SELECT id FROM note_import_tasks WHERE owner_id=? AND id<>? AND status IN ('parsing','queued','running')",
-        [owner(req), task.id],
-      );
-      if (active.length) throw importError('NOTE_IMPORT_ALREADY_RUNNING', 409);
-      await db.query("UPDATE note_import_tasks SET status='parsing' WHERE id=?", [task.id]);
-      return { id: task.id };
-    }),
-  ),
-);
+router.post('/upload', writeGuard, handler((req, res) =>
+  stageNoteImportUpload(req, res, owner(req), String(req.query.id || '')),
+));
+router.post('/parse', writeGuard, handler((req) => requestNoteImportParse(owner(req), req.body.id)));
 router.post(
   '/start',
   writeGuard,

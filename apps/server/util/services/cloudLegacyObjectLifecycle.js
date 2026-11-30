@@ -130,6 +130,12 @@ export async function lockLegacyUploadForConfirmation(connection, userId, fileNa
 
 export async function queueLegacyObjectRetirement(connection, userId, key) {
   if (!legacyName(userId, key)) return false;
+  return queueCloudObjectRetirement(connection, userId, key);
+}
+
+/** Call under the owner lock in the same transaction that removes the file's reference. */
+export async function queueCloudObjectRetirement(connection, userId, key) {
+  if (cloudObjectOwner(key) !== String(userId)) return false;
   const { hash, state } = await lockObject(connection, userId, key);
   if (['deleting', 'retired'].includes(state)) return true;
   await connection.query(

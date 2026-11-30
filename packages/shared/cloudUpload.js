@@ -4,6 +4,7 @@ export const CLOUD_UPLOAD_MAX_BYTES = 10 * 1024 ** 3;
 export const CLOUD_UPLOAD_PART_BYTES = 16 * 1024 ** 2;
 export const CLOUD_UPLOAD_PART_CONCURRENCY = 3;
 export const CLOUD_UPLOAD_SIGN_BATCH = 6;
+export const CLOUD_TEXT_EDIT_MAX_BYTES = 1024 ** 2;
 export function cloudUploadMode(size) {
   if (!Number.isSafeInteger(size) || size < 0 || size > CLOUD_UPLOAD_MAX_BYTES)
     return "invalid";

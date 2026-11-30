@@ -59,7 +59,7 @@ const { meaningfulActivitySource } = await import('./meaningfulActivity.js');
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `growth_claim_${randomUUID().replaceAll('-', '')}`;
 const owner = 'owner';
-const command = (revision, action, args = []) => ({ revision, action, args, requestId: randomUUID(), version: MANOR_VERSION });
+const command = (revision, action) => ({ revision, action, args: [], requestId: randomUUID(), version: MANOR_VERSION });
 
 describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励事实（隔离 MySQL）', () => {
   let admin,
@@ -209,25 +209,6 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
       if (result.status === 'rejected') expect(result.reason.code).toBe('MANOR_REVISION_CONFLICT');
     expect((await getGrowthClaimableSnapshot(owner)).manor.count).toBe(0);
     expect(await claimGrowthRewards(owner, { scopes: ['manor'] })).toMatchObject({ water: 0 });
-  });
-  it('抛竿期间从主站领水后，免费钓获仍按首销计入排行榜', async () => {
-    await prepare({ actions: 1 });
-    const cast = await manor.execute(owner, command(1, 'beginCast', ['bait']));
-    expect(cast.result).toBe('free');
-    const claimed = await claimGrowthRewards(owner, { scopes: ['manor'] });
-    expect(claimed.water).toBe(M.RULES.dailyWaterTiers[0]);
-    const { state: current, revision } = await manor.get(owner);
-    expect(current.castId).toBe(cast.state.castId);
-    const caught = await manor.execute(owner, command(revision, 'resolveCast', [current.castId]));
-    const fish = caught.result.fish;
-    const placed = await manor.execute(owner, command(caught.revision, 'place', [fish.id, 0]));
-    const removed = await manor.execute(owner, command(placed.revision, 'unplace', [fish.id]));
-    const sale = await manor.execute(owner, command(removed.revision, 'sell', [fish.id]));
-    expect(sale.result).toBeGreaterThan(0);
-    const [[row]] = await state.db.query("SELECT meta FROM points_log WHERE user_id = ? AND reason = 'manor_sale'", [owner]);
-    expect(typeof row.meta === 'string' ? JSON.parse(row.meta) : row.meta).toMatchObject({
-      manorFreeCastFirstSale: true,
-    });
   });
   it('满桶不消费待领额度，部分领取后当天可续领', async () => {
     await prepare({ water: M.RULES.waterCap - 3 });

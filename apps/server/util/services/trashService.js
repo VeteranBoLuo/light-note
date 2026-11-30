@@ -4,11 +4,13 @@ import pool from '../../db/index.js';
 import { resolveAgentTimeRange } from '../agent/timeRange.js';
 import { invalidatePersonalKnowledgeCache } from '../personalKnowledgeSearch.js';
 import { restoreOwnedNoteTrash } from './noteTreeService.js';
+import { restoreTodo } from './todoService.js';
 
 export const TRASH_TABLE_CONFIG = {
   bookmark: { table: 'bookmark', userIdField: 'user_id' },
   note: { table: 'note', userIdField: 'create_by' },
   file: { table: 'files', userIdField: 'create_by' },
+  todo: { table: 'todo_items', userIdField: 'user_id' },
 };
 
 export function normalizeRestoreFilters(args = {}, context = {}) {
@@ -50,7 +52,7 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
   const filters = normalizeRestoreFilters(rawFilters, context);
   const connection = await pool.getConnection();
   const results = [];
-  let noteRestored = false;
+  let refreshSearch = false;
   try {
     await connection.beginTransaction();
     if (filters.types.includes('file')) {
@@ -65,13 +67,29 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
           restoreAll: filters.restoreAll || (!filters.id && !filters.ids.length && !filters.time),
         });
         if (restored.count > 0) {
-          noteRestored = true;
+          refreshSearch = true;
           results.push({ type, count: restored.count, rerootedCount: restored.rerootedCount });
         }
         continue;
       }
       const config = TRASH_TABLE_CONFIG[type];
       const { where, params } = buildWhere(config, filters, userId);
+      if (type === 'todo') {
+        const [items] = await connection.query(
+          `SELECT id FROM todo_items WHERE ${where}
+           AND (mcp_trash_id IS NOT NULL OR web_trash_id IS NOT NULL) ORDER BY id FOR UPDATE`,
+          params,
+        );
+        let count = 0;
+        for (const { id } of items) {
+          count += await restoreTodo(connection, userId, id, { invalidateSearch: false });
+        }
+        if (count) {
+          refreshSearch = true;
+          results.push({ type, count });
+        }
+        continue;
+      }
       if (type === 'file') {
         const [files] = await connection.query(
           `SELECT id, file_name FROM files WHERE ${where} ORDER BY id FOR UPDATE`,
@@ -97,7 +115,7 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
       if (result.affectedRows > 0) results.push({ type, count: result.affectedRows });
     }
     await connection.commit();
-    if (noteRestored) await invalidatePersonalKnowledgeCache(userId);
+    if (refreshSearch) await invalidatePersonalKnowledgeCache(userId).catch(() => {});
     return results;
   } catch (error) {
     await connection.rollback();

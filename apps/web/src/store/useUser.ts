@@ -6,6 +6,7 @@ import cloudSpaceStore from './cloudSpace.ts';
 import useNoteLibraryCacheStore from './noteLibraryCache.ts';
 import { resolveSystemTheme } from '@/utils/systemTheme';
 import { buildResourceReadScope } from '@/utils/resourceReadScope';
+import { clearPendingAgentInstruction } from '@/utils/pendingAgentInstruction';
 import { resetSearchIdentity } from '@/api/searchCache';
 
 // 接口定义
@@ -187,6 +188,7 @@ export default defineStore('user', {
       // 账号发生切换时,作废上一账号的资源缓存,
       // 避免游客浏览后登录/注册，首帧仍显示游客的书签、文件夹或文件。
       if (resourceIdentityChanged) {
+        clearPendingAgentInstruction(this.id);
         readEntitlementJourney(this.id);
         bookmarkStore().reset();
         cloudSpaceStore().reset({ showLoading: true });
@@ -197,6 +199,7 @@ export default defineStore('user', {
      * 重置用户信息
      */
     resetUserInfo(): void {
+      clearPendingAgentInstruction();
       clearEntitlementJourney();
       resetSearchIdentity();
       Object.assign(this, createDefaultUserState());

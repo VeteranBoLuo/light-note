@@ -2,11 +2,13 @@ import { insertData } from '../agent/data.js';
 import { RESOURCE_TYPE, insertResourceTagRelations } from '../resourceTags.js';
 import { inspectBookmarkUrl } from '../bookmarkUrl.js';
 import { createBookmarkExactUrlHash } from './bookmarkExactUrlService.js';
+import { ensureTag } from './tagService.js';
 
 function toText(value, maxLength = 255) {
   return String(value ?? '')
     .trim()
-    .slice(0, maxLength);
+    .slice(0, maxLength)
+    .replace(/[\uD800-\uDBFF]$/u, '');
 }
 
 function normalizeTagNames(value) {
@@ -79,17 +81,16 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
       continue;
     }
 
-    const tagIds = [];
+    const tagIds = new Set();
     for (const tagName of item.tagNames) {
       let tagId = tagMap.get(tagName);
       if (!tagId) {
-        const tagPayload = insertData({ name: tagName, userId });
-        await connection.query('INSERT INTO tag SET ?', [tagPayload]);
-        tagId = tagPayload.id;
+        const tag = await ensureTag({ userId, name: tagName, connection });
+        tagId = tag.id;
         tagMap.set(tagName, tagId);
-        stats.createdTags += 1;
+        if (tag.isNew) stats.createdTags += 1;
       }
-      tagIds.push(tagId);
+      tagIds.add(tagId);
     }
 
     const bookmarkName = item.name || canonicalUrl;
@@ -124,7 +125,7 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
     // A successful INSERT IGNORE already holds the existing/new relation locks
     // until commit. Repeated input pairs cannot add another relation in this transaction.
     const processedTagIds = processedRelations.get(bookmarkId) || new Set();
-    const pendingTagIds = tagIds.filter((tagId) => !processedTagIds.has(tagId));
+    const pendingTagIds = [...tagIds].filter((tagId) => !processedTagIds.has(tagId));
     const inserted = await insertResourceTagRelations(connection, {
       tagIds: pendingTagIds,
       resourceType: RESOURCE_TYPE.BOOKMARK,
@@ -175,4 +176,48 @@ export async function runBookmarkImportTransaction(
   } finally {
     connection.release();
   }
+}
+
+// 解析 Netscape 书签 HTML，提取文件夹（标签）与书签
+function decodeBookmarkHtmlText(value = '') {
+  return String(value)
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+}
+
+export function parseBookmarksFromHtml(html = '') {
+  const bookmarks = [];
+  const folderStack = [];
+  const lines = html.split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const folderMatch = line.match(/<DT><H3[^>]*>(.*?)<\/H3>/i);
+    if (folderMatch) {
+      folderStack.push(decodeBookmarkHtmlText(folderMatch[1]).trim());
+      continue;
+    }
+
+    if (/<\/DL>/i.test(line) && folderStack.length) {
+      folderStack.pop();
+      continue;
+    }
+
+    const linkMatch = line.match(/<DT><A[^>]*HREF="([^"]+)"[^>]*>(.*?)<\/A>/i);
+    if (linkMatch) {
+      const currentFolder = folderStack[folderStack.length - 1] || '';
+      bookmarks.push({
+        name: decodeBookmarkHtmlText(linkMatch[2]).trim(),
+        url: decodeBookmarkHtmlText(linkMatch[1]).trim(),
+        folder: currentFolder,
+      });
+    }
+  }
+
+  return bookmarks;
 }

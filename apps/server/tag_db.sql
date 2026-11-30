@@ -681,14 +681,14 @@ CREATE TABLE `security_whitelist` (
 DROP TABLE IF EXISTS `tag`;
 CREATE TABLE `tag` (
   `id` varchar(255) NOT NULL,
-  `name` varchar(255) DEFAULT NULL,
+  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
   `description` varchar(500) DEFAULT NULL COMMENT '标签说明',
   `user_id` varchar(255) NOT NULL,
   `icon_url` longtext COMMENT '图标地址',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `sort` int(10) NOT NULL DEFAULT '0',
   `del_flag` int(11) NOT NULL DEFAULT '0',
-  `active_name` varchar(255) GENERATED ALWAYS AS ((case when (`del_flag` = 0) then `name` else NULL end)) STORED,
+  `active_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci GENERATED ALWAYS AS ((case when (`del_flag` = 0) then `name` else NULL end)) STORED,
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE KEY `uk_tag_active_user_name` (`user_id`,`active_name`),
   KEY `fk_tag_user_id` (`user_id`),

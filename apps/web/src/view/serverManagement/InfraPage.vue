@@ -20,7 +20,6 @@
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
-  import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   const { t } = useI18n();
@@ -30,10 +29,6 @@
   const modules = ['overview', 'diagnostics', 'services', 'security', 'storage', 'events'];
   const scrollRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(scrollRef);
-  useMobileTopBar(
-    modules.map((key) => `serverManagement-${key}`),
-    { ownTopBar: true, onBack: () => void router.push('/personCenter') },
-  );
 </script>
 <style scoped lang="less">
   .infra-page {

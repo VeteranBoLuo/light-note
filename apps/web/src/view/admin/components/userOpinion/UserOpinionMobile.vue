@@ -77,6 +77,7 @@
   import { onMounted } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { bookmarkStore } from '@/store';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -122,18 +123,19 @@
   } = useAdminUserOpinion({ initialPageSize: 10 });
 
   function goBack() {
-    void router.push(returnTo.value || '/admin');
+    returnToPreviousPage(router, returnTo.value || '/admin', returnTo.value || undefined);
   }
 
   async function submitSelected() {
     if (!selectedRecord.value) return;
     const succeeded = await submitReply(selectedRecord.value);
     if (!succeeded || !returnTo.value) return;
+    const target = returnTo.value;
     await closeCurrentMobileOverlayThen(
       () => {
         detailVisible.value = false;
       },
-      () => router.push(returnTo.value),
+      () => returnToPreviousPage(router, target, target),
     );
   }
 

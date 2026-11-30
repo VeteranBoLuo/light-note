@@ -1,6 +1,6 @@
 import type { LocationQueryRaw } from 'vue-router';
 
-export type InventoryTab = 'overview' | 'points';
+export type InventoryTab = 'overview' | 'points' | 'ai';
 export type RewardSection = 'inventory' | 'shop' | 'lottery';
 
 export function isLegacyPointsReward(reward: unknown): boolean {
@@ -8,7 +8,8 @@ export function isLegacyPointsReward(reward: unknown): boolean {
 }
 
 export function inventoryTabFromQuery(query: LocationQueryRaw): InventoryTab {
-  return isLegacyPointsReward(query.reward) || query.inventoryTab === 'points' ? 'points' : 'overview';
+  if (isLegacyPointsReward(query.reward) || query.inventoryTab === 'points') return 'points';
+  return query.inventoryTab === 'ai' ? 'ai' : 'overview';
 }
 
 export function rewardSectionFromQuery(query: LocationQueryRaw, fallback: RewardSection = 'inventory'): RewardSection {
@@ -18,10 +19,10 @@ export function rewardSectionFromQuery(query: LocationQueryRaw, fallback: Reward
     : fallback;
 }
 
-/** 积分旧入口统一落在背包内；保留语言、渲染配置等无关 query。 */
-export function inventoryPointsRoute(query: LocationQueryRaw = {}) {
+/** 统一背包入口；保留语言、渲染配置等无关 query。 */
+export function inventoryRoute(tab: InventoryTab, query: LocationQueryRaw = {}) {
   return {
     path: '/growth',
-    query: { ...query, section: 'rewards', reward: 'inventory', inventoryTab: 'points' },
+    query: { ...query, section: 'rewards', reward: 'inventory', inventoryTab: tab === 'overview' ? undefined : tab },
   };
 }

@@ -4,6 +4,7 @@ import { isSelfTraffic, rememberInternalDevice } from './logExclude.js';
 import { shouldSkipApiLog, summarizeApiLogPayload } from './logPolicy.js';
 import { redactSensitiveText, stableAgentErrorCode } from './agent/logSafety.js';
 import { buildApiLogSystem } from './apiLogSystem.js';
+import { agentLogPath, isAgentIntegrationPath } from './agentIntegration/requestPolicy.js';
 
 // api_logs 落库前的敏感字段脱敏。对象键可能来自历史客户端或第三方 SDK，统一忽略分隔符比较，
 // 防止 access_token / access-token / accessToken 这类变体绕过；字符串中的邮箱、URL 凭据也一并清洗。
@@ -82,6 +83,7 @@ export function sanitizeSensitivePayload(value, depth = 0, seen = new WeakSet())
 export function sanitizeLogUrl(value) {
   const raw = String(value || '').slice(0, MAX_LOG_TEXT_LENGTH);
   if (!raw) return '';
+  if (isAgentIntegrationPath(raw)) return agentLogPath(raw);
   if (/^(?:\/api)?\/public-resources(?:\/|[?#]|$)/.test(raw)) return raw.split(/[?#]/, 1)[0];
   try {
     const isAbsolute = /^[a-z][a-z\d+.-]*:\/\//i.test(raw);
@@ -134,6 +136,7 @@ export async function logFunction(req, res, next) {
       return;
     }
     const sourceRequestPayload = req.method === 'GET' ? req.query : req.body;
+    const agentIntegration = isAgentIntegrationPath(req.originalUrl);
     const rawRequestPayload = sanitizeSensitivePayload(summarizeApiLogPayload(req.originalUrl, sourceRequestPayload));
     const requestPayload = capLogPayload(
       JSON.stringify(
@@ -149,31 +152,26 @@ export async function logFunction(req, res, next) {
     res.on('finish', async () => {
       if (userId) {
         try {
-          const system = JSON.stringify(
-            buildApiLogSystem(req, {
-              fingerprint: req.headers['fingerprint'],
-              // finish 触发时 Express 已完成路由匹配；用于区分业务接口 4xx 与未知路径 404。
-              // 不存进攻方法或原始头信息，只保存布尔分类结果。
-              routeMatched: Boolean(req.route),
-              ...(isVisitorWorkspaceWrite
-                ? {
-                    adminPreview: true,
-                    targetUserId: req.user?.id || '',
-                  }
-                : {}),
-            }),
-          );
+          // finish 时 Express 已完成路由匹配，只保存布尔结果。
+          const routeMatched = Boolean(req.route);
+          const logSystem = agentIntegration ? buildApiLogSystem(null, { routeMatched }) : buildApiLogSystem(req, {
+            routeMatched,
+            fingerprint: req.headers['fingerprint'],
+            ...(isVisitorWorkspaceWrite ? { adminPreview: true, targetUserId: req.user?.id || '' } : {}),
+          });
           // 构造日志对象
           const log = {
             userId: userId,
             method: req.method,
             url: sanitizeLogUrl(req.originalUrl),
-            req: requestPayload === '{}' ? '' : requestPayload,
+            req: agentIntegration && req.agentOperation?.name
+              ? JSON.stringify(req.agentOperation)
+              : requestPayload === '{}' ? '' : requestPayload,
             status_code: res.statusCode,
             request_id: req.requestId || null,
             duration_ms: Math.min(4_294_967_295, Math.max(0, Date.now() - requestStartedAt)),
             ip: req.ip || '',
-            system: system,
+            system: JSON.stringify(logSystem),
             del_flag: 0,
           };
           // 将日志保存到数据库

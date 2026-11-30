@@ -15,6 +15,25 @@ function reflect(index: number, size: number) {
   return Math.min(wrapped, period - wrapped);
 }
 
+async function loadModel(assets: string) {
+  const response = await fetch(new URL('model.onnx', assets));
+  if (!response.ok || !response.body) throw new Error('LaMa model unavailable');
+  let nextProgressAt = 0;
+  const trackedModel = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, stream) {
+        const now = performance.now();
+        if (now >= nextProgressAt) {
+          scope.postMessage({ type: 'loading' });
+          nextProgressAt = now + 1000;
+        }
+        stream.enqueue(chunk);
+      },
+    }),
+  );
+  return new Response(trackedModel).arrayBuffer();
+}
+
 scope.onmessage = async ({ data }) => {
   const { assets, width, height, pixels, mask } = data;
   let phase: EnhancedRepairError = 'unsupported';
@@ -23,11 +42,13 @@ scope.onmessage = async ({ data }) => {
 
     phase = 'load';
     const moduleUrl = new URL('ort.webgpu.min.mjs', assets).href;
-    const ort: typeof import('onnxruntime-web') = await import(/* @vite-ignore */ moduleUrl);
+    const [ort, model] = await Promise.all([
+      import(/* @vite-ignore */ moduleUrl) as Promise<typeof import('onnxruntime-web')>,
+      loadModel(assets),
+    ]);
     ort.env.wasm.numThreads = 1;
-    const response = await fetch(new URL('lama_512_fp16.onnx', assets));
-    if (!response.ok) throw new Error('LaMa model unavailable');
-    const session = await ort.InferenceSession.create(await response.arrayBuffer(), { executionProviders: ['webgpu'] });
+    scope.postMessage({ type: 'loading' });
+    const session = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'] });
 
     try {
       phase = 'repair';

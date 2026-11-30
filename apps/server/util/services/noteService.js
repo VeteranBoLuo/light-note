@@ -292,6 +292,8 @@ export async function applyOwnedNoteContentChange(
     noteId,
     before,
     after,
+    title,
+    expectedRevision,
     maxContentLength = NOTE_CONTENT_MAX_LENGTH,
     snapshotReason = 'ai_change',
   } = {},
@@ -335,8 +337,15 @@ export async function applyOwnedNoteContentChange(
         : String(before?.content ?? ''),
     type: expectedType,
   };
-  if (current.title !== expected.title || current.content !== expected.content || current.type !== expected.type) {
+  if (
+    (expectedRevision !== undefined && current.revision !== expectedRevision) ||
+    current.title !== expected.title || current.content !== expected.content || current.type !== expected.type
+  ) {
     throw noteServiceError('NOTE_VERSION_CONFLICT', '笔记在预览后已发生变化，请重新生成差异', 409);
+  }
+  const nextTitle = title === undefined ? current.title : String(title).trim();
+  if (title !== undefined && (!nextTitle || nextTitle.length > 255)) {
+    throw noteServiceError('INVALID_NOTE_TITLE', '笔记标题不能为空且不能超过 255 个字符');
   }
 
   await snapshotOwnedNoteVersion(connection, {
@@ -346,9 +355,11 @@ export async function applyOwnedNoteContentChange(
     reason: snapshotReason,
   });
 
+  const titleClause = title === undefined ? '' : 'title = ?, ';
+  const titleParams = title === undefined ? [] : [nextTitle];
   const [updateResult] = await connection.query(
-    'UPDATE note SET content = ?, type = ?, update_by = ?, revision = revision + 1 WHERE id = ? AND create_by = ? AND del_flag = 0',
-    [nextContent, nextType, String(actorUserId || userId), String(noteId), String(userId)],
+    `UPDATE note SET ${titleClause}content = ?, type = ?, update_by = ?, revision = revision + 1 WHERE id = ? AND create_by = ? AND del_flag = 0`,
+    [...titleParams, nextContent, nextType, String(actorUserId || userId), String(noteId), String(userId)],
   );
   if (Number(updateResult?.affectedRows || 0) !== 1) {
     throw noteServiceError('NOTE_UPDATE_FAILED', '笔记更新失败，请重新加载后再试', 409);
@@ -374,5 +385,5 @@ export async function applyOwnedNoteContentChange(
   await syncNoteResourceRefs(connection, { userId: String(userId), noteId: String(noteId), refs: nextRefs });
   await syncNoteImageReferences(connection,noteId);
 
-  return { title: current.title, content: nextContent, type: nextType, revision: current.revision + 1 };
+  return { title: nextTitle, content: nextContent, type: nextType, revision: current.revision + 1 };
 }

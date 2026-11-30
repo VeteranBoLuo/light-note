@@ -22,15 +22,15 @@
   </g>
   <text x="62" y="264" fill="#ffffff" font-family="Arial, sans-serif" font-size="34" font-weight="700">Light Note ·</text>
   <text x="62" y="307" fill="#ffffff" font-family="Arial, sans-serif" font-size="34" font-weight="700">Quick Capture</text>
-  <text x="62" y="356" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">Save pages, ideas, and files</text>
-  <text x="62" y="386" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">without leaving your tab</text>
+  <text x="62" y="356" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">Save tabs, notes, and to-dos</text>
+  <text x="62" y="386" fill="#dcd9ff" font-family="Arial, sans-serif" font-size="20">from your browser sidebar</text>
   <g transform="translate(62 432)" font-family="Arial, sans-serif" font-size="17" font-weight="600">
     <rect width="118" height="52" rx="16" fill="#ffffff" opacity="0.12" />
-    <text x="59" y="33" text-anchor="middle" fill="#ffffff">Bookmark</text>
+    <text x="59" y="33" text-anchor="middle" fill="#ffffff">Save tabs</text>
     <rect x="132" width="118" height="52" rx="16" fill="#ffffff" opacity="0.12" />
-    <text x="191" y="33" text-anchor="middle" fill="#ffffff">Note</text>
+    <text x="191" y="33" text-anchor="middle" fill="#ffffff">To-dos</text>
     <rect x="264" width="118" height="52" rx="16" fill="#ffffff" opacity="0.12" />
-    <text x="323" y="33" text-anchor="middle" fill="#ffffff">File</text>
+    <text x="323" y="33" text-anchor="middle" fill="#ffffff">Notes &amp; files</text>
   </g>
   <text x="62" y="690" fill="#c5c0ff" font-family="Arial, sans-serif" font-size="15" letter-spacing="2">LIGHT NOTE · QUICK CAPTURE</text>
   <text x="62" y="730" fill="#ffffff" font-family="Arial, sans-serif" font-size="18">Capture now · Organize later</text>

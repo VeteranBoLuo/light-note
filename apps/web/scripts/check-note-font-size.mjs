@@ -20,7 +20,9 @@ try {
     const profiles = [
       ...['small', 'medium', 'large'].map((density) => ({ width: 1440, density })),
       { width: 1280, toolbarWidth: 530, density: 'large' },
-      { width: 1440, toolbarWidth: 1100, density: 'large', english: true },
+      { width: 1440, toolbarWidth: 807, density: 'large' },
+      { width: 1440, toolbarWidth: 1076, density: 'large' },
+      { width: 1440, toolbarWidth: 1160, density: 'large', english: true },
       { width: 320, mobile: true, english: true },
       { width: 390, mobile: true },
     ];
@@ -45,23 +47,35 @@ try {
         await page.locator('#editor-container').evaluate((editor, size) => {
           editor.style.width = `${size}px`;
         }, toolbarWidth || width);
-        await page.locator('.editor-toolbar-v2.is-note-toolbar-compact-width').waitFor({
-          state: toolbarWidth || mobile ? 'visible' : 'hidden',
+        const toolbar = page.locator('.editor-toolbar-v2');
+        const iconMenus = toolbarWidth === 530 || toolbarWidth === 807;
+        const compactToolbar = page.locator('.editor-toolbar-v2.is-note-toolbar-icon-menus');
+        await compactToolbar.waitFor({
+          state: iconMenus ? 'visible' : 'hidden',
         });
-        const fallback = Boolean(mobile || toolbarWidth);
         const sizeLabel = english ? 'Font size' : '字号';
-        const fontSize = page.locator('.editor-toolbar-v2').getByRole('button', { name: sizeLabel, exact: true });
-        const trigger = fallback
-          ? page.getByRole('button', { name: english ? 'More formatting' : '更多格式', exact: true })
-          : fontSize;
+        const fontSize = toolbar.getByRole('button', { name: sizeLabel, exact: true });
+        const more = toolbar.getByRole('button', { name: english ? 'More formatting' : '更多格式', exact: true });
+        const sizeLabelText = fontSize.locator('.editor-toolbar-v2__button-label');
         const option = (name) => page.getByRole('menuitem', { name, exact: true });
         const fontSizeEntry = option(sizeLabel);
         const back = option(english ? 'Back' : '返回');
         const defaultSize = option(english ? 'Default' : '默认');
         const activate = (target) => (mobile ? target.tap() : target.click());
-        async function openSizeMenu() {
-          await activate(trigger);
-          if (fallback) await activate(fontSizeEntry);
+        async function openSizeMenu(throughMore = Boolean(mobile)) {
+          await activate(throughMore ? more : fontSize);
+          if (throughMore) await activate(fontSizeEntry);
+        }
+        if (mobile) await fontSize.waitFor({ state: 'hidden' });
+        else {
+          await fontSize.waitFor();
+          if (iconMenus && (await fontSize.getAttribute('aria-description')) === null) {
+            await fontSize.locator('.icon-base64').waitFor();
+          } else {
+            await sizeLabelText.waitFor();
+            assert.match(await sizeLabelText.innerText(), /^(字号|Font size|默认|Default)$/u, name);
+          }
+          assert.equal(await body.evaluate((node) => node.contains(document.activeElement)), false, name);
         }
         const select = (selector, partial = false, collapsed = false) =>
           page.evaluate(
@@ -95,18 +109,25 @@ try {
           await page.locator('.editor-toolbar-v2').evaluate((bar) => bar.scrollWidth <= bar.clientWidth),
           `${name}: the toolbar must fit in the editor`,
         );
-        if (fallback) assert.equal(await fontSize.count(), 0, name);
-        if (mobile) assert.equal(await page.locator('.editor-toolbar-v2__mobile-button').count(), 6, name);
-        await activate(trigger);
-        if (fallback) {
-          await fontSizeEntry.waitFor();
-          assert.equal(await option('10.5').count(), 0, name);
-          await page.screenshot({ path: join(output, `${name}-more.png`), animations: 'disabled' });
-          await activate(fontSizeEntry);
-          await activate(back);
-          await fontSizeEntry.waitFor();
-          await activate(fontSizeEntry);
+        if (mobile) {
+          assert.equal(await toolbar.locator('.editor-toolbar-v2__mobile-button').count(), 6, name);
+        } else {
+          await fontSize.waitFor();
+          const formatButton = english ? 'Underline' : '下划线';
+          await toolbar.getByRole('button', { name: formatButton, exact: true }).waitFor({
+            state: toolbarWidth === 530 ? 'hidden' : 'visible',
+          });
+          await sizeLabelText.waitFor();
+          assert.equal(await sizeLabelText.innerText(), english ? 'Default' : '默认', name);
         }
+        await activate(more);
+        await fontSizeEntry.waitFor();
+        assert.equal(await option('10.5').count(), 0, name);
+        await page.screenshot({ path: join(output, name + '-more.png'), animations: 'disabled' });
+        await activate(fontSizeEntry);
+        await activate(back);
+        await fontSizeEntry.waitFor();
+        await activate(fontSizeEntry);
         await option('10.5').waitFor();
         assert.equal(await option('96').count(), 1, name);
         if (!mobile) {
@@ -123,18 +144,40 @@ try {
         await page.screenshot({ path: join(output, `${name}.png`), animations: 'disabled' });
         if (mobile) await page.evaluate(() => window.getSelection().removeAllRanges());
         await activate(option('10.5'));
+        await option('10.5').waitFor({ state: 'hidden' });
         await body.locator('[style*="font-size: 10.5px"]').waitFor();
         assert.equal(await body.locator('[style*="font-size: 10.5px"]').textContent(), '乙丙', name);
         assert.equal(await body.locator('p:first-child strong').textContent(), '甲乙丙丁', name);
+        if (!mobile) {
+          await select('[style*="font-size: 10.5px"]');
+          assert.equal(await fontSize.getAttribute('aria-description'), '10.5', name);
+          await sizeLabelText.waitFor();
+          assert.equal(await sizeLabelText.innerText(), '10.5', name);
+          if (!iconMenus) {
+            await page.locator('#editor-container').evaluate((editor) => {
+              editor.style.width = '530px';
+            });
+            await compactToolbar.waitFor();
+            assert(await sizeLabelText.isVisible(), name);
+            assert.equal(await sizeLabelText.innerText(), '10.5', name);
+            await page.locator('#editor-container').evaluate((editor, size) => {
+              editor.style.width = size + 'px';
+            }, toolbarWidth || width);
+            await compactToolbar.waitFor({ state: 'hidden' });
+            assert(await sizeLabelText.isVisible(), name);
+            assert.equal(await sizeLabelText.innerText(), '10.5', name);
+          }
+        }
         await page.getByRole('button', { name: english ? 'Undo' : '撤销', exact: true }).click();
         assert.equal(await body.locator('[style*="font-size"]').count(), 0, name);
         await page.evaluate(() => window.tinymce.activeEditor.execCommand('Redo'));
         await select('p');
-        await activate(trigger);
-        if (fallback) {
-          assert.equal(await fontSizeEntry.innerText(), sizeLabel, name);
-          await activate(fontSizeEntry);
-        } else assert.equal(await fontSize.locator('.editor-toolbar-v2__button-label').innerText(), sizeLabel, name);
+        if (!mobile) {
+          assert.equal(await fontSize.getAttribute('aria-description'), '—', name);
+          assert(await sizeLabelText.isVisible(), name);
+          assert.equal(await sizeLabelText.innerText(), '—', name);
+        }
+        await openSizeMenu();
         await activate(defaultSize);
         await body.locator('[style*="font-size"]').waitFor({ state: 'detached' });
         const emphasized = body.locator('p:first-child strong');
@@ -146,14 +189,14 @@ try {
           await openSizeMenu();
           await activate(option('48'));
         } else {
-          await trigger.press('Enter');
-          if (fallback) await fontSizeEntry.press('Enter');
+          await fontSize.press('Enter');
           await defaultSize.waitFor();
           await page.keyboard.press('Escape');
           await defaultSize.waitFor({ state: 'hidden' });
-          if (fallback) await fontSizeEntry.press('Enter');
-          else await trigger.press('Enter');
-          assert.equal(await (fallback ? back : defaultSize).evaluate((item) => item === document.activeElement), true);
+          await more.press('Enter');
+          await fontSizeEntry.press('Enter');
+          await back.waitFor();
+          assert.equal(await back.evaluate((item) => item === document.activeElement), true);
           await option('48').focus();
           await page.keyboard.press('Enter');
         }
@@ -164,12 +207,14 @@ try {
         assert.match(saved, /<p>继续输入<span style="font-size: 48px;">新增<\/span><\/p>/u, name);
 
         await select('pre');
-        if (fallback) {
-          await activate(trigger);
-          assert.equal(await fontSizeEntry.isDisabled(), true, name);
-          await page.keyboard.press('Escape');
-          await fontSizeEntry.waitFor({ state: 'hidden' });
-        } else assert.equal(await fontSize.isDisabled(), true, name);
+        if (!mobile) {
+          assert.equal(await fontSize.isDisabled(), true, name);
+          if (iconMenus) await fontSize.locator('.icon-base64').waitFor();
+        }
+        await activate(more);
+        assert.equal(await fontSizeEntry.isDisabled(), true, name);
+        await page.keyboard.press('Escape');
+        await fontSizeEntry.waitFor({ state: 'hidden' });
 
         await select('p:nth-of-type(3)');
         const gradientSelection = await body.locator('.ln-text-gradient strong').evaluate((node) => {

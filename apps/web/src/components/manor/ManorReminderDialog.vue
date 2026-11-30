@@ -2,7 +2,6 @@
   <ManorSettingsDialog
     :open="open"
     :title="t('manor.reminders.title')"
-    width="var(--ui-layout-560, 560px)"
     @close="emit('close')"
   >
     <ManorReminderPreferences appearance="game" />

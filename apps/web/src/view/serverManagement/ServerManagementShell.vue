@@ -29,6 +29,8 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { createPageReturn } from '@/utils/pageReturn';
   import icon from '@/config/icon';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -52,6 +54,11 @@
   const activeKey = computed<ModuleKey>(() => {
     const value = String(route.meta.infraModule || 'overview');
     return navItems.value.some((item) => item.key === value) ? (value as ModuleKey) : 'overview';
+  });
+  const goBack = createPageReturn(router, '/personCenter');
+  useMobileTopBar(navItems.value.map((item) => `serverManagement-${item.key}`), {
+    ownTopBar: true,
+    onBack: goBack,
   });
 
   function go(key: string) {

@@ -13,6 +13,8 @@ const displayRoot = path.join(webRoot, 'src/assets/img/browser-extension');
 const DISPLAY_COPIES_FLAG = '--display-copies';
 const displayCopiesOnly = process.argv[2] === DISPLAY_COPIES_FLAG;
 const captureRoot = process.argv[2] && !displayCopiesOnly ? path.resolve(process.argv[2]) : '';
+const candidateRoot = process.argv[3] === '--candidate' && process.argv[4] ? path.resolve(process.argv[4]) : '';
+const outputRoot = candidateRoot || assetRoot;
 const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'light-note-store-assets-'));
 
 const screenshotViews = [
@@ -20,6 +22,13 @@ const screenshotViews = [
   ['bookmark', '02-bookmark.png'],
   ['note', '03-note.png'],
   ['file', '04-file.png'],
+];
+const candidateViews = [
+  ['home', '01-home.png'],
+  ['batch', '02-batch.png'],
+  ['todo', '03-todo.png'],
+  ['note', '04-note.png'],
+  ['file', '05-file.png'],
 ];
 
 async function ensureFile(filePath) {
@@ -64,14 +73,14 @@ async function renderSvg(sourceName, outputName, width, height) {
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, width, height);
   context.drawImage(image, 0, 0, width, height);
-  await writeRgbPng(canvas, path.join(assetRoot, outputName), outputName.replaceAll('/', '-'));
+  await writeRgbPng(canvas, path.join(outputRoot, outputName), outputName.replaceAll('/', '-'));
 }
 
 async function composeScreenshots({ locale, capturePrefix, brandPanelName, outputDirectory }) {
   const brandSource = await fs.readFile(path.join(assetRoot, brandPanelName));
   const brandPanel = await loadImage(brandSource);
 
-  for (const [view, outputName] of screenshotViews) {
+  for (const [view, outputName] of candidateRoot ? candidateViews : screenshotViews) {
     const capturePath = path.join(captureRoot, `${capturePrefix}-${view}.png`);
     await ensureFile(capturePath);
     const capture = await loadImage(capturePath);
@@ -88,15 +97,15 @@ async function composeScreenshots({ locale, capturePrefix, brandPanelName, outpu
     context.drawImage(brandPanel, 0, 0, 520, 800);
     context.drawImage(capture, 520, 0, 760, 800);
 
-    await writeRgbPng(canvas, path.join(assetRoot, 'screenshots', outputDirectory, outputName), `${locale}-${view}`);
-    await writeDisplayWebp(canvas, outputDirectory, outputName);
+    await writeRgbPng(canvas, path.join(outputRoot, 'screenshots', outputDirectory, outputName), `${locale}-${view}`);
+    if (!candidateRoot) await writeDisplayWebp(canvas, outputDirectory, outputName);
   }
 }
 
 async function generateStoreAssets() {
-  if (!captureRoot) {
+  if (!captureRoot || (process.argv[3] && !candidateRoot)) {
     throw new Error(
-      `Usage: node scripts/generate-extension-store-assets.mjs <directory-with-zh/en-*.png-captures> | ${DISPLAY_COPIES_FLAG}`,
+      `Usage: node scripts/generate-extension-store-assets.mjs <capture-directory> [--candidate <output-directory>] | ${DISPLAY_COPIES_FLAG}`,
     );
   }
 
@@ -115,7 +124,7 @@ async function generateStoreAssets() {
   await renderSvg('promo-small-440x280.svg', 'promo-small-440x280.png', 440, 280);
   await renderSvg('promo-marquee-1400x560.svg', 'promo-marquee-1400x560.png', 1400, 560);
 
-  console.log(`Generated Chrome Web Store assets in ${assetRoot}`);
+  console.log(`Generated Chrome Web Store assets in ${outputRoot}`);
 }
 
 try {

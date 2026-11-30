@@ -55,6 +55,7 @@ describe('回收站与待整理关系', () => {
   it('回收站列表把同一笔记删除批次折叠为根页面，并参数化搜索整批标题', async () => {
     poolQuery.mockImplementation(async (sql) => {
       if (String(sql).includes('SELECT role FROM `user`')) return [[{ role: 'root' }]];
+      if (String(sql).includes('SUM(entry_count)')) return [[{ total: 1 }]];
       return [
         [
           {
@@ -63,6 +64,7 @@ describe('回收站与待整理关系', () => {
             resourceType: 'note',
             deleted_at: '2026-08-06T01:00:00.000Z',
             batch_count: 3,
+            cursor_time: '2026-08-06 01:00:00.000000',
           },
         ],
       ];
@@ -77,11 +79,11 @@ describe('回收站与待整理关系', () => {
       res,
     );
 
-    const [sql, params] = poolQuery.mock.calls.find(([statement]) => String(statement).includes('FROM note n'));
-    expect(sql).toContain('n.tree_delete_batch_id IS NULL');
-    expect(sql).toContain('batch_parent.tree_delete_batch_id = n.tree_delete_batch_id');
+    const [sql, params] = poolQuery.mock.calls.find(([statement]) => String(statement).startsWith('SELECT *'));
+    expect(sql).toContain('t.tree_delete_batch_id IS NULL');
+    expect(sql).toContain('batch_parent.tree_delete_batch_id = t.tree_delete_batch_id');
     expect(sql).toContain('keyword_member.title LIKE ?');
-    expect(params).toEqual(['note', 'u1', '%子页面%', '%子页面%']);
+    expect(params).toEqual(['u1', '%子页面%', '%子页面%', 21]);
     expect(res.send).toHaveBeenCalledWith(
       expect.objectContaining({ status: 200, data: expect.objectContaining({ total: 1 }) }),
     );

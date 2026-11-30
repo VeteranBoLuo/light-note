@@ -26,7 +26,7 @@ export async function trackCloudUpload(db, userId, uploadKey) {
 }
 
 /** 单对象事务冻结一次；业务账号事务在其提交后再核算容量并发布。 */
-export async function freezeCloudUpload(db, userId, uploadKey) {
+export async function freezeCloudUpload(db, userId, uploadKey, { writePublishedObject } = {}) {
   const objectKey = publishedUploadKey(userId, uploadKey);
   const [[source]] = await db.query('SELECT state FROM cloud_legacy_object_lifecycle WHERE object_hash = ?', [
     hash(uploadKey),
@@ -47,7 +47,8 @@ export async function freezeCloudUpload(db, userId, uploadKey) {
           [hash(objectKey)],
         );
         if (!stage?.upload_key) {
-          await copyObjectInObs(uploadKey, objectKey);
+          if (writePublishedObject) await writePublishedObject(objectKey);
+          else await copyObjectInObs(uploadKey, objectKey);
           // 发布前持久化冻结事实；重试/并发确认均不能再复制覆盖正式副本。
           await connection.query('UPDATE cloud_legacy_object_lifecycle SET upload_key = ? WHERE object_hash = ?', [
             objectKey,

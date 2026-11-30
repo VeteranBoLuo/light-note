@@ -232,9 +232,12 @@
       :file-info="previewFileInfo"
       :pdf-excerpt="previewPdfExcerpt"
       :show-next="cloud.fileTotal > 1"
+      :text-edit-scope="previewTextEditScope"
+      :text-edit-folders="cloud.folderList"
       @prev="previewPrevFile"
       @next="previewNextFile"
       @close="closePreview"
+      @text-edit-saved="handleTextEditSaved"
     />
     <MobileCloudSpaceActionsDrawer
       v-if="bookmark.isMobile"
@@ -285,6 +288,7 @@
   import FileTypeFilter from '@/components/cloudSpace/FileTypeFilter.vue';
   import MoveFile from '@/components/cloudSpace/MoveFile.vue';
   import { recordOperation } from '@/api/commonApi.ts';
+  import type { CloudTextEditResult } from '@/api/cloudTextEditApi';
   import type { PdfExcerptHandler } from '@/utils/pdfExcerpt';
   import { updatePreference } from '@/utils/savePreference';
   import { useRoute, useRouter } from 'vue-router';
@@ -968,6 +972,7 @@
 
   interface FileItem {
     id: string;
+    createBy?: string;
     fileName: string;
     fileType: string;
     fileUrl?: string;
@@ -977,6 +982,12 @@
 
   // 预览相关状态
   const previewVisible = ref(false);
+  const previewTextEditScope = computed(() =>
+    user.id && user.role && user.role !== 'visitor' && !user.adminContext && !user.visitorWorkspace &&
+    (!previewFileInfo.createBy || previewFileInfo.createBy === user.id)
+      ? cloudIdentityKey.value
+      : '',
+  );
   // 登录用户预览自己的 PDF 时可以摘录到笔记；游客看的是示例账号的文件，只能复制。
   const previewPdfExcerpt = computed<PdfExcerptHandler | undefined>(() =>
     user.role && user.role !== 'visitor' && previewFileInfo.id
@@ -999,12 +1010,27 @@
     return {
       ...file,
       id: String(file?.id || ''),
+      createBy: file?.createBy || file?.create_by || undefined,
       fileName: file?.fileName || file?.file_name || '',
       fileType: file?.fileType || file?.file_type || '',
       fileUrl: file?.fileUrl || file?.file_url || '',
       size: file?.size ?? file?.fileSize ?? file?.file_size,
       category: file?.category || 'other',
     };
+  }
+
+  async function handleTextEditSaved(result: CloudTextEditResult) {
+    if (result.kind === 'overwrite') {
+      if (String(previewFileInfo.id) === result.file.id) {
+        Object.assign(previewFileInfo, result.file, { size: result.file.fileSize });
+      }
+      message.success(t('cloudSpace.textEdit.overwriteSuccess'));
+    } else {
+      message.success(t('cloudSpace.textEdit.copySuccess', { name: result.fileName }));
+    }
+    const identity = cloudIdentityKey.value;
+    const refreshed = await cloud.refreshAfterFileMutation({ preserveLoaded: true });
+    if (!refreshed && cloudIdentityKey.value === identity) message.warning(t('cloudSpace.refreshPartialFailed'));
   }
 
   async function openRouteFile(fileId = getRouteFileId()) {

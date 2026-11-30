@@ -3449,6 +3449,15 @@ WHERE actual.column_name IS NULL
    OR actual.data_type <> 'varchar'
    OR UPPER(actual.extra) NOT LIKE '%STORED GENERATED%';
 
+SELECT '[68] invalid_tag_name_charset' AS check_name,
+       CONCAT(expected.column_name, ':', COALESCE(actual.collation_name, 'missing')) AS detail
+FROM (SELECT 'name' AS column_name UNION ALL SELECT 'active_name') expected
+LEFT JOIN information_schema.columns actual
+  ON actual.table_schema=DATABASE()
+ AND actual.table_name='tag'
+ AND actual.column_name=expected.column_name
+WHERE NOT (actual.collation_name <=> 'utf8mb4_unicode_520_ci');
+
 SELECT '[68] missing_daily_brief_or_ai_suggestion_index' AS check_name,
        CONCAT(expected.table_name, '.', expected.index_name) AS detail
 FROM (
@@ -4560,3 +4569,37 @@ SELECT 'community_comment_resource_index' AS check_name,'PRIMARY' AS detail
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_comment_resources' AND index_name='PRIMARY' GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='resource_id' AND MAX(non_unique)=0);
 SELECT 'community_comment_resource_index' AS check_name,'uk_order' AS detail
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_comment_resources' AND index_name='uk_order' GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='comment_id,sort_order' AND MAX(non_unique)=0);
+
+-- External Agent grants are additive and keep both credential digests separate from login sessions.
+SELECT 'agent_access_grants' AS check_name, 'missing InnoDB table' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND engine='InnoDB');
+SELECT 'agent_access_grant_column' AS check_name, expected.col AS detail
+FROM (
+  SELECT 'id' AS col UNION ALL SELECT 'user_id' UNION ALL SELECT 'code_hash' UNION ALL SELECT 'token_hash'
+  UNION ALL SELECT 'tools' UNION ALL SELECT 'created_at' UNION ALL SELECT 'expires_at'
+  UNION ALL SELECT 'redeemed_at' UNION ALL SELECT 'revoked_at' UNION ALL SELECT 'last_used_at'
+) expected
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name=expected.col);
+SELECT 'agent_access_grant_expiry' AS check_name, 'expires_at must accept NULL for permanent authorizations' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name='expires_at' AND column_type LIKE 'bigint%unsigned' AND is_nullable='YES');
+SELECT 'agent_access_grant_index' AS check_name, expected.idx AS detail
+FROM (SELECT 'uk_agent_access_code' AS idx UNION ALL SELECT 'uk_agent_access_token' UNION ALL SELECT 'idx_agent_access_owner' UNION ALL SELECT 'idx_agent_access_expiry') expected
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND index_name=expected.idx AND (LEFT(expected.idx, 3) <> 'uk_' OR non_unique=0));
+
+SELECT 'agent_folder_creations' AS check_name, 'missing request key or owner index' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_folder_creations' AND column_name='request_key' AND column_key='PRI')
+   OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_folder_creations' AND column_name='folder_id' AND data_type='bigint')
+   OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='agent_folder_creations' AND index_name='idx_agent_folder_owner' AND column_name='user_id');
+
+SELECT 'agent_todo_trash' AS check_name, 'missing trash id or owner index on todo_items' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='todo_items'
+  AND column_name='mcp_trash_id' AND data_type='char' AND character_maximum_length=36 AND is_nullable='YES'
+  AND collation_name='ascii_bin')
+OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='todo_items'
+  AND index_name='idx_todo_mcp_trash'
+  GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='user_id,del_flag,mcp_trash_id');
+
+SELECT 'web_todo_trash' AS check_name, 'missing website trash id on todo_items' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='todo_items'
+  AND column_name='web_trash_id' AND data_type='char' AND character_maximum_length=36 AND is_nullable='YES'
+  AND collation_name='ascii_bin');

@@ -423,7 +423,7 @@ export async function createTodo(
   return { id: row.id };
 }
 
-export async function updateTodo(connection, userId, id, values) {
+export async function updateTodo(connection, userId, id, values, { allowV2ContentPatch = false } = {}) {
   const [rows] = await connection.query(
     'SELECT * FROM todo_items WHERE id = ? AND user_id = ? AND del_flag = 0 FOR UPDATE',
     [id, userId],
@@ -435,6 +435,10 @@ export async function updateTodo(connection, userId, id, values) {
   if (Number(current.plan_version || 1) === 2) {
     const keys = Object.keys(values || {}).filter((key) => !['id'].includes(key));
     const inlineKeys = new Set(['checklist', 'priority', 'listId', 'tagIds']);
+    if (allowV2ContentPatch) {
+      inlineKeys.add('title');
+      inlineKeys.add('description');
+    }
     if (!keys.length || keys.some((key) => !inlineKeys.has(key))) {
       throw todoStatusError(
         'TODO_V2_SCOPE_REQUIRED',
@@ -447,10 +451,16 @@ export async function updateTodo(connection, userId, id, values) {
       : parseChecklist(current.checklist);
     const priority = hasOwn(values, 'priority') ? Number(values.priority) : Number(current.priority);
     if (![0, 1, 2].includes(priority)) throw new Error('待办优先级无效');
+    const editsText = hasOwn(values, 'title') || hasOwn(values, 'description');
+    const fields = editsText ? 'title = ?, description = ?, ' : '';
+    const content = editsText ? normalizeTodo({
+      title: hasOwn(values, 'title') ? values.title : current.title,
+      description: hasOwn(values, 'description') ? values.description : current.description,
+    }) : null;
     await connection.query(
-      `UPDATE todo_items SET checklist = ?, priority = ?, is_exception = 1, update_time = NOW()
+      `UPDATE todo_items SET ${fields}checklist = ?, priority = ?, is_exception = 1, update_time = NOW()
         WHERE id = ? AND user_id = ? AND plan_version = 2 AND del_flag = 0`,
-      [JSON.stringify(checklist), priority, id, userId],
+      [...(content ? [content.title, content.description || null] : []), JSON.stringify(checklist), priority, id, userId],
     );
     await invalidatePersonalKnowledgeCache(userId, { database: connection });
     return { id };
@@ -615,11 +625,11 @@ export async function setTodoStatus(connection, userId, id, status, { undoComple
   return Number(result.affectedRows || 0);
 }
 
-export async function deleteTodo(connection, userId, id, { invalidateSearch = true } = {}) {
+export async function deleteTodo(connection, userId, id, { invalidateSearch = true, mcpTrashId = null } = {}) {
   const [result] = await connection.query(
-    `UPDATE todo_items SET del_flag = 1, deleted_at = NOW(), update_time = NOW()
+    `UPDATE todo_items SET del_flag = 1, deleted_at = NOW(), mcp_trash_id = ?, web_trash_id = ?, update_time = NOW()
      WHERE id = ? AND user_id = ? AND del_flag = 0`,
-    [id, userId],
+    [mcpTrashId, mcpTrashId ? null : crypto.randomUUID(), id, userId],
   );
   if (result.affectedRows) {
     queueNotificationSourceChange(connection, { kind: 'todo', ids: [id], userIds: [userId] });
@@ -639,11 +649,15 @@ export async function deleteTodo(connection, userId, id, { invalidateSearch = tr
   return Number(result.affectedRows || 0);
 }
 
-export async function restoreTodo(connection, userId, id, { invalidateSearch = true } = {}) {
+export async function restoreTodo(connection, userId, id, { invalidateSearch = true, mcpTrashId, trashId } = {}) {
+  const useAnyMarker = trashId !== undefined;
+  const matchTrashId = useAnyMarker || mcpTrashId !== undefined;
+  const trashFilter = useAnyMarker ? 'COALESCE(mcp_trash_id, web_trash_id) = ?'
+    : matchTrashId ? 'mcp_trash_id = ?' : '(mcp_trash_id IS NOT NULL OR web_trash_id IS NOT NULL)';
   const [result] = await connection.query(
-    `UPDATE todo_items SET del_flag = 0, deleted_at = NULL, update_time = NOW()
-     WHERE id = ? AND user_id = ? AND del_flag = 1`,
-    [id, userId],
+    `UPDATE todo_items SET del_flag = 0, deleted_at = NULL, mcp_trash_id = NULL, web_trash_id = NULL, update_time = NOW()
+     WHERE id = ? AND user_id = ? AND del_flag = 1 AND ${trashFilter}`,
+    matchTrashId ? [id, userId, trashId ?? mcpTrashId] : [id, userId],
   );
   if (result.affectedRows) {
     queueNotificationSourceChange(connection, { kind: 'todo', ids: [id], userIds: [userId] });
@@ -663,6 +677,20 @@ export async function restoreTodo(connection, userId, id, { invalidateSearch = t
     if (invalidateSearch) await invalidatePersonalKnowledgeCache(userId, { database: connection });
   }
   return Number(result.affectedRows || 0);
+}
+
+export async function listAgentTodoTrash(db, userId, { keyword = '', limit = 10, offset = 0, includeWebsite = false } = {}) {
+  const marker = includeWebsite ? 'COALESCE(mcp_trash_id, web_trash_id)' : 'mcp_trash_id';
+  const params = keyword ? [userId, `%${keyword}%`] : [userId];
+  const [items] = await db.query(
+    `SELECT id, title, ${marker} AS trashId, deleted_at AS deletedAt, due_at AS dueAt,
+            DATE_FORMAT(occurrence_date, '%Y-%m-%d') AS occurrenceDate
+       FROM todo_items WHERE user_id = ? AND del_flag = 1 AND ${marker} IS NOT NULL
+        ${keyword ? 'AND title LIKE ?' : ''}
+       ORDER BY deleted_at DESC, id DESC LIMIT ? OFFSET ?`,
+    [...params, limit + 1, offset],
+  );
+  return { items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null };
 }
 
 export async function batchSetTodoStatus(connection, userId, ids, status, { undoCompletion = false } = {}) {

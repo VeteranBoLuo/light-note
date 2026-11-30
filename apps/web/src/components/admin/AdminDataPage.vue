@@ -65,7 +65,9 @@
   import { computed, ref } from 'vue';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import { useI18n } from 'vue-i18n';
-  import router from '@/router';
+  import { useRoute, useRouter } from 'vue-router';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import icon from '@/config/icon.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -94,6 +96,8 @@
   );
 
   const bookmark = bookmarkStore();
+  const router = useRouter();
+  const route = useRoute();
   const pageRef = ref<HTMLElement | null>(null);
   const contentRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(
@@ -102,8 +106,9 @@
   const { t } = useI18n();
 
   function goBack() {
-    router.push(props.backTo);
+    returnToPreviousPage(router, props.backTo);
   }
+  useMobileTopBar([String(route.name || '')], { ownTopBar: true, onBack: goBack });
 </script>
 
 <style lang="less" scoped>

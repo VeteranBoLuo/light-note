@@ -105,10 +105,14 @@ export async function dismissImport(owner, id) {
     );
   });
 }
-export async function createImportTask(owner) {
-  const id = randomUUID();
+export async function createImportTask(owner, { requestId } = {}) {
+  const id = requestId ? actionIdempotencyUuid(owner + ":" + requestId, "agent-note-import") : randomUUID();
   await transaction(async (db) => {
     await db.query('SELECT id FROM user WHERE id=? FOR UPDATE', [owner]);
+    if (requestId) {
+      const [[existing]] = await db.query('SELECT id FROM note_import_tasks WHERE id=? AND owner_id=?', [id, owner]);
+      if (existing) return;
+    }
     const [[{ count }]] = await db.query(
       "SELECT COUNT(*) AS count FROM note_import_tasks WHERE owner_id=? AND status NOT IN ('completed','expired','failed')",
       [owner],
@@ -122,6 +126,22 @@ export async function createImportTask(owner) {
   });
   return { id };
 }
+export async function requestNoteImportParse(owner, id) {
+  return transaction(async (db) => {
+    await db.query('SELECT id FROM user WHERE id=? FOR UPDATE', [owner]);
+    const task = await ownedTask(db, owner, id, true);
+    if (task.status === 'parsing') return { id: task.id };
+    if (task.status !== 'uploading' || !Number(task.upload_bytes)) throw importError('NOTE_IMPORT_STATE', 409);
+    const [active] = await db.query(
+      "SELECT id FROM note_import_tasks WHERE owner_id=? AND id<>? AND status IN ('parsing','queued','running')",
+      [owner, task.id],
+    );
+    if (active.length) throw importError('NOTE_IMPORT_ALREADY_RUNNING', 409);
+    await db.query("UPDATE note_import_tasks SET status='parsing' WHERE id=?", [task.id]);
+    return { id: task.id };
+  });
+}
+
 export async function startImport(owner, id, input) {
   await transaction(async (db) => {
     await db.query('SELECT id FROM user WHERE id=? FOR UPDATE', [owner]);

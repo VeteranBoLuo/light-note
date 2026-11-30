@@ -1,7 +1,7 @@
 <template>
-  <CommonContainer :title="t('changelog.title')">
+  <CommonContainer :title="t('changelog.title')" @back-click="goBack">
     <template #navigation>
-      <BButton class="mobile-changelog-nav__back" :aria-label="t('common.back')" @click="backRouterPage">
+      <BButton class="mobile-changelog-nav__back" :aria-label="t('common.back')" @click="goBack">
         <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
       </BButton>
       <div class="mobile-changelog-nav__heading">
@@ -216,7 +216,8 @@
   import UpdateLogEditor from '@/components/personCenter/UpdateLogEditor.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { bookmarkStore, useUserStore } from '@/store';
-  import { backRouterPage, noteContentToHtml } from '@/utils/common';
+  import { noteContentToHtml } from '@/utils/common';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { createUpdateLogDraft, listManagedUpdateLogs, listUpdateLogs, type UpdateLogItem } from '@/api/updateLogApi';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
@@ -227,6 +228,7 @@
   const router = useRouter();
   const user = useUserStore();
   const bookmark = bookmarkStore();
+  const goBack = () => returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
   const logs = ref<UpdateLogItem[]>([]);
   const renderedContent = ref<Record<string, string>>({});
   const expandedIds = ref(new Set<string>());

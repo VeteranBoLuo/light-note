@@ -3,6 +3,7 @@ import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import zh from '@/i18n/locales/zh-CN';
+import { resolveSettingsAndInventoryRedirect } from '@/router/settingsNavigation';
 
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, any>,
@@ -94,9 +95,10 @@ async function mount(entry = '/growth') {
     history: createMemoryHistory(),
     routes: [
       { path: '/source', component: { render: () => null } },
-      { path: '/growth', component: GrowthPage },
+      { path: '/growth', name: 'growth', component: GrowthPage },
     ],
   });
+  router.beforeEach((to) => resolveSettingsAndInventoryRedirect(to, mocks.bookmark.isMobile));
   await router.push('/source');
   await router.push(entry);
   await router.isReady();
@@ -112,7 +114,9 @@ async function mount(entry = '/growth') {
   };
   await settle();
   const click = (name: string, role = 'button') => {
-    const element = [...host.querySelectorAll<HTMLElement>(role === 'tab' ? '[role="tab"]' : 'button')].find(
+    const scope = role === 'menuitem' ? document.body : host;
+    const selector = role === 'button' ? 'button' : '[role="' + role + '"]';
+    const element = [...scope.querySelectorAll<HTMLElement>(selector)].find(
       (el) => el.textContent?.trim() === name,
     );
     expect(element, `navigation control ${name}`).toBeTruthy();
@@ -203,7 +207,13 @@ describe('成长中心路由导航', () => {
           click('奖励', 'tab');
           await settle();
         }
-        click('兑换', mobile ? 'tab' : 'button');
+        if (mobile && host.querySelector('.growth-inventory-rewards')) {
+          click('奖励');
+          await settle();
+          click('兑换', 'menuitem');
+        } else {
+          click('兑换', mobile ? 'tab' : 'button');
+        }
         await settle();
       };
       expect(scrollTarget()).toBe(target);
@@ -221,15 +231,25 @@ describe('成长中心路由导航', () => {
       }
     },
   );
-  it('移动端一级和二级页签最终落在所选抽奖，返回仍到来源页', async () => {
+  it('移动端背包收起成长页签，仍可到抽奖并按访问顺序返回', async () => {
     Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
     const { host, router, click } = await mount();
     click('奖励', 'tab');
     await settle();
-    click('抽奖', 'tab');
+    expect(host.querySelector('.growth-section-tabs')).toBeNull();
+    expect(host.querySelector('.growth-main h2')?.textContent).toBe('背包测试页');
+    click('奖励');
+    await settle();
+    click('抽奖', 'menuitem');
     await settle();
     expect(router.currentRoute.value.query).toMatchObject({ section: 'rewards', reward: 'lottery' });
     expect(host.querySelector('.growth-main h2')?.textContent).toBe('抽奖测试页');
+    router.back();
+    await settle();
+    expect(router.currentRoute.value.query.reward).toBe('inventory');
+    router.back();
+    await settle();
+    expect(router.currentRoute.value.path).toBe('/growth');
     router.back();
     await settle();
     expect(router.currentRoute.value.path).toBe('/source');

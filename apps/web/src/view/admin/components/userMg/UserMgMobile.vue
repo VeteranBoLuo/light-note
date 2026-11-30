@@ -1,5 +1,5 @@
 <template>
-  <CommonContainer :title="t('adminUserManagement.title')" @backClick="router.push('/admin')">
+  <CommonContainer :title="t('adminUserManagement.title')" @backClick="goBack">
     <div class="mobile-user-page">
       <section class="mobile-user-filters" :aria-label="t('adminUserManagement.filters.status')">
         <BInput
@@ -196,6 +196,7 @@
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import GrowthAdminModal from '@/components/growth/GrowthAdminModal.vue';
   import router from '@/router';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import User360Modal from '@/view/admin/components/userMg/User360Modal.vue';
   import AdminUserRemarkModal from '@/view/admin/components/userMg/AdminUserRemarkModal.vue';
   import AdminRiskActionModal from '@/components/admin/AdminRiskActionModal.vue';
@@ -204,6 +205,7 @@
   import { formatAdminUserAgent } from './userAgentFormat.ts';
 
   const { t, locale } = useI18n();
+  const goBack = () => returnToPreviousPage(router, '/admin');
   const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
   const {
     items: userList,

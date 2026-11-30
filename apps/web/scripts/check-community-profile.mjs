@@ -24,6 +24,7 @@ async function open({
   density = 'medium',
   locale = 'zh-CN',
   art = 'background_coast',
+  ...profileOptions
 } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
   current = page;
@@ -33,6 +34,7 @@ async function open({
     new URL(route.request().url()).pathname.startsWith('/api/') ? route.abort() : route.continue(),
   );
   const params = new URLSearchParams({ state, theme, density, locale, art });
+  for (const [key, value] of Object.entries(profileOptions)) params.set(key, String(value));
   if (width < 768) params.set('renderProfile', 'mobile');
   await page.goto(`${origin}/e2e/community-profile.html?${params}`);
   await page.locator('.chat-profile-content--card').waitFor();
@@ -53,7 +55,7 @@ async function verifyLayout(page, { width, state }) {
     };
     const identity = el.querySelector('.chat-profile-content__identity');
     const copy = el.querySelector('.chat-profile-content__identity-copy');
-    const tags = [...el.querySelector('.chat-profile-content__identity-tags').children].filter((tag) => !tag.classList.contains('chat-profile-content__tenure'));
+    const tags = [...el.querySelector('.chat-profile-content__identity-tags').children];
     const tenure = el.querySelector('.chat-profile-content__identity .chat-profile-content__tenure');
     const avatar = el.querySelector('.chat-profile-content__avatar');
     const chipStyle = getComputedStyle(el.querySelector('.growth-level-chip'));
@@ -80,11 +82,11 @@ async function verifyLayout(page, { width, state }) {
       tags: tags.map(box),
       tenure: box(tenure),
       avatar: box(avatar),
-      toolbar: box(el.querySelector('.chat-profile-content__toolbar')),
+      toolbar: box(el.querySelector('.chat-profile-content__toolbar, .chat-profile-content__identity-actions')),
       achievements: [...el.querySelectorAll('.chat-profile-content__achievement')].map(box),
       overflow: el.scrollWidth - el.clientWidth,
       density: document.documentElement.dataset.density,
-      nameWidth: copy.querySelector('strong').scrollWidth,
+      ellipsis: getComputedStyle(copy.querySelector('strong')).textOverflow,
       levelContrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
     };
   });
@@ -92,25 +94,34 @@ async function verifyLayout(page, { width, state }) {
   assert(result.levelContrast >= 4.5, `${state}/${width}: level text contrast ${result.levelContrast}`);
   assert.equal(
     result.tags.length,
-    ['own', 'moderator'].includes(state) ? 3 : ['framed', 'long', 'decorated'].includes(state) ? 2 : 1,
+    ['own', 'moderator', 'full-moderator'].includes(state)
+      ? 3
+      : ['framed', 'long', 'decorated'].includes(state)
+        ? 2
+        : 1,
   );
-  assert(result.tenure.bottom <= result.identity.bottom + 1, 'Tenure must remain inside the identity surface');
-  assert(result.toolbar.bottom <= result.identity.bottom + 1, 'Actions must fit inside the identity surface');
   assert(
-    result.toolbar.top >= result.copy.bottom - 1 || result.toolbar.left >= result.copy.right - 1,
-    'Actions must leave room for the name and public metadata',
+    result.tenure.top >= Math.max(...result.tags.map((tag) => tag.bottom)),
+    'Tenure must follow the entire tag group',
   );
+  assert(result.tenure.bottom <= result.identity.bottom, 'Tenure must remain inside the identity surface');
+  assert(result.toolbar.top >= result.tenure.bottom, 'Primary actions must follow the identity metadata');
   assert(result.avatar.right <= result.copy.left, 'Avatar frame must reserve its full width');
   for (const tag of result.tags) assert(tag.right <= result.copy.right + 1, 'Tag label must fit the text column');
-  if (width < 768) assert.equal(result.density, 'standard', 'Mobile must ignore desktop density preferences');
-  assert(result.nameWidth <= result.copy.right - result.copy.left + 1, 'Nickname must wrap within its column');
-  assert(
-    result.achievements.every((item) => Math.abs(item.top - result.achievements[0].top) <= 1),
-    'Two featured achievements fit one row',
-  );
-  if (state === 'own' && !page.url().includes('locale=en-US')) {
+  if (width < 768) {
+    assert.equal(result.density, 'standard', 'Mobile must ignore desktop density preferences');
+    for (let i = 1; i < result.achievements.length; i++)
+      assert(result.achievements[i].top >= result.achievements[i - 1].bottom, 'Mobile achievements use one column');
+  } else {
+    assert(
+      result.achievements.every((item) => Math.abs(item.top - result.achievements[0].top) <= 1),
+      'Featured achievements fit one row',
+    );
+  }
+  if (state === 'long') assert.equal(result.ellipsis, 'ellipsis');
+  if (['own', 'own-empty', 'own-plain'].includes(state) && !page.url().includes('locale=en-US')) {
     const tops = await page
-      .locator('.chat-profile-content__toolbar button')
+      .locator('.chat-profile-content__toolbar button, .chat-profile-content__identity-actions button')
       .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
     assert(Math.max(...tops) - Math.min(...tops) <= 1, 'The short owner actions fit one aligned row');
   }
@@ -134,9 +145,9 @@ try {
       for (const state of ['member', 'framed', 'moderator', 'own', 'long']) {
         const page = await open({ theme, width, state, density: 'large' });
         await verifyLayout(page, { width, state });
-        const feature = page.getByRole('button', { name: /街角小书店/ });
-        await feature.scrollIntoViewIfNeeded();
-        assert(await feature.isVisible(), 'Featured posts must remain reachable in the drawer');
+        const privacy = page.getByRole('button', { name: '查看范围', exact: true });
+        await privacy.scrollIntoViewIfNeeded();
+        assert(await privacy.isVisible(), 'Drawer footer must remain reachable');
         if (['own', 'long'].includes(state)) {
           await page.locator('.b-drawer-body').evaluate((el) => {
             el.scrollTop = 0;
@@ -183,14 +194,16 @@ try {
     await page.getByRole('button', { name: '重新打开名片', exact: true }).click();
     await page.getByRole('button', { name: '关注', exact: true }).click();
     await page.getByRole('button', { name: '取消关注', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '查看范围', exact: true }).count(), 0);
+    await page.getByRole('button', { name: '查看范围', exact: true }).click();
+    assert.equal(
+      await page.getByRole('button', { name: '收起说明', exact: true }).getAttribute('aria-expanded'),
+      'true',
+    );
+    assert(await page.getByText('这里只展示昵称', { exact: false }).isVisible());
     await page.getByRole('button', { name: '查看全部 10 项成就', exact: true }).click();
     await page.getByRole('button', { name: '返回名片', exact: true }).click();
-    await page.getByRole('button', { name: '查看公开主页', exact: true }).click();
+    await page.getByRole('button', { name: '公开主页', exact: true }).click();
     await page.locator('output').filter({ hasText: 'navigate:/community/people/profile-fixture' }).waitFor();
-    await page.getByRole('button', { name: '重新打开名片', exact: true }).click();
-    await page.getByRole('button', { name: /读书摘记/ }).click();
-    await page.locator('output').filter({ hasText: 'navigate:/community/posts/reading-notes' }).waitFor();
     await page.close();
 
     page = await open({ width, state: 'official' });
@@ -214,11 +227,7 @@ try {
         await page.getByRole('button', { name: '重新读取', exact: true }).click();
         await page.locator('.chat-profile-content__identity').waitFor();
       }
-      if (state === 'empty') {
-        assert.equal(await page.locator('.chat-profile-content__achievement, .chat-profile-content__post').count(), 0);
-        assert(await page.getByText('加入轻笺约 3 个月', { exact: true }).isVisible());
-        assert(await page.getByRole('button', { name: '查看公开主页', exact: true }).isVisible());
-      }
+      if (state === 'empty') assert.equal(await page.locator('.chat-profile-content__achievement').count(), 0);
       if (state === 'visitor') {
         assert.equal(await page.getByRole('button', { name: '更多成员操作', exact: true }).count(), 0);
         await page.getByRole('button', { name: '登录 / 注册后参与', exact: true }).click();
@@ -232,6 +241,91 @@ try {
         await page.getByRole('button', { name: '返回名片', exact: true }).click();
       }
       await page.screenshot({ path: path.join(output, `state-${width}-${state}.png`) });
+      await page.close();
+    }
+  }
+
+  if (process.env.LIGHTNOTE_PROFILE_LAYOUT !== 'skip') {
+    for (const theme of ['day', 'night']) {
+      for (const width of [1440, 320, 390]) {
+        for (const state of ['own-empty', 'one', 'two', 'three', 'own-plain', 'background-only', 'full-moderator']) {
+          const page = await open({
+            theme,
+            width,
+            state,
+            level: state === 'three' ? 15 : 2,
+            long: state === 'full-moderator' ? 1 : 0,
+          });
+          const geometry = await verifyLayout(page, { width, state });
+          if (state === 'one') {
+            assert.equal(geometry.achievements.length, 1);
+            const widths = await page
+              .locator('.chat-profile-content__achievement-list')
+              .evaluate((el) => ({ list: el.clientWidth, item: el.firstElementChild.getBoundingClientRect().width }));
+            assert(Math.abs(widths.list - widths.item) <= 1, 'One achievement fills the row');
+          }
+          if (state === 'own-empty') {
+            assert.equal(geometry.achievements.length, 0);
+            const height = await page
+              .locator(width < 768 ? '.b-drawer-panel' : '.modal-view')
+              .evaluate((el) => el.getBoundingClientRect().height);
+            assert(height < 600, 'An empty profile must remain content-sized');
+          }
+          await page.screenshot({ path: path.join(output, `v2-${width}-${theme}-${state}.png`) });
+          await page.close();
+        }
+      }
+    }
+  }
+
+  for (const width of [1440, 320]) {
+    for (const locale of ['zh-CN', 'en-US']) {
+      for (const following of [0, 1]) {
+        for (const state of ['follow-busy', 'follow-error']) {
+          const page = await open({ width, state, locale, following });
+          const button = page.locator('.community-profile-actions__follow');
+          const before = await button.boundingBox();
+          await button.click();
+          if (state === 'follow-busy') {
+            await page.waitForFunction(
+              () => document.querySelector('.community-profile-actions__follow')?.getAttribute('aria-busy') === 'true',
+            );
+            assert(await button.isDisabled(), 'Follow cannot be submitted twice while busy');
+            const during = await button.boundingBox();
+            assert.equal(
+              before.width,
+              during.width,
+              'Follow and unfollow loading preserve button width in both languages',
+            );
+            if (width === 320 && locale === 'en-US')
+              await page.screenshot({ path: path.join(output, `follow-english-${following}.png`) });
+            const nextLabel =
+              locale === 'en-US' ? (following ? 'Follow' : 'Unfollow') : following ? '关注' : '取消关注';
+            await page.evaluate(() => window.dispatchEvent(new Event('lightnote-fixture-finish-follow')));
+            await page.getByRole('button', { name: nextLabel, exact: true }).waitFor();
+          } else {
+            await page.locator('.community-profile-actions [role="alert"]').waitFor();
+            assert(await button.isEnabled(), 'Follow can be retried after failure');
+            assert(await page.locator('.chat-profile-content__identity').isVisible());
+          }
+          await page.close();
+        }
+      }
+    }
+    const page = await open({ width, state: 'one' });
+    const achievement = page.getByRole('button', { name: '查看 初见轻笺 的成就详情', exact: true });
+    await achievement.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.chat-profile-content__achievement-detail').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.chat-profile-content__achievement-detail').waitFor({ state: 'hidden' });
+    assert(await page.locator('.chat-profile-content--card').isVisible(), 'Closing a detail leaves the profile open');
+    await page.close();
+  }
+  for (const art of ['background_mountains', 'background_sky']) {
+    for (const width of [1440, 320]) {
+      const page = await open({ width, state: 'own', theme: 'night', art });
+      await verifyLayout(page, { width, state: 'own' });
       await page.close();
     }
   }

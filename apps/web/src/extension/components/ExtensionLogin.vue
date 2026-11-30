@@ -21,6 +21,7 @@
         <label for="extension-email">{{ t('auth.email') }}</label>
         <BInput
           id="extension-email"
+          ref="emailInput"
           v-model:value="email"
           type="email"
           autocomplete="username"
@@ -35,13 +36,13 @@
           :placeholder="t('auth.passwordPlaceholder')"
         />
         <p v-if="errorMessage" class="ln-extension-inline-error" role="alert">{{ errorMessage }}</p>
-        <BButton native-type="submit" type="primary" block :loading="emailLoading">
+        <BButton native-type="submit" type="primary" block :loading="emailLoading" :disabled="websiteLoading">
           {{ t('browserExtension.login.emailAction') }}
         </BButton>
       </form>
 
       <div class="ln-extension-login__divider"><span>{{ t('browserExtension.login.or') }}</span></div>
-      <BButton block :loading="websiteLoading" @click="loginThroughWebsite">
+      <BButton block :loading="websiteLoading" :disabled="emailLoading" @click="loginThroughWebsite">
         <SvgIcon :src="icon.github" size="17" aria-hidden="true" />
         {{ t('browserExtension.login.websiteAction') }}
       </BButton>
@@ -51,25 +52,37 @@
 </template>
 
 <script setup lang="ts">
-  import { ref } from 'vue';
+  import { onBeforeUnmount, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import { loginExtensionThroughWebsite, loginExtensionWithEmail } from '../auth';
-  import type { ExtensionSession } from '../types';
 
-  const emit = defineEmits<{ close: []; authenticated: [session: ExtensionSession] }>();
+  const emit = defineEmits<{ close: []; authenticated: [] }>();
   const { t } = useI18n();
+  const emailInput = ref<InstanceType<typeof BInput>>();
   const email = ref('');
   const password = ref('');
   const emailLoading = ref(false);
   const websiteLoading = ref(false);
   const errorMessage = ref('');
+  const attempt = new AbortController();
+
+  onMounted(() => emailInput.value?.focus());
+  onBeforeUnmount(() => attempt.abort());
+
+  function showError(error: unknown) {
+    if (attempt.signal.aborted) return;
+    const text = error instanceof Error ? error.message : '';
+    errorMessage.value = text === 'EXTENSION_IDENTITY_CHANGED'
+      ? t('browserExtension.login.changed')
+      : text || t('browserExtension.login.failed');
+  }
 
   async function loginWithEmail() {
-    if (emailLoading.value) return;
+    if (emailLoading.value || websiteLoading.value) return;
     if (!email.value.trim() || !password.value) {
       errorMessage.value = t('browserExtension.login.required');
       return;
@@ -77,23 +90,25 @@
     emailLoading.value = true;
     errorMessage.value = '';
     try {
-      emit('authenticated', await loginExtensionWithEmail(email.value, password.value));
+      await loginExtensionWithEmail(email.value, password.value, attempt.signal);
       password.value = '';
-    } catch (error: any) {
-      errorMessage.value = error?.message || t('browserExtension.login.failed');
+      if (!attempt.signal.aborted) emit('authenticated');
+    } catch (error) {
+      showError(error);
     } finally {
       emailLoading.value = false;
     }
   }
 
   async function loginThroughWebsite() {
-    if (websiteLoading.value) return;
+    if (websiteLoading.value || emailLoading.value) return;
     websiteLoading.value = true;
     errorMessage.value = '';
     try {
-      emit('authenticated', await loginExtensionThroughWebsite());
-    } catch (error: any) {
-      errorMessage.value = error?.message || t('browserExtension.login.failed');
+      await loginExtensionThroughWebsite(attempt.signal);
+      if (!attempt.signal.aborted) emit('authenticated');
+    } catch (error) {
+      showError(error);
     } finally {
       websiteLoading.value = false;
     }

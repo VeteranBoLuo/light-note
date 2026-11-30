@@ -34,6 +34,7 @@ import { hasVisitedMobileLanding } from '@/utils/mobileLandingVisit.ts';
 import { syncRouteSeoMeta } from '@/utils/seoMeta.ts';
 import { prepareRouteLocale } from '@/i18n';
 import { installRoutePending } from '@/utils/routePending';
+import { resolveSettingsAndInventoryRedirect } from './settingsNavigation';
 
 function getStoredPreferences() {
   try {
@@ -215,6 +216,9 @@ router.beforeResolve(async (to) => {
 // 而不是退回到点击前的旧页面(那样用户还得再点一次)。
 let pendingNavigationTarget = '';
 router.beforeEach((to, from) => {
+  const redirect = resolveSettingsAndInventoryRedirect(to, isMobileViewport(window.innerWidth));
+  if (redirect) return redirect;
+
   if (to.name === 'landing' && (from.name !== 'landing' || to.fullPath !== from.fullPath)) {
     const runtime = resolveLightNoteRuntime();
     const isMobileLayout = isMobileViewport(window.innerWidth);

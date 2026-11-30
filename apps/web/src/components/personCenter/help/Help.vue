@@ -385,6 +385,8 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import { getHelpConfig } from '@/api/helpApi';
   import { useRoute, useRouter } from 'vue-router';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { createPageReturn } from '@/utils/pageReturn';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -406,8 +408,8 @@
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
-  const helpEntryHistoryPosition =
-    typeof window.history.state?.position === 'number' ? window.history.state.position : null;
+  const returnFromHelp = createPageReturn(router, { name: 'personCenter' });
+  useMobileTopBar(['help'], { ownTopBar: true, onBack: exitHelpCenter });
   const helpInfo: HelpArticle = { id: '', title: '', content: '' };
   const node = ref<HelpArticle>(helpInfo);
   const serverOptions = ref<HelpArticle[]>([]);
@@ -516,19 +518,7 @@
   function exitHelpCenter() {
     isCompactCatalogOpen.value = false;
     isCompactOutlineOpen.value = false;
-    const currentHistoryPosition =
-      typeof window.history.state?.position === 'number' ? window.history.state.position : null;
-    if (
-      helpEntryHistoryPosition !== null &&
-      currentHistoryPosition !== null &&
-      currentHistoryPosition >= helpEntryHistoryPosition &&
-      window.history.length > 1
-    ) {
-      // 一次跨过本次帮助中心内累积的文章记录，回到进入帮助中心前的页面。
-      router.go(-(currentHistoryPosition - helpEntryHistoryPosition + 1));
-      return;
-    }
-    void router.replace({ name: 'personCenter' });
+    returnFromHelp();
   }
 
   function resetToIntro(keepAssistantOpen = false) {

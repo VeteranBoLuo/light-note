@@ -509,6 +509,11 @@ export function buildFileSearchFilter(userId, options) {
   const { keyword, tagNames, untagged, date } = options;
   const where = ['files.create_by = ?', 'files.del_flag = 0'];
   const params = [userId];
+  if (options.folderId === null) where.push('files.folder_id IS NULL');
+  else if (options.folderId !== undefined) {
+    where.push('files.folder_id = ?');
+    params.push(options.folderId);
+  }
   if (options.fileExtensions?.length) {
     where.push(
       `LOWER(SUBSTRING_INDEX(files.file_name, '.', -1)) IN (${options.fileExtensions.map(() => '?').join(',')})`,

@@ -5,7 +5,7 @@
         v-if="bookmark.isMobile"
         class="infra-back"
         :aria-label="t('serverManagement.back')"
-        @click="router.push('/personCenter')"
+        @click="getMobilePageBack(route.name)?.()"
         ><SvgIcon :src="icon.arrow_left" size="19"
       /></BButton>
       <div
@@ -34,7 +34,8 @@
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
+  import { useRoute } from 'vue-router';
+  import { getMobilePageBack } from '@/composables/useMobileTopBar';
   import { bookmarkStore } from '@/store';
   import icon from '@/config/icon';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -49,7 +50,7 @@
   }>();
   defineEmits<{ refresh: [] }>();
   const bookmark = bookmarkStore();
-  const router = useRouter();
+  const route = useRoute();
   const { t } = useI18n();
 </script>
 <style scoped lang="less">

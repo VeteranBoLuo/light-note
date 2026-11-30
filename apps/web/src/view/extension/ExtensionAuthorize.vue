@@ -44,6 +44,10 @@
             <span>{{ t('extensionAuthorize.permissionNote') }}</span>
           </li>
           <li>
+            <SvgIcon :src="icon.todoWorkspace.checkSquare" size="19" aria-hidden="true" />
+            <span>{{ t('extensionAuthorize.permissionTodo') }}</span>
+          </li>
+          <li>
             <SvgIcon :src="icon.resource.file" size="19" aria-hidden="true" />
             <span>{{ t('extensionAuthorize.permissionFile') }}</span>
           </li>
@@ -321,7 +325,8 @@
 
     li:nth-child(1) { color: var(--resource-bookmark-color); }
     li:nth-child(2) { color: var(--resource-note-color); }
-    li:nth-child(3) { color: var(--resource-file-color); }
+    li:nth-child(3) { color: var(--todo-module-color); }
+    li:nth-child(4) { color: var(--resource-file-color); }
 
     li span { color: var(--text-color); }
   }

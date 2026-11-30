@@ -10,10 +10,11 @@ const MAX_RECIPIENTS = 1000;
 
 // No connections or timers at import time: CLI callers can import notification helpers safely.
 export class NotificationRealtimeEvents {
-  constructor({ getRedis, getDb, logger = console } = {}) {
+  constructor({ getRedis, getDb, logger = console, channel = CHANNEL } = {}) {
     this.getRedis = getRedis;
     this.getDb = getDb;
     this.logger = logger;
+    this.channel = channel;
     this.instanceId = randomUUID();
     this.listeners = new Map();
     this.subscriber = null;
@@ -61,7 +62,7 @@ export class NotificationRealtimeEvents {
         const redis = await this.getRedis?.();
         // Do not queue notifications indefinitely during a Redis outage.
         if (!redis?.isReady) return;
-        await redis.publish(CHANNEL, message);
+        await redis.publish(this.channel, message);
       })().catch(() => this.logError());
     }
   }
@@ -72,7 +73,7 @@ export class NotificationRealtimeEvents {
     this.queueSource(scope);
     void (async () => {
       const redis = await this.getRedis?.();
-      if (redis?.isReady) await redis.publish(CHANNEL, JSON.stringify({ source: this.instanceId, scope }));
+      if (redis?.isReady) await redis.publish(this.channel, JSON.stringify({ source: this.instanceId, scope }));
     })().catch(() => this.logError());
   }
 
@@ -147,7 +148,7 @@ export class NotificationRealtimeEvents {
         if (subscribed) this.deliver([...this.listeners.keys()]);
       });
       await subscriber.connect();
-      await subscriber.subscribe(CHANNEL, (raw) => {
+      await subscriber.subscribe(this.channel, (raw) => {
         try {
           if (Buffer.byteLength(raw) > 300_000) return;
           const event = JSON.parse(raw);

@@ -213,7 +213,7 @@ const WELCOME_GIFT_ART = `<div class="welcome-gift-art" aria-hidden="true">${Far
 function guideHTML() {
   const g = state.adopted ? state.guide : state.guide || "welcome";
   if (g === "welcome")
-  return `<div class="guide-veil"></div><section class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle"><h2 id="guideTitle">欢迎来到知识庄园</h2>${WELCOME_GIFT_ART}<p>在轻笺完成每日任务得到<strong>水滴</strong>，水滴用来浇灌你的菜地。<br>种子可以在商店买，最珍贵的种子只能靠坚持使用轻笺赢得。</p><div class="guide-gift">${toolSprite("water")}<span>见面礼 · 30 滴水 + 3 颗小萝卜种子</span></div><button class="guide-cta" data-action="guide-adopt">收下见面礼</button></section>`;
+  return `<div class="guide-veil"></div><section class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle"><h2 id="guideTitle">欢迎来到知识庄园</h2><div class="guide-card-content manor-scrollbar">${WELCOME_GIFT_ART}<p>在轻笺完成每日任务得到<strong>水滴</strong>，水滴用来浇灌你的菜地。<br>种子可以在商店买，最珍贵的种子只能靠坚持使用轻笺赢得。</p><div class="guide-gift">${toolSprite("water")}<span>见面礼 · 30 滴水 + 3 颗小萝卜种子</span></div></div><button class="guide-cta" data-action="guide-adopt">收下见面礼</button></section>`;
   const tip = (title, text) => `<div class="guide-tip" role="note"><strong>${title}</strong><span>${text}</span></div>`;
   if (g === "plant") return tip("第一步 · 播种", "点击亮起的土地，从背包选一颗小萝卜种子");
   if (g === "water") return tip("第二步 · 浇水", "再点一下这块地，用 5 滴水浇灌种子");
@@ -231,7 +231,7 @@ function guideHTML() {
 }
 function sceneHTML() {
   const cal = FarmStage.cal();
-  return `<section class="garden-scene seaside-courtyard farm-staged" data-manor-area="${cal.area || "all"}" aria-label="知识庄园${cal.area === "garden" ? "菜园" : cal.area === "bay" ? "海湾" : ""}"><div class="scene-stage">${cal.skyBleed ? `<img class="scene-sky-bleed" src="knowledge-garden-v19/${cal.skyBleed.asset}" style="left:${cal.skyBleed.rect[0]}px;top:${cal.skyBleed.rect[1]}px;width:${cal.skyBleed.rect[2]}px;height:${cal.skyBleed.rect[3]}px" alt="" draggable="false">` : ""}<img class="garden-backdrop" ${cal.assetSources ? `srcset="${FarmStage.sourceSet(cal)}" sizes="100vw" ` : ""}fetchpriority="high" decoding="async" src="knowledge-garden-v19/${cal.asset}" data-water="knowledge-garden-v19/${cal.water}"${cal.preparedWater ? ` data-prepared-water="true" data-smooth="knowledge-garden-v19/${cal.smooth}"` : ""} alt="" draggable="false">${FarmArt.sceneDetails(cal)}${cal.tankAsset ? `<img class="main-tank-scenery" src="knowledge-garden-v19/${cal.tankAsset.asset}" style="left:${cal.tankAsset.rect[0]}px;top:${cal.tankAsset.rect[1]}px;width:${cal.tankAsset.rect[2]}px;height:${cal.tankAsset.rect[3]}px" alt="" draggable="false">` : ""}${FarmUI.layerHTML()}</div><div class="garden-vignette" aria-hidden="true"></div><header class="game-hud${document.getElementById("manor-icon-assets") && GardenLive.canTest ? " has-test-control" : ""}" id="gameHud">${hudHTML()}</header><div class="scene-tank ${M.tankSize(state, FISH)}" id="tankSpot" style="${tankStyle()}" data-residents="${tankHash()}">${aquariumArt()}<button class="aquarium-hit" data-action="tank-manage" aria-label="展开养鱼舱管理" aria-expanded="false" aria-controls="tankProduction" aria-haspopup="dialog"></button><div id="tankLabel" class="tank-caption"></div></div><div class="scene-pond" id="pondSpot">${pondArt()}<button class="pond-hit" data-action="cast" aria-label="在海边垂钓区抛竿"></button><span class="pond-hint"></span><div class="garden-catch" id="pondLabel" aria-live="polite"></div></div>${FarmUI.purifierHTML()}${FarmFacilities.sceneHTML()}<div class="production-scrim" data-action="production-close" aria-hidden="true" hidden></div><aside id="tankProduction" class="tank-production" role="dialog" aria-labelledby="productionTitle" hidden><header class="production-header"><h2 class="production-title" id="productionTitle" tabindex="-1">养鱼舱 <small id="productionCount"></small></h2><button class="production-close" data-action="production-close" title="关闭管理" aria-label="关闭养鱼舱管理">×</button></header><div id="productionBody"></div></aside>${isMobileView() ? `<nav class="game-dock" aria-label="庄园操作" id="gameTools">${dockHTML()}</nav>` : ""}<div id="gardenGuide">${guideHTML()}</div><div class="tool-cursor" id="toolCursor" aria-hidden="true"></div><div class="farm-tool-mode" id="farmToolMode" role="status" hidden></div></section>`;
+  return `<section class="garden-scene seaside-courtyard farm-staged" data-manor-area="${cal.area || "all"}" aria-label="知识庄园${cal.area === "garden" ? "菜园" : cal.area === "bay" ? "海湾" : ""}"><div class="scene-stage">${cal.skyBleed ? `<img class="scene-sky-bleed" src="knowledge-garden-v19/${cal.skyBleed.asset}" style="left:${cal.skyBleed.rect[0]}px;top:${cal.skyBleed.rect[1]}px;width:${cal.skyBleed.rect[2]}px;height:${cal.skyBleed.rect[3]}px" alt="" draggable="false">` : ""}<img class="garden-backdrop" ${cal.assetSources ? `srcset="${FarmStage.sourceSet(cal)}" sizes="100vw" ` : ""}fetchpriority="high" decoding="async" src="knowledge-garden-v19/${cal.asset}" data-water="knowledge-garden-v19/${cal.water}"${cal.preparedWater ? ` data-prepared-water="true" data-smooth="knowledge-garden-v19/${cal.smooth}"` : ""} alt="" draggable="false">${FarmArt.sceneDetails(cal)}${cal.tankAsset ? `<img class="main-tank-scenery" src="knowledge-garden-v19/${cal.tankAsset.asset}" style="left:${cal.tankAsset.rect[0]}px;top:${cal.tankAsset.rect[1]}px;width:${cal.tankAsset.rect[2]}px;height:${cal.tankAsset.rect[3]}px" alt="" draggable="false">` : ""}${FarmUI.layerHTML()}</div><div class="garden-vignette" aria-hidden="true"></div><header class="game-hud${document.getElementById("manor-icon-assets") && GardenLive.canTest ? " has-test-control" : ""}" id="gameHud">${hudHTML()}</header><div class="scene-tank ${M.tankSize(state, FISH)}" id="tankSpot" style="${tankStyle()}" data-residents="${tankHash()}">${aquariumArt()}<button class="aquarium-hit" data-action="tank-manage" aria-label="展开养鱼舱管理" aria-expanded="false" aria-controls="tankProduction" aria-haspopup="dialog"></button><div id="tankLabel" class="tank-caption"></div></div><div class="scene-pond" id="pondSpot">${pondArt()}<button class="pond-hit" data-action="cast" aria-label="在海边垂钓区抛竿"></button><span class="pond-hint"></span><div class="garden-catch" id="pondLabel" aria-live="polite"></div></div>${FarmUI.purifierHTML()}${FarmFacilities.sceneHTML()}<div class="production-scrim" data-action="production-close" aria-hidden="true" hidden></div><aside id="tankProduction" class="tank-production" role="dialog" aria-labelledby="productionTitle" hidden><header class="production-header"><h2 class="production-title" id="productionTitle" tabindex="-1">${dockArt("aquarium")}<span>养鱼舱 <small id="productionCount"></small></span></h2><button class="production-close" data-action="production-close" title="关闭管理" aria-label="关闭养鱼舱管理">×</button></header><div id="productionBody"></div></aside>${isMobileView() ? `<nav class="game-dock" aria-label="庄园操作" id="gameTools">${dockHTML()}</nav>` : ""}<div id="gardenGuide">${guideHTML()}</div><div class="tool-cursor" id="toolCursor" aria-hidden="true"></div><div class="farm-tool-mode" id="farmToolMode" role="status" hidden></div></section>`;
 }
 
 function treePage() {
@@ -253,7 +253,7 @@ function rulesContent() {
   const pages = {
     plant: card("1", "选种子", "点空地选种子；也可以从背包选好，再连续点空地。") + card("2", "浇一次水，安心等成长", `每块地用 ${R.plantWater} 滴水开始生长。此后可以钓鱼、养鱼或离开，作物不会枯萎。`) + card("3", "成熟后点一下收获", "收获放进背包，可留作工坊和蜂箱材料，也可前往商店出售。复收作物会继续生长；花朵采过后仍可观赏。") + `<p class="help-note">开局 4 块田 · Lv.${Object.keys(R.plotsAt).slice(1).join(" / ")} 各开垦 1 块。</p><details class="help-details"><summary>查看作物时长与价格</summary><div class="help-crops">${cropCards}</div></details>`,
     fish: card("1", "到钓鱼区抛竿", `每天 ${R.dailyFree} 次免费，之后每竿用 1 份鱼饵。普通鱼饵 ${R.baitCost} 积分，也能用玉米换。`) + card("2", "咬钩后收竿", `点钓点收竿，也可以等自动收竿；反应快慢不改变结果。新用户仅首次固定获得珊瑚小丑鱼，此后基础上钩率 ${R.success * 100}%。连续空 ${R.pityCasts - 1} 竿后，第 ${R.pityCasts} 竿必得；成功后重新累计，跨日保留。`) + card("3", "决定新伙伴的去向", "首钓伙伴先放进养鱼舱；之后可以入住、收进背包或卖出。淡水与海水伙伴都能通过垂钓遇见，鱼苗袋还可必得一位淡水伙伴。") + `<details class="help-details"><summary>鱼饵与鱼苗袋</summary><p>免费、普通和定向鱼饵共用连续空竿进度。彩虹鱼饵可保证上钩，成功也会清空进度；保底不保证稀有度或新品种。</p><p>淡水鱼苗袋 ${R.fryPrice} 积分，每天最多 ${R.fryDaily} 袋，必得一位淡水生物。</p></details>`,
-    tank: card("1", "安排入住", `6 个产肥位住鱼，3 个观赏位住其他水族。产肥鱼每 ${R.productionHours} 小时产 1 份，最多储存 ${R.storageLimit} 份，存满暂停。`) + card("2", "打开养鱼管理", "点菜单或场景中的养鱼舱展开管理面板，查看产肥进度并领取；再点一次即可收起。") + card("3", "把肥料撒在正在长的作物上", "常见 / 稀有 / 珍稀 / 传说鱼分别产 1 / 2 / 3 / 4 小时催熟肥。每轮最多缩短一半生长时间；换鱼会重置该位进度。") + `<p class="help-note">兔子每天留一份有机肥，可催熟 30 分钟；麻雀每天带一颗小萝卜种子。点小路上的礼物拾取，未领取的天数不累积。</p>`,
+    tank: card("1", "安排入住", `${R.farmSlots} 个产肥位住鱼，${R.showSlots} 个观赏位住其他水族。每个产肥位每 ${R.productionHours} 小时产 1 份，最多暂存 ${R.storageLimit} 份，存满暂停。`) + card("2", "打开养鱼管理", "点菜单或场景中的养鱼舱展开管理面板，查看产肥进度并领取；再点一次即可收起。") + card("3", "把肥料撒在正在长的作物上", "常见 / 稀有 / 珍稀 / 传说鱼分别产 1 / 2 / 3 / 4 小时催熟肥。每轮最多缩短一半生长时间；换鱼会重置该位进度。") + `<p class="help-note">兔子每天留一份有机肥，可催熟 30 分钟；麻雀每天带一颗小萝卜种子。点小路上的礼物拾取，未领取的天数不累积。</p>`,
     points: card("1", "日常任务补水", `轻笺每日任务完成任意 1 项可领 ${R.dailyWaterTiers[0]} 滴水，2 项共 ${R.dailyWaterTiers[1]} 滴，3 项共 ${R.dailyWaterTiers[2]} 滴。水滴不单独出售，最多存 ${R.waterCap} 滴；装不下的部分可在当日稍后领取。商店可建造一台海水过滤器，随等级每天另收 ${R.purifierWater}–${R.purifierLevels[2].water} 滴水，未领的旧水不跨天累积。`) + card("2", "种子花积分，收获赚积分", "商店出售基础和进阶种子。稀有种子来自等级、连签、挑战、收藏等奖励；收获后的作物和多余水族可卖积分。") + card("3", "按自己的节奏经营", "没有每日、每周积分上限。收益受土地、水滴、生长与产肥时间约束；多照看可以多收一些。玉米也能留着换鱼饵。") + `<p class="help-note">当前 ${state.wallet} 积分 · 具体收支可点顶部积分查看。</p>`,
     facilities: card("1", "诱饵工坊 · Lv.6", `180 积分建造。每份普通鱼饵加一份小番茄或生菜，分别制作果香引鱼饵或草木觅贝饵，偏向鱼类或底栖水族，基础上钩率仍为 ${R.success * 100}%，参与连续空竿保底。每批 1–3 份，用时 2 小时，完成后留在工坊等你收好。`) + card("2", "花园蜂箱 · Lv.6", `160 积分建造。薰衣草一束补 ${M.FACILITY_RULES.flowerPollen.lavender} 份花粉，向日葵 ${M.FACILITY_RULES.flowerPollen.sunflower} 份，迷迭香 ${M.FACILITY_RULES.flowerPollen.rosemary} 份，最多存 ${M.FACILITY_RULES.pollenCapacity} 份。每天最多给 ${M.FACILITY_RULES.pollinationDailyLimit} 株浇过水、正在生长的普通复收作物授粉，每次消耗 1 份花粉，让下一次收获多 1 份；每株仅一次，不额外增加经验。`) + card("3", "海水过滤器 · Lv.8", "240 积分建造，每天收 6 滴水。Lv.12 可花 180 积分并消耗 4 只常见海水底栖水族，升为每天 8 滴；Lv.18 再花 360 积分并消耗 2 只稀有海水底栖水族，升为每天 10 滴。材料从待养区手动选择，可混种，图鉴保留。") + '<p class="help-note">每种设施限建一台，未建时封存。制作鱼饵和补充花粉会消耗材料；每天先用免费垂钓次数，之后才消耗选定的鱼饵。</p>',
     collection: card("1", "认识作物和水族", "首次收获作物、发现水族会点亮图鉴，也会增加庄园经验。买种子、浇水和铲除不增加经验。") + card("2", "每升一级都有礼物", "每级一份成长补给，每 5 级一份丰盛礼包。点顶部等级看奖励用途，再去背包使用。") + card("3", "留意庄园的小伙伴", "轻触兔子会回应，点附近草地可以引它跳过去；码头的青蛙也能互动。图鉴的庄园成就还有种子与称号奖励。"),
@@ -500,17 +500,48 @@ async function openTankManagement(opener = document.activeElement) {
 }
 function renderProduction() {
   syncTankManagement();
-  const body = $("#productionBody");if (!body || $("#tankProduction").hidden) return;
-  const focused = body.contains(document.activeElement) ? { ...document.activeElement.dataset } : null,scroll = body.querySelector(".production-list")?.scrollTop || 0;
-  const farm = state.fishSlots.map((slot, i) => ({ slot, fish: farmFish(slot), i })).filter((x) => x.fish);
-  const show = state.showSlots.map((slot, i) => ({ slot, fish: farmFish(slot), i })).filter((x) => x.fish);
-  const all = activeFishIds().filter(Boolean).length,ready = farmReady();
-  $("#productionCount").textContent = `${all}/${R.farmSlots + R.showSlots}`;
-  const rows = (productionTab === "farm" ? farm : show).map(({ slot, fish, i }) => {
-    const p = productionTab === "farm" ? M.production(state, slot) : null,name = FISH[fish.kind].name;
-    return `<div class="production-row ${p?.ready ? "ready" : ""}"><span class="production-fish" aria-hidden="true">${fishArt(fish.kind)}</span><button class="production-info production-detail" data-action="fish-detail" data-from="tank" data-kind="${fish.kind}" aria-label="查看${name}详情" aria-describedby="production-status-${productionTab}-${i}"><strong>${name}</strong>${p ? `<span id="production-status-${productionTab}-${i}" data-production-clock="${i}"></span><progress class="production-progress" max="${R.productionHours}" value="${p.next === 0 ? R.productionHours : R.productionHours - p.next}" aria-label="${name}本份肥料进度"></progress>` : `<small id="production-status-${productionTab}-${i}">自在游动 · 观赏伙伴</small>`}</button>${p?.ready ? `<button class="production-claim" data-action="collect" data-from="tank" data-slot="${i}" aria-label="收取${name}的 ${p.ready} 份肥料">领取</button>` : ""}</div>`;
+  const body = $("#productionBody");
+  if (!body || $("#tankProduction").hidden) return;
+  const focused = body.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+  const producing = productionTab === "farm";
+  const selectedTab = producing ? "productionFarmTab" : "productionShowTab";
+  const scroll = body.querySelector(`.production-list[aria-labelledby="${selectedTab}"]`)?.scrollTop || 0;
+  const farm = state.fishSlots.map((slot, i) => ({ slot, fish: farmFish(slot), i })).filter((row) => row.fish);
+  const show = state.showSlots.map((slot, i) => ({ slot, fish: farmFish(slot), i })).filter((row) => row.fish);
+  const all = activeFishIds().filter(Boolean).length, ready = farmReady();
+  $("#productionCount").textContent = `入住 ${all} / ${R.farmSlots + R.showSlots}`;
+  const rows = (producing ? farm : show).map(({ slot, fish, i }) => {
+    const p = producing ? M.production(state, slot) : null;
+    const full = p?.ready === R.storageLimit;
+    const name = FISH[fish.kind].name, status = `production-status-${productionTab}-${i}`;
+    return `<div class="production-row${p?.ready ? " ready" : ""}${full ? " full" : ""}">
+      <button type="button" class="production-detail" data-action="fish-detail" data-from="tank" data-kind="${fish.kind}" aria-label="查看${name}详情" aria-describedby="${status}">
+        <span class="production-fish" aria-hidden="true">${fishArt(fish.kind)}</span>
+        <span class="production-info">
+          <strong>${name}</strong>
+          ${p ? `<span id="${status}" data-production-clock="${i}"></span>
+            ${full ? "" : `<progress class="production-progress" max="${R.productionHours}" value="${R.productionHours - p.next}" aria-label="${name}下份肥料进度"></progress>`}`
+            : `<small id="${status}">观赏伙伴</small>`}
+        </span>
+      </button>
+      ${p?.ready ? `<button type="button" class="production-claim" data-action="collect" data-from="tank" data-slot="${i}" aria-label="收取${name}的 ${p.ready} 份肥料">领取</button>` : ""}
+    </div>`;
   });
-  body.innerHTML = `<div class="production-tabs" role="tablist" aria-label="住客类型"><button id="productionFarmTab" role="tab" data-action="production-tab" data-tab="farm" aria-controls="productionList" tabindex="${productionTab === "farm" ? 0 : -1}" aria-selected="${productionTab === "farm"}">产肥 <b>${farm.length}</b></button><button id="productionShowTab" role="tab" data-action="production-tab" data-tab="show" aria-controls="productionList" tabindex="${productionTab === "show" ? 0 : -1}" aria-selected="${productionTab === "show"}">观赏 <b>${show.length}</b></button></div><div class="production-list" id="productionList" role="tabpanel" aria-labelledby="${productionTab === "farm" ? "productionFarmTab" : "productionShowTab"}" tabindex="0">${rows.length ? rows.join("") : `<p class="production-empty">${productionTab === "farm" ? "还没有产肥的鱼儿" : "还没有观赏伙伴"}<br>在「管理住客」安排入住</p>`}</div>${productionTab === "farm" ? `<p class="production-note">每 ${R.productionHours} 小时 1 份 · 最多存 ${R.storageLimit} 份</p>` : ""}<footer class="production-actions"><button data-action="farm">管理住客</button><button class="production-all" data-action="collect" data-from="tank" ${ready ? "" : "disabled"}>${ready ? `收取全部 · ${ready} 份` : "暂无可领肥料"}</button></footer>`;
+  const tabs = [
+    ["farm", "productionFarmTab", "产肥", farm.length, R.farmSlots],
+    ["show", "productionShowTab", "观赏", show.length, R.showSlots]
+  ].map(([key, id, label, count, total]) =>
+    `<button type="button" id="${id}" role="tab" data-action="production-tab" data-tab="${key}" aria-controls="productionList" tabindex="${id === selectedTab ? 0 : -1}" aria-selected="${id === selectedTab}">${label} <b>${count}/${total}</b></button>`
+  ).join("");
+  const note = producing
+    ? `<strong>单个产肥位最多暂存 ${R.storageLimit} 份</strong><span>每 ${R.productionHours} 小时产 1 份，存满暂停</span>`
+    : "<strong>观赏伙伴入住专属观赏位</strong>";
+  body.innerHTML = `<div class="production-tabs" role="tablist" aria-label="住客类型">${tabs}</div>
+    <div class="production-list manor-scrollbar" id="productionList" role="tabpanel" aria-labelledby="${selectedTab}" tabindex="0">
+      ${rows.length ? rows.join("") : `<p class="production-empty">${producing ? "还没有产肥的鱼儿" : "还没有观赏伙伴"}<br>在「管理住客」安排入住</p>`}
+    </div>
+    <p class="production-note">${producing ? fertilizerArt("eco") : FarmArt.ui("fish")}<span>${note}</span></p>
+    <footer class="production-actions"><button data-action="farm">管理住客</button><button class="production-all" data-action="collect" data-from="tank" ${ready ? "" : "disabled"}>${ready ? `收取全部 · ${ready} 份` : "暂无可领肥料"}</button></footer>`;
   body.querySelector(".production-list").scrollTop = scroll;
   if (focused) {
     const target = [...body.querySelectorAll("button:not(:disabled)")].find((el) => ["action", "slot", "kind", "tab"].every((key) => el.dataset[key] === focused[key]));
@@ -521,8 +552,11 @@ function renderProduction() {
 function refreshProductionClocks() {
   document.querySelectorAll("[data-production-clock]").forEach((el) => {
     const p = M.production(state, state.fishSlots[+el.dataset.productionClock]);
-    el.textContent = p.ready ? `${p.ready} 份可领${p.next === 0 ? " · 已存满" : ""}` : `还需 ${clockTime(p.next)}`;
-    const progress = el.nextElementSibling;if (progress) progress.value = p.next === 0 ? R.productionHours : R.productionHours - p.next;
+    const stock = `暂存 ${p.ready} / ${R.storageLimit} 份`;
+    const text = p.next === 0 ? `${stock} · 已满` : `下份还需 ${clockTime(p.next)} · ${stock}`;
+    if (el.textContent !== text) el.textContent = text;
+    const progress = el.nextElementSibling;
+    if (progress) progress.value = R.productionHours - p.next;
   });
 }
 function refreshClocks() {
@@ -580,17 +614,22 @@ function showDialog(title, intro, body, foot = "", wide = false, family = "", ba
   if (sameFamily) {
     // Tab 切换保留弹框外壳与页签节点，只换内容；避免入场重播和焦点跳动。
     $("#dialogTitle").textContent = title;
-    const subtitle = dialog.querySelector(".dialog-head p");
-    if (subtitle) subtitle.textContent = intro;
+    const heading = dialog.querySelector(".dialog-head > div");
+    const subtitle = heading.querySelector("p");
+    if (intro) {
+      const introNode = subtitle || heading.appendChild(document.createElement("p"));
+      introNode.textContent = intro;
+    } else subtitle?.remove();
     const content = dialog.querySelector(".dialog-body"),next = document.createElement("div");
-    // Fixed category navigation is a sibling of the sole scroll owner. Move it back only
+    // Fixed category navigation is a sibling of the dialog body. Move it back only
     // while reconciling so the existing tab buttons/focus can be reused, then pin it again.
     const navigation = dialog.querySelector(":scope > .panel-navigation");
     if (navigation) content.prepend(navigation);
     const scrollTop = content.scrollTop;
     const panelScroll = [...content.querySelectorAll(".tank-panel")].map((panel) => panel.scrollTop);
     next.innerHTML = body;
-    const tabs = content.querySelector(".fish-tabs,.bag-tabs"),nextTabs = next.querySelector(".fish-tabs,.bag-tabs");
+    const tabsSelector = ".fish-tabs,.bag-tabs,.workshop-tabs";
+    const tabs = content.querySelector(tabsSelector),nextTabs = next.querySelector(tabsSelector);
     if (tabs && nextTabs && tabs.children.length === nextTabs.children.length) {
       const buttons = [...nextTabs.children];
       [...tabs.children].forEach((button, i) => {
@@ -609,7 +648,7 @@ function showDialog(title, intro, body, foot = "", wide = false, family = "", ba
     const footer = dialog.querySelector(".dialog-foot");
     if (footer && footer.innerHTML !== foot) footer.innerHTML = foot;
   } else {
-    dialog.innerHTML = `<div class="dialog-head"><div><div class="game-title">${FarmArt.ui("leaves-left", "title-leaves")}<h2 id="dialogTitle">${title}</h2>${FarmArt.ui("leaves-right", "title-leaves")}</div>${intro ? `<p>${intro}</p>` : ""}</div><button class="dialog-close" data-action="close" aria-label="关闭弹窗">×</button></div><div class="dialog-body">${body}</div>${foot ? `<div class="dialog-foot">${foot}</div>` : ""}`;
+    dialog.innerHTML = `<div class="dialog-head"><div><div class="game-title">${FarmArt.ui("leaves-left", "title-leaves")}<h2 id="dialogTitle">${title}</h2>${FarmArt.ui("leaves-right", "title-leaves")}</div>${intro ? `<p>${intro}</p>` : ""}</div><button class="dialog-close" data-action="close" aria-label="关闭弹窗">×</button></div><div class="dialog-body manor-scrollbar">${body}</div>${foot ? `<div class="dialog-foot">${foot}</div>` : ""}`;
   }
   const close = dialog.querySelector(".dialog-close");
   close.dataset.action = backTo ? "dialog-back" : "close";
@@ -623,6 +662,11 @@ function showDialog(title, intro, body, foot = "", wide = false, family = "", ba
   requestAnimationFrame(positionDiscoveryGuide);
 }
 function backFromDialog(nested = false) {
+  const diaryBack = nested ? $("#dialog .diary-layout[data-entry-open='true'] .diary-back") : null;
+  if (diaryBack?.getClientRects().length) {
+    diaryBack.click();
+    return;
+  }
   if ($(nested ? '[data-dialog-back="atlas"]' : '.dialog-close[data-dialog-back="atlas"]')) atlasDialog();
   else if (!nested || !FarmFacilities.back() && !FarmUI.back()) closeDialog();
 }
@@ -660,35 +704,47 @@ function rulesDialog() {
 
 function manorMenu() {
   const done = state.dailyDone.filter(Boolean).length;
+  const total = R.dailyWaterTiers.length;
   const waterPending = M.pendingDailyWater(state) > 0;
   const waterReady = waterPending && state.water < R.waterCap;
   const growthReady = M.pendingLevelRewards(state).length > 0;
-  const chevron = '<span class="manor-menu-chevron" aria-hidden="true">›</span>';
-  const summary = (action, title, detail, ready, status = ready ? "可领取" : "") =>
-    `<button type="button" data-action="${action}"${ready ? ' class="has-reward"' : ""}>
-      <span class="manor-menu-copy"><strong>${title}</strong><span class="manor-menu-detail">
-        <span>${detail}</span>${status ? `<span class="manor-menu-status">${status}</span>` : ""}
-      </span></span>${chevron}
-    </button>`;
-  const daily = summary("daily", "每日任务", `<b>${done}</b> / 3 已完成`, waterReady,
-    waterReady ? "可领取" : waterPending ? "水桶已满" : "");
-  const growth = summary("level", "成长奖励", `Lv.${M.level(state)}`, growthReady);
+  const days = M.day(state);
+  const dailyStatus = waterReady ? "可领取" : waterPending ? "水桶已满" : "";
+  const meter = R.dailyWaterTiers.map((_, index) =>
+    `<i${index < done ? ' class="filled"' : ""}></i>`).join("");
+  const daily = `<button type="button" class="manor-menu-daily" data-action="daily">
+    <span class="manor-menu-task-art">${FarmArt.ui("receipt")}${FarmArt.ui("water")}</span>
+    <span class="manor-menu-task-copy"><strong>每日任务</strong><span><b>${done}</b> / ${total} 已完成</span></span>
+    <span class="manor-menu-progress">
+      ${dailyStatus ? `<span class="manor-menu-status${waterReady ? "" : " is-full-bucket"}">${dailyStatus}</span>` : ""}
+      <span class="manor-menu-meter" aria-hidden="true">${meter}</span>
+    </span><span class="manor-menu-chevron" aria-hidden="true">›</span>
+  </button>`;
+  const growth = `<button type="button" data-action="level">${FarmArt.giftPack()}<strong>成长奖励</strong>
+    <span class="manor-menu-level">Lv.${M.level(state)}${growthReady ? '<span class="manor-menu-status">可领取</span>' : ""}</span>
+  </button>`;
   const leaderboard = GardenLive.snapshot?.leaderboardAvailable
-    ? `<button type="button" data-action="leaderboard">积分排行榜${chevron}</button>` : "";
+    ? `<button type="button" data-action="leaderboard">${FarmArt.ui("coin")}<strong>积分排行榜</strong></button>` : "";
+  const utility = (action, label) => {
+    const iconUrl = manorIcons?.journal?.[action];
+    return `<button type="button" data-action="${action}">${iconUrl ? `<img src="${iconUrl}" alt="" draggable="false">` : ""}<span>${esc(label)}</span></button>`;
+  };
   const reminders = typeof GardenLive.reminders === "function"
-    ? '<button type="button" data-action="reminder-settings">提醒设置</button>' : "";
+    ? utility("reminder-settings", "提醒设置") : "";
   const copy = GardenLive.snapshot?.copy;
   const music = copy?.musicTitle && typeof GardenLive.music === "function"
-    ? `<button type="button" data-action="music-settings">${esc(copy.musicTitle)}</button>` : "";
-  showDialog("庄园小记", `相伴 ${M.day(state)} 天`, `<div class="manor-menu">
-    <div class="manor-menu-primary">${daily}${growth}</div>
-    <div class="manor-menu-links">
-      <button type="button" data-action="memories">庄园日记${chevron}</button>${leaderboard}
-    </div>
-    <div class="manor-menu-utilities">
-      <button type="button" data-action="rules">玩法帮助</button>${reminders}${music}
-    </div>
-  </div>`, "", false, "manor-menu-dialog");
+    ? utility("music-settings", copy.musicTitle) : "";
+  showDialog("庄园小记", `相伴 ${days} 天`, `<div class="manor-menu">
+    ${daily}<nav class="manor-menu-links" aria-label="奖励与庄园记录">
+      ${growth}<button type="button" data-action="memories">${dockArt("atlas")}<strong>庄园日记</strong></button>${leaderboard}
+    </nav>
+  </div>`, `<nav class="manor-menu-utilities" aria-label="帮助和设置">
+    ${utility("rules", "玩法帮助")}${reminders}${music}
+  </nav>`, false, "manor-menu-dialog");
+  const heading = $("#dialog .game-title");
+  if (!heading.querySelector(".manor-menu-mark"))
+    heading.insertAdjacentHTML("afterbegin", FarmArt.ui("sprout", "manor-menu-mark"));
+  $("#dialog .dialog-head p").innerHTML = `相伴 <strong>${days}</strong> 天`;
 }
 
 // Background calibration may replace inventory. Refresh display panels, but
@@ -704,7 +760,9 @@ function refreshSynchronizedView() {
   else if(family==='ledger-dialog')ledgerDialog();
   else if(family==='bait-dialog')baitDialog();
   else if(family==='atlas-dialog')atlasDialog();
-  else if(family==='help-dialog')return;
+  else if(family==='diary-dialog')memoriesDialog(true);
+  else if(family==='level-dialog')levelDialog(+dialog.querySelector(".level-stop[aria-pressed='true']")?.dataset.level);
+  else if(family==='help-dialog'||family==='level-receipt-dialog')return;
   else {
     closeDialog();
     changed();
@@ -965,7 +1023,7 @@ function farmDialog() {
   showDialog(
     tankLabel(),
     "",
-    `<div class="farm-board"><section class="tank-panel"><div class="panel-head"><h3>产肥位 <b>${farmed} / ${R.farmSlots}</b></h3><button class="collect-chip" data-action="collect" data-from="farm" ${farmReady() ? "" : "disabled"}>${fertilizerArt()}${farmReady() ? `收集 ${farmReady()} 份` : "肥料积累中"}</button></div><div class="tile-grid">${state.fishSlots.map((slot, i) => slotTile(slot, i, "farm")).join("")}</div><div class="panel-head show-head"><h3>观赏位 <b>${shown} / ${R.showSlots}</b></h3><span>不产肥，只为好看</span></div><div class="tile-grid">${state.showSlots.map((slot, i) => slotTile(slot, i, "show")).join("")}</div></section><section class="tank-panel stored-panel"><div class="panel-head"><h3>待养区 <b>${storedAll.length}</b></h3><div class="fish-tabs mini">${tabs}</div></div><div class="resident-plan"><span>产肥优先肥效，观赏优先稀有度。已有住客不动。</span><button class="tile-btn" data-action="fill-residents" ${vacancies ? "" : "disabled"}>${vacancies ? `安排 ${vacancies} 位入住空位` : "暂无可安排的住客"}</button></div><div class="stored-scroll">${stored.length ? `<div class="tile-grid">${stored.map(storedTile).join("")}</div>` : `<div class="farm-empty">${storedAll.length ? "这一类还没有" : "待养区空空的<br>去海边钓场遇见下一位朋友吧"}</div>`}</div></section></div>`,
+    `<div class="farm-board"><section class="tank-panel manor-scrollbar"><div class="panel-head"><h3>产肥位 <b>${farmed} / ${R.farmSlots}</b></h3><button class="collect-chip" data-action="collect" data-from="farm" ${farmReady() ? "" : "disabled"}>${fertilizerArt()}${farmReady() ? `收集 ${farmReady()} 份` : "肥料积累中"}</button></div><div class="tile-grid">${state.fishSlots.map((slot, i) => slotTile(slot, i, "farm")).join("")}</div><div class="panel-head show-head"><h3>观赏位 <b>${shown} / ${R.showSlots}</b></h3><span>不产肥，只为好看</span></div><div class="tile-grid">${state.showSlots.map((slot, i) => slotTile(slot, i, "show")).join("")}</div></section><section class="tank-panel stored-panel"><div class="panel-head"><h3>待养区 <b>${storedAll.length}</b></h3><div class="fish-tabs mini">${tabs}</div></div><div class="resident-plan"><span>产肥优先肥效，观赏优先稀有度。已有住客不动。</span><button class="tile-btn" data-action="fill-residents" ${vacancies ? "" : "disabled"}>${vacancies ? `安排 ${vacancies} 位入住空位` : "暂无可安排的住客"}</button></div><div class="stored-scroll manor-scrollbar">${stored.length ? `<div class="tile-grid">${stored.map(storedTile).join("")}</div>` : `<div class="farm-empty">${storedAll.length ? "这一类还没有" : "待养区空空的<br>去海边钓场遇见下一位朋友吧"}</div>`}</div></section></div>`,
     `<span class="foot-info">鱼住产肥位，每尾 ${R.productionHours} 小时产 1 份催熟肥；水族住观赏位。待养水族可随时卖出，图鉴记录保留。</span><button class="button" data-action="fishing">去钓鱼</button><button class="button primary" data-action="tank-manage">回到养鱼舱</button>`,
     true,
     "farm-dialog"
@@ -985,6 +1043,7 @@ async function sellFlow(id, from, reopen) {
       `<div class="fish-detail-art">${fishArt(fish.kind)}</div>`,
       `<button class="button" data-action="${back === "shop" ? "shop-mode" : back || "close"}" data-mode="sell">再想想</button><button class="button primary" data-action="sell-confirm" data-fish="${id}" data-from="${back}">确认卖出</button>`
     );
+    $("#dialog").classList.add("species-preview-dialog");
     return;
   }
   await doSell(id, from, reopen);
@@ -1043,6 +1102,7 @@ function chooseDialog(slot, fishId = null, area = "farm") {
       '<button class="button" data-action="farm">返回养鱼舱</button>',
       true
     );
+    $("#dialog").classList.add("resident-picker-dialog");
     return;
   }
   const stored = state.fish.filter((f) => !activeFishIds().includes(f.id) && isCreature(f.kind) === (area === "show"));
@@ -1060,6 +1120,7 @@ function chooseDialog(slot, fishId = null, area = "farm") {
     '<button class="button" data-action="farm">返回养鱼舱</button><button class="button soft" data-action="fishing">去钓鱼</button>',
     true
   );
+  $("#dialog").classList.add("resident-picker-dialog");
 }
 const WILDLIFE_ATLAS = {
   rabbit: { name: "野兔", habitat: "草地邻居", text: "喜欢小路旁的草地，先停下观察，再用后脚蹬地跳向下一处。", actions: ["小跳回应"], gift: "rabbit" },
@@ -1130,25 +1191,37 @@ function atlasDialog() {
   }
 }
 function fishDetail(k, from = "atlas") {
-  const f = FISH[k],
-    found = state.discoveries[k] !== undefined;
+  const f = FISH[k], found = state.discoveries[k];
   const acquisition = f.water === "fresh" ? "垂钓可遇见，也可从商店的淡水鱼苗袋获得。" : "在钓鱼区垂钓时有机会遇见。";
-  const destination = `${f.water === "fresh" ? '<button class="button" data-action="shop-tab" data-tab="aquatic">淡水鱼苗袋</button>' : ""}<button class="button primary" data-action="fishing">去钓鱼区</button>`;
-  if (!found) {
-    showDialog(
-      "尚未遇见",
-      acquisition,
-      `<div class="fish-detail-art">${fishArt(k, true)}</div>`,
-      `${from === "tank" ? '<button class="button" data-action="tank-manage" data-dialog-back="tank-manage">返回养鱼舱</button>' : ""}${destination}`, false, "", from === "tank" ? "" : "atlas"
-    );
+  const returnToTank = from === "tank";
+  const destination = `${returnToTank ? '<button class="button" data-action="tank-manage" data-dialog-back="tank-manage">返回养鱼舱</button>' : ""}${f.water === "fresh" ? '<button class="button" data-action="shop-tab" data-tab="aquatic">淡水鱼苗袋</button>' : ""}<button class="button primary" data-action="fishing">去钓鱼区</button>`;
+  if (found === undefined) {
+    showDialog("尚未遇见", acquisition, `<div class="fish-detail-art">${fishArt(k, true)}</div>`, destination, false, "", returnToTank ? "" : "atlas");
+    $("#dialog").classList.add("atlas-specimen-dialog", "species-preview-dialog");
     return;
   }
-  showDialog(
-    f.name,
-    `${f.quality} · 已发现`,
-    `<div class="fish-detail-art">${fishArt(k)}</div><p>${f.description}</p><p class="species-acquisition">获取方式：${acquisition}</p><div class="detail-grid"><div><small>体长</small><strong>${fishSize(k)}</strong></div><div class="fish-output"><small>${f.fertilizer ? "产出肥料" : "住处"}</small>${f.fertilizer ? `<span>${fertilizerArt(f.fertilizer)}<strong>${M.FERT[f.fertilizer].name}</strong></span><small>每份缩短 ${shortDuration(M.FERT[f.fertilizer].hours)}</small>` : "<strong>观赏位 · 不产肥</strong>"}</div><div><small>卖出价</small><strong>${M.sellPrice(k, FISH)} 积分</strong></div></div><div class="info-box">第一次相遇：第 ${state.discoveries[k]} 天。当前拥有 ${state.fish.filter((x) => x.kind === k).length} ${f.fertilizer ? "尾" : "位"}。<br>${f.fertilizer ? `每尾在产肥位每 ${R.productionHours} 小时产 1 份${M.FERT[f.fertilizer].name}，最多暂存 ${R.storageLimit} 份。` : "住在养鱼舱的观赏位里，不占产肥位。"}</div>`,
-    `${from === "tank" ? '<button class="button" data-action="tank-manage" data-dialog-back="tank-manage">返回养鱼舱</button>' : ""}${destination}`, false, "", from === "tank" ? "" : "atlas"
-  );
+  const owned = state.fish.filter((fish) => fish.kind === k).length;
+  const resident = f.fertilizer
+    ? `${fertilizerArt(f.fertilizer)}<div><strong>${M.FERT[f.fertilizer].name}</strong>
+      <small>每份缩短 ${shortDuration(M.FERT[f.fertilizer].hours)}</small>
+      <small class="atlas-production-rule"><span>每 ${R.productionHours} 小时产 1 份</span><span>单个产肥位最多暂存 ${R.storageLimit} 份</span></small></div>`
+    : `${dockArt("aquarium")}<div><strong>入住观赏位</strong><small>住在养鱼舱的观赏位里</small></div>`;
+  showDialog(f.name, "", `<div class="atlas-specimen-layout">
+    <div class="atlas-specimen-portrait">
+      <div class="fish-detail-art" role="img" aria-label="${f.name}">${fishArt(k)}</div>
+      <div class="atlas-specimen-meta"><span>${f.quality} · 已发现</span><span>第 ${found} 天初遇 · 拥有 ${owned} ${f.fertilizer ? "尾" : "位"}</span></div>
+    </div>
+    <section class="atlas-specimen-details" aria-label="${f.name}资料">
+      <p>${f.description}</p>
+      <dl class="atlas-specimen-facts">
+        <div><dt>体长</dt><dd>${fishSize(k)}</dd></div>
+        <div><dt>卖出价</dt><dd>${M.sellPrice(k, FISH)} 积分</dd></div>
+      </dl>
+      <div class="atlas-specimen-resident">${resident}</div>
+      <div class="atlas-specimen-source"><h3>获取方式</h3><p>${acquisition}</p></div>
+    </section>
+  </div>`, destination, false, "", returnToTank ? "" : "atlas");
+  $("#dialog").classList.add("atlas-specimen-dialog");
 }
 
 function collectionDialog() {
@@ -1161,39 +1234,222 @@ function collectionDialog() {
   showDialog("庄园成就", "记录每一次收集，领取种子装点庄园。",
   `<div class="collection-grid">${cards}</div>`, '<button class="button" data-action="atlas" data-dialog-back="atlas">返回图鉴</button><button class="button primary" data-action="bag">去播种</button><button class="button" data-action="close">回到庄园</button>', false, "collections-dialog");
 }
-function memoriesDialog() {
-  showDialog(
-    "庄园日记",
-    `在庄园度过的第 ${M.day(state)} 天。`,
-    state.memories.length ?
-    state.memories.
-    slice().
-    reverse().
-    map((x) => `<div class="memory-entry"><p>${esc(x.text)}</p><small>第 ${x.day} 天</small></div>`).
-    join("") :
-    '<div class="farm-empty">还没有记录。第一次收获、庄园升级都会记在这里。</div>',
-    '<button class="button primary" data-action="close">回到庄园</button>'
-  );
-}
-// 奖励图、名称与用途始终来自同一条奖励配置，触屏也能直接读到用途。
-function levelRewardItems(lv) {
-  const r = M.LEVEL_REWARDS[lv];
-  const items = Object.entries(r.seeds || {}).map(([key, count]) => {
-    const c = M.CROPS[key];
-    const use = c.bait ? `背包播种；收获后可换${c.bait === "rainbowBait" ? "彩虹" : "普通"}鱼饵` :
-    c.fertilizer ? `可剪 ${c.harvests} 轮；每轮花束可售 ${c.sell} 积分，另得 1 份${M.FERT[c.fertilizer].name}` :
-    c.sell === null ? "背包播种；开花观赏、点亮图鉴，不可出售" :
-    `背包播种；${c.first} 小时后${c.type === "flower" ? "开花" : "收获"}${c.harvests > 1 ? `，可收 ${c.harvests} 轮` : ""}`;
-    return { art: FarmArt.packet(key), name: `${c.name}种子`, count, use };
-  });
-  for (const [key, count] of Object.entries(r.fertilizers || {})) {
-    const f = M.FERT[key];
-    items.push({ art: fertilizerArt(key), name: f.name, count, use: `背包「肥料」使用；每份缩短 ${f.hours} 小时` });
+const diaryWelcome = "来到庄园，收到见面礼";
+const diaryDayRecorded = (day) => Number.isSafeInteger(day) && day >= 0;
+const diaryLootCount = ({ key, count }) => key === "water" ? `${count} 滴` : `×${count}`;
+
+function diaryRecords(crops, fish) {
+  const memories = state.memories.filter((entry) =>
+    diaryDayRecorded(entry?.day) && typeof entry.text === "string" && entry.text.trim());
+  const welcomeDays = new Set(memories.filter(({ text }) => text === diaryWelcome).map(({ day }) => day));
+  const cropsByText = new Map(crops.map((entry) => [`${entry.day}:${entry.title}`, entry]));
+  const records = new Map();
+  // Keep the log's order within each day. The indexes also retain first encounters
+  // after older entries have rolled off the bounded memory log.
+  for (const { day, text } of memories.reverse()) {
+    const crop = cropsByText.get(`${day}:${text}`);
+    if (crop) {
+      records.set(crop.id, crop);
+      continue;
+    }
+    if (text === "领取 Lv.1 成长奖励" && welcomeDays.has(day)) continue;
+    const id = `memory:${day}:${text}`;
+    const welcome = text === diaryWelcome;
+    const level = welcome ? 1 : Number(text.match(/^领取 Lv\.(\d+) 成长奖励$/)?.[1]);
+    if (M.LEVEL_REWARDS[level]) {
+      const items = levelRewardItems(M.LEVEL_REWARDS[level]);
+      const caption = items.length > 2
+        ? `${items[0].name} ${diaryLootCount(items[0])} 等 ${items.length} 项`
+        : items.map((item) => `${item.name} ${diaryLootCount(item)}`).join(" · ");
+      records.set(id, { id, day, title: text, kind: "reward", group: welcome ? "庄园见面礼" : "成长奖励", caption, level, welcome, items });
+    } else {
+      records.set(id, { id, day, title: text, kind: "memory", group: "庄园记事" });
+    }
   }
-  if (r.water) items.push({ art: toolSprite("water"), name: "水滴", count: r.water, use: `存入水桶；播种后浇水，每块地 ${R.plantWater} 滴` });
-  if (r.bait) items.push({ art: '<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait.webp" alt="">', name: "普通鱼饵", count: r.bait, use: "海边钓鱼；免费次数用完后，每份再钓 1 次" });
-  if (r.rainbowBait) items.push({ art: '<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait-rainbow.webp" alt="">', name: "彩虹鱼饵", count: r.rainbowBait, use: "免费次数用完后手动选用，保证上钩" });
+  for (const entry of [...crops, ...fish]) {
+    if (!records.has(entry.id)) records.set(entry.id, entry);
+  }
+  return [...records.values()].sort((a, b) => b.day - a.day);
+}
+
+function diaryArt(entry) {
+  if (entry.kind === "fish") return fishArt(entry.key);
+  if (entry.kind === "crop") return FarmArt.icon(entry.key);
+  if (entry.kind === "reward") return FarmArt.giftPack();
+  return dockArt("atlas");
+}
+
+function diaryFacts(facts) {
+  return `<dl class="diary-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
+}
+
+function diaryEntryDetail(entry, expanded = false) {
+  let description = "", facts = [], catalogue = [];
+  const { key, kind } = entry;
+  if (kind === "crop") {
+    const crop = M.CROPS[key];
+    description = `${crop.name}已收录到作物图鉴，之后的采收会继续累计。`;
+    facts = [["累计收获", `${state.cropDex[key].count} 次`], ["基础成熟时间", shortDuration(crop.first)]];
+    catalogue = [
+      ["收获轮次", `${crop.harvests} 轮`],
+      ["卖出价", crop.sell === null ? "不可出售" : `${crop.sell} 积分 / ${crop.fertilizer ? "束" : "份"}`],
+      ["种子价", crop.price === null ? "不可购买" : `${crop.price} 积分 / 颗`]
+    ];
+  } else if (kind === "fish") {
+    const fish = FISH[key];
+    description = fish.description;
+    facts = [["稀有度", fish.quality], ["体长", fishSize(key)]];
+    catalogue = [
+      ["卖出价", `${M.sellPrice(key, FISH)} 积分`],
+      fish.fertilizer ? ["产出肥料", M.FERT[fish.fertilizer].name] : ["入住位置", "观赏位"]
+    ];
+  } else if (kind === "reward" && !entry.welcome) {
+    const lv = entry.level, { plots, crops } = M.unlocksAt(lv);
+    const facilities = levelFacilityUnlocks(lv).map(({ name }) => name);
+    const unlocks = [];
+    if (plots === 1) unlocks.push(`第 ${M.plotsOpen(lv)} 块地自动开放`);
+    else if (plots > 1) unlocks.push(`自动开放 ${plots} 块地`);
+    if (crops.length) unlocks.push(`商店上新${crops.map((crop) => M.CROPS[crop].name).join("和")}种子`);
+    if (facilities.length) unlocks.push(`开放${facilities.join("、")}`);
+    if (unlocks.length) description = `升到 Lv.${lv} 时，${unlocks.join("，")}。`;
+  }
+  return `<div class="diary-detail-art" data-kind="${kind}" aria-hidden="true">${diaryArt(entry)}</div>
+    <header class="diary-detail-heading"><small>第 ${entry.day} 天 · ${entry.group}</small><h3 id="diaryEntryTitle">${esc(entry.title)}</h3></header>
+    ${description ? `<p class="diary-description">${esc(description)}</p>` : ""}
+    ${entry.items ? `<ul class="diary-loot">${entry.items.map((item) => `<li>
+      <span aria-hidden="true">${item.art}</span><strong>${item.name}</strong><b>${diaryLootCount(item)}</b>
+    </li>`).join("")}</ul>` : ""}
+    ${facts.length ? diaryFacts(facts) : ""}
+    ${catalogue.length ? `<details class="diary-catalogue"${expanded ? " open" : ""}><summary>查看图鉴资料</summary>${diaryFacts(catalogue)}</details>` : ""}`;
+}
+
+function memoriesDialog(preserve = false) {
+  const today = M.day(state);
+  const crops = Object.entries(state.cropDex).flatMap(([key, found]) =>
+    Object.hasOwn(M.CROPS, key) && diaryDayRecorded(found?.first) ? [{
+      id: `crop:${key}`, key, day: found.first, kind: "crop", group: "首次收获",
+      title: `第一次收获「${M.CROPS[key].name}」`, caption: "已收录作物图鉴"
+    }] : []);
+  const fish = Object.entries(state.discoveries).flatMap(([key, day]) => {
+    if (!Object.hasOwn(FISH, key) || !diaryDayRecorded(day)) return [];
+    const f = FISH[key], water = f.water === "fresh" ? "淡水" : "海水";
+    return [{
+      id: `fish:${key}`, key, day, kind: "fish", group: "初次相遇",
+      title: `初次遇见「${f.name}」`, caption: `${f.quality} · ${water}${f.group === "creature" ? "水族" : "鱼"}`
+    }];
+  });
+  const records = diaryRecords(crops, fish);
+  const oldLayout = preserve ? $(".diary-layout") : null;
+  const oldList = oldLayout?.querySelector(".diary-list");
+  const oldDetail = oldLayout?.querySelector(".diary-detail");
+  const detailScroll = oldDetail?.scrollTop || 0;
+  const focused = oldLayout?.contains(document.activeElement) ? document.activeElement : null;
+  const storedId = oldLayout?.dataset.selected;
+  const stored = records.find((entry) => entry.id === storedId);
+  const open = !!stored && oldLayout?.dataset.entryOpen === "true";
+  const listScroll = oldList?.getClientRects().length ? oldList.scrollTop : Number(oldLayout?.dataset.listScroll || 0);
+  let selected = stored || records[0];
+
+  const groups = new Map();
+  for (const entry of records) {
+    if (!groups.has(entry.day)) groups.set(entry.day, []);
+    groups.get(entry.day).push(entry);
+  }
+  const list = [...groups].map(([day, entries]) => `<section class="diary-day">
+    <h3 class="diary-day-heading"${day === today ? ' data-today' : ""}><span>第 <b>${day}</b> 天</span>${day === today ? "<small>· 今天</small>" : ""}</h3>
+    <ul>${entries.map((entry) => `<li><button type="button" class="diary-record" data-diary-entry="${esc(entry.id)}"
+      data-kind="${entry.kind}" aria-pressed="${entry === selected}" aria-controls="diaryEntry">
+      <span class="diary-record-art" aria-hidden="true">${FarmArt.deferCatalogImages(diaryArt(entry))}</span>
+      <span class="diary-record-label"><strong>${esc(entry.title)}</strong>${entry.caption ? `<small>${esc(entry.caption)}</small>` : ""}</span>
+      <span class="diary-chevron" aria-hidden="true">›</span>
+    </button></li>`).join("")}</ul>
+  </section>`).join("");
+  const cover = `<div class="diary-cover">
+    <p class="diary-days"><span>相伴第</span><strong>${today}</strong><span>天</span></p>
+    <p class="diary-coverage"><span>${FarmArt.ui("sprout")}<span>收录作物 <b>${crops.length}</b> 种</span></span>
+      <span>${FarmArt.ui("fish")}<span>相遇水族 <b>${fish.length}</b> 种</span></span></p>
+  </div>`;
+  showDialog("庄园日记", "", `${cover}${selected ? `<div class="diary-layout" data-entry-open="${open}" data-selected="${esc(selected.id)}">
+    <div class="diary-list manor-scrollbar" role="region" aria-label="日记记录">${list}</div>
+    <section class="diary-detail manor-scrollbar" id="diaryEntry" aria-labelledby="diaryEntryTitle">
+      <button type="button" class="diary-back">${FarmArt.ui("back")}返回记录</button>
+      <div class="diary-detail-content">${diaryEntryDetail(selected, !!stored && !!oldDetail?.querySelector("details[open]"))}</div>
+    </section>
+  </div>` : '<p class="diary-empty">还没有记录。首次收获作物和遇见水族会记在这里。</p>'}`,
+    '<button class="button primary" data-action="close">回到庄园</button>', false, "diary-dialog");
+  if (!selected) return;
+
+  const layout = $(".diary-layout"), diaryList = layout.querySelector(".diary-list");
+  const detail = layout.querySelector(".diary-detail"), back = detail.querySelector(".diary-back");
+  const content = detail.querySelector(".diary-detail-content");
+  const buttons = [...diaryList.querySelectorAll(".diary-record")];
+  const recordButton = (id) => buttons.find((button) => button.dataset.diaryEntry === id);
+  layout.dataset.listScroll = listScroll;
+  diaryList.scrollTop = listScroll;
+  if (stored) detail.scrollTop = detailScroll;
+  disposeCatalogImages = FarmArt.mountCatalogImages(diaryList, ".diary-record");
+  if (focused) {
+    const target = focused === oldDetail?.querySelector(".diary-back") ? back
+      : focused.matches("summary") ? content.querySelector("summary") : recordButton(focused.dataset.diaryEntry);
+    if (target?.getClientRects().length) target.focus({ preventScroll: true });
+  }
+
+  layout.addEventListener("click", (event) => {
+    const summary = event.target.closest(".diary-catalogue > summary");
+    if (summary) {
+      const catalogue = summary.parentElement;
+      requestAnimationFrame(() => {
+        if (catalogue.open) catalogue.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+      return;
+    }
+    const button = event.target.closest(".diary-record, .diary-back");
+    if (!button) return;
+    if (button === back) {
+      layout.dataset.entryOpen = "false";
+      diaryList.scrollTop = Number(layout.dataset.listScroll);
+      recordButton(selected.id)?.focus({ preventScroll: true });
+      return;
+    }
+    const next = records.find((entry) => entry.id === button.dataset.diaryEntry);
+    if (!next) return;
+    if (next !== selected) {
+      recordButton(selected.id)?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      selected = next;
+      layout.dataset.selected = next.id;
+      content.innerHTML = FarmArt.html(diaryEntryDetail(next));
+    }
+    layout.dataset.listScroll = diaryList.scrollTop;
+    layout.dataset.entryOpen = "true";
+    detail.scrollTop = 0;
+    if (back.getClientRects().length) back.focus({ preventScroll: true });
+  });
+}
+// 成长路线和领取结果共用物品图、名称及用途。
+function levelRewardItems(reward) {
+  const items = Object.entries(reward.seeds || {}).map(([key, count]) => {
+    const crop = M.CROPS[key];
+    const use = crop.bait ? `收获后可换${crop.bait === "rainbowBait" ? "彩虹" : "普通"}鱼饵`
+      : crop.fertilizer ? `剪花可得${M.FERT[crop.fertilizer].name}`
+      : crop.sell === null ? "开花观赏、点亮图鉴" : "在背包选种播种";
+    return { key: `seed:${key}`, art: FarmArt.packet(key), name: `${crop.name}种子`, count, use };
+  });
+  for (const [key, count] of Object.entries(reward.fertilizers || {})) {
+    const f = M.FERT[key];
+    items.push({ key: `fert:${key}`, art: fertilizerArt(key), name: f.name, count, use: `每份缩短 ${shortDuration(f.hours)}` });
+  }
+  if (reward.water) items.push({ key: "water", art: toolSprite("water"), name: "水滴", count: reward.water, use: `每块地浇水用 ${R.plantWater} 滴` });
+  if (reward.bait) items.push({ key: "bait", art: '<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait.webp" alt="">', name: "普通鱼饵", count: reward.bait, use: "免费次数用完后使用" });
+  if (reward.rainbowBait) items.push({ key: "rainbowBait", art: '<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait-rainbow.webp" alt="">', name: "彩虹鱼饵", count: reward.rainbowBait, use: "选用后保证上钩" });
   return items;
+}
+
+function levelLoot(items, showUse = false) {
+  return `<ul class="level-loot">${items.map(({ art, name, count, use }) => `<li>
+    <span class="level-gift-art" aria-hidden="true">${art}</span>
+    <strong>${name}</strong><b>×${count}</b>${showUse ? `<small>${use}</small>` : ""}
+  </li>`).join("")}</ul>`;
 }
 function levelFacilityUnlocks(lv) {
   const items=Object.entries(M.FACILITIES).filter(([,f])=>f.gardenLevel===lv).map(([key,f])=>({
@@ -1210,39 +1466,125 @@ function levelFacilityUnlocks(lv) {
   return items;
 }
 function levelUnlockItems(lv) {
-  const unlocks=M.unlocksAt(lv), items=levelFacilityUnlocks(lv).map(item=>({...item,label:"设备"}));
-  if(unlocks.plots)items.push({label:"开田",art:FarmArt.ui("sprout"),name:`新增 ${unlocks.plots} 块田`,use:"升级自动开放，可以种下更多作物。"});
-  if(unlocks.crops.length)items.push({label:"新种",art:FarmArt.packet(unlocks.crops[0]),name:unlocks.crops.map(key=>M.CROPS[key].name).join("、"),use:"商店上新，可前往购买种子。"});
+  const unlocks = M.unlocksAt(lv);
+  const items = levelFacilityUnlocks(lv);
+  if (unlocks.plots) items.push({ art: FarmArt.ui("sprout"), name: `新增 ${unlocks.plots} 块地`, use: "升级后自动开放" });
+  for (const key of unlocks.crops) {
+    items.push({ art: FarmArt.packet(key), name: M.CROPS[key].name, use: "在商店购买" });
+  }
   return items;
 }
+
+let claimingLevelState = null;
 function levelDialog(selected) {
   const info = M.levelInfo(state.xp);
   const lv = Number.isInteger(selected) ? Math.max(1, Math.min(R.levels.length, selected)) : info.lv;
-  const start = Math.floor((lv - 1) / 5) * 5 + 1;
-  const claimed = (n) => Object.hasOwn(state.rewards, `level-${n}`);
+  const start = Math.floor((lv - 1) / 5) * 5 + 1, end = Math.min(start + 4, R.levels.length);
   const pending = M.pendingLevelRewards(state);
-  const available = lv <= info.lv && !claimed(lv);
-  const special = lv % 5 === 0;
-  const items = levelRewardItems(lv),devices=levelFacilityUnlocks(lv);
-  const newItems=levelUnlockItems(lv);
-  const route = Array.from({ length: 5 }, (_, i) => {
-    const n = start + i,ready = n <= info.lv && !claimed(n),feature=levelUnlockItems(n)[0];
-    const label = claimed(n) ? "已领取" : ready ? "待领取" : "未解锁";
-    return `<button class="level-stop ${feature ? "has-unlock" : ""} ${claimed(n) ? "claimed" : ready ? "unclaimed" : "locked"} ${n % 5 === 0 ? "milestone" : ""} ${ready ? "ready" : ""}" data-action="level-select" data-level="${n}" aria-pressed="${n === lv}" aria-label="Lv.${n}${feature ? `，${feature.label}解锁：${feature.name}` : n % 5 === 0 ? ' 里程碑' : ''}，${label}"><strong>Lv.${n}</strong><span class="level-unlock-badge">${feature ? feature.label + '<span class="level-unlock-suffix">解锁</span>' : "成长礼"}</span><span class="level-stop-art" aria-hidden="true">${feature?.art || levelRewardItems(n)[0].art}</span><small>${claimed(n) ? "✓ 已领取" : ready ? "待领取" : "未解锁"}</small>${ready ? '<i aria-hidden="true"></i>' : ""}</button>`;
+  const rewardState = (n) => Object.hasOwn(state.rewards, `level-${n}`) ? "claimed" : n <= info.lv ? "ready" : "locked";
+  const labels = { claimed: "已领取", ready: "待领取", locked: "未解锁" };
+  const status = rewardState(lv), special = lv % 5 === 0;
+  const busy = claimingLevelState === state ? "disabled" : "";
+  const route = Array.from({ length: end - start + 1 }, (_, i) => {
+    const n = start + i, phase = rewardState(n), milestone = n % 5 === 0;
+    const feature = levelUnlockItems(n)[0];
+    const art = milestone ? FarmArt.giftPack() : feature?.art || levelRewardItems(M.LEVEL_REWARDS[n])[0].art;
+    const name = feature ? `，解锁${feature.name}` : milestone ? "，里程碑" : "";
+    return `<button type="button" class="level-stop ${phase}${milestone ? " milestone" : ""}"
+      data-action="level-select" data-level="${n}" aria-pressed="${n === lv}" aria-label="Lv.${n}${name}，${labels[phase]}">
+      <span class="level-stop-art" aria-hidden="true">${art}</span><strong>Lv.${n}</strong><small>${labels[phase]}</small>
+    </button>`;
   }).join("");
-  const pct = info.next ? Math.min(100, (state.xp - info.at) / (info.next - info.at) * 100) : 100;
-  const hero = `<div class="level-hero"><div class="level-medal"><small>Lv.</small><b>${info.lv}</b></div><div class="level-journey"><strong>${info.next ? `下一站 · Lv.${info.lv + 1}` : "庄园满级啦"}</strong><div class="level-xp" role="progressbar" aria-label="本级经验" aria-valuemin="0" aria-valuemax="${info.next ? info.next - info.at : 1}" aria-valuenow="${info.next ? state.xp - info.at : 1}"><i style="width:${pct}%"></i></div><span>${info.next ? `${state.xp - info.at} / ${info.next - info.at} 经验` : "每一次照料，都值得收藏"}</span></div>${pending.length ? `<button class="level-pending" data-action="level-select" data-level="${pending[0]}">待领 ${pending.length} 级<span>去看看 ›</span></button>` : '<span class="level-all-claimed">奖励已收好</span>'}</div>`;
-  const status = available ? `<button class="button primary" data-action="level-claim" data-level="${lv}">领取 Lv.${lv} ${special ? "礼包" : "奖励"}</button>` : `<span class="level-claim-state">${claimed(lv) ? "✓ 奖励已领取" : `还差 ${R.levels[lv - 1] - state.xp} 经验解锁`}</span>`;
-  showDialog("庄园成长", "每级一份心意，每 5 级一份丰盛礼包。",
-  `<div class="level-route-heading"><button data-action="level-select" data-level="${start - 1}" aria-label="前 5 级" ${start === 1 ? "disabled" : ""}><span aria-hidden="true">‹</span></button><strong>Lv.${start} — Lv.${start + 4}</strong><button data-action="level-select" data-level="${start + 5}" aria-label="后 5 级" ${start + 4 === R.levels.length ? "disabled" : ""}><span aria-hidden="true">›</span></button></div><nav class="level-route" aria-label="等级奖励路线">${route}</nav><section class="level-gift ${special ? "milestone" : ""}" aria-label="Lv.${lv} 奖励详情"><div class="level-gift-heading"><h3>Lv.${lv} · ${lv === 1 ? "初见庄园" : devices.length ? "设备解锁" : special ? "里程碑礼包" : "成长补给"}</h3><span>${special ? "额外加赠" : available ? "可以领取啦" : claimed(lv) ? "已领取" : "升级即得"}</span></div><div class="level-gift-items">${newItems.map(item=>`<div class="level-gift-item level-facility-unlock"><span class="level-gift-art" aria-hidden="true">${item.art}</span><div><strong>${item.name}<b>${item.label}解锁</b></strong><p>${item.use}</p></div></div>`).join("")}${items.map((item) => `<div class="level-gift-item"><span class="level-gift-art" aria-hidden="true">${item.art}</span><div><strong>${item.name}<b>× ${item.count}</b></strong><p>${item.use}</p></div></div>`).join("")}</div>${M.LEVEL_REWARDS[lv].fertilizers ? '<p class="level-gift-note">每轮施肥最多缩短一半生长时间。</p>' : ""}</section>`,
-  `<button class="button level-achievements" data-action="collections">庄园成就</button><div class="level-reward-actions">${pending.length > 1 ? `<button class="button" data-action="level-claim-all">领取全部 ${pending.length} 级</button>` : ""}${status}${claimed(lv) ? `<button class="button primary" data-action="${M.LEVEL_REWARDS[lv].seeds ? "bag" : M.LEVEL_REWARDS[lv].fertilizers ? "fert" : "fishing"}">去${M.LEVEL_REWARDS[lv].seeds ? "播种" : M.LEVEL_REWARDS[lv].fertilizers ? "施肥" : "钓鱼"}</button>` : ""}</div>`, false, `level-dialog${claimed(lv) ? " reward-claimed" : ""}`);
-  // 进度独立于内容滚动，切换等级不重播弹框入场，也不让标题盖住进度。
-  const head = $("#dialog .dialog-head > div");
-  head.querySelector(".level-hero")?.remove();
-  head.insertAdjacentHTML("beforeend", hero);
+  const currentXp = info.next ? state.xp - info.at : 1, maxXp = info.next ? info.next - info.at : 1;
+  const newItems = levelUnlockItems(lv);
+  const unlocked = newItems.length ? `<ul class="level-unlock-list">${newItems.map(({ art, name, use }) => `<li>
+    <span class="level-unlock-art" aria-hidden="true">${art}</span><span><strong>${name}</strong><small>${use}</small></span>
+  </li>`).join("")}</ul>` : "<p>本级可领取成长补给。</p>";
+  const giftTitle = lv === 1 ? "初见庄园" : special ? "里程碑礼包" : "成长补给";
+  const claim = status === "ready"
+    ? `<button class="button primary" data-action="level-claim" data-level="${lv}" ${busy}>领取 Lv.${lv} ${special ? "礼包" : "奖励"}</button>`
+    : `<span class="level-claim-state">${status === "claimed" ? `Lv.${lv} 奖励已领取` : `再获 ${R.levels[lv - 1] - state.xp} 经验解锁`}</span>`;
+  const reward = M.LEVEL_REWARDS[lv];
+  const nextAction = reward.seeds ? ["bag", "去播种"] : reward.fertilizers ? ["fert", "去施肥"] : ["fishing", "去钓鱼"];
+  showDialog("庄园成长", "",
+    `<section class="level-hero" aria-label="庄园经验">
+      <div class="level-medal"><small>Lv.</small><b>${info.lv}</b></div>
+      <div class="level-journey">
+        <div><strong>${info.next ? `下一站 · Lv.${info.lv + 1}` : "庄园满级啦"}</strong>
+          ${info.next ? `<span>${currentXp} / ${maxXp} 经验</span>` : ""}</div>
+        <progress class="level-xp" max="${maxXp}" value="${currentXp}" aria-label="本级经验"></progress>
+      </div>
+    </section>
+    <div class="level-route-heading">
+      <div class="level-route-title"><h3>成长路线</h3>
+        ${pending.length ? `<button class="level-pending" data-action="level-select" data-level="${pending[0]}">${pending.length} 级待领</button>` : ""}
+      </div>
+      <div class="level-route-arrows" aria-label="等级范围">
+        <button data-action="level-select" data-level="${start - 1}" aria-label="前 5 级" ${start === 1 ? "disabled" : ""}>‹</button>
+        <span>Lv.${start}–${end}</span>
+        <button data-action="level-select" data-level="${start + 5}" aria-label="后 5 级" ${end === R.levels.length ? "disabled" : ""}>›</button>
+      </div>
+    </div>
+    <nav class="level-route" aria-label="等级奖励路线">${route}</nav>
+    <div class="level-reward-panels">
+      <section class="level-unlocks"><h3>Lv.${lv} 解锁</h3>${unlocked}</section>
+      <section class="level-gift" aria-label="Lv.${lv} 奖励详情">
+        <div class="level-gift-heading"><h3>${giftTitle}</h3><span class="${status}">${labels[status]}</span></div>
+        ${levelLoot(levelRewardItems(reward), true)}
+      </section>
+    </div>`,
+    `<button class="button level-achievements" data-action="collections">庄园成就</button>
+    <div class="level-reward-actions">
+      <button class="button" data-action="close">回到庄园</button>
+      ${pending.length > 1 ? `<button class="button" data-action="level-claim-all" data-level="${lv}" ${busy}>领取全部 ${pending.length} 级</button>` : ""}
+      ${claim}${status === "claimed" ? `<button class="button primary" data-action="${nextAction[0]}">${nextAction[1]}</button>` : ""}
+    </div>`, false, "level-dialog");
   $("#dialog .dialog-body").scrollTop = 0;
   if (Number.isInteger(selected)) $("#dialog .level-stop[aria-pressed='true']")?.focus({ preventScroll: true });
 }
+
+function levelRewardReceipt(granted, selected, waterAdded) {
+  const items = new Map();
+  for (const [, reward] of granted) {
+    for (const item of levelRewardItems({ ...reward, water: reward.water ? waterAdded : 0 })) {
+      const previous = items.get(item.key);
+      items.set(item.key, previous ? { ...previous, count: previous.count + item.count } : item);
+    }
+  }
+  const [[lv]] = granted;
+  const title = granted.length > 1 ? `${granted.length} 级成长奖励` : `Lv.${lv} ${lv % 5 === 0 ? "里程碑礼包" : "成长奖励"}`;
+  showDialog("奖励入袋", "", `<div class="level-receipt-hero">
+    ${FarmArt.giftPack()}<h3>${title}</h3><p>${waterAdded ? "水滴已装进水桶，物品奖励已收好" : "奖励已收好"}</p>
+  </div>${levelLoot([...items.values()])}`,
+    `<button class="button" data-action="close">回到庄园</button>
+     <button class="button primary" data-action="level-select" data-level="${selected}">${FarmArt.ui("sprout")}继续查看成长</button>`, false, "level-receipt-dialog");
+}
+
+async function claimGrowthRewards(button) {
+  const session = state;
+  if (claimingLevelState === session) return;
+  const selected = +button.dataset.level, bulk = button.dataset.action === "level-claim-all";
+  const beforeWater = session.water;
+  const controls = () => document.querySelectorAll('#dialog [data-action="level-claim"],#dialog [data-action="level-claim-all"]');
+  claimingLevelState = session;
+  controls().forEach((control) => { control.disabled = true; });
+  try {
+    const result = await (bulk ? M.claimAllLevelRewards(session) : M.claimLevelReward(session, selected));
+    if (state !== session) return;
+    const granted = bulk ? result.map((lv) => [lv, M.LEVEL_REWARDS[lv]]) : result ? [[selected, result]] : [];
+    update();
+    if (!$("#modal").hidden && $("#dialog").dataset.family === "level-dialog") {
+      if (granted.length) levelRewardReceipt(granted, selected, Math.max(0, session.water - beforeWater));
+      else levelDialog(selected);
+    } else if (granted.length) toast("成长奖励已收好");
+  } finally {
+    if (claimingLevelState === session) {
+      claimingLevelState = null;
+      controls().forEach((control) => { control.disabled = false; });
+    }
+  }
+}
+
 function ledgerDialog() {
   const rows = state.ledger.slice().reverse().map((e) => `<li class="ledger-entry ${e.amount > 0 ? "income" : "expense"}"><span class="ledger-mark">${e.amount > 0 ? "+" : "−"}</span><div><strong>${esc(e.text)}</strong><small>第 ${Math.floor(e.at / 24)} 天</small></div><b>${e.amount > 0 ? "+" : ""}${e.amount}</b></li>`).join("");
   showDialog("积分账本", GardenLive.testing ? "测试账本 · 不影响正式积分" : "每一份收获，都记在这里。",
@@ -1276,9 +1618,7 @@ function applyDensity(relayout = true) {
     control: 38,
     pad: 24,
     heading: 22,
-    large: 32,
-    "dialog-width": 760,
-    wide: 1100
+    large: 32
   };
   if (mobile)
   Object.assign(vals, { pad: 16, space: 14, heading: 20, large: 28 });
@@ -1299,6 +1639,17 @@ function applyDensity(relayout = true) {
 }
 function init() {
   $(".prototype-lab").addEventListener("toggle", () => requestAnimationFrame(positionFeedback));
+  // Scroll events do not bubble. Capture once for dialogs and lists rebuilt during play.
+  const scrollbarTimers = new WeakMap();
+  document.addEventListener("scroll", ({ target }) => {
+    if (!target.classList?.contains("manor-scrollbar")) return;
+    clearTimeout(scrollbarTimers.get(target));
+    target.classList.add("is-scrolling");
+    scrollbarTimers.set(target, setTimeout(() => {
+      target.classList.remove("is-scrolling");
+      scrollbarTimers.delete(target);
+    }, 700));
+  }, { capture: true, passive: true });
   // 只有 Tab 键导航才显示焦点框；按下鼠标或触摸即退出键盘模式
   document.addEventListener(
     "keydown",
@@ -1326,6 +1677,7 @@ function init() {
     if (a === "exit") { requestManorExit(b); return; }
     if (a === "reset-test") {
       showDialog("重置测试庄园", "Root 流程测试", '<p>从见面礼和首次引导重新开始。测试进度保留在当前标签页，刷新后继续测试；点击“返回正式庄园”恢复正式进度。测试中的购买、出售和奖励不会写入正式积分与资产。</p>', '<button class="button" data-action="close">取消</button>'+ (GardenLive.testing ? '<button class="button" data-action="restore-formal">返回正式庄园</button>' : '') + '<button class="button primary" data-action="confirm-reset-test">重新开始测试</button>');
+      $("#dialog").classList.add("reset-test-dialog");
       return;
     }
     if (a === "confirm-reset-test" || a === "restore-formal") {
@@ -1378,22 +1730,13 @@ function init() {
           GardenFX.flyTo(from, $("#waterCount"), toolSprite("water"), { size: 36 });
           break;
         }
-      case "level-claim-all":{
-          const levels = await M.claimAllLevelRewards(state);
-          update();levelDialog();
-          if (levels.length) toast(`收好 ${levels.length} 级奖励 · 种子和肥料已放入背包`);
-          break;
-        }
+      case "level-claim-all":
+      case "level-claim":
+        await claimGrowthRewards(b);
+        break;
       case "collections":collectionDialog();break;
       case "collection-claim":
         if (await M.claimCollection(state, b.dataset.collection, FISH)) {update();collectionDialog();toast("成就已点亮 · 奖励种子已放进背包");}
-        break;
-      case "level-claim":
-        if (await M.claimLevelReward(state, +b.dataset.level)) {
-          update();
-          levelDialog(+b.dataset.level);
-          toast("奖励已收好，可按卡片说明使用");
-        }
         break;
       case "level-select":
         levelDialog(+b.dataset.level);
@@ -1692,7 +2035,13 @@ function init() {
     render();
     toast("已恢复当前场景的示例数据");
   });
-  window.addEventListener("resize", () => {applyDensity();requestAnimationFrame(positionDiscoveryGuide);});
+  window.addEventListener("resize", () => {
+    applyDensity();
+    requestAnimationFrame(() => {
+      positionDiscoveryGuide();
+      FarmStage.positionManagement();
+    });
+  });
   applyDensity();
   render();
   let tick = Date.now();

@@ -25,10 +25,10 @@
     :title="t('communityChat.profile.title')"
     placement="bottom"
     height="auto"
+    panel-class="chat-user-profile-drawer"
     body-padding="var(--ui-space-14, 14px) var(--ui-space-16, 16px) calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom))"
-    mobile-centered-header
+    show-handle
     @close="visible = false"
-    @after-close="emit('afterClose')"
   >
     <div class="chat-user-profile-drawer__content" :class="{ 'is-editing': contentView === 'edit' }">
       <ChatUserProfileContent v-bind="contentProps" v-on="contentListeners" />
@@ -37,9 +37,8 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { feedGet, type ProfilePostPreview } from '@/api/communityFeedApi';
   import type {
     CommunityChatAuthorProfile,
     CommunityChatOwnProfile,
@@ -70,8 +69,6 @@
       allAchievementsLoading?: boolean;
       allAchievementsError?: boolean;
       sessionKey?: number;
-      previewPosts?: ProfilePostPreview[];
-      chatActions?: boolean;
     }>(),
     {
       profile: null,
@@ -87,7 +84,6 @@
       allAchievementsLoading: false,
       allAchievementsError: false,
       sessionKey: 0,
-      chatActions: true,
     },
   );
 
@@ -100,42 +96,14 @@
     block: [];
     report: [];
     login: [];
-    afterClose: [];
   }>();
   const visible = defineModel<boolean>('visible', { default: false });
   const { t } = useI18n();
   const isMobileLayout = useMobileLayout();
   const contentView = ref<'summary' | 'achievements' | 'preview' | 'edit'>('summary');
-  const loadedPreviewPosts = ref<ProfilePostPreview[]>();
-
-  watch(visible, (open) => {
-    if (!open && !isMobileLayout.value) emit('afterClose');
-  }, { flush: 'post' });
-
-  watch(
-    [visible, () => props.profile?.userPublicId, () => props.actionsProfile === null, () => props.previewPosts],
-    ([open, publicId, unavailable, prepared], _, onCleanup) => {
-      if (!open) return;
-      loadedPreviewPosts.value = undefined;
-      if (!publicId || unavailable || prepared !== undefined) return;
-      const request = new AbortController();
-      onCleanup(() => request.abort());
-      void feedGet<{ previewPosts: ProfilePostPreview[] }>(
-        'profiles/' + encodeURIComponent(publicId),
-        { view: 'preview-posts' },
-        { signal: request.signal },
-      )
-        .then(({ previewPosts }) => {
-          if (!request.signal.aborted) loadedPreviewPosts.value = previewPosts;
-        })
-        .catch(() => undefined);
-    },
-    { immediate: true },
-  );
 
   const contentProps = computed(() => ({
     cardLayout: true,
-    chatActions: props.chatActions,
     actionsProfile: props.actionsProfile,
     profile: props.profile,
     loading: props.loading,
@@ -150,7 +118,6 @@
     allAchievementsLoading: props.allAchievementsLoading,
     allAchievementsError: props.allAchievementsError,
     sessionKey: props.sessionKey,
-    previewPosts: props.previewPosts ?? loadedPreviewPosts.value,
   }));
 
   const contentListeners = {
@@ -169,6 +136,26 @@
 </script>
 
 <style lang="less">
+  .chat-user-profile-modal .modal-header {
+    border-bottom: 0;
+  }
+
+  .chat-user-profile-drawer.b-drawer-panel {
+    max-height: 86vh;
+    max-height: 86dvh;
+  }
+
+  .chat-user-profile-drawer .b-drawer-header {
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px) var(--ui-space-8, 8px);
+    border-bottom: 0;
+  }
+
+  .chat-user-profile-drawer .b-drawer-close.b_btn {
+    width: var(--ui-control-44, 44px);
+    height: var(--ui-control-44, 44px);
+    background: transparent;
+  }
+
   .modal-view.chat-user-profile-modal,
   .mask-container.chat-user-profile-mask {
     animation-duration: 120ms;

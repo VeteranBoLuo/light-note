@@ -22,7 +22,10 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .note-template-content-editor {
+    .workspace-content-surface();
     --note-editor-header-bg: var(--surface-panel-bg);
 
     min-width: 0;
@@ -32,9 +35,8 @@
     flex: 1 1 auto;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--surface-border-color);
+    border: 1px solid var(--workspace-border);
     border-radius: 12px;
-    background: var(--surface-page-bg, var(--background-color));
   }
   .note-template-content-editor :deep(#editor-container.note-editor) {
     height: 100%;

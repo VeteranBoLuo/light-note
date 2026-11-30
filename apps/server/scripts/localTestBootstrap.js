@@ -34,6 +34,12 @@ const migrations = [
   '20261116_points_leaderboard_freeze_lock.sql',
   '20261124_community_comment_resources.sql',
   '20261129_xls_workbook_preview.sql',
+  '20261129_agent_access_grants.sql',
+  '20261129_agent_folder_creations.sql',
+  '20261129_tag_name_utf8mb4.sql',
+  '20261130_agent_todo_trash.sql',
+  '20261130_web_todo_trash.sql',
+  '20261130_agent_permanent_grants.sql',
 ];
 const ensureModules = [
   ['security/index.js', 'ensureSecurityTables'], ['notification.js', 'ensureNotificationTable'],
@@ -122,10 +128,7 @@ try {
   const { ensureCommunityChatIdentity } = await import('../util/services/communityChatIdentityService.js');
   for (const account of accounts) {
     const [rows] = await pool.query('SELECT id FROM user WHERE email=?', [account.email]);
-    if (rows.length) {
-      if (account.role === 'user') await ensureCommunityChatIdentity({ userId: rows[0].id });
-      continue;
-    }
+    if (rows.length) continue;
     await pool.query('INSERT INTO user (id,email,password,password_method,login_password_set,role,alias,preferences) VALUES (?,?,?,\'scrypt\',1,?,?,?)', [account.id, account.email, await hashPassword(account.password), account.role, `本地${account.role}`, JSON.stringify({ lang: 'zh-CN' })]);
     await ensureCommunityChatIdentity({ userId: account.id });
     const seed = await seedNewUserWorkspaceData({ userId: account.id, siteUrl: process.env.SITE_URL });

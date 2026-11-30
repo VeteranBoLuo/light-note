@@ -1,5 +1,6 @@
 import pool from '../../db/index.js';
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
+import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
 import { softDeleteOwnedCloudFiles } from './cloudFileDeletionService.js';
 
 export const MAX_CLOUD_FOLDER_DEPTH = 8;
@@ -307,13 +308,27 @@ export async function listOwnedCloudFolders({ userId, filters = {}, database = p
   };
 }
 
-export async function createOwnedCloudFolder({ userId, name, parentId = null, database = pool } = {}) {
+export async function createOwnedCloudFolder({ userId, name, parentId = null, database = pool, idempotencyKey } = {}) {
   const normalizedName = normalizeCloudFolderName(name);
   const normalizedParentId = normalizeCloudFolderId(parentId, { nullable: true });
   return runLockedMutation({
     userId,
     database,
     async mutate({ connection, rows, userId: ownerId }) {
+      const requestKey = actionIdempotencyUuid(idempotencyKey && ownerId + ':' + idempotencyKey, 'cloud-folder');
+      if (requestKey) {
+        const [[request]] = await connection.query(
+          'SELECT folder_id FROM agent_folder_creations WHERE request_key = ? AND user_id = ?',
+          [requestKey, ownerId],
+        );
+        if (request) {
+          const folder = requireOwnedFolder(rows, request.folder_id);
+          return {
+            id: String(folder.id), name: folder.name, parentId: normalizeParentId(folder),
+            depth: decorateCloudFolderRows(rows).find((item) => item.id === String(folder.id)).depth,
+          };
+        }
+      }
       let parentDepth = 0;
       if (normalizedParentId !== null) {
         const parent = requireOwnedFolder(rows, normalizedParentId);
@@ -333,6 +348,12 @@ export async function createOwnedCloudFolder({ userId, name, parentId = null, da
           sort,
         },
       ]);
+      if (requestKey) {
+        await connection.query(
+          'INSERT INTO agent_folder_creations (request_key, user_id, folder_id) VALUES (?, ?, ?)',
+          [requestKey, ownerId, insertResult.insertId],
+        );
+      }
       return {
         id: String(insertResult.insertId),
         name: normalizedName,

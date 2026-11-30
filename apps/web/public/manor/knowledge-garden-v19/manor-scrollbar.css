@@ -1,0 +1,38 @@
+.manor-scrollbar {
+  --manor-scrollbar-size: calc(8px * var(--d, 1));
+  --manor-scrollbar-inset: calc(1px * var(--d, 1));
+  --manor-scrollbar-gold: #ad8852;
+  --manor-scrollbar-thumb: transparent;
+  scrollbar-gutter: stable;
+}
+
+.manor-scrollbar.is-scrolling { --manor-scrollbar-thumb: var(--manor-scrollbar-gold); }
+
+/* Keep the track the same size while the thumb is hidden, hovered or dragged. */
+.manor-scrollbar::-webkit-scrollbar {
+  width: var(--manor-scrollbar-size);
+  height: var(--manor-scrollbar-size);
+  background: transparent;
+}
+.manor-scrollbar::-webkit-scrollbar-track,
+.manor-scrollbar::-webkit-scrollbar-corner { background: transparent; }
+.manor-scrollbar::-webkit-scrollbar-thumb {
+  border: var(--manor-scrollbar-inset) solid transparent;
+  border-radius: var(--manor-scrollbar-size);
+  background-color: var(--manor-scrollbar-thumb);
+  background-clip: padding-box;
+  box-shadow: none;
+  transition: background-color 180ms ease;
+}
+.manor-scrollbar.is-scrolling::-webkit-scrollbar-thumb:hover,
+.manor-scrollbar.is-scrolling::-webkit-scrollbar-thumb:active { background-color: #9c7441; }
+
+@supports not selector(::-webkit-scrollbar) {
+  .manor-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--manor-scrollbar-thumb) transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manor-scrollbar::-webkit-scrollbar-thumb { transition: none; }
+}

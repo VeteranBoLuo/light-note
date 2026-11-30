@@ -1,6 +1,7 @@
 <template>
   <PublicResourceModeration v-if="isPublicModeration" :section-options="managementOptions" @section="changeModerationSection"/>
   <main v-else ref="surface" v-auto-scrollbar class="community-feed community-surface" @scroll.passive="rememberScroll">
+    <MobileTopBar v-if="isMobile && route.name === 'communityOwnProfile'" />
     <CommunityLayout class="feed-container" :class="{ 'is-post-detail': mode === 'detail' }">
       <template #navigation><CommunityNavigation active="feed" /></template>
       <div class="feed-main-column" :class="{ 'is-management': mode === 'manage' }">
@@ -642,6 +643,10 @@
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
   import CommunityContext from '@/components/community/CommunityContext.vue';
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
+  import MobileTopBar from '@/components/mobile/MobileTopBar.vue';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import CommunityOfficialCampaign from '@/components/community/CommunityOfficialCampaign.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -678,6 +683,7 @@
     route = useRoute(),
     router = useRouter(),
     user = useUserStore();
+  const isMobile = useMobileLayout();
   const mode = computed(() => String(route.meta.feedMode || 'feed')),
     authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const caps = ref({
@@ -853,6 +859,11 @@
   function go(path: string) {
     void router.push(path);
   }
+  useMobileTopBar(['communityOwnProfile'], {
+    title: () => t('community.publicProfile'),
+    onBack: () => returnToPreviousPage(router, '/personCenter'),
+    showNotification: false,
+  });
   function backFromPost() {
     if (router.options.history.state.back) router.back();
     else if (

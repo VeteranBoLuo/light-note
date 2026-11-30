@@ -5,11 +5,7 @@
  * 这里出错的表现是入口消失、深链接打不开或分组顺序乱掉，所以必须可直接测试。
  */
 
-export type SettingsSectionId =
-  'appearance' | 'general' | 'notification' | 'ai' | 'points' | 'account' | 'export' | 'install' | 'privacy';
-
-/** 两端共用的一级分类；桌面独有的安装/快捷键等能力归入「通用」，不再自成目录项。 */
-export type SettingsIndexSectionId = Exclude<SettingsSectionId, 'install'>;
+export type SettingsIndexSectionId = 'appearance' | 'general' | 'notification' | 'agent' | 'account' | 'export' | 'privacy';
 
 export type SettingsSectionGroup = 'preferences' | 'account' | 'rules';
 
@@ -17,7 +13,7 @@ export type SettingsSectionMeta = {
   id: SettingsIndexSectionId;
   group: SettingsSectionGroup;
   /** 图标语义键，由调用方解析现有图标资源，避免本文件依赖图标模块 */
-  iconKey: 'appearance' | 'general' | 'notification' | 'ai' | 'points' | 'account' | 'export' | 'privacy';
+  iconKey: SettingsIndexSectionId;
   /** 桌面目录用的简短标题 */
   titleKey: string;
   /** 移动目录用的标题，可比桌面标题更完整 */
@@ -55,19 +51,11 @@ export const SETTINGS_SECTION_META: SettingsSectionMeta[] = [
     tone: 'green',
   },
   {
-    id: 'ai',
-    group: 'preferences',
-    iconKey: 'ai',
-    titleKey: 'settings.ai.title',
-    mobileTitleKey: 'settings.ai.title',
-    tone: 'purple',
-  },
-  {
-    id: 'points',
+    id: 'agent',
     group: 'account',
-    iconKey: 'points',
-    titleKey: 'growth.pointsUsagePageTitle',
-    mobileTitleKey: 'growth.pointsUsagePageTitle',
+    iconKey: 'agent',
+    titleKey: 'settings.connectionsTitle',
+    mobileTitleKey: 'agentIntegration.title',
     tone: 'purple',
   },
   {
@@ -98,17 +86,15 @@ export const SETTINGS_SECTION_META: SettingsSectionMeta[] = [
 
 export const SETTINGS_GROUP_ORDER: SettingsSectionGroup[] = ['preferences', 'account', 'rules'];
 
-/**
- * 运行环境。显隐只由这个事实决定，不看 UA、不看视口。
- * （安装项已整条移出目录，所以这里不再需要 isAndroidApp。）
- */
 export type SettingsEnv = {
-  /** 游客没有账号，「账号与安全」整块无意义 */
   isGuest: boolean;
+  /** 桌面设置为游客保留浏览器收集入口。 */
+  browserCapture?: boolean;
 };
 
 export function isSettingsSectionVisible(id: SettingsIndexSectionId, env: SettingsEnv): boolean {
-  if (id === 'account' || id === 'ai' || id === 'points' || id === 'export') return !env.isGuest;
+  if (id === 'agent') return !env.isGuest || env.browserCapture === true;
+  if (id === 'account' || id === 'export') return !env.isGuest;
   return true;
 }
 
@@ -130,7 +116,7 @@ export function parseSettingsSection(raw: unknown, env: SettingsEnv): SettingsIn
   return isSettingsSectionVisible(meta.id, env) ? meta.id : null;
 }
 
-/** 按分组切成 [组, 该组分类[]]，空组不返回（游客环境下「账号与设备」可能只剩安装项） */
+/** 按分组切成 [组, 该组分类[]]，空组不返回。 */
 export function groupSettingsSections<T extends { group: SettingsSectionGroup }>(
   sections: T[],
 ): { group: SettingsSectionGroup; items: T[] }[] {

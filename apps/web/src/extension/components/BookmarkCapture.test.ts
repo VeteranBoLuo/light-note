@@ -4,16 +4,11 @@ import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), stored: vi.fn() }));
+const mocks = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('../api', () => ({
-  extensionPost: mocks.post,
+  extensionRequest: mocks.post,
   isExtensionAuthError: () => false,
   ExtensionApiError: class extends Error {},
-}));
-vi.mock('../storage', () => ({
-  getBookmarkDraft: mocks.stored,
-  saveBookmarkDraft: async () => {},
-  clearBookmarkDraft: async () => {},
 }));
 vi.mock('../capture', () => ({
   prepareCurrentPageTextCapture: async () => null,
@@ -27,15 +22,6 @@ let app: App | undefined;
 let host: HTMLDivElement;
 beforeEach(() => {
   mocks.post.mockReset();
-  mocks.stored.mockResolvedValue({
-    sessionId: 'test',
-    mode: 'formal',
-    url: 'https://example.com/',
-    name: '手写名称',
-    description: '手写说明',
-    selectedTagIds: ['manual'],
-    selectedNewTags: [],
-  });
   host = document.createElement('div');
   document.body.append(host);
 });
@@ -71,8 +57,15 @@ it.each([
   });
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } });
   app = createApp(BookmarkCapture, {
-    authenticated: true,
-    draftSessionId: 'test',
+    ownerId: 'test-user',
+    initialDraft: {
+      mode: 'formal',
+      url: 'https://example.com/',
+      name: '手写名称',
+      description: '手写说明',
+      selectedTagIds: ['manual'],
+      selectedNewTags: [],
+    },
     aiAdoption: {
       setUrl: vi.fn(),
       begin: () => ({ current: () => true, filled }),

@@ -2261,7 +2261,7 @@
       flex-direction: column;
       flex: 1;
       min-block-size: 0;
-      margin-top: var(--ui-space-12, 12px);
+      margin-top: var(--ui-space-8, 8px);
     }
   }
 

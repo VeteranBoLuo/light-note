@@ -60,7 +60,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 - 本机进程只读取 `.local-test/server.env`，不加载后端原 `.env`，也不继承终端中的服务凭据。数据库、Redis、存储、邮件及写入目录须通过隔离校验后才允许启动或消费本地提醒。
 - 首次建库优先读取本机 `.local-test/schema.sql` 的纯结构快照，不复制线上记录、账号、会话或队列；缺失时使用仓库结构基线并执行明确登记的本地迁移与现有 ensure。Schema 门禁失败即停止，不自动修改生产数据库。
 - 新增额度、赠礼、简报预算、积分经济与风控配置仅在缺失时追加，保留已有值及凭据。本机默认使用 C12 兑换目录，C10 作为回退配置；AI 默认使用等级日额度并关闭赠礼。积分获取 C5–C8、积分中心、治理与活动开关及其生效边界同样只补缺失项。缺少 C8 成就快照标记时，本地初始化在 C8 开关临时移除的情况下执行一次快照准备。AI 账本、控制与短期风控事实 Schema 同批登记到本地迁移，不在启动时发历史赠礼。
-- 前端随 Vite 热更新，后端和 Worker 代码变化后停止并重新启动本机环境。`local:start` 启动服务前按锁文件同步 Node.js 依赖，并执行已登记的未完成迁移及结构补齐。停止应用后也可运行 `pnpm local:migrate` 单独初始化或升级。迁移执行记录保存在本地库，启动流程按记录跳过已执行的历史数据迁移。
+- 前端随 Vite 热更新；后端和 Worker 代码变化后停止、重新启动本机环境。`local:start` 按锁文件同步 Web、API 和共享依赖，并执行已登记的未完成迁移及结构补齐。停止应用后也可运行 `pnpm local:migrate` 单独初始化或升级。迁移执行记录在本地库，不自动重放历史数据迁移。
 - 开发涉及数据库、依赖或配置时，交付要求统一遵守[本机测试环境同步维护](./development.md#本机测试环境同步维护)。
 - 邮件全部捕获在本机；真实 AI、第三方登录、支付、厂商推送与 Host Agent 运维需要各自的独立配置或对应运行平台，不属于本地模拟通过即已完成的真实服务验收。默认不配置真实服务凭据，支付和外部推送保持关闭。
 
@@ -75,15 +75,11 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 笔记原图发布门禁
 
-同一批发布先更新 API，再更新 Web，并用 [managed-uploads.conf](../scripts/nginx/managed-uploads.conf) 替换主站既有的 `/uploads/` 静态目录映射。确认没有其他 location 或根目录直接暴露同一文件目录，保留原有安全响应头，执行 `nginx -t` 后平滑重载。旧阅读页可刷新以获取支持原图票据的客户端。
-
-切换前核对历史原图仍可由上传登记或资产账本确认归属。切换后用验收笔记覆盖本人原图与历史模板、书签图标、匿名分享阅读、撤销及过期后的新读取和原始地址的匿名拒绝。分享图像使用 `private, no-store`，个人原图保留鉴权后重新验证。代理映射纳入 Web 与 API 的同批发布和回滚复核。
+主站用 [managed-uploads.conf](../scripts/nginx/managed-uploads.conf) 把 `/uploads/` 转到鉴权入口，保留原有安全响应头。部署和回滚均保留该映射。涉及映射调整时先更新 API，再更新 Web 和代理，执行 `nginx -t` 后平滑重载。通过本人、管理员代看、匿名分享、撤销后拒绝以及旧链接核对有效性。
 
 ### 旧静态文件入口退役
 
-API 已移除旧静态目录挂载。发布时在主站配置中用 [retired-legacy-files.conf](../scripts/nginx/retired-legacy-files.conf) 替换既有的 `/files/` 静态映射，同时封闭经 API 代理的旧入口。检查其他站点别名和站点根目录是否仍能暴露同一目录。保留原目录与全部文件。若发现仍有效的业务引用，先核对归属，再迁到已有鉴权入口。
-
-替换配置后用 `nginx -t` 校验并平滑重载。复核 `/files`、`/api/files` 及其子路径均返回 404，并验收云空间正常的上传、预览、分享与下载。回滚 API 时保持旧静态入口关闭。
+主站用 [retired-legacy-files.conf](../scripts/nginx/retired-legacy-files.conf) 保持 `/files/` 和 `/api/files/` 关闭，并避免其他站点别名或根目录暴露原文件。部署和回滚保留原文件与代理拦截。复核旧地址返回 404，正常的上传、预览、分享和下载走现有鉴权入口。
 
 ## 变更级验证
 
@@ -109,6 +105,10 @@ API 已移除旧静态目录挂载。发布时在主站配置中用 [retired-leg
 
 `20261113_todo_reminder_pauses.sql` 仅安装恢复期限表。待办工作区 Schema 安装入口在重启 API 前执行该迁移，`local:start` 同步登记并执行，`check:schema` 校验表与时间列。发布需同时更新旧版与新版提醒投递逻辑。回滚保留期限表，旧版投递器不识别期限，仍有效的暂停或积压须继续由支持暂停的版本处理。
 
+### 标签名称完整 Unicode
+
+执行 [标签名称字符集迁移](../apps/server/migrations/20261129_tag_name_utf8mb4.sql) 前，在目标库按迁移注释只读核对新排序规则下的活跃标签重名。预检有冲突时停止，保留现有标签及关联。获授权后安排维护窗口执行迁移，完成 `check:schema` 再更新 API 与 Web。本机 `local:start` 同步执行迁移。应用代码回滚时保留新字符集，以便继续读取已保存的标签。
+
 ### 更新日志产品版本
 
 发布读取或编辑产品版本的 API 前，显式执行 `apps/server/migrations/20261105_update_logs_product_version.sql`，再通过 `check:schema`；先更新 API，再发布 Web。迁移增加可空版本列，只给日期和标题同时匹配的已发布知识庄园里程碑补记 `1.0.0`，不改正文、日期或更新时间。目标重名、标题变化或已有其他版本时停止复核，不能猜选或覆盖；已有历史数据的环境需核对迁移输出的里程碑数与版本数均为 1。回滚应用保留该加法列与已补记版本。
@@ -128,8 +128,6 @@ API 已移除旧静态目录挂载。发布时在主站配置中用 [retired-leg
 调度随 API 启动，仅生产运行环境消费；缺结构或未显式启用时不扫描账号。验证覆盖存量账号排除、满 24 小时边界、同秒分页、邮箱／GitHub 共用口径、并发及失败回滚、重启／通知删除去重、历史奖励保留、超过旧名额继续奖励，以及浏览器／华为／原生同步通道排除。暂停自动邀请可设置 `SIGNUP_SOURCE_SURVEY_ENABLED=false`，保留已存边界、进度、答案和奖励。回滚到不识别不限名额契约的版本前须暂停原调查表单，不能将名额改回旧值或清理积分收据。
 
 ### 其他领域门禁
-
-积分排行榜开放前显式运行 `pnpm --filter server migrate:points-leaderboard` 安装榜单表和结算锁，并通过 `check:schema`。核对可上榜账号已有社区 ID，缺失时复用既有社区身份回填流程。所有 API 实例使用同一排行榜配置。使用北京时间周一日期 `POINTS_LEADERBOARD_OPEN_WEEK=YYYY-MM-DD` 开放首个完整周，该日期录入后固定。配置 `POINTS_LEADERBOARD_FIRST_REWARD_WEEK` 指定首个发奖周，只有明确设为开榜周时，开榜周才计奖。未配置时只记录排名。`POINTS_LEADERBOARD_REWARDS_ENABLED=true` 才处理待发奖项，关闭开关仍冻结本期。开榜前随发布同步隐私政策。首次开榜或奖励规则变更时，在同一批发布更新所有负责榜单读取和结算的 API 实例及 Web 前端，并在服务端执行 `node scripts/seedPointsLeaderboardKnowledge.js --apply` 同步帮助与 AI 知识库。规则、奖额和回滚资产边界见[积分排行榜](./points-earning.md#积分排行榜)。
 
 一次性 AI 等级赠礼依赖 `20261106_ai_level_gifts.sql` 与 `20261106_ai_gift_risk_facts.sql` 的加法结构；先完成结构安装与 `check:schema`，再更新 API 和使用统一 Execution 的 Worker。结构安装不发赠礼、不清零余额；显式补发与关闭日额度仍按 [一次性等级赠礼与校准](./ai-skills.md#一次性等级赠礼与校准) 核对资格、逐档账本和差异，不能把进程启动视为补发完成。
 
@@ -152,6 +150,8 @@ API 已移除旧静态目录挂载。发布时在主站配置中用 [retired-leg
 广场评论资源发布前运行 `pnpm --filter server migrate:community-feed-schema` 安装 `20261124_community_comment_resources.sql`，通过 `check:schema` 后先更新全部 API，再更新 Web。迁移只新增关联表。回退 Web 时保留表和新版 API，已发布的纯资源评论仍需支持读取。
 
 广场图片按单文件协议读取与上传。`20261030_community_image_previews.sql` 的加法字段保留为历史派生对象的回收登记，清理器仍须同时回收已登记的原件和旧派生对象；停用派生功能时不删除字段或批量清空历史记录。发布验证正文与 Viewer 读取同一文件、旧 `variant=preview` 链接兼容、修订权限与历史双对象清理。
+
+智能体接入开放前，经授权执行 `apps/server/migrations/20261129_agent_access_grants.sql`、`apps/server/migrations/20261129_agent_folder_creations.sql`、`apps/server/migrations/20261130_agent_todo_trash.sql`、`apps/server/migrations/20261130_web_todo_trash.sql` 和 `apps/server/migrations/20261130_agent_permanent_grants.sql`，通过 `check:schema` 后先更新 API 再更新 Web。本机 `local:start` 同步执行这些迁移。待办迁移只为新回收操作增加可空标识和索引，既有实例按当前状态保留。永久授权迁移允许用空值表示有效至撤销，保留现有授权的到期时间。注销清理随账号移除授权、文件夹创建记录和待办。
 
 普通/托管上传的对象发布与回收保护、历史文件两阶段改名启用前，显式应用 `apps/server/migrations/20260925_cloud_file_rename_staging.sql` 与 `apps/server/migrations/20260925_cloud_legacy_object_lifecycle.sql` 并通过 `check:schema`，再部署 API 与文档 Worker。迁移只新增生命周期与暂存清理账本，不回填文件、不在请求或启动路径建表；回滚 API 时保留表与能够消费剩余暂存记录的清理 Worker。普通名称上传不得重新允许路径式文件名，否则随机副本清理的独占命名空间前提不成立。 所有 API 实例切换到随机上传地址后才能启用旧对象清理 Worker；回滚须保留随机地址签发与确认兼容层，不能恢复向已退休的名称地址签发上传链接。生命周期表中的退休标记与旧客户端名称映射不得作为临时日志清空，随账号注销清理。
 
@@ -304,6 +304,8 @@ FCM 备用出口使用 `scripts/browser-push-relay/worker.mjs`，以独立托管
 
 ## 分支流程
 
+本仓库新建分支统一使用 `feat/<任务名>`（例如 `feat/note-sharing`），功能开发、修复、发版和临时工作树均适用。
+
 1. 先检查 `git status --short`，区分本次改动、用户已有改动和来源不明改动。
 2. 日常改动在 `develop` 上提交并推送；新工作从最新的 `origin/develop` 开始。除发版合并和紧急修复外，不直接提交 `main`。
 3. 在功能分支或临时工作树中完成的改动，先推送，再以普通非强制方式合入 `develop`。
@@ -331,9 +333,7 @@ pnpm deploy:all
 pnpm deploy:host-agent
 ```
 
-生产部署入口在构建和传输前运行 [发布检查](../scripts/check-deploy-release.sh)。必须使用干净的 `main` 工作树，且提交与轻笺 GitHub 仓库的远程 `main` 顶端一致。目标提交在 `main` 的最新推送 CI 必须成功。GitHub 手动部署工作流可使用该次 `main` 提交的 detached HEAD。本地发布需要登录具备仓库与 Actions 读取权限的 GitHub CLI。
-
-紧急修复按[发版节奏](#发版节奏)合入并推送 `main` 后使用相同门禁。前端、后端和 Host Agent 的总发布固定同一个提交，各入口在传输前再次核对。GitHub 手动部署沿用 `HOST`、`USERNAME` 和 `SSH_PRIVATE_KEY` 配置 SSH。
+生产部署入口在构建和传输前执行[发布检查](../scripts/check-deploy-release.sh)。使用干净的 `main` 工作树，核对远端 `main` 顶端与目标提交一致，且该提交的 `main` 推送 CI 已通过。紧急修复同样须先合入和推送 `main`。GitHub 手动部署可使用该 `main` 提交的 detached HEAD。多服务发布固定同一提交，本地发布使用具备仓库与 Actions 读取权限的 GitHub CLI。
 
 Web 生产构建必须完成首页、浏览器扩展、Android 下载和更新日志的预渲染及 SEO 产物校验：正文、允许索引指令与自引用 canonical 缺失时停止发布。CI/debug 的 `SKIP_PRERENDER=1` 只完成基础检查，不能代替生产 SEO 验收；统一部署入口强制关闭该跳过选项。
 

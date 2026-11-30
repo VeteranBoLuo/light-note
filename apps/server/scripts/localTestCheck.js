@@ -37,7 +37,16 @@ try {
   await copyObjectInObs(key, copyKey, { sourceEtag: metadata.etag });
   assert.deepEqual(await getObjectBufferFromObs(copyKey), bytes);
   assert.deepEqual(await getObjectRangeFromObs(key, 2, 5), bytes.subarray(2, 6));
-  const signed = createDownloadSignedUrl({ objectKey: key });
+  const fileName = '轻笺 本机签名检查.heic';
+  const signed = createDownloadSignedUrl({ objectKey: key, fileName, responseContentType: 'image/heif' });
+  const download = await fetch(signed.url, { signal: AbortSignal.timeout(5000) });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-type'), 'image/heif');
+  assert.equal(
+    download.headers.get('content-disposition'),
+    `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+  );
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes);
   const unsigned = new URL(signed.url); unsigned.search = '';
   const denied = await fetch(unsigned, { signal: AbortSignal.timeout(5000) });
   assert.equal(denied.status, 403);

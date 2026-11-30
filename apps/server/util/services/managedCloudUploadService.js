@@ -126,7 +126,7 @@ function quotaError(quotaMB, usedBytes, incomingBytes) {
   );
 }
 
-export async function prepareManagedCloudUpload({ userId, userRole, fileName, fileType, fileSize } = {}) {
+export async function prepareManagedCloudUpload({ userId, userRole, fileName, fileType, fileSize, expiresIn } = {}) {
   if (!userId) throw serviceError('USER_REQUIRED', '缺少用户信息');
   const normalizedName = normalizeFileName(fileName);
   const normalizedType = normalizeFileType(fileType);
@@ -140,7 +140,7 @@ export async function prepareManagedCloudUpload({ userId, userRole, fileName, fi
   }
   const objectKey = buildManagedCloudObjectKey(userId, normalizedName);
   await trackCloudUpload(pool, userId, objectKey);
-  const signed = createUploadSignedUrl({ objectKey, contentType: normalizedType });
+  const signed = createUploadSignedUrl({ objectKey, contentType: normalizedType, expires: expiresIn });
   return {
     filename: normalizedName,
     fileType: normalizedType,

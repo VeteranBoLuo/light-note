@@ -17,12 +17,15 @@
       <div
         ref="panelRef"
         class="b-drawer-panel"
-        :class="{
-          'b-drawer-panel--fullscreen': fullScreen,
-          'b-drawer-panel--mobile-fullscreen': mobileFullScreen,
-          'b-drawer-panel--bottom': placement === 'bottom',
-          'b-drawer-panel--with-handle': placement === 'bottom' && showHandle,
-        }"
+        :class="[
+          panelClass,
+          {
+            'b-drawer-panel--fullscreen': fullScreen,
+            'b-drawer-panel--mobile-fullscreen': mobileFullScreen,
+            'b-drawer-panel--bottom': placement === 'bottom',
+            'b-drawer-panel--with-handle': placement === 'bottom' && showHandle,
+          },
+        ]"
         :style="panelStyle"
         role="dialog"
         :aria-modal="modal ? 'true' : undefined"
@@ -134,6 +137,7 @@
       maxWidth?: number;
       resizeLabel?: string;
       bodyPadding?: string;
+      panelClass?: string;
       closeOnClickOutside?: boolean;
       historyClosable?: boolean;
       zIndex?: number;
@@ -436,7 +440,7 @@
   function handleResizeMove(event: PointerEvent) {
     if (!resizing) return;
     // 右侧抽屉:鼠标相对起点左移(clientX 变小)→ 宽度增大;按位移增量算,保证 1:1 跟手
-    const delta = (resizeStartX - event.clientX);
+    const delta = resizeStartX - event.clientX;
     currentWidth.value = clampWidth(resizeStartWidth + delta);
   }
 
@@ -655,7 +659,8 @@
 
     .b-drawer-body {
       overflow: hidden;
-      padding: var(--ui-space-12, 12px) max(var(--ui-space-12, 12px), env(safe-area-inset-right)) max(var(--ui-space-10, 10px), env(safe-area-inset-bottom))
+      padding: var(--ui-space-12, 12px) max(var(--ui-space-12, 12px), env(safe-area-inset-right))
+        max(var(--ui-space-10, 10px), env(safe-area-inset-bottom))
         max(var(--ui-space-12, 12px), env(safe-area-inset-left));
     }
   }

@@ -1,274 +1,376 @@
 <template>
   <ResourcePageShell
+    class="trash-shell"
     :title="$t('trash.title')"
     :subtitle="pageSubtitle"
     accent="neutral"
     layout="workspace"
     :show-header="!bookmark.isMobile"
     :show-back="!bookmark.isMobile"
-    @back="router.back()"
+    @back="goBack"
   >
     <template #actions>
-      <BButton :loading="restoringAll" :disabled="total === 0" @click="confirmRestoreAll">
+      <BButton :loading="restoringAll" :disabled="!trashTotal || listLocked" @click="confirmRestoreAll">
         {{ $t('trash.restoreAll') }}
       </BButton>
-      <BButton type="danger" :loading="emptyingAll" :disabled="total === 0" @click="confirmEmptyAll">
+      <BButton
+        type="text"
+        class="trash-danger-outline"
+        :loading="emptyingAll"
+        :disabled="!trashTotal || listLocked"
+        @click="confirmEmptyAll"
+      >
         {{ $t('trash.emptyAll') }}
       </BButton>
     </template>
 
-    <BCard
-      variant="card"
-      padding="var(--ui-space-14, 14px)"
+    <section
       class="trash-page"
-      :class="{ 'is-mobile-batch': bookmark.isMobile && mobileBatchMode }"
+      :class="{
+        'is-mobile-batch': bookmark.isMobile && mobileBatchMode,
+        'is-desktop-batch': !bookmark.isMobile && selectedIds.length > 0,
+      }"
     >
-      <!-- 提示区 -->
-      <MobileNoticeStrip
-        v-if="bookmark.isMobile && (total > 0 || trashFileSize > 0)"
-        :title="retainDays >= 3650 ? $t('trash.autoCleanForever') : $t('trash.autoCleanTip', { days: retainDays })"
-        :description="pageSubtitle"
-        :icon="icon.common.important"
-      />
-      <div v-else-if="total > 0 || trashFileSize > 0" class="trash-info-bar">
-        <svg-icon :src="icon.common.important" size="14" color="red" />
-        <span v-if="retainDays >= 3650">{{ $t('trash.autoCleanForever') }}</span>
-        <span v-else>{{ $t('trash.autoCleanTip', { days: retainDays }) }}</span>
+      <div class="trash-summary">
+        <strong v-if="bookmark.isMobile" class="trash-mobile-summary">{{ mobileSummary }}</strong>
+        <p class="trash-retention">
+          <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
+          <span>{{ retentionText }}</span>
+        </p>
       </div>
 
-      <MobileNoticeStrip
-        v-if="bookmark.isMobile && trashFileSizeWarnLevel"
-        :tone="trashFileSizeWarnLevel"
-        :description="
-          trashFileSizeWarnLevel === 'danger'
-            ? $t('trash.trashSizeWarning500', { size: trashFileSizeText, percent: trashFileSizePercent })
-            : $t('trash.trashSizeWarning200', { size: trashFileSizeText, percent: trashFileSizePercent })
-        "
-        :icon="icon.common.important"
-      />
-      <div v-else-if="trashFileSizeWarnLevel" :class="['trash-size-warning', `is-${trashFileSizeWarnLevel}`]">
+      <div
+        v-if="trashFileSizeWarnLevel"
+        class="trash-size-warning"
+        :class="'is-' + trashFileSizeWarnLevel"
+        role="status"
+      >
+        <SvgIcon :src="icon.message.warning" size="16" aria-hidden="true" />
         <span>{{
-          trashFileSizeWarnLevel === 'danger'
-            ? $t('trash.trashSizeWarning500', { size: trashFileSizeText, percent: trashFileSizePercent })
-            : $t('trash.trashSizeWarning200', { size: trashFileSizeText, percent: trashFileSizePercent })
+          $t(trashFileSizeWarnLevel === 'danger' ? 'trash.trashSizeWarning500' : 'trash.trashSizeWarning200', {
+            size: trashFileSizeText,
+            percent: trashFileSizePercent,
+          })
         }}</span>
       </div>
 
-      <!-- 工具栏 -->
       <div class="trash-toolbar">
-        <div class="trash-type-filter">
-          <BButton
-            class="trash-type-btn"
-            :class="{ active: filterType === '' }"
-            v-click-log="{ module: '回收站', operation: '筛选全部资源' }"
-            @click="setFilter('')"
-          >
-            {{ $t('trash.allType') }}
-          </BButton>
-          <BButton
-            class="trash-type-btn"
-            :class="{ active: filterType === 'bookmark' }"
-            v-click-log="{ module: '回收站', operation: '筛选书签' }"
-            @click="setFilter('bookmark')"
-          >
-            {{ $t('trash.bookmark') }}
-          </BButton>
-          <BButton
-            class="trash-type-btn"
-            :class="{ active: filterType === 'note' }"
-            v-click-log="{ module: '回收站', operation: '筛选笔记' }"
-            @click="setFilter('note')"
-          >
-            {{ $t('trash.note') }}
-          </BButton>
-          <BButton
-            class="trash-type-btn"
-            :class="{ active: filterType === 'file' }"
-            v-click-log="{ module: '回收站', operation: '筛选文件' }"
-            @click="setFilter('file')"
-          >
-            {{ $t('trash.file') }}
-          </BButton>
-        </div>
-
-        <div class="trash-toolbar-right">
-          <BInput v-model:value="keyword" :placeholder="$t('trash.searchPlaceholder')" class="trash-search-input">
-            <template #prefix>
-              <svg-icon :src="icon.navigation.search" size="14" />
-            </template>
-          </BInput>
-        </div>
+        <BTabs
+          :active-tab="filterType"
+          :options="filterOptions"
+          variant="pill"
+          class="trash-type-filter"
+          :aria-label="$t('trash.resourceType')"
+          :aria-disabled="actionPending || undefined"
+          @select="selectFilter"
+        />
+        <BInput
+          v-model:value="keyword"
+          :disabled="actionPending"
+          :placeholder="$t('trash.searchPlaceholder')"
+          class="trash-search-input"
+        >
+          <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
+        </BInput>
       </div>
 
-      <!-- 表格区域 -->
-      <b-loading :loading="loading" class="trash-loading-area">
-        <div class="trash-table-scroll">
-          <div v-if="!loading && items.length === 0" class="trash-empty-state">
-            <div class="trash-empty-icon">
-              <svg-icon :src="icon.table_delete" size="36" />
-            </div>
-            <p class="trash-empty-text">{{ $t('trash.noData') }}</p>
-          </div>
+      <BLoading :loading="loading || scopePending" class="trash-loading-area">
+        <div v-if="failed && !items.length" class="trash-empty-state" role="status">
+          <SvgIcon :src="icon.message.warning" size="28" />
+          <strong>{{ $t('trash.loadFailed') }}</strong>
+          <BButton @click="retry">{{ $t('common.retry') }}</BButton>
+        </div>
+        <div v-else-if="!items.length && !loading && !scopePending" class="trash-empty-state">
+          <SvgIcon :src="icon.table_delete" size="32" />
+          <strong>{{ $t(hasQuery ? 'trash.noResults' : 'trash.noData') }}</strong>
+          <p>{{ $t(hasQuery ? 'trash.noResultsHint' : 'trash.emptyHint') }}</p>
+          <BButton v-if="hasQuery" type="text" @click="clearFilters">{{ $t('trash.clearFilters') }}</BButton>
+        </div>
 
-          <MobileListSurface v-else-if="bookmark.isMobile" class="trash-mobile-list">
+        <div
+          v-else-if="bookmark.isMobile"
+          ref="mobileScroll"
+          v-auto-scrollbar
+          class="trash-mobile-scroll"
+          @scroll.passive="checkMobileScroll"
+        >
+          <MobileListSurface class="trash-mobile-list" :aria-label="$t('trash.title')">
             <MobileListRow
               v-for="item in items"
-              :key="item.id"
+              :key="item.key"
               interactive
-              :selected="selectedIds.includes(item.id)"
-              :complex="true"
-              @click="mobileBatchMode ? toggleMobileSelection(item.id) : openItemActions(item)"
+              :selected="selectedIds.includes(item.key)"
+              :aria-disabled="listLocked || undefined"
+              @click="handleMobileRow(item)"
             >
               <template #leading>
-                <span :class="['trash-type-badge', `trash-type-badge--${item.resourceType}`]">
-                  <span class="type-dot" />
+                <SvgIcon
+                  class="trash-resource-icon"
+                  :class="'is-' + item.resourceType"
+                  :src="trashIcon(item.resourceType)"
+                  size="22"
+                />
+              </template>
+              <template #title>
+                <span class="trash-name" :title="item.name">
+                  <span class="trash-name-start">{{ trashNameParts(item)[0] }}</span
+                  ><span class="trash-name-tail">{{ trashNameParts(item)[1] }}</span>
                 </span>
               </template>
-              <template #title>{{ item.name || '-' }}</template>
               <template #subtitle>
-                {{ $t(`trash.${item.resourceType}`) }}
-                <template v-if="item.resourceType === 'file' && item.fileSize">
-                  · {{ formatTrashSize(item.fileSize) }}</template
-                >
-                <template v-else-if="item.resourceType === 'note' && Number(item.batchCount || 1) > 1">
-                  · {{ $t('trash.noteTreeBatch', { count: item.batchCount }) }}
-                </template>
-                · {{ item.deletedAt }}
+                <span class="trash-mobile-meta" :title="item.deletedAt">
+                  {{ $t('trash.' + item.resourceType)
+                  }}<template v-if="item.resourceType === 'file'"> · {{ formatTrashSize(item.fileSize || 0) }}</template
+                  ><template v-if="item.resourceType === 'note' && Number(item.batchCount || 1) > 1">
+                    · {{ $t('trash.noteBatchShort', { count: item.batchCount }) }}</template
+                  ><template v-if="item.resourceType === 'todo' && item.occurrenceDate">
+                    · {{ $t('trash.todoOccurrence', { date: item.occurrenceDate }) }}</template
+                  >
+                  · {{ formatTrashDeletedAt(item.deletedAt, true) }}
+                </span>
               </template>
               <template #trailing>
-                <span
-                  v-if="mobileBatchMode"
-                  class="trash-selection-indicator"
-                  :class="{ 'is-selected': selectedIds.includes(item.id) }"
-                  aria-hidden="true"
-                >
-                  <svg-icon v-if="selectedIds.includes(item.id)" :src="icon.filterPanel.check" size="17" />
-                </span>
-                <span v-else class="trash-mobile-more" aria-hidden="true">
-                  <svg-icon :src="icon.common.more" size="18" />
+                <span class="trash-mobile-action" aria-hidden="true">
+                  <span
+                    v-if="mobileBatchMode"
+                    class="trash-selection-indicator"
+                    :class="{ 'is-selected': selectedIds.includes(item.key) }"
+                  >
+                    <SvgIcon v-if="selectedIds.includes(item.key)" :src="icon.filterPanel.check" size="16" />
+                  </span>
+                  <SvgIcon v-else :src="icon.common.more" size="18" />
                 </span>
               </template>
             </MobileListRow>
           </MobileListSurface>
-
-          <div v-else class="trash-table-wrap">
-            <BTable
-              :data="items"
-              :columns="columns"
-              :rowKey="'id'"
-              :selectable="true"
-              :selectedRows="selectedIds"
-              @selection-change="selectedIds = $event"
-            >
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'resourceType'">
-                  <span :class="['trash-type-badge', `trash-type-badge--${(record as any).resourceType}`]">
-                    <span class="type-dot" />
-                    {{ $t(`trash.${(record as any).resourceType}`) }}
-                  </span>
-                </template>
-                <template v-if="column.key === 'name'">
-                  <div class="trash-name-cell-wrap">
-                    <span class="trash-name-cell" :title="(record as any).name">{{ (record as any).name || '-' }}</span>
-                    <span
-                      v-if="(record as any).resourceType === 'file' && (record as any).fileSize"
-                      class="trash-name-size"
-                    >
-                      {{ formatTrashSize((record as any).fileSize) }}
-                    </span>
-                    <span
-                      v-else-if="(record as any).resourceType === 'note' && Number((record as any).batchCount || 1) > 1"
-                      class="trash-name-size"
-                    >
-                      {{ $t('trash.noteTreeBatch', { count: (record as any).batchCount }) }}
-                    </span>
-                  </div>
-                </template>
-                <template v-if="column.key === 'action'">
-                  <BButton size="small" class="trash-action-btn" @click="confirmRestore([record as any])">
-                    {{ $t('trash.restore') }}
-                  </BButton>
-                  <BButton size="small" type="danger" class="trash-action-btn" @click="confirmDelete(record as any)">
-                    {{ $t('trash.permanentDelete') }}
-                  </BButton>
-                </template>
-              </template>
-            </BTable>
+          <div v-if="loadingMore" class="trash-list-feedback" role="status"
+            ><BLoading inline :loading="true" :title="$t('common.loading')"
+          /></div>
+          <div v-else-if="loadMoreFailed" class="trash-list-feedback" role="status">
+            <span>{{ $t('trash.loadMoreFailed') }}</span
+            ><BButton type="text" @click="retry">{{ $t('common.retry') }}</BButton>
           </div>
+          <p v-else-if="initialized && !hasMore && items.length" class="trash-list-feedback is-complete">{{
+            $t('trash.allShown')
+          }}</p>
         </div>
-      </b-loading>
 
-      <!-- 批量操作栏 -->
-      <transition name="batch-slide">
-        <div v-if="selectedIds.length > 0 && !bookmark.isMobile" class="trash-batch-bar">
-          <span class="batch-count">{{ $t('trash.totalCount', { count: selectedIds.length }) }}</span>
-          <div class="batch-actions">
-            <BButton size="small" @click="confirmRestore(selectedItems)">
-              {{ $t('trash.restore') }}
-            </BButton>
-            <BButton size="small" type="danger" @click="confirmDelete(selectedItems)">
-              {{ $t('trash.permanentDelete') }}
-            </BButton>
-          </div>
+        <BTable
+          v-else
+          class="trash-table"
+          :data="items"
+          :columns="columns"
+          row-key="key"
+          selectable
+          preserve-selection
+          fill
+          virtual
+          :row-height="40"
+          :selected-rows="selectedIds"
+          :selection-disabled="listLocked"
+          :loading="loadingMore"
+          :loading-text="$t('common.loading')"
+          :has-more="hasMore && !loadMoreFailed && !listLocked"
+          @selection-change="selectedIds = $event"
+          @load-more="loadMore"
+        >
+          <template #bodyCell="{ column, record }">
+            <span v-if="column.key === 'resourceType'" class="trash-resource-type">
+              <SvgIcon
+                class="trash-resource-icon"
+                :class="'is-' + record.resourceType"
+                :src="trashIcon(record.resourceType as TrashResourceType)"
+                size="18"
+              />
+              {{ $t('trash.' + record.resourceType) }}
+            </span>
+            <div v-else-if="column.key === 'name'" class="trash-name-cell">
+              <span class="trash-name" :title="record.name">
+                <span class="trash-name-start">{{ trashNameParts(record as TrashItem)[0] }}</span
+                ><span class="trash-name-tail">{{ trashNameParts(record as TrashItem)[1] }}</span>
+              </span>
+              <span v-if="record.resourceType === 'file'" class="trash-name-meta">{{
+                formatTrashSize(record.fileSize || 0)
+              }}</span>
+              <span
+                v-else-if="record.resourceType === 'note' && Number(record.batchCount || 1) > 1"
+                class="trash-name-meta"
+                :title="$t('trash.noteTreeBatch', { count: record.batchCount })"
+                >{{ $t('trash.noteBatchShort', { count: record.batchCount }) }}</span
+              >
+              <span v-else-if="record.resourceType === 'todo' && record.occurrenceDate" class="trash-name-meta">{{
+                $t('trash.todoOccurrence', { date: record.occurrenceDate })
+              }}</span>
+            </div>
+            <span v-else-if="column.key === 'deletedAt'" :title="record.deletedAt">{{
+              formatTrashDeletedAt(record.deletedAt)
+            }}</span>
+            <template v-else-if="column.key === 'action'">
+              <BButton
+                type="text"
+                size="small"
+                class="trash-action-btn trash-restore"
+                :disabled="listLocked"
+                @click="confirmRestore(record as TrashItem)"
+                >{{ $t('trash.restore') }}</BButton
+              >
+              <BButton
+                type="text"
+                size="small"
+                class="trash-action-btn trash-delete"
+                :disabled="listLocked"
+                @click="confirmDelete(record as TrashItem)"
+                >{{ $t('trash.permanentDelete') }}</BButton
+              >
+            </template>
+          </template>
+        </BTable>
+      </BLoading>
+
+      <div
+        v-if="(failed && items.length) || (!bookmark.isMobile && loadMoreFailed)"
+        class="trash-list-feedback"
+        role="status"
+      >
+        <span>{{ $t(failed ? 'trash.loadFailed' : 'trash.loadMoreFailed') }}</span>
+        <BButton type="text" @click="retry">{{ $t('common.retry') }}</BButton>
+      </div>
+      <p
+        v-else-if="!bookmark.isMobile && initialized && items.length && !hasMore && !loading"
+        class="trash-list-feedback is-complete"
+        >{{ $t('trash.allShown') }}</p
+      >
+
+      <Transition name="batch-slide">
+        <div
+          v-if="selectedIds.length && !bookmark.isMobile"
+          class="trash-batch-bar"
+          role="toolbar"
+          :aria-label="$t('trash.batchSelect')"
+        >
+          <span>{{ $t('trash.selectedCount', { count: selectedIds.length }) }}</span>
+          <BButton
+            type="primary"
+            :disabled="listLocked"
+            :loading="actionPending"
+            @click="confirmRestore(selectedItems)"
+            >{{ $t('trash.restoreSelected') }}</BButton
+          >
+          <BButton type="text" class="trash-delete" :disabled="listLocked" @click="confirmDelete(selectedItems)">{{
+            $t('trash.permanentDelete')
+          }}</BButton>
         </div>
-      </transition>
-    </BCard>
-    <MobileStickyActionBar v-if="bookmark.isMobile && mobileBatchMode" :above-navigation="false">
-      <BButton :disabled="!selectedIds.length" @click="confirmRestore(selectedItems)">
-        {{ $t('trash.restore') }} {{ selectedIds.length || '' }}
+      </Transition>
+    </section>
+
+    <MobileStickyActionBar
+      v-if="bookmark.isMobile && mobileBatchMode"
+      class="trash-mobile-batch-bar"
+      :above-navigation="false"
+    >
+      <BButton
+        type="primary"
+        :disabled="!selectedIds.length || listLocked"
+        :loading="actionPending"
+        @click="confirmRestore(selectedItems)"
+      >
+        {{ $t('trash.restoreSelected') }}<template v-if="selectedIds.length"> ({{ selectedIds.length }})</template>
       </BButton>
-      <BButton type="danger" :disabled="!selectedIds.length" @click="confirmDelete(selectedItems)">
-        {{ $t('trash.permanentDelete') }}
-      </BButton>
+      <BButton
+        type="text"
+        class="trash-danger-outline"
+        :disabled="!selectedIds.length || listLocked"
+        @click="confirmDelete(selectedItems)"
+        >{{ $t('trash.permanentDeleteShort') }}</BButton
+      >
     </MobileStickyActionBar>
     <MobilePageActionsDrawer
       v-model:open="mobileActionsOpen"
-      :object-title="mobileActionTitle"
+      :object-title="activeMobileItem ? $t('trash.itemActions') : $t('trash.title')"
       :actions="mobileActions"
       @action="handleMobileAction"
-    />
+    >
+      <template v-if="activeMobileItem" #before-actions>
+        <div class="trash-item-details">
+          <strong>{{ activeMobileItem.name || '-' }}</strong>
+          <span
+            >{{ $t('trash.' + activeMobileItem.resourceType)
+            }}<template v-if="activeMobileItem.resourceType === 'file'">
+              · {{ formatTrashSize(activeMobileItem.fileSize || 0) }}</template
+            ></span
+          >
+          <span v-if="Number(activeMobileItem.batchCount || 1) > 1">{{
+            $t('trash.noteTreeBatch', { count: activeMobileItem.batchCount })
+          }}</span>
+          <span v-if="activeMobileItem.resourceType === 'todo' && activeMobileItem.occurrenceDate">{{
+            $t('trash.todoOccurrence', { date: activeMobileItem.occurrenceDate })
+          }}</span>
+          <span>{{ $t('trash.deletedAt') }} · {{ activeMobileItem.deletedAt || '-' }}</span>
+        </div>
+      </template>
+    </MobilePageActionsDrawer>
   </ResourcePageShell>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
   import BTable from '@/components/base/BasicComponents/BTable/BTable.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import icon from '@/config/icon';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
-  import { formatTrashSize, useTrash, type TrashItem } from '@/composables/useTrash.ts';
+  import {
+    formatTrashDeletedAt,
+    formatTrashSize,
+    trashNameParts,
+    useTrash,
+    type TrashItem,
+    type TrashResourceType,
+  } from '@/composables/useTrash';
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
   import MobileListRow from '@/components/mobile/MobileListRow.vue';
-  import MobileNoticeStrip from '@/components/mobile/MobileNoticeStrip.vue';
   import MobileStickyActionBar from '@/components/mobile/MobileStickyActionBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { recordOperation } from '@/api/commonApi';
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const bookmark = bookmarkStore();
   const {
     loading,
+    loadingMore,
+    failed,
+    loadMoreFailed,
+    hasMore,
+    initialized,
+    scopePending,
+    actionPending,
+    listLocked,
     emptyingAll,
     restoringAll,
     items,
-    total,
+    trashTotal,
     filterType,
     keyword,
     selectedIds,
     selectedItems,
+    selectionResetVersion,
     retainDays,
-    trashFileSize,
     trashFileSizeText,
     trashFileSizePercent,
     trashFileSizeWarnLevel,
     pageSubtitle,
+    mobileSummary,
+    loadMore,
+    retry,
     setFilter,
     confirmRestore,
     confirmDelete,
@@ -276,53 +378,99 @@
     confirmEmptyAll,
   } = useTrash();
 
+  const hasQuery = computed(() => Boolean(filterType.value || keyword.value.trim()));
+  const retentionText = computed(() => {
+    const text =
+      retainDays.value >= 3650 ? t('trash.autoCleanForever') : t('trash.autoCleanTip', { days: retainDays.value });
+    return bookmark.isMobile
+      ? (retainDays.value >= 3650 ? t('trash.keepForever') : text) + ' · ' + t('trash.sharedQuota')
+      : text;
+  });
+  const filterOptions = computed(() => [
+    { key: '', label: t('trash.allType') },
+    { key: 'bookmark', label: t('trash.bookmark') },
+    { key: 'note', label: t('trash.note') },
+    { key: 'file', label: t('trash.file') },
+    { key: 'todo', label: t('trash.todo') },
+  ]);
+  const trashIcon = (type: TrashResourceType) => (type === 'todo' ? icon.todoWorkspace.checkSquare : icon.resource[type]);
+  function selectFilter(value: string) {
+    if (actionPending.value || !['', 'bookmark', 'note', 'file', 'todo'].includes(value)) return;
+    setFilter(value as '' | TrashResourceType);
+    const names = { '': '全部资源', bookmark: '书签', note: '笔记', file: '文件', todo: '待办' };
+    recordOperation({ module: '回收站', operation: '筛选' + names[value as keyof typeof names] });
+  }
+  function clearFilters() {
+    keyword.value = '';
+    setFilter('');
+  }
+
+  const mobileScroll = ref<HTMLElement | null>(null);
+  function checkMobileScroll() {
+    const element = mobileScroll.value;
+    if (element && element.scrollHeight - element.scrollTop - element.clientHeight < 160) void loadMore();
+  }
+  watch([() => items.value.length, loading, loadingMore, () => bookmark.isMobile], async () => {
+    await nextTick();
+    checkMobileScroll();
+  });
+
   const mobileBatchMode = ref(false);
   const mobileActionsOpen = ref(false);
   const activeMobileItem = ref<TrashItem | null>(null);
-  const mobileActionTitle = computed(() => activeMobileItem.value?.name || t('trash.title'));
   const mobileActions = computed<MobilePageActionItem[]>(() => {
-    if (activeMobileItem.value) {
+    if (activeMobileItem.value)
       return [
-        { key: 'restore-item', label: t('trash.restore'), icon: icon.contextMenu.archive },
+        { key: 'restore-item', label: t('trash.restore'), icon: icon.contextMenu.archive, disabled: listLocked.value },
         {
           key: 'delete-item',
           label: t('trash.permanentDelete'),
           icon: icon.table_delete,
           danger: true,
           dividerBefore: true,
+          disabled: listLocked.value,
         },
       ];
-    }
     return [
-      { key: 'batch', label: t('trash.batchSelect'), icon: icon.filterPanel.check, disabled: total.value === 0 },
-      { key: 'restore-all', label: t('trash.restoreAll'), icon: icon.contextMenu.archive, disabled: total.value === 0 },
+      {
+        key: 'batch',
+        label: t('trash.batchSelect'),
+        icon: icon.filterPanel.check,
+        disabled: listLocked.value || !items.value.length,
+      },
+      {
+        key: 'restore-all',
+        label: t('trash.restoreAll'),
+        icon: icon.contextMenu.archive,
+        disabled: listLocked.value || !trashTotal.value,
+      },
       {
         key: 'empty-all',
         label: t('trash.emptyAll'),
         icon: icon.table_delete,
         danger: true,
         dividerBefore: true,
-        disabled: total.value === 0,
+        disabled: listLocked.value || !trashTotal.value,
       },
     ];
   });
-
+  function goBack() {
+    if (mobileBatchMode.value) exitMobileBatch();
+    else returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
+  }
   useMobileTopBar(['trash', 'ptrash'], {
     title: () =>
       mobileBatchMode.value ? t('trash.selectedCount', { count: selectedIds.value.length }) : t('trash.title'),
-    onBack: () => {
-      if (mobileBatchMode.value) {
-        exitMobileBatch();
-        return;
-      }
-      if (window.history.length > 1) router.back();
-      else router.push('/personCenter');
-    },
+    onBack: goBack,
     leadingActionLabel: () => (mobileBatchMode.value ? t('common.cancel') : ''),
     showNotification: false,
     onAuxiliaryAction: () => {
+      if (listLocked.value) return;
       if (mobileBatchMode.value) toggleAllMobile();
-      else openPageActions();
+      else {
+        activeMobileItem.value = null;
+        mobileActionsOpen.value = true;
+      }
     },
     auxiliaryActionLabel: () =>
       mobileBatchMode.value
@@ -331,477 +479,420 @@
     auxiliaryActionIcon: () => (mobileBatchMode.value ? '' : icon.common.more),
   });
 
-  function openPageActions() {
-    activeMobileItem.value = null;
-    mobileActionsOpen.value = true;
+  function handleMobileRow(item: TrashItem) {
+    if (listLocked.value) return;
+    if (mobileBatchMode.value) {
+      selectedIds.value = selectedIds.value.includes(item.key)
+        ? selectedIds.value.filter((key) => key !== item.key)
+        : [...selectedIds.value, item.key];
+    } else {
+      activeMobileItem.value = { ...item };
+      mobileActionsOpen.value = true;
+    }
   }
-
-  function openItemActions(item: TrashItem) {
-    activeMobileItem.value = item;
-    mobileActionsOpen.value = true;
-  }
-
-  function enterMobileBatch() {
-    selectedIds.value = [];
-    mobileBatchMode.value = true;
-  }
-
   function exitMobileBatch() {
+    if (actionPending.value) return;
     selectedIds.value = [];
     mobileBatchMode.value = false;
   }
-
-  function toggleMobileSelection(id: string) {
-    if (!mobileBatchMode.value) return;
-    selectedIds.value = selectedIds.value.includes(id)
-      ? selectedIds.value.filter((value) => value !== id)
-      : [...selectedIds.value, id];
-  }
-
   function toggleAllMobile() {
-    selectedIds.value = selectedIds.value.length === items.value.length ? [] : items.value.map((item) => item.id);
+    selectedIds.value = selectedIds.value.length === items.value.length ? [] : items.value.map((item) => item.key);
   }
-
   function handleMobileAction(action: MobilePageActionItem) {
     const item = activeMobileItem.value;
-    if (action.key === 'batch') enterMobileBatch();
-    else if (action.key === 'restore-all') confirmRestoreAll();
+    if (action.key === 'batch') {
+      selectedIds.value = [];
+      mobileBatchMode.value = true;
+    } else if (action.key === 'restore-all') confirmRestoreAll();
     else if (action.key === 'empty-all') confirmEmptyAll();
     else if (action.key === 'restore-item' && item) confirmRestore(item);
     else if (action.key === 'delete-item' && item) confirmDelete(item);
   }
-
-  watch(items, () => {
-    // 成功恢复/删除或切换筛选后列表会整体刷新，批量选择不跨数据集保留。
-    if (mobileBatchMode.value) exitMobileBatch();
+  // Appending pages must never exit batch mode or clear existing selections.
+  watch(selectionResetVersion, () => {
+    mobileBatchMode.value = false;
   });
-
+  watch([filterType, keyword], () => {
+    if (mobileScroll.value) mobileScroll.value.scrollTop = 0;
+  });
   const columns = computed(() => [
-    { key: 'resourceType', title: t('trash.resourceType'), width: 'var(--ui-layout-120, 120px)' },
+    {
+      key: 'resourceType',
+      title: t('trash.resourceType'),
+      width: locale.value.startsWith('en') ? 'var(--ui-layout-120, 120px)' : 'var(--ui-layout-100, 100px)',
+    },
     { key: 'name', title: t('trash.name') },
     { key: 'deletedAt', title: t('trash.deletedAt'), width: 'var(--ui-layout-180, 180px)' },
-    { key: 'action', title: t('trash.action'), width: 'var(--ui-layout-150, 150px)' },
+    {
+      key: 'action',
+      title: t('trash.action'),
+      width: locale.value.startsWith('en') ? 'var(--ui-layout-220, 220px)' : 'var(--ui-layout-180, 180px)',
+    },
   ]);
 </script>
 
 <style lang="less" scoped>
   .trash-page {
-    --b-card-background: var(--card-background);
-    --b-card-border-color: var(--surface-border-color);
-    --b-card-shadow: var(--surface-card-shadow);
-
-    width: 100%;
+    min-width: 0;
     height: 100%;
-    box-sizing: border-box;
-    display: grid;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
-    border-radius: 14px;
-  }
-
-  // 固定头部区域
-  .trash-info-bar,
-  .trash-size-warning,
-  .trash-toolbar {
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-14, 14px);
   }
-  .trash-info-bar {
-    grid-row: 1;
+  .trash-summary {
+    flex: 0 0 auto;
   }
-  .trash-size-warning {
-    grid-row: 2;
-  }
-  .trash-toolbar {
-    grid-row: 3;
-  }
-
-  // 表格区域撑满剩余高度（grid 1fr 行有确切高度）
-  .trash-loading-area {
-    grid-row: 4;
-    min-height: 0;
-  }
-
-  .trash-table-scroll {
-    height: 100%;
-    overflow-y: auto;
-  }
-
-  .trash-info-bar {
+  .trash-retention {
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
-    margin-top: var(--ui-space-12, 12px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
+    margin: 0;
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
     border-radius: 8px;
-    font-size: var(--ui-font-13, 13px);
-    border: 1px solid var(--surface-border-color);
-    background: var(--workspace-panel-bg-color);
     color: var(--desc-color);
+    background: var(--workspace-panel-bg-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.5;
   }
-
   .trash-size-warning {
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
-    margin-top: var(--ui-space-12, 12px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    border: 1px solid var(--mobile-notice-warning-border);
     border-radius: 8px;
+    background: var(--mobile-notice-warning-bg);
+    color: var(--mobile-notice-warning-fg);
     font-size: var(--ui-font-13, 13px);
-
-    &.is-warning {
-      background: rgba(250, 173, 20, 0.08);
-      color: #d48806;
-      border: 1px solid rgba(250, 173, 20, 0.15);
-    }
-
     &.is-danger {
-      background: rgba(239, 68, 68, 0.08);
-      color: #dc2626;
-      border: 1px solid rgba(239, 68, 68, 0.15);
+      border-color: var(--mobile-sheet-danger-border);
+      color: var(--danger-color);
+      background: var(--mobile-sheet-danger-bg);
+    }
+    > :first-child {
+      flex-shrink: 0;
     }
   }
-
-  // ---- 工具栏 ----
   .trash-toolbar {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: center;
-    margin: var(--ui-space-16, 16px) 0 var(--ui-space-16, 16px) 0;
-    flex-wrap: wrap;
-    gap: var(--ui-space-10, 10px);
+    flex: 0 0 auto;
+    gap: var(--ui-space-12, 12px);
   }
-
-  .trash-toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-  }
-
-  .trash-search-input {
-    width: var(--ui-layout-220, 220px);
-  }
-
-  // ---- 表格容器 ----
-  .trash-table-wrap {
-    height: 100%;
-
-    :deep(.table-container) {
-      border-radius: 14px;
-      padding: var(--ui-space-10, 10px);
-      box-shadow: var(--surface-card-shadow);
-      background: var(--card-background);
-      border: 1px solid var(--surface-border-color);
+  .trash-type-filter {
+    flex: 0 0 auto;
+    &[aria-disabled='true'] {
+      pointer-events: none;
     }
-
+    :deep(.tab.is-active) {
+      border-color: var(--primary-color);
+      color: var(--workspace-purple-text, var(--primary-color));
+      background: var(--mobile-selected-bg);
+    }
+  }
+  .trash-search-input {
+    width: var(--ui-layout-280, 280px);
+  }
+  .trash-loading-area {
+    flex: 1;
+    min-height: 0;
+  }
+  .trash-table {
+    height: 100%;
+    padding: var(--ui-space-8, 8px);
+    border: 1px solid var(--surface-border-color);
+    box-shadow: none;
+    background: var(--card-background);
     :deep(.table-header) {
       background: var(--workspace-panel-bg-color);
-      border-radius: 9px;
-      height: var(--ui-layout-38, 38px);
-    }
-
-    :deep(.header-cell) {
-      font-size: var(--ui-font-12, 12px);
-      font-weight: 600;
       color: var(--desc-color);
     }
-
-    :deep(.table-row) {
-      min-height: var(--ui-layout-42, 42px);
-      border-radius: 9px;
-      border: 1px solid transparent;
-      transition: background 0.15s;
+    :deep(.header-cell) {
+      font-size: var(--ui-font-12, 12px);
+      color: var(--desc-color);
     }
-
-    :deep(.table-row:hover) {
-      background: var(--menu-item-h-bg-color);
-      border-color: var(--workbench-table-row-hover-border, rgba(0, 0, 0, 0.04));
-    }
-
     :deep(.table-cell) {
       font-size: var(--ui-font-13, 13px);
     }
+    :deep(.table-row) {
+      border-bottom: 1px solid var(--surface-divider-color);
+      border-radius: 0;
+    }
   }
-
-  // ---- 类型标签 ----
-  .trash-type-badge {
+  .is-desktop-batch .trash-table :deep(.table-body) {
+    padding-bottom: var(--ui-layout-80, 80px);
+  }
+  .trash-resource-type {
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-10, 10px);
-    border-radius: 6px;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
   }
-
-  .type-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
+  .trash-resource-icon {
     flex-shrink: 0;
-  }
-
-  .trash-type-badge--bookmark {
-    background: color-mix(in srgb, var(--resource-bookmark-color, #615ced) 8%, transparent);
-    color: var(--resource-bookmark-color, #615ced);
-    .type-dot {
-      background: var(--resource-bookmark-color, #615ced);
+    &.is-file {
+      color: var(--resource-file-color);
+    }
+    &.is-note {
+      color: var(--resource-note-color);
+    }
+    &.is-bookmark {
+      color: var(--resource-bookmark-color);
+    }
+    &.is-todo {
+      color: var(--todo-module-color);
     }
   }
-
-  .trash-type-badge--note {
-    background: color-mix(in srgb, var(--resource-note-color, #00a884) 8%, transparent);
-    color: var(--resource-note-color, #00a884);
-    .type-dot {
-      background: var(--resource-note-color, #00a884);
-    }
-  }
-
-  .trash-type-badge--file {
-    background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 8%, transparent);
-    color: var(--resource-file-color, #ff8a00);
-    .type-dot {
-      background: var(--resource-file-color, #ff8a00);
-    }
-  }
-
-  // ---- 名称 ----
-  .trash-name-cell-wrap {
+  .trash-name-cell {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
+    gap: var(--ui-space-10, 10px);
     min-width: 0;
   }
-
-  .trash-name-cell {
+  .trash-name {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .trash-name-start {
+    min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 450;
-    min-width: 0;
+    text-overflow: ellipsis;
   }
-
-  .trash-name-size {
+  .trash-name-tail {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .trash-name-meta {
+    flex: 0 0 auto;
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
-    flex-shrink: 0;
   }
-
-  // ---- 操作按钮 ----
-  .trash-action-btn {
-    padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
+  .trash-action-btn.b_btn {
+    padding-inline: var(--ui-space-6, 6px);
     font-size: var(--ui-font-13, 13px);
   }
-
-  // ---- 空状态 ----
+  .trash-restore.b_btn {
+    color: var(--workspace-purple-text, var(--primary-color));
+  }
+  .trash-delete.b_btn,
+  .trash-danger-outline.b_btn {
+    color: var(--danger-color);
+    &:hover,
+    &:focus-visible {
+      color: var(--danger-color);
+    }
+    &:disabled {
+      color: var(--disabled-color, var(--desc-color));
+    }
+  }
+  .trash-danger-outline.b_btn {
+    border: 1px solid var(--danger-color);
+  }
   .trash-empty-state {
+    height: 100%;
+    min-height: var(--ui-layout-180, 180px);
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    align-items: center;
     justify-content: center;
-    padding: var(--ui-space-80, 80px) 0;
+    align-items: center;
     gap: var(--ui-space-12, 12px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-14, 14px);
+    > strong {
+      color: var(--text-color);
+      font-weight: 600;
+    }
+    > p {
+      margin: 0;
+      line-height: 1.5;
+      text-align: center;
+    }
   }
-
-  .trash-empty-icon {
-    width: var(--ui-layout-64, 64px);
-    height: var(--ui-layout-64, 64px);
-    border-radius: 16px;
-    background: var(--table-header-bg-color);
+  .trash-list-feedback {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--desc-color);
-  }
-
-  .trash-empty-text {
-    font-size: var(--ui-font-14, 14px);
-    color: var(--desc-color);
+    flex: 0 0 auto;
+    gap: var(--ui-space-8, 8px);
     margin: 0;
+    min-height: var(--ui-control-32, 32px);
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
+    &.is-complete {
+      padding-block: var(--ui-space-4, 4px);
+    }
   }
-
-  // ---- 批量操作栏 ----
   .trash-batch-bar {
     position: fixed;
-    bottom: var(--ui-space-28, 28px);
+    bottom: var(--ui-space-24, 24px);
     left: 50%;
     transform: translateX(-50%);
-    background: var(--card-background);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    padding: var(--ui-space-10, 10px) var(--ui-space-22, 22px);
+    z-index: 100;
     display: flex;
     align-items: center;
     gap: var(--ui-space-16, 16px);
-    box-shadow: var(--surface-hover-shadow);
-    z-index: 100;
-    backdrop-filter: blur(12px);
-  }
-
-  .batch-count {
+    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 12px;
+    background: var(--card-background);
+    box-shadow: var(--surface-raised-shadow);
     font-size: var(--ui-font-13, 13px);
-    font-weight: 500;
-    color: var(--text-color);
   }
-
-  .batch-actions {
+  .trash-item-details {
     display: flex;
-    gap: var(--ui-space-8, 8px);
+    flex-direction: column;
+    gap: var(--ui-space-6, 6px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    overflow-wrap: anywhere;
+    > strong {
+      font-size: var(--ui-font-14, 14px);
+      font-weight: 500;
+      color: var(--text-color);
+    }
   }
-
-  // ---- 过渡动画 ----
   .batch-slide-enter-active,
   .batch-slide-leave-active {
-    transition: all 0.25s ease;
+    transition:
+      opacity 0.15s,
+      transform 0.15s;
   }
-
   .batch-slide-enter-from,
   .batch-slide-leave-to {
     opacity: 0;
-    transform: translateX(-50%) translateY(12px);
-  }
-  .trash-type-filter {
-    display: inline-flex;
-    border: 1px solid var(--card-border-color, #6e6e77);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-
-  .trash-type-btn {
-    height: var(--ui-layout-32, 32px);
-    padding: var(--ui-space-4, 4px) var(--ui-space-16, 16px);
-    border: none;
-    border-right: 1px solid var(--card-border-color, #6e6e77);
-    border-radius: 0;
-    background: transparent !important;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all 0.2s;
-  }
-
-  .trash-type-btn:last-child {
-    border-right: none;
-  }
-
-  .trash-type-btn:hover {
-    background: color-mix(in srgb, var(--primary-color, #615ced) 10%, transparent) !important;
-    color: var(--primary-color, #615ced);
-  }
-
-  .trash-type-btn.active {
-    background: var(--primary-color, #615ced) !important;
-    color: #fff;
-  }
-
-  .trash-mobile-list {
-    display: block;
+    transform: translate(-50%, 8px);
   }
 
   @media (max-width: 767px) {
     .trash-page {
-      padding: 10px;
+      gap: var(--ui-space-12, 12px);
+    }
+    .trash-summary {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      overflow: hidden;
-      border: 0;
-      border-radius: 0;
-      background: var(--surface-page-bg);
-      box-shadow: none;
+      gap: var(--ui-space-4, 4px);
     }
-
-    .trash-page.is-mobile-batch {
-      padding-bottom: 92px;
+    .trash-mobile-summary {
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 600;
+      line-height: 1.5;
     }
-
+    .trash-retention {
+      padding: 0;
+      background: transparent;
+      font-size: var(--ui-font-12, 12px);
+    }
     .trash-toolbar {
-      align-items: stretch;
       flex-direction: column-reverse;
-      gap: 8px;
+      align-items: stretch;
+      gap: var(--ui-space-10, 10px);
     }
-
-    .trash-toolbar-right,
     .trash-search-input {
       width: 100%;
     }
-
     .trash-search-input :deep(.b-input) {
-      min-height: var(--mobile-touch-size, 44px);
+      min-height: var(--ui-control-40, 40px);
     }
-
     .trash-type-filter {
       width: 100%;
-      overflow-x: auto;
+      box-sizing: border-box;
+      :deep(.tab) {
+        flex: 1 1 0;
+        min-width: 0;
+        justify-content: center;
+      }
     }
-
-    .trash-type-btn {
-      min-width: max-content;
-      height: var(--mobile-touch-size, 44px);
-      flex: 1;
-      padding-inline: 12px;
-    }
-
-    .trash-loading-area,
-    .trash-table-scroll {
+    .trash-mobile-scroll {
+      height: 100%;
       min-height: 0;
-      flex: 1;
-    }
-
-    // 移动端列表只有一个外层 Surface；这里只保留极小横向留白，避免贴住滚动容器。
-    .trash-table-scroll {
-      padding: 2px 2px 0;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
       box-sizing: border-box;
-      border: none;
-      background: transparent;
+      padding-bottom: var(--ui-space-8, 8px);
     }
-
-    .trash-info-bar,
-    .trash-size-warning {
-      margin-top: 0;
+    .is-mobile-batch .trash-mobile-scroll {
+      padding-bottom: calc(var(--ui-layout-100, 100px) + env(safe-area-inset-bottom));
     }
-
-    .trash-mobile-list .trash-type-badge {
-      width: 38px;
-      height: 38px;
-      box-sizing: border-box;
-      justify-content: center;
-      padding: 0;
-      border: 1px solid var(--surface-border-color);
-      background: var(--workspace-panel-bg-color);
+    .trash-mobile-list {
+      --mobile-surface-radius: 12px;
+      --mobile-row-min-height: var(--ui-layout-64, 64px);
+      --mobile-row-padding-x: var(--ui-space-10, 10px);
+      --mobile-row-padding-y: var(--ui-space-12, 12px);
+      :deep(.mobile-list-row) {
+        align-items: flex-start;
+        gap: var(--ui-space-8, 8px);
+      }
+      :deep(.mobile-list-row__leading) {
+        width: var(--ui-layout-28, 28px);
+      }
+      :deep(.mobile-list-row__trailing) {
+        margin-left: 0;
+      }
+      :deep(.mobile-list-row__title) {
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      :deep(.mobile-list-row__body) {
+        gap: var(--ui-space-4, 4px);
+      }
+      :deep(.mobile-list-row.is-selected) {
+        border-left: 0;
+        color: var(--text-color);
+        box-shadow: inset 3px 0 0 var(--primary-color);
+      }
     }
-
-    .trash-mobile-list .type-dot {
-      width: 8px;
-      height: 8px;
+    .trash-mobile-meta {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-
-    .trash-mobile-more {
-      width: 44px;
-      height: 44px;
+    .trash-mobile-action {
+      width: var(--ui-layout-32, 32px);
+      height: var(--ui-layout-22, 22px);
       display: grid;
       place-items: center;
-      color: var(--text-color);
     }
-
     .trash-selection-indicator {
-      width: 26px;
-      height: 26px;
+      width: var(--ui-layout-22, 22px);
+      height: var(--ui-layout-22, 22px);
       box-sizing: border-box;
       display: grid;
       place-items: center;
-      border: 1px solid var(--surface-border-color);
-      border-radius: 7px;
-      color: white;
+      border: 1px solid var(--input-border-color, var(--surface-border-color));
+      border-radius: 5px;
       background: var(--card-background);
+      color: var(--text-color);
+      &.is-selected {
+        color: #fff;
+        border-color: var(--primary-color);
+        background: var(--primary-color);
+      }
     }
-
-    .trash-selection-indicator.is-selected {
-      border-color: var(--primary-color);
-      background: var(--primary-color);
+    .trash-mobile-batch-bar {
+      inset-inline: 0;
+      bottom: 0;
+      border-radius: 0;
+      padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px)
+        max(var(--ui-space-10, 10px), env(safe-area-inset-bottom));
+      border: 0;
+      border-top: 1px solid var(--surface-border-color);
+      box-shadow: none;
     }
-
-    .trash-batch-bar {
-      display: none;
+    .trash-list-feedback {
+      padding-block: var(--ui-space-12, 12px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .batch-slide-enter-active,
+    .batch-slide-leave-active {
+      transition: none;
     }
   }
 </style>

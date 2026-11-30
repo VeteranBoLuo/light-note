@@ -234,7 +234,7 @@ const GardenFX = (() => {
           overlay.setAttribute("role", "dialog");
           overlay.setAttribute("aria-label", `钓到了${name}`);
           const buttons = actions.map((a) => `<button class="reveal-btn ${a.primary ? "primary" : ""} ${guidePlace && a.key === "place" ? "reveal-guided" : ""}" data-choice="${a.key}">${a.label}</button>`).join("");
-          overlay.innerHTML = `<div class="reveal-rays"></div><div class="reveal-card">${firstCatch ? '<span class="reveal-stamp">首钓伙伴</span>' : discovered ? '<span class="reveal-stamp">初次相遇</span>' : ""}<div class="reveal-fish">${art}</div><span class="reveal-quality">${quality}</span><h3>${name}</h3><p>${size}</p>${detail ? `<p class="reveal-detail">${detail}</p>` : ""}${guidePlace ? '<p class="reveal-guide-note">下一步 · 点下方按钮，让鱼儿入住产肥</p>' : ""}${buttons ? `<div class="reveal-actions">${buttons}</div>` : ""}</div>`;
+          overlay.innerHTML = `<div class="reveal-rays"></div><div class="reveal-card manor-scrollbar">${firstCatch ? '<span class="reveal-stamp">首钓伙伴</span>' : discovered ? '<span class="reveal-stamp">初次相遇</span>' : ""}<div class="reveal-fish">${art}</div><span class="reveal-quality">${quality}</span><h3>${name}</h3><p>${size}</p>${detail ? `<p class="reveal-detail">${detail}</p>` : ""}${guidePlace ? '<p class="reveal-guide-note">下一步 · 点下方按钮，让鱼儿入住产肥</p>' : ""}${buttons ? `<div class="reveal-actions">${buttons}</div>` : ""}</div>`;
           document.body.append(overlay);
           document.body.classList.add("catch-showing");
           overlay.querySelector(".reveal-btn.primary, .reveal-btn")?.focus({ preventScroll: true });

@@ -146,7 +146,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -161,9 +161,7 @@
     captureTriggeredPage,
     prepareCurrentPageTextCapture,
   } from '../capture';
-  import { ExtensionApiError, extensionPost, isExtensionAuthError } from '../api';
-  import { clearBookmarkDraft, getBookmarkDraft, saveBookmarkDraft } from '../storage';
-  import { belongsToExtensionDraftSession, createExtensionDraftPersistence } from '../draftPersistence';
+  import { ExtensionApiError, extensionRequest, isExtensionAuthError } from '../api';
   import { resolveExtensionOperationReceipt } from '../operationIdempotency';
   import type { ExtensionBookmarkAiAdoption } from '../bookmarkAiAdoption';
   import type {
@@ -178,11 +176,11 @@
   import { validateAiSkillResponse } from '@lightnote/shared/ai-skill-protocol';
 
   const props = defineProps<{
-    authenticated: boolean;
-    draftSessionId: string;
+    ownerId: string;
+    initialDraft: BookmarkDraft | null;
     aiAdoption: ExtensionBookmarkAiAdoption;
   }>();
-  const emit = defineEmits<{ 'auth-required': []; success: [result: ExtensionSuccess] }>();
+  const emit = defineEmits<{ 'auth-required': []; busy: [value: boolean]; draft: [value: BookmarkDraft]; success: [result: ExtensionSuccess] }>();
   const { t } = useI18n();
   const draft = reactive<BookmarkDraft>({
     mode: 'formal',
@@ -191,6 +189,7 @@
     description: '',
     selectedTagIds: [],
     selectedNewTags: [],
+    ...(props.initialDraft ? structuredClone(props.initialDraft) : {}),
   });
   const capturing = ref(true);
   const refillingPage = ref(false);
@@ -204,26 +203,15 @@
   const suggestedNewTags = ref<string[]>([]);
   const pageCaptureTarget = ref<PreparedPageTextCapture | null>(null);
   let pageCaptureTargetRequest = 0;
-  const draftPersistence = createExtensionDraftPersistence(saveBookmarkDraft, clearBookmarkDraft);
+  const requests = new AbortController();
+  const authenticated = computed(() => Boolean(props.ownerId));
   const saving = computed(() => Boolean(savingMode.value));
-
-  function isUntouchedDraft() {
-    return (
-      draft.mode === 'formal' &&
-      !draft.url &&
-      !draft.name &&
-      !draft.description &&
-      draft.selectedTagIds.length === 0 &&
-      draft.selectedNewTags.length === 0
-    );
-  }
 
   function bookmarkDraftSnapshot(): BookmarkDraft {
     const operations: Partial<Record<'formal' | 'inbox', ExtensionOperationReceipt>> = {};
     if (draft.operations?.formal) operations.formal = { ...draft.operations.formal };
     if (draft.operations?.inbox) operations.inbox = { ...draft.operations.inbox };
     return {
-      sessionId: props.draftSessionId,
       mode: draft.mode,
       url: draft.url,
       name: draft.name,
@@ -238,7 +226,7 @@
     if (draft.mode === mode) return;
     draft.mode = mode;
     errorMessage.value = '';
-    if (mode === 'formal' && props.authenticated) void loadTags();
+    if (mode === 'formal' && authenticated.value) void loadTags();
   }
 
   function normalizeUrl(value: string): string | null {
@@ -291,10 +279,14 @@
   }
 
   async function loadTags() {
-    if (!props.authenticated || tagsLoading.value) return;
+    const owner = props.ownerId;
+    if (!owner || tagsLoading.value) return;
     tagsLoading.value = true;
     try {
-      const data = await extensionPost<any>('/api/bookmark/queryTagList', { filters: {} });
+      const data = await extensionRequest('/api/bookmark/queryTagList', {
+        body: { filters: {} }, requireAuth: true, expectedUserId: owner, signal: requests.signal,
+      });
+      if (requests.signal.aborted || props.ownerId !== owner) return;
       tagOptions.value = (Array.isArray(data) ? data : []).map((tag: any) => ({
         label: String(tag.name || ''),
         value: String(tag.id || ''),
@@ -331,7 +323,8 @@
   }
 
   async function generateWithAi() {
-    if (!props.authenticated) return emit('auth-required');
+    const owner = props.ownerId;
+    if (!owner) return emit('auth-required');
     const url = normalizeUrl(draft.url);
     if (!url) {
       errorMessage.value = t('browserExtension.bookmark.invalidUrl');
@@ -367,21 +360,26 @@
               text: String(capturedPage.text || '').slice(0, 12_000),
             }
           : null;
-      const data = await extensionPost<any>('/api/ai/skills/execute', {
-        protocolVersion: 1,
-        requestId: crypto.randomUUID(),
-        skillId: 'bookmark.parse_url',
-        skillVersion: 1,
-        threadId: null,
-        input: { url, ...(pageContext ? { pageContext } : {}) },
-        scope: { resourceRefs: [] },
-        client: {
-          locale: navigator.language || 'zh-CN',
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Singapore',
-          surface: 'browser_extension.bookmark',
+      const data = await extensionRequest('/api/ai/skills/execute', {
+        requireAuth: true,
+        expectedUserId: owner,
+        signal: requests.signal,
+        body: {
+          protocolVersion: 1,
+          requestId: crypto.randomUUID(),
+          skillId: 'bookmark.parse_url',
+          skillVersion: 1,
+          threadId: null,
+          input: { url, ...(pageContext ? { pageContext } : {}) },
+          scope: { resourceRefs: [] },
+          client: {
+            locale: navigator.language || 'zh-CN',
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Singapore',
+            surface: 'browser_extension.bookmark',
+          },
         },
       });
-      if (!attribution.current()) return;
+      if (requests.signal.aborted || props.ownerId !== owner || !attribution.current()) return;
       const result = validateAiSkillResponse(data);
       if (!['completed', 'preview_ready'].includes(result.status)) {
         throw new Error(t('browserExtension.bookmark.aiFailed'));
@@ -423,7 +421,8 @@
   }
 
   async function save(mode: 'formal' | 'inbox') {
-    if (!props.authenticated) return emit('auth-required');
+    const owner = props.ownerId;
+    if (!owner) return emit('auth-required');
     if (mode === 'formal' && draft.selectedTagIds.length + draft.selectedNewTags.length > 4) {
       errorMessage.value = t('browserExtension.bookmark.tooManyTags');
       return;
@@ -443,6 +442,7 @@
         }
       })();
     savingMode.value = mode;
+    emit('busy', true);
     errorMessage.value = '';
     const payload = buildBookmarkCapturePayload({
       mode,
@@ -468,15 +468,15 @@
         payload,
       });
       draft.operations = { ...(draft.operations || {}), [mode]: operation };
-      // 在发出可能已经提交但丢失响应的请求前，先持久化“载荷指纹 + 幂等键”。
-      await draftPersistence.save(bookmarkDraftSnapshot());
-      const result = await extensionPost<any>('/api/bookmark/addBookmark', {
-        ...payload,
-        idempotencyKey: operation.key,
+      const result = await extensionRequest('/api/bookmark/addBookmark', {
+        body: { ...payload, idempotencyKey: operation.key },
+        requireAuth: true,
+        expectedUserId: owner,
+        signal: requests.signal,
       });
+      if (requests.signal.aborted || props.ownerId !== owner) return;
       if (!result.duplicate) recordSaved();
       props.aiAdoption.reset();
-      await draftPersistence.discard();
       emit('success', {
         type: 'bookmark',
         resourceId: String(result.id || ''),
@@ -487,7 +487,6 @@
       if (isExtensionAuthError(error)) emit('auth-required');
       else if (error instanceof ExtensionApiError && error.code === 'DUPLICATE_URL' && error.data?.duplicate) {
         props.aiAdoption.reset();
-        await draftPersistence.discard();
         emit('success', {
           type: 'bookmark',
           resourceId: String(error.data.duplicate.id || ''),
@@ -497,6 +496,7 @@
       } else errorMessage.value = error?.message || t('browserExtension.bookmark.saveFailed');
     } finally {
       savingMode.value = '';
+      if (!requests.signal.aborted) emit('busy', false);
     }
   }
 
@@ -521,7 +521,7 @@
     };
   }
 
-  watch(draft, () => void draftPersistence.save(bookmarkDraftSnapshot()), { deep: true });
+  watch(draft, () => emit('draft', bookmarkDraftSnapshot()), { deep: true, flush: 'sync' });
   watch(
     () => draft.url,
     () => {
@@ -531,7 +531,7 @@
     { flush: 'sync' },
   );
   watch(
-    () => props.authenticated,
+    () => props.ownerId,
     (value) => {
       if (value && draft.mode === 'formal') void loadTags();
     },
@@ -539,23 +539,19 @@
 
   onMounted(async () => {
     void refreshPageCaptureTarget();
-    const stored = await getBookmarkDraft();
-    if (stored && belongsToExtensionDraftSession(stored.sessionId, props.draftSessionId) && isUntouchedDraft()) {
-      Object.assign(draft, stored);
-    } else if (stored) {
-      await clearBookmarkDraft();
-    }
     try {
       const page = await captureTriggeredPage();
+      if (requests.signal.aborted) return;
       if (!draft.url) draft.url = page.url;
       if (!draft.name) draft.name = page.title;
       if (!draft.description && page.selection) draft.description = page.selection;
     } catch {
       captureWarning.value = t('browserExtension.bookmark.captureFailed');
     } finally {
-      props.aiAdoption.setUrl(normalizeUrl(draft.url) || draft.url);
+      if (!requests.signal.aborted) props.aiAdoption.setUrl(normalizeUrl(draft.url) || draft.url);
       capturing.value = false;
     }
-    if (props.authenticated && draft.mode === 'formal') void loadTags();
+    if (authenticated.value && draft.mode === 'formal' && !requests.signal.aborted) void loadTags();
   });
+  onBeforeUnmount(() => requests.abort());
 </script>

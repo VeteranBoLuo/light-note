@@ -20,6 +20,7 @@
 <script setup lang="ts">
   import { ref } from 'vue';
   import { useRouter, onBeforeRouteLeave } from 'vue-router';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { useI18n } from 'vue-i18n';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -43,7 +44,7 @@
     if (resolveLeave) {
       resolveLeave(true);
       resolveLeave = null;
-    } else router.back();
+    } else returnToPreviousPage(router, '/personCenter');
   }
   onBeforeRouteLeave(() => {
     if (leaving) return true;

@@ -32,6 +32,41 @@ const FarmArt = (() => {
     // Use the resting half of the existing two-pose illustration sheet.
     return key === 'frog' ? `<svg viewBox="180 300 600 470" aria-hidden="true"><image href="knowledge-garden-v19/${file}" width="1774" height="887" /></svg>` : img(`knowledge-garden-v19/${file}`, 'wildlife-illustration');
   }
+  // 种子袋与第六帧收获图分别记录原图尺寸和 alpha > 18 的可见边界。
+  const INVENTORY_BOUNDS = {
+    radish: [[384,341,66,37,317,303], [512,512,48,71,464,440]],
+    tomato: [[384,341,66,37,318,304], [512,512,118,76,394,435]],
+    carrot: [[384,341,66,37,318,304], [512,512,48,71,464,441]],
+    corn: [[384,342,66,36,319,307], [512,512,60,51,450,461]],
+    strawberry: [[384,342,66,37,319,307], [512,512,65,127,447,385]],
+    lavender: [[384,342,65,36,319,306], [512,512,56,83,455,430]],
+    pumpkin: [[384,342,66,37,318,306], [512,512,92,126,420,386]],
+    lettuce: [[512,512,44,41,467,471], [512,512,41,82,471,429]],
+    eggplant: [[512,512,57,41,455,471], [512,512,41,94,471,418]],
+    sunflower: [[512,512,48,41,463,471], [512,512,41,70,471,441]],
+    pepper: [[512,512,54,41,457,471], [512,512,41,76,471,435]],
+    blueberry: [[512,512,41,49,471,463], [512,512,41,129,471,382]],
+    pea: [[512,512,70,29,441,483], [512,512,56,92,456,420]],
+    potato: [[512,512,68,30,443,483], [512,512,56,92,456,420]],
+    cucumber: [[512,512,79,29,432,483], [512,512,56,64,456,448]],
+    rosemary: [[512,512,74,29,437,483], [512,512,72,56,439,456]],
+    watermelon: [[512,512,70,29,441,483], [512,512,56,102,456,409]],
+    grape: [[512,512,74,29,437,483], [512,512,56,73,456,439]],
+    tea: [[512,512,74,29,438,483], [512,512,56,103,456,409]],
+    rainbowcorn: [[384,341,64,34,321,306], [512,512,73,58,439,454]],
+    starpumpkin: [[384,341,63,34,322,307], [512,512,148,108,456,394]],
+    moonorchid: [[384,341,63,34,321,306], [512,512,68,57,445,455]],
+  };
+  function inventoryArt(key, isSeed) {
+    const sprite = isSeed ? packet(key) : icon(key);
+    const bounds = INVENTORY_BOUNDS[key]?.[isSeed ? 0 : 1];
+    if (!bounds) return sprite;
+    const [width, height, left, top, right, bottom] = bounds;
+    const scale = 94 / Math.max(right - left, bottom - top);
+    const x = 50 - (left + right) * scale / 2;
+    const y = 50 - (top + bottom) * scale / 2;
+    return `<span class="bag-art-sprite" style="--bag-art-width:${(width * scale).toFixed(3)}%;--bag-art-height:${(height * scale).toFixed(3)}%;--bag-art-left:${x.toFixed(3)}%;--bag-art-top:${y.toFixed(3)}%">${sprite}</span>`;
+  }
   const fryBag = () => img(`${BASE}fish-fry-bag.webp`, "farm-fry");
   // Semantic, multicolor game atlas. Each crop is measured in the native 1774×887 image.
   const UI_CROPS = {
@@ -124,7 +159,7 @@ const FarmArt = (() => {
     "shop-tab": "dock-r3/shop", atlas: "dock-r3/atlas",
   };
   const SEMANTIC_ACTION = {
-    close:"back","purchase-cancel":"back","facility-shop":"pouch","facility-garden":"back","facility-focus":"back","hive-back":"back",
+    close:"back","purchase-cancel":"back","facility-shop":"pouch","facility-focus":"back","hive-back":"back",
     "facility-detail":"house","facility-open":"house","facility-build":"build","facility-build-confirm":"build","purifier-upgrade":"build","upgrade-confirm":"build",
     "purifier-focus":"water","purifier-collect":"water","claim-all-daily-water":"water","craft-start":"bait","craft-collect":"crate","manual-open":"bait","manual-craft":"bait","workshop-back":"back","workshop-resume":"back",
     "hive-refill":"pollen","hive-pollinate":"pollen","hive-refill-confirm":"pollen","purchase-confirm":"pouch","sale-confirm":"basket","sell-confirm":"basket",sell:"basket","shop-sell-crop":"basket","shop-buyback":"receipt",
@@ -148,9 +183,9 @@ const FarmArt = (() => {
   function deferCatalogImages(markup) {
     return markup.replace(/<(img|image)\b[^>]*>/g, tag => tag.replace(/\s(src|href)="([^"]+)"/g, ' data-catalog-$1="$2"'));
   }
-  function mountCatalogImages(root) {
+  function mountCatalogImages(root, cardSelector = '.atlas-card') {
     const cleanups = [];
-    const cards = [...root.querySelectorAll('.atlas-card')];
+    const cards = root.querySelectorAll(cardSelector);
     const load = card => {
       const images = [...card.querySelectorAll('[data-catalog-src],[data-catalog-href]')];
       let remaining = images.length, failed = false;
@@ -187,6 +222,6 @@ const FarmArt = (() => {
     });
     return () => { observer?.disconnect(); cleanups.forEach(cleanup => cleanup()); };
   }
-  return { BASE, html, ui, UI_CROPS, WILDLIFE_IMAGES, wildlife, sceneDetails, cropSrc, spriteStage, packet, giftPack, icon, fryBag, cropCard, cropPreview, cropPlacement, fertilizerSrc, fertilizer, decorateActions, deferCatalogImages, mountCatalogImages };
+  return { BASE, html, ui, UI_CROPS, WILDLIFE_IMAGES, wildlife, sceneDetails, cropSrc, spriteStage, packet, giftPack, icon, inventoryArt, fryBag, cropCard, cropPreview, cropPlacement, fertilizerSrc, fertilizer, decorateActions, deferCatalogImages, mountCatalogImages };
 })();
 if (typeof module !== "undefined") module.exports = FarmArt;

@@ -1,0 +1,354 @@
+import { randomUUID } from 'node:crypto';
+import pool from '../../db/index.js';
+import { normalizeNoteType } from '@lightnote/shared';
+import { queryBookmarks, queryFiles, queryNotes, queryTodos } from '../services/resourceSearchService.js';
+import { applyOwnedNoteContentChange, createNote } from '../services/noteService.js';
+import { createBookmark } from '../services/bookmarkService.js';
+import { editOwnedBookmark, readOwnedBookmark } from '../services/bookmarkEditService.js';
+import { deleteTodo, listAgentTodoTrash, restoreTodo, setTodoStatus, updateTodo } from '../services/todoService.js';
+import { createSingleTodoPlan } from '../services/todoSingleTaskService.js';
+import { runResourceDeleteSideEffects, softDeleteResources } from '../services/resourceDeleteService.js';
+import { resolveOwnedCloudFolderScope } from '../services/cloudFolderTreeService.js';
+import { readTrashPage, TrashListInputError } from '../services/trashListService.js';
+import { restoreTrashResources } from '../services/trashService.js';
+import { invalidatePersonalKnowledgeCache } from '../personalKnowledgeSearch.js';
+import { uploadOrigin } from '../uploadOrigin.js';
+import { assertTodoPlanFeatureEnabled } from '../todoPlanFeature.js';
+import { AgentAccessError } from './grants.js';
+
+const NOTE_READ_LENGTH = 50_000;
+export const CLOUD_ID_PATTERN = /^[1-9]\d{0,14}$/u;
+export const AGENT_TRASH_RESOURCE_TYPES = Object.freeze(['bookmark', 'note', 'file']);
+
+export function lightNoteUrl(pathname, query = {}) {
+  const url = new URL(pathname, uploadOrigin());
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+export function unavailable() {
+  return new AgentAccessError('RESOURCE_NOT_FOUND', 404, '资源不存在或无法访问。');
+}
+
+export async function inTransaction(work) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export const cloudUrl = (id) => lightNoteUrl('/cloudSpace', { fileId: id });
+export const folderUrl = (id) => lightNoteUrl('/cloudSpace', { folderId: id });
+export const noteUrl = (id) => lightNoteUrl('/noteLibrary/' + encodeURIComponent(id));
+export const todoUrl = (id) => lightNoteUrl('/inbox', { tab: 'todo', todoId: id });
+
+const searchReaders = {
+  todo: queryTodos,
+  note: queryNotes,
+  file: queryFiles,
+  bookmark: queryBookmarks,
+};
+
+export function searchResources(type) {
+  return async ({ keyword = '', limit = 10, offset = 0, folderId }, { userId }) => {
+    if (type === 'file' && folderId != null) await resolveOwnedCloudFolderScope({ userId, folderId });
+    const { items } = await searchReaders[type](
+      userId,
+      {
+        keyword,
+        offset,
+        pageSize: limit + 1,
+        sort: keyword ? 'relevance' : 'latest',
+        tagNames: [],
+        folderId,
+      },
+      'zh-CN',
+      true,
+      false,
+    );
+    return {
+      items: items.slice(0, limit).map((item) => ({
+        id: item.id,
+        title: item.title,
+        description: item.description,
+        url: item.url || (type === 'file' ? cloudUrl(item.id) : lightNoteUrl(item.route)),
+      })),
+      nextOffset: items.length > limit ? offset + limit : null,
+    };
+  };
+}
+
+async function readTodo(userId, id) {
+  const [[row]] = await pool.query(
+    `SELECT id,title,description,status,priority,due_at,checklist,series_id,
+      (SELECT DATE_FORMAT(MIN(j.scheduled_at_utc), '%Y-%m-%dT%H:%i:%sZ') FROM todo_reminder_jobs j
+       WHERE j.todo_id=t.id AND j.user_id=t.user_id AND j.status='pending') AS nextReminderAt
+     FROM todo_items t WHERE id=? AND user_id=? AND del_flag=0`,
+    [id, userId],
+  );
+  if (!row) throw unavailable();
+  return row;
+}
+
+function describeTodo(row) {
+  let entries = row.checklist;
+  if (typeof entries === 'string') {
+    try { entries = JSON.parse(entries); } catch { entries = []; }
+  }
+  return {
+    id: String(row.id),
+    title: row.title,
+    description: row.description || '',
+    status: row.status === 'completed' ? 'completed' : 'pending',
+    priority: Number(row.priority ?? 1),
+    dueAt: row.due_at == null ? null : new Date(row.due_at).toISOString(),
+    url: todoUrl(row.id),
+    seriesId: row.series_id == null ? null : String(row.series_id),
+    nextReminderAt: row.nextReminderAt ?? null,
+    checklist: Array.isArray(entries) ? entries.map((item) => ({
+      id: String(item?.id || ''), text: String(item?.text || ''), done: Boolean(item?.done),
+    })) : [],
+  };
+}
+
+export async function getTodo({ id }, { userId }) {
+  return describeTodo(await readTodo(userId, id));
+}
+
+export async function newTodo({ requestId, ...values }, { userId }) {
+  if (values.remindAt) assertTodoPlanFeatureEnabled('singleSchedule');
+  const result = await inTransaction((connection) =>
+    createSingleTodoPlan(connection, userId, values, { idempotencyKey: 'mcp:' + requestId }),
+  );
+  return getTodo({ id: result.id }, { userId });
+}
+
+export async function editTodo({ id, ...patch }, { userId }) {
+  await inTransaction((connection) => updateTodo(connection, userId, id, patch, { allowV2ContentPatch: true }));
+  return getTodo({ id }, { userId });
+}
+
+export async function changeTodoStatus({ id, status }, { userId }) {
+  await inTransaction((connection) => setTodoStatus(connection, userId, id, status));
+  return getTodo({ id }, { userId });
+}
+
+export async function trashTodo({ id }, { userId }) {
+  const trashId = randomUUID();
+  const affected = await inTransaction((connection) =>
+    deleteTodo(connection, userId, id, { mcpTrashId: trashId, invalidateSearch: false }),
+  );
+  if (!affected) throw unavailable();
+  await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+  return { id, trashed: true, trashId };
+}
+
+export async function searchTrashedTodos(input, { userId }) {
+  const { items, nextOffset } = await listAgentTodoTrash(pool, userId, { ...input, includeWebsite: true });
+  return {
+    items: items.map(({ deletedAt, dueAt, ...item }) => ({
+      ...item,
+      deletedAt: new Date(deletedAt).toISOString(),
+      dueAt: dueAt == null ? null : new Date(dueAt).toISOString(),
+    })),
+    nextOffset,
+  };
+}
+
+export async function restoreTrashedTodo({ id, trashId }, { userId }) {
+  if (!trashId) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '缺少本次回收标识。');
+  const affected = await inTransaction((connection) =>
+    restoreTodo(connection, userId, id, { trashId, invalidateSearch: false }),
+  );
+  if (!affected) throw new AgentAccessError('TRASH_ITEM_NOT_FOUND', 404, '回收站中找不到这条待办。');
+  await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+  return { id, restored: true, url: todoUrl(id) };
+}
+
+async function readNote(userId, id) {
+  const [[row]] = await pool.query(
+    'SELECT id, title, type, content, revision FROM note WHERE id = ? AND create_by = ? AND del_flag = 0',
+    [id, userId],
+  );
+  if (!row) throw unavailable();
+  return row;
+}
+
+function describeNote(row, contentOffset) {
+  const type = normalizeNoteType(row.type);
+  const text = type === 'markdown' || type === 'html' ? row.content || '' : '';
+  return {
+    id: String(row.id),
+    title: row.title || '',
+    type,
+    revision: Math.max(1, Number(row.revision || 1)),
+    content: text.slice(contentOffset, contentOffset + NOTE_READ_LENGTH),
+    nextContentOffset: text.length > contentOffset + NOTE_READ_LENGTH ? contentOffset + NOTE_READ_LENGTH : null,
+    url: noteUrl(row.id),
+  };
+}
+
+export async function getNote({ id, contentOffset = 0 }, { userId }) {
+  return describeNote(await readNote(userId, id), contentOffset);
+}
+
+export async function newNote({ title, markdown = '', requestId, parentId }, { userId, role }) {
+  const note = await createNote({
+    userId,
+    userRole: role,
+    note: { title, type: 'markdown', content: markdown, ...(parentId ? { parentId } : {}) },
+    idempotencyKey: userId + (parentId ? ':mcp:child:' : ':mcp:') + requestId,
+  });
+  return getNote({ id: note.id }, { userId });
+}
+
+export async function editNote({ id, revision, title, content }, { userId }) {
+  const note = await readNote(userId, id);
+  return saveNoteChange({ id, revision, title, content, userId, note });
+}
+
+export async function appendNote({ id, revision, markdown }, { userId }) {
+  const note = await readNote(userId, id);
+  if (normalizeNoteType(note.type) !== 'markdown') {
+    throw new AgentAccessError('INVALID_NOTE_TYPE', 400, '仅支持追加 Markdown 笔记。');
+  }
+  const content = note.content ? note.content + '\n\n' + markdown : markdown;
+  return saveNoteChange({ id, revision, content, userId, note });
+}
+
+async function saveNoteChange({ id, revision, title, content, userId, note }) {
+  await inTransaction((connection) =>
+    applyOwnedNoteContentChange(connection, {
+      userId,
+      noteId: id,
+      before: note,
+      after: { type: note.type, content: content ?? note.content },
+      title,
+      expectedRevision: revision,
+      snapshotReason: 'mcp_edit',
+    }),
+  );
+  await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+  return getNote({ id }, { userId });
+}
+
+export function trashResource(type) {
+  return async ({ id }, { userId }) => {
+    let result;
+    try {
+      result = await inTransaction((connection) => softDeleteResources(connection, { userId, items: [{ type, id }] }));
+    } catch (error) {
+      if (type === 'note' && error.code === 'NOTE_HAS_CHILDREN') {
+        return { id, trashed: false, confirmationUrl: noteUrl(id) };
+      }
+      throw error;
+    }
+    if (!result.affectedItemCount) throw unavailable();
+    await runResourceDeleteSideEffects(result.sideEffects);
+    return { id, trashed: true };
+  };
+}
+
+export async function searchTrash({ resourceType, keyword, cursor, limit = 10 }, { userId }) {
+  try {
+    // Read the domain list directly so this tool does not trigger the website's expiry cleanup.
+    const { items, nextCursor } = await readTrashPage(
+      pool,
+      userId,
+      { resourceType, keyword, cursor, pageSize: limit },
+      { includeTotals: false },
+    );
+    return {
+      items: items.map((item) => {
+        const deletedAt = item.deleted_at == null ? NaN : new Date(item.deleted_at).getTime();
+        return {
+          id: String(item.id),
+          name: item.name ?? '',
+          resourceType: item.resourceType,
+          deletedAt: Number.isFinite(deletedAt) ? new Date(deletedAt).toISOString() : null,
+          batchCount: Number(item.batch_count),
+        };
+      }),
+      nextCursor,
+    };
+  } catch (error) {
+    if (error instanceof TrashListInputError) {
+      throw new AgentAccessError('INVALID_ARGUMENTS', 400, '回收站搜索或分页参数无效。');
+    }
+    throw error;
+  }
+}
+
+export async function restoreTrashItem({ id, resourceType }, { userId }) {
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (
+    !targetId ||
+    !AGENT_TRASH_RESOURCE_TYPES.includes(resourceType) ||
+    (resourceType === 'file' && !CLOUD_ID_PATTERN.test(targetId))
+  ) {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请指定一条有效的回收站条目。');
+  }
+  const [restored] = await restoreTrashResources({ userId, filters: { resourceType, id: targetId } });
+  if (!restored) throw new AgentAccessError('TRASH_ITEM_NOT_FOUND', 404, '回收站中找不到这条资料。');
+  return { id: targetId, resourceType, restoredCount: restored.count, rerootedCount: restored.rerootedCount ?? 0 };
+}
+
+export async function getBookmark({ id }, { userId }) {
+  const row = await readOwnedBookmark(userId, id);
+  if (!row) throw unavailable();
+  const [tags] = await pool.query(
+    `SELECT t.id, t.name FROM resource_tag_relations r
+      INNER JOIN tag t ON t.id = r.tag_id AND t.user_id = r.user_id AND t.del_flag = 0
+      WHERE r.resource_id = ? AND r.resource_type = 'bookmark' AND r.user_id = ?
+      ORDER BY t.name, t.id`,
+    [id, userId],
+  );
+  return {
+    id: String(row.id),
+    name: row.name,
+    url: row.url,
+    description: row.description || '',
+    tags: tags.map((tag) => ({ id: String(tag.id), name: tag.name })),
+  };
+}
+
+async function resolveBookmarkTags(userId, tagIds, tagNames) {
+  if (tagNames === undefined) return tagIds;
+  if (tagIds !== undefined) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请选择一种标签标识。');
+  const ids = new Set();
+  for (const name of new Set(tagNames)) {
+    const [[row]] = await pool.query(
+      'SELECT id FROM tag WHERE user_id = ? AND name = ? AND del_flag = 0 ORDER BY id LIMIT 1',
+      [userId, name],
+    );
+    if (!row) throw new AgentAccessError('INVALID_TAGS', 400, '包含无效标签。');
+    ids.add(String(row.id));
+  }
+  return [...ids];
+}
+
+export async function newBookmark({ requestId, tagIds, tagNames, ...bookmark }, { userId, role }) {
+  const result = await createBookmark({
+    userId,
+    userRole: role,
+    bookmark,
+    tagIds: await resolveBookmarkTags(userId, tagIds, tagNames),
+    saveSnapshot: false,
+    idempotencyKey: userId + ':mcp:' + requestId,
+  });
+  return getBookmark({ id: result.id }, { userId });
+}
+
+export async function editBookmark({ id, tagIds, tagNames, ...patch }, { userId }) {
+  const relatedTags = await resolveBookmarkTags(userId, tagIds, tagNames);
+  await editOwnedBookmark({ userId, id, input: { ...patch, relatedTags }, requireOwnedTags: true });
+  return getBookmark({ id }, { userId });
+}

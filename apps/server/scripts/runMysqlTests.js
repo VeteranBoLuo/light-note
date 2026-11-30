@@ -6,6 +6,7 @@ import mysql from 'mysql2/promise';
 
 // These suites create and remove their own random schemas. Never load application .env.
 const suites = {
+  'util/agentIntegration/grants.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiLevelGifts.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/updateLogProductVersion.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/cloudMultipartUpload.mysql.test.js': 'Q01_TEST_MYSQL_SOCKET',
@@ -54,12 +55,14 @@ const suites = {
   'util/personalKnowledgeSearch.read.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/todoWorkspaceService.test.js': 'TODO_WORKSPACE_TEST_SOCKET',
   'util/services/todoReminderPause.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/services/todoTrash.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/searchSeekPagination.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/searchRelevancePagination.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/loginPasswordState.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/userIpLocationService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/collectionForms/service.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/cloudFileRestore.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/services/trashListService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/initialTodoPlanUpgrade.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/dataExport/service.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/communityFeed/feed.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

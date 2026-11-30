@@ -32,6 +32,7 @@
   import icon from '@/config/icon';
   import { bookmarkStore } from '@/store';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
 
   const { t } = useI18n();
   const route = useRoute();
@@ -42,8 +43,7 @@
   const initialTab = computed(() => (route.query.tab === 'history' ? 'history' : 'form'));
 
   function goBack() {
-    if (window.history.length > 1) router.back();
-    else router.push(bookmark.isMobile ? '/personCenter' : '/home');
+    returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
   }
   function handleReplyViewed() {
     if (!route.query.markViewed) return;

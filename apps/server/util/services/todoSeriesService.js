@@ -915,7 +915,7 @@ export async function generateAfterCompletionNext(connection, userId, current, c
               start_at = ?, due_at = ?, completed_at = NULL, plan_version = 2, series_version = ?,
               occurrence_date = ?, instance_timezone = ?, is_exception = 0, instance_state = 'normal',
               generated_by_todo_id = ?, recurrence_rule = NULL, recurrence_instance_at = ?,
-              del_flag = 0, deleted_at = NULL, update_time = NOW()
+              del_flag = 0, deleted_at = NULL, mcp_trash_id = NULL, web_trash_id = NULL, update_time = NOW()
         WHERE id = ? AND user_id = ? AND del_flag = 1`,
       [
         content.title,
@@ -1485,9 +1485,10 @@ export async function deleteTodoPlan(connection, userId, input = {}) {
   if (scope === 'current' || !current.series_id) queueNotificationSourceChange(connection, { kind: 'todo', ids: [todoId], userIds: [userId] });
   else queueNotificationChange(connection, [userId]);
   if (scope === 'current' || !current.series_id) {
-    await connection.query('UPDATE todo_items SET del_flag = 1, deleted_at = NOW(), update_time = NOW() WHERE id = ?', [
-      todoId,
-    ]);
+    await connection.query(
+      'UPDATE todo_items SET del_flag = 1, deleted_at = NOW(), web_trash_id = ?, update_time = NOW() WHERE id = ?',
+      [crypto.randomUUID(), todoId],
+    );
     const [jobs] = await connection.query(
       `UPDATE todo_reminder_jobs SET status = 'cancelled', cancel_reason = 'instance_deleted'
         WHERE todo_id = ? AND user_id = ? AND status IN ('pending','paused')`,

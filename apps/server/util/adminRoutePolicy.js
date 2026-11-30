@@ -112,6 +112,8 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'file', [
   ['GET', '/file/image/:id'],
   ['GET', '/file/preferences'],
   ['POST', '/file/preferences'],
+  ['POST', '/file/text-edit/open'],
+  ['POST', '/file/text-edit/overwrite'],
 ]);
 
 declare(ADMIN_POLICIES.BACKGROUND_WRITE, 'note', [['POST', '/image-previews/retry']]);

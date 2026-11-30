@@ -1,0 +1,318 @@
+import { Router } from 'express';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { z } from 'zod';
+import { resultData } from '../util/agent/data.js';
+import { stableAgentErrorCode } from '../util/agent/logSafety.js';
+import { ensureRootRole } from '../util/rootRole.js';
+import { uploadOrigin } from '../util/uploadOrigin.js';
+import {
+  AgentAccessError,
+  getPendingAgentGrant,
+  issueAgentGrant,
+  listAgentGrants,
+  recordAgentUse,
+  redeemAgentGrant,
+  requireAgentGrant,
+  revokeAgentGrant,
+} from '../util/agentIntegration/grants.js';
+import {
+  AGENT_ERRORS,
+  AGENT_TOOL_NAMES,
+  AGENT_TOOLS,
+  agentCatalog,
+  toolContract,
+} from '../util/agentIntegration/tools.js';
+import { connectionGuide, connectionInstruction } from '../util/agentIntegration/connectionGuide.js';
+import { serveCloudFile } from '../util/agentIntegration/cloud.js';
+import { stageNoteImportUpload } from '../util/noteImport/stageUpload.js';
+import {
+  agentToolEventBus,
+  isLegacyToolStream,
+  serveLegacyToolStream,
+  signalAgentGrantChange,
+  withAgentToolStream,
+} from '../util/agentIntegration/toolListEvents.js';
+
+const router = Router();
+const grantId = z.uuid();
+const grantLanguage = z.enum(['zh', 'en']).optional();
+const grantInput = z.strictObject({
+  durationMinutes: z.number().int().optional(),
+  expiresAt: z.string().nullable().optional(),
+  replacePendingId: grantId.optional(),
+  language: grantLanguage,
+});
+const codeInput = z.strictObject({ code: z.string().max(60) });
+const instructionInput = codeInput.extend({ language: grantLanguage });
+const protocolOperations = new Set([
+  'initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call', 'subscriptions/listen',
+]);
+const fileContent = /^\/files\/([1-9]\d{0,14})\/content\/?$/iu;
+const noteImportUpload = /^\/note-imports\/[^/]+\/upload\/?$/iu;
+const openWorldTools = new Set(['archive_bookmark', 'recheck_bookmark_link', 'start_quoted_workshop_job']);
+
+function fail(res, error) {
+  if (res.headersSent) return res.destroy();
+  if (error instanceof AgentAccessError) {
+    return res.status(error.status).json(resultData({ code: error.code }, error.status, error.message));
+  }
+  console.error('[lightnote-mcp] request code=%s', stableAgentErrorCode(error));
+  return res.status(500).json(resultData({ code: 'AGENT_UNAVAILABLE' }, 500, '智能体接入暂时不可用，请稍后重试。'));
+}
+
+function validate(schema, input) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new AgentAccessError('INVALID_ARGUMENTS', 400, AGENT_ERRORS.INVALID_ARGUMENTS);
+  return parsed.data;
+}
+
+function trustedOrigin(req) {
+  return req.get('Origin') === undefined || req.get('Origin') === uploadOrigin();
+}
+
+function websiteAccess(req) {
+  if (
+    !req.user?.isAuthenticated ||
+    !req.user.sessionId ||
+    req.user.isDeletedOrDisabled ||
+    req.adminContext ||
+    req.user.role === 'visitor' ||
+    req.agentAuthorization
+  ) {
+    throw new AgentAccessError('WEBSITE_SESSION_REQUIRED', 403, '请通过轻笺网站登录后操作。');
+  }
+  if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
+}
+
+function safeEndpoint(operation) {
+  return async (req, res) => {
+    try {
+      return await operation(req, res);
+    } catch (error) {
+      return fail(res, error);
+    }
+  };
+}
+
+export async function authenticateAgentRequest(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  const isMcp = /^\/mcp\/?$/iu.test(req.path);
+  const upload = noteImportUpload.test(req.path);
+  if (!isMcp && !upload && !fileContent.test(req.path)) return next();
+  try {
+    if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
+    const identity = await requireAgentGrant(req.get('Authorization'));
+    const grant = { ...identity, tools: AGENT_TOOL_NAMES };
+    const requiredTool = upload ? 'prepare_note_import' : 'get_cloud_file';
+    if (!isMcp && !Object.hasOwn(AGENT_TOOLS, requiredTool)) {
+      throw new AgentAccessError('AGENT_SCOPE_REQUIRED', 403, '此授权未开放对应的文件传输操作。');
+    }
+    req.agentAuthorization = grant;
+    req.agentOperation = {};
+    req.auth = {
+      token: 'lightnote-grant',
+      clientId: grant.id,
+      scopes: grant.tools,
+      extra: { grant, audit: req.agentOperation },
+    };
+    req.user = { id: grant.userId, alias: grant.name, role: grant.role, isAuthenticated: true };
+    return next();
+  } catch (error) {
+    if (error.status === 401) res.set('WWW-Authenticate', 'Bearer realm="LightNote"');
+    return fail(res, error);
+  }
+}
+
+const domainErrorAliases = {
+  BOOKMARK_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  TODO_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  FILE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  FOLDER_NAME_CONFLICT: 'FOLDER_NAME_EXISTS',
+  FOLDER_CYCLE: 'FOLDER_MOVE_CYCLE',
+  UPLOAD_OBJECT_RETIRED: 'UPLOAD_NOT_READY',
+  UPLOAD_RECEIPT_EXPIRED: 'UPLOAD_RECEIPT_EXPIRED',
+  CLOUD_TEXT_EDIT_QUOTA: 'STORAGE_QUOTA_EXCEEDED',
+  CLOUD_TEXT_EDIT_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  TODO_TAG_INVALID: 'INVALID_TAGS',
+  INBOX_RESOURCE_FORBIDDEN: 'RESOURCE_NOT_FOUND',
+};
+
+function publicToolError(error, tool) {
+  const code = error.code || String(error.message || '').split(':', 1)[0];
+  const mapped = error.message === '包含无效标签' ? 'INVALID_TAGS' : domainErrorAliases[code] || code;
+  if (tool.errors.includes(mapped) || mapped === 'INVALID_ARGUMENTS') return mapped;
+  if (error.status === 404) return tool.name === 'complete_cloud_upload' ? 'UPLOAD_NOT_READY' : 'RESOURCE_NOT_FOUND';
+  if (error.status === 400) return 'INVALID_ARGUMENTS';
+  if (tool.name === 'complete_cloud_upload' && error.obsStatus === 404) return 'UPLOAD_NOT_READY';
+  console.error('[lightnote-mcp] tool=%s code=%s', tool.name, stableAgentErrorCode(error));
+  return 'TOOL_UNAVAILABLE';
+}
+
+function makeMcpServer({ authInfo }) {
+  const { grant, audit } = authInfo.extra;
+  const server = new McpServer(
+    { name: 'lightnote', title: '轻笺 LightNote', version: '1.0.0' },
+    { instructions: 'When the user asks for their data in 轻笺 (LightNote), use this server’s advertised tools. The catalog can change. Refresh tools/list using this same authorization when notified or when a cached tool is missing or unavailable.' },
+  );
+  for (const tool of Object.values(AGENT_TOOLS)) {
+    const { name } = tool;
+    server.registerTool(
+      name,
+      {
+        description: tool.description,
+        title: tool.title,
+        inputSchema: tool.input,
+        outputSchema: tool.output,
+        annotations: {
+          readOnlyHint: tool.action === 'read',
+          destructiveHint: tool.action === 'delete',
+          openWorldHint: openWorldTools.has(name),
+        },
+      },
+      async (input) => {
+        const emptyPatch =
+          ['update_note', 'update_bookmark', 'update_todo'].includes(name) &&
+          !Object.keys(input).some((field) => field !== 'id' && field !== 'revision');
+        try {
+          if (emptyPatch) throw new AgentAccessError('INVALID_ARGUMENTS', 400, AGENT_ERRORS.INVALID_ARGUMENTS);
+          const value = tool.output.parse(await tool.run(input, grant));
+          Object.assign(audit, { name, outcome: 'ok' });
+          return { structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] };
+        } catch (error) {
+          const code = publicToolError(error, tool);
+          Object.assign(audit, { name, outcome: code });
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify({ code, message: AGENT_ERRORS[code] }) }],
+          };
+        }
+      },
+    );
+  }
+  return server;
+}
+
+const handleMcp = toNodeHandler(createMcpHandler(makeMcpServer, {
+  legacy: 'stateless',
+  responseMode: 'json',
+  bus: agentToolEventBus,
+}));
+
+router.all(
+  '/mcp',
+  safeEndpoint(async (req, res) => {
+    const legacyStream = isLegacyToolStream(req);
+    const method = legacyStream ? 'subscriptions/listen' : req.body?.method;
+    if (typeof method === 'string' && protocolOperations.has(method))
+      Object.assign(req.agentOperation, { name: method, outcome: 'protocol' });
+    await recordAgentUse(req.agentAuthorization.id);
+    if (legacyStream) return withAgentToolStream(req, res, (subscribe) => serveLegacyToolStream(res, subscribe));
+    if (req.method === 'POST' && method === 'subscriptions/listen')
+      return withAgentToolStream(req, res, () => handleMcp(req, res, req.body));
+    return handleMcp(req, res, req.body);
+  }),
+);
+
+router.get('/guide', (_req, res) => res.json(connectionGuide()));
+router.post(
+  '/redeem',
+  safeEndpoint(async (req, res) => {
+    if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
+    const { code } = validate(codeInput, req.body);
+    const issued = await redeemAgentGrant(code);
+    res.json({ ...issued, tokenType: 'Bearer' });
+  }),
+);
+
+router.get(
+  '/grants',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const page = validate(z.coerce.number().int().min(1).max(10_000), req.query.page ?? '1');
+    res.json(resultData(await listAgentGrants(req.user.id, page)));
+  }),
+);
+router.post(
+  '/grants',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const { language, ...expiry } = validate(grantInput, req.body);
+    const grant = await issueAgentGrant(req.user.id, expiry, AGENT_TOOL_NAMES);
+    const { code, ...record } = grant;
+    res
+      .status(201)
+      .json(
+        resultData({ record, instruction: connectionInstruction(grant, language) }),
+      );
+  }),
+);
+router.post(
+  '/grants/:id/instruction',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const { code, language } = validate(instructionInput, req.body);
+    const grant = await getPendingAgentGrant(req.user.id, validate(grantId, req.params.id), code);
+    res.json(resultData({ instruction: connectionInstruction({ ...grant, code }, language) }));
+  }),
+);
+router.post(
+  '/grants/:id/revoke',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const id = validate(grantId, req.params.id);
+    await revokeAgentGrant(req.user.id, id);
+    signalAgentGrantChange(id);
+    res.json(resultData({ revoked: true }));
+  }),
+);
+router.get(
+  '/catalog',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    res.json(resultData({ items: agentCatalog() }));
+  }),
+);
+router.get(
+  '/catalog/:name/contract',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    if (req.user.role !== 'root') throw new AgentAccessError('ROOT_REQUIRED', 403, '仅 Root 可查看此接口说明。');
+    if (!(await ensureRootRole(req, res))) return;
+    const contract = toolContract(req.params.name);
+    if (!contract) throw new AgentAccessError('TOOL_NOT_FOUND', 404, '工具不存在。');
+    res.json(resultData(contract));
+  }),
+);
+router.get(
+  '/files/:id/content',
+  safeEndpoint(async (req, res) => {
+    if (!req.agentAuthorization) throw new AgentAccessError('AGENT_AUTH_INVALID', 401, '需要轻笺智能体授权。');
+    await recordAgentUse(req.agentAuthorization.id);
+    await serveCloudFile(req, res);
+  }),
+);
+router.post('/note-imports/:id/upload', safeEndpoint(async (req, res) => {
+  if (!req.agentAuthorization) throw new AgentAccessError('AGENT_AUTH_INVALID', 401, '需要轻笺智能体授权。');
+  const id = validate(grantId, req.params.id);
+  await recordAgentUse(req.agentAuthorization.id);
+  try {
+    const { userId, id: authorizationId } = req.agentAuthorization;
+    const result = await stageNoteImportUpload(req, res, userId, id, {
+      singleBatch: true,
+      authorize: async (db) => {
+        const current = await requireAgentGrant(req.get('Authorization'), db);
+        if (current.id !== authorizationId || current.userId !== userId) {
+          throw new AgentAccessError('AGENT_AUTH_INVALID', 401, '轻笺智能体授权已失效。');
+        }
+      },
+    });
+    res.json(resultData(result));
+  } catch (error) {
+    if (error instanceof AgentAccessError) throw error;
+    const code = /^NOTE_IMPORT_[A-Z_]+$/u.test(error.code || '') ? error.code : 'NOTE_IMPORT_UPLOAD_FAILED';
+    throw new AgentAccessError(code, Number(error.status) || 400, '上传失败，请检查任务状态和文件限制。');
+  }
+}));
+
+export default router;

@@ -1,4 +1,5 @@
-export type ExtensionResourceType = 'bookmark' | 'note' | 'file';
+export type ExtensionResourceType = 'bookmark' | 'note' | 'file' | 'todo';
+export type ExtensionEntry = ExtensionResourceType | 'batch';
 
 export interface ExtensionUser {
   id: string;
@@ -47,7 +48,6 @@ export interface ExtensionOperationReceipt {
 }
 
 export interface BookmarkDraft {
-  sessionId?: string;
   mode: 'formal' | 'inbox';
   url: string;
   name: string;

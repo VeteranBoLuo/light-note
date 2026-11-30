@@ -27,7 +27,7 @@
     </div>
     <slot name="feedback" />
 
-    <Teleport v-if="!hideControls" :to="controlsTarget || 'body'" :disabled="!controlsTarget">
+    <Teleport :to="controlsTarget || 'body'" :disabled="!controlsTarget">
       <div class="repair-canvas__controls">
         <div class="repair-canvas__view">
           <div class="repair-canvas__zoom" :aria-label="t('toolbox.imageRepair.zoom')" role="group">
@@ -98,7 +98,6 @@
   const props = defineProps<{
     src?: string;
     controlsTarget?: HTMLElement | null;
-    hideControls?: boolean;
     width: number;
     height: number;
     selections: readonly RepairSelection[];
@@ -704,7 +703,7 @@
       flex: 1;
       block-size: auto;
       min-block-size: 0;
-      border-radius: 0 0 14px 14px;
+      border-radius: 0;
     }
   }
 

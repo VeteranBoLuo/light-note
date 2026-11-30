@@ -241,6 +241,8 @@
   import { recordOperation } from '@/api/commonApi';
   import { useGrowth } from '@/composables/useGrowth.ts';
   import { MOBILE_TODAY_PATH } from '@/config/mobileNavigation';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { inventoryRoute } from '@/utils/inventoryNavigation';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useHistoryScrollMemory } from '@/composables/useHistoryScrollMemory';
   import { frameVariant } from '@/config/growthFrames';
@@ -315,9 +317,7 @@
   });
 
   function goBack() {
-    // Vue Router 的站内历史比浏览器 history.length 更准确，直接打开时回到今日。
-    if (typeof router.options.history.state.back === 'string') router.back();
-    else void router.replace(MOBILE_TODAY_PATH);
+    returnToPreviousPage(router, MOBILE_TODAY_PATH);
   }
   onMounted(() => {
     loadGrowth();
@@ -336,7 +336,7 @@
       handleExitLogin();
       return;
     }
-    router.push({ path: '/settings', query: { section: 'ai', panel: 'usage' } });
+    router.push(inventoryRoute('ai'));
   }
 
   function goPointsDetails() {
@@ -344,7 +344,7 @@
       handleExitLogin();
       return;
     }
-    router.push({ path: '/settings', query: { section: 'points' } });
+    router.push(inventoryRoute('points'));
   }
 
   function formatCompactNumber(value: number | string | null | undefined) {

@@ -7,11 +7,29 @@ import type { InventoryTab } from '@/utils/inventoryNavigation';
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { render: () => null } }));
 
-const mocks = vi.hoisted(() => ({ state: {} as any, detailsMounts: 0, recordOpens: 0 }));
-vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: false, isMobileDevice: false }) }));
+const mocks = vi.hoisted(() => ({ state: {} as any, detailsMounts: 0, aiMounts: 0, recordOpens: 0 }));
+vi.mock('@/store', () => ({
+  bookmarkStore: () => ({ isMobile: false, isMobileDevice: false }),
+  useUserStore: () => ({ id: 'test-user', role: 'user' }),
+}));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert.ts', () => ({ default: { alert: vi.fn() } }));
 vi.mock('@/composables/useGrowth.ts', () => ({ useGrowth: () => mocks.state }));
+vi.mock('@/components/support/EntitlementAcquireModal.vue', () => ({
+  default: { render: () => null },
+}));
+vi.mock('./InventoryAiUsage.vue', async () => {
+  const { h, onMounted } = await import('vue');
+  return {
+    __esModule: true,
+    default: {
+      setup() {
+        onMounted(() => mocks.aiMounts++);
+        return () => h('div', { class: 'usage-test' });
+      },
+    },
+  };
+});
 vi.mock('./InventoryPointsDetails.vue', async () => {
   const { ref, h, onMounted } = await import('vue');
   return {
@@ -34,10 +52,7 @@ vi.mock('./InventoryPointsDetails.vue', async () => {
 });
 vi.mock('./LotteryRecords.vue', () => ({
   default: {
-    setup(_: unknown, { expose }: any) {
-      expose({ open: () => mocks.recordOpens++ });
-      return () => h('div', { class: 'records-test' }, '获得记录');
-    },
+    setup: () => () => h('button', { class: 'records-test', onClick: () => mocks.recordOpens++ }, '获得记录'),
   },
 }));
 import MyInventory from './MyInventory.vue';
@@ -50,6 +65,7 @@ const flush = async () => {
 };
 beforeEach(() => {
   mocks.detailsMounts = 0;
+  mocks.aiMounts = 0;
   mocks.recordOpens = 0;
   mocks.state = {
     inventory: ref({
@@ -110,17 +126,29 @@ describe('背包内容整合与操作边界', () => {
   it('从积分卡进入完整明细，按需挂载并在来回切换后保留筛选', async () => {
     const { host, click, tab } = await mount();
     expect(mocks.detailsMounts).toBe(0);
-    await click('查看明细');
+    await click('积分明细');
     expect(tab.value).toBe('points');
     expect(mocks.detailsMounts).toBe(1);
     const input = host.querySelector('input')!;
     input.value = 'spent';
     input.dispatchEvent(new Event('input'));
-    await click('背包总览', '[role=tab]');
+    await click('总览', '[role=tab]');
     await click('积分明细', '[role=tab]');
     expect(host.querySelector('input')?.value).toBe('spent');
     expect(mocks.detailsMounts).toBe(1);
     expect(host.querySelectorAll('.inv-assets .asset')).toHaveLength(3);
+    expect(host.querySelector<HTMLElement>('.inv-overview')?.style.display).toBe('none');
+  });
+  it('AI 直达只加载用量，回到总览再加载背包和获得记录', async () => {
+    const { host, click } = await mount('ai');
+    await vi.waitFor(() => expect(host.querySelector('.usage-test')).not.toBeNull());
+    expect(mocks.state.loadInventory).not.toHaveBeenCalled();
+    expect(mocks.detailsMounts).toBe(0);
+    expect(host.querySelector('.records-test')).toBeNull();
+    await click('总览', '[role=tab]');
+    expect(mocks.state.loadInventory).toHaveBeenCalledOnce();
+    await click('AI 用量', '[role=tab]');
+    expect(mocks.aiMounts).toBe(1);
   });
   it.each([0, 2])('持有 %i 张补签卡时均可定位到兑换商品', async (qty) => {
     mocks.state.inventory.value.items[0].qty = qty;
@@ -143,16 +171,17 @@ describe('背包内容整合与操作边界', () => {
     expect(router.currentRoute.value.query).toEqual({ section: 'overview' });
     expect(mocks.state.useProtectCard).not.toHaveBeenCalled();
   });
-  it('直达积分页签时延迟挂载获得记录，页头仍能打开同一个记录视图', async () => {
+  it('直达积分页签时延迟挂载获得记录，回总览可打开记录', async () => {
     const { host, click } = await mount('points');
     expect(host.querySelector('.records-test')).toBeNull();
+    await click('总览', '[role=tab]');
     await click('获得记录');
     expect(host.querySelectorAll('.records-test')).toHaveLength(1);
     expect(mocks.recordOpens).toBe(1);
   });
   it('余额加载失败不遮挡积分明细；只读上下文禁用写操作，保留明细入口', async () => {
     const { host, click, router } = await mount('overview', true);
-    for (const label of ['去兑换', '购买', '补签']) {
+    for (const label of ['去兑换', '获取额度', '购买扩容', '补签']) {
       const buttons = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(
         (el) => el.textContent?.trim() === label,
       );
@@ -160,7 +189,7 @@ describe('背包内容整合与操作边界', () => {
       expect(buttons.every((button) => button.disabled)).toBe(true);
     }
     expect(host.querySelectorAll('.inv-item')).toHaveLength(1);
-    await click('查看明细');
+    await click('积分明细');
     expect(router.currentRoute.value.path).toBe('/growth');
     mocks.state.inventory.value = null;
     mocks.state.inventoryError.value = true;

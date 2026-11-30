@@ -232,16 +232,22 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
   filter: grayscale(0.7) drop-shadow(0 4px 4px #2a1e0e59);
 }
 .farm-plot[data-state="ripe"] { cursor: grab; }
-/* 状态贴近苗床前沿：去掉圆形按钮底，沿用农具素材；空地只在悬停/触屏提示。 */
-.plot-badge {
+/* 状态和授粉奖励共用苗床前沿的锚点，倒计时换字时一起排版。 */
+.plot-edge-status {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: calc(2px * var(--d));
+  gap: calc(4px * var(--d));
   translate: -50% -15%;
   scale: calc(1 / var(--stage-s, 1));
   transform-origin: 50% 0;
   white-space: nowrap;
+}
+.plot-edge-status.has-timer { translate: -50% -5%; }
+.plot-badge {
+  display: flex;
+  align-items: center;
+  gap: calc(2px * var(--d));
   color: #fff8df;
   font-size: max(11px, calc(11px * var(--d)));
   font-weight: 700;
@@ -254,10 +260,6 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
 .farm-plot:is(:hover, :focus-visible) .plot-badge.empty, .light-note-mobile-rendering .plot-badge.empty { opacity: 1; }
 /* 生长时间常驻苗床前沿，与成熟/缺水状态共用位置，不遮挡植物。 */
 .plot-timer {
-  position: absolute;
-  translate: -50% -5%;
-  scale: calc(1 / var(--stage-s, 1));
-  transform-origin: 50% 0;
   padding: calc(2px * var(--d)) calc(4px * var(--d));
   border-radius: calc(3px * var(--d));
   background: #482d147a;
@@ -268,6 +270,40 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
   white-space: nowrap;
   line-height: 1.2;
   text-shadow: 0 1px 2px #39240d;
+}
+.plot-pollen {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(2px * var(--d));
+  padding: calc(2px * var(--d)) calc(6px * var(--d)) calc(2px * var(--d)) calc(4px * var(--d));
+  border: calc(1px * var(--d)) solid #b5803a;
+  border-bottom-width: calc(2px * var(--d));
+  border-radius: calc(6px * var(--d));
+  background: linear-gradient(#ffe29c, #f3c76e);
+  box-shadow: inset 0 1px #fff3cd, 0 1px 3px #472a1950;
+  color: #593706;
+  font-size: calc(13px * var(--d));
+  font-weight: 800;
+  line-height: 1;
+}
+.plot-pollen .bee-art {
+  width: calc(18px * var(--d));
+  height: calc(15px * var(--d));
+  object-fit: contain;
+  /* 放大原图的可见区域，保留角标内的占位尺寸。 */
+  scale: 2;
+  transform-origin: 52% 48%;
+}
+.plot-pollen::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  width: calc(3px * var(--d));
+  height: calc(4px * var(--d));
+  background: #875927;
 }
 /* 场景摊位不画矩形光框；小招牌常驻，悬停与键盘聚焦只提亮招牌。 */
 .seed-stall { cursor: pointer; }
@@ -418,44 +454,63 @@ html #app .garden-play .farm-staged .game-dock {
   max-width: none;
   transform: translate(var(--crop-x), var(--crop-y));
 }
-#modal .plot-dialog { width: min(100%, calc(680px * var(--d))); }
-#modal .plot-dialog .dialog-head { padding-bottom: calc(12px * var(--d)); }
+#modal .plot-dialog {
+  --manor-dialog-base-width: 680;
+  --manor-dialog-base-height: 632;
+  --manor-dialog-mobile-height: 620;
+}
 #modal .plot-dialog .dialog-body { padding-bottom: calc(14px * var(--d)); }
 #modal .plot-overview {
-  display: flex; align-items: center; gap: calc(18px * var(--d));
-  padding: calc(8px * var(--d)) calc(14px * var(--d));
-  margin-bottom: calc(16px * var(--d));
-  border: 1px solid #e4d5b3;
-  border-radius: calc(16px * var(--d));
-  background: #fffaf0;
+  display: grid;
+  grid-template-columns: calc(91px * var(--d)) minmax(0, 1fr) minmax(0, .58fr);
+  align-items: center;
+  gap: calc(12px * var(--d));
+  padding: calc(8px * var(--d)) calc(12px * var(--d));
+  margin-bottom: calc(12px * var(--d));
+  border: 1px solid #b6c48d;
+  border-radius: calc(12px * var(--d));
+  background: linear-gradient(110deg, #e2eacb, #f0f3dc 63%, #e4ebcd);
+  color: #3c5c2d;
 }
 #modal .plot-overview .plot-card-art {
-  flex: none; width: calc(80px * var(--d)); height: calc(80px * var(--d)); margin: 0;
+  width: 100%;
+  height: calc(72px * var(--d));
+  margin: 0;
 }
-#modal .plot-status { min-width: 0; display: grid; gap: calc(4px * var(--d)); }
-#modal .plot-status > small { color: #82704e; font-size: calc(11px * var(--d)); }
-#modal .plot-status > strong { color: #3f692e; font-size: calc(18px * var(--d)); font-variant-numeric: tabular-nums; }
-#modal .plot-status p { margin: 0; color: #82704e; font-size: calc(12px * var(--d)); }
-#modal .plot-section-head { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--d)); margin: calc(12px * var(--d)) 0 calc(8px * var(--d)); }
-#modal .plot-section-head h3 { margin: 0; color: #4a3a22; font-size: calc(14px * var(--d)); }
-#modal .plot-section-head > span { color: #82704e; font-size: calc(11px * var(--d)); }
-#modal .plot-card .fert-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(6px * var(--d)); }
-#modal .plot-card .fert-chip { min-width: 0; padding: calc(6px * var(--d)) calc(2px * var(--d)); }
-#modal .plot-card .fert-chip[aria-pressed="true"] { border-color: #659943; background: #e9f4dc; }
-#modal .plot-card .fert-chip[aria-pressed="true"] small { color: #3e5a2a; font-weight: 700; }
-#modal .plot-fert-actions {
+#modal .plot-status { display: grid; gap: calc(3px * var(--d)); min-width: 0; }
+#modal .plot-status > small { font-size: calc(11px * var(--d)); line-height: 1.4; }
+.plot-current-stage:not([hidden])::after { content: " · "; }
+#modal .plot-countdown {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: calc(8px * var(--d));
-  margin-top: calc(10px * var(--d));
+  gap: calc(5px * var(--d));
+  color: #3b612f;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
 }
+#modal .plot-countdown b { font-size: calc(28px * var(--d)); }
+#modal .plot-countdown small { font-size: calc(11px * var(--d)); font-weight: 500; }
+#modal .plot-acceleration { display: grid; gap: calc(5px * var(--d)); font-size: calc(12px * var(--d)); }
+#modal .plot-card [data-plot-fertilizer] { margin-top: calc(12px * var(--d)); padding-top: calc(8px * var(--d)); border-top: 1px solid #e1cda4; }
+#modal .plot-section-head { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--d)); margin-bottom: calc(8px * var(--d)); }
+#modal .plot-section-head h3 { margin: 0; color: #4a3a22; font-size: calc(15px * var(--d)); }
+#modal .plot-section-head > span { color: #4e6d36; font-size: calc(11px * var(--d)); }
+#modal .plot-card .fert-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(6px * var(--d)); }
+#modal .plot-card .fert-chip { min-width: 0; padding: calc(6px * var(--d)) calc(3px * var(--d)); background: #fff9e8; border-color: #dcc59a; }
+#modal .plot-card .fert-chip:disabled { opacity: 1; background: #f3ead2; color: #715f45; }
+#modal .plot-card .fert-chip:disabled :is(b, small, span) { color: inherit; }
+#modal .plot-card .fert-chip:disabled .fert-icon { opacity: .65; }
+#modal .plot-card .fert-chip[aria-pressed="true"] { border-color: #659943; background: #e9f1d9; }
+#modal .plot-card .fert-chip[aria-pressed="true"] small { color: #3e5a2a; font-weight: 700; }
+#modal .plot-fert-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: calc(7px * var(--d)); margin-top: calc(10px * var(--d)); }
+#modal .plot-fert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: calc(8px * var(--d)); margin-inline-start: auto; }
 #modal .plot-fert-actions .quantity-picker { gap: calc(6px * var(--d)); margin-top: 0; white-space: nowrap; }
 #modal .plot-fert-actions .quantity-picker button { padding-inline: calc(8px * var(--d)); }
 #modal .plot-fert-actions .tile-btn { flex: 0 1 auto; min-inline-size: calc(108px * var(--d)); min-height: calc(36px * var(--d)); }
 #modal .plot-fert-actions .tile-btn[aria-disabled="true"] { opacity: .55; cursor: default; }
-#modal .plot-care-note { margin: calc(12px * var(--d)) 0 0; text-align: center; color: #82704e; font-size: calc(11px * var(--d)); line-height: 1.5; }
+#modal .plot-care-note { margin: calc(12px * var(--d)) 0 0; text-align: center; color: #796545; font-size: calc(11px * var(--d)); line-height: 1.5; }
+#modal .plot-fert-controls .plot-care-note { margin: 0; text-align: start; }
 #modal .plot-card-art.small {
   width: calc(150px * var(--d));
 }
@@ -468,54 +523,6 @@ html #app .garden-play .farm-staged .game-dock {
 #modal .bag-tabs {
   margin-bottom: calc(12px * var(--d));
 }
-#modal .seed-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(220px * var(--d)), 1fr));
-  gap: calc(10px * var(--d));
-}
-#modal .seed-tile {
-  display: grid;
-  grid-template-columns: calc(46px * var(--d)) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: calc(10px * var(--d));
-  padding: calc(8px * var(--d)) calc(10px * var(--d));
-  border: 2px solid var(--g-well-line, #e3d3b0);
-  border-radius: calc(14px * var(--d));
-  background: var(--g-tile, #fffaf0);
-  box-shadow: 0 2px 0 var(--g-well-line, #e3d3b0);
-}
-#modal .seed-tile.rare {
-  border-color: #e9b949;
-  background: linear-gradient(135deg, #fffaf0, #fff1c9);
-}
-#modal .seed-tile.locked {
-  opacity: 0.72;
-}
-#modal .seed-pack img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-#modal .seed-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-#modal .seed-copy strong {
-  color: var(--g-ink, #3e3020);
-  font-size: calc(14px * var(--d));
-}
-#modal .seed-copy small {
-  color: var(--g-muted, #7a6a50);
-  font-size: calc(11.5px * var(--d));
-  line-height: 1.35;
-}
-#modal .seed-count {
-  color: #8a5a2c;
-  font-weight: 800;
-  font-size: calc(12.5px * var(--d));
-  font-variant-numeric: tabular-nums;
-}
 #modal .tile-lock {
   justify-self: end;
   padding: calc(3px * var(--d)) calc(8px * var(--d));
@@ -525,11 +532,6 @@ html #app .garden-play .farm-staged .game-dock {
   font-size: calc(11px * var(--d));
   font-weight: 700;
   white-space: nowrap;
-}
-#modal .seed-tile .tile-actions {
-  display: flex;
-  flex-direction: column;
-  gap: calc(4px * var(--d));
 }
 #modal .shop-balance {
   margin-bottom: calc(10px * var(--d));
@@ -803,9 +805,6 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .game-dock .dock
     border-radius: 11px;
   }
 }
-.light-note-mobile-rendering #modal .seed-grid {
-  grid-template-columns: 1fr;
-}
 .light-note-mobile-rendering #modal .growth-steps .gs-art {
   width: calc(44px * var(--d));
   height: calc(44px * var(--d));
@@ -816,9 +815,19 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .game-dock .dock
   top: calc(20px * var(--d));
 }
 .light-note-mobile-rendering #modal .plot-dialog .dialog-body { padding-inline: calc(12px * var(--d)); }
-.light-note-mobile-rendering #modal .plot-overview { gap: calc(10px * var(--d)); padding: calc(6px * var(--d)); margin-bottom: calc(16px * var(--d)); }
-.light-note-mobile-rendering #modal .plot-overview .plot-card-art { width: calc(68px * var(--d)); height: calc(68px * var(--d)); }
-.light-note-mobile-rendering #modal .plot-status > strong { font-size: calc(15px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-overview {
+  grid-template-columns: calc(56px * var(--d)) minmax(0, 1fr);
+  gap: calc(5px * var(--d)) calc(8px * var(--d));
+  padding: calc(7px * var(--d));
+}
+.light-note-mobile-rendering #modal .plot-overview .plot-card-art { height: calc(52px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-countdown b { font-size: calc(20px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-acceleration {
+  grid-column: 2;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  font-size: calc(11px * var(--d));
+}
 .light-note-mobile-rendering #modal .plot-section-head { flex-wrap: wrap; }
 .light-note-mobile-rendering #modal .plot-card .fert-row { gap: calc(4px * var(--d)); }
 .light-note-mobile-rendering #modal .plot-card .fert-chip b { font-size: calc(11px * var(--d)); }
@@ -896,7 +905,7 @@ html #toast.toast {
 .tool-cursor.fert.short .tool-art { filter: grayscale(1) opacity(.65); }
 .tool-cursor.harvest .tool-art { left: calc(-28px * var(--d)); top: calc(-28px * var(--d)); }
 #modal .fert-picker-dialog {
-  width: min(calc(620px * var(--d)), calc(100vw - 28px));
+  --manor-dialog-base-width: 620;
 }
 #modal .fert-picker-dialog .dialog-head { padding: calc(22px * var(--d)) calc(22px * var(--d)) calc(10px * var(--d)); }
 #modal .fert-picker-dialog .dialog-head p { margin-top: calc(7px * var(--d)); font-size: calc(13px * var(--d)); }
@@ -905,7 +914,6 @@ html #toast.toast {
 #modal .fert-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(8px * var(--d)); }
 #modal .fert-picker .fert-chip { min-height: calc(120px * var(--d)); }
 #modal .fert-picker .fert-icon { width: calc(44px * var(--d)); height: calc(44px * var(--d)); }
-#modal .fert-note { margin: calc(12px * var(--d)) 0 0; font-size: max(12px, calc(12px * var(--d))); color: #77664a; }
 .light-note-mobile-rendering #modal .fert-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .light-note-mobile-rendering .farm-tool-mode button { min-width: 44px; min-height: 44px; }
 
@@ -978,17 +986,10 @@ html #toast.toast {
 .light-note-mobile-rendering .farm-tool { width: 68px; }
 
 /* 背包沿用一个弹框，物品改为有数量角标的游戏格；不让说明挤占主体。 */
-#modal .inventory-dialog { width: min(calc(780px * var(--d)), calc(100vw - 28px)); }
+#modal .inventory-dialog { --manor-dialog-base-width: 780; }
 #modal .inventory-dialog .dialog-head { padding: calc(20px * var(--d)) calc(24px * var(--d)) calc(8px * var(--d)); }
 #modal .inventory-dialog .dialog-body { padding: calc(12px * var(--d)) calc(24px * var(--d)); }
-#modal .inventory-dialog .seed-grid, .bag-fish-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: calc(12px * var(--d)); }
-#modal .inventory-dialog .seed-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: calc(10px * var(--d)); gap: calc(7px * var(--d)); background: linear-gradient(#fffcf1,#f6e4ba); border: 1px solid #cda971; border-radius: calc(10px * var(--d)); box-shadow: inset 0 1px #fff9dd,0 3px #c5a06a; text-align: center; }
-#modal .inventory-dialog .seed-pack { width: calc(74px * var(--d)); height: calc(74px * var(--d)); margin: 0; border-radius: calc(8px * var(--d)); background: radial-gradient(ellipse,#fff6ce, #e8c991); box-shadow: inset 0 2px 4px #805a2d26; }
-#modal .inventory-dialog .seed-pack img { width: 100%; height: 100%; object-fit: contain; }
-#modal .inventory-dialog .seed-copy { display: flex; flex-direction: column; align-items: center; min-width: 0; gap: calc(4px * var(--d)); }
-#modal .inventory-dialog .seed-copy strong { font-size: max(13px,calc(14px * var(--d))); }
-#modal .inventory-dialog .seed-copy small { font-size: max(11px,calc(11px * var(--d))); line-height: 1.4; }
-#modal .inventory-dialog .seed-count { position: absolute; top: calc(8px * var(--d)); right: calc(8px * var(--d)); padding: calc(2px * var(--d)) calc(5px * var(--d)); background: #fff9e9; border: 1px solid #c4a36a; border-radius: calc(5px * var(--d)); color: #674225; font-size: max(12px,calc(13px * var(--d))); }
+.bag-fish-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: calc(12px * var(--d)); }
 #modal .inventory-dialog .tile-btn { flex: 0 0 auto; min-width: calc(64px * var(--d)); min-height: calc(32px * var(--d)); padding: calc(5px * var(--d)) calc(14px * var(--d)); margin-top: auto; }
 #modal .inventory-dialog .tile-actions { flex-wrap: wrap; justify-content: center; margin-top: auto; }
 .bag-hint { margin: calc(16px * var(--d)) 0 0; color: #796448; font-size: max(12px,calc(12px * var(--d))); line-height: 1.6; }
@@ -997,7 +998,21 @@ html #toast.toast {
 .bag-fish-art svg { width: 100%; height: 100%; }
 .bag-fish-slot strong { font-size: max(13px,calc(14px * var(--d))); }
 .bag-fish-slot small { font-size: max(11px,calc(11px * var(--d))); color: #56714e; }
-#modal .purchase-dialog { width: min(calc(380px * var(--d)),calc(100vw - 28px)); }
+#modal .purchase-dialog {
+  --manor-dialog-base-width: 380;
+  --manor-dialog-base-height: 392;
+  --manor-dialog-mobile-height: 390;
+}
+html:not(.light-note-mobile-rendering) #modal .purchase-dialog {
+  min-width: min(calc(320px * var(--d)), calc(100vw - 40px * var(--d)));
+}
+html:not(.light-note-mobile-rendering) #modal .purchase-dialog > .dialog-foot {
+  padding-inline: calc(16px * var(--d));
+}
+#modal .sale-dialog {
+  --manor-dialog-base-height: 470;
+  --manor-dialog-mobile-height: 475;
+}
 .purchase-item { display: flex; align-items: center; gap: calc(16px * var(--d)); }
 .purchase-art { width: calc(72px * var(--d)); height: calc(82px * var(--d)); flex-shrink: 0; }
 .purchase-art img { width: 100%; height: 100%; object-fit: contain; }
@@ -1019,9 +1034,6 @@ html #toast.toast {
 .bulk-sale-list li + li { border-top: 1px solid #e7d8b4; }
 .fert-rabbit svg { width: 100%; height: 100%; }
 .light-note-mobile-rendering #modal .inventory-dialog .dialog-body { padding: 12px; }
-.light-note-mobile-rendering #modal .inventory-dialog .seed-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-.light-note-mobile-rendering #modal .inventory-dialog .seed-tile { padding: 7px 4px; }
-.light-note-mobile-rendering #modal .inventory-dialog .seed-pack { width: 62px; height: 62px; }
 .light-note-mobile-rendering #modal .inventory-dialog .tile-btn { flex: 0 0 auto; min-width: calc(64px * var(--d)); min-height: 44px; padding: 5px 9px; }
 .light-note-mobile-rendering .bag-fish-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 
@@ -1046,96 +1058,275 @@ html.kbd-nav .scene-gift:focus-visible::after { opacity: 1; }
 .seabird-life { z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .aquarium-life,.seabird-life { display: none; } }
 
-/* 有分类的面板固定外框，内容变多时只在内层滚动；密度与矮屏共同限制高度。 */
-#modal .tabbed-dialog {
-  height: min(calc(660px * var(--d)), calc(100vh - 72px * var(--d)));
-  height: min(calc(660px * var(--d)), calc(100dvh - 72px * var(--d)));
-}
+/* 有分类的面板使用统一的视口比例，内容变多时只在内层滚动。 */
 #modal .tabbed-dialog > .dialog-body { flex: 1; min-height: 0; scrollbar-gutter: stable; }
 #modal .tabbed-dialog > .dialog-head p { min-height: 1.5em; }
 #modal .tabbed-dialog > .dialog-foot { border-top-style: solid; }
 #modal .atlas-dialog > .dialog-head p { min-height: 3em; }
-.light-note-mobile-rendering #modal .tabbed-dialog {
-  height: calc(100vh - 76px);
-  height: calc(100dvh - 76px);
-  max-height: none;
-}
 
-/* 每五级一段奖励路线；固定标题与进度，详情写明每件奖励的用途。 */
-#modal .level-dialog { width: min(calc(720px * var(--d)), calc(100vw - 28px)); height: min(calc(700px * var(--d)), calc(100vh - 72px * var(--d))); height: min(calc(700px * var(--d)), calc(100dvh - 72px * var(--d))); }
-#modal .level-dialog .dialog-head { flex-shrink: 0; padding: calc(12px * var(--d)) calc(22px * var(--d)) calc(8px * var(--d)); }
-#modal .level-dialog .dialog-head p { margin: calc(8px * var(--d)) 0; font-size: max(12px,calc(12px * var(--d))); }
-#modal .level-dialog .dialog-body { padding: 0 calc(22px * var(--d)) calc(10px * var(--d)); }
-#modal .level-dialog .dialog-foot { flex-shrink: 0; justify-content: space-between; align-items: center; gap: calc(10px * var(--d)); padding: calc(10px * var(--d)) calc(22px * var(--d)); }
-.level-hero { display: flex; align-items: center; gap: calc(16px * var(--d)); padding: calc(10px * var(--d)) calc(16px * var(--d)); background: linear-gradient(110deg,#e8f3cc,#f8f3d9); border: 1px solid #b6c98e; border-radius: calc(16px * var(--d)); box-shadow: inset 0 2px #ffffed; text-align: left; }
-.level-medal { display: grid; place-content: center; flex: 0 0 auto; width: calc(54px * var(--d)); height: calc(54px * var(--d)); border: calc(4px * var(--d)) solid #f9e2a1; outline: 1px solid #bc9149; border-radius: 50%; background: radial-gradient(circle at 36% 24%,#fff4ca,#dfb65e); color: #6d431b; box-shadow: 0 calc(3px * var(--d)) 0 #b28c47; text-align: center; }
+/* 成长路线和奖励入袋共用物品格，等级切换沿用同一个弹窗。 */
+#modal .level-dialog {
+  --manor-dialog-base-width: 800;
+  --manor-dialog-base-height: 624;
+  --manor-dialog-mobile-height: 690;
+}
+#modal .level-dialog > .dialog-body { padding: 0 calc(22px * var(--d)) calc(14px * var(--d)); }
+#modal .level-dialog > .dialog-foot { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.level-hero {
+  display: flex;
+  align-items: center;
+  gap: calc(14px * var(--d));
+  padding: calc(10px * var(--d)) calc(13px * var(--d));
+  border: 1px solid #b4c18a;
+  border-radius: calc(12px * var(--d));
+  background: linear-gradient(110deg, #e4ebcb, #eff3da 66%, #e0e9c3);
+}
+.level-medal {
+  display: grid;
+  place-content: center;
+  flex: 0 0 auto;
+  width: calc(56px * var(--d));
+  height: calc(56px * var(--d));
+  border: calc(3px * var(--d)) solid #ccad62;
+  border-radius: 50%;
+  outline: 1px solid #887139;
+  background: radial-gradient(circle at 38% 26%, #82974e, #526f39);
+  box-shadow: inset 0 0 0 2px #b9cb83, 0 2px #7d693d4d;
+  color: #fff7d9;
+  text-align: center;
+}
 .level-medal small { font-size: calc(11px * var(--d)); font-weight: 800; line-height: 1; }
 .level-medal b { font-size: calc(26px * var(--d)); line-height: 1.1; }
-.level-journey { display: grid; gap: calc(4px * var(--d)); flex: 1; min-width: 0; }
-.level-journey strong { color: #42642b; font-size: calc(15px * var(--d)); }
-.level-journey > span { color: #5a623c; font-weight: 700; font-size: max(12px,calc(12px * var(--d))); }
-.level-xp { height: calc(12px * var(--d)); padding: 2px; border: 1px solid #c8b682; border-radius: calc(8px * var(--d)); background: #ddcea5; box-shadow: inset 0 1px 2px #88622333; }
-.level-xp i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(#a7d66a,#66a543); min-width: 2px; }
-.level-pending { display: grid; gap: calc(2px * var(--d)); padding: calc(7px * var(--d)) calc(10px * var(--d)); border: 1px solid #c6a761; border-radius: calc(10px * var(--d)); background: #fff6d6; color: #775021; font-size: max(12px,calc(13px * var(--d))); font-weight: 700; cursor: pointer; }
-.level-pending span,.level-all-claimed { font-size: max(11px,calc(11px * var(--d))); color: #736340; }
-.level-route-heading { display: flex; align-items: center; justify-content: space-between; margin-block: calc(4px * var(--d)) calc(8px * var(--d)); color: #7c603a; font-size: max(12px,calc(13px * var(--d))); }
-.level-route-heading button { width: calc(34px * var(--d)); height: calc(30px * var(--d)); border: 1px solid #d9bd88; border-radius: calc(8px * var(--d)); background: #fff9e9; color: #78542c; font-size: calc(22px * var(--d)); cursor: pointer; display: grid; place-items: center; padding: 0; line-height: 1; }
-.level-route-heading button > span { display: block; line-height: 1; transform: translateY(-.06em); }
-.level-route-heading button:disabled { opacity: .35; cursor: default; }
-.level-route { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: calc(10px * var(--d)); padding-bottom: calc(4px * var(--d)); }
-.level-stop { position: relative; display: grid; justify-items: center; gap: calc(3px * var(--d)); min-width: 0; padding: calc(7px * var(--d)) calc(4px * var(--d)); border: 1px solid #dac79e; border-radius: calc(12px * var(--d)); background: #f6efd9; color: #796444; cursor: pointer; }
-.level-stop strong { font-size: max(12px,calc(13px * var(--d))); }
-.level-stop small { font-size: max(10px,calc(11px * var(--d))); white-space: nowrap; }
-.level-stop.milestone { border-color: #d3ac5b; background: linear-gradient(#fff5ce,#f1dca7); color: #875c20; }
-.level-stop[aria-pressed="true"] { outline: 2px solid #6b973d; outline-offset: 1px; background: #edf4d7; color: #43652c; }
-.level-stop.ready i { position: absolute; right: calc(6px * var(--d)); top: calc(6px * var(--d)); width: calc(7px * var(--d)); height: calc(7px * var(--d)); border-radius: 50%; background: #699b3c; border: 1px solid #fff8df; }
-.level-stop-art { display: block; width: calc(42px * var(--d)); height: calc(42px * var(--d)); }
-.level-unlock-badge { border: 1px solid transparent; border-radius: calc(5px * var(--d)); padding: 0 calc(4px * var(--d)); color: #796444; font-size: max(10px,calc(10px * var(--d))); line-height: 1.5; white-space: nowrap; }
-.level-stop.has-unlock .level-unlock-badge { border-color: #cfac61; background: #fff1c9; color: #78511e; font-weight: 700; }
-.level-gift-item.level-facility-unlock { border-color: #d0ac65; background: #fff4cf; }
-.level-stop-art > .r18-sprite,.level-gift-art > .r18-sprite,.level-stop-art > .purifier-grade,.level-gift-art > .purifier-grade { display: block; position: relative; width: 100%; height: 100%; }
-.level-stop-art img,.level-gift-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.level-gift { margin-top: calc(14px * var(--d)); padding: calc(14px * var(--d)); border: 1px solid #c7c891; border-radius: calc(14px * var(--d)); background: linear-gradient(#fffdf4,#f3efd9); box-shadow: 0 calc(3px * var(--d)) #d6c493; }
-.level-gift.milestone { border-color: #d1a859; background: linear-gradient(115deg,#fff9de,#f7e7bd); }
-.level-gift-heading { display: flex; align-items: center; justify-content: space-between; gap: calc(10px * var(--d)); margin-bottom: calc(10px * var(--d)); }
-.level-gift-heading h3 { margin: 0; font-size: calc(17px * var(--d)); color: #735024; }
-.level-gift-heading > span { font-size: max(11px,calc(11px * var(--d))); color: #796544; white-space: nowrap; }
-.level-gift.milestone .level-gift-heading > span { padding: calc(3px * var(--d)) calc(7px * var(--d)); border-radius: calc(7px * var(--d)); background: #e5bd67; color: #603e13; }
-.level-gift-items { display: grid; gap: calc(8px * var(--d)); }
-.level-gift-item { display: flex; align-items: center; gap: calc(12px * var(--d)); min-width: 0; padding: calc(6px * var(--d)) calc(10px * var(--d)); background: #fffdf3a8; border: 1px solid #e7d9b5; border-radius: calc(10px * var(--d)); }
-.level-gift-art { display: block; flex: 0 0 auto; width: calc(42px * var(--d)); height: calc(42px * var(--d)); }
-.level-gift-item > div { flex: 1; min-width: 0; }
-.level-gift-item strong { display: flex; justify-content: space-between; gap: calc(8px * var(--d)); color: #654822; font-size: max(13px,calc(14px * var(--d))); }
-.level-gift-item strong b { white-space: nowrap; color: #97631f; }
-.level-gift-item p { margin: calc(3px * var(--d)) 0 0; color: #806d4b; font-size: max(12px,calc(12px * var(--d))); line-height: 1.5; }
-.level-unlocks { margin: calc(10px * var(--d)) 0 0; color: #4f7336; font-size: max(12px,calc(12px * var(--d))); line-height: 1.6; }
-.level-gift-note { margin: calc(8px * var(--d)) 0 0; font-size: max(11px,calc(11px * var(--d))); line-height: 1.6; color: #807155; }
-.level-reward-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:calc(10px * var(--d));}
-.level-claim-state { font-size: max(12px,calc(13px * var(--d))); color: #6a774e; font-weight: 700; }
-.light-note-mobile-rendering #modal .level-dialog .dialog-head { padding: 12px 12px 6px; }
-.light-note-mobile-rendering #modal .level-dialog .dialog-body { padding: 0 12px 12px; }
-.light-note-mobile-rendering #modal .level-dialog .dialog-foot { padding: 10px 12px; }
-.light-note-mobile-rendering .level-reward-actions {flex:1;gap:8px;}
-.light-note-mobile-rendering .level-reward-actions .button {flex:1;}
-.light-note-mobile-rendering .level-achievements {flex-basis:100%;order:2;}
-html.light-note-mobile-rendering #modal .level-dialog .dialog-foot {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;}
-html.light-note-mobile-rendering #modal .level-dialog .level-reward-actions {display:contents;}
-html.light-note-mobile-rendering #modal .level-dialog .level-claim-state {grid-column:1/-1;order:-1;text-align:center;}
-html.light-note-mobile-rendering #modal .level-dialog [data-action="level-claim-all"] {grid-column:1/-1;order:-2;}
-html.light-note-mobile-rendering #modal .level-dialog .level-achievements {order:0;}
-.light-note-mobile-rendering .level-hero { gap: 10px; padding: 10px; }
-.light-note-mobile-rendering .level-medal { width: 46px; height: 46px; }
-.light-note-mobile-rendering .level-pending { padding: 6px; }
-.light-note-mobile-rendering .level-route { gap: 6px; }
-.light-note-mobile-rendering .level-route-heading { margin-block: 0 6px; }
-.light-note-mobile-rendering .level-route-heading button { width: 44px; height: 44px; }
-.light-note-mobile-rendering .level-stop { padding: 6px 2px; }
-.light-note-mobile-rendering .level-unlock-suffix {display:none;}
-.light-note-mobile-rendering .level-stop-art { width: 34px; height: 34px; }
-.light-note-mobile-rendering .level-gift { padding: 10px; margin-top: 12px; }
-.light-note-mobile-rendering .level-gift-heading h3 { font-size: 15px; }
-.light-note-mobile-rendering .level-gift-item { gap: 8px; padding: 6px; }
-.light-note-mobile-rendering .level-gift-art { width: 36px; height: 36px; }
+.level-journey { display: grid; gap: calc(6px * var(--d)); flex: 1; min-width: 0; color: #3d5e2e; }
+.level-journey > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: calc(3px * var(--d)) calc(8px * var(--d)); }
+.level-journey strong { font-size: calc(15px * var(--d)); }
+.level-journey span { font-size: calc(12px * var(--d)); font-variant-numeric: tabular-nums; }
+.level-xp, .plot-acceleration progress {
+  display: block;
+  width: 100%;
+  height: calc(7px * var(--d));
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #d6ca9e;
+}
+:is(.level-xp, .plot-acceleration progress)::-webkit-progress-bar { background: #d6ca9e; }
+:is(.level-xp, .plot-acceleration progress)::-webkit-progress-value { background: #73964f; border-radius: 999px; }
+:is(.level-xp, .plot-acceleration progress)::-moz-progress-bar { background: #73964f; border-radius: 999px; }
+
+.level-route-heading, .level-route-title, .level-route-arrows { display: flex; align-items: center; gap: calc(6px * var(--d)); }
+.level-route-heading { justify-content: space-between; flex-wrap: wrap; margin: calc(12px * var(--d)) 0 calc(7px * var(--d)); }
+.level-route-heading h3 { margin: 0; color: #503a22; font-size: calc(15px * var(--d)); }
+.level-route-heading button {
+  display: grid;
+  place-items: center;
+  min-height: calc(28px * var(--d));
+  background: #fff7e2;
+  border: 1px solid #d6b781;
+  border-radius: calc(7px * var(--d));
+  color: #784f28;
+  cursor: pointer;
+}
+.level-route-heading button:disabled { opacity: .55; cursor: default; }
+.level-route-title .level-pending { padding: 0 calc(7px * var(--d)); background: #faebc4; font-size: calc(11px * var(--d)); font-weight: 750; white-space: nowrap; }
+.level-route-arrows { color: #775834; font-size: calc(12px * var(--d)); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.level-route-arrows button { width: calc(30px * var(--d)); padding: 0; font-size: calc(22px * var(--d)); line-height: 1; }
+.level-route {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: calc(6px * var(--d));
+  padding: calc(5px * var(--d));
+  border-radius: calc(12px * var(--d));
+  background: repeating-linear-gradient(0deg, #e7ce9b32 0 .45em, transparent .5em 1em), linear-gradient(#f6ebd0, #f4e5c5 61%, transparent);
+}
+.level-route::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(38px * var(--d)) 10% auto;
+  height: calc(5px * var(--d));
+  border-radius: 999px;
+  background: #d9b77c;
+  box-shadow: inset 0 1px #bb9359, 0 1px #fff1d2;
+}
+.level-stop {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: calc(3px * var(--d));
+  padding: calc(6px * var(--d)) calc(3px * var(--d));
+  border: 1px solid transparent;
+  border-radius: calc(10px * var(--d));
+  background: transparent;
+  color: #564127;
+  cursor: pointer;
+}
+.level-stop[aria-pressed="true"] { border-color: #bc904e; background: #fff2d0; box-shadow: inset 0 1px #fffdf1, 0 2px #dabe87; }
+.level-stop strong { font-size: calc(13px * var(--d)); font-variant-numeric: tabular-nums; }
+.level-stop small { color: #75623f; font-size: calc(11px * var(--d)); white-space: nowrap; }
+.level-stop.ready small { color: #88481d; font-weight: 750; }
+.level-stop.claimed small { color: #45642f; }
+.level-stop-art {
+  display: block;
+  width: calc(56px * var(--d));
+  height: calc(54px * var(--d));
+  padding: calc(4px * var(--d));
+  border: 1px solid #cfb57e;
+  border-radius: calc(10px * var(--d));
+  background: #fbefd3;
+  box-shadow: 0 2px #dec698;
+}
+.level-stop.ready .level-stop-art { border-color: #bf9450; }
+.level-stop.locked .level-stop-art { background: #ede6d4; border-color: #cbbfa6; }
+.level-stop.locked .level-stop-art img { filter: saturate(.55); }
+.level-stop.milestone .level-stop-art { border-color: #bd882f; background: #f7d997; }
+html.kbd-nav #modal .level-dialog :is(.level-stop, .level-route-heading button):focus-visible {
+  box-shadow: 0 0 0 2px #52763a;
+}
+.level-reward-panels { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: calc(10px * var(--d)); margin-top: calc(12px * var(--d)); }
+.level-reward-panels > section { min-width: 0; padding: calc(10px * var(--d)); border: 1px solid #dfc69a; border-radius: calc(11px * var(--d)); background: #fff8e6; }
+.level-reward-panels > .level-gift { background: linear-gradient(#faedcf, #fff6df); }
+.level-reward-panels h3 { margin: 0 0 calc(7px * var(--d)); font-size: calc(14px * var(--d)); color: #563c21; }
+.level-unlocks > p { margin: 0; font-size: calc(12px * var(--d)); color: #715936; }
+.level-unlock-list, .level-loot { list-style: none; margin: 0; padding: 0; }
+.level-unlock-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(126px * var(--d))), 1fr));
+  gap: calc(5px * var(--d));
+}
+.level-unlock-list > li {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--d));
+  min-width: 0;
+  padding: calc(4px * var(--d)) calc(6px * var(--d));
+  border-radius: calc(6px * var(--d));
+  background: linear-gradient(145deg, #fffaf0, #fbefd7);
+  box-shadow: inset 0 0 0 1px #e5cfa7;
+  color: #614529;
+}
+.level-unlock-list strong, .level-unlock-list small { display: block; }
+.level-unlock-list strong { font-size: calc(12px * var(--d)); }
+.level-unlock-list small { font-size: calc(11px * var(--d)); color: #765c3c; line-height: 1.45; }
+.level-unlock-art { flex: none; display: block; width: calc(32px * var(--d)); height: calc(32px * var(--d)); }
+.level-gift-heading { display: flex; justify-content: space-between; align-items: baseline; gap: calc(5px * var(--d)); }
+.level-gift-heading > span {
+  padding: calc(1px * var(--d)) calc(6px * var(--d));
+  border: 1px solid #d8bb7e;
+  border-radius: calc(6px * var(--d));
+  background: #f6e4bc;
+  color: #744d26;
+  font-size: calc(11px * var(--d));
+  white-space: nowrap;
+}
+.level-gift-heading > span.claimed { background: #e7efd6; border-color: #abbc84; color: #476234; }
+.level-loot { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(78px * var(--d))), 1fr)); gap: calc(6px * var(--d)); }
+.level-loot > li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  min-width: 0;
+  gap: calc(3px * var(--d));
+  padding: calc(5px * var(--d));
+  border: 1px solid #e7ce9f;
+  border-radius: calc(8px * var(--d));
+  background: #fff9ea;
+  color: #574023;
+  text-align: center;
+}
+.level-loot li strong { font-size: calc(12px * var(--d)); line-height: 1.35; }
+.level-loot li small { font-size: calc(11px * var(--d)); color: #775c3d; line-height: 1.35; }
+.level-loot li b {
+  position: absolute;
+  top: calc(4px * var(--d));
+  right: calc(4px * var(--d));
+  padding: 0 calc(4px * var(--d));
+  border-radius: calc(4px * var(--d));
+  background: #f6e5ba;
+  color: #785020;
+  font-size: calc(11px * var(--d));
+  font-variant-numeric: tabular-nums;
+}
+.level-gift-art { display: block; width: calc(47px * var(--d)); height: calc(47px * var(--d)); }
+:is(.level-gift-art, .level-stop-art, .level-unlock-art) > :is(.r18-sprite, .purifier-grade, .fert-sack, .game-icon, .game-sprite, img) {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.level-reward-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(8px * var(--d)); }
+.level-claim-state { font-size: calc(12px * var(--d)); color: #526640; font-weight: 700; }
+
+#modal .level-receipt-dialog {
+  --manor-dialog-base-width: 620;
+  --manor-dialog-base-height: 490;
+  --manor-dialog-mobile-height: 570;
+}
+#modal .level-receipt-dialog > .dialog-body { padding-top: 0; }
+.level-receipt-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  gap: calc(4px * var(--d));
+  overflow: hidden;
+  padding: 0 calc(6px * var(--d)) calc(14px * var(--d));
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 35%, #ffcd687a, transparent 66%);
+}
+.level-receipt-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -45% -12%;
+  background: repeating-conic-gradient(from 6deg, transparent 0deg 14deg, #eec46472 14deg 21deg);
+  mask-image: radial-gradient(ellipse 40% 29% at 50% 43%, #0009, transparent);
+}
+.level-receipt-hero > img {
+  width: min(100%, calc(140px * var(--d)));
+  height: calc(118px * var(--d));
+  object-fit: contain;
+  filter: drop-shadow(0 calc(5px * var(--d)) calc(4px * var(--d)) #87532642);
+  animation: level-reward-rise .32s ease-out both;
+}
+@keyframes level-reward-rise { from { transform: translateY(calc(8px * var(--d))) scale(.91); } to { transform: translateY(0) scale(1); } }
+.level-receipt-hero h3 { margin: 0; color: #6f4525; font-size: calc(22px * var(--d)); line-height: 1.25; }
+.level-receipt-hero p { margin: 0; color: #775a38; font-size: calc(12px * var(--d)); }
+.level-receipt-dialog .level-loot {
+  max-width: calc(470px * var(--d));
+  margin-inline: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(86px * var(--d))), 1fr));
+}
+.level-receipt-dialog .level-loot > li { align-content: center; min-height: calc(88px * var(--d)); }
+.level-receipt-dialog .level-gift-art { width: calc(55px * var(--d)); height: calc(55px * var(--d)); }
+
+.light-note-mobile-rendering #modal .level-dialog > .dialog-body { padding-inline: calc(11px * var(--d)); }
+.light-note-mobile-rendering .level-hero { gap: calc(9px * var(--d)); padding: calc(8px * var(--d)); }
+.light-note-mobile-rendering .level-medal { width: calc(44px * var(--d)); height: calc(44px * var(--d)); }
+.light-note-mobile-rendering .level-medal b { font-size: calc(22px * var(--d)); }
+.light-note-mobile-rendering .level-route-heading button { min-height: calc(44px * var(--d)); }
+.light-note-mobile-rendering .level-route-arrows button { width: calc(44px * var(--d)); }
+.light-note-mobile-rendering .level-route { gap: calc(3px * var(--d)); padding-inline: calc(2px * var(--d)); }
+.light-note-mobile-rendering .level-route::before { inset-block-start: calc(28px * var(--d)); }
+.light-note-mobile-rendering .level-stop-art { width: min(100%, calc(40px * var(--d))); height: calc(36px * var(--d)); }
+.light-note-mobile-rendering .level-reward-panels { grid-template-columns: minmax(0, 1fr); gap: calc(7px * var(--d)); }
+.light-note-mobile-rendering #modal .level-dialog > .dialog-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: calc(6px * var(--d));
+}
+.light-note-mobile-rendering #modal .level-dialog .level-reward-actions { display: contents; }
+.light-note-mobile-rendering #modal .level-dialog .level-claim-state { grid-column: 1 / -1; order: -1; text-align: center; }
+.light-note-mobile-rendering #modal .level-dialog .level-reward-actions > :is(.primary, [data-action="level-claim-all"]) { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: reduce) {
+  .level-receipt-hero > img { animation: none; }
+}
 
 #modal .collect-chip > img { width: calc(26px * var(--d)); height: calc(26px * var(--d)); object-fit: contain; }
 .light-note-mobile-rendering #modal .tabbed-dialog .fish-tabs button { min-height: 44px; }
@@ -1151,52 +1342,177 @@ html #app .garden-play .seaside-courtyard .tank-caption .tank-collect {
   position: absolute; right: 10%; bottom: 3%; pointer-events: auto; cursor: pointer;
 }
 
-/* 菜单中的养鱼管理：PC 锚定顶栏，手机在底栏上方展开。 */
-.tank-production {position:absolute;z-index:15;left:var(--production-left);top:var(--production-top);bottom:var(--production-bottom);width:var(--production-width,calc(340px * var(--d)));max-width:calc(100% - 16px * var(--d));max-height:var(--production-max-height);display:flex;flex-direction:column;padding:calc(12px * var(--d));color:#654822;background:linear-gradient(120deg,#fffaf0,#fcf0d2);border:calc(2px * var(--d)) solid #d7b77c;border-radius:calc(18px * var(--d));box-shadow:0 calc(3px * var(--d)) 0 #ae8852,0 calc(8px * var(--d)) calc(24px * var(--d)) #35261136;}
-.tank-production::before {content:"";position:absolute;top:calc(-8px * var(--d));left:var(--production-arrow);width:calc(14px * var(--d));height:calc(14px * var(--d));translate:-50% 0;rotate:45deg;background:#fff8e8;border-left:calc(2px * var(--d)) solid #d7b77c;border-top:calc(2px * var(--d)) solid #d7b77c;}
-.tank-production[hidden],.production-scrim[hidden] {display:none;}
-.production-scrim {display:none;}
-.tank-production button {font:inherit;cursor:pointer;color:inherit;}
-.production-header {position:relative;display:flex;align-items:center;flex:none;gap:calc(4px * var(--d));padding-bottom:calc(8px * var(--d));}
-.production-title {display:flex;align-items:baseline;gap:calc(8px * var(--d));flex:1;min-width:0;margin:0;color:#513719;font-size:calc(19px * var(--d));font-weight:700;white-space:nowrap;}
-.production-title small {color:#8a6b40;font-size:calc(13px * var(--d));font-weight:600;}
-.production-title:focus {outline:none;}
-.production-close {display:grid;place-items:center;flex:none;width:calc(32px * var(--d));height:calc(32px * var(--d));padding:0;border:0;border-radius:50%;background:none;font-size:calc(25px * var(--d))!important;font-weight:400;line-height:1;}
-.production-close:hover {background:#efdfba;}
-#productionBody {display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;}
-.production-tabs {display:flex;flex:none;margin:0 0 calc(10px * var(--d));gap:calc(2px * var(--d));border:1px solid #eddcb4;border-radius:calc(12px * var(--d));background:#f3e5c5;}
-.production-tabs button {flex:1;min-height:calc(34px * var(--d));padding:calc(4px * var(--d));border:1px solid transparent;background:none;border-radius:calc(11px * var(--d));color:#9d8159;font-size:calc(13px * var(--d));}
-.production-tabs b {margin-left:calc(3px * var(--d));font-size:calc(11px * var(--d));}
-.production-tabs [aria-selected="true"] {color:#66431b;background:linear-gradient(#ffe1a0,#efbd5b);border-color:#d7a447;box-shadow:inset 0 1px #fff0c4,0 1px 2px #91683240;font-weight:700;}
-.production-list {display:flex;flex-direction:column;gap:calc(8px * var(--d));min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#bb9e6a transparent;}
-.production-row {display:flex;align-items:center;flex:none;gap:calc(10px * var(--d));min-height:calc(68px * var(--d));padding:calc(8px * var(--d));border:1px solid #eadbb8;border-radius:calc(12px * var(--d));background:#fff9e7;}
-.production-fish {display:grid;place-items:center;flex:0 0 calc(54px * var(--d));width:calc(54px * var(--d));height:calc(44px * var(--d));border-radius:calc(8px * var(--d));background:#f4ecd2;}
-.production-fish :is(img,svg) {display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;}
-.production-info {display:flex;flex-direction:column;justify-content:center;align-self:stretch;flex:1;min-width:0;}
-.production-detail {border:0;background:none;padding:0;font-weight:700!important;font-size:calc(13px * var(--d))!important;text-align:left;}
-.production-detail strong {font-size:inherit;line-height:1.4;}
-.production-info > :is(span,small) {display:block;margin-top:calc(4px * var(--d));color:#99805a;font-size:calc(11px * var(--d));font-weight:400;line-height:1.4;font-variant-numeric:tabular-nums;}
-.production-row.ready .production-info > span {color:#557a34;}
-.production-progress {display:block;width:100%;height:calc(5px * var(--d));margin-top:calc(5px * var(--d));appearance:none;border:0;border-radius:calc(4px * var(--d));overflow:hidden;background:#e6d9b9;}
-.production-progress::-webkit-progress-bar {background:#e6d9b9;}
-.production-progress::-webkit-progress-value {background:#8da75b;border-radius:calc(4px * var(--d));}
-.production-progress::-moz-progress-bar {background:#8da75b;}
-.production-claim {flex:none;min-height:calc(32px * var(--d));padding:calc(4px * var(--d)) calc(13px * var(--d));border:1px solid #648b3e;border-radius:calc(12px * var(--d));background:linear-gradient(#8eb461,#648f42);box-shadow:inset 0 1px #c7dda4;color:#fff8e7!important;font-size:calc(12px * var(--d))!important;font-weight:700!important;}
-.production-note,.production-empty {flex:none;margin:calc(8px * var(--d)) 0 0;color:#99815a;font-size:calc(10px * var(--d));line-height:1.6;}
-.production-empty {margin:0;padding:calc(24px * var(--d)) calc(8px * var(--d));text-align:center;font-size:calc(12px * var(--d));}
-.production-actions {display:flex;flex:none;gap:calc(8px * var(--d));padding-top:calc(10px * var(--d));}
-.production-actions > button {min-height:calc(42px * var(--d));padding:calc(7px * var(--d)) calc(16px * var(--d));border:calc(2px * var(--d)) solid #c9aa70;border-radius:calc(12px * var(--d));background:linear-gradient(#fffaf0,#f1dfb8);background-clip:padding-box;box-shadow:0 calc(2px * var(--d)) calc(4px * var(--d)) #73572d1a;font-size:calc(13px * var(--d));font-weight:700;white-space:nowrap;}
-.production-actions > .production-all {flex:1;color:#fff9df;background:linear-gradient(#92b765,#648f42);border-color:#648b3e;box-shadow:0 calc(2px * var(--d)) calc(4px * var(--d)) #42632f26;}
-.production-actions > .production-all:disabled {color:#9d9071;background:#ece3cb;border-color:#d0c19a;box-shadow:none;cursor:default;}
-.tank-production button:focus-visible,.production-list:focus-visible {outline:2px solid #618c3e;outline-offset:-2px;}
-#gameTools [aria-expanded="true"] .dock-disc {outline:calc(2px * var(--d)) solid #d9b46c;outline-offset:calc(2px * var(--d));background:#f6dfa7;}
-.light-note-mobile-rendering .production-scrim {display:block;position:absolute;inset:0;z-index:13;background:#173e492e;}
-.light-note-mobile-rendering .production-scrim[hidden] {display:none;}
-.light-note-mobile-rendering .tank-production {top:auto;padding:calc(16px * var(--d)) calc(12px * var(--d)) calc(12px * var(--d));border-radius:calc(20px * var(--d));}
-.light-note-mobile-rendering .tank-production::before {top:calc(7px * var(--d));left:50%;width:calc(42px * var(--d));height:calc(4px * var(--d));rotate:none;border:0;border-radius:calc(4px * var(--d));background:#dfc699;}
-.light-note-mobile-rendering .tank-production :is(.production-close,.production-claim,.production-actions > button,.production-tabs button) {min-height:calc(44px * var(--d));}
-.light-note-mobile-rendering .production-close {width:calc(44px * var(--d));}
-.light-note-mobile-rendering [data-manor-area="garden"] :is(.tank-production,.production-scrim) {display:none;}
+/* PC 锚定顶栏，手机在底栏上方展开，住客列表独立滚动。 */
+.tank-production {
+  position: absolute;
+  z-index: 15;
+  left: var(--production-left);
+  top: var(--production-top);
+  bottom: var(--production-bottom);
+  width: calc(var(--manor-dialog-width-unit) * 380);
+  height: calc(var(--manor-dialog-height-unit) * 352);
+  min-width: min(calc(264px * var(--d)), calc(100% - 16px * var(--d)));
+  max-width: calc(100% - 16px * var(--d));
+  max-height: var(--production-max-height);
+  display: flex;
+  flex-direction: column;
+  padding: calc(10px * var(--d));
+  border: calc(2px * var(--d)) solid #c6a56d;
+  border-radius: calc(16px * var(--d));
+  background: #fcf7e7;
+  box-shadow: 0 calc(3px * var(--d)) #9b784b, 0 calc(8px * var(--d)) calc(22px * var(--d)) #284d4b51;
+  color: #5b4327;
+}
+.tank-production::before {
+  content: "";
+  position: absolute;
+  top: calc(-8px * var(--d));
+  left: var(--production-arrow);
+  width: calc(14px * var(--d));
+  height: calc(14px * var(--d));
+  translate: -50% 0;
+  rotate: 45deg;
+  background: #e4eddb;
+  border: solid #c6a56d;
+  border-width: calc(2px * var(--d)) 0 0 calc(2px * var(--d));
+}
+.tank-production[hidden], .production-scrim[hidden] { display: none; }
+.production-scrim { display: none; }
+.tank-production button { font: inherit; cursor: pointer; color: inherit; }
+.production-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: calc(5px * var(--d));
+  margin: calc(-10px * var(--d)) calc(-10px * var(--d)) calc(8px * var(--d));
+  padding: calc(7px * var(--d)) calc(10px * var(--d));
+  border-block-end: 1px solid #b9c9a8;
+  border-radius: calc(14px * var(--d)) calc(14px * var(--d)) 0 0;
+  background: linear-gradient(100deg, #d8eadf, #edf2db);
+}
+.production-title {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: calc(7px * var(--d));
+  min-width: 0;
+  margin: 0;
+  color: #315246;
+  font-size: calc(18px * var(--d));
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.production-title small { display: block; margin-top: calc(2px * var(--d)); color: #496758; font-size: calc(11px * var(--d)); font-weight: 650; }
+.production-title .dock-art { flex: none; width: calc(36px * var(--d)); height: calc(36px * var(--d)); object-fit: contain; }
+.production-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(30px * var(--d));
+  height: calc(30px * var(--d));
+  padding: 0;
+  border: 1px solid #b5c9ae;
+  border-radius: calc(7px * var(--d));
+  background: #f4f8e9;
+  color: #38604f;
+  font-size: calc(22px * var(--d)) !important;
+  line-height: 1;
+}
+.production-close:hover { background: #e7efd5; }
+#productionBody { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.production-tabs {
+  display: flex;
+  flex: none;
+  gap: calc(3px * var(--d));
+  margin: 0 0 calc(7px * var(--d));
+  padding: calc(3px * var(--d));
+  border-radius: calc(8px * var(--d));
+  background: #e8ead8;
+}
+.production-tabs button { flex: 1; min-width: 0; min-height: calc(31px * var(--d)); padding: 0 calc(3px * var(--d)); border: 1px solid transparent; border-radius: calc(6px * var(--d)); background: none; color: #4e6250; font-size: calc(12px * var(--d)); font-weight: 650; white-space: nowrap; }
+.production-tabs b { margin-left: calc(3px * var(--d)); font-size: calc(11px * var(--d)); font-variant-numeric: tabular-nums; }
+.production-tabs [aria-selected="true"] { color: #31553d; background: #eff6e4; border-color: #92ae74; box-shadow: 0 1px 1px #3e593623; font-weight: 750; }
+.production-list { display: flex; flex: 1; flex-direction: column; gap: calc(6px * var(--d)); min-height: 0; overflow-y: auto; }
+.production-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: calc(6px * var(--d));
+  min-height: calc(58px * var(--d));
+  padding: calc(4px * var(--d)) calc(6px * var(--d));
+  border: 1px solid #ded1ab;
+  border-radius: calc(8px * var(--d));
+  background: #fffaf0;
+}
+.production-row.full { border-color: #d6b36a; background: #fff2cd; }
+.production-detail {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: calc(47px * var(--d)) minmax(0, 1fr);
+  align-items: center;
+  gap: calc(7px * var(--d));
+  padding: 0;
+  border: 0;
+  border-radius: calc(6px * var(--d));
+  background: none;
+  text-align: left;
+}
+.production-fish { display: grid; place-items: center; width: 100%; height: calc(46px * var(--d)); padding: calc(3px * var(--d)); border-radius: calc(7px * var(--d)); background: #e3efe6; }
+.production-fish :is(img, svg) { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
+.production-info { display: grid; gap: calc(2px * var(--d)); min-width: 0; }
+.production-info strong { font-size: calc(13px * var(--d)); line-height: 1.25; }
+.production-info > :is(span, small) { color: #755d3d; font-size: calc(11px * var(--d)); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.production-row.full .production-info > span { color: #805024; }
+.production-progress { display: block; width: 100%; height: calc(5px * var(--d)); margin-top: calc(2px * var(--d)); appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #ded5b3; }
+.production-progress::-webkit-progress-bar { background: #ded5b3; }
+.production-progress::-webkit-progress-value { background: #7e9f5e; border-radius: 999px; }
+.production-progress::-moz-progress-bar { background: #7e9f5e; border-radius: 999px; }
+.production-claim {
+  flex: none;
+  min-height: calc(30px * var(--d));
+  padding: calc(4px * var(--d)) calc(8px * var(--d));
+  border: 1px solid #62873e;
+  border-radius: calc(7px * var(--d));
+  background: linear-gradient(#85ad59, #597b3b);
+  box-shadow: inset 0 1px #c3dba0;
+  color: #fff9e9 !important;
+  font-size: calc(11px * var(--d)) !important;
+  font-weight: 750 !important;
+}
+.production-note {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: calc(6px * var(--d));
+  min-height: calc(37px * var(--d));
+  margin: calc(6px * var(--d)) 0 0;
+  padding: calc(4px * var(--d)) calc(6px * var(--d));
+  border-radius: calc(7px * var(--d));
+  background: #e9efd9;
+  color: #3e5a46;
+  font-size: calc(11px * var(--d));
+  line-height: 1.35;
+}
+.production-note > :is(.fert-sack, .game-icon) { flex: none; width: calc(25px * var(--d)); height: calc(25px * var(--d)); }
+.production-note strong { display: block; }
+.production-empty { margin: 0; padding: calc(16px * var(--d)) calc(6px * var(--d)); color: #755d3d; text-align: center; font-size: calc(12px * var(--d)); }
+.production-actions { display: flex; flex: none; gap: calc(6px * var(--d)); padding-top: calc(7px * var(--d)); }
+.production-actions > button { min-width: 0; min-height: calc(36px * var(--d)); padding: calc(5px * var(--d)) calc(8px * var(--d)); border: 1px solid #c9aa70; border-radius: calc(8px * var(--d)); background: linear-gradient(#fffaf0, #f1dfb8); font-size: calc(12px * var(--d)); font-weight: 750; }
+.production-actions > .production-all { flex: 1; color: #fff9df; background: linear-gradient(#8db260, #5d823e); border-color: #61843e; }
+.production-actions > .production-all:disabled { color: #796a50; background: #eee6ce; border-color: #ded0ac; cursor: default; }
+html.kbd-nav .tank-production :is(button, .production-list):focus-visible { box-shadow: inset 0 0 0 2px #618c3e; }
+#gameTools [aria-expanded="true"] .dock-disc { outline: calc(2px * var(--d)) solid #d9b46c; outline-offset: calc(2px * var(--d)); background: #f6dfa7; }
+.light-note-mobile-rendering .production-scrim { display: block; position: absolute; inset: 0; z-index: 13; background: #173e492e; }
+.light-note-mobile-rendering .production-scrim[hidden] { display: none; }
+.light-note-mobile-rendering .tank-production { top: auto; width: calc(var(--manor-dialog-width-unit) * 374); padding-top: calc(14px * var(--d)); border-radius: calc(16px * var(--d)); }
+.light-note-mobile-rendering .tank-production::before { top: calc(5px * var(--d)); left: 50%; width: calc(37px * var(--d)); height: calc(4px * var(--d)); rotate: none; border: 0; border-radius: 999px; background: #c5ad7f; }
+.light-note-mobile-rendering .production-header { margin-top: calc(-3px * var(--d)); }
+.light-note-mobile-rendering .tank-production :is(.production-close, .production-claim, .production-actions > button, .production-tabs button) { min-height: calc(44px * var(--d)); }
+.light-note-mobile-rendering .production-close { width: calc(44px * var(--d)); }
+.light-note-mobile-rendering [data-manor-area="garden"] :is(.tank-production, .production-scrim) { display: none; }
 @media (prefers-reduced-motion: reduce) { .tank-collect img { transition: none; } }
 
 /* 连续播种、交易数量与收藏路线共用现有游戏面板，尺寸随密度变化。 */
@@ -1207,7 +1523,7 @@ html #app .garden-play .seaside-courtyard .tank-caption .tank-collect {
 .quantity-picker b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 .quantity-picker button:disabled { opacity: .4; cursor: default; }
 .level-hud-pending { display: inline-grid; place-items: center; min-width: calc(19px * var(--d)); height: calc(19px * var(--d)); border-radius: 50%; background: #bb5d27; color: #fff9e6; border: 1px solid #fff3c6; font-size: max(10px,calc(11px * var(--d))); }
-#modal .collections-dialog { width: min(calc(720px * var(--d)),calc(100vw - 28px)); }
+#modal .collections-dialog { --manor-dialog-base-width: 720; }
 .collection-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: calc(12px * var(--d)); }
 .collection-card { align-items: center; border: 1px solid #ceb17a; border-radius: calc(14px * var(--d)); background: linear-gradient(#fffdf1,#f6e8c4); text-align: center; }
 .collection-card.complete { border-color: #85a752; background: linear-gradient(#f8fce8,#e9efc7); }
@@ -1267,8 +1583,24 @@ html #app .garden-play .seaside-courtyard .tank-caption .tank-collect {
 #modal .inventory-dialog .seed-card .seed-output-note { display: block; margin: calc(2px * var(--d)) 0 calc(6px * var(--d)); color: #6c7e3c; font-size: calc(11px * var(--d)); }
 #modal .inventory-dialog .seed-card .plant-seed-cue { margin: 0 0 calc(6px * var(--d)); }
 #modal .inventory-dialog .seed-card .market-estimate { margin-bottom: calc(8px * var(--d)); }
-/* 电脑端与商店同为每行 3 张；手机沿用商店的两列。 */
-html:not(.light-note-mobile-rendering) #modal .inventory-dialog .seed-market-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* 地块选种保留空列，让库存只有一种时卡片宽度也稳定。 */
+#modal .inventory-dialog .seed-market-grid {
+  --seed-picker-card-min: calc(166px * var(--d));
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--seed-picker-card-min)), 1fr));
+  gap: calc(11px * var(--d));
+}
+#modal .seed-market-grid .seed-card { padding: calc(9px * var(--d)); }
+#modal .seed-market-grid .market-display { grid-template-columns: 46% minmax(0, 1fr); margin-block: calc(5px * var(--d)); }
+#modal .seed-market-grid .market-art { height: calc(75px * var(--d)); }
+.light-note-mobile-rendering #modal .inventory-dialog .seed-market-grid {
+  --seed-picker-card-min: calc(116px * var(--d));
+  gap: calc(8px * var(--d));
+}
+.light-note-mobile-rendering #modal .seed-market-grid .market-display { grid-template-columns: minmax(0, 1fr); }
+.light-note-mobile-rendering #modal .seed-market-grid .market-art { height: calc(64px * var(--d)); }
+.light-note-mobile-rendering #modal .inventory-dialog .seed-market-grid .market-actions .tile-btn { min-height: calc(44px * var(--d)); }
 #modal .inventory-dialog .seed-card .market-actions .tile-btn { flex: 1 1 auto; }
 .replant-row { display: flex; align-items: center; gap: calc(12px * var(--d)); padding: calc(10px * var(--d)); margin-bottom: calc(14px * var(--d)); background: #eef1d5; border: 1px solid #b2bf83; border-radius: calc(10px * var(--d)); }
 .replant-art { width: calc(42px * var(--d)); height: calc(42px * var(--d)); flex: none; }
@@ -1397,7 +1729,10 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .hud-more { disp
 .light-note-mobile-rendering #modal .inventory-dialog .seed-choice > .tile-btn { align-self: center; box-sizing: border-box; min-width: 0; width: calc(72px * var(--d)); height: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 9px; box-shadow: 0 2px 0 #4c7c36; font-size: 13px; }
 
 /* 帮助按主题逐页阅读；作物参数使用纵向卡片，窄屏不压成单字表格。 */
-#modal .help-dialog { width: min(calc(700px * var(--d)),calc(100vw - 32px)); }
+#modal .help-dialog {
+  --manor-dialog-base-width: 700;
+  --manor-dialog-mobile-height: 740;
+}
 #modal .help-dialog .dialog-body { display: flex; flex-direction: column; }
 .help-tabs { display: flex; flex: 0 0 auto; gap: calc(6px * var(--d)); margin-bottom: calc(18px * var(--d)); }
 .help-tabs > button { flex: 1; min-height: max(40px,calc(40px * var(--d))); padding: calc(6px * var(--d)); border: 1px solid #d9ba7e; border-radius: calc(10px * var(--d)); background: #fff9eb; color: #85663e; font-weight: 700; font-size: calc(14px * var(--d)); cursor: pointer; }
@@ -1472,16 +1807,6 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 .light-note-mobile-rendering .farm-staged .seed-stall .stall-sign { left: 60%; top: 16%; bottom: auto; transform: skewY(-20deg); font-size: 10px; }
 .light-note-mobile-rendering .farm-staged .pier-sign > span { transform: skewY(9deg); }
 .light-note-mobile-rendering .farm-staged .aquarium-sign > span { transform: skewY(-3deg); }
-/* 状态和当前选择分别表达：领取打勾、未解锁有锁，选择只用外边框。 */
-.level-stop.claimed { background: #e7edda; border-color: #b0bf94; color: #587044; }
-.level-stop.claimed small { font-weight: 700; }
-.level-stop.claimed .level-stop-art { opacity: .65; }
-.level-stop.locked { background: #eae7df; border-color: #c7c0b2; color: #7e786b; }
-.level-stop.locked .level-stop-art { filter: grayscale(.85); opacity: .52; }
-.level-stop.locked::after { content: ""; position: absolute; right: calc(7px * var(--d)); top: calc(58px * var(--d)); width: calc(8px * var(--d)); height: calc(7px * var(--d)); border: 2px solid #8c8679; border-radius: 2px; }
-.level-stop.locked::before { content: ""; position: absolute; right: calc(9px * var(--d)); top: calc(53px * var(--d)); width: calc(4px * var(--d)); height: calc(7px * var(--d)); border: 2px solid #8c8679; border-radius: 4px 4px 0 0; }
-.level-stop.ready { background: #fff3c6; border: 2px solid #b9913e; color: #765024; }
-.level-stop[aria-pressed="true"] { outline: 2px solid #638b35; outline-offset: 2px; }
 .guide-pointer,.guide-short { display: none; }
 .seed-bait-note { margin: 0 0 calc(12px * var(--d)); padding: calc(10px * var(--d)); border: 1px solid #ded4ab; border-radius: calc(8px * var(--d)); color: #79623c; font-size: calc(12px * var(--d)); line-height: 1.6; background: #f2efd9; }
 
@@ -1492,12 +1817,14 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 .bag-tab-art { width: calc(38px * var(--d)); height: calc(38px * var(--d)); display: grid; place-items: center; }
 .bag-tab-art > img { width: 100%; height: 100%; object-fit: contain; }
 .inventory-dialog .dialog-body { display: flex; flex-direction: column; }
-.inventory-dialog .seed-grid,.inventory-dialog .bag-tabs { flex-shrink: 0; }
+.inventory-dialog .bag-tabs { flex-shrink: 0; }
 .inventory-empty .empty-art > svg { width: 100%; height: 100%; }
 .fish-empty .empty-art { width: calc(126px * var(--d)); height: calc(102px * var(--d)); border-radius: 50%; border-bottom: 3px solid #b5d1be; background: radial-gradient(ellipse,#c4e6d9,#edf0db 66%,transparent 68%); padding: calc(12px * var(--d)); }
 
 /* 任务簿和积分账本共用庄园的纸张、木色边线与实色状态。 */
-#modal :is(.daily-dialog,.ledger-dialog,.bait-dialog) { max-width: calc(760px * var(--d)); }
+#modal .daily-dialog { --manor-dialog-mobile-height: 704; }
+#modal .ledger-dialog { --manor-dialog-mobile-height: 610; }
+#modal .bait-dialog { --manor-dialog-mobile-height: 670; }
 .quest-summary { display: flex; flex-direction: column; gap: calc(10px * var(--d)); background: #eee4bd; border: 1px solid #cfb87d; border-radius: calc(10px * var(--d)); padding: calc(12px * var(--d)) calc(16px * var(--d)); margin-bottom: calc(14px * var(--d)); color: #73532d; }
 .quest-summary-head { display: flex; align-items: center; gap: calc(14px * var(--d)); }
 .quest-summary-head > div { flex: 1; min-width: 0; }
@@ -1575,10 +1902,7 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 #modal :is(.manor-quest,.bait-choice,.manor-wallet) > .tile-btn { flex: 0 0 auto; min-height: calc(40px * var(--d)); height: auto; padding: calc(8px * var(--d)) calc(12px * var(--d)); white-space: nowrap; }
 .light-note-mobile-rendering #modal :is(.manor-quest,.bait-choice,.manor-wallet) > .tile-btn { min-height: 44px; }
 
-#modal .bait-dialog { height: auto; min-height: 0; }
-#modal .bait-dialog > .dialog-body { flex: 0 1 auto; }
 
-.light-note-mobile-rendering #modal .bait-dialog { height: auto; max-height: calc(100vh - 54px); max-height: calc(100dvh - 54px); }
 #modal .inventory-dialog .inventory-empty > .tile-btn { margin-top: 0; }
 
 /* 箱体已有刻字；首次打开前轻轻提亮箱子，不另悬浮信息牌。 */
@@ -1593,13 +1917,11 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 .quest-bucket {display:flex;align-items:center;gap:calc(12px * var(--d));margin-top:calc(24px * var(--d));padding:calc(14px * var(--d));border-top:1px dashed #ceb67f;color:#826539;font-size:calc(13px * var(--d));}
 .quest-bucket > .game-sprite {width:calc(32px * var(--d));height:calc(36px * var(--d));}
 .quest-bucket small {display:block;margin-top:calc(5px * var(--d));font-size:calc(11px * var(--d));color:#9a815b;}
-#modal .daily-dialog {height:auto;min-height:0;}
 #gardenGuide > .discovery-area {position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;}
 .discovery-area[hidden] {display:none;}
 .discovery-guide {width:calc(255px * var(--d));padding:calc(9px * var(--d)) calc(12px * var(--d));}
 .discovery-guide strong {font-size:max(13px,calc(13px * var(--d)));}
 .discovery-guide p {font-size:max(12px,calc(12px * var(--d)));}
-.light-note-mobile-rendering #modal .daily-dialog {height:auto;max-height:calc(100vh - 54px);max-height:calc(100dvh - 54px);}
 .light-note-mobile-rendering .manor-quest {flex-wrap:wrap;}
 .light-note-mobile-rendering .manor-quest > div:nth-child(2) {flex-basis:calc(100% - 50px);}
 .light-note-mobile-rendering #modal .inventory-dialog .seed-bait-badge {font-size:10px;padding:1px 4px;bottom:-6px;gap:2px;}
@@ -1621,14 +1943,11 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 @keyframes harvest-xp-up {0%{opacity:0;transform:translateY(-4px);}15%,60%{opacity:.95;transform:translateY(-14px);}100%{opacity:0;transform:translateY(-28px);}}
 
 /* 商店 r11：图面、种植节奏、收获价格与购买区分层；沿用游戏密度比例。 */
-#modal .farm-shop-dialog {margin-block:calc(28px * var(--d));max-height:calc(100vh - 72px * var(--d));width:min(calc(960px * max(1,var(--d))),calc(100vw - 28px));border-color:#bd8b46;background:linear-gradient(#fff9e9,#f5e7c6);}
+#modal .farm-shop-dialog {--manor-dialog-base-width:960;border-color:#bd8b46;background:linear-gradient(#fff9e9,#f5e7c6);}
 #modal .farm-shop-dialog .dialog-head {padding:calc(14px * var(--d)) calc(24px * var(--d)) calc(4px * var(--d));}
-#modal .farm-shop-dialog .dialog-body {padding:calc(10px * var(--d)) calc(20px * var(--d));}
-#modal .farm-shop-dialog .dialog-foot {padding:calc(10px * var(--d)) calc(20px * var(--d));}
 .shop-toolbar {display:flex;align-items:center;justify-content:space-between;gap:calc(12px * var(--d));margin-bottom:calc(12px * var(--d));}
 .shop-wallet {padding:calc(5px * var(--d)) calc(12px * var(--d));border:1px solid #ddbb76;border-radius:calc(14px * var(--d));background:#f5e2af;font-size:calc(12px * var(--d));color:#795526;white-space:nowrap;}
 .shop-wallet b {font-size:calc(18px * var(--d));color:#60401d;}
-.market-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(240px * var(--d))),1fr));gap:calc(12px * var(--d));}
 .market-card {min-width:0;display:flex;flex-direction:column;padding:calc(12px * var(--d));border:1px solid #d4b173;border-radius:calc(12px * var(--d));background:linear-gradient(#fffdf5,#fff3d4);box-shadow:inset 0 0 0 2px #ffffff66,0 3px 0 #c7a06b;}
 .market-card header,.supply-card > header {display:flex;align-items:center;justify-content:space-between;gap:calc(7px * var(--d));}
 .market-card h3,.supply-card h3 {margin:0;color:#583c21;font-size:calc(16px * var(--d));}
@@ -1647,13 +1966,10 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 .market-price {display:flex;align-items:baseline;gap:calc(4px * var(--d));margin:calc(6px * var(--d)) 0;color:#8f5825;}
 .market-price strong {font-size:calc(21px * var(--d));line-height:1.2;}
 .market-price small,.market-price span {font-size:calc(11px * var(--d));}
-.market-use {margin-left:auto;color:#618344;}
 .market-actions {display:flex;align-items:center;gap:calc(7px * var(--d));margin-top:auto;}
 #modal .farm-shop-dialog :is(.tile-btn,.button) {min-height:calc(34px * var(--d));border-radius:calc(9px * var(--d));font-size:calc(13px * var(--d));}
 #modal .market-actions .tile-btn {flex:1;min-width:0;padding:calc(6px * var(--d));}
 .market-lock {display:block;width:100%;text-align:center;border:1px solid #c5a66e;border-radius:calc(8px * var(--d));padding:calc(8px * var(--d));color:#7d633e;background:#e9dab8;font-size:calc(12px * var(--d));}
-.market-card.locked {background:#e9e1cf;}
-.market-card.locked .market-art {filter:saturate(.4);opacity:.75;}
 .market-note {text-align:center;margin:calc(14px * var(--d)) 0 0;color:#977b52;font-size:calc(11px * var(--d));}
 .supply-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:calc(14px * var(--d));}
 .supply-card {min-width:0;display:flex;flex-direction:column;gap:calc(8px * var(--d));padding:calc(14px * var(--d));border:1px solid #d0ac6f;border-radius:calc(14px * var(--d));background:linear-gradient(#fffdf4,#fff2d1);box-shadow:0 3px 0 #c7a06b;}
@@ -1672,9 +1988,6 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 #modal .supply-offers .tile-btn {flex:0 0 auto;margin-top:auto;}
 .supply-offers del {font-size:calc(11px * var(--d));margin-left:calc(6px * var(--d));color:#9c927e;}
 .market-discount {position:absolute;right:calc(-4px * var(--d));top:calc(-6px * var(--d));padding:calc(3px * var(--d)) calc(7px * var(--d));border-radius:calc(5px * var(--d));background:#b95337;color:#fff9dc;font-size:calc(11px * var(--d));transform:rotate(5deg);}
-/* ui-density-fixed: 手机商店使用固定触控尺寸，独立于桌面密度。 */
-.light-note-mobile-rendering #modal .farm-shop-dialog .dialog-body {padding:8px 10px;}
-.light-note-mobile-rendering .market-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
 .light-note-mobile-rendering .market-card {padding:9px;}
 .light-note-mobile-rendering .market-display {grid-template-columns:1fr;margin:4px 0;gap:3px;}
 .light-note-mobile-rendering .market-art {height:86px;}
@@ -1707,20 +2020,404 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 @keyframes harvest-crop-out {0%,15%{opacity:1;transform:translateY(0);}100%{opacity:0;transform:translateY(-18px) scale(.92);}}
 .harvest-settling .plot-badge.empty {opacity:0;animation:plot-sow-in .18s .46s forwards;}
 @keyframes plot-sow-in {to{opacity:1;}}
-#modal .farm-shop-dialog .dialog-head p:empty {display:none;}
 @media(prefers-reduced-motion:reduce){.harvest-settling .plot-badge.empty{animation:none;opacity:1;}}
-/* 交易页复用已确认的大图卡，金额和操作各自对齐。 */
-.trade-card {display:flex;flex-direction:column;gap:calc(8px * var(--d));}
-.trade-art {position:relative;overflow:hidden;height:calc(120px * var(--d));display:grid;place-items:center;}
-.trade-art :is(img,svg) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;max-height:100%;}
-.trade-card .market-price {margin:0;padding-block:calc(6px * var(--d));}
-.trade-card > .tile-btn {margin-top:auto;}
-#modal .trade-card > .tile-btn :is(img,.game-icon) {position:static;flex:none;width:calc(24px * var(--d));height:calc(24px * var(--d));object-fit:contain;}
+
+/* Seed catalog and sale ledger share the shop's paper palette. */
+#modal .farm-shop-dialog {
+  --shop-gutter: calc(22px * var(--d));
+  --shop-tap: calc(34px * var(--d));
+  --shop-paper: #fff9e8;
+  --shop-card: #fffdf3;
+  --shop-ink: #483319;
+  --shop-muted: #745630;
+  --shop-gold-ink: #835723;
+  --shop-line: #dfc28e;
+  --shop-divider: #e9d7ad;
+  --shop-green-ink: #3b5c2b;
+}
+#modal .dialog.farm-shop-dialog > .dialog-body {
+  padding: calc(12px * var(--d)) var(--shop-gutter) calc(16px * var(--d));
+  border-radius: 0;
+  background: #fbf2dc;
+}
+#modal .dialog.farm-shop-dialog > .dialog-foot {
+  padding: calc(9px * var(--d)) var(--shop-gutter);
+}
+#modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-action, .shop-sale-summary) > .tile-btn {
+  min-height: var(--shop-tap);
+  padding: calc(4px * var(--d)) calc(10px * var(--d));
+  border-width: 1px;
+  border-radius: calc(8px * var(--d));
+  font-size: calc(12px * var(--d));
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: none;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+#modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-action) > .tile-btn:not(.primary):enabled {
+  border-color: #d4ad6e;
+  background: var(--shop-paper);
+  color: var(--shop-ink);
+  box-shadow: 0 calc(2px * var(--d)) var(--shop-line);
+}
+#modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-summary) > .tile-btn.primary:enabled {
+  border-color: #3f5f27;
+  background: linear-gradient(#769b4a, #567938);
+  color: #fff9e7;
+  box-shadow: inset 0 1px #adc884, 0 calc(2px * var(--d)) #3f5f27;
+}
+#modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-summary) > .tile-btn:disabled {
+  border-color: var(--shop-divider);
+  background: #f5e9c9;
+  color: var(--shop-muted);
+  box-shadow: none;
+}
+#modal .farm-shop-dialog :is(.shop-seed-actions, .shop-sale-action) .action-art { display: none; }
+html.kbd-nav #modal .farm-shop-dialog :is(.shop-main-tabs, .shop-tabs, .shop-seed-actions, .shop-sale-action, .shop-sale-summary) > button:focus-visible {
+  outline: calc(2px * var(--d)) solid #486b2e !important;
+  outline-offset: calc(-3px * var(--d));
+}
+@media (hover: hover) and (pointer: fine) {
+  #modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-action) > .tile-btn:not(.primary):enabled:hover {
+    border-color: #ac7c3f;
+    background: #f6e7bb;
+    filter: none;
+  }
+  #modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-summary) > .tile-btn.primary:enabled:hover {
+    background: #45672e;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-action, .shop-sale-summary) > .tile-btn { transition: none; }
+}
+
+.shop-seed-grid {
+  --shop-seed-gap: calc(11px * var(--d));
+  --shop-seed-columns: 4;
+  --shop-seed-min: calc(148px * var(--d));
+  --shop-seed-fit: calc((100% - (var(--shop-seed-columns) - 1) * var(--shop-seed-gap)) / var(--shop-seed-columns));
+  --shop-seed-art-min: calc(40px * var(--d));
+  --shop-seed-art-max: calc(55px * var(--d));
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--shop-seed-min), var(--shop-seed-fit))), 1fr));
+  gap: var(--shop-seed-gap);
+}
+.shop-seed-card {
+  display: grid;
+  grid-template-rows: minmax(calc(52px * var(--d)), 1fr) auto auto auto;
+  gap: calc(6px * var(--d));
+  min-width: 0;
+  padding: calc(9px * var(--d)) calc(10px * var(--d));
+  border: 1px solid #d4ad6e;
+  border-radius: calc(12px * var(--d));
+  background: linear-gradient(150deg, var(--shop-card), var(--shop-paper));
+  box-shadow: 0 calc(2px * var(--d)) #b58d5040;
+}
+.shop-seed-card.is-locked {
+  border-color: var(--shop-line);
+  background: linear-gradient(150deg, var(--shop-paper), #f5e9c9);
+}
+.shop-seed-stock {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(4px * var(--d));
+  min-width: 0;
+}
+.shop-seed-card h3 {
+  margin: 0;
+  color: var(--shop-ink);
+  font-size: calc(15px * var(--d));
+  line-height: 1.25;
+}
+.shop-seed-card .market-type {
+  flex: none;
+  padding: calc(1px * var(--d)) calc(5px * var(--d));
+  border: 1px solid var(--shop-divider);
+  border-radius: calc(6px * var(--d));
+  background: #f5e9c9;
+  color: var(--shop-muted);
+  font-size: calc(11px * var(--d));
+  line-height: 1.45;
+}
+.shop-seed-card .market-type.multi {
+  border-color: #a0b674;
+  background: #edf2d8;
+  color: var(--shop-green-ink);
+}
+.shop-seed-card .market-type.flower {
+  border-color: #dfbc9f;
+  background: #fae8d8;
+  color: #885635;
+}
+.shop-seed-display {
+  display: grid;
+  grid-template-columns: clamp(var(--shop-seed-art-min), 31%, var(--shop-seed-art-max)) minmax(0, 1fr);
+  align-items: center;
+  gap: calc(7px * var(--d));
+}
+.shop-seed-art {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: calc(9px * var(--d));
+  background: radial-gradient(ellipse at 50% 75%, #f3e0b8, transparent 74%);
+}
+.shop-seed-card.is-locked .shop-seed-art { filter: saturate(.68); }
+.shop-seed-title {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: calc(3px * var(--d)) calc(5px * var(--d));
+}
+.shop-seed-interval {
+  display: block;
+  margin-top: calc(3px * var(--d));
+  color: var(--shop-green-ink);
+  font-size: calc(11px * var(--d));
+  line-height: 1.3;
+}
+.shop-seed-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-radius: calc(7px * var(--d));
+  background: #f0e2c2;
+  color: var(--shop-muted);
+  font-size: calc(11px * var(--d));
+  line-height: 1.25;
+}
+.shop-seed-facts > div { display: grid; align-content: center; padding: calc(4px * var(--d)) calc(2px * var(--d)); text-align: center; }
+.shop-seed-facts > div + div { border-inline-start: 1px solid #e0ca9f; }
+.shop-seed-facts > .shop-seed-yield { background: #e6ecd3; border-radius: 0 calc(7px * var(--d)) calc(7px * var(--d)) 0; }
+.shop-seed-facts dt { font-weight: 680; }
+.shop-seed-facts dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(2px * var(--d));
+  margin: 0;
+  color: var(--shop-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.shop-seed-facts dd b { font-size: calc(17px * var(--d)); font-weight: 800; }
+.shop-seed-yield :is(dt, dd) { color: var(--shop-green-ink); }
+.shop-seed-stock {
+  padding-top: calc(5px * var(--d));
+  border-top: 1px solid var(--shop-divider);
+  color: var(--shop-muted);
+  font-size: calc(11px * var(--d));
+}
+.shop-seed-price { display: inline-flex; align-items: center; gap: calc(3px * var(--d)); color: var(--shop-gold-ink); }
+.shop-seed-price b { font-size: calc(16px * var(--d)); line-height: 1; }
+.shop-seed-price .game-icon { width: calc(16px * var(--d)); height: calc(16px * var(--d)); }
+.shop-seed-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(6px * var(--d)); }
+#modal .dialog.farm-shop-dialog .shop-seed-actions > .tile-btn { min-width: 0; padding-inline: calc(4px * var(--d)); }
+.shop-seed-lock {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5px * var(--d));
+  min-height: var(--shop-tap);
+  border: 1px solid var(--shop-divider);
+  border-radius: calc(8px * var(--d));
+  color: var(--shop-muted);
+  font-size: calc(12px * var(--d));
+  font-weight: 700;
+}
+.shop-seed-lock .game-icon { width: calc(14px * var(--d)); height: calc(14px * var(--d)); }
+
+@media (max-height: 720px) {
+  html:not(.light-note-mobile-rendering) .shop-seed-grid { --shop-seed-art-max: calc(47px * var(--d)); row-gap: calc(8px * var(--d)); }
+  html:not(.light-note-mobile-rendering) .shop-seed-card {
+    grid-template-rows: minmax(calc(48px * var(--d)), 1fr) auto auto auto;
+    padding-block: calc(6px * var(--d));
+    gap: calc(4px * var(--d));
+  }
+  html:not(.light-note-mobile-rendering) .shop-seed-facts > div { padding-block: calc(3px * var(--d)); }
+}
+
+.shop-sale-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(14px * var(--d));
+  --shop-sale-padding: calc(12px * var(--d));
+  --shop-sale-thumb: calc(50px * var(--d));
+  --shop-sale-action-width: calc(94px * var(--d));
+}
+.shop-sale-list {
+  flex: 1 1 calc(365px * var(--d));
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--shop-line);
+  border-radius: calc(13px * var(--d));
+  background: var(--shop-card);
+  color: var(--shop-ink);
+  box-shadow: 0 calc(2px * var(--d)) #af854029;
+}
+.shop-sale-list > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(7px * var(--d));
+  min-height: calc(47px * var(--d));
+  padding: calc(5px * var(--d)) var(--shop-sale-padding);
+}
+.shop-sale-list > header h3 {
+  display: flex;
+  align-items: center;
+  gap: calc(7px * var(--d));
+  margin: 0;
+  font-size: calc(16px * var(--d));
+  line-height: 1.3;
+}
+.shop-sale-list > header .game-icon,
+.shop-sale-list > header .dock-art { width: calc(24px * var(--d)); height: calc(24px * var(--d)); }
+.shop-sale-list > header > span { color: var(--shop-muted); font-size: calc(12px * var(--d)); text-align: end; }
+.shop-sale-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.shop-sale-quantity-col { width: 14%; }
+.shop-sale-price-col { width: 20%; }
+.shop-sale-action-col { width: var(--shop-sale-action-width); }
+.shop-sale-table :is(th, td) { padding: calc(7px * var(--d)) calc(4px * var(--d)); text-align: center; }
+.shop-sale-table th:first-child { padding-inline-start: var(--shop-sale-padding); text-align: start; }
+.shop-sale-table .shop-sale-action { padding-inline-end: var(--shop-sale-padding); text-align: end; }
+.shop-sale-table thead th {
+  padding-block: calc(6px * var(--d));
+  border-block: 1px solid var(--shop-divider);
+  background: #f5e9c9;
+  color: var(--shop-muted);
+  font-size: calc(11px * var(--d));
+  font-weight: 650;
+}
+.shop-sale-table tbody tr + tr { border-top: 1px solid var(--shop-divider); }
+.shop-sale-name {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--d));
+  min-width: 0;
+  font-size: calc(14px * var(--d));
+  line-height: 1.3;
+}
+.shop-sale-name strong { min-width: 0; overflow-wrap: anywhere; }
+.shop-sale-art {
+  flex: none;
+  width: var(--shop-sale-thumb);
+  height: var(--shop-sale-thumb);
+  border-radius: calc(8px * var(--d));
+  background: radial-gradient(ellipse at 50% 68%, #f0dfb7, var(--shop-paper) 75%);
+}
+.shop-sale-layout.is-fish .shop-sale-art { background: radial-gradient(ellipse at 50% 68%, #d9e8dd, #f8f4dd 75%); }
+.shop-sale-art > .fish-art { display: block; width: 100%; height: 100%; object-fit: contain; }
+.shop-sale-table tbody td {
+  color: var(--shop-muted);
+  font-size: calc(11px * var(--d));
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.shop-sale-table td b { color: var(--shop-ink); font-size: calc(16px * var(--d)); }
+.shop-sale-table .shop-sale-price b { color: var(--shop-gold-ink); }
+.shop-sale-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: calc(7px * var(--d));
+  min-height: calc(130px * var(--d));
+  padding: calc(14px * var(--d));
+  border-top: 1px solid var(--shop-divider);
+  color: var(--shop-muted);
+  font-size: calc(14px * var(--d));
+  text-align: center;
+}
+.shop-sale-empty :is(.game-icon, .dock-art) { width: calc(42px * var(--d)); height: calc(42px * var(--d)); }
+.shop-sale-summary {
+  flex: 0 1 max(26%, calc(178px * var(--d)));
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: calc(10px * var(--d));
+  min-width: 0;
+  padding: calc(14px * var(--d));
+  border: 1px solid #a0b674;
+  border-radius: calc(13px * var(--d));
+  background: linear-gradient(145deg, #edf2d8, var(--shop-card) 74%);
+  box-shadow: 0 calc(2px * var(--d)) #77905336;
+}
+.shop-sale-summary h3 { margin: 0; color: var(--shop-green-ink); font-size: calc(15px * var(--d)); }
+.shop-sale-points {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--d));
+  min-width: 0;
+  padding-block-end: calc(8px * var(--d));
+  border-bottom: 1px solid var(--shop-divider);
+  color: var(--shop-gold-ink);
+  font-size: calc(12px * var(--d));
+  overflow-wrap: anywhere;
+}
+.shop-sale-points .game-icon { width: calc(27px * var(--d)); height: calc(27px * var(--d)); }
+.shop-sale-points strong {
+  color: var(--shop-green-ink);
+  font-size: calc(27px * var(--d));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.08;
+}
+.shop-sale-note { flex-basis: 100%; margin: 0; }
+
+html.light-note-mobile-rendering #modal .farm-shop-dialog {
+  --shop-gutter: calc(10px * var(--d));
+  --shop-tap: calc(44px * var(--d));
+}
+.light-note-mobile-rendering .shop-seed-grid {
+  --shop-seed-columns: 2;
+  --shop-seed-min: calc(118px * var(--d));
+  --shop-seed-gap: calc(8px * var(--d));
+  --shop-seed-art-min: calc(36px * var(--d));
+  --shop-seed-art-max: calc(48px * var(--d));
+}
+.light-note-mobile-rendering .shop-seed-card { padding-inline: calc(7px * var(--d)); }
+.light-note-mobile-rendering .shop-seed-card h3 { font-size: calc(14px * var(--d)); }
+.light-note-mobile-rendering .shop-seed-display { gap: calc(4px * var(--d)); }
+.light-note-mobile-rendering .shop-seed-facts dd b { font-size: calc(14px * var(--d)); }
+@media (max-width: 360px) {
+  .shop-seed-facts dd { display: grid; justify-items: center; gap: 0; }
+}
+.light-note-mobile-rendering .shop-sale-layout {
+  --shop-sale-padding: calc(7px * var(--d));
+  --shop-sale-thumb: calc(36px * var(--d));
+  --shop-sale-action-width: calc(71px * var(--d));
+  gap: calc(10px * var(--d));
+}
+.light-note-mobile-rendering .shop-sale-list { flex-basis: 100%; }
+.light-note-mobile-rendering .shop-sale-list > header { min-height: calc(44px * var(--d)); padding-inline: calc(10px * var(--d)); }
+.light-note-mobile-rendering .shop-sale-name { gap: calc(4px * var(--d)); font-size: calc(12px * var(--d)); }
+.light-note-mobile-rendering .shop-sale-quantity-col { width: 15%; }
+.light-note-mobile-rendering .shop-sale-price-col { width: 21%; }
+.light-note-mobile-rendering .shop-sale-table :is(th, td) { padding-block: calc(6px * var(--d)); }
+.light-note-mobile-rendering .shop-sale-table tbody td:not(.shop-sale-action) { padding-inline: calc(2px * var(--d)); }
+.light-note-mobile-rendering #modal .dialog.farm-shop-dialog .shop-sale-action > .tile-btn { padding-inline: calc(5px * var(--d)); }
+.light-note-mobile-rendering .shop-sale-summary {
+  flex: 1 1 100%;
+  position: static;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(5px * var(--d));
+  padding: calc(9px * var(--d));
+}
+.light-note-mobile-rendering .shop-sale-summary h3 { grid-column: 1 / -1; }
+.light-note-mobile-rendering .shop-sale-points { padding: 0; border: 0; }
+
 .buyback-empty {display:grid;justify-items:center;gap:calc(10px * var(--d));padding-block:calc(45px * var(--d));color:#8a704c;}
 .buyback-empty > .game-icon {width:calc(58px * var(--d));height:calc(58px * var(--d));opacity:.7;}
 .buyback-empty p {margin:0;font-size:calc(12px * var(--d));}
 .trade-note {font-size:calc(12px * var(--d));line-height:1.7;color:#826b44;}
-.trade-grid > .farm-empty {grid-column:1/-1;}
 .recent-buyback {margin-top:calc(16px * var(--d));padding-top:calc(10px * var(--d));border-top:1px solid #dbc38f;}
 .recent-buyback h3 {margin:0 0 calc(8px * var(--d));font-size:calc(14px * var(--d));}
 .buyback-list {display:grid;gap:calc(10px * var(--d));}
@@ -1735,7 +2432,6 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 .wildlife-card > strong {position:absolute;bottom:calc(8px * var(--d));left:0;right:0;text-align:center;font-size:calc(13px * var(--d));}
 .wildlife-detail-art {position:relative;height:calc(210px * var(--d));display:grid;place-items:center;}
 .wildlife-detail-art :is(img,svg) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;}
-.light-note-mobile-rendering .trade-art {position:relative;height:96px;}
 .light-note-mobile-rendering .buyback-row {gap:8px;padding:8px;flex-wrap:wrap;}
 .light-note-mobile-rendering .buyback-art {width:60px;height:48px;}
 .light-note-mobile-rendering .buyback-row .tile-btn {margin-left:auto;}
@@ -1744,29 +2440,13 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 /* ui-density-fixed: 移动共享基线的触控目标，独立于桌面密度。 */
 html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {min-height:44px;}
 
-/* r14 已确认的背包肥料页：库存和操作共用原来的肥料数据与素材。 */
+/* 背包页签的肥料图标与产出的肥料用同一套素材。 */
 .bag-tab-art .fert-sack {width:100%;height:100%;}
-.fert-inventory {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:calc(12px * var(--d));}
-.fert-item {display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:calc(12px * var(--d));border:1px solid #d4b173;border-radius:calc(10px * var(--d));background:linear-gradient(#fffdf4,#fff3d6);text-align:center;}
-.fert-item-art {position:relative;width:100%;height:calc(112px * var(--d));}
-#modal .fert-item-art > .fert-icon {position:absolute;left:50%;top:50%;translate:-50% -50%;display:block;width:calc(90px * var(--d));height:calc(90px * var(--d));max-width:100%;max-height:100%;margin:0;}
-.fert-item-art .fert-sack {width:100%;height:100%;}
-.fert-item-art img {width:100%;height:100%;object-fit:contain;}
-.fert-item h3 {margin:calc(10px * var(--d)) 0;color:#593d22;font-size:calc(15px * var(--d));line-height:1.5;}
-.fert-item-stock {padding:calc(5px * var(--d));background:#f3e6c8;border-radius:calc(6px * var(--d));color:#7b613d;font-size:calc(12px * var(--d));}
-.fert-item-effect {display:grid;gap:calc(3px * var(--d));padding:calc(12px * var(--d)) 0;}
-.fert-item-effect small {font-size:calc(11px * var(--d));color:#87704e;}
-.fert-item-effect strong {font-size:calc(22px * var(--d));color:#496c30;}
-.fert-item .tile-btn {width:100%;margin-top:auto;}
-.fert-item.empty .fert-item-art {filter:saturate(.3);opacity:.6;}
-#modal .fert-item .tile-btn:disabled {opacity:1;background:#e9e1cd;border-color:#c9bea3;color:#7e745e;box-shadow:none;}
-
 /* 商店顶部：交易分段与分类分层，金币回到页头。 */
 #modal .farm-shop-dialog .dialog-head {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:calc(12px * var(--d));padding:calc(14px * var(--d)) calc(20px * var(--d));}
 #modal .farm-shop-dialog .dialog-head > div {grid-column:2;justify-self:center;}
 #modal .farm-shop-dialog .shop-wallet {grid-column:3;justify-self:end;}
 .shop-toolbar {margin-bottom:calc(8px * var(--d));}
-.facility-grid {display:grid;grid-template-columns:minmax(0,1fr);}
 .facility-card {display:grid;gap:calc(16px * var(--d));width:100%;max-width:calc(760px * var(--d));box-sizing:border-box;margin-inline:auto;padding:calc(20px * var(--d));border:1px solid #cba76f;border-radius:calc(16px * var(--d));background:linear-gradient(#fffdf4,#f9edcf);box-shadow:inset 0 1px #fff,0 calc(4px * var(--d)) #bd9b64;}
 .facility-overview {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);align-items:center;gap:calc(20px * var(--d));}
 .facility-overview header {display:flex;align-items:center;gap:calc(8px * var(--d));flex-wrap:wrap;}
@@ -1796,8 +2476,11 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {min-height:4
 .upgrade-preview {display:flex;align-items:center;justify-content:center;gap:calc(16px * var(--d));color:#547a3b;}
 .upgrade-preview > img {width:calc(110px * var(--d));height:calc(110px * var(--d));object-fit:contain;}
 .upgrade-materials {justify-content:center;padding:calc(12px * var(--d));border:1px solid #ddc48d;border-radius:calc(10px * var(--d));background:#fbf0d8;}
-#modal .dialog.purifier-upgrade-dialog,
-html.light-note-mobile-rendering #modal .dialog.purifier-upgrade-dialog {width:min(calc(560px * var(--d)),calc(100vw - 32px));height:auto;min-height:0;max-height:calc(100vh - 56px * var(--d));max-height:calc(100dvh - 56px * var(--d));}
+#modal .purifier-upgrade-dialog {
+  --manor-dialog-base-width: 560;
+  --manor-dialog-base-height: 540;
+  --manor-dialog-mobile-height: 610;
+}
 
 /* 目的地保持四个，农事操作收进作物详情。插画尺寸沿舞台坐标缩放。 */
 .main-tank-scenery {position:absolute;z-index:2;max-width:none;pointer-events:none;object-fit:fill;}
@@ -1849,14 +2532,6 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 @keyframes purifier-build {from{opacity:0;transform:translateY(7%);}to{opacity:1;transform:translateY(0);}}
 @media(prefers-reduced-motion:reduce){.purifier-water :is(i,b),.scene-purifier.just-built .purifier-art {animation:none;}}
 
-/* ui-density-fixed: 手机背包固定触控密度，页面使用共享移动渲染基线。 */
-.light-note-mobile-rendering .fert-inventory {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
-/* ui-density-fixed: 手机肥料卡片固定触控密度。 */
-.light-note-mobile-rendering .fert-item {padding:10px;}
-/* ui-density-fixed: 手机插画固定展示高度，独立于桌面档位。 */
-.light-note-mobile-rendering .fert-item-art {height:90px;}
-/* ui-density-fixed: 手机标题保持可读字号。 */
-.light-note-mobile-rendering .fert-item h3 {font-size:14px;}
 /* ui-density-fixed: 手机背包四页签可在 320px 同行显示。 */
 .light-note-mobile-rendering .bag-tabs {gap:5px;}
 /* ui-density-fixed: 手机页签图画占位固定，不跟随桌面密度。 */
@@ -1879,7 +2554,6 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 /* 背包标题沿用已确认的绿色木牌，物品区保持紧凑。 */
 
 /* r14 已确认的邻居图鉴：自然栖息地插画、每日礼物与随机动作各自成组。 */
-#modal .atlas-dialog {width:min(calc(1100px * var(--d)),calc(100vw - 32px));height:min(calc(760px * var(--d)),calc(100vh - 56px * var(--d)));height:min(calc(760px * var(--d)),calc(100dvh - 56px * var(--d)));}
 #modal .wildlife-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(12px * var(--d));}
 #modal .wildlife-grid > .wildlife-card {position:relative;aspect-ratio:auto;min-height:0;display:grid;grid-template-columns:38% minmax(0,1fr);align-items:center;gap:calc(6px * var(--d));padding:calc(12px * var(--d));border:1px solid #cba86f;border-radius:calc(12px * var(--d));background:linear-gradient(#fffdf3,#fff2d4);box-shadow:inset 0 1px #fffef9,0 3px #d7bb84;text-align:center;}
 #modal .wildlife-card > strong {grid-column:2;position:static;display:block;min-width:50%;padding:calc(3px * var(--d)) calc(12px * var(--d));border:1px solid #7da452;border-radius:calc(6px * var(--d));background:linear-gradient(#87b562,#5f8b40);color:#fffdf2;font-size:calc(15px * var(--d));line-height:1.5;box-shadow:inset 0 1px #bad598,0 2px #537b39;}
@@ -1892,7 +2566,11 @@ html.light-note-mobile-rendering [data-manor-area="garden"] [data-dock="garden"]
 .wildlife-card-gift > span {display:block;width:calc(30px * var(--d));height:calc(30px * var(--d));flex-shrink:0;}
 .wildlife-card-gift :is(img,.fert-sack) {width:100%;height:100%;object-fit:contain;}
 .wildlife-card:focus-visible {outline:2px solid #598b3a;outline-offset:2px;}
-#modal .wildlife-detail-dialog.tabbed-dialog {width:min(calc(570px * var(--d)),calc(100vw - 32px));height:auto;max-height:calc(100vh - 56px * var(--d));max-height:calc(100dvh - 56px * var(--d));min-height:0;}
+#modal .wildlife-detail-dialog {
+  --manor-dialog-base-width: 570;
+  --manor-dialog-base-height: 668;
+  --manor-dialog-mobile-height: 728;
+}
 #modal .wildlife-detail-dialog .dialog-head {padding:calc(16px * var(--d)) calc(24px * var(--d)) calc(4px * var(--d));}
 #modal .wildlife-detail-dialog .dialog-head > div {display:grid;justify-items:center;}
 #modal .wildlife-detail-dialog .dialog-head p {display:inline-block;min-height:0;margin:calc(7px * var(--d)) 0 0;padding:calc(2px * var(--d)) calc(15px * var(--d));border:1px solid #e3c28a;border-radius:calc(18px * var(--d));background:#f5e3bd;font-size:calc(11px * var(--d));}

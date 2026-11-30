@@ -10,12 +10,12 @@
     @back="goBack"
   >
     <template #meta>
-      <BChip tone="note">{{
+      <BChip tone="neutral">{{
         t('note.templateManager.count', { count: templates.length, limit: NOTE_TEMPLATE_LIMIT })
       }}</BChip>
     </template>
     <template #actions>
-      <BButton type="primary" :disabled="limitReached" @click="openCreateDialog">
+      <BButton class="note-template-manager__create" :disabled="limitReached || saving" @click="openCreateDialog">
         <SvgIcon :src="icon.common.add" size="16" aria-hidden="true" />
         {{ t('note.templateManager.create') }}
       </BButton>
@@ -28,6 +28,7 @@
         :active-id="activeId"
         :loading="listLoading"
         :error="listError"
+        :disabled="saving"
         :mobile="bookmark.isMobile"
         @select="selectTemplate"
         @retry="loadTemplates(activeId)"
@@ -48,35 +49,34 @@
           />
         </template>
         <template v-else>
-          <div v-if="activeTemplate && !detailLoading && !detailError" class="note-template-manager__action-bar">
-            <div class="note-template-manager__action-copy">
-              <strong>{{ activeTemplate.name }}</strong>
-              <span>{{ t('note.templateManager.usage') }}</span>
-            </div>
-            <div v-if="!bookmark.isMobile" class="note-template-manager__desktop-actions">
-              <BButton @click="startEdit">
-                <SvgIcon :src="icon.card_edit" size="15" aria-hidden="true" />
-                {{ t('common.edit') }}
-              </BButton>
-              <BButton :loading="duplicating" :disabled="limitReached" @click="duplicateActive">
-                <SvgIcon :src="icon.noteDetail.imageToolbar.copy" size="15" aria-hidden="true" />
-                {{ t('note.templateManager.duplicate') }}
-              </BButton>
-              <BButton type="danger" @click="confirmDeleteActive">
-                <SvgIcon :src="icon.noteDetail.delete" size="15" aria-hidden="true" />
-                {{ t('common.delete') }}
-              </BButton>
-              <BButton type="primary" @click="useActiveTemplate">{{ t('note.templateManager.use') }}</BButton>
-            </div>
-          </div>
           <NoteTemplatePreview
             v-if="activeId"
             :template="activeTemplate"
             :loading="detailLoading"
             :error="detailError"
             @retry="loadTemplateDetail(activeId)"
-          />
-          <div v-else class="note-template-manager__empty">
+          >
+            <template v-if="!bookmark.isMobile" #actions>
+              <BButton @click="startEdit">
+                <SvgIcon :src="icon.card_edit" size="15" aria-hidden="true" />
+                {{ t('common.edit') }}
+              </BButton>
+              <BActionMenu
+                :items="desktopMenuItems"
+                placement="bottom-right"
+                :aria-label="t('common.more')"
+                @select="handleTemplateAction"
+              >
+                <BButton :loading="duplicating" :aria-label="t('common.more')">
+                  <SvgIcon :src="icon.common.more" size="16" aria-hidden="true" />
+                  {{ t('common.more') }}
+                  <SvgIcon :src="icon.table_sort_down" size="10" aria-hidden="true" />
+                </BButton>
+              </BActionMenu>
+              <BButton type="primary" @click="useActiveTemplate">{{ t('note.templateManager.use') }}</BButton>
+            </template>
+          </NoteTemplatePreview>
+          <div v-else-if="!listLoading && !listError" class="note-template-manager__empty">
             <span class="note-template-manager__empty-icon">
               <SvgIcon :src="icon.noteDetail.template" size="28" aria-hidden="true" />
             </span>
@@ -144,7 +144,7 @@
       v-model:open="mobileActionsOpen"
       :object-title="activeTemplate?.name || t('common.more')"
       :actions="mobileActions"
-      @action="handleMobileAction"
+      @action="handleTemplateAction($event.key)"
     />
   </ResourcePageShell>
 </template>
@@ -155,6 +155,8 @@
   import { useI18n } from 'vue-i18n';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
+  import type { BActionMenuItem } from '@/components/base/BasicComponents/actionMenu';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -222,6 +224,20 @@
     },
     { key: 'delete', label: t('common.delete'), icon: icon.noteDetail.delete, danger: true, dividerBefore: true },
   ]);
+  const desktopMenuItems = computed<BActionMenuItem[]>(() =>
+    mobileActions.value
+      .filter((action) => action.key !== 'edit')
+      .flatMap((action) => [
+        ...(action.dividerBefore ? [{ key: `divider-${action.key}`, divider: true }] : []),
+        {
+          key: action.key,
+          label: action.label,
+          icon: action.icon,
+          danger: action.danger,
+          disabled: action.disabled || action.loading,
+        },
+      ]),
+  );
   let listRequest = 0;
   let detailRequest = 0;
   let allowRouteLeave = false;
@@ -308,8 +324,15 @@
     await performSelectTemplate(id, syncRoute);
   }
   function openCreateDialog() {
+    if (saving.value) return;
     if (blockGuestWrite('add-note-template')) return;
     if (limitReached.value) return void message.warning(t('note.templateManager.limitReached'));
+    if (editing.value && editDirty.value) {
+      confirmDiscard(() => {
+        createDialogVisible.value = true;
+      });
+      return;
+    }
     createDialogVisible.value = true;
   }
   function createTemplate(type: NoteTemplateType) {
@@ -332,6 +355,7 @@
     editKey.value += 1;
   }
   function cancelEditing() {
+    if (saving.value) return;
     const finish = () => {
       editing.value = false;
       editDirty.value = false;
@@ -357,10 +381,11 @@
         editingNew.value = false;
         activeId.value = createdId;
         syncRouteTemplate(createdId);
+        // 新建已保存，内部刷新不应再触发放弃修改确认。
+        editDirty.value = false;
         await loadTemplates(createdId);
         editing.value = true;
         editKey.value += 1;
-        editDirty.value = false;
         return;
       }
       if (!activeTemplate.value) return;
@@ -478,13 +503,17 @@
       syncRouteTemplate('');
       return;
     }
-    allowRouteLeave = true;
-    void router.push('/noteLibrary');
+    const leave = () => {
+      allowRouteLeave = true;
+      void router.push('/noteLibrary');
+    };
+    if (editing.value && editDirty.value) confirmDiscard(leave);
+    else leave();
   }
-  function handleMobileAction(action: MobilePageActionItem) {
-    if (action.key === 'edit') startEdit();
-    if (action.key === 'duplicate') void duplicateActive();
-    if (action.key === 'delete') confirmDeleteActive();
+  function handleTemplateAction(key: string) {
+    if (key === 'edit') startEdit();
+    if (key === 'duplicate') void duplicateActive();
+    if (key === 'delete') confirmDeleteActive();
   }
   function beforeUnload(event: BeforeUnloadEvent) {
     if (!editing.value || !editDirty.value) return;
@@ -524,16 +553,24 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .note-template-manager {
+    .workspace-canvas-surface();
     width: 100%;
+    box-sizing: border-box;
     min-height: 0;
     height: 100%;
     display: flex;
     overflow: hidden;
-    border: 1px solid var(--surface-border-color);
+    border: 1px solid var(--workspace-border);
     border-radius: 16px;
-    background: var(--workspace-panel-bg-color);
     box-shadow: var(--surface-card-shadow);
+  }
+  .note-template-manager__create:not(:disabled) {
+    border: 1px solid var(--primary-color);
+    color: var(--primary-color);
+    background: transparent;
   }
   .note-template-manager__main {
     min-width: 0;
@@ -543,42 +580,6 @@
     flex: 1 1 auto;
     flex-direction: column;
     overflow: hidden;
-  }
-  .note-template-manager__action-bar {
-    min-height: var(--ui-layout-58, 58px);
-    box-sizing: border-box;
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-16, 16px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-16, 16px);
-    border-bottom: 1px solid var(--surface-border-color);
-    background: var(--card-background);
-  }
-  .note-template-manager__action-copy {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-2, 2px);
-  }
-  .note-template-manager__action-copy strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .note-template-manager__action-copy span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .note-template-manager__desktop-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-  }
-  .note-template-manager__desktop-actions :deep(.b_btn) {
-    gap: var(--ui-space-6, 6px);
   }
   .note-template-manager__empty {
     height: 100%;
@@ -659,10 +660,6 @@
       border-radius: 0;
       background: transparent;
       box-shadow: none;
-    }
-    .note-template-manager__action-bar {
-      min-height: 52px;
-      padding-inline: var(--mobile-page-gutter, 14px);
     }
     .note-template-manager__main {
       width: 100%;

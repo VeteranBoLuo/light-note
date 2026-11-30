@@ -45,6 +45,8 @@ export default {
   },
   // 庄园游戏入口：立体菜园、小屋与海湾；小尺寸保留清晰的彩色轮廓。
   manor: {
+    journalGuide: achievementGlyph('<path d="M12 6c-3-2.3-6.3-2.8-9-2v14c3-.8 6-.5 9 2 3-2.5 6-2.8 9-2V4c-2.7-.8-6-.3-9 2Zm0 0v14"/>'),
+    sceneMusic: achievementGlyph('<path d="M10 17V5l9-2v12M10 8l9-2"/><ellipse cx="7" cy="17.5" rx="3" ry="2.5"/><ellipse cx="16" cy="15.5" rx="3" ry="2.5"/>'),
     water: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M12 3s-6.5 7.1-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.1 12 3 12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 14.5a3 3 0 0 0 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     entry: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 32 32" fill="none"><path d="m2 20 13-7.5 15 7.8v4L17 31 2 24Z" fill="#A66B37" stroke="#744927" stroke-width="1.1" stroke-linejoin="round"/><path d="m2 20 13-7.5 15 7.8L17 27Z" fill="#93CB65" stroke="#4E833B" stroke-width="1.1" stroke-linejoin="round"/><path d="m17 27 13-6.7v4L17 31Z" fill="#815330"/><path d="m16.8 20.6 6.6-2.5 4.2 2.2-7.2 3.5Z" fill="#54BDCA"/><path d="m18.9 21 3.6-1.4m-1.9 3 3.8-1.7" stroke="#C3F4EE" stroke-width=".9" stroke-linecap="round"/><path d="M6.6 18V11l7-4.2L21 11v7.2l-7.2 3.9Z" fill="#FFF0C4" stroke="#9A6238" stroke-width="1.1" stroke-linejoin="round"/><path d="m13.8 21.9 7.2-3.7V11l-7.2 3.5Z" fill="#E8C188"/><path d="m5.1 11.3 8.4-6.8L22 9.6l-8.1 5.2Z" fill="#F78B42" stroke="#A9512E" stroke-width="1.1" stroke-linejoin="round"/><path d="m5.1 11.3 8.4-6.8L14 7l-7.4 5.4Z" fill="#FFC45A"/><path d="M9 19.2v-4.7l3 1.5v4.8" fill="#AA663A"/><path d="m16.6 15.8 2.5-1.3v2.9l-2.5 1.3Z" fill="#55B8D0" stroke="#FFF4D9" stroke-width=".8" stroke-linejoin="round"/><path d="M24 13V7.1" stroke="#557C32" stroke-width="1.5" stroke-linecap="round"/><path d="M24 8C19.8 7.7 18.8 4.7 19.5 2 23.8 2 25 4.4 24 8Z" fill="#79BA49" stroke="#4C8437" stroke-width="1"/><path d="M24 7.8c-.1-4 2.1-6.3 6.1-6.3.3 3.8-1.5 6.4-6.1 6.3Z" fill="#AFD858" stroke="#4C8437" stroke-width="1"/><path d="m4.5 22 4-2m-.6 3.8 3.4-1.7" stroke="#5E993D" stroke-width="1.1" stroke-linecap="round"/></svg>',
   },
@@ -343,6 +345,7 @@ export default {
   },
 
   settings: {
+    agent: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3.5v5m7-5v5M6.5 8.5h11v3a5.5 5.5 0 0 1-11 0zm5.5 8.5v3.5M4.5 8.5h15"/></g></svg>',
     /** 外观与语言:半明半暗的圆,表达主题明暗切换 */
     appearance:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>',

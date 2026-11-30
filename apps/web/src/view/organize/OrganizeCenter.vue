@@ -672,6 +672,7 @@
   } from '@/api/organizeApi';
   import { batchDeleteSearchResources, clearGlobalSearchCache } from '@/api/search';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { generateUUID } from '@/utils/common';
   import { scrollIntoContainer } from '@/utils/scrolling';
   import {
@@ -1529,8 +1530,7 @@
     organizeMainRef.value?.scrollTo({ top: 0 });
   }
   function leaveOrganizer() {
-    if (window.history.length > 1) router.back();
-    else void router.replace('/search');
+    returnToPreviousPage(router, '/search');
   }
 
   useMobileTopBar(['organizeCenter'], {

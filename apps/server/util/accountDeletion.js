@@ -76,6 +76,8 @@ const DIRECT_DELETE_TABLES = Object.freeze([
   ['security_account_bans', 'user_id'],
   ['security_account_reputation', 'user_id'],
   ['user_sessions', 'user_id'],
+  ['agent_access_grants', 'user_id'],
+  ['agent_folder_creations', 'user_id'],
   ['community_chat_member_profiles', 'user_id'],
   ['community_chat_user_identities', 'user_id'],
   ['community_chat_custom_stickers', 'user_id'],

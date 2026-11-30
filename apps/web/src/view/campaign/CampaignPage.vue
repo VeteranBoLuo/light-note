@@ -9,7 +9,7 @@
       >
       <CampaignShowcase v-else :presentation="presentation" @select="select" />
       <div class="campaign-page__back scene-footnotes"
-        ><BButton class="scene-link" @click="router.push('/store')">{{ t('autumn.backStore') }}</BButton
+        ><BButton class="scene-link" @click="returnToStore">{{ t('autumn.backStore') }}</BButton
         ><BButton v-if="journey" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton
         ><EntitlementPurchaseProgress ref="progress" @credited="refreshAfterPurchase"
       /></div>
@@ -32,6 +32,7 @@
   import { bookmarkStore, useUserStore } from '@/store';
   import { getCampaignPresentation, type CampaignPresentation, type SupportCampaignPackage } from '@/api/supportApi';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -47,6 +48,8 @@
     user = useUserStore(),
     bookmark = bookmarkStore();
   const { t } = useI18n();
+  const goBack = () => returnToPreviousPage(router, '/store');
+  const returnToStore = () => returnToPreviousPage(router, '/store', '/store');
   const presentation = ref<CampaignPresentation | null>(null),
     loading = ref(false),
     hidden = ref(false),
@@ -117,7 +120,7 @@
   }
   useMobileTopBar(['campaign'], {
     title: () => t('autumn.entry'),
-    onBack: () => router.push('/store'),
+    onBack: goBack,
     showNotification: false,
   });
   useForegroundRefresh({ refresh: load, staleMs: 0 });

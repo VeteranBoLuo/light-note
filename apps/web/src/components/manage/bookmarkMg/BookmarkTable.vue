@@ -1710,6 +1710,7 @@
       const formData = new FormData();
       formData.append('file', file);
       const res = await apiBasePost('/api/bookmark/importBookmarksHtml', formData, {
+        silent: true,
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       if (res.status === 200) {

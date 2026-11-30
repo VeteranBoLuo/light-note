@@ -186,7 +186,7 @@ describe('todoService', () => {
   it('软删除始终带 user_id 条件', async () => {
     connection.query.mockResolvedValueOnce([{ affectedRows: 1 }]).mockResolvedValueOnce([{ affectedRows: 1 }]);
     await expect(deleteTodo(connection, 'user-3', 'todo-2')).resolves.toBe(1);
-    expect(connection.query.mock.calls[0][1]).toEqual(['todo-2', 'user-3']);
+    expect(connection.query.mock.calls[0][1]).toEqual([null, expect.stringMatching(/^[a-f0-9-]{36}$/), 'todo-2', 'user-3']);
     expect(connection.query.mock.calls[1][1]).toEqual(['todo-2', 'user-3']);
   });
 

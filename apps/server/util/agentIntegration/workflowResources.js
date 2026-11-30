@@ -1,0 +1,409 @@
+import { createHash } from 'node:crypto';
+import { BUILTIN_NOTE_BODIES } from '@lightnote/shared/note-templates';
+import { normalizeNoteType } from '@lightnote/shared';
+import pool from '../../db/index.js';
+import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
+import { enqueueBookmarkArchive, getBookmarkArchiveStatus } from '../bookmarkArchiveJobs.js';
+import { recheckBookmarkHealth } from '../linkHealth.js';
+import { normalizeCanonicalNoteRecord } from '../noteReadModel.js';
+import { getBookmarkSnapshot } from '../snapshot.js';
+import { assertTodoPlanFeatureEnabled } from '../todoPlanFeature.js';
+import { resolveDuplicateBookmarkGroup } from '../services/bookmarkDuplicateService.js';
+import { actOnDailyReviewItem } from '../services/dailyReviewService.js';
+import { createNote, snapshotOwnedNoteVersion } from '../services/noteService.js';
+import { restoreOwnedNoteVersion } from '../services/noteVersionRestoreService.js';
+import { updateOwnedTagDetails } from '../services/tagService.js';
+import { singleTodoPlanDraft } from '../services/todoSingleTaskService.js';
+import {
+  createTodoPlan,
+  previewTodoPlan,
+  runIdempotentTodoMutation,
+  updateTodoPlan,
+} from '../services/todoSeriesService.js';
+import { batchSetTodoStatus, updateTodo } from '../services/todoService.js';
+import { cancelToolboxJob, saveToolboxArtifactToNote } from '../toolbox/service.js';
+import { addToolboxWorkspaceResources, getToolboxWorkspace, listToolboxWorkspaces } from '../toolbox/workspace.js';
+import { AgentAccessError } from './grants.js';
+import { cloudUrl, getTodo, inTransaction, lightNoteUrl, noteUrl, todoUrl, unavailable } from './resources.js';
+
+function businessError(code, message, status = 409) {
+  return new AgentAccessError(code, status, message);
+}
+
+async function currentTodo(db, userId, id, lock = false) {
+  const [[row]] = await db.query(
+    `SELECT id,title,description,priority,checklist,start_at,due_at,instance_timezone,series_id,status,update_time,plan_version
+       FROM todo_items WHERE id=? AND user_id=? AND del_flag=0${lock ? ' FOR UPDATE' : ''}`,
+    [id, userId],
+  );
+  if (!row) throw unavailable();
+  return row;
+}
+
+function todoContext(row) {
+  return createHash('sha256').update(JSON.stringify(row)).digest('hex');
+}
+
+function planInput({
+  title,
+  description,
+  priority,
+  checklist,
+  timezone,
+  anchorDate,
+  startTime,
+  dueTime,
+  frequency,
+  interval,
+  weekdays,
+  occurrences,
+  untilDate,
+  reminderTime,
+}) {
+  return {
+    title,
+    description,
+    priority,
+    checklist,
+    taskMode: frequency ? 'independent' : 'single',
+    timing: { timezone, anchorDate, startTime, dueTime },
+    plan: frequency
+      ? {
+          type: 'scheduled',
+          frequency,
+          interval,
+          weekdays,
+          end: untilDate
+            ? { mode: 'until', untilDate }
+            : occurrences
+              ? { mode: 'count', count: occurrences }
+              : { mode: 'never' },
+        }
+      : { type: 'once', pastPolicy: 'keep_overdue' },
+    ...(frequency
+      ? {
+          reminder: reminderTime
+            ? {
+                mode: 'once_per_instance',
+                channels: ['in_app'],
+                trigger: { type: 'fixed_time', fixedTime: reminderTime },
+              }
+            : { mode: 'none' },
+        }
+      : {
+          singleTaskReminder: reminderTime
+            ? {
+                version: 1,
+                mode: 'once',
+                channels: ['in_app'],
+                once: { type: 'fixed_at', fixedAt: anchorDate + 'T' + reminderTime },
+              }
+            : { version: 1, mode: 'none', channels: [] },
+        }),
+  };
+}
+
+function checkPlanFeatures(input) {
+  assertTodoPlanFeatureEnabled('base');
+  if (input.frequency) assertTodoPlanFeatureEnabled('independentAdvanced');
+  if (input.reminderTime && !input.frequency) assertTodoPlanFeatureEnabled('singleSchedule');
+  if (input.occurrences != null && input.untilDate)
+    throw businessError('INVALID_ARGUMENTS', '请只指定一种结束条件。', 400);
+}
+
+export async function previewPlan({ todoId, ...input }, { userId }) {
+  checkPlanFeatures(input);
+  const row = todoId ? await currentTodo(pool, userId, todoId) : null;
+  const preview = previewTodoPlan(planInput(input));
+  return {
+    previewHash: preview.previewHash,
+    contextHash: row ? todoContext(row) : null,
+    occurrences: preview.occurrences
+      .slice(0, 5)
+      .map(({ occurrenceDate, startAt, dueAt }) => ({ date: occurrenceDate, startAt, dueAt })),
+    warnings: preview.warnings.map((warning) =>
+      typeof warning === 'string' ? warning : String(warning.code || warning.message || ''),
+    ),
+  };
+}
+
+export async function savePlan({ todoId, scope, previewHash, contextHash, requestId, ...input }, { userId }) {
+  checkPlanFeatures(input);
+  const draft = { ...planInput(input), previewHash, idempotencyKey: 'mcp:plan:' + requestId };
+  const saved = await inTransaction((db) => {
+    if (!todoId) return createTodoPlan(db, userId, draft);
+    const command = { ...draft, todoId, scope: scope ?? 'current', contextHash };
+    return runIdempotentTodoMutation(db, userId, command, 'agent_update_plan', async () => {
+      const current = await currentTodo(db, userId, todoId, true);
+      if (todoContext(current) !== contextHash) throw businessError('TODO_PREVIEW_STALE', '待办已更新，请重新预览。');
+      return updateTodoPlan(db, userId, command);
+    });
+  });
+  const id = String(saved.todoId || todoId);
+  return { id, seriesId: saved.seriesId ?? null, url: todoUrl(id) };
+}
+
+export async function setReminder({ id, remindAt, requestId }, { userId }) {
+  assertTodoPlanFeatureEnabled('base');
+  if (remindAt !== null) assertTodoPlanFeatureEnabled('singleSchedule');
+  const command = { todoId: id, remindAt, idempotencyKey: 'mcp:reminder:' + requestId };
+  await inTransaction((db) =>
+    runIdempotentTodoMutation(db, userId, command, 'agent_set_reminder', async () => {
+      const current = await currentTodo(db, userId, id, true);
+      if (current.series_id || Number(current.plan_version) !== 2) {
+        throw businessError('TODO_REMINDER_REQUIRES_PLAN', '请通过计划编辑或在网页修改历史待办的提醒。');
+      }
+      const draft = singleTodoPlanDraft({
+        title: current.title,
+        description: current.description,
+        priority: current.priority,
+        checklist: parseChecklist(current.checklist),
+        startAt: current.start_at,
+        dueAt: current.due_at,
+        timezone: current.instance_timezone || 'Asia/Shanghai',
+        remindAt,
+      });
+      const preview = previewTodoPlan(draft);
+      return updateTodoPlan(db, userId, { ...draft, todoId: id, scope: 'current', previewHash: preview.previewHash });
+    }),
+  );
+  return getTodo({ id }, { userId });
+}
+
+function parseChecklist(checklist) {
+  try {
+    const data = typeof checklist === 'string' ? JSON.parse(checklist) : checklist;
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setChecklist({ id, checklist }, { userId }) {
+  await inTransaction((db) => updateTodo(db, userId, id, { checklist }));
+}
+
+export async function setTodosStatus({ ids, status }, { userId }) {
+  return inTransaction((db) => batchSetTodoStatus(db, userId, ids, status));
+}
+
+const builtins = {
+  daily: '日报',
+  weekly: '周报',
+  meeting: '会议纪要',
+  reading: '读书笔记',
+  project: '项目计划',
+  review: '复盘',
+  knowledge: '知识卡片',
+  mindmap: '思维导图',
+};
+
+async function template(userId, templateId) {
+  if (templateId.startsWith('builtin:')) {
+    const key = templateId.slice(8);
+    if (!Object.hasOwn(builtins, key)) throw unavailable();
+    const type = ['knowledge', 'mindmap'].includes(key) ? 'markdown' : 'html';
+    return {
+      id: templateId,
+      type,
+      name: builtins[key],
+      title: builtins[key],
+      content: BUILTIN_NOTE_BODIES[key].content['zh-CN'],
+    };
+  }
+  const [[row]] = await pool.query(
+    'SELECT id,name,title_template AS title,type,content FROM note_template WHERE id=? AND create_by=?',
+    [templateId, userId],
+  );
+  if (!row) throw unavailable();
+  return normalizeCanonicalNoteRecord(row);
+}
+
+export async function listBuiltinTemplates() {
+  return { items: Object.entries(builtins).map(([key, name]) => ({ id: 'builtin:' + key, name })) };
+}
+
+export async function getTemplate({ id, offset = 0 }, { userId }) {
+  const result = await template(userId, id);
+  const content = result.content || '';
+  return {
+    ...result,
+    title: result.title || '',
+    content: content.slice(offset, offset + 30_000),
+    nextOffset: content.length > offset + 30_000 ? offset + 30_000 : null,
+  };
+}
+
+export async function createFromTemplate({ templateId, title, content, parentId, requestId }, { userId, role }) {
+  const base = await template(userId, templateId);
+  const created = await createNote({
+    userId,
+    userRole: role,
+    note: { title: title || base.title || base.name, content: content ?? base.content, type: base.type, parentId },
+    idempotencyKey: userId + ':mcp:template:' + requestId,
+  });
+  return { id: created.id, revision: created.revision, title: created.title, url: noteUrl(created.id) };
+}
+
+export async function restoreVersion({ id, versionId, revision }, { userId }) {
+  const restored = await restoreOwnedNoteVersion({ userId, versionId, expectedRevision: revision, expectedNoteId: id });
+  return { id, revision: restored.revision, title: restored.title, url: noteUrl(id) };
+}
+
+export async function snapshotNote({ id, revision }, { userId }) {
+  return inTransaction(async (db) => {
+    const [[current]] = await db.query(
+      'SELECT title,content,type,revision FROM note WHERE id=? AND create_by=? AND del_flag=0 FOR UPDATE',
+      [id, userId],
+    );
+    if (!current) throw unavailable();
+    if (normalizeNoteType(current.type) === 'drawing')
+      throw businessError('INVALID_NOTE_TYPE', '请到轻笺为手绘笔记创建版本。', 400);
+    if (Number(current.revision || 1) !== revision) throw businessError('NOTE_VERSION_CONFLICT', '笔记已变更。');
+    const [[existing]] = await db.query(
+      "SELECT id FROM note_versions WHERE note_id=? AND source_revision=? AND reason='manual' LIMIT 1",
+      [id, revision],
+    );
+    if (!existing) await snapshotOwnedNoteVersion(db, { userId, noteId: id, currentNote: current });
+    return { id, revision, title: current.title || '', url: noteUrl(id) };
+  });
+}
+
+export async function archiveBookmark({ id }, { userId }) {
+  const result = await enqueueBookmarkArchive(userId, id);
+  if (!result) throw unavailable();
+  return { id, status: result.status ?? 'failed', ok: result.ok, reason: result.reason || null };
+}
+
+export async function bookmarkArchiveStatus({ id }, { userId }) {
+  const result = await getBookmarkArchiveStatus(userId, id);
+  if (!result.bookmarkUrl) throw unavailable();
+  const archive = await getBookmarkSnapshot(userId, id);
+  return {
+    id,
+    status: result.archiveTask?.status || 'idle',
+    available: archive?.url === result.bookmarkUrl && Boolean(archive.content),
+    reason: result.archiveTask?.reason_code || null,
+  };
+}
+
+export async function checkBookmark({ id }, { userId }) {
+  const result = await recheckBookmarkHealth(userId, id);
+  if (result.reason === 'not_found') throw unavailable();
+  return { id, ok: result.ok, status: String(result.item?.status || result.observation?.status || 'unknown') };
+}
+
+export async function resolveDuplicates({ groupKey, requestId, ...payload }, { userId }) {
+  return resolveDuplicateBookmarkGroup({
+    userId,
+    groupKey,
+    payload: {
+      ...payload,
+      clientRequestId: actionIdempotencyUuid(userId + ':' + requestId, 'agent-duplicate-bookmark'),
+    },
+  });
+}
+
+const pinTargets = { bookmark: ['bookmark', 'user_id'], note: ['note', 'create_by'], file: ['files', 'create_by'] };
+export async function setResourcePin({ type, id, pinned }, { userId }) {
+  if (type === 'file' && !/^[1-9]\d{0,14}$/u.test(id)) throw businessError('INVALID_ARGUMENTS', '文件 ID 无效。', 400);
+  const [table, owner] = pinTargets[type];
+  const [result] = await pool.query(
+    `UPDATE ${table} SET is_top=?${type === 'note' ? ', update_time=update_time' : ''} WHERE id=? AND ${owner}=? AND del_flag=0`,
+    [pinned ? 1 : 0, id, userId],
+  );
+  if (!result.affectedRows) {
+    const [[exists]] = await pool.query(`SELECT id FROM ${table} WHERE id=? AND ${owner}=? AND del_flag=0`, [
+      id,
+      userId,
+    ]);
+    if (!exists) throw unavailable();
+  }
+  return { id, type, pinned };
+}
+
+export async function updateTag({ id, ...patch }, { userId }) {
+  return inTransaction((db) => updateOwnedTagDetails(db, { id, userId, ...patch }));
+}
+
+export async function readDocumentChunks({ id, offset = 0, limit = 5 }, { userId }) {
+  const [[file]] = await pool.query('SELECT id,file_name FROM files WHERE id=? AND create_by=? AND del_flag=0', [
+    id,
+    userId,
+  ]);
+  if (!file) throw unavailable();
+  const [rows] = await pool.query(
+    `SELECT dc.chunk_index,dc.locator_type,dc.locator_value,LEFT(dc.content,10000) AS content
+      FROM ai_document_sources ds JOIN ai_document_chunks dc ON dc.source_id=ds.id
+      WHERE ds.file_id=? AND ds.user_id=? AND ds.status='ready'
+      ORDER BY dc.chunk_index LIMIT ? OFFSET ?`,
+    [id, userId, limit + 1, offset],
+  );
+  return {
+    id,
+    title: file.file_name,
+    url: cloudUrl(id),
+    items: rows.slice(0, limit).map((row) => ({
+      index: Number(row.chunk_index),
+      locatorType: row.locator_type || '',
+      locator: String(row.locator_value ?? ''),
+      content: row.content,
+    })),
+    nextOffset: rows.length > limit ? offset + limit : null,
+  };
+}
+
+export async function markReview({ id, action }, { userId }) {
+  const result = await actOnDailyReviewItem(userId, id, action);
+  return { id, action, url: lightNoteUrl('/workbenches'), done: result.review?.progress?.done ?? 0 };
+}
+
+function workspaceSummary({ id, title, kind, status, nextStep, resourceCount, openItemCount }) {
+  return {
+    id,
+    title,
+    kind,
+    status,
+    nextStep: nextStep || '',
+    resourceCount: resourceCount || 0,
+    openItemCount: openItemCount || 0,
+  };
+}
+
+export async function listProjects({ kind, status, offset = 0 }, { userId }) {
+  const list = await listToolboxWorkspaces({ userId, kind, status });
+  return {
+    items: list.slice(offset, offset + 25).map(workspaceSummary),
+    nextOffset: list.length > offset + 25 ? offset + 25 : null,
+  };
+}
+
+export async function getProject({ id }, { userId }) {
+  const workspace = await getToolboxWorkspace({ userId, workspaceId: id });
+  return {
+    ...workspaceSummary(workspace),
+    items: workspace.items.slice(0, 50).map(({ id, title, status, lane }) => ({ id, title, status, lane })),
+  };
+}
+
+export async function addProjectResources({ id, items }, { userId }) {
+  const workspace = await addToolboxWorkspaceResources({ userId, workspaceId: id, resourceRefs: items });
+  return workspaceSummary(workspace);
+}
+
+export async function saveArtifact({ id, title, parentId, requestId }, { userId, role }) {
+  const result = await saveToolboxArtifactToNote({
+    artifactId: id,
+    userId,
+    userRole: role,
+    clientRequestId: requestId,
+    title,
+    parentId,
+  });
+  return { id: result.targetId, url: noteUrl(result.targetId), idempotent: Boolean(result.idempotent) };
+}
+
+export async function cancelWorkshopTask({ id }, { userId }) {
+  const job = await cancelToolboxJob({ jobId: id, userId });
+  return { id, status: job.status };
+}

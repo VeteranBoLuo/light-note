@@ -76,7 +76,7 @@ export const attackMonitor = async (req, res, next) => {
     const responseEvidence = detectResponseBehavior(
       responseContext,
       res.statusCode,
-      context.privateCollection ? '[PRIVATE_COLLECTION_CONTENT]' : responsePayload,
+      context.privateAgent ? '[PRIVATE_RESPONSE]' : context.privateCollection ? '[PRIVATE_COLLECTION_CONTENT]' : responsePayload,
     );
     const responsePolicyResult = await applySecurityPolicies({
       context: responseContext,

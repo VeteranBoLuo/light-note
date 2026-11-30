@@ -1,8 +1,10 @@
 <template>
   <section class="inventory-points" :aria-label="t('growth.pointsLogTitle')">
     <PointsSummary v-if="showSummary" :key="accountKey" compact class="inventory-points-summary" />
-    <PointsLedger :key="accountKey" settings-layout />
-    <p class="inventory-points-note">{{ t('growth.pointsUsageSettlementHint') }}</p>
+    <div class="inventory-points-ledger">
+      <PointsLedger :key="accountKey" settings-layout />
+      <p class="inventory-points-note">{{ t('growth.pointsUsageSettlementHint') }}</p>
+    </div>
   </section>
 </template>
 
@@ -22,16 +24,16 @@
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
   .inventory-points {
+    display: grid;
     min-width: 0;
+    gap: .ui-space(18px) [];
+  }
+  .inventory-points-summary,
+  .inventory-points-ledger {
     padding: .ui-space(20px) [];
     border: 1px solid var(--workspace-border);
     border-radius: 14px;
     background: var(--workspace-content);
-  }
-  .inventory-points-summary {
-    padding-bottom: .ui-space(18px) [];
-    margin-bottom: .ui-space(18px) [];
-    border-bottom: 1px solid var(--workspace-divider);
   }
   .inventory-points-note {
     margin: .ui-space(16px) [] 0 0;
@@ -42,7 +44,8 @@
     line-height: 1.6;
   }
   @media (max-width: 767px) {
-    .inventory-points {
+    .inventory-points-summary,
+    .inventory-points-ledger {
       padding: .ui-space(14px) [];
     }
   }

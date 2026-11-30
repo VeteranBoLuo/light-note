@@ -780,6 +780,7 @@
   import ResourceCenterTopBar from '@/components/searchCenter/ResourceCenterTopBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import { isAiDocumentFileNameSupported } from '@lightnote/shared';
@@ -2471,20 +2472,14 @@
   // 资源列表自带搜索顶栏。
   useMobileTopBar(['searchCenter'], {
     ownTopBar: true,
-    onBack: () => {
-      if (batchMode.value) exitBatchMode();
-      else leaveSearchPage();
-    },
+    onBack: leaveSearchPage,
     showNotification: false,
   });
 
   // 完整搜索页是二级页面：返回发起搜索的来源页，没有历史时回落资料首页
   function leaveSearchPage() {
-    if (window.history.length > 1) {
-      router.back();
-      return;
-    }
-    void router.push('/home');
+    if (batchMode.value) exitBatchMode();
+    else returnToPreviousPage(router, '/home');
   }
 
   // 打开资源中心自动聚焦搜索框(移动端不主动聚焦,避免一进页面就弹出软键盘)。

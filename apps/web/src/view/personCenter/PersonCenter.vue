@@ -179,6 +179,8 @@
 </template>
 
 <script setup lang="ts">
+  import type { RouteLocationRaw } from 'vue-router';
+  import { inventoryRoute } from '@/utils/inventoryNavigation';
   import { useUiDensity } from '@/composables/useUiDensity';
   const { dimension } = useUiDensity();
   import router from '@/router';
@@ -243,7 +245,7 @@
     menuVisible.value = false;
   }
 
-  function navigateFromProfile(path: string) {
+  function navigateFromProfile(path: RouteLocationRaw) {
     dismissProfilePopover();
     router.push(path);
   }
@@ -257,7 +259,7 @@
       handleExitLogin();
       return;
     }
-    navigateFromProfile('/settings?section=ai&panel=usage');
+    navigateFromProfile(inventoryRoute('ai'));
   }
 
   function goPointsDetails() {
@@ -265,7 +267,7 @@
       handleExitLogin();
       return;
     }
-    navigateFromProfile('/settings?section=points');
+    navigateFromProfile(inventoryRoute('points'));
   }
 
   function getSettingPopupContainer(trigger: HTMLElement) {

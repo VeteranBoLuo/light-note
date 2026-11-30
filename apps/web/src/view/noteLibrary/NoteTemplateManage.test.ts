@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 vi.mock('@/api/noteTemplate', () => ({
@@ -30,7 +31,7 @@ vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
   default: { success: mocks.success, error: mocks.error, warning: vi.fn() },
 }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({
-  default: { alert: vi.fn() },
+  default: { alert: mocks.confirm },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<i />' },
@@ -55,7 +56,7 @@ vi.mock('@/components/noteLibrary/template/NoteTemplatePreview.vue', () => ({
   default: {
     name: 'NoteTemplatePreviewStub',
     props: ['template'],
-    template: '<article class="preview-stub">{{ template?.name }}</article>',
+    template: '<article class="preview-stub">{{ template?.name }}<slot name="actions" /></article>',
   },
 }));
 vi.mock('@/components/noteLibrary/template/NoteTemplateEdit.vue', () => ({
@@ -110,7 +111,7 @@ describe('NoteTemplateManage 并发编辑', () => {
     document.body.innerHTML = '';
   });
 
-  it('版本冲突时不覆盖服务端，给出加载最新或另存副本', async () => {
+  async function mountManager() {
     const host = document.createElement('div');
     document.body.append(host);
     const router = createRouter({
@@ -126,7 +127,11 @@ describe('NoteTemplateManage 并发编辑', () => {
     app.mount(host);
     cleanup = () => app.unmount();
     await settle();
+    return host;
+  }
 
+  it('版本冲突时不覆盖服务端，给出加载最新或另存副本', async () => {
+    const host = await mountManager();
     const edit = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(zhCN.common.edit),
     );
@@ -144,5 +149,28 @@ describe('NoteTemplateManage 并发编辑', () => {
     expect(host.textContent).toContain(zhCN.note.templateManager.loadLatest);
     expect(host.textContent).toContain(zhCN.note.templateManager.saveCopy);
     expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it('新建保存后加载已保存模板，不误触发放弃修改确认', async () => {
+    const created = { id: 'tpl-created', name: '本地修改', type: 'html', content: '<p>本地</p>', revision: 1 };
+    mocks.query.mockResolvedValue({ status: 200, data: [created] }).mockResolvedValueOnce({ status: 200, data: [] });
+    mocks.add.mockResolvedValue({ status: 200, data: { id: created.id, revision: 1 } });
+    mocks.detail.mockResolvedValue({ status: 200, data: created });
+    const host = await mountManager();
+    const create = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(zhCN.note.templateManager.create),
+    )!;
+    create.click();
+    await nextTick();
+    const choice = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(zhCN.note.templateManager.createHtml),
+    )!;
+    choice.click();
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.save-edit-stub')!.click();
+    await vi.waitFor(() => expect(mocks.detail).toHaveBeenCalledWith(created.id));
+    expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ name: '本地修改', content: '<p>本地</p>' }));
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(host.querySelector('.save-edit-stub')).not.toBeNull();
   });
 });

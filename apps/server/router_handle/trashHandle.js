@@ -5,6 +5,7 @@ import { resultData } from '../util/common.js';
 import { deleteObjectFromObs, buildObjectKey } from '../util/obsClient.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { restoreTrashResources } from '../util/services/trashService.js';
+import { readTrashPage, TrashListInputError } from '../util/services/trashListService.js';
 import { purgeDocumentSourcesForCloudFiles } from '../util/aiDocument/service.js';
 import { cleanupOrphanNoteImages } from '../util/noteImages.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
@@ -38,6 +39,7 @@ async function purgeNoteVersions(connection, noteIds) {
 // 且必须在删除事务提交之后调用(残留的 note_images 行=其他笔记仍在引用)。
 
 const RESOURCE_TYPES = ['bookmark', 'note', 'file'];
+const WEB_TRASH_TYPES = [...RESOURCE_TYPES, 'todo'];
 
 const TABLE_CONFIG = {
   bookmark: { table: 'bookmark', userIdField: 'user_id', nameField: 'name' },
@@ -80,6 +82,52 @@ const RETAIN_DAYS_CASE = `CASE
 const expiryWhere = (alias) =>
   `${alias}.del_flag = 1 AND ${alias}.deleted_at < DATE_SUB(NOW(), INTERVAL (${RETAIN_DAYS_CASE}) DAY)`;
 const NOT_ROOT_CONDITION = (idField) => `${idField} NOT IN (SELECT id FROM \`user\` WHERE role = 'root')`;
+
+async function purgeTodoTrashRows(connection, rows) {
+  let deleted = 0;
+  for (let offset = 0; offset < rows.length; offset += 100) {
+    const ids = rows.slice(offset, offset + 100).map(({ id }) => id);
+    const placeholders = ids.map(() => '?').join(',');
+    await connection.query(
+      `DELETE r FROM todo_tag_relations r JOIN todo_items t ON t.id = r.target_id AND t.user_id = r.user_id
+       WHERE r.target_type = 'todo' AND t.id IN (${placeholders})`, ids,
+    );
+    await connection.query(
+      `DELETE p FROM todo_reminder_pauses p JOIN todo_items t ON t.id = p.target_id AND t.user_id = p.owner_id
+       WHERE t.id IN (${placeholders})`, ids,
+    );
+    for (const table of ['todo_reminder_jobs', 'todo_reminder_rules']) {
+      await connection.query(
+        `DELETE r FROM \`${table}\` r JOIN todo_items t ON t.id = r.todo_id AND t.user_id = r.user_id
+         WHERE t.id IN (${placeholders})`, ids,
+      );
+    }
+    const [result] = await connection.query(`DELETE FROM todo_items WHERE id IN (${placeholders})`, ids);
+    deleted += Number(result.affectedRows || 0);
+  }
+  return deleted;
+}
+
+async function purgeOwnedTodoTrash(connection, userId, ids) {
+  const filter = ids ? `AND id IN (${ids.map(() => '?').join(',')})` : '';
+  const [rows] = await connection.query(
+    `SELECT id FROM todo_items WHERE user_id = ? AND del_flag = 1
+       AND (mcp_trash_id IS NOT NULL OR web_trash_id IS NOT NULL)
+     ${filter} ORDER BY id FOR UPDATE`, [userId, ...(ids ?? [])],
+  );
+  return purgeTodoTrashRows(connection, rows);
+}
+
+async function cleanupExpiredTodos(connection, userId = null) {
+  const owner = userId ? 't.user_id = ?' : NOT_ROOT_CONDITION('t.user_id');
+  const [rows] = await connection.query(
+    `SELECT t.id FROM todo_items t LEFT JOIN user_growth g ON BINARY g.user_id = BINARY t.user_id
+     WHERE ${expiryWhere('t')} AND (t.mcp_trash_id IS NOT NULL OR t.web_trash_id IS NOT NULL)
+       AND ${owner} ORDER BY t.id FOR UPDATE`,
+    userId ? [userId] : [],
+  );
+  return purgeTodoTrashRows(connection, rows);
+}
 
 async function cleanupExpiredFiles(connection, userId = null) {
   const userCond = userId ? ` AND f.create_by = ${pool.escape(userId)}` : ` AND ${NOT_ROOT_CONDITION('f.create_by')}`;
@@ -189,11 +237,12 @@ export async function cleanupAllExpiredTrash() {
     const { count: bookmarkCount, icons: bookmarkIcons } = await cleanupExpiredBookmarks(connection);
     const { count: noteCount, imageUrls, userIds: noteUserIds } = await cleanupExpiredNotes(connection);
     const fileCount = await cleanupExpiredFiles(connection);
+    const todoCount = await cleanupExpiredTodos(connection);
     await connection.commit();
     await cleanupBookmarkIconFiles(bookmarkIcons, { db: connection }).catch(() => {});
     cleanupOrphanNoteImages(imageUrls);
     await Promise.all(noteUserIds.map((userId) => invalidatePersonalKnowledgeCache(userId)));
-    console.log(`[回收站定时清理] 书签${bookmarkCount} 笔记${noteCount} 文件${fileCount}`);
+    console.log(`[回收站定时清理] 书签${bookmarkCount} 笔记${noteCount} 文件${fileCount} 待办${todoCount}`);
   } catch (e) {
     await connection.rollback();
     console.error('[trash] scheduled cleanup failed code=%s', stableAgentErrorCode(e));
@@ -214,6 +263,7 @@ async function purgeExpiredItems(userId) {
     const { icons: bookmarkIcons } = await cleanupExpiredBookmarks(connection, userId);
     const { imageUrls, userIds: noteUserIds } = await cleanupExpiredNotes(connection, userId);
     await cleanupExpiredFiles(connection, userId);
+    await cleanupExpiredTodos(connection, userId);
     await connection.commit();
     await cleanupBookmarkIconFiles(bookmarkIcons, { db: connection }).catch(() => {});
     cleanupOrphanNoteImages(imageUrls);
@@ -233,105 +283,13 @@ export const getTrashList = async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.send(resultData(null, 401, '请先登录'));
 
-    // 先清理当前用户过期数据
-    purgeExpiredItems(userId).catch((e) => console.warn('[trash] 过期清理失败 code=%s', stableAgentErrorCode(e)));
-
-    const { resourceType, keyword, pageSize = 20, currentPage = 1 } = req.body || {};
-    const normalizedKeyword = String(keyword || '').trim();
-    const keywordPattern = `%${normalizedKeyword}%`;
-
-    const types = resourceType ? [resourceType] : RESOURCE_TYPES;
-    const queries = [];
-
-    for (const type of types) {
-      const cfg = TABLE_CONFIG[type];
-      if (!cfg) continue;
-
-      if (type === 'note') {
-        const keywordCondition = normalizedKeyword
-          ? ` AND (
-                n.title LIKE ?
-                OR (
-                  n.tree_delete_batch_id IS NOT NULL
-                  AND EXISTS (
-                    SELECT 1
-                      FROM note keyword_member
-                     WHERE keyword_member.create_by = n.create_by
-                       AND keyword_member.del_flag = 1
-                       AND keyword_member.tree_delete_batch_id = n.tree_delete_batch_id
-                       AND keyword_member.title LIKE ?
-                  )
-                )
-              )`
-          : '';
-        const params = [type, userId];
-        if (normalizedKeyword) params.push(keywordPattern, keywordPattern);
-        queries.push(
-          pool.query(
-            `SELECT n.id,
-                    n.title AS name,
-                    ? AS resourceType,
-                    n.deleted_at,
-                    CASE
-                      WHEN n.tree_delete_batch_id IS NULL THEN 1
-                      ELSE (
-                        SELECT COUNT(*)
-                          FROM note batch_member
-                         WHERE batch_member.create_by = n.create_by
-                           AND batch_member.del_flag = 1
-                           AND batch_member.tree_delete_batch_id = n.tree_delete_batch_id
-                      )
-                    END AS batch_count
-               FROM note n
-              WHERE n.create_by = ?
-                AND n.del_flag = 1
-                AND (
-                  n.tree_delete_batch_id IS NULL
-                  OR NOT EXISTS (
-                    SELECT 1
-                      FROM note batch_parent
-                     WHERE batch_parent.id = n.parent_id
-                       AND batch_parent.create_by = n.create_by
-                       AND batch_parent.del_flag = 1
-                       AND batch_parent.tree_delete_batch_id = n.tree_delete_batch_id
-                  )
-                )${keywordCondition}
-              ORDER BY n.deleted_at DESC`,
-            params,
-          ),
-        );
-        continue;
-      }
-
-      const keywordCondition = normalizedKeyword ? ` AND ${cfg.nameField} LIKE ?` : '';
-      const sizeField = type === 'file' ? ', file_size' : '';
-      const params = [type, userId];
-      if (normalizedKeyword) params.push(keywordPattern);
-      queries.push(
-        pool.query(
-          `SELECT id, ${cfg.nameField} AS name, ? AS resourceType, deleted_at${sizeField}
-           FROM \`${cfg.table}\`
-           WHERE ${cfg.userIdField} = ? AND del_flag = 1${keywordCondition}
-           ORDER BY deleted_at DESC`,
-          params,
-        ),
-      );
+    if (!req.body?.cursor && Number(req.body?.currentPage || 1) === 1) {
+      purgeExpiredItems(userId).catch((e) => console.warn('[trash] 过期清理失败 code=%s', stableAgentErrorCode(e)));
     }
-
-    const queryResults = await Promise.all(queries);
-
-    let allItems = [];
-    for (const [rows] of queryResults) {
-      allItems = allItems.concat(rows);
-    }
-    allItems.sort((a, b) => new Date(b.deleted_at).getTime() - new Date(a.deleted_at).getTime());
-
-    const offset = Number(pageSize) * (Number(currentPage) - 1);
-    const items = allItems.slice(offset, offset + Number(pageSize));
-
-    // total 直接取全量结果长度:原先另发 3 条 COUNT 与主查询同条件,纯冗余(全量本就已拉回内存)
-    res.send(resultData({ items, total: allItems.length }));
+    const page = await readTrashPage(pool, userId, req.body || {}, { includeTodos: true });
+    res.send(resultData(page));
   } catch (e) {
+    if (e instanceof TrashListInputError) return res.send(resultData(null, 400, '无效的回收站分页参数'));
     console.error('[trash] list failed code=%s', stableAgentErrorCode(e));
     res.send(resultData(null, 500, '获取回收站列表失败，请稍后重试'));
   }
@@ -368,7 +326,7 @@ export const restoreTrash = async (req, res) => {
     if (!userId) return res.send(resultData(null, 401, '请先登录'));
 
     const { resourceType, ids } = req.body || {};
-    if (!resourceType || !RESOURCE_TYPES.includes(resourceType)) {
+    if (!resourceType || !WEB_TRASH_TYPES.includes(resourceType)) {
       return res.send(resultData(null, 400, '无效的资源类型'));
     }
     if (!Array.isArray(ids) || ids.length === 0) {
@@ -402,15 +360,20 @@ export const permanentDelete = async (req, res) => {
           .filter(Boolean),
       ),
     ];
-    if (!resourceType || !RESOURCE_TYPES.includes(resourceType)) {
+    if (!resourceType || !WEB_TRASH_TYPES.includes(resourceType)) {
       return res.send(resultData(null, 400, '无效的资源类型'));
     }
     if (ids.length === 0 || ids.length > 100) {
       return res.send(resultData(null, 400, '无效的ID列表'));
     }
 
-    const cfg = TABLE_CONFIG[resourceType];
     await connection.beginTransaction();
+    if (resourceType === 'todo') {
+      const deleted = await purgeOwnedTodoTrash(connection, userId, ids);
+      await connection.commit();
+      return res.send(resultData({ deleted }, 200, '彻底删除成功'));
+    }
+    const cfg = TABLE_CONFIG[resourceType];
 
     let targetIds = ids;
     if (resourceType === 'note') {
@@ -561,6 +524,7 @@ export const emptyTrash = async (req, res) => {
       );
       total += result.affectedRows;
     }
+    total += await purgeOwnedTodoTrash(connection, userId);
 
     await connection.commit();
     await cleanupBookmarkIconFiles(bookmarkIcons, { db: connection }).catch(() => {});

@@ -51,10 +51,11 @@
             </span>
             <span>{{ section.title }}</span>
             <SvgIcon class="settings-desktop-nav__arrow" :src="icon.arrow_right" size="13" aria-hidden="true" />
-          </BButton> </nav
-        ><p class="settings-sidebar-note"
-          >{{ t('settingsRefine.automatic') }}<br />{{ t('settingsRefine.deviceScope') }}</p
-        >
+          </BButton>
+        </nav>
+        <p class="settings-sidebar-note">
+          {{ t('settingsRefine.automatic') }}<br />{{ t('settingsRefine.deviceScope') }}
+        </p>
       </aside>
 
       <div
@@ -62,14 +63,27 @@
         class="settings-body"
         :class="{ 'is-mobile-sub': isMobileSubPage, 'is-privacy': sectionVisible('privacy') }"
       >
-        <header v-if="!bookmark.isMobile" class="settings-category-heading">
-          <span class="card-icon" :class="'is-' + activeCategory?.tone"
-            ><SvgIcon :src="activeCategory?.icon" size="22"
-          /></span>
-          <div
-            ><h1>{{ activeCategory?.title }}</h1
-            ><p>{{ categoryDescription }}</p></div
-          >
+        <header
+          v-if="!bookmark.isMobile"
+          class="settings-category-heading"
+          :class="{ 'has-connection-switch': showConnectionSwitch }"
+        >
+          <span class="card-icon" :class="'is-' + activeCategory?.tone">
+            <SvgIcon :src="activeCategory?.icon" size="22" />
+          </span>
+          <div class="settings-category-copy">
+            <h1 :class="{ 'settings-category-title--visually-hidden': showConnectionSwitch }">{{ categoryTitle }}</h1>
+            <BTabs
+              v-if="showConnectionSwitch"
+              class="settings-connection-switch"
+              variant="solid"
+              :aria-label="t('settings.connectionsTitle')"
+              :active-tab="currentConnectionPage"
+              :options="connectionPages"
+              @change="openConnectionPage"
+            />
+            <p v-else>{{ categoryDescription }}</p>
+          </div>
         </header>
         <!-- 外观 -->
         <SettingsAppearanceSection v-if="sectionVisible('appearance')" />
@@ -87,93 +101,16 @@
           </div>
         </BCard>
 
-        <!-- AI 用量与例行任务共用设置壳；默认先展示用量，避免从设置跳出上下文。 -->
-        <BCard as="section" v-if="sectionVisible('ai')" class="settings-card settings-card--ai" id="set-ai">
-          <BTabs
-            :active-tab="aiSettingsPanel"
-            variant="line"
-            :options="[
-              { key: 'usage', label: t('settings.ai.usageTab') },
-              { key: 'routines', label: t('settings.ai.routinesTab') },
-            ]"
-            @update:active-tab="selectAiSettingsPanel($event as 'usage' | 'routines')"
-          />
-          <AiUsagePage v-if="aiSettingsPanel === 'usage'" class="settings-embedded-content" embedded />
-          <div v-else class="fields">
-            <div v-if="dailyBriefPreferenceWritable" class="field ai-daily-brief-field">
-              <div class="field-head">
-                <span class="ai-field-title-row">
-                  <span class="field-label">{{ t('settings.ai.dailyBriefTitle') }}</span>
-                  <BChip tone="success">{{ t('settings.ai.defaultEnabled') }}</BChip>
-                </span>
-                <span class="field-desc" :class="{ 'is-error': dailyBriefPreferenceError }">
-                  {{ dailyBriefPreferenceDescription }}
-                </span>
-              </div>
-              <BSwitch
-                :checked="dailyBriefEnabled"
-                :disabled="dailyBriefPreferenceLoading || dailyBriefPreferenceSaving || !dailyBriefFeatureEnabled"
-                :aria-label="t('settings.ai.dailyBriefTitle')"
-                @change="setDailyBriefEnabled"
-              />
-              <div class="ai-brief-details">
-                <span class="ai-brief-icon" aria-hidden="true">
-                  <SvgIcon :src="icon.common.magicWand" size="18" />
-                </span>
-                <div class="ai-brief-detail">
-                  <strong>{{ t('settings.ai.triggerTitle') }}</strong>
-                  <span>{{ t('settings.ai.triggerDescription') }}</span>
-                </div>
-                <div class="ai-brief-detail">
-                  <strong>{{ t('settings.ai.scopeTitle') }}</strong>
-                  <span>{{ t('settings.ai.scopeDescription') }}</span>
-                </div>
-                <div class="ai-brief-detail">
-                  <strong>{{ t('settings.ai.formatTitle') }}</strong>
-                  <span>{{ t('settings.ai.formatDescription') }}</span>
-                </div>
-              </div>
-            </div>
-            <div v-if="dailyBriefPreferenceWritable && dailyBriefEnabled" class="field">
-              <div class="field-head">
-                <span class="field-label">{{ t('settings.ai.dailyBriefAutoTitle') }}</span>
-                <span class="field-desc">{{ t('settings.ai.dailyBriefAutoDescription') }}</span>
-              </div>
-              <BSwitch
-                :checked="dailyBriefAutoUpdate"
-                :disabled="dailyBriefPreferenceLoading || dailyBriefPreferenceSaving || !dailyBriefFeatureEnabled"
-                :aria-label="t('settings.ai.dailyBriefAutoTitle')"
-                @change="setDailyBriefAutoUpdate"
-              />
-            </div>
-            <div v-if="dailyBriefPreferenceWritable" class="ai-routine-boundary">
-              <div class="ai-routine-boundary__head">
-                <span>
-                  <strong>{{ t('settings.ai.boundaryTitle') }}</strong>
-                  <small>{{ t('settings.ai.boundaryDescription') }}</small>
-                </span>
-              </div>
-              <div class="ai-routine-boundary__items">
-                <span>{{ t('settings.ai.boundaryFacts') }}</span>
-                <span>{{ t('settings.ai.boundaryNoGuess') }}</span>
-                <span>{{ t('settings.ai.boundaryControl') }}</span>
-              </div>
-            </div>
-          </div>
-        </BCard>
-
-        <!-- 旧积分设置深链接保留游客登录提示；登录后统一进入背包积分明细。 -->
-        <BCard as="section" v-if="sectionVisible('points')" class="settings-card settings-card--points" id="set-points">
-          <div v-if="pointsLoginRequired" class="field">
-            <div class="field-head">
-              <span class="field-label">{{ t('personCenter.pointsLoginRequired') }}</span>
-            </div>
-            <BButton @click="bookmark.isShowLogin = true">{{ t('personCenter.loginRegister') }}</BButton>
-          </div>
-          <BLoading v-else inline loading />
-        </BCard>
-
-        <!-- 浏览器收集：完整扩展与轻量书签栏入口并列，避免把能力不同的两种方式混成一个按钮。 -->
+        <template v-if="sectionVisible('agent')">
+          <KeepAlive v-if="!settingsEnv.isGuest">
+            <SettingsAgentIntegration
+              v-if="!browserCaptureOpen"
+              :key="user.id"
+              :is-root="user.role === 'root'"
+            />
+          </KeepAlive>
+          <SettingsBrowserCapture v-if="browserCaptureOpen" />
+        </template>
 
         <!-- 数据与备份：一键备份与状态，加三条承诺 -->
         <template v-if="sectionVisible('export')">
@@ -260,10 +197,12 @@
 
 <script setup lang="ts">
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { createPageReturn } from '@/utils/pageReturn';
   import SettingsAppearanceSection from './components/SettingsAppearanceSection.vue';
   import SettingsGeneralSection from './components/SettingsGeneralSection.vue';
   import SettingsNotificationSection from './components/SettingsNotificationSection.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import { browserCaptureSettingsRoute, DAILY_BRIEF_SETTINGS_FOCUS } from '@/router/settingsNavigation';
+  import SettingsBrowserCapture from './components/SettingsBrowserCapture.vue';
   import { useBrowserPush } from '@/composables/useBrowserPush';
   import { computed, ref, nextTick, watch } from 'vue';
   import { useSettingsFieldFocus } from './useSettingsFieldFocus';
@@ -280,13 +219,9 @@
   import DataExportControl from '@/components/settings/DataExportControl.vue';
   import DataBackupPromise from '@/components/settings/DataBackupPromise.vue';
   import AccountSecurity from '@/components/settings/AccountSecurity.vue';
-  import AiUsagePage from '@/view/aiUsage/AiUsagePage.vue';
-  import { inventoryPointsRoute } from '@/utils/inventoryNavigation';
-  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import {
     isLightNoteAndroidApp,
     postAndroidOpenLegalDocument,
@@ -295,7 +230,7 @@
   import { getMobileHomePreference } from '@/utils/preferences.ts';
   import { APP_FILING_NUMBER, MIIT_QUERY_URL } from '@/config/androidRelease.ts';
   import SettingsMobileIndex, { type SettingsIndexRow } from './SettingsMobileIndex.vue';
-  import { useDailyBriefPreference } from './useDailyBriefPreference';
+  import SettingsAgentIntegration from './agentIntegration/SettingsAgentIntegration.vue';
   import {
     countEnabledNotifications,
     parseSettingsSection,
@@ -308,6 +243,7 @@
   const router = useRouter();
   const route = useRoute();
   const bookmark = bookmarkStore();
+  const returnFromSettings = createPageReturn(router, () => (bookmark.isMobile ? '/personCenter' : '/home'));
   const user = useUserStore();
   const { growth: manorGrowth, load: loadManorGrowth } = useGrowth();
   watch(() => [user.id, user.role, user.adminContext?.id], () => {
@@ -326,6 +262,7 @@
   const SETTINGS_FOCUS_TARGETS: Partial<Record<string, Record<string, string>>> = {
     general: {
       'todo-subitems': '#todo-subitems-preference',
+      [DAILY_BRIEF_SETTINGS_FOCUS]: '#daily-brief-preference',
       install: '#set-install',
       shortcuts: '#set-install .shortcut-field',
     },
@@ -347,32 +284,36 @@
    *
    * 桌面无 section 时默认外观；移动无 section 时仍显示紧凑目录。
    */
-  const settingsEnv = computed<SettingsEnv>(() => ({ isGuest: isGuestUser() }));
-  watch(
-    () => [route.path, route.query.section, settingsEnv.value.isGuest],
-    () => {
-      if (route.path === '/settings' && route.query.section === 'points' && !settingsEnv.value.isGuest) {
-        void router.replace(inventoryPointsRoute());
-      }
-    },
-    { immediate: true },
-  );
-  const pointsLoginRequired = computed(
-    () => settingsEnv.value.isGuest && parseSettingsSection(route.query.section, { isGuest: false }) === 'points',
-  );
-  const parsedSection = computed(() =>
-    pointsLoginRequired.value ? 'points' : parseSettingsSection(route.query.section, settingsEnv.value),
-  );
+  const settingsEnv = computed<SettingsEnv>(() => ({ isGuest: isGuestUser(), browserCapture: !bookmark.isMobile }));
+  const parsedSection = computed(() => parseSettingsSection(route.query.section, settingsEnv.value));
   const desktopSection = computed<SettingsIndexSectionId>(
     () => parsedSection.value || visibleSettingsSections(settingsEnv.value)[0]?.id || 'appearance',
   );
+  const browserCaptureOpen = computed(() =>
+    desktopSection.value === 'agent' &&
+    settingsEnv.value.browserCapture &&
+    (settingsEnv.value.isGuest || route.query.panel === 'browser'),
+  );
+  const showConnectionSwitch = computed(() => desktopSection.value === 'agent' && !settingsEnv.value.isGuest);
+  const connectionPages = computed(() => [
+    { key: 'agent', label: t('agentIntegration.title') },
+    { key: 'browser', label: t('settings.browserCaptureTitle') },
+  ]);
+  const currentConnectionPage = computed(() => browserCaptureOpen.value ? 'browser' : 'agent');
+
+  function openConnectionPage(page: string) {
+    const target = page === 'browser'
+      ? browserCaptureSettingsRoute(route.query)
+      : { query: { ...route.query, panel: undefined } };
+    void router.replace(target);
+  }
+
   const mobileSection = computed(() => (bookmark.isMobile ? parsedSection.value : null));
   const isMobileSubPage = computed(() => mobileSection.value !== null);
   const showMobileIndex = computed(() => bookmark.isMobile && mobileSection.value === null);
 
   function sectionIcon(iconKey: string) {
     if (iconKey === 'export') return icon.toolbox.download;
-    if (iconKey === 'points') return icon.growth.coin;
     return (icon.settings as Record<string, string>)[iconKey] || icon.nullImg;
   }
 
@@ -380,19 +321,23 @@
     visibleSettingsSections(settingsEnv.value).map((meta) => ({
       ...meta,
       icon: sectionIcon(meta.iconKey),
-      title: t(meta.titleKey),
+      title: t(meta.id === 'agent' && settingsEnv.value.isGuest ? 'settings.browserCaptureTitle' : meta.titleKey),
     })),
   );
 
   const activeCategory = computed(() => desktopNavigationRows.value.find((row) => row.id === desktopSection.value));
+  const categoryTitle = computed(() =>
+    desktopSection.value === 'agent'
+      ? t(browserCaptureOpen.value ? 'settings.browserCaptureTitle' : 'agentIntegration.title')
+      : activeCategory.value?.title,
+  );
   const categoryDescription = computed(() => {
     const keys = {
       appearance: 'settings.appearanceDesc',
       general: 'settings.generalDesc',
       notification: 'settings.notificationDesc',
-      ai: 'settings.ai.description',
-      points: 'growth.pointsUsagePageDescription',
       account: 'settings.accountSecurityDesc',
+      agent: browserCaptureOpen.value ? 'settings.browserCaptureDesc' : 'agentIntegration.description',
       export: 'dataExport.description',
       privacy: 'settings.privacyDesc',
     };
@@ -404,20 +349,14 @@
   }
 
   function openDesktopSection(id: SettingsIndexSectionId) {
-    if (id === 'points' && !settingsEnv.value.isGuest) {
-      void router.push(inventoryPointsRoute());
-      return;
-    }
-    const targetPanel = id === 'ai' ? 'usage' : undefined;
-    if (desktopSection.value === id && route.query.section === id && route.query.panel === targetPanel) return;
-    const query: LocationQueryRaw = { ...route.query, section: id, panel: targetPanel };
-    if (!targetPanel) delete query.panel;
-    delete query.focus;
+    if (desktopSection.value === id && route.query.section === id && !route.query.focus) return;
+    const panel = id === 'agent' && settingsEnv.value.isGuest ? 'browser' : undefined;
+    const query: LocationQueryRaw = { ...route.query, section: id, panel, focus: undefined };
     void router.replace({ path: '/settings', query });
   }
 
   // 切换桌面分类时将右侧内容回到顶部；选中态始终来自 URL。
-  watch(desktopSection, () => {
+  watch([desktopSection, browserCaptureOpen], () => {
     if (bookmark.isMobile) return;
     nextTick(() => {
       if (pageRef.value) pageRef.value.scrollTop = 0;
@@ -434,64 +373,10 @@
   let enteredFromIndex = false;
 
   function openSection(id: SettingsIndexSectionId) {
-    if (id === 'points' && !settingsEnv.value.isGuest) {
-      void router.push(inventoryPointsRoute());
-      return;
-    }
     indexScrollTop.value = pageRef.value?.scrollTop ?? 0;
-    if (id === 'ai') {
-      recordOperation({ module: 'AI 用量与计费', operation: '打开页面【设置】' });
-    }
     enteredFromIndex = true;
-    router.push({ path: '/settings', query: { section: id, ...(id === 'ai' ? { panel: 'usage' } : {}) } });
+    void router.push({ path: '/settings', query: { ...route.query, section: id, panel: undefined, focus: undefined } });
   }
-
-  const aiSettingsPanel = computed<'usage' | 'routines'>(() =>
-    route.query.panel === 'routines' ? 'routines' : 'usage',
-  );
-
-  function selectAiSettingsPanel(panel: 'usage' | 'routines') {
-    if (aiSettingsPanel.value === panel && route.query.panel === panel) return;
-    void router.replace({ path: '/settings', query: { ...route.query, section: 'ai', panel } });
-  }
-
-  const dailyBriefPreferenceOwnerKey = computed(() =>
-    [
-      user.id || 'visitor',
-      user.role || '',
-      user.adminContext?.id || '',
-      user.adminContext?.subjectUserId || '',
-      user.adminContext?.mode || '',
-    ].join('|'),
-  );
-  const dailyBriefPreferenceWritable = computed(
-    () => Boolean(user.id && user.role !== 'visitor') && !user.adminContext,
-  );
-  const {
-    enabled: dailyBriefEnabled,
-    autoUpdate: dailyBriefAutoUpdate,
-    featureEnabled: dailyBriefFeatureEnabled,
-    loading: dailyBriefPreferenceLoading,
-    saving: dailyBriefPreferenceSaving,
-    error: dailyBriefPreferenceError,
-    description: dailyBriefPreferenceDescription,
-    load: loadDailyBriefPreference,
-    setEnabled: setDailyBriefEnabled,
-    setAutoUpdate: setDailyBriefAutoUpdate,
-  } = useDailyBriefPreference({
-    ownerKey: dailyBriefPreferenceOwnerKey,
-    writable: dailyBriefPreferenceWritable,
-  });
-
-  watch(
-    [parsedSection, aiSettingsPanel, dailyBriefPreferenceOwnerKey],
-    ([section, panel]) => {
-      if (section === 'ai' && panel === 'routines' && dailyBriefPreferenceWritable.value) {
-        void loadDailyBriefPreference();
-      }
-    },
-    { immediate: true },
-  );
 
   function backToIndex() {
     // 走 back() 才能让浏览器/Android 的前进后退保持一致;深链接进来时历史里没有目录页,只能 replace
@@ -541,8 +426,6 @@
       : base;
   });
 
-  const aiSummary = computed(() => t('settings.ai.summary'));
-
   /*
    * 移动端目录行。标题用 mobileIndex.* 那套更完整的名字(目录一行只放一个分类、有横向空间),
    * 桌面锚点继续用短标题。summary 全部来自上面的实时 computed。
@@ -552,9 +435,8 @@
       appearance: appearanceSummary.value,
       general: t('settings.mobileIndex.generalSummary'),
       notification: notificationSummary.value,
-      ai: aiSummary.value,
-      points: t('growth.pointsUsagePageDescription'),
       account: t('settings.accountSecurityDesc'),
+      agent: t('agentIntegration.description'),
       export: t('dataExport.description'),
       privacy: t('settings.mobileIndex.privacySummary'),
     };
@@ -570,7 +452,6 @@
 
   /** 子页顶栏标题:与目录行同源，避免两处各写一份而说法不一致 */
   const currentSectionTitle = computed(() => {
-    if (pointsLoginRequired.value) return t('growth.pointsUsagePageTitle');
     const current = mobileSection.value;
     if (!current) return t('settings.title');
     return mobileIndexRows.value.find((row) => row.id === current)?.title ?? t('settings.title');
@@ -601,14 +482,7 @@
       backToIndex();
       return;
     }
-    // 移动端设置页是个人中心的下级页面，返回目标必须稳定留在轻笺内部。
-    // 使用 replace 避免个人中心再次按浏览器返回时又回到设置页形成往返循环。
-    if (bookmark.isMobile) {
-      router.replace('/personCenter');
-      return;
-    }
-    if (window.history.length > 1) router.back();
-    else router.push('/home');
+    returnFromSettings();
   }
   useMobileTopBar(['settings'], { ownTopBar: true, onBack: goBack });
 </script>
@@ -760,6 +634,53 @@
       margin: var(--ui-space-5, 5px) 0 0;
       line-height: 1.6;
     }
+    .settings-category-copy {
+      flex: 1;
+      min-width: 0;
+    }
+    .settings-category-heading.has-connection-switch {
+      min-height: 0;
+    }
+    .settings-category-title--visually-hidden {
+      position: absolute;
+      /* ui-density-fixed: 读屏标题的裁切区域固定为一个像素。 */
+      width: 1px;
+      /* ui-density-fixed: 读屏标题的裁切区域固定为一个像素。 */
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .settings-category-copy .settings-connection-switch.is-solid {
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+      gap: var(--ui-space-2, 2px);
+      padding: var(--ui-space-2, 2px);
+      border-radius: 10px;
+
+      > .tab {
+        min-width: 0;
+        min-height: var(--ui-control-28, 28px);
+        padding-inline: var(--ui-space-10, 10px);
+        border: 1px solid transparent;
+        border-radius: 7px;
+        font-size: var(--ui-font-13, 13px);
+        font-weight: 600;
+        white-space: normal;
+        text-align: center;
+      }
+      > .tab.is-active {
+        color: var(--workspace-purple-text);
+        border-color: var(--workspace-purple-text);
+        background: var(--workspace-purple-selected);
+      }
+      > .tab:focus-visible {
+        outline-color: var(--focus-ring-color);
+        outline-offset: -2px;
+      }
+    }
     .settings-category-heading > .settings-save-status {
       margin-left: auto;
     }
@@ -859,79 +780,11 @@
     .field-desc.is-error {
       color: var(--error-color);
     }
-    .settings-card--ai,
-    .settings-card--points,
     #set-account {
       padding: 0;
       background: transparent;
       border: 0;
       box-shadow: none;
-    }
-    .settings-card--ai > .fields {
-      border: 1px solid var(--surface-border-color);
-      border-radius: 14px;
-      background: var(--card-background);
-      padding: 0 var(--ui-space-22, 22px) var(--ui-space-18, 18px);
-      margin-top: var(--ui-space-18, 18px);
-    }
-    .settings-embedded-content {
-      margin-top: var(--ui-space-18, 18px);
-    }
-    .settings-card--points .settings-embedded-content {
-      margin-top: 0;
-    }
-    .ai-daily-brief-field {
-      flex-wrap: wrap;
-    }
-    .ai-field-title-row {
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-    }
-    .ai-brief-details {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--ui-space-16, 16px);
-      width: 100%;
-      padding: var(--ui-space-14, 14px);
-      background: var(--card-background);
-      background: color-mix(in srgb, var(--primary-color) 10%, var(--card-background));
-      border-radius: 10px;
-    }
-    .ai-brief-detail {
-      flex: 1 1 var(--ui-layout-160, 160px);
-      display: grid;
-      gap: var(--ui-space-6, 6px);
-    }
-    .ai-brief-detail strong {
-      font-size: var(--ui-font-12, 12px);
-    }
-    .ai-brief-detail span {
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-      line-height: 1.7;
-    }
-    .ai-brief-icon {
-      color: var(--primary-color);
-    }
-    .ai-routine-boundary {
-      margin-top: var(--ui-space-18, 18px);
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-      line-height: 1.8;
-    }
-    .ai-routine-boundary__head {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--ui-space-12, 12px);
-    }
-    .ai-routine-boundary__head small {
-      display: block;
-    }
-    .ai-routine-boundary__items {
-      display: grid;
-      gap: var(--ui-space-6, 6px);
-      margin-top: var(--ui-space-10, 10px);
     }
     .shortcut-keys {
       display: flex;
@@ -944,85 +797,6 @@
       border-radius: 7px;
       background: var(--card-background);
       background: color-mix(in srgb, var(--primary-color) 10%, var(--card-background));
-    }
-    .browser-capture-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-280, 280px)), 1fr));
-      gap: var(--ui-space-16, 16px);
-      margin-top: var(--ui-space-16, 16px);
-    }
-    .browser-capture-card {
-      --b-card-shadow: none;
-      --b-card-background: var(--card-background);
-    }
-    .browser-capture-card__head {
-      display: flex;
-      gap: var(--ui-space-10, 10px);
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .browser-capture-card__title {
-      min-width: 0;
-      flex: 1;
-    }
-    .browser-capture-card__title h3 {
-      font-size: var(--ui-font-14, 14px);
-      margin: 0;
-    }
-    .browser-capture-card__title > span {
-      font-size: var(--ui-font-11, 11px);
-      color: var(--desc-color);
-    }
-    .browser-capture-card__logo img {
-      width: var(--ui-layout-28, 28px);
-      height: var(--ui-layout-28, 28px);
-    }
-    .browser-capture-card__icon {
-      color: var(--primary-color);
-    }
-    .browser-capture-card__desc,
-    .browser-capture-card__hint,
-    .browser-capture-privacy {
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-      line-height: 1.8;
-    }
-    .browser-capture-card__features,
-    .browser-capture-card__actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--ui-space-8, 8px);
-      margin-top: var(--ui-space-12, 12px);
-    }
-    .browser-capture-card__features {
-      --chip-bookmark-fg: var(--chip-pin-fg);
-      --chip-bookmark-bg: var(--chip-pin-bg);
-      --chip-bookmark-border: var(--chip-pin-border);
-      --chip-note-fg: var(--chip-success-fg);
-      --chip-note-bg: var(--chip-success-bg);
-      --chip-note-border: var(--chip-success-border);
-      --chip-file-fg: var(--chip-pending-fg);
-      --chip-file-bg: var(--chip-pending-bg);
-      --chip-file-border: var(--chip-pending-border);
-
-      .b-chip__content {
-        gap: var(--ui-space-4, 4px);
-      }
-    }
-    .browser-capture-privacy {
-      display: flex;
-      gap: var(--ui-space-6, 6px);
-      align-items: center;
-      margin: var(--ui-space-14, 14px) 0;
-    }
-    .qs-bookmarklet {
-      display: inline-flex;
-      padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
-      margin-top: var(--ui-space-8, 8px);
-      border: 1px solid var(--primary-color);
-      border-radius: 8px;
-      color: var(--primary-color);
-      text-decoration: none;
     }
     .legal-document-link.b_btn {
       color: var(--primary-color);
@@ -1136,10 +910,6 @@
       .card-head,
       .browser-push-settings__head,
       .community-notification-settings__head,
-      .ai-quota-panel__head,
-      .usage-head,
-      .points-overview-panel__head,
-      .ledger-head,
       .acc-sec .field-head--row
     ) {
     position: relative;

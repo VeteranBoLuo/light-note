@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runBookmarkImportTransaction } from './bookmarkImportService.js';
+import { localSqlStatements } from '../localSqlStatements.js';
 
 const socket = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `bookmark_import_${randomUUID().replaceAll('-', '')}`;
 
-describe.skipIf(!socket)('Excel 书签描述导入 · 隔离 MySQL', () => {
+describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
   let admin,
     db,
     created = false;
@@ -23,9 +25,11 @@ describe.skipIf(!socket)('Excel 书签描述导入 · 隔离 MySQL', () => {
       id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), name VARCHAR(255), url VARCHAR(255),
       description VARCHAR(255), del_flag INT NOT NULL DEFAULT 0, url_exact_hash BINARY(32)
     ) ENGINE=InnoDB`);
-    await db.query(
-      'CREATE TABLE tag (id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), name VARCHAR(255), del_flag INT DEFAULT 0) ENGINE=InnoDB',
-    );
+    await db.query(`CREATE TABLE tag (
+      id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255) NOT NULL, name VARCHAR(255), del_flag INT NOT NULL DEFAULT 0,
+      active_name VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN del_flag = 0 THEN name ELSE NULL END) STORED,
+      UNIQUE KEY uk_tag_active_user_name (user_id, active_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC`);
     await db.query(`CREATE TABLE resource_tag_relations (
       tag_id VARCHAR(36), resource_type VARCHAR(16), resource_id VARCHAR(36), user_id VARCHAR(36), source VARCHAR(16),
       UNIQUE KEY relation_key (tag_id,resource_type,resource_id,user_id)
@@ -162,5 +166,42 @@ describe.skipIf(!socket)('Excel 书签描述导入 · 隔离 MySQL', () => {
     }
     const [[row]] = await db.query("SELECT COUNT(*) total FROM bookmark WHERE name='新书签'");
     expect(row.total).toBe(0);
+  });
+
+  it('旧库升级后可导入不同 emoji 文件夹，同名判定按标签唯一键处理', async () => {
+    await db.query("INSERT INTO tag (id,user_id,name) VALUES ('legacy','owner','Démo')");
+    const items = [
+      { name: '文件夹一', url: 'https://folder.example/one', folder: '资料 📁' },
+      { name: '文件夹二', url: 'https://folder.example/two', folder: '资料 🚀' },
+      { name: '已有标签的另一种写法', url: 'https://folder.example/three', folder: 'DEMO' },
+    ];
+    await expect(
+      db.query("INSERT INTO tag (id,user_id,name) VALUES ('legacy-emoji','owner',?)", [items[0].folder]),
+    ).rejects.toMatchObject({ code: 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD' });
+
+    const migration = await readFile(new URL('../../migrations/20261129_tag_name_utf8mb4.sql', import.meta.url), 'utf8');
+    const connection = await db.getConnection();
+    try {
+      const statements = localSqlStatements(migration);
+      for (const statement of statements) await connection.query(statement);
+      for (const statement of statements) await connection.query(statement);
+    } finally {
+      connection.release();
+    }
+
+    expect(await run(items, false)).toMatchObject({ createdTags: 2, createdBookmarks: 3, boundRelations: 3 });
+    const [linked] = await db.query(
+      `SELECT b.name AS bookmark, t.id AS tagId, t.name AS tag
+       FROM resource_tag_relations r
+       JOIN tag t ON t.id = r.tag_id AND t.user_id = r.user_id
+       JOIN bookmark b ON b.id = r.resource_id AND b.user_id = r.user_id
+       WHERE r.user_id = 'owner'`,
+    );
+    expect(linked).toEqual(expect.arrayContaining([
+      expect.objectContaining({ bookmark: '文件夹一', tag: '资料 📁' }),
+      expect.objectContaining({ bookmark: '文件夹二', tag: '资料 🚀' }),
+      { bookmark: '已有标签的另一种写法', tagId: 'legacy', tag: 'Démo' },
+    ]));
+    expect(await run(items, false)).toMatchObject({ createdTags: 0, createdBookmarks: 0, boundRelations: 0 });
   });
 });

@@ -1,8 +1,9 @@
-import { extensionPost } from './api';
+import { extensionRequest } from './api';
 
 export const EXTENSION_UPLOAD_MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
 export interface ExtensionUploadOptions {
+  ownerId: string;
   addToInbox: boolean;
   signal?: AbortSignal;
   onProgress?: (percent: number) => void;
@@ -45,7 +46,10 @@ function uploadSignedObject(
       options.signal?.removeEventListener('abort', abort);
       reject(new DOMException('上传已取消', 'AbortError'));
     });
-    if (options.signal?.aborted) return abort();
+    if (options.signal?.aborted) {
+      reject(options.signal.reason);
+      return;
+    }
     options.signal?.addEventListener('abort', abort, { once: true });
     xhr.send(file);
   });
@@ -60,15 +64,16 @@ export async function uploadExtensionFile(
     fileType: file.type || 'application/octet-stream',
     fileSize: file.size,
   };
-  const prepared = await extensionPost<any>('/api/file/prepareManagedUpload', metadata, true, options.signal);
+  const request = { requireAuth: true, expectedUserId: options.ownerId, signal: options.signal };
+  const prepared = await extensionRequest('/api/file/prepareManagedUpload', { ...request, body: metadata });
   if (!prepared?.uploadUrl || !prepared?.objectKey) throw new Error('无法准备文件上传');
   let confirmed = false;
   try {
     await uploadSignedObject(prepared.uploadUrl, file, prepared.headers || {}, options);
     options.onProgress?.(100);
-    const result = await extensionPost<any>(
-      '/api/file/confirmManagedUpload',
-      {
+    const result = await extensionRequest('/api/file/confirmManagedUpload', {
+      ...request,
+      body: {
         objectKey: prepared.objectKey,
         fileName: metadata.fileName,
         fileType: prepared.fileType || metadata.fileType,
@@ -76,9 +81,7 @@ export async function uploadExtensionFile(
         addToInbox: options.addToInbox,
         inboxSource: 'browser_extension',
       },
-      true,
-      options.signal,
-    );
+    });
     if (!result?.fileId) throw new Error('文件确认失败，请重试');
     confirmed = true;
     return {
@@ -88,10 +91,12 @@ export async function uploadExtensionFile(
     };
   } catch (error) {
     if (!confirmed) {
-      const recovery = await extensionPost<any>(
-        '/api/file/abortManagedUpload',
-        { objectKey: prepared.objectKey },
-      ).catch(() => null);
+      const recovery = await extensionRequest('/api/file/abortManagedUpload', {
+        requireAuth: true,
+        expectedUserId: options.ownerId,
+        silentAuthFailure: true,
+        body: { objectKey: prepared.objectKey },
+      }).catch(() => null);
       if (recovery?.alreadyConfirmed && recovery?.fileId) {
         return {
           fileId: String(recovery.fileId),

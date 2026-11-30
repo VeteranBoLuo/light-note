@@ -127,6 +127,7 @@
   import { scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { showManorEntry } from '@/utils/manorAccess';
   import { resolveRouteAuthDecision } from '@/utils/authNavigationIntent.ts';
+  import { inventoryTabFromQuery, rewardSectionFromQuery } from '@/utils/inventoryNavigation';
   import { loadUserAuthModal } from '@/utils/userAuthModalLoader.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import ManorLoadingState from '@/view/manor/ManorLoadingState.vue';
@@ -974,6 +975,14 @@
   const mobileAdminRoute = ['/apiLog', '/operationLog', '/userMg', '/userOpinion', '/imageMg', '/resourceGovernance'];
 
   function getRequiredRoles(to: RouteLocationNormalized): string[] {
+    if (
+      to.name === 'growth' &&
+      to.query.section === 'rewards' &&
+      rewardSectionFromQuery(to.query) === 'inventory' &&
+      inventoryTabFromQuery(to.query) === 'ai'
+    ) {
+      return [RoleEnum.Root, RoleEnum.USER, RoleEnum.TEST];
+    }
     const targetRecord = [...to.matched].reverse().find((record) => Array.isArray(record.meta?.roles));
     const targetRoles = (targetRecord?.meta?.roles as string[]) || [];
     if (targetRoles.length > 0) {

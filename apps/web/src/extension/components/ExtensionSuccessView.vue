@@ -1,5 +1,21 @@
 <template>
-  <section class="ln-extension-view ln-extension-centered ln-extension-success">
+  <section v-if="result.type === 'todo'" class="ln-extension-view">
+    <div class="ln-extension-result__summary" role="status">
+      <span class="ln-extension-result__mark"><SvgIcon :src="icon.organize.check" size="19" aria-hidden="true" /></span>
+      <div>
+        <h1>{{ t('browserExtension.todo.created') }}</h1>
+        <p>{{ result.title }}</p>
+      </div>
+    </div>
+    <div class="ln-extension-result__actions">
+      <BButton type="primary" @click="emit('continue')">{{ t('browserExtension.success.continue') }}</BButton>
+      <a class="ln-extension-result__link" :href="extensionResourceUrl(result)" target="_blank" rel="noopener noreferrer">
+        {{ t('browserExtension.todo.open') }}
+        <SvgIcon :src="icon.noteTree.openPage" size="15" aria-hidden="true" />
+      </a>
+    </div>
+  </section>
+  <section v-else class="ln-extension-view ln-extension-centered ln-extension-success">
     <span class="ln-extension-success__icon">
       <SvgIcon :src="icon.message.success" size="38" aria-hidden="true" />
     </span>

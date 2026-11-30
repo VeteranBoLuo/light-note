@@ -657,6 +657,7 @@ describe('restoreNoteVersion 引用同步接入(N0)', () => {
     });
     const res = mockRes();
     await restoreNoteVersion({ user: { id: 'u1' }, body: { id: 'ver-1' } }, res);
+    expect(lastSent(res)).toMatchObject({ status: 200, data: { id: 'note-1', revision: 4 } });
     expect(extractOwnedResourceRefs).toHaveBeenCalledWith({
       content: '<a href="/cloudSpace?fileId=f9">f</a>',
       type: 'html',

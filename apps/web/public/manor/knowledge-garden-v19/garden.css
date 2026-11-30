@@ -21,9 +21,22 @@
   --small: 12px;
   --heading: 22px;
   --large: 32px;
-  --dialog-width: calc(760px * var(--d));
-  --wide: 1100px;
+  /* Reference viewport for desktop manor dialogs, in CSS pixels. */
+  --manor-viewport-height: 100vh;
+  --manor-dialog-width-unit: calc(100vw / 1470);
+  --manor-dialog-height-unit: calc(var(--manor-viewport-height) / 724);
   --ground: #abc38c;
+}
+@supports (height: 100dvh) {
+  :root { --manor-viewport-height: 100dvh; }
+}
+html.light-note-mobile-rendering {
+  --manor-dialog-width-unit: calc(100vw / 390);
+  --manor-dialog-height-unit: calc(var(--manor-viewport-height) / 820);
+}
+html.force-mobile {
+  /* ui-density-fixed: 演示模式最多模拟 390 CSS 像素宽的手机视口。 */
+  --manor-dialog-width-unit: calc(min(100vw, 390px) / 390);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -888,12 +901,25 @@ small,
   justify-content: center;
   padding: var(--pad);
 }
+.dialog, .guide-card, .reveal-card {
+  --manor-dialog-available-height: calc(var(--manor-viewport-height) - 56px * var(--d));
+  width: calc(var(--manor-dialog-width-unit) * var(--manor-dialog-base-width, 760));
+  height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-base-height, 652));
+  max-width: calc(100vw - 40px * var(--d));
+  max-height: var(--manor-dialog-available-height);
+}
+html.light-note-mobile-rendering :is(.dialog, .guide-card, .reveal-card) {
+  --manor-dialog-available-height: calc(var(--manor-viewport-height) - 40px * var(--d));
+  width: calc(var(--manor-dialog-width-unit) * var(--manor-dialog-mobile-width, 358));
+  height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-mobile-height, 764));
+  max-width: calc(100vw - 16px * var(--d));
+}
 .dialog {
   display: flex;
   flex-direction: column;
-  width: min(100%, var(--dialog-width));
-  max-height: 90vh;
-  max-height: 90dvh;
+  flex-shrink: 0;
+  /* Leave room for the header, scrollable body, and the action row in short windows. */
+  min-height: min(calc(264px * var(--d)), var(--manor-dialog-available-height));
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 22px;
@@ -902,7 +928,27 @@ small,
   animation: dialogIn 0.25s ease-out;
 }
 .dialog.wide {
-  width: min(100%, var(--wide));
+  --manor-dialog-base-width: 1100;
+}
+.dialog.confirmation-dialog {
+  --manor-dialog-base-height: 410;
+  --manor-dialog-mobile-height: 410;
+}
+.dialog.resident-dialog, .dialog.resident-picker-dialog {
+  --manor-dialog-base-height: 470;
+  --manor-dialog-mobile-height: 540;
+}
+.dialog.species-preview-dialog {
+  --manor-dialog-base-height: 485;
+  --manor-dialog-mobile-height: 420;
+}
+.dialog.diary-dialog {
+  --manor-dialog-base-height: 640;
+  --manor-dialog-mobile-height: 640;
+}
+.dialog.reset-test-dialog {
+  --manor-dialog-base-height: 315;
+  --manor-dialog-mobile-height: 340;
 }
 .dialog-head {
   display: flex;
@@ -929,6 +975,8 @@ small,
   border-radius: 8px;
 }
 .dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 var(--pad) var(--pad);
@@ -936,6 +984,7 @@ small,
 }
 .dialog-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: calc(10px * var(--d));
@@ -1218,24 +1267,6 @@ small,
 }
 .journey-card p {
   font-size: var(--small);
-  color: var(--muted);
-}
-.memory-entry {
-  padding: var(--space) 0 var(--space) var(--space);
-  border-left: 2px solid var(--green-soft);
-  position: relative;
-}
-.memory-entry:before {
-  content: "";
-  position: absolute;
-  left: -5px;
-  top: 24px;
-  width: calc(8px * var(--d));
-  height: calc(8px * var(--d));
-  background: var(--green);
-  border-radius: 50%;
-}
-.memory-entry small {
   color: var(--muted);
 }
 .field {
@@ -1800,10 +1831,7 @@ small,
   }
   .dialog,
   .dialog.wide {
-    max-height: 92vh;
-    max-height: 92dvh;
     border-radius: 17px;
-    width: 100%;
   }
   .dialog-head {
     padding: 18px 16px 12px;
@@ -2173,10 +2201,7 @@ html.force-mobile .modal-backdrop {
 }
 html.force-mobile .dialog,
 html.force-mobile .dialog.wide {
-  max-height: 92vh;
-  max-height: 92dvh;
   border-radius: 17px;
-  width: 100%;
 }
 html.force-mobile .dialog-head {
   padding: 18px 16px 12px;
@@ -2301,10 +2326,6 @@ html.force-mobile .toast {
 html.force-mobile .fish-detail-art {
   height: 170px;
 }
-html.force-mobile .dialog {
-  max-width: 390px;
-}
-
 .tree-flowers {
   position: absolute;
   inset: 0;

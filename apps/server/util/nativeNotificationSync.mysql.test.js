@@ -743,7 +743,7 @@ describe.skipIf(!socketPath)('native notification real SQL', () => {
     const tables = ['community_posts', 'community_comments', 'community_moderation_actions'];
     try {
       await db.query(
-        'CREATE TABLE community_posts(id int, public_id varchar(64),author_id char(36),status varchar(32),pending_revision_id int)',
+        'CREATE TABLE community_posts(id int, public_id varchar(64) CHARACTER SET ascii COLLATE ascii_bin,author_id char(36),status varchar(32),pending_revision_id int,published_revision_id int)',
       );
       await db.query(
         'CREATE TABLE community_comments(id int, public_id varchar(64),post_id int,author_id char(36),status varchar(32))',

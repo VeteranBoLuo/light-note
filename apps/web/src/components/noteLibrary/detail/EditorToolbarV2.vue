@@ -37,7 +37,7 @@
       <div class="editor-toolbar-v2__group">
         <ToolbarMenu :action="headingAction" :items="headingActions" @run="emitAction" />
         <ToolbarMenu
-          v-if="fontSizeAction && !narrow"
+          v-if="fontSizeAction"
           :action="fontSizeAction"
           :items="fontSizeOptions || []"
           keyboard
@@ -87,7 +87,7 @@
           :action="moreAction"
           :items="desktopMoreActions"
           align="right"
-          :keyboard="narrow"
+          :keyboard="hasFontSize"
           :long-menu="inFontSizeMenu"
           @open-change="resetMoreMenuOnOpen"
           @run="runMoreAction"
@@ -141,6 +141,7 @@
     label: string;
     icon: string;
     description?: string;
+    valueLabel?: string;
     shortcut?: string;
     dividerBefore?: boolean;
     disabled?: boolean;
@@ -150,7 +151,7 @@
 </script>
 
 <script setup lang="ts">
-  import { computed, defineComponent, h, ref, type PropType } from 'vue';
+  import { computed, defineComponent, h, ref, watch, type PropType } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDropdown from '@/components/base/BasicComponents/BDropdown.vue';
@@ -188,7 +189,7 @@
     fontSizeAction?: EditorToolbarAction;
     fontSizeOptions?: EditorToolbarAction[];
   }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const emit = defineEmits<{
     action: [action: EditorToolbarAction];
@@ -203,22 +204,33 @@
   const listDrawerOpen = ref(false);
   const insertDrawerOpen = ref(false);
   const moreDrawerOpen = ref(false);
-  const narrow = ref(false);
   const fontSizeMenuOpen = ref(false);
   const hasFontSize = computed(() => Boolean(props.fontSizeAction));
-  const inFontSizeMenu = computed(() => fontSizeMenuOpen.value && hasFontSize.value && (props.mobile || narrow.value));
-  const { dimension } = useUiDensity();
+  const inFontSizeMenu = computed(() => fontSizeMenuOpen.value && hasFontSize.value);
+  const { density } = useUiDensity();
+  const menuIconsClass = 'is-note-toolbar-icon-menus';
+  const compactWidthClass = 'is-note-toolbar-compact-width';
   const toolbarRef = useElementWidthClasses(
     () => [
-      // 富文本完整工具栏需要容纳字号和两种语言的菜单标签。
-      { className: 'is-note-toolbar-compact-width', maxWidth: hasFontSize.value ? dimension(1060, 'layout') : 0 },
-      { className: 'is-narrow-840', maxWidth: 840 },
+      { className: 'is-narrow-840', maxWidth: hasFontSize.value ? 0 : 840 },
       { className: 'is-narrow-680', maxWidth: 680 },
     ],
-    (classes) => {
-      narrow.value = classes.has('is-note-toolbar-compact-width');
-    },
+    fitDesktopToolbar,
   );
+
+  function fitDesktopToolbar() {
+    const toolbar = toolbarRef.value;
+    if (!toolbar?.clientWidth) return;
+    toolbar.classList.remove(menuIconsClass, compactWidthClass);
+    if (props.mobile || !hasFontSize.value || toolbar.scrollWidth <= toolbar.clientWidth) return;
+    // 先收起菜单文字，再按剩余空间收起次要格式按钮。桌面字号入口一直保留。
+    toolbar.classList.add(menuIconsClass);
+    toolbar.classList.toggle(compactWidthClass, toolbar.scrollWidth > toolbar.clientWidth);
+  }
+
+  watch([density, locale, () => props.mobile, () => props.fontSizeAction?.valueLabel], fitDesktopToolbar, {
+    flush: 'post',
+  });
 
   const mobilePrimaryActions = computed(() =>
     props.minimal
@@ -257,9 +269,7 @@
     return [{ ...props.fontSizeAction, menuNavigation: 'forward' as const }, ...actions];
   }
 
-  const desktopMoreActions = computed(() =>
-    narrow.value ? moreActionsWithFontSize(props.moreActions) : props.moreActions,
-  );
+  const desktopMoreActions = computed(() => moreActionsWithFontSize(props.moreActions));
   const mobileMoreActions = computed(() =>
     moreActionsWithFontSize(
       props.minimal && props.showImage ? [props.redoAction, ...props.moreActions] : props.moreActions,
@@ -367,7 +377,7 @@
       return () =>
         h(
           BTooltip,
-          { title: componentProps.action.label },
+          { title: [componentProps.action.label, componentProps.action.valueLabel].filter(Boolean).join(' · ') },
           {
             default: () =>
               h(
@@ -397,11 +407,26 @@
                         'aria-label': componentProps.action.label,
                         'aria-haspopup': 'menu',
                         'aria-expanded': open,
+                        'aria-description': componentProps.action.valueLabel,
                       },
                       {
                         default: () => [
-                          h(SvgIcon, { src: componentProps.action.icon, size: '16', 'aria-hidden': 'true' }),
-                          h('span', { class: 'editor-toolbar-v2__button-label' }, componentProps.action.label),
+                          !componentProps.action.valueLabel &&
+                            h(SvgIcon, {
+                              src: componentProps.action.icon,
+                              size: '16',
+                              'aria-hidden': 'true',
+                            }),
+                          h(
+                            'span',
+                            {
+                              class: [
+                                'editor-toolbar-v2__button-label',
+                                { 'is-value': componentProps.action.valueLabel },
+                              ],
+                            },
+                            componentProps.action.valueLabel ?? componentProps.action.label,
+                          ),
                           h('span', { class: 'editor-toolbar-v2__chevron', 'aria-hidden': 'true' }, '⌄'),
                         ],
                       },
@@ -550,20 +575,23 @@
     text-overflow: ellipsis;
   }
 
-  .editor-toolbar-v2.is-narrow-840 .editor-toolbar-v2__button-label,
-  .editor-toolbar-v2.is-narrow-840 .editor-toolbar-v2__chevron,
-  .editor-toolbar-v2.is-note-toolbar-compact-width :deep(.editor-toolbar-v2__button-label),
-  .editor-toolbar-v2.is-note-toolbar-compact-width :deep(.editor-toolbar-v2__chevron),
+  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-icon-menus)
+    :deep(.editor-toolbar-v2__button-label:not(.is-value)),
+  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-icon-menus) :deep(.editor-toolbar-v2__chevron),
   .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-compact-width) .editor-toolbar-v2__desktop-formats {
     display: none;
   }
 
-  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-compact-width) :deep(.editor-toolbar-v2__button.is-menu) {
+  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-icon-menus) :deep(.editor-toolbar-v2__button.is-menu) {
     min-width: var(--ui-control-30, 30px);
   }
 
-  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-compact-width) .editor-toolbar-v2__divider {
+  .editor-toolbar-v2:is(.is-narrow-840, .is-note-toolbar-icon-menus) .editor-toolbar-v2__divider {
     margin-inline: 0;
+  }
+
+  .editor-toolbar-v2.is-note-toolbar-compact-width {
+    flex-wrap: wrap;
   }
 
   .editor-toolbar-v2.is-narrow-680 .editor-toolbar-v2__group {

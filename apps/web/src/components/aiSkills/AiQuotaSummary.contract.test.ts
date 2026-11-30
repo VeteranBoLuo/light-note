@@ -11,8 +11,8 @@ describe('AI 额度快捷展示契约', () => {
   const desktopProfileSource = readSource('src/view/personCenter/PersonCenter.vue');
   const mobileProfileSource = readSource('src/view/personCenter/PersonCenterMobile.vue');
   const settingsSource = readSource('src/view/settings/Settings.vue');
-  const usagePageSource = readSource('src/view/aiUsage/AiUsagePage.vue');
-  const visualHarnessSource = readSource('src/e2e/AiUsageCenterHarness.vue');
+  const usagePageSource = readSource('src/components/growth/InventoryAiUsage.vue');
+  const backpackSource = readSource('src/components/growth/MyInventory.vue');
 
   it('永久额度模式只显示当前可用，不再并列与之相同的余额', () => {
     expect(summarySource).toContain("t(permanentOnly ? 'aiQuotaOneTime.available' : 'personCenter.aiQuotaTodayRemaining')");
@@ -32,8 +32,8 @@ describe('AI 额度快捷展示契约', () => {
     expect(mobileProfileSource).toContain('entry-source="移动个人中心"');
     expect(desktopProfileSource).toContain('@open-details="goAiQuotaDetails"');
     expect(mobileProfileSource).toContain('@open-details="goAiQuotaDetails"');
-    expect(desktopProfileSource).toContain("navigateFromProfile('/settings?section=ai&panel=usage')");
-    expect(mobileProfileSource).toContain("router.push({ path: '/settings', query: { section: 'ai', panel: 'usage' } })");
+    expect(desktopProfileSource).toContain("navigateFromProfile(inventoryRoute('ai'))");
+    expect(mobileProfileSource).toContain("router.push(inventoryRoute('ai'))");
   });
 
   it('桌面个人中心复用 BPopover 悬停状态机，跳转后不会被残留悬停标记重新打开', () => {
@@ -91,21 +91,17 @@ describe('AI 额度快捷展示契约', () => {
     expect(summarySource).toContain("t('personCenter.aiQuotaSettling'");
     expect(summarySource).toContain('.ai-quota-summary__pending > span');
     expect(usagePageSource).toContain('availableRemaining');
-    expect(usagePageSource).toContain('class="ai-quota-pending"');
+    expect(usagePageSource).toContain('class="ai-quota-settling"');
     expect(usagePageSource).toContain("t('settings.ai.quotaSettling'");
   });
 
-  it('详细额度页可独立使用，也可在设置壳内复用', () => {
-    expect(settingsSource).toContain('<AiUsagePage');
-    expect(settingsSource).toContain('embedded />');
-    expect(settingsSource).toContain("operation: '打开页面【设置】'");
-    expect(settingsSource).not.toContain("router.push('/ai-usage')");
+  it('背包用量从共享额度读模型获取余额和预留', () => {
+    expect(backpackSource).toContain('<InventoryAiUsage');
     expect(settingsSource).not.toContain('useAiQuotaStatus');
     expect(settingsSource).not.toContain('<AiUsageCenter');
     expect(usagePageSource).toContain('useAiQuotaStatus');
     expect(usagePageSource).toContain('formatAiQuotaTokens');
     expect(usagePageSource).toContain('<AiUsageCenter');
     expect(usagePageSource).not.toContain("apiBasePost('/api/chat/aiQuota'");
-    expect(visualHarnessSource).toContain("view === 'settings'");
   });
 });

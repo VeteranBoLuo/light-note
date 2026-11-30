@@ -23,6 +23,7 @@ export function singleTodoPlanDraft(values = {}) {
   const timezone = values.timezone || 'Asia/Shanghai';
   const start = localDateTime(values.startAt, timezone);
   const due = localDateTime(values.dueAt, timezone);
+  const remindAt = localDateTime(values.remindAt, timezone);
   const anchor = (start || due)?.toPlainDate();
   return {
     title: values.title,
@@ -43,7 +44,9 @@ export function singleTodoPlanDraft(values = {}) {
     },
     plan: { type: 'once', pastPolicy: 'keep_overdue' },
     reminder: { mode: 'none', channels: [] },
-    singleTaskReminder: { version: 1, mode: 'none', channels: [] },
+    singleTaskReminder: remindAt
+      ? { version: 1, mode: 'once', channels: ['in_app'], once: { type: 'fixed_at', fixedAt: remindAt.toString() } }
+      : { version: 1, mode: 'none', channels: [] },
   };
 }
 

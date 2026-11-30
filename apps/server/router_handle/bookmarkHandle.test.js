@@ -124,7 +124,7 @@ describe('normalizeBookmarkUrl', () => {
 describe('bookmarkHandle 资源主体与错误边界', () => {
   it('编辑与排序在管理员代管模式下写入 resourceUser，而不是管理员本人', () => {
     const updateSource = source.slice(source.indexOf('export const updateBookmark ='), source.indexOf('export const getBookmarkDetail'));
-    const sortSource = source.slice(source.indexOf('export const updateBookmarkSort ='), source.indexOf('// 解析 Netscape'));
+    const sortSource = source.slice(source.indexOf('export const updateBookmarkSort ='), source.indexOf('function finishBookmarkImport'));
 
     expect(updateSource).toContain('const userId = (req.resourceUser || req.user).id');
     expect(sortSource).toContain('const userId = (req.resourceUser || req.user).id');

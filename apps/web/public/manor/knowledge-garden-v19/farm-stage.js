@@ -138,20 +138,27 @@ const FarmStage = (() => {
     return [x,top,w,h*top/y];
   }
   // Management follows the navigation button rather than the tank's physical stone rim.
-  function managementPose(width, height, anchor, {mobile=false, dockTop=height, density=1}={}) {
-    const pad=8*density,panelWidth=Math.min((mobile?420:340)*density,Math.max(0,width-pad*2));
+  function managementPose(width, height, panelWidth, anchor, {mobile=false, dockTop=height, density=1}={}) {
+    const pad=8*density;
     const center=anchor?(anchor.left+anchor.right)/2:width/2;
     const left=mobile?(width-panelWidth)/2:Math.max(pad,Math.min(width-panelWidth-pad,center-panelWidth/2));
     const top=mobile?pad:Math.min(height-pad,Math.max(pad,(anchor?.bottom||pad)+12*density));
     const bottom=mobile?Math.max(pad,height-dockTop+6*density):null;
-    return {left,width:panelWidth,top:mobile?null:top,bottom,maxHeight:Math.max(0,Math.min(420*density,height-(mobile?bottom:top)-pad)),arrow:Math.max(18*density,Math.min(panelWidth-18*density,center-left))};
+    return {left,top:mobile?null:top,bottom,maxHeight:Math.max(0,height-(mobile?bottom:top)-pad),arrow:Math.max(18*density,Math.min(panelWidth-18*density,center-left))};
   }
   function positionManagement() {
     if (!scene?.isConnected) return;
+    const panel=scene.querySelector("#tankProduction");
+    if (!panel || panel.hidden) return;
     const r=scene.getBoundingClientRect(),button=scene.querySelector('[data-dock="farm"]');
     const b=button?.getBoundingClientRect(),dock=scene.querySelector(":scope > .game-dock")?.getBoundingClientRect();
-    const density=Number.parseFloat(getComputedStyle(scene.querySelector("#tankProduction") || scene.querySelector("#gameHud") || scene).getPropertyValue("--d"))||1;
-    const pose=managementPose(r.width,r.height,b?{left:b.left-r.left,right:b.right-r.left,bottom:b.bottom-r.top}:null,{mobile:profile()==="mobile",dockTop:dock?dock.top-r.top:r.height,density});
+    const density=Number.parseFloat(getComputedStyle(panel).getPropertyValue("--d"))||1;
+    const visibleHeight=Math.min(r.height,innerHeight-r.top);
+    const anchor=b?{left:b.left-r.left,right:b.right-r.left,bottom:b.bottom-r.top}:null;
+    const pose=managementPose(r.width,visibleHeight,panel.getBoundingClientRect().width,anchor,{
+      mobile:profile()==="mobile",dockTop:dock?dock.top-r.top:visibleHeight,density,
+    });
+    if (pose.bottom!==null) pose.bottom+=r.height-visibleHeight;
     for(const [key,value] of Object.entries(pose))scene.style.setProperty(`--production-${key.replace(/[A-Z]/g,c=>"-"+c.toLowerCase())}`,value===null?"auto":value+"px");
   }
   // 顶栏、底栏在场景里的范围（场景像素），各留一点空隙

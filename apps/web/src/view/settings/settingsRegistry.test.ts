@@ -14,13 +14,12 @@ const LOGGED_IN: SettingsEnv = { isGuest: false };
 const GUEST: SettingsEnv = { isGuest: true };
 
 describe('visibleSettingsSections', () => {
-  it('登录用户能看到八个分类，积分明细纳入设置目录', () => {
+  it('登录用户的桌面与移动目录包含智能体接入分类', () => {
     expect(visibleSettingsSections(LOGGED_IN).map((s) => s.id)).toEqual([
       'appearance',
       'general',
       'notification',
-      'ai',
-      'points',
+      'agent',
       'account',
       'export',
       'privacy',
@@ -36,7 +35,8 @@ describe('visibleSettingsSections', () => {
     const ids = visibleSettingsSections(GUEST).map((s) => s.id);
     expect(ids).not.toContain('account');
     expect(ids).not.toContain('export');
-    expect(ids).not.toContain('ai');
+    expect(parseSettingsSection('ai', LOGGED_IN)).toBeNull();
+    expect(ids).not.toContain('agent');
     expect(ids).toContain('appearance');
     expect(ids).toContain('privacy');
   });
@@ -44,9 +44,9 @@ describe('visibleSettingsSections', () => {
   it('桌面与移动目录共用每个分类的顺序、图标和文案键', () => {
     expect(SETTINGS_SECTION_META).toEqual(visibleSettingsSections(LOGGED_IN));
     for (const section of SETTINGS_SECTION_META) {
-      expect(section.iconKey).toMatch(/^(appearance|general|notification|ai|points|account|export|privacy)$/);
-      expect(section.titleKey).toMatch(/^(settings|growth|dataExport)\./);
-      expect(section.mobileTitleKey).toMatch(/^(settings|growth|dataExport)\./);
+      expect(section.iconKey).toBe(section.id);
+      expect(section.titleKey).toMatch(/^(settings|growth|dataExport|agentIntegration)\./);
+      expect(section.mobileTitleKey).toMatch(/^(settings|growth|dataExport|agentIntegration)\./);
     }
   });
 });
@@ -61,7 +61,7 @@ describe('parseSettingsSection', () => {
     expect(parseSettingsSection('', LOGGED_IN)).toBeNull();
     expect(parseSettingsSection(undefined, LOGGED_IN)).toBeNull();
     expect(parseSettingsSection(null, LOGGED_IN)).toBeNull();
-    expect(parseSettingsSection(['ai', 'account'], LOGGED_IN)).toBe('ai');
+    expect(parseSettingsSection(['agent', 'account'], LOGGED_IN)).toBe('agent');
   });
 
   it('不在目录里的 install 不能靠深链接进入移动端子页', () => {
@@ -72,6 +72,9 @@ describe('parseSettingsSection', () => {
     expect(parseSettingsSection('account', GUEST)).toBeNull();
     expect(parseSettingsSection('export', GUEST)).toBeNull();
     expect(parseSettingsSection('export', LOGGED_IN)).toBe('export');
+    expect(parseSettingsSection('agent', GUEST)).toBeNull();
+    expect(parseSettingsSection('agent', { ...GUEST, browserCapture: true })).toBe('agent');
+    expect(parseSettingsSection('agent', LOGGED_IN)).toBe('agent');
   });
 });
 
@@ -79,8 +82,8 @@ describe('groupSettingsSections', () => {
   it('按固定分组顺序切分', () => {
     const grouped = groupSettingsSections(visibleSettingsSections(LOGGED_IN));
     expect(grouped.map((g) => g.group)).toEqual(SETTINGS_GROUP_ORDER);
-    expect(grouped[0].items.map((i) => i.id)).toEqual(['appearance', 'general', 'notification', 'ai']);
-    expect(grouped[1].items.map((i) => i.id)).toEqual(['points', 'account']);
+    expect(grouped[0].items.map((i) => i.id)).toEqual(['appearance', 'general', 'notification']);
+    expect(grouped[1].items.map((i) => i.id)).toEqual(['agent', 'account']);
   });
 
   it('分组内所有项都不可见时整组不渲染', () => {

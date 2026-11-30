@@ -51,11 +51,11 @@
               <SvgIcon :src="icon.ai.maximize" size="17" />
             </BButton>
           </BTooltip>
-          <BTooltip :title="t('cloudSpace.previewPanel.close')">
+          <BTooltip :title="t(textEditing ? 'cloudSpace.textEdit.back' : 'cloudSpace.previewPanel.close')">
             <BButton
               size="small"
               class="action-btn header-close-btn"
-              :aria-label="t('cloudSpace.previewPanel.close')"
+              :aria-label="t(textEditing ? 'cloudSpace.textEdit.back' : 'cloudSpace.previewPanel.close')"
               @click="handleClose"
             >
               <SvgIcon :src="icon.common.close" size="17" />
@@ -268,7 +268,15 @@
 
           <!-- 7. 文本文件预览 -->
           <div v-else-if="previewType === 'text'" class="text-preview-container">
-            <div class="text-toolbar">
+            <CloudTextFileEditor
+              v-if="textEditing"
+              ref="textEditorRef"
+              :id="String(fileInfo?.id)"
+              :folders="textEditFolders || []"
+              @close="exitTextEditing"
+              @saved="handleTextEditSaved"
+            />
+            <div v-show="!textEditing" class="text-toolbar">
               <div class="text-toolbar-actions">
                 <BTooltip :title="t('cloudSpace.previewPanel.autoWrap')">
                   <BButton
@@ -293,6 +301,7 @@
             <template v-if="isMarkdownFile">
               <div
                 ref="markdownContainerRef"
+                v-show="!textEditing"
                 v-html="markdownContent"
                 class="markdown-container"
                 @click="handleMarkdownLink"
@@ -301,6 +310,7 @@
             </template>
             <pre
               v-else
+              v-show="!textEditing"
               :class="{ 'text-wrap': wrapText, 'text-no-wrap': !wrapText }"
               class="preview-text"
               @scroll="onTextScroll"
@@ -322,7 +332,9 @@
         <!-- 预览控制栏：悬浮在内容区内，避免额外占用预览高度 -->
         <!-- 手机上 PDF 底部摘录条出现时先让开，选区消失后恢复。 -->
         <div
-          v-if="!loading && !isHtmlFullscreen && !pdfExcerptDocked && (showNext || sourceDownloadUrl)"
+          v-if="
+            !loading && !isHtmlFullscreen && !pdfExcerptDocked && !textEditing && (showNext || sourceDownloadUrl || canEditText)
+          "
           class="preview-controls"
         >
           <div v-if="showNext" class="preview-control-group">
@@ -337,13 +349,23 @@
               </BButton>
             </BTooltip>
           </div>
-          <span v-if="showNext && sourceDownloadUrl" class="control-divider"></span>
-          <div v-if="sourceDownloadUrl" class="preview-control-group">
-            <BTooltip :title="t('cloudSpace.previewPanel.download')">
+          <span v-if="showNext && (sourceDownloadUrl || canEditText)" class="control-divider"></span>
+          <div v-if="sourceDownloadUrl || canEditText" class="preview-control-group">
+            <BTooltip v-if="sourceDownloadUrl" :title="t('cloudSpace.previewPanel.download')">
               <BButton size="small" @click="downloadFile" class="action-btn">
                 <SvgIcon :src="icon.cloudSpace.download" size="17" />
               </BButton>
             </BTooltip>
+            <BButton
+              v-if="canEditText"
+              data-text-edit-action
+              size="small"
+              class="action-btn text-edit-btn"
+              @click="textEditing = true"
+            >
+              <SvgIcon :src="icon.table_edit" size="17" density-aware aria-hidden="true" />
+              {{ t('cloudSpace.textEdit.edit') }}
+            </BButton>
           </div>
           <span v-if="previewType === 'image' && (showNext || sourceDownloadUrl)" class="control-divider"></span>
           <div v-if="previewType === 'image'" class="preview-control-group image-control-group">
@@ -426,6 +448,9 @@
     type MobileOverlayHistoryHandle,
   } from '@/utils/mobileOverlayHistory';
   import { readTextPreviewSource } from '@/utils/textPreviewSource';
+  import { CLOUD_TEXT_EDIT_MAX_BYTES } from '@lightnote/shared/cloud-upload';
+  import type { CloudTextEditResult } from '@/api/cloudTextEditApi';
+  import type { CloudFolderNode } from '@/types/cloudFolder';
   import { configureMarkdownRenderer } from '@/utils/markdownRenderer';
   import { getFilePreviewPollDelay, hasFilePreviewPollingTimedOut } from '@/utils/filePreviewPolling';
   import { resolveImageViewportLayout } from '@/utils/imageViewport';
@@ -434,6 +459,7 @@
   const ExcelPreview = defineAsyncComponent(() => import('@/components/cloudSpace/ExcelPreview.vue'));
   const excelPreviewRef = ref<{ openFind: () => void; closeFind: () => boolean }>();
   const CsvPreview = defineAsyncComponent(() => import('@/components/cloudSpace/CsvPreview.vue'));
+  const CloudTextFileEditor = defineAsyncComponent(() => import('@/components/cloudSpace/CloudTextFileEditor.vue'));
   const VueOfficePptx = defineAsyncComponent(() => import('@vue-office/pptx/lib/v3/vue-office-pptx.mjs'));
 
   const props = defineProps<{
@@ -445,7 +471,10 @@
       fileType: string;
       fileUrl?: string;
       category?: string;
+      size?: number;
     };
+    textEditScope?: string;
+    textEditFolders?: CloudFolderNode[];
     previewAccess?:
       | { kind: 'share'; token: string; accessCode?: string }
       | { kind: 'owner' }
@@ -466,6 +495,7 @@
     close: [];
     prev: [];
     next: [];
+    'text-edit-saved': [result: CloudTextEditResult];
     'source-expired': [];
   }>();
 
@@ -575,6 +605,19 @@
   const isExcelPreview = computed(() => previewType.value === 'excel' || previewType.value === 'converted-xlsx');
   const isConvertedOfficePreview = computed(
     () => previewType.value === 'converted-pdf' || previewType.value === 'converted-xlsx',
+  );
+  const textEditing = ref(false);
+  const textEditorRef = ref<{ requestClose: () => void }>();
+  const canEditText = computed(
+    () =>
+      !!props.fileInfo?.id &&
+      !props.embedded &&
+      !!props.textEditScope &&
+      (!props.previewAccess || props.previewAccess.kind === 'owner') &&
+      previewType.value === 'text' &&
+      !loading.value &&
+      !error.value &&
+      (props.fileInfo.size == null || props.fileInfo.size <= CLOUD_TEXT_EDIT_MAX_BYTES),
   );
   const mediaMimeType = computed(() => getCloudMediaMimeType(props.fileInfo));
   const mediaPlaybackSupport = computed(() => getCloudMediaPlaybackSupport(props.fileInfo));
@@ -725,17 +768,12 @@
         }
         previousBodyOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        if (!previewHistoryHandle) {
-          previewHistoryHandle = registerMobileOverlayHistory(() => {
-            previewHistoryHandle = null;
-            emit('update:visible', false);
-            emit('close');
-          });
-        }
+        registerPreviewHistory();
         if (shouldStart) await startPreview(props.fileInfo);
         return;
       }
       if (!newVisible) {
+        textEditing.value = false;
         cancelPreviewPolling();
         htmlAbortController?.abort();
         htmlAbortController = null;
@@ -770,8 +808,16 @@
     () => props.fileInfo?.id,
     (fileId, previousFileId) => {
       if (!props.visible || !fileId || fileId === previousFileId || activePreviewFileId === String(fileId)) return;
+      textEditing.value = false;
       activePreviewFileId = String(fileId);
       void startPreview(props.fileInfo);
+    },
+  );
+
+  watch(
+    () => props.textEditScope,
+    () => {
+      textEditing.value = false;
     },
   );
 
@@ -1390,7 +1436,46 @@
     resetTouchGesture();
   }
 
+  function registerPreviewHistory() {
+    if (previewHistoryHandle) return;
+    previewHistoryHandle = registerMobileOverlayHistory(() => {
+      previewHistoryHandle = null;
+      if (textEditing.value) {
+        registerPreviewHistory();
+        requestTextEditClose();
+        return;
+      }
+      emit('update:visible', false);
+      emit('close');
+    });
+  }
+
+  function exitTextEditing() {
+    textEditing.value = false;
+    void nextTick(() => {
+      previewRootRef.value?.querySelector<HTMLButtonElement>('[data-text-edit-action]')?.focus({ preventScroll: true });
+    });
+  }
+
+  function requestTextEditClose() {
+    if (textEditorRef.value) textEditorRef.value.requestClose();
+    else exitTextEditing();
+  }
+
+  async function handleTextEditSaved(result: CloudTextEditResult) {
+    if (!textEditing.value) return;
+    exitTextEditing();
+    emit('text-edit-saved', result);
+    if (result.kind !== 'overwrite') return;
+    await nextTick();
+    if (props.visible && String(props.fileInfo?.id) === result.file.id) void startPreview(props.fileInfo);
+  }
+
   function handleClose() {
+    if (textEditing.value) {
+      requestTextEditClose();
+      return;
+    }
     resetHtmlPreview();
     resetImageView();
     if (previewHistoryHandle && requestMobileOverlayHistoryClose(previewHistoryHandle)) return;
@@ -1635,7 +1720,7 @@
       return;
     }
 
-    if (isHtmlFullscreen.value) return;
+    if (isHtmlFullscreen.value || textEditing.value) return;
     if (!showNext.value) return;
 
     if (e.key === 'ArrowLeft') {
@@ -1766,33 +1851,55 @@
       gap: var(--ui-space-7, 7px);
       height: var(--ui-layout-34, 34px);
       padding: 0 var(--ui-space-12, 12px);
-      border: 1px solid color-mix(in srgb, var(--card-border-color) 78%, transparent);
       border-radius: 10px;
+    }
+
+    .preview-actions .action-btn,
+    .exit-fullscreen-btn {
+      border: 1px solid var(--card-border-color);
+      border-color: color-mix(in srgb, var(--card-border-color) 35%, var(--desc-color));
       color: var(--text-color);
-      background: var(--primary-btn-bg-color);
+      background: var(--surface-card-bg);
+
+      &:focus-visible {
+        outline-color: var(--focus-ring-color);
+        outline-offset: -2px;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          border-color: var(--primary-color);
+          background: var(--surface-card-hover-bg);
+        }
+      }
     }
 
     .preview-header {
       position: relative;
       z-index: 30;
-      display: flex;
+      display: grid;
+      grid-template-columns:
+        minmax(var(--ui-layout-72, 72px), 1fr)
+        minmax(0, max-content)
+        minmax(var(--ui-layout-72, 72px), 1fr);
       align-items: center;
+      gap: var(--ui-space-8, 8px);
       width: 100%;
       min-width: 0;
       background: color-mix(in srgb, var(--background-color) 94%, var(--primary-color) 6%);
       color: var(--text-color);
       padding: 0 var(--ui-space-14, 14px);
       box-sizing: border-box;
-      justify-content: center;
       border-bottom: 1px solid var(--card-border-color);
 
       .preview-title {
+        grid-column: 2;
         display: flex;
         align-items: center;
         justify-content: center;
         gap: var(--ui-space-8, 8px);
         min-width: 0;
-        max-width: min(var(--ui-layout-720, 720px), calc(100% - var(--ui-layout-96, 96px)));
+        max-width: var(--ui-layout-720, 720px);
       }
 
       .file-preview-backlinks {
@@ -1800,6 +1907,7 @@
       }
 
       .file-name {
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1819,29 +1927,17 @@
       }
 
       .preview-actions {
-        position: absolute;
-        right: var(--ui-space-12, 12px);
+        grid-column: 3;
+        justify-self: end;
         display: flex;
+        align-items: center;
         gap: var(--ui-space-8, 8px);
 
         .action-btn {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .header-close-btn,
-        .header-fullscreen-btn {
           width: var(--ui-layout-30, 30px);
-          min-width: var(--ui-layout-30, 30px);
           height: var(--ui-layout-30, 30px);
           padding: 0;
           border-radius: 9px;
-          color: var(--desc-color);
-        }
-
-        .header-fullscreen-btn {
-          color: var(--text-color);
         }
       }
     }
@@ -2192,6 +2288,13 @@
         color: var(--text-color);
       }
 
+      .preview-control-group .action-btn.text-edit-btn {
+        width: auto;
+        gap: var(--ui-space-5, 5px);
+        padding-inline: var(--ui-space-10, 10px);
+        font-weight: 600;
+      }
+
       .zoom-value-btn {
         width: var(--ui-layout-54, 54px);
         min-width: var(--ui-layout-54, 54px);
@@ -2278,16 +2381,22 @@
       grid-template-rows: 44px minmax(0, 1fr);
 
       .preview-header {
-        padding: 0 10px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding: 0 var(--ui-space-10, 10px);
 
         .preview-title {
+          grid-column: 1;
           justify-content: flex-start;
-          max-width: calc(100% - 46px);
-          margin-right: auto;
         }
 
         .preview-actions {
-          right: 8px;
+          grid-column: 2;
+
+          .action-btn {
+            width: var(--ui-layout-40, 40px);
+            height: var(--ui-layout-40, 40px);
+            border-radius: 11px;
+          }
         }
       }
 
@@ -2330,16 +2439,6 @@
             width: 58px;
             min-width: 58px;
           }
-        }
-      }
-
-      .preview-header .preview-actions {
-        .header-close-btn,
-        .header-fullscreen-btn {
-          width: 40px;
-          min-width: 40px;
-          height: 40px;
-          border-radius: 11px;
         }
       }
 

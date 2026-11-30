@@ -5,7 +5,6 @@ import { getDerivedRelatedTags } from '../util/services/tagRelationService.js';
 import {
   RESOURCE_TYPE,
   insertTagResourceRelations,
-  replaceResourceTagRelations,
   replaceTagResourceRelations,
   validateEditableTagResources,
   validateUserTags,
@@ -23,11 +22,12 @@ import {
   resetHealth,
 } from '../util/linkHealth.js';
 import { attachPendingStatus } from '../util/resourceInbox.js';
-import { createBookmark, normalizeBookmarkUrl, shouldResetBookmarkIcon } from '../util/services/bookmarkService.js';
-import { runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
+import { createBookmark, normalizeBookmarkUrl } from '../util/services/bookmarkService.js';
+import { editOwnedBookmark, readOwnedBookmark } from '../util/services/bookmarkEditService.js';
+import { parseBookmarksFromHtml, runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
 import { createIconBatch } from '../util/bookmarkIconBatchService.js';
 import { getIconBatchStatus, retryIconBatchFailures } from '../util/bookmarkIconBatchService.js';
-import { createTag as createTagService, normalizeTagDescription } from '../util/services/tagService.js';
+import { createTag as createTagService, deleteOwnedTag, normalizeTagDescription } from '../util/services/tagService.js';
 import {
   BookmarkUrlError,
   bookmarkUrlErrorPayload,
@@ -45,7 +45,6 @@ import { createUserAiExecutionConfig } from '../util/aiBillingCatalog.js';
 import { runAiExecution } from '../util/aiExecution/service.js';
 import { publicAiExecutionErrorData, resolvePublicAiExecutionError } from '../util/aiExecution/publicError.js';
 import { createRequestAbortContext } from '../util/requestAbort.js';
-import { createBookmarkExactUrlHash } from '../util/services/bookmarkExactUrlService.js';
 import { runResourceDeleteSideEffects, softDeleteResources } from '../util/services/resourceDeleteService.js';
 
 function resolveBookmarkAiResultOutcome(result) {
@@ -384,12 +383,10 @@ export const delTag = async (req, res) => {
     await connection.beginTransaction();
     const userId = req.user.id,
       id = req.body.id;
-    await connection.query('SELECT id FROM tag WHERE id = ? AND user_id = ? FOR UPDATE', [id, userId]);
-    await connection.query('DELETE FROM todo_tag_relations WHERE tag_id = ? AND user_id = ?', [id, userId]);
-    await connection.query('DELETE FROM collection_form_tags WHERE tag_id = ? AND user_id = ?', [id, userId]);
-    const [result] = await connection.query('DELETE FROM tag WHERE id = ? AND user_id = ?', [id, userId]);
+    const tag = await deleteOwnedTag(connection, userId, id);
     await connection.commit();
-    res.send(resultData(result));
+    if (tag) await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+    res.send(resultData({ affectedRows: tag ? 1 : 0 }));
   } catch {
     if (connection) await connection.rollback();
     res.send(resultData(null, 500, '删除标签失败'));
@@ -798,102 +795,31 @@ export const addBookmark = async (req, res) => {
 
 export const updateBookmark = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
-  const connection = await pool.getConnection();
+  const userId = (req.resourceUser || req.user).id;
   try {
-    await connection.beginTransaction();
-    const id = req.body.id;
-    const userId = (req.resourceUser || req.user).id;
-    const sqlCheck = 'SELECT * FROM bookmark WHERE user_id=? AND name = ? AND del_flag = 0';
-    const [checkRes] = await connection.query(sqlCheck, [userId, req.body.name]);
-    if (checkRes.length > 0 && checkRes[0].id != id) {
-      throw new Error('书签已存在');
-    }
-    // 归属校验：确认书签属于当前用户，避免越权改动及破坏关系表
-    const [own] = await connection.query(
-      'SELECT id, url, icon_url FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0',
-      [id, userId],
-    );
-    if (own.length === 0) {
-      await connection.rollback();
-      return res.send(resultData(null, 403, '无权限操作'));
-    }
-    // 只在调用方确实传了 url 时才做权威校验与规范化；缺省表示保留原地址，显式空值则直接拒绝。
-    if (req.body.url !== undefined) {
-      req.body.url = normalizeBookmarkUrl(req.body.url);
-      const [urlDuplicates] = await connection.query(
-        'SELECT id, name FROM bookmark WHERE user_id = ? AND url = ? AND id <> ? AND del_flag = 0 LIMIT 1',
-        [userId, req.body.url, id],
-      );
-      if (urlDuplicates.length) throw new Error(`该网址已收藏为「${urlDuplicates[0].name}」`);
-    }
-    // 仅网址真正变化时清理旧 favicon。名称、描述、标签等普通编辑必须保留已经落库的图标，
-    // 否则每次保存都会先显示默认地球，再等待异步抓图，造成明显闪烁和无意义的网络/写入。
-    if (req.body.url && shouldResetBookmarkIcon(own[0].url, req.body.url)) {
-      req.body.iconUrl = null;
-      req.body.iconCheckedAt = null;
-    } else {
-      delete req.body.iconUrl;
-      delete req.body.iconCheckedAt;
-    }
-    const updateFields = mergeExistingProperties(
-      snakeCaseKeys(req.body),
-      [],
-      ['related_tags', 'id', 'user_id', 'del_flag', 'deleted_at', 'create_time', 'update_time', 'url_exact_hash'],
-    );
-    if (req.body.url !== undefined) updateFields.url_exact_hash = createBookmarkExactUrlHash(req.body.url);
-    const sql = `update bookmark set ? where id=? and user_id=? and del_flag=0`;
-    const [updateResult] = await connection.query(sql, [updateFields, id, userId]);
-    if (req.body.relatedTags && req.body.relatedTags.length > 4) {
-      throw new Error('最多选择4个关联标签');
-    }
-    if (req.body.relatedTags && req.body.relatedTags.length > 0) {
-      const tagIds = req.body.relatedTags;
-      await replaceResourceTagRelations(connection, {
-        tagIds,
-        resourceType: RESOURCE_TYPE.BOOKMARK,
-        resourceId: id,
-        userId,
-      });
-    } else {
-      await replaceResourceTagRelations(connection, {
-        tagIds: [],
-        resourceType: RESOURCE_TYPE.BOOKMARK,
-        resourceId: id,
-        userId,
-      });
-    }
-    await connection.commit(); // 提交事务
-    await invalidatePersonalKnowledgeCache(userId);
-    res.send(resultData(updateResult)); // 发送成功响应
+    const updated = await editOwnedBookmark({
+      userId,
+      id: req.body.id,
+      input: req.body,
+      replaceTags: true,
+    });
+    return res.send(resultData(updated));
   } catch (error) {
-    await connection.rollback(); // 回滚事务
     if (error instanceof BookmarkUrlError) return sendBookmarkUrlError(res, error);
-    const publicValidationError =
-      error?.message === '书签已存在' ||
-      error?.message === '最多选择4个关联标签' ||
-      String(error?.message || '').startsWith('该网址已收藏为');
-    if (publicValidationError) return res.send(resultData(null, 400, error.message));
+    if (error.status === 400 || error.status === 403) return res.send(resultData(null, error.status, error.message));
     console.error('[bookmark] update failed code=%s', stableAgentErrorCode(error));
     return res.send(resultData(null, 500, '服务器内部错误'));
-  } finally {
-    await connection.release(); // 释放连接
   }
 };
 
 export const getBookmarkDetail = async (req, res) => {
   try {
     const userId = (req.resourceUser || req.user).id;
-    // 内部二进制网址索引不属于详情协议，不能传入 JSON 字段转换。
-    const [rows] = await pool.query(
-      `SELECT id, name, user_id, url, description, create_time, del_flag,
-              icon_url, icon_checked_at, sort, deleted_at, is_top
-       FROM bookmark WHERE id=? AND user_id=? AND del_flag=0`,
-      [req.body?.filters?.id, userId],
-    );
-    if (!rows.length) return res.send(resultData(null, 404, '书签不存在'));
-    return res.send(resultData(rows[0]));
-  } catch (error) {
-    console.error('[bookmark] detail failed code=%s', stableAgentErrorCode(error));
+    const bookmark = await readOwnedBookmark(userId, req.body?.filters?.id);
+    if (!bookmark) return res.send(resultData(null, 404, '书签不存在'));
+    return res.send(resultData(bookmark));
+  } catch (e) {
+    console.error('[bookmark] detail failed code=%s', stableAgentErrorCode(e));
     return res.send(resultData(null, 500, '获取书签失败，请稍后重试'));
   }
 };
@@ -973,50 +899,6 @@ export const updateBookmarkSort = async (req, res) => {
   } finally {
     connection.release(); // 释放连接回连接池
   }
-};
-
-// 解析 Netscape 书签 HTML，提取文件夹（标签）与书签
-function decodeBookmarkHtmlText(value = '') {
-  return String(value)
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&amp;/gi, '&');
-}
-
-const parseBookmarksFromHtml = (html = '') => {
-  const bookmarks = [];
-  const folderStack = [];
-  const lines = html.split(/\r?\n/);
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    const folderMatch = line.match(/<DT><H3[^>]*>(.*?)<\/H3>/i);
-    if (folderMatch) {
-      folderStack.push(decodeBookmarkHtmlText(folderMatch[1]).trim());
-      continue;
-    }
-
-    if (/<\/DL>/i.test(line) && folderStack.length) {
-      folderStack.pop();
-      continue;
-    }
-
-    const linkMatch = line.match(/<DT><A[^>]*HREF="([^"]+)"[^>]*>(.*?)<\/A>/i);
-    if (linkMatch) {
-      const currentFolder = folderStack[folderStack.length - 1] || '';
-      bookmarks.push({
-        name: decodeBookmarkHtmlText(linkMatch[2]).trim(),
-        url: decodeBookmarkHtmlText(linkMatch[1]).trim(),
-        folder: currentFolder,
-      });
-    }
-  }
-
-  return bookmarks;
 };
 
 function finishBookmarkImport(req, userId, stats) {

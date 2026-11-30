@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { belongsToExtensionDraftSession, createExtensionDraftPersistence } from './draftPersistence';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createStoredExtensionDraft, createExtensionDraftPersistence } from './draftPersistence';
 
 function deferred() {
   let resolve!: () => void;
@@ -54,10 +54,25 @@ describe('浏览器插件草稿持久化队列', () => {
   });
 });
 
-describe('浏览器插件草稿会话隔离', () => {
-  it('只恢复同一次侧栏实例写入的草稿', () => {
-    expect(belongsToExtensionDraftSession('panel-a', 'panel-a')).toBe(true);
-    expect(belongsToExtensionDraftSession('panel-a', 'panel-b')).toBe(false);
-    expect(belongsToExtensionDraftSession(undefined, 'panel-b')).toBe(false);
+describe('浏览器插件账号草稿', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('另一窗口的草稿更新不会被旧窗口覆盖或清理', async () => {
+    const records: Record<string, unknown> = {};
+    const area = {
+      get: async (key: string) => ({ [key]: records[key] }),
+      set: async (values: Record<string, unknown>) => { Object.assign(records, values); },
+      remove: async (key: string) => { delete records[key]; },
+    } as chrome.storage.StorageArea;
+    vi.stubGlobal('navigator', { locks: { request: (_key: string, run: () => unknown) => run() } });
+    const first = createStoredExtensionDraft<string>(area, 'todo:a');
+    const second = createStoredExtensionDraft<string>(area, 'todo:a');
+    await expect(first.load()).resolves.toBeNull();
+    await expect(second.load()).resolves.toBeNull();
+    await second.save('new draft');
+    await expect(first.save('old draft')).rejects.toThrow('EXTENSION_DRAFT_CHANGED');
+    await first.discard();
+    await expect(createStoredExtensionDraft<string>(area, 'todo:a').load()).resolves.toBe('new draft');
+    await expect(createStoredExtensionDraft<string>(area, 'todo:b').load()).resolves.toBeNull();
   });
 });

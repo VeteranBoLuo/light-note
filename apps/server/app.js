@@ -74,6 +74,8 @@ import { ensureToolboxSchema } from './util/toolboxSchema.js';
 import { ensureDailyBriefSchema } from './util/dailyBriefSchema.js';
 import { knowledgeManorSchemaReady } from './util/services/knowledgeManorSchema.js';
 import { knowledgeManorAdminSchemaReady } from './util/services/knowledgeManorAdminSchema.js';
+import agentIntegrationRouter, { authenticateAgentRequest } from './router/agentIntegration.js';
+import { AGENT_ROUTE } from './util/agentIntegration/requestPolicy.js';
 
 import dotenv from 'dotenv';
 import path from 'path';
@@ -114,7 +116,8 @@ for (const directory of getUploadStaticDirectories(process.env)) {
 app.use(bodyParser.json({ limit: '10mb', extended: true }));
 
 // 还原可信登录态
-app.use(authMiddleware);
+app.use(AGENT_ROUTE, authenticateAgentRequest);
+app.use((req, res, next) => req.agentAuthorization ? next() : authMiddleware(req, res, next));
 // 管理员预览/维护上下文采用显式语义策略；未声明接口默认拒绝。
 app.use(adminRoutePolicyMiddleware);
 // 账号封禁只拦业务访问，登录/退出等入口继续放行
@@ -127,6 +130,7 @@ app.use(globalRateLimiter);
 // 路由感知的安全检测放在限流之后，避免过量请求先消耗正则、画像和事件计算。
 app.use(attackMonitor);
 
+app.use(AGENT_ROUTE, agentIntegrationRouter);
 baseRouter.forEach((item) => {
   app.use(item.path, item.router);
 });

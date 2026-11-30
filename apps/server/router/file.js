@@ -36,6 +36,7 @@ import {
 import * as fileHandle from '../router_handle/fileHandle.js';
 import * as fileShareHandle from '../router_handle/fileShareHandle.js';
 import * as filePreviewHandle from '../router_handle/filePreviewHandle.js';
+import * as fileTextEditHandle from '../router_handle/fileTextEditHandle.js';
 import { ensureNotVisitor, ensureUserOrAdminPolicy } from '../util/auth.js';
 import { recordFirstOwnResource } from '../util/conversion.js';
 import { attachPendingStatus, enqueueResources } from '../util/resourceInbox.js';
@@ -51,9 +52,9 @@ import {
   getAccountedStorageBytes,
   getActiveReplacementBytes,
   getProjectedStorageBytes,
-  getStorageUsageBreakdown,
   storageBytesToMb,
 } from '../util/storageUsage.js';
+import { getCloudStorageOverview } from '../util/services/cloudStorageOverviewService.js';
 import {
   abortManagedCloudUpload,
   confirmManagedCloudUpload,
@@ -915,18 +916,14 @@ router.post('/checkFileNames', async (req, res) => {
 // 查询某个人下的文件的总共大小（单位MB）
 router.post('/queryTotalFileSize', async (req, res) => {
   try {
-    // 获取用户ID
-    const userId = req.user.id;
-
-    // 用量与等级配额独立读取，复用现有服务保持共享容量与扩容口径。
-    const [usage, quotaMB] = await Promise.all([getStorageUsageBreakdown(pool, userId), storageQuotaMB(req.user)]);
+    const usage = await getCloudStorageOverview(req.user.id, req.user.role);
     res.send(
       resultData({
-        totalSizeMB: storageBytesToMb(usage.totalBytes),
+        totalSizeMB: storageBytesToMb(usage.usedBytes),
         activeSizeMB: storageBytesToMb(usage.activeBytes),
         trashSizeMB: storageBytesToMb(usage.trashBytes),
-        quotaMB,
-        sharedWithTrash: true,
+        quotaMB: usage.quotaMB,
+        sharedWithTrash: usage.sharedWithTrash,
       }),
     );
   } catch (error) {
@@ -937,6 +934,14 @@ router.post('/queryTotalFileSize', async (req, res) => {
 
 router.post('/updateFile', fileHandle.updateFile);
 router.post('/getFileInfo', fileHandle.getFileInfo);
+router.post('/text-edit/open', fileTextEditHandle.requireTextEditorOwner, localProcessingRateLimiter, fileTextEditHandle.openTextEdit);
+router.post(
+  '/text-edit/overwrite',
+  fileTextEditHandle.requireTextEditorOwner,
+  localProcessingRateLimiter,
+  fileTextEditHandle.parseTextEditBytes,
+  fileTextEditHandle.overwriteTextFile,
+);
 // 已打开的旧客户端收到关闭信号后回到原图链路，不再准备派生任务。
 router.post('/image-previews/prepare', (_req, res) => res.send({ status: 200, data: { enabled: false, items: [] } }));
 router.post('/preview/resolve', filePreviewHandle.resolveOwnedFilePreview);

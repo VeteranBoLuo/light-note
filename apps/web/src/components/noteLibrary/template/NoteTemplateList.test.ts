@@ -18,7 +18,7 @@ describe('NoteTemplateList 模板筛选', () => {
     document.body.innerHTML = '';
   });
 
-  function mountList() {
+  function mountList(disabled = false) {
     const host = document.createElement('div');
     document.body.append(host);
     const app = createApp(
@@ -45,6 +45,7 @@ describe('NoteTemplateList 模板筛选', () => {
                 },
               ],
               activeId: 'md-1',
+              disabled,
             });
         },
       }),
@@ -71,5 +72,13 @@ describe('NoteTemplateList 模板筛选', () => {
 
     expect(host.textContent).toContain('周报模板');
     expect(host.textContent).not.toContain('技术方案');
+  });
+
+  it('保存期间模板条目不可切换', async () => {
+    const host = mountList(true);
+    await nextTick();
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('.note-template-list__item')];
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.disabled)).toBe(true);
   });
 });

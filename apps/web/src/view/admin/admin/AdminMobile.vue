@@ -1,5 +1,5 @@
 <template>
-  <CommonContainer :title="t('adminMobile.title')" @backClick="router.push('/personCenter')">
+  <CommonContainer :title="t('adminMobile.title')" @backClick="goBack">
     <main class="admin-mobile-page">
       <section class="admin-mobile-hero" :aria-label="t('adminMobile.workbench')">
         <span class="admin-mobile-hero__icon"><SvgIcon :src="icon.userCenter.workbenches" size="26" /></span>
@@ -63,6 +63,7 @@
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
   import router from '@/router';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { useI18n } from 'vue-i18n';
   import { getAdminOverviewSnapshot } from '@/api/adminOverview.ts';
   import { getCommunityChatAdminReports } from '@/api/communityChatApi.ts';
@@ -73,6 +74,7 @@
   } from '@/view/admin/admin/adminNav.ts';
 
   const { t } = useI18n();
+  const goBack = () => returnToPreviousPage(router, '/personCenter');
   const pendingOpinion = ref(0);
   const pendingSecurity = ref(0);
   const pendingModeration = ref(0);

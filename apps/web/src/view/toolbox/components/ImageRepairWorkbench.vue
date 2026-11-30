@@ -13,43 +13,15 @@
     />
 
     <section class="image-repair__board">
-      <div v-if="showEditorControls" class="image-repair__file">
-        <img v-if="original" class="image-repair__file-thumb" :src="original.url" alt="" />
-        <span v-else class="image-repair__file-thumb is-placeholder">
-          <SvgIcon :src="icon.toolbox.image" size="16" aria-hidden="true" />
-        </span>
-        <div v-if="original" class="image-repair__file-label">
-          <strong :title="original.name">{{ original.name }}</strong>
-          <span v-if="original.resized">{{ t('toolbox.imageRepair.resized', original) }}</span>
-          <span v-else>{{ original.width }} × {{ original.height }}</span>
-        </div>
-        <div v-else class="image-repair__file-label">
-          <span>{{ label('noImageSelected') }}</span>
-        </div>
-        <BButton
-          class="image-repair__replace"
-          type="text"
-          :loading="decoding"
-          :disabled="editingDisabled || !canRepair"
-          @click="picker?.open()"
-        >
-          <span v-if="!decoding" class="image-repair__file-action-icon" aria-hidden="true">
-            <SvgIcon :src="icon.toolbox.swap" size="16" />
-          </span>
-          {{ label('replace') }}
-        </BButton>
-        <div v-if="!mobile" ref="desktopControls" class="image-repair__desktop-controls"></div>
-      </div>
-
       <div class="image-repair__workspace">
-        <div v-if="showEditorControls" class="image-repair__toolbar" :aria-label="label('selectionTools')" role="group">
+        <div class="image-repair__toolbar" :aria-label="label('selectionTools')" role="group">
           <div class="image-repair__modes">
             <BButton
               v-for="choice of tools"
               :key="choice.id"
               class="image-repair__mode"
               type="text"
-              :aria-pressed="Boolean(original && mode === choice.id && !temporaryPan)"
+              :aria-pressed="mode === choice.id && !temporaryPan"
               :title="`${label(choice.id)} (${choice.key})`"
               :disabled="editingDisabled"
               @click="chooseMode(choice.id, $event)"
@@ -63,7 +35,7 @@
             <BButton
               class="image-repair__mode image-repair__pan"
               type="text"
-              :aria-pressed="Boolean(original && (mode === 'pan' || temporaryPan))"
+              :aria-pressed="mode === 'pan' || temporaryPan"
               :title="label('panHint')"
               :disabled="editingDisabled"
               @click="chooseMode('pan', $event)"
@@ -78,30 +50,43 @@
           <div class="image-repair__history">
             <BButton
               type="text"
+              icon-only
+              :aria-label="label('undo')"
               :title="`${label('undo')} (${undoKey})`"
               :disabled="busy || !canUndo"
               @click="moveHistory(-1)"
             >
               <SvgIcon :src="icon.noteDetail.toolbar.undo" size="16" aria-hidden="true" />
-              {{ label('undo') }}
             </BButton>
             <BButton
               type="text"
+              icon-only
+              :aria-label="label('redo')"
               :title="`${label('redo')} (${redoKey})`"
               :disabled="busy || !canRedo"
               @click="moveHistory(1)"
             >
               <SvgIcon :src="icon.noteDetail.toolbar.redo" size="16" aria-hidden="true" />
-              {{ label('redo') }}
             </BButton>
           </div>
-          <BButton class="image-repair__shortcuts" type="text" :disabled="!original" @click="openShortcuts">
-            <SvgIcon :src="icon.settings.shortcuts" size="16" aria-hidden="true" />
-            {{ label('shortcuts') }}
-          </BButton>
+          <div class="image-repair__toolbar-controls">
+            <BButton
+              class="image-repair__replace"
+              type="text"
+              :loading="decoding"
+              :disabled="!original || editingDisabled || !canRepair"
+              @click="picker?.open()"
+            >
+              <span v-if="!decoding" class="image-repair__file-action-icon" aria-hidden="true">
+                <SvgIcon :src="icon.toolbox.swap" size="16" />
+              </span>
+              {{ label('replace') }}
+            </BButton>
+            <div ref="toolbarControls"></div>
+          </div>
         </div>
 
-        <div v-if="mode === 'brush'" class="image-repair__brush-size">
+        <div v-if="original && mode === 'brush'" class="image-repair__brush-size">
           <span>{{ label('brushSize') }}</span>
           <BButton
             icon-only
@@ -123,8 +108,7 @@
         <ImageRepairCanvas
           :key="original?.url"
           ref="canvasEditor"
-          :controls-target="desktopControls"
-          :hide-controls="!showEditorControls"
+          :controls-target="toolbarControls"
           :src="displayUrl"
           :width="original?.width ?? 0"
           :height="original?.height ?? 0"
@@ -205,8 +189,19 @@
                 {{ label('holdOriginal') }}
               </BButton>
               <BButton
+                class="image-repair__shortcuts"
+                type="text"
+                icon-only
+                :aria-label="label('shortcuts')"
+                :title="label('shortcuts')"
+                @click="openShortcuts"
+              >
+                <SvgIcon :src="icon.settings.shortcuts" size="16" aria-hidden="true" />
+              </BButton>
+              <BButton
+                v-if="readyToDownload"
                 class="image-repair__download"
-                :type="readyToDownload ? 'primary' : 'text'"
+                type="primary"
                 :loading="saving"
                 :disabled="busy || !readyToDownload"
                 @click="download"
@@ -228,6 +223,16 @@
             </div>
           </template>
         </ImageRepairCanvas>
+        <footer class="image-repair__file-label">
+          <span v-if="original" :title="original.name">
+            {{ original.name }} ·
+            {{
+              original.resized ? t('toolbox.imageRepair.resized', original) : `${original.width} × ${original.height}`
+            }}
+          </span>
+          <span v-else>{{ label('noImageSelected') }}</span>
+          <span>{{ t('toolbox.localFreeLabel') }}</span>
+        </footer>
       </div>
     </section>
     <BModal
@@ -333,7 +338,7 @@
     if (capability.value === 'unavailable') return label('unsupportedGraphics');
     return t('toolbox.unavailable');
   });
-  const desktopControls = ref<HTMLElement | null>(null);
+  const toolbarControls = ref<HTMLElement | null>(null);
   const shortcutTrigger = ref<HTMLElement>();
   const showShortcuts = ref(false);
   const temporaryPan = ref(false);
@@ -345,7 +350,6 @@
   type ImageCandidate = ImageMetadata & { file: File };
 
   const original = shallowRef<{ name: string; url: string; width: number; height: number; resized: boolean }>();
-  const showEditorControls = computed(() => desktopRepair.value || Boolean(original.value));
   const resizeCandidate = shallowRef<ImageCandidate>();
   const history = shallowRef(emptyRepairHistory());
   const current = computed(() => history.value.edits[history.value.index]);
@@ -744,8 +748,10 @@
     .workspace-content-surface();
     position: absolute;
     inset: var(--ui-space-12, 12px);
-    max-inline-size: calc(2 * var(--ui-layout-320, 320px));
-    margin-inline: auto;
+    block-size: max-content;
+    max-block-size: calc(100% - 2 * var(--ui-space-12, 12px));
+    max-inline-size: var(--ui-layout-460, 460px);
+    margin: auto;
     box-sizing: border-box;
     display: grid;
     align-content: center;
@@ -774,49 +780,40 @@
     gap: var(--ui-space-12, 12px);
   }
 
-  .image-repair__file,
   .image-repair__workspace {
     .workspace-content-surface();
     min-width: 0;
+    overflow: hidden;
     border: 1px solid var(--workspace-border);
     border-radius: 14px;
   }
 
-  .image-repair__file {
+  .image-repair__file-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    border-top: 1px solid var(--workspace-divider);
+    min-width: 0;
+  }
+
+  .image-repair__file-label span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .image-repair__toolbar-controls {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
-  }
-
-  .image-repair__file-thumb {
-    flex: none;
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 8px;
-    object-fit: cover;
-  }
-
-  .image-repair__file-thumb.is-placeholder {
-    display: grid;
-    place-items: center;
-    background: var(--workspace-canvas);
-    color: var(--workspace-muted);
-  }
-
-  .image-repair__file-label {
-    flex: 1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
     min-width: 0;
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .image-repair__file-label strong {
-    font-size: var(--ui-font-14, 14px);
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 
   .image-repair__file-label span,
@@ -916,7 +913,7 @@
     white-space: nowrap;
   }
 
-  .image-repair__toolbar .image-repair__shortcuts {
+  .image-repair__actions .image-repair__shortcuts {
     margin-inline-start: auto;
     color: var(--workspace-muted);
   }
@@ -1091,37 +1088,9 @@
       min-block-size: 0;
     }
 
-    .image-repair__file,
     .image-repair__toolbar,
     .image-repair__brush-size {
       flex: none;
-    }
-
-    .image-repair__file {
-      flex-wrap: wrap;
-      padding-block: var(--ui-space-6, 6px);
-    }
-
-    .image-repair__file-thumb {
-      width: var(--ui-layout-32, 32px);
-      height: var(--ui-layout-32, 32px);
-    }
-
-    .image-repair__file-label {
-      flex-basis: var(--ui-layout-140, 140px);
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .image-repair__file-label span {
-      flex: none;
-    }
-
-    .image-repair__desktop-controls {
-      min-width: 0;
-      max-width: 100%;
-      margin-inline-start: auto;
     }
   }
 
@@ -1133,11 +1102,10 @@
 
     .image-repair__toolbar kbd,
     .image-repair__toolbar .image-repair__pan,
-    .image-repair__toolbar .image-repair__shortcuts {
+    .image-repair__actions .image-repair__shortcuts {
       display: none;
     }
 
-    .image-repair__file :deep(.b_btn),
     .image-repair__toolbar :deep(.b_btn),
     .image-repair__brush-size :deep(.b_btn) {
       min-height: var(--ui-control-40, 40px);

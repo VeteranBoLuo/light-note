@@ -162,6 +162,7 @@
   import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -299,7 +300,7 @@
     router.replace({ query: { ...route.query, eventId: undefined } });
   }
   function goBack() {
-    void router.push(returnTo.value || '/admin');
+    returnToPreviousPage(router, returnTo.value || '/admin', returnTo.value || undefined);
   }
   function selectTab(tab: MobileTab) {
     if (mobileTab.value === tab) return;

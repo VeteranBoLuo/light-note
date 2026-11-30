@@ -135,6 +135,7 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
   }
   async function execute(userId, input) {
     checkRequest(input);
+    const digest = commandDigest(input);
     const conn = await db.getConnection();
     try {
       await conn.beginTransaction();
@@ -142,7 +143,7 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
       const ctx = await context(conn, userId, now());
       const [[receipt]] = await conn.query('SELECT command_hash,result_json FROM knowledge_manor_operations WHERE user_id=? AND request_id=? FOR UPDATE', [userId, input.requestId]);
       if (receipt) {
-        if (receipt.command_hash !== commandDigest(input)) throw new ManorError('MANOR_REQUEST_CONFLICT');
+        if (receipt.command_hash !== digest) throw new ManorError('MANOR_REQUEST_CONFLICT');
         const current = await readState(conn, userId, ctx);
         const runtime = await runtimeReader(conn);
         await conn.commit();

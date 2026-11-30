@@ -11,6 +11,7 @@ const OBS_AK = process.env.OBS_AK;
 const OBS_SK = process.env.OBS_SK;
 const OBS_ENDPOINT = process.env.OBS_ENDPOINT;
 const OBS_BUCKET_NAME = process.env.OBS_BUCKET_NAME;
+const isLocalTestStorage = process.env.LIGHTNOTE_LOCAL_TEST === '1';
 if (!OBS_AK || !OBS_SK || !OBS_ENDPOINT || !OBS_BUCKET_NAME) {
   console.warn('[OBS] Missing OBS env config, signed URL generation will fail until configured.');
 }
@@ -23,7 +24,7 @@ export const obsClient = new ObsClient({
 
 export const bucketName = OBS_BUCKET_NAME;
 const normalizeBaseUrl = () => {
-  if (process.env.LIGHTNOTE_LOCAL_TEST === '1') {
+  if (isLocalTestStorage) {
     const endpoint = new URL(OBS_ENDPOINT);
     if (endpoint.origin !== `http://127.0.0.1:${localTestPorts().storage}`) throw new Error('LOCAL_TEST_STORAGE_ENDPOINT_INVALID');
     return `${endpoint.origin}/${bucketName}`;
@@ -78,13 +79,19 @@ export const createDownloadSignedUrl = ({ objectKey, expires = 900, fileName, re
     ...(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/iu.test(String(responseContentType || ''))
       ? { 'response-content-type': responseContentType } : {}),
   };
-  const { SignedUrl } = obsClient.createSignedUrlSync({
+  const hasResponseOverrides = Object.keys(queryParams).length > 0;
+  const signingParams = {
     Method: 'GET',
     Bucket: bucketName,
     Key: objectKey,
     Expires: expires,
-    ...(Object.keys(queryParams).length ? { QueryParams: queryParams } : {}),
-  });
+    ...(hasResponseOverrides ? { QueryParams: queryParams } : {}),
+  };
+  // SeaweedFS verifies V2 response overrides in their encoded form while the OBS SDK signs decoded values.
+  const { SignedUrl } =
+    isLocalTestStorage && hasResponseOverrides
+      ? obsClient.createV4SignedUrlSync(signingParams)
+      : obsClient.createSignedUrlSync(signingParams);
 
   return { url: SignedUrl, expiresIn: expires };
 };

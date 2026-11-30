@@ -1,6 +1,7 @@
 import { isHuaweiSubscriptionRequest } from '../huaweiPushPolicy.js';
 import { isBrowserPushSubscriptionRequest } from '../browserPushPolicy.js';
 import { sanitizeObject } from './payloadSanitizer.js';
+import { agentLogPath, isAgentIntegrationPath } from '../agentIntegration/requestPolicy.js';
 
 export const getClientIp = (req) => {
   // 用 req.ip(trust proxy=1 下由 nginx 追加的 X-Forwarded-For 链末尾解析出的真实客户端 IP)，
@@ -13,15 +14,16 @@ export const getClientIp = (req) => {
 export const buildRequestContext = (req) => {
   const sourceIp = getClientIp(req);
   const privateCollection = /^\/(?:api\/)?toolbox\/forms(?:[/?]|$)/.test(req.path || req.url || '');
+  const privateAgent = isAgentIntegrationPath(req.path || req.url);
   const body = privateCollection ? { collection: '[PRIVATE_COLLECTION_CONTENT]' } : req.body || {};
   const query = privateCollection ? {} : req.query || {};
   return {
     method: req.method,
     path: req.path || req.url || '',
-    originalUrl: privateCollection
-      ? String(req.originalUrl || req.url || '').split('?')[0]
-      : req.originalUrl || req.url || '',
+    originalUrl: privateAgent ? agentLogPath(req.originalUrl || req.url) : privateCollection
+      ? String(req.originalUrl || req.url || '').split('?')[0] : req.originalUrl || req.url || '',
     privateCollection,
+    privateAgent,
     sourceIp,
     xForwardedFor: req.headers['x-forwarded-for'] || '',
     userAgent: req.headers['user-agent'] || '',
@@ -32,7 +34,7 @@ export const buildRequestContext = (req) => {
     body,
     params: req.params || {},
     headers: req.headers || {},
-    payloadSummary: sanitizeObject({
+    payloadSummary: privateAgent ? { payloadSummary: 'agent_integration' } : sanitizeObject({
       query,
       body:
         isBrowserPushSubscriptionRequest(req) || isHuaweiSubscriptionRequest(req)
@@ -40,7 +42,7 @@ export const buildRequestContext = (req) => {
           : body,
       params: req.params || {},
     }),
-    headersSummary: sanitizeObject({
+    headersSummary: privateAgent ? {} : sanitizeObject({
       userAgent: req.headers['user-agent'] || '',
       referer: req.headers.referer || '',
       origin: req.headers.origin || '',

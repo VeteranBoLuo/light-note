@@ -25,7 +25,7 @@ export async function resolveExtensionOperationReceipt({
   payload,
 }: {
   current?: ExtensionOperationReceipt | null;
-  scope: 'bookmark:formal' | 'bookmark:inbox' | 'note';
+  scope: 'bookmark:formal' | 'bookmark:inbox' | 'note' | 'todo';
   payload: unknown;
 }): Promise<ExtensionOperationReceipt> {
   const fingerprint = await fingerprintPayload(payload);

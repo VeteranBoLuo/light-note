@@ -1,14 +1,17 @@
 <template>
-  <div class="settings-section-stack" id="set-general"
-    ><SettingsSectionCard :title="t('settingsRefine.opening')" :description="t('settingsRefine.openingDesc')"
-      ><SettingsPreferenceField
+  <div class="settings-section-stack" id="set-general">
+    <SettingsSectionCard v-if="!isGuestUser()" :title="t('settings.home.workbench')">
+      <SettingsPreferenceField
         pref-key="dailyReviewEnabled"
         :label="t('growth.dailyReviewTitle')"
         :description="t('settings.dailyReviewDesc')"
         kind="switch"
         :default-value="true"
-        v-if="!isGuestUser()"
-        :disabled="Boolean(user.adminContext)" />
+        :disabled="Boolean(user.adminContext)"
+      />
+      <SettingsDailyBriefFields v-if="!user.adminContext" />
+    </SettingsSectionCard>
+    <SettingsSectionCard :title="t('settingsRefine.opening')" :description="t('settingsRefine.openingDesc')">
       <SettingsPreferenceField
         pref-key="homePage"
         :label="t('settings.defaultHome')"
@@ -139,83 +142,10 @@
         </div>
       </div></SettingsSectionCard
     >
-    <BCard as="section" v-if="!bookmark.isMobile" class="settings-card" id="set-quicksave">
-      <div class="card-head">
-        <span class="card-icon card-icon--appearance">
-          <SvgIcon :src="icon.settings.shortcuts" size="20" aria-hidden="true" />
-        </span>
-        <div class="card-head-text">
-          <h2 class="card-title">{{ t('settings.browserCaptureTitle') }}</h2>
-          <p class="card-sub">{{ t('settings.browserCaptureDesc') }}</p>
-        </div>
-      </div>
-      <div class="browser-capture-grid">
-        <BCard class="browser-capture-card browser-capture-card--extension" variant="raised" padding="18px">
-          <div class="browser-capture-card__head">
-            <span class="browser-capture-card__logo">
-              <img src="/favicon.svg?v=7" alt="" />
-            </span>
-            <div class="browser-capture-card__title">
-              <h3>{{ t('settings.browserCaptureExtensionTitle') }}</h3>
-              <span>{{ t('settings.browserCaptureExtensionDesktop') }}</span>
-            </div>
-            <BChip tone="pin" size="medium">{{ t('settings.browserCaptureExtensionBadge') }}</BChip>
-          </div>
-          <p class="browser-capture-card__desc">{{ t('settings.browserCaptureExtensionDesc') }}</p>
-          <div class="browser-capture-card__features">
-            <BChip tone="bookmark" size="medium">
-              <SvgIcon :src="icon.resource.bookmark" size="13" aria-hidden="true" />
-              {{ t('settings.browserCaptureExtensionBookmark') }}
-            </BChip>
-            <BChip tone="note" size="medium">
-              <SvgIcon :src="icon.resource.note" size="13" aria-hidden="true" />
-              {{ t('settings.browserCaptureExtensionNote') }}
-            </BChip>
-            <BChip tone="file" size="medium">
-              <SvgIcon :src="icon.resource.file" size="13" aria-hidden="true" />
-              {{ t('settings.browserCaptureExtensionFile') }}
-            </BChip>
-          </div>
-          <div class="browser-capture-card__actions">
-            <BButton type="primary" @click="openBrowserExtensionStore">
-              <SvgIcon :src="icon.support.store" size="15" aria-hidden="true" />
-              {{ t('settings.browserCaptureExtensionInstall') }}
-            </BButton>
-          </div>
-        </BCard>
-
-        <BCard class="browser-capture-card browser-capture-card--bookmarklet" variant="card" padding="18px">
-          <div class="browser-capture-card__head">
-            <span class="browser-capture-card__icon browser-capture-card__icon--bookmark">
-              <SvgIcon :src="icon.resource.bookmark" size="21" aria-hidden="true" />
-            </span>
-            <div class="browser-capture-card__title">
-              <h3>{{ t('settings.browserCaptureBookmarkletTitle') }}</h3>
-              <span>{{ t('settings.quickSaveDrag') }}</span>
-            </div>
-            <BChip tone="neutral" size="medium">{{ t('settings.browserCaptureBookmarkletBadge') }}</BChip>
-          </div>
-          <p class="browser-capture-card__desc">{{ t('settings.browserCaptureBookmarkletDesc') }}</p>
-          <p class="browser-capture-card__hint">{{ t('settings.quickSaveHint') }}</p>
-          <!-- javascript: 书签必须使用原生可拖拽链接；BButton 无法写入浏览器书签栏。 -->
-          <a
-            ref="bmRef"
-            class="qs-bookmarklet"
-            draggable="true"
-            @click.prevent="onBmClick"
-            v-text="t('settings.quickSaveBtn')"
-          ></a>
-        </BCard>
-      </div>
-      <p class="browser-capture-privacy">
-        <SvgIcon :src="icon.settings.privacy" size="15" aria-hidden="true" />
-        {{ t('settings.browserCapturePrivacy') }}
-      </p>
-    </BCard></div
-  >
+  </div>
 </template>
 <script setup lang="ts">
-  import { computed, ref, watchEffect } from 'vue';
+  import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { isGuestUser } from '@/utils/savePreference';
@@ -223,16 +153,10 @@
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { getGlobalShortcutKeys, getGlobalShortcutLabel } from '@/config/keyboardShortcuts';
   import { usePwaInstall } from '@/composables/usePwaInstall';
-  import { openChromeWebStore } from '@/config/browserExtension.ts';
-  import { recordOperation } from '@/api/commonApi';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon';
   import SettingsSectionCard from './SettingsSectionCard.vue';
   import SettingsPreferenceField from './SettingsPreferenceField.vue';
+  import SettingsDailyBriefFields from './SettingsDailyBriefFields.vue';
   const { t } = useI18n();
   const user = useUserStore(),
     bookmark = bookmarkStore();
@@ -262,25 +186,6 @@
       label: getGlobalShortcutLabel('globalSearch'),
     },
   ]);
-
-  function openBrowserExtensionStore() {
-    if (!openChromeWebStore()) return;
-    void recordOperation({ module: '浏览器收集', operation: '从设置打开 Chrome 扩展商店' });
-  }
-
-  // 快速收藏 bookmarklet:href 用当前站点 origin 动态生成,拖到书签栏后在任意网页点它即可
-  const bmRef = ref<HTMLAnchorElement | null>(null);
-  function onBmClick() {
-    message.info(t('settings.quickSaveDragTip'));
-  }
-  watchEffect(() => {
-    const o = window.location.origin;
-    const code =
-      "javascript:(function(){var o='" +
-      o +
-      "';var u=encodeURIComponent(location.href),t=encodeURIComponent(document.title||''),s='';try{s=encodeURIComponent((''+(window.getSelection?window.getSelection():'')).slice(0,500))}catch(e){}window.open(o+'/quick-save?u='+u+'&t='+t+'&d='+s,'ln_qs','width=480,height=680')})();";
-    if (bmRef.value) bmRef.value.setAttribute('href', code);
-  });
 
   const homeOpts = computed(() => {
     const options = [

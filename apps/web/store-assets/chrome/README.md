@@ -9,3 +9,5 @@
 素材与扩展版本一起复核；界面发生明显变化时重新生成，禁止长期复用过时截图。
 
 截图原始采集图准备完成后，可执行 `pnpm --filter web generate:extension-store-assets <采集图目录>` 一次生成两组截图和两张宣传图。采集图目录需包含 `zh-home.png`、`zh-bookmark.png`、`zh-note.png`、`zh-file.png` 及对应的 `en-*` 文件，尺寸均为 760×800。
+
+制作待审核版本素材时，可追加 `--candidate <候选输出目录>`。采集图使用 `zh-home.png`、`zh-batch.png`、`zh-todo.png`、`zh-note.png`、`zh-file.png` 及对应的 `en-*` 文件，尺寸均为 760×800。命令输出两组 1280×800 截图和两张宣传图，候选目录可独立交付。

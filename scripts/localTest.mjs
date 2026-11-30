@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import net from 'node:net';
 import os from 'node:os';
+import { parseEnv } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stopManagedChild } from './localProcessLifecycle.mjs';
 import { localTestPorts } from '../apps/server/util/localTestPorts.js';
@@ -20,10 +21,8 @@ const envFile = path.join(stateDir, 'server.env');
 const stateFile = path.join(stateDir, 'processes.json');
 const lockFile = path.join(stateDir, 'launcher.lock');
 const requireServer = createRequire(path.join(serverDir, 'package.json'));
-const dotenv = requireServer('dotenv');
-const mysql = requireServer('mysql2/promise');
 const command = process.argv[2] || 'status';
-const savedPortConfig = existsSync(envFile) ? dotenv.parse(readFileSync(envFile)) : {};
+const savedPortConfig = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
 if (process.env.LIGHTNOTE_LOCAL_PORT_OFFSET != null && savedPortConfig.LIGHTNOTE_LOCAL_PORT_OFFSET != null &&
     process.env.LIGHTNOTE_LOCAL_PORT_OFFSET !== savedPortConfig.LIGHTNOTE_LOCAL_PORT_OFFSET) throw new Error('LOCAL_TEST_PORT_PROFILE_CONFLICT');
 const { offset: portOffset, storagePorts, ...ports } = localTestPorts({ ...savedPortConfig, ...process.env });
@@ -123,14 +122,14 @@ function prepareConfig() {
     privateWrite(path.join(stateDir, 'mysql-admin.json'), JSON.stringify({ password: secret() }));
   }
   let source = readFileSync(envFile, 'utf8');
-  const env = dotenv.parse(source);
+  const env = parseEnv(source);
   const now = new Date();
   const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ?? leaderboardRange('week', now).start;
   const nextMonth = leaderboardRange('month', now).end;
   const defaults = { LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'off', AI_DAILY_QUOTA_MODE: 'level',
     AI_DAILY_BRIEF_PLATFORM_BILLING: 'off', AI_RESERVATION_CALIBRATION_MODE: 'legacy', AI_DAILY_BRIEF_DAILY_QUOTA: '66000', POINTS_ECONOMY_C11_ENABLED: 'false',
     POINTS_ECONOMY_C12_ENABLED: 'true',
-    AI_GIFT_NETWORK_REGISTRATION_LIMIT: '3', AI_GIFT_GLOBAL_REGISTRATION_LIMIT: '100', AI_GIFT_NEW_ACCOUNT_TOKEN_LIMIT: '500000',
+    AI_GIFT_NETWORK_REGISTRATION_LIMIT: '3', AI_GIFT_GLOBAL_REGISTRATION_LIMIT: '20', AI_GIFT_NEW_ACCOUNT_TOKEN_LIMIT: '500000',
     SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}',
     POINTS_LEADERBOARD_OPEN_WEEK: openWeek,
     POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: openWeek && openWeek <= nextMonth ? nextMonth.slice(0, 7) : '',
@@ -181,6 +180,17 @@ async function oneShot(label, executablePath, args, env, cwd = serverDir) {
     child.once('exit', code => code === 0 ? resolve() : reject(new Error(`${label}失败；检查 .local-test/logs/${label}.log。`)));
   });
 }
+async function ensureLocalDependencies() {
+  const stamp = path.join(stateDir, 'workspace-dependencies.sha256');
+  const lockDigest = createHash('sha256').update(readFileSync(path.join(root, 'pnpm-lock.yaml'))).digest('hex');
+  if (existsSync(stamp) && readFileSync(stamp, 'utf8') === lockDigest &&
+      existsSync(path.join(root, 'apps/web/node_modules/.bin/vite')) &&
+      existsSync(path.join(serverDir, 'node_modules/mysql2/package.json')) &&
+      existsSync(path.join(serverDir, 'node_modules/@modelcontextprotocol/server/package.json'))) return;
+  await oneShot('dependencies', executable('pnpm'),
+    ['--filter', 'web...', '--filter', 'server...', 'install', '--frozen-lockfile', '--prefer-offline'], childEnv({}), root);
+  privateWrite(stamp, lockDigest);
+}
 async function shutdown(code = 0, detail = '') {
   if (stopping) return;
   stopping = true;
@@ -208,6 +218,7 @@ async function shutdown(code = 0, detail = '') {
   process.exit(failed || code ? 1 : 0);
 }
 async function initializeDatabase(env) {
+  const mysql = requireServer('mysql2/promise');
   const adminConfig = JSON.parse(readFileSync(path.join(stateDir, 'mysql-admin.json'), 'utf8'));
   let db;
   const until = Date.now() + 90000;
@@ -244,10 +255,9 @@ async function serve(migrateOnly = false) {
   try {
     for (const port of [...Object.values(ports), ...storagePorts]) if (await canConnect(port)) throw new Error(`本地端口 ${port} 已占用；未结束原有进程。`);
     const env = childEnv(config);
-    for (const binary of ['docker', 'colima', 'redis-server', 'weed', 'mailpit']) executable(binary);
-    const pnpm = executable('pnpm');
+    for (const binary of ['docker', 'colima', 'redis-server', 'weed', 'mailpit', 'pnpm']) executable(binary);
+    await ensureLocalDependencies();
     if (!existsSync(config.LIGHTNOTE_LOCAL_FAVICON_ENTRY || '')) throw new Error('缺少本机工具箱 favimg 源码；请在同级准备 toolkit，或在 .local-test/server.env 设置 LIGHTNOTE_LOCAL_FAVICON_ENTRY。');
-    await oneShot('dependencies', pnpm, ['install', '--frozen-lockfile', '--prefer-offline'], childEnv({}), root);
     let dockerReady = false;
     try { execFileSync(executable('docker'), ['info', '--format', '{{.ServerVersion}}'], { env: dockerEnv(), stdio: 'ignore', timeout: 3000 }); dockerReady = true; }
     catch { /* 冷启动才启动专属虚拟机；不重复执行已在线虚拟机的初始化。 */ }
@@ -272,7 +282,7 @@ async function serve(migrateOnly = false) {
     const api = run('api', process.execPath, [path.join(serverDir, 'app.js')], env, { cwd: serverDir });
     await waitPort(ports.api, api);
     for (const name of ['document', 'bookmarkIcon', 'resourceGovernance', 'browserPush', 'noteImport', 'dataExport']) run(`${name}-worker`, process.execPath, [path.join(serverDir, `${name}Worker.js`)], env, { cwd: serverDir });
-    const web = run('web', pnpm, ['--filter', 'web', 'exec', 'vite', '--host', '127.0.0.1', '--port', String(ports.web), '--strictPort'], env);
+    const web = run('web', executable('pnpm'), ['--filter', 'web', 'exec', 'vite', '--host', '127.0.0.1', '--port', String(ports.web), '--strictPort'], env);
     await waitPort(ports.web, web);
     await sleep(1500);
     if (stopping) return;

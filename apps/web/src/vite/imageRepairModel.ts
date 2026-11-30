@@ -8,10 +8,10 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import type { Plugin } from 'vite';
 
-const MODEL_SHA256 = '1fa042eaf30a6660b9190f0a1512d27bdceff90fab172af295303cdf2905e516';
-const MODEL_SOURCE = 'https://wipe.photos/models/lama_512_fp16.onnx';
-const MODEL_FILE = 'lama_512_fp16.onnx';
-const MODEL_BYTES = 106_559_381;
+const MODEL_SHA256 = 'cab19978adc306622fe37ef60d4a52103b99c98141d499c2a2366a7ed1255dbe';
+const MODEL_SOURCE = 'https://wipe.photos/models/lama_512_int8.onnx';
+const MODEL_FILE = 'model.onnx';
+const MODEL_BYTES = 62_074_990;
 const runtimeFiles = [
   'ort.webgpu.min.mjs',
   'ort-wasm-simd-threaded.asyncify.mjs',

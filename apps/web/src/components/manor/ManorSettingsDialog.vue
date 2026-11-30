@@ -2,10 +2,9 @@
   <BModal
     :visible="open"
     :title="title"
-    :width="width"
     :initial-focus="initialFocus"
     :show-footer="Boolean($slots.footer)"
-    modal-class="manor-settings-modal"
+    :modal-class="compact ? 'manor-settings-modal manor-settings-modal--compact' : 'manor-settings-modal'"
     mask-class="manor-settings-mask"
     @close="emit('close')"
   >
@@ -16,7 +15,9 @@
         <span class="manor-settings-dialog__leaves is-right" aria-hidden="true"></span>
       </span>
     </template>
-    <slot />
+    <div v-auto-scrollbar.unstyled class="manor-settings-dialog__scroll manor-scrollbar">
+      <slot />
+    </div>
     <template v-if="$slots.footer" #footer="{ close }">
       <slot name="footer" :close="close" />
     </template>
@@ -25,24 +26,32 @@
 
 <script setup lang="ts">
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import { vAutoScrollbar } from '@/directives/autoScrollbar';
 
-  defineProps<{ open: boolean; title: string; width: string; initialFocus?: string }>();
+  defineProps<{ open: boolean; title: string; compact?: boolean; initialFocus?: string }>();
   const emit = defineEmits<{ close: [] }>();
 </script>
 
 <style lang="less">
+  @import (less) "../../../public/manor/knowledge-garden-v19/manor-scrollbar.css";
+
   // BModal teleports its surfaces; every selector belongs to manor settings.
   .manor-settings-mask {
     background: rgba(37, 45, 25, 0.48);
     backdrop-filter: blur(var(--ui-space-6, 6px));
   }
   .manor-settings-mask .modal-view.manor-settings-modal {
+    --manor-settings-width-ratio: calc(560 / 1470);
+    --manor-settings-height-ratio: calc(448 / 724);
     --text-color: #634929;
     --desc-color: #806238;
     --primary-color: #65842e;
     --card-border-color: #c7b792;
     --error-color: #a03925;
     min-width: 0;
+    width: calc(100vw * var(--manor-settings-width-ratio));
+    height: calc(100vh * var(--manor-settings-height-ratio));
+    height: calc(100dvh * var(--manor-settings-height-ratio));
     max-width: calc(100% - var(--ui-space-40, 40px));
     max-height: calc(100% - var(--ui-space-40, 40px));
     border: var(--ui-space-3, 3px) solid #cfb378;
@@ -52,6 +61,10 @@
       inset 0 0 0 var(--ui-space-3, 3px) #fff9e8,
       0 var(--ui-space-6, 6px) 0 #9e7d48,
       0 var(--ui-space-16, 16px) var(--ui-space-40, 40px) #241b133d;
+  }
+  .manor-settings-mask .modal-view.manor-settings-modal--compact {
+    --manor-settings-width-ratio: calc(360 / 1470);
+    --manor-settings-height-ratio: calc(196 / 724);
   }
   .manor-settings-modal .modal-header {
     justify-content: center;
@@ -138,8 +151,18 @@
     }
   }
   .manor-settings-modal .modal-content {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .manor-settings-dialog__scroll {
+    --manor-scrollbar-size: var(--ui-space-8, 8px);
+    --manor-scrollbar-inset: var(--ui-space-1, 1px);
+    flex: 1;
+    min-height: 0;
     padding: var(--ui-space-8, 8px) var(--ui-space-24, 24px) var(--ui-space-12, 12px);
-    overflow-x: hidden;
+    overflow: hidden auto;
     overscroll-behavior: contain;
   }
   .manor-settings-modal .b-switch__track {
@@ -155,11 +178,26 @@
     border-radius: var(--ui-space-8, 8px);
   }
   html.light-note-mobile-rendering {
+    .manor-settings-mask .modal-view.manor-settings-modal {
+      --manor-settings-width-ratio: calc(350 / 390);
+      --manor-settings-height-ratio: calc(448 / 820);
+    }
+    .manor-settings-mask .modal-view.manor-settings-modal--compact {
+      --manor-settings-height-ratio: calc(196 / 820);
+    }
     .manor-settings-modal .modal-header {
       padding: var(--ui-space-22, 22px) var(--ui-space-24, 24px) var(--ui-space-12, 12px);
     }
-    .manor-settings-modal .modal-content {
+    .manor-settings-dialog__scroll {
       padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) var(--ui-space-10, 10px);
+    }
+    @media (max-height: 640px) and (orientation: landscape) {
+      .manor-settings-mask .modal-view.manor-settings-modal {
+        min-height: min(var(--ui-layout-320, 320px), calc(100% - var(--ui-space-40, 40px)));
+      }
+      .manor-settings-mask .modal-view.manor-settings-modal--compact {
+        min-height: min(var(--ui-layout-180, 180px), calc(100% - var(--ui-space-40, 40px)));
+      }
     }
   }
 </style>

@@ -1,8 +1,8 @@
 <template>
   <div class="ledger" :class="{ 'is-settings': settingsLayout }">
     <div class="ledger-head">
-      <h3>{{ t('growth.pointsLogTitle') }}</h3>
-      <p>{{ t('growth.pointsLedgerSubtitle') }}</p>
+      <h3>{{ t(settingsLayout ? 'growth.pointsLedgerHeading' : 'growth.pointsLogTitle') }}</h3>
+      <p v-if="!settingsLayout">{{ t('growth.pointsLedgerSubtitle') }}</p>
     </div>
     <BTabs
       v-model:active-tab="filter"

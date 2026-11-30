@@ -1,6 +1,6 @@
 import { RouteRecordRaw } from 'vue-router';
 import { ALL_ROLES, RoleEnum } from '@/config/bookmarkCfg.ts';
-import { inventoryPointsRoute } from '@/utils/inventoryNavigation';
+import { inventoryRoute } from '@/utils/inventoryNavigation';
 
 const commonRouter: RouteRecordRaw[] = [
   {
@@ -51,7 +51,7 @@ const commonRouter: RouteRecordRaw[] = [
     },
     path: '/ai-usage',
     name: 'aiUsage',
-    component: () => import('@/view/aiUsage/AiUsagePage.vue'),
+    redirect: (to) => inventoryRoute('ai', to.query),
   },
   {
     meta: {
@@ -62,7 +62,7 @@ const commonRouter: RouteRecordRaw[] = [
     },
     path: '/points-usage',
     name: 'pointsUsage',
-    redirect: (to) => inventoryPointsRoute(to.query),
+    redirect: (to) => inventoryRoute('points', to.query),
   },
   {
     meta: {

@@ -3,15 +3,15 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'components/SettingsGeneralSection.vue'), 'utf8');
+const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'components/SettingsBrowserCapture.vue'), 'utf8');
 const zhLocaleSource = readFileSync(resolve(process.cwd(), 'src/i18n/locales/zh-CN-core.ts'), 'utf8');
 const enLocaleSource = readFileSync(resolve(process.cwd(), 'src/i18n/locales/en-US-core.ts'), 'utf8');
 
 describe('设置页浏览器收集入口', () => {
   it('把完整扩展与轻量书签栏收藏作为两种独立方式展示', () => {
     expect(source).toContain("t('settings.browserCaptureTitle')");
-    expect(source).toContain('browser-capture-card--extension');
-    expect(source).toContain('browser-capture-card--bookmarklet');
+    expect(source).toContain("t('settings.browserCaptureExtensionInstall')");
+    expect(source).toContain("t('settings.browserCaptureBookmarkletTitle')");
     expect(source).toContain('openBrowserExtensionStore');
     expect(source).toContain('openChromeWebStore');
     expect(source).toContain("from '@/config/browserExtension.ts'");

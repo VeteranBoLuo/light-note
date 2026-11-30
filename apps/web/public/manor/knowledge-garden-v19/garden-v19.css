@@ -1021,14 +1021,16 @@ html.kbd-nav .dock-btn:focus-visible .dock-disc {
   }
 }
 .reveal-card {
+  --manor-dialog-base-width: 340;
+  --manor-dialog-base-height: 435;
+  --manor-dialog-mobile-width: 340;
+  --manor-dialog-mobile-height: 450;
   position: relative;
   display: grid;
   justify-items: center;
+  align-content: safe center;
   grid-template-columns: minmax(0, 1fr);
   gap: calc(6px * var(--d));
-  width: min(calc(340px * var(--d)), calc(100vw - 40px));
-  max-height: calc(100vh - 40px);
-  max-height: calc(100dvh - 40px);
   overflow: auto;
   padding: calc(22px * var(--d)) calc(20px * var(--d)) calc(16px * var(--d));
   border-radius: calc(24px * var(--d));
@@ -1867,7 +1869,6 @@ html:not(.kbd-nav) .catch-reveal :focus-visible {
 #modal .dialog {
   position: relative;
   overflow: visible;
-  margin-top: calc(22px * var(--d));
   color: var(--g-ink);
   background: linear-gradient(180deg, var(--g-panel-1), var(--g-panel-2));
   border: calc(4px * var(--d)) solid var(--g-frame);
@@ -2602,11 +2603,18 @@ html.garden-immersive.light-note-mobile-rendering #app .garden-play .garden-scen
   from { opacity: 0; }
 }
 .guide-card {
-  position: absolute;
+  --manor-dialog-base-width: 420;
+  --manor-dialog-base-height: 410;
+  --manor-dialog-mobile-height: 440;
+  position: fixed;
   left: 50%;
   top: 50%;
   translate: -50% -50%;
-  width: min(420px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: min(calc(296px * var(--d)), var(--manor-dialog-available-height));
   padding: calc(34px * var(--d)) calc(26px * var(--d)) calc(24px * var(--d));
   border: calc(4px * var(--d)) solid var(--g-frame);
   border-radius: calc(26px * var(--d));
@@ -2619,6 +2627,13 @@ html.garden-immersive.light-note-mobile-rendering #app .garden-play .garden-scen
     0 30px 80px #0b1d1460;
   animation: guideIn 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
+.guide-card-content {
+  align-self: stretch;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.guide-card > .guide-cta { flex: none; }
 @keyframes guideIn {
   from { opacity: 0; transform: translateY(18px) scale(0.92); }
 }

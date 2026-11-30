@@ -14,7 +14,7 @@
     <ManorSettingsDialog
       :open="settingsDialog === 'music'"
       :title="t('manor.music.title')"
-      width="var(--ui-layout-360, 360px)"
+      compact
       initial-focus=".knowledge-manor__music-switch"
       @close="settingsDialog = null"
     >

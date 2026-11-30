@@ -262,6 +262,7 @@
     CHROME_WEB_STORE_URL,
   } from '@/config/browserExtension.ts';
   import { copyTextToClipboard } from '@/utils/clipboard.ts';
+  import { browserCaptureSettingsRoute } from '@/router/settingsNavigation';
   import localizedHome from '@/assets/img/browser-extension/localized/01-home.webp';
   import localizedBookmark from '@/assets/img/browser-extension/localized/02-bookmark.webp';
   import localizedNote from '@/assets/img/browser-extension/localized/03-note.webp';
@@ -390,7 +391,7 @@
   }
 
   function openBrowserCaptureSettings() {
-    void router.push({ path: '/settings', hash: '#set-quicksave' });
+    void router.push(browserCaptureSettingsRoute());
     void recordOperation({ module: '浏览器扩展官网', operation: '查看书签栏收藏设置' });
   }
 

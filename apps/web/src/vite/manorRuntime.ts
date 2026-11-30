@@ -99,12 +99,21 @@ export default function manorRuntime(): Plugin {
         .filter(Boolean)
         .map((file) => ({ src: `knowledge-garden-v19/${file}`, variable: imageVariable(`knowledge-garden-v19/${file}`) })),
     ];
-    const resetIcon = 'data:image/svg+xml,' + encodeURIComponent(icon.infrastructure.restart.replace('<svg ', '<svg style="color:#76572c" '));
-    const loadingIcon = 'data:image/svg+xml,' + encodeURIComponent(icon.manor.entry);
-    const moreIcon = 'data:image/svg+xml,' + encodeURIComponent(icon.noteDetail.toolbar.more.replace('<svg ', '<svg style="color:#6e512b" '));
+    const svgUrl = (svg: string, color?: string) =>
+      'data:image/svg+xml,' + encodeURIComponent(color ? svg.replace('<svg ', `<svg style="color:${color}" `) : svg);
+    const icons = {
+      reset: svgUrl(icon.infrastructure.restart, '#76572c'),
+      loading: svgUrl(icon.manor.entry),
+      more: svgUrl(icon.noteDetail.toolbar.more, '#6e512b'),
+      journal: {
+        rules: svgUrl(icon.manor.journalGuide, '#80542c'),
+        'reminder-settings': svgUrl(icon.settings.notification, '#80542c'),
+        'music-settings': svgUrl(icon.manor.sceneMusic, '#80542c'),
+      },
+    };
     html = html.replace(
       '</head>',
-      `<link rel="preload" as="script" href="${html.match(/data-ui-script="([^"]+)"/)![1]}"><script type="application/json" id="manor-icon-assets">${JSON.stringify({reset:resetIcon,loading:loadingIcon,more:moreIcon})}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
+      `<link rel="preload" as="script" href="${html.match(/data-ui-script="([^"]+)"/)![1]}"><script type="application/json" id="manor-icon-assets">${JSON.stringify(icons)}</script><script type="application/json" id="manor-boot-images">${JSON.stringify({ desktop: bootImages(calibration.desktop), mobile: bootImages(calibration.mobileGarden), mobileBay: bootImages(calibration.mobileBay), curtain: [{src:curtainAsset,variable:imageVariable(curtainAsset)}] })}</script></head>`,
     );
     return { html, files };
   };

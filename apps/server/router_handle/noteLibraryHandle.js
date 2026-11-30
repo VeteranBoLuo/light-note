@@ -12,13 +12,13 @@ import {
   DRAWING_SCENE_VERSION,
   DRAWING_THUMBNAIL_RENDERER_VERSION,
   DrawingSceneValidationError,
-  serializeDrawingScene,
 } from '@lightnote/shared/drawing-note';
 import { snakeCaseKeys, resultData, insertData, L } from '../util/common.js';
 import { RESOURCE_TYPE, replaceResourceTagRelations, validateUserTags } from '../util/resourceTags.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { attachPendingStatus } from '../util/resourceInbox.js';
 import { createNote } from '../util/services/noteService.js';
+import { NOTE_VERSION_KEEP, DRAWING_VERSION_KEEP, drawingSceneOrTreeError, pruneNoteVersions, restoreOwnedNoteVersion } from '../util/services/noteVersionRestoreService.js';
 import {
   DEFAULT_RESOURCE_BACKLINK_LIMIT,
   MAX_RESOURCE_BACKLINK_LIMIT,
@@ -431,30 +431,12 @@ export const moveNoteNodes = async (req, res) => {
 // 正文自动保存是高频操作(停敲 500ms 即存),无脑存快照会撑爆版本表,故加三重闸门:
 // 1) 内容去重:正文无变化不存 2) 时间合并:距上一条版本不足窗口则并入 3) 每篇保留上限,超出删最旧
 const NOTE_VERSION_MERGE_WINDOW_MS = 3 * 60 * 1000; // 连续编辑每 3 分钟落一个还原点
-const NOTE_VERSION_KEEP = 20; // 每篇笔记最多保留的历史版本数
 const DRAWING_VERSION_MERGE_WINDOW_MS = 10 * 60 * 1000;
-const DRAWING_VERSION_KEEP = 10;
 const NOTE_UPDATE_TYPES = new Set(['html', 'markdown']);
 const NOTE_TITLE_MAX_LENGTH = 255;
 
 // 历史版本字数改由前端按"渲染后展示文本"计算(html: DOM textContent; md: marked 渲染后取 textContent),
 // 后端只回传 content + type,不再在 SQL/JS 层估算(见前端 utils/common.ts 的 noteDisplayText)。
-
-// 删除超出保留上限的最旧版本(须在事务连接上执行)
-async function pruneNoteVersions(connection, noteId, keep = NOTE_VERSION_KEEP) {
-  const [cntRows] = await connection.query('SELECT COUNT(*) AS n FROM note_versions WHERE note_id=?', [noteId]);
-  const overflow = cntRows[0].n - keep;
-  if (overflow <= 0) return;
-  const [oldRows] = await connection.query(
-    'SELECT id FROM note_versions WHERE note_id=? ORDER BY create_time ASC, id ASC LIMIT ?',
-    [noteId, overflow],
-  );
-  if (oldRows.length === 0) return;
-  const ids = oldRows.map((r) => r.id);
-  const placeholders = ids.map(() => '?').join(',');
-  await removeImageReferences(connection,'note_version',ids);
-  await connection.query(`DELETE FROM note_versions WHERE id IN (${placeholders})`, ids);
-}
 
 async function insertCurrentNoteVersion(connection, { noteId, userId, currentNote, reason, keep }) {
   const type = normalizeNoteType(currentNote.type);
@@ -741,17 +723,6 @@ export const updateNote = async (req, res) => {
     connection?.release();
   }
 };
-
-function drawingSceneOrTreeError(value) {
-  try {
-    return serializeDrawingScene(value);
-  } catch (error) {
-    if (error instanceof DrawingSceneValidationError) {
-      throw new NoteTreeError('INVALID_DRAWING_SCENE', error.message, 400);
-    }
-    throw error;
-  }
-}
 
 // 手绘保存是独立低频提交链路：客户端只在一次笔画/擦除/文本操作完成后序列化，
 // 服务端再次按共享 scene 协议校验。它不触碰 HTML 净化、图片扫描或正文引用解析。
@@ -1888,102 +1859,11 @@ export const restoreNoteVersion = async (req, res) => {
   if (hasExpectedRevision && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
     return res.send(resultData(null, 400, L(req, '笔记版本号无效', 'Invalid note revision')));
   }
-  let connection;
-  let transactionStarted = false;
   try {
-    const userId = req.user.id;
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-    transactionStarted = true;
-    const [verRows] = await connection.query('SELECT note_id, title, content, type FROM note_versions WHERE id=?', [
-      versionId,
-    ]);
-    if (verRows.length === 0) {
-      throw new NoteTreeError('NOTE_VERSION_NOT_FOUND', '版本不存在', 404);
-    }
-    const noteId = verRows[0].note_id;
-    const verTitle = verRows[0].title;
-    const rawVerContent = verRows[0].content ?? '';
-    const verType = normalizeNoteType(verRows[0].type || 'html');
-    const verContent =
-      verType === 'drawing'
-        ? drawingSceneOrTreeError(rawVerContent)
-        : verType === 'markdown'
-          ? normalizeCanonicalMarkdownContent(rawVerContent, verType)
-          : sanitizePersistedNoteContent(rawVerContent, verType, 'restore-note-version');
-    // 归属校验 + 锁定当前值，恢复也必须遵守与普通保存相同的 revision 边界。
-    const [curRows] = await connection.query(
-      'SELECT title, content, type, revision, update_time FROM note WHERE id=? AND create_by=? AND del_flag=? FOR UPDATE',
-      [noteId, userId, '0'],
-    );
-    if (curRows.length === 0) throw new NoteTreeError('NOTE_TREE_NODE_NOT_FOUND', '笔记不存在', 404);
-    const currentRevision = Math.max(1, Number(curRows[0].revision || 1));
-    if (expectedRevision !== null && currentRevision !== expectedRevision) {
-      const safeCurrent = normalizeCanonicalMarkdownRecord(curRows[0]);
-      throw new NoteTreeError('NOTE_VERSION_CONFLICT', '笔记版本冲突', 409, {
-        current: {
-          id: noteId,
-          title: String(curRows[0].title || ''),
-          content: String(safeCurrent.content || ''),
-          type: normalizeNoteType(curRows[0].type),
-          revision: currentRevision,
-          updateTime: curRows[0].update_time || null,
-        },
-      });
-    }
-    const nextRevision = currentRevision + 1;
-    // 后悔药:恢复前把当前内容强制存为一版(不受时间合并限制),恢复错了还能回来。
-    const curSnap = insertData({
-      id: null,
-      noteId,
-      title: curRows[0].title,
-      content:
-        normalizeNoteType(curRows[0].type) === 'drawing'
-          ? drawingSceneOrTreeError(curRows[0].content ?? '')
-          : normalizeNoteType(curRows[0].type) === 'markdown'
-            ? normalizeCanonicalMarkdownContent(curRows[0].content ?? '', curRows[0].type)
-            : sanitizePersistedNoteContent(curRows[0].content ?? '', 'html', 'snapshot-before-restore'),
-      type: curRows[0].type,
-      sourceRevision: currentRevision,
-      reason: 'restore',
-      createBy: userId,
-    });
-    const snapshotId = await insertNoteVersion(connection, curSnap);
-    await syncContentReferences(connection,{owner:userId,refType:'note_version',refId:snapshotId,content:curSnap.content,type:curRows[0].type});
-    // 覆盖为目标版本(含 type:恢复时 md/html 模式一并回到该版本)。
-    await connection.query(
-      'UPDATE note SET title=?, content=?, type=?, update_by=?, revision=? WHERE id=? AND create_by=?',
-      [verTitle, verContent, verType, userId, nextRevision, noteId, userId],
-    );
-    await pruneNoteVersions(
-      connection,
-      noteId,
-      verType === 'drawing' || normalizeNoteType(curRows[0].type) === 'drawing'
-        ? DRAWING_VERSION_KEEP
-        : NOTE_VERSION_KEEP,
-    );
-    // 笔记内联提及(N0):恢复版本会用目标版本正文覆盖当前正文,必须同步引用(§4.6 恢复不能漏)。
-    const restoredRefs = extractOwnedResourceRefs({ content: String(verContent), type: verType });
-    await syncNoteResourceRefs(connection, { userId, noteId, refs: restoredRefs });
-      await syncNoteImageReferences(connection,noteId);
-    await connection.commit();
-    transactionStarted = false;
-    await invalidatePersonalKnowledgeCache(userId);
-    return res.send(
-      resultData({ id: noteId, title: verTitle, content: verContent, type: verType, revision: nextRevision }),
-    );
-  } catch (e) {
-    if (transactionStarted) {
-      try {
-        await connection.rollback();
-      } catch {
-        // 保留原业务错误。
-      }
-    }
-    if (e instanceof NoteTreeError) return sendNoteTreeError(req, res, 'restore-note-version', e);
-    return sendNoteServerError(res, 'restore-note-version', e);
-  } finally {
-    connection?.release();
+    return res.send(resultData(await restoreOwnedNoteVersion({ userId: req.user.id, versionId, expectedRevision })));
+  } catch (error) {
+    if (error instanceof NoteTreeError) return sendNoteTreeError(req, res, 'restore-note-version', error);
+    return sendNoteServerError(res, 'restore-note-version', error);
   }
 };
 

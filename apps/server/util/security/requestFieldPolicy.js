@@ -236,6 +236,20 @@ const REQUEST_FIELD_POLICIES = new Map([
     ]),
   ],
   [
+    'POST /agent/v1/mcp',
+    new Map([
+      ...[['create_note', 'markdown'], ['update_note', 'content']].map(([tool, field]) => [
+        'body.params.arguments.' + field,
+        policy({
+          semantic: 'note-content',
+          maxSize: NOTE_CONTENT_MAX_LENGTH,
+          accepts: (_value, context) => context.body?.method === 'tools/call' && context.body?.params?.name === tool,
+          skipSignatureRules: '*',
+        }),
+      ]),
+    ]),
+  ],
+  [
     'POST /note/exportFile',
     new Map([
       [
