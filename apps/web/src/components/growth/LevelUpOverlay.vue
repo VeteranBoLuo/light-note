@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
-    <transition name="lvup-fade" appear>
+    <transition name="lvup-fade" appear @after-leave="emit('close')">
       <div v-if="visible" class="lvup-mask" @click="close">
-        <div class="lvup-stage" @click.stop>
+        <div class="lvup-stage">
           <div class="lvup-rays" :class="`tier-${tier}`"></div>
           <div v-if="tier >= 5" class="lvup-aura"></div>
           <div v-for="r in ringCount" :key="r" class="lvup-ring" :style="{ animationDelay: `${(r - 1) * 0.5}s` }"></div>
@@ -77,11 +77,8 @@
   });
 
   function close() {
-    if (!visible.value) return;
     visible.value = false;
-    setTimeout(() => emit('close'), 260); // 等淡出过渡结束
   }
-  // 注意:不再设自动关闭定时器。庆祝动画常驻,直到用户点击遮罩或刷新页面(方便截图/展示)。
 </script>
 
 <style scoped lang="less">
@@ -105,7 +102,6 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    cursor: default;
   }
 
   /* 放射光 */

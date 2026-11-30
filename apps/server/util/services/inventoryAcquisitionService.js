@@ -13,6 +13,8 @@ const SOURCES = {
   checkin: 'checkin',
   streak_milestone: 'streak_milestone',
   level_up: 'level_up',
+  level_gift: 'level_up',
+  registration_gift: 'registration_gift',
   achievement: 'achievement',
   quest: 'task',
   weekly: 'weekly',
@@ -95,7 +97,7 @@ export async function getInventoryAcquisitions(userId, { kind = 'all', limit = 2
       order: 'a.id DESC',
       asset: "'ai_pack'",
       amount: 'a.amount_tokens',
-      source: 'a.source_type',
+      source: "CASE WHEN a.source_type = 'level_gift' AND a.source_ref = 'L1' THEN 'registration_gift' ELSE a.source_type END",
       where:
         "a.entry_type = 'credit' AND a.amount_tokens > 0 AND a.source_type NOT IN ('legacy_baseline', 'legacy_reconciliation', 'ai_usage_refund')",
     });

@@ -8598,6 +8598,7 @@ export default {
       lottery: 'Draws',
       checkin: 'Check-in',
       streak_milestone: 'Streak milestone',
+      registration_gift: 'Registration gift',
       level_up: 'Level reward',
       achievement: 'Achievement',
       task: 'Task reward',

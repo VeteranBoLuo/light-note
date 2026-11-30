@@ -73,12 +73,12 @@ describe.skipIf(!socketPath)('背包各渠道获得记录与发放原子性 · �
       [id, owner, delta, reason, meta ? JSON.stringify(meta) : null, ref, '2026-10-23 10:14:00'],
     );
   }
-  async function wallet(source, owner = 'owner', type = 'credit') {
+  async function wallet(source, owner = 'owner', type = 'credit', { ref = 'private-ref', amount = 100000 } = {}) {
     await state.db.query(
       `INSERT INTO ai_bonus_ledger
       (id,user_id,entry_type,amount_tokens,balance_after,source_type,source_ref,idempotency_key,idempotency_hash,policy_version,create_time)
-      VALUES (?,?,?,100000,100000,?,'private-ref',?,?,'test','2026-10-23 10:14:00')`,
-      [randomUUID(), owner, type, source, randomUUID(), randomUUID()],
+      VALUES (?,?,?,?,?,?,?,?,?,'test','2026-10-23 10:14:00')`,
+      [randomUUID(), owner, type, amount, amount, source, ref, randomUUID(), randomUUID()],
     );
   }
   async function operation(id, type, receipt, owner = 'owner') {
@@ -162,6 +162,24 @@ describe.skipIf(!socketPath)('背包各渠道获得记录与发放原子性 · �
       cursor = page.nextCursor;
     } while (cursor);
     expect(paged.map((row) => row.id)).toEqual(result.rows.map((row) => row.id));
+  });
+  it('历史 AI 账本在总览和 AI 筛选中均区分注册赠礼与升级奖励', async () => {
+    await wallet('level_gift', 'owner', 'credit', { ref: 'L1', amount: 120000 });
+    await wallet('level_gift', 'owner', 'credit', { ref: 'L2', amount: 80000 });
+    await wallet('level_gift', 'owner', 'credit', { ref: 'L3', amount: 90000 });
+
+    for (const kind of ['all', 'ai_pack']) {
+      const { rows } = await getInventoryAcquisitions('owner', { kind, limit: 3 });
+      const gifts = rows.map(({ source, results: [gift] }) => [gift.amount, source]);
+      expect(gifts).toHaveLength(3);
+      expect(gifts).toEqual(
+        expect.arrayContaining([
+          [120000, 'registration_gift'],
+          [80000, 'level_up'],
+          [90000, 'level_up'],
+        ]),
+      );
+    }
   });
   it('旧抽奖/兑换收据只补非积分资产，已写新账的收据不重复；AI 只从钱包读一次', async () => {
     await wallet('lottery_paid');

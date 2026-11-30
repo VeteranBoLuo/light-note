@@ -8282,6 +8282,7 @@ export default {
       lottery: '抽奖',
       checkin: '签到奖励',
       streak_milestone: '连签里程碑',
+      registration_gift: '注册赠礼',
       level_up: '升级奖励',
       achievement: '成就奖励',
       task: '任务奖励',
