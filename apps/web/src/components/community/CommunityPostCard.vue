@@ -24,6 +24,7 @@
         >
       </BButton>
       <div class="post-labels"
+        ><span v-if="post.pinned && !preview" class="post-state">{{ t('community.feed.pinned') }}</span
         ><span v-if="featured" class="post-state">{{ t('community.feed.featuredTitle') }}</span
         ><span v-if="post.resolved" class="post-state">{{ t('community.feed.solved') }}</span
         ><span v-if="post.locked" class="post-state">{{ t('community.feed.locked') }}</span

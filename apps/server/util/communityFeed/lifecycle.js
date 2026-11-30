@@ -25,8 +25,10 @@ export async function purgeCommunityFeedData(connection, tables, userId) {
         'DELETE j FROM community_post_review_jobs j JOIN community_posts p ON p.id=j.post_id WHERE p.author_id=?',
         [userId],
       );
+    const [pinColumns] = await connection.query("SHOW COLUMNS FROM community_posts LIKE 'pinned'");
+    const clearPin = pinColumns.length ? 'pinned=0,' : '';
     await connection.query(
-      "UPDATE community_posts SET status='withdrawn',pending_revision_id=NULL,solution_comment_id=NULL,row_revision=row_revision+1 WHERE author_id=?",
+      `UPDATE community_posts SET status='withdrawn',${clearPin}pending_revision_id=NULL,solution_comment_id=NULL,row_revision=row_revision+1 WHERE author_id=?`,
       [userId],
     );
     if (tables.has('community_post_revisions'))

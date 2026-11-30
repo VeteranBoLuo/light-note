@@ -70,6 +70,7 @@ router.get('/moderation/posts', feed.pendingPosts);
 router.get('/moderation/queue', feed.moderationQueue);
 router.post('/moderation/reports', writeLimit, feed.dismissReport);
 router.post('/moderation/posts', writeLimit, feed.moderatePost);
+router.put('/moderation/posts/pin', writeLimit, feed.setPostPinned);
 router.post('/moderation/comments', writeLimit, feed.moderateComment);
 router.post('/moderation/appeals', writeLimit, feed.reviewAppeal);
 export default router;

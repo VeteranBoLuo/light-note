@@ -60,6 +60,7 @@ export interface FeedPost {
   pending: boolean;
   hasPublishedVersion?: boolean;
   locked: boolean;
+  pinned?: boolean;
   resolved: boolean;
   publishedAt: string;
   topics: any[];
@@ -89,6 +90,7 @@ export interface FeedComment {
 export interface FeedPage<T> {
   items: T[];
   nextCursor: string | null;
+  latest?: Pick<FeedPost, 'publicId' | 'publishedAt'>;
 }
 export async function feedGet<T = any>(
   path: string,

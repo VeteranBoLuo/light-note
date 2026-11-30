@@ -47,6 +47,8 @@
     own?: boolean;
     saveActions?: boolean;
     canSave?: boolean;
+    canPin?: boolean;
+    pinned?: boolean;
     disabled?: boolean;
     comment?: boolean;
     placement?: BActionMenuPlacement;
@@ -68,6 +70,14 @@
           ...(!props.readonly ? [{ key: 'save-divider', divider: true }] : []),
         ]
       : []),
+    ...(props.canPin && !props.comment && !props.readonly
+      ? [
+          {
+            key: props.pinned ? 'unpin' : 'pin',
+            label: t(props.pinned ? 'community.feed.unpinPost' : 'community.feed.pinPost'),
+          },
+        ]
+      : []),
     ...(props.own && !props.readonly
       ? [
           {
@@ -86,6 +96,8 @@
     'save-note': icon.resource.note,
     'save-bookmark': icon.resource.bookmark,
     'copy-link': icon.toolbox.copy,
+    pin: icon.contextMenu.pin,
+    unpin: icon.contextMenu.unpin,
     withdraw: icon.toolbox.back,
     delete: icon.toolbox.delete,
     report: icon.message.warning,

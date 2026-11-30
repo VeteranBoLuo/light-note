@@ -98,6 +98,7 @@ describe('adminRoutePolicyMiddleware', () => {
       ['GET', '/community/posts/post/saved'],
       ['GET', '/community/unknown'],
       ['POST', '/community/posts'],
+      ['PUT', '/community/moderation/posts/pin'],
       ['PUT', '/community-chat/rooms/general/read'],
       ['POST', '/community-chat/presence'],
       ['POST', '/growth/claimAll'],

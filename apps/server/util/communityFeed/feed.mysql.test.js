@@ -14,7 +14,7 @@ import mysql from 'mysql2/promise';
 import { beforeAll, afterAll, beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { ensureCommunityFeedSchema, communityFeedSchemaReady } from './schema.js';
 import { COMMUNITY_CHAT_TABLE_SQL } from '../communityChatSchema.js';
-import { submitPost, moderatePost, listPosts, postDetail, postLinkTitles, withdrawPost, deletePost, ownPosts } from './posts.js';
+import { submitPost, moderatePost, setPostPinned, listPosts, postDetail, postLinkTitles, withdrawPost, deletePost, ownPosts } from './posts.js';
 import {
   createComment,
   withdrawComment,
@@ -1388,6 +1388,41 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     } while (before);
     expect(new Set(all).size).toBe(6);
   });
+  it('pins public posts across pages without changing chronology, visibility or review revisions', async () => {
+    const oldest = await published(A);
+    const older = await published(ROOT);
+    const latest = await published(ROOT);
+    const assign = (post, pinned, user = ROOT) => run(setPostPinned, user, input({ postId: post.publicId, pinned }));
+    await expect(assign(oldest, true, A)).rejects.toMatchObject({ code: 'COMMUNITY_ACCESS_DENIED' });
+    const pending = await run(submitPost, A, postInput());
+    await expect(assign(pending, true)).rejects.toMatchObject({ code: 'COMMUNITY_CONTENT_UNAVAILABLE' });
+    await assign(oldest, true);
+    await assign(oldest, true);
+    await assign(older, true);
+    expect(await postDetail({ user: B, id: oldest.publicId, env, db })).toMatchObject({
+      pinned: true, revision: oldest.revision, publishedAt: oldest.publishedAt,
+    });
+    const first = await listPosts({ user: B, input: { limit: 1 }, env, db });
+    expect(first.items.map((item) => item.publicId)).toEqual([older.publicId]);
+    expect(first.latest.publicId).toBe(latest.publicId);
+    const second = await listPosts({ user: B, input: { limit: 1, before: first.nextCursor }, env, db });
+    expect(second.items.map((item) => item.publicId)).toEqual([oldest.publicId]);
+    await assign(oldest, false);
+    const third = await listPosts({ user: B, input: { limit: 1, before: second.nextCursor }, env, db });
+    expect(third.items.map((item) => item.publicId)).toEqual([latest.publicId]);
+    for (const filter of [{ order: 'recent' }, { topic: 'help' }, { q: '怎样' }]) {
+      const page = await listPosts({ user: B, input: { ...filter, limit: 1 }, env, db });
+      expect(page.items[0].publicId).toBe(latest.publicId);
+    }
+    await run(postState, B, input({ postId: older.publicId, hidden: true }));
+    expect((await listPosts({ user: B, env, db })).items.map((item) => item.publicId)).toEqual([latest.publicId, oldest.publicId]);
+    const [actions] = await db.query("SELECT action FROM community_moderation_actions WHERE action IN ('pin','unpin') ORDER BY id");
+    expect(actions.map((row) => row.action)).toEqual(['pin', 'pin', 'unpin']);
+    expect((await results({ user: A, env, db })).items.map((action) => action.action)).toEqual(['approve']);
+    const removed = await run(moderatePost, ROOT, input({ postId: older.publicId, expectedRevision: older.revision, action: 'remove', reason: '验收' }));
+    await run(moderatePost, ROOT, input({ postId: older.publicId, expectedRevision: removed.revision, action: 'restore', reason: '验收' }));
+    expect((await postDetail({ user: ROOT, id: older.publicId, env, db })).pinned).toBe(false);
+  });
   it('report dismissal is audited and cannot be applied twice', async () => {
     const p = await published();
     const report = await run(reportContent, B, input({ postId: p.publicId, reason: 'other' }));
@@ -1434,8 +1469,11 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     const p = await published(ROOT);
     const c = await run(createComment, A, input({ postId: p.publicId, body: 'personal text' }));
     await run(createComment, B, input({ postId: p.publicId, replyTo: c.publicId, body: 'other member text' }));
-    await published(A);
+    const authored = await published(A);
+    await run(setPostPinned, ROOT, input({ postId: authored.publicId, pinned: true }));
     await purgeCommunityFeedData(db, new Set(COMMUNITY_FEED_TABLES), A.id);
+    const [[post]] = await db.query('SELECT status,pinned FROM community_posts WHERE public_id=?', [authored.publicId]);
+    expect(post).toMatchObject({ status: 'withdrawn', pinned: 0 });
     expect((await db.query('SELECT body FROM community_comments WHERE author_id=?', [A.id]))[0][0].body).toBe('');
     expect((await db.query('SELECT body FROM community_comments WHERE author_id=?', [B.id]))[0][0].body).toBe(
       'other member text',

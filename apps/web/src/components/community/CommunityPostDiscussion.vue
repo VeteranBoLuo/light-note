@@ -71,6 +71,8 @@
             :own="post.isOwn"
             save-actions
             :can-save="Boolean(user.id && user.role !== 'visitor' && !user.adminContext)"
+            :can-pin="canPinPost"
+            :pinned="post.pinned"
             :disabled="busy || actionPending"
             @select="selectPostAction"
           />
@@ -308,6 +310,7 @@
   const isHelpPost = computed(() =>
     props.post.topics?.some((topic) => (typeof topic === 'string' ? topic : topic.slug) === 'help'),
   );
+  const canPinPost = computed(() => props.canWrite && user.role === 'root' && !user.adminContext);
   const commentsOpen = ref(false);
   const isMobile = useMobileLayout();
   type ResourceOverlay = { kind: 'picker' } | { kind: 'preview'; resource: FeedResource };
@@ -541,12 +544,12 @@
       if (current === generation) error.value = true;
     }
   }
-  async function perform(path: string, input: Record<string, any>) {
+  async function perform(path: string, input: Record<string, any>, method: 'post' | 'put' = 'post') {
     if (busy.value) return false;
     const current = generation;
-    const key = JSON.stringify({ path, input });
+    const key = JSON.stringify({ path, input, method });
     if (key !== pendingKey) {
-      pending = feedOperation(path, input);
+      pending = feedOperation(path, input, method);
       pendingKey = key;
     }
     busy.value = true;
@@ -645,6 +648,16 @@
     }, true);
   }
   async function selectPostAction(key: string) {
+    if (key === 'pin' || key === 'unpin') {
+      if (!canPinPost.value) return;
+      const pinned = key === 'pin';
+      const result = await perform('moderation/posts/pin', { postId: props.post.publicId, pinned }, 'put');
+      if (result) {
+        emit('update-post', { pinned: result.pinned });
+        message.success(t(result.pinned ? 'community.feed.postPinned' : 'community.feed.postUnpinned'));
+      }
+      return;
+    }
     if (key === 'copy-link') {
       const copied = await copyTextToClipboard(communityPostUrl(props.post.publicId));
       if (copied) message.success(t('community.feed.linkCopied'));

@@ -266,6 +266,7 @@ const routes = {
   'GET moderation/posts': (args) => posts.ownPosts({ ...args, moderation: true }),
   'GET moderation/queue': governance.moderationQueue,
   'POST moderation/posts': posts.moderatePost,
+  'PUT moderation/posts/pin': posts.setPostPinned,
   'POST moderation/comments': comments.moderateComment,
   'POST moderation/appeals': governance.reviewAppeal,
 };

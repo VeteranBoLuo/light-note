@@ -29,6 +29,17 @@ describe('community feed reading restoration', () => {
     expect(result?.nextCursor).toBe('page3');
     expect(fetch.mock.calls).toEqual([[], ['page2']]);
   });
+  it('continues beyond older pinned posts and keeps the chronological head for polling', async () => {
+    const latest = post('new', 22);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [{ ...post('pinned', 10), pinned: true }], nextCursor: 'p:15', latest })
+      .mockResolvedValueOnce({ items: [latest, post('old', 18)], nextCursor: null });
+    const result = await restoreCommunityFeed(fetch, memory, () => true);
+    expect(result?.items.map((item) => item.publicId)).toEqual(['pinned', 'new', 'old']);
+    expect(result?.latest).toEqual(latest);
+    expect(fetch.mock.calls).toEqual([[], ['p:15']]);
+  });
   it('keeps the same tail when newly published posts move the anchor to a later page', async () => {
     const fetch = vi
       .fn()

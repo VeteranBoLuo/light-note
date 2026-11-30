@@ -20,6 +20,7 @@ import * as comments from '../util/communityFeed/comments.js';
 import * as profiles from '../util/communityFeed/profiles.js';
 import * as governance from '../util/communityFeed/governance.js';
 import pool from '../db/index.js';
+import { ensureRootRole } from '../util/rootRole.js';
 import { COMMUNITY_FEED_LIMITS } from '@lightnote/shared/community-feed';
 export function handle(service, extra = () => ({}), previewRead = false) {
   return async (req, res) => {
@@ -79,6 +80,11 @@ export const topics = readHandle(topicService.listTopics),
   withdrawPost = handle(posts.withdrawPost),
   deletePost = handle(posts.deletePost),
   moderatePost = handle(posts.moderatePost);
+const setPostPinnedHandle = handle(posts.setPostPinned);
+export async function setPostPinned(req, res) {
+  if (!(await ensureRootRole(req, res))) return;
+  return setPostPinnedHandle(req, res);
+}
 export const postDetail = readHandle(posts.postDetail, (req) => ({ id: req.params.id }));
 export const postLinkTitles = readHandle(posts.postLinkTitles);
 export const ownPosts = handle(posts.ownPosts),

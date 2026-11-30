@@ -61,7 +61,7 @@ export async function audit(
   { actor, post, action, reason, comment = null, revision = post.row_revision, notify = true },
 ) {
   const id = randomUUID();
-  if (!['lock', 'unlock'].includes(action)) queueNotificationSourceChange(c, {
+  if (!['lock', 'unlock', 'pin', 'unpin'].includes(action)) queueNotificationSourceChange(c, {
     kind: comment ? 'feed_comment' : 'feed_post', ids: [comment?.public_id || post.public_id],
   });
   const [result] = await c.query(
@@ -215,7 +215,7 @@ export async function withdrawPost({ user, input, env = process.env, db = pool }
       if (post.author_id !== user.id) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
       expectedRevision(input.expectedRevision, post.row_revision);
       await c.query(
-        "UPDATE community_posts SET status='withdrawn',pending_revision_id=NULL,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?",
+        "UPDATE community_posts SET status='withdrawn',pinned=0,pending_revision_id=NULL,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?",
         [post.id],
       );
       await c.query(
@@ -236,7 +236,7 @@ export async function deletePost({ user, input, env = process.env, db = pool }) 
       if (post.author_id !== user.id) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
       expectedRevision(input.expectedRevision, post.row_revision);
       await c.query(
-        "UPDATE community_posts SET status='deleted',pending_revision_id=NULL,solution_comment_id=NULL,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?",
+        "UPDATE community_posts SET status='deleted',pinned=0,pending_revision_id=NULL,solution_comment_id=NULL,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?",
         [post.id],
       );
       await c.query(
@@ -274,8 +274,8 @@ export async function moderatePost({ user, input, env = process.env, db = pool }
         const status = input.action === 'remove' ? 'removed' : input.action === 'restore' ? 'published' : post.status;
         const locked = input.action === 'lock' ? 1 : input.action === 'unlock' ? 0 : post.locked;
         await c.query(
-          'UPDATE community_posts SET status=?,locked=?,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?',
-          [status, locked, post.id],
+          'UPDATE community_posts SET status=?,locked=?,pinned=?,row_revision=row_revision+1,updated_at=NOW(6) WHERE id=?',
+          [status, locked, status === 'removed' ? 0 : post.pinned, post.id],
         );
       }
       const action = await audit(c, { actor: user.id, post, action: input.action, reason });
@@ -284,6 +284,29 @@ export async function moderatePost({ user, input, env = process.env, db = pool }
         [action.id, post.id],
       );
       return { publicId: post.public_id, revision: Number(post.row_revision) + 1, actionId: action.publicId };
+    },
+  );
+}
+export async function setPostPinned({ user, input, env = process.env, db = pool }) {
+  strictFields(input, ['requestId', 'postId', 'pinned']);
+  if (typeof input.pinned !== 'boolean') fail('COMMUNITY_INVALID_INPUT');
+  return transaction(
+    { user, requestId: input.requestId, action: 'setPostPinned', input, env, db },
+    async (c, account) => {
+      if (account.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
+      const post = await loadPost(c, input.postId, user, { lock: true });
+      if (!post.published_revision_id) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
+      if (Boolean(post.pinned) !== input.pinned) {
+        await c.query('UPDATE community_posts SET pinned=? WHERE id=?', [Number(input.pinned), post.id]);
+        await audit(c, {
+          actor: account.id,
+          post,
+          action: input.pinned ? 'pin' : 'unpin',
+          reason: '',
+          notify: false,
+        });
+      }
+      return { publicId: post.public_id, pinned: input.pinned };
     },
   );
 }
@@ -335,6 +358,7 @@ export async function postDtos(db, rows, user) {
     status: p.status,
     pending: p.author_id === user?.id && Boolean(p.pending_revision_id),
     locked: Boolean(p.locked),
+    pinned: Boolean(p.pinned),
     resolved: Boolean(p.resolved),
     publishedAt: p.published_at,
     createdAt: p.created_at,
@@ -354,32 +378,38 @@ export async function postDtos(db, rows, user) {
     },
   }));
 }
-const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?`;
+const POST_SOURCE =
+  'FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?';
+const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
 const PUBLISHED_POST_VISIBLE = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`;
+const PUBLISHED_POST_ORDER = 'p.published_at DESC,p.id DESC';
 export async function listPosts({ user, input = {}, env = process.env, db = pool }) {
   await access(db, user, { env });
-  const { limit, before } = pageOptions(input),
+  if (input.order !== undefined && input.order !== 'recent') fail('COMMUNITY_INVALID_INPUT');
+  const unanswered = input.unanswered === 'true' || input.unanswered === true;
+  const pinFirst =
+    input.order !== 'recent' && input.stream !== 'following' &&
+    !input.author && !input.topic && !input.q && !input.kind && !unanswered;
+  // Keep the page boundary's original rank even if a Root changes the post before the next request.
+  const pinnedCursor = pinFirst && typeof input.before === 'string' && input.before.startsWith('p:');
+  const { limit, before } = pageOptions(pinnedCursor ? { ...input, before: input.before.slice(2) } : input),
     viewer = user?.id || '';
+  if (pinnedCursor && !before) fail('COMMUNITY_INVALID_INPUT');
   const params = [viewer, viewer, viewer];
   let where = `${PUBLISHED_POST_VISIBLE} AND COALESCE(s.hidden,0)=0`;
-  if (before) {
+  if (before || input.anchor) {
+    const column = before ? 'id' : 'public_id';
     const cursor = await first(
       db,
-      "SELECT DATE_FORMAT(published_at,'%Y-%m-%d %H:%i:%s.%f') AS published_at,id FROM community_posts WHERE id=?",
-      [before],
+      `SELECT DATE_FORMAT(published_at,'%Y-%m-%d %H:%i:%s.%f') AS published_at,CAST(id AS CHAR) AS id,pinned FROM community_posts WHERE ${column}=?`,
+      [before || publicId(input.anchor)],
     );
-    if (!cursor) fail('COMMUNITY_INVALID_INPUT');
-    where += ' AND (p.published_at<? OR (p.published_at=? AND p.id<?))';
-    params.push(cursor.published_at, cursor.published_at, cursor.id);
-  }
-  if (!before && input.anchor) {
-    const cursor = await first(
-      db,
-      "SELECT DATE_FORMAT(published_at,'%Y-%m-%d %H:%i:%s.%f') AS published_at,id FROM community_posts WHERE public_id=?",
-      [publicId(input.anchor)],
-    );
+    if (before && !cursor) fail('COMMUNITY_INVALID_INPUT');
     if (cursor?.published_at) {
-      where += ' AND (p.published_at<? OR (p.published_at=? AND p.id<=?))';
+      const timeBoundary = `(p.published_at<? OR (p.published_at=? AND p.id${before ? '<' : '<='}?))`;
+      const pinRank = before ? Number(pinnedCursor) : Number(cursor.pinned);
+      where += pinFirst ? ` AND (p.pinned<? OR (p.pinned=? AND ${timeBoundary}))` : ` AND ${timeBoundary}`;
+      if (pinFirst) params.push(pinRank, pinRank);
       params.push(cursor.published_at, cursor.published_at, cursor.id);
     }
   }
@@ -407,7 +437,7 @@ export async function listPosts({ user, input = {}, env = process.env, db = pool
       ' AND NOT EXISTS (SELECT 1 FROM community_user_mutes m WHERE m.user_id=? AND m.target_user_id=p.author_id)';
     params.push(viewer);
   }
-  if (input.unanswered === 'true' || input.unanswered === true) {
+  if (unanswered) {
     where += ` AND p.resolved=0 AND p.locked=0 AND NOT EXISTS (SELECT 1 FROM community_comments c WHERE c.post_id=p.id AND c.status='published' AND c.author_id<>p.author_id AND ${authorVisibleSql('c')} AND ${unblockedSql('c')})`;
     params.push(viewer, viewer);
   }
@@ -417,12 +447,26 @@ export async function listPosts({ user, input = {}, env = process.env, db = pool
     const pattern = '%' + query.replace(/[=%_]/g, (c) => '=' + c) + '%';
     params.push(pattern, pattern);
   }
-  const [rows] = await db.query(`${POST_PROJECTION} WHERE ${where} ORDER BY p.published_at DESC,p.id DESC LIMIT ?`, [
+  const order = pinFirst ? `p.pinned DESC,${PUBLISHED_POST_ORDER}` : PUBLISHED_POST_ORDER;
+  const [rows] = await db.query(`${POST_PROJECTION} WHERE ${where} ORDER BY ${order} LIMIT ?`, [
     ...params,
     limit + 1,
   ]);
   const items = rows.slice(0, limit);
-  return { items: await postDtos(db, items, user), nextCursor: rows.length > limit ? String(items.at(-1).id) : null };
+  const last = items.at(-1);
+  const latest =
+    pinFirst && !before && !input.anchor && items[0]?.pinned
+      ? await first(
+          db,
+          `SELECT p.public_id AS publicId,p.published_at AS publishedAt ${POST_SOURCE} WHERE ${where} ORDER BY ${PUBLISHED_POST_ORDER} LIMIT 1`,
+          params,
+        )
+      : null;
+  return {
+    items: await postDtos(db, items, user),
+    nextCursor: rows.length > limit ? `${pinFirst && last.pinned ? 'p:' : ''}${last.id}` : null,
+    ...(latest ? { latest } : {}),
+  };
 }
 export async function postDetail({ user, id, env = process.env, db = pool }) {
   await access(db, user, { env });

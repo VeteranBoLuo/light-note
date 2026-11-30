@@ -985,11 +985,15 @@
     if ('restoreFailed' in data && data.restoreFailed) moreFailed.value = true;
     if (['manage', 'moderation'].includes(mode.value))
       managed.value = more ? [...managed.value, ...data.items] : data.items;
-    else posts.value = more ? [...posts.value, ...data.items] : data.items;
+    else if (more) {
+      const existingIds = new Set(posts.value.map((post) => post.publicId));
+      posts.value = [...posts.value, ...data.items.filter((post) => !existingIds.has(post.publicId))];
+    } else posts.value = data.items;
     cursor.value = data.nextCursor;
     if (mode.value === 'feed' && !more) {
-      latestHead.value = data.items[0]?.publicId || '';
-      latestHeadPublishedAt.value = data.items[0]?.publishedAt || '';
+      const latest = data.latest || data.items[0];
+      latestHead.value = latest?.publicId || '';
+      latestHeadPublishedAt.value = latest?.publishedAt || '';
     }
   }
   const isPublicModeration = computed(()=>mode.value==='moderation'&&managementTab.value==='publicResources');
@@ -1344,7 +1348,7 @@
         if (headCheckGeneration === current) return;
         headCheckGeneration = current;
         try {
-          const data = await feedGet<FeedPage<FeedPost>>('posts', { ...appliedFilters, limit: 1 });
+          const data = await feedGet<FeedPage<FeedPost>>('posts', { ...appliedFilters, order: 'recent', limit: 1 });
           if (current === generation)
             newAvailable.value = hasNewCommunityPost(
               data.items[0],

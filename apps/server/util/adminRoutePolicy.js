@@ -87,6 +87,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'community', [
   ['GET', '/community/moderation/posts'],
   ['GET', '/community/moderation/queue'],
   ['POST', '/community/moderation/posts'],
+  ['PUT', '/community/moderation/posts/pin'],
   ['POST', '/community/moderation/comments'],
   ['POST', '/community/moderation/appeals'],
 ]);
