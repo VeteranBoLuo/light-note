@@ -41,6 +41,15 @@
 .shop-tabs .farm-packet,.shop-tabs .farm-fry,.shop-tabs .r18-sprite {width:calc(25px * var(--d));height:calc(25px * var(--d));object-fit:contain;flex:none;}
 
 
+#modal .dialog:is(.level-dialog, .daily-dialog[data-sync-view="daily"], .facility-detail-dialog, .workshop-dialog, .beehive-dialog) {
+  height: auto;
+  /* Keep the content readable in short windows while leaving more of the scene visible on taller screens. */
+  max-height: min(
+    var(--manor-dialog-available-height),
+    var(--manor-dialog-target-height),
+    max(calc(460px * var(--d)), calc(var(--manor-viewport-height) * .82))
+  );
+}
 #modal :is(.facility-detail-dialog,.workshop-dialog) {
   --manor-dialog-base-width: 850;
   --manor-dialog-base-height: 650;

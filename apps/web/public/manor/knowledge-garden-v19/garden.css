@@ -903,15 +903,16 @@ small,
 }
 .dialog, .guide-card, .reveal-card {
   --manor-dialog-available-height: calc(var(--manor-viewport-height) - 56px * var(--d));
+  --manor-dialog-target-height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-base-height, 652));
   width: calc(var(--manor-dialog-width-unit) * var(--manor-dialog-base-width, 760));
-  height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-base-height, 652));
+  height: var(--manor-dialog-target-height);
   max-width: calc(100vw - 40px * var(--d));
   max-height: var(--manor-dialog-available-height);
 }
 html.light-note-mobile-rendering :is(.dialog, .guide-card, .reveal-card) {
   --manor-dialog-available-height: calc(var(--manor-viewport-height) - 40px * var(--d));
   width: calc(var(--manor-dialog-width-unit) * var(--manor-dialog-mobile-width, 358));
-  height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-mobile-height, 764));
+  --manor-dialog-target-height: calc(var(--manor-dialog-height-unit) * var(--manor-dialog-mobile-height, 764));
   max-width: calc(100vw - 16px * var(--d));
 }
 .dialog {
@@ -943,8 +944,8 @@ html.light-note-mobile-rendering :is(.dialog, .guide-card, .reveal-card) {
   --manor-dialog-mobile-height: 420;
 }
 .dialog.diary-dialog {
-  --manor-dialog-base-height: 640;
-  --manor-dialog-mobile-height: 640;
+  --manor-dialog-base-height: 540;
+  --manor-dialog-mobile-height: 560;
 }
 .dialog.reset-test-dialog {
   --manor-dialog-base-height: 315;
