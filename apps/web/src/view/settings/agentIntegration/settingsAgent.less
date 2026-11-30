@@ -129,49 +129,11 @@
     font-weight: 650;
   }
 
-  .agent-prepared {
-    display: grid;
-    min-width: 0;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-14, 14px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: var(--ui-space-12, 12px);
-    background: var(--workspace-canvas, var(--card-background));
-
-    p {
-      margin: 0;
-    }
-  }
-
-  .agent-prepared-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-  }
-
-  .agent-prepared-caption {
-    display: grid;
-    min-width: 0;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .agent-prepared-actions,
   .agent-scope-heading {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
-  }
-
-  .agent-prepared-actions {
-    justify-content: flex-end;
-    margin-inline-start: auto;
-  }
-
-  .agent-prepared-label {
-    align-items: center;
   }
 
   .agent-action.b_btn {
@@ -181,26 +143,6 @@
 
   .agent-action.text_btn {
     padding-inline: var(--ui-space-8, 8px);
-  }
-
-  .agent-copy.b_btn {
-    gap: var(--ui-space-6, 6px);
-
-    .btn-spinner {
-      margin-inline-end: 0;
-    }
-  }
-
-  .agent-instruction-fallback {
-    padding: var(--ui-space-10, 10px);
-    border-radius: var(--ui-space-8, 8px);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    -webkit-user-select: text;
-    user-select: text;
-    background: var(--card-background);
   }
 
   .agent-allowed {
@@ -307,7 +249,7 @@
     display: grid;
     // Reserve the same status and action tracks even when a row has no action.
     grid-template-columns:
-      minmax(0, 1fr) var(--ui-layout-88, 88px) minmax(0, 1.5fr) var(--ui-layout-112, 112px);
+      minmax(0, 1fr) max-content minmax(0, 0.9fr) minmax(var(--ui-layout-240, 240px), 1.55fr);
     align-items: center;
     gap: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     min-width: 0;
@@ -357,6 +299,63 @@
     gap: var(--ui-space-8, 8px);
   }
 
+  .agent-record-actions--setup {
+    justify-content: space-between;
+
+    > .agent-revoke {
+      margin-inline-start: auto;
+    }
+  }
+
+  .agent-methods {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content);
+    align-items: center;
+    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .agent-method-manual {
+    border-inline-start: 1px solid var(--surface-border-color);
+    padding-inline-start: var(--ui-space-12, 12px);
+    min-width: 0;
+  }
+
+  .agent-method.b_btn {
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.35;
+  }
+
+  .agent-method--auto.b_btn {
+    padding-inline: var(--ui-space-10, 10px);
+    border: 1px solid var(--workspace-purple-text);
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+  }
+
+  .agent-method-manual .agent-method {
+    height: var(--ui-control-32, 32px);
+    min-height: var(--ui-control-32, 32px);
+    max-width: 100%;
+    padding-inline: var(--ui-space-10, 10px);
+    border: 1px solid var(--surface-border-color);
+    background: var(--surface-card-bg);
+    color: var(--workspace-purple-text);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-method-hint {
+    grid-column: 2;
+    padding-inline-start: var(--ui-space-12, 12px);
+    font-size: var(--ui-font-11, 11px);
+    line-height: 1.35;
+    color: var(--desc-color);
+  }
+
   .agent-record-status {
     justify-self: start;
     border-color: currentColor;
@@ -375,6 +374,21 @@
     min-width: 0;
   }
 
+  .agent-catalog-category-bar {
+    position: sticky;
+    top: var(--settings-connection-sticky-offset, 0px);
+    z-index: 9;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-140, 140px), var(--ui-layout-224, 224px));
+    align-items: center;
+    gap: var(--ui-space-8, 8px) var(--ui-space-16, 16px);
+    min-width: 0;
+    padding: var(--ui-space-4, 4px) var(--ui-space-18, 18px);
+    background: var(--card-background);
+    border: 1px solid var(--surface-border-color);
+    border-radius: var(--ui-space-10, 10px);
+  }
+
   .agent-category-tabs.tab-container {
     min-width: 0;
     flex-wrap: nowrap;
@@ -384,7 +398,7 @@
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
-    border-bottom-color: var(--surface-border-color);
+    border-bottom-color: transparent;
 
     > .tab {
       flex: 0 0 auto;
@@ -627,12 +641,8 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
     }
   }
 
-  .agent-prepared {
-    padding: var(--ui-space-10, 10px);
-  }
-
-  .agent-prepared-actions > .agent-action,
-  .agent-record-actions > .agent-action {
+  .agent-record-actions > .agent-action,
+  .agent-method.b_btn {
     min-height: var(--ui-control-44, 44px);
   }
 
@@ -645,6 +655,18 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
 
   .agent-record-actions {
     grid-column: 1 / -1;
+  }
+
+  .agent-methods {
+    column-gap: var(--ui-space-10, 10px);
+  }
+
+  .agent-method-manual {
+    padding-inline-start: var(--ui-space-10, 10px);
+  }
+
+  .agent-method-hint {
+    padding-inline-start: var(--ui-space-10, 10px);
   }
 
   .agent-filter-heading {
@@ -662,6 +684,11 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
     > .tab {
       min-height: var(--ui-control-44, 44px);
     }
+  }
+
+  .agent-catalog-category-bar {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
   }
 
   .agent-contract-nav {

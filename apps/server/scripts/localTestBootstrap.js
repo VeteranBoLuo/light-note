@@ -41,6 +41,7 @@ const migrations = [
   '20261130_web_todo_trash.sql',
   '20261130_agent_permanent_grants.sql',
   '20261130_agent_grant_display_name.sql',
+  '20261130_agent_reusable_setup.sql',
   '20261130_community_post_pinning.sql',
 ];
 const ensureModules = [

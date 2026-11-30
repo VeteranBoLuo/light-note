@@ -32,7 +32,7 @@
           <p v-if="grantsScope.includes('trash')" class="agent-muted">{{ t('agentIntegration.trashAccess') }}</p>
         </div>
         <div class="agent-expiry" :class="{ 'agent-expiry--custom': duration === 'custom' }">
-          <div v-if="!pending" class="agent-expiry-field">
+          <div class="agent-expiry-field">
             <label for="agent-grant-new-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
             <BInput
               id="agent-grant-new-name"
@@ -63,118 +63,79 @@
             </p>
           </div>
           <BButton
-            v-if="!currentInstruction"
             type="primary"
             class="agent-action agent-issue"
             :loading="generating"
             :disabled="instructionBusy || loading || !expiry || catalogLoading || !grantsScope.length"
-            @click="generateAndCopy"
+            @click="addAuthorization"
           >
-            {{ t(pending ? 'agentIntegration.regenerateInstruction' : 'agentIntegration.connectButton') }}
+            {{ t('agentIntegration.addAuthorization') }}
           </BButton>
         </div>
-        <p class="agent-muted">{{ t('agentIntegration.singleUse') }}</p>
-        <p
-          v-if="instructionFeedback"
-          class="agent-feedback"
-          :class="{
-            'agent-error': ['generateFailed', 'updateExpiryFailed', 'clipboardFailed', 'cancelFailed'].includes(
-              instructionFeedback,
-            ),
-          }"
-          role="status"
-        >
-          {{ t('agentIntegration.' + instructionFeedback) }}
+        <p class="agent-muted">{{ t('agentIntegration.authorizationHint') }}</p>
+        <p v-if="generateFailed" class="agent-feedback agent-error" role="status">
+          {{ t('agentIntegration.generateFailed') }}
         </p>
-        <div v-if="pending" class="agent-prepared">
-          <div class="agent-prepared-heading">
-            <div class="agent-prepared-caption">
-              <div class="agent-chips agent-prepared-label">
-                <span class="agent-label agent-grant-title">{{ pending.displayName || t('agentIntegration.instructionTitle') }}</span>
-                <BChip tone="pending" class="agent-record-status">{{ t('agentIntegration.states.pending') }}</BChip>
-              </div>
-              <p v-if="currentInstruction || !issuedInstruction" class="agent-muted">{{
-                t('agentIntegration.codeExpiresOn', { date: formatDate(pending.codeExpiresAt) })
-              }}</p>
-            </div>
-            <div class="agent-prepared-actions">
-              <BButton type="text" class="agent-action" :disabled="instructionBusy" @click="openRename(pending)">
-                {{ t('agentIntegration.editName') }}
-              </BButton>
-              <BButton
-                type="text"
-                class="agent-action agent-revoke"
-                :loading="revoking === pending.id"
-                :disabled="instructionBusy"
-                @click="askToRevoke(pending.id, true)"
-              >
-                {{ t('agentIntegration.cancelInstruction') }}
-              </BButton>
-              <BButton
-                v-if="currentInstruction"
-                ref="manualCopyButton"
-                type="primary"
-                class="agent-action agent-copy"
-                :loading="copying"
-                :disabled="instructionBusy"
-                @click="copyInstruction"
-              >
-                <SvgIcon v-if="!copying" :src="icon.toolbox.copy" :size="16" aria-hidden="true" />
-                {{ t('agentIntegration.copyInstruction') }}
-              </BButton>
-            </div>
-          </div>
-          <template v-if="currentInstruction">
-            <p v-if="instructionFeedback === 'clipboardFailed'" class="agent-instruction-fallback">{{
-              currentInstruction.text.replace(/\n{2,}/g, '\n')
-            }}</p>
-          </template>
-          <p v-else-if="generating && issuedInstruction" class="agent-muted" role="status">
-            {{ t('agentIntegration.updatingInstruction') }}
-          </p>
-          <p v-else-if="issuedInstruction && !expiry" class="agent-muted">{{
-            t('agentIntegration.selectExpiryToUpdate')
-          }}</p>
-          <p v-else-if="!issuedInstruction" class="agent-muted">{{ t('agentIntegration.instructionUnavailable') }}</p>
-        </div>
       </div>
     </BCard>
 
     <BCard as="section" class="agent-card">
-      <header class="agent-heading agent-between">
+      <header class="agent-heading agent-between agent-history-heading">
         <div>
           <h2>{{ t('agentIntegration.grantsTitle') }}</h2>
           <p>{{ t('agentIntegration.grantsDescription') }}</p>
         </div>
-        <BButton type="text" class="agent-action" :loading="loading" @click="loadGrants()">
-          {{ t('agentIntegration.refresh') }}
-        </BButton>
+        <div class="agent-history-actions">
+          <BButton
+            v-if="hasInactive && !loadFailed"
+            type="text"
+            class="agent-action agent-revoke"
+            :loading="clearing"
+            :disabled="loading || !!revoking"
+            @click="askToClearInactive"
+          >
+            {{ t('agentIntegration.clearInactive') }}
+          </BButton>
+          <BButton type="text" class="agent-action" :loading="loading" :disabled="clearing" @click="loadGrants()">
+            {{ t('agentIntegration.refresh') }}
+          </BButton>
+        </div>
       </header>
       <p
         v-if="historyFeedback"
         class="agent-feedback"
-        :class="{ 'agent-error': historyFeedback === 'revokeFailed' }"
+        :class="{ 'agent-error': ['cancelFailed', 'revokeFailed', 'clearInactiveFailed'].includes(historyFeedback) }"
         role="status"
-        >{{ t('agentIntegration.' + historyFeedback) }}</p
+        >{{ t('agentIntegration.' + historyFeedback, { count: clearedCount }) }}</p
       >
       <p v-if="loadFailed" class="agent-state agent-error" role="status">{{ t('agentIntegration.loadFailed') }}</p>
-      <div v-else-if="loading && !grants.length" class="agent-state">
+      <div v-else-if="loading && !displayedGrants.length" class="agent-state">
         <BLoading :loading="true" inline :title="t('agentIntegration.loading')" />
       </div>
-      <p v-else-if="!grants.length" class="agent-state">{{ t('agentIntegration.noGrants') }}</p>
+      <p v-else-if="!displayedGrants.length" class="agent-state">{{ t('agentIntegration.noGrants') }}</p>
       <ul v-else class="agent-records">
-        <li v-for="{ grant, state } in displayedGrants" :key="grant.id" class="agent-record">
+        <li
+          v-for="{ grant, state } in displayedGrants"
+          :id="'agent-record-' + grant.id"
+          :key="grant.id"
+          class="agent-record"
+          tabindex="-1"
+        >
           <div class="agent-record-identity">
             <div class="agent-grant-heading">
               <strong class="agent-grant-title">{{ grant.displayName || t('agentIntegration.grantName') }}</strong>
               <BButton type="text" size="small" @click="openRename(grant)">{{ t('agentIntegration.editName') }}</BButton>
             </div>
             <span class="agent-muted">{{
-              t('agentIntegration.connectedOn', { date: formatDate(grant.connectedAt ?? grant.createdAt) })
+              state === 'pending' && grant.legacySetupExpiresAt
+                ? t('agentIntegration.setupExpiresOn', { date: formatDate(grant.legacySetupExpiresAt) })
+                : grant.connectedAt
+                  ? t('agentIntegration.issuedOn', { date: formatDate(grant.connectedAt) })
+                  : t('agentIntegration.createdOn', { date: formatDate(grant.createdAt) })
             }}</span>
           </div>
           <BChip :tone="stateTones[state]" class="agent-record-status">{{
-            t('agentIntegration.states.' + state)
+            t('agentIntegration.states.' + (state === 'revoked' && !grant.connectedAt ? 'cancelled' : state))
           }}</BChip>
           <dl>
             <div
@@ -186,31 +147,92 @@
               ><dd>{{ grant.lastUsedAt ? formatDate(grant.lastUsedAt) : t('agentIntegration.neverUsed') }}</dd></div
             >
           </dl>
-          <div v-if="state === 'connected'" class="agent-record-actions">
+          <div
+            v-if="state !== 'expired'"
+            class="agent-record-actions"
+            :class="{ 'agent-record-actions--setup': state !== 'revoked' && grant.automaticConfigAvailable }"
+          >
+            <div v-if="state !== 'revoked' && grant.automaticConfigAvailable" class="agent-methods">
+              <BButton
+                :id="'agent-copy-' + grant.id"
+                type="text"
+                class="agent-action agent-method agent-method--auto"
+                :aria-label="t('agentIntegration.copyInstruction')"
+                :loading="copying === grant.id"
+                :disabled="instructionBusy || loading"
+                @click="copyInstruction(grant)"
+              >
+                <SvgIcon :src="icon.toolbox.copy" :size="16" aria-hidden="true" />
+                {{ t('agentIntegration.automaticSetup') }}
+              </BButton>
+              <div class="agent-method-manual">
+                <BButton
+                  :id="'agent-manual-' + grant.id"
+                  type="text"
+                  class="agent-action agent-method"
+                  :aria-describedby="'agent-manual-hint-' + grant.id"
+                  :disabled="instructionBusy || loading"
+                  @click="openManual(grant.id)"
+                >
+                  {{ t('agentIntegration.manual.viewConfig') }}
+                  <SvgIcon :src="icon.arrow_right" :size="14" aria-hidden="true" />
+                </BButton>
+              </div>
+              <span :id="'agent-manual-hint-' + grant.id" class="agent-method-hint">{{
+                t('agentIntegration.manual.fallback')
+              }}</span>
+            </div>
             <BButton
+              v-if="state !== 'revoked' && grant.manualConfigAvailable && !grant.automaticConfigAvailable"
+              :id="'agent-manual-' + grant.id"
+              class="agent-action"
+              :disabled="instructionBusy || loading"
+              @click="openManual(grant.id)"
+            >
+              {{ t('agentIntegration.manual.viewConfig') }}
+              <SvgIcon :src="icon.arrow_right" :size="14" aria-hidden="true" />
+            </BButton>
+            <BButton
+              v-if="state === 'revoked'"
+              type="text"
+              class="agent-action"
+              :disabled="instructionBusy || loading"
+              @click="prepareReauthorization(grant)"
+            >
+              {{ t('agentIntegration.reauthorize') }}
+            </BButton>
+            <BButton
+              v-else
               type="text"
               class="agent-action agent-revoke"
               :loading="revoking === grant.id"
-              :disabled="!!revoking"
-              @click="askToRevoke(grant.id)"
+              :disabled="!!revoking || clearing"
+              @click="askToRevoke(grant.id, state === 'pending')"
             >
-              {{ t('agentIntegration.revoke') }}
+              {{ t(state === 'pending' ? 'agentIntegration.cancelAuthorization' : 'agentIntegration.revoke') }}
             </BButton>
           </div>
         </li>
       </ul>
       <div v-if="page > 1 || hasMore" class="agent-pagination">
-        <BButton size="small" :disabled="page === 1 || loading" @click="loadGrants(page - 1)">{{
+        <BButton size="small" :disabled="page === 1 || loading || clearing" @click="loadGrants(page - 1)">{{
           t('agentIntegration.previous')
         }}</BButton>
-        <BButton size="small" :disabled="!hasMore || loading" @click="loadGrants(page + 1)">{{
+        <BButton size="small" :disabled="!hasMore || loading || clearing" @click="loadGrants(page + 1)">{{
           t('agentIntegration.next')
         }}</BButton>
       </div>
     </BCard>
+    <SettingsAgentManual
+      v-if="manualOpen"
+      :grant-id="manualGrantId"
+      :load-grant="loadManualGrant"
+      @close="closeManual"
+    />
     <BModal
       :visible="!!editingGrantId"
       :title="t('agentIntegration.editName')"
+      width="var(--ui-layout-480, 480px)"
       :close-disabled="savingName"
       initial-focus="#agent-grant-edit-name"
       @close="closeRename"
@@ -237,11 +259,13 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
+  import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import {
+    clearInactiveAgentGrants,
     createAgentGrant,
-    getPendingAgentInstruction,
+    getManualAgentGrant,
+    getAgentInstruction,
     listAgentGrants,
     renameAgentGrant,
     revokeAgentGrant,
@@ -264,13 +288,9 @@
   import icon from '@/config/icon';
   import { useUserStore } from '@/store';
   import { copyTextToClipboard } from '@/utils/clipboard';
-  import {
-    clearPendingAgentInstruction,
-    restorePendingAgentInstruction,
-    savePendingAgentInstruction,
-    type PendingAgentInstruction,
-  } from '@/utils/pendingAgentInstruction';
-  import { agentGrantState, customAgentDeadlineInput, customAgentExpiry } from './agentSettings';
+  import { findVerticalScrollContainer, scrollNearestIntoContainer } from '@/utils/scrolling';
+  import SettingsAgentManual from './SettingsAgentManual.vue';
+  import { agentGrantState, customAgentExpiry } from './agentSettings';
 
   const props = defineProps<{ grantsScope: AgentGroup[]; actions: AgentAction[]; catalogLoading: boolean }>();
   defineEmits<{ reloadCatalog: [] }>();
@@ -286,33 +306,28 @@
   const nameSaveFailed = ref(false);
   const now = ref(Date.now());
   const grants = ref<AgentGrant[]>([]);
-  const pendingGrant = ref<AgentGrant | null>(null);
   const page = ref(1);
   const hasMore = ref(false);
+  const hasInactive = ref(false);
+  const clearing = ref(false);
+  const clearedCount = ref(0);
   const loading = ref(true);
   const loadFailed = ref(false);
   const generating = ref(false);
-  const copying = ref(false);
-  const manualCopyButton = ref<InstanceType<typeof BButton>>();
+  const copying = ref('');
+  const manualOpen = ref(false);
+  const manualGrantId = ref('');
+  const issuingManual = ref(false);
   const revoking = ref('');
-  const instruction = ref<PendingAgentInstruction>();
-  const instructionFeedback = ref<
-    | 'copiedInstruction'
-    | 'clipboardFailed'
-    | 'expiryUpdated'
-    | 'generateFailed'
-    | 'updateExpiryFailed'
-    | 'instructionCancelled'
-    | 'cancelFailed'
-  >();
-  const historyFeedback = ref<'revoked' | 'revokeFailed'>();
+  const generateFailed = ref(false);
+  const historyFeedback = ref<'authorizationCancelled' | 'cancelFailed' | 'revoked' | 'revokeFailed' | 'inactiveCleared' | 'clearInactiveFailed'>();
   let timer: ReturnType<typeof setInterval>;
   let loadSequence = 0;
   let dismissCopyMessage: (() => void) | undefined;
   let active = false;
   let disposed = false;
 
-  const stateTones = { pending: 'pending', connected: 'success', revoked: 'danger', expired: 'neutral' } as const;
+  const stateTones = { pending: 'pending', issued: 'pending', connected: 'success', revoked: 'danger', expired: 'neutral' } as const;
   const actionsLabel = computed(() =>
     new Intl.ListFormat(locale.value, { style: 'short' }).format(
       props.actions.map((action) => t('agentIntegration.actions.' + action)),
@@ -332,76 +347,15 @@
     const expiresAt = customAgentExpiry(customDeadline.value, now.value);
     return expiresAt ? { expiresAt } : null;
   });
-  const expirySelection = computed(() => {
-    const value = expiry.value;
-    if (!value) return null;
-    return 'expiresAt' in value ? value.expiresAt ?? 'permanent' : value.durationMinutes;
-  });
-  const pending = computed(() => {
-    const draft = pendingGrant.value;
-    return draft && agentGrantState(draft, now.value) === 'pending' ? draft : null;
-  });
-  const issuedInstruction = computed(() => {
-    const draft = instruction.value;
-    return draft && draft.id === pending.value?.id ? draft : undefined;
-  });
-  const currentInstruction = computed(() => {
-    const draft = issuedInstruction.value;
-    return draft && draft.selection === expirySelection.value ? draft : undefined;
-  });
-  const instructionBusy = computed(() => generating.value || copying.value || !!revoking.value);
-  const displayedGrants = computed(() =>
-    grants.value.map((grant) => ({ grant, state: agentGrantState(grant, now.value) })),
-  );
+  const instructionBusy = computed(() => generating.value || !!copying.value || issuingManual.value || !!revoking.value);
+  const displayedGrants = computed(() => grants.value.map((grant) => ({ grant, state: agentGrantState(grant, now.value) })));
+  const instructionLanguage = () => locale.value.startsWith('en') ? 'en' : 'zh';
   const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }));
   const formatDate = (value: string) => dateFormat.value.format(new Date(value));
 
   function clearCopyMessage() {
     dismissCopyMessage?.();
     dismissCopyMessage = undefined;
-  }
-
-  function syncPending(next: AgentGrant | null) {
-    pendingGrant.value = next;
-    if (instruction.value && instruction.value.id !== next?.id) {
-      instruction.value = undefined;
-      clearPendingAgentInstruction();
-      clearCopyMessage();
-      if (['copiedInstruction', 'clipboardFailed', 'expiryUpdated'].includes(instructionFeedback.value ?? '')) {
-        instructionFeedback.value = undefined;
-      }
-    }
-  }
-
-  async function restoreInstruction(sequence: number) {
-    const restored = restorePendingAgentInstruction(ownerId, pending.value, now.value);
-    if (!restored) return;
-    let text: string;
-    try {
-      const result = await getPendingAgentInstruction(restored.id, restored.code, locale.value.startsWith('en') ? 'en' : 'zh');
-      text = result.instruction;
-    } catch {
-      return;
-    }
-    now.value = Date.now();
-    const grant = pending.value;
-    if (sequence !== loadSequence || user.id !== ownerId || instruction.value || grant?.id !== restored.id) return;
-    if (restored.selection === 'permanent') {
-      duration.value = restored.selection;
-    } else if (typeof restored.selection === 'number') {
-      const preset = String(restored.selection);
-      if (!durationOptions.value.some((option) => option.value === preset)) {
-        clearPendingAgentInstruction();
-        return;
-      }
-      duration.value = preset;
-    } else {
-      duration.value = 'custom';
-      customDeadline.value = customAgentDeadlineInput(restored.selection);
-    }
-    const issued = { id: restored.id, selection: restored.selection, text };
-    instruction.value = issued;
-    savePendingAgentInstruction(ownerId, grant.codeExpiresAt, issued);
   }
 
   async function loadGrants(target = page.value, quiet = false) {
@@ -412,12 +366,17 @@
       const result = await listAgentGrants(target);
       if (sequence !== loadSequence || user.id !== ownerId) return;
       now.value = Date.now();
-      syncPending(result.pending ?? null);
       grants.value = result.items;
+      const manualRecord = manualOpen.value && result.items.find((grant) => grant.id === manualGrantId.value);
+      if (manualRecord && ['expired', 'revoked'].includes(manualRecord.state)) manualOpen.value = false;
+      if (target > 1 && !result.items.length) {
+        await loadGrants(1, quiet);
+        return;
+      }
       hasMore.value = result.hasMore;
+      hasInactive.value = result.hasInactive;
       page.value = target;
       loadFailed.value = false;
-      if (!instruction.value) await restoreInstruction(sequence);
     } catch {
       if (sequence === loadSequence && !quiet) loadFailed.value = true;
     } finally {
@@ -425,80 +384,66 @@
     }
   }
 
-  async function copyInstruction() {
-    now.value = Date.now();
-    const draft = currentInstruction.value;
-    if (!draft || copying.value || user.id !== ownerId) return;
-    copying.value = true;
+  async function copyInstruction(grant: AgentGrant) {
+    if (instructionBusy.value || user.id !== ownerId) return;
+    copying.value = grant.id;
+    clearCopyMessage();
     try {
-      const copied = await copyTextToClipboard(draft.text).catch(() => false);
-      if (active && currentInstruction.value === draft) {
-        instructionFeedback.value = copied ? 'copiedInstruction' : 'clipboardFailed';
-        clearCopyMessage();
-        dismissCopyMessage = copied
-          ? message.success(t('agentIntegration.copied'))
-          : message.warning(t('agentIntegration.clipboardFailed'));
+      const { instruction } = await getAgentInstruction(grant.id, instructionLanguage());
+      if (!active || user.id !== ownerId) return;
+      const copied = await copyTextToClipboard(instruction).catch(() => false);
+      if (!active || user.id !== ownerId) return;
+      dismissCopyMessage = copied
+        ? message.success(t('agentIntegration.copiedInstruction'))
+        : message.warning(t('agentIntegration.clipboardFailed'));
+    } catch {
+      if (active && user.id === ownerId) {
+        dismissCopyMessage = message.warning(t('agentIntegration.instructionUnavailable'));
+        void loadGrants();
       }
     } finally {
-      copying.value = false;
+      copying.value = '';
     }
   }
 
-  async function generateAndCopy(event: MouseEvent) {
+  async function addAuthorization() {
     now.value = Date.now();
-    if (currentInstruction.value) return;
-    await refreshInstruction(true);
-    if (event.detail === 0 && active && document.activeElement === document.body) {
-      manualCopyButton.value?.$el.focus();
-    }
-  }
-
-  async function refreshInstruction(copyAfterIssue: boolean) {
     const requestedExpiry = expiry.value;
-    const selection = expirySelection.value;
-    const replacePendingId = issuedInstruction.value?.id;
-    if (
-      user.id !== ownerId ||
-      !requestedExpiry ||
-      selection === null ||
-      instructionBusy.value ||
-      (!copyAfterIssue && !replacePendingId)
-    )
-      return;
+    if (!requestedExpiry || user.id !== ownerId || instructionBusy.value || loading.value) return;
     generating.value = true;
-    instructionFeedback.value = undefined;
+    generateFailed.value = false;
     try {
-      const result = await createAgentGrant(
-        requestedExpiry,
-        locale.value.startsWith('en') ? 'en' : 'zh',
-        replacePendingId,
-        replacePendingId ? undefined : pending.value?.displayName ?? (draftName.value.trim() || null),
-      );
+      const { record } = await createAgentGrant({ ...requestedExpiry, displayName: draftName.value.trim() || null });
       if (disposed || user.id !== ownerId) return;
-      syncPending(result.record);
       draftName.value = '';
-      const issued = { id: result.record.id, selection, text: result.instruction };
-      instruction.value = issued;
-      savePendingAgentInstruction(ownerId, result.record.codeExpiresAt, issued);
-      void loadGrants(1);
-      if (!copyAfterIssue) instructionFeedback.value = 'expiryUpdated';
-      else if (active) await copyInstruction();
+      await loadGrants(1);
+      if (!active || document.activeElement !== document.body) return;
+      await nextTick();
+      document.getElementById('agent-copy-' + record.id)?.focus();
     } catch {
-      if (disposed) return;
-      if (replacePendingId) void loadGrants();
-      instructionFeedback.value = copyAfterIssue ? 'generateFailed' : 'updateExpiryFailed';
+      if (!disposed && user.id === ownerId) generateFailed.value = true;
     } finally {
       generating.value = false;
     }
   }
 
-  watch(expirySelection, (selection) => {
-    const draft = issuedInstruction.value;
-    if (!active || !draft || draft.selection === selection) return;
-    clearCopyMessage();
-    instructionFeedback.value = undefined;
-    if (selection !== null) void refreshInstruction(false);
-  });
+  async function prepareReauthorization(grant: AgentGrant) {
+    draftName.value = grant.displayName ?? '';
+    customDeadline.value = '';
+    generateFailed.value = false;
+    const originalMinutes = (Date.parse(grant.expiresAt ?? '') - Date.parse(grant.createdAt)) / 60_000;
+    duration.value = grant.expiresAt === null
+      ? 'permanent'
+      : durationOptions.value.some(({ value }) => value === String(originalMinutes)) ? String(originalMinutes) : 'custom';
+    await nextTick();
+    const field = document.getElementById('agent-grant-new-name');
+    if (field) {
+      const container = findVerticalScrollContainer(field);
+      if (container) scrollNearestIntoContainer(container, field);
+      field.focus({ preventScroll: true });
+      message.info(t('agentIntegration.reauthorizeHint'));
+    }
+  }
 
   function openRename(grant: AgentGrant) {
     editedName.value = grant.displayName ?? '';
@@ -518,8 +463,6 @@
     try {
       const { displayName } = await renameAgentGrant(id, editedName.value.trim() || null);
       if (disposed || user.id !== ownerId) return;
-      const draft = pendingGrant.value;
-      if (draft?.id === id) pendingGrant.value = { ...draft, displayName };
       grants.value = grants.value.map((grant) => (grant.id === id ? { ...grant, displayName } : grant));
       editingGrantId.value = '';
       void loadGrants();
@@ -530,43 +473,94 @@
     }
   }
 
-  function askToRevoke(id: string, isInstruction = false) {
+  function askToRevoke(id: string, isPending: boolean) {
     Alert.alert({
-      title: t(isInstruction ? 'agentIntegration.cancelTitle' : 'agentIntegration.revokeTitle'),
-      content: t(isInstruction ? 'agentIntegration.cancelDescription' : 'agentIntegration.revokeDescription'),
-      okText: t(isInstruction ? 'agentIntegration.cancelInstruction' : 'agentIntegration.revoke'),
+      title: t(isPending ? 'agentIntegration.cancelTitle' : 'agentIntegration.revokeTitle'),
+      content: t(isPending ? 'agentIntegration.cancelDescription' : 'agentIntegration.revokeDescription'),
+      okText: t(isPending ? 'agentIntegration.cancelAuthorization' : 'agentIntegration.revoke'),
       okType: 'danger',
       onOk: () => {
-        if (active) void revoke(id, isInstruction);
+        if (active) void revoke(id, isPending);
       },
     });
   }
 
-  async function revoke(id: string, isInstruction: boolean) {
-    if (revoking.value || user.id !== ownerId) return;
+  async function revoke(id: string, isPending: boolean) {
+    if (instructionBusy.value || clearing.value || user.id !== ownerId) return;
     revoking.value = id;
     try {
       await revokeAgentGrant(id);
       if (disposed || user.id !== ownerId) return;
-      if (pendingGrant.value?.id === id) syncPending(null);
+      clearCopyMessage();
       grants.value = grants.value.map((grant) => (grant.id === id ? { ...grant, state: 'revoked' } : grant));
-      if (isInstruction) instructionFeedback.value = 'instructionCancelled';
-      else historyFeedback.value = 'revoked';
+      hasInactive.value = true;
+      historyFeedback.value = isPending ? 'authorizationCancelled' : 'revoked';
       await loadGrants();
     } catch {
-      if (isInstruction) instructionFeedback.value = 'cancelFailed';
-      else historyFeedback.value = 'revokeFailed';
+      historyFeedback.value = isPending ? 'cancelFailed' : 'revokeFailed';
     } finally {
       revoking.value = '';
+    }
+  }
+
+  function askToClearInactive() {
+    Alert.alert({
+      title: t('agentIntegration.clearInactiveTitle'),
+      content: t('agentIntegration.clearInactiveDescription'),
+      okText: t('agentIntegration.clearInactive'),
+      okType: 'danger',
+      onOk: () => {
+        if (active) void clearInactive();
+      },
+    });
+  }
+
+  async function clearInactive() {
+    if (clearing.value || revoking.value || user.id !== ownerId) return;
+    clearing.value = true;
+    historyFeedback.value = undefined;
+    try {
+      const { count } = await clearInactiveAgentGrants();
+      if (disposed || user.id !== ownerId) return;
+      clearedCount.value = count;
+      historyFeedback.value = 'inactiveCleared';
+      await loadGrants(1);
+    } catch {
+      if (!disposed && user.id === ownerId) historyFeedback.value = 'clearInactiveFailed';
+    } finally {
+      clearing.value = false;
     }
   }
 
   function refreshOnFocus() {
     if (user.id !== ownerId) return;
     now.value = Date.now();
-    if (pendingGrant.value && !pending.value) syncPending(null);
-    if (document.visibilityState === 'visible' && !generating.value && !revoking.value && !savingName.value) {
+    if (document.visibilityState === 'visible' && !instructionBusy.value && !savingName.value && !clearing.value) {
       void loadGrants(page.value, true);
+    }
+  }
+
+  function openManual(id: string) {
+    manualGrantId.value = id;
+    manualOpen.value = true;
+  }
+
+  async function closeManual() {
+    manualOpen.value = false;
+    await nextTick();
+    document.getElementById('agent-manual-' + manualGrantId.value)?.focus();
+  }
+
+  async function loadManualGrant(id: string) {
+    if (instructionBusy.value || user.id !== ownerId) throw new Error('AGENT_REQUEST_FAILED');
+    issuingManual.value = true;
+    try {
+      const grant = await getManualAgentGrant(id);
+      if (disposed || user.id !== ownerId) throw new Error('AGENT_REQUEST_FAILED');
+      return grant;
+    } finally {
+      issuingManual.value = false;
+      if (!disposed && user.id === ownerId) void loadGrants();
     }
   }
 
@@ -577,13 +571,14 @@
     window.addEventListener('focus', refreshOnFocus);
     timer = setInterval(() => {
       now.value = Date.now();
-      if (pendingGrant.value || displayedGrants.value.some(({ state }) => state === 'connected')) {
+      if (grants.value.some(({ state }) => state === 'pending' || state === 'issued' || state === 'connected')) {
         refreshOnFocus();
       }
     }, 30_000);
   });
   onDeactivated(() => {
     active = false;
+    manualOpen.value = false;
     clearCopyMessage();
     clearInterval(timer);
     window.removeEventListener('focus', refreshOnFocus);
@@ -591,11 +586,26 @@
   onBeforeUnmount(() => {
     disposed = true;
     loadSequence += 1;
-    instruction.value = undefined;
   });
 </script>
 
 <style scoped lang="less">
+  .agent-history-heading {
+    flex-wrap: wrap;
+  }
+
+  .agent-history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ui-space-4, 4px);
+    margin-inline-start: auto;
+  }
+
+  :global(html.light-note-mobile-rendering .agent-history-actions > .agent-action) {
+    min-height: var(--ui-control-44, 44px);
+  }
+
   .agent-name-form {
     display: grid;
     gap: var(--ui-space-8, 8px);

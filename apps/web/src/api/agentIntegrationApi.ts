@@ -3,19 +3,31 @@ import { apiBaseGet, apiBasePost, type ApiResponse } from '@/http/request';
 const base = '/api/agent/v1';
 const quiet = { silent: true } as const;
 
-export type AgentGrantState = 'pending' | 'connected' | 'expired' | 'revoked';
+export type AgentGrantState = 'pending' | 'issued' | 'connected' | 'expired' | 'revoked';
 export type AgentGrant = {
   id: string;
   displayName?: string | null;
   createdAt: string;
   connectedAt: string | null;
   expiresAt: string | null;
-  codeExpiresAt: string;
+  legacySetupExpiresAt: string | null;
+  automaticConfigAvailable: boolean;
+  manualConfigAvailable?: boolean;
   lastUsedAt: string | null;
   state: AgentGrantState;
 };
-export type AgentGrantPage = { pending: AgentGrant | null; items: AgentGrant[]; hasMore: boolean };
+export type AgentGrantPage = {
+  items: AgentGrant[];
+  hasMore: boolean;
+  hasInactive: boolean;
+};
 export type AgentExpiry = { durationMinutes: number } | { expiresAt: string | null };
+export type ManualAgentGrant = {
+  id: string;
+  accessToken: string;
+  expiresAt: string | null;
+  replacedLegacy?: boolean;
+};
 export type AgentGroup = 'connection' | 'todo' | 'note' | 'cloud' | 'bookmark' | 'trash' | 'search' | 'tag' | 'workspace' | 'account' | 'workshop';
 export type AgentAction = 'read' | 'create' | 'update' | 'delete' | 'restore';
 export type AgentTool = {
@@ -62,24 +74,36 @@ export async function listAgentGrants(page: number) {
   return data<AgentGrantPage>(await apiBaseGet(base + '/grants', { page }, quiet));
 }
 
-export async function createAgentGrant(
-  expiry: AgentExpiry, language: 'zh' | 'en', replacePendingId?: string, displayName?: string | null,
-) {
-  return data<{ record: AgentGrant; instruction: string }>(
-    await apiBasePost(base + '/grants', { ...expiry, language, replacePendingId, displayName }, quiet),
+export async function createAgentGrant(input: AgentExpiry & { displayName?: string | null }) {
+  return data<{ record: AgentGrant }>(await apiBasePost(base + '/grants', input, quiet));
+}
+
+export async function getAgentInstruction(id: string, language: 'zh' | 'en') {
+  return data<{ instruction: string }>(
+    await apiBasePost(base + '/grants/' + encodeURIComponent(id) + '/instruction', { language }, quiet),
   );
 }
 
-export async function getPendingAgentInstruction(id: string, code: string, language: 'zh' | 'en') {
-  return data<{ instruction: string }>(
-    await apiBasePost(base + '/grants/' + encodeURIComponent(id) + '/instruction', { code, language }, quiet),
-  );
+export async function getAgentMcpUrl(signal: AbortSignal) {
+  const response = await fetch(base + '/guide', { signal });
+  if (!response.ok) throw new Error('AGENT_GUIDE_UNAVAILABLE');
+  const { mcp } = await response.json();
+  if (typeof mcp?.url !== 'string') throw new Error('AGENT_GUIDE_UNAVAILABLE');
+  return mcp.url as string;
+}
+
+export async function getManualAgentGrant(id: string) {
+  return data<ManualAgentGrant>(await apiBasePost(base + '/grants/manual', { id, replaceLegacy: true }, quiet));
 }
 
 export async function revokeAgentGrant(id: string) {
   return data<{ revoked: boolean }>(
     await apiBasePost(base + '/grants/' + encodeURIComponent(id) + '/revoke', {}, quiet),
   );
+}
+
+export async function clearInactiveAgentGrants() {
+  return data<{ count: number }>(await apiBasePost(base + '/grants/clear-inactive', {}, quiet));
 }
 
 export async function renameAgentGrant(id: string, displayName: string | null) {

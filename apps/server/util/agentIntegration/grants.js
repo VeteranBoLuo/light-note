@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
@@ -12,7 +12,9 @@ const PAGE_SIZE = 20;
 const CODE_PATTERN = /^lnac_[A-Za-z0-9_-]{43}$/u;
 const TOKEN_PATTERN = /^lnat_[A-Za-z0-9_-]{43}$/u;
 const ACTIVE_ACCOUNT_SQL = "u.role NOT IN ('visitor', 'deleted') AND u.del_flag = '0'";
-const GRANT_COLUMNS = 'id, display_name, created_at, expires_at, redeemed_at, revoked_at, last_used_at';
+const GRANT_COLUMNS = 'id, display_name, created_at, expires_at, redeemed_at, revoked_at, last_used_at, code_hash, token_hash';
+const visibleGrants = `(code_hash IS NULL OR redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR ${redeemableDeadline} > ?)`;
+const inactiveHistory = '(revoked_at IS NOT NULL OR ((code_hash IS NULL OR redeemed_at IS NOT NULL) AND expires_at <= ?))';
 
 export class AgentAccessError extends Error {
   constructor(code, status, message) {
@@ -22,7 +24,7 @@ export class AgentAccessError extends Error {
   }
 }
 
-const invalidGrant = () => new AgentAccessError('AGENT_AUTH_INVALID', 401, '授权已失效，请在轻笺重新生成接入指令。');
+const invalidGrant = () => new AgentAccessError('AGENT_AUTH_INVALID', 401, '授权已失效，请在轻笺查看授权记录。');
 const changedInstruction = () => new AgentAccessError('AGENT_INSTRUCTION_CHANGED', 409, '原接入指令的状态已变化，请刷新后重试。');
 
 function digest(value) {
@@ -68,25 +70,51 @@ function codeDeadline(row) {
   return row.expires_at ?? Number(row.created_at) + PERMANENT_CODE_LIFETIME_MS;
 }
 
+function deriveAccessToken(id, codeHash) {
+  const key = [process.env.AI_QUOTA_HASH_SECRET, process.env.SESSION_SECRET]
+    .map((value) => value?.trim())
+    .find((value) => value?.length >= 32);
+  if (!key) return null;
+  const purpose = codeHash ? 'light-note:agent:pending-manual:v1\0' : 'light-note:agent:access-token:v1\0';
+  const token = createHmac('sha256', key).update(purpose).update(id).update(codeHash ?? '').digest('base64url');
+  return 'lnat_' + token;
+}
+
+function grantAccessToken(id, codeHash) {
+  const token = deriveAccessToken(id, codeHash);
+  if (!token) throw new AgentAccessError('AGENT_MANUAL_UNAVAILABLE', 503, '接入配置暂时不可用，请稍后重试。');
+  return token;
+}
+
+function grantDeadline(row) {
+  return row.code_hash && row.redeemed_at == null ? codeDeadline(row) : row.expires_at;
+}
+
 function formatGrant(row, now) {
-  const deadline = row.redeemed_at == null ? codeDeadline(row) : row.expires_at;
+  const deadline = grantDeadline(row);
   let state = 'pending';
   if (row.revoked_at != null) state = 'revoked';
   else if (deadline != null && Number(deadline) <= now) state = 'expired';
-  else if (row.redeemed_at != null) state = 'connected';
+  else if (row.redeemed_at != null) state = row.last_used_at == null ? 'issued' : 'connected';
+  const active = state !== 'expired' && state !== 'revoked';
+  const legacyPending = row.code_hash && state === 'pending';
+  const token = active && deriveAccessToken(row.id, row.code_hash);
+  const canReuse = !!token && (row.token_hash ? row.token_hash.equals(digest(token)) : !!legacyPending);
   return {
     id: row.id,
     displayName: row.display_name ?? null,
     createdAt: iso(row.created_at),
     connectedAt: iso(row.redeemed_at),
     expiresAt: iso(row.expires_at),
-    codeExpiresAt: iso(codeDeadline(row)),
+    legacySetupExpiresAt: legacyPending ? iso(codeDeadline(row)) : null,
+    automaticConfigAvailable: canReuse,
+    manualConfigAvailable: canReuse || (!!legacyPending && !!token),
     lastUsedAt: iso(row.last_used_at),
     state,
   };
 }
 
-// 生成和兑换都先锁账号，再读写指令。同账号的替换与兑换各自完整生效。
+// 先锁账号并校验状态，再签发或兑换记录，避免与账号注销交错。
 async function withAgentOwner(db, userId, work) {
   const connection = await db.getConnection();
   try {
@@ -108,73 +136,79 @@ async function withAgentOwner(db, userId, work) {
   }
 }
 
+async function insertGrant(connection, userId, input, toolNames, now) {
+  const row = {
+    // 留存签发快照以兼容旧版本回滚。新版调用权限以当前 MCP 目录为准。
+    ...insertData({ userId, tools: JSON.stringify(toolNames), createdAt: now, expiresAt: resolveAgentExpiry(input, now) }),
+    display_name: normalizeGrantDisplayName(input.displayName),
+    code_hash: null,
+  };
+  const accessToken = grantAccessToken(row.id, null);
+  row.token_hash = digest(accessToken);
+  await connection.query('INSERT INTO agent_access_grants SET ?', [row]);
+  return { record: formatGrant(row, now), accessToken };
+}
+
 export async function issueAgentGrant(userId, input, toolNames, db = pool) {
   return withAgentOwner(db, userId, async (connection) => {
-    const now = Date.now();
-    const expiresAt = resolveAgentExpiry(input, now);
-    let displayName = normalizeGrantDisplayName(input?.displayName);
-    if (input?.replacePendingId) {
-      const [[pending]] = await connection.query(
-        `SELECT id, display_name FROM agent_access_grants
-          WHERE id = ? AND user_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ${redeemableDeadline} > ?
-          FOR UPDATE`,
-        [input.replacePendingId, userId, now],
-      );
-      if (!pending) {
-        throw changedInstruction();
-      }
-      if (input.displayName === undefined) displayName = pending.display_name;
+    const { record } = await insertGrant(connection, userId, input, toolNames, Date.now());
+    return record;
+  });
+}
+
+export async function issueManualAgentGrant(userId, input, toolNames, db = pool) {
+  return withAgentOwner(db, userId, async (connection) => {
+    if (!('id' in input)) {
+      const { record, accessToken } = await insertGrant(connection, userId, input, toolNames, Date.now());
+      return { id: record.id, accessToken, expiresAt: record.expiresAt, record };
     }
-    const code = `lnac_${randomBytes(32).toString('base64url')}`;
-    const row = {
-      // 留存签发快照以兼容旧版本回滚。新版调用权限以当前 MCP 目录为准。
-      ...insertData({ userId, tools: JSON.stringify(toolNames), createdAt: now, expiresAt }),
-      code_hash: digest(code),
-      display_name: displayName,
-    };
-    await connection.query(
-      `UPDATE agent_access_grants SET revoked_at = ?
-        WHERE user_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ${redeemableDeadline} > ?`,
-      [now, userId, now],
+    const [[grant]] = await connection.query(
+      `SELECT ${GRANT_COLUMNS} FROM agent_access_grants WHERE id = ? AND user_id = ? FOR UPDATE`,
+      [input.id, userId],
     );
-    await connection.query('INSERT INTO agent_access_grants SET ?', [row]);
-    return { ...formatGrant(row, now), code };
+    const deadline = grant && grantDeadline(grant);
+    if (!grant || grant.revoked_at != null || (deadline != null && Number(deadline) <= Date.now()) ||
+        (input.code !== undefined && (!CODE_PATTERN.test(input.code) || !grant.code_hash?.equals(digest(input.code))))) {
+      throw changedInstruction();
+    }
+    const accessToken = grantAccessToken(grant.id, grant.code_hash);
+    const tokenHash = digest(accessToken);
+    const replacedLegacy = grant.token_hash != null && !grant.token_hash.equals(tokenHash);
+    if (!grant.token_hash || replacedLegacy) {
+      if (!grant.code_hash || grant.redeemed_at != null) throw changedInstruction();
+      if (replacedLegacy && !input.replaceLegacy) {
+        throw new AgentAccessError('AGENT_MANUAL_REFRESH_REQUIRED', 409, '请打开手动配置以更新这条授权的旧版令牌。');
+      }
+      await connection.query('UPDATE agent_access_grants SET token_hash = ? WHERE id = ?', [tokenHash, grant.id]);
+    }
+    return { id: grant.id, accessToken, expiresAt: iso(grant.expires_at), replacedLegacy };
   });
 }
 
 export async function listAgentGrants(userId, page, db = pool) {
   const now = Date.now();
-  const [rows] = await db.query(
-    `(SELECT ${GRANT_COLUMNS} FROM agent_access_grants
-        WHERE user_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ${redeemableDeadline} > ?
-        ORDER BY created_at DESC, id DESC LIMIT 1)
-      UNION ALL
-      (SELECT ${GRANT_COLUMNS} FROM agent_access_grants
-        WHERE user_id = ? AND redeemed_at IS NOT NULL
-        ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?)
-      ORDER BY created_at DESC, id DESC`,
-    [userId, now, userId, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
-  );
-  const pending = rows.find((row) => row.redeemed_at == null);
-  const history = rows.filter((row) => row.redeemed_at != null);
+  const [[rows], [inactive]] = await Promise.all([
+    db.query(
+      `SELECT ${GRANT_COLUMNS} FROM agent_access_grants
+        WHERE user_id = ? AND ${visibleGrants}
+        ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      [userId, now, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
+    ),
+    db.query(`SELECT 1 FROM agent_access_grants WHERE user_id = ? AND ${inactiveHistory} LIMIT 1`, [userId, now]),
+  ]);
   return {
-    pending: pending ? formatGrant(pending, now) : null,
-    items: history.slice(0, PAGE_SIZE).map((row) => formatGrant(row, now)),
-    hasMore: history.length > PAGE_SIZE,
+    items: rows.slice(0, PAGE_SIZE).map((row) => formatGrant(row, now)),
+    hasMore: rows.length > PAGE_SIZE,
+    hasInactive: inactive.length > 0,
   };
 }
 
-export async function getPendingAgentGrant(userId, id, code, db = pool) {
-  if (typeof code !== 'string' || !CODE_PATTERN.test(code)) throw changedInstruction();
-  const now = Date.now();
-  const [[row]] = await db.query(
-    `SELECT ${GRANT_COLUMNS} FROM agent_access_grants
-      WHERE id = ? AND user_id = ? AND code_hash = ? AND redeemed_at IS NULL AND revoked_at IS NULL
-        AND ${redeemableDeadline} > ?`,
-    [id, userId, digest(code), now],
+export async function clearInactiveAgentGrants(userId, db = pool) {
+  const [result] = await db.query(
+    `DELETE FROM agent_access_grants WHERE user_id = ? AND ${inactiveHistory}`,
+    [userId, Date.now()],
   );
-  if (!row) throw changedInstruction();
-  return formatGrant(row, now);
+  return result.affectedRows;
 }
 
 export async function revokeAgentGrant(userId, id, db = pool) {
@@ -209,9 +243,9 @@ export async function redeemAgentGrant(code, db = pool) {
     const now = Date.now();
     if (!grant || grant.revoked_at != null || Number(codeDeadline(grant)) <= now) throw invalidGrant();
     if (grant.redeemed_at != null) {
-      throw new AgentAccessError('AGENT_CODE_USED', 409, '授权码已使用。请复用本会话的授权，或在轻笺重新生成。');
+      throw new AgentAccessError('AGENT_CODE_USED', 409, '旧版接入码已使用。请在轻笺的授权记录中重新复制自动接入指令或打开手动配置。');
     }
-    const accessToken = `lnat_${randomBytes(32).toString('base64url')}`;
+    const accessToken = grantAccessToken(grant.id, codeHash);
     await connection.query('UPDATE agent_access_grants SET token_hash = ?, redeemed_at = ? WHERE id = ?', [
       digest(accessToken),
       now,
@@ -225,15 +259,28 @@ export async function requireAgentGrant(authorization, db = pool) {
   const token = /^Bearer (\S+)$/iu.exec(String(authorization || ''))?.[1];
   if (!token || !TOKEN_PATTERN.test(token)) throw invalidGrant();
   const now = Date.now();
-  const [rows] = await db.query(
-    `SELECT g.id, g.user_id, g.expires_at, u.alias, u.role
+  const tokenHash = digest(token);
+  const [[row]] = await db.query(
+    `SELECT g.id, g.user_id, g.expires_at, g.redeemed_at, u.alias, u.role
        FROM agent_access_grants g INNER JOIN user u ON u.id = g.user_id
-      WHERE g.token_hash = ? AND g.redeemed_at IS NOT NULL AND g.revoked_at IS NULL
-        AND (g.expires_at IS NULL OR g.expires_at > ?) AND ${ACTIVE_ACCOUNT_SQL}`,
-    [digest(token), now],
+      WHERE g.token_hash = ? AND g.revoked_at IS NULL
+        AND (g.expires_at IS NULL OR g.expires_at > ?)
+        AND (g.code_hash IS NULL OR g.redeemed_at IS NOT NULL OR COALESCE(g.expires_at, g.created_at + ${PERMANENT_CODE_LIFETIME_MS}) > ?)
+        AND ${ACTIVE_ACCOUNT_SQL}`,
+    [tokenHash, now, now],
   );
-  const row = rows[0];
   if (!row) throw invalidGrant();
+  if (row.redeemed_at == null) {
+    // 记录首次接入。对旧版授权，这也会关闭旧接入码的兑换入口。
+    const [claim] = await db.query(
+      `UPDATE agent_access_grants SET redeemed_at = COALESCE(redeemed_at, ?), last_used_at = COALESCE(last_used_at, ?)
+        WHERE id = ? AND token_hash = ? AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?)
+          AND (code_hash IS NULL OR redeemed_at IS NOT NULL OR ${redeemableDeadline} > ?)`,
+      [now, now, row.id, tokenHash, now, now],
+    );
+    if (!claim.affectedRows) throw invalidGrant();
+  }
   return {
     id: row.id,
     userId: row.user_id,

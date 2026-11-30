@@ -8,8 +8,9 @@ import { ensureRootRole } from '../util/rootRole.js';
 import { uploadOrigin } from '../util/uploadOrigin.js';
 import {
   AgentAccessError,
-  getPendingAgentGrant,
+  clearInactiveAgentGrants,
   issueAgentGrant,
+  issueManualAgentGrant,
   listAgentGrants,
   recordAgentUse,
   redeemAgentGrant,
@@ -42,12 +43,15 @@ const grantDisplayName = z.string().trim().max(60).nullable();
 const grantInput = z.strictObject({
   durationMinutes: z.number().int().optional(),
   expiresAt: z.string().nullable().optional(),
-  replacePendingId: grantId.optional(),
   displayName: grantDisplayName.optional(),
   language: grantLanguage,
 });
 const codeInput = z.strictObject({ code: z.string().max(60) });
-const instructionInput = codeInput.extend({ language: grantLanguage });
+const instructionInput = z.strictObject({ code: codeInput.shape.code.optional(), language: grantLanguage });
+const manualGrantInput = z.union([
+  z.strictObject({ id: grantId, code: codeInput.shape.code.optional(), replaceLegacy: z.boolean().optional() }),
+  grantInput,
+]);
 const protocolOperations = new Set([
   'initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call', 'subscriptions/listen',
 ]);
@@ -240,14 +244,25 @@ router.post(
   '/grants',
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
-    const { language, ...expiry } = validate(grantInput, req.body);
-    const grant = await issueAgentGrant(req.user.id, expiry, AGENT_TOOL_NAMES);
-    const { code, ...record } = grant;
-    res
-      .status(201)
-      .json(
-        resultData({ record, instruction: connectionInstruction(grant, language) }),
-      );
+    const record = await issueAgentGrant(req.user.id, validate(grantInput, req.body), AGENT_TOOL_NAMES);
+    res.status(201).json(resultData({ record }));
+  }),
+);
+router.post(
+  '/grants/manual',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const input = validate(manualGrantInput, req.body);
+    const grant = await issueManualAgentGrant(req.user.id, input, AGENT_TOOL_NAMES);
+    res.status(201).json(resultData(grant));
+  }),
+);
+router.post(
+  '/grants/clear-inactive',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const count = await clearInactiveAgentGrants(req.user.id);
+    res.json(resultData({ count }));
   }),
 );
 router.post(
@@ -255,8 +270,9 @@ router.post(
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
     const { code, language } = validate(instructionInput, req.body);
-    const grant = await getPendingAgentGrant(req.user.id, validate(grantId, req.params.id), code);
-    res.json(resultData({ instruction: connectionInstruction({ ...grant, code }, language) }));
+    const id = validate(grantId, req.params.id);
+    const grant = await issueManualAgentGrant(req.user.id, { id, code }, AGENT_TOOL_NAMES);
+    res.json(resultData({ instruction: connectionInstruction(grant, language) }));
   }),
 );
 router.post(

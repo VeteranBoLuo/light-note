@@ -4584,6 +4584,8 @@ FROM (
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name=expected.col);
 SELECT 'agent_access_grant_expiry' AS check_name, 'expires_at must accept NULL for permanent authorizations' AS detail FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name='expires_at' AND column_type LIKE 'bigint%unsigned' AND is_nullable='YES');
+SELECT 'agent_access_grant_legacy_code' AS check_name, 'code_hash must accept NULL for token-only authorizations' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name='code_hash' AND column_type='binary(32)' AND is_nullable='YES');
 SELECT 'agent_access_grant_display_name' AS check_name, 'missing nullable UTF-8 display name' AS detail FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_access_grants' AND column_name='display_name' AND data_type='varchar' AND character_maximum_length=60 AND character_set_name='utf8mb4' AND is_nullable='YES');
 SELECT 'agent_access_grant_index' AS check_name, expected.idx AS detail

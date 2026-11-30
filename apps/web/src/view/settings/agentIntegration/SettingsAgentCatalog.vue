@@ -1,56 +1,60 @@
 <template>
   <div class="agent-stack agent-tool-catalog">
-    <BCard as="section" class="agent-card">
-      <header class="agent-heading agent-between agent-filter-heading">
-        <div>
-          <h2>{{ t('agentIntegration.tabs.tools') }}</h2>
-          <p>{{ t('agentIntegration.catalogDescription') }}</p>
-        </div>
-        <BInput v-model:value="keyword" class="agent-search" :placeholder="t('agentIntegration.search')" clearable />
-      </header>
+    <div ref="categoryBar" class="agent-catalog-category-bar">
       <BTabs
         v-model:active-tab="group"
         class="agent-category-tabs"
         variant="line"
         :aria-label="t('agentIntegration.toolCategories')"
         :options="categoryTabs"
+        @change="returnToResults"
       />
-    </BCard>
+      <BInput
+        v-model:value="keyword"
+        class="agent-search"
+        :aria-label="t('agentIntegration.search')"
+        :placeholder="t('agentIntegration.search')"
+        clearable
+        @update:value="returnToResults"
+      />
+    </div>
 
-    <p v-if="!matches.length" class="agent-state" role="status">{{ t('agentIntegration.emptyTools') }}</p>
-    <div v-for="{ key, items } in matches" :key="key" class="agent-stack">
-      <h3 class="agent-group-heading">{{ t('agentIntegration.groups.' + key) }}</h3>
-      <div class="agent-tool-grid">
-        <BCard v-for="tool in items" :key="tool.name" as="article" class="agent-card agent-tool-card">
-          <div class="agent-between">
-            <h4>{{ tool.title }}</h4>
-            <BChip :tone="agentActionTones[tool.action]">{{ t('agentIntegration.actions.' + tool.action) }}</BChip>
-          </div>
-          <p>{{ tool.description }}</p>
-          <p class="agent-muted">{{
-            t('agentIntegration.toolScope', { resource: t('agentIntegration.groups.' + tool.group) })
-          }}</p>
-          <div class="agent-example">
-            <p>{{ tool.examplePrompt }}</p>
-            <BButton size="small" type="text" @click="copyExample(tool)">
-              {{
-                copyResult?.name === tool.name && copyResult.copied
-                  ? t('agentIntegration.copied')
-                  : t('agentIntegration.copyExample')
-              }}
-            </BButton>
-          </div>
-          <p v-if="copyResult?.name === tool.name && !copyResult.copied" class="agent-error" role="status">
-            {{ t('agentIntegration.copyFailed') }}
-          </p>
-        </BCard>
+    <div ref="results" class="agent-stack">
+      <p v-if="!matches.length" class="agent-state" role="status">{{ t('agentIntegration.emptyTools') }}</p>
+      <div v-for="{ key, items } in matches" :key="key" class="agent-stack">
+        <h3 class="agent-group-heading">{{ t('agentIntegration.groups.' + key) }}</h3>
+        <div class="agent-tool-grid">
+          <BCard v-for="tool in items" :key="tool.name" as="article" class="agent-card agent-tool-card">
+            <div class="agent-between">
+              <h4>{{ tool.title }}</h4>
+              <BChip :tone="agentActionTones[tool.action]">{{ t('agentIntegration.actions.' + tool.action) }}</BChip>
+            </div>
+            <p>{{ tool.description }}</p>
+            <p class="agent-muted">{{
+              t('agentIntegration.toolScope', { resource: t('agentIntegration.groups.' + tool.group) })
+            }}</p>
+            <div class="agent-example">
+              <p>{{ tool.examplePrompt }}</p>
+              <BButton size="small" type="text" @click="copyExample(tool)">
+                {{
+                  copyResult?.name === tool.name && copyResult.copied
+                    ? t('agentIntegration.copied')
+                    : t('agentIntegration.copyExample')
+                }}
+              </BButton>
+            </div>
+            <p v-if="copyResult?.name === tool.name && !copyResult.copied" class="agent-error" role="status">
+              {{ t('agentIntegration.copyFailed') }}
+            </p>
+          </BCard>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
+  import { computed, nextTick, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { AgentTool } from '@/api/agentIntegrationApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -59,11 +63,14 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import { copyTextToClipboard } from '@/utils/clipboard';
+  import { findVerticalScrollContainer, scrollIntoContainer } from '@/utils/scrolling';
   import { agentActionTones, agentResourceGroups } from './agentSettings';
 
   const props = defineProps<{ tools: AgentTool[] }>();
   const { t } = useI18n();
   const group = ref('all');
+  const categoryBar = ref<HTMLElement | null>(null);
+  const results = ref<HTMLElement | null>(null);
   const categoryTabs = computed(() => [
     { key: 'all', label: t('agentIntegration.all') },
     ...agentResourceGroups.map((key) => ({ key, label: t('agentIntegration.groups.' + key) })),
@@ -94,5 +101,18 @@
 
   async function copyExample(tool: AgentTool) {
     copyResult.value = { name: tool.name, copied: await copyTextToClipboard(tool.examplePrompt) };
+  }
+
+  async function returnToResults() {
+    const bar = categoryBar.value;
+    const target = results.value;
+    if (!bar || !target) return;
+    const barBottom = bar.getBoundingClientRect().bottom;
+    if (target.getBoundingClientRect().top >= barBottom) return;
+    const container = findVerticalScrollContainer(target);
+    if (!container) return;
+    const offset = barBottom - container.getBoundingClientRect().top;
+    await nextTick();
+    scrollIntoContainer(container, target, offset, 'auto');
   }
 </script>

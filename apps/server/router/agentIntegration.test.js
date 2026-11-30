@@ -8,6 +8,9 @@ const fixture = vi.hoisted(() => ({
   quotaTool: null,
   receiveHint: null,
   publish: vi.fn(),
+  clearInactive: vi.fn(async () => 2),
+  issueManual: vi.fn(async () => ({ accessToken: 'fixture', expiresAt: null })),
+  issueGrant: vi.fn(async () => ({ id: 'c7316f72-ec32-4c57-8c4e-25a4513c7a00', state: 'pending' })),
 }));
 
 vi.mock('../db/index.js', () => ({ default: {} }));
@@ -26,6 +29,9 @@ vi.mock('../util/agentIntegration/grants.js', async (importOriginal) => {
   const original = await importOriginal();
   return {
     ...original,
+    clearInactiveAgentGrants: fixture.clearInactive,
+    issueManualAgentGrant: fixture.issueManual,
+    issueAgentGrant: fixture.issueGrant,
     requireAgentGrant: async (authorization) => {
       const grant = fixture.grants.get(authorization);
       if (!grant || grant.revoked) throw new original.AgentAccessError('AGENT_AUTH_INVALID', 401, 'Invalid grant');
@@ -87,6 +93,70 @@ afterAll(async () => {
 });
 
 const modernVersion = '2026-07-28';
+
+it('仅网站账号可签发手动接入令牌，凭据响应不缓存', async () => {
+  const url = baseUrl + '/grants/manual';
+  const data = { expiresAt: null, displayName: '手动接入' };
+  const body = JSON.stringify(data);
+  const headers = { 'Content-Type': 'application/json' };
+  const anonymous = await fetch(url, { method: 'POST', headers, body });
+  expect(anonymous.status).toBe(403);
+  expect(fixture.issueManual).not.toHaveBeenCalled();
+  const response = await fetch(url, {
+    method: 'POST', headers: { ...headers, 'X-Fixture-Website-User': 'alice' }, body,
+  });
+  expect(response.status).toBe(201);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  expect(await response.json()).toMatchObject({ data: { accessToken: 'fixture', expiresAt: null } });
+  expect(fixture.issueManual).toHaveBeenCalledExactlyOnceWith('alice', data, expect.any(Array));
+});
+
+it('创建仅返回记录，重复复制自动接入要求本人网站会话并复用同一令牌', async () => {
+  const headers = { 'Content-Type': 'application/json', 'X-Fixture-Website-User': 'alice' };
+  const created = await fetch(baseUrl + '/grants', { method: 'POST', headers, body: JSON.stringify({ expiresAt: null }) });
+  expect(created.status).toBe(201);
+  const { data } = await created.json();
+  expect(Object.keys(data)).toEqual(['record']);
+  const id = data.record.id;
+  const url = baseUrl + '/grants/' + id + '/instruction';
+  const body = JSON.stringify({ language: 'en' });
+  const call = (override) => fetch(url, { method: 'POST', headers: override, body });
+  expect((await call({ 'Content-Type': 'application/json' })).status).toBe(403);
+  expect((await call({ ...headers, Origin: 'https://untrusted.invalid' })).status).toBe(403);
+  const instructions = [];
+  for (let copy = 0; copy < 2; copy += 1) {
+    const response = await call(headers);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    const { data } = await response.json();
+    expect(data.instruction).toContain('Authorization: Bearer fixture');
+    expect(data.instruction).not.toContain('/redeem');
+    instructions.push(data.instruction);
+  }
+  expect(instructions[0]).toBe(instructions[1]);
+  expect(fixture.issueManual).toHaveBeenLastCalledWith('alice', { id, code: undefined }, expect.any(Array));
+});
+
+it('只允许网站会话清理本账号的失效授权记录', async () => {
+  const url = baseUrl + '/grants/clear-inactive';
+  const anonymous = await fetch(url, { method: 'POST' });
+  expect(anonymous.status).toBe(403);
+  const wrongOrigin = await fetch(url, {
+    method: 'POST',
+    headers: { 'X-Fixture-Website-User': 'alice', Origin: 'https://example.invalid' },
+  });
+  expect(wrongOrigin.status).toBe(403);
+  expect(fixture.clearInactive).not.toHaveBeenCalled();
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'X-Fixture-Website-User': 'alice' },
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ data: { count: 2 } });
+  expect(fixture.clearInactive).toHaveBeenCalledExactlyOnceWith('alice');
+});
+
 function rpc(authorization, method, { modern = true, params = {}, signal } = {}) {
   const headers = {
     Authorization: authorization,

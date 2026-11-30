@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, agentCatalog, toolContract } from './tools.js';
 import { connectionGuide, connectionInstruction } from './connectionGuide.js';
@@ -22,10 +22,10 @@ describe('轻笺 MCP 工具契约', () => {
 
   it('可复制内容仅启动连接，指南公开现代和兼容连接参数', () => {
     const guide = connectionGuide();
-    const instruction = connectionInstruction({ code: 'one-use-code', expiresAt: '2030-01-30T16:00:00Z' });
-    expect(instruction).toContain(guide.redeem.url);
+    const instruction = connectionInstruction({ accessToken: 'test-token', expiresAt: '2030-01-30T16:00:00Z' });
+    expect(instruction).not.toContain(guide.redeem.url);
     expect(instruction).toContain(guide.mcp.url);
-    expect(instruction).toContain('one-use-code');
+    expect(instruction).toContain('Authorization: Bearer test-token');
     expect(instruction).toContain('whoami');
     expect(instruction).not.toContain('create_note');
     expect(guide.mcp.example.params._meta['io.modelcontextprotocol/protocolVersion']).toBe(
@@ -33,10 +33,57 @@ describe('轻笺 MCP 工具契约', () => {
     );
   });
 
-  it('永久授权在接入说明和账号核对里有独立于一次性码的表示', async () => {
-    const codeExpiresAt = '2030-01-30T16:00:00Z';
-    const instruction = connectionInstruction({ code: 'one-use-code', expiresAt: null, codeExpiresAt });
-    expect(instruction).toContain(codeExpiresAt);
+  it.each([
+    ['1', 'http://localhost:15173'],
+    ['0', 'https://boluo66.top'],
+  ])('中英文接入指令和指南统一使用 %s 环境的地址 %s', (localTest, origin) => {
+    const grant = { accessToken: 'test-token', expiresAt: '2030-01-30T16:00:00Z' };
+    vi.stubEnv('LIGHTNOTE_LOCAL_TEST', localTest);
+    vi.stubEnv('LIGHTNOTE_LOCAL_PORT_OFFSET', '0');
+    try {
+      const guide = connectionGuide();
+      const guideUrl = origin + '/api/agent/v1/guide';
+      expect(guide.redeem.url).toBe(origin + '/api/agent/v1/redeem');
+      expect(guide.mcp.url).toBe(origin + '/api/agent/v1/mcp');
+      for (const language of ['zh', 'en']) {
+        const instruction = connectionInstruction(grant, language);
+        expect(instruction.match(/https?:\/\/[^\s]+?\/api\/agent\/v1\/(?:guide|redeem|mcp)/g)).toEqual([
+          guideUrl, guide.mcp.url,
+        ]);
+        expect(instruction).not.toContain('HTTPS POST');
+      }
+      expect(guide.instructions.join('\n')).not.toContain('HTTPS POST');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('自动接入在配置前确认新对话可以读取凭据，再核对已保存的连接', () => {
+    const grant = { accessToken: 'test-token', expiresAt: null };
+    const zh = connectionInstruction(grant, 'zh');
+    const en = connectionInstruction(grant, 'en');
+    const guide = connectionGuide();
+    const zhPreflight = zh.split('\n\n').find((paragraph) => paragraph.includes('确认客户端支持'));
+    const enPreflight = en.split('\n\n').find((paragraph) => paragraph.includes('stop before registering'));
+    expect(zh).toContain('通过已保存的连接调用 tools/list 和 whoami');
+    expect(zhPreflight).toContain('在用户级保存 MCP 连接和认证，供新对话使用');
+    expect(enPreflight).toContain('connection and its authentication for new chats');
+    expect(zhPreflight).toContain('「手动配置」');
+    expect(zh).toContain('同一令牌可在多个支持的客户端使用');
+    expect(zh).toContain('本机私有的用户级 MCP 配置');
+    expect(en).toContain('private local user-level MCP configuration');
+    expect(guide.instructions.join('\n')).toContain('private local user-level MCP configuration');
+    expect(zh.indexOf(zhPreflight)).toBeLessThan(zh.indexOf(guide.mcp.url));
+    expect(en.indexOf(enPreflight)).toBeLessThan(en.indexOf(guide.mcp.url));
+    expect(guide.instructions.join('\n')).toContain('direct check explicitly requested by the user');
+    expect(guide.instructions).toContain(en.split('\n\n').at(-1).slice(3));
+    for (const text of [zh, en, ...guide.instructions]) {
+      expect(text).not.toMatch(/codex|claude|trae|deepseek|macos|windows|keychain|http_headers_helper|bearer_token_env_var/i);
+    }
+  });
+
+  it('永久授权在接入说明和账号核对里使用授权有效期', async () => {
+    const instruction = connectionInstruction({ accessToken: 'test-token', expiresAt: null });
     expect(instruction).toContain('永久有效');
     const whoami = AGENT_TOOLS.whoami;
     const output = await whoami.run({}, {

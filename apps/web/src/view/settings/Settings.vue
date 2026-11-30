@@ -490,6 +490,7 @@
 <style lang="less">
   .settings-page .data-export-entry { padding: var(--ui-space-18, 18px) 0; }
   .settings-page {
+    --settings-connection-sticky-offset: var(--ui-layout-36, 36px);
     height: 100%;
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -639,7 +640,7 @@
       min-width: 0;
     }
     .settings-category-heading.has-connection-switch {
-      min-height: 0;
+      min-height: var(--settings-connection-sticky-offset);
     }
     .settings-category-title--visually-hidden {
       position: absolute;
@@ -958,6 +959,7 @@
     }
   }
   .settings-page.is-mobile {
+    --settings-connection-sticky-offset: calc(var(--ui-layout-44, 44px) + 2 * var(--ui-space-8, 8px));
     padding: var(--ui-space-14, 14px) var(--ui-space-14, 14px) var(--ui-space-32, 32px);
     background: var(--workspace-panel-bg-color);
   }

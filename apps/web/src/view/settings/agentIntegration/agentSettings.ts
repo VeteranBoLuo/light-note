@@ -12,7 +12,7 @@ export const agentActionTones = {
 
 export function agentGrantState(grant: AgentGrant, now: number) {
   if (grant.state === 'revoked') return 'revoked';
-  const deadline = grant.state === 'pending' ? grant.codeExpiresAt : grant.expiresAt;
+  const deadline = grant.legacySetupExpiresAt ?? grant.expiresAt;
   return deadline !== null && Date.parse(deadline) <= now ? 'expired' : grant.state;
 }
 
@@ -20,16 +20,6 @@ export function customAgentExpiry(value: string, now: number): string | null {
   const deadline = new Date(value);
   const diff = deadline.getTime() - now;
   return diff > 0 && diff <= 30 * 24 * 60 * 60 * 1000 ? deadline.toISOString() : null;
-}
-
-export function customAgentDeadlineInput(expiresAt: string) {
-  const deadline = new Date(expiresAt);
-  const offset = -deadline.getTimezoneOffset();
-  const local = new Date(deadline.getTime() + offset * 60_000).toISOString().slice(0, -1);
-  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
-  const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
-  // Keep the actual offset when an hour occurs twice at the end of daylight saving time.
-  return `${local}${offset >= 0 ? '+' : '-'}${hours}:${minutes}`;
 }
 
 function schemaType(schema: AgentSchema): string {
