@@ -32,6 +32,16 @@
           <p v-if="grantsScope.includes('trash')" class="agent-muted">{{ t('agentIntegration.trashAccess') }}</p>
         </div>
         <div class="agent-expiry" :class="{ 'agent-expiry--custom': duration === 'custom' }">
+          <div v-if="!pending" class="agent-expiry-field">
+            <label for="agent-grant-new-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
+            <BInput
+              id="agent-grant-new-name"
+              v-model:value="draftName"
+              :maxlength="60"
+              :placeholder="t('agentIntegration.namePlaceholder')"
+              :disabled="instructionBusy || loading"
+            />
+          </div>
           <div class="agent-expiry-field">
             <span id="agent-duration-label" class="agent-label">{{ t('agentIntegration.duration') }}</span>
             <BSelect
@@ -80,7 +90,7 @@
           <div class="agent-prepared-heading">
             <div class="agent-prepared-caption">
               <div class="agent-chips agent-prepared-label">
-                <span class="agent-label">{{ t('agentIntegration.instructionTitle') }}</span>
+                <span class="agent-label agent-grant-title">{{ pending.displayName || t('agentIntegration.instructionTitle') }}</span>
                 <BChip tone="pending" class="agent-record-status">{{ t('agentIntegration.states.pending') }}</BChip>
               </div>
               <p v-if="currentInstruction || !issuedInstruction" class="agent-muted">{{
@@ -88,6 +98,9 @@
               }}</p>
             </div>
             <div class="agent-prepared-actions">
+              <BButton type="text" class="agent-action" :disabled="instructionBusy" @click="openRename(pending)">
+                {{ t('agentIntegration.editName') }}
+              </BButton>
               <BButton
                 type="text"
                 class="agent-action agent-revoke"
@@ -152,7 +165,10 @@
       <ul v-else class="agent-records">
         <li v-for="{ grant, state } in displayedGrants" :key="grant.id" class="agent-record">
           <div class="agent-record-identity">
-            <strong>{{ t('agentIntegration.grantName') }}</strong>
+            <div class="agent-grant-heading">
+              <strong class="agent-grant-title">{{ grant.displayName || t('agentIntegration.grantName') }}</strong>
+              <BButton type="text" size="small" @click="openRename(grant)">{{ t('agentIntegration.editName') }}</BButton>
+            </div>
             <span class="agent-muted">{{
               t('agentIntegration.connectedOn', { date: formatDate(grant.connectedAt ?? grant.createdAt) })
             }}</span>
@@ -192,6 +208,31 @@
         }}</BButton>
       </div>
     </BCard>
+    <BModal
+      :visible="!!editingGrantId"
+      :title="t('agentIntegration.editName')"
+      :close-disabled="savingName"
+      initial-focus="#agent-grant-edit-name"
+      @close="closeRename"
+    >
+      <form class="agent-name-form" @submit.prevent="saveName">
+        <label for="agent-grant-edit-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
+        <BInput
+          id="agent-grant-edit-name"
+          v-model:value="editedName"
+          :placeholder="t('agentIntegration.namePlaceholder')"
+          :maxlength="60"
+          :disabled="savingName"
+        />
+        <p v-if="nameSaveFailed" class="agent-name-error" role="alert">{{ t('agentIntegration.nameSaveFailed') }}</p>
+      </form>
+      <template #footer>
+        <div class="agent-name-footer">
+          <BButton :disabled="savingName" @click="closeRename">{{ t('common.cancel') }}</BButton>
+          <BButton type="primary" :loading="savingName" @click="saveName">{{ t('common.save') }}</BButton>
+        </div>
+      </template>
+    </BModal>
   </div>
 </template>
 
@@ -202,6 +243,7 @@
     createAgentGrant,
     getPendingAgentInstruction,
     listAgentGrants,
+    renameAgentGrant,
     revokeAgentGrant,
     type AgentAction,
     type AgentExpiry,
@@ -212,6 +254,8 @@
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BDateTimePicker from '@/components/base/BasicComponents/BDateTimePicker.vue';
+  import BInput from '@/components/base/BasicComponents/BInput.vue';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -235,6 +279,11 @@
   const ownerId = user.id;
   const duration = ref('permanent');
   const customDeadline = ref('');
+  const draftName = ref('');
+  const editingGrantId = ref('');
+  const editedName = ref('');
+  const savingName = ref(false);
+  const nameSaveFailed = ref(false);
   const now = ref(Date.now());
   const grants = ref<AgentGrant[]>([]);
   const pendingGrant = ref<AgentGrant | null>(null);
@@ -423,9 +472,11 @@
         requestedExpiry,
         locale.value.startsWith('en') ? 'en' : 'zh',
         replacePendingId,
+        replacePendingId ? undefined : pending.value?.displayName ?? (draftName.value.trim() || null),
       );
       if (disposed || user.id !== ownerId) return;
       syncPending(result.record);
+      draftName.value = '';
       const issued = { id: result.record.id, selection, text: result.instruction };
       instruction.value = issued;
       savePendingAgentInstruction(ownerId, result.record.codeExpiresAt, issued);
@@ -448,6 +499,36 @@
     instructionFeedback.value = undefined;
     if (selection !== null) void refreshInstruction(false);
   });
+
+  function openRename(grant: AgentGrant) {
+    editedName.value = grant.displayName ?? '';
+    nameSaveFailed.value = false;
+    editingGrantId.value = grant.id;
+  }
+
+  function closeRename() {
+    if (!savingName.value) editingGrantId.value = '';
+  }
+
+  async function saveName() {
+    const id = editingGrantId.value;
+    if (!id || savingName.value || user.id !== ownerId) return;
+    savingName.value = true;
+    nameSaveFailed.value = false;
+    try {
+      const { displayName } = await renameAgentGrant(id, editedName.value.trim() || null);
+      if (disposed || user.id !== ownerId) return;
+      const draft = pendingGrant.value;
+      if (draft?.id === id) pendingGrant.value = { ...draft, displayName };
+      grants.value = grants.value.map((grant) => (grant.id === id ? { ...grant, displayName } : grant));
+      editingGrantId.value = '';
+      void loadGrants();
+    } catch {
+      nameSaveFailed.value = true;
+    } finally {
+      savingName.value = false;
+    }
+  }
 
   function askToRevoke(id: string, isInstruction = false) {
     Alert.alert({
@@ -484,7 +565,7 @@
     if (user.id !== ownerId) return;
     now.value = Date.now();
     if (pendingGrant.value && !pending.value) syncPending(null);
-    if (document.visibilityState === 'visible' && !generating.value && !revoking.value) {
+    if (document.visibilityState === 'visible' && !generating.value && !revoking.value && !savingName.value) {
       void loadGrants(page.value, true);
     }
   }
@@ -513,3 +594,22 @@
     instruction.value = undefined;
   });
 </script>
+
+<style scoped lang="less">
+  .agent-name-form {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+  }
+
+  .agent-name-error {
+    margin: 0;
+    color: var(--danger-color);
+  }
+
+  .agent-name-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+  }
+</style>

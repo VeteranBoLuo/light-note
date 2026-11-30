@@ -1,20 +1,44 @@
 <template>
   <span v-if="postTitle === null">{{ t('communityChat.postLinkUnavailable') }}</span>
-  <a v-else class="chat-message-link" :href="href" target="_blank" rel="noopener noreferrer nofollow ugc" @click="open">{{
-    postTitle || href
-  }}</a>
+  <a
+    v-else
+    class="chat-message-link"
+    :class="{ 'chat-message-link--entry': entryLabel }"
+    :href="href"
+    target="_blank"
+    rel="noopener noreferrer nofollow ugc"
+    @click="open"
+  >
+    <template v-if="entryLabel">
+      <span class="chat-message-link__mark" aria-hidden="true">
+        <SvgIcon :src="isFeedback ? feedback.icon : icon.navigation.portal" size="16" />
+      </span>
+      <span class="chat-message-link__label">
+        <span v-if="postTitle" class="chat-message-link__kind">{{ t('communityChat.postLinkLabel') }}</span>
+        <span>{{ entryLabel }}</span>
+      </span>
+      <SvgIcon class="chat-message-link__arrow" :src="icon.arrow_right" size="16" aria-hidden="true" />
+    </template>
+    <template v-else>{{ href }}</template>
+  </a>
 </template>
 
 <script setup lang="ts">
-  import { inject } from 'vue';
+  import { computed, inject } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
-  import { chatMessageLinkAppPath, chatMessageLinkNavigatorKey } from './chatMessageLinks';
+  import icon from '@/config/icon';
+  import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { chatMessageLinkAppPath, chatMessageLinkNavigatorKey, chatMessageMatchesPage } from './chatMessageLinks';
 
   const props = defineProps<{ href: string; postTitle?: string | null }>();
   const { t } = useI18n();
   const router = useRouter();
   const navigate = inject(chatMessageLinkNavigatorKey, (path: string) => void router.push(path));
+  const feedback = PERSON_CENTER_ENTRIES.feedback;
+  const isFeedback = computed(() => chatMessageMatchesPage(props.href, feedback.path));
+  const entryLabel = computed(() => props.postTitle || (isFeedback.value ? t(feedback.labelKey) : ''));
 
   // 站内页面在应用内跳转；站外链接、文件地址和修饰键点击交给浏览器新开页面。
   function open(event: MouseEvent) {
@@ -32,5 +56,56 @@
     text-decoration: underline;
     text-underline-offset: 0.15em;
     overflow-wrap: anywhere;
+  }
+
+  .chat-message-link--entry {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
+    border: 1px solid var(--chat-link-border, var(--workspace-border));
+    border-radius: var(--ui-space-8, 8px);
+    background: var(--chat-link-surface, var(--workspace-purple-selected));
+    color: var(--chat-link-text, var(--workspace-purple-text));
+    font-weight: 600;
+    line-height: 1.35;
+    text-decoration: none;
+    vertical-align: middle;
+    white-space: normal;
+
+    &:hover {
+      border-color: currentColor;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+  }
+
+  .chat-message-link__mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--ui-layout-28, 28px);
+    height: var(--ui-layout-28, 28px);
+    border-radius: var(--ui-space-6, 6px);
+    background: var(--chat-link-icon-surface, var(--workspace-content));
+  }
+
+  .chat-message-link__label {
+    display: grid;
+    min-width: 0;
+  }
+
+  .chat-message-link__kind {
+    color: var(--chat-link-kind, var(--workspace-muted));
+    font-size: var(--ui-font-11, 11px);
+    font-weight: 500;
+  }
+
+  .chat-message-link__arrow {
+    flex: none;
   }
 </style>

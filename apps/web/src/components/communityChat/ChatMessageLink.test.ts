@@ -19,6 +19,7 @@ async function mount(
     routes: [
       { path: '/community/chat', component: { render: () => null } },
       { path: '/updateLogs', name: 'updateLogs', component: { render: () => null } },
+      { path: '/opinions', name: 'opinions', component: { render: () => null } },
       { path: '/community/posts/:id', name: 'communityPost', component: { render: () => null } },
       { path: '/:catchAll(.*)', name: 'not-found', component: { render: () => null } },
     ],
@@ -29,7 +30,12 @@ async function mount(
   const app = createApp(ChatInlineEmojiText, { content, links, postLinkTitles });
   app.use(router).use(createI18n({
     legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false,
-    messages: { 'zh-CN': { communityChat: { postLinkUnavailable: '帖子不可用' } } },
+    messages: {
+      'zh-CN': {
+        communityChat: { postLinkUnavailable: '帖子不可用', postLinkLabel: '广场帖子' },
+        personCenter: { feedback: '意见反馈' },
+      },
+    },
   }));
   if (navigator) app.provide(chatMessageLinkNavigatorKey, navigator);
   app.mount(host);
@@ -93,11 +99,28 @@ it('shows a clickable title only for a resolved Light Note post link', async () 
     true, navigator, new Map([[visible, '轻笺接入教程'], [unavailable, null]]),
   );
   const [post, external, unresolved] = [...host.querySelectorAll('a')];
-  expect(post.textContent).toBe('轻笺接入教程');
+  expect(post.matches('.chat-message-link--entry')).toBe(true);
+  expect(post.textContent).toContain('广场帖子');
+  expect(post.textContent).toContain('轻笺接入教程');
   expect(post.getAttribute('href')).toBe(href);
   expect(external.textContent).toBe(outside);
   expect(unresolved.textContent).toBe(fallback);
   expect(host.textContent).toContain('帖子不可用');
   expect(click(post).defaultPrevented).toBe(true);
   expect(navigator).toHaveBeenCalledWith('/community/posts/' + visible + '?from=/community/feed');
+});
+
+it('labels the feedback page without confusing independent sites or similarly named paths', async () => {
+  const feedback = 'https://boluo66.top/opinions/?from=chat#form';
+  const external = 'https://example.com/opinions';
+  const otherPath = 'https://boluo66.top/opinions/example';
+  const navigator = vi.fn();
+  const { host } = await mount(`${feedback} ${external} ${otherPath}`, true, navigator);
+  const [page, outside, other] = [...host.querySelectorAll('a')];
+  expect(page.matches('.chat-message-link--entry')).toBe(true);
+  expect(page.textContent).toBe('意见反馈');
+  expect(outside.textContent).toBe(external);
+  expect(other.textContent).toBe(otherPath);
+  expect(click(page).defaultPrevented).toBe(true);
+  expect(navigator).toHaveBeenCalledWith('/opinions/?from=chat#form');
 });

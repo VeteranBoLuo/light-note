@@ -13,6 +13,7 @@ import {
   listAgentGrants,
   recordAgentUse,
   redeemAgentGrant,
+  renameAgentGrant,
   requireAgentGrant,
   revokeAgentGrant,
 } from '../util/agentIntegration/grants.js';
@@ -37,10 +38,12 @@ import {
 const router = Router();
 const grantId = z.uuid();
 const grantLanguage = z.enum(['zh', 'en']).optional();
+const grantDisplayName = z.string().trim().max(60).nullable();
 const grantInput = z.strictObject({
   durationMinutes: z.number().int().optional(),
   expiresAt: z.string().nullable().optional(),
   replacePendingId: grantId.optional(),
+  displayName: grantDisplayName.optional(),
   language: grantLanguage,
 });
 const codeInput = z.strictObject({ code: z.string().max(60) });
@@ -254,6 +257,15 @@ router.post(
     const { code, language } = validate(instructionInput, req.body);
     const grant = await getPendingAgentGrant(req.user.id, validate(grantId, req.params.id), code);
     res.json(resultData({ instruction: connectionInstruction({ ...grant, code }, language) }));
+  }),
+);
+router.post(
+  '/grants/:id/name',
+  safeEndpoint(async (req, res) => {
+    websiteAccess(req);
+    const id = validate(grantId, req.params.id);
+    const { displayName } = validate(z.strictObject({ displayName: grantDisplayName }), req.body);
+    res.json(resultData(await renameAgentGrant(req.user.id, id, displayName)));
   }),
 );
 router.post(

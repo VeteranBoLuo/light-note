@@ -8,6 +8,7 @@ import {
   listAgentGrants,
   recordAgentUse,
   redeemAgentGrant,
+  renameAgentGrant,
   requireAgentGrant,
   revokeAgentGrant,
 } from './grants.js';
@@ -36,15 +37,33 @@ describe.skipIf(!socketPath)('轻笺 MCP 授权与注销清理（隔离 MySQL）
     await db.query(
       `INSERT INTO user VALUES ('owner','user','示例','0'), ('other','user','另一账号','0'),
         ('replacement','user','重新生成','0'), ('expiry-update','user','更新期限','0'),
-        ('legacy-grant','user','历史授权','0')`,
+        ('legacy-grant','user','历史授权','0'), ('named-grant','user','授权备注','0')`,
     );
     for (const migration of [
       '20261129_agent_access_grants.sql',
       '20261129_agent_folder_creations.sql',
       '20261130_agent_permanent_grants.sql',
+      '20261130_agent_grant_display_name.sql',
     ]) {
       await db.query(await readFile(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
     }
+  });
+
+  it('保留生成时的授权备注，允许本人改名及清空，已兑换令牌继续可用', async () => {
+    const owner = 'named-grant';
+    const issued = await issueAgentGrant(owner, { expiresAt: null, displayName: '  接入 Codex 🤖  ' }, ['whoami'], db);
+    expect((await listAgentGrants(owner, 1, db)).pending?.displayName).toBe('接入 Codex 🤖');
+    await expect(renameAgentGrant('other', issued.id, '跨账号修改', db)).rejects.toMatchObject({ code: 'GRANT_NOT_FOUND' });
+    await expect(renameAgentGrant(owner, issued.id, '多行\n备注', db)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    const updated = await issueAgentGrant(owner, {
+      durationMinutes: 30, replacePendingId: issued.id,
+    }, ['whoami'], db);
+    expect(updated.displayName).toBe('接入 Codex 🤖');
+    const { accessToken } = await redeemAgentGrant(updated.code, db);
+    await expect(renameAgentGrant(owner, updated.id, 'Claude 智能体接入', db)).resolves.toEqual({ displayName: 'Claude 智能体接入' });
+    expect((await listAgentGrants(owner, 1, db)).items[0]).toMatchObject({ displayName: 'Claude 智能体接入' });
+    await expect(renameAgentGrant(owner, updated.id, null, db)).resolves.toEqual({ displayName: null });
+    await expect(requireAgentGrant('Bearer ' + accessToken, db)).resolves.toMatchObject({ id: updated.id });
   });
 
   it('历史工具快照不限制有效令牌，撤销仍由授权所属账号操作', async () => {

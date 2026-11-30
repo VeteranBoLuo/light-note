@@ -12,6 +12,7 @@ const PAGE_SIZE = 20;
 const CODE_PATTERN = /^lnac_[A-Za-z0-9_-]{43}$/u;
 const TOKEN_PATTERN = /^lnat_[A-Za-z0-9_-]{43}$/u;
 const ACTIVE_ACCOUNT_SQL = "u.role NOT IN ('visitor', 'deleted') AND u.del_flag = '0'";
+const GRANT_COLUMNS = 'id, display_name, created_at, expires_at, redeemed_at, revoked_at, last_used_at';
 
 export class AgentAccessError extends Error {
   constructor(code, status, message) {
@@ -30,6 +31,14 @@ function digest(value) {
 
 function iso(value) {
   return value == null ? null : new Date(Number(value)).toISOString();
+}
+
+function normalizeGrantDisplayName(value) {
+  if (value == null) return null;
+  if (typeof value !== 'string' || value.trim().length > 60 || /\p{Cc}/u.test(value.trim())) {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '授权备注须为 60 字以内的单行文字。');
+  }
+  return value.trim() || null;
 }
 
 export function resolveAgentExpiry(input = {}, now = Date.now()) {
@@ -67,6 +76,7 @@ function formatGrant(row, now) {
   else if (row.redeemed_at != null) state = 'connected';
   return {
     id: row.id,
+    displayName: row.display_name ?? null,
     createdAt: iso(row.created_at),
     connectedAt: iso(row.redeemed_at),
     expiresAt: iso(row.expires_at),
@@ -102,9 +112,10 @@ export async function issueAgentGrant(userId, input, toolNames, db = pool) {
   return withAgentOwner(db, userId, async (connection) => {
     const now = Date.now();
     const expiresAt = resolveAgentExpiry(input, now);
+    let displayName = normalizeGrantDisplayName(input?.displayName);
     if (input?.replacePendingId) {
       const [[pending]] = await connection.query(
-        `SELECT id FROM agent_access_grants
+        `SELECT id, display_name FROM agent_access_grants
           WHERE id = ? AND user_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ${redeemableDeadline} > ?
           FOR UPDATE`,
         [input.replacePendingId, userId, now],
@@ -112,12 +123,14 @@ export async function issueAgentGrant(userId, input, toolNames, db = pool) {
       if (!pending) {
         throw changedInstruction();
       }
+      if (input.displayName === undefined) displayName = pending.display_name;
     }
     const code = `lnac_${randomBytes(32).toString('base64url')}`;
     const row = {
       // 留存签发快照以兼容旧版本回滚。新版调用权限以当前 MCP 目录为准。
       ...insertData({ userId, tools: JSON.stringify(toolNames), createdAt: now, expiresAt }),
       code_hash: digest(code),
+      display_name: displayName,
     };
     await connection.query(
       `UPDATE agent_access_grants SET revoked_at = ?
@@ -131,13 +144,12 @@ export async function issueAgentGrant(userId, input, toolNames, db = pool) {
 
 export async function listAgentGrants(userId, page, db = pool) {
   const now = Date.now();
-  const columns = 'id, created_at, expires_at, redeemed_at, revoked_at, last_used_at';
   const [rows] = await db.query(
-    `(SELECT ${columns} FROM agent_access_grants
+    `(SELECT ${GRANT_COLUMNS} FROM agent_access_grants
         WHERE user_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ${redeemableDeadline} > ?
         ORDER BY created_at DESC, id DESC LIMIT 1)
       UNION ALL
-      (SELECT ${columns} FROM agent_access_grants
+      (SELECT ${GRANT_COLUMNS} FROM agent_access_grants
         WHERE user_id = ? AND redeemed_at IS NOT NULL
         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?)
       ORDER BY created_at DESC, id DESC`,
@@ -156,7 +168,7 @@ export async function getPendingAgentGrant(userId, id, code, db = pool) {
   if (typeof code !== 'string' || !CODE_PATTERN.test(code)) throw changedInstruction();
   const now = Date.now();
   const [[row]] = await db.query(
-    `SELECT id, created_at, expires_at, redeemed_at, revoked_at, last_used_at FROM agent_access_grants
+    `SELECT ${GRANT_COLUMNS} FROM agent_access_grants
       WHERE id = ? AND user_id = ? AND code_hash = ? AND redeemed_at IS NULL AND revoked_at IS NULL
         AND ${redeemableDeadline} > ?`,
     [id, userId, digest(code), now],
@@ -171,6 +183,16 @@ export async function revokeAgentGrant(userId, id, db = pool) {
     [Date.now(), id, userId],
   );
   if (!result.affectedRows) throw new AgentAccessError('GRANT_NOT_FOUND', 404, '授权不存在。');
+}
+
+export async function renameAgentGrant(userId, id, name, db = pool) {
+  const displayName = normalizeGrantDisplayName(name);
+  const [result] = await db.query(
+    'UPDATE agent_access_grants SET display_name = ? WHERE id = ? AND user_id = ?',
+    [displayName, id, userId],
+  );
+  if (!result.affectedRows) throw new AgentAccessError('GRANT_NOT_FOUND', 404, '授权不存在。');
+  return { displayName };
 }
 
 export async function redeemAgentGrant(code, db = pool) {

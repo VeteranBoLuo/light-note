@@ -153,6 +153,8 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 智能体接入开放前，经授权执行 `apps/server/migrations/20261129_agent_access_grants.sql`、`apps/server/migrations/20261129_agent_folder_creations.sql`、`apps/server/migrations/20261130_agent_todo_trash.sql`、`apps/server/migrations/20261130_web_todo_trash.sql` 和 `apps/server/migrations/20261130_agent_permanent_grants.sql`，通过 `check:schema` 后先更新 API 再更新 Web。本机 `local:start` 同步执行这些迁移。待办迁移只为新回收操作增加可空标识和索引，既有实例按当前状态保留。永久授权迁移允许用空值表示有效至撤销，保留现有授权的到期时间。注销清理随账号移除授权、文件夹创建记录和待办。
 
+授权备注上线前执行加法迁移 `apps/server/migrations/20261130_agent_grant_display_name.sql` 并通过 `check:schema`。旧记录继续显示默认名称；备注仅供站内授权管理，修改时保留原授权码、令牌和截止时间，回滚保留备注列。
+
 普通/托管上传的对象发布与回收保护、历史文件两阶段改名启用前，显式应用 `apps/server/migrations/20260925_cloud_file_rename_staging.sql` 与 `apps/server/migrations/20260925_cloud_legacy_object_lifecycle.sql` 并通过 `check:schema`，再部署 API 与文档 Worker。迁移只新增生命周期与暂存清理账本，不回填文件、不在请求或启动路径建表；回滚 API 时保留表与能够消费剩余暂存记录的清理 Worker。普通名称上传不得重新允许路径式文件名，否则随机副本清理的独占命名空间前提不成立。 所有 API 实例切换到随机上传地址后才能启用旧对象清理 Worker；回滚须保留随机地址签发与确认兼容层，不能恢复向已退休的名称地址签发上传链接。生命周期表中的退休标记与旧客户端名称映射不得作为临时日志清空，随账号注销清理。
 
 上传冻结发布复用上述生命周期表，API 与文档 Worker 必须保留 `published/` 副本、冻结标记及原上传键的幂等映射。上线前验证同一签名重复 PUT 只改变暂存对象、容量按正式副本核算、旧客户端确认与回滚后清理；存量已入库对象不在启动时改写。回滚不能恢复将客户端可写对象直接入库的确认实现，也不能清空冻结标记后重新复制覆盖已发布对象。

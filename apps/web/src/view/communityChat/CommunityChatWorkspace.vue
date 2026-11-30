@@ -6089,6 +6089,11 @@
   }
 
   .community-message.is-own .community-message__content {
+    --chat-link-surface: #4e48c9;
+    --chat-link-border: #bcb9f5;
+    --chat-link-text: #fff8c9;
+    --chat-link-kind: #f0edff;
+    --chat-link-icon-surface: #6660d8;
     border-color: var(--primary-color);
     border-radius: 15px 5px 15px 15px;
     color: #fff;
@@ -6102,7 +6107,7 @@
     text-underline-offset: 2px;
   }
 
-  .community-message.is-own .community-message__content :deep(.chat-message-link) {
+  .community-message.is-own .community-message__content :deep(.chat-message-link:not(.chat-message-link--entry)) {
     color: #fff8c9;
     text-decoration-color: currentColor;
   }

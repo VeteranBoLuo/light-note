@@ -6,6 +6,7 @@ const quiet = { silent: true } as const;
 export type AgentGrantState = 'pending' | 'connected' | 'expired' | 'revoked';
 export type AgentGrant = {
   id: string;
+  displayName?: string | null;
   createdAt: string;
   connectedAt: string | null;
   expiresAt: string | null;
@@ -61,9 +62,11 @@ export async function listAgentGrants(page: number) {
   return data<AgentGrantPage>(await apiBaseGet(base + '/grants', { page }, quiet));
 }
 
-export async function createAgentGrant(expiry: AgentExpiry, language: 'zh' | 'en', replacePendingId?: string) {
+export async function createAgentGrant(
+  expiry: AgentExpiry, language: 'zh' | 'en', replacePendingId?: string, displayName?: string | null,
+) {
   return data<{ record: AgentGrant; instruction: string }>(
-    await apiBasePost(base + '/grants', { ...expiry, language, replacePendingId }, quiet),
+    await apiBasePost(base + '/grants', { ...expiry, language, replacePendingId, displayName }, quiet),
   );
 }
 
@@ -76,6 +79,12 @@ export async function getPendingAgentInstruction(id: string, code: string, langu
 export async function revokeAgentGrant(id: string) {
   return data<{ revoked: boolean }>(
     await apiBasePost(base + '/grants/' + encodeURIComponent(id) + '/revoke', {}, quiet),
+  );
+}
+
+export async function renameAgentGrant(id: string, displayName: string | null) {
+  return data<{ displayName: string | null }>(
+    await apiBasePost(base + '/grants/' + encodeURIComponent(id) + '/name', { displayName }, quiet),
   );
 }
 
