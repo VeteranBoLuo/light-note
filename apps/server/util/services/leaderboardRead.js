@@ -4,12 +4,10 @@ import {
   compareLeaderboardScores,
   LEADERBOARD_ACTIVITY_REASONS,
   LEADERBOARD_LIMIT,
-  LEADERBOARD_MIN_DAYS,
-  LEADERBOARD_MIN_SCORE,
-  LEADERBOARD_PRIZES,
   leaderboardAwards,
   leaderboardQualified,
   leaderboardRange,
+  leaderboardRewardRules,
   leaderboardServerShift,
   leaderboardSqlDate,
   leaderboardWeekMode,
@@ -136,7 +134,7 @@ export function leaderboardNickname(value) {
   return name;
 }
 
-function publicRow(row, profile, participantId, championId = null) {
+function publicRow(row, profile, participantId, rules, championId = null) {
   if (!profile) return { rank: Number(row.rank), unavailable: true };
   const communityId = profile.communityId || null;
   const avatar = communityId && profile.avatarVersion
@@ -149,7 +147,7 @@ function publicRow(row, profile, participantId, championId = null) {
     avatar,
     score: Number(row.score),
     activeDays: Number(row.activeDays),
-    qualified: leaderboardQualified(row),
+    qualified: leaderboardQualified(row, rules),
     isMe: row.userId === participantId,
     champion: row.userId === championId,
     rewardSlot: Number(row.rewardSlot) || null,
@@ -158,34 +156,42 @@ function publicRow(row, profile, participantId, championId = null) {
   };
 }
 
+function rewardData(board, summary) {
+  return { weekly: board === 'week' ? summary : null, monthly: board === 'month' ? summary : null };
+}
+
 async function readPrevious(range, common, participantId, db) {
+  const { board, rules } = common;
   const [[period]] = await db.query(
     `SELECT mode, state, qualified_count AS qualifiedCount, slots
-       FROM leaderboard_periods WHERE board = 'week' AND period_key = ?`,
-    [range.start],
+       FROM leaderboard_periods WHERE board = ? AND period_key = ?`,
+    [board, range.start],
   );
   if (!period || period.state === 'open') {
-    return { ...common, range, phase: 'closing', rows: [], mine: null, ownDays: 0, total: 0, weekly: null };
+    return { ...common, range, phase: 'closing', rows: [], mine: null, ownDays: 0, total: 0, ...rewardData(board, null) };
   }
   const [rows] = await db.query(
     `SELECT user_id AS userId, position AS \`rank\`, score, active_days AS activeDays,
             reward_slot AS rewardSlot, reward_points AS rewardPoints, reward_state AS rewardState
-       FROM leaderboard_results WHERE board = 'week' AND period_key = ? AND (position <= ? OR user_id = ?)
-      ORDER BY position`,
-    [range.start, LEADERBOARD_LIMIT, participantId],
+       FROM leaderboard_results WHERE board = ? AND period_key = ?
+         AND (reward_state IN ('paid', 'pending') OR user_id = ?)
+      ORDER BY reward_slot, position`,
+    [board, range.start, participantId],
   );
-  const [[counts]] = await db.query(
-    `SELECT COUNT(*) AS total, SUM(reward_state = 'paid') AS paidSlots
-       FROM leaderboard_results WHERE board = 'week' AND period_key = ?`,
-    [range.start],
+  const [[{ total }]] = await db.query(
+    'SELECT COUNT(*) AS total FROM leaderboard_results WHERE board = ? AND period_key = ?',
+    [board, range.start],
   );
-  const userIds = rows.map((row) => row.userId);
-  if (participantId && !userIds.includes(participantId)) userIds.push(participantId);
+  const paid = rows.filter((row) => row.rewardState === 'paid');
+  const pendingSlots = rows.filter((row) => row.rewardState === 'pending').length;
+  const own = rows.find((row) => row.userId === participantId);
+  const userIds = paid.map((row) => row.userId);
+  if (participantId && own?.rewardState !== 'paid') userIds.push(participantId);
   const profiles = await readLeaderboardAccounts(db, userIds, true);
-  const visible = rows.map((row) => publicRow(row, profiles.get(row.userId), participantId));
-  const mine = visible.find((row) => row.isMe) || null;
+  const ownProfile = profiles.get(participantId);
+  const mine = own && ownProfile ? publicRow(own, ownProfile, participantId, rules) : null;
   let ownDays = mine?.activeDays ?? 0;
-  if (!mine && profiles.has(participantId)) {
+  if (!mine && ownProfile) {
     // Unranked accounts can still have valid harvest days. Their activity is
     // available in the original receipts for both new and existing snapshots.
     const days = await readActiveDays(db, await timeBounds(db, range), participantId);
@@ -195,44 +201,53 @@ async function readPrevious(range, common, participantId, db) {
     ...common,
     range,
     phase: 'settled',
-    rows: visible.filter((row) => row.rank <= LEADERBOARD_LIMIT),
+    rows: paid.map((row) => {
+      const result = publicRow(row, profiles.get(row.userId), participantId, rules);
+      return result.unavailable ? { ...result, rewardSlot: Number(row.rewardSlot) } : result;
+    }),
     mine,
     ownDays,
-    total: Number(counts.total),
-    weekly: { mode: period.mode, qualifiedCount: Number(period.qualifiedCount), slots: Number(period.slots), paidSlots: Number(counts.paidSlots) },
+    total: Number(total),
+    ...rewardData(board, {
+      mode: period.mode, qualifiedCount: Number(period.qualifiedCount),
+      slots: Number(period.slots), paidSlots: paid.length, pendingSlots,
+    }),
   };
 }
 
 export async function readLeaderboard(participantId, board, previous, { db = pool, config, now = new Date() }) {
-  const last = leaderboardRange('week', now, true);
-  const previousAvailable = last.start >= config.openWeek;
+  const last = leaderboardRange(board === 'month' ? 'month' : 'week', now, true);
+  const [months] = board === 'month' ? await db.query(
+    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS periodKey
+       FROM leaderboard_periods WHERE board = 'month' AND mode = 'reward' AND period_key >= ?
+       ORDER BY period_key LIMIT 3`,
+    [last.start],
+  ) : [[]];
+  const previousAvailable = board === 'month'
+    ? months.some(({ periodKey }) => periodKey === last.start)
+    : last.start >= config.openWeek;
+  const rules = { limit: LEADERBOARD_LIMIT, ...leaderboardRewardRules(board) };
   const common = {
     board, previousAvailable, canParticipate: Boolean(participantId),
-    rules: { limit: LEADERBOARD_LIMIT, minimumScore: LEADERBOARD_MIN_SCORE, minimumDays: LEADERBOARD_MIN_DAYS, prizes: LEADERBOARD_PRIZES },
+    rules,
   };
   const range = leaderboardRange(board, now, previous);
-  if (previous && board === 'week') return readPrevious(range, common, participantId, db);
+  if (previous && range) return readPrevious(range, common, participantId, db);
 
   const { scores, days } = await readLeaderboardScores(board, range, db);
   const profiles = await readLeaderboardAccounts(db, scores.map((row) => row.userId), true);
   const ranked = orderLeaderboard(scores, profiles);
-  let weekly = null;
+  let mode = null;
+  let opensOn = null;
   let championId = null;
   let scoreAtLastSeat = null;
+  let rewards = null;
   if (board === 'week') {
     const [[period]] = await db.query(
       "SELECT mode, state FROM leaderboard_periods WHERE board = 'week' AND period_key = ?",
       [range.start],
     );
-    const mode = period && period.state !== 'open' ? period.mode : leaderboardWeekMode(range.start, config);
-    const { qualifiedCount, awards } = leaderboardAwards(ranked, mode);
-    weekly = { mode, qualifiedCount, slots: awards.size, paidSlots: 0 };
-    for (const [rank, points] of awards) {
-      const row = ranked[rank - 1];
-      row.rewardSlot = rank;
-      row.rewardPoints = points;
-      scoreAtLastSeat = row.score;
-    }
+    mode = period && period.state !== 'open' ? period.mode : leaderboardWeekMode(range.start, config);
     if (previousAvailable) {
       const [[champion]] = await db.query(
         `SELECT user_id AS userId FROM leaderboard_results
@@ -241,13 +256,30 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
       );
       championId = champion?.userId || null;
     }
+  } else if (board === 'month') {
+    if (months.some(({ periodKey }) => periodKey === range.start)) mode = 'reward';
+    else opensOn = months.find(({ periodKey }) => periodKey > range.start)?.periodKey ?? null;
+  }
+  if (mode) {
+    const { qualifiedCount, awards } = leaderboardAwards(ranked, mode, board);
+    rewards = { mode, qualifiedCount, slots: awards.size, paidSlots: 0 };
+    for (const [rank, { slot, points }] of awards) {
+      const row = ranked[rank - 1];
+      row.rewardSlot = slot;
+      row.rewardPoints = points;
+      scoreAtLastSeat = row.score;
+    }
+    if (board === 'month' && awards.size < rules.prizes.length) scoreAtLastSeat = null;
+  } else if (opensOn) {
+    rewards = { mode: 'scheduled', opensOn, qualifiedCount: 0, slots: 0, paidSlots: 0 };
   }
   const own = ranked.find((row) => row.userId === participantId);
-  const mine = own ? { ...publicRow(own, profiles.get(participantId), participantId, championId), sources: own.sources } : null;
-  const rows = ranked.slice(0, LEADERBOARD_LIMIT).map((row) => publicRow(row, profiles.get(row.userId), participantId, championId));
+  const mine = own ? { ...publicRow(own, profiles.get(participantId), participantId, rules, championId), sources: own.sources } : null;
+  const rows = ranked.slice(0, LEADERBOARD_LIMIT)
+    .map((row) => publicRow(row, profiles.get(row.userId), participantId, rules, championId));
   return {
     ...common, range, phase: 'live', rows, mine, ownDays: days.get(participantId)?.size ?? 0,
-    total: ranked.length, weekly, scoreAtLastSeat,
+    total: ranked.length, ...rewardData(board, rewards), scoreAtLastSeat,
   };
 }
 

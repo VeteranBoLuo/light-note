@@ -232,6 +232,9 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       expect(uncredited.n).toBe(0);
       expect(noReceipt.n).toBe(0);
       expect(balance?.points ?? 0).toBe(0);
+      expect(await read('player-1', 'week', true, monday)).toMatchObject({
+        rows: [], mine: { rewardState: 'pending' }, weekly: { slots: 2, paidSlots: 0, pendingSlots: 1 },
+      });
     } finally {
       await state.db.query('DROP TRIGGER fail_test_payout');
     }
@@ -247,43 +250,132 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     const [[count]] = await state.db.query("SELECT COUNT(*) AS n FROM notification WHERE source_type = 'leaderboard_reward'");
     expect(count.n).toBe(1);
     const history = await read('player-1', 'week', true, monday);
-    expect(history.rows[1]).toEqual({ rank: 2, unavailable: true });
+    expect(history.rows).toMatchObject([{ rank: 1, rewardSlot: 1, rewardState: 'paid', rewardPoints: 88 }]);
     expect(history.mine).toMatchObject({ rank: 1, rewardSlot: 1, rewardState: 'paid' });
-    expect(history.rows[3]).toMatchObject({ rank: 4, qualified: true, rewardSlot: null, rewardState: 'none' });
-    expect(history.weekly).toMatchObject({ qualifiedCount: 6, slots: 2, paidSlots: 1 });
+    expect((await read('player-4', 'week', true, monday)).mine).toMatchObject({ rank: 4, qualified: true, rewardSlot: null, rewardState: 'none' });
+    expect(history.weekly).toMatchObject({ qualifiedCount: 6, slots: 2, paidSlots: 1, pendingSlots: 0 });
     expect(await read(null, 'week', true, monday)).toMatchObject({
       canParticipate: false, mine: null, ownDays: 0, weekly: history.weekly,
       rows: history.rows.map((row) => 'unavailable' in row ? row : { ...row, isMe: false }),
     });
     expect((await read('player-1', 'total', false, monday)).mine.score).toBe(1199);
+    await state.db.query("INSERT INTO security_account_bans VALUES ('player-1', 1)");
+    expect((await read(null, 'week', true, monday)).rows).toEqual([{ rank: 1, rewardSlot: 1, unavailable: true }]);
   });
 
-  it('三张榜及历史周榜公开前 20 名，榜内和榜外都返回本人实际名次', async () => {
+  it('实时榜公开前 20 名，历史没有赢家时也保留本人实际名次', async () => {
     for (let index = 1; index <= 22; index++) {
       const id = 'extra-' + index;
       await user(id, id);
       await point(id, 'checkin', 25 - index);
     }
     await runLeaderboardSettlement({ db: state.db, config, now: monday });
-    const views = [
-      ['week', false, current], ['month', false, current], ['total', false, current], ['week', true, monday],
-    ];
-    for (const [board, previous, now] of views) {
-      const outside = await read('extra-21', board, previous, now);
+    for (const board of ['week', 'month', 'total']) {
+      const outside = await read('extra-21', board);
       expect(outside.rules.limit).toBe(20);
       expect(outside.rows.map(row => row.rank)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
       expect(outside.rows.some(row => row.isMe)).toBe(false);
       expect(outside.mine).toMatchObject({ rank: 21, isMe: true });
       expect(outside.total).toBe(22);
 
-      const inside = await read('extra-20', board, previous, now);
+      const inside = await read('extra-20', board);
       expect(inside.rows.at(-1)).toMatchObject({ rank: 20, isMe: true });
       expect(inside.mine).toMatchObject({ rank: 20, isMe: true });
     }
+    expect(await read('extra-21', 'week', true, monday)).toMatchObject({
+      rows: [], mine: { rank: 21, isMe: true }, total: 22, weekly: { paidSlots: 0, pendingSlots: 0 },
+    });
+    expect(await read('extra-20', 'week', true, monday)).toMatchObject({ rows: [], mine: { rank: 20, isMe: true } });
     expect(await readWeeklyLeaderboardRank('extra-21', { db: state.db, now: current })).toBe(21);
     expect(await readWeeklyLeaderboardRank('extra-21', { db: state.db, now: monday })).toBeNull();
     const [[empty]] = await state.db.query("SELECT COUNT(*) AS n FROM leaderboard_periods WHERE period_key = '2026-11-02' AND state = 'complete'");
     expect(empty.n).toBe(1);
+  });
+
+  it('完整试行月按达标顺位预估和发奖，快照只结一次且周奖仍可叠加', async () => {
+    const trial = {
+      ...config, openWeek: '2026-11-30', firstRewardWeek: '2026-11-30', monthlyRewardMonth: '2026-12-01',
+    };
+    const before = new Date('2026-11-30T23:59:59+08:00');
+    const during = new Date('2026-12-15T12:00:00+08:00');
+    const close = new Date('2027-01-01T00:00:00+08:00');
+    const monthBoard = (viewer, now, previous = false) =>
+      readLeaderboard(viewer, 'month', previous, { db: state.db, config: trial, now });
+    const run = (now, overrides) => runLeaderboardSettlement({
+      db: state.db, config: { ...trial, ...overrides }, now,
+    });
+
+    expect((await monthBoard('monthly-2', before)).monthly).toBeNull();
+    await run(before);
+    expect(await monthBoard('monthly-2', before)).toMatchObject({
+      monthly: { mode: 'scheduled', opensOn: '2026-12-01', slots: 0 },
+      rules: { minimumScore: 150, minimumDays: 6 },
+    });
+    for (let rank = 1; rank <= 22; rank++) {
+      const id = 'monthly-' + rank;
+      await user(id, id);
+      await point(id, 'checkin', rank === 1 ? 500 : 190 - rank, '2026-12-01 00:00:00');
+      if (rank === 1 || (rank >= 11 && rank <= 20)) continue;
+      for (let day = 2; day <= 6; day++) await harvest(id, '2026-12-0' + day + ' 08:00:00', 1);
+    }
+
+    const live = await monthBoard('monthly-21', during);
+    expect(live).toMatchObject({
+      previousAvailable: false,
+      monthly: { mode: 'reward', qualifiedCount: 11, slots: 10, paidSlots: 0 },
+      mine: { rank: 21, rewardSlot: 10, rewardPoints: 60 },
+      scoreAtLastSeat: 169,
+    });
+    expect(live.rows[0]).toMatchObject({ rank: 1, qualified: false, rewardSlot: null });
+    expect(live.rows[1]).toMatchObject({ rank: 2, qualified: true, rewardSlot: 1, rewardPoints: 150 });
+    expect(live.rows[11]).toMatchObject({ rank: 12, qualified: false, rewardSlot: null });
+    expect((await monthBoard('monthly-21', close, true)).phase).toBe('closing');
+
+    await point('monthly-1', 'checkin', 999, '2027-01-01 00:00:00');
+    await Promise.all([run(close), run(close)]);
+    const history = await monthBoard('monthly-21', close, true);
+    expect(history).toMatchObject({
+      phase: 'settled', previousAvailable: true,
+      rows: [], monthly: { mode: 'reward', slots: 10, paidSlots: 0, pendingSlots: 10 },
+      mine: { rank: 21, rewardSlot: 10, rewardState: 'pending', rewardPoints: 60 },
+    });
+    expect((await monthBoard('monthly-1', close, true)).mine).toMatchObject({ rank: 1, score: 500 });
+    expect((await monthBoard('monthly-21', close)).monthly).toBeNull();
+
+    const resume = () => run(close, { rewardsEnabled: true, monthlyRewardMonth: null });
+    await Promise.all([resume(), resume()]);
+    await resume();
+    const awarded = await monthBoard('monthly-21', close, true);
+    expect(awarded).toMatchObject({
+      monthly: { slots: 10, paidSlots: 10, pendingSlots: 0 }, mine: { rewardState: 'paid', rewardPoints: 60 },
+    });
+    expect(awarded.rows.map(({ rank, rewardSlot }) => [rank, rewardSlot])).toEqual([
+      [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6], [8, 7], [9, 8], [10, 9], [21, 10],
+    ]);
+    const [[monthWallet]] = await state.db.query(
+      "SELECT COUNT(*) AS n, SUM(delta) AS points FROM points_log WHERE reason = 'leaderboard_reward' AND ref = 'month:2026-12'",
+    );
+    expect({ n: monthWallet.n, points: Number(monthWallet.points) }).toEqual({ n: 10, points: 850 });
+    const [receipts] = await state.db.query(
+      "SELECT request_id AS requestId FROM points_grant_operations WHERE user_id = 'monthly-2' ORDER BY request_id",
+    );
+    expect(receipts.map(({ requestId }) => requestId)).toEqual(['leaderboard:month:2026-12-01', 'leaderboard:week:2026-11-30']);
+    const [[alerts]] = await state.db.query(
+      "SELECT COUNT(*) AS n FROM notification WHERE source_type = 'leaderboard_reward' AND source_id = 'month:2026-12-01' AND browser_push_pending = 0 AND browser_push_created_at IS NULL",
+    );
+    expect(alerts.n).toBe(10);
+  });
+
+  it('到本月才配置试行时，不登记该月或补发过去月份', async () => {
+    const late = { ...config, monthlyRewardMonth: '2026-12-01', rewardsEnabled: true };
+    for (const start of ['2026-12-01', '2027-01-01']) {
+      const now = new Date(start + 'T00:00:00+08:00');
+      await runLeaderboardSettlement({ db: state.db, config: late, now });
+      expect(await readLeaderboard(null, 'month', false, { db: state.db, config: late, now }))
+        .toMatchObject({ monthly: null, previousAvailable: false });
+    }
+    const [[months]] = await state.db.query("SELECT COUNT(*) AS n FROM leaderboard_periods WHERE board = 'month'");
+    expect(months.n).toBe(0);
   });
 
   it('当周发奖配置可以在冻结前生效，冻结后恢复发放沿用原模式和奖额', async () => {
@@ -392,7 +484,7 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(await read('only-harvest')).toMatchObject({ mine: null, ownDays: 2, total: 1 });
     await runLeaderboardSettlement({ db: state.db, config, now: monday });
     expect(await read('only-harvest', 'week', true, monday)).toMatchObject({
-      phase: 'settled', mine: null, ownDays: 2, total: 1, rows: [{ nickname: '上榜玩家', rank: 1 }],
+      phase: 'settled', mine: null, ownDays: 2, total: 1, rows: [],
     });
     expect(await read('only-harvest', 'week', false, monday)).toMatchObject({ mine: null, ownDays: 1 });
     expect(await read(null, 'week', true, monday)).toMatchObject({ canParticipate: false, ownDays: 0 });

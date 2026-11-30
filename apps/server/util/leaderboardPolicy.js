@@ -11,6 +11,21 @@ export const LEADERBOARD_MIN_DAYS = 3;
 export const LEADERBOARD_REWARD_REASON = 'leaderboard_reward';
 export const LEADERBOARD_ACTIVITY_REASONS = Object.freeze(['checkin', 'quest', 'weekly']);
 
+const WEEK_REWARD_RULES = Object.freeze({
+  minimumScore: LEADERBOARD_MIN_SCORE,
+  minimumDays: LEADERBOARD_MIN_DAYS,
+  prizes: LEADERBOARD_PRIZES,
+});
+const MONTH_REWARD_RULES = Object.freeze({
+  minimumScore: 150,
+  minimumDays: 6,
+  prizes: Object.freeze([150, 120, 100, 80, 80, 80, 60, 60, 60, 60]),
+});
+
+export function leaderboardRewardRules(board) {
+  return board === 'month' ? MONTH_REWARD_RULES : WEEK_REWARD_RULES;
+}
+
 export function canViewLeaderboard({ user, adminContext }) {
   return !adminContext && Boolean(
     isPointsAudienceAccount(user) || (user?.role === 'root' && user.id && user.id !== 'visitor'),
@@ -30,7 +45,7 @@ export function leaderboardRange(board, now, previous = false) {
   const day = new Date(now.getTime() + BEIJING_OFFSET_MINUTES * 60_000);
   if (board === 'month') {
     const year = day.getUTCFullYear();
-    const month = day.getUTCMonth();
+    const month = day.getUTCMonth() - Number(previous);
     return { start: isoDay(new Date(Date.UTC(year, month, 1))), end: isoDay(new Date(Date.UTC(year, month + 1, 1))) };
   }
   const monday = addLeaderboardDays(isoDay(day), 1 - (day.getUTCDay() || 7) - (previous ? 7 : 0));
@@ -59,7 +74,14 @@ export function getLeaderboardConfig(env = process.env) {
   const firstRewardWeek = openWeek && env.POINTS_LEADERBOARD_FIRST_REWARD_WEEK
     ? readMonday(env.POINTS_LEADERBOARD_FIRST_REWARD_WEEK)
     : null;
-  return { openWeek, firstRewardWeek, rewardsEnabled: env.POINTS_LEADERBOARD_REWARDS_ENABLED === 'true' };
+  const trialMonth = env.POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH;
+  const monthlyRewardMonth = trialMonth ? `${trialMonth}-01` : null;
+  if (trialMonth && (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(trialMonth) || !openWeek || monthlyRewardMonth < openWeek)) {
+    throw Object.assign(new Error('Monthly leaderboard rewards require a full Beijing calendar month after opening'), {
+      code: 'LEADERBOARD_SCHEDULE_INVALID',
+    });
+  }
+  return { openWeek, firstRewardWeek, monthlyRewardMonth, rewardsEnabled: env.POINTS_LEADERBOARD_REWARDS_ENABLED === 'true' };
 }
 
 export function leaderboardOpen(config, now = new Date()) {
@@ -72,8 +94,8 @@ export function leaderboardWeekMode(week, config) {
   return week > config.openWeek || openingWeekEarnsRewards ? 'reward' : 'observation';
 }
 
-export function leaderboardQualified({ score, activeDays }) {
-  return score >= LEADERBOARD_MIN_SCORE && activeDays >= LEADERBOARD_MIN_DAYS;
+export function leaderboardQualified({ score, activeDays }, { minimumScore, minimumDays } = WEEK_REWARD_RULES) {
+  return score >= minimumScore && activeDays >= minimumDays;
 }
 
 export function compareLeaderboardScores(a, b) {
@@ -86,13 +108,15 @@ export function orderLeaderboard(scores, eligibleIds) {
     .map((score, index) => ({ ...score, rank: index + 1 }));
 }
 
-export function leaderboardAwards(rows, mode) {
-  const qualified = rows.filter(leaderboardQualified);
+export function leaderboardAwards(rows, mode, board = 'week') {
+  const rules = leaderboardRewardRules(board);
+  const qualified = rows.filter((row) => leaderboardQualified(row, rules));
   const awards = new Map();
   if (mode === 'reward') {
-    for (const { rank } of qualified) {
-      const points = LEADERBOARD_PRIZES[rank - 1];
-      if (points) awards.set(rank, points);
+    for (const [index, { rank }] of qualified.entries()) {
+      const slot = board === 'month' ? index + 1 : rank;
+      const points = rules.prizes[slot - 1];
+      if (points) awards.set(rank, { slot, points });
     }
   }
   return { qualifiedCount: qualified.length, awards };

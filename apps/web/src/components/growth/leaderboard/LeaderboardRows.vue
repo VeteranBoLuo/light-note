@@ -8,9 +8,13 @@
     :aria-busy="loading"
   >
     <header class="list-heading">
-      <h3><SvgIcon :src="icon.growth.rank" size="18" class="list-title-icon" aria-hidden="true" />{{ title }}</h3>
-      <span v-if="data && data.phase !== 'closing'">
-        {{ t(data.phase === 'settled' ? 'growth.leaderboard.frozenCount' : 'growth.leaderboard.playerCount', { n: data.total }) }}
+      <h3><SvgIcon v-if="!showAwards" :src="icon.growth.rank" size="18" class="list-title-icon" aria-hidden="true" />{{ title }}</h3>
+      <span v-if="showAwards && rows.length" class="award-status" :class="{ 'is-pending': awardsPending }" role="status">
+        <SvgIcon :src="awardsPending ? icon.common.time : icon.message.success" size="15" aria-hidden="true" />
+        {{ t(awardsPending ? 'growth.leaderboard.awards.paidSoFar' : 'growth.leaderboard.awards.winnerCount', { n: rows.length }) }}
+      </span>
+      <span v-else-if="!showAwards && data && data.phase !== 'closing'">
+        {{ t('growth.leaderboard.playerCount', { n: data.total }) }}
         · {{ t('growth.leaderboard.topLimit', { n: data.rules.limit }) }}
       </span>
     </header>
@@ -26,14 +30,23 @@
       <span>{{ t('growth.leaderboard.closingHint') }}</span>
       <BButton @click="emit('retry')">{{ t('common.refresh') }}</BButton>
     </div>
-    <div v-else-if="!data?.rows.length" class="list-state">
-      <span class="empty-mark" aria-hidden="true"><SvgIcon :src="icon.growth.trophy" size="34" /></span>
-      <strong>{{ t('growth.leaderboard.empty') }}</strong>
-      <span v-if="data?.phase !== 'settled'" class="empty-hint">
+    <div v-else-if="!rows.length" class="list-state" role="status">
+      <span class="empty-mark" aria-hidden="true"><SvgIcon :src="awardsPending ? icon.common.time : icon.growth.trophy" size="34" /></span>
+      <strong>{{ emptyTitle }}</strong>
+      <template v-if="awardsPending">
+        <span class="empty-hint">{{ t('growth.leaderboard.awards.pendingHint') }}</span>
+        <BButton :disabled="loading" @click="emit('retry')">{{ t('common.refresh') }}</BButton>
+      </template>
+      <span v-else-if="!showAwards" class="empty-hint">
         {{ t(data?.canParticipate === false ? 'growth.leaderboard.emptyViewerHint' : 'growth.leaderboard.startHint') }}
       </span>
     </div>
     <template v-else>
+      <div v-if="mobile && showAwards" class="award-mobile-heading">
+        <span>{{ t('growth.leaderboard.awards.place') }}</span>
+        <span>{{ t('growth.leaderboard.player') }}</span>
+        <span>{{ t('growth.leaderboard.awards.credited') }}</span>
+      </div>
       <MobileListSurface
         v-if="mobile"
         ref="mobileSurface"
@@ -43,34 +56,36 @@
         :aria-label="title"
       >
         <MobileListRow
-          v-for="row in data.rows"
+          v-for="row in rows"
           :key="row.rank"
           :selected="!('unavailable' in row) && row.isMe"
         >
           <template #leading>
-            <span class="place" :data-place="row.rank">
-              <SvgIcon v-if="row.rank <= 3" :src="icon.growth.medal" size="13" aria-hidden="true" />{{ row.rank }}
+            <span class="place" :data-place="position(row)">
+              <SvgIcon v-if="position(row) <= 3" :src="icon.growth.medal" size="13" aria-hidden="true" />{{ position(row) }}
             </span>
           </template>
           <span v-if="'unavailable' in row" class="muted">{{ t('growth.leaderboard.placeReserved') }}</span>
-          <LeaderboardIdentity v-else :entry="row" @profile="openProfile">
-            <template v-if="weekly">
+          <LeaderboardIdentity v-else :entry="row" :subtitle="playerSubtitle(row)" @profile="openProfile">
+            <template v-if="showQualification">
               <span>{{ t('growth.leaderboard.effectiveDaysValue', { n: row.activeDays }) }}</span>
-              <span :class="{ qualified: row.qualified }">{{ qualificationLabel(row) }}</span>
+              <span :class="qualificationClass(row)">{{ qualificationLabel(row) }}</span>
             </template>
           </LeaderboardIdentity>
           <template #trailing>
-            <strong class="rank-score">{{ 'unavailable' in row ? '—' : number(row.score) }}</strong>
+            <strong class="rank-score" :class="{ 'award-points': showAwards && !('unavailable' in row) }">
+              {{ rowPoints(row) }}<small v-if="showAwards && !('unavailable' in row)">{{ t('growth.leaderboard.rewardPointUnit') }}</small>
+            </strong>
           </template>
         </MobileListRow>
       </MobileListSurface>
       <BTable
         v-else
         class="rank-desktop"
-        :class="{ 'is-weekly': weekly }"
+        :class="{ 'has-qualification': showQualification }"
         :fill="bounded"
         :columns="columns"
-        :data="data.rows"
+        :data="rows"
         row-key="rank"
         :row-class="(record) => record.isMe === true ? 'is-self' : undefined"
       >
@@ -78,26 +93,25 @@
           <span
             v-if="column.key === 'rank'"
             class="place"
-            :data-place="record.rank"
+            :data-place="position(record)"
           >
-            <SvgIcon v-if="record.rank <= 3" :src="icon.growth.medal" size="13" aria-hidden="true" />{{ record.rank }}
+            <SvgIcon v-if="position(record) <= 3" :src="icon.growth.medal" size="13" aria-hidden="true" />{{ position(record) }}
           </span>
           <template v-else-if="column.key === 'player'">
             <span v-if="record.unavailable" class="muted">{{ t('growth.leaderboard.placeReserved') }}</span>
-            <LeaderboardIdentity v-else :entry="record" @profile="openProfile" />
+            <LeaderboardIdentity v-else :entry="record" :subtitle="playerSubtitle(record)" @profile="openProfile" />
           </template>
           <span v-else-if="column.key === 'days'" class="muted">
             {{ record.unavailable ? '—' : t('growth.leaderboard.daysValue', { n: record.activeDays }) }}
           </span>
-          <strong v-else-if="column.key === 'score'" class="rank-score">
-            {{ record.unavailable ? '—' : number(record.score) }}
+          <strong v-else-if="column.key === 'score'" class="rank-score" :class="{ 'award-points': showAwards && !record.unavailable }">
+            {{ rowPoints(record) }}<small v-if="showAwards && !record.unavailable">{{ t('growth.leaderboard.rewardPointUnit') }}</small>
           </strong>
-          <span v-else :class="record.qualified ? 'qualified' : 'muted'">
+          <span v-else :class="record.unavailable ? 'muted' : qualificationClass(record)">
             {{ record.unavailable ? '—' : qualificationLabel(record) }}
           </span>
         </template>
       </BTable>
-      <p v-if="data.phase === 'settled'" class="list-foot">{{ t('growth.leaderboard.historyHint') }}</p>
     </template>
   </BCard>
 </template>
@@ -105,7 +119,7 @@
 <script lang="ts" setup>
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import type { LeaderboardData, LeaderboardEntry } from '@/api/pointsLeaderboardApi';
+  import type { LeaderboardData, LeaderboardEntry, LeaderboardRow } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -121,7 +135,8 @@
   const props = defineProps<{
     title: string;
     data: LeaderboardData | null;
-    weekly: boolean;
+    showAwards: boolean;
+    showQualification: boolean;
     mobile: boolean;
     bounded: boolean;
     loading: boolean;
@@ -136,19 +151,65 @@
   useDensityScrollAnchor(computed(() => mobileSurface.value?.$el ?? null));
   const formatter = computed(() => new Intl.NumberFormat(locale.value));
   const number = (value: number) => formatter.value.format(value);
+  const summary = computed(() => props.data?.weekly ?? props.data?.monthly);
+  const awardsPending = computed(() => props.showAwards && (summary.value?.pendingSlots ?? 0) > 0);
+  const rows = computed(() => {
+    const snapshotRows = props.data?.rows ?? [];
+    if (!props.showAwards) return snapshotRows;
+    return snapshotRows.filter((row) => 'unavailable' in row ? row.rewardSlot != null : row.rewardState === 'paid');
+  });
+  const emptyTitle = computed(() => {
+    if (!props.showAwards) return t('growth.leaderboard.empty');
+    if (awardsPending.value) return t('growth.leaderboard.awards.pending');
+    return t(summary.value?.mode === 'observation' ? 'growth.leaderboard.awards.observation' : 'growth.leaderboard.awards.empty');
+  });
   const columns = computed<Column[]>(() => {
     const result: Column[] = [
-      { key: 'rank', title: t('growth.leaderboard.rank'), width: 56 },
+      { key: 'rank', title: t(props.showAwards ? 'growth.leaderboard.awards.place' : 'growth.leaderboard.rank'), width: 56 },
       { key: 'player', title: t('growth.leaderboard.player') },
     ];
-    if (props.weekly) result.push({ key: 'days', title: t('growth.leaderboard.days'), width: 92 });
+    if (props.showAwards) {
+      result.push({ key: 'score', title: t('growth.leaderboard.awards.credited'), width: 112 });
+      return result;
+    }
+    if (props.showQualification) result.push({ key: 'days', title: t('growth.leaderboard.days'), width: 104 });
     result.push({ key: 'score', title: t('growth.leaderboard.score'), width: 80 });
-    if (props.weekly) result.push({ key: 'qualification', title: t('growth.leaderboard.qualification'), width: 112 });
+    if (props.showQualification) {
+      const label = props.data?.board === 'month' ? 'rewardStatus' : 'qualification';
+      result.push({ key: 'qualification', title: t('growth.leaderboard.' + label), width: 112 });
+    }
     return result;
   });
 
+  function position(row: LeaderboardRow) {
+    return props.showAwards ? row.rewardSlot ?? row.rank : row.rank;
+  }
+
+  function playerSubtitle(row: LeaderboardEntry) {
+    if (props.showAwards && props.data?.board === 'month') {
+      return t('growth.leaderboard.awards.monthRank', { n: number(row.rank) });
+    }
+  }
+
+  function rowPoints(row: LeaderboardRow) {
+    if ('unavailable' in row) return '—';
+    return props.showAwards ? `+${number(row.rewardPoints)}` : number(row.score);
+  }
+
+  function hasProjectedReward(row: LeaderboardEntry) {
+    return props.data?.board === 'month' && row.rewardPoints > 0;
+  }
+
   function qualificationLabel(row: LeaderboardEntry) {
+    if (hasProjectedReward(row)) {
+      return t('growth.leaderboard.rowRewardProjected', { n: number(row.rewardPoints) });
+    }
     return t(row.qualified ? 'growth.leaderboard.qualified' : 'growth.leaderboard.notQualified');
+  }
+
+  function qualificationClass(row: LeaderboardEntry) {
+    if (hasProjectedReward(row)) return 'row-reward';
+    return row.qualified ? 'qualified' : 'muted';
   }
 </script>
 
@@ -201,6 +262,28 @@
 
   .leaderboard-list--mobile .list-heading {
     padding-block: var(--ui-space-10, 10px);
+  }
+
+  .list-heading .award-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4, 4px);
+    color: var(--chip-success-fg);
+
+    &.is-pending { color: var(--chip-pending-fg); }
+  }
+
+  .award-mobile-heading {
+    display: grid;
+    grid-template-columns: var(--ui-layout-36, 36px) minmax(0, 1fr) auto;
+    gap: var(--ui-space-12, 12px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
+    background: var(--workspace-canvas);
+    border-block-start: 1px solid var(--workspace-divider);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+
+    span:first-child { text-align: center; }
   }
 
   .list-state {
@@ -266,8 +349,8 @@
 
     :deep(.header-cell:last-child),
     :deep(.table-cell:last-child),
-    &.is-weekly :deep(.header-cell:nth-last-child(2)),
-    &.is-weekly :deep(.table-cell:nth-last-child(2)) {
+    &.has-qualification :deep(.header-cell:nth-last-child(2)),
+    &.has-qualification :deep(.table-cell:nth-last-child(2)) {
       justify-content: flex-end;
     }
   }
@@ -286,8 +369,20 @@
   }
 
   .rank-score { font-size: var(--ui-font-16, 16px); font-weight: 700; }
+  .award-points {
+    color: var(--workspace-purple-text);
+    white-space: nowrap;
+
+    small {
+      margin-inline-start: var(--ui-space-3, 3px);
+      font-size: var(--ui-font-12, 12px);
+      font-weight: 500;
+      color: var(--desc-color);
+    }
+  }
   .muted { color: var(--desc-color); }
   .qualified { color: var(--chip-success-fg); font-weight: 650; }
+  .row-reward { color: var(--workspace-purple-text); font-weight: 650; }
 
   .place {
     display: flex;
@@ -319,11 +414,4 @@
     }
   }
 
-  .list-foot {
-    margin: 0;
-    padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
-    border-top: 1px solid var(--workspace-divider);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
 </style>

@@ -33,7 +33,7 @@ export async function getLeaderboard(req, res) {
     if (!available(req, res, config, now)) return;
     const board = req.query.board ?? 'week';
     const period = req.query.period ?? 'current';
-    if (!LEADERBOARD_TYPES.includes(board) || (period !== 'current' && (period !== 'previous' || board !== 'week'))) {
+    if (!LEADERBOARD_TYPES.includes(board) || (period !== 'current' && (period !== 'previous' || board === 'total'))) {
       return res.status(400).send(resultData({ code: 'LEADERBOARD_FILTER_INVALID' }, 400,
         L(req, '榜单或期次无效', 'Invalid leaderboard or period')));
     }

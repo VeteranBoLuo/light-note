@@ -26,6 +26,7 @@ describe('积分排行榜周期与门槛', () => {
     expect(leaderboardRange('week', new Date('2026-12-27T15:59:59Z'))).toEqual({ start: '2026-12-21', end: '2026-12-28' });
     expect(leaderboardRange('week', new Date('2026-12-27T16:00:00Z'))).toEqual({ start: '2026-12-28', end: '2027-01-04' });
     expect(leaderboardRange('month', new Date('2026-12-31T16:00:00Z'))).toEqual({ start: '2027-01-01', end: '2027-02-01' });
+    expect(leaderboardRange('month', new Date('2026-12-31T16:00:00Z'), true)).toEqual({ start: '2026-12-01', end: '2027-01-01' });
     expect(leaderboardSqlDate('2027-01-04', leaderboardServerShift(0))).toBe('2027-01-03 16:00:00');
   });
 
@@ -52,6 +53,16 @@ describe('积分排行榜周期与门槛', () => {
     expect(ordered.map((row) => row.userId)).toEqual(['a', 'b', 'd', 'c']);
   });
 
+  it('月榜试行仅接受开榜后的完整北京时间自然月', () => {
+    const env = { POINTS_LEADERBOARD_OPEN_WEEK: '2026-11-23' };
+    expect(getLeaderboardConfig(env).monthlyRewardMonth).toBeNull();
+    expect(getLeaderboardConfig({ ...env, POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: '2026-12' }).monthlyRewardMonth)
+      .toBe('2026-12-01');
+    for (const month of ['2026-11', '2026-13', '2026-12-01']) {
+      expect(() => getLeaderboardConfig({ ...env, POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: month })).toThrow(/full Beijing calendar month/);
+    }
+  });
+
   it.each([
     [[false, false, false], []],
     [[true, false, false], [[1, 88]]],
@@ -65,8 +76,24 @@ describe('积分排行榜周期与门槛', () => {
     }));
     expect(leaderboardAwards(candidates, 'reward')).toEqual({
       qualifiedCount: eligibility.filter(Boolean).length + 1,
-      awards: new Map(entries),
+      awards: new Map(entries.map(([rank, points]) => [rank, { slot: rank, points }])),
     });
     expect(leaderboardAwards(candidates, 'observation').awards.size).toBe(0);
+  });
+
+  it('月榜以达标顺序分奖，跳过资格不足者且满发 850 分', () => {
+    const rows = Array.from({ length: 13 }, (_, index) => ({
+      rank: index + 1,
+      score: index === 12 ? 149 : 150,
+      activeDays: index === 0 ? 5 : 6,
+    }));
+    const { qualifiedCount, awards } = leaderboardAwards(rows, 'reward', 'month');
+    expect(qualifiedCount).toBe(11);
+    expect([...awards.keys()]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(awards.get(2)).toEqual({ slot: 1, points: 150 });
+    expect(awards.get(11)).toEqual({ slot: 10, points: 60 });
+    expect([...awards.values()].map(({ points }) => points)).toEqual([150, 120, 100, 80, 80, 80, 60, 60, 60, 60]);
+    expect([...awards.values()].reduce((total, { points }) => total + points, 0)).toBe(850);
+    expect(leaderboardAwards(rows, 'observation', 'month').awards.size).toBe(0);
   });
 });

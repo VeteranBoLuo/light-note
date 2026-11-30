@@ -26,7 +26,8 @@
           <BChip v-if="entry.isMe" tone="pin">{{ t('growth.leaderboard.you') }}</BChip>
           <BChip v-else-if="entry.champion" tone="pending">{{ t('growth.leaderboard.champion') }}</BChip>
         </span>
-        <span v-if="entry.communityId" class="identity-id">@{{ entry.communityId }}</span>
+        <span v-if="subtitle" class="identity-subtitle">{{ subtitle }}</span>
+        <span v-else-if="entry.communityId" class="identity-id">@{{ entry.communityId }}</span>
         <span v-else class="identity-id-placeholder">{{ t('growth.leaderboard.identityPending') }}</span>
       </span>
     </component>
@@ -43,7 +44,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
-  const props = defineProps<{ entry: LeaderboardEntry }>();
+  const props = defineProps<{ entry: LeaderboardEntry; subtitle?: string }>();
   const emit = defineEmits<{ profile: [communityId: string, trigger: HTMLElement] }>();
   const { t } = useI18n();
   const failedAvatar = ref<string | null>(null);
@@ -127,6 +128,7 @@
 
   .identity-id,
   .identity-id-placeholder,
+  .identity-subtitle,
   .identity-details {
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);

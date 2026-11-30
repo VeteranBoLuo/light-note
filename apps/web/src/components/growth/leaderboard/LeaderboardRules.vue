@@ -27,7 +27,9 @@
         <li>{{ t('growth.leaderboard.rulesManorSale') }}</li>
         <li>{{ t('growth.leaderboard.rulesCycle') }}</li>
         <li>{{ t('growth.leaderboard.rulesDays') }}</li>
-        <li>{{ t('growth.leaderboard.rulesPrizes', { score: rules.minimumScore, days: rules.minimumDays }) }}</li>
+        <li>{{ t(board === 'month' ? 'growth.leaderboard.rulesMonthPrizes' : 'growth.leaderboard.rulesPrizes', {
+          score: rules.minimumScore, days: rules.minimumDays, seats: rules.prizes.length,
+        }) }}</li>
         <li>{{ t('growth.leaderboard.rulesIdentity', { limit: rules.limit }) }}</li>
       </ul>
     </div>
@@ -41,7 +43,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
 
-  const props = defineProps<{ mobile: boolean; open: boolean; rules: LeaderboardData['rules'] }>();
+  const props = defineProps<{ board: LeaderboardType; mobile: boolean; open: boolean; rules: LeaderboardData['rules'] }>();
   const emit = defineEmits<{ close: [] }>();
   const { t } = useI18n();
   const boards: LeaderboardType[] = ['week', 'month', 'total'];

@@ -56,38 +56,40 @@ async function transaction(db, work) {
   }
 }
 
-async function recordWeek(db, week, config) {
+async function recordPeriod(db, board, range, mode) {
   await db.query(
     `INSERT INTO leaderboard_periods (board, period_key, period_end, mode)
-       VALUES ('week', ?, ?, ?)
+       VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE period_key = VALUES(period_key)`,
-    [week, addLeaderboardDays(week, 7), leaderboardWeekMode(week, config)],
+    [board, range.start, range.end, mode],
   );
 }
 
-async function freezeWeek(db, week, config) {
+function weekRange(week) {
+  return { start: week, end: addLeaderboardDays(week, 7) };
+}
+
+async function freezePeriod(db, board, range, mode) {
   return transaction(db, async (conn) => {
-    await recordWeek(conn, week, config);
+    if (board === 'week') await recordPeriod(conn, board, range, mode);
     const [[period]] = await conn.query(
-      "SELECT state FROM leaderboard_periods WHERE board = 'week' AND period_key = ? FOR UPDATE",
-      [week],
+      'SELECT state FROM leaderboard_periods WHERE board = ? AND period_key = ? FOR UPDATE',
+      [board, range.start],
     );
-    if (period.state !== 'open') return false;
+    if (period?.state !== 'open') return false;
 
     // Lock before the first snapshot read so all previously written facts are visible.
     await lockLeaderboardFacts(conn, { forSettlement: true });
-    const mode = leaderboardWeekMode(week, config);
-    const range = { start: week, end: addLeaderboardDays(week, 7) };
-    const { scores } = await readLeaderboardScores('week', range, conn);
+    const { scores } = await readLeaderboardScores(board, range, conn);
     const accounts = await readLeaderboardAccounts(conn, scores.map((row) => row.userId));
     const ranked = orderLeaderboard(scores, accounts);
-    const { qualifiedCount, awards } = leaderboardAwards(ranked, mode);
+    const { qualifiedCount, awards } = leaderboardAwards(ranked, mode, board);
     // Freeze every place so players can also see their own rank below the public cutoff.
     for (let offset = 0; offset < ranked.length; offset += BATCH_SIZE) {
       const records = ranked.slice(offset, offset + BATCH_SIZE).map((row) => {
-        const points = awards.get(row.rank) ?? 0;
-        return ['week', week, row.userId, row.rank, row.score, row.activeDays,
-          points ? row.rank : null, points, points ? 'pending' : 'none'];
+        const award = awards.get(row.rank);
+        return [board, range.start, row.userId, row.rank, row.score, row.activeDays,
+          award?.slot ?? null, award?.points ?? 0, award ? 'pending' : 'none'];
       });
       await conn.query(
         `INSERT INTO leaderboard_results
@@ -98,8 +100,8 @@ async function freezeWeek(db, week, config) {
     }
     await conn.query(
       `UPDATE leaderboard_periods SET mode = ?, state = ?, frozen_at = NOW(), qualified_count = ?, slots = ?
-        WHERE board = 'week' AND period_key = ?`,
-      [mode, awards.size ? 'frozen' : 'complete', qualifiedCount, awards.size, week],
+        WHERE board = ? AND period_key = ?`,
+      [mode, awards.size ? 'frozen' : 'complete', qualifiedCount, awards.size, board, range.start],
     );
     return true;
   });
@@ -120,33 +122,35 @@ async function activeAccountForUpdate(conn, userId) {
   return Number(ban?.active) === 1 ? null : account;
 }
 
-async function sendAward(db, { week, userId }) {
+async function sendAward(db, { board, periodKey, userId }) {
   return transaction(db, async (conn) => {
     const [[row]] = await conn.query(
       `SELECT position AS \`rank\`, reward_points AS points, reward_slot AS slot, reward_state AS state
-         FROM leaderboard_results WHERE board = 'week' AND period_key = ? AND user_id = ? FOR UPDATE`,
-      [week, userId],
+         FROM leaderboard_results WHERE board = ? AND period_key = ? AND user_id = ? FOR UPDATE`,
+      [board, periodKey, userId],
     );
     if (row?.state !== 'pending') return;
     if (!(await activeAccountForUpdate(conn, userId))) {
       await conn.query(
         `UPDATE leaderboard_results SET reward_state = 'skipped', reward_error = 'account_ineligible'
-          WHERE board = 'week' AND period_key = ? AND user_id = ?`,
-        [week, userId],
+          WHERE board = ? AND period_key = ? AND user_id = ?`,
+        [board, periodKey, userId],
       );
       return;
     }
     const points = Number(row.points);
+    const weekly = board === 'week';
+    const month = periodKey.slice(0, 7);
     const receipt = await grantPointsIdempotently(
       {
         userId,
-        requestId: `leaderboard:week:${week}`,
+        requestId: `leaderboard:${board}:${periodKey}`,
         operationType: LEADERBOARD_REWARD_REASON,
         reason: LEADERBOARD_REWARD_REASON,
-        ref: week,
-        policyVersion: 'leaderboard-v1',
+        ref: weekly ? periodKey : `month:${month}`,
+        policyVersion: weekly ? 'leaderboard-v1' : 'leaderboard-month-v1',
         points,
-        meta: { week, rank: Number(row.rank), rewardSlot: Number(row.slot) },
+        meta: { ...(weekly ? { week: periodKey } : { month }), rank: Number(row.rank), rewardSlot: Number(row.slot) },
       },
       { db: conn },
     );
@@ -154,49 +158,60 @@ async function sendAward(db, { week, userId }) {
       throw Object.assign(new Error('Leaderboard receipt differs from frozen award'), { code: 'LEADERBOARD_REWARD_MISMATCH' });
     }
     await conn.query(
-      "UPDATE leaderboard_results SET reward_state = 'paid' WHERE board = 'week' AND period_key = ? AND user_id = ?",
-      [week, userId],
+      "UPDATE leaderboard_results SET reward_state = 'paid' WHERE board = ? AND period_key = ? AND user_id = ?",
+      [board, periodKey, userId],
     );
   });
 }
 
-async function notifyAward(db, { week, userId }) {
+async function notifyAward(db, { board, periodKey, userId }) {
   return transaction(db, async (conn) => {
     const [[row]] = await conn.query(
       `SELECT position AS \`rank\`, reward_slot AS slot, reward_points AS points, reward_state AS state, notified_at AS notifiedAt
-         FROM leaderboard_results WHERE board = 'week' AND period_key = ? AND user_id = ? FOR UPDATE`,
-      [week, userId],
+         FROM leaderboard_results WHERE board = ? AND period_key = ? AND user_id = ? FOR UPDATE`,
+      [board, periodKey, userId],
     );
     if (row?.state !== 'paid' || row.notifiedAt) return;
     const account = await activeAccountForUpdate(conn, userId);
     if (account && account.inApp !== 'false') {
-      const end = addLeaderboardDays(week, 6);
       const en = account.lang === 'en-US';
+      const weekly = board === 'week';
+      const month = periodKey.slice(0, 7);
+      const [year, monthNumber] = month.split('-');
+      const weeklyContent = en
+        ? `${periodKey} – ${addLeaderboardDays(periodKey, 6)}: your rank was #${row.rank} and you earned ${row.points} points.`
+        : `${periodKey} 至 ${addLeaderboardDays(periodKey, 6)}，你在周榜排名第 ${row.rank}，获得 ${row.points} 积分奖励。`;
+      const monthlyContent = en
+        ? `${month}: you placed #${row.slot} among qualified players and earned ${row.points} points.`
+        : `${year} 年 ${Number(monthNumber)} 月，你在达标玩家中排名第 ${row.slot}，获得 ${row.points} 积分奖励。`;
       await createNotification(userId, {
         type: 'system',
-        title: en ? 'Weekly leaderboard reward' : '积分周榜奖励已到账',
-        content: en
-          ? `${week} – ${end}: your rank was #${row.rank} and you earned ${row.points} points.`
-          : `${week} 至 ${end}，你在周榜排名第 ${row.rank}，获得 ${row.points} 积分奖励。`,
-        link: '/growth?section=leaderboard',
+        title: weekly
+          ? (en ? 'Weekly leaderboard reward' : '积分周榜奖励已到账')
+          : (en ? 'Monthly leaderboard reward' : '积分月榜奖励已到账'),
+        content: weekly ? weeklyContent : monthlyContent,
+        link: weekly ? '/growth?section=leaderboard' : '/growth?section=leaderboard&board=month',
         sourceType: LEADERBOARD_REWARD_REASON,
-        sourceId: `week:${week}`,
-        meta: { week, rank: Number(row.rank), rewardSlot: Number(row.slot), points: Number(row.points) },
+        sourceId: `${board}:${periodKey}`,
+        meta: {
+          ...(weekly ? { week: periodKey } : { month }),
+          rank: Number(row.rank), rewardSlot: Number(row.slot), points: Number(row.points),
+        },
         inAppOnly: true,
       }, conn);
     }
     await conn.query(
       'UPDATE leaderboard_results SET notified_at = NOW() WHERE board = ? AND period_key = ? AND user_id = ?',
-      ['week', week, userId],
+      [board, periodKey, userId],
     );
   });
 }
 
 async function processOutbox(db, state, handler) {
   const [rows] = await db.query(
-    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS week, user_id AS userId
-       FROM leaderboard_results WHERE board = 'week' AND reward_state = ? AND notified_at IS NULL
-      ORDER BY period_key, position LIMIT ?`,
+    `SELECT board, DATE_FORMAT(period_key, '%Y-%m-%d') AS periodKey, user_id AS userId
+       FROM leaderboard_results WHERE board IN ('week', 'month') AND reward_state = ? AND notified_at IS NULL
+      ORDER BY period_key, board, position LIMIT ?`,
     [state, BATCH_SIZE],
   );
   for (const row of rows) {
@@ -208,21 +223,21 @@ async function processOutbox(db, state, handler) {
   }
 }
 
-async function finishWeeks(db) {
+async function finishPeriods(db) {
   // Frozen result rows only move toward completion. Read the candidates without
   // locking the outbox, then update one primary-key row at a time.
   const [completed] = await db.query(
-    `SELECT DATE_FORMAT(p.period_key, '%Y-%m-%d') AS week
-       FROM leaderboard_periods p WHERE p.board = 'week' AND p.state = 'frozen'
+    `SELECT p.board, DATE_FORMAT(p.period_key, '%Y-%m-%d') AS periodKey
+       FROM leaderboard_periods p WHERE p.board IN ('week', 'month') AND p.state = 'frozen'
         AND NOT EXISTS (
           SELECT 1 FROM leaderboard_results r WHERE r.board = p.board AND r.period_key = p.period_key
             AND (r.reward_state = 'pending' OR (r.reward_state = 'paid' AND r.notified_at IS NULL))
         )`,
   );
-  for (const { week } of completed) {
+  for (const { board, periodKey } of completed) {
     await db.query(
-      "UPDATE leaderboard_periods SET state = 'complete' WHERE board = 'week' AND period_key = ? AND state = 'frozen'",
-      [week],
+      "UPDATE leaderboard_periods SET state = 'complete' WHERE board = ? AND period_key = ? AND state = 'frozen'",
+      [board, periodKey],
     );
   }
 }
@@ -234,10 +249,23 @@ export async function runLeaderboardSettlement({ db = pool, config = getLeaderbo
     const [[clock]] = await db.query('SELECT UNIX_TIMESTAMP() AS seconds');
     now = new Date(Number(clock.seconds) * 1000);
   }
+  const { start: thisMonth } = leaderboardRange('month', now);
+  const trialStart = config.monthlyRewardMonth;
+  // Register the trial before its first day so a late config change cannot pay a past or partial month.
+  if (trialStart && trialStart > thisMonth) {
+    const trial = leaderboardRange('month', new Date(`${trialStart}T00:00:00Z`));
+    const [[scheduled]] = await db.query(
+      "SELECT 1 AS registered FROM leaderboard_periods WHERE board = 'month' AND period_key = ?",
+      [trialStart],
+    );
+    if (!scheduled) await recordPeriod(db, 'month', trial, 'reward');
+  }
   if (!leaderboardOpen(config, now)) return;
   const { start: thisWeek } = leaderboardRange('week', now);
-  await recordWeek(db, config.openWeek, config);
-  if (thisWeek !== config.openWeek) await recordWeek(db, thisWeek, config);
+  await recordPeriod(db, 'week', weekRange(config.openWeek), leaderboardWeekMode(config.openWeek, config));
+  if (thisWeek !== config.openWeek) {
+    await recordPeriod(db, 'week', weekRange(thisWeek), leaderboardWeekMode(thisWeek, config));
+  }
 
   const [finished] = await db.query(
     `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS week FROM leaderboard_periods
@@ -249,15 +277,28 @@ export async function runLeaderboardSettlement({ db = pool, config = getLeaderbo
   for (let week = config.openWeek; week < thisWeek && remaining; week = addLeaderboardDays(week, 7)) {
     if (closed.has(week)) continue;
     try {
-      await freezeWeek(db, week, config);
+      await freezePeriod(db, 'week', weekRange(week), leaderboardWeekMode(week, config));
     } catch (error) {
       console.error('[leaderboard] freeze failed code=%s', stableAgentErrorCode(error));
     }
     remaining--;
   }
+  const [months] = await db.query(
+    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS startDate, DATE_FORMAT(period_end, '%Y-%m-%d') AS endDate
+       FROM leaderboard_periods WHERE board = 'month' AND mode = 'reward' AND state = 'open' AND period_end <= ?
+      ORDER BY period_key LIMIT ?`,
+    [thisMonth, WEEKS_PER_TICK],
+  );
+  for (const { startDate, endDate } of months) {
+    try {
+      await freezePeriod(db, 'month', { start: startDate, end: endDate }, 'reward');
+    } catch (error) {
+      console.error('[leaderboard] monthly freeze failed code=%s', stableAgentErrorCode(error));
+    }
+  }
   if (config.rewardsEnabled) await processOutbox(db, 'pending', sendAward);
   await processOutbox(db, 'paid', notifyAward);
-  await finishWeeks(db);
+  await finishPeriods(db);
 }
 
 export function startLeaderboardScheduler() {

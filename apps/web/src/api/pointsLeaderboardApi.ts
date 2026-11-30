@@ -18,7 +18,16 @@ export interface LeaderboardEntry {
   rewardState: 'none' | 'pending' | 'paid' | 'skipped';
 }
 
-export type LeaderboardRow = LeaderboardEntry | { rank: number; unavailable: true };
+export type LeaderboardRow = LeaderboardEntry | { rank: number; unavailable: true; rewardSlot?: number };
+
+export interface LeaderboardRewardSummary {
+  mode: 'observation' | 'reward' | 'scheduled';
+  qualifiedCount: number;
+  slots: number;
+  paidSlots: number;
+  pendingSlots?: number;
+  opensOn?: string;
+}
 
 export interface LeaderboardData {
   board: LeaderboardType;
@@ -31,7 +40,8 @@ export interface LeaderboardData {
   ownDays: number;
   total: number;
   scoreAtLastSeat?: number | null;
-  weekly: { mode: 'observation' | 'reward'; qualifiedCount: number; slots: number; paidSlots: number } | null;
+  weekly: LeaderboardRewardSummary | null;
+  monthly?: LeaderboardRewardSummary | null;
   rules: { limit: number; minimumScore: number; minimumDays: number; prizes: number[] };
 }
 
