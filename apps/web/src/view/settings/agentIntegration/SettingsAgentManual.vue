@@ -24,7 +24,7 @@
           <BButton type="text" size="small" @click="openPreview">{{ t('agentIntegration.manual.enlarge') }}</BButton>
         </figcaption>
         <nav class="manual-steps" :aria-label="t('agentIntegration.manual.stepsLabel')">
-          <ol class="manual-step-list" :class="{ 'manual-step-list--three': workBuddy }">
+          <ol class="manual-step-list" :class="{ 'manual-step-list--workbuddy': workBuddy }">
             <li v-for="(step, index) in steps" :key="step.key">
               <BButton
                 type="text"
@@ -35,29 +35,46 @@
                 @click="stepIndex = index"
               >
                 <span class="manual-step-number">{{ index + 1 }}</span>
-                <span>{{ t('agentIntegration.manual.steps.' + step.key + '.title') }}</span>
+                <span>{{ stepTitle(step.key) }}</span>
               </BButton>
             </li>
           </ol>
         </nav>
         <div id="manual-step-guide" class="manual-step-guide">
+          <div class="manual-instructions" aria-live="polite">
+            <p class="manual-path">{{ t('agentIntegration.manual.steps.' + activeStep.key + '.instruction') }}</p>
+            <p v-if="lastStep" class="manual-restart">
+              <strong>{{ t('agentIntegration.manual.restartLabel', { client }) }}</strong>
+              {{ t('agentIntegration.manual.restartHint') }}
+            </p>
+          </div>
           <BButton
             class="manual-screenshot"
+            :class="{
+              'manual-screenshot--workbuddy': workBuddy,
+              'manual-screenshot--wide': activeStep.key === 'workBuddyList' || activeStep.key === 'workBuddyEnable',
+            }"
+            :style="{ aspectRatio: screenshotAspect }"
             :aria-label="t('agentIntegration.manual.enlarge') + ' · ' + stepTitle(activeStep.key)"
             @click="openPreview"
           >
             <span class="manual-screenshot-image" :style="{ width: screenshotWidth }">
-              <img :src="activeStep.image" alt="" />
+              <img :src="activeStep.image" :width="activeStep.width" :height="activeStep.height" alt="" />
               <template v-if="activeStep.key === 'codexFill'">
                 <span class="manual-marker manual-marker-url" aria-hidden="true">1</span>
                 <span class="manual-marker manual-marker-name" aria-hidden="true">2</span>
                 <span class="manual-marker manual-marker-value" aria-hidden="true">3</span>
               </template>
+              <span v-if="activeStep.key === 'workBuddyList'" class="manual-highlight manual-highlight-workBuddySidebar" aria-hidden="true"></span>
               <span v-if="activeStep.highlight" class="manual-highlight" :class="'manual-highlight-' + activeStep.key" aria-hidden="true"></span>
             </span>
           </BButton>
-          <p class="manual-path" aria-live="polite">{{ t('agentIntegration.manual.steps.' + activeStep.key + '.instruction') }}</p>
-          <p class="manual-note">{{ t('agentIntegration.manual.screenshotHint') }}</p>
+          <p v-if="activeStep.key === 'codexFill' || activeStep.key === 'workBuddyFill'" class="manual-note">
+            {{ t('agentIntegration.manual.screenshotHint') }}
+          </p>
+          <p v-else-if="activeStep.key === 'workBuddyEnable'" class="manual-note">
+            {{ t('agentIntegration.manual.enabledExample') }}
+          </p>
         </div>
       </figure>
 
@@ -95,7 +112,7 @@
               id="manual-mcp-secret"
               :key="client"
               :type="workBuddy ? 'textarea' : 'text'"
-              :rows="7"
+              :rows="isMobileLayout ? 7 : 11"
               :value="visibleValue"
               readonly
             />
@@ -118,8 +135,10 @@
           </div>
         </div>
         <p v-if="replacedLegacy" class="manual-note" role="status">{{ t('agentIntegration.manual.legacyUpdated') }}</p>
-        <p class="manual-note">{{ t('agentIntegration.manual.reuse') }}</p>
-        <p class="manual-note">{{ t(workBuddy ? 'agentIntegration.manual.mergeConfig' : 'agentIntegration.manual.codexSave') }}</p>
+        <div class="manual-config-notes">
+          <p class="manual-note">{{ t(workBuddy ? 'agentIntegration.manual.mergeConfig' : 'agentIntegration.manual.codexSave') }}</p>
+          <p class="manual-note">{{ t('agentIntegration.manual.reuse') }}</p>
+        </div>
         <div v-if="guideError" class="manual-actions">
           <span class="manual-error" role="status">{{ t('agentIntegration.manual.guideError') }}</span>
           <BButton size="small" @click="loadGuide">{{ t('agentIntegration.retry') }}</BButton>
@@ -151,10 +170,13 @@
   import workBuddyConnectors from '@/assets/img/agent-integration/workbuddy-connectors.webp';
   import workBuddyManage from '@/assets/img/agent-integration/workbuddy-mcp-manage.webp';
   import workBuddyScreenshot from '@/assets/img/agent-integration/workbuddy-mcp-settings.webp';
+  import workBuddyTrust from '@/assets/img/agent-integration/workbuddy-mcp-trust.webp';
+  import workBuddyEnabled from '@/assets/img/agent-integration/workbuddy-mcp-enabled.webp';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { copyTextToClipboard } from '@/utils/clipboard';
 
   const BImageViewer = defineAsyncComponent(() => import('@/components/base/Viewer/BImageViewer.vue'));
@@ -165,6 +187,7 @@
   }>();
   defineEmits<{ close: [] }>();
   const { t } = useI18n();
+  const isMobileLayout = useMobileLayout();
   const clients = ['Codex', 'WorkBuddy'];
   const client = ref('Codex');
   const stepIndex = ref(0);
@@ -175,9 +198,11 @@
     { key: 'codexFill', width: 1536, height: 1024, image: codexScreenshot, highlight: false },
   ];
   const workBuddySteps = [
-    { key: 'workBuddyList', width: 1903, height: 826, image: workBuddyConnectors, highlight: true },
-    { key: 'workBuddyManage', width: 1727, height: 911, image: workBuddyManage, highlight: true },
-    { key: 'workBuddyFill', width: 1578, height: 996, image: workBuddyScreenshot, highlight: false },
+    { key: 'workBuddyList', width: 1756, height: 800, image: workBuddyConnectors, highlight: true },
+    { key: 'workBuddyManage', width: 1734, height: 818, image: workBuddyManage, highlight: true },
+    { key: 'workBuddyFill', width: 1718, height: 802, image: workBuddyScreenshot, highlight: false },
+    { key: 'workBuddyTrust', width: 1728, height: 822, image: workBuddyTrust, highlight: false },
+    { key: 'workBuddyEnable', width: 1750, height: 859, image: workBuddyEnabled, highlight: false },
   ];
   const serverName = 'LightNote';
   const headerName = 'Authorization';
@@ -194,6 +219,7 @@
   const workBuddy = computed(() => client.value === 'WorkBuddy');
   const steps = computed(() => workBuddy.value ? workBuddySteps : codexSteps);
   const activeStep = computed(() => steps.value[stepIndex.value] ?? steps.value[0]);
+  const lastStep = computed(() => stepIndex.value === steps.value.length - 1);
   const stepTitle = (key: string) => t('agentIntegration.manual.steps.' + key + '.title');
   const previewImages = computed(() => steps.value.map(({ key, image, width, height }) => ({
     id: key,
@@ -203,10 +229,12 @@
     alt: stepTitle(key),
     fileName: key + '.webp',
   })));
-  const screenshotWidth = computed(() => {
+  const screenshotRatio = computed(() => {
     const { width, height } = activeStep.value;
-    return `${Math.min(100, (width / height) * 5 / 8 * 100)}%`;
+    return width / height;
   });
+  const screenshotAspect = computed(() => workBuddy.value ? screenshotRatio.value : Math.max(8 / 5, screenshotRatio.value));
+  const screenshotWidth = computed(() => `${Math.min(1, screenshotRatio.value / screenshotAspect.value) * 100}%`);
 
   function openPreview(event: MouseEvent) {
     previewTrigger = event.currentTarget as HTMLElement;
@@ -305,16 +333,26 @@
     list-style: none;
   }
 
-  .manual-step-list--three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .manual-step-list--workbuddy {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px);
+
+    > li {
+      flex: 1 0 auto;
+    }
+
+    .manual-step.b_btn {
+      justify-content: center;
+    }
   }
 
   .manual-step.b_btn {
     justify-content: flex-start;
-    gap: var(--ui-space-8, 8px);
+    gap: var(--ui-space-4, 4px);
     height: 100%;
-    min-height: var(--ui-control-44, 44px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
+    min-height: var(--ui-control-32, 32px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-6, 6px);
     border: 1px solid var(--surface-border-color);
     border-radius: var(--ui-space-8, 8px);
     background: var(--surface-card-bg);
@@ -330,8 +368,8 @@
     display: grid;
     flex: 0 0 auto;
     place-items: center;
-    width: var(--ui-control-24, 24px);
-    height: var(--ui-control-24, 24px);
+    width: var(--ui-layout-18, 18px);
+    height: var(--ui-layout-18, 18px);
     box-sizing: border-box;
     border: 1px solid var(--surface-border-color);
     border-radius: 50%;
@@ -434,15 +472,41 @@
   }
 
   .manual-path,
+  .manual-restart,
   .manual-note,
   .manual-feedback {
     margin: 0;
     overflow-wrap: anywhere;
   }
 
-  .manual-path,
+  .manual-path {
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
+  }
+
+  .manual-instructions,
+  .manual-config-notes {
+    display: grid;
+    gap: var(--ui-space-6, 6px);
+    min-width: 0;
+  }
+
+  .manual-config-notes {
+    padding-block-start: var(--ui-space-10, 10px);
+    border-block-start: 1px solid var(--surface-border-color);
+  }
+
+  .manual-restart,
   .manual-note {
     color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.6;
+  }
+
+  .manual-restart strong {
+    color: var(--text-color);
+    font-weight: 650;
   }
 
   .manual-feedback {
@@ -478,23 +542,27 @@
     min-width: 0;
   }
 
-  .manual-diagram .manual-note {
-    font-size: var(--ui-font-12, 12px);
-  }
-
   .manual-screenshot.b_btn {
     display: grid;
     place-items: center;
     width: 100%;
     height: auto;
     padding: 0;
-    aspect-ratio: 8 / 5;
     background: var(--workspace-content);
     line-height: normal;
     overflow: hidden;
     border: 1px solid var(--surface-border-color);
     border-radius: var(--ui-space-8, 8px);
     cursor: zoom-in;
+  }
+
+  .manual-screenshot--workbuddy.b_btn {
+    max-width: var(--ui-layout-320, 320px);
+    justify-self: start;
+  }
+
+  .manual-screenshot--wide.b_btn {
+    max-width: var(--ui-layout-360, 360px);
   }
 
   .manual-screenshot-image {
@@ -537,8 +605,9 @@
   }
 
   .manual-highlight-codexAdd { left: 75%; top: 37%; width: 17%; height: 9%; }
-  .manual-highlight-workBuddyList { left: 84%; top: 10%; width: 14.5%; height: 9%; }
-  .manual-highlight-workBuddyManage { left: 72.5%; top: 6%; width: 19%; height: 11.5%; }
+  .manual-highlight-workBuddySidebar { left: 0.2%; top: 36.6%; width: 27.2%; height: 10.3%; }
+  .manual-highlight-workBuddyList { left: 83.4%; top: 5.4%; width: 16.1%; height: 8.5%; }
+  .manual-highlight-workBuddyManage { left: 72.6%; top: 10%; width: 18.6%; height: 12%; }
 
   :global(html.light-note-mobile-rendering .manual-grid) {
     grid-template-columns: minmax(0, 1fr);
@@ -555,13 +624,13 @@
     grid-area: auto;
   }
 
-  :global(html.light-note-mobile-rendering .manual-step.b_btn) {
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: var(--ui-space-4, 4px);
-    height: 100%;
-    padding-inline: var(--ui-space-6, 6px);
-    text-align: center;
+  :global(html.light-note-mobile-rendering .manual-step-list--workbuddy) {
+    gap: var(--ui-space-2, 2px);
+  }
+
+  :global(html.light-note-mobile-rendering .manual-step-list--workbuddy .manual-step.b_btn) {
+    gap: var(--ui-space-3, 3px);
+    padding-inline: var(--ui-space-4, 4px);
   }
 
   :global(html.light-note-mobile-rendering .manual-grid .b_btn) {
