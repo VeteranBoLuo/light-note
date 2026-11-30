@@ -583,12 +583,10 @@ describe('云空间待整理列表', () => {
       res,
     );
     expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200 }));
-    for (const [sql, params] of mocks.pool.query.mock.calls) {
-      expect(sql).toContain('pending.user_id = files.create_by');
-      expect(sql).toContain("pending.resource_type = 'file'");
-      expect(sql).toContain("pending.status = 'pending'");
-      expect(params.slice(0, 4)).toEqual(['user-1', 'folder-1', '%report%', 'pdf']);
-    }
+    const [[listSql, listParams], [countSql, countParams]] = mocks.pool.query.mock.calls;
+    expect(listSql).toContain(countSql.slice(countSql.indexOf('WHERE files.create_by')));
+    expect(countParams).toEqual(['user-1', 'folder-1', '%report%', 'pdf', 'user-1']);
+    expect(listParams).toEqual([...countParams, 48, 0]);
   });
 });
 

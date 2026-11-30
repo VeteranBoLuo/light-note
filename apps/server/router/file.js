@@ -671,6 +671,7 @@ router.post('/queryFiles', async (req, res) => {
     const userId = req.user.id;
     const { filters = {} } = req.body;
     const pagination = normalizeOptionalPagination(req.body);
+    const pendingOnly = filters.pendingOnly === true;
     const where = ['files.create_by = ?', 'files.del_flag = 0'];
     const params = [userId];
     const categorySql = buildFileCategorySql();
@@ -726,12 +727,17 @@ router.post('/queryFiles', async (req, res) => {
       }
     }
 
-    if (filters.pendingOnly === true) {
-      where.push(`EXISTS (SELECT 1 FROM resource_inbox pending
-        WHERE pending.user_id = files.create_by AND pending.resource_type = 'file'
-          AND pending.resource_id = files.id AND pending.status = 'pending')`);
+    if (pendingOnly) {
+      where.push("pending.user_id = ? AND pending.resource_type = 'file' AND pending.status = 'pending'");
+      params.push(userId);
     }
 
+    // 先走待整理关系的账号索引，再按文件主键查找；字符串复核防止数值转换匹配到其他资源 ID。
+    const fromSql = pendingOnly
+      ? `FROM resource_inbox pending STRAIGHT_JOIN files
+           ON files.id = CAST(pending.resource_id AS SIGNED)
+          AND pending.resource_id = CAST(files.id AS CHAR CHARACTER SET utf8) COLLATE utf8_general_ci`
+      : 'FROM files';
     const whereSql = where.join(' AND ');
     const orderBy = buildFileListOrderBy(req.body?.sort);
     let sql = `SELECT files.*, folders.name AS folderName,
@@ -740,7 +746,7 @@ router.post('/queryFiles', async (req, res) => {
          INNER JOIN tag t ON r.tag_id = t.id
          WHERE r.resource_type = 'file' AND r.resource_id = files.id AND t.del_flag = 0
         ) AS tags
-       FROM files
+       ${fromSql}
        LEFT JOIN folders ON files.folder_id = folders.id AND folders.create_by = files.create_by AND folders.del_flag = 0
        WHERE ${whereSql}
        ORDER BY ${orderBy}`;
@@ -753,7 +759,7 @@ router.post('/queryFiles', async (req, res) => {
     const [listQueryResult, totalQueryResult] = await Promise.all([
       pool.query(sql, listParams),
       pagination.enabled
-        ? pool.query(`SELECT COUNT(*) AS total FROM files WHERE ${whereSql}`, params)
+        ? pool.query(`SELECT COUNT(*) AS total ${fromSql} WHERE ${whereSql}`, params)
         : Promise.resolve([[]]),
     ]);
     const [files] = listQueryResult;

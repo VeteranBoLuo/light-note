@@ -55,11 +55,9 @@ vi.mock('../util/obsClient.js', () => ({
   copyObjectInObs: mocks.copyObjectInObs,
 }));
 vi.mock('../util/cloudMultipartObs.js', () => ({ headCloudMultipart: (...args) => mocks.multipartHead(...args) }));
-vi.mock('../util/fileCategory.js', () => ({
-  FILE_CATEGORY_ORDER: ['pdf', 'image'],
-  buildFileCategorySql: () => 'files.category',
-  getFileExtension: () => '',
-  resolveFileCategory: () => 'other',
+vi.mock('../util/imagePreview/service.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  hydrateImagePreviewStates: vi.fn(),
 }));
 vi.mock('../router_handle/fileHandle.js', () => ({
   updateFile: vi.fn(),
@@ -77,8 +75,8 @@ vi.mock('../router_handle/fileHandle.js', () => ({
 }));
 vi.mock('../util/auth.js', () => ({ ensureNotVisitor: () => true }));
 vi.mock('../util/conversion.js', () => ({ recordFirstOwnResource: mocks.recordFirstOwnResource }));
-vi.mock('../util/resourceInbox.js', () => ({
-  attachPendingStatus: vi.fn(),
+vi.mock('../util/resourceInbox.js', async (importOriginal) => ({
+  ...await importOriginal(),
   enqueueResources: vi.fn(),
   removeInboxRelations: mocks.removeInboxRelations,
 }));
@@ -132,14 +130,19 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
     await admin.query(`CREATE DATABASE ${schema}`);
     db = mysql.createPool({ socketPath, user: 'root', database: schema, connectionLimit: 8 });
     await db.query(
-      'CREATE TABLE user (id VARCHAR(255) PRIMARY KEY, role VARCHAR(20), del_flag INT DEFAULT 0) ENGINE=InnoDB',
+      `CREATE TABLE user (id VARCHAR(255) PRIMARY KEY, role VARCHAR(20), del_flag INT DEFAULT 0)
+       ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci`,
     );
     await db.query("INSERT INTO user VALUES ('user-1','user',0),('other','user',0)");
     await db.query(
-      'CREATE TABLE folders (id INT PRIMARY KEY, create_by VARCHAR(255), name VARCHAR(255), del_flag INT DEFAULT 0) ENGINE=InnoDB',
+      `CREATE TABLE folders (id INT PRIMARY KEY, create_by VARCHAR(255), name VARCHAR(255),
+        del_flag INT DEFAULT 0, parent_id INT, sort INT DEFAULT 0, create_time DATETIME DEFAULT CURRENT_TIMESTAMP)
+       ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     );
     await db.query(
-      "INSERT INTO folders VALUES (1,'user-1','owned',0),(2,'other','private',0),(3,'user-1','trashed',1)",
+      `INSERT INTO folders (id,create_by,name,del_flag,parent_id) VALUES
+       (1,'user-1','owned',0,NULL),(2,'other','private',0,NULL),
+       (3,'user-1','trashed',1,NULL),(4,'user-1','child',0,1)`,
     );
     await db.query(`CREATE TABLE files (
       id INT PRIMARY KEY AUTO_INCREMENT, create_by VARCHAR(255), file_name VARCHAR(255),
@@ -147,7 +150,7 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
       del_flag INT DEFAULT 0, obs_key VARCHAR(500), is_top INT DEFAULT 0, create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL,
       KEY owner_key(create_by,obs_key(150))
-    ) ENGINE=InnoDB`);
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     await db.query(
       'CREATE TABLE file_shares (id INT PRIMARY KEY, file_id INT, FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE) ENGINE=InnoDB',
     );
@@ -156,8 +159,10 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
     );
     await db.query('CREATE TABLE tag (id INT PRIMARY KEY, name VARCHAR(255), del_flag INT DEFAULT 0) ENGINE=InnoDB');
     await db.query(
-      'CREATE TABLE resource_tag_relations (tag_id INT, resource_type VARCHAR(20), resource_id INT) ENGINE=InnoDB',
+      `CREATE TABLE resource_tag_relations (tag_id INT, resource_type VARCHAR(20), resource_id VARCHAR(255))
+       ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci`,
     );
+    await db.query(await readFile(new URL('../migrations/20260715_resource_inbox.sql', import.meta.url), 'utf8'));
     const migration = await readFile(
       new URL('../migrations/20260925_cloud_legacy_object_lifecycle.sql', import.meta.url),
       'utf8',
@@ -171,6 +176,9 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
   });
   beforeEach(async () => {
     mocks.copyObjectInObs.mockReset().mockResolvedValue({});
+    await db.query('DELETE FROM resource_inbox');
+    await db.query('DELETE FROM resource_tag_relations');
+    await db.query('DELETE FROM tag');
     await db.query('DELETE FROM file_shares');
     await db.query('DELETE FROM files');
     await db.query('DELETE FROM image_assets');
@@ -208,6 +216,81 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
     expect(result.status).toBe(200);
     expect(result.data).toHaveLength(2);
     expect(result.data.every((file) => file.folderName === null)).toBe(true);
+  });
+  it('paginates the same pending files for combined filters and preserves inbox status in the ordinary list', async () => {
+    await db.query(`INSERT INTO files (id,create_by,file_name,file_type,folder_id,is_top,del_flag,create_time) VALUES
+      (101,'user-1','report-a.pdf','application/pdf',1,0,0,'2026-01-02'),
+      (102,'user-1','report-z.pdf','application/pdf',4,1,0,'2026-01-01'),
+      (103,'user-1','report-completed.pdf','application/pdf',1,0,0,'2026-01-03'),
+      (104,'user-1','report-deleted.pdf','application/pdf',1,0,1,'2026-01-03'),
+      (105,'other','report-private.pdf','application/pdf',4,0,0,'2026-01-03'),
+      (106,'user-1','report-image.png','image/png',1,0,0,'2026-01-03'),
+      (107,'user-1','report-untagged.pdf','application/pdf',1,0,0,'2026-01-03'),
+      (108,'user-1','invoice.pdf','application/pdf',1,0,0,'2026-01-03'),
+      (109,'user-1','report-outside.pdf','application/pdf',NULL,0,0,'2026-01-03'),
+      (110,'user-1','report-other-inbox.pdf','application/pdf',1,0,0,'2026-01-03'),
+      (111,'user-1','report-note-inbox.pdf','application/pdf',1,0,0,'2026-01-03')`);
+    await db.query(`INSERT INTO resource_inbox (id,user_id,resource_type,resource_id,status) VALUES
+      ('a','user-1','file','101','pending'),('b','user-1','file','102','pending'),
+      ('c','user-1','file','103','completed'),('d','user-1','file','104','pending'),
+      ('e','user-1','file','105','pending'),('f','other','file','105','pending'),
+      ('g','user-1','file','106','pending'),('h','user-1','file','107','pending'),
+      ('i','user-1','file','108','pending'),('j','user-1','file','109','pending'),
+      ('k','other','file','110','pending'),('l','user-1','note','111','pending')`);
+    await db.query("INSERT INTO tag VALUES (1,'reports',0)");
+    await db.query(`INSERT INTO resource_tag_relations (tag_id,resource_type,resource_id)
+      SELECT 1,'file',CAST(id AS CHAR) FROM files WHERE id BETWEEN 101 AND 111 AND id <> 107`);
+
+    const filters = {
+      pendingOnly: true,
+      folderId: '1',
+      includeDescendants: true,
+      fileName: 'report',
+      category: ['pdf'],
+      tagId: 1,
+    };
+    const sort = { field: 'fileName', order: 'asc' };
+    const query = async (body) => {
+      const send = vi.fn();
+      await mocks.routes.get('/queryFiles').at(-1)({ user: { id: 'user-1' }, body }, { send });
+      expect(send).toHaveBeenCalledOnce();
+      const [result] = send.mock.calls[0];
+      expect(result.status).toBe(200);
+      return result.data;
+    };
+
+    expect(await query({ filters, sort, pageSize: 1 })).toMatchObject({
+      items: [{ id: 102, isTop: true, isPending: true, folderName: 'child', tags: [{ id: 1, name: 'reports' }] }],
+      total: 2,
+      page: 1,
+      hasMore: true,
+    });
+    expect(await query({ filters, sort, pageSize: 1, currentPage: 2 })).toMatchObject({
+      items: [{ id: 101, isTop: false, isPending: true }],
+      total: 2,
+      page: 2,
+      hasMore: false,
+    });
+    expect((await query({ filters, sort })).map(({ id }) => id)).toEqual([102, 101]);
+    expect(await query({ filters: { ...filters, includeDescendants: false }, sort, pageSize: 10 })).toMatchObject({
+      items: [{ id: 101 }],
+      total: 1,
+      hasMore: false,
+    });
+    expect(await query({ filters: { ...filters, fileName: 'no match' }, pageSize: 10 })).toMatchObject({
+      items: [],
+      total: 0,
+      hasMore: false,
+    });
+    const ordinary = await query({ filters: { ...filters, pendingOnly: false }, sort, pageSize: 10 });
+    expect(ordinary.total).toBe(5);
+    expect(ordinary.items.map(({ id, isPending }) => [id, isPending])).toEqual([
+      [102, true],
+      [101, true],
+      [103, false],
+      [111, false],
+      [110, false],
+    ]);
   });
   it('keeps legacy objects referenced by files without an explicit object key', async () => {
     await db.query(
