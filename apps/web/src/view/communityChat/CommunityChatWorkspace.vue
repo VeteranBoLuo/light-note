@@ -6103,8 +6103,8 @@
   }
 
   .community-message.is-own .community-message__content :deep(.chat-message-link) {
-    color: #fff;
-    text-decoration-color: rgba(255, 255, 255, 0.68);
+    color: #fff8c9;
+    text-decoration-color: currentColor;
   }
 
   .community-message__actions {
