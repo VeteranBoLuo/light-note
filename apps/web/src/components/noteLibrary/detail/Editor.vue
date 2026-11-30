@@ -5393,7 +5393,7 @@
         else editor.fire?.('input');
       };
 
-      const createRichImageCaretParagraph = () => {
+      const createRichCaretParagraph = () => {
         const paragraph = editor.dom.create('p', {}) as HTMLParagraphElement;
         paragraph.appendChild(editor.dom.create('br', { 'data-mce-bogus': '1' }));
         return paragraph;
@@ -5425,6 +5425,75 @@
         onMutation: () => notifyRichMediaTextMutation(editor),
       });
 
+      const isRichCaretAtEndOf = (range: Range, boundary: HTMLElement, paddingBreak?: Node) => {
+        const { endContainer: container, endOffset: offset } = range;
+        const isPlaceholder = (node: Node) =>
+          node === paddingBreak ||
+          node.nodeType === Node.COMMENT_NODE ||
+          (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) ||
+          (node instanceof Element && node.hasAttribute('data-mce-bogus')) ||
+          (node.nodeName === 'BR' && node.parentNode?.childNodes.length === 1);
+        if (container.nodeType === Node.TEXT_NODE && offset < (container.textContent || '').length) return false;
+        if (Array.from(container.childNodes).slice(offset).some((node) => !isPlaceholder(node))) return false;
+        let current: Node | null = container;
+        while (current && current !== boundary) {
+          for (let next = current.nextSibling; next; next = next.nextSibling) {
+            if (!isPlaceholder(next)) return false;
+          }
+          current = current.parentNode;
+        }
+        return current === boundary;
+      };
+
+      const exitRichQuote = (event: KeyboardEvent | InputEvent, fromArrow = false) => {
+        if (props.readonly || event.defaultPrevented || event.isComposing) return false;
+        const range = editor.selection.getRng() as Range;
+        if (!range.collapsed) return false;
+        const container = range.endContainer;
+        const element = container instanceof Element ? container : container.parentElement;
+        const quote = element?.closest<HTMLElement>('blockquote');
+        // Shift+Enter 在末尾插入换行和用于显示光标的第二个 BR。
+        const nextNode = container.childNodes[range.endOffset];
+        const paddingBreak =
+          nextNode?.nodeName === 'BR' && nextNode === container.lastChild && nextNode.previousSibling?.nodeName === 'BR'
+            ? nextNode
+            : undefined;
+        if (
+          !quote ||
+          !editor.getBody().contains(quote) ||
+          !editor.selection.isEditable() ||
+          element?.closest('[contenteditable]') !== quote.closest('[contenteditable]') ||
+          !isRichCaretAtEndOf(range, quote, paddingBreak)
+        ) return false;
+
+        const block = editor.dom.getParent(container, editor.dom.isBlock) as HTMLElement | null;
+        // 旧笔记的裸引用会产生独立的空 blockquote。新引用通常在块内留下空段落。
+        const isQuoteLine =
+          (block?.parentElement === quote && block.matches('p,div,h1,h2,h3,h4,h5,h6')) ||
+          (block === quote && !Array.from(quote.children).some((child) => editor.dom.isBlock(child)));
+        const emptyLine = isQuoteLine && block && editor.dom.isEmpty(block, undefined, { includeZwsp: true }) ? block : null;
+        if (!fromArrow && !emptyLine && !(paddingBreak && isQuoteLine)) return false;
+
+        event.preventDefault();
+        if (fromArrow) event.stopImmediatePropagation();
+        const next = quote.nextElementSibling;
+        const nextParagraph =
+          fromArrow && next?.matches('p:not([data-mce-bogus])') && editor.dom.isEditable(next) ? next : null;
+        if (nextParagraph && !emptyLine) {
+          focusRichImageCaret(nextParagraph);
+          return true;
+        }
+        editor.undoManager.transact(() => {
+          const paragraph = nextParagraph || createRichCaretParagraph();
+          if (!nextParagraph) quote.after(paragraph);
+          if (emptyLine === quote) quote.remove();
+          else if (emptyLine) editor.dom.split(quote, emptyLine).remove();
+          focusRichImageCaret(paragraph);
+        });
+        notifyRichMediaTextMutation(editor);
+        return true;
+      };
+
       const exitTrailingRichMediaText = (event: KeyboardEvent) => {
         if (
           props.readonly ||
@@ -5443,31 +5512,12 @@
         if (!block || !body.contains(block) || !editor.dom.isEditable(caption)) return false;
 
         // 仅在图注和整篇正文都已到末尾时接管；空段落也是真实内容，保留原生移动。
-        const isEmptyBoundaryNode = (node: Node) =>
-          node.nodeType === 8 ||
-          (node.nodeType === 3 && !node.textContent?.trim()) ||
-          (node.nodeType === 1 && (node as Element).hasAttribute('data-mce-bogus')) ||
-          (node.nodeName === 'BR' && node.parentNode?.childNodes.length === 1);
-        if (container.nodeType === 3 && range.endOffset < (container.textContent || '').length) return false;
-        if (
-          container.nodeType === 1 &&
-          Array.from(container.childNodes).slice(range.endOffset).some((node) => !isEmptyBoundaryNode(node))
-        ) {
-          return false;
-        }
-        let current: Node | null = container;
-        while (current && current !== body) {
-          for (let next = current.nextSibling; next; next = next.nextSibling) {
-            if (!isEmptyBoundaryNode(next)) return false;
-          }
-          current = current.parentNode;
-        }
-        if (current !== body) return false;
+        if (!isRichCaretAtEndOf(range, body)) return false;
 
         event.preventDefault();
         event.stopImmediatePropagation();
         editor.undoManager.transact(() => {
-          const paragraph = createRichImageCaretParagraph();
+          const paragraph = createRichCaretParagraph();
           block.after(paragraph);
           focusRichImageCaret(paragraph);
         });
@@ -5489,7 +5539,7 @@
         let existing = anchor.nextElementSibling;
         // 缩放手柄和离屏选区同样可能是空 div，必须跳过，不能把光标放进临时节点。
         while (existing?.hasAttribute('data-mce-bogus')) existing = existing.nextElementSibling;
-        const paragraph = isReusableRichImageCaretBlock(existing) ? existing : createRichImageCaretParagraph();
+        const paragraph = isReusableRichImageCaretBlock(existing) ? existing : createRichCaretParagraph();
         const reusable = paragraph === existing;
         const changed = !reusable || paragraph.style.clear !== 'both';
         editor.undoManager.transact(() => {
@@ -5525,7 +5575,7 @@
         editor.undoManager.transact(() => {
           removalNode.remove();
           if (parent === body) {
-            const paragraph = createRichImageCaretParagraph();
+            const paragraph = createRichCaretParagraph();
             body.insertBefore(paragraph, body.childNodes[Math.max(0, removalOffset)] || null);
             caretTarget = paragraph;
             caretOffset = 0;
@@ -5914,6 +5964,15 @@
           clearRichFindMatches();
         }
       });
+      editor.on('beforeinput', (event: InputEvent) => {
+        if (
+          event.inputType === 'insertParagraph' &&
+          !slashCommandVisible.value &&
+          !inlineMentionVisible.value
+        ) {
+          exitRichQuote(event);
+        }
+      });
       editor.on(
         'keydown',
         (event: KeyboardEvent) => {
@@ -5955,7 +6014,14 @@
             }
             return;
           }
-          if (!inlineMentionVisible.value && exitTrailingRichMediaText(event)) return;
+          if (!inlineMentionVisible.value) {
+            if (
+              (event.key === 'ArrowRight' || event.key === 'ArrowDown') &&
+              !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+              exitRichQuote(event, true)
+            ) return;
+            if (exitTrailingRichMediaText(event)) return;
+          }
           if (!inlineMentionVisible.value || event.isComposing) return;
           if (event.key === 'ArrowDown') {
             event.preventDefault();
