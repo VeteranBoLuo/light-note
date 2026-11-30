@@ -41,6 +41,7 @@ router.post('/moderation/topics', writeLimit, feed.saveTopic);
 router.get('/members', feed.members);
 router.get('/posts/:id/saved', feed.savedResources);
 router.get('/posts', feed.listPosts);
+router.get('/posts/link-titles', feed.postLinkTitles);
 router.get('/posts/:id', feed.postDetail);
 router.get('/posts/:postId/avatar', feed.profileAvatar);
 router.post('/posts', writeLimit, feed.submitPost);

@@ -2468,6 +2468,7 @@ export default {
     messagesLoadFailed: '消息暂时读取失败',
     messagesLoadFailedDescription: '已保留当前频道与访问状态；检查网络后可以重试。',
     retryMessages: '重新读取',
+    postLinkUnavailable: '帖子不可用',
     emptyMessages: '这里还没有消息',
     emptyMessagesDescription: '可以从一个问题、使用技巧、功能想法或日常见闻开始。',
     memberFallback: '轻笺用户',

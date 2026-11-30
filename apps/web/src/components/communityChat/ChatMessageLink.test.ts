@@ -8,20 +8,29 @@ import { chatMessageLinkNavigatorKey } from './chatMessageLinks';
 let cleanup: (() => void) | undefined;
 afterEach(() => cleanup?.());
 
-async function mount(content: string, links = true, navigator?: (path: string) => void) {
+async function mount(
+  content: string,
+  links = true,
+  navigator?: (path: string) => void,
+  postLinkTitles?: ReadonlyMap<string, string | null>,
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/community/chat', component: { render: () => null } },
       { path: '/updateLogs', name: 'updateLogs', component: { render: () => null } },
+      { path: '/community/posts/:id', name: 'communityPost', component: { render: () => null } },
       { path: '/:catchAll(.*)', name: 'not-found', component: { render: () => null } },
     ],
   });
   await router.push('/community/chat');
   const host = document.createElement('div');
   document.body.append(host);
-  const app = createApp(ChatInlineEmojiText, { content, links });
-  app.use(router).use(createI18n({ legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false }));
+  const app = createApp(ChatInlineEmojiText, { content, links, postLinkTitles });
+  app.use(router).use(createI18n({
+    legacy: false, locale: 'zh-CN', missingWarn: false, fallbackWarn: false,
+    messages: { 'zh-CN': { communityChat: { postLinkUnavailable: '帖子不可用' } } },
+  }));
   if (navigator) app.provide(chatMessageLinkNavigatorKey, navigator);
   app.mount(host);
   await nextTick();
@@ -69,4 +78,26 @@ it('lets an overlay close itself before an in-app link navigates', async () => {
   expect(click(host.querySelector('a')).defaultPrevented).toBe(true);
   expect(navigator).toHaveBeenCalledWith('/updateLogs');
   expect(router.currentRoute.value.path).toBe('/community/chat');
+});
+
+it('shows a clickable title only for a resolved Light Note post link', async () => {
+  const visible = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff73';
+  const unavailable = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff74';
+  const titlePending = '4251bc9b-6c2c-4b0b-b00c-7641b5fbff75';
+  const href = 'https://boluo66.top/community/posts/' + visible + '?from=/community/feed';
+  const outside = 'https://example.com/community/posts/' + visible;
+  const fallback = 'https://boluo66.top/community/posts/' + titlePending;
+  const navigator = vi.fn();
+  const { host } = await mount(
+    `图文 ${href} ${outside} https://boluo66.top/community/posts/${unavailable} ${fallback}`,
+    true, navigator, new Map([[visible, '轻笺接入教程'], [unavailable, null]]),
+  );
+  const [post, external, unresolved] = [...host.querySelectorAll('a')];
+  expect(post.textContent).toBe('轻笺接入教程');
+  expect(post.getAttribute('href')).toBe(href);
+  expect(external.textContent).toBe(outside);
+  expect(unresolved.textContent).toBe(fallback);
+  expect(host.textContent).toContain('帖子不可用');
+  expect(click(post).defaultPrevented).toBe(true);
+  expect(navigator).toHaveBeenCalledWith('/community/posts/' + visible + '?from=/community/feed');
 });

@@ -14,7 +14,7 @@ import mysql from 'mysql2/promise';
 import { beforeAll, afterAll, beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { ensureCommunityFeedSchema, communityFeedSchemaReady } from './schema.js';
 import { COMMUNITY_CHAT_TABLE_SQL } from '../communityChatSchema.js';
-import { submitPost, moderatePost, listPosts, postDetail, withdrawPost, deletePost, ownPosts } from './posts.js';
+import { submitPost, moderatePost, listPosts, postDetail, postLinkTitles, withdrawPost, deletePost, ownPosts } from './posts.js';
 import {
   createComment,
   withdrawComment,
@@ -88,6 +88,28 @@ async function published(user = A) {
   return postDetail({ user, id: p.publicId, env, db });
 }
 describe.skipIf(!socketPath)('P2 real database boundaries', () => {
+  it('resolves only visible published titles and ignores pending revisions', async () => {
+    const post = await published(A);
+    const pending = await run(submitPost, A, postInput({ title: '待审核帖子' }));
+    const edit = await run(submitPost, A, postInput({
+      postId: post.publicId, expectedRevision: post.revision, title: '尚未公开的新标题',
+    }));
+    const read = (user, ...ids) => run(postLinkTitles, user, { ids: ids.join(',') });
+    expect(await read(B, post.publicId, post.publicId.toUpperCase(), pending.publicId, randomUUID())).toEqual({
+      items: [{ publicId: post.publicId, title: post.title }],
+    });
+    expect(await read(ROOT, pending.publicId)).toEqual({ items: [] });
+    await db.query('INSERT INTO community_chat_blocks (id,user_id,blocked_user_id) VALUES (?,?,?)', [randomUUID(), A.id, B.id]);
+    expect(await read(B, post.publicId)).toEqual({ items: [] });
+    await db.query('DELETE FROM community_chat_blocks WHERE user_id=? AND blocked_user_id=?', [A.id, B.id]);
+    await run(moderatePost, ROOT, input({ postId: post.publicId, expectedRevision: edit.revision, action: 'approve', reason: '可以公开' }));
+    expect(await read(B, post.publicId)).toEqual({ items: [{ publicId: post.publicId, title: '尚未公开的新标题' }] });
+    const current = await postDetail({ user: A, id: post.publicId, env, db });
+    await run(withdrawPost, A, input({ postId: post.publicId, expectedRevision: current.revision }));
+    expect(await read(B, post.publicId)).toEqual({ items: [] });
+    await expect(read(B, 'not-a-post-id')).rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
+    await expect(read(B, ...Array(31).fill(post.publicId))).rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
+  });
   beforeAll(async () => {
     if (!/^\/(?:private\/)?tmp\//.test(socketPath)) throw new Error('Temporary socket required');
     admin = await mysql.createConnection({ socketPath, user: 'root' });

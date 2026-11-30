@@ -18,6 +18,7 @@ export const COMMUNITY_FEED_LIMITS = Object.freeze({
   pageSize: 20,
   maxPageSize: 50,
 });
+export const COMMUNITY_POST_LINK_TITLE_BATCH_SIZE = 30;
 export const COMMUNITY_POST_KINDS = Object.freeze([
   "share",
   "question",

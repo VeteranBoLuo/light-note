@@ -80,6 +80,7 @@ export const topics = readHandle(topicService.listTopics),
   deletePost = handle(posts.deletePost),
   moderatePost = handle(posts.moderatePost);
 export const postDetail = readHandle(posts.postDetail, (req) => ({ id: req.params.id }));
+export const postLinkTitles = readHandle(posts.postLinkTitles);
 export const ownPosts = handle(posts.ownPosts),
   pendingPosts = handle(posts.ownPosts, () => ({ moderation: true }));
 export const createComment = handle(comments.createComment),

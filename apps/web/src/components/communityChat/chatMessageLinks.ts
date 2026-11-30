@@ -55,3 +55,12 @@ export function chatMessageLinkAppPath(href: string, origin = window.location.or
   if (url.origin !== origin && url.host !== SITE_HOST) return null;
   return url.pathname + url.search + url.hash;
 }
+
+export function chatMessagePostId(href: string, origin = window.location.origin): string | undefined {
+  const url = new URL(href);
+  if ((url.origin !== origin && url.origin !== SITE_ORIGIN) || url.username || url.password) return;
+  const match = /^\/community\/posts\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/?$/i.exec(
+    url.pathname,
+  );
+  return match?.[1].toLowerCase();
+}

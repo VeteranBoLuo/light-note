@@ -1,15 +1,18 @@
 <template>
-  <a class="chat-message-link" :href="href" target="_blank" rel="noopener noreferrer nofollow ugc" @click="open">{{
-    href
+  <span v-if="postTitle === null">{{ t('communityChat.postLinkUnavailable') }}</span>
+  <a v-else class="chat-message-link" :href="href" target="_blank" rel="noopener noreferrer nofollow ugc" @click="open">{{
+    postTitle || href
   }}</a>
 </template>
 
 <script setup lang="ts">
   import { inject } from 'vue';
+  import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { chatMessageLinkAppPath, chatMessageLinkNavigatorKey } from './chatMessageLinks';
 
-  const props = defineProps<{ href: string }>();
+  const props = defineProps<{ href: string; postTitle?: string | null }>();
+  const { t } = useI18n();
   const router = useRouter();
   const navigate = inject(chatMessageLinkNavigatorKey, (path: string) => void router.push(path));
 

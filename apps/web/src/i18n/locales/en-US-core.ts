@@ -2594,6 +2594,7 @@ export default {
     messagesLoadFailed: 'Messages are temporarily unavailable',
     messagesLoadFailedDescription: 'Your room and access state are preserved. Check the connection and try again.',
     retryMessages: 'Try again',
+    postLinkUnavailable: 'Post unavailable',
     emptyMessages: 'No messages here yet',
     emptyMessagesDescription: 'Start with a question, useful workflow, product idea, or everyday topic.',
     memberFallback: 'Light Note member',

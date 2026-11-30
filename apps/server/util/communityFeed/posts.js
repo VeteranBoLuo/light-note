@@ -6,7 +6,11 @@ import { publicGrowthProfile } from '../services/communityChatProfileService.js'
 import { randomUUID } from 'node:crypto';
 import pool from '../../db/index.js';
 import { queueNotificationSourceChange } from '../notificationRealtimeEvents.js';
-import { normalizeCommunityPost, parseCommunityPostDocument } from '@lightnote/shared/community-feed';
+import {
+  COMMUNITY_POST_LINK_TITLE_BATCH_SIZE,
+  normalizeCommunityPost,
+  parseCommunityPostDocument,
+} from '@lightnote/shared/community-feed';
 import {
   access,
   authorVisibleSql,
@@ -351,12 +355,13 @@ export async function postDtos(db, rows, user) {
   }));
 }
 const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?`;
+const PUBLISHED_POST_VISIBLE = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`;
 export async function listPosts({ user, input = {}, env = process.env, db = pool }) {
   await access(db, user, { env });
   const { limit, before } = pageOptions(input),
     viewer = user?.id || '';
   const params = [viewer, viewer, viewer];
-  let where = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')} AND COALESCE(s.hidden,0)=0`;
+  let where = `${PUBLISHED_POST_VISIBLE} AND COALESCE(s.hidden,0)=0`;
   if (before) {
     const cursor = await first(
       db,
@@ -424,11 +429,28 @@ export async function postDetail({ user, id, env = process.env, db = pool }) {
   const post = await loadPost(db, id, user);
   const viewer = user?.id || '';
   const [rows] = await db.query(
-    `${POST_PROJECTION} WHERE p.id=? AND p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`,
+    `${POST_PROJECTION} WHERE p.id=? AND ${PUBLISHED_POST_VISIBLE}`,
     [viewer, post.id, viewer, viewer],
   );
   if (!rows.length) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
   return (await postDtos(db, rows, user))[0];
+}
+export async function postLinkTitles({ user, input, env = process.env, db = pool }) {
+  strictFields(input, ['ids']);
+  if (typeof input.ids !== 'string' || input.ids.length > COMMUNITY_POST_LINK_TITLE_BATCH_SIZE * 37)
+    fail('COMMUNITY_INVALID_INPUT');
+  const requested = input.ids.split(',');
+  if (requested.length > COMMUNITY_POST_LINK_TITLE_BATCH_SIZE) fail('COMMUNITY_INVALID_INPUT');
+  const ids = [...new Set(requested.map(publicId))];
+  await access(db, user, { env });
+  const viewer = user?.id || '';
+  const [items] = await db.query(
+    `SELECT p.public_id AS publicId,r.title FROM community_posts p
+     JOIN community_post_revisions r ON r.id=p.published_revision_id
+     WHERE p.public_id IN (${ids.map(() => '?').join(',')}) AND ${PUBLISHED_POST_VISIBLE}`,
+    [...ids, viewer, viewer],
+  );
+  return { items };
 }
 export async function ownPosts({ user, input = {}, env = process.env, db = pool, moderation = false }) {
   const account = await access(db, user, { env, ownSafety: true });

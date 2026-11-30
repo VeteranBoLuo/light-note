@@ -285,7 +285,12 @@
                               @{{ name }}
                             </span>
                           </span>
-                          <ChatInlineEmojiText v-if="chatMessage.content" :content="chatMessage.content" links />
+                          <ChatInlineEmojiText
+                            v-if="chatMessage.content"
+                            :content="chatMessage.content"
+                            :post-link-titles="postLinkTitles"
+                            links
+                          />
                         </p>
                         <ChatMessageAttachments
                           v-else-if="messageHasAttachments(chatMessage)"
@@ -843,6 +848,7 @@
   } from '@lightnote/shared/community-chat-inline-emojis';
   import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
   import { useCommunityChatActivation } from '@/composables/useCommunityChatActivation';
+  import { useChatPostLinkTitles } from '@/composables/useChatPostLinkTitles';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useI18n } from 'vue-i18n';
@@ -1365,6 +1371,28 @@
     Boolean(workspaceActive.value && props.access.realtimeEnabled && props.access.canRead),
   );
   const realtimeIdentityKey = computed(() => `${currentUser.id || 'guest'}:${currentUser.role || 'visitor'}`);
+  const postLinkVisibilityRevision = ref(0);
+  const postLinkScope = computed(() =>
+    workspaceActive.value && props.access.canRead && selectedRoomSlug.value
+      ? JSON.stringify([realtimeIdentityKey.value, selectedRoomSlug.value, postLinkVisibilityRevision.value])
+      : '',
+  );
+  const postLinkTitles = useChatPostLinkTitles(
+    () => postLinkScope.value,
+    () => chatMessages.value
+      .filter((item) => item.status === 'active' && item.messageKind !== 'poll' && item.content)
+      .map((item) => item.content),
+    (apply) => {
+      const scope = postLinkScope.value;
+      const anchor = messageViewport.shouldFollowLatest() ? null : captureMessageViewportAnchor();
+      apply();
+      void nextTick(() => {
+        if (scope !== postLinkScope.value) return;
+        if (anchor) void restoreMessageViewportAnchor(anchor);
+        else messageViewport.reconcileGeometry({ immediateFollow: true });
+      });
+    },
+  );
   const latestReadMarker = computed(
     () =>
       [...chatMessages.value].reverse().find((item) => item.deliveryState !== 'sending' && item.status === 'active')
@@ -4625,6 +4653,7 @@
     try {
       const response = await blockCommunityChatMessageAuthor(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_BLOCK_FAILED');
+      postLinkVisibilityRevision.value++;
       void recordOperation({ module: '公共聊天室', operation: '屏蔽消息作者' });
       message.success(t('communityChat.blocks.success', { name: authorName(chatMessage) }));
       await loadInitial();
