@@ -71,7 +71,7 @@
   import { getMobileResourcePath, type MobileFormalCreateActionKey } from '@/config/mobileNavigation';
   import { getMobileTopBarBinding, getMobilePageBack } from '@/composables/useMobileTopBar';
   import { useMobileNavigationState } from '@/composables/useMobileNavigationState';
-  import { mobileChatKeyboardMotionKey, MOBILE_CHAT_KEYBOARD_MOTION_MS } from '@/composables/mobileChatKeyboardMotion';
+  import { mobileChatKeyboardSettlingKey, MOBILE_CHAT_KEYBOARD_SETTLE_DELAY_MS } from '@/composables/mobileChatKeyboardMotion';
   import RoutePendingIndicator from '@/components/home/navigation/RoutePendingIndicator.vue';
   import { useRoutePending } from '@/utils/routePending';
 
@@ -92,8 +92,7 @@
   const keyboardObscuredHeight = ref(0);
   const inChat = computed(() => props.enabled && route.name === 'communityChat');
   const chatKeyboardSettling = ref(false);
-  const chatKeyboardOffset = ref(0);
-  provide(mobileChatKeyboardMotionKey, { settling: chatKeyboardSettling, offset: chatKeyboardOffset });
+  provide(mobileChatKeyboardSettlingKey, chatKeyboardSettling);
   const bottomNavElement = ref<HTMLElement | null>(null);
   const bottomNavFullHeight = ref(56);
   const formalCreateAction = ref<MobileFormalCreateActionKey | null>(null);
@@ -103,13 +102,10 @@
   const SCROLL_RESTORE_RETRY_DELAYS = [80, 240, 640, 1280] as const;
   const KEYBOARD_OPEN_THRESHOLD = 8;
   const KEYBOARD_CLOSE_THRESHOLD = 4;
-  const KEYBOARD_JUMP_THRESHOLD = 80;
-  const KEYBOARD_SAMPLE_GAP = 85;
   let removeBeforeGuard: (() => void) | undefined;
   let stableViewportHeight = 0;
   let stableViewportWidth = 0;
   let lastViewportHeight = 0;
-  let lastViewportChange = -Infinity;
   let keyboardSettleTimer: number | undefined;
   let focusFrame = 0;
   let scrollRestoreRequestId = 0;
@@ -156,8 +152,6 @@
     if (keyboardSettleTimer !== undefined) window.clearTimeout(keyboardSettleTimer);
     keyboardSettleTimer = undefined;
     chatKeyboardSettling.value = false;
-    chatKeyboardOffset.value = 0;
-    lastViewportChange = -Infinity;
   }
 
   function updateKeyboardState() {
@@ -175,7 +169,6 @@
     lastViewportHeight = viewportHeight;
     const textEntryFocused = isTextEntryFocused();
     const wasKeyboardOpen = keyboardOpen.value;
-    const previousNavHeight = props.showBottomNav ? bottomNavVisibleHeight.value : 0;
     const widthChanged = stableViewportWidth > 0 && Math.abs(stableViewportWidth - viewportWidth) > 80;
 
     if (widthChanged || stableViewportHeight <= 0 || (!textEntryFocused && !wasKeyboardOpen)) {
@@ -196,28 +189,10 @@
     if (widthChanged) {
       stopChatKeyboardMotion();
     } else if (inChat.value && previousHeight > 0 && previousHeight !== viewportHeight && (wasKeyboardOpen || keyboardOpen.value)) {
-      const now = window.performance.now();
-      const isolatedJump = now - lastViewportChange >= KEYBOARD_SAMPLE_GAP;
-      lastViewportChange = now;
+      // 实际视口可能已经裁切内容，输入区与消息直接服从同一次布局。这里只延后已读检查。
       chatKeyboardSettling.value = true;
       if (keyboardSettleTimer !== undefined) window.clearTimeout(keyboardSettleTimer);
-      keyboardSettleTimer = window.setTimeout(stopChatKeyboardMotion, MOBILE_CHAT_KEYBOARD_MOTION_MS);
-
-      // 几何直接落到设备上报的位置。终点式事件只在聊天内容层补位移，不插值页面高度。
-      const delta = previousHeight - viewportHeight;
-      if (
-        isolatedJump && Math.abs(delta) >= KEYBOARD_JUMP_THRESHOLD &&
-        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
-        !document.documentElement.classList.contains('disable-animations')
-      ) {
-        const nextNavHeight = props.showBottomNav ? bottomNavVisibleHeight.value : 0;
-        const offset = delta + nextNavHeight - previousNavHeight;
-        chatKeyboardOffset.value = window.innerHeight <= viewportHeight + 1
-          ? Math.min(offset, bottomNavFullHeight.value)
-          : offset;
-      } else if (Math.abs(delta) >= KEYBOARD_OPEN_THRESHOLD) {
-        chatKeyboardOffset.value = 0;
-      }
+      keyboardSettleTimer = window.setTimeout(stopChatKeyboardMotion, MOBILE_CHAT_KEYBOARD_SETTLE_DELAY_MS);
     }
 
     if (!keyboardOpen.value && !textEntryFocused) {

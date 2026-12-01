@@ -50,7 +50,7 @@ final class WindowInsetsSupport {
             if (imeAnimation.running == null) {
                 applyContentInsets(content, statusBarBackground, windowInsets);
             }
-            return windowInsets;
+            return withoutHandledIme(windowInsets);
         });
         root.post(() -> {
             applySystemBarTheme(
@@ -89,7 +89,7 @@ final class WindowInsetsSupport {
             @NonNull List<WindowInsetsAnimationCompat> runningAnimations
         ) {
             if (running != null) applyContentInsets(content, statusBarBackground, insets);
-            return insets;
+            return withoutHandledIme(insets);
         }
 
         @Override
@@ -98,6 +98,17 @@ final class WindowInsetsSupport {
             running = null;
             ViewCompat.requestApplyInsets(root);
         }
+    }
+
+    @NonNull
+    private static WindowInsetsCompat withoutHandledIme(WindowInsetsCompat insets) {
+        int ime = WindowInsetsCompat.Type.ime();
+        if (!insets.isVisible(ime) && Insets.NONE.equals(insets.getInsets(ime))) return insets;
+        // 原生已用键盘遮挡量调整 WebView 的边界。只清除已处理的 IME，系统栏仍照常传给子视图。
+        return new WindowInsetsCompat.Builder(insets)
+            .setInsets(ime, Insets.NONE)
+            .setVisible(ime, false)
+            .build();
     }
 
     private static void applyContentInsets(View content, View statusBarBackground, WindowInsetsCompat insets) {

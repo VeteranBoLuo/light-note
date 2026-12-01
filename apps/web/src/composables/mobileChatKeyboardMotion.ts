@@ -1,8 +1,5 @@
 import type { InjectionKey, Ref } from 'vue';
 
-export const mobileChatKeyboardMotionKey: InjectionKey<{
-  settling: Readonly<Ref<boolean>>;
-  offset: Readonly<Ref<number>>;
-}> = Symbol('mobileChatKeyboardMotion');
+export const mobileChatKeyboardSettlingKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('mobileChatKeyboardSettling');
 
-export const MOBILE_CHAT_KEYBOARD_MOTION_MS = 150;
+export const MOBILE_CHAT_KEYBOARD_SETTLE_DELAY_MS = 150;
