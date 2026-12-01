@@ -45,6 +45,7 @@ export type AdminNavInput = {
   communityModerationTitle: string;
   supportManagementTitle: string;
   manorManagementTitle?: string;
+  agentAccessTitle?: string;
 };
 
 /** 跨外壳入口：这些是独立顶级路由，路径不能按 /admin/{id} 拼 */
@@ -77,6 +78,7 @@ export function buildAdminNav({
   communityModerationTitle,
   supportManagementTitle,
   manorManagementTitle = '庄园管理',
+  agentAccessTitle = '智能体接入',
 }: AdminNavInput): AdminNavEntry[] {
   return [
     {
@@ -127,6 +129,7 @@ export function buildAdminNav({
       icon: icons.ai,
       items: [
         { id: 'agentLog', title: 'AI 运行中心' },
+        { id: 'agentAccess', title: agentAccessTitle },
         { id: 'knowledgeBase', title: 'AI 知识库', path: EXTERNAL_PATHS.knowledgeBase, external: true },
       ],
     },
@@ -223,6 +226,7 @@ const MOBILE_PATHS: Record<string, string> = {
   userMg: '/userMg',
   userOpinion: '/userOpinion',
   agentLog: '/agentLog',
+  agentAccess: '/agentAccess',
   productInsights: '/productInsights',
   conversion: '/conversion',
   supportManagement: '/supportManagement',

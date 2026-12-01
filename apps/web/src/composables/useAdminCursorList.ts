@@ -7,10 +7,10 @@ interface CursorPage<T> {
   hasMore?: boolean;
 }
 
-interface CursorResponse<T> {
+interface CursorResponse<T, Page extends CursorPage<T> = CursorPage<T>> {
   status?: number | boolean;
   msg?: string;
-  data?: CursorPage<T>;
+  data?: Page;
 }
 
 interface LoadOptions {
@@ -18,19 +18,20 @@ interface LoadOptions {
   silent?: boolean;
 }
 
-interface AdminCursorListOptions<T> {
+interface AdminCursorListOptions<T, Page extends CursorPage<T>> {
   request: (
     cursor: string | null,
     limit: number,
     options: import('@/http/request').RequestOptions,
-  ) => Promise<CursorResponse<T>>;
+  ) => Promise<CursorResponse<T, Page>>;
   limit?: number;
   itemKey?: keyof T | ((item: T) => unknown);
   mapItems?: (items: T[]) => T[];
   onError?: (message: string, silent: boolean) => void;
+  onPage?: (page: Page) => void;
 }
 
-export function useAdminCursorList<T>(options: AdminCursorListOptions<T>) {
+export function useAdminCursorList<T, Page extends CursorPage<T> = CursorPage<T>>(options: AdminCursorListOptions<T, Page>) {
   const items = ref<T[]>([]) as Ref<T[]>;
   const total = ref(0);
   const loading = ref(false);
@@ -64,7 +65,7 @@ export function useAdminCursorList<T>(options: AdminCursorListOptions<T>) {
       if (response?.status !== 200 && response?.status !== true) {
         throw new Error(response?.msg || '列表加载失败');
       }
-      const page = response.data || {};
+      const page: CursorPage<T> = response.data || {};
       const mapped = options.mapItems ? options.mapItems(page.items || []) : page.items || [];
       if (reset) {
         items.value = mapped;
@@ -75,6 +76,7 @@ export function useAdminCursorList<T>(options: AdminCursorListOptions<T>) {
       if (Number.isFinite(Number(page.total))) total.value = Number(page.total);
       nextCursor.value = page.nextCursor || null;
       hasMore.value = Boolean(page.hasMore && nextCursor.value);
+      if (response.data) options.onPage?.(response.data);
       return true;
     } catch (error: any) {
       if (seq !== requestSeq) return false;

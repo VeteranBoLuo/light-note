@@ -2024,8 +2024,7 @@
         desktopPreviewOpen.value,
         selection.store.session,
       ]),
-    apply: (keys) =>
-      selection.selectKeys(keys, [...visibleTreeSelectionItems.value, ...batchSelectionCandidates.value]),
+    ...selection.rangeOptions(() => [...visibleTreeSelectionItems.value, ...batchSelectionCandidates.value]),
   });
   const noteWorkspaceRef = ref<InstanceType<typeof NoteWorkspaceShell> | HTMLElement | null>(null);
 

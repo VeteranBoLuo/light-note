@@ -372,17 +372,23 @@
       { count: selectablePage.value.length },
     ),
   );
+  function applyRange(keys: readonly string[], previous?: ReadonlySet<string>) {
+    const byKey = new Map(selectableItems.value.map((item) => [item.key, item]));
+    const targets = keys.map((key) => byKey.get(key)!).filter(Boolean);
+    if (!selection.add(targets, previous)) return false;
+    if (targets.length) selection.focus(targets[targets.length - 1]);
+    return true;
+  }
   const range = useRangeSelection({
     active: () => scope.eligible,
     mobile: () => bookmark.isMobile,
     blocked: () => operationLocked.value || loading.value || unresolved.value || !!error.value,
     groups: () => [{ id: 'default', keys: selectableItems.value.map((item) => item.key) }],
     scope: () => `${scope.identity}:${status.value}:${kind.value}:${keyword.value}:${failureOnly.value}`,
-    apply: (keys) => {
-      const targets = keys.map((key) => selectableItems.value.find((item) => item.key === key)!).filter(Boolean);
-      if (!selection.add(targets)) return false;
-      if (targets.length) selection.focus(targets[targets.length - 1]);
-      return true;
+    apply: applyRange,
+    desktopRange: {
+      selected: () => new Set(chosen.value.keys()),
+      replace: applyRange,
     },
   });
   const summaryTitle = computed(() =>

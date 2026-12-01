@@ -146,14 +146,22 @@ try {
       assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
     } else {
       await pick(page, 3);
+      await pick(page, 7);
+      await pick(page, 2, ['Shift']);
+      await checkSelection(page, range(1, 7));
+      await pick(page, 9, ['Shift']);
+      await checkSelection(page, ['1', '3', ...range(7, 9)]);
       await pick(page, 7, ['Shift']);
-      await checkSelection(page, ['1', ...range(3, 7)]);
+      await checkSelection(page, ['1', '3', '7']);
+      await pick(page, 7);
+      await checkSelection(page, ['1', '3']);
       await (await reach(page, 9)).evaluate((element) => element.focus());
       await page.keyboard.press('Space');
       await (await reach(page, 12)).evaluate((element) => element.focus());
       await page.keyboard.press('Shift+Space');
-      await checkSelection(page, ['1', ...range(3, 7), ...range(9, 12)]);
-      await pick(page, 3); // Ordinary deselection also establishes the next anchor.
+      await checkSelection(page, ['1', '3', ...range(9, 12)]);
+      await pick(page, 9);
+      await checkSelection(page, ['1', '3', ...range(10, 12)]);
       await pick(page, 70, ['Shift']);
     }
     await checkSelection(page, ['1', ...range(3, 70)]);
@@ -178,7 +186,8 @@ try {
       await fixture.cloud.setFileSort('fileName');
     });
     await page.waitForFunction(() => !window.__cloudBatchFixture.cloud.loading);
-    if (profile.mobile) assert.equal(await page.locator('.range-selection-toggle').getAttribute('aria-pressed'), 'false');
+    if (profile.mobile)
+      assert.equal(await page.locator('.range-selection-toggle').getAttribute('aria-pressed'), 'false');
     const beforeSingle = await selected(page);
     await pick(page, 2, profile.mobile ? [] : ['Shift']);
     await checkSelection(page, [...beforeSingle, '2']);

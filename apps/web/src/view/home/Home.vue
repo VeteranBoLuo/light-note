@@ -233,7 +233,7 @@
       },
     ],
     scope: () => JSON.stringify([route.fullPath, bookmark.type, bookmark.tagData?.id, selection.store.session]),
-    apply: selection.selectKeys,
+    ...selection.rangeOptions(),
   });
   const mobileBatchActionsOpen = ref(false);
   const mobileBatchActions = computed<MobilePageActionItem[]>(() => [

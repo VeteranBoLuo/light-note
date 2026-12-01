@@ -48,9 +48,10 @@ export function usePublicationSelection() {
     }
     return add(eligible);
   }
-  function add(eligible: PublicationWorkspaceItem[]) {
+  function add(eligible: PublicationWorkspaceItem[], previous?: ReadonlySet<string>) {
     error.value = '';
     const next = new Map(items.value);
+    if (previous) for (const key of previous) next.delete(key);
     eligible.filter(canSelectPublication).forEach((i) => next.set(publicationKey(i), { ...i }));
     if (next.size > PUBLIC_RESOURCE_LIMITS.selection) error.value = 'PUBLIC_RESOURCE_BATCH_LIMIT';
     else items.value = next;

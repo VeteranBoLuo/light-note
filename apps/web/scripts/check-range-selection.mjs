@@ -126,6 +126,15 @@ const cases = [
     size: 2,
     icon: true,
   },
+  ...['publications', 'moderation'].map((surface) => ({
+    name: surface,
+    file: 'public-resources',
+    params: { surface },
+    row: surface === 'publications' ? '.publication-check' : '.moderation-check',
+    size: 4,
+    publicSelection: true,
+    desktopOnly: true,
+  })),
 ];
 const profiles = [
   { width: 1440, theme: 'day', density: 'small' },
@@ -135,6 +144,7 @@ const profiles = [
 ];
 const report = [];
 async function enter(page, test, profile) {
+  if (test.publicSelection) return true;
   if (test.module) {
     if (test.list) await page.getByRole('button', { name: '列表', exact: true }).click();
     if (test.manage) {
@@ -179,6 +189,12 @@ async function enter(page, test, profile) {
 }
 async function checkCount(page, test, count) {
   if (test.module) await page.waitForFunction((count) => window.rangeSelectionSession.items.length === count, count);
+  else if (test.publicSelection)
+    await page.waitForFunction(
+      ({ row, count }) => document.querySelectorAll(`${row} [role="checkbox"][aria-checked="true"]`).length === count,
+      { row: test.row, count },
+      { timeout: 5000 },
+    );
   else if (test.suggestions)
     await page
       .getByRole('button', { name: `应用所选 ${count} 项`, exact: true })
@@ -210,6 +226,7 @@ try {
         isMobile: !!profile.mobile,
         hasTouch: !!profile.mobile,
       });
+      page.setDefaultTimeout(10_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('console', (message) => {
@@ -291,11 +308,34 @@ try {
           );
         } else {
           if (!test.icon && !test.suggestions) await pick(2, false, true);
-          else await pick(0);
+          else if (test.icon) {
+            const box = row(0).getByRole('checkbox').first();
+            if (!(await box.count())) await pick(0);
+            await box.click();
+          } else await pick(0);
           await pick(count - 1, true, !test.icon);
         }
         await checkCount(page, test, test.icon || test.suggestions ? 2 : count - 1);
         assert.equal(await page.evaluate(() => getSelection()?.toString() || ''), '', `${name}: browser selected text`);
+        if (!profile.mobile) {
+          const compactRange = test.icon || test.suggestions;
+          if (!compactRange) {
+            await pick(1, true);
+            await checkCount(page, test, 3);
+          }
+          await pick(compactRange ? 0 : 2, true);
+          await checkCount(page, test, compactRange ? 1 : 2);
+          if (test.name === 'search' || test.name === 'todos') {
+            const other = keys.find((key) => key.group !== group);
+            assert(other, `${name}: missing second group`);
+            await page
+              .locator(`[data-range-selection-key="${other.key}"][data-range-selection-group="${other.group}"]`)
+              .getByRole('checkbox')
+              .first()
+              .click({ modifiers: ['Shift'] });
+            await checkCount(page, test, 3);
+          }
+        }
         if (profile.mobile && test.name !== 'inbox') {
           const selector =
             test.name === 'bookmark-mobile'
@@ -335,7 +375,12 @@ try {
           await page.evaluate(() => window.rangeSelectionSession.clear());
           await page.getByRole('button', { name: '全部匹配结果', exact: true }).click();
           await page.waitForFunction(() => !!window.rangeSelectionSession.query);
-          await page.locator('.resource-result-entry[data-search-resource-key]').first().getByRole('checkbox').click();
+          assert.equal(await page.locator('.resource-result-entry.range-selection-active').count(), 0);
+          await page
+            .locator('.resource-result-entry[data-search-resource-key]')
+            .first()
+            .getByRole('checkbox')
+            .click({ modifiers: ['Shift'] });
           await page.waitForFunction(() => window.rangeSelectionSession.query.excludedItems.length === 1);
         }
         report.push({ name, ok: true });

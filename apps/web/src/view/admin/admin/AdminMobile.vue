@@ -102,6 +102,7 @@
       communityModerationTitle: t('communityChatModerationAdmin.navTitle'),
       supportManagementTitle: t('adminSupport.title'),
       manorManagementTitle:t('manorAdmin.title'),
+      agentAccessTitle: t('adminAgentAccess.title'),
     }),
   );
 

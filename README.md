@@ -10,7 +10,7 @@
 <p align="center">
   <b>免费的书签、笔记、待办与云文件管理平台</b>
   <br>
-  <sub>书签 · 笔记 · 云文件 · 待办 · AI 助手 · 跨设备同步</sub>
+  <sub>书签 · 笔记 · 云文件 · 待办 · AI 助手 · MCP 智能体接入 · 跨设备同步</sub>
   <br>
   <sub>A free online workspace for bookmarks, notes, tasks, cloud files and AI-assisted organization.</sub>
 </p>
@@ -96,8 +96,13 @@
 
 ---
 
-**🤖 模块 AI**
-在笔记、书签、文件、待办、资源中心和帮助中心内提供范围明确的 AI 能力，依据当前资源完成总结、生成、拆解和整理。
+**🔌 智能体接入（MCP）**
+
+把轻笺连接到 Codex、WorkBuddy 等支持 MCP 的智能体。在对话中就能查找自己账号里的笔记、书签和云文件，也可以请智能体新建笔记或待办。接入后，可以先在新对话里试一句「查一下我的轻笺云空间用了多少」。
+
+登录后，在「设置 → 智能体与扩展 → 智能体接入」新增授权，复制自动接入指令，或按站内图文指南手动配置。授权可随时撤销。
+
+[轻笺智能体接入指南](https://boluo66.top/community/posts/4251bc9b-6c2c-4b0b-b00c-7641b5fbff73?from=/community/feed)
 
 ---
 

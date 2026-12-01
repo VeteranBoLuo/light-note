@@ -110,8 +110,12 @@ vi.mock('@vue-office/excel/lib/v3/vue-office-excel.mjs', () => ({
   __esModule: true,
   default: {
     props: ['src'],
-    emits: ['error'],
-    template: `<div class="office-retry-fixture" :data-src="src"><button class="office-fail" @click="$emit('error', new Error('invalid office file'))" /></div>`,
+    emits: ['rendered', 'error'],
+    methods: { resize() {} },
+    template: `<div class="office-retry-fixture" :data-src="src">
+      <button class="office-rendered" @click="$emit('rendered')" />
+      <button class="office-fail" @click="$emit('error', new Error('invalid office file'))" />
+    </div>`,
   },
 }));
 vi.mock('@vue-office/pptx/lib/v3/vue-office-pptx.mjs', () => ({
@@ -1366,6 +1370,68 @@ describe('FilePreview 表格原生坐标', () => {
       expect(Object.hasOwn(event, 'offsetX')).toBe(false);
       expect(Object.hasOwn(event, 'offsetY')).toBe(false);
     }
+  });
+});
+
+describe('FilePreview 表格查找快捷键', () => {
+  it.each([
+    {
+      extension: 'xlsx',
+      fileType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      modifier: { ctrlKey: true },
+    },
+    { extension: 'xls', fileType: 'application/vnd.ms-excel', modifier: { metaKey: true } },
+  ])('在 $extension 预览内开关查找，退出后将快捷键交还给页面', async ({ extension, fileType, modifier }) => {
+    const visible = ref(true);
+    const previewUrl = 'https://files.example/workbook.xlsx';
+    filePreviewApiMocks.resolveOwnedFilePreview.mockResolvedValue({
+      status: 'ready',
+      previewType: 'converted-xlsx',
+      previewUrl,
+    });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const app = createApp({
+      render: () => h(FilePreview, {
+        visible: visible.value,
+        fileInfo: { id: 'workbook', fileName: `workbook.${extension}`, fileType, fileUrl: previewUrl },
+      }),
+    });
+    const pageShortcut = vi.fn();
+    document.addEventListener('keydown', pageShortcut);
+    app.mount(host);
+    cleanup = () => {
+      document.removeEventListener('keydown', pageShortcut);
+      app.unmount();
+      host.remove();
+    };
+    const pressFind = (target: EventTarget, repeat = false) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true, repeat, ...modifier }));
+    };
+    const findInput = () => document.querySelector<HTMLInputElement>('.fullscreen-preview [role="search"] input');
+
+    await vi.waitFor(() => expect(document.querySelector('.office-rendered')).not.toBeNull());
+    document.querySelector<HTMLButtonElement>('.office-rendered')!.click();
+    await nextTick();
+
+    pressFind(document.body);
+    await vi.waitFor(() => expect(findInput()).not.toBeNull());
+    const input = findInput()!;
+    expect(document.activeElement === input).toBe(true);
+    pressFind(input, true);
+    await nextTick();
+    expect(findInput()).toBe(input);
+
+    pressFind(input);
+    await nextTick();
+    expect(findInput()).toBeNull();
+    expect(pageShortcut).not.toHaveBeenCalled();
+    expect(document.querySelector('.fullscreen-preview')).not.toBeNull();
+
+    visible.value = false;
+    await nextTick();
+    pressFind(document.body);
+    expect(pageShortcut).toHaveBeenCalledOnce();
   });
 });
 

@@ -7,6 +7,7 @@ import mysql from 'mysql2/promise';
 // These suites create and remove their own random schemas. Never load application .env.
 const suites = {
   'util/agentIntegration/grants.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/services/adminAgentAccess.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiLevelGifts.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/updateLogProductVersion.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/cloudMultipartUpload.mysql.test.js': 'Q01_TEST_MYSQL_SOCKET',

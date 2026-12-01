@@ -84,6 +84,8 @@
       appearance?: 'default' | 'workspace';
       /** 移动端返回的落点。默认回后台菜单；嵌在别的外壳里的页面可以改。 */
       backTo?: string;
+      /** 页内详情优先回列表，其余情况沿用路由返回。 */
+      backAction?: () => void;
       /**
        * table：单表格页，表格自身撑满并内部滚动（默认）。
        * scroll：内容较多的组合页（指标 + 多张表 + 说明），整块按自然高度纵向滚动。
@@ -106,6 +108,7 @@
   const { t } = useI18n();
 
   function goBack() {
+    if (props.backAction) return props.backAction();
     returnToPreviousPage(router, props.backTo);
   }
   useMobileTopBar([String(route.name || '')], { ownTopBar: true, onBack: goBack });

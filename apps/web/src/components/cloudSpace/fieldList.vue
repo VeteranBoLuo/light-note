@@ -1278,7 +1278,7 @@
         selection.store.session,
         viewMode.value,
       ]),
-    apply: selection.selectKeys,
+    ...selection.rangeOptions(),
   });
   const resetFileRange = rangeSelection.reset;
   function isRangeAnchor(file: { id: string | number }) {

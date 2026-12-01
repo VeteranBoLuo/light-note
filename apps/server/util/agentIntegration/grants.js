@@ -7,13 +7,13 @@ export const DEFAULT_DURATION_MINUTES = 30 * 24 * 60;
 export const DURATION_PRESETS = Object.freeze([30, 120, 1440, DEFAULT_DURATION_MINUTES]);
 const MINUTE_MS = 60_000;
 const PERMANENT_CODE_LIFETIME_MS = 30 * MINUTE_MS;
-const redeemableDeadline = `COALESCE(expires_at, created_at + ${PERMANENT_CODE_LIFETIME_MS})`;
+export const agentSetupDeadlineSql = `COALESCE(expires_at, created_at + ${PERMANENT_CODE_LIFETIME_MS})`;
 const PAGE_SIZE = 20;
 const CODE_PATTERN = /^lnac_[A-Za-z0-9_-]{43}$/u;
 const TOKEN_PATTERN = /^lnat_[A-Za-z0-9_-]{43}$/u;
 const ACTIVE_ACCOUNT_SQL = "u.role NOT IN ('visitor', 'deleted') AND u.del_flag = '0'";
 const GRANT_COLUMNS = 'id, display_name, created_at, expires_at, redeemed_at, revoked_at, last_used_at, code_hash, token_hash';
-const visibleGrants = `(code_hash IS NULL OR redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR ${redeemableDeadline} > ?)`;
+const visibleGrants = `(code_hash IS NULL OR redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR ${agentSetupDeadlineSql} > ?)`;
 const inactiveHistory = '(revoked_at IS NOT NULL OR ((code_hash IS NULL OR redeemed_at IS NOT NULL) AND expires_at <= ?))';
 
 export class AgentAccessError extends Error {
@@ -86,31 +86,39 @@ function grantAccessToken(id, codeHash) {
   return token;
 }
 
-function grantDeadline(row) {
-  return row.code_hash && row.redeemed_at == null ? codeDeadline(row) : row.expires_at;
+export function agentGrantDeadline(row) {
+  return (row.has_setup_code ?? Boolean(row.code_hash)) && row.redeemed_at == null ? codeDeadline(row) : row.expires_at;
 }
 
-function formatGrant(row, now) {
-  const deadline = grantDeadline(row);
+export function formatAgentGrantMetadata(row, now) {
+  const hasSetupCode = row.has_setup_code ?? Boolean(row.code_hash);
+  const legacyPending = hasSetupCode && row.redeemed_at == null;
+  const deadline = agentGrantDeadline(row);
   let state = 'pending';
   if (row.revoked_at != null) state = 'revoked';
   else if (deadline != null && Number(deadline) <= now) state = 'expired';
   else if (row.redeemed_at != null) state = row.last_used_at == null ? 'issued' : 'connected';
-  const active = state !== 'expired' && state !== 'revoked';
-  const legacyPending = row.code_hash && state === 'pending';
-  const token = active && deriveAccessToken(row.id, row.code_hash);
-  const canReuse = !!token && (row.token_hash ? row.token_hash.equals(digest(token)) : !!legacyPending);
   return {
     id: row.id,
     displayName: row.display_name ?? null,
     createdAt: iso(row.created_at),
     connectedAt: iso(row.redeemed_at),
     expiresAt: iso(row.expires_at),
-    legacySetupExpiresAt: legacyPending ? iso(codeDeadline(row)) : null,
-    automaticConfigAvailable: canReuse,
-    manualConfigAvailable: canReuse || (!!legacyPending && !!token),
+    legacySetupExpiresAt: legacyPending && state === 'pending' ? iso(deadline) : null,
     lastUsedAt: iso(row.last_used_at),
     state,
+  };
+}
+
+function formatGrant(row, now) {
+  const metadata = formatAgentGrantMetadata(row, now);
+  const active = metadata.state !== 'expired' && metadata.state !== 'revoked';
+  const token = active && deriveAccessToken(row.id, row.code_hash);
+  const canReuse = !!token && (row.token_hash ? row.token_hash.equals(digest(token)) : !!metadata.legacySetupExpiresAt);
+  return {
+    ...metadata,
+    automaticConfigAvailable: canReuse,
+    manualConfigAvailable: canReuse || (!!metadata.legacySetupExpiresAt && !!token),
   };
 }
 
@@ -166,7 +174,7 @@ export async function issueManualAgentGrant(userId, input, toolNames, db = pool)
       `SELECT ${GRANT_COLUMNS} FROM agent_access_grants WHERE id = ? AND user_id = ? FOR UPDATE`,
       [input.id, userId],
     );
-    const deadline = grant && grantDeadline(grant);
+    const deadline = grant && agentGrantDeadline(grant);
     if (!grant || grant.revoked_at != null || (deadline != null && Number(deadline) <= Date.now()) ||
         (input.code !== undefined && (!CODE_PATTERN.test(input.code) || !grant.code_hash?.equals(digest(input.code))))) {
       throw changedInstruction();
@@ -276,7 +284,7 @@ export async function requireAgentGrant(authorization, db = pool) {
       `UPDATE agent_access_grants SET redeemed_at = COALESCE(redeemed_at, ?), last_used_at = COALESCE(last_used_at, ?)
         WHERE id = ? AND token_hash = ? AND revoked_at IS NULL
           AND (expires_at IS NULL OR expires_at > ?)
-          AND (code_hash IS NULL OR redeemed_at IS NOT NULL OR ${redeemableDeadline} > ?)`,
+          AND (code_hash IS NULL OR redeemed_at IS NOT NULL OR ${agentSetupDeadlineSql} > ?)`,
       [now, now, row.id, tokenHash, now, now],
     );
     if (!claim.affectedRows) throw invalidGrant();

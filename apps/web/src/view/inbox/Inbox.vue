@@ -1007,7 +1007,7 @@
 </template>
 
 <script setup lang="ts">
-  import { useRangeSelection } from '@/composables/useRangeSelection';
+  import { arrayRangeOptions, mergeRangeSelection, useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import RangeSelectionToggle from '@/components/resourceActions/RangeSelectionToggle.vue';
   import RangeSelectionHint from '@/components/resourceActions/RangeSelectionHint.vue';
@@ -1566,6 +1566,17 @@
     apply: (keys) => {
       for (const key of keys) toggleTodoSelected(key, true);
     },
+    desktopRange: {
+      selected: () => new Set(selectedTodoIds.value),
+      replace: (keys, previous) => {
+        const next = mergeRangeSelection(selectedTodoIds.value, keys, previous);
+        const additions = new Set(keys);
+        for (const key of previous) if (!next.has(key)) delete todo.selectedSeriesItems[key];
+        for (const item of selectedTodoItems.value) if (additions.has(item.id)) todo.selectedSeriesItems[item.id] = item;
+        selectedTodoIds.value = [...next];
+        return true;
+      },
+    },
   });
   const pullRefresh = useAndroidPullRefresh({
     // 批量选择模式下顶部是操作条,下拉手势与勾选滑动容易互相误触,直接停用。
@@ -1709,9 +1720,7 @@
       },
     ],
     scope: () => JSON.stringify([inbox.filterType, router.currentRoute.value.fullPath]),
-    apply: (keys) => {
-      inbox.selectedKeys = [...new Set([...inbox.selectedKeys, ...keys])];
-    },
+    ...arrayRangeOptions(() => inbox.selectedKeys, (keys) => (inbox.selectedKeys = keys)),
   });
 
   watch(

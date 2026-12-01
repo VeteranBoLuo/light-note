@@ -102,6 +102,7 @@
       communityModerationTitle: t('communityChatModerationAdmin.navTitle'),
       supportManagementTitle: t('adminSupport.title'),
       manorManagementTitle: t('manorAdmin.title'),
+      agentAccessTitle: t('adminAgentAccess.title'),
     }),
   );
 
@@ -121,6 +122,7 @@
       apiLog: icon.infrastructure.logs,
       logCleanup: icon.userCenter.menu.trash,
       agentLog: icon.ai.ask,
+      agentAccess: icon.settings.agent,
       knowledgeBase: icon.userCenter.menu.help,
       productInsights: icon.growth.rank,
       conversion: icon.growth.rank,

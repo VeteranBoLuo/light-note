@@ -1172,7 +1172,7 @@
       },
     ],
     scope: () => JSON.stringify([route.fullPath, viewMode.value, selection.store.session]),
-    apply: selection.selectKeys,
+    ...selection.rangeOptions(),
   });
   const selectableBookmarkIds = computed(() =>
     filteredBookmarks.value.map((item) => String(item.id || '')).filter((id) => Boolean(id)),

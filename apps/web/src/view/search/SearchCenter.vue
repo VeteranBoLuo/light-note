@@ -1070,7 +1070,7 @@
           .map(getItemSelectionKey),
       })),
     scope: () => JSON.stringify([queryState, selectionStore.session]),
-    apply: selectionSession.selectKeys,
+    ...selectionSession.rangeOptions(),
   });
   const selectedCount = computed(() =>
     allMatchingActive.value

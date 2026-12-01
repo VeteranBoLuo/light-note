@@ -3,7 +3,7 @@
   <a
     v-else
     class="chat-message-link"
-    :class="{ 'chat-message-link--entry': entryLabel }"
+    :class="{ 'chat-message-link--entry': entryLabel, 'chat-message-link--post': postTitle }"
     :href="href"
     target="_blank"
     rel="noopener noreferrer nofollow ugc"
@@ -15,7 +15,10 @@
       </span>
       <span class="chat-message-link__label">
         <span v-if="postTitle" class="chat-message-link__kind">{{ t('communityChat.postLinkLabel') }}</span>
-        <span>{{ entryLabel }}</span>
+        <span class="chat-message-link__title">{{ entryLabel }}</span>
+      </span>
+      <span v-if="postTitle" class="chat-message-link__arrow" aria-hidden="true">
+        <SvgIcon :src="icon.arrow_right" size="14" />
       </span>
     </template>
     <template v-else>{{ href }}</template>
@@ -106,6 +109,11 @@
     color: var(--chat-link-kind, var(--workspace-muted));
     font-size: var(--ui-font-11, 11px);
     font-weight: 500;
+  }
+
+  .chat-message-link__arrow {
+    display: none;
+    flex: none;
   }
 
   :global([data-theme='night'] .chat-message-link--entry) {

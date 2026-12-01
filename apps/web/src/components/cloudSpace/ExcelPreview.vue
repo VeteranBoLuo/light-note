@@ -60,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, readonly, ref, shallowRef, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import VueOfficeExcel from '@vue-office/excel/lib/v3/vue-office-excel.mjs';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -211,7 +211,7 @@
     clearTimeout(searchTimer);
     resizeObserver?.disconnect();
   });
-  defineExpose({ openFind, closeFind });
+  defineExpose({ findVisible: readonly(findVisible), openFind, closeFind });
 </script>
 
 <style scoped>

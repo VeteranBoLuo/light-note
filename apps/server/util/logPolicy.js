@@ -96,6 +96,9 @@ function optionalScalar(value, maxLength = 255) {
  */
 export function summarizeApiLogPayload(originalUrl, payload) {
   if (isAgentIntegrationPath(originalUrl)) return { payloadSummary: 'agent_integration' };
+  if (/^\/admin\/agent-access\/(?:users|grants|calls)\/?$/iu.test(normalizeApiPath(originalUrl))) {
+    return { payloadSummary: 'admin_agent_access' };
+  }
   if (extensionAuthorizationLogPath(originalUrl)) return summarizeExtensionAuthorizationLog();
   if (['/user/github', '/user/github/bind'].includes(normalizeApiPath(originalUrl)))
     return { payloadSummary: 'github_oauth_omitted', confirmed: payload?.confirm === true };

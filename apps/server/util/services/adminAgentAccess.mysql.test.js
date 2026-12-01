@@ -1,0 +1,124 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import mysql from 'mysql2/promise';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readAgentAccessCalls, readAgentAccessGrants, readAgentAccessUsers } from './adminAgentAccessService.js';
+
+const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
+const schema = 'agent_admin_' + randomUUID().replaceAll('-', '');
+const now = Date.now();
+const firstGrant = randomUUID();
+const secondGrant = randomUUID();
+const pendingGrant = randomUUID();
+const expiredGrant = randomUUID();
+
+describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () => {
+  let admin;
+  let db;
+  let created = false;
+
+  beforeAll(async () => {
+    if (!/^\/(?:private\/)?tmp\//u.test(socketPath)) throw new Error('Disposable socket required');
+    admin = await mysql.createConnection({ socketPath, user: 'root' });
+    const [[runtime]] = await admin.query('SELECT @@global.skip_networking AS isolated');
+    if (Number(runtime.isolated) !== 1) throw new Error('Isolated MySQL required');
+    await admin.query('CREATE DATABASE ' + schema);
+    created = true;
+    db = mysql.createPool({ socketPath, user: 'root', database: schema });
+    await db.query(`CREATE TABLE user (
+      id VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY,
+      alias VARCHAR(255), role VARCHAR(32) NOT NULL, del_flag VARCHAR(255) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8`);
+    const ddl = await readFile(new URL('../../tag_db.sql', import.meta.url), 'utf8');
+    await db.query(/CREATE TABLE `api_logs` \([\s\S]*?;/u.exec(ddl)[0]);
+    for (const migration of [
+      '20261129_agent_access_grants.sql',
+      '20261130_agent_permanent_grants.sql',
+      '20261130_agent_grant_display_name.sql',
+      '20261130_agent_reusable_setup.sql',
+    ]) {
+      await db.query(await readFile(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
+    }
+    await db.query(`INSERT INTO user VALUES
+      ('owner','Example%User','user','0'), ('other','Another','root','0'),
+      ('expired','Expired','user','0'), ('removed','Deleted','user','1')`);
+    const digest = Buffer.alloc(32, 7);
+    await db.query(`INSERT INTO agent_access_grants
+      (id, user_id, display_name, tools, created_at, expires_at, redeemed_at, last_used_at, code_hash)
+      VALUES ?`, [[
+      [firstGrant, 'owner', '桌面授权 lnat_mock_credential', '[]', now - 200, null, now - 150, now - 60, null],
+      [secondGrant, 'owner', '备用授权', '[]', now - 100, now - 20, now - 80, now - 70, null],
+      [pendingGrant, 'other', null, '[]', now - 300, null, null, null, null],
+      [expiredGrant, 'expired', null, '[]', now - 3_600_000, null, null, null, digest],
+      [randomUUID(), 'removed', null, '[]', now - 500, null, null, null, null],
+    ]]);
+  });
+
+  afterAll(async () => {
+    await db?.end();
+    if (created) await admin.query('DROP DATABASE ' + schema);
+    await admin?.end();
+  });
+
+  it('汇总保留授权的账号并按实际有效状态筛选，兼容旧接入过期', async () => {
+    const result = await readAgentAccessUsers({}, { db, now });
+    expect(result.overview).toEqual({ users: 3, connected: 1, pending: 1 });
+    expect(result.items[0]).toMatchObject({ id: 'owner', connected: 1, pending: 0, grantCount: 2 });
+    expect((await readAgentAccessUsers({ keyword: '%' }, { db, now })).items.map(row => row.id)).toEqual(['owner']);
+    expect((await readAgentAccessUsers({ state: 'inactive' }, { db, now })).items.map(row => row.id)).toEqual(['expired']);
+    expect((await readAgentAccessUsers({ state: 'pending' }, { db, now })).items.map(row => row.id)).toEqual(['other']);
+    const old = (await readAgentAccessGrants({ userId: 'expired' }, { db, now })).items[0];
+    expect(old).toMatchObject({ id: expiredGrant, state: 'expired', expiresAt: new Date(now - 1_800_000).toISOString() });
+    const grant = (await readAgentAccessGrants({ userId: 'owner' }, { db, now })).items[1];
+    expect(grant).toEqual({
+      id: firstGrant, displayName: '桌面授权 [REDACTED]', state: 'connected',
+      createdAt: new Date(now - 200).toISOString(), expiresAt: null, lastUsedAt: new Date(now - 60).toISOString(),
+    });
+  });
+
+  it('只返回账号下可归属的工具调用元数据，包含旧记录、校验失败与同秒续页', async () => {
+    const time = new Date(now - 10_000);
+    const oldTime = new Date(now - 10 * 86_400_000);
+    const trace = randomUUID();
+    const entries = [];
+    const add = (id, request, { user = 'owner', date = time, path = '/agent/v1/mcp', deleted = '0', requestId = trace } = {}) => {
+      entries.push([id, user, path, 'POST', request, '127.0.0.1', date, deleted, '200', requestId, 41]);
+    };
+
+    for (let i = 1; i <= 21; i++) {
+      add('ok-' + String(i).padStart(2, '0'), JSON.stringify({
+        name: 'search_notes', grantId: firstGrant, outcome: 'ok', args: 'private test body',
+      }));
+    }
+    add('legacy', JSON.stringify({ name: 'search_notes', outcome: 'ok' }), { requestId: 'untrusted-trace' });
+    add('invalid', JSON.stringify({ name: 'update_note', grantId: firstGrant, outcome: 'INVALID_ARGUMENTS' }));
+    add('unknown', JSON.stringify({ name: 'tools/call', grantId: secondGrant, outcome: 'UNKNOWN_TOOL' }));
+    add('protocol', JSON.stringify({ name: 'tools/list', outcome: 'protocol' }));
+    add('malformed', '{broken-json');
+    add('wrong-path', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { path: '/agent/v1/guide' });
+    add('wrong-user', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { user: 'other' });
+    add('deleted', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { deleted: '1' });
+    add('old', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { date: oldTime });
+    await db.query(`INSERT INTO api_logs
+      (id, user_id, url, method, req, ip, request_time, del_flag, status_code, request_id, duration_ms) VALUES ?`, [entries]);
+
+    const filter = { userId: 'owner', grantId: firstGrant, result: 'ok' };
+    const first = await readAgentAccessCalls(filter, { db, now });
+    expect(first.items).toHaveLength(20);
+    expect(first.items[0]).toMatchObject({ id: 'ok-21', requestId: trace, tool: 'search_notes', outcome: 'ok', durationMs: 41, grantId: firstGrant });
+    expect(JSON.stringify(first)).not.toContain('private test body');
+    const next = await readAgentAccessCalls({ ...filter, cursor: first.nextCursor }, { db, now });
+    expect(next.items.map(row => row.id)).toEqual(['ok-01']);
+    await expect(readAgentAccessCalls({ ...filter, cursor: first.nextCursor, grantId: secondGrant }, { db, now }))
+      .rejects.toHaveProperty('code', 'ADMIN_LIST_CURSOR_INVALID');
+    expect((await readAgentAccessCalls({ userId: 'owner', result: 'error' }, { db, now })).items.map(row => row.id))
+      .toEqual(['unknown', 'invalid']);
+    const all = await readAgentAccessCalls({ userId: 'owner', days: 30 }, { db, now });
+    const allNext = await readAgentAccessCalls({ userId: 'owner', days: 30, cursor: all.nextCursor }, { db, now });
+    const visibleIds = [...all.items, ...allNext.items].map(row => row.id);
+    expect(visibleIds).toHaveLength(25);
+    for (const id of ['protocol', 'malformed', 'deleted', 'wrong-path', 'wrong-user']) expect(visibleIds).not.toContain(id);
+    expect(allNext.items.find(row => row.id === 'legacy')).toMatchObject({ grantId: null, requestId: null });
+    expect(allNext.items.at(-1).id).toEqual('old');
+  });
+});

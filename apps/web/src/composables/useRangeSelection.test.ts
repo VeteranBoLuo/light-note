@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, effectScope, h, nextTick, ref, withDirectives, type App, type EffectScope } from 'vue';
-import { useRangeSelection, type RangeSelectionController } from './useRangeSelection';
+import { useRangeSelection, type RangeSelectionController, type RangeSelectionOptions } from './useRangeSelection';
 import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
 import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
 import BTable from '@/components/base/BasicComponents/BTable/BTable.vue';
@@ -16,7 +16,7 @@ afterEach(() => {
   });
   scopes.splice(0).forEach((scope) => scope.stop());
 });
-function fixture(mobile = false) {
+function fixture(mobile = false, desktopRange?: RangeSelectionOptions['desktopRange']) {
   const active = ref(true),
     blocked = ref(false),
     scopeKey = ref('one');
@@ -29,7 +29,7 @@ function fixture(mobile = false) {
   const scope = effectScope();
   scopes.push(scope);
   const controller = scope.run(() =>
-    useRangeSelection({ active, blocked, mobile: mobileState, groups, scope: scopeKey, apply }),
+    useRangeSelection({ active, blocked, mobile: mobileState, groups, scope: scopeKey, apply, desktopRange }),
   )!;
   return { controller, active, blocked, scopeKey, groups, apply, mobileState, scope };
 }
@@ -55,6 +55,52 @@ describe('共享连选手势', () => {
     expect(apply).toHaveBeenLastCalledWith(['a', 'b']);
     expect(c.activate('d')).toBe(false);
     expect(c.anchor?.key).toBe('d');
+  });
+  it('桌面替换范围失败后保留原范围和起点，重试仍保留独立选择', () => {
+    const selected = ref(new Set<string>());
+    const replace = vi.fn((next: readonly string[], previousAdditions: ReadonlySet<string>) => {
+      selected.value = new Set([...selected.value].filter((key) => !previousAdditions.has(key)).concat(next));
+      return true;
+    });
+    const { controller: c, apply, scopeKey } = fixture(false, { selected: () => selected.value, replace });
+    expect(c.activate('a')).toBe(false);
+    selected.value.add('a');
+    expect(c.activate('c')).toBe(false);
+    selected.value.add('c');
+    c.activate('a', 'default', true);
+    expect(selected.value).toEqual(new Set(['a', 'b', 'c']));
+
+    replace.mockReturnValueOnce(false);
+    c.activate('d', 'default', true);
+    expect(selected.value).toEqual(new Set(['a', 'b', 'c']));
+    expect(c.anchor?.key).toBe('c');
+
+    c.activate('c', 'default', true);
+    expect(selected.value).toEqual(new Set(['a', 'c']));
+    expect(apply).not.toHaveBeenCalled();
+    scopeKey.value = 'two';
+    expect(c.activate('d', 'default', true)).toBe(true);
+    expect(selected.value).toEqual(new Set(['a', 'c', 'd']));
+  });
+  it('换组从单项重新开始，并保留上一组和同一行中原先选中的子项', () => {
+    const selected = ref(new Set(['b:1']));
+    const { controller: c } = fixture(false, {
+      selected: () => selected.value,
+      selectionKeys: (row) => [`${row}:1`, `${row}:2`],
+      replace: (keys, previous) => {
+        selected.value = new Set([...selected.value].filter((key) => !previous.has(key)).concat(keys));
+        return true;
+      },
+    });
+    c.activate('a', 'default', true);
+    c.activate('b', 'default', true);
+    c.activate('a', 'default', true);
+    expect(selected.value).toEqual(new Set(['a:1', 'a:2', 'b:1']));
+    c.activate('c', 'default', true);
+    c.activate('x', 'other', true);
+    c.activate('y', 'other', true);
+    c.activate('x', 'other', true);
+    expect(selected.value).toEqual(new Set(['a:1', 'a:2', 'b:1', 'b:2', 'c:1', 'c:2', 'x:1', 'x:2']));
   });
   it('手机首点只标起点、终点完成并退出连选，取消不修改选择', () => {
     const { controller: c, apply } = fixture(true);

@@ -622,7 +622,7 @@
 
 <script setup lang="ts">
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
-  import { useRangeSelection } from '@/composables/useRangeSelection';
+  import { arrayRangeOptions, useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
   import ResourceBatchTagsDrawer from '@/components/resourceActions/ResourceBatchTagsDrawer.vue';
@@ -750,9 +750,7 @@
     blocked: rangeSelectionBlocked,
     groups: () => [{ id: 'default', keys: untaggedItems.value.map(untaggedKey) }],
     scope: () => JSON.stringify([activeView.value, appliedUntaggedFilters.value, user.id]),
-    apply: (keys) => {
-      selectedUntaggedKeys.value = [...new Set([...selectedUntaggedKeys.value, ...keys])];
-    },
+    ...arrayRangeOptions(() => selectedUntaggedKeys.value, (keys) => (selectedUntaggedKeys.value = keys)),
   });
   const duplicateGroups = computed(() => duplicateList.value.items as DuplicateBookmarkGroup[]);
   const healthItems = computed(() => healthList.value.items as BookmarkHealthItem[]);

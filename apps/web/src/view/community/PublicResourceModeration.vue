@@ -362,6 +362,7 @@
     () => new Map(batch.rows.value.filter((row) => row.state === 'failed').map((row) => [row.key, row.code])),
   );
   const displayItems = computed(() => items.value.map((item) => ({ ...item, key: item.reportId || item.publicId })));
+  const moderationByRow = computed(() => new Map(displayItems.value.map((item) => [item.key, item])));
   const selectionRange = computed(() => displayItems.value.slice(0, limit));
   const allSelected = computed(
     () => !!selectionRange.value.length && selectionRange.value.every((item) => chosen.value.has(item.publicId)),
@@ -394,11 +395,17 @@
     blocked: () => locked.value || loading.value || unresolved.value || !!error.value,
     groups: () => [{ id: 'default', keys: displayItems.value.map((item) => item.key) }],
     scope: () => `${owner.value}:${queue.value}:${query.value}:${kind.value}`,
-    apply: (keys) => {
-      const targets = keys.map((key) => displayItems.value.find((item) => item.key === key)!).filter(Boolean);
-      if (!addSelection(targets)) return false;
-      if (targets.length) void select(targets[targets.length - 1], false);
-      return true;
+    apply: (keys) => applyRange(keys.map((key) => moderationByRow.value.get(key)!).filter(Boolean)),
+    desktopRange: {
+      selected: () => new Set(chosen.value.keys()),
+      selectionKeys: (key) => {
+        const item = moderationByRow.value.get(key);
+        return item ? [item.publicId] : [];
+      },
+      replace: (keys, previous) => {
+        const byId = new Map(displayItems.value.map((item) => [item.publicId, item]));
+        return applyRange(keys.map((key) => byId.get(key)!).filter(Boolean), previous);
+      },
     },
   });
   const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
@@ -419,8 +426,14 @@
     detailGeneration = 0,
     disposed = false,
     applied = { status: 'pending', q: '', kind: 'all' };
-  function addSelection(targets: ModerationQueueItem[]) {
+  function applyRange(targets: ModerationQueueItem[], previous?: ReadonlySet<string>) {
+    if (!addSelection(targets, previous)) return false;
+    if (targets.length) void select(targets[targets.length - 1], false);
+    return true;
+  }
+  function addSelection(targets: ModerationQueueItem[], previous?: ReadonlySet<string>) {
     const next = new Map(chosen.value);
+    if (previous) for (const key of previous) next.delete(key);
     targets.forEach((item) => next.set(item.publicId, { ...item }));
     if (next.size > limit) {
       selectionError.value = 'PUBLIC_RESOURCE_BATCH_LIMIT';

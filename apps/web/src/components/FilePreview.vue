@@ -33,6 +33,7 @@
               size="small"
               class="action-btn"
               :aria-label="t('cloudSpace.previewPanel.findInWorkbook')"
+              :aria-expanded="excelPreviewRef?.findVisible ?? false"
               @click="excelPreviewRef?.openFind()"
             >
               <SvgIcon :src="icon.navigation.search" size="17" />
@@ -430,7 +431,7 @@
     type FilePreviewState,
   } from '@/api/filePreviewApi.ts';
   import { acquireTopLayerEscapeLock } from '@/utils/topLayerEscape';
-  import { getGlobalShortcutLabel } from '@/config/keyboardShortcuts';
+  import { getGlobalShortcutLabel, matchesGlobalShortcut } from '@/config/keyboardShortcuts';
   import ResourceBacklinks from '@/components/noteLibrary/detail/ResourceBacklinks.vue';
   import {
     CLOUD_FILE_CATEGORY_LABEL_KEY,
@@ -457,7 +458,7 @@
 
   const VueOfficeDocx = defineAsyncComponent(() => import('@vue-office/docx/lib/v3/vue-office-docx.mjs'));
   const ExcelPreview = defineAsyncComponent(() => import('@/components/cloudSpace/ExcelPreview.vue'));
-  const excelPreviewRef = ref<{ openFind: () => void; closeFind: () => boolean }>();
+  const excelPreviewRef = ref<InstanceType<typeof ExcelPreview>>();
   const CsvPreview = defineAsyncComponent(() => import('@/components/cloudSpace/CsvPreview.vue'));
   const CloudTextFileEditor = defineAsyncComponent(() => import('@/components/cloudSpace/CloudTextFileEditor.vue'));
   const VueOfficePptx = defineAsyncComponent(() => import('@vue-office/pptx/lib/v3/vue-office-pptx.mjs'));
@@ -1692,16 +1693,17 @@
 
   // 键盘事件
   function handleFindShortcut(e: KeyboardEvent) {
-    if (!props.visible || previewType.value !== 'excel') return;
+    if (!props.visible || !isExcelPreview.value) return;
     if (eventOutsideEmbeddedPreview(document.activeElement)) return;
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.shiftKey) return;
-    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return;
+    if (e.shiftKey || !(e.ctrlKey || e.metaKey) || !matchesGlobalShortcut(e, 'globalSearch')) return;
     // An overlaid dialog (including global search) owns its own keyboard input.
     const dialog = e.target instanceof Element ? e.target.closest('[role="dialog"], [role="alertdialog"]') : null;
     if (dialog && !previewRootRef.value?.contains(dialog)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!loading.value && !error.value) excelPreviewRef.value?.openFind();
+    if (e.repeat || loading.value || error.value) return;
+    const preview = excelPreviewRef.value;
+    if (preview && !preview.closeFind()) void preview.openFind();
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -1856,10 +1858,8 @@
 
     .preview-actions .action-btn,
     .exit-fullscreen-btn {
-      border: 1px solid var(--card-border-color);
-      border-color: color-mix(in srgb, var(--card-border-color) 35%, var(--desc-color));
       color: var(--text-color);
-      background: var(--surface-card-bg);
+      background: var(--file-preview-action-bg);
 
       &:focus-visible {
         outline-color: var(--focus-ring-color);
@@ -1868,9 +1868,13 @@
 
       @media (hover: hover) and (pointer: fine) {
         &:hover {
-          border-color: var(--primary-color);
-          background: var(--surface-card-hover-bg);
+          background: var(--file-preview-action-hover-bg);
         }
+      }
+
+      &[aria-expanded='true'] {
+        color: var(--workspace-purple-text);
+        background: var(--file-preview-action-active-bg);
       }
     }
 

@@ -123,6 +123,11 @@ const adminRouter: RouteRecordRaw[] = [
         component: () => import('@/view/admin/components/aiOperations/AiOperationsCenter.vue'),
       },
       {
+        path: 'agentAccess',
+        name: 'adminAgentAccess',
+        component: () => import('@/view/admin/components/agentAccess/AdminAgentAccess.vue'),
+      },
+      {
         path: 'aiFeedback',
         redirect: '/admin/agentLog',
       },
@@ -225,6 +230,12 @@ const adminRouter: RouteRecordRaw[] = [
     path: 'agentLog',
     meta: MOBILE_ADMIN_META,
     component: () => import('@/view/admin/components/aiOperations/AiOperationsCenter.vue'),
+  },
+  {
+    path: 'agentAccess',
+    name: 'adminAgentAccessMobile',
+    meta: MOBILE_ADMIN_META,
+    component: () => import('@/view/admin/components/agentAccess/AdminAgentAccess.vue'),
   },
   {
     path: 'aiFeedback',

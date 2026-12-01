@@ -1615,12 +1615,34 @@
       reviewFilter.value,
       buildNoteDetailRequestScope(user),
     ]);
+  function suggestionDesktopRange(selected: Set<string>, applicable: () => readonly { id: string }[]) {
+    const keysByRow = computed(() => {
+      const eligible = new Set(applicable().map((suggestion) => suggestion.id));
+      return new Map(
+        items.value.map((item) => [
+          item.id,
+          item.suggestions.filter((suggestion) => eligible.has(suggestion.id)).map((suggestion) => suggestion.id),
+        ]),
+      );
+    });
+    return {
+      selected: () => selected,
+      selectionKeys: (row: string) => keysByRow.value.get(row) ?? [],
+      replace: (keys: readonly string[], previous: ReadonlySet<string>) => {
+        const next = new Set(keys);
+        for (const key of previous) if (!next.has(key)) selected.delete(key);
+        for (const key of keys) selected.add(key);
+        return true;
+      },
+    };
+  }
   const iconRangeSelection = useRangeSelection({
     active: iconReview.selecting,
     mobile: () => bookmark.isMobile,
     blocked: () => loading.value || readingView.value || switching.value || writing.value,
     groups: () => visibleRangeGroups(new Set(iconReview.applicable.value.map((suggestion) => suggestion.id)), true),
     scope: rangeScope,
+    desktopRange: suggestionDesktopRange(iconReview.selected, () => iconReview.applicable.value),
     apply: (keys) => {
       const selectedItems = new Set(keys),
         eligible = new Set(iconReview.applicable.value.map((suggestion) => suggestion.id));
@@ -1636,6 +1658,7 @@
     blocked: () => loading.value || readingView.value || switching.value || writing.value || batchPreparing.value,
     groups: () => visibleRangeGroups(new Set(batch.applicable.value.map((suggestion) => suggestion.id)), false),
     scope: rangeScope,
+    desktopRange: suggestionDesktopRange(batch.selected, () => batch.applicable.value),
     apply: (keys) => {
       const selectedItems = new Set(keys);
       for (const item of items.value) if (selectedItems.has(item.id)) selectResource(item, true);

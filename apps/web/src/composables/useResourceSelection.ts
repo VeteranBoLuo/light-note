@@ -15,6 +15,7 @@ import {
   type SelectionOperation,
 } from '@/store/resourceSelection';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
+import type { RangeSelectionOptions } from './useRangeSelection';
 
 export function useResourceSelectionRuntime() {
   const store = useResourceSelectionStore();
@@ -123,17 +124,38 @@ export function useResourceSelection(
     notifyLimit(ok);
     return ok;
   }
-  function selectKeys(keys: readonly string[], availableItems?: readonly any[]) {
+  function selectKeys(
+    keys: readonly string[],
+    availableItems?: readonly any[],
+    previousRangeAdditions?: ReadonlySet<string>,
+  ) {
     if (!active.value || store.busy || loading.value) return false;
     // A second rendered surface may supply its range without expanding the toolbar's select-all scope.
     const resources = availableItems
       ? availableItems.map((item) => selectionResource(item, type || item.type))
       : candidates.value;
-    const available = new Map(resources.map((item) => [type ? item.id : resourceSelectionKey(item), item]));
+    const keyOf = (item: SelectedResource) => (type ? item.id : resourceSelectionKey(item));
+    const available = new Map(resources.map((item) => [keyOf(item), item]));
     if (keys.some((key) => !available.has(key))) return false;
-    const ok = store.setVisible(keys.map((key) => available.get(key)!), true);
+    const resourcesToSelect = keys.map((key) => available.get(key)!);
+    const ok = previousRangeAdditions?.size
+      ? store.setItems([
+          ...items.value.filter((item) => !previousRangeAdditions.has(keyOf(item))),
+          ...resourcesToSelect,
+        ])
+      : store.setVisible(resourcesToSelect, true);
     notifyLimit(ok);
     return ok;
+  }
+  function rangeOptions(availableItems?: () => readonly any[]): Pick<RangeSelectionOptions, 'apply' | 'desktopRange'> {
+    const selected = computed(() => (type ? new Set(items.value.map((item) => item.id)) : store.keys));
+    return {
+      apply: (keys) => selectKeys(keys, availableItems?.()),
+      desktopRange: {
+        selected: () => selected.value,
+        replace: (keys, previous) => selectKeys(keys, availableItems?.(), previous),
+      },
+    };
   }
   function selectVisible(checked: boolean) {
     if (active.value && !loading.value) notifyLimit(store.setVisible(candidates.value, checked));
@@ -290,6 +312,7 @@ export function useResourceSelection(
     operation: () => operation,
     toggle,
     selectKeys,
+    rangeOptions,
     selectVisible,
     clear,
     prepare,

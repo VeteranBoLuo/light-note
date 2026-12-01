@@ -6090,7 +6090,62 @@
     white-space: normal;
   }
 
-  html[data-theme='night'] .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--entry) {
+  .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--post) {
+    --chat-link-surface: var(--workspace-canvas);
+    --chat-link-active-surface: var(--surface-card-hover-bg);
+    --chat-link-text: var(--text-color);
+    --chat-link-kind: var(--workspace-purple-text);
+    --chat-link-icon-surface: var(--workspace-purple-selected);
+    max-width: min(100%, var(--ui-layout-460, 460px));
+    gap: var(--ui-space-8, 8px);
+    margin-block: var(--ui-space-5, 5px);
+    padding: var(--ui-space-9, 9px) var(--ui-space-12, 12px);
+    border-radius: var(--ui-space-12, 12px);
+    font-size: var(--ui-font-13, 13px);
+
+    .chat-message-link__mark {
+      width: var(--ui-layout-32, 32px);
+      height: var(--ui-layout-32, 32px);
+      border-radius: var(--ui-space-9, 9px);
+    }
+
+    .chat-message-link__label {
+      gap: var(--ui-space-3, 3px);
+    }
+
+    .chat-message-link__title {
+      grid-row: 1;
+    }
+
+    .chat-message-link__arrow {
+      display: inline-flex;
+      color: var(--chat-link-kind, var(--workspace-muted));
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-color: var(--chat-link-border, var(--workspace-border));
+        background: var(--chat-link-active-surface);
+
+        .chat-message-link__title {
+          text-decoration: underline;
+          text-underline-offset: 0.15em;
+        }
+      }
+    }
+  }
+
+  .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--post) {
+    --chat-link-surface: var(--chat-post-on-accent-surface);
+    --chat-link-active-surface: var(--chat-post-on-accent-active-surface);
+    --chat-link-border: var(--chat-post-on-accent-border);
+    --chat-link-icon-surface: var(--chat-post-on-accent-icon-surface);
+    --chat-link-kind: var(--chat-post-on-accent-detail);
+    --chat-link-icon: var(--chat-link-kind);
+    box-shadow: 0 var(--ui-space-2, 2px) var(--ui-space-6, 6px) var(--chat-post-on-accent-shadow-color);
+  }
+
+  html[data-theme='night'] .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--entry:not(.chat-message-link--post)) {
     --chat-link-surface: #383552;
     --chat-link-border: #a5a0d8;
     --chat-link-text: #faf8ff;

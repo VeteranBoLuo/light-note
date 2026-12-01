@@ -10,7 +10,7 @@
 <p align="center">
   <b>A free online workspace for bookmarks, notes, tasks, and cloud files</b>
   <br>
-  <sub>Bookmarks · Notes · Cloud files · Tasks · AI assistant · Cross-device sync</sub>
+  <sub>Bookmarks · Notes · Cloud files · Tasks · AI assistant · MCP agent integration · Cross-device sync</sub>
   <br>
   <sub>免费的书签、笔记、待办与云文件管理平台</sub>
 </p>
@@ -94,8 +94,13 @@ Search bookmarks, notes, files, tags, and tasks across every module at once — 
 
 ---
 
-**🤖 Modular AI**
-Scope-bound AI capabilities live inside notes, bookmarks, files, tasks, Resource Center, and Help Center for summarizing, generating, breaking down, and organizing the resources you explicitly select.
+**🔌 AI agent integration (MCP)**
+
+Connect LightNote to MCP-compatible agents such as Codex and WorkBuddy. From a chat, you can search your own notes, bookmarks, and cloud files or ask the agent to create a note or task. Once connected, try asking in a new chat, “How much cloud storage am I using in LightNote?”
+
+Sign in and go to Settings → Agents & extensions → Agent integration to add an authorization. Copy the automatic setup instructions or follow the illustrated manual guide. You can revoke access at any time.
+
+[Agent setup guide in the LightNote community (Chinese)](https://boluo66.top/community/posts/4251bc9b-6c2c-4b0b-b00c-7641b5fbff73?from=/community/feed)
 
 ---
 

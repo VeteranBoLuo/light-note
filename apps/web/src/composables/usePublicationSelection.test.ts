@@ -64,6 +64,17 @@ describe('统一公开管理选择', () => {
     expect(state.items.value.size).toBe(100);
     expect(state.error.value).toBe('PUBLIC_RESOURCE_BATCH_LIMIT');
   });
+  it('替换连选按最终数量校验，超限保留原选择', () => {
+    const state = setup();
+    state.add(Array.from({ length: 100 }, (_, i) => item(String(i))));
+    expect(state.add([item('new')], new Set(['note:99']))).toBe(true);
+    expect(state.items.value.has('note:0')).toBe(true);
+    expect(state.items.value.has('note:99')).toBe(false);
+    const selected = state.items.value;
+    expect(state.add([item('extra-1'), item('extra-2')], new Set(['note:new']))).toBe(false);
+    expect(state.items.value).toBe(selected);
+    expect(state.items.value.has('note:new')).toBe(true);
+  });
   it('无需进入批量模式即可选择，已选项状态变化仍可取消，清空或切号结束选择', () => {
     const state = setup();
     const target = item('a');
