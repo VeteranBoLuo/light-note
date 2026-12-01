@@ -288,9 +288,10 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
       if (options.contentElement?.value && options.contentElement.value !== options.element.value) {
         resizeObserver.observe(options.contentElement.value);
       }
+    } else {
+      window.addEventListener('resize', handleViewportResize);
+      window.visualViewport?.addEventListener('resize', handleViewportResize);
     }
-    window.addEventListener('resize', handleViewportResize);
-    window.visualViewport?.addEventListener('resize', handleViewportResize);
   }
 
   function stop() {

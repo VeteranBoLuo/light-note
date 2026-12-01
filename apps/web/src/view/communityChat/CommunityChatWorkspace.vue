@@ -865,7 +865,7 @@
   import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
   import { useCommunityChatActivation } from '@/composables/useCommunityChatActivation';
   import { useChatPostLinkTitles } from '@/composables/useChatPostLinkTitles';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+  import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useI18n } from 'vue-i18n';
   import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -968,6 +968,7 @@
   } from '@/composables/useCommunityChatDraftMemory';
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
   import { useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
+  import { mobileChatKeyboardMotionKey, MOBILE_CHAT_KEYBOARD_MOTION_MS } from '@/composables/mobileChatKeyboardMotion';
   import { useCommunityChatReadSync } from '@/composables/useCommunityChatReadSync';
   import FilePreview from '@/components/FilePreview.vue';
   import { announceNativeDownloadStart } from '@/composables/useAndroidDownloadProgress';
@@ -1307,6 +1308,42 @@
       distanceFromBottom.value = metrics.distanceFromBottom;
       scheduleVisibleReadReceipts();
     },
+  });
+  const keyboardMotion = inject(mobileChatKeyboardMotionKey, null);
+  let keyboardAnimations: Animation[] = [];
+
+  function cancelKeyboardAnimations() {
+    keyboardAnimations.forEach((animation) => animation.cancel());
+    keyboardAnimations = [];
+  }
+
+  watch(
+    () => keyboardMotion?.offset.value,
+    (offset) => {
+      cancelKeyboardAnimations();
+      if (!offset) return;
+      const elements = [composerEl.value];
+      const list = messageListEl.value;
+      if (list && list.scrollHeight > list.clientHeight && messageViewport.shouldFollowLatest()) {
+        // 移动滚动视口本身。移动其子内容会把补间距离算进 scrollHeight，干扰贴底。
+        elements.push(list);
+      }
+      for (const element of elements) {
+        if (!element?.animate) continue;
+        keyboardAnimations.push(
+          element.animate(
+            [{ transform: `translate3d(0, ${offset}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
+            { duration: MOBILE_CHAT_KEYBOARD_MOTION_MS, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
+          ),
+        );
+      }
+    },
+    { flush: 'post' },
+  );
+
+  watch(() => keyboardMotion?.settling.value, (settling) => {
+    if (settling) resetReadReceiptVisibilityTracking();
+    else scheduleVisibleReadReceipts();
   });
   const draftLength = computed(() => communityChatInlineEmojiLogicalLength(draft.value));
   const draftInlineEmojiCount = computed(() => countCommunityChatInlineEmojis(draft.value));
@@ -2390,6 +2427,7 @@
   function canTrackReadReceiptsInForeground() {
     return (
       workspaceActive.value &&
+      !keyboardMotion?.settling.value &&
       readReceiptForegroundActive &&
       document.visibilityState === 'visible' &&
       (typeof document.hasFocus !== 'function' || document.hasFocus())
@@ -2397,6 +2435,7 @@
   }
 
   function scheduleVisibleReadReceipts() {
+    if (keyboardMotion?.settling.value) return;
     if (
       !props.access.authenticated ||
       !props.access.readReceiptsEnabled ||
@@ -2523,12 +2562,13 @@
   function handleMessageListScroll() {
     pauseAvatarMotionForScroll();
     // 先同步取消旧计时，再把几何读取留在 rAF；避免 800ms 边界上的滚动晚于定时器执行而误记已读。
-    resetReadReceiptVisibilityTracking();
+    if (!keyboardMotion?.settling.value) resetReadReceiptVisibilityTracking();
     if (messageScrollFrame !== undefined) return;
     messageScrollFrame = window.requestAnimationFrame(processMessageListScroll);
   }
 
   function handleMessageListUserScrollIntent() {
+    cancelKeyboardAnimations();
     cancelProgrammaticMessageNavigation();
     cancelInitialBottomAnchor();
     resetReadReceiptVisibilityTracking();
@@ -5311,6 +5351,7 @@
   });
 
   onBeforeUnmount(() => {
+    cancelKeyboardAnimations();
     if (!readingPositionCapturedForLeave) rememberReadingPosition();
     isUnmounted = true;
     stopRefocusAfterDuplicateNavigation();
@@ -5523,6 +5564,8 @@
   }
 
   .community-pinned-message {
+    position: relative;
+    z-index: 1;
     min-width: 0;
     min-height: var(--ui-layout-38, 38px);
     padding: var(--ui-space-4, 4px) var(--ui-space-9, 9px);

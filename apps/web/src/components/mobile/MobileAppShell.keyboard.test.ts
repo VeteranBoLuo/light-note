@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref, type Ref } from 'vue';
+import { createApp, h, inject, nextTick, ref, type Ref } from 'vue';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { mobileChatKeyboardMotionKey, MOBILE_CHAT_KEYBOARD_MOTION_MS } from '@/composables/mobileChatKeyboardMotion';
 
 const shellSource = readFileSync(resolve(process.cwd(), 'src/components/mobile/MobileAppShell.vue'), 'utf8');
 
@@ -45,23 +46,16 @@ async function flushViewportFrame() {
   await nextTick();
 }
 
-function controlViewportFrames() {
-  const scheduled = new Map<number, FrameRequestCallback>();
-  let nextId = 0;
-  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-    scheduled.set(++nextId, callback);
-    return nextId;
-  });
-  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
-    scheduled.delete(id);
-  });
-  return async (time: number) => {
-    const callbacks = [...scheduled.values()];
-    scheduled.clear();
-    callbacks.forEach((callback) => callback(time));
-    await nextTick();
-  };
-}
+const ComposerStub = {
+  setup() {
+    const motion = inject(mobileChatKeyboardMotionKey)!;
+    return () => h('textarea', {
+      class: 'composer-stub',
+      'data-offset': motion.offset.value,
+      'data-settling': String(motion.settling.value),
+    });
+  },
+};
 
 let cleanup: (() => void) | undefined;
 let viewport: MockVisualViewport;
@@ -82,7 +76,7 @@ function mountShell(options: { enabled?: Ref<boolean>; showTopBar?: boolean } = 
           showTopSwitcher: false,
           showBottomNav: true,
         },
-        { default: () => h('textarea', { class: 'composer-stub' }) },
+        { default: () => h(ComposerStub) },
       ),
   });
   app.mount(host);
@@ -109,6 +103,7 @@ afterEach(() => {
   else delete (window as any).visualViewport;
   if (originalInnerHeight) Object.defineProperty(window, 'innerHeight', originalInnerHeight);
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('MobileAppShell 软键盘可视高度', () => {
@@ -190,75 +185,63 @@ describe('MobileAppShell 软键盘可视高度', () => {
     expect(shellSource).toContain('transition: opacity 48ms linear;');
   });
 
-  it('一次到达终点的键盘事件在打开和收起时都经过中间高度', async () => {
-    const frame = controlViewportFrames();
+  it('单次键盘跳变立即提交目标高度，打开和收起各发布一次位移', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { host } = mountShell();
     const textarea = host.querySelector<HTMLTextAreaElement>('.composer-stub')!;
     const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
-    const height = () => Number.parseFloat(shell.style.getPropertyValue('--mobile-visible-viewport-height'));
-    const bottomNav = host.querySelector<HTMLElement>('.mobile-app-shell__bottom-nav')!;
 
     textarea.focus();
     viewport.height = 480;
     viewport.dispatchEvent(new Event('resize'));
     await nextTick();
-    expect(height()).toBe(800);
-    expect(bottomNav.getAttribute('aria-hidden')).toBe('true');
-    await frame(100);
-    await frame(150);
-    expect(height()).toBeLessThan(800);
-    expect(height()).toBeGreaterThan(480);
-    await frame(250);
-    expect(height()).toBe(480);
+    expect(shell.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px');
+    expect(textarea.dataset.offset).toBe('264');
+    expect(textarea.dataset.settling).toBe('true');
+    await vi.advanceTimersByTimeAsync(MOBILE_CHAT_KEYBOARD_MOTION_MS);
+    expect(textarea.dataset.offset).toBe('0');
+    expect(textarea.dataset.settling).toBe('false');
 
     textarea.blur();
     viewport.height = 800;
     viewport.dispatchEvent(new Event('resize'));
     await nextTick();
-    expect(height()).toBe(480);
-    await frame(275);
-    await frame(315);
-    expect(height()).toBeGreaterThan(480);
-    expect(height()).toBeLessThan(800);
-    await frame(450);
-    expect(bottomNav.hasAttribute('aria-hidden')).toBe(false);
     expect(shell.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('');
+    expect(textarea.dataset.offset).toBe('-264');
   });
 
-  it('原生窗口已经缩小时从可视边缘附近补帧，不让底栏把输入区推过目标', async () => {
-    const frame = controlViewportFrames();
+  it('原生窗口已经缩小时将合成位移限制在键盘可视边缘附近', async () => {
     const { host } = mountShell();
-    host.querySelector<HTMLTextAreaElement>('.composer-stub')?.focus();
+    const textarea = host.querySelector<HTMLTextAreaElement>('.composer-stub')!;
+    textarea.focus();
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 480 });
     viewport.height = 480;
     viewport.dispatchEvent(new Event('resize'));
     await nextTick();
 
     const style = host.querySelector<HTMLElement>('.mobile-app-shell')?.style;
-    expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('536px');
-    expect(style?.getPropertyValue('--mobile-bottom-nav-visible-height')).toBe('0px');
-    await frame(100);
-    await frame(260);
     expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px');
+    expect(style?.getPropertyValue('--mobile-bottom-nav-visible-height')).toBe('0px');
+    expect(textarea.dataset.offset).toBe('56');
   });
 
-  it('插值途中收到新视口尺寸时，下一帧继续移动', async () => {
-    const frame = controlViewportFrames();
+  it('系统连续上报时直接跟随，即使后续采样跨度很大也不叠加补间', async () => {
+    const clock = vi.spyOn(window.performance, 'now').mockReturnValue(100);
     const { host } = mountShell();
     const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
-    const height = () => Number.parseFloat(shell.style.getPropertyValue('--mobile-visible-viewport-height'));
-    host.querySelector<HTMLTextAreaElement>('.composer-stub')?.focus();
-    viewport.height = 600;
+    const textarea = host.querySelector<HTMLTextAreaElement>('.composer-stub')!;
+    textarea.focus();
+    viewport.height = 770;
     viewport.dispatchEvent(new Event('resize'));
-    await frame(100);
-    await frame(116);
-    const previousHeight = height();
+    await nextTick();
 
+    clock.mockReturnValue(130);
     viewport.height = 480;
     viewport.dispatchEvent(new Event('resize'));
-    await frame(132);
-    expect(height()).toBeLessThan(previousHeight);
-    expect(height()).toBeGreaterThan(480);
+    await nextTick();
+    expect(shell.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px');
+    expect(textarea.dataset.offset).toBe('0');
+    expect(textarea.dataset.settling).toBe('true');
   });
 
   it('路由卸下并重新启用壳体时清空上一页残留的键盘视口', async () => {
