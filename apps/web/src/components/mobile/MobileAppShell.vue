@@ -1,6 +1,7 @@
 <template>
   <div
     v-if="enabled"
+    ref="shellElement"
     class="mobile-app-shell"
     :class="{ 'is-keyboard-open': keyboardOpen, 'is-top-bar-hidden': !showTopBar }"
     :style="shellViewportStyle"
@@ -72,6 +73,7 @@
   import { getMobileTopBarBinding, getMobilePageBack } from '@/composables/useMobileTopBar';
   import { useMobileNavigationState } from '@/composables/useMobileNavigationState';
   import { mobileChatKeyboardSettlingKey, MOBILE_CHAT_KEYBOARD_SETTLE_DELAY_MS } from '@/composables/mobileChatKeyboardMotion';
+  import { attachChatKeyboardKey, attachNativeChatKeyboard } from '@/composables/nativeChatKeyboard';
   import RoutePendingIndicator from '@/components/home/navigation/RoutePendingIndicator.vue';
   import { useRoutePending } from '@/utils/routePending';
 
@@ -93,6 +95,7 @@
   const inChat = computed(() => props.enabled && route.name === 'communityChat');
   const chatKeyboardSettling = ref(false);
   provide(mobileChatKeyboardSettlingKey, chatKeyboardSettling);
+  const shellElement = ref<HTMLElement | null>(null);
   const bottomNavElement = ref<HTMLElement | null>(null);
   const bottomNavFullHeight = ref(56);
   const formalCreateAction = ref<MobileFormalCreateActionKey | null>(null);
@@ -109,6 +112,28 @@
   let keyboardSettleTimer: number | undefined;
   let focusFrame = 0;
   let scrollRestoreRequestId = 0;
+  let nativeChatKeyboardActive = false;
+
+  provide(attachChatKeyboardKey, (targets) => {
+    if (!inChat.value || !shellElement.value || !bottomNavElement.value) return () => {};
+    return attachNativeChatKeyboard(targets, {
+      shell: shellElement.value,
+      nav: bottomNavElement.value,
+      navHeight: () => bottomNavFullHeight.value,
+      setState(active, open, moving) {
+        nativeChatKeyboardActive = active;
+        stopChatKeyboardMotion();
+        if (!active) {
+          updateKeyboardState();
+          return;
+        }
+        visibleViewportHeight.value = 0;
+        keyboardObscuredHeight.value = 0;
+        keyboardOpen.value = open;
+        chatKeyboardSettling.value = moving;
+      },
+    });
+  });
 
   function openFormalCreate(action: MobileFormalCreateActionKey) {
     prepareFormalCreate();
@@ -155,6 +180,7 @@
   }
 
   function updateKeyboardState() {
+    if (nativeChatKeyboardActive) return;
     const viewport = window.visualViewport;
     if (!viewport) {
       stopChatKeyboardMotion();

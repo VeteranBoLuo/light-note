@@ -969,6 +969,7 @@
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
   import { useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
   import { mobileChatKeyboardSettlingKey } from '@/composables/mobileChatKeyboardMotion';
+  import { attachChatKeyboardKey } from '@/composables/nativeChatKeyboard';
   import { useCommunityChatReadSync } from '@/composables/useCommunityChatReadSync';
   import FilePreview from '@/components/FilePreview.vue';
   import { announceNativeDownloadStart } from '@/composables/useAndroidDownloadProgress';
@@ -1398,6 +1399,20 @@
           pendingAttachments.value.some((attachment) => attachment.kind === 'file'))),
   );
   const workspaceActive = useCommunityChatActivation();
+  const attachChatKeyboard = inject(attachChatKeyboardKey, null);
+  watch(
+    [() => workspaceActive.value && bookmark.isMobile, composerEl, messageListEl],
+    ([active, composer, list], _, onCleanup) => {
+      if (active && composer && list && attachChatKeyboard) {
+        onCleanup(attachChatKeyboard({
+          composer, list,
+          shouldFollowLatest: messageViewport.shouldFollowLatest,
+          reconcile: () => messageViewport.reconcileGeometry({ immediateFollow: true }),
+        }));
+      }
+    },
+    { flush: 'post' },
+  );
   const realtimeEnabled = computed(() =>
     Boolean(workspaceActive.value && props.access.realtimeEnabled && props.access.canRead),
   );

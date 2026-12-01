@@ -1,11 +1,13 @@
 package top.boluo66.lightnote;
 
+import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Build;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -18,14 +20,16 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.JavaScriptReplyProxy;
 
+import java.util.Arrays;
 import java.util.List;
 
 final class WindowInsetsSupport {
     private WindowInsetsSupport() {
     }
 
-    static void apply(
+    static ImeInsetsAnimation apply(
         Activity activity,
         View root,
         View content,
@@ -42,14 +46,12 @@ final class WindowInsetsSupport {
             window.setNavigationBarContrastEnforced(false);
         }
 
-        ImeInsetsAnimation imeAnimation = new ImeInsetsAnimation(root, content, statusBarBackground);
+        ImeInsetsAnimation imeAnimation = new ImeInsetsAnimation(window, root, content, statusBarBackground);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ViewCompat.setWindowInsetsAnimationCallback(root, imeAnimation);
         }
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            if (imeAnimation.running == null) {
-                applyContentInsets(content, statusBarBackground, windowInsets);
-            }
+            imeAnimation.applyInsets(windowInsets);
             return withoutHandledIme(windowInsets);
         });
         root.post(() -> {
@@ -61,25 +63,106 @@ final class WindowInsetsSupport {
             );
             ViewCompat.requestApplyInsets(root);
         });
+        return imeAnimation;
     }
 
-    private static final class ImeInsetsAnimation extends WindowInsetsAnimationCompat.Callback {
+    static final class ImeInsetsAnimation extends WindowInsetsAnimationCompat.Callback {
+        private final Window window;
         private final View root;
         private final View content;
         private final View statusBarBackground;
         private WindowInsetsAnimationCompat running;
+        private WindowInsetsCompat targetInsets;
+        private JavaScriptReplyProxy chat;
+        private int currentBottom;
+        private int rawImeBottom;
+        private int startRawBottom;
+        private boolean usingSystemCurve;
 
-        ImeInsetsAnimation(View root, View content, View statusBarBackground) {
+        ImeInsetsAnimation(Window window, View root, View content, View statusBarBackground) {
             super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+            this.window = window;
             this.root = root;
             this.content = content;
             this.statusBarBackground = statusBarBackground;
         }
 
+        void setChatClient(JavaScriptReplyProxy client) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || chat == client) return;
+            chat = client;
+            usingSystemCurve = false;
+            int mode = client == null ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+            window.setSoftInputMode((window.getAttributes().softInputMode
+                & ~WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST) | mode);
+            if (targetInsets != null) {
+                applyContentInsets(content, statusBarBackground, targetInsets, client == null);
+            }
+            if (client != null) sendPosition(currentBottom, false);
+            ViewCompat.requestApplyInsets(root);
+        }
+
+        private void applyInsets(WindowInsetsCompat insets) {
+            targetInsets = insets;
+            if (chat != null || running == null) {
+                applyContentInsets(content, statusBarBackground, insets, chat == null);
+            }
+            if (running == null) {
+                rawImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                currentBottom = keyboardOverlap(insets);
+                if (chat != null) sendPosition(currentBottom, false);
+            }
+        }
+
+        private int keyboardOverlap(WindowInsetsCompat insets) {
+            int safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
+            return Math.max(0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom - safe);
+        }
+
+        private void sendPosition(int bottom, boolean moving) {
+            chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"" + (moving ? "move" : "rest")
+                + "\",\"bottom\":" + bottom + "}");
+        }
+
         @Override
         public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
             // 应用初次收到的 Insets 已是终点。先保留当前布局，随后由系统动画逐帧调整可视高度。
-            if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) running = animation;
+            if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) == 0) return;
+            running = animation;
+            startRawBottom = rawImeBottom;
+            usingSystemCurve = false;
+        }
+
+        @NonNull
+        @Override
+        public WindowInsetsAnimationCompat.BoundsCompat onStart(@NonNull WindowInsetsAnimationCompat animation,
+            @NonNull WindowInsetsAnimationCompat.BoundsCompat bounds) {
+            if (animation != running || chat == null || targetInsets == null) return bounds;
+            int safeBottom = targetInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
+            int endRawBottom = targetInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            TimeInterpolator curve = animation.getInterpolator();
+            float scale = Settings.Global.getFloat(root.getContext().getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            long duration = Math.round(animation.getDurationMillis() * scale);
+            if (curve != null && duration > 0 && startRawBottom != endRawBottom) {
+                // IME 先经过导航栏，再遮挡 WebView。应在插值后扣除安全区，否则收起末段会拖尾。
+                int[] heights = new int[21];
+                for (int i = 0; i < heights.length; i++) {
+                    float fraction = curve.getInterpolation((float) i / (heights.length - 1));
+                    int rawBottom = startRawBottom + Math.round((endRawBottom - startRawBottom) * fraction);
+                    heights[i] = Math.max(0, rawBottom - safeBottom);
+                }
+                usingSystemCurve = true;
+                JavaScriptReplyProxy client = chat;
+                // onStart 发生在起始画面绘制之前。以系统动画帧的播放位置对时，避免输入区抢跑。
+                root.postOnAnimation(() -> {
+                    if (chat != client || running != animation || !usingSystemCurve) return;
+                    long at = System.currentTimeMillis() - Math.round(duration * animation.getFraction());
+                    client.postMessage("{\"type\":\"chat.ime\",\"phase\":\"start\",\"bottom\":" + heights[heights.length - 1]
+                        + ",\"duration\":" + duration + ",\"at\":" + at + ",\"heights\":" + Arrays.toString(heights) + "}");
+                });
+            }
+            return bounds;
         }
 
         @NonNull
@@ -88,7 +171,13 @@ final class WindowInsetsSupport {
             @NonNull WindowInsetsCompat insets,
             @NonNull List<WindowInsetsAnimationCompat> runningAnimations
         ) {
-            if (running != null) applyContentInsets(content, statusBarBackground, insets);
+            if (running != null) {
+                rawImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                int next = keyboardOverlap(insets);
+                if (chat == null) applyContentInsets(content, statusBarBackground, insets, true);
+                else if (!usingSystemCurve && currentBottom != next) sendPosition(next, true);
+                currentBottom = next;
+            }
             return withoutHandledIme(insets);
         }
 
@@ -96,6 +185,7 @@ final class WindowInsetsSupport {
         public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
             if (running != animation) return;
             running = null;
+            usingSystemCurve = false;
             ViewCompat.requestApplyInsets(root);
         }
     }
@@ -104,16 +194,17 @@ final class WindowInsetsSupport {
     private static WindowInsetsCompat withoutHandledIme(WindowInsetsCompat insets) {
         int ime = WindowInsetsCompat.Type.ime();
         if (!insets.isVisible(ime) && Insets.NONE.equals(insets.getInsets(ime))) return insets;
-        // 原生已用键盘遮挡量调整 WebView 的边界。只清除已处理的 IME，系统栏仍照常传给子视图。
+        // IME 已交给聊天合成层或在这里完成布局避让，子视图继续接收系统栏。
         return new WindowInsetsCompat.Builder(insets)
             .setInsets(ime, Insets.NONE)
             .setVisible(ime, false)
             .build();
     }
 
-    private static void applyContentInsets(View content, View statusBarBackground, WindowInsetsCompat insets) {
+    private static void applyContentInsets(View content, View statusBarBackground, WindowInsetsCompat insets,
+        boolean resizeForIme) {
         Insets safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-        int keyboardBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        int keyboardBottom = resizeForIme ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
         updateMargins(content, safeArea.left, safeArea.top, safeArea.right, Math.max(safeArea.bottom, keyboardBottom));
         updateStatusBarHeight(statusBarBackground, safeArea.top);
     }

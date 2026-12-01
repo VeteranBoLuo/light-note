@@ -43,6 +43,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebMessageCompat;
 import androidx.webkit.SafeBrowsingResponseCompat;
 import androidx.webkit.WebResourceErrorCompat;
@@ -100,6 +101,7 @@ public final class MainActivity extends Activity {
             + "})();";
 
     private WebView webView;
+    private WindowInsetsSupport.ImeInsetsAnimation keyboardInsets;
     private PrewarmNetworkSupport prewarmNetworkSupport;
     private LinearLayout errorView;
     private TextView errorTitleView;
@@ -490,7 +492,7 @@ public final class MainActivity extends Activity {
         incomingShareProgress = new IncomingShareProgressView(this);
         incomingShareProgress.applyTheme(resolvedNightTheme);
         rootView.addView(incomingShareProgress);
-        WindowInsetsSupport.apply(
+        keyboardInsets = WindowInsetsSupport.apply(
             this,
             rootView,
             content,
@@ -760,6 +762,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                keyboardInsets.setChatClient(null);
                 if (nativeNotificationSync != null) nativeNotificationSync.pageChanged();
                 errorView.setVisibility(View.GONE);
             }
@@ -1024,16 +1027,18 @@ public final class MainActivity extends Activity {
                 if (!isMainFrame) {
                     return;
                 }
-                handleTrustedWebMessage(view, message);
+                handleTrustedWebMessage(view, message, replyProxy);
             }
         );
     }
 
-    private void handleTrustedWebMessage(WebView sourceView, WebMessageCompat message) {
+    private void handleTrustedWebMessage(WebView sourceView, WebMessageCompat message, JavaScriptReplyProxy replyProxy) {
         try {
             JSONObject payload = new JSONObject(message.getData());
             String messageType = payload.optString("type");
-            if ("network.prewarm.subscribe".equals(messageType) || "network.prewarm.unsubscribe".equals(messageType)) {
+            if ("chat.ime.subscribe".equals(messageType) || "chat.ime.unsubscribe".equals(messageType)) {
+                keyboardInsets.setChatClient("chat.ime.subscribe".equals(messageType) ? replyProxy : null);
+            } else if ("network.prewarm.subscribe".equals(messageType) || "network.prewarm.unsubscribe".equals(messageType)) {
                 runOnUiThread(() -> {
                     if (prewarmNetworkSupport != null) prewarmNetworkSupport.close();
                     prewarmNetworkSupport = "network.prewarm.subscribe".equals(messageType)

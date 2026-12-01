@@ -933,11 +933,11 @@ export const ANDROID_RELEASE = Object.freeze({
   versionCode: 10004,
   packageName: 'top.boluo66.lightnote',
   releaseDate: '2026-11-04',
-  fileSizeBytes: 2331826,
-  sha256: 'b65931e93a0f02a5723d56362daf5300ca002042ff00867bc1ca320aed0c9288',
+  fileSizeBytes: 2332562,
+  sha256: '50b2ecd6aec7c3544d76eb7d38605739ecdeb48fd797f9a4ae832f1c1ad28654',
   certificateSha256:
     '23:D3:65:AA:C9:33:A3:8D:71:07:0E:0C:2B:DD:C0:CD:B7:E1:7B:41:67:7F:FC:5E:45:2C:96:D8:9A:1C:77:B4',
-  downloadPath: '/downloads/android/light-note-1.0.4-b65931e93a0f.apk',
+  downloadPath: '/downloads/android/light-note-1.0.4-50b2ecd6aec7.apk',
   minAndroidVersion: '8.0',
   permissions: Object.freeze([
     'android.permission.POST_NOTIFICATIONS',
