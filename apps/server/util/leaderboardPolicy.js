@@ -37,13 +37,21 @@ function isoDay(date) {
   return date.toISOString().slice(0, 10);
 }
 
+function beijingDate(now) {
+  return new Date(now.getTime() + BEIJING_OFFSET_MINUTES * 60_000);
+}
+
+export function leaderboardBeijingDay(now) {
+  return isoDay(beijingDate(now));
+}
+
 export function addLeaderboardDays(day, days) {
   return isoDay(new Date(new Date(`${day}T00:00:00Z`).getTime() + days * DAY_MS));
 }
 
 export function leaderboardRange(board, now, previous = false) {
   if (board === 'total') return null;
-  const day = new Date(now.getTime() + BEIJING_OFFSET_MINUTES * 60_000);
+  const day = beijingDate(now);
   if (board === 'month') {
     const year = day.getUTCFullYear();
     const month = day.getUTCMonth() - Number(previous);

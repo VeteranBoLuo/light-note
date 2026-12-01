@@ -423,9 +423,27 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(alerts.n).toBe(10);
   });
 
-  it('到本月才配置试行时，不登记该月或补发过去月份', async () => {
+  it('北京时间月初首日登记试行，计入登记前当月榜分且上月无获奖入口', async () => {
+    const trial = { ...config, monthlyRewardMonth: '2026-12-01' };
+    const now = new Date('2026-12-01T23:59:59+08:00');
+    await user('player-1', '本月玩家');
+    await point('player-1', 'checkin', 80, '2026-11-30 23:59:59');
+    await point('player-1', 'checkin', 30, '2026-12-01 00:00:00');
+    const load = () => readLeaderboard('player-1', 'month', false, { db: state.db, config: trial, now });
+    expect(await load()).toMatchObject({ monthly: null, mine: { score: 30 } });
+
+    await runLeaderboardSettlement({ db: state.db, config: trial, now });
+    expect(await load()).toMatchObject({
+      range: { start: '2026-12-01', end: '2027-01-01' },
+      monthly: { mode: 'reward', qualifiedCount: 0, slots: 0 },
+      previousAvailable: false,
+      mine: { rank: 1, score: 30, activeDays: 1 },
+    });
+  });
+
+  it('北京时间月初次日及以后才配置试行时，不登记该月或补发过去月份', async () => {
     const late = { ...config, monthlyRewardMonth: '2026-12-01', rewardsEnabled: true };
-    for (const start of ['2026-12-01', '2027-01-01']) {
+    for (const start of ['2026-12-02', '2027-01-01']) {
       const now = new Date(start + 'T00:00:00+08:00');
       await runLeaderboardSettlement({ db: state.db, config: late, now });
       expect(await readLeaderboard(null, 'month', false, { db: state.db, config: late, now }))

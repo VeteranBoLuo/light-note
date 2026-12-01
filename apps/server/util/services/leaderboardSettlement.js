@@ -9,6 +9,7 @@ import {
   addLeaderboardDays,
   getLeaderboardConfig,
   LEADERBOARD_REWARD_REASON,
+  leaderboardBeijingDay,
   leaderboardOpen,
   leaderboardRange,
   leaderboardAwards,
@@ -251,8 +252,8 @@ export async function runLeaderboardSettlement({ db = pool, config = getLeaderbo
   }
   const { start: thisMonth } = leaderboardRange('month', now);
   const trialStart = config.monthlyRewardMonth;
-  // Register the trial before its first day so a late config change cannot pay a past or partial month.
-  if (trialStart && trialStart > thisMonth) {
+  // Registration is allowed through the first Beijing day. Scoring still starts at midnight.
+  if (trialStart && trialStart >= leaderboardBeijingDay(now)) {
     const trial = leaderboardRange('month', new Date(`${trialStart}T00:00:00Z`));
     const [[scheduled]] = await db.query(
       "SELECT 1 AS registered FROM leaderboard_periods WHERE board = 'month' AND period_key = ?",
