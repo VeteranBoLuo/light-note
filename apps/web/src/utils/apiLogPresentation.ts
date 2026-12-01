@@ -1,5 +1,47 @@
 export type ApiLogRuntime = 'browser' | 'browser_extension' | 'pwa-standalone' | 'android-app' | 'unknown';
 
+const MCP_PROTOCOL_LABELS = {
+  initialize: 'handshake',
+  'notifications/initialized': 'handshake',
+  'tools/list': 'catalog',
+  'subscriptions/listen': 'subscription',
+  ping: 'ping',
+} as const;
+
+const MCP_OUTCOME_LABELS = {
+  INVALID_ARGUMENTS: 'invalidArguments',
+  UNKNOWN_TOOL: 'unknownTool',
+  TOOL_CALL_REJECTED: 'rejected',
+  TOOL_UNAVAILABLE: 'unavailable',
+  RESOURCE_NOT_FOUND: 'resourceNotFound',
+  CLOUD_TEXT_EDIT_FORMAT: 'unsupportedTextFormat',
+} as const;
+
+export function isMcpApiLog(url: unknown) {
+  return url === '/agent/v1/mcp';
+}
+
+export function readMcpApiLog(url: unknown, summary: unknown) {
+  if (!isMcpApiLog(url) || !summary || typeof summary !== 'object') return null;
+  const { name, outcome } = summary as { name?: unknown; outcome?: unknown };
+  if (typeof name !== 'string' || typeof outcome !== 'string') return null;
+  if (outcome === 'protocol') {
+    const kind = Object.hasOwn(MCP_PROTOCOL_LABELS, name)
+      ? MCP_PROTOCOL_LABELS[name as keyof typeof MCP_PROTOCOL_LABELS]
+      : 'protocol';
+    return { kind, name, outcome: null } as const;
+  }
+  if (outcome !== 'ok' && !/^[A-Z][A-Z0-9_]+$/u.test(outcome)) return null;
+  return { kind: 'tool', name, outcome } as const;
+}
+
+export function getMcpOutcomeLabelKey(outcome: string) {
+  const label = Object.hasOwn(MCP_OUTCOME_LABELS, outcome)
+    ? MCP_OUTCOME_LABELS[outcome as keyof typeof MCP_OUTCOME_LABELS]
+    : outcome === 'ok' ? 'success' : 'failure';
+  return 'adminMcpResult.' + label;
+}
+
 const RUNTIME_LABEL_KEYS: Record<ApiLogRuntime, string> = {
   browser: 'apiLog.runtimeValues.browser',
   browser_extension: 'apiLog.runtimeValues.browserExtension',

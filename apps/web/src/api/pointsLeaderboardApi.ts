@@ -51,6 +51,7 @@ export interface LeaderboardData {
   mine: (LeaderboardEntry & { sources?: Record<string, number> }) | null;
   ownDays: number;
   total: number;
+  registeredUserCount?: number;
   scoreAtLastSeat?: number | null;
   weekly: LeaderboardRewardSummary | null;
   monthly?: LeaderboardRewardSummary | null;

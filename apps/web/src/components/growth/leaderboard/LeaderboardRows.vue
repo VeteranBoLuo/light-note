@@ -14,8 +14,8 @@
         {{ t(awardsPending ? 'growth.leaderboard.awards.paidSoFar' : 'growth.leaderboard.awards.winnerCount', { n: rows.length }) }}
       </span>
       <span v-else-if="!showAwards && data && data.phase !== 'closing'">
-        {{ t('growth.leaderboard.playerCount', { n: data.total }) }}
-        · {{ t('growth.leaderboard.topLimit', { n: data.rules.limit }) }}
+        <template v-if="countLabel">{{ countLabel }} · </template>
+        {{ t('growth.leaderboard.topLimit', { n: data.rules.limit }) }}
       </span>
     </header>
     <div v-if="loading && !data" class="list-state"><BLoading inline :loading="true" :title="t('growth.leaderboard.loading')" /></div>
@@ -151,6 +151,14 @@
   useDensityScrollAnchor(computed(() => mobileSurface.value?.$el ?? null));
   const formatter = computed(() => new Intl.NumberFormat(locale.value));
   const number = (value: number) => formatter.value.format(value);
+  const countLabel = computed(() => {
+    const data = props.data;
+    if (!data) return '';
+    if (data.board !== 'total') return t('growth.leaderboard.playerCount', { n: data.total });
+    return data.registeredUserCount == null
+      ? ''
+      : t('growth.leaderboard.playerCount', { n: number(data.registeredUserCount) });
+  });
   const summary = computed(() => props.data?.weekly ?? props.data?.monthly);
   const awardsPending = computed(() => props.showAwards && (summary.value?.pendingSlots ?? 0) > 0);
   const rows = computed(() => {

@@ -233,6 +233,31 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect((await read('internal-1')).mine.nickname).toBe('换名');
   });
 
+  it('总榜单独统计普通注册用户，保留上榜人数与排名', async () => {
+    await user('scored', '有榜分');
+    await user('unscored', '未上榜');
+    await user('historical', '历史账号', null, null);
+    await user('banned', '封禁');
+    await user('disabled', '停用');
+    await user('removed', '注销', null, 'deleted');
+    await user('staff', '内部', null, 'root');
+    await user('test', '测试', null, 'test');
+    await user('visitor', '游客');
+    await state.db.query("UPDATE user SET del_flag = '1' WHERE id = 'disabled'");
+    await state.db.query("INSERT INTO security_account_bans VALUES ('banned', 1)");
+    await point('scored', 'checkin', 25);
+    await point('banned', 'checkin', 90);
+
+    expect(await read('unscored', 'total')).toMatchObject({
+      registeredUserCount: 4, total: 1, mine: null, rows: [{ rank: 1, nickname: '有榜分', score: 25 }],
+    });
+    for (const board of ['week', 'month']) {
+      const period = await read('unscored', board);
+      expect(period.total).toBe(1);
+      expect(period).not.toHaveProperty('registeredUserCount');
+    }
+  });
+
   it('首周明确计奖时仍等到周榜结算，且开榜无通知', async () => {
     await seedWeek({ skipRank: null });
     const launch = { openWeek: '2026-11-09', firstRewardWeek: '2026-11-09', rewardsEnabled: true };

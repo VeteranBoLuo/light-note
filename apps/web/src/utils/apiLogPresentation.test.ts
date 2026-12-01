@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getApiLogAppVersionSuffix, getApiLogRuntimeLabelKey } from './apiLogPresentation';
+import { getApiLogAppVersionSuffix, getApiLogRuntimeLabelKey, getMcpOutcomeLabelKey, readMcpApiLog } from './apiLogPresentation';
 
 /*
  * 运行环境后缀。日志里带上 APK 版本才能按版本定位问题 ——
@@ -21,6 +21,31 @@ describe('getApiLogAppVersionSuffix', () => {
     expect(getApiLogAppVersionSuffix('android-app', undefined)).toBe('');
     expect(getApiLogAppVersionSuffix('android-app', '')).toBe('');
     expect(getApiLogAppVersionSuffix('android-app', '   ')).toBe('');
+  });
+});
+
+describe('readMcpApiLog', () => {
+  it.each([
+    ['initialize', 'handshake'],
+    ['notifications/initialized', 'handshake'],
+    ['tools/list', 'catalog'],
+    ['subscriptions/listen', 'subscription'],
+    ['ping', 'ping'],
+  ])('recognizes protocol activity without deriving a tool result from %s', (name, kind) => {
+    expect(readMcpApiLog('/agent/v1/mcp', { name, outcome: 'protocol' })).toEqual({ name, kind, outcome: null });
+  });
+
+  it('preserves the tool result independently of the HTTP status and supports unrecognized error codes', () => {
+    const summary = { name: 'read_cloud_document_text', outcome: 'INVALID_ARGUMENTS' };
+    expect(readMcpApiLog('/agent/v1/mcp', summary)).toEqual({ ...summary, kind: 'tool' });
+    expect(getMcpOutcomeLabelKey(summary.outcome)).toBe('adminMcpResult.invalidArguments');
+    expect(getMcpOutcomeLabelKey('FUTURE_ERROR')).toBe('adminMcpResult.failure');
+  });
+
+  it('does not infer MCP activity from a legacy empty summary or a non-MCP endpoint', () => {
+    const protocol = { name: 'tools/list', outcome: 'protocol' };
+    expect(readMcpApiLog('/agent/v1/mcp', '')).toBeNull();
+    expect(readMcpApiLog('/agent/v1/grants', protocol)).toBeNull();
   });
 });
 

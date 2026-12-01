@@ -15,6 +15,40 @@ vi.mock('@/api/pointsLeaderboardApi', () => ({ getPointsLeaderboard: vi.fn() }))
 vi.mock('@/api/communityFeedApi', { spy: true });
 
 it.each([
+  { registeredUserCount: 1234, expected: '1,234 人上榜 · 前 20 名' },
+  { registeredUserCount: 0, expected: '0 人上榜 · 前 20 名' },
+  { registeredUserCount: undefined, expected: '前 20 名' },
+])('总榜呈现独立注册数，并兼容未提供注册数的响应（$registeredUserCount）', async ({
+  registeredUserCount, expected,
+}) => {
+  vi.mocked(getPointsLeaderboard).mockImplementation(async (board) => ({
+    board, phase: 'live', range: null, previousAvailable: false, canParticipate: false,
+    rows: [], mine: null, ownDays: 0, total: board === 'total' ? 0 : 5, weekly: null,
+    rules: { limit: 20, minimumScore: 0, minimumDays: 0, prizes: [] },
+    ...(board === 'total' ? { registeredUserCount } : {}),
+  }));
+  const host = document.createElement('div');
+  document.body.append(host);
+  const app = createApp(PointsLeaderboard, { mobile: true });
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: PointsLeaderboard }] });
+  await router.push('/');
+  app.use(router).use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  const summary = () => host.querySelector('.list-heading > span')?.textContent?.replace(/\s+/g, ' ').trim();
+  try {
+    app.mount(host);
+    await vi.waitFor(() => expect(summary()).toBe('5 人上榜 · 前 20 名'));
+    const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
+    tabs.find((tab) => tab.textContent?.trim() === '总榜')!.click();
+    await vi.waitFor(() => expect(summary()).toBe(expected));
+    tabs.find((tab) => tab.textContent?.trim() === '月榜')!.click();
+    await vi.waitFor(() => expect(summary()).toBe('5 人上榜 · 前 20 名'));
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});
+
+it.each([
   { role: 'root', mobile: false, canFollow: true },
   { role: 'user', mobile: true, canFollow: true },
   { role: 'visitor', mobile: false, canFollow: false },

@@ -314,9 +314,14 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
   } : null;
   const rows = ranked.slice(0, LEADERBOARD_LIMIT)
     .map((row) => publicRow(row, profiles.get(row.userId), participantId, rules, previousWeekRanks.get(row.userId)));
+  let registrationSummary = {};
+  if (board === 'total') {
+    const [[{ count }]] = await db.query(`SELECT COUNT(*) AS count FROM user u WHERE ${POINTS_ACCOUNT_ELIGIBLE}`);
+    registrationSummary = { registeredUserCount: Number(count) };
+  }
   return {
     ...common, range, phase: 'live', rows, mine, ownDays: days.get(participantId)?.size ?? 0,
-    total: ranked.length, ...rewardData(board, rewards), scoreAtLastSeat,
+    total: ranked.length, ...registrationSummary, ...rewardData(board, rewards), scoreAtLastSeat,
   };
 }
 

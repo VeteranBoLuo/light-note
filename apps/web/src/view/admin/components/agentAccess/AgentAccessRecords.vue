@@ -13,7 +13,7 @@
           <div
             v-for="(column, index) in columns"
             :key="column.key"
-            :class="{ 'is-leading': index === 0, 'is-action': column.key === 'action' }"
+            :class="{ 'is-wide': index === 0 || column.key === 'request', 'is-action': column.key === 'action' }"
           >
             <span v-if="index > 0 && column.key !== 'action'" class="agent-mobile-label">{{ column.title }}</span>
             <slot name="cell" :row="row" :field="column.key" />
@@ -84,7 +84,7 @@
     overflow-wrap: anywhere;
   }
 
-  .agent-mobile-fields .is-leading,
+  .agent-mobile-fields .is-wide,
   .agent-mobile-fields .is-action {
     grid-column: 1 / -1;
   }

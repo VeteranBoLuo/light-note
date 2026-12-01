@@ -58,7 +58,14 @@
       <BButton @click="resetFilters">{{ t('adminApiLog.filters.reset') }}</BButton>
     </template>
 
+    <div v-if="filters.requestId && !logList.length && !loading && (hasLoaded || failed)" class="api-log-notice">
+      <p :role="failed ? 'alert' : 'status'">
+        {{ t(failed ? 'common.requestFailedDescription' : 'adminApiLog.noMatchingRequest') }}
+      </p>
+      <BButton v-if="failed" size="small" @click="reloadLogs()">{{ t('common.retry') }}</BButton>
+    </div>
     <BTable
+      v-else
       ref="tableRef"
       fill
       virtual
@@ -73,12 +80,11 @@
       @row-click="openDetail"
     >
       <template #bodyCell="{ text, record, column }">
-        <span v-if="column.key === 'user'" class="admin-log-mobile-user">{{
-          record.alias || record.email || '-'
-        }}</span>
-        <span v-else-if="column.key === 'mobileTime'" class="admin-log-mobile-time">{{
-          formatTimeOnly(record.requestTime)
-        }}</span>
+        <span v-if="column.key === 'mobileActor'" class="admin-log-mobile-actor">
+          <span :title="record.alias || record.email">{{ record.alias || record.email || '-' }}</span>
+          <time>{{ formatTimeOnly(record.requestTime) }}</time>
+        </span>
+        <span v-else-if="column.key === 'requestTime'">{{ formatTime(record.requestTime) }}</span>
         <span
           v-else-if="column.key === 'action'"
           class="admin-log-mobile-action"
@@ -90,7 +96,10 @@
         <BChip v-else-if="column.key === 'statusCode'" :tone="statusTone(record.statusCode)">
           {{ record.statusCode || '-' }}
         </BChip>
-        <span v-else-if="column.key === 'durationMs'" :class="{ 'is-slow': Number(record.durationMs) >= 1000 }">
+        <span
+          v-else-if="column.key === 'durationMs'"
+          :class="{ 'is-slow': !isMcpApiLog(record.url) && Number(record.durationMs) >= 1000 }"
+        >
           {{ formatDuration(record.durationMs) }}
         </span>
         <span
@@ -121,6 +130,10 @@
     fullscreen-mobile
   >
     <BLoading v-if="detailLoading" loading :title="t('adminApiLog.detail.loading')" />
+    <div v-else-if="detailFailed" class="api-log-notice">
+      <p role="alert">{{ t('adminApiLog.detail.loadFailed') }}</p>
+      <BButton size="small" @click="openDetail(selectedRecord)">{{ t('common.retry') }}</BButton>
+    </div>
     <dl v-else-if="selectedRecord" class="api-log-detail">
       <div
         ><dt>{{ t('adminApiLog.detail.time') }}</dt
@@ -132,12 +145,25 @@
       >
       <div
         ><dt>{{ t('adminApiLog.detail.status') }}</dt
-        ><dd>{{ selectedRecord.statusCode || '-' }}</dd></div
+        ><dd><BChip :tone="statusTone(selectedRecord.statusCode)">{{ selectedRecord.statusCode || '-' }}</BChip></dd></div
       >
-      <div
-        ><dt>{{ t('adminApiLog.detail.duration') }}</dt
-        ><dd>{{ formatDuration(selectedRecord.durationMs) }}</dd></div
-      >
+      <div>
+        <dt>{{
+          t(mcpLog?.kind === 'subscription' ? 'adminApiLog.detail.connectionDuration' : 'adminApiLog.detail.duration')
+        }}</dt>
+        <dd>{{ formatDuration(selectedRecord.durationMs, mcpLog?.kind === 'subscription') }}</dd>
+      </div>
+      <div v-if="mcpLog">
+        <dt>{{ t('adminApiLog.detail.mcpActivity') }}</dt>
+        <dd><span>{{ t('adminApiLog.mcpActivity.' + mcpLog.kind) }}</span> <code>{{ mcpLog.name }}</code></dd>
+      </div>
+      <div v-if="mcpLog?.outcome">
+        <dt>{{ t('adminApiLog.detail.mcpResult') }}</dt>
+        <dd>
+          <BChip :tone="mcpLog.outcome === 'ok' ? 'success' : 'danger'">{{ t(getMcpOutcomeLabelKey(mcpLog.outcome)) }}</BChip>
+          <code v-if="mcpLog.outcome !== 'ok'">{{ mcpLog.outcome }}</code>
+        </dd>
+      </div>
       <div class="is-wide"
         ><dt>{{ t('adminApiLog.detail.url') }}</dt
         ><dd>{{ selectedRecord.url || '-' }}</dd></div
@@ -173,7 +199,7 @@
         ><dd>{{ runtimeLabel(selectedRecord) }}</dd></div
       >
       <div class="is-wide">
-        <dt>{{ t('adminApiLog.detail.payload') }}</dt>
+        <dt>{{ t(mcpLog ? 'adminApiLog.detail.mcpSummary' : 'adminApiLog.detail.payload') }}</dt>
         <dd>
           <pre>{{ payloadText(selectedRecord.req) }}</pre>
         </dd>
@@ -215,15 +241,20 @@
     getApiLogOsColor,
     getApiLogRuntimeColor,
     getApiLogRuntimeLabelKey,
+    getMcpOutcomeLabelKey,
+    isMcpApiLog,
+    readMcpApiLog,
   } from '@/utils/apiLogPresentation.ts';
+  import { ADMIN_DEFAULT_TIME_ZONE, formatAdminDateTime, parseAdminDateTime } from '@/utils/adminDateTime';
 
   const { t, locale } = useI18n();
   const route = useRoute();
   const bookmark = bookmarkStore();
   const tableRef = ref<InstanceType<typeof BTable> | null>(null);
+  const linkedRequestId = String(route.query.requestId || '').trim().slice(0, 64);
   const filters = reactive({
     keyword: String(route.query.keyword || '').slice(0, 120),
-    requestId: String(route.query.requestId || '').slice(0, 64),
+    requestId: linkedRequestId,
     method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(route.query.method || '').toUpperCase())
       ? String(route.query.method).toUpperCase()
       : '',
@@ -232,11 +263,13 @@
     minDurationMs: '',
     startDate: '',
     endDate: '',
-    hideInternal: true,
+    hideInternal: !linkedRequestId,
   });
   const selectedRecord = ref<any>(null);
+  const mcpLog = computed(() => readMcpApiLog(selectedRecord.value?.url, selectedRecord.value?.req));
   const detailVisible = ref(false);
   const detailLoading = ref(false);
+  const detailFailed = ref(false);
   const clearVisible = ref(false);
   const clearing = ref(false);
   const hasLoaded = ref(false);
@@ -261,15 +294,15 @@
   const logColumns = computed(() =>
     bookmark.isMobile
       ? [
-          { title: t('adminApiLog.columns.user'), key: 'user', width: '80px' },
-          { title: t('adminApiLog.columns.time'), key: 'mobileTime', width: '100px' },
-          { title: t('adminOperationLog.columns.operation'), key: 'action', width: 'minmax(0, 1fr)' },
+          { title: t('adminApiLog.columns.mobileActor'), key: 'mobileActor', width: 'var(--ui-layout-110, 110px)' },
+          { title: t('adminApiLog.columns.url'), key: 'action', width: 'minmax(0, 1fr)' },
+          { title: 'HTTP', key: 'statusCode', width: 'var(--ui-layout-64, 64px)', ellipsis: false },
         ]
       : [
           { title: t('adminApiLog.columns.user'), key: 'alias', width: 'var(--ui-layout-150, 150px)' },
           { title: t('adminApiLog.columns.time'), key: 'requestTime' },
           { title: t('adminApiLog.columns.method'), key: 'method', width: 'var(--ui-layout-72, 72px)' },
-          { title: t('adminApiLog.columns.status'), key: 'statusCode', width: 'var(--ui-layout-74, 74px)', ellipsis: false },
+          { title: t('adminApiLog.columns.status'), key: 'statusCode', width: 'var(--ui-layout-110, 110px)', ellipsis: false },
           { title: t('adminApiLog.columns.duration'), key: 'durationMs', width: 'var(--ui-layout-88, 88px)' },
           { title: t('adminApiLog.columns.url'), key: 'url', width: '1fr' },
           { title: t('apiLog.operatingSystem'), key: 'system', width: 'var(--ui-layout-80, 80px)' },
@@ -281,6 +314,7 @@
     items: logList,
     total,
     loading,
+    failed,
     hasMore,
     loadMore,
     reload,
@@ -303,7 +337,7 @@
         },
       }, options),
     onError: (_error, silent) => {
-      if (!silent) message.error(t('common.requestFailedDescription'));
+      if (!silent && !filters.requestId) message.error(t('common.requestFailedDescription'));
     },
   });
 
@@ -322,8 +356,10 @@
     if (loaded) hasLoaded.value = true;
   }
   function onDateRangeChange(start?: string, end?: string) {
-    filters.startDate = start || '';
-    filters.endDate = end || '';
+    const startDate = start || '';
+    const endDate = end || '';
+    if (filters.startDate === startDate && filters.endDate === endDate) return;
+    Object.assign(filters, { startDate, endDate });
     void reloadLogs();
   }
   function resetFilters() {
@@ -345,6 +381,7 @@
     selectedRecord.value = record;
     detailVisible.value = true;
     detailLoading.value = true;
+    detailFailed.value = false;
     try {
       const response = await apiBasePost(
         '/api/common/getApiLogDetail',
@@ -356,9 +393,9 @@
         throw new Error(response?.msg || t('adminApiLog.detail.loadFailed'));
       }
       selectedRecord.value = { ...record, ...response.data };
-    } catch (error: any) {
+    } catch {
       if (requestSequence !== detailRequestSequence) return;
-      message.error(error?.message || t('adminApiLog.detail.loadFailed'));
+      detailFailed.value = true;
     } finally {
       if (requestSequence === detailRequestSequence) detailLoading.value = false;
     }
@@ -386,22 +423,26 @@
     if (code >= 200 && code < 400) return 'success';
     return 'neutral';
   }
-  function formatDuration(value: unknown) {
+  function formatDuration(value: unknown, connection = false) {
     const ms = Number(value);
-    if (!Number.isFinite(ms)) return '-';
+    if (value == null || value === '' || !Number.isFinite(ms)) return '-';
+    if (connection && ms >= 60_000) {
+      const minutes = new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'minute', unitDisplay: 'short' });
+      const seconds = new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'second', unitDisplay: 'short' });
+      return `${minutes.format(Math.floor(ms / 60_000))} ${seconds.format(Math.floor(ms / 1000) % 60)}`;
+    }
     return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`;
   }
   function formatTime(value: unknown) {
-    if (!value) return '-';
-    const date = new Date(String(value).replace(' ', 'T'));
-    return Number.isFinite(date.getTime()) ? date.toLocaleString(locale.value, { hour12: false }) : String(value);
+    return formatAdminDateTime(value, locale.value);
   }
+  const timeOnly = computed(() => new Intl.DateTimeFormat(locale.value, {
+    timeZone: ADMIN_DEFAULT_TIME_ZONE,
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }));
   function formatTimeOnly(value: unknown) {
-    if (!value) return '-';
-    const date = new Date(String(value).replace(' ', 'T'));
-    return Number.isFinite(date.getTime())
-      ? date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-      : String(value);
+    const date = parseAdminDateTime(value);
+    return date ? timeOnly.value.format(date) : String(value || '-');
   }
   function shortId(value: unknown) {
     const text = String(value || '');
@@ -476,8 +517,19 @@
     color: var(--sub-text-color);
     font-size: var(--ui-font-11, 11px);
   }
-  .admin-log-mobile-user,
-  .admin-log-mobile-time,
+  .api-log-notice {
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-14, 14px);
+    text-align: center;
+    color: var(--desc-color);
+  }
+  .api-log-notice p {
+    margin: 0;
+  }
+  .admin-log-mobile-actor,
+  .admin-log-mobile-actor > span,
   .admin-log-mobile-action,
   .admin-log-mobile-action span {
     min-width: 0;
@@ -485,15 +537,23 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .admin-log-mobile-action {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+  .admin-log-mobile-action,
+  .admin-log-mobile-actor {
+    display: grid;
+    gap: var(--ui-space-2, 2px);
+    line-height: 1.25;
+  }
+  .admin-log-mobile-actor time {
+    color: var(--desc-color);
+    font-size: var(--ui-font-11, 11px);
+    font-variant-numeric: tabular-nums;
+  }
+  .admin-log-mobile-action span {
+    font-size: var(--ui-font-12, 12px);
   }
   .admin-log-mobile-action b {
-    flex: 0 0 auto;
     color: var(--primary-color);
-    font-size: 10px;
+    font-size: var(--ui-font-10, 10px);
   }
   .api-log-detail {
     display: grid;
@@ -518,6 +578,9 @@
     margin: 0;
     color: var(--text-color);
     overflow-wrap: anywhere;
+  }
+  .api-log-detail dd > code:not(:first-child) {
+    margin-inline-start: var(--ui-space-4, 4px);
   }
   .api-log-detail pre {
     max-height: var(--ui-layout-240, 240px);

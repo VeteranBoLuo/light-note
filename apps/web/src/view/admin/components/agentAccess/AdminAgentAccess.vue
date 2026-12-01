@@ -55,6 +55,7 @@
           />
         </div>
       </div>
+      <p class="agent-access-activity-hint">{{ t('adminAgentAccess.activityHint') }}</p>
       <AgentAccessRecords
         :rows="users.items.value"
         :columns="userColumns"
@@ -104,6 +105,7 @@
           :aria-label="t('adminAgentAccess.userDetail')"
         />
         <div v-if="activeTab === 'grants'" role="tabpanel" :aria-label="t('adminAgentAccess.grants')">
+          <p class="agent-access-activity-hint">{{ t('adminAgentAccess.activityHint') }}</p>
           <AgentAccessRecords
             :rows="grants.items.value"
             :columns="grantColumns"
@@ -200,7 +202,7 @@
               </div>
               <div v-else-if="field === 'result'" class="agent-access-value">
                 <BChip :tone="row.outcome === 'ok' ? 'success' : 'danger'">
-                  {{ t(row.outcome === 'ok' ? 'adminAgentAccess.success' : 'adminAgentAccess.failure') }}
+                  {{ t(getMcpOutcomeLabelKey(row.outcome)) }}
                 </BChip>
                 <small v-if="row.outcome !== 'ok'"
                   ><code>{{ row.outcome }}</code></small
@@ -208,10 +210,9 @@
               </div>
               <div v-else-if="field === 'time'" class="agent-access-value">
                 <span class="agent-access-time">{{ time(row.requestTime, true) }}</span>
-                <small v-if="row.requestId"
-                  ><code>{{ row.requestId }}</code></small
-                >
+                <AdminRequestTrace v-if="!mobile" :request-id="row.requestId" />
               </div>
+              <AdminRequestTrace v-else-if="field === 'request'" :request-id="row.requestId" />
               <span v-else>{{ row.durationMs == null ? '—' : n(row.durationMs) + ' ms' }}</span>
             </template>
           </AgentAccessRecords>
@@ -238,6 +239,7 @@
     type AgentAccessUserPage,
   } from '@/api/adminAgentAccessApi';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
+  import AdminRequestTrace from '@/components/admin/AdminRequestTrace.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -249,6 +251,7 @@
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import icon from '@/config/icon.ts';
   import { formatAdminDateTime } from '@/utils/adminDateTime';
+  import { getMcpOutcomeLabelKey } from '@/utils/apiLogPresentation';
   import AgentAccessRecords from './AgentAccessRecords.vue';
 
   const { t, n, locale } = useI18n();
@@ -317,7 +320,9 @@
   });
   const userColumns = computed(() => ['user', 'counts', 'lastUsed', 'action'].map(column));
   const grantColumns = computed(() => ['grant', 'state', 'expires', 'lastUsed', 'action'].map(column));
-  const callColumns = computed(() => ['tool', 'grant', 'result', 'time', 'duration'].map(column));
+  const callColumns = computed(() => [
+    'tool', 'grant', 'result', 'time', 'duration', ...(mobile.value ? ['request'] : []),
+  ].map(column));
 
   const userLabel = (user: AgentAccessUser) => user.alias || t('adminAgentAccess.unnamedUser');
   const grantLabel = (grant: AgentAccessGrant) => grant.displayName || t('adminAgentAccess.unnamedGrant');
@@ -411,6 +416,13 @@
     flex-wrap: wrap;
     gap: var(--ui-space-12, 12px);
     padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
+  }
+
+  .agent-access-activity-hint {
+    margin: 0;
+    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
   }
 
   .agent-access-section-title h3 {

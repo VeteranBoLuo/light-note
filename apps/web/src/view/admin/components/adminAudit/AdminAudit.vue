@@ -150,11 +150,9 @@
           ><dt>{{ t('adminAudit.columns.reason') }}</dt
           ><dd>{{ detail.reason || '-' }}</dd></div
         >
-        <div
+        <div class="is-wide"
           ><dt>{{ t('adminAudit.detail.requestId') }}</dt
-          ><dd
-            ><code>{{ detail.requestId || '-' }}</code></dd
-          ></div
+          ><dd><AdminRequestTrace :request-id="detail.requestId" :close-overlay="closeDetail" /></dd></div
         >
         <div
           ><dt>{{ t('adminAudit.detail.ip') }}</dt
@@ -179,6 +177,7 @@
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
+  import AdminRequestTrace from '@/components/admin/AdminRequestTrace.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
@@ -191,6 +190,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { getAdminOperationAudits } from '@/api/commonApi';
   import { bookmarkStore } from '@/store';
+  import { formatAdminDateTime } from '@/utils/adminDateTime';
   import type { Column } from '@/components/base/BasicComponents/BTable/config';
 
   interface AuditItem {
@@ -290,9 +290,7 @@
     return [item.targetType, item.targetId].filter(Boolean).join(' / ') || '-';
   }
   function formatTime(value?: string | null) {
-    if (!value) return '-';
-    const date = new Date(String(value).replace(' ', 'T'));
-    return Number.isFinite(date.getTime()) ? date.toLocaleString(locale.value, { hour12: false }) : String(value);
+    return formatAdminDateTime(value, locale.value);
   }
   function metadataText(value?: Record<string, unknown>) {
     return JSON.stringify(value || {}, null, 2);
@@ -300,6 +298,10 @@
   function openDetail(item: AuditItem) {
     detail.value = item;
     detailVisible.value = true;
+  }
+
+  function closeDetail() {
+    detailVisible.value = false;
   }
 
   async function load() {
