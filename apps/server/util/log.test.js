@@ -166,6 +166,26 @@ describe('API 日志脱敏', () => {
     expect(stored.req).not.toContain('私密');
   });
 
+  it.each([
+    ['ok', 'authenticated-user'],
+    ['EXTENSION_CODE_INVALID', undefined],
+  ])('扩展授权交换在响应结束时只记录结果和服务端身份（%s）', async (outcome, authenticatedUser) => {
+    let finish;
+    const req = {
+      user: { id: 'visitor' }, headers: {}, method: 'POST',
+      originalUrl: '/api/user/extension/exchange/?codeVerifier=private-verifier',
+      body: { codeVerifier: 'private-verifier', code: 'private-code', outcome: 'body-outcome' },
+    };
+    await logFunction(req, { statusCode: 200, on: (_event, handler) => { finish = handler; } }, vi.fn());
+    req.extensionAuthOperation = { outcome, userId: authenticatedUser };
+    await finish();
+    const stored = query.mock.lastCall[1][0];
+    expect(stored.userId).toBe(authenticatedUser || 'visitor');
+    expect(stored.url).toBe('/user/extension/exchange');
+    expect(JSON.parse(stored.req)).toEqual({ payloadSummary: 'extension_authorization_omitted', outcome });
+    expect(JSON.parse(stored.system).runtime).toBe('browser_extension');
+  });
+
   it('请求体整体超过 64KB 时只记录体积和开头预览', async () => {
     let finish = () => {};
     const res = {

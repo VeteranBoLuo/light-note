@@ -1735,6 +1735,20 @@ describe('后台日志组合筛选', () => {
     });
   });
 
+  it('后台不会返回历史扩展授权日志中的凭据或请求参数', async () => {
+    query.mockResolvedValueOnce([[{
+      id: 'extension-log', url: '/api/user/extension/exchange?codeVerifier=historical-secret',
+      req: '{"codeVerifier":"historical-secret","state":"private-state"}',
+    }]]);
+    const res = mockRes();
+    await getApiLogDetail({ user: { role: 'root' }, body: { id: 'extension-log' } }, res);
+    expect(res.send.mock.lastCall[0].data).toMatchObject({
+      url: '/user/extension/exchange', req: { payloadSummary: 'extension_authorization_omitted' },
+    });
+    expect(JSON.stringify(res.send.mock.lastCall[0])).not.toContain('historical-secret');
+    expect(JSON.stringify(res.send.mock.lastCall[0])).not.toContain('private-state');
+  });
+
   it('操作日志支持用户、模块与日期精确下钻', async () => {
     query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 0 }]]);
     const res = mockRes();

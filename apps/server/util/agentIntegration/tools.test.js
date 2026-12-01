@@ -76,7 +76,20 @@ describe('轻笺 MCP 工具契约', () => {
     expect(zh.indexOf(zhPreflight)).toBeLessThan(zh.indexOf(guide.mcp.url));
     expect(en.indexOf(enPreflight)).toBeLessThan(en.indexOf(guide.mcp.url));
     expect(guide.instructions.join('\n')).toContain('direct check explicitly requested by the user');
-    expect(guide.instructions).toContain(en.split('\n\n').at(-1).slice(3));
+    for (const instruction of [zh, en]) {
+      const [verify, memory] = instruction.split('\n\n').slice(-2);
+      expect(verify).toMatch(/^3\. .*tools\/list.*whoami/);
+      expect(memory).toMatch(/^4\. /);
+      expect(memory).toContain('LightNote');
+      expect(memory).not.toContain(grant.accessToken);
+      if (instruction === en) {
+        expect(memory).toContain('global or system memory that applies to new chats');
+        expect(guide.instructions).toContain(verify.slice(3));
+        expect(guide.instructions).toContain(memory.slice(3));
+      } else {
+        expect(memory).toContain('对新会话生效的全局或系统记忆');
+      }
+    }
     for (const text of [zh, en, ...guide.instructions]) {
       expect(text).not.toMatch(/codex|claude|trae|deepseek|macos|windows|keychain|http_headers_helper|bearer_token_env_var/i);
     }

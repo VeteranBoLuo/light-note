@@ -1,14 +1,130 @@
 import { createPinia } from 'pinia';
-import { createApp } from 'vue';
+import { createApp, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { expect, it, vi } from 'vitest';
+import { feedGet, type PublicUserCard } from '@/api/communityFeedApi';
 import { getPointsLeaderboard, type LeaderboardData, type LeaderboardEntry } from '@/api/pointsLeaderboardApi';
+import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
+import { useUserStore } from '@/store';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import en from '@/i18n/locales/en-US';
 import zh from '@/i18n/locales/zh-CN';
 import PointsLeaderboard from './PointsLeaderboard.vue';
 
 vi.mock('@/api/pointsLeaderboardApi', () => ({ getPointsLeaderboard: vi.fn() }));
+vi.mock('@/api/communityFeedApi', { spy: true });
+
+it.each([
+  { role: 'root', mobile: false, canFollow: true },
+  { role: 'user', mobile: true, canFollow: true },
+  { role: 'visitor', mobile: false, canFollow: false },
+])('从周榜打开他人名片仅显示可用操作（$role, mobile=$mobile）', async ({ role, mobile, canFollow }) => {
+  const row: LeaderboardEntry = {
+    rank: 1, nickname: '周榜玩家', communityId: 'ln_7K2M8A', avatar: null, score: 28, activeDays: 1,
+    qualified: false, isMe: false, champion: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none',
+  };
+  const profile: PublicUserCard = {
+    name: row.nickname, communityId: row.communityId!, userPublicId: 'ranked-player', role: 'member',
+    avatar: '', frameId: null, frameRarity: null, level: 1, levelName: '蒙童', title: null,
+    bio: '', communityTenureLabel: '', achievements: [], achievementCount: 0, hasMoreAchievements: false,
+    isOwn: false, following: false, allAchievements: [],
+    leaderboardHonors: canFollow ? [
+      { board: 'week', rank: 3, range: { start: '2026-11-23', end: '2026-11-30' } },
+      { board: 'month', rank: 10, range: { start: '2026-11-01', end: '2026-12-01' } },
+    ] : [],
+    previewPosts: canFollow ? [
+      { publicId: 'featured-post', title: '精选帖子示例', excerpt: '精选帖摘要' },
+      { publicId: 'recent-post', title: '最近发布示例', excerpt: '最近帖摘要' },
+    ] : [],
+  };
+  vi.mocked(getPointsLeaderboard).mockResolvedValue({
+    board: 'week', phase: 'live', range: null, previousAvailable: false, rows: [row], mine: null, ownDays: 0, total: 1,
+    rules: { limit: 20, minimumScore: 100, minimumDays: 3, prizes: [88, 77, 66] },
+  });
+  vi.mocked(feedGet).mockClear().mockResolvedValue(profile);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const pinia = createPinia();
+  useUserStore(pinia).$patch({ id: 'viewer', role });
+  const app = createApp(PointsLeaderboard, { mobile });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/growth', component: PointsLeaderboard },
+      { path: '/community/posts/:id', component: { render: () => null } },
+    ],
+  });
+  await router.push('/growth');
+  app.provide(MOBILE_LAYOUT_CONTEXT, ref(mobile));
+  app.use(router).use(pinia).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  try {
+    app.mount(host);
+    const openCard = await vi.waitFor(() => {
+      const button = host.querySelector<HTMLButtonElement>('button[aria-label="查看 周榜玩家 的名片"]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    openCard.click();
+    await vi.waitFor(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain('公开主页');
+      expect(dialog?.textContent).not.toContain(zh.communityChat.profile.visitorHint);
+      const actions = Array.from(dialog!.querySelectorAll('button'), (button) => button.textContent?.trim());
+      expect(actions.includes('关注')).toBe(canFollow);
+      expect(dialog?.querySelector('[aria-label="更多成员操作"]')).toBeNull();
+    });
+    expect(feedGet).toHaveBeenCalledTimes(1);
+    const posts = document.querySelector('section[aria-label="公开帖子"]');
+    if (canFollow) {
+      const honors = document.querySelector('section[aria-label="榜单荣誉"]');
+      expect(honors?.textContent).toContain('第 3 名');
+      expect(honors?.textContent).toContain('第 10 名');
+      const buttons = Array.from(posts!.querySelectorAll('button'));
+      expect(buttons.map((button) => button.querySelector('strong')?.textContent)).toEqual(['精选帖子示例', '最近发布示例']);
+      buttons[0].click();
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/community/posts/featured-post'));
+    } else {
+      expect(posts).toBeNull();
+    }
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});
+
+it('周榜显示上周前三称呼，自己的头衔和「你」同时展示', async () => {
+  const entry: LeaderboardEntry = {
+    rank: 1, nickname: '本周榜首', communityId: 'ln_7K2M8A', avatar: null, score: 28, activeDays: 1,
+    qualified: false, isMe: false, champion: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none',
+  };
+  const rows: LeaderboardEntry[] = [
+    { ...entry, previousWeekRank: 2, isMe: true },
+    { ...entry, rank: 2, nickname: '普通上榜者', communityId: null },
+    { ...entry, rank: 3, nickname: '上周第三名', communityId: null, previousWeekRank: 3 },
+    { ...entry, rank: 4, nickname: '上周第一名', communityId: null, champion: true },
+  ];
+  vi.mocked(getPointsLeaderboard).mockResolvedValue({
+    board: 'week', phase: 'live', range: null, previousAvailable: true,
+    rows, mine: rows[0], ownDays: 1, total: rows.length,
+    weekly: { mode: 'reward', qualifiedCount: 0, slots: 0, paidSlots: 0 },
+    rules: { limit: 20, minimumScore: 100, minimumDays: 3, prizes: [88, 77, 66] },
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const app = createApp(PointsLeaderboard, { mobile: true });
+  app.use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  try {
+    app.mount(host);
+    await vi.waitFor(() => expect(host.querySelectorAll('.leaderboard-identity')).toHaveLength(4));
+    const identities = Array.from(host.querySelectorAll('.leaderboard-identity'));
+    expect(identities.map((identity) => Array.from(identity.querySelectorAll('.b-chip'), (chip) => chip.textContent?.trim()))).toEqual([
+      ['你', '上周亚军'], [], ['上周季军'], ['上周冠军'],
+    ]);
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});
 
 it.each([
   { locale: 'zh-CN', mobile: false, expected: '每日签到 15 · 水族首销 2 · 卖出作物 3' },

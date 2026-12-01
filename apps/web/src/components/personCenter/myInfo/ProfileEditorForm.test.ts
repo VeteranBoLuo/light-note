@@ -84,7 +84,7 @@ vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({
 vi.mock('@/components/growth/ProfileAppearanceStudio.vue', () => ({
   default: {
     props: ['open'],
-    emits: ['avatar-saved'],
+    emits: ['avatar-saved', 'saved'],
     setup() {
       return {
         applyAvatar: () => {
@@ -93,7 +93,7 @@ vi.mock('@/components/growth/ProfileAppearanceStudio.vue', () => ({
       };
     },
     template:
-      '<div v-if="open" role="dialog" aria-label="个人装扮"><button @click="applyAvatar(); $emit(\'avatar-saved\')">使用测试头像</button></div>',
+      '<div v-if="open" role="dialog" aria-label="个人装扮"><button @click="applyAvatar(); $emit(\'avatar-saved\'); $emit(\'saved\')">使用测试头像</button></div>',
   },
 }));
 vi.mock('@/components/personCenter/myInfo/PassConfigDlg.vue', () => ({

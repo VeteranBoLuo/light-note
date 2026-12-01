@@ -80,6 +80,8 @@ Manifest 没有 `cookies`、常驻 `content_scripts` 或必需的 `<all_urls>`�
 
 任何一次交换尝试都会消费 code；错误 verifier 或设备也不能重放。`LIGHTNOTE_EXTENSION_IDS` 未配置时授权失败关闭。扩展 ID、公开 build key、state 和 challenge 不是秘密；SID、密码、verifier 与授权码不得记录到日志。
 
+后台 API 日志按浏览器扩展运行环境筛选。授权和交换接口只保存结果摘要，成功交换关联实际登录账号。后台查询历史授权日志时也只返回摘要。
+
 ## 资源流程
 
 ### 书签

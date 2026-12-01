@@ -269,7 +269,11 @@
                           @close="confirmClosePoll(chatMessage)"
                           @view-voters="openPollVoters(chatMessage)"
                         />
-                        <p v-else-if="messageHasText(chatMessage)" class="community-message__content">
+                        <p
+                          v-else-if="messageHasText(chatMessage)"
+                          class="community-message__content"
+                          :class="{ 'is-standalone-card': isStandaloneLinkCard(chatMessage) }"
+                        >
                           <span
                             v-if="chatMessage.mentionEveryone || chatMessage.mentions?.length"
                             class="community-message__mentions"
@@ -803,18 +807,13 @@
     :error="profileError"
     :authenticated="props.access.authenticated"
     :is-own="profileIsOwn"
-    :own-profile="ownProfile"
-    :own-loading="ownProfileLoading"
-    :own-error="ownProfileError"
-    :saving="ownProfileSaving"
     :all-achievements="profileAllAchievements"
     :all-achievements-loading="profileAllAchievementsLoading"
     :all-achievements-error="profileAllAchievementsError"
     :session-key="profileSessionKey"
     @retry="retryAuthorProfile"
-    @request-own="requestOwnProfile"
     @load-all-achievements="requestAllProfileAchievements"
-    @save="saveCommunityProfile"
+    @profile-saved="refreshProfileAfterEdit"
     @block="blockProfileMember"
     @report="reportProfileMember"
     @login="loginFromProfile"
@@ -925,6 +924,8 @@
   import ChatComposerInput from '@/components/communityChat/ChatComposerInput.vue';
   import { copyInlineEmojiSelection } from '@/components/communityChat/inlineEmojiClipboard';
   import ChatInlineEmojiText from '@/components/communityChat/ChatInlineEmojiText.vue';
+  import { chatMessageMatchesPage, chatMessagePostId, splitChatMessageLinks } from '@/components/communityChat/chatMessageLinks';
+  import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
   import ChatMentionSuggestions from '@/components/communityChat/ChatMentionSuggestions.vue';
   import ChatPollCard from '@/components/communityChat/ChatPollCard.vue';
   import ChatPollComposerModal from '@/components/communityChat/ChatPollComposerModal.vue';
@@ -933,7 +934,7 @@
   import ChatRecalledMessageLine from '@/components/communityChat/ChatRecalledMessageLine.vue';
   import ChatReadReceiptReadersModal from '@/components/communityChat/ChatReadReceiptReadersModal.vue';
   import { useGrowth } from '@/composables/useGrowth';
-  import { useCommunityChatProfile, type CommunityChatProfileUpdateInput } from '@/composables/useCommunityChatProfile';
+  import { useCommunityChatProfile } from '@/composables/useCommunityChatProfile';
   import {
     useCommunityChatSocket,
     type CommunityChatOnlineMembersSnapshot,
@@ -991,10 +992,6 @@
     profile: authorProfile,
     profileLoading,
     profileError,
-    ownProfile,
-    ownLoading: ownProfileLoading,
-    ownError: ownProfileError,
-    ownSaving: ownProfileSaving,
     allAchievements: profileAllAchievements,
     allAchievementsLoading: profileAllAchievementsLoading,
     allAchievementsError: profileAllAchievementsError,
@@ -1003,8 +1000,8 @@
     closeProfile: closeCommunityProfile,
     loadPublicProfile,
     loadOwnProfile,
+    refreshOwnProfile,
     loadAllAchievements: loadProfileAchievements,
-    saveOwnProfile,
   } = useCommunityChatProfile();
   const selectedRoomSlug = ref('');
   const chatMessages = ref<CommunityChatMessage[]>([]);
@@ -1565,6 +1562,18 @@
     return Boolean(
       chatMessage.mentionEveryone || chatMessage.mentions?.length || String(chatMessage.content || '').trim(),
     );
+  }
+
+  function isStandaloneLinkCard(chatMessage: CommunityChatMessage) {
+    if (chatMessage.mentionEveryone || chatMessage.mentions?.length) return false;
+    const content = chatMessage.content?.trim();
+    if (!content || !/^https?:\/\//i.test(content) || /\s/.test(content)) return false;
+    const [link] = splitChatMessageLinks(content);
+    if (link?.type !== 'link' || link.value !== content) return false;
+    const postId = chatMessagePostId(content);
+    return postId
+      ? Boolean(postLinkTitles.value.get(postId))
+      : chatMessageMatchesPage(content, PERSON_CENTER_ENTRIES.feedback.path);
   }
 
   function messageAttachments(chatMessage: CommunityChatMessage): CommunityChatAttachment[] {
@@ -4410,33 +4419,12 @@
     }
   }
 
-  function requestOwnProfile() {
-    void loadOwnProfile().catch(() => undefined);
+  function refreshProfileAfterEdit() {
+    void refreshOwnProfile()?.catch(() => undefined);
   }
 
   function requestAllProfileAchievements() {
     void loadProfileAchievements().catch(() => undefined);
-  }
-
-  function communityProfileErrorCode(error: any) {
-    return String(error?.response?.data?.data?.code || error?.data?.code || error?.code || '');
-  }
-
-  async function saveCommunityProfile(input: CommunityChatProfileUpdateInput) {
-    try {
-      const saved = await saveOwnProfile(input);
-      if (!saved) return;
-      void recordOperation({ module: '公共聊天室', operation: '更新社区名片公开资料' });
-      message.success(t('communityChat.profile.saveSuccess'));
-    } catch (error: any) {
-      if (communityProfileErrorCode(error) === 'COMMUNITY_PROFILE_CONFLICT') {
-        message.warning(t('communityChat.profile.saveConflict'));
-        await loadOwnProfile({ force: true }).catch(() => undefined);
-        return;
-      }
-      const apiMessage = error?.response?.data?.msg || error?.data?.msg;
-      message.error(apiMessage || t('communityChat.profile.saveFailed'));
-    }
   }
 
   async function closeProfileThen(next: () => void | Promise<void>) {
@@ -6089,15 +6077,27 @@
   }
 
   .community-message.is-own .community-message__content {
-    --chat-link-surface: #4e48c9;
-    --chat-link-border: #bcb9f5;
-    --chat-link-text: #fff8c9;
-    --chat-link-kind: #f0edff;
-    --chat-link-icon-surface: #6660d8;
     border-color: var(--primary-color);
     border-radius: 15px 5px 15px 15px;
     color: #fff;
     background: var(--primary-color);
+  }
+
+  .community-message .community-message__content.is-standalone-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    white-space: normal;
+  }
+
+  html[data-theme='night'] .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--entry) {
+    --chat-link-surface: #383552;
+    --chat-link-border: #a5a0d8;
+    --chat-link-text: #faf8ff;
+    --chat-link-kind: #ddd8f1;
+    --chat-link-icon: #fff2bb;
+    --chat-link-icon-surface: #4d496a;
+    --chat-link-active-surface: #494467;
   }
 
   .community-message.is-own .community-message__mention {

@@ -153,6 +153,7 @@ describe('浏览器插件授权 handler', () => {
 
     await exchangeExtensionAuthorization(req, res);
 
+    expect(req.extensionAuthOperation).toEqual({ outcome: 'ok', userId: 'user-1' });
     expect(consumeExtensionAuthorizationCode).toHaveBeenCalledWith({
       ...req.body,
       deviceId: 'device-1',

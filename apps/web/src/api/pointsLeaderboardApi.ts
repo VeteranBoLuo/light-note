@@ -3,6 +3,17 @@ import { apiBaseGet } from '@/http/request';
 export type LeaderboardType = 'week' | 'month' | 'total';
 export type LeaderboardPeriod = 'current' | 'previous';
 
+export interface LeaderboardRange {
+  start: string;
+  end: string;
+}
+
+export interface LeaderboardHonor {
+  board: 'week' | 'month';
+  rank: number;
+  range: LeaderboardRange;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   nickname: string;
@@ -13,6 +24,7 @@ export interface LeaderboardEntry {
   qualified: boolean;
   isMe: boolean;
   champion: boolean;
+  previousWeekRank?: 1 | 2 | 3 | null;
   rewardSlot: number | null;
   rewardPoints: number;
   rewardState: 'none' | 'pending' | 'paid' | 'skipped';
@@ -32,7 +44,7 @@ export interface LeaderboardRewardSummary {
 export interface LeaderboardData {
   board: LeaderboardType;
   phase: 'live' | 'closing' | 'settled';
-  range: { start: string; end: string } | null;
+  range: LeaderboardRange | null;
   previousAvailable: boolean;
   canParticipate?: boolean;
   rows: LeaderboardRow[];

@@ -68,6 +68,18 @@ function normalizeApiPath(originalUrl) {
   return pathname.startsWith('/api/') ? pathname.slice(4) : pathname;
 }
 
+export function extensionAuthorizationLogPath(originalUrl) {
+  const path = normalizeApiPath(String(originalUrl || '').toLowerCase()).replace(/\/$/u, '');
+  return /^\/user\/extension\/(?:authorize|exchange)$/u.test(path) ? path : '';
+}
+
+export function summarizeExtensionAuthorizationLog(outcome) {
+  return {
+    payloadSummary: 'extension_authorization_omitted',
+    ...(typeof outcome === 'string' && /^(?:ok|EXTENSION_[A-Z0-9_]{1,48})$/u.test(outcome) ? { outcome } : {}),
+  };
+}
+
 function textLength(value) {
   return typeof value === 'string' ? value.length : 0;
 }
@@ -84,6 +96,7 @@ function optionalScalar(value, maxLength = 255) {
  */
 export function summarizeApiLogPayload(originalUrl, payload) {
   if (isAgentIntegrationPath(originalUrl)) return { payloadSummary: 'agent_integration' };
+  if (extensionAuthorizationLogPath(originalUrl)) return summarizeExtensionAuthorizationLog();
   if (['/user/github', '/user/github/bind'].includes(normalizeApiPath(originalUrl)))
     return { payloadSummary: 'github_oauth_omitted', confirmed: payload?.confirm === true };
   const path = normalizeApiPath(originalUrl);

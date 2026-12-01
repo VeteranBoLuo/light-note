@@ -102,6 +102,11 @@
             </p>
           </section>
 
+          <LeaderboardProfileHonors
+            v-if="cardLayout && profile.leaderboardHonors?.length"
+            :honors="profile.leaderboardHonors"
+          />
+
           <section class="chat-profile-content__achievements" :aria-label="t('communityChat.profile.achievements')">
             <div class="chat-profile-content__section-heading">
               <span>
@@ -137,8 +142,31 @@
             </BButton>
           </section>
 
-          <div v-if="!cardLayout && isOwn" class="chat-profile-content__actions chat-profile-content__actions--own">
-            <BButton type="primary" @click="beginEdit">
+          <section
+            v-if="cardLayout && previewPosts?.length"
+            class="chat-profile-content__posts"
+            :aria-label="t('communityChat.profile.posts')"
+          >
+            <div class="chat-profile-content__section-heading">
+              <strong>{{ t('communityChat.profile.posts') }}</strong>
+            </div>
+            <BButton
+              v-for="post in previewPosts"
+              :key="post.publicId"
+              type="text"
+              class="chat-profile-content__post"
+              @click="emit('navigate', '/community/posts/' + encodeURIComponent(post.publicId))"
+            >
+              <span>
+                <strong>{{ post.title || t('community.feed.thought') }}</strong>
+                <small v-if="post.excerpt">{{ post.excerpt }}</small>
+              </span>
+              <SvgIcon :src="icon.arrow_right" size="14" class="chat-profile-content__post-chevron" aria-hidden="true" />
+            </BButton>
+          </section>
+
+          <div v-if="!cardLayout && isOwn && authenticated" class="chat-profile-content__actions chat-profile-content__actions--own">
+            <BButton type="primary" @click="emit('edit')">
               <SvgIcon :src="icon.communityChat.profileEdit" size="16" aria-hidden="true" />
               {{ t('community.feed.editProfile') }}
             </BButton>
@@ -164,26 +192,7 @@
             <BButton type="primary" @click="emit('login')">{{ t('communityChat.guestLoginAction') }}</BButton>
           </div>
 
-          <div v-if="cardLayout && !compact" class="chat-profile-content__privacy-disclosure">
-            <div class="chat-profile-content__privacy-summary">
-              <span>
-                <SvgIcon :src="icon.growth.lock" size="13" aria-hidden="true" />
-                {{ t('communityChat.profile.privacySummary') }}
-              </span>
-              <BButton type="text" :aria-expanded="privacyExpanded" @click="privacyExpanded = !privacyExpanded">
-                {{ t(privacyExpanded ? 'communityChat.profile.hidePrivacy' : 'communityChat.profile.showPrivacy') }}
-                <SvgIcon
-                  :src="icon.arrow_right"
-                  size="13"
-                  class="chat-profile-content__privacy-chevron"
-                  :class="{ 'is-expanded': privacyExpanded }"
-                  aria-hidden="true"
-                />
-              </BButton>
-            </div>
-            <p v-if="privacyExpanded" class="chat-profile-content__privacy">{{ t('communityChat.profile.privacy') }}</p>
-          </div>
-          <p v-else-if="!compact" class="chat-profile-content__privacy">
+          <p v-if="!cardLayout && !compact" class="chat-profile-content__privacy">
             <SvgIcon :src="icon.growth.lock" size="14" aria-hidden="true" />
             <span>{{ t('communityChat.profile.privacy') }}</span>
           </p>
@@ -236,12 +245,12 @@
 </template>
 
 <script setup lang="ts">
+  import type { ProfilePostPreview } from '@/api/communityFeedApi';
   import CommunityProfileActions from '@/components/community/CommunityProfileActions.vue';
   import { computed, defineComponent, h, ref, watch, type PropType } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type {
     CommunityChatAuthorProfile,
-    CommunityChatOwnProfile,
     CommunityChatPublicAchievement,
   } from '@/api/communityChatApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -251,6 +260,7 @@
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import AchievementEmblem from '@/components/growth/AchievementEmblem.vue';
+  import LeaderboardProfileHonors from '@/components/growth/leaderboard/LeaderboardProfileHonors.vue';
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
   import ProfileBackgroundSurface from '@/components/growth/ProfileBackgroundSurface.vue';
   import GrowthLevelChip from '@/components/growth/GrowthLevelChip.vue';
@@ -260,10 +270,7 @@
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { avatarFrameStableSlot } from '@/config/avatarFrameArtwork';
-  import type {
-    CommunityChatProfileUpdateInput,
-    CommunityProfileActionsState,
-  } from '@/composables/useCommunityChatProfile';
+  import type { CommunityProfileActionsState } from '@/composables/useCommunityChatProfile';
 
   type ProfileView = 'summary' | 'achievements';
 
@@ -279,14 +286,11 @@
       chatActions?: boolean;
       actionsProfile?: CommunityProfileActionsState | null;
       profile?: CommunityChatAuthorProfile | null;
+      previewPosts?: ProfilePostPreview[];
       loading?: boolean;
       error?: boolean;
       authenticated?: boolean;
       isOwn?: boolean;
-      ownProfile?: CommunityChatOwnProfile | null;
-      ownLoading?: boolean;
-      ownError?: boolean;
-      saving?: boolean;
       allAchievements?: CommunityChatPublicAchievement[] | null;
       allAchievementsLoading?: boolean;
       allAchievementsError?: boolean;
@@ -304,10 +308,6 @@
       error: false,
       authenticated: false,
       isOwn: false,
-      ownProfile: null,
-      ownLoading: false,
-      ownError: false,
-      saving: false,
       allAchievements: null,
       allAchievementsLoading: false,
       allAchievementsError: false,
@@ -317,14 +317,12 @@
 
   const emit = defineEmits<{
     navigate: [path: string];
+    edit: [];
     retry: [];
-    requestOwn: [];
     loadAllAchievements: [];
-    save: [input: CommunityChatProfileUpdateInput];
     block: [];
     report: [];
     login: [];
-    viewChange: [view: ProfileView];
   }>();
   const { t, te } = useI18n();
   const isMobileLayout = useMobileLayout();
@@ -332,7 +330,6 @@
     () => props.cardLayout && !isMobileLayout.value && !profileBackground(props.profile?.backgroundId),
   );
   const view = ref<ProfileView>('summary');
-  const privacyExpanded = ref(false);
   const memberActions = computed<BActionMenuItem[]>(() => [
     ...(props.profile?.role === 'official'
       ? []
@@ -347,10 +344,10 @@
     name: 'CommunityChatProfileUtilityActions',
     setup() {
       return () => {
-        if (props.isOwn) {
+        if (props.isOwn && props.authenticated) {
           return h(
             BButton,
-            { type: 'text', class: 'chat-profile-content__edit', onClick: beginEdit },
+            { type: 'text', class: 'chat-profile-content__edit', onClick: () => emit('edit') },
             {
               default: () => [
                 h(SvgIcon, { src: icon.communityChat.profileEdit, size: 16, 'aria-hidden': 'true' }),
@@ -579,19 +576,14 @@
   });
 
   const subviewTitle = computed(() => t('communityChat.profile.allAchievements'));
-  function beginEdit() {
-    emit('navigate', '/community/profile');
-  }
   function openAllAchievements() {
     view.value = 'achievements';
     emit('loadAllAchievements');
   }
-  watch(view, (nextView) => emit('viewChange', nextView), { immediate: true });
   watch(
     () => props.sessionKey,
     () => {
       view.value = 'summary';
-      privacyExpanded.value = false;
     },
   );
 </script>
@@ -607,12 +599,6 @@
 
   .chat-profile-content--identity-only {
     min-height: 0;
-  }
-
-  .chat-profile-content--editing {
-    height: 100%;
-    min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .chat-profile-content__state,
@@ -1316,41 +1302,51 @@
     color: var(--desc-color);
   }
 
-  .chat-profile-content__privacy-disclosure {
-    min-width: 0;
-    padding-top: var(--ui-space-12, 12px);
-    border-top: 1px solid var(--surface-border-color);
+  .chat-profile-content__posts {
     display: grid;
-    gap: var(--ui-space-4, 4px);
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    padding-top: var(--ui-space-14, 14px);
+    border-top: 1px solid var(--surface-border-color);
   }
 
-  .chat-profile-content__privacy-summary,
-  .chat-profile-content__privacy-summary > span {
+  .chat-profile-content__post.b_btn {
     display: flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-  }
-
-  .chat-profile-content__privacy-summary {
     justify-content: space-between;
-    flex-wrap: wrap;
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--ui-control-48, 48px);
+    padding: var(--ui-space-8, 8px) 0;
+    gap: var(--ui-space-8, 8px);
+    line-height: 1.5;
+    text-align: start;
+    color: var(--text-color);
 
-  .chat-profile-content__privacy-summary .b_btn {
-    padding: 0;
-    gap: var(--ui-space-4, 4px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
+    & + & { border-top: 1px solid var(--surface-border-color); }
 
-  .chat-profile-content__privacy-chevron {
-    transform: rotate(90deg);
-  }
+    > span {
+      flex: 1;
+      min-width: 0;
+    }
 
-  .chat-profile-content__privacy-chevron.is-expanded {
-    transform: rotate(-90deg);
+    strong,
+    small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      font-size: var(--ui-font-12, 12px);
+      color: var(--desc-color);
+    }
+
+    .chat-profile-content__post-chevron {
+      flex: none;
+      color: var(--desc-color);
+    }
   }
 
   .chat-profile-content--card.chat-profile-content--mobile {

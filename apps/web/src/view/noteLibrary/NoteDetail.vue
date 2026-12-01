@@ -300,6 +300,8 @@
       variant="page"
       :error="noteLoadFailed"
       :unavailable="noteLoadUnavailable"
+      :login-required="noteLoadUnavailable && isGuest"
+      @login="bookmark.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath)"
       @retry="retryLoadRouteNote"
       @back="router.push('/noteLibrary')"
     />
@@ -519,7 +521,7 @@
   const { t, locale } = useI18n();
   const user = useUserStore();
   const nStore = noteStore();
-  const { guardWrite } = useGuestGuard();
+  const { guardWrite, isGuest } = useGuestGuard();
   const { isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
   const { addResourcesToInbox, removeResourcesFromInbox } = useInboxEnqueue();
   const DEFAULT_NOTE_TITLE = t('note.untitledDoc');

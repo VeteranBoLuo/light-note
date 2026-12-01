@@ -54,14 +54,30 @@ it.each([true, false])('结构错误只修复一次，修复成功=%s', async (o
   else await expect(operation).rejects.toMatchObject({ code: DAILY_BRIEF_OUTPUT_ERROR_CODES.ADVICE_SOURCE_UNKNOWN });
   expect(requestAi).toHaveBeenCalledTimes(2);
   expect(requestAi.mock.calls[1][1].billingScope).toBe('platform');
+  expect(JSON.parse(requestAi.mock.calls[1][0].at(-1).content)).toMatchObject({
+    reason: 'ADVICE_SOURCE_UNKNOWN',
+    allowedNumbersByFact: { organize_pending: ['4'] },
+  });
 });
-it('正常判断只调用一次，不逐来源追加调用或分析', async () => {
+it('带有依据的数量的首轮建议直接通过', async () => {
   const prepared = await skill.prepare({ input: validateDailyBriefInput(input()) });
-  vi.mocked(requestAi).mockReset().mockResolvedValueOnce(response(draft()));
-  await callStructuredSkillModel({ ...prepared, modelPolicy: skill.modelPolicy });
+  const recommendation = { factIds: [signal.id], action: '先给待整理的 4 项资料归类，方便之后按类别找回。' };
+  vi.mocked(requestAi)
+    .mockReset()
+    .mockResolvedValueOnce(response({ insights: [], recommendation }));
+  await expect(callStructuredSkillModel({ ...prepared, modelPolicy: skill.modelPolicy })).resolves.toMatchObject({
+    recommendation,
+  });
   expect(requestAi).toHaveBeenCalledTimes(1);
 });
-it.each(['zh-CN', 'en-US'])('数字校验修复包含待修正文案及各状态的允许数字：%s', async (locale) => {
+it.each([
+  ['zh-CN', /省去具体数量、日期、时刻和时长/u, action],
+  [
+    'en-US',
+    /omit specific counts, dates, times, and durations/iu,
+    'Sort the pending materials first so they are easier to find later.',
+  ],
+])('数字校验失败时要求改写为不带具体数字的行动：%s', async (locale, rewriteInstruction, rewrittenAction) => {
   const signals = [
     signal,
     {
@@ -78,17 +94,18 @@ it.each(['zh-CN', 'en-US'])('数字校验修复包含待修正文案及各状态
     insights: [],
     recommendation: { factIds: [signal.id], action: '可以先花 10 分钟处理待整理资料，再继续今天的其他安排。' },
   };
-  vi.mocked(requestAi).mockReset().mockResolvedValueOnce(response(invalid)).mockResolvedValueOnce(response(draft()));
+  const fixed = { insights: [], recommendation: { factIds: [signal.id], action: rewrittenAction } };
+  vi.mocked(requestAi).mockReset().mockResolvedValueOnce(response(invalid)).mockResolvedValueOnce(response(fixed));
   await expect(callStructuredSkillModel({ ...prepared, modelPolicy: skill.modelPolicy })).resolves.toMatchObject({
-    recommendation: { action },
+    recommendation: fixed.recommendation,
   });
   const feedback = JSON.parse(requestAi.mock.calls[1][0].at(-1).content);
   expect(feedback).toMatchObject({
     reason: 'ADVICE_NUMBER_UNSUPPORTED',
     invalidArguments: invalid,
-    allowedNumbersByFact: { organize_pending: ['4'], todo_scheduled_today: ['1', '2026-10-28', '18:35'] },
+    instruction: expect.stringMatching(rewriteInstruction),
   });
-  expect(Object.values(feedback.allowedNumbersByFact).flat()).not.toContain('10');
+  expect(feedback).not.toHaveProperty('allowedNumbersByFact');
   expect(requestAi).toHaveBeenCalledTimes(2);
   expect(requestAi.mock.calls[1][1].billingScope).toBe('platform');
 });

@@ -18,6 +18,30 @@ afterEach(() => {
 });
 
 describe('NoteDetailLoadingState', () => {
+  it('访客访问失败时提供登录动作，登录后仍无权限时显示原提示', async () => {
+    const host = document.createElement('div');
+    const loginRequired = ref(true);
+    const login = vi.fn();
+    const app = createApp({
+      render: () => h(NoteDetailLoadingState, {
+        error: true,
+        unavailable: true,
+        loginRequired: loginRequired.value,
+        onLogin: login,
+      }),
+    });
+    app.mount(host);
+    cleanup = () => app.unmount();
+    expect(host.querySelector('h2')?.textContent).toBe('noteDetail.loginToView');
+    host.querySelector('button')?.click();
+    expect(login).toHaveBeenCalledOnce();
+
+    loginRequired.value = false;
+    await nextTick();
+    expect(host.querySelector('h2')?.textContent).toBe('noteDetail.unavailableTitle');
+    expect(host.querySelector('button')?.textContent).toBe('noteDetail.returnToLibrary');
+  });
+
   it('不存在时返回列表，切换为网络失败后恢复重试动作', async () => {
     const host = document.createElement('div');
     const unavailable = ref(true);

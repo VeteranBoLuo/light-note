@@ -247,6 +247,25 @@ describe.skipIf(!socketPath)('后台游标列表 SQL 与索引', () => {
     expect(detail.req).toEqual({ fixture: true });
   });
 
+  it('扩展来源筛选只返回扩展请求，沿用总数和游标规则', async () => {
+    await db.beginTransaction();
+    try {
+      await db.query('UPDATE api_logs SET `system` = ? WHERE id IN (?)', [
+        JSON.stringify({ runtime: 'browser_extension' }), ['api-23998', 'api-23999'],
+      ]);
+      const body = { cursor: null, limit: 1, filters: { runtime: 'browser_extension', hideInternal: false } };
+      const first = await read(getApiLogs, body);
+      expect(first.total).toBe(2);
+      expect(first.items.map((row) => row.id)).toEqual(['api-23999']);
+      expect(first.items[0].system.runtime).toBe('browser_extension');
+      const next = await read(getApiLogs, { ...body, cursor: first.nextCursor });
+      expect(next.items.map((row) => row.id)).toEqual(['api-23998']);
+      expect(next.hasMore).toBe(false);
+    } finally {
+      await db.rollback();
+    }
+  });
+
   it('API 耗时筛选使用范围索引，计数由覆盖索引完成，翻页结果保持一致', async () => {
     const body = {
       cursor: null,

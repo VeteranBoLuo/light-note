@@ -104,9 +104,11 @@
       :all-achievements="profile?.allAchievements"
       :loading="profileLoading"
       :error="profileError"
+      :authenticated="profileAuthenticated"
       :is-own="profile?.isOwn"
       :chat-actions="false"
       :session-key="profileSession"
+      @profile-saved="refreshOwnCard"
       @retry="loadProfile"
       @navigate="navigateFromProfile"
       @after-close="finishProfileClose"
@@ -122,6 +124,7 @@
   import { feedGet, type PublicUserCard } from '@/api/communityFeedApi';
   import ChatUserProfileModal from '@/components/communityChat/ChatUserProfileModal.vue';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import { formatLeaderboardRange } from '@/utils/leaderboardPeriod';
   import { getPointsLeaderboard, type LeaderboardData, type LeaderboardPeriod, type LeaderboardType } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
@@ -138,6 +141,7 @@
   const { t, locale } = useI18n();
   const user = useUserStore();
   const router = useRouter();
+  const profileAuthenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const profileOpen = ref(false);
   const profile = ref<PublicUserCard | null>(null);
   const profileLoading = ref(false);
@@ -147,13 +151,15 @@
   let profileId = '';
   let profileTrigger: HTMLElement | null = null;
 
-  async function loadProfile() {
+  async function loadProfile(silent = false) {
     profileRequest?.abort();
     const request = new AbortController();
     profileRequest = request;
-    profileLoading.value = true;
-    profileError.value = false;
-    profile.value = null;
+    if (!silent) {
+      profileLoading.value = true;
+      profileError.value = false;
+      profile.value = null;
+    }
     try {
       const target = await feedGet<PublicUserCard>(
         'profiles/' + encodeURIComponent(profileId),
@@ -163,12 +169,23 @@
       if (!target?.userPublicId || !Array.isArray(target.previewPosts)) throw new Error('USER_CARD_UNAVAILABLE');
       if (!request.signal.aborted) profile.value = target;
     } catch {
-      if (!request.signal.aborted) profileError.value = true;
+      if (!silent && !request.signal.aborted) profileError.value = true;
     } finally {
       if (profileRequest === request) {
         profileRequest = null;
         profileLoading.value = false;
       }
+    }
+  }
+
+  async function refreshOwnCard() {
+    const previous = profile.value;
+    if (!profileOpen.value || !previous?.isOwn) return;
+    await loadProfile(true);
+    const current = profile.value;
+    if (current && current.userPublicId === previous.userPublicId &&
+      (current.name !== previous.name || current.avatar !== previous.avatar)) {
+      void load(true).catch(() => undefined);
     }
   }
 
@@ -326,14 +343,7 @@
   const rangeLabel = computed(() => {
     if (board.value === 'total') return t('growth.leaderboard.lifetime');
     const range = data.value?.range;
-    if (!range) return '';
-    const start = new Date(range.start + 'T00:00:00Z');
-    if (board.value === 'month') {
-      return new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(start);
-    }
-    const date = new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    const last = new Date(Date.parse(range.end + 'T00:00:00Z') - 86_400_000);
-    return date.format(start) + '–' + date.format(last);
+    return range ? formatLeaderboardRange(board.value, range, locale.value) : '';
   });
 
   const periodHint = computed(() => {

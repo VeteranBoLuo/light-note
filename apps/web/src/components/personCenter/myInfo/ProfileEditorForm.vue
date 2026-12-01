@@ -1,9 +1,10 @@
 <template>
-  <div class="unified-profile-form">
+  <div class="unified-profile-form" :class="{ 'is-mobile-dialog': mobileDialog }">
     <div class="profile-form-body">
       <ProfileEditorIdentity
         :profile="identityProfile"
         :avatar-editable="!saving && !isGuest"
+        :class="{ 'profile-editor-identity--stacked': mobileDialog }"
         @edit-avatar="appearanceOpen = true"
       >
         <template #actions>
@@ -121,10 +122,10 @@
       </section>
     </div>
     <component
-      :is="isMobileLayout ? MobileStickyActionBar : 'footer'"
+      :is="fixedFooter ? MobileStickyActionBar : 'footer'"
       v-if="!isGuest"
       class="profile-save-footer"
-      :above-navigation="isMobileLayout ? false : undefined"
+      :above-navigation="fixedFooter ? false : undefined"
     >
       <span v-if="!isMobileLayout" role="status">{{ dirty ? t('accountSettings.profileUnsaved') : '' }}</span>
       <BButton :disabled="saving" @click="requestClose()">{{ t('common.cancel') }}</BButton>
@@ -143,6 +144,7 @@
     :profile="identityProfile"
     @navigate="handleFrameNavigation"
     @avatar-saved="handleAvatarSaved"
+    @saved="emit('saved')"
   />
 </template>
 
@@ -173,6 +175,7 @@
   import { profileBackground } from '@/config/profileBackgrounds';
   import { frameVariant } from '@/config/growthFrames.ts';
   const user = useUserStore();
+  const props = defineProps<{ inDialog?: boolean }>();
   const isGuest = computed(() => !user.id || user.role === 'visitor');
   const saving = ref(false);
   let identityGeneration = 0;
@@ -227,6 +230,8 @@
   const { growth, shop, load: loadGrowth, loadGrowthTasks } = useGrowth();
   const { t } = useI18n();
   const isMobileLayout = useMobileLayout();
+  const mobileDialog = computed(() => isMobileLayout.value && props.inDialog);
+  const fixedFooter = computed(() => isMobileLayout.value && !props.inDialog);
   const appearanceOpen = ref(false);
   const equippedFrameId = computed(() => {
     const id = growth.value?.equippedFrame;
@@ -262,7 +267,6 @@
   });
   function handleAvatarSaved() {
     void loadGrowthTasks(true);
-    emit('saved');
   }
 
   async function saveUserInfo() {
@@ -580,6 +584,8 @@
   }
   html.light-note-mobile-rendering .profile-form-body {
     padding: var(--ui-space-20, 20px);
+  }
+  html.light-note-mobile-rendering .unified-profile-form:not(.is-mobile-dialog) .profile-form-body {
     padding-bottom: calc(var(--ui-space-108, 108px) + env(safe-area-inset-bottom));
   }
   html.light-note-mobile-rendering .profile-account-fields-copy {
@@ -594,15 +600,19 @@
     border: 0;
     border-top: 1px solid var(--surface-border-color);
     box-shadow: none;
+  }
+  .profile-save-footer.mobile-sticky-action-bar,
+  .is-mobile-dialog .profile-save-footer {
     padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
     padding-bottom: calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
-  }
-  .profile-save-footer.mobile-sticky-action-bar > .b_btn {
-    height: var(--ui-control-44, 44px);
-    line-height: var(--ui-control-44, 44px);
-    flex: 0 0 auto;
-  }
-  .profile-save-footer.mobile-sticky-action-bar > .b_btn:last-child {
-    flex: 1;
+
+    > .b_btn {
+      height: var(--ui-control-44, 44px);
+      line-height: var(--ui-control-44, 44px);
+      flex: 0 0 auto;
+    }
+    > .b_btn:last-child {
+      flex: 1;
+    }
   }
 </style>

@@ -324,6 +324,15 @@ export function useCommunityChatProfile() {
     }
   }
 
+  function refreshOwnProfile() {
+    if (!isOwn.value) return;
+    const publicId = profile.value?.userPublicId;
+    for (const [messageId, entry] of profileCache) {
+      if (publicId && entry.profile.userPublicId === publicId) profileCache.delete(messageId);
+    }
+    return loadOwnProfile({ force: true });
+  }
+
   async function loadAllAchievements(options: { force?: boolean } = {}) {
     if (allAchievements.value && !options.force) return allAchievements.value;
     const messagePublicId = targetPublicId.value;
@@ -397,6 +406,7 @@ export function useCommunityChatProfile() {
     closeProfile,
     loadPublicProfile,
     loadOwnProfile,
+    refreshOwnProfile,
     loadAllAchievements,
     saveOwnProfile,
   };

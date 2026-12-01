@@ -11,6 +11,7 @@ import {
   assertCommunityChatMessagingAccess,
   assertCommunityChatReadAccess,
 } from './communityChatAccessService.js';
+import { readProfileLeaderboardHonors } from './leaderboardRead.js';
 
 const MAX_BIO_GRAPHEMES = 60;
 const MAX_FEATURED_ACHIEVEMENTS = 3;
@@ -245,9 +246,12 @@ function publicFrame(frameId) {
   return frame ? { frameId: frame.id, frameRarity: frame.rarity || null } : { frameId: null, frameRarity: null };
 }
 
-export async function buildProfilePayload({ db, author, avatarPath, locale }) {
+export async function buildProfilePayload({ db, author, avatarPath, locale, forCard = false, env = process.env }) {
   const growth = publicGrowthProfile(author);
-  const unlocked = await loadUnlockedAchievements(db, author.authorUserId, growth.level);
+  const [unlocked, leaderboardHonors] = await Promise.all([
+    loadUnlockedAchievements(db, author.authorUserId, growth.level),
+    forCard ? readProfileLeaderboardHonors(author.authorUserId, { db, env }) : null,
+  ]);
   const featured = resolveFeaturedAchievements(unlocked, author.featuredAchievements);
   return {
     profile: {
@@ -267,6 +271,7 @@ export async function buildProfilePayload({ db, author, avatarPath, locale }) {
       achievements: featured.map(publicAchievement),
       achievementCount: unlocked.length,
       hasMoreAchievements: unlocked.length > featured.length,
+      ...(forCard ? { leaderboardHonors } : {}),
     },
     unlocked,
     featured,
@@ -420,6 +425,8 @@ export async function getCommunityChatMessageAuthorProfile({
       author,
       avatarPath: `/api/community-chat/messages/${encodeURIComponent(normalizedMessagePublicId)}/author-avatar`,
       locale,
+      forCard: true,
+      env,
     }),
     author.authorUserPublicId
       ? communityProfileActions({ user, authorUserId: author.authorUserId, env, db })
@@ -450,6 +457,8 @@ export async function getCommunityChatOwnProfile({ user, locale = 'zh-CN', env =
     author,
     avatarPath: '/api/community-chat/profile/me/avatar',
     locale,
+    forCard: true,
+    env,
   });
   return {
     bio: profile.bio,

@@ -96,6 +96,10 @@ describe('communityChatProfileService', () => {
           return [[authorRow()], []];
         }
         if (text.includes('FROM user_achievements')) return [[], []];
+        if (text.includes('FROM leaderboard_results r')) {
+          expect(params[0]).toBe('user-2');
+          return [[{ board: 'week', position: 2 }], []];
+        }
         if (text.includes('FROM points_log')) {
           return [
             [
@@ -113,7 +117,7 @@ describe('communityChatProfileService', () => {
       user: { id: 'viewer-1', role: 'user' },
       messagePublicId,
       locale: 'zh-CN',
-      env: PUBLIC_ENV,
+      env: { ...PUBLIC_ENV, POINTS_LEADERBOARD_OPEN_WEEK: '2020-01-06' },
       db,
     });
 
@@ -131,6 +135,7 @@ describe('communityChatProfileService', () => {
       ],
       achievementCount: 4,
       hasMoreAchievements: true,
+      leaderboardHonors: [{ board: 'week', rank: 2 }],
     });
     expect(profile.communityTenureLabel).toMatch(/^加入轻笺约 \d+ 个月$/);
     expect(profile).not.toHaveProperty('authorUserId');

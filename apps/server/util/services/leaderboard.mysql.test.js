@@ -10,7 +10,7 @@ vi.mock('../../db/index.js', () => ({
 }));
 vi.mock('../notificationRealtimeEvents.js', () => ({ queueNotificationChange: vi.fn() }));
 
-import { readLeaderboard, readLeaderboardAvatar, readWeeklyLeaderboardRank } from './leaderboardRead.js';
+import { readLeaderboard, readLeaderboardAvatar, readProfileLeaderboardHonors, readWeeklyLeaderboardRank } from './leaderboardRead.js';
 import { assertLeaderboardReady, runLeaderboardSettlement } from './leaderboardSettlement.js';
 import { earnPoints } from '../points.js';
 
@@ -89,6 +89,63 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       await harvest(id, '2026-11-11 09:00:00', 1);
     }
   }
+
+  it('实时周榜按账号显示上周冻结的前三名，即使上周未发奖', async () => {
+    await seedWeek();
+    for (const [id, score] of [['player-2', 240], ['player-4', 230], ['player-3', 220], ['player-1', 210]]) {
+      await point(id, 'checkin', score, '2026-11-16 00:00:00');
+    }
+    const live = () => read('player-2', 'week', false, monday);
+    expect((await live()).rows.every((row) => row.previousWeekRank === null)).toBe(true);
+
+    await runLeaderboardSettlement({ db: state.db, config, now: monday });
+    const result = await live();
+    expect(result.rows.map(({ nickname, previousWeekRank, champion }) => [nickname, previousWeekRank, champion])).toEqual([
+      ['玩家2', 2, false], ['玩家4', null, false], ['玩家3', 3, false], ['玩家1', 1, true],
+    ]);
+    expect(result.mine).toMatchObject({ rank: 1, previousWeekRank: 2 });
+    expect((await read('player-3', 'week', true, monday)).mine).toMatchObject({ rank: 3, rewardState: 'none' });
+    expect((await read('player-2', 'month', false, monday)).rows.every((row) => row.previousWeekRank === null)).toBe(true);
+  });
+
+  it('名片按北京时间读取上周前三与上月前十的冻结原始名次', async () => {
+    const db = state.db;
+    const week = { start: '2026-12-28', end: '2027-01-04' };
+    const month = { start: '2026-12-01', end: '2027-01-01' };
+    const env = { POINTS_LEADERBOARD_OPEN_WEEK: '2026-11-02', POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: '2026-12' };
+    const now = new Date('2027-01-04T00:00:00+08:00');
+    for (const id of ['both', 'week-only', 'month-only', 'outside', 'old', 'banned']) await user(id, id);
+    await db.query('INSERT INTO security_account_bans VALUES (?, 1)', ['banned']);
+    await db.query('INSERT INTO leaderboard_periods (board, period_key, period_end, mode, state) VALUES ?', [[
+      ['week', week.start, week.end, 'observation', 'complete'],
+      ['month', month.start, month.end, 'reward', 'frozen'],
+      ['week', '2026-12-21', week.start, 'observation', 'complete'],
+    ]]);
+    await db.query(
+      `INSERT INTO leaderboard_results (board, period_key, user_id, position, score, active_days, reward_slot) VALUES ?`,
+      [[
+        ['week', week.start, 'both', 2, 24, 1, null],
+        ['week', week.start, 'week-only', 3, 23, 1, null],
+        ['week', week.start, 'outside', 4, 22, 1, null],
+        ['week', week.start, 'banned', 1, 25, 1, null],
+        ['week', '2026-12-21', 'old', 1, 25, 1, null],
+        ['month', month.start, 'both', 8, 160, 6, 2],
+        ['month', month.start, 'month-only', 10, 10, 1, null],
+        ['month', month.start, 'outside', 11, 9, 1, null],
+      ]],
+    );
+    const honors = (id, options = {}) => readProfileLeaderboardHonors(id, { db, env, now, ...options });
+    expect(await honors('both')).toEqual([
+      { board: 'week', rank: 2, range: week },
+      { board: 'month', rank: 8, range: month },
+    ]);
+    expect(await honors('week-only')).toEqual([{ board: 'week', rank: 3, range: week }]);
+    expect(await honors('month-only')).toEqual([{ board: 'month', rank: 10, range: month }]);
+    for (const id of ['outside', 'old', 'banned', 'missing']) expect(await honors(id)).toEqual([]);
+    expect(await honors('both', { env: {} })).toEqual([]);
+    await db.query("UPDATE leaderboard_periods SET state = 'open' WHERE board = 'month'");
+    expect(await honors('both')).toEqual([{ board: 'week', rank: 2, range: week }]);
+  });
 
   it('同一周期重新打开实时榜会读到刚到账的签到积分', async () => {
     const id = 'fresh-checkin';

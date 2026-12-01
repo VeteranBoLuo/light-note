@@ -13,14 +13,14 @@ import {
   normalizeEntrySource,
   ENTRY_SOURCE_EVENT,
 } from '../util/conversion.js';
-import { buildOperationLogSystem } from '../util/apiLogSystem.js';
+import { API_LOG_RUNTIME, buildOperationLogSystem, normalizeApiLogSystem } from '../util/apiLogSystem.js';
+import { extensionAuthorizationLogPath, summarizeExtensionAuthorizationLog } from '../util/logPolicy.js';
 import { getDeepSeekBalance as queryDeepSeekBalance } from '../util/agent/providerBalance.js';
 import { getDeepSeekDailyBalanceChange } from '../util/agent/providerBalanceSnapshot.js';
 import { resolveKnowledgeSourceTarget } from '../util/agent/sourceUtils.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { toPublicHelpArticle } from '../util/helpKnowledge.js';
 import { processBookmarkIcons, isBookmarkIconCheckRecent } from '../util/bookmarkIconService.js';
-import { normalizeApiLogSystem } from '../util/apiLogSystem.js';
 import {
   adminCursorScope,
   adminCursorTime,
@@ -418,6 +418,7 @@ export const getApiLogs = async (req, res) => {
     const rolePh = INTERNAL_ROLES.map(() => '?').join(', ');
     const method = String(filters.method || '').toUpperCase();
     const status = String(filters.status || '').toLowerCase();
+    const extensionOnly = filters.runtime === API_LOG_RUNTIME.browserExtension;
     const requestId = String(filters.request_id || '')
       .trim()
       .slice(0, 64);
@@ -460,6 +461,10 @@ export const getApiLogs = async (req, res) => {
       conditions.push('a.request_id = ?');
       baseParams.push(requestId);
     }
+    if (extensionOnly) {
+      conditions.push('LOCATE(?, a.system) > 0');
+      baseParams.push(`"runtime":"${API_LOG_RUNTIME.browserExtension}"`);
+    }
     if (startDate) {
       conditions.push('a.request_time >= ?');
       baseParams.push(startDate);
@@ -481,6 +486,7 @@ export const getApiLogs = async (req, res) => {
       startDate,
       endDate,
       minDurationMs,
+      ...(extensionOnly ? [API_LOG_RUNTIME.browserExtension] : []),
     ]);
     const cursor = cursorMode ? decodeAdminListCursor(req.body?.cursor, scope) : null;
     const cursorFilter = cursor ? '(a.request_time < ? OR (a.request_time = ? AND a.id < ?))' : '';
@@ -490,7 +496,8 @@ export const getApiLogs = async (req, res) => {
     const listConditions = cursorFilter ? [...conditions, cursorFilter] : conditions;
     const whereClause = listConditions.join(' AND ');
     const take = cursorMode ? pageSize + 1 : pageSize;
-    const coveredDurationFilter = minDurationMs > 0 && !key && !hasMethodFilter && !hasStatusFilter && !requestId;
+    const coveredDurationFilter =
+      minDurationMs > 0 && !key && !hasMethodFilter && !hasStatusFilter && !requestId && !extensionOnly;
 
     // 列表不读取 longtext 请求体；请求参数只在点开单条详情时按 ID 懒加载。
     // 首屏列表和总数互不依赖，并行执行，避免两段数据库耗时串行叠加。
@@ -557,7 +564,7 @@ export const getApiLogs = async (req, res) => {
     const listPromise = loadList();
     const shouldCount = !cursorMode || !cursor;
     const hasBusinessFilters = Boolean(
-      key || hasMethodFilter || hasStatusFilter || requestId || startDate || endDate || minDurationMs > 0,
+      key || hasMethodFilter || hasStatusFilter || requestId || startDate || endDate || minDurationMs > 0 || extensionOnly,
     );
     let totalPromise = Promise.resolve(undefined);
     if (shouldCount && !hasBusinessFilters) {
@@ -593,7 +600,7 @@ export const getApiLogs = async (req, res) => {
       const countIndex =
         requestId || (hasStatusFilter && status !== 'success')
           ? ''
-          : key || hasMethodFilter || hasStatusFilter
+          : key || hasMethodFilter || hasStatusFilter || extensionOnly
             ? 'PRIMARY'
             : 'idx_api_logs_duration_time';
       const countHint = countIndex ? ` FORCE INDEX (${countIndex})` : '';
@@ -609,6 +616,7 @@ export const getApiLogs = async (req, res) => {
     const page = cursorMode ? result.slice(0, pageSize) : result;
 
     page.forEach((row) => {
+      row.url = extensionAuthorizationLogPath(row.url) || row.url;
       if (row.system && typeof row.system === 'string') {
         try {
           row.system = JSON.parse(row.system);
@@ -659,6 +667,12 @@ export const getApiLogDetail = async (req, res) => {
           row[field] = JSON.parse(row[field]);
         } catch (e) {}
       }
+    }
+    const extensionAuthorization = extensionAuthorizationLogPath(row.url);
+    if (extensionAuthorization) {
+      row.url = extensionAuthorization;
+      const { payloadSummary } = summarizeExtensionAuthorizationLog();
+      row.req = summarizeExtensionAuthorizationLog(row.req?.payloadSummary === payloadSummary ? row.req.outcome : undefined);
     }
     row.system = normalizeApiLogSystem(row.system);
     return res.send(resultData(row));

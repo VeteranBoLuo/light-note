@@ -1,7 +1,8 @@
-export type ApiLogRuntime = 'browser' | 'pwa-standalone' | 'android-app' | 'unknown';
+export type ApiLogRuntime = 'browser' | 'browser_extension' | 'pwa-standalone' | 'android-app' | 'unknown';
 
 const RUNTIME_LABEL_KEYS: Record<ApiLogRuntime, string> = {
   browser: 'apiLog.runtimeValues.browser',
+  browser_extension: 'apiLog.runtimeValues.browserExtension',
   'pwa-standalone': 'apiLog.runtimeValues.pwa',
   'android-app': 'apiLog.runtimeValues.androidApp',
   unknown: 'apiLog.runtimeValues.unknown',

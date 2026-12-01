@@ -29,6 +29,14 @@
       />
       <BSelect v-model:value="filters.method" class="log-filter" :options="methodOptions" @change="reloadLogs()" />
       <BSelect v-model:value="filters.status" class="log-filter" :options="statusOptions" @change="reloadLogs()" />
+      <BSelect
+        v-model:value="filters.runtime"
+        class="log-filter log-filter--source"
+        :options="runtimeOptions"
+        :placeholder="t('adminApiLog.filters.allSources')"
+        :aria-label="t('apiLog.runtime')"
+        @change="reloadLogs()"
+      />
       <BInput
         v-model:value="filters.minDurationMs"
         type="number"
@@ -220,6 +228,7 @@
       ? String(route.query.method).toUpperCase()
       : '',
     status: ['success', '4xx', '5xx'].includes(String(route.query.status || '')) ? String(route.query.status) : '',
+    runtime: route.query.runtime === 'browser_extension' ? 'browser_extension' : '',
     minDurationMs: '',
     startDate: '',
     endDate: '',
@@ -245,6 +254,10 @@
     { value: '5xx', label: t('adminApiLog.filters.serverErrors') },
     { value: 'errors', label: t('adminApiLog.filters.allErrors') },
   ]);
+  const runtimeOptions = computed(() => [
+    { value: '', label: t('adminApiLog.filters.allSources') },
+    { value: 'browser_extension', label: t(getApiLogRuntimeLabelKey('browser_extension')) },
+  ]);
   const logColumns = computed(() =>
     bookmark.isMobile
       ? [
@@ -260,7 +273,7 @@
           { title: t('adminApiLog.columns.duration'), key: 'durationMs', width: 'var(--ui-layout-88, 88px)' },
           { title: t('adminApiLog.columns.url'), key: 'url', width: '1fr' },
           { title: t('apiLog.operatingSystem'), key: 'system', width: 'var(--ui-layout-80, 80px)' },
-          { title: t('apiLog.runtime'), key: 'runtime', width: 'var(--ui-layout-80, 80px)' },
+          { title: t('apiLog.runtime'), key: 'runtime', width: 'var(--ui-layout-126, 126px)' },
         ],
   );
 
@@ -282,6 +295,7 @@
           requestId: filters.requestId,
           method: filters.method,
           status: filters.status,
+          runtime: filters.runtime,
           minDurationMs: filters.minDurationMs,
           startDate: filters.startDate,
           endDate: filters.endDate,
@@ -318,6 +332,7 @@
       requestId: '',
       method: '',
       status: '',
+      runtime: '',
       minDurationMs: '',
       startDate: '',
       endDate: '',
@@ -432,6 +447,9 @@
   .log-filter--request {
     width: min(var(--ui-layout-210, 210px), 21vw);
   }
+  .log-filter--source {
+    width: var(--ui-layout-150, 150px);
+  }
   .log-filter--duration {
     width: var(--ui-layout-118, 118px);
   }
@@ -522,6 +540,7 @@
     .log-filter,
     .log-filter--search,
     .log-filter--request,
+    .log-filter--source,
     .log-filter--duration,
     .log-filter--range {
       width: 100%;

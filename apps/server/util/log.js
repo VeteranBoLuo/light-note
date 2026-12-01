@@ -1,9 +1,14 @@
 import pool from '../db/index.js';
 import { resultData, formatDateTime, insertData } from './common.js';
 import { isSelfTraffic, rememberInternalDevice } from './logExclude.js';
-import { shouldSkipApiLog, summarizeApiLogPayload } from './logPolicy.js';
+import {
+  extensionAuthorizationLogPath,
+  shouldSkipApiLog,
+  summarizeApiLogPayload,
+  summarizeExtensionAuthorizationLog,
+} from './logPolicy.js';
 import { redactSensitiveText, stableAgentErrorCode } from './agent/logSafety.js';
-import { buildApiLogSystem } from './apiLogSystem.js';
+import { API_LOG_RUNTIME, buildApiLogSystem } from './apiLogSystem.js';
 import { agentLogPath, isAgentIntegrationPath } from './agentIntegration/requestPolicy.js';
 
 // api_logs 落库前的敏感字段脱敏。对象键可能来自历史客户端或第三方 SDK，统一忽略分隔符比较，
@@ -20,6 +25,7 @@ const SENSITIVE_PAYLOAD_KEYS = new Set([
   'previewticket',
   'refreshtoken',
   'code',
+  'codeverifier',
   'verifycode',
   'challenge',
   'secret',
@@ -84,6 +90,8 @@ export function sanitizeLogUrl(value) {
   const raw = String(value || '').slice(0, MAX_LOG_TEXT_LENGTH);
   if (!raw) return '';
   if (isAgentIntegrationPath(raw)) return agentLogPath(raw);
+  const extensionAuthorization = extensionAuthorizationLogPath(raw);
+  if (extensionAuthorization) return extensionAuthorization;
   if (/^(?:\/api)?\/public-resources(?:\/|[?#]|$)/.test(raw)) return raw.split(/[?#]/, 1)[0];
   try {
     const isAbsolute = /^[a-z][a-z\d+.-]*:\/\//i.test(raw);
@@ -137,6 +145,7 @@ export async function logFunction(req, res, next) {
     }
     const sourceRequestPayload = req.method === 'GET' ? req.query : req.body;
     const agentIntegration = isAgentIntegrationPath(req.originalUrl);
+    const extensionAuthorization = extensionAuthorizationLogPath(req.originalUrl);
     const rawRequestPayload = sanitizeSensitivePayload(summarizeApiLogPayload(req.originalUrl, sourceRequestPayload));
     const requestPayload = capLogPayload(
       JSON.stringify(
@@ -150,23 +159,27 @@ export async function logFunction(req, res, next) {
     );
     // 等待响应结束
     res.on('finish', async () => {
-      if (userId) {
+      const operatorId = (extensionAuthorization && req.extensionAuthOperation?.userId) || userId;
+      if (operatorId) {
         try {
           // finish 时 Express 已完成路由匹配，只保存布尔结果。
           const routeMatched = Boolean(req.route);
           const logSystem = agentIntegration ? buildApiLogSystem(null, { routeMatched }) : buildApiLogSystem(req, {
             routeMatched,
             fingerprint: req.headers['fingerprint'],
+            ...(extensionAuthorization ? { runtime: API_LOG_RUNTIME.browserExtension } : {}),
             ...(isVisitorWorkspaceWrite ? { adminPreview: true, targetUserId: req.user?.id || '' } : {}),
           });
           // 构造日志对象
           const log = {
-            userId: userId,
+            userId: operatorId,
             method: req.method,
             url: sanitizeLogUrl(req.originalUrl),
             req: agentIntegration && req.agentOperation?.name
               ? JSON.stringify(req.agentOperation)
-              : requestPayload === '{}' ? '' : requestPayload,
+              : extensionAuthorization
+                ? JSON.stringify(summarizeExtensionAuthorizationLog(req.extensionAuthOperation?.outcome))
+                : requestPayload === '{}' ? '' : requestPayload,
             status_code: res.statusCode,
             request_id: req.requestId || null,
             duration_ms: Math.min(4_294_967_295, Math.max(0, Date.now() - requestStartedAt)),

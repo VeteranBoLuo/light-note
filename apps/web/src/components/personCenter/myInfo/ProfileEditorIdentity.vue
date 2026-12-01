@@ -174,6 +174,14 @@
     border: 0;
     padding: 0;
   }
+  .profile-editor-identity--stacked .profile-editor-identity__actions {
+    position: static;
+    justify-content: flex-end;
+    padding: 0 var(--ui-space-12, 12px) var(--ui-space-12, 12px);
+  }
+  .profile-editor-identity--stacked.has-extended-meta .profile-editor-identity__person {
+    padding-top: var(--ui-space-16, 16px);
+  }
   .profile-editor-identity__id,
   .profile-editor-identity__meta {
     color: var(--text-color);

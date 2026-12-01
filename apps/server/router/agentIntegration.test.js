@@ -8,12 +8,15 @@ const fixture = vi.hoisted(() => ({
   quotaTool: null,
   receiveHint: null,
   publish: vi.fn(),
+  recordOperation: vi.fn(async () => true),
+  toolAudits: [],
   clearInactive: vi.fn(async () => 2),
   issueManual: vi.fn(async () => ({ accessToken: 'fixture', expiresAt: null })),
   issueGrant: vi.fn(async () => ({ id: 'c7316f72-ec32-4c57-8c4e-25a4513c7a00', state: 'pending' })),
 }));
 
 vi.mock('../db/index.js', () => ({ default: {} }));
+vi.mock('../util/operationLog.js', () => ({ recordServerOperation: fixture.recordOperation }));
 vi.mock('../util/redisClient.js', () => ({
   default: {
     isReady: true,
@@ -77,6 +80,12 @@ beforeAll(async () => {
     if (user) req.user = { id: user, isAuthenticated: true, sessionId: 'fixture-session', role: 'user' };
     next();
   });
+  app.use((req, res, next) => {
+    res.on('finish', () => {
+      if (req.agentOperation) fixture.toolAudits.push({ ...req.agentOperation });
+    });
+    next();
+  });
   app.use('/api/agent/v1', authenticateAgentRequest, router);
   server = createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -135,6 +144,9 @@ it('创建仅返回记录，重复复制自动接入要求本人网站会话并�
   }
   expect(instructions[0]).toBe(instructions[1]);
   expect(fixture.issueManual).toHaveBeenLastCalledWith('alice', { id, code: undefined }, expect.any(Array));
+  expect(fixture.recordOperation).toHaveBeenLastCalledWith(expect.objectContaining({ user: expect.objectContaining({ id: 'alice' }) }), {
+    module: '智能体接入', operation: `新增授权（授权 ID ${id}）`,
+  });
 });
 
 it('只允许网站会话清理本账号的失效授权记录', async () => {
@@ -155,6 +167,9 @@ it('只允许网站会话清理本账号的失效授权记录', async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ data: { count: 2 } });
   expect(fixture.clearInactive).toHaveBeenCalledExactlyOnceWith('alice');
+  expect(fixture.recordOperation).toHaveBeenLastCalledWith(expect.anything(), {
+    module: '智能体接入', operation: '清理失效授权（2 条）',
+  });
 });
 
 function rpc(authorization, method, { modern = true, params = {}, signal } = {}) {
@@ -192,6 +207,28 @@ async function rpcResult(response) {
   }
   return (await response.json()).result;
 }
+
+it('MCP 工具日志区分成功、未知工具与 SDK 参数校验失败，只关联授权记录', async () => {
+  const owner = agents[0];
+  fixture.grants.set(owner.authorization, { ...owner, role: 'user', expiresAt: null });
+  fixture.catalog.get_cloud_storage_usage = fixture.quotaTool;
+  try {
+    const cases = [
+      { name: 'get_cloud_storage_usage', arguments: {}, outcome: 'ok' },
+      { name: 'get_cloud_storage_usage', arguments: { unexpected: 'private-value' }, outcome: 'INVALID_ARGUMENTS' },
+      { name: 'private-unknown-tool', arguments: {}, outcome: 'UNKNOWN_TOOL' },
+    ];
+    for (const { name, arguments: args, outcome } of cases) {
+      const response = await rpc(owner.authorization, 'tools/call', { params: { name, arguments: args } });
+      await response.text();
+      expect(fixture.toolAudits.at(-1)).toEqual({
+        grantId: owner.id, name: outcome === 'UNKNOWN_TOOL' ? 'tools/call' : name, outcome,
+      });
+    }
+  } finally {
+    delete fixture.catalog.get_cloud_storage_usage;
+  }
+});
 
 async function openStream(authorization, modern) {
   const controller = new AbortController();

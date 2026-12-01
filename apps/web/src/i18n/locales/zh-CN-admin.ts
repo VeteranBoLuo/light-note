@@ -17,6 +17,7 @@ export default {
       requestId: '请求 ID',
       allMethods: '全部方法',
       allStatuses: '全部状态',
+      allSources: '全部来源',
       success: '成功 2xx/3xx',
       clientErrors: '客户端错误 4xx',
       serverErrors: '服务端错误 5xx',

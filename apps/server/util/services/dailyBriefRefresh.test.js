@@ -172,10 +172,14 @@ describe('工作台行动建议的生成与复用', () => {
         details: { reason: 'ADVICE_NUMBER_UNSUPPORTED' },
       }),
     );
-    expect((await f.ensure()).brief).toMatchObject({
+    const result = await f.ensure();
+    expect(result.status).toBe('ready');
+    expect(result.brief).toMatchObject({
+      adviceStatus: 'failed',
       adviceFailureReason: 'ADVICE_NUMBER_UNSUPPORTED',
       adviceFailureCode: DAILY_BRIEF_OUTPUT_ERROR_CODES.ADVICE_NUMBER_UNSUPPORTED,
     });
+    expect(result.brief.insights.some(({ text }) => text.includes('报销材料'))).toBe(true);
     f.advance(20 * 60000);
     await f.ensure();
     expect(f.executeAiSkill).toHaveBeenCalledTimes(1);

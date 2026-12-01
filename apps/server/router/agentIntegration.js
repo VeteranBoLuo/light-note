@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { resultData } from '../util/agent/data.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { ensureRootRole } from '../util/rootRole.js';
+import { recordServerOperation } from '../util/operationLog.js';
 import { uploadOrigin } from '../util/uploadOrigin.js';
 import {
   AgentAccessError,
@@ -102,6 +103,13 @@ function safeEndpoint(operation) {
   };
 }
 
+function recordGrantOperation(req, operation, id) {
+  return recordServerOperation(req, {
+    module: '智能体接入',
+    operation: id ? `${operation}（授权 ID ${id}）` : operation,
+  }).catch((error) => console.warn('[lightnote-mcp] operation log code=%s', stableAgentErrorCode(error)));
+}
+
 export async function authenticateAgentRequest(req, res, next) {
   res.set('Cache-Control', 'private, no-store');
   const isMcp = /^\/mcp\/?$/iu.test(req.path);
@@ -156,6 +164,21 @@ function publicToolError(error, tool) {
   return 'TOOL_UNAVAILABLE';
 }
 
+function auditToolInput(schema, audit) {
+  // The MCP SDK validates input before invoking the registered tool handler.
+  const standard = schema['~standard'];
+  return {
+    '~standard': {
+      ...standard,
+      async validate(input) {
+        const result = await standard.validate(input);
+        if (result.issues?.length) audit.outcome = 'INVALID_ARGUMENTS';
+        return result;
+      },
+    },
+  };
+}
+
 function makeMcpServer({ authInfo }) {
   const { grant, audit } = authInfo.extra;
   const server = new McpServer(
@@ -169,7 +192,7 @@ function makeMcpServer({ authInfo }) {
       {
         description: tool.description,
         title: tool.title,
-        inputSchema: tool.input,
+        inputSchema: audit.name === name ? auditToolInput(tool.input, audit) : tool.input,
         outputSchema: tool.output,
         annotations: {
           readOnlyHint: tool.action === 'read',
@@ -213,6 +236,15 @@ router.all(
     const method = legacyStream ? 'subscriptions/listen' : req.body?.method;
     if (typeof method === 'string' && protocolOperations.has(method))
       Object.assign(req.agentOperation, { name: method, outcome: 'protocol' });
+    if (method === 'tools/call') {
+      const name = req.body?.params?.name;
+      const knownTool = typeof name === 'string' && Object.hasOwn(AGENT_TOOLS, name);
+      Object.assign(req.agentOperation, {
+        grantId: req.agentAuthorization.id,
+        name: knownTool ? name : method,
+        outcome: knownTool ? 'TOOL_CALL_REJECTED' : typeof name === 'string' && name ? 'UNKNOWN_TOOL' : 'INVALID_ARGUMENTS',
+      });
+    }
     await recordAgentUse(req.agentAuthorization.id);
     if (legacyStream) return withAgentToolStream(req, res, (subscribe) => serveLegacyToolStream(res, subscribe));
     if (req.method === 'POST' && method === 'subscriptions/listen')
@@ -245,6 +277,7 @@ router.post(
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
     const record = await issueAgentGrant(req.user.id, validate(grantInput, req.body), AGENT_TOOL_NAMES);
+    await recordGrantOperation(req, '新增授权', record.id);
     res.status(201).json(resultData({ record }));
   }),
 );
@@ -254,6 +287,8 @@ router.post(
     websiteAccess(req);
     const input = validate(manualGrantInput, req.body);
     const grant = await issueManualAgentGrant(req.user.id, input, AGENT_TOOL_NAMES);
+    if (!('id' in input)) await recordGrantOperation(req, '新增授权', grant.id);
+    else if (grant.replacedLegacy) await recordGrantOperation(req, '更新旧版授权令牌', grant.id);
     res.status(201).json(resultData(grant));
   }),
 );
@@ -262,6 +297,7 @@ router.post(
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
     const count = await clearInactiveAgentGrants(req.user.id);
+    await recordGrantOperation(req, `清理失效授权（${count} 条）`);
     res.json(resultData({ count }));
   }),
 );
@@ -281,7 +317,9 @@ router.post(
     websiteAccess(req);
     const id = validate(grantId, req.params.id);
     const { displayName } = validate(z.strictObject({ displayName: grantDisplayName }), req.body);
-    res.json(resultData(await renameAgentGrant(req.user.id, id, displayName)));
+    const updated = await renameAgentGrant(req.user.id, id, displayName);
+    await recordGrantOperation(req, '编辑授权备注', id);
+    res.json(resultData(updated));
   }),
 );
 router.post(
@@ -291,6 +329,7 @@ router.post(
     const id = validate(grantId, req.params.id);
     await revokeAgentGrant(req.user.id, id);
     signalAgentGrantChange(id);
+    await recordGrantOperation(req, '撤销授权', id);
     res.json(resultData({ revoked: true }));
   }),
 );

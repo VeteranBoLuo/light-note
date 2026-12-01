@@ -1391,6 +1391,10 @@ export const startGithubOAuth = async (req, res) => {
 
 function extensionAuthResponse(req, res, error, scene) {
   const status = Number.isInteger(error?.status) ? error.status : 500;
+  const errorCode = error?.code;
+  req.extensionAuthOperation = {
+    outcome: typeof errorCode === 'string' && errorCode.startsWith('EXTENSION_') ? errorCode : 'EXTENSION_AUTH_FAILED',
+  };
   if (status >= 500) {
     console.error('[extension-auth] %s failed code=%s', scene, String(error?.code || 'EXTENSION_AUTH_FAILED'));
   }
@@ -1415,6 +1419,7 @@ export const authorizeExtension = async (req, res) => {
     const redirect = new URL(authorization.redirectUri);
     redirect.searchParams.set('code', authorization.code);
     redirect.searchParams.set('state', authorization.state);
+    req.extensionAuthOperation = { outcome: 'ok' };
     return res.send(
       resultData({
         redirectUrl: redirect.toString(),
@@ -1453,6 +1458,7 @@ export const exchangeExtensionAuthorization = async (req, res) => {
       throw error;
     }
     const sid = await issueLoginSession(req, res, user, true);
+    req.extensionAuthOperation = { outcome: 'ok', userId: user.id };
     return res.send(
       resultData({
         sid,

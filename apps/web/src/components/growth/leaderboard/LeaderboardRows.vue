@@ -166,7 +166,7 @@
   const columns = computed<Column[]>(() => {
     const result: Column[] = [
       { key: 'rank', title: t(props.showAwards ? 'growth.leaderboard.awards.place' : 'growth.leaderboard.rank'), width: 56 },
-      { key: 'player', title: t('growth.leaderboard.player') },
+      { key: 'player', title: t('growth.leaderboard.player'), width: 'minmax(var(--ui-layout-160, 160px), 1fr)' },
     ];
     if (props.showAwards) {
       result.push({ key: 'score', title: t('growth.leaderboard.awards.credited'), width: 112 });

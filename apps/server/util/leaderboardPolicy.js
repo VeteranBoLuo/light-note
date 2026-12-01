@@ -5,6 +5,7 @@ const BEIJING_OFFSET_MINUTES = 480;
 
 export const LEADERBOARD_TYPES = Object.freeze(['week', 'month', 'total']);
 export const LEADERBOARD_LIMIT = 20;
+export const LEADERBOARD_HONOR_LIMITS = Object.freeze({ week: 3, month: 10 });
 export const LEADERBOARD_PRIZES = Object.freeze([88, 77, 66]);
 export const LEADERBOARD_MIN_SCORE = 100;
 export const LEADERBOARD_MIN_DAYS = 3;

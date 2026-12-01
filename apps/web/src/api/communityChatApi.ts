@@ -2,6 +2,7 @@ import { withForegroundActivity } from '@/http/requestActivity';
 import axios from 'axios';
 import type { CommunityChatAttachment as CommunityChatAttachmentContract } from '@lightnote/shared/community-chat-attachments';
 import { apiBaseGet, apiBasePost, apiBasePut, type RequestOptions } from '@/http/request';
+import type { LeaderboardHonor } from '@/api/pointsLeaderboardApi';
 
 export type CommunityChatAccessStatus =
   'login_required' | 'read_only' | 'closed' | 'not_invited' | 'requested' | 'rules_required' | 'active' | 'restricted';
@@ -104,6 +105,7 @@ export interface CommunityChatAuthorProfile extends CommunityChatMessageAuthor {
   achievements: CommunityChatPublicAchievement[];
   achievementCount: number;
   hasMoreAchievements: boolean;
+  leaderboardHonors?: LeaderboardHonor[];
 }
 
 export interface CommunityChatAchievementCollection {

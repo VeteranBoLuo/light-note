@@ -18,6 +18,7 @@
       :session-key="sessionKey"
       @retry="retry"
       @navigate="navigate"
+      @profile-saved="refreshProfile"
       @login="finish('login')"
       @block="finish('block')"
       @report="finish('report')"
@@ -29,7 +30,11 @@
 <script setup lang="ts">
   import { reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import type { CommunityChatAuthorProfile, CommunityChatPublicAchievement } from '@/api/communityChatApi';
+  import {
+    getCommunityChatOwnProfile,
+    type CommunityChatAuthorProfile,
+    type CommunityChatPublicAchievement,
+  } from '@/api/communityChatApi';
   import ChatUserProfileModal from '@/components/communityChat/ChatUserProfileModal.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { ACHIEVEMENT_VISUALS } from '@/config/achievements';
@@ -58,6 +63,7 @@
     count,
     Number(params.get('total') ?? (novice || ['two', 'three'].includes(state) ? count : framed ? 34 : 10)),
   );
+  const honors = params.get('honors');
   const actionsProfile = reactive({ isOwn, following: params.get('following') === '1' });
   const visible = ref(true);
   const loading = ref(state === 'loading');
@@ -87,7 +93,15 @@
       .filter(([key]) => !featured.some((item) => item.key === key))
       .map(([key, visual]) => ({ key, group: visual.group })),
   ];
-  const profile: CommunityChatAuthorProfile = {
+  const profile = reactive<CommunityChatAuthorProfile>({
+    leaderboardHonors: [
+      ...(honors === 'week' || honors === 'both'
+        ? [{ board: 'week' as const, rank: 2, range: { start: '2026-12-28', end: '2027-01-04' } }]
+        : []),
+      ...(honors === 'month' || honors === 'both'
+        ? [{ board: 'month' as const, rank: 8, range: { start: '2026-12-01', end: '2027-01-01' } }]
+        : []),
+    ],
     name: longName
       ? english
         ? 'A very long community nickname for layout review'
@@ -144,7 +158,7 @@
     achievements: featured.slice(0, count),
     achievementCount: total,
     hasMoreAchievements: total > count,
-  };
+  });
 
   function finish(event: string) {
     events.value.push(event);
@@ -152,6 +166,10 @@
   }
   function navigate(path: string) {
     finish(`navigate:${path}`);
+  }
+  async function refreshProfile() {
+    const { data } = await getCommunityChatOwnProfile();
+    profile.bio = data.bio;
   }
   function retry() {
     error.value = false;

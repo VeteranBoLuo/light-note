@@ -222,6 +222,8 @@ export async function publicProfile({ user, id, input = {}, env = process.env, d
     author: await loadCommunityProfileAuthor({ userId: row.id, db }),
     avatarPath: `/api/community/profiles/${target}/avatar`,
     locale: input.locale === 'en-US' ? 'en-US' : 'zh-CN',
+    forCard: card,
+    env,
   });
   const followed = user?.id
     ? await first(db, 'SELECT 1 AS yes FROM community_follows WHERE follower_user_id=? AND followee_user_id=?', [

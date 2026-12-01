@@ -13,6 +13,7 @@ export function agentLogPath(value) {
   if (/^\/agent\/v1\/(?:mcp|guide|redeem|grants|catalog)$/u.test(path)) return path;
   if (/^\/agent\/v1\/grants\/(?:clear-inactive|manual)$/u.test(path)) return path;
   if (/^\/agent\/v1\/grants\/[^/]+\/revoke$/u.test(path)) return AGENT_ROUTE + '/grants/:id/revoke';
+  if (/^\/agent\/v1\/grants\/[^/]+\/name$/u.test(path)) return AGENT_ROUTE + '/grants/:id/name';
   if (/^\/agent\/v1\/grants\/[^/]+\/instruction$/u.test(path)) return AGENT_ROUTE + '/grants/:id/instruction';
   if (/^\/agent\/v1\/catalog\/[^/]+\/contract$/u.test(path)) return AGENT_ROUTE + '/catalog/:name/contract';
   if (/^\/agent\/v1\/files\/[^/]+\/content$/u.test(path)) return AGENT_ROUTE + '/files/:id/content';

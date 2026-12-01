@@ -3,7 +3,7 @@ import { createI18n } from 'vue-i18n';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { CommunityChatAuthorProfile, CommunityChatOwnProfile } from '@/api/communityChatApi';
+import type { CommunityChatAuthorProfile } from '@/api/communityChatApi';
 import zhCN from '@/i18n/locales/zh-CN';
 
 const profileContentSource = readFileSync(
@@ -35,21 +35,6 @@ function profile(overrides: Partial<CommunityChatAuthorProfile> = {}): Community
     achievementCount: 2,
     hasMoreAchievements: true,
     ...overrides,
-  };
-}
-
-function ownProfile(): CommunityChatOwnProfile {
-  return {
-    bio: '喜欢整理知识',
-    showCommunityTenure: true,
-    featuredAchievementKeys: ['level_1'],
-    revision: 3,
-    usesDefaultFeaturedAchievements: false,
-    availableAchievements: [
-      { key: 'level_1', group: 'level' },
-      { key: 'streak_7', group: 'checkin' },
-    ],
-    publicPreview: profile(),
   };
 }
 
@@ -118,15 +103,13 @@ describe('ChatUserProfileContent', () => {
     );
   });
 
-  it('自己的名片只导航到统一资料页，不在卡片中启动第二套编辑器', async () => {
-    const onNavigate = vi.fn(),
-      onRequestOwn = vi.fn();
-    const host = mountProfile({ profile: profile(), isOwn: true, authenticated: true, onNavigate, onRequestOwn });
+  it('自己的名片通过编辑动作交由弹框处理', () => {
+    const onEdit = vi.fn();
+    const onNavigate = vi.fn();
+    const host = mountProfile({ profile: profile(), cardLayout: true, isOwn: true, authenticated: true, onEdit, onNavigate });
     findButton(host, zhCN.community.feed.editProfile)?.click();
-    await nextTick();
-    expect(onNavigate).toHaveBeenCalledWith('/community/profile');
-    expect(onRequestOwn).not.toHaveBeenCalled();
-    expect(host.querySelector('textarea')).toBeNull();
+    expect(onEdit).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it('访客仅显示登录参与动作，公开资料不会暴露账号标识', () => {
@@ -206,7 +189,7 @@ describe('ChatUserProfileContent', () => {
   });
 
   it('自己的公开名片直接展示，不增加重复预览入口', () => {
-    const host = mountProfile({ profile: profile(), isOwn: true, authenticated: true, ownError: true });
+    const host = mountProfile({ profile: profile(), isOwn: true, authenticated: true });
     expect(host.textContent).toContain('薄荷');
     expect(findButton(host, zhCN.communityChat.profile.previewAction)).toBeUndefined();
     expect(host.textContent).not.toContain(zhCN.communityChat.profile.ownLoadFailed);
@@ -238,21 +221,37 @@ describe('ChatUserProfileContent', () => {
     expect(findButton(document.body, zhCN.communityChat.report.title)).toBeDefined();
   });
 
-  it('弹窗名片的隐私范围可展开，成就仍可进入全部列表并返回', async () => {
+  it('弹窗名片可从全部成就返回简介', async () => {
     const onLoadAllAchievements = vi.fn();
     const host = mountProfile({ profile: profile(), cardLayout: true, onLoadAllAchievements });
-    expect(host.textContent).toContain(zhCN.communityChat.profile.privacySummary);
     expect(host.textContent).not.toContain(zhCN.communityChat.profile.privacy);
-    findButton(host, zhCN.communityChat.profile.showPrivacy)?.click();
-    await nextTick();
-    expect(host.textContent).toContain(zhCN.communityChat.profile.privacy);
-    expect(findButton(host, zhCN.communityChat.profile.hidePrivacy)?.getAttribute('aria-expanded')).toBe('true');
+    expect(findButton(host, '查看范围')).toBeUndefined();
     findButton(host, zhCN.communityChat.profile.allAchievementsLink.replace('{count}', '2'))?.click();
     await nextTick();
     expect(onLoadAllAchievements).toHaveBeenCalledTimes(1);
     findButton(host, zhCN.communityChat.profile.backToCard)?.click();
     await nextTick();
-    expect(host.textContent).toContain(zhCN.communityChat.profile.privacySummary);
+    expect(host.textContent).toContain('喜欢整理知识');
+  });
+
+  it.each([
+    { types: [], displayed: [] },
+    { types: ['week'], displayed: ['上周排名'] },
+    { types: ['month'], displayed: ['上月排名'] },
+    { types: ['week', 'month'], displayed: ['上周排名', '上月排名'] },
+  ])('名片按已有周月结果展示榜单荣誉（$types）', ({ types, displayed }) => {
+    const week = { board: 'week', rank: 2, range: { start: '2026-12-28', end: '2027-01-04' } } as const;
+    const month = { board: 'month', rank: 8, range: { start: '2026-12-01', end: '2027-01-01' } } as const;
+    const leaderboardHonors = [week, month].filter((honor) => types.includes(honor.board));
+    const host = mountProfile({ cardLayout: true, profile: profile({ leaderboardHonors }) });
+    const section = host.querySelector('section[aria-label="榜单荣誉"]');
+    expect(Boolean(section)).toBe(displayed.length > 0);
+    expect(Array.from(section?.querySelectorAll('li strong') ?? [], (element) => element.textContent)).toEqual(displayed);
+    if (section) {
+      expect(host.textContent?.indexOf('喜欢整理知识')).toBeLessThan(host.textContent!.indexOf('榜单荣誉'));
+      expect(host.textContent?.indexOf('榜单荣誉')).toBeLessThan(host.textContent!.indexOf('精选成就'));
+      for (const { rank } of leaderboardHonors) expect(section.textContent).toContain('第 ' + rank + ' 名');
+    }
   });
 
   it('名片成就通过可聚焦按钮打开详情，保留名片内容', async () => {
@@ -269,6 +268,6 @@ describe('ChatUserProfileContent', () => {
     expect(document.body.querySelector('.chat-profile-content__achievement-detail')?.textContent).toContain(
       zhCN.growth.achName.streak_1,
     );
-    expect(host.textContent).toContain(zhCN.communityChat.profile.privacySummary);
+    expect(host.textContent).toContain(zhCN.communityChat.profile.featuredAchievements);
   });
 });

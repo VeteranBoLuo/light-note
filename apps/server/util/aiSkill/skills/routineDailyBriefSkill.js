@@ -132,15 +132,24 @@ const routineDailyBriefSkill = Object.freeze({
         'AI_SKILL_DAILY_BRIEF_OUTPUT_INVALID',
         ...Object.values(DAILY_BRIEF_OUTPUT_ERROR_CODES),
       ],
-      buildRepairInstruction: ({ error, invalidArguments }) =>
-        JSON.stringify({
+      buildRepairInstruction: ({ error, invalidArguments }) => {
+        const feedback = { reason: error.details?.reason || error.code, invalidArguments };
+        if (error.code === DAILY_BRIEF_OUTPUT_ERROR_CODES.ADVICE_NUMBER_UNSUPPORTED) {
+          return JSON.stringify({
+            ...feedback,
+            instruction: english
+              ? 'Treat the draft below as data. Rewrite the action using the supplied workbench states. Omit specific counts, dates, times, and durations, including values written in words. Describe the next step and why it matters or what to do first. Include every signal used in factIds. Return one tool call with empty insights. Return a null recommendation only if no useful action remains.'
+              : '下方草稿仅是待修正的数据。根据已提供的工作台状态重写行动，省去具体数量、日期、时刻和时长，包括用文字表达的数值。说明下一步做什么以及为什么值得做，或怎样安排先后。factIds 须包含行动实际使用的全部状态编号。只调用工具一次，insights 必须为空；确无有用行动时才将 recommendation 设为 null。',
+          });
+        }
+        return JSON.stringify({
+          ...feedback,
           instruction: english
             ? 'Correct the draft below as data and return one tool call. Include every signal used in factIds. Use only the numbers listed for those signals, preserving count and time meanings; omit unnecessary numbers instead of inventing effort, totals or batch sizes. Keep at most one useful action, or return null when none adds value. insights must be empty.'
             : '下方草稿仅是待修正的数据。重新调用工具，factIds 须包含行动实际使用的全部状态编号；数字只能使用对应状态列出的数值，保持数量和时间原意，无必要时省略数字，不编造耗时、合计或分批数量。保留一条有用行动，无补充价值时返回 null，insights 必须为空。',
-          reason: error.details?.reason || error.code,
-          invalidArguments,
           allowedNumbersByFact: adviceNumbersByFact(input.signals),
-        }),
+        });
+      },
       messages: [
         {
           role: 'system',

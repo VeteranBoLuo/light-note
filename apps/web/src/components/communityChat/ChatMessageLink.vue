@@ -17,7 +17,6 @@
         <span v-if="postTitle" class="chat-message-link__kind">{{ t('communityChat.postLinkLabel') }}</span>
         <span>{{ entryLabel }}</span>
       </span>
-      <SvgIcon class="chat-message-link__arrow" :src="icon.arrow_right" size="16" aria-hidden="true" />
     </template>
     <template v-else>{{ href }}</template>
   </a>
@@ -59,9 +58,11 @@
   }
 
   .chat-message-link--entry {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     max-width: 100%;
+    min-height: var(--ui-control-44, 44px);
     gap: var(--ui-space-8, 8px);
     padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
     border: 1px solid var(--chat-link-border, var(--workspace-border));
@@ -74,8 +75,9 @@
     vertical-align: middle;
     white-space: normal;
 
-    &:hover {
+    &:active {
       border-color: currentColor;
+      background: var(--chat-link-active-surface, var(--workspace-hover));
     }
 
     &:focus-visible {
@@ -91,6 +93,7 @@
     width: var(--ui-layout-28, 28px);
     height: var(--ui-layout-28, 28px);
     border-radius: var(--ui-space-6, 6px);
+    color: var(--chat-link-icon, var(--workspace-purple-text));
     background: var(--chat-link-icon-surface, var(--workspace-content));
   }
 
@@ -105,7 +108,14 @@
     font-weight: 500;
   }
 
-  .chat-message-link__arrow {
-    flex: none;
+  :global([data-theme='night'] .chat-message-link--entry) {
+    --chat-link-surface: var(--surface-page-bg);
+    --chat-link-text: var(--workspace-text);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .chat-message-link--entry:hover {
+      border-color: var(--chat-link-icon, var(--workspace-purple-text));
+    }
   }
 </style>

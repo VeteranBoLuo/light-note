@@ -145,9 +145,9 @@ try {
       for (const state of ['member', 'framed', 'moderator', 'own', 'long']) {
         const page = await open({ theme, width, state, density: 'large' });
         await verifyLayout(page, { width, state });
-        const privacy = page.getByRole('button', { name: '查看范围', exact: true });
-        await privacy.scrollIntoViewIfNeeded();
-        assert(await privacy.isVisible(), 'Drawer footer must remain reachable');
+        const lastAchievement = page.locator('.chat-profile-content__achievement').last();
+        await lastAchievement.scrollIntoViewIfNeeded();
+        assert(await lastAchievement.isVisible(), 'The final achievement must remain reachable');
         if (['own', 'long'].includes(state)) {
           await page.locator('.b-drawer-body').evaluate((el) => {
             el.scrollTop = 0;
@@ -194,17 +194,38 @@ try {
     await page.getByRole('button', { name: '重新打开名片', exact: true }).click();
     await page.getByRole('button', { name: '关注', exact: true }).click();
     await page.getByRole('button', { name: '取消关注', exact: true }).waitFor();
-    await page.getByRole('button', { name: '查看范围', exact: true }).click();
-    assert.equal(
-      await page.getByRole('button', { name: '收起说明', exact: true }).getAttribute('aria-expanded'),
-      'true',
-    );
-    assert(await page.getByText('这里只展示昵称', { exact: false }).isVisible());
+    assert.equal(await page.getByRole('button', { name: '查看范围', exact: true }).count(), 0);
+    assert.equal(await page.getByText('仅展示公开社区资料', { exact: true }).count(), 0);
     await page.getByRole('button', { name: '查看全部 10 项成就', exact: true }).click();
     await page.getByRole('button', { name: '返回名片', exact: true }).click();
     await page.getByRole('button', { name: '公开主页', exact: true }).click();
     await page.locator('output').filter({ hasText: 'navigate:/community/people/profile-fixture' }).waitFor();
     await page.close();
+
+    page = await open({ width, theme: width < 768 ? 'night' : 'day', previewPosts: true });
+    const posts = page.getByRole('region', { name: '公开帖子', exact: true });
+    const preview = posts.getByRole('button', { name: /精选公开帖子/ });
+    await preview.scrollIntoViewIfNeeded();
+    assert.equal(await posts.getByRole('button').count(), 1);
+    await preview.click();
+    await page.locator('output').filter({ hasText: 'navigate:/community/posts/profile-fixture-post' }).waitFor();
+    await page.close();
+
+    for (const [honors, ranks] of [['none', []], ['week', ['第 2 名']], ['month', ['第 8 名']], ['both', ['第 2 名', '第 8 名']]]) {
+      const theme = width < 768 ? 'night' : 'day';
+      page = await open({ width, theme, honors, state: 'framed', previewPosts: true });
+      const section = page.getByRole('region', { name: '榜单荣誉', exact: true });
+      assert.equal(await section.count(), ranks.length ? 1 : 0);
+      assert.deepEqual((await section.locator('.honor-rank').allTextContents()).map(text => text.trim()), ranks);
+      await page.getByRole('region', { name: '公开帖子', exact: true }).getByRole('button').scrollIntoViewIfNeeded();
+      if (honors === 'both') {
+        const top = await section.locator('li').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().top));
+        assert.equal(top[0] === top[1], width >= 768, 'Mobile stacks the honors vertically');
+        await section.scrollIntoViewIfNeeded();
+        await section.screenshot({ path: path.join(output, `honors-${width}-${theme}.png`) });
+      }
+      await page.close();
+    }
 
     page = await open({ width, state: 'official' });
     await page.getByRole('button', { name: '更多成员操作', exact: true }).click();
@@ -215,9 +236,65 @@ try {
     await page.locator('output').filter({ hasText: 'report' }).waitFor();
     await page.close();
 
-    page = await open({ width, state: 'own' });
-    await page.getByRole('button', { name: '编辑社区资料', exact: true }).click();
-    await page.locator('output').filter({ hasText: 'navigate:/community/profile' }).waitFor();
+    page = await open({ width, state: 'own', bio: 'empty', honors: 'week', theme: width < 768 ? 'night' : 'day' });
+    const card = page.getByRole('dialog', { name: '用户名片', exact: true });
+    const edit = card.getByRole('button', { name: '编辑社区资料', exact: true });
+    const editor = page.getByRole('dialog', { name: '编辑资料', exact: true });
+    const bio = editor.getByRole('textbox', { name: /社区简介/ });
+    const cancelEdit = editor.getByRole('button', { name: '取消', exact: true });
+    const saveEdit = editor.getByRole('button', { name: '保存修改', exact: true });
+    const initialUrl = page.url();
+    await edit.click();
+    await bio.waitFor();
+    await card.waitFor({ state: 'hidden' });
+    assert.equal(page.url(), initialUrl);
+    await editor.screenshot({ animations: 'disabled', path: path.join(output, `edit-profile-${width}.png`) });
+    const dialogBounds = await editor.boundingBox();
+    for (const action of [cancelEdit, saveEdit]) {
+      const bounds = await action.boundingBox();
+      assert(bounds && dialogBounds && bounds.y + bounds.height <= dialogBounds.y + dialogBounds.height,
+        'Editor actions must be inside the dialog');
+    }
+    if (width < 768) {
+      const nickname = await editor.getByText('菠萝', { exact: true }).boundingBox();
+      const appearance = await editor.getByRole('button', { name: '个人装扮', exact: true }).boundingBox();
+      assert(nickname && appearance && nickname.y + nickname.height <= appearance.y,
+        'Appearance control must fit below the identity on a narrow screen');
+    }
+    await cancelEdit.click();
+    await editor.waitFor({ state: 'hidden' });
+    await card.waitFor();
+
+    await edit.click();
+    await bio.fill('不会写入的简介');
+    const backFromEditor = () => width < 768
+      ? page.evaluate(() => history.back())
+      : page.keyboard.press('Escape');
+    await backFromEditor();
+    await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+    assert.equal(await bio.inputValue(), '不会写入的简介');
+    await backFromEditor();
+    await page.getByRole('button', { name: '放弃修改', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    await card.waitFor();
+
+    await edit.click();
+    await bio.waitFor();
+    assert.equal(await bio.inputValue(), '');
+    await bio.fill('已保存的社区简介');
+    await saveEdit.click();
+    await editor.waitFor({ state: 'hidden' });
+    await card.getByText('已保存的社区简介', { exact: true }).waitFor();
+    await card.getByRole('region', { name: '榜单荣誉', exact: true }).waitFor();
+    assert.equal(page.url(), initialUrl);
+    if (width < 768) {
+      await page.evaluate(() => history.back());
+      await card.waitFor({ state: 'hidden' });
+      assert.equal(page.url(), initialUrl);
+    } else {
+      await card.getByRole('button', { name: '公开主页', exact: true }).click();
+      await page.locator('output').filter({ hasText: 'navigate:/community/people/profile-fixture' }).waitFor();
+    }
     await page.close();
 
     for (const state of ['loading', 'error', 'empty', 'visitor', 'achievements-error', 'achievements-loading']) {

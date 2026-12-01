@@ -17,6 +17,7 @@ export default {
       requestId: 'Request ID',
       allMethods: 'All methods',
       allStatuses: 'All statuses',
+      allSources: 'All sources',
       success: 'Success 2xx/3xx',
       clientErrors: 'Client errors 4xx',
       serverErrors: 'Server errors 5xx',

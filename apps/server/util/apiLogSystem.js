@@ -1,5 +1,6 @@
 export const API_LOG_RUNTIME = Object.freeze({
   browser: 'browser',
+  browserExtension: 'browser_extension',
   pwa: 'pwa-standalone',
   androidApp: 'android-app',
   unknown: 'unknown',
@@ -33,6 +34,7 @@ function canonicalizeOsName(value) {
 export function normalizeApiLogRuntime(value) {
   const runtime = headerText(value).toLowerCase();
   if (runtime === 'browser' || runtime === 'web') return API_LOG_RUNTIME.browser;
+  if (runtime === API_LOG_RUNTIME.browserExtension) return API_LOG_RUNTIME.browserExtension;
   if (['pwa', 'pwa-standalone', 'standalone', 'web-app'].includes(runtime)) return API_LOG_RUNTIME.pwa;
   if (['android', 'android-app', 'apk'].includes(runtime)) return API_LOG_RUNTIME.androidApp;
   return API_LOG_RUNTIME.unknown;
