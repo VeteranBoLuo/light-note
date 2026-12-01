@@ -9,10 +9,18 @@ function setup({ follow = true, scrollHeight = 800 } = {}) {
   const content = host.querySelector('article')!;
   const composer = host.querySelector('footer')!;
   const nav = host.querySelector('nav')!;
-  Object.defineProperties(list, { clientHeight: { value: 600 }, scrollHeight: { value: scrollHeight } });
+  Object.defineProperties(list, {
+    clientHeight: {
+      get() {
+        const inset = Number(host.style.height.match(/- ([\d.]+)px/)?.[1] ?? 0);
+        return 600 - inset + 56 - parseFloat(nav.style.flexBasis || '56');
+      },
+    },
+    scrollHeight: { get: () => Math.max(list.clientHeight, scrollHeight) },
+  });
   list.style.paddingBottom = '0px';
   (content.firstElementChild as HTMLElement).style.marginBottom = '0px';
-  list.getBoundingClientRect = () => DOMRect.fromRect({ height: 600 });
+  list.getBoundingClientRect = () => DOMRect.fromRect({ height: list.clientHeight });
   content.firstElementChild!.getBoundingClientRect = () => DOMRect.fromRect({ height: scrollHeight });
   const events = new EventTarget();
   const post = vi.fn();
@@ -32,6 +40,19 @@ function setup({ follow = true, scrollHeight = 800 } = {}) {
   return { host, list, content, composer, nav, post, position, setState, dispose };
 }
 
+function captureAnimations(s: ReturnType<typeof setup>) {
+  const effects: Array<{ currentTime: number; onfinish: (() => void) | null; cancel: () => void }> = [];
+  const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => {
+    const effect = { currentTime: 0, onfinish: null, cancel: vi.fn() };
+    effects.push(effect);
+    return effect;
+  });
+  for (const layer of [s.composer, s.nav, s.content, s.list.parentElement!]) {
+    Object.defineProperty(layer, 'animate', { value: animate });
+  }
+  return { effects, animate };
+}
+
 afterEach(() => {
   delete window.LightNoteAndroid;
   document.body.replaceChildren();
@@ -41,26 +62,49 @@ afterEach(() => {
 describe('Android 聊天键盘', () => {
   it('普通弹收在同一时间轴播放，新一轮收起不受上一次动画结束回调影响', () => {
     const s = setup();
-    const animations: Array<{ startTime: number | null; onfinish?: () => void; cancel: () => void }> = [];
-    const animate = vi.fn(() => {
-      const effect = { startTime: null, cancel: vi.fn() };
-      animations.push(effect);
-      return effect;
-    });
-    const stream = s.list.parentElement!;
-    for (const layer of [s.composer, s.nav, s.content, stream]) Object.defineProperty(layer, 'animate', { value: animate });
+    const { effects, animate } = captureAnimations(s);
     try {
       const at = Date.now();
+      s.position('prepare', 0);
       s.position('start', 280, { at, duration: 250, heights: [0, 100, 280] });
-      expect(animations).toHaveLength(4);
-      expect(new Set(animations.map((effect) => effect.startTime)).size).toBe(1);
+      expect(effects).toHaveLength(4);
       expect(animate.mock.calls[0]).toEqual(animate.mock.calls[2]);
+      effects[0].currentTime = Number(animate.mock.calls[0][1].duration) / 2;
+      const interruptedFinish = effects[0].onfinish;
+      s.position('prepare', 120);
       s.position('start', 0, { at, duration: 180, heights: [120, 30, 0] });
-      animations[0].onfinish?.();
+      expect(animate.mock.calls[4][0][0]).toEqual(animate.mock.calls[0][0][1]);
+      interruptedFinish?.();
       expect(s.host.style.height).toBe('100%');
       expect(s.setState).toHaveBeenLastCalledWith(true, true, true);
       s.position('rest', 0);
+      expect(s.post).not.toHaveBeenCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
+      effects[4].onfinish?.();
       expect(s.setState).toHaveBeenLastCalledWith(false, false, false);
+    } finally { s.dispose(); }
+  });
+
+  it('收起通知迟到并紧跟终点时，准备画面保持原位，输入框和消息从可见位置逐步下移', () => {
+    const s = setup();
+    const { effects, animate } = captureAnimations(s);
+    try {
+      s.position('rest', 280);
+      s.position('prepare', 280);
+      const start = s.composer.style.transform;
+      expect(start).toBe('translate3d(0, -224px, 0)');
+      s.position('start', 0, { at: Date.now() - 120, duration: 285, heights: [280, 60, 0] });
+      s.position('rest', 0);
+      const [frames, options] = animate.mock.calls[0];
+      expect(frames[0].transform).toBe(start);
+      const firstStep = 224 + parseFloat(String(frames[1].transform).split(',')[1]);
+      expect(firstStep).toBeGreaterThan(0);
+      expect(firstStep).toBeLessThan(224 * 0.1);
+      expect(frames.at(-1)?.transform).toBe('translate3d(0, 0px, 0)');
+      expect(animate.mock.calls[2][0]).toEqual(frames);
+      expect(options.duration).toBeGreaterThan(165);
+      expect(effects[0].cancel).not.toHaveBeenCalled();
+      effects[0].onfinish?.();
+      expect(s.host.style.height).toBe('');
     } finally { s.dispose(); }
   });
 

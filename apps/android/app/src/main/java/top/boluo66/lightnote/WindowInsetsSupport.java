@@ -111,6 +111,8 @@ final class WindowInsetsSupport {
                 rawImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
                 currentBottom = keyboardOverlap(insets);
                 if (chat != null) sendPosition(currentBottom, false);
+            } else {
+                startChatCurve(insets);
             }
         }
 
@@ -126,43 +128,43 @@ final class WindowInsetsSupport {
 
         @Override
         public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
-            // 应用初次收到的 Insets 已是终点。先保留当前布局，随后由系统动画逐帧调整可视高度。
             if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) == 0) return;
             running = animation;
             startRawBottom = rawImeBottom;
             usingSystemCurve = false;
+            // 网页先保住当前画面并准备图层，等系统给出终点才开始位移。
+            if (chat != null) chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"prepare\",\"bottom\":" + currentBottom + "}");
         }
 
         @NonNull
         @Override
         public WindowInsetsAnimationCompat.BoundsCompat onStart(@NonNull WindowInsetsAnimationCompat animation,
             @NonNull WindowInsetsAnimationCompat.BoundsCompat bounds) {
-            if (animation != running || chat == null || targetInsets == null) return bounds;
-            int safeBottom = targetInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
-            int endRawBottom = targetInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-            TimeInterpolator curve = animation.getInterpolator();
+            if (animation == running && targetInsets != null) startChatCurve(targetInsets);
+            return bounds;
+        }
+
+        private void startChatCurve(WindowInsetsCompat insets) {
+            if (chat == null || running == null || usingSystemCurve) return;
+            int endRawBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            TimeInterpolator curve = running.getInterpolator();
+            if (startRawBottom == endRawBottom || curve == null || running.getDurationMillis() <= 0) return;
             float scale = Settings.Global.getFloat(root.getContext().getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-            long duration = Math.round(animation.getDurationMillis() * scale);
-            if (curve != null && duration > 0 && startRawBottom != endRawBottom) {
-                // IME 先经过导航栏，再遮挡 WebView。应在插值后扣除安全区，否则收起末段会拖尾。
-                int[] heights = new int[21];
-                for (int i = 0; i < heights.length; i++) {
-                    float fraction = curve.getInterpolation((float) i / (heights.length - 1));
-                    int rawBottom = startRawBottom + Math.round((endRawBottom - startRawBottom) * fraction);
-                    heights[i] = Math.max(0, rawBottom - safeBottom);
-                }
-                usingSystemCurve = true;
-                JavaScriptReplyProxy client = chat;
-                // onStart 发生在起始画面绘制之前。以系统动画帧的播放位置对时，避免输入区抢跑。
-                root.postOnAnimation(() -> {
-                    if (chat != client || running != animation || !usingSystemCurve) return;
-                    long at = System.currentTimeMillis() - Math.round(duration * animation.getFraction());
-                    client.postMessage("{\"type\":\"chat.ime\",\"phase\":\"start\",\"bottom\":" + heights[heights.length - 1]
-                        + ",\"duration\":" + duration + ",\"at\":" + at + ",\"heights\":" + Arrays.toString(heights) + "}");
-                });
+            long duration = Math.round(running.getDurationMillis() * scale);
+            if (duration <= 0) return;
+            int safeBottom = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
+            // 系统在布局回调中就给出了终点。提前交给网页合成器，省去额外一次原生绘制等待。
+            int[] heights = new int[21];
+            for (int i = 0; i < heights.length; i++) {
+                float fraction = curve.getInterpolation((float) i / (heights.length - 1));
+                int rawBottom = startRawBottom + Math.round((endRawBottom - startRawBottom) * fraction);
+                heights[i] = Math.max(0, rawBottom - safeBottom);
             }
-            return bounds;
+            usingSystemCurve = true;
+            long at = System.currentTimeMillis() - Math.round(duration * running.getFraction());
+            chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"start\",\"bottom\":" + heights[heights.length - 1]
+                + ",\"duration\":" + duration + ",\"at\":" + at + ",\"heights\":" + Arrays.toString(heights) + "}");
         }
 
         @NonNull

@@ -19,11 +19,17 @@ interface ChatKeyboardShell {
 
 interface ImePosition {
   type: 'chat.ime';
-  phase: 'start' | 'move' | 'rest';
+  phase: 'prepare' | 'start' | 'move' | 'rest';
   bottom: number;
   duration: number;
   at: number;
   heights: number[];
+}
+
+interface KeyboardPlayback {
+  heights: number[];
+  duration: number;
+  confirmedInset?: number;
 }
 
 /** 原生保持 WebView 表面大小稳定，消息滚动区只在键盘停稳时结算布局。 */
@@ -40,6 +46,8 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   let active = false;
   let moving = false;
   let restingInset = 0;
+  let paintedInset = 0;
+  let playback: KeyboardPlayback | undefined;
   let navHeight = 0;
   let blank = 0;
   let historyOffset = 0;
@@ -51,8 +59,18 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   const effects: Animation[] = [];
   const editableSelector = 'textarea, input, [contenteditable="true"]';
 
+  function warmLayers(enabled: boolean) {
+    // 输入框获焦时即可准备合成层，收起完成、切走页面或宿主未响应时一起释放。
+    composer.style.willChange = layers.content.style.willChange = enabled ? 'transform' : '';
+    layers.stream.style.willChange = enabled ? 'clip-path' : '';
+  }
+
   function clearMotion() {
-    for (const effect of effects.splice(0)) effect.cancel();
+    playback = undefined;
+    for (const effect of effects.splice(0)) {
+      effect.onfinish = null;
+      effect.cancel();
+    }
     composer.style.removeProperty('transform');
     nav.style.removeProperty('transform');
     layers.content.style.removeProperty('transform');
@@ -73,53 +91,102 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
 
   function settle(inset: number) {
     if (active && !moving && restingInset === inset) return;
+    const restoreTop = moving && !followsLatest && historyOffset > 0
+      ? list.scrollTop + messageDistance(inset)
+      : undefined;
     clearMotion();
     active = true;
     moving = false;
-    restingInset = inset;
+    paintedInset = restingInset = inset;
     navHeight = host.navHeight();
     layout(inset);
+    if (restoreTop !== undefined) list.scrollTop = restoreTop;
     targets.reconcile();
     host.setState(true, inset > 0, false);
   }
 
   function prepare() {
-    clearMotion();
-    const previousTop = list.scrollTop;
+    if (moving) return;
     followsLatest = targets.shouldFollowLatest();
     navHeight = host.navHeight();
-    // 用完整视口绘制整个行程。提前裁小 WebView 会截断上行的输入框，并在下行时露出空白。
-    layout(0);
-    targets.reconcile();
-    historyOffset = Math.max(0, previousTop - list.scrollTop);
+    // 先只读当前布局，推算放大后的滚动范围。切到完整画布后仅写位置，避免在首帧强制重新排版。
+    const growth = lift(restingInset);
+    const height = list.clientHeight;
+    const overflow = Math.max(0, list.scrollHeight - height);
+    const fullScrollLimit = Math.max(0, overflow - growth);
+    const top = list.scrollTop;
+    historyOffset = Math.max(0, top - fullScrollLimit);
     const last = layers.content.lastElementChild;
-    blank = list.clientHeight;
-    if (list.scrollHeight > list.clientHeight) blank = 0;
+    if (overflow > 0) blank = Math.max(0, growth - overflow);
     else if (last) {
       const bottomSpace = (parseFloat(getComputedStyle(list).paddingBottom) || 0)
         + (parseFloat(getComputedStyle(last).marginBottom) || 0);
-      blank = Math.max(0, list.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - bottomSpace);
-    }
+      blank = growth + Math.max(0, list.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - bottomSpace);
+    } else blank = height + growth;
+    layout(0);
+    if (followsLatest && top < fullScrollLimit - 1) list.scrollTop = fullScrollLimit;
+    paint(restingInset);
     active = true;
     moving = true;
     host.setState(true, true, true);
   }
 
+  function messageDistance(inset: number) {
+    const distance = lift(inset);
+    return followsLatest ? Math.max(0, distance - blank)
+      : historyOffset * Math.min(1, distance / (lift(restingInset) || 1));
+  }
+
   function transform(inset: number, messages: boolean) {
-    let distance = lift(inset);
-    if (messages) {
-      distance = followsLatest ? Math.max(0, distance - blank)
-        : historyOffset * Math.min(1, distance / (lift(restingInset) || 1));
-    }
-    return `translate3d(0, ${-distance}px, 0)`;
+    return `translate3d(0, ${-(messages ? messageDistance(inset) : lift(inset))}px, 0)`;
+  }
+
+  function paint(inset: number) {
+    paintedInset = inset;
+    composer.style.transform = nav.style.transform = transform(inset, false);
+    layers.content.style.transform = transform(inset, true);
+    layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
+  }
+
+  function visibleInset() {
+    if (!playback) return paintedInset;
+    const { heights, duration } = playback;
+    const fraction = Math.min(1, Math.max(0, Number(effects[0]?.currentTime ?? 0) / duration));
+    const index = fraction * (heights.length - 1);
+    const lo = Math.floor(index);
+    return heights[lo] + (heights[Math.ceil(index)] - heights[lo]) * (index - lo);
+  }
+
+  function confirmRest(inset: number) {
+    settle(inset);
+    if (sawKeyboard && inset === 0) release();
   }
 
   function play(position: ImePosition, ratio: number) {
     prepare();
+    const from = visibleInset();
     const to = position.bottom / ratio;
-    const frames = position.heights.map((height) => height / ratio);
-    const options: KeyframeAnimationOptions = { duration: position.duration, fill: 'both' };
-    const start = performance.now() - Math.max(0, Date.now() - position.at);
+    const first = position.heights[0];
+    const travel = position.heights[position.heights.length - 1] - first;
+    if (!travel) return;
+    if (Math.abs(from - to) < 0.5) {
+      settle(to);
+      return;
+    }
+    clearMotion();
+    paint(from);
+    // 按时到达时沿用系统曲线。错过四分之一以上的时长时，从可见位置缓入、缓出，避免挤掉首尾帧。
+    const elapsed = Math.max(0, Date.now() - position.at);
+    const remaining = position.duration - elapsed;
+    const duration = Math.max(position.duration * 0.75, remaining);
+    const fractions = remaining < duration
+      ? Array.from({ length: 21 }, (_, index) => {
+        const t = index / 20;
+        return t * t * (3 - 2 * t);
+      })
+      : position.heights.map(height => (height - first) / travel);
+    const frames = fractions.map(fraction => from + (to - from) * fraction);
+    const options: KeyframeAnimationOptions = { duration, fill: 'both' };
     const translations = frames.map((inset) => ({ transform: transform(inset, false) }));
     effects.push(
       composer.animate(translations, options),
@@ -127,9 +194,14 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       layers.content.animate(frames.map((inset) => ({ transform: transform(inset, true) })), options),
       layers.stream.animate(frames.map((inset) => ({ clipPath: `inset(0 0 ${lift(inset)}px)` })), options),
     );
-    for (const effect of effects) effect.startTime = start;
-    const animation = effects[0];
-    animation.onfinish = () => { if (effects[0] === animation) settle(to); };
+    // 同一文档、同一批待播放的动画由浏览器在可呈现的那一帧一起启动。
+    const run: KeyboardPlayback = { heights: frames, duration };
+    playback = run;
+    effects[0].onfinish = () => {
+      if (playback !== run) return;
+      if (run.confirmedInset !== undefined) confirmRest(run.confirmedInset);
+      else settle(to);
+    };
   }
 
   function onPosition(event: MessageEvent<string>) {
@@ -143,19 +215,22 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       sawKeyboard = true;
       window.clearTimeout(watchdog);
     }
-    if (position.phase === 'rest') {
-      settle(inset);
-      if (sawKeyboard && inset === 0) release();
+    if (position.phase === 'prepare') {
+      prepare();
+    } else if (position.phase === 'rest') {
+      if (playback && Math.abs(playback.heights[playback.heights.length - 1] - inset) < 0.5) {
+        // 原生终点可能和迟到的开始通知一同送达。保留最后一段可见运动，再提交权威高度。
+        playback.confirmedInset = inset;
+      } else confirmRest(inset);
     } else if (position.phase === 'start') {
       if (Array.isArray(position.heights) && position.heights.length >= 2 && position.heights.every(Number.isFinite)
         && Number.isFinite(position.at) && Number.isFinite(position.duration) && position.duration > 0) {
         play(position, ratio);
       }
     } else if (position.phase === 'move') {
-      if (!moving || effects.length) prepare();
-      composer.style.transform = nav.style.transform = transform(inset, false);
-      layers.content.style.transform = transform(inset, true);
-      layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
+      prepare();
+      if (playback) clearMotion();
+      paint(inset);
     }
   }
 
@@ -166,13 +241,14 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     window.clearTimeout(watchdog);
     postAndroidMessage({ type: 'chat.ime.unsubscribe' });
     clearMotion();
+    warmLayers(false);
     shell.style.removeProperty('height');
     nav.style.removeProperty('flex-basis');
     nav.style.removeProperty('opacity');
     if (active) host.setState(false, false, false);
     active = false;
     moving = false;
-    restingInset = 0;
+    paintedInset = restingInset = 0;
   }
 
   function onInputTarget(event: Event) {
@@ -186,7 +262,10 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     startingHeight = window.visualViewport?.height ?? window.innerHeight;
     subscribed = postAndroidMessage({ type: 'chat.ime.subscribe' });
     // 外接键盘或完全不报告 IME 的宿主沿用窗口缩放。收到有效位置后，快速反向不会触发超时回退。
-    if (subscribed) watchdog = window.setTimeout(release, 500);
+    if (subscribed) {
+      warmLayers(true);
+      watchdog = window.setTimeout(release, 500);
+    }
   }
 
   function onViewportResize() {
