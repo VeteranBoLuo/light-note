@@ -15,15 +15,14 @@
       >
         {{ t('community.feed.manage') }}
       </BButton>
-      <BButton
+      <CommunityProfileActionButton
         v-else-if="user.id && user.role !== 'visitor'"
+        action="follow"
         class="community-profile-actions__follow"
-        :type="profile.following ? undefined : 'primary'"
+        :following="profile.following"
         :loading="busy"
         @click="follow"
-      >
-        {{ t('community.feed.' + (profile.following ? 'unfollow' : 'follow')) }}
-      </BButton>
+      />
       <BButton
         type="text"
         class="community-profile-actions__home"
@@ -50,6 +49,7 @@
   import icon from '@/config/icon';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import CommunityProfileActionButton from './CommunityProfileActionButton.vue';
   const props = defineProps<{
     userPublicId: string;
     preparedProfile?: CommunityProfileActionsState | null;
@@ -133,21 +133,14 @@
     gap: var(--ui-space-4, 4px);
   }
 
-  .community-profile-actions__follow {
-    min-width: var(--ui-layout-108, 108px);
-  }
-
   .community-profile-actions--card {
     min-width: 0;
     flex: 0 1 auto;
     gap: var(--ui-space-16, 16px);
   }
 
-  .community-profile-actions--card .community-profile-actions__follow {
-    min-width: var(--ui-layout-108, 108px);
-  }
-
-  .community-profile-actions--card .b_btn {
+  .community-profile-actions--card .community-profile-actions__home,
+  .community-profile-actions--card .community-profile-actions__manage {
     font-size: var(--ui-font-13, 13px);
   }
 

@@ -131,6 +131,7 @@
     box-sizing: border-box;
   }
   .is-disabled .community-layout-content {
+    width: 100%;
     max-width: var(--ui-layout-1080, 1080px);
     margin: 0 auto;
   }

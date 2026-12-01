@@ -41,7 +41,8 @@ describe('CommunityProfileActions', () => {
     expect(mocks.get).not.toHaveBeenCalled();
     Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === '关注')!.click();
     await vi.waitFor(() => expect(prepared.following).toBe(true));
-    expect(host.textContent).toContain('取消关注');
+    const followed = host.querySelector('button[aria-label="取消关注"]');
+    expect(followed?.textContent).toContain('已关注');
   });
 
   it('加载期间保留操作区，失败后可以重试', async () => {

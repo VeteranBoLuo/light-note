@@ -119,11 +119,7 @@
   @media (hover: hover) and (pointer: fine) {
     .chat-message-link--entry:hover {
       background: var(--surface-card-hover-bg);
-
-      .chat-message-link__title {
-        text-decoration: underline;
-        text-underline-offset: 0.15em;
-      }
+      text-decoration: none;
     }
   }
 </style>

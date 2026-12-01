@@ -39,9 +39,9 @@ describe('Inbox todo preview integration', () => {
     );
   });
 
-  it('搜索 todoId 深链先清理查询参数，再打开详情而不是编辑器', () => {
+  it('搜索待办深链先清理临时查询参数并保留锚点，再打开详情', () => {
     expect(inboxSource).toMatch(
-      /async function openRequestedTodo[\s\S]*?delete query\.todoId;[\s\S]*?delete query\.focusRef;[\s\S]*?await router\.replace\(\{ query \}\);[\s\S]*?openTodoPreview\(requestedTodo, requestedFocusRef\)/,
+      /async function openRequestedTodo[\s\S]*?delete query\.todoId;[\s\S]*?delete query\.focusRef;[\s\S]*?await router\.replace\(\{ query, hash: route\.hash \}\);[\s\S]*?openTodoPreview\(requestedTodo, requestedFocusRef\)/,
     );
     expect(inboxSource).not.toMatch(/openRequestedTodo[\s\S]{0,800}openTodoEditor\(requestedTodo\)/);
   });

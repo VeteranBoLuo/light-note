@@ -15,6 +15,16 @@ export interface PublicUserCard extends CommunityChatAuthorProfile, CommunityPro
   allAchievements: CommunityChatPublicAchievement[];
   previewPosts: ProfilePostPreview[];
 }
+
+export interface PublicCommunityProfile extends CommunityChatAuthorProfile, CommunityProfileActionsState {
+  userPublicId: string;
+  followerCount: number;
+  followingCount: number;
+  allAchievements: CommunityChatPublicAchievement[];
+  featuredPostItems: FeedPost[];
+  muted: boolean;
+  posts: FeedPage<FeedPost>;
+}
 export interface FeedResource {
   publicId: string;
   kind: 'note' | 'bookmark';

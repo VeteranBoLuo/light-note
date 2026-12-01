@@ -188,6 +188,38 @@ describe('ChatUserProfileContent', () => {
     expect(host.textContent).toContain(zhCN.communityChat.profile.viewAllAchievements.replace('{count}', '4'));
   });
 
+  it('公开主页展示双榜，并在同一弹窗内浏览全部成就和详情', async () => {
+    const host = mountProfile({
+      publicLayout: true,
+      chatActions: false,
+      communityActions: false,
+      profile: profile({
+        leaderboardHonors: [
+          { board: 'week', rank: 2, range: { start: '2026-11-23', end: '2026-11-30' } },
+          { board: 'month', rank: 10, range: { start: '2026-11-01', end: '2026-12-01' } },
+        ],
+      }),
+      allAchievements: [{ key: 'level_1', group: 'level' }, { key: 'streak_1', group: 'checkin' }],
+    });
+
+    expect(host.textContent).toContain('上周第 2 名');
+    expect(host.textContent).toContain('11 月 23–29 日');
+    expect(host.textContent).toContain('上月第 10 名');
+    expect(host.textContent).toContain('2026 年 11 月');
+    findButton(host, '全部 2 项')?.click();
+    await nextTick();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(zhCN.growth.achName.streak_1);
+    findButton(dialog, zhCN.growth.achName.streak_1)?.click();
+    await nextTick();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(dialog.textContent).toContain(zhCN.communityChat.profile.achievementDetailTitle);
+    findButton(dialog, zhCN.communityChat.profile.backToAchievements)?.click();
+    await nextTick();
+    expect(dialog.textContent).toContain(zhCN.communityChat.profile.allAchievements);
+    expect(host.textContent).toContain('上月第 10 名');
+  });
+
   it('自己的公开名片直接展示，不增加重复预览入口', () => {
     const host = mountProfile({ profile: profile(), isOwn: true, authenticated: true });
     expect(host.textContent).toContain('薄荷');

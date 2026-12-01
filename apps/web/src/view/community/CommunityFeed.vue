@@ -1,10 +1,14 @@
 <template>
   <PublicResourceModeration v-if="isPublicModeration" :section-options="managementOptions" @section="changeModerationSection"/>
   <main v-else ref="surface" v-auto-scrollbar class="community-feed community-surface" @scroll.passive="rememberScroll">
-    <MobileTopBar v-if="isMobile && route.name === 'communityOwnProfile'" />
-    <CommunityLayout class="feed-container" :class="{ 'is-post-detail': mode === 'detail' }">
+    <MobileTopBar v-if="mobileProfile" />
+    <CommunityLayout
+      class="feed-container"
+      :class="{ 'is-post-detail': mode === 'detail', 'is-mobile-public-profile': mobileProfile }"
+      :disabled="mobileProfile"
+    >
       <template #navigation><CommunityNavigation active="feed" /></template>
-      <div class="feed-main-column" :class="{ 'is-management': mode === 'manage' }">
+      <div class="feed-main-column" :class="{ 'is-management': mode === 'manage', 'is-public-profile': mode === 'profile' }">
         <p v-if="!caps.feedEnabled && !loading && !error">{{ t('community.feed.closed') }}</p>
         <p v-if="preview || (caps.feedEnabled && !caps.writesEnabled)" class="feed-readonly" role="status">{{
           t(preview ? 'community.feed.previewReadonly' : 'community.feed.readonly')
@@ -379,7 +383,7 @@
           </BLoading>
         </template>
         <template v-if="mode === 'profile'">
-          <h1>{{ t('community.feed.profile') }}</h1
+          <h1 v-if="!mobileProfile">{{ t('community.feed.profile') }}</h1
           ><BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')"
             ><template v-if="profile"
               ><div class="public-profile-card"
@@ -390,15 +394,17 @@
                   :all-achievements="profile.allAchievements"
                   :authenticated="authenticated"
                   :is-own="false"
+                  public-layout
                   @navigate="go"
                 >
                   <template #identityDescription>
-                    <p class="profile-inline-bio">{{ profile.bio || t('communityChat.profile.bioEmpty') }}</p>
-                    <small v-if="profile.communityTenureLabel" class="profile-inline-tenure">{{
-                      profile.communityTenureLabel
-                    }}</small>
+                    <p v-if="profile.bio" class="profile-inline-bio">{{ profile.bio }}</p>
                     <div class="profile-statistics"
-                      ><template v-for="kind in ['following', 'followers']" :key="kind">
+                      ><span v-if="profile.communityTenureLabel">
+                        <SvgIcon :src="icon.growth.tenure" size="14" aria-hidden="true" />
+                        {{ profile.communityTenureLabel }}
+                      </span>
+                      <template v-for="kind in ['following', 'followers']" :key="kind">
                         <BButton
                           v-if="kind === 'followers' ? profile.followerCount : profile.followingCount"
                           @click="
@@ -413,31 +419,37 @@
                       </template></div
                     >
                   </template>
-                  <template #identityActions
-                    ><div class="profile-summary-actions">
-                      <BButton
-                        v-if="profile.isOwn && !preview && (profile.backgroundShopEnabled || profile.backgroundId)"
-                        type="text"
-                        class="profile-summary-action"
+                  <template #identityActions>
+                    <div v-if="!preview && (profile.isOwn || authenticated)" class="profile-summary-actions">
+                      <CommunityProfileActionButton
+                        v-if="canChangeProfileBackground && !mobileProfile"
+                        action="background"
                         @click="appearanceOpen = true"
-                        ><SvgIcon :src="icon.toolbox.image" size="15" aria-hidden="true" />
-                        <span>{{ t('profileBackgrounds.change') }}</span></BButton
-                      >
-                      <BButton
-                        v-if="profile.isOwn && !preview"
-                        type="text"
-                        class="profile-summary-action"
+                      />
+                      <CommunityProfileActionButton
+                        v-if="profile.isOwn"
+                        action="edit"
                         @click="accountEditorOpen = true"
-                        ><SvgIcon :src="icon.communityChat.profileEdit" size="15" aria-hidden="true" />
-                        <span>{{ t('community.feed.editProfile') }}</span></BButton
+                      />
+                      <BActionMenu
+                        v-if="canChangeProfileBackground && mobileProfile"
+                        placement="bottom-right"
+                        :items="[{ key: 'background', label: t('profileBackgrounds.change'), icon: icon.toolbox.image }]"
+                        @select="appearanceOpen = true"
                       >
-                      <div class="feed-actions profile-relationship-actions" v-if="authenticated && !profile.isOwn"
-                        ><BButton
-                          type="primary"
+                        <BButton type="text" size="small" :aria-label="t('community.feed.contentMore')" class="profile-more">
+                          <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
+                        </BButton>
+                      </BActionMenu>
+                      <template v-if="authenticated && !profile.isOwn">
+                        <CommunityProfileActionButton
+                          action="follow"
+                          class="profile-follow"
+                          :following="profile.following"
                           :disabled="busy || !canWrite"
                           @click="relationship('follow', !profile.following)"
-                          >{{ t('community.feed.' + (profile.following ? 'unfollow' : 'follow')) }}</BButton
-                        ><BActionMenu
+                        />
+                        <BActionMenu
                           :disabled="busy"
                           placement="bottom-right"
                           :items="[
@@ -445,16 +457,17 @@
                             { key: 'block', label: t('community.feed.block'), danger: true },
                           ]"
                           @select="(key) => (key === 'mute' ? relationship('mute', !profile.muted) : block())"
-                          ><BButton :disabled="busy" :aria-label="t('community.feed.contentMore')" class="profile-more"
-                            >···</BButton
-                          >
-                        </BActionMenu></div
-                      >
-                    </div></template
-                  >
+                        >
+                          <BButton type="text" size="small" :disabled="busy" :aria-label="t('community.feed.contentMore')" class="profile-more">
+                            <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
+                          </BButton>
+                        </BActionMenu>
+                      </template>
+                    </div>
+                  </template>
                   <template v-if="profile.isOwn && !preview" #achievementActions>
-                    <BButton type="text" class="profile-section-edit" @click="profileEditSection = 'achievements'">{{
-                      t('community.feed.editAchievements')
+                    <BButton type="text" size="small" @click="profileEditSection = 'achievements'">{{
+                      t('community.feed.editAchievementsShort')
                     }}</BButton>
                   </template>
                 </ChatUserProfileContent></div
@@ -491,8 +504,11 @@
                 <h2>{{ t('community.feed.profilePostsEmpty') }}</h2>
                 <p>{{ t('community.feed.profilePostsEmptyHint') }}</p>
               </section>
+              <header v-if="profileRegularPosts.length || cursor" class="profile-section-heading profile-regular-posts-heading">
+                <h2>{{ t('communityChat.profile.posts') }}</h2>
+              </header>
               <BVirtualList
-                v-else
+                v-if="posts.length || cursor"
                 class="profile-post-list"
                 :items="profileRegularPosts"
                 item-key="publicId"
@@ -641,6 +657,7 @@
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
+  import CommunityProfileActionButton from '@/components/community/CommunityProfileActionButton.vue';
   import CommunityContext from '@/components/community/CommunityContext.vue';
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
   import MobileTopBar from '@/components/mobile/MobileTopBar.vue';
@@ -655,7 +672,7 @@
   import { useI18n } from 'vue-i18n';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
   import { useUserStore } from '@/store';
-  import { feedGet, feedOperation, type FeedPost, type FeedPage } from '@/api/communityFeedApi';
+  import { feedGet, feedOperation, type FeedPost, type FeedPage, type PublicCommunityProfile } from '@/api/communityFeedApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -686,6 +703,7 @@
   const isMobile = useMobileLayout();
   const mode = computed(() => String(route.meta.feedMode || 'feed')),
     authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
+  const mobileProfile = computed(() => isMobile.value && mode.value === 'profile');
   const caps = ref({
       feedEnabled: false,
       writesEnabled: false,
@@ -697,7 +715,7 @@
     canWrite = computed(() => authenticated.value && caps.value.writesEnabled);
   const posts = ref<FeedPost[]>([]),
     detail = ref<FeedPost | null>(null),
-    profile = ref<any>(null),
+    profile = ref<PublicCommunityProfile | null>(null),
     managed = ref<any[]>([]),
     cursor = ref<string | null>(null),
     topicRows = ref<any[]>([]),
@@ -859,9 +877,9 @@
   function go(path: string) {
     void router.push(path);
   }
-  useMobileTopBar(['communityOwnProfile'], {
-    title: () => t('community.publicProfile'),
-    onBack: () => returnToPreviousPage(router, '/personCenter'),
+  useMobileTopBar(['communityOwnProfile', 'communityPublicProfile'], {
+    title: () => t('community.feed.profile'),
+    onBack: () => returnToPreviousPage(router, route.name === 'communityOwnProfile' ? '/personCenter' : '/community/feed'),
     showNotification: false,
   });
   function backFromPost() {
@@ -925,6 +943,9 @@
   const { imageSource } = useCommunityPreviewImages(() => [profile.value?.avatar]);
   const displayProfile = computed(() =>
     profile.value ? { ...profile.value, avatar: imageSource(profile.value.avatar) || '' } : null,
+  );
+  const canChangeProfileBackground = computed(
+    () => Boolean(profile.value?.isOwn && !preview.value && (profile.value.backgroundShopEnabled || profile.value.backgroundId)),
   );
   const profileRegularPosts = computed(() => {
     const featured = new Set((profile.value?.featuredPostItems || []).map((post: FeedPost) => post.publicId));
@@ -1043,7 +1064,7 @@
         const result = await feedGet<FeedPost>('posts/' + route.params.id);
         if (current === generation) detail.value = result;
       } else if (mode.value === 'profile') {
-        const result = await feedGet('profiles/' + (route.params.id || own?.userPublicId));
+        const result = await feedGet<PublicCommunityProfile>('profiles/' + (route.params.id || own?.userPublicId));
         if (current !== generation) return;
         profile.value = result;
         posts.value = result.posts.items;
@@ -1248,7 +1269,7 @@
     profileEditSection.value = null;
     if (!id) return;
     try {
-      const updated = await feedGet('profiles/' + id);
+      const updated = await feedGet<PublicCommunityProfile>('profiles/' + id);
       if (current === generation && request === profileRefreshRequest) profile.value = updated;
     } catch {
       if (current === generation && request === profileRefreshRequest) error.value = true;
@@ -1952,133 +1973,100 @@
     font-size: var(--ui-font-13, 13px);
     padding: 0;
   }
-  .public-featured-posts {
-    padding: var(--ui-space-8, 8px) 0 var(--ui-space-24, 24px);
-    margin-bottom: var(--ui-space-8, 8px);
+  .is-public-profile {
+    width: 100%;
+    max-width: var(--ui-layout-900, 900px);
+    margin-inline: auto;
+  }
+  .is-public-profile > h1 {
+    margin-bottom: var(--ui-space-16, 16px);
+    font-size: var(--ui-font-22, 22px);
+  }
+  .is-mobile-public-profile.community-layout {
+    min-height: 0;
+  }
+  .is-mobile-public-profile :deep(.community-layout-content) {
+    padding-top: var(--ui-space-12, 12px);
+    padding-inline: var(--ui-space-14, 14px);
+  }
+  .public-featured-posts,
+  .profile-regular-posts-heading {
+    padding-top: var(--ui-space-8, 8px);
+  }
+  .public-featured-posts + .profile-regular-posts-heading {
+    border-top: 1px solid var(--workspace-divider);
   }
   .profile-featured-hint {
+    margin: 0 0 var(--ui-space-10, 10px);
     color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
   }
-  .public-profile-card :deep(.chat-profile-content__section-heading > small) {
-    margin-left: auto;
-  }
-  .public-profile-card :deep(.chat-profile-content__section-heading) {
-    flex-wrap: wrap;
-  }
-  .public-profile-card {
-    padding-bottom: var(--ui-space-28, 28px);
-    margin-bottom: var(--ui-space-12, 12px);
-  }
-  .public-profile-card :deep(.chat-profile-content__hero) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ui-space-24, 24px);
-    padding: var(--ui-space-24, 24px) 0 var(--ui-space-12, 12px);
-  }
-  .public-profile-card :deep(.chat-profile-content__hero.is-decorated) {
-    padding: var(--ui-space-24, 24px);
-  }
-  .public-profile-card :deep(.is-decorated .profile-summary-action) {
-    color: var(--text-color);
-    text-shadow: 0 1px 4px var(--card-background);
-  }
-  .public-profile-card :deep(.chat-profile-content__identity) {
-    flex: 1 1 var(--ui-layout-320, 320px);
-    align-items: flex-start;
-    background: transparent;
-    border: 0;
-    padding: 0;
-    min-width: 0;
-  }
-  .public-profile-card :deep(.chat-profile-content__empty) {
-    border: 0;
-    background: transparent;
-    padding: var(--ui-space-12, 12px) 0;
-  }
   .profile-inline-bio {
-    margin: var(--ui-space-8, 8px) 0 0;
-    max-width: var(--ui-layout-600, 600px);
+    margin: 0;
     font-size: var(--ui-font-14, 14px);
-    line-height: 1.7;
-    color: var(--desc-color);
-  }
-  .profile-inline-tenure {
-    color: var(--desc-color);
+    line-height: 1.55;
+    color: var(--text-color);
+    white-space: pre-line;
   }
   .profile-summary-actions {
     display: flex;
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    align-items: center;
     justify-content: flex-end;
-    gap: var(--ui-space-4, 4px) var(--ui-space-16, 16px);
-    margin-left: auto;
-    max-width: 100%;
-  }
-  .profile-summary-action.b_btn {
+    align-items: center;
     gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-13, 13px);
   }
-  .profile-relationship-actions {
-    margin: 0;
+  .profile-summary-actions .profile-more.b_btn {
+    min-width: var(--ui-control-36, 36px);
+    min-height: var(--ui-control-36, 36px);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--desc-color);
   }
-  .profile-more.b_btn {
-    font-size: var(--ui-font-20, 20px);
-    letter-spacing: 2px;
-    min-width: var(--ui-layout-40, 40px);
+  .profile-summary-actions .profile-more:focus-visible {
+    color: var(--text-color);
   }
-  .public-profile-card :deep(.chat-profile-content__privacy) {
-    display: none;
-  }
-  .feed-stream-tabs :deep(.tab.is-active),
-  .management-tabs :deep(.tab.is-active) {
-    font-weight: 650;
-  }
-  @media (max-width: 767px) {
-    .public-profile-card :deep(.chat-profile-content__hero) {
-      flex-wrap: wrap;
-      padding: 16px 0;
-      gap: 16px;
-    }
-    .profile-summary-actions {
-      width: 100%;
+  @media (hover: hover) and (pointer: fine) {
+    .profile-summary-actions .profile-more:not(:disabled):hover {
+      color: var(--text-color);
     }
   }
   .profile-statistics {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ui-space-24, 24px);
-    row-gap: 0;
-    margin: 0;
+    gap: 0 var(--ui-space-12, 12px);
     color: var(--desc-color);
   }
   .profile-statistics > span,
   .profile-statistics .b_btn {
     display: flex;
     align-items: center;
-    min-height: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    box-sizing: border-box;
-    line-height: var(--ui-layout-20, 20px);
+    min-height: var(--ui-control-28, 28px);
+    gap: var(--ui-space-4, 4px);
     font-weight: 400;
-    gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-13, 13px);
+    font-size: var(--ui-font-12, 12px);
   }
   .profile-statistics .b_btn {
+    height: auto;
     background: transparent;
     padding: 0;
     color: var(--desc-color);
   }
   .profile-statistics strong {
     color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
+    font-weight: 650;
   }
-  .profile-relationship-actions .b_btn:not(.primary_btn) {
-    background: transparent;
-    color: var(--desc-color);
+  .feed-stream-tabs :deep(.tab.is-active),
+  .management-tabs :deep(.tab.is-active) {
+    font-weight: 650;
+  }
+  @media (max-width: 767px) {
+    .is-mobile-public-profile .profile-summary-actions {
+      gap: var(--ui-space-4, 4px);
+    }
+    .is-mobile-public-profile .profile-summary-actions .profile-more.b_btn {
+      min-width: var(--ui-control-44, 44px);
+      min-height: var(--ui-control-44, 44px);
+    }
   }
 
   .feed-loading-region.loader-container {

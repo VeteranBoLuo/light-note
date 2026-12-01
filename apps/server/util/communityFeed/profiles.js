@@ -200,6 +200,7 @@ export async function clearBlockedRelations(c, a, b) {
 export async function publicProfile({ user, id, input = {}, env = process.env, db = pool }) {
   await access(db, user, { env });
   const card = input.view === 'card';
+  const summary = input.summary === 'true';
   const byCommunityId = card && typeof id === 'string' && /^ln_[2-9A-HJ-NP-Z]{6,8}$/.test(id);
   const row = await publicProfileRow(db, id, user?.id || '', false, byCommunityId);
   const target = row.public_id;
@@ -222,7 +223,7 @@ export async function publicProfile({ user, id, input = {}, env = process.env, d
     author: await loadCommunityProfileAuthor({ userId: row.id, db }),
     avatarPath: `/api/community/profiles/${target}/avatar`,
     locale: input.locale === 'en-US' ? 'en-US' : 'zh-CN',
-    forCard: card,
+    includeLeaderboardHonors: card || !summary,
     env,
   });
   const followed = user?.id
@@ -247,7 +248,6 @@ export async function publicProfile({ user, id, input = {}, env = process.env, d
         row.id,
       ])
     : null;
-  const summary = input.summary === 'true';
   const page = summary ? { items: [], nextCursor: null } : await listPosts({ user, input: { author: target }, env, db });
   return {
     ...profile,

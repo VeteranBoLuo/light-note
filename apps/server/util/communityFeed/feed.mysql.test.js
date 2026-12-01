@@ -830,29 +830,35 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await expect(posts()).rejects.toMatchObject({ status: 404 });
   });
 
-  it('only exposes frozen leaderboard honors on visible cards', async () => {
+  it('shares frozen leaderboard honors between visible cards and public profiles', async () => {
     const member = await identity(db, A.id);
     const cardEnv = { ...env, POINTS_LEADERBOARD_OPEN_WEEK: '2020-01-06' };
     const card = () => publicProfile({ user: B, id: member.communityId, input: { view: 'card' }, db, env: cardEnv });
+    const home = (input = {}) => publicProfile({ user: B, id: member.userPublicId, input, db, env: cardEnv });
     expect((await card()).leaderboardHonors).toEqual([]);
+    expect((await home()).leaderboardHonors).toEqual([]);
 
     const migration = await fs.readFile(new URL('../../migrations/20261116_points_leaderboard.sql', import.meta.url), 'utf8');
     for (const statement of localSqlStatements(migration)) await db.query(statement);
     await db.query('CREATE TABLE IF NOT EXISTS security_account_bans (user_id VARCHAR(255) CHARACTER SET utf8 PRIMARY KEY, is_active TINYINT NOT NULL)');
-    const range = leaderboardRange('week', new Date(), true);
+    const now = new Date();
+    const week = leaderboardRange('week', now, true);
+    const month = leaderboardRange('month', now, true);
     await db.query(
-      "INSERT INTO leaderboard_periods (board, period_key, period_end, mode, state) VALUES ('week', ?, ?, 'observation', 'complete')",
-      [range.start, range.end],
+      "INSERT INTO leaderboard_periods (board, period_key, period_end, mode, state) VALUES ('week', ?, ?, 'observation', 'complete'), ('month', ?, ?, 'observation', 'frozen')",
+      [week.start, week.end, month.start, month.end],
     );
     await db.query(
-      "INSERT INTO leaderboard_results (board, period_key, user_id, position, score, active_days) VALUES ('week', ?, ?, 3, 12, 1)",
-      [range.start, A.id],
+      "INSERT INTO leaderboard_results (board, period_key, user_id, position, score, active_days) VALUES ('week', ?, ?, 3, 12, 1), ('month', ?, ?, 10, 12, 1)",
+      [week.start, A.id, month.start, A.id],
     );
-    expect((await card()).leaderboardHonors).toEqual([{ board: 'week', rank: 3, range }]);
-    const home = await publicProfile({ user: B, id: member.userPublicId, db, env: cardEnv });
-    expect(home).not.toHaveProperty('leaderboardHonors');
+    const honors = [{ board: 'week', rank: 3, range: week }, { board: 'month', rank: 10, range: month }];
+    expect((await card()).leaderboardHonors).toEqual(honors);
+    expect((await home()).leaderboardHonors).toEqual(honors);
+    expect(await home({ summary: 'true' })).not.toHaveProperty('leaderboardHonors');
     await db.query('INSERT INTO community_chat_blocks (id,user_id,blocked_user_id) VALUES (?,?,?)', [randomUUID(), A.id, B.id]);
     await expect(card()).rejects.toMatchObject({ code: 'COMMUNITY_CONTENT_UNAVAILABLE' });
+    await expect(home()).rejects.toMatchObject({ code: 'COMMUNITY_CONTENT_UNAVAILABLE' });
   });
   it('pending drafts stay private and revision approval publishes only the exact version', async () => {
     const p = await run(submitPost, A, postInput());

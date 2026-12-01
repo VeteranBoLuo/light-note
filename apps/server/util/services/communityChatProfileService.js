@@ -246,11 +246,11 @@ function publicFrame(frameId) {
   return frame ? { frameId: frame.id, frameRarity: frame.rarity || null } : { frameId: null, frameRarity: null };
 }
 
-export async function buildProfilePayload({ db, author, avatarPath, locale, forCard = false, env = process.env }) {
+export async function buildProfilePayload({ db, author, avatarPath, locale, includeLeaderboardHonors = false, env = process.env }) {
   const growth = publicGrowthProfile(author);
   const [unlocked, leaderboardHonors] = await Promise.all([
     loadUnlockedAchievements(db, author.authorUserId, growth.level),
-    forCard ? readProfileLeaderboardHonors(author.authorUserId, { db, env }) : null,
+    includeLeaderboardHonors ? readProfileLeaderboardHonors(author.authorUserId, { db, env }) : null,
   ]);
   const featured = resolveFeaturedAchievements(unlocked, author.featuredAchievements);
   return {
@@ -271,7 +271,7 @@ export async function buildProfilePayload({ db, author, avatarPath, locale, forC
       achievements: featured.map(publicAchievement),
       achievementCount: unlocked.length,
       hasMoreAchievements: unlocked.length > featured.length,
-      ...(forCard ? { leaderboardHonors } : {}),
+      ...(includeLeaderboardHonors ? { leaderboardHonors } : {}),
     },
     unlocked,
     featured,
@@ -425,7 +425,7 @@ export async function getCommunityChatMessageAuthorProfile({
       author,
       avatarPath: `/api/community-chat/messages/${encodeURIComponent(normalizedMessagePublicId)}/author-avatar`,
       locale,
-      forCard: true,
+      includeLeaderboardHonors: true,
       env,
     }),
     author.authorUserPublicId
@@ -457,7 +457,7 @@ export async function getCommunityChatOwnProfile({ user, locale = 'zh-CN', env =
     author,
     avatarPath: '/api/community-chat/profile/me/avatar',
     locale,
-    forCard: true,
+    includeLeaderboardHonors: true,
     env,
   });
   return {
