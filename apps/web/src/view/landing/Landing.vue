@@ -299,6 +299,7 @@
               <div class="feat-info">
                 <div class="feat-title">{{ f.title }}</div>
                 <div class="feat-desc">{{ f.desc }}</div>
+                <a v-if="f.guide" class="feat-guide-link" :href="f.guide">{{ t('landing.featAiGuide') }}</a>
               </div>
             </div>
           </div>
@@ -949,7 +950,12 @@
   const features = computed(() => [
     { icon: '🏷️', title: t('landing.featTagTitle'), desc: t('landing.featTagDesc') },
     { icon: '🔍', title: t('landing.featSearchTitle'), desc: t('landing.featSearchDesc') },
-    { icon: '🤖', title: t('landing.featAiTitle'), desc: t('landing.featAiDesc') },
+    {
+      icon: '🤖',
+      title: t('landing.featAiTitle'),
+      desc: t('landing.featAiDesc'),
+      guide: '/helpCenter/ad1d6b5f-718d-4b3f-bb13-a541b4aa445f',
+    },
     { icon: '🌙', title: t('landing.featThemeTitle'), desc: t('landing.featThemeDesc') },
     { icon: '📱', title: t('landing.featMobileTitle'), desc: t('landing.featMobileDesc') },
     { icon: '🌐', title: t('landing.featI18nTitle'), desc: t('landing.featI18nDesc') },
@@ -2153,6 +2159,22 @@
     font-size: 13px;
     color: #888;
     line-height: 1.5;
+  }
+  .feat-guide-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ui-control-44, 44px);
+    color: #c1bdff;
+    font-size: var(--ui-font-13, 13px);
+    text-decoration: underline;
+  }
+  .feat-guide-link:hover,
+  .feat-guide-link:focus-visible {
+    color: #e1dfff;
+  }
+  .feat-guide-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 
   /* ============ Reasons ============ */

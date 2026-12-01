@@ -26,6 +26,8 @@
   } from '@/api/communityChatApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  const props = defineProps<{ revision?: number }>();
+  const emit = defineEmits<{ unblocked: [] }>();
   const { t } = useI18n(),
     user = useUserStore();
   const items = ref<CommunityChatBlockItem[]>([]),
@@ -33,6 +35,7 @@
     error = ref(false),
     busy = ref('');
   let generation = 0;
+  let refreshAfterUnblock = false;
   async function load() {
     const current = ++generation;
     loading.value = true;
@@ -53,23 +56,37 @@
     busy.value = id;
     try {
       await unblockCommunityChatUser(id);
-      if (current === generation) items.value = items.value.filter((x) => x.id !== id);
+      if (current === generation) {
+        items.value = items.value.filter((x) => x.id !== id);
+        emit('unblocked');
+      }
     } catch {
       if (current === generation) error.value = true;
     } finally {
-      if (current === generation) busy.value = '';
+      if (current === generation) {
+        busy.value = '';
+        if (refreshAfterUnblock) {
+          refreshAfterUnblock = false;
+          void load();
+        }
+      }
     }
   }
   watch(
     () => `${user.id}|${user.role}|${user.adminContext?.id || ''}`,
     () => {
       generation++;
+      refreshAfterUnblock = false;
       items.value = [];
       busy.value = '';
       if (user.id && user.role !== 'visitor' && !user.adminContext) void load();
     },
     { immediate: true },
   );
+  watch(() => props.revision, () => {
+    if (busy.value) refreshAfterUnblock = true;
+    else void load();
+  });
   onBeforeUnmount(() => generation++);
 </script>
 <style scoped>

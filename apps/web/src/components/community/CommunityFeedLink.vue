@@ -1,5 +1,10 @@
 <template>
-  <CommunityNavigation v-if="available" active="chat" />
+  <CommunityNavigation
+    active="chat"
+    :chat-only="!available"
+    :block-revision="blockRevision"
+    @unblocked="$emit('unblocked')"
+  />
 </template>
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -7,7 +12,8 @@
   import { feedGet } from '@/api/communityFeedApi';
   import CommunityNavigation from './CommunityNavigation.vue';
   import { knownCommunityLayout, rememberCommunityLayout } from '@/utils/communityLayoutAvailability';
-  const emit = defineEmits<{ available: [value: boolean] }>();
+  defineProps<{ blockRevision?: number }>();
+  const emit = defineEmits<{ available: [value: boolean]; unblocked: [] }>();
   const user = useUserStore();
   const owner = computed(() => `${user.id}|${user.role}|${user.adminContext?.id || ''}`);
   const available = ref(knownCommunityLayout(owner.value));

@@ -11,11 +11,15 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 
+import androidx.annotation.NonNull;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+
+import java.util.List;
 
 final class WindowInsetsSupport {
     private WindowInsetsSupport() {
@@ -38,22 +42,14 @@ final class WindowInsetsSupport {
             window.setNavigationBarContrastEnforced(false);
         }
 
+        ImeInsetsAnimation imeAnimation = new ImeInsetsAnimation(root, content, statusBarBackground);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ViewCompat.setWindowInsetsAnimationCallback(root, imeAnimation);
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            Insets safeArea = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout()
-            );
-            Insets keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-            int bottomInset = Math.max(safeArea.bottom, keyboard.bottom);
-
-            updateMargins(
-                content,
-                safeArea.left,
-                safeArea.top,
-                safeArea.right,
-                bottomInset
-            );
-            updateStatusBarHeight(statusBarBackground, safeArea.top);
+            if (imeAnimation.running == null) {
+                applyContentInsets(content, statusBarBackground, windowInsets);
+            }
             return windowInsets;
         });
         root.post(() -> {
@@ -65,6 +61,50 @@ final class WindowInsetsSupport {
             );
             ViewCompat.requestApplyInsets(root);
         });
+    }
+
+    private static final class ImeInsetsAnimation extends WindowInsetsAnimationCompat.Callback {
+        private final View root;
+        private final View content;
+        private final View statusBarBackground;
+        private WindowInsetsAnimationCompat running;
+
+        ImeInsetsAnimation(View root, View content, View statusBarBackground) {
+            super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+            this.root = root;
+            this.content = content;
+            this.statusBarBackground = statusBarBackground;
+        }
+
+        @Override
+        public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
+            // 应用初次收到的 Insets 已是终点。先保留当前布局，随后由系统动画逐帧调整可视高度。
+            if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) running = animation;
+        }
+
+        @NonNull
+        @Override
+        public WindowInsetsCompat onProgress(
+            @NonNull WindowInsetsCompat insets,
+            @NonNull List<WindowInsetsAnimationCompat> runningAnimations
+        ) {
+            if (running != null) applyContentInsets(content, statusBarBackground, insets);
+            return insets;
+        }
+
+        @Override
+        public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
+            if (running != animation) return;
+            running = null;
+            ViewCompat.requestApplyInsets(root);
+        }
+    }
+
+    private static void applyContentInsets(View content, View statusBarBackground, WindowInsetsCompat insets) {
+        Insets safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        int keyboardBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        updateMargins(content, safeArea.left, safeArea.top, safeArea.right, Math.max(safeArea.bottom, keyboardBottom));
+        updateStatusBarHeight(statusBarBackground, safeArea.top);
     }
 
     /**

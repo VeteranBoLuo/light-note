@@ -2,15 +2,21 @@
   <div v-auto-scrollbar class="community-surface">
     <CommunityLayout
       chat
-      :disabled="!feedAvailable && !preview"
       class="community-chat-page"
-      :class="{ 'has-header-navigation': !preview && (bootstrapLoading || (messagingReady && access)) }"
+      :class="{
+        'has-header-navigation': !preview && (bootstrapLoading || (messagingReady && access)),
+        'has-multiple-rooms': serverRooms.length > 1,
+      }"
     >
       <template #navigation>
         <CommunityNavigation v-if="preview" active="chat" />
-        <CommunityFeedLink v-else @available="feedAvailable = $event" />
+        <CommunityFeedLink
+          v-else
+          :block-revision="blockRevision"
+          @available="feedAvailable = $event"
+          @unblocked="unblockRevision++"
+        />
       </template>
-      <template #aside><CommunityContext chat /></template>
       <section v-if="preview" class="community-chat-unavailable" role="status">
         <h1>{{ t('community.feed.previewChatTitle') }}</h1>
         <p>{{ t('community.feed.previewChatDescription') }}</p>
@@ -37,11 +43,13 @@
         v-else-if="messagingReady && access"
         :access="access"
         :rooms="serverRooms"
+        :unblock-revision="unblockRevision"
         @room-read="handleRoomRead"
         @access-invalidated="loadDirectory({ background: true })"
+        @blocked="blockRevision++"
       >
-        <template v-if="feedAvailable && isMobile" #header-title="{ room }">
-          <CommunityNavigation active="chat" :label="room.name" />
+        <template v-if="isMobile" #header-title="{ room }">
+          <CommunityNavigation active="chat" :label="room.name" :chat-only="!feedAvailable" />
         </template>
       </CommunityChatWorkspace>
 
@@ -82,7 +90,6 @@
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
   import { knownCommunityLayout } from '@/utils/communityLayoutAvailability';
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
-  import CommunityContext from '@/components/community/CommunityContext.vue';
   import CommunityFeedLink from '@/components/community/CommunityFeedLink.vue';
 
   const { t } = useI18n();
@@ -91,6 +98,8 @@
   const router = useRouter();
   const { preview, identity } = useCommunityPreview();
   const feedAvailable = ref(knownCommunityLayout(`${user.id}|${user.role}|${user.adminContext?.id || ''}`));
+  const blockRevision = ref(0);
+  const unblockRevision = ref(0);
   const access = ref<CommunityChatAccess | null>(null);
   const serverRooms = ref<CommunityChatRoom[]>([]);
   const directoryMessagingEnabled = ref(false);
@@ -202,38 +211,37 @@
   .community-chat-page {
     --chat-header-height: var(--ui-layout-58, 58px);
     --chat-composer-height: var(--ui-layout-108, 108px);
+    --chat-history-width: var(--ui-layout-340, 340px);
+    // 通道宽度只随视口变化，开合聊天记录时保留桌面消息的折行位置。
+    --chat-lane-width: clamp(
+      var(--ui-layout-760, 760px),
+      calc((100vw - var(--community-sidebar-width) - var(--chat-history-width)) * 0.72),
+      var(--ui-layout-1200, 1200px)
+    );
+    --chat-lane-gutter: var(--ui-space-24, 24px);
     height: 100%;
     min-height: 0;
   }
-  .community-chat-page:not(.is-disabled) :deep(.community-workspace) {
-    flex: 1;
-    min-height: 0;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .community-chat-page:not(.is-disabled) :deep(.community-conversation-header) {
-    background: var(--workspace-open-canvas);
-    border-bottom: 1px solid var(--workspace-divider);
-  }
-  .community-chat-page:not(.is-disabled) :deep(.community-message-stream) {
-    background: var(--workspace-open-canvas);
+  @media (min-width: 1400px) {
+    .community-chat-page:not(.has-multiple-rooms) {
+      // 通道尽量使用记录展开后的可用宽度，给消息列表的滚动条槽留出空间。
+      --chat-lane-available: calc(
+        100vw - var(--community-sidebar-width) - var(--chat-history-width) - var(--ui-space-20, 20px)
+      );
+      --chat-lane-width: min(var(--chat-lane-available), var(--ui-layout-1520, 1520px));
+      // 记录收起时将通道向侧栏靠近，随超宽屏上的剩余空间增大逐渐回到居中。
+      --chat-lane-shift: max(
+        0px,
+        calc(var(--ui-space-120, 120px) - (var(--chat-lane-available) - var(--chat-lane-width)) / 2)
+      );
+      --chat-lane-closed-start: calc((100% - var(--chat-lane-width)) / 2 - var(--chat-lane-shift));
+    }
   }
   .community-chat-bootstrap {
     height: 100%;
     min-height: 0;
     box-sizing: border-box;
     overflow: hidden;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 20px;
-    background: var(--card-background);
-  }
-  .community-chat-page:not(.is-disabled) .community-chat-bootstrap__header {
-    background: var(--workspace-open-canvas);
-  }
-  .community-chat-page:not(.is-disabled) .community-chat-bootstrap {
-    border: 0;
-    border-radius: 0;
   }
   .community-chat-bootstrap__conversation {
     height: 100%;
@@ -271,9 +279,14 @@
     position: relative;
     min-height: 0;
   }
+  .community-chat-bootstrap__messages,
   .community-chat-bootstrap__composer {
-    padding: var(--ui-space-7, 7px) var(--ui-space-14, 14px) var(--ui-space-12, 12px);
-    border-top: 1px solid var(--surface-divider-color);
+    width: 100%;
+    max-width: var(--chat-lane-width);
+    margin-inline: var(--chat-lane-closed-start, auto) auto;
+  }
+  .community-chat-bootstrap__composer {
+    padding: var(--ui-space-7, 7px) var(--chat-lane-gutter) var(--ui-space-12, 12px);
     box-sizing: border-box;
   }
   .community-chat-bootstrap__composer > span {
@@ -323,6 +336,7 @@
     .community-chat-page {
       --chat-header-height: 52px;
       --chat-composer-height: calc(99px + env(safe-area-inset-bottom));
+      --chat-lane-gutter: var(--ui-space-8, 8px);
     }
 
     .community-chat-bootstrap,
@@ -339,7 +353,7 @@
       height: 30px;
     }
     .community-chat-bootstrap__composer {
-      padding: 5px 8px calc(8px + env(safe-area-inset-bottom));
+      padding: var(--ui-space-5, 5px) var(--chat-lane-gutter) calc(var(--ui-space-8, 8px) + env(safe-area-inset-bottom));
     }
 
     .community-chat-unavailable {

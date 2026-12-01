@@ -1323,6 +1323,13 @@
     text-align: start;
     color: var(--text-color);
 
+    @media (hover: hover) and (pointer: fine) {
+      &.text_btn:not(:disabled):hover {
+        background: var(--surface-card-hover-bg);
+        text-decoration: none;
+      }
+    }
+
     & + & { border-top: 1px solid var(--surface-border-color); }
 
     > span {

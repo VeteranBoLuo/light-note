@@ -24,6 +24,7 @@ import {
   markCommunityChatRoomRead,
   pinCommunityChatMessage,
   recallCommunityChatMessage,
+  searchCommunityChatMessages,
   toggleCommunityChatMessageLike,
   unpinCommunityChatMessage,
 } from '../util/services/communityChatMessageService.js';
@@ -267,6 +268,22 @@ export async function messages(req, res) {
       focus: req.query?.focus,
       after: req.query?.after,
       limit: req.query?.limit,
+    });
+    return res.send(resultData(data));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+
+export async function searchMessages(req, res) {
+  if (rejectAdminPreview(req, res)) return;
+  res.set('Cache-Control', 'no-store');
+  try {
+    const data = await searchCommunityChatMessages({
+      user: req.user,
+      roomSlug: req.params?.slug,
+      query: req.body?.query,
+      before: req.body?.before,
     });
     return res.send(resultData(data));
   } catch (error) {

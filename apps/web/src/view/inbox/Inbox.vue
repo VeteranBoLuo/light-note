@@ -1053,6 +1053,7 @@
   import { bookmarkStore, inboxStore, todoStore, useUserStore } from '@/store';
   import type { InboxItem as InboxItemType } from '@/api/inboxApi';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { isResourceAccessFailure, useResourceLoginPrompt } from '@/composables/useResourceLoginPrompt';
   import { recordOperation } from '@/api/commonApi';
   import { OPERATION_LOG_MAP } from '@/config/logMap';
   import { isMobileResourceInboxTab } from '@/config/mobileNavigation';
@@ -1102,6 +1103,7 @@
   const bookmark = bookmarkStore();
   const router = useRouter();
   const route = useRoute();
+  const reportResourceLogin = useResourceLoginPrompt();
   const inbox = inboxStore();
   const todo = todoStore();
   const workspaceSummaryCards = computed(() => [
@@ -1906,6 +1908,7 @@
    */
   async function openRequestedTodo(todoId: string, options: { listReady?: boolean } = {}) {
     if (!todoId) return;
+    const path = route.fullPath;
     let requestedTodo = todo.items.find((item) => item.id === todoId);
     if (!requestedTodo && !options.listReady) {
       // 目标可能是已完成待办，默认的「未完成」筛选会让它落在列表之外
@@ -1916,13 +1919,16 @@
     if (!requestedTodo) {
       const res = await getTodoWorkspace({ ids: [todoId], status: 'all' });
       requestedTodo = res.status === 200 ? res.data.items?.[0] : null;
+      if (!requestedTodo && (res.status === 200 || isResourceAccessFailure(res.status))) {
+        reportResourceLogin('inbox', path);
+      }
     }
-    if (!requestedTodo) return;
+    if (!requestedTodo || route.fullPath !== path) return;
     const requestedFocusRef = String(route.query.focusRef || '');
     const query = { ...route.query };
     delete query.todoId;
     delete query.focusRef;
-    await router.replace({ query });
+    await router.replace({ query, hash: route.hash });
     openTodoPreview(requestedTodo, requestedFocusRef);
   }
 

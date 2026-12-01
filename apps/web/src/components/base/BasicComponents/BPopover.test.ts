@@ -26,16 +26,16 @@ describe('BPopover 键盘关闭', () => {
     vi.unstubAllGlobals();
   });
 
-  function mountPopover(id: string) {
+  function mountPopover(id: string, destroyOnClose = true) {
     const host = document.createElement('div');
     document.body.append(host);
     const App = defineComponent({
       components: { BPopover },
       setup() {
-        return { open: ref(false), id };
+        return { open: ref(false), id, destroyOnClose };
       },
       template: `
-        <BPopover v-model:open="open" trigger="click" class="external-popover" data-testid="popover-trigger">
+        <BPopover v-model:open="open" :destroy-on-close="destroyOnClose" trigger="click" class="external-popover" data-testid="popover-trigger">
           <button :id="id + '-trigger'" type="button">打开</button>
           <template #content><button :id="id + '-content'" type="button">内容</button></template>
         </BPopover>
@@ -136,6 +136,27 @@ describe('BPopover 键盘关闭', () => {
     expect(document.querySelector('#second-content')).toBeNull();
     expect(document.querySelector('#first-content')).toBeTruthy();
     expect(document.activeElement).toBe(secondTrigger);
+  });
+
+  it('保留已关闭的面板内容，同时让 Escape 关闭仍打开的面板', async () => {
+    const first = mountPopover('active').querySelector<HTMLButtonElement>('button')!;
+    const second = mountPopover('retained', false).querySelector<HTMLButtonElement>('button')!;
+    expect(document.querySelector('#retained-content')).toBeNull();
+    first.click();
+    second.click();
+    await nextTick();
+    const retainedContent = document.querySelector('#retained-content')!;
+    second.click();
+    await nextTick();
+
+    expect(retainedContent.closest('.b-popover-panel')?.hasAttribute('hidden')).toBe(true);
+    first.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLeaveTransition();
+    expect(document.querySelector('#active-content')).toBeNull();
+    second.click();
+    await nextTick();
+    expect(document.querySelector('#retained-content')).toBe(retainedContent);
+    expect(retainedContent.closest('.b-popover-panel')?.hasAttribute('hidden')).toBe(false);
   });
 
   it('触发器随抽屉动画移动时持续校正位置，后续新动画也会重新开始跟踪', async () => {

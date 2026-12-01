@@ -34,7 +34,11 @@
         @action="select($event.key)"
       />
     </template>
-    <div v-if="authenticated && !isMobile" class="community-navigation-footer">
+    <div
+      v-if="authenticated && !isMobile"
+      class="community-navigation-footer"
+      :class="{ 'has-settings': currentPath !== '/community/preferences' }"
+    >
       <BButton class="community-navigation-profile" @click="select('/community/profile')">
         <img
           v-if="user.headPicture && user.headPicture !== icon.navigation.user"
@@ -50,21 +54,62 @@
           ><strong>{{ user.alias || t('community.feed.profile') }}</strong></span
         >
       </BButton>
+      <BPopover
+        v-if="currentPath !== '/community/preferences'"
+        v-model:open="settingsOpen"
+        class="community-settings-anchor"
+        placement="top-left"
+        overlay-class-name="community-settings-popover"
+        :destroy-on-close="false"
+        @open-change="focusSettings"
+      >
+        <BButton
+          ref="settingsTrigger"
+          class="community-settings-trigger"
+          icon-only
+          :title="t('community.feed.settings')"
+          :aria-label="t('community.feed.settings')"
+          :aria-expanded="settingsOpen"
+          :aria-controls="settingsOpen ? settingsId : undefined"
+          aria-haspopup="dialog"
+        >
+          <SvgIcon :src="icon.userCenter.settingsGear" size="18" aria-hidden="true" />
+        </BButton>
+        <template #content>
+          <section :id="settingsId" class="community-settings-popup" role="dialog" :aria-labelledby="`${settingsId}-title`">
+            <header class="community-settings-popup__header">
+              <h2 :id="`${settingsId}-title`" ref="settingsHeading" tabindex="-1">{{ t('community.feed.settings') }}</h2>
+              <BButton type="text" icon-only :aria-label="t('common.close')" @click="closeSettings">
+                <SvgIcon :src="icon.common.close" size="16" aria-hidden="true" />
+              </BButton>
+            </header>
+            <div v-auto-scrollbar class="community-settings-popup__body">
+              <CommunitySettingsPanel sidebar>
+                <CommunityBlockedMembers :revision="blockRevision" @unblocked="$emit('unblocked')" />
+              </CommunitySettingsPanel>
+            </div>
+          </section>
+        </template>
+      </BPopover>
     </div>
   </nav>
 </template>
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
   import { useRouter, useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import MobilePageActionsDrawer from '@/components/mobile/MobilePageActionsDrawer.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { useUserStore } from '@/store';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
-  const props = defineProps<{ active: 'chat' | 'feed'; label?: string }>();
+  import CommunityBlockedMembers from './CommunityBlockedMembers.vue';
+  import CommunitySettingsPanel from './CommunitySettingsPanel.vue';
+  const props = defineProps<{ active: 'chat' | 'feed'; label?: string; chatOnly?: boolean; blockRevision?: number }>();
+  defineEmits<{ unblocked: [] }>();
   const user = useUserStore();
   const route = useRoute();
   const authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
@@ -81,12 +126,15 @@
   const isMobile = useMobileLayout();
   const items = computed(() => [
     { key: '/community/chat', label: t('community.chat'), icon: icon.ai.conversations },
-    { key: '/community/feed', label: t('community.feed.title'), icon: icon.navigation.portal },
+    ...(!props.chatOnly
+      ? [{ key: '/community/feed', label: t('community.feed.title'), icon: icon.navigation.portal }]
+      : []),
     ...(authenticated.value
       ? [
-          { key: '/community/manage', label: t('community.feed.manage'), icon: icon.resource.note },
-          { key: '/community/preferences', label: t('community.feed.settings'), icon: icon.userCenter.settingsGear },
-          ...(user.role === 'root'
+          ...(!props.chatOnly
+            ? [{ key: '/community/manage', label: t('community.feed.manage'), icon: icon.resource.note }]
+            : []),
+          ...(!props.chatOnly && user.role === 'root'
             ? [
                 {
                   key: '/community/moderation',
@@ -96,12 +144,21 @@
               ]
             : []),
           ...(isMobile.value
-            ? [{ key: '/community/profile', label: t('community.feed.myProfile'), icon: icon.navigation.user }]
+            ? [
+                ...(!props.chatOnly
+                  ? [{ key: '/community/profile', label: t('community.feed.myProfile'), icon: icon.navigation.user }]
+                  : []),
+                { key: '/community/preferences', label: t('community.feed.settings'), icon: icon.userCenter.settingsGear },
+              ]
             : []),
         ]
       : []),
   ]);
   const mobileOpen = ref(false);
+  const settingsOpen = ref(false);
+  const settingsId = useId();
+  const settingsHeading = ref<HTMLElement>();
+  const settingsTrigger = ref<InstanceType<typeof BButton>>();
   const currentLabel = computed(
     () => props.label || items.value.find((item) => item.key === currentPath.value)?.label || t('community.title'),
   );
@@ -116,9 +173,19 @@
           : undefined,
     })),
   );
-  watch([isMobile, authenticated], () => {
+  watch([isMobile, authenticated, () => user.id, () => route.path], () => {
     mobileOpen.value = false;
+    settingsOpen.value = false;
   });
+  async function focusSettings(open: boolean) {
+    if (!open) return;
+    await nextTick();
+    if (settingsOpen.value) settingsHeading.value?.focus({ preventScroll: true });
+  }
+  function closeSettings() {
+    settingsOpen.value = false;
+    settingsTrigger.value?.$el.focus({ preventScroll: true });
+  }
   function select(value: string) {
     void router.push(value);
   }
@@ -181,12 +248,15 @@
     background: var(--workspace-hover);
   }
   .community-navigation-footer {
+    position: relative;
+    display: flex;
     flex-shrink: 0;
     margin: auto calc(-1 * var(--ui-space-20, 20px)) 0;
     padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
     border-top: 1px solid var(--workspace-divider);
   }
   .community-navigation-profile {
+    min-width: 0;
     height: var(--ui-layout-44, 44px);
     min-height: var(--ui-layout-44, 44px);
     padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
@@ -197,6 +267,9 @@
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
     text-align: left;
+  }
+  .community-navigation-footer.has-settings .community-navigation-profile {
+    margin-inline-end: calc(var(--ui-control-34, 34px) + var(--ui-space-8, 8px));
   }
   .community-navigation-profile:hover {
     background: var(--workspace-hover);
@@ -233,6 +306,69 @@
   .community-navigation-profile small {
     font-size: var(--ui-font-11, 11px);
     color: var(--desc-color);
+  }
+  .community-settings-anchor {
+    position: absolute;
+    inset: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+    align-items: center;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .community-settings-trigger.b_btn {
+    width: var(--ui-control-34, 34px);
+    min-height: var(--ui-control-34, 34px);
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--desc-color);
+    pointer-events: auto;
+  }
+  .community-settings-trigger.b_btn:hover {
+    background: var(--workspace-hover);
+  }
+  .community-settings-trigger.b_btn[aria-expanded='true'] {
+    border-color: var(--primary-color);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+  }
+  :global(.b-popover-panel.community-settings-popover) {
+    width: min(var(--ui-layout-360, 360px), calc(100vw - 2 * var(--ui-space-12, 12px)));
+    box-sizing: border-box;
+  }
+  .community-settings-popup {
+    display: flex;
+    flex-direction: column;
+    max-height: min(var(--ui-layout-640, 640px), calc(100vh - var(--ui-layout-140, 140px)));
+  }
+  .community-settings-popup__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px) var(--ui-space-8, 8px) var(--ui-space-18, 18px);
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .community-settings-popup__header h2 {
+    margin: 0;
+    font-size: var(--ui-font-15, 15px);
+  }
+  .community-settings-popup__header h2:focus {
+    outline: none;
+  }
+  .community-settings-popup__body {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
+  }
+  .community-settings-popup__body :deep(.community-blocked-members) {
+    padding-block: var(--ui-space-12, 12px) 0;
+  }
+  .community-settings-popup__body :deep(.community-blocked-members h2) {
+    margin: 0 0 var(--ui-space-6, 6px);
+    font-size: var(--ui-font-14, 14px);
+  }
+  .community-settings-popup__body :deep(.community-blocked-members .community-section-loading) {
+    min-height: var(--ui-layout-40, 40px);
   }
   @media (max-width: 767px) {
     .community-navigation {

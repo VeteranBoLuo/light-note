@@ -37,6 +37,16 @@ const memberSearchLimiter = rateLimit({
     res.status(429).send({ data: { code: 'RATE_LIMITED' }, status: 429, msg: '搜索过于频繁，请稍后再试' }),
 });
 
+const messageSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => `community-chat-message-search:${req.user?.id || ipKeyGenerator(req.ip || '')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).send({ data: { code: 'RATE_LIMITED' }, status: 429, msg: '搜索过于频繁，请稍后再试' }),
+});
+
 const readReceiptLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -108,6 +118,7 @@ router.get('/settings/notifications', handle.notificationSettings);
 router.put('/settings/notifications', governanceWriteLimiter, handle.updateNotificationSettings);
 router.get('/rooms/:slug/pin', handle.pinnedMessage);
 router.get('/rooms/:slug/messages', handle.messages);
+router.post('/rooms/:slug/search', messageSearchLimiter, handle.searchMessages);
 router.post('/rooms/:slug/messages', messageWriteLimiter, handle.createMessage);
 router.get('/members/search', memberSearchLimiter, handle.searchMembers);
 router.get('/members/:userPublicId/avatar', handle.memberAvatar);

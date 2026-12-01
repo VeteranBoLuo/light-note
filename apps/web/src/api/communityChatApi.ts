@@ -431,6 +431,24 @@ export const getCommunityChatMessages = (
   options?: RequestOptions,
 ) => apiBaseGet(`${roomPath(roomSlug)}/messages`, params, { silent: true, ...options });
 
+export interface CommunityChatSearchResult {
+  publicId: string;
+  authorName: string;
+  createdAt: string;
+  snippet: { before: string; match: string; after: string };
+}
+
+export interface CommunityChatSearchPage {
+  items: CommunityChatSearchResult[];
+  nextBefore: string | null;
+}
+
+export const searchCommunityChatMessages = (
+  roomSlug: string,
+  input: { query: string; before?: string },
+  options?: RequestOptions,
+) => apiBasePost(`${roomPath(roomSlug)}/search`, input, { silent: true, ...options });
+
 export const getCommunityChatPinnedMessage = (roomSlug: string) =>
   apiBaseGet(`${roomPath(roomSlug)}/pin`, undefined, { silent: true });
 

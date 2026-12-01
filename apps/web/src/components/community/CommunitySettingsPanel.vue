@@ -1,6 +1,6 @@
 <template>
-  <div class="community-settings-panel">
-    <CommunityChatNotificationSettingsPanel compact @saved="$emit('notificationSaved', $event)" />
+  <div class="community-settings-panel" :class="{ 'is-sidebar': sidebar }">
+    <CommunityChatNotificationSettingsPanel compact :sidebar="sidebar" @saved="$emit('notificationSaved', $event)" />
     <section v-if="enabled" class="community-feed-notifications">
       <h2>{{ t('community.feed.feedNotifications') }}</h2>
       <BLoading class="community-section-loading" :loading="loading" :title="t('community.feed.loading')">
@@ -32,6 +32,7 @@
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  defineProps<{ sidebar?: boolean }>();
   const emit = defineEmits<{
     notificationSaved: [settings: CommunityChatNotificationSettings];
     feedRevision: [revision: number];
@@ -130,12 +131,29 @@
     font-size: var(--ui-font-13, 13px);
     color: var(--desc-color);
   }
+  .community-settings-panel.is-sidebar {
+    gap: var(--ui-space-12, 12px);
+  }
+  .is-sidebar .community-feed-notifications {
+    padding: var(--ui-space-12, 12px) 0 0;
+  }
+  .is-sidebar .community-feed-notifications h2 {
+    margin-bottom: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-14, 14px);
+  }
+  .is-sidebar .community-settings-row {
+    padding-block: var(--ui-space-5, 5px);
+    font-size: var(--ui-font-13, 13px);
+  }
 </style>
 
 <style scoped>
   .community-section-loading {
     height: auto;
     min-height: var(--ui-layout-120, 120px);
+  }
+  .is-sidebar .community-section-loading {
+    min-height: var(--ui-layout-40, 40px);
   }
   .community-section-loading[aria-busy='true'] :deep(.b-loading-content) {
     pointer-events: none;

@@ -2039,7 +2039,7 @@ describe('CommunityChatWorkspace', () => {
       /\.community-message\.is-focused\s*\{[^}]*background-color:\s*var\(--mobile-selected-bg,\s*var\(--workspace-panel-bg-color\)\);/u,
     );
     expect(workspaceSource).toMatch(
-      /\.community-message\s*\{[^}]*box-sizing:\s*border-box;[^}]*margin-bottom:\s*2px;[^}]*padding:\s*8px 10px;/u,
+      /\.community-message\s*\{[^}]*box-sizing:\s*border-box;[^}]*margin-bottom:\s*2px;[^}]*padding-block:\s*8px;/u,
     );
     expect(workspaceSource).toMatch(
       /@media \(max-width:\s*767px\)\s*\{[\s\S]*?\.community-message\s*\{[^}]*margin-bottom:\s*2px;[^}]*padding:\s*6px;/u,
@@ -4434,13 +4434,6 @@ describe('CommunityChatWorkspace', () => {
     await flushAsync();
     expect(host.querySelector<HTMLImageElement>('.chat-composer-input__rich img')?.dataset.inlineEmojiToken).toBe(
       COMMUNITY_CHAT_INLINE_EMOJIS[0].token,
-    );
-  });
-
-  it('输入区底部留白比原布局增加，但保持低于 Lark 的大间距', () => {
-    expect(workspaceSource).toMatch(/\.community-composer\s*\{[\s\S]*?padding:\s*7px 14px 12px;/u);
-    expect(workspaceSource).toMatch(
-      /@media[\s\S]*?\.community-composer\s*\{[\s\S]*?padding:\s*5px 8px calc\(8px \+ env\(safe-area-inset-bottom\)\);/u,
     );
   });
 

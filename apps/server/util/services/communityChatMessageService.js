@@ -1303,6 +1303,83 @@ function assertIdempotentPayload(
   }
 }
 
+function messageViewerFilter(user) {
+  const viewerUserId = user?.id && user?.role !== 'visitor' ? user.id : '';
+  const clause = viewerUserId
+    ? `AND NOT EXISTS (
+          SELECT 1 FROM community_chat_blocks blocked
+           WHERE blocked.user_id = ? AND blocked.blocked_user_id = message.user_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM community_chat_message_deletions deletion
+           WHERE deletion.user_id = ? AND deletion.message_id = message.id
+        )`
+    : '';
+  return { viewerUserId, clause, params: viewerUserId ? [viewerUserId, viewerUserId] : [] };
+}
+
+function messageSearchSnippet(content, matchAt, matchLength) {
+  const characters = Array.from(content);
+  const start = Number(matchAt) - 1;
+  const end = start + matchLength;
+  const plainCharacters = (part) => Array.from(communityChatInlineEmojiToPlainText(part.join('')));
+  const before = plainCharacters(characters.slice(0, start));
+  const after = plainCharacters(characters.slice(end));
+  return {
+    before: (before.length > 28 ? '…' : '') + before.slice(-28).join(''),
+    match: plainCharacters(characters.slice(start, end)).join(''),
+    after: after.slice(0, 62).join('') + (after.length > 62 ? '…' : ''),
+  };
+}
+
+export async function searchCommunityChatMessages({ user, roomSlug, query, before, env = process.env, db = pool }) {
+  const keyword = typeof query === 'string' ? query.trim() : '';
+  const matchLength = Array.from(keyword).length;
+  if (!matchLength || matchLength > 80) {
+    throw chatError('MESSAGE_SEARCH_QUERY_INVALID', 400, '请输入 1 至 80 个字符', 'Enter 1 to 80 characters');
+  }
+  const normalizedRoomSlug = normalizeRoomSlug(roomSlug);
+  const beforePublicId = normalizePublicMessageId(before, { optional: true });
+  const [, room] = await Promise.all([
+    assertCommunityChatReadAccess({ user, env, db }),
+    loadRoom(db, normalizedRoomSlug),
+  ]);
+  const { clause, params } = messageViewerFilter(user);
+  const cursor = beforePublicId
+    ? await queryFirst(db, 'SELECT id FROM community_chat_messages WHERE room_id = ? AND public_id = ?', [
+        room.id,
+        beforePublicId,
+      ])
+    : null;
+  if (beforePublicId && !cursor) {
+    throw chatError('MESSAGE_CURSOR_INVALID', 400, '历史消息游标已失效', 'The message history cursor is invalid');
+  }
+
+  const pageSize = 20;
+  const matchExpression = 'LOCATE(CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci, message.content)';
+  const [rows] = await db.query(
+    `SELECT /*+ MAX_EXECUTION_TIME(2500) */ message.public_id AS publicId,
+            message.create_time AS createdAt, message.content, ${matchExpression} AS matchAt,
+            COALESCE(NULLIF(account.alias, ''), '') AS authorName
+       FROM community_chat_messages message
+       LEFT JOIN user account ON account.id = message.user_id AND account.del_flag = '0'
+      WHERE message.room_id = ? AND message.status = 'active' AND message.message_kind = 'text'
+        ${clause}
+        ${cursor ? 'AND message.id < ?' : ''}
+        AND ${matchExpression} > 0
+      ORDER BY message.id DESC
+      LIMIT ?`,
+    [keyword, room.id, ...params, ...(cursor ? [cursor.id] : []), keyword, pageSize + 1],
+  );
+  const items = rows.slice(0, pageSize).map(({ publicId, authorName, createdAt, content, matchAt }) => ({
+    publicId,
+    authorName,
+    createdAt,
+    snippet: messageSearchSnippet(content, matchAt, matchLength),
+  }));
+  return { items, nextBefore: rows.length > pageSize ? items[items.length - 1].publicId : null };
+}
+
 export async function listCommunityChatMessages({
   user,
   roomSlug,
@@ -1326,18 +1403,7 @@ export async function listCommunityChatMessages({
     );
   }
   const pageSize = normalizePageSize(limit);
-  const viewerUserId = user?.id && user?.role !== 'visitor' ? user.id : '';
-  const viewerVisibilityClause = viewerUserId
-    ? `AND NOT EXISTS (
-          SELECT 1 FROM community_chat_blocks blocked
-           WHERE blocked.user_id = ? AND blocked.blocked_user_id = message.user_id
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM community_chat_message_deletions deletion
-           WHERE deletion.user_id = ? AND deletion.message_id = message.id
-        )`
-    : '';
-  const viewerVisibilityParams = viewerUserId ? [viewerUserId, viewerUserId] : [];
+  const { viewerUserId, clause: viewerVisibilityClause, params: viewerVisibilityParams } = messageViewerFilter(user);
   const [{ feature, memberRole }, room, blockedUserIds] = await Promise.all([
     assertCommunityChatReadAccess({ user, env, db }),
     loadRoom(db, normalizedRoomSlug),

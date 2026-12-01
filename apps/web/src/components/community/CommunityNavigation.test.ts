@@ -10,6 +10,8 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/composables/useCommunityChatUnread', () => ({
   useCommunityChatUnread: () => ({ totalUnread: { value: 8 } }),
 }));
+vi.mock('./CommunitySettingsPanel.vue', () => ({ default: { template: '<div><slot /></div>' } }));
+vi.mock('./CommunityBlockedMembers.vue', () => ({ default: { template: '<div />' } }));
 let cleanup = () => {};
 afterEach(() => {
   cleanup();
@@ -28,6 +30,12 @@ describe('Community navigation', () => {
       host.remove();
     };
     expect(host.textContent?.includes('community.feed.moderation')).toBe(role === 'root');
+    expect(host.querySelector('.community-navigation-footer [aria-label="community.feed.settings"]')).not.toBeNull();
+    expect(
+      Array.from(host.querySelectorAll('.community-destination')).some((item) =>
+        item.textContent?.includes('community.feed.settings'),
+      ),
+    ).toBe(false);
     const profile = host.querySelector<HTMLButtonElement>('.community-navigation-profile')!;
     expect(profile.textContent).toContain('真实昵称');
     expect(profile.querySelector('img')?.getAttribute('src')).toBe('/avatar.png');

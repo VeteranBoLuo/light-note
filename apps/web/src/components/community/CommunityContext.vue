@@ -28,8 +28,8 @@
     <section>
       <h2>{{ t('community.feed.communityWelcome') }}</h2>
       <p>{{ t('community.feed.communityWelcomeHint') }}</p>
-      <BButton type="text" class="context-link" @click="router.push(chat ? '/community/feed' : '/community/chat')"
-        >{{ t(chat ? 'community.feed.title' : 'community.feed.visitChat') }} →</BButton
+      <BButton type="text" class="context-link" @click="router.push('/community/chat')"
+        >{{ t('community.feed.visitChat') }} →</BButton
       >
     </section>
     <section
@@ -43,7 +43,7 @@
   import { useRouter } from 'vue-router';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  defineProps<{ chat?: boolean; topics?: { value: string; label: string }[]; selectedTopic?: string }>();
+  defineProps<{ topics?: { value: string; label: string }[]; selectedTopic?: string }>();
   defineEmits<{ topic: [value: string] }>();
   const { t } = useI18n();
   const router = useRouter();

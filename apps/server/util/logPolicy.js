@@ -104,6 +104,7 @@ export function summarizeApiLogPayload(originalUrl, payload) {
     return { payloadSummary: 'github_oauth_omitted', confirmed: payload?.confirm === true };
   const path = normalizeApiPath(originalUrl);
   if (path.startsWith('/user/email-change/')) return { payloadSummary: 'account_email_change_omitted' };
+  if (/^\/community-chat\/rooms\/[^/]+\/search\/?$/u.test(path)) return { payloadSummary: 'community_chat_search' };
   if (path.startsWith('/public-resources/'))
     return { payloadSummary: 'public_resource_content_omitted', requestId: optionalScalar(payload?.requestId) };
   if (path.startsWith('/community/'))

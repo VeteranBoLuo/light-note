@@ -68,10 +68,10 @@
     min-height: var(--ui-control-44, 44px);
     gap: var(--ui-space-8, 8px);
     padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
-    border: 1px solid var(--chat-link-border, var(--workspace-border));
+    border: 1px solid var(--chat-link-card-border);
     border-radius: var(--ui-space-8, 8px);
-    background: var(--chat-link-surface, var(--workspace-purple-selected));
-    color: var(--chat-link-text, var(--workspace-purple-text));
+    background: var(--card-background);
+    color: var(--text-color);
     font-weight: 600;
     line-height: 1.35;
     text-decoration: none;
@@ -79,8 +79,7 @@
     white-space: normal;
 
     &:active {
-      border-color: currentColor;
-      background: var(--chat-link-active-surface, var(--workspace-hover));
+      background: var(--surface-card-hover-bg);
     }
 
     &:focus-visible {
@@ -96,8 +95,8 @@
     width: var(--ui-layout-28, 28px);
     height: var(--ui-layout-28, 28px);
     border-radius: var(--ui-space-6, 6px);
-    color: var(--chat-link-icon, var(--workspace-purple-text));
-    background: var(--chat-link-icon-surface, var(--workspace-content));
+    color: var(--chat-link-card-detail);
+    background: var(--chat-link-card-icon-surface);
   }
 
   .chat-message-link__label {
@@ -106,7 +105,7 @@
   }
 
   .chat-message-link__kind {
-    color: var(--chat-link-kind, var(--workspace-muted));
+    color: var(--chat-link-card-detail);
     font-size: var(--ui-font-11, 11px);
     font-weight: 500;
   }
@@ -114,16 +113,17 @@
   .chat-message-link__arrow {
     display: none;
     flex: none;
-  }
-
-  :global([data-theme='night'] .chat-message-link--entry) {
-    --chat-link-surface: var(--surface-page-bg);
-    --chat-link-text: var(--workspace-text);
+    color: var(--chat-link-card-detail);
   }
 
   @media (hover: hover) and (pointer: fine) {
     .chat-message-link--entry:hover {
-      border-color: var(--chat-link-icon, var(--workspace-purple-text));
+      background: var(--surface-card-hover-bg);
+
+      .chat-message-link__title {
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+      }
     }
   }
 </style>

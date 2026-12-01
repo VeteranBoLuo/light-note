@@ -95,7 +95,7 @@ afterEach(() => {
 });
 
 describe('useCommunityChatViewportController', () => {
-  it('PC 与移动端共用容器尺寸观察，跟随最新时在输入区增高后保持真正底部', async () => {
+  it('PC 与移动端共用容器尺寸观察，跟随最新时在本帧绘制前保持真正底部', () => {
     const resizeObserver = installResizeObserver();
     const fixture = createViewportFixture();
     const contentElement = document.createElement('div');
@@ -110,12 +110,10 @@ describe('useCommunityChatViewportController', () => {
     fixture.setClientHeight(300);
     fixture.setRect(100, 300);
     resizeObserver.notify();
-    await flushAnimationFrame();
 
     expect(fixture.getScrollTop()).toBe(1000);
     fixture.setScrollHeight(1200);
     resizeObserver.notify();
-    await flushAnimationFrame();
     expect(fixture.getScrollTop()).toBe(1200);
     expect(controller.getIntent()).toBe('follow-latest');
     controller.stop();
@@ -300,6 +298,35 @@ describe('useCommunityChatViewportController', () => {
 
     latestWindow = true;
     expect(controller.getIntent()).toBe('preserve-position');
+    controller.stop();
+  });
+
+  it('桌面定位窗口在底部时为增高的输入区让位，向上翻阅后保留原位', () => {
+    const resizeObserver = installResizeObserver();
+    const fixture = createViewportFixture();
+    let composerHeight = 100;
+    const controller = useCommunityChatViewportController({
+      element: ref(fixture.element),
+      getComposerHeight: () => composerHeight,
+      isLatestWindow: () => false,
+    });
+    controller.start();
+    controller.preservePosition();
+
+    composerHeight = 164;
+    fixture.setClientHeight(336);
+    fixture.setRect(100, 336);
+    resizeObserver.notify();
+    expect(fixture.getScrollTop()).toBe(664);
+    expect(controller.getIntent()).toBe('preserve-position');
+
+    fixture.setScrollTop(400);
+    controller.handleScroll();
+    composerHeight = 200;
+    fixture.setClientHeight(300);
+    fixture.setRect(100, 300);
+    resizeObserver.notify();
+    expect(fixture.getScrollTop()).toBe(400);
     controller.stop();
   });
 });

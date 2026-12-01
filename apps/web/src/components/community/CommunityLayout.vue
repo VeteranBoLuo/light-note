@@ -6,8 +6,10 @@
     :class="{ 'is-disabled': disabled, 'is-chat': chat, 'has-context': !disabled && $slots.aside }"
   >
     <aside v-show="!disabled" class="community-layout-nav"><slot name="navigation" /></aside>
-    <div class="community-layout-content"><slot /></div>
-    <aside v-if="!disabled && $slots.aside" class="community-layout-context"><slot name="aside" /></aside>
+    <div class="community-layout-main">
+      <div class="community-layout-content"><slot /></div>
+      <aside v-if="!disabled && $slots.aside" class="community-layout-context"><slot name="aside" /></aside>
+    </div>
   </div>
 </template>
 <script setup lang="ts">
@@ -31,30 +33,41 @@
   onBeforeUnmount(() => observer?.disconnect());
 </script>
 <style lang="less">
-  // Every community route reserves the same scrollbar lane, including the fixed-height chat.
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .community-surface {
+    .workspace-open-surface();
     width: 100%;
     height: 100%;
     min-height: 0;
     overflow: auto;
     box-sizing: border-box;
-    background: var(--workspace-open-canvas);
   }
 </style>
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .community-layout {
+    .workspace-open-surface();
+    --community-sidebar-width: var(--ui-layout-200, 200px);
     display: grid;
-    grid-template-columns: var(--ui-layout-200, 200px) minmax(0, 1fr);
+    grid-template-columns: var(--community-sidebar-width) minmax(0, 1fr);
     width: 100%;
-    max-width: var(--ui-layout-1600, 1600px);
     box-sizing: border-box;
     min-height: 100%;
-    margin: 0 auto;
-    background: var(--workspace-open-canvas);
     color: var(--text-color);
   }
-  .community-layout.has-context {
-    grid-template-columns: var(--ui-layout-200, 200px) minmax(0, 1fr) var(--ui-layout-260, 260px);
+  .community-layout-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: calc(var(--ui-layout-1600, 1600px) - var(--community-sidebar-width));
+    min-width: 0;
+    min-height: 0;
+    margin-inline: auto;
+  }
+  .has-context .community-layout-main {
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-260, 260px);
   }
   .community-layout-nav {
     position: sticky;
@@ -92,11 +105,13 @@
     flex-direction: column;
   }
   .community-layout.is-chat {
-    left: 0;
-    right: 0;
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
+  }
+  .is-chat .community-layout-main {
+    max-width: none;
+    grid-template-rows: minmax(0, 1fr);
   }
   .is-chat .community-layout-content {
     padding: 0;
@@ -120,9 +135,11 @@
     margin: 0 auto;
   }
   @media (max-width: 1199px) {
-    .community-layout,
-    .community-layout.has-context {
-      grid-template-columns: var(--ui-layout-176, 176px) minmax(0, 1fr);
+    .community-layout {
+      --community-sidebar-width: var(--ui-layout-176, 176px);
+    }
+    .has-context .community-layout-main {
+      grid-template-columns: minmax(0, 1fr);
     }
     .community-layout-context,
     .community-layout.is-post-detail .community-layout-context {
@@ -145,10 +162,13 @@
       white-space: nowrap;
       border: 0;
     }
-    .community-layout,
-    .community-layout.has-context {
+    .community-layout {
+      --community-sidebar-width: 0px;
       display: flex;
       flex-direction: column;
+    }
+    .is-chat .community-layout-main {
+      flex: 1;
     }
     .community-layout-nav {
       position: static;
@@ -161,10 +181,6 @@
     }
     .community-layout-content {
       padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px) var(--ui-space-88, 88px);
-    }
-    .is-chat .community-layout-content {
-      flex: 1;
-      height: 0;
     }
     .community-layout.is-disabled {
       display: flex;

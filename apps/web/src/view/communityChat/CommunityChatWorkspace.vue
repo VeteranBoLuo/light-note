@@ -1,7 +1,7 @@
 <template>
   <section
     class="community-workspace"
-    :class="{ 'has-room-list': showRoomList }"
+    :class="{ 'has-room-list': showRoomList, 'has-history': historyOpen }"
     :aria-label="t('communityChat.workspaceLabel')"
     @copy="copyInlineEmojiSelection"
   >
@@ -55,29 +55,33 @@
                 @click="openOnlineMembers"
                 >{{ t('communityChat.onlineCount', { count: onlineCount }) }}</BButton
               >
+              <span
+                class="community-conversation-header__delivery"
+                :class="`is-${realtimeStatus}`"
+                role="status"
+                :title="realtimeStatusLabel"
+                :aria-label="realtimeStatusLabel"
+              >
+                <i aria-hidden="true"></i>
+              </span>
             </div>
             <small>{{ currentRoom.description }}</small>
           </div>
         </div>
         <div class="community-conversation-header__actions">
           <BButton
-            v-if="access.authenticated"
-            class="community-conversation-header__settings"
-            :aria-label="t('community.feed.settings')"
-            @click="router.push('/community/preferences')"
+            ref="historyButton"
+            class="community-conversation-header__tool"
+            :class="{ 'is-active': historyOpen }"
+            :icon-only="bookmark.isMobile"
+            :aria-expanded="historyOpen"
+            :aria-controls="historyVisited ? historyId : undefined"
+            :aria-label="t('communityChat.history.title')"
+            @click="toggleHistory"
           >
-            <SvgIcon :src="icon.userCenter.settingsGear" size="16" aria-hidden="true" />
-            <span>{{ t('community.feed.settings') }}</span>
+            <SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" />
+            <span v-if="!bookmark.isMobile">{{ t('communityChat.history.title') }}</span>
           </BButton>
-          <span
-            class="community-conversation-header__delivery"
-            :class="`is-${realtimeStatus}`"
-            role="status"
-            :title="realtimeStatusLabel"
-            :aria-label="realtimeStatusLabel"
-          >
-            <i aria-hidden="true"></i>
-          </span>
         </div>
       </header>
 
@@ -499,7 +503,7 @@
         </BButton>
       </div>
 
-      <footer class="community-composer">
+      <footer ref="composerEl" class="community-composer">
         <div
           v-if="canPostCurrentRoom"
           class="community-composer__surface"
@@ -694,6 +698,7 @@
                 :disabled="!canSend"
                 :aria-label="t('communityChat.sendAction')"
                 :title="t('communityChat.sendAction')"
+                @pointerdown="retainComposerFocus"
                 @click="sendMessage"
               >
                 <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
@@ -720,6 +725,18 @@
         </div>
       </footer>
     </div>
+    <CommunityChatHistory
+      v-if="historyVisited"
+      v-show="historyOpen"
+      :id="historyId"
+      ref="historyPanel"
+      :active="historyOpen"
+      :room-slug="selectedRoomSlug"
+      :scope="historyScope"
+      :visibility-revision="historyVisibilityRevision"
+      @close="closeHistory"
+      @locate="locateFromHistory"
+    />
   </section>
 
   <ChatPollComposerModal
@@ -848,7 +865,7 @@
   import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
   import { useCommunityChatActivation } from '@/composables/useCommunityChatActivation';
   import { useChatPostLinkTitles } from '@/composables/useChatPostLinkTitles';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useI18n } from 'vue-i18n';
   import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -914,6 +931,7 @@
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import ChatMessageSkeleton from '@/components/communityChat/ChatMessageSkeleton.vue';
+  import CommunityChatHistory from '@/components/communityChat/CommunityChatHistory.vue';
   import ChatReportModal from '@/components/communityChat/ChatReportModal.vue';
   import ChatImageViewerModal from '@/components/communityChat/ChatImageViewerModal.vue';
   import ChatMessageAttachments from '@/components/communityChat/ChatMessageAttachments.vue';
@@ -971,10 +989,12 @@
   const props = defineProps<{
     access: CommunityChatAccess;
     rooms: CommunityChatRoom[];
+    unblockRevision?: number;
   }>();
   const emit = defineEmits<{
     roomRead: [roomSlug: string];
     accessInvalidated: [];
+    blocked: [];
   }>();
 
   const { t, locale } = useI18n();
@@ -983,6 +1003,12 @@
   const unread = useCommunityChatUnread();
   const bookmark = bookmarkStore();
   const currentUser = useUserStore();
+  const historyOpen = ref(false);
+  const historyVisited = ref(false);
+  const historyId = useId();
+  const historyVisibilityRevision = ref(0);
+  const historyPanel = ref<InstanceType<typeof CommunityChatHistory>>();
+  const historyButton = ref<InstanceType<typeof BButton>>();
   const { growth: currentGrowth } = useGrowth();
   const {
     actionsProfile: profileActions,
@@ -1014,6 +1040,7 @@
   const nextBefore = ref<string | null>(null);
   const nextAfter = ref<string | null>(null);
   const messageListEl = ref<HTMLElement | null>(null);
+  const composerEl = ref<HTMLElement | null>(null);
   const messageContentEl = ref<HTMLElement | null>(null);
   const composerInput = ref<InstanceType<typeof ChatComposerInput> | null>(null);
   const composerDraftSession = shallowRef(createCommunityChatDraftSession());
@@ -1274,6 +1301,7 @@
   const messageViewport = useCommunityChatViewportController({
     element: messageListEl,
     contentElement: messageContentEl,
+    getComposerHeight: () => (bookmark.isDesktop ? composerEl.value?.getBoundingClientRect().height : undefined),
     isLatestWindow: () => isLatestMessageWindow.value,
     onMetrics: (metrics) => {
       distanceFromBottom.value = metrics.distanceFromBottom;
@@ -1368,6 +1396,14 @@
     Boolean(workspaceActive.value && props.access.realtimeEnabled && props.access.canRead),
   );
   const realtimeIdentityKey = computed(() => `${currentUser.id || 'guest'}:${currentUser.role || 'visitor'}`);
+  const historyScope = computed(() =>
+    workspaceActive.value && props.access.canRead && selectedRoomSlug.value
+      ? JSON.stringify([realtimeIdentityKey.value, selectedRoomSlug.value])
+      : '',
+  );
+  watch(historyScope, (_scope, previous) => {
+    if (previous) historyOpen.value = false;
+  });
   const postLinkVisibilityRevision = ref(0);
   const postLinkScope = computed(() =>
     workspaceActive.value && props.access.canRead && selectedRoomSlug.value
@@ -2223,10 +2259,10 @@
     }, 1800);
   }
 
-  async function jumpToMessage(publicId: string) {
+  async function jumpToMessage(publicId: string, { reload = false } = {}) {
     const normalizedPublicId = String(publicId || '').trim();
     if (!normalizedPublicId || normalizedPublicId.startsWith('pending-')) return;
-    if (chatMessages.value.some((item) => item.publicId === normalizedPublicId)) {
+    if (!reload && chatMessages.value.some((item) => item.publicId === normalizedPublicId)) {
       showTransientMessageFocus(normalizedPublicId);
       await scrollToFocusedMessage(normalizedPublicId);
       return;
@@ -2241,6 +2277,43 @@
       message.warning(t('communityChat.sourceMessageUnavailable'));
     }
   }
+
+  function setHistoryOpen(open: boolean) {
+    const anchor = messageViewport.shouldFollowLatest() ? null : captureMessageViewportAnchor();
+    historyOpen.value = open;
+    if (anchor) void restoreMessageViewportAnchor(anchor);
+  }
+
+  function closeHistory() {
+    setHistoryOpen(false);
+    historyButton.value?.$el.focus({ preventScroll: true });
+  }
+
+  function toggleHistory() {
+    if (historyOpen.value) return closeHistory();
+    historyVisited.value = true;
+    setHistoryOpen(true);
+    if (bookmark.isDesktop) void nextTick(() => historyPanel.value?.focusSearch());
+  }
+
+  function locateFromHistory(publicId: string) {
+    if (!bookmark.isDesktop) {
+      historyOpen.value = false;
+      historyButton.value?.$el.focus({ preventScroll: true });
+    }
+    return jumpToMessage(publicId, { reload: true });
+  }
+
+  watch(
+    () => props.unblockRevision,
+    () => {
+      historyVisibilityRevision.value++;
+      postLinkVisibilityRevision.value++;
+      if (!workspaceActive.value || !selectedRoomSlug.value) return;
+      rememberReadingPosition();
+      void loadInitial();
+    },
+  );
 
   async function clearFocusMessageRoute() {
     const routeValue = focusMessageFromRoute.value;
@@ -2495,6 +2568,10 @@
     if (bookmark.isMobile) {
       expressionPanelOpen.value = false;
     }
+  }
+
+  function retainComposerFocus(event: PointerEvent) {
+    if (bookmark.isMobile && composerInput.value?.$el.contains(document.activeElement)) event.preventDefault();
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
@@ -2996,10 +3073,14 @@
         await loadPinnedMessage();
         return;
       }
-      if (reason === 'recall') await loadPinnedMessage();
+      if (reason === 'recall') {
+        historyVisibilityRevision.value++;
+        await loadPinnedMessage();
+      }
       await refreshLatest({ force: true });
       return;
     }
+    historyVisibilityRevision.value++;
     await loadPinnedMessage();
     const removedFocusedMessage = focusedMessagePublicId.value === messagePublicId;
     chatMessages.value = chatMessages.value.filter((item) => item.publicId !== messagePublicId);
@@ -3599,6 +3680,7 @@
     try {
       const response = await recallCommunityChatMessage(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_CHAT_RECALL_FAILED');
+      historyVisibilityRevision.value++;
       if (reeditSnapshot) {
         const recalledAt = new Date(String(response.data?.recalledAt || '')).getTime();
         const recallBaseTime = Number.isFinite(recalledAt) ? recalledAt : communityClock.value;
@@ -3649,6 +3731,7 @@
     try {
       const response = await deleteCommunityChatMessage(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_CHAT_DELETE_FAILED');
+      historyVisibilityRevision.value++;
       mobileMessageActionsVisible.value = false;
       if (replyTarget.value?.publicId === chatMessage.publicId) cancelReply();
       chatMessages.value = chatMessages.value.filter((item) => item.publicId !== chatMessage.publicId);
@@ -4641,6 +4724,8 @@
     try {
       const response = await blockCommunityChatMessageAuthor(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_BLOCK_FAILED');
+      emit('blocked');
+      historyVisibilityRevision.value++;
       postLinkVisibilityRevision.value++;
       void recordOperation({ module: '公共聊天室', operation: '屏蔽消息作者' });
       message.success(t('communityChat.blocks.success', { name: authorName(chatMessage) }));
@@ -5269,21 +5354,28 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .community-workspace {
+    .workspace-open-surface();
+    --chat-history-track: 0px;
     box-sizing: border-box;
     width: 100%;
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--chat-history-track);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 20px;
-    background: var(--card-background);
+  }
+
+  .community-workspace.has-history {
+    // 窄屏同时给聊天和记录保留可操作宽度。
+    --chat-history-track: min(var(--chat-history-width, var(--ui-layout-340, 340px)), 42%);
   }
 
   .community-workspace.has-room-list {
-    grid-template-columns: var(--ui-layout-270, 270px) minmax(0, 1fr);
+    grid-template-columns: var(--ui-layout-270, 270px) minmax(0, 1fr) var(--chat-history-track);
   }
 
   .community-workspace__rooms {
@@ -5419,7 +5511,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    background: var(--surface-page-bg, var(--background-color));
   }
 
   .community-message-stream {
@@ -5434,7 +5525,7 @@
   .community-pinned-message {
     min-width: 0;
     min-height: var(--ui-layout-38, 38px);
-    padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-9, 9px);
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -5506,8 +5597,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-16, 16px);
-    border-bottom: 1px solid var(--surface-divider-color);
-    background: var(--card-background);
+    border-bottom: 1px solid var(--workspace-divider);
   }
 
   .community-conversation-header__title {
@@ -5586,11 +5676,19 @@
     gap: var(--ui-space-10, 10px);
   }
 
-  .community-conversation-header__settings {
+  .community-conversation-header__tool.b_btn {
     min-height: var(--ui-layout-34, 34px);
     gap: var(--ui-space-5, 5px);
     color: var(--desc-color);
     background: transparent;
+    border: 1px solid var(--workspace-border);
+    white-space: nowrap;
+  }
+
+  .community-conversation-header__tool.b_btn.is-active {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    border-color: var(--primary-color);
   }
 
   .community-conversation-header__delivery {
@@ -5627,10 +5725,11 @@
     overscroll-behavior-y: contain;
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
-    padding: var(--ui-space-18, 18px) clamp(var(--ui-space-14, 14px), 3vw, var(--ui-space-32, 32px)) var(--ui-space-22, 22px);
+    padding-block: var(--ui-space-18, 18px) var(--ui-space-22, 22px);
     box-sizing: border-box;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
+    scrollbar-gutter: stable both-edges;
     --avatar-frame-scroll-secondary-play-state: running;
   }
 
@@ -5663,6 +5762,22 @@
 
   .community-message-list__content {
     min-height: 100%;
+    width: 100%;
+    max-width: var(--chat-lane-width, 100%);
+    box-sizing: border-box;
+    margin-inline: auto;
+    padding-inline: var(--chat-lane-gutter, var(--ui-space-24, 24px));
+  }
+
+  .community-workspace:not(.has-history) {
+    .community-message-list__content,
+    .community-composer {
+      margin-inline-start: var(--chat-lane-closed-start, auto);
+    }
+
+    .community-message-list__new {
+      left: calc(50% - var(--chat-lane-shift, 0px));
+    }
   }
 
   .community-message-list__new {
@@ -5774,12 +5889,10 @@
   }
 
   .community-message {
-    --community-message-content-width: min(var(--ui-layout-720, 720px), 86%);
-
     box-sizing: border-box;
     width: 100%;
     margin-bottom: var(--ui-space-2, 2px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+    padding-block: var(--ui-space-8, 8px);
     border-radius: 12px;
     background-color: transparent;
     display: flex;
@@ -5845,7 +5958,11 @@
 
   .community-message__body {
     min-width: 0;
-    max-width: calc(var(--community-message-content-width) - var(--ui-layout-50, 50px));
+    max-width: min(
+      var(--ui-layout-680, 680px),
+      calc(var(--chat-lane-width, 100%) * 0.68),
+      calc(100% - var(--ui-layout-40, 40px) - var(--ui-space-15, 15px))
+    );
     display: grid;
     gap: var(--ui-space-5, 5px);
   }
@@ -6091,11 +6208,6 @@
   }
 
   .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--post) {
-    --chat-link-surface: var(--workspace-canvas);
-    --chat-link-active-surface: var(--surface-card-hover-bg);
-    --chat-link-text: var(--text-color);
-    --chat-link-kind: var(--workspace-purple-text);
-    --chat-link-icon-surface: var(--workspace-purple-selected);
     max-width: min(100%, var(--ui-layout-460, 460px));
     gap: var(--ui-space-8, 8px);
     margin-block: var(--ui-space-5, 5px);
@@ -6119,40 +6231,7 @@
 
     .chat-message-link__arrow {
       display: inline-flex;
-      color: var(--chat-link-kind, var(--workspace-muted));
     }
-
-    @media (hover: hover) and (pointer: fine) {
-      &:hover {
-        border-color: var(--chat-link-border, var(--workspace-border));
-        background: var(--chat-link-active-surface);
-
-        .chat-message-link__title {
-          text-decoration: underline;
-          text-underline-offset: 0.15em;
-        }
-      }
-    }
-  }
-
-  .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--post) {
-    --chat-link-surface: var(--chat-post-on-accent-surface);
-    --chat-link-active-surface: var(--chat-post-on-accent-active-surface);
-    --chat-link-border: var(--chat-post-on-accent-border);
-    --chat-link-icon-surface: var(--chat-post-on-accent-icon-surface);
-    --chat-link-kind: var(--chat-post-on-accent-detail);
-    --chat-link-icon: var(--chat-link-kind);
-    box-shadow: 0 var(--ui-space-2, 2px) var(--ui-space-6, 6px) var(--chat-post-on-accent-shadow-color);
-  }
-
-  html[data-theme='night'] .community-message.is-own .community-message__content:not(.is-standalone-card) :deep(.chat-message-link--entry:not(.chat-message-link--post)) {
-    --chat-link-surface: #383552;
-    --chat-link-border: #a5a0d8;
-    --chat-link-text: #faf8ff;
-    --chat-link-kind: #ddd8f1;
-    --chat-link-icon: #fff2bb;
-    --chat-link-icon-surface: #4d496a;
-    --chat-link-active-surface: #494467;
   }
 
   .community-message.is-own .community-message__mention {
@@ -6244,9 +6323,11 @@
   }
 
   .community-composer {
-    padding: var(--ui-space-7, 7px) var(--ui-space-14, 14px) var(--ui-space-12, 12px);
-    border-top: 1px solid var(--surface-divider-color);
-    background: var(--card-background);
+    width: 100%;
+    max-width: var(--chat-lane-width, 100%);
+    margin-inline: auto;
+    box-sizing: border-box;
+    padding: var(--ui-space-7, 7px) var(--chat-lane-gutter, var(--ui-space-24, 24px)) var(--ui-space-12, 12px);
   }
 
   .community-composer__surface {
@@ -6565,19 +6646,13 @@
   }
 
   @media (max-width: 767px) {
-    .community-workspace {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-      border: 0;
-      border-radius: 0;
-    }
-
     .community-workspace.has-room-list {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) var(--chat-history-track);
       grid-template-rows: auto minmax(0, 1fr);
     }
 
     .community-workspace__rooms {
+      grid-column: 1 / -1;
       padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px) var(--ui-space-8, 8px);
       overflow-x: auto;
       overflow-y: hidden;
@@ -6625,6 +6700,7 @@
       height: var(--chat-header-height, 52px);
       min-height: var(--chat-header-height, 52px);
       padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
+      gap: var(--ui-space-6, 6px);
     }
 
     .community-conversation-header__title > span {
@@ -6642,20 +6718,20 @@
       gap: var(--ui-space-6, 6px);
     }
 
-    .community-conversation-header__settings {
-      width: 38px;
-      min-width: 38px;
-      min-height: 38px;
-      padding: 0;
+    .community-conversation-header__actions {
+      gap: var(--ui-space-4, 4px);
     }
 
-    .community-conversation-header__settings span {
-      display: none;
+    .community-conversation-header__tool.b_btn {
+      width: var(--ui-control-44, 44px);
+      min-width: var(--ui-control-44, 44px);
+      min-height: var(--ui-control-44, 44px);
+      padding: 0;
     }
 
     .community-pinned-message {
       min-height: 36px;
-      padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
+      padding: var(--ui-space-3, 3px) var(--ui-space-5, 5px);
     }
 
     .community-pinned-message__jump {
@@ -6668,7 +6744,8 @@
     }
 
     .community-message-list {
-      padding: var(--ui-space-14, 14px) var(--ui-space-10, 10px) var(--ui-space-18, 18px);
+      padding-block: var(--ui-space-14, 14px) var(--ui-space-18, 18px);
+      scrollbar-gutter: auto;
     }
 
     .community-message {
@@ -6725,7 +6802,8 @@
     }
 
     .community-composer {
-      padding: 5px 8px calc(8px + env(safe-area-inset-bottom));
+      padding: var(--ui-space-5, 5px) var(--chat-lane-gutter, var(--ui-space-8, 8px))
+        calc(var(--ui-space-8, 8px) + env(safe-area-inset-bottom));
     }
 
     .community-composer__surface {
@@ -6772,6 +6850,19 @@
     .community-composer__actions > span {
       min-width: 38px;
       font-size: 8px;
+    }
+
+    .has-history .community-composer__toolbar {
+      flex-wrap: wrap;
+    }
+
+    .has-history .community-composer__actions {
+      margin-inline-start: auto;
+    }
+
+    .has-history .community-composer__upload-hint {
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
 
     .community-composer__guest {

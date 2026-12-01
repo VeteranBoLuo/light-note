@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { shouldSkipApiLog, summarizeApiLogPayload } from './logPolicy.js';
 
+it('聊天室搜索日志不保存关键词或消息游标', () => {
+  expect(summarizeApiLogPayload('/api/community-chat/rooms/general/search', { query: '私密关键词', before: 'message-id' }))
+    .toEqual({ payloadSummary: 'community_chat_search' });
+});
+
 it.each(['status', 'request', 'confirm'])('更换邮箱日志不保存密码、邮箱、票据或验证码：%s', (action) => {
   expect(summarizeApiLogPayload(`/api/user/email-change/${action}`, { email: 'private@example.com', oldPassword: 'secret', challenge: 'secret-ticket', code: '123456' }))
     .toEqual({ payloadSummary: 'account_email_change_omitted' });

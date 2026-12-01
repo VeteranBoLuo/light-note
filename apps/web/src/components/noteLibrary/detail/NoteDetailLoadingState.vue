@@ -6,14 +6,12 @@
     :aria-live="error ? 'assertive' : 'polite'"
     :aria-label="t(titleKey)"
   >
-    <div v-if="error" class="note-detail-loading-state__error">
+    <ResourceLoginPrompt v-if="error && loginRequired" @login="emit('login')" />
+    <div v-else-if="error" class="note-detail-loading-state__error">
       <h2>{{ t(titleKey) }}</h2>
-      <BButton v-if="loginRequired" type="primary" @click="emit('login')">{{ t('auth.login') }}</BButton>
-      <template v-else>
-        <p>{{ t(unavailable ? 'noteDetail.unavailableDescription' : 'noteDetail.loadFailedDescription') }}</p>
-        <BButton v-if="unavailable" type="primary" @click="emit('back')">{{ t('noteDetail.returnToLibrary') }}</BButton>
-        <BButton v-else type="primary" @click="emit('retry')">{{ t('noteDetail.retryLoad') }}</BButton>
-      </template>
+      <p>{{ t(unavailable ? 'noteDetail.unavailableDescription' : 'noteDetail.loadFailedDescription') }}</p>
+      <BButton v-if="unavailable" type="primary" @click="emit('back')">{{ t('noteDetail.returnToLibrary') }}</BButton>
+      <BButton v-else type="primary" @click="emit('retry')">{{ t('noteDetail.retryLoad') }}</BButton>
     </div>
     <template v-else>
       <span class="sr-only">{{ t('noteDetail.loadingDescription') }}</span>
@@ -50,6 +48,7 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import ResourceLoginPrompt from '@/components/login/ResourceLoginPrompt.vue';
 
   const props = withDefaults(
     defineProps<{
@@ -73,7 +72,7 @@
   }>();
   const titleKey = computed(() => {
     if (!props.error) return 'noteDetail.loadingTitle';
-    if (props.loginRequired) return 'noteDetail.loginToView';
+    if (props.loginRequired) return 'auth.resourceLogin.title';
     return props.unavailable ? 'noteDetail.unavailableTitle' : 'noteDetail.loadFailedTitle';
   });
   const { t } = useI18n();

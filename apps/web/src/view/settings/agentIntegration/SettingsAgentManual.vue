@@ -17,14 +17,34 @@
       :aria-label="t('agentIntegration.manual.client')"
       variant="line"
     />
-    <div class="manual-grid">
-      <figure class="manual-diagram">
+    <div class="manual-grid" :class="{
+      'manual-grid--doubao-fill': activeStep?.key === 'doubaoFill',
+      'manual-grid--other': otherPlatform,
+    }">
+      <section v-if="otherPlatform" class="manual-diagram manual-other-guide" aria-labelledby="manual-other-title">
+        <h3 id="manual-other-title">{{ t('agentIntegration.manual.otherTitle') }}</h3>
+        <ol class="manual-other-steps">
+          <li v-for="(step, index) in otherSteps" :key="step">
+            <span class="manual-step-number" aria-hidden="true">{{ index + 1 }}</span>
+            <div>
+              <strong>{{ t('agentIntegration.manual.otherSteps.' + step + '.title') }}</strong>
+              <p class="manual-path">{{ t('agentIntegration.manual.otherSteps.' + step + '.description') }}</p>
+            </div>
+          </li>
+        </ol>
+        <aside class="manual-other-auth">
+          <strong>{{ t('agentIntegration.manual.otherAuthTitle') }}</strong>
+          <p class="manual-note">{{ t('agentIntegration.manual.otherAuth') }}</p>
+        </aside>
+        <p class="manual-note">{{ t('agentIntegration.manual.reuse') }}</p>
+      </section>
+      <figure v-else-if="activeStep" class="manual-diagram">
         <figcaption class="manual-screenshot-caption">
           <strong>{{ t('agentIntegration.manual.stepsLabel') }}</strong>
           <BButton type="text" size="small" @click="openPreview">{{ t('agentIntegration.manual.enlarge') }}</BButton>
         </figcaption>
         <nav class="manual-steps" :aria-label="t('agentIntegration.manual.stepsLabel')">
-          <ol class="manual-step-list" :class="{ 'manual-step-list--workbuddy': workBuddy }">
+          <ol class="manual-step-list" :class="{ 'manual-step-list--compact': steps.length > 2 }">
             <li v-for="(step, index) in steps" :key="step.key">
               <BButton
                 type="text"
@@ -44,7 +64,7 @@
           <div class="manual-instructions" aria-live="polite">
             <p class="manual-path">{{ t('agentIntegration.manual.steps.' + activeStep.key + '.instruction') }}</p>
             <p v-if="lastStep" class="manual-restart">
-              <strong>{{ t('agentIntegration.manual.restartLabel', { client }) }}</strong>
+              <strong>{{ t('agentIntegration.manual.restartLabel', { client: clientLabel }) }}</strong>
               {{ t('agentIntegration.manual.restartHint') }}
             </p>
           </div>
@@ -52,6 +72,7 @@
             class="manual-screenshot"
             :class="{
               'manual-screenshot--workbuddy': workBuddy,
+              'manual-screenshot--doubao-fill': activeStep.key === 'doubaoFill',
               'manual-screenshot--wide': activeStep.key === 'workBuddyList' || activeStep.key === 'workBuddyEnable',
             }"
             :style="{ aspectRatio: screenshotAspect }"
@@ -69,10 +90,10 @@
               <span v-if="activeStep.highlight" class="manual-highlight" :class="'manual-highlight-' + activeStep.key" aria-hidden="true"></span>
             </span>
           </BButton>
-          <p v-if="activeStep.key === 'codexFill' || activeStep.key === 'workBuddyFill'" class="manual-note">
+          <p v-if="['codexFill', 'workBuddyFill', 'doubaoFill'].includes(activeStep.key)" class="manual-note">
             {{ t('agentIntegration.manual.screenshotHint') }}
           </p>
-          <p v-else-if="activeStep.key === 'workBuddyEnable'" class="manual-note">
+          <p v-else-if="['workBuddyEnable', 'doubaoEnable'].includes(activeStep.key)" class="manual-note">
             {{ t('agentIntegration.manual.enabledExample') }}
           </p>
         </div>
@@ -85,77 +106,99 @@
             <label for="manual-mcp-name">{{ t('agentIntegration.manual.suggestedName') }}</label>
             <div class="manual-input-row">
               <BInput id="manual-mcp-name" :value="serverName" readonly />
-              <BButton @click="copyValue(serverName)">{{ t('agentIntegration.manual.copyServerName') }}</BButton>
+              <SettingsAgentManualCopyButton
+                :label="t('agentIntegration.manual.copyServerName')"
+                :copied="copiedField === 'name'"
+                compact-label
+                @click="copyValue('name', serverName)"
+              />
             </div>
           </div>
           <div class="manual-field">
-            <label for="manual-mcp-url">1. URL</label>
+            <label for="manual-mcp-url">URL</label>
             <div class="manual-input-row">
               <BInput id="manual-mcp-url" :value="mcpUrl" readonly />
-              <BButton :disabled="!mcpUrl" @click="copyValue(mcpUrl)">{{ t('agentIntegration.manual.copyUrl') }}</BButton>
-            </div>
-          </div>
-          <div class="manual-field">
-            <label for="manual-mcp-header">2. {{ t('agentIntegration.manual.headerName') }}</label>
-            <div class="manual-input-row">
-              <BInput id="manual-mcp-header" :value="headerName" readonly />
-              <BButton @click="copyValue(headerName)">{{ t('agentIntegration.manual.copyName') }}</BButton>
+              <SettingsAgentManualCopyButton
+                :label="t('agentIntegration.manual.copyUrl')"
+                :copied="copiedField === 'url'"
+                compact-label
+                :disabled="!mcpUrl"
+                @click="copyValue('url', mcpUrl)"
+              />
             </div>
           </div>
         </template>
-        <div class="manual-field">
-          <label for="manual-mcp-secret">
-            {{ workBuddy ? t('agentIntegration.manual.config') : '3. ' + t('agentIntegration.manual.headerValue') }}
-          </label>
-          <div :class="workBuddy ? 'manual-config-block' : 'manual-input-row'">
-            <BInput
-              id="manual-mcp-secret"
-              :key="client"
-              :type="workBuddy ? 'textarea' : 'text'"
-              :rows="isMobileLayout ? 7 : 11"
-              :value="visibleValue"
-              readonly
-            />
-            <BButton
-              type="primary"
-              :loading="issuing"
-              :disabled="!mcpUrl || !token"
-              @click="copyConfigValue"
-            >
-              {{ t('agentIntegration.manual.' + copyAction) }}
-            </BButton>
+        <div
+          :class="workBuddy ? 'manual-header-fields' : 'manual-header-pair'"
+          :role="workBuddy ? undefined : 'group'"
+          :aria-labelledby="workBuddy ? undefined : 'manual-header-title'"
+        >
+          <h4 v-if="!workBuddy" id="manual-header-title">
+            <SvgIcon :src="icon.toolbox.local" :size="16" aria-hidden="true" />
+            {{ t('agentIntegration.manual.httpHeader') }}
+          </h4>
+          <div v-if="!workBuddy" class="manual-field">
+            <label for="manual-mcp-header">{{ t('agentIntegration.manual.headerName') }}</label>
+            <div class="manual-input-row">
+              <BInput id="manual-mcp-header" :value="headerName" readonly />
+              <SettingsAgentManualCopyButton
+                :label="t('agentIntegration.manual.copyName')"
+                :copied="copiedField === 'headerName'"
+                compact-label
+                @click="copyValue('headerName', headerName)"
+              />
+            </div>
           </div>
-          <div v-if="token || feedback === 'issueFailed'" class="manual-actions">
-            <BButton v-if="token" type="text" size="small" @click="showValue = !showValue">
-              {{ t('agentIntegration.manual.' + (showValue ? 'hide' : 'show')) }}
-            </BButton>
-            <BButton v-else size="small" :loading="issuing" @click="loadToken">
-              {{ t('agentIntegration.retry') }}
-            </BButton>
+          <div class="manual-field">
+            <label for="manual-mcp-secret">
+              {{ t(workBuddy ? 'agentIntegration.manual.config' : 'agentIntegration.manual.headerValue') }}
+            </label>
+            <div :class="workBuddy ? 'manual-config-block' : 'manual-input-row'">
+              <BInput
+                id="manual-mcp-secret"
+                :key="client"
+                :type="workBuddy ? 'textarea' : 'text'"
+                :rows="isMobileLayout ? 7 : 11"
+                :value="visibleValue"
+                readonly
+              />
+              <SettingsAgentManualCopyButton
+                :label="t('agentIntegration.manual.' + copyAction)"
+                :copied="copiedField === 'config'"
+                :compact-label="!workBuddy"
+                :loading="issuing"
+                :disabled="!mcpUrl || !token"
+                @click="copyConfigValue"
+              />
+            </div>
+            <div v-if="token || issueFailed" class="manual-actions">
+              <BButton v-if="token" type="text" size="small" @click="showValue = !showValue">
+                {{ t('agentIntegration.manual.' + (showValue ? 'hide' : 'show')) }}
+              </BButton>
+              <BButton v-else size="small" :loading="issuing" @click="loadToken">
+                {{ t('agentIntegration.retry') }}
+              </BButton>
+            </div>
           </div>
         </div>
         <p v-if="replacedLegacy" class="manual-note" role="status">{{ t('agentIntegration.manual.legacyUpdated') }}</p>
-        <div class="manual-config-notes">
-          <p class="manual-note">{{ t(workBuddy ? 'agentIntegration.manual.mergeConfig' : 'agentIntegration.manual.codexSave') }}</p>
+        <div v-if="activeGuide.configNote" class="manual-config-notes">
+          <p class="manual-note">{{ t('agentIntegration.manual.' + activeGuide.configNote) }}</p>
           <p class="manual-note">{{ t('agentIntegration.manual.reuse') }}</p>
         </div>
         <div v-if="guideError" class="manual-actions">
           <span class="manual-error" role="status">{{ t('agentIntegration.manual.guideError') }}</span>
           <BButton size="small" @click="loadGuide">{{ t('agentIntegration.retry') }}</BButton>
         </div>
-        <p
-          v-if="feedback"
-          class="manual-feedback"
-          :class="{ 'manual-error': feedback !== 'copied' }"
-          role="status"
-        >{{ t('agentIntegration.manual.' + feedback) }}</p>
+        <p v-if="issueFailed" class="manual-feedback manual-error" role="status">{{ t('agentIntegration.manual.issueFailed') }}</p>
+        <p v-if="copyFailed" class="manual-feedback manual-error" role="status">{{ t('agentIntegration.manual.copyFailed') }}</p>
       </section>
     </div>
   </BModal>
   <BImageViewer
-    v-if="previewOpen"
+    v-if="previewOpen && activeStep"
     v-model:visible="previewOpen"
-    :title="client + ' · ' + t('agentIntegration.manual.screenshot')"
+    :title="clientLabel + ' · ' + t('agentIntegration.manual.screenshot')"
     :images="previewImages"
     :initial-id="activeStep.key"
   />
@@ -172,12 +215,18 @@
   import workBuddyScreenshot from '@/assets/img/agent-integration/workbuddy-mcp-settings.webp';
   import workBuddyTrust from '@/assets/img/agent-integration/workbuddy-mcp-trust.webp';
   import workBuddyEnabled from '@/assets/img/agent-integration/workbuddy-mcp-enabled.webp';
+  import doubaoConnectors from '@/assets/img/agent-integration/doubao-work-connectors.webp';
+  import doubaoScreenshot from '@/assets/img/agent-integration/doubao-work-mcp-settings.webp';
+  import doubaoEnabled from '@/assets/img/agent-integration/doubao-work-mcp-enabled.webp';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
+  import icon from '@/config/icon';
   import { copyTextToClipboard } from '@/utils/clipboard';
+  import SettingsAgentManualCopyButton from './SettingsAgentManualCopyButton.vue';
 
   const BImageViewer = defineAsyncComponent(() => import('@/components/base/Viewer/BImageViewer.vue'));
 
@@ -188,11 +237,11 @@
   defineEmits<{ close: [] }>();
   const { t } = useI18n();
   const isMobileLayout = useMobileLayout();
-  const clients = ['Codex', 'WorkBuddy'];
   const client = ref('Codex');
   const stepIndex = ref(0);
   const previewOpen = ref(false);
   let previewTrigger: HTMLElement | null = null;
+  const otherSteps = ['add', 'fill', 'verify'] as const;
   const codexSteps = [
     { key: 'codexAdd', width: 1902, height: 827, image: codexAdd, highlight: true },
     { key: 'codexFill', width: 1536, height: 1024, image: codexScreenshot, highlight: false },
@@ -204,6 +253,24 @@
     { key: 'workBuddyTrust', width: 1728, height: 822, image: workBuddyTrust, highlight: false },
     { key: 'workBuddyEnable', width: 1750, height: 859, image: workBuddyEnabled, highlight: false },
   ];
+  const doubaoSteps = [
+    { key: 'doubaoAdd', width: 2060, height: 763, image: doubaoConnectors, highlight: false },
+    { key: 'doubaoFill', width: 1448, height: 1086, image: doubaoScreenshot, highlight: false },
+    { key: 'doubaoEnable', width: 1774, height: 887, image: doubaoEnabled, highlight: false },
+  ];
+  const clientGuides = {
+    Codex: { steps: codexSteps, configNote: 'codexSave' },
+    WorkBuddy: { steps: workBuddySteps, configNote: 'mergeConfig' },
+    doubaoWork: { steps: doubaoSteps, configNote: 'doubaoSave' },
+    other: { steps: [], configNote: null },
+  };
+  const clients = computed(() => [
+    { key: 'Codex', label: 'Codex' },
+    { key: 'WorkBuddy', label: 'WorkBuddy' },
+    { key: 'doubaoWork', label: t('agentIntegration.manual.doubaoWork') },
+    { key: 'other', label: t('agentIntegration.manual.otherPlatform') },
+  ]);
+  const clientLabel = computed(() => clients.value.find(({ key }) => key === client.value)?.label ?? client.value);
   const serverName = 'LightNote';
   const headerName = 'Authorization';
   const sampleHeader = 'Bearer <token>';
@@ -213,11 +280,18 @@
   const replacedLegacy = ref(false);
   const guideError = ref(false);
   const issuing = ref(false);
-  const feedback = ref<'copied' | 'copyFailed' | 'issueFailed'>();
+  const issueFailed = ref(false);
+  const copyFailed = ref(false);
+  type CopyField = 'name' | 'url' | 'headerName' | 'config';
+  const copiedField = ref<CopyField>();
+  let copySequence = 0;
+  let copyLabelTimer: number | undefined;
   const controller = new AbortController();
 
   const workBuddy = computed(() => client.value === 'WorkBuddy');
-  const steps = computed(() => workBuddy.value ? workBuddySteps : codexSteps);
+  const otherPlatform = computed(() => client.value === 'other');
+  const activeGuide = computed(() => clientGuides[client.value as keyof typeof clientGuides] ?? clientGuides.Codex);
+  const steps = computed(() => activeGuide.value.steps);
   const activeStep = computed(() => steps.value[stepIndex.value] ?? steps.value[0]);
   const lastStep = computed(() => stepIndex.value === steps.value.length - 1);
   const stepTitle = (key: string) => t('agentIntegration.manual.steps.' + key + '.title');
@@ -230,10 +304,10 @@
     fileName: key + '.webp',
   })));
   const screenshotRatio = computed(() => {
-    const { width, height } = activeStep.value;
-    return width / height;
+    const step = activeStep.value;
+    return step ? step.width / step.height : 1;
   });
-  const screenshotAspect = computed(() => workBuddy.value ? screenshotRatio.value : Math.max(8 / 5, screenshotRatio.value));
+  const screenshotAspect = computed(() => client.value === 'Codex' ? Math.max(8 / 5, screenshotRatio.value) : screenshotRatio.value);
   const screenshotWidth = computed(() => `${Math.min(1, screenshotRatio.value / screenshotAspect.value) * 100}%`);
 
   function openPreview(event: MouseEvent) {
@@ -276,22 +350,34 @@
     }
   }
 
-  async function copyValue(value: string) {
+  function resetCopyLabel() {
+    window.clearTimeout(copyLabelTimer);
+    copyLabelTimer = undefined;
+    copiedField.value = undefined;
+  }
+
+  async function copyValue(field: CopyField, value: string) {
+    const sequence = ++copySequence;
     const copied = await copyTextToClipboard(value).catch(() => false);
-    if (!controller.signal.aborted) feedback.value = copied ? 'copied' : 'copyFailed';
+    if (controller.signal.aborted || sequence !== copySequence) return;
+    resetCopyLabel();
+    copyFailed.value = !copied;
+    if (!copied) return;
+    copiedField.value = field;
+    copyLabelTimer = window.setTimeout(resetCopyLabel, 2000);
   }
 
   async function loadToken() {
     if (issuing.value) return;
     issuing.value = true;
-    feedback.value = undefined;
+    issueFailed.value = false;
     try {
       const grant = await props.loadGrant(props.grantId);
       if (controller.signal.aborted) return;
       token.value = grant.accessToken;
       replacedLegacy.value = !!grant.replacedLegacy;
     } catch {
-      if (!controller.signal.aborted) feedback.value = 'issueFailed';
+      if (!controller.signal.aborted) issueFailed.value = true;
     } finally {
       issuing.value = false;
     }
@@ -300,19 +386,24 @@
   async function copyConfigValue() {
     if (!mcpUrl.value || !token.value) return;
     const headerValue = `Bearer ${token.value}`;
-    await copyValue(workBuddy.value ? workBuddyConfig(headerValue) : headerValue);
+    await copyValue('config', workBuddy.value ? workBuddyConfig(headerValue) : headerValue);
   }
 
   watch(client, () => {
     stepIndex.value = 0;
     showValue.value = false;
-    if (feedback.value !== 'issueFailed') feedback.value = undefined;
+    copySequence++;
+    resetCopyLabel();
+    copyFailed.value = false;
   });
   onMounted(() => {
     void loadGuide();
     void loadToken();
   });
-  onBeforeUnmount(() => controller.abort());
+  onBeforeUnmount(() => {
+    controller.abort();
+    window.clearTimeout(copyLabelTimer);
+  });
 </script>
 
 <style scoped lang="less">
@@ -333,7 +424,7 @@
     list-style: none;
   }
 
-  .manual-step-list--workbuddy {
+  .manual-step-list--compact {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ui-space-4, 4px);
@@ -408,6 +499,11 @@
     padding-block-start: var(--ui-space-16, 16px);
   }
 
+  .manual-grid--doubao-fill,
+  .manual-grid--other {
+    padding-block-end: var(--ui-space-16, 16px);
+  }
+
   .manual-fields {
     grid-column: 2;
     grid-row: 1;
@@ -436,19 +532,47 @@
   }
 
   .manual-field label {
-    font-weight: 600;
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 500;
+  }
+
+  .manual-header-fields {
+    display: contents;
+  }
+
+  .manual-header-pair {
+    display: grid;
+    gap: var(--ui-space-10, 10px);
+    min-width: 0;
+    margin-inline: calc(-1 * var(--ui-space-10, 10px));
+    padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px) var(--ui-space-8, 8px);
+    border-radius: var(--ui-space-10, 10px);
+    background: var(--surface-panel-bg);
+    box-shadow: inset 0 0 0 1px var(--surface-border-color);
+  }
+
+  .manual-header-pair h4 {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    margin: 0;
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 650;
   }
 
   .manual-input-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-112, 112px);
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-88, 88px);
+    align-items: center;
     gap: var(--ui-space-8, 8px);
 
     > .b_btn {
       width: 100%;
       height: auto;
       min-height: var(--ui-control-32, 32px);
-      padding-inline: var(--ui-space-8, 8px);
+      padding-inline: var(--ui-space-4, 4px);
       line-height: 1.25;
       white-space: normal;
     }
@@ -460,6 +584,7 @@
 
     > .b_btn {
       justify-self: end;
+      min-width: var(--ui-layout-112, 112px);
     }
   }
 
@@ -531,6 +656,49 @@
     border-radius: var(--ui-space-12, 12px);
   }
 
+  .manual-other-guide {
+    align-self: start;
+  }
+
+  .manual-other-guide h3 {
+    margin: 0;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 650;
+  }
+
+  .manual-other-steps {
+    display: grid;
+    gap: var(--ui-space-14, 14px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .manual-other-steps li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--ui-space-8, 8px);
+  }
+
+  .manual-other-steps .manual-step-number {
+    margin-block-start: var(--ui-space-2, 2px);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-12, 12px);
+  }
+
+  .manual-other-steps strong,
+  .manual-other-auth strong {
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
+  }
+
+  .manual-other-auth {
+    padding-block-start: var(--ui-space-10, 10px);
+    border-block-start: 1px solid var(--surface-border-color);
+  }
+
   .manual-screenshot-caption {
     justify-content: space-between;
     font-size: var(--ui-font-13, 13px);
@@ -556,7 +724,8 @@
     cursor: zoom-in;
   }
 
-  .manual-screenshot--workbuddy.b_btn {
+  .manual-screenshot--workbuddy.b_btn,
+  .manual-screenshot--doubao-fill.b_btn {
     max-width: var(--ui-layout-320, 320px);
     justify-self: start;
   }
@@ -617,6 +786,8 @@
 
   :global(html.light-note-mobile-rendering .manual-client-tabs) {
     margin-inline: var(--ui-space-16, 16px);
+    column-gap: var(--ui-space-12, 12px);
+    overflow-x: auto;
   }
 
   :global(html.light-note-mobile-rendering .manual-fields),
@@ -624,11 +795,11 @@
     grid-area: auto;
   }
 
-  :global(html.light-note-mobile-rendering .manual-step-list--workbuddy) {
+  :global(html.light-note-mobile-rendering .manual-step-list--compact) {
     gap: var(--ui-space-2, 2px);
   }
 
-  :global(html.light-note-mobile-rendering .manual-step-list--workbuddy .manual-step.b_btn) {
+  :global(html.light-note-mobile-rendering .manual-step-list--compact .manual-step.b_btn) {
     gap: var(--ui-space-3, 3px);
     padding-inline: var(--ui-space-4, 4px);
   }

@@ -26,7 +26,12 @@
       <div class="app-workspace" :class="{ 'has-mobile-preview': mobilePreviewActive }">
         <AdminContextBanner v-if="mobilePreviewActive" mobile />
         <div class="app-workspace__content">
+          <ResourceLoginPrompt
+            v-if="resourceLoginVisible"
+            @login="bookmark.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath)"
+          />
           <MobileAppShell
+            v-else
             :enabled="mobileShellEnabled"
             :show-top-bar="mobileTopBarActive"
             :show-top-switcher="mobileTopSwitcherActive"
@@ -38,7 +43,7 @@
       </div>
       <Login v-if="bookmark.isShowLogin && !publicStandaloneRoute" />
       <BViewer v-if="bookmark.viewerKey && !publicStandaloneRoute" />
-      <GuestNudge v-if="nudgeVisible && !publicStandaloneRoute" />
+      <GuestNudge v-if="nudgeVisible && !publicStandaloneRoute && !resourceLoginVisible" />
       <AndroidDownloadProgress v-if="isAndroidApp && !publicStandaloneRoute" />
       <DisplayScaleSuggestion v-if="!publicStandaloneRoute" />
       <ResourceBatchTagsHost v-if="!publicStandaloneRoute" />
@@ -127,6 +132,8 @@
   import { scheduleManorPrewarm } from '@/utils/manorPrewarm';
   import { showManorEntry } from '@/utils/manorAccess';
   import { resolveRouteAuthDecision } from '@/utils/authNavigationIntent.ts';
+  import { RESOURCE_LOGIN_REPORTER } from '@/composables/useResourceLoginPrompt';
+  import ResourceLoginPrompt from '@/components/login/ResourceLoginPrompt.vue';
   import { inventoryTabFromQuery, rewardSectionFromQuery } from '@/utils/inventoryNavigation';
   import { loadUserAuthModal } from '@/utils/userAuthModalLoader.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -175,6 +182,23 @@
   const isAndroidApp = isLightNoteAndroidApp();
   const publicStandaloneRoute = computed(() => router.currentRoute.value.meta.publicStandalone === true);
   const publicCollectionRoute = computed(() => router.currentRoute.value.name === 'publicCollectionForm');
+  const resourceLoginVisible = ref(false);
+  const guestResourceEntry = computed(
+    () => (!user.id || user.role === RoleEnum.VISITOR) && !user.adminContext && !user.visitorWorkspace,
+  );
+  provide(RESOURCE_LOGIN_REPORTER, (routeName, path) => {
+    const route = router.currentRoute.value;
+    if (!guestResourceEntry.value || route.fullPath !== path || route.name !== routeName) return false;
+    resourceLoginVisible.value = true;
+    return true;
+  });
+  watch(
+    [() => router.currentRoute.value.fullPath, () => user.id, guestResourceEntry],
+    () => {
+      resourceLoginVisible.value = false;
+    },
+    { flush: 'sync' },
+  );
   // 已安装的 2026-08 灰度壳不会随 Web 更新自动删除旧通知。新页面启动时只做迁移清理，
   // 旧协议只做停用清理；新同步测试使用独立的 nativeNotifications 协议。
   if (isAndroidApp) {
@@ -228,7 +252,7 @@
   );
   const mobileTopBarActive = computed(() => bookmark.isMobile && router.currentRoute.value.meta.mobileTopBar !== false);
   const mobileBottomNavActive = computed(
-    () => bookmark.isMobile && router.currentRoute.value.meta.mobileBottomNav === true,
+    () => bookmark.isMobile && !resourceLoginVisible.value && router.currentRoute.value.meta.mobileBottomNav === true,
   );
   const mobilePreviewActive = computed(
     () => bookmark.isMobile && Boolean(user.adminContext) && !publicStandaloneRoute.value,

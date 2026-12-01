@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import zhCN from '@/i18n/locales/zh-CN';
 
 const mocks = vi.hoisted(() => ({
@@ -11,8 +12,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/communityChatApi', () => ({
   getCommunityChatRooms: mocks.getRooms,
 }));
+vi.mock('@/api/communityFeedApi', () => ({ feedGet: async () => ({ feedEnabled: false }) }));
 const reactiveUser = reactive(mocks.user);
-vi.mock('@/store', () => ({ useUserStore: () => reactiveUser }));
+vi.mock('@/store', () => ({ useUserStore: () => reactiveUser, bookmarkStore: () => ({ isDesktop: true }) }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<span class="svg-icon-stub" />' },
@@ -80,6 +82,12 @@ async function mountPage({ flush = true } = {}) {
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp(CommunityChat);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/community/chat', component: { template: '<div />' } }],
+  });
+  await router.push('/community/chat');
+  app.use(router);
   app.use(
     createI18n({
       legacy: false,

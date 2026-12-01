@@ -11,11 +11,14 @@
     <Teleport :to="teleportTarget">
       <transition name="b-popover-fade">
         <div
-          v-if="open"
+          v-if="open || retained"
           ref="panelRef"
           class="b-popover-panel"
           :class="overlayClassName"
           :style="panelStyle"
+          :data-open="open ? '' : undefined"
+          :hidden="!open || undefined"
+          :inert="!open || undefined"
           @mouseenter="onPanelEnter"
           @mouseleave="onLeave"
           @click.stop
@@ -48,14 +51,18 @@
       // 与 antd 一致:返回浮层挂载容器(默认 body)。挂进定位容器可让"鼠标移到浮层上"仍算容器内(hover 卡不关闭)。
       getPopupContainer?: (trigger: HTMLElement) => HTMLElement | null;
       disabled?: boolean;
+      destroyOnClose?: boolean;
     }>(),
     {
       trigger: 'click',
       placement: 'bottom-left',
+      destroyOnClose: true,
     },
   );
 
   const open = defineModel<boolean>('open', { default: false });
+  const opened = ref(open.value);
+  const retained = computed(() => !props.destroyOnClose && opened.value);
   const emit = defineEmits<{ openChange: [boolean] }>();
 
   const triggerRef = ref<HTMLElement | null>(null);
@@ -163,8 +170,10 @@
     if (!val) lockedPlaceAbove = null;
     emit('openChange', val);
     if (val) {
+      opened.value = true;
       teleportTarget.value = props.getPopupContainer?.(triggerRef.value as HTMLElement) || 'body';
       nextTick(() => {
+        if (!open.value) return;
         computePosition();
         startPositionTracking();
         resizeObserver?.disconnect();
@@ -261,7 +270,7 @@
 
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !open.value) return;
-    const openPanels = document.querySelectorAll<HTMLElement>('.b-popover-panel');
+    const openPanels = document.querySelectorAll<HTMLElement>('.b-popover-panel[data-open]');
     if (panelRef.value !== openPanels.item(openPanels.length - 1)) return;
     // Capture runs before BSelect's target handler. Let an owned open select
     // consume Escape first, including its search input teleported to body.
@@ -327,6 +336,10 @@
       0 6px 16px 0 rgba(0, 0, 0, 0.08),
       0 3px 6px -4px rgba(0, 0, 0, 0.12),
       0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  }
+
+  .b-popover-panel[hidden] {
+    display: none;
   }
 
   /* 暗色下为亮色设计的浅阴影几乎不可见,浮层会与页面背景糊在一起,需要更实的边界与投影 */

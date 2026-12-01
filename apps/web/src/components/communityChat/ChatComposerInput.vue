@@ -374,11 +374,16 @@
       ? richInput.value
       : (plainInput.value?.inputEl as HTMLTextAreaElement | null | undefined);
     if (!input) return;
+    // 重置输入高度以测量内容时，保住外层高度，避免浏览器先夹紧消息区的滚动位置。
+    const container = input.parentElement;
+    const originalMinHeight = container?.style.minHeight ?? '';
+    if (container) container.style.minHeight = `${container.offsetHeight}px`;
     input.style.height = 'auto';
     const contentHeight = input.scrollHeight;
     const nextHeight = Math.min(Math.max(contentHeight, minHeight), maxHeight);
     input.style.height = `${nextHeight}px`;
     input.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
+    if (container) container.style.minHeight = originalMinHeight;
   }
 
   function syncRememberedHeight() {

@@ -16,11 +16,14 @@ interface CommunityChatViewportGeometry {
   element: HTMLElement;
   top: number;
   height: number;
+  maxScrollTop: number;
+  composerHeight?: number;
 }
 
 interface UseCommunityChatViewportControllerOptions {
   element: Ref<HTMLElement | null>;
   contentElement?: Ref<HTMLElement | null>;
+  getComposerHeight?: () => number | undefined;
   isLatestWindow: () => boolean;
   onMetrics?: (metrics: CommunityChatViewportMetrics) => void;
 }
@@ -174,7 +177,13 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     const element = options.element.value;
     if (!element) return null;
     const rect = element.getBoundingClientRect();
-    return { element, top: rect.top, height: rect.height };
+    return {
+      element,
+      top: rect.top,
+      height: rect.height,
+      maxScrollTop: element.scrollHeight - element.clientHeight,
+      composerHeight: options.getComposerHeight?.(),
+    };
   }
 
   function reconcileGeometry(reconcileOptions: ReconcileGeometryOptions = {}) {
@@ -184,19 +193,33 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     geometry = nextGeometry;
 
     if (previousGeometry && previousGeometry.element === nextGeometry.element && intent === 'preserve-position') {
-      const heightChanged = Math.abs(nextGeometry.height - previousGeometry.height) > GEOMETRY_EPSILON_PX;
+      const heightReduction = previousGeometry.height - nextGeometry.height;
       const visualTopDelta = nextGeometry.top - previousGeometry.top;
-      // 置顶栏等上方布局会同时移动并压缩消息区。历史浏览态补偿同等 scrollTop，
-      // 让屏幕中的同一条消息保持原位；单纯底边/输入区变化则保留原 scrollTop 即可。
-      if (heightChanged && Math.abs(visualTopDelta) > GEOMETRY_EPSILON_PX) {
+      // 置顶栏移动消息区顶边时，补偿相同距离以保留原阅读位置。
+      if (Math.abs(heightReduction) > GEOMETRY_EPSILON_PX && Math.abs(visualTopDelta) > GEOMETRY_EPSILON_PX) {
         adjustScrollTop(visualTopDelta, { intent: 'preserve-position' });
+        return;
+      }
+
+      // 定位窗口已经在底部时，为增高的输入区让位，同时保留原来的阅读意图。
+      if (
+        !userScrollIntentPending &&
+        heightReduction > GEOMETRY_EPSILON_PX &&
+        previousGeometry.composerHeight !== undefined &&
+        nextGeometry.composerHeight !== undefined &&
+        nextGeometry.composerHeight - previousGeometry.composerHeight > GEOMETRY_EPSILON_PX &&
+        previousGeometry.maxScrollTop - lastScrollTop <= STRICT_BOTTOM_EPSILON_PX
+      ) {
+        adjustScrollTop(heightReduction);
         return;
       }
     }
 
     if (shouldFollowLatest()) {
-      if (reconcileOptions.immediateFollow) writeLatestPosition(followGeneration);
-      else requestFollowLatest();
+      if (reconcileOptions.immediateFollow) {
+        cancelScheduledFollow();
+        writeLatestPosition(followGeneration);
+      } else requestFollowLatest();
       return;
     }
     commitMetrics();
@@ -259,7 +282,8 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     commitMetrics();
     const ResizeObserverConstructor = globalThis.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function' && options.element.value) {
-      resizeObserver = new ResizeObserverConstructor(() => reconcileGeometry());
+      // ResizeObserver 已取得本帧的新尺寸，贴底也在绘制前完成，避免输入区先动一帧。
+      resizeObserver = new ResizeObserverConstructor(() => reconcileGeometry({ immediateFollow: true }));
       resizeObserver.observe(options.element.value);
       if (options.contentElement?.value && options.contentElement.value !== options.element.value) {
         resizeObserver.observe(options.contentElement.value);

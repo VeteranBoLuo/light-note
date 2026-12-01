@@ -646,6 +646,7 @@
   import { forgetTagSpaceId, rememberTagSpaceId } from '@/utils/tagSpaceNavigation';
   import icon from '@/config/icon';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { isResourceAccessFailure, useResourceLoginPrompt } from '@/composables/useResourceLoginPrompt';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -692,6 +693,7 @@
   const TagGraphCanvas = defineAsyncComponent(() => import('@/components/tagGraph/TagGraphCanvas.vue'));
   const route = useRoute();
   const router = useRouter();
+  const reportResourceLogin = useResourceLoginPrompt();
   const { t, locale } = useI18n();
   const bookmark = bookmarkStore();
   const user = useUserStore();
@@ -957,6 +959,7 @@
     if (!options.force && displayedTagId.value === tagId) return;
 
     const previousTagId = displayedTagId.value;
+    const path = route.fullPath;
     const preserveContent = Boolean(tag.value);
     const sequence = ++detailSequence;
     detailLoading.value = !preserveContent;
@@ -1029,6 +1032,7 @@
       }
     } catch (error) {
       if (sequence !== detailSequence) return;
+      if (isResourceAccessFailure((error as { status?: unknown })?.status) && reportResourceLogin('tagDetail', path)) return;
       console.warn('[tag-space] failed to load detail', error);
       if (preserveContent && previousTagId) {
         message.error(t('tagSpace.detailLoadFailedDesc'));

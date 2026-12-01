@@ -1,7 +1,8 @@
 <template>
-  <section class="community-notification-settings" :class="{ 'is-compact': compact }">
+  <section class="community-notification-settings" :class="{ 'is-compact': compact, 'is-sidebar': sidebar }">
+    <h2 v-if="sidebar" class="community-notification-settings__section-title">{{ t('communityChat.history.settingsHeading') }}</h2>
     <div class="community-notification-settings__head">
-      <span v-if="compact" class="community-notification-settings__head-icon" aria-hidden="true">
+      <span v-if="compact && !sidebar" class="community-notification-settings__head-icon" aria-hidden="true">
         <SvgIcon :src="icon.settings.notification" size="17" />
       </span>
       <div class="community-notification-settings__head-copy">
@@ -50,6 +51,7 @@
           @change="changeRootAllMessages"
         />
       </div>
+      <div v-if="sidebar" class="community-notification-settings__badge-label">{{ t('communityChat.history.badgeHeading') }}</div>
       <div
         class="community-notification-settings__rail"
         :class="{ 'is-disabled': !settings.enabled || saving }"
@@ -125,7 +127,7 @@
   const user = useUserStore();
   const isRoot = computed(() => user.role === 'root' && !user.adminContext);
   const rootSaveFailed = ref(false);
-  const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
+  const props = withDefaults(defineProps<{ compact?: boolean; sidebar?: boolean }>(), { compact: false });
   const emit = defineEmits<{ saved: [settings: CommunityChatNotificationSettings] }>();
   const { t } = useI18n();
   const communityUnread = useCommunityChatUnread();
@@ -527,6 +529,65 @@
     line-height: 1.5;
   }
 
+  .community-notification-settings.is-sidebar {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    gap: var(--ui-space-8, 8px);
+  }
+
+  .community-notification-settings__section-title {
+    margin: 0 0 var(--ui-space-4, 4px);
+    font-size: var(--ui-font-14, 14px);
+  }
+
+  .is-sidebar .community-notification-settings__head {
+    padding-block: var(--ui-space-5, 5px);
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+
+  .community-notification-settings__badge-label {
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
+  }
+
+  .is-sidebar .community-notification-settings__rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ui-space-6, 6px);
+  }
+
+  .is-sidebar .community-notification-settings__option {
+    justify-content: flex-start;
+    min-height: var(--ui-control-36, 36px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    border-color: var(--workspace-border);
+    background: transparent;
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.35;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .is-sidebar .community-notification-settings__option.is-current {
+    border-color: var(--primary-color);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+  }
+
+  .is-sidebar .community-notification-settings__compact-results {
+    display: grid;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .is-sidebar .community-notification-settings__compact-result {
+    white-space: normal;
+  }
+
   .community-notification-settings__compact-result {
     display: inline-flex;
     align-items: center;
@@ -567,7 +628,7 @@
       max-width: 260px;
     }
 
-    .community-notification-settings.is-compact {
+    .community-notification-settings.is-compact:not(.is-sidebar) {
       gap: 9px;
       padding: 11px;
       border-radius: 14px;
@@ -577,11 +638,11 @@
       max-width: none;
     }
 
-    .is-compact .community-notification-settings__option {
+    .is-compact:not(.is-sidebar) .community-notification-settings__option {
       min-height: 42px;
     }
 
-    .community-notification-settings__compact-results {
+    .community-notification-settings:not(.is-sidebar) .community-notification-settings__compact-results {
       min-height: 34px;
       padding: 7px 9px;
       display: grid;
@@ -590,11 +651,15 @@
       gap: 5px;
     }
 
-    .community-notification-settings__compact-result {
+    .community-notification-settings:not(.is-sidebar) .community-notification-settings__compact-result {
       min-width: 0;
       max-width: 100%;
       white-space: nowrap;
       overflow: hidden;
+    }
+
+    .is-sidebar .community-notification-settings__option {
+      min-height: var(--ui-control-44, 44px);
     }
   }
 

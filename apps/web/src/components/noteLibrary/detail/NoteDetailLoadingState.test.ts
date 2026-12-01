@@ -32,7 +32,7 @@ describe('NoteDetailLoadingState', () => {
     });
     app.mount(host);
     cleanup = () => app.unmount();
-    expect(host.querySelector('h2')?.textContent).toBe('noteDetail.loginToView');
+    expect(host.querySelector('h2')?.textContent).toBe('auth.resourceLogin.title');
     host.querySelector('button')?.click();
     expect(login).toHaveBeenCalledOnce();
 

@@ -98,7 +98,7 @@ export interface TagSpaceResourceListResponse {
 
 function ensureSuccess<T>(response: any): T {
   if (response?.status !== 200) {
-    throw new Error(String(response?.msg || 'TAG_SPACE_REQUEST_FAILED'));
+    throw Object.assign(new Error(String(response?.msg || 'TAG_SPACE_REQUEST_FAILED')), { status: response?.status });
   }
   return response.data as T;
 }

@@ -247,12 +247,14 @@ async function renderPage(browser, port, pageConf) {
     if (head.title) {
       html = html
         .replace(/<title>[^<]*<\/title>/i, `<title>${head.title}</title>`)
-        .replace(/(<meta[^>]*property="og:title"[^>]*content=")[^"]*(")/i, `$1${head.title}$2`);
+        .replace(/(<meta[^>]*property="og:title"[^>]*content=")[^"]*(")/i, `$1${head.title}$2`)
+        .replace(/(<meta[^>]*name="twitter:title"[^>]*content=")[^"]*(")/i, `$1${head.title}$2`);
     }
     if (head.description) {
       html = html
         .replace(/(<meta[^>]*name="description"[^>]*content=")[^"]*(")/i, `$1${head.description}$2`)
-        .replace(/(<meta[^>]*property="og:description"[^>]*content=")[^"]*(")/i, `$1${head.description}$2`);
+        .replace(/(<meta[^>]*property="og:description"[^>]*content=")[^"]*(")/i, `$1${head.description}$2`)
+        .replace(/(<meta[^>]*name="twitter:description"[^>]*content=")[^"]*(")/i, `$1${head.description}$2`);
     }
 
     // 删掉首屏里 AI 相关 chunk 的所有 <link> 预载(preload/modulepreload/stylesheet):

@@ -439,6 +439,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useResourceLoginPrompt } from '@/composables/useResourceLoginPrompt';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import ToolboxPageHeader from './components/ToolboxPageHeader.vue';
   import OcrResult from './components/OcrResult.vue';
@@ -503,6 +504,7 @@
   const { t, locale } = useI18n();
   const route = useRoute();
   const router = useRouter();
+  const reportResourceLogin = useResourceLoginPrompt();
   const user = useUserStore();
   const { load: loadGrowth } = useGrowth();
   const job = ref<ToolboxJob | null>(null);
@@ -842,6 +844,7 @@
     pollTimer = window.setTimeout(() => void loadJob(true), delay);
   }
   async function loadJob(silent = false) {
+    if (reportResourceLogin('toolboxTask', route.fullPath)) return;
     const version = ++requestVersion;
     if (!silent) loading.value = true;
     if (!silent || !job.value) loadFailed.value = false;

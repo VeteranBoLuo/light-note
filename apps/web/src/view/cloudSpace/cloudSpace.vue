@@ -313,6 +313,7 @@
   import CloudFolderClearModal from '@/components/cloudSpace/CloudFolderClearModal.vue';
   import CloudFolderTagsModal from '@/components/cloudSpace/CloudFolderTagsModal.vue';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { isResourceAccessFailure, useResourceLoginPrompt } from '@/composables/useResourceLoginPrompt';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import FilePreviewLoadingState from '@/components/cloudSpace/FilePreviewLoadingState.vue';
@@ -340,6 +341,7 @@
   let scopeLoad: Promise<void> | null = null;
   const route = useRoute();
   const router = useRouter();
+  const reportResourceLogin = useResourceLoginPrompt();
   const { isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
   const deletedOrganizingFileId = ref('');
   const organizingFileId = computed(() => {
@@ -643,6 +645,7 @@
     if (folderId && !folderListLoaded) return;
     const targetFolder = folderId ? cloud.folderList.find((folder) => String(folder.id) === folderId) : null;
     if (folderId && !targetFolder) {
+      if (!getRouteFileId() && reportResourceLogin('cloudSpace', route.fullPath)) return;
       syncFolderRoute('');
       if (unavailableFolderId !== folderId) {
         unavailableFolderId = folderId;
@@ -1036,6 +1039,7 @@
   async function openRouteFile(fileId = getRouteFileId()) {
     if (!fileId || isOrganizingFromInbox.value || pendingLocalPreviewId === fileId) return;
     const requestId = ++previewRequestId;
+    const path = route.fullPath;
     let res;
     try {
       res = await apiBasePost('/api/file/getFileInfo', { id: fileId }, { silent: true });
@@ -1045,6 +1049,7 @@
     if (requestId !== previewRequestId || getRouteFileId() !== fileId) return;
     if (res?.status !== 200 || !res.data) {
       previewVisible.value = false;
+      if (isResourceAccessFailure(res?.status) && reportResourceLogin('cloudSpace', path)) return;
       if (unavailableFileId !== fileId) {
         unavailableFileId = fileId;
         message.warning(t('cloudSpace.fileUnavailable'));
