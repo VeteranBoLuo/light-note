@@ -2,7 +2,11 @@
   <div
     v-if="enabled"
     class="mobile-app-shell"
-    :class="{ 'is-keyboard-open': keyboardOpen, 'is-top-bar-hidden': !showTopBar }"
+    :class="{
+      'is-keyboard-open': keyboardLayoutActive,
+      'is-keyboard-interpolating': interpolatedKeyboard !== null,
+      'is-top-bar-hidden': !showTopBar,
+    }"
     :style="shellViewportStyle"
   >
     <MobileTopBar v-if="showTopBar" />
@@ -38,8 +42,8 @@
       ref="bottomNavElement"
       class="mobile-app-shell__bottom-nav"
       :class="{ 'is-hidden': bottomNavHidden }"
-      :aria-hidden="keyboardOpen ? 'true' : undefined"
-      :inert="keyboardOpen || undefined"
+      :aria-hidden="keyboardLayoutActive ? 'true' : undefined"
+      :inert="keyboardLayoutActive || undefined"
     >
       <MobileBottomNav @prepare-formal-create="prepareFormalCreate" @formal-create="openFormalCreate" />
     </div>
@@ -88,6 +92,9 @@
   const keyboardOpen = ref(false);
   const visibleViewportHeight = ref(0);
   const keyboardObscuredHeight = ref(0);
+  const interpolatedKeyboard = ref<{ height: number; overlap: number } | null>(null);
+  const inChat = computed(() => props.enabled && route.name === 'communityChat');
+  const keyboardLayoutActive = computed(() => keyboardOpen.value || interpolatedKeyboard.value !== null);
   const bottomNavElement = ref<HTMLElement | null>(null);
   const bottomNavFullHeight = ref(56);
   const formalCreateAction = ref<MobileFormalCreateActionKey | null>(null);
@@ -97,9 +104,16 @@
   const SCROLL_RESTORE_RETRY_DELAYS = [80, 240, 640, 1280] as const;
   const KEYBOARD_OPEN_THRESHOLD = 8;
   const KEYBOARD_CLOSE_THRESHOLD = 4;
+  const KEYBOARD_JUMP_THRESHOLD = 80;
+  const KEYBOARD_SAMPLE_GAP = 85;
+  const KEYBOARD_JUMP_DURATION = 150;
+  const KEYBOARD_CATCH_UP_DURATION = 85;
   let removeBeforeGuard: (() => void) | undefined;
   let stableViewportHeight = 0;
   let stableViewportWidth = 0;
+  let lastViewportHeight = 0;
+  let lastViewportChange = -Infinity;
+  let keyboardMotionFrame: number | undefined;
   let focusFrame = 0;
   let scrollRestoreRequestId = 0;
 
@@ -112,19 +126,21 @@
     formalCreateLayerMounted.value = true;
   }
 
-  const bottomNavVisibleHeight = computed(() =>
-    keyboardOpen.value
-      ? Math.max(0, bottomNavFullHeight.value - keyboardObscuredHeight.value)
-      : bottomNavFullHeight.value,
-  );
-  const bottomNavHidden = computed(() => keyboardOpen.value && bottomNavVisibleHeight.value <= 1);
+  const bottomNavVisibleHeight = computed(() => {
+    if (!keyboardLayoutActive.value) return bottomNavFullHeight.value;
+    const overlap = interpolatedKeyboard.value?.overlap ?? keyboardObscuredHeight.value;
+    // 让聊天区从键盘抬升初段开始移动，底栏与消息列表共用本帧的高度。
+    return Math.max(0, bottomNavFullHeight.value - overlap * (inChat.value ? 0.5 : 1));
+  });
+  const bottomNavHidden = computed(() => keyboardLayoutActive.value && bottomNavVisibleHeight.value <= 1);
   const bottomNavOpacity = computed(() =>
     bottomNavFullHeight.value > 0 ? bottomNavVisibleHeight.value / bottomNavFullHeight.value : 0,
   );
   const shellViewportStyle = computed<CSSProperties>(() => {
     const style: CSSProperties = {};
-    if (keyboardOpen.value && visibleViewportHeight.value > 0) {
-      style['--mobile-visible-viewport-height'] = `${visibleViewportHeight.value}px`;
+    const height = interpolatedKeyboard.value?.height ?? visibleViewportHeight.value;
+    if (keyboardLayoutActive.value && height > 0) {
+      style['--mobile-visible-viewport-height'] = `${height}px`;
     }
     if (props.showBottomNav) {
       style['--mobile-bottom-nav-visible-height'] = `${bottomNavVisibleHeight.value}px`;
@@ -143,9 +159,34 @@
     );
   }
 
+  function stopKeyboardMotion() {
+    if (keyboardMotionFrame !== undefined) window.cancelAnimationFrame(keyboardMotionFrame);
+    keyboardMotionFrame = undefined;
+    interpolatedKeyboard.value = null;
+  }
+
+  function interpolateKeyboard(from: number, to: number, baseline: number, duration: number) {
+    stopKeyboardMotion();
+    interpolatedKeyboard.value = { height: from, overlap: Math.max(0, baseline - from) };
+    let start: number | undefined;
+    function step(time: number) {
+      start ??= time;
+      const progress = (time - start) / duration;
+      if (progress >= 1) {
+        stopKeyboardMotion();
+        return;
+      }
+      const height = from + (to - from) * (1 - (1 - progress) ** 2);
+      interpolatedKeyboard.value = { height, overlap: Math.max(0, baseline - height) };
+      keyboardMotionFrame = window.requestAnimationFrame(step);
+    }
+    keyboardMotionFrame = window.requestAnimationFrame(step);
+  }
+
   function updateKeyboardState() {
     const viewport = window.visualViewport;
     if (!viewport) {
+      stopKeyboardMotion();
       keyboardOpen.value = false;
       visibleViewportHeight.value = 0;
       keyboardObscuredHeight.value = 0;
@@ -153,6 +194,8 @@
     }
     const viewportHeight = Math.max(0, Math.round(viewport.height));
     const viewportWidth = Math.max(0, Math.round(viewport.width));
+    const previousHeight = lastViewportHeight;
+    lastViewportHeight = viewportHeight;
     const textEntryFocused = isTextEntryFocused();
     const wasKeyboardOpen = keyboardOpen.value;
     const widthChanged = stableViewportWidth > 0 && Math.abs(stableViewportWidth - viewportWidth) > 80;
@@ -171,6 +214,38 @@
     keyboardOpen.value = opening || stillClosing;
     visibleViewportHeight.value = keyboardOpen.value ? viewportHeight : 0;
     keyboardObscuredHeight.value = keyboardOpen.value ? Math.max(0, obscuredHeight) : 0;
+
+    if (widthChanged) {
+      stopKeyboardMotion();
+      lastViewportChange = -Infinity;
+    } else if (previousHeight > 0 && previousHeight !== viewportHeight) {
+      const now = window.performance.now();
+      const isolatedJump = now - lastViewportChange >= KEYBOARD_SAMPLE_GAP;
+      const currentHeight = interpolatedKeyboard.value?.height ?? previousHeight;
+      lastViewportChange = now;
+      // 跟随系统上报的小步位移。只为跨度过大的采样补帧，持续上报时缩短补帧时间。
+      if (
+        inChat.value &&
+        (keyboardOpen.value || wasKeyboardOpen) &&
+        Math.abs(viewportHeight - currentHeight) >= KEYBOARD_JUMP_THRESHOLD &&
+        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
+        !document.documentElement.classList.contains('disable-animations')
+      ) {
+        // 已缩小的布局视口无法绘制旧输入区的位置。把补帧起点放到新可视边缘附近，尽快露出输入区。
+        const from =
+          viewportHeight < currentHeight && window.innerHeight <= viewportHeight + 1
+            ? Math.min(currentHeight, viewportHeight + bottomNavFullHeight.value)
+            : currentHeight;
+        interpolateKeyboard(
+          from,
+          viewportHeight,
+          baselineHeight,
+          isolatedJump ? KEYBOARD_JUMP_DURATION : KEYBOARD_CATCH_UP_DURATION,
+        );
+      } else {
+        stopKeyboardMotion();
+      }
+    }
 
     if (!keyboardOpen.value && !textEntryFocused) {
       stableViewportWidth = viewportWidth;
@@ -199,6 +274,7 @@
     visibleViewportHeight.value = 0;
     keyboardObscuredHeight.value = 0;
     if (typeof window === 'undefined') return;
+    stopKeyboardMotion();
     if (focusFrame) {
       window.cancelAnimationFrame(focusFrame);
       focusFrame = 0;
@@ -206,6 +282,8 @@
     const viewport = window.visualViewport;
     stableViewportWidth = Math.max(0, Math.round(viewport?.width || window.innerWidth));
     stableViewportHeight = Math.max(0, Math.round(viewport?.height || 0), window.innerHeight);
+    lastViewportHeight = Math.max(0, Math.round(viewport?.height || 0));
+    lastViewportChange = -Infinity;
   }
 
   function syncPrimaryRootState() {
@@ -213,7 +291,7 @@
     document.documentElement.dataset.lightNotePrimaryRoot = String(
       props.enabled && props.showBottomNav && !getMobilePageBack(route.name),
     );
-    document.documentElement.classList.toggle('light-note-keyboard-open', props.enabled && keyboardOpen.value);
+    document.documentElement.classList.toggle('light-note-keyboard-open', props.enabled && keyboardLayoutActive.value);
   }
 
   function measureBottomNavHeight() {
@@ -222,7 +300,7 @@
       (navElement instanceof HTMLElement ? navElement.getBoundingClientRect().height : 0) ||
       bottomNavElement.value?.scrollHeight ||
       0;
-    if (measuredHeight > 1 && !keyboardOpen.value) bottomNavFullHeight.value = Math.round(measuredHeight);
+    if (measuredHeight > 1 && !keyboardLayoutActive.value) bottomNavFullHeight.value = Math.round(measuredHeight);
   }
 
   function clearRestoreTimers() {
@@ -289,7 +367,8 @@
     syncPrimaryRootState,
     { immediate: true },
   );
-  watch(keyboardOpen, syncPrimaryRootState);
+  watch(keyboardLayoutActive, syncPrimaryRootState);
+  watch(inChat, stopKeyboardMotion);
   watch(
     () => [props.enabled, props.showBottomNav],
     () => nextTick(measureBottomNavHeight),
@@ -312,6 +391,7 @@
   onBeforeUnmount(() => {
     clearRestoreTimers();
     removeBeforeGuard?.();
+    stopKeyboardMotion();
     if (focusFrame) window.cancelAnimationFrame(focusFrame);
     window.visualViewport?.removeEventListener('resize', handleViewportResize);
     window.visualViewport?.removeEventListener('scroll', scheduleKeyboardStateUpdate);
@@ -343,6 +423,14 @@
   .mobile-app-shell.is-keyboard-open {
     height: var(--mobile-visible-viewport-height, 100%);
     max-height: 100%;
+  }
+
+  .mobile-app-shell.is-keyboard-interpolating {
+    // WebView 会尝试滚动文档来露出输入框。补帧期间锁定壳体顶边，避免它再抵消布局位移。
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    max-height: none;
   }
 
   .mobile-app-shell.is-top-bar-hidden {

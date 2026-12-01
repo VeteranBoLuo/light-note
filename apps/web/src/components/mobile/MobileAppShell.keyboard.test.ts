@@ -120,21 +120,27 @@ describe('MobileAppShell 软键盘可视高度', () => {
       56,
     );
 
-    viewport.height = 480;
-    viewport.dispatchEvent(new Event('resize'));
+    for (const step of [720, 660, 600, 540, 480]) {
+      viewport.height = step;
+      viewport.dispatchEvent(new Event('resize'));
+    }
     await flushViewportFrame();
     expect(shell?.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px');
     expect(bottomNavWrapper?.classList.contains('is-hidden')).toBe(true);
 
     textarea?.blur();
-    viewport.height = 620;
-    viewport.dispatchEvent(new Event('resize'));
+    for (const step of [550, 620]) {
+      viewport.height = step;
+      viewport.dispatchEvent(new Event('resize'));
+    }
     await flushViewportFrame();
     expect(shell?.classList.contains('is-keyboard-open')).toBe(true);
     expect(shell?.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('620px');
 
-    viewport.height = 800;
-    viewport.dispatchEvent(new Event('resize'));
+    for (const step of [680, 740, 800]) {
+      viewport.height = step;
+      viewport.dispatchEvent(new Event('resize'));
+    }
     await flushViewportFrame();
 
     expect(shell?.classList.contains('is-keyboard-open')).toBe(false);
@@ -149,8 +155,12 @@ describe('MobileAppShell 软键盘可视高度', () => {
     const shell = host.querySelector<HTMLElement>('.mobile-app-shell');
 
     textarea?.focus();
-    viewport.height = 480;
+    viewport.height = 770;
     viewport.dispatchEvent(new Event('resize'));
+    for (const step of [710, 650, 590, 530, 480]) {
+      viewport.height = step;
+      viewport.dispatchEvent(new Event('resize'));
+    }
     await nextTick();
 
     expect(shell?.classList.contains('is-keyboard-open')).toBe(true);
@@ -160,6 +170,48 @@ describe('MobileAppShell 软键盘可视高度', () => {
     expect(shellSource).not.toContain('height 48ms linear,');
     expect(shellSource).not.toContain('flex-basis 48ms linear');
     expect(shellSource).toContain('transition: opacity 48ms linear;');
+  });
+
+  it('一次到达终点的键盘事件在打开和收起时都经过中间高度', async () => {
+    const { host } = mountShell();
+    const textarea = host.querySelector<HTMLTextAreaElement>('.composer-stub')!;
+    const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
+    const height = () => Number.parseFloat(shell.style.getPropertyValue('--mobile-visible-viewport-height'));
+    const bottomNav = host.querySelector<HTMLElement>('.mobile-app-shell__bottom-nav')!;
+
+    textarea.focus();
+    viewport.height = 480;
+    viewport.dispatchEvent(new Event('resize'));
+    await nextTick();
+    expect(height()).toBe(800);
+    expect(bottomNav.getAttribute('aria-hidden')).toBe('true');
+    await vi.waitFor(() => expect(height()).toBeLessThan(800), { interval: 10 });
+    expect(height()).toBeGreaterThan(480);
+    await vi.waitFor(() => expect(height()).toBe(480));
+
+    textarea.blur();
+    viewport.height = 800;
+    viewport.dispatchEvent(new Event('resize'));
+    await nextTick();
+    expect(height()).toBe(480);
+    await vi.waitFor(() => expect(height()).toBeGreaterThan(480), { interval: 10 });
+    expect(height()).toBeLessThan(800);
+    await vi.waitFor(() => expect(bottomNav.hasAttribute('aria-hidden')).toBe(false));
+    expect(shell.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('');
+  });
+
+  it('原生窗口已经缩小时从可视边缘附近补帧，不让底栏把输入区推过目标', async () => {
+    const { host } = mountShell();
+    host.querySelector<HTMLTextAreaElement>('.composer-stub')?.focus();
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 480 });
+    viewport.height = 480;
+    viewport.dispatchEvent(new Event('resize'));
+    await nextTick();
+
+    const style = host.querySelector<HTMLElement>('.mobile-app-shell')?.style;
+    expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('536px');
+    expect(style?.getPropertyValue('--mobile-bottom-nav-visible-height')).toBe('0px');
+    await vi.waitFor(() => expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px'));
   });
 
   it('路由卸下并重新启用壳体时清空上一页残留的键盘视口', async () => {

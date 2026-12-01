@@ -1402,7 +1402,7 @@
 
     @media (hover: hover) and (pointer: fine) {
       &.text_btn:not(:disabled):hover {
-        background: var(--surface-card-hover-bg);
+        background: transparent;
         text-decoration: none;
       }
     }
