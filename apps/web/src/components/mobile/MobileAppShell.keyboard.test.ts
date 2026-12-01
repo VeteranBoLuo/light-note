@@ -45,6 +45,24 @@ async function flushViewportFrame() {
   await nextTick();
 }
 
+function controlViewportFrames() {
+  const scheduled = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    scheduled.set(++nextId, callback);
+    return nextId;
+  });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    scheduled.delete(id);
+  });
+  return async (time: number) => {
+    const callbacks = [...scheduled.values()];
+    scheduled.clear();
+    callbacks.forEach((callback) => callback(time));
+    await nextTick();
+  };
+}
+
 let cleanup: (() => void) | undefined;
 let viewport: MockVisualViewport;
 let originalVisualViewport: PropertyDescriptor | undefined;
@@ -173,6 +191,7 @@ describe('MobileAppShell 软键盘可视高度', () => {
   });
 
   it('一次到达终点的键盘事件在打开和收起时都经过中间高度', async () => {
+    const frame = controlViewportFrames();
     const { host } = mountShell();
     const textarea = host.querySelector<HTMLTextAreaElement>('.composer-stub')!;
     const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
@@ -185,22 +204,29 @@ describe('MobileAppShell 软键盘可视高度', () => {
     await nextTick();
     expect(height()).toBe(800);
     expect(bottomNav.getAttribute('aria-hidden')).toBe('true');
-    await vi.waitFor(() => expect(height()).toBeLessThan(800), { interval: 10 });
+    await frame(100);
+    await frame(150);
+    expect(height()).toBeLessThan(800);
     expect(height()).toBeGreaterThan(480);
-    await vi.waitFor(() => expect(height()).toBe(480));
+    await frame(250);
+    expect(height()).toBe(480);
 
     textarea.blur();
     viewport.height = 800;
     viewport.dispatchEvent(new Event('resize'));
     await nextTick();
     expect(height()).toBe(480);
-    await vi.waitFor(() => expect(height()).toBeGreaterThan(480), { interval: 10 });
+    await frame(275);
+    await frame(315);
+    expect(height()).toBeGreaterThan(480);
     expect(height()).toBeLessThan(800);
-    await vi.waitFor(() => expect(bottomNav.hasAttribute('aria-hidden')).toBe(false));
+    await frame(450);
+    expect(bottomNav.hasAttribute('aria-hidden')).toBe(false);
     expect(shell.style.getPropertyValue('--mobile-visible-viewport-height')).toBe('');
   });
 
   it('原生窗口已经缩小时从可视边缘附近补帧，不让底栏把输入区推过目标', async () => {
+    const frame = controlViewportFrames();
     const { host } = mountShell();
     host.querySelector<HTMLTextAreaElement>('.composer-stub')?.focus();
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 480 });
@@ -211,24 +237,13 @@ describe('MobileAppShell 软键盘可视高度', () => {
     const style = host.querySelector<HTMLElement>('.mobile-app-shell')?.style;
     expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('536px');
     expect(style?.getPropertyValue('--mobile-bottom-nav-visible-height')).toBe('0px');
-    await vi.waitFor(() => expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px'));
+    await frame(100);
+    await frame(260);
+    expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px');
   });
 
   it('插值途中收到新视口尺寸时，下一帧继续移动', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let nextId = 0;
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      frames.set(++nextId, callback);
-      return nextId;
-    });
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
-    async function frame(time: number) {
-      const callbacks = [...frames.values()];
-      frames.clear();
-      callbacks.forEach((callback) => callback(time));
-      await nextTick();
-    }
-
+    const frame = controlViewportFrames();
     const { host } = mountShell();
     const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
     const height = () => Number.parseFloat(shell.style.getPropertyValue('--mobile-visible-viewport-height'));
