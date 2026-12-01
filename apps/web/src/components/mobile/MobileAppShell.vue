@@ -114,6 +114,7 @@
   let lastViewportHeight = 0;
   let lastViewportChange = -Infinity;
   let keyboardMotionFrame: number | undefined;
+  let lastKeyboardMotionFrameTime: number | undefined;
   let focusFrame = 0;
   let scrollRestoreRequestId = 0;
 
@@ -162,15 +163,18 @@
   function stopKeyboardMotion() {
     if (keyboardMotionFrame !== undefined) window.cancelAnimationFrame(keyboardMotionFrame);
     keyboardMotionFrame = undefined;
+    lastKeyboardMotionFrameTime = undefined;
     interpolatedKeyboard.value = null;
   }
 
   function interpolateKeyboard(from: number, to: number, baseline: number, duration: number) {
-    stopKeyboardMotion();
+    // 系统继续上报新目标时，从上一帧接着走，避免每次重启插值都先停一帧。
+    let start = lastKeyboardMotionFrameTime;
+    if (keyboardMotionFrame !== undefined) window.cancelAnimationFrame(keyboardMotionFrame);
     interpolatedKeyboard.value = { height: from, overlap: Math.max(0, baseline - from) };
-    let start: number | undefined;
     function step(time: number) {
       start ??= time;
+      lastKeyboardMotionFrameTime = time;
       const progress = (time - start) / duration;
       if (progress >= 1) {
         stopKeyboardMotion();

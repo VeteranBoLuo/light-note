@@ -214,6 +214,38 @@ describe('MobileAppShell 软键盘可视高度', () => {
     await vi.waitFor(() => expect(style?.getPropertyValue('--mobile-visible-viewport-height')).toBe('480px'));
   });
 
+  it('插值途中收到新视口尺寸时，下一帧继续移动', async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextId = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.set(++nextId, callback);
+      return nextId;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
+    async function frame(time: number) {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      callbacks.forEach((callback) => callback(time));
+      await nextTick();
+    }
+
+    const { host } = mountShell();
+    const shell = host.querySelector<HTMLElement>('.mobile-app-shell')!;
+    const height = () => Number.parseFloat(shell.style.getPropertyValue('--mobile-visible-viewport-height'));
+    host.querySelector<HTMLTextAreaElement>('.composer-stub')?.focus();
+    viewport.height = 600;
+    viewport.dispatchEvent(new Event('resize'));
+    await frame(100);
+    await frame(116);
+    const previousHeight = height();
+
+    viewport.height = 480;
+    viewport.dispatchEvent(new Event('resize'));
+    await frame(132);
+    expect(height()).toBeLessThan(previousHeight);
+    expect(height()).toBeGreaterThan(480);
+  });
+
   it('路由卸下并重新启用壳体时清空上一页残留的键盘视口', async () => {
     const enabled = ref(true);
     const { host } = mountShell({ enabled });
