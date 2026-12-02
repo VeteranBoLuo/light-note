@@ -216,9 +216,12 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       return;
     }
     // 第一个可信位置到达时即迈出一小步。之后每帧按实际间隔推进。
-    const now = performance.now();
-    sampleTime = now - 8;
-    advanceSample(now);
+    const gap = inset - from;
+    const step = Math.sign(gap) * Math.min(Math.abs(gap), Math.max(navHeight * 0.08, travel * 0.025));
+    sampleTime = performance.now();
+    sampleVelocity = step / 16;
+    paint(from + step);
+    sampleFrame = requestAnimationFrame(advanceSample);
   }
 
   function visibleInset() {
