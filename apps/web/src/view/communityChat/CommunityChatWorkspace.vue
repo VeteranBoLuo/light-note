@@ -1408,7 +1408,7 @@
   const keyboardTrial = computed<ChatKeyboardTrial | undefined>(() => {
     if (!canTestKeyboard.value || route.query.imeTrace !== '1') return;
     const mode = route.query.imeMode;
-    return mode === 'smooth' || mode === 'resize' ? mode : 'current';
+    return mode === 'current' || mode === 'resize' ? mode : 'smooth';
   });
   const attachChatKeyboard = inject(attachChatKeyboardKey, null);
   watch(

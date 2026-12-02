@@ -18,14 +18,19 @@ it('展开尾部的 Insets 不会提前启动收起计时，每次只计本次�
     expect(report).not.toHaveBeenCalled();
     timing.notice('prepare', 280, Date.now() - 3);
     timing.notice('sample', 260, Date.now() - 1, 'insets');
+    vi.advanceTimersByTime(3);
+    timing.commanded();
     y += 8;
     vi.advanceTimersToNextFrame();
-    const { delivery, measurement, firstMove } = report.mock.lastCall![0];
+    expect(report).not.toHaveBeenCalled();
+    timing.notice('rest', 0, Date.now());
+    timing.closed();
+    const { delivery, measurement, firstMove, firstCommand } = report.mock.lastCall![0];
     expect(delivery).toBe(3);
+    expect(firstCommand).toBe(3);
     expect(measurement).toEqual({ source: 'insets', delay: 1 });
     expect(firstMove).toBeGreaterThan(0);
-    expect(firstMove).toBeLessThanOrEqual(17);
-    timing.notice('rest', 0, Date.now());
+    expect(firstMove - firstCommand).toBeLessThanOrEqual(17);
     report.mockClear();
   }
   timing.dispose();

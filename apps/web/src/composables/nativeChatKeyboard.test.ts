@@ -62,7 +62,7 @@ afterEach(() => {
 describe('Android 聊天键盘', () => {
   it('平滑曲线组与当前组使用相同的端点和时长，但中途位置不同', () => {
     vi.useFakeTimers();
-    const play = (trial: 'current' | 'smooth') => {
+    const play = (trial?: 'current' | 'smooth') => {
       const s = setup({ trial });
       const { animate } = captureAnimations(s);
       try {
@@ -72,6 +72,7 @@ describe('Android 聊天键盘', () => {
     };
     const [current, timing] = play('current');
     const [smooth, smoothTiming] = play('smooth');
+    expect(play()).toEqual([smooth, smoothTiming]);
     expect(smoothTiming.duration).toBe(timing.duration);
     expect(smooth[0]).toEqual(current[0]);
     expect(smooth.at(-1)).toEqual(current.at(-1));
@@ -100,7 +101,8 @@ describe('Android 聊天键盘', () => {
       const interruptedFinish = effects[0].onfinish;
       s.position('prepare', 120);
       s.position('start', 0, { at, duration: 180, heights: [120, 30, 0] });
-      expect(animate.mock.calls[4][0][0]).toEqual(animate.mock.calls[0][0][1]);
+      const opening = animate.mock.calls[0][0];
+      expect(animate.mock.calls[4][0][0]).toEqual(opening[(opening.length - 1) / 2]);
       interruptedFinish?.();
       expect(s.list.clientHeight).toBe(600);
       expect(s.setState).toHaveBeenLastCalledWith(true, true, true);
@@ -122,7 +124,10 @@ describe('Android 聊天键盘', () => {
       s.position('start', 0, { at: Date.now() - 120, duration: 285, heights: [280, 60, 0] });
       s.position('rest', 0);
       const [frames, options] = animate.mock.calls[0];
-      expect(frames[0].transform).toBe(start);
+      const initial = parseFloat(String(frames[0].transform).split(',')[1]);
+      expect(initial).toBeGreaterThan(-223);
+      expect(initial).toBeLessThan(-218);
+      expect(s.composer.style.transform).toBe(frames[0].transform);
       const firstStep = 224 + parseFloat(String(frames[1].transform).split(',')[1]);
       expect(firstStep).toBeGreaterThan(0);
       expect(firstStep).toBeLessThan(224 * 0.1);
@@ -132,6 +137,26 @@ describe('Android 聊天键盘', () => {
       expect(effects[0].cancel).not.toHaveBeenCalled();
       effects[0].onfinish?.();
       expect(s.host.style.height).toBe('');
+    } finally { s.dispose(); }
+  });
+
+  it('先收到方向未知的准备，再收到隐藏目标时，首帧使用余下的曲线和时长', () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const { animate } = captureAnimations(s);
+    try {
+      s.position('rest', 280);
+      s.position('prepare', 280, { at: Date.now() });
+      vi.advanceTimersByTime(50);
+      expect(s.composer.style.transform).toBe('translate3d(0, -224px, 0)');
+      s.position('sample', 0, { source: 'target', at: Date.now(), duration: 285 });
+      const [frames, options] = animate.mock.calls[0];
+      expect(s.composer.style.transform).toBe(frames[0].transform);
+      expect(s.content.style.transform).toBe(frames[0].transform);
+      expect(parseFloat(s.composer.style.transform.split(',')[1])).toBeGreaterThan(-223);
+      expect(Number(options.duration)).toBeLessThanOrEqual(235);
+      expect(frames.at(-1)?.transform).toBe('translate3d(0, 0px, 0)');
+      expect(animate.mock.calls[2]).toEqual(animate.mock.calls[0]);
     } finally { s.dispose(); }
   });
 
@@ -221,7 +246,9 @@ describe('Android 聊天键盘', () => {
       s.position('rest', 280);
       s.position('sample', 0, { source: 'target', at: Date.now(), duration: 240 });
       expect(effects).toHaveLength(4);
-      expect(animate.mock.calls[0][0][0].transform).toBe('translate3d(0, -224px, 0)');
+      const first = parseFloat(s.composer.style.transform.split(',')[1]);
+      expect(first).toBeGreaterThan(-223);
+      expect(first).toBeLessThan(-218);
       effects[0].currentTime = 100;
       s.position('sample', 0, { source: 'target', at: Date.now(), duration: 240 });
       expect(effects[0].updatePlaybackRate).not.toHaveBeenCalled();

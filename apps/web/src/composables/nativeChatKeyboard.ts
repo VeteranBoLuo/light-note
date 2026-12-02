@@ -63,12 +63,14 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   if (targets.trial === 'resize') return () => {};
   if (!bridge?.addEventListener || !bridge.removeEventListener || !stream || !(content instanceof HTMLElement)) return () => {};
   const layers = { stream, content };
+  const smooth = targets.trial !== 'current';
   const timing = targets.reportTiming ? createChatKeyboardTiming(composer, targets.reportTiming) : undefined;
 
   let subscribed = false;
   let active = false;
   let moving = false;
   let restingInset = 0;
+  let openPrepareAt: number | undefined;
   let paintedInset = 0;
   let playback: KeyboardPlayback | undefined;
   let sampleFrame = 0;
@@ -119,6 +121,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   }
 
   function settle(inset: number) {
+    openPrepareAt = undefined;
     if (active && !moving && restingInset === inset) return;
     const restoreTop = moving && !followsLatest && historyOffset > 0
       ? list.scrollTop + messageDistance(inset)
@@ -178,6 +181,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     composer.style.transform = nav.style.transform = transform(inset, false);
     layers.content.style.transform = transform(inset, true);
     layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
+    if (inset < restingInset) timing?.commanded();
   }
 
   // 零散上报只更新目标。临界阻尼保留上帧速度，连续上报不会重新启动缓动。
@@ -235,14 +239,19 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   function confirmRest(inset: number) {
     settle(inset);
     if (inset > 0) timing?.opened(inset);
-    if (sawKeyboard && inset === 0) release();
+    if (sawKeyboard && inset === 0) {
+      timing?.closed();
+      release();
+    }
   }
 
   function finishFromVisible(position: ImePosition, ratio: number) {
     const from = visibleInset() * ratio;
     if (position.bottom !== 0 || from < 1 || !(position.duration > 0)
       || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-    play({ ...position, at: Date.now(), heights: Array.from({ length: 21 }, (_, i) => from * (1 - smoothFraction(i / 20))) }, ratio, true);
+    const at = smooth && Number.isFinite(position.at) ? position.at : Date.now();
+    const heights = Array.from({ length: 21 }, (_, i) => from * (1 - smoothFraction(i / 20)));
+    play({ ...position, at, heights }, ratio, true);
     return !!playback;
   }
 
@@ -291,8 +300,11 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       : sampleVelocity;
     const handoff = !!(playback || sampleFrame);
     clearMotion();
-    paint(from);
-    const elapsed = Math.max(0, Date.now() - position.at);
+    // 开始通知或隐藏目标晚于 prepare 时，不把等方向的时间再加到收起总时长上。
+    const startedAt = smooth && to === 0 && openPrepareAt !== undefined
+      ? Math.min(openPrepareAt, position.at) : position.at;
+    openPrepareAt = undefined;
+    const elapsed = Math.max(0, Date.now() - startedAt);
     const remaining = position.duration - elapsed;
     const traveled = (from * ratio - first) / travel;
     const progress = traveled > 0 && traveled < 1 ? curveFraction(position.heights, from * ratio) : 0;
@@ -302,17 +314,23 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     const duration = Math.max(1, tailDuration * 0.75, Math.min(remaining, tailDuration));
     const tailStart = curveHeight(position.heights, progress);
     const tailDistance = position.heights[position.heights.length - 1] - tailStart;
-    const ease = targets.trial === 'smooth' || handoff || remaining < duration || !tailDistance;
+    const ease = smooth || handoff || remaining < duration || !tailDistance;
     // 三次 Hermite 曲线从交接时的速度开始，在终点停下。反向或极短尾程时限制切线以免越界。
     const tangent = Math.min(3, Math.max(0, incomingSpeed * duration / (to - from)));
     const count = ease ? 21 : position.heights.length;
+    // 确认从展开终点开始收起时，同一回调就画出一个合成帧的位移。
+    // 截取同一条 B 曲线的余段：即使通知迟到，起步也不超过总行程的约 2%。
+    const onset = smooth && to === 0 && from === restingInset && !handoff && !progress
+      ? Math.min(0.08, (1000 / 60 + elapsed) / duration) : 0;
+    const remainingDuration = duration * (1 - onset);
     const frames = Array.from({ length: count }, (_, i) => {
-      const t = i / (count - 1);
+      const t = onset + (1 - onset) * i / (count - 1);
       const fraction = ease ? smoothFraction(t) + tangent * t * (1 - t) ** 2
         : (curveHeight(position.heights, progress + (1 - progress) * t) - tailStart) / tailDistance;
       return from + (to - from) * fraction;
     });
-    const options: KeyframeAnimationOptions = { duration, fill: 'both' };
+    paint(frames[0]);
+    const options: KeyframeAnimationOptions = { duration: remainingDuration, fill: 'both' };
     const translations = frames.map((inset) => ({ transform: transform(inset, false) }));
     effects.push(
       composer.animate(translations, options),
@@ -325,7 +343,8 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (typeof startTime === 'number') {
       for (const effect of effects) effect.startTime = startTime;
     }
-    const run: KeyboardPlayback = { heights: frames, duration, provisional };
+    if (to < from) timing?.commanded();
+    const run: KeyboardPlayback = { heights: frames, duration: remainingDuration, provisional };
     playback = run;
     effects[0].onfinish = () => {
       if (playback !== run) return;
@@ -347,6 +366,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       window.clearTimeout(watchdog);
     }
     if (position.phase === 'prepare') {
+      if (!moving && restingInset > 0 && inset === restingInset && Number.isFinite(position.at)) openPrepareAt = position.at;
       prepare();
     } else if (position.phase === 'rest') {
       if (sampleFrame) {
@@ -383,6 +403,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     active = false;
     moving = false;
     paintedInset = restingInset = 0;
+    openPrepareAt = undefined;
   }
 
   function onInputTarget(event: Event) {

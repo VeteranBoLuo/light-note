@@ -1,5 +1,5 @@
 <template>
-  <BButton v-if="!trial" size="small" type="text" @click="restart('current')">{{ t('label') }}</BButton>
+  <BButton v-if="!trial" size="small" type="text" @click="restart('smooth')">{{ t('label') }}</BButton>
   <div v-else class="keyboard-trial">
     <div class="keyboard-trial__modes" role="group" :aria-label="t('label')">
       <BButton v-for="mode in modes" :key="mode" size="small"
@@ -21,10 +21,10 @@
   const props = defineProps<{ trial?: ChatKeyboardTrial; reading?: ChatKeyboardReading }>();
   const modes = ['current', 'smooth', 'resize'] as const;
   const { t } = useI18n({ useScope: 'local', messages: {
-    'zh-CN': { label: '键盘对照', exit: '退出', current: 'A 当前', smooth: 'B 平滑曲线', resize: 'C 系统避让',
-      wait: 'IME · 等待收起', system: '系统调整窗口 · 以录屏对照', notices: '原生通知→网页 {a} · 网页→位移 {b}', sample: '实测位置→网页 {value}' },
-    'en-US': { label: 'Keyboard comparison', exit: 'Exit', current: 'A Current', smooth: 'B Smooth curve', resize: 'C System resize',
-      wait: 'IME · Waiting for dismissal', system: 'System resize · Compare the recordings', notices: 'Native→web {a} · Web→motion {b}', sample: 'Position→web {value}' },
+    'zh-CN': { label: '键盘对照', exit: '退出', current: 'A 原曲线', smooth: 'B 平滑曲线', resize: 'C 系统避让',
+      wait: 'IME · 等待收起', system: '系统调整窗口 · 以录屏对照', notices: '原生通知→网页 {a} · 网页→位移 {b}', sample: '提交位移 {command} · 实测位置→网页 {value}' },
+    'en-US': { label: 'Keyboard comparison', exit: 'Exit', current: 'A Original', smooth: 'B Smooth curve', resize: 'C System resize',
+      wait: 'IME · Waiting for dismissal', system: 'System resize · Compare the recordings', notices: 'Native→web {a} · Web→motion {b}', sample: 'Motion submitted {command} · Position→web {value}' },
   } });
   const ms = (n?: number) => n === undefined ? '—' : n + 'ms';
   const status = computed(() => {
@@ -33,7 +33,7 @@
     if (!r) return t('wait');
     const sample = r.measurement;
     return t('notices', { a: ms(r.delivery), b: ms(r.firstMove) }) + '\n'
-      + t('sample', { value: sample ? ms(sample.delay) + ' (' + sample.source + ')' : '—' });
+      + t('sample', { command: ms(r.firstCommand), value: sample ? ms(sample.delay) + ' (' + sample.source + ')' : '—' });
   });
   function restart(mode?: ChatKeyboardTrial) {
     const url = new URL(window.location.href);
