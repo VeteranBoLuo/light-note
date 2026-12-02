@@ -867,7 +867,7 @@
   import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
   import { useCommunityChatActivation } from '@/composables/useCommunityChatActivation';
   import { useChatPostLinkTitles } from '@/composables/useChatPostLinkTitles';
-  import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+  import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useI18n } from 'vue-i18n';
   import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -971,7 +971,6 @@
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
   import { useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
   import { mobileChatKeyboardSettlingKey } from '@/composables/mobileChatKeyboardMotion';
-  import ChatKeyboardTrialPanel from './ChatKeyboardTrialPanel.vue';
   import type { ChatKeyboardReading, ChatKeyboardTrial } from '@/composables/chatKeyboardTiming';
   import { attachChatKeyboardKey } from '@/composables/nativeChatKeyboard';
   import { useCommunityChatReadSync } from '@/composables/useCommunityChatReadSync';
@@ -1404,9 +1403,13 @@
   );
   const workspaceActive = useCommunityChatActivation();
   const keyboardReading = ref<ChatKeyboardReading>();
-  const canTestKeyboard = computed(() => workspaceActive.value && bookmark.isMobile && !!window.LightNoteAndroid?.addEventListener);
+  const ChatKeyboardTrialPanel = import.meta.env.DEV
+    ? defineAsyncComponent(() => import('./ChatKeyboardTrialPanel.vue'))
+    : undefined;
+  const canTestKeyboard = computed(() => !!ChatKeyboardTrialPanel && workspaceActive.value
+    && bookmark.isMobile && !!window.LightNoteAndroid?.addEventListener);
   const keyboardTrial = computed<ChatKeyboardTrial | undefined>(() => {
-    if (!canTestKeyboard.value || route.query.imeTrace !== '1') return;
+    if (!import.meta.env.DEV || !canTestKeyboard.value || route.query.imeTrace !== '1') return;
     const mode = route.query.imeMode;
     return mode === 'current' || mode === 'resize' ? mode : 'smooth';
   });

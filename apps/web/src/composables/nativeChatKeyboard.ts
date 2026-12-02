@@ -71,6 +71,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   let subscribed = false;
   let active = false;
   let moving = false;
+  let slideList = false;
   let restingInset = 0;
   let openPrepareAt: number | undefined;
   let paintedInset = 0;
@@ -113,6 +114,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     }
     composer.style.removeProperty('transform');
     nav.style.removeProperty('transform');
+    list.style.removeProperty('transform');
     layers.content.style.removeProperty('transform');
     layers.stream.style.removeProperty('clip-path');
   }
@@ -131,6 +133,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     clearMotion();
     active = true;
     moving = false;
+    slideList = false;
     paintedInset = restingInset = inset;
     navHeight = host.navHeight();
     // 键盘仅占用消息区。稳定态仍有真实的可滚高度，输入框和底栏沿用运动时的坐标系。
@@ -160,6 +163,8 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
         + (parseFloat(getComputedStyle(last).marginBottom) || 0);
       blank = growth + Math.max(0, list.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - bottomSpace);
     } else blank = height + growth;
+    // 贴底的长列表与输入框同速。移动滚动容器可复用其裁剪，列表旁有浮层时仍按原边界裁剪。
+    slideList = smooth && restingInset > 0 && followsLatest && blank === 0 && !list.nextElementSibling;
     layers.stream.style.marginBottom = '';
     if (followsLatest && top < fullScrollLimit - 1) list.scrollTop = fullScrollLimit;
     paint(restingInset);
@@ -181,8 +186,12 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   function paint(inset: number) {
     paintedInset = inset;
     composer.style.transform = nav.style.transform = transform(inset, false);
-    layers.content.style.transform = transform(inset, true);
-    layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
+    if (slideList) {
+      list.style.transform = composer.style.transform;
+    } else {
+      layers.content.style.transform = transform(inset, true);
+      layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
+    }
     if (inset < restingInset) timing?.commanded();
   }
 
@@ -341,10 +350,16 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     effects.push(
       composer.animate(translations, options),
       nav.animate(translations, options),
-      layers.content.animate(frames.map((inset) => ({ transform: transform(inset, true) })), options),
-      layers.stream.animate(frames.map((inset) => ({ clipPath: `inset(0 0 ${lift(inset)}px)` })), options),
     );
-    // 从当前文档帧开始计时，避免等到下一次合成才为四个图层确定起点。
+    if (slideList) {
+      effects.push(list.animate(translations, options));
+    } else {
+      effects.push(
+        layers.content.animate(frames.map((inset) => ({ transform: transform(inset, true) })), options),
+        layers.stream.animate(frames.map((inset) => ({ clipPath: `inset(0 0 ${lift(inset)}px)` })), options),
+      );
+    }
+    // 从当前文档帧开始计时，让各图层在同一帧开始运动。
     const startTime = document.timeline?.currentTime;
     if (typeof startTime === 'number') {
       for (const effect of effects) effect.startTime = startTime;
@@ -411,6 +426,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (active) host.setState(false, false, false);
     active = false;
     moving = false;
+    slideList = false;
     paintedInset = restingInset = 0;
     openPrepareAt = undefined;
   }

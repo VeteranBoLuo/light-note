@@ -47,7 +47,7 @@ function captureAnimations(s: ReturnType<typeof setup>) {
     effects.push(effect);
     return effect;
   });
-  for (const layer of [s.composer, s.nav, s.content, s.list.parentElement!]) {
+  for (const layer of [s.composer, s.nav, s.list, s.content, s.list.parentElement!]) {
     Object.defineProperty(layer, 'animate', { value: animate });
   }
   return { effects, animate };
@@ -152,7 +152,7 @@ describe('Android 聊天键盘', () => {
       s.position('sample', 0, { source: 'target', at: Date.now(), duration: 285 });
       const [frames, options] = animate.mock.calls[0];
       expect(s.composer.style.transform).toBe(frames[0].transform);
-      expect(s.content.style.transform).toBe(frames[0].transform);
+      expect(s.list.style.transform).toBe(frames[0].transform);
       expect(parseFloat(s.composer.style.transform.split(',')[1])).toBeGreaterThan(-223);
       expect(Number(options.duration)).toBeLessThanOrEqual(235);
       expect(frames.at(-1)?.transform).toBe('translate3d(0, 0px, 0)');
@@ -178,7 +178,7 @@ describe('Android 聊天键盘', () => {
       for (const height of [180, 80, 210, 40]) {
         s.position('move', height);
         expect(s.list.clientHeight).toBe(600);
-        expect(s.content.style.transform).toBe(s.composer.style.transform);
+        expect(s.list.style.transform).toBe(s.composer.style.transform);
       }
       s.position('rest', 0);
       vi.advanceTimersByTime(400);
@@ -222,7 +222,7 @@ describe('Android 聊天键盘', () => {
       s.position('rest', 280);
       s.position('sample', 260, { source: 'window', at: Date.now() });
       expect(s.composer.style.transform).toBe('translate3d(0, -204px, 0)');
-      expect(s.content.style.transform).toBe(s.composer.style.transform);
+      expect(s.list.style.transform).toBe(s.composer.style.transform);
       s.position('start', 0, { at: Date.now() - 200, duration: 285, heights: [280, 42, 0] });
       expect(animate.mock.calls[0][0][0].transform).toBe('translate3d(0, -204px, 0)');
       s.position('sample', 5, { source: 'insets', at: Date.now() - 200 });
@@ -239,13 +239,41 @@ describe('Android 聊天键盘', () => {
     } finally { s.dispose(); }
   });
 
+  it.each([
+    { follow: true, scrollHeight: 800, overlay: false, slide: true },
+    { follow: true, scrollHeight: 800, overlay: true, slide: false },
+    { follow: true, scrollHeight: 300, overlay: false, slide: false },
+    { follow: false, scrollHeight: 800, overlay: false, slide: false },
+  ])('收起时按贴底、留白和浮层选择列表裁剪方式 %o', ({ follow, scrollHeight, overlay, slide }) => {
+    const s = setup({ follow, scrollHeight });
+    const { animate, effects } = captureAnimations(s);
+    const stream = s.list.parentElement!;
+    if (overlay) stream.append(document.createElement('button'));
+    try {
+      s.position('rest', 280);
+      s.position('start', 0, { at: Date.now(), duration: 285, heights: [280, 100, 0] });
+      expect(animate.mock.contexts).toEqual(slide ? [s.composer, s.nav, s.list] : [s.composer, s.nav, s.content, stream]);
+      if (slide) {
+        expect(s.list.style.transform).toBe(s.composer.style.transform);
+        expect(stream.style.clipPath).toBe('');
+      } else {
+        expect(s.list.style.transform).toBe('');
+        expect(stream.style.clipPath).toContain('inset');
+      }
+      effects[0].onfinish?.();
+      expect(s.list.style.transform).toBe('');
+      expect(stream.style.clipPath).toBe('');
+      expect(s.list.clientHeight).toBe(600);
+    } finally { s.dispose(); }
+  });
+
   it('窗口先报告隐藏终点时从当前画面开始，稍后到达的同向开始和终点不会重播', () => {
     const s = setup();
     const { effects, animate } = captureAnimations(s);
     try {
       s.position('rest', 280);
       s.position('sample', 0, { source: 'target', at: Date.now(), duration: 240 });
-      expect(effects).toHaveLength(4);
+      expect(effects).toHaveLength(3);
       const first = parseFloat(s.composer.style.transform.split(',')[1]);
       expect(first).toBeGreaterThan(-223);
       expect(first).toBeLessThan(-218);
@@ -255,7 +283,7 @@ describe('Android 聊天键盘', () => {
       s.position('prepare', 280);
       s.position('start', 0, { at: Date.now() - 200, duration: 240, heights: [280, 100, 0] });
       s.position('rest', 0, { duration: 240 });
-      expect(effects).toHaveLength(4);
+      expect(effects).toHaveLength(3);
       expect(effects[0].cancel).not.toHaveBeenCalled();
       effects[0].onfinish?.();
       expect(s.post).toHaveBeenLastCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
