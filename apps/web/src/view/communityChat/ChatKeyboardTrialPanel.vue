@@ -8,6 +8,7 @@
       </BButton>
       <BButton size="small" type="text" @click="restart()">{{ t('exit') }}</BButton>
     </div>
+    <span v-if="trial !== 'resize'" class="keyboard-trial__signal">{{ t('marker') }}</span>
     <output aria-live="off">{{ status }}</output>
   </div>
 </template>
@@ -22,18 +23,25 @@
   const modes = ['current', 'smooth', 'resize'] as const;
   const { t } = useI18n({ useScope: 'local', messages: {
     'zh-CN': { label: '键盘对照', exit: '退出', current: 'A 原曲线', smooth: 'B 平滑曲线', resize: 'C 系统避让',
-      wait: 'IME · 等待收起', system: '系统调整窗口 · 以录屏对照', notices: '原生通知→网页 {a} · 网页→位移 {b}', sample: '提交位移 {command} · 实测位置→网页 {value}' },
+      marker: '绿条 · 原生　紫条 · 网页提交',
+      wait: '等待收起', system: '系统调整窗口 · 以录屏对照', delivery: '原生→网页 {a} · 位置→网页 {b}',
+      decision: '{first}→方向 {a} ({source})', motion: '方向→提交 {a} · 提交→测到位移 {b}' },
     'en-US': { label: 'Keyboard comparison', exit: 'Exit', current: 'A Original', smooth: 'B Smooth curve', resize: 'C System resize',
-      wait: 'IME · Waiting for dismissal', system: 'System resize · Compare the recordings', notices: 'Native→web {a} · Web→motion {b}', sample: 'Motion submitted {command} · Position→web {value}' },
+      marker: 'Green · native　Purple · web commit',
+      wait: 'Waiting for dismissal', system: 'System resize · Compare the recordings', delivery: 'Native→web {a} · Position→web {b}',
+      decision: '{first}→direction {a} ({source})', motion: 'Direction→commit {a} · Commit→motion {b}' },
   } });
   const ms = (n?: number) => n === undefined ? '—' : n + 'ms';
   const status = computed(() => {
     if (props.trial === 'resize') return t('system');
     const r = props.reading;
     if (!r) return t('wait');
-    const sample = r.measurement;
-    return t('notices', { a: ms(r.delivery), b: ms(r.firstMove) }) + '\n'
-      + t('sample', { command: ms(r.firstCommand), value: sample ? ms(sample.delay) + ' (' + sample.source + ')' : '—' });
+    const delta = (end?: number, start?: number) => ms(end === undefined || start === undefined ? undefined : end - start);
+    return [
+      t('delivery', { a: ms(r.delivery), b: r.measurement ? ms(r.measurement.delay) + ' (' + r.measurement.source + ')' : '—' }),
+      t('decision', { first: r.firstSignal || '—', a: ms(r.direction?.elapsed), source: r.direction?.source || '—' }),
+      t('motion', { a: delta(r.firstCommand, r.direction?.elapsed), b: delta(r.firstMove, r.firstCommand) }),
+    ].join('\n');
   });
   function restart(mode?: ChatKeyboardTrial) {
     const url = new URL(window.location.href);
@@ -63,9 +71,20 @@
     gap: var(--ui-space-4, 4px);
   }
 
+  .keyboard-trial__signal {
+    display: block;
+    border-inline-start: var(--ui-space-8, 8px) solid var(--surface-border-color);
+    padding-inline-start: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-12, 12px);
+  }
+
+  .has-chat-ime-command .keyboard-trial__signal {
+    border-inline-start-color: #a855f7;
+  }
+
   output {
     display: block;
-    min-height: calc(var(--ui-font-12, 12px) * 2.8);
+    min-height: calc(var(--ui-font-12, 12px) * 4.2);
     white-space: pre-line;
     font-size: var(--ui-font-12, 12px);
     line-height: 1.4;

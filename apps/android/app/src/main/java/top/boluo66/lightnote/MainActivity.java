@@ -762,7 +762,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                keyboardInsets.setChatClient(null, false);
+                keyboardInsets.setChatClient(null, false, false);
                 if (nativeNotificationSync != null) nativeNotificationSync.pageChanged();
                 errorView.setVisibility(View.GONE);
             }
@@ -1038,7 +1038,8 @@ public final class MainActivity extends Activity {
             String messageType = payload.optString("type");
             if ("chat.ime.subscribe".equals(messageType) || "chat.ime.unsubscribe".equals(messageType)) {
                 boolean subscribe = "chat.ime.subscribe".equals(messageType);
-                keyboardInsets.setChatClient(subscribe ? replyProxy : null, subscribe && payload.optBoolean("samples"));
+                keyboardInsets.setChatClient(subscribe ? replyProxy : null, subscribe && payload.optBoolean("samples"),
+                    subscribe && payload.optBoolean("trace"));
             } else if ("network.prewarm.subscribe".equals(messageType) || "network.prewarm.unsubscribe".equals(messageType)) {
                 runOnUiThread(() -> {
                     if (prewarmNetworkSupport != null) prewarmNetworkSupport.close();
@@ -1628,7 +1629,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (keyboardInsets != null) keyboardInsets.setChatClient(null, false);
+        if (keyboardInsets != null) keyboardInsets.setChatClient(null, false, false);
         if (nativeNotificationSync != null) nativeNotificationSync.close();
         if (prewarmNetworkSupport != null) prewarmNetworkSupport.close();
         IncomingShareStore.removeProgressListener(shareProgressListener);

@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -82,6 +83,21 @@ final class WindowInsetsSupport {
         private int startRawBottom;
         private boolean usingSystemCurve;
         private boolean samples;
+        private ColorDrawable traceMarker;
+        private int traceOpenInset;
+        private boolean traceLit;
+
+        // 原生窗口独立绘制，方便录屏区分系统回调与 WebView 提交的画面。
+        private void markTrace(boolean lit) {
+            if (traceMarker == null || (traceLit == lit && !traceMarker.getBounds().isEmpty())) return;
+            traceLit = lit;
+            float density = root.getResources().getDisplayMetrics().density;
+            int left = Math.round(12 * density);
+            int bottom = statusBarBackground.getHeight();
+            traceMarker.setBounds(left, Math.max(0, bottom - Math.round(5 * density)),
+                left + Math.round(36 * density), bottom);
+            traceMarker.setColor(lit ? Color.rgb(0, 188, 134) : Color.GRAY);
+        }
         private float animationScale;
         private long lastDuration;
         private long lastSampleTime;
@@ -98,9 +114,16 @@ final class WindowInsetsSupport {
             this.statusBarBackground = statusBarBackground;
         }
 
-        void setChatClient(JavaScriptReplyProxy client, boolean wantsSamples) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || (chat == client && samples == wantsSamples)) return;
+        void setChatClient(JavaScriptReplyProxy client, boolean wantsSamples, boolean trace) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || (chat == client && samples == wantsSamples && (traceMarker != null) == trace)) return;
             if (samples) root.getViewTreeObserver().removeOnGlobalLayoutListener(frameListener);
+            if (traceMarker != null) statusBarBackground.getOverlay().remove(traceMarker);
+            traceMarker = client != null && trace ? new ColorDrawable() : null;
+            traceOpenInset = 0;
+            if (traceMarker != null) {
+                statusBarBackground.getOverlay().add(traceMarker);
+                markTrace(false);
+            }
             chat = client;
             samples = client != null && wantsSamples;
             usingSystemCurve = false;
@@ -183,6 +206,7 @@ final class WindowInsetsSupport {
         }
 
         private void sendSample(int inset, String source) {
+            if (traceOpenInset > inset) markTrace(true);
             chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"sample\",\"bottom\":" + inset
                 + ",\"source\":\"" + source + "\",\"at\":" + System.currentTimeMillis() + ",\"duration\":" + lastDuration + "}");
         }
@@ -194,6 +218,13 @@ final class WindowInsetsSupport {
 
         private void sendPosition(int bottom, boolean moving) {
             if (samples && !moving && bottom == lastRest) return;
+            if (traceMarker != null) {
+                if (bottom < traceOpenInset) markTrace(true);
+                if (!moving && bottom > 0) {
+                    traceOpenInset = bottom;
+                    markTrace(false);
+                }
+            }
             lastRest = moving ? -1 : bottom;
             chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"" + (moving ? "move" : "rest")
                 + "\",\"bottom\":" + bottom + ",\"at\":" + System.currentTimeMillis() + ",\"duration\":" + lastDuration + "}");
@@ -206,6 +237,7 @@ final class WindowInsetsSupport {
         }
 
         private void beginAnimation(WindowInsetsAnimationCompat animation) {
+            if (traceOpenInset > 0 && currentBottom == traceOpenInset) markTrace(true);
             running = animation;
             startRawBottom = rawImeBottom;
             usingSystemCurve = false;

@@ -64,7 +64,9 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   if (!bridge?.addEventListener || !bridge.removeEventListener || !stream || !(content instanceof HTMLElement)) return () => {};
   const layers = { stream, content };
   const smooth = targets.trial !== 'current';
-  const timing = targets.reportTiming ? createChatKeyboardTiming(composer, targets.reportTiming) : undefined;
+  const timing = targets.reportTiming ? createChatKeyboardTiming(composer, targets.reportTiming, sent => {
+    shell.classList.toggle('has-chat-ime-command', sent);
+  }) : undefined;
 
   let subscribed = false;
   let active = false;
@@ -205,7 +207,8 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     sampleFrame = requestAnimationFrame(advanceSample);
   }
 
-  function trackSample(inset: number, final = false) {
+  function trackSample(inset: number, source: string, final = false) {
+    if (inset < restingInset) timing?.direction(source);
     const from = visibleInset();
     if (playback) {
       clearMotion();
@@ -268,7 +271,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (!run) {
       if (position.source !== 'window' || (!moving && inset >= restingInset)) return;
       // 可见窗口已经移动，系统的动画起止回调还在路上。先呈现这个真实位置。
-      trackSample(inset);
+      trackSample(inset, 'window');
       return;
     }
     if (run.confirmedInset !== undefined) return;
@@ -285,6 +288,9 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   function play(position: ImePosition, ratio: number, provisional = false) {
     const to = position.bottom / ratio;
     if (playback?.provisional && Math.abs(playback.heights[playback.heights.length - 1] - to) < 0.5) return;
+    if (to < restingInset && position.heights[0] > position.heights[position.heights.length - 1]) {
+      timing?.direction(position.source || position.phase);
+    }
     prepare();
     const from = visibleInset();
     const first = position.heights[0];
@@ -370,14 +376,17 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       prepare();
     } else if (position.phase === 'rest') {
       if (sampleFrame) {
-        trackSample(inset, true);
+        trackSample(inset, 'rest', true);
         return;
       }
       if (!playback) finishFromVisible(position, ratio);
       if (playback && Math.abs(playback.heights[playback.heights.length - 1] - inset) < 0.5) {
         // 原生终点可能和迟到的开始通知一同送达。保留最后一段可见运动，再提交权威高度。
         playback.confirmedInset = inset;
-      } else confirmRest(inset);
+      } else {
+        if (inset < restingInset) timing?.direction('rest');
+        confirmRest(inset);
+      }
     } else if (position.phase === 'start') {
       if (Array.isArray(position.heights) && position.heights.length >= 2 && position.heights.every(Number.isFinite)
         && Number.isFinite(position.at) && Number.isFinite(position.duration) && position.duration > 0) {
@@ -386,7 +395,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     } else if (position.phase === 'sample') {
       followSample(position, inset, ratio);
     } else if (position.phase === 'move') {
-      trackSample(inset);
+      trackSample(inset, 'move');
     }
   }
 
@@ -415,7 +424,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (subscribed || shell.classList.contains('is-keyboard-open')) return;
     startingWidth = window.innerWidth;
     startingHeight = window.visualViewport?.height ?? window.innerHeight;
-    subscribed = postAndroidMessage({ type: 'chat.ime.subscribe', samples: true });
+    subscribed = postAndroidMessage({ type: 'chat.ime.subscribe', samples: true, ...(timing && { trace: true }) });
     // 外接键盘或完全不报告 IME 的宿主沿用窗口缩放。收到有效位置后，快速反向不会触发超时回退。
     if (subscribed) {
       warmLayers(true);
@@ -443,6 +452,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   return () => {
     release();
     timing?.dispose();
+    if (timing) shell.classList.remove('has-chat-ime-command');
     bridge.removeEventListener?.('message', onPosition);
     document.removeEventListener('pointerdown', onInputTarget, true);
     document.removeEventListener('focusin', onInputTarget, true);
