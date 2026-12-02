@@ -25,6 +25,16 @@ const CALL_REJECTIONS = ['UNKNOWN_TOOL', 'INVALID_ARGUMENTS'];
 const LOG_ONLY_OUTCOMES = new Set(['ok', 'TOOL_CALL_REJECTED', 'UNKNOWN_TOOL']);
 const LOG_JSON = "IF(JSON_VALID(a.req), a.req, '{}')";
 const logField = (name) => `JSON_UNQUOTE(JSON_EXTRACT(${LOG_JSON}, '$.${name}'))`;
+const CALL_NAME = logField('name');
+const CALL_OUTCOME = logField('outcome');
+const CALL_GRANT = logField('grantId');
+const CALL_FILTER = [
+  'a.user_id = ?', "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
+  'a.request_time <= ?',
+  `(${CALL_NAME} IN (?) OR (${CALL_NAME} = 'tools/call' AND ${CALL_OUTCOME} IN (?)))`,
+  `${CALL_OUTCOME} IS NOT NULL AND ${CALL_OUTCOME} <> 'protocol'`,
+].join(' AND ');
+const callFilterParams = (userId, now) => [userId, new Date(now), Object.keys(AGENT_TOOLS), CALL_REJECTIONS];
 
 function safeLabel(value, limit) {
   if (value == null) return null;
@@ -112,8 +122,18 @@ export async function readAgentAccessGrants({ userId, cursor }, { db = pool, now
       ORDER BY g.created_at DESC, g.id DESC LIMIT ?`,
     [userId, ...after.params, PAGE_SIZE + 1],
   );
+  const grantIds = rows.slice(0, PAGE_SIZE).map(({ id }) => id);
+  const [latestCalls] = grantIds.length ? await db.query(
+    `SELECT ${CALL_GRANT} AS grant_id, MAX(a.request_time) AS last_call_at
+       FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
+      WHERE ${CALL_FILTER} AND ${CALL_GRANT} IN (?)
+      GROUP BY grant_id`,
+    [...callFilterParams(userId, now), grantIds],
+  ) : [[]];
+  const lastCallByGrant = new Map(latestCalls.map(({ grant_id, last_call_at }) => [grant_id, last_call_at]));
   return page(rows, scope, (row) => Number(row.created_at), (row) => {
     const grant = formatAgentGrantMetadata(row, now);
+    const lastCall = lastCallByGrant.get(grant.id);
     return {
       id: grant.id,
       displayName: safeLabel(grant.displayName, 60),
@@ -121,6 +141,7 @@ export async function readAgentAccessGrants({ userId, cursor }, { db = pool, now
       createdAt: grant.createdAt,
       expiresAt: msDate(agentGrantDeadline(row)),
       lastUsedAt: grant.lastUsedAt,
+      lastCallAt: lastCall == null ? null : new Date(lastCall).toISOString(),
     };
   });
 }
@@ -131,25 +152,19 @@ export async function readAgentAccessCalls(
 ) {
   const scope = adminCursorScope('agent-access-calls', [userId, grantId, days, result]);
   const after = keyset(cursor, scope, 'a.request_time', 'a.id', (value) => new Date(adminCursorTime(value)));
-  const name = logField('name');
-  const outcome = logField('outcome');
-  const grant = logField('grantId');
   const filters = [
-    'a.user_id = ?', "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
-    'a.request_time >= ?', 'a.request_time <= ?', ACCOUNT,
-    `(${name} IN (?) OR (${name} = 'tools/call' AND ${outcome} IN (?)))`,
-    `${outcome} IS NOT NULL AND ${outcome} <> 'protocol'`,
-    grantId && `${grant} = ?`,
-    result !== 'all' && `${outcome} ${result === 'ok' ? '=' : '<>'} 'ok'`,
+    CALL_FILTER, ACCOUNT, days !== 'all' && 'a.request_time >= ?',
+    grantId && `${CALL_GRANT} = ?`,
+    result !== 'all' && `${CALL_OUTCOME} ${result === 'ok' ? '=' : '<>'} 'ok'`,
     after.condition,
   ].filter(Boolean);
   const [rows] = await db.query(
     `SELECT a.id, a.request_id, a.request_time, a.duration_ms,
-            ${name} AS tool_name, ${outcome} AS outcome, ${grant} AS grant_id
+            ${CALL_NAME} AS tool_name, ${CALL_OUTCOME} AS outcome, ${CALL_GRANT} AS grant_id
        FROM api_logs a FORCE INDEX (idx_api_logs_user_time) JOIN user u ON u.id = a.user_id
       WHERE ${filters.join(' AND ')}
       ORDER BY a.request_time DESC, a.id DESC LIMIT ?`,
-    [userId, new Date(now - days * DAY_MS), new Date(now), Object.keys(AGENT_TOOLS), CALL_REJECTIONS,
+    [...callFilterParams(userId, now), ...(days === 'all' ? [] : [new Date(now - days * DAY_MS)]),
       ...(grantId ? [grantId] : []), ...after.params, PAGE_SIZE + 1],
   );
   return page(rows, scope, (row) => adminCursorTime(row.request_time), (row) => ({

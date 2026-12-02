@@ -3,6 +3,7 @@ import { apiBasePost, type RequestOptions } from '@/http/request';
 export type AgentAccessAccountState = 'all' | 'connected' | 'pending' | 'inactive';
 export type AgentAccessGrantState = 'pending' | 'issued' | 'connected' | 'expired' | 'revoked';
 export type AgentAccessResult = 'all' | 'ok' | 'error';
+export type AgentAccessCallDays = 7 | 30 | 'all';
 
 export interface AgentAccessTotals {
   users: number;
@@ -25,7 +26,7 @@ export interface AgentAccessGrant {
   state: AgentAccessGrantState;
   createdAt: string;
   expiresAt: string | null;
-  lastUsedAt: string | null;
+  lastCallAt: string | null;
 }
 
 export interface AgentAccessCall {
@@ -66,7 +67,7 @@ export function readAdminAgentAccessGrants(userId: string, cursor: string | null
 }
 
 export function readAdminAgentAccessCalls(
-  filters: { userId: string; grantId?: string; days: 7 | 30; result: AgentAccessResult },
+  filters: { userId: string; grantId?: string; days: AgentAccessCallDays; result: AgentAccessResult },
   cursor: string | null,
   options: RequestOptions,
 ) {

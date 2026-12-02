@@ -19,7 +19,7 @@ const grantFilters = z.strictObject({ userId, cursor });
 const callFilters = z.strictObject({
   userId,
   grantId: z.uuid().optional(),
-  days: z.union([z.literal(7), z.literal(30)]).optional(),
+  days: z.union([z.literal(7), z.literal(30), z.literal('all')]).optional(),
   result: z.enum(['all', 'ok', 'error']).optional(),
   cursor,
 });

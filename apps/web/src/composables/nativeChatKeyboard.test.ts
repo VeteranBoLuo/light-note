@@ -12,8 +12,7 @@ function setup({ follow = true, scrollHeight = 800 } = {}) {
   Object.defineProperties(list, {
     clientHeight: {
       get() {
-        const inset = Number(host.style.height.match(/- ([\d.]+)px/)?.[1] ?? 0);
-        return 600 - inset + 56 - parseFloat(nav.style.flexBasis || '56');
+        return 600 - parseFloat(list.parentElement!.style.marginBottom || '0');
       },
     },
     scrollHeight: { get: () => Math.max(list.clientHeight, scrollHeight) },
@@ -41,9 +40,9 @@ function setup({ follow = true, scrollHeight = 800 } = {}) {
 }
 
 function captureAnimations(s: ReturnType<typeof setup>) {
-  const effects: Array<{ currentTime: number; onfinish: (() => void) | null; cancel: () => void }> = [];
+  const effects: Array<{ currentTime: number; onfinish: (() => void) | null; cancel: () => void; updatePlaybackRate: (value: number) => void }> = [];
   const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => {
-    const effect = { currentTime: 0, onfinish: null, cancel: vi.fn() };
+    const effect = { currentTime: 0, onfinish: null, cancel: vi.fn(), updatePlaybackRate: vi.fn() };
     effects.push(effect);
     return effect;
   });
@@ -75,7 +74,7 @@ describe('Android 聊天键盘', () => {
       s.position('start', 0, { at, duration: 180, heights: [120, 30, 0] });
       expect(animate.mock.calls[4][0][0]).toEqual(animate.mock.calls[0][0][1]);
       interruptedFinish?.();
-      expect(s.host.style.height).toBe('100%');
+      expect(s.list.clientHeight).toBe(600);
       expect(s.setState).toHaveBeenLastCalledWith(true, true, true);
       s.position('rest', 0);
       expect(s.post).not.toHaveBeenCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
@@ -108,26 +107,85 @@ describe('Android 聊天键盘', () => {
     } finally { s.dispose(); }
   });
 
-  it('只在终点收缩视口，交互过程输入区和长列表共用系统位置，快速反向后恢复原窗口', () => {
+  it('只在终点收缩消息滚动区，交互过程输入区和长列表共用系统位置，快速反向后恢复原窗口', () => {
     const s = setup();
     try {
       s.position('rest', 0);
       s.position('move', 100);
-      expect(s.host.style.height).toBe('100%');
+      expect(s.list.clientHeight).toBe(600);
       expect(s.composer.style.transform).toBe('translate3d(0, -50px, 0)');
       expect(s.content.style.transform).toBe(s.composer.style.transform);
       s.position('move', 300);
       s.position('rest', 300);
-      expect(s.host.style.height).toBe('calc(100% - 300px)');
-      expect(s.composer.style.transform).toBe('');
+      expect(s.list.clientHeight).toBe(356);
+      expect(s.composer.style.transform).toBe('translate3d(0, -244px, 0)');
       for (const height of [180, 80, 210, 40]) {
         s.position('move', height);
-        expect(s.host.style.height).toBe('100%');
+        expect(s.list.clientHeight).toBe(600);
         expect(s.content.style.transform).toBe(s.composer.style.transform);
       }
       s.position('rest', 0);
       expect(s.host.style.height).toBe('');
       expect(s.post).toHaveBeenLastCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
+    } finally { s.dispose(); }
+  });
+
+  it('窗口实测位置先到时立即下移，迟到 200ms 的系统曲线从可见位置接手', () => {
+    const s = setup();
+    const { animate, effects } = captureAnimations(s);
+    try {
+      s.position('rest', 280);
+      s.position('sample', 260, { source: 'window', at: Date.now() });
+      expect(s.composer.style.transform).toBe('translate3d(0, -204px, 0)');
+      expect(s.content.style.transform).toBe(s.composer.style.transform);
+      s.position('start', 0, { at: Date.now() - 200, duration: 285, heights: [280, 42, 0] });
+      expect(animate.mock.calls[0][0][0].transform).toBe('translate3d(0, -204px, 0)');
+      s.position('sample', 5, { source: 'insets', at: Date.now() - 200 });
+      expect(effects[0].updatePlaybackRate).not.toHaveBeenCalled();
+      s.position('sample', 5, { source: 'insets', at: Date.now() });
+      for (const effect of effects) {
+        expect(effect.currentTime).toBe(0);
+        expect(effect.updatePlaybackRate).toHaveBeenCalledWith(1.65);
+      }
+      s.position('rest', 0);
+      effects[0].onfinish?.();
+      expect(s.list.clientHeight).toBe(600);
+      expect(s.composer.style.transform).toBe('');
+    } finally { s.dispose(); }
+  });
+
+  it('窗口先报告隐藏终点时从当前画面开始，稍后到达的同向开始和终点不会重播', () => {
+    const s = setup();
+    const { effects, animate } = captureAnimations(s);
+    try {
+      s.position('rest', 280);
+      s.position('sample', 0, { source: 'target', at: Date.now(), duration: 240 });
+      expect(effects).toHaveLength(4);
+      expect(animate.mock.calls[0][0][0].transform).toBe('translate3d(0, -224px, 0)');
+      effects[0].currentTime = 100;
+      s.position('sample', 0, { source: 'target', at: Date.now(), duration: 240 });
+      expect(effects[0].updatePlaybackRate).not.toHaveBeenCalled();
+      s.position('prepare', 280);
+      s.position('start', 0, { at: Date.now() - 200, duration: 240, heights: [280, 100, 0] });
+      s.position('rest', 0, { duration: 240 });
+      expect(effects).toHaveLength(4);
+      expect(effects[0].cancel).not.toHaveBeenCalled();
+      effects[0].onfinish?.();
+      expect(s.post).toHaveBeenLastCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
+    } finally { s.dispose(); }
+  });
+
+  it('独立窗口已走过大半段才收到系统曲线时，只播放剩余行程', () => {
+    const s = setup();
+    const { animate } = captureAnimations(s);
+    try {
+      s.position('rest', 280);
+      s.position('sample', 18, { source: 'window', at: Date.now() });
+      s.position('start', 0, { at: Date.now() - 210, duration: 280, heights: [280, 85, 18, 0] });
+      const [frames, options] = animate.mock.calls[0];
+      expect(frames[0].transform).toBe('translate3d(0, -9px, 0)');
+      expect(frames.at(-1)?.transform).toBe('translate3d(0, 0px, 0)');
+      expect(Number(options.duration)).toBeLessThan(100);
     } finally { s.dispose(); }
   });
 

@@ -1,5 +1,6 @@
 import type { InjectionKey } from 'vue';
 import { postAndroidMessage } from '@/utils/androidBridge';
+import { createChatKeyboardTiming } from './chatKeyboardTiming';
 
 interface ChatKeyboardTargets {
   composer: HTMLElement;
@@ -19,17 +20,35 @@ interface ChatKeyboardShell {
 
 interface ImePosition {
   type: 'chat.ime';
-  phase: 'prepare' | 'start' | 'move' | 'rest';
+  phase: 'prepare' | 'start' | 'sample' | 'move' | 'rest';
   bottom: number;
   duration: number;
   at: number;
+  sentAt?: number;
   heights: number[];
+  source?: 'window' | 'insets' | 'target';
 }
 
 interface KeyboardPlayback {
   heights: number[];
   duration: number;
+  provisional: boolean;
   confirmedInset?: number;
+}
+
+// IME 高度采样可以有平台段，反查时取第一次到达该高度的时间。
+function curveFraction(heights: number[], value: number) {
+  const direction = Math.sign(heights[heights.length - 1] - heights[0]);
+  const index = heights.findIndex(height => (height - value) * direction >= 0);
+  if (index < 0) return 1;
+  if (index === 0) return 0;
+  return (index - 1 + (value - heights[index - 1]) / (heights[index] - heights[index - 1])) / (heights.length - 1);
+}
+
+function curveHeight(heights: number[], fraction: number) {
+  const index = Math.min(1, Math.max(0, fraction)) * (heights.length - 1);
+  const lo = Math.floor(index);
+  return heights[lo] + (heights[Math.ceil(index)] - heights[lo]) * (index - lo);
 }
 
 /** 原生保持 WebView 表面大小稳定，消息滚动区只在键盘停稳时结算布局。 */
@@ -41,6 +60,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   const content = list.firstElementChild;
   if (!bridge?.addEventListener || !bridge.removeEventListener || !stream || !(content instanceof HTMLElement)) return () => {};
   const layers = { stream, content };
+  const timing = createChatKeyboardTiming(composer);
 
   let subscribed = false;
   let active = false;
@@ -58,6 +78,10 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   let watchdog: number | undefined;
   const effects: Animation[] = [];
   const editableSelector = 'textarea, input, [contenteditable="true"]';
+
+  function smoothFraction(t: number) {
+    return t * t * (3 - 2 * t);
+  }
 
   function warmLayers(enabled: boolean) {
     // 输入框获焦时即可准备合成层，收起完成、切走页面或宿主未响应时一起释放。
@@ -82,13 +106,6 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     return inset - Math.min(navHeight, inset * 0.5);
   }
 
-  function layout(inset: number) {
-    shell.style.height = inset ? `calc(100% - ${inset}px)` : '100%';
-    const visibleNav = Math.max(0, navHeight - inset * 0.5);
-    nav.style.flexBasis = `${visibleNav}px`;
-    nav.style.opacity = visibleNav > 0 ? '1' : '0';
-  }
-
   function settle(inset: number) {
     if (active && !moving && restingInset === inset) return;
     const restoreTop = moving && !followsLatest && historyOffset > 0
@@ -99,10 +116,14 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     moving = false;
     paintedInset = restingInset = inset;
     navHeight = host.navHeight();
-    layout(inset);
+    // 键盘仅占用消息区。稳定态仍有真实的可滚高度，输入框和底栏沿用运动时的坐标系。
+    // 收起时只需释放这一行的空间，不再重排整个移动外壳。
+    layers.stream.style.marginBottom = inset ? `${lift(inset)}px` : '';
+    if (inset) composer.style.transform = nav.style.transform = transform(inset, false);
     if (restoreTop !== undefined) list.scrollTop = restoreTop;
     targets.reconcile();
     host.setState(true, inset > 0, false);
+    if (inset > 0) timing?.opened(inset);
   }
 
   function prepare() {
@@ -123,7 +144,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
         + (parseFloat(getComputedStyle(last).marginBottom) || 0);
       blank = growth + Math.max(0, list.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - bottomSpace);
     } else blank = height + growth;
-    layout(0);
+    layers.stream.style.marginBottom = '';
     if (followsLatest && top < fullScrollLimit - 1) list.scrollTop = fullScrollLimit;
     paint(restingInset);
     active = true;
@@ -151,10 +172,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   function visibleInset() {
     if (!playback) return paintedInset;
     const { heights, duration } = playback;
-    const fraction = Math.min(1, Math.max(0, Number(effects[0]?.currentTime ?? 0) / duration));
-    const index = fraction * (heights.length - 1);
-    const lo = Math.floor(index);
-    return heights[lo] + (heights[Math.ceil(index)] - heights[lo]) * (index - lo);
+    return curveHeight(heights, Number(effects[0]?.currentTime ?? 0) / duration);
   }
 
   function confirmRest(inset: number) {
@@ -162,10 +180,51 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (sawKeyboard && inset === 0) release();
   }
 
-  function play(position: ImePosition, ratio: number) {
+  function finishFromVisible(position: ImePosition, ratio: number) {
+    const from = visibleInset() * ratio;
+    if (position.bottom !== 0 || from < 1 || !(position.duration > 0)
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    play({ ...position, at: Date.now(), heights: Array.from({ length: 21 }, (_, i) => from * (1 - smoothFraction(i / 20))) }, ratio, true);
+    return !!playback;
+  }
+
+  function followSample(position: ImePosition, inset: number, ratio: number) {
+    const run = playback;
+    if (!Number.isFinite(position.at)) return;
+    // 回调积压时只使用仍然新鲜的高度；合成线程在这期间继续播放。
+    if (Math.abs(Date.now() - position.at) > 64) return;
+    if (position.source === 'target') {
+      // 可见性是终点意图。已有收起动画时不能把这个零误认为键盘实际走完。
+      if (!run || run.heights[run.heights.length - 1] > 0) finishFromVisible(position, ratio);
+      return;
+    }
+    if (!run) {
+      if (position.source !== 'window' || (!moving && inset >= restingInset)
+        || Math.abs(inset - paintedInset) < 0.5 || finishFromVisible(position, ratio)) return;
+      // 可见窗口已经移动，系统的动画起止回调还在路上。先呈现这个真实位置。
+      prepare();
+      paint(inset);
+      return;
+    }
+    if (run.confirmedInset !== undefined) return;
+    const { heights, duration } = run;
+    const observedTime = duration * curveFraction(heights, inset);
+    if (!observedTime) return;
+    const localTime = Number(effects[0]?.currentTime ?? 0);
+    // 首个小位移直接呈现。较大的相位差只调整速度，避免收起首帧跳过半屏。
+    if (localTime < 1 && observedTime > 0 && observedTime <= 20) {
+      for (const effect of effects) effect.currentTime = observedTime;
+    } else {
+      const rate = Math.max(0.75, Math.min(1.65, 1 + (observedTime - localTime) / 100));
+      for (const effect of effects) effect.updatePlaybackRate(rate);
+    }
+  }
+
+  function play(position: ImePosition, ratio: number, provisional = false) {
+    const to = position.bottom / ratio;
+    if (playback?.provisional && Math.abs(playback.heights[playback.heights.length - 1] - to) < 0.5) return;
     prepare();
     const from = visibleInset();
-    const to = position.bottom / ratio;
     const first = position.heights[0];
     const travel = position.heights[position.heights.length - 1] - first;
     if (!travel) return;
@@ -175,17 +234,24 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     }
     clearMotion();
     paint(from);
-    // 按时到达时沿用系统曲线。错过四分之一以上的时长时，从可见位置缓入、缓出，避免挤掉首尾帧。
     const elapsed = Math.max(0, Date.now() - position.at);
     const remaining = position.duration - elapsed;
-    const duration = Math.max(position.duration * 0.75, remaining);
-    const fractions = remaining < duration
-      ? Array.from({ length: 21 }, (_, index) => {
-        const t = index / 20;
-        return t * t * (3 - 2 * t);
-      })
-      : position.heights.map(height => (height - first) / travel);
-    const frames = fractions.map(fraction => from + (to - from) * fraction);
+    const traveled = (from * ratio - first) / travel;
+    const progress = traveled > 0 && traveled < 1 ? curveFraction(position.heights, from * ratio) : 0;
+    // 提前收到真实位移时，从曲线当前位置接手，只播放剩余路程。
+    // 如果直到很晚才收到任何通知，则留出可见运动时间，避免第一帧大跳。
+    const tailDuration = position.duration * (1 - progress);
+    const duration = Math.max(1, tailDuration * 0.75, Math.min(remaining, tailDuration));
+    const tailStart = curveHeight(position.heights, progress);
+    const tailDistance = position.heights[position.heights.length - 1] - tailStart;
+    const ease = remaining < duration || !tailDistance;
+    const count = ease ? 21 : position.heights.length;
+    const frames = Array.from({ length: count }, (_, i) => {
+      const t = i / (count - 1);
+      const fraction = ease ? smoothFraction(t)
+        : (curveHeight(position.heights, progress + (1 - progress) * t) - tailStart) / tailDistance;
+      return from + (to - from) * fraction;
+    });
     const options: KeyframeAnimationOptions = { duration, fill: 'both' };
     const translations = frames.map((inset) => ({ transform: transform(inset, false) }));
     effects.push(
@@ -195,7 +261,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       layers.stream.animate(frames.map((inset) => ({ clipPath: `inset(0 0 ${lift(inset)}px)` })), options),
     );
     // 同一文档、同一批待播放的动画由浏览器在可呈现的那一帧一起启动。
-    const run: KeyboardPlayback = { heights: frames, duration };
+    const run: KeyboardPlayback = { heights: frames, duration, provisional };
     playback = run;
     effects[0].onfinish = () => {
       if (playback !== run) return;
@@ -211,6 +277,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (position?.type !== 'chat.ime' || !Number.isFinite(position.bottom) || position.bottom < 0) return;
     const ratio = window.devicePixelRatio || 1;
     const inset = position.bottom / ratio;
+    timing?.notice(position.phase, inset, position.phase === 'start' ? position.sentAt : position.at, position.source);
     if (inset > 0) {
       sawKeyboard = true;
       window.clearTimeout(watchdog);
@@ -218,6 +285,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (position.phase === 'prepare') {
       prepare();
     } else if (position.phase === 'rest') {
+      if (!playback) finishFromVisible(position, ratio);
       if (playback && Math.abs(playback.heights[playback.heights.length - 1] - inset) < 0.5) {
         // 原生终点可能和迟到的开始通知一同送达。保留最后一段可见运动，再提交权威高度。
         playback.confirmedInset = inset;
@@ -227,6 +295,8 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
         && Number.isFinite(position.at) && Number.isFinite(position.duration) && position.duration > 0) {
         play(position, ratio);
       }
+    } else if (position.phase === 'sample') {
+      followSample(position, inset, ratio);
     } else if (position.phase === 'move') {
       prepare();
       if (playback) clearMotion();
@@ -242,9 +312,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     postAndroidMessage({ type: 'chat.ime.unsubscribe' });
     clearMotion();
     warmLayers(false);
-    shell.style.removeProperty('height');
-    nav.style.removeProperty('flex-basis');
-    nav.style.removeProperty('opacity');
+    layers.stream.style.marginBottom = '';
     if (active) host.setState(false, false, false);
     active = false;
     moving = false;
@@ -260,7 +328,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (subscribed || shell.classList.contains('is-keyboard-open')) return;
     startingWidth = window.innerWidth;
     startingHeight = window.visualViewport?.height ?? window.innerHeight;
-    subscribed = postAndroidMessage({ type: 'chat.ime.subscribe' });
+    subscribed = postAndroidMessage({ type: 'chat.ime.subscribe', samples: true });
     // 外接键盘或完全不报告 IME 的宿主沿用窗口缩放。收到有效位置后，快速反向不会触发超时回退。
     if (subscribed) {
       warmLayers(true);
@@ -287,6 +355,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   window.addEventListener('resize', onViewportResize);
   return () => {
     release();
+    timing?.dispose();
     bridge.removeEventListener?.('message', onPosition);
     document.removeEventListener('pointerdown', onInputTarget, true);
     document.removeEventListener('focusin', onInputTarget, true);

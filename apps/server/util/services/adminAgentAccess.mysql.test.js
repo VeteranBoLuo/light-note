@@ -72,13 +72,15 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     const grant = (await readAgentAccessGrants({ userId: 'owner' }, { db, now })).items[1];
     expect(grant).toEqual({
       id: firstGrant, displayName: '桌面授权 [REDACTED]', state: 'connected',
-      createdAt: new Date(now - 200).toISOString(), expiresAt: null, lastUsedAt: new Date(now - 60).toISOString(),
+      createdAt: new Date(now - 200).toISOString(), expiresAt: null, lastUsedAt: new Date(now - 60).toISOString(), lastCallAt: null,
     });
   });
 
   it('只返回账号下可归属的工具调用元数据，包含旧记录、校验失败与同秒续页', async () => {
-    const time = new Date(now - 10_000);
+    const time = new Date(Math.floor(now / 1000) * 1000 - 10_000);
+    const newer = new Date(time.getTime() + 7000);
     const oldTime = new Date(now - 10 * 86_400_000);
+    const olderTime = new Date(now - 45 * 86_400_000);
     const trace = randomUUID();
     const entries = [];
     const add = (id, request, { user = 'owner', date = time, path = '/agent/v1/mcp', deleted = '0', requestId = trace } = {}) => {
@@ -93,16 +95,21 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     add('legacy', JSON.stringify({ name: 'search_notes', outcome: 'ok' }), { requestId: 'untrusted-trace' });
     add('invalid', JSON.stringify({ name: 'update_note', grantId: firstGrant, outcome: 'INVALID_ARGUMENTS' }));
     add('unknown', JSON.stringify({ name: 'tools/call', grantId: secondGrant, outcome: 'UNKNOWN_TOOL' }));
-    add('protocol', JSON.stringify({ name: 'tools/list', outcome: 'protocol' }));
+    add('protocol', JSON.stringify({ name: 'tools/list', grantId: firstGrant, outcome: 'protocol' }), { date: newer });
     add('malformed', '{broken-json');
-    add('wrong-path', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { path: '/agent/v1/guide' });
-    add('wrong-user', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { user: 'other' });
-    add('deleted', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { deleted: '1' });
+    add('wrong-path', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { path: '/agent/v1/guide', date: newer });
+    add('wrong-user', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { user: 'other', date: newer });
+    add('deleted', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { deleted: '1', date: newer });
     add('old', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { date: oldTime });
+    add('older', JSON.stringify({ name: 'search_notes', grantId: firstGrant, outcome: 'ok' }), { date: olderTime });
     await db.query(`INSERT INTO api_logs
       (id, user_id, url, method, req, ip, request_time, del_flag, status_code, request_id, duration_ms) VALUES ?`, [entries]);
 
     const filter = { userId: 'owner', grantId: firstGrant, result: 'ok' };
+    const grants = await readAgentAccessGrants({ userId: 'owner' }, { db, now });
+    expect(grants.items.map(({ id, lastCallAt }) => [id, lastCallAt])).toEqual([
+      [secondGrant, time.toISOString()], [firstGrant, time.toISOString()],
+    ]);
     const first = await readAgentAccessCalls(filter, { db, now });
     expect(first.items).toHaveLength(20);
     expect(first.items[0]).toMatchObject({ id: 'ok-21', requestId: trace, tool: 'search_notes', outcome: 'ok', durationMs: 41, grantId: firstGrant });
@@ -120,5 +127,9 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     for (const id of ['protocol', 'malformed', 'deleted', 'wrong-path', 'wrong-user']) expect(visibleIds).not.toContain(id);
     expect(allNext.items.find(row => row.id === 'legacy')).toMatchObject({ grantId: null, requestId: null });
     expect(allNext.items.at(-1).id).toEqual('old');
+    const retainedFilters = { userId: 'owner', grantId: firstGrant, days: 'all' };
+    const retained = await readAgentAccessCalls(retainedFilters, { db, now });
+    const retainedNext = await readAgentAccessCalls({ ...retainedFilters, cursor: retained.nextCursor }, { db, now });
+    expect(retainedNext.items.at(-1).id).toBe('older');
   });
 });

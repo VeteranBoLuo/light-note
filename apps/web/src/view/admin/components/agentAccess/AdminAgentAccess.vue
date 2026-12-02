@@ -105,7 +105,7 @@
           :aria-label="t('adminAgentAccess.userDetail')"
         />
         <div v-if="activeTab === 'grants'" role="tabpanel" :aria-label="t('adminAgentAccess.grants')">
-          <p class="agent-access-activity-hint">{{ t('adminAgentAccess.activityHint') }}</p>
+          <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
           <AgentAccessRecords
             :rows="grants.items.value"
             :columns="grantColumns"
@@ -131,7 +131,9 @@
               <span v-else-if="field === 'expires'" class="agent-access-time">
                 {{ row.expiresAt ? time(row.expiresAt) : t('adminAgentAccess.permanent') }}
               </span>
-              <span v-else-if="field === 'lastUsed'" class="agent-access-time">{{ usedTime(row.lastUsedAt) }}</span>
+              <span v-else-if="field === 'lastCall'" class="agent-access-time">
+                {{ row.lastCallAt ? time(row.lastCallAt, true) : t('adminAgentAccess.noCallRecorded') }}
+              </span>
               <BButton v-else type="text" @click="openGrantCalls(row.id)">
                 {{ t('adminAgentAccess.viewCalls') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
               </BButton>
@@ -231,6 +233,7 @@
     readAdminAgentAccessUsers,
     type AgentAccessAccountState,
     type AgentAccessCall,
+    type AgentAccessCallDays,
     type AgentAccessGrant,
     type AgentAccessGrantState,
     type AgentAccessResult,
@@ -262,7 +265,7 @@
   const selected = ref<AgentAccessUser | null>(null);
   const activeTab = ref('grants');
   const grantId = ref('all');
-  const days = ref<7 | 30>(7);
+  const days = ref<AgentAccessCallDays>(7);
   const callResult = ref<AgentAccessResult>('all');
   const backButton = ref<InstanceType<typeof BButton> | null>(null);
   const usersPanel = ref<HTMLElement>();
@@ -300,9 +303,10 @@
       label: t('adminAgentAccess.accountFilters.' + value),
     })),
   );
-  const dayOptions = computed(() =>
-    [7, 30].map((value) => ({ value, label: t('adminAgentAccess.days', { days: value }) })),
-  );
+  const dayOptions = computed(() => [
+    ...[7, 30].map((value) => ({ value, label: t('adminAgentAccess.days', { days: value }) })),
+    { value: 'all', label: t('adminAgentAccess.allRetainedCalls') },
+  ]);
   const resultOptions = computed(() => [
     { value: 'all', label: t('adminAgentAccess.allResults') },
     { value: 'ok', label: t('adminAgentAccess.success') },
@@ -319,7 +323,7 @@
     ellipsis: false,
   });
   const userColumns = computed(() => ['user', 'counts', 'lastUsed', 'action'].map(column));
-  const grantColumns = computed(() => ['grant', 'state', 'expires', 'lastUsed', 'action'].map(column));
+  const grantColumns = computed(() => ['grant', 'state', 'expires', 'lastCall', 'action'].map(column));
   const callColumns = computed(() => [
     'tool', 'grant', 'result', 'time', 'duration', ...(mobile.value ? ['request'] : []),
   ].map(column));
@@ -387,6 +391,8 @@
 
   function openGrantCalls(id: string) {
     grantId.value = id;
+    days.value = 'all';
+    callResult.value = 'all';
     activeTab.value = 'calls';
     void nextTick(() => document.querySelector<HTMLElement>('.agent-access-tabs [aria-selected="true"]')?.focus());
   }

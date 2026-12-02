@@ -43,5 +43,7 @@ it('revalidates the persisted Root role before any access and forbids unbounded 
   expect(mock.read).not.toHaveBeenCalled();
   await listAgentAccessCalls({ user: root, body: { userId: 'some-user', days: 30 } }, res);
   expect(mock.read).toHaveBeenCalledWith({ userId: 'some-user', days: 30 });
+  await listAgentAccessCalls({ user: root, body: { userId: 'some-user', days: 'all' } }, res);
+  expect(mock.read).toHaveBeenCalledWith({ userId: 'some-user', days: 'all' });
   expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
 });

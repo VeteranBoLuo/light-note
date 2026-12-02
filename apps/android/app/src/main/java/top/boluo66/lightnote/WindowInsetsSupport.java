@@ -6,10 +6,13 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -78,6 +81,14 @@ final class WindowInsetsSupport {
         private int rawImeBottom;
         private int startRawBottom;
         private boolean usingSystemCurve;
+        private boolean samples;
+        private float animationScale;
+        private long lastDuration;
+        private long lastSampleTime;
+        private int lastRest = -1;
+        private final Rect displayFrame = new Rect();
+        private final ChatImeVisibleFrame visibleFrame = new ChatImeVisibleFrame();
+        private final ViewTreeObserver.OnGlobalLayoutListener frameListener = this::onVisibleFrameChanged;
 
         ImeInsetsAnimation(Window window, View root, View content, View statusBarBackground) {
             super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
@@ -87,10 +98,24 @@ final class WindowInsetsSupport {
             this.statusBarBackground = statusBarBackground;
         }
 
-        void setChatClient(JavaScriptReplyProxy client) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || chat == client) return;
+        void setChatClient(JavaScriptReplyProxy client, boolean wantsSamples) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || (chat == client && samples == wantsSamples)) return;
+            if (samples) root.getViewTreeObserver().removeOnGlobalLayoutListener(frameListener);
             chat = client;
+            samples = client != null && wantsSamples;
             usingSystemCurve = false;
+            lastDuration = 0;
+            lastRest = -1;
+            visibleFrame.closed(0, 0, 0);
+            if (client != null) {
+                animationScale = Settings.Global.getFloat(root.getContext().getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+                lastDuration = Math.round(root.getResources().getInteger(android.R.integer.config_shortAnimTime) * animationScale);
+                if (samples) {
+                    root.getViewTreeObserver().addOnGlobalLayoutListener(frameListener);
+                    rememberVisibleFrame();
+                }
+            }
             int mode = client == null ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
             window.setSoftInputMode((window.getAttributes().softInputMode
@@ -110,10 +135,56 @@ final class WindowInsetsSupport {
             if (running == null) {
                 rawImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
                 currentBottom = keyboardOverlap(insets);
-                if (chat != null) sendPosition(currentBottom, false);
+                if (chat != null) {
+                    if (samples && currentBottom > 0 && !insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                        // 窗口已确认要隐藏 IME，个别宿主此时仍返回旧高度。
+                        sendSample(0, "target");
+                        return;
+                    }
+                    if (samples && (lastRest != currentBottom || !visibleFrame.calibrated())) rememberVisibleFrame();
+                    sendPosition(currentBottom, false);
+                }
             } else {
-                startChatCurve(insets);
+                startChatCurve(targetImeBottom(insets));
             }
+        }
+
+        private int targetImeBottom(WindowInsetsCompat insets) {
+            return insets.isVisible(WindowInsetsCompat.Type.ime())
+                ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
+        }
+
+        private void rememberVisibleFrame() {
+            root.getWindowVisibleDisplayFrame(displayFrame);
+            if (currentBottom == 0) {
+                visibleFrame.closed(root.getWidth(), root.getHeight(), displayFrame.bottom);
+            } else if (targetInsets != null) {
+                int systemBottom = targetInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()).bottom;
+                visibleFrame.opened(root.getWidth(), root.getHeight(), displayFrame.bottom, currentBottom, systemBottom + 1);
+            }
+        }
+
+        private void onVisibleFrameChanged() {
+            if (!samples || currentBottom == 0 || animationScale <= 0) return;
+            if (!visibleFrame.calibrated()) {
+                if (running == null) rememberVisibleFrame();
+                return;
+            }
+            if (running != null && lastSampleTime != 0 && SystemClock.uptimeMillis() - lastSampleTime < 64) return;
+            root.getWindowVisibleDisplayFrame(displayFrame);
+            int inset = visibleFrame.changedInset(root.getWidth(), root.getHeight(), displayFrame.bottom);
+            if (inset < 0) return;
+            sendSample(inset, "window");
+            if (running == null && inset == currentBottom) {
+                lastRest = -1;
+                sendPosition(currentBottom, false);
+            }
+        }
+
+        private void sendSample(int inset, String source) {
+            chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"sample\",\"bottom\":" + inset
+                + ",\"source\":\"" + source + "\",\"at\":" + System.currentTimeMillis() + ",\"duration\":" + lastDuration + "}");
         }
 
         private int keyboardOverlap(WindowInsetsCompat insets) {
@@ -122,38 +193,55 @@ final class WindowInsetsSupport {
         }
 
         private void sendPosition(int bottom, boolean moving) {
+            if (samples && !moving && bottom == lastRest) return;
+            lastRest = moving ? -1 : bottom;
             chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"" + (moving ? "move" : "rest")
-                + "\",\"bottom\":" + bottom + "}");
+                + "\",\"bottom\":" + bottom + ",\"at\":" + System.currentTimeMillis() + ",\"duration\":" + lastDuration + "}");
         }
 
         @Override
         public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
             if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) == 0) return;
+            beginAnimation(animation);
+        }
+
+        private void beginAnimation(WindowInsetsAnimationCompat animation) {
             running = animation;
             startRawBottom = rawImeBottom;
             usingSystemCurve = false;
+            lastSampleTime = 0;
+            lastRest = -1;
+            lastDuration = Math.max(0, Math.round(animation.getDurationMillis() * animationScale));
             // 网页先保住当前画面并准备图层，等系统给出终点才开始位移。
-            if (chat != null) chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"prepare\",\"bottom\":" + currentBottom + "}");
+            if (chat != null) chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"prepare\",\"bottom\":" + currentBottom
+                + ",\"at\":" + System.currentTimeMillis() + "}");
         }
 
         @NonNull
         @Override
         public WindowInsetsAnimationCompat.BoundsCompat onStart(@NonNull WindowInsetsAnimationCompat animation,
             @NonNull WindowInsetsAnimationCompat.BoundsCompat bounds) {
-            if (animation == running && targetInsets != null) startChatCurve(targetInsets);
+            if (animation == running && targetInsets != null) {
+                int target = targetImeBottom(targetInsets);
+                // 有些宿主在 onStart 仍返回旧 Insets，但 bounds 已经给出了本次的另一端。
+                if (target == startRawBottom && animation.getTypeMask() == WindowInsetsCompat.Type.ime()) {
+                    int lower = bounds.getLowerBound().bottom;
+                    int upper = bounds.getUpperBound().bottom;
+                    if (startRawBottom == upper) target = lower;
+                    else if (startRawBottom == lower) target = upper;
+                }
+                startChatCurve(target);
+            }
             return bounds;
         }
 
-        private void startChatCurve(WindowInsetsCompat insets) {
-            if (chat == null || running == null || usingSystemCurve) return;
-            int endRawBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        private void startChatCurve(int endRawBottom) {
+            if (chat == null || running == null || usingSystemCurve || targetInsets == null) return;
             TimeInterpolator curve = running.getInterpolator();
             if (startRawBottom == endRawBottom || curve == null || running.getDurationMillis() <= 0) return;
-            float scale = Settings.Global.getFloat(root.getContext().getContentResolver(),
-                Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-            long duration = Math.round(running.getDurationMillis() * scale);
+            long duration = lastDuration;
             if (duration <= 0) return;
-            int safeBottom = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
+            int safeBottom = targetInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
             // 系统在布局回调中就给出了终点。提前交给网页合成器，省去额外一次原生绘制等待。
             int[] heights = new int[21];
             for (int i = 0; i < heights.length; i++) {
@@ -162,9 +250,11 @@ final class WindowInsetsSupport {
                 heights[i] = Math.max(0, rawBottom - safeBottom);
             }
             usingSystemCurve = true;
-            long at = System.currentTimeMillis() - Math.round(duration * running.getFraction());
+            long sentAt = System.currentTimeMillis();
+            long at = sentAt - Math.round(duration * running.getFraction());
             chat.postMessage("{\"type\":\"chat.ime\",\"phase\":\"start\",\"bottom\":" + heights[heights.length - 1]
-                + ",\"duration\":" + duration + ",\"at\":" + at + ",\"heights\":" + Arrays.toString(heights) + "}");
+                + ",\"duration\":" + duration + ",\"at\":" + at + ",\"sentAt\":" + sentAt
+                + ",\"heights\":" + Arrays.toString(heights) + "}");
         }
 
         @NonNull
@@ -173,11 +263,28 @@ final class WindowInsetsSupport {
             @NonNull WindowInsetsCompat insets,
             @NonNull List<WindowInsetsAnimationCompat> runningAnimations
         ) {
+            if (samples && running == null) {
+                // 兼容仅派发 progress / end 的宿主，不丢掉第一帧真实位移。
+                for (WindowInsetsAnimationCompat animation : runningAnimations) {
+                    if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
+                        beginAnimation(animation);
+                        break;
+                    }
+                }
+            }
             if (running != null) {
                 rawImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
                 int next = keyboardOverlap(insets);
                 if (chat == null) applyContentInsets(content, statusBarBackground, insets, true);
                 else if (!usingSystemCurve && currentBottom != next) sendPosition(next, true);
+                else if (samples && usingSystemCurve && currentBottom != next) {
+                    // 首个真实位置立即发送，其后只稀疏校时；网页合成器负责两次回调间的帧。
+                    long now = SystemClock.uptimeMillis();
+                    if (lastSampleTime == 0 || now - lastSampleTime >= 48) {
+                        lastSampleTime = now;
+                        sendSample(next, "insets");
+                    }
+                }
                 currentBottom = next;
             }
             return withoutHandledIme(insets);
