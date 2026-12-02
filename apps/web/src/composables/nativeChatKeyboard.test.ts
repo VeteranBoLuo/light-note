@@ -108,15 +108,18 @@ describe('Android 聊天键盘', () => {
   });
 
   it('只在终点收缩消息滚动区，交互过程输入区和长列表共用系统位置，快速反向后恢复原窗口', () => {
+    vi.useFakeTimers();
     const s = setup();
     try {
       s.position('rest', 0);
       s.position('move', 100);
+      vi.advanceTimersByTime(400);
       expect(s.list.clientHeight).toBe(600);
       expect(s.composer.style.transform).toBe('translate3d(0, -50px, 0)');
       expect(s.content.style.transform).toBe(s.composer.style.transform);
       s.position('move', 300);
       s.position('rest', 300);
+      vi.advanceTimersByTime(400);
       expect(s.list.clientHeight).toBe(356);
       expect(s.composer.style.transform).toBe('translate3d(0, -244px, 0)');
       for (const height of [180, 80, 210, 40]) {
@@ -125,8 +128,37 @@ describe('Android 聊天键盘', () => {
         expect(s.content.style.transform).toBe(s.composer.style.transform);
       }
       s.position('rest', 0);
+      vi.advanceTimersByTime(400);
       expect(s.host.style.height).toBe('');
       expect(s.post).toHaveBeenLastCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
+    } finally { s.dispose(); }
+  });
+
+  it.each(['move', 'sample'])('连续 %s 大跨度上报时从当前画面过渡，收起终点不会闪跳', (phase) => {
+    vi.useFakeTimers();
+    const s = setup();
+    const offset = () => parseFloat(s.composer.style.transform.split(',')[1]);
+    const report = (bottom: number) => s.position(phase, bottom, { source: 'window', at: Date.now() });
+    try {
+      s.position('rest', 280);
+      const start = offset();
+      report(240);
+      expect(offset()).toBeGreaterThan(start);
+      vi.advanceTimersToNextFrame();
+      const beforeBurst = offset();
+      report(38);
+      expect(offset()).toBe(beforeBurst);
+      s.position('rest', 0);
+      let previous = offset();
+      for (let frame = 0; frame < 32 && s.composer.style.transform; frame++) {
+        vi.advanceTimersToNextFrame();
+        const next = offset() || 0;
+        expect(next).toBeGreaterThanOrEqual(previous);
+        expect(next - previous).toBeLessThan(Math.abs(start) / 4);
+        previous = next;
+      }
+      expect(s.composer.style.transform).toBe('');
+      expect(s.post).toHaveBeenCalledWith(JSON.stringify({ type: 'chat.ime.unsubscribe' }));
     } finally { s.dispose(); }
   });
 
@@ -145,7 +177,7 @@ describe('Android 聊天键盘', () => {
       s.position('sample', 5, { source: 'insets', at: Date.now() });
       for (const effect of effects) {
         expect(effect.currentTime).toBe(0);
-        expect(effect.updatePlaybackRate).toHaveBeenCalledWith(1.65);
+        expect(effect.updatePlaybackRate).not.toHaveBeenCalled();
       }
       s.position('rest', 0);
       effects[0].onfinish?.();
@@ -176,11 +208,13 @@ describe('Android 聊天键盘', () => {
   });
 
   it('独立窗口已走过大半段才收到系统曲线时，只播放剩余行程', () => {
+    vi.useFakeTimers();
     const s = setup();
     const { animate } = captureAnimations(s);
     try {
       s.position('rest', 280);
       s.position('sample', 18, { source: 'window', at: Date.now() });
+      vi.advanceTimersByTime(380);
       s.position('start', 0, { at: Date.now() - 210, duration: 280, heights: [280, 85, 18, 0] });
       const [frames, options] = animate.mock.calls[0];
       expect(frames[0].transform).toBe('translate3d(0, -9px, 0)');
@@ -191,9 +225,11 @@ describe('Android 聊天键盘', () => {
 
   it.each([{ follow: false, scrollHeight: 800 }, { follow: true, scrollHeight: 300 }])(
     '浏览历史或短列表有充足留白时，消息留在原位', (options) => {
+      vi.useFakeTimers();
       const s = setup(options);
       try {
         s.position('move', 240);
+        vi.advanceTimersByTime(400);
         expect(s.content.style.transform).toBe('translate3d(0, 0px, 0)');
         expect(s.composer.style.transform).toBe('translate3d(0, -184px, 0)');
       } finally { s.dispose(); }

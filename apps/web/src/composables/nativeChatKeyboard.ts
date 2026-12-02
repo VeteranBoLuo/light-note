@@ -68,6 +68,11 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   let restingInset = 0;
   let paintedInset = 0;
   let playback: KeyboardPlayback | undefined;
+  let sampleFrame = 0;
+  let sampleTarget = 0;
+  let sampleVelocity = 0;
+  let sampleTime = 0;
+  let sampleIsFinal = false;
   let navHeight = 0;
   let blank = 0;
   let historyOffset = 0;
@@ -90,6 +95,10 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   }
 
   function clearMotion() {
+    cancelAnimationFrame(sampleFrame);
+    sampleFrame = 0;
+    sampleVelocity = 0;
+    sampleIsFinal = false;
     playback = undefined;
     for (const effect of effects.splice(0)) {
       effect.onfinish = null;
@@ -169,6 +178,49 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     layers.stream.style.clipPath = `inset(0 0 ${lift(inset)}px)`;
   }
 
+  // 零散上报只更新目标。临界阻尼保留上帧速度，连续上报不会重新启动缓动。
+  function advanceSample(now: number) {
+    const dt = Math.min(32, Math.max(0, now - sampleTime));
+    sampleTime = now;
+    const error = paintedInset - sampleTarget;
+    const timeConstant = 30;
+    const slope = sampleVelocity + error / timeConstant;
+    const decay = Math.exp(-dt / timeConstant);
+    const remaining = (error + slope * dt) * decay;
+    sampleVelocity = (sampleVelocity - slope * dt / timeConstant) * decay;
+    if (Math.abs(remaining) < 0.25 || remaining * error <= 0) {
+      sampleFrame = 0;
+      sampleVelocity = 0;
+      paint(sampleTarget);
+      if (sampleIsFinal) confirmRest(sampleTarget);
+      return;
+    }
+    paint(Math.max(0, sampleTarget + remaining));
+    sampleFrame = requestAnimationFrame(advanceSample);
+  }
+
+  function trackSample(inset: number, final = false) {
+    const from = visibleInset();
+    if (playback) {
+      clearMotion();
+      paint(from);
+    }
+    prepare();
+    sampleTarget = inset;
+    sampleIsFinal = final;
+    if (sampleFrame) return;
+    const travel = Math.max(navHeight, restingInset, inset);
+    if (Math.abs(inset - from) <= travel * 0.08 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      paint(inset);
+      if (final) confirmRest(inset);
+      return;
+    }
+    // 第一个可信位置到达时即迈出一小步。之后每帧按实际间隔推进。
+    const now = performance.now();
+    sampleTime = now - 8;
+    advanceSample(now);
+  }
+
   function visibleInset() {
     if (!playback) return paintedInset;
     const { heights, duration } = playback;
@@ -199,11 +251,9 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       return;
     }
     if (!run) {
-      if (position.source !== 'window' || (!moving && inset >= restingInset)
-        || Math.abs(inset - paintedInset) < 0.5 || finishFromVisible(position, ratio)) return;
+      if (position.source !== 'window' || (!moving && inset >= restingInset)) return;
       // 可见窗口已经移动，系统的动画起止回调还在路上。先呈现这个真实位置。
-      prepare();
-      paint(inset);
+      trackSample(inset);
       return;
     }
     if (run.confirmedInset !== undefined) return;
@@ -211,12 +261,9 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     const observedTime = duration * curveFraction(heights, inset);
     if (!observedTime) return;
     const localTime = Number(effects[0]?.currentTime ?? 0);
-    // 首个小位移直接呈现。较大的相位差只调整速度，避免收起首帧跳过半屏。
+    // 首个小位移直接呈现。后续由系统曲线持续播放，稀疏回调不改变播放速度。
     if (localTime < 1 && observedTime > 0 && observedTime <= 20) {
       for (const effect of effects) effect.currentTime = observedTime;
-    } else {
-      const rate = Math.max(0.75, Math.min(1.65, 1 + (observedTime - localTime) / 100));
-      for (const effect of effects) effect.updatePlaybackRate(rate);
     }
   }
 
@@ -232,6 +279,11 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       settle(to);
       return;
     }
+    const time = Number(effects[0]?.currentTime ?? 0);
+    const incomingSpeed = playback
+      ? from - curveHeight(playback.heights, (time - 1) / playback.duration)
+      : sampleVelocity;
+    const handoff = !!(playback || sampleFrame);
     clearMotion();
     paint(from);
     const elapsed = Math.max(0, Date.now() - position.at);
@@ -244,11 +296,13 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     const duration = Math.max(1, tailDuration * 0.75, Math.min(remaining, tailDuration));
     const tailStart = curveHeight(position.heights, progress);
     const tailDistance = position.heights[position.heights.length - 1] - tailStart;
-    const ease = remaining < duration || !tailDistance;
+    const ease = handoff || remaining < duration || !tailDistance;
+    // 三次 Hermite 曲线从交接时的速度开始，在终点停下。反向或极短尾程时限制切线以免越界。
+    const tangent = Math.min(3, Math.max(0, incomingSpeed * duration / (to - from)));
     const count = ease ? 21 : position.heights.length;
     const frames = Array.from({ length: count }, (_, i) => {
       const t = i / (count - 1);
-      const fraction = ease ? smoothFraction(t)
+      const fraction = ease ? smoothFraction(t) + tangent * t * (1 - t) ** 2
         : (curveHeight(position.heights, progress + (1 - progress) * t) - tailStart) / tailDistance;
       return from + (to - from) * fraction;
     });
@@ -260,7 +314,11 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
       layers.content.animate(frames.map((inset) => ({ transform: transform(inset, true) })), options),
       layers.stream.animate(frames.map((inset) => ({ clipPath: `inset(0 0 ${lift(inset)}px)` })), options),
     );
-    // 同一文档、同一批待播放的动画由浏览器在可呈现的那一帧一起启动。
+    // 从当前文档帧开始计时，避免等到下一次合成才为四个图层确定起点。
+    const startTime = document.timeline?.currentTime;
+    if (typeof startTime === 'number') {
+      for (const effect of effects) effect.startTime = startTime;
+    }
     const run: KeyboardPlayback = { heights: frames, duration, provisional };
     playback = run;
     effects[0].onfinish = () => {
@@ -285,6 +343,10 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (position.phase === 'prepare') {
       prepare();
     } else if (position.phase === 'rest') {
+      if (sampleFrame) {
+        trackSample(inset, true);
+        return;
+      }
       if (!playback) finishFromVisible(position, ratio);
       if (playback && Math.abs(playback.heights[playback.heights.length - 1] - inset) < 0.5) {
         // 原生终点可能和迟到的开始通知一同送达。保留最后一段可见运动，再提交权威高度。
@@ -298,9 +360,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     } else if (position.phase === 'sample') {
       followSample(position, inset, ratio);
     } else if (position.phase === 'move') {
-      prepare();
-      if (playback) clearMotion();
-      paint(inset);
+      trackSample(inset);
     }
   }
 
