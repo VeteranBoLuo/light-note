@@ -6,7 +6,7 @@ const connection = {
   beginTransaction: vi.fn(),
   query,
   commit: vi.fn(),
-  rollback: vi.fn(),
+  rollback: vi.fn().mockResolvedValue(),
   release: vi.fn(),
 };
 const getConnection = vi.fn(() => connection);
@@ -103,6 +103,19 @@ describe('回收站与待整理关系', () => {
     expect(query.mock.calls.some(([sql]) => String(sql).includes('DELETE FROM resource_inbox'))).toBe(true);
     expect(connection.commit).toHaveBeenCalledTimes(1);
     expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200 }));
+  });
+
+  it('云文件提交回包丢失时返回待核对的稳定错误码', async () => {
+    const res = mockRes();
+    query.mockResolvedValueOnce([[{ id: 'u1', role: 'user', del_flag: 0 }]]);
+    connection.commit.mockRejectedValueOnce(Object.assign(new Error('connection lost'), { code: 'ECONNRESET' }));
+
+    await permanentDelete({ user: { id: 'u1' }, body: { resourceType: 'file', ids: ['1'] } }, res);
+
+    expect(res.send).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 500, data: { code: 'TRASH_DELETE_OUTCOME_UNKNOWN' } }),
+    );
+    expect(connection.commit).toHaveBeenCalledTimes(1);
   });
 
   it('永久删除书签后才清理已提交记录对应的图标文件', async () => {

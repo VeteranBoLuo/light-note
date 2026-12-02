@@ -32,6 +32,7 @@ const migrations = [
   '20261113_todo_reminder_pauses.sql',
   '20261116_points_leaderboard.sql',
   '20261116_points_leaderboard_freeze_lock.sql',
+  '20261202_leaderboard_monthly_storage_reward.sql',
   '20261124_community_comment_resources.sql',
   '20261129_xls_workbook_preview.sql',
   '20261129_agent_access_grants.sql',

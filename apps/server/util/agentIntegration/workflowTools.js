@@ -7,7 +7,7 @@ import * as work from './workflowResources.js';
 
 const text = z.string();
 const id = text.trim().min(1).max(128);
-const cloudId = text.regex(/^[1-9]\d{0,14}$/u);
+const cloudFileId = text.regex(/^[1-9]\d{0,14}$/u).describe('云空间文件 ID，从 search_files 或 list_cloud_files 获取。');
 const count = z.number().int().nonnegative();
 const version = count.min(1);
 const offset = count.max(1_000_000).optional();
@@ -27,6 +27,7 @@ const checklist = z
   )
   .max(50);
 const sampleId = '00000000-0000-4000-8000-000000000010';
+const sampleArtifactId = '00000000-0000-4000-8000-000000000011';
 const sampleHash = '0'.repeat(64);
 const sampleRef = { id: sampleId, url: 'https://example.invalid/lightnote' };
 const sampleTitle = '会议纪要';
@@ -301,13 +302,13 @@ export const workflowAgentTools = [
     'delete',
     'resolve_duplicate_bookmarks',
     '处理一组重复书签',
-    '先预览当前重复组。用户确认保留项和回收项后，按预览的 contextHash 处理。其他项进入回收站，来源存在引用或存档时保留并提示。',
+    '先预览并请用户确认保留一个书签，其余全部移入回收站。任一待回收书签有引用或网页存档，整组操作都会被拒绝。',
     '保留选中的这个书签，把这一组里确认的重复项移入回收站。',
     {
       groupKey: hash,
-      expectedContextHash: hash,
-      keepBookmarkId: id,
-      deleteBookmarkIds: z.array(id).min(1).max(50),
+      expectedContextHash: hash.describe('取自 preview_duplicate_bookmark_group 返回的 contextHash。'),
+      keepBookmarkId: id.describe('本组唯一要保留的书签 ID。'),
+      deleteBookmarkIds: z.array(id).min(1).max(50).describe('同组除保留项外的全部书签 ID。'),
       mergeTags: z.boolean().optional(),
       requestId,
       confirmed: z.literal(true),
@@ -365,7 +366,7 @@ export const workflowAgentTools = [
     '读取已解析云文件正文',
     '分页读取站内已经解析的文档文本，保留页码等定位信息。未解析时返回空列表，不触发解析或计费。',
     '这份合同里讲付款的条款在哪一页？',
-    { id: cloudId, offset, limit: count.min(1).max(5).optional() },
+    { id: cloudFileId, offset, limit: count.min(1).max(5).optional() },
     ref.extend({
       title: text,
       items: z.array(z.object({ index: count, locator: text, locatorType: text, content: text })),
@@ -459,11 +460,16 @@ export const workflowAgentTools = [
     'create',
     'save_workshop_artifact',
     '把工坊成果保存成笔记',
-    '保存本人已有的工坊成果，可选择标题和目录。同一成果版本重试返回同一保存回执。',
+    '按成果 ID 将本人已有的工坊成果保存成笔记，可选择标题和目录。同一成果版本重试返回同一保存回执。',
     '把这份 OCR 成果存成轻笺笔记。',
-    { id, title: title.optional(), parentId: id.nullable().optional(), requestId },
+    {
+      id: id.describe('成果 ID，取自 get_workshop_task 返回的 artifactId。'),
+      title: title.optional(),
+      parentId: id.nullable().optional(),
+      requestId,
+    },
     ref.extend({ idempotent: z.boolean() }),
-    { id: sampleId, requestId: exampleRequest },
+    { id: sampleArtifactId, requestId: exampleRequest },
     { ...sampleRef, idempotent: false },
     work.saveArtifact,
     ['RESOURCE_NOT_FOUND', 'NOTE_SHARE_EXPOSURE_CONFIRMATION_REQUIRED', 'TOOLBOX_ARTIFACT_NOT_SAVABLE'],
@@ -475,7 +481,7 @@ export const workflowAgentTools = [
     '取消工坊任务',
     '取消本人的工坊任务，是否仍可取消和费用恢复沿用工坊规则。',
     '取消刚才还在排队的 OCR 任务。',
-    { id },
+    { id: id.describe('工坊任务 ID，从发起任务或 list_workshop_tasks 的结果获取。') },
     z.object({ id, status: text }),
     { id: sampleId },
     { id: sampleId, status: 'cancelled' },

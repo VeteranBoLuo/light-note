@@ -39,6 +39,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'public_resource', [
   ['POST', '/public-resources/moderation/batch'],
   ['POST', '/public-resources/submit'],
   ['GET', '/public-resources/own'],
+  ['GET', '/public-resources/own/source'],
   ['GET', '/public-resources/own/:id'],
   ['POST', '/public-resources/own/resolve'],
   ['POST', '/public-resources/own/:id/withdraw'],

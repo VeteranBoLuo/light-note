@@ -103,6 +103,18 @@ afterAll(async () => {
 
 const modernVersion = '2026-07-28';
 
+it('游客可读取工具摘要，授权与接口说明仍要求网站会话', async () => {
+  const response = await fetch(baseUrl + '/catalog');
+  expect(response.status).toBe(200);
+  const { data } = await response.json();
+  expect(data.items).toContainEqual(expect.objectContaining({ name: 'whoami' }));
+  for (const item of data.items) {
+    expect(Object.keys(item).sort()).toEqual(['action', 'description', 'examplePrompt', 'group', 'name', 'scope', 'title']);
+  }
+  expect((await fetch(baseUrl + '/grants')).status).toBe(403);
+  expect((await fetch(baseUrl + '/catalog/whoami/contract')).status).toBe(403);
+});
+
 it('仅网站账号可签发手动接入令牌，凭据响应不缓存', async () => {
   const url = baseUrl + '/grants/manual';
   const data = { expiresAt: null, displayName: '手动接入' };

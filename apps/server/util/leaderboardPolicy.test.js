@@ -4,6 +4,8 @@ import {
   getLeaderboardConfig,
   leaderboardRange,
   leaderboardAwards,
+  leaderboardRewardRules,
+  LEADERBOARD_STORAGE_TRIAL_VERSION,
   leaderboardServerShift,
   leaderboardSqlDate,
   leaderboardWeekMode,
@@ -61,6 +63,17 @@ describe('积分排行榜周期与门槛', () => {
     for (const month of ['2026-11', '2026-13', '2026-12-01']) {
       expect(() => getLeaderboardConfig({ ...env, POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: month })).toThrow(/full Beijing calendar month/);
     }
+  });
+
+  it('扩容试行独立指定完整月份，奖额只附在已启用扩容的月榜规则上', () => {
+    const env = { POINTS_LEADERBOARD_OPEN_WEEK: '2026-11-23', POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: '2026-12' };
+    expect(getLeaderboardConfig(env).monthlyStorageRewardMonth).toBeNull();
+    expect(getLeaderboardConfig({ ...env, POINTS_LEADERBOARD_MONTHLY_STORAGE_REWARD_MONTH: '2027-01' }))
+      .toMatchObject({ monthlyRewardMonth: '2026-12-01', monthlyStorageRewardMonth: '2027-01-01' });
+    expect(() => getLeaderboardConfig({ ...env, POINTS_LEADERBOARD_MONTHLY_STORAGE_REWARD_MONTH: '2026-11' })).toThrow(/full Beijing calendar month/);
+    expect(leaderboardRewardRules('month').storagePrizes).toBeUndefined();
+    expect(leaderboardRewardRules('week', LEADERBOARD_STORAGE_TRIAL_VERSION).storagePrizes).toBeUndefined();
+    expect(leaderboardRewardRules('month', LEADERBOARD_STORAGE_TRIAL_VERSION).storagePrizes).toEqual([128, 64, 32]);
   });
 
   it.each([

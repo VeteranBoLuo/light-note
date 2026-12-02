@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   log: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
+  error: vi.fn(),
   translate: vi.fn(),
   user: {} as { id: string },
   growth: null as any,
@@ -26,7 +27,7 @@ vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }))
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: state.log }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert.ts', () => ({ default: { alert: state.alert } }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
-  default: { success: state.success, warning: state.warning },
+  default: { success: state.success, warning: state.warning, error: state.error },
 }));
 import { formatTrashDeletedAt, trashNameParts, useTrash } from './useTrash';
 
@@ -225,6 +226,35 @@ describe('回收站列表与批量操作', () => {
     expect(trash.selectedIds.value).toHaveLength(130);
     expect(trash.selectedIds.value[0]).toBe('file:101');
     expect(state.warning).toHaveBeenCalledWith('trash.partialSuccess');
+  });
+
+  it.each([1, 2])('第 %i 批提交后回包丢失，刷新列表且只统计已确认删除', async (lostBatch) => {
+    const trash = mount();
+    await settle();
+    await trash.loadMore();
+    await trash.loadMore();
+    trash.selectedIds.value = trash.items.value.slice(0, 230).map((item) => item.key);
+    let chunks = 0;
+    state.request.mockImplementation(async (url, body) => {
+      const result = adapter(url, body);
+      if (url.endsWith('/permanentDelete') && ++chunks === lostBatch) {
+        if (lostBatch === 1) throw Object.assign(new Error('response lost'), { code: 'NETWORK_ERROR' });
+        return response({ code: 'TRASH_DELETE_OUTCOME_UNKNOWN' }, 500);
+      }
+      return result;
+    });
+
+    trash.confirmDelete(trash.selectedItems.value);
+    await state.alert.mock.calls.at(-1)![0].onOk();
+
+    expect(chunks).toBe(lostBatch);
+    expect(trash.total.value).toBe(777 - 100 * lostBatch);
+    expect(trash.selectedIds.value).toHaveLength(230 - 100 * lostBatch);
+    expect(trash.selectedIds.value[0]).toBe(`file:${100 * lostBatch + 1}`);
+    expect(state.translate).toHaveBeenCalledWith('trash.deleteOutcomeUnknown', { count: 100 * (lostBatch - 1) });
+    expect(state.error).not.toHaveBeenCalled();
+    expect(state.log).toHaveBeenCalledTimes(lostBatch - 1);
+    expect(trash.actionPending.value).toBe(false);
   });
 
   it('切账号立即移除旧内容并忽略旧请求', async () => {

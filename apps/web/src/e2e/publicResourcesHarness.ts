@@ -15,6 +15,7 @@ import '@/assets/css/index.less';
 // Local, disposable fixture: every API request is intercepted, with no real accounts or writes.
 const params = new URLSearchParams(location.search);
 const surface = params.get('surface') || 'search';
+const single = params.get('single');
 const english = params.get('locale') === 'en-US';
 const aiEnabled = params.get('ai') === 'on';
 const pinia = createPinia();
@@ -120,7 +121,7 @@ const personal = ['bookmark', 'note', 'file'].flatMap((type) =>
       ? `Knowledge ${type} ${i + 1}`
       : `知识 ${type === 'note' ? '笔记' : type === 'bookmark' ? '书签' : '文件'} ${i + 1}`,
     description: english ? 'Your own saved resource.' : '我的私人资料与整理记录。',
-    raw: { update_time: '2026-10-21 17:30:00' },
+    raw: { update_time: '2026-10-21 17:30:00', ...(single && type === 'note' && i === 1 ? { type: 'drawing' } : {}) },
     tags: [{ id: 'tag-private', name: english ? 'Knowledge' : '知识管理' }],
   })),
 );
@@ -150,6 +151,13 @@ const candidates = Array.from(
     title: index ? `${title} ${index + 1}` : title,
   }),
 );
+if (single) {
+  for (const row of personal) {
+    if (row.type !== 'file') candidates.push({ sourceId: row.id, kind: row.type, title: row.title });
+  }
+  if (single === 'published') Object.assign(ownItems[0], { sourceId: 'bookmark-0', kind: 'bookmark' });
+  if (single === 'visitor') user.role = 'visitor';
+}
 if (params.get('history') === 'unsupported') ownItems[0].sourceUnavailable = true;
 const moderationItems = Array.from({ length: 42 }, (_, index) => ({
   publicId: `50000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
@@ -214,6 +222,8 @@ request.defaults.adapter = async (config) => {
     const wanted = new Set(input.ids);
     const items = ownItems.filter((i) => wanted.has(i.publicId));
     data = { items, unavailableIds: input.ids.filter((key: string) => !items.some((i) => i.publicId === key)) };
+  } else if (path === 'public-resources/own/source') {
+    data = { publication: ownItems.find((i) => i.kind === query.kind && i.sourceId === query.sourceId) || null };
   } else if (path === 'public-resources/saved-source') {
     data = {
       source: {
@@ -354,7 +364,8 @@ request.defaults.adapter = async (config) => {
       code = 'PUBLIC_RESOURCE_REMOVED';
     } else if (
       unsupportedSources.has(input.sourceId) ||
-      (input.sourceId === 'source-2' && batchScenario === 'partial')
+      (input.sourceId === 'source-2' && batchScenario === 'partial') ||
+      (single === 'conflict' && input.sourceId === 'note-2')
     ) {
       status = 422;
       code = 'PUBLIC_RESOURCE_TEXT_ONLY';
@@ -402,7 +413,10 @@ request.defaults.adapter = async (config) => {
           ? row.kind === item.kind && row.sourceId === item.sourceId
           : row.publicId === item.publicId,
       );
-      if (batchScenario === 'partial' && item.sourceId === 'source-1' && !conflicted.has('submit')) {
+      if (
+        ((batchScenario === 'partial' && item.sourceId === 'source-1') || single === 'conflict') &&
+        !conflicted.has('submit')
+      ) {
         conflicted.add('submit');
         outcomes.push({ requestId: item.requestId, state: 'failed', code: 'PUBLIC_RESOURCE_MATERIAL_CHANGED' });
         continue;
@@ -412,9 +426,9 @@ request.defaults.adapter = async (config) => {
         if (publication && ['published', 'pending_review', 'ai_checking'].includes(publication.status))
           result = { publicId: publication.publicId, version: publication.version, reused: true };
         else {
+          const sourceNumber = Number(item.sourceId.split('-')[1]) + (item.sourceId.startsWith('note-') ? 1001 : 1);
           const publicId =
-            publication?.publicId ||
-            `40000000-0000-4000-8000-${String(Number(item.sourceId.split('-')[1]) + 1).padStart(12, '0')}`;
+            publication?.publicId || `40000000-0000-4000-8000-${String(sourceNumber).padStart(12, '0')}`;
           result = { publicId, version: (publication?.version || 0) + 1 };
           const updated = {
             ...ownItems[0],

@@ -29,12 +29,12 @@ const CALL_NAME = logField('name');
 const CALL_OUTCOME = logField('outcome');
 const CALL_GRANT = logField('grantId');
 const CALL_FILTER = [
-  'a.user_id = ?', "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
+  "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
   'a.request_time <= ?',
   `(${CALL_NAME} IN (?) OR (${CALL_NAME} = 'tools/call' AND ${CALL_OUTCOME} IN (?)))`,
   `${CALL_OUTCOME} IS NOT NULL AND ${CALL_OUTCOME} <> 'protocol'`,
 ].join(' AND ');
-const callFilterParams = (userId, now) => [userId, new Date(now), Object.keys(AGENT_TOOLS), CALL_REJECTIONS];
+const callFilterParams = (now) => [new Date(now), Object.keys(AGENT_TOOLS), CALL_REJECTIONS];
 
 function safeLabel(value, limit) {
   if (value == null) return null;
@@ -77,19 +77,26 @@ function literalLike(value) {
 }
 
 export async function readAgentAccessUsers({ keyword = '', state = 'all', cursor }, { db = pool, now = Date.now() } = {}) {
-  const scope = adminCursorScope('agent-access-users', [keyword, state]);
-  const after = keyset(cursor, scope, 'most_recent', 'g.user_id', epoch);
+  const scope = adminCursorScope('agent-access-users-by-call', [keyword, state]);
+  const after = keyset(cursor, scope, 'last_call_ms', 'g.user_id', epoch);
   const filters = [ACCOUNT_FILTERS[state], after.condition].filter(Boolean);
   const [rows, totals] = await Promise.all([
     db.query(
       `SELECT g.user_id AS id, u.alias, COUNT(*) AS grant_count, ${COUNTS},
-              COALESCE(MAX(g.last_used_at), 0) AS most_recent
+              MAX(g.last_used_at) AS last_used_at,
+              COALESCE((
+                SELECT UNIX_TIMESTAMP(a.request_time) * 1000
+                  FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
+                 WHERE a.user_id = g.user_id AND ${CALL_FILTER}
+                 ORDER BY a.request_time DESC LIMIT 1
+              ), 0) AS last_call_ms
          FROM agent_access_grants g JOIN user u ON u.id = g.user_id
         WHERE ${ACCOUNT}${keyword ? " AND (u.id = ? OR u.alias LIKE ? ESCAPE '!')" : ''}
         GROUP BY g.user_id, u.alias
         ${filters.length ? 'HAVING ' + filters.join(' AND ') : ''}
-        ORDER BY most_recent DESC, g.user_id DESC LIMIT ?`,
-      [now, now, ...(keyword ? [keyword, literalLike(keyword)] : []), ...after.params, PAGE_SIZE + 1],
+        ORDER BY last_call_ms DESC, g.user_id DESC LIMIT ?`,
+      [now, now, ...callFilterParams(now), ...(keyword ? [keyword, literalLike(keyword)] : []),
+        ...after.params, PAGE_SIZE + 1],
     ),
     cursor ? null : db.query(
       `SELECT COUNT(DISTINCT g.user_id) AS users, ${COUNTS}
@@ -99,13 +106,14 @@ export async function readAgentAccessUsers({ keyword = '', state = 'all', cursor
   ]);
   const counts = totals?.[0]?.[0];
   return {
-    ...page(rows[0], scope, (row) => Number(row.most_recent), (row) => ({
+    ...page(rows[0], scope, (row) => Number(row.last_call_ms), (row) => ({
       id: row.id,
       alias: safeLabel(row.alias, 128),
       grantCount: Number(row.grant_count),
       connected: Number(row.connected),
       pending: Number(row.pending),
-      lastUsedAt: msDate(row.most_recent),
+      lastUsedAt: msDate(row.last_used_at),
+      lastCallAt: msDate(row.last_call_ms),
     })),
     ...(counts ? { overview: { users: Number(counts.users), connected: Number(counts.connected), pending: Number(counts.pending) } } : {}),
   };
@@ -126,9 +134,9 @@ export async function readAgentAccessGrants({ userId, cursor }, { db = pool, now
   const [latestCalls] = grantIds.length ? await db.query(
     `SELECT ${CALL_GRANT} AS grant_id, MAX(a.request_time) AS last_call_at
        FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
-      WHERE ${CALL_FILTER} AND ${CALL_GRANT} IN (?)
+      WHERE a.user_id = ? AND ${CALL_FILTER} AND ${CALL_GRANT} IN (?)
       GROUP BY grant_id`,
-    [...callFilterParams(userId, now), grantIds],
+    [userId, ...callFilterParams(now), grantIds],
   ) : [[]];
   const lastCallByGrant = new Map(latestCalls.map(({ grant_id, last_call_at }) => [grant_id, last_call_at]));
   return page(rows, scope, (row) => Number(row.created_at), (row) => {
@@ -153,7 +161,7 @@ export async function readAgentAccessCalls(
   const scope = adminCursorScope('agent-access-calls', [userId, grantId, days, result]);
   const after = keyset(cursor, scope, 'a.request_time', 'a.id', (value) => new Date(adminCursorTime(value)));
   const filters = [
-    CALL_FILTER, ACCOUNT, days !== 'all' && 'a.request_time >= ?',
+    'a.user_id = ?', CALL_FILTER, ACCOUNT, days !== 'all' && 'a.request_time >= ?',
     grantId && `${CALL_GRANT} = ?`,
     result !== 'all' && `${CALL_OUTCOME} ${result === 'ok' ? '=' : '<>'} 'ok'`,
     after.condition,
@@ -164,7 +172,7 @@ export async function readAgentAccessCalls(
        FROM api_logs a FORCE INDEX (idx_api_logs_user_time) JOIN user u ON u.id = a.user_id
       WHERE ${filters.join(' AND ')}
       ORDER BY a.request_time DESC, a.id DESC LIMIT ?`,
-    [...callFilterParams(userId, now), ...(days === 'all' ? [] : [new Date(now - days * DAY_MS)]),
+    [userId, ...callFilterParams(now), ...(days === 'all' ? [] : [new Date(now - days * DAY_MS)]),
       ...(grantId ? [grantId] : []), ...after.params, PAGE_SIZE + 1],
   );
   return page(rows, scope, (row) => adminCursorTime(row.request_time), (row) => ({

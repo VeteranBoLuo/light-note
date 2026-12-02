@@ -1,6 +1,9 @@
 export const TOOLBOX_TRANSLATION_MAX_CHARS: 30000;
 export const TOOLBOX_TRANSLATION_LANGUAGES: readonly string[];
 export declare const TOOLBOX_OCR_FILE_EXTENSIONS: readonly string[];
+export const TOOLBOX_IMAGE_MAX_FILES: 20;
+export const TOOLBOX_IMAGE_MAX_BYTES: number;
+export const TOOLBOX_IMAGE_TYPES: readonly ['image/jpeg', 'image/png', 'image/webp'];
 export type ToolboxExecutionMode =
   "browser" | "service" | "worker" | "ai_skill";
 export type ToolboxBillingMedium = "free" | "points" | "ai_quota";
@@ -32,6 +35,7 @@ export type ToolboxToolId =
   | "research_brief"
   | "concept_map"
   | "knowledge_audit"
+  | "image_workbench"
   | "image_watermark_remover"
   | "pdf_organizer"
   | "image_to_pdf"

@@ -36,7 +36,7 @@ describe('visibleSettingsSections', () => {
     expect(ids).not.toContain('account');
     expect(ids).not.toContain('export');
     expect(parseSettingsSection('ai', LOGGED_IN)).toBeNull();
-    expect(ids).not.toContain('agent');
+    expect(ids).toContain('agent');
     expect(ids).toContain('appearance');
     expect(ids).toContain('privacy');
   });
@@ -72,8 +72,10 @@ describe('parseSettingsSection', () => {
     expect(parseSettingsSection('account', GUEST)).toBeNull();
     expect(parseSettingsSection('export', GUEST)).toBeNull();
     expect(parseSettingsSection('export', LOGGED_IN)).toBe('export');
-    expect(parseSettingsSection('agent', GUEST)).toBeNull();
-    expect(parseSettingsSection('agent', { ...GUEST, browserCapture: true })).toBe('agent');
+  });
+
+  it('智能体接入深链接对游客和登录用户都可用', () => {
+    expect(parseSettingsSection('agent', GUEST)).toBe('agent');
     expect(parseSettingsSection('agent', LOGGED_IN)).toBe('agent');
   });
 });
@@ -87,8 +89,7 @@ describe('groupSettingsSections', () => {
   });
 
   it('分组内所有项都不可见时整组不渲染', () => {
-    // 游客：账号和 AI 用量均隐藏，空分组不应残留。
-    const grouped = groupSettingsSections(visibleSettingsSections(GUEST));
+    const grouped = groupSettingsSections(SETTINGS_SECTION_META.filter((section) => section.group !== 'account'));
     expect(grouped.map((g) => g.group)).toEqual(['preferences', 'rules']);
   });
 });

@@ -61,6 +61,7 @@ export const publicResourceHandlers = {
   preview: handle(publications.preview),
   submit: handle(publications.submit),
   own: handle(publications.own),
+  ownSourceState: handle(publications.ownSourceState),
   resolveOwn: handle(publications.resolveOwn),
   ownDetail: handle(publications.ownDetail),
   withdraw: handle(publications.withdraw),

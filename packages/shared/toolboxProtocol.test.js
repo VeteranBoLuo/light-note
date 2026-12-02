@@ -18,6 +18,7 @@ const ACTIVE_TOOL_IDS = [
   "writing_workspace",
   "material_to_note",
   "pdf_organizer",
+  "image_workbench",
   "image_watermark_remover",
   "ocr_to_text",
 ];
@@ -38,7 +39,7 @@ describe("toolbox protocol", () => {
   });
 
   it("keeps every tool id unique and every execution contract explicit", () => {
-    expect(TOOLBOX_TOOL_CATALOG).toHaveLength(17);
+    expect(TOOLBOX_TOOL_CATALOG).toHaveLength(18);
     expect(new Set(TOOLBOX_TOOL_CATALOG.map((item) => item.id)).size).toBe(
       TOOLBOX_TOOL_CATALOG.length,
     );
@@ -94,7 +95,7 @@ describe("toolbox protocol", () => {
     expect(getToolboxTool("pdf_text_extractor")?.availability.enabled).toBe(
       false,
     );
-    expect(ACTIVE_TOOL_IDS).toHaveLength(9);
+    expect(ACTIVE_TOOL_IDS).toHaveLength(10);
   });
 
   it("exposes browser tools as free", () => {
@@ -102,11 +103,16 @@ describe("toolbox protocol", () => {
     const localTools = TOOLBOX_TOOL_CATALOG.filter(
       (item) => item.executionMode === "browser",
     );
-    expect(localTools).toHaveLength(5);
+    expect(localTools).toHaveLength(6);
     expect(localTools.every((item) => item.billingMedium === "free")).toBe(true);
     expect(getToolboxTool("image_watermark_remover")?.billingMedia).toEqual(["free"]);
     expect(isToolboxPaidTool("image_watermark_remover")).toBe(false);
     expect(isToolboxPaidTool("pdf_organizer")).toBe(false);
+    expect(getToolboxTool("image_workbench")).toMatchObject({
+      executionMode: "browser",
+      billingMedia: ["free"],
+      input: { kind: "local_files", maxItems: 20, accept: ["image/jpeg", "image/png", "image/webp"] },
+    });
     expect(
       TOOLBOX_TOOL_CATALOG.filter((item) => item.executionMode === "service"),
     ).toHaveLength(4);

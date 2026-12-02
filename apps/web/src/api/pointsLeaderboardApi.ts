@@ -27,6 +27,7 @@ export interface LeaderboardEntry {
   previousWeekRank?: 1 | 2 | 3 | null;
   rewardSlot: number | null;
   rewardPoints: number;
+  rewardStorageMb?: number;
   rewardState: 'none' | 'pending' | 'paid' | 'skipped';
 }
 
@@ -55,7 +56,7 @@ export interface LeaderboardData {
   scoreAtLastSeat?: number | null;
   weekly: LeaderboardRewardSummary | null;
   monthly?: LeaderboardRewardSummary | null;
-  rules: { limit: number; minimumScore: number; minimumDays: number; prizes: number[] };
+  rules: { limit: number; minimumScore: number; minimumDays: number; prizes: number[]; storagePrizes?: number[] };
 }
 
 export async function getPointsLeaderboard(board: LeaderboardType, period: LeaderboardPeriod, signal: AbortSignal) {

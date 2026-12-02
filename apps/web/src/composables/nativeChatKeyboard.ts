@@ -333,11 +333,12 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     // 三次 Hermite 曲线从交接时的速度开始，在终点停下。反向或极短尾程时限制切线以免越界。
     const tangent = Math.min(3, Math.max(0, incomingSpeed * duration / (to - from)));
     const count = ease ? 21 : position.heights.length;
-    // 确认从展开终点开始收起时，同一回调就画出一个合成帧的位移。
-    // 截取同一条 B 曲线的余段：即使通知迟到，起步也不超过总行程的约 2%。
-    const onset = smooth && to === 0 && from === restingInset && !handoff && !progress
+    // 系统确认弹收方向时，同一回调就呈现 B 曲线的第一小步。重新定向或调整键盘高度时从可见位置衔接。
+    const openingFromClosed = restingInset === 0 && first === 0 && to > 0;
+    const onset = smooth && (to === 0 || openingFromClosed) && from === restingInset && !handoff && !progress
       ? Math.min(0.08, (1000 / 60 + elapsed) / duration) : 0;
-    const remainingDuration = duration * (1 - onset);
+    const curveDuration = duration * (1 - onset);
+    const remainingDuration = smooth && openingFromClosed ? Math.min(curveDuration, 200) : curveDuration;
     const frames = Array.from({ length: count }, (_, i) => {
       const t = onset + (1 - onset) * i / (count - 1);
       const fraction = ease ? smoothFraction(t) + tangent * t * (1 - t) ** 2

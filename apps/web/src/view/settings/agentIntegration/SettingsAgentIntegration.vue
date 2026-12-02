@@ -11,6 +11,7 @@
     <KeepAlive>
       <SettingsAgentAccess
         v-if="panel === 'access'"
+        :is-guest="isGuest"
         :grants-scope="scope"
         :actions="actions"
         :catalog-loading="catalogLoading"
@@ -44,7 +45,7 @@
   import SettingsAgentContract from './SettingsAgentContract.vue';
   import { agentResourceGroups } from './agentSettings';
 
-  const props = defineProps<{ isRoot: boolean }>();
+  const props = defineProps<{ isRoot: boolean; isGuest: boolean }>();
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();

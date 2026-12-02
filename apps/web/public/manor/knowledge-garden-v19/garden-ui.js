@@ -785,13 +785,17 @@ function dailyTiers(done) {
 }
 function dailyDialog() {
   const done = state.dailyDone.filter(Boolean).length,claimed = M.dailyWaterClaimed(state),pending = M.pendingDailyWater(state);
+  const bucketFull = state.water >= R.waterCap;
+  const bucketHint = bucketFull && pending > 0
+    ? `今日还有 <b>${pending} 滴</b>待领，浇水腾出空间后可领取。`
+    : `储水容量 ${R.waterCap} 滴 · 装不下的水滴可在今日稍后领取`;
   const names = GardenLive.quests.map((q) => esc(q.label || q.key));
   const arts = [toolSprite("daily"), `<img src="knowledge-garden-v19/incoming/dock-r3/atlas.webp" alt="">`, `<img src="knowledge-garden-v19/incoming/dock-r3/backpack.webp" alt="">`];
   const tasks = names.map((name, i) => state.dailyDone[i]
     ? `<article class="manor-quest done"><div class="quest-art">${arts[i]}</div><div><h3>${name}</h3><small>✓ 已完成</small></div></article>`
     : `<article class="manor-quest todo"><div class="quest-art">${arts[i]}</div><div><h3>${name}</h3><small>在轻笺完成</small></div><button class="tile-btn quest-go" data-action="complete-daily" data-index="${i}">去完成</button></article>`).join("");
-  const claim = `<button class="tile-btn primary quest-claim-all" data-action="claim-all-daily-water" ${!pending || state.water >= R.waterCap ? "disabled" : ""}>${!pending ? done ? "今日水滴已领取" : "完成任务后领取" : state.water >= R.waterCap ? "水桶已满" : `领取 ${Math.min(pending, R.waterCap - state.water)} 滴`}</button>`;
-  showDialog("每日任务", `完成任意 1 项得 ${R.dailyWaterTiers[0]} 滴，2 项共 ${R.dailyWaterTiers[1]} 滴，3 项共 ${R.dailyWaterTiers[2]} 滴。`, `<div class="quest-summary"><div class="quest-summary-head"><div><strong>今日已完成 ${done} / 3 项</strong><span class="quest-progress"><i style="width:${done / 3 * 100}%"></i></span></div><span><b>今日可得 ${M.dailyWaterEarned(state)} 滴</b><small>已领 ${claimed} 滴</small></span></div>${dailyTiers(done)}</div><div class="manor-quests">${tasks}</div><div class="quest-bucket">${toolSprite("water")}<span>储水桶现有 <b>${state.water} 滴</b><small>储水容量 ${R.waterCap} 滴 · 装不下的水滴可在今日稍后领取</small></span>${pourButton(pending) || claim}</div>`,
+  const claim = `<button class="tile-btn primary quest-claim-all" data-action="claim-all-daily-water" ${!pending || bucketFull ? "disabled" : ""}>${!pending ? done ? "今日水滴已领取" : "完成任务后领取" : bucketFull ? "水桶已满" : `领取 ${Math.min(pending, R.waterCap - state.water)} 滴`}</button>`;
+  showDialog("每日任务", `完成任意 1 项得 ${R.dailyWaterTiers[0]} 滴，2 项共 ${R.dailyWaterTiers[1]} 滴，3 项共 ${R.dailyWaterTiers[2]} 滴。`, `<div class="quest-summary"><div class="quest-summary-head"><div><strong>今日已完成 ${done} / 3 项</strong><span class="quest-progress"><i style="width:${done / 3 * 100}%"></i></span></div><span><b>今日可得 ${M.dailyWaterEarned(state)} 滴</b><small>已领 ${claimed} 滴</small></span></div>${dailyTiers(done)}</div><div class="manor-quests">${tasks}</div><div class="quest-bucket">${toolSprite("water")}<span>储水桶现有 <b>${state.water} 滴</b><small>${bucketHint}</small></span>${pourButton(pending) || claim}</div>`,
   '<button class="button" data-action="collections">庄园成就</button><button class="button primary" data-action="close">回到庄园</button>', false, "daily-dialog");
   $("#dialog").dataset.syncView='daily';
 }

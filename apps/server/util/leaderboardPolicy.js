@@ -10,6 +10,8 @@ export const LEADERBOARD_PRIZES = Object.freeze([88, 77, 66]);
 export const LEADERBOARD_MIN_SCORE = 100;
 export const LEADERBOARD_MIN_DAYS = 3;
 export const LEADERBOARD_REWARD_REASON = 'leaderboard_reward';
+export const LEADERBOARD_STORAGE_REWARD_REASON = 'leaderboard_month';
+export const LEADERBOARD_STORAGE_TRIAL_VERSION = 1;
 export const LEADERBOARD_ACTIVITY_REASONS = Object.freeze(['checkin', 'quest', 'weekly']);
 
 const WEEK_REWARD_RULES = Object.freeze({
@@ -22,9 +24,17 @@ const MONTH_REWARD_RULES = Object.freeze({
   minimumDays: 6,
   prizes: Object.freeze([150, 120, 100, 80, 80, 80, 60, 60, 60, 60]),
 });
+// A registered period keeps this version through settlement and historical reads.
+const MONTH_STORAGE_TRIAL_RULES = Object.freeze({
+  ...MONTH_REWARD_RULES,
+  storagePrizes: Object.freeze([128, 64, 32]),
+});
 
-export function leaderboardRewardRules(board) {
-  return board === 'month' ? MONTH_REWARD_RULES : WEEK_REWARD_RULES;
+export function leaderboardRewardRules(board, storageRewardVersion = 0) {
+  if (board !== 'month') return WEEK_REWARD_RULES;
+  if (storageRewardVersion === 0) return MONTH_REWARD_RULES;
+  if (storageRewardVersion === LEADERBOARD_STORAGE_TRIAL_VERSION) return MONTH_STORAGE_TRIAL_RULES;
+  throw Object.assign(new Error('Unknown monthly storage reward version'), { code: 'LEADERBOARD_REWARD_VERSION_INVALID' });
 }
 
 export function canViewLeaderboard({ user, adminContext }) {
@@ -78,19 +88,29 @@ function readMonday(value) {
   return value;
 }
 
+function readRewardMonth(month, openWeek) {
+  if (!month) return null;
+  const start = `${month}-01`;
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) || !openWeek || start < openWeek) {
+    throw Object.assign(new Error('Monthly leaderboard rewards require a full Beijing calendar month after opening'), {
+      code: 'LEADERBOARD_SCHEDULE_INVALID',
+    });
+  }
+  return start;
+}
+
 export function getLeaderboardConfig(env = process.env) {
   const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ? readMonday(env.POINTS_LEADERBOARD_OPEN_WEEK) : null;
   const firstRewardWeek = openWeek && env.POINTS_LEADERBOARD_FIRST_REWARD_WEEK
     ? readMonday(env.POINTS_LEADERBOARD_FIRST_REWARD_WEEK)
     : null;
-  const trialMonth = env.POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH;
-  const monthlyRewardMonth = trialMonth ? `${trialMonth}-01` : null;
-  if (trialMonth && (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(trialMonth) || !openWeek || monthlyRewardMonth < openWeek)) {
-    throw Object.assign(new Error('Monthly leaderboard rewards require a full Beijing calendar month after opening'), {
-      code: 'LEADERBOARD_SCHEDULE_INVALID',
-    });
-  }
-  return { openWeek, firstRewardWeek, monthlyRewardMonth, rewardsEnabled: env.POINTS_LEADERBOARD_REWARDS_ENABLED === 'true' };
+  return {
+    openWeek,
+    firstRewardWeek,
+    monthlyRewardMonth: readRewardMonth(env.POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH, openWeek),
+    monthlyStorageRewardMonth: readRewardMonth(env.POINTS_LEADERBOARD_MONTHLY_STORAGE_REWARD_MONTH, openWeek),
+    rewardsEnabled: env.POINTS_LEADERBOARD_REWARDS_ENABLED === 'true',
+  };
 }
 
 export function leaderboardOpen(config, now = new Date()) {

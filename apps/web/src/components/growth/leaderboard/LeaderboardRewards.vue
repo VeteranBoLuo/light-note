@@ -9,22 +9,26 @@
     </header>
     <p v-if="modeNote" class="reward-mode">{{ modeNote }}</p>
     <ol class="prizes">
-      <li v-for="(points, index) in rules.prizes.slice(0, 3)" :key="index" :data-rank="index + 1">
+      <li v-for="(prize, index) in podium" :key="index" :data-rank="index + 1">
         <span class="prize-tier">
           <SvgIcon :src="icon.growth.medal" size="13" aria-hidden="true" />
-          {{ t('growth.leaderboard.placeValue', { n: index + 1 }) }}
+          {{ t(placeLabel, { n: index + 1 }) }}
         </span>
         <span class="prize-amount">
-          <strong>{{ n(points) }}</strong>
+          <strong>{{ n(prize.points) }}</strong>
           <span class="prize-unit">{{ t('growth.leaderboard.rewardPointUnit') }}</span>
+        </span>
+        <span v-if="prize.storage" class="prize-storage" role="img" :aria-label="t('growth.leaderboard.storageAward', { n: n(prize.storage) })">
+          <SvgIcon :src="icon.resource.file" size="12" aria-hidden="true" />
+          <span>{{ t('growth.leaderboard.storageAmount', { n: n(prize.storage) }) }}</span>
         </span>
       </li>
     </ol>
     <dl v-if="otherTiers.length" class="reward-tiers">
       <div v-for="tier in otherTiers" :key="tier.first">
         <dt>{{ tier.first === tier.last
-          ? t('growth.leaderboard.placeValue', { n: tier.first })
-          : t('growth.leaderboard.placeRange', { first: tier.first, last: tier.last }) }}</dt>
+          ? t(placeLabel, { n: tier.first })
+          : t(rangeLabel, { first: tier.first, last: tier.last }) }}</dt>
         <dd><strong>{{ n(tier.points) }}</strong> {{ t('growth.leaderboard.pointsUnit') }}</dd>
       </div>
     </dl>
@@ -36,8 +40,8 @@
       <p class="reward-threshold">
         {{ t('growth.leaderboard.rewardThreshold', { score: n(rules.minimumScore), days: rules.minimumDays }) }}
       </p>
-      <p v-if="rewards.mode === 'reward'" class="reward-guide">
-        {{ t(board === 'month' ? 'growth.leaderboard.monthPrizeRule' : 'growth.leaderboard.prizeRule') }}
+      <p v-if="rewards.mode === 'reward' || rules.storagePrizes?.length" class="reward-guide">
+        {{ t(prizeRule) }}
       </p>
     </footer>
   </BCard>
@@ -66,12 +70,22 @@
     }
     return t('growth.leaderboard.thisRewards');
   });
+  const placeLabel = computed(() => props.board === 'month' ? 'growth.leaderboard.monthPlaceValue' : 'growth.leaderboard.placeValue');
+  const rangeLabel = computed(() => props.board === 'month' ? 'growth.leaderboard.monthPlaceRange' : 'growth.leaderboard.placeRange');
   const modeNote = computed(() => {
     if (props.rewards.mode === 'observation') return t('growth.leaderboard.observationHint');
     if (props.rewards.mode !== 'scheduled' || !props.rewards.opensOn) return '';
     const date = new Date(props.rewards.opensOn + 'T00:00:00Z');
     const start = new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(date);
     return t('growth.leaderboard.monthRewardStarts', { date: start });
+  });
+  const podium = computed(() => props.rules.prizes.slice(0, 3).map((points, index) => ({
+    points,
+    storage: props.rules.storagePrizes?.[index] ?? 0,
+  })));
+  const prizeRule = computed(() => {
+    if (props.board !== 'month') return 'growth.leaderboard.prizeRule';
+    return props.rules.storagePrizes?.length ? 'growth.leaderboard.monthStoragePrizeRule' : 'growth.leaderboard.monthPrizeRule';
   });
   const otherTiers = computed(() => {
     const tiers: Array<{ first: number; last: number; points: number }> = [];
@@ -179,6 +193,19 @@
       gap: var(--ui-space-2, 2px);
     }
     .prize-unit { font-size: var(--ui-font-11, 11px); }
+    .prize-storage {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: var(--ui-space-2, 2px);
+      align-self: stretch;
+      border-block-start: 1px solid var(--prize-border);
+      padding-block-start: var(--ui-space-3, 3px);
+      font-size: var(--ui-font-11, 11px);
+      font-weight: 650;
+      white-space: nowrap;
+    }
   }
 
   .reward-tiers {

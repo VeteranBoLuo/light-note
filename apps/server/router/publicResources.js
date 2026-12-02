@@ -10,6 +10,7 @@ router.post('/batch/preview', h.prepareBatch);
 router.post('/batch', h.authorBatch);
 router.post('/submit', h.submit);
 router.get('/own', h.own);
+router.get('/own/source', h.ownSourceState);
 router.post('/own/resolve', h.resolveOwn);
 router.get('/own/:id', h.ownDetail);
 router.post('/own/:id/withdraw', h.withdraw);

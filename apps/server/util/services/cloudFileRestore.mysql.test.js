@@ -16,11 +16,14 @@ vi.mock('../obsClient.js', () => ({
   deleteObjectFromObs: state.remove,
 }));
 vi.mock('../imagePreview/relocate.js', () => ({ relocateCloudImage: vi.fn() }));
+vi.mock('../imagePreview/cleanup.js', () => ({ deferCloudImageDeletion: async (_, files) => files }));
 vi.mock('../aiDocument/service.js', () => ({ purgeDocumentSourcesForCloudFiles: vi.fn() }));
 import { cleanupRenameStage } from './cloudFileRenameStaging.js';
 import { relocateCloudImage } from '../imagePreview/relocate.js';
 import { renameOwnedCloudFile, withPreparedCloudFileRename } from './cloudFileRenameService.js';
 import { restoreTrashResources } from './trashService.js';
+import { permanentlyDeleteOwnedCloudFiles } from './cloudFileDeletionService.js';
+import { cleanupLegacyCloudObject } from './cloudLegacyObjectLifecycle.js';
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `file_restore_${randomUUID().replaceAll('-', '')}`;
 let admin;
@@ -40,20 +43,27 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
     await state.db.query(
       await readFile(new URL('../../migrations/20260925_cloud_legacy_object_lifecycle.sql', import.meta.url), 'utf8'),
     );
-    await state.db.query('CREATE TABLE user (id VARCHAR(32) PRIMARY KEY) ENGINE=InnoDB');
-    await state.db.query("INSERT INTO user VALUES ('u')");
+    await state.db.query('CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, role VARCHAR(32), del_flag INT) ENGINE=InnoDB');
+    await state.db.query("INSERT INTO user VALUES ('u','user',0), ('other','user',0)");
     await state.db.query(`CREATE TABLE files (id INT PRIMARY KEY, create_by VARCHAR(32), file_name VARCHAR(255),
       obs_key VARCHAR(512), del_flag INT, deleted_at DATETIME NULL,
+      file_type VARCHAR(100), file_size BIGINT,
       KEY owner_name(create_by,file_name)) ENGINE=InnoDB`);
     await state.db.query('ALTER TABLE files ADD directory VARCHAR(512) NULL');
     await state.db.query(
       'CREATE TABLE image_assets (id INT PRIMARY KEY, storage_kind VARCHAR(20), source_locator VARCHAR(512))',
     );
+    for (const table of ['resource_tag_relations', 'resource_inbox']) {
+      await state.db.query(`CREATE TABLE ${table} (user_id VARCHAR(32), resource_type VARCHAR(32),
+        resource_id VARCHAR(32), PRIMARY KEY (user_id,resource_type,resource_id)) ENGINE=InnoDB`);
+    }
   });
   beforeEach(async () => {
     vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'test');
     await state.db.query('DELETE FROM cloud_file_rename_staging');
     await state.db.query('DELETE FROM cloud_legacy_object_lifecycle');
+    await state.db.query('DELETE FROM resource_tag_relations');
+    await state.db.query('DELETE FROM resource_inbox');
     await state.db.query('DELETE FROM files');
     await state.db.query(`INSERT INTO files (id,create_by,file_name,obs_key,del_flag,deleted_at) VALUES
       (1,'u','Plan.PNG','new',0,NULL), (2,'u','plan.png','old-two',1,NOW()),
@@ -137,6 +147,53 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
     await restoreTrashResources({ userId: 'u', filters: { type: 'file', all: true } });
     const [rows] = await state.db.query('SELECT file_name FROM files ORDER BY id');
     expect(rows.map((r) => r.file_name)).toEqual(['Plan.PNG', 'plan (1).png', 'plan (2).png']);
+  });
+
+  it('恢复提交后，彻底删除只处理仍在回收站的本人文件和关联', async () => {
+    await state.db.query("INSERT INTO files (id,create_by,file_name,del_flag) VALUES (4,'other','private.txt',1)");
+    for (const table of ['resource_tag_relations', 'resource_inbox']) {
+      await state.db.query(`INSERT INTO ${table} VALUES ('u','file','2'), ('u','file','3'), ('other','file','4')`);
+    }
+    const restore = await state.db.getConnection();
+    let deletion;
+    try {
+      await restore.beginTransaction();
+      await restore.query("SELECT id FROM user WHERE id='u' FOR UPDATE");
+      await restore.query("UPDATE files SET del_flag=0, deleted_at=NULL WHERE id=2 AND create_by='u'");
+      deletion = permanentlyDeleteOwnedCloudFiles({ userId: 'u', fileIds: [2, 3, 4] }, state.db);
+      await restore.commit();
+    } finally {
+      restore.release();
+    }
+    expect(await deletion).toBe(1);
+    const [files] = await state.db.query('SELECT id,del_flag FROM files ORDER BY id');
+    expect(files).toEqual([{ id: 1, del_flag: 0 }, { id: 2, del_flag: 0 }, { id: 4, del_flag: 1 }]);
+    for (const table of ['resource_tag_relations', 'resource_inbox']) {
+      const [rows] = await state.db.query(`SELECT resource_id FROM ${table} ORDER BY resource_id`);
+      expect(rows).toEqual([{ resource_id: '2' }, { resource_id: '4' }]);
+    }
+    const [[pending]] = await state.db.query('SELECT object_key,state FROM cloud_legacy_object_lifecycle');
+    expect(pending).toEqual({ object_key: 'files/u/plan.png', state: 'pending' });
+  });
+
+  it('账本提交后由 Worker 回收普通原件，OBS 失败保留可重试状态', async () => {
+    const key = 'files/u/ordinary.txt';
+    await state.db.query("UPDATE files SET file_name='ordinary.txt', obs_key=? WHERE id=2", [key]);
+    const remove = vi.fn().mockRejectedValueOnce(new Error('temporary storage failure')).mockResolvedValue();
+    const options = { database: state.db, env: { LIGHTNOTE_RUNTIME_ENV: 'test' }, remove };
+
+    expect(await permanentlyDeleteOwnedCloudFiles({ userId: 'u', fileIds: [2] }, state.db)).toBe(1);
+    expect(await cleanupLegacyCloudObject(options)).toBe(false);
+    await state.db.query('UPDATE cloud_legacy_object_lifecycle SET available_at=NOW()');
+    await expect(cleanupLegacyCloudObject(options)).rejects.toThrow('temporary storage failure');
+    const [[failed]] = await state.db.query('SELECT state FROM cloud_legacy_object_lifecycle');
+    expect(failed.state).toBe('deleting');
+
+    await state.db.query('UPDATE cloud_legacy_object_lifecycle SET available_at=NOW()');
+    expect(await cleanupLegacyCloudObject(options)).toBe(true);
+    expect(remove.mock.calls).toEqual([[key], [key]]);
+    const [[retried]] = await state.db.query('SELECT state FROM cloud_legacy_object_lifecycle');
+    expect(retried.state).toBe('retired');
   });
 
   async function renameInTransactions() {

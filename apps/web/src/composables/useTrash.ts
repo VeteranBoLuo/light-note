@@ -259,34 +259,55 @@ export function useTrash() {
     }
     let success = 0;
     let complete = false;
+    let awaitingCloudDelete = false;
+    let outcomeUnknown = false;
     try {
       for (const [resourceType, ids] of groups) {
+        const cloudDelete = mode === 'permanentDelete' && resourceType === 'file';
         // Permanent deletion accepts at most 100 IDs; large selections use bounded requests.
         for (let offset = 0; offset < ids.length; offset += 100) {
-          const response = await apiBasePost(`/api/trash/${mode}`, {
-            resourceType,
-            ids: ids.slice(offset, offset + 100),
-          });
+          awaitingCloudDelete = cloudDelete;
+          const response = await apiBasePost(
+            `/api/trash/${mode}`,
+            { resourceType, ids: ids.slice(offset, offset + 100) },
+            cloudDelete ? { silent: true } : undefined,
+          );
+          awaitingCloudDelete = false;
           if (operation !== mutationSeq) return;
-          if (response.status !== 200) return;
+          if (response.status !== 200) {
+            outcomeUnknown = cloudDelete && response.data?.code === 'TRASH_DELETE_OUTCOME_UNKNOWN';
+            if (cloudDelete && !outcomeUnknown && response.status >= 400 && ![401, 423].includes(response.status)) {
+              message.error(response.msg || t('common.deleteFailed'));
+            }
+            return;
+          }
           success += Number(response.data?.[mode === 'restore' ? 'restored' : 'deleted'] || 0);
         }
       }
       complete = true;
       if (success) message.success(t(mode === 'restore' ? 'trash.restoreSuccess' : 'trash.permanentDeleteSuccess'));
       else message.warning(t(mode === 'restore' ? 'trash.restoreFailed' : 'common.deleteFailed'));
-    } catch {
-      // The request layer already reports transport and business errors.
+    } catch (error) {
+      // A lost response or a gateway error can arrive after the server committed.
+      const failure = error as { status?: number; message?: string; response?: { status?: number } } | undefined;
+      const status = failure?.status ?? failure?.response?.status;
+      outcomeUnknown = awaitingCloudDelete && (!status || status >= 500);
+      if (awaitingCloudDelete && operation === mutationSeq && status === 429) {
+        message.error(failure?.message || t('http.tooFrequent'));
+      }
     } finally {
       if (operation === mutationSeq) {
+        if (outcomeUnknown) message.warning(t('trash.deleteOutcomeUnknown', { count: success }));
+        else if (success && !complete) message.warning(t('trash.partialSuccess', { count: success }));
         if (success) {
-          if (!complete) message.warning(t('trash.partialSuccess', { count: success }));
           const log = mode === 'restore' ? OPERATION_LOG_MAP.trash.restore : OPERATION_LOG_MAP.trash.permanentDelete;
           recordOperation({
             ...log,
             operation: `${mode === 'restore' ? '恢复' : '永久删除'}回收站资源成功【${success}项】`,
           });
-          await Promise.all([fetchList({ preserveRange: true, preserveSelection: !complete }), cloud.getUsedSpace()]);
+        }
+        if (success || outcomeUnknown) {
+          await Promise.allSettled([fetchList({ preserveRange: true, preserveSelection: !complete }), cloud.getUsedSpace()]);
         }
         if (operation === mutationSeq) actionPending.value = false;
       }

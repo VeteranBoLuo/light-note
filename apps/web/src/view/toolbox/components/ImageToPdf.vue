@@ -1,26 +1,40 @@
 <template>
   <section class="image-pdf-tool" :aria-label="t('toolbox.tool.image_to_pdf.name')">
-    <div
+    <LocalFileDrop
       v-if="!entries.length"
-      class="image-pdf-tool__drop-zone"
-      :class="{ 'is-dragging': dragging }"
-      @dragenter.prevent="onDragEnter"
-      @dragover.prevent
-      @dragleave.prevent="onDragLeave"
-      @drop.prevent="onDrop"
-    >
-      <span><SvgIcon :src="icon.toolbox.imageToPdf" size="36" /></span>
-      <h2>{{ t('toolbox.tool.image_to_pdf.name') }}</h2>
-      <p>{{ t('toolbox.local.imageToPdfDropHint') }}</p>
-      <BUpload raw-file multiple accept="image/jpeg,image/png,image/webp" :max-total-size="null" @change="addFiles">
-        <BButton type="primary"
-          ><SvgIcon :src="icon.toolbox.upload" size="16" />{{ t('toolbox.local.chooseImages') }}</BButton
-        >
-      </BUpload>
-    </div>
+      :glyph="icon.toolbox.imageToPdf"
+      :title="t('toolbox.local.pdfWorkbench.imageToPdf')"
+      :hint="t('toolbox.local.imageToPdfDropHint')"
+      accept="image/jpeg,image/png,image/webp"
+      :button="t('toolbox.local.chooseImages')"
+      @files="addFiles"
+    />
 
     <template v-else>
-      <div class="image-pdf-tool__settings">
+      <div class="image-pdf-tool__toolbar">
+        <strong>{{ t('toolbox.local.files', { count: entries.length }) }}</strong>
+        <BUpload
+          raw-file
+          multiple
+          accept="image/jpeg,image/png,image/webp"
+          :max-total-size="null"
+          :disabled="generating"
+          @change="addFiles"
+        >
+          <BButton :disabled="generating"
+            ><SvgIcon :src="icon.toolbox.upload" size="15" />{{ t('toolbox.local.addMore') }}</BButton
+          >
+        </BUpload>
+        <BButton
+          :disabled="generating"
+          :aria-expanded="showSettings"
+          aria-controls="image-pdf-settings"
+          @click="showSettings = !showSettings"
+        >
+          {{ t('toolbox.local.exportSettings') }}
+        </BButton>
+      </div>
+      <div v-if="showSettings" id="image-pdf-settings" class="image-pdf-tool__settings">
         <div>
           <label id="image-pdf-page-size">{{ t('toolbox.local.pageSize') }}</label>
           <BSelect
@@ -57,42 +71,7 @@
             aria-labelledby="image-pdf-quality"
           />
         </div>
-        <BUpload
-          raw-file
-          multiple
-          accept="image/jpeg,image/png,image/webp"
-          :max-total-size="null"
-          :disabled="generating"
-          @change="addFiles"
-        >
-          <BButton :disabled="generating"
-            ><SvgIcon :src="icon.toolbox.upload" size="15" />{{ t('toolbox.local.addMore') }}</BButton
-          >
-        </BUpload>
-        <BButton type="primary" :loading="generating" @click="generate">
-          <SvgIcon :src="icon.toolbox.pdf" size="15" />
-          {{
-            generating
-              ? t('toolbox.local.generatingPdfProgress', { current: progress, total: entries.length })
-              : t('toolbox.local.generatePdf')
-          }}
-        </BButton>
       </div>
-
-      <BProgress v-if="generating" :percent="Math.round((progress / entries.length) * 100)" show-info />
-
-      <div class="image-pdf-tool__summary" :class="{ 'is-ready': result }">
-        <div>
-          <strong>{{ t('toolbox.local.files', { count: entries.length }) }}</strong>
-          <span>{{
-            result ? t('toolbox.local.pdfReady', { count: result.pageCount }) : t('toolbox.local.imageOrderHint')
-          }}</span>
-        </div>
-        <BButton v-if="result" type="primary" @click="downloadResult">
-          <SvgIcon :src="icon.toolbox.download" size="15" />{{ t('toolbox.local.downloadPdf') }}
-        </BButton>
-      </div>
-
       <div class="image-pdf-tool__list">
         <article v-for="(entry, index) in entries" :key="entry.id">
           <span class="image-pdf-tool__order">{{ index + 1 }}</span>
@@ -128,6 +107,24 @@
           </div>
         </article>
       </div>
+
+      <BProgress v-if="generating" :percent="Math.round((progress / entries.length) * 100)" show-info />
+      <div class="image-pdf-tool__summary" :class="{ 'is-ready': result }">
+        <span>{{
+          result ? t('toolbox.local.pdfReady', { count: result.pageCount }) : t('toolbox.local.imageOrderHint')
+        }}</span>
+        <BButton v-if="result" type="primary" @click="downloadResult">
+          <SvgIcon :src="icon.toolbox.download" size="15" />{{ t('toolbox.local.downloadPdf') }}
+        </BButton>
+        <BButton v-else type="primary" :loading="generating" @click="generate">
+          <SvgIcon :src="icon.toolbox.pdf" size="15" />
+          {{
+            generating
+              ? t('toolbox.local.generatingPdfProgress', { current: progress, total: entries.length })
+              : t('toolbox.local.generatePdf')
+          }}
+        </BButton>
+      </div>
     </template>
   </section>
 </template>
@@ -143,6 +140,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import LocalFileDrop from './LocalFileDrop.vue';
   import {
     createPdfFromImages,
     ImageToPdfError,
@@ -165,6 +163,7 @@
   );
   const { t } = useI18n();
   const entries = ref<ImageEntry[]>([]);
+  const showSettings = ref(false);
   const pageSize = ref<ImagePdfPageSize>('a4');
   const orientation = ref<ImagePdfOrientation>('auto');
   const margin = ref<0 | 24 | 48>(24);
@@ -172,8 +171,6 @@
   const generating = ref(false);
   const progress = ref(0);
   const result = ref<ImageToPdfResult | null>(null);
-  const dragging = ref(false);
-  let dragDepth = 0;
 
   const pageSizeOptions = computed(() => [
     { value: 'a4', label: t('toolbox.local.pageSizeA4') },
@@ -213,7 +210,7 @@
       entries.value.push(
         ...files.map((file) => ({ id: createLocalId('image-pdf'), file, previewUrl: URL.createObjectURL(file) })),
       );
-      result.value = null;
+      invalidateResult();
     } catch (error) {
       showError(error);
     }
@@ -222,7 +219,7 @@
   function remove(index: number) {
     const [removed] = entries.value.splice(index, 1);
     if (removed) URL.revokeObjectURL(removed.previewUrl);
-    result.value = null;
+    invalidateResult();
   }
 
   function move(index: number, offset: -1 | 1) {
@@ -230,7 +227,7 @@
     if (target < 0 || target >= entries.value.length) return;
     const [entry] = entries.value.splice(index, 1);
     if (entry) entries.value.splice(target, 0, entry);
-    result.value = null;
+    invalidateResult();
   }
 
   async function generate() {
@@ -257,26 +254,17 @@
     if (result.value) downloadToolboxBlob(result.value.blob, result.value.fileName);
   }
 
-  function onDragEnter() {
-    dragDepth += 1;
-    dragging.value = true;
-  }
-  function onDragLeave() {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) dragging.value = false;
-  }
-  function onDrop(event: DragEvent) {
-    dragDepth = 0;
-    dragging.value = false;
-    addFiles(Array.from(event.dataTransfer?.files || []));
+  function invalidateResult() {
+    if (!result.value) return;
+    result.value = null;
+    publishPdf(true);
   }
 
-  watch([pageSize, orientation, margin, quality], () => (result.value = null));
+  watch([pageSize, orientation, margin, quality], invalidateResult);
   onBeforeUnmount(() => entries.value.forEach((entry) => URL.revokeObjectURL(entry.previewUrl)));
 </script>
 
 <style scoped lang="less">
-  .image-pdf-tool__drop-zone :deep(.b_btn),
   .image-pdf-tool__settings :deep(.b_btn),
   .image-pdf-tool__summary :deep(.b_btn) {
     gap: var(--ui-space-6, 6px);
@@ -285,43 +273,6 @@
   .image-pdf-tool {
     display: grid;
     gap: var(--ui-space-16, 16px);
-  }
-  .image-pdf-tool__drop-zone {
-    min-height: var(--ui-layout-200, 200px);
-    padding: var(--ui-space-20, 20px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-    border: 1px dashed var(--surface-border-color);
-    border-radius: 18px;
-    text-align: center;
-    background: var(--workspace-panel-bg-color);
-    transition:
-      border-color 0.2s,
-      background 0.2s;
-  }
-  .image-pdf-tool__drop-zone.is-dragging {
-    border: 2px solid var(--primary-color);
-    background: var(--card-background);
-  }
-  .image-pdf-tool__drop-zone > span {
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    display: grid;
-    place-items: center;
-    border-radius: 18px;
-    color: var(--primary-color);
-    background: var(--card-background);
-  }
-  .image-pdf-tool__drop-zone h2 {
-    margin: var(--ui-space-4, 4px) 0 0;
-    font-size: var(--ui-font-22, 22px);
-  }
-  .image-pdf-tool__drop-zone p {
-    margin: 0 0 var(--ui-space-10, 10px);
-    color: var(--desc-color);
   }
   .image-pdf-tool__settings {
     padding: var(--ui-space-14, 14px);
@@ -333,6 +284,17 @@
     border-radius: 14px;
     background: var(--card-background);
   }
+  .image-pdf-tool__toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+  }
+  .image-pdf-tool__toolbar strong,
+  .image-pdf-tool__summary > span {
+    margin-inline-end: auto;
+  }
+
   .image-pdf-tool__settings > div {
     min-width: 0;
     display: grid;
@@ -427,10 +389,6 @@
     }
   }
   @media (max-width: 767px) {
-    .image-pdf-tool__drop-zone {
-      min-height: var(--ui-layout-220, 220px);
-      padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
-    }
     .image-pdf-tool__settings {
       grid-template-columns: 1fr;
     }
@@ -445,7 +403,6 @@
       grid-template-columns: 1fr;
     }
   }
-  html.light-note-mobile-rendering .image-pdf-tool__drop-zone,
   html.light-note-mobile-rendering .image-pdf-tool__summary {
     background: var(--card-background);
     box-shadow: none;

@@ -738,6 +738,10 @@ export default {
   share:
     '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M13.5 4h5.25v5.25M18.75 4l-8.5 8.5M18 13.25v5.25a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5.25"/></g></svg>',
 
+  publicResources: {
+    publish:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3.5 10.25l7.2 3.05L13.75 20.5 21 3Z"/><path d="m10.7 13.3 5.45-5.45"/></svg>',
+  },
   cloudSpace: {
     sort: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M4 7h9M4 12h7M4 17h5M17 5v14m0 0l-3-3m3 3l3-3"/></g></svg>',
     download:

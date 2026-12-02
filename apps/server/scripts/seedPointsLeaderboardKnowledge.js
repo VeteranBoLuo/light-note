@@ -1,10 +1,11 @@
 import pool from '../db/index.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
-import { leaderboardRewardRules } from '../util/leaderboardPolicy.js';
+import { LEADERBOARD_STORAGE_TRIAL_VERSION, leaderboardRewardRules } from '../util/leaderboardPolicy.js';
 import { upsertKnowledgeBase } from '../util/services/knowledgeBaseService.js';
 
 const weekly = leaderboardRewardRules('week');
 const monthly = leaderboardRewardRules('month');
+const storageTrial = leaderboardRewardRules('month', LEADERBOARD_STORAGE_TRIAL_VERSION);
 const entry = {
   title: '积分排行榜怎样计分和发奖',
   category: '帮助中心',
@@ -23,7 +24,7 @@ const entry = {
 
 观察周只记录排名。发奖周按周榜最终名次发奖。第一、二、三名分别对应 ${weekly.prizes.join('、')} 积分，各自须满 ${weekly.minimumScore} 榜分且至少有 ${weekly.minimumDays} 个有效日。未达标的名次留空。
 
-月榜发奖期以页面公告为准。满 ${monthly.minimumScore} 榜分且至少有 ${monthly.minimumDays} 个有效日后，按达标玩家的榜单顺序争取前 ${monthly.prizes.length} 个奖位。前三位分别获 ${monthly.prizes.slice(0, 3).join('、')} 积分，第 4–6 位各获 ${monthly.prizes[3]} 积分，第 7–10 位各获 ${monthly.prizes[6]} 积分。周奖和月奖均在结算后自动到账，可在背包获得记录查看。总榜展示历史排名。`,
+月榜发奖期以页面公告为准。满 ${monthly.minimumScore} 榜分且至少有 ${monthly.minimumDays} 个有效日后，按达标玩家的榜单顺序争取前 ${monthly.prizes.length} 个奖位。前三位分别获 ${monthly.prizes.slice(0, 3).join('、')} 积分，第 4–6 位各获 ${monthly.prizes[3]} 积分，第 7–10 位各获 ${monthly.prizes[6]} 积分。扩容试行期前三位还分别获得 ${storageTrial.storagePrizes.join('、')} MB 永久云空间，以该期奖励卡为准。周奖和月奖均在结算后自动到账，可在背包获得记录查看。总榜展示历史排名。`,
 };
 
 try {

@@ -213,6 +213,19 @@
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
   }
 
+  /* Keep native controls usable when a portrait clip is height-constrained. */
+  html.light-note-mobile-rendering .video-stage {
+    min-width: min(100%, var(--ui-layout-200, 200px));
+  }
+
+  html.light-note-mobile-rendering .video-stage video {
+    width: 100%;
+  }
+
+  html.light-note-mobile-rendering .video-play-button {
+    display: none;
+  }
+
   @media (max-width: 600px) {
     .video-preview {
       padding: 12px 10px 76px;

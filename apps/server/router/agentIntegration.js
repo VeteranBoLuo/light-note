@@ -336,7 +336,7 @@ router.post(
 router.get(
   '/catalog',
   safeEndpoint(async (req, res) => {
-    websiteAccess(req);
+    if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
     res.json(resultData({ items: agentCatalog() }));
   }),
 );

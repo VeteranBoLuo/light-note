@@ -1,6 +1,9 @@
 export const TOOLBOX_TRANSLATION_MAX_CHARS = 30_000;
 export const TOOLBOX_TRANSLATION_LANGUAGES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru']);
 export const TOOLBOX_OCR_FILE_EXTENSIONS = Object.freeze(["pdf", "jpg", "jpeg", "png", "webp"]);
+export const TOOLBOX_IMAGE_MAX_FILES = 20;
+export const TOOLBOX_IMAGE_MAX_BYTES = 80 * 1024 * 1024;
+export const TOOLBOX_IMAGE_TYPES = Object.freeze(["image/jpeg", "image/png", "image/webp"]);
 /**
  * 轻笺知识工坊前后端共享协议。
  *
@@ -284,6 +287,15 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     },
     // 历史深链兼容 ID；公开入口已合并到 pdf_organizer 的 PDF 工作台。
     availability: { enabled: false },
+  }),
+  tool({
+    id: "image_workbench",
+    phase: "launch",
+    executionMode: "browser",
+    billingMedium: "free",
+    input: { kind: "local_files", minItems: 1, maxItems: TOOLBOX_IMAGE_MAX_FILES, accept: TOOLBOX_IMAGE_TYPES, maxBytes: TOOLBOX_IMAGE_MAX_BYTES },
+    output: { artifactType: null, contentType: "application/octet-stream", canSaveToNote: false },
+    availability: { enabled: true },
   }),
   tool({
     id: "image_watermark_remover",

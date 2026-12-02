@@ -75,6 +75,10 @@
           <template #trailing>
             <strong class="rank-score" :class="{ 'award-points': showAwards && !('unavailable' in row) }">
               {{ rowPoints(row) }}<small v-if="showAwards && !('unavailable' in row)">{{ t('growth.leaderboard.rewardPointUnit') }}</small>
+              <span v-if="showAwards && !('unavailable' in row) && row.rewardStorageMb" class="award-storage" role="img"
+                :aria-label="t('growth.leaderboard.storageAward', { n: number(row.rewardStorageMb) })">
+                {{ t('growth.leaderboard.storageAmount', { n: number(row.rewardStorageMb) }) }}
+              </span>
             </strong>
           </template>
         </MobileListRow>
@@ -106,6 +110,10 @@
           </span>
           <strong v-else-if="column.key === 'score'" class="rank-score" :class="{ 'award-points': showAwards && !record.unavailable }">
             {{ rowPoints(record) }}<small v-if="showAwards && !record.unavailable">{{ t('growth.leaderboard.rewardPointUnit') }}</small>
+            <span v-if="showAwards && !record.unavailable && record.rewardStorageMb" class="award-storage" role="img"
+              :aria-label="t('growth.leaderboard.storageAward', { n: number(record.rewardStorageMb) })">
+              {{ t('growth.leaderboard.storageAmount', { n: number(record.rewardStorageMb) }) }}
+            </span>
           </strong>
           <span v-else :class="record.unavailable ? 'muted' : qualificationClass(record)">
             {{ record.unavailable ? '—' : qualificationLabel(record) }}
@@ -379,6 +387,7 @@
   .rank-score { font-size: var(--ui-font-16, 16px); font-weight: 700; }
   .award-points {
     color: var(--workspace-purple-text);
+    text-align: end;
     white-space: nowrap;
 
     small {
@@ -387,6 +396,10 @@
       font-weight: 500;
       color: var(--desc-color);
     }
+  }
+  .award-storage {
+    display: block;
+    font-size: var(--ui-font-12, 12px);
   }
   .muted { color: var(--desc-color); }
   .qualified { color: var(--chip-success-fg); font-weight: 650; }

@@ -235,13 +235,7 @@ export async function ownDetail({ user, id, db = pool, env = process.env }) {
   };
 }
 // Bounded, owner-only preflight for explicit selections. No private bodies are read or returned.
-export async function resolveOwn({ user, input, db = pool, env = process.env }) {
-  await access(db, user);
-  await ready(db, env, 'safety');
-  fields(input, ['ids']);
-  if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > PUBLIC_RESOURCE_LIMITS.batch)
-    fail('INVALID_INPUT');
-  const ids = [...new Set(input.ids.map(uuid))];
+async function readOwnStates(db, env, owner, condition, params) {
   const f = flags(env),
     aiActive = f.enabled && f.submissionsEnabled && f.aiEnabled;
   const [rows] = await db.query(
@@ -252,10 +246,10 @@ export async function resolveOwn({ user, input, db = pool, env = process.env }) 
     LEFT JOIN public_resource_revisions a ON a.id=p.published_revision_id
     LEFT JOIN public_resource_revisions n ON n.id=p.pending_revision_id
     LEFT JOIN public_resource_review_jobs j ON j.revision_id=p.pending_revision_id
-    WHERE p.owner_id=? AND p.public_id IN (${ids.map(() => '?').join(',')})`,
-    [user.id, ...ids],
+    WHERE p.owner_id=? AND ${condition}`,
+    [owner, ...params],
   );
-  const items = rows.map((p) => ({
+  return rows.map((p) => ({
     publicId: p.public_id,
     kind: p.kind,
     sourceId: p.source_id,
@@ -272,7 +266,24 @@ export async function resolveOwn({ user, input, db = pool, env = process.env }) 
     publishedRevision: Number(p.published_revision) || null,
     latestRevision: Number(p.latest_revision) || null,
   }));
+}
+export async function resolveOwn({ user, input, db = pool, env = process.env }) {
+  await access(db, user);
+  await ready(db, env, 'safety');
+  fields(input, ['ids']);
+  if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > PUBLIC_RESOURCE_LIMITS.batch)
+    fail('INVALID_INPUT');
+  const ids = [...new Set(input.ids.map(uuid))];
+  const items = await readOwnStates(db, env, user.id, `p.public_id IN (${ids.map(() => '?').join(',')})`, ids);
   return { items, unavailableIds: ids.filter((id) => !items.some((item) => item.publicId === id)) };
+}
+export async function ownSourceState({ user, input, db = pool, env = process.env }) {
+  await access(db, user);
+  await ready(db, env);
+  fields(input, ['kind', 'sourceId']);
+  sourceInput(input);
+  const [publication] = await readOwnStates(db, env, user.id, 'p.kind=? AND p.source_id=?', [input.kind, input.sourceId]);
+  return { publication: publication || null };
 }
 export async function withdraw({ user, id, input, db = pool, env = process.env, batchId = null }) {
   fields(input, ['requestId', 'expectedVersion']);

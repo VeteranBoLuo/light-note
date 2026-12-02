@@ -102,11 +102,11 @@
         </BCard>
 
         <template v-if="sectionVisible('agent')">
-          <KeepAlive v-if="!settingsEnv.isGuest">
+          <KeepAlive :key="settingsEnv.isGuest ? 'guest' : user.id">
             <SettingsAgentIntegration
               v-if="!browserCaptureOpen"
-              :key="user.id"
-              :is-root="user.role === 'root'"
+              :is-guest="settingsEnv.isGuest"
+              :is-root="!settingsEnv.isGuest && user.role === 'root'"
             />
           </KeepAlive>
           <SettingsBrowserCapture v-if="browserCaptureOpen" />
@@ -284,17 +284,16 @@
    *
    * 桌面无 section 时默认外观；移动无 section 时仍显示紧凑目录。
    */
-  const settingsEnv = computed<SettingsEnv>(() => ({ isGuest: isGuestUser(), browserCapture: !bookmark.isMobile }));
+  const settingsEnv = computed<SettingsEnv>(() => ({ isGuest: isGuestUser() }));
   const parsedSection = computed(() => parseSettingsSection(route.query.section, settingsEnv.value));
   const desktopSection = computed<SettingsIndexSectionId>(
     () => parsedSection.value || visibleSettingsSections(settingsEnv.value)[0]?.id || 'appearance',
   );
   const browserCaptureOpen = computed(() =>
     desktopSection.value === 'agent' &&
-    settingsEnv.value.browserCapture &&
-    (settingsEnv.value.isGuest || route.query.panel === 'browser'),
+    !bookmark.isMobile && route.query.panel === 'browser',
   );
-  const showConnectionSwitch = computed(() => desktopSection.value === 'agent' && !settingsEnv.value.isGuest);
+  const showConnectionSwitch = computed(() => desktopSection.value === 'agent');
   const connectionPages = computed(() => [
     { key: 'agent', label: t('agentIntegration.title') },
     { key: 'browser', label: t('settings.browserCaptureTitle') },
@@ -321,7 +320,7 @@
     visibleSettingsSections(settingsEnv.value).map((meta) => ({
       ...meta,
       icon: sectionIcon(meta.iconKey),
-      title: t(meta.id === 'agent' && settingsEnv.value.isGuest ? 'settings.browserCaptureTitle' : meta.titleKey),
+      title: t(meta.titleKey),
     })),
   );
 
@@ -350,8 +349,7 @@
 
   function openDesktopSection(id: SettingsIndexSectionId) {
     if (desktopSection.value === id && route.query.section === id && !route.query.focus) return;
-    const panel = id === 'agent' && settingsEnv.value.isGuest ? 'browser' : undefined;
-    const query: LocationQueryRaw = { ...route.query, section: id, panel, focus: undefined };
+    const query: LocationQueryRaw = { ...route.query, section: id, panel: undefined, focus: undefined };
     void router.replace({ path: '/settings', query });
   }
 

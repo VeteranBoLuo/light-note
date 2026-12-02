@@ -173,6 +173,8 @@ function publicRow(row, profile, participantId, rules, previousWeekRank = null) 
   const avatar = communityId && profile.avatarVersion
     ? `/api/growth/leaderboard/avatar/${encodeURIComponent(communityId)}?v=${profile.avatarVersion}`
     : null;
+  const rewardSlot = Number(row.rewardSlot) || null;
+  const rewardStorageMb = rewardSlot && rules.storagePrizes?.[rewardSlot - 1];
   return {
     rank: Number(row.rank),
     nickname: leaderboardNickname(profile.nickname),
@@ -184,8 +186,9 @@ function publicRow(row, profile, participantId, rules, previousWeekRank = null) 
     isMe: row.userId === participantId,
     champion: previousWeekRank === 1,
     previousWeekRank,
-    rewardSlot: Number(row.rewardSlot) || null,
+    rewardSlot,
     rewardPoints: Number(row.rewardPoints) || 0,
+    ...(rewardStorageMb ? { rewardStorageMb } : {}),
     rewardState: row.rewardState || 'none',
   };
 }
@@ -250,9 +253,10 @@ async function readPrevious(range, common, participantId, db) {
 }
 
 export async function readLeaderboard(participantId, board, previous, { db = pool, config, now = new Date() }) {
+  const range = leaderboardRange(board, now, previous);
   const last = leaderboardRange(board === 'month' ? 'month' : 'week', now, true);
   const [months] = board === 'month' ? await db.query(
-    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS periodKey
+    `SELECT DATE_FORMAT(period_key, '%Y-%m-%d') AS periodKey, storage_reward_version AS storageRewardVersion
        FROM leaderboard_periods WHERE board = 'month' AND mode = 'reward' AND period_key >= ?
        ORDER BY period_key LIMIT 3`,
     [last.start],
@@ -260,12 +264,16 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
   const previousAvailable = board === 'month'
     ? months.some(({ periodKey }) => periodKey === last.start)
     : last.start >= config.openWeek;
-  const rules = { limit: LEADERBOARD_LIMIT, ...leaderboardRewardRules(board) };
+  const ownMonth = months.find(({ periodKey }) => periodKey === range?.start);
+  const nextMonth = board === 'month' && !previous
+    ? months.find(({ periodKey }) => periodKey > range.start)
+    : undefined;
+  const storageRewardVersion = (ownMonth ?? nextMonth)?.storageRewardVersion ?? 0;
+  const rules = { limit: LEADERBOARD_LIMIT, ...leaderboardRewardRules(board, storageRewardVersion) };
   const common = {
     board, previousAvailable, canParticipate: Boolean(participantId),
     rules,
   };
-  const range = leaderboardRange(board, now, previous);
   if (previous && range) return readPrevious(range, common, participantId, db);
 
   const { scores, days } = await readLeaderboardScores(board, range, db);
@@ -291,8 +299,8 @@ export async function readLeaderboard(participantId, board, previous, { db = poo
       for (const { userId, position } of previousTopThree) previousWeekRanks.set(userId, Number(position));
     }
   } else if (board === 'month') {
-    if (months.some(({ periodKey }) => periodKey === range.start)) mode = 'reward';
-    else opensOn = months.find(({ periodKey }) => periodKey > range.start)?.periodKey ?? null;
+    if (ownMonth) mode = 'reward';
+    else opensOn = nextMonth?.periodKey ?? null;
   }
   if (mode) {
     const { qualifiedCount, awards } = leaderboardAwards(ranked, mode, board);

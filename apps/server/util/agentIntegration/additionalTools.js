@@ -7,10 +7,9 @@ import { appendNote, newNote } from './resources.js';
 import { define } from './toolDefinition.js';
 
 const id = z.string().trim().min(1).max(128).describe('从轻笺查询结果取得的资料 ID。');
-const cloudId = z
-  .string()
-  .regex(/^[1-9]\d{0,14}$/u)
-  .describe('云空间文件或文件夹 ID。');
+const cloudId = z.string().regex(/^[1-9]\d{0,14}$/u);
+const cloudFileId = cloudId.describe('云空间文件 ID，从 search_files 或 list_cloud_files 获取。');
+const cloudFolderId = cloudId.describe('云空间文件夹 ID，从 list_cloud_folders 获取。');
 const text = z.string();
 const count = z.number().int().min(0);
 const timestamp = z.iso.datetime({ offset: true });
@@ -28,6 +27,7 @@ const materialType = z.enum(['note', 'file', 'bookmark']);
 const resourceType = z.enum(['note', 'file', 'bookmark', 'todo']);
 const materialId = z.object({ type: materialType, id });
 const sampleId = '00000000-0000-4000-8000-000000000010';
+const sampleArtifactId = '00000000-0000-4000-8000-000000000011';
 const fakeHash = '0'.repeat(64);
 const sampleURL = 'https://example.invalid/lightnote';
 const sampleTime = '2030-01-02T12:00:00.000Z';
@@ -136,11 +136,14 @@ export const additionalAgentTools = [
     'cloud',
     'list_cloud_files',
     '按目录、类型或大小查看文件',
-    '查询本人正常区文件。可选择文件夹及子目录，按 MIME 类型筛选，或按文件大小降序排列。',
+    '按目录或 MIME 类型筛选本人云空间文件，可包含子目录或按大小降序。关键词只匹配文件名。',
     '列出我云空间里最大的十个 PDF 文件。',
     {
-      folderId: cloudId.nullable().optional(),
-      descendants: z.boolean().optional(),
+      folderId: cloudFolderId
+        .nullable()
+        .optional()
+        .describe('文件夹 ID，从 list_cloud_folders 获取。省略则列出全部文件，传 null 只列出未分类文件。'),
+      descendants: z.boolean().optional().describe('指定 folderId 时，传 true 将子目录纳入查询。'),
       keyword,
       mime: text
         .regex(/^[a-z0-9.+-]+\/[a-z0-9.+-]*$/iu)
@@ -150,7 +153,13 @@ export const additionalAgentTools = [
       limit,
       offset,
     },
-    offsetPage(ref.extend({ name: text, mimeType: text, folderId: cloudId.nullable(), sizeBytes: count })),
+    offsetPage(ref.extend({
+      id: id.describe('云空间文件 ID。'),
+      name: text,
+      mimeType: text,
+      folderId: cloudFolderId.nullable(),
+      sizeBytes: count,
+    })),
     { order: 'size', mime: 'application/pdf', limit: 10 },
     emptyOffset,
     adapter.browseCloudFiles,
@@ -162,9 +171,9 @@ export const additionalAgentTools = [
     '读取云空间文本文件',
     '分段读取支持编辑的 UTF-8 文本文件并返回对象版本。用 nextOffset 继续读取。',
     '读一下云空间的 README.md。',
-    { id: cloudId, ...textSlice },
+    { id: cloudFileId, ...textSlice },
     z.object({
-      id: cloudId,
+      id: cloudFileId,
       version: hash,
       fileName: text,
       fileType: text,
@@ -182,7 +191,7 @@ export const additionalAgentTools = [
     '按版本修改云空间文本文件',
     '用已读取的对象版本替换文本文件的完整正文。保留编码标记和换行约定。文件被修改时返回冲突。',
     '把云空间的 README.md 更新为我给出的全文。',
-    { id: cloudId, version: hash, requestId, content: text.max(CLOUD_TEXT_EDIT_MAX_BYTES) },
+    { id: cloudFileId, version: hash, requestId, content: text.max(CLOUD_TEXT_EDIT_MAX_BYTES) },
     ref,
     { id: '24', version: fakeHash, requestId: sampleRequest, content: '# 新内容' },
     { id: '24', url: sampleURL },
@@ -193,7 +202,7 @@ export const additionalAgentTools = [
     'search',
     'search_resources',
     '跨资源搜索',
-    '一次查找本人笔记、文件、书签和待办，可按类型、标签和最近日期筛选。按资料类型依次返回结果。',
+    '跨类型查找本人笔记、文件、书签和待办，可按标签和日期筛选。按类型依次返回摘要和资料 ID。需要原文摘录时用 search_knowledge。',
     '找一下我上周收集的、带「项目」标签的轻笺资料。',
     {
       keyword,
@@ -212,7 +221,7 @@ export const additionalAgentTools = [
     'search',
     'search_knowledge',
     '搜索资料正文',
-    '检索本人已索引的笔记、书签正文、文件及待办，返回可核对的原文摘录与位置。',
+    '查哪些个人资料提到某个内容，返回原文摘录和位置。检索笔记、书签正文、文件及待办中已索引的内容。',
     '在我的轻笺资料里找一下哪份文件提到了交付期限。',
     {
       query: text.trim().min(1).max(500),
@@ -247,14 +256,20 @@ export const additionalAgentTools = [
     'todo',
     'list_todos',
     '按计划和清单查看待办',
-    '分页查询待办，可按日期、清单、标签、完成状态、优先级、到期情况筛选，返回下次提醒和检查项进度。',
-    '看一下我今天的未完成待办和提醒。',
+    '分页查看待办，默认只查未完成。用计划日期查当天安排，用截止时间筛选到期任务。返回下次提醒和检查项进度。',
+    '看一下今天到期但还没完成的待办。',
     {
       keyword,
-      status: z.enum(['all', 'pending', 'completed']).optional(),
-      due: z.enum(['today', 'overdue']).optional(),
-      planDate: z.iso.date().optional(),
-      scope: z.enum(['today', 'week', 'overdue', 'scheduled']).optional(),
+      status: z.enum(['all', 'pending', 'completed']).optional().describe('默认 pending（未完成）。用 all 包含已完成待办。'),
+      due: z
+        .enum(['today', 'overdue'])
+        .optional()
+        .describe('按到期情况筛选。today 表示今天尚未逾期，overdue 表示已逾期。无截止时间的重复待办按实例日期判断。'),
+      planDate: z.iso.date().optional().describe('按计划日期筛选。依次取开始日期、截止日期或重复实例日期。'),
+      scope: z
+        .enum(['today', 'week', 'overdue', 'scheduled'])
+        .optional()
+        .describe('today 和 week 按截止日期匹配今天和本周，包含这段时间内已逾期的待办。overdue 指截止时间已过，scheduled 指有计划时间或实例日期。'),
       listId: id.nullable().optional(),
       tagId: id.optional(),
       priority: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
@@ -273,7 +288,7 @@ export const additionalAgentTools = [
         checklistProgress: z.object({ completed: count, total: count }),
       }),
     ).extend({ total: count }),
-    { due: 'today', status: 'pending' },
+    { scope: 'today', status: 'pending' },
     { ...emptyCursor, total: 0 },
     adapter.browseTodoItems,
   ),
@@ -355,9 +370,13 @@ export const additionalAgentTools = [
     'todo',
     'set_todo_reminder_pause',
     '暂停或恢复待办提醒',
-    '对指定待办暂停提醒一周或恢复；若它属于重复计划，暂停范围沿用轻笺的系列规则。',
-    '暂停这条待办的提醒一周。',
-    { id, action: z.enum(['pause_week', 'resume']), requestId },
+    '暂停提醒一周或提前恢复。传入重复待办的一次实例时，会暂停或恢复整个系列的提醒。计划状态保持原样。',
+    '未来一周先关闭这个重复待办系列的提醒，计划照常进行。',
+    {
+      id: id.describe('待办 ID。重复待办传实例 ID，操作作用于整个系列的提醒。'),
+      action: z.enum(['pause_week', 'resume']),
+      requestId,
+    },
     z.object({ todoId: id, reminderPausedUntil: timestamp.nullable() }),
     { id: sampleId, action: 'pause_week', requestId: sampleRequest },
     { todoId: sampleId, reminderPausedUntil: sampleTime },
@@ -368,9 +387,13 @@ export const additionalAgentTools = [
     'todo',
     'set_todo_series_pause',
     '暂停或恢复重复待办计划',
-    '只修改指定系列的状态及提醒。必须由用户明确指定整条重复计划。',
+    '暂停或恢复整条重复计划及其提醒。用户须明确指定整条计划，系列 ID 可从 get_todo 获取。',
     '暂停我的每周例行复盘计划。',
-    { seriesId: id, action: z.enum(['pause', 'resume']), requestId },
+    {
+      seriesId: id.describe('重复计划的系列 ID，取自 get_todo 返回的 seriesId。'),
+      action: z.enum(['pause', 'resume']),
+      requestId,
+    },
     z.object({ seriesId: id, status: z.enum(['paused', 'active']), affectedJobs: count }),
     { seriesId: sampleId, action: 'pause', requestId: sampleRequest },
     { seriesId: sampleId, status: 'paused', affectedJobs: 1 },
@@ -844,12 +867,18 @@ export const additionalAgentTools = [
     'workshop',
     'get_workshop_task',
     '查询指定工坊任务',
-    '读取本人一条工坊任务的状态、进度阶段和成果 ID。',
+    '按任务 ID 查看本人一条工坊任务的状态和进度。有可用成果时返回 artifactId，用于读取或保存成果。',
     '帮我查看扫描件转文字的任务状态。',
-    { id },
-    z.object({ id, toolId: text, status: text, stage: text.nullable(), artifactId: id.nullable() }),
+    { id: id.describe('工坊任务 ID，从发起任务或 list_workshop_tasks 的结果获取。') },
+    z.object({
+      id,
+      toolId: text,
+      status: text,
+      stage: text.nullable(),
+      artifactId: id.nullable().describe('成果 ID，用于读取或保存成果。成果不可用时为 null。'),
+    }),
     { id: sampleId },
-    { id: sampleId, toolId: 'ocr', status: 'done', stage: 'complete', artifactId: sampleId },
+    { id: sampleId, toolId: 'ocr_to_text', status: 'succeeded', stage: 'completed', artifactId: sampleArtifactId },
     adapter.toolboxJob,
     resourceMissing,
   ),
@@ -857,13 +886,13 @@ export const additionalAgentTools = [
     'workshop',
     'read_workshop_artifact',
     '读取工坊成果文字',
-    '分段读取尚可查看的本人文字成果。',
+    '按成果 ID 分段读取本人可查看的文字成果。用 nextOffset 继续读取。',
     '读一下刚生成的工坊成果。',
-    { id, ...textSlice },
+    { id: id.describe('成果 ID，取自 get_workshop_task 返回的 artifactId。'), ...textSlice },
     z.object({ id, title: text, type: text, contentType: text, content: text, nextOffset: count.nullable() }),
-    { id: sampleId },
+    { id: sampleArtifactId },
     {
-      id: sampleId,
+      id: sampleArtifactId,
       title: '扫描件转文字',
       type: 'text',
       contentType: 'text/plain',

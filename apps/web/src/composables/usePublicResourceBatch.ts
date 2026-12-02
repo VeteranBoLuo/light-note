@@ -3,6 +3,7 @@ import { PUBLIC_RESOURCE_LIMITS, type PublicResourceKind } from '@lightnote/shar
 import { publicOperation, sendPublicResourceBatch, type PublicOperation } from '@/api/publicResources';
 import { usePublicResourceScope } from '@/store/publicResourceScope';
 import { logPublicResourceOperation, publicResourceWriteLabel } from '@/utils/publicResourceOperationLog';
+import { requestUuid } from '@/utils/requestUuid';
 
 export interface PublicBatchEntry {
   key: string;
@@ -108,7 +109,7 @@ export function usePublicResourceBatch() {
       throw new Error('PUBLIC_RESOURCE_INVALID_BATCH');
     reset();
     for (const entry of entries) {
-      const requestId = crypto.randomUUID();
+      const requestId = requestUuid();
       const body = structuredClone(entry.body);
       inputs.set(entry.key, { ...entry, body, requestId });
       operations.set(entry.key, publicOperation(entry.path, body, requestId));

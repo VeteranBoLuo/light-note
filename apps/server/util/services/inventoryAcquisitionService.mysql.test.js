@@ -73,6 +73,17 @@ describe.skipIf(!socketPath)('背包各渠道获得记录与发放原子性 · �
       [id, owner, delta, reason, meta ? JSON.stringify(meta) : null, ref, '2026-10-23 10:14:00'],
     );
   }
+
+  it('背包按同一月榜来源展示积分和永久扩容，周榜积分仍显示周榜来源', async () => {
+    await point(1, 88, 'leaderboard_reward', null, 'owner', '2026-12-28');
+    await point(2, 150, 'leaderboard_reward', null, 'owner', 'month:2027-01');
+    await point(3, 0, 'storage:leaderboard_month', acquisitionMeta('storage', 128, 'leaderboard_month'), 'owner', 'month:2027-01');
+
+    const { rows } = await getInventoryAcquisitions('owner', { limit: 10 });
+    expect(rows.map(({ source, results: [{ kind, amount }] }) => [source, kind, amount])).toEqual([
+      ['leaderboard_month', 'storage', 128], ['leaderboard_month', 'points', 150], ['leaderboard_reward', 'points', 88],
+    ]);
+  });
   async function wallet(source, owner = 'owner', type = 'credit', { ref = 'private-ref', amount = 100000 } = {}) {
     await state.db.query(
       `INSERT INTO ai_bonus_ledger

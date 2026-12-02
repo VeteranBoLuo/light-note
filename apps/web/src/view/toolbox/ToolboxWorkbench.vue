@@ -7,6 +7,7 @@
       'has-source-guide': hasSourceGuide,
       'is-local-workspace': Boolean(localToolComponent),
       'is-utility-workspace': isUtilityWorkbench,
+      'is-image-workbench': toolId === 'image_workbench',
       'is-image-repair-workspace': isImageRepair,
       'is-project-detail': routeToolId.endsWith('_workspace') && Boolean(route.query.workspace),
       'is-project-list': routeToolId.endsWith('_workspace') && !route.query.workspace,
@@ -16,8 +17,9 @@
     <div class="toolbox-workbench__inner">
       <ToolboxPageHeader
         v-if="!tool || !tool.id.endsWith('_workspace')"
-        :tool-id="routeToolId"
-        :compact="isImageRepair"
+        :tool-id="toolId"
+        :compact="Boolean(localToolComponent)"
+        :back-label="localToolComponent && !isImageRepair ? t('toolbox.title') : undefined"
         :native-mobile-back="!isImageRepair"
         @back="returnToToolboxParent"
       >
@@ -2244,6 +2246,37 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+  .toolbox-workbench.is-image-workbench .toolbox-workbench__inner {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+    padding-bottom: 0;
+  }
+  .toolbox-workbench.is-image-workbench .toolbox-workbench__inner > :not(.toolbox-workbench__surface) {
+    flex: none;
+  }
+  .toolbox-workbench.is-image-workbench .toolbox-workbench__surface {
+    display: flex;
+    flex: 1;
+    min-block-size: 0;
+  }
+  @media (max-width: 767px) {
+    .toolbox-workbench.is-image-workbench {
+      padding-block: var(--ui-space-10, 10px) 0;
+    }
+    .toolbox-workbench.is-image-workbench .toolbox-workbench__surface {
+      margin-top: var(--ui-space-8, 8px);
+    }
+    html.light-note-mobile-rendering .toolbox-workbench.is-image-workbench :deep(.toolbox-page-header) {
+      min-block-size: 0;
+      justify-content: flex-end;
+      padding-block: 0;
+    }
+    html.light-note-mobile-rendering .toolbox-workbench.is-image-workbench :deep(.toolbox-page-header__identity) {
+      display: none;
+    }
   }
   @media (min-width: 768px) {
     .toolbox-workbench.is-image-repair-workspace .toolbox-workbench__inner {

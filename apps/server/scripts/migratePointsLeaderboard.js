@@ -3,9 +3,18 @@ import pool from '../db/index.js';
 import { localSqlStatements } from '../util/localSqlStatements.js';
 
 try {
-  for (const filename of ['20261116_points_leaderboard.sql', '20261116_points_leaderboard_freeze_lock.sql']) {
-    const sql = await readFile(new URL('../migrations/' + filename, import.meta.url), 'utf8');
-    for (const statement of localSqlStatements(sql)) await pool.query(statement);
+  const conn = await pool.getConnection();
+  try {
+    for (const filename of [
+      '20261116_points_leaderboard.sql',
+      '20261116_points_leaderboard_freeze_lock.sql',
+      '20261202_leaderboard_monthly_storage_reward.sql',
+    ]) {
+      const sql = await readFile(new URL('../migrations/' + filename, import.meta.url), 'utf8');
+      for (const statement of localSqlStatements(sql)) await conn.query(statement);
+    }
+  } finally {
+    conn.release();
   }
   console.log('Points leaderboard schema installed.');
 } catch (error) {

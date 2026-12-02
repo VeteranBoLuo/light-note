@@ -382,7 +382,11 @@
     if (showAwards.value) {
       if (!mine) return t(monthly ? 'growth.leaderboard.noPreviousMonth' : 'growth.leaderboard.noPrevious');
       if (summary.mode === 'observation') return '';
-      if (mine.rewardState === 'paid') return t('growth.leaderboard.awards.minePaid', { n: number(mine.rewardPoints) });
+      if (mine.rewardState === 'paid') {
+        return mine.rewardStorageMb
+          ? t('growth.leaderboard.awards.minePaidWithStorage', { n: number(mine.rewardPoints), storage: number(mine.rewardStorageMb) })
+          : t('growth.leaderboard.awards.minePaid', { n: number(mine.rewardPoints) });
+      }
       if (mine.rewardState === 'pending') return t('growth.leaderboard.pending');
       if (mine.rewardState === 'skipped') return t('growth.leaderboard.skipped');
       return t('growth.leaderboard.awards.notWon');
@@ -398,6 +402,11 @@
       return t('growth.leaderboard.shortfall', { missing: new Intl.ListFormat(locale.value).format(missing) });
     }
     if (mine.rewardPoints) {
+      if (mine.rewardStorageMb) {
+        return t('growth.leaderboard.monthProjectedWithStorage', {
+          n: number(mine.rewardPoints), slot: mine.rewardSlot, storage: number(mine.rewardStorageMb),
+        });
+      }
       return t(monthly ? 'growth.leaderboard.monthProjected' : 'growth.leaderboard.ownProjected', {
         n: number(mine.rewardPoints), slot: mine.rewardSlot,
       });

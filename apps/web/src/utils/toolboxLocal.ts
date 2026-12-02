@@ -11,6 +11,13 @@ export function formatToolboxBytes(bytes: number) {
   return `${(value / (1024 * 1024)).toFixed(value < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 }
 
+export function formatComparedToolboxBytes(bytes: number, otherBytes?: number) {
+  const label = formatToolboxBytes(bytes);
+  return otherBytes !== undefined && bytes !== otherBytes && label === formatToolboxBytes(otherBytes)
+    ? `${bytes} B`
+    : label;
+}
+
 export function safeDownloadBaseName(fileName: string, fallback = 'lightnote-output') {
   const stripped = String(fileName || '')
     .replace(/\.[^.]+$/u, '')

@@ -14,11 +14,14 @@ export async function protectManagedNoteImage(url) {
   return locator ? isManagedImage('local', locator) : false;
 }
 export async function deferCloudImageDeletion(db, files) {
+  const unmanagedFiles = [];
   for (const file of files) {
     // Register before the business record disappears, preserving durable storage identity.
     const asset = await registerCloudImage(db, file);
     if (asset) await removeImageReferences(db, 'cloud_file', [file.id]);
+    else unmanagedFiles.push(file);
   }
+  return unmanagedFiles;
 }
 export async function deleteUnmanagedObject(objectKey) {
   const userId = cloudObjectOwner(objectKey);

@@ -1,4 +1,18 @@
 export const publicResourcesZh = {
+  single: {
+    publish: '公开此资源',
+    confirm: '确认公开这 1 项资源？',
+    visibility: '审核通过后，其他登录用户开启「包含全站公开资源」，即可在全站搜索中找到它。',
+    bookmarkPrivacy: '书签仅公开标题、网址和说明。私人标签、目录和网页存档仍为私有。',
+    notePrivacy: '笔记仅公开标题和纯文字正文。私人标签和目录仍为私有。',
+    authorAndCopies: '公开详情会显示你的昵称，其他用户可以保存副本。',
+    readDescription: '查看完整书签说明',
+    readNote: '查看完整正文',
+    refresh: '重查公开状态',
+    check: '核对提交结果',
+    retry: '重试提交审核',
+    uncertain: '「{title}」的提交结果待确认，请在该资源详情核对。',
+  },
   flow: {
     reviewChanged: '提交内容已更新，请点开重看或重新勾选。',
     preparing: '正在准备所选内容',
@@ -298,6 +312,20 @@ export const publicResourcesZh = {
   originLabel: '来源：{author} · 站内公开',
 };
 export const publicResourcesEn = {
+  single: {
+    publish: 'Publish this resource',
+    confirm: 'Publish this resource?',
+    visibility: 'After approval, other signed-in users can find it in site-wide search by enabling “Include public resources”.',
+    bookmarkPrivacy: 'The bookmark title, URL, and description will be public. Private tags, folders, and the archived page stay private.',
+    notePrivacy: 'The note title and plain-text body will be public. Private tags and folders stay private.',
+    authorAndCopies: 'The public resource will show your display name, and other users can save a copy.',
+    readDescription: 'Read the full bookmark description',
+    readNote: 'Read the full note',
+    refresh: 'Refresh status',
+    check: 'Check submission',
+    retry: 'Retry submission',
+    uncertain: 'The submission for “{title}” is unconfirmed. Check its outcome in the resource details.',
+  },
   flow: {
     reviewChanged: 'The submission changed. Read it again or reselect it.',
     preparing: 'Preparing selected content',

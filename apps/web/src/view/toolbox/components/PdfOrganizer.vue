@@ -1,31 +1,14 @@
 <template>
   <section class="local-tool" :aria-label="t('toolbox.tool.pdf_organizer.name')">
-    <div
+    <LocalFileDrop
       v-if="!sources.length && !preparing"
-      class="local-tool__drop-zone"
-      :class="{ 'is-dragging': dragging }"
-      @dragenter.prevent="onDragEnter"
-      @dragover.prevent
-      @dragleave.prevent="onDragLeave"
-      @drop.prevent="onDrop"
-    >
-      <span class="local-tool__drop-icon"><SvgIcon :src="icon.toolbox.pdf" size="34" /></span>
-      <h2 id="pdf-organizer-title">{{ t('toolbox.tool.pdf_organizer.name') }}</h2>
-      <p>{{ t('toolbox.local.dropHintPdf') }}</p>
-      <BUpload
-        raw-file
-        multiple
-        accept="application/pdf,.pdf"
-        :max-total-size="null"
-        :aria-label="t('toolbox.local.choosePdf')"
-        @change="handleFiles"
-      >
-        <BButton type="primary">
-          <SvgIcon :src="icon.toolbox.upload" size="16" />
-          {{ t('toolbox.local.choosePdf') }}
-        </BButton>
-      </BUpload>
-    </div>
+      :glyph="icon.toolbox.pdf"
+      :title="t('toolbox.local.pdfWorkbench.organize')"
+      :hint="t('toolbox.local.dropHintPdf')"
+      accept="application/pdf,.pdf"
+      :button="t('toolbox.local.choosePdf')"
+      @files="handleFiles"
+    />
 
     <div v-else-if="preparing" class="local-tool__loading">
       <BLoading inline loading :title="t('toolbox.local.preparing')" />
@@ -38,6 +21,11 @@
           <span>{{ t('toolbox.local.files', { count: sources.length }) }}</span>
         </div>
         <div class="local-tool__toolbar-actions">
+          <BButton :disabled="Boolean(exporting)" :aria-expanded="showRange" aria-controls="pdf-range-controls" @click="showRange = !showRange">
+            {{ t('toolbox.local.pageRange') }}
+          </BButton>
+          <BButton :disabled="Boolean(exporting) || !history.length" @click="undo">{{ t('toolbox.local.undoEdit') }}</BButton>
+          <BButton :disabled="Boolean(exporting)" @click="clearWorkspace">{{ t('common.clear') }}</BButton>
           <BButton :disabled="Boolean(exporting)" @click="toggleSelectAll">
             {{ allSelected ? t('toolbox.local.clearSelection') : t('toolbox.local.selectAll') }}
           </BButton>
@@ -57,7 +45,7 @@
         </div>
       </header>
 
-      <div class="pdf-range-controls">
+      <div v-if="showRange" id="pdf-range-controls" class="pdf-range-controls">
         <label for="pdf-page-range">{{ t('toolbox.local.pageRange') }}</label>
         <BInput
           id="pdf-page-range"
@@ -71,39 +59,9 @@
         <BButton :disabled="Boolean(exporting) || !pageRange.trim() || !pages.length" @click="selectRange">{{
           t('toolbox.local.selectRange')
         }}</BButton>
-        <BButton :disabled="Boolean(exporting) || !history.length" @click="undo">{{
-          t('toolbox.local.undoEdit')
-        }}</BButton>
-        <BButton :disabled="Boolean(exporting)" @click="clearWorkspace">{{ t('common.clear') }}</BButton>
         <small>{{ t('toolbox.local.currentPageOrder') }}</small>
       </div>
       <p v-if="rangeError" class="pdf-range-error" role="alert">{{ rangeError }}</p>
-      <div class="local-tool__selection-bar" :class="{ 'has-selection': selectedPages.length > 0 }">
-        <span>{{ t('toolbox.local.selectedPages', { count: selectedPages.length }) }}</span>
-        <div>
-          <BButton :disabled="Boolean(exporting) || !selectedPages.length" @click="rotateSelected"
-            ><SvgIcon :src="icon.toolbox.rotate" size="14" />{{ t('toolbox.local.rotateSelected') }}</BButton
-          >
-          <BButton :disabled="Boolean(exporting) || !selectedPages.length" @click="removeSelected"
-            ><SvgIcon :src="icon.toolbox.delete" size="14" />{{ t('toolbox.local.deleteSelected') }}</BButton
-          >
-          <BButton
-            :disabled="Boolean(exporting) || !selectedPages.length"
-            :loading="exporting === 'selected'"
-            @click="exportSelection"
-          >
-            <SvgIcon :src="icon.toolbox.download" size="14" />{{ t('toolbox.local.exportSelected') }}
-          </BButton>
-          <BButton
-            type="primary"
-            :loading="exporting === 'all'"
-            :disabled="Boolean(exporting) || !pages.length"
-            @click="exportAll"
-          >
-            <SvgIcon :src="icon.toolbox.download" size="14" />{{ t('toolbox.local.exportAll') }}
-          </BButton>
-        </div>
-      </div>
 
       <VueDraggable
         v-model="pages"
@@ -194,6 +152,34 @@
           </div>
         </article>
       </VueDraggable>
+      <div class="local-tool__selection-bar" :class="{ 'has-selection': selectedPages.length > 0 }">
+        <span>{{ t('toolbox.local.selectedPages', { count: selectedPages.length }) }}</span>
+        <div>
+          <BButton :disabled="Boolean(exporting) || !selectedPages.length" @click="rotateSelected"
+            ><SvgIcon :src="icon.toolbox.rotate" size="14" />{{ t('toolbox.local.rotateSelected') }}</BButton
+          >
+          <BButton :disabled="Boolean(exporting) || !selectedPages.length" @click="removeSelected"
+            ><SvgIcon :src="icon.toolbox.delete" size="14" />{{ t('toolbox.local.deleteSelected') }}</BButton
+          >
+          <BButton
+            :type="selectedPages.length ? 'primary' : undefined"
+            :disabled="Boolean(exporting) || !selectedPages.length"
+            :loading="exporting === 'selected'"
+            @click="exportSelection"
+          >
+            <SvgIcon :src="icon.toolbox.download" size="14" />{{ t('toolbox.local.exportSelected') }}
+          </BButton>
+          <BButton
+            :type="selectedPages.length ? undefined : 'primary'"
+            :loading="exporting === 'all'"
+            :disabled="Boolean(exporting) || !pages.length"
+            @click="exportAll"
+          >
+            <SvgIcon :src="icon.toolbox.download" size="14" />{{ t('toolbox.local.exportAll') }}
+          </BButton>
+        </div>
+      </div>
+
     </template>
   </section>
 </template>
@@ -211,6 +197,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import LocalFileDrop from './LocalFileDrop.vue';
   import {
     exportPdfPages,
     parsePdfFiles,
@@ -246,12 +233,11 @@
   const pages = ref<PdfOrganizerPage[]>([]);
   const preparing = ref(false);
   const exporting = ref<'all' | 'selected' | null>(null);
-  const dragging = ref(false);
   const sorting = ref(false);
-  let dragDepth = 0;
   let loadVersion = 0;
   const history = ref<PdfOrganizerPage[][]>([]);
   const pageRange = ref('');
+  const showRange = ref(false);
   const rangeError = ref('');
   function remember() {
     history.value = [...history.value.slice(-19), pages.value.map((page) => ({ ...page }))];
@@ -355,21 +341,7 @@
     }
   }
 
-  function onDragEnter() {
-    dragDepth += 1;
-    dragging.value = true;
-  }
 
-  function onDragLeave() {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) dragging.value = false;
-  }
-
-  function onDrop(event: DragEvent) {
-    dragDepth = 0;
-    dragging.value = false;
-    void handleFiles(Array.from(event.dataTransfer?.files || []));
-  }
 
   function toggleSelectAll() {
     const next = !allSelected.value;
@@ -469,51 +441,6 @@
     display: grid;
     gap: var(--ui-space-18, 18px);
   }
-  .local-tool__drop-zone {
-    min-height: var(--ui-layout-200, 200px);
-    padding: var(--ui-space-20, 20px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    border: 1px dashed color-mix(in srgb, var(--primary-color) 38%, var(--surface-border-color));
-    border-radius: 20px;
-    text-align: center;
-    background: color-mix(in srgb, var(--primary-color) 3%, var(--card-background));
-    transition:
-      border-color 0.18s ease,
-      background 0.18s ease,
-      transform 0.18s ease;
-  }
-  .local-tool__drop-zone.is-dragging {
-    transform: translateY(-2px);
-    border-color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background));
-  }
-  .local-tool__drop-icon {
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    margin-bottom: var(--ui-space-10, 10px);
-    display: grid;
-    place-items: center;
-    border: 1px solid color-mix(in srgb, var(--primary-color) 20%, var(--surface-border-color));
-    border-radius: 12px;
-    color: var(--primary-color);
-    background: var(--card-background);
-    box-shadow: 0 12px 30px rgba(38, 35, 82, 0.08);
-  }
-  .local-tool__drop-zone h2 {
-    margin: 0;
-    font-size: var(--ui-font-21, 21px);
-  }
-  .local-tool__drop-zone p {
-    max-width: var(--ui-layout-480, 480px);
-    margin: var(--ui-space-8, 8px) 0 var(--ui-space-14, 14px);
-    color: var(--desc-color);
-    line-height: 1.65;
-  }
-  .local-tool__drop-zone :deep(.b_btn),
   .local-tool__toolbar-actions :deep(.b_btn),
   .local-tool__selection-bar :deep(.b_btn) {
     gap: var(--ui-space-6, 6px);
@@ -564,7 +491,11 @@
   }
   .pdf-page-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-156, 156px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-250, 250px)), 1fr));
+    padding: var(--ui-space-12, 12px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 12px;
+    background: var(--workspace-canvas);
     gap: var(--ui-space-14, 14px);
     align-items: start;
   }
@@ -706,11 +637,6 @@
     .local-tool {
       gap: var(--ui-space-13, 13px);
     }
-    .local-tool__drop-zone {
-      min-height: var(--ui-layout-220, 220px);
-      padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
-      border-radius: 16px;
-    }
     .local-tool__toolbar {
       align-items: flex-start;
       flex-wrap: wrap;
@@ -741,7 +667,6 @@
       gap: var(--ui-space-10, 10px);
     }
   }
-  html.light-note-mobile-rendering .local-tool__drop-zone,
   html.light-note-mobile-rendering .pdf-page-card__meta strong {
     background: var(--card-background);
   }

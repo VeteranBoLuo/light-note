@@ -43,7 +43,7 @@ describe('知识工具箱前端边界', () => {
       'src/view/toolbox/components/PdfOrganizer.vue',
       'src/view/toolbox/components/PdfWorkbench.vue',
       'src/view/toolbox/components/ImageRepairWorkbench.vue',
-      'src/view/toolbox/components/PdfImageConverter.vue',
+      'src/view/toolbox/components/ImageWorkbench.vue',
       'src/view/toolbox/components/ImageToPdf.vue',
       'src/view/toolbox/components/PdfToImages.vue',
       'src/view/toolbox/components/DocumentTextWorkbench.vue',
@@ -62,6 +62,7 @@ describe('知识工具箱前端边界', () => {
 
   it('本地与知识库免费工作台统一通过注册表扩展，全部免费工具均已接入', () => {
     const registry = source('src/view/toolbox/localToolRegistry.ts');
+    expect(registry).toContain('image_workbench: defineAsyncComponent');
     for (const toolId of ['pdf_organizer', 'image_to_pdf', 'pdf_to_images', 'pdf_text_extractor']) {
       expect(registry).toContain(`${toolId}: PdfWorkbench`);
     }
@@ -169,6 +170,7 @@ describe('知识工具箱前端边界', () => {
     ]);
     expect(TOOLBOX_HOME_GROUPS.find((group) => group.id === 'prepare')?.toolIds).toEqual([
       'pdf_organizer',
+      'image_workbench',
       'image_watermark_remover',
       'ocr_to_text',
     ]);

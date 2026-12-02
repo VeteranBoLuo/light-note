@@ -1,7 +1,19 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { downloadToolboxBlob, reserveToolboxFileName, TOOLBOX_LOCAL_DELIVERY_EVENT } from './toolboxLocal';
+import {
+  downloadToolboxBlob,
+  formatComparedToolboxBytes,
+  reserveToolboxFileName,
+  TOOLBOX_LOCAL_DELIVERY_EVENT,
+} from './toolboxLocal';
+
+it('仅在两份文件的非相等体积会取整成同一结果时显示精确字节数', () => {
+  expect(formatComparedToolboxBytes(113_166, 113_487)).toBe('113166 B');
+  expect(formatComparedToolboxBytes(113_487, 113_166)).toBe('113487 B');
+  expect(formatComparedToolboxBytes(113_166, 113_166)).toBe('111 KB');
+  expect(formatComparedToolboxBytes(113_166, 90_000)).toBe('111 KB');
+});
 
 describe('archive filenames', () => {
   it('preserves every entry when original names collide with generated suffixes or differ only in case', () => {

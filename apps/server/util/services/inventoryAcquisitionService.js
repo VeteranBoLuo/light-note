@@ -1,4 +1,5 @@
 import pool from '../../db/index.js';
+import { LEADERBOARD_STORAGE_REWARD_REASON } from '../leaderboardPolicy.js';
 import { PointsEconomyError } from '../pointsEconomyOperations.js';
 
 const KINDS = ['all', 'points', 'ai_pack', 'card', 'storage'];
@@ -19,6 +20,7 @@ const SOURCES = {
   quest: 'task',
   weekly: 'weekly',
   leaderboard_reward: 'leaderboard_reward',
+  [LEADERBOARD_STORAGE_REWARD_REASON]: LEADERBOARD_STORAGE_REWARD_REASON,
   admin: 'admin',
   campaign: 'campaign',
   support_campaign: 'campaign',
@@ -85,7 +87,7 @@ export async function getInventoryAcquisitions(userId, { kind = 'all', limit = 2
       order: 'p.id DESC',
       asset: "'points'",
       amount: 'p.delta',
-      source: 'p.reason',
+      source: `CASE WHEN p.reason = 'leaderboard_reward' AND p.ref LIKE 'month:%' THEN '${LEADERBOARD_STORAGE_REWARD_REASON}' ELSE p.reason END`,
       where: "p.delta > 0 AND p.reason NOT IN ('ach_unlock', 'correction')",
     });
   if (kind === 'all' || kind === 'ai_pack')

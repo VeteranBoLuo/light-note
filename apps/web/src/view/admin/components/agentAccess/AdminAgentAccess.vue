@@ -55,7 +55,7 @@
           />
         </div>
       </div>
-      <p class="agent-access-activity-hint">{{ t('adminAgentAccess.activityHint') }}</p>
+      <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
       <AgentAccessRecords
         :rows="users.items.value"
         :columns="userColumns"
@@ -84,7 +84,7 @@
                 : t('adminAgentAccess.inactiveOnly')
             }}</small>
           </div>
-          <span v-else-if="field === 'lastUsed'" class="agent-access-time">{{ usedTime(row.lastUsedAt) }}</span>
+          <span v-else-if="field === 'lastCall'" class="agent-access-time">{{ lastCallTime(row.lastCallAt) }}</span>
           <BButton v-else type="text" :data-owner-id="row.id" @click="openUser(row)">
             {{ t('adminAgentAccess.viewUser') }}
             <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
@@ -131,9 +131,7 @@
               <span v-else-if="field === 'expires'" class="agent-access-time">
                 {{ row.expiresAt ? time(row.expiresAt) : t('adminAgentAccess.permanent') }}
               </span>
-              <span v-else-if="field === 'lastCall'" class="agent-access-time">
-                {{ row.lastCallAt ? time(row.lastCallAt, true) : t('adminAgentAccess.noCallRecorded') }}
-              </span>
+              <span v-else-if="field === 'lastCall'" class="agent-access-time">{{ lastCallTime(row.lastCallAt) }}</span>
               <BButton v-else type="text" @click="openGrantCalls(row.id)">
                 {{ t('adminAgentAccess.viewCalls') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
               </BButton>
@@ -322,7 +320,7 @@
     title: t('adminAgentAccess.columns.' + key),
     ellipsis: false,
   });
-  const userColumns = computed(() => ['user', 'counts', 'lastUsed', 'action'].map(column));
+  const userColumns = computed(() => ['user', 'counts', 'lastCall', 'action'].map(column));
   const grantColumns = computed(() => ['grant', 'state', 'expires', 'lastCall', 'action'].map(column));
   const callColumns = computed(() => [
     'tool', 'grant', 'result', 'time', 'duration', ...(mobile.value ? ['request'] : []),
@@ -333,7 +331,7 @@
   const shortId = (value: string) => '…' + value.slice(-8);
   const time = (value: string | null, includeSeconds = false) =>
     formatAdminDateTime(value, locale.value, { includeSeconds });
-  const usedTime = (value: string | null) => (value ? time(value) : t('adminAgentAccess.unused'));
+  const lastCallTime = (value: string | null) => (value ? time(value, true) : t('adminAgentAccess.noCallRecorded'));
 
   function callGrantLabel(value: string | null) {
     if (!value) return t('adminAgentAccess.unattributed');

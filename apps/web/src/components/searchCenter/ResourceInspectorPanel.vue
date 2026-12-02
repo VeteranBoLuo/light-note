@@ -1,5 +1,9 @@
 <template>
-  <div v-if="resource" class="resource-inspector-panel">
+  <div
+    v-if="resource"
+    class="resource-inspector-panel"
+    :class="{ 'resource-inspector-panel--drawer': presentation === 'drawer' }"
+  >
     <div
       class="resource-inspector-hero"
       :class="[
@@ -14,6 +18,21 @@
         <div class="resource-inspector-identity__copy">
           <span>{{ t('resourceCenter.currentResource') }}</span>
           <strong>{{ typeLabel }}</strong>
+        </div>
+        <div v-if="publicationAction" class="resource-inspector-publication" aria-live="polite">
+          <span v-if="publicationStatus" class="resource-inspector-publication__status" :class="publicationAction">
+            <SvgIcon :src="publicationIcons[publicationAction]" size="16" aria-hidden="true" />
+            {{ t(publicationLabels[publicationAction]) }}
+          </span>
+          <BButton
+            v-else
+            class="resource-inspector-publication__button"
+            :loading="publicationBusy"
+            @click="emit('publicationAction')"
+          >
+            <SvgIcon v-if="!publicationBusy" :src="publicationIcons[publicationAction]" size="16" aria-hidden="true" />
+            {{ t(publicationLabels[publicationAction]) }}
+          </BButton>
         </div>
       </div>
       <h2>{{ resource.title || '-' }}</h2>
@@ -117,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+  import { computed } from 'vue';
   import TodoSearchMeta from './TodoSearchMeta.vue';
   import { isTaggableResourceType } from '@/utils/globalSearchTypes';
   import { useI18n } from 'vue-i18n';
@@ -125,8 +145,9 @@
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import icon from '@/config/icon.ts';
   import type { DisplaySearchItem } from '@/components/searchCenter/searchUtils.ts';
+  import type { SearchPublicationAction } from '@/composables/useSearchResourcePublication';
 
-  withDefaults(
+  const props = withDefaults(
     defineProps<{
       resource: DisplaySearchItem | null;
       iconSrc: string;
@@ -134,6 +155,8 @@
       preview: string;
       noteTypeLabel: string;
       presentation?: 'sidebar' | 'drawer';
+      publicationAction?: SearchPublicationAction | null;
+      publicationBusy?: boolean;
     }>(),
     { presentation: 'sidebar' },
   );
@@ -145,8 +168,30 @@
     inbox: [resource: DisplaySearchItem];
     manageTags: [resource: DisplaySearchItem];
     delete: [resource: DisplaySearchItem];
+    publicationAction: [];
   }>();
   const { t } = useI18n();
+  const publicationStatus = computed(
+    () => props.publicationAction === 'reviewing' || props.publicationAction === 'published' || props.publicationAction === 'removed',
+  );
+  const publicationLabels: Record<SearchPublicationAction, string> = {
+    publish: 'publicResources.single.publish',
+    reviewing: 'publicResources.reviewing',
+    published: 'publicResources.published',
+    removed: 'publicResources.removed',
+    refresh: 'publicResources.single.refresh',
+    check: 'publicResources.single.check',
+    retry: 'publicResources.single.retry',
+  };
+  const publicationIcons: Record<SearchPublicationAction, string> = {
+    publish: icon.publicResources.publish,
+    reviewing: icon.common.time,
+    published: icon.cloudSpace.preview.globe,
+    removed: icon.message.warning,
+    refresh: icon.cloudSpace.preview.retry,
+    check: icon.common.time,
+    retry: icon.cloudSpace.preview.retry,
+  };
 </script>
 
 <style scoped lang="less">
@@ -196,6 +241,51 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-10, 10px);
+    flex-wrap: wrap;
+  }
+
+  .resource-inspector-publication {
+    margin-inline-start: auto;
+    max-width: 100%;
+  }
+
+  .resource-inspector-publication__button,
+  .resource-inspector-publication__status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-5, 5px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 8px;
+    padding-inline: var(--ui-space-10, 10px);
+    background: var(--card-background);
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 600;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .resource-inspector-publication__button:hover {
+      background: var(--surface-panel-bg);
+    }
+  }
+
+  .resource-inspector-publication__status {
+    min-height: var(--ui-control-32, 32px);
+    white-space: nowrap;
+
+    &.reviewing {
+      color: var(--warning-color);
+    }
+    &.published {
+      color: var(--success-color);
+    }
+    &.removed {
+      color: var(--danger-color);
+    }
+  }
+
+  .resource-inspector-panel--drawer .resource-inspector-publication__button {
+    min-height: var(--ui-control-44, 44px);
   }
 
   .resource-inspector-icon {

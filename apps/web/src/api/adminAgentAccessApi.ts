@@ -17,7 +17,7 @@ export interface AgentAccessUser {
   grantCount: number;
   connected: number;
   pending: number;
-  lastUsedAt: string | null;
+  lastCallAt: string | null;
 }
 
 export interface AgentAccessGrant {

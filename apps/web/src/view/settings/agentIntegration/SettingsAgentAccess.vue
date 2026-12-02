@@ -31,7 +31,11 @@
           </div>
           <p v-if="grantsScope.includes('trash')" class="agent-muted">{{ t('agentIntegration.trashAccess') }}</p>
         </div>
-        <div class="agent-expiry" :class="{ 'agent-expiry--custom': duration === 'custom' }">
+        <div v-if="isGuest" class="agent-between agent-guest-access">
+          <p class="agent-muted">{{ t('agentIntegration.guestAccess') }}</p>
+          <BButton type="primary" class="agent-action" @click="openLogin">{{ t('auth.login') }}</BButton>
+        </div>
+        <div v-else class="agent-expiry" :class="{ 'agent-expiry--custom': duration === 'custom' }">
           <div class="agent-expiry-field">
             <label for="agent-grant-new-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
             <BInput
@@ -72,14 +76,14 @@
             {{ t('agentIntegration.addAuthorization') }}
           </BButton>
         </div>
-        <p class="agent-muted">{{ t('agentIntegration.authorizationHint') }}</p>
-        <p v-if="generateFailed" class="agent-feedback agent-error" role="status">
+        <p v-if="!isGuest" class="agent-muted">{{ t('agentIntegration.authorizationHint') }}</p>
+        <p v-if="!isGuest && generateFailed" class="agent-feedback agent-error" role="status">
           {{ t('agentIntegration.generateFailed') }}
         </p>
       </div>
     </BCard>
 
-    <BCard as="section" class="agent-card">
+    <BCard v-if="!isGuest" as="section" class="agent-card">
       <header class="agent-heading agent-between agent-history-heading">
         <div>
           <h2>{{ t('agentIntegration.grantsTitle') }}</h2>
@@ -224,12 +228,13 @@
       </div>
     </BCard>
     <SettingsAgentManual
-      v-if="manualOpen"
+      v-if="!isGuest && manualOpen"
       :grant-id="manualGrantId"
       :load-grant="loadManualGrant"
       @close="closeManual"
     />
     <BModal
+      v-if="!isGuest"
       :visible="!!editingGrantId"
       :title="t('agentIntegration.editName')"
       width="var(--ui-layout-480, 480px)"
@@ -261,6 +266,7 @@
 <script setup lang="ts">
   import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { useRoute } from 'vue-router';
   import {
     clearInactiveAgentGrants,
     createAgentGrant,
@@ -286,15 +292,17 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { useUserStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import { findVerticalScrollContainer, scrollNearestIntoContainer } from '@/utils/scrolling';
   import SettingsAgentManual from './SettingsAgentManual.vue';
   import { agentGrantState, customAgentExpiry } from './agentSettings';
 
-  const props = defineProps<{ grantsScope: AgentGroup[]; actions: AgentAction[]; catalogLoading: boolean }>();
+  const props = defineProps<{ isGuest: boolean; grantsScope: AgentGroup[]; actions: AgentAction[]; catalogLoading: boolean }>();
   defineEmits<{ reloadCatalog: [] }>();
   const { t, locale } = useI18n();
+  const route = useRoute();
+  const bookmark = bookmarkStore();
   const user = useUserStore();
   const ownerId = user.id;
   const duration = ref('permanent');
@@ -353,13 +361,17 @@
   const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }));
   const formatDate = (value: string) => dateFormat.value.format(new Date(value));
 
+  function openLogin() {
+    bookmark.openAuthModal('登录', 'preview_guide', route.fullPath);
+  }
+
   function clearCopyMessage() {
     dismissCopyMessage?.();
     dismissCopyMessage = undefined;
   }
 
   async function loadGrants(target = page.value, quiet = false) {
-    if (quiet && loading.value) return;
+    if (props.isGuest || user.id !== ownerId || (quiet && loading.value)) return;
     const sequence = ++loadSequence;
     if (!quiet) loading.value = true;
     try {
@@ -565,6 +577,7 @@
   }
 
   onActivated(() => {
+    if (props.isGuest) return;
     active = true;
     now.value = Date.now();
     void loadGrants();
@@ -590,6 +603,18 @@
 </script>
 
 <style scoped lang="less">
+  .agent-guest-access {
+    flex-wrap: wrap;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  :global(html.light-note-mobile-rendering .agent-guest-access .agent-action) {
+    min-height: var(--ui-control-44, 44px);
+  }
+
   .agent-history-heading {
     flex-wrap: wrap;
   }

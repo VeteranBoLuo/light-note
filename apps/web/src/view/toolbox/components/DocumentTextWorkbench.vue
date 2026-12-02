@@ -1,16 +1,14 @@
 <template>
   <section class="document-text-workbench" :aria-label="toolName">
-    <section v-if="files.length === 0" class="document-text-empty">
-      <SvgIcon :src="toolIcon" size="36" />
-      <h2>{{ emptyTitle }}</h2>
-      <BUpload raw-file multiple :accept="accept" :max-total-size="null" :disabled="loading" @change="loadFiles">
-        <BButton type="primary" :loading="loading"
-          ><SvgIcon :src="icon.toolbox.upload" size="17" />{{ chooseLabel }}</BButton
-        >
-      </BUpload>
-      <small>{{ limitHint }}</small>
-      <small>{{ t('toolbox.documentText.localHint') }}</small>
-    </section>
+    <LocalFileDrop
+      v-if="files.length === 0"
+      :glyph="toolIcon"
+      :title="emptyTitle"
+      :hint="limitHint"
+      accept="application/pdf,.pdf"
+      :button="chooseLabel"
+      @files="loadFiles"
+    />
     <template v-else>
       <section class="document-text-sourcebar">
         <div class="document-text-sourcebar__copy">
@@ -25,7 +23,7 @@
         </div>
       </section>
       <div class="document-text-layout">
-        <aside class="document-text-files">
+        <aside v-if="!mobile || files.length > 1" class="document-text-files">
           <header
             ><span>{{ t('toolbox.documentText.sourceFiles') }}</span
             ><strong>{{ files.length }}</strong></header
@@ -56,13 +54,6 @@
               ></div
             >
           </header>
-          <DocumentSummary
-            v-if="activeResult && files[activeFile]"
-            :file="files[activeFile]!"
-            :text="activeOutput"
-            :has-text="Boolean(activeResult.pages.some((page) => page.text.trim()))"
-            :warning="activeWarning"
-          />
           <div v-if="running" class="document-text-progress" role="status">
             <div
               ><span>{{ progressLabel }}</span
@@ -76,7 +67,7 @@
             <div v-if="activeWarning" class="document-text-warning"
               ><SvgIcon :src="icon.message.info" size="17" /><span>{{ activeWarning }}</span></div
             >
-            <BInput :value="activeOutput" type="textarea" :rows="dimension(22, 'layout')" readonly />
+            <BInput :value="activeOutput" type="textarea" :rows="dimension(mobile ? 12 : 22, 'layout')" readonly />
           </template>
           <div v-else-if="!error && !running" class="document-text-placeholder">
             <SvgIcon :src="toolIcon" size="32" /><strong>{{ t('toolbox.documentText.waitingTitle') }}</strong
@@ -88,13 +79,26 @@
               running ? t('toolbox.documentText.processing') : runLabel
             }}</BButton>
           </div>
-          <div v-if="hasResults" class="document-text-main__actions">
+          <DocumentSummary
+            v-if="activeResult && files[activeFile]"
+            :file="files[activeFile]!"
+            :text="activeOutput"
+            :has-text="Boolean(activeResult.pages.some((page) => page.text.trim()))"
+            :warning="activeWarning"
+          />
+          <BButton v-if="activeResult && !activeResult.pages.some((page) => page.text.trim())" @click="router.push('/toolbox/ocr_to_text')">
+            {{ t('toolbox.local.scanOcr') }}
+          </BButton>
+          <MobileStickyActionBar v-if="mobile && activeOutput.trim()" :above-navigation="false">
+            <BButton type="primary" @click="saveAsNote">{{ t('toolbox.task.saveToNote') }}</BButton>
+          </MobileStickyActionBar>
+          <div v-if="hasResults" class="document-text-main__actions" :class="{ 'has-mobile-save': mobile && activeOutput.trim() }">
             <BButton :disabled="!activeOutput.trim()" @click="copyActive"
               ><SvgIcon :src="icon.toolbox.copy" size="15" />{{ t('toolbox.local.copyResult') }}</BButton
             >
-            <BButton :disabled="!activeOutput.trim()" @click="saveAsNote">{{ t('toolbox.task.saveToNote') }}</BButton>
+            <BButton v-if="!mobile" type="primary" :disabled="!activeOutput.trim()" @click="saveAsNote">{{ t('toolbox.task.saveToNote') }}</BButton>
             <BButton :disabled="!activeOutput.trim()" @click="translateOutput">{{ t('translation.title') }}</BButton>
-            <BButton type="primary" :disabled="running" @click="downloadResults"
+            <BButton :disabled="running" @click="downloadResults"
               ><SvgIcon :src="icon.toolbox.download" size="15" />{{ downloadLabel }}</BButton
             >
           </div>
@@ -120,6 +124,9 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import LocalFileDrop from './LocalFileDrop.vue';
+  import MobileStickyActionBar from '@/components/mobile/MobileStickyActionBar.vue';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { TOOLBOX_PRESENTATION } from '@/config/toolbox';
   import { copyTextToClipboard } from '@/utils/clipboard';
@@ -142,6 +149,7 @@
   );
   const { t } = useI18n();
   const { dimension } = useUiDensity();
+  const mobile = useMobileLayout();
   const router = useRouter();
   const saveDraftKeys = new WeakMap<File, { content: string; key: string }>();
   function translateOutput() {
@@ -238,7 +246,7 @@
     if (selected.reduce((sum, file) => sum + file.size, 0) > maxBytes) {
       return message.warning(t('toolbox.documentText.tooLarge'));
     }
-    files.value = selected;
+    files.value = [...selected];
     publishPdf();
     activeFile.value = 0;
     resetResults();
@@ -246,6 +254,7 @@
 
   function clearAll() {
     files.value = [];
+    publishPdf();
     activeFile.value = 0;
     resetResults();
   }
@@ -312,7 +321,6 @@
 </script>
 
 <style scoped lang="less">
-  .document-text-empty :deep(.b_btn),
   .document-text-sourcebar__actions :deep(.b_btn),
   .document-text-main__actions :deep(.b_btn) {
     gap: var(--ui-space-6, 6px);
@@ -324,30 +332,6 @@
     display: grid;
     gap: 0;
     min-width: 0;
-  }
-  .document-text-empty {
-    .workspace-content-surface();
-    min-height: var(--ui-layout-300, 300px);
-    padding: var(--ui-space-24, 24px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ui-space-16, 16px);
-    border: 1px dashed var(--workspace-border);
-    border-radius: 12px;
-    text-align: center;
-  }
-  .document-text-empty > :deep(svg) {
-    color: var(--workspace-purple-text);
-  }
-  .document-text-empty h2 {
-    margin: 0;
-    font-size: var(--ui-font-18, 18px);
-  }
-  .document-text-empty small {
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-12, 12px);
   }
   .document-text-sourcebar {
     display: flex;
@@ -446,6 +430,8 @@
     color: var(--workspace-muted);
     font-size: var(--ui-font-12, 12px);
   }
+  .document-text-main__actions.has-mobile-save { padding-bottom: var(--ui-layout-80, 80px); }
+
   .document-text-main__actions {
     display: flex;
     flex-wrap: wrap;
@@ -541,15 +527,13 @@
     }
     .document-text-main__actions {
       .workspace-content-surface();
-      position: sticky;
-      bottom: 0;
-      z-index: 2;
       padding: var(--ui-space-10, 10px) 0 calc(var(--ui-space-10, 10px) + env(safe-area-inset-bottom, 0px));
       display: grid;
       align-items: stretch;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       border-top: 1px solid var(--workspace-divider);
     }
+    .document-text-main :deep(textarea) { min-height: var(--ui-layout-180, 180px); }
     .document-text-main__actions .b_btn {
       width: 100%;
       min-width: 0;

@@ -88,12 +88,9 @@ export const SETTINGS_GROUP_ORDER: SettingsSectionGroup[] = ['preferences', 'acc
 
 export type SettingsEnv = {
   isGuest: boolean;
-  /** 桌面设置为游客保留浏览器收集入口。 */
-  browserCapture?: boolean;
 };
 
 export function isSettingsSectionVisible(id: SettingsIndexSectionId, env: SettingsEnv): boolean {
-  if (id === 'agent') return !env.isGuest || env.browserCapture === true;
   if (id === 'account' || id === 'export') return !env.isGuest;
   return true;
 }

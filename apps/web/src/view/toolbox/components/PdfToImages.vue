@@ -1,23 +1,14 @@
 <template>
   <section class="pdf-image-tool" :aria-label="t('toolbox.tool.pdf_to_images.name')">
-    <div
+    <LocalFileDrop
       v-if="!files.length"
-      class="pdf-image-tool__drop-zone"
-      :class="{ 'is-dragging': dragging }"
-      @dragenter.prevent="onDragEnter"
-      @dragover.prevent
-      @dragleave.prevent="onDragLeave"
-      @drop.prevent="onDrop"
-    >
-      <span><SvgIcon :src="icon.toolbox.pdfToImages" size="36" /></span>
-      <h2>{{ t('toolbox.tool.pdf_to_images.name') }}</h2>
-      <p>{{ t('toolbox.local.pdfToImagesDropHint') }}</p>
-      <BUpload raw-file multiple accept="application/pdf,.pdf" :max-total-size="null" @change="addFiles">
-        <BButton type="primary"
-          ><SvgIcon :src="icon.toolbox.upload" size="16" />{{ t('toolbox.local.choosePdf') }}</BButton
-        >
-      </BUpload>
-    </div>
+      :glyph="icon.toolbox.pdfToImages"
+      :title="t('toolbox.local.pdfWorkbench.pdfToImages')"
+      :hint="t('toolbox.local.pdfToImagesDropHint')"
+      accept="application/pdf,.pdf"
+      :button="t('toolbox.local.choosePdf')"
+      @files="addFiles"
+    />
 
     <template v-else>
       <div class="pdf-image-tool__settings">
@@ -127,6 +118,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import LocalFileDrop from './LocalFileDrop.vue';
   import {
     bundlePdfImageResults,
     convertPdfsToImages,
@@ -142,8 +134,15 @@
   const publishPdf = usePdfSession(
     async () => files.value,
     (incoming) => {
-      files.value = incoming;
       clearResults();
+      files.value = [];
+      if (!incoming.length) return;
+      try {
+        validatePdfToImageFiles(incoming);
+        files.value = [...incoming];
+      } catch (error) {
+        showError(error);
+      }
     },
   );
   const { t } = useI18n();
@@ -155,8 +154,7 @@
   const bundling = ref(false);
   const progress = ref({ completed: 0, total: 0 });
   const results = ref<PdfImageResult[]>([]);
-  const dragging = ref(false);
-  let dragDepth = 0;
+  let conversionVersion = 0;
 
   const formatOptions = computed(() => [
     { value: 'image/jpeg', label: 'JPG' },
@@ -174,6 +172,8 @@
   ]);
 
   function clearResults() {
+    conversionVersion++;
+    converting.value = false;
     releasePdfImageResults(results.value);
     results.value = [];
     progress.value = { completed: 0, total: 0 };
@@ -206,24 +206,33 @@
 
   function removeFile(index: number) {
     files.value.splice(index, 1);
+    publishPdf();
     clearResults();
   }
 
   async function convert() {
     if (!files.value.length || converting.value) return;
     clearResults();
+    const current = conversionVersion;
     converting.value = true;
     try {
-      results.value = await convertPdfsToImages(
-        files.value,
+      const output = await convertPdfsToImages(
+        [...files.value],
         { format: format.value, scale: scale.value, quality: quality.value },
-        (completed, total) => (progress.value = { completed, total }),
+        (completed, total) => {
+          if (current === conversionVersion) progress.value = { completed, total };
+        },
       );
-      message.success(t('toolbox.local.imagesConverted', { count: results.value.length }));
+      if (current !== conversionVersion) {
+        releasePdfImageResults(output);
+        return;
+      }
+      results.value = output;
+      message.success(t('toolbox.local.imagesConverted', { count: output.length }));
     } catch (error) {
-      showError(error);
+      if (current === conversionVersion) showError(error);
     } finally {
-      converting.value = false;
+      if (current === conversionVersion) converting.value = false;
     }
   }
 
@@ -244,26 +253,13 @@
     }
   }
 
-  function onDragEnter() {
-    dragDepth += 1;
-    dragging.value = true;
-  }
-  function onDragLeave() {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) dragging.value = false;
-  }
-  function onDrop(event: DragEvent) {
-    dragDepth = 0;
-    dragging.value = false;
-    addFiles(Array.from(event.dataTransfer?.files || []));
-  }
+
 
   watch([format, scale, quality], clearResults);
   onBeforeUnmount(clearResults);
 </script>
 
 <style scoped lang="less">
-  .pdf-image-tool__drop-zone :deep(.b_btn),
   .pdf-image-tool__settings :deep(.b_btn),
   .pdf-image-tool__result-head :deep(.b_btn),
   .pdf-image-tool__results :deep(.b_btn) {
@@ -273,40 +269,6 @@
   .pdf-image-tool {
     display: grid;
     gap: var(--ui-space-16, 16px);
-  }
-  .pdf-image-tool__drop-zone {
-    min-height: var(--ui-layout-200, 200px);
-    padding: var(--ui-space-20, 20px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-    border: 1px dashed var(--surface-border-color);
-    border-radius: 18px;
-    text-align: center;
-    background: var(--workspace-panel-bg-color);
-  }
-  .pdf-image-tool__drop-zone.is-dragging {
-    border: 2px solid var(--primary-color);
-    background: var(--card-background);
-  }
-  .pdf-image-tool__drop-zone > span {
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    display: grid;
-    place-items: center;
-    border-radius: 18px;
-    color: #3975d5;
-    background: var(--card-background);
-  }
-  .pdf-image-tool__drop-zone h2 {
-    margin: var(--ui-space-4, 4px) 0 0;
-    font-size: var(--ui-font-22, 22px);
-  }
-  .pdf-image-tool__drop-zone p {
-    margin: 0 0 var(--ui-space-10, 10px);
-    color: var(--desc-color);
   }
   .pdf-image-tool__settings {
     padding: var(--ui-space-14, 14px);
@@ -421,10 +383,6 @@
     }
   }
   @media (max-width: 767px) {
-    .pdf-image-tool__drop-zone {
-      min-height: var(--ui-layout-220, 220px);
-      padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
-    }
     .pdf-image-tool__settings {
       grid-template-columns: 1fr;
     }
@@ -440,7 +398,6 @@
       grid-template-columns: 1fr;
     }
   }
-  html.light-note-mobile-rendering .pdf-image-tool__drop-zone,
   html.light-note-mobile-rendering .pdf-image-tool__result-head {
     background: var(--card-background);
     box-shadow: none;

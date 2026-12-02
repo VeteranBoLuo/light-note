@@ -2,7 +2,7 @@ import { deferCloudImageDeletion, deleteUnmanagedObject } from '../util/imagePre
 import { removeImageReferences } from '../util/imagePreview/references.js';
 import pool from '../db/index.js';
 import { resultData } from '../util/common.js';
-import { deleteObjectFromObs, buildObjectKey } from '../util/obsClient.js';
+import { buildObjectKey } from '../util/obsClient.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { restoreTrashResources } from '../util/services/trashService.js';
 import { readTrashPage, TrashListInputError } from '../util/services/trashListService.js';
@@ -13,6 +13,7 @@ import { deleteNoteResourceRefsForNotes } from '../util/services/noteReferenceSe
 import { cleanupBookmarkIconFiles } from '../util/bookmarkIconService.js';
 import { invalidatePersonalKnowledgeCache } from '../util/personalKnowledgeSearch.js';
 import { NoteTreeError, prepareOwnedNotePhysicalDelete } from '../util/services/noteTreeService.js';
+import { permanentlyDeleteOwnedCloudFiles } from '../util/services/cloudFileDeletionService.js';
 
 // 彻底删除笔记时:删 note_images 行,返回其图片 URL(供事务提交后删磁盘文件)。
 // note_images 原本只增不删,笔记永久删除后图片文件会残留成孤儿。
@@ -347,7 +348,7 @@ export const restoreTrash = async (req, res) => {
 
 export const permanentDelete = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
-  const connection = await pool.getConnection();
+  let connection;
   try {
     const userId = req.user?.id;
     if (!userId) return res.send(resultData(null, 401, '请先登录'));
@@ -367,6 +368,12 @@ export const permanentDelete = async (req, res) => {
       return res.send(resultData(null, 400, '无效的ID列表'));
     }
 
+    if (resourceType === 'file') {
+      const deleted = await permanentlyDeleteOwnedCloudFiles({ userId, fileIds: ids });
+      return res.send(resultData({ deleted }, 200, '彻底删除成功'));
+    }
+
+    connection = await pool.getConnection();
     await connection.beginTransaction();
     if (resourceType === 'todo') {
       const deleted = await purgeOwnedTodoTrash(connection, userId, ids);
@@ -393,22 +400,9 @@ export const permanentDelete = async (req, res) => {
     );
     await purgeInboxRelations(connection, resourceType, targetIds, userId);
 
-    let objsToDelete = [];
     let noteImageUrls = [];
     let bookmarkIcons = [];
-    if (resourceType === 'file') {
-      const [files] = await connection.query(
-        `SELECT id, obs_key, create_by, file_name FROM \`${cfg.table}\`
-         WHERE id IN (${placeholders}) AND ${cfg.userIdField} = ? AND del_flag = 1`,
-        [...targetIds, userId],
-      );
-      objsToDelete = files;
-      await purgeDocumentSourcesForCloudFiles(
-        connection,
-        userId,
-        files.map((file) => file.id),
-      );
-    } else if (resourceType === 'note') {
+    if (resourceType === 'note') {
       noteImageUrls = await purgeNoteImages(connection, targetIds);
       await purgeNoteVersions(connection, targetIds);
       // 笔记内联提及(N0):永久删除笔记时,同事务删除其全部出边引用关系。
@@ -423,7 +417,6 @@ export const permanentDelete = async (req, res) => {
       bookmarkIcons = bookmarks || [];
     }
 
-    if(resourceType==='file') await deferCloudImageDeletion(connection,objsToDelete);
     const [result] = await connection.query(
       `DELETE FROM \`${cfg.table}\` WHERE id IN (${placeholders}) AND ${cfg.userIdField} = ? AND del_flag = 1`,
       [...targetIds, userId],
@@ -432,22 +425,19 @@ export const permanentDelete = async (req, res) => {
     await connection.commit();
     await cleanupBookmarkIconFiles(bookmarkIcons, { db: connection }).catch(() => {});
 
-    for (const f of objsToDelete) {
-      const key = f.obs_key || buildObjectKey(f.create_by, f.file_name);
-      deleteUnmanagedObject(key).catch((e) =>
-        console.error('[trash] OBS delete failed code=%s', stableAgentErrorCode(e)),
-      );
-    }
     cleanupOrphanNoteImages(noteImageUrls);
     if (resourceType === 'note') await invalidatePersonalKnowledgeCache(userId);
 
     res.send(resultData({ deleted: result.affectedRows }, 200, '彻底删除成功'));
   } catch (e) {
-    await connection.rollback();
+    if (connection) await connection.rollback();
+    if (e.code === 'TRASH_DELETE_OUTCOME_UNKNOWN') {
+      return res.send(resultData({ code: e.code }, 500, '暂无法确认彻底删除结果'));
+    }
     console.error('[trash] permanent delete failed code=%s', stableAgentErrorCode(e));
     res.send(resultData(null, 500, '彻底删除失败，请稍后重试'));
   } finally {
-    connection.release();
+    connection?.release();
   }
 };
 

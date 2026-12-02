@@ -5,8 +5,10 @@ import {
   IMAGE_OPTIMIZER_MAX_OUTPUT_PIXELS,
   ImageOptimizerError,
   optimizeImage,
+  inspectWorkbenchImage,
   validateImageFiles,
 } from './imageOptimizer';
+import { fullImageEdit, imageCropPixels, resizeImageCrop, rotateImageEdit } from './imageWorkbenchGeometry';
 
 describe('图片压缩器输入边界', () => {
   afterEach(() => {
@@ -36,6 +38,28 @@ describe('图片压缩器输入边界', () => {
       (_, index) => new File(['x'], `${index}.png`, { type: 'image/png' }),
     );
     expect(() => validateImageFiles(tooMany)).toThrowError(expect.objectContaining({ code: 'TOO_MANY' }));
+  });
+
+  it('图片工作台拒绝动态图和伪装成静态图片的格式', async () => {
+    const webp = new Uint8Array(24);
+    webp.set(new TextEncoder().encode('RIFF'), 0);
+    webp.set(new TextEncoder().encode('WEBPVP8X'), 8);
+    webp[20] = 2;
+    await expect(
+      inspectWorkbenchImage(new File([webp], 'animation.webp', { type: 'image/webp' })),
+    ).rejects.toMatchObject({ code: 'ANIMATED' });
+    await expect(inspectWorkbenchImage(new File(['GIF89a'], 'fake.png', { type: 'image/png' }))).rejects.toMatchObject({
+      code: 'INVALID_TYPE',
+    });
+  });
+
+  it('旋转保留原先选中的像素区域并交换裁切尺寸', () => {
+    const initial = fullImageEdit();
+    initial.crop = resizeImageCrop(initial.crop, 'nw', 0.25, 0.5);
+    const rotated = rotateImageEdit(initial, 1);
+    expect(imageCropPixels(1200, 600, initial)).toEqual({ x: 300, y: 300, width: 900, height: 300 });
+    expect(imageCropPixels(1200, 600, rotated)).toEqual({ x: 0, y: 300, width: 300, height: 900 });
+    expect(rotateImageEdit(rotated, -1)).toEqual(initial);
   });
 
   it('拒绝超过批量体积上限的输入', () => {
@@ -73,7 +97,6 @@ describe('图片压缩器输入边界', () => {
     expect(drawImage).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
     expect(createObjectUrl).toHaveBeenCalledOnce();
-
   });
 
   it('不设置尺寸限制时拒绝静默缩小超出安全像素的图片', async () => {
@@ -89,6 +112,45 @@ describe('图片压缩器输入边界', () => {
     ).rejects.toMatchObject({ code: 'TOO_MANY_PIXELS' });
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { format: 'image/jpeg', encodedSize: 113_487, turns: 0, keep: true },
+    { format: 'image/jpeg', encodedSize: 113_166, turns: 0, keep: true },
+    { format: 'image/jpeg', encodedSize: 90_000, turns: 0, keep: false },
+    { format: 'image/jpeg', encodedSize: 113_487, turns: 2, keep: false },
+    { format: 'image/png', encodedSize: 113_487, turns: 0, keep: false },
+  ] as const)('仅在同格式、未经编辑且未缩小时保留原文件：%j', async ({ format, encodedSize, turns, keep }) => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1470, height: 885, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+      fillRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const encoded = new Blob([new Uint8Array(encodedSize)], { type: format });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(encoded));
+    const createObjectURL = vi.fn().mockReturnValue('blob:result');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    const source = new File([new Uint8Array(113_166)], 'source.jpg', { type: 'image/jpeg' });
+
+    const result = await optimizeImage(source, {
+      format,
+      quality: 0.75,
+      maxDimension: null,
+      edit: rotateImageEdit(fullImageEdit(), turns),
+      keepOriginalIfNotSmaller: true,
+    });
+
+    const expectedBlob = keep ? source : encoded;
+    expect(result.blob).toBe(expectedBlob);
+    expect(result.outputSize).toBe(expectedBlob.size);
+    expect(Boolean(result.keptOriginal)).toBe(keep);
+    expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(expectedBlob);
+  });
+
   it.each(['image/webp', 'image/png'] as const)('目标体积通过质量或尺寸收敛，保留真实输出信息：%s', async (format) => {
     const close = vi.fn();
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1200, height: 600, close }));

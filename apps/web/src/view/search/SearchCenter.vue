@@ -479,7 +479,10 @@
               :type-label="inspectedResource ? getSearchTypeLabel(t, inspectedResource.type) : ''"
               :preview="inspectedResourcePreview"
               :note-type-label="inspectedNoteTypeLabel"
+              :publication-action="publication.action.value"
+              :publication-busy="publication.busy.value"
               presentation="sidebar"
+              @publication-action="publication.activate"
               @open="openItem"
               @read-archive="openBookmarkArchive"
               @analyze="openResourceAi"
@@ -617,7 +620,10 @@
         :type-label="inspectedResource ? getSearchTypeLabel(t, inspectedResource.type) : ''"
         :preview="inspectedResourcePreview"
         :note-type-label="inspectedNoteTypeLabel"
+        :publication-action="publication.action.value"
+        :publication-busy="publication.busy.value"
         presentation="drawer"
+        @publication-action="publication.activate"
         @open="openInspectedMobileResource"
         @read-archive="openBookmarkArchive"
         @analyze="openInspectedMobileAi"
@@ -710,6 +716,7 @@
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
+  import { useSearchResourcePublication } from '@/composables/useSearchResourcePublication';
   import { fetchCombinedSearch } from '@/api/publicResources';
   import { searchIdentityVersion } from '@/api/searchCache';
   import PublicSearchScopeControl from '@/components/publicResources/PublicSearchScopeControl.vue';
@@ -994,6 +1001,15 @@
   );
   const activeInspectedResourceKey = computed(() =>
     inspectedResource.value ? getItemSelectionKey(inspectedResource.value) : '',
+  );
+  const publication = useSearchResourcePublication(
+    computed(() => {
+      const item = inspectedResource.value;
+      const inspectorVisible = bookmark.isMobile ? mobileInspectorVisible.value : !searchAiVisible.value;
+      if (!inspectorVisible || !item || item.origin === 'public') return null;
+      if (item.type !== 'bookmark' && (item.type !== 'note' || item.raw?.type === 'drawing')) return null;
+      return { kind: item.type, sourceId: item.id, title: item.title };
+    }),
   );
   const RESOURCE_INSPECTOR_ICONS: Record<SearchCenterType, string> = {
     todo: icon.todoWorkspace.checkSquare,
@@ -1931,7 +1947,7 @@
     if (!silent) viewState.loading = true;
     try {
       await nextTick();
-      await loadData(true, SKELETON_DELAY_MS, false, silent);
+      await Promise.all([loadData(true, SKELETON_DELAY_MS, false, silent), publication.refresh()]);
     } catch (error) {
       if (silent) throw error;
     }

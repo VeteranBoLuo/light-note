@@ -60,21 +60,29 @@ afterEach(() => {
 });
 
 describe('Android 聊天键盘', () => {
-  it('平滑曲线组与当前组使用相同的端点和时长，但中途位置不同', () => {
+  it('确认展开时默认 B 曲线立即带动输入区，在 200ms 内到达相同终点', () => {
     vi.useFakeTimers();
-    const play = (trial?: 'current' | 'smooth') => {
+    const play = (trial?: 'current' | 'smooth', duration = 250) => {
       const s = setup({ trial });
       const { animate } = captureAnimations(s);
       try {
-        s.position('start', 280, { at: Date.now(), duration: 250, heights: [0, 230, 280] });
+        s.position('prepare', 0);
+        expect(s.composer.style.transform).toBe('translate3d(0, 0px, 0)');
+        s.position('start', 280, { at: Date.now(), duration, heights: [0, 230, 280] });
+        expect(s.content.style.transform).toBe(s.composer.style.transform);
         return animate.mock.calls[0];
       } finally { s.dispose(); }
     };
     const [current, timing] = play('current');
     const [smooth, smoothTiming] = play('smooth');
     expect(play()).toEqual([smooth, smoothTiming]);
-    expect(smoothTiming.duration).toBe(timing.duration);
-    expect(smooth[0]).toEqual(current[0]);
+    expect(timing.duration).toBe(250);
+    expect(smoothTiming.duration).toBe(200);
+    expect(Number(play('smooth', 80)[1].duration)).toBeLessThanOrEqual(80);
+    const firstLift = -parseFloat(String(smooth[0].transform).split(',')[1]);
+    expect(firstLift).toBeGreaterThan(1);
+    expect(firstLift).toBeLessThan(3);
+    expect(current[0].transform).toBe('translate3d(0, 0px, 0)');
     expect(smooth.at(-1)).toEqual(current.at(-1));
     expect(smooth[(smooth.length - 1) / 2]).not.toEqual(current[1]);
   });

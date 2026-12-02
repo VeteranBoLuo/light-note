@@ -31,12 +31,13 @@ describe('toolbox catalog', () => {
     expect(input.options.question).toBe('这些材料有哪些共同结论？');
     expect(() => normalizeToolboxInput('pdf_organizer', {})).toThrow(/浏览器本地/);
     expect(() => normalizeToolboxInput('image_watermark_remover', {})).toThrow(/浏览器本地/);
+    expect(() => normalizeToolboxInput('image_workbench', {})).toThrow(/浏览器本地/);
     expect(() => normalizeToolboxInput('forms', {})).toThrow(/免费工具/);
   });
 
-  it('publishes browser-local image repair as free', () => {
-    const repair = getPublicToolboxCatalog().tools.find((tool) => tool.id === 'image_watermark_remover');
-    expect(repair).toMatchObject({
+  it.each(['image_watermark_remover', 'image_workbench'])('publishes %s as browser-local and free', (id) => {
+    const tool = getPublicToolboxCatalog().tools.find((tool) => tool.id === id);
+    expect(tool).toMatchObject({
       executionMode: 'browser',
       billingMedium: 'free',
       billingMedia: ['free'],
@@ -89,13 +90,13 @@ describe('toolbox catalog', () => {
       'points',
       'free',
     ]);
-    expect(catalog.tools).toHaveLength(17);
-    expect(getPublicToolboxCatalog().tools.filter((item) => item.availability.enabled)).toHaveLength(9);
-    expect(catalog.tools.filter((item) => item.availability.enabled)).toHaveLength(8);
+    expect(catalog.tools).toHaveLength(18);
+    expect(getPublicToolboxCatalog().tools.filter((item) => item.availability.enabled)).toHaveLength(10);
+    expect(catalog.tools.filter((item) => item.availability.enabled)).toHaveLength(9);
     expect(
       catalog.tools.some((item) => ['action_plan', 'data_workbench', 'image_optimizer', 'knowledge_structure_audit', 'extraction'].includes(item.id)),
     ).toBe(false);
-    expect(catalog.tools.filter((item) => item.executionMode === 'browser')).toHaveLength(5);
+    expect(catalog.tools.filter((item) => item.executionMode === 'browser')).toHaveLength(6);
     expect(catalog.tools.filter((item) => item.executionMode === 'service')).toHaveLength(4);
     // 已下架的 AI 工具只保留历史名称，不再可报价。
     expect(

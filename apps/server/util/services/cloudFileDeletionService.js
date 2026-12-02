@@ -1,6 +1,15 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import pool from '../../db/index.js';
+import { buildObjectKey } from '../obsClient.js';
+import { purgeDocumentSourcesForCloudFiles } from '../aiDocument/service.js';
+import { deferCloudImageDeletion, deleteUnmanagedObject } from '../imagePreview/cleanup.js';
+import { stableAgentErrorCode } from '../agent/logSafety.js';
 import { removeInboxRelations } from '../resourceInbox.js';
+import { lockActiveUploadOwner, queueCloudObjectRetirement } from './cloudLegacyObjectLifecycle.js';
+import { cloudObjectOwner } from './cloudObjectPublication.js';
 
 const FILE_DELETE_BATCH_SIZE = 200;
+const DEADLOCK_RETRY_LIMIT = 2;
 
 function normalizeOwnedFileIds(fileIds) {
   if (!Array.isArray(fileIds)) return [];
@@ -62,6 +71,99 @@ export async function softDeleteOwnedCloudFiles(connection, { userId, fileIds } 
   }
 
   return { fileIds: normalizedIds, deletedFileCount };
+}
+
+async function cleanupHistoricalObjects(database, keys) {
+  for (const key of keys) {
+    try {
+      // New publications use the owner namespace. Old keys can still be shared by existing file rows.
+      const [files] = await database.query('SELECT id FROM files WHERE obs_key = ? LIMIT 1', [key]);
+      if (!files.length) await deleteUnmanagedObject(key);
+    } catch (error) {
+      console.warn('[trash] historical object cleanup failed code=%s', stableAgentErrorCode(error));
+    }
+  }
+}
+
+export async function permanentlyDeleteOwnedCloudFiles({ userId, fileIds }, database = pool) {
+  const ids = normalizeOwnedFileIds(fileIds);
+  if (!ids.length) return 0;
+  const placeholders = ids.map(() => '?').join(',');
+
+  for (let attempt = 0; ; attempt += 1) {
+    const connection = await database.getConnection();
+    const historicalKeys = new Set();
+    let deleted = 0;
+    let committed = false;
+    let stage = 'targets';
+    try {
+      await connection.beginTransaction();
+      await lockActiveUploadOwner(connection, userId);
+      const [files] = await connection.query(
+        `SELECT id, obs_key, create_by, file_name, file_type, file_size FROM files
+          WHERE id IN (${placeholders}) AND create_by = ? AND del_flag = 1
+          ORDER BY id FOR UPDATE`,
+        [...ids, userId],
+      );
+      if (files.length) {
+        const targetIds = files.map(({ id }) => String(id));
+        const targets = targetIds.map(() => '?').join(',');
+        stage = 'relations';
+        await connection.query(
+          `DELETE FROM resource_tag_relations
+            WHERE resource_type = 'file' AND user_id = ? AND resource_id IN (${targets})`,
+          [userId, ...targetIds],
+        );
+        await removeInboxRelations(connection, {
+          userId,
+          items: targetIds.map((resourceId) => ({ resourceType: 'file', resourceId })),
+        });
+        await purgeDocumentSourcesForCloudFiles(connection, userId, targetIds);
+
+        stage = 'object-retirement';
+        const unmanagedFiles = await deferCloudImageDeletion(connection, files);
+        const keys = new Set(unmanagedFiles.map((file) => file.obs_key || buildObjectKey(userId, file.file_name)));
+        for (const key of keys) {
+          const owner = cloudObjectOwner(key);
+          if (owner === userId) await queueCloudObjectRetirement(connection, userId, key);
+          else if (!owner) historicalKeys.add(key);
+        }
+
+        stage = 'files';
+        const [result] = await connection.query(
+          `DELETE FROM files WHERE id IN (${targets}) AND create_by = ? AND del_flag = 1`,
+          [...targetIds, userId],
+        );
+        deleted = result.affectedRows;
+      }
+      stage = 'commit';
+      await connection.commit();
+      committed = true;
+    } catch (error) {
+      await connection.rollback().catch(() => {});
+      const code = stableAgentErrorCode(error);
+      const deadlock = code === 'ER_LOCK_DEADLOCK';
+      const retry = deadlock && attempt < DEADLOCK_RETRY_LIMIT;
+      console.warn('[trash] file delete code=%s stage=%s batch=%d attempt=%d retry=%s',
+        code, stage, ids.length, attempt + 1, retry);
+      if (!retry) {
+        if (stage === 'commit' && !deadlock) {
+          throw Object.assign(new Error('Cloud file deletion commit outcome is unknown', { cause: error }), {
+            code: 'TRASH_DELETE_OUTCOME_UNKNOWN',
+          });
+        }
+        throw error;
+      }
+    } finally {
+      connection.release();
+    }
+
+    if (committed) {
+      if (historicalKeys.size) void cleanupHistoricalObjects(database, historicalKeys);
+      return deleted;
+    }
+    await delay(40 * 2 ** attempt + Math.floor(Math.random() * 30));
+  }
 }
 
 export const __testing = { chunkItems, normalizeOwnedFileIds };

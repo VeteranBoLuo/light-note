@@ -3,16 +3,20 @@ import { stableAgentErrorCode } from '../agent/logSafety.js';
 import { createNotification } from '../notification.js';
 import { notificationSchedulerEnabled } from '../notificationSchedulerPolicy.js';
 import { POINTS_ACCOUNT_ELIGIBLE } from '../pointsAudienceEligibility.js';
+import { earnStorage } from '../points.js';
 import { grantPointsIdempotently } from '../pointsGrantOperations.js';
 import { lockLeaderboardFacts } from '../leaderboardSettlementLock.js';
 import {
   addLeaderboardDays,
   getLeaderboardConfig,
   LEADERBOARD_REWARD_REASON,
+  LEADERBOARD_STORAGE_REWARD_REASON,
+  LEADERBOARD_STORAGE_TRIAL_VERSION,
   leaderboardBeijingDay,
   leaderboardOpen,
   leaderboardRange,
   leaderboardAwards,
+  leaderboardRewardRules,
   leaderboardWeekMode,
   orderLeaderboard,
 } from '../leaderboardPolicy.js';
@@ -28,6 +32,7 @@ export async function assertLeaderboardReady(db, config = getLeaderboardConfig()
   const [[anchor]] = await db.query(
     "SELECT DATE_FORMAT(MIN(period_key), '%Y-%m-%d') AS week FROM leaderboard_periods WHERE board = 'week'",
   );
+  await db.query('SELECT storage_reward_version FROM leaderboard_periods LIMIT 0');
   if (anchor.week && anchor.week !== config.openWeek) {
     throw Object.assign(new Error('The first leaderboard week is already recorded'), { code: 'LEADERBOARD_OPEN_WEEK_CHANGED' });
   }
@@ -63,6 +68,19 @@ async function recordPeriod(db, board, range, mode) {
        VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE period_key = VALUES(period_key)`,
     [board, range.start, range.end, mode],
+  );
+}
+
+async function recordMonthlyReward(db, start, storageRewardVersion, today) {
+  // A trial can be scheduled ahead of time or through its first Beijing day.
+  if (!start || start < today) return;
+  const { end } = leaderboardRange('month', new Date(`${start}T00:00:00Z`));
+  await db.query(
+    `INSERT INTO leaderboard_periods (board, period_key, period_end, mode, storage_reward_version)
+       VALUES ('month', ?, ?, 'reward', ?)
+       ON DUPLICATE KEY UPDATE storage_reward_version =
+         IF(state = 'open' AND mode = 'reward', GREATEST(storage_reward_version, VALUES(storage_reward_version)), storage_reward_version)`,
+    [start, end, storageRewardVersion],
   );
 }
 
@@ -123,7 +141,7 @@ async function activeAccountForUpdate(conn, userId) {
   return Number(ban?.active) === 1 ? null : account;
 }
 
-async function sendAward(db, { board, periodKey, userId }) {
+async function sendAward(db, { board, periodKey, userId, storageRewardVersion }) {
   return transaction(db, async (conn) => {
     const [[row]] = await conn.query(
       `SELECT position AS \`rank\`, reward_points AS points, reward_slot AS slot, reward_state AS state
@@ -142,13 +160,15 @@ async function sendAward(db, { board, periodKey, userId }) {
     const points = Number(row.points);
     const weekly = board === 'week';
     const month = periodKey.slice(0, 7);
+    const ref = weekly ? periodKey : `month:${month}`;
+    const storageMb = leaderboardRewardRules(board, storageRewardVersion).storagePrizes?.[Number(row.slot) - 1] ?? 0;
     const receipt = await grantPointsIdempotently(
       {
         userId,
         requestId: `leaderboard:${board}:${periodKey}`,
         operationType: LEADERBOARD_REWARD_REASON,
         reason: LEADERBOARD_REWARD_REASON,
-        ref: weekly ? periodKey : `month:${month}`,
+        ref,
         policyVersion: weekly ? 'leaderboard-v1' : 'leaderboard-month-v1',
         points,
         meta: { ...(weekly ? { week: periodKey } : { month }), rank: Number(row.rank), rewardSlot: Number(row.slot) },
@@ -158,6 +178,9 @@ async function sendAward(db, { board, periodKey, userId }) {
     if (receipt.granted !== points) {
       throw Object.assign(new Error('Leaderboard receipt differs from frozen award'), { code: 'LEADERBOARD_REWARD_MISMATCH' });
     }
+    if (storageMb && !(await earnStorage(userId, storageMb, LEADERBOARD_STORAGE_REWARD_REASON, ref, conn))) {
+      throw Object.assign(new Error('Leaderboard storage receipt differs from frozen award'), { code: 'LEADERBOARD_REWARD_MISMATCH' });
+    }
     await conn.query(
       "UPDATE leaderboard_results SET reward_state = 'paid' WHERE board = ? AND period_key = ? AND user_id = ?",
       [board, periodKey, userId],
@@ -165,7 +188,7 @@ async function sendAward(db, { board, periodKey, userId }) {
   });
 }
 
-async function notifyAward(db, { board, periodKey, userId }) {
+async function notifyAward(db, { board, periodKey, userId, storageRewardVersion }) {
   return transaction(db, async (conn) => {
     const [[row]] = await conn.query(
       `SELECT position AS \`rank\`, reward_slot AS slot, reward_points AS points, reward_state AS state, notified_at AS notifiedAt
@@ -179,12 +202,14 @@ async function notifyAward(db, { board, periodKey, userId }) {
       const weekly = board === 'week';
       const month = periodKey.slice(0, 7);
       const [year, monthNumber] = month.split('-');
+      const storageMb = leaderboardRewardRules(board, storageRewardVersion).storagePrizes?.[Number(row.slot) - 1] ?? 0;
       const weeklyContent = en
         ? `${periodKey} – ${addLeaderboardDays(periodKey, 6)}: your rank was #${row.rank} and you earned ${row.points} points.`
         : `${periodKey} 至 ${addLeaderboardDays(periodKey, 6)}，你在周榜排名第 ${row.rank}，获得 ${row.points} 积分奖励。`;
+      const storageContent = storageMb ? (en ? ` and ${storageMb} MB of permanent cloud storage` : `和 ${storageMb} MB 永久云空间`) : '';
       const monthlyContent = en
-        ? `${month}: you placed #${row.slot} among qualified players and earned ${row.points} points.`
-        : `${year} 年 ${Number(monthNumber)} 月，你在达标玩家中排名第 ${row.slot}，获得 ${row.points} 积分奖励。`;
+        ? `${month}: you placed #${row.slot} among qualified players and earned ${row.points} points${storageContent}.`
+        : `${year} 年 ${Number(monthNumber)} 月，你在达标玩家中排名第 ${row.slot}，获得 ${row.points} 积分${storageContent}。`;
       await createNotification(userId, {
         type: 'system',
         title: weekly
@@ -197,6 +222,7 @@ async function notifyAward(db, { board, periodKey, userId }) {
         meta: {
           ...(weekly ? { week: periodKey } : { month }),
           rank: Number(row.rank), rewardSlot: Number(row.slot), points: Number(row.points),
+          ...(storageMb ? { storageMb } : {}),
         },
         inAppOnly: true,
       }, conn);
@@ -209,10 +235,14 @@ async function notifyAward(db, { board, periodKey, userId }) {
 }
 
 async function processOutbox(db, state, handler) {
+  // A pending or paid result exists only after its period's reward rules have been frozen.
   const [rows] = await db.query(
-    `SELECT board, DATE_FORMAT(period_key, '%Y-%m-%d') AS periodKey, user_id AS userId
-       FROM leaderboard_results WHERE board IN ('week', 'month') AND reward_state = ? AND notified_at IS NULL
-      ORDER BY period_key, board, position LIMIT ?`,
+    `SELECT r.board, DATE_FORMAT(r.period_key, '%Y-%m-%d') AS periodKey, r.user_id AS userId,
+            p.storage_reward_version AS storageRewardVersion
+       FROM leaderboard_results r
+       JOIN leaderboard_periods p ON p.board = r.board AND p.period_key = r.period_key
+      WHERE r.board IN ('week', 'month') AND r.reward_state = ? AND r.notified_at IS NULL
+      ORDER BY r.period_key, r.board, r.position LIMIT ?`,
     [state, BATCH_SIZE],
   );
   for (const row of rows) {
@@ -251,15 +281,10 @@ export async function runLeaderboardSettlement({ db = pool, config = getLeaderbo
     now = new Date(Number(clock.seconds) * 1000);
   }
   const { start: thisMonth } = leaderboardRange('month', now);
-  const trialStart = config.monthlyRewardMonth;
-  // Registration is allowed through the first Beijing day. Scoring still starts at midnight.
-  if (trialStart && trialStart >= leaderboardBeijingDay(now)) {
-    const trial = leaderboardRange('month', new Date(`${trialStart}T00:00:00Z`));
-    const [[scheduled]] = await db.query(
-      "SELECT 1 AS registered FROM leaderboard_periods WHERE board = 'month' AND period_key = ?",
-      [trialStart],
-    );
-    if (!scheduled) await recordPeriod(db, 'month', trial, 'reward');
+  const today = leaderboardBeijingDay(now);
+  await recordMonthlyReward(db, config.monthlyStorageRewardMonth, LEADERBOARD_STORAGE_TRIAL_VERSION, today);
+  if (config.monthlyRewardMonth !== config.monthlyStorageRewardMonth) {
+    await recordMonthlyReward(db, config.monthlyRewardMonth, 0, today);
   }
   if (!leaderboardOpen(config, now)) return;
   const { start: thisWeek } = leaderboardRange('week', now);

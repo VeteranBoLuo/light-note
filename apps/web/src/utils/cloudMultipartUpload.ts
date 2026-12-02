@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { apiBasePost } from '@/http/request';
+import { requestUuid } from '@/utils/requestUuid';
 import {
   CLOUD_UPLOAD_PART_BYTES,
   CLOUD_UPLOAD_PART_CONCURRENCY,
@@ -23,15 +24,6 @@ const cancelled = () => new DOMException('Upload cancelled', 'AbortError');
 const active = (signal: AbortSignal) => {
   if (signal.aborted) throw cancelled();
 };
-function requestUuid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  // 局域网 HTTP Debug WebView 没有 randomUUID，但支持 getRandomValues。
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 const errorStatus = (e: any) => Number(e?.status || e?.response?.status || 0);
 const retryable = (e: any) =>
   [408, 423, 429].includes(errorStatus(e)) ||

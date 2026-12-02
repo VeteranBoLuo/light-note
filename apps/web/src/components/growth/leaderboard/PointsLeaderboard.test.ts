@@ -241,17 +241,18 @@ it.each([false, true])('上月获奖展示到账奖位与原榜名次，个人�
 });
 
 it.each([
-  { live: false, heading: '月榜奖励', projected: '' },
-  { live: true, heading: '本月奖励', projected: '达标顺位第 10，预计获奖 60 积分。' },
-])('月榜显示个人有效日和 4–10 位奖励档位，试行期显示预计奖励（live=$live）', async ({ live, heading, projected }) => {
+  { live: false, slot: null, points: 0, storage: undefined, heading: '月榜奖励', projected: '' },
+  { live: true, slot: 10, points: 60, storage: undefined, heading: '本月奖励', projected: '达标顺位第 10，预计获奖 60 积分。' },
+  { live: true, slot: 1, points: 150, storage: 128, heading: '本月奖励', projected: '达标顺位第 1，预计获得 150 积分和 128 MB 永久云空间。' },
+])('月榜按期次显示奖励档位和预计奖励（live=$live, storage=$storage）', async ({ live, slot, points, storage, heading, projected }) => {
   vi.mocked(getPointsLeaderboard).mockResolvedValue({
     board: 'month', phase: 'live', previousAvailable: false,
     range: { start: live ? '2026-12-01' : '2026-11-01', end: live ? '2027-01-01' : '2026-12-01' },
     rows: [],
     mine: {
       rank: 11, nickname: 'Player', communityId: null, avatar: null, score: 190, activeDays: 8,
-      qualified: true, isMe: true, champion: false, rewardSlot: live ? 10 : null,
-      rewardPoints: live ? 60 : 0, rewardState: 'none',
+      qualified: true, isMe: true, champion: false, rewardSlot: slot,
+      rewardPoints: points, rewardStorageMb: storage, rewardState: 'none',
     },
     ownDays: 8,
     total: 20,
@@ -259,7 +260,10 @@ it.each([
     monthly: live
       ? { mode: 'reward', qualifiedCount: 10, slots: 10, paidSlots: 0 }
       : { mode: 'scheduled', opensOn: '2026-12-01', qualifiedCount: 0, slots: 0, paidSlots: 0 },
-    rules: { limit: 20, minimumScore: 150, minimumDays: 6, prizes: [150, 120, 100, 80, 80, 80, 60, 60, 60, 60] },
+    rules: {
+      limit: 20, minimumScore: 150, minimumDays: 6, prizes: [150, 120, 100, 80, 80, 80, 60, 60, 60, 60],
+      storagePrizes: storage ? [128, 64, 32] : undefined,
+    },
   });
   const host = document.createElement('div');
   document.body.append(host);
@@ -280,7 +284,9 @@ it.each([
     ]);
     expect(ownMetrics).toContainEqual(['有效日', '8 天']);
     const labels = Array.from(host.querySelectorAll('aside dl dt'), (node) => node.textContent?.trim());
-    expect(labels).toEqual(['第 4–6 名', '第 7–10 名']);
+    expect(labels).toEqual(['第 4–6 位', '第 7–10 位']);
+    const storagePrizes = Array.from(host.querySelectorAll('aside [role="img"]'), (node) => node.getAttribute('aria-label'));
+    expect(storagePrizes).toEqual(storage ? [128, 64, 32].map((mb) => `永久云空间增加 ${mb} MB`) : []);
     expect(host.querySelector('.my-detail strong')?.textContent?.trim() ?? '').toBe(projected);
   } finally {
     app.unmount();

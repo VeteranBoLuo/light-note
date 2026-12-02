@@ -37,16 +37,25 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       "CREATE TABLE user (id VARCHAR(255) PRIMARY KEY, role VARCHAR(32), del_flag VARCHAR(1) NOT NULL DEFAULT '0', alias VARCHAR(255), head_picture LONGTEXT, preferences JSON) ENGINE=InnoDB DEFAULT CHARSET=utf8",
       'CREATE TABLE security_account_bans (user_id VARCHAR(64) PRIMARY KEY, is_active TINYINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
       'CREATE TABLE community_chat_user_identities (user_id VARCHAR(255) CHARACTER SET utf8 PRIMARY KEY, community_id VARCHAR(11) CHARACTER SET ascii UNIQUE) ENGINE=InnoDB',
-      'CREATE TABLE user_growth (user_id VARCHAR(64) PRIMARY KEY, points INT NOT NULL DEFAULT 0) ENGINE=InnoDB',
+      'CREATE TABLE user_growth (user_id VARCHAR(64) PRIMARY KEY, points INT NOT NULL DEFAULT 0, storage_bonus_mb INT NOT NULL DEFAULT 0) ENGINE=InnoDB',
       'CREATE TABLE points_log (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id VARCHAR(64), delta INT, reason VARCHAR(32), ref VARCHAR(64), policy_version VARCHAR(32), meta JSON, create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_owner_reason (user_id, reason, ref)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci',
       'CREATE TABLE knowledge_manor_operations (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id VARCHAR(64), action VARCHAR(32), effectful TINYINT, created_at DATETIME) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
       "CREATE TABLE points_grant_operations (id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id VARCHAR(64), request_id VARCHAR(96), operation_type VARCHAR(32), operation_hash CHAR(64), points INT, reason VARCHAR(32), ref VARCHAR(64), policy_version VARCHAR(32), status VARCHAR(16) DEFAULT 'pending', result_json JSON, UNIQUE KEY owner_request (user_id, request_id)) ENGINE=InnoDB",
       'CREATE TABLE notification (id CHAR(36) PRIMARY KEY, user_id CHAR(36), type VARCHAR(32), title VARCHAR(255), content TEXT, link VARCHAR(255), meta JSON, batch_id CHAR(36), source_type VARCHAR(32), source_id VARCHAR(64), is_read TINYINT, browser_push_pending TINYINT, browser_push_created_at DATETIME(6), UNIQUE KEY notify_source (user_id, source_type, source_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
     ];
     for (const statement of ddl) await state.db.query(statement);
-    for (const filename of ['20261116_points_leaderboard.sql', '20261116_points_leaderboard_freeze_lock.sql']) {
-      const migration = await readFile(new URL('../../migrations/' + filename, import.meta.url), 'utf8');
-      for (const statement of localSqlStatements(migration)) await state.db.query(statement);
+    const conn = await state.db.getConnection();
+    try {
+      for (const filename of [
+        '20261116_points_leaderboard.sql',
+        '20261116_points_leaderboard_freeze_lock.sql',
+        '20261202_leaderboard_monthly_storage_reward.sql',
+      ]) {
+        const migration = await readFile(new URL('../../migrations/' + filename, import.meta.url), 'utf8');
+        for (const statement of localSqlStatements(migration)) await conn.query(statement);
+      }
+    } finally {
+      conn.release();
     }
   });
   afterAll(async () => {
@@ -466,8 +475,67 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     });
   });
 
+  it('扩容试行按达标奖位永久到账，发放失败同步回滚积分，并发重试只发一次', async () => {
+    const db = state.db;
+    const start = '2027-01-01';
+    const before = new Date('2026-12-31T23:59:59+08:00');
+    const during = new Date('2027-01-07T00:00:00+08:00');
+    const close = new Date('2027-02-01T00:00:00+08:00');
+    const trial = { openWeek: '2026-12-28', monthlyRewardMonth: start, rewardsEnabled: false };
+    const run = (now, overrides = {}) => runLeaderboardSettlement({ db, config: { ...trial, ...overrides }, now });
+    const board = (now, previous = false) => readLeaderboard('storage-2', 'month', previous, { db, config: trial, now });
+
+    await run(before);
+    expect((await board(before)).rules.storagePrizes).toBeUndefined();
+    await run(before, { monthlyStorageRewardMonth: start });
+    expect(await board(before)).toMatchObject({
+      monthly: { mode: 'scheduled', opensOn: start }, rules: { storagePrizes: [128, 64, 32] },
+    });
+    for (let rank = 1; rank <= 5; rank++) {
+      const id = 'storage-' + rank;
+      await user(id, id);
+      await point(id, 'checkin', 200 - rank, start + ' 00:00:00');
+      if (rank === 1) continue;
+      for (let day = 2; day <= 6; day++) await harvest(id, '2027-01-0' + day + ' 08:00:00', 1);
+    }
+    const live = await board(during);
+    expect(live.rows.map((row) => row.rewardStorageMb)).toEqual([undefined, 128, 64, 32, undefined]);
+    expect(live.mine).toMatchObject({ rank: 2, rewardSlot: 1, rewardPoints: 150, rewardStorageMb: 128 });
+    await run(close);
+    expect((await board(close, true)).mine).toMatchObject({ rewardState: 'pending', rewardStorageMb: 128 });
+    expect((await board(close)).rules.storagePrizes).toBeUndefined();
+
+    const resume = () => run(close, { monthlyRewardMonth: null, rewardsEnabled: true });
+    await db.query(`CREATE TRIGGER fail_test_storage BEFORE UPDATE ON user_growth FOR EACH ROW
+      BEGIN IF NEW.user_id = 'storage-2' AND NEW.storage_bonus_mb > OLD.storage_bonus_mb THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test storage rollback';
+      END IF; END`);
+    try {
+      await resume();
+      expect((await board(close, true)).mine.rewardState).toBe('pending');
+      const [[receipts]] = await db.query("SELECT COUNT(*) AS n FROM points_grant_operations WHERE user_id = 'storage-2'");
+      const [[credits]] = await db.query("SELECT COUNT(*) AS n FROM points_log WHERE user_id = 'storage-2' AND ref = 'month:2027-01'");
+      expect([receipts.n, credits.n]).toEqual([0, 0]);
+    } finally {
+      await db.query('DROP TRIGGER fail_test_storage');
+    }
+    await Promise.all([resume(), resume()]);
+    const [balances] = await db.query('SELECT points, storage_bonus_mb AS mb FROM user_growth ORDER BY user_id');
+    expect(balances).toEqual([{ points: 150, mb: 128 }, { points: 120, mb: 64 }, { points: 100, mb: 32 }, { points: 80, mb: 0 }]);
+    const award = await board(close, true);
+    expect(award.mine.rewardState).toBe('paid');
+    expect(award.rows.map((row) => row.rewardStorageMb)).toEqual([128, 64, 32, undefined]);
+    const [audit] = await db.query("SELECT meta FROM points_log WHERE reason = 'storage:leaderboard_month' ORDER BY user_id");
+    expect(audit.map(({ meta }) => [meta.assetType, meta.assetAmount, meta.sourceType])).toEqual([
+      ['storage_mb', 128, 'leaderboard_month'], ['storage_mb', 64, 'leaderboard_month'], ['storage_mb', 32, 'leaderboard_month'],
+    ]);
+    const [[notice]] = await db.query("SELECT content, meta FROM notification WHERE user_id = 'storage-2'");
+    expect(notice.content).toContain('128 MB 永久云空间');
+    expect(notice.meta).toMatchObject({ points: 150, storageMb: 128 });
+  });
+
   it('北京时间月初次日及以后才配置试行时，不登记该月或补发过去月份', async () => {
-    const late = { ...config, monthlyRewardMonth: '2026-12-01', rewardsEnabled: true };
+    const late = { ...config, monthlyRewardMonth: '2026-12-01', monthlyStorageRewardMonth: '2026-12-01', rewardsEnabled: true };
     for (const start of ['2026-12-02', '2027-01-01']) {
       const now = new Date(start + 'T00:00:00+08:00');
       await runLeaderboardSettlement({ db: state.db, config: late, now });

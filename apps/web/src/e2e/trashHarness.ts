@@ -80,6 +80,10 @@ request.defaults.adapter = async (config) => {
     const before = items.length;
     items = items.filter((item) => item.resourceType !== body.resourceType || !body.ids.includes(item.id));
     data = { restored: before - items.length, deleted: before - items.length };
+    if (state === 'delete-outcome-unknown' && url.endsWith('/trash/permanentDelete')) {
+      status = 500;
+      data = { code: 'TRASH_DELETE_OUTCOME_UNKNOWN' };
+    }
   } else if (url.endsWith('/trash/restoreAll') || url.endsWith('/trash/emptyAll')) {
     data = { restored: items.length, deleted: items.length };
     items = [];

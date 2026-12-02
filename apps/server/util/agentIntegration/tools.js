@@ -9,7 +9,9 @@ import { workflowAgentTools } from './workflowTools.js';
 import { moreAgentTools } from './moreTools.js';
 
 const id = z.string().min(1).max(128).describe('轻笺资料 ID，从查询结果获取。');
-const cloudId = z.string().regex(resources.CLOUD_ID_PATTERN).describe('云空间文件或文件夹 ID。');
+const cloudId = z.string().regex(resources.CLOUD_ID_PATTERN);
+const cloudFileId = cloudId.describe('云空间文件 ID，从 search_files 或 list_cloud_files 获取。');
+const cloudFolderId = cloudId.describe('云空间文件夹 ID，从 list_cloud_folders 获取。');
 const requestId = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,64}$/u)
@@ -29,7 +31,7 @@ const bookmarkUrl = z
   .describe('HTTP 或 HTTPS 网址。');
 const bookmarkDescription = z.string().max(255).describe('书签说明。空字符串清空。');
 const tagIds = z.array(id).max(4).describe('属于当前账号的标签 ID，最多 4 个。空数组清空关联。');
-const folderId = cloudId.nullable().describe('目标文件夹 ID。null 表示未分类或根目录。');
+const folderId = cloudFolderId.nullable().describe('文件夹 ID，从 list_cloud_folders 获取。null 表示未分类或根目录。');
 const fileName = title.describe('完整文件名，包含扩展名。');
 const fileType = z
   .string()
@@ -109,16 +111,16 @@ const bookmark = z.object({
   tags: z.array(z.object({ id, name: z.string() })).describe('此书签关联的标签。'),
 });
 const file = z.object({
-  id: cloudId,
+  id: cloudFileId,
   name: z.string(),
   mimeType: z.string(),
-  sizeMb: z.number().describe('文件大小，单位 MB。'),
+  sizeMb: z.number().describe('文件大小，单位为字节。sizeMb 是历史字段名。'),
   folderId,
   url,
   downloadUrl: url.describe('私有下载入口。GET 时附带当前 Bearer 令牌。'),
 });
 const folder = z.object({
-  id: cloudId,
+  id: cloudFolderId,
   name: z.string(),
   parentId: folderId,
   path: z.string(),
@@ -168,7 +170,7 @@ const sampleFile = {
   id: '24',
   name: '资料.pdf',
   mimeType: 'application/pdf',
-  sizeMb: 1,
+  sizeMb: 1048576,
   folderId: '42',
   url: sampleRoot + '/cloudSpace?fileId=24',
   downloadUrl: sampleRoot + '/api/agent/v1/files/24/content',
@@ -242,13 +244,22 @@ export const AGENT_ERRORS = Object.freeze({
 
 const actionLabels = { read: '查询', create: '新建', update: '修改', delete: '删除', restore: '恢复' };
 
-function search(group, name, noun, sample, run, extraFields = {}, extraErrors = []) {
+function search(
+  group,
+  name,
+  noun,
+  sample,
+  run,
+  extraFields = {},
+  extraErrors = [],
+  description = `搜索自己轻笺中的${noun}，返回摘要和轻笺资料 ID。`,
+) {
   return define(
     group,
     'read',
     name,
     '搜索' + noun,
-    '搜索自己轻笺中的' + noun + '，返回摘要和轻笺资料 ID。',
+    description,
     '在轻笺找一下和「会议」有关的' + noun + '。',
     { ...paging, ...extraFields },
     searchResult,
@@ -459,10 +470,13 @@ export const AGENT_TOOLS = Object.freeze(
       '云空间文件',
       sampleFile,
       resources.searchResources('file'),
-      { folderId: folderId.optional() },
+      {
+        folderId: folderId.optional().describe('文件夹 ID，从 list_cloud_folders 获取。省略则搜索全部文件，传 null 只搜未分类文件。'),
+      },
       ['FOLDER_NOT_FOUND'],
+      '按文件名、文件类型、所在目录名或标签关键词查找本人云空间文件，返回摘要和文件 ID。需要查子目录、筛选 MIME 或按大小排序时，用 list_cloud_files。',
     ),
-    lookup('cloud', 'get_cloud_file', '文件与下载', sampleFile, cloud.getCloudFile, cloudId),
+    lookup('cloud', 'get_cloud_file', '文件与下载', sampleFile, cloud.getCloudFile, cloudFileId),
     define(
       'cloud',
       'create',
@@ -506,7 +520,7 @@ export const AGENT_TOOLS = Object.freeze(
       '重命名文件',
       '修改指定文件的完整名称。',
       '把云空间的「资料.pdf」改名为「调研资料.pdf」。',
-      { id: cloudId, name: fileName },
+      { id: cloudFileId, name: fileName },
       file,
       { ...exampleFile, name: '调研资料.pdf' },
       { ...sampleFile, name: '调研资料.pdf' },
@@ -520,14 +534,14 @@ export const AGENT_TOOLS = Object.freeze(
       '移动文件',
       '将指定文件移到目标文件夹，或移至未分类。',
       '把云空间的「资料.pdf」移到「项目资料」。',
-      { id: cloudId, folderId },
+      { id: cloudFileId, folderId },
       file,
       { ...exampleFile, folderId: '42' },
       sampleFile,
       cloud.moveFile,
       ['RESOURCE_NOT_FOUND', 'FOLDER_NOT_FOUND'],
     ),
-    trashEntry('cloud', 'trash_cloud_file', '云空间文件', cloudId, sampleFile, cloud.trashFile),
+    trashEntry('cloud', 'trash_cloud_file', '云空间文件', cloudFileId, sampleFile, cloud.trashFile),
     define(
       'cloud',
       'read',
@@ -535,7 +549,7 @@ export const AGENT_TOOLS = Object.freeze(
       '浏览文件夹',
       '按关键词或父级目录查看云空间文件夹。',
       '看看轻笺云空间里「项目资料」下有哪些文件夹。',
-      { ...paging, parentId: folderId.optional() },
+      { ...paging, parentId: folderId.optional().describe('父文件夹 ID。省略则不限层级，传 null 只列出根目录下的文件夹。') },
       page(folder),
       { keyword: '项目' },
       { items: [sampleFolder], nextOffset: null },
@@ -563,7 +577,7 @@ export const AGENT_TOOLS = Object.freeze(
       '重命名文件夹',
       '修改指定文件夹的名称。',
       '把云空间的「项目资料」改名为「归档资料」。',
-      { id: cloudId, name: title },
+      { id: cloudFolderId, name: title },
       link,
       { ...exampleFolder, name: '归档资料' },
       { id: '42', url: sampleFolder.url },
@@ -577,7 +591,7 @@ export const AGENT_TOOLS = Object.freeze(
       '移动文件夹',
       '移动指定文件夹及所含内容，保留目录结构。',
       '把云空间的「项目资料」移动到「归档」下。',
-      { id: cloudId, parentId: folderId },
+      { id: cloudFolderId, parentId: folderId },
       link,
       { ...exampleFolder, parentId: '12' },
       { id: '42', url: sampleFolder.url },
@@ -588,11 +602,11 @@ export const AGENT_TOOLS = Object.freeze(
       'cloud',
       'delete',
       'delete_cloud_folder',
-      '申请删除文件夹',
-      '打开指定文件夹，用户在轻笺核对后使用现有删除流程。',
+      '获取文件夹删除确认链接',
+      '返回指定文件夹的删除确认链接。由用户在轻笺页面核对并执行删除。',
       '我想删除轻笺云空间的「项目资料」文件夹。',
-      { id: cloudId },
-      z.object({ id: cloudId, confirmationRequired: z.literal(true), confirmationUrl: url }),
+      { id: cloudFolderId },
+      z.object({ id: cloudFolderId, confirmationRequired: z.literal(true), confirmationUrl: url }),
       exampleFolder,
       { ...exampleFolder, confirmationRequired: true, confirmationUrl: sampleFolder.url },
       cloud.confirmFolderDeletion,

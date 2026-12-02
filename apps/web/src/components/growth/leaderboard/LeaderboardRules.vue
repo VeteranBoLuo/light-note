@@ -30,6 +30,9 @@
         <li>{{ t(board === 'month' ? 'growth.leaderboard.rulesMonthPrizes' : 'growth.leaderboard.rulesPrizes', {
           score: rules.minimumScore, days: rules.minimumDays, seats: rules.prizes.length,
         }) }}</li>
+        <li v-if="board === 'month' && rules.storagePrizes?.length">
+          {{ t('growth.leaderboard.rulesMonthStorage', { n: rules.storagePrizes.length }) }}
+        </li>
         <li>{{ t('growth.leaderboard.rulesIdentity', { limit: rules.limit }) }}</li>
       </ul>
     </div>

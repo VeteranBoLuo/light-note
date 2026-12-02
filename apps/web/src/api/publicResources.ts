@@ -1,4 +1,5 @@
 import { apiBaseGet, apiBasePost } from '@/http/request';
+import { requestUuid } from '@/utils/requestUuid';
 import { PUBLIC_RESOURCE_LIMITS } from '@lightnote/shared/public-resources';
 import type { GlobalSearchResponse, GlobalSearchQuery } from '@/api/search';
 import { assertSearchIdentity, searchIdentityVersion } from './searchCache';
@@ -124,7 +125,7 @@ export type PublicOperation<T = any> = (() => Promise<T>) & {
 export function publicOperation<T = any>(
   path: string,
   body: Record<string, unknown>,
-  requestId = crypto.randomUUID(),
+  requestId = requestUuid(),
 ): PublicOperation<T> {
   const input = { ...body, requestId };
   let attempted = false;
@@ -221,6 +222,9 @@ export async function resolvePublications(
   } catch (error) {
     throw apiError(error);
   }
+}
+export function fetchOwnPublicationState(kind: PublicResourceKind, sourceId: string, signal?: AbortSignal) {
+  return publicGet<{ publication: PublicationOwnState | null }>('own/source', { kind, sourceId }, signal);
 }
 export async function previewPublication(
   kind: PublicResourceKind,

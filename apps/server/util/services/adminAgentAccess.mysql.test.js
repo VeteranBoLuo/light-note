@@ -63,7 +63,7 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
   it('汇总保留授权的账号并按实际有效状态筛选，兼容旧接入过期', async () => {
     const result = await readAgentAccessUsers({}, { db, now });
     expect(result.overview).toEqual({ users: 3, connected: 1, pending: 1 });
-    expect(result.items[0]).toMatchObject({ id: 'owner', connected: 1, pending: 0, grantCount: 2 });
+    expect(result.items[0]).toMatchObject({ id: 'owner', connected: 1, pending: 0, grantCount: 2, lastCallAt: null });
     expect((await readAgentAccessUsers({ keyword: '%' }, { db, now })).items.map(row => row.id)).toEqual(['owner']);
     expect((await readAgentAccessUsers({ state: 'inactive' }, { db, now })).items.map(row => row.id)).toEqual(['expired']);
     expect((await readAgentAccessUsers({ state: 'pending' }, { db, now })).items.map(row => row.id)).toEqual(['other']);
@@ -110,6 +110,10 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     expect(grants.items.map(({ id, lastCallAt }) => [id, lastCallAt])).toEqual([
       [secondGrant, time.toISOString()], [firstGrant, time.toISOString()],
     ]);
+    const users = await readAgentAccessUsers({}, { db, now });
+    expect(users.items.map(({ id, lastCallAt }) => [id, lastCallAt])).toEqual([
+      ['other', newer.toISOString()], ['owner', time.toISOString()], ['expired', null],
+    ]);
     const first = await readAgentAccessCalls(filter, { db, now });
     expect(first.items).toHaveLength(20);
     expect(first.items[0]).toMatchObject({ id: 'ok-21', requestId: trace, tool: 'search_notes', outcome: 'ok', durationMs: 41, grantId: firstGrant });
@@ -131,5 +135,31 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     const retained = await readAgentAccessCalls(retainedFilters, { db, now });
     const retainedNext = await readAgentAccessCalls({ ...retainedFilters, cursor: retained.nextCursor }, { db, now });
     expect(retainedNext.items.at(-1).id).toBe('older');
+  });
+
+  it('按账号最新调用时间续页，已保留的旧调用可以没有授权 ID', async () => {
+    const ids = Array.from({ length: 22 }, (_, index) => 'page-' + String(index).padStart(2, '0'));
+    await db.query('INSERT INTO user VALUES ?', [ids.map(id => [id, 'Paging fixture', 'user', '0'])]);
+    await db.query(
+      'INSERT INTO agent_access_grants (id, user_id, tools, created_at, redeemed_at, last_used_at) VALUES ?',
+      [ids.map((id, index) => [randomUUID(), id, '[]', now - 1000, now - 1000, now - 100 + index])],
+    );
+    const lastCall = new Date(Math.floor(now / 1000) * 1000 - 5000);
+    const oldCall = new Date(lastCall.getTime() - 45 * 86_400_000);
+    await db.query(
+      'INSERT INTO api_logs (id, user_id, url, method, req, ip, request_time) VALUES ?',
+      [[
+        ['page-legacy', ids[0], '/agent/v1/mcp', 'POST', '{"name":"search_notes","outcome":"ok"}', '127.0.0.1', oldCall],
+        ['page-failure', ids[1], '/agent/v1/mcp', 'POST', '{"name":"tools/call","outcome":"INVALID_ARGUMENTS"}', '127.0.0.1', lastCall],
+        ['page-handshake', ids[21], '/agent/v1/mcp', 'POST', '{"name":"initialize","outcome":"protocol"}', '127.0.0.1', new Date(lastCall.getTime() + 1000)],
+      ]],
+    );
+    const filter = { keyword: 'Paging fixture', state: 'connected' };
+    const first = await readAgentAccessUsers(filter, { db, now });
+    expect(first.items.map(row => row.id)).toEqual([ids[1], ids[0], ...ids.slice(4).reverse()]);
+    expect(first.items.slice(0, 3).map(row => row.lastCallAt)).toEqual([lastCall.toISOString(), oldCall.toISOString(), null]);
+    const second = await readAgentAccessUsers({ ...filter, cursor: first.nextCursor }, { db, now });
+    expect(second.items.map(row => row.id)).toEqual([ids[3], ids[2]]);
+    expect(second.hasMore).toBe(false);
   });
 });

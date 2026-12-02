@@ -7,7 +7,7 @@ import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vites
 import { COMMUNITY_CHAT_TABLE_SQL } from '../communityChatSchema.js';
 import { migratePublicResourceSchema, publicResourceSchemaReady } from './schema.js';
 import { capabilities, receipt, transaction, write } from './core.js';
-import { preview, submit, own, withdraw, candidates, resolveOwn } from './publications.js';
+import { preview, submit, own, withdraw, candidates, resolveOwn, ownSourceState } from './publications.js';
 import { workspace } from './workspace.js';
 import { prepareBatch, authorBatch, moderationBatch } from './batch.js';
 import { detail, search, readJoins, visibleSql } from './read.js';
@@ -587,7 +587,10 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     expect((await candidates(opts(A, { input: { kind: 'all' } }))).items.map((i) => i.sourceId)).toEqual(['b']);
   });
   it('resolves only an explicit owned selection and reports current public and pending versions', async () => {
+    const source = { input: { kind: 'note', sourceId: 'n' } };
+    expect(await ownSourceState(opts(A, source))).toEqual({ publication: null });
     const published = await publish();
+    expect((await ownSourceState(opts(A, source))).publication).toMatchObject({ status: 'published', pendingRevision: null });
     await db.query("UPDATE note SET content='<p>新版本</p>' WHERE id='n'");
     const update = await draft();
     const mine = await resolveOwn(opts(A, { input: { ids: [published.publicId] } }));
@@ -600,6 +603,8 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     });
     expect(mine.unavailableIds).toEqual([]);
     expect(JSON.stringify(mine)).not.toMatch(/"body"|"url"|"owner_id"|"fingerprint"/);
+    expect(await ownSourceState(opts(A, source))).toEqual({ publication: mine.items[0] });
+    expect(await ownSourceState(opts(B, source))).toEqual({ publication: null });
     expect(await resolveOwn(opts(B, { input: { ids: [published.publicId] } }))).toEqual({
       items: [],
       unavailableIds: [published.publicId],
@@ -612,6 +617,7 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
       pendingRevision: null,
       oldVersionPublic: false,
     });
+    expect(await ownSourceState(opts(A, source))).toEqual({ publication: after.items[0] });
   });
   it('bounds selection resolution and gives no distinction between missing and foreign publications', async () => {
     await expect(resolveOwn(opts(A, { input: { ids: [] } }))).rejects.toMatchObject({

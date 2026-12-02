@@ -108,6 +108,7 @@ export const TOOLBOX_PRESENTATION: Record<
   research_brief: { icon: icon.toolbox.research, category: 'knowledge', accent: 'blue' },
   concept_map: { icon: icon.toolbox.conceptMap, category: 'knowledge', accent: 'violet' },
   knowledge_audit: { icon: icon.toolbox.audit, category: 'knowledge', accent: 'rose' },
+  image_workbench: { icon: icon.toolbox.image, category: 'image', accent: 'violet' },
   image_watermark_remover: { icon: icon.toolbox.image, category: 'image', accent: 'violet' },
   pdf_organizer: { icon: icon.toolbox.pdf, category: 'document', accent: 'rose' },
   image_to_pdf: { icon: icon.toolbox.imageToPdf, category: 'document', accent: 'amber' },
@@ -168,7 +169,7 @@ export const TOOLBOX_HOME_GROUPS = [
     id: 'prepare',
     icon: icon.toolbox.pdf,
     accent: 'blue',
-    toolIds: ['pdf_organizer', 'image_watermark_remover', 'ocr_to_text'],
+    toolIds: ['pdf_organizer', 'image_workbench', 'image_watermark_remover', 'ocr_to_text'],
   },
 ] as const satisfies readonly ToolboxHomeGroup[];
 

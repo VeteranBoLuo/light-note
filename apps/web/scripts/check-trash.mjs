@@ -275,6 +275,28 @@ try {
     scenarios++;
   }
   for (const width of [1440, 390]) {
+    for (const theme of ['day', 'night']) {
+      const page = await open(width, { state: 'delete-outcome-unknown', theme, density: 'small' });
+      if (width < 768) {
+        await page.locator('.mobile-list-row').first().click();
+        await page.locator('.mobile-page-actions__item').filter({ hasText: '彻底删除' }).click();
+      } else {
+        await page.locator('.table-row .trash-delete').first().click();
+      }
+      await page.locator('.bAlert .b_btn').last().click();
+      const warning = page.getByText('已确认删除 0 项。有一批结果待核对，请查看回收站。', { exact: true });
+      await warning.waitFor();
+      assert.equal(await page.locator('.b-message-error').count(), 0);
+      await page.waitForFunction(() =>
+        document.querySelector('.trash-mobile-summary, .resource-page-heading p')?.textContent.includes('776'),
+      );
+      await fits(page);
+      await screenshot(page, `${width}-${theme}-delete-outcome-unknown`);
+      await page.close();
+      scenarios++;
+    }
+  }
+  for (const width of [1440, 390]) {
     const page = await open(width);
     await page.getByPlaceholder('搜索已删除内容').fill('不存在的资料');
     await page.locator('.trash-empty-state').filter({ hasText: '没有找到匹配的内容' }).waitFor();
