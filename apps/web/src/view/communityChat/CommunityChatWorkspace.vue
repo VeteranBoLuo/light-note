@@ -38,7 +38,7 @@
       </div>
     </aside>
 
-    <div class="community-workspace__conversation">
+    <div class="community-workspace__conversation" :class="{ 'has-keyboard-trial': keyboardTrial && currentRoom }">
       <header v-if="currentRoom" class="community-conversation-header">
         <div class="community-conversation-header__title">
           <slot v-if="!$slots['header-title']" name="header-navigation">
@@ -69,6 +69,7 @@
           </div>
         </div>
         <div class="community-conversation-header__actions">
+          <ChatKeyboardTrialPanel v-if="canTestKeyboard && currentUser.role === 'root' && !keyboardTrial" />
           <BButton
             ref="historyButton"
             class="community-conversation-header__tool"
@@ -84,6 +85,7 @@
           </BButton>
         </div>
       </header>
+      <ChatKeyboardTrialPanel v-if="keyboardTrial && currentRoom" :trial="keyboardTrial" :reading="keyboardReading" />
 
       <div class="community-message-stream" :aria-busy="initialLoading">
         <ChatMessageSkeleton v-if="initialLoading" :label="t('communityChat.messagesLoading')" />
@@ -969,6 +971,8 @@
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
   import { useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
   import { mobileChatKeyboardSettlingKey } from '@/composables/mobileChatKeyboardMotion';
+  import ChatKeyboardTrialPanel from './ChatKeyboardTrialPanel.vue';
+  import type { ChatKeyboardReading, ChatKeyboardTrial } from '@/composables/chatKeyboardTiming';
   import { attachChatKeyboardKey } from '@/composables/nativeChatKeyboard';
   import { useCommunityChatReadSync } from '@/composables/useCommunityChatReadSync';
   import FilePreview from '@/components/FilePreview.vue';
@@ -1399,13 +1403,22 @@
           pendingAttachments.value.some((attachment) => attachment.kind === 'file'))),
   );
   const workspaceActive = useCommunityChatActivation();
+  const keyboardReading = ref<ChatKeyboardReading>();
+  const canTestKeyboard = computed(() => workspaceActive.value && bookmark.isMobile && !!window.LightNoteAndroid?.addEventListener);
+  const keyboardTrial = computed<ChatKeyboardTrial | undefined>(() => {
+    if (!canTestKeyboard.value || route.query.imeTrace !== '1') return;
+    const mode = route.query.imeMode;
+    return mode === 'smooth' || mode === 'resize' ? mode : 'current';
+  });
   const attachChatKeyboard = inject(attachChatKeyboardKey, null);
   watch(
-    [() => workspaceActive.value && bookmark.isMobile, composerEl, messageListEl],
-    ([active, composer, list], _, onCleanup) => {
+    [() => workspaceActive.value && bookmark.isMobile, composerEl, messageListEl, keyboardTrial],
+    ([active, composer, list, trial], _, onCleanup) => {
       if (active && composer && list && attachChatKeyboard) {
+        keyboardReading.value = undefined;
         onCleanup(attachChatKeyboard({
-          composer, list,
+          composer, list, trial,
+          reportTiming: trial ? reading => { keyboardReading.value = reading; } : undefined,
           shouldFollowLatest: messageViewport.shouldFollowLatest,
           reconcile: () => messageViewport.reconcileGeometry({ immediateFollow: true }),
         }));
@@ -5534,6 +5547,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .community-workspace__conversation.has-keyboard-trial {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
 
   .community-message-stream {

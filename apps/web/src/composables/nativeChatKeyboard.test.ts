@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ChatKeyboardTrial } from './chatKeyboardTiming';
 import { attachNativeChatKeyboard } from './nativeChatKeyboard';
 
-function setup({ follow = true, scrollHeight = 800 } = {}) {
+function setup({ follow = true, scrollHeight = 800, trial }: { follow?: boolean; scrollHeight?: number; trial?: ChatKeyboardTrial } = {}) {
   const host = document.createElement('main');
   host.innerHTML = '<section><div><article><p></p></article></div></section><footer><textarea></textarea></footer><nav></nav>';
   document.body.append(host);
@@ -29,7 +30,7 @@ function setup({ follow = true, scrollHeight = 800 } = {}) {
     removeEventListener: (type, fn) => events.removeEventListener(type, fn as EventListener),
   };
   const setState = vi.fn();
-  const dispose = attachNativeChatKeyboard({ composer, list, shouldFollowLatest: () => follow, reconcile: () => {} }, {
+  const dispose = attachNativeChatKeyboard({ composer, list, trial, shouldFollowLatest: () => follow, reconcile: () => {} }, {
     shell: host, nav, navHeight: () => 56, setState,
   });
   composer.firstElementChild!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -59,6 +60,33 @@ afterEach(() => {
 });
 
 describe('Android 聊天键盘', () => {
+  it('平滑曲线组与当前组使用相同的端点和时长，但中途位置不同', () => {
+    vi.useFakeTimers();
+    const play = (trial: 'current' | 'smooth') => {
+      const s = setup({ trial });
+      const { animate } = captureAnimations(s);
+      try {
+        s.position('start', 280, { at: Date.now(), duration: 250, heights: [0, 230, 280] });
+        return animate.mock.calls[0];
+      } finally { s.dispose(); }
+    };
+    const [current, timing] = play('current');
+    const [smooth, smoothTiming] = play('smooth');
+    expect(smoothTiming.duration).toBe(timing.duration);
+    expect(smooth[0]).toEqual(current[0]);
+    expect(smooth.at(-1)).toEqual(current.at(-1));
+    expect(smooth[(smooth.length - 1) / 2]).not.toEqual(current[1]);
+  });
+
+  it('系统避让组不订阅原生跟随，也不接管页面位置', () => {
+    const s = setup({ trial: 'resize' });
+    s.position('rest', 280);
+    expect(s.composer.style.transform).toBe('');
+    expect(s.host.style.height).toBe('');
+    s.dispose();
+    expect(s.post).not.toHaveBeenCalled();
+  });
+
   it('普通弹收在同一时间轴播放，新一轮收起不受上一次动画结束回调影响', () => {
     const s = setup();
     const { effects, animate } = captureAnimations(s);

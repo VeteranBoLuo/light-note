@@ -1,12 +1,14 @@
 import type { InjectionKey } from 'vue';
 import { postAndroidMessage } from '@/utils/androidBridge';
-import { createChatKeyboardTiming } from './chatKeyboardTiming';
+import { createChatKeyboardTiming, type ChatKeyboardTrial, type ChatKeyboardReading } from './chatKeyboardTiming';
 
 interface ChatKeyboardTargets {
   composer: HTMLElement;
   list: HTMLElement;
   shouldFollowLatest: () => boolean;
   reconcile: () => void;
+  trial?: ChatKeyboardTrial;
+  reportTiming?: (reading: ChatKeyboardReading) => void;
 }
 
 export const attachChatKeyboardKey: InjectionKey<(targets: ChatKeyboardTargets) => () => void> = Symbol('attachChatKeyboard');
@@ -58,9 +60,10 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
   const { list, composer } = targets;
   const stream = list.parentElement;
   const content = list.firstElementChild;
+  if (targets.trial === 'resize') return () => {};
   if (!bridge?.addEventListener || !bridge.removeEventListener || !stream || !(content instanceof HTMLElement)) return () => {};
   const layers = { stream, content };
-  const timing = createChatKeyboardTiming(composer);
+  const timing = targets.reportTiming ? createChatKeyboardTiming(composer, targets.reportTiming) : undefined;
 
   let subscribed = false;
   let active = false;
@@ -132,7 +135,6 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     if (restoreTop !== undefined) list.scrollTop = restoreTop;
     targets.reconcile();
     host.setState(true, inset > 0, false);
-    if (inset > 0) timing?.opened(inset);
   }
 
   function prepare() {
@@ -232,6 +234,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
 
   function confirmRest(inset: number) {
     settle(inset);
+    if (inset > 0) timing?.opened(inset);
     if (sawKeyboard && inset === 0) release();
   }
 
@@ -299,7 +302,7 @@ export function attachNativeChatKeyboard(targets: ChatKeyboardTargets, host: Cha
     const duration = Math.max(1, tailDuration * 0.75, Math.min(remaining, tailDuration));
     const tailStart = curveHeight(position.heights, progress);
     const tailDistance = position.heights[position.heights.length - 1] - tailStart;
-    const ease = handoff || remaining < duration || !tailDistance;
+    const ease = targets.trial === 'smooth' || handoff || remaining < duration || !tailDistance;
     // 三次 Hermite 曲线从交接时的速度开始，在终点停下。反向或极短尾程时限制切线以免越界。
     const tangent = Math.min(3, Math.max(0, incomingSpeed * duration / (to - from)));
     const count = ease ? 21 : position.heights.length;
