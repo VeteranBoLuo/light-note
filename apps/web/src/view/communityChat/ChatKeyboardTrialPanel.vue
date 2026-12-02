@@ -51,7 +51,24 @@
 </script>
 
 <style scoped>
-  .keyboard-trial { padding: var(--ui-space-4) var(--ui-space-8); background: var(--card-background); color: var(--text-color); }
-  .keyboard-trial__modes { display: flex; flex-wrap: wrap; gap: var(--ui-space-4); }
-  output { display: block; min-height: calc(var(--ui-font-12) * 2.8); white-space: pre-line; font-size: var(--ui-font-12); line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .keyboard-trial {
+    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    background: var(--card-background);
+    color: var(--text-color);
+  }
+
+  .keyboard-trial__modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px);
+  }
+
+  output {
+    display: block;
+    min-height: calc(var(--ui-font-12, 12px) * 2.8);
+    white-space: pre-line;
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
 </style>
