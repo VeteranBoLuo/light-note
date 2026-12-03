@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 前端部署:本地构建 → staging 解包 → 继承上一版哈希资源 → 原子切换
+# 前端部署：本地构建 → 暂存目录传输与校验 → 继承上一版资源 → 切换
 set -euo pipefail
 DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 RELEASE_SHA="$(bash "$DEPLOY_SCRIPT_DIR/check-deploy-release.sh" "${1:-}")"
@@ -10,31 +10,76 @@ HOST="${LIGHTNOTE_DEPLOY_HOST:?请设置 LIGHTNOTE_DEPLOY_HOST，例如 deploy-u
 KEY="$(resolve_deploy_ssh_key "${LIGHTNOTE_DEPLOY_SSH_KEY:?请设置 LIGHTNOTE_DEPLOY_SSH_KEY 为本机 SSH 私钥路径}")"
 [ -f "$KEY" ] || { echo "SSH 私钥不存在: $KEY" >&2; exit 1; }
 REMOTE="/www/wwwroot"
-TS="$(date +%Y%m%d%H%M%S)"
-LOCAL_ARCHIVE="$(mktemp -t light-note-web-dist)"
-REMOTE_ARCHIVE="/tmp/ln-web-dist-$TS.tgz"
-cleanup_local_archive() {
-  rm -f "$LOCAL_ARCHIVE"
-}
-trap cleanup_local_archive EXIT
+TRANSFER="${LIGHTNOTE_WEB_TRANSFER:-incremental}"
+case "$TRANSFER" in
+  incremental) command -v rsync >/dev/null || { echo 'Web 增量发布需要 rsync' >&2; exit 1; } ;;
+  archive) ;;
+  *) echo 'LIGHTNOTE_WEB_TRANSFER 必须为 incremental 或 archive' >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/.."
+DIST="apps/web/dist"
+CHECKSUMS="$DIST/.lightnote-release-checksums"
+TEMP_DIR="$(mktemp -d -t light-note-web-dist.XXXXXXXX)"
+remote_stage=''
+remote_archive=''
+cleanup() {
+  rm -rf -- "$TEMP_DIR"
+  rm -f -- "$CHECKSUMS"
+  if [ -n "$remote_stage" ]; then
+    ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" rm -rf -- "$remote_stage" || true
+  fi
+  if [ -n "$remote_archive" ]; then
+    ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" rm -f -- "$remote_archive" || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-echo "🏗  构建前端(增量)…"
+echo '🏗  构建生产 Web 并预渲染…'
+build_started=$SECONDS
 node scripts/ensure-android-release-apk.mjs
 # CI/debug 可跳过预渲染；生产发布必须生成并校验全部公开 SEO 页面。
 SKIP_PRERENDER=0 pnpm --filter web build
 node scripts/ensure-android-release-apk.mjs --verify-dist
 PDF_WORKER_RELATIVE="$(node apps/web/scripts/verify-pdf-worker-artifact.mjs --print-path)"
+echo "生产构建与校验耗时 $((SECONDS - build_started)) 秒"
 
-echo "📦  打包 dist…"
-# COPYFILE_DISABLE=1:阻止 macOS tar 往包里塞 ._* AppleDouble 元数据文件(服务器上是纯垃圾)
-COPYFILE_DISABLE=1 tar czf "$LOCAL_ARCHIVE" -C apps/web dist
+transfer_started=$SECONDS
+(cd "$DIST" && find . -type f -exec shasum -a 256 -- {} +) > "$TEMP_DIR/checksums"
+mv "$TEMP_DIR/checksums" "$CHECKSUMS"
+checksum_digest="$(shasum -a 256 < "$CHECKSUMS")"
+checksum_digest="${checksum_digest%% *}"
+TS="$(date +%Y%m%d%H%M%S)$(printf '%05d%05d' "$RANDOM" "$RANDOM")"
+
+install_args=("$REMOTE" "$TS" "$checksum_digest")
+if [ "$TRANSFER" = incremental ]; then
+  echo '🚀  增量同步 Web 暂存目录…'
+  stage="$REMOTE/dist_stage_$TS"
+  ssh -i "$KEY" "$HOST" mkdir -- "$stage"
+  remote_stage="$stage"
+  # 校验内容后复用当前版本文件，在暂存目录生成独立副本。
+  rsync -rtzc --stats --copy-dest="$REMOTE/dist" -e "ssh -i \"$KEY\"" \
+    "$DIST/" "$HOST:$stage/"
+else
+  echo '📦  打包并上传完整 Web 产物…'
+  local_archive="$TEMP_DIR/dist.tgz"
+  remote_archive="/tmp/ln-web-dist-$TS.tgz"
+  COPYFILE_DISABLE=1 tar czf "$local_archive" -C apps/web dist
+  scp -i "$KEY" "$local_archive" "$HOST:$remote_archive"
+  install_args+=("$remote_archive")
+fi
+echo "准备与传输耗时 $((SECONDS - transfer_started)) 秒"
+
 bash "$DEPLOY_SCRIPT_DIR/check-deploy-release.sh" "$RELEASE_SHA" >/dev/null
-
-echo "🚀  上传 + 原子切换(兼容上一版已打开页面,滚动保留最近 1 个备份)…"
-scp -i "$KEY" "$LOCAL_ARCHIVE" "$HOST:$REMOTE_ARCHIVE"
-ssh -i "$KEY" "$HOST" bash -s -- "$REMOTE" "$TS" "$REMOTE_ARCHIVE" \
+echo '🔎  校验线上暂存产物并切换…'
+install_started=$SECONDS
+ssh -i "$KEY" "$HOST" bash -s -- "${install_args[@]}" \
   < "$DEPLOY_SCRIPT_DIR/lib/install-web-release.sh"
+remote_stage=''
+remote_archive=''
+echo "服务端校验与切换耗时 $((SECONDS - install_started)) 秒"
 
 code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://boluo66.top || echo 000)"
 if [ "$code" = "200" ]; then

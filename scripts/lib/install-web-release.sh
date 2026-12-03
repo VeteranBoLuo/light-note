@@ -1,31 +1,72 @@
 #!/usr/bin/env bash
-# 在目标机安装已上传的 Web 产物。参数:远端根目录、版本时间戳、压缩包路径。
+# 在目标机安装已上传的 Web 产物。参数：根目录、版本标识、清单 SHA-256、可选压缩包。
 set -euo pipefail
 REMOTE_ROOT="${1:?缺少远端根目录}"
 RELEASE_TS="${2:?缺少版本时间戳}"
-ARCHIVE_PATH="${3:?缺少产物压缩包路径}"
+CHECKSUM_DIGEST="${3:?缺少产物校验清单摘要}"
+ARCHIVE_PATH="${4:-}"
 case "$RELEASE_TS" in
   *[!0-9]*) echo "版本时间戳只能包含数字: $RELEASE_TS" >&2; exit 1 ;;
 esac
+[[ "$CHECKSUM_DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo '产物校验清单摘要无效' >&2; exit 1; }
 STAGE_PATH="$REMOTE_ROOT/dist_stage_$RELEASE_TS"
+BACKUP_PATH="$REMOTE_ROOT/dist_bak_$RELEASE_TS"
+LOCK_PATH="$REMOTE_ROOT/.lightnote-web-release-lock"
+CHECKSUM_FILE='.lightnote-release-checksums'
+owns_stage=false
+owns_lock=false
+moving_dist=false
 
 cleanup_stage() {
-  rm -f "$ARCHIVE_PATH"
-  if [ -n "${STAGE_PATH:-}" ] && [ -d "$STAGE_PATH" ]; then
-    rm -rf "$STAGE_PATH"
+  if "$moving_dist" && [ -d "$BACKUP_PATH" ] && [ ! -e dist ] && [ ! -L dist ]; then
+    mv -- "$BACKUP_PATH" dist
+  fi
+  if [ -n "$ARCHIVE_PATH" ]; then
+    rm -f -- "$ARCHIVE_PATH"
+  fi
+  if "$owns_stage"; then
+    rm -rf -- "$STAGE_PATH"
+  fi
+  if "$owns_lock"; then
+    rmdir -- "$LOCK_PATH"
   fi
 }
 trap cleanup_stage EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 cd "$REMOTE_ROOT"
-if [ -e "$STAGE_PATH" ]; then
-  echo "暂存目录已存在,拒绝覆盖: $STAGE_PATH" >&2
-  exit 1
+if [ -n "$ARCHIVE_PATH" ]; then
+  mkdir -- "$STAGE_PATH"
+  owns_stage=true
+  tar xzf "$ARCHIVE_PATH" -C "$STAGE_PATH" --strip-components=1
+else
+  [ -d "$STAGE_PATH" ] && [ ! -L "$STAGE_PATH" ] || { echo '缺少有效的 Web 暂存目录' >&2; exit 1; }
+  owns_stage=true
 fi
-mkdir "$STAGE_PATH"
-tar xzf "$ARCHIVE_PATH" -C "$STAGE_PATH" --strip-components=1
 [ -f "$STAGE_PATH/index.html" ] || { echo "新 dist 缺少 index.html" >&2; exit 1; }
 [ -f "$STAGE_PATH/.lightnote-release-assets" ] || { echo "新 dist 缺少静态资源清单" >&2; exit 1; }
+if ! (
+  cd "$STAGE_PATH" &&
+    printf '%s  %s\n' "$CHECKSUM_DIGEST" "$CHECKSUM_FILE" | shasum -a 256 --check --status &&
+    shasum -a 256 --check --strict --quiet "$CHECKSUM_FILE"
+); then
+  echo 'Web 暂存产物完整性校验失败' >&2
+  exit 1
+fi
+rm -- "$STAGE_PATH/$CHECKSUM_FILE"
+
+if ! mkdir -- "$LOCK_PATH"; then
+  echo 'Web 发布切换锁不可用，停止本次切换' >&2
+  exit 1
+fi
+owns_lock=true
+[ ! -e "$BACKUP_PATH" ] && [ ! -L "$BACKUP_PATH" ] || { echo '备份目录已存在，停止本次切换' >&2; exit 1; }
+if [ -L dist ] || { [ -e dist ] && [ ! -d dist ]; }; then
+  echo '现网 dist 不是有效目录，停止本次切换' >&2
+  exit 1
+fi
 
 # Keep validators stable across unrelated Web builds. Revision-named manor art
 # is served immutable: replacing its bytes requires a new filename revision.
@@ -64,10 +105,14 @@ if [ -d dist/assets ]; then
 fi
 
 if [ -d dist ]; then
-  mv dist "dist_bak_$RELEASE_TS"
+  moving_dist=true
+  mv -- dist "$BACKUP_PATH"
 fi
-mv "$STAGE_PATH" dist
-STAGE_PATH=""
+if ! mv -- "$STAGE_PATH" dist; then
+  echo '切换 Web 暂存目录失败' >&2
+  exit 1
+fi
+owns_stage=false
 
 { ls -1d dist_bak_* 2>/dev/null || true; } | sort -r | tail -n +2 | while IFS= read -r stale_backup; do
   case "$stale_backup" in

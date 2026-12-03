@@ -1,0 +1,15 @@
+name: Setup pnpm workspace
+description: Install the pinned Node.js and pnpm versions and restore workspace dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10.25.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: pnpm
+        cache-dependency-path: pnpm-lock.yaml
+    - shell: bash
+      run: pnpm install --frozen-lockfile

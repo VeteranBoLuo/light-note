@@ -5,6 +5,12 @@ name: 部署前端到服务器（手动触发）
 # SSH 连接使用仓库 Secret HOST、USERNAME 和 SSH_PRIVATE_KEY。
 on:
   workflow_dispatch:
+    inputs:
+      transfer:
+        description: Web 产物传输方式
+        type: choice
+        options: [incremental, archive]
+        default: incremental
 
 permissions:
   contents: read
@@ -60,4 +66,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LIGHTNOTE_DEPLOY_HOST: ${{ format('{0}@{1}', secrets.USERNAME, secrets.HOST) }}
           LIGHTNOTE_DEPLOY_SSH_KEY: ~/.ssh/hermes_server
+          LIGHTNOTE_WEB_TRANSFER: ${{ inputs.transfer }}
         run: pnpm deploy:web

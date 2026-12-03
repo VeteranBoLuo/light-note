@@ -38,15 +38,7 @@ jobs:
       TZ: Asia/Shanghai
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.25.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: 启动独立 MySQL 5.7（无网络监听与生产凭据）
         shell: bash
         run: |
@@ -82,10 +74,32 @@ jobs:
         if: always()
         run: docker rm -fv light-note-ci-mysql || true
 
-  quality:
-    name: 类型检查、测试与构建
+  web-tests:
+    name: Web 测试 (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - name: 运行 Web 测试分片
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter web test --shard="$SHARD"
+
+  server-tests:
+    name: 服务端测试 (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     # CI 只使用无权限占位配置，避免测试导入模块时连接生产数据库或真实 OBS。
     env:
       TZ: Asia/Shanghai
@@ -99,26 +113,32 @@ jobs:
       OBS_ENDPOINT: https://obs.example.invalid
       OBS_BUCKET_NAME: light-note-ci
     steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - name: 安装真实图片转换测试运行时
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libheif-plugin-libde265
+          convert -version
+      - name: 运行服务端测试分片
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter server test --shard="$SHARD"
+
+  quality:
+    name: 类型检查与构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Shanghai
+    steps:
       - name: 读取仓库内容
         uses: actions/checkout@v4
         with:
           # 密度增量检查需要 PR 目标基线或 push 前提交，不能只取当前 HEAD。
           fetch-depth: 0
 
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.25.0
-
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
 
       - name: 检查新增固定界面尺寸
         shell: bash
@@ -136,23 +156,14 @@ jobs:
       - name: 检查界面密度尺寸目录与标准档回退
         run: pnpm --dir apps/web run check:ui-density
 
-      - name: 安装真实图片转换测试运行时
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y imagemagick libheif-plugin-libde265
-          convert -version
-
-      - name: 类型检查
-        run: pnpm typecheck
-
-      - name: 运行测试
-        run: pnpm test
+      - name: 运行其他工作区测试
+        run: pnpm --filter '!web' --filter '!server' --filter '!light-note' -r test
 
       - name: 校验公开 SEO 产物门禁
         run: node --test apps/web/scripts/verify-seo-artifacts.test.mjs
 
       - name: 验证生产发布门禁
-        run: node --test scripts/check-deploy-release.test.mjs
+        run: node --test scripts/check-deploy-release.test.mjs scripts/install-web-release.test.mjs
 
       - name: 校验 AI 模型访问边界
         run: pnpm --filter server check:ai-model-access
@@ -161,3 +172,25 @@ jobs:
         run: pnpm build:web
         env:
           SKIP_PRERENDER: "1"
+
+  release-gate:
+    name: CI 发布门禁
+    needs: [security, mysql, web-tests, server-tests, quality]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 确认所有检查通过
+        env:
+          SECURITY: ${{ needs.security.result }}
+          MYSQL: ${{ needs.mysql.result }}
+          WEB_TESTS: ${{ needs.web-tests.result }}
+          SERVER_TESTS: ${{ needs.server-tests.result }}
+          QUALITY: ${{ needs.quality.result }}
+        run: |
+          for check in SECURITY MYSQL WEB_TESTS SERVER_TESTS QUALITY; do
+            if [ "${!check}" != success ]; then
+              echo "$check: ${!check:-missing}"
+              exit 1
+            fi
+          done
