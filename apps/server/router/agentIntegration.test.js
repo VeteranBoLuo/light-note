@@ -13,6 +13,8 @@ const fixture = vi.hoisted(() => ({
   clearInactive: vi.fn(async () => 2),
   issueManual: vi.fn(async () => ({ accessToken: 'fixture', expiresAt: null })),
   issueGrant: vi.fn(async () => ({ id: 'c7316f72-ec32-4c57-8c4e-25a4513c7a00', state: 'pending' })),
+  listAgentGrants: vi.fn(),
+  readLatestAgentCallsByGrant: vi.fn(),
 }));
 
 vi.mock('../db/index.js', () => ({ default: {} }));
@@ -35,6 +37,7 @@ vi.mock('../util/agentIntegration/grants.js', async (importOriginal) => {
     clearInactiveAgentGrants: fixture.clearInactive,
     issueManualAgentGrant: fixture.issueManual,
     issueAgentGrant: fixture.issueGrant,
+    listAgentGrants: fixture.listAgentGrants,
     requireAgentGrant: async (authorization) => {
       const grant = fixture.grants.get(authorization);
       if (!grant || grant.revoked) throw new original.AgentAccessError('AGENT_AUTH_INVALID', 401, 'Invalid grant');
@@ -48,6 +51,10 @@ vi.mock('../util/agentIntegration/grants.js', async (importOriginal) => {
     recordAgentUse: async () => {},
   };
 });
+
+vi.mock('../util/agentIntegration/callLogs.js', () => ({
+  readLatestAgentCallsByGrant: fixture.readLatestAgentCallsByGrant,
+}));
 
 vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
   const original = await importOriginal();
@@ -113,6 +120,28 @@ it('游客可读取工具摘要，授权与接口说明仍要求网站会话', a
   }
   expect((await fetch(baseUrl + '/grants')).status).toBe(403);
   expect((await fetch(baseUrl + '/catalog/whoami/contract')).status).toBe(403);
+});
+
+it('本人授权列表按授权 ID 补最近调用，连接状态沿用活动记录', async () => {
+  const [called, handshakeOnly] = agents;
+  const lastCallAt = '2026-12-01T11:30:00.000Z';
+  const lastUsedAt = '2026-12-01T11:45:00.000Z';
+  const items = [called, handshakeOnly].map(({ id }) => ({ id, state: 'connected', lastUsedAt }));
+  fixture.listAgentGrants.mockResolvedValue({ items, hasMore: true, hasInactive: false });
+  fixture.readLatestAgentCallsByGrant.mockResolvedValue(new Map([[called.id, lastCallAt]]));
+
+  const response = await fetch(baseUrl + '/grants?page=2', {
+    headers: { 'X-Fixture-Website-User': called.userId },
+  });
+  expect(response.status).toBe(200);
+  expect(fixture.listAgentGrants).toHaveBeenCalledExactlyOnceWith(called.userId, 2);
+  expect(fixture.readLatestAgentCallsByGrant).toHaveBeenCalledExactlyOnceWith(called.userId, [called.id, handshakeOnly.id]);
+  const { data } = await response.json();
+  expect(data).toEqual({
+    items: [{ ...items[0], lastCallAt }, { ...items[1], lastCallAt: null }],
+    hasMore: true,
+    hasInactive: false,
+  });
 });
 
 it('仅网站账号可签发手动接入令牌，凭据响应不缓存', async () => {

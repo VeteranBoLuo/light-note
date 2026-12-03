@@ -85,7 +85,7 @@ try {
                     element.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {})),
                   ),
                 );
-                assert.match(await receipt.innerText(), new RegExp(`水滴 \\+${scenario === 'partial' ? 2 : 25}`));
+                assert.match(await receipt.innerText(), new RegExp(`水滴 \\+${scenario === 'partial' ? 2 : 20}`));
                 assert.equal(await claim.count(), 0, `${panel}/${scenario}: already claimed action remained`);
                 assert.equal(
                   await page.evaluate(
@@ -113,7 +113,7 @@ try {
                 const snapshot = await page.evaluate(() => window.growthClaimFixture.snapshot());
                 assert.equal(snapshot.claimable.count, 0);
                 assert.equal(snapshot.claimable.manor.water, 0);
-                if (scenario === 'partial') assert.equal(snapshot.claimable.manor.pending, 23);
+                if (scenario === 'partial') assert.equal(snapshot.claimable.manor.pending, 18);
                 if (scenario === 'mixed') {
                   const text = await page.locator('body').innerText();
                   assert.match(text, /131 EXP/);

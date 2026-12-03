@@ -1,4 +1,4 @@
-export const MANOR_VERSION: 'knowledge-manor-v5';
+export const MANOR_VERSION: 'knowledge-manor-v6';
 export const MANOR_COMMANDS: readonly string[];
 export interface ManorState {
   version: string;

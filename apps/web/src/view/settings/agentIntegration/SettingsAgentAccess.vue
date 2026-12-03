@@ -147,8 +147,8 @@
               ><dd>{{ grant.expiresAt ? formatDate(grant.expiresAt) : t('agentIntegration.durations.permanent') }}</dd></div
             >
             <div
-              ><dt>{{ t('agentIntegration.lastUsed') }}</dt
-              ><dd>{{ grant.lastUsedAt ? formatDate(grant.lastUsedAt) : t('agentIntegration.neverUsed') }}</dd></div
+              ><dt>{{ t('agentIntegration.lastCall') }}</dt
+              ><dd>{{ grant.lastCallAt ? formatDate(grant.lastCallAt) : t('agentIntegration.noCallRecorded') }}</dd></div
             >
           </dl>
           <div
@@ -278,6 +278,7 @@
     type AgentAction,
     type AgentExpiry,
     type AgentGrant,
+    type AgentGrantPage,
     type AgentGroup,
   } from '@/api/agentIntegrationApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -313,7 +314,7 @@
   const savingName = ref(false);
   const nameSaveFailed = ref(false);
   const now = ref(Date.now());
-  const grants = ref<AgentGrant[]>([]);
+  const grants = ref<AgentGrantPage['items']>([]);
   const page = ref(1);
   const hasMore = ref(false);
   const hasInactive = ref(false);
@@ -336,11 +337,14 @@
   let disposed = false;
 
   const stateTones = { pending: 'pending', issued: 'pending', connected: 'success', revoked: 'danger', expired: 'neutral' } as const;
-  const actionsLabel = computed(() =>
-    new Intl.ListFormat(locale.value, { style: 'short' }).format(
-      props.actions.map((action) => t('agentIntegration.actions.' + action)),
-    ),
-  );
+  const actionsLabel = computed(() => {
+    const language = locale.value;
+    const labels = props.actions.map((action) => t('agentIntegration.actions.' + action));
+    if (typeof Intl.ListFormat === 'function') {
+      return new Intl.ListFormat(language, { style: 'short' }).format(labels);
+    }
+    return labels.join(language.startsWith('zh') ? '、' : ', ');
+  });
   const durationOptions = computed(() => [
     { value: 'permanent', label: t('agentIntegration.durations.permanent') },
     { value: '30', label: t('agentIntegration.durations.minutes', { count: 30 }) },

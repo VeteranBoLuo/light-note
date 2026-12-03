@@ -17,7 +17,7 @@ export type AgentGrant = {
   state: AgentGrantState;
 };
 export type AgentGrantPage = {
-  items: AgentGrant[];
+  items: (AgentGrant & { lastCallAt: string | null })[];
   hasMore: boolean;
   hasInactive: boolean;
 };

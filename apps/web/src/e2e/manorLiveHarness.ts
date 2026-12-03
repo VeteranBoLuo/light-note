@@ -77,10 +77,10 @@ const get = () => {
       if (params.get('scenario') === 'fishing-pity') { state.firstCastDone=true;state.bait=2; }
       if (params.get('scenario') === 'pickups') { state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null; }
       if (params.get('scenario') === 'sync') {state.birdSeedDay=M.day(state);state.birdSeedPickedDay=null;(state.fertilizers as Record<string,number>).rabbit=1;}
-      // 三项都已完成：daily-all 未领；daily-legacy 是按旧规则领满 20 滴的 v3 存档；daily-partial 水桶差 2 滴满；daily-claimed 已领完
+      // 三项都已完成。daily-legacy 用 v5 已领 25 滴验证降档；daily-partial 只剩 2 滴容量。
       if (params.get('scenario')?.startsWith('daily-')) {
         state.dailyDone=[true,true,true];
-        if (params.get('scenario') === 'daily-legacy') {state.water=35;state.version='knowledge-manor-v3';state.dailyWaterClaims=[5,5,5];state.dailyWaterBonusClaimed=5;}
+        if (params.get('scenario') === 'daily-legacy') {state.water=35;state.version='knowledge-manor-v5';state.dailyWaterClaims=[25,0,0];}
         if (params.get('scenario') === 'daily-partial') state.water=58;
         if (params.get('scenario') === 'daily-claimed') {state.water=10;M.claimAllDailyWater(state);}
       }

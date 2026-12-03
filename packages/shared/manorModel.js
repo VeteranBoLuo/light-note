@@ -2,11 +2,12 @@
    Existing crop prices, growth cycles and the shared points currency are preserved.
    Time, random outcomes and mutations are authorised by the server command boundary. */
 const GardenModel = (() => {
+  // 每日任务按完成项数分档，不区分是哪一项。
+  const DAILY_WATER_TIERS = Object.freeze([10, 15, 20]);
   const RULES = Object.freeze({
-    // 每日任务按完成项数分档：完成 1 / 2 / 3 项累计可领 10 / 20 / 25 滴，不分是哪一项。
     // 过滤器另产 6 / 8 / 10 滴。每块地浇水 5 滴。
-    dailyWaterTiers: Object.freeze([10, 20, 25]),
-    dailyWater: 25,
+    dailyWaterTiers: DAILY_WATER_TIERS,
+    dailyWater: DAILY_WATER_TIERS[2],
     waterCap: 60,
     purifierCost: 240,
     purifierWater: 6,
@@ -481,8 +482,7 @@ const GardenModel = (() => {
   }
   // 今天累计可领多少水：只看完成了几项，不区分是哪一项。
   const dailyWaterEarned = s => [0, ...RULES.dailyWaterTiers][s.dailyDone.filter(Boolean).length] || 0;
-  // 今日已领合计。分档后不再按项记录，新领取记在第 0 格；旧版按项和全完成奖励的领取量一并计入，
-  // 换规则当天不会多领。
+  // 新领取记在第 0 格；旧版按项与全完成奖励仍计入已领。规则下调后也保留实际已领和库存。
   const dailyWaterClaimed = s => (s.dailyWaterClaims || []).reduce((n, v) => n + v, 0) + (s.dailyWaterBonusClaimed || 0);
   // 庄园内外共用当日水滴领取额度；水桶装不下的部分留待当日领取。
   const pendingDailyWater = s => Math.max(0, dailyWaterEarned(s) - dailyWaterClaimed(s));

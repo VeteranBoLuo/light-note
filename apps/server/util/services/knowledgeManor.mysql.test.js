@@ -342,10 +342,10 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     await expect(service.execute('owner',{...input(1,'claimAllDailyWater'),version:'knowledge-manor-v1'})).rejects.toMatchObject({code:'MANOR_VERSION_UNSUPPORTED'});
     const claimed=await service.execute('owner',input(1,'claimAllDailyWater'));
     expect(claimed.state.seeds).toEqual({radish:7});
-    expect(claimed.state.water).toBe(55);
+    expect(claimed.state.water).toBe(50);
     expect((await rows('knowledge_manor_operations'))).toHaveLength(2);
   });
-  it('v2 当天已领十五滴按新规则补十滴，并发和重试不重复发放或变更主站积分', async () => {
+  it('v2 当天已领十五滴按新规则补五滴，并发和重试不重复发放或变更主站积分', async () => {
     const adopted=await adopt(),old={...adopted.state,version:'knowledge-manor-v2',water:35,dailyWaterClaims:[5,5,5],emptyCastStreak:3};
     delete old.dailyWaterBonusClaimed;delete old.wallet;
     await db.query("UPDATE knowledge_manors SET state_json=? WHERE user_id='owner'",[JSON.stringify(old)]);
@@ -359,8 +359,8 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
     expect(results.find(r=>r.status==='rejected').reason).toMatchObject({code:'MANOR_REVISION_CONFLICT'});
     const winner=results.findIndex(r=>r.status==='fulfilled');
-    expect(results[winner].value).toMatchObject({result:{water:10,pending:0},state:{water:45,dailyWaterBonusClaimed:0,emptyCastStreak:3}});
-    expect(await service.execute('owner',requests[winner])).toMatchObject({replayed:true,result:{water:10},state:{water:45}});
+    expect(results[winner].value).toMatchObject({result:{water:5,pending:0},state:{water:40,dailyWaterBonusClaimed:0,emptyCastStreak:3}});
+    expect(await service.execute('owner',requests[winner])).toMatchObject({replayed:true,result:{water:5},state:{water:40}});
     expect((await service.execute('owner',input(2,'claimAllDailyWater'))).result).toBeNull();
     expect((await rows('user_growth')).find(r=>r.user_id==='owner').points).toBe(60);
     expect(await rows('points_log')).toEqual([]);
@@ -371,8 +371,8 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     await expect(service.execute('owner',request)).rejects.toThrow('fixture receipt failure');
     expect(await service.get('owner')).toMatchObject({revision:1,state:{water:30,dailyWaterBonusClaimed:0}});
     failReceipt=false;
-    expect(await service.execute('owner',request)).toMatchObject({revision:2,result:{water:25,pending:0},state:{water:55,dailyWaterClaims:[25,0,0]}});
-    expect(await service.execute('owner',request)).toMatchObject({replayed:true,state:{water:55,dailyWaterClaims:[25,0,0]}});
+    expect(await service.execute('owner',request)).toMatchObject({revision:2,result:{water:20,pending:0},state:{water:50,dailyWaterClaims:[20,0,0]}});
+    expect(await service.execute('owner',request)).toMatchObject({replayed:true,state:{water:50,dailyWaterClaims:[20,0,0]}});
   });
   it('空竿收据提交失败会回滚进度，同一请求重试只累计一次', async () => {
     const adopted=await adopt();

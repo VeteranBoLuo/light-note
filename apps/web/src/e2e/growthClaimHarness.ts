@@ -2,6 +2,7 @@ import { createApp, defineComponent, h } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import { manorModel } from '@lightnote/shared/manor';
 import request from '@/http/request';
 import { bookmarkStore, useUserStore } from '@/store';
 import { applyUiDensity } from '@/composables/useUiDensity';
@@ -28,13 +29,15 @@ document.body.style.cssText = 'display:block;margin:0;background:var(--backgroun
 applyUiDensity(params.get('density') || 'standard', mobile);
 let signed = scenario !== 'signin';
 let stagesClaimed = signed;
-let waterClaimed = scenario === 'empty' ? 25 : 0;
+const { dailyWater, dailyWaterTiers, waterCap } = manorModel.RULES;
+let waterClaimed = scenario === 'empty' ? dailyWater : 0;
 let mixedClaimed = scenario !== 'mixed';
 let extraExp = 0;
 let extraPoints = 0;
-let water = scenario === 'full' ? 60 : scenario === 'partial' ? 58 : 35;
+let water = scenario === 'full' ? waterCap : scenario === 'partial' ? waterCap - 2 : 35;
 const calls: string[] = [];
-const available = () => Math.min((signed ? 25 : 20) - waterClaimed, 60 - water);
+const pendingWater = () => Math.max(0, dailyWaterTiers[signed ? 2 : 1] - waterClaimed);
+const available = () => Math.min(pendingWater(), waterCap - water);
 const growth = () => ({
   exp: 85 + (signed ? 21 : 0) + extraExp,
   level: 1,
@@ -76,8 +79,8 @@ const attention = () => ({
   water: available(),
   ripe: 0,
   rewards: 0,
-  waterTiers: [10, 20, 25],
-  dailyWater: 25,
+  waterTiers: [...dailyWaterTiers],
+  dailyWater,
 });
 const claimable = () => {
   const daily = {
@@ -88,8 +91,8 @@ const claimable = () => {
     count: available() > 0 ? 1 : 0,
     items: [],
     water: available(),
-    pending: (signed ? 25 : 20) - waterClaimed,
-    bucketFull: water === 60,
+    pending: pendingWater(),
+    bucketFull: water === waterCap,
   };
   const count = daily.count + manor.count + (mixedClaimed ? 0 : 2);
   return {

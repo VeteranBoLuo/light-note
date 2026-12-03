@@ -117,24 +117,24 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     expect(()=>command(s,'claimDailyWater',[0],ctx)).toThrow();
     expect(()=>command(s,'claimDailyWaterBonus',[],ctx)).toThrow();
   });
-  it('按完成项数分档：1 项 10 滴、2 项共 20 滴、3 项共 25 滴，不分是哪一项', () => {
+  it('按完成项数分档：1 项 10 滴、2 项共 15 滴、3 项共 20 滴，不分是哪一项', () => {
     let s = adopted(); s.water = 0;
-    for (const [dailyDone, water] of [[[false, true, false], 10], [[false, true, true], 10], [[true, true, true], 5]]) {
+    for (const [dailyDone, water] of [[[false, true, false], 10], [[false, true, true], 5], [[true, true, true], 5]]) {
       const r = command(s, 'claimAllDailyWater', [], context({ dailyDone }));
       expect(r.result).toEqual({ water, pending: 0 });
       s = r.state;
     }
-    expect(s.water).toBe(25);
+    expect(s.water).toBe(20);
     expect(command(s, 'claimAllDailyWater', [], context({ dailyDone: [true, true, true] })).result).toBeNull();
     for (const dailyDone of [[true, false, false], [false, true, false], [false, false, true]]) {
       expect(M.dailyWaterEarned({ dailyDone })).toBe(10);
     }
-    expect(M.dailyWaterEarned({ dailyDone: [true, false, true] })).toBe(20);
+    expect(M.dailyWaterEarned({ dailyDone: [true, false, true] })).toBe(15);
   });
   it('三项任务完成只领取水滴，不自动赠种，也不回收旧赠种或其他补给', () => {
     const ctx = context({ dailyDone: [true, true, true] });
     const s = command(adopted(), 'claimAllDailyWater', [], ctx).state;
-    expect(s.water).toBe(55);
+    expect(s.water).toBe(50);
     expect(s.seeds).toEqual({radish:3});
     expect(s.rewards).not.toHaveProperty('daily-pack:20261024');
     s.seeds.radish=5;s.rewards['daily-pack:20261024']=s.now;
@@ -143,31 +143,41 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     expect(old.rewards['daily-pack:20261024']).toBe(s.now);
     const local=M.create();M.adopt(local);
     for(let i=0;i<3;i++)expect(M.completeDaily(local,i)).toBe(true);
-    expect(M.claimAllDailyWater(local)).toEqual({water:25,pending:0});
+    expect(M.claimAllDailyWater(local)).toEqual({water:20,pending:0});
     expect(local.seeds).toEqual({radish:3});
   });
   it('满桶时保留余额，部分装入后可继续领取', () => {
     const ctx=context({dailyDone:[true,true,true]});
     let s=adopted();s.water=47;
     const bulk=command(s,'claimAllDailyWater',[],ctx);
-    expect(bulk.result).toEqual({water:13,pending:12});
+    expect(bulk.result).toEqual({water:13,pending:7});
     expect(bulk.state).toMatchObject({water:60,dailyWaterClaims:[13,0,0]});
     bulk.state.water=40;
-    expect(command(bulk.state,'claimAllDailyWater',[],ctx).result).toEqual({water:12,pending:0});
+    expect(command(bulk.state,'claimAllDailyWater',[],ctx).result).toEqual({water:7,pending:0});
   });
-  it('换规则当天按旧规则领过的水计入已领：旧全领 20 滴只补 5 滴，旧领 15 滴补 10 滴', () => {
+  it('旧版按项和全完成奖励都计入当天已领', () => {
     const ctx=context({dailyDone:[true,true,true]});
     const full=adopted();full.version='knowledge-manor-v3';full.water=0;full.dailyWaterClaims=[5,5,5];full.dailyWaterBonusClaimed=5;
     const before=structuredClone(full);
     expect(projectManor(full,ctx)).toMatchObject({version:MANOR_VERSION,dailyWaterClaims:[5,5,5],dailyWaterBonusClaimed:5});
     expect(full).toEqual(before);
-    const topped=command(full,'claimAllDailyWater',[],ctx);
-    expect(topped.result).toEqual({water:5,pending:0});
-    expect(command(topped.state,'claimAllDailyWater',[],ctx).result).toBeNull();
+    expect(command(full,'claimAllDailyWater',[],ctx).result).toBeNull();
     const partial=adopted();partial.version='knowledge-manor-v3';partial.water=0;partial.dailyWaterClaims=[5,5,5];partial.dailyWaterBonusClaimed=0;
-    expect(command(partial,'claimAllDailyWater',[],ctx).result).toEqual({water:10,pending:0});
+    expect(command(partial,'claimAllDailyWater',[],ctx).result).toEqual({water:5,pending:0});
     const two=adopted();two.version='knowledge-manor-v3';two.water=0;two.dailyWaterClaims=[5,5,0];
-    expect(command(two,'claimAllDailyWater',[],context({dailyDone:[true,true,false]})).result).toEqual({water:10,pending:0});
+    expect(command(two,'claimAllDailyWater',[],context({dailyDone:[true,true,false]})).result).toEqual({water:5,pending:0});
+  });
+  it('下调以后保留 v5 已领的 25 滴和库存，并按新额度结算后续日期', () => {
+    const old = { ...adopted(), version: 'knowledge-manor-v5', water: 25, dailyWaterClaims: [25, 0, 0] };
+    const dailyDone = [true, true, true];
+    const sameDay = command(old, 'claimAllDailyWater', [], context({ dailyDone }));
+    expect(sameDay.result).toBeNull();
+    expect(sameDay.state).toMatchObject({ version: MANOR_VERSION, water: 25, dailyWaterClaims: [25, 0, 0] });
+    const nextDay = command(sameDay.state, 'claimAllDailyWater', [], context({
+      now: new Date('2026-10-25T02:00:00Z'), calendar: { dayKey: '20261025', weekKey: '202643', utcOffsetMinutes: 480 }, dailyDone,
+    }));
+    expect(nextDay.result).toEqual({ water: 20, pending: 0 });
+    expect(nextDay.state).toMatchObject({ water: 45, dailyWaterClaims: [20, 0, 0] });
   });
   it('v2 存档投影保留资产和空竿进度，当天旧领取照常抵扣', () => {
     const old=adopted();old.version='knowledge-manor-v2';old.water=45;
@@ -177,8 +187,8 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     expect(old).toEqual(before);
     expect(projected).toMatchObject({version:MANOR_VERSION,water:45,dailyWaterClaims:[5,5,5],dailyWaterBonusClaimed:0,emptyCastStreak:3});
     const result=command(old,'claimAllDailyWater',[],ctx);
-    expect(result.result).toEqual({water:10,pending:0});
-    expect(result.state).toMatchObject({water:55,seeds:old.seeds,emptyCastStreak:3});
+    expect(result.result).toEqual({water:5,pending:0});
+    expect(result.state).toMatchObject({water:50,seeds:old.seeds,emptyCastStreak:3});
     expect(command(result.state,'claimAllDailyWater',[],ctx).result).toBeNull();
     const cast={...old,casting:true,castPending:true,castPity:4,castSource:'free',castId:'v2-cast'};
     expect(projectManor(cast,ctx)).toMatchObject({castPity:4,castId:'v2-cast',emptyCastStreak:3});
@@ -190,12 +200,12 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
     let s=adopted();s.water=0;
     for(const ctx of [a,b]) {
       const reward=command(s,'claimAllDailyWater',[],ctx);s=reward.state;
-      expect(reward.result).toEqual({water:25,pending:0});
+      expect(reward.result).toEqual({water:20,pending:0});
     }
-    expect(s.water).toBe(50);
+    expect(s.water).toBe(40);
     expect(command(s,'claimAllDailyWater',[],a).result).toBeNull();
     const local=M.create();M.adopt(local);local.dailyDone=[true,true,true];
-    expect(M.claimAllDailyWater(local).water).toBe(25);
+    expect(M.claimAllDailyWater(local).water).toBe(20);
     M.advance(local,24);
     expect(local).toMatchObject({dailyDone:[false,false,false],dailyWaterClaims:[0,0,0],dailyWaterBonusClaimed:0});
     expect(M.pendingDailyWater(local)).toBe(0);

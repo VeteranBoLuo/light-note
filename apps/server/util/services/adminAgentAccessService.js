@@ -1,6 +1,7 @@
 import pool from '../../db/index.js';
 import { redactSensitiveText } from '../agent/logSafety.js';
 import { adminCursorScope, adminCursorTime, decodeAdminListCursor, encodeAdminListCursor } from '../adminListCursor.js';
+import { CALL_FILTER, CALL_GRANT, CALL_NAME, CALL_OUTCOME, callFilterParams, readLatestAgentCallsByGrant } from '../agentIntegration/callLogs.js';
 import { agentGrantDeadline, agentSetupDeadlineSql, formatAgentGrantMetadata } from '../agentIntegration/grants.js';
 import { AGENT_ERRORS, AGENT_TOOLS } from '../agentIntegration/tools.js';
 
@@ -21,20 +22,7 @@ const ACCOUNT_FILTERS = {
   inactive: 'connected = 0 AND pending = 0',
 };
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
-const CALL_REJECTIONS = ['UNKNOWN_TOOL', 'INVALID_ARGUMENTS'];
 const LOG_ONLY_OUTCOMES = new Set(['ok', 'TOOL_CALL_REJECTED', 'UNKNOWN_TOOL']);
-const LOG_JSON = "IF(JSON_VALID(a.req), a.req, '{}')";
-const logField = (name) => `JSON_UNQUOTE(JSON_EXTRACT(${LOG_JSON}, '$.${name}'))`;
-const CALL_NAME = logField('name');
-const CALL_OUTCOME = logField('outcome');
-const CALL_GRANT = logField('grantId');
-const CALL_FILTER = [
-  "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
-  'a.request_time <= ?',
-  `(${CALL_NAME} IN (?) OR (${CALL_NAME} = 'tools/call' AND ${CALL_OUTCOME} IN (?)))`,
-  `${CALL_OUTCOME} IS NOT NULL AND ${CALL_OUTCOME} <> 'protocol'`,
-].join(' AND ');
-const callFilterParams = (now) => [new Date(now), Object.keys(AGENT_TOOLS), CALL_REJECTIONS];
 
 function safeLabel(value, limit) {
   if (value == null) return null;
@@ -131,17 +119,9 @@ export async function readAgentAccessGrants({ userId, cursor }, { db = pool, now
     [userId, ...after.params, PAGE_SIZE + 1],
   );
   const grantIds = rows.slice(0, PAGE_SIZE).map(({ id }) => id);
-  const [latestCalls] = grantIds.length ? await db.query(
-    `SELECT ${CALL_GRANT} AS grant_id, MAX(a.request_time) AS last_call_at
-       FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
-      WHERE a.user_id = ? AND ${CALL_FILTER} AND ${CALL_GRANT} IN (?)
-      GROUP BY grant_id`,
-    [userId, ...callFilterParams(now), grantIds],
-  ) : [[]];
-  const lastCallByGrant = new Map(latestCalls.map(({ grant_id, last_call_at }) => [grant_id, last_call_at]));
+  const lastCallByGrant = await readLatestAgentCallsByGrant(userId, grantIds, { db, now });
   return page(rows, scope, (row) => Number(row.created_at), (row) => {
     const grant = formatAgentGrantMetadata(row, now);
-    const lastCall = lastCallByGrant.get(grant.id);
     return {
       id: grant.id,
       displayName: safeLabel(grant.displayName, 60),
@@ -149,7 +129,7 @@ export async function readAgentAccessGrants({ userId, cursor }, { db = pool, now
       createdAt: grant.createdAt,
       expiresAt: msDate(agentGrantDeadline(row)),
       lastUsedAt: grant.lastUsedAt,
-      lastCallAt: lastCall == null ? null : new Date(lastCall).toISOString(),
+      lastCallAt: lastCallByGrant.get(grant.id) ?? null,
     };
   });
 }

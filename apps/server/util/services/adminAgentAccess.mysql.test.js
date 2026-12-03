@@ -79,6 +79,7 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
   it('只返回账号下可归属的工具调用元数据，包含旧记录、校验失败与同秒续页', async () => {
     const time = new Date(Math.floor(now / 1000) * 1000 - 10_000);
     const newer = new Date(time.getTime() + 7000);
+    const unattributed = new Date(time.getTime() + 5000);
     const oldTime = new Date(now - 10 * 86_400_000);
     const olderTime = new Date(now - 45 * 86_400_000);
     const trace = randomUUID();
@@ -92,7 +93,9 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
         name: 'search_notes', grantId: firstGrant, outcome: 'ok', args: 'private test body',
       }));
     }
-    add('legacy', JSON.stringify({ name: 'search_notes', outcome: 'ok' }), { requestId: 'untrusted-trace' });
+    add('legacy', JSON.stringify({ name: 'search_notes', outcome: 'ok' }), {
+      date: unattributed, requestId: 'untrusted-trace',
+    });
     add('invalid', JSON.stringify({ name: 'update_note', grantId: firstGrant, outcome: 'INVALID_ARGUMENTS' }));
     add('unknown', JSON.stringify({ name: 'tools/call', grantId: secondGrant, outcome: 'UNKNOWN_TOOL' }));
     add('protocol', JSON.stringify({ name: 'tools/list', grantId: firstGrant, outcome: 'protocol' }), { date: newer });
@@ -112,7 +115,7 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     ]);
     const users = await readAgentAccessUsers({}, { db, now });
     expect(users.items.map(({ id, lastCallAt }) => [id, lastCallAt])).toEqual([
-      ['other', newer.toISOString()], ['owner', time.toISOString()], ['expired', null],
+      ['other', newer.toISOString()], ['owner', unattributed.toISOString()], ['expired', null],
     ]);
     const first = await readAgentAccessCalls(filter, { db, now });
     expect(first.items).toHaveLength(20);
@@ -129,7 +132,7 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     const visibleIds = [...all.items, ...allNext.items].map(row => row.id);
     expect(visibleIds).toHaveLength(25);
     for (const id of ['protocol', 'malformed', 'deleted', 'wrong-path', 'wrong-user']) expect(visibleIds).not.toContain(id);
-    expect(allNext.items.find(row => row.id === 'legacy')).toMatchObject({ grantId: null, requestId: null });
+    expect(all.items[0]).toMatchObject({ id: 'legacy', grantId: null, requestId: null });
     expect(allNext.items.at(-1).id).toEqual('old');
     const retainedFilters = { userId: 'owner', grantId: firstGrant, days: 'all' };
     const retained = await readAgentAccessCalls(retainedFilters, { db, now });

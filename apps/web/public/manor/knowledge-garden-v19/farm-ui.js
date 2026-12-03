@@ -530,8 +530,10 @@ const FarmUI = (() => {
   // 把「没水」变成回到轻笺做任务的入口。
   function waterSupply() {
     const pending = M.pendingDailyWater(state);
-    const todo = (GardenLive.quests || []).map((q, i) => ({ name: esc(q.label || q.key), i })).filter(({ i }) => !state.dailyDone[i]);
-    return { pending, todo };
+    const claimed = M.dailyWaterClaimed(state);
+    const nextTier = R.dailyWaterTiers.findIndex(water => water > claimed);
+    const todo = nextTier < 0 ? [] : (GardenLive.quests || []).map((q, i) => ({ name: esc(q.label || q.key), i })).filter(({ i }) => !state.dailyDone[i]);
+    return { pending, todo, nextTier, claimed };
   }
   function waterShortLink() {
     const { pending, todo } = waterSupply();
@@ -543,16 +545,16 @@ const FarmUI = (() => {
     $("#dialog").classList.add("confirmation-dialog");
   }
   function waterShortDialog() {
-    const { pending, todo } = waterSupply();
+    const { pending, todo, nextTier, claimed } = waterSupply();
     const care = `<div class="care-preview">${toolSprite("water")}<div><strong>${state.water} <small>/ ${R.waterCap} 滴</small></strong><p>播种后浇一次水，每块地 ${R.plantWater} 滴</p></div></div>`;
     const keep = '<div class="info-box">没浇水的种子会一直留在地里等你，不会损失。</div>';
     if (pending > 0) return showConfirmationDialog(`有 ${pending} 滴水还没领`, "完成每日任务换来的水还在任务里，领取后自动浇灌待浇水的地。", care + keep,
     `<button class="button" data-action="daily">每日任务</button><button class="button primary" data-action="claim-water-pour">领取 ${pending} 滴</button>`);
     if (todo.length) {
-      // 不写每项多少滴，只说再完成几项能到哪一档，免得被读成某项任务更值钱
+      // 旧规则已领的水可能超过下一档，按实际还能领取的档位提示。
       const rows = todo.map(({ name, i }) => `<article class="manor-quest todo"><div class="quest-art">${toolSprite("daily")}</div><div><h3>${name}</h3><small>在轻笺完成</small></div><button class="tile-btn quest-go" data-action="complete-daily" data-index="${i}">去完成</button></article>`).join("");
-      const done = 3 - todo.length;
-      return showConfirmationDialog(`还差 ${todo.length} 项每日任务`, `再完成 1 项今天可领到 ${R.dailyWaterTiers[done]} 滴${todo.length > 1 ? `，全部完成共 ${R.dailyWater} 滴` : ""}。`, `<div class="manor-quests">${rows}</div>${keep}`,
+      const remaining = nextTier + 1 - state.dailyDone.filter(Boolean).length;
+      return showConfirmationDialog(`还差 ${todo.length} 项每日任务`, `再完成 ${remaining} 项今天可领到 ${R.dailyWaterTiers[nextTier] - claimed} 滴${remaining < todo.length ? `，全部完成共可再领 ${R.dailyWater - claimed} 滴` : ""}。`, `<div class="manor-quests">${rows}</div>${keep}`,
       `<button class="button" data-action="close">稍后</button><button class="button primary" data-action="complete-daily" data-index="${todo[0].i}">去完成：${todo[0].name}</button>`);
     }
     const purifier = !state.purifier && M.level(state) >= R.purifierLevels[0].gardenLevel ? `<div class="info-box">在商店建造海水过滤器，每天还能多收 ${R.purifierWater} 滴水。</div>` : "";

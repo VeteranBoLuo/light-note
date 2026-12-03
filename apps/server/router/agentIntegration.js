@@ -7,6 +7,7 @@ import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { ensureRootRole } from '../util/rootRole.js';
 import { recordServerOperation } from '../util/operationLog.js';
 import { uploadOrigin } from '../util/uploadOrigin.js';
+import { readLatestAgentCallsByGrant } from '../util/agentIntegration/callLogs.js';
 import {
   AgentAccessError,
   clearInactiveAgentGrants,
@@ -269,7 +270,11 @@ router.get(
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
     const page = validate(z.coerce.number().int().min(1).max(10_000), req.query.page ?? '1');
-    res.json(resultData(await listAgentGrants(req.user.id, page)));
+    const userId = req.user.id;
+    const grants = await listAgentGrants(userId, page);
+    const lastCallByGrant = await readLatestAgentCallsByGrant(userId, grants.items.map(({ id }) => id));
+    const items = grants.items.map((grant) => ({ ...grant, lastCallAt: lastCallByGrant.get(grant.id) ?? null }));
+    res.json(resultData({ ...grants, items }));
   }),
 );
 router.post(

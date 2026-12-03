@@ -9,6 +9,8 @@ import pool from '../db/index.js';
 import { upsertKnowledgeBase } from '../util/services/knowledgeBaseService.js';
 import { manorModel } from '@lightnote/shared/manor';
 
+const [oneTaskWater, twoTaskWater, threeTaskWater] = manorModel.RULES.dailyWaterTiers;
+
 const ENTRIES = [
   {
     title: '知识庄园是什么，怎么玩',
@@ -72,7 +74,7 @@ const ENTRIES = [
 
 ## 水滴从哪里来
 
-- 庄园的每日任务就是轻笺的三项每日任务。每完成一项可在庄园领取 5 滴水，三项全部完成再领 5 滴。
+- 庄园的每日任务就是轻笺的三项每日任务。完成任意 1 项可领 ${oneTaskWater} 滴水，完成 2 项共 ${twoTaskWater} 滴，全部完成共 ${threeTaskWater} 滴。
 - 在庄园「任务」面板点「去完成」会直接跳到对应的笔记、书签、文件、待办或整理页面。
 - 水桶最多装 60 滴。装不下的部分当天还能继续领取，但不会累积到第二天。
 - 建成海水过滤器后每天还能领取 6 滴清水，升级后提高到 8 滴、10 滴。
