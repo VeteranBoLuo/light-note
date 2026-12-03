@@ -988,6 +988,9 @@
     () => viewState.loading && (!viewState.rawItems.length || showLoadingSkeleton.value),
   );
 
+  const selectedTypes = computed<SearchCenterType[]>(() =>
+    queryState.types.length ? queryState.types : [...SEARCH_CENTER_TYPE_LIST],
+  );
   // 搜索结果始终按资源类型分组；每组内部沿用服务端返回的相关度/排序顺序，避免搜索后丢失分组标题。
   const visibleGroups = computed(() => buildVisibleGroups(mappedItems.value, selectedTypes.value));
 
@@ -1059,9 +1062,6 @@
   // 标签是筛选条件与空间导航，不进入资源勾选、批量处理或右侧检查器。
   const selectableVisibleItems = computed(() =>
     allVisibleItems.value.filter((item) => item.origin !== 'public' && isTaggableResourceType(item.type)),
-  );
-  const selectedTypes = computed<SearchCenterType[]>(() =>
-    queryState.types.length ? queryState.types : [...SEARCH_CENTER_TYPE_LIST],
   );
   const batchTypes = computed(() => selectedTypes.value.filter(isTaggableResourceType));
   const batchResultTotal = computed(() =>
