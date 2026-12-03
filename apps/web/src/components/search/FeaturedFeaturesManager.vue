@@ -39,6 +39,7 @@
         <BSelect
           v-model:value="selectedFeatureId"
           :options="featureOptions"
+          :filter-option="filterFeatureOption"
           :placeholder="t('featureShortcut.manager.featurePlaceholder')"
           :aria-label="t('featureShortcut.manager.feature')"
           :disabled="saving || draft.length >= FEATURED_FEATURES_MAX_ITEMS"
@@ -86,6 +87,7 @@
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import type { BaseOptions } from '@/config/bookmarkCfg';
   import { FEATURE_SHORTCUTS, getFeatureShortcut } from '@/config/featureShortcuts';
   import { useFeaturedFeatures } from '@/composables/useFeatureShortcuts';
   import {
@@ -124,6 +126,12 @@
       }),
     ),
   );
+
+  function filterFeatureOption(keyword: string, { label, value }: BaseOptions) {
+    const query = keyword.trim().toLowerCase();
+    const aliases = getFeatureShortcut(String(value))?.aliases ?? [];
+    return [label, String(value), ...aliases].some((text) => text.toLowerCase().includes(query));
+  }
 
   // 换功能时清掉上一项手写的说明，避免误用到新功能上。
   watch(selectedFeatureId, () => {

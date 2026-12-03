@@ -22,7 +22,8 @@ it('比较冻结范围，统一合并方向且不会将其他账号标签作为�
     ]),
   };
   expect(await readTagMergeCandidates(db, 'u', 'run', 'b')).toEqual([{ id: 'a', name: 'JavaScript', description: '' }]);
-  expect(db.query.mock.calls[0][1]).toEqual(['u', 'run', 'u']);
+  expect(db.query.mock.calls[0][1]).toEqual(['u', 'b', 'run', 'u']);
+  expect(db.query.mock.calls[0][0]).toContain('t.parent_id <=> source.parent_id');
 });
 it('同义判断高置信且只能从候选中选择；相关主题、低置信和虚构目标不能进入合并', async () => {
   const source = { title: 'JS', mergeCandidates: [{ id: 'a', name: 'JavaScript', description: '' }] };

@@ -1150,6 +1150,19 @@ WHERE NOT EXISTS (
     AND SUM(sub_part IS NOT NULL) = 0
 );
 
+-- MCP 调用查询必须按路径和账号定位，避免扫描同账号的全部 API 日志（期望 0 行）。
+SELECT '[api-log-mcp] invalid_route_user_time_index' AS check_name,
+  'api_logs.idx_api_logs_route_user_time' AS detail
+FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics
+  WHERE table_schema = DATABASE() AND table_name = 'api_logs'
+    AND index_name = 'idx_api_logs_route_user_time'
+  GROUP BY index_name
+  HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index) = 'url,user_id,request_time'
+    AND SUM(sub_part IS NOT NULL) = 0
+);
+
 -- 38) 产品洞察聚合必须走所有者 + 时间索引，避免后台看板扫描业务主表（期望 0 行）
 SELECT '[38] missing_admin_product_insights_index' AS check_name,
   CONCAT(expected.tn, '.', expected.ix) AS detail
@@ -1244,6 +1257,19 @@ LEFT JOIN information_schema.columns actual
  AND actual.table_name='community_chat_message_images'
  AND actual.column_name=expected.col
 WHERE actual.column_name IS NULL;
+
+SELECT '[40] invalid_community_chat_expired_preview_column' AS check_name,
+  'community_chat_message_images.expired_preview_webp' AS detail
+FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'community_chat_message_images'
+    AND column_name = 'expired_preview_webp'
+    AND data_type = 'varbinary'
+    AND character_maximum_length = 2048
+    AND is_nullable = 'YES'
+);
 
 SELECT '[40] invalid_community_chat_image_account_id_collation' AS check_name,
   CONCAT('owner_user_id actual=', IFNULL(actual.character_set_name, 'NULL'), '/', IFNULL(actual.collation_name, 'NULL')) AS detail
@@ -3462,6 +3488,7 @@ SELECT '[68] missing_daily_brief_or_ai_suggestion_index' AS check_name,
        CONCAT(expected.table_name, '.', expected.index_name) AS detail
 FROM (
   SELECT 'tag' table_name, 'uk_tag_active_user_name' index_name UNION ALL
+  SELECT 'tag', 'idx_tag_user_parent' UNION ALL
   SELECT 'workbench_daily_briefs', 'uk_workbench_daily_brief_user_date' UNION ALL
   SELECT 'organize_ai_tag_batches', 'uk_organize_ai_tag_request' UNION ALL
   SELECT 'organize_ai_tag_batches', 'idx_organize_ai_tag_claim' UNION ALL
@@ -3484,7 +3511,18 @@ LEFT JOIN (
     AND table_name = 'tag'
     AND index_name = 'uk_tag_active_user_name'
 ) actual ON 1 = 1
-WHERE actual.non_unique IS NULL OR actual.non_unique <> 0 OR actual.index_columns <> 'user_id,active_name';
+WHERE actual.non_unique IS NULL OR actual.non_unique <> 0 OR actual.index_columns <> 'user_id,parent_scope,active_name';
+
+SELECT '[68] invalid_tag_parent_scope' AS check_name,
+       CONCAT(expected.column_name, ':', COALESCE(actual.extra, 'missing')) AS detail
+FROM (SELECT 'parent_id' column_name UNION ALL SELECT 'parent_scope') expected
+LEFT JOIN information_schema.columns actual
+  ON actual.table_schema=DATABASE()
+ AND actual.table_name='tag'
+ AND actual.column_name=expected.column_name
+WHERE actual.column_name IS NULL
+   OR actual.data_type <> 'varchar'
+   OR (expected.column_name='parent_scope' AND UPPER(actual.extra) NOT LIKE '%STORED GENERATED%');
 
 SELECT '[68] invalid_daily_brief_or_ai_suggestion_table_format' AS check_name,
        CONCAT(expected.table_name, ':', COALESCE(actual.engine, 'missing'), ':', COALESCE(actual.row_format, 'missing')) AS detail

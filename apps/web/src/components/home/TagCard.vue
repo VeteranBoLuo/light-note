@@ -37,7 +37,7 @@
       <ResourceTagChip
         v-for="tag in cardInfo.tagList"
         :key="tag.id || tag.name"
-        :tag="tag"
+        :tag="bookmark.tagsById.get(String(tag.id)) || tag"
         show-detail-corner
         max-width="var(--ui-layout-120, 120px)"
         @click="handleToTagPage(tag)"

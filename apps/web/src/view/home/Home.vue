@@ -26,6 +26,9 @@
       :title-actionable="!bookmark.isMobile"
       @title-click="resetBookmarkView"
     >
+      <template v-if="!bookmark.isMobile" #meta>
+        <BookmarkScopeControl />
+      </template>
       <template #actions>
         <!-- 移动端不放第二个文本搜索框：找书签统一走顶栏全局搜索，
              这里只保留标签筛选等结构化入口。桌面端仍有自己的搜索框。 -->
@@ -143,7 +146,7 @@
       v-if="bookmark.isMobile"
       :open="!bookmark.isFold"
       :title="$t('home.filterTags')"
-      width="min(88vw, 360px)"
+      placement="bottom"
       @close="bookmark.isFold = true"
     >
       <FilterPanel class="bookmark-mobile-filter" />
@@ -170,6 +173,7 @@
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import FilterPanel from '@/view/home/FilterPanel.vue';
   import BookmarkDirectoryPanel from '@/components/home/BookmarkDirectoryPanel.vue';
+  import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
   import ViewPanel from '@/view/home/ViewPanel.vue';
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
@@ -212,6 +216,12 @@
   const MIN_SKELETON_MS = 100;
   const BOOKMARK_SEARCH_DEBOUNCE_MS = 280;
   const isHomeDrawerLayout = computed(() => bookmark.isMobile);
+  const includeDescendants = computed(() => user.preferences.bookmarkIncludeDescendants === true);
+  watch(includeDescendants, () => {
+    if (bookmark.type !== 'normal') return;
+    selectedIds.value = [];
+    void loadCurrentBookmarkPage({ keepDrawer: true });
+  });
   const bookmarkSearchInput = ref('');
   const selection = useResourceSelection(
     'bookmarks',
@@ -581,7 +591,7 @@
   function getBookmarkRequestParams(type = bookmark.type) {
     if (type === 'normal') {
       const tagId = (bookmark.tagData as any)?.id || route.params?.id;
-      return tagId ? { tagId } : null;
+      return tagId ? { tagId, includeDescendants: includeDescendants.value } : null;
     }
     if (type === 'search') {
       return bookmark.bookmarkSearch ? { value: bookmark.bookmarkSearch } : null;
@@ -650,7 +660,7 @@
    * - 不走最小骨架时长，那是为了骨架屏不闪，静默刷新没有骨架。
    * 静默请求失败时不写入，旧列表与计数原样保留；普通请求失败则由嵌入管理页展示可重试状态。
    */
-  async function loadCurrentBookmarkPage(options: { silent?: boolean; preserveLoaded?: boolean } = {}) {
+  async function loadCurrentBookmarkPage(options: { silent?: boolean; preserveLoaded?: boolean; keepDrawer?: boolean } = {}) {
     const silent = Boolean(options.silent);
     const loadedPages = options.preserveLoaded ? bookmark.bookmarkPage : 1;
     const filterParams = getBookmarkRequestParams();
@@ -677,9 +687,9 @@
         // 相关标签不再随列表接口下发(已改为按共同资源推导),仅为当前选中标签单独拉取一次
         if (tag?.id) void loadRelatedTagsForCurrent(tag.id);
         if (tag) {
-          result = await fetchBookmarkList('normal', { tagId: tag.id }, 1);
+          result = await fetchBookmarkList('normal', { tagId: tag.id, includeDescendants: includeDescendants.value }, 1);
           // 静默刷新不该顺手改抽屉状态：那是「切换到某个标签」的行为
-          if (isHomeDrawerLayout.value && !silent) {
+          if (isHomeDrawerLayout.value && !silent && !options.keepDrawer) {
             bookmark.isFold = true;
           }
         }
@@ -752,7 +762,9 @@
     let saved = false;
     let needsReload = false;
     try {
-      const result = await apiBasePost('/api/bookmark/updateBookmarkSort', { move });
+      const result = await apiBasePost('/api/bookmark/updateBookmarkSort', {
+        move: { ...move, ...(move.tagId && includeDescendants.value ? { includeDescendants: true } : {}) },
+      });
       saved = result.status === 200;
       needsReload = result.data?.moved === false;
     } catch (error) {
@@ -946,8 +958,9 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-columns: var(--ui-layout-228, 228px) minmax(0, 1fr);
-    gap: var(--ui-space-14, 14px);
+    grid-template-columns: auto minmax(0, 1fr);
+    --workspace-splitter-gap: var(--ui-space-14, 14px);
+    gap: var(--workspace-splitter-gap);
   }
 
   .bookmark-main-panel {

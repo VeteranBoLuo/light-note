@@ -1,36 +1,38 @@
 <template>
   <div v-if="attachments.length" class="chat-attachments">
     <div
-      v-if="availableImages.length"
+      v-if="images.length"
       class="chat-attachments__images community-message__images"
-      :class="`has-${Math.min(availableImages.length, 4)}`"
+      :class="`has-${Math.min(images.length, 4)}`"
     >
       <BButton
-        v-for="attachment in availableImages"
+        v-for="attachment in images"
         :key="attachment.publicId"
         class="chat-attachments__image community-message__image"
-        :class="{ 'is-ready': readyImageIds.has(attachment.publicId) }"
+        :class="{ 'is-ready': imageReady(attachment) }"
         :style="imageLayoutStyle(attachment)"
         :aria-label="t('communityChat.image.preview')"
         @click.stop="emit('preview-image', attachment)"
       >
         <span class="chat-attachments__image-sizer community-message__image-sizer" aria-hidden="true"></span>
         <span
-          v-if="!readyImageIds.has(attachment.publicId)"
+          v-if="!imageReady(attachment)"
           class="chat-attachments__image-placeholder community-message__image-placeholder"
         >
           <SvgIcon :src="icon.noteDetail.toolbar.image" size="22" aria-hidden="true" />
         </span>
         <img
-          :src="publicArtworkUrl(attachment.url || '')"
+          v-if="imageSource(attachment)"
+          :key="imageSource(attachment)"
+          :src="imageSource(attachment)"
           :alt="t('communityChat.image.messageAlt', { name: authorName })"
           :width="positiveDimension(attachment.width)"
           :height="positiveDimension(attachment.height)"
-          :loading="priorityImageIds.has(attachment.publicId) ? 'eager' : 'lazy'"
-          :fetchpriority="priorityImageIds.has(attachment.publicId) ? 'high' : 'auto'"
+          :loading="prioritizeImage(attachment) ? 'eager' : 'lazy'"
+          :fetchpriority="prioritizeImage(attachment) ? 'high' : 'auto'"
           decoding="async"
-          @load="emit('image-loaded', $event, attachment)"
-          @error="emit('image-error', attachment)"
+          @load="handleImageLoad($event, attachment)"
+          @error="handleImageError(attachment)"
         />
       </BButton>
     </div>
@@ -58,16 +60,7 @@
           <SvgIcon :src="fileIcon(attachment)" size="32" aria-hidden="true" />
           <span class="chat-attachments__file-copy">
             <strong :title="attachment.fileName">{{ attachment.fileName }}</strong>
-            <small>
-              {{
-                t(
-                  attachment.kind === 'image'
-                    ? 'communityChat.attachment.imageExpired'
-                    : 'communityChat.attachment.resourceExpired',
-                )
-              }}
-              · {{ fileMeta(attachment) }}
-            </small>
+            <small>{{ t('communityChat.attachment.resourceExpired') }} · {{ fileMeta(attachment) }}</small>
           </span>
         </div>
         <BTooltip v-if="attachment.availability === 'available'" :title="t('communityChat.attachment.download')">
@@ -86,7 +79,7 @@
 
 <script setup lang="ts">
   import { publicArtworkUrl } from '@/utils/publicArtwork';
-  import { computed } from 'vue';
+  import { computed, reactive } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { CommunityChatAttachment } from '@/api/communityChatApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -94,6 +87,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { getCloudFileCategory, getCloudPreviewType } from '@/constants/cloudFileCategory';
+  import { communityChatExpiredPreviewUrl } from '@/utils/communityChatImagePreview';
 
   const props = withDefaults(
     defineProps<{
@@ -117,14 +111,40 @@
   }>();
   const { t } = useI18n();
 
-  const availableImages = computed(() =>
+  const images = computed(() =>
     props.attachments.filter(
-      (attachment) => attachment.kind === 'image' && attachment.availability === 'available' && attachment.url,
+      (attachment) => attachment.kind === 'image' && (attachment.availability === 'expired' || attachment.url),
     ),
   );
-  const fileCards = computed(() =>
-    props.attachments.filter((attachment) => attachment.kind === 'file' || attachment.availability === 'expired'),
-  );
+  const fileCards = computed(() => props.attachments.filter((attachment) => attachment.kind === 'file'));
+  const loadedPreviews = reactive(new Map<string, string>());
+
+  function imageSource(attachment: CommunityChatAttachment) {
+    return attachment.availability === 'expired'
+      ? communityChatExpiredPreviewUrl(attachment)
+      : publicArtworkUrl(attachment.url || '');
+  }
+
+  function imageReady(attachment: CommunityChatAttachment) {
+    return attachment.availability === 'expired'
+      ? Boolean(attachment.expiredPreviewWebp && loadedPreviews.get(attachment.publicId) === attachment.expiredPreviewWebp)
+      : props.readyImageIds.has(attachment.publicId);
+  }
+
+  function prioritizeImage(attachment: CommunityChatAttachment) {
+    return attachment.availability === 'available' && props.priorityImageIds.has(attachment.publicId);
+  }
+
+  function handleImageLoad(event: Event, attachment: CommunityChatAttachment) {
+    if (attachment.availability === 'expired') {
+      if (attachment.expiredPreviewWebp) loadedPreviews.set(attachment.publicId, attachment.expiredPreviewWebp);
+    } else emit('image-loaded', event, attachment);
+  }
+
+  function handleImageError(attachment: CommunityChatAttachment) {
+    if (attachment.availability === 'expired') loadedPreviews.delete(attachment.publicId);
+    else emit('image-error', attachment);
+  }
 
   function positiveDimension(value?: number) {
     const normalized = Math.floor(Number(value));

@@ -127,9 +127,18 @@ function createCoordinator(user: User) {
           if (job.patch.lang) await setLocale(job.patch.lang, { shouldApply: () => current(job) });
           if (!current(job)) throw new PreferenceSaveCancelled();
           if (!guest) {
-            const { default: userApi } = await import('@/api/userApi.ts');
-            if (!current(job)) throw new PreferenceSaveCancelled();
-            const response = await userApi.updateUserInfo({ id: userId, preferences: JSON.stringify(next) });
+            const bookmarkScope = job.patch.bookmarkIncludeDescendants;
+            const saveOnlyBookmarkScope = typeof bookmarkScope === 'boolean' && Object.keys(job.patch).length === 1;
+            let response;
+            if (saveOnlyBookmarkScope) {
+              const { apiBasePost } = await import('@/http/request.ts');
+              if (!current(job)) throw new PreferenceSaveCancelled();
+              response = await apiBasePost('/api/bookmark/preferences', { includeDescendants: bookmarkScope }, { silent: true });
+            } else {
+              const { default: userApi } = await import('@/api/userApi.ts');
+              if (!current(job)) throw new PreferenceSaveCancelled();
+              response = await userApi.updateUserInfo({ id: userId, preferences: JSON.stringify(next) });
+            }
             if (response?.status !== 200) throw new Error('PREFERENCE_SAVE_FAILED');
           }
           if (!current(job)) throw new PreferenceSaveCancelled();

@@ -6,6 +6,9 @@
     accent="bookmark"
     layout="workspace"
   >
+    <template v-if="embedded" #meta>
+      <BookmarkScopeControl />
+    </template>
     <template #actions>
       <BButton
         class="resource-action resource-action--utility"
@@ -399,7 +402,7 @@
                       <ResourceTagChip
                         v-for="t in bookmarkItem.tagList"
                         :key="t.id"
-                        :tag="t"
+                        :tag="bookmark.tagsById.get(String(t.id)) || t"
                         interactive
                         max-width="var(--ui-layout-120, 120px)"
                         @click.stop="handleBookmarkTagClick(bookmarkItem.id, t.id)"
@@ -482,7 +485,7 @@
                     <ResourceTagChip
                       v-for="t in (record as BookmarkInterface).tagList"
                       :key="t.id"
-                      :tag="t"
+                      :tag="bookmark.tagsById.get(String(t.id)) || t"
                       interactive
                       max-width="var(--ui-layout-120, 120px)"
                       @click.stop="handleBookmarkTagClick((record as BookmarkInterface).id, t.id)"
@@ -577,6 +580,17 @@
         :sections="importExportSections"
         :note="$t('bookmarkMg.exportNote')"
       />
+      <BookmarkImportPreview
+        v-if="htmlPreviewOpen"
+        v-model:visible="htmlPreviewOpen"
+        :filename="htmlPreviewFile?.name || ''"
+        :preview="htmlPreview"
+        :loading="htmlPreviewLoading"
+        :importing="isImporting"
+        :error="htmlPreviewError"
+        @replace="importHTMLFileInput?.open()"
+        @confirm="confirmHTMLImport"
+      />
       <LinkHealthModal v-model:visible="healthVisible" />
       <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapBookmarkId" />
       <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
@@ -668,6 +682,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
   import BookmarkDirectoryPanel from '@/components/home/BookmarkDirectoryPanel.vue';
+  import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
   import icon from '@/config/icon.ts';
   import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
@@ -694,7 +709,8 @@
   import { parseBookmarkExcelRows } from '@/utils/bookmarkExcelImport';
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { resolveBookmarkUrlInput } from '@lightnote/shared';
-  import { buildNetscapeBookmarkHtml } from '@/utils/bookmarkHtml';
+  import { buildNetscapeBookmarkHtml, groupBookmarksForHtml } from '@/utils/bookmarkHtml';
+  import BookmarkImportPreview, { type BookmarkImportDirectoryPreview } from './BookmarkImportPreview.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import TagDirectoryRow from '@/components/tagSpace/TagDirectoryRow.vue';
   import BookmarkAiDialog from '@/components/manage/bookmarkMg/BookmarkAiDialog.vue';
@@ -1487,7 +1503,10 @@
     if (!props.embedded) return filteredBookmarks.value;
 
     const filters: Record<string, unknown> = { type: bookmark.type };
-    if (bookmark.type === 'normal') filters.tagId = (bookmark.tagData as any)?.id;
+    if (bookmark.type === 'normal') {
+      filters.tagId = bookmark.tagData?.id;
+      filters.includeDescendants = user.preferences.bookmarkIncludeDescendants === true;
+    }
     if (bookmark.type === 'search') filters.value = bookmark.bookmarkSearch;
 
     const all: BookmarkInterface[] = [];
@@ -1562,21 +1581,8 @@
         message.warning(t('bookmarkMg.exportEmpty'));
         return;
       }
-      const groupedBookmarks: Record<string, BookmarkInterface[]> = {};
-      bookmarksToExport.forEach((bookmarkItem) => {
-        if (bookmarkItem.tagList && bookmarkItem.tagList.length > 0) {
-          bookmarkItem.tagList.forEach((tag) => {
-            if (!groupedBookmarks[tag.name]) groupedBookmarks[tag.name] = [];
-            groupedBookmarks[tag.name].push(bookmarkItem);
-          });
-        } else {
-          if (!groupedBookmarks['未分类']) groupedBookmarks['未分类'] = [];
-          groupedBookmarks['未分类'].push(bookmarkItem);
-        }
-      });
-      const html = buildNetscapeBookmarkHtml(
-        Object.entries(groupedBookmarks).map(([name, bookmarks]) => ({ name, bookmarks })),
-      );
+      const grouped = groupBookmarksForHtml(bookmarksToExport, bookmark.tagList);
+      const html = buildNetscapeBookmarkHtml(grouped.folders, { rootBookmarks: grouped.rootBookmarks });
       const blob = new Blob([html], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -1697,13 +1703,47 @@
     }
   };
 
-  const handleHtmlFiles = (files: File[]) => {
+  const htmlPreviewOpen = ref(false);
+  const htmlPreviewFile = ref<File | null>(null);
+  const htmlPreview = ref<BookmarkImportDirectoryPreview | null>(null);
+  const htmlPreviewLoading = ref(false);
+  const htmlPreviewError = ref('');
+  let htmlPreviewGeneration = 0;
+  watch(htmlPreviewOpen, (open) => {
+    if (open) return;
+    htmlPreviewGeneration++;
+    htmlPreviewFile.value = null;
+    htmlPreview.value = null;
+    htmlPreviewLoading.value = false;
+    htmlPreviewError.value = '';
+  });
+
+  const handleHtmlFiles = async (files: File[]) => {
     const file = files?.[0];
-    if (file) handleHTMLFileChange(file);
+    if (!file || isImporting.value) return;
+    const request = ++htmlPreviewGeneration;
+    htmlPreviewOpen.value = true;
+    htmlPreviewFile.value = file;
+    htmlPreview.value = null;
+    htmlPreviewError.value = '';
+    htmlPreviewLoading.value = true;
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await apiBasePost('/api/bookmark/importBookmarksHtml?preview=true', formData, { silent: true });
+      if (request !== htmlPreviewGeneration) return;
+      if (res.status === 200) htmlPreview.value = res.data;
+      else htmlPreviewError.value = res.msg || t('bookmarkHierarchy.previewFailed');
+    } catch {
+      if (request === htmlPreviewGeneration) htmlPreviewError.value = t('bookmarkHierarchy.previewFailed');
+    } finally {
+      if (request === htmlPreviewGeneration) htmlPreviewLoading.value = false;
+    }
   };
 
-  const handleHTMLFileChange = async (file: File) => {
-    if (!file || isImporting.value) return;
+  const confirmHTMLImport = async () => {
+    const file = htmlPreviewFile.value;
+    if (!file || !htmlPreview.value || htmlPreviewLoading.value || isImporting.value) return;
     importFileName.value = file.name;
     importStage.value = 'importing';
     try {
@@ -1727,6 +1767,7 @@
           module: '书签管理',
           operation: `导入 HTML 书签成功【新增书签${createdBookmarks || 0}个/标签${createdTags || 0}个】`,
         });
+        htmlPreviewOpen.value = false;
         importStage.value = 'refreshing';
         await refreshAfterBookmarkImport(iconBatch, startIconBatchTracking, init);
         message.success(
@@ -1735,10 +1776,10 @@
             : summary,
         );
       } else {
-        message.error(res.msg || '导入失败');
+        message.error(res.msg || t('bookmarkHierarchy.importFailed'));
       }
     } catch (err: any) {
-      message.error('文件处理失败: ' + (err?.message || err));
+      message.error(t('bookmarkHierarchy.importFailed'));
     } finally {
       importStage.value = 'idle';
       importFileName.value = '';
@@ -2087,7 +2128,8 @@
   // ── Layout ──
   .content-layout {
     display: grid;
-    grid-template-columns: var(--ui-layout-228, 228px) minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
+    --workspace-splitter-gap: var(--ui-space-14, 14px);
     align-items: stretch;
     gap: var(--ui-space-14, 14px);
     margin-top: 0;
@@ -2713,8 +2755,8 @@
       --bookmark-card-min-width: var(--ui-layout-300, 300px);
     }
     .content-layout {
-      grid-template-columns: var(--ui-layout-228, 228px) minmax(0, 1fr);
-      gap: var(--ui-space-10, 10px);
+      --workspace-splitter-gap: var(--ui-space-10, 10px);
+      gap: var(--workspace-splitter-gap);
     }
     .bookmark-grid {
       grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-300, 300px)), 1fr));

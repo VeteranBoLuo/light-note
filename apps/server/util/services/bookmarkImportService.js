@@ -3,6 +3,7 @@ import { RESOURCE_TYPE, insertResourceTagRelations } from '../resourceTags.js';
 import { inspectBookmarkUrl } from '../bookmarkUrl.js';
 import { createBookmarkExactUrlHash } from './bookmarkExactUrlService.js';
 import { ensureTag } from './tagService.js';
+import { loadOwnedTagHierarchy } from './tagHierarchy.js';
 
 function toText(value, maxLength = 255) {
   return String(value ?? '')
@@ -39,12 +40,13 @@ function normalizeImportItem(item) {
  * 因而同一批次以及当前账号既有数据都不会重复创建。Excel 可更新同网址书签的非空描述；
  * HTML 默认只补缺失标签关联，同名但网址不同的匹配不更新描述。
  */
-export async function importBookmarksWithTags(connection, { userId, items = [], overwriteDescriptions = false } = {}) {
+export async function importBookmarksWithTags(connection, { userId, items = [], overwriteDescriptions = false, folders = null } = {}) {
   if (!connection) throw new Error('缺少数据库连接');
   if (!userId) throw new Error('缺少用户身份');
 
   const sourceItems = Array.isArray(items) ? items : [];
-  const [tagRows] = await connection.query('SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0', [userId]);
+  if (folders) await loadOwnedTagHierarchy(connection, userId, { lock: true });
+  const [tagRows] = await connection.query('SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0 AND parent_id IS NULL', [userId]);
   const [bookmarkRows] = await connection.query(
     'SELECT id, name, url FROM bookmark WHERE user_id = ? AND del_flag = 0',
     [userId],
@@ -70,6 +72,20 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
     affectedBookmarkIds: [],
   };
 
+  const importedFolders = new Map();
+  async function importFolders(nodes, parentId, path) {
+    for (const folder of nodes) {
+      const target = await ensureTag({
+        userId, name: folder.name, parentId, validateParent: false, connection,
+      });
+      if (target.isNew) stats.createdTags++;
+      const folderPath = [...path, folder.name];
+      importedFolders.set(JSON.stringify(folderPath), target.id);
+      await importFolders(folder.folders, target.id, folderPath);
+    }
+  }
+  if (folders) await importFolders(folders, null, []);
+
   const processedRelations = new Map();
   const descriptionsToUpdate = new Map();
   for (const rawItem of sourceItems) {
@@ -82,6 +98,8 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
     }
 
     const tagIds = new Set();
+    const folderTagId = folders && importedFolders.get(JSON.stringify(rawItem.folderPath));
+    if (folderTagId) tagIds.add(folderTagId);
     for (const tagName of item.tagNames) {
       let tagId = tagMap.get(tagName);
       if (!tagId) {
@@ -95,7 +113,7 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
 
     const bookmarkName = item.name || canonicalUrl;
     const urlMatch = bookmarkUrlMap.get(canonicalUrl);
-    let bookmarkId = urlMatch?.id || bookmarkMap.get(bookmarkName);
+    let bookmarkId = urlMatch?.id || (!folders ? bookmarkMap.get(bookmarkName) : undefined);
     const isNew = !bookmarkId;
     if (!bookmarkId) {
       const bookmarkPayload = insertData({
@@ -160,14 +178,15 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
  */
 export async function runBookmarkImportTransaction(
   dbPool,
-  { userId, items = [], overwriteDescriptions = false, importFn = importBookmarksWithTags } = {},
+  { userId, items = [], overwriteDescriptions = false, folders = null, importFn = importBookmarksWithTags } = {},
 ) {
   if (!dbPool?.getConnection) throw new Error('缺少数据库连接池');
 
   const connection = await dbPool.getConnection();
   try {
     await connection.beginTransaction();
-    const stats = await importFn(connection, { userId, items, overwriteDescriptions });
+    if (folders) await connection.query('SELECT id FROM user WHERE id=? FOR UPDATE', [userId]);
+    const stats = await importFn(connection, { userId, items, overwriteDescriptions, ...(folders ? { folders } : {}) });
     await connection.commit();
     return stats;
   } catch (error) {
@@ -176,48 +195,4 @@ export async function runBookmarkImportTransaction(
   } finally {
     connection.release();
   }
-}
-
-// 解析 Netscape 书签 HTML，提取文件夹（标签）与书签
-function decodeBookmarkHtmlText(value = '') {
-  return String(value)
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&amp;/gi, '&');
-}
-
-export function parseBookmarksFromHtml(html = '') {
-  const bookmarks = [];
-  const folderStack = [];
-  const lines = html.split(/\r?\n/);
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    const folderMatch = line.match(/<DT><H3[^>]*>(.*?)<\/H3>/i);
-    if (folderMatch) {
-      folderStack.push(decodeBookmarkHtmlText(folderMatch[1]).trim());
-      continue;
-    }
-
-    if (/<\/DL>/i.test(line) && folderStack.length) {
-      folderStack.pop();
-      continue;
-    }
-
-    const linkMatch = line.match(/<DT><A[^>]*HREF="([^"]+)"[^>]*>(.*?)<\/A>/i);
-    if (linkMatch) {
-      const currentFolder = folderStack[folderStack.length - 1] || '';
-      bookmarks.push({
-        name: decodeBookmarkHtmlText(linkMatch[2]).trim(),
-        url: decodeBookmarkHtmlText(linkMatch[1]).trim(),
-        folder: currentFolder,
-      });
-    }
-  }
-
-  return bookmarks;
 }

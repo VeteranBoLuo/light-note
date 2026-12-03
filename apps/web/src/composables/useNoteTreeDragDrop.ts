@@ -11,6 +11,7 @@ import {
   type NoteTreeDropTarget,
 } from '@/utils/noteTreeDrop';
 import { resolveNoteTreeDragScrollStep } from '@/utils/noteTreeDragScroll';
+import { setResourceDragLabel } from '@/utils/resourceDragLabel';
 import { requestNoteShareExposureConfirmation } from '@/utils/noteShareExposure';
 
 import type { NoteTreeMoveItemResult } from '@/api/noteTree';
@@ -59,7 +60,6 @@ export function useNoteTreeDragDrop(options: NoteTreeDragDropOptions) {
   const draggingNoteId = ref('');
   const draggingNoteIsTop = ref(false);
   let dragDropTimer: number | null = null;
-  let treeDragImageElement: HTMLElement | null = null;
   let treeDragScrollFrame: number | null = null;
   let treeDragScrollPointer: { clientX: number; clientY: number } | null = null;
   let pointerTracking = false;
@@ -289,8 +289,6 @@ export function useNoteTreeDragDrop(options: NoteTreeDragDropOptions) {
     stopTreeDragAutoScroll();
     window.removeEventListener('dragover', onTreeNativeDragOver, true);
     window.removeEventListener('drop', onTreeNativeDrop, true);
-    treeDragImageElement?.remove();
-    treeDragImageElement = null;
   }
 
   function stopPointerTracking() {
@@ -307,21 +305,6 @@ export function useNoteTreeDragDrop(options: NoteTreeDragDropOptions) {
     draggingNoteIsTop.value = false;
     noteDragging.value = false;
     document.body.style.userSelect = '';
-  }
-
-  function setCompactTreeDragImage(node: NoteTreeItem, event: DragEvent) {
-    if (!event.dataTransfer) return;
-    const preview = document.createElement('div');
-    preview.className = 'note-tree-drag-image';
-    preview.textContent = String(node.title || options.t('note.untitled')).trim();
-    document.body.appendChild(preview);
-    treeDragImageElement = preview;
-    event.dataTransfer.setDragImage(preview, 18, 16);
-    window.setTimeout(() => {
-      if (treeDragImageElement !== preview) return;
-      preview.remove();
-      treeDragImageElement = null;
-    }, 0);
   }
 
   function beginPointerDrag(source: { id: string; isTop: boolean }) {
@@ -369,7 +352,7 @@ export function useNoteTreeDragDrop(options: NoteTreeDragDropOptions) {
     event.dataTransfer?.setData('text/plain', sourceId);
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
-      setCompactTreeDragImage(node, event);
+      setResourceDragLabel(event.dataTransfer, node.title || options.t('note.untitled'), 'note');
     }
     window.addEventListener('dragover', onTreeNativeDragOver, true);
     window.addEventListener('drop', onTreeNativeDrop, true);

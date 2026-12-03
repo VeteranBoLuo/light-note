@@ -77,6 +77,8 @@ export default defineStore('bookmark', {
     browserId: '',
   }),
   getters: {
+    tagsById: state => new Map(state.tagList.map(tag => [String(tag.id), tag])),
+
     /**
      * 判断当前布局类型。
      * 这里按视口宽度分层，而不是按设备 UA 判断；适配逻辑本质上应该跟可用空间走。
@@ -173,7 +175,7 @@ export default defineStore('bookmark', {
       } catch {
         return null;
       } finally {
-        if (showLoading && requestVersion === this.tagRequestVersion) {
+        if (requestVersion === this.tagRequestVersion) {
           this.tagLoading = false;
         }
       }

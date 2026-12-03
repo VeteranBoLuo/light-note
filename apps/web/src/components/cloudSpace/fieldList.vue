@@ -964,6 +964,7 @@
   import CloudFileName from '@/components/cloudSpace/CloudFileName.vue';
   import CloudFolderBreadcrumb from '@/components/cloudSpace/CloudFolderBreadcrumb.vue';
   import type { CloudFolderNode } from '@/types/cloudFolder';
+  import { setResourceDragLabel } from '@/utils/resourceDragLabel';
   import { resolveFileAiSummaryPresentation } from '@/utils/fileAiSummary';
   import CloudTextCardPreview from '@/components/cloudSpace/CloudTextCardPreview.vue';
   import CloudFileTags from '@/components/cloudSpace/CloudFileTags.vue';
@@ -2432,41 +2433,20 @@
   }
   const originalName = ref('');
   const originalExt = ref('');
-  const dragPreviewEl = ref<HTMLElement | null>(null);
-
   function canDragFile(file) {
     return !bookmark.isMobile && !batchMode.value && !file.isRename;
   }
 
-  function onFileDragStart(event, file) {
-    if (!canDragFile(file)) {
+  function onFileDragStart(event: DragEvent, file) {
+    if (!canDragFile(file) || !event.dataTransfer) {
       event.preventDefault();
       return;
-    }
-
-    const dragTarget = event.currentTarget as HTMLElement | null;
-    const fileLabel = dragTarget?.querySelector('.file-label, .file-card-name') as HTMLElement | null;
-    if (fileLabel) {
-      const preview = fileLabel.cloneNode(true) as HTMLElement;
-      preview.style.position = 'fixed';
-      preview.style.top = '-9999px';
-      preview.style.left = '-9999px';
-      preview.style.pointerEvents = 'none';
-      preview.style.margin = '0';
-      preview.style.padding = '8px 10px';
-      preview.style.borderRadius = '8px';
-      preview.style.background = 'var(--bl-input-noBorder-bg-color)';
-      preview.style.border = '1px solid var(--folder-list-border-color)';
-      preview.style.boxShadow = '0 8px 20px rgba(0, 0, 0, 0.12)';
-      preview.style.maxWidth = '320px';
-      document.body.appendChild(preview);
-      dragPreviewEl.value = preview;
-      event.dataTransfer.setDragImage(preview, 18, 18);
     }
 
     event.dataTransfer.effectAllowed = 'copyMove';
     const fileUrl = String(file.fileUrl || '');
     const fileName = String(file.fileName || 'file');
+    setResourceDragLabel(event.dataTransfer, fileName, 'file');
     const mimeType = String(file.fileType || '').includes('/') ? String(file.fileType) : 'application/octet-stream';
     cloud.draggingFile = {
       id: String(file.id),
@@ -2487,14 +2467,10 @@
     }
   }
 
-  function onFileDragEnd(event) {
-    event.dataTransfer.dropEffect = 'none';
+  function onFileDragEnd(event: DragEvent) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
     cloud.draggingFile = null;
     suppressCardClickUntil = Date.now() + 250;
-    if (dragPreviewEl.value) {
-      dragPreviewEl.value.remove();
-      dragPreviewEl.value = null;
-    }
   }
 
   function openRenameModal(file) {

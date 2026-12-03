@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { getFeatureShortcut } from '@/config/featureShortcuts';
 import { resolveSettingsAndInventoryRedirect } from '@/router/settingsNavigation';
 
 const emptyView = { render: () => null };
@@ -57,9 +58,12 @@ describe('设置与背包旧入口', () => {
     expect(router.currentRoute.value.query).toEqual({ section: 'agent', panel: 'tools' });
   });
 
-  it('移动端打开桌面安装深链接会到公开介绍页', async () => {
-    const router = testRouter(true);
-    await router.push('/settings?section=agent&panel=browser');
-    expect(router.currentRoute.value.name).toBe('browserExtensionLanding');
+  it.each([
+    [false, 'settings', { section: 'agent', panel: 'browser' }],
+    [true, 'browserExtensionLanding', {}],
+  ])('浏览器收集的搜索入口按端型导航（移动端 %s）', async (mobile, name, query) => {
+    const router = testRouter(mobile);
+    await router.push(getFeatureShortcut('browser-capture')!.route);
+    expect(router.currentRoute.value).toMatchObject({ name, query });
   });
 });

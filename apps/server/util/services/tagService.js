@@ -1,7 +1,8 @@
 import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
+import { assertTagsHaveNoChildren, loadOwnedTagHierarchy, MAX_TAG_DEPTH, tagPaths } from './tagHierarchy.js';
 
-const selectActiveTagByName = 'SELECT id, name FROM tag WHERE user_id = ? AND active_name = ? LIMIT 1';
+const selectActiveTagByName = 'SELECT id, name FROM tag WHERE user_id = ? AND parent_scope = ? AND active_name = ? LIMIT 1';
 
 function normalizeName(value) {
   const name = String(value || '').trim();
@@ -29,15 +30,26 @@ export async function createTag({
   sort,
   connection = pool,
   existingIsSuccess = false,
+  parentId = null,
+  validateParent = true,
 } = {}) {
   if (!userId) throw new Error('USER_REQUIRED: 缺少用户');
   const normalizedName = normalizeName(name);
-  const [existing] = await connection.query(selectActiveTagByName, [userId, normalizedName]);
+  if (parentId && validateParent) {
+    const rows = await loadOwnedTagHierarchy(connection, userId, { lock: true });
+    const path = tagPaths(rows).get(String(parentId));
+    if (!path || path.length >= MAX_TAG_DEPTH) {
+      throw Object.assign(new Error('无法创建子标签'), { code: 'INVALID_TAG_PARENT', status: 409 });
+    }
+  }
+  const lookup = [userId, parentId || '', normalizedName];
+  const [existing] = await connection.query(selectActiveTagByName, lookup);
   if (existing.length) {
     if (existingIsSuccess) return { id: existing[0].id, name: existing[0].name, isNew: false };
     throw duplicateTagError();
   }
   const fields = { name: normalizedName, userId };
+  if (parentId) fields.parentId = parentId;
   const normalizedDescription = normalizeTagDescription(description);
   if (normalizedDescription !== undefined) fields.description = normalizedDescription;
   if (iconUrl !== undefined) fields.iconUrl = String(iconUrl || '');
@@ -49,7 +61,7 @@ export async function createTag({
     if (error?.code !== 'ER_DUP_ENTRY') throw error;
     // 数据库唯一键才是并发下的最终裁决。另一个事务先创建同名标签时，
     // ensure 语义使用锁定读绕过 RR 旧快照回读赢家；显式 create 仍返回稳定的重复错误。
-    const [raced] = await connection.query(`${selectActiveTagByName} FOR UPDATE`, [userId, normalizedName]);
+    const [raced] = await connection.query(`${selectActiveTagByName} FOR UPDATE`, lookup);
     if (!raced.length) throw error;
     if (existingIsSuccess) return { id: raced[0].id, name: raced[0].name, isNew: false };
     throw duplicateTagError();
@@ -57,8 +69,8 @@ export async function createTag({
   return { id: data.id, name: normalizedName, isNew: true };
 }
 
-export async function ensureTag({ userId, name, connection = pool } = {}) {
-  return createTag({ userId, name, connection, existingIsSuccess: true });
+export async function ensureTag({ userId, name, parentId = null, validateParent = true, connection = pool } = {}) {
+  return createTag({ userId, name, parentId, validateParent, connection, existingIsSuccess: true });
 }
 
 export async function deleteOwnedTag(connection, userId, tagId) {
@@ -67,6 +79,7 @@ export async function deleteOwnedTag(connection, userId, tagId) {
     [tagId, userId],
   );
   if (!tag) return null;
+  await assertTagsHaveNoChildren(connection, userId, [tagId]);
   await connection.query('DELETE FROM todo_tag_relations WHERE tag_id = ? AND user_id = ?', [tagId, userId]);
   await connection.query('DELETE FROM collection_form_tags WHERE tag_id = ? AND user_id = ?', [tagId, userId]);
   // Foreign keys also remove resource and related-tag associations.

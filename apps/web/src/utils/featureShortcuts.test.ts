@@ -46,6 +46,11 @@ describe('matchFeatureShortcuts', () => {
     expect(importBookmarks).toMatchObject({ feature: { id: 'bookmark-import' }, alias: '收藏夹' });
   });
 
+  it('智能体接入可通过别名找到，结果只显示正式名称', () => {
+    const [agent] = matchFeatureShortcuts('MCP', desktop, titleOf);
+    expect(agent).toMatchObject({ feature: { id: 'agent-integration' }, alias: null });
+  });
+
   it('整句里包含说法或名称也能命中，大小写不敏感', () => {
     expect(ids('怎么导入浏览器书签')[0]).toBe('bookmark-import');
     expect(ids('DARK MODE')).toEqual(['theme']);

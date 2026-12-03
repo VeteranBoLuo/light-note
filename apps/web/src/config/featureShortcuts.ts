@@ -1,4 +1,5 @@
 import icon from '@/config/icon';
+import { browserCaptureSettingsRoute } from '@/router/settingsNavigation';
 
 /**
  * 快捷搜索「功能直达」的唯一功能清单：电脑端搜索框、手机端搜索层与 Root 的「最近上线」都从这里取。
@@ -27,6 +28,8 @@ export interface FeatureShortcutDefinition {
   /** 目标页没有接住 intent 时，跳转后显示 items.<key>.hint。 */
   hint?: boolean;
   aliases: readonly string[];
+  /** 用别名匹配，但在搜索结果中只展示正式名称。 */
+  hideAliasHint?: boolean;
 }
 
 const BOTH: readonly FeatureShortcutPlatform[] = ['desktop', 'mobile'];
@@ -140,6 +143,27 @@ export const FEATURE_SHORTCUTS: readonly FeatureShortcutDefinition[] = [
     aliases: ['插件', '扩展', '剪藏', '浏览器插件', 'Chrome 扩展', 'Edge 扩展', 'extension', 'clipper'],
   },
   {
+    id: 'browser-capture',
+    key: 'browserCapture',
+    icon: icon.navigation.browserExtension,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: false,
+    route: { path: '/settings', query: browserCaptureSettingsRoute().query },
+    aliases: ['随手收', '网页收集', '收藏网页', '一键收藏', '书签栏收集', 'bookmarklet', 'web capture'],
+  },
+  {
+    id: 'agent-integration',
+    key: 'agentIntegration',
+    icon: icon.settings.agent,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/settings', query: { section: 'agent' } },
+    aliases: ['MCP', '接入智能体', '智能体授权', '接入码', 'Codex', 'Claude', 'WorkBuddy', 'connect agent'],
+    hideAliasHint: true,
+  },
+  {
     id: 'install-app',
     key: 'installApp',
     icon: icon.pwa.install,
@@ -208,6 +232,86 @@ export const FEATURE_SHORTCUTS: readonly FeatureShortcutDefinition[] = [
     requiresLogin: false,
     route: { path: '/toolbox' },
     aliases: ['工坊', '学习项目', '研究项目', '写作项目', 'OCR', 'workshop'],
+  },
+  {
+    id: 'image-workbench',
+    key: 'imageWorkbench',
+    icon: icon.toolbox.image,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: false,
+    route: { path: '/toolbox/image_workbench' },
+    aliases: ['图片压缩', '批量压缩', '裁剪图片', '图片裁边', '图片格式转换', 'compress images', 'crop images'],
+  },
+  {
+    id: 'pdf-workbench',
+    key: 'pdfWorkbench',
+    icon: icon.toolbox.pdf,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: false,
+    route: { path: '/toolbox/pdf_organizer' },
+    aliases: ['PDF 整理', '合并 PDF', '拆分 PDF', 'PDF 转图片', '图片合成 PDF', '提取 PDF 文字', 'merge PDF', 'split PDF'],
+  },
+  {
+    id: 'collection-forms',
+    key: 'collectionForms',
+    icon: icon.toolbox.materialNote,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/toolbox/forms' },
+    aliases: ['收集表单', '问卷', '报名表', '反馈表', '公开表单', 'survey', 'collection forms'],
+  },
+  {
+    id: 'organize-center',
+    key: 'organizeCenter',
+    icon: icon.growth.organize,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/organize' },
+    aliases: ['整理中心', '待整理', '整理建议', '失效书签', '重复书签', 'organize resources', 'bookmark health'],
+  },
+  {
+    id: 'publications',
+    key: 'publications',
+    icon: icon.publicResources.publish,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/search/publications' },
+    aliases: ['资源公开', '公开资料', '公开资源', '我的公开', '撤回公开', 'publish resource', 'public resources'],
+  },
+  {
+    id: 'community-feed',
+    key: 'communityFeed',
+    icon: icon.navigation.portal,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: false,
+    route: { path: '/community/feed' },
+    aliases: ['广场', '社区帖子', '发帖', '社区话题', 'community feed', 'forum'],
+  },
+  {
+    id: 'community-chat',
+    key: 'communityChat',
+    icon: icon.ai.conversations,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: false,
+    route: { path: '/community/chat' },
+    aliases: ['社区聊天', '群聊', 'chat', 'chat room'],
+  },
+  {
+    id: 'points-leaderboard',
+    key: 'pointsLeaderboard',
+    icon: icon.growth.trophy,
+    mode: 'open',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/growth', query: { section: 'leaderboard' } },
+    aliases: ['周榜', '月榜', '总榜', '积分榜', '排名', '榜单奖励', 'leaderboard', 'ranking'],
   },
   {
     id: 'manor',

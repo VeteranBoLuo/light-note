@@ -4,6 +4,7 @@ import {
   COMMUNITY_CHAT_ATTACHMENT_PENDING_HOURS,
 } from '@lightnote/shared/community-chat-attachments';
 import { validateCommunityChatGif } from '../communityChatGif.js';
+import { encodeCommunityChatExpiredPreview } from '../communityChatExpiredPreview.js';
 import { safeImageSize } from '../safeImageSize.js';
 import pool from '../../db/index.js';
 import { COMMUNITY_CHAT_PRIMARY_ROOM_SLUG } from '../communityChatFeature.js';
@@ -227,6 +228,7 @@ export async function uploadCommunityChatImage({
   db = pool,
   putObject = putObjectToObs,
   deleteObject = deleteObjectFromObs,
+  encodeExpiredPreview = encodeCommunityChatExpiredPreview,
 }) {
   try {
     assertRegisteredUser(user);
@@ -252,19 +254,7 @@ export async function uploadCommunityChatImage({
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const owner = await queryFirst(
-        connection,
-        'SELECT id FROM user WHERE id = ? AND del_flag = 0 LIMIT 1 FOR UPDATE',
-        [user.id],
-      );
-      if (!owner) {
-        throw chatError(
-          'LOGIN_REQUIRED',
-          403,
-          '当前账号已失效，请重新登录',
-          'Your account is unavailable. Sign in again.',
-        );
-      }
+      await lockUploadOwner(connection, user.id);
       const pendingImageLimit = resolveCommunityChatPendingImageLimit(user);
       if (pendingImageLimit !== null) {
         const pending = await queryFirst(
@@ -313,21 +303,12 @@ export async function uploadCommunityChatImage({
     }
 
     try {
-      await putObject(objectKey, file.path, validated.contentType);
-      const [updated] = await db.query(
-        `UPDATE community_chat_message_images
-            SET status = 'pending'
-          WHERE public_id = ? AND owner_user_id = ? AND status = 'uploading'`,
-        [publicId, user.id],
-      );
-      if (Number(updated?.affectedRows || 0) !== 1) {
-        throw chatError(
-          'COMMUNITY_CHAT_IMAGE_UPLOAD_STATE_INVALID',
-          409,
-          '图片上传状态已失效，请重新选择',
-          'The image upload state expired. Select the image again.',
-        );
-      }
+      const [upload, preview] = await Promise.allSettled([
+        putObject(objectKey, file.path, validated.contentType),
+        encodeExpiredPreview(file.path, validated.extension),
+      ]);
+      if (upload.status === 'rejected') throw upload.reason;
+      await publishPendingImage(db, publicId, user.id, preview.status === 'fulfilled' ? preview.value : null);
       return publicImage({
         publicId,
         fileName,
@@ -346,6 +327,46 @@ export async function uploadCommunityChatImage({
     }
   } finally {
     if (file?.path) await fs.unlink(file.path).catch(() => {});
+  }
+}
+
+async function lockUploadOwner(connection, userId) {
+  const owner = await queryFirst(
+    connection,
+    'SELECT id FROM user WHERE id = ? AND del_flag = 0 LIMIT 1 FOR UPDATE',
+    [userId],
+  );
+  if (!owner) {
+    throw chatError('LOGIN_REQUIRED', 403, '当前账号已失效，请重新登录', 'Your account is unavailable. Sign in again.');
+  }
+}
+
+async function publishPendingImage(db, publicId, userId, expiredPreview) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    // Keep the same lock order as account deletion, after OBS and encoding have completed.
+    await lockUploadOwner(connection, userId);
+    const [updated] = await connection.query(
+      `UPDATE community_chat_message_images
+          SET status = 'pending', expired_preview_webp = ?
+        WHERE public_id = ? AND owner_user_id = ? AND status = 'uploading' AND expires_at > NOW()`,
+      [expiredPreview, publicId, userId],
+    );
+    if (Number(updated?.affectedRows || 0) !== 1) {
+      throw chatError(
+        'COMMUNITY_CHAT_IMAGE_UPLOAD_STATE_INVALID',
+        409,
+        '图片上传状态已失效，请重新选择',
+        'The image upload state expired. Select the image again.',
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 }
 

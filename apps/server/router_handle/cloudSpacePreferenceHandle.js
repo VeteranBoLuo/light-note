@@ -1,13 +1,13 @@
 import { resultData } from '../util/common.js';
 import { cloudSpacePreference } from '../util/services/cloudSpacePreferenceService.js';
 
-function handler(write) {
+function handler(write, resource = 'file') {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     if (req.adminContext)
       return res.status(403).send(resultData(null, 403, '请退出管理员预览后操作 / Exit administrator preview'));
     try {
-      return res.send(resultData(await cloudSpacePreference({ user: req.user, input: req.body, write })));
+      return res.send(resultData(await cloudSpacePreference({ user: req.user, input: req.body, write, ...(resource === 'bookmark' ? { resource } : {}) })));
     } catch (error) {
       const known = [
         'CLOUD_PREFERENCE_LOGIN_REQUIRED',
@@ -29,3 +29,5 @@ function handler(write) {
 }
 export const getCloudSpacePreference = handler(false);
 export const saveCloudSpacePreference = handler(true);
+
+export const saveBookmarkScopePreference = handler(true, 'bookmark');

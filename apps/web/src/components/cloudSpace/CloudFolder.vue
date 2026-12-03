@@ -177,6 +177,7 @@
     type CloudFolderDropPosition,
   } from '@/utils/cloudFolderTree';
   import type { CloudFolderNode } from '@/types/cloudFolder';
+  import { setResourceDragLabel } from '@/utils/resourceDragLabel';
   import CloudFolderFileCount from './CloudFolderFileCount.vue';
   import { recordOperation } from '@/api/commonApi.ts';
   import { apiBasePost } from '@/http/request.ts';
@@ -508,7 +509,10 @@
     draggingFolderId.value = folder.id;
     folderDropTarget.value = null;
     event.dataTransfer?.setData('text/x-light-note-folder', folder.id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      setResourceDragLabel(event.dataTransfer, folder.name, 'file');
+    }
   }
 
   function onFolderDragEnd() {

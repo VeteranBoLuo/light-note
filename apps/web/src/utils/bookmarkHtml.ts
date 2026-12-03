@@ -6,6 +6,7 @@ export type NetscapeBookmarkExportEntry = {
 export type NetscapeBookmarkExportGroup = {
   name: string;
   bookmarks: NetscapeBookmarkExportEntry[];
+  folders?: NetscapeBookmarkExportGroup[];
 };
 
 function escapeBookmarkHtml(value: unknown) {
@@ -24,7 +25,8 @@ function escapeBookmarkHtml(value: unknown) {
  */
 export function buildNetscapeBookmarkHtml(
   groups: NetscapeBookmarkExportGroup[],
-  { timestamp = Math.floor(Date.now() / 1000) }: { timestamp?: number } = {},
+  { timestamp = Math.floor(Date.now() / 1000), rootBookmarks = [] }:
+    { timestamp?: number; rootBookmarks?: NetscapeBookmarkExportEntry[] } = {},
 ) {
   const safeTimestamp = Number.isFinite(Number(timestamp)) ? Math.max(0, Math.floor(Number(timestamp))) : 0;
   const lines = [
@@ -38,19 +40,54 @@ export function buildNetscapeBookmarkHtml(
     '<DL><p>',
   ];
 
-  groups.forEach(({ name, bookmarks }) => {
-    lines.push(
-      `    <DT><H3 ADD_DATE="${safeTimestamp}" LAST_MODIFIED="${safeTimestamp}">${escapeBookmarkHtml(name)}</H3>`,
-    );
-    lines.push('    <DL><p>');
-    bookmarks.forEach((bookmark) => {
-      lines.push(
-        `        <DT><A HREF="${escapeBookmarkHtml(bookmark.url)}" ADD_DATE="${safeTimestamp}">${escapeBookmarkHtml(bookmark.name)}</A>`,
-      );
-    });
-    lines.push('    </DL><p>');
-  });
+  function appendBookmark(bookmark: NetscapeBookmarkExportEntry, indent: string) {
+    lines.push(`${indent}<DT><A HREF="${escapeBookmarkHtml(bookmark.url)}" ADD_DATE="${safeTimestamp}">${escapeBookmarkHtml(bookmark.name)}</A>`);
+  }
+  function appendFolder(group: NetscapeBookmarkExportGroup, indent: string) {
+    lines.push(`${indent}<DT><H3 ADD_DATE="${safeTimestamp}" LAST_MODIFIED="${safeTimestamp}">${escapeBookmarkHtml(group.name)}</H3>`);
+    lines.push(`${indent}<DL><p>`);
+    const inner = indent + '    ';
+    group.bookmarks.forEach(bookmark => appendBookmark(bookmark, inner));
+    group.folders?.forEach(folder => appendFolder(folder, inner));
+    lines.push(`${indent}</DL><p>`);
+  }
+  rootBookmarks.forEach(bookmark => appendBookmark(bookmark, '    '));
+  groups.forEach(group => appendFolder(group, '    '));
 
   lines.push('</DL><p>', '');
   return lines.join('\r\n');
+}
+
+
+export function groupBookmarksForHtml(
+  bookmarks: Array<NetscapeBookmarkExportEntry & { tagList?: { id: string; name: string; path?: string[] }[] }>,
+  tags: ReadonlyArray<{ id: string; path?: string[]; name: string }>,
+) {
+  const paths = new Map(tags.map(tag => [tag.id, tag.path?.length ? tag.path : [tag.name]]));
+  const rootBookmarks: NetscapeBookmarkExportEntry[] = [];
+  const folders: NetscapeBookmarkExportGroup[] = [];
+  const byPath = new Map<string, NetscapeBookmarkExportGroup>();
+  for (const bookmark of bookmarks) {
+    if (!bookmark.tagList?.length) {
+      rootBookmarks.push(bookmark);
+      continue;
+    }
+    for (const tag of bookmark.tagList) {
+      const path = tag.path || paths.get(tag.id) || [tag.name];
+      let siblings = folders;
+      let node: NetscapeBookmarkExportGroup | undefined;
+      for (const [index, name] of path.entries()) {
+        const key = JSON.stringify(path.slice(0, index + 1));
+        node = byPath.get(key);
+        if (!node) {
+          node = { name, bookmarks: [], folders: [] };
+          byPath.set(key, node);
+          siblings.push(node);
+        }
+        siblings = node.folders!;
+      }
+      node?.bookmarks.push(bookmark);
+    }
+  }
+  return { rootBookmarks, folders };
 }

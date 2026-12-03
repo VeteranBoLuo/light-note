@@ -82,7 +82,7 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(resultPanelIndex).toBeGreaterThan(statsIndex);
     expect(managementSource).toMatch(/\.hero-stats\s*\{[\s\S]*?repeat\(4, minmax\(0, 1fr\)\)/);
     expect(managementSource).toMatch(/\.bookmark-grid\s*\{[\s\S]*?min\(100%, 270px\)/);
-    expect(managementSource).toMatch(/\.content-layout\s*\{[\s\S]*?228px minmax\(0, 1fr\)/);
+    expect(managementSource).toMatch(/\.content-layout\s*\{[\s\S]*?auto minmax\(0, 1fr\)/);
     expect(zhLocaleSource).toContain("aiUseBookmark: '问一问'");
   });
 

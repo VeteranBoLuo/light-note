@@ -93,6 +93,9 @@ ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureTodoWorkspac
 echo "🗂  幂等初始化异步任务复核归档 Schema…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureAdminAsyncJobArchiveSchema.js"
 
+echo "🔎  幂等安装聊天室过期图片预览结构…"
+ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureCommunityChatExpiredPreviewSchema.js"
+
 echo "📨  幂等初始化华为发送记录与送达回执 Schema…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureHuaweiPushDeliverySchema.js"
 

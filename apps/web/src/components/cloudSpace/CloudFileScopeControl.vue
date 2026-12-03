@@ -4,19 +4,19 @@
       ref="trigger"
       class="cloud-scope-trigger"
       size="small"
-      :aria-label="t('cloudSpace.scopeLabel')"
+      :aria-label="label('scopeLabel')"
       :aria-expanded="open"
       aria-haspopup="menu"
       @keydown.down.prevent.stop="focusOptions"
     >
-      <span class="cloud-scope-trigger-label">{{ t('cloudSpace.scopeTriggerLabel') }}</span>
+      <span class="cloud-scope-trigger-label">{{ label('scopeTriggerLabel') }}</span>
       <span class="cloud-scope-trigger-value">{{
-        t(
+        label(
           allFiles
-            ? 'cloudSpace.scopeAll'
+            ? 'scopeAll'
             : includeDescendants
-              ? 'cloudSpace.scopeDescendants'
-              : 'cloudSpace.scopeCurrent',
+              ? 'scopeDescendants'
+              : 'scopeCurrent',
         )
       }}</span>
       <SvgIcon :src="icon.pagination.chevron" size="12" aria-hidden="true" />
@@ -24,12 +24,12 @@
     <template #content>
       <div
         ref="menu"
-        class="cloud-scope-menu"
+        class="cloud-scope-menu" :class="{ 'cloud-scope-menu--bookmark': kind === 'bookmark' }"
         role="menu"
-        :aria-label="t('cloudSpace.scopeTitle')"
+        :aria-label="label('scopeTitle')"
         @keydown="navigateOptions"
       >
-        <strong class="cloud-scope-title">{{ t('cloudSpace.scopeTitle') }}</strong>
+        <strong class="cloud-scope-title">{{ label('scopeTitle') }}</strong>
         <BButton
           v-for="value in [false, true]"
           :key="String(value)"
@@ -42,13 +42,13 @@
         >
           <span class="cloud-scope-copy">
             <span class="cloud-scope-option-title"
-              >{{ t(value ? 'cloudSpace.scopeDesktopTreeTitle' : 'cloudSpace.scopeDirectTitle') }}
+              >{{ label(value ? 'scopeDesktopTreeTitle' : 'scopeDirectTitle') }}
               <small v-if="counts">{{
-                t('cloudSpace.fileCount', { count: value ? counts.total : counts.direct })
+                label('fileCount', { count: value ? counts.total : counts.direct })
               }}</small>
             </span>
             <span class="cloud-scope-hint">{{
-              t(value ? 'cloudSpace.scopeDesktopTreeHint' : 'cloudSpace.scopeDirectHint')
+              label(value ? 'scopeDesktopTreeHint' : 'scopeDirectHint')
             }}</span>
           </span>
           <span class="cloud-scope-marker" aria-hidden="true">
@@ -56,14 +56,14 @@
           </span>
         </BButton>
         <div v-if="error" class="cloud-scope-error" role="alert">
-          <span>{{ t(error === 'load' ? 'cloudSpace.scopeLoadFailed' : 'cloudSpace.scopeSaveFailed') }}</span>
+          <span>{{ label(error === 'load' ? 'scopeLoadFailed' : 'scopeSaveFailed') }}</span>
           <BButton type="text" :disabled="disabled && error !== 'load'" @click="emit('retry')">{{
-            t('cloudSpace.scopeRetry')
+            label('scopeRetry')
           }}</BButton>
         </div>
         <div class="cloud-scope-footer">
-          <p v-if="allFiles" class="cloud-scope-context">{{ t('cloudSpace.scopeDesktopAllHint') }}</p>
-          <p>{{ t(localOnly ? 'cloudSpace.scopeLocal' : 'cloudSpace.scopeAccount') }}</p>
+          <p v-if="allFiles" class="cloud-scope-context">{{ label('scopeDesktopAllHint') }}</p>
+          <p>{{ label(localOnly ? 'scopeLocal' : 'scopeAccount') }}</p>
         </div>
       </div>
     </template>
@@ -78,6 +78,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   const props = defineProps<{
+    kind?: 'bookmark';
     includeDescendants: boolean;
     allFiles: boolean;
     counts: { direct: number; total: number } | null;
@@ -87,6 +88,8 @@
   }>();
   const emit = defineEmits<{ change: [value: boolean]; retry: [] }>();
   const { t } = useI18n();
+  const label = (key: string, values: Record<string, number> = {}) =>
+    t(`${props.kind === 'bookmark' ? 'bookmarkHierarchy' : 'cloudSpace'}.${key}`, values);
   const open = ref(false);
   const trigger = ref<InstanceType<typeof BButton> | null>(null);
   const menu = ref<HTMLElement | null>(null);
@@ -178,9 +181,13 @@
   }
   .cloud-scope-title {
     display: block;
-    padding: var(--ui-space-4, 4px) var(--ui-space-10, 10px) var(--ui-space-8, 8px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+    margin-bottom: var(--ui-space-4, 4px);
+    border-bottom: 1px solid var(--surface-border-color);
+    background: var(--menu-item-bg-color);
+    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
+    font-weight: 500;
   }
   .cloud-scope-option.b_btn {
     width: 100%;
@@ -203,6 +210,12 @@
   .cloud-scope-option.b_btn.is-selected:hover {
     color: var(--text-color);
     background: var(--workspace-file-selected);
+  }
+  .cloud-scope-menu--bookmark .cloud-scope-option.b_btn.is-selected {
+    background: var(--workspace-purple-selected);
+  }
+  .cloud-scope-menu--bookmark .cloud-scope-marker {
+    color: var(--workspace-purple-text);
   }
   .cloud-scope-marker {
     display: inline-flex;

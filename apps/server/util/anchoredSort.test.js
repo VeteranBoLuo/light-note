@@ -114,6 +114,26 @@ describe('anchored resource sorting', () => {
     expect(connection.query.mock.calls[2][1]).toEqual([...order.flatMap((key, sort) => [key, sort]), ...order, 'u1']);
   });
 
+  it('accepts anchors in the selected subtree and deduplicates multiple matching relations', async () => {
+    const connection = createConnection([
+      { id: 'a', isTop: 0, sort: 0 },
+      { id: 'b', isTop: 0, sort: 1 },
+    ]);
+    connection.query.mockResolvedValueOnce([[
+      { id: 'work', parent_id: null },
+      { id: 'child', parent_id: 'work' },
+      { id: 'grandchild', parent_id: 'child' },
+      { id: 'other', parent_id: null },
+    ]]);
+    connection.query.mockResolvedValueOnce([[{ resource_id: 'a' }, { resource_id: 'a' }, { resource_id: 'b' }]]);
+    connection.query.mockResolvedValueOnce([{ affectedRows: 2 }]);
+    await expect(moveOwnedResourceByAnchors(connection, {
+      resourceType: 'bookmark', userId: 'u1', tagId: 'work', includeDescendants: true,
+      id: 'b', nextId: 'a',
+    })).resolves.toMatchObject({ moved: true, updatedCount: 2 });
+    expect(connection.query.mock.calls[2][1]).toEqual([['work', 'child', 'grandchild'], 'b', 'a', 'u1', 'u1']);
+  });
+
   it('rejects a stale tag membership without updating the order', async () => {
     const connection = createConnection([
       { id: 'a', isTop: 0, sort: 0 },

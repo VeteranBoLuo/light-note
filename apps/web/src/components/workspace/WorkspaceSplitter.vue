@@ -1,6 +1,12 @@
 <template>
-  <BTooltip class="workspace-splitter__tooltip" :title="hint || t('workspacePanel.resizeHint')" :delay="1000" follow-cursor>
-    <!-- 分隔条没有对应的 B 组件：按 WAI-ARIA 窗口分隔条模式实现，左右键调宽、Enter 收起。 -->
+  <BTooltip
+    class="workspace-splitter__tooltip"
+    :title="t(resizeOnly ? 'workspacePanel.resizeOnlyHint' : 'workspacePanel.resizeHint')"
+    :always="resizeOnly"
+    :delay="1000"
+    follow-cursor
+  >
+    <!-- 按 WAI-ARIA 窗口分隔条模式实现，左右键调宽，可收起的侧栏用 Enter 收起。 -->
     <div
       class="workspace-splitter"
       :class="[`is-${side}`, { 'is-dragging': dragging, 'is-collapse-pending': collapsePending }]"
@@ -41,8 +47,7 @@
     minWidth: number;
     maxWidth: number;
     label: string;
-    /** 悬停提示，默认说明拖动、双击恢复与拖到最窄收起。 */
-    hint?: string;
+    resizeOnly?: boolean;
   }>();
 
   const emit = defineEmits<{
@@ -77,7 +82,7 @@
     if (event.pointerId !== pointerId) return;
     const delta = (event.clientX - startX) * (props.side === 'start' ? 1 : -1);
     const raw = startWidth + delta;
-    setCollapsePending(raw < props.minWidth - COLLAPSE_DRAG_DISTANCE);
+    setCollapsePending(!props.resizeOnly && raw < props.minWidth - COLLAPSE_DRAG_DISTANCE);
     const next = clamp(raw);
     if (next !== Math.round(props.width)) emit('resize', next);
   }
@@ -162,7 +167,7 @@
       emit('resize', event.key === 'Home' ? props.minWidth : props.maxWidth);
       return;
     }
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !props.resizeOnly) {
       event.preventDefault();
       emit('collapse');
     }

@@ -6,9 +6,9 @@ import { invalidatePersonalKnowledgeCache } from '../personalKnowledgeSearch.js'
 import { normalizeCanonicalNoteRecord } from '../noteReadModel.js';
 import {
   runBookmarkImportTransaction,
-  parseBookmarksFromHtml,
   importBookmarksWithTags,
 } from '../services/bookmarkImportService.js';
+import { parseBrowserBookmarkTree } from '../services/browserBookmarkTree.js';
 import { readNoteExportScope } from '../services/noteExportService.js';
 import { readZip } from '../noteImport/parser.js';
 import { createImportTask, getImportTask, requestNoteImportParse, startImport } from '../noteImport/service.js';
@@ -61,15 +61,21 @@ async function importEntries({ html, items, xlsxBase64 }) {
   if ([html, items, xlsxBase64].filter((source) => source != null).length !== 1) {
     throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请提供 HTML、Excel 或结构化书签行中的一种。');
   }
-  const entries = items ?? (xlsxBase64 ? await readBookmarkWorkbook(xlsxBase64) : parseBookmarksFromHtml(html));
-  if (!entries.length || entries.length > bookmarkImportLimit) {
+  let plan;
+  try {
+    if (html != null) plan = parseBrowserBookmarkTree(html);
+  } catch {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '无法读取浏览器书签文件。');
+  }
+  const entries = items ?? (xlsxBase64 ? await readBookmarkWorkbook(xlsxBase64) : plan.items);
+  if (!entries.length || entries.length > bookmarkImportLimit || plan?.folderCount > bookmarkImportLimit) {
     throw new AgentAccessError('INVALID_ARGUMENTS', 400, '每次导入 1 至 200 条书签。');
   }
-  return entries;
+  return { items: entries, folders: plan?.folders ?? null };
 }
 
 export async function previewBookmarkImport(input) {
-  const entries = await importEntries(input);
+  const { items: entries } = await importEntries(input);
   return {
     total: entries.length,
     valid: entries.filter(({ url }) => {
@@ -81,13 +87,14 @@ export async function previewBookmarkImport(input) {
 }
 
 export async function importBookmarks(input, { userId }) {
-  const items = await importEntries(input);
+  const { items, folders } = await importEntries(input);
   const stats = await runBookmarkImportTransaction(pool, {
     userId,
     items,
+    folders,
     overwriteDescriptions: input.overwriteDescriptions === true,
     importFn: async (connection, options) => {
-      await connection.query('SELECT id FROM user WHERE id=? FOR UPDATE', [userId]);
+      if (!folders) await connection.query('SELECT id FROM user WHERE id=? FOR UPDATE', [userId]);
       return importBookmarksWithTags(connection, options);
     },
   });

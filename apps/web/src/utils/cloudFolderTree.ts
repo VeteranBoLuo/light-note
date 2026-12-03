@@ -1,6 +1,7 @@
 import type { CloudFolderNode } from '@/types/cloudFolder';
+import { resolveTreeRowDropPosition, type TreeRowDropPosition } from './treeRowDrop';
 
-export type CloudFolderDropPosition = 'before' | 'inside' | 'after';
+export type CloudFolderDropPosition = TreeRowDropPosition;
 export type CloudFolderNestBlockReason = 'invalid' | 'unchanged' | 'cycle' | 'depth' | 'duplicate' | null;
 
 export function normalizeCloudFolderNode(value: any): CloudFolderNode | null {
@@ -122,11 +123,7 @@ export function resolveCloudFolderDropPosition(
   _target: CloudFolderNode,
   pointerRatio: number,
 ): CloudFolderDropPosition {
-  const numericRatio = Number(pointerRatio);
-  const ratio = Number.isFinite(numericRatio) ? Math.max(0, Math.min(1, numericRatio)) : 0.5;
-  if (ratio < 0.28) return 'before';
-  if (ratio > 0.72) return 'after';
-  return 'inside';
+  return resolveTreeRowDropPosition(pointerRatio);
 }
 
 export function cloudFolderDropBlockReason(

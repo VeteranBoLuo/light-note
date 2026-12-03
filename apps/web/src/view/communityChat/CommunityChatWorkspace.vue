@@ -978,6 +978,7 @@
   import { announceNativeDownloadStart } from '@/composables/useAndroidDownloadProgress';
   import icon from '@/config/icon';
   import { requestAndroidDownload } from '@/http/common';
+  import { communityChatExpiredPreviewUrl, type ChatImageViewerImage } from '@/utils/communityChatImagePreview';
   import { getCloudPreviewType } from '@/constants/cloudFileCategory';
   import { frameVariant } from '@/config/growthFrames';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -1149,7 +1150,7 @@
     },
   });
   const imageViewerVisible = ref(false);
-  const imageViewerImages = ref<CommunityChatImage[]>([]);
+  const imageViewerImages = ref<ChatImageViewerImage[]>([]);
   const imageViewerTracksChatSequence = ref(false);
   const imageViewerInitialPublicId = ref('');
   const readyMessageImageIds = ref(new Set<string>());
@@ -1287,10 +1288,11 @@
     const seen = new Set<string>();
     return chatMessages.value.flatMap((chatMessage) => {
       if (chatMessage.status !== 'active' && !chatMessage.canViewRecalledContent) return [];
-      return messageAttachmentImages(chatMessage).filter((imageItem) => {
-        if (!imageItem.publicId || !imageItem.url || seen.has(imageItem.publicId)) return false;
+      return messageAttachments(chatMessage).flatMap((attachment) => {
+        const imageItem = attachmentToViewerImage(attachment);
+        if (!imageItem?.publicId || seen.has(imageItem.publicId)) return [];
         seen.add(imageItem.publicId);
-        return true;
+        return [imageItem];
       });
     });
   });
@@ -1684,6 +1686,17 @@
       fileSize: attachment.fileSize,
       width: Number(attachment.width || 0),
       height: Number(attachment.height || 0),
+    };
+  }
+
+  function attachmentToViewerImage(attachment: CommunityChatAttachment): ChatImageViewerImage | null {
+    if (attachment.kind !== 'image' || attachment.availability !== 'expired') return attachmentToImage(attachment);
+    return {
+      publicId: attachment.publicId,
+      url: communityChatExpiredPreviewUrl(attachment),
+      width: Number(attachment.width || 0),
+      height: Number(attachment.height || 0),
+      expired: true,
     };
   }
 
@@ -3174,6 +3187,14 @@
   }
 
   function handleMessageAttachmentImageClick(chatMessage: CommunityChatMessage, attachment: CommunityChatAttachment) {
+    if (attachment.availability === 'expired') {
+      const expiredImage = attachmentToViewerImage(attachment);
+      if (expiredImage) openImagePreview(expiredImage);
+      if (chatMessage.attachments?.some((item) => item.publicId === attachment.publicId && item.availability === 'available')) {
+        void refreshMessageDetail(chatMessage.publicId, { silent: true });
+      }
+      return;
+    }
     const imageItem = attachmentToImage(attachment);
     if (imageItem) handleMessageImageClick(chatMessage, imageItem);
   }
@@ -3515,9 +3536,12 @@
       queuedMessageDetailIds.add(publicId);
       return;
     }
+    const identityAtStart = realtimeIdentityKey.value;
+    const roomAtStart = selectedRoomSlug.value;
     messageDetailBusyIds.value = new Set([...messageDetailBusyIds.value, publicId]);
     try {
       const response = await getCommunityChatMessage(publicId);
+      if (identityAtStart !== realtimeIdentityKey.value || roomAtStart !== selectedRoomSlug.value || isUnmounted) return;
       const refreshed = response.data?.message as CommunityChatMessage | undefined;
       if (!refreshed) throw new Error('COMMUNITY_CHAT_MESSAGE_DETAIL_INVALID');
       updateMessageInteraction(publicId, refreshed);
@@ -4068,11 +4092,11 @@
     });
   }
 
-  function openImagePreview(imageItem: CommunityChatImage, sourceImages?: CommunityChatImage[]) {
+  function openImagePreview(imageItem: ChatImageViewerImage, sourceImages?: ChatImageViewerImage[]) {
     const seen = new Set<string>();
     const tracksChatSequence = sourceImages === undefined;
     const sequence = (sourceImages || chatImageSequence.value).filter((item) => {
-      if (!item?.publicId || !item.url || seen.has(item.publicId)) return false;
+      if (!item?.publicId || (!item.url && !item.expired) || seen.has(item.publicId)) return false;
       seen.add(item.publicId);
       return true;
     });
@@ -5264,12 +5288,26 @@
     },
   );
 
-  watch(communityClock, (now) => {
+  let lastForegroundImageExpiryCheck: number | undefined;
+  watch(communityClock, (now, previous) => {
     const visibleMessageIds = new Set(chatMessages.value.map((item) => item.publicId));
+    const checkImageExpiry = workspaceActive.value && document.visibilityState === 'visible';
+    const lastImageCheck = lastForegroundImageExpiryCheck ?? previous;
+    if (checkImageExpiry) lastForegroundImageExpiryCheck = now;
     for (const publicId of deadlinePollRefreshRequestedIds) {
       if (!visibleMessageIds.has(publicId)) deadlinePollRefreshRequestedIds.delete(publicId);
     }
     for (const chatMessage of chatMessages.value) {
+      if (
+        checkImageExpiry &&
+        chatMessage.attachments?.some((attachment) => {
+          if (attachment.kind !== 'image' || attachment.availability !== 'available' || !attachment.expiresAt) return false;
+          const deadline = Date.parse(attachment.expiresAt);
+          return lastImageCheck < deadline && deadline <= now;
+        })
+      ) {
+        void refreshMessageDetail(chatMessage.publicId, { silent: true });
+      }
       const endsAt = new Date(String(chatMessage.poll?.endsAt || '')).getTime();
       if (
         !chatMessage.poll ||

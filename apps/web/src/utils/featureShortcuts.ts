@@ -17,7 +17,7 @@ export interface FeatureShortcutContext {
 
 export interface FeatureShortcutMatch {
   feature: FeatureShortcutDefinition;
-  /** 只靠别名命中时，用于提示「也叫……」；名称已包含关键词时为空。 */
+  /** 搜索结果中的「也叫……」提示；名称命中或功能隐藏提示时为空。 */
   alias: string | null;
 }
 
@@ -75,7 +75,7 @@ export function matchFeatureShortcuts(
         const normalized = normalizeText(item);
         return Array.from(normalized).length >= FEATURE_SHORTCUT_MIN_QUERY_LENGTH && query.includes(normalized);
       });
-    if (alias) scored.push({ feature, alias, score: 1, order });
+    if (alias) scored.push({ feature, alias: feature.hideAliasHint ? null : alias, score: 1, order });
   });
   return scored
     .sort((a, b) => b.score - a.score || a.order - b.order)

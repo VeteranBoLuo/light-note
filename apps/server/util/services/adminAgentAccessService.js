@@ -1,7 +1,7 @@
 import pool from '../../db/index.js';
 import { redactSensitiveText } from '../agent/logSafety.js';
 import { adminCursorScope, adminCursorTime, decodeAdminListCursor, encodeAdminListCursor } from '../adminListCursor.js';
-import { CALL_FILTER, CALL_GRANT, CALL_NAME, CALL_OUTCOME, callFilterParams, readLatestAgentCallsByGrant } from '../agentIntegration/callLogs.js';
+import { CALL_FILTER, CALL_GRANT, CALL_LOG_SOURCE, CALL_NAME, CALL_OUTCOME, callFilterParams, readLatestAgentCallsByGrant } from '../agentIntegration/callLogs.js';
 import { agentGrantDeadline, agentSetupDeadlineSql, formatAgentGrantMetadata } from '../agentIntegration/grants.js';
 import { AGENT_ERRORS, AGENT_TOOLS } from '../agentIntegration/tools.js';
 
@@ -74,7 +74,7 @@ export async function readAgentAccessUsers({ keyword = '', state = 'all', cursor
               MAX(g.last_used_at) AS last_used_at,
               COALESCE((
                 SELECT UNIX_TIMESTAMP(a.request_time) * 1000
-                  FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
+                  FROM ${CALL_LOG_SOURCE}
                  WHERE a.user_id = g.user_id AND ${CALL_FILTER}
                  ORDER BY a.request_time DESC LIMIT 1
               ), 0) AS last_call_ms
@@ -149,7 +149,7 @@ export async function readAgentAccessCalls(
   const [rows] = await db.query(
     `SELECT a.id, a.request_id, a.request_time, a.duration_ms,
             ${CALL_NAME} AS tool_name, ${CALL_OUTCOME} AS outcome, ${CALL_GRANT} AS grant_id
-       FROM api_logs a FORCE INDEX (idx_api_logs_user_time) JOIN user u ON u.id = a.user_id
+       FROM ${CALL_LOG_SOURCE} JOIN user u ON u.id = a.user_id
       WHERE ${filters.join(' AND ')}
       ORDER BY a.request_time DESC, a.id DESC LIMIT ?`,
     [userId, ...callFilterParams(now), ...(days === 'all' ? [] : [new Date(now - days * DAY_MS)]),

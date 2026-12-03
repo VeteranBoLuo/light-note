@@ -326,7 +326,7 @@ async function resolveBookmarkTags(userId, tagIds, tagNames) {
   const ids = new Set();
   for (const name of new Set(tagNames)) {
     const [[row]] = await pool.query(
-      'SELECT id FROM tag WHERE user_id = ? AND name = ? AND del_flag = 0 ORDER BY id LIMIT 1',
+      'SELECT id FROM tag WHERE user_id = ? AND parent_id IS NULL AND name = ? AND del_flag = 0 LIMIT 1',
       [userId, name],
     );
     if (!row) throw new AgentAccessError('INVALID_TAGS', 400, '包含无效标签。');

@@ -118,6 +118,8 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'file', [
   ['POST', '/file/text-edit/overwrite'],
 ]);
 
+declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'bookmark', [['POST', '/bookmark/preferences']]);
+
 declare(ADMIN_POLICIES.BACKGROUND_WRITE, 'note', [['POST', '/image-previews/retry']]);
 
 // Telemetry must never attribute administrator preview/maintenance to the subject.

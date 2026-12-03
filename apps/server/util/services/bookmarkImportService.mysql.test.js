@@ -4,6 +4,9 @@ import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runBookmarkImportTransaction } from './bookmarkImportService.js';
 import { localSqlStatements } from '../localSqlStatements.js';
+import { parseBrowserBookmarkTree, bookmarkImportPreview } from './browserBookmarkTree.js';
+import { descendantTagIds, loadOwnedTagHierarchy } from './tagHierarchy.js';
+import { moveOwnedTag } from './tagMoveService.js';
 
 const socket = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `bookmark_import_${randomUUID().replaceAll('-', '')}`;
@@ -21,15 +24,26 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
     await admin.query(`CREATE DATABASE ${schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
     created = true;
     db = mysql.createPool({ socketPath: socket, user: 'root', database: schema });
+    await db.query('CREATE TABLE user (id VARCHAR(36) PRIMARY KEY) ENGINE=InnoDB');
+    await db.query("INSERT INTO user (id) VALUES ('owner')");
     await db.query(`CREATE TABLE bookmark (
       id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), name VARCHAR(255), url VARCHAR(255),
       description VARCHAR(255), del_flag INT NOT NULL DEFAULT 0, url_exact_hash BINARY(32)
     ) ENGINE=InnoDB`);
     await db.query(`CREATE TABLE tag (
       id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255) NOT NULL, name VARCHAR(255), del_flag INT NOT NULL DEFAULT 0,
+      sort INT NOT NULL DEFAULT 0, create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
       active_name VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN del_flag = 0 THEN name ELSE NULL END) STORED,
       UNIQUE KEY uk_tag_active_user_name (user_id, active_name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC`);
+    const hierarchySql = await readFile(new URL('../../migrations/20261203_bookmark_tag_hierarchy.sql', import.meta.url), 'utf8');
+    const migrationConnection = await db.getConnection();
+    try {
+      for (const sql of localSqlStatements(hierarchySql)) await migrationConnection.query(sql);
+      for (const sql of localSqlStatements(hierarchySql)) await migrationConnection.query(sql);
+    } finally {
+      migrationConnection.release();
+    }
     await db.query(`CREATE TABLE resource_tag_relations (
       tag_id VARCHAR(36), resource_type VARCHAR(16), resource_id VARCHAR(36), user_id VARCHAR(36), source VARCHAR(16),
       UNIQUE KEY relation_key (tag_id,resource_type,resource_id,user_id)
@@ -56,6 +70,20 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
   const run = (items, overwriteDescriptions = true, pool = db) =>
     runBookmarkImportTransaction(pool, { userId: 'owner', items, overwriteDescriptions });
   const read = async (id) => (await db.query('SELECT name,url,description FROM bookmark WHERE id=?', [id]))[0][0];
+  const moveTag = async (id, parentId, placement = {}) => {
+    const connection = await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const result = await moveOwnedTag(connection, { userId: 'owner', id, parentId, ...placement });
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  };
 
   it('同网址覆盖最后一条非空描述，保留名称、空白描述和其他账号，重复计一次', async () => {
     const stats = await run([
@@ -166,6 +194,68 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
     }
     const [[row]] = await db.query("SELECT COUNT(*) total FROM bookmark WHERE name='新书签'");
     expect(row.total).toBe(0);
+  });
+
+  it('多级 HTML 导入保留同名分支及空目录，按网址复用，重复导入不追加目录', async () => {
+    const plan = parseBrowserBookmarkTree(`
+      <DL><p>
+        <DT><H3>工作</H3><DL><p>
+          <DT><H3>资料</H3><DL><p><DT><A HREF="https://same.example/Doc">同名</A></DL>
+          <DT><H3>资料</H3><DL><p><DT><A HREF="https://fresh.example/">同名</A></DL>
+        </DL>
+        <DT><H3>学习</H3><DL><p>
+          <DT><H3>资料</H3><DL><p><DT><A HREF="https://same.example/Doc">已有</A></DL>
+          <DT><H3>空目录</H3><DL><p></DL>
+        </DL>
+      </DL>`);
+    expect(bookmarkImportPreview(plan)).toMatchObject({
+      folderCount: 6,
+      bookmarkCount: 3,
+      conflicts: [{ from: ['工作', '资料'], to: ['工作', '资料（2）'] }],
+    });
+    const input = { userId: 'owner', items: plan.items, folders: plan.folders };
+    expect(await runBookmarkImportTransaction(db, input)).toMatchObject({
+      createdTags: 6, createdBookmarks: 1, boundRelations: 3,
+    });
+    expect(await runBookmarkImportTransaction(db, input)).toMatchObject({
+      createdTags: 0, createdBookmarks: 0, boundRelations: 0,
+    });
+    const rows = await loadOwnedTagHierarchy(db, 'owner');
+    const workId = rows.find(row => row.name === '工作').id;
+    const studyId = rows.find(row => row.name === '学习').id;
+    const workChild = rows.find(row => row.parent_id === workId && row.name === '资料');
+    expect(rows.find(row => row.parent_id === studyId && row.name === '资料').id).not.toBe(workChild.id);
+    expect(descendantTagIds(rows, workId)).toHaveLength(3);
+    await expect(moveTag(workId, workChild.id)).rejects.toMatchObject({ code: 'INVALID_TAG_PARENT' });
+  });
+
+  it('按相邻标签保存顺序与新父级，连同子树移动并拒绝失效目标', async () => {
+    await db.query('INSERT INTO tag (id,user_id,name,parent_id,sort) VALUES ?', [[
+      ['work', 'owner', '工作', null, 0],
+      ['study', 'owner', '学习', null, 1],
+      ['first', 'owner', '一', 'work', 0],
+      ['last', 'owner', '二', 'work', 1],
+      ['source', 'owner', '项目', 'work', 2],
+      ['child', 'owner', '资料', 'source', 0],
+      ['anchor', 'owner', '计划', 'study', 0],
+      ['duplicate', 'owner', '项目', 'study', 1],
+    ]]);
+    const children = async (parentId) => (await loadOwnedTagHierarchy(db, 'owner', { ordered: true }))
+      .filter(row => row.parent_id === parentId).map(row => row.id);
+    await moveTag('source', 'work', { anchorId: 'first', position: 'before' });
+    expect(await children('work')).toEqual(['source', 'first', 'last']);
+    await moveTag('source', 'work', { anchorId: 'last', position: 'after' });
+    expect(await children('work')).toEqual(['first', 'last', 'source']);
+    await expect(moveTag('source', 'study', { anchorId: 'last', position: 'after' }))
+      .rejects.toMatchObject({ code: 'INVALID_TAG_POSITION' });
+    await expect(moveTag('source', 'study')).rejects.toMatchObject({ code: 'TAG_NAME_EXISTS' });
+    expect(await children('work')).toEqual(['first', 'last', 'source']);
+    await expect(moveTag('source', 'anchor')).resolves.toMatchObject({
+      moved: true, previousParentId: 'work', parentId: 'anchor',
+    });
+    expect(await children('work')).toEqual(['first', 'last']);
+    expect(await children('anchor')).toEqual(['source']);
+    expect(await children('source')).toEqual(['child']);
   });
 
   it('旧库升级后可导入不同 emoji 文件夹，同名判定按标签唯一键处理', async () => {

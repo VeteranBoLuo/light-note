@@ -20,7 +20,7 @@ describe.skipIf(!socket)('标签合并 (isolated MySQL)', () => {
       'CREATE TABLE organize_suggestion_items (run_id VARCHAR(36),user_id VARCHAR(255),resource_type VARCHAR(20),resource_id VARCHAR(255)) ENGINE=InnoDB',
     );
     await db.query(
-      'CREATE TABLE tag (id VARCHAR(255) PRIMARY KEY,user_id VARCHAR(255),name VARCHAR(255),description VARCHAR(500),icon_url TEXT,del_flag INT DEFAULT 0) ENGINE=InnoDB',
+      'CREATE TABLE tag (id VARCHAR(255) PRIMARY KEY,user_id VARCHAR(255),name VARCHAR(255),description VARCHAR(500),icon_url TEXT,del_flag INT DEFAULT 0,parent_id VARCHAR(255)) ENGINE=InnoDB',
     );
     await db.query(
       'CREATE TABLE resource_tag_relations (tag_id VARCHAR(255),resource_type VARCHAR(20),resource_id VARCHAR(255),user_id VARCHAR(255),source VARCHAR(30),PRIMARY KEY(tag_id,resource_type,resource_id),FOREIGN KEY(tag_id) REFERENCES tag(id) ON DELETE CASCADE) ENGINE=InnoDB',

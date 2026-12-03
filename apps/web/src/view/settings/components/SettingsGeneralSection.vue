@@ -101,12 +101,30 @@
         :options="tagViewOpts"
         v-if="!bookmark.isMobile" />
       <SettingsPreferenceField
+        pref-key="bookmarkIncludeDescendants"
+        :label="t('bookmarkHierarchy.scopeLabel')"
+        :description="t('bookmarkHierarchy.scopeDesktopTreeHint')"
+        kind="switch"
+        :default-value="false"
+        :disabled="Boolean(user.adminContext)" />
+      <SettingsPreferenceField
         pref-key="cloudView"
         :label="t('settings.cloudView')"
         :description="t('settings.cloudViewDesc')"
         kind="choice"
         default-value="card"
         :options="cloudViewOpts" />
+      <SettingsFieldRow :label="t('cloudSpace.scopeLabel')">
+        <CloudFileScopeControl
+          :all-files="false"
+          :counts="null"
+          :include-descendants="cloudScope.includeDescendants.value"
+          :local-only="cloudScope.localOnly.value"
+          :disabled="cloudScope.loading.value || cloudScope.saving.value || Boolean(user.adminContext)"
+          :error="cloudScope.error.value"
+          @change="cloudScope.save"
+          @retry="cloudScope.retry" />
+      </SettingsFieldRow>
       <SettingsPreferenceField
         pref-key="hideEmptyTags"
         :label="t('settings.hideEmptyTags')"
@@ -145,7 +163,10 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, onMounted } from 'vue';
+  import CloudFileScopeControl from '@/components/cloudSpace/CloudFileScopeControl.vue';
+  import SettingsFieldRow from './SettingsFieldRow.vue';
+  import { useCloudFileScope } from '@/composables/useCloudFileScope';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
   import { isGuestUser } from '@/utils/savePreference';
@@ -158,6 +179,8 @@
   import SettingsPreferenceField from './SettingsPreferenceField.vue';
   import SettingsDailyBriefFields from './SettingsDailyBriefFields.vue';
   const { t } = useI18n();
+  const cloudScope = useCloudFileScope();
+  onMounted(cloudScope.load);
   const user = useUserStore(),
     bookmark = bookmarkStore();
   const isAndroidApp = isLightNoteAndroidApp();

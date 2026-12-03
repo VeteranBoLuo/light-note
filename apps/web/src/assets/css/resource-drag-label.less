@@ -1,0 +1,30 @@
+.resource-drag-label {
+  --drag-label-accent: var(--resource-bookmark-color, #615ced);
+
+  position: fixed;
+  inset-block-start: -1000px;
+  inset-inline-start: -1000px;
+  max-width: var(--ui-layout-160, 160px);
+  box-sizing: border-box;
+  padding: var(--ui-space-7, 7px) var(--ui-space-11, 11px);
+  overflow: hidden;
+  border: 1px solid var(--drag-label-accent);
+  border-radius: 9px;
+  color: var(--drag-label-accent);
+  background: var(--menu-body-bg-color, #fff);
+  box-shadow: 0 8px 22px rgb(15 23 42 / 18%);
+  font-size: var(--ui-font-12, 12px);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+
+  &[data-resource='note'] {
+    --drag-label-accent: var(--resource-note-color, #00a884);
+    max-width: var(--ui-layout-190, 190px);
+  }
+
+  &[data-resource='file'] {
+    --drag-label-accent: var(--resource-file-color, #ff8a00);
+  }
+}

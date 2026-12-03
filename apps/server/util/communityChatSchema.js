@@ -225,6 +225,7 @@ export const COMMUNITY_CHAT_TABLE_SQL = [
     sort_order tinyint unsigned NOT NULL DEFAULT 0,
     expires_at datetime DEFAULT NULL,
     expired_at datetime DEFAULT NULL,
+    expired_preview_webp varbinary(2048) DEFAULT NULL,
     create_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -428,6 +429,11 @@ export const COMMUNITY_CHAT_MENTION_SNAPSHOT_COLUMNS = [
   },
 ];
 
+const COMMUNITY_CHAT_EXPIRED_PREVIEW_COLUMN = {
+  name: 'expired_preview_webp',
+  ddl: '`expired_preview_webp` varbinary(2048) DEFAULT NULL AFTER `expired_at`',
+};
+
 export const COMMUNITY_CHAT_IMAGE_RETENTION_COLUMNS = [
   {
     name: 'file_name',
@@ -437,7 +443,12 @@ export const COMMUNITY_CHAT_IMAGE_RETENTION_COLUMNS = [
     name: 'expired_at',
     ddl: '`expired_at` datetime DEFAULT NULL AFTER `expires_at`',
   },
+  COMMUNITY_CHAT_EXPIRED_PREVIEW_COLUMN,
 ];
+
+export async function ensureCommunityChatExpiredPreviewSchema() {
+  await ensureTableColumns('community_chat_message_images', [COMMUNITY_CHAT_EXPIRED_PREVIEW_COLUMN]);
+}
 
 async function ensureTableColumns(tableName, columns) {
   const names = columns.map((column) => column.name);

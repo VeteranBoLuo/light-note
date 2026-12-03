@@ -2495,7 +2495,7 @@ export const importData = async (req, res) => {
     const userId = req.user.id;
 
     // 预加载现有数据用于去重:标签 name→id、书签网址集、笔记「标题+内容」集
-    const [tagRows] = await connection.query('SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0', [userId]);
+    const [tagRows] = await connection.query('SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0 AND parent_id IS NULL', [userId]);
     const [bmRows] = await connection.query('SELECT name, url FROM bookmark WHERE user_id = ? AND del_flag = 0', [
       userId,
     ]);

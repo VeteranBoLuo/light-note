@@ -415,6 +415,12 @@ export async function requestAccountDeletion({ userId, code, confirmation }) {
 
     // 用户角色去标识化前同步关闭其历史 Root 发言采集，避免异步物理清理前破坏聊天室 Schema 不变量。
     await disableCommunityChatReadReceiptsForAuthor(connection, tables, userId);
+    if (tables.has('community_chat_message_images')) {
+      await connection.query(
+        'UPDATE community_chat_message_images SET expired_preview_webp = NULL WHERE owner_user_id = ? AND expired_preview_webp IS NOT NULL',
+        [userId],
+      );
+    }
     // 本人作为参与者留下的投票和回执也必须在同一事务立即退出聚合；后台清理只作幂等兜底。
     await deleteIfPresent(
       connection,

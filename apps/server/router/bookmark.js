@@ -6,6 +6,7 @@ import * as bookmarkHandle from '../router_handle/bookmarkHandle.js';
 import * as tagGraphHandle from '../router_handle/tagGraphHandle.js';
 import * as tagSpaceHandle from '../router_handle/tagSpaceHandle.js';
 import { aiActionRateLimiter, expensiveFreeActionRateLimiter } from '../util/requestRateLimit.js';
+import { saveBookmarkScopePreference } from '../router_handle/cloudSpacePreferenceHandle.js';
 import { createBookmarkHtmlUpload } from '../util/bookmarkHtmlUpload.js';
 
 const bookmarkHtmlUpload = createBookmarkHtmlUpload();
@@ -27,6 +28,8 @@ router.post('/getRelatedTag', bookmarkHandle.getRelatedTag);
 
 router.post('/getTagGraph', tagGraphHandle.getTagGraph);
 
+
+router.post('/preferences', saveBookmarkScopePreference);
 
 router.post('/getBookmarkList', bookmarkHandle.getBookmarkList);
 

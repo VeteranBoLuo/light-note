@@ -40,6 +40,7 @@ CREATE TABLE `api_logs` (
   KEY `idx_api_logs_status_time` (`del_flag`,`status_code`,`request_time`,`id`),
   KEY `idx_api_logs_duration_time` (`del_flag`,`duration_ms`,`request_time`,`user_id`),
   KEY `idx_api_logs_user_time` (`user_id`,`request_time`),
+  KEY `idx_api_logs_route_user_time` (`url`,`user_id`,`request_time`),
   KEY `idx_api_logs_retention` (`request_time`,`id`),
   KEY `idx_api_logs_ip_time` (`ip`,`request_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 ROW_FORMAT=DYNAMIC COMMENT='api日志';
@@ -688,9 +689,12 @@ CREATE TABLE `tag` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `sort` int(10) NOT NULL DEFAULT '0',
   `del_flag` int(11) NOT NULL DEFAULT '0',
+  `parent_id` varchar(255) DEFAULT NULL,
+  `parent_scope` varchar(255) GENERATED ALWAYS AS (ifnull(`parent_id`,'')) STORED,
   `active_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci GENERATED ALWAYS AS ((case when (`del_flag` = 0) then `name` else NULL end)) STORED,
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE KEY `uk_tag_active_user_name` (`user_id`,`active_name`),
+  UNIQUE KEY `uk_tag_active_user_name` (`user_id`,`parent_scope`,`active_name`),
+  KEY `idx_tag_user_parent` (`user_id`,`parent_id`),
   KEY `fk_tag_user_id` (`user_id`),
   CONSTRAINT `fk_tag_user_id` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 ROW_FORMAT=DYNAMIC;
@@ -1028,6 +1032,7 @@ CREATE TABLE `community_chat_message_images` (
   `sort_order` tinyint unsigned NOT NULL DEFAULT 0,
   `expires_at` datetime DEFAULT NULL,
   `expired_at` datetime DEFAULT NULL,
+  `expired_preview_webp` varbinary(2048) DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

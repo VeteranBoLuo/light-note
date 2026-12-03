@@ -7,6 +7,8 @@ export interface ImageViewerItem {
   /** 已知尺寸可让加载阶段先稳定布局；最终仍以图片 load 事件读到的尺寸为准。 */
   width?: number;
   height?: number;
+  /** Show an informational state over an optional preview, without original-image actions. */
+  unavailableMessage?: string;
 }
 
 export interface GlobalImageViewerOptions {

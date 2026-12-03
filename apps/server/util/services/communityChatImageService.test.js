@@ -100,6 +100,8 @@ describe('communityChatImageService', () => {
 
   it('上传前复核发言权限，先登记再写 OBS，并只返回图片公有 ID 和鉴权 URL', async () => {
     const file = await tempImage();
+    const expiredPreview = Buffer.from('webp');
+    const encodeExpiredPreview = vi.fn(async () => expiredPreview);
     const connection = {
       beginTransaction: vi.fn(async () => {}),
       query: vi.fn(async (sql, params) => {
@@ -110,6 +112,7 @@ describe('communityChatImageService', () => {
           return [[{ pendingCount: 0 }], []];
         }
         if (text.includes('INSERT INTO community_chat_message_images')) return [{ insertId: 8 }, []];
+        if (text.includes("SET status = 'pending'")) return [{ affectedRows: 1 }, []];
         throw new Error(`unexpected transaction query: ${sql} ${JSON.stringify(params)}`);
       }),
       commit: vi.fn(async () => {}),
@@ -124,7 +127,6 @@ describe('communityChatImageService', () => {
         if (text.includes('FROM community_chat_runtime_policy')) return [[{ postingEnabled: 1 }], []];
         if (text.includes('FROM community_chat_member_sanctions')) return [[], []];
         if (text.includes('FROM community_chat_rooms')) return [[{ id: 2 }], []];
-        if (text.includes("SET status = 'pending'")) return [{ affectedRows: 1 }, []];
         throw new Error(`unexpected query: ${sql} ${JSON.stringify(params)}`);
       }),
     };
@@ -137,6 +139,7 @@ describe('communityChatImageService', () => {
       db,
       putObject: mocks.putObject,
       deleteObject: mocks.deleteObject,
+      encodeExpiredPreview,
     });
 
     expect(result).toMatchObject({
@@ -148,6 +151,11 @@ describe('communityChatImageService', () => {
       height: 1,
     });
     expect(result).not.toHaveProperty('objectKey');
+    expect(result).not.toHaveProperty('expiredPreviewWebp');
+    expect(encodeExpiredPreview).toHaveBeenCalledWith(file.path, 'png');
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('expired_preview_webp = ?'), [
+      expiredPreview, result.publicId, 'user-1',
+    ]);
     const insertIndex = connection.query.mock.calls.findIndex(([sql]) => String(sql).includes('INSERT INTO'));
     const uploadIndex = mocks.putObject.mock.invocationCallOrder[0];
     expect(connection.query.mock.invocationCallOrder[insertIndex]).toBeLessThan(uploadIndex);
@@ -225,6 +233,7 @@ describe('communityChatImageService', () => {
         }
         if (text.includes('COUNT(*) AS pendingCount')) throw new Error('Root 不应查询普通账号待发送上限');
         if (text.includes('INSERT INTO community_chat_message_images')) return [{ insertId: 9 }, []];
+        if (text.includes("SET status = 'pending'")) return [{ affectedRows: 1 }, []];
         throw new Error(`unexpected transaction query: ${sql} ${JSON.stringify(params)}`);
       }),
       commit: vi.fn(async () => {}),
@@ -238,7 +247,6 @@ describe('communityChatImageService', () => {
         if (text.includes('FROM community_chat_runtime_policy')) return [[{ postingEnabled: 1 }], []];
         if (text.includes('FROM community_chat_member_sanctions')) return [[], []];
         if (text.includes('FROM community_chat_rooms')) return [[{ id: 2 }], []];
-        if (text.includes("SET status = 'pending'")) return [{ affectedRows: 1 }, []];
         throw new Error(`unexpected query: ${sql} ${JSON.stringify(params)}`);
       }),
     };
@@ -252,11 +260,15 @@ describe('communityChatImageService', () => {
         db,
         putObject: mocks.putObject,
         deleteObject: mocks.deleteObject,
+        encodeExpiredPreview: vi.fn().mockRejectedValue(new Error('ENCODER_UNAVAILABLE')),
       }),
     ).resolves.toMatchObject({ publicId: expect.any(String), contentType: 'image/png' });
 
     expect(connection.query.mock.calls.some(([sql]) => String(sql).includes('COUNT(*) AS pendingCount'))).toBe(false);
-    expect(connection.commit).toHaveBeenCalledTimes(1);
+    expect(connection.commit).toHaveBeenCalledTimes(2);
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('expired_preview_webp = ?'), [
+      null, expect.any(String), 'root-1',
+    ]);
     expect(mocks.putObject).toHaveBeenCalledTimes(1);
   });
 

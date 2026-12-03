@@ -62,6 +62,7 @@ html[data-theme='night'] {
   /* 图片大图预览使用独立的中性深色画布。亮色主题只减轻遮罩并提亮外壳层级，
      避免白底截图与画布融在一起，也避免媒体色彩受到品牌色干扰。 */
   --image-viewer-mask-bg: rgba(13, 14, 19, 0.76);
+  --image-viewer-unavailable-overlay-bg: rgba(13, 14, 19, 0.52);
   --image-viewer-shell-bg: #15161b;
   --image-viewer-chrome-bg: #1b1c22;
   --image-viewer-stage-bg: #0f1014;
@@ -422,6 +423,7 @@ html[data-theme='night'] {
   --focus-ring-color: color-mix(in srgb, var(--primary-color) 65%, #fff);
   /* 暗色主题继续使用中性深色画布，并通过更深遮罩与更克制的描边融入页面。 */
   --image-viewer-mask-bg: rgba(3, 4, 6, 0.9);
+  --image-viewer-unavailable-overlay-bg: rgba(3, 4, 6, 0.58);
   --image-viewer-shell-bg: #101116;
   --image-viewer-chrome-bg: #15161b;
   --image-viewer-stage-bg: #090a0d;

@@ -1,6 +1,9 @@
 export interface TagInterface {
   id: string;
   name: string;
+  shortName?: string;
+  parentId?: string | null;
+  path?: string[];
   description?: string;
   isRename?: boolean;
   iconUrl?: string;

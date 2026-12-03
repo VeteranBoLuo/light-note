@@ -165,4 +165,35 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
     expect(second.items.map(row => row.id)).toEqual([ids[3], ids[2]]);
     expect(second.hasMore).toBe(false);
   });
+
+  it('有大量普通 API 日志且从未调用工具的账号只读取 MCP 请求', async () => {
+    const userId = 'mcp-scan-fixture';
+    await db.query('INSERT INTO user VALUES (?, ?, ?, ?)', [userId, 'MCP scan fixture', 'user', '0']);
+    await db.query('INSERT INTO agent_access_grants (id, user_id, tools, created_at) VALUES (?, ?, ?, ?)', [
+      randomUUID(), userId, '[]', now - 60_000,
+    ]);
+    const requestTime = new Date(now - 1_000);
+    const logs = Array.from({ length: 2048 }, (_, index) => [
+      'mcp-scan-noise-' + index, userId, '/user/me', 'GET', null, '127.0.0.1', requestTime,
+    ]);
+    logs.push(['mcp-scan-protocol', userId, '/agent/v1/mcp', 'POST',
+      '{"name":"tools/list","outcome":"protocol"}', '127.0.0.1', requestTime]);
+    await db.query('INSERT INTO api_logs (id, user_id, url, method, req, ip, request_time) VALUES ?', [logs]);
+
+    const connection = await db.getConnection();
+    try {
+      async function rowsRead() {
+        const [counters] = await connection.query(`SHOW SESSION STATUS WHERE Variable_name IN
+          ('Handler_read_next', 'Handler_read_prev', 'Handler_read_rnd_next')`);
+        return counters.reduce((total, row) => total + Number(row.Value), 0);
+      }
+      const before = await rowsRead();
+      const result = await readAgentAccessUsers({ keyword: userId }, { db: connection, now });
+      const reads = await rowsRead() - before;
+      expect(result.items).toMatchObject([{ id: userId, lastCallAt: null }]);
+      expect(reads).toBeLessThan(128);
+    } finally {
+      connection.release();
+    }
+  });
 });

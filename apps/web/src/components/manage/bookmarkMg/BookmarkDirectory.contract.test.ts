@@ -58,7 +58,7 @@ describe('书签管理标签目录契约', () => {
 
   it('小尺寸桌面仍保留左侧目录，只有更窄的平板布局才折叠', () => {
     const source = read('components/manage/bookmarkMg/BookmarkTable.vue');
-    expect(source).toMatch(/@media \(max-width: 1280px\)[\s\S]*?grid-template-columns:\s*228px minmax\(0, 1fr\)/u);
+    expect(source).toMatch(/\.content-layout\s*\{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\)/u);
     expect(source).toMatch(/@media \(max-width: 1000px\)[\s\S]*?grid-template-columns:\s*1fr/u);
   });
 });

@@ -68,7 +68,7 @@
         >
           <div ref="stageRef" class="b-image-viewer__stage" :style="imageStageStyle">
             <img
-              v-if="currentImage"
+              v-if="currentImage?.src"
               :key="`${currentImage.id}-${currentImage.src}-${imageRenderKey}`"
               class="b-image-viewer__image"
               :class="{ 'is-loaded': imageLoaded }"
@@ -83,7 +83,11 @@
           </div>
         </div>
 
-        <div v-if="currentImage && !imageLoaded && !imageFailed" class="b-image-viewer__status">
+        <div v-if="unavailableMessage" class="b-image-viewer__status b-image-viewer__unavailable" role="status">
+          <SvgIcon :src="icon.message.info" size="24" aria-hidden="true" />
+          <strong>{{ unavailableMessage }}</strong>
+        </div>
+        <div v-else-if="currentImage && !imageLoaded && !imageFailed" class="b-image-viewer__status">
           <BLoading inline loading :title="t('common.imageViewer.loading')" />
         </div>
         <div v-else-if="imageFailed" class="b-image-viewer__status b-image-viewer__error" role="status">
@@ -128,7 +132,7 @@
       </div>
 
       <div
-        v-if="showToolbar"
+        v-if="showToolbar && !unavailableMessage"
         class="b-image-viewer__toolbar"
         role="toolbar"
         :aria-label="t('common.imageViewer.tools')"
@@ -290,12 +294,13 @@
     return props.images.filter((item) => {
       const id = String(item?.id || '').trim();
       const src = String(item?.src || '').trim();
-      if (!id || !src || seen.has(id)) return false;
+      if (!id || (!src && !item.unavailableMessage) || seen.has(id)) return false;
       seen.add(id);
       return true;
     });
   });
   const currentImage = computed(() => images.value[currentIndex.value] || null);
+  const unavailableMessage = computed(() => currentImage.value?.unavailableMessage);
   const hasPrevious = computed(() => currentIndex.value > 0);
   const hasNext = computed(() => currentIndex.value < images.value.length - 1);
   const resolvedTitle = computed(() => props.title.trim() || t('common.imageViewer.title'));
@@ -305,9 +310,11 @@
       total: images.value.length,
     }),
   );
-  useForegroundLoading(() => Boolean(visible.value && currentImage.value && !imageLoaded.value && !imageFailed.value));
+  useForegroundLoading(
+    () => Boolean(visible.value && currentImage.value && !unavailableMessage.value && !imageLoaded.value && !imageFailed.value),
+  );
 
-  const canTransform = computed(() => Boolean(currentImage.value && imageLoaded.value && !imageFailed.value));
+  const canTransform = computed(() => Boolean(currentImage.value && !unavailableMessage.value && imageLoaded.value && !imageFailed.value));
   const hasTransform = computed(() => Math.abs(scale.value - 1) > 0.001 || rotation.value % 360 !== 0);
   const imageLayout = computed(() =>
     resolveImageViewportLayout({
@@ -334,7 +341,9 @@
       imageLayout.value.stageWidth > viewportSize.value.width + 1 ||
       imageLayout.value.stageHeight > viewportSize.value.height + 1,
   );
-  const canDownloadCurrent = computed(() => canSaveImage(currentImage.value?.src, isLightNoteAndroidApp()));
+  const canDownloadCurrent = computed(
+    () => !unavailableMessage.value && canSaveImage(currentImage.value?.src, isLightNoteAndroidApp()),
+  );
   const viewerModalClass = computed(() =>
     [
       'b-image-viewer-modal',
@@ -607,7 +616,7 @@
 
   function handleImageLoad(event: Event) {
     const image = event.currentTarget instanceof HTMLImageElement ? event.currentTarget : null;
-    if (image) {
+    if (image && !unavailableMessage.value) {
       imageNaturalSize.value = {
         width: image.naturalWidth || Number(currentImage.value?.width) || 0,
         height: image.naturalHeight || Number(currentImage.value?.height) || 0,
@@ -631,7 +640,7 @@
 
   async function saveCurrentImage() {
     const src = currentImage.value?.src;
-    if (!src || saving.value) return;
+    if (!src || unavailableMessage.value || saving.value) return;
     const fileName = currentImage.value?.fileName || deriveImageFileName(src);
     const inApp = isLightNoteAndroidApp();
 
@@ -1074,6 +1083,13 @@
     color: var(--image-viewer-text-color);
     border: 1px solid var(--image-viewer-control-border-color) !important;
     background: var(--image-viewer-control-bg);
+  }
+
+  .b-image-viewer__unavailable {
+    flex-direction: column;
+    gap: var(--ui-space-10, 10px);
+    background: var(--image-viewer-unavailable-overlay-bg);
+    color: var(--image-viewer-text-color);
   }
 
   .b-image-viewer__nav-wrap {

@@ -42,9 +42,12 @@
   );
 
   const emit = defineEmits<{ open: [] }>();
-  const { t } = useI18n();
+  const { t, te } = useI18n();
   const title = computed(() => t(`featureShortcut.items.${props.feature.key}.title`));
-  const location = computed(() => t(`featureShortcut.items.${props.feature.key}.location`));
+  const location = computed(() => {
+    const key = `featureShortcut.items.${props.feature.key}`;
+    return t(te(`${key}.mobileLocation`) ? `${key}.mobileLocation` : `${key}.location`);
+  });
   const defaultDescription = computed(() => t(`featureShortcut.items.${props.feature.key}.description`));
 </script>
 

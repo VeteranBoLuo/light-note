@@ -41,8 +41,9 @@ function mount(component: any, props: Record<string, unknown>) {
 }
 
 describe('ChatMessageAttachments', () => {
-  it('可预览文件打开预览、未知格式直接下载，过期图片和文件只保留元数据', async () => {
+  it('有效图片和过期图片共用网格和预览入口，过期文件继续显示状态', async () => {
     const emitted = { preview: [] as string[], download: [] as string[] };
+    const imageClicks: string[] = [];
     const host = mount(ChatMessageAttachments, {
       attachments: [
         {
@@ -83,6 +84,20 @@ describe('ChatMessageAttachments', () => {
           fileSize: 512,
           availability: 'expired',
           expiresAt: '2020-01-01T00:00:00.000Z',
+          expiredPreviewWebp: 'd2VicA==',
+          width: 640,
+          height: 480,
+        },
+        {
+          publicId: 'old-image-without-preview',
+          kind: 'image',
+          fileName: 'older-photo.png',
+          fileType: 'image/png',
+          fileSize: 512,
+          availability: 'expired',
+          expiresAt: '2020-01-01T00:00:00.000Z',
+          width: 480,
+          height: 640,
         },
         {
           publicId: 'file-expired',
@@ -95,19 +110,26 @@ describe('ChatMessageAttachments', () => {
         },
       ],
       readyImageIds: new Set(['image-ready']),
+      onPreviewImage: (attachment: { publicId: string }) => imageClicks.push(attachment.publicId),
       onOpenFile: (attachment: { publicId: string }) => emitted.preview.push(attachment.publicId),
       onDownloadFile: (attachment: { publicId: string }) => emitted.download.push(attachment.publicId),
     });
 
-    expect(host.querySelectorAll('.chat-attachments__image')).toHaveLength(1);
-    expect(host.textContent).toContain('communityChat.attachment.imageExpired');
+    const images = host.querySelectorAll<HTMLButtonElement>('.chat-attachments__images button');
+    expect(images).toHaveLength(3);
+    expect(images[1]?.querySelector('img')?.getAttribute('src')).toBe('data:image/webp;base64,d2VicA==');
+    expect(images[2]?.querySelector('img')).toBeNull();
+    expect(host.textContent).not.toContain('communityChat.attachment.imageExpired');
     expect(host.textContent).toContain('communityChat.attachment.resourceExpired');
     expect(host.querySelectorAll('.chat-attachments__file.is-expired button')).toHaveLength(0);
+    images[1]?.click();
+    images[2]?.click();
 
     const fileActions = host.querySelectorAll<HTMLButtonElement>('.chat-attachments__file-main');
     fileActions[0]?.click();
     fileActions[1]?.click();
     await nextTick();
+    expect(imageClicks).toEqual(['image-expired', 'old-image-without-preview']);
     expect(emitted.preview).toEqual(['pdf-ready']);
     expect(emitted.download).toEqual(['binary-ready']);
   });

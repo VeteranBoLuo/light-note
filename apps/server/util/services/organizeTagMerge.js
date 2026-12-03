@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertTagsHaveNoChildren } from './tagHierarchy.js';
 import { callStructuredSkillModel, estimateStructuredSkillModelTokens } from '../aiSkill/structuredModel.js';
 
 const fail = (message) => Object.assign(new Error(message), { code: 'ORGANIZE_RESOURCE_CHANGED', status: 409 });
@@ -10,8 +11,9 @@ export async function readTagMergeCandidates(db, userId, runId, sourceId) {
   const [rows] = await db.query(
     `SELECT t.id,t.name,t.description FROM organize_suggestion_items i
      JOIN tag t ON t.id=CONVERT(i.resource_id USING utf8) AND t.user_id=? AND t.del_flag=0
-     WHERE i.run_id=? AND i.user_id=? AND i.resource_type='tag' ORDER BY t.id`,
-    [userId, runId, userId],
+     JOIN tag source ON source.id=? AND source.user_id=t.user_id AND source.del_flag=0
+     WHERE i.run_id=? AND i.user_id=? AND i.resource_type='tag' AND t.parent_id <=> source.parent_id ORDER BY t.id`,
+    [userId, sourceId, runId, userId],
   );
   return rows
     .filter((t) => String(t.id) < String(sourceId))
@@ -83,7 +85,7 @@ export async function suggestTagMerge(source, beforeCall) {
 async function sourceState(c, userId, tagId, lock = false) {
   const suffix = lock ? ' FOR UPDATE' : '';
   const [tags] = await c.query(
-    `SELECT id,name,description,icon_url FROM tag WHERE id=? AND user_id=? AND del_flag=0${suffix}`,
+    `SELECT id,name,description,icon_url,parent_id FROM tag WHERE id=? AND user_id=? AND del_flag=0${suffix}`,
     [tagId, userId],
   );
   if (!tags.length) throw fail('标签已删除，请重新整理');
@@ -123,14 +125,15 @@ export async function mergeOwnedTags(c, { userId, sourceId, proposal, value }) {
     sourceId === proposal.targetId
   )
     throw Object.assign(new Error('请确认要保留的标签'), { code: 'ORGANIZE_MERGE_CONFIRM_REQUIRED', status: 400 });
+  await assertTagsHaveNoChildren(c, userId, [sourceId]);
   const state = await sourceState(c, userId, sourceId, true);
   if (state.fingerprint !== proposal.sourceFingerprint) throw fail('源标签或关联已变化，请重新整理');
   const [targets] = await c.query(
-    'SELECT id,name,description,icon_url FROM tag WHERE id=? AND user_id=? AND del_flag=0 FOR UPDATE',
+    'SELECT id,name,description,icon_url,parent_id FROM tag WHERE id=? AND user_id=? AND del_flag=0 FOR UPDATE',
     [proposal.targetId, userId],
   );
   const target = targets[0];
-  if (!target || target.name !== proposal.targetName || (target.description || '') !== proposal.targetDescription)
+  if (!target || target.parent_id !== state.tag.parent_id || target.name !== proposal.targetName || (target.description || '') !== proposal.targetDescription)
     throw fail('目标标签已变化，请重新整理');
   const descriptions = [
     ...new Set([target.description, state.tag.description].map((v) => String(v || '').trim()).filter(Boolean)),

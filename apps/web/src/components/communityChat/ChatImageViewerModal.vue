@@ -10,13 +10,13 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import type { CommunityChatImage } from '@/api/communityChatApi';
+  import type { ChatImageViewerImage } from '@/utils/communityChatImagePreview';
   import BImageViewer from '@/components/base/Viewer/BImageViewer.vue';
   import type { ImageViewerItem } from '@/types/imageViewer';
 
   const props = withDefaults(
     defineProps<{
-      images?: CommunityChatImage[];
+      images?: ChatImageViewerImage[];
       initialPublicId?: string;
     }>(),
     {
@@ -34,6 +34,7 @@
       alt: t('communityChat.image.previewAlt'),
       width: item.width,
       height: item.height,
+      unavailableMessage: item.expired ? t('communityChat.attachment.imageExpired') : undefined,
     })),
   );
 </script>

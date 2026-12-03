@@ -5,7 +5,8 @@ function fail(code, status) {
   throw Object.assign(new Error(code), { code, status });
 }
 
-export async function cloudSpacePreference({ user, input, write = false, database = pool }) {
+export async function cloudSpacePreference({ user, input, write = false, database = pool, resource = 'file' }) {
+  const field = resource === 'bookmark' ? 'bookmarkIncludeDescendants' : 'cloudIncludeDescendants';
   if (!user?.id || !['user', 'root', 'test'].includes(user.role)) fail('CLOUD_PREFERENCE_LOGIN_REQUIRED', 403);
   if (
     write &&
@@ -19,7 +20,7 @@ export async function cloudSpacePreference({ user, input, write = false, databas
       user.id,
     ]);
     if (!account) fail('CLOUD_PREFERENCE_ACCOUNT_UNAVAILABLE', 403);
-    return readCloudSpacePreference(account.preferences);
+    return readCloudSpacePreference(account.preferences, field);
   }
   const connection = await database.getConnection();
   try {
@@ -30,7 +31,7 @@ export async function cloudSpacePreference({ user, input, write = false, databas
     );
     if (!account) fail('CLOUD_PREFERENCE_ACCOUNT_UNAVAILABLE', 403);
     await connection.query('UPDATE user SET preferences = ? WHERE id = ? AND del_flag = 0', [
-      mergeCloudSpacePreference(account.preferences, input.includeDescendants),
+      mergeCloudSpacePreference(account.preferences, input.includeDescendants, field),
       user.id,
     ]);
     await connection.commit();

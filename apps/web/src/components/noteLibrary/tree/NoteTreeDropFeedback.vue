@@ -43,23 +43,4 @@
     }
   }
 
-  :global(.note-tree-drag-image) {
-    position: fixed;
-    top: -1000px;
-    left: -1000px;
-    z-index: 800;
-    max-width: var(--ui-layout-190, 190px);
-    padding: var(--ui-space-7, 7px) var(--ui-space-11, 11px);
-    overflow: hidden;
-    border: 1px solid var(--resource-note-color, #00a884);
-    border-radius: 9px;
-    color: var(--resource-note-color, #00a884);
-    background: var(--menu-body-bg-color, #fff);
-    box-shadow: 0 8px 22px rgb(15 23 42 / 18%);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 650;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    pointer-events: none;
-  }
 </style>

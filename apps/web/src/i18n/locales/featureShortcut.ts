@@ -88,6 +88,17 @@ export const featureShortcutZh = {
       location: '安装 Chrome 扩展',
       description: '在浏览器里一键收藏网页、划词剪藏',
     },
+    browserCapture: {
+      title: '浏览器收集',
+      location: '设置 › 智能体与扩展',
+      mobileLocation: '浏览器扩展介绍',
+      description: '用浏览器扩展或书签栏收集网页',
+    },
+    agentIntegration: {
+      title: '智能体接入',
+      location: '设置 › 智能体与扩展',
+      description: '连接外部智能体，管理它们对轻笺的访问权限',
+    },
     installApp: {
       title: '安装轻笺',
       location: '设置 › 通用 › 安装轻笺',
@@ -122,6 +133,46 @@ export const featureShortcutZh = {
       title: '知识工坊',
       location: '知识工坊',
       description: '按研究、学习、写作项目整理资料',
+    },
+    imageWorkbench: {
+      title: '图片工作台',
+      location: '知识工坊',
+      description: '在浏览器里裁剪、旋转、压缩和转换图片格式',
+    },
+    pdfWorkbench: {
+      title: 'PDF 工作台',
+      location: '知识工坊',
+      description: '整理 PDF 页面、转换图片和提取文字',
+    },
+    collectionForms: {
+      title: '公开收集',
+      location: '知识工坊',
+      description: '创建可分享的表单，集中收集回复',
+    },
+    organizeCenter: {
+      title: '资源整理',
+      location: '资源整理',
+      description: '查看整理建议、待整理资料和书签健康状态',
+    },
+    publications: {
+      title: '公开管理',
+      location: '资源中心',
+      description: '查看资料的公开状态，管理已公开的内容',
+    },
+    communityFeed: {
+      title: '社区广场',
+      location: '社区 › 广场',
+      description: '浏览社区帖子和话题，参与讨论',
+    },
+    communityChat: {
+      title: '聊天室',
+      location: '社区 › 聊天室',
+      description: '查看社区聊天消息，和其他用户交流',
+    },
+    pointsLeaderboard: {
+      title: '积分排行榜',
+      location: '成长中心 › 排行榜',
+      description: '查看周榜、月榜、总榜和榜单奖励',
     },
     manor: {
       title: '知识庄园',
@@ -227,6 +278,17 @@ export const featureShortcutEn: typeof featureShortcutZh = {
       location: 'Install the Chrome extension',
       description: 'Save pages and clip selections from your browser',
     },
+    browserCapture: {
+      title: 'Browser Capture',
+      location: 'Settings › Agents & extensions',
+      mobileLocation: 'Browser extension guide',
+      description: 'Save web pages with the browser extension or bookmarklet',
+    },
+    agentIntegration: {
+      title: 'Agent access',
+      location: 'Settings › Agents & extensions',
+      description: 'Connect external agents and manage their access to Light Note',
+    },
     installApp: {
       title: 'Install Light Note',
       location: 'Settings › General › Install',
@@ -261,6 +323,46 @@ export const featureShortcutEn: typeof featureShortcutZh = {
       title: 'Knowledge workshop',
       location: 'Knowledge workshop',
       description: 'Organize materials into research, study and writing projects',
+    },
+    imageWorkbench: {
+      title: 'Image workbench',
+      location: 'Knowledge workshop',
+      description: 'Crop, rotate, compress and convert images in your browser',
+    },
+    pdfWorkbench: {
+      title: 'PDF workbench',
+      location: 'Knowledge workshop',
+      description: 'Organize PDF pages, convert images and extract text',
+    },
+    collectionForms: {
+      title: 'Public collection',
+      location: 'Knowledge workshop',
+      description: 'Create shareable forms and collect responses in one place',
+    },
+    organizeCenter: {
+      title: 'Organize resources',
+      location: 'Organize resources',
+      description: 'Review suggestions, unsorted items and bookmark health',
+    },
+    publications: {
+      title: 'Publications',
+      location: 'Resource center',
+      description: 'Check publication status and manage what you have published',
+    },
+    communityFeed: {
+      title: 'Community feed',
+      location: 'Community › Feed',
+      description: 'Browse community posts and topics and join discussions',
+    },
+    communityChat: {
+      title: 'Chat room',
+      location: 'Community › Chat',
+      description: 'Read community messages and chat with other users',
+    },
+    pointsLeaderboard: {
+      title: 'Points leaderboard',
+      location: 'Growth center › Leaderboard',
+      description: 'See weekly, monthly and all-time rankings and rewards',
     },
     manor: {
       title: 'Knowledge manor',

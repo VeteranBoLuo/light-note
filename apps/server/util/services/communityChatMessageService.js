@@ -464,7 +464,9 @@ function toPublicAttachment(row) {
           height: Number(row.height || 0),
           ...(availability === 'available'
             ? { url: `/api/community-chat/images/${encodeURIComponent(row.publicId)}` }
-            : {}),
+            : Buffer.isBuffer(row.expiredPreviewWebp) && row.expiredPreviewWebp.length
+              ? { expiredPreviewWebp: row.expiredPreviewWebp.toString('base64') }
+              : {}),
         }
       : {}),
   };
@@ -549,7 +551,9 @@ async function loadMessageAttachments(db, rows) {
                 image.sort_order AS sortOrder, image.id,
                 image.expires_at AS expiresAt,
                 (image.expires_at IS NULL OR image.expires_at <= NOW()) AS isExpired,
-                (image.object_key IS NOT NULL) AS hasObject
+                (image.object_key IS NOT NULL) AS hasObject,
+                CASE WHEN image.expires_at <= NOW()
+                     THEN image.expired_preview_webp END AS expiredPreviewWebp
            FROM community_chat_message_images image
           WHERE image.message_id IN (${placeholders})
          UNION ALL
@@ -559,7 +563,7 @@ async function loadMessageAttachments(db, rows) {
                 file.sort_order AS sortOrder, file.id,
                 file.expires_at AS expiresAt,
                 (file.expires_at <= NOW()) AS isExpired,
-                (file.object_key IS NOT NULL) AS hasObject
+                (file.object_key IS NOT NULL) AS hasObject, NULL AS expiredPreviewWebp
            FROM community_chat_message_files file
           WHERE file.message_id IN (${placeholders})
        ) attachment

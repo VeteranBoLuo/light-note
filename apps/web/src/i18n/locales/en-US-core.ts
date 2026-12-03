@@ -1,3 +1,4 @@
+import { bookmarkHierarchyEn } from './bookmarkHierarchy';
 import { publicResourcesEn } from './publicResources';
 import { cloudFileScopeEn } from './cloudFileScope';
 import { profileBackgroundsEn, profileBackgroundItemsEn } from './profileBackgrounds';
@@ -77,6 +78,7 @@ export default {
   featureShortcut: featureShortcutEn,
   workspacePanel: {
     resizeHint: 'Drag to resize, double-click to restore the default width; keep dragging past the narrowest width to hide',
+    resizeOnlyHint: 'Drag to resize or double-click to restore the default width',
     releaseToCollapse: 'Release to hide',
   },
   nativePush: {
@@ -4459,7 +4461,7 @@ export default {
     allBookmarks: 'All bookmarks',
     viewAll: 'View all',
     tagSearch: 'Enter tag name',
-    dragTagHint: 'Drag up or down to reorder tags',
+    dragTagHint: 'Drag above, below, or onto a tag to move it',
     guestNudgeText: 'Create a LightNote account to organize your bookmarks and notes.',
     registerAccount: 'Sign up',
     createAccount: 'Create account',
@@ -6110,6 +6112,7 @@ export default {
       },
     },
   },
+  bookmarkHierarchy: bookmarkHierarchyEn,
   cloudSpace: {
     ...cloudFileScopeEn,
     uploadQueueTitle: 'Upload queue',

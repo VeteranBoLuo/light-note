@@ -7,6 +7,8 @@ const logField = (name) => `JSON_UNQUOTE(JSON_EXTRACT(${LOG_JSON}, '$.${name}'))
 export const CALL_NAME = logField('name');
 export const CALL_OUTCOME = logField('outcome');
 export const CALL_GRANT = logField('grantId');
+// MySQL 5.7 可能为账号列表的相关子查询选择全站时间范围，显式限定 MCP 路径和账号的索引。
+export const CALL_LOG_SOURCE = 'api_logs a FORCE INDEX (idx_api_logs_route_user_time)';
 export const CALL_FILTER = [
   "a.del_flag = '0'", "a.url = '/agent/v1/mcp'", "a.method = 'POST'",
   'a.request_time <= ?',
@@ -19,7 +21,7 @@ export async function readLatestAgentCallsByGrant(userId, grantIds, { db = pool,
   if (!grantIds.length) return new Map();
   const [rows] = await db.query(
     `SELECT ${CALL_GRANT} AS grant_id, MAX(a.request_time) AS last_call_at
-       FROM api_logs a FORCE INDEX (idx_api_logs_user_time)
+       FROM ${CALL_LOG_SOURCE}
       WHERE a.user_id = ? AND ${CALL_FILTER} AND ${CALL_GRANT} IN (?)
       GROUP BY grant_id`,
     [userId, ...callFilterParams(now), grantIds],

@@ -24,7 +24,10 @@ import {
 import { attachPendingStatus } from '../util/resourceInbox.js';
 import { createBookmark, normalizeBookmarkUrl } from '../util/services/bookmarkService.js';
 import { editOwnedBookmark, readOwnedBookmark } from '../util/services/bookmarkEditService.js';
-import { parseBookmarksFromHtml, runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
+import { runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
+import { bookmarkImportPreview, parseBrowserBookmarkTree } from '../util/services/browserBookmarkTree.js';
+import { descendantTagIds, loadOwnedTagHierarchy, tagPaths } from '../util/services/tagHierarchy.js';
+import { moveOwnedTag } from '../util/services/tagMoveService.js';
 import { createIconBatch } from '../util/bookmarkIconBatchService.js';
 import { getIconBatchStatus, retryIconBatchFailures } from '../util/bookmarkIconBatchService.js';
 import { createTag as createTagService, deleteOwnedTag, normalizeTagDescription } from '../util/services/tagService.js';
@@ -81,7 +84,6 @@ function resolveOrganizeAiResultOutcome(result) {
 // ── 全局 ──────────────────────────────────────────────────
 const MAX_EXCEL_BOOKMARK_IMPORT_ITEMS = 1000;
 // 线上单次 HTML 导入最多约 3.7k 条；上限留足余量，同时避免单个事务无界增长。
-const MAX_HTML_BOOKMARK_IMPORT_ITEMS = 10000;
 
 /**
  * 查询指定 ID 的书签中哪些尚无图标，返回 {id, url} 列表
@@ -183,17 +185,22 @@ FROM
     t.id
       ORDER BY
       t.sort,
-      t.create_time DESC;
+      t.create_time DESC,
+      t.id DESC;
 `;
     pool
       .query(sql, [userId])
       .then(([result]) => {
+        const paths = tagPaths(result);
         const tagsWithResources = result.map((tag) => {
           const bookmarkList = tag.bookmarkList ? tag.bookmarkList : [];
           const noteList = tag.noteList ? tag.noteList : [];
           const fileList = tag.fileList ? tag.fileList : [];
           return {
             ...tag,
+            shortName: tag.name,
+            name: paths.get(String(tag.id))?.join(' / ') || tag.name,
+            path: paths.get(String(tag.id)),
             bookmarkList,
             noteList,
             fileList,
@@ -316,6 +323,7 @@ export const addTag = async (req, res) => {
         description: req.body?.description,
         iconUrl: req.body?.iconUrl,
         sort: req.body?.sort,
+        parentId: req.body?.parentId || null,
         connection,
       });
       const insertedTagId = createdTag.id;
@@ -387,9 +395,9 @@ export const delTag = async (req, res) => {
     await connection.commit();
     if (tag) await invalidatePersonalKnowledgeCache(userId).catch(() => {});
     res.send(resultData({ affectedRows: tag ? 1 : 0 }));
-  } catch {
+  } catch (error) {
     if (connection) await connection.rollback();
-    res.send(resultData(null, 500, '删除标签失败'));
+    res.send(resultData(null, error.status || 500, error.code === 'TAG_HAS_CHILDREN' ? '请先移动子标签' : '删除标签失败'));
   } finally {
     connection?.release();
   }
@@ -408,13 +416,7 @@ export const updateTag = async (req, res) => {
       description: normalizeTagDescription(paramsData.description),
       iconUrl: paramsData.iconUrl,
     };
-    const userId = req.user.id;
-    const sqlCheck = 'SELECT * FROM tag WHERE user_id=? AND name = ? AND del_flag = 0';
-    const [checkRes] = await connection.query(sqlCheck, [userId, params.name]);
-    if (checkRes.length > 0 && checkRes[0].id !== id) {
-      throw new Error('标签已存在');
-    }
-
+    const userId = (req.resourceUser || req.user).id;
     // 归属校验：确认标签属于当前用户，避免越权改动及破坏关系表
     const [own] = await connection.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0', [
       id,
@@ -424,9 +426,30 @@ export const updateTag = async (req, res) => {
       await connection.rollback();
       return res.send(resultData(null, 403, '无权限操作'));
     }
+    let moveResult;
+    if (Object.hasOwn(req.body, 'parentId')) {
+      const { parentId, anchorId, position } = req.body;
+      if (
+        [parentId, anchorId].some(value => value != null && (typeof value !== 'string' || value.length > 255)) ||
+        (position != null && !['before', 'after'].includes(position))
+      ) {
+        await connection.rollback();
+        return res.send(resultData(null, 400, '标签移动位置无效'));
+      }
+      moveResult = await moveOwnedTag(connection, {
+        userId,
+        id: String(id),
+        parentId: parentId?.trim() || null,
+        anchorId: anchorId?.trim() || null,
+        position: position ?? null,
+      });
+    }
     // 更新tag表
-    const updateTagSql = `UPDATE tag SET ? WHERE id = ?`;
-    const [updateResult] = await connection.query(updateTagSql, [snakeCaseKeys(mergeExistingProperties(params)), id]);
+    const fields = snakeCaseKeys(mergeExistingProperties(params));
+    let updateResult = { affectedRows: 1 };
+    if (Object.keys(fields).length) {
+      [updateResult] = await connection.query('UPDATE tag SET ? WHERE id=? AND user_id=?', [fields, id, userId]);
+    }
 
     // 只要传了bookmarkList，就需要重新处理
     if (bookmarkList !== undefined) {
@@ -473,18 +496,19 @@ export const updateTag = async (req, res) => {
     }
 
     await connection.commit(); // 提交事务
-    await invalidatePersonalKnowledgeCache(userId);
-    res.send(resultData(updateResult)); // 发送成功响应
+    await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+    res.send(resultData({ ...updateResult, ...moveResult }));
   } catch (error) {
-    await connection.rollback(); // 回滚事务
-    res.send(resultData(null, 500, '服务器内部错误: ' + error.message)); // 设置状态码为500
+    await connection.rollback();
+    const status = error.code === 'ER_DUP_ENTRY' ? 409 : error.status || 500;
+    res.send(resultData(null, status, status === 500 ? '更新标签失败' : error.code === 'ER_DUP_ENTRY' ? '同一级已存在同名标签' : error.message));
   } finally {
     await connection.release(); // 释放连接
   }
 };
 export const getBookmarkList = async (req, res) => {
   try {
-    const userId = req.user.id;
+    const userId = (req.resourceUser || req.user).id;
     const filters = req.body?.filters || {};
     const type = filters.type || 'all';
     const pagination = normalizeOptionalPagination(req.body);
@@ -492,16 +516,19 @@ export const getBookmarkList = async (req, res) => {
     const params = [userId];
 
     if (type === 'normal' && filters.tagId) {
+      const tagIds = filters.includeDescendants === true
+        ? descendantTagIds(await loadOwnedTagHierarchy(pool, userId), filters.tagId)
+        : [filters.tagId];
       where.push(`
         EXISTS (
           SELECT 1
           FROM resource_tag_relations tbr
           WHERE tbr.resource_type = 'bookmark'
-            AND tbr.resource_id = b.id
-            AND tbr.tag_id = ?
+            AND tbr.resource_id = b.id AND tbr.user_id = b.user_id
+            AND tbr.tag_id IN (?)
         )
       `);
-      params.push(filters.tagId);
+      params.push(tagIds);
     } else if (type === 'search') {
       const keyword = String(filters.value || '')
         .trim()
@@ -902,7 +929,7 @@ export const updateBookmarkSort = async (req, res) => {
 };
 
 function finishBookmarkImport(req, userId, stats) {
-  if (stats.createdBookmarks > 0 || stats.updatedBookmarks > 0 || stats.boundRelations > 0) {
+  if (stats.createdBookmarks > 0 || stats.createdTags > 0 || stats.updatedBookmarks > 0 || stats.boundRelations > 0) {
     // 业务事务已提交，索引失效作为旁路执行，避免占用导入事务连接。
     void invalidatePersonalKnowledgeCache(userId);
   }
@@ -950,24 +977,23 @@ export const importBookmarksHtml = async (req, res) => {
     return res.send(resultData(null, 400, 'html 内容为空'));
   }
 
-  const parsedBookmarks = parseBookmarksFromHtml(html);
-  if (!parsedBookmarks.length) {
+  let parsed;
+  try {
+    parsed = parseBrowserBookmarkTree(html);
+  } catch (error) {
+    return res.send(resultData(null, error.status || 400, error.status ? error.message : '无法读取书签目录'));
+  }
+  if (!parsed.items.length && !parsed.folderCount) {
     return res.send(resultData(null, 400, '未解析到书签数据'));
   }
-  if (parsedBookmarks.length > MAX_HTML_BOOKMARK_IMPORT_ITEMS) {
-    return res.send(
-      resultData(null, 400, `单次最多导入 ${MAX_HTML_BOOKMARK_IMPORT_ITEMS} 条书签，请拆分文件后分批导入`),
-    );
-  }
-
-  // 只记条数:完整书签数组含用户收藏内容(URL/标题),不进服务器日志
-  console.log(`解析到 ${parsedBookmarks.length} 条书签`);
+  if (req.query.preview === 'true') return res.send(resultData(bookmarkImportPreview(parsed)));
 
   let stats;
   try {
     stats = await runBookmarkImportTransaction(pool, {
       userId,
-      items: parsedBookmarks,
+      items: parsed.items,
+      folders: parsed.folders,
     });
   } catch (e) {
     console.error('[bookmark] HTML 导入失败 code=%s', stableAgentErrorCode(e));

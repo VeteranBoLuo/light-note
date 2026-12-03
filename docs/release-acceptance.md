@@ -109,6 +109,10 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 执行 [标签名称字符集迁移](../apps/server/migrations/20261129_tag_name_utf8mb4.sql) 前，在目标库按迁移注释只读核对新排序规则下的活跃标签重名。预检有冲突时停止，保留现有标签及关联。获授权后安排维护窗口执行迁移，完成 `check:schema` 再更新 API 与 Web。本机 `local:start` 同步执行迁移。应用代码回滚时保留新字符集，以便继续读取已保存的标签。
 
+### 书签多级标签
+
+上线前先执行 [书签标签层级迁移](../apps/server/migrations/20261203_bookmark_tag_hierarchy.sql)，再运行 `pnpm --filter server check:schema`，通过后更新 API 和 Web。迁移保留历史标签及其资源关系，历史标签仍位于顶层。本机启动自动应用同一迁移。回滚时保留层级字段与既有数据，旧 API 使用原来的账号级名称查找，因此出现嵌套同名标签后需回滚到支持同级唯一性的版本。
+
 ### 更新日志产品版本
 
 发布读取或编辑产品版本的 API 前，显式执行 `apps/server/migrations/20261105_update_logs_product_version.sql`，再通过 `check:schema`；先更新 API，再发布 Web。迁移增加可空版本列，只给日期和标题同时匹配的已发布知识庄园里程碑补记 `1.0.0`，不改正文、日期或更新时间。目标重名、标题变化或已有其他版本时停止复核，不能猜选或覆盖；已有历史数据的环境需核对迁移输出的里程碑数与版本数均为 1。回滚应用保留该加法列与已补记版本。
@@ -176,6 +180,8 @@ AI 管理员入参摘要启用前显式应用加法迁移 `apps/server/migration
 API 日志的最低耗时筛选依赖 `20261027_api_log_duration_index.sql`。发布前须取得该加法索引迁移授权，显式运行 `pnpm --filter server migrate:api-log-duration-index`，再通过 Schema 门禁；应用启动不建索引。迁移只添加覆盖索引，不修改历史日志，要求在线 DDL；不能在线执行时失败关闭，不回退锁表复制。回滚代码可保留该索引。
 
 API 日志按 IP 统计与清理依赖 `20261030_api_log_ip_index.sql`，发布要求同上：取得授权后显式运行 `pnpm --filter server migrate:api-log-ip-index` 并通过 Schema 门禁。未加索引前分批清理仍会逐批全表扫描，不能把清理功能当作已优化。
+
+MCP 调用查询发布前经授权显式应用 [API 日志路由索引迁移](../apps/server/migrations/20261203_api_log_mcp_route_index.sql)，通过 `check:schema` 再更新 API。本机启动同步应用迁移。建索引使用在线 DDL，元数据锁等待超时则停止。安排发布窗口时核对磁盘和日志写入负载，回滚应用时可保留索引。
 
 所有后端发布在目标环境重启前运行：
 

@@ -13,7 +13,7 @@
         <p class="category-content">
           {{
             $t('home.relatedInfo', {
-              bookmarks: currentTag.bookmarkList?.length || bookmark.bookmarkList.length,
+              bookmarks: bookmark.bookmarkTotal,
               tags: currentTag.relatedTagList?.length || 0,
             })
           }}
@@ -24,7 +24,7 @@
             @click="handleToTagPage(tag)"
             v-for="tag in currentTag.relatedTagList"
             :key="tag.id || tag.name"
-            :tag="tag"
+            :tag="bookmark.tagsById.get(String(tag.id)) || tag"
             size="medium"
             interactive
             max-width="var(--ui-layout-140, 140px)"

@@ -38,12 +38,15 @@ const migrations = [
   '20261129_agent_access_grants.sql',
   '20261129_agent_folder_creations.sql',
   '20261129_tag_name_utf8mb4.sql',
+  '20261203_bookmark_tag_hierarchy.sql',
   '20261130_agent_todo_trash.sql',
   '20261130_web_todo_trash.sql',
   '20261130_agent_permanent_grants.sql',
   '20261130_agent_grant_display_name.sql',
   '20261130_agent_reusable_setup.sql',
+  '20261203_api_log_mcp_route_index.sql',
   '20261130_community_post_pinning.sql',
+  '20261203_community_chat_expired_previews.sql',
 ];
 const ensureModules = [
   ['security/index.js', 'ensureSecurityTables'], ['notification.js', 'ensureNotificationTable'],

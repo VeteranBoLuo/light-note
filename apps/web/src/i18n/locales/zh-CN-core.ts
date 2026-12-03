@@ -1,3 +1,4 @@
+import { bookmarkHierarchyZh } from './bookmarkHierarchy';
 import { publicResourcesZh } from './publicResources';
 import { cloudFileScopeZh } from './cloudFileScope';
 import { profileBackgroundsZh, profileBackgroundItemsZh } from './profileBackgrounds';
@@ -77,6 +78,7 @@ export default {
   featureShortcut: featureShortcutZh,
   workspacePanel: {
     resizeHint: '拖动调整宽度，双击恢复默认宽度；拖到最窄后继续拖动可收起',
+    resizeOnlyHint: '拖动调整宽度，双击恢复默认宽度',
     releaseToCollapse: '松手收起',
   },
   nativePush: {
@@ -4260,7 +4262,7 @@ export default {
     allBookmarks: '全部书签',
     viewAll: '查看全部',
     tagSearch: '请输入标签名',
-    dragTagHint: '上下拖拽可调整标签顺序',
+    dragTagHint: '拖到标签上方、下方或中间移动',
     guestNudgeText: '创建轻笺账号，开始整理你的书签与笔记',
     registerAccount: '注册账号',
     createAccount: '创建账号',
@@ -5876,6 +5878,7 @@ export default {
       },
     },
   },
+  bookmarkHierarchy: bookmarkHierarchyZh,
   cloudSpace: {
     ...cloudFileScopeZh,
     uploadQueueTitle: '上传队列',

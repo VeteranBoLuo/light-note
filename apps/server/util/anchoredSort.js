@@ -1,3 +1,5 @@
+import { descendantTagIds, loadOwnedTagHierarchy } from './services/tagHierarchy.js';
+
 const RESOURCE_SORT_CONFIG = {
   bookmark: {
     table: 'bookmark',
@@ -62,7 +64,7 @@ export async function writeResourceSortBatches(
  */
 export async function moveOwnedResourceByAnchors(
   connection,
-  { resourceType, userId, id, parentId = null, previousId = null, nextId = null, tagId = null },
+  { resourceType, userId, id, parentId = null, previousId = null, nextId = null, tagId = null, includeDescendants = false },
 ) {
   const config = RESOURCE_SORT_CONFIG[resourceType];
   if (!config) {
@@ -127,16 +129,20 @@ export async function moveOwnedResourceByAnchors(
     throw new AnchoredSortError('INVALID_SORT_ANCHOR', '排序锚点已失效');
   }
   if (taggedBookmarkMove) {
+    const tagIds = includeDescendants === true
+      ? descendantTagIds(await loadOwnedTagHierarchy(connection, normalizedUserId, { lock: true }), normalizedTagId)
+      : null;
+    const tagCondition = tagIds ? 'r.tag_id IN (?)' : 'r.tag_id = ?';
     const [members] = await connection.query(
       `SELECT r.resource_id
          FROM resource_tag_relations r
          INNER JOIN tag t ON t.id = r.tag_id
-        WHERE r.tag_id = ? AND r.resource_type = 'bookmark' AND r.resource_id IN (?, ?)
+        WHERE ${tagCondition} AND r.resource_type = 'bookmark' AND r.resource_id IN (?, ?)
           AND r.user_id = ? AND t.user_id = ? AND t.del_flag = 0
         FOR UPDATE`,
-      [normalizedTagId, movedId, normalizedPreviousId || normalizedNextId, normalizedUserId, normalizedUserId],
+      [tagIds || normalizedTagId, movedId, normalizedPreviousId || normalizedNextId, normalizedUserId, normalizedUserId],
     );
-    if (members.length !== 2) {
+    if (new Set(members.map(member => String(member.resource_id))).size !== 2) {
       throw new AnchoredSortError('BOOKMARK_SORT_TAG_CHANGED', '书签已不在当前标签下，请刷新后重试');
     }
   }

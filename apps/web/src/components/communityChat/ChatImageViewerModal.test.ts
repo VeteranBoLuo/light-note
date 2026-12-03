@@ -3,6 +3,7 @@ import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 import type { CommunityChatImage } from '@/api/communityChatApi';
+import type { ChatImageViewerImage } from '@/utils/communityChatImagePreview';
 import viewerSource from './ChatImageViewerModal.vue?raw';
 import ChatImageViewerModal from './ChatImageViewerModal.vue';
 
@@ -50,6 +51,11 @@ describe('ChatImageViewerModal', () => {
   });
 
   it('保留指定图片打开和聊天图片序列切换能力', async () => {
+    const sequence: ChatImageViewerImage[] = [
+      ...images,
+      { publicId: 'expired-preview', expired: true, url: 'data:image/webp;base64,d2VicA==', width: 1440, height: 900 },
+      { publicId: 'expired-placeholder', expired: true, url: '', width: 800, height: 600 },
+    ];
     const host = document.createElement('div');
     document.body.append(host);
     const visible = ref(true);
@@ -58,7 +64,7 @@ describe('ChatImageViewerModal', () => {
         return () =>
           h(ChatImageViewerModal, {
             visible: visible.value,
-            images,
+            images: sequence,
             initialPublicId: 'image-2',
             'onUpdate:visible': (value: boolean) => {
               visible.value = value;
@@ -86,10 +92,24 @@ describe('ChatImageViewerModal', () => {
     expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
       '/api/community-chat/images/image-2',
     );
-    expect(document.body.textContent).toContain('2 / 2');
+    expect(document.body.textContent).toContain('2 / 4');
+    const go = async (key: string) => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await nextTick();
+    };
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
-    await nextTick();
+    await go('ArrowRight');
+    expect(document.body.textContent).toContain('图片已过期');
+    expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toBe(sequence[2]?.url);
+    expect(document.body.querySelector('.b-image-viewer__toolbar')).toBeNull();
+    await go('ArrowRight');
+    expect(document.body.textContent).toContain('图片已过期');
+    expect(document.body.querySelector('.b-image-viewer__image')).toBeNull();
+    await go('ArrowLeft');
+    await go('ArrowLeft');
+    expect(document.body.textContent).not.toContain('图片已过期');
+    expect(document.body.querySelector('.b-image-viewer__toolbar')).not.toBeNull();
+    await go('ArrowLeft');
     expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
       '/api/community-chat/images/image-1',
     );

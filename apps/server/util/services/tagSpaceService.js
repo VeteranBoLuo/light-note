@@ -1,4 +1,5 @@
 import { getDerivedRelatedTags } from './tagRelationService.js';
+import { loadOwnedTagHierarchy, tagPaths } from './tagHierarchy.js';
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 50;
@@ -60,6 +61,7 @@ const TODO_TAG_PENDING = TODO_TAG_COUNT.slice(0, -1) + " AND ti.status = 'pendin
 const TAG_BASE_COLUMNS = `
   t.id,
   t.name,
+  t.parent_id,
   t.description,
   t.icon_url,
   t.sort,
@@ -204,13 +206,18 @@ function buildSnippet(value, keyword, maxLength = 160) {
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
-function normalizeSummaryRow(row) {
+async function tagDisplayPaths(db, userId, rows) {
+  if (!rows?.some(row => row.parent_id)) return new Map();
+  return tagPaths(await loadOwnedTagHierarchy(db, userId));
+}
+
+function normalizeSummaryRow(row, paths) {
   const bookmark = Math.max(0, Number(row?.bookmark_count || 0));
   const note = Math.max(0, Number(row?.note_count || 0));
   const file = Math.max(0, Number(row?.file_count || 0));
   return {
     id: String(row?.id || ''),
-    name: String(row?.name || ''),
+    name: paths?.get(String(row?.id))?.join(' / ') || String(row?.name || ''),
     description: String(row?.description || ''),
     iconUrl: row?.icon_url || '',
     sort: Number(row?.sort || 0),
@@ -605,8 +612,10 @@ export async function queryTagSpaceList(
   );
   if (includeMetadata === false) {
     const [rows] = await rowsPromise;
+    const pageRows = (rows || []).slice(0, normalizedPageSize);
+    const paths = await tagDisplayPaths(db, ownerId, pageRows);
     return {
-      items: (rows || []).slice(0, normalizedPageSize).map(normalizeSummaryRow),
+      items: pageRows.map(row => normalizeSummaryRow(row, paths)),
       page: normalizedPage,
       pageSize: normalizedPageSize,
       hasMore: (rows || []).length > normalizedPageSize,
@@ -632,8 +641,9 @@ export async function queryTagSpaceList(
         ? scopedFacets.tagCount
         : scopedFacets.active
       : scopedFacets[normalizedFilter];
+  const paths = await tagDisplayPaths(db, ownerId, rows);
   return {
-    items: (rows || []).map(normalizeSummaryRow),
+    items: (rows || []).map(row => normalizeSummaryRow(row, paths)),
     total,
     page: normalizedPage,
     pageSize: normalizedPageSize,
@@ -699,8 +709,9 @@ export async function queryTagMatches(db, { userId, keyword = '', limit = 8 } = 
     params,
   );
 
+  const paths = await tagDisplayPaths(db, ownerId, rows);
   return (rows || []).map((row) => {
-    const summary = normalizeSummaryRow(row);
+    const summary = normalizeSummaryRow(row, paths);
     return {
       id: summary.id,
       name: summary.name,
@@ -732,7 +743,7 @@ export async function getTagSpaceOverview(db, { userId, tagId, relatedLimit = 8 
     limit: relatedLimit,
   });
   return {
-    tag: normalizeSummaryRow(rows[0]),
+    tag: normalizeSummaryRow(rows[0], await tagDisplayPaths(db, ownerId, rows)),
     relatedTags,
   };
 }

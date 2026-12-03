@@ -25,6 +25,12 @@
           {{ $t('home.clearSearch') }}
         </BButton>
       </template>
+      <template v-else-if="showChildBookmarks">
+        <strong>{{ $t('home.noBookmarks') }}</strong>
+        <BButton type="primary" class="empty-add-button" @click="showDescendantBookmarks">
+          {{ $t('bookmarkHierarchy.inChildren') }}
+        </BButton>
+      </template>
       <template v-else>
         <strong>{{ $t('home.noBookmarks') }}</strong>
         <p>{{ $t('home.noBookmarksHint') }}</p>
@@ -103,6 +109,8 @@
   import { VueDraggable, type DraggableEvent } from 'vue-draggable-plus';
   import TagCard from '@/components/home/TagCard.vue';
   import { bookmarkStore, useUserStore } from '@/store';
+  import { updatePreference } from '@/utils/savePreference';
+  import { bookmarkTagScopeCounts } from '@/utils/bookmarkTagTree';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import RightMenu from '@/components/base/RightMenu.vue';
   import router from '@/router';
@@ -156,6 +164,14 @@
     const id = route.params.id;
     return bookmark.type === 'normal' && typeof id === 'string' && bookmark.tagData?.id === id ? id : '';
   });
+  const showChildBookmarks = computed(() => {
+    if (!tagViewId.value || user.preferences.bookmarkIncludeDescendants === true) return false;
+    const counts = bookmarkTagScopeCounts(bookmark.tagList, tagViewId.value);
+    return Boolean(counts?.total);
+  });
+  function showDescendantBookmarks() {
+    void updatePreference({ bookmarkIncludeDescendants: true }).catch(() => {});
+  }
   const sortDisabled = computed(
     () =>
       props.batchMode ||

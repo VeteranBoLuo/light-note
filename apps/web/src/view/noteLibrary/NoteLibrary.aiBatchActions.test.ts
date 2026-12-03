@@ -365,8 +365,7 @@ describe('笔记库页面树交互接线', () => {
     expect(source).toContain(':data-note-drop-parent="NOTE_TREE_ROOT_KEY"');
     expect(source).toContain('const pointerDrop = takePointerDropSnapshot()');
     expect(source).toContain('@drag-start="onTreeDragStart"');
-    expect(noteTreeDragDropSource).toContain('setCompactTreeDragImage');
-    expect(noteTreeDragDropSource).toContain('event.dataTransfer.setDragImage(preview, 18, 16)');
+    expect(noteTreeDragDropSource).toContain('setResourceDragLabel(event.dataTransfer');
     expect(noteTreeDragDropSource).toContain("window.addEventListener('dragover', onTreeNativeDragOver, true)");
     expect(noteTreeDragDropSource).toContain("'/api/note/moveNoteNode'");
     expect(noteTreeDragDropSource).toContain('previousId: target.previousId');
