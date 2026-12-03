@@ -986,7 +986,7 @@ export const importBookmarksHtml = async (req, res) => {
   if (!parsed.items.length && !parsed.folderCount) {
     return res.send(resultData(null, 400, '未解析到书签数据'));
   }
-  if (req.query.preview === 'true') return res.send(resultData(bookmarkImportPreview(parsed)));
+  if (req.query?.preview === 'true') return res.send(resultData(bookmarkImportPreview(parsed)));
 
   let stats;
   try {

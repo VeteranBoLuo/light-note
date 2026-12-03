@@ -55,7 +55,7 @@ describe('每日简报与整理 AI 建议 Schema 契约', () => {
     expect(assertions).toContain('uk_tag_active_user_name');
     expect(assertions).toContain('invalid_tag_active_name_generated_column');
     expect(assertions).toContain("UPPER(actual.extra) NOT LIKE '%STORED GENERATED%'");
-    expect(assertions).toContain("actual.index_columns <> 'user_id,active_name'");
+    expect(assertions).toContain("actual.index_columns <> 'user_id,parent_scope,active_name'");
     expect(assertions).toContain('invalid_daily_brief_or_ai_suggestion_table_format');
     expect(assertions).toContain("UPPER(actual.row_format) <> 'DYNAMIC'");
     expect(assertions).toContain('invalid_daily_brief_or_ai_suggestion_index_shape');
