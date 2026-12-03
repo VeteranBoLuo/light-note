@@ -83,7 +83,7 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     );
     await db.query('CREATE TABLE folders(id int PRIMARY KEY,name varchar(255))');
     await db.query(
-      'CREATE TABLE tag(id varchar(36) PRIMARY KEY,user_id varchar(36),name varchar(255),description text,del_flag int DEFAULT 0,sort int DEFAULT 0,create_time datetime(6),icon_url text)',
+      'CREATE TABLE tag(id varchar(36) PRIMARY KEY,user_id varchar(36),name varchar(255),parent_id varchar(36) DEFAULT NULL,description text,del_flag int DEFAULT 0,sort int DEFAULT 0,create_time datetime(6),icon_url text)',
     );
     await db.query(
       'CREATE TABLE resource_tag_relations(tag_id varchar(36),user_id varchar(36),resource_id varchar(64),resource_type varchar(20))',

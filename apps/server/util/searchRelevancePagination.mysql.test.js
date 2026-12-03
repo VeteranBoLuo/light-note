@@ -48,7 +48,7 @@ describe.skipIf(!socket)('cross-type relevance pagination (isolated MySQL)', () 
       file_name VARCHAR(255),file_type VARCHAR(100),file_size BIGINT DEFAULT 0,folder_id INT,create_time DATETIME(6))`);
     await db.query(`CREATE TABLE folders (id INT PRIMARY KEY,name VARCHAR(255))`);
     await db.query(`CREATE TABLE tag (id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),name VARCHAR(255),description TEXT,
-      del_flag INT DEFAULT 0,sort INT DEFAULT 0,create_time DATETIME(6),icon_url TEXT)`);
+      parent_id VARCHAR(36) DEFAULT NULL,del_flag INT DEFAULT 0,sort INT DEFAULT 0,create_time DATETIME(6),icon_url TEXT)`);
     await db.query(`CREATE TABLE todo_items (id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),title VARCHAR(255),description TEXT,
       status VARCHAR(20) DEFAULT 'pending',priority INT DEFAULT 1,due_at DATETIME(6),completed_at DATETIME,
       update_time DATETIME(6),del_flag INT DEFAULT 0,instance_state VARCHAR(20) DEFAULT 'normal')`);
@@ -376,7 +376,10 @@ describe.skipIf(!socket)('cross-type relevance pagination (isolated MySQL)', () 
   it('keeps tag navigation separate and preserves first-page totals', async () => {
     await insert('bookmark', { id: 'b1', user_id: 'owner', name: 'needle' });
     await insert('todo_items', { id: 't1', user_id: 'owner', title: 'needle' });
-    await insert('tag', { id: 'tag1', user_id: 'owner', name: 'needle', icon_url: 'fixture-icon' });
+    await insert('tag', { id: 'parent-tag', user_id: 'owner', name: 'Projects' });
+    await insert('tag', {
+      id: 'tag1', user_id: 'owner', name: 'needle', parent_id: 'parent-tag', icon_url: 'fixture-icon',
+    });
     await insert('resource_tag_relations', {
       tag_id: 'tag1',
       user_id: 'owner',
@@ -391,6 +394,7 @@ describe.skipIf(!socket)('cross-type relevance pagination (isolated MySQL)', () 
     expect(first.data.tagMatches).toEqual([
       expect.objectContaining({
         id: 'tag1',
+        name: 'Projects / needle',
         iconUrl: 'fixture-icon',
         counts: { bookmark: 1, note: 0, file: 0, total: 1 },
       }),

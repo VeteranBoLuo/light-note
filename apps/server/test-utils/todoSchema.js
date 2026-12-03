@@ -6,6 +6,7 @@ export async function installTodoTestSchema(connection) {
   await connection.query(`CREATE TABLE IF NOT EXISTS tag (
     id varchar(255) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY,
     user_id varchar(255) CHARACTER SET utf8 COLLATE utf8_general_ci,
+    parent_id varchar(255) DEFAULT NULL,
     del_flag tinyint NOT NULL DEFAULT 0
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   await connection.query(`CREATE TABLE IF NOT EXISTS notification (
