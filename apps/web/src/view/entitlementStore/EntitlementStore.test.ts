@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getCatalog: vi.fn(),
   getState: vi.fn(),
   getOrders: vi.fn(),
-  createIntent: vi.fn(async () => ({
+  createIntent: vi.fn<typeof import('@/api/supportApi').createCheckoutIntent>(async () => ({
     intentId: '11111111-1111-4111-8111-111111111111',
     url: `https://ifdian.net/order/create?${new URLSearchParams({
       product_type: '1',
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     amount: 10,
     benefit: { aiTokens: 720000, storageMb: 256 },
   })),
+  resumeIntent: vi.fn(),
   openCheckout: vi.fn(() => true),
   recordOperation: vi.fn(() => Promise.resolve()),
   routerBack: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('@/api/supportApi', () => ({
   getCampaignEntry: vi.fn(async () => null),
   createCheckoutIntent: mocks.createIntent,
   queryCheckoutIntent: mocks.queryIntent,
+  resumeCheckoutIntent: mocks.resumeIntent,
 }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: mocks.recordOperation }));
 vi.mock('@/store', () => ({
@@ -182,6 +184,75 @@ describe('独立资源商店', () => {
   afterEach(() => {
     cleanup?.();
     cleanup = undefined;
+    vi.unstubAllEnvs();
+  });
+
+  it.each([true, false])('仅在本机开发环境展示未开通的爱发电预览 (DEV=%s)', async (dev) => {
+    vi.stubEnv('DEV', dev);
+    vi.stubEnv('VITE_ENV', 'local');
+    routeState.query = { category: 'ai' };
+    mocks.getCatalog.mockResolvedValue({
+      catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+      catalogEnabled: true,
+      checkoutEnabled: false,
+      grantEnabled: true,
+      campaignsEnabled: false,
+      packages: [{ ...SUPPORT_PACKAGE_CATALOG[0], checkoutAvailable: false, alipayPcAvailable: true }],
+      campaigns: [],
+    });
+    const host = await mountStore();
+    await vi.waitFor(() => expect(host.textContent).toContain('购买套餐'));
+    host.querySelector<HTMLButtonElement>('.package-card__action')?.click();
+    await nextTick();
+    const modal = document.body.querySelector('.checkout-modal')!;
+    expect(modal.textContent).toContain('支付宝扫码付款');
+    const preview = [...modal.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((option) =>
+      option.textContent?.includes('仅本机预览'),
+    );
+    expect(Boolean(preview)).toBe(dev);
+    if (preview) {
+      preview.click();
+      await nextTick();
+      const action = modal.querySelector<HTMLButtonElement>('.checkout-modal__confirm')!;
+      expect(action.disabled).toBe(true);
+      expect(action.textContent).toContain('本机暂不可付款');
+      action.click();
+      expect(mocks.createIntent).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(['alipay', 'afdian'] as const)('可切换支付方式并提交所选渠道 %s', async (paymentProvider) => {
+    routeState.query = { category: 'ai' };
+    mocks.getCatalog.mockResolvedValue({
+      catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+      catalogEnabled: true,
+      checkoutEnabled: true,
+      grantEnabled: true,
+      campaignsEnabled: false,
+      packages: SUPPORT_PACKAGE_CATALOG.map((item) => ({
+        ...item,
+        checkoutAvailable: true,
+        alipayPcAvailable: item.amount <= 50,
+        firstPurchaseStatus: 'not_applicable',
+      })),
+      campaigns: [],
+    });
+    const host = await mountStore();
+    await vi.waitFor(() => expect(host.textContent).toContain('购买套餐'));
+    host.querySelector<HTMLButtonElement>('.package-card__action')?.click();
+    await nextTick();
+    const options = [...document.body.querySelectorAll<HTMLButtonElement>('.checkout-modal [role="radio"]')];
+    expect(options.map((option) => option.textContent?.trim())).toEqual(['支付宝', '爱发电']);
+    const selected = paymentProvider === 'alipay' ? options[0] : options[1];
+    selected.click();
+    await nextTick();
+    expect(selected.getAttribute('aria-checked')).toBe('true');
+    document.body.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
+    await vi.waitFor(() => {
+      const [skuId, , , provider] = mocks.createIntent.mock.calls[0] ?? [];
+      expect(skuId).toBe('ai-6');
+      expect(provider ?? 'afdian').toBe(paymentProvider);
+    });
   });
 
   it('旧 v4 目录仍展示原首购快照，核对后创建可查询原单', async () => {
@@ -191,8 +262,8 @@ describe('独立资源商店', () => {
     const action = host.querySelector<HTMLButtonElement>('.package-card__action');
     action?.click();
     await nextTick();
-    expect(document.body.textContent).toContain('到账账号菠萝');
-    expect(document.body.textContent).toContain('本次预计到账72万 AI 额度 + 256 MB 云空间');
+    expect(document.body.textContent).toContain('到账账号 · 菠萝');
+    expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('72万 AI 额度 + 256 MB 云空间');
     expect(mocks.createIntent).not.toHaveBeenCalled();
     document.body.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
     await vi.waitFor(() =>
@@ -259,14 +330,12 @@ describe('独立资源商店', () => {
     host.querySelector<HTMLButtonElement>('.package-card__action')?.click();
     await nextTick();
     const modal = document.body.querySelector('.checkout-modal')!;
-    expect(modal.textContent).toContain('付款确认后，资源自动加入当前轻笺账号');
+    expect(modal.textContent).toContain('支付方式爱发电');
     expect(modal.textContent).not.toContain('首购');
     expect(modal.textContent).not.toContain('基础到账');
-    expect(modal.querySelectorAll('.checkout-modal__facts .is-emphasis')).toHaveLength(1);
     expect(modal.textContent?.match(/256 MB 云空间/g)).toHaveLength(1);
     expect(modal.textContent?.replace(/\s/g, '').split('¥6')).toHaveLength(2);
-    expect(modal.querySelector('.checkout-modal__confirm')?.textContent?.trim()).toBe('前往付款');
-    expect(modal.textContent).toContain('购买数量1 份');
+    expect(modal.querySelector('.checkout-modal__confirm')?.textContent?.trim()).toBe('前往爱发电付款');
     expect(modal.textContent).not.toContain('1 个月');
     modal.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
     await vi.waitFor(() =>
@@ -310,11 +379,9 @@ describe('独立资源商店', () => {
     cards[0]?.querySelector<HTMLButtonElement>('.package-card__action')?.click();
     await nextTick();
     const modal = document.body.querySelector('.checkout-modal')!;
-    expect(modal.textContent).toContain('购买数量1 份');
-    expect(modal.textContent).toContain('本次预计到账30万 AI 额度');
+    expect(modal.textContent).toContain('30万 AI 额度');
     expect(modal.textContent).not.toContain('首购');
     expect(modal.textContent).not.toContain('基础到账');
-    expect(modal.querySelectorAll('.checkout-modal__facts .is-emphasis')).toHaveLength(1);
     if (category === 'combo') expect(modal.textContent).toContain('256 MB 云空间');
     modal.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
     await vi.waitFor(() =>
@@ -359,9 +426,7 @@ describe('独立资源商店', () => {
     }
     host.querySelector<HTMLButtonElement>('[role="tabpanel"][aria-hidden="false"] .package-card__action')?.click();
     await nextTick();
-    expect(document.body.querySelector('.checkout-modal')?.textContent).toContain(
-      '本次预计到账30万 AI 额度 + 256 MB 云空间',
-    );
+    expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('30万 AI 额度 + 256 MB 云空间');
     expect(mocks.getCatalog).toHaveBeenCalledTimes(1);
     expect(mocks.createIntent).not.toHaveBeenCalled();
   });
@@ -373,6 +438,39 @@ describe('独立资源商店', () => {
     expect(mocks.routerReplace).toHaveBeenCalledWith({ query: {} });
     expect(document.body.textContent).not.toContain('历史赞助');
     expect(document.querySelector('[role="tab"][aria-selected]')?.textContent ?? '').not.toContain('资源购买');
+  });
+
+  it('从订单记录打开较早的待支付订单并继续原单，无需重新下单', async () => {
+    routeState.query = { records: 'purchase' };
+    const pendingItems = [18, 6].map((amount) => ({
+      intentId: `order-${amount}`,
+      intentType: 'permanent',
+      skuId: `ai-${amount}`,
+      amount,
+      benefit: { aiTokens: amount * 50_000, storageMb: 0 },
+      createdAt: '2026-12-07T03:00:00.000Z',
+      expiresAt: '2027-01-06T03:00:00.000Z',
+    }));
+    mocks.getOrders.mockResolvedValue({ items: [], pendingItems, page: 1, pageSize: 10, total: 0 });
+    mocks.queryIntent.mockResolvedValueOnce({ ...pendingItems[1], status: 'pending' });
+    const { url } = await mocks.createIntent();
+    mocks.createIntent.mockClear();
+    mocks.resumeIntent.mockResolvedValueOnce(url);
+    await mountStore();
+    const rows = () => [...document.querySelectorAll<HTMLLIElement>('.purchase-history__section li')];
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    expect(rows().map((row) => row.querySelector('.purchase-order__end strong')?.textContent)).toEqual(['¥18', '¥6']);
+    rows()[1].querySelector('button')?.click();
+    await vi.waitFor(() => expect(mocks.resumeIntent).toHaveBeenCalledWith('order-6'));
+    expect(mocks.queryIntent).toHaveBeenCalledWith('order-6');
+    expect(document.querySelector('.purchase-progress')?.textContent).toContain('¥6');
+    const pay = [...document.querySelectorAll<HTMLButtonElement>('.purchase-progress button')].find(
+      (button) => button.textContent?.trim() === '继续付款',
+    );
+    expect(pay).toBeTruthy();
+    pay?.click();
+    expect(mocks.openCheckout).toHaveBeenCalledWith(url);
+    expect(mocks.createIntent).not.toHaveBeenCalled();
   });
 
   it('旧的历史赞助与爱发电回跳参数只清理地址，不打开订单记录', async () => {
@@ -470,7 +568,7 @@ describe('独立资源商店', () => {
       finishRefresh?.(state);
       await vi.waitFor(() => expect(host.textContent).toContain('购买套餐'));
       expect(document.body.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.disabled).toBe(false);
-      expect(document.body.textContent).toContain('本次预计到账60万 AI 额度 + 256 MB 云空间');
+      expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('60万 AI 额度 + 256 MB 云空间');
       expect(document.body.textContent).toContain('本账号对应的首购加量已使用');
     } finally {
       nowSpy.mockRestore();
@@ -496,8 +594,8 @@ describe('独立资源商店', () => {
     );
     host.querySelector<HTMLButtonElement>('.package-card__action')?.click();
     await nextTick();
-    expect(document.body.textContent).toContain('本次预计到账60万 AI 额度 + 256 MB 云空间');
+    expect(document.body.querySelector('.checkout-modal')?.textContent).toContain('60万 AI 额度 + 256 MB 云空间');
     expect(document.body.textContent).toContain('本账号对应的首购加量已使用');
-    expect(document.body.textContent).not.toContain('本次预计到账72万 AI 额度 + 256 MB 云空间');
+    expect(document.body.querySelector('.checkout-modal')?.textContent).not.toContain('72万 AI 额度 + 256 MB 云空间');
   });
 });

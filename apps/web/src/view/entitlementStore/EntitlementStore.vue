@@ -171,7 +171,14 @@
       </BCard>
     </div>
     <div class="store-follow-up"><CampaignEntry /></div>
-    <EntitlementPurchaseProgress ref="purchaseProgress" hide-trigger @credited="refreshStore" />
+    <EntitlementPurchaseProgress
+      ref="purchaseProgress"
+      hide-trigger
+      :alipay-desktop="alipayDesktop"
+      @credited="refreshStore"
+      @cancelled="refreshAfterCancellation"
+      @view-orders="openOrderRecords"
+    />
     <footer class="store-crosslink">
       <span
         ><SvgIcon :src="icon.support.heart" size="16" color="var(--workspace-purple-text)" aria-hidden="true" />{{
@@ -188,13 +195,8 @@
         :state-error="stateError"
         :revision="historyRevision"
         @retry-state="loadState"
-      >
-        <template #current-order>
-          <BButton v-if="purchaseProgress?.hasOrder" type="text" size="small" @click="showCurrentOrder">
-            {{ t('autumn.viewOrder') }}
-          </BButton>
-        </template>
-      </EntitlementOrderRecords>
+        @view-order="showOrder"
+      />
       <EntitlementCheckoutModal
         v-model:visible="checkoutModalVisible"
         :item="selectedItem"
@@ -202,6 +204,8 @@
         :account-name="accountName"
         :expected-benefit="selectedExpectedBenefit"
         :can-confirm="Boolean(selectedItem && canCheckout(selectedItem))"
+        :providers="selectedItem ? checkoutProviders(selectedItem) : []"
+        :preview-afdian="previewAfdian"
         @confirm="confirmCheckout"
       />
     </template>
@@ -235,6 +239,7 @@
   import {
     getEntitlementStoreCatalog,
     getEntitlementStoreState,
+    type CheckoutPaymentProvider,
     type EntitlementStoreState,
     type SupportBenefit,
     type SupportCampaignPackage,
@@ -245,6 +250,7 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
+  import { getStorePackageTier } from '@/utils/storePackagePresentation';
   import EntitlementCheckoutModal from './EntitlementCheckoutModal.vue';
   import EntitlementPackageCard from './EntitlementPackageCard.vue';
 
@@ -253,6 +259,7 @@
   const router = useRouter();
   const route = useRoute();
   const bookmark = bookmarkStore();
+  const alipayDesktop = computed(() => !bookmark.isMobile && !bookmark.isTablet && !bookmark.isMobileDevice);
   const user = useUserStore();
   const emptyStoreState: EntitlementStoreState = {
     authenticated: false,
@@ -347,14 +354,20 @@
     if (!item) return '';
     if ('campaignSkuId' in item) return item.title;
     const siblings = packageGroups.value.find((group) => group.key === item.category)?.items || [];
-    const index = Math.max(
-      0,
-      siblings.findIndex((candidate) => candidate.skuId === item.skuId),
-    );
-    const tier = ['light', 'regular', 'frequent', 'heavy'][Math.min(index, 3)];
-    return t('entitlementStore.tiers.' + tier);
+    return t('entitlementStore.tiers.' + (getStorePackageTier(item.skuId, siblings) || 'light'));
   });
 
+  function checkoutProviders(item: StoreItem): CheckoutPaymentProvider[] {
+    const providers: CheckoutPaymentProvider[] = [];
+    if (alipayDesktop.value && 'alipayPcAvailable' in item && item.alipayPcAvailable) providers.push('alipay');
+    if (catalog.value?.checkoutEnabled && item.checkoutAvailable === true) providers.push('afdian');
+    return providers;
+  }
+  const previewAfdian = computed(() => {
+    if (!import.meta.env.DEV || import.meta.env.VITE_ENV !== 'local' || !selectedItem.value) return false;
+    const providers = checkoutProviders(selectedItem.value);
+    return providers.includes('alipay') && !providers.includes('afdian');
+  });
   function canCheckout(item: StoreItem) {
     if (
       !stateReady.value ||
@@ -362,8 +375,7 @@
       stateError.value ||
       catalogLoading.value ||
       catalogError.value ||
-      !catalog.value?.checkoutEnabled ||
-      item.checkoutAvailable !== true ||
+      !checkoutProviders(item).length ||
       !storeState.value.authenticated
     )
       return false;
@@ -379,8 +391,7 @@
     if (stateError.value) return t('entitlementStore.stateUnavailable');
     if (catalogError.value) return t('entitlementStore.layout.checkoutPaused');
     if (catalogLoading.value) return t('entitlementStore.layout.catalogRefreshing');
-    if (!catalog.value?.checkoutEnabled || item.checkoutAvailable !== true)
-      return t('entitlementStore.layout.checkoutPaused');
+    if (!checkoutProviders(item).length) return t('entitlementStore.layout.checkoutPaused');
     if (!storeState.value.authenticated || (!('limitReached' in item) && item.firstPurchaseStatus === 'login_required'))
       return t('entitlementStore.loginRequired');
     return t('entitlementStore.layout.buy');
@@ -397,9 +408,9 @@
     selectedItem.value = item;
     checkoutModalVisible.value = true;
   }
-  function confirmCheckout() {
+  function confirmCheckout(provider: CheckoutPaymentProvider) {
     const item = selectedItem.value;
-    if (!item || !canCheckout(item)) {
+    if (!item || !canCheckout(item) || !checkoutProviders(item).includes(provider)) {
       if (item) message.warning(unavailableMessage(item));
       return;
     }
@@ -412,7 +423,8 @@
         checkoutModalVisible.value = false;
       },
       () => {
-        if (owner === user.id && canCheckout(item)) return purchaseProgress.value?.start(skuId, catalogVersion, flowId);
+        if (owner === user.id && canCheckout(item) && checkoutProviders(item).includes(provider))
+          return purchaseProgress.value?.start(skuId, catalogVersion, flowId, provider);
       },
     );
   }
@@ -422,21 +434,46 @@
   function openOrderRecords() {
     historyVisible.value = true;
   }
-  function showCurrentOrder() {
+  function showOrder(intentId: string) {
+    const owner = user.id;
     void closeCurrentMobileOverlayThen(
       () => {
         historyVisible.value = false;
       },
-      () => purchaseProgress.value?.showOrder(),
+      () => {
+        if (owner === user.id) purchaseProgress.value?.showOrder(intentId);
+      },
     );
   }
-  function consumeRecordsLink() {
+  async function consumeRecordsLink() {
     if (route.name !== 'entitlementStore') return;
     // 旧的历史赞助与爱发电关联回跳参数已停用，只清理地址，不再打开对应面板。
-    const { records, afdian, ...query } = route.query;
-    if (records === undefined && afdian === undefined) return;
-    if (records === 'purchase') openOrderRecords();
-    void router.replace({ query });
+    const { records, afdian, paymentOrder, ...query } = route.query;
+    if (records === undefined && afdian === undefined && paymentOrder === undefined) return;
+    if (paymentOrder !== undefined) {
+      // Alipay appends browser return parameters. Only the owner-bound Light Note order ID opens the detail.
+      for (const field of [
+        'out_trade_no',
+        'trade_no',
+        'total_amount',
+        'seller_id',
+        'app_id',
+        'auth_app_id',
+        'method',
+        'timestamp',
+        'charset',
+        'version',
+        'sign_type',
+        'sign',
+      ])
+        delete query[field];
+    }
+    // Clear the deep link before the mobile modal saves its browser history entry.
+    const result = await router.replace({ query });
+    if (result || route.name !== 'entitlementStore') return;
+    if (typeof paymentOrder === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(paymentOrder)) {
+      purchaseProgress.value?.showOrder(paymentOrder);
+    } else if (records === 'purchase') openOrderRecords();
   }
   function syncSelectedItem(nextCatalog: SupportCatalog) {
     const current = selectedItem.value;
@@ -497,6 +534,10 @@
     await Promise.all([loadCatalog(), loadState(), refreshQuota({ force: true })]);
     historyRevision.value++;
   }
+  function refreshAfterCancellation() {
+    historyRevision.value++;
+    void loadCatalog();
+  }
 
   useMobileTopBar(['entitlementStore'], {
     title: () => t('entitlementStore.pageTitle'),
@@ -512,12 +553,12 @@
     enabled: () => stateReady.value,
   });
   onMounted(() => {
-    consumeRecordsLink();
+    void consumeRecordsLink();
     void refreshStore().then(markLoaded);
     void recordOperation({ module: '资源商店', operation: '查看资源商店' });
     recordEntitlementEvent('enter_store', journey.value || { source: 'store' });
   });
-  watch(() => route.query.records, consumeRecordsLink);
+  watch([() => route.query.records, () => route.query.paymentOrder], consumeRecordsLink);
   watch(
     () => route.query.category,
     (value) => {

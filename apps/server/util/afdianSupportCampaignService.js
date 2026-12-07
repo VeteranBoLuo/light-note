@@ -301,6 +301,15 @@ export async function listSupportCampaignGrants({ campaignId, db = pool }) {
   }));
 }
 
+export async function releaseCampaignCheckoutReservation(connection, { skuId, userId, intentId }) {
+  await connection.query(
+    `UPDATE support_campaign_user_limits
+        SET active_intent_id = NULL, active_until = NULL
+      WHERE campaign_sku_id = ? AND user_id = ? AND active_intent_id = ?`,
+    [skuId, userId, intentId],
+  );
+}
+
 /** 在结算事务内锁定活动和用户限购状态；调用方插入意图后必须回填 active_intent_id。 */
 export async function lockCampaignSkuForCheckout(connection, { campaignSkuId, catalogVersion, userId, now }) {
   if (!CAMPAIGN_ID_PATTERN.test(String(campaignSkuId || ''))) {

@@ -170,6 +170,7 @@ describe('爱发电订单归属合并', () => {
             },
           ],
         ])
+        .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([
           [
             {
@@ -205,7 +206,7 @@ describe('爱发电订单归属合并', () => {
       { db: { getConnection: vi.fn().mockResolvedValue(connection) } },
     );
 
-    const upsertParams = connection.query.mock.calls[3][1];
+    const upsertParams = connection.query.mock.calls[4][1];
     expect(upsertParams[4]).toBe('original-donation-intent');
     expect(upsertParams[5]).toBe('light-note-user-1');
     expect(upsertParams[6]).toBe('conflict');
@@ -213,7 +214,7 @@ describe('爱发电订单归属合并', () => {
     expect(connection.commit).toHaveBeenCalledOnce();
   });
 
-  it('已使用凭证被另一爱发电身份复用时保留凭证快照但标记归属冲突', async () => {
+  it('恢复付款凭证匹配原意图，另一爱发电身份复用时仍标记归属冲突', async () => {
     const connection = {
       beginTransaction: vi.fn(),
       commit: vi.fn(),
@@ -222,6 +223,7 @@ describe('爱发电订单归属合并', () => {
       query: vi
         .fn()
         .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[{ intent_id: 'used-package-intent' }]])
         .mockResolvedValueOnce([
           [
             {
@@ -257,7 +259,9 @@ describe('爱发电订单归属合并', () => {
       { db: { getConnection: vi.fn().mockResolvedValue(connection) } },
     );
 
-    const upsertParams = connection.query.mock.calls[3][1];
+    expect(connection.query.mock.calls[2][0]).toContain('WHERE id = ?');
+    expect(connection.query.mock.calls[2][1]).toEqual(['used-package-intent']);
+    const upsertParams = connection.query.mock.calls[4][1];
     expect(upsertParams[4]).toBe('used-package-intent');
     expect(upsertParams[5]).toBe('light-note-user-1');
     expect(upsertParams[6]).toBe('conflict');

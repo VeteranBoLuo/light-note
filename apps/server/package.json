@@ -70,6 +70,7 @@
     "@lightnote/shared": "workspace:*",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
+    "alipay-sdk": "4.14.0",
     "archiver": "^7.0.1",
     "axios": "^1.21.0",
     "body-parser": "^1.20.9",

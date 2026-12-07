@@ -1,6 +1,16 @@
 import pool from '../db/index.js';
 
+const CHECKOUT_RESUME_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS support_checkout_resume_tokens (
+    token_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    intent_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+  ) ENGINE=InnoDB`;
+
+export function ensureAfdianCheckoutResumeSchema({ db = pool } = {}) {
+  return db.query(CHECKOUT_RESUME_SCHEMA_SQL);
+}
+
 export const AFDIAN_SUPPORT_PACKAGE_TABLE_SQL = Object.freeze([
+  CHECKOUT_RESUME_SCHEMA_SQL,
   `CREATE TABLE IF NOT EXISTS support_campaign_visibility_lock (
     id tinyint unsigned NOT NULL PRIMARY KEY
   ) ENGINE=InnoDB`,

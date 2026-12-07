@@ -58,7 +58,7 @@ async function loadOrder(connection, supportOrderId) {
             UNIX_TIMESTAMP(o.create_time) AS first_seen_epoch,
             i.user_id AS intent_user_id, i.provider_user_id AS intent_provider_user_id,
             i.provider_private_id AS intent_provider_private_id,
-            COALESCE(i.intent_type, 'legacy') AS intent_type, i.intent_status,
+            COALESCE(i.intent_type, 'legacy') AS intent_type, i.intent_status, i.option_key AS checkout_option_key,
             i.sku_id, i.catalog_version, i.quoted_amount,
             i.base_ai_tokens, i.base_storage_mb, i.quoted_ai_tokens, i.quoted_storage_mb,
             i.first_purchase_candidate, i.campaign_id, i.campaign_sku_id,

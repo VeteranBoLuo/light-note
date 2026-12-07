@@ -67,3 +67,22 @@ export function openAfdianPackageCheckout(value: unknown, openWindow?: ExternalW
   const url = normalizeAfdianPackageCheckoutUrl(value);
   return Boolean(url) && openNewPage(url, openWindow);
 }
+
+export function normalizeAlipayQrCheckoutUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value);
+    const validGateway = ['https://openapi.alipay.com', 'https://openapi-sandbox.dl.alipaydev.com'].includes(
+      url.origin,
+    );
+    if (!validGateway || url.username || url.password || url.hash || url.pathname !== '/gateway.do') return '';
+    if (url.searchParams.getAll('method').length !== 1 || url.searchParams.get('method') !== 'alipay.trade.page.pay')
+      return '';
+    if (url.searchParams.has('return_url') || url.searchParams.getAll('biz_content').length !== 1) return '';
+    const details = JSON.parse(url.searchParams.get('biz_content') || '');
+    if (details?.qr_pay_mode !== '4') return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}

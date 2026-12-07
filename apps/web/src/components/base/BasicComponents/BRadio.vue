@@ -1,8 +1,8 @@
 <template>
   <div
-    v-if="vertical || variant === 'segment'"
+    v-if="vertical || variant !== 'default'"
     class="b-radio-options"
-    :class="{ 'is-segment': variant === 'segment' }"
+    :class="{ 'is-segment': variant === 'segment', 'is-card': variant === 'card' }"
     role="radiogroup"
     :aria-label="ariaLabel"
   >
@@ -19,11 +19,13 @@
       @click="radioClick(item.value)"
       @keydown="onKey($event, index)"
     >
-      <span v-if="variant !== 'segment'" class="b-radio-option__indicator" aria-hidden="true" />
+      <span v-if="variant === 'default'" class="b-radio-option__indicator" aria-hidden="true" />
+      <slot name="prefix" :value="item.value" />
       <span class="b-radio-option__body"
         ><strong>{{ item.label }}</strong
         ><small v-if="item.description">{{ item.description }}</small></span
       >
+      <span v-if="variant === 'card'" class="b-radio-option__indicator" aria-hidden="true" />
     </BButton>
   </div>
   <div v-else class="bl-radio-group">
@@ -46,7 +48,7 @@
       value?: string;
       options?: { value: string; label: string; description?: string }[];
       vertical?: boolean;
-      variant?: 'default' | 'segment';
+      variant?: 'default' | 'segment' | 'card';
       disabled?: boolean;
       ariaLabel?: string;
     }>(),
@@ -153,6 +155,24 @@
   .b-radio-option__body small {
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
+  }
+  .b-radio-options.is-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .is-card .b-radio-option.b_btn {
+    align-items: center;
+    min-width: 0;
+    min-height: var(--ui-control-52, 52px);
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-8, 8px);
+    border-radius: 10px;
+  }
+  .is-card .b-radio-option.b_btn.is-selected {
+    background: var(--workspace-purple-selected);
+    box-shadow: inset 0 0 0 0.5px var(--primary-color);
+  }
+  .is-card .b-radio-option__indicator {
+    margin: 0 0 0 auto;
   }
   .b-radio-options.is-segment {
     display: inline-grid;

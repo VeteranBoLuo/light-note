@@ -11,7 +11,11 @@
       <div class="campaign-page__back scene-footnotes"
         ><BButton class="scene-link" @click="returnToStore">{{ t('autumn.backStore') }}</BButton
         ><BButton v-if="journey" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton
-        ><EntitlementPurchaseProgress ref="progress" @credited="refreshAfterPurchase"
+        ><EntitlementPurchaseProgress
+          ref="progress"
+          @credited="refreshAfterPurchase"
+          @cancelled="load"
+          @view-orders="router.push({ name: 'entitlementStore', query: { records: 'purchase' } })"
       /></div>
     </div>
     <EntitlementCheckoutModal

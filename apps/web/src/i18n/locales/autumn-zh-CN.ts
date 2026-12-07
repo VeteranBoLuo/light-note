@@ -112,6 +112,7 @@ export default {
   processing: '正在处理到账',
   credited: '已到账',
   expired: '订单已过期',
+  cancelled: '订单已取消',
   review: '订单需要人工复核',
   queryError: '暂时无法查询，原订单仍保留，请稍后刷新',
   paymentHint: '付款后回到这里查看到账状态。关闭页面不会撤销支付或发放。',

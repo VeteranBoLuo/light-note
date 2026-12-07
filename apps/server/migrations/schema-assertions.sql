@@ -2233,6 +2233,8 @@ FROM (
   SELECT 'support_campaign_skus' UNION ALL
   SELECT 'support_campaign_user_limits' UNION ALL
   SELECT 'support_first_purchase_claims' UNION ALL
+  SELECT 'support_checkout_resume_tokens' UNION ALL
+  SELECT 'support_alipay_checkouts' UNION ALL
   SELECT 'support_entitlement_grants'
 ) expected
 LEFT JOIN information_schema.tables actual
@@ -2260,6 +2262,15 @@ FROM (
   SELECT 'support_checkout_intents', 'consumed_order_id', 'support_checkout_intents.consumed_order_id' UNION ALL
   SELECT 'support_checkout_intents', 'afdian_plan_id', 'support_checkout_intents.afdian_plan_id' UNION ALL
   SELECT 'support_checkout_intents', 'afdian_sku_id', 'support_checkout_intents.afdian_sku_id' UNION ALL
+  SELECT 'support_checkout_resume_tokens', 'token_hash', 'support_checkout_resume_tokens.token_hash' UNION ALL
+  SELECT 'support_checkout_resume_tokens', 'intent_id', 'support_checkout_resume_tokens.intent_id' UNION ALL
+  SELECT 'support_alipay_checkouts', 'intent_id', 'support_alipay_checkouts.intent_id' UNION ALL
+  SELECT 'support_alipay_checkouts', 'environment', 'support_alipay_checkouts.environment' UNION ALL
+  SELECT 'support_alipay_checkouts', 'app_id', 'support_alipay_checkouts.app_id' UNION ALL
+  SELECT 'support_alipay_checkouts', 'seller_id', 'support_alipay_checkouts.seller_id' UNION ALL
+  SELECT 'support_alipay_checkouts', 'next_reconcile_at', 'support_alipay_checkouts.next_reconcile_at' UNION ALL
+  SELECT 'support_alipay_checkouts', 'paid_notify_at', 'support_alipay_checkouts.paid_notify_at' UNION ALL
+  SELECT 'support_alipay_checkouts', 'last_checked_at', 'support_alipay_checkouts.last_checked_at' UNION ALL
   SELECT 'support_orders', 'product_sku_id', 'support_orders.product_sku_id' UNION ALL
   SELECT 'support_entitlement_grants', 'granted_storage_mb', 'support_entitlement_grants.granted_storage_mb' UNION ALL
   SELECT 'support_entitlement_grants', 'first_purchase_applied', 'support_entitlement_grants.first_purchase_applied' UNION ALL
@@ -2274,6 +2285,9 @@ SELECT '[59] missing_support_package_index' AS check_name,
 FROM (
   SELECT 'support_checkout_intents' tab, 'idx_support_checkout_package' ix UNION ALL
   SELECT 'support_checkout_intents', 'idx_support_checkout_consumed' UNION ALL
+  SELECT 'support_checkout_resume_tokens', 'PRIMARY' UNION ALL
+  SELECT 'support_alipay_checkouts', 'PRIMARY' UNION ALL
+  SELECT 'support_alipay_checkouts', 'idx_support_alipay_due' UNION ALL
   SELECT 'support_campaigns', 'uk_support_campaign_version' UNION ALL
   SELECT 'support_campaign_skus', 'uk_support_campaign_sku_version' UNION ALL
   SELECT 'support_campaign_user_limits', 'uk_support_campaign_active_intent' UNION ALL
@@ -2394,6 +2408,15 @@ WHERE intent.intent_type IN ('permanent','campaign')
       )
     )
   );
+
+SELECT '[59] invalid_support_alipay_checkout' AS check_name, i.id AS detail
+FROM support_checkout_intents i
+LEFT JOIN support_alipay_checkouts a ON a.intent_id=i.id
+WHERE i.option_key='alipay' AND (
+  a.intent_id IS NULL OR a.environment NOT IN ('sandbox','production')
+  OR i.intent_type<>'permanent' OR i.first_purchase_candidate<>0
+  OR a.app_id NOT REGEXP '^[0-9]{16}$' OR a.seller_id NOT REGEXP '^[0-9]{16}$'
+);
 
 SELECT '[59] invalid_support_first_purchase_claim' AS check_name, claim.id AS detail
 FROM support_first_purchase_claims claim

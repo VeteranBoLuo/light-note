@@ -148,8 +148,8 @@ export async function getCampaignPresentation({
 export async function getCheckoutStatus({ intentId, userId, db = pool, now = new Date() }) {
   if (!ID.test(String(intentId))) throw afdianError('SUPPORT_INTENT_NOT_FOUND', '订单不存在', 404);
   const [rows] = await db.query(
-    `SELECT i.id, i.intent_status, i.expires_at, i.quoted_amount, i.quoted_ai_tokens, i.quoted_storage_mb,
-      i.consumed_order_id, g.grant_status, g.granted_ai_tokens, g.granted_storage_mb
+    `SELECT i.id, i.intent_status, i.option_key, i.sku_id, i.expires_at, i.quoted_amount, i.quoted_ai_tokens, i.quoted_storage_mb,
+      i.consumed_order_id, i.first_used_at, g.grant_status, g.granted_ai_tokens, g.granted_storage_mb
       FROM support_checkout_intents i LEFT JOIN support_entitlement_grants g ON g.checkout_intent_id = i.id
         AND (i.consumed_order_id IS NULL OR g.support_order_id = i.consumed_order_id)
       WHERE i.id = ? AND i.user_id = ? ORDER BY g.create_time DESC LIMIT 1`,
@@ -161,11 +161,14 @@ export async function getCheckoutStatus({ intentId, userId, db = pool, now = new
   if (row.grant_status === 'credited') status = 'credited';
   else if (row.grant_status === 'pending') status = 'processing';
   else if (row.grant_status) status = 'review';
-  else if (row.consumed_order_id) status = 'processing';
-  else if (['cancelled', 'expired'].includes(row.intent_status) || new Date(row.expires_at).getTime() <= now.getTime())
+  else if (row.consumed_order_id || row.first_used_at) status = 'processing';
+  else if (row.intent_status === 'cancelled') status = 'cancelled';
+  else if (row.intent_status === 'expired' || new Date(row.expires_at).getTime() <= now.getTime())
     status = 'expired';
   return {
     intentId: row.id,
+    paymentProvider: row.option_key === 'alipay' ? 'alipay' : 'afdian',
+    skuId: row.sku_id ?? null,
     status,
     expiresAt: row.expires_at,
     amount: Number(row.quoted_amount),

@@ -115,6 +115,7 @@ export default {
   processing: 'Processing benefits',
   credited: 'Credited',
   expired: 'Order expired',
+  cancelled: 'Order canceled',
   review: 'Manual review required',
   queryError: 'Unable to check right now. Your order is retained; refresh later.',
   paymentHint: 'Return here after paying to check your order. Closing this page does not cancel payment or delivery.',

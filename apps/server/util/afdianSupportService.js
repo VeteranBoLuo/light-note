@@ -18,6 +18,11 @@ import {
   supportProviderIdentityHash,
 } from './afdianSupportPackageCatalog.js';
 import { lockCampaignSkuForCheckout } from './afdianSupportCampaignService.js';
+import {
+  buildPackageCheckoutUrl,
+  packageCheckoutToken,
+  reusePendingAfdianCheckout,
+} from './afdianSupportCheckoutRecords.js';
 
 const CHECKOUT_TOKEN_TTL_DAYS = 30;
 const CAMPAIGN_CHECKOUT_TTL_HOURS = 24;
@@ -87,15 +92,6 @@ async function loadPureSupportActivatedEpoch(connection) {
   return activatedEpoch;
 }
 
-function buildPackageCheckoutUrl(product, token) {
-  const url = new URL('https://ifdian.net/order/create');
-  url.searchParams.set('product_type', '1');
-  url.searchParams.set('plan_id', product.planId);
-  url.searchParams.set('sku', JSON.stringify([{ sku_id: product.skuId, count: 1 }]));
-  url.searchParams.set('custom_order_id', token);
-  return url.toString();
-}
-
 async function regularFirstPurchaseCandidate(connection, { userId, definition }) {
   const claimKeys = supportFirstPurchaseCompatibleClaimKeys(definition);
   if (!claimKeys.length) return false;
@@ -136,14 +132,24 @@ export async function createAfdianPackageCheckoutIntent({
   if (!normalizedUserId) {
     throw afdianError('SUPPORT_PACKAGE_AUTH_REQUIRED', '请先登录后再选择套餐', 401);
   }
-  getAfdianApiConfig();
+  const { apiToken } = getAfdianApiConfig();
   const normalizedSkuId = String(skuId || '').trim();
   const normalizedVersion = String(catalogVersion || '').trim();
-  const token = crypto.randomBytes(32).toString('base64url');
   const id = crypto.randomUUID();
+  const token = packageCheckoutToken(id, apiToken);
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
+    const existing = await reusePendingAfdianCheckout(connection, {
+      userId: normalizedUserId,
+      skuId: normalizedSkuId,
+      catalogVersion: normalizedVersion,
+      apiToken,
+    });
+    if (existing) {
+      await connection.commit();
+      return existing;
+    }
     let amount;
     let intentType;
     let publicSkuId;
@@ -322,16 +328,22 @@ export function resolveAfdianOwnership({ currentUserId, currentSource = '', link
 
 async function findMatchingIntent(connection, order) {
   if (!order.customOrderId) return null;
+  const digest = sha256(order.customOrderId);
+  const [aliases] = await connection.query(
+    'SELECT intent_id FROM support_checkout_resume_tokens WHERE token_hash = ?',
+    [digest],
+  );
+  // Both the original link and resume links must lock the same intent before reconciling a payment.
   const [rows] = await connection.query(
     `SELECT id, user_id, provider_user_id, provider_private_id, expires_at, first_used_at,
             intent_type, consumed_order_id
        FROM support_checkout_intents
-      WHERE token_hash = ?
+      WHERE ${aliases.length ? 'id' : 'token_hash'} = ?
       LIMIT 1
       FOR UPDATE`,
-    [sha256(order.customOrderId)],
+    [aliases[0]?.intent_id ?? digest],
   );
-  const intent = rows[0] || null;
+  const intent = rows[0];
   if (!intent) return null;
   const intentType = String(intent.intent_type || 'legacy');
   if (intentType === 'legacy' && !intent.first_used_at && new Date(intent.expires_at).getTime() < Date.now()) {

@@ -36,6 +36,7 @@ const PASSIVE_API_PATHS = new Set([
   '/inbox/count', // 待处理角标读取，页面加载及构建预渲染会高频调用。
   '/growth/manor/attention', // 庄园入口提醒点：页面加载与回到前台时读取，属于被动状态同步。
   '/growth/leaderboard',
+  '/support/alipay/notify', // 收款通知含签名与支付身份，仅记录验签结果。
   '/support/afdian/webhook', // 第三方订单载荷含留言/收货信息，绝不写入通用 API 日志。
   '/community-chat/access', // 公共聊天室权限快照：前台恢复/安全刷新会反复读取，无操作审计价值。
   '/community-chat/rooms', // 频道目录与未读快照：属于被动状态同步。

@@ -1621,6 +1621,22 @@ CREATE TABLE IF NOT EXISTS `support_first_purchase_claims` (
   KEY `idx_support_first_sku_time` (`sku_id`,`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `support_alipay_checkouts` (
+  `intent_id` char(36) NOT NULL PRIMARY KEY,
+  `environment` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `app_id` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `seller_id` varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `last_checked_at` datetime DEFAULT NULL,
+  `next_reconcile_at` datetime NULL DEFAULT CURRENT_TIMESTAMP,
+  `paid_notify_at` datetime DEFAULT NULL,
+  KEY idx_support_alipay_due (environment, app_id, seller_id, next_reconcile_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `support_checkout_resume_tokens` (
+  `token_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  `intent_id` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `support_entitlement_grants` (
   `id` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `support_order_id` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

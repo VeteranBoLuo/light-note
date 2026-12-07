@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { creditAiBonusTokens } from './aiBonusWallet.js';
 import { earnStorage } from './points.js';
+import { releaseCampaignCheckoutReservation } from './afdianSupportCampaignService.js';
 import {
   getSupportPackage,
   getSupportPackageFeatureState,
@@ -159,6 +160,9 @@ function isProviderPaid(order) {
 }
 
 function matchesCheckoutProduct(order) {
+  if (order.checkout_option_key === 'alipay') {
+    return order.ownership_source === 'alipay_checkout' && /^alipay:\d{16,64}$/.test(order.provider_order_no);
+  }
   if (!order.afdian_plan_id && !order.afdian_sku_id) return Number(order.product_type) === 0;
   return (
     Number(order.product_type) === 1 &&
@@ -241,7 +245,7 @@ async function claimFirstPurchase(connection, order) {
 
 async function lockCampaignLimit(connection, order) {
   const [rows] = await connection.query(
-    `SELECT completed_count, active_intent_id
+    `SELECT completed_count
        FROM support_campaign_user_limits
       WHERE campaign_sku_id = ? AND user_id = ?
       LIMIT 1
@@ -259,9 +263,7 @@ async function lockCampaignLimit(connection, order) {
 async function settleCampaignLimit(connection, order) {
   const [updated] = await connection.query(
     `UPDATE support_campaign_user_limits
-        SET completed_count = completed_count + 1,
-            active_intent_id = NULL,
-            active_until = NULL
+        SET completed_count = completed_count + 1
       WHERE campaign_sku_id = ?
         AND user_id = ?
         AND completed_count < ?`,
@@ -272,16 +274,16 @@ async function settleCampaignLimit(connection, order) {
     error.code = 'SUPPORT_CAMPAIGN_LIMIT_RACE';
     throw error;
   }
+  await clearCampaignActiveIntent(connection, order);
 }
 
 async function clearCampaignActiveIntent(connection, order) {
   if (order.intent_type !== 'campaign' || !order.campaign_sku_id || !order.light_note_user_id) return;
-  await connection.query(
-    `UPDATE support_campaign_user_limits
-        SET active_intent_id = NULL, active_until = NULL
-      WHERE campaign_sku_id = ? AND user_id = ? AND active_intent_id = ?`,
-    [order.campaign_sku_id, order.light_note_user_id, order.checkout_intent_id],
-  );
+  await releaseCampaignCheckoutReservation(connection, {
+    skuId: order.campaign_sku_id,
+    userId: order.light_note_user_id,
+    intentId: order.checkout_intent_id,
+  });
 }
 
 /**
@@ -307,6 +309,9 @@ export async function syncAfdianPackageEntitlementForOrder(connection, order, { 
     });
 
   const feature = getSupportPackageFeatureState(env);
+  if (order.checkout_option_key === 'alipay' && Number(order.provider_status) === 0) {
+    return pending(SUPPORT_ENTITLEMENT_STATUS.REVERSAL_REVIEW, 'provider_reversal');
+  }
   if (!feature.grantEnabled) return pending(SUPPORT_ENTITLEMENT_STATUS.PENDING, 'package_grant_disabled');
   if (!isProviderPaid(order)) return pending(SUPPORT_ENTITLEMENT_STATUS.INELIGIBLE, 'order_not_paid');
 

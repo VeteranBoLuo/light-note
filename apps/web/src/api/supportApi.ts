@@ -1,5 +1,8 @@
 import { SUPPORT_PACKAGE_CATALOG, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
+import { isAxiosError } from 'axios';
 import { apiBaseGet, apiBasePost } from '@/http/request';
+
+export type CheckoutPaymentProvider = 'afdian' | 'alipay';
 
 export interface AfdianSupportOrder {
   id: string;
@@ -9,7 +12,10 @@ export interface AfdianSupportOrder {
   optionKey: string | null;
   orderPurpose: 'unknown' | 'legacy_support' | 'donation' | 'entitlement_purchase';
   ownershipSource: string;
+  paymentProvider?: CheckoutPaymentProvider;
   confirmedAt: string | null;
+  recordedAt?: string | null;
+  closedStatus?: 'expired' | 'cancelled' | null;
   rewardStatus: string | null;
   rewardReasonCode: string | null;
   rewardTokens: number;
@@ -40,6 +46,7 @@ export interface SupportPackage {
   comboSavings: number;
   firstPurchaseStatus: FirstPurchaseStatus;
   checkoutAvailable?: boolean;
+  alipayPcAvailable?: boolean;
 }
 
 export interface SupportCampaignPackage {
@@ -90,7 +97,13 @@ export interface EntitlementStoreState {
 export async function getEntitlementOrders(page: number) {
   const response = await apiBaseGet('/api/support/store/orders', { page }, { silent: true });
   if (response.status !== 200 || !response.data) throw new Error('SUPPORT_ORDERS_UNAVAILABLE');
-  return response.data as { items: AfdianSupportOrder[]; total: number; page: number; pageSize: number };
+  return response.data as {
+    items: AfdianSupportOrder[];
+    pendingItems?: PendingCheckoutOrder[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
 }
 
 const EMPTY_STORE_STATE: EntitlementStoreState = {
@@ -167,10 +180,25 @@ export interface CampaignPresentation {
 }
 export interface CheckoutStatus {
   intentId: string;
-  status: 'pending' | 'processing' | 'credited' | 'expired' | 'review';
+  paymentProvider?: CheckoutPaymentProvider;
+  skuId?: string | null;
+  status: 'pending' | 'processing' | 'credited' | 'expired' | 'review' | 'cancelled';
   expiresAt: string;
   amount: number;
   benefit: SupportBenefit;
+}
+export interface PendingCheckoutOrder extends Pick<CheckoutStatus, 'intentId' | 'amount' | 'expiresAt' | 'benefit'> {
+  intentType: 'permanent' | 'campaign';
+  paymentProvider?: CheckoutPaymentProvider;
+  skuId: string | null;
+  title: string | null;
+  createdAt: string;
+}
+
+export class CheckoutPendingLimitError extends Error {
+  constructor(readonly limit: number) {
+    super('SUPPORT_CHECKOUT_PENDING_LIMIT');
+  }
 }
 export async function getCampaignEntry(): Promise<CampaignPresentation | null> {
   const response = await apiBaseGet('/api/support/campaign-entry', undefined, { silent: true });
@@ -187,10 +215,27 @@ export async function createCheckoutIntent(
   skuId: string,
   catalogVersion: string,
   flowId?: string,
-): Promise<{ intentId: string; url: string }> {
-  const response = await apiBasePost('/api/support/checkout-intents', { skuId, catalogVersion, flowId });
+  paymentProvider?: CheckoutPaymentProvider,
+): Promise<{ intentId: string; url: string; paymentProvider?: CheckoutPaymentProvider }> {
+  const response = await apiBasePost(
+    '/api/support/checkout-intents',
+    { skuId, catalogVersion, flowId, ...(paymentProvider ? { paymentProvider } : {}) },
+    { silent: true },
+  ).catch((error: unknown) => {
+    if (isAxiosError(error) && error.response?.status === 409) {
+      const conflict = error.response.data?.data;
+      if (
+        conflict?.code === 'SUPPORT_CHECKOUT_PENDING_LIMIT' &&
+        Number.isInteger(conflict.limit) &&
+        conflict.limit > 0
+      ) {
+        throw new CheckoutPendingLimitError(conflict.limit);
+      }
+    }
+    throw error;
+  });
   if (response.status !== 200 || !response.data) throw new Error('CHECKOUT_FAILED');
-  return response.data as { intentId: string; url: string };
+  return response.data as { intentId: string; url: string; paymentProvider?: CheckoutPaymentProvider };
 }
 export async function queryCheckoutIntent(id: string): Promise<CheckoutStatus> {
   const response = await apiBaseGet(`/api/support/checkout-intents/${encodeURIComponent(id)}`, undefined, {
@@ -198,4 +243,26 @@ export async function queryCheckoutIntent(id: string): Promise<CheckoutStatus> {
   });
   if (response.status !== 200 || !response.data) throw new Error('CHECKOUT_QUERY_FAILED');
   return response.data as CheckoutStatus;
+}
+export async function resumeCheckoutIntent(id: string): Promise<string> {
+  const response = await apiBasePost(`/api/support/checkout-intents/${encodeURIComponent(id)}/resume`, undefined, {
+    silent: true,
+  });
+  if (response.status !== 200 || !response.data?.url) throw new Error('CHECKOUT_RESUME_FAILED');
+  return response.data.url as string;
+}
+
+export async function syncAlipayCheckoutIntent(id: string): Promise<CheckoutStatus> {
+  const response = await apiBasePost(`/api/support/checkout-intents/${encodeURIComponent(id)}/alipay-sync`, undefined, {
+    silent: true,
+  });
+  if (response.status !== 200 || !response.data) throw new Error('CHECKOUT_SYNC_FAILED');
+  return response.data as CheckoutStatus;
+}
+
+export async function cancelCheckoutIntent(id: string): Promise<void> {
+  const response = await apiBasePost(`/api/support/checkout-intents/${encodeURIComponent(id)}/cancel`, undefined, {
+    silent: true,
+  });
+  if (response.status !== 200 || response.data?.status !== 'cancelled') throw new Error('CHECKOUT_CANCEL_FAILED');
 }

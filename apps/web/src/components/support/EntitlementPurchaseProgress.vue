@@ -4,33 +4,89 @@
   }}</BButton>
   <BModal
     v-model:visible="visible"
-    :title="t('autumn.checkoutTitle')"
-    width="var(--ui-layout-480, 480px)"
+    :title="t(isAlipayPendingDesktop ? 'entitlementStore.layout.alipayScanAction' : 'autumn.checkoutTitle')"
+    :width="isAlipayPendingDesktop ? 'var(--ui-layout-380, 380px)' : 'var(--ui-layout-480, 480px)'"
     :show-footer="false"
   >
+    <template v-if="isAlipayPendingDesktop" #title>
+      <span class="purchase-progress__payment-title">
+        <SvgIcon :src="icon.payment.alipay" size="22" aria-hidden="true" />
+        {{ t('entitlementStore.layout.alipayScanAction') }}
+      </span>
+    </template>
     <div class="purchase-progress">
       <BLoading v-if="creating" inline loading :title="t('autumn.creating')" />
       <template v-else>
-        <p>{{ t('autumn.account', { name: user.alias || user.userName }) }}</p>
-        <strong v-if="status" role="status">{{ t(`autumn.${status.status}`) }}</strong>
-        <p v-if="status"
-          >¥{{ status.amount }} · {{ t(status.status === 'credited' ? 'autumn.actual' : 'autumn.quote') }}:
-          {{ formatAiQuotaTokens(status.benefit.aiTokens, locale) }} Token · {{ status.benefit.storageMb }} MB</p
-        >
-        <p v-if="error" role="alert">{{ t(intentId ? 'autumn.queryError' : 'autumn.createFailed') }}</p>
-        <p v-if="paymentUrl && (!status || status.status === 'pending')">{{
-          t('entitlementStore.layout.paymentInstructions')
-        }}</p>
+        <p v-if="!showAlipayQr">{{ t('autumn.account', { name: user.alias || user.userName }) }}</p>
+        <strong v-if="status && !showAlipayQr" role="status">{{ t(`autumn.${status.status}`) }}</strong>
+        <p v-if="status && !showAlipayQr">
+          ¥{{ status.amount }}
+          <span v-if="status.status !== 'cancelled'">
+            · {{ t(status.status === 'credited' ? 'autumn.actual' : 'autumn.quote') }}:
+            {{ formatAiQuotaTokens(status.benefit.aiTokens, locale) }} Token · {{ status.benefit.storageMb }} MB
+          </span>
+        </p>
+        <div v-if="showAlipayQr && status" class="purchase-progress__qr">
+          <strong class="purchase-progress__qr-amount">¥{{ status.amount.toFixed(2) }}</strong>
+          <p>{{ alipayPackageSummary }}</p>
+          <div class="purchase-progress__qr-frame">
+            <iframe
+              :src="paymentUrl"
+              :title="t('entitlementStore.layout.alipayQrTitle')"
+              sandbox="allow-same-origin allow-scripts allow-forms"
+              referrerpolicy="no-referrer"
+            />
+          </div>
+          <strong class="purchase-progress__scan-guidance">{{ t('entitlementStore.layout.alipayScanHint') }}</strong>
+          <p class="purchase-progress__scan-details" role="status">
+            <span>{{ t('entitlementStore.layout.pendingOrders') }}</span>
+            <span v-if="expiresAt">{{ t('entitlementStore.layout.paymentExpires', { time: expiresAt }) }}</span>
+            <span>{{ t('entitlementStore.confirm.account') }} {{ user.alias || user.userName }}</span>
+          </p>
+        </div>
+        <p v-if="expiresAt && !showAlipayQr">{{ t('entitlementStore.layout.paymentExpires', { time: expiresAt }) }}</p>
+        <p v-if="pendingLimit" role="alert">{{ t('entitlementStore.layout.pendingLimit', { limit: pendingLimit }) }}</p>
+        <p v-else-if="error" role="alert">{{ t(intentId ? 'autumn.queryError' : 'autumn.createFailed') }}</p>
+        <p v-if="cancelError && status?.status !== 'cancelled'" role="alert">
+          {{ t('entitlementStore.layout.cancelOrderFailed') }}
+        </p>
+        <p v-else-if="resumeError && status?.status === 'pending'" role="alert">
+          {{ t('entitlementStore.layout.resumeFailed') }}
+        </p>
+        <p v-if="showAfdianPayment">{{ t('entitlementStore.layout.paymentInstructions') }}</p>
+        <p v-if="paymentProvider === 'alipay' && !alipayDesktop && status?.status === 'pending'">
+          {{ t('entitlementStore.layout.alipayDesktopHint') }}
+        </p>
         <p v-if="status?.status === 'review'">{{ t('entitlementStore.layout.paymentReview') }}</p>
-        <p>{{ t('autumn.paymentHint') }}</p>
-        <div class="purchase-progress__actions">
+        <p v-if="status?.status === 'cancelled'">{{ t('entitlementStore.layout.orderCancelledHint') }}</p>
+        <p v-else-if="!showAlipayQr && (status?.status === 'pending' || status?.status === 'processing')">
+          {{ t('autumn.paymentHint') }}
+        </p>
+        <div class="purchase-progress__actions" :class="{ 'is-scan': showAlipayQr }">
+          <BButton v-if="pendingLimit" type="primary" @click="openRecords">
+            {{ t('entitlementStore.layout.historyAction') }}
+          </BButton>
           <BButton
-            v-if="paymentUrl && (!status || status.status === 'pending')"
+            v-if="showAfdianPayment"
             type="primary"
+            :disabled="cancelling"
             @click="openAfdianPackageCheckout(paymentUrl)"
-            >{{ t('autumn.pay') }}</BButton
+            >{{ t(fromRecords ? 'entitlementStore.layout.continuePayment' : 'autumn.pay') }}</BButton
           >
-          <BButton v-if="intentId" :loading="querying" @click="refresh">{{ t('common.refresh') }}</BButton>
+          <BButton
+            v-if="intentId"
+            class="purchase-progress__refresh"
+            :disabled="cancelling"
+            :loading="querying"
+            @click="retry"
+            >{{ t(showAlipayQr ? 'entitlementStore.layout.refreshAlipayQr' : 'common.refresh') }}</BButton
+          >
+          <BButton v-if="status?.status === 'pending'" type="text" :loading="cancelling" @click="confirmCancellation">
+            {{ t('entitlementStore.layout.cancelOrder') }}
+          </BButton>
+          <BButton v-if="fromRecords" type="text" :disabled="cancelling" @click="openRecords">
+            {{ t('entitlementStore.layout.backToRecords') }}
+          </BButton>
         </div>
       </template>
     </div>
@@ -41,22 +97,43 @@
   import { computed, ref, watch, onBeforeUnmount } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
-  import { createCheckoutIntent, queryCheckoutIntent, type CheckoutStatus } from '@/api/supportApi';
-  import { normalizeAfdianPackageCheckoutUrl, openAfdianPackageCheckout } from '@/config/support';
+  import {
+    CheckoutPendingLimitError,
+    cancelCheckoutIntent,
+    createCheckoutIntent,
+    queryCheckoutIntent,
+    resumeCheckoutIntent,
+    syncAlipayCheckoutIntent,
+    type CheckoutPaymentProvider,
+    type CheckoutStatus,
+  } from '@/api/supportApi';
+  import {
+    normalizeAfdianPackageCheckoutUrl,
+    normalizeAlipayQrCheckoutUrl,
+    openAfdianPackageCheckout,
+  } from '@/config/support';
   import { formatAiQuotaTokens } from '@/composables/useAiQuotaStatus';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  defineProps<{ hideTrigger?: boolean }>();
-  const emit = defineEmits<{ credited: [] }>();
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+  import { formatStorePackageBenefit, getStorePackageTier } from '@/utils/storePackagePresentation';
+  const props = defineProps<{ hideTrigger?: boolean; alipayDesktop?: boolean }>();
+  const emit = defineEmits<{ credited: []; cancelled: []; 'view-orders': [] }>();
   const { t, locale } = useI18n();
   const user = useUserStore();
   const visible = ref(false),
     creating = ref(false),
     querying = ref(false),
+    cancelling = ref(false),
+    cancelError = ref(false),
     error = ref(false);
   const savedKey = 'lightnote:checkout-status:v1';
   function readSaved() {
+    if (props.hideTrigger) return '';
     try {
       const value = JSON.parse(sessionStorage.getItem(savedKey) || 'null');
       return value?.owner === user.id && value?.expires > Date.now() && typeof value?.id === 'string' ? value.id : '';
@@ -66,7 +143,40 @@
   }
   const intentId = ref(readSaved()),
     paymentUrl = ref(''),
-    status = ref<CheckoutStatus | null>(null);
+    paymentProvider = ref<CheckoutPaymentProvider>('afdian'),
+    status = ref<CheckoutStatus | null>(null),
+    fromRecords = ref(false),
+    resumeError = ref(false),
+    pendingLimit = ref<number | null>(null);
+  const showAfdianPayment = computed(
+    () =>
+      paymentProvider.value === 'afdian' &&
+      Boolean(paymentUrl.value) &&
+      (!status.value || status.value.status === 'pending'),
+  );
+  const isAlipayPendingDesktop = computed(
+    () => props.alipayDesktop && paymentProvider.value === 'alipay' && status.value?.status === 'pending',
+  );
+  const showAlipayQr = computed(
+    () => visible.value && isAlipayPendingDesktop.value && !cancelling.value && Boolean(paymentUrl.value),
+  );
+  const alipayPackageSummary = computed(() => {
+    if (!status.value) return '';
+    const tier = getStorePackageTier(status.value.skuId);
+    const benefit = formatStorePackageBenefit(status.value.benefit, locale.value, t);
+    return [tier && t(`entitlementStore.tiers.${tier}`), benefit].filter(Boolean).join(' · ');
+  });
+  const expiresAt = computed(() => {
+    if (status.value?.status !== 'pending') return '';
+    const date = new Date(status.value.expiresAt);
+    if (Number.isNaN(date.getTime())) return '';
+    const now = new Date();
+    const sameDay = now.toDateString() === date.toDateString();
+    return new Intl.DateTimeFormat(
+      locale.value,
+      showAlipayQr.value && sameDay ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' },
+    ).format(date);
+  });
   let generation = 0,
     notified = '',
     attempts = 0;
@@ -75,8 +185,13 @@
     clearTimeout(timer);
     timer = undefined;
   }
+  function normalizePaymentUrl(url: string) {
+    return paymentProvider.value === 'alipay'
+      ? normalizeAlipayQrCheckoutUrl(url)
+      : normalizeAfdianPackageCheckoutUrl(url);
+  }
   async function refresh() {
-    if (!intentId.value || querying.value || document.hidden || !visible.value) return;
+    if (!intentId.value || querying.value || cancelling.value || document.hidden || !visible.value) return;
     const id = intentId.value,
       owner = user.id,
       gen = generation;
@@ -84,9 +199,38 @@
     error.value = false;
     stop();
     try {
-      const result = await queryCheckoutIntent(id);
+      let result = await queryCheckoutIntent(id);
       if (owner !== user.id || gen !== generation) return;
+      paymentProvider.value = result.paymentProvider ?? 'afdian';
+      if (paymentProvider.value === 'alipay' && result.status !== 'credited') {
+        try {
+          result = await syncAlipayCheckoutIntent(id);
+        } catch {
+          if (owner === user.id && gen === generation) error.value = true;
+        }
+      }
+      if (owner !== user.id || gen !== generation) return;
+      const wasPending = status.value?.status === 'pending';
       status.value = result;
+      if (wasPending && result.status === 'cancelled') emit('cancelled');
+      if (result.status !== 'pending') {
+        paymentUrl.value = '';
+      } else if (
+        !paymentUrl.value &&
+        !resumeError.value &&
+        visible.value &&
+        (paymentProvider.value !== 'alipay' || props.alipayDesktop)
+      ) {
+        try {
+          const destination = await resumeCheckoutIntent(id);
+          if (owner !== user.id || gen !== generation) return;
+          const url = normalizePaymentUrl(destination);
+          paymentUrl.value = url;
+          resumeError.value = !url;
+        } catch {
+          if (owner === user.id && gen === generation) resumeError.value = true;
+        }
+      }
       if (result.status === 'credited' && notified !== id) {
         notified = id;
         emit('credited');
@@ -99,47 +243,132 @@
         if (
           visible.value &&
           !document.hidden &&
-          ++attempts < 12 &&
           (!status.value || ['pending', 'processing'].includes(status.value.status))
-        )
-          timer = setTimeout(refresh, 5000);
+        ) {
+          const initialPolling = ++attempts < 12;
+          if (initialPolling || showAlipayQr.value) timer = setTimeout(refresh, initialPolling ? 5000 : 15000);
+        }
       }
     }
   }
-  async function start(skuId: string, version: string, flowId?: string) {
-    if (creating.value) return;
+  function resetOrder(id = '') {
     stop();
-    const gen = ++generation,
-      owner = user.id;
-    intentId.value = '';
+    ++generation;
+    intentId.value = id;
     paymentUrl.value = '';
+    paymentProvider.value = 'afdian';
     status.value = null;
     error.value = false;
+    resumeError.value = false;
+    cancelError.value = false;
+    pendingLimit.value = null;
+    creating.value = false;
     querying.value = false;
+    cancelling.value = false;
     attempts = 0;
+  }
+  function retry() {
+    if (querying.value || cancelling.value) return;
+    resumeError.value = false;
+    cancelError.value = false;
+    attempts = 0;
+    if (showAlipayQr.value) paymentUrl.value = '';
+    return refresh();
+  }
+  function confirmCancellation() {
+    const order = status.value;
+    if (order?.status !== 'pending' || cancelling.value) return;
+    const owner = user.id;
+    const gen = generation;
+    const isCurrent = () => owner === user.id && gen === generation && intentId.value === order.intentId;
+    void closeCurrentMobileOverlayThen(
+      () => {
+        visible.value = false;
+      },
+      () => {
+        if (!isCurrent()) return;
+        Alert.alert({
+          title: t('entitlementStore.layout.cancelOrder'),
+          content: t(
+            order.paymentProvider === 'alipay'
+              ? 'entitlementStore.layout.alipayCancelConfirm'
+              : 'entitlementStore.layout.cancelOrderConfirm',
+            { amount: order.amount },
+          ),
+          okText: t('entitlementStore.layout.confirmCancelOrder'),
+          okType: 'danger',
+          cancelText: t('entitlementStore.layout.keepOrder'),
+          onCancel: () => {
+            if (isCurrent()) visible.value = true;
+          },
+          onOk: () => {
+            if (isCurrent()) void cancelOrder(order);
+          },
+        });
+      },
+    );
+  }
+  async function cancelOrder(order: CheckoutStatus) {
+    const gen = ++generation;
+    const owner = user.id;
+    stop();
+    querying.value = false;
+    cancelling.value = true;
+    cancelError.value = false;
+    error.value = false;
+    visible.value = true;
+    try {
+      await cancelCheckoutIntent(order.intentId);
+      if (gen !== generation || owner !== user.id) return;
+      status.value = { ...order, status: 'cancelled' };
+      paymentUrl.value = '';
+      emit('cancelled');
+    } catch {
+      if (gen === generation && owner === user.id) cancelError.value = true;
+    } finally {
+      if (gen === generation && owner === user.id) {
+        cancelling.value = false;
+        if (cancelError.value) void refresh();
+      }
+    }
+  }
+  async function start(skuId: string, version: string, flowId?: string, provider: CheckoutPaymentProvider = 'afdian') {
+    if (creating.value) return;
+    resetOrder();
+    paymentProvider.value = provider;
+    fromRecords.value = false;
+    const gen = generation,
+      owner = user.id;
     visible.value = true;
     creating.value = true;
     try {
-      const result = await createCheckoutIntent(skuId, version, flowId);
+      const result =
+        provider === 'alipay'
+          ? await createCheckoutIntent(skuId, version, flowId, provider)
+          : await createCheckoutIntent(skuId, version, flowId);
       if (gen !== generation || owner !== user.id) return;
-      const fixedProductUrl = normalizeAfdianPackageCheckoutUrl(result.url);
+      const fixedProductUrl = normalizePaymentUrl(result.url);
       if (!fixedProductUrl) {
         error.value = true;
         return;
       }
       intentId.value = result.intentId;
       paymentUrl.value = fixedProductUrl;
-      try {
-        sessionStorage.setItem(
-          savedKey,
-          JSON.stringify({ owner, id: result.intentId, expires: Date.now() + 86400000 }),
-        );
-      } catch {
-        /* current-page query remains available */
+      if (!props.hideTrigger) {
+        try {
+          sessionStorage.setItem(
+            savedKey,
+            JSON.stringify({ owner, id: result.intentId, expires: Date.now() + 86400000 }),
+          );
+        } catch {
+          /* current-page query remains available */
+        }
       }
       void refresh();
-    } catch {
-      if (gen === generation) error.value = true;
+    } catch (cause) {
+      if (gen !== generation) return;
+      if (cause instanceof CheckoutPendingLimitError) pendingLimit.value = cause.limit;
+      else error.value = true;
     } finally {
       if (gen === generation) creating.value = false;
     }
@@ -160,6 +389,7 @@
   watch(visible, (value) => {
     if (value) {
       attempts = 0;
+      resumeError.value = false;
       void refresh();
     } else stop();
   });
@@ -171,14 +401,8 @@
       } catch {
         /* optional storage */
       }
-      ++generation;
-      stop();
       visible.value = false;
-      intentId.value = '';
-      paymentUrl.value = '';
-      status.value = null;
-      creating.value = false;
-      querying.value = false;
+      resetOrder();
     },
   );
   onBeforeUnmount(() => {
@@ -186,11 +410,23 @@
     stop();
     document.removeEventListener('visibilitychange', foreground);
   });
-  const hasOrder = computed(() => Boolean(intentId.value));
-  function showOrder() {
-    if (hasOrder.value) visible.value = true;
+  function showOrder(id: string) {
+    resetOrder(id);
+    fromRecords.value = true;
+    visible.value = true;
+    void refresh();
   }
-  defineExpose({ start, hasOrder, showOrder });
+  function openRecords() {
+    void closeCurrentMobileOverlayThen(
+      () => {
+        visible.value = false;
+      },
+      () => {
+        emit('view-orders');
+      },
+    );
+  }
+  defineExpose({ start, showOrder });
 </script>
 <style scoped>
   .purchase-progress {
@@ -204,9 +440,59 @@
     margin: 0;
     color: var(--desc-color);
   }
+  .purchase-progress__qr {
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-8, 8px);
+    text-align: center;
+  }
+  .purchase-progress__qr-amount {
+    font-size: var(--ui-font-32, 32px);
+    line-height: 1.15;
+  }
+  .purchase-progress__qr-frame {
+    padding: var(--ui-space-12, 12px);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .purchase-progress__qr-frame iframe {
+    display: block;
+    /* ui-density-fixed: 支付宝固定输出 200px 的二维码，二维码外的留白由容器按密度调整。 */
+    inline-size: 200px;
+    aspect-ratio: 1;
+    border: 0;
+  }
+  .purchase-progress__payment-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+  }
+  .purchase-progress__payment-title :deep(img) {
+    flex: 0 0 auto;
+    border-radius: 4px;
+  }
+  .purchase-progress__scan-guidance {
+    font-weight: 650;
+  }
+  .purchase-progress .purchase-progress__scan-details {
+    font-size: var(--ui-font-12, 12px);
+  }
+  .purchase-progress__scan-details span + span::before {
+    content: ' · ';
+  }
   .purchase-progress__actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ui-space-12, 12px);
+  }
+  .purchase-progress__actions.is-scan {
+    align-items: center;
+    padding-top: var(--ui-space-10, 10px);
+    border-top: 1px solid var(--surface-border-color);
+  }
+  .purchase-progress__actions.is-scan .purchase-progress__refresh {
+    order: 1;
+    margin-inline-start: auto;
   }
 </style>

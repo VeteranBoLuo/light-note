@@ -66,6 +66,8 @@ import { startCommunityChatCustomStickerCleanupScheduler } from './util/services
 import { ensureAfdianSupportOrderPurposeBackfill, ensureAfdianSupportSchema } from './util/afdianSupportSchema.js';
 import { ensureAfdianSupportRewardSchema } from './util/afdianSupportRewardSchema.js';
 import { ensureAfdianSupportPackageSchema } from './util/afdianSupportPackageSchema.js';
+import { ensureSupportAlipaySchema } from './util/supportAlipaySchema.js';
+import { startAlipayReconciliationScheduler } from './util/supportAlipayService.js';
 import { startAfdianReconciliationScheduler } from './util/afdianSupportService.js';
 import { startSeoPushScheduler } from './util/services/seoPushService.js';
 import { ensureAiBonusWalletSchema } from './util/aiBonusWalletSchema.js';
@@ -203,6 +205,7 @@ try {
   await ensureAfdianSupportSchema();
   await ensureAfdianSupportRewardSchema();
   await ensureAfdianSupportPackageSchema();
+  await ensureSupportAlipaySchema();
   await ensureAfdianSupportOrderPurposeBackfill();
 } catch (err) {
   console.error('爱发电支持模块 Schema 初始化失败 code=%s，终止启动', stableAgentErrorCode(err));
@@ -271,6 +274,7 @@ startAccountDeletionCleanupScheduler().catch((err) =>
 );
 startOperationalLogRetentionScheduler();
 startAfdianReconciliationScheduler();
+startAlipayReconciliationScheduler();
 // 服务器告警：每分钟评估诊断，异常持续 3 分钟才通知 Root（仅生产运行时）。
 startInfraAlertScheduler();
 

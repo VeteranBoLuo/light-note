@@ -2,6 +2,7 @@ import { getConservativeAiUnitCost } from './aiCostPolicy.js';
 import crypto from 'node:crypto';
 import { SUPPORT_PACKAGE_CATALOG, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
 import pool from '../db/index.js';
+import { ALIPAY_PC_MAX_AMOUNT, canOpenAlipayCheckout, getSupportAlipayConfig } from './supportAlipayConfig.js';
 import { afdianError } from './afdianConfig.js';
 
 export const SUPPORT_COST_POLICY_VERSION = 'support-cost-v2';
@@ -275,10 +276,12 @@ export async function getSupportCatalog({
     ? await loadActiveCampaignPackages({ userId: effectiveUserId, db, now })
     : [];
   const products = readAfdianPackageProducts(env);
+  const alipayPcEnabled = feature.grantEnabled && canOpenAlipayCheckout(getSupportAlipayConfig(env), effectiveUserId);
   const packages = SUPPORT_PACKAGE_CATALOG.map((item) => ({
     ...item,
     firstPurchaseStatus: 'not_applicable',
     checkoutAvailable: products.has(`${feature.catalogVersion}/${item.skuId}`),
+    alipayPcAvailable: alipayPcEnabled && item.firstPurchaseScope === 'none' && item.amount <= ALIPAY_PC_MAX_AMOUNT,
   }));
   for (const item of campaigns) {
     item.checkoutAvailable = products.has(`${item.catalogVersion}/${item.campaignSkuId}`);

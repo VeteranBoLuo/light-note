@@ -107,6 +107,18 @@ describe('manual campaign visibility', () => {
   });
 });
 describe('owner-bound order status', () => {
+  it('区分已取消和已过期，迟到的核单到账优先于取消状态', async () => {
+    const row = { id, intent_status: 'cancelled', expires_at: '2026-09-01', quoted_amount: 6 };
+    const db = { query: vi.fn().mockResolvedValue([[row], []]) };
+    const options = { intentId: id, userId: 'owner', db, now: new Date('2026-12-07') };
+    await expect(getCheckoutStatus(options)).resolves.toMatchObject({ status: 'cancelled' });
+    Object.assign(row, { grant_status: 'credited', granted_ai_tokens: 1000, granted_storage_mb: 0 });
+    await expect(getCheckoutStatus(options)).resolves.toMatchObject({
+      status: 'credited',
+      benefit: { aiTokens: 1000, storageMb: 0 },
+    });
+  });
+
   it('filters ownership server-side and returns the same missing result for another owner', async () => {
     const db = { query: vi.fn(async () => [[], []]) };
     await expect(getCheckoutStatus({ intentId: id, userId: 'other', db })).rejects.toMatchObject({

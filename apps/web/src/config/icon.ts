@@ -2,6 +2,7 @@ const achievementGlyph = (content: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${content}</g></svg>`;
 
 export default {
+  payment: { alipay: '/payment-brands/alipay.png', afdian: '/payment-brands/afdian.png' },
   garden: {
     view: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M3.5 12s3.1-5 8.5-5s8.5 5 8.5 5s-3.1 5-8.5 5s-8.5-5-8.5-5Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.15" stroke="currentColor" stroke-width="1.7"/></svg>',
   },

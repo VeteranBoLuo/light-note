@@ -29,6 +29,8 @@ const migrations = [
   '20260814_points_earning_c5.sql', '20260825_ai_bonus_wallet_and_afdian_rewards.sql',
   '20261105_update_logs_product_version.sql',
   '20261107_afdian_fixed_products.sql',
+  '20261207_support_checkout_resume_tokens.sql',
+  '20261207_support_alipay_checkouts.sql',
   '20261113_todo_reminder_pauses.sql',
   '20261116_points_leaderboard.sql',
   '20261116_points_leaderboard_freeze_lock.sql',
@@ -60,6 +62,7 @@ const ensureModules = [
   ['communityChatSchema.js', 'ensureCommunityChatSchema'], ['communityFeed/schema.js', 'ensureCommunityFeedSchema'],
   ['afdianSupportSchema.js', 'ensureAfdianSupportSchema'], ['afdianSupportRewardSchema.js', 'ensureAfdianSupportRewardSchema'],
   ['afdianSupportPackageSchema.js', 'ensureAfdianSupportPackageSchema'],
+  ['supportAlipaySchema.js', 'ensureSupportAlipaySchema'],
   ['todoWorkspaceSchema.js', 'ensureTodoWorkspaceSchema'],
 ];
 async function applySql(source) {

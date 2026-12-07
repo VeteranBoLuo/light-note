@@ -17,6 +17,8 @@ import {
   getCampaignPresentation,
   createCheckoutIntent,
   queryCheckoutIntent,
+  resumeCheckoutIntent,
+  cancelCheckoutIntent,
 } from './supportApi';
 
 describe('权益商店开发环境只读目录', () => {
@@ -29,15 +31,40 @@ describe('权益商店开发环境只读目录', () => {
     await expect(getCampaignPresentation('hidden')).rejects.toThrow('CAMPAIGN_HIDDEN');
     mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { intentId: 'safe-id', url: 'https://afdian.com/' } });
     await expect(createCheckoutIntent('sku', 'version', 'flow')).resolves.toMatchObject({ intentId: 'safe-id' });
-    expect(mocks.apiBasePost).toHaveBeenCalledWith('/api/support/checkout-intents', {
-      skuId: 'sku',
-      catalogVersion: 'version',
-      flowId: 'flow',
-    });
+    expect(mocks.apiBasePost).toHaveBeenCalledWith(
+      '/api/support/checkout-intents',
+      {
+        skuId: 'sku',
+        catalogVersion: 'version',
+        flowId: 'flow',
+      },
+      { silent: true },
+    );
     mocks.apiBaseGet.mockResolvedValueOnce({ status: 200, data: { status: 'pending' } });
     await queryCheckoutIntent('safe-id');
     expect(mocks.apiBaseGet).toHaveBeenLastCalledWith('/api/support/checkout-intents/safe-id', undefined, {
       silent: true,
+    });
+    mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { url: 'https://ifdian.net/order/create' } });
+    await expect(resumeCheckoutIntent('safe-id')).resolves.toContain('ifdian.net');
+    expect(mocks.apiBasePost).toHaveBeenLastCalledWith('/api/support/checkout-intents/safe-id/resume', undefined, {
+      silent: true,
+    });
+    mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { status: 'cancelled' } });
+    await cancelCheckoutIntent('safe-id');
+    expect(mocks.apiBasePost).toHaveBeenLastCalledWith('/api/support/checkout-intents/safe-id/cancel', undefined, {
+      silent: true,
+    });
+  });
+
+  it('识别待支付上限的 HTTP 冲突并保留上限值', async () => {
+    mocks.apiBasePost.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { data: { code: 'SUPPORT_CHECKOUT_PENDING_LIMIT', limit: 5 } } },
+    });
+    await expect(createCheckoutIntent('sku', 'version')).rejects.toMatchObject({
+      message: 'SUPPORT_CHECKOUT_PENDING_LIMIT',
+      limit: 5,
     });
   });
 

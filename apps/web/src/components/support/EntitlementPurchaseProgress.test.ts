@@ -2,10 +2,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
-const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn(), credited: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  query: vi.fn(),
+  resume: vi.fn(),
+  sync: vi.fn(),
+  credited: vi.fn(),
+  cancel: vi.fn(),
+  cancelled: vi.fn(),
+  alert: vi.fn(),
+}));
 let user = reactive({ id: 'owner', alias: 'Owner', userName: 'owner' });
 vi.mock('@/store', () => ({ useUserStore: () => user }));
-vi.mock('@/api/supportApi', () => ({ createCheckoutIntent: mocks.create, queryCheckoutIntent: mocks.query }));
+vi.mock('@/api/supportApi', () => ({
+  createCheckoutIntent: mocks.create,
+  queryCheckoutIntent: mocks.query,
+  resumeCheckoutIntent: mocks.resume,
+  syncAlipayCheckoutIntent: mocks.sync,
+  cancelCheckoutIntent: mocks.cancel,
+}));
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: mocks.alert } }));
 vi.mock('@/composables/useAiQuotaStatus', () => ({ formatAiQuotaTokens: (n: number) => String(n) }));
 vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
   default: {
@@ -25,12 +41,15 @@ let root: HTMLDivElement;
 const flush = async () => {
   for (let i = 0; i < 8; i++) await nextTick();
 };
-function mount() {
+function mount(alipayDesktop = false) {
   root = document.createElement('div');
   document.body.append(root);
-  app = createApp(Progress, { onCredited: mocks.credited });
+  app = createApp(Progress, { alipayDesktop, onCredited: mocks.credited, onCancelled: mocks.cancelled });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
-  return app.mount(root) as unknown as { start: (sku: string, version: string) => Promise<void> };
+  return app.mount(root) as unknown as {
+    start: (sku: string, version: string, flow?: string, provider?: 'alipay') => Promise<void>;
+    showOrder: (id: string) => void;
+  };
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -52,6 +71,37 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('safe checkout recovery', () => {
+  it('确认取消后清除付款入口，取消确认时保留原订单', async () => {
+    mocks.query.mockResolvedValue({
+      intentId: 'safe-id',
+      status: 'pending',
+      amount: 18,
+      benefit: { aiTokens: 20, storageMb: 0 },
+    });
+    mocks.cancel.mockResolvedValue(undefined);
+    const vm = mount();
+    await vm.start('sku', 'v1');
+    await flush();
+    const cancelButton = () =>
+      [...root.querySelectorAll('button')].find((button) => button.textContent === '取消订单')!;
+    cancelButton().click();
+    await flush();
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(mocks.alert.mock.lastCall?.[0].content).toContain('¥18');
+    mocks.alert.mock.lastCall?.[0].onCancel();
+    await flush();
+    expect(root.textContent).toContain('前往爱发电付款');
+    cancelButton().click();
+    await flush();
+    mocks.alert.mock.lastCall?.[0].onOk();
+    await flush();
+    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('safe-id');
+    expect(mocks.cancelled).toHaveBeenCalledOnce();
+    expect(root.textContent).toContain('订单已取消');
+    expect(root.textContent).not.toContain('预计到账');
+    expect(root.textContent).not.toContain('前往爱发电付款');
+  });
+
   it('不会继续打开旧版自选金额页面', async () => {
     mocks.create.mockResolvedValueOnce({ intentId: 'unsafe', url: 'https://afdian.com/a/test' });
     const vm = mount();
@@ -104,5 +154,50 @@ describe('safe checkout recovery', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(mocks.query).toHaveBeenCalledTimes(2);
     expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('恢复支付宝订单时在弹窗展示二维码，超过一分钟仍查询并在到账后移除二维码', async () => {
+    const pending = {
+      intentId: 'alipay-id',
+      paymentProvider: 'alipay',
+      status: 'pending',
+      amount: 6,
+      benefit: { aiTokens: 300000, storageMb: 0 },
+      expiresAt: new Date(Date.now() + 30 * 60000).toISOString(),
+    };
+    const params = new URLSearchParams({
+      method: 'alipay.trade.page.pay',
+      biz_content: JSON.stringify({ qr_pay_mode: '4' }),
+    });
+    const url = `https://openapi-sandbox.dl.alipaydev.com/gateway.do?${params}`;
+    mocks.query.mockResolvedValue(pending);
+    mocks.sync.mockResolvedValue(pending);
+    mocks.resume.mockResolvedValue(url);
+    const open = vi.spyOn(window, 'open');
+    try {
+      const vm = mount(true);
+      vm.showOrder(pending.intentId);
+      await flush();
+      expect(root.querySelector('iframe')?.src).toBe(url);
+      expect(root.querySelector('iframe')?.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+      expect(mocks.resume).toHaveBeenCalledExactlyOnceWith(pending.intentId);
+      const refreshedUrl = `${url}&timestamp=refresh`;
+      mocks.resume.mockResolvedValue(refreshedUrl);
+      const refreshButton = [...root.querySelectorAll('button')].find((button) => button.textContent === '刷新二维码')!;
+      refreshButton.click();
+      await flush();
+      expect(root.querySelector('iframe')?.src).toBe(refreshedUrl);
+      expect(mocks.resume).toHaveBeenNthCalledWith(2, pending.intentId);
+      await vi.advanceTimersByTimeAsync(75000);
+      expect(mocks.sync.mock.calls.length).toBeGreaterThan(12);
+      mocks.sync.mockResolvedValue({ ...pending, status: 'credited' });
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(root.querySelector('iframe')).toBeNull();
+      expect(root.textContent).toContain('已到账');
+      expect(mocks.credited).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
   });
 });

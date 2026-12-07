@@ -8,10 +8,12 @@
     <div class="order-records">
       <EntitlementPurchaseHistory
         :orders="orders"
+        :pending-orders="pendingOrders"
         :authenticated="authenticated"
         :ready="ready && (!authenticated || loaded)"
         :error="error || stateError"
         @retry="stateError ? emit('retry-state') : loadOrders()"
+        @view-order="emit('view-order', $event)"
       />
       <BPagination
         v-if="loaded && !error && total > pageSize"
@@ -21,7 +23,6 @@
         :show-size-selector="false"
         @page-change="page = $event"
       />
-      <slot v-if="ready && authenticated" name="current-order" />
     </div>
   </BModal>
 </template>
@@ -29,7 +30,7 @@
 <script setup lang="ts">
   import { onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { getEntitlementOrders, type AfdianSupportOrder } from '@/api/supportApi';
+  import { getEntitlementOrders, type AfdianSupportOrder, type PendingCheckoutOrder } from '@/api/supportApi';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BPagination from '@/components/base/BasicComponents/BPagination.vue';
   import { useUserStore } from '@/store';
@@ -37,10 +38,11 @@
 
   const visible = defineModel<boolean>('visible', { required: true });
   const props = defineProps<{ authenticated: boolean; ready: boolean; stateError: boolean; revision: number }>();
-  const emit = defineEmits<{ 'retry-state': [] }>();
+  const emit = defineEmits<{ 'retry-state': []; 'view-order': [id: string] }>();
   const { t } = useI18n();
   const user = useUserStore();
   const orders = ref<AfdianSupportOrder[]>([]);
+  const pendingOrders = ref<PendingCheckoutOrder[]>([]);
   const page = ref(1);
   const pageSize = ref(10);
   const total = ref(0);
@@ -53,6 +55,7 @@
     loaded.value = false;
     error.value = false;
     orders.value = [];
+    pendingOrders.value = [];
     if (!visible.value || !props.ready || !props.authenticated || props.stateError) return;
     try {
       const result = await getEntitlementOrders(page.value);
@@ -63,6 +66,7 @@
         return;
       }
       orders.value = result.items;
+      pendingOrders.value = result.pendingItems || [];
       total.value = result.total;
       pageSize.value = result.pageSize;
       loaded.value = true;

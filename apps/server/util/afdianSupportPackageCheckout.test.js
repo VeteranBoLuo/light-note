@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUPPORT_PACKAGE_CATALOG, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
+import { createHash } from 'node:crypto';
 import { createAfdianPackageCheckoutIntent } from './afdianSupportService.js';
+import { cancelAfdianCheckout, resumeAfdianCheckout } from './afdianSupportCheckoutRecords.js';
 
 const CAMPAIGN_ID = '11111111-1111-4111-8111-111111111111';
 const CAMPAIGN_SKU_ID = '22222222-2222-4222-8222-222222222222';
 const CAMPAIGN_CATALOG_VERSION = `campaign:${CAMPAIGN_ID}:v2`;
 const PLAN_ID = 'a'.repeat(32);
-const products = Object.fromEntries(SUPPORT_PACKAGE_CATALOG.map((item, index) => [
-  `${SUPPORT_PACKAGE_CATALOG_VERSION}/${item.skuId}`,
-  { planId: PLAN_ID, skuId: (index + 1).toString(16).padStart(32, '0') },
-]));
+const products = Object.fromEntries(
+  SUPPORT_PACKAGE_CATALOG.map((item, index) => [
+    `${SUPPORT_PACKAGE_CATALOG_VERSION}/${item.skuId}`,
+    { planId: PLAN_ID, skuId: (index + 1).toString(16).padStart(32, '0') },
+  ]),
+);
 products[`${CAMPAIGN_CATALOG_VERSION}/${CAMPAIGN_SKU_ID}`] = { planId: PLAN_ID, skuId: 'b'.repeat(32) };
 const env = {
   SUPPORT_PACKAGES_CATALOG_ENABLED: 'true',
@@ -28,8 +32,9 @@ function expectFixedCheckout(value, skuId, version = SUPPORT_PACKAGE_CATALOG_VER
   expect(url.searchParams.has('custom_price')).toBe(false);
 }
 
-
-function connectionFor({ campaign = false, firstPurchaseUsed = false } = {}) {
+function connectionFor({
+  campaign = false, firstPurchaseUsed = false, pending = [], matching = null, cancelRow = null, cancelUpdate = 1,
+} = {}) {
   const connection = {
     beginTransaction: vi.fn(),
     commit: vi.fn(),
@@ -37,6 +42,12 @@ function connectionFor({ campaign = false, firstPurchaseUsed = false } = {}) {
     release: vi.fn(),
     query: vi.fn(async (sql) => {
       const statement = String(sql);
+      if (statement.includes('FROM user WHERE')) return [[{ id: 'user-1' }], []];
+      if (statement.includes('i.catalog_version = ?')) return [matching ? [matching] : [], []];
+      if (statement.includes('SELECT i.id FROM support_checkout_intents')) return [pending, []];
+      if (statement.includes('SELECT i.id, i.token_hash')) return [matching ? [matching] : [], []];
+      if (statement.includes('AS unused')) return [cancelRow ? [cancelRow] : [], []];
+      if (statement.includes("SET i.intent_status = 'cancelled'")) return [{ affectedRows: cancelUpdate }, []];
       if (statement.includes('FROM support_campaign_visibility_lock')) return [[{ id: 1 }], []];
       if (statement.includes('FROM support_first_purchase_claims')) {
         return [firstPurchaseUsed ? [{ claimed: 1 }] : [], []];
@@ -73,6 +84,7 @@ function connectionFor({ campaign = false, firstPurchaseUsed = false } = {}) {
       }
       if (
         statement.includes('INSERT IGNORE INTO support_campaign_user_limits') ||
+        statement.includes('INSERT INTO support_checkout_resume_tokens') ||
         statement.includes('INSERT INTO support_checkout_intents') ||
         statement.includes('UPDATE support_campaign_user_limits')
       ) {
@@ -92,6 +104,82 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('爱发电 v5 套餐结算意图', () => {
+  it('取消活动订单仅清除自己的占位，重复请求仍成功且不再写入', async () => {
+    const row = { id: CAMPAIGN_ID, campaign_sku_id: CAMPAIGN_SKU_ID, intent_status: 'issued', unused: 1 };
+    const connection = connectionFor({ cancelRow: row });
+    const request = { userId: 'user-1', intentId: row.id, db: { getConnection: async () => connection } };
+    await expect(cancelAfdianCheckout(request)).resolves.toEqual({ status: 'cancelled' });
+    const [cancel, release] = connection.query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE'));
+    expect(cancel[0]).toContain('SET i.intent_status = \'cancelled\'');
+    expect(cancel[1]).toEqual([row.id, 'user-1']);
+    expect(release[0]).toContain('AND active_intent_id = ?');
+    expect(release[1]).toEqual([CAMPAIGN_SKU_ID, 'user-1', row.id]);
+    row.intent_status = 'cancelled';
+    connection.query.mockClear();
+    await expect(cancelAfdianCheckout(request)).resolves.toEqual({ status: 'cancelled' });
+    expect(connection.query.mock.calls.some(([sql]) => sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  it('其他账号无法取消订单，已核对的订单不能取消', async () => {
+    const otherOwner = connectionFor();
+    await expect(cancelAfdianCheckout({
+      userId: 'user-1', intentId: CAMPAIGN_ID, db: { getConnection: async () => otherOwner },
+    })).rejects.toMatchObject({ code: 'SUPPORT_INTENT_NOT_FOUND' });
+    const paid = connectionFor({ cancelRow: { id: CAMPAIGN_ID, unused: 0 }, cancelUpdate: 0 });
+    await expect(cancelAfdianCheckout({
+      userId: 'user-1', intentId: CAMPAIGN_ID, db: { getConnection: async () => paid },
+    })).rejects.toMatchObject({ code: 'SUPPORT_CHECKOUT_NO_LONGER_PENDING' });
+    expect(paid.rollback).toHaveBeenCalledOnce();
+    expect(paid.commit).not.toHaveBeenCalled();
+  });
+
+  it('复用已有同款订单并保留原随机码摘要，使用冻结的爱发电商品恢复付款', async () => {
+    const existing = {
+      id: '33333333-3333-4333-8333-333333333333',
+      token_hash: 'f'.repeat(64),
+      afdian_plan_id: 'e'.repeat(32),
+      afdian_sku_id: 'd'.repeat(32),
+    };
+    const connection = connectionFor({ matching: existing, pending: Array(5).fill({ id: existing.id }) });
+    const db = { getConnection: async () => connection };
+    const checkout = await createAfdianPackageCheckoutIntent({
+      userId: 'user-1',
+      skuId: 'ai-6',
+      catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+      db,
+      env,
+    });
+    expect(checkout).toMatchObject({ intentId: existing.id, reused: true });
+    await expect(resumeAfdianCheckout({ userId: 'user-1', intentId: existing.id, db, env })).resolves.toEqual({
+      url: checkout.url,
+    });
+    const params = new URL(checkout.url).searchParams;
+    expect(params.get('plan_id')).toBe(existing.afdian_plan_id);
+    expect(JSON.parse(params.get('sku'))).toEqual([{ sku_id: existing.afdian_sku_id, count: 1 }]);
+    const digest = createHash('sha256').update(params.get('custom_order_id')).digest('hex');
+    const writes = connection.query.mock.calls.filter(([sql]) => /^INSERT|^UPDATE/.test(sql));
+    expect(writes).toHaveLength(2);
+    for (const [sql, values] of writes) {
+      expect(sql).toContain('INSERT INTO support_checkout_resume_tokens');
+      expect(values).toEqual([digest, existing.id]);
+    }
+  });
+
+  it('已有五笔有效待支付订单时拒绝创建不同套餐', async () => {
+    const connection = connectionFor({ pending: Array.from({ length: 5 }, (_, index) => ({ id: String(index) })) });
+    await expect(
+      createAfdianPackageCheckoutIntent({
+        userId: 'user-1',
+        skuId: 'ai-6',
+        catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+        db: { getConnection: async () => connection },
+        env,
+      }),
+    ).rejects.toMatchObject({ code: 'SUPPORT_CHECKOUT_PENDING_LIMIT', status: 409, limit: 5 });
+    expect(connection.commit).not.toHaveBeenCalled();
+    expect(connection.rollback).toHaveBeenCalledOnce();
+  });
+
   it('常驻套餐生成精确金额和一次性随机码，只在数据库保存摘要与不可变权益快照', async () => {
     const connection = connectionFor();
     const result = await createAfdianPackageCheckoutIntent({
@@ -233,14 +321,18 @@ describe('爱发电 v5 套餐结算意图', () => {
 
   it('没有固定商品绑定时不生成下单意图', async () => {
     const connection = connectionFor();
-    await expect(createAfdianPackageCheckoutIntent({
-      userId: 'user-1',
-      skuId: 'storage-50',
-      catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
-      db: { getConnection: async () => connection },
-      env: { ...env, SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}' },
-    })).rejects.toMatchObject({ code: 'SUPPORT_PACKAGE_PRODUCT_UNAVAILABLE' });
-    expect(connection.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO support_checkout_intents'))).toBe(false);
+    await expect(
+      createAfdianPackageCheckoutIntent({
+        userId: 'user-1',
+        skuId: 'storage-50',
+        catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+        db: { getConnection: async () => connection },
+        env: { ...env, SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}' },
+      }),
+    ).rejects.toMatchObject({ code: 'SUPPORT_PACKAGE_PRODUCT_UNAVAILABLE' });
+    expect(connection.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO support_checkout_intents'))).toBe(
+      false,
+    );
     expect(connection.rollback).toHaveBeenCalledOnce();
   });
 

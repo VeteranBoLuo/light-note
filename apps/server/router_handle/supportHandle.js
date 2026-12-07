@@ -20,7 +20,19 @@ import {
   reconcileAfdianOrder,
   syncAfdianOrderHistory,
 } from '../util/afdianSupportService.js';
+import {
+  cancelAfdianCheckout,
+  resumeAfdianCheckout,
+} from '../util/afdianSupportCheckoutRecords.js';
 import { getSupportCatalog } from '../util/afdianSupportPackageCatalog.js';
+import {
+  closeSupportAlipayTrade,
+  createSupportAlipayCheckout,
+  receiveSupportAlipayNotification,
+  reconcileAlipayAdminOrder,
+  resumeSupportAlipayCheckout,
+  syncSupportAlipayCheckout,
+} from '../util/supportAlipayService.js';
 import {
   createSupportCampaignDraft,
   listSupportCampaignGrants,
@@ -31,7 +43,7 @@ import {
 } from '../util/afdianSupportCampaignService.js';
 import {
   getAfdianAdminOverview,
-  getAfdianUserOrders,
+  getStoreOrderHistory,
   queryAfdianAdminOrders,
 } from '../util/afdianSupportReadService.js';
 import { approveAfdianSupportReward } from '../util/afdianSupportRewardService.js';
@@ -44,7 +56,7 @@ function sendError(req, res, error) {
     .status(status)
     .send(
       resultData(
-        { code },
+        { code, ...(code === 'SUPPORT_CHECKOUT_PENDING_LIMIT' ? { limit: error.limit } : {}) },
         status,
         status >= 500
           ? L(req, '爱发电服务暂时不可用，请稍后再试', 'AFDIAN is temporarily unavailable. Please try again.')
@@ -103,8 +115,8 @@ export async function storeOrders(req, res) {
   if (!ensurePrivateSupportAccess(req, res)) return;
   if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
   try {
-    const data = await getAfdianUserOrders({ userId: req.user.id, page: req.query.page });
-    return res.send(resultData(data));
+    const data = await getStoreOrderHistory({ userId: req.user.id, page: req.query.page });
+    return res.set('Cache-Control', 'no-store').send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);
   }
@@ -119,7 +131,7 @@ export async function catalog(req, res) {
       userId: authenticated ? req.user.id : '',
       authenticated,
     });
-    return res.send(resultData(data));
+    return res.set('Cache-Control', 'private, no-store').send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);
   }
@@ -144,17 +156,19 @@ export async function checkout(req, res) {
       );
   }
   try {
-    const { url, intentId } = await createAfdianPackageCheckoutIntent({
+    const { url, intentId, reused } = await createAfdianPackageCheckoutIntent({
       userId: req.user.id,
       skuId: req.query.skuId,
       catalogVersion: req.query.catalogVersion,
     });
-    await recordEntitlementEvent(
-      req,
-      { event: 'checkout_created', flowId: req.query.flowId, skuId: req.query.skuId },
-      { server: true, intentId },
-    );
-    return res.redirect(302, url);
+    if (!reused) {
+      await recordEntitlementEvent(
+        req,
+        { event: 'checkout_created', flowId: req.query.flowId, skuId: req.query.skuId },
+        { server: true, intentId },
+      ).catch(() => {});
+    }
+    return res.set('Cache-Control', 'no-store').redirect(302, url);
   } catch (error) {
     return sendError(req, res, error);
   }
@@ -318,12 +332,13 @@ export async function adminSync(req, res) {
 export async function adminReconcile(req, res) {
   if (!(await ensureRoot(req, res))) return;
   const providerOrderNo = String(req.params.providerOrderNo || '');
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(providerOrderNo)) {
+  const alipay = /^alipay:\d{16,64}$/.test(providerOrderNo);
+  if (!alipay && !/^[A-Za-z0-9_-]{8,128}$/.test(providerOrderNo)) {
     return res.status(400).send(resultData({ code: 'AFDIAN_ORDER_INVALID' }, 400, '订单号不合法'));
   }
   try {
     await auditAdminSupportAction(req, 'support_order_reconcile', providerOrderNo, 'intent');
-    const data = await reconcileAfdianOrder(providerOrderNo);
+    const data = alipay ? await reconcileAlipayAdminOrder(providerOrderNo) : await reconcileAfdianOrder(providerOrderNo);
     await auditAdminSupportAction(req, 'support_order_reconcile', providerOrderNo, 'succeeded');
     return res.send(resultData(data));
   } catch (error) {
@@ -418,17 +433,36 @@ export async function adminCampaignVisibility(req, res) {
 export async function checkoutCreate(req, res) {
   if (!ensurePrivateSupportAccess(req, res)) return;
   try {
-    const data = await createAfdianPackageCheckoutIntent({
+    const provider = req.body?.paymentProvider ?? 'afdian';
+    if (!['afdian', 'alipay'].includes(provider)) return res.status(400).send(resultData(null, 400, '请选择有效的支付方式'));
+    if (provider === 'alipay' && !req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
+    const createCheckout = provider === 'alipay' ? createSupportAlipayCheckout : createAfdianPackageCheckoutIntent;
+    const data = await createCheckout({
       userId: req.user.id,
       skuId: req.body?.skuId,
       catalogVersion: req.body?.catalogVersion,
     });
-    await recordEntitlementEvent(
-      req,
-      { event: 'checkout_created', flowId: req.body?.flowId, skuId: req.body?.skuId },
-      { server: true, intentId: data.intentId },
-    ).catch(() => {});
-    return res.send(resultData(data));
+    const { reused, ...checkout } = data;
+    if (!reused) {
+      await recordEntitlementEvent(
+        req,
+        { event: 'checkout_created', flowId: req.body?.flowId, skuId: req.body?.skuId },
+        { server: true, intentId: checkout.intentId },
+      ).catch(() => {});
+    }
+    return res.set('Cache-Control', 'no-store').send(resultData(checkout));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+export async function checkoutResume(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
+  try {
+    const order = { intentId: req.params.intentId, userId: req.user.id };
+    const { paymentProvider } = await getCheckoutStatus(order);
+    const data = await (paymentProvider === 'alipay' ? resumeSupportAlipayCheckout(order) : resumeAfdianCheckout(order));
+    return res.set('Cache-Control', 'no-store').send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);
   }
@@ -439,5 +473,38 @@ export async function checkoutStatus(req, res) {
     return res.send(resultData(await getCheckoutStatus({ intentId: req.params.intentId, userId: req.user.id })));
   } catch (error) {
     return sendError(req, res, error);
+  }
+}
+export async function checkoutCancel(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
+  try {
+    const order = { intentId: req.params.intentId, userId: req.user.id };
+    const { paymentProvider } = await getCheckoutStatus(order);
+    if (paymentProvider === 'alipay') await closeSupportAlipayTrade(order);
+    const data = await cancelAfdianCheckout(order);
+    return res.set('Cache-Control', 'no-store').send(resultData(data));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+export async function checkoutAlipaySync(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
+  try {
+    const order = { intentId: req.params.intentId, userId: req.user.id };
+    await syncSupportAlipayCheckout(order);
+    return res.set('Cache-Control', 'no-store').send(resultData(await getCheckoutStatus(order)));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+export async function alipayNotify(req, res) {
+  try {
+    await receiveSupportAlipayNotification({ body: req.body });
+    return res.type('text/plain').send('success');
+  } catch (error) {
+    console.warn('[alipay] 通知处理失败 code=%s', stableAgentErrorCode(error));
+    return res.type('text/plain').send('failure');
   }
 }

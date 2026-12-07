@@ -1,5 +1,6 @@
 import { AFDIAN_ORDER_PURPOSE } from '@lightnote/shared';
 import pool from '../db/index.js';
+import { getPendingAfdianCheckouts } from './afdianSupportCheckoutRecords.js';
 
 const MAX_ADMIN_PAGE_SIZE = 100;
 
@@ -13,21 +14,32 @@ function pagination(page, pageSize, maxPageSize = MAX_ADMIN_PAGE_SIZE) {
   return { page: normalizedPage, pageSize: normalizedPageSize, offset: (normalizedPage - 1) * normalizedPageSize };
 }
 
-/** 当前账号已核验的资源商店订单；历史赞助等其他用途不对用户展示。 */
-export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db = pool }) {
+// Recent purchases only include verified payments. The paginated history also keeps closed checkout intents.
+export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db = pool, historyAt }) {
   const paging = pagination(page, pageSize, 50);
+  let records = `SELECT o.id, o.id AS order_id, o.checkout_intent_id AS intent_id, NULL AS closed_status,
+                        COALESCE(o.ranking_observed_at, o.verified_at, o.create_time) AS recorded_at
+                   FROM support_orders o
+                  WHERE o.light_note_user_id = ? AND o.verification_state = 'api_verified'
+                    AND (o.provider_status = 2 ${historyAt ? "OR (o.ownership_source = 'alipay_checkout' AND o.provider_status = 0)" : ''})
+                    AND o.order_purpose = 'entitlement_purchase'`;
+  const params = [userId];
+  if (historyAt) {
+    records += ` UNION ALL
+      SELECT i.id, NULL, i.id, IF(i.intent_status = 'cancelled', 'cancelled', 'expired'),
+             CASE WHEN i.intent_status = 'cancelled' THEN i.update_time
+                  WHEN i.intent_status = 'expired' THEN LEAST(i.expires_at, i.update_time) ELSE i.expires_at END
+        FROM support_checkout_intents i
+       WHERE i.user_id = ? AND i.intent_type IN ('permanent', 'campaign')
+         AND i.first_used_at IS NULL AND i.consumed_order_id IS NULL
+         AND (i.intent_status IN ('cancelled','expired') OR (i.intent_status = 'issued' AND i.expires_at <= ?))`;
+    params.push(userId, historyAt);
+  }
   const [[countRows], [rows]] = await Promise.all([
+    db.query(`SELECT COUNT(*) AS total FROM (${records}) records`, params),
     db.query(
-      `SELECT COUNT(*) AS total
-         FROM support_orders o
-        WHERE o.light_note_user_id = ?
-          AND o.verification_state = 'api_verified'
-          AND o.provider_status = 2
-          AND o.order_purpose = 'entitlement_purchase'`,
-      [userId],
-    ),
-    db.query(
-      `SELECT o.id, o.total_amount, o.month, o.product_type, o.ownership_source, o.order_purpose,
+      `SELECT r.id, r.closed_status, r.recorded_at, COALESCE(o.total_amount, i.quoted_amount) AS total_amount,
+              o.month, o.product_type, o.ownership_source, o.order_purpose,
               o.verified_at, o.ranking_observed_at, i.option_key, i.intent_type, i.sku_id,
               COALESCE(e.grant_status, g.grant_status) AS grant_status,
               COALESCE(e.reason_code, g.reason_code) AS reason_code,
@@ -36,17 +48,13 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
               COALESCE(e.calculated_storage_mb, 0) AS calculated_storage_mb,
               COALESCE(e.granted_storage_mb, 0) AS granted_storage_mb,
               COALESCE(e.first_purchase_applied, 0) AS first_purchase_applied
-         FROM support_orders o
-         LEFT JOIN support_checkout_intents i ON i.id = o.checkout_intent_id
+         FROM (SELECT * FROM (${records}) all_records ORDER BY recorded_at DESC, id DESC LIMIT ? OFFSET ?) r
+         LEFT JOIN support_orders o ON o.id = r.order_id
+         LEFT JOIN support_checkout_intents i ON i.id = r.intent_id
          LEFT JOIN support_reward_grants g ON g.support_order_id = o.id
          LEFT JOIN support_entitlement_grants e ON e.support_order_id = o.id
-        WHERE o.light_note_user_id = ?
-          AND o.verification_state = 'api_verified'
-          AND o.provider_status = 2
-          AND o.order_purpose = 'entitlement_purchase'
-        ORDER BY COALESCE(o.ranking_observed_at, o.verified_at, o.create_time) DESC, o.id DESC
-        LIMIT ? OFFSET ?`,
-      [userId, paging.pageSize, paging.offset],
+        ORDER BY r.recorded_at DESC, r.id DESC`,
+      [...params, paging.pageSize, paging.offset],
     ),
   ]);
   return {
@@ -58,8 +66,11 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
       optionKey: row.option_key || null,
       intentType: row.intent_type || 'legacy',
       skuId: row.sku_id || null,
-      ownershipSource: row.ownership_source,
-      orderPurpose: row.order_purpose || AFDIAN_ORDER_PURPOSE.UNKNOWN,
+      closedStatus: row.closed_status || null,
+      recordedAt: row.recorded_at || null,
+      ownershipSource: row.ownership_source || 'checkout',
+      paymentProvider: row.option_key === 'alipay' || row.ownership_source === 'alipay_checkout' ? 'alipay' : 'afdian',
+      orderPurpose: row.order_purpose || (row.closed_status ? AFDIAN_ORDER_PURPOSE.ENTITLEMENT_PURCHASE : AFDIAN_ORDER_PURPOSE.UNKNOWN),
       confirmedAt: row.ranking_observed_at || row.verified_at || null,
       rewardStatus: row.grant_status || null,
       rewardReasonCode: row.reason_code || null,
@@ -73,6 +84,24 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
     page: paging.page,
     pageSize: paging.pageSize,
   };
+}
+
+export async function getStoreOrderHistory({ userId, page, db = pool }) {
+  const connection = await db.getConnection();
+  try {
+    await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    await connection.beginTransaction();
+    const [[{ asOf }]] = await connection.query('SELECT NOW() AS asOf');
+    const history = await getAfdianUserOrders({ userId, page, db: connection, historyAt: asOf });
+    const pendingItems = await getPendingAfdianCheckouts({ userId, db: connection, asOf });
+    await connection.commit();
+    return { ...history, pendingItems };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function getAfdianAdminOverview({ db = pool } = {}) {

@@ -442,10 +442,11 @@ describe('爱发电 v2 通用权益原子发放', () => {
     );
   });
 
-  it('活动套餐使用最终快照和独立限购，不读取或消耗常驻首充资格', async () => {
+  it('已取消活动订单的有效付款仍核对原快照，清除占位时保留其他待支付订单', async () => {
     const connection = connectionFor();
     const order = packageOrder({
       intent_type: 'campaign',
+      intent_status: 'cancelled',
       sku_id: 'anniversary-combo',
       catalog_version: 'campaign:11111111-1111-4111-8111-111111111111:v2',
       quoted_amount: '30.00',
@@ -472,6 +473,9 @@ describe('爱发电 v2 通用权益原子发放', () => {
         ([sql]) => String(sql).includes('completed_count = completed_count + 1'),
       ),
     ).toBe(true);
+    const reservationRelease = connection.query.mock.calls.find(([sql]) => sql.includes('SET active_intent_id = NULL'));
+    expect(reservationRelease[0]).toContain('AND active_intent_id = ?');
+    expect(reservationRelease[1]).toEqual([order.campaign_sku_id, order.light_note_user_id, order.checkout_intent_id]);
     expect(entitlementMocks.creditAi).toHaveBeenCalledWith(
       connection,
       expect.objectContaining({ sourceType: 'support_campaign', amountTokens: 2_500_000 }),

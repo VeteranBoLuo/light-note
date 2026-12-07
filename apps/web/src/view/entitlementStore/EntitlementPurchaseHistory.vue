@@ -7,39 +7,72 @@
     <div v-else-if="!ready" class="purchase-history__state">
       <BLoading inline loading :title="t('entitlementStore.layout.historyLoading')" />
     </div>
-    <div v-else-if="!authenticated || !orders.length" class="purchase-history__state">
+    <div v-else-if="!authenticated || (!orders.length && !pendingOrders.length)" class="purchase-history__state">
       <SvgIcon :src="icon.noteDetail.history" size="23" aria-hidden="true" />
       <strong>{{ t(authenticated ? 'entitlementStore.historyEmpty' : 'entitlementStore.layout.historyGuest') }}</strong>
-      <span v-if="authenticated">{{ t('entitlementStore.layout.historyEmptyHint') }}</span>
     </div>
-    <ul v-else class="purchase-history__orders">
-      <li v-for="order in orders" :key="order.id" class="purchase-order">
-        <SvgIcon class="purchase-order__icon" :src="orderIcon(order)" size="18" aria-hidden="true" />
-        <div class="purchase-order__main">
-          <strong>{{ orderTitle(order) }}</strong>
-          <div class="purchase-order__detail">
-            <time>{{ formatDate(order.confirmedAt) }}</time>
-            <span v-if="formatBenefit(order)"> · {{ formatBenefit(order) }}</span>
+    <template v-else>
+      <section v-if="pendingOrders.length" class="purchase-history__section">
+        <h3>{{ t('entitlementStore.layout.pendingOrders') }}</h3>
+        <ul class="purchase-history__orders">
+          <li v-for="order in pendingOrders" :key="order.intentId" class="purchase-order">
+            <SvgIcon class="purchase-order__icon" :src="icon.noteDetail.history" size="18" aria-hidden="true" />
+            <div class="purchase-order__main">
+              <strong>{{ order.title || orderTitle(order) }}</strong>
+              <div class="purchase-order__detail">
+                <time :datetime="order.createdAt">{{ formatDate(order.createdAt) }}</time>
+                <span v-if="order.paymentProvider === 'alipay'"> · {{ t('entitlementStore.confirm.alipay') }}</span>
+                <span v-if="formatResources(order.benefit.aiTokens, order.benefit.storageMb)">
+                  · {{ formatResources(order.benefit.aiTokens, order.benefit.storageMb) }}
+                </span>
+              </div>
+            </div>
+            <div class="purchase-order__end">
+              <strong>¥{{ order.amount }}</strong>
+              <BButton size="small" @click="emit('view-order', order.intentId)">
+                {{ t('entitlementStore.layout.viewStatus') }}
+              </BButton>
+            </div>
+          </li>
+        </ul>
+      </section>
+      <h3 v-if="pendingOrders.length && orders.length">{{ t('entitlementStore.layout.previousOrders') }}</h3>
+      <ul v-if="orders.length" class="purchase-history__orders">
+        <li v-for="order in orders" :key="order.id" class="purchase-order">
+          <SvgIcon class="purchase-order__icon" :src="orderIcon(order)" size="18" aria-hidden="true" />
+          <div class="purchase-order__main">
+            <strong>{{ orderTitle(order) }}</strong>
+            <div class="purchase-order__detail">
+              <time>{{ formatDate(order.recordedAt || order.confirmedAt) }}</time>
+              <span v-if="order.paymentProvider === 'alipay'"> · {{ t('entitlementStore.confirm.alipay') }}</span>
+              <span v-if="!order.closedStatus && formatBenefit(order)"> · {{ formatBenefit(order) }}</span>
+            </div>
           </div>
-        </div>
-        <div class="purchase-order__end">
-          <strong>¥{{ order.amount }}</strong>
-          <BChip
-            :tone="
-              order.rewardStatus === 'credited' ? 'success' : order.rewardStatus === 'ineligible' ? 'danger' : 'pending'
-            "
-            >{{ orderStatus(order) }}</BChip
-          >
-        </div>
-      </li>
-    </ul>
+          <div class="purchase-order__end">
+            <strong>¥{{ order.amount }}</strong>
+            <BChip v-if="order.closedStatus" tone="neutral">{{ t('autumn.' + order.closedStatus) }}</BChip>
+            <BChip
+              v-else
+              :tone="
+                order.rewardStatus === 'credited'
+                  ? 'success'
+                  : order.rewardStatus === 'ineligible'
+                    ? 'danger'
+                    : 'pending'
+              "
+              >{{ orderStatus(order) }}</BChip
+            >
+          </div>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { SUPPORT_PACKAGE_CATALOG } from '@lightnote/shared';
-  import type { AfdianSupportOrder } from '@/api/supportApi';
+  import type { AfdianSupportOrder, PendingCheckoutOrder } from '@/api/supportApi';
   import { formatAiQuotaTokens } from '@/composables/useAiQuotaStatus';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
@@ -47,19 +80,28 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
-  defineProps<{
-    orders: AfdianSupportOrder[];
-    authenticated: boolean;
-    ready: boolean;
-    error: boolean;
-  }>();
-  const emit = defineEmits<{ retry: [] }>();
+  withDefaults(
+    defineProps<{
+      orders: AfdianSupportOrder[];
+      pendingOrders?: PendingCheckoutOrder[];
+      authenticated: boolean;
+      ready: boolean;
+      error: boolean;
+    }>(),
+    { pendingOrders: () => [] },
+  );
+  const emit = defineEmits<{ retry: []; 'view-order': [id: string] }>();
   const { t, locale } = useI18n();
 
   function formatBenefit(order: AfdianSupportOrder) {
     const credited = order.rewardStatus === 'credited';
-    const aiTokens = credited ? order.grantedTokens : order.rewardTokens;
-    const storageMb = credited ? order.grantedStorageMb : order.rewardStorageMb;
+    return formatResources(
+      credited ? order.grantedTokens : order.rewardTokens,
+      credited ? order.grantedStorageMb : order.rewardStorageMb,
+    );
+  }
+
+  function formatResources(aiTokens: number, storageMb: number) {
     const parts: string[] = [];
     if (aiTokens > 0)
       parts.push(t('entitlementStore.aiAmount', { amount: formatAiQuotaTokens(aiTokens, locale.value) }));
@@ -70,7 +112,7 @@
     return parts.join(' + ');
   }
 
-  function orderTitle(order: AfdianSupportOrder) {
+  function orderTitle(order: Pick<AfdianSupportOrder, 'intentType' | 'skuId'>) {
     const item = order.intentType === 'permanent' && SUPPORT_PACKAGE_CATALOG.find((sku) => sku.skuId === order.skuId);
     if (!item) return t('entitlementStore.layout.resourcePurchase');
     const index = SUPPORT_PACKAGE_CATALOG.filter((sku) => sku.category === item.category).indexOf(item);
@@ -89,6 +131,7 @@
   }
 
   function orderIcon(order: AfdianSupportOrder) {
+    if (order.closedStatus) return icon.noteDetail.history;
     if (order.rewardStorageMb && order.rewardTokens) return icon.growth.reward;
     if (order.rewardStorageMb) return icon.growth.storage;
     return icon.growth.ai;
@@ -103,6 +146,14 @@
 </script>
 
 <style scoped lang="less">
+  .purchase-history h3 {
+    margin: 0 0 var(--ui-space-5, 5px);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 600;
+  }
+  .purchase-history__section + h3 {
+    margin-top: var(--ui-space-16, 16px);
+  }
   .purchase-history__state {
     display: flex;
     flex-direction: column;
@@ -152,6 +203,7 @@
   .purchase-order__detail {
     color: var(--desc-color);
     font-size: var(--ui-font-11, 11px);
+    overflow-wrap: anywhere;
   }
   .purchase-order__end {
     justify-items: end;
