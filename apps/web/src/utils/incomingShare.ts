@@ -43,6 +43,8 @@ export interface IncomingShareManifest extends ShareSkipReport {
 
 /** 交给「快速添加」预填的草稿；只在内存里传递，不写入 localStorage。 */
 export interface QuickCaptureShareDraft extends ShareSkipReport {
+  /** 只有支持独立暂存各批文件的原生端才能向未保存的抽屉追加。 */
+  queued?: boolean;
   /** 原生暂存编号；保存成功或用户关闭后据此清理暂存。 */
   id: string;
   text: string;

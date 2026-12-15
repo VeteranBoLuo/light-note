@@ -1,33 +1,32 @@
 <template>
   <section class="ln-extension-view ln-extension-form-view ln-extension-bookmark-view">
-    <div class="ln-extension-view-heading">
-      <span class="is-bookmark"><SvgIcon :src="icon.resource.bookmark" size="22" aria-hidden="true" /></span>
-      <div>
-        <h1>{{ t('browserExtension.bookmark.heading') }}</h1>
-        <p>{{ t('browserExtension.bookmark.description') }}</p>
+    <section v-if="otherPage" class="ln-card switch-page" role="status">
+      <strong>{{ t('browserExtension.panel.changedPage') }}</strong>
+      <p>{{ t('browserExtension.panel.keepBoth') }}</p>
+      <small>{{ draft.name || draft.url }} → {{ otherPage.title || otherPage.url }}</small>
+      <div class="ln-row">
+        <BButton @click="otherPage = null">{{ t('browserExtension.panel.keep') }}</BButton>
+        <BButton type="primary" @click="switchPage">{{ t('browserExtension.panel.useCurrent') }}</BButton>
       </div>
-    </div>
-
+    </section>
     <div class="ln-extension-bookmark-mode" role="group" :aria-label="t('browserExtension.bookmark.modeLabel')">
       <BButton
         block
         :class="{ 'is-active': draft.mode === 'inbox' }"
         :aria-pressed="draft.mode === 'inbox'"
-        :disabled="saving || aiLoading || capturing || refillingPage"
+        :disabled="busy"
         @click="selectMode('inbox')"
       >
         <strong>{{ t('browserExtension.bookmark.modeInbox') }}</strong>
-        <small>{{ t('browserExtension.bookmark.modeInboxShort') }}</small>
       </BButton>
       <BButton
         block
         :class="{ 'is-active': draft.mode === 'formal' }"
         :aria-pressed="draft.mode === 'formal'"
-        :disabled="saving || aiLoading || capturing || refillingPage"
+        :disabled="busy"
         @click="selectMode('formal')"
       >
         <strong>{{ t('browserExtension.bookmark.modeFormal') }}</strong>
-        <small>{{ t('browserExtension.bookmark.modeFormalShort') }}</small>
       </BButton>
     </div>
     <div v-if="capturing" class="ln-extension-inline-state">
@@ -35,26 +34,24 @@
     </div>
     <p v-else-if="captureWarning" class="ln-extension-notice is-warning" role="status">{{ captureWarning }}</p>
 
-    <BButton
-      block
-      class="ln-extension-current-page-fill"
-      :loading="refillingPage"
-      :disabled="capturing || refillingPage || saving || aiLoading"
-      :title="t('browserExtension.bookmark.fillCurrentPageHint')"
-      :aria-label="t('browserExtension.bookmark.fillCurrentPageHint')"
-      @click="fillCurrentPage"
-    >
-      <span class="ln-extension-current-page-fill__copy">
-        <strong>{{ t('browserExtension.bookmark.fillCurrentPageTitle') }}</strong>
-        <small>{{ t('browserExtension.bookmark.fillCurrentPageDescription') }}</small>
-      </span>
-      <span class="ln-extension-current-page-fill__action">{{ t('browserExtension.bookmark.fillCurrentPage') }}</span>
-    </BButton>
-
     <div class="ln-extension-field">
-      <label for="extension-bookmark-url">{{ t('browserExtension.bookmark.url') }}</label>
+      <div class="ln-row">
+        <label for="extension-bookmark-url">{{ t('browserExtension.bookmark.url') }}</label>
+        <BButton
+          type="text"
+          size="inline"
+          :disabled="busy"
+          :loading="refillingPage"
+          :title="t('browserExtension.bookmark.fillCurrentPageHint')"
+          @click="fillCurrentPage"
+        >
+          {{ t('browserExtension.panel.fill') }}
+        </BButton>
+      </div>
       <BInput
         id="extension-bookmark-url"
+        ref="urlInput"
+        :disabled="busy"
         v-model:value="draft.url"
         :placeholder="t('browserExtension.bookmark.urlPlaceholder')"
       />
@@ -63,14 +60,30 @@
       <label for="extension-bookmark-name">{{ t('browserExtension.bookmark.name') }}</label>
       <BInput
         id="extension-bookmark-name"
+        :disabled="busy"
         v-model:value="draft.name"
         :placeholder="t('browserExtension.bookmark.namePlaceholder')"
       />
     </div>
     <div class="ln-extension-field">
-      <label for="extension-bookmark-description">{{ t('browserExtension.bookmark.descriptionLabel') }}</label>
+      <div class="ln-row">
+        <label for="extension-bookmark-description">{{ t('browserExtension.bookmark.descriptionLabel') }}</label>
+        <BButton
+          v-if="draft.mode === 'formal'"
+          type="text"
+          size="inline"
+          :loading="aiLoading"
+          :disabled="busy"
+          :title="t('browserExtension.bookmark.aiDescription')"
+          @click="generateWithAi()"
+        >
+          <SvgIcon :src="icon.common.magicWand" size="15" />
+          {{ t(aiGenerated ? 'browserExtension.bookmark.aiRegenerate' : 'browserExtension.bookmark.aiGenerate') }}
+        </BButton>
+      </div>
       <BInput
         id="extension-bookmark-description"
+        :disabled="busy"
         v-model:value="draft.description"
         type="textarea"
         :rows="3"
@@ -78,27 +91,10 @@
       />
     </div>
 
-    <section
-      v-if="draft.mode === 'formal'"
-      class="ln-extension-ai-assist"
-      aria-labelledby="extension-bookmark-ai-title"
-    >
-      <span class="ln-extension-ai-assist__icon" aria-hidden="true">
-        <SvgIcon :src="icon.common.magicWand" size="19" />
-      </span>
-      <div>
-        <strong id="extension-bookmark-ai-title">{{ t('browserExtension.bookmark.aiTitle') }}</strong>
-        <small>{{ t('browserExtension.bookmark.aiDescription') }}</small>
-      </div>
-      <BButton block :loading="aiLoading" :disabled="saving || capturing || refillingPage" @click="generateWithAi">
-        {{ t(aiGenerated ? 'browserExtension.bookmark.aiRegenerate' : 'browserExtension.bookmark.aiGenerate') }}
-      </BButton>
-    </section>
-
     <div v-if="draft.mode === 'formal'" class="ln-extension-field">
-      <div class="ln-extension-field__label-row">
+      <div class="ln-row">
         <label id="extension-bookmark-tags">{{ t('browserExtension.bookmark.tags') }}</label>
-        <small>{{ t('browserExtension.bookmark.tagLimit') }}</small>
+        <small>{{ draft.selectedTagIds.length + draft.selectedNewTags.length }} / 4</small>
       </div>
       <BSelect
         :value="draft.selectedTagIds"
@@ -113,13 +109,14 @@
         :placeholder="
           authenticated ? t('browserExtension.bookmark.tagsPlaceholder') : t('browserExtension.bookmark.tagsAfterLogin')
         "
-        :disabled="!authenticated"
+        :disabled="!authenticated || busy"
       />
       <div v-if="suggestedNewTags.length" class="ln-extension-suggested-tags">
         <span>{{ t('browserExtension.bookmark.newTags') }}</span>
         <BCheckbox
           v-for="tag in suggestedNewTags"
           :key="tag"
+          :disabled="busy"
           :checked="draft.selectedNewTags.includes(tag)"
           @change="toggleNewTag(tag, $event)"
         >
@@ -130,25 +127,39 @@
 
     <p v-if="errorMessage" class="ln-extension-inline-error" role="alert">{{ errorMessage }}</p>
 
-    <BButton
-      type="primary"
-      block
-      :loading="savingMode === draft.mode"
-      :disabled="aiLoading || saving || capturing || refillingPage"
-      @click="saveSelectedMode"
-    >
-      {{ t(draft.mode === 'formal' ? 'browserExtension.bookmark.saveFormal' : 'browserExtension.bookmark.saveInbox') }}
-    </BButton>
-    <p class="ln-extension-form-hint">
-      {{ t(draft.mode === 'formal' ? 'browserExtension.bookmark.formalHint' : 'browserExtension.bookmark.inboxHint') }}
+    <p class="ln-hint">
+      {{
+        t(draft.mode === 'formal' ? 'browserExtension.bookmark.aiDescription' : 'browserExtension.bookmark.inboxHint')
+      }}
+      <MemberToolAllowanceLink
+        v-if="draft.mode === 'formal' && remaining !== null"
+        tool="bookmark"
+        :remaining="remaining"
+        :external-href="membershipUrl"
+      />
     </p>
+    <footer class="ln-actions">
+      <span>{{ t(draft.mode === 'formal' ? 'browserExtension.bookmark.title' : 'browserExtension.panel.inbox') }}</span>
+      <BButton
+        type="primary"
+        aria-keyshortcuts="Meta+Enter Control+Enter"
+        :loading="saving"
+        :disabled="busy"
+        @click="saveSelectedMode"
+      >
+        <SvgIcon :src="icon.organize.check" size="16" />
+        {{ t(draft.mode === 'formal' ? 'browserExtension.bookmark.saveFormal' : 'browserExtension.batch.save') }}
+        <kbd aria-hidden="true" class="ln-save-keys"></kbd>
+      </BButton>
+    </footer>
   </section>
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -159,13 +170,19 @@
     captureCurrentPageText,
     captureCurrentTabAddress,
     captureTriggeredPage,
+    isWebPageUrl,
     prepareCurrentPageTextCapture,
   } from '../capture';
-  import { ExtensionApiError, extensionRequest, isExtensionAuthError } from '../api';
+  import { extensionResourceUrl } from '../success';
+  import MemberToolAllowanceLink from '@/view/membership/MemberToolAllowanceLink.vue';
+  import { useAccountToolRemaining } from '@/composables/useAccountToolRemaining';
+  import type { MembershipCenterData } from '@/api/membershipApi';
+  import { EXTENSION_APP_ORIGIN, ExtensionApiError, extensionRequest, isExtensionAuthError } from '../api';
   import { resolveExtensionOperationReceipt } from '../operationIdempotency';
   import type { ExtensionBookmarkAiAdoption } from '../bookmarkAiAdoption';
   import type {
     BookmarkDraft,
+    CapturedPage,
     CapturedPageText,
     ExtensionOperationReceipt,
     ExtensionSuccess,
@@ -178,9 +195,18 @@
   const props = defineProps<{
     ownerId: string;
     initialDraft: BookmarkDraft | null;
+    resume?: boolean;
+    manual?: boolean;
     aiAdoption: ExtensionBookmarkAiAdoption;
   }>();
-  const emit = defineEmits<{ 'auth-required': []; busy: [value: boolean]; draft: [value: BookmarkDraft]; success: [result: ExtensionSuccess] }>();
+  const emit = defineEmits<{
+    'page-changed': [url: string];
+    separate: [];
+    'auth-required': [];
+    busy: [value: boolean];
+    draft: [value: BookmarkDraft];
+    success: [result: ExtensionSuccess];
+  }>();
   const { t } = useI18n();
   const draft = reactive<BookmarkDraft>({
     mode: 'formal',
@@ -192,6 +218,9 @@
     ...(props.initialDraft ? structuredClone(props.initialDraft) : {}),
   });
   const capturing = ref(true);
+  const urlInput = ref<InstanceType<typeof BInput>>();
+  let edited = Boolean(props.initialDraft);
+  let replacing = false;
   const refillingPage = ref(false);
   const captureWarning = ref('');
   const errorMessage = ref('');
@@ -200,10 +229,50 @@
   const aiGenerated = ref(false);
   const savingMode = ref<'formal' | 'inbox' | ''>('');
   const tagOptions = ref<Array<{ label: string; value: string }>>([]);
-  const suggestedNewTags = ref<string[]>([]);
+  const suggestedNewTags = ref<string[]>(props.initialDraft?.suggestedNewTags || []);
+  const otherPage = ref<CapturedPage | null>(null);
+  const busy = computed(
+    () => saving.value || capturing.value || refillingPage.value || aiLoading.value || Boolean(otherPage.value),
+  );
+
+  function replacePage(page: CapturedPage) {
+    replacing = true;
+    edited = false;
+    draft.url = page.url;
+    draft.name = page.title.slice(0, 255);
+    draft.description = page.selection;
+    draft.selectedTagIds = [];
+    draft.selectedNewTags = [];
+    suggestedNewTags.value = [];
+    draft.operations = {};
+    replacing = false;
+    aiGenerated.value = false;
+    captureWarning.value = '';
+  }
+
+  function switchPage() {
+    if (!otherPage.value) return;
+    emit('separate');
+    props.aiAdoption.reset();
+    replacePage(otherPage.value);
+    otherPage.value = null;
+    errorMessage.value = '';
+    void refreshPageCaptureTarget();
+  }
   const pageCaptureTarget = ref<PreparedPageTextCapture | null>(null);
   let pageCaptureTargetRequest = 0;
   const requests = new AbortController();
+  const membershipUrl = `${EXTENSION_APP_ORIGIN}/membership`;
+  const { remaining, refresh: refreshAllowance } = useAccountToolRemaining(
+    'bookmark',
+    () => (draft.mode === 'formal' ? props.ownerId : ''),
+    () =>
+      extensionRequest<MembershipCenterData>('/api/support/membership', {
+        expectedUserId: props.ownerId,
+        signal: requests.signal,
+        silentAuthFailure: true,
+      }),
+  );
   const authenticated = computed(() => Boolean(props.ownerId));
   const saving = computed(() => Boolean(savingMode.value));
 
@@ -218,6 +287,7 @@
       description: draft.description,
       selectedTagIds: [...draft.selectedTagIds],
       selectedNewTags: [...draft.selectedNewTags],
+      suggestedNewTags: [...suggestedNewTags.value],
       ...(Object.keys(operations).length ? { operations } : {}),
     };
   }
@@ -268,6 +338,20 @@
     errorMessage.value = '';
     try {
       const page = await captureCurrentTabAddress();
+      if (!isWebPageUrl(page.url)) {
+        captureWarning.value = t('browserExtension.panel.restrictedManual');
+        return;
+      }
+      if (edited && page.url !== draft.url) {
+        otherPage.value = { ...page, selection: '' };
+        return;
+      }
+      if (draft.url !== page.url) {
+        replacePage({ ...page, selection: '' });
+        props.aiAdoption.reset();
+        void refreshPageCaptureTarget();
+        return;
+      }
       draft.url = page.url;
       draft.name = page.title.slice(0, 255);
       void refreshPageCaptureTarget();
@@ -284,7 +368,10 @@
     tagsLoading.value = true;
     try {
       const data = await extensionRequest('/api/bookmark/queryTagList', {
-        body: { filters: {} }, requireAuth: true, expectedUserId: owner, signal: requests.signal,
+        body: { filters: {} },
+        requireAuth: true,
+        expectedUserId: owner,
+        signal: requests.signal,
       });
       if (requests.signal.aborted || props.ownerId !== owner) return;
       tagOptions.value = (Array.isArray(data) ? data : []).map((tag: any) => ({
@@ -322,7 +409,7 @@
     draft.selectedTagIds = tagIds;
   }
 
-  async function generateWithAi() {
+  async function generateWithAi(paidConfirmed = false) {
     const owner = props.ownerId;
     if (!owner) return emit('auth-required');
     const url = normalizeUrl(draft.url);
@@ -361,6 +448,7 @@
             }
           : null;
       const data = await extensionRequest('/api/ai/skills/execute', {
+        membershipPaidConfirmed: paidConfirmed,
         requireAuth: true,
         expectedUserId: owner,
         signal: requests.signal,
@@ -407,7 +495,16 @@
       attribution.filled(result.requestId, before, adoptionFields(), suggestedNewTags.value);
       aiGenerated.value = true;
     } catch (error: any) {
-      if (isExtensionAuthError(error)) emit('auth-required');
+      if (error?.code === 'MEMBERSHIP_DAILY_LIMIT' && !paidConfirmed) {
+        Alert.alert({
+          title: '今日书签识别次数已用完',
+          content: '继续将按实际用量扣除 AI 额度。',
+          okText: '使用 AI 额度',
+          onOk: () => {
+            if (owner === props.ownerId && !requests.signal.aborted) void generateWithAi(true);
+          },
+        });
+      } else if (isExtensionAuthError(error)) emit('auth-required');
       else {
         const quotaFailure = getAiQuotaErrorPresentation(error, (key, params) => t(key, params));
         errorMessage.value =
@@ -416,8 +513,22 @@
           t('browserExtension.bookmark.aiFailed');
       }
     } finally {
+      if (!requests.signal.aborted && owner === props.ownerId) void refreshAllowance();
       aiLoading.value = false;
     }
+  }
+
+  function showDuplicate(id: string, inbox: boolean) {
+    const href = extensionResourceUrl({ type: 'bookmark', resourceId: id, title: draft.name });
+    Alert.alert({
+      title: t('browserExtension.panel.duplicate'),
+      content: t(inbox ? 'browserExtension.panel.duplicateInboxDraft' : 'browserExtension.panel.duplicateDraft'),
+      okText: t('browserExtension.panel.view_bookmark'),
+      cancelText: t('browserExtension.panel.continueEditing'),
+      onOk: () => {
+        if (!requests.signal.aborted) window.open(href, '_blank', 'noopener,noreferrer');
+      },
+    });
   }
 
   async function save(mode: 'formal' | 'inbox') {
@@ -432,15 +543,8 @@
       errorMessage.value = t('browserExtension.bookmark.invalidUrl');
       return;
     }
-    const name =
-      draft.name.trim() ||
-      (() => {
-        try {
-          return new URL(url).hostname;
-        } catch {
-          return url;
-        }
-      })();
+    const hostname = new URL(url).hostname;
+    const name = draft.name.trim() || hostname;
     savingMode.value = mode;
     emit('busy', true);
     errorMessage.value = '';
@@ -475,24 +579,25 @@
         signal: requests.signal,
       });
       if (requests.signal.aborted || props.ownerId !== owner) return;
+      if (result.duplicate && edited) {
+        showDuplicate(String(result.id), Boolean(result.addedToInbox));
+        return;
+      }
       if (!result.duplicate) recordSaved();
       props.aiAdoption.reset();
       emit('success', {
         type: 'bookmark',
         resourceId: String(result.id || ''),
+        hostname,
         title: String(result.name || name),
         duplicate: Boolean(result.duplicate),
+        inbox: mode === 'inbox' && Boolean(result.addedToInbox),
       });
     } catch (error: any) {
+      if (requests.signal.aborted || props.ownerId !== owner) return;
       if (isExtensionAuthError(error)) emit('auth-required');
       else if (error instanceof ExtensionApiError && error.code === 'DUPLICATE_URL' && error.data?.duplicate) {
-        props.aiAdoption.reset();
-        emit('success', {
-          type: 'bookmark',
-          resourceId: String(error.data.duplicate.id || ''),
-          title: String(error.data.duplicate.name || name),
-          duplicate: true,
-        });
+        showDuplicate(String(error.data.duplicate.id), false);
       } else errorMessage.value = error?.message || t('browserExtension.bookmark.saveFailed');
     } finally {
       savingMode.value = '';
@@ -521,10 +626,32 @@
     };
   }
 
-  watch(draft, () => emit('draft', bookmarkDraftSnapshot()), { deep: true, flush: 'sync' });
+  // Only changes to editable fields turn an automatic preview into a draft.
+  watch(
+    () => [
+      draft.url,
+      draft.name,
+      draft.description,
+      draft.selectedTagIds,
+      draft.selectedNewTags,
+      suggestedNewTags.value,
+    ],
+    () => {
+      if (!capturing.value && !replacing && !refillingPage.value) edited = true;
+    },
+    { deep: true, flush: 'sync' },
+  );
+  watch(
+    [draft, suggestedNewTags],
+    () => {
+      if (edited && !replacing) emit('draft', bookmarkDraftSnapshot());
+    },
+    { deep: true, flush: 'sync' },
+  );
   watch(
     () => draft.url,
     () => {
+      if (draft.url) captureWarning.value = '';
       aiGenerated.value = false;
       if (!capturing.value) props.aiAdoption.setUrl(normalizeUrl(draft.url) || draft.url);
     },
@@ -540,18 +667,93 @@
   onMounted(async () => {
     void refreshPageCaptureTarget();
     try {
-      const page = await captureTriggeredPage();
-      if (requests.signal.aborted) return;
-      if (!draft.url) draft.url = page.url;
-      if (!draft.name) draft.name = page.title;
-      if (!draft.description && page.selection) draft.description = page.selection;
+      if (props.manual) {
+        captureWarning.value = t('browserExtension.panel.restrictedManual');
+      } else if (!props.resume || !props.initialDraft) {
+        const page = await captureTriggeredPage();
+        if (requests.signal.aborted) return;
+        if (!isWebPageUrl(page.url)) {
+          if (props.initialDraft) {
+            emit('separate');
+            replacePage({ ...page, url: '', title: '', selection: '' });
+          }
+          captureWarning.value = t('browserExtension.panel.restrictedManual');
+        } else if (!props.initialDraft) replacePage(page);
+        else if (draft.url !== page.url) {
+          otherPage.value = page;
+          emit('page-changed', page.url);
+        }
+      }
     } catch {
       captureWarning.value = t('browserExtension.bookmark.captureFailed');
     } finally {
       if (!requests.signal.aborted) props.aiAdoption.setUrl(normalizeUrl(draft.url) || draft.url);
       capturing.value = false;
+      if (captureWarning.value && !draft.url) void nextTick(() => urlInput.value?.focus());
     }
     if (authenticated.value && draft.mode === 'formal' && !requests.signal.aborted) void loadTags();
   });
   onBeforeUnmount(() => requests.abort());
 </script>
+
+<style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
+  .ln-extension-bookmark-mode {
+    display: flex;
+    gap: .ui-space(4px) [];
+    background: var(--workspace-hover);
+    padding: .ui-space(4px) [];
+    border-radius: 10px;
+    .b_btn {
+      background: transparent;
+      height: auto;
+      min-height: .ui-control(32px) [];
+      padding: .ui-space(4px) [];
+      white-space: normal;
+      line-height: 1.25;
+      color: var(--workspace-muted);
+      font-size: .ui-font(13px) [];
+    }
+    .is-active {
+      background: var(--workspace-content);
+      box-shadow: 0 1px 4px #23215410;
+      color: var(--workspace-purple-text);
+    }
+  }
+  .ln-extension-suggested-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .ui-space(8px) [];
+    > span {
+      width: 100%;
+      color: var(--workspace-muted);
+    }
+  }
+  .ln-extension-notice {
+    margin: 0;
+    font-size: .ui-font(12px) [];
+    color: var(--workspace-muted);
+  }
+  .switch-page {
+    color: var(--workspace-muted);
+    padding: .ui-space(12px) [];
+    overflow-wrap: anywhere;
+    border-color: var(--workspace-purple-text);
+    .ln-row {
+      margin-top: .ui-space(12px) [];
+      flex-wrap: wrap;
+    }
+  }
+  .ln-extension-field {
+    :deep(.b-textarea) {
+      resize: vertical;
+    }
+    .b_btn {
+      gap: .ui-space(4px) [];
+      font-size: .ui-font(12px) [];
+    }
+  }
+  small {
+    color: var(--workspace-muted);
+  }
+</style>

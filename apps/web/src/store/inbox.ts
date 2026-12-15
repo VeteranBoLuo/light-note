@@ -50,9 +50,12 @@ export default defineStore('inbox', {
     sort: 'newest' as 'newest' | 'oldest',
     selectedKeys: [] as string[],
     quickCaptureVisible: false,
-    quickCaptureType: 'bookmark' as ActionCaptureType,
+    quickCaptureType: undefined as ActionCaptureType | undefined,
     quickCaptureTypeExplicit: false,
-    // 系统分享待预填的草稿；含 File，用 markRaw 保存，弹窗打开时一次性取走。
+    quickCaptureShareFinished: false,
+    // 仅在系统分享的文件页可追加时提供，供原生查询跳过已显示的批次。
+    quickCaptureAppendIds: null as string[] | null,
+    // 系统分享待预填的草稿；含 File，用 markRaw 保存，由弹窗一次性取走。
     quickCaptureShare: null as QuickCaptureShareDraft | null,
     ownerId: '',
     countReady: false,
@@ -61,10 +64,13 @@ export default defineStore('inbox', {
     countRequestId: 0,
     requestId: 0,
     captureRevision: 0,
+    lastCapturedType: null as ActionCaptureType | null,
+    quickCaptureOpenSequence: 0,
   }),
   actions: {
     // 捕获成功是独立事件；重复收集时数量可能不变，不能靠 pendingTotal 驱动明细刷新。
-    notifyCaptured() {
+    notifyCaptured(type?: ActionCaptureType) {
+      this.lastCapturedType = type ?? null;
       this.captureRevision += 1;
     },
     resourceKey(item: InboxResourceRef) {
@@ -85,8 +91,10 @@ export default defineStore('inbox', {
       this.total = 0;
       this.selectedKeys = [];
       this.quickCaptureVisible = false;
-      this.quickCaptureType = 'bookmark';
+      this.quickCaptureType = undefined;
       this.quickCaptureTypeExplicit = false;
+      this.quickCaptureShareFinished = false;
+      this.quickCaptureAppendIds = null;
       this.quickCaptureShare = null;
       this.countReady = false;
       this.countLoading = false;
@@ -95,15 +103,17 @@ export default defineStore('inbox', {
       this.loadFailed = false;
       this.requestId += 1;
     },
-    openQuickCapture(type?: ActionCaptureType) {
-      this.quickCaptureType = type ?? 'bookmark';
-      // 明确的资源入口保留用户意图；只有通用入口才自动识别文本类型。
-      this.quickCaptureTypeExplicit = type !== undefined;
+    openQuickCapture(type?: ActionCaptureType, options?: { autoDetectText?: boolean }) {
+      this.quickCaptureOpenSequence += 1;
+      this.quickCaptureType = type;
+      // 全局加号只按页面预选，仍可识别链接。用户明确选定类型后才锁定。
+      this.quickCaptureTypeExplicit = type !== undefined && !options?.autoDetectText;
       this.quickCaptureVisible = true;
     },
     /** 用系统分享的内容打开快速添加；有文件时进入文件页签，否则按正文自动识别书签或笔记。 */
     openQuickCaptureWithShare(draft: QuickCaptureShareDraft) {
       this.quickCaptureShare = markRaw(draft);
+      if (this.quickCaptureAppendIds) return;
       this.quickCaptureType = draft.files.length ? 'file' : 'bookmark';
       this.quickCaptureTypeExplicit = false;
       this.quickCaptureVisible = true;

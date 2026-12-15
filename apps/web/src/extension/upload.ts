@@ -4,6 +4,7 @@ export const EXTENSION_UPLOAD_MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
 export interface ExtensionUploadOptions {
   ownerId: string;
+  folderId?: string | null;
   addToInbox: boolean;
   signal?: AbortSignal;
   onProgress?: (percent: number) => void;
@@ -77,7 +78,7 @@ export async function uploadExtensionFile(
         objectKey: prepared.objectKey,
         fileName: metadata.fileName,
         fileType: prepared.fileType || metadata.fileType,
-        folderId: null,
+        folderId: options.folderId ?? null,
         addToInbox: options.addToInbox,
         inboxSource: 'browser_extension',
       },

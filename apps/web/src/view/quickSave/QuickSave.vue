@@ -64,6 +64,7 @@
         <template v-if="mode === 'formal'">
           <div class="qs-label-row">
             <label class="qs-label" style="margin: 0">{{ $t('quickSave.tags') }}</label>
+            <MemberToolAllowanceLink v-if="remaining !== null && remaining > 0" tool="bookmark" :remaining="remaining" />
             <span v-if="aiRunning" class="qs-ai-hint">
               <SvgIcon :src="icon.message.loading" size="13" aria-hidden="true" />
               {{ $t('quickSave.aiRunning') }}
@@ -73,6 +74,9 @@
               {{ $t('quickSave.aiSuggest') }}
             </BButton>
           </div>
+          <small v-if="remaining === null || remaining === 0" class="qs-help">
+            {{ $t(remaining === 0 ? 'quickSave.aiQuotaHint' : membershipActive === false ? 'quickSave.aiPaidHint' : 'quickSave.aiCostHint') }}
+          </small>
           <BookmarkRecognitionNotice
             v-if="recognitionFailure"
             :failure="recognitionFailure"
@@ -81,6 +85,9 @@
             @manual="focusManualField"
           />
           <BSelect
+            variant="default"
+            :aria-label="$t('quickSave.tagsPh')"
+            search-in-dropdown
             mode="multiple"
             chip-tone="tag"
             :max-tag-count="4"
@@ -108,6 +115,7 @@
           <BCheckbox v-model="form.saveSnapshot" class="qs-check-line">
             {{ $t('quickSave.saveSnapshot') }}
           </BCheckbox>
+          <small v-if="form.saveSnapshot" class="qs-help">{{ $t('quickSave.snapshotHint') }}</small>
         </template>
 
         <BButton class="qs-save" type="primary" :loading="saving" :disabled="saving" @click="save">
@@ -135,6 +143,10 @@
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
   import { rememberQuickSaveAuthReturnPath } from '@/utils/quickSaveAuthReturn.ts';
+  import { useMembershipReturnDraft } from '@/composables/useMembershipReturnDraft';
+  import MemberToolAllowanceLink from '@/view/membership/MemberToolAllowanceLink.vue';
+  import { getMembershipCenter } from '@/api/membershipApi';
+  import { useAccountToolRemaining } from '@/composables/useAccountToolRemaining';
   import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
   import { createBookmarkAiAdoption } from '@/utils/bookmarkAiAdoption';
   import { bookmarkRecognitionFailure, type BookmarkRecognitionFailure } from '@/utils/bookmarkRecognitionFailure';
@@ -161,6 +173,9 @@
   const aiNewTags = ref<string[]>([]);
   // 保留原入口的正式收藏默认值，避免升级后用户在未留意模式时静默改变保存结果。
   const mode = ref<BookmarkCaptureMode>('formal');
+  const { remaining, membershipActive, refresh: refreshAllowance } = useAccountToolRemaining(
+    'bookmark', () => mode.value === 'formal' ? userId.value : '', getMembershipCenter,
+  );
   const operationReceipts = reactive<Partial<Record<BookmarkCaptureMode, BookmarkCaptureOperationReceipt>>>({});
   let aiSelectedTagIds: string[] = [];
 
@@ -282,6 +297,7 @@
       if (form.url === submittedUrl)
         recognitionFailure.value = bookmarkRecognitionFailure(error, (key, params) => t(key, params));
     } finally {
+      void refreshAllowance();
       aiRunning.value = false;
     }
   }
@@ -381,6 +397,13 @@
     }
   }
 
+  const takeMembershipDraft = useMembershipReturnDraft(
+    () => userId.value,
+    () => ({ form, mode: mode.value, aiNewTags: aiNewTags.value, aiSelectedTagIds, suggestionsRequestId,
+      operationReceipts, adoption: adoption.snapshot() }),
+    () => saving.value || aiRunning.value || Boolean(creatingTag.value),
+  );
+
   onMounted(async () => {
     form.url = q('u');
     form.name = q('t');
@@ -391,6 +414,16 @@
       if (u?.id && u.role !== 'visitor') {
         isLoggedIn.value = true;
         userId.value = u.id;
+        const draft = takeMembershipDraft();
+        if (draft) {
+          Object.assign(form, draft.form);
+          mode.value = draft.mode;
+          aiNewTags.value = draft.aiNewTags;
+          aiSelectedTagIds = draft.aiSelectedTagIds;
+          suggestionsRequestId = draft.suggestionsRequestId;
+          Object.assign(operationReceipts, draft.operationReceipts);
+          adoption.restore(draft.adoption);
+        }
       }
     } catch {
       /* 未登录 */
@@ -485,6 +518,8 @@
     font-size: 13px;
   }
   .qs-mode-btn small {
+    white-space: normal;
+    text-align: center;
     color: var(--desc-color, #888);
     font-size: 11px;
   }
@@ -508,10 +543,17 @@
     margin-top: 4px;
   }
   .qs-label-row {
+    flex-wrap: wrap;
+    gap: var(--ui-space-6, 6px);
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-top: 4px;
+  }
+  .qs-help {
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.5;
   }
   .qs-ai-hint {
     display: inline-flex;

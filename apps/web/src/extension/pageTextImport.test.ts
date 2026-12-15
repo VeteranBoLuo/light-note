@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { appendPageTextToHtml, appendPageTextToMarkdown, pageTextToSafeHtml } from './pageTextImport';
+import {
+  appendNoteSources,
+  appendPageTextToHtml,
+  appendPageTextToMarkdown,
+  pageTextToSafeHtml,
+} from './pageTextImport';
 
 describe('浏览器插件笔记带入网页文字', () => {
   it('Markdown 只在末尾追加，不覆盖已有草稿', () => {
@@ -28,4 +33,13 @@ describe('浏览器插件笔记带入网页文字', () => {
     expect(container.textContent).toContain('网页正文');
     expect(container.querySelectorAll('p')).toHaveLength(3);
   });
+});
+
+it('仅将保留的 HTTP 来源附在正文末尾，可以移除来源且不污染正文', () => {
+  const sources = [{ url: 'https://example.org/hello?q=2' }, { url: 'data:text/html,body' }];
+  expect(appendNoteSources('正文', 'markdown', sources)).toBe('正文\n\n<https://example.org/hello?q=2>');
+  const html = appendNoteSources('<p>正文</p>', 'html', sources);
+  expect(html).toContain('<a href="https://example.org/hello?q=2">');
+  expect(html).not.toContain('data:');
+  expect(appendNoteSources('正文', 'markdown', [])).toBe('正文');
 });

@@ -1,5 +1,11 @@
 <template>
-  <div class="browser-extension-page">
+  <div
+    class="browser-extension-page"
+    v-auto-scrollbar
+    role="region"
+    :aria-label="t('browserExtensionLanding.pageTitle')"
+    tabindex="0"
+  >
     <header class="browser-extension-header">
       <BButton class="browser-extension-brand" :aria-label="t('browserExtensionLanding.backHome')" @click="goHome">
         <img src="/favicon.svg?v=7" alt="" />
@@ -255,6 +261,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { vAutoScrollbar } from '@/directives/autoScrollbar';
   import {
     BROWSER_EXTENSION_LANDING_PATH,
     BROWSER_EXTENSION_PRIVACY_PATH,
@@ -425,7 +432,8 @@
     --extension-muted: #666876;
     --extension-shadow: 0 22px 70px rgba(51, 46, 139, 0.12);
 
-    min-height: 100vh;
+    height: 100%;
+    overflow-y: auto;
     color: var(--extension-text);
     background:
       radial-gradient(circle at 10% 0%, rgba(97, 92, 237, 0.14), transparent 28rem),

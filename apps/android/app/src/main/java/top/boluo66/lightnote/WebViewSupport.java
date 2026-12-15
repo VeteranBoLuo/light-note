@@ -494,7 +494,7 @@ final class WebViewSupport {
      */
     static long download(Context context, String url, String userAgent, String contentDisposition, String mimeType) {
         if (!isHttpUrl(url)) {
-            Toast.makeText(context, R.string.download_failed, Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, R.string.download_link_invalid, Toast.LENGTH_SHORT).show();
             return -1L;
         }
         return download(context, url, userAgent, contentDisposition, mimeType, null, null);
@@ -577,7 +577,7 @@ final class WebViewSupport {
             // enqueue 本身失败（下面的 catch）仍要弹 —— 那种失败网页无从得知。
             return downloadId;
         } catch (Exception error) {
-            Toast.makeText(context, R.string.download_failed, Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, R.string.download_failed, Toast.LENGTH_LONG).show();
             return -1L;
         }
     }

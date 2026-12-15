@@ -26,9 +26,9 @@
 
 - 书签：自动获取当前页网址和名称；点击 AI 补全时可按当前网站授权读取可见文字，生成描述与标签后正式保存。
 - 批量收藏：从当前窗口勾选网页，将标题和网址保存到待整理。可以随时停止剩余项，在原窗口继续未完成的收藏。
-- 待办：填写标题，可选截止日期。登录后草稿保存在本机，重开侧栏可以继续，保存后可打开对应待办。
-- 笔记：支持 Markdown 和无工具栏富文本；你主动授权后，可将当前网页可见文字带入草稿。
-- 文件：拖拽或选择多个本地文件上传，支持进度、取消和失败重试。
+- 待办：填写标题，可选日期、优先级、提醒和网页关联。登录后草稿保存在本机，重开侧栏可以继续，保存后可打开对应待办。
+- 笔记：支持 Markdown 和无工具栏富文本；你主动授权后，可将选区或可见文字及来源链接带入草稿。
+- 文件：选择、拖入文件或粘贴截图后上传至指定文件夹，支持进度、取消和失败重试。
 - 同步：支持邮箱密码或通过轻笺网站登录，内容保存到你的轻笺账户。
 - 隐私：仅在你主动选择相关功能时读取当前标签页、当前窗口标签页或当前站点内容，不遍历、保存或出售浏览历史，不常驻网页，也不投放广告。
 
@@ -45,9 +45,9 @@ Batch-save tabs, capture notes and to-dos, and upload files from the Light Note 
 Light Note · Quick Capture keeps your capture tools in the browser sidebar. Save what matters to your Light Note account while keeping your current tab open.
 
 - **Bookmarks.** Save the current page or select several open tabs in this window. Send their titles and URLs to your Inbox and resume any unfinished saves.
-- **To-dos.** Enter a title and choose an optional due date. When signed in, your draft stays on this device so you can pick it up after reopening the sidebar.
-- **Notes.** Write in Markdown or rich text. Bring in visible text from the current page when you choose to grant access to that site.
-- **Files.** Choose or drag in local files. Follow upload progress, cancel an upload, or retry a failed file.
+- **To-dos.** Enter a title and optionally set a priority, due date, reminder, or attach the current page. When signed in, your draft stays on this device so you can pick it up after reopening the sidebar.
+- **Notes.** Write in Markdown or rich text. Import selected or visible text and its source when you choose to grant access to that site.
+- **Files.** Choose or drop local files, or paste a screenshot, then select a destination folder. Follow upload progress, cancel an upload, or retry a failed file.
 
 Sign in with email or through the Light Note website to sync your captures. Quick Capture handles tab details when you start a capture and sends only the pages you choose to save in a batch.
 
@@ -70,14 +70,14 @@ The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinish
 | 权限                        | 审核说明                                                                                                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sidePanel`                 | 在 Chrome 原生侧栏中展示单页收藏、批量收藏、新建待办、笔记和文件入口。 |
-| `tabs` | 打开单页收藏时读取活动页标题和网址。打开批量收藏时读取当前窗口的标签页，确认后仅保存勾选项的标题和网址。 |
+| `tabs` | 快速收藏、编辑书签、主动关联待办时读取活动页标题和网址，打开笔记时准备授权目标。打开批量收藏时读取当前窗口的标签页，确认后仅保存勾选项的标题和网址。 |
 | `activeTab`                 | 用户从工具栏主动打开扩展后，为当前标签页提供临时访问，用于书签流程中尽力读取选中文本。                                                                                       |
-| `scripting`                 | 仅在用户主动收集书签、点击“生成书签建议”或“带入当前网页文字”时执行受限脚本，读取选中文本或当前顶层页面可见文字。                                                             |
+| `scripting`                 | 仅在用户主动收集书签、点击“AI 智能补全”、“摘录选中内容”或“带入网页文字”时执行受限脚本，读取选中文本或当前顶层页面可见文字。                                                             |
 | `storage`                   | 在扩展本地保存设备会话、主题和账号草稿。在浏览器会话中按账号和窗口暂存用户确认后的批量收藏进度与重试标识。 |
 | `identity`                  | 使用 `launchWebAuthFlow` 打开轻笺网站登录中转并接收一次性 `chromiumapp.org` 回调；不读取 Google 账号资料。                                                                   |
 | `https://boluo66.top/*`     | 通过 HTTPS 调用轻笺账号、书签、笔记、待办和文件 API。                                                                                                                              |
 | 轻笺 OBS 精确域名           | 通过服务端签发的短时地址，上传用户主动选择的文件。                                                                                                                           |
-| `optional_host_permissions` | 仅在用户点击“生成书签建议”或“带入当前网页文字”时，按当前 HTTP/HTTPS 网站精确 Origin 单独申请；拒绝后仍可依赖公开网址或手动输入。                                             |
+| `optional_host_permissions` | 仅在用户点击“AI 智能补全”、“摘录选中内容”或“带入网页文字”时，按当前 HTTP/HTTPS 网站精确 Origin 单独申请；拒绝后仍可依赖公开网址或手动输入。                                             |
 
 ## 远程代码
 
@@ -91,7 +91,7 @@ The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinish
 - 身份验证信息：密码（仅登录表单内存和 HTTPS 传输）、会话标识、随机设备标识。
 - 网站内容：用户主动收集的网页标题、当前页选中文本，以及点击 AI 书签补全或笔记带入后按站点授权读取的可见文字。
 - 网络浏览活动：用户主动收集的网页网址；不遍历或保存浏览历史。
-- 用户生成的内容：书签字段、笔记正文、待办标题和可选截止日期，以及用户主动选择上传的文件。
+- 用户生成的内容：书签字段、笔记正文、待办标题、日期、优先级、提醒及主动关联的网页标题和网址，以及用户主动选择上传的文件。
 
 不要勾选：健康、财务、精确位置、个人通信、用户活动监测等扩展未处理的数据类型。
 
@@ -107,13 +107,13 @@ The sidebar adapts to its width. Save multiple tabs, stop and resume an unfinish
 ## 测试说明
 
 1. 安装后点击工具栏中的轻笺图标，Chrome 右侧打开原生 Side Panel。
-2. 入口不会读取当前网页；选择“收藏当前页”后才读取当前活动页的网址和标题。
+2. 入口不会读取当前网页；点击“加入待整理”直接收下当前网页，或选择“编辑后收藏”再补充信息。
 3. 未登录也可填写；保存时点击登录。可通过轻笺网站自行注册或使用邮箱密码登录。
 4. 书签可选择“快速待整理”或“正式保存”；正式保存的 AI 建议只填充表单，不自动保存。
-5. 笔记支持 Markdown / 富文本；点击“带入当前网页文字”后才申请当前网站权限。
-6. 文件只处理通过系统选择器或拖拽主动选择的本地文件。
+5. 笔记支持 Markdown / 富文本；点击“摘录选中内容”或“带入网页文字”后才申请当前网站权限。
+6. 文件页支持选择、拖入或主动粘贴文件。
 7. 批量收藏只保存勾选的网页。可以停止剩余项，返回或重开当前窗口的侧栏后继续未完成项。
-8. 新建待办支持账号草稿恢复。创建后从“查看待办”打开结果。
+8. 新建待办支持账号草稿恢复。创建后从“查看结果”打开结果。
 
 若审核要求专用账号，再创建最小权限的独立审核账号；不得在仓库、商店描述或公开截图中保存密码。
 

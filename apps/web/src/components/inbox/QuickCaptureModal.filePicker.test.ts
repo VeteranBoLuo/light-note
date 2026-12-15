@@ -18,6 +18,13 @@ vi.mock('@/api/cloudFileUploadApi', () => ({ uploadManagedCloudFile: vi.fn(), cr
  * 而不是去测 addFiles 本身 —— 后者当时是好的,坏的是模板到函数之间那一环。
  */
 
+const route = { path: '/workbenches', name: 'workbenches', query: {} };
+const cloud = {
+  folder: { id: 'design' },
+  folderList: [{ id: 'design', name: '产品设计', fullPath: '工作 / 产品设计' }],
+  refreshAfterFileMutation: vi.fn(),
+};
+vi.mock('@/store/cloudSpace', () => ({ default: () => cloud }));
 const layout = { isMobile: false, isTablet: false, isDesktop: true };
 const inbox = {
   quickCaptureType: 'file',
@@ -39,7 +46,7 @@ vi.mock('@/store', () => ({
 }));
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: vi.fn(), currentRoute: { value: { path: '/workbenches', query: {} } } }),
+  useRouter: () => ({ push: vi.fn(), currentRoute: { value: route } }),
 }));
 vi.mock('@/http/request', () => ({ apiBasePost: vi.fn().mockResolvedValue({ status: 200, data: {} }) }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
@@ -121,13 +128,15 @@ function mount() {
 /** 「加入待整理」是最后一个按钮(取消在它前面) */
 function collectButton(host: HTMLElement) {
   const buttons = Array.from(host.querySelectorAll('button')).filter(
-    (b) => b.textContent?.trim() === zhCN.inbox.collect,
+    (b) => b.textContent?.trim() === zhCN.inbox.quickCapturePanels.file.save,
   );
   return buttons[0] as HTMLButtonElement | undefined;
 }
 
 beforeEach(() => {
   stubFiles = [];
+  route.path = '/workbenches';
+  route.name = 'workbenches';
   vi.clearAllMocks();
   vi.mocked(uploadManagedCloudFile).mockReset();
 });
@@ -138,7 +147,7 @@ afterEach(() => {
 });
 
 describe('快速添加 · 选择文件', () => {
-  it('BUpload 抛出 change 后文件进入列表，「加入待整理」变为可用', async () => {
+  it('BUpload 抛出 change 后文件进入列表，「保存文件」变为可用', async () => {
     stubFiles = [new File(['# 周报'], '周报.md', { type: 'text/markdown' })];
     const host = mount();
 
@@ -153,6 +162,35 @@ describe('快速添加 · 选择文件', () => {
     expect(host.querySelectorAll('.file-list__item')).toHaveLength(1);
     expect(host.textContent).toContain('周报.md');
     expect(collectButton(host)?.disabled).toBe(false);
+  });
+
+  it.each([['cloudSpace', 'design'], ['workbenches', null]])('%s 仅在云空间继承有效文件夹', async (name, folderId) => {
+    route.name = String(name);
+    route.path = '/' + name;
+    stubFiles = [new File(['a'], 'a.txt')];
+    vi.mocked(uploadManagedCloudFile).mockResolvedValue({ fileId: 'file1', filename: 'a.txt', status: '已上传' });
+    const host = mount();
+    host.querySelector<HTMLButtonElement>('.upload-stub')!.click();
+    await nextTick();
+    collectButton(host)!.click();
+    await settleUploads();
+    expect(vi.mocked(uploadManagedCloudFile).mock.calls[0][1].folderId).toBe(folderId);
+  });
+
+  it.each([true, false])('整批文件沿用保存时的整理选择 %s', async (pending) => {
+    stubFiles = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
+    vi.mocked(uploadManagedCloudFile).mockImplementation(async file => ({ fileId: file.name, filename: file.name, status: '已上传' }));
+    const host = mount();
+    host.querySelector<HTMLButtonElement>('.upload-stub')!.click();
+    await nextTick();
+    const checkbox = host.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    if (!pending) checkbox.click();
+    await nextTick();
+    collectButton(host)!.click();
+    await settleUploads();
+    expect(vi.mocked(uploadManagedCloudFile).mock.calls.map(([, options]) => options.addToInbox)).toEqual([pending, pending]);
+    expect(host.querySelector('.capture-receipt')?.textContent).toContain(pending ? zhCN.inbox.quickPending : zhCN.inbox.quickNotPending);
   });
 
   it('多选文件全部进入列表', async () => {

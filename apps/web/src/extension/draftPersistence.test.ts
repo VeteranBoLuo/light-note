@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStoredExtensionDraft, createExtensionDraftPersistence } from './draftPersistence';
+import { listAccountDrafts, removeAccountDraft } from './useAccountDraft';
 
 function deferred() {
   let resolve!: () => void;
@@ -57,12 +58,40 @@ describe('浏览器插件草稿持久化队列', () => {
 describe('浏览器插件账号草稿', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('兼容无标题的旧草稿，删除选中条目时保留同账号的另一条和其他账号内容', async () => {
+    const records: Record<string, unknown> = {
+      'lightNoteDraft:note:a': { revision: 'first', value: { title: '', content: '\n# 我的笔记\n第二行' } },
+      'lightNoteDraft:note:b': { revision: 'other', value: { title: '另一账号' } },
+      'lightNoteDraftIndex:note:a': { html: { title: '', updatedAt: 12 } },
+      'lightNoteDraft:note:a:html': {
+        revision: 'second',
+        value: { type: 'html', title: '', content: '<p><br></p><p>首行<strong>正文</strong></p><p>末行</p>' },
+      },
+    };
+    const local = {
+      get: async (keys: string | string[]) => Object.fromEntries([keys].flat().map((key) => [key, records[key]])),
+      set: async (values: Record<string, unknown>) => Object.assign(records, values),
+      remove: async (key: string) => delete records[key],
+    };
+    vi.stubGlobal('chrome', { storage: { local } });
+    vi.stubGlobal('navigator', { locks: { request: (_key: string, run: () => unknown) => run() } });
+    const drafts = await listAccountDrafts('a');
+    expect(drafts.map((draft) => draft.title)).toEqual(['首行正文', '我的笔记']);
+    await removeAccountDraft('a', drafts[1]);
+    expect((await listAccountDrafts('a')).map((draft) => draft.title)).toEqual(['首行正文']);
+    expect((await listAccountDrafts('b'))[0].title).toBe('另一账号');
+  });
+
   it('另一窗口的草稿更新不会被旧窗口覆盖或清理', async () => {
     const records: Record<string, unknown> = {};
     const area = {
       get: async (key: string) => ({ [key]: records[key] }),
-      set: async (values: Record<string, unknown>) => { Object.assign(records, values); },
-      remove: async (key: string) => { delete records[key]; },
+      set: async (values: Record<string, unknown>) => {
+        Object.assign(records, values);
+      },
+      remove: async (key: string) => {
+        delete records[key];
+      },
     } as chrome.storage.StorageArea;
     vi.stubGlobal('navigator', { locks: { request: (_key: string, run: () => unknown) => run() } });
     const first = createStoredExtensionDraft<string>(area, 'todo:a');
@@ -75,4 +104,39 @@ describe('浏览器插件账号草稿', () => {
     await expect(createStoredExtensionDraft<string>(area, 'todo:a').load()).resolves.toBe('new draft');
     await expect(createStoredExtensionDraft<string>(area, 'todo:b').load()).resolves.toBeNull();
   });
+});
+
+it('同一账号可新建独立草稿，保存其中一条后其余草稿仍可继续', async () => {
+  const records: Record<string, unknown> = {};
+  const area = {
+    get: async (key: string) => ({ [key]: records[key] }),
+    set: async (values: Record<string, unknown>) => {
+      Object.assign(records, values);
+    },
+    remove: async (key: string) => {
+      delete records[key];
+    },
+  } as chrome.storage.StorageArea;
+  const open = (id: string) =>
+    createStoredExtensionDraft<string>(area, 'draft:' + id, { key: 'index', id, title: (value) => value });
+  vi.stubGlobal('navigator', { locks: { request: (_key: string, run: () => unknown) => run() } });
+  try {
+    const first = open('1');
+    await first.save('旧稿');
+    const next = open('2');
+    await expect(next.load()).resolves.toBeNull();
+    await next.save('新稿');
+    expect(Object.keys(records.index as object)).toHaveLength(2);
+    const before = (records.index as Record<string, { revision: string }>)['2'].revision;
+    await next.save('其他窗口刚刚修改的新稿');
+    await expect(open('2').removeRevision(before)).rejects.toThrow('EXTENSION_DRAFT_CHANGED');
+    expect(await open('2').load()).toBe('其他窗口刚刚修改的新稿');
+    const current = (records.index as Record<string, { revision: string }>)['2'].revision;
+    await open('2').removeRevision(current);
+    expect(Object.keys(records.index as object)).toEqual(['1']);
+    await expect(open('1').load()).resolves.toBe('旧稿');
+    await expect(open('2').load()).resolves.toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

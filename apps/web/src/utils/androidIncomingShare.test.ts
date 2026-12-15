@@ -42,8 +42,15 @@ describe('androidIncomingShare', () => {
   it('按 token 取回原生暂存的分享清单', async () => {
     installBridge(() => ({ status: 'ready', share: { id, text: 'hello', subject: '', files: [] } }));
     const result = await peekAndroidShare();
-    expect(posted[0]).toMatchObject({ type: 'share.peek' });
-    expect(result).toMatchObject({ status: 'ready', share: { id, text: 'hello' } });
+    expect(posted[0]).toMatchObject({ type: 'share.peek', excludeIds: [] });
+    expect(result).toMatchObject({ status: 'ready', queued: false, share: { id, text: 'hello' } });
+  });
+
+  it('向支持连续分享的原生端传递抽屉已接收的批次', async () => {
+    const excludeIds = ['a'.repeat(32), 'b'.repeat(32)];
+    installBridge(() => ({ status: 'ready', queued: true, share: { id, text: 'next', files: [] } }));
+    await expect(peekAndroidShare(excludeIds)).resolves.toMatchObject({ status: 'ready', queued: true, share: { id } });
+    expect(posted[0]).toMatchObject({ type: 'share.peek', excludeIds });
   });
 
   it('复制中的分享返回 preparing，等待原生事件', async () => {

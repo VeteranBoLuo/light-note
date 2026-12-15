@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, reactive } from 'vue';
+import { createApp, h, markRaw, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 import { apiBasePost } from '@/http/request';
@@ -11,28 +11,35 @@ import type { QuickCaptureShareDraft } from '@/utils/incomingShare';
 /**
  * 快速添加 · 系统分享预填。
  *
- * 分享草稿只在挂载时取走一次；保存成功后清理原生暂存并把「继续添加」换成「完成」，
+ * 分享草稿首次挂载时取走，后续文件分享可在同一抽屉追加；保存成功后清理原生暂存并把「继续添加」换成「完成」，
  * 关闭弹窗视为放弃，切换账号则保留暂存等待新身份重新处理。
  */
 
 const account = reactive({ id: 'share-user', adminContext: null as null | { id: string } });
 const layout = { isMobile: false, isTablet: false, isDesktop: true };
 let pendingDraft: QuickCaptureShareDraft | null = null;
-const inbox = {
+const inbox = reactive({
+  quickCaptureShare: null as QuickCaptureShareDraft | null,
+  quickCaptureAppendIds: null as string[] | null,
   quickCaptureType: 'bookmark',
   quickCaptureTypeExplicit: false,
   pendingTotal: 0,
   refreshCount: vi.fn(),
   refreshList: vi.fn(),
-  takeQuickCaptureShare: () => {
-    const draft = pendingDraft;
+  takeQuickCaptureShare(): QuickCaptureShareDraft | null {
+    const draft = this.quickCaptureShare || pendingDraft;
+    this.quickCaptureShare = null;
     pendingDraft = null;
     return draft;
   },
-};
+});
 const todo = { refreshCount: vi.fn(), refreshList: vi.fn() };
-const cloud = { refreshAfterFileMutation: vi.fn().mockResolvedValue(true) };
-const route = reactive({ path: '/workbenches', query: {} });
+const cloud = {
+  folder: { id: 'private-folder' },
+  folderList: [{ id: 'private-folder', name: '当前目录' }],
+  refreshAfterFileMutation: vi.fn().mockResolvedValue(true),
+};
+const route = reactive({ path: '/workbenches', query: {}, get name() { return this.path.slice(1); } });
 vi.mock('@/store/cloudSpace', () => ({ default: () => cloud }));
 
 vi.mock('@/store', () => ({
@@ -159,7 +166,7 @@ describe('快速添加 · 系统分享', () => {
     expect(host.textContent).toContain(zhCN.inbox.shareCaptureEyebrow);
     expect(host.querySelector<HTMLTextAreaElement>('.input-stub')?.value).toBe('示例文章\nhttps://example.com/a');
 
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
 
     expect(apiBasePost).toHaveBeenCalledWith(
@@ -196,7 +203,7 @@ describe('快速添加 · 系统分享', () => {
     expect(host.querySelector('.file-list__source')?.textContent).toBe(zhCN.inbox.fromShare);
     expect(host.textContent).toContain('有 2 个文件无法读取或超出单次上限');
 
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
 
     expect(uploadManagedCloudFile).toHaveBeenCalledWith(
@@ -204,6 +211,66 @@ describe('快速添加 · 系统分享', () => {
       expect.objectContaining({ addToInbox: true, inboxSource: 'system_share' }),
     );
     expect(completeAndroidShare).toHaveBeenCalledWith('a'.repeat(32));
+  });
+
+  it('连续分享同名文件按批次追加，移除后不回填，部分失败只重试剩余项，全部成功再清理各批', async () => {
+    const batch = (id: string) =>
+      draft({
+        id,
+        queued: true,
+        text: '',
+        files: [new File([id], '截图.png', { lastModified: 0 })],
+        skippedFiles: 1,
+        skippedFileCounts: { unreadable: 1 },
+      });
+    const first = batch('a');
+    const third = batch('c');
+    pendingDraft = first;
+    const host = mount();
+    expect(inbox.quickCaptureAppendIds).toEqual(['a']);
+    inbox.quickCaptureShare = markRaw(batch('b'));
+    await settle();
+    expect(host.querySelectorAll('.file-list__item')).toHaveLength(2);
+    host.querySelectorAll<HTMLButtonElement>('.file-list__remove')[1].click();
+    inbox.quickCaptureShare = markRaw(batch('b'));
+    await settle();
+    expect(host.querySelectorAll('.file-list__item')).toHaveLength(1);
+    inbox.quickCaptureShare = markRaw(third);
+    await settle();
+    expect(inbox.quickCaptureAppendIds).toEqual(['a', 'b', 'c']);
+    expect(host.querySelectorAll('.file-list__source')).toHaveLength(2);
+    expect(host.textContent).toContain('3 个文件');
+    const upload = vi.mocked(uploadManagedCloudFile);
+    const success = { fileId: '1', filename: '截图.png', status: '已上传' as const };
+    upload.mockResolvedValueOnce(success).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(success);
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
+    expect(inbox.quickCaptureAppendIds).toBeNull();
+    await settle();
+    expect(completeAndroidShare).not.toHaveBeenCalled();
+    expect(host.querySelectorAll('.file-list__item')).toHaveLength(1);
+    expect(inbox.quickCaptureAppendIds).toEqual(['a', 'b', 'c']);
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
+    await settle();
+    expect(upload.mock.calls.map(([file]) => file)).toEqual([first.files[0], third.files[0], third.files[0]]);
+    expect(vi.mocked(completeAndroidShare).mock.calls).toEqual([['a'], ['b'], ['c']]);
+    expect(inbox.quickCaptureAppendIds).toBeNull();
+  });
+
+  it('超出剩余大小、数量或含新正文时整批等候，关闭只清理当前已接收的批次', async () => {
+    const file = new File(['a'], '文件.txt');
+    pendingDraft = draft({ id: 'a', text: '', queued: true, files: [file] });
+    const host = mount();
+    const large = new File(['b'], '大文件');
+    Object.defineProperty(large, 'size', { value: 500 * 1024 * 1024 });
+    for (const incoming of [{ files: [large] }, { files: Array(100).fill(file) }, { text: '另一条笔记' }]) {
+      inbox.quickCaptureShare = markRaw(draft({ id: 'b', queued: true, text: '', ...incoming }));
+      await settle();
+      expect(inbox.quickCaptureAppendIds).toEqual(['a']);
+      expect(host.querySelectorAll('.file-list__item')).toHaveLength(1);
+    }
+    cleanup?.();
+    cleanup = undefined;
+    expect(vi.mocked(completeAndroidShare).mock.calls).toEqual([['a']]);
   });
 
   it('100 个、500MiB 的分享最多 3 个任务，部分成功刷新当前云空间，重试只上传失败项再刷新', async () => {
@@ -237,7 +304,7 @@ describe('快速添加 · 系统分享', () => {
     const host = mount();
     expect(host.querySelectorAll('.file-list__item')).toHaveLength(100);
     expect(readers.every((read) => read.mock.calls.length === 0)).toBe(true);
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
     expect(readers.filter((read) => read.mock.calls.length)).toHaveLength(3);
     for (let i = 0; i < 35; i++) {
@@ -250,7 +317,7 @@ describe('快速添加 · 系统分享', () => {
     expect(cloud.refreshAfterFileMutation).toHaveBeenCalledTimes(1);
     expect(completeAndroidShare).not.toHaveBeenCalled();
     fail = false;
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
     finishers.splice(0).forEach((resolve) => resolve());
     await settle();
@@ -270,8 +337,13 @@ describe('快速添加 · 系统分享', () => {
       status: '已上传',
     });
     const host = mount();
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
+    // 即便宿主页停留在某个云空间子目录，系统分享仍默认上传到根级。
+    expect(uploadManagedCloudFile).toHaveBeenCalledWith(
+      expect.any(File),
+      expect.objectContaining({ folderId: null, inboxSource: 'system_share' }),
+    );
     expect(cloud.refreshAfterFileMutation).toHaveBeenCalledTimes(path === '/cloudSpace' ? 1 : 0);
     expect(completeAndroidShare).toHaveBeenCalledTimes(1);
   });
@@ -281,7 +353,7 @@ describe('快速添加 · 系统分享', () => {
     pendingDraft = draft({ text: '', files: [new File(['x'], 'image.jpg')] });
     vi.mocked(uploadManagedCloudFile).mockRejectedValue(new Error('upload failed'));
     const host = mount();
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
     expect(cloud.refreshAfterFileMutation).not.toHaveBeenCalled();
     expect(completeAndroidShare).not.toHaveBeenCalled();
@@ -299,7 +371,7 @@ describe('快速添加 · 系统分享', () => {
         }),
     );
     const host = mount();
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
     account.id = 'another-user';
     await nextTick();
@@ -322,7 +394,7 @@ describe('快速添加 · 系统分享', () => {
     const host = mount();
     expect(host.textContent).toContain('超出数量上限');
     expect(host.textContent).toContain('超出总大小上限');
-    expect(buttonByText(host, zhCN.inbox.collect)?.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('.capture-actions button')?.disabled).toBe(true);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('分享文件未加入');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('500 MB');
     expect(host.textContent).toContain('没有文件可上传');
@@ -352,7 +424,7 @@ describe('快速添加 · 系统分享', () => {
     const host = mount();
     expect(host.textContent).toContain(zhCN.inbox.shareTextKept);
 
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
     expect(completeAndroidShare).not.toHaveBeenCalled();
     expect(buttonByText(host, zhCN.inbox.shareFinish)).toBeUndefined();
@@ -360,7 +432,7 @@ describe('快速添加 · 系统分享', () => {
     buttonByText(host, zhCN.inbox.continueCapture)!.click();
     await nextTick();
     expect(host.querySelector<HTMLTextAreaElement>('.input-stub')?.value).toBe('会议白板的说明');
-    buttonByText(host, zhCN.inbox.collect)!.click();
+    host.querySelector<HTMLButtonElement>('.capture-actions button')!.click();
     await settle();
 
     expect(apiBasePost).toHaveBeenCalledWith(
@@ -393,7 +465,7 @@ describe('快速添加 · 系统分享', () => {
     const host = mount();
     expect(host.textContent).toContain(zhCN.inbox.quickCaptureEyebrow);
     expect(host.textContent).not.toContain(zhCN.inbox.shareCaptureEyebrow);
-    expect(buttonByText(host, zhCN.inbox.collect)?.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('.capture-actions button')?.disabled).toBe(true);
     cleanup?.();
     cleanup = undefined;
     expect(completeAndroidShare).not.toHaveBeenCalled();

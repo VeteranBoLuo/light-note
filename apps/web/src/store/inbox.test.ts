@@ -58,7 +58,7 @@ describe('inbox store', () => {
     expect(store.items).toEqual([]);
     expect(store.selectedKeys).toEqual([]);
     expect(store.quickCaptureVisible).toBe(false);
-    expect(store.quickCaptureType).toBe('bookmark');
+    expect(store.quickCaptureType).toBeUndefined();
     expect(store.quickCaptureTypeExplicit).toBe(false);
     expect(store.countReady).toBe(false);
     expect(store.countLoading).toBe(false);
@@ -100,11 +100,20 @@ describe('inbox store', () => {
     expect(store.quickCaptureShare).toBeNull();
   });
 
-  it('无上下文的快速添加默认打开第一个书签入口', () => {
+  it('导航入口预选笔记时仍允许识别书签，明确指定笔记时保持所选类型', () => {
+    const store = useInboxStore();
+    store.openQuickCapture('note', { autoDetectText: true });
+    expect(store.quickCaptureType).toBe('note');
+    expect(store.quickCaptureTypeExplicit).toBe(false);
+    store.openQuickCapture('note');
+    expect(store.quickCaptureTypeExplicit).toBe(true);
+  });
+
+  it('无上下文入口清除上次指定类型，由弹窗按账号选择', () => {
     const store = useInboxStore();
     store.openQuickCapture('note');
     store.openQuickCapture();
-    expect(store.quickCaptureType).toBe('bookmark');
+    expect(store.quickCaptureType).toBeUndefined();
     expect(store.quickCaptureTypeExplicit).toBe(false);
     expect(store.quickCaptureVisible).toBe(true);
   });

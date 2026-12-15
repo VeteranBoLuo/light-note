@@ -12,6 +12,40 @@ type QuickCaptureRefreshTarget = {
 const RESOURCE_CAPTURE_TYPES: readonly InboxCaptureType[] = ['bookmark', 'note', 'file'];
 const ALL_CAPTURE_TYPES: readonly QuickCaptureType[] = [...RESOURCE_CAPTURE_TYPES, 'todo'];
 
+interface CaptureIdentity {
+  id?: string;
+  role?: string;
+  visitorWorkspace?: boolean;
+  adminContext?: unknown;
+  adminPreview?: boolean;
+}
+
+function preferenceKey(user: CaptureIdentity) {
+  if (!user.id || user.role === 'visitor' || user.visitorWorkspace || user.adminContext || user.adminPreview) return;
+  return `light-note:quick-capture:last-type:v1:${encodeURIComponent(user.id)}`;
+}
+
+export function readQuickCaptureType(user: CaptureIdentity): QuickCaptureType {
+  const key = preferenceKey(user);
+  if (!key) return 'bookmark';
+  try {
+    const saved = localStorage.getItem(key);
+    return ALL_CAPTURE_TYPES.find((type) => type === saved) ?? 'bookmark';
+  } catch {
+    return 'bookmark';
+  }
+}
+
+export function rememberQuickCaptureType(user: CaptureIdentity, type: QuickCaptureType) {
+  const key = preferenceKey(user);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, type);
+  } catch {
+    // 禁用本地存储时仍正常完成本次保存。
+  }
+}
+
 export function getAvailableQuickCaptureTypes(_isMobile: boolean): readonly QuickCaptureType[] {
   return ALL_CAPTURE_TYPES;
 }

@@ -1,45 +1,78 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { createApp, h, nextTick } from 'vue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createI18n } from 'vue-i18n';
+import zhCN from '@/i18n/locales/zh-CN';
+import { mobileCreateAction } from '@/utils/mobileResourceHubActions';
+import icon from '@/config/icon';
+import FormalNoteCreateModal from '@/components/noteLibrary/library/FormalNoteCreateModal.vue';
 
-const readSource = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
-const bottomNavigationSource = readSource('src/components/mobile/MobileBottomNav.vue');
-const shellSource = readSource('src/components/mobile/MobileAppShell.vue');
-const createLayerSource = readSource('src/components/mobile/MobileFormalCreateLayer.vue');
-const todaySource = readSource('src/view/workbenches/MobileTodayView.vue');
-const noteLibrarySource = readSource('src/view/noteLibrary/NoteLibrary.vue');
-const cloudSpaceSource = readSource('src/view/cloudSpace/cloudSpace.vue');
+vi.mock('@/http/request', () => ({ apiBasePost: vi.fn().mockResolvedValue({ status: 200, data: [] }) }));
+vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
+vi.mock('@/components/noteLibrary/library/NewNotePickerModal.vue', () => ({
+  default: {
+    template: `<div>
+      <button v-for="type in ['html','markdown','drawing']" :class="type" @click="$emit('selectBlank', type)" />
+      <button class="builtin" @click="$emit('selectBuiltin', { key: 'daily', type: 'markdown' })" />
+      <button class="mine" @click="$emit('selectMine', { id: 'mine', type: 'html' })" />
+      <button class="manage" @click="$emit('manage')" />
+      <button class="cancel" @click="$emit('update:visible', false)" />
+    </div>`,
+  },
+}));
 
-describe('移动端正式新建与快速收集的职责边界', () => {
-  it('今日继续负责快速收集，底部新建通过壳体打开原地创建层', () => {
-    expect(todaySource).toContain('inbox.openQuickCapture');
-    expect(bottomNavigationSource).not.toContain('inbox.openQuickCapture');
-    expect(bottomNavigationSource).toContain("emit('formalCreate', action.key)");
-    expect(shellSource).toContain('@formal-create="openFormalCreate"');
-    expect(shellSource).toContain('MobileFormalCreateLayer');
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+});
+
+function mount() {
+  const host = document.createElement('div');
+  const navigate = vi.fn();
+  const cancel = vi.fn();
+  const app = createApp({ render: () => h(FormalNoteCreateModal, { visible: true, onNavigate: navigate, onCancel: cancel }) });
+  app.mount(host);
+  cleanup = () => {
+    app.unmount();
+    localStorage.removeItem('note-template-recent-usage');
+  };
+  return { navigate, cancel, click: (name: string) => host.querySelector<HTMLButtonElement>('.' + name)!.click() };
+}
+
+describe('正式创建与快速添加的职责边界', () => {
+  it.each([
+    ['html', { type: 'html' }],
+    ['markdown', { type: 'markdown' }],
+    ['drawing', { type: 'drawing' }],
+    ['builtin', { type: 'markdown', builtin: 'daily' }],
+    ['mine', { type: 'html', templateId: 'mine' }],
+  ] as const)('选择 %s 独立创建笔记，不带入快速草稿或目录', async (mode, query) => {
+    const { navigate, click } = mount();
+    await nextTick();
+    click(mode);
+    expect(navigate).toHaveBeenCalledWith({ path: '/noteLibrary/add', query });
   });
 
-  it('笔记和文件由原地创建层承接，书签与待办保留独立完整页面', () => {
-    expect(createLayerSource).toContain('MobileFormalNoteCreateModal');
-    expect(createLayerSource).toContain('MobileCloudUploadDrawer');
-    expect(createLayerSource).not.toContain('MobileBookmarkCreateDrawer');
-    expect(createLayerSource).not.toContain('TodoEditorModal');
-    expect(bottomNavigationSource).toContain("router.push({ name: 'bookmarkEditMg', params: { id: 'add' } })");
-    expect(bottomNavigationSource).toContain("router.push({ name: 'todoCreate' })");
-    expect(bottomNavigationSource).not.toContain('resolveMobileCreateTarget');
+  it('取消后不跳转，管理模板保留独立入口', () => {
+    const { navigate, cancel, click } = mount();
+    click('cancel');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    click('manage');
+    expect(navigate).toHaveBeenCalledWith({ path: '/noteLibrary/templates' });
   });
 
-  it('全局笔记始终新建到根级，模块顶部加号仍保留当前目录上下文', () => {
-    const noteCreateSource = readSource('src/components/mobile/MobileFormalNoteCreateModal.vue');
-    expect(noteCreateSource).toContain("router.push({ path: '/noteLibrary/add', query })");
-    expect(noteCreateSource).not.toContain('parent');
-    expect(noteLibrarySource).toContain('onAdd: showNewNotePicker');
-    expect(noteLibrarySource).not.toContain('consumeFormalNoteCreateIntent');
-  });
-
-  it('全局上传允许选择文件夹并按入口计算默认值，模块顶部加号仍继承当前文件夹', () => {
-    expect(createLayerSource).toContain('defaultUploadFolderId');
-    expect(cloudSpaceSource).toContain('onAdd: () => openCurrentFolderUpload()');
-    expect(cloudSpaceSource).not.toContain('consumeFormalFileCreateIntent');
+  it('各模块创建操作都提供明确名称、说明和有效图标', () => {
+    const { t } = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }).global;
+    for (const kind of ['bookmark', 'note', 'file', 'tag', 'todo'] as const) {
+      const action = mobileCreateAction(t, kind);
+      expect(action.primary).toBe(true);
+      expect(action.label).not.toContain('.');
+      expect(action.description).not.toContain('createHub.');
+      expect(action.icon).toBeTruthy();
+      expect(action.icon).not.toBe(icon.nullImg);
+    }
+    expect(icon.ai.sourceExternal).toBeTruthy();
+    expect(icon.ai.sourceExternal).not.toBe(icon.nullImg);
   });
 });

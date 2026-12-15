@@ -143,8 +143,6 @@ describe('浏览器插件侧栏交互', () => {
     expect(bookmarkSource).toContain('await captureTriggeredPage()');
     expect(bookmarkSource).toContain('await captureCurrentTabAddress()');
     expect(bookmarkSource).toContain('@click="fillCurrentPage"');
-    expect(bookmarkSource).toContain('ln-extension-current-page-fill');
-    expect(bookmarkSource).not.toContain('ln-extension-field__action-row');
     expect(bookmarkSource).toContain('draft.url = page.url');
     expect(bookmarkSource).toContain('draft.name = page.title.slice(0, 255)');
     expect(bookmarkSource).toContain('generateWithAi');
@@ -166,9 +164,6 @@ describe('浏览器插件侧栏交互', () => {
     expect(bookmarkCaptureSource).toContain('saveSnapshot: formal');
     expect(bookmarkSource).toContain('@update:value="updateSelectedTagIds"');
     expect(bookmarkSource).toContain('draft.selectedTagIds.length + draft.selectedNewTags.length > 4');
-    expect(stylesSource).toMatch(
-      /\.ln-extension-form-view > \.ln-extension-current-page-fill\.b_btn \{[\s\S]*min-height: 42px;[\s\S]*border-left-width: 3px;/u,
-    );
   });
 
   it('笔记支持两种格式、安全预览和非空正文切换确认', () => {
@@ -182,7 +177,6 @@ describe('浏览器插件侧栏交互', () => {
     expect(richTextSource).not.toContain('tinymce');
     expect(noteSource).toContain('if (!hasBody.value) return apply()');
     expect(noteSource).toContain('Alert.alert');
-    expect(noteSource).toContain('@click="importCurrentPageText"');
     expect(noteSource).toContain('captureCurrentPageText(target)');
     expect(noteSource).toContain('prepareCurrentPageTextCapture()');
     expect(noteSource).toContain('appendImportedText(page.text)');
@@ -192,28 +186,6 @@ describe('浏览器插件侧栏交互', () => {
     expect(pageTextImportSource).toContain('DOMPurify.sanitize');
     expect(noteSource).toContain('page.title.slice(0, 255)');
     expect(operationIdempotencySource).toContain("crypto.subtle.digest('SHA-256'");
-    expect(noteSource).toContain('ln-extension-note-title-field');
-    expect(stylesSource).toContain('.ln-extension-note-title-field');
-    expect(stylesSource).toMatch(
-      /\.ln-extension-note-editor \{[\s\S]*&:focus-within[\s\S]*\.b-textarea \{[\s\S]*border: 0 !important;/u,
-    );
-    expect(richTextSource).not.toContain('&:focus-visible');
-  });
-
-  it('书签与笔记使用紧凑表单密度，笔记编辑和预览区拥有稳定的可见高度与完整边框', () => {
-    expect(bookmarkSource).toContain('ln-extension-bookmark-view');
-    expect(bookmarkSource).toContain(':rows="3"');
-    expect(noteSource).toContain('ln-extension-note-view');
-    expect(noteSource).toContain('height="38px"');
-    expect(noteSource).toContain(':rows="18"');
-    expect(stylesSource).toMatch(/\.ln-extension-bookmark-view,[\s\S]*gap: 11px;[\s\S]*padding-top: 14px;/u);
-    expect(stylesSource).toMatch(/\.ln-extension-bookmark-mode \{[\s\S]*min-height: 48px;/u);
-    expect(stylesSource).toMatch(
-      /\.ln-extension-note-editor \{[\s\S]*height: clamp\(360px, 50vh, 520px\);[\s\S]*resize: none;/u,
-    );
-    expect(stylesSource).toMatch(
-      /\.ln-extension-note-preview \{[\s\S]*height: clamp\(360px, 50vh, 520px\);[\s\S]*overflow-y: auto;/u,
-    );
     expect(richTextSource).toMatch(/height: 100%;[\s\S]*overflow-y: auto;[\s\S]*scrollbar-gutter: stable;/u);
   });
 
@@ -222,7 +194,6 @@ describe('浏览器插件侧栏交互', () => {
     expect(fileSource).toContain('@drop.prevent="handleDrop"');
     expect(fileSource).toContain('cancelTask(task)');
     expect(fileSource).toContain('retryTask(task)');
-    expect(fileSource.match(/:disabled="uploading"/gu)).toHaveLength(5);
     expect(fileSource).toContain('if (uploading.value) return;');
     expect(fileSource).toContain('partialFailure');
     expect(successSource).toContain("emit('continue')");

@@ -17,7 +17,14 @@ const mocks = vi.hoisted(() => ({
     refreshList: vi.fn(),
     takeQuickCaptureShare: () => null,
   },
-  todo: { refreshCount: vi.fn(), refreshList: vi.fn() },
+  route: { path: '/workbenches' },
+  todo: {
+    refreshCount: vi.fn(),
+    refreshList: vi.fn(),
+    filters: { listId: 'work', tagIds: ['tag-product'] },
+    lists: [{ id: 'work', name: '工作' }],
+    workspaceTags: [{ id: 'tag-product', name: '产品设计' }],
+  },
   detailsPayload: {
     title: '整理移动端待办交接',
     description: '保留快速添加中已经填写的内容',
@@ -39,7 +46,7 @@ vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRouter: () => ({
     push: mocks.routerPush,
-    currentRoute: { value: { path: '/workbenches' } },
+    currentRoute: { value: mocks.route },
   }),
 }));
 vi.mock('@/http/request', () => ({ apiBasePost: vi.fn() }));
@@ -156,6 +163,7 @@ function mountQuickCapture() {
 beforeEach(() => {
   reactive(mocks.user).id = 'capture-test-user';
   mocks.inbox.quickCaptureType = 'todo';
+  mocks.route.path = '/workbenches';
   mocks.releaseOverlay = null;
   vi.clearAllMocks();
   mocks.closeCurrentMobileOverlayThen.mockImplementation(async (close: () => void, next: () => unknown) => {
@@ -173,6 +181,23 @@ afterEach(() => {
 });
 
 describe('快速添加 · 移动端完善详情', () => {
+  it('在待办页快速保存与完善详情都带上当前清单和标签', async () => {
+    mocks.route.path = '/inbox';
+    vi.mocked(previewTodoPlanV2).mockResolvedValueOnce({ status: 400 } as any);
+    const { host } = mountQuickCapture();
+    host.querySelector<HTMLButtonElement>('.save-todo-stub')!.click();
+    await vi.waitFor(() => expect(previewTodoPlanV2).toHaveBeenCalled());
+    expect(vi.mocked(previewTodoPlanV2).mock.calls[0][0]).toMatchObject(mocks.todo.filters);
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.todo-details-stub')!.click();
+    await nextTick();
+    mocks.releaseOverlay?.();
+    await vi.waitFor(() => expect(mocks.routerPush).toHaveBeenCalledWith({
+      name: 'todoCreate',
+      state: { todoInitialValues: { ...mocks.detailsPayload, ...mocks.todo.filters } },
+    }));
+  });
+
   it('结果丢失后重试同一草稿复用创建键，继续添加换键', async () => {
     vi.mocked(previewTodoPlanV2).mockResolvedValue({ status: 200, data: { previewHash: 'same-draft' } } as any);
     vi.mocked(createTodoPlanV2)

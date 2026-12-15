@@ -17,7 +17,7 @@ interface AndroidIncomingShareOptions {
  *
  * - 游客先打开登录框，分享继续留在原生暂存；登录后身份变化会再次触发查询。
  * - 管理员代管上下文不自动打开，避免把自己手机上的分享存进被代管账号。
- * - 快速添加已经打开时不打断用户当前输入，等关闭后再处理。
+ * - 系统分享的文件页可按顺序追加，成功页可就地复用；其他草稿或保存过程中保留原生暂存。
  */
 export function useAndroidIncomingShare(options: AndroidIncomingShareOptions) {
   const user = useUserStore();
@@ -46,14 +46,22 @@ export function useAndroidIncomingShare(options: AndroidIncomingShareOptions) {
   }
 
   function canOpenNow() {
-    return options.authReady.value && !options.blocked.value && !inbox.quickCaptureVisible && !disposed;
+    return (
+      options.authReady.value &&
+      !options.blocked.value &&
+      !disposed &&
+      !inbox.quickCaptureShare &&
+      (!inbox.quickCaptureVisible || inbox.quickCaptureShareFinished || inbox.quickCaptureAppendIds !== null)
+    );
   }
 
   async function checkOnce() {
     if (!canOpenNow()) return;
-    const peek = await peekAndroidShare();
-    if (peek.status !== 'ready' || !canOpenNow()) return;
+    const appendIds = inbox.quickCaptureAppendIds;
+    const peek = await peekAndroidShare(appendIds ?? []);
+    if (peek.status !== 'ready' || !canOpenNow() || appendIds !== inbox.quickCaptureAppendIds) return;
     const share = peek.share;
+    if (appendIds && (!peek.queued || appendIds.includes(share.id))) return;
     if (!user.id || user.role === 'visitor') {
       if (loginPromptedFor !== share.id) {
         loginPromptedFor = share.id;
@@ -69,7 +77,9 @@ export function useAndroidIncomingShare(options: AndroidIncomingShareOptions) {
       }
       return;
     }
-    inbox.openQuickCaptureWithShare(buildQuickCaptureShareDraft(share, createAndroidShareFiles(share)));
+    const draft = buildQuickCaptureShareDraft(share, createAndroidShareFiles(share));
+    draft.queued = peek.queued;
+    inbox.openQuickCaptureWithShare(draft);
   }
 
   const stopListening = onAndroidShareAvailable(() => void check());
@@ -81,8 +91,12 @@ export function useAndroidIncomingShare(options: AndroidIncomingShareOptions) {
       () => user.role,
       () => user.adminContext?.id || '',
       () => inbox.quickCaptureVisible,
+      () => inbox.quickCaptureShareFinished,
+      () => inbox.quickCaptureAppendIds,
     ],
     () => void check(),
+    // 关闭抽屉时先让旧组件卸载并发送 share.complete，再查询下一批。
+    { flush: 'post' },
   );
   onMounted(() => void check());
   onBeforeUnmount(() => {

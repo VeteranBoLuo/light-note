@@ -56,6 +56,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -186,16 +187,20 @@ public final class MainActivity extends Activity {
         incomingShareProgress.showProgress(progress);
         if (progress.result == IncomingShareStore.PrepareResult.UNREADABLE) {
             Toast.makeText(this, R.string.share_unreadable, Toast.LENGTH_LONG).show();
-        } else if (progress.result == IncomingShareStore.PrepareResult.READY && webView != null) {
+        } else if (progress.result == IncomingShareStore.PrepareResult.QUEUE_FULL) {
+            Toast.makeText(this, R.string.share_queue_full, Toast.LENGTH_LONG).show();
+        }
+        // 连续分享只派发最后一次接收进度。即使最后一批失败，也要让网页取走前面的批次。
+        if (progress.result != null && webView != null) {
             webView.evaluateJavascript("window.dispatchEvent(new Event('light-note:native-share'))", null);
         }
     }
 
-    private void reportIncomingShare(String token) {
+    private void reportIncomingShare(String token, JSONObject payload) {
         if (webView == null || isFinishing() || isDestroyed()) return;
-        JSONObject payload;
+        if (!WebViewSupport.isTrustedWebOrigin(webView.getUrl())) return;
         try {
-            payload = IncomingShareStore.peek(this).put("token", token == null ? "" : token);
+            payload.put("token", token == null ? "" : token);
         } catch (JSONException error) {
             return;
         }
@@ -1141,7 +1146,8 @@ public final class MainActivity extends Activity {
                 }
             } else if ("share.peek".equals(messageType)) {
                 String token = payload.optString("token");
-                runOnUiThread(() -> reportIncomingShare(token));
+                JSONArray excludeIds = payload.optJSONArray("excludeIds");
+                IncomingShareStore.peekAsync(this, excludeIds, result -> reportIncomingShare(token, result));
             } else if ("share.complete".equals(messageType)) {
                 IncomingShareStore.complete(this, payload.optString("shareId"));
             } else if ("share.finish".equals(messageType)) {

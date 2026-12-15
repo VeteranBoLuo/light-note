@@ -7,6 +7,8 @@ import android.view.View;
 import android.widget.TextView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.util.ArrayList;
@@ -42,12 +44,13 @@ public class IncomingShareProgressTest {
                 IncomingShareStore.addProgressListener(listener);
             });
             assertTrue(done.await(5, TimeUnit.SECONDS));
-            org.json.JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
+            JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
             assertEquals(0, share.getJSONArray("files").length());
             assertEquals(1, share.getInt("skippedFiles"));
             assertEquals(1, share.getJSONObject("skippedFileCounts").getInt("size_limit"));
             assertEquals("8gb-video0.txt", share.getJSONArray("skippedFileDetails").getJSONObject(0).getString("name"));
             assertEquals(500L * 1024L * 1024L, share.getJSONObject("limits").getLong("bytes"));
+            IncomingShareStore.complete(context, share.getString("id"));
         } finally { main(() -> IncomingShareStore.removeProgressListener(listener)); }
     }
 
@@ -71,13 +74,24 @@ public class IncomingShareProgressTest {
             IncomingShareStore.Progress last = events.get(events.size() - 1);
             assertEquals(102, last.processed);
             assertEquals(IncomingShareStore.PrepareResult.READY, last.result);
-            org.json.JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
+            JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
             assertEquals(100, share.getJSONArray("files").length());
             assertEquals(2, share.getJSONObject("skippedFileCounts").getInt("count_limit"));
+            IncomingShareStore.complete(context, share.getString("id"));
         } finally { main(() -> IncomingShareStore.removeProgressListener(listener)); }
     }
 
-    @Test public void replacementAndResubscriptionCannotDeliverOldCompletion() throws Exception {
+    private JSONArray pendingIds() throws Exception {
+        JSONArray excluded = new JSONArray();
+        JSONObject prior;
+        while ((prior = IncomingShareStore.peek(context, excluded).optJSONObject("share")) != null) {
+            excluded.put(prior.getString("id"));
+        }
+        return excluded;
+    }
+
+    @Test public void consecutiveSharesKeepBothBatchesButOnlyShowLatestProgress() throws Exception {
+        JSONArray excluded = pendingIds();
         List<IncomingShareStore.Progress> events = new CopyOnWriteArrayList<>();
         CountDownLatch done = new CountDownLatch(1);
         IncomingShareStore.ProgressListener listener = progress -> {
@@ -95,10 +109,22 @@ public class IncomingShareProgressTest {
                 IncomingShareStore.addProgressListener(listener);
                 assertEquals(3, events.get(0).total);
             });
-            assertTrue(done.await(10, TimeUnit.SECONDS));
+            assertTrue(done.await(25, TimeUnit.SECONDS));
             assertTrue(events.stream().allMatch(p -> p.total == 3));
             assertEquals(1, events.stream().filter(p -> p.result != null).count());
-            assertEquals(3, IncomingShareStore.peek(context).getJSONObject("share").getJSONArray("files").length());
+            JSONObject first = IncomingShareStore.peek(context, excluded);
+            assertTrue(first.getBoolean("queued"));
+            JSONObject older = first.getJSONObject("share");
+            assertEquals(50, older.getJSONArray("files").length());
+            JSONArray active = new JSONArray(excluded.toString()).put(older.getString("id"));
+            JSONObject newer = IncomingShareStore.peek(context, active).getJSONObject("share");
+            assertEquals(3, newer.getJSONArray("files").length());
+            assertEquals(newer.getString("id"), IncomingShareStore.peek(context).getJSONObject("share").getString("id"));
+            assertEquals("none", IncomingShareStore.peek(context, active.put(newer.getString("id"))).getString("status"));
+            IncomingShareStore.complete(context, older.getString("id"));
+            assertEquals(newer.getString("id"), IncomingShareStore.peek(context, excluded).getJSONObject("share").getString("id"));
+            IncomingShareStore.complete(context, newer.getString("id"));
+            assertEquals("none", IncomingShareStore.peek(context, excluded).getString("status"));
         } finally { main(() -> IncomingShareStore.removeProgressListener(listener)); }
     }
 
@@ -113,9 +139,10 @@ public class IncomingShareProgressTest {
                 IncomingShareStore.accept(context, files("broken", 2));
             });
             assertTrue(done.await(10, TimeUnit.SECONDS));
-            org.json.JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
+            JSONObject share = IncomingShareStore.peek(context).getJSONObject("share");
             assertEquals(0, share.getJSONArray("files").length());
             assertEquals(2, share.getJSONObject("skippedFileCounts").getInt("unreadable"));
+            IncomingShareStore.complete(context, share.getString("id"));
             main(() -> {
                 IncomingShareProgressView view = new IncomingShareProgressView(context);
                 for (boolean night : new boolean[]{false, true}) {
@@ -137,6 +164,7 @@ public class IncomingShareProgressTest {
     @Test public void activityShowsProgressOnColdAndWarmShareAndRestoresAfterRecreation() throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         PrivacyConsentStore.accept(context);
+        JSONArray excluded = pendingIds();
         android.app.Activity activity = null;
         try {
             Intent cold = files("slow-cold", 100).setClass(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -175,10 +203,15 @@ public class IncomingShareProgressTest {
                     IncomingShareStore.addProgressListener(listener);
                     context.startActivity(files("slow-warm", 3).setClass(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 });
-                assertTrue(done.await(10, TimeUnit.SECONDS));
+                assertTrue(done.await(25, TimeUnit.SECONDS));
                 instrumentation.waitForIdleSync();
                 main(() -> assertEquals(View.GONE, progressView(current).getVisibility()));
-                assertEquals(3, IncomingShareStore.peek(context).getJSONObject("share").getJSONArray("files").length());
+                JSONObject firstBatch = IncomingShareStore.peek(context, excluded).getJSONObject("share");
+                assertEquals(100, firstBatch.getJSONArray("files").length());
+                IncomingShareStore.complete(context, firstBatch.getString("id"));
+                JSONObject secondBatch = IncomingShareStore.peek(context, excluded).getJSONObject("share");
+                assertEquals(3, secondBatch.getJSONArray("files").length());
+                IncomingShareStore.complete(context, secondBatch.getString("id"));
             } finally { main(() -> IncomingShareStore.removeProgressListener(listener)); }
         } finally {
             if (activity != null) { android.app.Activity last = activity; main(last::finish); }

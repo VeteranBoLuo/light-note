@@ -12,8 +12,17 @@
         >
           <SvgIcon :src="icon.arrow_left" size="18" aria-hidden="true" />
         </BButton>
-        <img v-else class="ln-extension-logo" :src="extensionLogoUrl" alt="" />
-        <strong class="ln-extension-header__title">{{ t('browserExtension.title') }}</strong>
+        <strong class="ln-extension-header__title">{{ t('browserExtension.' + headings[view]) }}</strong>
+        <a
+          v-if="view === 'home'"
+          class="ln-link"
+          :href="EXTENSION_APP_ORIGIN + '/app'"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ t('browserExtension.panel.open') }} <SvgIcon :src="icon.noteTree.openPage" size="13" aria-hidden="true" />
+        </a>
+        <span class="ln-spacer"></span>
         <BButton
           class="ln-icon-button"
           icon-only
@@ -30,7 +39,7 @@
             :disabled="saving || loggingOut"
             :aria-label="t('browserExtension.account')"
             placement="bottom-right"
-            @select="logout"
+            @select="handleAccountAction"
           >
             <template #default="{ open }">
               <BButton
@@ -42,6 +51,7 @@
               >
                 <span class="ln-extension-account__initial" aria-hidden="true">{{ sessionInitial }}</span>
                 <span class="ln-extension-account__name">{{ sessionLabel }}</span>
+                <SvgIcon :src="icon.pagination.chevron" size="10" aria-hidden="true" />
               </BButton>
             </template>
           </BActionMenu>
@@ -50,12 +60,24 @@
       </div>
     </header>
 
-    <main ref="mainRef" class="ln-extension-main" :inert="authVisible">
+    <main ref="mainRef" class="ln-extension-main" :class="{ 'is-mac': isMac }" :inert="authVisible">
       <section v-if="sessionLoading" class="ln-extension-centered">
         <BLoading :loading="true" inline :title="t('browserExtension.restoringSession')" />
       </section>
 
-      <ExtensionHome v-else-if="view === 'home'" @select="selectResource" />
+      <ExtensionHome
+        v-else-if="view === 'home'"
+        :owner-id="ownerId"
+        :drafts="drafts"
+        :bookmarks="bookmarks"
+        :key="ownerId"
+        @select="selectResource"
+        @manual="openManualBookmark"
+        @discard="discardDraft"
+        @auth-required="openAuth"
+        @busy="saving = $event"
+        @success="showSuccess"
+      />
       <BatchBookmarkCapture
         v-else-if="view === 'batch'"
         v-show="!captureLocked"
@@ -63,41 +85,21 @@
         :draft-owner-id="captureOwnerId"
         @auth-required="openAuth"
         @busy="saving = $event"
+        v-model:excluded="batchExcluded"
         @continue="goHome"
-      />
-      <TodoCapture
-        v-else-if="view === 'todo'"
-        v-show="!captureLocked"
-        :owner-id="ownerId"
-        :draft-owner-id="captureOwnerId"
-        @auth-required="openAuth"
-        @busy="saving = $event"
-        @success="showSuccess"
       />
       <BookmarkCapture
         v-else-if="view === 'bookmark'"
         v-show="!captureLocked"
+        :key="resumeBookmark ? bookmarkIndex : 'current'"
         :owner-id="ownerId"
-        :initial-draft="bookmarkDraft?.ownerId === captureOwnerId ? bookmarkDraft.value : null"
+        :initial-draft="bookmarks[bookmarkIndex] ?? null"
+        :resume="resumeBookmark"
+        :manual="manualBookmark"
+        @page-changed="resumeMatchingBookmark"
+        @separate="startNewBookmark"
         :ai-adoption="bookmarkAiAdoption"
         @draft="rememberBookmarkDraft"
-        @auth-required="openAuth"
-        @busy="saving = $event"
-        @success="showSuccess"
-      />
-      <NoteCapture
-        v-else-if="view === 'note'"
-        v-show="!captureLocked"
-        :owner-id="ownerId"
-        :draft-owner-id="captureOwnerId"
-        @auth-required="openAuth"
-        @busy="saving = $event"
-        @success="showSuccess"
-      />
-      <FileCapture
-        v-else-if="view === 'file'"
-        v-show="!captureLocked"
-        :owner-id="ownerId"
         @auth-required="openAuth"
         @busy="saving = $event"
         @success="showSuccess"
@@ -106,14 +108,42 @@
         v-else-if="view === 'success' && success"
         v-show="!captureLocked"
         :result="success"
+        @select="selectResource"
         @continue="goHome"
+      />
+      <component
+        :is="forms[view]"
+        v-if="view === 'note' || view === 'todo'"
+        v-show="!captureLocked"
+        :owner-id="ownerId"
+        :draft-id="draftId"
+        :draft-owner-id="captureOwnerId"
+        :active="!authVisible && !captureLocked"
+        @auth-required="openAuth"
+        @busy="saving = $event"
+        @success="showSuccess"
+      />
+      <FileCapture
+        v-if="view === 'file' || drafts.file"
+        v-show="view === 'file' && !captureLocked"
+        :owner-id="ownerId"
+        :active="view === 'file' && !authVisible && !captureLocked"
+        @summary="drafts.file = $event"
+        @auth-required="openAuth"
+        @busy="saving = $event"
+        @success="showSuccess"
       />
       <div v-if="captureLocked" class="ln-extension-centered" role="status">
         {{ t('browserExtension.login.resumeAfterSignIn') }}
       </div>
     </main>
 
-    <ExtensionLogin v-if="authVisible" @close="closeAuth" @authenticated="handleAuthenticated" />
+    <ExtensionLogin
+      v-if="authVisible"
+      :expired="captureLocked"
+      @close="closeAuth"
+      @authenticated="handleAuthenticated"
+    />
   </div>
 </template>
 
@@ -135,6 +165,9 @@
   import FileCapture from './components/FileCapture.vue';
   import ExtensionLogin from './components/ExtensionLogin.vue';
   import ExtensionSuccessView from './components/ExtensionSuccessView.vue';
+  import { forgetGuestDrafts } from './useAccountDraft';
+  import { EXTENSION_APP_ORIGIN } from './api';
+  import { EXTENSION_HELP_URL } from './success';
   import { logoutExtension, restoreExtensionSession } from './auth';
   import { createExtensionBookmarkAiAdoption } from './bookmarkAiAdoption';
   import { getExtensionSession, saveExtensionTheme, watchExtensionSession } from './storage';
@@ -150,7 +183,24 @@
   const loggingOut = ref(false);
   const success = ref<ExtensionSuccess | null>(null);
   const captureOwnerId = ref('');
-  const bookmarkDraft = shallowRef<{ ownerId: string; value: BookmarkDraft } | null>(null);
+  const headings = {
+    home: 'title',
+    batch: 'batch.title',
+    todo: 'todo.title',
+    bookmark: 'home.currentPage',
+    note: 'home.newNote',
+    file: 'home.uploadFile',
+    success: 'panel.result',
+  } as const;
+  const forms = { note: NoteCapture, todo: TodoCapture };
+  const draftId = ref('');
+
+  const drafts = ref<Partial<Record<ExtensionEntry, string>>>({});
+  const bookmarks = shallowRef<BookmarkDraft[]>([]);
+  const bookmarkIndex = ref(0);
+  const resumeBookmark = ref(false);
+  const manualBookmark = ref(false);
+  const batchExcluded = ref<string[]>([]);
   const bookmarkAiAdoption = createExtensionBookmarkAiAdoption();
   watch(
     () => session.value?.user?.id || '',
@@ -160,14 +210,49 @@
   const mainRef = ref<HTMLElement | null>(null);
   let authTrigger: HTMLElement | null = null;
   const theme = ref<'day' | 'night'>(document.documentElement.getAttribute('data-theme') === 'night' ? 'night' : 'day');
-  const extensionLogoUrl = chrome.runtime.getURL('icons/icon-32.png');
 
   const ownerId = computed(() => (session.value?.sid ? session.value.user.id : ''));
   const authenticated = computed(() => Boolean(ownerId.value));
   const captureLocked = computed(() => Boolean(captureOwnerId.value && !ownerId.value));
-  const sessionLabel = computed(() => session.value?.user.alias || session.value?.user.email || t('browserExtension.signedIn'));
+  const sessionLabel = computed(
+    () => session.value?.user.alias || session.value?.user.email || t('browserExtension.signedIn'),
+  );
   const sessionInitial = computed(() => Array.from(sessionLabel.value.trim())[0]?.toLocaleUpperCase() || '');
-  const accountActions = computed(() => [{ key: 'logout', label: t('browserExtension.login.logout') }]);
+  const isMac = navigator.platform.startsWith('Mac');
+  const accountActions = computed(() => [
+    { key: 'app', label: t('browserExtension.panel.open'), icon: icon.noteTree.openPage },
+    { key: 'help', label: t('browserExtension.panel.help'), icon: icon.drawingNote.help },
+    { key: 'logout', label: t('browserExtension.login.logout'), danger: true },
+  ]);
+
+  function handleAccountAction(key: string) {
+    if (key === 'logout') return logout();
+    if (key === 'app' || key === 'help')
+      window.open(key === 'app' ? EXTENSION_APP_ORIGIN + '/app' : EXTENSION_HELP_URL, '_blank', 'noopener,noreferrer');
+  }
+
+  function handleSaveShortcut(event: KeyboardEvent) {
+    if (
+      event.key !== 'Enter' ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.shiftKey ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      authVisible.value ||
+      captureLocked.value ||
+      !(event.target instanceof HTMLElement) ||
+      (event.target !== document.body && !mainRef.value?.contains(event.target)) ||
+      document.querySelector('.bAlert, [role="dialog"], [role="alertdialog"], [aria-expanded="true"]')
+    )
+      return;
+    const save = mainRef.value?.querySelector<HTMLButtonElement>('footer button[aria-keyshortcuts]');
+    if (!save || !save.getClientRects().length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!save.disabled) save.click();
+  }
   let sessionRevision = 0;
   let stopSessionWatch: (() => void) | undefined;
   let disposed = false;
@@ -175,11 +260,19 @@
   function applySession(value: ExtensionSession | null) {
     const previousSid = session.value?.sid;
     const nextOwner = value?.user.id || '';
+    if (previousSid && !nextOwner) {
+      forgetGuestDrafts();
+      // Preserve only the visible locked form until reauthentication.
+      drafts.value = {};
+      if (view.value !== 'bookmark') bookmarks.value = [];
+      if (view.value !== 'batch') batchExcluded.value = [];
+    }
     if (nextOwner) {
-      if (captureOwnerId.value && captureOwnerId.value !== nextOwner) resetHome();
-      if (bookmarkDraft.value?.ownerId && bookmarkDraft.value.ownerId !== nextOwner) bookmarkDraft.value = null;
-      if (bookmarkDraft.value && !bookmarkDraft.value.ownerId) {
-        bookmarkDraft.value = { ...bookmarkDraft.value, ownerId: nextOwner };
+      if (
+        (ownerId.value && ownerId.value !== nextOwner) ||
+        (captureOwnerId.value && captureOwnerId.value !== nextOwner)
+      ) {
+        clearWorkspace();
       }
       if (view.value !== 'home') captureOwnerId.value = nextOwner;
     }
@@ -193,10 +286,30 @@
     if (!disposed && revision === sessionRevision) applySession(value);
   }
 
-  function selectResource(type: ExtensionEntry) {
+  function selectResource(type: ExtensionEntry, index?: number | string) {
+    if (saving.value || loggingOut.value) return;
+    manualBookmark.value = false;
+    resumeBookmark.value = typeof index === 'number';
+    bookmarkIndex.value = typeof index === 'number' ? index : 0;
+    if (type === 'note' || type === 'todo') draftId.value = typeof index === 'string' ? index : crypto.randomUUID();
     success.value = null;
     captureOwnerId.value = ownerId.value;
     view.value = type;
+  }
+
+  function openManualBookmark() {
+    if (saving.value || loggingOut.value) return;
+    selectResource('bookmark', bookmarks.value.length);
+    manualBookmark.value = true;
+  }
+
+  function discardDraft(kind: ExtensionEntry, index?: number) {
+    if (kind === 'bookmark') {
+      bookmarks.value = bookmarks.value.filter((_, i) => i !== index);
+    } else {
+      if (kind === 'batch') batchExcluded.value = [];
+      delete drafts.value[kind];
+    }
   }
 
   function resetHome() {
@@ -206,12 +319,34 @@
     view.value = 'home';
   }
 
+  function clearWorkspace() {
+    forgetGuestDrafts();
+    drafts.value = {};
+    bookmarks.value = [];
+    batchExcluded.value = [];
+    resetHome();
+  }
+
   function goHome() {
-    if (!saving.value) resetHome();
+    if (saving.value) return;
+    if (captureLocked.value) clearWorkspace();
+    else resetHome();
+  }
+
+  function resumeMatchingBookmark(url: string) {
+    const index = bookmarks.value.findIndex((item) => item.url === url);
+    if (index >= 0) selectResource('bookmark', index);
+  }
+
+  function startNewBookmark() {
+    bookmarkIndex.value = bookmarks.value.length;
   }
 
   function rememberBookmarkDraft(value: BookmarkDraft) {
-    if (view.value === 'bookmark') bookmarkDraft.value = { ownerId: captureOwnerId.value, value };
+    if (view.value !== 'bookmark') return;
+    const next = [...bookmarks.value];
+    next[bookmarkIndex.value] = value;
+    bookmarks.value = next;
   }
 
   function openAuth() {
@@ -236,8 +371,12 @@
   }
 
   function showSuccess(value: ExtensionSuccess) {
-    if (view.value !== value.type) return;
-    if (value.type === 'bookmark') bookmarkDraft.value = null;
+    if (!ownerId.value) return;
+    if (view.value === 'home' && value.type === 'bookmark') captureOwnerId.value = ownerId.value;
+    else if (view.value !== value.type) return;
+    else if (value.type === 'bookmark')
+      bookmarks.value = bookmarks.value.filter((_, index) => index !== bookmarkIndex.value);
+    delete drafts.value[value.type];
     saving.value = false;
     success.value = value;
     view.value = 'success';
@@ -251,7 +390,7 @@
       await logoutExtension(active);
       await syncSession();
       if (!authenticated.value) {
-        resetHome();
+        clearWorkspace();
         message.success(t('browserExtension.login.loggedOut'));
       }
     } finally {
@@ -278,6 +417,7 @@
   });
 
   onMounted(async () => {
+    window.addEventListener('keydown', handleSaveShortcut, true);
     window.addEventListener('light-note-extension-auth-expired', handleAuthExpired);
     stopSessionWatch = watchExtensionSession((value) => {
       sessionRevision++;
@@ -294,6 +434,7 @@
   });
 
   onBeforeUnmount(() => {
+    window.removeEventListener('keydown', handleSaveShortcut, true);
     disposed = true;
     stopSessionWatch?.();
     window.removeEventListener('light-note-extension-auth-expired', handleAuthExpired);
@@ -313,56 +454,59 @@
   .ln-extension-header__inner {
     box-sizing: border-box;
     width: min(100%, var(--ln-extension-content-width));
-    min-height: .ui-control(53px)[];
+    min-height: .ui-control(50px) [];
     margin-inline: auto;
-    padding: .ui-space(6px)[] var(--ln-extension-gutter);
+    padding: .ui-space(6px) [] var(--ln-extension-gutter);
     display: flex;
     align-items: center;
-    gap: .ui-space(7px)[];
+    gap: .ui-space(7px) [];
   }
 
-  .ln-extension-logo {
-    display: block;
-    width: .ui-layout(29px)[];
-    height: .ui-layout(29px)[];
-    flex: none;
+  .ln-spacer {
+    flex: 1;
+  }
+  @media (max-width: 439px) {
+    .ln-extension-account__name {
+      display: none;
+    }
   }
 
   .ln-extension-header__title {
-    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: .ui-font(14px)[];
+    font-size: .ui-font(16px) [];
   }
 
   .ln-extension-account.b_btn {
-    gap: .ui-space(6px)[];
-    padding-inline: .ui-space(4px)[];
+    gap: .ui-space(6px) [];
+    padding-inline: .ui-space(4px) [];
     background: transparent;
     transition: none;
-    font-size: .ui-font(12px)[];
+    font-size: .ui-font(12px) [];
     font-weight: 620;
 
-    &:hover { background: var(--workspace-hover); }
+    &:hover {
+      background: var(--workspace-hover);
+    }
   }
 
   .ln-extension-account__initial {
-    width: .ui-layout(22px)[];
-    height: .ui-layout(22px)[];
+    width: .ui-layout(22px) [];
+    height: .ui-layout(22px) [];
     flex: none;
     display: grid;
     place-items: center;
     border-radius: 50%;
     background: var(--workspace-purple-selected);
     color: var(--workspace-purple-text);
-    font-size: .ui-font(11px)[];
+    font-size: .ui-font(11px) [];
     line-height: 1;
   }
 
   .ln-extension-account__name {
-    max-width: .ui-layout(112px)[];
+    max-width: .ui-layout(112px) [];
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -1,38 +1,49 @@
 <template>
   <!-- 快速添加只承担低成本捕获；待办的完整字段转交独立抽屉。 -->
   <component :is="shellComponent" v-bind="shellProps" @close="close" @update:visible="syncVisible">
-    <div class="capture-modal" @paste="handlePaste">
-      <MobileNoticeStrip
-        v-if="bookmark.isMobile"
-        class="capture-intro-strip"
-        :title="captureEyebrow"
-        :description="captureHint"
-      />
-      <div v-else class="capture-intro">
-        <span class="capture-intro__eyebrow">{{ captureEyebrow }}</span>
-        <div class="capture-intro__description">
-          <p>{{ captureHint }}</p>
-          <!--
-            入口跟随当前 Tab：待办是行动对象、不进待整理队列，显示「前往待整理 N」
-            会把用户送到一个根本不含刚创建待办的列表。待办入口也不带数字 ——
-            那个数字已由顶栏待办角标承担，弹框里再重复一次只会分散注意力。
-          -->
-          <BButton
-            v-if="!bookmark.isMobile"
-            size="small"
-            class="capture-intro__inbox-link"
-            v-click-log="captureTargetLog"
-            @click="goCaptureTarget"
-          >
-            <span>{{ captureTargetLabel }}</span>
-            <span v-if="!isTodoCapture && inbox.pendingTotal > 0" class="capture-intro__pending-count">
-              {{ displayPendingTotal }}
-            </span>
-          </BButton>
+    <template v-if="!successText && (!isTodoCapture || pendingShare)" #[targetSlot]>
+      <BButton
+        class="capture-target"
+        type="text"
+        :leading-icon="bookmark.isMobile ? undefined : icon.contextMenu.inbox"
+        trailing-chevron
+        v-click-log="captureTargetLog"
+        @click="goCaptureTarget"
+      >
+        {{ captureTargetLabel }}<span v-if="!isTodoCapture && inbox.pendingTotal"> · {{ displayPendingTotal }}</span>
+      </BButton>
+    </template>
+    <div class="capture-modal" :class="{ 'is-english': locale.startsWith('en') }" @paste="handlePaste">
+      <div v-if="!successText" class="capture-intro">
+        <span class="capture-folder" aria-hidden="true">
+          <span class="capture-folder__leaf"></span>
+          <span class="capture-folder__pocket"><SvgIcon :src="icon.common.plus" size="18" /></span>
+        </span>
+        <div>
+          <strong>{{ isTodoCapture && !pendingShare ? t('inbox.quickTodoHeading') : captureEyebrow }}</strong>
+          <span>{{ isTodoCapture && !pendingShare ? t('inbox.quickTodoHint') : captureHint }}</span>
         </div>
       </div>
+      <BTabs
+        v-if="!successText"
+        :active-tab="captureType"
+        :inert="submitting"
+        @update:active-tab="selectType"
+        class="capture-tabs"
+        :options="typeOptions"
+        variant="pill"
+        @select="manualType = true"
+        @change="handleTypeChange"
+      >
+        <template #label="{ tab }">
+          <span class="capture-tab-label" :class="`is-${tab.key}`">
+            <SvgIcon :src="typeIcons[tab.key as ActionCaptureType]" size="18" aria-hidden="true" />{{ tab.label }}
+          </span>
+        </template>
+      </BTabs>
+
       <div
-        v-if="pendingShare && (captureType === 'file' || pendingShare.skippedFiles)"
+        v-if="pendingShare && (pendingShare.skippedFiles || showShareLimits)"
         class="share-file-report capture-file-notice"
       >
         <MobileNoticeStrip
@@ -75,17 +86,8 @@
           </li>
         </ul>
       </div>
-      <BTabs
-        v-model:active-tab="captureType"
-        class="capture-tabs"
-        :options="typeOptions"
-        variant="segment"
-        @select="manualType = true"
-        @change="handleTypeChange"
-      />
-
       <template v-if="!successText">
-        <section class="capture-workspace" :class="`is-${captureType}`">
+        <section class="capture-workspace" :class="[`is-${captureType}`, { 'has-retry': pendingConfirmation }]">
           <QuickTodoForm
             v-if="captureType === 'todo'"
             :saving="submitting"
@@ -94,37 +96,123 @@
             :reminder-presets-enabled="quickReminderPresetsEnabled"
             @submit="submitTodo"
             @details="openTodoDetails"
-          />
+          >
+            <template v-if="todoDestination" #destination>
+              <p class="capture-help">{{ t('inbox.quickTodoDestination') }} · {{ todoDestination }}</p>
+            </template>
+          </QuickTodoForm>
           <template v-else>
             <div class="capture-panel-intro">
-              <strong>{{ capturePanelTitle }}</strong>
-              <span>{{ capturePanelHint }}</span>
-              <span v-if="captureType === 'bookmark'">{{ t('inbox.quickCapturePanels.bookmark.analysisHint') }}</span>
+              <strong v-if="captureType === 'file'">{{ capturePanelTitle }}</strong>
+              <label v-else :for="`capture-${captureType}`">{{ capturePanelTitle }}</label>
+              <div class="capture-panel-actions">
+                <span class="capture-destination">
+                  <SvgIcon
+                    :src="captureType === 'file' ? icon.resource.file : icon.common.folderOutline"
+                    size="16"
+                    aria-hidden="true"
+                  />
+                  {{ t(`inbox.quickCapturePanels.${captureType}.library`) }}
+                </span>
+                <BButton
+                  v-if="captureType === 'note'"
+                  class="capture-formal-note"
+                  aria-haspopup="dialog"
+                  type="soft"
+                  size="small"
+                  :disabled="submitting || openingFormalNote"
+                  @click="openFormalNote"
+                >
+                  {{ t('inbox.quickCapturePanels.note.formalCreate') }}
+                  <SvgIcon :src="icon.ai.sourceExternal" size="14" aria-hidden="true" />
+                </BButton>
+              </div>
+              <p v-if="captureType === 'file'" class="capture-help">{{ capturePanelHint }}</p>
             </div>
-
             <BInput
-              v-if="captureType !== 'file' || density !== 'standard'"
+              v-if="captureType !== 'file'"
+              :id="`capture-${captureType}`"
               v-model:value="content"
               class="capture-resource-input"
-              :class="{ 'is-sizing-only': captureType === 'file' }"
-              :aria-hidden="captureType === 'file' || undefined"
-              :disabled="captureType === 'file'"
-              type="textarea"
-              :rows="7"
+              :disabled="submitting"
+              :clearable="captureType === 'bookmark' && !submitting"
+              :aria-invalid="captureType === 'bookmark' && !!content && !validUrl"
+              :aria-describedby="captureType === 'bookmark' ? 'capture-url-hint' : undefined"
+              height="48px"
+              :type="captureType === 'bookmark' ? 'text' : 'textarea'"
+              :inputmode="captureType === 'bookmark' ? 'url' : 'text'"
+              :rows="4"
               :maxlength="60000"
               :placeholder="capturePlaceholder"
               @input="detectType"
-            />
-            <div v-if="captureType === 'bookmark' && content" class="detected-type">
-              {{ validUrl ? t('inbox.detectedBookmark') : t('inbox.invalidUrl') }}
+            >
+              <template #prefix>
+                <SvgIcon
+                  v-if="captureType === 'bookmark'"
+                  :src="icon.noteDetail.toolbar.link"
+                  size="20"
+                  aria-hidden="true"
+                />
+              </template>
+            </BInput>
+            <p
+              v-if="captureType === 'bookmark'"
+              id="capture-url-hint"
+              class="capture-help capture-assist"
+              :class="{ 'is-error': content && !validUrl }"
+            >
+              <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
+              {{ content && !validUrl ? t('inbox.invalidUrl') : capturePanelHint }}
+            </p>
+            <div v-if="captureType === 'note'" class="capture-title-field">
+              <label for="quick-note-title">{{ t('inbox.quickNoteTitle') }}</label>
+              <div class="capture-title-row">
+                <BInput
+                  id="quick-note-title"
+                  height="42px"
+                  aria-describedby="capture-note-hint"
+                  :value="displayTitle"
+                  :disabled="submitting"
+                  :maxlength="255"
+                  :placeholder="t('inbox.quickNoteTitlePlaceholder')"
+                  @update:value="editNoteTitle"
+                />
+                <BButton
+                  type="soft"
+                  class="capture-name"
+                  :leading-icon="icon.organize.spark"
+                  :loading="naming"
+                  :disabled="submitting || !content.trim()"
+                  @click="suggestTitle"
+                  >{{ t('inbox.quickNameWithAi') }}</BButton
+                >
+              </div>
+              <p
+                id="capture-note-hint"
+                class="capture-help capture-assist"
+                role="status"
+                :class="{ 'is-error': namingError }"
+              >
+                <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
+                {{
+                  namingError ||
+                  (naming ? t('inbox.quickNaming') : titleFromAi ? t('inbox.quickNamed') : capturePanelHint)
+                }}
+              </p>
+            </div>
+            <div v-if="captureType === 'bookmark' || (captureType === 'note' && content.trim())" class="capture-handoff">
+              <span class="capture-handoff__icon" aria-hidden="true">
+                <SvgIcon :src="icon.noteDetail.diagramTools.edit" size="20" />
+              </span>
+              <strong>{{ t(`inbox.quickCapturePanels.${captureType}.editorTitle`) }}</strong>
+              <p class="capture-help">{{ t(`inbox.quickCapturePanels.${captureType}.editorHint`) }}</p>
+              <BButton type="secondary" trailing-chevron :disabled="submitting" @click="openFullEditor">
+                {{ t(`inbox.quickCapturePanels.${captureType}.editorAction`) }}
+              </BButton>
             </div>
 
-            <div v-if="captureType === 'file'" class="file-capture">
-              <p v-if="!fileSelectionTooLarge" class="file-selection-guidance">
-                {{ t('inbox.quickCaptureFileLimits', { count: INCOMING_SHARE_MAX_FILES, size: MAX_FILE_TOTAL_MB }) }}
-                {{ shareSizeExceeded ? '' : t('inbox.quickCaptureLargeFileHint') }}
-              </p>
-              <div v-else class="capture-file-notice">
+            <div v-if="captureType === 'file'" class="file-capture" :class="{ 'has-files': files.length }">
+              <div v-if="fileSelectionTooLarge" class="capture-file-notice">
                 <MobileNoticeStrip
                   class="capture-file-warning"
                   tone="warning"
@@ -154,28 +242,55 @@
                   @dragover.prevent
                   @drop.prevent.stop="handleDrop"
                 >
-                  <strong>{{ t('inbox.chooseFiles') }}</strong>
-                  <template v-if="!bookmark.isMobile">
-                    <span>{{ t('inbox.dropOrPasteFiles') }}</span>
-                    <kbd>{{ t('inbox.pasteShortcut') }}</kbd>
-                  </template>
+                  <span class="file-capture__art" aria-hidden="true">
+                    <SvgIcon :src="icon.toolbox.upload" size="22" />
+                  </span>
+                  <span class="file-capture__label">
+                    <strong>{{ t('inbox.chooseFiles') }}</strong>
+                    <span v-if="!bookmark.isMobile">{{ t('inbox.dropOrPasteFiles') }}</span>
+                  </span>
+                  <kbd v-if="!bookmark.isMobile">{{ t('inbox.pasteShortcut') }}</kbd>
                 </BButton>
               </BUpload>
+              <p v-if="!fileSelectionTooLarge" class="file-selection-guidance capture-help capture-assist">
+                <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
+                <span>
+                  {{ t('inbox.quickCaptureFileLimits', { count: INCOMING_SHARE_MAX_FILES, size: MAX_FILE_TOTAL_MB }) }}
+                  {{ shareSizeExceeded ? '' : t('inbox.quickCaptureLargeFileHint') }}
+                </span>
+              </p>
+              <BSelect
+                v-model:value="fileFolderId"
+                variant="row"
+                :row-label="t('inbox.quickCapturePanels.file.destination')"
+                :leading-icon="icon.common.folderOutline"
+                truncate-start
+                :options="folderOptions"
+                :loading="foldersLoading"
+                :disabled="submitting || pendingConfirmation"
+                :show-search="folderOptions.length > 8"
+                search-in-dropdown
+                @open-change="loadFolders"
+              >
+                <template #option-prefix>
+                  <SvgIcon :src="icon.common.folderOutline" color="var(--resource-file-color)" aria-hidden="true" />
+                </template>
+              </BSelect>
               <p v-if="submitting && uploadProgress.total" class="file-upload-status" role="status">
                 {{ t('inbox.captureFilesProgress', uploadProgress) }}
               </p>
               <p v-if="fileUploadNotice" class="file-upload-status" role="status">{{ fileUploadNotice }}</p>
-              <div v-if="files.length" class="file-selection">
+              <div v-if="files.length" ref="fileSelection" class="file-selection">
                 <div class="file-selection__header">
                   <div>
                     <strong>{{ t('inbox.selectedFiles', { count: files.length }) }}</strong>
                     <span>{{ formatFileSize(totalFileSize) }}</span>
                   </div>
-                  <BButton size="small" :disabled="submitting" @click="clearFiles">{{
+                  <BButton type="text" size="small" :disabled="submitting" @click="clearFiles">{{
                     t('inbox.clearSelectedFiles')
                   }}</BButton>
                 </div>
-                <div class="file-list">
+                <div ref="fileList" class="file-list">
                   <div v-for="(file, index) in files" :key="selectedFileKey(file)" class="file-list__item">
                     <span class="file-list__icon">
                       <SvgIcon :src="icon.resource.file" size="18" aria-hidden="true" />
@@ -193,6 +308,8 @@
                     </span>
                     <BButton
                       size="small"
+                      type="ghost"
+                      icon-only
                       class="file-list__remove"
                       :disabled="submitting"
                       :aria-label="t('inbox.removeSelectedFile', { name: file.name })"
@@ -206,9 +323,21 @@
             </div>
 
             <div class="capture-actions" :class="{ 'is-sticky': bookmark.isMobile }">
-              <BButton @click="close">{{ t('common.cancel') }}</BButton>
-              <BButton type="primary" :loading="submitting" :disabled="!canSubmit" @click="submit">
+              <p v-if="pendingConfirmation" class="capture-help capture-retry-hint">{{
+                t('inbox.quickConfirmRetry')
+              }}</p>
+              <BCheckbox v-model="queueChoices[captureType]" controlled :disabled="submitting || pendingConfirmation">
                 {{ t('inbox.collect') }}
+              </BCheckbox>
+              <BButton
+                type="primary"
+                size="large"
+                :leading-icon="icon.organize.check"
+                :loading="submitting"
+                :disabled="!canSubmit"
+                @click="submit"
+              >
+                {{ t(`inbox.quickCapturePanels.${captureType}.save`) }}
               </BButton>
             </div>
           </template>
@@ -220,24 +349,35 @@
           <span class="capture-success__icon" aria-hidden="true">
             <SvgIcon :src="icon.organize.check" size="16" />
           </span>
-          <span>{{ successText }}</span>
+          <strong>{{ successText }}</strong>
+          <span v-if="capturedResource?.title" class="capture-saved-title">{{ capturedResource.title }}</span>
+        </div>
+        <div v-if="capturedResource && capturedResource.type !== 'todo'" class="capture-receipt">
+          <div
+            ><span>{{ t('inbox.quickDestination') }}</span
+            ><strong>{{ t(`inbox.quickCapturePanels.${capturedResource.type}.library`) }}</strong></div
+          >
+          <div
+            ><span>{{ t('inbox.quickOrganizeStatus') }}</span
+            ><strong>{{ t(capturedResource.pending ? 'inbox.quickPending' : 'inbox.quickNotPending') }}</strong></div
+          >
         </div>
         <div class="capture-success__actions">
-          <BButton class="capture-success__link" size="small" @click="openCapturedResource">
-            {{ t('inbox.openCaptured') }}
-          </BButton>
           <BButton class="capture-success__link" size="small" @click="goInbox">{{ successTargetLabel }}</BButton>
+          <BButton class="capture-success__open" type="primary" size="small" @click="openCapturedResource">{{
+            t('inbox.openCaptured')
+          }}</BButton>
           <!-- 从其他应用分享进来时，保存后最常见的下一步是回到原应用，「完成」替代「继续添加」。 -->
           <BButton
             v-if="showShareFinish"
             class="capture-success__continue"
-            type="primary"
+            type="text"
             size="small"
             @click="finishShare"
           >
             {{ t('inbox.shareFinish') }}
           </BButton>
-          <BButton v-else class="capture-success__continue" type="primary" size="small" @click="continueCapture">
+          <BButton v-else class="capture-success__continue" type="text" size="small" @click="continueCapture">
             {{ t('inbox.continueCapture') }}
           </BButton>
         </div>
@@ -245,6 +385,14 @@
     </div>
   </component>
 
+  <component
+    :is="formalPicker"
+    v-if="formalPicker"
+    :visible="formalPickerVisible"
+    :draft-hint="content.trim() || displayTitle.trim() ? t('inbox.quickCapturePanels.note.draftHint') : ''"
+    @cancel="finishFormalPicker()"
+    @navigate="finishFormalPicker"
+  />
   <TodoEditorModal
     v-if="!bookmark.isMobile"
     v-model:visible="todoDetailsVisible"
@@ -255,14 +403,26 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
+  import { resolveBookmarkUrlInput } from '@lightnote/shared';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
+  import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
+  import {
+    discardQuickEditorDraft,
+    quickCaptureOwner,
+    readQuickEditorDraft,
+    recordSavedQuickTitle,
+    stageQuickEditorDraft,
+  } from '@/utils/quickCaptureEditor';
+  import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import { resolveMobileUploadDefaultFolderId } from '@/utils/mobileUploadDestination';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import QuickTodoForm from '@/components/todo/QuickTodoForm.vue';
@@ -271,6 +431,8 @@
   import { apiBasePost } from '@/http/request';
   import {
     createManagedUploadBatchRequest,
+    fetchCloudFolders,
+    type CloudFolderOption,
     uploadManagedCloudFile,
     type CloudUploadResult,
     type ManagedCloudUploadReceipt,
@@ -285,8 +447,11 @@
     getAvailableQuickCaptureTypes,
     getQuickCaptureInboxTarget,
     hasCaptureBookmarkCandidate,
+    normalizeCaptureUrl,
     isQuickCaptureWorkspaceActive,
     normalizeQuickCaptureType,
+    readQuickCaptureType,
+    rememberQuickCaptureType,
     refreshQuickCaptureStores,
   } from '@/utils/inboxCapture';
   import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
@@ -303,8 +468,8 @@
   import type { ActionCaptureType } from '@/store/inbox';
   import icon from '@/config/icon';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import { findVerticalScrollContainer, scrollIntoContainer } from '@/utils/scrolling';
   import MobileNoticeStrip from '@/components/mobile/MobileNoticeStrip.vue';
-  import { useUiDensity } from '@/composables/useUiDensity';
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { completeAndroidShare, finishAndroidShare } from '@/utils/androidIncomingShare';
   import {
@@ -320,7 +485,8 @@
 
   /** 当前弹窗承接的系统分享；completed 表示内容已保存、原生暂存已清理。 */
   interface ShareCaptureState extends ShareSkipReport {
-    id: string;
+    ids: string[];
+    queued: boolean;
     initialText: string;
     bookmarkName: string;
     receivedFiles: number;
@@ -331,28 +497,38 @@
   }
 
   const visible = defineModel<boolean>('visible');
-  const emit = defineEmits<{ captured: [] }>();
+  const emit = defineEmits<{ captured: [kind: ActionCaptureType] }>();
   const { t, locale } = useI18n();
-  const { density } = useUiDensity();
   const router = useRouter();
   const bookmark = bookmarkStore();
   const user = useUserStore();
-  const captureOwner = computed(() =>
-    JSON.stringify([user.id, user.adminContext?.id, user.adminContext?.subjectUserId]),
-  );
+  const captureOwner = computed(() => quickCaptureOwner(user));
   const inbox = inboxStore();
   const todo = todoStore();
-  const captureType = ref<ActionCaptureType>(inbox.quickCaptureType);
+  const initialCaptureType = () =>
+    normalizeQuickCaptureType(inbox.quickCaptureType ?? readQuickCaptureType(user), bookmark.isMobile);
+  const captureType = ref<ActionCaptureType>(initialCaptureType());
 
-  const shellTitle = computed(() => t('inbox.quickCapture'));
+  const shellTitle = computed(() => t(successText.value ? 'inbox.quickSaveResult' : 'inbox.quickCapture'));
   /*
    * 详情抽屉打开期间隐藏快速添加外壳。这里必须是独立状态，不能由 todoDetailsVisible
    * 反推：移动端要先关外壳、等它的 history 占位真正出栈，再打开详情抽屉，
    * 两个动作得能分别控制（详见 openTodoDetails）。
    */
   const quickShellSuppressed = ref(false);
+  const formalPicker = shallowRef<typeof import('@/components/noteLibrary/library/FormalNoteCreateModal.vue')['default']>();
+  const formalPickerVisible = ref(false);
+  const openingFormalNote = ref(false);
+  let formalSource: string | null = null;
   const quickShellVisible = computed(() => visible.value === true && !quickShellSuppressed.value);
   const shellComponent = computed(() => (bookmark.isMobile ? BDrawer : BModal));
+  const targetSlot = computed(() => (bookmark.isMobile ? 'header-actions' : 'headerActions'));
+  const drawerClass = computed(() => {
+    if (successText.value) return 'quick-capture-result';
+    if (pendingShare.value) return 'quick-capture-shell is-share';
+    if (captureType.value === 'file' && !files.value.length) return 'quick-capture-shell is-empty-file';
+    return `quick-capture-shell is-${captureType.value}`;
+  });
   const shellProps = computed(() =>
     bookmark.isMobile
       ? {
@@ -363,7 +539,8 @@
           height: captureType.value === 'todo' ? '88vh' : '83vh',
           mobileFullScreen: false,
           mobileCenteredHeader: true,
-          bodyPadding: '14px 14px 0',
+          panelClass: drawerClass.value,
+          bodyPadding: '0',
           // 快速添加包含尚未保存的文本、待办选项和文件。移动端统一只通过
           // 明确关闭按钮或系统返回退出，避免同一抽屉随草稿状态改变关闭规则。
           maskClosable: false,
@@ -372,7 +549,8 @@
           visible: quickShellVisible.value,
           title: shellTitle.value,
           showFooter: false,
-          width: 'min(var(--ui-layout-680, 680px), 92vw)',
+          modalClass: successText.value ? 'quick-capture-result' : 'quick-capture-shell',
+          width: 'min(var(--ui-layout-660, 660px), 92vw)',
           maskClosable: !submitting.value,
         },
   );
@@ -382,6 +560,91 @@
   }
 
   const content = ref('');
+  let switchingTextDraft = false;
+  const textDrafts = { bookmark: '', note: '' };
+  const queueChoices = ref({ bookmark: true, note: true, file: true });
+  const uncertainNote = ref<{ title: string; content: string } | null>(null);
+  const noteTitle = ref<string | null>(null);
+  const aiTitleRequestId = ref('');
+  const titleFromAi = computed(() => Boolean(aiTitleRequestId.value));
+  const naming = ref(false);
+  const namingError = ref('');
+  let namingRequest: AbortController | null = null;
+  const defaultTitle = computed(() =>
+    content.value.trim() ? buildMarkdownNotePayload(content.value, t('inbox.untitledNote')).title : '',
+  );
+  const displayTitle = computed(() => noteTitle.value ?? defaultTitle.value);
+  let editorTransfer: { token: string; source: string; owner: string } | null = null;
+  const typeIcons = { ...icon.resource, todo: icon.todoWorkspace.checkSquare };
+
+  function cancelNaming() {
+    namingRequest?.abort();
+    namingRequest = null;
+    naming.value = false;
+    namingError.value = '';
+  }
+
+  function editNoteTitle(value: string) {
+    cancelNaming();
+    noteTitle.value = value;
+    aiTitleRequestId.value = '';
+  }
+
+  async function suggestTitle() {
+    if (
+      !content.value.trim() ||
+      naming.value ||
+      submitting.value ||
+      blockGuestWrite('inbox-capture', t('inbox.guestPrompt'))
+    )
+      return;
+    const request = new AbortController();
+    namingRequest = request;
+    naming.value = true;
+    namingError.value = '';
+    try {
+      const reply = await executeAiSkill(
+        createAiSkillRequest({
+          skillId: 'note.transform_text',
+          input: { operation: 'title', text: content.value, instruction: t('inbox.quickTitleInstruction') },
+          surface: 'quick_capture.note',
+        }),
+        { signal: request.signal },
+      );
+      if (request.signal.aborted) return;
+      const title =
+        reply.result?.kind === 'grounded_markdown' && typeof reply.result.content === 'string'
+          ? reply.result.content
+              .trim()
+              .replace(/^#{1,6}\s+/, '')
+              .trim()
+          : '';
+      if (!title || /[\r\n]/.test(title)) throw new Error(t('inbox.quickNamingFailed'));
+      noteTitle.value = title.slice(0, 255);
+      aiTitleRequestId.value = reply.requestId;
+    } catch (error) {
+      if (!request.signal.aborted)
+        namingError.value = error instanceof Error ? error.message : t('inbox.quickNamingFailed');
+    } finally {
+      if (namingRequest === request) {
+        naming.value = false;
+        namingRequest = null;
+      }
+    }
+  }
+  watch(
+    content,
+    () => {
+      cancelNaming();
+      if (!switchingTextDraft && captureType.value === 'note' && titleFromAi.value) {
+        noteTitle.value = null;
+        aiTitleRequestId.value = '';
+      }
+    },
+    { flush: 'sync' },
+  );
+  watch(captureType, cancelNaming, { flush: 'sync' });
+
   let noteOperation: { payload: string; key: string } | null = null;
   let todoOperation: { payload: string; key: string } | null = null;
   let captureGeneration = 0;
@@ -398,6 +661,8 @@
     { flush: 'sync' },
   );
   const files = ref<ManagedCloudUploadFile[]>([]);
+  const fileSelection = ref<HTMLElement | null>(null);
+  const fileList = ref<HTMLElement | null>(null);
   const fileSelectionTooLarge = ref(false);
   const fileUploadNotice = ref('');
   const fileReadFailures = ref<Record<string, boolean>>({});
@@ -405,8 +670,22 @@
   const uploadProgress = ref({ processed: 0, total: 0 });
   let fileUploadController: AbortController | null = null;
   const fileUploadReceipts = new Map<ManagedCloudUploadFile, ManagedCloudUploadReceipt>();
+  const hasUnconfirmedUpload = computed(
+    () =>
+      captureType.value === 'file' &&
+      Boolean(fileUploadNotice.value) &&
+      files.value.some((file) => fileUploadReceipts.get(file)?.pending),
+  );
+  const pendingConfirmation = computed(
+    () =>
+      hasUnconfirmedUpload.value ||
+      (captureType.value === 'note' &&
+        uncertainNote.value?.title === (displayTitle.value.trim() || defaultTitle.value) &&
+        uncertainNote.value.content === content.value),
+  );
   const pastedFileKeys = new Set<string>();
-  const sharedFileKeys = new Set<string>();
+  // 不同分享中的同名同大小文件可能都有索引 0，按批次和位置区分。
+  const sharedFileKeys = new WeakMap<ManagedCloudUploadFile, string>();
   const shareCapture = ref<ShareCaptureState | null>(null);
   const submitting = ref(false);
   const successText = ref('');
@@ -415,7 +694,9 @@
   const todoDetailsVisible = ref(false);
   const quickReminderPresetsEnabled = ref(true);
   const todoDraft = ref<TodoCreateInitialValues | undefined>();
-  const capturedResource = ref<{ type: ActionCaptureType; id?: string; title?: string } | null>(null);
+  const capturedResource = ref<{ type: ActionCaptureType; id?: string; title?: string; pending?: boolean } | null>(
+    null,
+  );
 
   const typeOptions = computed(() =>
     getAvailableQuickCaptureTypes(bookmark.isMobile).map((key) => ({
@@ -442,6 +723,14 @@
     t(canGoToCloudUpload.value ? 'inbox.reselectInCloudSpace' : 'inbox.uploadLargeFilesAfterSaving'),
   );
   const fileSizeWarningTitle = computed(() => t('inbox.quickCaptureFileSizeExceeded', { size: MAX_FILE_TOTAL_MB }));
+  // 新版连续分享与手动选择的上限相同时，共用选择按钮下方的说明。
+  const showShareLimits = computed(() => {
+    const share = pendingShare.value;
+    return (
+      captureType.value === 'file' &&
+      (!share?.queued || share.limits?.files !== INCOMING_SHARE_MAX_FILES || share.limits?.bytes !== MAX_FILE_TOTAL_SIZE)
+    );
+  });
   const shareLimitsText = computed(() =>
     t('inbox.shareLimits', {
       count: pendingShare.value?.limits?.files ?? INCOMING_SHARE_MAX_FILES,
@@ -488,7 +777,7 @@
       return t(shareSizeExceeded.value ? 'inbox.shareNoFilesAccepted' : 'inbox.shareNoFilesToUpload');
     return (
       [
-        t('inbox.shareCaptureHint'),
+        t(share.queued && captureType.value === 'file' ? 'inbox.shareAppendHint' : 'inbox.shareCaptureHint'),
         share.textTruncated ? t('inbox.shareTextTruncated') : '',
         share.hasText && captureType.value === 'file' ? t('inbox.shareTextKept') : '',
       ]
@@ -500,6 +789,26 @@
   // 待整理来源单独记为系统分享，便于后续统计这个入口的真实使用量。
   const captureInboxSource = computed(() => (shareCapture.value ? 'system_share' : 'quick_capture'));
   const showShareFinish = computed(() => Boolean(shareCapture.value?.completed) && isLightNoteAndroidApp());
+  const appendIds = computed(() => {
+    const share = pendingShare.value;
+    return share?.queued && quickShellVisible.value && captureType.value === 'file' && !submitting.value && !successText.value
+      ? share.ids
+      : null;
+  });
+  watch(
+    appendIds,
+    (ids) => {
+      inbox.quickCaptureAppendIds = ids;
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    () => quickShellVisible.value && showShareFinish.value && Boolean(successText.value) && !submitting.value,
+    (finished) => {
+      inbox.quickCaptureShareFinished = finished;
+    },
+    { flush: 'sync' },
+  );
   const capturePanelTitle = computed(() => t(`inbox.quickCapturePanels.${captureType.value}.title`));
   const capturePanelHint = computed(() =>
     t(
@@ -524,7 +833,13 @@
   const isTodoCapture = computed(() => captureType.value === 'todo');
   // 顶部入口与成功区都跟随当前 Tab：待办跳待办列表，资源类跳待整理
   const captureTargetLabel = computed(() => (isTodoCapture.value ? t('inbox.goToTodo') : t('inbox.goToInbox')));
-  const successTargetLabel = computed(() => (isTodoCapture.value ? t('inbox.goToTodo') : t('inbox.viewInbox')));
+  const successTargetLabel = computed(() => {
+    const resource = capturedResource.value;
+    if (!resource || resource.type === 'todo') return t('inbox.goToTodo');
+    return resource.pending
+      ? t('inbox.viewInbox')
+      : t('inbox.quickViewLibrary', { library: t(`inbox.quickCapturePanels.${resource.type}.library`) });
+  });
   // 埋点跟着实际跳转目标走，否则两个入口的使用率会被混在一条记录里
   const captureTargetLog = computed(() =>
     isTodoCapture.value ? OPERATION_LOG_MAP.inbox.openTodoFromCapture : OPERATION_LOG_MAP.inbox.openInboxFromCapture,
@@ -533,6 +848,50 @@
   function captureWorkspaceActive(type: ActionCaptureType) {
     const current = router.currentRoute.value;
     return isQuickCaptureWorkspaceActive(type, current.path, current.query);
+  }
+
+  const todoContext = computed(() => {
+    if (pendingShare.value || !captureWorkspaceActive('todo')) return {};
+    return { listId: todo.filters.listId || null, tagIds: [...(todo.filters.tagIds || [])] };
+  });
+  const todoDestination = computed(() => {
+    const { listId, tagIds } = todoContext.value;
+    if (!listId && !tagIds?.length) return '';
+    const list = todo.lists.find((item) => item.id === listId);
+    const tags = todo.workspaceTags.filter((tag) => tagIds?.includes(tag.id));
+    return [list?.name, ...tags.map((tag) => tag.name)].filter(Boolean).join(' · ');
+  });
+
+  const fileFolderId = ref('all');
+  const folderChoices = ref<CloudFolderOption[]>([]);
+  const foldersLoading = ref(false);
+  const folderOptions = computed(() => [
+    { value: 'all', label: t('cloudSpace.allFile') },
+    ...folderChoices.value.map((folder) => ({ value: folder.id, label: folder.name })),
+  ]);
+
+  function initFolder() {
+    const { name } = router.currentRoute.value;
+    if (name !== 'cloudSpace' || pendingShare.value) return;
+    const cloud = cloudSpaceStore();
+    fileFolderId.value = resolveMobileUploadDefaultFolderId(name, cloud.folder.id, cloud.folderList) || 'all';
+    folderChoices.value = cloud.folderList.map(({ id, fullPath, name }) => ({ id, name: fullPath || name }));
+  }
+
+  async function loadFolders(open: boolean) {
+    if (!open || foldersLoading.value) return;
+    const generation = captureGeneration;
+    foldersLoading.value = true;
+    try {
+      const folders = await fetchCloudFolders();
+      if (generation !== captureGeneration || submitting.value || hasUnconfirmedUpload.value) return;
+      folderChoices.value = folders;
+      if (!folders.some((item) => item.id === fileFolderId.value)) fileFolderId.value = 'all';
+    } catch {
+      if (generation === captureGeneration) message.error(t('inbox.quickCapturePanels.file.foldersFailed'));
+    } finally {
+      if (generation === captureGeneration) foldersLoading.value = false;
+    }
   }
 
   async function refreshCaptureViews(type: ActionCaptureType) {
@@ -544,25 +903,80 @@
     await Promise.all(updates);
   }
 
-  watch(visible, (value) => {
-    if (value) {
+  watch(
+    () => inbox.quickCaptureOpenSequence,
+    () => {
+      if (!editorTransfer) return;
+      reset();
+      manualType.value = inbox.quickCaptureTypeExplicit;
+    },
+  );
+  watch([visible, () => inbox.quickCaptureShare], ([value, draft], [wasVisible]) => {
+    if (!value) {
+      reset();
+      return;
+    }
+    if (!wasVisible) {
       void loadTodoPlanConfig();
-      captureType.value = normalizeQuickCaptureType(inbox.quickCaptureType, bookmark.isMobile);
+      captureType.value = initialCaptureType();
       manualType.value = inbox.quickCaptureTypeExplicit;
       if (captureType.value === 'todo') todoFormKey.value += 1;
-      applyShareDraft(inbox.takeQuickCaptureShare());
-    } else {
+    } else if (draft && pendingShare.value) {
+      appendShareDraft(inbox.takeQuickCaptureShare());
+      return;
+    } else if (draft) {
+      // 新分享接替已完成的内容时保留同一个外壳和移动端 history 占位。
       reset();
     }
+    if (draft) applyShareDraft(inbox.takeQuickCaptureShare());
+    else if (!wasVisible) initFolder();
   });
   // 弹窗由 v-if 挂载，挂载时 visible 已是 true，上面的 watch 不会触发；分享草稿在这里取走并预填。
   applyShareDraft(inbox.takeQuickCaptureShare());
+  initFolder();
+
+  function addSharedFiles(draft: QuickCaptureShareDraft) {
+    draft.files.forEach((file, index) => sharedFileKeys.set(toRaw(file), `share:${draft.id}:${index}`));
+    addFiles(draft.files, 'share');
+  }
+
+  function appendShareDraft(draft: QuickCaptureShareDraft | null) {
+    const share = pendingShare.value;
+    if (!share || !appendIds.value || !draft?.queued || share.ids.includes(draft.id)) return;
+    // 不能合并的整批仍留在原生队首；当前内容保存或关闭后，再按原顺序展示。
+    const bytes = draft.files.reduce((sum, file) => sum + file.size, 0);
+    if (
+      draft.text.trim() ||
+      files.value.length + draft.files.length > INCOMING_SHARE_MAX_FILES ||
+      totalFileSize.value + bytes > MAX_FILE_TOTAL_SIZE
+    ) {
+      message.info(t('inbox.shareNextPending'));
+      return;
+    }
+    share.receivedFiles += draft.files.length;
+    share.skippedFiles += draft.skippedFiles;
+    if (draft.skippedFiles) {
+      const counts = { ...share.skippedFileCounts };
+      for (const reason of skipReasons) {
+        counts[reason] = (counts[reason] || 0) + (draft.skippedFileCounts?.[reason] || 0);
+      }
+      share.skippedFileCounts = counts;
+      share.skippedFileDetails = [...(share.skippedFileDetails ?? []), ...(draft.skippedFileDetails ?? [])].slice(
+        0,
+        INCOMING_SHARE_MAX_FILES,
+      );
+    }
+    addSharedFiles(draft);
+    // 更新已接收编号也会触发下一次查询，处理同一接收通知里已经就绪的多批文件。
+    share.ids = [...share.ids, draft.id];
+  }
 
   function applyShareDraft(draft: QuickCaptureShareDraft | null) {
     if (!draft) return;
     shareDetailsOpen.value = !draft.files.length;
     shareCapture.value = {
-      id: draft.id,
+      ids: [draft.id],
+      queued: draft.queued === true,
       limits: draft.limits,
       initialText: draft.text,
       bookmarkName: draft.bookmarkName,
@@ -577,7 +991,7 @@
     // 同时分享了文字和文件时先按文件保存；文字留在输入框里，切到笔记或书签页签可单独保存。
     content.value = draft.text;
     if (draft.files.length) {
-      addFiles(draft.files, 'share');
+      addSharedFiles(draft);
       return;
     }
     captureType.value = draft.skippedFiles ? 'file' : draft.text.trim() ? detectInboxCaptureType(draft.text) : 'note';
@@ -590,23 +1004,29 @@
    */
   function releaseShare(discard: boolean) {
     const share = shareCapture.value;
-    if (share && discard && !share.completed) completeAndroidShare(share.id);
+    if (share && discard && !share.completed) share.ids.forEach((id) => completeAndroidShare(id));
     shareCapture.value = null;
-    sharedFileKeys.clear();
+    inbox.quickCaptureAppendIds = null;
   }
 
-  /**
-   * 保存成功后清空草稿。系统分享可能同时带文字和文件，只清掉刚保存的那一部分，
-   * 另一部分留给用户「继续添加」；普通快速添加保持原行为，全部清空。
-   */
+  // 每种类型单独保存。混合分享中的文字与文件也分别确认。
   function clearSavedDraft(savedType: ActionCaptureType) {
-    const keepOther = Boolean(pendingShare.value);
-    if (savedType === 'file' || !keepOther) {
+    if (savedType === 'file') {
       files.value = [];
       pastedFileKeys.clear();
-      sharedFileKeys.clear();
+      return;
     }
-    if (savedType !== 'file' || !keepOther) content.value = '';
+    if (savedType === 'note' || savedType === 'bookmark') {
+      textDrafts[savedType] = '';
+      content.value = '';
+    }
+    if (savedType === 'note') {
+      cancelNaming();
+      aiTitleRequestId.value = '';
+      noteTitle.value = null;
+      noteOperation = null;
+      uncertainNote.value = null;
+    }
   }
 
   /** 分享的文字和文件都保存后才清理原生暂存；还有剩余时继续保留「继续添加」。 */
@@ -614,7 +1034,7 @@
     const share = shareCapture.value;
     if (!share || share.completed) return;
     if (content.value.trim() || files.value.length) return;
-    completeAndroidShare(share.id);
+    share.ids.forEach((id) => completeAndroidShare(id));
     share.completed = true;
   }
 
@@ -643,6 +1063,19 @@
     },
   );
 
+  function selectType(key: string) {
+    if (submitting.value) return;
+    const next = key as ActionCaptureType;
+    const previous = captureType.value;
+    if (!pendingShare.value && (previous === 'bookmark' || previous === 'note')) textDrafts[previous] = content.value;
+    captureType.value = next;
+    if (!pendingShare.value && (next === 'bookmark' || next === 'note')) {
+      switchingTextDraft = true;
+      content.value = textDrafts[next];
+      switchingTextDraft = false;
+    }
+  }
+
   function handleTypeChange() {
     manualType.value = true;
     fileSelectionTooLarge.value = false;
@@ -657,11 +1090,24 @@
     // 分享标题只描述分享来的那条链接；用户改了正文就不再沿用，回到默认命名。
     if (pendingShare.value && content.value !== pendingShare.value.initialText) pendingShare.value.bookmarkName = '';
     if (manualType.value || captureType.value === 'file' || captureType.value === 'todo') return;
-    captureType.value = detectInboxCaptureType(content.value);
+    const next = detectInboxCaptureType(content.value);
+    if (next === captureType.value) return;
+    const field = document.activeElement;
+    captureType.value = next;
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+      const caret = field.selectionEnd;
+      void nextTick(() => {
+        const input = document.getElementById(`capture-${next}`);
+        if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+          input.focus({ preventScroll: true });
+          if (caret !== null) input.setSelectionRange(caret, caret);
+        }
+      });
+    }
   }
 
   function selectedFileKey(file: ManagedCloudUploadFile) {
-    return `${file.name}:${file.size}:${file.lastModified}`;
+    return sharedFileKeys.get(toRaw(file)) ?? `${file.name}:${file.size}:${file.lastModified}`;
   }
 
   function addFiles(value: ManagedCloudUploadFile[], source: 'picker' | 'drop' | 'clipboard' | 'share' = 'picker') {
@@ -688,12 +1134,23 @@
     }
     if (!additions.length) return;
     if (source === 'clipboard') additions.forEach((file) => pastedFileKeys.add(selectedFileKey(file)));
-    if (source === 'share') additions.forEach((file) => sharedFileKeys.add(selectedFileKey(file)));
+    const firstAddedIndex = files.value.length;
     files.value = [...files.value, ...additions];
     captureType.value = 'file';
     manualType.value = true;
     successText.value = '';
     capturedResource.value = null;
+    void nextTick(() => scrollToAddedFiles(firstAddedIndex));
+  }
+
+  function scrollToAddedFiles(firstAddedIndex: number) {
+    const selection = fileSelection.value;
+    const list = fileList.value;
+    const firstAdded = list?.children.item(firstAddedIndex);
+    if (!quickShellVisible.value || !selection || !list || !(firstAdded instanceof HTMLElement)) return;
+    const container = findVerticalScrollContainer(selection);
+    if (container?.closest('[role="dialog"]')) scrollIntoContainer(container, selection, 0, 'auto');
+    if (list.scrollHeight > list.clientHeight) scrollIntoContainer(list, firstAdded, 0, 'auto');
   }
 
   function handleDrop(event: DragEvent) {
@@ -701,8 +1158,20 @@
   }
 
   function handlePaste(event: ClipboardEvent) {
-    const pastedFiles = Array.from(event.clipboardData?.files || []);
-    if (!pastedFiles.length) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard?.files.length) return;
+    // 云空间等底层页面也监听粘贴。弹窗内的同一次操作只交给当前表单。
+    event.stopPropagation();
+    if (event.defaultPrevented || submitting.value || successText.value) return;
+    const pastedFiles = Array.from(clipboard.files);
+    if (captureType.value === 'note') {
+      // 表格、网页选区可能同时携带文本和预览图。让输入框原生处理文本、光标与撤销。
+      if (clipboard.getData('text/plain') || clipboard.getData('text/uri-list')) return;
+      event.preventDefault();
+      const imagesOnly = pastedFiles.every(file => file.type.startsWith('image/'));
+      message.info(t(imagesOnly ? 'inbox.quickPasteNoteImage' : 'inbox.quickPasteNoteFile'));
+      return;
+    }
     event.preventDefault();
     addFiles(pastedFiles, 'clipboard');
   }
@@ -712,7 +1181,7 @@
   }
 
   function isSharedFile(file: ManagedCloudUploadFile) {
-    return sharedFileKeys.has(selectedFileKey(file));
+    return sharedFileKeys.has(toRaw(file));
   }
 
   function removeFile(index: number) {
@@ -720,7 +1189,6 @@
     const target = files.value[index];
     if (target) {
       pastedFileKeys.delete(selectedFileKey(target));
-      sharedFileKeys.delete(selectedFileKey(target));
       fileUploadReceipts.delete(target);
       delete fileReadFailures.value[selectedFileKey(target)];
     }
@@ -736,7 +1204,6 @@
     fileSelectionTooLarge.value = false;
     files.value = [];
     pastedFileKeys.clear();
-    sharedFileKeys.clear();
   }
 
   function formatFileSize(bytes: number) {
@@ -745,7 +1212,7 @@
     return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
   }
 
-  async function collectBookmark() {
+  async function collectBookmark(addToInbox: boolean) {
     const generation = captureGeneration;
     const controller = new AbortController();
     bookmarkPreflightController = controller;
@@ -767,7 +1234,7 @@
       url: url.href,
       description: '',
       saveSnapshot: true,
-      addToInbox: true,
+      addToInbox,
       inboxSource: captureInboxSource.value,
       // 自动命名常与已有书签同名（同一网站的不同链接），按序号避让，避免第二条收藏直接失败。
       nameConflict: 'suffix',
@@ -778,17 +1245,22 @@
     if (res.status !== 200) throw new Error(res.msg || t('inbox.captureFailed'));
     capturedResource.value = {
       type: 'bookmark',
+      pending: addToInbox || res.data?.isPending === true,
       id: String(res.data?.id || ''),
       title: String(res.data?.name || name),
     };
-    return res.data?.duplicate ? t('inbox.duplicateRequeued') : t('inbox.captureSuccess');
+    if (res.data?.duplicate)
+      return t(capturedResource.value.pending ? 'inbox.quickDuplicatePending' : 'inbox.quickDuplicateSaved');
+    return t(addToInbox ? 'inbox.captureSuccess' : 'inbox.quickCapturePanels.bookmark.saved');
   }
 
-  async function collectNote() {
+  async function collectNote(addToInbox: boolean) {
     const generation = captureGeneration;
     const payload = {
-      ...buildMarkdownNotePayload(content.value, t('inbox.untitledNote')),
-      addToInbox: true,
+      content: content.value,
+      title: displayTitle.value.trim() || defaultTitle.value,
+      type: 'markdown',
+      addToInbox,
       inboxSource: captureInboxSource.value,
     };
     // 同一输入重试时找回已提交结果，避免响应丢失后重复创建。
@@ -797,18 +1269,32 @@
     if (noteOperation?.payload !== identity) {
       noteOperation = { payload: identity, key: `quick-capture:note:${generateUUID()}` };
     }
-    const res = await apiBasePost('/api/note/addNote', { ...payload, idempotencyKey: noteOperation.key });
+    const requestTitleId = aiTitleRequestId.value;
+    const res = await apiBasePost('/api/note/addNote', { ...payload, idempotencyKey: noteOperation.key }).catch(
+      (error) => {
+        if (generation === captureGeneration) uncertainNote.value = { title: payload.title, content: payload.content };
+        throw error;
+      },
+    );
     if (generation !== captureGeneration) {
       throw Object.assign(new Error('Capture closed'), { code: 'CAPTURE_CANCELLED' });
     }
     if (res.status !== 200) throw new Error(res.msg || t('inbox.captureFailed'));
-    capturedResource.value = { type: 'note', id: String(res.data?.id || ''), title: payload.title };
-    return t('inbox.captureSuccess');
+    uncertainNote.value = null;
+    recordSavedQuickTitle(requestTitleId);
+    capturedResource.value = {
+      type: 'note',
+      pending: addToInbox,
+      id: String(res.data?.id || ''),
+      title: payload.title,
+    };
+    return t(addToInbox ? 'inbox.captureSuccess' : 'inbox.quickCapturePanels.note.saved');
   }
 
-  async function collectFiles() {
+  async function collectFiles(addToInbox: boolean) {
     const generation = captureGeneration;
     const batch = [...files.value];
+    const folderId = fileFolderId.value === 'all' ? null : fileFolderId.value;
     const controller = new AbortController();
     const batchRequest = createManagedUploadBatchRequest();
     fileUploadController = controller;
@@ -829,7 +1315,8 @@
             results[index] = await uploadManagedCloudFile(batch[index], {
               batchRequest,
               receipt,
-              addToInbox: true,
+              folderId,
+              addToInbox,
               inboxSource: captureInboxSource.value,
               signal: controller.signal,
             });
@@ -857,7 +1344,6 @@
       files.value = failed;
       const remaining = new Set(failed.map(selectedFileKey));
       for (const key of pastedFileKeys) if (!remaining.has(key)) pastedFileKeys.delete(key);
-      for (const key of sharedFileKeys) if (!remaining.has(key)) sharedFileKeys.delete(key);
       const hasUnknown = failed.some((file) => fileUploadReceipts.get(file)?.pending);
       fileUploadNotice.value = t(hasUnknown ? 'inbox.captureFilesUnknown' : 'inbox.captureFilesPartial', {
         saved: saved.length,
@@ -868,37 +1354,46 @@
       }
       throw new Error(fileUploadNotice.value);
     }
-    capturedResource.value = { type: 'file', title: saved.length === 1 ? saved[0].filename : undefined };
-    return t('inbox.captureSuccessCount', { count: saved.length });
+    capturedResource.value = {
+      type: 'file',
+      pending: addToInbox,
+      id: saved.length === 1 ? saved[0].fileId : undefined,
+      title: saved.length === 1 ? saved[0].filename : undefined,
+    };
+    return t(addToInbox ? 'inbox.captureSuccessCount' : 'inbox.quickCapturePanels.file.saved', { count: saved.length });
   }
 
   async function submit() {
     const generation = captureGeneration;
-    if (!canSubmit.value || submitting.value) return;
+    const kind = captureType.value;
+    if (kind === 'todo' || !canSubmit.value || submitting.value) return;
+    const addToInbox = queueChoices.value[kind];
+    cancelNaming();
     if (blockGuestWrite('inbox-capture', t('inbox.guestPrompt'))) return;
     submitting.value = true;
     try {
       const result =
-        captureType.value === 'bookmark'
-          ? await collectBookmark()
-          : captureType.value === 'note'
-            ? await collectNote()
-            : await collectFiles();
+        kind === 'bookmark'
+          ? await collectBookmark(addToInbox)
+          : kind === 'note'
+            ? await collectNote(addToInbox)
+            : await collectFiles(addToInbox);
       if (generation !== captureGeneration) return;
+      rememberQuickCaptureType(user, kind);
       successText.value = result;
       const operation =
-        captureType.value === 'bookmark'
+        kind === 'bookmark'
           ? OPERATION_LOG_MAP.inbox.captureBookmark
-          : captureType.value === 'note'
+          : kind === 'note'
             ? OPERATION_LOG_MAP.inbox.captureNote
             : OPERATION_LOG_MAP.inbox.captureFile;
       recordOperation(operation);
-      clearSavedDraft(captureType.value);
+      queueChoices.value[kind] = true;
+      clearSavedDraft(kind);
       settleShareAfterCapture();
-      manualType.value = false;
-      await refreshCaptureViews(captureType.value);
+      await refreshCaptureViews(kind);
       if (generation !== captureGeneration) return;
-      emit('captured');
+      emit('captured', kind);
       message.success(successText.value);
     } catch (error: any) {
       if (generation !== captureGeneration || error?.code === 'CAPTURE_CANCELLED') return;
@@ -913,7 +1408,7 @@
     const generation = captureGeneration;
     submitting.value = true;
     try {
-      const draft = normalizeQuickTodoInitial(payload);
+      const draft = normalizeQuickTodoInitial({ ...payload, ...todoContext.value });
       const identity = JSON.stringify([captureOwner.value, draft]);
       if (todoOperation?.payload !== identity) {
         todoOperation = { payload: identity, key: generateUUID() };
@@ -935,11 +1430,12 @@
         id: String(res.data?.todoId || res.data?.id || ''),
         title: payload.title,
       };
+      rememberQuickCaptureType(user, 'todo');
       successText.value = t('inbox.todoSaved');
       recordOperation(OPERATION_LOG_MAP.inbox.captureTodo);
       await refreshQuickCaptureStores('todo', captureWorkspaceActive('todo'), inbox, todo);
       if (generation !== captureGeneration) return;
-      emit('captured');
+      emit('captured', 'todo');
       message.success(successText.value);
     } catch (error: any) {
       if (generation !== captureGeneration) return;
@@ -949,11 +1445,149 @@
     }
   }
 
+  // 正式创建与「继续编辑」是两条独立路径。只收起外壳，保留当前草稿和分享会话。
+  async function openFormalNote() {
+    if (openingFormalNote.value || submitting.value || quickShellSuppressed.value) return;
+    const generation = captureGeneration;
+    openingFormalNote.value = true;
+    try {
+      const picker = await import('@/components/noteLibrary/library/FormalNoteCreateModal.vue');
+      if (
+        generation !== captureGeneration ||
+        captureType.value !== 'note' ||
+        submitting.value ||
+        successText.value ||
+        editorTransfer
+      ) return;
+      await closeCurrentMobileOverlayThen(
+        () => {
+          quickShellSuppressed.value = true;
+        },
+        () => {
+          if (generation !== captureGeneration) return;
+          formalPicker.value = picker.default;
+          formalPickerVisible.value = true;
+        },
+      );
+    } catch {
+      if (generation !== captureGeneration) return;
+      quickShellSuppressed.value = false;
+      message.error(t('inbox.quickEditorFailed'));
+    } finally {
+      if (generation === captureGeneration) openingFormalNote.value = false;
+    }
+  }
+
+  async function finishFormalPicker(target?: { path: string; query?: Record<string, string> }) {
+    if (!formalPickerVisible.value) return;
+    const generation = captureGeneration;
+    await closeCurrentMobileOverlayThen(
+      () => {
+        formalPickerVisible.value = false;
+      },
+      async () => {
+        if (generation !== captureGeneration) return;
+        formalPicker.value = undefined;
+        if (target) {
+          formalSource = router.currentRoute.value.fullPath;
+          try {
+            const failed = await router.push({ ...target, state: { fromQuickCreate: true } });
+            if (!failed) return;
+          } catch {
+            message.error(t('inbox.quickEditorFailed'));
+          }
+        }
+        if (generation !== captureGeneration) return;
+        formalSource = null;
+        quickShellSuppressed.value = false;
+      },
+    );
+  }
+
+  async function openFullEditor() {
+    const kind = captureType.value;
+    if (submitting.value || editorTransfer || (kind !== 'note' && kind !== 'bookmark')) return;
+    cancelNaming();
+    const owner = captureOwner.value;
+    const url =
+      kind === 'bookmark'
+        ? resolveBookmarkUrlInput(content.value, { allowTextExtraction: true }).canonicalUrl || content.value.trim()
+        : '';
+    const token = stageQuickEditorDraft(
+      owner,
+      kind === 'note'
+        ? {
+            kind,
+            title: displayTitle.value.trim() || defaultTitle.value,
+            content: content.value,
+            type: 'markdown',
+            titleRequestId: aiTitleRequestId.value,
+          }
+        : {
+            kind,
+            url,
+            title: pendingShare.value?.bookmarkName || normalizeCaptureUrl(url)?.hostname.replace(/^www\./, '') || '',
+          },
+    );
+    editorTransfer = { token, owner, source: router.currentRoute.value.fullPath };
+    const path = kind === 'note' ? '/noteLibrary/add' : '/manage/editBookmark/add';
+    try {
+      const failed = await closeCurrentMobileOverlayThen(
+        () => {
+          quickShellSuppressed.value = true;
+        },
+        () =>
+          editorTransfer?.token === token && visible.value
+            ? router.push({ path, query: { captureDraft: token, ...(kind === 'note' ? { type: 'markdown' } : {}) } })
+            : undefined,
+      );
+      if (!failed) return;
+    } catch {
+      message.error(t('inbox.quickEditorFailed'));
+    }
+    if (editorTransfer?.token === token) {
+      discardQuickEditorDraft(token, owner);
+      editorTransfer = null;
+      quickShellSuppressed.value = false;
+    }
+  }
+
+  watch(
+    () => router.currentRoute.value.fullPath,
+    (path) => {
+      if (formalSource !== null) {
+        // 新笔记首次保存会将 /add 替换为详情地址，仍留在独立编辑器内。
+        if (path === formalSource || !router.currentRoute.value.path.startsWith('/noteLibrary/')) {
+          formalSource = null;
+          quickShellSuppressed.value = false;
+        }
+        return;
+      }
+      const transfer = editorTransfer;
+      if (!transfer || router.currentRoute.value.query?.captureDraft === transfer.token) return;
+      const saved = !readQuickEditorDraft(transfer.token, transfer.owner);
+      discardQuickEditorDraft(transfer.token, transfer.owner);
+      editorTransfer = null;
+      if (path === transfer.source && !saved) {
+        quickShellSuppressed.value = false;
+        return;
+      }
+      if (saved && pendingShare.value && files.value.length) {
+        clearSavedDraft(captureType.value);
+        captureType.value = 'file';
+        quickShellSuppressed.value = false;
+        return;
+      }
+      visible.value = false;
+    },
+  );
+
   async function openTodoDetails(payload: TodoCreateInitialValues & { title: string }) {
     // 路由跳转必须持有关闭前的普通对象快照。移动抽屉关闭后 visible watch 会
     // 立即 reset() 并清空 todoDraft，而 history 占位要异步出栈；若导航回调
     // 再读取 ref，标题、日期、优先级和提醒都会在真正 push 前丢失。
     const todoInitialValues = {
+      ...todoContext.value,
       title: payload.title,
       description: payload.description,
       priority: payload.priority,
@@ -988,10 +1622,11 @@
   }
 
   async function afterDetailedTodoSaved(result: { id: string; title: string }) {
+    rememberQuickCaptureType(user, 'todo');
     capturedResource.value = { type: 'todo', id: result.id, title: result.title };
     recordOperation(OPERATION_LOG_MAP.inbox.captureTodo);
     await refreshQuickCaptureStores('todo', captureWorkspaceActive('todo'), inbox, todo);
-    emit('captured');
+    emit('captured', 'todo');
     todoDetailsVisible.value = false;
     quickShellSuppressed.value = false;
     visible.value = false;
@@ -1004,7 +1639,11 @@
   }
 
   async function goInbox() {
-    const target = getQuickCaptureInboxTarget(captureType.value, bookmark.isMobile);
+    const resource = capturedResource.value;
+    const target =
+      resource && resource.type !== 'todo' && !resource.pending
+        ? { path: { bookmark: '/home', note: '/noteLibrary', file: '/cloudSpace' }[resource.type] }
+        : getQuickCaptureInboxTarget(resource?.type || captureType.value, bookmark.isMobile);
     await closeCurrentMobileOverlayThen(
       () => {
         visible.value = false;
@@ -1029,12 +1668,16 @@
 
   /** 复用与成功区同一份目标解析，避免顶部入口和成功区各写一套跳转规则。 */
   function goCaptureTarget() {
-    visible.value = false;
-    void router.push(getQuickCaptureInboxTarget(captureType.value, bookmark.isMobile));
+    const target = getQuickCaptureInboxTarget(captureType.value, bookmark.isMobile);
+    void closeCurrentMobileOverlayThen(
+      () => {
+        visible.value = false;
+      },
+      () => router.push(target),
+    );
   }
 
   function continueCapture() {
-    noteOperation = null;
     todoOperation = null;
     successText.value = '';
     capturedResource.value = null;
@@ -1061,13 +1704,28 @@
         }
         if (resource.type === 'bookmark' && resource.id) return router.push(`/manage/editBookmark/${resource.id}`);
         if (resource.type === 'note' && resource.id) return router.push(`/noteLibrary/${resource.id}`);
-        return router.push({ path: '/cloudSpace', query: resource.title ? { fileName: resource.title } : {} });
+        return router.push({
+          path: '/cloudSpace',
+          query: resource.id ? { fileId: resource.id } : resource.title ? { fileName: resource.title } : {},
+        });
       },
     );
   }
 
   function reset() {
     // 关闭弹窗即结束本次分享：未保存视为放弃，通知原生删除暂存（切换账号时已先行保留）。
+    if (editorTransfer) discardQuickEditorDraft(editorTransfer.token, editorTransfer.owner);
+    editorTransfer = null;
+    formalSource = null;
+    formalPicker.value = undefined;
+    formalPickerVisible.value = false;
+    openingFormalNote.value = false;
+    cancelNaming();
+    noteTitle.value = null;
+    aiTitleRequestId.value = '';
+    textDrafts.bookmark = '';
+    textDrafts.note = '';
+    queueChoices.value = { bookmark: true, note: true, file: true };
     releaseShare(true);
     bookmarkPreflightController?.abort();
     bookmarkPreflightController = null;
@@ -1080,6 +1738,10 @@
     uploadProgress.value = { processed: 0, total: 0 };
     fileUploadReceipts.clear();
     captureGeneration += 1;
+    fileFolderId.value = 'all';
+    folderChoices.value = [];
+    foldersLoading.value = false;
+    uncertainNote.value = null;
     noteOperation = null;
     todoOperation = null;
     content.value = '';
@@ -1093,7 +1755,7 @@
     // 外壳抑制状态必须一起清掉，否则下次打开快速添加会拿到一个隐形的外壳
     quickShellSuppressed.value = false;
     todoDraft.value = undefined;
-    captureType.value = normalizeQuickCaptureType(inbox.quickCaptureType, bookmark.isMobile);
+    captureType.value = initialCaptureType();
   }
 
   function close() {
@@ -1101,6 +1763,102 @@
     visible.value = false;
   }
 </script>
+
+<!-- 两种外壳都挂在 body 下，样式仅作用于快速添加，保留各自的标题插槽和关闭按钮。 -->
+<style lang="less">
+  .quick-capture-result {
+    &.modal-view {
+      overflow: hidden;
+      border-radius: 20px;
+      background: var(--card-background);
+    }
+    &.b-drawer-panel {
+      max-height: min(var(--ui-layout-420, 420px), calc(100% - env(safe-area-inset-top)));
+      overflow: hidden;
+      background: var(--card-background);
+    }
+    .modal-header,
+    .b-drawer-header {
+      background: var(--surface-panel-bg);
+      border: 0;
+    }
+    .b-drawer-close.b_btn {
+      background: transparent;
+    }
+  }
+
+  .quick-capture-shell {
+    --capture-gutter: var(--ui-space-28, 28px);
+    --capture-head: color-mix(in srgb, var(--primary-color) 5%, var(--surface-panel-bg));
+    --capture-accent: var(--workspace-purple-text);
+
+    &.modal-view {
+      // 按常用表单高度定位，切换页签时保持鼠标下的目标不动。
+      --capture-top: max(var(--ui-space-16, 16px), calc(50vh - var(--ui-layout-300, 300px)));
+      align-self: flex-start;
+      margin-top: var(--capture-top);
+      max-height: calc(100% - var(--capture-top) - var(--ui-space-16, 16px));
+      border-radius: 20px;
+      background: var(--card-background);
+      overflow: hidden;
+
+      .modal-header {
+        justify-content: flex-end;
+        gap: var(--ui-space-12, 12px);
+        min-height: var(--ui-layout-60, 60px);
+        box-sizing: border-box;
+        padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px) 0 var(--ui-space-92, 92px);
+        border: 0;
+        background: var(--capture-head);
+      }
+      .modal-title {
+        margin-right: auto;
+        font-size: var(--ui-font-22, 22px);
+        line-height: 1.4;
+        font-weight: 650;
+      }
+      .modal-content {
+        padding: 0;
+      }
+    }
+
+    &.b-drawer-panel {
+      --capture-gutter: var(--ui-space-17, 17px);
+      --capture-head: var(--mobile-selected-bg);
+      background: var(--card-background);
+      overflow: hidden;
+
+      // 只收紧普通新建的留白，系统分享仍使用原有的整档高度。
+      &:not(.is-share) {
+        max-height: min(var(--capture-limit, var(--ui-layout-680, 680px)), calc(100% - env(safe-area-inset-top)));
+      }
+      &.is-bookmark {
+        --capture-limit: var(--ui-layout-520, 520px);
+      }
+      &.is-empty-file {
+        --capture-limit: var(--ui-layout-600, 600px);
+      }
+      &.is-todo {
+        --capture-limit: var(--ui-layout-600, 600px);
+      }
+
+      .b-drawer-header.b-drawer-header--centered {
+        grid-template-columns: minmax(var(--ui-layout-44, 44px), 1fr) auto minmax(max-content, 1fr);
+        padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px) 0 var(--ui-space-6, 6px);
+        background: var(--capture-head);
+        border: 0;
+      }
+      .b-drawer-title {
+        font-size: var(--ui-font-17, 17px);
+        font-weight: 700;
+      }
+      .b-drawer-close.b_btn {
+        background: transparent;
+        color: var(--desc-color);
+      }
+    }
+  }
+</style>
 
 <style scoped lang="less">
   .capture-file-notice {
@@ -1148,219 +1906,407 @@
   .capture-modal {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-16, 16px);
     min-width: 0;
-  }
-
-  .file-upload-status {
-    margin: var(--ui-space-12, 12px) 0;
     color: var(--text-color);
-    line-height: 1.6;
+    line-height: 1.5;
   }
 
-  .capture-intro {
-    display: grid;
-    gap: var(--ui-space-5, 5px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 14%, var(--surface-border-color));
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--primary-color) 5%, var(--card-background));
-  }
-
-  .capture-intro__eyebrow {
-    color: var(--primary-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .capture-intro p {
-    margin: 0;
-    color: var(--desc-color);
+  .capture-target.b_btn {
+    color: var(--capture-accent);
     font-size: var(--ui-font-13, 13px);
-    line-height: 1.55;
+    min-height: var(--ui-control-34, 34px);
+    padding-inline: var(--ui-space-6, 6px);
+    gap: var(--ui-space-4, 4px);
+    border-radius: 8px;
   }
-
-  .capture-intro__description {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    min-width: 0;
-  }
-
-  .capture-intro__description p {
-    min-width: 0;
-  }
-
-  .capture-intro__inbox-link {
-    flex: 0 0 auto;
-    gap: var(--ui-space-5, 5px);
-    padding: 0 var(--ui-space-8, 8px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 18%, transparent) !important;
-    background: color-mix(in srgb, var(--primary-color) 7%, transparent);
-    color: var(--primary-color);
-    font-weight: 600;
-  }
-
-  .capture-intro__inbox-link:hover {
-    background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-  }
-
-  .capture-intro__pending-count {
-    min-width: var(--ui-layout-18, 18px);
-    padding: var(--ui-space-1, 1px) var(--ui-space-5, 5px);
-    border-radius: 999px;
-    background: var(--primary-color);
-    color: var(--primary-contrast-color, #fff);
-    font-size: var(--ui-font-10, 10px);
-    line-height: var(--ui-layout-16, 16px);
-    text-align: center;
-  }
-
-  .capture-tabs :deep(.tab-container) {
-    width: 100%;
-  }
-
-  /* 待办表单比另外三个捕获面板更高。移动端抽屉高度受限时，纵向 flex 默认会压缩子项；
-     BTabs 根节点又有 overflow:hidden，最终表现为只在切到待办后整条 Tab 被裁成一条细线。 */
-  .capture-tabs {
-    flex: 0 0 auto;
-  }
-
-  .capture-tabs :deep(.tab) {
-    flex: 1 1 0;
-    justify-content: center;
-  }
-
-  .capture-workspace {
-    display: grid;
-    gap: var(--ui-space-14, 14px);
-    padding: var(--ui-space-16, 16px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    background: var(--card-background);
-    box-shadow: var(--surface-card-shadow);
-  }
-
-  /* 资源类 Tab 切换时保持弹框稳定：以 7 行笔记输入面板为当前最高基准。
-     笔记的字体行盒会产生 0.5px 固有高度，因此向上取整；只统一初始最小高度，
-     选择文件后仍允许按真实内容向下扩展，待办保持独立高度。 */
-  @media (min-width: 768px) {
-    .capture-workspace.is-bookmark,
-    .capture-workspace.is-note,
-    .capture-workspace.is-file {
-      min-height: var(--ui-layout-263, 263px);
-      box-sizing: border-box;
+  .capture-intro {
+    padding: 0 var(--capture-gutter) var(--ui-space-20, 20px) var(--ui-space-92, 92px);
+    background: var(--capture-head);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
+    line-height: 1.6;
+    strong {
+      font-weight: 500;
+      margin-right: var(--ui-space-8, 8px);
     }
   }
 
-  .capture-panel-intro {
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .capture-panel-intro strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
-  }
-
-  .capture-panel-intro span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .detected-type {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .file-capture {
-    grid-area: 2 / 1;
-    display: grid;
-    gap: var(--ui-space-12, 12px);
-  }
-  .file-selection-guidance {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .capture-resource-input {
-    grid-area: 2 / 1;
-  }
-  // 非标准档让文件区与七行输入框共用网格尺寸，避免切换时弹框居中位置跳动。
-  // 标准档保留原有文件区几何；占位输入框不可见、不可聚焦，也不参与文件捕获。
-  .capture-resource-input.is-sizing-only {
-    visibility: hidden;
+  // 纸张和袋口按图标外框的比例绘制，随密度与端型一起缩放。
+  .capture-folder {
+    position: absolute;
+    top: var(--ui-layout-12, 12px);
+    left: var(--capture-gutter);
+    width: var(--ui-layout-48, 48px);
+    aspect-ratio: 1;
+    flex: none;
+    transform: rotate(-5deg);
     pointer-events: none;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 20% 9% 9% 4%;
+      border-radius: 18%;
+      background: linear-gradient(138deg, #8c86fa, #4640bc);
+      box-shadow: 0 5px 8px #413d9a30;
+      transform: rotate(-5deg);
+    }
+    &__leaf {
+      position: absolute;
+      inset: 5% 11% 15% 22%;
+      background: linear-gradient(114deg, #fff 28%, #f3f2ff 91%);
+      border-radius: 12%;
+      transform: rotate(13deg);
+      box-shadow:
+        0 1px 4px #3a318c45,
+        -6px 4px 0 #c5c3ff;
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+      }
+      &::before {
+        inset: 19% 47% 75% 15%;
+        border-radius: 3px;
+        background: #8782f1;
+        box-shadow:
+          0 5px 0 #c5c6ec,
+          0 10px 0 #c5c6ec,
+          6px 10px 0 #c5c6ec;
+      }
+      &::after {
+        inset: 0 16% 65% 62%;
+        background: #ffb263;
+        clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+      }
+    }
+    &__pocket {
+      position: absolute;
+      inset: 44% 4% 5% 5%;
+      display: grid;
+      place-items: center;
+      color: white;
+      border-radius: 5px 5px 9px 9px;
+      background: linear-gradient(165deg, #a29aff, #756df9 48%, #544de0);
+      box-shadow:
+        inset 0 1px 1px #fefeff88,
+        inset 0 -2px 2px #4a3ac552;
+      transform: skewX(-4deg);
+    }
   }
-  .file-capture__dropzone {
-    width: 100%;
-    min-height: var(--ui-layout-112, 112px);
-    border: 1px dashed color-mix(in srgb, var(--primary-color) 28%, var(--card-border-color));
-    border-radius: 12px;
+
+  .capture-tabs.tab-container {
+    flex: none;
+    padding-inline: var(--capture-gutter);
+    background: var(--capture-head);
+    box-shadow: inset 0 -1px var(--surface-border-color);
+
+    :deep(.tab) {
+      flex: 1 1 0;
+      justify-content: center;
+      position: relative;
+      min-height: var(--ui-control-48, 48px);
+      padding: 0;
+      border: 0;
+      border-radius: 12px 12px 0 0;
+      font-size: var(--ui-font-15, 15px);
+      outline-offset: -3px;
+      // 两侧反圆角随选中态即时出现，底色和阴影也要在同一帧切换。
+      transition-property: color;
+    }
+    :deep(.tab.is-active) {
+      font-weight: 700;
+      color: var(--text-color);
+      background: var(--card-background);
+      box-shadow:
+        0 -1px var(--surface-border-color),
+        0 -4px 12px -5px rgb(31 37 90 / 14%);
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        width: var(--ui-layout-12, 12px);
+        height: var(--ui-layout-12, 12px);
+        pointer-events: none;
+      }
+      &::before {
+        right: 100%;
+        border-bottom-right-radius: 100%;
+        box-shadow: 5px 4px 0 3px var(--card-background);
+      }
+      &::after {
+        left: 100%;
+        border-bottom-left-radius: 100%;
+        box-shadow: -5px 4px 0 3px var(--card-background);
+      }
+    }
+  }
+  .capture-tab-label {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    padding: var(--ui-space-18, 18px);
-    box-sizing: border-box;
-    background: color-mix(in srgb, var(--primary-color) 2.5%, var(--card-background));
+    &.is-bookmark > * {
+      color: var(--capture-accent);
+    }
+    &.is-note > * {
+      color: var(--resource-note-color);
+    }
+    &.is-file > * {
+      color: var(--resource-file-color);
+    }
+    &.is-todo > * {
+      color: var(--todo-accent-color);
+    }
   }
-  .file-capture__dropzone strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-14, 14px);
+
+  .share-file-report {
+    padding: var(--ui-space-14, 14px) var(--capture-gutter) 0;
+  }
+  .capture-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-10, 10px);
+    padding: var(--ui-space-24, 24px) var(--capture-gutter) 0;
+    &.is-todo {
+      padding-inline: 0;
+    }
+    .quick-todo-form {
+      padding-inline: var(--capture-gutter);
+    }
+  }
+  .capture-panel-intro,
+  .capture-title-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    font-size: var(--ui-font-15, 15px);
     font-weight: 600;
   }
-  .file-capture__dropzone > span {
+  .capture-panel-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+  }
+  .capture-formal-note.b_btn {
+    min-height: var(--ui-control-32, 32px);
+    gap: var(--ui-space-4, 4px);
+    padding-inline: var(--ui-space-10, 10px);
     font-size: var(--ui-font-12, 12px);
+    font-weight: 600;
   }
-  .file-capture__dropzone kbd {
-    padding: var(--ui-space-3, 3px) var(--ui-space-7, 7px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 6px;
-    background: var(--workspace-panel-bg-color);
-    color: var(--text-color);
-    font-family: inherit;
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1;
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--text-color) 10%, transparent);
+  .capture-destination {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 400;
   }
-  .file-selection {
+
+  .capture-help {
+    margin: 0;
+    grid-column: 1 / -1;
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.65;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+    color: var(--desc-color);
+
+    &.is-error {
+      color: var(--danger-color);
+    }
+  }
+  .capture-assist {
+    display: flex;
+    gap: var(--ui-space-6, 6px);
+    > :first-child {
+      flex: none;
+      margin-top: var(--ui-space-3, 3px);
+    }
+  }
+
+  .capture-workspace :deep(.b-input),
+  .capture-workspace :deep(.b-textarea) {
+    font-weight: 400;
+    font-size: var(--ui-font-15, 15px);
+    border-radius: 11px;
+    &:not(:disabled):not(:focus):not(:hover) {
+      background: var(--card-background);
+    }
+    &[aria-invalid='true'] {
+      border-color: var(--danger-color);
+    }
+  }
+  .capture-resource-input :deep(.prefix-icon) {
+    color: var(--capture-accent);
+  }
+  .capture-resource-input :deep(.b-textarea) {
+    // BInput 的前缀占位由插槽决定，切换成多行输入时恢复正文缩进。
+    padding-left: var(--ui-space-12, 12px) !important;
+    resize: vertical;
+    line-height: 1.6;
+    min-height: var(--ui-layout-100, 100px);
+    height: var(--ui-layout-110, 110px);
+    padding-block: var(--ui-space-10, 10px);
+  }
+  .capture-title-field {
+    margin-top: var(--ui-space-6, 6px);
+    row-gap: var(--ui-space-9, 9px);
+  }
+  .capture-title-row {
+    display: contents;
+    > :first-child {
+      grid-column: 1;
+      min-width: 0;
+    }
+  }
+  .capture-name.b_btn {
+    height: var(--ui-control-42, 42px);
+    border-radius: 10px;
+  }
+  .capture-handoff {
     display: grid;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-10, 10px);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--ui-space-4, 4px) var(--ui-space-13, 13px);
+    padding: var(--ui-space-16, 16px);
+    margin-top: var(--ui-space-12, 12px);
     border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    background: var(--workspace-panel-bg-color);
+    border-radius: 13px;
+    background: var(--surface-panel-bg);
+    font-size: var(--ui-font-14, 14px);
+
+    &__icon {
+      grid-row: 1 / 3;
+      display: grid;
+      place-items: center;
+      width: var(--ui-layout-38, 38px);
+      height: var(--ui-layout-38, 38px);
+      color: var(--capture-accent);
+      border: 1px solid var(--surface-border-color);
+      border-radius: 11px;
+      background: var(--card-background);
+      box-shadow: 0 2px 4px rgb(21 23 53 / 4%);
+    }
+    .capture-help {
+      grid-column: 2;
+    }
+    .b_btn {
+      grid-area: 1 / 3 / 3;
+      align-self: center;
+      min-height: var(--ui-control-36, 36px);
+      font-size: var(--ui-font-13, 13px);
+      border-radius: 9px;
+    }
+  }
+  .file-capture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-12, 12px);
+    margin-top: var(--ui-space-6, 6px);
+  }
+  .file-capture__dropzone.b_btn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-10, 10px);
+    min-height: var(--ui-layout-170, 170px);
+    height: auto;
+    padding: var(--ui-space-14, 14px) var(--ui-space-20, 20px);
+    border: 1px dashed var(--capture-accent);
+    border-color: color-mix(in srgb, var(--capture-accent) 38%, var(--surface-border-color));
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--primary-color) 2%, var(--card-background));
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.55;
+    white-space: normal;
+
+    &:hover:not(:disabled) {
+      border-color: var(--capture-accent);
+      background: var(--surface-card-hover-bg);
+    }
+    strong {
+      color: var(--capture-accent);
+      font-size: var(--ui-font-15, 15px);
+    }
+    kbd {
+      padding: var(--ui-space-2, 2px) var(--ui-space-7, 7px);
+      border: 1px solid var(--surface-border-color);
+      border-radius: 6px;
+      background: var(--surface-panel-bg);
+      font-family: inherit;
+      font-size: var(--ui-font-12, 12px);
+      box-shadow: 0 1px 0 var(--surface-border-color);
+    }
+  }
+  .file-capture__art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--ui-layout-46, 46px);
+    height: var(--ui-layout-38, 38px);
+    flex: none;
+    isolation: isolate;
+    color: var(--capture-accent);
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: 9px;
+      border: 1px solid var(--surface-border-color);
+      background: var(--card-background);
+      box-shadow: 0 2px 5px rgb(31 37 90 / 10%);
+    }
+    &::before {
+      transform: translate(-10%, -5%) rotate(-13deg);
+      background: var(--surface-card-hover-bg);
+    }
+  }
+  .file-capture__label {
+    display: grid;
+    gap: var(--ui-space-3, 3px);
+  }
+  .has-files .file-capture__dropzone.b_btn {
+    flex-direction: row;
+    min-height: var(--ui-layout-68, 68px);
+    gap: var(--ui-space-16, 16px);
+    padding-block: var(--ui-space-10, 10px);
+    .file-capture__art {
+      transform: scale(0.85);
+    }
+    .file-capture__label {
+      flex: 1;
+      gap: 0;
+      text-align: left;
+    }
+  }
+  .file-upload-status {
+    margin: 0;
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
   }
   .file-selection__header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-  }
-  .file-selection__header > div {
-    display: flex;
-    align-items: baseline;
     gap: var(--ui-space-8, 8px);
-    min-width: 0;
-  }
-  .file-selection__header strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .file-selection__header span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-14, 14px);
+    span {
+      color: var(--desc-color);
+      font-size: var(--ui-font-12, 12px);
+      margin-left: var(--ui-space-8, 8px);
+    }
+    .b_btn {
+      color: var(--desc-color);
+      min-height: var(--ui-control-34, 34px);
+    }
   }
   .file-list {
-    display: grid;
-    gap: var(--ui-space-6, 6px);
-    max-height: var(--ui-layout-186, 186px);
+    max-height: var(--ui-layout-194, 194px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -1369,195 +2315,269 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--ui-space-9, 9px);
-    min-width: 0;
-    padding: var(--ui-space-8, 8px) var(--ui-space-9, 9px);
-    border-radius: 9px;
-    background: var(--card-background);
+    padding-block: var(--ui-space-4, 4px);
+    border-top: 1px solid var(--surface-divider-color);
+    min-height: var(--ui-layout-48, 48px);
+    box-sizing: border-box;
   }
   .file-list__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--ui-layout-30, 30px);
-    height: var(--ui-layout-30, 30px);
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--file-color, #ff8a00) 10%, var(--card-background));
-    color: var(--file-color, #ff8a00);
+    color: var(--resource-file-color);
   }
   .file-list__content {
     display: grid;
-    gap: var(--ui-space-2, 2px);
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-space-2, 2px) var(--ui-space-8, 8px);
   }
   .file-list__name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-color);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
+    font-size: var(--ui-font-14, 14px);
   }
   .file-list__meta {
     display: flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
   }
   .file-list__source {
     padding: var(--ui-space-1, 1px) var(--ui-space-5, 5px);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-color) 9%, transparent);
-    color: var(--primary-color);
+    border-radius: 6px;
+    background: var(--capture-head);
+    color: var(--capture-accent);
   }
-  .file-list__remove {
+  .file-list__read-error {
+    grid-column: 1 / -1;
+  }
+  .file-list__remove.b_btn {
     color: var(--desc-color);
-  }
-  .file-list__remove:hover {
-    color: var(--danger-color, #e5484d);
+    height: var(--ui-control-34, 34px);
+    width: var(--ui-control-34, 34px);
+    &:hover {
+      color: var(--danger-color);
+    }
   }
   .capture-success {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-16, 16px);
-    padding: var(--ui-space-8, 8px) 0 var(--ui-space-4, 4px);
-    color: var(--text-color);
+    display: grid;
+    gap: var(--ui-space-20, 20px);
+    min-width: 0;
+    padding-top: var(--ui-space-10, 10px);
   }
   .capture-success__message {
-    display: flex;
-    align-items: center;
+    display: grid;
+    justify-items: center;
+    text-align: center;
     gap: var(--ui-space-8, 8px);
-    min-width: 0;
-    font-size: var(--ui-font-13, 13px);
-    line-height: var(--ui-layout-20, 20px);
+  }
+  .capture-success__message strong {
+    font-size: var(--ui-font-18, 18px);
+  }
+  .capture-saved-title {
+    color: var(--desc-color);
+    overflow-wrap: anywhere;
   }
   .capture-success__icon {
     display: grid;
     place-items: center;
-    flex: 0 0 var(--ui-layout-22, 22px);
-    width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-22, 22px);
+    width: var(--ui-layout-40, 40px);
+    height: var(--ui-layout-40, 40px);
     border-radius: 50%;
     color: var(--workspace-note-text);
     background: var(--hover-background);
   }
+  .capture-receipt {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+    background: var(--surface-panel-bg);
+    border-radius: 12px;
+    font-size: var(--ui-font-14, 14px);
+  }
+  .capture-receipt > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px);
+  }
+  .capture-receipt span {
+    color: var(--desc-color);
+  }
   .capture-success__actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--ui-space-8, 8px);
-    margin-left: auto;
-  }
-  .capture-success__actions .b_btn {
-    height: var(--ui-layout-32, 32px);
-    min-height: var(--ui-layout-32, 32px);
-    padding: 0 var(--ui-space-10, 10px);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .capture-success__link.b_btn {
-    background: transparent;
-    color: var(--desc-color);
-
-    &:not(:disabled):is(:hover, :focus-visible) {
-      background: var(--hover-background);
-      color: var(--text-color);
+    padding-top: var(--ui-space-12, 12px);
+    border-top: 1px solid var(--surface-border-color);
+    .b_btn {
+      min-height: var(--ui-control-36, 36px);
+      border-radius: 9px;
+      font-size: var(--ui-font-13, 13px);
     }
   }
   .capture-success__continue {
-    flex-shrink: 0;
+    order: -1;
+    margin-right: auto;
   }
+  .capture-success__link.b_btn {
+    color: var(--workspace-purple-text);
+    background: transparent;
+  }
+  .capture-workspace :deep(.quick-todo-form__actions),
   .capture-actions {
     display: flex;
-    align-items: flex-end;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--ui-space-8, 8px);
-  }
-
-  /* 负 margin 抵消抽屉 body 内边距，让底栏通栏压住滚动内容 */
-  .capture-actions.is-sticky {
-    position: sticky;
-    bottom: -14px;
-    z-index: 1;
-    /* ui-density-fixed: 仅手机 is-sticky 底栏抵消抽屉 bodyPadding 的固定 14px，与 bottom: -14px 一致。 */
-    margin: var(--ui-space-4, 4px) -14px -14px;
-    padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px)
-      calc(var(--ui-space-10, 10px) + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--surface-divider-color, var(--card-border-color));
+    margin: var(--ui-space-14, 14px) calc(-1 * var(--capture-gutter)) 0;
+    padding: var(--ui-space-16, 16px) var(--capture-gutter) var(--ui-space-18, 18px);
+    border-top: 1px solid var(--surface-border-color);
     background: var(--card-background);
   }
-  :deep(.b-textarea) {
-    resize: vertical;
-    min-height: var(--ui-layout-82, 82px);
-    border-color: var(--surface-border-color);
-    border-radius: 10px;
-    background: var(--card-background) !important;
+  .capture-actions {
+    flex-wrap: wrap;
   }
+  .capture-retry-hint {
+    flex-basis: 100%;
+  }
+  .capture-actions .primary_btn,
+  .capture-workspace :deep(.quick-todo-form__actions .primary_btn) {
+    min-width: var(--ui-layout-116, 116px);
+    border-radius: 10px;
+    font-size: var(--ui-font-14, 14px);
+  }
+
   @media (max-width: 767px) {
     .capture-modal {
       height: 100%;
-      gap: var(--ui-space-14, 14px);
       overflow-x: hidden;
       overflow-y: auto;
-      padding-bottom: calc(var(--ui-space-82, 82px) + env(safe-area-inset-bottom));
       box-sizing: border-box;
       overscroll-behavior-y: contain;
       -webkit-overflow-scrolling: touch;
     }
-    .capture-intro-strip {
-      /* 待办表单更高时，纵向 flex 不能拿提示条的高度补空间；
-         四个 Tab 统一从 64px 起步，窄屏文案需要换行时允许自然增高。 */
-      flex: 0 0 auto;
-      min-height: var(--ui-layout-64, 64px);
-      padding: var(--ui-space-9, 9px) var(--ui-space-13, 13px);
-      border: 0;
-      border-radius: 13px;
+    .capture-success {
+      padding: var(--ui-space-22, 22px) var(--ui-space-16, 16px)
+        calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
     }
-    .capture-workspace {
-      gap: var(--ui-space-14, 14px);
-      padding: var(--ui-space-16, 16px);
-      border-radius: 17px;
-      box-shadow: none;
+    .capture-success__actions .b_btn,
+    .capture-actions .b-checkbox {
+      min-height: var(--ui-control-44, 44px);
+      box-sizing: border-box;
     }
-    .capture-tabs :deep(.tab-container) {
+    .capture-target.b_btn {
+      min-height: var(--ui-control-44, 44px);
+      padding-inline: 0;
+      gap: var(--ui-space-2, 2px);
+    }
+    .capture-intro {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-12, 12px);
+      padding: var(--ui-space-4, 4px) var(--capture-gutter) var(--ui-space-14, 14px);
+      font-size: var(--ui-font-12, 12px);
+      strong {
+        display: block;
+        font-size: var(--ui-font-13, 13px);
+        color: var(--text-color);
+        font-weight: 700;
+      }
+    }
+    .capture-folder {
+      position: relative;
+      inset: auto;
+      width: var(--ui-layout-42, 42px);
+    }
+    .capture-tabs.tab-container {
+      gap: var(--ui-space-2, 2px);
+      padding-inline: var(--ui-space-12, 12px);
+      :deep(.tab) {
+        min-height: var(--ui-control-44, 44px);
+        font-size: var(--ui-font-14, 14px);
+        flex-basis: auto;
+      }
+    }
+    .capture-tab-label {
       gap: var(--ui-space-4, 4px);
-      padding: var(--ui-space-4, 4px);
-      border: 0;
-      border-radius: 13px;
-      background: var(--workspace-panel-bg-color);
     }
-    .capture-tabs :deep(.tab) {
-      min-height: var(--ui-layout-36, 36px);
-      padding: 0 var(--ui-space-8, 8px);
-      border: 0;
-      border-radius: 10px;
-      font-size: var(--ui-font-13, 13px);
-    }
-    .capture-tabs :deep(.tab.is-active) {
-      color: var(--primary-color);
-      background: var(--card-background);
-      box-shadow: 0 4px 12px rgba(42, 45, 80, 0.08);
+    .capture-panel-intro,
+    .capture-title-field,
+    .capture-handoff strong {
       font-weight: 700;
     }
-    .capture-success {
-      align-items: flex-start;
-      flex-direction: column;
+    .capture-workspace {
+      padding-block: var(--ui-space-18, 18px) calc(var(--ui-space-88, 88px) + env(safe-area-inset-bottom));
+      &.has-retry {
+        padding-bottom: calc(var(--ui-space-180, 180px) + env(safe-area-inset-bottom));
+      }
     }
-    .capture-success__actions {
-      width: 100%;
-      margin-left: 0;
-      justify-content: flex-start;
-      gap: var(--ui-space-6, 6px);
+    .capture-destination {
+      font-size: var(--ui-font-12, 12px);
     }
-    .capture-success__continue {
-      margin-left: auto;
+    .capture-workspace :deep(.b-input),
+    .capture-workspace :deep(.b-textarea) {
+      font-size: var(--ui-font-16, 16px);
     }
-    .capture-actions :deep(.b_btn) {
-      flex: 1;
-      width: auto;
+    .capture-resource-input :deep(.b-textarea) {
+      height: var(--ui-layout-122, 122px);
     }
+    .capture-title-field {
+      margin-top: 0;
+      row-gap: var(--ui-space-6, 6px);
+    }
+    .capture-title-row > :first-child {
+      grid-column: 1 / -1;
+    }
+    .capture-name.b_btn {
+      grid-area: 1 / 2;
+      font-size: var(--ui-font-13, 13px);
+      height: var(--ui-control-34, 34px);
+      padding-inline: var(--ui-space-10, 10px);
+    }
+    .capture-handoff {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) var(--ui-space-13, 13px);
+      font-size: var(--ui-font-13, 13px);
+      gap: var(--ui-space-3, 3px) var(--ui-space-6, 6px);
+      &__icon {
+        display: none;
+      }
+      .capture-help {
+        grid-column: 1 / -1;
+      }
+      .b_btn {
+        grid-area: 1 / 2;
+        color: var(--capture-accent);
+        background: transparent;
+        border: 0;
+        padding: 0;
+        box-shadow: none;
+        min-height: var(--ui-control-40, 40px);
+      }
+    }
+    .file-capture__dropzone.b_btn {
+      min-height: var(--ui-layout-140, 140px);
+      background: var(--surface-panel-bg);
+      border-color: var(--batch-toggle-accent);
+    }
+    .has-files .file-capture__dropzone.b_btn {
+      min-height: var(--ui-layout-58, 58px);
+      .file-capture__label {
+        flex: none;
+      }
+    }
+    .file-list__content {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .file-list__remove.b_btn,
+    .file-selection__header .b_btn {
+      min-height: var(--ui-control-44, 44px);
+      min-width: var(--ui-control-44, 44px);
+    }
+    .capture-workspace :deep(.quick-todo-form__actions),
     .capture-actions.is-sticky {
       position: absolute;
       right: 0;
@@ -1565,12 +2585,45 @@
       left: 0;
       z-index: 2;
       margin: 0;
-      padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px)
-        calc(var(--ui-space-20, 20px) + env(safe-area-inset-bottom));
+      padding-block: var(--ui-space-12, 12px) calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
     }
-    .capture-actions.is-sticky :deep(.b_btn) {
-      height: var(--ui-layout-48, 48px);
-      min-height: var(--ui-layout-48, 48px);
+    .capture-actions .b_btn,
+    .capture-workspace :deep(.quick-todo-form__actions .b_btn) {
+      min-height: var(--ui-control-44, 44px);
+      padding-inline: var(--ui-space-14, 14px);
+    }
+  }
+  @media (max-width: 767px) and (max-height: 819px) {
+    .capture-resource-input :deep(.b-textarea) {
+      height: var(--ui-layout-108, 108px);
+      line-height: 1.4;
+      padding-block: var(--ui-space-8, 8px);
+    }
+  }
+  @media (max-width: 360px) {
+    .capture-tab-label {
+      font-size: var(--ui-font-13, 13px);
+    }
+    .is-english .capture-tab-label > * {
+      display: none;
+    }
+    .is-english .capture-panel-actions {
+      gap: var(--ui-space-6, 6px);
+      .capture-destination {
+        font-size: var(--ui-font-11, 11px);
+      }
+    }
+    .file-capture:not(.has-files) .file-capture__dropzone.b_btn {
+      min-height: var(--ui-layout-110, 110px);
+    }
+  }
+  @media (max-width: 420px) {
+    .is-english .capture-handoff {
+      grid-template-columns: minmax(0, 1fr);
+      .b_btn {
+        grid-area: auto;
+        justify-self: start;
+      }
     }
   }
 </style>

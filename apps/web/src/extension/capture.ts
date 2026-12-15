@@ -10,8 +10,8 @@ function readPageSelectionForLightNote() {
   };
 }
 
-function readPageTextForLightNote(maxLength: number) {
-  const rawText = document.body?.innerText || '';
+function readPageTextForLightNote(maxLength: number, selectionOnly = false) {
+  const rawText = (selectionOnly ? window.getSelection()?.toString() : document.body?.innerText) || '';
   const normalizedText = rawText
     .replace(/\r\n?/gu, '\n')
     .replace(/[ \t]+\n/gu, '\n')
@@ -32,7 +32,7 @@ function captureError(name: string, message: string, cause?: unknown): Error {
   return error;
 }
 
-function isWebPageUrl(value: string): boolean {
+export function isWebPageUrl(value: string): boolean {
   try {
     const protocol = new URL(value).protocol;
     return protocol === 'http:' || protocol === 'https:';
@@ -100,6 +100,7 @@ export async function prepareCurrentPageTextCapture(): Promise<PreparedPageTextC
 export function captureCurrentPageText(
   target: PreparedPageTextCapture,
   maxLength = PAGE_TEXT_MAX_LENGTH,
+  selectionOnly = false,
 ): Promise<CapturedPageText> {
   // permissions.request 必须在点击事件的同步调用栈内发起，不能先跨过异步边界。
   const boundedMaxLength = Math.min(PAGE_TEXT_MAX_LENGTH, Math.max(1, Math.trunc(Number(maxLength) || 0)));
@@ -113,17 +114,22 @@ export function captureCurrentPageText(
         throw captureError('CAPTURE_PERMISSION_DENIED', '没有获得当前网站的读取权限，笔记草稿未改变');
       }
       const current = await prepareCurrentPageTextCapture();
-      if (current.tabId !== target.tabId || current.originPattern !== target.originPattern) {
+      if (
+        current.tabId !== target.tabId ||
+        current.originPattern !== target.originPattern ||
+        current.url !== target.url
+      ) {
         throw captureError('CAPTURE_PAGE_CHANGED', '当前标签页已经切换，请再点一次“一键带入”');
       }
       try {
         const results = await chrome.scripting.executeScript({
           target: { tabId: current.tabId, frameIds: [0] },
           func: readPageTextForLightNote,
-          args: [boundedMaxLength],
+          args: selectionOnly ? [boundedMaxLength, true] : [boundedMaxLength],
         });
         const value = results[0]?.result;
         if (!value?.url) throw new Error('CAPTURE_EMPTY');
+        if (value.url !== current.url) throw captureError('CAPTURE_PAGE_CHANGED', '网页已切换，请重新摘录');
         return {
           tabId: current.tabId,
           url: String(value.url),
@@ -132,6 +138,7 @@ export function captureCurrentPageText(
           truncated: Boolean(value.truncated),
         };
       } catch (cause) {
+        if (cause instanceof Error && cause.name === 'CAPTURE_PAGE_CHANGED') throw cause;
         throw captureError(
           'CAPTURE_RESTRICTED_PAGE',
           '当前网站不允许插件读取网页文字；Chrome 应用商店等保护页面无法绕过此限制',

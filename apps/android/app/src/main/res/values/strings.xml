@@ -11,8 +11,9 @@
     <string name="back_to_desktop_hint_accessibility">再按一次退出轻笺</string>
     <!-- 「已开始下载」「下载完成」两条已移除：这两个时刻网页侧自己会提示（进度条 + message），
          系统 Toast 会变成同一件事说两遍。下面两条失败提示保留 —— 那是网页收不到的情况。 -->
-    <string name="download_failed">无法开始下载</string>
-    <string name="download_failed_named">下载失败：%1$s</string>
+    <string name="download_link_invalid">下载链接无法使用，请重新获取链接。</string>
+    <string name="download_failed">下载没有开始，请检查网络连接和手机剩余空间后重试。</string>
+    <string name="download_failed_named">「%1$s」下载失败，请重新下载。</string>
     <!-- 日历文件落进「下载」目录后，用户往往找不到文件、也不知道要选「用日历打开」，所以就地问一句 -->
     <string name="calendar_import_title">日历文件已下载</string>
     <string name="calendar_import_message">现在把「%1$s」导入到日历吗？</string>
@@ -27,10 +28,11 @@
     <!-- 系统分享菜单里的轻笺入口；接收后由网页「快速添加」预填，用户确认才会保存 -->
     <string name="share_target_label">保存到轻笺</string>
     <string name="share_nothing_to_save">没有可保存的分享内容</string>
+    <string name="share_queue_full">分享暂存空间已满，请先处理已有内容，再重新分享</string>
     <string name="share_unreadable">无法接收分享内容，请返回原应用重新分享</string>
     <string name="ssl_error">安全连接校验失败，已停止加载</string>
     <string name="unsafe_page_blocked">检测到风险页面，已停止加载</string>
-    <string name="webview_too_old_title">系统 WebView 版本过旧</string>
+    <string name="webview_too_old_title">请更新手机的网页显示组件</string>
     <string name="webview_too_old_message">当前网页组件无法安全运行轻笺。请先在系统应用商店更新“Android System WebView”或 Chrome，然后重新打开轻笺。</string>
     <string name="close_app">关闭轻笺</string>
     <string name="privacy_consent_title">欢迎使用轻笺</string>

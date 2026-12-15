@@ -1,7 +1,9 @@
 import { EXTENSION_APP_ORIGIN } from './api';
 import { buildResourceHref } from '@lightnote/shared';
+import { BROWSER_EXTENSION_LANDING_PATH } from '@/config/browserExtension';
 import type { ExtensionSuccess } from './types';
 
+export const EXTENSION_HELP_URL = EXTENSION_APP_ORIGIN + BROWSER_EXTENSION_LANDING_PATH;
 export const EXTENSION_INBOX_URL = EXTENSION_APP_ORIGIN + '/organize?issue=pending';
 
 export function extensionResourcePath(result: ExtensionSuccess): string {

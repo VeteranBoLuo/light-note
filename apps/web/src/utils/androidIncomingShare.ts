@@ -15,7 +15,7 @@ export const ANDROID_SHARE_EVENT = 'light-note:native-share';
 const PEEK_TIMEOUT_MS = 1500;
 
 export type AndroidSharePeek =
-  { status: 'none' | 'preparing' | 'unsupported' } | { status: 'ready'; share: IncomingShareManifest };
+  { status: 'none' | 'preparing' | 'unsupported' } | { status: 'ready'; share: IncomingShareManifest; queued: boolean };
 
 declare global {
   interface Window {
@@ -49,10 +49,10 @@ function normalizePeek(source: Record<string, unknown>): AndroidSharePeek {
   if (source.status !== 'ready') return { status: 'none' };
   const share = parseIncomingShareManifest(source.share);
   if (!share || settledShareIds.has(share.id)) return { status: 'none' };
-  return { status: 'ready', share };
+  return { status: 'ready', share, queued: source.queued === true };
 }
 
-export function peekAndroidShare(): Promise<AndroidSharePeek> {
+export function peekAndroidShare(excludeIds: readonly string[] = []): Promise<AndroidSharePeek> {
   return new Promise((resolve) => {
     if (!hasAndroidBridge()) {
       resolve({ status: 'unsupported' });
@@ -68,7 +68,7 @@ export function peekAndroidShare(): Promise<AndroidSharePeek> {
       clearTimeout(timeoutId);
       resolve(result);
     });
-    if (!postAndroidMessage({ type: 'share.peek', token })) {
+    if (!postAndroidMessage({ type: 'share.peek', token, excludeIds })) {
       clearTimeout(timeoutId);
       pendingPeeks.delete(token);
       resolve({ status: 'unsupported' });

@@ -4,12 +4,15 @@ import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 import { apiBasePost } from '@/http/request';
 import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
+import { executeAiSkill } from '@/api/aiSkillApi';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 const account = reactive({ id: 'capture-test-user', adminContext: null });
 
+const route = ref({ path: '/workbenches', fullPath: '/workbenches', query: {} });
+const push = vi.fn();
 const layout = { isMobile: false, isTablet: false, isDesktop: true };
 const inbox = {
-  quickCaptureType: 'note',
+  quickCaptureType: 'note' as string | undefined,
   quickCaptureTypeExplicit: true,
   pendingTotal: 0,
   refreshCount: vi.fn(),
@@ -26,9 +29,10 @@ vi.mock('@/store', () => ({
 }));
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: vi.fn(), currentRoute: { value: { path: '/workbenches', query: {} } } }),
+  useRouter: () => ({ push, currentRoute: route }),
 }));
 vi.mock('@/http/request', () => ({ apiBasePost: vi.fn().mockResolvedValue({ status: 200, data: {} }) }));
+vi.mock('@/api/aiSkillApi', () => ({ createAiSkillRequest: (value: unknown) => value, executeAiSkill: vi.fn() }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/api/todoApi', () => ({
   createTodoPlanV2: vi.fn(),
@@ -37,14 +41,28 @@ vi.mock('@/api/todoApi', () => ({
 }));
 vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
 vi.mock('@/composables/useBookmarkUrlResolution', () => ({ preflightBookmarkUrl: vi.fn() }));
-vi.mock('@/utils/mobileOverlayHistory', () => ({ closeCurrentMobileOverlayThen: (fn: () => void) => fn() }));
+vi.mock('@/utils/mobileOverlayHistory', () => ({
+  closeCurrentMobileOverlayThen: async (close: () => void, next: () => unknown) => {
+    close();
+    await nextTick();
+    return next();
+  },
+}));
+vi.mock('@/components/noteLibrary/library/FormalNoteCreateModal.vue', () => ({
+  default: {
+    template: `<div class="picker">
+      <button class="cancel" @click="$emit('cancel')"/>
+      <button class="new" @click="$emit('navigate', { path: '/noteLibrary/add', query: { type: 'html' } })"/>
+    </div>`,
+  },
+}));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
-  default: { warning: vi.fn(), error: vi.fn(), success: vi.fn(), loading: vi.fn(() => vi.fn()) },
+  default: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn(), loading: vi.fn(() => vi.fn()) },
 }));
 
 // 外壳透传，输入与页签保留真实组件来验证事件链。
 vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: { name: 'BModalStub', template: '<div><slot /></div>' },
+  default: { name: 'BModalStub', props: ['visible'], template: '<div v-show="visible" class="shell"><slot /></div>' },
 }));
 vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
   default: { name: 'BDrawerStub', template: '<div><slot /></div>' },
@@ -94,7 +112,7 @@ function mount() {
 }
 
 async function pasteText(host: HTMLElement, text: string) {
-  const input = host.querySelector<HTMLTextAreaElement>('textarea')!;
+  const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>('.capture-resource-input :is(input, textarea)')!;
   const paste = new Event('paste', { bubbles: true, cancelable: true });
   Object.defineProperty(paste, 'clipboardData', { value: { files: [], getData: () => text } });
   input.dispatchEvent(paste);
@@ -110,6 +128,8 @@ function selectedTab(host: HTMLElement) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  route.value = { path: '/workbenches', fullPath: '/workbenches', query: {} };
   account.id = 'capture-test-user';
   vi.mocked(apiBasePost).mockReset();
   inbox.quickCaptureType = 'note';
@@ -119,6 +139,39 @@ beforeEach(() => {
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+});
+
+describe('快速添加 · 正式创建笔记', () => {
+  it.each(['cancel', 'back', 'failed'])('%s 后恢复原笔记，不把内容带入新笔记', async (action) => {
+    const { host, visible, captured } = mount();
+    expect(host.querySelector('.capture-handoff')).toBeNull();
+    await pasteText(host, '# 原来的笔记');
+    expect(host.querySelector('.capture-handoff')).not.toBeNull();
+    host.querySelector<HTMLButtonElement>('.capture-formal-note')!.click();
+    await vi.waitFor(() => expect(host.querySelector('.picker')).not.toBeNull());
+    const shell = host.querySelector<HTMLElement>('.shell')!;
+    expect(shell.style.display).toBe('none');
+    if (action === 'failed') push.mockResolvedValueOnce({ type: 'aborted' });
+    host.querySelector<HTMLButtonElement>(action === 'cancel' ? '.cancel' : '.new')!.click();
+    await vi.waitFor(() => expect(host.querySelector('.picker')).toBeNull());
+    if (action === 'cancel') expect(push).not.toHaveBeenCalled();
+    else expect(push).toHaveBeenCalledWith({
+      path: '/noteLibrary/add', query: { type: 'html' }, state: { fromQuickCreate: true },
+    });
+    if (action === 'back') {
+      for (const path of ['/noteLibrary/add', '/noteLibrary/saved']) {
+        route.value = { path, fullPath: path, query: {} };
+        await nextTick();
+        expect(shell.style.display).toBe('none');
+      }
+      route.value = { path: '/workbenches', fullPath: '/workbenches', query: {} };
+      await nextTick();
+    }
+    expect(shell.style.display).not.toBe('none');
+    expect(visible.value).toBe(true);
+    expect(host.querySelector<HTMLTextAreaElement>('#capture-note')?.value).toBe('# 原来的笔记');
+    expect(captured).not.toHaveBeenCalled();
+  });
 });
 
 describe.each([false, true])('快速添加类型选择 · mobile=%s', (isMobile) => {
@@ -132,6 +185,53 @@ describe.each([false, true])('快速添加类型选择 · mobile=%s', (isMobile)
     await pasteText(host, 'https://example.com/reference');
     expect(selectedTab(host)).toBe(zhCN.inbox.note);
     expect(host.querySelector('textarea')?.value).toBe('https://example.com/reference');
+  });
+
+  it.each([
+    { name: '图文混合', fileName: 'image.png', type: 'image/png', text: '来自剪贴板的正文', hint: '' },
+    { name: '截图', fileName: 'image.png', type: 'image/png', text: '', hint: zhCN.inbox.quickPasteNoteImage },
+    { name: 'PDF', fileName: 'doc.pdf', type: 'application/pdf', text: '', hint: zhCN.inbox.quickPasteNoteFile },
+  ])('笔记粘贴$name时保留当前草稿，文件页仍可接收同一文件', async ({ fileName, type, text, hint }) => {
+    const { host } = mount();
+    await pasteText(host, '原有草稿');
+    const input = host.querySelector<HTMLTextAreaElement>('#capture-note')!;
+    const file = new File(['fixture'], fileName, { type });
+    function clipboardPaste() {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: { files: [file], getData: (format: string) => format === 'text/plain' ? text : '' },
+      });
+      return event;
+    }
+
+    const paste = clipboardPaste();
+    const behindModal = vi.fn();
+    window.addEventListener('paste', behindModal);
+    try {
+      input.dispatchEvent(paste);
+    } finally {
+      window.removeEventListener('paste', behindModal);
+    }
+    await nextTick();
+    expect(selectedTab(host)).toBe(zhCN.inbox.note);
+    expect(behindModal).not.toHaveBeenCalled();
+    expect(paste.defaultPrevented).toBe(!text);
+    if (hint) {
+      expect(input.value).toBe('原有草稿');
+      expect(message.info).toHaveBeenCalledWith(hint);
+    } else {
+      expect(message.info).not.toHaveBeenCalled();
+    }
+
+    const fileTab = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      tab => tab.textContent?.trim() === zhCN.inbox.file,
+    )!;
+    fileTab.click();
+    await nextTick();
+    expect(host.querySelector('.file-list__item')).toBeNull();
+    host.querySelector('.capture-modal')!.dispatchEvent(clipboardPaste());
+    await nextTick();
+    expect(host.querySelector('.file-list__item')?.textContent).toContain(fileName);
   });
 
   it('通用入口随文本识别笔记和书签，手动选中后固定类型', async () => {
@@ -195,6 +295,47 @@ async function clickSave(host: HTMLElement) {
 function noteRequests() {
   return vi.mocked(apiBasePost).mock.calls.filter(([url]) => url === '/api/note/addNote').map(([, body]) => body as any);
 }
+
+describe('通用入口的账号偏好', () => {
+  it('首次打开书签，仅保存成功后记住类型，切换账号各自独立', async () => {
+    inbox.quickCaptureType = undefined;
+    inbox.quickCaptureTypeExplicit = false;
+    const { host, visible } = mount();
+    const reopen = async (id = account.id) => {
+      visible.value = false;
+      await nextTick();
+      account.id = id;
+      await nextTick();
+      visible.value = true;
+      await nextTick();
+    };
+    expect(selectedTab(host)).toBe(zhCN.inbox.bookmark);
+    await pasteText(host, '第一次尝试');
+    expect(selectedTab(host)).toBe(zhCN.inbox.note);
+    vi.mocked(apiBasePost).mockRejectedValueOnce(new Error('failed'));
+    await clickSave(host);
+    await reopen();
+    expect(selectedTab(host)).toBe(zhCN.inbox.bookmark);
+
+    await pasteText(host, '第二次尝试');
+    vi.mocked(apiBasePost).mockResolvedValueOnce({ status: 200, data: { id: 'saved' } } as any);
+    await clickSave(host);
+    await reopen();
+    expect(selectedTab(host)).toBe(zhCN.inbox.note);
+    await pasteText(host, 'https://example.com/new');
+    expect(selectedTab(host)).toBe(zhCN.inbox.bookmark);
+    await reopen();
+    expect(selectedTab(host)).toBe(zhCN.inbox.note);
+    await reopen('another-user');
+    expect(selectedTab(host)).toBe(zhCN.inbox.bookmark);
+    await reopen('capture-test-user');
+    expect(selectedTab(host)).toBe(zhCN.inbox.note);
+
+    inbox.quickCaptureType = 'bookmark';
+    await reopen();
+    expect(selectedTab(host)).toBe(zhCN.inbox.bookmark);
+  });
+});
 
 describe('快速添加笔记重试', () => {
   it('响应丢失后的相同输入重试复用一次保存，继续添加相同正文是新操作', async () => {
@@ -303,5 +444,66 @@ describe('快速保存异步阶段结束后的会话检查', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(captured).not.toHaveBeenCalled();
     expect(message.success).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('快速笔记的命名和待整理选项', () => {
+  it.each([true, false])('保存正文、采用的 AI 标题和待整理选择 %s', async (pending) => {
+    const { host } = mount();
+    await pasteText(host, '原文首行\n正文内容');
+    const checkbox = host.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    if (!pending) checkbox.click();
+    vi.mocked(executeAiSkill).mockResolvedValueOnce({ result: { kind: 'grounded_markdown', content: '新的标题' } } as any);
+    host.querySelector<HTMLButtonElement>('.capture-title-row button')!.click();
+    await nextTick(); await nextTick();
+    expect(host.querySelector<HTMLInputElement>('#quick-note-title')?.value).toBe('新的标题');
+    vi.mocked(apiBasePost).mockResolvedValueOnce({ status: 200, data: { id: 'saved-note' } } as any);
+    await clickSave(host);
+    expect(noteRequests()[0]).toMatchObject({ title: '新的标题', content: '原文首行\n正文内容', addToInbox: pending });
+    expect(host.querySelector('.capture-receipt')?.textContent).toContain(pending ? zhCN.inbox.quickPending : zhCN.inbox.quickNotPending);
+  });
+
+  it('保存书签后切回笔记，保留未提交的正文、标题及整理选项', async () => {
+    const { host } = mount();
+    await pasteText(host, '还要继续写的笔记');
+    const title = host.querySelector<HTMLInputElement>('#quick-note-title')!;
+    title.value = '手动保存标题';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    host.querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    const tab = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(el => el.textContent?.trim() === label)!;
+    tab(zhCN.inbox.bookmark).click(); await nextTick();
+    await pasteText(host, 'https://example.com/reference');
+    vi.mocked(preflightBookmarkUrl).mockResolvedValueOnce({ ok: true, url: 'https://example.com/reference' });
+    vi.mocked(apiBasePost).mockResolvedValueOnce({ status: 200, data: { id: 'bookmark' } } as any);
+    await clickSave(host);
+    host.querySelector<HTMLButtonElement>('.capture-success__continue')!.click(); await nextTick();
+    tab(zhCN.inbox.note).click(); await nextTick();
+    expect(host.querySelector<HTMLTextAreaElement>('#capture-note')?.value).toBe('还要继续写的笔记');
+    expect(host.querySelector<HTMLInputElement>('#quick-note-title')?.value).toBe('手动保存标题');
+    expect(host.querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it.each(['edit', 'save'])('AI 等待期间可以 %s，迟到的结果不会覆盖用户操作', async (action) => {
+    const { host } = mount();
+    await pasteText(host, '原始标题');
+    let finish!: (response: any) => void;
+    vi.mocked(executeAiSkill).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    host.querySelector<HTMLButtonElement>('.capture-title-row button')!.click();
+    const signal = vi.mocked(executeAiSkill).mock.calls.at(-1)?.[1]?.signal;
+    const title = host.querySelector<HTMLInputElement>('#quick-note-title')!;
+    if (action === 'edit') {
+      title.value = '手写标题';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      vi.mocked(apiBasePost).mockResolvedValueOnce({ status: 200, data: { id: 'saved' } } as any);
+      await clickSave(host);
+    }
+    expect(signal?.aborted).toBe(true);
+    finish({ result: { kind: 'grounded_markdown', content: '过时标题' } });
+    await nextTick(); await nextTick();
+    if (action === 'edit') expect(title.value).toBe('手写标题');
+    else expect(noteRequests()[0].title).toBe('原始标题');
   });
 });

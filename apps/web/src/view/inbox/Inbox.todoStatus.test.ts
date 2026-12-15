@@ -20,6 +20,7 @@ const source = readFileSync(resolve(process.cwd(), 'src/view/inbox/Inbox.vue'), 
 const script = source.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1];
 const ast = ts.createSourceFile('Inbox.ts', script, ts.ScriptTarget.Latest, true);
 const refreshNode = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'refreshList')!;
+const resetNode = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'resetTodoView')!;
 const viewNode = ast.statements.find(
   (node) =>
     ts.isVariableStatement(node) &&
@@ -27,7 +28,7 @@ const viewNode = ast.statements.find(
       (declaration) => declaration.name.getText(ast) === 'todoViewUsesStatusFilter',
     ),
 )!;
-const executable = ts.transpile(`${viewNode.getText(ast)}\n${refreshNode.getText(ast)}`, {
+const executable = ts.transpile(`${viewNode.getText(ast)}\n${refreshNode.getText(ast)}\n${resetNode.getText(ast)}`, {
   target: ts.ScriptTarget.ES2022,
 });
 
@@ -53,7 +54,14 @@ function pageRefresh(
     'getTodoWorkspace',
     'recentCompleted',
     'todoPageLoading',
-    `let savedTodoRange = null; let pageRefreshGeneration = 0; ${executable}; return refreshList;`,
+    `let savedTodoRange = null, pageRefreshGeneration = 0, preparingTodoQuery = false;
+     const calendarRange = {startDate: '2026-11-30', endDate: '2027-01-10'};
+     const ensureCalendarRange = async () => {};
+     const hasPendingWrite = {}, todoBatchMutating = {}, collapsedGroups = {}, todoSelectionMode = {};
+     const recentOpen = {}, overviewOverride = {}, seriesDrawerOpen = {}, todoBatchActionsOpen = {};
+     const openSwipeTodoId = {}, scopeDrawerOpen = {}, scheduleViewRef = {}, matrixViewRef = {}, selectedTodoIds = {};
+     const normalizeTodoView = view => view, clearTodoSelection = () => {}, applyDefaultTodoSort = () => {};
+     ${executable}; return Object.assign(refreshList, {reset: resetTodoView});`,
   )(
     todoCalendarOwnerKey,
     todo,
@@ -67,13 +75,13 @@ function pageRefresh(
     { value: null },
     () => {},
     { value: view === 'calendar' || view === 'matrix' },
-    { id: 'test-owner' },
+    { id: 'test-owner', preferences: { todoView: view } },
     fetchTags,
     { value: [] },
     async () => ({ status: 200, data: { items: [] } }),
     { value: [] },
     loading,
-  ) as (resetScroll?: boolean, silent?: boolean) => Promise<boolean>;
+  ) as ((resetScroll?: boolean, silent?: boolean) => Promise<boolean>) & { reset: () => Promise<void> };
 }
 
 const items = [
@@ -162,7 +170,7 @@ it.each([
   ['list', 'agenda', 'all', 'pending'],
   ['agenda', 'list', 'pending', 'all'],
   ['matrix', 'agenda', 'all', 'pending'],
-  ['calendar', 'list', 'pending', null],
+  ['calendar', 'list', 'pending', 'all'],
 ])('%s 从 %s 切换时只保留所属刷新入口', async (view, previous, effectiveStatus, requestedStatus) => {
   const todo = useTodoStore();
   todo.workspaceEnabled = true;
@@ -175,7 +183,7 @@ it.each([
     const todoSelectionMode = {}, selectedTodoIds = {}, todoBatchActionsOpen = {};
     const user = { preferences: { todoView: '${view}' } };
     let savedTodoRange = null;
-    let attentionViewChange = false;
+    let entryViewChange = false;
     const updateScrollFade = () => {};
     ${ts.transpile(viewNode.getText(ast), { target: ts.ScriptTarget.ES2022 })}
     ${watcherCode}
@@ -183,20 +191,19 @@ it.each([
   `)(todo, refresh, async () => {});
   invoke(view, previous);
   await Promise.all(refresh.mock.results.map((result) => result.value));
-  if (requestedStatus) {
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(listTodos).toHaveBeenCalledTimes(1);
-    expect(listTodos).toHaveBeenCalledWith(expect.objectContaining({ status: requestedStatus }));
-    if (view === 'list') {
-      expect(groupPage).not.toHaveBeenCalled();
-      await todo.loadGroup('all');
-      expect(groupPage).toHaveBeenCalledTimes(1);
-      expect(todo.items.map((item) => item.id)).toEqual(['pending']);
-    }
-  } else {
-    expect(refresh).not.toHaveBeenCalled();
-    expect(listTodos).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(listTodos).toHaveBeenCalledTimes(1);
+  expect(listTodos).toHaveBeenCalledWith(expect.objectContaining({ status: requestedStatus }));
+  if (view === 'list') {
+    expect(groupPage).not.toHaveBeenCalled();
+    await todo.loadGroup('all');
+    expect(groupPage).toHaveBeenCalledTimes(1);
+    expect(todo.items.map((item) => item.id)).toEqual(['pending']);
+  } else if (view === 'calendar') {
     expect(todo.seriesPresentation).toBe(false);
+    expect(listTodos).toHaveBeenCalledWith(
+      expect.objectContaining({ presentation: 'calendar', rangeStart: '2026-11-30', rangeEnd: '2027-01-10' }),
+    );
   }
   expect(todo.status).toBe('pending');
 });
@@ -240,6 +247,51 @@ it('已有内容的静默刷新保留列表，不显示首屏加载', async () =
   expect(todo.items).toHaveLength(2);
   tags.resolve([]);
   await pending;
+});
+
+it.each(['list', 'agenda', 'calendar', 'matrix'])('%s 标题复位保留空结果，主动刷新时也不遮挡内容', async (view) => {
+  const todo = useTodoStore();
+  todo.status = 'pending';
+  listTodos.mockResolvedValue({ status: 200, data: { items: [], groups: [] } });
+  const refresh = pageRefresh(todo, view);
+  await refresh();
+  todo.expandedSubitems = { a: true };
+  await refresh.reset();
+  expect(todo.expandedSubitems).toEqual({});
+  expect(listTodos).toHaveBeenCalledTimes(1);
+  expect(todo.workspaceCurrent).toBe(true);
+  const loading = ref(false);
+  const response = deferred<any>();
+  listTodos.mockReturnValueOnce(response.promise);
+  const pending = pageRefresh(todo, view, loading)();
+  await vi.waitFor(() => expect(listTodos).toHaveBeenCalledTimes(2));
+  expect(loading.value).toBe(false);
+  expect(todo.loading).toBe(false);
+  expect(todo.refreshing).toBe(true);
+  response.resolve({ status: 200, data: { items: [], groups: [] } });
+  await pending;
+  expect(todo.refreshing).toBe(false);
+});
+
+it('切到已完成后立即点标题，迟到的响应不会覆盖未完成列表，后续刷新仍用未完成', async () => {
+  const todo = useTodoStore();
+  todo.status = 'pending';
+  const refresh = pageRefresh(todo, 'list');
+  await refresh();
+  await todo.loadGroup('all');
+  const response = deferred<any>();
+  listTodos.mockReturnValueOnce(response.promise);
+  todo.status = 'completed';
+  const pending = refresh();
+  await vi.waitFor(() => expect(listTodos).toHaveBeenCalledTimes(2));
+  await refresh.reset();
+  response.resolve({ status: 200, data: { groups: [] } });
+  await pending;
+  expect(listTodos).toHaveBeenCalledTimes(2);
+  expect(todo.items.map((item) => item.id)).toEqual(['pending']);
+  expect(todo.status).toBe('pending');
+  expect(todo.effectiveStatus).toBe('pending');
+  expect(todo.refreshing).toBe(false);
 });
 
 it('旧标签响应不能关闭最新加载态或发起过时的列表请求', async () => {

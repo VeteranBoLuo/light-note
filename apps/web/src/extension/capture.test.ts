@@ -98,6 +98,27 @@ describe('浏览器插件按意图读取当前页', () => {
     );
   });
 
+  it('摘录只注入选区读取脚本，授权期间同站跳转也中止', async () => {
+    queryTabs.mockResolvedValue([{ id: 42, url: 'https://example.com/first' }]);
+    requestPermission.mockResolvedValue(true);
+    executeScript.mockImplementationOnce(async ({ func, args }) => {
+      const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '选区' } as Selection);
+      document.body.innerText = '整篇文字';
+      try {
+        const result = func(...args);
+        return [{ result: { ...result, url: 'https://example.com/first' } }];
+      } finally {
+        selection.mockRestore();
+        document.body.innerText = '';
+      }
+    });
+    const target = await prepareCurrentPageTextCapture();
+    await expect(captureCurrentPageText(target, 2000, true)).resolves.toMatchObject({ text: '选区' });
+    queryTabs.mockResolvedValue([{ id: 42, url: 'https://example.com/second' }]);
+    await expect(captureCurrentPageText(target, 2000, true)).rejects.toMatchObject({ name: 'CAPTURE_PAGE_CHANGED' });
+    expect(executeScript).toHaveBeenCalledTimes(1);
+  });
+
   it('允许调用方把当前页正文读取量收紧到服务端接收上限', async () => {
     queryTabs.mockResolvedValue([{ id: 31, url: 'https://example.com/article', title: '文章' }]);
     requestPermission.mockResolvedValue(true);

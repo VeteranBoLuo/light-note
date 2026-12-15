@@ -26,15 +26,19 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
@@ -50,8 +54,8 @@ import org.json.JSONObject;
  * - 网页通过同域地址 {@link #ROUTE_PREFIX} 读取文件流（见 {@link #serve}），不用 base64 过桥，
  *   大文件也只是流式传输；读到的 File 再走网页现有的托管上传，不在原生端重写上传协议。
  *
- * 只保留最近一次分享：新分享到达时直接替换旧的。网页保存成功或用户关闭弹窗后调用 {@link #complete}，
- * 超过 24 小时未处理的暂存会在下次查询时清掉。
+ * 每次分享独立暂存，按接收顺序交给网页。网页保存成功或用户放弃后按编号清理，
+ * 未处理的暂存 24 小时过期。进度只展示最新一次，不取消前面正在复制的文件。
  */
 final class IncomingShareStore {
     static final String ROUTE_PREFIX = "/__native-share/";
@@ -61,12 +65,16 @@ final class IncomingShareStore {
     private static final int MAX_SUBJECT_CHARS = 500;
     private static final int MAX_NAME_CHARS = 120;
     private static final long TTL_MS = 24L * 60L * 60L * 1000L;
+    // 给正在上传的满批和下一满批各留一份空间，避免长时间不处理分享占满设备。
+    private static final long MAX_CACHE_BYTES = 2 * MAX_TOTAL_BYTES;
+    private static final int MAX_PENDING_SHARES = MAX_FILES;
     private static final String ROOT_DIR = "incoming-share";
     private static final String MANIFEST = "manifest.json";
     private static final Pattern SHARE_ID = Pattern.compile("^[a-f0-9]{32}$");
     private static final Pattern FILE_INDEX = Pattern.compile("^(0|[1-9][0-9]?)$");
     private static final Pattern UNSAFE_NAME_CHARS = Pattern.compile("[\\\\/:*?\"<>|\\u0000-\\u001f\\u007f]");
     private static final Object LOCK = new Object();
+    private static final Set<String> COMPLETING = ConcurrentHashMap.newKeySet();
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicLong GENERATION = new AtomicLong();
@@ -77,7 +85,7 @@ final class IncomingShareStore {
 
     enum AcceptResult { NOT_SHARE, EMPTY, ACCEPTED }
 
-    enum PrepareResult { READY, UNREADABLE, SUPERSEDED }
+    enum PrepareResult { READY, UNREADABLE, QUEUE_FULL }
 
     /** processed 包括成功与跳过的文件；result 为 null 时仍在接收。 */
     static final class Progress {
@@ -192,19 +200,51 @@ final class IncomingShareStore {
         return AcceptResult.ACCEPTED;
     }
 
-    /** 网页查询当前待处理的分享；复制尚未完成时返回 preparing，完成后原生会再派发事件。 */
+    /** 遍历、清理和读取清单都在后台进行。正在复制时直接让网页等下一次通知。 */
+    static void peekAsync(Context context, JSONArray excludeIds, Consumer<JSONObject> callback) {
+        Context appContext = context.getApplicationContext();
+        Progress current = progress;
+        if (current != null && current.result == null) {
+            callback.accept(new JSONObject(java.util.Collections.singletonMap("status", "preparing")));
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            try {
+                JSONObject result = peek(appContext, excludeIds);
+                MAIN.post(() -> callback.accept(result));
+            } catch (JSONException error) {
+                MAIN.post(() -> callback.accept(new JSONObject()));
+            }
+        });
+    }
+
+    /** 旧网页只认识单份清单，仍返回最近的一次。 */
     static JSONObject peek(Context context) throws JSONException {
+        return peek(context, null);
+    }
+
+    /** 新网页传入抽屉已经接收的编号，按顺序取下一份，不重复发送正文和大清单。 */
+    static JSONObject peek(Context context, JSONArray excludeIds) throws JSONException {
         JSONObject result = new JSONObject();
         if (progress != null && progress.result == null) return result.put("status", "preparing");
-        synchronized (LOCK) {
-            File dir = currentShareDir(context);
-            JSONObject manifest = dir == null ? null : readManifest(dir);
-            if (manifest == null) return result.put("status", "none");
-            if (System.currentTimeMillis() - manifest.optLong("createdAt", 0L) > TTL_MS) {
-                deleteRecursively(dir);
-                return result.put("status", "none");
+        LinkedHashSet<String> excluded = new LinkedHashSet<>();
+        if (excludeIds != null) {
+            for (int i = 0; i < Math.min(excludeIds.length(), MAX_PENDING_SHARES); i++) {
+                excluded.add(excludeIds.optString(i));
             }
-            return result.put("status", "ready").put("share", manifest);
+        }
+        synchronized (LOCK) {
+            List<File> dirs = pendingDirs(rootDir(context), false);
+            for (int i = 0; i < dirs.size(); i++) {
+                File dir = dirs.get(excludeIds == null ? dirs.size() - 1 - i : i);
+                if (excluded.contains(dir.getName())) continue;
+                JSONObject manifest = readManifest(dir);
+                if (manifest != null && dir.getName().equals(manifest.optString("id"))) {
+                    return result.put("status", "ready").put("queued", true).put("share", manifest);
+                }
+                deleteRecursively(dir);
+            }
+            return result.put("status", "none");
         }
     }
 
@@ -212,9 +252,13 @@ final class IncomingShareStore {
     static void complete(Context context, String shareId) {
         if (shareId == null || !SHARE_ID.matcher(shareId).matches()) return;
         Context appContext = context.getApplicationContext();
+        // 紧接着的查询和容量检查不能被还没来得及删除的旧清单挡住。
+        if (!COMPLETING.add(shareId)) return;
         EXECUTOR.execute(() -> {
-            synchronized (LOCK) {
-                deleteRecursively(new File(rootDir(appContext), shareId));
+            try {
+                deleteDir(new File(rootDir(appContext), shareId));
+            } finally {
+                COMPLETING.remove(shareId);
             }
         });
     }
@@ -262,9 +306,18 @@ final class IncomingShareStore {
         File root = rootDir(context);
         String shareId = randomId();
         File dir = new File(root, shareId);
+        long available = MAX_CACHE_BYTES;
+        long previousTime = 0;
         synchronized (LOCK) {
-            // 只保留最近一次分享：新分享到达即清掉旧暂存（含已过期和未完成的残留目录）。
-            deleteChildren(root);
+            List<File> pending = pendingDirs(root, true);
+            if (pending.size() >= MAX_PENDING_SHARES) return PrepareResult.QUEUE_FULL;
+            for (File batch : pending) {
+                previousTime = batch.lastModified();
+                File[] entries = batch.listFiles();
+                if (entries != null) {
+                    for (File entry : entries) if (FILE_INDEX.matcher(entry.getName()).matches()) available -= entry.length();
+                }
+            }
             if (!dir.mkdirs()) return PrepareResult.UNREADABLE;
         }
         ContentResolver resolver = context.getContentResolver();
@@ -277,10 +330,6 @@ final class IncomingShareStore {
         try {
             for (Uri uri : incoming.uris) {
                 try {
-                    if (generation != GENERATION.get()) {
-                        deleteDir(dir);
-                        return PrepareResult.SUPERSEDED;
-                    }
                     if (files.length() >= MAX_FILES && skippedDetails.length() >= MAX_FILES) {
                         skipped += 1;
                         recordSkipped(skippedCounts, skippedDetails, "", "count_limit");
@@ -301,7 +350,16 @@ final class IncomingShareStore {
                     }
                     int index = files.length();
                     File target = new File(dir, String.valueOf(index));
-                    long copied = copy(resolver, uri, target, MAX_TOTAL_BYTES - totalBytes);
+                    long remaining = Math.min(available, MAX_TOTAL_BYTES) - totalBytes;
+                    if (meta.size > remaining) {
+                        deleteDir(dir);
+                        return PrepareResult.QUEUE_FULL;
+                    }
+                    long copied = copy(resolver, uri, target, remaining);
+                    if (copied == -2L && available < MAX_TOTAL_BYTES) {
+                        deleteDir(dir);
+                        return PrepareResult.QUEUE_FULL;
+                    }
                     if (copied < 0L) {
                         // noinspection ResultOfMethodCallIgnored
                         target.delete();
@@ -337,11 +395,11 @@ final class IncomingShareStore {
                 .put("skippedFileDetails", skippedDetails)
                 .put("createdAt", System.currentTimeMillis());
             synchronized (LOCK) {
-                if (generation != GENERATION.get()) {
-                    deleteRecursively(dir);
-                    return PrepareResult.SUPERSEDED;
-                }
                 writeManifest(dir, manifest);
+                // 连续分享小文件时可能在同一毫秒落盘。保证重启后仍能按接收顺序读取。
+                if (dir.lastModified() <= previousTime && !dir.setLastModified(previousTime + 1)) {
+                    throw new IOException("share order unavailable");
+                }
             }
             return PrepareResult.READY;
         } catch (JSONException | IOException error) {
@@ -494,16 +552,27 @@ final class IncomingShareStore {
         return null;
     }
 
-    private static File currentShareDir(Context context) {
-        File[] children = rootDir(context).listFiles();
-        if (children == null) return null;
-        File latest = null;
+    /** 持有 LOCK 时调用。只有串行复制任务可以回收未写完清单的目录。 */
+    private static List<File> pendingDirs(File root, boolean beforeCopy) {
+        List<File> dirs = new ArrayList<>();
+        File[] children = root.listFiles();
+        if (children == null) return dirs;
+        long cutoff = System.currentTimeMillis() - TTL_MS;
         for (File child : children) {
             if (!child.isDirectory() || !SHARE_ID.matcher(child.getName()).matches()) continue;
-            if (!new File(child, MANIFEST).isFile()) continue;
-            if (latest == null || child.lastModified() > latest.lastModified()) latest = child;
+            if (COMPLETING.contains(child.getName())) {
+                if (beforeCopy) deleteRecursively(child);
+                continue;
+            }
+            if (!new File(child, MANIFEST).isFile()) {
+                if (beforeCopy) deleteRecursively(child);
+                continue;
+            }
+            if (child.lastModified() < cutoff) deleteRecursively(child);
+            else dirs.add(child);
         }
-        return latest;
+        dirs.sort(Comparator.comparingLong(File::lastModified));
+        return dirs;
     }
 
     private static JSONObject readManifest(File dir) {
@@ -544,12 +613,6 @@ final class IncomingShareStore {
         synchronized (LOCK) {
             deleteRecursively(dir);
         }
-    }
-
-    private static void deleteChildren(File dir) {
-        File[] children = dir.listFiles();
-        if (children == null) return;
-        for (File child : children) deleteRecursively(child);
     }
 
     private static void deleteRecursively(File file) {

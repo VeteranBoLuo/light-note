@@ -38,8 +38,10 @@ export interface ExtensionSuccess {
   type: ExtensionResourceType;
   resourceId?: string;
   title: string;
+  hostname?: string;
   count?: number;
   duplicate?: boolean;
+  inbox?: boolean;
 }
 
 export interface ExtensionOperationReceipt {
@@ -54,6 +56,7 @@ export interface BookmarkDraft {
   description: string;
   selectedTagIds: string[];
   selectedNewTags: string[];
+  suggestedNewTags?: string[];
   operations?: Partial<Record<'formal' | 'inbox', ExtensionOperationReceipt>>;
 }
 
@@ -62,5 +65,6 @@ export interface NoteDraft {
   content: string;
   type: 'markdown' | 'html';
   addToInbox: boolean;
+  sources?: Array<Pick<CapturedTab, 'title' | 'url'>>;
   operation?: ExtensionOperationReceipt;
 }

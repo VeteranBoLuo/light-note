@@ -9,10 +9,42 @@ import {
   isQuickCaptureWorkspaceActive,
   normalizeQuickCaptureType,
   normalizeCaptureUrl,
+  readQuickCaptureType,
+  rememberQuickCaptureType,
   refreshQuickCaptureStores,
 } from './inboxCapture';
 
 describe('inboxCapture', () => {
+  it('四种类型均可恢复，游客与代管不会读取或覆盖本人记录', () => {
+    const user = { id: 'capture-owner' };
+    for (const type of getAvailableQuickCaptureTypes(false)) {
+      rememberQuickCaptureType(user, type);
+      expect(readQuickCaptureType(user)).toBe(type);
+    }
+    rememberQuickCaptureType(user, 'file');
+    for (const scope of [{ adminContext: {} }, { adminPreview: true }, { role: 'visitor' }, { visitorWorkspace: true }]) {
+      const preview = { ...user, ...scope };
+      expect(readQuickCaptureType(preview)).toBe('bookmark');
+      rememberQuickCaptureType(preview, 'todo');
+      expect(readQuickCaptureType(user)).toBe('file');
+    }
+  });
+
+  it('异常记录或本地存储不可用时回退书签，写入失败不阻断保存', () => {
+    const user = { id: 'another-owner' };
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValueOnce('invalid').mockImplementation(() => { throw new Error('blocked'); }),
+      setItem: () => { throw new Error('blocked'); },
+    });
+    try {
+      expect(readQuickCaptureType(user)).toBe('bookmark');
+      expect(readQuickCaptureType(user)).toBe('bookmark');
+      expect(() => rememberQuickCaptureType(user, 'todo')).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('只把完整 http(s) 地址识别为书签并为域名补协议', () => {
     expect(normalizeCaptureUrl('example.com/path')?.href).toBe('https://example.com/path');
     expect(normalizeCaptureUrl('https://boluo66.top')?.protocol).toBe('https:');
