@@ -15,6 +15,7 @@
       {{ remainingLabel }}
     </p>
 
+    <InlineReceipt v-model="rewardResult" />
     <div v-if="visibleTasks.length" class="growth-tasks__list">
       <article
         v-for="task in visibleTasks"
@@ -46,6 +47,8 @@
         <BButton
           v-else-if="!task.completed && !readOnly"
           class="growth-task__go"
+          trailing-chevron
+          type="text"
           size="small"
           v-click-log="{ module: '成长', operation: `前往新手任务-${task.taskKey}` }"
           @click="navigateToTask(task)"
@@ -88,27 +91,30 @@
       </article>
     </div>
 
-    <BButton v-if="showViewAll" class="growth-tasks__action" size="small" @click="$emit('view')">
+    <BButton type="text" size="small" tone="muted" trailing-chevron v-if="showViewAll" class="growth-tasks__action" @click="$emit('view')">
       {{ t('growth.tasksViewAll') }}
     </BButton>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { useGrowth, type GrowthTask, type GrowthTasksData } from '@/composables/useGrowth.ts';
-  import { bookmarkStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import inboxStore from '@/store/inbox';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import GrowthTaskIcon from './GrowthTaskIcon.vue';
   import { resolvePendingResourcesRoute } from '@/utils/resourceNavigation';
 
+  const user = useUserStore();
+  const rewardResult = ref<Receipt | null>(null);
+  watch([() => user.id, () => user.adminContext], () => { rewardResult.value = null; });
   const props = withDefaults(
     defineProps<{
       data: GrowthTasksData | null;
@@ -179,19 +185,25 @@
     if (props.readOnly || claimingTaskKey.value || claimingRewards.value || !task.claimable) return;
     claimingTaskKey.value = task.taskKey;
     try {
+      const owner = user.id;
       const res = await claimGrowthTask(task.taskKey);
+      if (owner !== user.id || props.readOnly) return;
       if (res?.status === 200 && res.data?.ok) {
         if (res.data.already) {
-          message.info(t('growth.tasksClaimedAlready'));
+          rewardResult.value = { text: t('growth.tasksClaimedAlready'), tone: 'info' };
         } else {
-          message.success(t('growth.tasksClaimOk', { n: res.data.expGained || task.rewardExp }));
+          rewardResult.value = {
+            text: t(task.titleKey) + ' · ' + (res.data.expGained > 0
+              ? t('growth.tasksClaimOk', { n: res.data.expGained })
+              : t('growth.rewardClaimed')),
+          };
           recordOperation({
             module: '成长',
-            operation: `领取成长任务 ${task.taskKey}（经验+${res.data.expGained || task.rewardExp}）`,
+            operation: `领取成长任务 ${task.taskKey}（经验+${res.data.expGained || 0}）`,
           });
         }
       } else if (res?.data?.reason === 'incomplete') {
-        message.info(t('growth.tasksClaimIncomplete'));
+        rewardResult.value = { text: t('growth.tasksClaimIncomplete'), tone: 'info' };
       }
     } catch (error) {
       console.error('领取成长任务失败:', error);
@@ -204,6 +216,8 @@
     if (taskKey === 'first_bookmark') return t('growth.tasksAddBookmark');
     if (taskKey === 'first_note') return t('growth.tasksCreateNote');
     if (taskKey === 'first_file') return t('growth.tasksUploadFile');
+    if (taskKey === 'first_todo') return t('growth.tasksCreateTodo');
+    if (taskKey === 'first_organize') return t('growth.wrGoOrganize');
     return t('growth.tasksGoTo');
   }
 
@@ -276,7 +290,7 @@
 
   .growth-tasks__progress {
     flex: 0 0 auto;
-    color: var(--primary-color);
+    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     font-weight: 700;
     white-space: nowrap;
@@ -357,18 +371,8 @@
     flex: 0 0 auto;
     color: #d97706;
     font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
-  }
-
-  .growth-task__go {
-    flex: 0 0 auto;
-    min-width: var(--ui-layout-54, 54px);
-    padding: var(--ui-space-4, 4px) var(--ui-space-9, 9px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 35%, transparent);
-    border-radius: 7px;
-    color: var(--primary-color);
-    font-size: var(--ui-font-11_5, 11.5px);
   }
 
   .growth-task__claim {
@@ -423,8 +427,6 @@
 
   .growth-tasks__action {
     align-self: flex-start;
-    border: 1px solid color-mix(in srgb, var(--primary-color) 35%, transparent);
-    color: var(--primary-color);
   }
 
   .growth-tasks--compact {

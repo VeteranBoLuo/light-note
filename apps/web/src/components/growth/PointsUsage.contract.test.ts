@@ -5,6 +5,11 @@ const readFileSync = (path: string, encoding: 'utf8') => standardDensitySource(r
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import icon from '@/config/icon';
+import { createI18n } from 'vue-i18n';
+import zh from '@/i18n/locales/zh-CN-core';
+import en from '@/i18n/locales/en-US-core';
+import { toolboxJobErrorMessage } from '@/utils/toolboxErrorPresentation';
+import type { ToolboxJob } from '@/api/toolbox';
 
 const readSource = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
@@ -14,8 +19,6 @@ describe('积分资产入口与明细页契约', () => {
   const desktopProfileSource = readSource('src/view/personCenter/PersonCenter.vue');
   const mobileProfileSource = readSource('src/view/personCenter/PersonCenterMobile.vue');
   const usagePageSource = readSource('src/components/growth/InventoryPointsDetails.vue');
-  const zhLocaleSource = readSource('src/i18n/locales/zh-CN-core.ts');
-  const enLocaleSource = readSource('src/i18n/locales/en-US-core.ts');
 
   it('桌面和移动个人中心都把积分与 AI 额度并列为可进入的资产卡', () => {
     for (const profileSource of [desktopProfileSource, mobileProfileSource]) {
@@ -59,12 +62,26 @@ describe('积分资产入口与明细页契约', () => {
     expect(usagePageSource).toContain('compact class="inventory-points-summary"');
   });
 
-  it('知识工坊入口明确纯 AI 工具每次只选择一种结算介质', () => {
-    expect(zhLocaleSource).toContain('纯 AI 工具可在执行前选择积分或 AI 额度');
-    expect(zhLocaleSource).toContain('选择积分时本次只扣积分');
-    expect(zhLocaleSource).not.toContain('前往知识工坊处理资料；每次执行只扣积分');
-    expect(enLocaleSource).toContain('AI tools let you choose points or AI quota before each run');
-    expect(enLocaleSource).not.toContain('Open Knowledge Workshop to process materials. Each run uses points only');
+  it.each([
+    ['zh-CN', zh, '积分', 'AI 额度'],
+    ['en-US', en, 'points', 'AI credits'],
+  ] as const)('工坊按实际计费方式说明退款，不把积分和 AI 额度混为一笔（%s）', (locale, messages, points, quota) => {
+    const { t } = createI18n({ legacy: false, locale, messages: { [locale]: messages } }).global;
+    const failure = (medium: ToolboxJob['billing']['medium']) => {
+      const refunded = medium === 'points' ? 10 : 0;
+      return toolboxJobErrorMessage({
+        status: 'failed',
+        error: null,
+        billing: { medium, status: 'released', actualPoints: 0, quotedPoints: refunded, refundedPoints: refunded },
+      }, t);
+    };
+    expect(failure('points')).toContain(points);
+    expect(failure('points')).not.toContain(quota);
+    expect(failure('ai_quota')).toContain(quota);
+    expect(failure('ai_quota')).not.toContain(points);
+    expect(failure('free')).toBe(t('toolbox.task.processingFailed'));
+    expect(messages.growth.pointsUsageSettlementHint).toContain(points);
+    expect(messages.toolbox.task.aiQuotaBillingDescription).toContain(quota);
   });
 
   it('积分流水优先读取接口当前的 camelCase 时间字段，并兼容历史 snake_case', () => {

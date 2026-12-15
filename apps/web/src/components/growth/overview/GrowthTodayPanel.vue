@@ -44,6 +44,11 @@
         </BButton>
       </div>
     </header>
+    <InlineReceipt v-model="checkinResult">
+      <template #suffix>
+        <GrowthRewardChips v-if="checkinResult?.rewards.length" :rewards="checkinResult.rewards" />
+      </template>
+    </InlineReceipt>
 
     <div v-if="loading && !quests.length" class="today-panel__state"><BLoading inline loading /></div>
     <div v-else-if="error && !quests.length" class="today-panel__state today-panel__state--error" role="alert">
@@ -275,6 +280,9 @@
 </template>
 
 <script setup lang="ts">
+  import type { CheckinReceipt } from '@/utils/actionReceipts';
+  import GrowthRewardChips from '@/components/growth/GrowthRewardChips.vue';
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -294,6 +302,7 @@
     type WeekStripDay,
   } from '@/utils/growthOverview';
 
+  const checkinResult = defineModel<CheckinReceipt | null>('checkinResult', { default: null });
   const props = withDefaults(
     defineProps<{
       growth: Growth | null;
@@ -544,6 +553,7 @@
   .today-panel__meta {
     display: flex;
     align-items: center;
+    min-width: 0;
     gap: .ui-space(16px) [];
     margin-left: auto;
   }

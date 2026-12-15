@@ -39,7 +39,7 @@ const REASON_LABELS: Record<string, string> = {
   lottery_paid_compensation: '积分抽奖满仓补偿',
   lottery_paid_asset: '积分抽奖·资产',
   lottery_free_win: '每日惊喜·积分',
-  lottery_free_asset: '每日惊喜·AI',
+  lottery_free_asset: '每日惊喜·资产',
   lottery_storage: '抽奖·存储',
   lottery_free: '免费抽奖',
   lottery_compensation: '抽奖满仓补偿',

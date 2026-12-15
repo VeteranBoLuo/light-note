@@ -85,7 +85,7 @@ state.fishSlots.reduce((n, x) => n + M.production(state, x).ready, 0);
 const activeFishIds = () => [...state.fishSlots, ...state.showSlots].map((x) => x?.fishId);
 const isCreature = (kind) => !FISH[kind]?.fertilizer;
 const coinSprite = FarmArt.ui("coin", "res-icon");
-const remainingCasts = () => Math.max(0, R.dailyFree - state.freeUsed);
+const remainingCasts = () => Math.max(0, M.dailyCastLimit(state) - state.freeUsed);
 const qClass = (q) =>
 q === "传说" ?
 "legend" :
@@ -251,8 +251,8 @@ function rulesContent() {
   const card = (n, title, body) => `<section class="help-step"><span>${n}</span><div><h3>${title}</h3><p>${body}</p></div></section>`;
   const cropCards = Object.values(M.CROPS).map((c) => `<article class="help-crop"><strong>${c.name}</strong><span>${c.first} 小时${c.sell === null ? "盛开" : "首收"}${c.harvests > 1 ? ` · 每 ${c.every} 小时再收，共 ${c.harvests} 轮` : ""}</span><small>${c.price === null ? "奖励种子" : `种子 ${c.price} 积分 · Lv.${c.unlock}`} · ${c.sell === null ? "长久观赏" : `每份卖 ${c.sell} 积分`}</small></article>`).join("");
   const pages = {
-    plant: card("1", "选种子", "点空地选种子；也可以从背包选好，再连续点空地。") + card("2", "浇一次水，安心等成长", `每块地用 ${R.plantWater} 滴水开始生长。此后可以钓鱼、养鱼或离开，作物不会枯萎。`) + card("3", "成熟后点一下收获", "收获放进背包，可留作工坊和蜂箱材料，也可前往商店出售。复收作物会继续生长；花朵采过后仍可观赏。") + `<p class="help-note">开局 4 块田 · Lv.${Object.keys(R.plotsAt).slice(1).join(" / ")} 各开垦 1 块。</p><details class="help-details"><summary>查看作物时长与价格</summary><div class="help-crops">${cropCards}</div></details>`,
-    fish: card("1", "到钓鱼区抛竿", `每天 ${R.dailyFree} 次免费，之后每竿用 1 份鱼饵。普通鱼饵 ${R.baitCost} 积分，也能用玉米换。`) + card("2", "咬钩后收竿", `点钓点收竿，也可以等自动收竿；反应快慢不改变结果。新用户仅首次固定获得珊瑚小丑鱼，此后基础上钩率 ${R.success * 100}%。连续空 ${R.pityCasts - 1} 竿后，第 ${R.pityCasts} 竿必得；成功后重新累计，跨日保留。`) + card("3", "决定新伙伴的去向", "首钓伙伴先放进养鱼舱；之后可以入住、收进背包或卖出。淡水与海水伙伴都能通过垂钓遇见，鱼苗袋还可必得一位淡水伙伴。") + `<details class="help-details"><summary>鱼饵与鱼苗袋</summary><p>免费、普通和定向鱼饵共用连续空竿进度。彩虹鱼饵可保证上钩，成功也会清空进度；保底不保证稀有度或新品种。</p><p>淡水鱼苗袋 ${R.fryPrice} 积分，每天最多 ${R.fryDaily} 袋，必得一位淡水生物。</p></details>`,
+    plant: card("1", "选种子", "点空地选种子；也可以从背包选好，再连续点空地。") + card("2", "浇一次水，安心等成长", `每块地用 ${R.plantWater} 滴水开始生长。此后可以钓鱼、养鱼或离开，作物不会枯萎。`) + card("3", "成熟后点一下收获", `收获放进背包，可留作工坊和蜂箱材料，也可前往商店出售。复收作物会自然进入下一轮，每轮可花 ${R.regrowthWater} 滴补水加速，施肥额度单独计算。花朵采过后仍可观赏。`) + `<p class="help-note">开局 4 块田 · Lv.${Object.keys(R.plotsAt).slice(1).join(" / ")} 各开垦 1 块。</p><details class="help-details"><summary>查看作物时长与价格</summary><div class="help-crops">${cropCards}</div></details>`,
+    fish: card("1", "到钓鱼区抛竿", `每天 ${M.dailyCastLimit(state)} 次免费，之后每竿用 1 份鱼饵。普通鱼饵 ${R.baitCost} 积分，也能用玉米换。`) + card("2", "咬钩后收竿", `点钓点收竿，也可以等自动收竿；反应快慢不改变结果。新用户仅首次固定获得珊瑚小丑鱼，此后基础上钩率 ${R.success * 100}%。连续空 ${R.pityCasts - 1} 竿后，第 ${R.pityCasts} 竿必得；成功后重新累计，跨日保留。`) + card("3", "决定新伙伴的去向", "首钓伙伴先放进养鱼舱；之后可以入住、收进背包或卖出。淡水与海水伙伴都能通过垂钓遇见，鱼苗袋还可必得一位淡水伙伴。") + `<details class="help-details"><summary>鱼饵与鱼苗袋</summary><p>免费、普通和定向鱼饵共用连续空竿进度。彩虹鱼饵可保证上钩，成功也会清空进度；保底不保证稀有度或新品种。</p><p>淡水鱼苗袋 ${R.fryPrice} 积分，每天最多 ${R.fryDaily} 袋，必得一位淡水生物。</p></details>`,
     tank: card("1", "安排入住", `${R.farmSlots} 个产肥位住鱼，${R.showSlots} 个观赏位住其他水族。每个产肥位每 ${R.productionHours} 小时产 1 份，最多暂存 ${R.storageLimit} 份，存满暂停。`) + card("2", "打开养鱼管理", "点菜单或场景中的养鱼舱展开管理面板，查看产肥进度并领取；再点一次即可收起。") + card("3", "把肥料撒在正在长的作物上", "常见 / 稀有 / 珍稀 / 传说鱼分别产 1 / 2 / 3 / 4 小时催熟肥。每轮最多缩短一半生长时间；换鱼会重置该位进度。") + `<p class="help-note">兔子每天留一份有机肥，可催熟 30 分钟；麻雀每天带一颗小萝卜种子。点小路上的礼物拾取，未领取的天数不累积。</p>`,
     points: card("1", "日常任务补水", `轻笺每日任务完成任意 1 项可领 ${R.dailyWaterTiers[0]} 滴水，2 项共 ${R.dailyWaterTiers[1]} 滴，3 项共 ${R.dailyWaterTiers[2]} 滴。水滴不单独出售，最多存 ${R.waterCap} 滴；装不下的部分可在当日稍后领取。商店可建造一台海水过滤器，随等级每天另收 ${R.purifierWater}–${R.purifierLevels[2].water} 滴水，未领的旧水不跨天累积。`) + card("2", "种子花积分，收获赚积分", "商店出售基础和进阶种子。稀有种子来自等级、连签、挑战、收藏等奖励；收获后的作物和多余水族可卖积分。") + card("3", "按自己的节奏经营", "没有每日、每周积分上限。收益受土地、水滴、生长与产肥时间约束；多照看可以多收一些。玉米也能留着换鱼饵。") + `<p class="help-note">当前 ${state.wallet} 积分 · 具体收支可点顶部积分查看。</p>`,
     facilities: card("1", "诱饵工坊 · Lv.6", `180 积分建造。每份普通鱼饵加一份小番茄或生菜，分别制作果香引鱼饵或草木觅贝饵，偏向鱼类或底栖水族，基础上钩率仍为 ${R.success * 100}%，参与连续空竿保底。每批 1–3 份，用时 2 小时，完成后留在工坊等你收好。`) + card("2", "花园蜂箱 · Lv.6", `160 积分建造。薰衣草一束补 ${M.FACILITY_RULES.flowerPollen.lavender} 份花粉，向日葵 ${M.FACILITY_RULES.flowerPollen.sunflower} 份，迷迭香 ${M.FACILITY_RULES.flowerPollen.rosemary} 份，最多存 ${M.FACILITY_RULES.pollenCapacity} 份。每天最多给 ${M.FACILITY_RULES.pollinationDailyLimit} 株浇过水、正在生长的普通复收作物授粉，每次消耗 1 份花粉，让下一次收获多 1 份；每株仅一次，不额外增加经验。`) + card("3", "海水过滤器 · Lv.8", "240 积分建造，每天收 6 滴水。Lv.12 可花 180 积分并消耗 4 只常见海水底栖水族，升为每天 8 滴；Lv.18 再花 360 积分并消耗 2 只稀有海水底栖水族，升为每天 10 滴。材料从待养区手动选择，可混种，图鉴保留。") + '<p class="help-note">每种设施限建一台，未建时封存。制作鱼饵和补充花粉会消耗材料；每天先用免费垂钓次数，之后才消耗选定的鱼饵。</p>',
@@ -652,7 +652,8 @@ function showDialog(title, intro, body, foot = "", wide = false, family = "", ba
   }
   const close = dialog.querySelector(".dialog-close");
   close.dataset.action = backTo ? "dialog-back" : "close";
-  close.setAttribute("aria-label", backTo === "atlas" ? "返回图鉴" : "关闭弹窗");
+  const backLabels = { atlas: "返回图鉴", "seed-picker": "返回选种子", "seed-shop": "返回种子商店" };
+  close.setAttribute("aria-label", backLabels[backTo] || "关闭弹窗");
   if (backTo) close.dataset.dialogBack = backTo;else delete close.dataset.dialogBack;
   FarmArt.decorateActions(dialog);
   $("#modal").hidden = false;
@@ -662,19 +663,23 @@ function showDialog(title, intro, body, foot = "", wide = false, family = "", ba
   requestAnimationFrame(positionDiscoveryGuide);
 }
 function backFromDialog(nested = false) {
+  if (FarmUI.closeWaterOverlay()) return;
   const diaryBack = nested ? $("#dialog .diary-layout[data-entry-open='true'] .diary-back") : null;
   if (diaryBack?.getClientRects().length) {
     diaryBack.click();
     return;
   }
-  if ($(nested ? '[data-dialog-back="atlas"]' : '.dialog-close[data-dialog-back="atlas"]')) atlasDialog();
-  else if (!nested || !FarmFacilities.back() && !FarmUI.back()) closeDialog();
+  const backTarget = $("#dialog .dialog-close")?.dataset.dialogBack;
+  if (backTarget === "atlas" || nested && $('[data-dialog-back="atlas"]')) atlasDialog();
+  else if (backTarget === "seed-picker" || backTarget === "seed-shop") {
+    if (!FarmUI.back()) closeDialog();
+  } else if (!nested || !FarmFacilities.back() && !FarmUI.back()) closeDialog();
 }
 function closeDialog(restore = true) {
   disposeCatalogImages();
   disposeCatalogImages = () => {};
   FarmUI.rememberPanel();
-  FarmUI.dismissPurchase();
+  FarmUI.dismissDialog();
   FarmFacilities.dismiss();
   pendingPlacement = null;
   if ($("#modal").hidden) return;
@@ -774,39 +779,56 @@ function refreshSynchronizedView() {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? Math.min(ms, 60) : ms));
 
-// 领完水后，地里还有待浇水的作物时，把领取按钮换成一键浇灌，从任务回来到作物长起来只差这一下。
-function pourButton(pending) {
-  const dry = FarmUI.plotsIn("dry").length;
-  return !pending && dry && state.water >= R.plantWater ? `<button class="tile-btn primary quest-claim-all" data-action="pour-dry">${toolSprite("water")}浇灌 ${dry} 块待浇水的地</button>` : "";
+function dailyWaterFooter(done, claimed) {
+  const pending = M.pendingDailyWater(state);
+  const available = Math.min(pending, Math.max(0, R.waterCap - state.water));
+  const plots = pending ? 0 : Math.min(FarmUI.plotsIn("dry").length, Math.floor(state.water / R.plantWater));
+  // 旧存档可能已领过更高的额度，只提示下一次实际能增加的水量。
+  const earned = claimed + pending;
+  const next = R.dailyWaterTiers.findIndex(water => water > earned);
+  let hint = "今日水滴已领完";
+  if (pending > available) {
+    hint = available ? `另有 ${pending - available} 滴今天可再领` : `还有 ${pending} 滴，浇水后可领`;
+  } else if (next >= 0) {
+    hint = !done && !claimed ? `完成任意 1 项可领 ${R.dailyWaterTiers[0]} 滴` :
+      `再完成 ${next + 1 - done} 项，可多领 ${R.dailyWaterTiers[next] - earned} 滴`;
+  }
+  const action = plots ? "pour-dry" : "claim-all-daily-water";
+  const label = plots ? `浇灌 ${plots} 块地` : available ? `领取 ${available} 滴` :
+    pending ? "水桶已满" : claimed ? "已领取" : "待完成";
+  return `${toolSprite("water")}
+    <span class="quest-water" aria-live="polite"><strong>储水桶 <b>${state.water}</b> / ${R.waterCap} 滴</strong><small>${hint}</small></span>
+    <button class="button primary quest-claim-all" data-action="${action}" ${available || plots ? "" : "disabled"}>${plots ? FarmArt.ui("water") : ""}${label}</button>`;
 }
-// 按完成项数分档领水：进度条下标出 1 / 2 / 3 项各对应累计多少滴，任务行只管去完成。
-function dailyTiers(done) {
-  return `<ol class="quest-tiers">${R.dailyWaterTiers.map((water, i) => `<li class="${done > i ? "reached" : ""}"><span>${done > i ? "✓ " : ""}${i + 1} 项</span><b>${water} 滴</b></li>`).join("")}</ol>`;
-}
+
 function dailyDialog() {
-  const done = state.dailyDone.filter(Boolean).length,claimed = M.dailyWaterClaimed(state),pending = M.pendingDailyWater(state);
-  const earned = M.dailyWaterEarned(state);
-  const earnedLabel = claimed > earned ? "当前档位" : "今日可得";
-  const bucketFull = state.water >= R.waterCap;
-  const bucketHint = bucketFull && pending > 0
-    ? `今日还有 <b>${pending} 滴</b>待领，浇水腾出空间后可领取。`
-    : `储水容量 ${R.waterCap} 滴 · 装不下的水滴可在今日稍后领取`;
-  const names = GardenLive.quests.map((q) => esc(q.label || q.key));
+  const done = state.dailyDone.filter(Boolean).length, claimed = M.dailyWaterClaimed(state);
+  const tiers = R.dailyWaterTiers.map((water, i) =>
+    `<li class="${done > i ? "reached" : ""}"><span>${done > i ? "✓ " : ""}${i + 1} 项</span><b>共 ${water} 滴</b></li>`).join("");
   const arts = [toolSprite("daily"), `<img src="knowledge-garden-v19/incoming/dock-r3/atlas.webp" alt="">`, `<img src="knowledge-garden-v19/incoming/dock-r3/backpack.webp" alt="">`];
-  const tasks = names.map((name, i) => state.dailyDone[i]
-    ? `<article class="manor-quest done"><div class="quest-art">${arts[i]}</div><div><h3>${name}</h3><small>✓ 已完成</small></div></article>`
-    : `<article class="manor-quest todo"><div class="quest-art">${arts[i]}</div><div><h3>${name}</h3><small>在轻笺完成</small></div><button class="tile-btn quest-go" data-action="complete-daily" data-index="${i}">去完成</button></article>`).join("");
-  const claim = `<button class="tile-btn primary quest-claim-all" data-action="claim-all-daily-water" ${!pending || bucketFull ? "disabled" : ""}>${!pending ? done ? "今日水滴已领取" : "完成任务后领取" : bucketFull ? "水桶已满" : `领取 ${Math.min(pending, R.waterCap - state.water)} 滴`}</button>`;
-  showDialog("每日任务", `完成任意 1 项得 ${R.dailyWaterTiers[0]} 滴，2 项共 ${R.dailyWaterTiers[1]} 滴，3 项共 ${R.dailyWaterTiers[2]} 滴。`, `<div class="quest-summary"><div class="quest-summary-head"><div><strong>今日已完成 ${done} / 3 项</strong><span class="quest-progress"><i style="width:${done / 3 * 100}%"></i></span></div><span><b>${earnedLabel} ${earned} 滴</b><small>已领 ${claimed} 滴</small></span></div>${dailyTiers(done)}</div><div class="manor-quests">${tasks}</div><div class="quest-bucket">${toolSprite("water")}<span>储水桶现有 <b>${state.water} 滴</b><small>${bucketHint}</small></span>${pourButton(pending) || claim}</div>`,
-  '<button class="button" data-action="collections">庄园成就</button><button class="button primary" data-action="close">回到庄园</button>', false, "daily-dialog");
-  $("#dialog").dataset.syncView='daily';
+  const tasks = GardenLive.quests.map((q, i) => {
+    const name = esc(q.label || q.key);
+    const status = state.dailyDone[i] ? '<b class="quest-done">✓ 已完成</b>' :
+      `<button class="tile-btn quest-go" data-action="complete-daily" data-index="${i}" aria-label="去完成：${name}">去完成</button>`;
+    return `<article class="manor-quest ${state.dailyDone[i] ? "done" : "todo"}"><div class="quest-art">${arts[i]}</div><h3>${name}</h3>${status}</article>`;
+  }).join("");
+  showDialog("每日任务", "", `
+    <div class="quest-summary">
+      <div class="quest-summary-head"><strong>今日进度 <b>${done} / ${R.dailyWaterTiers.length}</b></strong><span>今日已领 ${claimed} 滴</span></div>
+      <ol class="quest-tiers">${tiers}</ol>
+    </div>
+    <div class="quest-heading"><strong>在轻笺完成任务</strong>
+      <button class="quest-achievements" data-action="collections">${FarmArt.ui("crest")}庄园成就 ›</button>
+    </div>
+    <div class="manor-quests">${tasks}</div>`, dailyWaterFooter(done, claimed), false, "daily-dialog");
+  $("#dialog").dataset.syncView = "daily";
 }
 
 function baitDialog() {
   const free = remainingCasts(),selected = state.preferredBait || "bait";
   const option = (kind, name, count, effect) => `<article class="bait-choice ${selected === kind ? "selected" : ""}">${M.BAIT_RECIPES[kind] ? FarmFacilities.baitArt(kind) : `<img src="knowledge-garden-v19/incoming/farm-r2/sprites/icon-bait${kind === "rainbow" ? "-rainbow" : ""}.webp" alt="">`}<div><h3>${name} <small>× ${count}</small></h3><p>${effect}</p></div><button class="tile-btn ${selected === kind ? "" : "primary"}" data-action="select-bait" data-kind="${kind}" aria-pressed="${selected === kind}" ${selected === kind ? "disabled" : ""}>${selected === kind ? "✓ 已选用" : "选用"}</button></article>`;
   const crafted = state.workshop || M.BAIT_RECIPES[selected] || Object.values(state.craftedBait || {}).some(Boolean) ? Object.entries(M.BAIT_RECIPES).map(([key, r]) => option(key, r.name, state.craftedBait?.[key] || 0, `更易遇见${r.preference}`)).join("") : "";
-  showDialog("鱼饵箱", free ? `今日免费垂钓剩余 ${free} / ${R.dailyFree} 次，暂不消耗鱼饵。` : "今日免费次数已用完，点水面抛竿会使用选用的鱼饵。",
+  showDialog("鱼饵箱", free ? `今日免费垂钓剩余 ${free} / ${M.dailyCastLimit(state)} 次，暂不消耗鱼饵。` : "今日免费次数已用完，点水面抛竿会使用选用的鱼饵。",
   option("bait", "普通鱼饵", state.bait, "每竿使用 1 份") + option("rainbow", "彩虹鱼饵", state.rainbowBait, "必定上钩") + crafted + `<p class="bait-memory-note">${crafted && free ? "免费次数优先，之后才消耗特制鱼饵。" : ""}用完时再提醒更换，不会自动消耗另一种鱼饵。</p>${state.workshop ? '<button class="tile-btn" data-action="facility-open" data-facility="workshop">去工坊制作</button>' : ""}`,
   `<button class="button" data-action="buy-bait" data-count="1" ${state.wallet < R.baitCost ? "disabled" : ""}>买普通鱼饵 · ${R.baitCost} 积分</button><button class="button primary" data-action="close">选好了</button>`, false, "bait-dialog");
 }
@@ -880,7 +902,7 @@ async function cast(event, choice = null) {
   updatePond();
   lockToolbar(true);
   syncGuide();
-  announce(source === "free" ? "消耗一次免费机会，已抛竿" : source === "rainbow" ? "用了一份彩虹鱼饵，已抛竿" : "消耗一份鱼饵，已抛竿");
+  announce(source === "member_free" ? "消耗一次会员垂钓机会，已抛竿" : source === "free" ? "消耗一次免费机会，已抛竿" : source === "rainbow" ? "用了一份彩虹鱼饵，已抛竿" : "消耗一份鱼饵，已抛竿");
   let releaseReel = null,castAgain = false;
   const step = (phase, ms) => {
     fishingPhase = phase;
@@ -1676,6 +1698,8 @@ function init() {
     if (!e.target.closest('#tankProduction,[data-action="tank-manage"]')) closeTankManagement(false);
   });
   document.addEventListener("click", async (e) => {
+    const scopeMenu = $("#modal:not([hidden]) .plot-water-menu:not([hidden])");
+    if (scopeMenu && !scopeMenu.parentElement.contains(e.target)) FarmUI.closeWaterOverlay(false);
     const b = e.target.closest("[data-action]");
     if (!b || b.disabled) return;
     const a = b.dataset.action;

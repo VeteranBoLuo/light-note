@@ -4,31 +4,57 @@
   }}</BButton>
   <BModal
     v-model:visible="visible"
-    :title="t(isAlipayPendingDesktop ? 'entitlementStore.layout.alipayScanAction' : 'autumn.checkoutTitle')"
-    :width="isAlipayPendingDesktop ? 'var(--ui-layout-380, 380px)' : 'var(--ui-layout-480, 480px)'"
+    :title="dialogTitle"
+    :width="isAlipayPendingDesktop ? 'var(--ui-layout-380, 380px)' : 'var(--ui-layout-420, 420px)'"
     :show-footer="false"
   >
-    <template v-if="isAlipayPendingDesktop" #title>
-      <span class="purchase-progress__payment-title">
-        <SvgIcon :src="icon.payment.alipay" size="22" aria-hidden="true" />
-        {{ t('entitlementStore.layout.alipayScanAction') }}
+    <template #title>
+      <span class="purchase-progress__payment-title" role="status">
+        <SvgIcon v-if="isAlipayPendingDesktop" :src="icon.payment.alipay" size="22" aria-hidden="true" />
+        <SvgIcon
+          v-else-if="status?.status === 'credited'"
+          :src="icon.message.success"
+          size="22"
+          color="var(--message-success-color)"
+          aria-hidden="true"
+        />
+        {{ dialogTitle }}
       </span>
     </template>
     <div class="purchase-progress">
-      <BLoading v-if="creating" inline loading :title="t('autumn.creating')" />
+      <BLoading
+        v-if="creating || (querying && !status)"
+        inline
+        loading
+        :title="creating ? t('autumn.creating') : t('common.loading')"
+      />
       <template v-else>
-        <p v-if="!showAlipayQr">{{ t('autumn.account', { name: user.alias || user.userName }) }}</p>
-        <strong v-if="status && !showAlipayQr" role="status">{{ t(`autumn.${status.status}`) }}</strong>
-        <p v-if="status && !showAlipayQr">
-          ¥{{ status.amount }}
-          <span v-if="status.status !== 'cancelled'">
-            · {{ t(status.status === 'credited' ? 'autumn.actual' : 'autumn.quote') }}:
-            {{ formatAiQuotaTokens(status.benefit.aiTokens, locale) }} Token · {{ status.benefit.storageMb }} MB
-          </span>
-        </p>
+        <p v-if="!status && (error || pendingLimit)">{{
+          t('autumn.account', { name: user.alias || user.userName })
+        }}</p>
+        <template v-if="status && !showAlipayQr">
+          <div class="purchase-progress__summary">
+            <strong v-if="benefit && status.status !== 'cancelled' && status.status !== 'expired'">
+              <small v-if="status.status !== 'credited'">{{ t('autumn.quote') }}</small>
+              {{ benefit }}
+            </strong>
+            <strong v-if="isDonation && status.status === 'credited'">{{ t('entitlementStore.sponsor.received') }}</strong>
+            <p v-if="!isDonation">{{ [packageName, t(`entitlementStore.confirm.${paymentProvider}`)].filter(Boolean).join(' · ') }}</p>
+          </div>
+          <dl class="purchase-progress__details">
+            <div
+              ><dt>{{ t(isDonation ? 'entitlementStore.confirm.provider' : 'entitlementStore.confirm.account') }}</dt
+              ><dd>{{ isDonation ? t(`entitlementStore.confirm.${paymentProvider}`) : user.alias || user.userName }}</dd></div
+            >
+            <div
+              ><dt>{{ t(isDonation ? 'entitlementStore.sponsor.amount' : 'autumn.orderAmount') }}</dt
+              ><dd>¥{{ status.amount.toFixed(2) }}</dd></div
+            >
+          </dl>
+        </template>
         <div v-if="showAlipayQr && status" class="purchase-progress__qr">
           <strong class="purchase-progress__qr-amount">¥{{ status.amount.toFixed(2) }}</strong>
-          <p>{{ alipayPackageSummary }}</p>
+          <p>{{ [packageName, benefit].filter(Boolean).join(' · ') }}</p>
           <div class="purchase-progress__qr-frame">
             <iframe
               :src="paymentUrl"
@@ -41,7 +67,7 @@
           <p class="purchase-progress__scan-details" role="status">
             <span>{{ t('entitlementStore.layout.pendingOrders') }}</span>
             <span v-if="expiresAt">{{ t('entitlementStore.layout.paymentExpires', { time: expiresAt }) }}</span>
-            <span>{{ t('entitlementStore.confirm.account') }} {{ user.alias || user.userName }}</span>
+            <span v-if="!isDonation">{{ t('entitlementStore.confirm.account') }} {{ user.alias || user.userName }}</span>
           </p>
         </div>
         <p v-if="expiresAt && !showAlipayQr">{{ t('entitlementStore.layout.paymentExpires', { time: expiresAt }) }}</p>
@@ -60,9 +86,12 @@
         <p v-if="status?.status === 'review'">{{ t('entitlementStore.layout.paymentReview') }}</p>
         <p v-if="status?.status === 'cancelled'">{{ t('entitlementStore.layout.orderCancelledHint') }}</p>
         <p v-else-if="!showAlipayQr && (status?.status === 'pending' || status?.status === 'processing')">
-          {{ t('autumn.paymentHint') }}
+          {{ t(isDonation ? 'entitlementStore.sponsor.pending' : 'autumn.paymentHint') }}
         </p>
-        <div class="purchase-progress__actions" :class="{ 'is-scan': showAlipayQr }">
+        <div
+          class="purchase-progress__actions"
+          :class="{ 'is-scan': showAlipayQr, 'is-credited': status?.status === 'credited' }"
+        >
           <BButton v-if="pendingLimit" type="primary" @click="openRecords">
             {{ t('entitlementStore.layout.historyAction') }}
           </BButton>
@@ -74,7 +103,7 @@
             >{{ t(fromRecords ? 'entitlementStore.layout.continuePayment' : 'autumn.pay') }}</BButton
           >
           <BButton
-            v-if="intentId"
+            v-if="intentId && (status?.status !== 'credited' || error)"
             class="purchase-progress__refresh"
             :disabled="cancelling"
             :loading="querying"
@@ -84,9 +113,17 @@
           <BButton v-if="status?.status === 'pending'" type="text" :loading="cancelling" @click="confirmCancellation">
             {{ t('entitlementStore.layout.cancelOrder') }}
           </BButton>
-          <BButton v-if="fromRecords" type="text" :disabled="cancelling" @click="openRecords">
-            {{ t('entitlementStore.layout.backToRecords') }}
+          <BButton
+            v-if="fromRecords || status?.status === 'credited'"
+            type="text"
+            :disabled="cancelling"
+            @click="openRecords"
+          >
+            {{ t(fromRecords ? 'entitlementStore.layout.backToRecords' : 'entitlementStore.layout.historyAction') }}
           </BButton>
+          <BButton v-if="status?.status === 'credited'" type="primary" @click="visible = false">{{
+            t('autumn.finish')
+          }}</BButton>
         </div>
       </template>
     </div>
@@ -101,6 +138,7 @@
     CheckoutPendingLimitError,
     cancelCheckoutIntent,
     createCheckoutIntent,
+    createDonationCheckout,
     queryCheckoutIntent,
     resumeCheckoutIntent,
     syncAlipayCheckoutIntent,
@@ -112,7 +150,6 @@
     normalizeAlipayQrCheckoutUrl,
     openAfdianPackageCheckout,
   } from '@/config/support';
-  import { formatAiQuotaTokens } from '@/composables/useAiQuotaStatus';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -160,12 +197,23 @@
   const showAlipayQr = computed(
     () => visible.value && isAlipayPendingDesktop.value && !cancelling.value && Boolean(paymentUrl.value),
   );
-  const alipayPackageSummary = computed(() => {
-    if (!status.value) return '';
-    const tier = getStorePackageTier(status.value.skuId);
-    const benefit = formatStorePackageBenefit(status.value.benefit, locale.value, t);
-    return [tier && t(`entitlementStore.tiers.${tier}`), benefit].filter(Boolean).join(' · ');
+  const isDonation = computed(() => status.value?.intentType === 'donation');
+  const dialogTitle = computed(() => {
+    if (status.value?.skuId === 'lifetime-member' && status.value.status === 'credited') return '永久会员已开通';
+    if (isDonation.value && status.value?.status === 'credited') return t('entitlementStore.sponsor.thanks');
+    if (isDonation.value && isAlipayPendingDesktop.value) return t('entitlementStore.sponsor.scanTitle');
+    if (isAlipayPendingDesktop.value) return t('entitlementStore.layout.alipayScanAction');
+    return status.value ? t(`autumn.${status.value.status}`) : t('autumn.checkoutTitle');
   });
+  const packageName = computed(() => {
+    if (isDonation.value) return t('entitlementStore.sponsor.title');
+    if (status.value?.skuId === 'lifetime-member') return '轻笺永久会员';
+    const tier = getStorePackageTier(status.value?.skuId);
+    return tier ? t(`entitlementStore.tiers.${tier}`) : '';
+  });
+  const benefit = computed(() =>
+    status.value && !isDonation.value ? formatStorePackageBenefit(status.value.benefit, locale.value, t) : '',
+  );
   const expiresAt = computed(() => {
     if (status.value?.status !== 'pending') return '';
     const date = new Date(status.value.expiresAt);
@@ -332,7 +380,15 @@
       }
     }
   }
-  async function start(skuId: string, version: string, flowId?: string, provider: CheckoutPaymentProvider = 'afdian') {
+  function start(skuId: string, version: string, flowId?: string, provider: CheckoutPaymentProvider = 'afdian') {
+    return startCheckout(provider, () =>
+      provider === 'alipay' ? createCheckoutIntent(skuId, version, flowId, provider) : createCheckoutIntent(skuId, version, flowId),
+    );
+  }
+  function startDonation(amount: number) {
+    return startCheckout('alipay', () => createDonationCheckout(amount));
+  }
+  async function startCheckout(provider: CheckoutPaymentProvider, create: () => ReturnType<typeof createCheckoutIntent>) {
     if (creating.value) return;
     resetOrder();
     paymentProvider.value = provider;
@@ -342,10 +398,7 @@
     visible.value = true;
     creating.value = true;
     try {
-      const result =
-        provider === 'alipay'
-          ? await createCheckoutIntent(skuId, version, flowId, provider)
-          : await createCheckoutIntent(skuId, version, flowId);
+      const result = await create();
       if (gen !== generation || owner !== user.id) return;
       const fixedProductUrl = normalizePaymentUrl(result.url);
       if (!fixedProductUrl) {
@@ -426,7 +479,7 @@
       },
     );
   }
-  defineExpose({ start, showOrder });
+  defineExpose({ start, startDonation, showOrder });
 </script>
 <style scoped>
   .purchase-progress {
@@ -439,6 +492,46 @@
   .purchase-progress p {
     margin: 0;
     color: var(--desc-color);
+  }
+  .purchase-progress__summary {
+    display: grid;
+    gap: var(--ui-space-4, 4px);
+  }
+  .purchase-progress__summary strong {
+    font-size: var(--ui-font-22, 22px);
+    line-height: 1.35;
+  }
+  .purchase-progress__summary small {
+    display: block;
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
+    font-weight: 500;
+  }
+  .purchase-progress__details {
+    display: grid;
+    gap: var(--ui-space-6, 6px);
+    margin: 0;
+    padding-block: var(--ui-space-12, 12px);
+    border-block: 1px solid var(--surface-border-color);
+  }
+  .purchase-progress__details div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ui-space-12, 12px);
+  }
+  .purchase-progress__details dt {
+    color: var(--desc-color);
+    flex-shrink: 0;
+  }
+  .purchase-progress__details dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+  }
+  .purchase-progress__actions.is-credited {
+    justify-content: space-between;
+    align-items: center;
   }
   .purchase-progress__qr {
     display: grid;

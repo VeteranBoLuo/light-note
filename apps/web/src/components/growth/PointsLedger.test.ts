@@ -64,6 +64,26 @@ describe('积分流水并发与分页', () => {
     await flush();
     expect(host.querySelector('.ledger-row strong')?.textContent?.trim()).toBe('+40');
   });
+  it('重复点选不请求，换筛选时保留表头并锁定旧行直到新结果到达', async () => {
+    let finish!: (value: ReturnType<typeof response>) => void;
+    get.mockResolvedValueOnce(response([row(1)]))
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await mount();
+    const header = host.querySelector('.ledger-columns');
+    const list = host.querySelector('.virtual-test');
+    host.querySelector<HTMLElement>('[role=tab][aria-selected=true]')!.click();
+    await flush();
+    expect(get).toHaveBeenCalledTimes(1);
+    host.querySelectorAll<HTMLElement>('[role=tab]')[2].click();
+    await flush();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.virtual-test')).toBe(list);
+    expect(list?.hasAttribute('inert')).toBe(true);
+    finish(response([row(2, -2)]));
+    await flush();
+    expect(host.querySelector('.ledger-columns')).toBe(header);
+    expect(host.querySelector('.ledger-row strong')?.textContent?.trim()).toBe('-2');
+  });
   it('筛选切换不接收旧请求回执', async () => {
     let resolveOld!: (x: any) => void;
     get.mockReturnValueOnce(new Promise((resolve) => (resolveOld = resolve)));

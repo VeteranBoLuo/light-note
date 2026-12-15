@@ -7,18 +7,19 @@ import { createKnowledgeManorService } from './knowledgeManorService.js';
 import { knowledgeManorSchemaReady, migrateKnowledgeManorSchema } from './knowledgeManorSchema.js';
 import { migrateKnowledgeManorAdminSchema } from './knowledgeManorAdminSchema.js';
 import { lockLeaderboardFacts } from '../leaderboardSettlementLock.js';
+import { readLeaderboardScores } from './leaderboardRead.js';
 import { localSqlStatements } from '../localSqlStatements.js';
 import { MANOR_VERSION, manorModel as M, MANOR_SPECIES as F } from '@lightnote/shared/manor';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `manor_${randomUUID().replaceAll('-', '')}`;
 describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 MySQL）', () => {
-  let admin, db, created = false, clock, failReceipt, facts, service, accountCalendar, roll, manorThreadId;
+  let admin, db, created = false, clock, failReceipt, facts, service, accountCalendar, roll, manorThreadId, memberActive;
   const input = (revision, action, args = [], requestId = randomUUID()) => ({ revision, action, args, requestId, version: MANOR_VERSION });
   const rows = async table => (await db.query(`SELECT * FROM ${table} ORDER BY user_id`))[0];
   const context = async (conn, owner, now) => {
     const [[row]] = await conn.query('SELECT points FROM user_growth WHERE user_id=?', [owner]);
-    return { now, points: Number(row?.points || 0), calendar: accountCalendar, dailyDone: facts, quests: [] };
+    return { now, points: Number(row?.points || 0), calendar: accountCalendar, dailyDone: facts, quests: [], memberActive };
   };
   beforeAll(async () => {
     if (!/^\/(?:private\/)?tmp\//.test(socketPath)) throw new Error('Disposable socket required');
@@ -30,7 +31,8 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     db = mysql.createPool({ socketPath, user: 'root', database: schema, connectionLimit: 8 });
     await db.query('CREATE TABLE user_growth (user_id VARCHAR(64) PRIMARY KEY, points INT NOT NULL DEFAULT 0) ENGINE=InnoDB');
     await db.query(`CREATE TABLE points_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id VARCHAR(64), delta INT,
-      reason VARCHAR(32), ref VARCHAR(64), policy_version VARCHAR(32), meta JSON, KEY owner_reason_ref(user_id,reason,ref)) ENGINE=InnoDB`);
+      reason VARCHAR(32), ref VARCHAR(64), policy_version VARCHAR(32), meta JSON, create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+      KEY owner_reason_ref(user_id,reason,ref)) ENGINE=InnoDB`);
     await migrateKnowledgeManorSchema(db);
     await migrateKnowledgeManorSchema(db);
     await migrateKnowledgeManorAdminSchema(db);
@@ -47,6 +49,7 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     for (const table of ['knowledge_manor_operations', 'knowledge_manors', 'points_log', 'user_growth']) await db.query(`DELETE FROM ${table}`);
     await db.query("INSERT INTO user_growth VALUES ('owner',60),('other',60)");
     clock = new Date('2026-10-24T02:00:00Z'); facts = [false, false, false]; failReceipt = false; roll = 0;
+    memberActive = false;
     accountCalendar = { dayKey:'20261024',weekKey:'202643',utcOffsetMinutes:480 };
     const wrapped = { query: db.query.bind(db), getConnection: async () => {
       const conn = await db.getConnection();
@@ -223,6 +226,25 @@ describe.skipIf(!socketPath)('庄园真实积分与存档原子结算（隔离 M
     expect(sales.map(row => row.delta)).toEqual([2, 2]);
     const facts = sales.map(row => typeof row.meta === 'string' ? JSON.parse(row.meta) : row.meta);
     expect(facts.map(meta => meta.manorFreeCastFirstSale)).toEqual([true, undefined]);
+  });
+
+  it('会员五竿都能出售换积分，混合批量出售时仅前三竿计榜分', async () => {
+    memberActive = true;
+    let snapshot = await adopt();
+    const saved = { ...snapshot.state, firstCastDone: true };
+    delete saved.wallet;
+    await db.query('UPDATE knowledge_manors SET state_json=? WHERE user_id=?', [JSON.stringify(saved), 'owner']);
+    const prices = [];
+    for (const source of ['free', 'free', 'free', 'member_free', 'member_free']) {
+      snapshot = await service.execute('owner', input(snapshot.revision, 'beginCast', ['bait']));
+      expect(snapshot.result).toBe(source);
+      snapshot = await service.execute('owner', input(snapshot.revision, 'resolveCast', [snapshot.state.castId]));
+      prices.push(M.sellPrice(snapshot.result.fish.kind, F));
+    }
+    const sold = await service.execute('owner', input(snapshot.revision, 'sellAllWaitingFish'));
+    expect(sold.state.wallet - 60).toBe(prices.reduce((sum, price) => sum + price, 0));
+    const { scores } = await readLeaderboardScores('total', null, db);
+    expect(scores.find((score) => score.userId === 'owner')?.score).toBe(prices.slice(0, 3).reduce((sum, price) => sum + price, 0));
   });
 
   it('鱼饵钓获、鱼苗袋购入和缺少钓获收据的水族仍可原价出售', async () => {

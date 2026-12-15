@@ -7,21 +7,45 @@ import enUS from '@/i18n/locales/en-US';
 const mocks = vi.hoisted(() => ({
   user: null as any,
   getReport: vi.fn(),
+  archive: vi.fn(),
+  posterFile: vi.fn(),
   complete: vi.fn(),
   status: vi.fn(),
   seen: vi.fn(),
   success: vi.fn(),
   preferences: vi.fn(),
+  sendRoom: vi.fn(),
+  upload: vi.fn(),
+  feed: vi.fn(),
 }));
 vi.mock('@/store', () => ({ useUserStore: () => mocks.user }));
 vi.mock('@/api/growthApi', () => ({
   getAnnualReport: mocks.getReport,
+  archiveAnnualReport: mocks.archive,
   completeAnnualReport: mocks.complete,
   getAnnualReportStatus: mocks.status,
   getGrowthPreferences: mocks.preferences,
 }));
+vi.mock('@/api/communityChatApi', () => ({
+  getCommunityChatRooms: async () => ({
+    status: 200,
+    data: {
+      messagingEnabled: true,
+      access: { canPost: true, filesEnabled: true },
+      items: [{ slug: 'general', type: 'text' }],
+    },
+  }),
+  createCommunityChatClientRequestId: () => 'request-1',
+  uploadCommunityChatImage: mocks.upload,
+  discardCommunityChatImage: vi.fn(),
+  sendCommunityChatMessage: mocks.sendRoom,
+}));
+vi.mock('@/api/communityFeedApi', () => ({ feedGet: mocks.feed }));
 vi.mock('@/api/userApi', () => ({ default: { markFeatureAnnouncementSeen: mocks.seen } }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.mock('@/composables/usePosterExport', () => ({
+  usePosterExport: () => ({ posterFile: mocks.posterFile, busy: ref(false), exporting: ref(false) }),
+}));
 vi.mock('@/api/cloudFileUploadApi', () => ({ ensureCloudFolder: vi.fn(), uploadCloudFile: vi.fn() }));
 vi.mock('@/utils/canvasExport', () => ({ prepareMaskedIconsForCanvas: vi.fn() }));
 vi.mock('@/utils/mobileOverlayHistory', () => ({
@@ -45,9 +69,13 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
+import { markAnnualReportSeen, useAnnualReportEntry } from '@/composables/useAnnualReportEntry';
 import { useAnnualReport } from '@/composables/useAnnualReport';
 import type { AnnualReport } from '@/utils/annualReport';
 import { annualDayLevel, formatAnnualCompact } from '@/utils/annualReport';
+import AnnualReportDetails from './AnnualReportDetails.vue';
+import AnnualFinal from './AnnualFinal.vue';
+import AnnualShare from './AnnualShare.vue';
 import AnnualStory from './AnnualStory.vue';
 import AnnualReportPoster from './AnnualReportPoster.vue';
 import AnnualReportMobile from './AnnualReportMobile.vue';
@@ -183,7 +211,7 @@ describe('annual report helpers', () => {
 describe('annual report rendering', () => {
   it('renders every story chapter without leaking a zero chapter', async () => {
     for (const chapter of FULL.chapters!.filter((key) => key !== 'poster')) {
-      const view = mount(AnnualStory, { report: FULL, chapter, number: 1, displayName: '小满', avatarSrc: '' });
+      const view = mount(AnnualStory, { report: FULL, chapter, displayName: '小满', avatarSrc: '' });
       await nextTick();
       expect(view.host.textContent?.trim().length, chapter).toBeGreaterThan(10);
       view.unmount();
@@ -220,7 +248,163 @@ describe('annual report rendering', () => {
   });
 });
 
+describe('annual report entry', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-01T00:00:00+08:00'));
+    mocks.status.mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('跨年时自动开放，普通账号在此之前不探测、不展示，入口到期自动消失', async () => {
+    vi.setSystemTime(new Date('2026-12-31T23:59:59.999+08:00'));
+    const v1 = 'annual-report-2026-v1';
+    mocks.user.preferences = { featureAnnouncements: { 'annual-report-2026': v1 } };
+    localStorage.setItem(`light-note:feature-announcement:annual-report-2026:${v1}:u1`, v1);
+    let entry!: ReturnType<typeof useAnnualReportEntry>;
+    const view = mount(
+      defineComponent({
+        setup() {
+          entry = useAnnualReportEntry();
+          return () => null;
+        },
+      }),
+    );
+    await entry.refresh();
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(entry.visible.value).toBe(false);
+    expect(entry.unseen.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await entry.refresh();
+    expect(mocks.status).toHaveBeenCalledTimes(1);
+    expect(entry.visible.value).toBe(true);
+    expect(entry.unseen.value).toBe(true);
+    expect(entry.todayVisible.value).toBe(true);
+    await entry.dismissToday();
+    expect(mocks.seen).toHaveBeenCalledWith({
+      announcementId: 'annual-report-2026',
+      version: 'annual-report-2026-v2',
+      opened: false,
+    });
+    expect(entry.todayVisible.value).toBe(false);
+    expect(entry.unseen.value).toBe(true);
+    await markAnnualReportSeen('open');
+    expect(entry.todayVisible.value).toBe(false);
+    expect(entry.unseen.value).toBe(false);
+    expect(entry.visible.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(31 * 86400000);
+    expect(entry.visible.value).toBe(false);
+    view.unmount();
+  });
+
+  it.each(['test', 'root'])('仅本人可提前预览，%s 切换为普通账号后立即隐藏', async (role) => {
+    vi.setSystemTime(new Date('2026-12-31T23:59:59.999+08:00'));
+    mocks.user.role = role;
+    let entry!: ReturnType<typeof useAnnualReportEntry>;
+    const view = mount(
+      defineComponent({
+        setup() {
+          entry = useAnnualReportEntry();
+          return () => null;
+        },
+      }),
+    );
+    await entry.refresh();
+    expect(entry.visible.value).toBe(true);
+    expect(entry.unseen.value).toBe(true);
+    expect(entry.todayVisible.value).toBe(true);
+    await entry.dismissToday();
+    expect(mocks.seen).not.toHaveBeenCalled();
+    expect(entry.todayVisible.value).toBe(false);
+    expect(entry.unseen.value).toBe(true);
+    await markAnnualReportSeen('open');
+    expect(entry.unseen.value).toBe(false);
+    mocks.user.role = 'user';
+    await nextTick();
+    expect(entry.visible.value).toBe(false);
+    expect(entry.unseen.value).toBe(false);
+    mocks.user.role = role;
+    await nextTick();
+    await entry.refresh();
+    expect(entry.unseen.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await entry.refresh();
+    expect(entry.unseen.value).toBe(true);
+    expect(entry.todayVisible.value).toBe(true);
+    await entry.dismissToday();
+    expect(mocks.seen).toHaveBeenCalledTimes(1);
+    expect(entry.todayVisible.value).toBe(false);
+    expect(entry.unseen.value).toBe(true);
+    view.unmount();
+  });
+
+  it('跨设备只关闭今日时保留红点，打开记录同步后清除红点，切换账号互不影响', async () => {
+    const version = 'annual-report-2026-v2';
+    mocks.user.preferences = { featureAnnouncements: { 'annual-report-2026': version } };
+    let entry!: ReturnType<typeof useAnnualReportEntry>;
+    const view = mount(
+      defineComponent({
+        setup() {
+          entry = useAnnualReportEntry();
+          return () => null;
+        },
+      }),
+    );
+    await entry.refresh();
+    expect(entry.todayVisible.value).toBe(false);
+    expect(entry.unseen.value).toBe(true);
+    mocks.user.preferences.featureAnnouncements['annual-report-2026:opened'] = version;
+    expect(entry.unseen.value).toBe(false);
+    expect(entry.visible.value).toBe(true);
+    mocks.user.id = 'another';
+    mocks.user.preferences = {};
+    await nextTick();
+    await entry.refresh();
+    expect(entry.todayVisible.value).toBe(true);
+    expect(entry.unseen.value).toBe(true);
+    view.unmount();
+  });
+
+  it('requires an eligible account, an available report and an active entry window', async () => {
+    mocks.status.mockClear();
+    mocks.user.role = 'visitor';
+    let entry!: ReturnType<typeof useAnnualReportEntry>;
+    const view = mount(
+      defineComponent({
+        setup() {
+          entry = useAnnualReportEntry();
+          return () => null;
+        },
+      }),
+    );
+    expect(entry.visible.value).toBe(false);
+    mocks.user.role = 'user';
+    mocks.user.adminContext = { mode: 'readonly' };
+    await nextTick();
+    expect(mocks.status).not.toHaveBeenCalled();
+    mocks.user.adminContext = null;
+    for (const field of ['available', 'eligible', 'entryActive', 'all']) {
+      mocks.status.mockResolvedValueOnce({
+        status: 200,
+        data: { available: true, eligible: true, entryActive: true, [field]: false },
+      });
+      mocks.user.id = 'account-' + field;
+      await nextTick();
+      await entry.refresh();
+      expect(entry.visible.value).toBe(field === 'all');
+      if (field !== 'all') expect(entry.unseen.value).toBe(false);
+    }
+    view.unmount();
+  });
+});
+
 describe('annual report state', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-02T10:00:00+08:00'));
+  });
+  afterEach(() => vi.useRealTimers());
+
   function host(year = ref(2026)) {
     let api!: ReturnType<typeof useAnnualReport>;
     const view = mount(
@@ -233,6 +417,21 @@ describe('annual report state', () => {
     );
     return { api: () => api, view };
   }
+
+  it('records opening the report even if Today was already dismissed on this or another device', async () => {
+    const announcementId = 'annual-report-2026';
+    const version = 'annual-report-2026-v2';
+    mocks.user.preferences = { featureAnnouncements: { [announcementId]: version } };
+    localStorage.setItem(`light-note:feature-announcement:${announcementId}:${version}:u1`, version);
+    mocks.getReport.mockResolvedValue({ status: 200, data: FULL });
+    mocks.seen.mockResolvedValue({ status: 200, data: { persisted: true } });
+    const { api, view } = host();
+    await vi.waitFor(() => expect(api().state.value).toBe('ready'));
+    expect(mocks.seen).toHaveBeenCalledWith({ announcementId, version, opened: true });
+    await api().load();
+    expect(mocks.seen).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
 
   it('records the commemorative achievement once when the poster is reached', async () => {
     mocks.getReport.mockResolvedValue({ status: 200, data: FULL });
@@ -267,12 +466,10 @@ describe('annual report state', () => {
 
   it('drops a stale response after the account changes', async () => {
     let resolveFirst!: (value: unknown) => void;
-    mocks.getReport
-      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
-      .mockResolvedValueOnce({
-        status: 200,
-        data: { ...FULL, tier: 'light', chapters: ['cover', 'overview', 'poster'] },
-      });
+    mocks.getReport.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve))).mockResolvedValueOnce({
+      status: 200,
+      data: { ...FULL, tier: 'light', chapters: ['cover', 'overview', 'poster'] },
+    });
     const { api, view } = host();
     mocks.user.id = 'u2';
     await vi.waitFor(() => expect(api().state.value).toBe('ready'));
@@ -311,5 +508,121 @@ describe('mobile navigation', () => {
     view.host.querySelector<HTMLElement>('.s-detail')!.click();
     expect(events).toEqual(['prev', 'next']);
     view.unmount();
+  });
+});
+
+describe('年度归档与分享', () => {
+  const poster = new File(['poster'], '2026.png', { type: 'image/png' });
+  function share() {
+    const props = reactive({
+      posterFile: vi.fn(async () => poster),
+      busy: false,
+      exporting: false,
+      onClose: vi.fn(),
+      onPost: vi.fn(),
+      'onUpdate:busy': (value: boolean) => {
+        props.busy = value;
+      },
+    });
+    const view = mount(AnnualShare, props);
+    const click = async (text: string) => {
+      const button = Array.from(view.host.querySelectorAll('button')).find((el) => el.textContent?.trim() === text);
+      expect(button, text).toBeDefined();
+      button!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { ...view, props, click };
+  }
+  beforeEach(() => {
+    mocks.upload.mockReset();
+    mocks.sendRoom.mockReset();
+    mocks.feed.mockReset();
+  });
+  it.each([
+    ['overview', '周末计划'],
+    ['notes', '2026 读书清单'],
+    ['bookmarks', 'github.com'],
+    ['keywords', '前端'],
+  ])('展示 %s 的明细，不提供资料跳转', (chapter, title) => {
+    const view = mount(AnnualReportDetails, { report: FULL, chapter });
+    expect(view.host.textContent).toContain(title);
+    expect(view.host.querySelector('a, button, [role="link"], [role="button"]')).toBeNull();
+    view.unmount();
+  });
+
+  it.each([false, true])('直接保存海报，失败后可重试，移动布局 %s', async (mobile) => {
+    mocks.posterFile.mockResolvedValue(poster);
+    mocks.archive
+      .mockReset()
+      .mockResolvedValueOnce({ status: 413, msg: '容量不足' })
+      .mockResolvedValueOnce({ status: 200, data: { fileId: '1' } });
+    const view = mount(AnnualFinal, {
+      report: FULL,
+      ownerKey: 'u1',
+      displayName: '小满',
+      avatarSrc: '',
+      showName: true,
+      showKeywords: false,
+      mobile,
+    });
+    const save = Array.from(view.host.querySelectorAll('button')).find(
+      (el) => el.textContent?.trim() === '保存到云空间',
+    )!;
+    save.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.host.querySelector('[role="alert"]')?.textContent).toBe('容量不足');
+    save.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.archive).toHaveBeenCalledTimes(2);
+    expect(mocks.archive).toHaveBeenLastCalledWith(poster, { year: 2026, dataEnd: FULL.dataEnd });
+    expect(view.host.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.success).toHaveBeenCalled();
+    view.unmount();
+  });
+  it('公共聊天室确认前不导出，网络失败重试复用附件和发送号', async () => {
+    mocks.upload.mockResolvedValue({ status: 200, data: { publicId: 'picture' } });
+    mocks.sendRoom
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValue({ status: 200, data: { message: { publicId: 'm' } } });
+    const { click, props, unmount } = share();
+    await click('公共聊天室');
+    expect(props.posterFile).not.toHaveBeenCalled();
+    await click('确认发送');
+    expect(props.onClose).not.toHaveBeenCalled();
+    await click('确认发送');
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    expect(mocks.sendRoom).toHaveBeenCalledTimes(2);
+    expect(mocks.sendRoom.mock.calls[0]).toEqual([
+      'general',
+      { content: '', imagePublicIds: ['picture'], clientRequestId: 'request-1' },
+    ]);
+    expect(mocks.sendRoom.mock.calls[1]).toEqual(mocks.sendRoom.mock.calls[0]);
+    expect(props.onClose).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it('只提供公共聊天室、社区和系统分享，系统分享不上传到聊天室', async () => {
+    const onSystem = vi.fn();
+    const view = mount(AnnualShare, { posterFile: mocks.posterFile, exporting: false, busy: false, onSystem });
+    const destinations = Array.from(view.host.querySelectorAll<HTMLButtonElement>('.destination'));
+    expect(destinations.map((button) => button.textContent?.trim())).toEqual(['公共聊天室', '分享到社区', '系统分享']);
+    destinations[2].click();
+    expect(onSystem).toHaveBeenCalledOnce();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    view.unmount();
+  });
+  it('社区仅预填发帖编辑器，写入关闭时禁止附图', async () => {
+    mocks.feed
+      .mockResolvedValueOnce({ feedEnabled: true, writesEnabled: false })
+      .mockResolvedValueOnce({ feedEnabled: true, writesEnabled: true, imagesEnabled: true })
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ enabled: true });
+    const { click, props, unmount } = share();
+    await click('分享到社区');
+    await click('打开发帖编辑器');
+    expect(props.posterFile).not.toHaveBeenCalled();
+    await click('打开发帖编辑器');
+    expect(props.onPost).toHaveBeenCalledWith(expect.objectContaining({ file: poster }));
+    expect(mocks.upload).not.toHaveBeenCalled();
+    unmount();
   });
 });

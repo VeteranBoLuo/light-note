@@ -4,6 +4,7 @@ import { levelForExp } from './growth.js';
 import { grantItem } from './items.js';
 import { dayKeyAtOffset, getGrowthCalendarContext } from './growthPreferences.js';
 import {
+  ECONOMY_CATALOGS,
   freeDrawsFor as freeDrawsForCatalog,
   getEconomyRuntime,
   LEGACY_POINTS_ECONOMY_VERSION,
@@ -74,6 +75,12 @@ function prizeRates(pool, pityPool = []) {
 async function grantReward(conn, userId, prize, { mode, version, operationRef, drawIndex }) {
   const c4 = version !== LEGACY_POINTS_ECONOMY_VERSION;
   const reasonPrefix = mode === 'free' ? 'lottery_free' : 'lottery_paid';
+  if (
+    mode === 'free' && c4 && ['storage', 'card'].includes(prize.kind)
+    && !ECONOMY_CATALOGS[version].freePolicy.allowsAssetRewards
+  ) {
+    throw new Error('FREE_LOTTERY_ASSET_POLICY_VIOLATION');
+  }
   if (prize.kind === 'points') {
     const reason = c4 ? `${reasonPrefix}_win` : 'lottery_win';
     await conn.query('INSERT INTO points_log (user_id, delta, reason, ref) VALUES (?, ?, ?, ?)', [
@@ -84,19 +91,17 @@ async function grantReward(conn, userId, prize, { mode, version, operationRef, d
     ]);
     await conn.query('UPDATE user_growth SET points = points + ? WHERE user_id = ?', [prize.amount, userId]);
   } else if (prize.kind === 'storage') {
-    if (mode === 'free' && c4) throw new Error('FREE_LOTTERY_ASSET_POLICY_VIOLATION');
     await conn.query('UPDATE user_growth SET storage_bonus_mb = storage_bonus_mb + ? WHERE user_id = ?', [
       prize.amount,
       userId,
     ]);
     await conn.query('INSERT INTO points_log (user_id, delta, reason, ref, meta) VALUES (?, 0, ?, ?, ?)', [
       userId,
-      c4 ? 'lottery_paid_asset' : 'lottery_storage',
+      c4 ? `${reasonPrefix}_asset` : 'lottery_storage',
       prize.id,
       JSON.stringify(acquisitionMeta('storage', prize.amount, reasonPrefix)),
     ]);
   } else if (prize.kind === 'card') {
-    if (mode === 'free' && c4) throw new Error('FREE_LOTTERY_ASSET_POLICY_VIOLATION');
     const grant = await grantItem(conn, userId, 'makeup_card', prize.amount, {
       sourceType: reasonPrefix,
       sourceRef: `${operationRef}:${drawIndex}`,
@@ -188,7 +193,8 @@ export async function drawLottery(
 
     const paidStateColumns = drawMode === 'paid' ? ', lottery_paid_count, lottery_paid_pity_progress' : '';
     const [rows] = await conn.query(
-      `SELECT points, exp, lottery_count, lottery_free_day, lottery_free_used${paidStateColumns}
+      `SELECT points, exp, lottery_count, lottery_free_day, lottery_free_used${paidStateColumns},
+              EXISTS(SELECT 1 FROM lifetime_memberships m WHERE m.user_id=BINARY user_growth.user_id) AS member_active
          FROM user_growth WHERE user_id = ? FOR UPDATE`,
       [userId],
     );
@@ -203,7 +209,7 @@ export async function drawLottery(
       drawMode === 'free' ? calendar || (await getGrowthCalendarContext(userId, { db: conn })) : calendar;
     const today = accountCalendar?.dayKey || dayKeyAtOffset();
     if (drawMode === 'free') {
-      const allowance = freeDrawsFor(levelOf(growth.exp), runtime.economyVersion);
+      const allowance = freeDrawsFor(levelOf(growth.exp), runtime.economyVersion) + Number(growth.member_active || 0);
       const usedToday = await freeDrawsUsed(conn, userId, today, growth, { lock: true });
       if (usedToday >= allowance) {
         await conn.rollback();
@@ -333,7 +339,8 @@ export async function getLotteryStatus(userId, { userRole = null, calendar = nul
   if (userId && userId !== 'visitor') {
     const [rows] = await pool.query(
       `SELECT points, exp, lottery_count, lottery_paid_count, lottery_paid_pity_progress,
-              lottery_free_day, lottery_free_used
+              lottery_free_day, lottery_free_used,
+              EXISTS(SELECT 1 FROM lifetime_memberships m WHERE m.user_id=BINARY user_growth.user_id) AS member_active
          FROM user_growth WHERE user_id = ? LIMIT 1`,
       [userId],
     );
@@ -343,7 +350,7 @@ export async function getLotteryStatus(userId, { userRole = null, calendar = nul
     userId && userId !== 'visitor' ? calendar || (await getGrowthCalendarContext(userId)) : calendar;
   const today = accountCalendar?.dayKey || dayKeyAtOffset();
   const level = levelOf(growth.exp);
-  const freeDaily = freeDrawsFor(level, runtime.economyVersion);
+  const freeDaily = freeDrawsFor(level, runtime.economyVersion) + Number(growth.member_active || 0);
   const usedToday = userId && userId !== 'visitor' ? await freeDrawsUsed(pool, userId, today, growth) : 0;
   const freeRemaining = Math.max(0, freeDaily - usedToday);
   const c4 = runtime.economyVersion !== LEGACY_POINTS_ECONOMY_VERSION;

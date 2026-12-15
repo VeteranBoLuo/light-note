@@ -47,7 +47,8 @@ export function createManorNudgeService({
     );
     if (!saved) return null;
     const [[calendarPreferences]] = await db.query(
-      'SELECT timezone,utc_offset_minutes AS utcOffsetMinutes FROM user_growth_preferences WHERE user_id=?',
+      `SELECT timezone,utc_offset_minutes AS utcOffsetMinutes,reward_previous_timezone AS rewardPreviousTimezone,
+        reward_timezone_switch_at_ms AS rewardTimezoneSwitchAtMs FROM user_growth_preferences WHERE user_id=?`,
       [userId],
     );
     return {
@@ -87,7 +88,8 @@ export function createManorNudgeService({
     // Separate point/range reads avoid converting indexed legacy user IDs in cross-charset joins.
     const [users] = await db.query(`SELECT id,role,del_flag,preferences FROM user WHERE id IN (${slots})`, ids);
     const [calendars] = await db.query(
-      `SELECT user_id AS userId,timezone,utc_offset_minutes AS utcOffsetMinutes
+      `SELECT user_id AS userId,timezone,utc_offset_minutes AS utcOffsetMinutes,
+        reward_previous_timezone AS rewardPreviousTimezone,reward_timezone_switch_at_ms AS rewardTimezoneSwitchAtMs
       FROM user_growth_preferences WHERE user_id IN (${slots})`,
       ids,
     );

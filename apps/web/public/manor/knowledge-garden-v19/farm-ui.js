@@ -19,6 +19,7 @@ const FarmUI = (() => {
 
   let bagTab = "seeds",
     bagTarget = null,
+    shopPlot = null,
     shopTab = "seeds",
     shopMode = "buy",
     shopSellTab = "fish",
@@ -99,15 +100,36 @@ const FarmUI = (() => {
   }
 
   // ---------- 场景 ----------
+  const waterablePlot = (i) => M.quoteRegrowthWater(state, i) > 0;
+  const regrowthWaterCapacity = () => Math.floor(state.water / R.regrowthWater);
+
   function plotKey(i) {
     const st = M.plotState(state, i);
-    return [st, state.plots[i].crop || "", M.growthStage(state, i), st === "locked" ? unlockLevel(i) : "", !!state.plots[i].pollinationPending].join("|");
+    const { crop, pollinationPending } = state.plots[i];
+    return [st, crop || "", M.growthStage(state, i), st === "locked" ? unlockLevel(i) : "", !!pollinationPending, st === "growing" && waterablePlot(i)].join("|");
   }
-  function plotInner(i) {
+  function plotEdgePose(p) {
+    const [[x1, y1], [x2, y2]] = p.soil.slice(2);
+    return `left:${(x1 + x2) / 2}px;top:${(y1 + y2) / 2}px`;
+  }
+  function plotTimer(i) {
+    const drop = waterablePlot(i) && manorIcons?.waterDrop
+      ? `<img class="plot-water-drop" src="${manorIcons.waterDrop}" alt="" draggable="false">` : "";
+    return `<span class="plot-timer" aria-hidden="true">${drop}<span data-plot-clock="${i}">${plotTime(M.remaining(state, i))}</span></span>`;
+  }
+  const plotPollen = (i) => state.plots[i].pollinationPending ? `<span class="plot-pollen" aria-hidden="true">${FarmFacilities.beeArt()}<span>+1</span></span>` : "";
+
+  function plotEdgeContent(i, st) {
+    const status = { ripe: ["hand-open", "可收获"], dry: ["tool-can", "待浇水"], empty: ["icon-sprout", "播种"] }[st];
+    const badge = st === "growing"
+      ? plotTimer(i)
+      : status ? `<span class="plot-badge ${st}"><img src="${R2_ART}${status[0]}.webp" alt=""><span>${status[1]}</span></span>` : "";
+    return badge + plotPollen(i);
+  }
+  function plotInner(i, st) {
     const p = cal().plots[i],
       [sw, sh] = cal().safe.slice(2);
-    const st = M.plotState(state, i),
-      plot = state.plots[i];
+    const plot = state.plots[i];
     // Locked beds have one opaque cover plane. A second crop-plane fill would show outside the timber lip.
     const layers = [];
     // 木/石框内沿独立于作物锚点；素材只取内部连续土面，透明边不参与贴合。
@@ -129,16 +151,8 @@ const FarmUI = (() => {
       const growth = M.growthStage(state, i),pose = FarmArt.cropPlacement(plot.crop, growth, p);
       layers.push(`<img class="plot-crop" src="${FarmArt.cropSrc(plot.crop, FarmArt.spriteStage(growth))}" alt="" draggable="false" style="left:${pose.x}px;top:${pose.y}px;width:${pose.size}px;height:${pose.size}px">`);
     }
-    const edge = [(p.soil[2][0] + p.soil[3][0]) / 2, (p.soil[2][1] + p.soil[3][1]) / 2];
-    const status = { ripe: ["hand-open", "可收获"], dry: ["tool-can", "待浇水"], empty: ["icon-sprout", "播种"] }[st];
-    const timed = st === "growing";
-    const badge = timed
-      ? `<span class="plot-timer" data-plot-clock="${i}">${plotTime(M.remaining(state, i))}</span>`
-      : status ? `<span class="plot-badge ${st}"><img src="${R2_ART}${status[0]}.webp" alt=""><span>${status[1]}</span></span>` : "";
-    const pollen = plot.pollinationPending ? `<span class="plot-pollen">${FarmFacilities.beeArt()}<span>+1</span></span>` : "";
-    if (badge || pollen) {
-      layers.push(`<span class="plot-edge-status${timed ? " has-timer" : ""}" style="left:${edge[0]}px;top:${edge[1]}px" aria-hidden="true">${badge}${pollen}</span>`);
-    }
+    const edge = plotEdgeContent(i, st);
+    if (edge) layers.push(`<span class="plot-edge-status${st === "growing" ? " has-timer" : ""}" style="${plotEdgePose(p)}" aria-hidden="true">${edge}</span>`);
     return `<span class="plot-art" style="left:${-p.hitRect[0]}px;top:${-p.hitRect[1]}px">${layers.join("")}</span>`;
   }
   function plotLabel(i) {
@@ -151,7 +165,8 @@ const FarmUI = (() => {
     if (st === "dry") return `${n}，${c.name}待浇水`;
     if (st === "ripe") return `${n}，${c.name}${c.type === "flower" ? "盛开，点击" + (c.sell === null ? "赏花" : "剪花") : "成熟，点击收获"}${bonus}`;
     if (st === "bloom") return `${n}，${c.name}盛开中`;
-    return `${n}，${c.name}，${clockTime(M.remaining(state, i))} 后成熟${bonus}`;
+    const care = waterablePlot(i) ? "，本轮可补水，点击查看" : "";
+    return `${n}，${c.name}，${clockTime(M.remaining(state, i))} 后成熟${care}${bonus}`;
   }
   function layerHTML() {
     const d = cal();
@@ -279,9 +294,10 @@ const FarmUI = (() => {
       const i = +el.dataset.plot,
         key = plotKey(i);
       if (el.dataset.key !== key) {
-        el.innerHTML = FarmArt.html(plotInner(i));
+        const st = M.plotState(state, i);
+        el.innerHTML = FarmArt.html(plotInner(i, st));
         el.dataset.key = key;
-        el.dataset.state = M.plotState(state, i);
+        el.dataset.state = st;
       }
       el.setAttribute("aria-label", plotLabel(i));
     });
@@ -323,29 +339,40 @@ const FarmUI = (() => {
       const label = plotStageText(i, st);
       if (stage.textContent !== label) stage.textContent = label;
       stage.hidden = !label;
-      const accel = overview.querySelector("[data-card-accel]");
-      if (accel) {
-        const used = state.plots[i].accel;
-        const value = used ? fertilizerTime(used) : "0";
-        if (accel.textContent !== value) accel.textContent = value;
-        overview.querySelector("progress").value = used;
-      }
     });
-    // 成长进度：进到下一阶段（或剩余时间的文字变了）就重画，同时换掉弹框里的大图；否则只推进进度条
+    // 同一轮只更新刻度和阶段文字，保留正在过渡的轨道。
     document.querySelectorAll("[data-growth-steps]").forEach((el) => {
       const i = +el.dataset.growthSteps,
         m = growthModel(i);
       if (!m) return el.remove();
-      if (el.dataset.sig === m.sig) return el.style.setProperty("--pos", m.pos.toFixed(4));
-      const art = el.closest(".plot-card")?.querySelector(".plot-card-art");
-      if (art && el.dataset.sig.split("|")[0] !== m.sig.split("|")[0]) art.innerHTML = FarmArt.cropPreview(state.plots[i].crop, M.growthStage(state, i));
-      el.outerHTML = growthStepsHTML(i);
+      if (el.dataset.cycle !== m.cycle || el.dataset.stage !== String(m.cur)) {
+        const art = el.closest(".plot-card")?.querySelector(".plot-card-art");
+        if (art) art.innerHTML = FarmArt.cropPreview(state.plots[i].crop, M.growthStage(state, i));
+        el.dataset.stage = m.cur;
+      }
+      if (el.dataset.cycle !== m.cycle) {
+        el.outerHTML = growthStepsHTML(i, m);
+        return;
+      }
+      el.style.setProperty("--pos", m.pos.toFixed(4));
+      m.steps.forEach((step, index) => {
+        const marker = el.children[index];
+        if (marker.className !== step.cls) {
+          marker.className = step.cls;
+          if (step.cls === "now") marker.setAttribute("aria-current", "step");
+          else marker.removeAttribute("aria-current");
+        }
+        const caption = marker.querySelector("small");
+        if (caption.textContent !== step.text) caption.textContent = step.text;
+      });
     });
     document.querySelectorAll("[data-plot-progress]").forEach((el) => {
       el.style.width = (M.progress(state, +el.dataset.plotProgress) * 100).toFixed(1) + "%";
     });
     const fertilizer = $("#modal:not([hidden]) [data-plot-fertilizer]");
     if (fertilizer) syncPlotFertilizer(fertilizer);
+    const waterCare = $("#modal:not([hidden]) .plot-water-care");
+    if (waterCare) syncRegrowthWater(waterCare);
   }
   // 时钟每秒调用：地块状态或阶段变了就整体刷新
   const stateKey = () => [...state.plots.keys()].map(plotKey).join(",") + "|" + M.poopReady(state) + "|" + M.birdSeedReady(state) + "|" + FarmFacilities.stateKey();
@@ -430,6 +457,7 @@ const FarmUI = (() => {
   async function harvestPlots(list) {
     const lvBefore = M.level(state),
       openBefore = open();
+    const knewRegrowth = Object.keys(state.cropDex).some(key => C(key)?.type === "multi");
     const res = await M.harvest(state, list);
     if (!res.length) return;
     closeDialog(false);
@@ -449,10 +477,14 @@ const FarmUI = (() => {
     });
     const firsts = res.filter((r) => r.first).map((r) => C(r.key).name);
     const pollinationBonus = res.reduce((total, item) => total + item.bonus, 0);
-    if (res.some((r) => r.fertilizer)) toast(`剪下月光兰，花束已收好 · ${M.FERT.legend.name} +${res.filter((r) => r.fertilizer).length}`);else
-    if (pollinationBonus) toast(`授粉加成已收好 · 收获物多 ${pollinationBonus} 份`);else
-    if (firsts.length) toast(`新图鉴 +${firsts.length} · ${firsts.join("、")}`);
-    announce(`收获了 ${res.length} 块地`);
+    const waterable = res.filter(({ i }) => waterablePlot(i)).length;
+    const messages = [];
+    if (res.some((r) => r.fertilizer)) messages.push(`剪下月光兰，花束已收好 · ${M.FERT.legend.name} +${res.filter((r) => r.fertilizer).length}`);else
+    if (pollinationBonus) messages.push(`授粉加成已收好 · 收获物多 ${pollinationBonus} 份`);else
+    if (firsts.length) messages.push(`新图鉴 +${firsts.length} · ${firsts.join("、")}`);
+    if (!knewRegrowth && waterable) messages.push("下一轮可补水，点作物查看");
+    if (messages.length) toast(messages.join(" · "));
+    announce(`收获了 ${res.length} 块地${waterable ? `，${waterable} 块地可补水提前成熟` : ""}`);
     const lv = M.level(state);
     if (lv > lvBefore) setTimeout(() => levelUp(lvBefore, lv, openBefore), 700);
   }
@@ -509,18 +541,16 @@ const FarmUI = (() => {
     const steps = ks.map((k, j) => ({
       k,
       name: STAGE_TEXT[c.type][k],
-      art: FarmArt.cropPreview(p.crop, k),
       cls: j < cur ? "done" : j === cur ? "now" : "next",
       text: j < cur ? "完成" : j === cur ? "现在" : untilText(t[j] - now)
     }));
     const round = p.done && st !== "bloom" ? `第 ${p.done + 1} 轮${c.type === "flower" ? "剪花" : "结果"}` : "";
-    return { steps, cur: ks[cur], pos: (cur + seg) / last, sig: cur + "|" + steps.map((x) => x.text).join(","), round };
+    return { steps, cur: ks[cur], pos: (cur + seg) / last, cycle: `${p.crop}-${p.done}`, round };
   }
-  function growthStepsHTML(i) {
-    const m = growthModel(i);
+  function growthStepsHTML(i, m = growthModel(i)) {
     if (!m) return "";
-    return `<ol class="growth-steps" data-growth-steps="${i}" data-sig="${m.sig}" style="--n:${m.steps.length};--pos:${m.pos.toFixed(4)}" aria-label="成长进度${m.round ? "，" + m.round : ""}">${m.steps.
-    map((x) => `<li class="${x.cls}"${x.cls === "now" ? ' aria-current="step"' : ""}><span class="gs-art">${x.art}</span><b>${x.name}</b><small>${x.text}</small></li>`).
+    return `<ol class="growth-steps" data-growth-steps="${i}" data-cycle="${m.cycle}" data-stage="${m.cur}" style="--n:${m.steps.length};--pos:${m.pos.toFixed(4)}" aria-label="成长进度${m.round ? "，" + m.round : ""}">${m.steps.
+    map((x) => `<li class="${x.cls}"${x.cls === "now" ? ' aria-current="step"' : ""}><span class="gs-art">${FarmArt.cropPreview(state.plots[i].crop, x.k)}</span><b>${x.name}</b><small>${x.text}</small></li>`).
     join("")}</ol>`;
   }
   // 肥料共用麻布袋，标签区分档位；弹框、工具指针与动作使用同一素材。
@@ -564,6 +594,8 @@ const FarmUI = (() => {
   const fertilizerTime = (hours) => hours < 1 / 60 ? plotTime(hours) : shortDuration(hours);
 
   function plotFertilizerHTML(i) {
+    const { crop, done, accel } = state.plots[i], c = C(crop);
+    const cap = (done ? c.every : c.first) * R.accelShare;
     const kinds = Object.entries(M.FERT);
     const selected = kinds.find(([key]) => state.fertilizers[key] > 0)?.[0] || "";
     const options = kinds.map(([key, fertilizer]) => `
@@ -574,7 +606,11 @@ const FarmUI = (() => {
       <div class="plot-section-head"><h3 id="plot-fertilizer-title">施肥加速</h3><span data-fert-hint></span></div>
       <div class="fert-row" role="group" aria-label="选择肥料">${options}</div>
       <div class="plot-fert-controls">
-        <p class="plot-care-note" role="status">每轮最多缩短一半生长时长</p>
+        <div class="plot-acceleration">
+          <strong>施肥额度 <b data-card-accel>${accel ? fertilizerTime(accel) : "0"}</b> / ${shortDuration(cap)}</strong>
+          <div class="plot-quota-meter" role="progressbar" aria-label="本轮已占用的施肥加速额度（小时）"
+            aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${accel}" style="--used:${accel / cap}"><i></i></div>
+        </div>
         <div class="plot-fert-actions">
           <div class="quantity-picker" role="group" aria-label="施肥份数">
             <button data-action="plot-fert-count" data-step="-1" aria-label="减少施肥份数">−</button>
@@ -605,10 +641,17 @@ const FarmUI = (() => {
       button.setAttribute("aria-pressed", String(key === kind && stock > 0 && room > 0));
       setText(button.querySelector("[data-fert-stock]"), `库存 ${stock}`);
     }
-    const hint = st !== "growing" ? "已成熟，回庄园收获" : !room ? "本轮加速已达上限"
+    const hint = st !== "growing" ? "已成熟，回庄园收获" : !room ? "本轮施肥已达上限"
       : gain ? `预计缩短 ${fertilizerTime(gain)}` : hasStock ? "请另选一种肥料" : "暂无肥料";
     setText(panel.querySelector("[data-fert-hint]"), hint);
     setText(panel.querySelector("[data-fert-quantity]"), `${used} 份`);
+    const accel = state.plots[i].accel;
+    setText(panel.querySelector("[data-card-accel]"), accel ? fertilizerTime(accel) : "0");
+    const meter = panel.querySelector(".plot-quota-meter");
+    if (meter.getAttribute("aria-valuenow") !== String(accel)) {
+      meter.setAttribute("aria-valuenow", String(accel));
+      meter.style.setProperty("--used", accel / Number(meter.getAttribute("aria-valuemax")));
+    }
     panel.querySelector('[data-step="-1"]').disabled = count <= 1;
     panel.querySelector('[data-step="1"]').disabled = count >= max;
     panel.querySelector('[data-step="max"]').disabled = count >= max;
@@ -629,39 +672,214 @@ const FarmUI = (() => {
     return stage === 0 ? "已播种" : STAGE_TEXT[crop.type][stage];
   }
 
+  function regrowthWaterStatus(i, eligible) {
+    if (eligible) {
+      const missing = R.regrowthWater - state.water;
+      return missing > 0 ? ["水滴不足", `本块补水还差 ${missing} 滴`] : null;
+    }
+    const plot = state.plots[i], st = M.plotState(state, i);
+    const crop = C(plot.crop);
+    if (st === "locked") return ["地块未解锁", "解锁并播种后可浇水"];
+    if (!crop) return ["地块空闲", "播种后可浇水"];
+    if (st === "dry") return ["待浇水", "播种后先浇水，作物才会生长"];
+    const hasNextRound = crop.type === "multi" && plot.done + 1 < crop.harvests;
+    if (crop.type === "multi" && plot.done > 0 && plot.wateredRound === plot.done) {
+      const hint = hasNextRound ? "下次收获后可再补水" : "等待最后一次收获";
+      return ["本轮已补水", st === "ripe" ? "作物已成熟，可以收获" : hint];
+    }
+    if (st === "ripe") return ["本轮已成熟", hasNextRound ? "收获后可给下一轮补水" : "本轮生长结束，无需补水"];
+    if (st === "bloom") return ["无需补水", "花束已剪完，可留园观赏"];
+    if (crop.type !== "multi") return ["已浇水", crop.type === "flower" ? "观赏花无需补水" : "单收作物无需补水"];
+    if (!plot.done) return ["首轮生长中", "首次收获后可补水"];
+    return ["即将成熟", "本轮生长即将结束，无需补水"];
+  }
+
+  const waterCanIcon = `<img class="plot-water-icon" src="${R2_ART}tool-can.webp" alt="" draggable="false">`;
+
+  function regrowthWaterActions(i, targets, capacity) {
+    const cost = R.regrowthWater;
+    const count = targets.length;
+    const canWaterAll = capacity >= count;
+    const scope = count > 1 ? `<button type="button" class="plot-water-scope" data-action="regrowth-scope"
+      aria-label="补水范围" aria-expanded="false" aria-controls="plotWaterMenu">范围</button>` : "";
+    const menu = count > 1 ? `<div id="plotWaterMenu" class="plot-water-menu" role="group" aria-label="补水范围" hidden>
+      <button type="button" data-action="regrowth-water" data-plot="${i}"><b>给这块地补水</b><small>${cost} 滴</small></button>
+      <button type="button" data-action="regrowth-batch" data-plot="${i}" data-plots="${targets.join(",")}"
+        ${canWaterAll ? "" : 'aria-controls="plotWaterPicker"'}><b>${canWaterAll ? `给全部 ${count} 块补水` : "选择补水地块"}</b>
+        <small>${canWaterAll ? `共 ${count * cost} 滴` : `最多 ${capacity} 块`}</small></button>
+    </div>` : "";
+    return `<div class="plot-water-group">
+      <div class="plot-water-actions">
+        <button type="button" class="plot-water-main" data-action="regrowth-water" data-plot="${i}" aria-describedby="plotWaterNote">${waterCanIcon}补水</button>${scope}
+      </div>${menu}
+    </div>
+    <p class="plot-water-note" id="plotWaterNote"><strong>本块补水消耗 ${cost} 滴</strong>
+      <span>可减少最多 ${Math.round(R.regrowthWaterShare * 100)}% 生长时间</span></p>`;
+  }
+
+  function syncRegrowthWater(care) {
+    if (care.getAttribute("aria-busy") === "true") return;
+    const i = Number(care.dataset.waterPlot);
+    const targets = plotsIn("growing").filter(waterablePlot);
+    const capacity = regrowthWaterCapacity();
+    const status = regrowthWaterStatus(i, targets.includes(i));
+    const key = status ? status.join("|") : `${targets.join(",")}|${Math.min(capacity, targets.length)}`;
+    if (care.dataset.waterKey !== key) {
+      const station = care.querySelector(".plot-water-station");
+      const hadFocus = station.contains(document.activeElement);
+      station.innerHTML = status
+        ? `<div class="plot-water-status" role="status"><strong>${waterCanIcon}${status[0]}</strong><small>${status[1]}</small></div>`
+        : regrowthWaterActions(i, targets, capacity);
+      care.dataset.waterKey = key;
+      if (hadFocus) (station.querySelector("button:not(:disabled)") || $("#dialog")).focus({ preventScroll: true });
+    }
+    const picker = care.querySelector(".plot-water-picker");
+    if (!picker.hidden) {
+      if (status || targets.length < 2) closeWaterPicker(care);
+      else syncWaterPicker(picker);
+    }
+  }
+
+  function setWaterMenu(care, open, restoreFocus = false) {
+    const menu = care.querySelector(".plot-water-menu");
+    if (!menu) return;
+    const toggle = care.querySelector(".plot-water-scope");
+    menu.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("button").focus({ preventScroll: true });
+    else if (restoreFocus) toggle.focus({ preventScroll: true });
+  }
+
+  function closeWaterOverlay(restoreFocus = true) {
+    const care = $("#modal:not([hidden]) .plot-water-care");
+    if (care?.querySelector(".plot-water-menu:not([hidden])")) {
+      setWaterMenu(care, false, restoreFocus);
+      return true;
+    }
+    if (care?.querySelector(".plot-water-picker:not([hidden])")) {
+      closeWaterPicker(care);
+      return true;
+    }
+    return false;
+  }
+
+  function syncWaterPicker(picker) {
+    const options = [...picker.querySelectorAll("input")];
+    const available = options.filter(input => {
+      const eligible = waterablePlot(Number(input.value));
+      input.closest("label").hidden = !eligible;
+      if (!eligible) input.checked = false;
+      return eligible;
+    });
+    const selected = available.filter(input => input.checked).map(input => Number(input.value));
+    const limit = Math.min(regrowthWaterCapacity(), available.length);
+    if (picker.closest(".plot-water-care").getAttribute("aria-busy") !== "true") {
+      available.forEach(input => {input.disabled = !input.checked && selected.length >= limit;});
+      picker.querySelector('[data-action="regrowth-selected"]').disabled = !selected.length || selected.length > limit;
+    }
+    const status = picker.querySelector("[data-water-selection]");
+    const text = limit ? `最多补 ${limit} 块 · 已选 ${selected.length} 块 · 共 ${selected.length * R.regrowthWater} 滴` : "暂时没有可补水的地块或水滴不足";
+    if (status.textContent !== text) status.textContent = text;
+    return selected;
+  }
+
+  function closeWaterPicker(care) {
+    const picker = care.querySelector(".plot-water-picker");
+    const trigger = care.querySelector(".plot-water-scope:not(:disabled)") || care.querySelector(".plot-water-main:not(:disabled)");
+    picker.hidden = true;
+    picker.replaceChildren();
+    (trigger || $("#dialog")).focus({ preventScroll: true });
+  }
+
+  function openWaterPicker(trigger, targets, origin) {
+    const care = trigger.closest(".plot-water-care");
+    const picker = care.querySelector(".plot-water-picker");
+    setWaterMenu(care, false);
+    picker.innerHTML = `<fieldset><legend>选择补水地块</legend>
+      ${targets.filter(waterablePlot).map(i => `<label><input type="checkbox" value="${i}"><span>第 ${i + 1} 块地 · ${C(state.plots[i].crop).name}</span></label>`).join("")}
+      </fieldset><div class="plot-water-picker-footer">
+        <small role="status" data-water-selection></small>
+        <button type="button" class="tile-btn" data-action="regrowth-cancel">取消</button>
+        <button type="button" class="tile-btn primary" data-action="regrowth-selected" data-plot="${origin}" disabled>补水</button>
+      </div>`;
+    picker.hidden = false;
+    picker.onchange = () => syncWaterPicker(picker);
+    syncWaterPicker(picker);
+    picker.querySelector('input:not(:disabled), [data-action="regrowth-cancel"]')?.focus();
+  }
+
+  async function applyRegrowthWater(targets, origin, button, batch = false) {
+    const care = button.closest(".plot-water-care");
+    if (care.getAttribute("aria-busy") === "true") return;
+    if (!targets.some(waterablePlot) || !regrowthWaterCapacity()) {
+      return toast(batch ? "选中的地块暂时无法补水" : "这块地暂时无法补水");
+    }
+    setWaterMenu(care, false);
+    const session = state;
+    const controls = [...care.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
+    care.setAttribute("aria-busy", "true");
+    controls.forEach(control => {control.disabled = true;});
+    try {
+      const done = await M.waterRegrowth(session, targets);
+      if (session !== state) return;
+      update();
+      if (care.isConnected && !$("#modal").hidden) {
+        if (!care.querySelector(".plot-water-picker").hidden) closeWaterPicker(care);
+        const st = M.plotState(state, origin);
+        const fertilizer = care.parentElement.querySelector("[data-plot-fertilizer]");
+        if (fertilizer && st !== "growing") fertilizer.outerHTML = plotCareNoteHTML(st);
+      }
+      if (!done.length) toast(batch ? "选中的地块暂时无法补水" : "这块地暂时无法补水");
+      else if (batch) toast(`已为 ${done.length} 块地补水${done.length < targets.length ? ` · ${targets.length - done.length} 块状态已变化` : ""}`);
+      else toast(`已补水 · 生长时间减少 ${fertilizerTime(done[0].gain)}`);
+    } finally {
+      if (care.isConnected) {
+        care.removeAttribute("aria-busy");
+        controls.forEach(control => {control.disabled = false;});
+        syncRegrowthWater(care);
+      }
+    }
+  }
+
   // 生长中 / 盛开的地：看剩余时间、施肥、铲除
+  function plotCareNoteHTML(st) {
+    return `<p class="plot-care-note" role="status">${st === "bloom" ? "花束已剪完，植株会一直盛开供观赏。想换种时可以铲除。" : st === "dry" ? "浇水后开始生长。" : "成熟后随时收获，不会枯萎。"}</p>`;
+  }
   function plotCard(i) {
     const p = state.plots[i],
       c = C(p.crop),
       st = M.plotState(state, i);
     if (!c) return;
-    const cap = (p.done ? c.every : c.first) * R.accelShare;
     const stage = plotStageText(i, st);
     const rounds = c.type === "multi" ? ` · 已收 ${p.done} / ${c.harvests} 次`
       : c.type === "flower" && c.harvests > 1 ? ` · 已剪 ${p.done} / ${c.harvests} 束` : "";
-    const accel = st === "bloom" ? "" : `<div class="plot-acceleration">
-      <strong>已加速 <b data-card-accel>${p.accel ? fertilizerTime(p.accel) : "0"}</b> / ${shortDuration(cap)}</strong>
-      <progress max="${cap}" value="${p.accel}" aria-label="本轮已用加速额度"></progress>
-    </div>`;
     const pollination = p.pollinated ? `<p class="plot-pollination-note">${FarmFacilities.beeArt()}${p.pollinationPending ? "已授粉 · 下一轮多收 1 份" : "这株已授过粉"}</p>` : "";
-    const care = st === "growing" ? plotFertilizerHTML(i)
-      : `<p class="plot-care-note" role="status">${st === "bloom" ? "花束已剪完，植株会一直盛开供观赏。想换种时可以铲除。" : st === "dry" ? "浇水后开始生长。" : "成熟后随时收获，不会枯萎。"}</p>`;
+    const care = st === "growing" ? plotFertilizerHTML(i) : plotCareNoteHTML(st);
     showDialog(
       `${c.name} · 第 ${i + 1} 块地`, "",
       `<div class="plot-card">
-        <div class="plot-overview">
-          <div class="plot-card-art">${FarmArt.cropPreview(p.crop, M.growthStage(state, i))}</div>
-          <div class="plot-status">
-            <small><span class="plot-current-stage" data-card-stage ${stage ? "" : "hidden"}>${stage}</span>${TIER_TEXT[c.tier]} · ${c.typeLabel || TYPE_TEXT[c.type]}${rounds}</small>
-            <strong class="plot-countdown" data-card-clock="${i}"><b data-card-time>${plotStatusText(i, st)}</b><small data-card-time-unit ${st === "growing" ? "" : "hidden"}>后成熟</small></strong>
+        <div class="plot-water-care" data-water-plot="${i}">
+          <div class="plot-overview">
+            <div class="plot-card-art">${FarmArt.cropPreview(p.crop, M.growthStage(state, i))}</div>
+            <div class="plot-status">
+              <small><span class="plot-current-stage" data-card-stage ${stage ? "" : "hidden"}>${stage}</span>${TIER_TEXT[c.tier]} · ${c.typeLabel || TYPE_TEXT[c.type]}${rounds}</small>
+              <strong class="plot-countdown" data-card-clock="${i}"><b data-card-time>${plotStatusText(i, st)}</b><small data-card-time-unit ${st === "growing" ? "" : "hidden"}>后成熟</small></strong>
+            </div>
+            <div class="plot-water-station"></div>
           </div>
-          ${accel}
+          <div class="plot-water-picker" id="plotWaterPicker" hidden></div>
         </div>
         ${growthStepsHTML(i)}${pollination}${care}
       </div>`,
       `<button class="button" data-action="plot-remove" data-plot="${i}">铲除</button><button class="button" data-action="close">回到庄园</button>`
     );
     $("#dialog").classList.add("plot-dialog");
+    const waterCare = $("#dialog .plot-water-care");
+    syncRegrowthWater(waterCare);
+    waterCare.addEventListener("focusout", event => {
+      const group = event.target.closest(".plot-water-group");
+      if (group && event.relatedTarget && !group.contains(event.relatedTarget)) setWaterMenu(waterCare, false);
+    });
     const fertilizer = $("#dialog [data-plot-fertilizer]");
     if (fertilizer) syncPlotFertilizer(fertilizer);
   }
@@ -783,7 +1001,7 @@ const FarmUI = (() => {
       return;
     }
     const st = M.plotState(state, i);
-    if (!canFertilize(i)) return toast(st === "dry" ? "先浇水，再施肥" : st === "growing" ? "本轮加速已达上限" : "请选择生长中的作物");
+    if (!canFertilize(i)) return toast(st === "dry" ? "先浇水，再施肥" : st === "growing" ? "本轮施肥已达上限" : "请选择生长中的作物");
     const session = state;
     const pending = fertilizing.get(session) || new Set();
     fertilizing.set(session, pending);
@@ -796,8 +1014,7 @@ const FarmUI = (() => {
       if (panel) {
         if (panel.isConnected && !$("#modal").hidden) {
           panel.dataset.quantity = "1";
-          panel.parentElement.querySelector(".plot-care-note").textContent = gain
-            ? `刚刚缩短了 ${fertilizerTime(gain)}` : "这次没有消耗肥料，状态已更新";
+          toast(gain ? `已施肥 · 生长时间减少 ${fertilizerTime(gain)}` : "这次没有消耗肥料，状态已更新");
         }
         update();
         return;
@@ -859,6 +1076,7 @@ const FarmUI = (() => {
     if (panelSession === state) return;
     panelPositions.clear();
     bagSelections.clear();
+    shopPlot = null;
     panelSession = state;
   }
 
@@ -975,7 +1193,11 @@ const FarmUI = (() => {
     }
   }
 
-  function bagBody(tab, target) {
+  function buySeedsButton(target, className) {
+    return `<button class="${className}" data-action="shop-tab" data-tab="seeds" data-plot="${target}">去买种子</button>`;
+  }
+
+  function bagBody(tab, target, seedKeys) {
     const tabs = [
       ["seeds", "种子", count(state.seeds), FarmArt.packet("radish")],
       ["crops", "收获", count(state.crops), FarmArt.ui("basket")],
@@ -987,13 +1209,14 @@ const FarmUI = (() => {
     ).join("")}</div>` : "";
 
     if (tab === "seeds") {
-      const keys = M.seedChoices(state);
       const previous = target !== null ? M.replantSeed(state, target) : null;
       if (previous) body += `<div class="replant-row"><span class="replant-art">${FarmArt.packet(previous)}</span><div><strong>上次种了${C(previous).name}</strong><small>背包还有 ${state.seeds[previous]} 颗 · 种后照常浇水</small></div><button class="tile-btn" data-action="plant-seed" data-plot="${target}" data-seed="${previous}">再种一颗</button></div>`;
-      if (!keys.length) {
-        body += `<section class="inventory-empty"><div class="empty-art">${FarmArt.giftPack()}</div><h3>给这片土地挑一颗种子吧</h3><p>背包暂时空了。去商店挑选，或从成长奖励和庄园成就获取种子。</p><div><button class="tile-btn primary" data-action="shop-tab" data-tab="seeds">去商店</button><button class="tile-btn" data-action="daily">查看每日任务</button></div></section>`;
-      } else if (target === null) body += bagStock(tab, keys);
-      else body += `<div class="seed-market-grid">${keys.map((key) => seedTile(key, target)).join("")}</div>`;
+      if (!seedKeys.length) {
+        const buy = target === null ? '<button class="tile-btn primary" data-action="shop-tab" data-tab="seeds">去商店</button>'
+          : state.guide ? "" : buySeedsButton(target, "tile-btn primary");
+        body += `<section class="inventory-empty"><div class="empty-art">${FarmArt.giftPack()}</div><h3>给这片土地挑一颗种子吧</h3><p>背包暂时空了。去商店挑选，或从成长奖励和庄园成就获取种子。</p><div>${buy}<button class="tile-btn" data-action="daily">查看每日任务</button></div></section>`;
+      } else if (target === null) body += bagStock(tab, seedKeys);
+      else body += `<div class="seed-market-grid">${seedKeys.map((key) => seedTile(key, target)).join("")}</div>`;
       if (target !== null) body += `<div class="seed-care-strip"><span>${toolSprite("water")}<span>每块地 <b>${R.plantWater}</b> 滴 · 现有 <b>${state.water}</b> 滴</span></span>${state.water < R.plantWater ? waterShortLink() : "<small>成熟后随时收获，不会枯萎</small>"}</div>`;
     } else if (tab === "crops") {
       const keys = bagCropKeys();
@@ -1011,9 +1234,11 @@ const FarmUI = (() => {
 
   function bagDialog(tab = bagTab, target = null) {
     syncPanelSession();
+    shopPlot = null;
     const overview = target === null;
     bagTab = tab = overview && ["crops", "fish", "fert"].includes(tab) ? tab : "seeds";
     bagTarget = target;
+    const seedKeys = tab === "seeds" ? M.seedChoices(state) : [];
     const intro = overview ? "" : state.guide === "plant" ? "点击小萝卜旁的“种下”，播下第一颗种子。" : "选一种种子种下去。";
     const relatedAction = {
       seeds: '<button class="button" data-action="growth-gifts">稀有种子来源</button>',
@@ -1021,8 +1246,9 @@ const FarmUI = (() => {
       fish: '<button class="button" data-action="shop-tab" data-tab="sell-fish">前往商店</button>',
       crops: tab === "crops" && !bagCropKeys().length ? '<button class="button" data-action="shop-tab" data-tab="sell-crops">前往商店</button>' : "",
     };
-    const foot = (overview ? relatedAction[tab] : "") + `<button class="button${overview ? "" : " primary"}" data-action="close">回到庄园</button>`;
-    showDialog(overview ? "背包" : `第 ${target + 1} 块地 · 选种子`, intro, bagBody(tab, target), foot, true, "inventory-dialog");
+    const buy = !state.guide && seedKeys.length && !overview ? buySeedsButton(target, "button") : "";
+    const foot = (overview ? relatedAction[tab] : buy) + `<button class="button${overview || !seedKeys.length ? "" : " primary"}" data-action="close">回到庄园</button>`;
+    showDialog(overview ? "背包" : `第 ${target + 1} 块地 · 选种子`, intro, bagBody(tab, target, seedKeys), foot, true, "inventory-dialog");
     $("#dialog").classList.toggle("bag-overview", overview);
     panelNavigation(`bag:${target ?? "all"}:${tab}`, [".bag-tabs"], "bag");
   }
@@ -1081,6 +1307,7 @@ const FarmUI = (() => {
   }
 
   function shopDialog(tab) {
+    syncPanelSession();
     if (tab === "seeds" || tab === "aquatic" || tab === "facilities") {shopTab = tab;shopMode = "buy";}
     if (tab === "sell-fish" || tab === "sell-crops") {shopMode = "sell";shopSellTab = tab === "sell-fish" ? "fish" : "crops";}
     const buy = (action, count, price, attrs = "", label = `买 ${count}`) =>
@@ -1105,10 +1332,12 @@ const FarmUI = (() => {
 
     const plant = buying && lastPurchasedSeed && state.seeds[lastPurchasedSeed]
       ? `<button class="button primary" data-action="seed-select" data-seed="${lastPurchasedSeed}">去播种${C(lastPurchasedSeed).name}</button>` : "";
+    const foot = shopPlot === null ? `<button class="button" data-action="close">回到庄园</button>${plant}`
+      : `<button class="button" data-action="dialog-back">返回第 ${shopPlot + 1} 块地</button>`;
     showDialog("商店", "",
       `<div class="shop-toolbar"><div class="fish-tabs shop-main-tabs" aria-label="商店交易">${modes}</div></div>
       <div class="shop-category-bar">${categoryBar}</div>${content}`,
-      `<button class="button" data-action="close">回到庄园</button>${plant}`, false, "farm-shop-dialog");
+      foot, false, "farm-shop-dialog", shopPlot === null ? "" : "seed-picker");
     const dialog = $("#dialog");
     dialog.classList.toggle("shop-facilities", buying && shopTab === "facilities");
     const head = dialog.querySelector(".dialog-head");
@@ -1193,10 +1422,11 @@ const FarmUI = (() => {
     pendingPurchase = { type, count, seed, origin, session: state };
     showDialog("确认购买", "",
     `<div class="purchase-item"><div class="purchase-art">${art}</div><div><h3>${name}</h3><div class="quantity-picker" aria-label="购买数量"><button data-action="purchase-quantity" data-count="${count - 1}" aria-label="减少购买数量" ${count <= 1 || fixed ? "disabled" : ""}>−</button><b>${count}</b><button data-action="purchase-quantity" data-count="${count + 1}" aria-label="增加购买数量" ${fixed || count >= (type === "seed" ? 10 : R.baitBundleCount) ? "disabled" : ""}>＋</button></div></div></div><div class="purchase-total"><span>合计${type === "bait" && count === R.baitBundleCount ? " · 10 份装 9.5 折" : ""}</span><strong>${total} 积分</strong></div><p class="purchase-balance">当前 ${state.wallet} 积分 · 购买后 ${Math.max(0, state.wallet - total)} 积分</p>${seedNote}${type === "fry" ? '<p class="bag-hint">确认后立即打开，随机获得一种淡水生物。</p>' : type === "purifier" ? `<p class="bag-hint">${document.documentElement.classList.contains("light-note-mobile-rendering") ? "建在海湾左侧石台" : "建在养鱼舱后侧的独立石台"}，每天可收 ${R.purifierWater} 滴水。</p>` : ""}`,
-    `<button class="button" data-action="purchase-cancel">再想想</button><button class="button primary" data-action="purchase-confirm" ${state.wallet < total ? "disabled" : ""}>确认购买 · ${total} 积分</button>`);
+    `<button class="button" data-action="purchase-cancel">再想想</button><button class="button primary" data-action="purchase-confirm" ${state.wallet < total ? "disabled" : ""}>确认购买 · ${total} 积分</button>`,
+    false, "", type === "seed" && shopPlot !== null ? "seed-shop" : "");
     $("#dialog").classList.add("purchase-dialog");
   }
-  function dismissPurchase() {pendingPurchase = null;pendingSale = null;}
+  function dismissDialog() {pendingPurchase = null;pendingSale = null;shopPlot = null;}
   const saleLabel = ({ sold, points }, unit = "份") => `卖 ${sold} ${unit} · +${points} 积分`;
   const saleFooter = (quote, unit) =>
     `<button class="button" data-action="sale-cancel">暂不卖</button><button class="button primary" data-action="sale-confirm" ${quote.sold ? "" : "disabled"}><span data-sale-confirm-label>${saleLabel(quote, unit)}</span></button>`;
@@ -1296,6 +1526,16 @@ const FarmUI = (() => {
     if (p?.origin === "bait") baitDialog();else shopDialog();
   }
   function back() {
+    const backTarget = $("#dialog .dialog-close").dataset.dialogBack;
+    if (backTarget === "seed-picker" && shopPlot !== null) {
+      if (M.plotState(state, shopPlot) === "empty") bagDialog("seeds", shopPlot);
+      else {
+        closeDialog();
+        toast("这块地已不是空地，种子可以从背包使用");
+      }
+      return true;
+    }
+    if (backTarget === "seed-shop") {cancelPurchase();return true;}
     if (pendingSale?.session === state && $("#dialog").classList.contains("sale-dialog")) {
       returnFromSale(pendingSale);
       return true;
@@ -1318,9 +1558,13 @@ const FarmUI = (() => {
       fixture?.focus({ preventScroll: true });return;
     }
     const ok = p.type === "seed" ? await M.buySeed(state, p.seed, p.count) : await M.buyBait(state, p.count);
+    if (p.session !== state) return;
     if (ok && p.type === "seed") lastPurchasedSeed = p.seed;
     update();
-    if (p.origin === "bait") baitDialog();else shopDialog();
+    if (button.isConnected && !$("#modal").hidden) {
+      if (p.origin === "bait") baitDialog();else shopDialog();
+    } else if (!$("#modal").hidden && $("#dialog").dataset.family === "farm-shop-dialog") shopDialog();
+    else refreshInventory();
     toast(ok ? `${p.type === "seed" ? C(p.seed).name + "种子" : "鱼饵"} +${p.count} · 已收好` : "未购买，余额或解锁状态已变化");
   }
   async function buyFry(btn) {
@@ -1460,6 +1704,32 @@ const FarmUI = (() => {
   async function handle(a, b) {
     const i = b.dataset.plot !== undefined ? +b.dataset.plot : null;
     switch (a) {
+      case "regrowth-scope": {
+        const care = b.closest(".plot-water-care");
+        if (!care.querySelector(".plot-water-picker").hidden) closeWaterPicker(care);
+        setWaterMenu(care, b.getAttribute("aria-expanded") !== "true");
+        return true;
+      }
+      case "regrowth-water":
+        await applyRegrowthWater([i], i, b);
+        return true;
+      case "regrowth-batch": {
+        const targets = b.dataset.plots.split(",").map(Number);
+        if (b.hasAttribute("aria-controls") || regrowthWaterCapacity() < targets.filter(waterablePlot).length) {
+          openWaterPicker(b, targets, i);
+        } else {
+          await applyRegrowthWater(targets, i, b, true);
+        }
+        return true;
+      }
+      case "regrowth-selected": {
+        const targets = syncWaterPicker(b.closest(".plot-water-picker"));
+        if (!b.disabled) await applyRegrowthWater(targets, i, b, true);
+        return true;
+      }
+      case "regrowth-cancel":
+        closeWaterPicker(b.closest(".plot-water-care"));
+        return true;
       case "plot":
         await onPlot(i);
         return true;
@@ -1473,6 +1743,7 @@ const FarmUI = (() => {
         bagDialog(state.discoveryGuide === "place" ? "fish" : bagTab, null);
         return true;
       case "stall":
+        shopPlot = null;
         shopDialog();
         return true;
       case "shop-mode":
@@ -1493,6 +1764,7 @@ const FarmUI = (() => {
           toast(fish ? `${FISH[fish.kind].name}已回到待养区` : "未赎回，余额或保留时间已变化");return true;
         }
       case "shop-tab":
+        if (i !== null) shopPlot = i;
         shopDialog(b.dataset.tab);
         return true;
       case "buy-purifier":
@@ -1705,5 +1977,5 @@ const FarmUI = (() => {
     });
   }
 
-  return { refreshInventory, birdGiftScenePoint, deliverBirdSeed, needsBirdSeed: () => cal().area !== "bay" && M.birdCanDeliver(state), purchase, dismissPurchase, waitingFish, shopDialog, toolsHTML, toolIcon, fertilizerTarget, purifierHTML, layerHTML, sync, relayout, refreshClocks, stateKey, handle, bagDialog, fertDialog, cancelTool, cropAtlasCard, rewardsHTML, plotsIn, open, TYPE_TEXT, RARE_SOURCE, quadMatrix, coverQuad, rememberPanel, panelNavigation, back };
+  return { closeWaterOverlay, refreshInventory, birdGiftScenePoint, deliverBirdSeed, needsBirdSeed: () => cal().area !== "bay" && M.birdCanDeliver(state), purchase, dismissDialog, waitingFish, shopDialog, toolsHTML, toolIcon, fertilizerTarget, purifierHTML, layerHTML, sync, relayout, refreshClocks, stateKey, handle, bagDialog, fertDialog, cancelTool, cropAtlasCard, rewardsHTML, plotsIn, open, TYPE_TEXT, RARE_SOURCE, quadMatrix, coverQuad, rememberPanel, panelNavigation, back };
 })();

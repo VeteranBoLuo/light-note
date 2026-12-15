@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getAfdianAdminOverview, getAfdianUserOrders } from './afdianSupportReadService.js';
+import { getAfdianAdminOverview, getAfdianUserOrders, queryAfdianAdminOrders } from './afdianSupportReadService.js';
 
 const mocks = vi.hoisted(() => ({ defaultQuery: vi.fn() }));
 
@@ -11,6 +11,44 @@ vi.mock('../db/index.js', () => ({
 }));
 
 describe('资源商店订单读取', () => {
+  it('会员用途与状态、订单搜索一起用于计数和分页', async () => {
+    const item = { sku_id: 'lifetime-member' };
+    const db = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce([[{ total: 23 }], []])
+        .mockResolvedValueOnce([[item], []]),
+    };
+
+    await expect(
+      queryAfdianAdminOrders({
+        page: 2,
+        pageSize: 10,
+        state: 'verified',
+        purpose: 'lifetime_membership',
+        search: 'VIP',
+        db,
+      }),
+    ).resolves.toEqual({ items: [item], total: 23, page: 2, pageSize: 10 });
+
+    const [[countSql, countParams], [listSql, listParams]] = db.query.mock.calls;
+    const where = "WHERE o.verification_state = 'api_verified' AND o.provider_status = 2 AND i.sku_id = ?";
+    expect(countSql).toContain(where);
+    expect(listSql).toContain(where);
+    expect(countParams).toEqual(['lifetime-member', '%VIP%', '%VIP%', '%VIP%']);
+    expect(listParams).toEqual([...countParams, 10, 10]);
+  });
+
+  it('权益购买用途排除会员并保留未关联商品的订单', async () => {
+    const db = { query: vi.fn().mockResolvedValue([[], []]) };
+    await queryAfdianAdminOrders({ purpose: 'entitlement_purchase', db });
+
+    expect(db.query).toHaveBeenCalledWith(
+      expect.stringContaining('WHERE o.order_purpose = ? AND (i.sku_id IS NULL OR i.sku_id <> ?)'),
+      ['entitlement_purchase', 'lifetime-member'],
+    );
+  });
+
   it('后台概览允许 Handler 无参数调用并使用默认数据库连接', async () => {
     mocks.defaultQuery
       .mockResolvedValueOnce([

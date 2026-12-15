@@ -12,6 +12,8 @@ const SOURCES = {
   lottery_compensation: 'lottery',
   lottery_paid_compensation: 'lottery_paid',
   checkin: 'checkin',
+  membership_checkin: 'membership_checkin',
+  membership_month: 'membership_month',
   streak_milestone: 'streak_milestone',
   level_up: 'level_up',
   level_gift: 'level_up',

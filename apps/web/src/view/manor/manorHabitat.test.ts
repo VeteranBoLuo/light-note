@@ -12,6 +12,22 @@ const load = (name: string) => {
 };
 const habitat = load('garden-habitat.js'), life = load('garden-life.js');
 
+it('高背鱼的背鳍可以摆动，靠近躯干和鳃盖的像素保持固定', () => {
+  const motion = load('fish-motion.js'), gait = motion.gait('ram');
+  const shape = {
+    c: new Float32Array(motion.NX + 1).fill(.5),
+    body: new Float32Array(motion.NX + 1).fill(.2),
+  };
+  // 高身鱼居中绘入横向贴图，两侧留白。用原画内的相对位置检查鳍根和鳃盖。
+  const bind = { minU: .2, maxU: .8, minV: .05, maxV: .95 };
+  const weight = (x: number, y: number) =>
+    motion.finWeight(bind.minU + x * (bind.maxU - bind.minU), y, shape, gait, bind);
+  expect(weight(.5, .3)).toBe(0);
+  expect(weight(.5, .7)).toBe(0);
+  expect(weight(.74, .23)).toBe(0);
+  expect(weight(.5, .1)).toBeGreaterThan(0);
+});
+
 it('麻雀在窗口重排后尚未更新姿态时仍能正常绘制', () => {
   const critters = load('garden-critters.js');
   let gradients = 0;

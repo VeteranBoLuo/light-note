@@ -1,7 +1,8 @@
+import { MEMBER_SKU, isLifetimeMember, mayBuyMembership } from './lifetimeMembership.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AlipaySdk } from 'alipay-sdk';
-import { SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
+import { parseDonationAmount, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
 import pool from '../db/index.js';
 import { stableAgentErrorCode } from './agent/logSafety.js';
 import { afdianError } from './afdianConfig.js';
@@ -52,7 +53,7 @@ function requireConfig(env) {
 
 function requireCheckoutConfig(env, userId) {
   const config = requireConfig(env);
-  if (!userId || !canOpenAlipayCheckout(config, userId) || !getSupportPackageFeatureState(env).grantEnabled) {
+  if (!userId || !canOpenAlipayCheckout(config, userId)) {
     throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
   }
   return config;
@@ -76,7 +77,7 @@ function amountCents(value) {
 async function loadCheckout(db, intentId, userId) {
   if (!ID.test(String(intentId || ''))) throw afdianError('SUPPORT_INTENT_NOT_FOUND', '订单不存在', 404);
   const [rows] = await db.query(
-    `SELECT i.id, i.user_id, i.quoted_amount, i.sku_id, i.expires_at, i.consumed_order_id, i.first_used_at, i.intent_status,
+    `SELECT i.id, i.user_id, i.quoted_amount, i.sku_id, i.expires_at, i.consumed_order_id, i.first_used_at, i.intent_status, i.intent_type,
             (i.expires_at > NOW()) AS active, a.environment, a.app_id, a.seller_id
        FROM support_alipay_checkouts a JOIN support_checkout_intents i ON i.id=a.intent_id
       WHERE a.intent_id=?${userId ? ' AND i.user_id=?' : ''}`,
@@ -97,7 +98,7 @@ function checkoutLink(client, config, order) {
       out_trade_no: merchantOrderNo(order.id),
       product_code: 'FAST_INSTANT_TRADE_PAY',
       seller_id: config.sellerId,
-      subject: '轻笺资源商店 ' + order.sku_id,
+      subject: order.intent_type === 'donation' ? '自愿支持轻笺' : '轻笺资源商店 ' + order.sku_id,
       total_amount: Number(order.quoted_amount).toFixed(2),
       time_expire: alipayTime(order.expires_at),
       qr_pay_mode: '4',
@@ -115,13 +116,39 @@ export async function createSupportAlipayCheckout({
   getClient = getSupportAlipayClient,
 }) {
   const config = requireCheckoutConfig(env, userId);
+  if (!getSupportPackageFeatureState(env).grantEnabled)
+    throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
   if (catalogVersion !== SUPPORT_PACKAGE_CATALOG_VERSION) {
     throw afdianError('SUPPORT_CATALOG_VERSION_STALE', '套餐版本已变化，请刷新页面', 409);
+  }
+  if (skuId === MEMBER_SKU && (!mayBuyMembership(userId, env) || await isLifetimeMember(db, userId))) {
+    throw afdianError('MEMBERSHIP_CHECKOUT_UNAVAILABLE', '该账号当前无法开通会员', 409);
   }
   const sku = getSupportPackage(skuId);
   if (!sku || sku.firstPurchaseScope !== 'none' || sku.amount > ALIPAY_PC_MAX_AMOUNT) {
     throw afdianError('SUPPORT_ALIPAY_SKU_UNAVAILABLE', '该套餐暂不支持支付宝支付', 409);
   }
+  return createQuotedCheckout({
+    userId, skuId, catalogVersion, amount: sku.amount, base: sku.base,
+    intentType: 'permanent', db, config, getClient,
+  });
+}
+
+export async function createAlipayDonation({
+  userId, amount, db = pool, env = process.env, getClient = getSupportAlipayClient,
+}) {
+  const config = requireCheckoutConfig(env, userId);
+  const quotedAmount = parseDonationAmount(amount);
+  if (quotedAmount === null) {
+    throw afdianError('SUPPORT_DONATION_AMOUNT_INVALID', `请输入 1 至 ${ALIPAY_PC_MAX_AMOUNT} 元的金额，最多两位小数`, 400);
+  }
+  return createQuotedCheckout({
+    userId, skuId: null, catalogVersion: null, amount: quotedAmount, base: { aiTokens: 0, storageMb: 0 },
+    intentType: 'donation', db, config, getClient,
+  });
+}
+
+async function createQuotedCheckout({ userId, skuId, catalogVersion, amount, base, intentType, db, config, getClient }) {
   const client = getClient(config);
   const connection = await db.getConnection();
   try {
@@ -131,6 +158,7 @@ export async function createSupportAlipayCheckout({
       skuId,
       catalogVersion,
       optionKey: 'alipay',
+      donationAmount: intentType === 'donation' ? amount : undefined,
     });
     const intentId = pending || randomUUID();
     if (!pending) {
@@ -138,18 +166,19 @@ export async function createSupportAlipayCheckout({
         `INSERT INTO support_checkout_intents
           (id, token_hash, user_id, option_key, intent_type, sku_id, catalog_version, quoted_amount,
            base_ai_tokens, base_storage_mb, quoted_ai_tokens, quoted_storage_mb, expires_at)
-         VALUES (?, ?, ?, 'alipay', 'permanent', ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
+         VALUES (?, ?, ?, 'alipay', ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
         [
           intentId,
           randomBytes(32).toString('hex'),
           userId,
+          intentType,
           skuId,
           catalogVersion,
-          sku.amount,
-          sku.base.aiTokens,
-          sku.base.storageMb,
-          sku.base.aiTokens,
-          sku.base.storageMb,
+          amount,
+          base.aiTokens,
+          base.storageMb,
+          base.aiTokens,
+          base.storageMb,
           CHECKOUT_MINUTES,
         ],
       );
@@ -179,6 +208,8 @@ export async function resumeSupportAlipayCheckout({
 }) {
   const config = requireCheckoutConfig(env, userId);
   const order = await loadCheckout(db, intentId, userId);
+  if (order.intent_type !== 'donation' && !getSupportPackageFeatureState(env).grantEnabled)
+    throw afdianError('SUPPORT_ALIPAY_DISABLED', '支付宝支付暂未开放', 503);
   return { url: checkoutLink(getClient(config), config, order), paymentProvider: 'alipay' };
 }
 
@@ -212,14 +243,19 @@ async function settlePayment(db, order, trade, env, fromNotification = false) {
       throw afdianError('SUPPORT_ALIPAY_TRADE_MISMATCH', '支付宝交易信息与订单不符', 409);
     }
     const supportOrderId = existing?.id || randomUUID();
+    const donation = order.intent_type === 'donation';
+    if (donation && intent.consumed_order_id && intent.consumed_order_id !== supportOrderId)
+      throw afdianError('SUPPORT_ALIPAY_TRADE_MISMATCH', '支付宝交易信息与订单不符', 409);
     if (!existing) {
       await connection.query(
         `INSERT INTO support_orders
           (id, provider_order_no, provider_user_id, checkout_intent_id, light_note_user_id,
            ownership_source, order_purpose, total_amount, show_amount, provider_status,
            provider_created_at, verification_state, verified_at)
-         VALUES (?, ?, ?, ?, ?, 'alipay_checkout', 'entitlement_purchase', ?, ?, ?, FROM_UNIXTIME(?), 'api_verified', NOW())`,
-        [supportOrderId, orderNo, providerRef, intent.id, intent.user_id, cents / 100, cents / 100, reversed ? 0 : 2, paidEpoch],
+         VALUES (?, ?, ?, ?, ?, 'alipay_checkout', ?, ?, ?, ?, FROM_UNIXTIME(?), 'api_verified', NOW())`,
+        [supportOrderId, orderNo, providerRef, intent.id, intent.user_id,
+          donation ? 'donation' : 'entitlement_purchase', cents / 100, cents / 100, reversed ? 0 : 2, paidEpoch,
+        ],
       );
       await connection.query(
         `UPDATE support_checkout_intents SET provider_user_id=COALESCE(provider_user_id, ?),
@@ -234,6 +270,9 @@ async function settlePayment(db, order, trade, env, fromNotification = false) {
     }
     if (existing && reversed) {
       await connection.query('UPDATE support_orders SET provider_status = 0 WHERE id = ?', [existing.id]);
+    }
+    if (donation && !intent.consumed_order_id) {
+      await connection.query('UPDATE support_checkout_intents SET consumed_order_id = ? WHERE id = ?', [supportOrderId, intent.id]);
     }
     const grant = await syncAfdianRewardForOrder(connection, supportOrderId, { env });
     const retry = grant.reasonCode === 'provider_time_missing' || grant.reasonCode === 'package_grant_disabled';
@@ -311,6 +350,7 @@ export async function syncSupportAlipayCheckout({
   const config = requireConfig(env);
   const order = await loadCheckout(db, intentId, userId);
   if (order.consumed_order_id) {
+    if (order.intent_type === 'donation') return;
     const [[grant]] = await db.query('SELECT reason_code FROM support_entitlement_grants WHERE support_order_id = ?', [
       order.consumed_order_id,
     ]);

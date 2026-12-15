@@ -333,3 +333,89 @@ describe('C4 免费与付费奖池隔离', () => {
     expect(status.free.pool.filter((item) => item.rare).every((item) => item.pityRate > 0)).toBe(true);
   });
 });
+
+describe('C14 每日惊喜', () => {
+  it('公示新奖池精确概率，沿用旧付费奖池，所有免费奖品都没有保底概率', async () => {
+    vi.stubEnv('POINTS_ECONOMY_C13_ENABLED', 'true');
+    const old = await getLotteryStatus('visitor');
+    vi.stubEnv('POINTS_ECONOMY_C14_ENABLED', 'true');
+    const current = await getLotteryStatus('visitor');
+    expect(current.economyVersion).toBe('points-economy-c14');
+    expect(current.free).toMatchObject({ poolVersion: 'c14-free-v1', countsPaidPity: false });
+    expect(current.free.pool.map(({ id, normalRate, pityRate }) => [id, normalRate, pityRate])).toEqual([
+      ['p2', 20, 0], ['p3', 59.45, 0], ['p5', 18, 0], ['p20', 2, 0], ['card', 0.4, 0], ['s128', 0.15, 0],
+    ]);
+    expect(current.paid).toEqual(old.paid);
+    expect(old.free.pool.map(({ id, normalRate }) => [id, normalRate])).toEqual([
+      ['p2', 20], ['p3', 60], ['p5', 18], ['p20', 2],
+    ]);
+    vi.stubEnv('POINTS_ECONOMY_C14_ENABLED', 'false');
+    expect(await getLotteryStatus('visitor')).toEqual(old);
+  });
+
+  it.each([
+    [9944, 'points', 20], [9945, 'card', 1], [9984, 'card', 1],
+    [9985, 'storage', 128], [9999, 'storage', 128],
+  ])('随机值 %i 发放 %s %i，并保留每日惊喜来源', async (cursor, kind, amount) => {
+    vi.stubEnv('POINTS_ECONOMY_C14_ENABLED', 'true');
+    const conn = mockConnection();
+    const result = await drawLottery('u1', {
+      ...c4Request({ mode: 'free', calendar: { dayKey: '20261209' }, randomIntFn: () => cursor }),
+      economyVersion: 'points-economy-c14',
+    });
+    expect(result).toMatchObject({ ok: true, cost: 0, pityTriggered: false, results: [{ kind, amount }] });
+    expect(conn.query.mock.calls.some(([sql]) => sql.includes('lottery_paid_pity_progress ='))).toBe(false);
+    if (kind === 'card') {
+      expect(mocks.grantItem).toHaveBeenCalledWith(conn, 'u1', 'makeup_card', 1, expect.objectContaining({
+        sourceType: 'lottery_free',
+      }));
+    }
+    if (kind === 'storage') {
+      expect(conn.query).toHaveBeenCalledWith(expect.stringContaining('storage_bonus_mb + ?'), [128, 'u1']);
+      const ledger = conn.query.mock.calls.find(([, params]) => params?.[1] === 'lottery_free_asset');
+      expect(JSON.parse(ledger[1][3])).toMatchObject({ assetType: 'storage_mb', assetAmount: 128, sourceType: 'lottery_free' });
+    }
+    expect(conn.commit).toHaveBeenCalledOnce();
+  });
+});
+
+describe('C15 积分抽奖', () => {
+  it('普通抽取和保底公示使用同一权重，切换目录后保留每日惊喜', async () => {
+    vi.stubEnv('POINTS_ECONOMY_C14_ENABLED', 'true');
+    const c14 = await getLotteryStatus('visitor');
+    vi.stubEnv('POINTS_ECONOMY_C15_ENABLED', 'true');
+    const c15 = await getLotteryStatus('visitor');
+    expect(c15.economyVersion).toBe('points-economy-c15');
+    expect(c15.free).toEqual(c14.free);
+    expect(c15.paid).toMatchObject({ poolVersion: 'c15-paid-v1', singleCost: 170, tenCost: 1600 });
+    expect(c15.paid.pool.map(({ id, normalRate, pityRate }) => [id, normalRate, pityRate])).toEqual([
+      ['p20', 40, 0], ['p50', 30, 0], ['p100', 13, 0],
+      ['card', 3.5, 20.59], ['ai', 10, 58.82], ['s128', 3.3, 19.41], ['s512', 0.2, 1.18],
+    ]);
+    vi.stubEnv('POINTS_ECONOMY_C15_ENABLED', 'false');
+    expect(await getLotteryStatus('visitor')).toEqual(c14);
+  });
+
+  it.each([
+    [830, 0, 'card', 1],
+    [865, 35, 'ai_pack', 300000],
+    [965, 135, 'storage', 128],
+    [998, 168, 'storage', 512],
+  ])('以普通权重落点 %i、保底落点 %i 发放 %s %i', async (normal, pity, kind, amount) => {
+    vi.stubEnv('POINTS_ECONOMY_C15_ENABLED', 'true');
+    for (const [paidPity, cursor, weight] of [[0, normal, 1000], [9, pity, 170]]) {
+      const conn = mockConnection({ paidPity });
+      const randomIntFn = vi.fn(() => cursor);
+      const result = await drawLottery('u1', {
+        ...c4Request({ mode: 'paid', randomIntFn }),
+        economyVersion: 'points-economy-c15',
+      });
+      expect(randomIntFn).toHaveBeenCalledOnce();
+      expect(randomIntFn).toHaveBeenCalledWith(weight);
+      expect(result).toMatchObject({
+        ok: true, cost: 170, pityTriggered: paidPity === 9, results: [{ kind, amount }],
+      });
+      expect(conn.commit).toHaveBeenCalledOnce();
+    }
+  });
+});

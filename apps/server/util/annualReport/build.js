@@ -9,7 +9,7 @@
 import pool from '../../db/index.js';
 import { getGrowth, levelForExp, rankOf } from '../growth.js';
 import { getGrowthCalendarContext } from '../growthPreferences.js';
-import { SEED_FILTER } from '../weeklyReport.js';
+import { OWN_FILE, OWN_NOTE, SEED_FILTER } from '../weeklyReport.js';
 import { noteDisplayLength } from './noteText.js';
 import {
   ANNUAL_THRESHOLDS,
@@ -51,14 +51,14 @@ async function queryRecords(db, userId, range) {
       `SELECT n.id AS id, ${LOCAL_TIME('n.create_time')} AS localAt
          FROM note n
         WHERE n.create_by = ? AND n.del_flag = 0 AND n.create_time >= ? AND n.create_time < ?
-          AND ${SEED_FILTER.note}`,
+          AND ${SEED_FILTER.note} AND ${OWN_NOTE}`,
       bounds,
     ),
     db.query(
       `SELECT CAST(f.id AS CHAR) AS id, ${LOCAL_TIME('f.create_time')} AS localAt
          FROM files f
         WHERE f.create_by = ? AND f.del_flag = 0 AND f.create_time >= ? AND f.create_time < ?
-          AND ${SEED_FILTER.file}`,
+          AND ${SEED_FILTER.file} AND ${OWN_FILE}`,
       bounds,
     ),
     db.query(
@@ -124,14 +124,17 @@ async function summarizeNotes(db, userId, range, noteRecords) {
       chars += length;
     }
   }
+  // 旧版 note_versions 使用 general_ci。仅转换引用键，保留版本表的账号时间索引和笔记主键点查。
   const [versionRows] = await db.query(
     `SELECT nv.note_id AS noteId, COUNT(*) AS versions
        FROM note_versions nv
-      WHERE nv.create_by = ? AND nv.create_time >= ? AND nv.create_time < ?
+       JOIN note n ON n.id = CONVERT(nv.note_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                  AND n.create_by = ? AND n.del_flag = 0
+      WHERE nv.create_by = ? AND nv.create_time >= ? AND nv.create_time < ? AND ${OWN_NOTE}
       GROUP BY nv.note_id
       ORDER BY versions DESC
       LIMIT 10`,
-    [userId, range.startSql, range.nextSql],
+    [userId, userId, range.startSql, range.nextSql],
   );
   const perMonth = Array(12).fill(0);
   for (const record of noteRecords) perMonth[new Date(record.time).getUTCMonth()]++;
@@ -238,7 +241,7 @@ async function loadProfile(db, userId, range) {
         (SELECT ${localDay('MIN(b.create_time)')} FROM bookmark b
           WHERE b.user_id = ? AND b.del_flag = 0 AND ${SEED_FILTER.bookmark}) AS firstBookmarkDay,
         (SELECT ${localDay('MIN(n.create_time)')} FROM note n
-          WHERE n.create_by = ? AND n.del_flag = 0 AND ${SEED_FILTER.note}) AS firstNoteDay`,
+          WHERE n.create_by = ? AND n.del_flag = 0 AND ${SEED_FILTER.note} AND ${OWN_NOTE}) AS firstNoteDay`,
     [range.shiftMinutes, userId, range.shiftMinutes, userId, range.shiftMinutes, userId],
   );
   const joinedDay = [row?.createdDay, row?.firstBookmarkDay, row?.firstNoteDay].filter(Boolean).sort()[0] || null;
@@ -434,9 +437,9 @@ export async function hasAnnualRecords(userId, { year, now = new Date(), db = po
         EXISTS (SELECT 1 FROM bookmark b WHERE b.user_id = ? AND b.del_flag = 0
                  AND b.create_time >= ? AND b.create_time < ? AND ${SEED_FILTER.bookmark})
         OR EXISTS (SELECT 1 FROM note n WHERE n.create_by = ? AND n.del_flag = 0
-                 AND n.create_time >= ? AND n.create_time < ? AND ${SEED_FILTER.note})
+                 AND n.create_time >= ? AND n.create_time < ? AND ${SEED_FILTER.note} AND ${OWN_NOTE})
         OR EXISTS (SELECT 1 FROM files f WHERE f.create_by = ? AND f.del_flag = 0
-                 AND f.create_time >= ? AND f.create_time < ? AND ${SEED_FILTER.file})
+                 AND f.create_time >= ? AND f.create_time < ? AND ${SEED_FILTER.file} AND ${OWN_FILE})
         OR EXISTS (SELECT 1 FROM todo_items td WHERE td.user_id = ? AND td.del_flag = 0
                  AND td.completed_at >= ? AND td.completed_at < ?)
         OR EXISTS (SELECT 1 FROM resource_inbox ri WHERE ri.user_id = ?

@@ -49,6 +49,8 @@ export interface PageResult<T> {
   pageSize: number;
 }
 
+export type AdminSupportOrderPurposeFilter = AdminSupportOrder['orderPurpose'] | 'lifetime_membership';
+
 export interface AdminSupportCampaignSkuInput {
   skuId: string;
   title: string;
@@ -136,6 +138,7 @@ export async function getAdminSupportOrders(params: {
   page: number;
   pageSize: number;
   state?: string;
+  purpose?: AdminSupportOrderPurposeFilter;
   search?: string;
 }): Promise<PageResult<AdminSupportOrder>> {
   return requireData(await apiBaseGet('/api/support/admin/orders', params), 'ADMIN_SUPPORT_ORDERS_FAILED');

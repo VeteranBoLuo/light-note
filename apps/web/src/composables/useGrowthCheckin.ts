@@ -1,3 +1,5 @@
+import { checkinReceipt, type CheckinReceipt } from '@/utils/actionReceipts';
+import { useUserStore } from '@/store';
 import { ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -15,9 +17,10 @@ export interface LevelUpCelebration {
  * 成长页签到与升级提示：签到反馈、连签里程碑庆祝和“进入概览即视为看过升级通知”只在这里实现一次。
  * 页面只负责渲染 LevelUpOverlay 与按钮状态。
  */
-export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: () => void }) {
+export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: () => void; onReceipt: (result: CheckinReceipt) => void }) {
   const { t } = useI18n();
   const { growth, preferences, doCheckin, markRead } = useGrowth();
+  const user = useUserStore();
   const checking = ref(false);
   const levelUp = ref<LevelUpCelebration | null>(null);
 
@@ -31,38 +34,26 @@ export function useGrowthCheckin(options: { readOnly: Ref<boolean>; onChanged?: 
     };
   }
 
-  function celebrate(snapshot: Growth) {
-    if (preferences.value?.celebrationEnabled !== false) levelUp.value = celebration(snapshot);
-    else message.success(t('growth.leveledUp', { lv: snapshot.level, name: snapshot.name }));
-  }
-
   async function checkin() {
     if (options.readOnly.value || checking.value || growth.value?.checkedInToday) return;
+    const owner = user.id;
     checking.value = true;
     try {
       const res = await doCheckin();
+      if (owner !== user.id || options.readOnly.value) return;
       if (res?.status !== 200 || !res.data?.ok) return; // 游客由请求拦截统一引导注册
       if (res.data.already) {
         message.info(t('growth.alreadyChecked'));
       } else {
-        const points = res.data.pointsEarned || 0;
-        message.success(
-          points > 0
-            ? t('growth.checkinSuccessPts', { n: res.data.expGained, p: points })
-            : t('growth.checkinSuccess', { n: res.data.expGained }),
-        );
+        const celebrate = preferences.value?.celebrationEnabled !== false;
+        options.onReceipt(checkinReceipt(t, res.data, !celebrate));
         recordOperation({ module: '成长', operation: '每日签到成功' });
         if (res.data.leveledUp && res.data.growth) {
-          celebrate(res.data.growth as Growth);
+          if (celebrate) levelUp.value = celebration(res.data.growth as Growth);
           void markRead(); // 签到当场已看到升级反馈，避免刷新后重复弹出
           recordOperation({ module: '成长', operation: '成长等级提升' });
         }
         if (res.data.milestone) {
-          const milestone = res.data.milestone;
-          const parts = [`+${milestone.points} ${t('growth.points')}`];
-          if (milestone.storageMb) parts.push(`+${milestone.storageMb}MB`);
-          if (milestone.cards) parts.push(`+${milestone.cards} ${t('growth.milestoneCardUnit')}`);
-          message.success(t('growth.streakMilestoneToast', { days: milestone.days, reward: parts.join(' · ') }));
           recordOperation({ module: '成长', operation: '连签里程碑达成' });
         }
       }

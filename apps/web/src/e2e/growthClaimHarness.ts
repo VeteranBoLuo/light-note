@@ -26,6 +26,8 @@ bookmarkStore(pinia).screenWidth = innerWidth;
 document.documentElement.classList.toggle('light-note-mobile-rendering', mobile);
 document.documentElement.dataset.theme = params.get('theme') === 'night' ? 'night' : 'day';
 document.body.style.cssText = 'display:block;margin:0;background:var(--background-color);color:var(--text-color)';
+// 独立页面没有应用外壳，显式提供工作台卡片的可用宽度，避免按容器查询内在尺寸收缩。
+document.getElementById('app')!.style.width = '100%';
 applyUiDensity(params.get('density') || 'standard', mobile);
 let signed = scenario !== 'signin';
 let stagesClaimed = signed;
@@ -145,7 +147,7 @@ request.defaults.adapter = async (config) => {
       water += drops;
       waterClaimed += drops;
       const receipts: Record<string, unknown>[] =
-        drops > 0 ? [{ type: 'manor', key: 'dailyWater', status: 'claimed', reward: { water: drops } }] : [];
+        drops > 0 ? [{ type: 'manor', key: 'dailyWater', status: 'claimed', reward: { water: drops }, pending: pendingWater() }] : [];
       if (!mixedClaimed)
         receipts.push(
           { type: 'growthTask', key: 'first_note', status: 'claimed' },
@@ -224,7 +226,8 @@ const router = createRouter({
     { path: '/growth', component: GrowthPage },
   ],
 });
-await router.push(params.get('panel') === 'growth' ? '/growth' : '/workbenches');
+const panel = params.get('panel');
+await router.push(panel === 'tasks' ? '/growth?section=tasks' : panel === 'growth' ? '/growth' : '/workbenches');
 await router.isReady();
 const app = createApp(RouterView)
   .use(pinia)

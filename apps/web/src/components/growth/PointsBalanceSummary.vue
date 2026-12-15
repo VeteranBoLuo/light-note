@@ -18,7 +18,7 @@
       <span class="points-balance-summary__copy">
         <span>{{ t('personCenter.points') }}</span>
         <strong>{{ balanceText }}</strong>
-        <small v-if="!loading && !unavailable">{{
+        <small v-if="layout !== 'inline' && !loading && !unavailable">{{
           t(loginRequired ? 'personCenter.pointsLoginRequired' : 'personCenter.pointsDetailHint')
         }}</small>
       </span>
@@ -39,7 +39,7 @@
     defineProps<{
       points?: number | null;
       loading?: boolean;
-      layout?: 'row' | 'tile';
+      layout?: 'row' | 'tile' | 'inline';
       entrySource: '桌面个人中心' | '移动个人中心';
     }>(),
     {
@@ -178,5 +178,40 @@
 
   html.light-note-mobile-rendering .points-balance-summary__icon {
     box-shadow: none;
+  }
+
+  .points-balance-summary.is-inline.b_btn {
+    min-height: var(--ui-control-50, 50px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-3, 3px);
+    gap: var(--ui-space-5, 5px);
+    background: transparent;
+    border: 0;
+    .points-balance-summary__icon {
+      width: auto;
+      height: auto;
+      flex: none;
+      background: transparent;
+    }
+    .points-balance-summary__body {
+      flex: 0 1 auto;
+    }
+  }
+  .points-balance-summary.is-inline {
+    .points-balance-summary__icon {
+      color: var(--person-center-menu-store-fg);
+    }
+    .points-balance-summary__copy {
+      padding: 0;
+      flex-direction: row;
+      align-items: center;
+      gap: var(--ui-space-6, 6px);
+      flex-wrap: wrap;
+      span {
+        font-size: var(--ui-font-12, 12px);
+      }
+      strong {
+        font-size: var(--ui-font-16, 16px);
+      }
+    }
   }
 </style>

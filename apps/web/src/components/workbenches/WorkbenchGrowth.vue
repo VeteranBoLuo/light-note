@@ -3,56 +3,76 @@
     v-if="g"
     class="growth-card"
     :class="{
+      'growth-card--member': memberId,
+      'growth-card--desk': props.desk,
       'growth-card--expanded': props.expanded,
       'growth-card--compact-today': props.compactToday,
     }"
   >
-    <div class="growth-header">
-      <div class="growth-identity">
-        <div class="growth-badge" :style="{ background: tierGradient(g.level) }">
-          <span>Lv.{{ g.level }}</span>
-        </div>
-        <div class="growth-meta">
-          <div class="growth-name">
-            <strong>{{ g.name }}</strong>
-            <span v-if="g.isMax" class="max-badge">{{ t('growth.max') }}</span>
+    <div class="growth-overview">
+      <div class="growth-header">
+        <div class="growth-identity">
+          <div class="growth-badge" :style="{ background: tierGradient(g.level) }">
+            <span>Lv.{{ g.level }}</span>
           </div>
-          <span>{{ t('growth.totalExp', { n: g.exp.toLocaleString('en-US') }) }}</span>
+          <div class="growth-meta">
+            <div class="growth-name">
+              <strong :title="g.name">{{ g.name }}</strong>
+              <MembershipBadge v-if="memberId" chip />
+            </div>
+            <span>
+              {{ t('growth.totalExp', { n: g.exp.toLocaleString('en-US') }) }}
+              <span v-if="g.isMax" class="max-badge">{{ t('growth.max') }}</span>
+            </span>
+          </div>
         </div>
+        <BButton
+          v-if="memberId"
+          class="member-link"
+          type="text"
+          size="small"
+          trailing-chevron
+          :title="memberRewardPending ? t('membership.rewardsAvailable') : undefined"
+          :aria-label="memberRewardPending ? t('membership.center') + ' · ' + t('membership.rewardsAvailable') : undefined"
+          v-click-log="{ module: '工作台', operation: '查看会员中心' }"
+          @click="router.push('/membership')"
+        >
+          {{ t('membership.center') }}
+          <span v-if="memberRewardPending" class="member-reminder" aria-hidden="true"></span>
+        </BButton>
       </div>
-      <BButton
-        size="small"
-        class="growth-link"
-        v-click-log="{ module: '工作台', operation: '查看成长中心' }"
-        @click="goGrowth"
-      >
-        {{ t('workbench.growth.view') }}
-      </BButton>
+
+      <div class="growth-progress-copy">
+        <div v-if="props.compactToday" class="progress-label">
+          {{ t('growth.todayGrowthProgress') }} <strong>{{ dailyProgress.completed }}/{{ dailyProgress.total }}</strong>
+        </div>
+        <div v-else-if="!g.isMax" class="progress-label">
+          {{ t('workbench.growth.progress') }} <strong>{{ g.progress }}%</strong>
+          <span class="next-level">{{ t('growth.toNext', { n: g.expToNext.toLocaleString('en-US') }) }}</span>
+        </div>
+        <span v-else>{{ t('workbench.growth.maxHint') }}</span>
+        <BButton
+          type="text"
+          size="small"
+          tone="muted"
+          trailing-chevron
+          class="growth-link"
+          v-click-log="{ module: '工作台', operation: '查看成长中心' }"
+          @click="goGrowth"
+        >
+          {{ t('growth.pageTitle') }}
+        </BButton>
+      </div>
+      <div v-if="props.compactToday || !g.isMax" class="growth-progress">
+        <span :style="{ width: (props.compactToday ? dailyProgressPercent : g.progress) + '%' }"></span>
+      </div>
     </div>
 
-    <div class="growth-progress-area">
-      <template v-if="props.compactToday">
-        <div class="growth-progress-copy growth-progress-copy--today">
-          <span>{{ t('growth.todayGrowthProgress') }}</span>
-          <strong>{{ dailyProgress.completed }}/{{ dailyProgress.total }}</strong>
-        </div>
-        <div class="growth-progress growth-progress--today" :title="`${dailyProgressPercent}%`">
-          <span :style="{ width: `${dailyProgressPercent}%` }"></span>
-        </div>
-      </template>
-      <template v-else-if="!g.isMax">
-        <div class="growth-progress-copy">
-          <span>{{ t('workbench.growth.progress') }}</span>
-          <strong>{{ g.progress }}%</strong>
-        </div>
-        <div class="growth-progress" :title="`${g.progress}%`">
-          <span :style="{ width: `${g.progress}%` }"></span>
-        </div>
-        <span class="next-level">{{ t('growth.toNext', { n: g.expToNext.toLocaleString('en-US') }) }}</span>
-      </template>
-      <span v-else class="max-hint">{{ t('workbench.growth.maxHint') }}</span>
+    <div v-if="props.desk" class="desk-metrics">
+      <BButton type="text" @click="$emit('tasks')"><span>{{ t('workbench.desk.daily') }}</span><strong>{{ dailyProgress.completed }} / {{ dailyProgress.total }}</strong></BButton>
+      <div><span>{{ t('workbench.desk.ai') }}</span><strong>{{ permanentOnly ? permanentBalanceDisplay : dailyQuotaDisplay }}</strong></div>
+      <div><span>{{ t('growth.assetPointsLabel') }}</span><strong>{{ pointsDisplay }}</strong></div>
     </div>
-
     <template v-if="props.expanded">
       <div class="growth-insights" :aria-label="t('growth.todayTitle')">
         <div class="growth-insight growth-insight--daily">
@@ -120,7 +140,6 @@
       <div class="growth-assets" :aria-label="t('growth.assetSnapshot')" :aria-busy="quotaReading ? 'true' : 'false'">
         <div class="growth-asset growth-asset--daily">
           <span class="growth-asset__label">
-            <span class="growth-asset__dot" aria-hidden="true"></span>
             {{ t(permanentOnly ? 'aiQuotaOneTime.balance' : 'growth.assetTodayRemaining') }}
           </span>
           <strong
@@ -146,7 +165,6 @@
 
         <div class="growth-asset growth-asset--permanent">
           <span class="growth-asset__label">
-            <span class="growth-asset__dot" aria-hidden="true"></span>
             {{ t(permanentOnly ? 'aiQuotaOneTime.available' : 'growth.assetPermanentBalance') }}
           </span>
           <strong
@@ -161,7 +179,6 @@
 
         <div class="growth-asset growth-asset--points">
           <span class="growth-asset__label">
-            <span class="growth-asset__dot" aria-hidden="true"></span>
             {{ t('growth.assetPointsLabel') }}
           </span>
           <strong class="growth-asset__value" :title="pointsDisplay">{{ pointsDisplay }}</strong>
@@ -172,47 +189,60 @@
       </div>
     </template>
 
-    <!-- 领取回执独占底栏上方一行，与「连续签到」左对齐，不挤占签到与领取按钮。 -->
-    <GrowthClaimReceipt v-if="receipt" class="growth-receipt" :receipt="receipt" block @dismiss="clearReceipt" />
-    <div class="growth-footer">
-      <div class="growth-footer__summary">
-        <span class="streak">{{ t('growth.streak') }} · {{ t('growth.daysVal', { n: g.streak }) }}</span>
-        <span v-if="props.compactToday" class="claimable-summary">
-          {{ t('growth.claimableSummary', { n: claimable }) }}
-        </span>
-      </div>
-      <div class="growth-actions">
-        <BButton
-          size="small"
-          :type="g.checkedInToday ? undefined : 'primary'"
-          :loading="checking"
-          :disabled="readOnly || g.checkedInToday || checking"
-          :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
-          class="checkin-button"
-          @click="onCheckin"
-        >
-          {{ g.checkedInToday ? t('growth.checkedIn') : t('growth.checkin') }}
-        </BButton>
-        <BTooltip v-if="claimable > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
+    <div class="growth-settlement">
+      <!-- 领取回执独占底栏上方一行，与「连续签到」左对齐，不挤占签到与领取按钮。 -->
+      <InlineReceipt v-model="checkinResult">
+        <template #suffix>
+          <GrowthRewardChips v-if="checkinResult?.rewards.length" :rewards="checkinResult.rewards" />
+        </template>
+      </InlineReceipt>
+      <GrowthClaimReceipt v-if="receipt" class="growth-receipt" :receipt="receipt" block @dismiss="clearReceipt" />
+      <div class="growth-footer">
+        <div class="growth-footer__summary">
+          <span class="streak">
+            <SvgIcon :src="icon.growth.checkin" size="16" aria-hidden="true" />
+            {{ t('growth.streak') }} · {{ t('growth.daysVal', { n: g.streak }) }}
+          </span>
+          <span v-if="props.compactToday" class="claimable-summary">
+            {{ t('growth.claimableSummary', { n: claimable }) }}
+          </span>
+        </div>
+        <div class="growth-actions">
           <BButton
             size="small"
-            type="success"
-            :loading="claimingRewards"
-            :disabled="readOnly || claimingRewards"
+            :type="g.checkedInToday ? undefined : 'primary'"
+            :loading="checking"
+            :disabled="readOnly || g.checkedInToday || checking"
             :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
-            class="claim-button"
-            @click="onClaimAll"
+            class="checkin-button"
+            @click="onCheckin"
           >
-            {{ t('growth.claimAll') }} · {{ claimable }}
+            {{ g.checkedInToday ? t('growth.checkedIn') : t('growth.checkin') }}
           </BButton>
-        </BTooltip>
+          <BTooltip v-if="claimable > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
+            <BButton
+              size="small"
+              type="soft"
+              :loading="claimingRewards"
+              :disabled="readOnly || claimingRewards"
+              :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
+              class="claim-button"
+              @click="onClaimAll"
+            >
+              {{ t('growth.claimAll') }} · {{ claimable }}
+            </BButton>
+          </BTooltip>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref } from 'vue';
+  import { checkinReceipt, type CheckinReceipt } from '@/utils/actionReceipts';
+  import GrowthRewardChips from '@/components/growth/GrowthRewardChips.vue';
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { useGrowth } from '@/composables/useGrowth.ts';
@@ -225,13 +255,17 @@
   import { bookmarkStore, useUserStore } from '@/store';
   import icon from '@/config/icon.ts';
   import { useGrowthClaimFeedback, useTransientClaimReceipt } from '@/composables/useGrowthClaimFeedback';
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
+  import { useMemberRewardHint } from './useMemberRewardHint';
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import { formatAiQuotaTokens, useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
   import { growthNextActionCommand, resolveGrowthActionRoute } from '@/utils/growthNavigation';
 
+  defineEmits<{ tasks: [] }>();
   const props = withDefaults(
     defineProps<{
       expanded?: boolean;
+      desk?: boolean;
       compactToday?: boolean;
     }>(),
     {
@@ -256,7 +290,13 @@
     claimAllRewards,
     doCheckin,
   } = useGrowth();
+  const memberId = computed(() =>
+    g.value?.memberActive && !readOnly.value && user.role !== 'visitor' && user.id !== 'visitor' ? user.id || null : null,
+  );
+  const memberRewardPending = useMemberRewardHint(memberId);
   const checking = ref(false);
+  const checkinResult = ref<CheckinReceipt | null>(null);
+  watch([() => user.id, readOnly], () => { checkinResult.value = null; });
   const {
     status: aiQuotaStatus,
     loading: aiQuotaLoading,
@@ -268,6 +308,7 @@
   const { claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } = useGrowthClaimFeedback(claimableData);
   // 领取结果在本卡片原位展示，不再弹出多行全局提示；与成长页「今天」卡共用同一回执。
   const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
+  watch([() => user.id, readOnly], clearReceipt);
   const dailyProgress = computed(() => ({
     completed: Number(claimableData.value?.today?.completed || 0),
     total: Number(claimableData.value?.today?.total ?? 3),
@@ -370,9 +411,11 @@
 
   async function onClaimAll() {
     if (readOnly.value || claimingRewards.value) return;
+    const owner = user.id;
     const pendingBreakdown = snapshotClaimableBreakdown();
     try {
       const res = await claimAllRewards();
+      if (owner !== user.id || readOnly.value) return;
       if (res?.status === 200 && res.data?.ok) {
         if (res.data.claimed > 0) {
           showReceipt(claimReceipt(res.data, pendingBreakdown));
@@ -383,9 +426,12 @@
         } else {
           message.info(t('growth.claimAllNone'));
         }
+      } else {
+        message.error(t('growth.claimAllFailed'));
       }
     } catch (error) {
       console.error('一键领取失败:', error);
+      if (owner === user.id && !readOnly.value) message.error(t('growth.claimAllFailed'));
     }
   }
 
@@ -416,21 +462,20 @@
 
   async function onCheckin() {
     if (readOnly.value || checking.value || g.value?.checkedInToday) return;
+    const owner = user.id;
     checking.value = true;
     try {
       const res = await doCheckin();
+      if (owner !== user.id || readOnly.value) return;
       if (res?.status === 200 && res.data?.ok) {
         if (res.data.already) {
           message.info(t('growth.alreadyChecked'));
         } else {
-          message.success(t('growth.checkinSuccessPts', { n: res.data.expGained, p: res.data.pointsEarned || 0 }));
+          checkinResult.value = checkinReceipt(t, res.data, true);
           recordOperation({
             module: '工作台',
             operation: `每日签到（连续 ${res.data.streak} 天,+${res.data.expGained}）`,
           });
-          if (res.data.leveledUp && res.data.growth) {
-            message.success(t('growth.leveledUp', { lv: res.data.growth.level, name: res.data.growth.name }));
-          }
         }
       } else if (String(res?.status || '') !== 'preview') {
         message.error(res?.msg || t('growth.checkinFailed'));
@@ -446,155 +491,224 @@
   onMounted(() => {
     load();
     loadClaimable();
-    if (props.expanded) void loadAiQuota();
+    if (props.expanded || props.desk) void loadAiQuota();
   });
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
+
   .growth-card {
-    min-height: var(--ui-layout-148, 148px);
-    padding: var(--ui-space-14, 14px);
-    box-sizing: border-box;
+    --accent: var(--workspace-purple-text, var(--primary-color));
+    --tint: var(--primary-color);
+    --inset: var(--ui-space-14, 14px);
+    --surface: var(--card-background);
+
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 18%, var(--card-border-color));
-    border-radius: 14px;
+    min-width: 0;
+    padding: 0 var(--inset) .ui-space(10px)[];
+    gap: .ui-space(10px)[];
+    box-sizing: border-box;
     color: var(--text-color);
-    background: linear-gradient(
-      145deg,
-      color-mix(in srgb, var(--primary-color) 7%, var(--menu-body-bg-color)),
-      var(--menu-body-bg-color)
-    );
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--primary-color) 70%, transparent);
-  }
-
-  .growth-card--expanded {
-    min-height: 0;
-    height: 100%;
+    background: var(--surface);
+    border: 1px solid var(--card-border-color);
+    border-radius: 14px;
+    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 36%, transparent);
+    font-variant-numeric: tabular-nums;
   }
 
   .growth-card--compact-today {
-    min-height: 0;
-    padding: var(--ui-space-16, 16px);
-    gap: var(--ui-space-13, 13px);
     border-color: var(--primary-color);
     border-radius: 17px;
-    background: var(--card-background);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--primary-color) 7%, var(--card-background)),
-      color-mix(in srgb, var(--resource-file-color, #ff8a00) 4%, var(--card-background))
-    );
-    box-shadow: 0 12px 30px rgba(37, 40, 72, 0.06);
+  }
+
+  .growth-card--member {
+    --accent: #8a5320;
+    --tint: #c18b42;
+    --surface: #fffdf9;
+    border-color: #e6d4be;
+  }
+
+  html[data-theme='night'] .growth-card--member {
+    --accent: #f1c68f;
+    --surface: #28232a;
+    border-color: #685043;
+  }
+
+  .growth-overview {
+    position: relative;
+    margin-inline: calc(-1 * var(--inset));
+    padding: var(--inset) var(--inset) .ui-space(14px)[];
+    border-radius: inherit;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    background: linear-gradient(120deg, var(--workspace-purple-selected), var(--surface));
+  }
+
+  .growth-card--desk .growth-overview,
+  .growth-card--expanded .growth-overview,
+  .growth-card--compact-today .growth-overview {
+    padding-bottom: .ui-space(38px)[];
+    margin-bottom: calc(-1 * var(--ui-space-34, 34px));
+  }
+
+  .growth-card--member .growth-overview {
+    color: #fff8ec;
+    background: linear-gradient(110deg, #29182f 10%, #371b35 65%, #482735);
   }
 
   .growth-header,
-  .growth-footer,
   .growth-identity,
   .growth-name,
   .growth-progress-copy,
-  .growth-actions {
+  .progress-label,
+  .growth-footer,
+  .growth-actions,
+  .streak {
     display: flex;
     align-items: center;
+    gap: .ui-space(6px)[];
   }
 
   .growth-header,
   .growth-footer,
   .growth-progress-copy {
     justify-content: space-between;
-    gap: var(--ui-space-10, 10px);
   }
 
   .growth-identity {
     min-width: 0;
-    gap: var(--ui-space-10, 10px);
+    gap: .ui-space(10px)[];
   }
 
   .growth-badge {
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    flex: 0 0 auto;
-    border-radius: 11px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    box-shadow: 0 9px 18px -13px rgba(0, 0, 0, 0.65);
-  }
-
-  .growth-badge span {
-    font-size: var(--ui-font-12, 12px);
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: .ui-layout(40px)[];
+    height: .ui-layout(40px)[];
+    border-radius: 12px;
+    color: white;
+    font-size: .ui-font(12px)[];
     font-weight: 800;
+    box-shadow: inset 0 0 0 1px #ffffff45, 0 4px 12px -6px #16152c4d;
   }
 
   .growth-meta {
+    display: grid;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-3, 3px);
+    gap: .ui-space(2px)[];
+    font-size: .ui-font(11px)[];
   }
 
   .growth-name {
-    gap: var(--ui-space-6, 6px);
+    min-width: 0;
+    flex-wrap: wrap;
+    row-gap: .ui-space(2px)[];
   }
 
   .growth-name strong {
+    overflow-wrap: anywhere;
+    font-size: .ui-font(15px)[];
+  }
+
+  .max-badge {
+    margin-left: .ui-space(3px)[];
+    color: var(--accent);
+    font-size: .ui-font(10px)[];
+    font-weight: 600;
+  }
+
+  // 默认使用窄卡排版，不支持容器查询时也能完整展示入口和数据。
+  .growth-card--member .growth-header::before {
+    order: 1;
+    flex: 1 1 0;
     min-width: 0;
-    font-size: var(--ui-font-13, 13px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: .ui-layout(200px)[];
+    height: .ui-layout(68px)[];
+    margin-block: calc(-1 * var(--ui-space-14, 14px));
+    pointer-events: none;
+    background:
+      url('@/assets/profile-backgrounds/member-sail-boat.webp') right var(--ui-space-48, 48px) bottom 12% / auto 35% no-repeat,
+      url('@/assets/profile-backgrounds/member-sail-scene-v2.webp') right center / auto 100% no-repeat;
+    mask-image: linear-gradient(90deg, transparent, black 36%, black 89%, transparent),
+      linear-gradient(0deg, transparent, black 25%);
+    mask-composite: intersect;
+  }
+
+  .growth-card .member-link.b_btn {
+    order: 2;
+    position: relative;
+    height: .ui-control(30px)[];
+    padding-inline: .ui-space(6px)[];
+    border: 1px solid #a47d5c;
+    background: #ffedce12;
+    color: #ffe2aa;
+    font-weight: 600;
+  }
+
+  .member-reminder {
+    position: absolute;
+    right: 0;
+    top: 0;
+    transform: translate(20%, -20%);
+    width: .ui-layout(7px)[];
+    height: .ui-layout(7px)[];
+    border: 2px solid #422338;
+    border-radius: 50%;
+    background: #ffca65;
+  }
+
+  .growth-progress-copy {
+    margin-block: .ui-space(8px)[] .ui-space(3px)[];
+    font-size: .ui-font(12px)[];
+  }
+
+  .progress-label {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .progress-label strong {
+    font-size: .ui-font(12px)[];
+    color: var(--accent);
   }
 
   .growth-meta > span,
   .next-level,
-  .max-hint,
-  .streak,
-  .growth-progress-copy {
+  .growth-asset__hint,
+  .growth-asset__label,
+  .growth-footer__summary,
+  .growth-next__meta {
     color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
   }
 
-  .max-badge {
-    padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
-    border-radius: 999px;
-    color: #fff;
-    background: linear-gradient(135deg, #f43f5e, #fb923c);
-    font-size: var(--ui-font-9, 9px);
-    font-weight: 700;
+  .next-level::before {
+    content: '·';
+    margin-right: .ui-space(6px)[];
   }
 
-  .growth-link {
-    flex: 0 0 auto;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--menu-body-bg-color));
+  .growth-card .growth-link.b_btn {
+    padding-inline: .ui-space(4px)[] 0;
+    color: var(--accent);
   }
 
-  .growth-progress-area {
-    min-height: var(--ui-layout-36, 36px);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: var(--ui-space-5, 5px);
-  }
+  .growth-card--member {
+    .growth-meta > span, .next-level {
+      color: #e0d1db;
+    }
 
-  .growth-progress-copy strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .growth-progress-copy--today,
-  .growth-progress-copy--today strong {
-    font-size: var(--ui-font-12, 12px);
+    .progress-label strong, .growth-link.b_btn, .max-badge {
+      color: #ffe2aa;
+    }
   }
 
   .growth-progress {
-    height: 6px;
-    overflow: hidden;
+    height: .ui-layout(6px)[];
     border-radius: 999px;
-    background: color-mix(in srgb, var(--card-border-color) 54%, transparent);
+    background: #7268d92b;
   }
 
   .growth-progress span {
@@ -605,59 +719,64 @@
     transition: width 0.35s ease;
   }
 
-  .growth-progress--today {
-    height: 7px;
-    background: var(--surface-divider-color);
+  .growth-card--member .growth-progress {
+    background: #ffffff30;
+    span {
+      background: linear-gradient(90deg, #d79a62, #ffe8ad);
+    }
   }
 
-  .growth-progress--today span {
-    background: linear-gradient(90deg, var(--primary-color), #ec4899, var(--resource-file-color, #ff8a00));
-  }
-
-  .growth-insights {
+  .growth-insights,
+  .growth-assets {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-7, 7px);
+  }
+
+  .growth-insights,
+  .growth-card--compact-today .growth-settlement {
+    position: relative;
+    padding-block: .ui-space(10px)[];
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 3px 14px #2515310d, inset 0 0 0 1px var(--surface-divider-color);
   }
 
   .growth-insight {
-    min-width: 0;
-    padding: var(--ui-space-9, 9px) var(--ui-space-7, 7px);
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    gap: var(--ui-space-4, 4px) var(--ui-space-6, 6px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 14%, var(--card-border-color));
-    border-radius: 11px;
-    background: color-mix(in srgb, var(--primary-color) 4%, var(--menu-body-bg-color));
-  }
-
-  .growth-insight__icon {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    grid-row: 1 / 3;
-    display: grid;
-    place-items: center;
-    border-radius: 9px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 10%, transparent);
-  }
-
-  .growth-insight > span:not(.growth-insight__icon) {
-    min-width: 0;
-    overflow: hidden;
+    padding-inline: .ui-space(7px)[];
+    gap: .ui-space(2px)[] .ui-space(7px)[];
+    font-size: .ui-font(11px)[];
+    overflow-wrap: anywhere;
     color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.25;
+  }
+
+  .growth-insight + .growth-insight,
+  .growth-asset + .growth-asset {
+    border-left: 1px solid var(--surface-divider-color);
   }
 
   .growth-insight strong {
     color: var(--text-color);
-    font-size: var(--ui-font-12, 12px);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.1;
+    font-size: .ui-font(14px)[];
+  }
+
+  .growth-insight__icon,
+  .growth-next__icon {
+    display: grid;
+    place-items: center;
+    width: .ui-layout(28px)[];
+    height: .ui-layout(28px)[];
+    border-radius: 9px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--tint) 12%, transparent);
+  }
+
+  .growth-insight__icon {
+    display: none;
+    grid-row: 1 / 3;
   }
 
   .growth-insight--daily .growth-insight__icon {
@@ -670,267 +789,197 @@
     background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 11%, transparent);
   }
 
-  .growth-next {
-    width: 100%;
-    min-width: 0;
-    height: auto;
-    min-height: var(--ui-layout-68, 68px);
-    padding: var(--ui-space-10, 10px);
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 22%, var(--card-border-color));
-    border-radius: 11px;
-    color: var(--text-color);
-    background: color-mix(in srgb, var(--primary-color) 5%, var(--menu-body-bg-color));
-    text-align: left;
-    line-height: 1.25;
+  @container (width > 410px) {
+    .growth-insight {
+      grid-template-columns: auto minmax(0, 1fr);
+      padding-inline: .ui-space(10px)[];
+    }
+    .growth-insight__icon {
+      display: grid;
+    }
   }
 
-  .growth-next__icon {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
+  .growth-card .growth-next.b_btn {
     display: grid;
-    place-items: center;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: .ui-space(10px)[];
+    width: 100%;
+    height: auto;
+    padding: .ui-space(8px)[] .ui-space(10px)[];
     border-radius: 10px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 11%, transparent);
+    &:enabled {
+      color: var(--text-color);
+      background: color-mix(in srgb, var(--tint) 8%, var(--surface));
+    }
+    &:disabled {
+      --accent: var(--button-disabled-fg);
+    }
+    text-align: left;
+    line-height: 1.4;
+    white-space: normal;
   }
 
   .growth-next__copy {
-    min-width: 0;
     display: grid;
-    gap: var(--ui-space-3, 3px);
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: .ui-space(2px)[] .ui-space(8px)[];
   }
 
-  .growth-next__copy > small,
+  .growth-next__copy small,
+  .growth-next__arrow {
+    color: var(--accent);
+    font-size: .ui-font(11px)[];
+  }
+
+  .growth-next__copy strong {
+    grid-column: 1;
+    font-size: .ui-font(13px)[];
+    overflow-wrap: anywhere;
+  }
+
   .growth-next__meta {
-    color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-  }
-
-  .growth-next__copy > strong {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--ui-font-11_5, 11.5px);
-  }
-
-  .growth-next__meta {
-    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ui-space-2, 2px) var(--ui-space-8, 8px);
-  }
-
-  .growth-next__arrow {
-    color: var(--primary-color);
-  }
-
-  .growth-assets {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--primary-color) 13%, var(--card-border-color));
-    border-radius: 11px;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--primary-color) 4%, var(--card-background)),
-      color-mix(in srgb, var(--resource-file-color, #ff8a00) 2.5%, var(--card-background))
-    );
+    gap: .ui-space(6px)[];
+    font-size: .ui-font(11px)[];
   }
 
   .growth-asset {
-    --growth-asset-accent: var(--primary-color);
-
-    position: relative;
-    min-width: 0;
-    min-height: var(--ui-layout-61, 61px);
-    padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px);
-    box-sizing: border-box;
     display: grid;
-    align-content: center;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .growth-asset + .growth-asset {
-    border-left: 1px solid var(--surface-divider-color);
-  }
-
-  .growth-asset--daily {
-    padding-bottom: var(--ui-space-10, 10px);
-  }
-
-  .growth-asset--permanent {
-    --growth-asset-accent: var(--resource-note-color, #00a884);
-  }
-
-  .growth-asset--points {
-    --growth-asset-accent: var(--resource-file-color, #ff8a00);
+    gap: .ui-space(3px)[];
+    min-width: 0;
+    padding-inline: .ui-space(10px)[];
+    line-height: 1.25;
   }
 
   .growth-asset__label {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-5, 5px);
-    overflow: hidden;
-    color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-    line-height: 1.15;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .growth-asset__dot {
-    width: 5px;
-    height: 5px;
-    flex: 0 0 auto;
-    border: 1px solid color-mix(in srgb, var(--growth-asset-accent) 42%, var(--card-background));
-    border-radius: 999px;
-    background: var(--growth-asset-accent);
+    font-size: .ui-font(11px)[];
   }
 
   .growth-asset__value {
-    min-width: 0;
     overflow: hidden;
-    color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.05;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: .ui-font(16px)[];
   }
 
   .growth-asset__value--loading {
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 600;
+    font-size: .ui-font(12px)[];
   }
 
   .growth-asset__hint {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--desc-color);
-    font-size: var(--ui-font-8_5, 8.5px);
-    line-height: 1.15;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: .ui-font(10px)[];
+    overflow-wrap: anywhere;
   }
 
   .growth-asset__meter {
-    position: absolute;
-    right: 9px;
-    bottom: 5px;
-    left: 9px;
-    height: 3px;
+    margin-top: .ui-space(2px)[];
+    height: .ui-layout(3px)[];
     overflow: hidden;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--card-border-color) 66%, transparent);
+    background: var(--surface-divider-color);
   }
 
   .growth-asset__meter > span {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--primary-color), color-mix(in srgb, var(--primary-color) 55%, #22d3ee));
-    transition: width 0.35s ease;
+    background: var(--tint);
+  }
+
+  .growth-settlement {
+    margin-top: auto;
+  }
+
+  .growth-card--compact-today .growth-settlement {
+    padding-inline: .ui-space(10px)[];
+  }
+
+  .growth-card--compact-today .growth-receipt {
+    border-top: 0;
+    padding-top: 0;
   }
 
   .growth-footer {
-    margin-top: auto;
+    flex-wrap: wrap;
   }
 
-  .growth-receipt {
-    margin-top: auto;
-    margin-bottom: var(--ui-space-8, 8px);
-  }
-
+  .growth-card--expanded .growth-footer,
   .growth-receipt + .growth-footer {
-    margin-top: 0;
+    border-top: 1px solid var(--surface-divider-color);
+    padding-top: .ui-space(9px)[];
   }
 
   .growth-footer__summary {
     min-width: 0;
     display: grid;
-    gap: var(--ui-space-4, 4px);
+    gap: .ui-space(3px)[];
+    font-size: .ui-font(12px)[];
+  }
+
+  .streak :deep(svg) {
+    color: var(--accent);
   }
 
   .claimable-summary {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    white-space: nowrap;
-  }
-
-  .streak {
-    white-space: nowrap;
+    font-size: .ui-font(11px)[];
   }
 
   .growth-actions {
-    justify-content: flex-end;
-    gap: var(--ui-space-6, 6px);
+    flex-wrap: wrap;
+    margin-left: auto;
   }
 
   .checkin-button,
   .claim-button {
-    min-width: var(--ui-layout-62, 62px);
+    min-width: .ui-layout(62px)[];
   }
 
-  .claim-button {
-    background: linear-gradient(135deg, #f59e0b, #f97316);
+  @media (hover: hover) and (pointer: fine) {
+    .growth-card .member-link.b_btn:not(:disabled):hover,
+    .growth-card--member .growth-link.b_btn:not(:disabled):hover {
+      background: #ffedce24;
+      color: #fff1cc;
+    }
+
+    .growth-card .growth-next.b_btn:not(:disabled):hover {
+      background: color-mix(in srgb, var(--tint) 14%, var(--surface));
+    }
   }
 
-  @media (max-width: 760px) {
-    .growth-card--expanded {
-      height: auto;
+  @container (width > 380px) {
+    .growth-next__copy {
+      grid-template-columns: minmax(0, 1fr) fit-content(48%);
     }
-
-    .growth-insights {
-      grid-template-columns: 1fr;
-    }
-
-    .growth-footer {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-
-    .growth-card--compact-today .growth-header,
-    .growth-card--compact-today .growth-footer {
-      flex-direction: row;
-      align-items: center;
-    }
-
-    .growth-card--compact-today .growth-footer {
-      margin-top: 0;
-    }
-
-    .growth-card--compact-today .growth-badge {
-      width: var(--ui-layout-44, 44px);
-      height: var(--ui-layout-44, 44px);
-      border-radius: 13px;
-    }
-
-    .growth-card--compact-today .growth-name strong {
-      font-size: var(--ui-font-15, 15px);
-    }
-
-    .growth-card--compact-today .growth-meta > span,
-    .growth-card--compact-today .streak,
-    .growth-card--compact-today .claimable-summary {
-      font-size: var(--ui-font-11_5, 11.5px);
-    }
-
-    .growth-actions {
-      width: 100%;
-      justify-content: flex-start;
-    }
-
-    .growth-card--compact-today .growth-actions {
-      width: auto;
-      flex: 0 0 auto;
+    .growth-next__meta {
+      grid-area: 1 / 2 / 3 / 3;
       justify-content: flex-end;
+    }
+  }
+
+  .growth-card--compact-today .growth-footer__summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  @container (width > 314px) {
+    .growth-card--member .growth-header::before {
+      content: '';
+    }
+    .growth-card .member-link.b_btn {
+      padding-inline: .ui-space(10px)[];
+    }
+    .growth-card--compact-today .growth-footer__summary {
+      display: grid;
+      align-items: normal;
+      justify-content: normal;
+      width: auto;
     }
   }
 
@@ -938,5 +987,129 @@
     .growth-progress span {
       transition: none;
     }
+  }
+
+  .growth-card--desk {
+    --inset: .ui-space(16px)[];
+    --metrics-edge: var(--workspace-border);
+    --metrics-shadow: #30266317;
+    border-radius: var(--desk-radius);
+    background: var(--workspace-canvas);
+    box-shadow: var(--desk-shadow);
+  }
+
+  .growth-card--desk:not(.growth-card--member) {
+    border-color: var(--workspace-border);
+  }
+
+  .growth-card--desk.growth-card--member {
+    --metrics-edge: #ecd7ba;
+    --metrics-shadow: #723f201f;
+    background: #fbefdf;
+  }
+
+  html[data-theme='night'] .growth-card--desk {
+    --metrics-shadow: #0003;
+  }
+
+  html[data-theme='night'] .growth-card--desk.growth-card--member {
+    --surface: #3d303a;
+    --metrics-edge: #70574d;
+    background: #251e26;
+  }
+
+  .desk-metrics {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-block: .ui-space(11px)[];
+    border: 1px solid var(--metrics-edge);
+    border-radius: .9em;
+    background: var(--surface);
+    box-shadow: 0 .3em .85em -.2em var(--metrics-shadow);
+  }
+
+  .desk-metrics > *,
+  .desk-metrics button.b_btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: var(--ui-space-5, 5px);
+    color: var(--desc-color);
+    font-size: .ui-font(12px)[];
+    font-weight: 500;
+    line-height: 1.4;
+    height: auto;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .desk-metrics > * + * {
+    border-left: 1px solid var(--metrics-edge);
+  }
+  .desk-metrics button.b_btn {
+    width: 100%;
+  }
+
+  .desk-metrics strong {
+    font-size: .ui-font(15px)[];
+    color: var(--text-color);
+  }
+  .growth-card--desk .growth-actions button {
+    min-width: 0;
+  }
+
+  .growth-card--desk .growth-receipt {
+    padding: 0 0 .ui-space(6px)[];
+    border-top: 0;
+  }
+
+  .growth-card--desk.growth-card--member .growth-settlement {
+    --claim-chip-bg: var(--surface);
+    --claim-chip-border: var(--metrics-edge);
+    --claim-chip-text: var(--accent);
+    --claim-chip-accent: var(--accent);
+  }
+
+  .growth-card--member .growth-actions {
+    --button-primary-bg: #45253e;
+    --button-primary-hover: #59324f;
+    --button-primary-pressed: #30192d;
+    --button-soft-fg: #70400f;
+    --button-soft-bg: #ffe4b4;
+    --button-soft-hover: #ffdaa0;
+    --button-soft-pressed: #f3cb8b;
+
+    .checkin-button.primary_btn {
+      color: #ffe7b8;
+    }
+
+    .claim-button {
+      box-shadow: inset 0 0 0 1px #ba792859;
+    }
+  }
+
+  html[data-theme='night'] .growth-card--member .growth-actions {
+    --button-primary-bg: #f4d299;
+    --button-primary-hover: #ffe3b3;
+    --button-primary-pressed: #ddb477;
+    --button-soft-fg: #ffdea9;
+    --button-soft-bg: #49323c;
+    --button-soft-hover: #5a3e47;
+    --button-soft-pressed: #3c2931;
+
+    .checkin-button.primary_btn {
+      color: #361f32;
+    }
+
+    .claim-button {
+      box-shadow: inset 0 0 0 1px #87644d;
+    }
+  }
+
+  .growth-card--desk .growth-footer {
+    padding-top: 0;
+    border: none;
   }
 </style>

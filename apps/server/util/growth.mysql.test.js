@@ -1,3 +1,6 @@
+import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { ensureMembershipSchema, equipMemberChatBubble } from './lifetimeMembership.js';
+import { AI_BONUS_WALLET_TABLE_SQL } from './aiBonusWalletSchema.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
@@ -30,9 +33,11 @@ vi.mock('./growthAchievementState.js', () => ({
 }));
 vi.mock('./notification.js', () => ({ createNotification: vi.fn() }));
 
+const { claimDailyMemberAi } = await import('./membershipCenter.js');
+const { creditAiBonusTokens } = await import('./aiBonusWallet.js');
 const { awardCreate, checkin, grantExp, getGrowth, useProtectCard } = await import('./growth.js');
 const { claimGrowthTask } = await import('./growthTaskCompletion.js');
-const { getGrowthCalendarContext } = await import('./growthPreferences.js');
+const { getGrowthCalendarContext, updateGrowthPreferences } = await import('./growthPreferences.js');
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `growth_${randomUUID().replaceAll('-', '')}`;
 const userId = 'growth-user';
@@ -62,10 +67,14 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
       ADD last_notified_level INT NOT NULL DEFAULT 1,
       ADD points INT NOT NULL DEFAULT 0,
       ADD equipped_title VARCHAR(64), ADD equipped_frame VARCHAR(64), ADD equipped_background VARCHAR(64),
+      ADD ai_bonus_tokens BIGINT NOT NULL DEFAULT 0,
       ADD storage_bonus_mb INT NOT NULL DEFAULT 0`);
+    await ensureMembershipSchema(state.db);
+    for (const sql of AI_BONUS_WALLET_TABLE_SQL) await state.db.query(sql);
     await state.db.query(`CREATE TABLE user_growth_preferences (
       user_id VARCHAR(64) PRIMARY KEY, weekly_active_target INT, streak_reminder_enabled INT,
       celebration_enabled INT, low_pressure_mode INT, timezone VARCHAR(64), utc_offset_minutes INT,
+      reward_previous_timezone VARCHAR(64), reward_timezone_switch_at_ms BIGINT,
       points_goal_item_id VARCHAR(64), points_goal_enabled INT) ENGINE=InnoDB`);
     await state.db.query(`CREATE TABLE points_log (
       id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id VARCHAR(64), delta INT, reason VARCHAR(32),
@@ -85,6 +94,9 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
     state.onQuery = null;
     for (const table of [
       'growth_events',
+      'lifetime_memberships',
+      'ai_bonus_ledger',
+      'ai_bonus_lots',
       'user_growth',
       'user_growth_preferences',
       'points_log',
@@ -119,6 +131,60 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
     expect(Number(row.ledgerExp)).toBe(row.exp);
     return row.exp;
   }
+
+  it('会员每日 AI 独立领取，并发只到账一次，不影响签到和时区切换', async () => {
+    const now = new Date('2026-12-09T08:00:00Z');
+    const db = state.db;
+    const claim = (at) => claimDailyMemberAi(userId, { db, now: at });
+    const sign = async (at) => checkin(userId, { userRole: 'user', calendar: await getGrowthCalendarContext(userId, { db, now: at }) });
+    await expect(claim(now)).rejects.toMatchObject({ code: 'MEMBERSHIP_REQUIRED' });
+    await db.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month) VALUES (?,?,?)', [userId, 'fixture-order', '202701']);
+    const results = await Promise.all([claim(now), claim(now)]);
+    expect(results.map(r => r.awarded).sort()).toEqual([0, 5000]);
+    expect(await sign(now)).toMatchObject({ already: false });
+    await updateGrowthPreferences(userId, { timezone: 'Pacific/Kiritimati' }, { db, now });
+    const sameDay = new Date('2026-12-09T10:01:00Z');
+    expect(await sign(sameDay)).toMatchObject({ already: true });
+    expect(await claim(sameDay)).toMatchObject({ awarded: 0 });
+    const nextDay = new Date('2026-12-09T16:01:00Z');
+    expect(await sign(nextDay)).toMatchObject({ already: false });
+    expect(await claim(nextDay)).toMatchObject({ awarded: 5000 });
+    const [[wallet]] = await db.query('SELECT ai_bonus_tokens FROM user_growth WHERE user_id=?', [userId]);
+    expect(Number(wallet.ai_bonus_tokens)).toBe(10000);
+  });
+
+  it('旧签到已经发放的会员额度不能再领', async () => {
+    const db = state.db;
+    await db.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month) VALUES (?,?,?)', [userId, 'fixture-order', '202701']);
+    const now = new Date('2026-12-09T08:00:00Z');
+    const { dayKey } = await getGrowthCalendarContext(userId, { db, now });
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await creditAiBonusTokens(conn, {
+        userId, amountTokens: 5000, sourceType: 'membership_checkin', sourceRef: dayKey,
+        idempotencyKey: `membership-checkin:${userId}:${dayKey}`, policyVersion: 'lifetime-membership-v1',
+      });
+      await conn.commit();
+    } finally {
+      conn.release();
+    }
+    expect(await claimDailyMemberAi(userId, { db, now })).toMatchObject({ awarded: 0 });
+  });
+
+  it('只允许永久会员装备已知的气泡，重复保存和恢复默认可重试', async () => {
+    const db = state.db;
+    const equip = (id) => equipMemberChatBubble(userId, id, { db });
+    expect(await equip(MEMBER_CHAT_BUBBLE_ID)).toEqual({ ok: false, reason: 'membership_required' });
+    await db.query('INSERT INTO lifetime_memberships (user_id,support_order_id,next_card_month) VALUES (?,?,?)', [userId, 'bubble-order', '202701']);
+    expect(await getGrowth(userId)).toMatchObject({ memberActive: true, equippedChatBubble: null });
+    expect(await equip('other_bubble')).toEqual({ ok: false, reason: 'invalid_bubble' });
+    expect(await equip(MEMBER_CHAT_BUBBLE_ID)).toEqual({ ok: true, equipped: MEMBER_CHAT_BUBBLE_ID });
+    expect(await equip(MEMBER_CHAT_BUBBLE_ID)).toEqual({ ok: true, equipped: MEMBER_CHAT_BUBBLE_ID });
+    expect(await getGrowth(userId)).toMatchObject({ equippedChatBubble: MEMBER_CHAT_BUBBLE_ID });
+    expect(await equip(null)).toEqual({ ok: true, equipped: null });
+    expect(await getGrowth(userId)).toMatchObject({ equippedChatBubble: null });
+  });
 
   // 先占住真实成长行锁，再让所有请求排队；旧实现会在排队前全部读到同一衰减档位。
   async function whileGrowthLocked(start, isWaiting, expectedWaiters, beforeUnlock = async () => {}) {

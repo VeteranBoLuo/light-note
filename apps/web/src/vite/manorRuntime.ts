@@ -105,6 +105,7 @@ export default function manorRuntime(): Plugin {
       reset: svgUrl(icon.infrastructure.restart, '#76572c'),
       loading: svgUrl(icon.manor.entry),
       more: svgUrl(icon.noteDetail.toolbar.more, '#6e512b'),
+      waterDrop: svgUrl(icon.manor.water, '#bdeef9'),
       journal: {
         rules: svgUrl(icon.manor.journalGuide, '#80542c'),
         'reminder-settings': svgUrl(icon.settings.notification, '#80542c'),

@@ -5,7 +5,7 @@ import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import { completeAnnualReport, getAnnualReport, getGrowthPreferences } from '@/api/growthApi';
 import { useUserStore } from '@/store';
 import { annualPosterOwnerKey, type AnnualReport } from '@/utils/annualReport';
-import { markAnnualReportSeen } from './useAnnualReportEntry';
+import { ANNUAL_REPORT_YEAR, markAnnualReportSeen } from './useAnnualReportEntry';
 import { usePosterExport } from './usePosterExport';
 
 type LoadState = 'loading' | 'ready' | 'failed';
@@ -47,7 +47,9 @@ export function useAnnualReport(year: Ref<number>) {
       report.value = res.data as AnnualReport;
       index.value = 0;
       state.value = 'ready';
-      if (report.value.available) void markAnnualReportSeen();
+      if (report.value.available && report.value.year === ANNUAL_REPORT_YEAR && report.value.tier !== 'empty') {
+        void markAnnualReportSeen('open');
+      }
     } catch (error) {
       if (token !== generation) return;
       console.error('获取年度报告失败:', error);
@@ -156,6 +158,7 @@ export function useAnnualPosterExport(options: {
   ownerKey: Ref<string>;
 }) {
   const { t } = useI18n();
+  const user = useUserStore();
   return usePosterExport({
     posterRoot: options.posterRoot,
     width: 400,
@@ -164,8 +167,13 @@ export function useAnnualPosterExport(options: {
     filename: () => `${t('annualReport.share.fileName')}-${options.report.value?.year || ''}.png`,
     shareTitle: () => t('annualReport.pageTitle', { year: options.report.value?.year || '' }),
     cloudFolder: '年度报告',
-    ownerKey: () => options.ownerKey.value,
-    canExport: () => Boolean(options.report.value?.available && options.report.value.tier !== 'empty'),
+    ownerKey: () => annualPosterOwnerKey(user),
+    canExport: () =>
+      Boolean(
+        options.ownerKey.value === annualPosterOwnerKey(user) &&
+        options.report.value?.available &&
+        options.report.value.tier !== 'empty',
+      ),
     text: {
       exportSuccess: () => t('annualReport.share.exportSuccess'),
       exportFailed: () => t('annualReport.share.exportFailed'),

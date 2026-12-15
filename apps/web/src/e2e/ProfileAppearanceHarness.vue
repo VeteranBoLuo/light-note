@@ -4,7 +4,7 @@
       ><strong>资料编辑 · 个人装扮验收</strong><span>真实组件 + 内存数据，不连接后端、不扣真实积分</span
       ><BButton v-if="!mobile" @click="visible = true">打开编辑资料</BButton></div
     >
-    <MyInfoMobile v-if="mobile" />
+    <MyInfoMobile v-if="mobile && !dialog" />
     <MyInfo v-else v-model:visible="visible" />
   </main>
 </template>
@@ -16,6 +16,7 @@
   import MyInfoMobile from '@/components/personCenter/myInfo/MyInfoMobile.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   const mobile = useMobileLayout();
+  const dialog = new URLSearchParams(location.search).get('entry') === 'dialog';
   const visible = ref(true);
 </script>
 

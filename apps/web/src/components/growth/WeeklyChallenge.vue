@@ -25,12 +25,15 @@
           </div>
           <div class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</div>
           <div v-if="descriptionOf(c.key)" class="wc-description">{{ descriptionOf(c.key) }}</div>
+          <InlineReceipt v-if="receivedKey === c.key" v-model="rewardResult" />
           <div class="wc-bar"><div class="wc-fill" :style="{ width: pct(c) + '%' }"></div></div>
         </div>
         <div class="wc-action">
           <BButton
             v-if="c.claimable"
             class="wc-claim"
+            type="primary"
+            :loading="claimingKey === c.key"
             :disabled="readOnly || claimingKey === c.key || claimingRewards"
             :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
             @click="onClaim(c)"
@@ -60,21 +63,24 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref } from 'vue';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useGrowth, type WeeklyChallenge } from '@/composables/useGrowth.ts';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { recordOperation } from '@/api/commonApi.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import GrowthTaskIcon from './GrowthTaskIcon.vue';
-  import { bookmarkStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import { resolveWeeklyChallengeRoute } from '@/utils/growthNavigation';
   import { useRouter } from 'vue-router';
 
   const { t, te } = useI18n();
+  const user = useUserStore();
+  const rewardResult = ref<Receipt | null>(null);
+  watch([() => user.id, () => user.adminContext], () => { rewardResult.value = null; });
   const props = withDefaults(defineProps<{ readOnly?: boolean }>(), { readOnly: false });
   const emit = defineEmits<{ (event: 'loaded'): void }>();
   const { weekly, loadWeekly, claimWeekly, claimingRewards } = useGrowth();
@@ -98,19 +104,24 @@
     return c.target ? Math.min(100, Math.round((c.cur / c.target) * 100)) : 0;
   }
 
+  const receivedKey = ref('');
   const claimingKey = ref<string | null>(null);
   async function onClaim(c: WeeklyChallenge) {
     if (props.readOnly || claimingKey.value || claimingRewards.value) return;
+    rewardResult.value = null;
     claimingKey.value = c.key;
     try {
+      const owner = user.id;
       const res = await claimWeekly(c.key);
+      if (owner !== user.id || props.readOnly) return;
+      receivedKey.value = c.key;
       if (res?.status === 200 && res.data?.ok) {
-        message.success(
-          t(Number(res.data.reward) > 0 ? 'growth.weeklyClaimOk' : 'growth.rewardClaimed', { n: res.data.reward }),
-        );
+        rewardResult.value = {
+          text: t(Number(res.data.reward) > 0 ? 'growth.weeklyClaimOk' : 'growth.rewardClaimed', { n: res.data.reward }),
+        };
         recordOperation({ module: '成长', operation: `领取每周挑战 ${c.key}（+${res.data.reward} 积分）` });
       } else if (res?.data?.msg) {
-        message.info(res.data.msg);
+        rewardResult.value = { text: res.data.msg, tone: 'info' };
       }
     } catch (err) {
       console.error('领取每周挑战失败:', err);
@@ -258,10 +269,6 @@
     color: #fff;
     background: linear-gradient(135deg, #f59e0b, #f97316);
     box-shadow: 0 4px 10px -5px rgba(245, 158, 11, 0.8);
-  }
-  .wc-claim:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
   .wc-claimed {
     display: inline-flex;

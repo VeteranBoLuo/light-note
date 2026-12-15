@@ -3,7 +3,7 @@
     ref="boardViewport"
     v-auto-scrollbar
     class="points-leaderboard"
-    :class="{ 'is-mobile': mobile, 'is-awards': showAwards, 'scroll-whole-board': scrollWholeBoard }"
+    :class="{ 'is-mobile': mobile, 'is-historical': historical, 'scroll-whole-board': scrollWholeBoard }"
     :tabindex="scrollWholeBoard ? 0 : undefined"
     :aria-label="t('growth.leaderboard.title')"
   >
@@ -53,7 +53,7 @@
     <BCard v-if="data && data.canParticipate !== false && data.phase !== 'closing'" as="section" :padding="mobile ? '10px 12px' : '12px 16px'" class="leaderboard-mine">
       <header class="mine-heading">
         <h3 class="mine-title"><SvgIcon :src="icon.growth.rank" size="17" class="mine-icon" aria-hidden="true" />{{ personalTitle }}</h3>
-        <span v-if="showAwards && personalHint" class="mine-award" :class="{ 'is-paid': data.mine?.rewardState === 'paid' }">{{ personalHint }}</span>
+        <span v-if="historical && personalHint" class="mine-award" :class="{ 'is-paid': data.mine?.rewardState === 'paid' }">{{ personalHint }}</span>
       </header>
       <dl class="my-metrics" :class="{ 'has-days': showPersonalDays }">
         <div>
@@ -62,14 +62,14 @@
         </div>
         <div>
           <dt>{{ t('growth.leaderboard.score') }}</dt>
-          <dd>{{ number(data.mine?.score ?? 0) }} <small>{{ t('growth.leaderboard.pointsUnit') }}</small></dd>
+          <dd>{{ number(data.mine?.score ?? 0) }} <small v-if="!historical">{{ t('growth.leaderboard.pointsUnit') }}</small></dd>
         </div>
         <div v-if="showPersonalDays">
           <dt>{{ t('growth.leaderboard.days') }}</dt>
           <dd>{{ number(data.ownDays) }} <small>{{ t('growth.leaderboard.daysUnit') }}</small></dd>
         </div>
       </dl>
-      <div v-if="!showAwards && (personalHint || sources.length)" class="my-detail">
+      <div v-if="!historical && (personalHint || sources.length)" class="my-detail">
         <strong v-if="personalHint">{{ personalHint }}</strong>
         <span v-if="sources.length">{{ sources.join(' · ') }}</span>
       </div>
@@ -79,7 +79,7 @@
       <LeaderboardRows
         :title="rankingTitle"
         :data="data"
-        :show-awards="showAwards"
+        :historical="historical"
         :show-qualification="showQualification"
         :mobile="mobile"
         :bounded="!scrollWholeBoard"
@@ -212,36 +212,46 @@
   watch([() => user.id, () => user.role, () => user.adminContext?.id], () => (profileOpen.value = false));
 
   function navigateFromProfile(path: string) {
+    const target = router.resolve(path);
+    if (target.path === '/growth' && target.query.section === 'leaderboard' &&
+        target.query.board === board.value && target.query.period === period.value) {
+      profileOpen.value = false;
+      return;
+    }
     profileTrigger = null;
     return closeCurrentMobileOverlayThen(
       () => (profileOpen.value = false),
       () => router.push(path),
     );
   }
-  const board = ref<LeaderboardType>(router?.currentRoute.value.query.board === 'month' ? 'month' : 'week');
-  const period = ref<LeaderboardPeriod>('current');
+  const board = computed<LeaderboardType>(() => {
+    const key = router?.currentRoute.value.query.board;
+    return key === 'month' || key === 'total' ? key : 'week';
+  });
+  const period = computed<LeaderboardPeriod>(() =>
+    board.value !== 'total' && router?.currentRoute.value.query.period === 'previous' ? 'previous' : 'current',
+  );
   const boardIcons = { week: icon.growth.checkin, month: icon.common.calendar, total: icon.growth.crown };
   const weekly = computed(() => board.value === 'week');
   const boardOptions = computed(() => ['week', 'month', 'total'].map((key) => ({ key, label: t('growth.leaderboard.' + key) })));
   const periodOptions = computed(() => [
     { key: 'current', label: t(weekly.value ? 'growth.leaderboard.currentWeek' : 'growth.leaderboard.currentMonth') },
-    { key: 'previous', label: t(weekly.value ? 'growth.leaderboard.awards.lastWeek' : 'growth.leaderboard.awards.lastMonth') },
+    { key: 'previous', label: t(weekly.value ? 'growth.leaderboard.ranking.previous' : 'growth.leaderboard.ranking.lastMonth') },
   ]);
-  const previousAvailable = ref(false);
+  const previousAvailable = ref(period.value === 'previous');
   const loading = ref(true);
   const error = ref(false);
   const data = ref<LeaderboardData | null>(null);
-  const showAwards = computed(() => period.value === 'previous');
+  const historical = computed(() => period.value === 'previous');
   const rewards = computed(() => data.value?.weekly ?? data.value?.monthly);
-  const currentRewards = computed(() => showAwards.value ? null : rewards.value);
+  const currentRewards = computed(() => historical.value ? null : rewards.value);
   const showPersonalDays = computed(() => board.value !== 'total');
-  const showQualification = computed(() => !showAwards.value && (weekly.value || data.value?.monthly?.mode === 'reward'));
+  const showQualification = computed(() => !historical.value && (weekly.value || data.value?.monthly?.mode === 'reward'));
   const rules = ref<LeaderboardData['rules']>();
   const rulesOpen = ref(false);
   const boardViewport = ref<HTMLElement | null>(null);
   const columnsElement = ref<HTMLElement | null>(null);
-  const needsWholeBoardScroll = ref(false);
-  const scrollWholeBoard = computed(() => showAwards.value || needsWholeBoardScroll.value);
+  const scrollWholeBoard = ref(false);
   const formatter = computed(() => new Intl.NumberFormat(locale.value));
   const number = (value: number) => formatter.value.format(value);
   let inflight: AbortController | null = null;
@@ -259,8 +269,8 @@
       const result = await getPointsLeaderboard(board.value, period.value, controller.signal);
       if (controller.signal.aborted) return;
       previousAvailable.value = result.previousAvailable;
-      if (showAwards.value && !result.previousAvailable) {
-        period.value = 'current';
+      if (historical.value && !result.previousAvailable) {
+        selectPeriod('current');
         return;
       }
       data.value = result;
@@ -279,6 +289,11 @@
     }
   }
 
+  watch(board, () => {
+    previousAvailable.value = period.value === 'previous';
+    rules.value = undefined;
+    rulesOpen.value = false;
+  });
   watch([board, period, () => user.id, () => user.role], () => {
     data.value = null;
     if (boardViewport.value) boardViewport.value.scrollTop = 0;
@@ -289,12 +304,12 @@
     profileRequest?.abort();
   });
 
-  watch([boardViewport, columnsElement, data, loading, error, showAwards, () => props.mobile], ([viewport, columns], _, onCleanup) => {
+  watch([boardViewport, columnsElement, data, loading, error, historical, () => props.mobile], ([viewport, columns], _, onCleanup) => {
     const list = columns?.querySelector<HTMLElement>('.leaderboard-list');
-    if (!viewport || !columns || !list || showAwards.value) return;
+    if (!viewport || !columns || !list) return;
 
     const prizes = columns.querySelector<HTMLElement>('.leaderboard-prizes');
-    const listParts = Array.from(list.querySelectorAll<HTMLElement>('.list-heading, .table-header-viewport, .list-state'));
+    const listParts = Array.from(list.querySelectorAll<HTMLElement>('.list-heading, .award-mobile-heading, .table-header-viewport, .list-state'));
     const firstRow = list.querySelector<HTMLElement>('.table-row, .mobile-list-row');
     if (firstRow) listParts.push(firstRow);
 
@@ -309,8 +324,8 @@
       const needed = stacked
         ? listHeight + prizeHeight + parseFloat(getComputedStyle(columns).rowGap)
         : Math.max(listHeight, prizeHeight);
-      needsWholeBoardScroll.value = needed > available + 1;
-      if (!needsWholeBoardScroll.value) viewport.scrollTop = 0;
+      scrollWholeBoard.value = needed > available + 1;
+      if (!scrollWholeBoard.value) viewport.scrollTop = 0;
     };
 
     updateScrollMode();
@@ -322,22 +337,15 @@
   }, { flush: 'post' });
 
   function selectBoard(key: string) {
-    if (key === 'week' || key === 'month' || key === 'total') {
-      if (key !== board.value) {
-        previousAvailable.value = false;
-        rules.value = undefined;
-        rulesOpen.value = false;
-      }
-      board.value = key;
-      period.value = 'current';
-    }
+    if (key === board.value || (key !== 'week' && key !== 'month' && key !== 'total')) return;
+    const { query, hash } = router.currentRoute.value;
+    void router.replace({ query: { ...query, board: key, period: undefined }, hash });
   }
-  watch(() => router?.currentRoute.value.query.board, (key) => {
-    if (key === 'month') selectBoard(key);
-  });
 
   function selectPeriod(key: string) {
-    if (key === 'current' || key === 'previous') period.value = key;
+    if (key !== 'current' && key !== 'previous') return;
+    const { query, hash } = router.currentRoute.value;
+    void router.replace({ query: { ...query, period: key === 'previous' ? key : undefined }, hash });
   }
 
   const rangeLabel = computed(() => {
@@ -347,7 +355,7 @@
   });
 
   const periodHint = computed(() => {
-    if (showAwards.value) return '';
+    if (historical.value) return '';
     if (board.value === 'month' && rewards.value?.mode === 'reward') return t('growth.leaderboard.monthCutoff');
     if (!weekly.value) return t('growth.leaderboard.rankingOnly');
     return t(data.value?.weekly?.mode === 'observation' ? 'growth.leaderboard.observation' : 'growth.leaderboard.cutoff');
@@ -359,7 +367,7 @@
     return board.value;
   });
   const personalTitle = computed(() => t('growth.leaderboard.personal.' + periodKey.value));
-  const rankingTitle = computed(() => t(showAwards.value ? 'growth.leaderboard.awards.title' : 'growth.leaderboard.ranking.' + periodKey.value));
+  const rankingTitle = computed(() => t('growth.leaderboard.ranking.' + periodKey.value));
 
   const sources = computed(() => {
     if (!weekly.value) return [];
@@ -379,7 +387,7 @@
     if (!snapshot || !summary || summary.mode === 'scheduled') return '';
     const monthly = snapshot.board === 'month';
     const mine = snapshot.mine;
-    if (showAwards.value) {
+    if (historical.value) {
       if (!mine) return t(monthly ? 'growth.leaderboard.noPreviousMonth' : 'growth.leaderboard.noPrevious');
       if (summary.mode === 'observation') return '';
       if (mine.rewardState === 'paid') {
@@ -535,7 +543,7 @@
     .my-rank { color: var(--workspace-purple-text); }
   }
 
-  .is-awards .my-metrics { max-inline-size: var(--ui-layout-460, 460px); }
+  .is-historical .my-metrics { max-inline-size: var(--ui-layout-460, 460px); }
 
   .my-detail {
     display: flex;

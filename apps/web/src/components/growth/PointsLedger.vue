@@ -9,9 +9,9 @@
       v-click-log="{ module: '成长', operation: '筛选积分明细' }"
       variant="pill"
       :options="filterOptions"
-      @select="handleFilterSelect"
+      @change="reload"
     />
-    <div v-if="settingsLayout && rows.length" class="ledger-columns" aria-hidden="true">
+    <div v-if="settingsLayout" class="ledger-columns" aria-hidden="true">
       <span>{{ t('growth.pointsLedgerEvent') }}</span
       ><span>{{ t('settingsRefine.ledger.source') }}</span> <span>{{ t('settingsRefine.ledger.time') }}</span
       ><span>{{ t('growth.pointsLedgerChange') }}</span
@@ -23,48 +23,50 @@
       ><BButton @click="reload">{{ t('common.retry') }}</BButton>
     </div>
     <div v-else-if="!rows.length" class="ledger-empty">{{ t('growth.pointsLogEmpty') }}</div>
-    <BVirtualList
-      v-else
-      :key="filter"
-      class="ledger-list"
-      :items="rows"
-      :item-height="64"
-      dynamic-height
-      scroll-mode="ancestor"
-      :loading="loading"
-      :has-more="hasMore && !loadError"
-      :loading-text="t('common.loading')"
-      @load-more="loadMore"
-    >
-      <template #default="{ item: row }">
-        <component
-          :is="settingsLayout ? BButton : 'div'"
-          class="ledger-row"
-          @click="settingsLayout && (selected = row)"
-        >
-          <div class="ledger-main">
-            <SvgIcon v-if="settingsLayout" class="ledger-icon" :src="icon.growth.coin" size="20" aria-hidden="true" />
-            <b>{{ labelOf(row.reason) }}</b>
-            <span
-              >{{ sourceOf(row)
-              }}<span :class="{ 'ledger-time-inline': settingsLayout }">
-                {{ sourceOf(row) ? ' · ' : '' }}{{ fmtTime(row.createTime || row.create_time || '') }}</span
-              ></span
-            >
-          </div>
-          <span v-if="settingsLayout" class="ledger-source">{{ sourceOf(row) || '—' }}</span>
-          <time v-if="settingsLayout" class="ledger-time">{{ fmtTime(row.createTime || row.create_time || '') }}</time>
-          <strong :class="row.delta > 0 || row.assetChange ? 'up' : row.delta < 0 ? 'down' : 'flat'">
-            {{ amountOf(row) }}
-          </strong>
-          <SvgIcon v-if="settingsLayout" class="ledger-chevron" :src="icon.arrow_right" size="14" aria-hidden="true" />
-        </component>
-      </template>
-    </BVirtualList>
+    <BLoading v-else :loading="replacing">
+      <BVirtualList
+        :inert="replacing || undefined"
+        :show-loading-indicator="!replacing"
+        class="ledger-list"
+        :items="rows"
+        :item-height="64"
+        dynamic-height
+        scroll-mode="ancestor"
+        :loading="loading"
+        :has-more="hasMore && !loadError"
+        :loading-text="t('common.loading')"
+        @load-more="loadMore"
+      >
+        <template #default="{ item: row }">
+          <component
+            :is="settingsLayout ? BButton : 'div'"
+            class="ledger-row"
+            @click="settingsLayout && (selected = row)"
+          >
+            <div class="ledger-main">
+              <SvgIcon v-if="settingsLayout" class="ledger-icon" :src="icon.growth.coin" size="20" aria-hidden="true" />
+              <b>{{ labelOf(row.reason) }}</b>
+              <span
+                >{{ sourceOf(row)
+                }}<span :class="{ 'ledger-time-inline': settingsLayout }">
+                  {{ sourceOf(row) ? ' · ' : '' }}{{ fmtTime(row.createTime || row.create_time || '') }}</span
+                ></span
+              >
+            </div>
+            <span v-if="settingsLayout" class="ledger-source">{{ sourceOf(row) || '—' }}</span>
+            <time v-if="settingsLayout" class="ledger-time">{{ fmtTime(row.createTime || row.create_time || '') }}</time>
+            <strong :class="row.delta > 0 || row.assetChange ? 'up' : row.delta < 0 ? 'down' : 'flat'">
+              {{ amountOf(row) }}
+            </strong>
+            <SvgIcon v-if="settingsLayout" class="ledger-chevron" :src="icon.arrow_right" size="14" aria-hidden="true" />
+          </component>
+        </template>
+      </BVirtualList>
+    </BLoading>
     <p v-if="loadError && rows.length" role="alert" class="ledger-page-error"
       >{{ t('growth.pointsLogFailed') }} <BButton @click="loadMore">{{ t('common.retry') }}</BButton></p
     >
-    <span v-if="rows.length && !hasMore && !loadError" class="ledger-all">{{ t('growth.pointsLogAll') }}</span>
+    <span v-if="rows.length && !hasMore && !loadError && !replacing" class="ledger-all">{{ t('growth.pointsLogAll') }}</span>
     <BModal
       v-if="settingsLayout"
       :visible="Boolean(selected)"
@@ -116,6 +118,7 @@
   const rows = ref<LogRow[]>([]);
   const selected = ref<LogRow | null>(null);
   const loading = ref(false);
+  const replacing = ref(false);
   const initialized = ref(false);
   const loadError = ref(false);
   const cursor = ref<string | null>(null);
@@ -166,6 +169,7 @@
     if (loading.value && !reset) return;
     const generation = ++requestGeneration;
     loading.value = true;
+    replacing.value = reset && rows.value.length > 0;
     loadError.value = false;
     try {
       const response = await growthApi.getPointsLog(PAGE, {
@@ -182,9 +186,11 @@
       }
     } catch (error) {
       if (generation !== requestGeneration) return;
+      if (reset) rows.value = [];
       loadError.value = true;
     } finally {
       if (generation === requestGeneration) {
+        replacing.value = false;
         loading.value = false;
         initialized.value = true;
       }
@@ -196,16 +202,9 @@
   }
   function reload() {
     selected.value = null;
-    rows.value = [];
     cursor.value = null;
     hasMore.value = false;
     void fetchPage(true);
-  }
-  function handleFilterSelect(value: string) {
-    if (['all', 'earned', 'spent', 'lottery', 'system'].includes(value)) {
-      filter.value = value as PointsFilter;
-    }
-    reload();
   }
   onMounted(() => void fetchPage(true));
 </script>

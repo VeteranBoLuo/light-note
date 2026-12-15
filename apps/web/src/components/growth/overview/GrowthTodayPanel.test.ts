@@ -6,6 +6,7 @@ import zhCN from '@/i18n/locales/zh-CN';
 import GrowthTodayPanel from './GrowthTodayPanel.vue';
 import type { Growth, Quest, QuestBonus, StreakMilestone } from '@/composables/useGrowth';
 import type { OverviewNextStep } from '@/utils/growthOverview';
+import type { CheckinReceipt } from '@/utils/actionReceipts';
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
 
@@ -59,6 +60,7 @@ function mount(
     stacked?: boolean;
     totalCheckins?: number;
     receipt?: Record<string, unknown> | null;
+    checkinResult?: CheckinReceipt;
   } = {},
   locale: 'zh-CN' | 'en-US' = 'zh-CN',
 ) {
@@ -84,6 +86,8 @@ function mount(
         readOnly: props.readOnly ?? false,
         stacked: props.stacked ?? false,
         receipt: props.receipt ?? null,
+        checkinResult: props.checkinResult ?? null,
+        'onUpdate:checkinResult': (value) => events.push(['checkin-result', value]),
         'onDismiss-receipt': () => events.push(['dismiss-receipt']),
         onCheckin: () => events.push(['checkin']),
         'onClaim-all': () => events.push(['claim-all']),
@@ -199,6 +203,29 @@ describe('成长概览「今天」', () => {
     expect(host.querySelector('.today-panel__head .today-panel__claim')).toBeNull();
     expect(host.querySelector('.today-panel__claim--block')?.textContent).toContain('一键领取 1 项');
     expect(host.querySelector('.today-streak small')?.textContent).toBe('首次签到后开始累计');
+  });
+  it('签到成功与到账奖励一起播报，奖励不提供领取来源入口', () => {
+    const { host, events } = mount({
+      growth: baseGrowth({ checkedInToday: true }),
+      checkinResult: {
+        text: '签到成功',
+        rewards: [
+          { kind: 'exp', value: 21, label: '经验 +21' },
+          { kind: 'points', value: 30, label: '积分 +30' },
+        ],
+        hint: '连签 7 天 · 积分 +80',
+      },
+    });
+    const status = host.querySelector('.inline-receipt [role="status"]')!;
+    expect(status.textContent).toContain('签到成功');
+    expect([...status.querySelectorAll('.b-chip')].map((item) => item.textContent?.trim())).toEqual([
+      '经验 +21',
+      '积分 +30',
+    ]);
+    expect(status.textContent?.match(/积分 \+80/g)).toHaveLength(1);
+    expect(status.querySelector('button')).toBeNull();
+    host.querySelector<HTMLButtonElement>('.inline-receipt button')!.click();
+    expect(events).toContainEqual(['checkin-result', null]);
   });
   it('领取回执在原位展示摘要与逐项奖励，可手动关闭', () => {
     const receipt = {

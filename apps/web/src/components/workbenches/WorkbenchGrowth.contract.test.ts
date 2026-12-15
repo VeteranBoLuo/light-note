@@ -38,7 +38,7 @@ describe('工作台成长卡交互契约', () => {
 
   it('桌面展开态复用统一额度状态展示今日额度、永久余额和积分，不为移动紧凑卡额外请求', () => {
     expect(source).toContain('useAiQuotaStatus({ autoLoad: false })');
-    expect(source).toContain('if (props.expanded) void loadAiQuota()');
+    expect(source).toContain('if (props.expanded || props.desk) void loadAiQuota()');
     expect(source).toContain("t('growth.assetTodayRemaining')");
     expect(source).toContain("'growth.assetPermanentBalance'");
     expect(source).toContain("t('growth.assetPointsLabel')");

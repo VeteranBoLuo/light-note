@@ -69,17 +69,19 @@ describe('C5 积分治理时间窗与只读模拟器', () => {
     ]);
   });
 
-  it('默认模拟 C8 周上限 365，成就池从奖励目录读取，不接收数据库和写入入口', () => {
+  it('默认模拟最终方案，按签到、任务和周挑战计算稳定周收入，不接收数据库和写入入口', () => {
     const result = simulatePointsPolicy();
     expect(result).toMatchObject({
       readOnly: true,
-      policyVersion: 'points-earning-c8',
-      stableWeek: 365,
-      input: { milestonePool: 2950, achievementPool: 4710 },
-      firstYearOneTime: 2_681_000,
+      policyVersion: 'points-earning-c9',
+      economyVersion: 'points-economy-c15',
+      stableWeek: 309,
+      input: { checkinDaily: 12, dailyQuestDaily: 15, weeklyChallenges: 120, milestonePool: 1800, achievementPool: 4710 },
+      firstYearOneTime: 2_278_500,
       disclaimer: 'simulation_only_no_production_write',
     });
-    expect(result.tiers.map((row) => row.expectedWeek)).toEqual([365, 470, 575, 680]);
+    [309, 333.3845, 357.769, 382.1535].forEach((value, index) =>
+      expect(result.tiers[index].expectedWeek).toBeCloseTo(value, 6));
     expect(result.goalCycles.length).toBeGreaterThan(0);
   });
 
@@ -95,20 +97,21 @@ describe('C5 积分治理时间窗与只读模拟器', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it('分别估算 C12 扩容包的两次兑换所需周数', () => {
+  it('实际商城仍在 C12 时，也按最终方案估算两次扩容所需周数', () => {
     vi.stubEnv('POINTS_ECONOMY_C12_ENABLED', 'true');
     const result = simulatePointsPolicy();
     expect(result.goalCycles.filter(({ itemId }) => itemId === 'storage_2g')).toEqual([
-      { itemId: 'storage_2g', name: '扩容包 2GB', purchaseNumber: 1, cost: 5200, stableWeeks: 14.2 },
-      { itemId: 'storage_2g', name: '扩容包 2GB', purchaseNumber: 2, cost: 6500, stableWeeks: 17.8 },
+      { itemId: 'storage_2g', name: '扩容包 2GB', purchaseNumber: 1, cost: 5200, stableWeeks: 16.8 },
+      { itemId: 'storage_2g', name: '扩容包 2GB', purchaseNumber: 2, cost: 6500, stableWeeks: 21 },
     ]);
   });
 
-  it('免费惊喜期望跟随当前奖池，并允许小数模拟而不放宽其他整数金额', () => {
+  it('免费惊喜期望跟随模拟目录的奖池，并允许小数模拟而不放宽其他整数金额', () => {
     vi.stubEnv('POINTS_ECONOMY_C10_ENABLED', 'true');
     const result = simulatePointsPolicy();
-    expect(result).toMatchObject({ economyVersion: 'points-economy-c10', input: { freeDrawExpected: 3.5 } });
-    expect(result.tiers.map((row) => row.randomWeek)).toEqual([0, 24.5, 49, 73.5]);
+    expect(result).toMatchObject({ economyVersion: 'points-economy-c15', input: { freeDrawExpected: 3.4835 } });
+    [0, 24.3845, 48.769, 73.1535].forEach((value, index) =>
+      expect(result.tiers[index].randomWeek).toBeCloseTo(value, 6));
     expect(simulatePointsPolicy({ freeDrawExpected: 2.5 }).input.freeDrawExpected).toBe(2.5);
     for (const freeDrawExpected of [-1, 1001, Infinity, 'invalid']) {
       expect(() => simulatePointsPolicy({ freeDrawExpected })).toThrowError(

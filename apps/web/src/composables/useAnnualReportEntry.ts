@@ -1,6 +1,7 @@
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { FEATURE_ANNOUNCEMENTS } from '@lightnote/shared';
-import { getAnnualReportDefinition } from '@lightnote/shared/annual-report';
+import { getAnnualReportDefinition, isAnnualReportOpen } from '@lightnote/shared/annual-report';
+import { RoleEnum } from '@/config/bookmarkCfg';
 import userApi from '@/api/userApi';
 import { getAnnualReportStatus } from '@/api/growthApi';
 import { useUserStore } from '@/store';
@@ -14,6 +15,29 @@ import {
 
 export const ANNUAL_REPORT_YEAR = 2026;
 const ANNOUNCEMENT = FEATURE_ANNOUNCEMENTS.ANNUAL_REPORT_2026;
+const definition = getAnnualReportDefinition(ANNUAL_REPORT_YEAR)!;
+
+// 长时间停留在工作台或 App 从后台恢复时重新判断边界，不沿用上一个阶段的入口缓存。
+function useEntryPhase() {
+  const phase = ref<'preview' | 'open' | 'ended'>('preview');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function sync() {
+    clearTimeout(timer);
+    const now = Date.now();
+    const end = Date.parse(definition.entryUntil);
+    phase.value = now >= end ? 'ended' : isAnnualReportOpen(definition, now) ? 'open' : 'preview';
+    if (phase.value === 'ended') return;
+    const next = phase.value === 'preview' ? Date.parse(definition.openFrom) : end;
+    timer = setTimeout(sync, Math.min(next - now, 2_147_483_647));
+  }
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  onScopeDispose(() => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', sync);
+  });
+  return phase;
+}
 
 interface EntryStatus {
   ownerKey: string;
@@ -24,28 +48,58 @@ interface EntryStatus {
 
 // 同一账号在一次会话内只查一次入口状态；成长中心与「今日」共用结果和在途请求。
 const cachedStatus = ref<EntryStatus | null>(null);
+const seenVersion = ref(0);
 let inflight: Promise<void> | null = null;
 let inflightOwner = '';
+
+// 预览仅在本机消除提醒，不能占用正式开放后的同一账号已读记录。
+function localOwnerKey(user: ReturnType<typeof useUserStore>, preview: boolean) {
+  return preview ? `preview:${user.id}` : user.id;
+}
 
 function ownerKeyOf(user: ReturnType<typeof useUserStore>) {
   return `${user.id || ''}|${user.role || ''}`;
 }
 
 /**
- * 打开报告或在「今日」点 × 时标记已读：本机立即生效，服务端失败不回滚本机状态；已读过则不再请求。
+ * 关闭只收起「今日」，打开报告才清除成长中心红点并停止正式通知。
  * 游客与管理员代看不写入。
  */
-export async function markAnnualReportSeen() {
+export async function markAnnualReportSeen(action: 'dismiss' | 'open') {
   const user = useUserStore();
   if (!user.id || user.role === 'visitor' || user.visitorWorkspace || user.adminContext) return;
-  const seen =
-    featureAnnouncementSeenVersion(user.preferences, ANNOUNCEMENT.id) === ANNOUNCEMENT.version ||
-    hasLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, user.id);
-  if (seen) return;
-  markLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, user.id);
+  const preview = !isAnnualReportOpen(definition);
+  if (preview && user.role !== RoleEnum.Root && user.role !== RoleEnum.TEST) return;
+  const opened = action === 'open';
+  const localKey = localOwnerKey(user, preview);
+  const key = opened ? ANNOUNCEMENT.openedKey : ANNOUNCEMENT.id;
+  if (!preview && featureAnnouncementSeenVersion(user.preferences, key) === ANNOUNCEMENT.version) return;
+
+  // 两个本机标记分开保存，打开后即使同步还没完成，返回成长中心也不再显示红点。
+  markLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, localKey);
+  if (opened) markLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, `opened:${localKey}`);
+  seenVersion.value++;
+  if (preview) return;
+
+  const owner = ownerKeyOf(user);
   user.preferences = withFeatureAnnouncementSeen(user.preferences, ANNOUNCEMENT.id) as typeof user.preferences;
   try {
-    await userApi.markFeatureAnnouncementSeen({ announcementId: ANNOUNCEMENT.id, version: ANNOUNCEMENT.version });
+    const res = await userApi.markFeatureAnnouncementSeen({
+      announcementId: ANNOUNCEMENT.id,
+      version: ANNOUNCEMENT.version,
+      opened,
+    });
+    // 关闭过入口的账号也要上报首次打开。只有保存成功才跳过再次上报。
+    if (opened && res?.status === 200 && res.data?.persisted && owner === ownerKeyOf(user) && !user.adminContext) {
+      user.preferences = {
+        ...user.preferences,
+        featureAnnouncements: {
+          ...user.preferences?.featureAnnouncements,
+          [ANNOUNCEMENT.id]: ANNOUNCEMENT.version,
+          [ANNOUNCEMENT.openedKey]: ANNOUNCEMENT.version,
+        },
+      };
+    }
   } catch (error) {
     console.warn('记录年度报告已读失败:', error);
   }
@@ -53,14 +107,20 @@ export async function markAnnualReportSeen() {
 
 /**
  * 年度报告入口（成长中心按钮、移动「今日」入口行）。
- * 只给正式账号显示：游客、管理员代看都不请求；红点与「今日」入口复用功能上新已读状态。
+ * 游客、管理员代看都不请求。成长中心红点按打开记录判断，「今日」另检查是否已关闭。
  */
 export function useAnnualReportEntry() {
   const user = useUserStore();
-  const definition = getAnnualReportDefinition(ANNUAL_REPORT_YEAR)!;
-  const ownerKey = computed(() => ownerKeyOf(user));
+  const phase = useEntryPhase();
+  const ownerKey = computed(() => `${ownerKeyOf(user)}|${phase.value}`);
   const enabled = computed(
-    () => Boolean(user.id) && user.role !== 'visitor' && !user.visitorWorkspace && !user.adminContext,
+    () =>
+      Boolean(user.id) &&
+      user.role !== RoleEnum.VISITOR &&
+      !user.visitorWorkspace &&
+      !user.adminContext &&
+      phase.value !== 'ended' &&
+      (phase.value === 'open' || user.role === RoleEnum.Root || user.role === RoleEnum.TEST),
   );
 
   async function refresh() {
@@ -101,27 +161,35 @@ export function useAnnualReportEntry() {
   const status = computed(() =>
     enabled.value && cachedStatus.value?.ownerKey === ownerKey.value ? cachedStatus.value : null,
   );
-  const visible = computed(() => Boolean(status.value?.entryActive));
-  const seenVersion = ref(0);
-  const unseen = computed(() => {
-    void seenVersion.value;
-    return (
-      visible.value &&
-      shouldShowFeatureAnnouncement({
-        announcementId: ANNOUNCEMENT.id,
-        guest: false,
-        preferences: user.preferences,
-        localOwnerKey: user.id,
-      })
-    );
+  const visible = computed(() => {
+    const current = status.value;
+    return Boolean(current?.available && current.eligible && current.entryActive);
   });
 
-  async function markSeen() {
-    if (!enabled.value) return;
-    // 本机已读在调用的同步阶段写入；本机存储不是响应式的，手动通知红点重算。
-    const pending = markAnnualReportSeen();
-    seenVersion.value++;
-    await pending;
+  const unseen = computed(() => {
+    void seenVersion.value;
+    if (!visible.value) return false;
+    const preview = phase.value === 'preview';
+    if (hasLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, `opened:${localOwnerKey(user, preview)}`)) return false;
+    return preview || featureAnnouncementSeenVersion(user.preferences, ANNOUNCEMENT.openedKey) !== ANNOUNCEMENT.version;
+  });
+
+  const todayVisible = computed(() => {
+    void seenVersion.value;
+    if (!unseen.value) return false;
+    if (phase.value === 'preview') {
+      return !hasLocalFeatureAnnouncementSeen(ANNOUNCEMENT.id, localOwnerKey(user, true));
+    }
+    return shouldShowFeatureAnnouncement({
+      announcementId: ANNOUNCEMENT.id,
+      guest: false,
+      preferences: user.preferences,
+      localOwnerKey: user.id,
+    });
+  });
+
+  async function dismissToday() {
+    if (todayVisible.value) await markAnnualReportSeen('dismiss');
   }
 
   return {
@@ -130,6 +198,7 @@ export function useAnnualReportEntry() {
     visible,
     unseen,
     refresh,
-    markSeen,
+    todayVisible,
+    dismissToday,
   };
 }

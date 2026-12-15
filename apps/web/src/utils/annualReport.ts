@@ -176,7 +176,14 @@ export function annualDayLevel(count: number) {
 
 export function annualPosterOwnerKey(user: {
   id?: string;
+  role?: string;
   adminContext?: { id?: string; subjectUserId?: string; mode?: string } | null;
 }) {
-  return JSON.stringify([user.id, user.adminContext?.id, user.adminContext?.subjectUserId, user.adminContext?.mode]);
+  return JSON.stringify([
+    user.id,
+    user.role,
+    user.adminContext?.id,
+    user.adminContext?.subjectUserId,
+    user.adminContext?.mode,
+  ]);
 }

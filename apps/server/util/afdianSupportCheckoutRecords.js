@@ -7,7 +7,7 @@ import { getSupportPackageFeatureState } from './afdianSupportPackageCatalog.js'
 const ACTIVE_CHECKOUT_LIMIT = 5;
 const ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PRODUCT_ID_PATTERN = /^[0-9a-f]{32}$/i;
-const PURCHASE_INTENT = "i.user_id = ? AND i.intent_type IN ('permanent', 'campaign')";
+const PURCHASE_INTENT = "i.user_id = ? AND (i.intent_type IN ('permanent', 'campaign') OR (i.intent_type = 'donation' AND i.option_key = 'alipay'))";
 const UNUSED_CHECKOUT = 'i.first_used_at IS NULL AND i.consumed_order_id IS NULL';
 const pendingAt = (time) => `${PURCHASE_INTENT}
   AND i.intent_status = 'issued' AND i.expires_at > ${time}
@@ -59,17 +59,19 @@ async function issueResumeUrl(connection, { userId, intentId, apiToken }) {
   return buildPackageCheckoutUrl({ planId, skuId }, token);
 }
 
-export async function findPendingSupportCheckout(connection, { userId, skuId, catalogVersion, optionKey }) {
+export async function findPendingSupportCheckout(connection, { userId, skuId, catalogVersion, optionKey, donationAmount }) {
   // Serialize creation for this account across tabs and server processes, even when there are no pending orders.
   await lockCheckoutAccount(connection, userId);
+  const match = donationAmount === undefined
+    ? `i.catalog_version = ? AND i.option_key = ?
+       AND ((i.intent_type = 'permanent' AND i.sku_id = ?) OR (i.intent_type = 'campaign' AND i.campaign_sku_id = ?))
+       AND (i.option_key = 'alipay' OR (i.afdian_plan_id IS NOT NULL AND i.afdian_sku_id IS NOT NULL))`
+    : "i.intent_type = 'donation' AND i.option_key = 'alipay' AND i.quoted_amount = ?";
   const [matches] = await connection.query(
     `SELECT i.id FROM support_checkout_intents i
-      WHERE ${PENDING_CHECKOUT} AND i.catalog_version = ? AND i.option_key = ?
-        AND ((i.intent_type = 'permanent' AND i.sku_id = ?)
-          OR (i.intent_type = 'campaign' AND i.campaign_sku_id = ?))
-        AND (i.option_key = 'alipay' OR (i.afdian_plan_id IS NOT NULL AND i.afdian_sku_id IS NOT NULL))
+      WHERE ${PENDING_CHECKOUT} AND ${match}
       ORDER BY i.create_time DESC, i.id DESC LIMIT 1`,
-    [userId, catalogVersion, optionKey, skuId, skuId],
+    donationAmount === undefined ? [userId, catalogVersion, optionKey, skuId, skuId] : [userId, donationAmount],
   );
   if (matches.length) {
     return matches[0].id;

@@ -433,12 +433,14 @@ export function getActiveShopItems() {
 }
 
 export function getBackgroundCatalog() {
-  return ECONOMY_CATALOGS['points-economy-c9'].backgroundItems;
+  return [...ECONOMY_CATALOGS['points-economy-c9'].backgroundItems,
+    { id: 'background_member_sail', type: 'cosmetic', effect: 'background', acquisition: 'membership', rarity: 'legendary', name: '金舟渡月', desc: '永久会员专属动态主页背景' }];
 }
 
 export function getActiveFrameCatalog() {
   return [
     ...activeEconomyCatalog().frameItems.map((item) => ({ ...item, acquisition: 'shop' })),
+    { id: 'frame_member_sail', type: 'cosmetic', effect: 'frame', rarity: 'legendary', acquisition: 'membership', name: '金舟渡月', desc: '永久会员专属贝母帆船头像框' },
     ...ACHIEVEMENT_FRAME_ITEMS.map((item) => ({ ...item, acquisition: 'achievement' })),
   ].sort(
     (left, right) =>
@@ -723,7 +725,7 @@ function resolveLotteryAssetChange(reason, ref, meta) {
     if (prize.kind === 'ai_pack' && reason !== 'lottery_storage') {
       return { type: 'ai', amount: Number(prize.amount) };
     }
-    if (prize.kind === 'storage' && reason !== 'lottery_free_asset') {
+    if (prize.kind === 'storage') {
       return { type: 'storage', amount: Number(prize.amount) };
     }
   }

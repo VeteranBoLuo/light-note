@@ -12,9 +12,6 @@
         <BButton v-if="kind === 'failed'" type="primary" @click="emit('retry')">{{
           t('annualReport.states.retry')
         }}</BButton>
-        <BButton v-if="kind === 'empty'" type="primary" @click="emit('create')">
-          {{ t('annualReport.states.emptyAction') }}
-        </BButton>
         <BButton v-if="kind === 'login'" type="primary" @click="emit('login')">
           {{ t('annualReport.states.loginAction') }}
         </BButton>
@@ -38,16 +35,21 @@
     openFrom?: string;
     immersive?: boolean;
   }>();
-  const emit = defineEmits<{ retry: []; back: []; create: []; login: [] }>();
+  const emit = defineEmits<{ retry: []; back: []; login: [] }>();
   const { t, locale } = useI18n();
 
   const openDate = computed(() =>
     props.openFrom
-      ? new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(Date.parse(props.openFrom))
+      ? new Intl.DateTimeFormat(locale.value, {
+          timeZone: 'Asia/Shanghai',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        }).format(Date.parse(props.openFrom))
       : '',
   );
   const stateIcon = computed(() => {
-    if (props.kind === 'failed') return icon.growth.lock;
+    if (props.kind === 'failed') return icon.message.warning;
     if (props.kind === 'login') return icon.navigation.user;
     return icon.todoWorkspace.star;
   });

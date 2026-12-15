@@ -28,7 +28,7 @@ vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
     props: ['visible'],
     emits: ['update:visible'],
     template:
-      '<section v-if="visible"><button class="close" @click="$emit(\'update:visible\', false)">close</button><slot /></section>',
+      '<section v-if="visible"><header><slot name="title" /></header><button class="close" @click="$emit(\'update:visible\', false)">close</button><slot /></section>',
   },
 }));
 vi.mock('@/components/base/BasicComponents/BButton.vue', () => ({
@@ -194,7 +194,14 @@ describe('safe checkout recovery', () => {
       await vi.advanceTimersByTimeAsync(15000);
       expect(root.querySelector('iframe')).toBeNull();
       expect(root.textContent).toContain('已到账');
+      expect(root.textContent).toContain('AI 额度');
+      expect(root.textContent).not.toContain('0 MB');
+      expect(root.textContent).not.toContain('刷新');
       expect(mocks.credited).toHaveBeenCalledOnce();
+      const done = [...root.querySelectorAll('button')].find((button) => button.textContent === '完成')!;
+      done.click();
+      await flush();
+      expect(root.querySelector('section')).toBeNull();
       expect(open).not.toHaveBeenCalled();
     } finally {
       open.mockRestore();

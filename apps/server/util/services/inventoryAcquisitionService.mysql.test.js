@@ -102,6 +102,14 @@ describe.skipIf(!socketPath)('背包各渠道获得记录与发放原子性 · �
       '2026-10-23 10:14:00',
     ]);
   }
+  it('背包显示实际到账的会员签到和月度赠礼来源', async () => {
+    await wallet('membership_checkin', 'owner', 'credit', { amount: 5000 });
+    await point(1, 0, 'asset_grant', acquisitionMeta('card', 1, 'membership_month'));
+    const { rows } = await getInventoryAcquisitions('owner');
+    expect(rows.map(({ source, results: [{ kind, amount }] }) => [source, kind, amount])).toEqual([
+      ['membership_month', 'card', 1], ['membership_checkin', 'ai_pack', 5000],
+    ]);
+  });
   async function audit(metadata, outcome = 'succeeded', owner = 'owner') {
     await state.db.query('INSERT INTO admin_operation_audit VALUES (?,?,?,?,?,?,?)', [
       randomUUID(),

@@ -12,7 +12,10 @@ export const C9_POINTS_ECONOMY_VERSION = 'points-economy-c9';
 export const C10_POINTS_ECONOMY_VERSION = 'points-economy-c10';
 export const C11_POINTS_ECONOMY_VERSION = 'points-economy-c11';
 export const C12_POINTS_ECONOMY_VERSION = 'points-economy-c12';
-export const POINTS_ECONOMY_VERSION = C12_POINTS_ECONOMY_VERSION;
+export const C13_POINTS_ECONOMY_VERSION = 'points-economy-c13';
+export const C14_POINTS_ECONOMY_VERSION = 'points-economy-c14';
+export const C15_POINTS_ECONOMY_VERSION = 'points-economy-c15';
+export const POINTS_ECONOMY_VERSION = C15_POINTS_ECONOMY_VERSION;
 
 const LEGACY_UTILITY_ITEMS = [
   {
@@ -325,7 +328,7 @@ const C11_ECONOMY_CATALOGS = Object.freeze({
 
 const C12_AI_AMOUNTS = { ai_pack_small: 200_000, ai_pack: 400_000 };
 
-export const ECONOMY_CATALOGS = Object.freeze({
+const C12_ECONOMY_CATALOGS = Object.freeze({
   ...C11_ECONOMY_CATALOGS,
   [C12_POINTS_ECONOMY_VERSION]: Object.freeze({
     ...C11_ECONOMY_CATALOGS[C11_POINTS_ECONOMY_VERSION],
@@ -338,6 +341,62 @@ export const ECONOMY_CATALOGS = Object.freeze({
       const bonusTokens = C12_AI_AMOUNTS[item.id];
       return bonusTokens ? { ...item, bonusTokens, desc: `+${bonusTokens / 10_000} 万 tokens · 永久有效` } : item;
     })),
+  }),
+});
+
+const c12 = C12_ECONOMY_CATALOGS[C12_POINTS_ECONOMY_VERSION];
+const c13AiAmounts = { ai_pack_small: 150_000, ai_pack: 300_000 };
+const C13_ECONOMY_CATALOGS = Object.freeze({
+  ...C12_ECONOMY_CATALOGS,
+  [C13_POINTS_ECONOMY_VERSION]: Object.freeze({
+    ...c12,
+    version: C13_POINTS_ECONOMY_VERSION,
+    utilityItems: freezeItems(c12.utilityItems.map(item => {
+      const bonusTokens = c13AiAmounts[item.id];
+      return bonusTokens ? { ...item, bonusTokens, desc: `+${bonusTokens / 10_000} 万 tokens · 永久有效` } : item;
+    })),
+    paidPolicy: freezePolicy({
+      ...c12.paidPolicy,
+      poolVersion: 'c13-paid-v1',
+      pool: c12.paidPolicy.pool.map(prize => prize.id === 'ai' ? { ...prize, amount: 300_000 } : prize),
+    }),
+  }),
+});
+
+const c13 = C13_ECONOMY_CATALOGS[C13_POINTS_ECONOMY_VERSION];
+const C14_ECONOMY_CATALOGS = Object.freeze({
+  ...C13_ECONOMY_CATALOGS,
+  [C14_POINTS_ECONOMY_VERSION]: Object.freeze({
+    ...c13,
+    version: C14_POINTS_ECONOMY_VERSION,
+    freePolicy: freezePolicy({
+      ...c13.freePolicy,
+      poolVersion: 'c14-free-v1',
+      allowsAssetRewards: true,
+      pool: [
+        ...c13.freePolicy.pool.map((prize) => ({
+          ...prize,
+          weight: prize.weight * 10 - (prize.id === 'p3' ? 55 : 0),
+        })),
+        { id: 'card', kind: 'card', amount: 1, name: '补签卡 ×1', weight: 40 },
+        { id: 's128', kind: 'storage', amount: 128, name: '永久云空间 +128 MB', weight: 15 },
+      ],
+    }),
+  }),
+});
+
+const c14 = C14_ECONOMY_CATALOGS[C14_POINTS_ECONOMY_VERSION];
+const c15PaidWeights = { card: 35, ai: 100, s128: 33, s512: 2 };
+export const ECONOMY_CATALOGS = Object.freeze({
+  ...C14_ECONOMY_CATALOGS,
+  [C15_POINTS_ECONOMY_VERSION]: Object.freeze({
+    ...c14,
+    version: C15_POINTS_ECONOMY_VERSION,
+    paidPolicy: freezePolicy({
+      ...c14.paidPolicy,
+      poolVersion: 'c15-paid-v1',
+      pool: c14.paidPolicy.pool.map(prize => ({ ...prize, weight: c15PaidWeights[prize.id] ?? prize.weight })),
+    }),
   }),
 });
 
@@ -356,6 +415,9 @@ export function parseRuntimeFlag(value, defaultValue) {
 }
 
 export function getActiveEconomyVersion(env = process.env) {
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C15_ENABLED, false)) return C15_POINTS_ECONOMY_VERSION;
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C14_ENABLED, false)) return C14_POINTS_ECONOMY_VERSION;
+  if (parseRuntimeFlag(env.POINTS_ECONOMY_C13_ENABLED, false)) return C13_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C12_ENABLED, false)) return C12_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C11_ENABLED, false)) return C11_POINTS_ECONOMY_VERSION;
   if (parseRuntimeFlag(env.POINTS_ECONOMY_C10_ENABLED, false)) return C10_POINTS_ECONOMY_VERSION;
@@ -388,6 +450,9 @@ export function getEconomyRuntime(env = process.env) {
       C10_POINTS_ECONOMY_VERSION,
       C11_POINTS_ECONOMY_VERSION,
       C12_POINTS_ECONOMY_VERSION,
+      C13_POINTS_ECONOMY_VERSION,
+      C14_POINTS_ECONOMY_VERSION,
+      C15_POINTS_ECONOMY_VERSION,
     ].includes(catalog.version),
     // C4 及其后续版本激活后协议不可降级；该开关只用于 C3 兼容代码提前上线时主动收紧旧写入口。
     requireWriteVersion: versionedEconomyActive || parseRuntimeFlag(env.POINTS_ECONOMY_REQUIRE_WRITE_VERSION, false),

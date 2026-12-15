@@ -9,6 +9,7 @@
       'is-thumbnail': thumbnail,
       'is-fountain': background.animated === 'fountain',
       'is-lighthouse': background.animated === 'lighthouse',
+      'is-sail': background.animated === 'sail',
     }"
     aria-hidden="true"
   >
@@ -28,7 +29,12 @@
         @load="onLoad"
         @error="onError"
       />
-      <div v-if="background.animated && !thumbnail" class="profile-background-art__motion">
+      <ProfileBackgroundSail
+        v-if="background.animated === 'sail' && allowsMotion"
+        :image="ready ? imageElement : null"
+        :running="Boolean(running)"
+      />
+      <div v-else-if="background.animated && !thumbnail" class="profile-background-art__motion">
         <ProfileBackgroundFountain
           v-if="background.animated === 'fountain' && ready && !reducedMotion"
           :image="imageElement"
@@ -44,6 +50,11 @@
           </span>
         </template>
       </div>
+      <div v-if="background.animated === 'sail'" class="profile-background-art__boat">
+        <img class="profile-background-art__boat-reflection" :src="sailBoat" alt="" decoding="async" />
+        <img class="profile-background-art__boat-hull" :src="sailBoat" alt="" decoding="async" />
+        <img v-if="allowsMotion" class="profile-background-art__boat-glint" :src="sailBoat" alt="" decoding="async" />
+      </div>
     </div>
   </div>
 </template>
@@ -51,10 +62,20 @@
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties, type WatchStopHandle } from 'vue';
   import { profileBackground } from '@/config/profileBackgrounds';
+  import sailBoat from '@/assets/profile-backgrounds/member-sail-boat.webp';
+  import ProfileBackgroundSail from './ProfileBackgroundSail.vue';
   import ProfileBackgroundFountain from './ProfileBackgroundFountain.vue';
 
-  const props = defineProps<{ backgroundId?: string | null; thumbnail?: boolean }>();
+  const props = defineProps<{
+    backgroundId?: string | null;
+    thumbnail?: boolean;
+    animateThumbnail?: boolean;
+    paused?: boolean;
+  }>();
   const background = computed(() => profileBackground(props.backgroundId));
+  const allowsMotion = computed(
+    () => !props.thumbnail || Boolean(props.animateThumbnail && background.value?.animated === 'sail'),
+  );
   const source = computed(() => (props.thumbnail ? background.value?.thumbnail : background.value?.src));
   const loadedSource = ref('');
   const ready = computed(() => Boolean(source.value && loadedSource.value === source.value));
@@ -67,10 +88,11 @@
   const running = computed(
     () =>
       background.value?.animated &&
-      !props.thumbnail &&
+      allowsMotion.value &&
       ready.value &&
       visible.value &&
       pageVisible.value &&
+      !props.paused &&
       !reducedMotion.value,
   );
   let observer: IntersectionObserver | undefined;
@@ -98,7 +120,7 @@
     if (!target) return;
     const width = target.clientWidth;
     const height = target.clientHeight;
-    if (!width || !height) return;
+    if (!width || !height || background.value?.animated === 'sail') return;
     // 插画与光点共用 3:1 的原图坐标；这是内容几何，不参与 UI 密度换算。
     const sceneWidth = Math.max(width, height * 3);
     const sceneHeight = sceneWidth / 3;
@@ -117,25 +139,25 @@
     visible.value = false;
     sceneStyle.value = {};
     const target = element.value;
-    if (!target || props.thumbnail || !background.value?.animated) return;
+    if (!target || !allowsMotion.value || !background.value?.animated) return;
     if (typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(([entry]) => (visible.value = Boolean(entry?.isIntersecting)), {
         threshold: 0.01,
       });
       observer.observe(target);
     } else visible.value = true;
-    if (typeof ResizeObserver !== 'undefined') {
+    if (background.value.animated !== 'sail' && typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(resizeScene);
       resizeObserver.observe(target);
       resizeScene();
     }
   }
   onMounted(() => {
-    media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     syncMotion();
-    media.addEventListener('change', syncMotion);
+    media?.addEventListener('change', syncMotion);
     document.addEventListener('visibilitychange', syncVisibility);
-    stopObserving = watch([element, () => props.thumbnail, () => background.value?.animated], observeTarget, {
+    stopObserving = watch([element, allowsMotion, () => background.value?.animated], observeTarget, {
       immediate: true,
       flush: 'post',
     });
@@ -171,6 +193,90 @@
     object-position: 72% center;
     opacity: 0;
     transition: opacity 0.35s ease;
+  }
+  .is-sail .profile-background-art__scene {
+    background-position: var(--sail-position, center);
+  }
+  .is-sail .profile-background-art__scene > img {
+    object-position: var(--sail-position, center);
+  }
+  .profile-background-art__boat {
+    position: absolute;
+    bottom: 10%;
+    left: 59%;
+    width: 9.5%;
+    height: 31.6%;
+    transform: translateX(-50%);
+    transform-origin: center bottom;
+    animation: background-boat-swell 8s ease-in-out infinite paused;
+  }
+  .profile-background-art__boat img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center bottom;
+  }
+  .profile-background-art__boat-hull {
+    filter: brightness(0.85) saturate(0.76);
+    transform: scaleX(-1);
+  }
+  .profile-background-art__boat-glint {
+    transform: scaleX(-1);
+    filter: brightness(1.13) saturate(0.9);
+    /* WebView 合成透明船图的动态遮罩时会出现黑块，直接沿用原图 alpha。 */
+    opacity: 0;
+    animation: background-boat-glint 11s ease-in-out infinite paused;
+  }
+  .profile-background-art__boat-reflection {
+    /* 水线固定在船底，倒影只向下展开。 */
+    transform: scale(-1, -0.24);
+    transform-origin: center bottom;
+    filter: blur(1px) saturate(0.6);
+    opacity: 0.15;
+    animation: background-boat-reflection 7s ease-in-out infinite paused;
+  }
+  .is-running .profile-background-art__boat,
+  .is-running .profile-background-art__boat img {
+    animation-play-state: running;
+  }
+  @keyframes background-boat-swell {
+    0%,
+    100% {
+      transform: translateX(-50%);
+    }
+    34% {
+      transform: translate(-50%, -4%) rotate(-1.1deg);
+    }
+    72% {
+      transform: translate(-50%, 2.5%) rotate(0.7deg);
+    }
+  }
+  @keyframes background-boat-glint {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    42% {
+      opacity: 0.32;
+    }
+    68% {
+      opacity: 0.12;
+    }
+  }
+  @keyframes background-boat-reflection {
+    0%,
+    100% {
+      opacity: 0.15;
+    }
+    32% {
+      opacity: 0.2;
+    }
+    72% {
+      opacity: 0.1;
+    }
   }
   .is-fountain .profile-background-art__scene {
     background-position: 60% center;
@@ -307,6 +413,10 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .profile-background-art__boat,
+    .profile-background-art__boat img {
+      animation: none;
+    }
     .profile-background-art__motion {
       display: none;
     }

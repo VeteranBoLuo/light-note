@@ -10,7 +10,7 @@
   >
     <template #actions>
       <BButton :loading="syncing" @click="forceSync">{{ t('adminSupport.forceSync') }}</BButton>
-      <BButton type="primary" :loading="loading" @click="refresh">{{ t('common.refresh') }}</BButton>
+      <BButton type="primary" :loading="refreshing || loading" @click="refresh">{{ t('common.refresh') }}</BButton>
     </template>
 
     <template #metrics>
@@ -57,7 +57,16 @@
         v-if="activeTab === 'orders'"
         v-model:value="orderState"
         class="support-admin__select"
+        :aria-label="t('adminSupport.columns.status')"
         :options="orderStateOptions"
+        @change="applySearch"
+      />
+      <BSelect
+        v-if="activeTab === 'orders'"
+        v-model:value="orderPurpose"
+        class="support-admin__select"
+        :aria-label="t('adminSupport.columns.purpose')"
+        :options="orderPurposeOptions"
         @change="applySearch"
       />
       <BButton v-if="!['overview', 'campaigns'].includes(activeTab)" :disabled="loading" @click="applySearch">{{
@@ -165,6 +174,7 @@
     getAdminSupportOverview,
     reconcileAdminSupportOrder,
     type AdminSupportOrder,
+    type AdminSupportOrderPurposeFilter,
     type AdminSupportOverview,
   } from '@/api/adminSupportApi';
   import { formatAiQuotaTokens } from '@/composables/useAiQuotaStatus';
@@ -197,9 +207,12 @@
   const pageSize = ref(20);
   const search = ref('');
   const orderState = ref('all');
+  const orderPurpose = ref<AdminSupportOrderPurposeFilter | 'all'>('all');
   const loading = ref(false);
+  const refreshing = ref(false);
   const syncing = ref(false);
   const actingKey = ref('');
+  let orderLoadSequence = 0;
 
   const exceptionCount = computed(
     () =>
@@ -222,6 +235,14 @@
     { value: 'conflict', label: t('adminSupport.states.conflict') },
     { value: 'unlinked', label: t('adminSupport.states.unlinked') },
     { value: 'reward_review', label: t('adminSupport.states.rewardReview') },
+  ]);
+  const orderPurposeOptions = computed(() => [
+    { value: 'all', label: t('adminSupport.allPurposes') },
+    { value: 'lifetime_membership', label: t('adminSupport.purposes.lifetimeMembership') },
+    { value: 'entitlement_purchase', label: t('adminSupport.purposes.entitlement_purchase') },
+    { value: 'donation', label: t('adminSupport.purposes.donation') },
+    { value: 'legacy_support', label: t('adminSupport.purposes.legacy_support') },
+    { value: 'unknown', label: t('adminSupport.purposes.unknown') },
   ]);
   const toolbarHint = computed(() =>
     activeTab.value === 'overview'
@@ -246,9 +267,11 @@
   }
 
   async function loadRows() {
+    const sequence = ++orderLoadSequence;
     if (['overview', 'campaigns'].includes(activeTab.value)) {
       rows.value = [];
       total.value = 0;
+      loading.value = false;
       return;
     }
     loading.value = true;
@@ -258,24 +281,29 @@
         pageSize: pageSize.value,
         search: search.value,
         state: activeTab.value === 'exceptions' ? 'exceptions' : orderState.value === 'all' ? '' : orderState.value,
+        purpose: activeTab.value === 'orders' && orderPurpose.value !== 'all' ? orderPurpose.value : undefined,
       });
+      if (sequence !== orderLoadSequence) return;
       rows.value = result.items.map((item) => ({ ...item, rowKey: item.providerOrderNo }));
       total.value = result.total;
     } catch {
+      if (sequence !== orderLoadSequence) return;
+      rows.value = [];
+      total.value = 0;
       message.error(t('adminSupport.loadFailed'));
     } finally {
-      loading.value = false;
+      if (sequence === orderLoadSequence) loading.value = false;
     }
   }
 
   async function refresh() {
-    loading.value = true;
+    refreshing.value = true;
     try {
       await Promise.all([loadOverview(), loadRows()]);
     } catch {
       message.error(t('adminSupport.loadFailed'));
     } finally {
-      loading.value = false;
+      refreshing.value = false;
     }
   }
 
@@ -371,6 +399,7 @@
   }
 
   function purposeLabel(record: AdminSupportOrder) {
+    if (record.skuId === 'lifetime-member') return t('adminSupport.purposes.lifetimeMembership');
     return t(`adminSupport.purposes.${record.orderPurpose || 'unknown'}`);
   }
 

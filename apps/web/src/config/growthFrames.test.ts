@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { FRAME_IDS, FRAME_VARIANTS, frameVariant, sortFramesByRarity } from './growthFrames';
 
 describe('头像框视觉变体', () => {
-  it('为 13 款商店头像框和 19 款成就头像框提供唯一样式', () => {
-    expect(FRAME_IDS).toHaveLength(32);
+  it('为商店、成就和会员头像框提供唯一样式', () => {
+    expect(FRAME_IDS).toHaveLength(33);
+    expect(frameVariant('frame_member_sail')).toBe('member-sail');
     expect(new Set(Object.values(FRAME_VARIANTS)).size).toBe(FRAME_IDS.length);
     FRAME_IDS.forEach((id) => expect(frameVariant(id)).toBe(FRAME_VARIANTS[id]));
   });

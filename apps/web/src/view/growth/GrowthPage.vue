@@ -190,14 +190,15 @@
                 :claiming="claimingRewards"
                 :checking="checking"
                 :stacked="bookmark.isMobile"
+                v-model:checkin-result="checkinResult"
                 @checkin="checkin"
-                :receipt="overviewReceipt"
-                @claim-all="onClaimAll('overview')"
+                :receipt="receipt"
+                @claim-all="onClaimAll"
                 @claim-stage="onClaim('overview')"
-                @dismiss-receipt="clearOverviewReceipt"
+                @dismiss-receipt="clearReceipt"
                 @quest="handleQuestAction"
                 @next-step="handleOverviewNextStep"
-                @open-calendar="calendarVisible = true"
+                @open-calendar="openCalendar"
                 @manor="handleQuestAction('manor')"
                 @retry="loadDashboard"
               />
@@ -267,13 +268,14 @@
                 <h2>{{ t('growth.taskCenterTitle') }}</h2>
                 <p>{{ t('growth.taskCenterSubtitle') }}</p>
               </div>
-              <BTooltip v-if="claimableCount > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
+              <GrowthClaimReceipt v-if="receipt" :receipt="receipt" :block="bookmark.isMobile" @dismiss="clearReceipt" />
+              <BTooltip v-else-if="claimableCount > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
                 <BButton
                   class="growth-claim-all"
                   type="primary"
                   :loading="claimingRewards"
                   :disabled="isAdminContext || claimingRewards"
-                  @click="onClaimAll()"
+                  @click="onClaimAll"
                 >
                   <SvgIcon :src="icon.growth.reward" size="15" />
                   {{ t('growth.claimAllCount', { n: claimableCount }) }}
@@ -389,6 +391,7 @@
             </section>
             <template v-else>
               <AchievementCollection
+                v-model:result="achievementResult"
                 :achievements="achievements"
                 :milestones="streakMilestones"
                 :current-streak="currentStreak"
@@ -443,6 +446,7 @@
                 :read-only="isAdminContext"
                 :show-points-summary="pointsCenterEnabled"
                 :show-heading="!mobileInventory"
+                @open-calendar="openCalendar"
               />
               <PointsShop
                 v-else-if="activeRewardSection === 'shop'"
@@ -511,6 +515,8 @@
 </template>
 
 <script setup lang="ts">
+  import type { CheckinReceipt } from '@/utils/actionReceipts';
+  import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -522,6 +528,7 @@
   import RankLadder from '@/components/growth/RankLadder.vue';
   import LevelUpOverlay from '@/components/growth/LevelUpOverlay.vue';
   import GrowthTodayPanel from '@/components/growth/overview/GrowthTodayPanel.vue';
+  import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import GrowthRankPanel from '@/components/growth/overview/GrowthRankPanel.vue';
   import GrowthAchievementPanel from '@/components/growth/overview/GrowthAchievementPanel.vue';
   import GrowthFootprintPanel from '@/components/growth/overview/GrowthFootprintPanel.vue';
@@ -784,21 +791,24 @@
   }, { immediate: true });
   onBeforeUnmount(() => weeklyRankRequest?.abort());
   const claimableCount = computed(() => Number(claimable.value?.count || 0));
-  const { achievementClaimableCount, claimAllTooltip, snapshotClaimableBreakdown, claimSuccessMessage, claimReceipt } =
+  const { achievementClaimableCount, claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } =
     useGrowthClaimFeedback(claimable);
-  // 概览「今天」卡在原位展示领取回执，不再弹出多行全局提示；任务页的一键领取仍沿用全局提示。
-  const {
-    receipt: overviewReceipt,
-    show: showOverviewReceipt,
-    clear: clearOverviewReceipt,
-  } = useTransientClaimReceipt();
+  const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
   const lowPressureMode = computed(() => Boolean(preferences.value?.lowPressureMode));
   const freeLotteryRemaining = computed(() => Number(lottery.value?.freeRemaining || 0));
   const calendarVisible = ref(false);
   const ranksVisible = ref(false);
   const preferencesVisible = ref(false);
+  const checkinResult = ref<CheckinReceipt | null>(null);
+  const achievementResult = ref<(Receipt & { key: string }) | null>(null);
+  watch([activeSection, () => user.id, isAdminContext], () => {
+    clearReceipt();
+    checkinResult.value = null;
+    achievementResult.value = null;
+  });
   const { checking, levelUp, checkin, announceUnreadLevelUp } = useGrowthCheckin({
     readOnly: isAdminContext,
+    onReceipt: (result) => { if (activeSection.value === 'overview') checkinResult.value = result; },
     onChanged: () => {
       void heatmapRef.value?.reload();
       if (useWideDesktopLayout.value) void loadLottery();
@@ -900,6 +910,11 @@
     void Promise.all(requests);
   }
 
+  function openCalendar() {
+    calendarVisible.value = true;
+    if (!dashboard.value && !dashboardLoading.value) void loadDashboard();
+  }
+
   async function onUseProtectCard(date: string) {
     if (isAdminContext.value || usingProtectCard.value) return;
     usingProtectCard.value = true;
@@ -993,6 +1008,7 @@
       query: {
         ...route.query,
         section,
+        ...(section === 'leaderboard' ? {} : { board: undefined, period: undefined }),
         // 清理旧版兑换高亮参数；当前入口使用滚动锚点。
         focus: undefined,
         ...(section === 'rewards'
@@ -1090,13 +1106,15 @@
 
   async function onClaim(origin?: 'overview') {
     if (isAdminContext.value || claimingRewards.value) return;
+    const owner = user.id;
     try {
       const res = await claimDailyBonus();
+      if (owner !== user.id || isAdminContext.value || (origin && activeSection.value !== origin)) return;
       if (res?.status === 200 && res.data?.ok) {
         const feedback = resolveDailyQuestClaimFeedback(res.data);
         if (feedback.level === 'success') {
           if (origin === 'overview') {
-            showOverviewReceipt(
+            showReceipt(
               claimReceipt(
                 { exp: res.data.expGained, points: res.data.pointsEarned, claimed: 1 },
                 { daily: 1, growthTasks: 0, achievements: 0, weekly: 0, community: 0, manor: 0 },
@@ -1115,16 +1133,18 @@
     }
   }
 
-  async function onClaimAll(origin?: 'overview') {
+  async function onClaimAll() {
     if (isAdminContext.value || claimingRewards.value) return;
+    const owner = user.id;
+    const origin = activeSection.value;
     const pendingBreakdown = snapshotClaimableBreakdown();
     try {
       const res = await claimAllRewards();
+      if (owner !== user.id || isAdminContext.value) return;
       if (res?.status === 200 && res.data?.ok) {
         const claimed = Number(res.data.claimed || 0);
         if (claimed > 0) {
-          if (origin === 'overview') showOverviewReceipt(claimReceipt(res.data, pendingBreakdown));
-          else message.success(claimSuccessMessage(res.data, pendingBreakdown));
+          if (origin === activeSection.value) showReceipt(claimReceipt(res.data, pendingBreakdown));
           recordOperation({ module: '成长', operation: '一键领取成长奖励成功' });
         } else {
           message.info(t('growth.claimAllEmpty'));
@@ -1134,7 +1154,7 @@
       }
     } catch (error) {
       console.error('一键领取成长奖励失败:', error);
-      message.error(t('growth.claimAllFailed'));
+      if (owner === user.id && !isAdminContext.value) message.error(t('growth.claimAllFailed'));
     }
   }
 
@@ -1184,7 +1204,8 @@
     try {
       const res = await savePreferences(value);
       if (res?.status === 200 && res.data?.ok) {
-        message.success(t('growth.preferencesSaved'));
+        const timezonePending = Number(res.data.rewardTimezoneSwitchAtMs) > Date.now();
+        message.success(t(timezonePending ? 'growth.preferencesRewardTimezonePending' : 'growth.preferencesSaved'));
         recordOperation({ module: '成长', operation: '保存成长偏好成功' });
         void heatmapRef.value?.reload();
       } else {
@@ -1326,30 +1347,24 @@
     if (isAdminContext.value || claimingAch.value || claimingRewards.value) return;
     claimingAch.value = key;
     try {
+      const owner = user.id;
       const res = await claimAchievement(key);
+      if (owner !== user.id || isAdminContext.value || activeSection.value !== 'achievements') return;
       if (res?.status === 200 && res.data?.ok) {
-        if (res.data.frameId) {
-          const frameName = t(`growth.shopItems.${res.data.frameId}.name`);
-          message.success(
-            t(Number(res.data.reward) > 0 ? 'growth.achClaimFrameOk' : 'growth.achClaimFrameOnlyOk', {
-              n: res.data.reward,
-              name: frameName,
-            }),
-          );
-          recordOperation({
-            module: '成长',
-            operation: `领取成就奖励成功-${key}`,
-          });
-        } else {
-          message.success(
-            t(Number(res.data.reward) > 0 ? 'growth.achClaimOk' : 'growth.rewardClaimed', { n: res.data.reward }),
-          );
-          recordOperation({ module: '成长', operation: `领取成就奖励成功-${key}` });
-        }
-      } else if (res?.data?.reason === 'claimed') {
-        message.info(t('growth.achClaimedAlready'));
-      } else if (res?.data?.reason === 'locked') {
-        message.info(t('growth.achClaimLocked'));
+        const { frameId, reward } = res.data;
+        achievementResult.value = {
+          key,
+          text: frameId
+            ? t(Number(reward) > 0 ? 'growth.achClaimFrameOk' : 'growth.achClaimFrameOnlyOk', {
+                n: reward, name: t(`growth.shopItems.${frameId}.name`),
+              })
+            : t(Number(reward) > 0 ? 'growth.achClaimOk' : 'growth.rewardClaimed', { n: reward }),
+        };
+        recordOperation({ module: '成长', operation: `领取成就奖励成功-${key}` });
+      } else if (res?.data?.reason === 'claimed' || res?.data?.reason === 'locked') {
+        achievementResult.value = {
+          key, tone: 'info', text: t(res.data.reason === 'claimed' ? 'growth.achClaimedAlready' : 'growth.achClaimLocked'),
+        };
       }
     } catch (err) {
       console.error('领取成就奖励失败:', err);
@@ -1365,6 +1380,8 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .growth-mobile-header {
     display: grid;
     grid-template-columns: var(--ui-layout-88, 88px) minmax(0, 1fr) var(--ui-layout-88, 88px);
@@ -1746,13 +1763,10 @@
   .growth-report-actions .growth-report-btn {
     margin-top: 0;
   }
-  .growth-annual-btn {
-    position: relative;
-  }
   .growth-annual-btn.has-dot::after {
-    position: absolute;
-    top: var(--ui-space-4, 4px);
-    right: var(--ui-space-6, 6px);
+    flex: none;
+    align-self: center;
+    margin-inline-start: auto;
     width: var(--ui-layout-8, 8px);
     height: var(--ui-layout-8, 8px);
     border-radius: 50%;
@@ -1805,6 +1819,9 @@
   }
   .growth-page.growth-page--inventory {
     background: var(--workspace-canvas);
+    &:not(.growth-page--mobile) {
+      .workspace-panel-backdrop();
+    }
   }
   .growth-page--inventory .growth-hero {
     display: grid;
@@ -2003,6 +2020,7 @@
   }
   .growth-section-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-16, 16px);
@@ -2126,7 +2144,7 @@
     .growth-section-heading :deep(.b-tooltip-wrap) {
       width: 100%;
     }
-    .growth-section-heading .b_btn {
+    .growth-section-heading .growth-claim-all {
       width: 100%;
     }
     .growth-task-center {

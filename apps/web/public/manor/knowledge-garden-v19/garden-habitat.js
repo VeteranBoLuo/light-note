@@ -191,6 +191,6 @@ const GardenHabitat = (() => {
   }
   // 轴向统一单位：高度随像素宽度计算，窄屏不把鱼拉长。
   const bodyPoint=(x,y,px,py,k,w,h,vw=2550)=>[(x+px*k)/vw,(y-100)/850+py*k*w/(vw*h)];
-  return { rasterScale,remapPoint,animalUnit,smooth,lawn,air,birdStops,birdRoute,birdFlight,frogShore,inLawn,onLawn,pickupClear,rabbitHop,water,planes,inside,project,swimField,fieldPoint,fitBody,bodyPoint };
+  return { rasterScale,remapPoint,animalUnit,smooth,lawn,air,birdStops,birdRoute,birdFlight,frogShore,inLawn,onLawn,pickupClear,rabbitHop,water,planes,inside,project,bodyInterval,swimField,fieldPoint,fitBody,bodyPoint };
 })();
 if(typeof module!=="undefined") module.exports=GardenHabitat;

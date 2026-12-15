@@ -9,7 +9,7 @@
  *
  * EXP 只用于升级、不是货币。所有发放都走本文件,不在业务处各写一套。
  */
-import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
+import { MAKEUP_WINDOW_DAYS, MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { createHash } from 'node:crypto';
 import pool from '../db/index.js';
 import { PUBLIC_RESOURCE_ACHIEVEMENTS } from './publicResources/achievements.js';
@@ -32,6 +32,7 @@ import {
   applyAchievementEarningPolicy,
   achievementPolicyVersionForRuntime,
   checkinPointsForStreak,
+  POINTS_EARNING_C9_POLICY_VERSION,
   dailyClaimRef,
   dailyClaimRefCandidates,
   earningWritesEnabled,
@@ -84,6 +85,11 @@ export const AI_LEVEL_GIFT_VERSIONS = Object.freeze([
     effectiveFrom: null,
     tokens: Object.freeze([12, 8, 9, 10, 12, 14, 16, 18, 22, 26, 32, 40, 50, 65, 85].map((value) => value * 10_000)),
   }),
+  ...(process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT ? [Object.freeze({
+    version: 'ai-level-gifts-v2',
+    effectiveFrom: process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT,
+    tokens: Object.freeze([5, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20].map(value => value * 10_000)),
+  })] : []),
 ]);
 
 export function levelGiftSchedule(registeredAt, versions = AI_LEVEL_GIFT_VERSIONS) {
@@ -129,6 +135,15 @@ export const STREAK_MILESTONES = [
   { days: 100, points: 600, storageMb: 1024, cards: 3 },
   { days: 365, points: 2000, storageMb: 2048, cards: 5 },
 ];
+
+const C9_STREAK_MILESTONES = [
+  { days: 7, points: 50, cards: 1 },
+  { days: 30, points: 150, storageMb: 128, cards: 2 },
+  { days: 100, points: 400, storageMb: 512, cards: 3 },
+  { days: 365, points: 1200, storageMb: 1024, cards: 5 },
+];
+export const streakMilestonesFor = version =>
+  version === POINTS_EARNING_C9_POLICY_VERSION ? C9_STREAK_MILESTONES : STREAK_MILESTONES;
 
 const CHECKIN_BASE = 5; // 每日签到基础 +5
 const HEATMAP_ACTIVITY_TYPES = ['bookmark', 'note', 'file', 'todo', 'organize', 'checkin'];
@@ -509,6 +524,8 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
   let equippedTitle = null;
   let equippedFrame = null;
   let equippedBackground = null;
+  let equippedChatBubble = null;
+  let memberActive = false;
   let storageBonus = 0;
   let registeredAt = null;
   if (!isGuest) {
@@ -517,10 +534,16 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
       registeredAt = account?.create_time;
     }
     const [rows] = await db.query(
-      'SELECT exp, streak, last_checkin_date, last_notified_level, streak_protect_cards, points, equipped_title, equipped_frame, equipped_background, storage_bonus_mb FROM user_growth WHERE user_id = ?',
+      `SELECT exp, streak, last_checkin_date, last_notified_level, streak_protect_cards, points,
+              equipped_title, equipped_frame, equipped_background, storage_bonus_mb,
+              vip.user_id IS NOT NULL AS member_active, vip.equipped_chat_bubble
+         FROM user_growth
+         LEFT JOIN lifetime_memberships vip ON vip.user_id = BINARY user_growth.user_id
+        WHERE user_growth.user_id = ?`,
       [userId],
     );
     if (rows[0]) {
+      memberActive = Boolean(Number(rows[0].member_active));
       exp = Number(rows[0].exp || 0);
       streak = Number(rows[0].streak || 0);
       lastCheckin = rows[0].last_checkin_date || null;
@@ -530,6 +553,7 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
       equippedTitle = rows[0].equipped_title || null;
       equippedFrame = rows[0].equipped_frame || null;
       equippedBackground = rows[0].equipped_background || null;
+      equippedChatBubble = rows[0].equipped_chat_bubble === MEMBER_CHAT_BUBBLE_ID ? MEMBER_CHAT_BUBBLE_ID : null;
       storageBonus = Number(rows[0].storage_bonus_mb || 0);
     }
     // 补签判定:有卡时查今天之前的补签窗口；今天是否签到不影响补历史漏签。
@@ -578,13 +602,15 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
     aiLevelGift: levelGiftEntitlement(level, registeredAt),
     aiLevelGiftStatus,
     aiNextLevelGift: isMax ? null : levelGiftEntitlement(level + 1, registeredAt),
-    trashDays: rank.trashDays,
+    memberActive,
+    trashDays: Math.max(rank.trashDays, memberActive ? 180 : 0),
     streak,
     protectCards, // 补签卡当前库存
     points, // 积分余额(消费货币)
     equippedTitle, // 已佩戴称号 id
     equippedTitleName: titleName(equippedTitle), // 称号显示名
     equippedBackground,
+    equippedChatBubble,
     equippedFrame, // 已佩戴头像框装扮 id
     canUseProtectCard, // 补签窗口内存在漏签且有卡
     makeupDays, // 可补的 YYYYMMDD，按由近到远排序；前端仅展示这些日期
@@ -1465,7 +1491,7 @@ export async function getGrowthDashboard(userId, { userRole = null, db = pool, c
 
   // 连签里程碑阶梯(静态奖励表 + 按当前连签标注是否达成),供成长页展示「坚持到 X 天可得 Y」
   const curStreak = Number(growth.streak || 0);
-  const streakMilestones = STREAK_MILESTONES.map((m) => ({
+  const streakMilestones = streakMilestonesFor(dailyPolicyVersion).map((m) => ({
     days: m.days,
     points: m.points,
     storageMb: m.storageMb || 0,
@@ -1642,7 +1668,8 @@ export async function checkin(userId, { userRole = null, calendar = null } = {})
     if (!g.last_checkin_date) streak = 1;
     else {
       const gap = daysBetween(today, g.last_checkin_date);
-      streak = gap === 1 ? Number(g.streak) + 1 : 1; // 连签+1 / 断签(gap>1)重置为1(今天重新开始);昨天漏签可用补签卡接回真实连续
+      const consecutive = gap === 1 || g.last_checkin_date === accountCalendar.previousDayKey;
+      streak = consecutive ? Number(g.streak) + 1 : 1;
     }
     const amount = CHECKIN_BASE + checkinBonus(streak); // 5 + min(streak,5),单日 ≤10
 
@@ -1665,7 +1692,7 @@ export async function checkin(userId, { userRole = null, calendar = null } = {})
 
     // 连签里程碑大奖:命中当天(streak 恰好==里程碑天数)发积分/存储/卡,按 ref=days 一次性幂等
     let milestone = null;
-    const ms = STREAK_MILESTONES.find((m) => m.days === streak);
+    const ms = streakMilestonesFor(earningPolicyVersion).find((m) => m.days === streak);
     if (ms) {
       const firstHit = await earnPoints(userId, ms.points, 'streak_milestone', String(ms.days), conn, {
         policyVersion: earningPolicyVersion,

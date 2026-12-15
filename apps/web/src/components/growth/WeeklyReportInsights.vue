@@ -111,6 +111,7 @@
           </BButton>
         </div>
       </div>
+      <InlineReceipt v-model="rewardResult" />
       <BLoading v-if="!weekly && weeklyLoading" inline loading class="wr-challenge-state" />
       <div v-else-if="!weekly" class="wr-challenge-state">
         <span>{{ t('growth.wrChallengeLoadFailed') }}</span>
@@ -149,13 +150,14 @@
 </template>
 
 <script setup lang="ts">
+  import { useUserStore } from '@/store';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { RouteLocationRaw } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BProgress from '@/components/base/BasicComponents/BProgress.vue';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { recordOperation } from '@/api/commonApi';
@@ -171,6 +173,9 @@
     type WeeklyReportTypeKey,
   } from '@/utils/weeklyReport';
 
+  const user = useUserStore();
+  const rewardResult = ref<Receipt | null>(null);
+  watch([() => user.id, () => user.adminContext], () => { rewardResult.value = null; });
   const props = defineProps<{ report: NormalizedWeeklyReport; readOnly?: boolean }>();
   const emit = defineEmits<{ navigate: [target: RouteLocationRaw] }>();
   const { t, te, locale } = useI18n();
@@ -329,14 +334,16 @@
     if (props.readOnly || claimingKey.value || claimingRewards.value) return;
     claimingKey.value = challenge.key;
     try {
+      const owner = user.id;
       const res = await claimWeekly(challenge.key);
+      if (owner !== user.id || props.readOnly) return;
       if (res?.status === 200 && res.data?.ok) {
-        message.success(
-          t(Number(res.data.reward) > 0 ? 'growth.weeklyClaimOk' : 'growth.rewardClaimed', { n: res.data.reward }),
-        );
+        rewardResult.value = {
+          text: challengeName(challenge.key) + ' · ' + t(Number(res.data.reward) > 0 ? 'growth.weeklyClaimOk' : 'growth.rewardClaimed', { n: res.data.reward }),
+        };
         recordOperation({ module: '成长', operation: `领取每周挑战 ${challenge.key}（+${res.data.reward} 积分）` });
       } else if (res?.data?.msg) {
-        message.info(res.data.msg);
+        rewardResult.value = { text: res.data.msg, tone: 'info' };
       }
     } catch (error) {
       console.error('领取每周挑战失败:', error);

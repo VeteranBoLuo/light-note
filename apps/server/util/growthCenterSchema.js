@@ -26,6 +26,8 @@ const USER_GROWTH_PREFERENCES_TABLE_SQL = `
     low_pressure_mode TINYINT(1) NOT NULL DEFAULT 0,
     timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Shanghai',
     utc_offset_minutes SMALLINT NOT NULL DEFAULT 480,
+    reward_previous_timezone VARCHAR(64) DEFAULT NULL,
+    reward_timezone_switch_at_ms BIGINT UNSIGNED DEFAULT NULL,
     points_goal_item_id VARCHAR(64) DEFAULT NULL,
     points_goal_enabled TINYINT(1) NOT NULL DEFAULT 0,
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -146,13 +148,29 @@ const POINTS_CAMPAIGN_RECIPIENTS_TABLE_SQL = `
 
 let ensurePromise = null;
 
-async function columnMissing(table, column) {
-  const [[row]] = await pool.query(
+async function columnMissing(table, column, db = pool) {
+  const [[row]] = await db.query(
     `SELECT COUNT(*) AS count FROM information_schema.columns
       WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
     [table, column],
   );
   return !Number(row?.count || 0);
+}
+
+export async function ensureGrowthTimezoneSchema(db = pool) {
+  const addedColumns = [
+    ['reward_previous_timezone', 'VARCHAR(64) DEFAULT NULL'],
+    ['reward_timezone_switch_at_ms', 'BIGINT UNSIGNED DEFAULT NULL'],
+  ];
+  for (const [column, definition] of addedColumns) {
+    if (await columnMissing('user_growth_preferences', column, db)) {
+      try {
+        await db.query(`ALTER TABLE user_growth_preferences ADD COLUMN ${column} ${definition}`);
+      } catch (error) {
+        if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+      }
+    }
+  }
 }
 
 async function indexMissing(table, indexName) {
@@ -189,6 +207,7 @@ async function ensureC5ColumnsAndIndexes() {
       await pool.query(`ALTER TABLE user_growth_preferences ADD COLUMN ${column} ${definition}`);
     }
   }
+  await ensureGrowthTimezoneSchema();
   const campaignColumns = [
     ['create_request_id', 'VARCHAR(64) DEFAULT NULL AFTER created_by'],
     ['create_payload_hash', 'CHAR(64) DEFAULT NULL AFTER create_request_id'],

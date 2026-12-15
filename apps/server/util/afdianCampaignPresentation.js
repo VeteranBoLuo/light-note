@@ -148,17 +148,21 @@ export async function getCampaignPresentation({
 export async function getCheckoutStatus({ intentId, userId, db = pool, now = new Date() }) {
   if (!ID.test(String(intentId))) throw afdianError('SUPPORT_INTENT_NOT_FOUND', '订单不存在', 404);
   const [rows] = await db.query(
-    `SELECT i.id, i.intent_status, i.option_key, i.sku_id, i.expires_at, i.quoted_amount, i.quoted_ai_tokens, i.quoted_storage_mb,
-      i.consumed_order_id, i.first_used_at, g.grant_status, g.granted_ai_tokens, g.granted_storage_mb
+    `SELECT i.id, i.intent_status, i.intent_type, i.option_key, i.sku_id, i.expires_at, i.quoted_amount, i.quoted_ai_tokens, i.quoted_storage_mb,
+      i.consumed_order_id, i.first_used_at,
+      (o.provider_status = 2 AND o.total_amount = i.quoted_amount AND o.verification_state = 'api_verified') AS donation_received,
+      g.grant_status, g.granted_ai_tokens, g.granted_storage_mb
       FROM support_checkout_intents i LEFT JOIN support_entitlement_grants g ON g.checkout_intent_id = i.id
         AND (i.consumed_order_id IS NULL OR g.support_order_id = i.consumed_order_id)
+      LEFT JOIN support_orders o ON i.intent_type = 'donation' AND o.id = i.consumed_order_id AND o.order_purpose = 'donation'
       WHERE i.id = ? AND i.user_id = ? ORDER BY g.create_time DESC LIMIT 1`,
     [intentId, userId],
   );
   const row = rows[0];
   if (!row) throw afdianError('SUPPORT_INTENT_NOT_FOUND', '订单不存在', 404);
   let status = 'pending';
-  if (row.grant_status === 'credited') status = 'credited';
+  if (row.intent_type === 'donation' && row.consumed_order_id) status = Number(row.donation_received) === 1 ? 'credited' : 'review';
+  else if (row.grant_status === 'credited') status = 'credited';
   else if (row.grant_status === 'pending') status = 'processing';
   else if (row.grant_status) status = 'review';
   else if (row.consumed_order_id || row.first_used_at) status = 'processing';
@@ -167,14 +171,15 @@ export async function getCheckoutStatus({ intentId, userId, db = pool, now = new
     status = 'expired';
   return {
     intentId: row.id,
+    intentType: row.intent_type,
     paymentProvider: row.option_key === 'alipay' ? 'alipay' : 'afdian',
     skuId: row.sku_id ?? null,
     status,
     expiresAt: row.expires_at,
     amount: Number(row.quoted_amount),
     benefit: {
-      aiTokens: Number(status === 'credited' ? row.granted_ai_tokens : row.quoted_ai_tokens),
-      storageMb: Number(status === 'credited' ? row.granted_storage_mb : row.quoted_storage_mb),
+      aiTokens: Number((status === 'credited' ? row.granted_ai_tokens : row.quoted_ai_tokens) || 0),
+      storageMb: Number((status === 'credited' ? row.granted_storage_mb : row.quoted_storage_mb) || 0),
     },
   };
 }

@@ -82,4 +82,17 @@ describe('target help facts', () => {
     expect(article(resolved())).toContain('420 积分，永久增加 60 万');
     expect(article(resolved())).not.toContain('第 2 次');
   });
+
+  it('publishes C14 rare reward odds from the target catalog', () => {
+    const c14 = selectHelpPolicyFacts(facts, { ...target, economyVersion: 'points-economy-c14' }, {
+      catalogs: ECONOMY_CATALOGS, schedules: AI_LEVEL_GIFT_VERSIONS,
+    });
+    const entries = buildHelpKnowledgeRefreshEntries(c14);
+    for (const key of ['points-shop', 'entitlements']) {
+      const content = entries.find((item) => item.key === key).content;
+      expect(content).toContain('补签卡 ×1（0.40%）');
+      expect(content).toContain('永久云空间 +128 MB（0.15%）');
+      expect(content).toContain('抽中自动到账');
+    }
+  });
 });

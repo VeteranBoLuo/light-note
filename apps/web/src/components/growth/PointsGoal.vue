@@ -30,6 +30,8 @@
         <div class="points-goal-editor__field">
           <span class="points-goal-editor__label">{{ t('growth.pointsCenterGoalChoose') }}</span>
           <BSelect
+            variant="default"
+            search-in-dropdown
             v-model:value="goalItemId"
             :options="goalOptions"
             :disabled="actionDisabled"

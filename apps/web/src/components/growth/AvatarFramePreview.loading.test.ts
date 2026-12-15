@@ -45,6 +45,7 @@ describe('头像框素材按可见范围加载', () => {
     );
     const host = mount(true);
     const originalSize = host.firstElementChild?.getAttribute('style');
+    expect(host.querySelector('.avatar-frame--motion-paused')).not.toBeNull();
     expect(host.querySelector('.avatar-frame__portrait')).not.toBeNull();
     expect(host.querySelector('.avatar-frame__canvas')).toBeNull();
     const assets = observers.find((item) => item.margin === '200px 0px')!;
@@ -64,6 +65,8 @@ describe('头像框素材按可见范围加载', () => {
   });
   it.each([false, true])('不支持观察器时仍正常显示（离屏模式 %s）', (pauseWhenOffscreen) => {
     vi.stubGlobal('IntersectionObserver', undefined);
-    expect(mount(pauseWhenOffscreen).querySelector('.avatar-frame__wing-layer')).not.toBeNull();
+    const host = mount(pauseWhenOffscreen);
+    expect(host.querySelector('.avatar-frame__wing-layer')).not.toBeNull();
+    expect(host.querySelector('.avatar-frame--motion-paused')).toBeNull();
   });
 });

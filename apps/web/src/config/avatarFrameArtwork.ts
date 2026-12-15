@@ -1,3 +1,5 @@
+import memberSailSeat from '@/assets/avatar-frames/frame_member_sail_seat_v5.webp';
+import memberSailMoon from '@/assets/avatar-frames/frame_member_sail_moon_v5.webp';
 import frameLanternBearer from '@/assets/avatar-frames/frame_lantern_bearer_v1.webp';
 import frameSharedReading from '@/assets/avatar-frames/frame_shared_reading_v1.webp';
 import frameKnowledgeLighthouse from '@/assets/avatar-frames/frame_knowledge_lighthouse_v3.webp';
@@ -88,6 +90,10 @@ export interface AvatarFrameArtwork {
 // 当前阶梯：成就基础 86、成就进阶/积分基础 90、成就炫彩 96、积分进阶 98~102、积分炫彩 104~108、传说 110~124。
 // static 严格不启用自动动效；advanced 以上按规范逐级增加动效通道。
 export const AVATAR_FRAME_ARTWORK = {
+  'member-sail': {
+    src: memberSailSeat, motionSrc: memberSailMoon, foregroundShell: true, artSize: 114, innerArtSize: 114, outerSize: 118,
+    accent: '#ad8f69', glow: 'rgba(146, 101, 142, 0.22)', motion: 'legendary',
+  },
   mint: {
     src: frameMint,
     artSize: 116,

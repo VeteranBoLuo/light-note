@@ -1,14 +1,15 @@
 import { createPinia } from 'pinia';
-import { createApp, ref } from 'vue';
+import { createApp, h, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { expect, it, vi } from 'vitest';
 import { feedGet, type PublicUserCard } from '@/api/communityFeedApi';
 import { getPointsLeaderboard, type LeaderboardData, type LeaderboardEntry } from '@/api/pointsLeaderboardApi';
 import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
 import { useUserStore } from '@/store';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import en from '@/i18n/locales/en-US';
 import zh from '@/i18n/locales/zh-CN';
+import LeaderboardProfileHonors from './LeaderboardProfileHonors.vue';
 import PointsLeaderboard from './PointsLeaderboard.vue';
 
 vi.mock('@/api/pointsLeaderboardApi', () => ({ getPointsLeaderboard: vi.fn() }));
@@ -193,7 +194,44 @@ it.each([
   }
 });
 
-it.each([false, true])('上月获奖展示到账奖位与原榜名次，个人名次仍可查看（mobile=%s）', async (mobile) => {
+it.each(['week', 'month'] as const)('点击公开主页荣誉直达对应上期榜单，切换到总榜清除期次（%s）', async (board) => {
+  const range = { start: '2026-11-01', end: '2026-12-01' };
+  const honors = [{ board, range, rank: 1 }];
+  vi.mocked(getPointsLeaderboard).mockClear().mockImplementation(async (key, period) => ({
+    board: key, phase: period === 'previous' ? 'settled' : 'live', range, previousAvailable: true,
+    rows: [], mine: null, ownDays: 0, total: 0, weekly: null,
+    rules: { limit: 20, minimumScore: 0, minimumDays: 0, prizes: [] },
+  }));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { render: () => h(LeaderboardProfileHonors, { honors, compact: true, linked: true }) } },
+      { path: '/growth', component: PointsLeaderboard, props: { mobile: false } },
+    ],
+  });
+  await router.push('/');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const app = createApp(RouterView);
+  app.use(router).use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  try {
+    app.mount(host);
+    host.querySelector('a')!.click();
+    await vi.waitFor(() => expect(host.textContent).toContain('暂无上榜记录'));
+    expect(router.currentRoute.value.query).toEqual({ section: 'leaderboard', board, period: 'previous' });
+    expect(getPointsLeaderboard).toHaveBeenCalledTimes(1);
+    expect(getPointsLeaderboard).toHaveBeenCalledWith(board, 'previous', expect.anything());
+    const tabs = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'));
+    tabs.find(tab => tab.textContent?.trim() === '总榜')!.click();
+    await vi.waitFor(() => expect(getPointsLeaderboard).toHaveBeenLastCalledWith('total', 'current', expect.anything()));
+    expect(router.currentRoute.value.query).toEqual({ section: 'leaderboard', board: 'total' });
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});
+
+it.each([false, true])('上月排名按原名次区分榜分、达标顺位与实际到账，个人名次仍可查看（mobile=%s）', async (mobile) => {
   const winner: LeaderboardEntry = {
     rank: 21, nickname: '榜外获奖者', communityId: 'ln_7K2M8A', avatar: null,
     score: 169, activeDays: 6, qualified: true, isMe: false, champion: false,
@@ -207,7 +245,12 @@ it.each([false, true])('上月获奖展示到账奖位与原榜名次，个人�
   };
   const previous: LeaderboardData = {
     ...current, phase: 'settled', range: { start: '2026-12-01', end: '2027-01-01' },
-    rows: [winner],
+    rows: [
+      { ...winner, rank: 1, score: 800, nickname: '未达标玩家', qualified: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none' },
+      { rank: 2, unavailable: true },
+      { ...winner, rank: 3, score: 360, nickname: '等待发放', rewardSlot: null, rewardPoints: 0, rewardState: 'pending' },
+      winner,
+    ],
     mine: { ...winner, rank: 22, nickname: '我', rewardSlot: null, rewardPoints: 0, rewardState: 'none', isMe: true },
     ownDays: 6, total: 22, monthly: { mode: 'reward', qualifiedCount: 11, slots: 10, paidSlots: 1, pendingSlots: 1 },
   };
@@ -220,13 +263,18 @@ it.each([false, true])('上月获奖展示到账奖位与原榜名次，个人�
   app.use(router).use(createPinia()).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   try {
     app.mount(host);
-    await vi.waitFor(() => expect(host.textContent).toContain('上月获奖'));
-    const tab = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find((element) => element.textContent?.trim() === '上月获奖');
+    await vi.waitFor(() => expect(host.textContent).toContain('上月排名'));
+    const tab = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find((element) => element.textContent?.trim() === '上月排名');
     expect(tab).toBeDefined();
     tab?.click();
-    await vi.waitFor(() => expect(host.textContent).toContain('月榜第 21 名'));
+    await vi.waitFor(() => expect(host.textContent).toContain('达标第 10 位'));
     const list = host.querySelector('.leaderboard-list');
-    expect(list?.querySelector('.place')?.textContent?.trim()).toBe('10');
+    expect(Array.from(list!.querySelectorAll('.place'), item => item.textContent?.trim())).toEqual(['1', '2', '3', '21']);
+    expect(list?.textContent).toContain('名次保留');
+    expect(list?.textContent).toContain('800');
+    expect(list?.textContent).toContain('169');
+    expect(list?.textContent).toContain('奖励待发');
+    expect(list?.textContent).not.toContain('+0');
     expect(list?.textContent).toContain('到账奖励');
     expect(list?.textContent).toContain('+60');
     expect(list?.textContent).toContain('奖励发放中 · 1 人到账');

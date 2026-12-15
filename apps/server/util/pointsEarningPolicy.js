@@ -3,6 +3,8 @@ export const POINTS_EARNING_C5_POLICY_VERSION = 'points-earning-c5';
 export const POINTS_EARNING_C6_POLICY_VERSION = 'points-earning-c6';
 export const POINTS_EARNING_C7_POLICY_VERSION = 'points-earning-c7';
 export const POINTS_EARNING_C8_POLICY_VERSION = 'points-earning-c8';
+export const POINTS_EARNING_C9_POLICY_VERSION = 'points-earning-c9';
+const usesC8Rewards = version => [POINTS_EARNING_C8_POLICY_VERSION, POINTS_EARNING_C9_POLICY_VERSION].includes(version);
 export const POINTS_EARNING_C8_SNAPSHOT_MARKER = 'points-earning-c8-achievement-snapshots-v1';
 // 兼容既有治理、活动和周策略调用；C6 只升级每日任务条件，其他 C5 数值保持不变。
 export const POINTS_EARNING_POLICY_VERSION = POINTS_EARNING_C5_POLICY_VERSION;
@@ -14,12 +16,14 @@ export const SUPPORTED_POINTS_EARNING_POLICY_VERSIONS = Object.freeze([
   POINTS_EARNING_C6_POLICY_VERSION,
   POINTS_EARNING_C7_POLICY_VERSION,
   POINTS_EARNING_C8_POLICY_VERSION,
+  POINTS_EARNING_C9_POLICY_VERSION,
 ]);
 export const C5_EARNING_RULE_POLICY_VERSIONS = Object.freeze([
   POINTS_EARNING_C5_POLICY_VERSION,
   POINTS_EARNING_C6_POLICY_VERSION,
   POINTS_EARNING_C7_POLICY_VERSION,
   POINTS_EARNING_C8_POLICY_VERSION,
+  POINTS_EARNING_C9_POLICY_VERSION,
 ]);
 export const POINTS_EARNING_C5_MIGRATION_MARKERS = Object.freeze([
   'points-earning-c5-achievement-snapshots-v1',
@@ -119,11 +123,11 @@ export function usesC5EarningRules(version) {
 }
 
 export function usesC6DailyQuestCatalog(version) {
-  return [POINTS_EARNING_C6_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION].includes(version);
+  return [POINTS_EARNING_C6_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION, POINTS_EARNING_C9_POLICY_VERSION].includes(version);
 }
 
 export function usesCommunityWeeklyChallenges(version) {
-  return [POINTS_EARNING_C7_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION].includes(version);
+  return [POINTS_EARNING_C7_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION, POINTS_EARNING_C9_POLICY_VERSION].includes(version);
 }
 
 // 成就不是周期任务：维护窗口固化旧承诺后，配置 C8 即切新目录。
@@ -133,6 +137,7 @@ export function achievementPolicyVersionForRuntime(fallbackVersion, runtime = ge
 }
 
 function earningPolicyShortVersion(version) {
+  if (version === POINTS_EARNING_C9_POLICY_VERSION) return 'c9';
   if (version === POINTS_EARNING_C8_POLICY_VERSION) return 'c8';
   if (version === POINTS_EARNING_C7_POLICY_VERSION) return 'c7';
   if (version === POINTS_EARNING_C6_POLICY_VERSION) return 'c6';
@@ -146,6 +151,7 @@ export function getPointsEarningRuntime(env = process.env) {
     c6Enabled: strictBoolean(env.POINTS_EARNING_C6_ENABLED, false),
     c7Enabled: strictBoolean(env.POINTS_EARNING_C7_ENABLED, false),
     c7EffectiveWeek: normalizeWeek(env.POINTS_EARNING_C7_EFFECTIVE_WEEK),
+    c9EffectiveDay: normalizeDay(env.POINTS_EARNING_C9_EFFECTIVE_DAY),
     c8Enabled: strictBoolean(env.POINTS_EARNING_C8_ENABLED, false),
     c8EffectiveDay: normalizeDay(env.POINTS_EARNING_C8_EFFECTIVE_DAY),
     c8EffectiveWeek: normalizeWeek(env.POINTS_EARNING_C8_EFFECTIVE_WEEK),
@@ -168,6 +174,9 @@ export async function assertPointsEarningActivationReady({
   campaignRuntime = null,
 } = {}) {
   const c8Configured = Boolean(runtime.c8Enabled || runtime.c8EffectiveDay || runtime.c8EffectiveWeek);
+  if (runtime.c9EffectiveDay && (!runtime.c8EffectiveDay || runtime.c9EffectiveDay < runtime.c8EffectiveDay)) {
+    throw new Error('POINTS_EARNING_C9_BOUNDARY_REQUIRED');
+  }
   const requiresMigration =
     runtime.enabled ||
     runtime.c6Enabled ||
@@ -264,6 +273,7 @@ export function earningPolicyVersionForDay(dayKey, runtime = getPointsEarningRun
   const day = normalizeDay(dayKey);
   // enabled 是发放总闸，不参与已经到达生效日后的版本回退。否则事故暂停时会在
   // 同一个账号自然日重新暴露旧规则，产生双领窗口。
+  if (runtime.c9EffectiveDay && day && day >= runtime.c9EffectiveDay) return POINTS_EARNING_C9_POLICY_VERSION;
   if (runtime.c8EffectiveDay && day && day >= runtime.c8EffectiveDay) return POINTS_EARNING_C8_POLICY_VERSION;
   if (runtime.c6EffectiveDay && day && day >= runtime.c6EffectiveDay) return POINTS_EARNING_C6_POLICY_VERSION;
   if (runtime.effectiveDay && day && day >= runtime.effectiveDay) return POINTS_EARNING_C5_POLICY_VERSION;
@@ -285,7 +295,7 @@ export function earningWritesEnabled(version, runtime = getPointsEarningRuntime(
   if (version == null || version === LEGACY_POINTS_EARNING_POLICY_VERSION) return true;
   if (version === POINTS_EARNING_C5_POLICY_VERSION) return runtime.enabled;
   if (version === POINTS_EARNING_C7_POLICY_VERSION) return runtime.enabled && runtime.c7Enabled;
-  if (version === POINTS_EARNING_C8_POLICY_VERSION) return runtime.enabled && runtime.c8Enabled;
+  if (usesC8Rewards(version)) return runtime.enabled && runtime.c8Enabled;
   if (version === POINTS_EARNING_C6_POLICY_VERSION) return runtime.enabled && runtime.c6Enabled;
   return false;
 }
@@ -320,14 +330,18 @@ export function weeklyClaimRefCandidates(weekKey, challengeKey, version = POINTS
   return [`${week}:${key}`, `${week}:${version}:${key}`, weeklyClaimRef(week, key, version)];
 }
 
+const checkinPolicy = version => version === POINTS_EARNING_C9_POLICY_VERSION
+  ? { base: 8, rampDays: 5, maximum: 12 } : CHECKIN_POINTS_POLICY;
+
 export function checkinPointsForStreak(streak, version = POINTS_EARNING_POLICY_VERSION) {
   const safeStreak = Math.max(1, Math.trunc(Number(streak) || 1));
   if (!usesC5EarningRules(version)) return 20 + Math.min(safeStreak, 10);
-  return CHECKIN_POINTS_POLICY.base + Math.min(Math.max(safeStreak - 1, 0), 5);
+  const policy = checkinPolicy(version);
+  return Math.min(policy.maximum, policy.base + safeStreak - 1);
 }
 
 export function resolveDailyQuestStages(version = POINTS_EARNING_POLICY_VERSION) {
-  if (version === POINTS_EARNING_C8_POLICY_VERSION) return C8_DAILY_POINTS_POLICY.map((stage) => ({ ...stage }));
+  if (usesC8Rewards(version)) return C8_DAILY_POINTS_POLICY.map((stage) => ({ ...stage }));
   if (!usesC5EarningRules(version)) {
     return [
       { key: 'basic', required: 2, exp: 5, points: 10, source: 'daily_quest_2' },
@@ -338,7 +352,7 @@ export function resolveDailyQuestStages(version = POINTS_EARNING_POLICY_VERSION)
 }
 
 export function resolveWeeklyChallenges(version = POINTS_EARNING_POLICY_VERSION) {
-  if (version === POINTS_EARNING_C8_POLICY_VERSION)
+  if (usesC8Rewards(version))
     return C8_WEEKLY_POINTS_POLICY.map((challenge) => ({ ...challenge }));
   if (!usesC5EarningRules(version)) {
     return [
@@ -365,7 +379,7 @@ export function applyAchievementEarningPolicy(achievement, version = POINTS_EARN
     return { ...(achievement || {}) };
   }
   const resolved = { ...achievement, ...(ACHIEVEMENT_OVERRIDES[achievement.key] || {}) };
-  return version === POINTS_EARNING_C8_POLICY_VERSION
+  return usesC8Rewards(version)
     ? { ...resolved, reward: Math.floor(Number(resolved.reward || 0) / 2) }
     : resolved;
 }
@@ -376,11 +390,11 @@ export function getEarningPolicySnapshot(version = POINTS_EARNING_POLICY_VERSION
   return Object.freeze({
     version,
     weeklyVersion,
-    checkin: usesC5EarningRules(version) ? { ...CHECKIN_POINTS_POLICY } : { base: 20, maximum: 30 },
+    checkin: usesC5EarningRules(version) ? { ...checkinPolicy(version) } : { base: 20, maximum: 30 },
     daily,
     weekly,
     stableWeekMaximum:
-      (usesC5EarningRules(version) ? 20 : 30) * 7 +
+      (usesC5EarningRules(version) ? checkinPolicy(version).maximum : 30) * 7 +
       daily.reduce((sum, stage) => sum + stage.points, 0) * 7 +
       weekly.reduce((sum, item) => sum + item.reward, 0),
     randomIncomeIsGuaranteed: false,

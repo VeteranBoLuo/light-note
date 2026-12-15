@@ -1,6 +1,7 @@
 import { AFDIAN_ORDER_PURPOSE } from '@lightnote/shared';
 import pool from '../db/index.js';
 import { getPendingAfdianCheckouts } from './afdianSupportCheckoutRecords.js';
+import { MEMBER_SKU } from './lifetimeMembership.js';
 
 const MAX_ADMIN_PAGE_SIZE = 100;
 
@@ -22,7 +23,7 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
                    FROM support_orders o
                   WHERE o.light_note_user_id = ? AND o.verification_state = 'api_verified'
                     AND (o.provider_status = 2 ${historyAt ? "OR (o.ownership_source = 'alipay_checkout' AND o.provider_status = 0)" : ''})
-                    AND o.order_purpose = 'entitlement_purchase'`;
+                    AND (o.order_purpose = 'entitlement_purchase' ${historyAt ? "OR (o.order_purpose = 'donation' AND o.ownership_source = 'alipay_checkout')" : ''})`;
   const params = [userId];
   if (historyAt) {
     records += ` UNION ALL
@@ -30,7 +31,7 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
              CASE WHEN i.intent_status = 'cancelled' THEN i.update_time
                   WHEN i.intent_status = 'expired' THEN LEAST(i.expires_at, i.update_time) ELSE i.expires_at END
         FROM support_checkout_intents i
-       WHERE i.user_id = ? AND i.intent_type IN ('permanent', 'campaign')
+       WHERE i.user_id = ? AND (i.intent_type IN ('permanent', 'campaign') OR (i.intent_type = 'donation' AND i.option_key = 'alipay'))
          AND i.first_used_at IS NULL AND i.consumed_order_id IS NULL
          AND (i.intent_status IN ('cancelled','expired') OR (i.intent_status = 'issued' AND i.expires_at <= ?))`;
     params.push(userId, historyAt);
@@ -39,6 +40,7 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
     db.query(`SELECT COUNT(*) AS total FROM (${records}) records`, params),
     db.query(
       `SELECT r.id, r.closed_status, r.recorded_at, COALESCE(o.total_amount, i.quoted_amount) AS total_amount,
+              (o.provider_status = 2 AND o.total_amount = i.quoted_amount) AS donation_received,
               o.month, o.product_type, o.ownership_source, o.order_purpose,
               o.verified_at, o.ranking_observed_at, i.option_key, i.intent_type, i.sku_id,
               COALESCE(e.grant_status, g.grant_status) AS grant_status,
@@ -70,7 +72,10 @@ export async function getAfdianUserOrders({ userId, page = 1, pageSize = 10, db 
       recordedAt: row.recorded_at || null,
       ownershipSource: row.ownership_source || 'checkout',
       paymentProvider: row.option_key === 'alipay' || row.ownership_source === 'alipay_checkout' ? 'alipay' : 'afdian',
-      orderPurpose: row.order_purpose || (row.closed_status ? AFDIAN_ORDER_PURPOSE.ENTITLEMENT_PURCHASE : AFDIAN_ORDER_PURPOSE.UNKNOWN),
+      ...(row.intent_type === 'donation' ? { donationReceived: Number(row.donation_received) === 1 } : {}),
+      orderPurpose: row.order_purpose || (row.closed_status
+        ? (row.intent_type === 'donation' ? AFDIAN_ORDER_PURPOSE.DONATION : AFDIAN_ORDER_PURPOSE.ENTITLEMENT_PURCHASE)
+        : AFDIAN_ORDER_PURPOSE.UNKNOWN),
       confirmedAt: row.ranking_observed_at || row.verified_at || null,
       rewardStatus: row.grant_status || null,
       rewardReasonCode: row.reason_code || null,
@@ -170,7 +175,7 @@ function adminSearch(raw) {
   return value ? `%${value.replace(/[\\%_]/g, '\\$&')}%` : '';
 }
 
-export async function queryAfdianAdminOrders({ page, pageSize, state = '', search = '', db = pool }) {
+export async function queryAfdianAdminOrders({ page, pageSize, state = '', purpose = '', search = '', db = pool }) {
   const paging = pagination(page, pageSize);
   const conditions = [];
   const params = [];
@@ -187,6 +192,13 @@ export async function queryAfdianAdminOrders({ page, pageSize, state = '', searc
     conditions.push(
       "(o.verification_state = 'pending' OR o.ownership_source = 'conflict' OR (o.verification_state = 'api_verified' AND o.provider_status = 2 AND o.light_note_user_id IS NULL) OR COALESCE(e.grant_status, g.grant_status) IN ('manual_review', 'reversal_review'))",
     );
+  }
+  if (purpose === 'lifetime_membership') {
+    conditions.push('i.sku_id = ?');
+    params.push(MEMBER_SKU);
+  } else if (Object.values(AFDIAN_ORDER_PURPOSE).includes(purpose)) {
+    conditions.push('o.order_purpose = ? AND (i.sku_id IS NULL OR i.sku_id <> ?)');
+    params.push(purpose, MEMBER_SKU);
   }
   const like = adminSearch(search);
   if (like) {

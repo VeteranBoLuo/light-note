@@ -15,12 +15,11 @@ const FarmArt = (() => {
   };
   const html = markup => typeof GardenStartup!=="undefined"&&GardenStartup.html?GardenStartup.html(markup):markup;
   const cropSrc = (key, stage) => `${BASE}crop-${key}-${stage}-${Object.hasOwn(NEW_CROP_BOUNDS,key)?"r63":"r55"}.webp`;
-  const img = (src, cls) => html(`<img class="${cls}" src="${src}" alt="" draggable="false" decoding="async">`);
+  const img = (src, cls, style = "") => html(`<img class="${cls}"${style ? ` style="${style}"` : ""} src="${src}" alt="" draggable="false" decoding="async">`);
   // 模型的生长阶段（0 播种 … 4 成熟）对应第 1–5 格
   const spriteStage = (growthStage) => Math.max(1, Math.min(5, growthStage + 1));
   const packet = (key) => img(`${BASE}seed-${key}${Object.hasOwn(NEW_CROP_BOUNDS,key)?"-r63":""}.webp`, "farm-packet");
   const giftPack = () => img(`${BASE}seed-basic-gift.webp`, "farm-packet");
-  const icon = (key) => img(cropSrc(key, 6), "farm-icon");
   const WILDLIFE_IMAGES = {
     rabbit: 'courtyard/animal-rabbit-r12.webp', sparrow: 'incoming/farm-r2/sprites/sparrow-1.webp',
     frog: 'courtyard/frog-jump-r5.webp', butterfly: 'courtyard/wildlife-butterflyopen.webp',
@@ -32,31 +31,41 @@ const FarmArt = (() => {
     // Use the resting half of the existing two-pose illustration sheet.
     return key === 'frog' ? `<svg viewBox="180 300 600 470" aria-hidden="true"><image href="knowledge-garden-v19/${file}" width="1774" height="887" /></svg>` : img(`knowledge-garden-v19/${file}`, 'wildlife-illustration');
   }
-  // 种子袋与第六帧收获图分别记录原图尺寸和 alpha > 18 的可见边界。
+  // 种子袋与第六帧收获图分别记录原图尺寸和去除邻格残片后 alpha > 18 的可见边界。
   const INVENTORY_BOUNDS = {
     radish: [[384,341,66,37,317,303], [512,512,48,71,464,440]],
     tomato: [[384,341,66,37,318,304], [512,512,118,76,394,435]],
-    carrot: [[384,341,66,37,318,304], [512,512,48,71,464,441]],
+    carrot: [[384,341,66,37,318,304], [512,512,116,71,464,441]],
     corn: [[384,342,66,36,319,307], [512,512,60,51,450,461]],
     strawberry: [[384,342,66,37,319,307], [512,512,65,127,447,385]],
     lavender: [[384,342,65,36,319,306], [512,512,56,83,455,430]],
     pumpkin: [[384,342,66,37,318,306], [512,512,92,126,420,386]],
     lettuce: [[512,512,44,41,467,471], [512,512,41,82,471,429]],
-    eggplant: [[512,512,57,41,455,471], [512,512,41,94,471,418]],
+    eggplant: [[512,512,57,41,455,471], [512,512,107,94,471,418]],
     sunflower: [[512,512,48,41,463,471], [512,512,41,70,471,441]],
     pepper: [[512,512,54,41,457,471], [512,512,41,76,471,435]],
-    blueberry: [[512,512,41,49,471,463], [512,512,41,129,471,382]],
-    pea: [[512,512,70,29,441,483], [512,512,56,92,456,420]],
+    blueberry: [[512,512,41,49,471,463], [512,512,81,129,471,382]],
+    pea: [[512,512,70,29,441,483], [512,512,105,92,456,392]],
     potato: [[512,512,68,30,443,483], [512,512,56,92,456,420]],
     cucumber: [[512,512,79,29,432,483], [512,512,56,64,456,448]],
     rosemary: [[512,512,74,29,437,483], [512,512,72,56,439,456]],
-    watermelon: [[512,512,70,29,441,483], [512,512,56,102,456,409]],
+    watermelon: [[512,512,70,29,441,483], [512,512,91,102,456,409]],
     grape: [[512,512,74,29,437,483], [512,512,56,73,456,439]],
     tea: [[512,512,74,29,438,483], [512,512,56,103,456,409]],
     rainbowcorn: [[384,341,64,34,321,306], [512,512,73,58,439,454]],
     starpumpkin: [[384,341,63,34,322,307], [512,512,148,108,456,394]],
     moonorchid: [[384,341,63,34,321,306], [512,512,68,57,445,455]],
   };
+  // 512 方形收获图左侧混入邻格，裁切线取在残片与主体之间的透明带内。
+  const HARVEST_CLIP_LEFT = { pea: 92, eggplant: 77, blueberry: 62, watermelon: 72, carrot: 77 };
+  function icon(key) {
+    const src = cropSrc(key, 6);
+    const clip = HARVEST_CLIP_LEFT[key];
+    if (!clip) return img(src, "farm-icon");
+    const [width, , left, , right] = INVENTORY_BOUNDS[key][1];
+    const offset = (width - left - right) * 50 / width;
+    return img(src, "farm-icon", `clip-path:inset(0 0 0 ${clip * 100 / width}%);--harvest-x:${offset}%`);
+  }
   function inventoryArt(key, isSeed) {
     const sprite = isSeed ? packet(key) : icon(key);
     const bounds = INVENTORY_BOUNDS[key]?.[isSeed ? 0 : 1];

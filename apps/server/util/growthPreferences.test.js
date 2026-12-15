@@ -6,6 +6,7 @@ import {
   dayKeyAtOffset,
   getGrowthCalendarContext,
   getGrowthPreferences,
+  growthCalendarAt,
   updateGrowthPreferences,
   weekKeyAtOffset,
 } from './growthPreferences.js';
@@ -102,9 +103,14 @@ describe('growthPreferences', () => {
   });
 
   it('保存合法偏好并保留未提供字段', async () => {
-    const db = {
+    const conn = {
+      beginTransaction: vi.fn(),
+      commit: vi.fn(),
+      rollback: vi.fn(),
+      release: vi.fn(),
       query: vi
         .fn()
+        .mockResolvedValueOnce([{ affectedRows: 0 }])
         .mockResolvedValueOnce([
           [
             {
@@ -119,12 +125,14 @@ describe('growthPreferences', () => {
         ])
         .mockResolvedValueOnce([{ affectedRows: 1 }]),
     };
+    const db = { getConnection: vi.fn().mockResolvedValue(conn) };
+    const now = new Date('2026-08-12T02:00:00Z');
 
     await expect(
       updateGrowthPreferences(
         'user-1',
         { weeklyActiveTarget: 3, lowPressureMode: true, timezone: 'Asia/Singapore', utcOffsetMinutes: 480 },
-        { db },
+        { db, now },
       ),
     ).resolves.toMatchObject({
       ok: true,
@@ -134,8 +142,32 @@ describe('growthPreferences', () => {
       lowPressureMode: true,
       timezone: 'Asia/Singapore',
       utcOffsetMinutes: 480,
+      rewardPreviousTimezone: 'Asia/Shanghai',
+      rewardTimezoneSwitchAtMs: Date.parse('2026-08-12T16:00:00Z'),
     });
-    expect(db.query).toHaveBeenCalledTimes(2);
+    expect(conn.query).toHaveBeenCalledTimes(3);
+    expect(conn.commit).toHaveBeenCalledOnce();
+  });
+
+  it('当前周期沿用原时区，新时区只在原自然日结束后接管且不会回到旧奖励日', () => {
+    const selection = {
+      timezone: 'Pacific/Honolulu', rewardPreviousTimezone: 'Pacific/Kiritimati',
+      rewardTimezoneSwitchAtMs: Date.parse('2026-12-09T10:00:00Z'),
+    };
+    expect(growthCalendarAt(selection, new Date('2026-12-09T09:59:59Z'))).toMatchObject({ timezone: 'Pacific/Kiritimati', dayKey: '20261209' });
+    expect(growthCalendarAt(selection, new Date('2026-12-09T10:00:00Z'))).toMatchObject({ timezone: 'Pacific/Honolulu', dayKey: '20261209' });
+    expect(growthCalendarAt(selection, new Date('2026-12-10T10:00:00Z'))).toMatchObject({ timezone: 'Pacific/Honolulu', dayKey: '20261210' });
+  });
+
+  it('向东跨日期变更线跳过的日历日期不视作漏签', () => {
+    const selection = {
+      timezone: 'Pacific/Kiritimati', rewardPreviousTimezone: 'Pacific/Honolulu',
+      rewardTimezoneSwitchAtMs: Date.parse('2026-12-09T10:00:00Z'),
+    };
+    expect(growthCalendarAt(selection, new Date('2026-12-09T10:00:00Z')))
+      .toMatchObject({ dayKey: '20261210', previousDayKey: '20261208' });
+    expect(growthCalendarAt(selection, new Date('2026-12-10T10:00:00Z')))
+      .toMatchObject({ dayKey: '20261211', previousDayKey: '20261210' });
   });
 
   it('兼容数据库驱动返回的字符串布尔字段', async () => {

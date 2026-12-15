@@ -1,4 +1,4 @@
-export const ALIPAY_PC_MAX_AMOUNT = 50;
+export { SUPPORT_PAYMENT_MAX_CNY as ALIPAY_PC_MAX_AMOUNT } from '@lightnote/shared';
 
 export function getSupportAlipayConfig(env = process.env) {
   const mode = env.SUPPORT_ALIPAY_MODE;

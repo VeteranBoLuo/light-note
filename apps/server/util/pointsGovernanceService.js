@@ -2,14 +2,14 @@ import pool from '../db/index.js';
 import { INTERNAL_ROLES } from './internalRoles.js';
 import { readManorPoints } from './services/manorPointsRead.js';
 import { enrichPointsLogRow, getActiveShopItems } from './points.js';
-import { getEconomyRuntime } from './pointsEconomyCatalog.js';
-import { resolveAchievements, STREAK_MILESTONES } from './growth.js';
+import { POINTS_ECONOMY_VERSION, ECONOMY_CATALOGS } from './pointsEconomyCatalog.js';
+import { resolveAchievements, streakMilestonesFor } from './growth.js';
 import {
   C5_EARNING_RULE_POLICY_VERSIONS,
   getEarningPolicySnapshot,
   ONE_TIME_POINTS_REASONS,
   OPERATIONS_POINTS_REASONS,
-  POINTS_EARNING_C8_POLICY_VERSION,
+  POINTS_EARNING_C9_POLICY_VERSION,
   RANDOM_POINTS_REASONS,
   STABLE_POINTS_REASONS,
 } from './pointsEarningPolicy.js';
@@ -756,7 +756,7 @@ function boundedRatio(value, fallback) {
 
 /** 纯函数模拟器：只读代码目录，不读取或修改生产策略。 */
 export function simulatePointsPolicy(input = {}) {
-  const defaults = getEarningPolicySnapshot(POINTS_EARNING_C8_POLICY_VERSION);
+  const defaults = getEarningPolicySnapshot(POINTS_EARNING_C9_POLICY_VERSION);
   const checkinDaily = boundedInteger(input.checkinDaily, defaults.checkin.maximum, { max: 200 });
   const dailyQuestDaily = boundedInteger(
     input.dailyQuestDaily,
@@ -768,7 +768,8 @@ export function simulatePointsPolicy(input = {}) {
     defaults.weekly.reduce((sum, item) => sum + item.reward, 0),
     { max: 5000 },
   );
-  const freePool = getEconomyRuntime().catalog.freePolicy.pool;
+  const economy = ECONOMY_CATALOGS[POINTS_ECONOMY_VERSION];
+  const freePool = economy.freePolicy.pool;
   const freeWeight = freePool.reduce((sum, prize) => sum + prize.weight, 0);
   const defaultFreeExpected =
     freePool.reduce((sum, prize) => sum + (prize.kind === 'points' ? prize.amount * prize.weight : 0), 0) /
@@ -787,12 +788,12 @@ export function simulatePointsPolicy(input = {}) {
   const draws = freeDrawsByTier.map((value) => boundedInteger(value, 0, { max: 20 }));
   const achievementPool = boundedInteger(
     input.achievementPool,
-    resolveAchievements(POINTS_EARNING_C8_POLICY_VERSION).reduce((sum, item) => sum + item.reward, 0),
+    resolveAchievements(defaults.version).reduce((sum, item) => sum + item.reward, 0),
     { max: 100_000 },
   );
   const milestonePool = boundedInteger(
     input.milestonePool,
-    STREAK_MILESTONES.reduce((sum, item) => sum + item.points, 0),
+    streakMilestonesFor(defaults.version).reduce((sum, item) => sum + item.points, 0),
     { max: 100_000 },
   );
   const activeRatio = boundedRatio(input.activeRatio, 0.35);
@@ -815,11 +816,11 @@ export function simulatePointsPolicy(input = {}) {
   const repeatedAnnual = Math.round(stableWeek * 52 * activeUsers * activeRatio);
   const firstYearOneTime = Math.round((achievementPool + milestonePool) * activeUsers * activeRatio);
   const expectedConsumption = Math.round((repeatedAnnual + firstYearOneTime) * consumptionRatio);
-  const catalog = getActiveShopItems();
+  const catalog = [...economy.utilityItems, ...economy.frameItems, ...economy.backgroundItems];
   return {
     readOnly: true,
-    economyVersion: getEconomyRuntime().economyVersion,
-    policyVersion: POINTS_EARNING_C8_POLICY_VERSION,
+    economyVersion: economy.version,
+    policyVersion: defaults.version,
     input: {
       checkinDaily,
       dailyQuestDaily,

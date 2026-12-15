@@ -17,11 +17,18 @@ import { getGrowth } from './growth.js';
 import { DEFAULT_GROWTH_PREFERENCES, dayKeyAtOffset, getGrowthCalendarContext } from './growthPreferences.js';
 import { stableAgentErrorCode } from './agent/logSafety.js';
 import crypto from 'crypto';
+import { extractBlocks } from './knowledgeText.js';
 import { SEED_FILTER } from './onboardingSeedFilter.js';
 
 export const WEEKLY_REPORT_PERIODS = Object.freeze(['current', 'last']);
 /** 「本周留下的内容」只回最近若干条；完整数量以分类型计数为准。 */
 export const WEEKLY_REPORT_ITEM_LIMIT = 20;
+
+// 用归档记录排除周报和年报生成的内容；改名、移动后仍准确，用户手建的同名笔记和文件仍计入。
+export const OWN_NOTE = `NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.note_id = n.id)
+  AND NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.generated_directory_id = n.id)`;
+export const OWN_FILE = `NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.file_id = f.id)
+  AND NOT EXISTS (SELECT 1 FROM annual_report_archives a WHERE a.file_id = f.id)`;
 
 const DAY_MS = 86_400_000;
 
@@ -186,7 +193,7 @@ async function queryWeeklyReportItems(userId, period) {
               DATE_FORMAT(DATE_ADD(n.create_time, INTERVAL ? MINUTE), '%Y%m%d') AS reportDay
          FROM note n
         WHERE n.create_by = ? AND n.del_flag = 0 AND n.create_time >= ? AND n.create_time < ?
-          AND ${SEED_FILTER.note}
+          AND ${SEED_FILTER.note} AND ${OWN_NOTE}
         ORDER BY n.create_time DESC
         LIMIT ?`,
       bounds,
@@ -196,13 +203,33 @@ async function queryWeeklyReportItems(userId, period) {
               DATE_FORMAT(DATE_ADD(f.create_time, INTERVAL ? MINUTE), '%Y%m%d') AS reportDay
          FROM files f
         WHERE f.create_by = ? AND f.del_flag = 0 AND f.create_time >= ? AND f.create_time < ?
-          AND ${SEED_FILTER.file}
+          AND ${SEED_FILTER.file} AND ${OWN_FILE}
         ORDER BY f.create_time DESC
         LIMIT ?`,
       bounds,
     ),
   ]);
   return mergeWeeklyReportItems({ bookmark: bookmarks, note: notes, file: files });
+}
+
+async function weeklyEvidence(userId, period) {
+  const bounds = [userId, period.startSql, period.nextSql];
+  const [[notes], [todos]] = await Promise.all([
+    pool.query(`SELECT n.title, n.type, LEFT(n.content, 800) AS excerpt FROM note n
+      WHERE n.create_by = ? AND n.create_time >= ? AND n.create_time < ? AND n.del_flag = 0
+        AND n.type IN ('html','markdown') AND ${SEED_FILTER.note} AND ${OWN_NOTE}
+      ORDER BY n.create_time DESC, n.id LIMIT 6`, bounds),
+    pool.query(`SELECT LEFT(title, 140) AS title FROM todo_items
+      WHERE user_id = ? AND completed_at >= ? AND completed_at < ? AND del_flag = 0
+      ORDER BY completed_at DESC, id LIMIT 10`, bounds),
+  ]);
+  return {
+    noteExcerpts: notes.map((row) => ({
+      title: row.title.slice(0, 140),
+      text: extractBlocks(row.excerpt, row.type).map((block) => block.text).join(' ').slice(0, 280),
+    })),
+    completedTodos: todos.map((row) => row.title),
+  };
 }
 
 /**
@@ -236,14 +263,14 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
         COUNT(*) AS notes, 0 AS files, 0 AS todos, 0 AS organized, 0 AS exp, 0 AS checkins
       FROM note n
       WHERE n.create_by = ? AND n.del_flag = 0 AND n.create_time >= ? AND n.create_time < ?
-        AND ${SEED_FILTER.note}
+        AND ${SEED_FILTER.note} AND ${OWN_NOTE}
       GROUP BY report_day
       UNION ALL
       SELECT DATE_FORMAT(DATE_ADD(f.create_time, INTERVAL ? MINUTE), '%Y%m%d') AS report_day, 0 AS bookmarks,
         0 AS notes, COUNT(*) AS files, 0 AS todos, 0 AS organized, 0 AS exp, 0 AS checkins
       FROM files f
       WHERE f.create_by = ? AND f.del_flag = 0 AND f.create_time >= ? AND f.create_time < ?
-        AND ${SEED_FILTER.file}
+        AND ${SEED_FILTER.file} AND ${OWN_FILE}
       GROUP BY report_day
       UNION ALL
       SELECT DATE_FORMAT(DATE_ADD(td.completed_at, INTERVAL ? MINUTE), '%Y%m%d') AS report_day, 0 AS bookmarks,
@@ -283,10 +310,10 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
           AND ${SEED_FILTER.bookmark}) AS prevBookmarks,
       (SELECT COUNT(*) FROM note n
         WHERE n.create_by = ? AND n.del_flag = 0 AND n.create_time >= ? AND n.create_time < ?
-          AND ${SEED_FILTER.note}) AS prevNotes,
+          AND ${SEED_FILTER.note} AND ${OWN_NOTE}) AS prevNotes,
       (SELECT COUNT(*) FROM files f
         WHERE f.create_by = ? AND f.del_flag = 0 AND f.create_time >= ? AND f.create_time < ?
-          AND ${SEED_FILTER.file}) AS prevFiles,
+          AND ${SEED_FILTER.file} AND ${OWN_FILE}) AS prevFiles,
       (SELECT COUNT(*) FROM todo_items td
         WHERE td.user_id = ? AND td.completed_at >= ? AND td.completed_at < ?) AS prevTodos,
       (SELECT COUNT(*) FROM resource_inbox ri
@@ -301,11 +328,12 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
     period.endKey,
   ];
   const previousParams = Array.from({ length: 6 }, () => [userId, ...previousBounds]).flat();
-  const [dailyResult, previousResult, g, items] = await Promise.all([
+  const [dailyResult, previousResult, g, items, evidence] = await Promise.all([
     pool.query(dailySql, dailyParams),
     pool.query(previousSql, previousParams),
     getGrowth(userId, { userRole }),
     options.includeItems ? queryWeeklyReportItems(userId, period) : Promise.resolve(null),
+    options.includeEvidence ? weeklyEvidence(userId, period) : null,
   ]);
   const [dailyRows] = dailyResult;
   const [[row]] = previousResult;
@@ -345,6 +373,7 @@ export async function buildWeeklyReport(userId, userRole = null, options = {}) {
       exp: Number(row.prevExp || 0),
     },
     ...(items ? { items } : {}),
+    ...(evidence ? { evidence } : {}),
   };
 }
 

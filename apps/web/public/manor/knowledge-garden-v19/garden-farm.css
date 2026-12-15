@@ -52,6 +52,12 @@ html #app .garden-play .seaside-courtyard.farm-staged .scene-tank {
 html #app .garden-play .seaside-courtyard.farm-staged :is(.aquarium-art, .tank-swim-canvas) {
   clip-path: var(--tank-clip);
 }
+/* 进出舱的住客需要经过玻璃上方。日常巡游仍沿用玻璃裁切。 */
+html #app .garden-play .scene-tank .tank-swim-canvas.crossing-water {
+  top: -50%;
+  height: 150%;
+  clip-path: none;
+}
 html #app .garden-play .seaside-courtyard.farm-staged .aquarium-hit {
   inset: 0;
   border-radius: 0;
@@ -260,6 +266,9 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
 .farm-plot:is(:hover, :focus-visible) .plot-badge.empty, .light-note-mobile-rendering .plot-badge.empty { opacity: 1; }
 /* 生长时间常驻苗床前沿，与成熟/缺水状态共用位置，不遮挡植物。 */
 .plot-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--d));
   padding: calc(2px * var(--d)) calc(4px * var(--d));
   border-radius: calc(3px * var(--d));
   background: #482d147a;
@@ -270,6 +279,13 @@ html.kbd-nav .farm-plot:focus-visible :is(.plot-badge, .plot-timer, .plot-lock) 
   white-space: nowrap;
   line-height: 1.2;
   text-shadow: 0 1px 2px #39240d;
+}
+.plot-water-drop {
+  display: block;
+  flex: none;
+  width: 1.16em;
+  height: 1.16em;
+  filter: drop-shadow(0 1px 1px #39240d);
 }
 .plot-pollen {
   position: relative;
@@ -456,16 +472,18 @@ html #app .garden-play .farm-staged .game-dock {
 }
 #modal .plot-dialog {
   --manor-dialog-base-width: 680;
-  --manor-dialog-base-height: 632;
-  --manor-dialog-mobile-height: 620;
+  height: auto;
 }
-#modal .plot-dialog .dialog-body { padding-bottom: calc(14px * var(--d)); }
+html:not(.light-note-mobile-rendering) #modal .plot-dialog {
+  min-inline-size: min(calc(550px * var(--d)), calc(100vw - 40px * var(--d)));
+}
+#modal .plot-dialog .dialog-body { padding-bottom: calc(12px * var(--d)); }
 #modal .plot-overview {
   display: grid;
-  grid-template-columns: calc(91px * var(--d)) minmax(0, 1fr) minmax(0, .58fr);
+  grid-template-columns: calc(68px * var(--d)) minmax(0, 1fr) auto;
   align-items: center;
   gap: calc(12px * var(--d));
-  padding: calc(8px * var(--d)) calc(12px * var(--d));
+  padding: calc(12px * var(--d)) calc(14px * var(--d));
   margin-bottom: calc(12px * var(--d));
   border: 1px solid #b6c48d;
   border-radius: calc(12px * var(--d));
@@ -474,10 +492,10 @@ html #app .garden-play .farm-staged .game-dock {
 }
 #modal .plot-overview .plot-card-art {
   width: 100%;
-  height: calc(72px * var(--d));
+  height: calc(66px * var(--d));
   margin: 0;
 }
-#modal .plot-status { display: grid; gap: calc(3px * var(--d)); min-width: 0; }
+#modal .plot-status { display: grid; flex: 1; gap: calc(3px * var(--d)); min-width: 0; }
 #modal .plot-status > small { font-size: calc(11px * var(--d)); line-height: 1.4; }
 .plot-current-stage:not([hidden])::after { content: " · "; }
 #modal .plot-countdown {
@@ -491,13 +509,150 @@ html #app .garden-play .farm-staged .game-dock {
 }
 #modal .plot-countdown b { font-size: calc(28px * var(--d)); }
 #modal .plot-countdown small { font-size: calc(11px * var(--d)); font-weight: 500; }
-#modal .plot-acceleration { display: grid; gap: calc(5px * var(--d)); font-size: calc(12px * var(--d)); }
-#modal .plot-card [data-plot-fertilizer] { margin-top: calc(12px * var(--d)); padding-top: calc(8px * var(--d)); border-top: 1px solid #e1cda4; }
+#modal .plot-acceleration {
+  display: grid;
+  flex: 1 0 calc(150px * var(--d));
+  gap: calc(4px * var(--d));
+  color: #705635;
+  font-size: calc(11px * var(--d));
+}
+#modal .plot-water-station {
+  display: grid;
+  gap: calc(6px * var(--d));
+  min-inline-size: calc(152px * var(--d));
+  padding-inline-start: calc(14px * var(--d));
+  border-inline-start: 1px solid #bacb9e;
+}
+#modal .plot-water-group { position: relative; width: max-content; }
+#modal .plot-water-actions {
+  display: inline-flex;
+  padding-inline: calc(2px * var(--d));
+  border: 2px solid #586f3d;
+  border-radius: calc(10px * var(--d));
+  background: linear-gradient(#82a261, #587b45);
+  box-shadow: inset 0 1px #d8e5ac, 0 2px #445735;
+}
+#modal .plot-water-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5px * var(--d));
+  min-height: calc(36px * var(--d));
+  padding: 0 calc(9px * var(--d));
+  border: 0;
+  background: transparent;
+  color: #fffae7;
+  font: inherit;
+  font-size: calc(14px * var(--d));
+  font-weight: 700;
+  text-shadow: 0 1px #415637;
+  cursor: pointer;
+}
+#modal .plot-water-actions button:hover:not(:disabled),
+#modal .plot-water-actions button[aria-expanded="true"] { background: #ffffff19; }
+#modal .plot-water-actions button:disabled { opacity: .65; cursor: default; }
+#modal .plot-water-actions .plot-water-scope {
+  padding-inline: calc(8px * var(--d));
+  border-inline-start: 1px solid #4d6d3d;
+  box-shadow: inset 1px 0 #a9be85;
+  font-size: calc(12px * var(--d));
+}
+#modal .plot-water-scope::after {
+  content: "";
+  border: calc(3px * var(--d)) solid transparent;
+  border-top-color: currentColor;
+  margin-top: calc(4px * var(--d));
+}
+#modal .plot-water-icon { width: calc(27px * var(--d)); height: calc(27px * var(--d)); object-fit: contain; }
+#modal .plot-water-note { display: grid; gap: 1px; margin: 0; color: #415736; font-size: calc(11px * var(--d)); line-height: 1.35; }
+#modal .plot-water-note strong { color: #374d2a; }
+#modal .plot-water-status { display: grid; gap: calc(3px * var(--d)); }
+#modal .plot-water-status strong {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--d));
+  color: #3c5c2d;
+  font-size: calc(14px * var(--d));
+}
+#modal .plot-water-status small { color: #415736; font-size: calc(11px * var(--d)); line-height: 1.35; }
+#modal .plot-water-menu {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  top: calc(100% + 6px * var(--d));
+  width: calc(196px * var(--d));
+  padding: calc(4px * var(--d));
+  border: 1.5px solid #b89b68;
+  border-radius: calc(10px * var(--d));
+  background: #fff8e8;
+  box-shadow: 0 3px #bb9c64, 0 6px 16px #59472533;
+}
+#modal .plot-water-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4px * var(--d));
+  width: 100%;
+  min-height: calc(43px * var(--d));
+  padding-inline: calc(9px * var(--d));
+  border: 0;
+  background: transparent;
+  color: #503f29;
+  font: inherit;
+  font-size: calc(13px * var(--d));
+  cursor: pointer;
+}
+#modal .plot-water-menu button + button { border-top: 1px solid #e8d7b8; }
+#modal .plot-water-menu button:is(:hover, :focus-visible) { background: #f2eccf; }
+#modal .plot-water-menu small { font-size: calc(12px * var(--d)); color: #776144; }
+#modal .plot-dialog .dialog-foot .button[data-action="plot-remove"] {
+  border: 0;
+  background: none;
+  color: #70553b;
+  box-shadow: none;
+  text-shadow: none;
+}
+#modal .plot-water-picker {
+  margin-top: calc(10px * var(--d));
+  padding: calc(10px * var(--d));
+  border: 1px solid #dcc59a;
+  border-radius: calc(9px * var(--d));
+  background: #fff9e8;
+  color: #4a3a22;
+  font-size: calc(13px * var(--d));
+}
+#modal .plot-water-picker fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+#modal .plot-water-picker legend { padding: 0; font-weight: 700; }
+#modal .plot-water-picker label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--d));
+  min-height: calc(32px * var(--d));
+  cursor: pointer;
+}
+#modal .plot-water-picker input {
+  flex: none;
+  width: calc(16px * var(--d));
+  height: calc(16px * var(--d));
+  margin: 0;
+  accent-color: #528534;
+}
+#modal .plot-water-picker input:disabled + span { color: #766952; }
+#modal .plot-water-picker-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(8px * var(--d));
+  margin-top: calc(8px * var(--d));
+}
+#modal .plot-water-picker-footer > small { grid-column: 1 / -1; }
+#modal .plot-card [data-plot-fertilizer] { margin-top: calc(9px * var(--d)); padding-top: calc(7px * var(--d)); border-top: 1px solid #e1cda4; }
 #modal .plot-section-head { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--d)); margin-bottom: calc(8px * var(--d)); }
 #modal .plot-section-head h3 { margin: 0; color: #4a3a22; font-size: calc(15px * var(--d)); }
 #modal .plot-section-head > span { color: #4e6d36; font-size: calc(11px * var(--d)); }
 #modal .plot-card .fert-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(6px * var(--d)); }
-#modal .plot-card .fert-chip { min-width: 0; padding: calc(6px * var(--d)) calc(3px * var(--d)); background: #fff9e8; border-color: #dcc59a; }
+#modal .plot-card .fert-chip { min-width: 0; padding: calc(5px * var(--d)) calc(3px * var(--d)); background: #fff9e8; border-color: #dcc59a; line-height: 1.24; }
+#modal .plot-card .fert-chip b { white-space: nowrap; }
+#modal .plot-card .fert-icon { width: calc(28px * var(--d)); height: calc(28px * var(--d)); }
 #modal .plot-card .fert-chip:disabled { opacity: 1; background: #f3ead2; color: #715f45; }
 #modal .plot-card .fert-chip:disabled :is(b, small, span) { color: inherit; }
 #modal .plot-card .fert-chip:disabled .fert-icon { opacity: .65; }
@@ -510,7 +665,6 @@ html #app .garden-play .farm-staged .game-dock {
 #modal .plot-fert-actions .tile-btn { flex: 0 1 auto; min-inline-size: calc(108px * var(--d)); min-height: calc(36px * var(--d)); }
 #modal .plot-fert-actions .tile-btn[aria-disabled="true"] { opacity: .55; cursor: default; }
 #modal .plot-care-note { margin: calc(12px * var(--d)) 0 0; text-align: center; color: #796545; font-size: calc(11px * var(--d)); line-height: 1.5; }
-#modal .plot-fert-controls .plot-care-note { margin: 0; text-align: start; }
 #modal .plot-card-art.small {
   width: calc(150px * var(--d));
 }
@@ -593,6 +747,7 @@ html #app .garden-play .farm-staged .game-dock {
 
 /* ---------- 成长进度：各阶段小图 + 名字 + 还要多久；底下一条进度轨道，--pos 为 0–1 ---------- */
 #modal .growth-steps {
+  --plot-stage-art: calc(44px * var(--d));
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
@@ -604,19 +759,32 @@ html #app .garden-play .farm-staged .game-dock {
 #modal .growth-steps::after {
   content: "";
   position: absolute;
-  top: calc(30px * var(--d));
+  top: calc(var(--plot-stage-art) / 2 - 2px * var(--d));
   left: calc(100% / var(--n) / 2);
+  right: calc(100% / var(--n) / 2);
   height: calc(6px * var(--d));
   border-radius: 999px;
 }
 #modal .growth-steps::before {
-  right: calc(100% / var(--n) / 2);
   background: #eadfc6;
 }
 #modal .growth-steps::after {
-  width: calc((100% - 100% / var(--n)) * var(--pos));
+  transform: scaleX(var(--pos));
+  transform-origin: left;
   background: linear-gradient(90deg, #9ad46f, #58a443);
-  transition: width 0.6s linear;
+}
+#modal .plot-quota-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transform: translateX(calc((var(--used) - 1) * 100%));
+  background: #73964f;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #modal .growth-steps::after,
+  #modal .plot-quota-meter > i {
+    transition: transform 0.6s ease-out;
+  }
 }
 #modal .growth-steps li {
   position: relative;
@@ -629,9 +797,9 @@ html #app .garden-play .farm-staged .game-dock {
 /* 米白底托上展示完整植株，当前阶段用实色边框和文字共同标识。 */
 .gs-art {
   display: block;
-  width: calc(64px * var(--d)); height: calc(64px * var(--d));
+  width: var(--plot-stage-art); height: var(--plot-stage-art);
   border: 2px solid #e2d3b4;
-  border-radius: calc(18px * var(--d));
+  border-radius: calc(13px * var(--d));
   background: linear-gradient(#fffdf7, #f1e7ce);
   box-shadow: 0 calc(3px * var(--d)) 0 #d9c7a2;
 }
@@ -805,28 +973,34 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .game-dock .dock
     border-radius: 11px;
   }
 }
-.light-note-mobile-rendering #modal .growth-steps .gs-art {
-  width: calc(44px * var(--d));
-  height: calc(44px * var(--d));
-  border-radius: calc(13px * var(--d));
-}
-.light-note-mobile-rendering #modal .growth-steps::before,
-.light-note-mobile-rendering #modal .growth-steps::after {
-  top: calc(20px * var(--d));
-}
+.light-note-mobile-rendering #modal .growth-steps { --plot-stage-art: calc(40px * var(--d)); }
 .light-note-mobile-rendering #modal .plot-dialog .dialog-body { padding-inline: calc(12px * var(--d)); }
 .light-note-mobile-rendering #modal .plot-overview {
-  grid-template-columns: calc(56px * var(--d)) minmax(0, 1fr);
-  gap: calc(5px * var(--d)) calc(8px * var(--d));
-  padding: calc(7px * var(--d));
+  grid-template-columns: calc(48px * var(--d)) minmax(0, 1fr);
+  gap: calc(6px * var(--d)) calc(9px * var(--d));
+  padding: calc(8px * var(--d));
 }
-.light-note-mobile-rendering #modal .plot-overview .plot-card-art { height: calc(52px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-overview .plot-card-art { height: calc(46px * var(--d)); }
 .light-note-mobile-rendering #modal .plot-countdown b { font-size: calc(20px * var(--d)); }
-.light-note-mobile-rendering #modal .plot-acceleration {
-  grid-column: 2;
-  grid-template-columns: auto minmax(0, 1fr);
+.light-note-mobile-rendering #modal .plot-acceleration { flex-basis: calc(130px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-water-station {
+  grid-column: 1 / -1;
+  display: flex;
   align-items: center;
-  font-size: calc(11px * var(--d));
+  justify-content: space-between;
+  border: 0;
+  border-top: 1px solid #bdcda4;
+  padding: calc(6px * var(--d)) 0 0;
+}
+.light-note-mobile-rendering #modal .plot-water-note { order: -1; }
+.light-note-mobile-rendering #modal .plot-water-status { display: flex; flex: 1; align-items: center; justify-content: space-between; }
+.light-note-mobile-rendering #modal .plot-water-status small { order: -1; }
+.light-note-mobile-rendering #modal .plot-water-actions button { padding-inline: calc(6px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-water-actions .plot-water-scope { min-inline-size: 44px; padding-inline: calc(3px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-water-icon { width: calc(23px * var(--d)); height: calc(23px * var(--d)); }
+.light-note-mobile-rendering #modal .plot-water-care :is(button, .plot-water-picker label:not([hidden])) {
+  /* ui-density-fixed: 保留触屏控件的最小点击高度。 */
+  min-height: max(44px, calc(36px * var(--d)));
 }
 .light-note-mobile-rendering #modal .plot-section-head { flex-wrap: wrap; }
 .light-note-mobile-rendering #modal .plot-card .fert-row { gap: calc(4px * var(--d)); }
@@ -834,9 +1008,31 @@ html.light-note-mobile-rendering .seaside-courtyard.farm-staged .game-dock .dock
 .light-note-mobile-rendering #modal .plot-card .fert-chip > span:not(.fert-icon) { font-size: calc(10px * var(--d)); line-height: 1.25; }
 .light-note-mobile-rendering #modal .plot-card .fert-chip small { font-size: calc(10px * var(--d)); }
 .light-note-mobile-rendering #modal .plot-fert-actions .tile-btn { flex: 1 0 auto; min-height: calc(44px * var(--d)); }
+@media (max-width: 400px) {
+  .light-note-mobile-rendering #modal .plot-fert-actions .tile-btn { min-inline-size: calc(66px * var(--d)); }
+  .light-note-mobile-rendering #modal .plot-fert-actions { gap: calc(5px * var(--d)); }
+}
+@media (max-height: 680px) {
+  #modal .plot-dialog > .dialog-head { padding-block: calc(8px * var(--d)) calc(4px * var(--d)); }
+  #modal .plot-dialog > .dialog-foot { padding-block: calc(6px * var(--d)); }
+  #modal .plot-dialog .dialog-body { padding-bottom: calc(7px * var(--d)); }
+  #modal .plot-dialog .plot-overview { margin-block-end: calc(7px * var(--d)); }
+  #modal .plot-dialog .growth-steps { --plot-stage-art: calc(34px * var(--d)); }
+}
+@media (max-height: 600px) {
+  html:not(.light-note-mobile-rendering) #modal .dialog.plot-dialog > .dialog-head { padding-block: calc(7px * var(--d)) calc(3px * var(--d)); }
+  html:not(.light-note-mobile-rendering) #modal .dialog.plot-dialog > .dialog-foot { padding-block: calc(5px * var(--d)); }
+  html:not(.light-note-mobile-rendering) #modal .plot-dialog .plot-overview { padding-block: calc(6px * var(--d)); }
+  .light-note-mobile-rendering #modal .dialog.plot-dialog .plot-overview { margin-block-end: calc(4px * var(--d)); padding-block: calc(2px * var(--d)); gap: calc(3px * var(--d)) calc(6px * var(--d)); }
+  .light-note-mobile-rendering #modal .dialog.plot-dialog > .dialog-foot { padding-block: calc(4px * var(--d)); }
+  .light-note-mobile-rendering #modal .dialog.plot-dialog > .dialog-body { padding-bottom: calc(4px * var(--d)); }
+  .light-note-mobile-rendering #modal .dialog.plot-dialog .growth-steps { margin-bottom: calc(4px * var(--d)); }
+  #modal .plot-dialog .growth-steps { --plot-stage-art: calc(18px * var(--d)); }
+  #modal .plot-dialog .gs-art .crop-preview { display: none; }
+  #modal .plot-dialog .plot-acceleration { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+}
 @media (prefers-reduced-motion: reduce) {
   .poop-spot::before,
-  #modal .growth-steps::after,
   .tool-cursor .tool-art,
   .tool-drops b,
   .plot-badge.ripe,
@@ -1101,7 +1297,7 @@ html.kbd-nav .scene-gift:focus-visible::after { opacity: 1; }
 .level-journey > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: calc(3px * var(--d)) calc(8px * var(--d)); }
 .level-journey strong { font-size: calc(15px * var(--d)); }
 .level-journey span { font-size: calc(12px * var(--d)); font-variant-numeric: tabular-nums; }
-.level-xp, .plot-acceleration progress {
+.level-xp, .plot-quota-meter {
   display: block;
   width: 100%;
   height: calc(7px * var(--d));
@@ -1111,9 +1307,9 @@ html.kbd-nav .scene-gift:focus-visible::after { opacity: 1; }
   overflow: hidden;
   background: #d6ca9e;
 }
-:is(.level-xp, .plot-acceleration progress)::-webkit-progress-bar { background: #d6ca9e; }
-:is(.level-xp, .plot-acceleration progress)::-webkit-progress-value { background: #73964f; border-radius: 999px; }
-:is(.level-xp, .plot-acceleration progress)::-moz-progress-bar { background: #73964f; border-radius: 999px; }
+.level-xp::-webkit-progress-bar { background: #d6ca9e; }
+.level-xp::-webkit-progress-value { background: #73964f; border-radius: 999px; }
+.level-xp::-moz-progress-bar { background: #73964f; border-radius: 999px; }
 
 .level-route-heading, .level-route-title, .level-route-arrows { display: flex; align-items: center; gap: calc(6px * var(--d)); }
 .level-route-heading { justify-content: space-between; flex-wrap: wrap; margin: calc(12px * var(--d)) 0 calc(7px * var(--d)); }
@@ -1673,7 +1869,15 @@ html.kbd-nav .tank-production :is(button, .production-list):focus-visible { box-
 #modal .atlas-dialog .atlas-progress > span, #modal .atlas-dialog .atlas-progress > small { flex: 0 0 auto; }
 #modal .atlas-dialog .atlas-bar { flex: 1; }
 #modal .atlas-dialog .crop-card-art { display: grid; place-items: center; width: 100%; height: 100%; }
-#modal .atlas-dialog .crop-card-art > img { width: 78%; height: 78%; object-fit: contain; }
+/* 保持原画的方形裁切坐标，背包另由可见边界定位。 */
+#modal .atlas-dialog .crop-card-art > img {
+  width: auto;
+  max-width: 78%;
+  height: 78%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform: translateX(var(--harvest-x, 0%));
+}
 
 /* 浇水后的探索提示可跳过，不阻挡种植、商店、海钓或小动物。 */
 .discovery-guide { position: absolute; top: calc(88px * var(--d)); left: 50%; transform: translateX(-50%); display: flex; gap: calc(10px * var(--d)); width: min(calc(338px * var(--d)),calc(100% - 24px)); box-sizing: border-box; padding: calc(12px * var(--d)); border: 1px solid #c5a269; border-radius: calc(12px * var(--d)); background: #fff6df; box-shadow: 0 3px 0 #a5814a; color: #624821; pointer-events: auto; z-index: 10; }
@@ -1825,20 +2029,6 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 #modal .daily-dialog { --manor-dialog-mobile-height: 704; }
 #modal .ledger-dialog { --manor-dialog-mobile-height: 610; }
 #modal .bait-dialog { --manor-dialog-mobile-height: 670; }
-.quest-summary { display: flex; flex-direction: column; gap: calc(10px * var(--d)); background: #eee4bd; border: 1px solid #cfb87d; border-radius: calc(10px * var(--d)); padding: calc(12px * var(--d)) calc(16px * var(--d)); margin-bottom: calc(14px * var(--d)); color: #73532d; }
-.quest-summary-head { display: flex; align-items: center; gap: calc(14px * var(--d)); }
-.quest-summary-head > div { flex: 1; min-width: 0; }
-.quest-summary-head > span { font-size: calc(12px * var(--d)); white-space: nowrap; }
-.quest-progress { display: block; height: calc(7px * var(--d)); background: #d7c797; border-radius: 8px; margin-top: calc(6px * var(--d)); overflow: hidden; }
-.quest-progress i { display: block; height: 100%; background: #78a54c; }
-/* 领水档位：达到的档位用实色描边 + 勾，未达到的保持浅底，不只靠颜色区分 */
-.quest-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(8px * var(--d)); margin: 0; padding: 0; list-style: none; }
-.quest-tiers li { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6px * var(--d)); padding: calc(6px * var(--d)) calc(10px * var(--d)); border: 1px solid #d7c797; border-radius: calc(8px * var(--d)); background: #f6efd2; font-size: calc(12px * var(--d)); color: #94784c; }
-.quest-tiers li b { color: #357a89; font-size: calc(14px * var(--d)); white-space: nowrap; }
-.quest-tiers li.reached { border: 2px solid #78a54c; background: #edf3dc; color: #4d7230; font-weight: 700; }
-.light-note-mobile-rendering .quest-tiers { gap: 6px; }
-.light-note-mobile-rendering .quest-tiers li { flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; font-size: 11px; }
-.light-note-mobile-rendering .quest-tiers li b { font-size: 13px; }
 .manor-quests { display: grid; gap: calc(9px * var(--d)); }
 .manor-quest { display: flex; align-items: center; gap: calc(12px * var(--d)); border: 1px solid #dfc998; border-radius: calc(10px * var(--d)); padding: calc(12px * var(--d)); background: #fffbec; box-shadow: 0 3px 0 #e5d2a9; }
 .manor-quest > div:nth-child(2) { flex: 1; min-width: 0; }
@@ -1890,8 +2080,6 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 .light-note-mobile-rendering .manor-quest h3 { font-size: 13px; }
 .light-note-mobile-rendering .manor-quest small { font-size: 10px; }
 .light-note-mobile-rendering .quest-art { width: 28px; height: 34px; }
-.light-note-mobile-rendering .quest-summary { padding: 10px; gap: 8px; }
-.light-note-mobile-rendering .quest-summary-head > span { font-size: 10px; }
 /* ui-density-fixed: 庄园手机领取按钮保持共享触控下限，不受桌面密度影响。 */
 .light-note-mobile-rendering .manor-wallet { gap: 12px; padding: 16px; }
 .light-note-mobile-rendering .bait-choice { gap: 10px; padding: 12px; }
@@ -1912,11 +2100,6 @@ html.light-note-mobile-rendering #app .garden-play .seaside-courtyard .tank-capt
 #modal .inventory-dialog .seed-bait-badge {position:absolute;left:50%;bottom:calc(-6px * var(--d));transform:translateX(-50%);display:flex;align-items:center;gap:calc(3px * var(--d));padding:calc(2px * var(--d)) calc(6px * var(--d));border:1px solid #b49256;border-radius:calc(5px * var(--d));background:#fff4cf;color:#705127;font-size:calc(10px * var(--d));font-weight:700;white-space:nowrap;box-shadow:0 1px 0 #d1b47d;}
 #modal .inventory-dialog .seed-bait-badge img {width:calc(17px * var(--d));height:calc(17px * var(--d));}
 #modal .inventory-dialog .seed-choice .seed-pack {margin-bottom:calc(8px * var(--d));}
-.quest-summary-head > span {text-align:right;}
-.quest-summary-head > span > small {display:block;margin-top:calc(4px * var(--d));color:#94784c;}
-.quest-bucket {display:flex;align-items:center;gap:calc(12px * var(--d));margin-top:calc(24px * var(--d));padding:calc(14px * var(--d));border-top:1px dashed #ceb67f;color:#826539;font-size:calc(13px * var(--d));}
-.quest-bucket > .game-sprite {width:calc(32px * var(--d));height:calc(36px * var(--d));}
-.quest-bucket small {display:block;margin-top:calc(5px * var(--d));font-size:calc(11px * var(--d));color:#9a815b;}
 #gardenGuide > .discovery-area {position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;}
 .discovery-area[hidden] {display:none;}
 .discovery-guide {width:calc(255px * var(--d));padding:calc(9px * var(--d)) calc(12px * var(--d));}
@@ -2011,11 +2194,138 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 .light-note-mobile-rendering .supply-offers del {display:none;}
 @media(prefers-reduced-motion:reduce){.float-text.harvest-xp{animation:none;transform:translateY(-25px);}}
 
-/* 场景挂牌仅命名，动作落在水面与建筑本体。 */
-.quest-bucket > span:not(.game-sprite) {min-width:0;flex:1;}
-#modal .quest-bucket > .quest-claim-all {margin-left:auto;flex:0 0 auto;width:auto;min-width:calc(128px * var(--d));min-height:calc(36px * var(--d));font-size:calc(12px * var(--d));}
-.light-note-mobile-rendering .quest-bucket {flex-wrap:wrap;}
-.light-note-mobile-rendering #modal .quest-bucket > .quest-claim-all {width:100%;min-height:36px;}
+/* 每日任务与稀有种子来源共用外壳，仅任务把水桶固定在滚动区外。 */
+#modal .dialog.tabbed-dialog.daily-dialog[data-sync-view="daily"] {
+  max-height: min(var(--manor-dialog-available-height), calc(590px * var(--d)));
+}
+@media (min-width: 551px) {
+  #modal .daily-dialog[data-sync-view="daily"] { width: min(90vw, calc(670px * var(--d))); }
+}
+#modal .daily-dialog[data-sync-view="daily"] > .dialog-body {
+  padding: 0 calc(24px * var(--d)) calc(21px * var(--d));
+}
+.quest-summary {
+  display: grid;
+  gap: calc(11px * var(--d));
+  padding: calc(14px * var(--d)) calc(16px * var(--d));
+  background: linear-gradient(#f6edcd, #f2e6bd);
+  border: 1px solid #cfb87d;
+  border-radius: calc(10px * var(--d));
+  color: #674720;
+  font-size: calc(15px * var(--d));
+}
+.quest-summary-head, .quest-heading { display: flex; align-items: center; justify-content: space-between; }
+.quest-summary-head b { color: #51782c; margin-left: .3em; }
+.quest-summary-head span { color: #846237; font-size: calc(13px * var(--d)); }
+.quest-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(8px * var(--d));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.quest-tiers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4px * var(--d));
+  padding: calc(8px * var(--d)) calc(12px * var(--d));
+  border: 1px solid #d7c797;
+  border-radius: calc(8px * var(--d));
+  background: #f6efd2;
+  color: #825d2c;
+  font-size: calc(13px * var(--d));
+  white-space: nowrap;
+}
+.quest-tiers li b { font-size: calc(14px * var(--d)); }
+.quest-tiers li.reached { border-color: #78a54c; box-shadow: inset 0 0 0 1px #78a54c; background: #edf3dc; color: #456823; font-weight: 700; }
+.quest-heading { margin: calc(6px * var(--d)) 0 calc(3px * var(--d)); color: #795128; font-size: calc(14px * var(--d)); }
+.quest-achievements {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--d));
+  padding: 0;
+  min-height: calc(40px * var(--d));
+  color: #895b27;
+  font-size: calc(13px * var(--d));
+  font-weight: 650;
+  background: none;
+  border: none;
+}
+.quest-achievements:is(:hover, :focus-visible) { color: #4d7230; }
+.daily-dialog .manor-quests { gap: calc(10px * var(--d)); }
+.daily-dialog .manor-quests .manor-quest {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: calc(13px * var(--d));
+  min-height: calc(60px * var(--d));
+  padding: calc(9px * var(--d)) calc(15px * var(--d));
+}
+.daily-dialog .manor-quest h3 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.daily-dialog .quest-art { flex: none; width: calc(36px * var(--d)); height: calc(36px * var(--d)); }
+#modal .daily-dialog .manor-quest :is(.quest-go, .quest-done) { min-width: calc(72px * var(--d)); font-size: calc(13px * var(--d)); text-align: center; }
+.quest-done { color: #547334; }
+#modal .dialog.daily-dialog[data-sync-view="daily"] > .dialog-foot {
+  flex-wrap: nowrap;
+  gap: calc(12px * var(--d));
+  padding: calc(16px * var(--d)) calc(24px * var(--d)) calc(20px * var(--d));
+  background: linear-gradient(#f8edcd, #f6e5bb);
+}
+.daily-dialog .dialog-foot > .sprite-water { flex: none; width: calc(48px * var(--d)); height: calc(48px * var(--d)); }
+.quest-water { flex: 1; min-width: 0; color: #78522a; font-size: calc(15px * var(--d)); line-height: 1.45; }
+.quest-water b { color: #277b8c; font-size: 1.25em; }
+.quest-water small { display: block; margin-top: .15em; color: #805d30; font-size: calc(12px * var(--d)); }
+#modal .dialog.daily-dialog > .dialog-foot > .quest-claim-all {
+  flex: none;
+  min-width: calc(166px * var(--d));
+  min-height: calc(51px * var(--d));
+  font-size: calc(17px * var(--d));
+  white-space: nowrap;
+}
+#modal .dialog.daily-dialog > .dialog-foot > .quest-claim-all:disabled { color: #785f34; background: #e9dcb6; border-color: #cbaf75; box-shadow: none; }
+#modal .quest-claim-all:disabled .game-icon { display: none; }
+@media (max-width: 550px) {
+  #modal .daily-dialog[data-sync-view="daily"] > .dialog-body { padding: 0 calc(13px * var(--d)) calc(17px * var(--d)); }
+  .quest-summary { padding: calc(12px * var(--d)) calc(10px * var(--d)); font-size: calc(14px * var(--d)); }
+  .quest-summary-head span { font-size: calc(12px * var(--d)); }
+  .quest-tiers li { flex-direction: column; gap: calc(2px * var(--d)); padding: calc(6px * var(--d)) 0; font-size: calc(12px * var(--d)); }
+  .quest-tiers li b { font-size: calc(13px * var(--d)); }
+  .daily-dialog .manor-quests .manor-quest { gap: calc(9px * var(--d)); padding: calc(8px * var(--d)); }
+  .daily-dialog .manor-quest h3 { font-size: calc(14px * var(--d)); }
+  .daily-dialog .quest-art { width: calc(30px * var(--d)); height: calc(32px * var(--d)); }
+  #modal .dialog.daily-dialog[data-sync-view="daily"] > .dialog-foot {
+    gap: calc(7px * var(--d));
+    padding: calc(14px * var(--d)) calc(13px * var(--d)) calc(18px * var(--d));
+  }
+  .daily-dialog .dialog-foot > .sprite-water { width: calc(32px * var(--d)); height: calc(36px * var(--d)); }
+  .quest-water { font-size: calc(12px * var(--d)); }
+  .quest-water small { font-size: calc(11px * var(--d)); }
+  #modal .dialog.daily-dialog > .dialog-foot > .quest-claim-all {
+    min-width: calc(114px * var(--d));
+    min-height: calc(45px * var(--d));
+    font-size: calc(14px * var(--d));
+    padding: calc(8px * var(--d)) calc(10px * var(--d));
+    gap: calc(4px * var(--d));
+  }
+  #modal .daily-dialog .quest-claim-all .game-icon { width: calc(21px * var(--d)); height: calc(21px * var(--d)); }
+}
+@media (max-width: 375px) {
+  .daily-dialog .dialog-foot > .sprite-water { display: none; }
+}
+@media (max-height: 400px) {
+  #modal .dialog.daily-dialog[data-sync-view="daily"] > .dialog-head { padding-block: calc(5px * var(--d)); }
+  #modal .dialog.daily-dialog[data-sync-view="daily"] > .dialog-foot { padding-block: calc(6px * var(--d)) calc(10px * var(--d)); }
+}
+@media (min-width: 551px) and (max-height: 430px) {
+  .quest-summary { grid-template-columns: auto 1fr; padding: calc(5px * var(--d)) calc(8px * var(--d)); }
+  .quest-summary-head { flex-direction: column; align-items: flex-start; font-size: calc(13px * var(--d)); }
+  .quest-summary-head span, .quest-tiers li { font-size: calc(12px * var(--d)); }
+  .quest-tiers li { padding: 0 calc(5px * var(--d)); }
+  .quest-tiers li b { font-size: inherit; }
+  .quest-heading { margin: 0; }
+}
+
 .fx-harvest-crop {position:fixed;object-fit:contain;pointer-events:none;animation:harvest-crop-out .6s ease-out forwards;}
 @keyframes harvest-crop-out {0%,15%{opacity:1;transform:translateY(0);}100%{opacity:0;transform:translateY(-18px) scale(.92);}}
 .harvest-settling .plot-badge.empty {opacity:0;animation:plot-sow-in .18s .46s forwards;}
@@ -2062,7 +2372,7 @@ html.light-note-mobile-rendering .discovery-guide > .guide-dismiss {display:bloc
 }
 #modal .dialog.farm-shop-dialog :is(.shop-seed-actions, .shop-sale-summary) > .tile-btn.primary:enabled {
   border-color: #3f5f27;
-  background: linear-gradient(#769b4a, #567938);
+  background: linear-gradient(#769b4a, #567938) #567938;
   color: #fff9e7;
   box-shadow: inset 0 1px #adc884, 0 calc(2px * var(--d)) #3f5f27;
 }

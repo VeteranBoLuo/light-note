@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeAfdianPackageCheckoutUrl, openAfdianPackageCheckout } from './support';
+import { normalizeAfdianPackageCheckoutUrl, openAfdianDonation, openAfdianPackageCheckout } from './support';
 
 const PLAN = 'a'.repeat(32);
 const SKU = 'b'.repeat(32);
@@ -46,5 +46,23 @@ describe('爱发电固定商品入口', () => {
     const opener = vi.fn();
     expect(openAfdianPackageCheckout(url, opener)).toBe(false);
     expect(opener).not.toHaveBeenCalled();
+  });
+});
+
+describe('爱发电自愿赞助', () => {
+  it.each([1, 1.37, 6, 18, 50])('将 %s 元带入创作者自选发电页', (amount) => {
+    const open = vi.fn();
+    expect(openAfdianDonation(amount, open)).toBe(true);
+    const url = new URL(open.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe('https://afdian.com/order/create');
+    expect([...url.searchParams.keys()].sort()).toEqual(['custom_price', 'user_id']);
+    expect(url.searchParams.get('custom_price')).toBe(String(amount));
+    expect(url.searchParams.get('user_id')).toMatch(/^[a-f0-9]{32}$/);
+  });
+
+  it.each([0, 0.99, 1.001, 50.01, Infinity, NaN])('拒绝无效金额 %s', (amount) => {
+    const open = vi.fn();
+    expect(openAfdianDonation(amount, open)).toBe(false);
+    expect(open).not.toHaveBeenCalled();
   });
 });

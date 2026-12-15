@@ -43,7 +43,7 @@
       </div>
       <BLoading v-else :loading="loading">
         <div class="wr-workspace">
-          <div class="wr-poster-column">
+          <div v-show="!isMobile || !analysisOpen" class="wr-poster-column">
             <div class="wr-poster-stage" :style="stageStyle">
               <WeeklyReportPoster
                 ref="posterRef"
@@ -57,7 +57,37 @@
               <SvgIcon :src="icon.message.info" size="14" />{{ exportHint }}
             </p>
           </div>
-          <WeeklyReportInsights :report="shown" :read-only="isAdminContext" @navigate="navigate" />
+          <section v-if="analysisOpen" class="wr-analysis">
+            <h3>{{ t('growth.wrDraft') }}</h3>
+            <p v-if="isMobile" class="wr-hint">{{ t('growth.wrArchiveHint') }}</p>
+            <BInput
+              v-if="draftReady"
+              v-model:value="draft"
+              type="textarea"
+              :rows="12"
+              :maxlength="12000"
+              :disabled="archiving"
+              :aria-label="t('growth.wrDraft')"
+            />
+            <AiSkillPanel
+              v-else
+              :title="t('growth.wrAnalyze')"
+              skill-id="routine.weekly_report"
+              surface="weekly_report"
+              :initial-input="{ period: shownKey, start: shown.start, dataEnd: shown.dataEnd }"
+              :actions="[{ id: 'analyze', label: t('growth.wrAnalyze') }]"
+              auto-run-action-id="analyze"
+              explicit-run
+              streaming
+              plain-stream
+              :show-header="false"
+              :show-grounding="false"
+              :show-result-actions="false"
+              @result="receiveDraft"
+            />
+            <p v-if="saveError" class="wr-save-error" role="alert">{{ saveError }}</p>
+          </section>
+          <WeeklyReportInsights v-else :report="shown" :read-only="isAdminContext" @navigate="navigate" />
         </div>
       </BLoading>
     </div>
@@ -67,16 +97,30 @@
         <p v-if="!isMobile" class="wr-hint" :class="{ 'is-warn': shown?.blank }">
           <SvgIcon :src="icon.message.info" size="16" />{{ exportHint }}
         </p>
-        <div class="wr-footer-actions">
+        <div v-if="analysisOpen" class="wr-footer-actions">
+          <BButton :disabled="archiving" @click="analysisOpen = false">{{ t('growth.wrBack') }}</BButton>
+          <BButton type="primary" :loading="archiving" :disabled="archiving || !draft.trim()" @click="saveDraft">
+            {{ t('growth.wrArchiveNote') }}
+          </BButton>
+        </div>
+        <div v-else class="wr-footer-actions">
           <BButton
+            v-if="!isAdminContext && shownKey !== 'history' && (shown?.archive || aiAvailable)"
             type="primary"
-            :loading="cloudSaving"
-            :disabled="exportDisabled || isAdminContext || (posterActionBusy && !cloudSaving)"
-            :title="isAdminContext ? t('growth.adminContextActionUnavailable') : ''"
-            @click="savePosterToCloud"
+            :disabled="loading || posterActionBusy || (!shown?.archive && exportDisabled) || shown?.archive?.trashed"
+            :title="shown?.archive?.trashed ? t('growth.wrTrashed') : undefined"
+            @click="openAnalysis"
           >
-            <SvgIcon v-if="!cloudSaving" class="wr-action-icon" :src="icon.common.folder" size="16" />
-            <span class="wr-action-label">{{ t('growth.wrSaveToCloud') }}</span>
+            <SvgIcon class="wr-action-icon" :src="icon.common.magicWand" size="16" />
+            <span class="wr-action-label">{{
+              t(
+                shown?.archive?.trashed
+                  ? 'growth.wrTrashed'
+                  : shown?.archive
+                    ? 'growth.wrViewNote'
+                    : 'growth.wrAnalyze',
+              )
+            }}</span>
           </BButton>
           <BButton :loading="sharing" :disabled="exportDisabled || (posterActionBusy && !sharing)" @click="sharePoster">
             <SvgIcon v-if="!sharing" class="wr-action-icon" :src="icon.cloudSpace.share" size="15" />
@@ -100,6 +144,10 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter, type RouteLocationRaw } from 'vue-router';
+  import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
+  import type { AiSkillResponse } from '@lightnote/shared/ai-skill-protocol';
+  import BInput from '@/components/base/BasicComponents/BInput.vue';
+  import { useAiSkillAvailability } from '@/composables/useAiSkillAvailability';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
@@ -111,7 +159,7 @@
   import { usePosterExport } from '@/composables/usePosterExport';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useUserStore } from '@/store';
-  import { getWeeklyReport } from '@/api/growthApi';
+  import { archiveWeeklyReport, getWeeklyReport } from '@/api/growthApi';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import {
     normalizeWeeklyReport,
@@ -175,7 +223,7 @@
   const activeTab = computed({
     get: () => (activeKey.value === 'history' ? '' : activeKey.value),
     set: (value: string) => {
-      if (posterActionBusy.value) return;
+      if (posterActionBusy.value || archiving.value) return;
       if (value === 'current' || value === 'last') void showPeriod(value);
     },
   });
@@ -292,6 +340,7 @@
     return shownKey.value === 'history' ? t('growth.wrPeriodHistory') : t('growth.wrPeriodComplete');
   });
   const exportHint = computed(() => {
+    if (analysisOpen.value) return t('growth.wrArchiveHint');
     if (!shown.value?.blank) return t('growth.wrSaveTip');
     return shown.value.inProgress ? t('growth.wrBlankTip') : t('growth.wrBlankTipPast');
   });
@@ -357,16 +406,77 @@
     );
   }
 
+  const { available: aiAvailable } = useAiSkillAvailability('routine.weekly_report');
+  const analysisOpen = ref(false);
+  const draftReady = ref(false);
+  const draft = ref('');
+  const archiving = ref(false);
+  const saveError = ref('');
+  let archiveGeneration = 0;
+  watch(
+    [modalVisible, reportOwnerKey, activeKey, () => shown.value?.start],
+    () => {
+      archiveGeneration++;
+      analysisOpen.value = false;
+      archiving.value = false;
+      draftReady.value = false;
+      draft.value = '';
+      saveError.value = '';
+    },
+    { flush: 'sync' },
+  );
+
+  function openAnalysis() {
+    const archive = shown.value?.archive;
+    if (archive && !archive.trashed) return navigate({ path: '/noteLibrary', query: { preview: archive.noteId } });
+    analysisOpen.value = true;
+    void nextTick(() => bodyRef.value?.closest('.weekly-report-content')?.scrollTo?.(0, 0));
+  }
+
+  function receiveDraft(response: AiSkillResponse) {
+    if (response.result?.kind !== 'grounded_markdown' || typeof response.result.content !== 'string') return;
+    draft.value = response.result.content;
+    draftReady.value = true;
+  }
+
+  async function saveDraft() {
+    const report = shown.value;
+    if (archiving.value || !report?.start || !report.dataEnd || shownKey.value === 'history' || !draft.value.trim())
+      return;
+    const token = ++archiveGeneration;
+    const period = shownKey.value;
+    const fields = { period, start: report.start, dataEnd: report.dataEnd, draft: draft.value, locale: locale.value };
+    archiving.value = true;
+    saveError.value = '';
+    try {
+      const card = await posterFile();
+      if (token !== archiveGeneration) return;
+      const response = await archiveWeeklyReport(card, fields);
+      if (token !== archiveGeneration) return;
+      if (response.status !== 200 || !response.data?.noteId)
+        throw new Error(response.msg || t('growth.wrArchiveFailed'));
+      const saved = { ...report, archive: { noteId: String(response.data.noteId), trashed: false } };
+      cache.set(period, saved);
+      shown.value = saved;
+      analysisOpen.value = false;
+      message.success(t('growth.wrArchived'));
+    } catch (cause) {
+      if (token === archiveGeneration)
+        saveError.value = cause instanceof Error ? cause.message : t('growth.wrArchiveFailed');
+    } finally {
+      if (token === archiveGeneration) archiving.value = false;
+    }
+  }
+
   /* ---------- 导出、分享与保存 ---------- */
   const exportDisabled = computed(() => !shown.value || shown.value.blank || loading.value);
   const {
     exporting,
     sharing,
-    cloudSaving,
+    posterFile,
     busy: posterActionBusy,
     downloadPoster,
     sharePoster,
-    savePosterToCloud,
   } = usePosterExport({
     posterRoot: () => posterRef.value?.root,
     width: POSTER_WIDTH,
@@ -483,6 +593,26 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--ui-space-16, 16px);
+  }
+  .wr-analysis {
+    display: grid;
+    align-content: start;
+    gap: var(--ui-space-12, 12px);
+    min-width: 0;
+    padding: var(--ui-space-16, 16px);
+    background: var(--workspace-panel-bg-color);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 12px;
+  }
+  .wr-analysis h3,
+  .wr-save-error {
+    margin: 0;
+  }
+  .wr-analysis h3 {
+    font-size: var(--ui-font-16, 16px);
+  }
+  .wr-save-error {
+    color: var(--danger-color);
   }
   .wr-poster-column {
     min-width: 0;

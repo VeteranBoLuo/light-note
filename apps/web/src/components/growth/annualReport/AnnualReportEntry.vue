@@ -21,7 +21,7 @@
       icon-only
       class="annual-entry__dismiss"
       :aria-label="t('annualReport.entry.dismiss')"
-      @click="entry.markSeen"
+      @click="entry.dismissToday"
     >
       <SvgIcon :src="icon.common.close" size="14" />
     </BButton>
@@ -38,14 +38,14 @@
   import { useAnnualReportEntry } from '@/composables/useAnnualReportEntry';
 
   /**
-   * 年度报告入口行。「今日」：未看过时显示，可关闭（关闭即记为已读）；
+   * 年度报告入口行。「今日」可单独关闭，不清除成长中心红点；
    * 移动成长中心：入口期内一直显示，没看过时带红点。
    */
   const props = withDefaults(defineProps<{ dismissible?: boolean; source: string }>(), { dismissible: true });
   const { t } = useI18n();
   const router = useRouter();
   const entry = useAnnualReportEntry();
-  const shown = computed(() => (props.dismissible ? entry.unseen.value : entry.visible.value));
+  const shown = computed(() => (props.dismissible ? entry.todayVisible.value : entry.visible.value));
 
   function open() {
     void router.push(entry.route);

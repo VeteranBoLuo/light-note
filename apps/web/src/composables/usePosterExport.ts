@@ -167,5 +167,5 @@ export function usePosterExport(options: PosterExportOptions) {
     }
   }
 
-  return { exporting, sharing, cloudSaving, busy, downloadPoster, sharePoster, savePosterToCloud };
+  return { exporting, sharing, cloudSaving, busy, posterFile, downloadPoster, sharePoster, savePosterToCloud };
 }

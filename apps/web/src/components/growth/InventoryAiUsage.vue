@@ -72,7 +72,12 @@
       return [
         metric('available', 'aiQuotaOneTime.available', available),
         metric('balance', 'growth.assetAiBalance', quota.bonusTokens),
-        metric('pending', 'aiQuotaOneTime.pending', quota.pendingReservedTokens, t('aiQuotaOneTime.pendingHint')),
+        metric(
+          'pending',
+          'aiQuotaOneTime.pending',
+          quota.pendingReservedTokens,
+          pendingTokens.value > 0 ? t('aiQuotaOneTime.pendingHint') : '',
+        ),
       ];
     }
     if (!Number.isFinite(quota.dailyQuota) || !Number.isFinite(quota.dailyUsed) || !Number.isFinite(quota.dailyRemaining))

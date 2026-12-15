@@ -1,3 +1,4 @@
+import { MEMBER_SKU, activateMembership } from './lifetimeMembership.js';
 import crypto from 'node:crypto';
 import { creditAiBonusTokens } from './aiBonusWallet.js';
 import { earnStorage } from './points.js';
@@ -401,6 +402,12 @@ export async function syncAfdianPackageEntitlementForOrder(connection, order, { 
       ? Number(order.base_storage_mb || 0)
       : predictedStorage;
 
+  if (order.intent_type === 'permanent' && order.sku_id === MEMBER_SKU) {
+    if (storageMb !== 512 || aiTokens !== 0) return pending(SUPPORT_ENTITLEMENT_STATUS.MANUAL_REVIEW, 'membership_snapshot_invalid');
+    if (!await activateMembership(connection, String(order.light_note_user_id), order.id)) {
+      return pending(SUPPORT_ENTITLEMENT_STATUS.MANUAL_REVIEW, 'membership_already_active');
+    }
+  }
   let aiLedgerEntryId = null;
   let storageLogRef = null;
   if (aiTokens > 0) {

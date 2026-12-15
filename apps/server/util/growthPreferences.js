@@ -90,6 +90,8 @@ function fromRow(row) {
     lowPressureMode: Boolean(Number(row.lowPressureMode)),
     timezone: normalizeTimezone(row.timezone),
     utcOffsetMinutes: normalizeOffset(row.utcOffsetMinutes),
+    rewardPreviousTimezone: row.rewardPreviousTimezone || null,
+    rewardTimezoneSwitchAtMs: Number(row.rewardTimezoneSwitchAtMs) || null,
     pointsGoalItemId: String(row.pointsGoalItemId || '').trim() || null,
     pointsGoalEnabled: Boolean(Number(row.pointsGoalEnabled)),
   };
@@ -127,29 +129,70 @@ export async function getGrowthCalendarContext(userId, { db = pool, now = new Da
   return growthCalendarAt(preferences, now, Number(offsetRow?.serverOffset || 0));
 }
 
+function nextTimezoneDay(now, timezone) {
+  const minuteMs = 60_000;
+  const minute = Math.floor(now.getTime() / minuteMs);
+  const dayAt = (index) => {
+    const instant = new Date(index * minuteMs);
+    return dayKeyAtOffset(instant, offsetForTimezone(timezone, instant));
+  };
+  const today = dayAt(minute);
+  let low = minute;
+  let high = minute + 30 * 60;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (dayAt(middle) > today) high = middle;
+    else low = middle;
+  }
+  return high * minuteMs;
+}
+
 /** The same account calendar for database reads and lightweight scheduled candidates. */
 export function growthCalendarAt(preferences = {}, now = new Date(), serverOffsetMinutes = 0) {
-  const timezone = normalizeTimezone(preferences.timezone);
+  const switchesAt = Number(preferences.rewardTimezoneSwitchAtMs);
+  const previousTimezone = preferences.rewardPreviousTimezone;
+  const timezone = normalizeTimezone(previousTimezone && now.getTime() < switchesAt ? previousTimezone : preferences.timezone);
   // IANA 时区在夏令时切换时动态计算偏移；持久化 offset 只作为旧运行时的兼容兜底。
   const utcOffsetMinutes = normalizeOffset(
     offsetForTimezone(timezone, now) ?? preferences.utcOffsetMinutes,
   );
+  let dayClock = now;
+  let dayOffset = utcOffsetMinutes;
+  let previousRewardDay;
+  const elapsed = now.getTime() - switchesAt;
+  if (previousTimezone && switchesAt > 0 && elapsed >= 0 && elapsed < 30 * 3_600_000) {
+    const lastOldInstant = new Date(switchesAt - 1);
+    const previousOffset = offsetForTimezone(previousTimezone, lastOldInstant);
+    const lastOldDay = dayKeyAtOffset(lastOldInstant, previousOffset);
+    const newDay = dayKeyAtOffset(now, utcOffsetMinutes);
+    // A westward date-line crossing can momentarily move the clock behind the last reward day.
+    if (newDay < lastOldDay) {
+      dayClock = lastOldInstant;
+      dayOffset = previousOffset;
+    } else {
+      const firstNewInstant = new Date(switchesAt);
+      if (newDay === dayKeyAtOffset(firstNewInstant, offsetForTimezone(timezone, firstNewInstant)) &&
+          lastOldDay < dayKeyAtOffset(now, utcOffsetMinutes, -1)) {
+        previousRewardDay = lastOldDay;
+      }
+    }
+  }
   return {
     weeklyActiveTarget: preferences.weeklyActiveTarget,
     timezone,
     utcOffsetMinutes,
     serverOffsetMinutes,
     shiftMinutes: utcOffsetMinutes - serverOffsetMinutes,
-    dayKey: dayKeyAtOffset(now, utcOffsetMinutes),
-    weekKey: weekKeyAtOffset(now, utcOffsetMinutes),
-    previousDayKey: dayKeyAtOffset(now, utcOffsetMinutes, -1),
+    dayKey: dayKeyAtOffset(dayClock, dayOffset),
+    weekKey: weekKeyAtOffset(dayClock, dayOffset),
+    previousDayKey: previousRewardDay || dayKeyAtOffset(dayClock, dayOffset, -1),
     makeupDays: Array.from({ length: MAKEUP_WINDOW_DAYS }, (_, index) =>
-      dayKeyAtOffset(now, utcOffsetMinutes, -(index + 1)),
+      dayKeyAtOffset(dayClock, dayOffset, -(index + 1)),
     ),
   };
 }
 
-export async function getGrowthPreferences(userId, { db = pool } = {}) {
+export async function getGrowthPreferences(userId, { db = pool, lock = false } = {}) {
   if (!userId || userId === 'visitor') return { ...DEFAULT_GROWTH_PREFERENCES };
   const [[row]] = await db.query(
     `SELECT weekly_active_target AS weeklyActiveTarget,
@@ -158,10 +201,12 @@ export async function getGrowthPreferences(userId, { db = pool } = {}) {
             low_pressure_mode AS lowPressureMode,
             timezone,
             utc_offset_minutes AS utcOffsetMinutes,
+            reward_previous_timezone AS rewardPreviousTimezone,
+            reward_timezone_switch_at_ms AS rewardTimezoneSwitchAtMs,
             points_goal_item_id AS pointsGoalItemId,
             points_goal_enabled AS pointsGoalEnabled
        FROM user_growth_preferences
-      WHERE user_id = ? LIMIT 1`,
+      WHERE user_id = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
     [String(userId)],
   );
   return fromRow(row);
@@ -184,45 +229,48 @@ export async function updatePointsGoalPreference(userId, { itemId = null, enable
   return { ok: true, pointsGoalItemId: normalizedItemId || null, pointsGoalEnabled: enabled };
 }
 
-export async function updateGrowthPreferences(userId, patch = {}, { db = pool } = {}) {
+export async function updateGrowthPreferences(userId, patch = {}, { db = pool, now } = {}) {
   if (!userId || userId === 'visitor') return { ok: false, reason: 'visitor' };
   const invalidReason = invalidPatchReason(patch);
   if (invalidReason) return { ok: false, reason: invalidReason };
-  const current = await getGrowthPreferences(userId, { db });
-  const requestedTarget =
-    patch.weeklyActiveTarget == null ? current.weeklyActiveTarget : Number(patch.weeklyActiveTarget);
-  if (!WEEKLY_TARGETS.has(requestedTarget)) return { ok: false, reason: 'invalid_weekly_target' };
-  const next = {
-    weeklyActiveTarget: requestedTarget,
-    streakReminderEnabled:
-      patch.streakReminderEnabled == null ? current.streakReminderEnabled : Boolean(patch.streakReminderEnabled),
-    celebrationEnabled:
-      patch.celebrationEnabled == null ? current.celebrationEnabled : Boolean(patch.celebrationEnabled),
-    lowPressureMode: patch.lowPressureMode == null ? current.lowPressureMode : Boolean(patch.lowPressureMode),
-    timezone: patch.timezone == null ? current.timezone : String(patch.timezone).trim(),
-    utcOffsetMinutes: patch.utcOffsetMinutes == null ? current.utcOffsetMinutes : Number(patch.utcOffsetMinutes),
-  };
-  await db.query(
-    `INSERT INTO user_growth_preferences
-       (user_id, weekly_active_target, streak_reminder_enabled, celebration_enabled,
-        low_pressure_mode, timezone, utc_offset_minutes)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       weekly_active_target = VALUES(weekly_active_target),
-       streak_reminder_enabled = VALUES(streak_reminder_enabled),
-       celebration_enabled = VALUES(celebration_enabled),
-       low_pressure_mode = VALUES(low_pressure_mode),
-       timezone = VALUES(timezone),
-       utc_offset_minutes = VALUES(utc_offset_minutes)`,
-    [
-      String(userId),
-      next.weeklyActiveTarget,
-      next.streakReminderEnabled ? 1 : 0,
-      next.celebrationEnabled ? 1 : 0,
-      next.lowPressureMode ? 1 : 0,
-      next.timezone,
-      next.utcOffsetMinutes,
-    ],
-  );
-  return { ok: true, ...next };
+  if (patch.weeklyActiveTarget != null && !WEEKLY_TARGETS.has(Number(patch.weeklyActiveTarget))) {
+    return { ok: false, reason: 'invalid_weekly_target' };
+  }
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('INSERT IGNORE INTO user_growth_preferences (user_id) VALUES (?)', [String(userId)]);
+    const current = await getGrowthPreferences(userId, { db: conn, lock: true });
+    const clock = now || new Date();
+    const activeTimezone = growthCalendarAt(current, clock).timezone;
+    const next = {
+      weeklyActiveTarget: Number(patch.weeklyActiveTarget ?? current.weeklyActiveTarget),
+      streakReminderEnabled: patch.streakReminderEnabled ?? current.streakReminderEnabled,
+      celebrationEnabled: patch.celebrationEnabled ?? current.celebrationEnabled,
+      lowPressureMode: patch.lowPressureMode ?? current.lowPressureMode,
+      timezone: String(patch.timezone ?? current.timezone).trim(),
+      utcOffsetMinutes: Number(patch.utcOffsetMinutes ?? current.utcOffsetMinutes),
+      rewardPreviousTimezone: current.rewardPreviousTimezone,
+      rewardTimezoneSwitchAtMs: current.rewardTimezoneSwitchAtMs,
+    };
+    if (next.timezone !== current.timezone) {
+      next.rewardPreviousTimezone = next.timezone === activeTimezone ? null : activeTimezone;
+      next.rewardTimezoneSwitchAtMs = next.rewardPreviousTimezone ? nextTimezoneDay(clock, activeTimezone) : null;
+    }
+    await conn.query(
+      `UPDATE user_growth_preferences SET weekly_active_target=?, streak_reminder_enabled=?,
+        celebration_enabled=?, low_pressure_mode=?, timezone=?, utc_offset_minutes=?,
+        reward_previous_timezone=?, reward_timezone_switch_at_ms=? WHERE user_id=?`,
+      [next.weeklyActiveTarget, Number(next.streakReminderEnabled), Number(next.celebrationEnabled),
+        Number(next.lowPressureMode), next.timezone, next.utcOffsetMinutes, next.rewardPreviousTimezone,
+        next.rewardTimezoneSwitchAtMs, String(userId)],
+    );
+    await conn.commit();
+    return { ok: true, ...next };
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
 }

@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { ensureMembershipSchema } from '../lifetimeMembership.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -48,9 +49,12 @@ describe.skipIf(!socketPath)('年度报告真实 MySQL 聚合', () => {
     await admin.query(`CREATE DATABASE ${schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
     state.db = mysql.createPool({ socketPath, user: 'root', database: schema, connectionLimit: 6 });
     await state.db.query('SET FOREIGN_KEY_CHECKS=0');
+    await ensureMembershipSchema(state.db);
     // DDL only: never import application data, credentials or a production snapshot.
     for (const path of [
       '../../tag_db.sql',
+      '../../migrations/20261211_weekly_report_archives.sql',
+      '../../migrations/20261215_annual_report_archives.sql',
       '../../migrations/20260708_growth.sql',
       '../../migrations/20260715_todo_action_center.sql',
       '../../migrations/20260715_resource_inbox.sql',
@@ -58,6 +62,8 @@ describe.skipIf(!socketPath)('年度报告真实 MySQL 聚合', () => {
       const sql = await readFile(new URL(path, import.meta.url), 'utf8');
       for (const ddl of sql.match(/^CREATE TABLE[\s\S]*?;(?=\s*(?:\n|$))/gm) || []) await state.db.query(ddl);
     }
+    // 历史库的版本表使用 general_ci，笔记与归档表使用 unicode_ci，不能只测新建库的同排序规则。
+    await state.db.query('ALTER TABLE note_versions CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
     await state.db.query('ALTER TABLE user_growth ADD last_notified_level INT NOT NULL DEFAULT 1');
     const { ensurePointsSchema } = await import('../points.js');
     const { ensureGrowthCenterSchema } = await import('../growthCenterSchema.js');
@@ -287,25 +293,130 @@ describe.skipIf(!socketPath)('年度报告真实 MySQL 聚合', () => {
     expect(otherDashboard.achievements.some((item) => item.key === 'annual_review_2026')).toBe(false);
   });
 
-  it('notifies accounts with a report once and skips empty accounts', async () => {
+  it('sends one official notice even after an early recall, respecting eligibility and preferences', async () => {
     const { sendAnnualReportNotices, annualReportNoticeId } = await import('./notice.js');
-    const noticeNow = new Date('2026-12-15T10:00:00+08:00');
-    // 验收账号、少数据账号和另一账号（今年有 1 条书签）各一条；空账号没有报告，不通知。
-    expect(await sendAnnualReportNotices({ year: 2026, now: noticeNow })).toBe(3);
-    expect(await sendAnnualReportNotices({ year: 2026, now: noticeNow })).toBe(0);
-    expect(await sendAnnualReportNotices({ year: 2026, now: new Date('2026-12-22T10:00:00+08:00') })).toBe(0);
+    const noticeNow = new Date('2027-01-01T10:00:00+08:00');
+    const db = { query: vi.fn() };
+    expect(await sendAnnualReportNotices({ year: 2026, now: new Date('2026-12-15T10:00:00+08:00'), db })).toBe(0);
+    expect(db.query).not.toHaveBeenCalled();
+
+    // 按旧版真实 ID 复现提前误发后撤回的记录。正式开放时，其中一个账号已关闭站内通知。
+    const earlyId = (id) => createHash('md5').update(`annual-report:2026:${id}`).digest('hex');
+    for (const id of [actor, other]) {
+      await state.db.query(
+        `INSERT INTO notification (id, user_id, type, title, meta, create_time, recalled, del_flag)
+         VALUES (?, ?, 'system', '提前通知', '{"annualReport":2026}', '2026-12-15 10:00:00', 1, 1)`,
+        [earlyId(id), id],
+      );
+    }
+    await state.db.query(`UPDATE user SET preferences = '{"notificationsInApp":false}' WHERE id = ?`, [other]);
+    try {
+      // 两个调度实例同时启动时，只统计真正新增的正式通知。
+      const run = () => sendAnnualReportNotices({ year: 2026, now: noticeNow });
+      const counts = await Promise.all([run(), run()]);
+      expect(counts[0] + counts[1]).toBe(2);
+      expect(await run()).toBe(0);
+    } finally {
+      await state.db.query('UPDATE user SET preferences = NULL WHERE id = ?', [other]);
+    }
     const [rows] = await state.db.query(
-      'SELECT id, user_id AS userId, link, meta FROM notification WHERE user_id IN (?) ORDER BY user_id',
+      `SELECT id, user_id AS userId, link, meta, is_read AS isRead FROM notification
+       WHERE user_id IN (?) AND recalled = 0 AND del_flag = 0 ORDER BY user_id`,
       [[actor, light, empty, other]],
     );
-    expect(rows.map((row) => row.userId).sort()).toEqual([actor, light, other].sort());
+    expect(rows.map((row) => row.userId)).toEqual([actor, light]);
     for (const row of rows) {
+      expect(row.isRead).toBe(0);
       expect(row.id).toBe(annualReportNoticeId(2026, row.userId));
       expect(row.link).toBe('/growth/annual/2026');
       const meta = typeof row.meta === 'string' ? JSON.parse(row.meta) : row.meta;
       expect(meta).toEqual({ annualReport: 2026 });
     }
-    expect(rows.some((row) => row.userId === empty)).toBe(false);
+    const [early] = await state.db.query(
+      'SELECT id FROM notification WHERE id IN (?) AND recalled = 1 AND del_flag = 1 AND browser_push_pending = 0',
+      [[earlyId(actor), earlyId(other)]],
+    );
+    expect(early).toHaveLength(2);
+
+    // 正式通知本身被撤回后不再重发。新恢复偏好的账号在窗口内只能补发一次。
+    await state.db.query('UPDATE notification SET recalled = 1, del_flag = 1 WHERE id = ?', [
+      annualReportNoticeId(2026, actor),
+    ]);
+    const nextDay = new Date('2027-01-02T10:00:00+08:00');
+    expect(await sendAnnualReportNotices({ now: nextDay })).toBe(1);
+    const [[late]] = await state.db.query('SELECT user_id FROM notification WHERE id = ?', [
+      annualReportNoticeId(2026, other),
+    ]);
+    expect(late.user_id).toBe(other);
+    expect(await sendAnnualReportNotices({ now: nextDay })).toBe(0);
+    expect(await sendAnnualReportNotices({ now: new Date('2027-01-08T10:00:00+08:00') })).toBe(0);
+  });
+
+  it('notifies a dismissed entry and a v1 reader once, skipping actual opens before or during the scan', async () => {
+    const { sendAnnualReportNotices } = await import('./notice.js');
+    const { markFeatureAnnouncementSeen } = await import('../services/featureAnnouncementService.js');
+    const read = 'annual-read';
+    const during = 'annual-during';
+    const old = 'annual-old';
+    const dismissed = 'annual-dismissed';
+    const later = 'annual-later';
+    const users = [read, during, old, dismissed, later];
+    for (const id of users) {
+      await state.db.query(
+        `INSERT INTO user (id, alias, role, create_time, preferences)
+         VALUES (?, ?, 'user', '2026-01-01 00:00:00', '{"featureAnnouncements":{"annual-report-2026":"annual-report-2026-v1"}}')`,
+        [id, id],
+      );
+      await insertBookmark(id, id, '2026-06-01 12:00:00', 'https://annual.example/');
+    }
+    const markRead = (userId, time, opened = true) => markFeatureAnnouncementSeen({
+      userId,
+      opened,
+      announcementId: 'annual-report-2026',
+      version: 'annual-report-2026-v2',
+      now: new Date(`2027-01-01T${time}+08:00`),
+      db: state.db,
+    });
+    await markRead(read, '00:00:00');
+    await markRead(dismissed, '01:00:00', false);
+    await markRead(later, '02:00:00', false);
+    await markRead(later, '03:00:00');
+    // 另一台设备延迟提交的关闭请求不能覆盖已经打开的事实。
+    await markRead(later, '04:00:00', false);
+    // 第一批名单已取出，在写第一条通知前模拟另一台设备打开年报。
+    const db = {
+      query: (...args) => state.db.query(...args),
+      getConnection: vi.fn(() => state.db.getConnection()).mockImplementationOnce(async () => {
+        await markRead(during, '10:00:01');
+        return state.db.getConnection();
+      }),
+    };
+    await sendAnnualReportNotices({ now: new Date('2027-01-01T10:00:00+08:00'), db });
+    await sendAnnualReportNotices({ now: new Date('2027-01-02T10:00:00+08:00') });
+    const [rows] = await state.db.query('SELECT user_id FROM notification WHERE user_id IN (?)', [users]);
+    expect(rows.map((row) => row.user_id).sort()).toEqual([dismissed, old]);
+  });
+
+  it('persists the official read for new and previously seen accounts without losing other preferences', async () => {
+    const { markFeatureAnnouncementSeen } = await import('../services/featureAnnouncementService.js');
+    const announcementId = 'annual-report-2026';
+    const version = 'annual-report-2026-v2';
+    for (const previous of [{}, { featureAnnouncements: { [announcementId]: 'annual-report-2026-v1', other: 'keep' } }]) {
+      const prefs = { theme: 'night', ...previous };
+      await state.db.query('UPDATE user SET preferences = ? WHERE id = ?', [JSON.stringify(prefs), empty]);
+      await markFeatureAnnouncementSeen({
+        userId: empty,
+        announcementId,
+        version,
+        now: new Date('2027-01-01T00:00:00+08:00'),
+        db: state.db,
+      });
+      const [[row]] = await state.db.query('SELECT preferences FROM user WHERE id = ?', [empty]);
+      expect(typeof row.preferences === 'string' ? JSON.parse(row.preferences) : row.preferences).toEqual({
+        theme: 'night',
+        featureAnnouncements: { ...previous.featureAnnouncements, [announcementId]: version },
+      });
+    }
   });
 
   it('falls back to the earliest own record when the registration time is missing', async () => {

@@ -1,3 +1,4 @@
+import { ensureMembershipSchema } from './lifetimeMembership.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
@@ -84,9 +85,11 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
       ADD last_notified_level INT NOT NULL DEFAULT 1, ADD points INT NOT NULL DEFAULT 0,
       ADD equipped_title VARCHAR(64), ADD equipped_frame VARCHAR(64), ADD equipped_background VARCHAR(64),
       ADD storage_bonus_mb INT NOT NULL DEFAULT 0`);
+    await ensureMembershipSchema(state.db);
     await state.db.query(`CREATE TABLE user_growth_preferences (
       user_id VARCHAR(64) PRIMARY KEY, weekly_active_target INT, streak_reminder_enabled INT,
       celebration_enabled INT, low_pressure_mode INT, timezone VARCHAR(64), utc_offset_minutes INT,
+      reward_previous_timezone VARCHAR(64), reward_timezone_switch_at_ms BIGINT,
       points_goal_item_id VARCHAR(64), points_goal_enabled INT) ENGINE=InnoDB`);
     await state.db.query(`CREATE TABLE points_log (
       id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id VARCHAR(64), delta INT, reason VARCHAR(32),

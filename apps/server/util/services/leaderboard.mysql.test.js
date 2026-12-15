@@ -291,6 +291,9 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     const [[openingNotices]] = await state.db.query("SELECT COUNT(*) AS n FROM notification WHERE source_type = 'leaderboard_open'");
     expect(openingNotices.n).toBe(0);
     await runLeaderboardSettlement({ db: state.db, config, now: current });
+    expect(await read('player-2', 'week', true, current)).toMatchObject({
+      weekly: { mode: 'observation', paidSlots: 0 }, rows: [{ rank: 1, score: 999, rewardState: 'none' }],
+    });
     const live = await read('player-2');
     expect(live.mine).toMatchObject({ rank: 2, qualified: true, rewardSlot: 2, rewardPoints: 77 });
     expect(live.rows[2]).toMatchObject({ rank: 3, qualified: false, rewardSlot: null });
@@ -323,9 +326,12 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       expect(uncredited.n).toBe(0);
       expect(noReceipt.n).toBe(0);
       expect(balance?.points ?? 0).toBe(0);
-      expect(await read('player-1', 'week', true, monday)).toMatchObject({
-        rows: [], mine: { rewardState: 'pending' }, weekly: { slots: 2, paidSlots: 0, pendingSlots: 1 },
+      const waiting = await read('player-1', 'week', true, monday);
+      expect(waiting).toMatchObject({
+        mine: { rewardState: 'pending' }, weekly: { slots: 2, paidSlots: 0, pendingSlots: 1 },
       });
+      expect(waiting.rows[0]).toMatchObject({ rank: 1, rewardState: 'pending', rewardPoints: 0, rewardSlot: null });
+      expect(waiting.rows[1]).toEqual({ rank: 2, unavailable: true });
     } finally {
       await state.db.query('DROP TRIGGER fail_test_payout');
     }
@@ -341,7 +347,9 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     const [[count]] = await state.db.query("SELECT COUNT(*) AS n FROM notification WHERE source_type = 'leaderboard_reward'");
     expect(count.n).toBe(1);
     const history = await read('player-1', 'week', true, monday);
-    expect(history.rows).toMatchObject([{ rank: 1, rewardSlot: 1, rewardState: 'paid', rewardPoints: 88 }]);
+    expect(history.rows).toHaveLength(7);
+    expect(history.rows[0]).toMatchObject({ rank: 1, score: 200, rewardSlot: 1, rewardState: 'paid', rewardPoints: 88 });
+    expect(history.rows[2]).toMatchObject({ rank: 3, qualified: false, rewardState: 'none' });
     expect(history.mine).toMatchObject({ rank: 1, rewardSlot: 1, rewardState: 'paid' });
     expect((await read('player-4', 'week', true, monday)).mine).toMatchObject({ rank: 4, qualified: true, rewardSlot: null, rewardState: 'none' });
     expect(history.weekly).toMatchObject({ qualifiedCount: 6, slots: 2, paidSlots: 1, pendingSlots: 0 });
@@ -351,7 +359,7 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     });
     expect((await read('player-1', 'total', false, monday)).mine.score).toBe(1199);
     await state.db.query("INSERT INTO security_account_bans VALUES ('player-1', 1)");
-    expect((await read(null, 'week', true, monday)).rows).toEqual([{ rank: 1, rewardSlot: 1, unavailable: true }]);
+    expect((await read(null, 'week', true, monday)).rows[0]).toEqual({ rank: 1, rewardSlot: 1, unavailable: true });
   });
 
   it('实时榜公开前 20 名，历史没有赢家时也保留本人实际名次', async () => {
@@ -373,10 +381,13 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
       expect(inside.rows.at(-1)).toMatchObject({ rank: 20, isMe: true });
       expect(inside.mine).toMatchObject({ rank: 20, isMe: true });
     }
-    expect(await read('extra-21', 'week', true, monday)).toMatchObject({
-      rows: [], mine: { rank: 21, isMe: true }, total: 22, weekly: { paidSlots: 0, pendingSlots: 0 },
+    const previous = await read('extra-21', 'week', true, monday);
+    expect(previous).toMatchObject({
+      mine: { rank: 21, isMe: true }, total: 22, weekly: { paidSlots: 0, pendingSlots: 0 },
     });
-    expect(await read('extra-20', 'week', true, monday)).toMatchObject({ rows: [], mine: { rank: 20, isMe: true } });
+    expect(previous.rows.map(row => row.rank)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
+    expect(previous.rows.some(row => row.isMe)).toBe(false);
+    expect((await read('extra-20', 'week', true, monday)).rows.at(-1)).toMatchObject({ rank: 20, isMe: true });
     expect(await readWeeklyLeaderboardRank('extra-21', { db: state.db, now: current })).toBe(21);
     expect(await readWeeklyLeaderboardRank('extra-21', { db: state.db, now: monday })).toBeNull();
     const [[empty]] = await state.db.query("SELECT COUNT(*) AS n FROM leaderboard_periods WHERE period_key = '2026-11-02' AND state = 'complete'");
@@ -427,9 +438,12 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     const history = await monthBoard('monthly-21', close, true);
     expect(history).toMatchObject({
       phase: 'settled', previousAvailable: true,
-      rows: [], monthly: { mode: 'reward', slots: 10, paidSlots: 0, pendingSlots: 10 },
+      monthly: { mode: 'reward', slots: 10, paidSlots: 0, pendingSlots: 10 },
       mine: { rank: 21, rewardSlot: 10, rewardState: 'pending', rewardPoints: 60 },
     });
+    expect(history.rows).toHaveLength(20);
+    expect(history.rows[0]).toMatchObject({ rank: 1, score: 500, rewardState: 'none' });
+    expect(history.rows[1]).toMatchObject({ rank: 2, rewardState: 'pending', rewardPoints: 0 });
     expect((await monthBoard('monthly-1', close, true)).mine).toMatchObject({ rank: 1, score: 500 });
     expect((await monthBoard('monthly-21', close)).monthly).toBeNull();
 
@@ -440,7 +454,8 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(awarded).toMatchObject({
       monthly: { slots: 10, paidSlots: 10, pendingSlots: 0 }, mine: { rewardState: 'paid', rewardPoints: 60 },
     });
-    expect(awarded.rows.map(({ rank, rewardSlot }) => [rank, rewardSlot])).toEqual([
+    expect(awarded.rows.map(row => row.rank)).toEqual(Array.from({ length: 21 }, (_, index) => index + 1));
+    expect(awarded.rows.filter(row => row.rewardState === 'paid').map(({ rank, rewardSlot }) => [rank, rewardSlot])).toEqual([
       [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6], [8, 7], [9, 8], [10, 9], [21, 10],
     ]);
     const [[monthWallet]] = await state.db.query(
@@ -524,7 +539,7 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(balances).toEqual([{ points: 150, mb: 128 }, { points: 120, mb: 64 }, { points: 100, mb: 32 }, { points: 80, mb: 0 }]);
     const award = await board(close, true);
     expect(award.mine.rewardState).toBe('paid');
-    expect(award.rows.map((row) => row.rewardStorageMb)).toEqual([128, 64, 32, undefined]);
+    expect(award.rows.filter(row => row.rewardState === 'paid').map((row) => row.rewardStorageMb)).toEqual([128, 64, 32, undefined]);
     const [audit] = await db.query("SELECT meta FROM points_log WHERE reason = 'storage:leaderboard_month' ORDER BY user_id");
     expect(audit.map(({ meta }) => [meta.assetType, meta.assetAmount, meta.sourceType])).toEqual([
       ['storage_mb', 128, 'leaderboard_month'], ['storage_mb', 64, 'leaderboard_month'], ['storage_mb', 32, 'leaderboard_month'],
@@ -652,7 +667,7 @@ describe.skipIf(!socketPath)('积分排行榜 · 隔离 MySQL', () => {
     expect(await read('only-harvest')).toMatchObject({ mine: null, ownDays: 2, total: 1 });
     await runLeaderboardSettlement({ db: state.db, config, now: monday });
     expect(await read('only-harvest', 'week', true, monday)).toMatchObject({
-      phase: 'settled', mine: null, ownDays: 2, total: 1, rows: [],
+      phase: 'settled', mine: null, ownDays: 2, total: 1, rows: [{ rank: 1, score: 20, isMe: false }],
     });
     expect(await read('only-harvest', 'week', false, monday)).toMatchObject({ mine: null, ownDays: 1 });
     expect(await read(null, 'week', true, monday)).toMatchObject({ canParticipate: false, ownDays: 0 });

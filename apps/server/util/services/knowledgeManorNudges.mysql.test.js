@@ -84,7 +84,8 @@ describe.skipIf(!socketPath)('庄园提醒的真实来源去重与投递（隔�
       'CREATE TABLE user (id CHAR(36) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY,role VARCHAR(32),del_flag VARCHAR(1),preferences JSON) ENGINE=InnoDB',
     );
     await db.query(
-      'CREATE TABLE user_growth_preferences (user_id CHAR(36) PRIMARY KEY,timezone VARCHAR(64),utc_offset_minutes INT DEFAULT 480) ENGINE=InnoDB',
+      `CREATE TABLE user_growth_preferences (user_id CHAR(36) PRIMARY KEY,timezone VARCHAR(64),utc_offset_minutes INT DEFAULT 480,
+        reward_previous_timezone VARCHAR(64),reward_timezone_switch_at_ms BIGINT) ENGINE=InnoDB`,
     );
     await migrateKnowledgeManorSchema(db);
     await migrateKnowledgeManorAdminSchema(db);

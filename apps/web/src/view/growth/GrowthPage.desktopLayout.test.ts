@@ -115,14 +115,12 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     );
   });
 
-  it('一键领取只保留一份按钮模板，桌面显示构成 Tooltip，成功提示读取服务端回执', () => {
+  it('一键领取只保留一份按钮模板，桌面显示构成 Tooltip', () => {
     const taskHeading =
       source.match(/<header v-if="growthV2Enabled" class="growth-section-heading">[\s\S]*?<\/header>/)?.[0] || '';
     expect(taskHeading).toContain('<BTooltip');
     expect(taskHeading).toContain(':disabled="!bookmark.isDesktop"');
     expect(taskHeading.match(/class="growth-claim-all"/g)).toHaveLength(1);
-    expect(source).toContain('const pendingBreakdown = snapshotClaimableBreakdown()');
-    expect(source).toContain('claimSuccessMessage(res.data, pendingBreakdown)');
   });
 
   it('工作台周挑战入口定位到任务分区末尾，并在异步挑战数据加载后重新对齐', () => {

@@ -81,7 +81,7 @@ const get = () => {
       if (params.get('scenario')?.startsWith('daily-')) {
         state.dailyDone=[true,true,true];
         if (params.get('scenario') === 'daily-legacy') {state.water=35;state.version='knowledge-manor-v5';state.dailyWaterClaims=[25,0,0];}
-        if (params.get('scenario') === 'daily-partial') state.water=58;
+        if (params.get('scenario') === 'daily-partial') state.water = M.RULES.waterCap - 2;
         if (params.get('scenario') === 'daily-claimed') {state.water=10;M.claimAllDailyWater(state);}
       }
       if (params.get('scenario') === 'atlas-empty') {

@@ -98,11 +98,13 @@ async function mount(initial: InventoryTab = 'overview', readOnly = false) {
     ],
   });
   await router.push('/growth');
+  const openCalendar = vi.fn();
   const app = createApp({
     render: () =>
       h(MyInventory, {
         activeTab: tab.value,
         readOnly,
+        onOpenCalendar: openCalendar,
         'onUpdate:activeTab': (next: InventoryTab) => {
           tab.value = next;
         },
@@ -119,10 +121,22 @@ async function mount(initial: InventoryTab = 'overview', readOnly = false) {
     [...host.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.trim() === label)!.click();
     await flush();
   };
-  return { host, router, tab, click };
+  return { host, router, tab, click, openCalendar };
 }
 
 describe('背包内容整合与操作边界', () => {
+  it('背景刷新失败时保留已加载的资产并提供重试', async () => {
+    const { host } = await mount();
+    mocks.state.inventoryError.value = true;
+    await flush();
+    expect(host.textContent).toContain('3,280');
+    const retry = host.querySelector<HTMLButtonElement>('[role="alert"] button');
+    expect(retry).not.toBeNull();
+    mocks.state.loadInventory.mockClear();
+    retry!.click();
+    expect(mocks.state.loadInventory).toHaveBeenCalledOnce();
+  });
+
   it('从积分卡进入完整明细，按需挂载并在来回切换后保留筛选', async () => {
     const { host, click, tab } = await mount();
     expect(mocks.detailsMounts).toBe(0);
@@ -164,11 +178,11 @@ describe('背包内容整合与操作边界', () => {
     expect(router.currentRoute.value.hash).toBe('#shop-makeup_card');
     expect(mocks.state.useProtectCard).not.toHaveBeenCalled();
   });
-  it('补签入口跳转到签到日历，由用户选择日期后再使用卡片', async () => {
-    const { router, click } = await mount();
+  it('补签入口打开签到日历并保留背包位置，由用户选择日期后再使用卡片', async () => {
+    const { router, click, openCalendar } = await mount();
     await click('补签', '.inv-item button');
-    await vi.waitFor(() => expect(router.currentRoute.value.hash).toBe('#growth-checkin'));
-    expect(router.currentRoute.value.query).toEqual({ section: 'overview' });
+    expect(openCalendar).toHaveBeenCalledOnce();
+    expect(router.currentRoute.value.fullPath).toBe('/growth');
     expect(mocks.state.useProtectCard).not.toHaveBeenCalled();
   });
   it('直达积分页签时延迟挂载获得记录，回总览可打开记录', async () => {

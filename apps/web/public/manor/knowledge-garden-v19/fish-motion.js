@@ -152,10 +152,12 @@ const FishMotion = (() => {
       return g.finRig==='paddle'?Math.max(span(.24,.44)*smooth((.32-t)/.15),span(.28,.55)*smooth((t-.72)/.15),span(.17,.31)*smooth((t-.70)/.15))
         :Math.max(span(.18,.40)*smooth((.30+.55*q-t)/.15),span(.24,.48)*smooth((t-(.48+.65*q))/.15));
     }
-    const off = Math.abs(v - shape.c[i]),
-      body = shape.body[i];
-    if (body <= 0 || q > .78 || off < body*.9) return 0;
-    return smooth((off - body*.9) / Math.max(0.02, body * 0.3)) * smooth((q - g.hinge - 0.02) / 0.06) * smooth((0.9 - q) / 0.08);
+    // 高背鱼的长鳍会影响轮廓估计。给躯干留出余量，并在鳃盖前收住鳍的权重。
+    const height = (bind.maxV ?? 1) - (bind.minV ?? 0);
+    const root = Math.max(shape.body[i] + 0.04 * height, 0.24 * height);
+    const beyondRoot = Math.abs(v - shape.c[i]) - root;
+    if (!shape.body[i] || beyondRoot <= 0) return 0;
+    return smooth(beyondRoot / (0.10 * height)) * smooth((q - g.hinge - 0.02) / 0.06) * smooth((0.68 - q) / 0.10);
   }
   function contentBounds(rgba,w,h) {
     let minX=w,minY=h,maxX=0,maxY=0;
@@ -565,7 +567,7 @@ const FishMotion = (() => {
   }
 
   // 跨重建记住每条鱼的游动状态（按 鱼编号:种类），重绘或换舱后接着游；场景切换时由界面调用 forget() 清空
-  const memory = new Map();
+  let memory = null;
   const residentKey = (el) => `${el.dataset.fish}:${el.dataset.species}`;
   const modalOpen = () => {
     const m = document.getElementById("modal");
@@ -574,10 +576,9 @@ const FishMotion = (() => {
   function forget() {
     current?.destroy();
     current = null;
-    memory.clear();
+    memory = null;
   }
-  // 落水的水花：画在鱼缸元素上（舱内坐标 x，水面 y = 288）
-  function splash(art, x) {
+  function splash(art, x, surfaceY = ((+art.dataset.waterTop || 288) - 100) / 850) {
     const tank = art.parentElement;
     if (!tank) return;
     const VW = art.viewBox.baseVal.width || 1536;
@@ -585,7 +586,7 @@ const FishMotion = (() => {
     el.className = "tank-splash";
     el.setAttribute("aria-hidden", "true");
     el.style.left = (x / VW) * 100 + "%";
-    el.style.top = (((+art.dataset.waterTop || 288) - 100) / 850) * 100 + "%";
+    el.style.top = surfaceY * 100 + "%";
     el.innerHTML = "<i></i><i></i><i></i><i></i><i></i><b></b><b></b>";
     tank.append(el);
     setTimeout(() => el.remove(), 1400);
@@ -606,6 +607,7 @@ const FishMotion = (() => {
     const residents = Array.from(art.querySelectorAll(".tank-resident")).filter((el) => FISH_SPRITES[el.dataset.species] || CreatureMotion.PROFILES[el.dataset.species]);
     const canvas = document.createElement("canvas");
     canvas.className = "tank-swim-canvas";
+    canvas.dataset.motion = "volume-continuous-v19";
     canvas.setAttribute("aria-hidden", "true");
     const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
     if (!gl) return;
@@ -620,7 +622,7 @@ const FishMotion = (() => {
       if (!ok) throw Error("Fish shader unavailable");
     }
     try {
-      compile(gl.VERTEX_SHADER, "attribute vec3 p;attribute vec2 uv;attribute float l;varying vec2 v;varying float s;void main(){v=uv;s=l;gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,p.z,1.);}");
+      compile(gl.VERTEX_SHADER, "attribute vec3 p;attribute vec2 uv;attribute float l;uniform float tankFraction;varying vec2 v;varying float s;void main(){v=uv;s=l;gl_Position=vec4(p.x*2.-1.,(1.-p.y)*2.*tankFraction-1.,p.z,1.);}");
       // 几乎透明的边缘不写深度，避免挡住身后的另一面
       compile(gl.FRAGMENT_SHADER, "precision mediump float;varying vec2 v;varying float s;uniform sampler2D tex;uniform float shade;void main(){vec4 c=texture2D(tex,v);if(c.a<.06)discard;gl_FragColor=vec4(min(c.rgb*s*shade,vec3(c.a)),c.a);}");
       gl.linkProgram(program);
@@ -642,6 +644,7 @@ const FishMotion = (() => {
       gl.vertexAttribPointer(attr, size, gl.FLOAT, false, 24, offset);
     }
     const shadeLoc = gl.getUniformLocation(program, "shade");
+    const tankFractionLoc = gl.getUniformLocation(program, "tankFraction");
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -656,17 +659,19 @@ const FishMotion = (() => {
     const habitat = typeof GardenHabitat !== "undefined" ? GardenHabitat : null;
     const courtyard = !!art.closest?.(".seaside-courtyard");
     let layoutKey = "";
+    let surfaceColumns = null;
     function layoutFish(width, height) {
       if (!courtyard || !habitat || !width || !height) return;
       const mobile = document.documentElement.classList.contains("light-note-mobile-rendering");
       const key = `${width}:${height}:${mobile}:${fish.length}`;
       if (key === layoutKey) return;
       layoutKey = key;
-      const poly = habitat.water(mobile);
+      const stage = typeof FarmStage !== "undefined" ? FarmStage.habitat() : null;
+      const poly = stage?.swim || habitat.water(mobile);
+      surfaceColumns = stage?.waterSurface?.map(([x, y]) => [y, x]);
       // 场景镜头尺度只随视口改变。
       // 种田底图的水仓比旧舱更高更窄：按标定预览的比例（锦鲤约占舱宽 8%）放大镜头
-      const staged = typeof FarmStage !== "undefined" && !!FarmStage.habitat();
-      const camera = Math.min(staged ? 1.05 : .7, height / width * 2.1);
+      const camera = Math.min(stage ? 1.05 : .7, height / width * 2.1);
       const waterWidth=Math.max(...poly.map(p=>p[0]))-Math.min(...poly.map(p=>p[0]));
       for (const f of fish) {
         let scale = Math.min(f.scale*camera,waterWidth*VW*.28/130), box = null;
@@ -681,7 +686,9 @@ const FishMotion = (() => {
         const ratio = (axis, min, max, initial) => previous
           ? previous[max] > previous[min] ? clamp((f.swim[axis]-previous[min])/(previous[max]-previous[min])) : 1
           : Number.isFinite(+f.element.dataset[initial]) ? +f.element.dataset[initial] : .5;
-        const rx = ratio("x","minX","maxX","homeX"), ry = ratio("y","minY","maxY","homeY");
+        const rx = ratio("x","minX","maxX","homeX");
+        // 入舱的终点取槽位深度。途中重排时，当前位置还在下落，不能拿来当新终点。
+        const ry = f.transfer?.direction === "in" ? Number(f.element.dataset.homeY ?? .5) : ratio("y","minY","maxY","homeY");
         f.displayScale = scale;
         f.waterPolygon = poly;
         f.waterField = box;
@@ -690,7 +697,11 @@ const FishMotion = (() => {
         else if (f.gait.lane === "upper") f.bounds.maxY = f.bounds.minY+(f.bounds.maxY-f.bounds.minY)*.45;
         const x = f.bounds.minX + rx * (f.bounds.maxX-f.bounds.minX), y = f.bounds.minY + ry * (f.bounds.maxY-f.bounds.minY);
         f.layoutBounds = {...f.bounds};
-        if(previous) remapSwimmer(f.swim,previous,f.bounds,86*scale);
+        if(previous) {
+          const depth = f.swim.y;
+          remapSwimmer(f.swim,previous,f.bounds,86*scale);
+          if (f.transfer) f.swim.y = depth;
+        }
         else {
           const seededX=clamp(rx+(Math.random()-.5)*.16,.04,.96);
           const seededY=clamp(ry+(Math.random()-.5)*.12,.04,.96);
@@ -706,7 +717,7 @@ const FishMotion = (() => {
         f.element.dataset.displayScale=scale.toFixed(4);
       }
     }
-    function addFish(el, i, drop) {
+    function addFish(el, i, saved, transfer) {
       const f = {
         key: residentKey(el),
         element: el,
@@ -716,6 +727,7 @@ const FishMotion = (() => {
         cy: +el.dataset.cy,
         facing: +el.dataset.facing,
         texture: null,
+        transfer,
       };
       f.creature = !!CreatureMotion.PROFILES[f.kind];
       f.gait = gait(f.kind);
@@ -733,19 +745,18 @@ const FishMotion = (() => {
       f.cy = clamp(f.cy, f.bounds.minY, f.bounds.maxY);
       f.swim = f.creature ? CreatureMotion.create(f, i) : makeSwimmer(f, i, f.gait);
       f.swim.time = 0;
-      const saved = memory.get(f.key);
-      // 记得的鱼接着原来的位置游；新来的鱼从水面投放（弹框开着时先等着，关掉后再落水）
+      // 新住客等动画接管才首次显示，避免加载时先在槽位画出静态备用图。
+      if (transfer) el.dataset.motionPending = "true";
       if (saved) {
-        const { bounds: previousBounds, ...pose } = saved;
-        Object.assign(f.swim, pose);
+        const previousBounds = saved.bounds;
+        Object.assign(f.swim, saved.swim);
         // 换成手机窄舱时保留相对位置，不能把所有旧 x 坐标钳到右墙。
         if (previousBounds) {
           if (courtyard) f.layoutBounds = {...previousBounds};
           else remapSwimmer(f.swim,previousBounds,f.bounds,86*f.scale);
         }
       }
-      else if (drop) f.enter = { t: -1 };
-      if (!courtyard || !saved) {
+      if (!saved || (!courtyard && !transfer)) {
         f.swim.x = clamp(f.swim.x, f.bounds.minX, f.bounds.maxX);
         f.swim.y = clamp(f.swim.y, f.bounds.minY, f.bounds.maxY);
       }
@@ -753,9 +764,22 @@ const FishMotion = (() => {
       fish.push(f);
       return f;
     }
-    // 整缸重建时（首次进入、重新渲染、手机换舱档）：之前见过别的鱼、唯独没见过这条，说明它是刚放进来的
-    const dropNew = memory.size > 0;
-    residents.forEach((el, i) => addFish(el, i, dropNew));
+    function entry() { return { direction: "in", t: -1 }; }
+    function exitFrom(y) { return { direction: "out", t: -1, fromY: y }; }
+    // 首次打开直接展示住客。重建时按编号接续，也保留已移出槽位、正游向水面的生物。
+    residents.forEach((el, i) => {
+      const key = residentKey(el), saved = memory?.get(key);
+      let transfer = saved?.transfer;
+      if (transfer?.direction === "out") transfer = transfer.t < 0 ? null : entry();
+      else if (!saved && memory) transfer = entry();
+      addFish(el, i, saved, transfer);
+      memory?.delete(key);
+    });
+    for (const saved of memory?.values() || []) {
+      if (saved.transfer?.direction === "in" && saved.transfer.t < 0) continue;
+      addFish(saved.element, fish.length, saved, saved.transfer?.direction === "out" ? saved.transfer : exitFrom(saved.swim.y));
+    }
+    memory = null;
     let destroyed = false,
       ready = false,
       raf = 0,
@@ -791,20 +815,24 @@ const FishMotion = (() => {
         f.element.dataset.bodyDepth = Math.max(...f.body.thick).toFixed(2);
         frame = 0;
       } catch {
+        if (destroyed || f.gone) return;
         f.body = null;
+        if (f.transfer?.direction === "out") discard(f);
+        f.transfer = null;
         if (f.texture) { gl.deleteTexture(f.texture); f.texture = null; }
         if(f.mesh?.elements){gl.deleteBuffer(f.mesh.elements);f.mesh=null;}
         delete f.element.dataset.motionReady;
         f.element.dataset.motionError = "image";
+      } finally {
+        if (!destroyed) delete f.element.dataset.motionPending;
       }
     }
     Promise.all(fish.map(load))
       .then(() => {
-        if (destroyed) return;
+        if (destroyed || ready) return;
         ready = true;
         art.after(canvas);
         art.classList.add("fish-motion-ready");
-        canvas.dataset.motion = "volume-continuous-v19";
       })
       .catch(() => {
         if (current?.art === art) {
@@ -822,38 +850,49 @@ const FishMotion = (() => {
       const ratio=GardenHabitat.rasterScale(art.clientWidth,art.clientHeight,devicePixelRatio||1,document.documentElement.classList.contains('light-note-mobile-rendering'));
       const width = Math.min(2048, Math.round(art.clientWidth * ratio));
       const height = Math.round(art.clientHeight ? art.clientHeight * (width / art.clientWidth) : (width * 850) / VW);
-      const resized = canvas.width !== width || canvas.height !== height;
+      const still = reduced.matches, dialog = modalOpen();
+      const crossing = !still && fish.some(f => f.body && !f.gone && f.transfer && (f.transfer.direction === "out" || f.transfer.t >= 0 || !dialog));
+      canvas.classList.toggle("crossing-water", crossing);
+      // 网格坐标、透视和鱼身大小都以原舱体为准，额外的画布只供水面以上的行程使用。
+      const drawHeight = crossing && art.clientHeight ? Math.round(height * canvas.clientHeight / art.clientHeight) : height;
+      const resized = canvas.width !== width || canvas.height !== drawHeight;
       if (resized) {
         canvas.width = width;
-        canvas.height = height;
+        canvas.height = drawHeight;
       }
       layoutFish(width, height);
-      const still = reduced.matches;
-      const pendingEntry = !modalOpen() && fish.some((f) => f.body && f.enter && f.enter.t < 0);
-      if (still && frame && !resized && !pendingEntry) return;
-      gl.viewport(0, 0, width, height);
+      if (still && frame && !resized && !fish.some(f => f.body && f.transfer && (f.transfer.direction === "out" || f.transfer.t >= 0 || !dialog))) return;
+      gl.viewport(0, 0, width, drawHeight);
+      gl.uniform1f(tankFractionLoc, height / (drawHeight || 1));
       gl.disable(gl.SCISSOR_TEST);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.SCISSOR_TEST);
-      if(courtyard) gl.scissor(0,0,width,height);
+      if(courtyard || crossing) gl.scissor(0,0,width,drawHeight);
       else gl.scissor(Math.floor((80 / VW) * width), Math.floor(((950 - waterBottom) / 850) * height), Math.ceil(((glassRight - 80) / VW) * width), Math.ceil(((waterBottom - waterTop) / 850) * height));
-      for (const f of fish)
-        if (f.enter && f.enter.t < 0 && f.body && !modalOpen()) {
-          if (still) f.enter = null;
-          else {
-            f.enter.t = 0;
-            splash(art, f.cx);
+      for (const f of fish) {
+        const transfer = f.transfer;
+        if (!transfer || !f.body || f.gone) continue;
+        if (still && transfer.direction === "out") discard(f);
+        else if (transfer.t >= 0 || !dialog) {
+          if (still) {
+            f.swim.x = f.cx; f.swim.y = f.cy; f.swim.pitch = 0;
+            f.transfer = null;
+          } else if (transfer.t < 0) {
+            transfer.t = 0;
           }
         }
-      const live = fish.filter((f) => f.body && !(f.enter && f.enter.t < 0));
+      }
+      const live = fish.filter(f => f.body && !f.gone && !(f.transfer?.direction === "in" && f.transfer.t < 0));
       if (!still)
         for (const f of live) {
           f.swim.time += dt;
-          if (f.enter) dropIn(f, dt);
-          else if (f.leave) swimOut(f, dt);
+          if (f.transfer?.direction === "in") dropIn(f, dt);
+          else if (f.transfer) {
+            if (f.transfer.t >= 0) swimOut(f, dt);
+          }
           else if (f.creature) CreatureMotion.step(f.swim, dt, f.swim.time);
           else step(f.swim, dt, f.bounds, f.gait);
-          if (!f.enter && !f.leave) { f.swim.x=clamp(f.swim.x,f.bounds.minX,f.bounds.maxX); f.swim.y=clamp(f.swim.y,f.bounds.minY,f.bounds.maxY); }
+          if (!f.transfer && !f.gone) { f.swim.x=clamp(f.swim.x,f.bounds.minX,f.bounds.maxX); f.swim.y=clamp(f.swim.y,f.bounds.minY,f.bounds.maxY); }
         }
       for (let i = fish.length - 1; i >= 0; i--) if (fish[i].gone) fish.splice(i, 1);
       // 远的先画，近的后画；每条鱼单独做深度测试
@@ -861,7 +900,7 @@ const FishMotion = (() => {
         const anchored = f.creature && CreatureMotion.PROFILES[f.kind].anchored;
         f.pose = still || anchored ? { z: 0 } : pose(f.swim);
       }
-      if(!still)separateSwimmers(live.filter(f=>f.waterField&&!f.enter&&!f.leave).map(f=>({
+      if(!still)separateSwimmers(live.filter(f=>f.waterField&&!f.transfer).map(f=>({
         id:f.key,state:f.swim,point:habitat.fieldPoint(f.waterField,f.swim.x/VW,clamp((f.swim.y-100)/850+(f.swim.avoidDepth||0))),
         rx:42*(f.displayScale||f.scale)/VW,ry:(+f.element.dataset.halfHeight/f.scale||30)*(f.displayScale||f.scale)*width/(VW*height),
         free:!(f.creature&&(CreatureMotion.PROFILES[f.kind].anchored||CreatureMotion.PROFILES[f.kind].habitat==='bottom'))&&f.gait.lane!=='bottom',
@@ -874,7 +913,7 @@ const FishMotion = (() => {
         const mesh=f.mesh,data=mesh.data,count=mesh.points.length;
         const k = f.displayScale || f.scale;
         const depth=(s.y-100)/850+(s.avoidDepth||0);
-        const position=f.waterField ? habitat.fieldPoint(f.waterField,s.x/VW,f.enter||f.leave?depth:clamp(depth)) : {x:s.x/VW,y:(s.y-100)/850};
+        const position=f.waterField ? habitat.fieldPoint(f.waterField,s.x/VW,f.transfer?depth:clamp(depth)) : {x:s.x/VW,y:(s.y-100)/850};
         const spine = !still && g.serpentine ? serpentineFrames(s) : null;
         for(let n=0;n<count;n++) {
               const point=mesh.points[n],u=point.u,v=point.v,i=Math.round(u*NX),o=n*6;
@@ -888,12 +927,11 @@ const FishMotion = (() => {
                 y += extra[1] * 60;
                 z += (extra[2] || 0) * 100;
               } else if (!still && point.fin) {
-                // 鳍：沿鳍从前往后的波纹，上下扇、并向两侧轻摆
+                // 鳍尖前后轻摆，起伏来自侧摆的透视，背腹之间的高度保持不变。
                 const a = s.phase * 1.2 - u * 7,
                   amp = g.fin * 1.8 * (s.vary || 1) * (0.6 + 0.4 * s.amp) * point.fin;
-                y += amp * 60 * Math.sign(v - body.shape.c[i]) * Math.sin(a);
                 x += amp * 50 * Math.sin(a + 0.8);
-                z += amp * 160 * Math.sin(a + 1.6);
+                z += amp * 50 * Math.sin(a + 1.6);
               }
               if (spine) {
                 const b = spine[i];
@@ -909,7 +947,7 @@ const FishMotion = (() => {
               data[o + 4] = v;
               data[o + 5] = .93 + .07 * Math.abs(Math.cos(s.yaw));
             }
-        if (f.waterPolygon && !f.enter && !f.leave) {
+        if (f.waterPolygon && !f.transfer) {
           let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
           for(let n=0;n<count;n++) { if(!mesh.points[n].active) continue; const o=n*6;l=Math.min(l,data[o]);r=Math.max(r,data[o]);t=Math.min(t,data[o+1]);b=Math.max(b,data[o+1]); }
           const center={x:(l+r)/2,y:(t+b)/2};
@@ -939,22 +977,36 @@ const FishMotion = (() => {
       frame++;
       canvas.dataset.frame = String(frame);
     }
-    // 落水：从水面上方扎进来，先快后慢、头朝下，停稳后摆正开始游
+    // 水柱深度 0 是玻璃里的巡游上界。将画中水面与空中端点反算到同一条水柱。
+    function transferLevels(f, x) {
+      const field = f.waterField;
+      if (!field) return { air: waterTop - 80 * f.scale, contact: waterTop, surface: (waterTop - 100) / 850 };
+      const column = clamp(x / VW, field.minX, field.maxX);
+      const swim = habitat.bodyInterval(field.rotated, column, field.ry, field.rx);
+      const surface = surfaceColumns && habitat.bodyInterval(surfaceColumns, column, 0, 0);
+      const back = surface?.left ?? swim.left;
+      const contact = surface ? (back + surface.right) / 2 : back;
+      const depthAt = y => 100 + 850 * ((y - swim.left) / (swim.right - swim.left) - (f.swim.avoidDepth || 0));
+      return { air: depthAt(back - field.ry - .08), contact: depthAt(contact), surface: contact };
+    }
+    // 从水面上方落下，碰到水面时只溅一次水花。
     function dropIn(f, dt) {
       const s = f.swim,
-        e = f.enter;
+        e = f.transfer;
       e.t += dt;
-      const p = Math.min(1, e.t / 1.25),
-        ease = 1 - Math.pow(1 - p, 3);
-      const top = waterTop - 40 * f.scale,
-        goal = clamp(f.cy, f.bounds.minY, f.bounds.maxY);
+      const p = Math.min(1, e.t / 1.25), ease = smooth(p);
+      const levels = transferLevels(f, f.cx), goal = clamp(f.cy, f.bounds.minY, f.bounds.maxY);
       s.x = f.cx;
-      s.y = top + (goal - top) * ease;
+      s.y = levels.air + (goal - levels.air) * ease;
+      if (!e.splashed && s.y >= levels.contact) {
+        e.splashed = true;
+        splash(art, s.x, levels.surface);
+      }
       s.pitch = 0.75 * (1 - ease);
       s.amp = 1.3;
       s.phase += dt * 9 * (1 - 0.6 * p);
       if (p >= 1) {
-        f.enter = null;
+        f.transfer = null;
         s.pitch = 0;
         s.mode = null;
       }
@@ -962,15 +1014,19 @@ const FishMotion = (() => {
     // 收回：抬头加速游出水面
     function swimOut(f, dt) {
       const s = f.swim;
-      f.leave.t += dt;
+      const e = f.transfer;
+      e.t += dt;
+      const p = Math.min(1, e.t / 1.25);
       s.pitch = Math.max(-0.7, s.pitch - dt * 2);
-      s.y -= s.BL * (2 + f.leave.t * 6) * dt;
+      const top = Math.min(e.fromY, transferLevels(f, s.x).air);
+      s.y = e.fromY + (top - e.fromY) * smooth(p);
       s.phase += dt * 10;
-      if (s.y < waterTop - 60 * f.scale || f.leave.t > 1.6) {
-        f.gone = true;
-        if (f.texture) gl.deleteTexture(f.texture);
-        if(f.mesh?.elements){gl.deleteBuffer(f.mesh.elements);f.mesh.elements=null;}
-      }
+      if (p >= 1) discard(f);
+    }
+    function discard(f) {
+      f.gone = true;
+      if (f.texture) { gl.deleteTexture(f.texture); f.texture = null; }
+      if (f.mesh?.elements) { gl.deleteBuffer(f.mesh.elements); f.mesh.elements = null; }
     }
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
@@ -987,18 +1043,16 @@ const FishMotion = (() => {
         const els = Array.from(art.querySelectorAll(".tank-resident")).filter((el) => FISH_SPRITES[el.dataset.species] || CreatureMotion.PROFILES[el.dataset.species]);
         const keys = new Set(els.map(residentKey));
         for (const f of fish)
-          if (!keys.has(f.key) && !f.leave) {
-            if (reduced.matches || (f.enter && f.enter.t < 0)) {
-              f.gone = true;
-              if (f.texture) { gl.deleteTexture(f.texture); f.texture = null; }
-              if(f.mesh?.elements){gl.deleteBuffer(f.mesh.elements);f.mesh.elements=null;}
-            }
-            else f.leave = { t: 0 };
+          if (!keys.has(f.key) && !f.gone && f.transfer?.direction !== "out") {
+            if (reduced.matches || !f.body || (f.transfer && f.transfer.t < 0)) discard(f);
+            else f.transfer = exitFrom(f.swim.y);
           }
         els.forEach((el, i) => {
-          const f = fish.find((x) => x.key === residentKey(el) && !x.leave && !x.gone);
+          const f = fish.find((x) => x.key === residentKey(el) && !x.gone);
           if (f) {
             f.element = el;
+            if (f.transfer?.direction === "out") f.transfer = f.transfer.t < 0 ? null : entry();
+            if (f.transfer && !f.body) el.dataset.motionPending = "true";
             if (f.body) {
               el.dataset.motionReady = "true";
               el.dataset.bodyMotion = f.creature ? CreatureMotion.PROFILES[f.kind].body : f.gait.serpentine ? "spine-wave" : "fins";
@@ -1006,8 +1060,7 @@ const FishMotion = (() => {
             }
           }
           else {
-            memory.delete(residentKey(el));
-            load(addFish(el, i, true));
+            load(addFish(el, i, null, entry()));
           }
         });
         if (!ready && fish.length) {
@@ -1017,14 +1070,16 @@ const FishMotion = (() => {
         }
       },
       destroy() {
+        memory = new Map();
         fish.forEach((f) => {
-          if (!f.gone && !f.leave) memory.set(f.key, { ...f.swim, target:f.swim.target ? {...f.swim.target} : null, bounds: { ...f.bounds } });
+          if (!f.gone) memory.set(f.key, { swim: f.swim, bounds: f.bounds, transfer: f.transfer, element: f.element.cloneNode(false) });
         });
         destroyed = true;
         cancelAnimationFrame(raf);
         observer.disconnect();
         art.classList.remove("fish-motion-ready");
         art.querySelectorAll("[data-motion-ready]").forEach((el) => delete el.dataset.motionReady);
+        art.querySelectorAll("[data-motion-pending]").forEach((el) => delete el.dataset.motionPending);
         canvas.remove();
         fish.forEach((f) => {
           if (f.texture) gl.deleteTexture(f.texture);

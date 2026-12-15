@@ -11,8 +11,8 @@ describe('annualReportStateKind', () => {
 
   it('asks visitors to sign in rather than claiming the report is closed', () => {
     expect(annualReportStateKind('ready', report({ reason: 'login' }))).toBe('login');
-    expect(annualReportStateKind('ready', report({ reason: 'upcoming', openFrom: '2026-12-15' }))).toBe('upcoming');
-    expect(annualReportStateKind('ready', report({ openFrom: '2026-12-15' }))).toBe('upcoming');
+    expect(annualReportStateKind('ready', report({ reason: 'upcoming', openFrom: '2027-01-01' }))).toBe('upcoming');
+    expect(annualReportStateKind('ready', report({ openFrom: '2027-01-01' }))).toBe('upcoming');
   });
 
   it('shows the empty state for an open report without records', () => {

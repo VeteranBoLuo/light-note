@@ -10,6 +10,7 @@ export interface AfdianSupportOrder {
   month: number;
   productType: number;
   optionKey: string | null;
+  donationReceived?: boolean;
   orderPurpose: 'unknown' | 'legacy_support' | 'donation' | 'entitlement_purchase';
   ownershipSource: string;
   paymentProvider?: CheckoutPaymentProvider;
@@ -79,6 +80,7 @@ export interface SupportCatalog {
   grantEnabled: boolean;
   campaignsEnabled: boolean;
   previewMode?: boolean;
+  donationAlipayAvailable?: boolean;
   packages: SupportPackage[];
   campaigns: SupportCampaignPackage[];
 }
@@ -179,6 +181,7 @@ export interface CampaignPresentation {
   packages?: SupportCampaignPackage[];
 }
 export interface CheckoutStatus {
+  intentType?: AfdianSupportOrder['intentType'];
   intentId: string;
   paymentProvider?: CheckoutPaymentProvider;
   skuId?: string | null;
@@ -188,7 +191,7 @@ export interface CheckoutStatus {
   benefit: SupportBenefit;
 }
 export interface PendingCheckoutOrder extends Pick<CheckoutStatus, 'intentId' | 'amount' | 'expiresAt' | 'benefit'> {
-  intentType: 'permanent' | 'campaign';
+  intentType: 'permanent' | 'campaign' | 'donation';
   paymentProvider?: CheckoutPaymentProvider;
   skuId: string | null;
   title: string | null;
@@ -217,11 +220,15 @@ export async function createCheckoutIntent(
   flowId?: string,
   paymentProvider?: CheckoutPaymentProvider,
 ): Promise<{ intentId: string; url: string; paymentProvider?: CheckoutPaymentProvider }> {
-  const response = await apiBasePost(
-    '/api/support/checkout-intents',
-    { skuId, catalogVersion, flowId, ...(paymentProvider ? { paymentProvider } : {}) },
-    { silent: true },
-  ).catch((error: unknown) => {
+  return requestCheckout('/api/support/checkout-intents', { skuId, catalogVersion, flowId, ...(paymentProvider ? { paymentProvider } : {}) });
+}
+
+export function createDonationCheckout(amount: number) {
+  return requestCheckout('/api/support/donations', { amount });
+}
+
+async function requestCheckout(path: string, data: Record<string, unknown>) {
+  const response = await apiBasePost(path, data, { silent: true }).catch((error: unknown) => {
     if (isAxiosError(error) && error.response?.status === 409) {
       const conflict = error.response.data?.data;
       if (

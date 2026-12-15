@@ -22,6 +22,7 @@ export interface Growth {
   aiNextLevelGift?: AiLevelGift | null;
   aiLevelGiftStatus?: 'up_to_date' | 'missing' | 'held' | 'ineligible' | 'disabled';
   trashDays?: number;
+  memberActive?: boolean;
   streak: number;
   protectCards?: number;
   canUseProtectCard?: boolean;
@@ -31,6 +32,7 @@ export interface Growth {
   equippedTitleName?: string | null; // 称号显示名
   equippedFrame?: string | null; // 已佩戴头像框装扮 id
   equippedBackground?: string | null; // 名片和公开主页共用背景
+  equippedChatBubble?: import('@lightnote/shared').ChatBubbleId;
   checkedInToday: boolean;
   levelStartExp: number;
   nextLevelExp: number | null;
@@ -183,6 +185,8 @@ export interface Shop {
   equippedTitle: string | null;
   equippedFrame: string | null;
   equippedBackground?: string | null;
+  equippedChatBubble?: import('@lightnote/shared').ChatBubbleId;
+  memberActive?: boolean;
   protectCards: number;
   isVisitor: boolean;
   rootFrameAccess?: boolean;
@@ -414,6 +418,7 @@ let growthRequestOwnerId: string | null = null;
 let growthTasksRequest: Promise<GrowthTasksData | null> | null = null;
 let growthTasksRequestOwnerId: string | null = null;
 let growthRequestVersion = 0;
+let shopRequestVersion = 0;
 let dashboardRequestVersion = 0;
 let claimableRequestVersion = 0;
 let weeklyRequestVersion = 0;
@@ -483,15 +488,19 @@ function syncPointsToViews() {
   }
 }
 
-// `/growth/me` 才携带成长中心 Feature Flag；签到、补签和领奖返回的是纯成长快照。
-// 操作成功后必须保留当前账号已经确认的功能开关，否则页面会把 V2 区块误判为关闭并立即卸载。
-function applyGrowthMutationSnapshot(snapshot: Growth) {
+function invalidateGrowthRead() {
   // 写操作返回的是更新后的权威快照。作废写操作前仍在途的 `/growth/me`，否则旧读响应
   // 可能在这里之后落地，把 checkedInToday、积分或等级重新覆盖成写前状态。
   growthRequestVersion += 1;
   growthRequest = null;
   growthRequestOwnerId = null;
   loading.value = false;
+}
+
+// `/growth/me` 才携带成长中心 Feature Flag；签到、补签和领奖返回的是纯成长快照。
+// 操作成功后必须保留当前账号已经确认的功能开关，否则页面会把 V2 区块误判为关闭并立即卸载。
+function applyGrowthMutationSnapshot(snapshot: Growth) {
+  invalidateGrowthRead();
   const features = snapshot.features ?? growth.value?.features;
   growth.value = features ? { ...snapshot, features } : snapshot;
   loadedOnce = true;
@@ -778,11 +787,13 @@ export function useGrowth() {
   async function loadShop() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
+    const version = ++shopRequestVersion;
+    const current = () => generation === ownerGeneration && version === shopRequestVersion;
     shopLoading.value = true;
     shopError.value = false;
     try {
       const res = await growthApi.getShop();
-      if (generation !== ownerGeneration) return null;
+      if (!current()) return null;
       if (res?.status === 200 && res.data) {
         const nextShop = res.data as Shop;
         shop.value = nextShop;
@@ -791,11 +802,11 @@ export function useGrowth() {
       }
     } catch (err) {
       console.warn('加载积分商店失败:', err);
-      if (generation === ownerGeneration) shopError.value = true;
+      if (current()) shopError.value = true;
     } finally {
-      if (generation === ownerGeneration) shopLoading.value = false;
+      if (current()) shopLoading.value = false;
     }
-    return generation === ownerGeneration ? shop.value : null;
+    return current() ? shop.value : null;
   }
 
   // 背包 + 资产:每次进成长页刷新(使用/购买/抽奖/签到后数量随之变化)
@@ -891,32 +902,47 @@ export function useGrowth() {
     return res;
   }
 
-  // 佩戴/卸下头像框装扮:成功则刷新商店 + 成长快照(头像框全局随 growth.equippedFrame 变化)
-  async function equipFrame(frameId: string | null) {
-    const res = await growthApi.equipFrame(frameId);
-    if (res?.status === 200 && res.data?.ok) {
-      await Promise.all([loadShop(), load(true)]);
-    }
-    return res;
-  }
-
-  async function equipBackground(backgroundId: string | null) {
+  async function equipAppearance(effect: 'frame' | 'background', id: string | null) {
     const uid = useUserStore().id || 'visitor';
     ensureGrowthOwner(uid);
     const generation = ownerGeneration;
-    const res = await growthApi.equipBackground(backgroundId);
-    if (generation !== ownerGeneration || uid !== (useUserStore().id || 'visitor')) return null;
+    const res = await (effect === 'frame' ? growthApi.equipFrame(id) : growthApi.equipBackground(id));
+    if (!isCurrentGrowthOwner(uid, generation)) return null;
     if (res?.status === 200 && res.data?.ok) {
+      // 卸下时 equipped 明确为 null。先应用回执，避免写前的读取或刷新失败恢复旧装扮。
+      const equipped = res.data.equipped;
+      const key = effect === 'frame' ? 'equippedFrame' : 'equippedBackground';
+      invalidateGrowthRead();
+      if (growth.value) growth.value[key] = equipped;
       if (shop.value) {
-        shop.value.equippedBackground = res.data.equipped;
-        shop.value.items = shop.value.items.map((entry) =>
-          entry.effect === 'background' ? { ...entry, equipped: entry.id === res.data.equipped } : entry,
-        );
+        shop.value[key] = equipped;
+        for (const item of shop.value.items) {
+          if (item.effect === effect) item.equipped = item.id === equipped;
+        }
+        if (effect === 'frame') {
+          for (const item of shop.value.frames ?? []) item.equipped = item.id === equipped;
+        }
       }
-      if (growth.value) applyGrowthMutationSnapshot({ ...growth.value, equippedBackground: res.data.equipped });
+      await Promise.all([load(true), ...(shop.value || shopLoading.value ? [loadShop()] : [])]);
+    }
+    return isCurrentGrowthOwner(uid, generation) ? res : null;
+  }
+
+  const equipFrame = (frameId: string | null) => equipAppearance('frame', frameId);
+  const equipBackground = (backgroundId: string | null) => equipAppearance('background', backgroundId);
+
+  async function equipChatBubble(bubbleId: import('@lightnote/shared').ChatBubbleId) {
+    const uid = useUserStore().id || 'visitor';
+    ensureGrowthOwner(uid);
+    const generation = ownerGeneration;
+    const res = await growthApi.equipChatBubble(bubbleId);
+    if (!isCurrentGrowthOwner(uid, generation)) return null;
+    if (res.status === 200 && res.data?.ok) {
+      if (shop.value) shop.value.equippedChatBubble = res.data.equipped;
+      if (growth.value) applyGrowthMutationSnapshot({ ...growth.value, equippedChatBubble: res.data.equipped });
       await Promise.all([loadShop(), load(true)]);
     }
-    return generation === ownerGeneration && uid === (useUserStore().id || 'visitor') ? res : null;
+    return isCurrentGrowthOwner(uid, generation) ? res : null;
   }
 
   // 抽奖状态:余额/成本/保底/奖池概率
@@ -1178,6 +1204,7 @@ export function useGrowth() {
     equipTitle,
     equipFrame,
     equipBackground,
+    equipChatBubble,
     loadLottery,
     draw,
     claimAchievement,

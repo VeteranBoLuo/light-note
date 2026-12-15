@@ -1,4 +1,5 @@
 import { isProfileBackgroundId, type ProfileBackgroundId } from '@lightnote/shared/profile-backgrounds';
+import sail from '@/assets/profile-backgrounds/member-sail-scene-v2.webp';
 import mountains from '@/assets/profile-backgrounds/mountains.webp';
 import sky from '@/assets/profile-backgrounds/sky.webp';
 import coast from '@/assets/profile-backgrounds/coast.webp';
@@ -12,16 +13,19 @@ import skyPoster from '@/assets/profile-backgrounds/sky-poster.webp?inline';
 import coastPoster from '@/assets/profile-backgrounds/coast-poster.webp?inline';
 import fountainPoster from '@/assets/profile-backgrounds/fountain-poster.webp?inline';
 
+export const MEMBER_PROFILE_BACKGROUND_ID = 'background_member_sail';
+
 type ProfileBackground = {
   src: string;
   srcWidth: number;
   thumbnail: string;
   poster: string;
   dark: boolean;
-  animated?: 'fountain' | 'lighthouse';
+  animated?: 'fountain' | 'lighthouse' | 'sail';
 };
 
 const backgrounds: Record<ProfileBackgroundId, ProfileBackground> = {
+  [MEMBER_PROFILE_BACKGROUND_ID]: { src: sail, srcWidth: 1400, thumbnail: sail, poster: sail, dark: true, animated: 'sail' },
   background_mountains: {
     src: mountains,
     srcWidth: 1600,

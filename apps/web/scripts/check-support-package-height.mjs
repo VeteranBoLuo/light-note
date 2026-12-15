@@ -33,12 +33,17 @@ async function measure(page) {
     return {
       catalog: rect('.store-catalog'),
       tabs: rect('.store-tabs'),
+      tabBounds: [...document.querySelectorAll('.store-tabs .tab, .store-tab-label')].map((tab) => {
+        const { x, y, width, height } = tab.getBoundingClientRect();
+        if (tab.scrollWidth > tab.clientWidth + 1) throw new Error('Tab content overflows');
+        return { x, y, width, height };
+      }),
       packages: rect('.package-panels'),
-      following: rect('.store-lower'),
+      following: rect('.store-side'),
       scrollTop: scroll.scrollTop,
       scrollHeight: scroll.scrollHeight,
       contentWidth: document.querySelector('.commerce-page__content').getBoundingClientRect().width,
-      cards: [...document.querySelectorAll('[role="tabpanel"][aria-hidden="false"] .package-card')].map((card) => {
+      cards: [...document.querySelectorAll('[role="tabpanel"][aria-hidden="false"] .tier')].map((card) => {
         const box = card.getBoundingClientRect();
         if (card.scrollWidth > card.clientWidth + 1) throw new Error('Package content overflows');
         return { top: box.top, height: box.height };
@@ -48,6 +53,7 @@ async function measure(page) {
 }
 
 function equalLayout(actual, expected, context) {
+  assert.deepEqual(actual.tabBounds, expected.tabBounds, context);
   for (const key of ['catalog', 'tabs', 'packages', 'following']) {
     for (const metric of ['top', 'height']) {
       assert.ok(
@@ -76,10 +82,10 @@ try {
       ...fixture,
       category: 'ai',
       state: fixture.state || 'hidden',
-      renderProfile: 'mobile',
+      ...(fixture.width < 768 ? { renderProfile: 'mobile' } : {}),
     });
     await page.goto(`${origin}/e2e/support-packages.html?${params}`, { waitUntil: 'networkidle' });
-    await page.locator('[role="tabpanel"][aria-hidden="false"] .package-card').first().waitFor();
+    await page.locator('[role="tabpanel"][aria-hidden="false"] .tier').first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.locator('.commerce-page__scroll').evaluate((scroll) => {
       const catalog = scroll.querySelector('.store-catalog');
@@ -96,7 +102,7 @@ try {
           document.querySelector('[role="tabpanel"][aria-hidden="false"]')?.getAttribute('aria-label') === label,
         labels[index],
       );
-      assert.equal(await page.locator('.package-card:visible').count(), 4, name);
+      assert.equal(await page.locator('.tier:visible').count(), 4, name);
       assert.equal(await page.getByRole('tabpanel').count(), 1, name);
       assert.equal(await page.locator('[role="tabpanel"][aria-hidden="true"][inert]').count(), 2, name);
       equalLayout(await measure(page), baseline, `${name}/${labels[index]}`);
@@ -113,6 +119,9 @@ try {
       assert.ok(await buttons.evaluateAll((nodes) => nodes.every((button) => button.disabled)), name);
     } else {
       await buttons.first().click();
+      assert.equal(await buttons.first().getAttribute('aria-pressed'), 'true', name);
+      assert.equal(await page.locator('.checkout-modal').count(), 0, name);
+      await page.locator('.store-buy').click();
       await page.locator('.checkout-modal').waitFor();
       assert.ok((await page.locator('.checkout-modal').innerText()).includes('256 MB'), name);
       await page.getByRole('button', { name: fixture.locale === 'zh-CN' ? '再想想' : 'Not now', exact: true }).click();

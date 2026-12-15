@@ -4,11 +4,19 @@
     <div ref="scrollContainer" v-auto-scrollbar class="commerce-page__scroll">
       <main class="commerce-page__content">
         <header v-if="!bookmark.isMobile" class="commerce-page__heading">
-          <h1
-            ><SvgIcon :src="pageIcon" size="24" color="var(--workspace-purple-text)" aria-hidden="true" />{{
-              title
-            }}</h1
-          >
+          <div>
+            <h1>
+              <SvgIcon
+                v-if="pageIcon"
+                :src="pageIcon"
+                size="24"
+                color="var(--workspace-purple-text)"
+                aria-hidden="true"
+              />
+              {{ title }}
+            </h1>
+            <p v-if="subtitle" class="commerce-page__subtitle">{{ subtitle }}</p>
+          </div>
           <div class="commerce-page__actions"><slot name="actions" /></div>
         </header>
         <slot />
@@ -25,13 +33,15 @@
   import { bookmarkStore } from '@/store';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
 
-  defineProps<{ title: string; pageIcon: string }>();
+  defineProps<{ title: string; pageIcon?: string; subtitle?: string }>();
   const bookmark = bookmarkStore();
   const scrollContainer = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(scrollContainer);
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .commerce-page {
     width: 100%;
     height: 100%;
@@ -43,6 +53,7 @@
     font-size: var(--ui-font-14, 14px);
   }
   .commerce-page__scroll {
+    .workspace-panel-backdrop(var(--surface-panel-bg));
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -71,6 +82,11 @@
     line-height: 1.4;
     font-weight: 600;
   }
+  .commerce-page__subtitle {
+    margin: var(--ui-space-6, 6px) 0 0;
+    color: var(--desc-color);
+    line-height: 1.5;
+  }
   .commerce-page__actions {
     display: flex;
     align-items: center;
@@ -82,6 +98,7 @@
     font-size: var(--ui-font-13, 13px);
   }
   .is-mobile .commerce-page__content {
+    box-sizing: border-box;
     width: 100%;
     padding: var(--ui-space-16, 16px) var(--ui-space-14, 14px) var(--ui-space-24, 24px);
   }

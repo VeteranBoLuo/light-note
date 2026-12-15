@@ -125,6 +125,7 @@
           :options="frameFilterOptions"
         />
       </div>
+      <InlineReceipt v-if="frameResult && !visibleFrames.some(item => item.id === frameResult?.id)" v-model="frameResult" />
       <div v-if="frames.length" class="ps-grid ps-frame-grid">
         <div
           v-for="it in visibleFrames"
@@ -157,6 +158,7 @@
               {{ t('growth.frameAchievementRequirement', { condition: achievementRequirement(it) }) }}
             </div>
           </div>
+          <InlineReceipt v-if="frameResult?.id === it.id" v-model="frameResult" />
           <div class="ps-item-foot">
             <span v-if="!it.owned && isAchievementFrame(it)" class="ps-achievement-progress">
               <SvgIcon :src="icon.growth.reward" size="13" /> {{ achievementProgress(it) }}
@@ -230,6 +232,7 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { readEntitlementJourney, prepareEntitlementReturn } from '@/utils/entitlementJourney';
   import { recordEntitlementEvent } from '@/api/entitlementEvents';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -265,6 +268,7 @@
   const readOnly = computed(() => props.readOnly);
   const { dashboard, shop, shopLoading, shopError, loadShop, buyItem, equipFrame, claimAchievement } = useGrowth();
   const user = useUserStore();
+  const frameResult = ref<(Receipt & { id: string }) | null>(null);
   const bookmark = bookmarkStore();
   const journey = ref(readEntitlementJourney(user.id));
   function returnToTask() {
@@ -280,6 +284,7 @@
   watch(
     () => user.id,
     () => {
+      frameResult.value = null;
       journey.value = readEntitlementJourney(user.id);
     },
   );
@@ -359,7 +364,9 @@
   }
   function itemDesc(it: ShopItem) {
     if (it.purchaseCosts) return t('growth.shopRedemptionDescription', { gb: Number(it.storageMb || 0) / 1024 });
-    if (['points-economy-c11', 'points-economy-c12'].includes(shop.value?.economyVersion || '') && it.effect === 'ai_pack' && !it.purchaseLimit) {
+    if ([
+      'points-economy-c11', 'points-economy-c12', 'points-economy-c13', 'points-economy-c14', 'points-economy-c15',
+    ].includes(shop.value?.economyVersion || '') && it.effect === 'ai_pack' && !it.purchaseLimit) {
       return t('aiQuotaOneTime.packDescription', { amount: formatPoints(it.bonusTokens) });
     }
     const k = 'growth.shopItems.' + it.id + '.desc';
@@ -579,9 +586,11 @@
     if (readOnly.value || !it.achievementKey || !achievementFor(it)?.claimable) return;
     claimingId.value = it.id;
     try {
+      const owner = user.id;
       const res = await claimAchievement(it.achievementKey);
+      if (owner !== user.id || readOnly.value) return;
       if (res?.status === 200 && res.data?.ok) {
-        message.success(t('growth.frameAchievementClaimOk', { name: itemName(it) }));
+        frameResult.value = { id: it.id, text: t('growth.frameAchievementClaimOk', { name: itemName(it) }) };
         recordOperation({ module: '成长', operation: '领取成就头像框' });
       } else {
         message.error(res?.data?.msg || t('growth.operationFailed'));

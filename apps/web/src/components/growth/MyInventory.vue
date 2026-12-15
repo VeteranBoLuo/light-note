@@ -2,6 +2,7 @@
   <div class="inv" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice }">
     <header v-if="showHeading" class="inv-head">
       <h2>{{ t('growth.inventoryTitle') }}</h2>
+      <MembershipEntry v-if="canOpenMembership && !bookmark.isMobile" :active="growth?.memberActive" />
     </header>
     <BTabs
       class="inv-tabs"
@@ -12,11 +13,11 @@
     />
     <section v-if="visitedTabs.has('overview')" v-show="activeTab === 'overview'" class="inv-overview">
       <div v-if="!inv && !inventoryError" class="inv-state"><BLoading inline loading /></div>
-      <div v-else-if="inventoryError && !inv" class="inv-state" role="alert">
+      <div v-if="inventoryError" class="inv-state" role="alert">
         {{ t('growth.inventoryLoadFailed') }}
         <BButton @click="loadInventory">{{ t('common.retry') }}</BButton>
       </div>
-      <div v-else class="inv-assets" :aria-label="t('growth.inventoryAssetsTitle')">
+      <div v-if="inv" class="inv-assets" :aria-label="t('growth.inventoryAssetsTitle')">
         <article class="asset">
           <span class="asset-icon"><SvgIcon :src="icon.growth.coin" :size="22" /></span>
           <div class="asset-body">
@@ -61,6 +62,11 @@
           </footer>
         </article>
       </div>
+      <MembershipEntry
+        v-if="canOpenMembership && (bookmark.isMobile || !showHeading)"
+        class="inv-member-entry"
+        :active="growth?.memberActive"
+      />
       <section v-if="inv" class="inv-items-panel">
         <h3 class="inv-label">{{ t('growth.inventoryItemsTitle') }}</h3>
         <div class="inv-items">
@@ -123,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+  import MembershipEntry from '@/view/membership/MembershipEntry.vue';
   import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
@@ -151,6 +158,7 @@
     showPointsSummary: true,
     showHeading: true,
   });
+  const emit = defineEmits<{ 'open-calendar': [] }>();
   const activeTab = defineModel<InventoryTab>('activeTab', { default: 'overview' });
   const readOnly = computed(() => props.readOnly);
   const { inventory: inv, inventoryError, growth, loadInventory, useItem } = useGrowth();
@@ -158,6 +166,7 @@
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const loginRequired = computed(() => !user.id || user.role === 'visitor');
+  const canOpenMembership = computed(() => !loginRequired.value && !readOnly.value);
   const accountKey = computed(() => [user.id, user.role, user.adminContext?.id || ''].join(':'));
   const acquireVisible = ref(false);
   const visitedTabs = reactive(new Set<InventoryTab>());
@@ -181,8 +190,7 @@
 
   const historyRevision = ref(0);
   const visibleItems = computed(() => (inv.value?.items || []).filter((item) => item.id !== 'ai_pack' || item.qty > 0));
-  const makeupDate = computed(() => growth.value?.makeupDays?.[0] || null);
-  const canMakeup = computed(() => !!makeupDate.value);
+  const canMakeup = computed(() => Boolean(growth.value?.makeupDays?.length));
 
   const usingId = ref<string | null>(null);
 
@@ -244,7 +252,7 @@
 
   function onMakeup() {
     if (readOnly.value || !canMakeup.value) return;
-    void router.push({ path: '/growth', query: { section: 'overview' }, hash: '#growth-checkin' });
+    emit('open-calendar');
   }
 
 </script>
@@ -259,6 +267,18 @@
     color: var(--text-color);
     min-width: 0;
   }
+  .inv-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-10, 10px);
+  }
+  .inv-state[role='alert'] {
+    background: var(--workspace-content);
+    border: 1px solid var(--workspace-border);
+    border-radius: 14px;
+  }
   .inv-head h2 {
     margin: 0;
     font-size: .ui-font(28px) [];
@@ -271,6 +291,14 @@
     gap: .ui-space(12px) [];
     padding: .ui-space(32px) [] 0;
     color: var(--desc-color);
+  }
+  .inv-member-entry {
+    display: flex;
+    justify-content: flex-start;
+    min-height: var(--ui-control-44, 44px);
+  }
+  .inv-member-entry :deep(svg:last-child) {
+    margin-inline-start: auto;
   }
   .inv-tabs {
     flex-shrink: 0;

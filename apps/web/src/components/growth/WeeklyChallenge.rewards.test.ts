@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
 const state = vi.hoisted(() => ({ weekly: null as any }));
 vi.mock('@/composables/useGrowth.ts', () => ({
-  useGrowth: () => ({ weekly: state.weekly, loadWeekly: async () => state.weekly.value, claimingRewards: false }),
+  useGrowth: () => ({ weekly: state.weekly, claimWeekly: async () => ({ status: 200, data: { ok: true, reward: 60 } }), loadWeekly: async () => state.weekly.value, claimingRewards: false }),
 }));
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -12,7 +12,7 @@ vi.mock('vue-i18n', () => ({
   }),
 }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: false }) }));
+vi.mock('@/store', () => ({ useUserStore: () => ({ id: 'owner' }), bookmarkStore: () => ({ isMobile: false }) }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: {} }));
 import Weekly from './WeeklyChallenge.vue';
@@ -46,4 +46,7 @@ it('未完成、待领取、已领取三种状态均展示各自奖励', async (
   ]);
   expect(host.querySelector('.wc-claim')).not.toBeNull();
   expect(host.querySelector('.wc-claimed')).not.toBeNull();
+  host.querySelector<HTMLButtonElement>('.wc-claim')!.click();
+  await vi.waitFor(() => expect(host.querySelectorAll('.wc-item')[1].textContent).toContain('growth.weeklyClaimOk'));
+  expect(host.querySelectorAll('.wc-item')[0].textContent).not.toContain('growth.weeklyClaimOk');
 });

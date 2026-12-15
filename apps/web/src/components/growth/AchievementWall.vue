@@ -18,6 +18,10 @@
       :options="filterOptions"
     />
 
+    <InlineReceipt
+      v-if="result && !detailVisible && !visibleFamilies.some(group => byFamily(group).some(item => item.key === result?.key))"
+      v-model="result"
+    />
     <div v-for="g in visibleFamilies" :key="g" class="aw-group">
       <div class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
       <p v-if="g === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
@@ -62,11 +66,13 @@
             />
             <span>{{ t('growth.achFrameReward', { name: frameName(a.frameId) }) }}</span>
           </div>
-          <div class="aw-footer">
+          <InlineReceipt v-if="result?.key === a.key && !detailVisible" v-model="result" />
+          <div v-else class="aw-footer">
             <template v-if="a.unlocked">
               <BButton
                 v-if="a.claimable"
                 class="aw-claim"
+                type="secondary"
                 size="small"
                 :disabled="readOnly || Boolean(claimingKey)"
                 :loading="claimingKey === a.key"
@@ -158,6 +164,7 @@
         <BButton
           v-if="detail.claimable"
           class="awd-claim"
+          type="primary"
           size="small"
           :disabled="readOnly || Boolean(claimingKey)"
           :loading="claimingKey === detail.key"
@@ -188,7 +195,8 @@
               : t('growth.achievementShowCommunity')
           }}
         </BButton>
-        <div v-if="detail.unlocked && !detail.claimable" class="awd-status unlocked">
+        <InlineReceipt v-if="result?.key === detail.key" v-model="result" />
+        <div v-else-if="detail.unlocked && !detail.claimable" class="awd-status unlocked">
           <SvgIcon :src="icon.filterPanel.check" size="13" /> {{ t('growth.achClaimed') }}
         </div>
         <div v-if="!detail.unlocked" class="awd-status">
@@ -201,6 +209,7 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -235,6 +244,7 @@
     }>(),
     { readOnly: false, animated: true, showHeading: true },
   );
+  const result = defineModel<(Receipt & { key: string }) | null>('result', { default: null });
   const emit = defineEmits<{ (e: 'claim', key: string): void }>();
   const { t } = useI18n();
   const { dimension } = useUiDensity();
@@ -781,10 +791,6 @@
     margin-top: var(--ui-space-8, 8px);
     border: 1px solid var(--primary-color);
     color: var(--workspace-purple-text, var(--primary-color));
-  }
-  .awd-claim:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
   .awd-bar {
     width: 80%;

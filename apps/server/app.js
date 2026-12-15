@@ -34,7 +34,6 @@ import { startManorNudgeScheduler } from './util/services/knowledgeManorNudges.j
 import { assertLeaderboardReady, startLeaderboardScheduler } from './util/services/leaderboardSettlement.js';
 import { getLeaderboardConfig } from './util/leaderboardPolicy.js';
 import { ensureOrganizeSchema } from './util/organizeSchema.js';
-import { startTodoReminderScheduler } from './util/todoReminder.js';
 import { startTodoReminderV2Scheduler } from './util/todoReminderV2.js';
 import { startTodoSeriesScheduler } from './util/todoSeriesScheduler.js';
 import { getTodoPlanFeatureState } from './util/todoPlanFeature.js';
@@ -66,6 +65,7 @@ import { startCommunityChatCustomStickerCleanupScheduler } from './util/services
 import { ensureAfdianSupportOrderPurposeBackfill, ensureAfdianSupportSchema } from './util/afdianSupportSchema.js';
 import { ensureAfdianSupportRewardSchema } from './util/afdianSupportRewardSchema.js';
 import { ensureAfdianSupportPackageSchema } from './util/afdianSupportPackageSchema.js';
+import { ensureMembershipSchema, startMembershipCards } from './util/lifetimeMembership.js';
 import { ensureSupportAlipaySchema } from './util/supportAlipaySchema.js';
 import { startAlipayReconciliationScheduler } from './util/supportAlipayService.js';
 import { startAfdianReconciliationScheduler } from './util/afdianSupportService.js';
@@ -206,6 +206,8 @@ try {
   await ensureAfdianSupportRewardSchema();
   await ensureAfdianSupportPackageSchema();
   await ensureSupportAlipaySchema();
+  await ensureMembershipSchema();
+  startMembershipCards();
   await ensureAfdianSupportOrderPurposeBackfill();
 } catch (err) {
   console.error('爱发电支持模块 Schema 初始化失败 code=%s，终止启动', stableAgentErrorCode(err));
@@ -355,7 +357,6 @@ startCommunityFeedScheduler();
 startCommunityReviewScheduler();
 startPublicResourceReviewScheduler();
 startPublicResourceEventScheduler();
-startTodoReminderScheduler();
 if (getTodoPlanFeatureState().schedulerEnabled) {
   startTodoReminderV2Scheduler();
   startTodoSeriesScheduler();

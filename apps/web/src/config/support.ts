@@ -1,3 +1,5 @@
+import { AFDIAN_CHECKOUT_OPTIONS, parseDonationAmount } from '@lightnote/shared';
+
 const AFDIAN_ORDER_HOSTS = new Set(['ifdian.net', 'www.ifdian.net']);
 const AFDIAN_ORDER_PATH = '/order/create';
 const AFDIAN_ID_PATTERN = /^[0-9a-f]{32}$/i;
@@ -60,6 +62,16 @@ function openNewPage(url: string, openWindow?: ExternalWindowOpener): boolean {
   if (!opener) return false;
   opener(url, '_blank', 'noopener,noreferrer');
   return true;
+}
+
+export function openAfdianDonation(amount: number, opener?: ExternalWindowOpener): boolean {
+  const price = parseDonationAmount(amount);
+  const creator = AFDIAN_CHECKOUT_OPTIONS.find((option) => option.key === 'custom')?.creatorId;
+  if (price === null || !creator) return false;
+  const url = new URL('https://afdian.com/order/create');
+  url.searchParams.set('user_id', creator);
+  url.searchParams.set('custom_price', String(price));
+  return openNewPage(url.href, opener);
 }
 
 /** Android WebView 拦截同一个 _blank 请求并交给应用内浏览页。 */

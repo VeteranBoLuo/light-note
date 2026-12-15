@@ -1,0 +1,1073 @@
+<template>
+  <CommercePageShell class="membership-page" :title="t('membership.center')" :page-icon="icon.support.store">
+    <template #actions>
+      <RouterLink class="member-link" to="/store">
+        <SvgIcon :src="icon.arrow_left" size="14" aria-hidden="true" />
+        {{ t('entitlementStore.pageTitle') }}
+      </RouterLink>
+    </template>
+    <BLoading v-if="!center && !error" inline loading :title="t('membership.loading')" />
+    <div v-if="error" class="member-error" role="alert">
+      {{ error }} <BButton type="text" @click="reload">{{ t('common.retry') }}</BButton>
+    </div>
+    <div v-if="center" class="member-layout" :class="{ 'member-layout--wide': device.isDesktop }">
+      <template v-if="center.active">
+        <BCard class="member-pass" padding="0" radius="var(--ui-space-18, 18px)">
+          <section class="identity" :aria-label="t('membership.title')">
+            <ProfileBackgroundArt background-id="background_member_sail" class="pass-art" aria-hidden="true" />
+            <AvatarFramePreview
+              class="portrait"
+              :src="user.headPicture || icon.communityChat.defaultAvatar"
+              :size="dimension(device.isMobile ? 40 : 72, 'layout')"
+              :frame-id="equippedFrame"
+              pause-when-offscreen
+            />
+            <div class="identity-copy">
+              <p class="member-kicker"
+                ><SvgIcon :src="icon.growth.crown" size="20" aria-hidden="true" />{{ t('membership.title') }}</p
+              >
+              <h2 :title="name">{{ name }}</h2>
+              <p class="hero-meta">{{ t('membership.activeStatus') }}</p>
+            </div>
+            <div class="dress">
+              <BButton size="small" class="manage" trailing-chevron @click="openAppearance">{{
+                t('membership.manage')
+              }}</BButton>
+              <span>{{ t('membership.appearance') }}</span>
+            </div>
+          </section>
+          <section class="rewards" aria-labelledby="member-claims-title">
+            <header class="panel-heading">
+              <h2 id="member-claims-title">{{ t('membership.claimTitle') }}</h2>
+              <small v-if="device.isDesktop">{{ t('membership.dailyRefresh') }}</small>
+            </header>
+            <div class="panel-row ai-reward">
+              <span class="reward-icon"><SvgIcon :src="icon.growth.ai" size="24" aria-hidden="true" /></span>
+              <div class="reward-copy">
+                <strong>{{ t('membership.aiReward', { amount: dailyAmount }) }}</strong>
+                <small>{{ t('membership.aiHint') }}</small>
+              </div>
+              <BButton
+                type="text"
+                class="claim-one"
+                size="small"
+                :loading="claiming === 'ai'"
+                :disabled="busy || center.aiClaimed"
+                @click="claim('ai')"
+              >
+                {{ t(center.aiClaimed ? 'membership.claimed' : 'membership.claim') }}
+              </BButton>
+            </div>
+            <div class="panel-row manor-reward">
+              <span class="reward-icon"><SvgIcon :src="icon.growth.tenure" size="24" aria-hidden="true" /></span>
+              <div class="reward-copy">
+                <strong>{{ t('membership.manorSupply') }}</strong>
+                <small>{{ t('membership.dailySupply', dailySupplies) }}</small>
+                <small v-if="manor && !manor.state.adopted">{{ t('membership.adoptHint') }}</small>
+                <small v-else-if="manor && supplies.full && supplies.water">{{
+                  t('membership.waterRemainder', { count: supplies.water })
+                }}</small>
+              </div>
+              <BButton
+                v-if="manor?.state.adopted"
+                class="claim-one"
+                type="text"
+                size="small"
+                :loading="claiming === 'supplies'"
+                :disabled="busy || !supplies.collectible"
+                @click="claim('supplies')"
+              >
+                {{ t(supplies.remaining ? 'membership.claim' : 'membership.claimed') }}
+              </BButton>
+              <BButton
+                v-else-if="manor"
+                type="text"
+                class="claim-one"
+                size="small"
+                @click="router.push('/knowledge-manor')"
+                >{{ t('membership.adopt') }}</BButton
+              >
+              <BButton
+                v-else
+                type="text"
+                class="claim-one"
+                size="small"
+                :loading="manorLoading"
+                :disabled="busy || manorLoading"
+                :aria-label="t(manorLoading ? 'membership.loading' : 'membership.loadManor')"
+                @click="loadManor"
+              >
+                <template v-if="!manorLoading">{{ t(device.isMobile ? 'common.retry' : 'membership.loadManor') }}</template>
+              </BButton>
+            </div>
+            <div v-if="manor?.state.adopted" class="panel-actions">
+              <span v-if="giftClaimed" class="gift-claimed" role="status">
+                <SvgIcon :src="icon.organize.check" size="18" aria-hidden="true" />{{ t('membership.claimedAll') }}
+              </span>
+              <BButton
+                v-else
+                type="primary"
+                class="claim-all"
+                :loading="claiming === 'all'"
+                :disabled="busy || (center.aiClaimed && !supplies.collectible)"
+                @click="claim('all')"
+              >
+                {{ t('membership.claimAll') }}
+              </BButton>
+            </div>
+            <InlineReceipt v-model="claimResult" class="member-receipt" />
+          </section>
+        </BCard>
+        <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-uses-title">
+          <header class="panel-heading">
+            <h2 id="member-uses-title">{{ t('membership.usedTitle') }}</h2>
+            <small>{{ t('membership.remainingLabel') }}</small>
+          </header>
+          <div class="tools">
+            <div v-for="row in toolRows" :key="row.key" class="tool" :class="{ exhausted: row.remaining === 0 }">
+              <div class="tool-row">
+                <SvgIcon :src="row.icon" size="20" aria-hidden="true" />
+                <span>{{ t(row.label) }}</span>
+                <div class="remaining">
+                  <small v-if="row.remaining === 0">{{ t('membership.exhausted') }}</small>
+                  <strong>{{ row.remaining ?? '—' }}</strong>
+                  <small>/ {{ row.limit }}</small>
+                </div>
+              </div>
+              <BProgress
+                v-if="row.remaining != null"
+                size="small"
+                :percent="(100 * row.remaining) / row.limit"
+                :aria-label="t(row.label)"
+                :title="t('membership.freeToolUses', { remaining: row.remaining, total: row.limit })"
+              />
+            </div>
+          </div>
+        </BCard>
+        <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-perks-title">
+          <header class="panel-heading">
+            <h2 id="member-perks-title">{{ t('membership.perks') }}</h2>
+            <RouterLink class="member-link" :to="inventoryRoute('overview')">
+              {{ t('membership.viewBag') }} <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+            </RouterLink>
+          </header>
+          <dl class="perks">
+            <div v-for="item in perks" :key="item.title">
+              <SvgIcon v-if="!device.isMobile" class="perk-icon" :src="item.icon" size="24" aria-hidden="true" />
+              <dt>{{ item.title }}</dt>
+              <dd v-for="detail in item.details" :key="detail">{{ detail }}</dd>
+            </div>
+          </dl>
+        </BCard>
+      </template>
+      <template v-else>
+        <section class="member-card" :aria-label="t('membership.title')">
+          <div class="card-copy">
+            <h2>{{ t('membership.title') }}</h2>
+            <div class="offer-price"
+              ><strong>¥{{ center.amount.toFixed(2) }}</strong
+              ><span>{{ t('membership.terms') }}</span></div
+            >
+            <BButton class="hero-buy" type="primary" :disabled="!providers.length" @click="checkout = true">
+              {{ t('membership.activate') }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+            </BButton>
+          </div>
+        </section>
+        <MembershipAppearanceCard :avatar="user.headPicture" :featured="device.isDesktop" />
+        <BCard as="section" class="member-highlights" padding="0" :aria-label="t('membership.highlights')">
+          <div v-for="item in highlights" :key="item.label"
+            ><strong>{{ item.value }}</strong
+            ><small>{{ t(item.label) }}</small></div
+          >
+        </BCard>
+        <MembershipBenefitsComparison class="benefits" />
+      </template>
+      <EntitlementPurchaseProgress
+        ref="progress"
+        hide-trigger
+        :alipay-desktop="desktop"
+        @credited="reload"
+        @view-orders="router.push('/store?records=purchase')"
+      />
+    </div>
+    <template #overlays>
+      <BModal
+        v-if="center?.active"
+        v-model:visible="appearance"
+        :title="t('membership.appearance')"
+        :show-footer="false"
+        :close-disabled="busy"
+        width="var(--ui-layout-560, 560px)"
+      >
+        <MembershipAppearanceScene :avatar="user.headPicture" :name="name" :frame="frame" :background="background" />
+        <div class="appearance-actions">
+          <BButton type="ghost" :aria-pressed="frame" :disabled="busy" @click="frame = !frame">
+            <span class="appearance-label">
+              <span :aria-hidden="frame">{{ t('membership.wearFrame') }}</span>
+              <span :aria-hidden="!frame">{{ t('membership.removeFrame') }}</span>
+            </span>
+          </BButton>
+          <BButton type="ghost" :aria-pressed="background" :disabled="busy" @click="background = !background">
+            <span class="appearance-label">
+              <span :aria-hidden="background">{{ t('membership.showBackground') }}</span>
+              <span :aria-hidden="!background">{{ t('membership.hideBackground') }}</span>
+            </span>
+          </BButton>
+          <BButton type="primary" :loading="busy" @click="saveAppearance">
+            {{ t('membership.saveAppearance') }}
+          </BButton>
+        </div>
+      </BModal>
+      <EntitlementCheckoutModal
+        v-if="center"
+        v-model:visible="checkout"
+        :item="{ skuId: center.skuId, firstPurchaseScope: 'none', amount: center.amount }"
+        :package-name="t('membership.title')"
+        :account-name="name"
+        :expected-benefit="{ aiTokens: 0, storageMb: memberStorage }"
+        :providers="providers"
+        :can-confirm="!center.active && !!providers.length"
+        @confirm="pay"
+      />
+    </template>
+  </CommercePageShell>
+</template>
+<script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+  import { useRouter } from 'vue-router';
+  import { useI18n } from 'vue-i18n';
+  import { bookmarkStore, useUserStore } from '@/store';
+  import {
+    claimDailyMemberAi,
+    getMembershipCenter,
+    type MembershipCenterData,
+    type MembershipTool,
+  } from '@/api/membershipApi';
+  import { inventoryRoute } from '@/utils/inventoryNavigation';
+  import { randomRequestId } from '@/utils/randomRequestId';
+  import { memberDailyTokens, memberStorage, memberToolLimits } from './membershipBenefits';
+  import { getManor, runManorCommand } from '@/api/manorApi';
+  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
+  import ProfileBackgroundArt from '@/components/growth/ProfileBackgroundArt.vue';
+  import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
+  import { useUiDensity } from '@/composables/useUiDensity';
+  import { useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
+  import { useGrowth } from '@/composables/useGrowth';
+  import { refreshManorAttention } from '@/composables/useManorAttention';
+  import type { ManorSnapshot } from '@lightnote/shared/manor';
+  import { dailySupplies, memberSupplies } from './memberSupplies';
+  import type { CheckoutPaymentProvider } from '@/api/supportApi';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import CommercePageShell from '@/components/support/CommercePageShell.vue';
+  import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
+  import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
+  import MembershipAppearanceCard from './MembershipAppearanceCard.vue';
+  import MembershipAppearanceScene from './MembershipAppearanceScene.vue';
+  import MembershipBenefitsComparison from './MembershipBenefitsComparison.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import icon from '@/config/icon';
+  const { t, locale } = useI18n();
+  const router = useRouter();
+  const user = useUserStore();
+  const device = bookmarkStore();
+
+  const center = ref<MembershipCenterData | null>(null);
+  const manor = ref<ManorSnapshot | null>(null);
+  const manorLoading = ref(false);
+  const progress = ref<InstanceType<typeof EntitlementPurchaseProgress>>();
+  const error = ref('');
+  const { dimension } = useUiDensity();
+  const { load: reloadQuota } = useAiQuotaStatus({ autoLoad: false });
+  const { growth, load: reloadGrowth, equipFrame, equipBackground } = useGrowth();
+  // 初次加载可用会员快照，已加载的装扮以导航和个人资料共享的状态为准，null 表示已摘下。
+  const equippedFrame = computed(() =>
+    growth.value?.equippedFrame === undefined ? center.value?.frame : growth.value.equippedFrame,
+  );
+  const equippedBackground = computed(() =>
+    growth.value?.equippedBackground === undefined ? center.value?.background : growth.value.equippedBackground,
+  );
+  type Claim = 'ai' | 'supplies' | 'all';
+  const claiming = ref<Claim | null>(null);
+  const busy = ref(false);
+  const checkout = ref(false);
+  const appearance = ref(false);
+  const frame = ref(true);
+  const background = ref(true);
+  const desktop = computed(() => !device.isMobile && !device.isMobileDevice && !device.isTablet);
+  const providers = computed(() => center.value?.providers.filter((p) => p !== 'alipay' || desktop.value) ?? []);
+  const name = computed(() => user.alias || user.userName || t('membership.account'));
+  const dailyAmount = computed(() => memberDailyTokens.toLocaleString(locale.value));
+  const spaceAmount = memberStorage + ' MB';
+  const toolIcons = { bookmark: icon.resource.bookmark, workshop: icon.toolbox.home, resource: icon.ai.organize };
+  const panelPadding = computed(() => (device.isMobile ? '16px' : '22px 26px 28px'));
+  const toolRows = computed(() =>
+    (Object.keys(memberToolLimits) as MembershipTool[]).map((key) => ({
+      key,
+      label: 'membership.' + key,
+      limit: memberToolLimits[key],
+      remaining: center.value?.remaining?.[key],
+      icon: toolIcons[key],
+    })),
+  );
+  const perks = computed(() => [
+    {
+      icon: icon.growth.storage,
+      title: t('membership.storageGranted', { amount: spaceAmount }),
+      details: [t('membership.granted')],
+    },
+    { icon: icon.growth.checkin, title: t('membership.monthCard'), details: [t('membership.monthly')] },
+    {
+      icon: icon.resource.note,
+      title: t('membership.protection'),
+      details: [t('membership.versions'), t('membership.retention')],
+    },
+    { icon: icon.growth.reward, title: t('membership.extras'), details: [t('membership.extraUses')] },
+  ]);
+  const highlights = computed(() => [
+    { value: dailyAmount.value, label: 'membership.aiHighlight' },
+    { value: spaceAmount, label: 'membership.storageHighlight' },
+  ]);
+  const supplies = computed(() => memberSupplies(manor.value?.state));
+  const giftClaimed = computed(() =>
+    Boolean(center.value?.aiClaimed && manor.value?.state.adopted && !supplies.value.remaining),
+  );
+  function openAppearance() {
+    const data = center.value;
+    if (!data?.active) return;
+    frame.value = equippedFrame.value === 'frame_member_sail';
+    background.value = equippedBackground.value === 'background_member_sail';
+    appearance.value = true;
+  }
+  const claimResult = ref<Receipt | null>(null);
+  watch(() => center.value?.dayKey, () => { claimResult.value = null; });
+  let generation = 0;
+  async function reload() {
+    const seq = ++generation;
+    manorLoading.value = true;
+    error.value = '';
+    try {
+      const data = await getMembershipCenter();
+      if (seq !== generation) return false;
+      center.value = data;
+    } catch {
+      if (seq === generation) {
+        error.value = t('membership.loadFailed');
+        manorLoading.value = false;
+      }
+      return false;
+    }
+    if (center.value?.active) return loadManor();
+    manorLoading.value = false;
+    manor.value = null;
+    return false;
+  }
+  async function loadManor() {
+    const seq = generation;
+    manorLoading.value = true;
+    try {
+      const data = await getManor();
+      if (seq !== generation) return false;
+      manor.value = data;
+      return true;
+    } catch {
+      if (seq === generation) manor.value = null;
+      return false;
+    } finally {
+      if (seq === generation) manorLoading.value = false;
+    }
+  }
+  watch(
+    () => [user.id, user.adminContext],
+    () => {
+      claimResult.value = null;
+      center.value = null;
+      manor.value = null;
+      checkout.value = false;
+      appearance.value = false;
+      void reload();
+    },
+    { immediate: true },
+  );
+  useMobileTopBar(['membership'], {
+    title: () => t('membership.center'),
+    onBack: () => router.push('/store'),
+    showNotification: false,
+  });
+  function onVisible() {
+    if (!document.hidden) void reload();
+  }
+  let dayTimer: ReturnType<typeof setInterval>;
+  onMounted(() => {
+    document.addEventListener('visibilitychange', onVisible);
+    dayTimer = setInterval(() => {
+      const c = center.value;
+      if (document.hidden || !c?.active || !c.timezone) return;
+      const day = new Intl.DateTimeFormat('sv-SE', { timeZone: c.timezone }).format(new Date()).replaceAll('-', '');
+      if (day !== c.dayKey) void reload();
+    }, 60_000);
+  });
+  onBeforeUnmount(() => {
+    generation++;
+    clearInterval(dayTimer);
+    document.removeEventListener('visibilitychange', onVisible);
+  });
+  async function claim(kind: Claim) {
+    if (busy.value || !center.value?.active || user.adminContext) return;
+    const owner = user.id;
+    const current = () => user.id === owner && !user.adminContext;
+    busy.value = true;
+    claiming.value = kind;
+    claimResult.value = null;
+    const day = center.value.dayKey;
+    const received: string[] = [];
+    let failed = false;
+    let checkingSupplies = kind === 'supplies';
+    try {
+      if (kind !== 'supplies' && !center.value.aiClaimed) {
+        const result = await claimDailyMemberAi();
+        if (!current()) return;
+        if (result.awarded > 0) received.push(t('membership.aiReceived', { amount: result.awarded.toLocaleString(locale.value) }));
+        if (center.value?.dayKey === result.dayKey) center.value.aiClaimed = true;
+        void reloadQuota({ force: true });
+        void reloadGrowth(true);
+      }
+      if (kind !== 'ai' && manor.value && supplies.value.collectible) {
+        checkingSupplies = true;
+        const snapshot = await runManorCommand({
+          action: 'claimMemberSupply',
+          args: ['all'],
+          version: manor.value.version,
+          revision: manor.value.revision,
+          requestId: randomRequestId(),
+        });
+        if (!current()) return;
+        const supply = snapshot.result as { water?: number; seed?: number; fertilizer?: number } | null;
+        if (supply?.water) received.push(t('common.supplyWater', { n: supply.water }));
+        if (supply?.seed) received.push(t('common.supplySeed', { n: supply.seed }));
+        if (supply?.fertilizer) received.push(t('common.supplyFertilizer', { n: supply.fertilizer }));
+        void refreshManorAttention(true);
+      }
+    } catch {
+      failed = true;
+    } finally {
+      if (current()) await reload();
+      claiming.value = null;
+      busy.value = false;
+    }
+    if (!current() || center.value?.dayKey !== day) return;
+    if (received.length || failed) {
+      const hint = checkingSupplies
+        ? t('membership.suppliesUnconfirmed')
+        : t(kind === 'ai' ? 'membership.aiUnconfirmed' : 'membership.claimFailed');
+      claimResult.value = {
+        text: received.join(' · ') || hint,
+        hint: failed && received.length ? hint : undefined,
+        tone: failed ? 'warning' : 'success',
+      };
+    }
+  }
+  function pay(provider: CheckoutPaymentProvider) {
+    const c = center.value;
+    if (!c || !providers.value.includes(provider)) return;
+    const owner = user.id;
+    void closeCurrentMobileOverlayThen(
+      () => {
+        checkout.value = false;
+      },
+      () => {
+        if (user.id === owner) progress.value?.start(c.skuId, c.catalogVersion, undefined, provider);
+      },
+    );
+  }
+  async function saveAppearance() {
+    const c = center.value;
+    if (!c?.active || busy.value || user.adminContext) return;
+    busy.value = true;
+    const owner = user.id;
+    const current = () => owner === user.id && !user.adminContext && center.value?.active;
+    try {
+      const currentFrame = equippedFrame.value;
+      const currentBg = equippedBackground.value;
+      if (frame.value !== (currentFrame === 'frame_member_sail')) {
+        const res = await equipFrame(frame.value ? 'frame_member_sail' : null);
+        if (!current() || !center.value) return;
+        if (res?.status !== 200 || !res.data?.ok) throw Error();
+        center.value.frame = res.data.equipped;
+      }
+      if (background.value !== (currentBg === 'background_member_sail')) {
+        const res = await equipBackground(background.value ? 'background_member_sail' : null);
+        if (!current() || !center.value) return;
+        if (res?.status !== 200 || !res.data?.ok) throw Error();
+        center.value.background = res.data.equipped;
+      }
+      appearance.value = false;
+      message.success(t('membership.appearanceSaved'));
+    } catch {
+      if (current()) message.error(t('membership.appearanceFailed'));
+    } finally {
+      busy.value = false;
+    }
+  }
+</script>
+
+<style scoped lang="less">
+  .member-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    color: var(--workspace-purple-text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .member-link:hover,
+  .member-link:focus-visible {
+    color: var(--primary-color);
+  }
+  .member-error {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-24, 24px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 14px;
+    background: var(--workspace-content);
+    color: var(--error-color);
+  }
+  .membership-page:not(.is-mobile) :deep(.commerce-page__heading) {
+    margin-bottom: var(--ui-space-24, 24px);
+  }
+  .membership-page :deep(.commerce-page__content) {
+    /* ui-density-fixed: 会员中心版心随视口收窄，宽松档也不放大双区布局。 */
+    max-width: 1120px;
+  }
+  .member-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: var(--ui-space-14, 14px);
+  }
+  .member-pass,
+  .member-panel,
+  .member-highlights,
+  .benefits {
+    grid-column: 1 / -1;
+  }
+  .member-card {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--ui-layout-220, 220px);
+    padding: var(--ui-space-24, 24px) var(--ui-space-32, 32px);
+    border: 1px solid #c3916d90;
+    border-radius: var(--ui-space-16, 16px);
+    box-sizing: border-box;
+    color: #fff4e1;
+    background:
+      linear-gradient(106deg, #25192ef0 10%, #322440bf 52%, #3d305382),
+      url('@/assets/profile-backgrounds/member-card.webp') right 57% / cover;
+  }
+  .member-layout--wide {
+    row-gap: var(--ui-space-18, 18px);
+    grid-template-columns: minmax(0, 11fr) minmax(0, 14fr);
+
+    .member-card {
+      min-height: 0;
+      padding: var(--ui-space-18, 18px) var(--ui-space-28, 28px);
+      background:
+        linear-gradient(104deg, #24182ff5 9%, #35283de3 52%, #3b2d42a3),
+        url('@/assets/profile-backgrounds/member-card.webp') right 57% / cover;
+    }
+    .card-copy h2 {
+      font-size: var(--ui-font-30, 30px);
+      letter-spacing: 0.025em;
+    }
+    .offer-price {
+      margin-block: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    }
+    .offer-price strong {
+      font-size: var(--ui-font-28, 28px);
+    }
+  }
+  .card-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .card-copy h2 {
+    margin: 0;
+    font:
+      600 var(--ui-font-34, 34px)/1.18 'Songti SC',
+      'Noto Serif SC',
+      Georgia,
+      serif;
+    letter-spacing: 0.035em;
+  }
+  .member-kicker,
+  .hero-meta {
+    margin: 0;
+    color: #f1d8b3;
+    font-size: var(--ui-font-13, 13px);
+  }
+  .member-kicker {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin-bottom: var(--ui-space-10, 10px);
+  }
+  .hero-meta {
+    display: block;
+    margin-top: var(--ui-space-10, 10px);
+  }
+  .offer-price {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    margin: var(--ui-space-10, 10px) 0 var(--ui-space-16, 16px);
+    color: #f1d8b3;
+  }
+  .offer-price strong {
+    font:
+      650 var(--ui-font-32, 32px)/1.15 Georgia,
+      serif;
+    color: #fff1d8;
+    font-variant-numeric: lining-nums;
+  }
+  .hero-buy.b_btn {
+    gap: var(--ui-space-8, 8px);
+    background: #f2d9a9;
+    color: #371f22;
+    border: 1px solid #f6d9a7;
+  }
+  .hero-buy.b_btn:hover:not(:disabled) {
+    background: #fde9be;
+  }
+  .hero-buy:focus-visible {
+    outline: 2px solid #f6d9a7;
+    outline-offset: 2px;
+  }
+  .membership-page {
+    --pass-gold: #885429;
+    --pass-border: #ecddc9;
+    --pass-paper: linear-gradient(115deg, #fff9f0, #fffdfb);
+    --pass-action: #40283e;
+    --pass-action-text: #ffe5b5;
+  }
+  html[data-theme='night'] .membership-page {
+    --pass-gold: #f3cc98;
+    --pass-border: #614750;
+    --pass-paper: linear-gradient(115deg, #3b3036, #302932);
+    --pass-action: #f5d5a6;
+    --pass-action-text: #40283e;
+  }
+  .member-pass {
+    --b-card-border-color: var(--pass-border);
+    --b-card-background: var(--pass-paper);
+    overflow: hidden;
+  }
+  .identity {
+    position: relative;
+    isolation: isolate;
+    background: #27162f;
+    color: #fff9eb;
+    min-height: var(--ui-layout-220, 220px);
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--ui-space-16, 16px) var(--ui-space-24, 24px);
+    padding: var(--ui-space-24, 24px) var(--ui-space-36, 36px);
+    align-content: center;
+    align-items: center;
+    .pass-art {
+      inset: 0 0 0 auto;
+      width: auto;
+      height: 100%;
+      max-width: 100%;
+      aspect-ratio: 3;
+      z-index: -1;
+      --sail-position: right center;
+      mask-image: linear-gradient(90deg, transparent, #000 46%);
+    }
+    .portrait {
+      grid-row: 1 / 3;
+    }
+    .identity-copy {
+      min-width: 0;
+      max-width: 55%;
+    }
+    h2 {
+      margin: 0;
+      font:
+        700 var(--ui-font-32, 32px)/1.2 'Songti SC',
+        'Noto Serif SC',
+        Georgia,
+        serif;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .member-kicker {
+      color: #ffe2ac;
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 600;
+    }
+    .hero-meta {
+      color: #f3e6eb;
+    }
+  }
+  .dress {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
+    color: #ffe2ac;
+    font-size: var(--ui-font-13, 13px);
+    text-shadow: 0 1px 4px #240d22;
+    .manage.b_btn {
+      color: #fff3da;
+      background: #402b42db;
+      border: 1px solid #f6daaf66;
+      min-height: var(--ui-control-32, 32px);
+      &:hover {
+        background: #563b52;
+      }
+    }
+  }
+  .panel-heading,
+  .panel-row,
+  .tool-row {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+  }
+  .panel-heading {
+    justify-content: space-between;
+    h2 {
+      margin: 0;
+      font-size: var(--ui-font-18, 18px);
+      line-height: 1.4;
+    }
+  }
+  .rewards {
+    display: grid;
+    align-items: center;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: var(--ui-space-22, 22px) var(--ui-space-32, 32px);
+    padding: var(--ui-space-24, 24px) var(--ui-space-26, 26px) var(--ui-space-30, 30px);
+    .panel-heading,
+    .member-receipt {
+      grid-column: 1 / -1;
+    }
+  }
+  .panel-row {
+    min-width: 0;
+  }
+  .ai-reward {
+    border-inline-end: 1px solid var(--pass-border);
+    padding-inline-end: var(--ui-space-22, 22px);
+  }
+  .reward-copy {
+    display: grid;
+    gap: var(--ui-space-4, 4px);
+    flex: 1;
+    overflow-wrap: anywhere;
+    strong {
+      font-size: var(--ui-font-16, 16px);
+    }
+  }
+  .reward-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--ui-layout-44, 44px);
+    height: var(--ui-layout-44, 44px);
+    border-radius: var(--ui-space-14, 14px);
+    color: #946324;
+    background: #fae8c9;
+  }
+  .manor-reward .reward-icon {
+    color: #277362;
+    background: #e5f5ef;
+  }
+  .claim-one.b_btn {
+    flex-shrink: 0;
+    padding-inline: var(--ui-space-4, 4px);
+    color: var(--pass-gold);
+    font-weight: 600;
+    &:not(:disabled):hover {
+      background: var(--surface-divider-color);
+      color: var(--pass-gold);
+    }
+  }
+  .panel-actions {
+    justify-self: end;
+    .claim-all.b_btn {
+      min-width: var(--ui-layout-120, 120px);
+      min-height: var(--ui-control-38, 38px);
+      background: var(--pass-action);
+      color: var(--pass-action-text);
+      font-weight: 600;
+      border-radius: var(--ui-space-10, 10px);
+      &:not(:disabled):hover {
+        filter: brightness(1.17);
+      }
+    }
+  }
+  .gift-claimed {
+    display: inline-flex;
+    align-items: center;
+    color: var(--success-color);
+    font-weight: 600;
+  }
+  .panel-heading small,
+  .reward-copy small,
+  .remaining small,
+  .perks dd,
+  .member-highlights small {
+    color: var(--sub-text-color);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .tools,
+  .perks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ui-space-32, 32px);
+    margin: var(--ui-space-20, 20px) 0 0;
+  }
+  .tool-row {
+    font-size: var(--ui-font-15, 15px);
+    margin-bottom: var(--ui-space-12, 12px);
+    > :first-child {
+      color: var(--workspace-purple-text);
+      flex-shrink: 0;
+    }
+  }
+  .remaining {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ui-space-5, 5px);
+    margin-inline-start: auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    strong {
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-24, 24px);
+    }
+  }
+  .exhausted .remaining strong {
+    color: var(--sub-text-color);
+  }
+  .perks {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--ui-space-14, 14px);
+    > div {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-content: start;
+      column-gap: var(--ui-space-12, 12px);
+      row-gap: var(--ui-space-3, 3px);
+      > .perk-icon {
+        grid-row: 1 / 4;
+        align-self: center;
+        color: var(--pass-gold);
+      }
+    }
+    > div + div {
+      border-inline-start: 1px solid var(--surface-divider-color);
+      padding-inline-start: var(--ui-space-20, 20px);
+    }
+    dt {
+      font-weight: 600;
+      font-size: var(--ui-font-15, 15px);
+    }
+    dd {
+      margin: 0;
+      grid-column: 2;
+    }
+  }
+  .is-tablet,
+  .is-mobile {
+    .rewards {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--ui-space-16, 16px);
+      .panel-heading {
+        grid-column: 1;
+      }
+    }
+    .panel-actions {
+      grid-row: 1;
+      grid-column: 2;
+    }
+    .panel-row {
+      grid-column: 1 / -1;
+    }
+    .ai-reward {
+      padding: 0;
+      border: none;
+    }
+    .perks {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .perks > div + div {
+      padding: 0;
+      border: none;
+    }
+    .tools {
+      gap: var(--ui-space-16, 16px);
+    }
+    .claim-one.b_btn,
+    .panel-actions .claim-all.b_btn,
+    .dress .manage.b_btn {
+      min-height: var(--ui-control-36, 36px);
+    }
+  }
+  .is-mobile {
+    .identity {
+      min-height: var(--ui-layout-168, 168px);
+      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
+      gap: var(--ui-space-10, 10px);
+      text-shadow: 0 1px 4px #240d22;
+      .portrait {
+        grid-row: 1;
+      }
+      .identity-copy {
+        max-width: 63%;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        font-size: var(--ui-font-24, 24px);
+      }
+      .member-kicker,
+      .hero-meta {
+        font-size: var(--ui-font-12, 12px);
+      }
+      .member-kicker {
+        margin-bottom: var(--ui-space-5, 5px);
+        gap: var(--ui-space-4, 4px);
+      }
+      .hero-meta {
+        margin-top: var(--ui-space-5, 5px);
+      }
+      .dress {
+        grid-column: 1 / -1;
+        gap: var(--ui-space-8, 8px);
+        font-size: var(--ui-font-12, 12px);
+      }
+      .pass-art {
+        width: 100%;
+        right: clamp(calc(-1 * var(--ui-space-40, 40px)), calc(55% - var(--ui-layout-200, 200px)), 0px);
+        mask-image: linear-gradient(90deg, transparent, #0004 51%, #000 70%);
+      }
+      .pass-art :deep(.profile-background-art__boat) {
+        left: 65%;
+        width: 14%;
+      }
+    }
+    .rewards {
+      padding: var(--ui-space-16, 16px);
+      gap: var(--ui-space-18, 18px) var(--ui-space-6, 6px);
+    }
+    .claim-one.b_btn {
+      white-space: normal;
+      max-width: 27%;
+    }
+    .panel-actions .claim-all.b_btn {
+      min-width: var(--ui-layout-100, 100px);
+    }
+    .reward-copy small {
+      text-wrap: balance;
+    }
+    .reward-copy strong {
+      font-size: var(--ui-font-15, 15px);
+    }
+    .tools {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .perks > div {
+      display: block;
+    }
+    .perks dt {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .perks dd,
+    .reward-copy small {
+      font-size: var(--ui-font-12, 12px);
+    }
+    .perks dd {
+      text-wrap: pretty;
+      margin-top: var(--ui-space-4, 4px);
+    }
+    .tool-row {
+      margin-bottom: var(--ui-space-8, 8px);
+    }
+  }
+  .member-highlights {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    text-align: center;
+  }
+  .member-highlights div {
+    display: grid;
+    gap: var(--ui-space-2, 2px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-6, 6px);
+  }
+  .member-highlights div + div {
+    border-inline-start: 1px solid var(--surface-divider-color);
+  }
+  .member-highlights strong {
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-22, 22px);
+    font-variant-numeric: tabular-nums;
+  }
+  .appearance-actions {
+    display: flex;
+    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    margin-top: var(--ui-space-12, 12px);
+  }
+  // 两种翻译共同占位，佩戴、摘下时不挤动相邻操作。
+  .appearance-label {
+    display: grid;
+
+    > span {
+      grid-area: 1 / 1;
+    }
+
+    [aria-hidden='true'] {
+      visibility: hidden;
+    }
+  }
+
+  html.light-note-mobile-rendering .appearance-actions :deep(.b_btn) {
+    flex: 1 0 auto;
+    min-height: var(--ui-control-44, 44px);
+  }
+  .is-mobile {
+    .member-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .member-card {
+      min-height: var(--ui-layout-168, 168px);
+      padding: var(--ui-space-16, 16px) var(--ui-space-18, 18px);
+    }
+    .card-copy h2 {
+      font-size: var(--ui-font-26, 26px);
+    }
+    .offer-price {
+      margin: var(--ui-space-6, 6px) 0 var(--ui-space-10, 10px);
+    }
+    .offer-price strong,
+    .member-highlights strong {
+      font-size: var(--ui-font-20, 20px);
+    }
+    .hero-buy.b_btn {
+      min-height: var(--ui-control-44, 44px);
+    }
+  }
+</style>

@@ -116,6 +116,7 @@
               >
               <BButton
                 class="lt-draw-button lt-draw-button--ten"
+                type="secondary"
                 :loading="rolling && drawingTimes === 10"
                 :disabled="readOnly || !canDraw(10)"
                 @click="onDraw(10)"
@@ -165,9 +166,7 @@
             prize.pityRate ? formatRate(prize.pityRate) : t('growth.lotteryPityNotApplicable')
           }}</span>
         </div>
-        <p class="lt-pool-note">{{
-          t(activePoolMode === 'free' ? 'growth.lotteryFreePermanentHint' : 'growth.lotteryPermanentHint')
-        }}</p>
+        <p v-if="poolPermanentHint" class="lt-pool-note">{{ poolPermanentHint }}</p>
         <p v-if="showOdds" id="lottery-odds" class="lt-pool-note">{{
           t(activePoolCountsPity ? 'growth.lotteryPityExplanation' : 'growth.lotteryFreePoolHint', { n: pityEvery })
         }}</p>
@@ -261,6 +260,13 @@
     () => activePoolMode.value === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
   );
   const activePoolHasMakeupCard = computed(() => activePool.value.some((prize) => prize.kind === 'card'));
+  const poolPermanentHint = computed(() => {
+    const hasAi = activePool.value.some((prize) => prize.kind === 'ai_pack');
+    const hasStorage = activePool.value.some((prize) => prize.kind === 'storage');
+    if (hasAi && hasStorage) return t('growth.lotteryPermanentHint');
+    if (hasAi) return t('growth.lotteryFreePermanentHint');
+    return hasStorage ? t('growth.lotteryStoragePermanentHint') : '';
+  });
   const activeModeEnabled = computed(() =>
     activePoolMode.value === 'free' ? Boolean(lottery.value?.free.enabled) : Boolean(lottery.value?.paid.enabled),
   );

@@ -4,7 +4,7 @@
     :visible="open"
     :title="t('profileAppearance.title')"
     width="var(--ui-layout-960, 960px)"
-    height="min(88vh, 760px)"
+    :height="category === 'bubble' && !isMobileLayout ? 'auto' : 'min(88vh, 760px)'"
     modal-class="appearance-studio-modal"
     content-class="appearance-studio-modal__content"
     fullscreen-mobile
@@ -43,9 +43,17 @@
         ></span
       ></template
     >
-    <div class="appearance-studio">
+    <div class="appearance-studio" :class="{ 'appearance-studio--bubble': category === 'bubble' && !isMobileLayout }">
       <section class="appearance-studio__stage" :aria-label="t('profileAppearance.preview')">
+        <div v-if="category === 'bubble'" class="bubble-preview">
+          <span>{{ t('profileAppearance.bubble.preview') }}</span>
+          <p class="bubble-preview__message">{{ t('profileAppearance.bubble.exampleIncoming') }}</p>
+          <p class="bubble-preview__message bubble-preview__message--own" :class="{ 'is-member-bubble': trial.bubble }">
+            {{ t('profileAppearance.bubble.exampleOutgoing') }}
+          </p>
+        </div>
         <ChatUserProfileContent
+          v-else
           identity-only
           stable-layout
           :compact="isMobileLayout"
@@ -62,7 +70,7 @@
       <div class="appearance-studio__toolbar">
         <BTabs v-model:active-tab="category" variant="line" :options="categoryOptions" />
         <BTabs
-          v-if="category !== 'avatar'"
+          v-if="category === 'frame' || category === 'background'"
           v-model:active-tab="filter"
           class="appearance-studio__filters"
           variant="pill"
@@ -95,7 +103,38 @@
         </div>
         <template v-else>
           <div
-            v-if="category === 'background'"
+            v-if="category === 'bubble'"
+            class="bubble-options"
+            role="group"
+            :aria-label="t('profileAppearance.bubble.tab')"
+          >
+            <BButton
+              v-for="option in bubbleOptions"
+              :key="option.id ?? 'default'"
+              class="appearance-tile bubble-option"
+              :class="{ 'is-selected': trial.bubble === option.id }"
+              :aria-pressed="trial.bubble === option.id"
+              :disabled="busy"
+              @click="trial.bubble = option.id"
+            >
+              <span class="bubble-option__swatch" :class="{ 'is-member-bubble': option.id }" aria-hidden="true"
+                >Aa</span
+              >
+              <span class="appearance-tile__copy">
+                <strong>{{ t(option.nameKey) }}</strong>
+                <small>{{ t(option.id === equipped.bubble ? 'profileAppearance.using' : option.metaKey) }}</small>
+              </span>
+              <SvgIcon
+                v-if="trial.bubble === option.id"
+                :src="icon.filterPanel.check"
+                class="bubble-option__check"
+                size="14"
+                aria-hidden="true"
+              />
+            </BButton>
+          </div>
+          <div
+            v-else-if="category === 'background'"
             class="appearance-studio__backgrounds"
             role="group"
             :aria-label="t('profileAppearance.background')"
@@ -109,9 +148,23 @@
               @click="trial.background = option.id"
             >
               <span class="appearance-tile__art" :class="{ 'is-default': !option.id }">
-                <ProfileBackgroundArt v-if="option.id" :background-id="option.id" thumbnail />
+                <ProfileBackgroundArt
+                  v-if="option.id"
+                  :background-id="option.id"
+                  :animate-thumbnail="isMemberBackground(option) && trial.background === option.id"
+                  thumbnail
+                />
                 <span v-else class="appearance-tile__swatch">{{ t('profileAppearance.defaultSwatch') }}</span>
-                <span v-if="option.animated" class="appearance-tile__motion">{{ t('profileAppearance.motion') }}</span>
+                <span v-if="option.animated" class="appearance-tile__badges">
+                  <span v-if="isMemberBackground(option)" class="appearance-tile__badge appearance-tile__badge--vip">
+                    <SvgIcon :src="icon.growth.crown" size="12" aria-hidden="true" />
+                    {{ t('profileAppearance.vipExclusive') }}
+                  </span>
+                  <span class="appearance-tile__badge">
+                    <SvgIcon :src="icon.ai.play" size="12" aria-hidden="true" />
+                    {{ t('profileAppearance.motion') }}
+                  </span>
+                </span>
                 <span v-if="trial.background === option.id" class="appearance-tile__check" aria-hidden="true"
                   ><SvgIcon :src="icon.filterPanel.check" size="12"
                 /></span>
@@ -177,7 +230,7 @@
             </section>
           </template>
 
-          <div v-if="filter === 'owned' && !ownedCount" class="appearance-studio__empty">
+          <div v-if="category !== 'bubble' && filter === 'owned' && !ownedCount" class="appearance-studio__empty">
             <strong>{{ t('profileAppearance.emptyTitle') }}</strong>
             <span>{{ t('profileAppearance.emptyHint') }}</span>
             <BButton size="small" @click="filter = 'all'">{{ t('profileAppearance.showAll') }}</BButton>
@@ -187,6 +240,7 @@
     </div>
 
     <template #footer>
+      <InlineReceipt v-model="applyFailure" class="appearance-receipt" />
       <div class="appearance-studio__footer">
         <template v-if="category === 'avatar'">
           <div class="appearance-studio__selection">
@@ -230,6 +284,30 @@
             >
           </div>
         </template>
+        <template v-else-if="category === 'bubble' && shop">
+          <div class="appearance-studio__selection">
+            <strong>{{ t(trial.bubble ? 'membership.appearance' : 'profileAppearance.bubble.default') }}</strong>
+            <small role="status">{{
+              t(bubbleLocked ? 'profileAppearance.bubble.required' : 'profileAppearance.bubble.scope')
+            }}</small>
+          </div>
+          <div class="appearance-studio__actions">
+            <span v-if="!bubbleLocked && trial.bubble === equipped.bubble" class="appearance-studio__using">
+              <SvgIcon :src="icon.filterPanel.check" size="15" aria-hidden="true" />{{
+                t('profileAppearance.action.using')
+              }}
+            </span>
+            <BButton
+              v-else
+              class="appearance-studio__primary"
+              type="primary"
+              :disabled="bubbleLocked || busy || Boolean(user.adminContext)"
+              :loading="busy"
+              @click="useBubble"
+              >{{ t(bubbleLocked ? 'profileAppearance.bubble.locked' : 'profileAppearance.bubble.use') }}</BButton
+            >
+          </div>
+        </template>
         <div v-else-if="shop" class="appearance-studio__selection">
           <strong
             >{{ current.name
@@ -241,7 +319,7 @@
             }}</span></strong
           >
           <small>{{
-            isMobileLayout && current.category === 'background' && current.item
+            isMobileLayout && current.category === 'background' && current.item && !isMemberBackground(current)
               ? t(
                   current.item.owned
                     ? 'profileAppearance.hint.backgroundOwnedShort'
@@ -250,8 +328,11 @@
               : footerHint
           }}</small>
         </div>
-        <div v-if="category !== 'avatar' && shop" class="appearance-studio__actions">
-          <span v-if="!shop.isVisitor" class="appearance-studio__balance" :title="t('profileAppearance.balance')"
+        <div v-if="(category === 'frame' || category === 'background') && shop" class="appearance-studio__actions">
+          <span
+            v-if="!shop.isVisitor && !isMemberBackground(current)"
+            class="appearance-studio__balance"
+            :title="t('profileAppearance.balance')"
             ><SvgIcon :src="icon.growth.coin" size="15" aria-hidden="true" />{{ shop.points.toLocaleString() }}</span
           >
           <span v-if="action.kind === 'using'" class="appearance-studio__using"
@@ -281,6 +362,8 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { MEMBER_CHAT_BUBBLE_ID, type ChatBubbleId } from '@lightnote/shared';
   import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -290,7 +373,7 @@
   import { recordOperation } from '@/api/commonApi';
   import type { CommunityChatAuthorProfile } from '@/api/communityChatApi';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { profileBackground } from '@/config/profileBackgrounds';
+  import { MEMBER_PROFILE_BACKGROUND_ID, profileBackground } from '@/config/profileBackgrounds';
   import { frameVariant, sortFramesByRarity } from '@/config/growthFrames';
   import icon from '@/config/icon';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -309,7 +392,7 @@
   import { BUILTIN_AVATARS } from '@/config/builtinAvatars';
 
   type DecorationCategory = 'background' | 'frame';
-  type Category = 'avatar' | DecorationCategory;
+  type Category = 'avatar' | 'bubble' | DecorationCategory;
   type Rarity = NonNullable<ShopItem['rarity']>;
   type Option = {
     category: DecorationCategory;
@@ -320,7 +403,7 @@
     animated: boolean;
   };
   type ActionKind =
-    'using' | 'use' | 'login' | 'buy' | 'claim' | 'achievement' | 'growth' | 'shortfall' | 'maintenance';
+    'using' | 'use' | 'login' | 'buy' | 'claim' | 'achievement' | 'growth' | 'shortfall' | 'maintenance' | 'locked';
 
   const props = defineProps<{
     open: boolean;
@@ -350,6 +433,7 @@
     buyItem,
     equipFrame,
     equipBackground,
+    equipChatBubble,
     claimAchievement,
   } = useGrowth();
 
@@ -368,12 +452,19 @@
         ),
   );
   const avatarHint = computed(() =>
-    selectedAvatar.value
-      ? t(selectedAvatar.value.descriptionKey)
-      : t('profileAppearance.avatarImmediate'),
+    selectedAvatar.value ? t(selectedAvatar.value.descriptionKey) : t('profileAppearance.avatarImmediate'),
   );
   const filter = ref<'all' | 'owned'>('all');
-  const trial = reactive<{ background: string | null; frame: string | null }>({ background: null, frame: null });
+  const trial = reactive<{ background: string | null; frame: string | null; bubble: ChatBubbleId }>({
+    background: null,
+    frame: null,
+    bubble: null,
+  });
+  const bubbleOptions = [
+    { id: null, nameKey: 'profileAppearance.bubble.default', metaKey: 'profileAppearance.bubble.available' },
+    { id: MEMBER_CHAT_BUBBLE_ID, nameKey: 'membership.appearance', metaKey: 'profileAppearance.bubble.exclusive' },
+  ] as const;
+  const bubbleLocked = computed(() => Boolean(trial.bubble && !shop.value?.memberActive));
   const busy = ref(false);
   const listElement = ref<HTMLElement | null>(null);
   let generation = 0;
@@ -386,6 +477,7 @@
     return {
       background: profileBackground(background) ? (background as string) : null,
       frame: frame && frameVariant(frame) ? frame : null,
+      bubble: (shop.value ?? growth.value)?.equippedChatBubble === MEMBER_CHAT_BUBBLE_ID ? MEMBER_CHAT_BUBBLE_ID : null,
     };
   });
 
@@ -429,14 +521,27 @@
   }));
   const backgroundOptions = computed<Option[]>(() => [
     defaultBackgroundOption.value,
-    ...backgroundItems.value.map((item) => ({
-      category: 'background' as const,
-      id: item.id,
-      name: t(`profileBackgrounds.${item.id}`),
-      item,
-      rarity: null,
-      animated: Boolean(profileBackground(item.id)?.animated),
-    })),
+    ...backgroundItems.value
+      .filter((item) => item.id !== MEMBER_PROFILE_BACKGROUND_ID)
+      .map((item) => ({
+        category: 'background' as const,
+        id: item.id,
+        name: t(`profileBackgrounds.${item.id}`),
+        item,
+        rarity: null,
+        animated: Boolean(profileBackground(item.id)?.animated),
+      })),
+    // 未持有的会员背景没有积分商品记录，只用于装扮预览。
+    ...(shop.value
+      ? [{
+          category: 'background' as const,
+          id: MEMBER_PROFILE_BACKGROUND_ID,
+          name: t(`profileBackgrounds.${MEMBER_PROFILE_BACKGROUND_ID}`),
+          item: backgroundItems.value.find((item) => item.id === MEMBER_PROFILE_BACKGROUND_ID) ?? null,
+          rarity: null,
+          animated: true,
+        }]
+      : []),
   ]);
   const frameOptions = computed<Option[]>(() =>
     frameItems.value.map((item) => ({
@@ -450,7 +555,11 @@
     })),
   );
 
-  const passesFilter = (option: Option) => filter.value === 'all' || !option.item || option.item.owned;
+  const isMemberBackground = (option: Option) => option.id === MEMBER_PROFILE_BACKGROUND_ID;
+  const ownsMemberBackground = (option: Option) => Boolean(shop.value?.memberActive && option.item?.owned);
+  const passesFilter = (option: Option) =>
+    filter.value === 'all' ||
+    (isMemberBackground(option) ? ownsMemberBackground(option) : !option.item || option.item.owned);
   const visibleBackgroundOptions = computed(() => backgroundOptions.value.filter(passesFilter));
   const visibleFrameGroups = computed(() => {
     const groups = (['basic', 'rare', 'epic', 'legendary'] as Rarity[])
@@ -465,17 +574,25 @@
     return groups;
   });
   const ownedCount = computed(
-    () =>
-      (category.value === 'background' ? backgroundItems.value : frameItems.value).filter((item) => item.owned).length,
+    () => category.value === 'background'
+      ? backgroundOptions.value.filter((option) =>
+          isMemberBackground(option) ? ownsMemberBackground(option) : option.item?.owned,
+        ).length
+      : frameItems.value.filter((item) => item.owned).length,
   );
   const categoryOptions = computed(() => [
     { key: 'avatar', label: t('profileAppearance.avatar') },
-    { key: 'frame', label: t('profileAppearance.frame'), badge: shop.value ? frameItems.value.length : undefined },
+    {
+      key: 'frame',
+      label: t('profileAppearance.frame'),
+      badge: shop.value && !isMobileLayout.value ? frameItems.value.length : undefined,
+    },
     {
       key: 'background',
       label: t('profileAppearance.background'),
-      badge: shop.value ? backgroundItems.value.length : undefined,
+      badge: shop.value && !isMobileLayout.value ? backgroundOptions.value.length - 1 : undefined,
     },
+    { key: 'bubble', label: t('profileAppearance.bubble.tab') },
   ]);
   const filterOptions = computed(() => [
     { key: 'all', label: t('profileAppearance.all') },
@@ -494,7 +611,8 @@
       avatar.preparing.value ||
       Boolean(avatar.error.value) ||
       trial.background !== equipped.value.background ||
-      trial.frame !== equipped.value.frame,
+      trial.frame !== equipped.value.frame ||
+      trial.bubble !== equipped.value.bubble,
   );
   const stageProfile = computed<CommunityChatAuthorProfile>(() => ({
     ...props.profile,
@@ -562,6 +680,7 @@
 
   function metaText(option: Option) {
     if (isEquipped(option)) return t('profileAppearance.using');
+    if (isMemberBackground(option) && !ownsMemberBackground(option)) return t('profileAppearance.locked');
     if (!option.item) {
       return t(option.category === 'background' ? 'profileAppearance.defaultMeta' : 'profileAppearance.noFrameMeta');
     }
@@ -576,6 +695,7 @@
 
   function metaIcon(option: Option) {
     if (isEquipped(option)) return icon.filterPanel.check;
+    if (isMemberBackground(option) && !ownsMemberBackground(option)) return icon.growth.lock;
     if (!option.item || option.item.owned) return null;
     if (option.category === 'frame') {
       if (shop.value?.rootFrameAccess) return null;
@@ -597,6 +717,7 @@
     const option = current.value;
     const item = option.item;
     if (option.category === 'background') {
+      if (isMemberBackground(option) && !ownsMemberBackground(option)) return t('profileAppearance.vipRequired');
       if (!item) return t('profileAppearance.hint.defaultBackground');
       const description = t(`profileBackgrounds.${item.id}Description`).replace(/[。.]\s*$/, '');
       return `${description} · ${t(
@@ -619,12 +740,24 @@
     return t('profileAppearance.hint.frameRedeem', { desc: itemDesc(item) });
   });
 
+  const applyFailure = ref<Receipt | null>(null);
+  watch([() => props.open, category, () => current.value.id], () => { applyFailure.value = null; });
+  async function applyAfterGain(option: Option, isCurrent: () => boolean) {
+    const ok = await apply(option).catch(() => false);
+    if (isCurrent() && !ok && current.value.id === option.id) {
+      applyFailure.value = { tone: 'warning', text: t('profileAppearance.useFailedAfterGain', { name: option.name }) };
+    }
+    return ok;
+  }
+
   const action = computed<{ kind: ActionKind; label: string; primary?: boolean; disabled?: boolean }>(() => {
     const option = current.value;
     const item = option.item;
+    if (isMemberBackground(option) && !ownsMemberBackground(option))
+      return { kind: 'locked', label: t('profileAppearance.locked'), disabled: true };
     if (shop.value?.isVisitor) return { kind: 'login', label: t('myInfo.loginToDecorate'), primary: true };
     if (isEquipped(option)) return { kind: 'using', label: '' };
-    if (isUsable(option)) {
+    if (isUsable(option) || applyFailure.value) {
       const background = option.category === 'background';
       const label = option.id
         ? t(background ? 'profileBackgrounds.use' : 'profileAppearance.action.use')
@@ -664,6 +797,7 @@
   function resetTrial() {
     trial.background = equipped.value.background;
     trial.frame = equipped.value.frame;
+    trial.bubble = equipped.value.bubble;
   }
 
   function revertTrial() {
@@ -684,7 +818,8 @@
       props.open &&
       !touched &&
       trial.background === initialTrial.background &&
-      trial.frame === initialTrial.frame
+      trial.frame === initialTrial.frame &&
+      trial.bubble === initialTrial.bubble
     )
       resetTrial();
   }
@@ -774,6 +909,7 @@
         return;
       }
       emit('saved');
+      applyFailure.value = null;
       message.success(applySuccessText(option));
       recordOperation({
         module: '个人资料',
@@ -786,6 +922,25 @@
               ? `佩戴头像框「${option.name}」`
               : '卸下头像框',
       });
+    });
+  }
+
+  function useBubble() {
+    if (!shop.value?.memberActive || user.adminContext || trial.bubble === equipped.value.bubble) return;
+    const bubble = trial.bubble;
+    return runGuarded(async (isCurrent) => {
+      const result = await equipChatBubble(bubble);
+      if (!isCurrent()) return;
+      if (result?.status !== 200 || !result.data?.ok) {
+        message.error(
+          result?.data?.code === 'MEMBERSHIP_REQUIRED'
+            ? t('profileAppearance.bubble.required')
+            : t('growth.operationFailed'),
+        );
+        return;
+      }
+      emit('saved');
+      message.success(t(bubble ? 'profileAppearance.bubble.saved' : 'profileAppearance.bubble.restored'));
     });
   }
 
@@ -829,12 +984,12 @@
             });
             return;
           }
-          const ok = await apply(option);
+          const ok = await applyAfterGain(option, isCurrent);
           if (!isCurrent()) return;
           if (ok) {
             emit('saved');
             message.success(t('profileAppearance.redeemed', { name: option.name }));
-          } else message.warning(t('profileAppearance.useFailedAfterGain', { name: option.name }));
+          }
           recordOperation({
             module: '个人资料',
             operation: `兑换头像框「${option.name}」（-${quote.expectedCost} 积分）${ok ? '并佩戴' : '，自动佩戴失败'}`,
@@ -854,12 +1009,12 @@
         message.error(res?.data?.msg || t('growth.operationFailed'));
         return;
       }
-      const ok = await apply(option);
+      const ok = await applyAfterGain(option, isCurrent);
       if (!isCurrent()) return;
       if (ok) {
         emit('saved');
         message.success(t('profileAppearance.claimed', { name: option.name }));
-      } else message.warning(t('profileAppearance.useFailedAfterGain', { name: option.name }));
+      }
       recordOperation({ module: '个人资料', operation: `领取成就头像框「${option.name}」${ok ? '并佩戴' : ''}` });
     });
   }
@@ -897,6 +1052,7 @@
 </style>
 
 <style scoped lang="less">
+  @import (reference) '@/components/communityChat/memberChatBubble.less';
   .appearance-studio__mobile-header {
     box-sizing: border-box;
     width: 100%;
@@ -964,6 +1120,107 @@
   .appearance-studio__stage {
     flex-shrink: 0;
     height: var(--ui-layout-176, 176px);
+  }
+
+  .appearance-studio--bubble {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-areas: 'tabs tabs' 'preview options';
+    align-items: start;
+    gap: var(--ui-space-14, 14px);
+    padding-bottom: var(--ui-space-16, 16px);
+  }
+
+  .appearance-studio--bubble .appearance-studio__stage {
+    grid-area: preview;
+    height: var(--ui-layout-180, 180px);
+  }
+
+  .appearance-studio--bubble .appearance-studio__toolbar {
+    grid-area: tabs;
+    margin-top: 0;
+  }
+
+  .appearance-studio--bubble .appearance-studio__list {
+    grid-area: options;
+    margin-right: 0;
+    padding: var(--ui-space-2, 2px);
+    overflow: visible;
+  }
+
+  .bubble-preview {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--ui-space-8, 8px);
+    height: 100%;
+    box-sizing: border-box;
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: var(--ui-space-12, 12px);
+    background: var(--surface-panel-bg);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+  }
+
+  .bubble-preview__message {
+    align-self: flex-start;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: var(--ui-space-5, 5px) var(--ui-space-13, 13px) var(--ui-space-13, 13px);
+    background: var(--card-background);
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
+    overflow-wrap: anywhere;
+  }
+
+  .bubble-preview__message--own,
+  .bubble-option__swatch {
+    border-color: var(--primary-color);
+    border-radius: var(--ui-space-13, 13px) var(--ui-space-5, 5px) var(--ui-space-13, 13px) var(--ui-space-13, 13px);
+    background: var(--primary-color);
+    color: #fff;
+  }
+
+  .bubble-preview__message--own {
+    align-self: flex-end;
+  }
+
+  .bubble-options {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    max-width: var(--ui-layout-460, 460px);
+  }
+
+  .appearance-tile.bubble-option {
+    display: grid;
+    grid-template-columns: var(--ui-layout-64, 64px) minmax(0, 1fr) var(--ui-layout-18, 18px);
+    align-items: center;
+    justify-items: start;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+  }
+
+  .bubble-option .appearance-tile__copy {
+    padding: 0;
+  }
+
+  .bubble-option__swatch {
+    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    border: 1px solid var(--primary-color);
+    font-weight: 650;
+  }
+
+  .bubble-option__check {
+    color: var(--workspace-purple-text);
+  }
+
+  .bubble-preview__message--own.is-member-bubble,
+  .bubble-option__swatch.is-member-bubble {
+    .member-chat-bubble();
   }
 
   .appearance-studio__bio {
@@ -1137,17 +1394,35 @@
     font-size: var(--ui-font-12, 12px);
   }
 
-  .appearance-tile__motion {
+  .appearance-tile__badges {
     position: absolute;
     z-index: 1;
     left: var(--ui-space-6, 6px);
+    right: var(--ui-space-6, 6px);
     bottom: var(--ui-space-6, 6px);
-    padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px);
-    border-radius: 6px;
-    background: rgb(17 21 44 / 72%);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px);
+  }
+
+  .appearance-tile__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-2, 2px);
+    padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
+    border: 1px solid #626680;
+    border-radius: var(--ui-space-6, 6px);
+    background: #25273b;
     color: #fff;
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 600;
     line-height: 1.5;
+  }
+
+  .appearance-tile__badge--vip {
+    border-color: #f1cc89;
+    background: #f3d7a4;
+    color: #4d2f21;
   }
 
   .appearance-tile__copy {
@@ -1234,6 +1509,9 @@
     border-radius: 50%;
   }
 
+  .appearance-receipt {
+    padding-inline: var(--ui-space-16, 16px);
+  }
   .appearance-studio__footer {
     box-sizing: border-box;
     display: flex;
@@ -1322,6 +1600,27 @@
 
     .appearance-studio__stage {
       height: var(--ui-layout-150, 150px);
+      --sail-position: 84% center;
+    }
+    // 给左侧头像和徽章留出空间，保持船底水线和笔尖落水点的纵坐标不变。
+    .appearance-studio__stage :deep(.profile-background-art__boat) {
+      left: 86%;
+    }
+    .appearance-studio__stage :deep(.profile-background-art.is-fountain) {
+      --profile-art-width: 62%;
+    }
+    .appearance-studio__stage :deep(.profile-background-surface.is-night-art .profile-background-surface__veil) {
+      background: linear-gradient(90deg, rgba(17, 21, 44, 0.9) 30%, rgba(17, 21, 44, 0.72) 57%, transparent 80%);
+    }
+    .appearance-studio__stage :deep(.chat-profile-content--stable .profile-background-surface > .chat-profile-content__identity) {
+      padding-left: var(--ui-space-12, 12px);
+      gap: var(--ui-space-8, 8px);
+    }
+    .appearance-studio__stage :deep(.is-night-art .chat-profile-content__identity-copy) {
+      flex: 1;
+    }
+    .appearance-studio__stage :deep(.is-night-art .chat-profile-content__identity-copy > strong) {
+      max-width: calc(100% - var(--ui-layout-64, 64px));
     }
     .appearance-studio__stage :deep(.chat-profile-content__rarity) {
       display: none;
@@ -1330,6 +1629,15 @@
     .appearance-studio__toolbar {
       gap: var(--ui-space-8, 8px);
       flex-wrap: wrap;
+    }
+    .appearance-studio__toolbar :deep(.tab-container.is-line) {
+      flex: 1 1 100%;
+      min-width: 0;
+      gap: var(--ui-space-8, 8px);
+    }
+    .appearance-studio__toolbar :deep(.is-line .tab) {
+      min-width: 0;
+      white-space: normal;
     }
     .appearance-studio__filters {
       width: 100%;
@@ -1343,6 +1651,21 @@
 
     .appearance-studio__backgrounds {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .appearance-tile__art {
+      min-height: var(--ui-layout-64, 64px);
+      --sail-position: 78% center;
+    }
+
+    .appearance-tile__badges {
+      gap: var(--ui-space-2, 2px);
+    }
+
+    .appearance-tile__badge {
+      gap: 0;
+      padding-inline: var(--ui-space-4, 4px);
+      font-size: var(--ui-font-11, 11px);
     }
 
     .appearance-studio__frames {

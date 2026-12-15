@@ -54,7 +54,7 @@
             <BChip
               v-else
               :tone="
-                order.rewardStatus === 'credited'
+                order.donationReceived || order.rewardStatus === 'credited'
                   ? 'success'
                   : order.rewardStatus === 'ineligible'
                     ? 'danger'
@@ -113,6 +113,8 @@
   }
 
   function orderTitle(order: Pick<AfdianSupportOrder, 'intentType' | 'skuId'>) {
+    if (order.intentType === 'donation') return t('entitlementStore.sponsor.title');
+    if (order.skuId === 'lifetime-member') return '轻笺永久会员';
     const item = order.intentType === 'permanent' && SUPPORT_PACKAGE_CATALOG.find((sku) => sku.skuId === order.skuId);
     if (!item) return t('entitlementStore.layout.resourcePurchase');
     const index = SUPPORT_PACKAGE_CATALOG.filter((sku) => sku.category === item.category).indexOf(item);
@@ -131,6 +133,7 @@
   }
 
   function orderIcon(order: AfdianSupportOrder) {
+    if (order.intentType === 'donation') return icon.support.heart;
     if (order.closedStatus) return icon.noteDetail.history;
     if (order.rewardStorageMb && order.rewardTokens) return icon.growth.reward;
     if (order.rewardStorageMb) return icon.growth.storage;
@@ -138,6 +141,7 @@
   }
 
   function orderStatus(order: AfdianSupportOrder) {
+    if (order.intentType === 'donation') return t(order.donationReceived ? 'entitlementStore.sponsor.received' : 'entitlementJourney.review');
     if (order.rewardStatus === 'credited') return t('entitlementStore.credited');
     if (['manual_review', 'reversal_review'].includes(order.rewardStatus || '')) return t('entitlementJourney.review');
     if (order.rewardStatus === 'ineligible') return t('entitlementJourney.failed');

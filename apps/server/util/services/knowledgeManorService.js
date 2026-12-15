@@ -29,7 +29,7 @@ async function accountContext(db, userId, now) {
     'streak-7': bestKnownStreak >= 7, 'streak-30': bestKnownStreak >= 30, 'streak-100': bestKnownStreak >= 100,
     'week-all': weekly.challenges.length > 0 && weekly.challenges.every(c => c.done),
   };
-  return { now, calendar, points: growth.points, dailyDone: daily.quests.map(q => Boolean(q.done)), quests: daily.quests, supplyEligibility };
+  return { now, calendar, memberActive: growth.memberActive, points: growth.points, dailyDone: daily.quests.map(q => Boolean(q.done)), quests: daily.quests, supplyEligibility };
 }
 
 function checkRequest(input) {
@@ -56,13 +56,13 @@ async function freeCastFirstSalePoints(conn, userId, before, after) {
               ELSE JSON_UNQUOTE(JSON_EXTRACT(o.result_json, '$.result.id')) END AS fishId,
             CASE WHEN o.action = 'resolveCast' THEN JSON_UNQUOTE(JSON_EXTRACT(o.result_json, '$.result.fish.kind'))
               ELSE JSON_UNQUOTE(JSON_EXTRACT(o.result_json, '$.result.kind')) END AS fishKind,
-            CASE WHEN o.action = 'resolveCast' THEN (
+            CASE WHEN o.action = 'resolveCast' THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.result_json, '$.castSource')), (
               SELECT CASE WHEN prior_op.action = 'beginCast' THEN JSON_UNQUOTE(JSON_EXTRACT(prior_op.result_json, '$.result')) END
                 FROM knowledge_manor_operations prior_op
                WHERE prior_op.user_id = o.user_id AND prior_op.revision < o.revision
                  AND (prior_op.action NOT IN ('readAtlasEntry', 'claimAllDailyWater') OR prior_op.action IS NULL)
                ORDER BY prior_op.revision DESC LIMIT 1
-            ) END AS baitSource
+            )) END AS baitSource
        FROM knowledge_manor_operations o
       WHERE o.user_id = ? AND (
         (o.action = 'resolveCast' AND JSON_UNQUOTE(JSON_EXTRACT(o.result_json, '$.result.fish.id')) IN (?))
@@ -130,7 +130,9 @@ export function createKnowledgeManorService({ db = pool, context = accountContex
       ON DUPLICATE KEY UPDATE revision=VALUES(revision),state_json=VALUES(state_json)`, [userId, revision, JSON.stringify(stored)]);
     const summary = summarizeManorOperation(current.state,next.state,input.action,next.result);
     if (input.action === 'harvest' && summary.effectful) await lockLeaderboardFacts(conn);
-    await conn.query('INSERT INTO knowledge_manor_operations (user_id,request_id,command_hash,model_version,revision,result_json,points_delta,action,effectful,resource_delta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, input.requestId, digest, MANOR_VERSION, revision, JSON.stringify({ result: next.result ?? null }), next.pointsDelta,input.action,summary.effectful ? 1 : 0,JSON.stringify(summary.deltas)]);
+    const receipt = { result: next.result ?? null };
+    if (input.action === 'resolveCast' && next.result && current.state.castSource) receipt.castSource = current.state.castSource;
+    await conn.query('INSERT INTO knowledge_manor_operations (user_id,request_id,command_hash,model_version,revision,result_json,points_delta,action,effectful,resource_delta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, input.requestId, digest, MANOR_VERSION, revision, JSON.stringify(receipt), next.pointsDelta,input.action,summary.effectful ? 1 : 0,JSON.stringify(summary.deltas)]);
     return { version: MANOR_VERSION, revision, state: next.state, result: next.result, replayed: false, quests: ctx.quests || [] };
   }
   async function execute(userId, input) {

@@ -22,10 +22,13 @@ const readLimiter = limiter({ prefix: 'afdian-read', windowMs: 60 * 1000, limit:
 const adminActionLimiter = limiter({ prefix: 'afdian-admin-action', windowMs: 10 * 60 * 1000, limit: 20 });
 
 router.post('/events', readLimiter, handle.events);
+router.get('/membership', readLimiter, handle.membershipCenter);
+router.post('/membership/daily-ai', readLimiter, handle.claimMemberAi);
 router.get('/store/state', readLimiter, handle.storeState);
 router.get('/store/orders', readLimiter, handle.storeOrders);
 router.get('/campaign-entry', readLimiter, handle.campaignEntry);
 router.get('/campaigns/:campaignKey', readLimiter, handle.campaignPresentation);
+router.post('/donations', checkoutLimiter, handle.donationCreate);
 router.post('/checkout-intents', checkoutLimiter, handle.checkoutCreate);
 router.get('/checkout-intents/:intentId', readLimiter, handle.checkoutStatus);
 router.post('/checkout-intents/:intentId/resume', readLimiter, handle.checkoutResume);

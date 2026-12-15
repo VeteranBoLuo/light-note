@@ -1,4 +1,5 @@
 import { getConservativeAiUnitCost } from './aiCostPolicy.js';
+import { MEMBER_PACKAGE, MEMBER_SKU } from './lifetimeMembership.js';
 import crypto from 'node:crypto';
 import { SUPPORT_PACKAGE_CATALOG, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
 import pool from '../db/index.js';
@@ -98,6 +99,7 @@ export function getSupportPackageFeatureState(env = process.env) {
 }
 
 export function getSupportPackage(skuId) {
+  if (skuId === MEMBER_SKU) return MEMBER_PACKAGE;
   return PACKAGE_BY_SKU.get(String(skuId || '')) || null;
 }
 
@@ -269,14 +271,16 @@ export async function getSupportCatalog({
 } = {}) {
   const feature = getSupportPackageFeatureState(env);
   const effectiveUserId = authenticated && userId ? String(userId) : '';
+  const canUseAlipay = canOpenAlipayCheckout(getSupportAlipayConfig(env), effectiveUserId);
+  const donationAlipayAvailable = Boolean(effectiveUserId && canUseAlipay);
   if (!feature.catalogEnabled) {
-    return { ...feature, packages: [], campaigns: [] };
+    return { ...feature, donationAlipayAvailable, packages: [], campaigns: [] };
   }
   const campaigns = feature.campaignsEnabled
     ? await loadActiveCampaignPackages({ userId: effectiveUserId, db, now })
     : [];
   const products = readAfdianPackageProducts(env);
-  const alipayPcEnabled = feature.grantEnabled && canOpenAlipayCheckout(getSupportAlipayConfig(env), effectiveUserId);
+  const alipayPcEnabled = feature.grantEnabled && canUseAlipay;
   const packages = SUPPORT_PACKAGE_CATALOG.map((item) => ({
     ...item,
     firstPurchaseStatus: 'not_applicable',
@@ -288,6 +292,7 @@ export async function getSupportCatalog({
   }
   return {
     ...feature,
+    donationAlipayAvailable,
     checkoutEnabled: feature.checkoutEnabled && [...packages, ...campaigns].some((item) => item.checkoutAvailable),
     packages,
     campaigns,

@@ -14,8 +14,8 @@ const browser = await chromium.launch({
 const errors = [];
 let checked = 0;
 try {
-  for (const panel of ['workbench', 'growth']) {
-    const claimSelector = panel === 'workbench' ? '.claim-button' : '.today-panel__claim';
+  for (const panel of ['workbench', 'growth', 'tasks']) {
+    const claimSelector = { workbench: '.claim-button', growth: '.today-panel__claim', tasks: '.growth-claim-all' }[panel];
     const signinSelector = panel === 'workbench' ? '.checkin-button' : '.today-quest__action';
     for (const width of [1440, 390, 320])
       for (const theme of ['day', 'night']) {
@@ -28,8 +28,11 @@ try {
                 ? ['water', 'signin', 'mixed']
                 : ['water', 'signin', 'mixed', 'partial', 'full', 'empty', 'failure'];
           for (const scenario of scenarios) {
+            if (panel === 'tasks' && scenario === 'signin') continue; // 签到入口只在成长概览与工作台。
             const page = await browser.newPage({ viewport: { width, height: 1000 }, deviceScaleFactor: 1 });
             page.on('pageerror', (error) => errors.push(`${panel}/${scenario}: ${error}`));
+            // 夹具使用内存状态，避免开发服务热更新在签到和领取之间重置场景。
+            await page.routeWebSocket(/.*/, () => {});
             // 仅拦截真正的 API 路径，不能拦截 Vite 的 /src/api/ 模块。
             await page.route(`${origin}/api/**`, (route) => route.abort());
             await page.goto(
@@ -72,11 +75,10 @@ try {
                 await page.waitForFunction(() =>
                   window.growthClaimFixture.calls.some((url) => url.endsWith('/growth/claimAll')),
                 );
-                await page.waitForFunction(
-                  () => !document.querySelector('.claim-button,.today-panel__claim')?.disabled,
-                );
+                await page.waitForFunction((selector) => !document.querySelector(selector)?.disabled, claimSelector);
                 assert.equal(await claim.count(), 1);
                 assert.equal(await page.locator('.claim-receipt').count(), 0);
+                await page.getByText('领取未完成，请稍后重试', { exact: true }).first().waitFor();
               } else {
                 const receipt = page.locator('.claim-receipt');
                 await receipt.waitFor();
@@ -86,6 +88,9 @@ try {
                   ),
                 );
                 assert.match(await receipt.innerText(), new RegExp(`水滴 \\+${scenario === 'partial' ? 2 : 20}`));
+                // 签到的独立成功消息可以仍在显示，领取结果只应出现在原位。
+                assert.equal(await page.locator('.b-message-success').filter({ hasText: /已领取|水滴/ }).count(), 0);
+                if (scenario === 'partial') assert.match(await receipt.innerText(), /剩余 18 滴/);
                 assert.equal(await claim.count(), 0, `${panel}/${scenario}: already claimed action remained`);
                 assert.equal(
                   await page.evaluate(
@@ -116,13 +121,23 @@ try {
                 if (scenario === 'partial') assert.equal(snapshot.claimable.manor.pending, 18);
                 if (scenario === 'mixed') {
                   const text = await page.locator('body').innerText();
-                  assert.match(text, /131 EXP/);
+                  if (panel !== 'tasks') assert.match(text, /131 EXP/);
                   if (panel === 'growth') assert(text.includes('360'), 'balance did not refresh after mixed reward');
                 }
                 await page.screenshot({
                   path: path.join(out, `${panel}-${width}-${theme}-${density}-${scenario}.png`),
                   fullPage: false,
                 });
+                if (scenario === 'mixed') {
+                  await receipt.getByRole('button', { name: /成长任务/ }).click();
+                  const sources = page.locator('.claim-receipt__sources');
+                  await sources.waitFor();
+                  assert.match(await sources.innerText(), /成长任务 ×1、成就 ×1、庄园水滴 ×1/);
+                  await page.keyboard.press('Escape');
+                  await sources.waitFor({ state: 'hidden' });
+                  await receipt.getByRole('button', { name: '关闭' }).click();
+                  await receipt.waitFor({ state: 'detached' });
+                }
                 if (scenario === 'water' && density === 'standard') {
                   await page.evaluate(
                     (p) => window.growthClaimFixture.visit(p),

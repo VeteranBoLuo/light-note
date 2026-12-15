@@ -240,6 +240,7 @@ request.defaults.adapter = async (config) => {
     }
     return apiResponse(config, catalogFixture());
   }
+  if (config.url === '/api/support/membership') return apiResponse(config, { active: true, providers: [] });
   if (config.url === '/api/support/store/state') {
     if (visualState === 'state-loading') await new Promise(() => {});
     if (visualState === 'state-error') {

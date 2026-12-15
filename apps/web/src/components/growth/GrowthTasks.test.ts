@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({ claim: vi.fn(), openCapture: vi.fn(), visible:
 vi.mock('@/composables/useGrowth.ts', () => ({
   useGrowth: () => ({ claimGrowthTask: mocks.claim, claimingRewards: ref(false) }),
 }));
-vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: mocks.mobile }) }));
+vi.mock('@/store', () => ({ useUserStore: () => ({ id: 'owner' }), bookmarkStore: () => ({ isMobile: mocks.mobile }) }));
 vi.mock('@/store/inbox', () => ({
   default: () => ({
     get quickCaptureVisible() {
@@ -105,6 +105,16 @@ async function mount(
 }
 
 describe('新手任务展示与创建入口', () => {
+  it('任务移入已完成列表时，保留领取结果且不把零到账显示成预设经验', async () => {
+    mocks.claim.mockResolvedValueOnce({ status: 200, data: { ok: true, expGained: 0 } });
+    const view = await mount(tasksData({ first_note: { claimable: true, completed: true } }));
+    view.click('first_note');
+    await vi.waitFor(() => expect(view.host.textContent).toContain('growth.rewardClaimed'));
+    view.props.data = tasksData({ first_note: { claimed: true, completed: true } });
+    await nextTick();
+    expect(view.host.querySelector('[role="status"]')?.textContent).toContain('first_note');
+  });
+
   it('全部领取后只显示一处完成提示，已完成路线可以展开和收起', async () => {
     const data = tasksData(Object.fromEntries(keys.map((key) => [key, { completed: true, claimed: true }])));
     Object.assign(data, { completedCount: 6, claimedCount: 6, remainingCount: 0 });

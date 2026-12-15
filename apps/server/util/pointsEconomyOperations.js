@@ -10,6 +10,9 @@ import {
   C10_POINTS_ECONOMY_VERSION,
   C11_POINTS_ECONOMY_VERSION,
   C12_POINTS_ECONOMY_VERSION,
+  C13_POINTS_ECONOMY_VERSION,
+  C14_POINTS_ECONOMY_VERSION,
+  C15_POINTS_ECONOMY_VERSION,
   getEconomyRuntime,
   LEGACY_POINTS_ECONOMY_VERSION,
 } from './pointsEconomyCatalog.js';
@@ -271,6 +274,9 @@ export async function assertPointsEconomyActivationReady({ db = pool, runtime = 
       C10_POINTS_ECONOMY_VERSION,
       C11_POINTS_ECONOMY_VERSION,
       C12_POINTS_ECONOMY_VERSION,
+      C13_POINTS_ECONOMY_VERSION,
+      C14_POINTS_ECONOMY_VERSION,
+      C15_POINTS_ECONOMY_VERSION,
     ].includes(runtime.economyVersion)
   ) {
     const error = new Error('POINTS_ECONOMY_VERSION_UNSUPPORTED');
@@ -286,7 +292,9 @@ export async function assertPointsEconomyActivationReady({ db = pool, runtime = 
     error.code = 'POINTS_ECONOMY_C5_MIGRATION_REQUIRED';
     throw error;
   }
-  if (runtime.economyVersion === C12_POINTS_ECONOMY_VERSION) {
+  if ([
+    C12_POINTS_ECONOMY_VERSION, C13_POINTS_ECONOMY_VERSION, C14_POINTS_ECONOMY_VERSION, C15_POINTS_ECONOMY_VERSION,
+  ].includes(runtime.economyVersion)) {
     const [shopCountRows] = await db.query(
       'SELECT 1 FROM points_economy_migration_state WHERE migration_key = ? LIMIT 1',
       [C12_SHOP_COUNT_MIGRATION_KEY],

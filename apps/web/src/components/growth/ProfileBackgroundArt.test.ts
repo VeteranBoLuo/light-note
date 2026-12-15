@@ -49,7 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 function mount(thumbnail = false, surfaces = false) {
-  const props = reactive({ backgroundId: 'background_stars', thumbnail });
+  const props = reactive({ backgroundId: 'background_stars', thumbnail, animateThumbnail: false, paused: false });
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({
@@ -103,6 +103,22 @@ describe('个人背景渐进显示与动效', () => {
     await show(0, false);
     expect(art().classList.contains('is-running')).toBe(false);
   });
+  it('被装扮面板遮住时暂停，关闭后仅在可见区域恢复播放', async () => {
+    const { host, props, art } = mount();
+    await show();
+    await load(host.querySelector('img')!);
+    expect(art().classList.contains('is-running')).toBe(true);
+    props.paused = true;
+    await nextTick();
+    expect(art().classList.contains('is-running')).toBe(false);
+    await show(0, false);
+    props.paused = false;
+    await nextTick();
+    expect(art().classList.contains('is-running')).toBe(false);
+    await show();
+    expect(art().classList.contains('is-running')).toBe(true);
+  });
+
   it('商店提供两档图片供浏览器按显示密度选择，保持懒加载且不挂载动效', () => {
     const { host } = mount(true);
     expect(host.querySelector('img')?.getAttribute('src')).toBe(profileBackground('background_stars')?.thumbnail);
@@ -113,6 +129,47 @@ describe('个人背景渐进显示与动效', () => {
     expect(host.querySelector('img')?.getAttribute('loading')).toBe('lazy');
     expect(host.querySelector('.profile-background-art__motion')).toBeNull();
     expect(observers).toHaveLength(0);
+  });
+  it('金舟渡月仅在可见的完整场景中播放水面，缩略图和减少动态效果模式也显示舟', async () => {
+    const preview = mount();
+    const thumbnail = mount(true);
+    preview.props.backgroundId = 'background_member_sail';
+    thumbnail.props.backgroundId = 'background_member_sail';
+    await nextTick();
+    await load(preview.host.querySelector<HTMLImageElement>('.profile-background-art__scene > img')!);
+    const observer = observers.length - 1;
+    await show(observer);
+    expect(preview.art().classList.contains('is-running')).toBe(true);
+    expect(preview.host.querySelector('canvas')).not.toBeNull();
+    expect(thumbnail.host.querySelector('img')?.getAttribute('src')).toBe(
+      profileBackground('background_member_sail')?.thumbnail,
+    );
+    expect(thumbnail.host.querySelector('canvas')).toBeNull();
+    expect(thumbnail.host.querySelector('.profile-background-art__boat-hull')).not.toBeNull();
+
+    await show(observer, false);
+    expect(preview.art().classList.contains('is-running')).toBe(false);
+    await show(observer);
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    await nextTick();
+    expect(preview.art().classList.contains('is-running')).toBe(false);
+    expect(preview.host.querySelector('.profile-background-art__boat-hull')).not.toBeNull();
+  });
+  it('仅选中并且可见的金舟渡月缩略图播放水面，取消选中后卸载动效', async () => {
+    const { host, props, art } = mount(true);
+    props.backgroundId = 'background_member_sail';
+    await nextTick();
+    await load(host.querySelector('.profile-background-art__scene > img')!);
+    props.animateThumbnail = true;
+    await nextTick();
+    expect(art().classList.contains('is-running')).toBe(false);
+    await show();
+    expect(art().classList.contains('is-running')).toBe(true);
+    props.animateThumbnail = false;
+    await nextTick();
+    expect(host.querySelector('canvas')).toBeNull();
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
   });
   it('图片失败保留小图，快速切换后旧图片事件不能影响新背景；未知 ID 恢复默认', async () => {
     const { host, props, art } = mount();

@@ -28,10 +28,27 @@ export const claimGrowthTask = (taskKey: string) => apiBasePost('/api/growth/tas
 export const getWeeklyReport = (period: 'current' | 'last' = 'current') =>
   apiBaseGet('/api/growth/weeklyReport', { period }, { silent: true });
 
+export function archiveWeeklyReport(card: File, fields: { period: string; start: string; dataEnd: string; draft: string; locale: string }) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
+  form.append('card', card);
+  return apiBasePost('/api/growth/weeklyReport/archive', form, {
+    silent: true, headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
+
 // 年度报告：入口状态只做轻量判断；完整报告本人实时计算；看完写入纪念成就。
 export const getAnnualReportStatus = (year: number) =>
   apiBaseGet('/api/growth/annual-report/status', { year }, { silent: true });
 export const getAnnualReport = (year: number) => apiBaseGet('/api/growth/annual-report', { year }, { silent: true });
+export function archiveAnnualReport(card: File, fields: { year: number; dataEnd: string }) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
+  form.append('card', card);
+  return apiBasePost('/api/growth/annual-report/archive', form, {
+    silent: true, headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
 export const completeAnnualReport = (year: number) =>
   apiBasePost('/api/growth/annual-report/complete', { year }, { silent: true });
 
@@ -77,6 +94,9 @@ export const equipTitle = (titleId: string | null) => apiBasePost('/api/growth/e
 // 设置个人背景（null 恢复默认）
 export const equipBackground = (backgroundId: string | null) =>
   apiBasePost('/api/growth/equipBackground', { backgroundId });
+
+export const equipChatBubble = (bubbleId: import('@lightnote/shared').ChatBubbleId) =>
+  apiBasePost('/api/growth/equipChatBubble', { bubbleId }, { silent: true });
 
 // 佩戴 / 卸下头像框装扮(frameId 为空=卸下)
 export const equipFrame = (frameId: string | null) => apiBasePost('/api/growth/equipFrame', { frameId });
@@ -336,6 +356,7 @@ export default {
   equipTitle,
   equipFrame,
   equipBackground,
+  equipChatBubble,
   getLottery,
   getLotteryHistory,
   drawLottery,

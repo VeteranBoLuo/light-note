@@ -2,6 +2,7 @@ import { createApp, h } from 'vue';
 import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router';
+import { MEMBER_PROFILE_BACKGROUND_ID } from '@/config/profileBackgrounds';
 import { PROFILE_BACKGROUND_IDS } from '@lightnote/shared/profile-backgrounds';
 import request from '@/http/request';
 import { useUserStore } from '@/store';
@@ -14,7 +15,7 @@ import Harness from './ProfileAppearanceHarness.vue';
 import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
 
 // 资料编辑与个人装扮的本地验收页：真实组件 + 内存数据，所有请求都在本页应答，不连接后端、不扣真实积分。
-// 参数：state=newbie|visitor|loading|error|maintenance|long|profile-loading|profile-error|avatar-error|avatar-saving，appearance=none，identity=official，theme=night，renderProfile=mobile，density，locale=en-US。
+// 参数：state=newbie|visitor|loading|error|maintenance|long|profile-loading|profile-error|avatar-error|avatar-saving，appearance=none，identity=official，vip=1，theme=night，renderProfile=mobile，density，locale=en-US。
 const params = new URLSearchParams(location.search);
 const state = params.get('state');
 const mobile = params.get('renderProfile') === 'mobile' || innerWidth < 768;
@@ -25,6 +26,7 @@ applyUiDensity(
   mobile,
 );
 
+const vip = params.get('vip') === '1';
 const newbie = state === 'newbie';
 const level = newbie ? 2 : 15;
 const frameRows: [string, NonNullable<ShopItem['rarity']>, number, number][] = [
@@ -78,13 +80,14 @@ const owned = new Set(
         'frame_streak_month',
       ],
 );
+if (vip) owned.add(MEMBER_PROFILE_BACKGROUND_ID);
 const fixture: Shop = {
   economyVersion: 'points-economy-c9',
   points: newbie ? 300 : 2652,
   level,
   equippedTitle: null,
   equippedFrame: newbie ? 'frame_first_light' : 'frame_dragon',
-  equippedBackground: newbie ? null : 'background_coast',
+  equippedBackground: newbie ? null : vip ? MEMBER_PROFILE_BACKGROUND_ID : 'background_coast',
   protectCards: 0,
   purchaseEnabled: state !== 'maintenance',
   isVisitor: state === 'visitor',
@@ -178,6 +181,7 @@ function growthSnapshot() {
     name: newbie ? '童生' : '文圣',
     level,
     points: fixture.points,
+    memberActive: vip,
     equippedFrame: fixture.equippedFrame,
     equippedBackground: fixture.equippedBackground,
   };
@@ -200,7 +204,7 @@ const ownProfile = {
     frameRarity: newbie ? 'basic' : 'legendary',
     level,
     levelName: newbie ? '童生' : '文圣',
-    title: null,
+    title: state === 'long' ? '笔墨收藏家' : null,
     backgroundId: fixture.equippedBackground,
     bio: '记录生活与灵感，让喜欢的事物慢慢生长。',
     communityTenureLabel: null,

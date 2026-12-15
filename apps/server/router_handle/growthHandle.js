@@ -9,6 +9,7 @@ import {
   levelGiftEntitlement,
   markNoticesRead,
 } from '../util/growth.js';
+import { archivedWeeklyNote, saveWeeklyReportArchive } from '../util/services/weeklyReportArchive.js';
 import { WEEKLY_REPORT_PERIODS, buildWeeklyReport } from '../util/weeklyReport.js';
 import { aiQuotaMode } from '../util/aiQuotaPolicy.js';
 import pool from '../db/index.js';
@@ -75,6 +76,7 @@ import {
 import { PointsGrantError } from '../util/pointsGrantOperations.js';
 import { canEnterManor, knowledgeManorEnabled } from '../util/services/knowledgeManorAccess.js';
 import { canViewLeaderboard, getLeaderboardConfig, leaderboardOpen } from '../util/leaderboardPolicy.js';
+import { equipMemberChatBubble } from '../util/lifetimeMembership.js';
 
 // GET /growth/me —— 读当前用户真实成长快照（游客返回 Lv.1 默认展示）。
 export const getMyGrowth = async (req, res) => {
@@ -150,12 +152,32 @@ export const getWeeklyReport = async (req, res) => {
       period,
       includeItems: !req.adminContext,
     });
+    if (!req.adminContext) report.archive = await archivedWeeklyNote(req.user.id, report.period.start);
     res.send(resultData(report));
   } catch (error) {
     console.error('获取周报失败 code=%s', stableAgentErrorCode(error));
     res.send(resultData(null, 500, '获取周报失败，请稍后重试'));
   }
 };
+
+export async function saveWeeklyReport(req, res) {
+  if (!ensureUserOrAdminPolicy(req, res)) return;
+  try {
+    const saved = await saveWeeklyReportArchive({
+      userId: req.user.id, userRole: req.user.role, input: req.body || {}, card: req.file?.buffer,
+    });
+    res.send(resultData(saved));
+  } catch (error) {
+    const code = stableAgentErrorCode(error);
+    if (code === 'NOTE_SHARE_EXPOSURE_CONFIRMATION_REQUIRED') {
+      return res.send(resultData(null, 409, '周报目录已开启子页面分享，请先调整分享范围再保存私人周报'));
+    }
+    if (code === 'STORAGE_QUOTA_EXCEEDED') return res.send(resultData(null, 413, '云空间容量不足，请清理空间后重试'));
+    if (code.startsWith('WEEKLY_') || code.startsWith('REPORT_')) return res.send(resultData(null, error.status || 400, error.message));
+    console.error('保存周报失败 code=%s', code);
+    res.send(resultData(null, 500, '周报保存失败，可重试保存当前草稿'));
+  }
+}
 
 // POST /growth/admin/userGrowth —— 查目标用户当前成长(root 专用,供运营弹窗显示)
 export const getUserGrowthForAdmin = async (req, res) => {
@@ -342,6 +364,8 @@ export const getShop = async (req, res) => {
     let protectCards = 0;
     let equippedFrame = null;
     let equippedBackground = null;
+    let equippedChatBubble = null;
+    let memberActive = false;
     let owned = [];
     const activeShopItems = getActiveShopItems();
     let purchaseCounts = new Map();
@@ -352,6 +376,8 @@ export const getShop = async (req, res) => {
       equippedTitle = g.equippedTitle || null;
       equippedFrame = g.equippedFrame || null;
       equippedBackground = g.equippedBackground || null;
+      equippedChatBubble = g.equippedChatBubble;
+      memberActive = g.memberActive;
       protectCards = g.protectCards || 0;
       owned = await getOwnedCosmetics(userId);
       if (activeShopItems.some((item) => Number(item.purchaseLimit || 0) > 0)) {
@@ -448,6 +474,8 @@ export const getShop = async (req, res) => {
         equippedTitle,
         equippedFrame,
         equippedBackground,
+        equippedChatBubble,
+        memberActive,
         protectCards,
         isVisitor,
         rootFrameAccess,
@@ -1101,6 +1129,23 @@ export const equipBackgroundHandle = async (req, res) => {
     res.send(resultData(null, 500, L(req, '设置背景失败', 'Failed to set background')));
   }
 };
+
+export async function equipChatBubbleHandle(req, res) {
+  if (!ensureNotVisitor(req, res)) return;
+  try {
+    const result = await equipMemberChatBubble(req.user.id, req.body?.bubbleId);
+    if (result.reason === 'membership_required') {
+      return res.send(resultData({ code: 'MEMBERSHIP_REQUIRED' }, 403, L(req, '开通永久会员即可使用', 'Lifetime membership is required')));
+    }
+    if (!result.ok) {
+      return res.send(resultData({ code: 'INVALID_CHAT_BUBBLE' }, 400, L(req, '无效的聊天气泡', 'Invalid chat bubble')));
+    }
+    return res.send(resultData(result));
+  } catch (error) {
+    console.error('设置聊天气泡失败 code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '设置聊天气泡失败', 'Failed to set chat bubble')));
+  }
+}
 
 // POST /growth/notices/read —— 标记升级通知已读(查看成长页后)
 export const readNotices = async (req, res) => {

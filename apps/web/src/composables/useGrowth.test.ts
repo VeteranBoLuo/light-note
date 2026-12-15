@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   user: { id: 'user-a' },
   getShop: vi.fn(),
   buyShopItem: vi.fn(),
+  equipFrame: vi.fn(),
   equipBackground: vi.fn(),
   getMyGrowth: vi.fn(),
   getRanks: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('@/api/growthApi.ts', () => ({
     getRanks: mocks.getRanks,
     getShop: mocks.getShop,
     buyShopItem: mocks.buyShopItem,
+    equipFrame: mocks.equipFrame,
     equipBackground: mocks.equipBackground,
     getGrowthTasks: mocks.getGrowthTasks,
     claimGrowthTask: mocks.claimGrowthTask,
@@ -447,7 +449,7 @@ describe('useGrowth load', () => {
   });
 });
 
-describe('个人背景兑换与使用的请求边界', () => {
+describe('个人装扮兑换与使用的请求边界', () => {
   beforeEach(() => {
     resetGrowth();
     vi.clearAllMocks();
@@ -492,6 +494,41 @@ describe('个人背景兑换与使用的请求边界', () => {
     expect(useGrowth().shop.value?.points).toBe(1400);
     expect(useGrowth().growth.value?.points).toBe(1400);
   });
+  it('摘下头像框立即同步，旧读取晚到和刷新失败都不恢复原装扮', async () => {
+    const api = useGrowth();
+    const id = 'frame_member_sail';
+    const previous = { ...growth(2), equippedFrame: id, equippedBackground: 'background_mountains' };
+    const item = { id, effect: 'frame', equipped: true };
+    const previousShop = { equippedFrame: id, items: [{ ...item }], frames: [{ ...item }] };
+    mocks.getMyGrowth.mockResolvedValueOnce({ status: 200, data: { ...previous } });
+    mocks.getShop.mockResolvedValueOnce({ status: 200, data: structuredClone(previousShop) });
+    await Promise.all([api.load(), api.loadShop()]);
+    const stale = deferred<unknown>();
+    const staleShop = deferred<unknown>();
+    const refresh = deferred<unknown>();
+    mocks.getMyGrowth.mockReturnValueOnce(stale.promise).mockReturnValueOnce(refresh.promise);
+    mocks.getShop.mockReturnValueOnce(staleShop.promise).mockResolvedValueOnce({ status: 500 });
+    const pending = Promise.all([api.load(true), api.loadShop()]);
+    mocks.equipFrame.mockResolvedValueOnce({ status: 200, data: { ok: true, equipped: null } });
+    const saved = api.equipFrame(null);
+    await vi.waitFor(() => expect(api.growth.value?.equippedFrame).toBeNull());
+    stale.resolve({ status: 200, data: previous });
+    staleShop.resolve({ status: 200, data: previousShop });
+    refresh.resolve({ status: 500 });
+    await Promise.all([saved, pending]);
+    expect(api.growth.value).toMatchObject({ equippedFrame: null, equippedBackground: 'background_mountains' });
+    expect(api.shop.value).toMatchObject({ equippedFrame: null, items: [{ equipped: false }], frames: [{ equipped: false }] });
+  });
+
+  it('未获授权的佩戴请求不改变当前头像框', async () => {
+    const api = useGrowth();
+    mocks.getMyGrowth.mockResolvedValueOnce({ status: 200, data: { ...growth(2), equippedFrame: 'frame_mint' } });
+    await api.load();
+    mocks.equipFrame.mockResolvedValueOnce({ status: 200, data: { ok: false, reason: 'not_owned' } });
+    await api.equipFrame('frame_member_sail');
+    expect(api.growth.value?.equippedFrame).toBe('frame_mint');
+  });
+
   it('更换账号后忽略旧账号晚到的使用回执', async () => {
     await useGrowth().loadShop();
     const pending = deferred<{ status: number; data: any }>();

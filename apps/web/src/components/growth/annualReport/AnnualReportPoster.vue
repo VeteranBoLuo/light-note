@@ -1,14 +1,6 @@
 <template>
   <!-- 导出画布：固定 400×640，预览与导出只整体缩放；只放汇总数字，不放任何资源标题。 -->
   <article ref="rootRef" class="ar-poster" :class="{ 'has-keywords': keywordsShown }">
-    <header class="arp-head">
-      <span class="arp-brand">
-        <span class="arp-brand-icon"><SvgIcon :density-aware="false" :src="icon.todoWorkspace.star" size="16" /></span>
-        {{ t('annualReport.poster.brand') }}
-      </span>
-      <span class="arp-year">{{ report.year }}</span>
-    </header>
-
     <section class="arp-id">
       <span class="arp-avatar">
         <SvgIcon
@@ -21,7 +13,8 @@
         <b>{{ showName ? displayName : t('annualReport.poster.anonymous', { year: report.year }) }}</b>
         <span v-if="report.profile?.joinDays">{{ t('annualReport.poster.day', { n: report.profile.joinDays }) }}</span>
       </span>
-      <span class="arp-level">Lv.{{ report.profile?.level || 1 }}</span>
+      <span class="arp-year">{{ report.year }}</span
+      ><span class="arp-level">Lv.{{ report.profile?.level || 1 }}</span>
     </section>
 
     <section class="arp-title">
@@ -30,7 +23,6 @@
         <div class="arp-title-text" :class="{ 'is-long': titleText.length > 12 }">{{ titleText }}</div>
         <div class="arp-title-sub">{{ titleSub }}</div>
       </div>
-      <span class="arp-title-icon"><SvgIcon :density-aware="false" :src="titleIcon" size="26" /></span>
     </section>
 
     <section class="arp-tiles">
@@ -84,8 +76,8 @@
     </section>
 
     <footer class="arp-foot">
-      <b>{{ siteHost }}</b>
-      <span>{{ t('growth.wrSiteTagline') }}</span>
+      <b>{{ t('annualReport.poster.brand') }}</b>
+      <span>{{ t('annualReport.dataEnd', { date: formatAnnualDate(report.dataEnd, locale) }) }}</span>
     </footer>
   </article>
 </template>
@@ -95,8 +87,13 @@
   import { useI18n } from 'vue-i18n';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { SITE_ORIGIN } from '@/utils/seoMeta';
-  import { ANNUAL_RECORD_TYPES, ANNUAL_TYPE_META, formatAnnualNumber, type AnnualReport } from '@/utils/annualReport';
+  import {
+    ANNUAL_RECORD_TYPES,
+    ANNUAL_TYPE_META,
+    formatAnnualDate,
+    formatAnnualNumber,
+    type AnnualReport,
+  } from '@/utils/annualReport';
   import { annualTitleText, annualTitleSub } from './annualTitle';
 
   const props = defineProps<{
@@ -110,18 +107,12 @@
   const rootRef = ref<HTMLElement | null>(null);
   defineExpose({ root: rootRef });
 
-  const siteHost = new URL(SITE_ORIGIN).host;
   const light = computed(() => props.report.tier !== 'full');
   const keywordsShown = computed(
     () => props.showKeywords && !light.value && Boolean(props.report.keywords?.top.length),
   );
   const titleText = computed(() => annualTitleText(props.report, t));
   const titleSub = computed(() => annualTitleSub(props.report, t, locale.value));
-  const titleIcon = computed(() => {
-    const noun = props.report.title?.noun;
-    return noun ? ANNUAL_TYPE_META[noun].icon : icon.organize.spark;
-  });
-
   const tiles = computed(() => {
     const overview = props.report.overview;
     const rhythm = props.report.rhythm;
@@ -198,39 +189,35 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 24px;
     color: #fff;
-    background:
-      radial-gradient(120% 60% at 100% 0%, rgba(139, 124, 255, 0.34) 0%, transparent 58%),
-      radial-gradient(80% 40% at 0% 100%, rgba(69, 217, 255, 0.12), transparent 70%),
-      linear-gradient(180deg, #13163a 0%, #0d1022 62%);
+    background: #0d1738;
+    /* ui-density-fixed: 400×640 导出图不继承界面密度 */
+    font-size: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    line-height: 1.35;
     box-shadow: 0 24px 60px -30px rgba(14, 16, 38, 0.9);
   }
   .ar-poster > * {
     flex-shrink: 0;
   }
-  .arp-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    font-size: 13px;
-  }
-  .arp-brand {
-    display: inline-flex;
-    align-items: center;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    gap: 7px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: rgba(255, 255, 255, 0.88);
-  }
-  .arp-brand-icon {
-    display: inline-flex;
-    color: #45d9ff;
+  .ar-poster::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 40%;
+    background:
+      linear-gradient(0deg, #0d1738, transparent 36%),
+      linear-gradient(90deg, #0d1738dd, rgba(13, 23, 56, 0.53) 47%, transparent 84%),
+      url('@/assets/annualReport/night.webp') center/cover;
   }
   .arp-year {
     font-weight: 800;
     letter-spacing: 0.06em;
-    color: #c4b5fd;
+    color: #f4edff;
+    background: rgba(13, 23, 56, 0.82);
+    border-radius: 8px;
+    /* ui-density-fixed: 400×640 导出画布年份标签 */
+    padding: 3px 6px;
   }
   .arp-id {
     display: flex;
@@ -280,14 +267,12 @@
   }
   .arp-title {
     display: flex;
-    align-items: center;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    gap: 12px;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    padding: 14px 16px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
-    background: linear-gradient(120deg, rgba(139, 124, 255, 0.26), rgba(69, 217, 255, 0.1));
+    align-items: flex-start;
+    width: 68%;
+    /* ui-density-fixed: 400×640 导出画布的主题插画区域 */
+    height: 150px;
+    /* ui-density-fixed: 400×640 导出画布的标题位置 */
+    padding-top: 22px;
   }
   .arp-title > div {
     flex: 1;
@@ -318,33 +303,25 @@
     font-size: 13px;
     color: rgba(255, 255, 255, 0.75);
   }
-  .arp-title-icon {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    width: 54px;
-    /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    height: 54px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 16px;
-    color: #ffd166;
-    background: rgba(13, 16, 34, 0.6);
+  .arp-title-text {
+    color: #ffebbd;
+  }
+  .arp-title-sub {
+    max-width: 86%;
+    color: #fff;
+    text-shadow: 0 1px 4px #0d1738;
   }
   .arp-tiles {
     display: grid;
     /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(26%, 1fr));
     /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
     gap: 8px;
   }
   .arp-tiles div {
     /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    padding: 10px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.06);
+    padding: 8px 0;
+    text-align: center;
   }
   .arp-tiles b {
     display: block;
@@ -359,10 +336,8 @@
   }
   .arp-box {
     /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
-    padding: 12px 14px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.05);
+    padding: 12px 0 0;
+    border-top: 1px solid #ffffff28;
   }
   .arp-box-head {
     display: flex;
@@ -402,7 +377,7 @@
     background: rgba(255, 255, 255, 0.18);
   }
   .arp-bars i.peak {
-    background: linear-gradient(180deg, #45d9ff, #8b7cff);
+    background: #ffd994;
   }
   .arp-bar-labels {
     display: grid;
@@ -475,6 +450,9 @@
     color: rgba(255, 255, 255, 0.66);
   }
   .arp-keywords span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     /* ui-density-fixed: 年度报告海报为固定 400×640 导出画布 */
     padding: 3px 9px;
     border: 1px solid rgba(255, 142, 195, 0.55);

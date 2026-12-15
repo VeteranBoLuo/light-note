@@ -1,6 +1,6 @@
 import { getAnnualReportDefinition } from '@lightnote/shared/annual-report';
 import { L, resultData } from '../util/common.js';
-import { ensureNotVisitor } from '../util/auth.js';
+import { ensureNotVisitor, ensureUserOrAdminPolicy } from '../util/auth.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { buildAnnualReport, hasAnnualRecords } from '../util/annualReport/build.js';
 import { annualEntryActive, canOpenAnnualReport, unlockAnnualReviewAchievement } from '../util/annualReport/access.js';
@@ -98,3 +98,38 @@ export const completeAnnualReport = async (req, res) => {
     res.send(resultData(null, 500, L(req, '成就暂时没记上，稍后会再试', 'Could not record the achievement')));
   }
 };
+
+export async function archiveAnnualReport(req, res) {
+  if (!ensureUserOrAdminPolicy(req, res)) return;
+  const definition = resolveDefinition(req, res, req.body?.year);
+  if (!definition) return;
+  if (!canOpenAnnualReport(definition, req.user.role)) {
+    return res.send(resultData(null, 403, L(req, '年度报告尚未开放', 'Report not open yet')));
+  }
+  try {
+    const { saveAnnualReportArchive } = await import('../util/services/annualReportArchive.js');
+    const saved = await saveAnnualReportArchive({
+      userId: req.user.id,
+      userRole: req.user.role,
+      year: definition.year,
+      input: req.body,
+      card: req.file?.buffer,
+    });
+    res.send(resultData(saved));
+  } catch (error) {
+    const code = stableAgentErrorCode(error);
+    if (code === 'STORAGE_QUOTA_EXCEEDED')
+      return res.send(resultData(null, 413, L(req, '云空间容量不足', 'Cloud storage full')));
+    if (code.startsWith('ANNUAL_') || code.startsWith('REPORT_')) {
+      return res.send(
+        resultData(
+          { code },
+          error.status || 400,
+          L(req, error.message, 'Check the poster and report date, then retry.'),
+        ),
+      );
+    }
+    console.error('[年度报告] 保存失败 code=%s', code);
+    res.send(resultData(null, 500, L(req, '保存失败，请重试', 'Could not save. Try again.')));
+  }
+}

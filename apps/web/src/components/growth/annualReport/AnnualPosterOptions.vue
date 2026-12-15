@@ -5,14 +5,14 @@
         {{ t('annualReport.share.showName') }}
         <small>{{ t('annualReport.share.showNameHint', { year }) }}</small>
       </span>
-      <BSwitch v-model:checked="showName" :aria-label="t('annualReport.share.showName')" />
+      <BSwitch :disabled="disabled" v-model:checked="showName" :aria-label="t('annualReport.share.showName')" />
     </div>
     <div v-if="!light" class="arpo-row">
       <span class="arpo-text">
         {{ t('annualReport.share.showKeywords') }}
         <small>{{ t('annualReport.share.showKeywordsHint') }}</small>
       </span>
-      <BSwitch v-model:checked="showKeywords" :aria-label="t('annualReport.share.showKeywords')" />
+      <BSwitch :disabled="disabled" v-model:checked="showKeywords" :aria-label="t('annualReport.share.showKeywords')" />
     </div>
   </div>
 </template>
@@ -21,7 +21,7 @@
   import { useI18n } from 'vue-i18n';
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
 
-  defineProps<{ year: number; light: boolean; dark?: boolean }>();
+  defineProps<{ year: number; light: boolean; dark?: boolean; disabled?: boolean }>();
   const showName = defineModel<boolean>('showName', { required: true });
   const showKeywords = defineModel<boolean>('showKeywords', { required: true });
   const { t } = useI18n();

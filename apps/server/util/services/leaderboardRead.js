@@ -211,19 +211,21 @@ async function readPrevious(range, common, participantId, db) {
     `SELECT user_id AS userId, position AS \`rank\`, score, active_days AS activeDays,
             reward_slot AS rewardSlot, reward_points AS rewardPoints, reward_state AS rewardState
        FROM leaderboard_results WHERE board = ? AND period_key = ?
-         AND (reward_state IN ('paid', 'pending') OR user_id = ?)
-      ORDER BY reward_slot, position`,
-    [board, range.start, participantId],
+         AND (position <= ? OR reward_state IN ('paid', 'pending') OR user_id = ?)
+      ORDER BY position`,
+    [board, range.start, LEADERBOARD_LIMIT, participantId],
   );
   const [[{ total }]] = await db.query(
     'SELECT COUNT(*) AS total FROM leaderboard_results WHERE board = ? AND period_key = ?',
     [board, range.start],
   );
-  const paid = rows.filter((row) => row.rewardState === 'paid');
+  // Keep credited winners outside the top ranks, but never append a private personal result.
+  const visible = rows.filter((row) => row.rank <= LEADERBOARD_LIMIT || row.rewardState === 'paid');
+  const paidSlots = rows.filter((row) => row.rewardState === 'paid').length;
   const pendingSlots = rows.filter((row) => row.rewardState === 'pending').length;
   const own = rows.find((row) => row.userId === participantId);
-  const userIds = paid.map((row) => row.userId);
-  if (participantId && own?.rewardState !== 'paid') userIds.push(participantId);
+  const userIds = visible.map((row) => row.userId);
+  if (participantId && !userIds.includes(participantId)) userIds.push(participantId);
   const profiles = await readLeaderboardAccounts(db, userIds, true);
   const ownProfile = profiles.get(participantId);
   const mine = own && ownProfile ? publicRow(own, ownProfile, participantId, rules) : null;
@@ -238,16 +240,20 @@ async function readPrevious(range, common, participantId, db) {
     ...common,
     range,
     phase: 'settled',
-    rows: paid.map((row) => {
-      const result = publicRow(row, profiles.get(row.userId), participantId, rules);
-      return result.unavailable ? { ...result, rewardSlot: Number(row.rewardSlot) } : result;
+    rows: visible.map((row) => {
+      const paid = row.rewardState === 'paid';
+      const entry = paid ? row : {
+        ...row, rewardSlot: null, rewardPoints: 0, rewardState: row.rewardState === 'pending' ? 'pending' : 'none',
+      };
+      const result = publicRow(entry, profiles.get(row.userId), participantId, rules);
+      return result.unavailable && paid ? { ...result, rewardSlot: Number(row.rewardSlot) } : result;
     }),
     mine,
     ownDays,
     total: Number(total),
     ...rewardData(board, {
       mode: period.mode, qualifiedCount: Number(period.qualifiedCount),
-      slots: Number(period.slots), paidSlots: paid.length, pendingSlots,
+      slots: Number(period.slots), paidSlots, pendingSlots,
     }),
   };
 }

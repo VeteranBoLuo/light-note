@@ -1,3 +1,4 @@
+import { claimDailyMemberAi, getMembershipCenter } from '../util/membershipCenter.js';
 import {
   getCampaignPresentation,
   setCampaignVisibility,
@@ -28,6 +29,7 @@ import { getSupportCatalog } from '../util/afdianSupportPackageCatalog.js';
 import {
   closeSupportAlipayTrade,
   createSupportAlipayCheckout,
+  createAlipayDonation,
   receiveSupportAlipayNotification,
   reconcileAlipayAdminOrder,
   resumeSupportAlipayCheckout,
@@ -95,6 +97,24 @@ async function ensureRoot(req, res) {
         resultData({ code: 'ROOT_RECHECK_UNAVAILABLE' }, 500, L(req, '权限复核暂时不可用', 'Access check unavailable')),
       );
     return false;
+  }
+}
+
+export async function claimMemberAi(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  try {
+    return res.send(resultData(await claimDailyMemberAi(req.user.id)));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+
+export async function membershipCenter(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  try {
+    return res.set('Cache-Control', 'no-store').send(resultData(await getMembershipCenter(req.user.id)));
+  } catch (error) {
+    return sendError(req, res, error);
   }
 }
 
@@ -197,6 +217,7 @@ export async function adminOrders(req, res) {
       page: req.query.page,
       pageSize: req.query.pageSize,
       state: req.query.state,
+      purpose: req.query.purpose,
       search: req.query.search,
     });
     return res.send(resultData(data));
@@ -426,6 +447,16 @@ export async function adminCampaignVisibility(req, res) {
       () => {},
     );
     return res.send(resultData(data));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+export async function donationCreate(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (!req.user.isAuthenticated) return res.status(401).send(resultData(null, 401, '请先登录'));
+  try {
+    const { intentId, url, paymentProvider } = await createAlipayDonation({ userId: req.user.id, amount: req.body?.amount });
+    return res.set('Cache-Control', 'no-store').send(resultData({ intentId, url, paymentProvider }));
   } catch (error) {
     return sendError(req, res, error);
   }

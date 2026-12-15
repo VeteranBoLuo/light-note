@@ -31,12 +31,12 @@ document.documentElement.classList.toggle('light-note-mobile-rendering', mobile)
 document.body.style.display = 'block';
 Object.assign(document.getElementById('app')!.style, { width: '100%', height: '100%', overflow: 'auto' });
 const simulatorDefaults = {
-  checkinDaily: 20,
+  checkinDaily: 12,
   dailyQuestDaily: 15,
   weeklyChallenges: 120,
-  freeDrawExpected: 15,
+  freeDrawExpected: 3.5,
   achievementPool: 4710,
-  milestonePool: 2950,
+  milestonePool: 1800,
   activeRatio: 0.35,
   consumptionRatio: 0.65,
   activeUsers: 1000,
@@ -73,16 +73,15 @@ request.defaults.adapter = async (config) => {
             input,
             stableWeek,
             tiers: [],
-            goalCycles: params.get('economy') === 'c12'
-              ? [5200, 6500].map((cost, index) => ({
-                  itemId: 'storage_2g',
-                  name: '扩容包 2GB',
-                  purchaseNumber: index + 1,
-                  cost,
-                  stableWeeks: stableWeek > 0 ? Number((cost / stableWeek).toFixed(1)) : null,
-                }))
-              : [],
-            policyVersion: 'points-earning-c8',
+            goalCycles: [5200, 6500].map((cost, index) => ({
+              itemId: 'storage_2g',
+              name: '扩容包 2GB',
+              purchaseNumber: index + 1,
+              cost,
+              stableWeeks: stableWeek > 0 ? Number((cost / stableWeek).toFixed(1)) : null,
+            })),
+            policyVersion: 'points-earning-c9',
+            economyVersion: 'points-economy-c13',
           }
         : String(config.url).endsWith('/points/summary')
           ? pointsSummary

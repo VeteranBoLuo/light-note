@@ -59,6 +59,7 @@
   import { isUncertainManorResult, readPendingManorCommand, savePendingManorCommand } from '@/utils/manorPending';
   import { closeCurrentMobileOverlayThen, registerMobileOverlayHistory, releaseMobileOverlayHistory, type MobileOverlayHistoryHandle } from '@/utils/mobileOverlayHistory';
   import { randomRequestId } from '@/utils/randomRequestId';
+  import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { manorBrowserSupported } from '@/utils/manorAccess';
   import { refreshManorAttention } from '@/composables/useManorAttention';
 
@@ -74,7 +75,7 @@
   const failureCopy: Record<ManorFailure, string> = {
     load: 'manor.loadFailed', version: 'manor.updateRequired', unavailable: 'manor.unavailable',
     account: 'manor.accountUnavailable', login: 'manor.loginRequired', admin: 'manor.adminContext',
-    unsupported: 'manor.unsupported',
+    unsupported: isLightNoteAndroidApp() ? 'manor.unsupportedApp' : 'manor.unsupported',
   };
   const failureOf = (error: unknown): ManorFailure => ({
     MANOR_VERSION_UNSUPPORTED: 'version', MANOR_UNAVAILABLE: 'unavailable', MANOR_ACCOUNT_UNAVAILABLE: 'account',

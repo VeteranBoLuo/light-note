@@ -259,18 +259,31 @@ const weekly = {
 
 const pendingForever = () => new Promise<never>(() => {});
 let reportFailures = 0;
+const savedNotes = new Map<string, string>();
 
 if (integration) request.defaults.baseURL = 'http://127.0.0.1:19096';
 else
   request.defaults.adapter = async (config) => {
     const url = String(config.url || '');
     let data: unknown = null;
-    if (url.includes('/api/growth/weeklyReport')) {
+    if (url.endsWith('/api/growth/weeklyReport/archive')) {
+      const fields = config.data as FormData;
+      const period = String(fields.get('period'));
+      const card = fields.get('card');
+      if (!(card instanceof File) || card.type !== 'image/png' || !card.size || !String(fields.get('draft') || '').trim()) {
+        throw new Error('VISUAL_WEEKLY_REPORT_ARCHIVE_INVALID');
+      }
+      const noteId = 'weekly-preview-' + period;
+      savedNotes.set(period, noteId);
+      data = { noteId };
+    } else if (url.endsWith('/api/growth/weeklyReport')) {
       if (state === 'loading') return pendingForever();
       if (state === 'error' && reportFailures++ === 0) throw new Error('VISUAL_WEEKLY_REPORT_LOAD_FAILED');
       const period = config.params?.period === 'last' ? 'last' : 'current';
       await new Promise((resolve) => setTimeout(resolve, 120));
-      data = period === 'last' ? lastWeek : state === 'monday' ? mondayCurrent : fridayCurrent;
+      const report = period === 'last' ? lastWeek : state === 'monday' ? mondayCurrent : fridayCurrent;
+      const noteId = savedNotes.get(period);
+      data = noteId ? { ...report, archive: { noteId, trashed: false } } : report;
     } else if (url.includes('/api/growth/weekly')) {
       data = weekly;
     }

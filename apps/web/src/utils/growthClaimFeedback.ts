@@ -1,3 +1,5 @@
+import type { Composer } from 'vue-i18n';
+
 export const GROWTH_CLAIM_SOURCES = ['daily', 'growthTasks', 'achievements', 'weekly', 'community', 'manor'] as const;
 
 export type GrowthClaimSource = (typeof GROWTH_CLAIM_SOURCES)[number];
@@ -60,3 +62,22 @@ export function growthClaimBreakdownEntries(breakdown: GrowthClaimBreakdown) {
 export function growthClaimBreakdownTotal(breakdown: GrowthClaimBreakdown): number {
   return growthClaimBreakdownEntries(breakdown).reduce((sum, item) => sum + item.count, 0);
 }
+
+/** 签到与领取只展示实际到账的奖励，保留各语言自己的名称和数量顺序。 */
+export function growthRewardItems(
+  t: Composer['t'],
+  result: { exp?: number; points?: number; water?: number; frames?: unknown[] },
+) {
+  return (
+    [
+      ['exp', Number(result.exp || 0)],
+      ['points', Number(result.points || 0)],
+      ['water', Number(result.water || 0)],
+      ['frames', Array.isArray(result.frames) ? result.frames.length : 0],
+    ] as const
+  )
+    .filter(([, value]) => Number.isFinite(value) && value > 0)
+    .map(([kind, value]) => ({ kind, value, label: t(`growth.claimRewards.${kind}`, { n: value }) }));
+}
+
+export type GrowthRewardItem = ReturnType<typeof growthRewardItems>[number];

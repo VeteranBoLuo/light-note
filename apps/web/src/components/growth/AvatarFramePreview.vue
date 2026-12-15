@@ -64,6 +64,14 @@
         </span>
       </span>
       <span class="avatar-frame__canvas avatar-frame__canvas--front" aria-hidden="true">
+        <img
+          v-if="variant === 'member-sail' && artwork?.motionSrc"
+          class="avatar-frame__sail-moon"
+          :src="artwork.motionSrc"
+          alt=""
+          decoding="async"
+          draggable="false"
+        />
         <AvatarFramePublicContributionMotion
           v-if="publicContributionMotion"
           :key="variant"
@@ -129,6 +137,7 @@
           alt=""
           draggable="false"
         />
+        <span v-if="variant === 'member-sail'" class="avatar-frame__sail-wake" aria-hidden="true"></span>
         <template v-if="variant === 'bookmark-archive' && artwork">
           <img
             decoding="async"
@@ -544,7 +553,7 @@
   );
 
   const frameElement = ref<HTMLElement | null>(null);
-  const isMotionVisible = ref(!props.pauseWhenOffscreen);
+  const isMotionVisible = ref(!props.pauseWhenOffscreen || typeof IntersectionObserver === 'undefined');
   const assetsRequested = ref(!props.pauseWhenOffscreen || typeof IntersectionObserver === 'undefined');
   let assetObserver: IntersectionObserver | null = null;
   watch(() => props.pauseWhenOffscreen, value => { if (!value) assetsRequested.value = true; });
@@ -606,6 +615,7 @@
       artwork.value?.motion !== 'static' &&
       variant.value &&
       [
+        'member-sail',
         'gold',
         'sakura',
         'streak-month',
@@ -928,6 +938,109 @@
 
   .avatar-frame--default .avatar-frame__portrait {
     box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.42);
+  }
+
+  // 潮纹高光沿框体走。月石独立浮动，月牙和浪尖压在它前方。
+  .avatar-frame--member-sail .avatar-frame__art-detail {
+    filter: brightness(1.24) saturate(1.06);
+    -webkit-mask: radial-gradient(ellipse, #000 8%, transparent 67%) 12% 75% / 40% 40% no-repeat;
+    mask: radial-gradient(ellipse, #000 8%, transparent 67%) 12% 75% / 40% 40% no-repeat;
+    animation: frame-member-sail-reflection 6.8s linear infinite;
+  }
+
+  @keyframes frame-member-sail-reflection {
+    0%, 100% {
+      opacity: 0.12;
+      -webkit-mask-position: 12% 75%;
+      mask-position: 12% 75%;
+    }
+    18% {
+      opacity: 0.64;
+      -webkit-mask-position: 43% 99%;
+      mask-position: 43% 99%;
+    }
+    37% {
+      opacity: 0.82;
+      -webkit-mask-position: 89% 92%;
+      mask-position: 89% 92%;
+    }
+    58% {
+      opacity: 0.48;
+      -webkit-mask-position: 98% 57%;
+      mask-position: 98% 57%;
+    }
+    75% {
+      opacity: 0.86;
+      -webkit-mask-position: 92% 0%;
+      mask-position: 92% 0%;
+    }
+    90% {
+      opacity: 0.35;
+      -webkit-mask-position: 15% 5%;
+      mask-position: 15% 5%;
+    }
+  }
+
+  .avatar-frame__sail-wake {
+    position: absolute;
+    z-index: 5;
+    pointer-events: none;
+    top: 50%;
+    left: 50%;
+    width: var(--frame-art-size);
+    height: var(--frame-art-size);
+    transform: translate(-50%, -50%);
+  }
+
+  .avatar-frame__sail-wake::before,
+  .avatar-frame__sail-wake::after {
+    content: '';
+    position: absolute;
+    top: 90%;
+    left: 64%;
+    width: 4.4%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fffcef 11%, #dfebff 40%, #a3c6ee 62%, transparent 75%);
+    box-shadow: 0 0 calc(var(--frame-art-size) * 0.035) rgba(192, 220, 255, 0.66);
+    transform-origin: center calc(var(--frame-art-size) * -0.34);
+    opacity: 0;
+    animation: frame-member-sail-wake 4s linear -0.45s infinite;
+  }
+
+  .avatar-frame__sail-wake::after {
+    width: 2.8%;
+    top: 87%;
+    left: 66%;
+    // 与前一束错开半个周期。前一束消隐前，后一束已经升起。
+    animation-delay: -2.45s;
+  }
+
+  @keyframes frame-member-sail-wake {
+    0% { opacity: 0; transform: rotate(0deg); }
+    14% { opacity: 0.94; }
+    39% { opacity: 0.8; }
+    64% { opacity: 0; transform: rotate(-105deg); }
+    100% { opacity: 0; transform: rotate(0deg); }
+  }
+
+  .avatar-frame__sail-moon {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    left: 50%;
+    top: calc(50% - var(--ui-space-1, 1px));
+    width: var(--frame-art-size);
+    height: var(--frame-art-size);
+    transform: translate(-50%, -50%);
+    // 转轴对齐独立月石贴图的有效像素中心。
+    transform-origin: 74.61% 17.42%;
+    animation: frame-member-sail-moon-spin 14s linear infinite;
+  }
+
+  @keyframes frame-member-sail-moon-spin {
+    from { transform: translate(-50%, -50%) rotate(0turn); }
+    to { transform: translate(-50%, -50%) rotate(1turn); }
   }
 
   /* 鎏金：稳定原画构图，只让同源金属纹理流光与少量星徽响应；头像和完整框体都不参与位移。 */
@@ -5522,6 +5635,9 @@
 
   .avatar-frame--motion-paused .avatar-frame__art,
   .avatar-frame--motion-paused .avatar-frame__art-detail,
+  .avatar-frame--motion-paused .avatar-frame__sail-moon,
+  .avatar-frame--motion-paused .avatar-frame__sail-wake::before,
+  .avatar-frame--motion-paused .avatar-frame__sail-wake::after,
   .avatar-frame--motion-paused .avatar-frame__wing-layer,
   .avatar-frame--motion-paused .avatar-frame__celestial-dust i,
   .avatar-frame--motion-paused .avatar-frame__eternal-motes i,
@@ -5553,6 +5669,9 @@
   @media (prefers-reduced-motion: reduce) {
     .avatar-frame__art,
     .avatar-frame__art-detail,
+    .avatar-frame__sail-moon,
+    .avatar-frame__sail-wake::before,
+    .avatar-frame__sail-wake::after,
     .avatar-frame__wing-layer,
     .avatar-frame__celestial-dust i,
     .avatar-frame__eternal-motes i,

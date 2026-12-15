@@ -1,12 +1,12 @@
 /**
- * 年度报告开放通知：开放后第一周每天 10:00（服务器时间）检查一次，同一账号最多一条。
+ * 年度报告开放通知：开放后第一周每天 10:00（UTC+8）检查一次，同一账号最多一条。
  * 通知 meta 只写年份，不写任何数字或标题；投递沿用站内通知与浏览器/华为推送的既有链路。
  */
 import crypto from 'crypto';
+import { getFeatureAnnouncement } from '@lightnote/shared';
 import { getAnnualReportDefinition, isAnnualReportNoticeWindow } from '@lightnote/shared/annual-report';
 import pool from '../../db/index.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
-import { resolveLightNoteRuntime } from '../databaseConnectionSafety.js';
 import { createNotification } from '../notification.js';
 import { notificationSchedulerEnabled } from '../notificationSchedulerPolicy.js';
 import { buildAnnualReport } from './build.js';
@@ -14,14 +14,9 @@ import { buildAnnualReport } from './build.js';
 const NOTICE_YEAR = 2026;
 const NOTICE_HOUR = 10;
 
-function annualReportNoticesEnabled(year) {
-  if (!notificationSchedulerEnabled()) return false;
-  // 2026 年报改版期间暂停生产通知，避免重启补发；保留隔离环境的投递验收。
-  return Number(year) !== 2026 || resolveLightNoteRuntime().runtime !== 'production';
-}
-
+// 正式开放通知独立去重，旧版提前发送后撤回的记录继续保留，不占用正式名额。
 export function annualReportNoticeId(year, userId) {
-  return crypto.createHash('md5').update(`annual-report:${year}:${userId}`).digest('hex');
+  return crypto.createHash('md5').update(`annual-report:official:${year}:${userId}`).digest('hex');
 }
 
 export function annualReportNoticeCopy(year, lang) {
@@ -48,23 +43,63 @@ async function candidateUserIds(year, db) {
   return [...ids];
 }
 
+// 只跳过已打开正式报告的账号。关闭「今日」入口、旧版已读或提前预览不影响投递。
+async function noticeRecipients(db, ids, announcement, { lock = false } = {}) {
+  const [users] = await db.query(
+    `SELECT id, role, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(preferences, '$.lang')), 'zh-CN') AS lang
+       FROM \`user\`
+      WHERE id IN (?) AND del_flag = 0 AND role <> 'visitor'
+        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(preferences, '$.notificationsInApp')), 'true') <> 'false'
+        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(preferences, ?)), '') <> ?
+      ${lock ? 'FOR UPDATE' : ''}`,
+    [ids, `$.featureAnnouncements."${announcement.openedKey}"`, announcement.version],
+  );
+  return users;
+}
+
+async function notifyIfUnread(db, definition, announcement, userId, id) {
+  // 报告统计在事务外完成。投递前只锁当前账号，与跨设备的打开记录串行。
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [user] = await noticeRecipients(conn, [userId], announcement, { lock: true });
+    if (!user) {
+      await conn.commit();
+      return null;
+    }
+    const createdId = await createNotification(
+      userId,
+      {
+        id,
+        type: 'system',
+        ...annualReportNoticeCopy(definition.year, user.lang),
+        link: `/growth/annual/${definition.year}`,
+        meta: { annualReport: definition.year },
+      },
+      conn,
+    );
+    await conn.commit();
+    return createdId;
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+}
+
 export async function sendAnnualReportNotices({ year = NOTICE_YEAR, now = new Date(), db = pool } = {}) {
-  if (!annualReportNoticesEnabled(year)) return 0;
+  if (!notificationSchedulerEnabled()) return 0;
   const definition = getAnnualReportDefinition(year);
   if (!isAnnualReportNoticeWindow(definition, now)) return 0;
+  const announcement = getFeatureAnnouncement(definition.announcementId);
+  if (!announcement?.openedKey) return 0;
   let sent = 0;
   try {
     const ids = await candidateUserIds(definition.year, db);
     for (let offset = 0; offset < ids.length; offset += 200) {
-      const [users] = await db.query(
-        `SELECT id, role,
-                COALESCE(JSON_UNQUOTE(JSON_EXTRACT(preferences, '$.lang')), 'zh-CN') AS lang,
-                COALESCE(JSON_UNQUOTE(JSON_EXTRACT(preferences, '$.notificationsInApp')), 'true') AS inApp
-           FROM \`user\` WHERE del_flag = 0 AND id IN (?)`,
-        [ids.slice(offset, offset + 200)],
-      );
+      const users = await noticeRecipients(db, ids.slice(offset, offset + 200), announcement);
       for (const user of users) {
-        if (user.role === 'visitor' || user.inApp === 'false') continue;
         try {
           const id = annualReportNoticeId(definition.year, user.id);
           const [[existing]] = await db.query('SELECT 1 FROM notification WHERE id = ? LIMIT 1', [id]);
@@ -78,16 +113,7 @@ export async function sendAnnualReportNotices({ year = NOTICE_YEAR, now = new Da
             tierOnly: true,
           });
           if (report.tier === 'empty') continue;
-          const copy = annualReportNoticeCopy(definition.year, user.lang);
-          await createNotification(user.id, {
-            id,
-            type: 'system',
-            title: copy.title,
-            content: copy.content,
-            link: `/growth/annual/${definition.year}`,
-            meta: { annualReport: definition.year },
-          });
-          sent++;
+          if (await notifyIfUnread(db, definition, announcement, user.id, id)) sent++;
         } catch (error) {
           console.error('[年度报告] 单用户通知失败(跳过) code=%s', stableAgentErrorCode(error));
         }
@@ -102,11 +128,11 @@ export async function sendAnnualReportNotices({ year = NOTICE_YEAR, now = new Da
 
 /** 每天 10:00 检查；窗口外直接返回，服务重启错过当天时次日补发。 */
 export function scheduleAnnualReportNotices() {
-  if (!annualReportNoticesEnabled(NOTICE_YEAR)) return;
+  if (!notificationSchedulerEnabled()) return;
   const now = new Date();
   const next = new Date(now);
-  next.setHours(NOTICE_HOUR, 0, 0, 0);
-  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+  next.setUTCHours(NOTICE_HOUR - 8, 0, 0, 0);
+  if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
   setTimeout(() => {
     sendAnnualReportNotices();
     setInterval(sendAnnualReportNotices, 24 * 60 * 60 * 1000);

@@ -3,6 +3,7 @@ import { SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
 import { canOpenAlipayCheckout, getSupportAlipayConfig } from './supportAlipayConfig.js';
 import {
   closeSupportAlipayTrade,
+  createAlipayDonation,
   createSupportAlipayCheckout,
   receiveSupportAlipayNotification,
   resumeSupportAlipayCheckout,
@@ -74,6 +75,24 @@ describe('轻笺支付宝收款', () => {
       }
       expect(exec.mock.calls.every((call) => call[2].validateSign)).toBe(true);
     }
+  });
+
+  it.each(['0.99', '50.01', '1.001', '1e1', null, {}, [1]])('拒绝无效赞助金额 %#', async (amount) => {
+    const db = { getConnection: vi.fn() };
+    await expect(createAlipayDonation({ userId: 'owner', amount, db, env: sandbox })).rejects.toMatchObject({
+      code: 'SUPPORT_DONATION_AMOUNT_INVALID',
+    });
+    expect(db.getConnection).not.toHaveBeenCalled();
+  });
+
+  it('验收账号限制同样适用于赞助', async () => {
+    const env = { ...sandbox, LIGHTNOTE_RUNTIME_ENV: 'production', SUPPORT_ALIPAY_MODE: 'production',
+      SUPPORT_ALIPAY_SITE_ORIGIN: 'https://boluo66.top', SUPPORT_ALIPAY_VERIFICATION_USER_ID: 'reviewer' };
+    const db = { getConnection: vi.fn() };
+    await expect(createAlipayDonation({ userId: 'other', amount: 1, db, env })).rejects.toMatchObject({
+      code: 'SUPPORT_ALIPAY_DISABLED',
+    });
+    expect(db.getConnection).not.toHaveBeenCalled();
   });
 
   it('拒绝超出首版单笔额度的套餐，无需创建订单', async () => {

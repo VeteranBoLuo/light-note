@@ -36,6 +36,7 @@ export interface WeeklyReportItem {
 }
 
 export interface WeeklyReportData {
+  archive?: { noteId: string; trashed: boolean } | null;
   bookmarks?: number;
   notes?: number;
   files?: number;
@@ -73,6 +74,7 @@ export interface WeeklyReportChartDay {
 }
 
 export interface NormalizedWeeklyReport {
+  archive?: WeeklyReportData['archive'];
   kind: WeeklyReportPeriodKind | null;
   start: string | null;
   end: string | null;
@@ -191,6 +193,7 @@ export function normalizeWeeklyReport(raw: WeeklyReportData | null | undefined):
   const weekInfo = start ? isoWeekOf(start) : null;
   return {
     kind,
+    archive: raw.archive || null,
     start,
     end: isIsoDay(period.end) ? period.end.slice(0, 10) : start ? addDays(start, 6) : null,
     dataEnd: isIsoDay(period.dataEnd) ? period.dataEnd.slice(0, 10) : isIsoDay(period.end) ? period.end : null,

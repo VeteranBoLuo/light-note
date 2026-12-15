@@ -1,75 +1,49 @@
 <template>
-  <!-- 故事卡：固定深色海报语言，不随主题切换；桌面为 420×720 画布整体缩放，手机铺满屏幕。 -->
-  <article class="ar-story" :class="[`theme-${chapter}`, `is-${variant}`, { enter: animate }]">
+  <article
+    class="ar-story"
+    :class="[`theme-${chapter}`, `is-${variant}`, { enter: animate, 'with-details': hasDetails }]"
+  >
     <template v-if="chapter === 'cover'">
-      <div class="kicker rise" style="--i: 0">
-        <SvgIcon :density-aware="false" :src="icon.todoWorkspace.star" size="16" />
-        <span>{{ t('annualReport.cover.kicker') }}</span>
+      <div class="cover-id rise">
+        <span class="cover-avatar"><SvgIcon :src="avatarSrc" size="36" /></span>
+        <strong>{{ displayName }}</strong
+        ><span>Lv.{{ report.profile?.level || 1 }}</span>
       </div>
-      <div class="cover-id rise" style="--i: 1">
-        <span class="cover-avatar"><SvgIcon :density-aware="false" :src="avatarSrc" size="60" /></span>
-        <div>
-          <div class="cover-name">{{ displayName }}</div>
-          <div class="cover-meta">
-            Lv.{{ report.profile?.level || 1 }}
-            <template v-if="joinedThisYear">
-              · {{ t('annualReport.cover.joined', { date: formatAnnualDate(report.profile?.joinedDay, locale) }) }}
-            </template>
-          </div>
-        </div>
-      </div>
-      <div class="cover-year rise" style="--i: 2">{{ report.year }}</div>
-      <i18n-t
-        v-if="light && joinedThisYear"
-        keypath="annualReport.cover.leadJoined"
-        tag="p"
-        class="s-lead rise"
-        style="--i: 3"
-      >
-        <template #date
-          ><b>{{ formatAnnualDate(report.profile?.joinedDay, locale) }}</b></template
-        >
-        <template #days
-          ><b>{{ report.profile?.joinDays }}</b></template
-        >
-      </i18n-t>
-      <i18n-t
-        v-else-if="light || !report.profile?.joinDays"
-        keypath="annualReport.cover.leadLight"
-        tag="p"
-        class="s-lead rise"
-        style="--i: 3"
-      >
-        <template #total
-          ><b>{{ number(overview.total) }}</b></template
-        >
-      </i18n-t>
-      <i18n-t v-else keypath="annualReport.cover.lead" tag="p" class="s-lead rise" style="--i: 3">
-        <template #date
-          ><b>{{ formatAnnualFullDate(report.profile?.joinedDay, locale) }}</b></template
-        >
-        <template #days
-          ><b>{{ number(report.profile?.joinDays) }}</b></template
-        >
-        <template #total
-          ><b>{{ number(overview.total) }}</b></template
-        >
-      </i18n-t>
+      <div v-if="variant === 'card'" class="cover-year rise" style="--i: 1">{{ report.year }}</div>
+      <h2 class="cover-title rise" style="--i: 2">{{ t('annualReport.cover.title', { name: displayName }) }}</h2>
+      <p class="s-lead rise" style="--i: 3">
+        <i18n-t v-if="report.profile?.joinDays" keypath="annualReport.cover.days" tag="span">
+          <template #days
+            ><b>{{ number(report.profile.joinDays) }}</b></template
+          >
+        </i18n-t>
+        <i18n-t keypath="annualReport.cover.total" tag="span">
+          <template #total
+            ><b>{{ number(overview.total) }}</b></template
+          >
+        </i18n-t>
+      </p>
       <div class="cover-cta rise" style="--i: 4">
-        <BButton class="pill" @click.stop="emit('next')">
-          {{ t('annualReport.cover.start') }}
-          <SvgIcon class="pill-arrow" :density-aware="false" :src="icon.pagination.chevron" size="12" />
-        </BButton>
-        <BButton type="text" class="ghost" @click.stop="emit('poster')">{{ t('annualReport.directPoster') }}</BButton>
+        <BButton class="pill" size="large" trailing-chevron @click.stop="emit('next')">{{
+          t('annualReport.cover.start')
+        }}</BButton>
+        <BButton
+          v-if="variant === 'immersive'"
+          type="text"
+          class="ghost"
+          trailing-chevron
+          @click.stop="emit('poster')"
+          >{{ t('annualReport.directPoster') }}</BButton
+        >
       </div>
-      <div class="s-foot rise" style="--i: 5">
+      <div v-if="variant === 'immersive'" class="s-foot rise" style="--i: 5">
         <span>{{ t('annualReport.dataEnd', { date: dataEndLabel }) }} · {{ t('annualReport.aboutMinute') }}</span>
         <span>{{ t('annualReport.privateOnly') }}</span>
       </div>
     </template>
 
     <template v-else-if="chapter === 'overview'">
-      <Kicker :number="number_" :icon="icon.growth.create" :label="t('annualReport.overview.kicker')" />
+      <Kicker :icon="icon.growth.create" :label="t('annualReport.overview.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big">
           {{ count(overview.total) }}<small>{{ t('annualReport.overview.unit') }}</small>
@@ -92,7 +66,7 @@
             <span class="bar-value">{{ count(item.value) }}</span>
           </div>
         </div>
-        <div v-if="light && lightItems.length" class="glass rise" style="--i: 8">
+        <div v-if="variant === 'immersive' && light && lightItems.length" class="glass rise" style="--i: 8">
           <div class="gl">{{ t('annualReport.overview.lightItems') }}</div>
           <div v-for="item in lightItems" :key="`${item.type}:${item.id}`" class="light-item">
             <SvgIcon
@@ -105,7 +79,7 @@
             <span class="light-date">{{ formatAnnualDate(item.date, locale) }}</span>
           </div>
         </div>
-        <div v-if="overview.first" class="glass push rise" style="--i: 9">
+        <div v-if="variant === 'immersive' && overview.first && !light" class="glass push rise" style="--i: 9">
           <div class="gl">{{
             t('annualReport.overview.first', { date: formatAnnualDate(overview.first.date, locale) })
           }}</div>
@@ -132,7 +106,7 @@
     </template>
 
     <template v-else-if="chapter === 'rhythm' && rhythm">
-      <Kicker :number="number_" :icon="icon.todoWorkspace.calendar" :label="t('annualReport.rhythm.kicker')" />
+      <Kicker :icon="icon.todoWorkspace.calendar" :label="t('annualReport.rhythm.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big"
           >{{ count(rhythm.activeDays) }}<small>{{ t('annualReport.rhythm.unit') }}</small></div
@@ -184,7 +158,7 @@
     </template>
 
     <template v-else-if="chapter === 'notes' && notes">
-      <Kicker :number="number_" :icon="icon.resource.note" :label="t('annualReport.notes.kicker')" />
+      <Kicker :icon="icon.resource.note" :label="t('annualReport.notes.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big"
           >{{ count(notes.count) }}<small>{{ t('annualReport.notes.unit') }}</small></div
@@ -198,14 +172,14 @@
       </i18n-t>
       <p v-else class="s-lead rise" style="--i: 2">{{ t('annualReport.notes.leadShort') }}</p>
       <div class="s-body">
-        <div v-if="notes.mostRevised" class="glass rise" style="--i: 3">
+        <div v-if="!hasDetails && notes.mostRevised" class="glass rise" style="--i: 3">
           <div class="gl">{{ t('annualReport.notes.mostRevised') }}</div>
           <div class="gv">
             <span class="gv-title">{{ notes.mostRevised.title || t('annualReport.details.untitled') }}</span>
             <small>· {{ t('annualReport.notes.versions', { n: notes.mostRevised.versions }) }}</small>
           </div>
         </div>
-        <div v-if="notes.longest" class="glass rise" style="--i: 4">
+        <div v-if="!hasDetails && notes.longest" class="glass rise" style="--i: 4">
           <div class="gl">{{ t('annualReport.notes.longest') }}</div>
           <div class="gv">
             <span class="gv-title">{{ notes.longest.title || t('annualReport.details.untitled') }}</span>
@@ -236,7 +210,7 @@
     </template>
 
     <template v-else-if="chapter === 'bookmarks' && bookmarks">
-      <Kicker :number="number_" :icon="icon.resource.bookmark" :label="t('annualReport.bookmarks.kicker')" />
+      <Kicker :icon="icon.resource.bookmark" :label="t('annualReport.bookmarks.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big"
           >{{ count(bookmarks.count) }}<small>{{ t('annualReport.bookmarks.unit') }}</small></div
@@ -245,7 +219,7 @@
       <p class="s-lead rise" style="--i: 2">{{ t('annualReport.bookmarks.lead', { n: bookmarks.domains.length }) }}</p>
       <div class="s-body domains">
         <div
-          v-for="(item, index) in bookmarks.domains"
+          v-for="(item, index) in hasDetails ? [] : bookmarks.domains"
           :key="item.domain"
           class="domain rise"
           :style="{ '--i': index + 3 }"
@@ -271,7 +245,7 @@
     </template>
 
     <template v-else-if="chapter === 'keywords' && keywords && keywords.top.length">
-      <Kicker :number="number_" :icon="icon.resource.tag" :label="t('annualReport.keywords.kicker')" />
+      <Kicker :icon="icon.resource.tag" :label="t('annualReport.keywords.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <span class="kw-main">
           <span class="kw-main-name">{{ keywords.top[0].name }}</span>
@@ -308,7 +282,7 @@
     </template>
 
     <template v-else-if="chapter === 'time' && time && time.peakSegment">
-      <Kicker :number="number_" :icon="icon.todoWorkspace.clock" :label="t('annualReport.time.kicker')" />
+      <Kicker :icon="icon.todoWorkspace.clock" :label="t('annualReport.time.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div class="s-big time-big">{{ t(`annualReport.time.segments.${time.peakSegment.key}`) }}</div>
       </div>
@@ -352,7 +326,7 @@
     </template>
 
     <template v-else-if="chapter === 'action' && action">
-      <Kicker :number="number_" :icon="icon.todoWorkspace.checkSquare" :label="t('annualReport.action.kicker')" />
+      <Kicker :icon="icon.todoWorkspace.checkSquare" :label="t('annualReport.action.kicker')" />
       <div class="s-head rise" style="--i: 1">
         <div v-if="action.todos" class="s-big"
           >{{ count(action.todos) }}<small>{{ t('annualReport.action.todosUnit') }}</small></div
@@ -410,6 +384,7 @@
         "
       />
     </template>
+    <div v-if="hasDetails" class="story-details"><slot /></div>
   </article>
 </template>
 
@@ -428,7 +403,6 @@
     annualDayLevel,
     formatAnnualCompact,
     formatAnnualDate,
-    formatAnnualFullDate,
     formatAnnualNumber,
     type AnnualReport,
   } from '@/utils/annualReport';
@@ -437,23 +411,20 @@
     defineProps<{
       report: AnnualReport;
       chapter: AnnualReportChapter;
-      /** 章节序号（封面之后从 1 起），显示在左上角。 */
-      number?: number;
       variant?: 'card' | 'immersive';
       displayName: string;
       avatarSrc: string;
     }>(),
-    { number: 0, variant: 'card' },
+    { variant: 'card' },
   );
   const emit = defineEmits<{ next: []; poster: []; details: [] }>();
   const { t, locale } = useI18n();
 
   const Kicker = defineComponent({
-    props: { number: { type: Number, default: 0 }, icon: { type: String, required: true }, label: String },
+    props: { icon: { type: String, required: true }, label: String },
     setup: (kicker) => () =>
       h('div', { class: 'kicker rise', style: '--i: 0' }, [
         h(SvgIcon, { densityAware: false, src: kicker.icon, size: '16' }),
-        h('span', { class: 'kicker-number' }, String(kicker.number).padStart(2, '0')),
         h('span', kicker.label),
       ]),
   });
@@ -503,7 +474,6 @@
   const number = (value: number | null | undefined) => formatAnnualNumber(value, locale.value);
   const compact = (value: number | null | undefined) => formatAnnualCompact(value, locale.value);
   const count = (value: number | null | undefined) => number(Math.round(Number(value || 0) * progress.value));
-  const number_ = computed(() => props.number);
 
   const light = computed(() => props.report.tier !== 'full');
   const overview = computed(() => props.report.overview!);
@@ -513,10 +483,7 @@
   const keywords = computed(() => props.report.keywords);
   const time = computed(() => props.report.time);
   const action = computed(() => props.report.action);
-  const joinedThisYear = computed(() => {
-    const joined = props.report.profile?.joinedDay;
-    return Boolean(joined && props.report.start && joined >= props.report.start);
-  });
+  const hasDetails = computed(() => props.variant === 'card' && annualChapterHasDetails(props.report, props.chapter));
   const dataEndLabel = computed(() => formatAnnualDate(props.report.dataEnd, locale.value));
   const detailLabel = computed(() =>
     props.variant === 'immersive' && annualChapterHasDetails(props.report, props.chapter)
@@ -607,21 +574,97 @@
       linear-gradient(180deg, #13163a 0%, #0d1022 64%);
   }
   .ar-story.is-card {
-    /* ui-density-fixed: 年度报告故事卡为固定 420×720 画布，整体缩放 */
-    width: 420px;
-    /* ui-density-fixed: 年度报告故事卡为固定 420×720 画布，整体缩放 */
-    height: 720px;
-    /* ui-density-fixed: 年度报告故事卡为固定 420×720 画布，整体缩放 */
-    padding: 28px 28px 22px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 24px;
-    box-shadow: 0 30px 70px -36px rgba(14, 16, 38, 0.95);
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto auto auto auto;
+    align-content: center;
+    column-gap: var(--ui-space-44, 44px);
+    padding: clamp(var(--ui-space-24, 24px), 4vw, var(--ui-space-56, 56px));
+    min-height: clamp(
+      var(--ui-layout-500, 500px),
+      calc(100vh - var(--ui-layout-220, 220px)),
+      var(--ui-layout-620, 620px)
+    );
+    border-radius: 22px;
+    box-shadow: 0 12px 28px #1c215311;
+    > * {
+      min-width: 0;
+      grid-column: 1;
+    }
+    .s-body,
+    .story-details {
+      grid-column: 2;
+      grid-row: 1/6;
+      justify-content: center;
+      align-self: center;
+      width: 100%;
+      margin: 0;
+    }
+    .push {
+      margin-top: var(--ui-space-18, 18px);
+    }
+    :deep(.s-foot) {
+      margin-top: var(--ui-space-26, 26px);
+      line-height: 1.6;
+    }
+    :deep(.kicker) {
+      color: var(--a1);
+      font-size: var(--ui-font-15, 15px);
+    }
+    .s-big {
+      font-size: clamp(var(--ui-font-44, 44px), 5.6vw, calc(2 * var(--ui-font-40, 40px)));
+      overflow-wrap: anywhere;
+    }
+    .time-big {
+      font-size: var(--ui-font-44, 44px);
+      white-space: normal;
+    }
+    .tile {
+      overflow-wrap: anywhere;
+    }
+    .months {
+      height: var(--ui-layout-108, 108px);
+    }
+    &.with-details {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      .s-body {
+        grid-column: 1;
+        grid-row: 4;
+        margin-top: var(--ui-space-18, 18px);
+      }
+      .story-details {
+        grid-column: 2;
+        grid-row: 1/6;
+      }
+    }
+    &.theme-notes {
+      background:
+        radial-gradient(ellipse at 14% 0, #114450, transparent 65%), linear-gradient(122deg, #0b242e, #09162d);
+    }
+    &.theme-action {
+      --a1: #ffdf99;
+      background: radial-gradient(ellipse at top right, #6a4432, transparent 70%), #17162f;
+    }
   }
   .ar-story.is-immersive {
     width: 100%;
-    height: 100%;
-    /* ui-density-fixed: 移动沉浸页专用尺寸，顶部留给进度条与关闭按钮 */
-    padding: calc(env(safe-area-inset-top, 0px) + 92px) 24px calc(env(safe-area-inset-bottom, 0px) + 24px);
+    height: auto;
+    padding: calc(env(safe-area-inset-top, 0px) + var(--ui-space-86, 86px)) var(--ui-space-24, 24px)
+      calc(env(safe-area-inset-bottom, 0px) + var(--ui-space-24, 24px));
+    .s-body {
+      flex: 1 0 auto;
+      min-height: auto;
+      margin-bottom: var(--ui-space-20, 20px);
+    }
+    .s-body > * {
+      flex-shrink: 0;
+    }
+    .s-big {
+      overflow-wrap: anywhere;
+    }
+    .s-foot {
+      flex-wrap: wrap;
+    }
   }
   .theme-overview {
     --a1: #8b7cff;
@@ -666,32 +709,25 @@
   :deep(.kicker) {
     display: flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 8px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 13px;
+    gap: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-13, 13px);
     font-weight: 600;
     letter-spacing: 0.06em;
     color: rgba(255, 255, 255, 0.7);
   }
-  :deep(.kicker) > :first-child,
-  :deep(.kicker-number) {
+  :deep(.kicker) > :first-child {
     color: var(--a1);
     font-variant-numeric: tabular-nums;
   }
   .s-head {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 26px;
+    margin-top: var(--ui-space-26, 26px);
   }
   .s-big {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 72px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
+    gap: var(--ui-space-10, 10px);
+    font-size: calc(2 * var(--ui-font-36, 36px));
     line-height: 1;
     font-weight: 800;
     letter-spacing: -0.02em;
@@ -703,8 +739,7 @@
     font-size: 64px;
   }
   .s-big small {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 20px;
+    font-size: var(--ui-font-20, 20px);
     font-weight: 650;
     letter-spacing: 0;
     color: rgba(255, 255, 255, 0.86);
@@ -712,20 +747,14 @@
   .time-big {
     white-space: nowrap;
   }
-  .is-card .time-big {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 56px;
-  }
+
   .is-immersive .time-big {
     /* ui-density-fixed: 移动沉浸页专用尺寸，按屏宽收缩避免折行 */
     font-size: min(56px, calc((100vw - 48px) / 5.6));
   }
   .s-lead {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin: 14px 0 0;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 16px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
+    margin: var(--ui-space-14, 14px) 0 0;
+    font-size: var(--ui-font-16, 16px);
     line-height: 1.6;
     color: rgba(255, 255, 255, 0.86);
   }
@@ -736,11 +765,9 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 14px;
+    gap: var(--ui-space-14, 14px);
     min-height: 0;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 24px;
+    margin-top: var(--ui-space-24, 24px);
   }
   .push {
     margin-top: auto;
@@ -749,60 +776,47 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding-top: 12px;
+    gap: var(--ui-space-10, 10px);
+    padding-top: var(--ui-space-12, 12px);
     border-top: 1px solid rgba(255, 255, 255, 0.1);
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
     color: rgba(255, 255, 255, 0.62);
   }
   .theme-cover .s-foot {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 22px;
+    margin-top: var(--ui-space-22, 22px);
   }
   :deep(.s-detail.b_btn) {
     flex: 0 0 auto;
     height: auto;
     line-height: inherit;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 6px 0;
+    padding: var(--ui-space-6, 6px) 0;
     border: 0;
     background: transparent;
     color: var(--a1);
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 13px;
+    font-size: var(--ui-font-13, 13px);
     cursor: pointer;
   }
   .glass {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 14px 16px;
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 16px;
     background: rgba(255, 255, 255, 0.06);
   }
   .gl,
   .mini-label {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
     color: rgba(255, 255, 255, 0.62);
   }
   .mini-label {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-bottom: 8px;
+    margin-bottom: var(--ui-space-8, 8px);
   }
   .gv {
     display: flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 4px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 15px;
+    gap: var(--ui-space-6, 6px);
+    margin-top: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-15, 15px);
     font-weight: 650;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
     line-height: 1.45;
   }
   .gv-title {
@@ -812,111 +826,114 @@
   }
   .gv small {
     flex: 0 0 auto;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 13px;
+    font-size: var(--ui-font-13, 13px);
     font-weight: 500;
     color: rgba(255, 255, 255, 0.7);
   }
   .new-tags {
     flex-wrap: wrap;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 4px 14px;
+    gap: var(--ui-space-4, 4px) var(--ui-space-14, 14px);
   }
 
-  .cover-id {
+  .cover-id,
+  .cover-cta {
     display: flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 14px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 34px;
+    gap: var(--ui-space-12, 12px);
+    flex-wrap: wrap;
+  }
+  .cover-id {
+    font-size: var(--ui-font-16, 16px);
+  }
+  .cover-id strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 58%;
+  }
+  .cover-id > span:last-child {
+    font-size: var(--ui-font-13, 13px);
+    color: #d8def5;
   }
   .cover-avatar {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    width: 64px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 64px;
+    border-radius: 50%;
     overflow: hidden;
-    border-radius: 20px;
-    background: linear-gradient(135deg, #8b7cff, #45d9ff);
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14);
-  }
-  .cover-name {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 20px;
-    font-weight: 700;
-  }
-  .cover-meta {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 4px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.66);
+    display: inline-flex;
+    box-shadow: 0 0 0 2px #ffffff50;
   }
   .cover-year {
-    margin-top: auto;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 112px;
-    font-weight: 850;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    line-height: 0.9;
-    letter-spacing: -0.04em;
-    color: #ece9ff;
-    text-shadow: 0 0 40px rgba(139, 124, 255, 0.45);
+    font:
+      normal calc(2.8 * var(--ui-font-40, 40px))/1.14 Georgia,
+      serif;
+    letter-spacing: -0.045em;
+    color: #fff3d2;
+    margin: var(--ui-space-20, 20px) 0 var(--ui-space-6, 6px);
   }
-  .is-immersive .cover-year {
-    /* ui-density-fixed: 移动沉浸页专用尺寸 */
-    font-size: 100px;
+  .cover-title {
+    margin: 0;
+    font-size: var(--ui-font-36, 36px);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .theme-cover .s-lead span {
+    display: block;
+    line-height: 1.95;
+  }
+  .theme-cover .s-lead b {
+    color: #ffe5a8;
+    font-size: var(--ui-font-20, 20px);
+  }
+  .ar-story.theme-cover.is-card {
+    display: flex;
+    justify-content: center;
+    padding-inline: var(--ui-space-64, 64px);
+    background:
+      linear-gradient(90deg, #0e1944 1%, #0e194480 28%, transparent 58%),
+      url('@/assets/annualReport/night.webp') right top/cover #0d1738;
+    > * {
+      max-width: 46%;
+    }
+  }
+  .ar-story.theme-cover.is-immersive {
+    background: #0d1738;
+    &::before {
+      content: '';
+      display: block;
+      flex: 1 0 auto;
+      min-height: clamp(var(--ui-layout-180, 180px), 47vh, var(--ui-layout-500, 500px));
+      margin: calc(-1 * var(--ui-space-40, 40px)) calc(-1 * var(--ui-space-24, 24px)) 0;
+      background:
+        linear-gradient(0deg, #0d1738, transparent 25%),
+        linear-gradient(180deg, #0d1738, transparent 15%),
+        url('@/assets/annualReport/night.webp') right center/cover;
+    }
+    .cover-title {
+      font-size: var(--ui-font-29, 29px);
+      color: #fff0ce;
+      margin-top: var(--ui-space-20, 20px);
+    }
+    .s-foot {
+      margin-top: var(--ui-space-36, 36px);
+    }
   }
   .cover-cta {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 12px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 26px;
+    margin-top: var(--ui-space-30, 30px);
   }
   .pill.b_btn {
-    display: inline-flex;
-    align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 8px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 44px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 0 22px;
-    border: 0;
-    border-radius: 22px;
-    background: #fff;
-    color: #191b3a;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    line-height: 44px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
+    background: #fff0cd;
+    color: #261e32;
+    border-radius: 24px;
+    min-height: var(--ui-control-46, 46px);
+    padding-inline: var(--ui-space-24, 24px);
+    font-size: var(--ui-font-16, 16px);
+    font-weight: 600;
   }
-  .pill-arrow {
-    transform: rotate(-90deg);
+  .pill.b_btn:hover {
+    background: #ffe2a1;
   }
   .ghost.b_btn {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 44px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.78);
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 14px;
-    text-decoration: underline;
-    text-underline-offset: 4px;
-    cursor: pointer;
+    color: #fff;
+    min-height: var(--ui-control-44, 44px);
   }
   .pill.b_btn:focus-visible,
   .ghost.b_btn:focus-visible,
@@ -928,18 +945,14 @@
   .bars {
     display: flex;
     flex-direction: column;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 12px;
+    gap: var(--ui-space-12, 12px);
   }
   .bar-row {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    grid-template-columns: 22px 5.5em minmax(0, 1fr) 44px;
+    grid-template-columns: var(--ui-space-22, 22px) var(--ui-layout-78, 78px) minmax(0, 1fr) var(--ui-space-44, 44px);
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 8px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 14px;
+    gap: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-14, 14px);
   }
   .bar-icon {
     display: inline-flex;
@@ -951,8 +964,7 @@
     color: rgba(255, 255, 255, 0.82);
   }
   .bar-track {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 10px;
+    height: var(--ui-space-10, 10px);
     overflow: hidden;
     border-radius: 5px;
     background: rgba(255, 255, 255, 0.08);
@@ -973,13 +985,10 @@
   .light-item {
     display: flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 8px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 7px 0;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-7, 7px) 0;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 14px;
+    font-size: var(--ui-font-14, 14px);
   }
   .light-title {
     flex: 1;
@@ -989,37 +998,30 @@
     text-overflow: ellipsis;
   }
   .light-date {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
     color: rgba(255, 255, 255, 0.55);
   }
 
   .cal {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    grid-template-columns: 22px repeat(31, minmax(0, 1fr));
+    grid-template-columns: var(--ui-space-22, 22px) repeat(31, minmax(0, 1fr));
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 3px;
+    gap: var(--ui-space-3, 3px);
   }
   .cal-month {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 11px;
+    font-size: var(--ui-font-11, 11px);
     color: rgba(255, 255, 255, 0.6);
   }
   .cal i,
   .cal-legend i {
     display: block;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 15px;
+    height: var(--ui-space-15, 15px);
     border-radius: 2px;
   }
   .cal-legend i {
     display: inline-block;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    width: 9px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 9px;
+    width: var(--ui-space-9, 9px);
+    height: var(--ui-space-9, 9px);
   }
   .cal .none {
     background: transparent;
@@ -1048,70 +1050,53 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 11px;
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-11, 11px);
     color: rgba(255, 255, 255, 0.55);
   }
   .tiles {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 8px;
+    gap: var(--ui-space-8, 8px);
   }
   .tile {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 10px 10px 12px;
+    padding: var(--ui-space-10, 10px) var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.06);
   }
   .tile b {
     display: block;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 22px;
+    font-size: var(--ui-font-22, 22px);
     font-variant-numeric: tabular-nums;
   }
   .tile > span {
     display: block;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 2px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
+    margin-top: var(--ui-space-2, 2px);
+    font-size: var(--ui-font-12, 12px);
     line-height: 1.4;
     color: rgba(255, 255, 255, 0.66);
   }
   .tiles.two {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
+    gap: var(--ui-space-10, 10px);
   }
   .tiles.two .tile {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 14px;
+    padding: var(--ui-space-14, 14px);
     color: var(--a1);
   }
   .tiles.two .tile b {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 8px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 28px;
+    margin-top: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-28, 28px);
     color: #fff;
   }
 
   .months {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
     grid-template-columns: repeat(12, minmax(0, 1fr));
     align-items: end;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 72px;
+    gap: var(--ui-space-6, 6px);
+    height: var(--ui-space-72, 72px);
   }
   .months i {
     display: block;
@@ -1124,43 +1109,32 @@
   }
   .months-label {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 4px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 11px;
+    gap: var(--ui-space-6, 6px);
+    margin-top: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-11, 11px);
     text-align: center;
     color: rgba(255, 255, 255, 0.55);
   }
 
   .domains {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 16px;
+    gap: var(--ui-space-16, 16px);
   }
   .domain {
     display: grid;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    grid-template-columns: 26px minmax(0, 1fr) 40px;
+    grid-template-columns: var(--ui-space-26, 26px) minmax(0, 1fr) var(--ui-space-40, 40px);
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 14px;
+    gap: var(--ui-space-10, 10px);
+    font-size: var(--ui-font-14, 14px);
   }
   .favicon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    width: 26px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 26px;
+    width: var(--ui-space-26, 26px);
+    height: var(--ui-space-26, 26px);
     border-radius: 7px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
     font-weight: 700;
     background: rgba(255, 255, 255, 0.1);
   }
@@ -1175,10 +1149,8 @@
     text-overflow: ellipsis;
   }
   .domain-track {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 5px;
+    height: var(--ui-space-6, 6px);
+    margin-top: var(--ui-space-5, 5px);
     border-radius: 3px;
     background: rgba(255, 255, 255, 0.08);
   }
@@ -1189,16 +1161,13 @@
   .kw-main {
     display: inline-flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
+    gap: var(--ui-space-10, 10px);
     max-width: 100%;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 12px 20px;
+    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px);
     border: 2px solid #ff8ec3;
     border-radius: 999px;
     background: rgba(236, 72, 153, 0.18);
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 34px;
+    font-size: var(--ui-font-34, 34px);
     font-weight: 800;
   }
   .kw-main-name {
@@ -1208,35 +1177,29 @@
   }
   .kw-main small {
     flex: 0 0 auto;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 15px;
+    font-size: var(--ui-font-15, 15px);
     font-weight: 650;
     color: #ffc4de;
   }
   .kw-list {
     display: flex;
     flex-wrap: wrap;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 10px;
+    gap: var(--ui-space-10, 10px);
   }
   .kw {
     display: inline-flex;
     align-items: center;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    padding: 7px 14px;
+    gap: var(--ui-space-6, 6px);
+    padding: var(--ui-space-7, 7px) var(--ui-space-14, 14px);
     border: 1px solid rgba(255, 142, 195, 0.55);
     border-radius: 999px;
     background: rgba(236, 72, 153, 0.08);
     color: #ffd6ea;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 15px;
+    font-size: var(--ui-font-15, 15px);
     font-weight: 600;
   }
   .kw small {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
     font-weight: 500;
     color: rgba(255, 255, 255, 0.62);
   }
@@ -1244,10 +1207,8 @@
   .hours {
     display: flex;
     align-items: flex-end;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 3px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 150px;
+    gap: var(--ui-space-3, 3px);
+    height: var(--ui-layout-150, 150px);
   }
   .hours i {
     flex: 1;
@@ -1262,23 +1223,18 @@
   .split-label {
     display: flex;
     justify-content: space-between;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    margin-top: 6px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 11px;
+    margin-top: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-11, 11px);
     color: rgba(255, 255, 255, 0.55);
   }
   .split-label {
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    font-size: 13px;
+    font-size: var(--ui-font-13, 13px);
     color: rgba(255, 255, 255, 0.75);
   }
   .split {
     display: flex;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    gap: 2px;
-    /* ui-density-fixed: 年度报告故事卡为固定画布 */
-    height: 12px;
+    gap: var(--ui-space-2, 2px);
+    height: var(--ui-space-12, 12px);
     overflow: hidden;
     border-radius: 6px;
   }

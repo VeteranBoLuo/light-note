@@ -20,6 +20,7 @@
     <section class="ac-panel ac-wall">
       <AchievementWall
         ref="wall"
+        v-model:result="result"
         :achievements="achievements"
         :unlocked-count="unlockedCount"
         :total-achievements="totalAchievements"
@@ -34,6 +35,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { Achievement, StreakMilestone } from '@/composables/useGrowth';
@@ -55,6 +57,7 @@
     }>(),
     { readOnly: false, animated: true, showHighlights: true },
   );
+  const result = defineModel<(Receipt & { key: string }) | null>('result', { default: null });
   const emit = defineEmits<{ claim: [key: string] }>();
   const { t } = useI18n();
   const wall = ref<InstanceType<typeof AchievementWall> | null>(null);

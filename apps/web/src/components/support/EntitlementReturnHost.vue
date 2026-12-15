@@ -7,7 +7,7 @@
     fullscreen-mobile
     width="min(var(--ui-layout-720, 720px), 94vw)"
   >
-    <p>{{ t('entitlementJourney.returnHint') }}</p>
+    <p v-if="!checking && !invalid">{{ t('entitlementJourney.resumeHint') }}</p>
     <BLoading v-if="checking" inline loading />
     <template v-else-if="invalid">
       <p role="alert">{{ t('entitlementJourney.invalid') }}</p>

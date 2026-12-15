@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import '@/assets/css/index.less';
+import { ANNUAL_REPORTS } from '@lightnote/shared/annual-report';
 import { RoleEnum } from '@/config/bookmarkCfg';
 import globalDirect from '@/config/globalDirect';
 import request from '@/http/request';
@@ -19,7 +20,7 @@ import AnnualReportEntry from '@/components/growth/annualReport/AnnualReportEntr
  * 年度报告视觉验收：
  * ?state=full|light|empty|upcoming|guest|loading|error&ch=0..8&theme=night&locale=en-US&density=small|large
  * ?view=entry 只看入口行（「今日」可关闭 + 成长中心常驻）。
- * 数字为示例，口径与服务端返回结构一致；入口红点按 2026-12-16 计算。
+ * 数字为示例，口径与服务端返回结构一致；默认按正式开放日展示入口，?early=1 可结合 role=root|test|user 验收提前预览。
  */
 const params = new URLSearchParams(window.location.search);
 const initialHistoryState = { ...window.history.state };
@@ -33,7 +34,10 @@ if (params.get('reduce') === '1') {
       ? ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
       : original(query);
 }
-const fakeNow = Date.parse('2026-12-16T10:00:00+08:00');
+const role =
+  params.get('role') === 'root' ? RoleEnum.Root : params.get('role') === 'test' ? RoleEnum.TEST : RoleEnum.USER;
+const early = params.get('early') === '1';
+const fakeNow = Date.parse(early ? '2026-12-16T10:00:00+08:00' : ANNUAL_REPORTS[2026].openFrom);
 Date.now = () => fakeNow;
 
 const state = params.get('state') || 'full';
@@ -176,8 +180,8 @@ const LIGHT: AnnualReport = {
 function reportFor(): AnnualReport {
   if (state === 'light') return LIGHT;
   if (state === 'empty') return { year: 2026, available: true, tier: 'empty', chapters: [], phase: 'preview' };
-  if (state === 'upcoming') {
-    return { year: 2026, available: false, reason: 'upcoming', openFrom: '2026-12-15T00:00:00.000+08:00' };
+  if (state === 'upcoming' || (early && role === RoleEnum.USER)) {
+    return { year: 2026, available: false, reason: 'upcoming', openFrom: ANNUAL_REPORTS[2026].openFrom };
   }
   if (state === 'guest') return { year: 2026, available: false, reason: 'login' };
   return FULL;
@@ -245,7 +249,7 @@ app.use(createI18n({ legacy: false, locale, fallbackLocale: 'zh-CN', messages: {
 const user = useUserStore(pinia);
 user.setUserInfo({
   id: 'visual-annual-report-user',
-  role: RoleEnum.USER,
+  role,
   userName: '小满',
   alias: '小满',
   preferences: { theme, lang: locale } as any,

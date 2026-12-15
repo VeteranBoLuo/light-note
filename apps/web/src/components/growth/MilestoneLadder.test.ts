@@ -60,8 +60,8 @@ describe('current streak milestones', () => {
   it('shows the next threshold and keeps reached distinct from paid rewards', () => {
     const host = mount(83);
     expect(host.textContent).toContain('距 100 天还差 17 天');
-    expect(host.textContent).toContain('补签不发里程碑奖励');
-    expect(host.textContent).toContain('达成状态仅表示当前连签天数');
+    expect(host.textContent).toContain(zh.growth.milestoneRuleShort);
+    expect(host.textContent).toContain(zh.growth.milestoneRuleState);
     expect(host.textContent).not.toContain('已领取');
   });
   it.each([

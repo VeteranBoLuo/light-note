@@ -1,4 +1,7 @@
 import express from 'express';
+import multer from 'multer';
+import { ensureUserOrAdminPolicy } from '../util/auth.js';
+import { resultData } from '../util/common.js';
 import * as growthHandle from '../router_handle/growthHandle.js';
 import * as annualReportHandle from '../router_handle/annualReportHandle.js';
 import { getLeaderboard, getLeaderboardAvatar, getWeeklyLeaderboardRank } from '../router_handle/leaderboardHandle.js';
@@ -31,9 +34,23 @@ router.get('/ranks', growthHandle.getRanks);
 router.post('/checkin', growthHandle.doCheckin);
 router.post('/useProtectCard', growthHandle.doUseProtectCard);
 router.get('/weeklyReport', growthHandle.getWeeklyReport);
+const weeklyCardUpload = multer({ limits: { files: 1, fields: 5, parts: 7, fieldSize: 48_000, fileSize: 2 * 1024 * 1024 } }).single('card');
+router.post('/weeklyReport/archive', (req, res, next) => {
+  if (!ensureUserOrAdminPolicy(req, res)) return;
+  weeklyCardUpload(req, res, (error) => error
+    ? res.send(resultData(null, 400, '周报卡或草稿过大，请缩短后重试'))
+    : next());
+}, growthHandle.saveWeeklyReport);
 router.get('/annual-report/status', annualReportHandle.getAnnualReportStatus);
 router.get('/annual-report', annualReportHandle.getAnnualReport);
 router.post('/annual-report/complete', annualReportHandle.completeAnnualReport);
+const annualCardUpload = multer({ limits: { files: 1, fields: 2, parts: 4, fieldSize: 32, fileSize: 6 * 1024 * 1024 } }).single('card');
+router.post('/annual-report/archive', (req, res, next) => {
+  if (!ensureUserOrAdminPolicy(req, res)) return;
+  annualCardUpload(req, res, (error) => error
+    ? res.send(resultData({ code: 'ANNUAL_INVALID' }, 400, '请检查年度海报和统计日期后重试'))
+    : next());
+}, annualReportHandle.archiveAnnualReport);
 router.post('/admin/userGrowth', growthHandle.getUserGrowthForAdmin);
 router.post('/admin/adjust', growthHandle.doAdminAdjustGrowth);
 router.post('/claimDailyBonus', growthHandle.claimDailyBonus);
@@ -45,6 +62,7 @@ router.post('/item/use', growthHandle.useItemHandle);
 router.post('/equipTitle', growthHandle.equipTitleHandle);
 router.post('/equipFrame', growthHandle.equipFrameHandle);
 router.post('/equipBackground', growthHandle.equipBackgroundHandle);
+router.post('/equipChatBubble', growthHandle.equipChatBubbleHandle);
 router.get('/lottery', growthHandle.getLottery);
 router.get('/lottery/history', growthHandle.getLotteryHistoryHandle);
 router.post('/lottery/draw', growthHandle.doDrawLottery);

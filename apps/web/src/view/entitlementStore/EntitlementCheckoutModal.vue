@@ -71,7 +71,7 @@
   } from '@/api/supportApi';
   import { formatStorePackageBenefit } from '@/utils/storePackagePresentation';
 
-  type StoreItem = SupportPackage | SupportCampaignPackage;
+  type StoreItem = SupportPackage | SupportCampaignPackage | { skuId: 'lifetime-member'; amount: number; firstPurchaseScope: 'none' };
 
   const props = defineProps<{
     item: StoreItem | null;

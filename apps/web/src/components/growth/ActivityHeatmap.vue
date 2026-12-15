@@ -6,6 +6,9 @@
         <p class="activity-heatmap__caption">{{ t('growth.heatmapCaption') }}</p>
       </div>
       <BSelect
+        variant="compact"
+        :leading-icon="icon.todoWorkspace.calendar"
+        :highlighted="selectedYear !== currentYear"
         v-if="yearOptions.length > 1"
         v-model:value="selectedYear"
         v-click-log="{ module: '成长', operation: '筛选成长热力图年份' }"
@@ -15,6 +18,9 @@
         @change="handleYearChange"
       />
       <BSelect
+        variant="compact"
+        :leading-icon="icon.cloudSpace.filter"
+        :highlighted="selectedType !== 'all'"
         v-model:value="selectedType"
         v-click-log="{ module: '成长', operation: '筛选成长热力图活动类型' }"
         class="activity-heatmap__type"
@@ -107,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { computed, nextTick, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -407,7 +414,7 @@
     color: var(--desc-color);
   }
   .activity-heatmap__year {
-    width: var(--ui-layout-100, 100px);
+    min-width: var(--ui-layout-120, 120px);
     flex: 0 0 auto;
   }
   .activity-heatmap__type { width: var(--ui-layout-128, 128px); flex: 0 0 auto; }

@@ -9,6 +9,7 @@
         {{ t('profileBackgrounds.restore') }}
       </BButton>
     </div>
+    <InlineReceipt v-if="!visible" v-model="notice" />
     <div class="background-shop__grid">
       <article
         v-for="item in backgrounds"
@@ -77,7 +78,7 @@
             >
           </ChatUserProfileContent>
         </div>
-        <p v-if="notice" role="status">{{ notice }}</p>
+        <InlineReceipt v-if="visible" v-model="notice" />
         <div class="background-preview__footer">
           <span>{{ t('profileBackgrounds.subtitle') }}</span>
           <BButton
@@ -100,6 +101,7 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { findVerticalScrollContainer, scrollIntoContainer } from '@/utils/scrolling';
@@ -128,7 +130,7 @@
   const selected = ref<ShopItem | null>(null);
   const quoteVersion = ref('');
   const busy = ref(false);
-  const notice = ref('');
+  const notice = ref<Receipt | null>(null);
   let disposed = false;
   let generation = 0;
   onBeforeUnmount(() => {
@@ -139,6 +141,7 @@
     () => user.id,
     () => {
       generation++;
+      notice.value = null;
       visible.value = false;
       selected.value = null;
       busy.value = false;
@@ -187,7 +190,7 @@
     if (busy.value) return;
     selected.value = { ...item };
     quoteVersion.value = shop.value?.economyVersion || '';
-    notice.value = '';
+    notice.value = null;
     visible.value = true;
   }
   function redeem() {
@@ -209,8 +212,7 @@
           if (disposed || requestGeneration !== generation || ownerId !== user.id) return;
           if (res?.status === 200 && res.data?.ok) {
             emit('purchased');
-            notice.value = t('profileBackgrounds.purchased');
-            message.success(notice.value);
+            notice.value = { text: t('profileBackgrounds.purchased') };
           } else if (res?.status === 200 && res.data?.reason === 'owned') {
             message.warning(t('profileBackgrounds.owned'));
           } else if (res?.status === 409 && res.data?.refresh) {
@@ -233,8 +235,7 @@
       const res = await equipBackground(id);
       if (disposed || requestGeneration !== generation) return;
       if (res?.status === 200 && res.data?.ok) {
-        notice.value = t(id ? 'profileBackgrounds.used' : 'profileBackgrounds.restored');
-        message.success(notice.value);
+        notice.value = { text: t(id ? 'profileBackgrounds.used' : 'profileBackgrounds.restored') };
       } else message.error(res?.data?.msg || t('growth.operationFailed'));
     } catch {
       if (requestGeneration === generation) message.error(t('growth.operationFailed'));

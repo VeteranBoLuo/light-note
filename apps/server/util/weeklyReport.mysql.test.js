@@ -66,12 +66,14 @@ vi.mock('./obsClient.js', async (importOriginal) => {
       state.objects.set(targetKey, Buffer.from(object));
     }),
     putObjectToObs: vi.fn(),
+    putObjectBodyToObs: async (key, bytes) => state.objects.set(key, Buffer.from(bytes)),
   };
 });
 vi.mock('./imagePreview/references.js', () => ({
   registerCloudImage: vi.fn(),
   removeImageReferences: vi.fn(),
   syncCloudImageById: vi.fn(),
+  syncNoteImageReferences: vi.fn(),
 }));
 vi.mock('./aiDocument/service.js', () => ({ purgeDocumentSourcesForCloudFiles: vi.fn() }));
 
@@ -102,6 +104,9 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     // DDL only: never import application data, credentials or a production snapshot.
     for (const path of [
       '../tag_db.sql',
+      '../migrations/20261211_weekly_report_archives.sql',
+      '../migrations/20261215_annual_report_archives.sql',
+      '../migrations/20260722_note_resource_refs.sql',
       '../migrations/20260708_growth.sql',
       '../migrations/20260715_todo_action_center.sql',
       '../migrations/20260715_resource_inbox.sql',
@@ -112,12 +117,16 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
       const sql = await readFile(new URL(path, import.meta.url), 'utf8');
       for (const ddl of sql.match(/^CREATE TABLE[\s\S]*?;(?=\s*(?:\n|$))/gm) || []) await state.db.query(ddl);
     }
+    for (const table of ['note', 'files']) {
+      await state.db.query(`ALTER TABLE ${table} ADD search_pinyin VARCHAR(200), ADD search_initials VARCHAR(200)`);
+    }
     await state.db.query('ALTER TABLE user_growth ADD last_notified_level INT NOT NULL DEFAULT 1');
     const { ensurePointsSchema } = await import('./points.js');
     const { ensureGrowthCenterSchema } = await import('./growthCenterSchema.js');
     const { ensureGrowthTaskSchema } = await import('./growthTaskSchema.js');
     await ensurePointsSchema();
     await ensureGrowthCenterSchema();
+    await (await import('./lifetimeMembership.js')).ensureMembershipSchema();
     await ensureGrowthTaskSchema();
     await (await import('./notification.js')).ensureNotificationTable();
     await state.db.query(
@@ -190,7 +199,7 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
       if (req.method === 'OPTIONS') return res.sendStatus(204);
       req.user = {
         id: req.headers['x-fixture-actor'] || actor,
-        role: req.headers['x-fixture-actor'] === 'visitor' ? 'visitor' : 'user',
+        role: req.headers['x-fixture-actor'] === 'visitor' ? 'visitor' : req.headers['x-fixture-role'] || 'user',
       };
       req.suppressUserRewards = true;
       if (req.headers['x-fixture-admin']) {
@@ -265,6 +274,21 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
       elapsedDays: 7,
     });
     expect((await request('/api/growth/weeklyReport?period=invalid')).status).toBe(400);
+  });
+  it('AI 按账号和自然周取材，仅使用当周本人笔记的标题和有限摘录', async () => {
+    const { resolveAiSkill } = await import('./aiSkill/registry.js');
+    const { period } = (await request('/api/growth/weeklyReport')).data;
+    await state.db.query("UPDATE note SET content='<p>本周完成了排版验证</p>' WHERE id='weekly-note-0'");
+    const { messages } = await resolveAiSkill('routine.weekly_report', 1).prepare({
+      input: { period: 'current', start: period.start, dataEnd: period.dataEnd },
+      context: { identity: { actorUserId: actor, subjectUserId: actor, subjectRole: 'user', adminContextMode: 'normal' } },
+      request: { client: { locale: 'zh-CN' } },
+    });
+    const facts = JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n') + 1));
+    expect(facts.totals.notes).toBe(3);
+    expect(facts.noteExcerpts).toHaveLength(3);
+    expect(facts.noteExcerpts).toContainEqual({ title: '周报联调笔记 1', text: '本周完成了排版验证' });
+    expect(messages[1].content).not.toMatch(/其他账号私密内容|上周联调笔记|教学示例/);
   });
   it('通知快照不含私密条目，管理员上下文实时接口也不返回标题', async () => {
     const adminReport = await request('/api/growth/weeklyReport', null, { 'x-fixture-admin': '1' });
@@ -348,6 +372,104 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     const [[after]] = await state.db.query('SELECT points FROM user_growth WHERE user_id=?', [actor]);
     expect(after.points).toBe(before.points);
   });
+  it.skipIf(realObs)('并发归档只有一份文件与笔记，之后重试保留编辑且统计不包含生成物', async () => {
+    const report = async () => (await fetch(origin + '/api/growth/weeklyReport').then((res) => res.json())).data;
+    const before = await report();
+    // A solid 1-bit PNG at the poster export dimensions.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAABLAAAAeAAQAAAAD2yJNSAAABMElEQVR42u3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAVwNsvAABmT71FQAAAABJRU5ErkJggg==', 'base64');
+    const save = async (draft, headers = {}) => {
+      const form = new FormData();
+      for (const [key, value] of Object.entries({ period: 'current', start: before.period.start, dataEnd: before.period.dataEnd, draft })) {
+        form.append(key, value);
+      }
+      form.append('card', new Blob([png], { type: 'image/png' }), 'report.png');
+      return fetch(origin + '/api/growth/weeklyReport/archive', { method: 'POST', headers, body: form }).then((res) => res.json());
+    };
+    expect((await save('管理员草稿', { 'x-fixture-admin': '1' })).status).toBe(403);
+    const { syncNoteImageReferences } = await import('./imagePreview/references.js');
+    vi.mocked(syncNoteImageReferences).mockRejectedValueOnce(new Error('synthetic archive rollback'));
+    expect((await save('本周小结')).status).toBe(500);
+    const [[rolledBack]] = await state.db.query(
+      `SELECT (SELECT COUNT(*) FROM weekly_report_archives WHERE user_id = ?) AS receipts,
+              (SELECT COUNT(*) FROM files WHERE create_by = ? AND file_name = ?) AS cards,
+              (SELECT COUNT(*) FROM note WHERE create_by = ? AND title = '周报') AS directories`,
+      [actor, actor, '成长周报-' + before.period.start + '.png', actor],
+    );
+    expect(rolledBack).toMatchObject({ receipts: 0, cards: 0, directories: 0 });
+    const [a,b] = await Promise.all([save('本周小结'), save('本周小结')]);
+    expect([a.status,b.status]).toEqual([200,200]);
+    expect(a.data.noteId).toBe(b.data.noteId);
+    const [[record]] = await state.db.query(`SELECT n.content, p.title parentTitle, f.file_name fileName,
+      folders.name folderName, refs.target_id targetId, w.file_id fileId FROM weekly_report_archives w
+      JOIN note n ON n.id = w.note_id JOIN note p ON p.id = n.parent_id JOIN files f ON f.id = w.file_id
+      JOIN folders ON folders.id = f.folder_id JOIN note_resource_refs refs ON refs.source_note_id = n.id
+      WHERE w.user_id = ? AND refs.target_type='file'`, [actor]);
+    expect(record).toMatchObject({ parentTitle: '周报', folderName: '周报', targetId: String(record.fileId) });
+    expect(record.content).toContain('/cloudSpace?fileId=' + record.fileId);
+    expect(record.fileName).toContain(before.period.start);
+    expect(await report()).toMatchObject({ notes: before.notes, files: before.files, items: before.items, archive: { noteId: a.data.noteId } });
+    await state.db.query("UPDATE note SET content='手动编辑' WHERE id=?", [a.data.noteId]);
+    expect((await save('新草稿')).data.replayed).toBe(true);
+    const [[after]] = await state.db.query('SELECT content FROM note WHERE id=?', [a.data.noteId]);
+    expect(after.content).toBe('手动编辑');
+  });
+
+  it.skipIf(realObs)('年度海报并发去重，拒绝笔记草稿，定稿后独立保存', async () => {
+    const { buildAnnualReport } = await import('./annualReport/build.js');
+    const year = 2026;
+    const user = 'annual-archive-fixture';
+    await state.db.query("INSERT INTO user (id, alias, role, create_time) VALUES (?, '归档', 'test', '2025-01-01')", [user]);
+    await state.db.query("INSERT INTO user_growth (user_id, exp, points) VALUES (?,0,0)", [user]);
+    await state.db.query("INSERT INTO note (id,title,type,create_by,create_time,update_time,del_flag) VALUES ('annual-copy','原文','markdown',?,'2026-01-01','2026-01-01',0)", [user]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-16T10:00:00+08:00'));
+      const report = await buildAnnualReport(user, { year, tierOnly: true });
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAABLAAAAeAAQAAAAD2yJNSAAABMElEQVR42u3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAVwNsvAABmT71FQAAAABJRU5ErkJggg==', 'base64');
+      const save = async (dataEnd = report.dataEnd, extraHeaders = {}, legacyNote = false) => {
+        const form = new FormData();
+        form.append('year', String(year));
+        form.append('dataEnd', dataEnd);
+        if (legacyNote) {
+          form.append('mode', 'note');
+          form.append('draft', '年度回顾');
+        }
+        form.append('card', new Blob([png], { type: 'image/png' }), 'annual.png');
+        const result = await fetch(origin + '/api/growth/annual-report/archive', {
+          method: 'POST', headers: { 'x-fixture-actor': user, 'x-fixture-role': 'test', ...extraHeaders }, body: form,
+        }).then((res) => res.json());
+        if (result.status !== 200) throw Object.assign(new Error('archive failed'), { status: result.status, ...result.data });
+        return result.data;
+      };
+      await expect(save(report.dataEnd, { 'x-fixture-admin': '1' })).rejects.toMatchObject({ status: 403 });
+      await expect(save('2026-01-01')).rejects.toMatchObject({ code: 'ANNUAL_CHANGED' });
+      await expect(save(report.dataEnd, {}, true)).rejects.toMatchObject({ status: 400, code: 'ANNUAL_INVALID' });
+      const [first, second] = await Promise.all([save(), save()]);
+      expect(first.fileId).toBeTruthy();
+      expect(first).not.toHaveProperty('noteId');
+      expect(second.fileId).toBe(first.fileId);
+      expect([first.replayed, second.replayed].sort()).toEqual([false, true]);
+      await expect(save()).resolves.toEqual({ fileId: first.fileId, replayed: true });
+      const refreshed = await fetch(origin + '/api/growth/annual-report?year=2026', {
+        headers: { 'x-fixture-actor': user, 'x-fixture-role': 'test' },
+      }).then((res) => res.json());
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.data).not.toHaveProperty('archive');
+      vi.setSystemTime(new Date('2027-01-02T10:00:00+08:00'));
+      const final = await save('2026-12-31', { 'x-fixture-role': 'user' });
+      expect(final.fileId).not.toBe(first.fileId);
+      const [[counts]] = await state.db.query(
+        `SELECT (SELECT COUNT(*) FROM note WHERE create_by=?) AS notes,
+                (SELECT COUNT(*) FROM annual_report_archives WHERE user_id=?) AS posters`,
+        [user, user],
+      );
+      expect(counts).toEqual({ notes: 1, posters: 2 });
+      expect((await buildAnnualReport(user, { year })).overview.total).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('文件夹、PUT 文件和确认上传形成真实持久化闭环', async () => {
     const folder = await request('/api/file/ensureFolder', { name: '周报' });
     expect(folder.status).toBe(200);
@@ -444,12 +566,16 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     );
     await state.db.query(migration);
     await state.db.query(migration);
+    const archiveHelp = await readFile(new URL('../migrations/20261211_weekly_report_archive_help.sql', import.meta.url), 'utf8');
+    await state.db.query(archiveHelp);
+    await state.db.query(archiveHelp);
     const [rows] = await state.db.query(
       "SELECT content,help_section FROM knowledge_base WHERE title='成长周报：查看、分享与统计口径'",
     );
     expect(rows).toHaveLength(1);
     expect(rows[0].help_section).toBe('账号与设置');
     expect(rows[0].content).toContain('最近 20 项');
+    expect(rows[0].content).toContain('保存为笔记');
     const [[other]] = await state.db.query("SELECT content FROM knowledge_base WHERE id='unrelated-guide'");
     expect(other.content).toBe('保留原文');
   });

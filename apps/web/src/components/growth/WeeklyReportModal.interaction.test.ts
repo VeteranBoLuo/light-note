@@ -6,17 +6,30 @@ const mocks = vi.hoisted(() => ({
   user: null as any,
   report: vi.fn(),
   render: vi.fn(),
-  folder: vi.fn(),
-  upload: vi.fn(),
+  archive: vi.fn(),
   record: vi.fn(),
 }));
 vi.mock('@/store', () => ({ useUserStore: () => mocks.user }));
-vi.mock('@/api/growthApi', () => ({ getWeeklyReport: mocks.report }));
-vi.mock('@/api/cloudFileUploadApi', () => ({ ensureCloudFolder: mocks.folder, uploadCloudFile: mocks.upload }));
+vi.mock('@/api/growthApi', () => ({ getWeeklyReport: mocks.report, archiveWeeklyReport: mocks.archive }));
+vi.mock('@/composables/useAiSkillAvailability', async () => ({
+  useAiSkillAvailability: () => ({ available: true }),
+}));
+vi.mock('@/components/aiSkills/AiSkillPanel.vue', () => ({
+  default: defineComponent({
+    emits: ['result'],
+    mounted() {
+      this.$emit('result', { result: { kind: 'grounded_markdown', content: '本周整理了笔记' } });
+    },
+    render: () => h('section'),
+  }),
+}));
 vi.mock('@/api/commonApi', () => ({ recordOperation: mocks.record }));
 vi.mock('@/utils/canvasExport', () => ({ prepareMaskedIconsForCanvas: vi.fn() }));
 vi.mock('html2canvas', () => ({ default: mocks.render }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock('@/composables/useMobileLayout', async () => {
   const { ref } = await import('vue');
   return { useMobileLayout: () => ref(false) };
@@ -116,8 +129,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.user = reactive({ id: 'a', adminContext: null, alias: 'A' });
   mocks.report.mockResolvedValue(reply('2026-10-19', 'private-a'));
-  mocks.folder.mockResolvedValue({ id: 'folder-1' });
-  mocks.upload.mockResolvedValue({ fileId: 'file-1' });
+  mocks.archive.mockResolvedValue({ status: 200, data: { noteId: 'weekly-note' } });
   mocks.render.mockResolvedValue({ toBlob: (done: (blob: Blob) => void) => done(new Blob(['png'])) });
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:local'), revokeObjectURL: vi.fn() });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -214,37 +226,50 @@ describe('WeeklyReportModal 数据归属与异步操作', () => {
     const file = vi.mocked(URL.createObjectURL).mock.calls[0][0] as File;
     expect(file.name).toContain('2026-10-19');
   });
-  it('等待文件夹时切换账号，不把旧账号海报上传到新账号', async () => {
-    const folder = deferred<any>();
-    mocks.folder.mockReturnValueOnce(folder.promise);
+  it('绘制卡片期间切换账号，不会将草稿或卡片保存到新账号', async () => {
+    const render = deferred<any>();
+    mocks.render.mockReturnValueOnce(render.promise);
     await mount();
     await settled();
-    button('growth.wrSaveToCloud').click();
-    await vi.waitFor(() => expect(mocks.folder).toHaveBeenCalledOnce());
+    button('growth.wrAnalyze').click();
+    await vi.waitFor(() => expect(host.querySelector('textarea')).not.toBeNull());
+    button('growth.wrArchiveNote').click();
+    await vi.waitFor(() => expect(mocks.render).toHaveBeenCalledOnce());
     mocks.report.mockResolvedValueOnce(reply('2026-10-19', 'private-b'));
     mocks.user.id = 'b';
-    await nextTick();
     await vi.waitFor(() => expect(host.textContent).toContain('private-b'));
-    expect(host.textContent).not.toContain('private-a');
-    folder.resolve({ id: 'old-folder' });
+    render.resolve({ toBlob: (done: any) => done(new Blob(['png'])) });
     await nextTick();
-    await nextTick();
-    expect(mocks.upload).not.toHaveBeenCalled();
-    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.archive).not.toHaveBeenCalled();
   });
-  it('匹配上周的通知以实时数据替换，并可以保存 PNG 到云空间', async () => {
+  it('上周通知的实时草稿可编辑，保存失败后重试使用同一草稿，成功后显示笔记入口', async () => {
     const live = reply('2026-10-12', 'live-last');
     live.data.period.kind = 'last';
     mocks.report.mockResolvedValue(live);
-    await mount(reply('2026-10-12', 'snapshot-last').data);
+    await mount(live.data);
     await settled();
-    await vi.waitFor(() => expect(host.textContent).toContain('live-last'));
-    expect(host.querySelector('article')?.dataset.period).toBe('last');
-    button('growth.wrSaveToCloud').click();
-    await vi.waitFor(() => expect(mocks.upload).toHaveBeenCalledOnce());
-    const [file, folderId] = mocks.upload.mock.calls[0];
-    expect(file).toMatchObject({ name: 'growth.wrFileName-2026-10-12.png', type: 'image/png' });
-    expect(folderId).toBe('folder-1');
+    await vi.waitFor(() => expect(host.querySelector('article')?.dataset.period).toBe('last'));
+    button('growth.wrAnalyze').click();
+    const edit = await vi.waitFor(() => {
+      const textarea = host.querySelector('textarea');
+      expect(textarea).not.toBeNull();
+      return textarea!;
+    });
+    expect(mocks.render).not.toHaveBeenCalled();
+    expect(mocks.archive).not.toHaveBeenCalled();
+    edit.value = '修改后的上周小结';
+    edit.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    mocks.archive.mockResolvedValueOnce({ status: 413, msg: '空间不足' });
+    button('growth.wrArchiveNote').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('空间不足'));
+    expect(edit.value).toBe('修改后的上周小结');
+    button('growth.wrArchiveNote').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('growth.wrViewNote'));
+    expect(mocks.archive).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'growth.wrFileName-2026-10-12.png', type: 'image/png' }),
+      expect.objectContaining({ period: 'last', start: '2026-10-12', draft: '修改后的上周小结' }),
+    );
   });
   it.each(['unsupported', 'NotAllowedError', 'NotSupportedError'])(
     '文件分享不可用时下载同一张 PNG：%s',

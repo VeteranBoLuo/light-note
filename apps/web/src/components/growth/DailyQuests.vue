@@ -149,6 +149,7 @@
       <span class="dq-bonus-text">{{ t('growth.questAvailableReward') }}</span>
       <BButton
         class="dq-claim"
+        type="primary"
         :disabled="readOnly || claiming"
         :title="readOnly ? t('growth.adminContextActionUnavailable') : ''"
         @click="$emit('claim')"
@@ -564,10 +565,6 @@
   }
   .dq-claim:hover:not(:disabled) {
     transform: translateY(-1px);
-  }
-  .dq-claim:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
   .dq--compact {
     gap: var(--ui-space-7, 7px);

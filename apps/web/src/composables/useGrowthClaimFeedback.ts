@@ -3,6 +3,8 @@ import { useI18n } from 'vue-i18n';
 import type { GrowthClaimable } from '@/composables/useGrowth';
 import {
   growthClaimBreakdownEntries,
+  growthRewardItems,
+  type GrowthRewardItem,
   growthClaimBreakdownTotal,
   resolveClaimableBreakdown,
   resolveClaimedBreakdown,
@@ -10,19 +12,20 @@ import {
 } from '@/utils/growthClaimFeedback';
 
 export interface GrowthClaimReceipt {
+  pendingWater?: number;
   /** 只有一个来源的一项奖励。 */
   single: boolean;
   summary: string;
   /** 完整来源说明，例如「成长任务 ×1、成就 ×1」。 */
   sources: string;
-  rewards: Array<{ kind: 'exp' | 'points' | 'frames' | 'water'; value: number; label: string }>;
+  rewards: GrowthRewardItem[];
 }
 
 export type ClaimReceiptState = GrowthClaimReceipt & { id: number };
 
 /**
  * 领取回执的展示状态：在触发领取的卡片里原位展示，一段时间后自动收起，也可手动关闭。
- * 成长页「今天」卡片与工作台成长卡共用。
+ * 成长概览、任务页与工作台成长卡共用。
  */
 export function useTransientClaimReceipt(durationMs = 12000) {
   const receipt = ref<ClaimReceiptState | null>(null);
@@ -70,25 +73,20 @@ export function useGrowthClaimFeedback(claimable: Readonly<Ref<GrowthClaimable |
   /** 一键领取的结构化回执：来源统计以服务端回执为准，奖励只列实际入账的维度。 */
   function claimReceipt(result: ClaimAllResult, fallback: GrowthClaimBreakdown): GrowthClaimReceipt {
     const receiptBreakdown = resolveClaimedBreakdown(result.receipts);
+    const waterReceipt = Array.isArray(result.receipts)
+      ? result.receipts.find((item) => item?.type === 'manor' && item.key === 'dailyWater')
+      : undefined;
+    const pendingWater = Number(waterReceipt?.pending);
     const claimedBreakdown = growthClaimBreakdownTotal(receiptBreakdown) > 0 ? receiptBreakdown : fallback;
     const entries = growthClaimBreakdownEntries(claimedBreakdown);
     const total = growthClaimBreakdownTotal(claimedBreakdown) || Number(result.claimed || 0);
     const single = entries.length === 1 && entries[0].count === 1;
-    const rewards = (
-      [
-        ['exp', Number(result.exp || 0)],
-        ['points', Number(result.points || 0)],
-        ['water', Number(result.water || 0)],
-        ['frames', Array.isArray(result.frames) ? result.frames.length : 0],
-      ] as const
-    )
-      .filter(([, value]) => Number.isFinite(value) && value > 0)
-      .map(([kind, value]) => ({ kind, value, label: t(`growth.claimRewards.${kind}`, { n: value }) }));
     return {
+      ...(Number.isSafeInteger(pendingWater) && pendingWater > 0 ? { pendingWater } : {}),
       single,
       summary: single ? t(`growth.claimSingleSources.${entries[0].source}`) : t('growth.claimAllSuccess', { n: total }),
       sources: formatSources(claimedBreakdown),
-      rewards,
+      rewards: growthRewardItems(t, result),
     };
   }
 

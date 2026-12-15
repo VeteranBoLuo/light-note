@@ -197,10 +197,6 @@
     color: var(--primary-color);
     border-color: color-mix(in srgb, var(--primary-color) 45%, transparent);
   }
-  .cal-arrow.disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
   .cal-month {
     font-size: var(--ui-font-13, 13px);
     font-weight: 600;

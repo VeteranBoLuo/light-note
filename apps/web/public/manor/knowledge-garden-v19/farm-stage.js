@@ -224,7 +224,7 @@ const FarmStage = (() => {
     // full plate again even when the responsive <img> selected a smaller one.
     if(d.area)st.setProperty("--farm-fill", `url("${new URL(assetUrl(`knowledge-garden-v19/${d.asset}`), document.baseURI).href}")`);
     else st.removeProperty("--farm-fill");
-    // 水仓：玻璃与水面合起来的外框；只有玻璃里能点、能看到鱼
+    // 水仓用玻璃和水面的外框定位；管理入口始终只覆盖玻璃。
     const a = d.aquarium,
       outline = [...a.glassPolygon, ...a.waterSurface],
       tb = bbox(outline);
@@ -292,7 +292,8 @@ const FarmStage = (() => {
     const [sw, sh] = d.safe.slice(2);
     const tb = view.tankBox;
     // 活动轮廓排除石质舱沿；运动层另扣完整鱼身半径，避免底栖生物落到白色边框上。
-    const swim = (d.aquarium.swimPolygon || d.aquarium.glassPolygon).map(([x, y]) => [(x - tb[0]) / (tb[2] - tb[0]), (y - tb[1]) / (tb[3] - tb[1])]);
+    const tankPoint = ([x, y]) => [(x - tb[0]) / (tb[2] - tb[0]), (y - tb[1]) / (tb[3] - tb[1])];
+    const swim = (d.aquarium.swimPolygon || d.aquarium.glassPolygon).map(tankPoint);
     return {
       birds: birdStops(d).map(p => { const [x, y] = toScene(...p); return { x, y }; }),
       birdRoutes:d.birdRoutes?.map(route=>route.map(p=>{const [x,y]=toScene(...p);return {x,y};})),
@@ -301,6 +302,7 @@ const FarmStage = (() => {
       frog: { home: { x: fx, y: fy }, water: { x: wx, y: wy }, face: wx > fx ? 1 : -1 },
       air: { cx: view.ox + sw * s * 0.45, cy: view.oy + sh * s * 0.42, rx: sw * s * 0.34, ry: sh * s * 0.22 },
       swim,
+      waterSurface: d.aquarium.waterSurface.map(tankPoint),
     };
   }
   const pier = () => view?.pier || null;

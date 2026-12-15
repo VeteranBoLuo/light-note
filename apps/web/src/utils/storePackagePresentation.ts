@@ -12,6 +12,10 @@ export function getStorePackageTier(
   return ['light', 'regular', 'frequent', 'heavy'][Math.min(index, 3)];
 }
 
+export function formatStoreStorage(storageMb: number) {
+  return storageMb >= 1024 ? Number((storageMb / 1024).toFixed(2)) + ' GB' : storageMb + ' MB';
+}
+
 export function formatStorePackageBenefit(
   { aiTokens, storageMb }: SupportBenefit,
   locale: string,
@@ -21,7 +25,7 @@ export function formatStorePackageBenefit(
   if (aiTokens > 0)
     parts.push(translate('entitlementStore.aiAmount', { amount: formatAiQuotaTokens(aiTokens, locale) }));
   if (storageMb > 0) {
-    const amount = storageMb >= 1024 ? Number((storageMb / 1024).toFixed(2)) + ' GB' : storageMb + ' MB';
+    const amount = formatStoreStorage(storageMb);
     parts.push(translate('entitlementStore.storageAmount', { amount }));
   }
   return parts.join(' + ');

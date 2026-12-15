@@ -10,9 +10,16 @@
       <BButton size="small" @click="$emit('retry')">{{ t('common.retry') }}</BButton>
     </div>
     <template v-else>
-      <div class="growth-preferences__row">
-        <div><strong>{{ t('growth.weeklyTargetTitle') }}</strong><span>{{ t('growth.weeklyTargetDesc') }}</span></div>
-        <BSelect v-model:value="draft.weeklyActiveTarget" :options="weeklyOptions" :disabled="readOnly || saving" />
+      <div class="growth-preferences__target">
+        <BSelect
+          variant="row"
+          :row-label="t('growth.weeklyTargetTitle')"
+          :leading-icon="icon.todoWorkspace.calendar"
+          v-model:value="draft.weeklyActiveTarget"
+          :options="weeklyOptions"
+          :disabled="readOnly || saving"
+        />
+        <p>{{ t('growth.weeklyTargetDesc') }}</p>
       </div>
       <div class="growth-preferences__row">
         <div><strong>{{ t('growth.streakReminderTitle') }}</strong><span>{{ t('growth.streakReminderDesc') }}</span></div>
@@ -108,9 +115,8 @@
   .growth-preferences__row > div { display: flex; min-width: 0; flex-direction: column; }
   .growth-preferences__row strong { color: var(--text-color); font-size: var(--ui-font-13, 13px); }
   .growth-preferences__row span { color: var(--desc-color); font-size: var(--ui-font-11_5, 11.5px); }
-  .growth-preferences__row :deep(.b-select) { width: var(--ui-layout-150, 150px); flex: 0 0 auto; }
   .growth-preferences__loading { display: grid; min-height: var(--ui-layout-100, 100px); place-items: center; }
   .growth-preferences__error { display: flex; min-height: var(--ui-layout-100, 100px); align-items: center; justify-content: center; gap: var(--ui-space-8, 8px); color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
   .growth-preferences > .b_btn { align-self: flex-end; }
-  @media (max-width: 560px) { .growth-preferences__row { align-items: flex-start; } .growth-preferences__row :deep(.b-select) { width: 125px; } }
+  @media (max-width: 560px) { .growth-preferences__row { align-items: flex-start; } }
 </style>
