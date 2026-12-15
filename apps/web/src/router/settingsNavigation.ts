@@ -1,10 +1,11 @@
+import { browserCaptureQuery } from '@lightnote/shared/feature-navigation';
 import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 import { inventoryRoute, isLegacyPointsReward } from '@/utils/inventoryNavigation';
 
 export const DAILY_BRIEF_SETTINGS_FOCUS = 'daily-brief';
 
 export function browserCaptureSettingsRoute(query: LocationQueryRaw = {}) {
-  return { name: 'settings', query: { ...query, section: 'agent', panel: 'browser' } };
+  return { name: 'settings', query: { ...query, ...browserCaptureQuery } };
 }
 
 /** 在挂载页面前解析旧入口，保留外部入口的返回位置。 */

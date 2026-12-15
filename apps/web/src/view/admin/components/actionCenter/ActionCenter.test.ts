@@ -572,6 +572,6 @@ describe('ActionCenter', () => {
     expect(apiMocks.retry).toHaveBeenCalledWith(
       expect.objectContaining({ source: 'bookmark_icon', reason: '批量重试已确认失败的图标任务' }),
     );
-    await vi.waitFor(() => expect(messageMocks.success).toHaveBeenCalledWith('已将 2 项任务安全放回原队列'));
+    await vi.waitFor(() => expect(mounted.host.textContent).toContain('已将 2 项任务安全放回原队列'));
   });
 });

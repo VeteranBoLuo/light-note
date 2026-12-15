@@ -1,8 +1,10 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { assessAiLevelGiftRisk } from '../util/aiLevelGiftRisk.js';
 import { recordAiGiftRegistration } from '../util/aiLevelGiftRiskFacts.js';
 import { levelGiftsEnabled } from '../util/aiQuotaPolicy.js';
 import { USER_LAST_INTERACTION_JOIN } from '../util/services/userActivityService.js';
 import { preserveWorkshopPreference } from '../util/toolbox/projectPreference.js';
+import { PROFILE_RESOURCE_COUNTS_SQL } from '../util/services/resourceStatsService.js';
 import pool from '../db/index.js';
 import { normalizeMarkdownBlockquoteEntities, normalizeNoteType } from '@lightnote/shared';
 import { serializeDrawingScene } from '@lightnote/shared/drawing-note';
@@ -170,32 +172,12 @@ const queryUserInfoById = async (id) => {
     `
       SELECT 
         u.*,
-        COALESCE(b.bookmark_count, 0) AS bookmarkTotal,
-        COALESCE(t.tag_count, 0) AS tagTotal,
-        COALESCE(n.note_count, 0) AS noteTotal,
+        ${PROFILE_RESOURCE_COUNTS_SQL},
         COALESCE(o.opinion_count, 0) AS opinionTotal,
         COALESCE(op.pending_opinion_count, 0) AS pendingOpinionTotal,
         COALESCE(ou.unread_reply_count, 0) AS unreadOpinionReplyTotal,
         COALESCE(f.storage_used, 0) AS storageUsed
       FROM user u
-      LEFT JOIN (
-        SELECT user_id, COUNT(*) AS bookmark_count
-        FROM bookmark
-        WHERE del_flag = 0
-        GROUP BY user_id
-      ) b ON u.id = b.user_id
-      LEFT JOIN (
-        SELECT user_id, COUNT(*) AS tag_count
-        FROM tag
-        WHERE del_flag = 0
-        GROUP BY user_id
-      ) t ON u.id = t.user_id
-      LEFT JOIN (
-        SELECT create_by, COUNT(*) AS note_count
-        FROM note
-        WHERE del_flag = 0
-        GROUP BY create_by
-      ) n ON u.id = n.create_by
       LEFT JOIN (
         SELECT user_id, COUNT(*) AS opinion_count
         FROM opinion
@@ -221,7 +203,7 @@ const queryUserInfoById = async (id) => {
       ) f ON u.id = f.create_by
       WHERE u.id = ?
     `,
-    [id],
+    [id, id, id, id],
   );
   return result[0] || null;
 };
@@ -477,7 +459,7 @@ export const registerUser = async (req, res) => {
       theme: 'day',
       noteViewMode: 'card',
       noteSidebarMode: 'directory',
-      noteParentOpenMode: 'children',
+      parentNoteClickBehavior: 'preview',
       homePage: 'workbench',
       lang: detectLangFromReq(req),
     });
@@ -1335,6 +1317,7 @@ export const markFeatureAnnouncementSeen = async (req, res) => {
     const result = await persistFeatureAnnouncementSeen({
       userId: req.user?.id,
       announcementId: req.body?.announcementId,
+      opened: req.body?.opened === true,
       version: req.body?.version,
     });
     return res.send(resultData(result));
@@ -2021,7 +2004,7 @@ export const handleUserDatabaseOperation = async (githubUser, req, { duplicateRe
           theme: 'day',
           noteViewMode: 'card',
           noteSidebarMode: 'directory',
-          noteParentOpenMode: 'children',
+          parentNoteClickBehavior: 'preview',
           homePage: 'workbench',
           lang: detectLangFromReq(req),
         });
@@ -2519,7 +2502,7 @@ export const importData = async (req, res) => {
       if (!nm) return null;
       if (tagMap.has(nm)) return tagMap.get(nm);
       const payload = insertData({ name: nm, userId });
-      await connection.query('INSERT INTO tag SET ?', [payload]);
+      await connection.query('INSERT INTO tag SET ?', [withSearchName(payload, 'name')]);
       tagMap.set(nm, payload.id);
       return payload.id;
     };
@@ -2566,7 +2549,7 @@ export const importData = async (req, res) => {
         ...(b?.createTime ? { createTime: b.createTime } : {}),
       });
       payload.url_exact_hash = createBookmarkExactUrlHash(url);
-      await connection.query('INSERT INTO bookmark SET ?', [payload]);
+      await connection.query('INSERT INTO bookmark SET ?', [withSearchName(payload, 'name')]);
       if (url) existUrls.add(url);
       if (bmName) existNames.add(bmName);
       stat.bookmarks.added++;
@@ -2630,7 +2613,7 @@ export const importData = async (req, res) => {
         treeDeleteBatchId: entry.treeDeleteBatchId,
         ...(n?.createTime ? { createTime: n.createTime } : {}),
       });
-      await connection.query('INSERT INTO note SET ?', [payload]);
+      await connection.query('INSERT INTO note SET ?', [withSearchName(payload, 'title')]);
       oldToNewNoteIds.set(entry.sourceId, payload.id);
       createdNoteEntries.push({ ...entry, newId: payload.id });
       // 笔记内联提及(N0):导入的笔记也在同一导入事务内同步引用;旧/越权/不存在的目标由归属校验自然过滤,

@@ -24,8 +24,8 @@ describe('data backup promises', () => {
       host.remove();
     };
     await nextTick();
-    expect(host.textContent).toContain('内容归你');
-    expect(host.textContent).toContain('随时完整带走');
+    expect(host.textContent).toContain('你的内容属于你');
+    expect(host.textContent).toContain('可以下载到本地');
     expect(host.textContent).toContain('至少提前 30 天通知');
     const button = (label: string) =>
       [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;

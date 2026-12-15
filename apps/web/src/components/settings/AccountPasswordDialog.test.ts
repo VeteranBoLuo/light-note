@@ -29,6 +29,7 @@ async function mount(component = Dialog) {
     render: () => h(component, { visible: visible.value, 'onUpdate:visible': (v: boolean) => (visible.value = v) }),
   });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.component('svg-icon', { render: () => null });
   app.mount(host);
   await flush();
 }
@@ -38,7 +39,7 @@ function input(id: string, value: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const confirm = async () => {
-  (host.querySelector('.password-actions button:last-child') as HTMLButtonElement).click();
+  (host.querySelector('.account-actions button:last-child') as HTMLButtonElement).click();
   await flush();
 };
 beforeEach(() => {
@@ -76,6 +77,26 @@ describe('账号密码验证', () => {
     expect(host.querySelector('#account-password-current')).toBeNull();
     expect(host.querySelector('#account-password-code')).not.toBeNull();
   });
+  it('各密码独立显隐，切换验证方式后清空并重新隐藏', async () => {
+    mocks.get.mockResolvedValue({ status: 200, data: { email: 'fixture@example.com', hasPassword: true } });
+    await mount();
+    const field = (name: string) => host.querySelector<HTMLInputElement>('#account-password-' + name)!;
+    input('account-password-new', 'example-password');
+    await nextTick();
+    const toggle = field('new').parentElement!.querySelector('button')!;
+    toggle.click();
+    await nextTick();
+    expect(field('new').type).toBe('text');
+    expect(field('new').value).toBe('example-password');
+    expect(field('current').type).toBe('password');
+    expect(field('confirm').type).toBe('password');
+    expect(toggle.getAttribute('aria-label')).toBe('隐藏密码');
+    host.querySelector<HTMLButtonElement>('.password-switch')!.click();
+    await nextTick();
+    expect(field('new').value).toBe('');
+    expect(field('new').type).toBe('password');
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
   it('历史状态未知默认提供邮箱验证，同时保留原密码入口', async () => {
     mocks.get.mockResolvedValue({ status: 200, data: { email: 'fixture@example.com', hasPassword: null } });
     await mount();
@@ -100,7 +121,7 @@ describe('账号密码验证', () => {
     });
     await mount();
     expect((host.querySelector('.password-code button') as HTMLButtonElement).disabled).toBe(true);
-    expect(host.textContent).toContain('可接收验证码的邮箱');
+    expect(host.textContent).toContain('能收到验证码的邮箱');
   });
   it('切换账号后忽略旧账号迟到的提交成功响应', async () => {
     let resolve!: (value: any) => void;

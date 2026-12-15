@@ -40,7 +40,7 @@
       </BButton>
     </BTooltip>
     <BTooltip v-if="!bookmark.isMobile" :title="$t('navigation.moreEntries')">
-      <b-dropdown align="center" trigger="click" :menu-options="moreMenuOptions">
+      <b-dropdown align="center" trigger="click" keyboard :menu-options="moreMenuOptions">
         <BButton class="more-menu-trigger" :aria-label="t('navigation.moreEntries')">
           <svg-icon size="26" hover :src="icon.navigation.portal" />
         </BButton>
@@ -98,6 +98,7 @@
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useGrowth } from '@/composables/useGrowth.ts';
   import { frameVariant } from '@/config/growthFrames';
+  import { getNavigationQuickCaptureType } from '@/config/mobileNavigation';
   import { isMobileHomeRoute } from '@/utils/preferences.ts';
   const bookmark = bookmarkStore();
   const inbox = inboxStore();
@@ -169,7 +170,7 @@
   function openQuickCapture() {
     if (blockGuestWrite('inbox-capture', t('inbox.guestPrompt'))) return;
     recordOperation(OPERATION_LOG_MAP.inbox.openCapture);
-    inbox.openQuickCapture();
+    inbox.openQuickCapture(getNavigationQuickCaptureType(route.name, route.query.tab), { autoDetectText: true });
   }
 
   function handleToPhoneUserCenter() {
@@ -184,8 +185,7 @@
     align-items: center;
     min-width: var(--ui-layout-220, 220px);
     justify-content: flex-end;
-    position: absolute;
-    right: 40px;
+    position: relative;
   }
   .navigation-icon {
     display: flex;
@@ -319,9 +319,4 @@
     box-shadow: 0 3px 12px rgba(97, 92, 237, 0.4);
   }
 
-  @media (min-width: 768px) and (max-width: 1199px) {
-    .navigation-right-area {
-      right: 16px;
-    }
-  }
 </style>

@@ -101,7 +101,13 @@ export function useNotification(options: { excludeCommunityChat?: MaybeRef<boole
 
   // 拉取分页列表(顺带同步未读数)
   async function fetchList(
-    params: { currentPage?: number; pageSize?: number; type?: string; notificationId?: string } = {},
+    params: {
+      currentPage?: number;
+      pageSize?: number;
+      type?: string;
+      notificationId?: string;
+      unreadOnly?: boolean;
+    } = {},
     options: { throwOnError?: boolean; syncUnread?: boolean; activity?: import('@/http/requestActivity').ActivityKind } = {},
   ): Promise<NotificationPage> {
     const empty: NotificationPage = {

@@ -89,13 +89,61 @@ function routes(latest: unknown, handlers: Record<string, unknown> = {}, sum: un
 }
 const calls = (action: string) => api.mock.calls.filter(([u]) => u.endsWith('/' + action));
 describe('data backup panel', () => {
+  it('distinguishes pending and unavailable counts from a confirmed empty account', async () => {
+    let rejectSummary!: (reason: Error) => void;
+    api.mockResolvedValueOnce(result(null)).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectSummary = reject; }),
+    );
+    const { host, click } = mount();
+    await flush();
+    expect(host.textContent).toContain(dataExportZh.reading);
+    expect(host.textContent).not.toContain('共 0 项资料');
+    rejectSummary(new Error('offline'));
+    await flush();
+    expect(host.textContent).toContain(dataExportZh.summaryFailed);
+    expect([...host.querySelectorAll('.include-text b')].map((el) => el.textContent)).toEqual([
+      dataExportZh.notes, dataExportZh.bookmarks, dataExportZh.files,
+    ]);
+    expect(host.textContent).not.toContain(dataExportZh.chip.never);
+    api.mockResolvedValueOnce(result(summary(null, { notes: 0, bookmarks: 0 })));
+    await click(dataExportZh.reload);
+    expect(host.textContent).toContain('共 0 项资料');
+    expect(host.textContent).toContain(dataExportZh.chip.never);
+    expect(calls('latest')).toHaveLength(1);
+  });
+  it('keeps downloads available when counts are unavailable', async () => {
+    routes(task('completed'), {}, null);
+    const { host } = mount();
+    await flush();
+    expect(host.textContent).toContain(dataExportZh.downloadBackup);
+    expect(host.textContent).toContain(dataExportZh.summaryFailed);
+  });
+  it('retries loading the latest status before reporting no backup history', async () => {
+    api.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(result(summary()));
+    const { host, click } = mount();
+    await flush();
+    expect(host.textContent).not.toContain(dataExportZh.chip.never);
+    api.mockResolvedValueOnce(result(task()));
+    await click(dataExportZh.reload);
+    expect(host.textContent).toContain(dataExportZh.cancelBackup);
+    expect(calls('summary')).toHaveLength(1);
+  });
+  it('asks before changing what is backed up on retry', async () => {
+    const failed = { ...task('failed'), options: { ...task().options, types: ['files'] } };
+    routes(failed, {}, summary(null, { files: 2, filesFit: false }));
+    const { host, click } = mount();
+    await flush();
+    await click(dataExportZh.retry);
+    expect(host.textContent).toContain(dataExportZh.start);
+    expect(calls('create')).toHaveLength(0);
+  });
   it('backs up everything in one click and remembers the preset', async () => {
     routes(null, { create: task() });
     const { host, click } = mount();
     await flush();
     expect(host.textContent).toContain('还没有备份过');
     expect(host.textContent).toContain('共 3 项资料');
-    await click('备份全部资料');
+    await click('备份笔记、书签和文件');
     expect(calls('create')[0][1]).toMatchObject({
       types: ['notes', 'bookmarks', 'files'],
       noteFormat: 'original',
@@ -112,7 +160,7 @@ describe('data backup panel', () => {
     routes(null);
     const { host, click } = mount();
     await flush();
-    await click('自定义内容');
+    await click('选择备份内容');
     const checkbox = (label: string) =>
       [...host.querySelectorAll<HTMLElement>('[role=checkbox]')].find(
         (element) => element.textContent?.trim() === label,
@@ -137,7 +185,7 @@ describe('data backup panel', () => {
     routes(null, { create: { empty: true } });
     const { host, click } = mount();
     await flush();
-    await click('备份全部资料');
+    await click('备份笔记、书签和文件');
     expect(host.textContent).toContain('所选内容为空');
     expect(host.textContent).not.toContain('下载备份');
   });
@@ -145,7 +193,7 @@ describe('data backup panel', () => {
     routes(task(), { cancel: task('cancelled') });
     const { host, click } = mount();
     await flush();
-    expect(host.textContent).toContain('已打包 1 / 3 项');
+    expect(host.textContent).toContain('备份进度 1 / 3 项');
     await click('取消备份');
     expect(host.textContent).toContain('还没有备份过');
   });
@@ -192,9 +240,9 @@ describe('data backup panel', () => {
     routes(null, { create: task() }, summary(null, { files: 1616, fileBytes: 12 * 1024 ** 3, filesFit: false }));
     const { host, click } = mount();
     await flush();
-    expect(host.textContent).toContain('超出服务器一次能打包的大小');
+    expect(host.textContent).toContain('超过单次备份上限');
     expect(host.textContent).toContain('去云空间');
-    await click('自定义内容');
+    await click('选择备份内容');
     const files = [...host.querySelectorAll<HTMLElement>('[role=checkbox]')].find(
       (el) => el.textContent?.trim() === '文件',
     )!;

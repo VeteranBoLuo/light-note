@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getMobileResourcePath,
-  isMobileCreateHubActionKey,
-  isMobileFormalCreateActionKey,
+  getNavigationQuickCaptureType,
   isMobileResourceInboxTab,
   isMobileResourcePath,
   MOBILE_BOTTOM_NAVIGATION,
@@ -26,7 +25,6 @@ describe('移动端导航配置', () => {
 
   it('保持资料切换与底部主导航的固定顺序', () => {
     expect(MOBILE_RESOURCE_NAVIGATION.map((item) => item.key)).toEqual(['bookmark', 'note', 'cloud', 'tag']);
-    // 中间入口负责正式新建；快速收集继续留在「今日」。
     expect(MOBILE_BOTTOM_NAVIGATION.map((item) => item.key)).toEqual([
       'today',
       'resources',
@@ -57,13 +55,19 @@ describe('移动端导航配置', () => {
     expect(isMobileResourceInboxTab(undefined)).toBe(false);
   });
 
-  it('区分全局正式新建动作与知识工坊跳转', () => {
-    expect(['bookmark', 'note', 'file', 'todo', 'toolbox'].every(isMobileCreateHubActionKey)).toBe(true);
-    expect(['note', 'file'].every(isMobileFormalCreateActionKey)).toBe(true);
-    expect(isMobileFormalCreateActionKey('bookmark')).toBe(false);
-    expect(isMobileFormalCreateActionKey('todo')).toBe(false);
-    expect(isMobileFormalCreateActionKey('toolbox')).toBe(false);
-    expect(isMobileCreateHubActionKey('capture')).toBe(false);
+  it.each([
+    ['workbenches', undefined, undefined],
+    ['noteLibrary', undefined, 'note'],
+    ['noteDetail', undefined, 'note'],
+    ['noteTemplateManage', undefined, 'note'],
+    ['home:id', undefined, 'bookmark'],
+    ['cloudSpace', undefined, 'file'],
+    ['tagDetail', undefined, undefined],
+    ['community', undefined, undefined],
+    ['inbox', 'todo', 'todo'],
+    ['inbox', 'all', undefined],
+  ])('在 %s（%s）底部打开快速添加时预选 %s', (name, tab, expected) => {
+    expect(getNavigationQuickCaptureType(name, tab)).toBe(expected);
   });
 
   it('按当前路由绑定顶部动作，并在离开后清理', () => {

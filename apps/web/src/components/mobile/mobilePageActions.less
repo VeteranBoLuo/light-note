@@ -13,8 +13,20 @@
   padding: 10px 14px;
   border: 1px solid transparent;
   border-radius: 12px;
-  background: var(--workspace-panel-bg-color) !important;
+  background: var(--mobile-action-bg, var(--workspace-panel-bg-color)) !important;
   font-size: 15px;
+}
+
+.mobile-page-actions__item.is-create {
+  --mobile-action-bg: var(--workspace-purple-selected);
+  color: var(--workspace-purple-text);
+}
+
+.mobile-page-actions__group {
+  margin: var(--ui-space-10, 10px) var(--ui-space-6, 6px) var(--ui-space-2, 2px);
+  color: var(--desc-color);
+  font-size: var(--ui-font-12, 12px);
+  font-weight: 600;
 }
 
 .mobile-page-actions__item.has-divider {

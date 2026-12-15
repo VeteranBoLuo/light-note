@@ -32,6 +32,8 @@
           <div class="push-help-section__heading">
             <h3>{{ t('settingsRefine.push.guide') }}</h3>
             <BSelect
+              variant="row"
+              :leading-icon="icon.pwa.desktop"
               class="push-help__platform"
               v-model:value="platform"
               :options="platforms"
@@ -52,6 +54,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';

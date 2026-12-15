@@ -1,109 +1,105 @@
 <template>
-  <BModal
+  <AccountDialog
     v-model:visible="visible"
     :title="title"
-    width="var(--ui-layout-480, 480px)"
-    :mask-closable="false"
+    :heading-icon="icon.account.lock"
+    :hint="loading || loadFailed ? '' : t('accountSettings.passwordSessionHint')"
     :close-disabled="saving || sending"
     @ok="submit"
   >
-    <div class="password-form">
-      <BLoading v-if="loading" :loading="true" />
-      <div v-else-if="loadFailed" role="alert">
-        {{ t('accountSettings.accountFailed') }}
-        <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>
-      </div>
-      <template v-else>
-        <p class="password-hint">{{ t('accountSettings.passwordSessionHint') }}</p>
-        <template v-if="useCode">
-          <p class="password-email">{{ t('accountSettings.email') }}{{ email }}</p>
-          <p v-if="!canReceiveEmail" class="password-error" role="alert">{{
-            t('accountSettings.usableEmailRequired')
-          }}</p>
-          <div class="password-field">
-            <label for="account-password-code">{{ t('accountSettings.emailCode') }}</label>
-            <div class="password-code">
-              <BInput
-                id="account-password-code"
-                v-model:value="code"
-                :maxlength="6"
-                autocomplete="one-time-code"
-                :disabled="saving"
-                :placeholder="t('accountSettings.codePlaceholder')"
-              />
-              <BButton :loading="sending" :disabled="!canReceiveEmail || countdown > 0 || saving" @click="sendCode">
-                {{
-                  countdown > 0
-                    ? t('accountSettings.resendIn', { n: countdown })
-                    : t('accountSettings.sendPasswordCode')
-                }}
-              </BButton>
-            </div>
-          </div>
-        </template>
-        <div v-else class="password-field">
-          <label for="account-password-current">{{ t('accountSettings.oldPassword') }}</label>
-          <BInput
-            id="account-password-current"
-            v-model:value="oldPassword"
-            type="password"
-            :maxlength="64"
-            autocomplete="current-password"
-            :disabled="saving"
-            :placeholder="t('accountSettings.oldPlaceholder')"
-          />
-        </div>
-        <div class="password-field">
-          <label for="account-password-new">{{ t('accountSettings.newPassword') }}</label>
-          <BInput
-            id="account-password-new"
-            v-model:value="password"
-            type="password"
-            :maxlength="64"
-            autocomplete="new-password"
-            :disabled="saving"
-            :placeholder="t('accountSettings.newPlaceholder')"
-          />
-        </div>
-        <div class="password-field">
-          <label for="account-password-confirm">{{ t('accountSettings.confirmPassword') }}</label>
-          <BInput
-            id="account-password-confirm"
-            v-model:value="confirmation"
-            type="password"
-            :maxlength="64"
-            autocomplete="new-password"
-            :disabled="saving"
-            :placeholder="t('accountSettings.confirmPlaceholder')"
-            @enter="submit"
-          />
-        </div>
-        <BButton
-          v-if="passwordState !== false"
-          class="password-switch"
-          type="text"
-          :disabled="saving || sending"
-          @click="toggleMode"
-        >
-          {{ useCode ? t('accountSettings.useCurrentPassword') : t('accountSettings.forgotPassword') }}
-        </BButton>
-        <p v-if="error" class="password-error" role="alert">{{ error }}</p>
-      </template>
+    <BLoading v-if="loading" :loading="true" />
+    <div v-else-if="loadFailed" role="alert">
+      {{ t('accountSettings.accountFailed') }}
+      <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>
     </div>
-    <template #footer>
-      <div class="password-actions">
-        <BButton :disabled="saving || sending" @click="visible = false">{{ t('common.cancel') }}</BButton>
-        <BButton
-          type="primary"
-          :loading="saving"
-          :disabled="loading || loadFailed || sending || (useCode && !canReceiveEmail)"
-          @click="submit"
-        >
-          {{ t('common.confirm') }}
-        </BButton>
+    <template v-else>
+      <template v-if="useCode">
+        <p class="account-info">{{ t('accountSettings.email') }}{{ email }}</p>
+        <p v-if="!canReceiveEmail" class="account-error" role="alert">{{ t('accountSettings.usableEmailRequired') }}</p>
+      </template>
+      <div class="account-field">
+        <div class="field-label">
+          <label v-if="useCode" for="account-password-code">{{ t('accountSettings.emailCode') }}</label>
+          <label v-else for="account-password-current">{{ t('accountSettings.oldPassword') }}</label>
+          <BButton
+            v-if="passwordState !== false"
+            class="password-switch"
+            type="text"
+            :disabled="saving || sending"
+            @click="toggleMode"
+          >
+            {{ useCode ? t('accountSettings.useCurrentPassword') : t('accountSettings.forgotPassword') }}
+          </BButton>
+        </div>
+        <div v-if="useCode" class="password-code">
+          <BInput
+            height="40px"
+            id="account-password-code"
+            v-model:value="code"
+            :maxlength="6"
+            autocomplete="one-time-code"
+            :disabled="saving"
+            :placeholder="t('accountSettings.codePlaceholder')"
+          />
+          <BButton :loading="sending" :disabled="!canReceiveEmail || countdown > 0 || saving" @click="sendCode">
+            {{
+              countdown > 0 ? t('accountSettings.resendIn', { n: countdown }) : t('accountSettings.sendPasswordCode')
+            }}
+          </BButton>
+        </div>
+        <AccountPasswordInput
+          v-else
+          id="account-password-current"
+          v-model:value="oldPassword"
+          :maxlength="64"
+          autocomplete="current-password"
+          :disabled="saving"
+          :placeholder="t('accountSettings.oldPlaceholder')"
+        />
       </div>
+      <div class="account-field">
+        <div class="field-label">
+          <label for="account-password-new">{{ t('accountSettings.newPassword') }}</label>
+          <span id="account-password-length">{{ t('accountSettings.passwordLength') }}</span>
+        </div>
+        <AccountPasswordInput
+          :key="useCode ? 'code-new' : 'current-new'"
+          id="account-password-new"
+          aria-describedby="account-password-length"
+          v-model:value="password"
+          :maxlength="64"
+          autocomplete="new-password"
+          :disabled="saving"
+          :placeholder="t('accountSettings.newPlaceholder')"
+        />
+      </div>
+      <div class="account-field">
+        <label for="account-password-confirm">{{ t('accountSettings.confirmPassword') }}</label>
+        <AccountPasswordInput
+          :key="useCode ? 'code-confirm' : 'current-confirm'"
+          id="account-password-confirm"
+          v-model:value="confirmation"
+          :maxlength="64"
+          autocomplete="new-password"
+          :disabled="saving"
+          :placeholder="t('accountSettings.confirmPlaceholder')"
+          @enter="submit"
+        />
+      </div>
+      <p v-if="error" class="account-error" role="alert">{{ error }}</p>
     </template>
-  </BModal>
+    <template #actions>
+      <BButton :disabled="saving || sending" @click="visible = false">{{ t('common.cancel') }}</BButton>
+      <BButton
+        type="primary"
+        :loading="saving"
+        :disabled="loading || loadFailed || sending || (useCode && !canReceiveEmail)"
+        @click="submit"
+      >
+        {{ t('accountSettings.savePassword') }}
+      </BButton>
+    </template>
+  </AccountDialog>
 </template>
 
 <script setup lang="ts">
@@ -112,7 +108,9 @@
   import { useUserStore } from '@/store';
   import { apiBaseGet, apiBasePost } from '@/http/request';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import AccountDialog from './AccountDialog.vue';
+  import AccountPasswordInput from './AccountPasswordInput.vue';
+  import icon from '@/config/icon';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -212,7 +210,7 @@
       return;
     }
     if (password.value.length < 6 || password.value.length > 64) {
-      error.value = t('accountSettings.newPlaceholder');
+      error.value = t('accountSettings.passwordLengthError');
       return;
     }
     if (password.value !== confirmation.value) {
@@ -271,50 +269,27 @@
 </script>
 
 <style scoped lang="less">
-  .password-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-16, 16px);
-    min-width: 0;
-  }
-  .password-hint,
-  .password-email {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  .password-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-6, 6px);
-  }
-  .password-field label {
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-  }
+  .field-label,
   .password-code {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--ui-space-8, 8px);
+  }
+  .field-label {
+    justify-content: space-between;
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
+  }
+  .password-switch.b_btn {
+    height: auto;
+    padding: 0;
+    line-height: var(--ui-layout-20, 20px);
+    font-size: var(--ui-font-13, 13px);
+    white-space: normal;
   }
   .password-code > :first-child {
-    flex: 1 1 var(--ui-layout-160, 160px);
+    flex: 1 1 var(--ui-layout-140, 140px);
     min-width: 0;
-  }
-  .password-switch {
-    align-self: flex-start;
-  }
-  .password-error {
-    margin: 0;
-    color: var(--danger-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .password-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px) var(--ui-space-18, 18px);
   }
 </style>

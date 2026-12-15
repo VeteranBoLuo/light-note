@@ -1,4 +1,5 @@
 import { clearEntitlementJourney, readEntitlementJourney } from '@/utils/entitlementJourney';
+import type { UserPreferences } from '@/utils/preferences';
 import { defineStore } from 'pinia';
 import icon from '@/config/icon.ts';
 import bookmarkStore from './bookmark.ts';
@@ -54,7 +55,7 @@ interface UserInfo {
     dailyReviewEnabled?: boolean; // 工作台每日回顾入口，默认开启
     noteDirectEdit?: boolean; // PC 点击已有笔记时是否跳过预览直接编辑
     noteCreatePosition?: 'top' | 'bottom'; // 仅影响之后新建的同级普通页面
-    noteParentOpenMode?: 'children' | 'preview'; // PC 点击父页面时打开子页面目录或预览当前页面
+    parentNoteClickBehavior?: 'children' | 'preview'; // PC 点击父页面时打开子页面目录或预览当前页面
     lang?: 'zh-CN' | 'en-US'; // 语言
     homePage?: 'landing' | 'workbench' | 'resourceCenter' | 'bookmark' | 'noteLibrary' | 'cloudSpace'; // 默认首页
     uiScale?: 'small' | 'medium' | 'large'; // 界面密度：small/medium/large 兼容存储，分别为紧凑/标准/宽松
@@ -63,8 +64,9 @@ interface UserInfo {
     todoView?: 'list' | 'agenda' | 'calendar' | 'matrix'; // 待办默认视图
     cloudView?: 'card' | 'table'; // 云空间视图:卡片/表格
     bookmarkIncludeDescendants?: boolean;
+    tagIncludeDescendants?: boolean;
     cloudIncludeDescendants?: boolean; // 云空间文件显示范围，账号持久化，默认仅当前文件夹
-    tagView?: 'card' | 'graph'; // 标签详情视图
+    tagView?: UserPreferences['tagView']; // 标签详情视图
     openBookmarkIn?: 'newTab' | 'current'; // 书签打开方式:新标签页/当前标签页
     hideEmptyTags?: boolean; // 首页标签列表是否隐藏空标签(默认 false=不隐藏)
     resourceSort?: 'relevance' | 'updated' | 'name'; // 资源中心默认排序
@@ -122,7 +124,7 @@ const createDefaultUserState = (): UserState => ({
     noteSidebarMode: 'directory', // 笔记库默认展示目录
     noteDirectEdit: false, // PC 默认先预览已有笔记；移动端始终直接编辑
     noteCreatePosition: 'bottom',
-    noteParentOpenMode: 'children', // 父页面默认进入子页面目录；PC 可改为预览当前页面
+    parentNoteClickBehavior: 'preview', // 桌面默认查看父笔记详情
     todoSubitemsExpanded: false,
     todoView: 'list', // 待办默认视图
     lang: 'zh-CN', // 语言

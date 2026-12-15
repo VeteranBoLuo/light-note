@@ -9,12 +9,22 @@ import {
   getAppHomePath,
   getDesktopHomePath,
   getHomePagePreference,
+  getTagViewPreference,
   getMobileHomePath,
   getNoteParentOpenMode,
   isMobileHomeRoute,
   shouldOpenNoteDirectly,
   type HomePagePreference,
 } from './preferences';
+
+describe('标签默认页', () => {
+  it.each(['resources', 'todos', 'related', 'graph'])('打开所选页面 %s', (page) => {
+    expect(getTagViewPreference(page)).toBe(page);
+  });
+  it.each(['card', undefined, 'unknown'])('旧值或无效值 %s 打开相关资源', (page) => {
+    expect(getTagViewPreference(page)).toBe('resources');
+  });
+});
 
 describe('默认首页解析', () => {
   const desktopCases: Array<[HomePagePreference, string]> = [
@@ -134,26 +144,29 @@ describe('笔记默认打开方式', () => {
     expect(noteLibrary).toContain('return openDirectoryPage(noteId);');
   });
 
-  it('父页面默认进入子页面，PC 可明确改为预览，移动端保持目录导航', () => {
+  it('父笔记默认查看详情，PC 可明确改为子笔记列表，移动端保持目录导航', () => {
     expect(getNoteParentOpenMode()).toBe(DEFAULT_NOTE_PARENT_OPEN_MODE);
-    expect(getNoteParentOpenMode({ noteParentOpenMode: 'children' }, false)).toBe('children');
-    expect(getNoteParentOpenMode({ noteParentOpenMode: 'preview' }, false)).toBe('preview');
-    expect(getNoteParentOpenMode({ noteParentOpenMode: 'preview' }, true)).toBe('children');
+    const oldAccount = { noteParentOpenMode: 'children', parentNoteClickBehavior: undefined };
+    expect(getNoteParentOpenMode(oldAccount)).toBe('preview');
+    expect(getNoteParentOpenMode({ ...oldAccount, parentNoteClickBehavior: 'children' })).toBe('children');
+    expect(getNoteParentOpenMode({ parentNoteClickBehavior: 'children' }, false)).toBe('children');
+    expect(getNoteParentOpenMode({ parentNoteClickBehavior: 'preview' }, false)).toBe('preview');
+    expect(getNoteParentOpenMode({ parentNoteClickBehavior: 'preview' }, true)).toBe('children');
   });
 
-  it('父页面打开设置复用账号偏好保存链路，并在新账号默认值中显式写入 children', () => {
+  it('父页面打开设置复用账号偏好保存链路，并在新账号默认值中显式写入 preview', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const settings = readFileSync(resolve(here, '../view/settings/components/SettingsGeneralSection.vue'), 'utf8');
     const noteLibrary = readFileSync(resolve(here, '../view/noteLibrary/NoteLibrary.vue'), 'utf8');
     const backend = readFileSync(resolve(here, '../../../server/router_handle/userHandle.js'), 'utf8');
 
-    expect(settings).toMatch(/pref-key="noteParentOpenMode"[\s\S]*?:options="noteParentOpenOpts"/u);
-    expect(settings).toContain('user.preferences.noteParentOpenMode || DEFAULT_NOTE_PARENT_OPEN_MODE');
+    expect(settings).toMatch(/pref-key="parentNoteClickBehavior"[\s\S]*?:options="noteParentOpenOpts"/u);
+    expect(settings).toContain('user.preferences.parentNoteClickBehavior || DEFAULT_NOTE_PARENT_OPEN_MODE');
     expect(noteLibrary).toContain('getNoteParentOpenMode(user.preferences, bookmark.isMobile)');
     expect(noteLibrary).toMatch(
       /parentOpenMode === 'preview'[\s\S]*?setDesktopPreviewPage\(noteId, source\)[\s\S]*?shouldOpenNoteDirectly/u,
     );
-    const defaults = [...backend.matchAll(/noteParentOpenMode:\s*'(\w+)'/g)].map((match) => match[1]);
-    expect(defaults).toEqual(['children', 'children']);
+    const defaults = [...backend.matchAll(/parentNoteClickBehavior:\s*'(\w+)'/g)].map((match) => match[1]);
+    expect(defaults).toEqual(['preview', 'preview']);
   });
 });

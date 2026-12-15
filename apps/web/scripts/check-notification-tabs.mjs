@@ -10,127 +10,192 @@ const screenshotDir = process.env.LIGHTNOTE_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const results = [];
-try {
-  for (const theme of ['day', 'night']) {
-    for (const density of ['small', 'medium', 'large']) {
-      for (const locale of ['zh-CN', 'en-US']) {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        const errors = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        await page.goto(
-          `${origin}/e2e/notification-center.html?${new URLSearchParams({ theme, density, locale, unread: 'off' })}`,
-          { waitUntil: 'networkidle' },
-        );
-        await page.locator('.nt-bell').click();
-        await page.locator('.nt-tabs').waitFor();
-        await page.locator('.nt-item').waitFor();
-        await page.waitForFunction(
-          () => getComputedStyle(document.querySelector('.notification-popover')).transform === 'none',
-        );
-        let baseline;
-        const widths = [];
-        // Exercise both growth and shrinkage while the same popover stays open.
-        for (const count of [0, 1, 9, 10, 99, 100, 0]) {
-          await page.evaluate(async (value) => {
-            window.dispatchEvent(new CustomEvent('fixture-notification-unread', { detail: value }));
-            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          }, count);
-          const measured = await page.locator('.nt-tabs').evaluate((tabs) => {
-            const children = [...tabs.children],
-              rect = tabs.getBoundingClientRect(),
-              popover = tabs.closest('.notification-popover').getBoundingClientRect();
-            return {
-              width: rect.width,
-              frame: [popover.x, popover.y, popover.width, popover.height],
-              tabs: children.map((tab) => {
-                const bounds = tab.getBoundingClientRect();
-                return [bounds.x, bounds.y, bounds.width, bounds.height];
-              }),
-              // The label stays centered after the corner badge disappears.
-              centered: children.every((tab) => {
-                const range = document.createRange();
-                const text = [...tab.childNodes].find(
-                  (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
-                );
-                range.selectNodeContents(text);
-                const label = range.getBoundingClientRect(),
-                  bounds = tab.getBoundingClientRect();
-                return Math.abs(label.left + label.width / 2 - bounds.left - bounds.width / 2) < 1;
-              }),
-              clipped: children.some(
-                (tab) =>
-                  tab.getBoundingClientRect().left < popover.left || tab.getBoundingClientRect().right > popover.right,
-              ),
-              badgesClipped: [...tabs.querySelectorAll('.nt-tab-badge')].some((badge) => {
-                const bounds = badge.getBoundingClientRect();
-                const range = document.createRange();
-                const text = [...badge.parentElement.childNodes].find(
-                  (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
-                );
-                range.selectNodeContents(text);
-                const label = range.getBoundingClientRect();
-                return (
-                  bounds.left < popover.left ||
-                  bounds.right > popover.right ||
-                  bounds.top < popover.top ||
-                  bounds.bottom > popover.bottom ||
-                  badge.scrollWidth > badge.clientWidth + 1 ||
-                  (bounds.left < label.right &&
-                    bounds.right > label.left &&
-                    bounds.top < label.bottom &&
-                    bounds.bottom > label.top)
-                );
-              }),
-              scrolls: tabs.scrollWidth > tabs.clientWidth + 1,
-              inViewport: popover.left >= 0 && popover.right <= innerWidth,
-              badges: [...tabs.querySelectorAll('.nt-tab-badge')].map((badge) => badge.textContent.trim()),
-            };
-          });
-          baseline ??= { frame: measured.frame, tabs: measured.tabs };
-          assert.deepEqual(
-            { frame: measured.frame, tabs: measured.tabs },
-            baseline,
-            `Unread count ${count} moved the popover or tabs (${theme}/${density}/${locale})`,
-          );
-          assert(measured.centered, 'A hidden badge leaves an off-center label');
-          assert(
-            !measured.clipped && !measured.badgesClipped && !measured.scrolls && measured.inViewport,
-            `A tab or unread badge is clipped or overlaps its label: ${JSON.stringify({ theme, density, locale, count, measured })}`,
-          );
-          assert.equal(measured.badges.length, count ? 6 : 0);
-          if (count) {
-            assert.equal(measured.badges.at(-1), count > 99 ? '99+' : String(count));
-          }
-          widths.push({ count, width: measured.width });
-        }
-        assert.equal(widths[0].width, widths.at(-1).width, 'Clearing unread counts did not restore the width');
-        // Exercise the actual mark-all action and its fixture response without closing the popover.
-        const withUnread = new URL(page.url());
-        withUnread.searchParams.delete('unread');
-        await page.goto(withUnread.href, { waitUntil: 'networkidle' });
-        await page.locator('.nt-bell').click();
-        await page.locator('.nt-item').waitFor();
-        await page.waitForFunction(
-          () => getComputedStyle(document.querySelector('.notification-popover')).transform === 'none',
-        );
-        const frameBeforeRead = await page.locator('.notification-popover').boundingBox();
-        assert.equal(await page.locator('.notification-popover .nt-tab-badge').count(), 6);
-        const saveScreenshots = screenshotDir && theme === 'day' && density === 'medium' && locale === 'zh-CN';
-        if (saveScreenshots)
-          await page.locator('.notification-popover').screenshot({ path: join(screenshotDir, 'unread.png') });
-        await page.locator('.nt-markall').click();
-        await page.waitForFunction(() => document.querySelector('.nt-markall')?.disabled);
-        assert.equal(await page.locator('.notification-popover .nt-tab-badge').count(), 0);
-        assert.deepEqual(await page.locator('.notification-popover').boundingBox(), frameBeforeRead);
-        if (saveScreenshots)
-          await page.locator('.notification-popover').screenshot({ path: join(screenshotDir, 'all-read.png') });
-        assert.deepEqual(errors, []);
-        results.push({ theme, density, locale, widths });
-        await page.close();
-      }
+async function fixture(params, width) {
+  const page = await browser.newPage({ viewport: { width, height: 844 } });
+  const errors = [];
+  page.setDefaultTimeout(6500);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(origin + '/e2e/notification-center.html?' + new URLSearchParams(params));
+  if (!params.view) await page.locator('.nt-bell').click();
+  await page.locator('.nt-item').first().waitFor();
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.notification-popover');
+    return !panel || getComputedStyle(panel).transform === 'none';
+  });
+  return { page, errors };
+}
+async function geometry(page) {
+  return page.locator('.nt-tabs').evaluate((el) => {
+    const frame = (n) => {
+      const { x, y, width, height } = n.getBoundingClientRect();
+      return [x, y, width, height].map((v) => Math.round(v * 10) / 10);
+    };
+    const labels = [...el.querySelectorAll('.nt-tab-label')];
+    return {
+      labels: labels.map(frame),
+      tabs: [...el.querySelectorAll('[role=tab]')].map(frame),
+      toolbar: frame(el.closest('.nt-toolbar')),
+      list: frame(document.querySelector('.nt-list')),
+      popupOverflow: el.closest('.notification-popover') ? el.scrollWidth - el.clientWidth : 0,
+      wrap: new Set(labels.map((n) => frame(n)[1])).size,
+    };
+  });
+}
+async function counts(params, width) {
+  const { page, errors } = await fixture({ ...params, unread: 'off' }, width);
+  const before = await geometry(page);
+  const compact = !params.view;
+  assert.equal(before.wrap, 1);
+  assert.equal(before.popupOverflow, 0);
+  assert.equal(before.tabs.length, compact ? (params.locale === 'zh-CN' ? 5 : 3) : 9);
+  for (const count of [1, 9, 10, 99, 100, 0]) {
+    await page.evaluate(
+      (n) => window.dispatchEvent(new CustomEvent('fixture-notification-unread', { detail: n })),
+      count,
+    );
+    const badges = page.locator('.nt-tab-badge');
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('.nt-tab-badge').length === n,
+      count ? (compact ? before.tabs.length - 1 : 6) : 0,
+    );
+    const labels = await badges.allTextContents();
+    assert(labels.every((text) => text === (count > 99 ? '99+' : String(count))));
+    assert.deepEqual(await geometry(page), before, JSON.stringify({ params, width, count }));
+  }
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-notification-unread', { detail: 1 })));
+  const mark = page.locator(compact ? '.nt-markall' : '.nt-page__markall');
+  const save =
+    screenshotDir && compact && params.locale === 'zh-CN' && params.density === 'medium' && params.theme === 'day';
+  if (save) await page.locator('.notification-popover').screenshot({ path: join(screenshotDir, 'unread.png') });
+  await mark.click();
+  await page.locator('.nt-tab-badge').first().waitFor({ state: 'detached' });
+  assert.deepEqual(await geometry(page), before);
+  assert(await mark.isDisabled());
+  if (save) await page.locator('.notification-popover').screenshot({ path: join(screenshotDir, 'all-read.png') });
+  assert.deepEqual(errors, []);
+  results.push({ ...params, width });
+  await page.close();
+}
+
+async function checkFollow(params, width) {
+  const { page, errors } = await fixture({ v1: '1', follow: '1', ...params }, width);
+  const url = page.url();
+  const row = page.locator('[data-notification-id="example-0"]');
+  const title = row.locator('.nt-open');
+  assert.match(await title.innerText(), /小菠萝 关注了你/);
+  assert(await row.evaluate((el) => el.classList.contains('unread')));
+  await title.click();
+  await page.locator('[data-notification-id="example-0"]:not(.unread)').waitFor();
+  await title.press('Enter');
+  assert.equal(page.url(), url);
+  assert(await row.isVisible());
+  assert.equal(await page.locator('.nt-detail, [role=dialog]').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function checkMenuAndDelete(mobile) {
+  const { page, errors } = await fixture(
+    { v1: '1', ...(mobile ? { view: 'page', renderProfile: 'mobile' } : {}) },
+    mobile ? 390 : 1280,
+  );
+  const row = page.locator('[data-notification-id="example-1"]');
+  const more = row.locator('.nt-item-more');
+  if (!mobile) {
+    await more.press('Enter');
+    await page.locator('[role=menuitem]:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[role=menu]').waitFor({ state: 'hidden' });
+    assert(await more.evaluate((el) => el === document.activeElement));
+    await page.locator('.nt-categories-more').click();
+    await page.getByRole('menuitem', { name: '反馈' }).click();
+    await page.getByText('暂无通知', { exact: true }).waitFor();
+    assert(await page.locator('.nt-markall').isDisabled());
+    await page.getByRole('tab', { name: '全部' }).click();
+  } else {
+    await page.locator('.nt-expand').click();
+    await page.locator('.nt-category-grid button').first().waitFor();
+    assert.equal(await page.locator('.nt-category-grid button').count(), 9);
+    await page.locator('.nt-category-grid').getByText('反馈', { exact: true }).click();
+    await page.getByText('暂无通知', { exact: true }).waitFor();
+    await page.locator('.nt-state button').click();
+  }
+  for (const action of ['cancel', 'confirm']) {
+    await more.click();
+    await page.getByText('删除通知', { exact: true }).click();
+    await page.locator('.bAlert').waitFor();
+    assert.match(await page.locator('.bAlert').innerText(), /待办提醒/);
+    if (action === 'cancel') {
+      if (mobile) await page.goBack();
+      else await page.getByRole('button', { name: '取消', exact: true }).click();
+      await page.locator('.bAlert').waitFor({ state: 'detached' });
+      assert(await row.isVisible());
+      assert.equal(await page.locator('body').getAttribute('data-delete-writes'), null);
+    } else {
+      await page.getByRole('button', { name: '删除', exact: true }).click();
+      await row.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('body').getAttribute('data-delete-writes'), '1');
+      assert.equal(await page.locator('.nt-item').count(), 6);
     }
   }
-  console.log(JSON.stringify(results, null, 2));
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function checkUnread(mobile) {
+  const { page, errors } = await fixture(
+    { v1: '1', paging: '1', view: 'page', ...(mobile ? { renderProfile: 'mobile' } : {}) },
+    mobile ? 390 : 1440,
+  );
+  const toggle = page.getByRole('switch');
+  await toggle.click();
+  await page.waitForFunction(() => document.querySelectorAll('.nt-item.unread').length === 20);
+  if (mobile) {
+    await page.locator('.nt-item-more').first().click();
+    await page.getByText('标记为已读', { exact: true }).click();
+  } else await page.locator('.nt-read-state').first().click();
+  await page.locator('[data-notification-id="example-0"]').waitFor({ state: 'detached' });
+  for (let i = 0; i < 3; i++) {
+    await page.locator('.nt-list').evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await page.waitForTimeout(150);
+  }
+  const ids = await page.locator('.nt-item').evaluateAll((rows) => rows.map((n) => n.dataset.notificationId));
+  assert.deepEqual(ids, ['example-1', 'example-2', ...Array.from({ length: 23 }, (_, i) => 'example-' + (8 + i * 2))]);
+  await page.getByRole('tab', { name: /反馈/ }).click();
+  await page.locator('[data-notification-id="example-52"]').waitFor();
+  await page.getByText('本分类标为已读', { exact: true }).click();
+  await page.getByText('没有未读通知', { exact: true }).waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  assert(await page.getByText('本类已读', { exact: true }).isDisabled());
+  await page.locator('.nt-state button').click();
+  await page.locator('[data-notification-id="example-0"]').waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await page.locator('.nt-item.unread').count(), 8);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+try {
+  await checkFollow({}, 1280);
+  await checkFollow({ view: 'page' }, 1440);
+  await checkFollow({ view: 'page', renderProfile: 'mobile' }, 390);
+  for (const mobile of [false, true]) {
+    await checkMenuAndDelete(mobile);
+    await checkUnread(mobile);
+  }
+  for (const theme of ['day', 'night']) {
+    for (const locale of ['zh-CN', 'en-US']) {
+      for (const density of ['small', 'medium', 'large']) {
+        await counts({ theme, locale, density }, 1280);
+        await counts({ theme, locale, density, view: 'page' }, 1440);
+      }
+      for (const width of [320, 390, 440])
+        await counts({ theme, locale, view: 'page', renderProfile: 'mobile' }, width);
+    }
+  }
+  console.log(
+    'Notification filters, pagination, menus, confirmations and ' + results.length + ' layout combinations passed.',
+  );
 } finally {
   await browser.close();
 }

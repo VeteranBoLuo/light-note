@@ -28,6 +28,7 @@ async function mount() {
       h(Dialog, { visible: visible.value, 'onUpdate:visible': (value: boolean) => (visible.value = value) }),
   });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.component('svg-icon', { render: () => null });
   app.mount(host);
   await flush();
 }
@@ -37,7 +38,7 @@ function input(id: string, value: string) {
   element.dispatchEvent(new Event('input', { bubbles: true }));
 }
 async function submit() {
-  (host.querySelector('.email-actions button:last-child') as HTMLButtonElement).click();
+  (host.querySelector('.account-actions button:last-child') as HTMLButtonElement).click();
   await flush();
 }
 async function send() {
@@ -116,13 +117,13 @@ describe('更换邮箱弹框', () => {
   it('修改新邮箱时丢弃旧票据，倒计时结束前不能再次发信', async () => {
     await mount();
     await send();
-    (host.querySelector('.email-form > button') as HTMLButtonElement).click();
+    (host.querySelector('.account-form > button') as HTMLButtonElement).click();
     await flush();
     expect(host.querySelector('#account-email-new')).not.toBeNull();
-    expect((host.querySelector('.email-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
+    expect((host.querySelector('.account-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
     vi.advanceTimersByTime(60_000);
     await flush();
-    expect((host.querySelector('.email-actions button:last-child') as HTMLButtonElement).disabled).toBe(false);
+    expect((host.querySelector('.account-actions button:last-child') as HTMLButtonElement).disabled).toBe(false);
     expect((host.querySelector('#account-email-password') as HTMLInputElement).value).toBe('');
   });
   it('近期 GitHub 身份可直接验证新邮箱，不要求不存在的旧密码', async () => {
@@ -132,7 +133,7 @@ describe('更换邮箱弹框', () => {
     });
     await mount();
     expect(host.querySelector('#account-email-password')).toBeNull();
-    expect(host.textContent).toContain('已通过 GitHub 验证');
+    expect(host.textContent).toContain('已通过 GitHub 确认');
     input('account-email-new', 'new@example.com');
     await nextTick();
     await submit();
@@ -145,8 +146,8 @@ describe('更换邮箱弹框', () => {
   it('仅绑定 GitHub 而没有近期验证时必须先重新验证', async () => {
     mocks.get.mockResolvedValue({ status: 200, data: { hasPassword: false, githubBound: true, recentGithub: false } });
     await mount();
-    expect(host.textContent).toContain('通过 GitHub 重新验证');
-    expect((host.querySelector('.email-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
+    expect(host.textContent).toContain('用 GitHub 验证身份');
+    expect((host.querySelector('.account-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
   });
   it('弹框打开后 GitHub 身份证明过期时提供重新验证入口', async () => {
     mocks.get.mockResolvedValue({ status: 200, data: { hasPassword: false, githubBound: true, recentGithub: true } });
@@ -159,14 +160,14 @@ describe('更换邮箱弹框', () => {
     input('account-email-new', 'new@example.com');
     await nextTick();
     await submit();
-    expect(host.textContent).toContain('通过 GitHub 重新验证');
-    expect((host.querySelector('.email-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
+    expect(host.textContent).toContain('用 GitHub 验证身份');
+    expect((host.querySelector('.account-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
   });
   it('账号加载失败保留重试，不能继续发送', async () => {
     mocks.get.mockRejectedValue(new Error('offline'));
     await mount();
     expect(host.textContent).toContain('账号信息加载失败');
-    expect((host.querySelector('.email-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
+    expect((host.querySelector('.account-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
   });
   it('切号后忽略旧请求的迟到成功响应，不退出新账号', async () => {
     await mount();

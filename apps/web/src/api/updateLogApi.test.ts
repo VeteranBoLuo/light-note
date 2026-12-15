@@ -4,7 +4,7 @@ const apiBasePost = vi.hoisted(() => vi.fn());
 
 vi.mock('@/http/request', () => ({ apiBasePost }));
 
-const { listUpdateLogs, updateLogMarkdownSummaryItems } = await import('./updateLogApi');
+const { listUpdateLogs } = await import('./updateLogApi');
 
 describe('updateLogApi', () => {
   beforeEach(() => {
@@ -50,16 +50,5 @@ describe('updateLogApi', () => {
       }),
       expect.objectContaining({ title: '旧版本', summary: '', highlights: ['修复 A'] }),
     ]);
-  });
-
-  it('从 Markdown 列表生成兼容摘要，并忽略独立图片', () => {
-    expect(
-      updateLogMarkdownSummaryItems(
-        ['## 更新内容', '1. **新增** [图片上传](https://example.com)', '- [x] 修复编辑回显', '![截图](/image.png)'].join(
-          '\n',
-        ),
-        4,
-      ),
-    ).toEqual(['新增 图片上传', '修复编辑回显']);
   });
 });

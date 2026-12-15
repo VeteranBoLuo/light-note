@@ -1,103 +1,105 @@
 <template>
-  <BModal
+  <AccountDialog
     v-model:visible="visible"
     :title="t('accountSettings.changeEmail')"
-    width="var(--ui-layout-480, 480px)"
-    :mask-closable="false"
+    :heading-icon="icon.account.mail"
+    :hint="loading || loadFailed ? '' : t('accountSettings.emailSessionHint')"
     :close-disabled="busy"
     @ok="submit"
   >
-    <div class="email-form">
-      <BLoading v-if="loading" :loading="true" />
-      <div v-else-if="loadFailed" role="alert">
-        {{ t('accountSettings.accountFailed') }}
-        <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>
-      </div>
-      <template v-else>
-        <p class="email-hint">{{ t('accountSettings.changeEmailHint') }}</p>
-        <p class="email-hint">{{ t('accountSettings.email') }}{{ account.email }}</p>
-        <template v-if="!challenge">
-          <div class="email-field">
-            <label for="account-email-new">{{ t('accountSettings.newEmail') }}</label>
-            <BInput
-              id="account-email-new"
-              v-model:value="email"
-              type="email"
-              :maxlength="254"
-              autocomplete="email"
-              :disabled="busy"
-              :placeholder="t('accountSettings.newEmailPlaceholder')"
-              @enter="submit"
-            />
-          </div>
-          <div v-if="!useGithub && account.hasPassword !== false" class="email-field">
-            <label for="account-email-password">{{ t('accountSettings.oldPassword') }}</label>
-            <BInput
-              id="account-email-password"
-              v-model:value="oldPassword"
-              type="password"
-              :maxlength="64"
-              autocomplete="current-password"
-              :disabled="busy"
-              :placeholder="t('accountSettings.oldPlaceholder')"
-              @enter="submit"
-            />
-          </div>
-          <p v-if="useGithub && account.recentGithub" class="email-verified">{{
-            t('accountSettings.githubIdentityVerified')
-          }}</p>
-          <BButton
-            v-if="account.githubBound && !account.recentGithub"
-            type="text"
-            :loading="githubStarting"
-            :disabled="busy && !githubStarting"
-            @click="verifyGithub"
-            >{{ t('accountSettings.verifyGithubIdentity') }}</BButton
-          >
-          <p v-if="account.hasPassword === false && !account.githubBound" class="email-error" role="alert">
-            {{ t('accountSettings.emailIdentityUnavailable') }}
-          </p>
-        </template>
-        <template v-else>
-          <p class="email-hint">{{ t('accountSettings.newEmailCodeSent', { email: maskedEmail }) }}</p>
-          <div class="email-field">
-            <label for="account-email-code">{{ t('accountSettings.emailCode') }}</label>
-            <BInput
-              id="account-email-code"
-              v-model:value="code"
-              type="tel"
-              :maxlength="6"
-              autocomplete="one-time-code"
-              :disabled="busy"
-              :placeholder="t('accountSettings.codePlaceholder')"
-              @enter="submit"
-            />
-          </div>
-          <BButton type="text" :disabled="busy" @click="editEmail">{{ t('accountSettings.editNewEmail') }}</BButton>
-        </template>
-        <p v-if="error" class="email-error" role="alert">{{ error }}</p>
-      </template>
+    <BLoading v-if="loading" :loading="true" />
+    <div v-else-if="loadFailed" role="alert">
+      {{ t('accountSettings.accountFailed') }}
+      <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>
     </div>
-    <template #footer>
-      <div class="email-actions">
-        <BButton :disabled="busy" @click="visible = false">{{ t('common.cancel') }}</BButton>
-        <BButton
-          type="primary"
-          :loading="sending || saving"
-          :disabled="loading || loadFailed || githubStarting || !canVerifyIdentity || (!challenge && countdown > 0)"
-          @click="submit"
+    <template v-else>
+      <div class="current-email">
+        <SvgIcon :src="icon.account.mail" size="20" aria-hidden="true" />
+        <div
+          ><span>{{ t('accountSettings.currentEmail') }}</span
+          ><strong>{{ account.email || '—' }}</strong></div
         >
-          {{
-            challenge
-              ? t('accountSettings.confirmEmailChange')
-              : countdown > 0
-                ? t('accountSettings.resendIn', { n: countdown })
-                : t('accountSettings.sendNewEmailCode')
-          }}
-        </BButton>
       </div>
+      <template v-if="!challenge">
+        <div class="account-field">
+          <label for="account-email-new">{{ t('accountSettings.newEmail') }}</label>
+          <BInput
+            height="40px"
+            id="account-email-new"
+            v-model:value="email"
+            type="email"
+            :maxlength="254"
+            autocomplete="email"
+            :disabled="busy"
+            :placeholder="t('accountSettings.newEmailPlaceholder')"
+            @enter="submit"
+          />
+        </div>
+        <div v-if="!useGithub && account.hasPassword !== false" class="account-field">
+          <label for="account-email-password">{{ t('accountSettings.oldPassword') }}</label>
+          <AccountPasswordInput
+            id="account-email-password"
+            v-model:value="oldPassword"
+            :maxlength="64"
+            autocomplete="current-password"
+            :disabled="busy"
+            :placeholder="t('accountSettings.oldPlaceholder')"
+            @enter="submit"
+          />
+        </div>
+        <p v-if="useGithub && account.recentGithub" class="email-verified">{{
+          t('accountSettings.githubIdentityVerified')
+        }}</p>
+        <BButton
+          v-if="account.githubBound && !account.recentGithub"
+          type="text"
+          :loading="githubStarting"
+          :disabled="busy && !githubStarting"
+          @click="verifyGithub"
+          >{{ t('accountSettings.verifyGithubIdentity') }}</BButton
+        >
+        <p v-if="account.hasPassword === false && !account.githubBound" class="account-error" role="alert">
+          {{ t('accountSettings.emailIdentityUnavailable') }}
+        </p>
+      </template>
+      <template v-else>
+        <p class="account-info">{{ t('accountSettings.newEmailCodeSent', { email: maskedEmail }) }}</p>
+        <div class="account-field">
+          <label for="account-email-code">{{ t('accountSettings.emailCode') }}</label>
+          <BInput
+            height="40px"
+            id="account-email-code"
+            v-model:value="code"
+            type="tel"
+            :maxlength="6"
+            autocomplete="one-time-code"
+            :disabled="busy"
+            :placeholder="t('accountSettings.codePlaceholder')"
+            @enter="submit"
+          />
+        </div>
+        <BButton type="text" :disabled="busy" @click="editEmail">{{ t('accountSettings.editNewEmail') }}</BButton>
+      </template>
+      <p v-if="error" class="account-error" role="alert">{{ error }}</p>
     </template>
-  </BModal>
+    <template #actions>
+      <BButton :disabled="busy" @click="visible = false">{{ t('common.cancel') }}</BButton>
+      <BButton
+        type="primary"
+        :loading="sending || saving"
+        :disabled="loading || loadFailed || githubStarting || !canVerifyIdentity || (!challenge && countdown > 0)"
+        @click="submit"
+      >
+        {{
+          challenge
+            ? t('accountSettings.confirmEmailChange')
+            : countdown > 0
+              ? t('accountSettings.resendIn', { n: countdown })
+              : t('accountSettings.sendNewEmailCode')
+        }}
+      </BButton>
+    </template>
+  </AccountDialog>
 </template>
 
 <script setup lang="ts">
@@ -105,7 +107,10 @@
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
   import { apiBaseGet, apiBasePost } from '@/http/request';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import AccountDialog from './AccountDialog.vue';
+  import AccountPasswordInput from './AccountPasswordInput.vue';
+  import icon from '@/config/icon';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -266,47 +271,29 @@
 </script>
 
 <style scoped lang="less">
-  .email-form,
-  .email-field {
+  .current-email {
     display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .email-form {
-    gap: var(--ui-space-16, 16px);
-  }
-  .email-field {
-    gap: var(--ui-space-6, 6px);
-  }
-  .email-field label {
-    color: var(--text-color);
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    background: var(--account-tint);
+    border-radius: 10px;
+    color: var(--desc-color);
     font-size: var(--ui-font-13, 13px);
+    line-height: var(--ui-layout-20, 20px);
+    > div {
+      min-width: 0;
+    }
+    strong {
+      display: block;
+      color: var(--text-color);
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 600;
+    }
   }
-  .email-hint,
-  .email-error,
   .email-verified {
     margin: 0;
     font-size: var(--ui-font-13, 13px);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  .email-hint {
-    color: var(--desc-color);
-  }
-  .email-error {
-    color: var(--danger-color);
-  }
-  .email-verified {
     color: var(--primary-color);
-  }
-  .email-form > :deep(.b_btn) {
-    align-self: flex-start;
-  }
-  .email-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px) var(--ui-space-18, 18px);
   }
 </style>

@@ -38,12 +38,12 @@ function mount() {
 }
 it.each([
   ['deviceLimit', '通知设备数量已满', '通知连接数量已达上限'],
-  ['accountRequired', '请重新确认登录', '重新登录后再检查'],
-  ['serviceDisabled', '后台通知服务未开启', '联系管理员检查服务配置'],
+  ['accountRequired', '请重新登录', '重新登录后再检查'],
+  ['serviceDisabled', '后台通知服务未开启', '请联系管理员'],
   ['storageUnavailable', '通知连接信息无法保存', '检查存储空间后重试'],
   ['updateRequired', '请更新 App 以恢复通知', '请安装最新版轻笺'],
-  ['applicationMismatch', '安装包的通知配置不匹配', '当前服务匹配'],
-  ['installationRetired', '旧安装的通知连接已自动替换', '较新安装替换'],
+  ['applicationMismatch', '此版本暂时无法接收通知', '当前服务匹配'],
+  ['installationRetired', '通知已转到新安装的轻笺', '打开这台设备上新安装的轻笺'],
 ] as const)('explains %s while keeping system permission independent', (state, title, description) => {
   updateNativeNotificationStatus(state, 'alice');
   updateNativeNotificationDevice({ systemEnabled: true, settingsAvailable: true }, 'alice');

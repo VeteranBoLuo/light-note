@@ -110,7 +110,6 @@
   import TagCard from '@/components/home/TagCard.vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
-  import { bookmarkTagScopeCounts } from '@/utils/bookmarkTagTree';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import RightMenu from '@/components/base/RightMenu.vue';
   import router from '@/router';
@@ -166,7 +165,7 @@
   });
   const showChildBookmarks = computed(() => {
     if (!tagViewId.value || user.preferences.bookmarkIncludeDescendants === true) return false;
-    const counts = bookmarkTagScopeCounts(bookmark.tagList, tagViewId.value);
+    const counts = bookmark.tagScopeCounts.get(tagViewId.value);
     return Boolean(counts?.total);
   });
   function showDescendantBookmarks() {

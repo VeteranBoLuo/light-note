@@ -9,6 +9,7 @@ declare module 'vue-router' {
     mobileTopSwitcher?: boolean;
     mobileBottomNav?: boolean;
     mobileCompactResourceHeading?: boolean;
+    revalidateNoteLibraryTree?: boolean;
   }
 }
 

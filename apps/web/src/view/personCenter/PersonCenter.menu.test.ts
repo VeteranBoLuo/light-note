@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import icon from '@/config/icon';
+import zhCN from '@/i18n/locales/zh-CN';
+import enUS from '@/i18n/locales/en-US';
 import {
   DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES,
   MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES,
@@ -18,32 +20,47 @@ const mobileSource = source('src/view/personCenter/PersonCenterMobile.vue');
 describe('personal center menu contract', () => {
   it('keeps the desktop hierarchy deliberate and separates secondary actions', () => {
     expect(DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES.map((entry) => entry.name)).toEqual([
+      'membership',
       'growth',
       'entitlementStore',
       'settings',
-      'trash',
       'coBuild',
       'feedback',
       'help',
       'updateLogs',
     ]);
-    expect(desktopSource).toContain('<div class="menu-group-divider" aria-hidden="true" />');
     expect(PERSON_CENTER_ENTRIES.trash.tone).toBe('neutral');
   });
 
-  it('移动端常用入口以整理中心替换回收站，并把回收站下沉到管理工具', () => {
+  it('桌面快捷入口在两种语言下都有名称，并沿用共享目录的目标和图标', () => {
+    for (const entry of DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES) {
+      const original = PERSON_CENTER_ENTRIES[entry.name];
+      expect(entry.path).toBe(original.path);
+      expect(entry.icon).toBe(original.icon);
+      for (const messages of [zhCN, enUS]) {
+        const label = entry.labelKey
+          .split('.')
+          .reduce<unknown>((group, key) => (group as Record<string, unknown>)?.[key], messages);
+        expect(label).toEqual(expect.stringMatching(/\S/));
+      }
+    }
+  });
+
+  it('手机常用入口包含会员中心和整理中心，回收站放在管理工具', () => {
     expect(MOBILE_PERSON_CENTER_QUICK_ENTRIES.map((entry) => entry.name)).toEqual([
-      'growth',
+      'membership',
       'entitlementStore',
       'resourceCenter',
       'organize',
     ]);
+    expect(PERSON_CENTER_ENTRIES.membership.path).toBe('/membership');
+    expect(PERSON_CENTER_ENTRIES.membership.icon).toBe(icon.growth.crown);
     expect(PERSON_CENTER_ENTRIES.organize.path).toBe('/organize');
     expect(PERSON_CENTER_ENTRIES.organize.icon).toBe(icon.ai.organize);
     expect(MOBILE_PERSON_CENTER_MANAGEMENT_ENTRIES.map((entry) => entry.name)).toEqual(['trash']);
     expect(PERSON_CENTER_ENTRIES.trash.mobilePath).toBe('/ptrash');
+    expect(PERSON_CENTER_ENTRIES.communityProfile.path).toBe('/community/profile');
     expect(MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES.map((entry) => entry.name)).toEqual([
-      'communityProfile',
       'coBuild',
       'feedback',
       'help',
@@ -58,21 +75,22 @@ describe('personal center menu contract', () => {
       expect(entry.icon).not.toBe(icon.nullImg);
     }
 
+    for (const glyph of [
+      icon.pwa.desktop,
+      icon.navigation.sun,
+      icon.navigation.moon,
+      icon.language,
+      icon.pwa.check,
+      icon.arrow_right,
+      icon.card_edit,
+    ]) {
+      expect(glyph).toBeTruthy();
+      expect(glyph).not.toBe(icon.nullImg);
+    }
     for (const svg of Object.values(icon.userCenter.menu)) {
       expect(svg).toContain('viewBox="0 0 24 24"');
       expect(svg).toContain('currentColor');
     }
-  });
-
-  it('uses BButton with left-aligned fixed icon slots and explicit semantic tones', () => {
-    expect(desktopSource).toContain('import BButton');
-    expect(desktopSource).toContain('justify-content: flex-start');
-    expect(desktopSource).toMatch(/\.menu-entry__icon\s*\{[\s\S]*?width:\s*24px;[\s\S]*?height:\s*24px;/);
-    expect(desktopSource).toContain('<svg-icon size="16" :src="menuItem.icon"');
-    expect(desktopSource).toContain('.menu-entry--growth .menu-entry__icon');
-    expect(desktopSource).toContain('.menu-entry--store .menu-entry__icon');
-    expect(desktopSource).toContain('.menu-entry--community .menu-entry__icon');
-    expect(desktopSource).not.toContain('class="flex-center li"');
   });
 
   it('keeps visitor, signed-in and unread-growth states explicit', () => {

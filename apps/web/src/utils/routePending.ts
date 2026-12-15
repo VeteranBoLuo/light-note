@@ -24,6 +24,12 @@ function update(to: RouteLocationNormalized, patch: Partial<RoutePendingState>) 
   if (state.value?.to === to) state.value = { ...state.value, ...patch };
 }
 
+function finishNavigation(to: RouteLocationNormalized) {
+  const pending = state.value?.to;
+  // 重定向回当前页会跳过 beforeEach，结束时仍需清理同一次导航的等待状态。
+  if (pending && (pending.redirectedFrom ?? pending) === (to.redirectedFrom ?? to)) clear();
+}
+
 /** Vue Router 解析懒加载组件后会把记录里的加载函数替换成组件对象。 */
 function hasUnresolvedComponent(to: RouteLocationNormalized) {
   return to.matched.some((record) =>
@@ -46,12 +52,8 @@ export function installRoutePending(router: Router) {
       setTimeout(() => update(to, { slow: true }), ROUTE_PENDING_SLOW_DELAY),
     ];
   });
-  router.afterEach((to) => {
-    if (state.value?.to === to) clear();
-  });
-  router.onError((_error, to) => {
-    if (state.value?.to === to) clear();
-  });
+  router.afterEach(finishNavigation);
+  router.onError((_error, to) => finishNavigation(to));
 }
 
 export function useRoutePending() {

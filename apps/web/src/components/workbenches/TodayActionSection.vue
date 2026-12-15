@@ -1,5 +1,6 @@
 <template>
   <section
+    v-show="!desk || visibleTodos.length > 0"
     class="today-actions"
     :class="{ 'today-actions--contained': contained, 'today-actions--compact-empty': compactEmpty }"
     :aria-label="t('workbench.today.actionsTitle')"
@@ -47,21 +48,66 @@
             <BCheckbox
               class="today-action-row__check"
               :model-value="false"
-              :disabled="mutatingTodoId === todo.id"
+              :disabled="!!user.adminContext || todoBusy"
               :aria-label="t('workbench.today.completeTodo', { title: todo.title })"
               @update:model-value="completeTodo(todo)"
             />
             <div class="today-action-row__main">
-              <span class="today-action-row__title">{{ todo.title }}</span>
-              <span class="today-action-row__meta">
+              <BButton
+                type="text"
+                class="today-action-row__open"
+                :title="todo.title"
+                :aria-label="todo.priority === 2 ? todo.title + ' · ' + t('workbench.desk.highPriority') : todo.title"
+                @click="router.push({ path: '/inbox', query: { tab: 'todo', todoId: todo.id } })"
+              >
+                <span class="today-action-row__title">{{ todo.title }}</span>
+                <BChip
+                  v-if="todo.priority === 2"
+                  class="today-action-row__priority"
+                  tone="danger"
+                  :title="t('workbench.desk.highPriority')"
+                >
+                  {{ t('inbox.todoPriority2') }}
+                </BChip>
+              </BButton>
+              <span v-if="todo.overdue || todo.dueLabel" class="today-action-row__meta">
                 <span v-if="todo.overdue" class="is-overdue">{{ t('workbench.today.overdueBadge') }}</span>
                 <span>{{ todo.dueLabel }}</span>
               </span>
             </div>
-            <div class="today-action-row__actions">
+            <BActionMenu
+              v-if="desk && !user.adminContext"
+              placement="bottom-right"
+              :width="208"
+              :aria-label="t('mobileNavigation.moreActions')"
+              :disabled="todoBusy"
+              :items="todoMenuItems(todo)"
+              @select="selectTodoAction(todo, $event)"
+            >
+              <template #item-snooze="{ close }">
+                <TodoSnoozeMenu
+                  :disabled="todoBusy"
+                  @select="
+                    close();
+                    snoozeTodo(todo, $event);
+                  "
+                />
+              </template>
+              <BButton
+                icon-only
+                type="text"
+                size="small"
+                tone="muted"
+                :aria-label="t('mobileNavigation.moreActions') + ' · ' + todo.title"
+                :disabled="todoBusy"
+              >
+                <SvgIcon :src="icon.common.more" size="16" />
+              </BButton>
+            </BActionMenu>
+            <div v-else-if="!desk" class="today-action-row__actions">
               <!-- 重复待办不会被顺延(会打乱周期)，按钮就不能也叫「明天再看」，否则又是一个
                    承诺了做不到的事的按钮 —— 它对这类待办只推提醒 -->
-              <BButton size="small" :disabled="mutatingTodoId === todo.id" @click="snoozeTodo(todo)">
+              <BButton size="small" :disabled="todoBusy" @click="snoozeTodo(todo)">
                 {{
                   isRecurringTodo(todo) ? t('workbench.today.snoozeReminderOnly') : t('workbench.today.snoozeTomorrow')
                 }}
@@ -69,7 +115,7 @@
               <BButton
                 size="small"
                 class="today-action-row__secondary"
-                :disabled="mutatingTodoId === todo.id"
+                :disabled="todoBusy"
                 @click="editTodo(todo)"
               >
                 {{ t('inbox.editTodo') }}
@@ -148,6 +194,17 @@
       </div>
     </div>
 
+    <!-- 最后一项完成后列表会隐藏，撤销入口仍需保留到超时。 -->
+    <Teleport to="body">
+      <TodoUndoToast
+        v-if="undoAction"
+        :action="undoAction"
+        :mobile="bookmark.isMobile"
+        :loading="todoBusy"
+        @undo="undoCompletion"
+        @dismiss="undoAction = null"
+      />
+    </Teleport>
     <AsyncFeatureLoadingOverlay v-if="todoEditorLoading" />
     <component
       :is="todoEditor"
@@ -164,29 +221,32 @@
   import { computed, ref, shallowRef, watch, onBeforeUnmount, nextTick, type Component } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
+  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
+  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import AsyncFeatureLoadingOverlay from '@/components/base/AsyncFeatureLoadingOverlay.vue';
   import { loadTodayTodoEditor } from './todayTodoEditorLoader';
-  import { useUserStore } from '@/store';
+  import TodoUndoToast from '@/components/todo/TodoUndoToast.vue';
+  import TodoSnoozeMenu from '@/components/todo/TodoSnoozeMenu.vue';
+  import { bookmarkStore, inboxStore, useUserStore } from '@/store';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
   import icon from '@/config/icon';
   import { completeInbox, type InboxResourceType } from '@/api/inboxApi';
   import {
+    batchSetTodoStatus,
     completeTodo as completeTodoApi,
     previewTodoPlanUpdateV2,
     snoozeTodo as snoozeTodoApi,
-    updateTodo as updateTodoApi,
     updateTodoPlanV2,
     type TodoItem,
   } from '@/api/todoApi';
-  import { inboxStore } from '@/store';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import { recordOperation } from '@/api/commonApi';
-  import { todoSnoozeAt } from '@/utils/todoPlanning';
+  import { isTodoOverdue, todoSnoozeAt, type TodoSnoozePreset } from '@/utils/todoPlanning';
   import { generateUUID } from '@/utils/common';
   import { normalizeCurrentTodoPlanDraft } from '@/components/todo/todoDraftNormalizer';
 
@@ -205,18 +265,18 @@
   const props = withDefaults(
     defineProps<{
       /**
-       * 权威总数。明细数组是被服务端上限截断的（待整理最多 3 条、待办最多 7 条），
+       * 权威总数。明细数组是被服务端上限截断的，
        * 用它的 length 当分组数量会让计数停在上限上不再变化。
        * 不传时回落到数组长度，保持旧调用方行为。
        */
       todoTotal?: number;
       inboxTotal?: number;
-      overdueTodos: TodoItem[];
-      dueTodayTodos: TodoItem[];
+      todos: TodoItem[];
       inboxItems: WorkbenchInboxItem[];
       loading?: boolean;
       showHeader?: boolean;
       contained?: boolean;
+      desk?: boolean;
       compactEmpty?: boolean;
       showEmptyAction?: boolean;
     }>(),
@@ -235,7 +295,11 @@
 
   const removedTodoIds = ref<Set<string>>(new Set());
   const removedInboxKeys = ref<Set<string>>(new Set());
-  const mutatingTodoId = ref('');
+  const bookmark = bookmarkStore();
+  const mutatingTodo = ref(false);
+  const undoing = ref(false);
+  const todoBusy = computed(() => mutatingTodo.value || undoing.value);
+  const undoAction = ref<{ kind: 'complete'; ids: string[] } | null>(null);
   const mutatingInboxKey = ref('');
   const user = useUserStore();
   const editorIdentity = computed(() => buildNoteDetailRequestScope(user));
@@ -246,7 +310,7 @@
   const editingTodo = ref<TodoItem | null>(null);
 
   watch(
-    () => [props.overdueTodos, props.dueTodayTodos, props.inboxItems],
+    () => [props.todos, props.inboxItems],
     () => {
       removedTodoIds.value = new Set();
       removedInboxKeys.value = new Set();
@@ -255,13 +319,13 @@
 
   const localTodos = computed<TodayTodoRow[]>(() => {
     const seen = new Set<string>();
-    return [...props.overdueTodos.map(markOverdue(true)), ...props.dueTodayTodos.map(markOverdue(false))].filter(
-      (item) => {
+    return props.todos
+      .filter((item) => {
         if (!item.id || seen.has(item.id) || removedTodoIds.value.has(item.id)) return false;
         seen.add(item.id);
         return true;
-      },
-    );
+      })
+      .map((item) => ({ ...item, overdue: isTodoOverdue(item), dueLabel: formatDueLabel(parseDate(item.dueAt)) }));
   });
   const localInbox = computed(() =>
     props.inboxItems.filter((item) => item.resourceId && !removedInboxKeys.value.has(inboxKey(item))),
@@ -269,11 +333,12 @@
 
   /**
    * 桌面工作台把行动区当作摘要而非完整列表，四条是整个区域的共同预算。
-   * 两组同时存在时，待办按「逾期 → 今天到期」优先展示，但最多占三条，
+   * 保留服务端智能排序。两组同时存在时，待办最多占三条，
    * 始终给待整理保留一条；移动端继续走页面主滚动并展示接口返回的全部明细。
    */
   const CONTAINED_ACTION_LIMIT = 4;
   const visibleTodos = computed(() => {
+    if (props.desk) return localTodos.value.slice(0, 3);
     if (!props.contained) return localTodos.value;
     const todoLimit = localInbox.value.length ? CONTAINED_ACTION_LIMIT - 1 : CONTAINED_ACTION_LIMIT;
     return localTodos.value.slice(0, todoLimit);
@@ -301,14 +366,6 @@
   const inboxCount = computed(() =>
     resolveGroupCount(props.inboxTotal, removedInboxKeys.value.size, localInbox.value.length),
   );
-
-  function markOverdue(fromOverdueGroup: boolean) {
-    return (item: TodoItem): TodayTodoRow => {
-      const due = parseDate(item.dueAt);
-      const overdue = fromOverdueGroup || (Boolean(due) && (due as Date).getTime() < Date.now());
-      return { ...item, overdue, dueLabel: formatDueLabel(due) };
-    };
-  }
 
   function parseDate(value?: string | null) {
     if (!value) return null;
@@ -343,7 +400,30 @@
   }
 
   function isRecurringTodo(item: TodoItem) {
-    return Boolean(item.recurrence || item.seriesId);
+    return Boolean(item.seriesId);
+  }
+
+  function canPostpone(item: TodoItem) {
+    const due = parseDate(item.dueAt || item.startAt || (item.occurrenceDate && item.occurrenceDate + 'T00:00:00'));
+    const tomorrow = new Date();
+    tomorrow.setHours(24, 0, 0, 0);
+    return !isRecurringTodo(item) && (!due || due < tomorrow);
+  }
+
+  function todoMenuItems(item: TodayTodoRow) {
+    return [
+      { key: 'snooze', label: t('inbox.todoSnooze') },
+      { key: 'divider', divider: true },
+      { key: 'edit', label: t('inbox.editTodo'), icon: icon.table_edit },
+      ...(canPostpone(item)
+        ? [{ key: 'tomorrow', label: t('workbench.today.snoozeTomorrow'), icon: icon.todoWorkspace.calendar }]
+        : []),
+    ];
+  }
+
+  function selectTodoAction(item: TodayTodoRow, key: string) {
+    if (key === 'edit') void editTodo(item);
+    if (key === 'tomorrow' && canPostpone(item)) void snoozeTodo(item);
   }
 
   async function postponeV2SingleTodo(item: TodoItem, targetAt: string) {
@@ -362,65 +442,96 @@
     );
   }
 
+  let disposed = false;
+  watch(editorIdentity, () => {
+    undoAction.value = null;
+  });
+
+  function canMutate() {
+    return !todoBusy.value && !user.adminContext && !blockGuestWrite('workbench-today-todo', t('inbox.guestPrompt'));
+  }
+
+  function refreshAfterStatusChange() {
+    void inbox.refreshCount();
+    emit('refresh');
+  }
+
   async function completeTodo(item: TodayTodoRow) {
-    if (blockGuestWrite('workbench-today-todo', t('inbox.guestPrompt'))) return;
-    mutatingTodoId.value = item.id;
+    if (!canMutate()) return;
+    const owner = editorIdentity.value;
+    mutatingTodo.value = true;
     try {
       const res = await completeTodoApi(item.id);
-      if (res.status === 200) {
-        removedTodoIds.value = new Set([...removedTodoIds.value, item.id]);
-        recordOperation({ module: '工作台', operation: '今日行动完成待办' });
-        message.success(t('workbench.today.todoCompleted'));
-        void inbox.refreshCount();
-        emit('refresh');
-      } else {
-        message.error(t('workbench.today.actionFailed'));
-      }
+      if (disposed || owner !== editorIdentity.value || String(res.status) === 'preview') return;
+      if (res.status !== 200) return message.error(t('workbench.today.actionFailed'));
+      removedTodoIds.value.add(item.id);
+      recordOperation({ module: '工作台', operation: '今日行动完成待办' });
+      const ids = new Set(undoAction.value?.ids);
+      ids.add(item.id);
+      undoAction.value = { kind: 'complete', ids: [...ids] };
+      refreshAfterStatusChange();
     } catch {
-      message.error(t('workbench.today.actionFailed'));
+      if (!disposed && owner === editorIdentity.value) message.error(t('workbench.today.actionFailed'));
     } finally {
-      mutatingTodoId.value = '';
+      mutatingTodo.value = false;
     }
   }
 
-  /**
-   * 工作台的「明天再看」是「这件事今天不做了」，所以要顺延 dueAt，而不是只推提醒。
-   *
-   * 原来复用了待办页的「稍后提醒」接口，它只改 todo_reminders.scheduled_at；
-   * 而今日区是按 dueAt 判逾期的，于是逾期待办点完照旧赖在这里（乐观移除后一刷新就回来），
-   * 今天到期的那种则会在明天变成逾期再冒出来。待办页的「稍后提醒」语义本来就是提醒，那边不动。
-   *
-   * 重复待办例外：v1 会按当前 dueAt 推算下一项，v2 则已有独立的系列日程；
-   * 都不能从工作台偷偷移动当前截止时间并改变系列语义。因此重复待办只推提醒、条目留在今日区。
-   * v2 单任务修改日期时必须走计划预览和“当前项”更新，保证提醒 Job 与日期同步重算。
-   */
-  async function snoozeTodo(item: TodayTodoRow) {
-    if (blockGuestWrite('workbench-today-todo', t('inbox.guestPrompt'))) return;
-    mutatingTodoId.value = item.id;
-    const targetAt = todoSnoozeAt('tomorrow');
-    const recurring = isRecurringTodo(item);
+  async function undoCompletion() {
+    const action = undoAction.value;
+    if (!action || !canMutate()) return;
+    undoing.value = true;
     try {
-      const res = recurring
+      const res = await batchSetTodoStatus(action.ids, 'pending', { undoCompletion: true });
+      if (disposed || action !== undoAction.value || String(res.status) === 'preview') return;
+      if (res.status === 200 && Number(res.data?.affected) === action.ids.length) {
+        for (const id of action.ids) removedTodoIds.value.delete(id);
+        undoAction.value = null;
+        message.success(t('inbox.todoUndoSuccess'));
+      } else {
+        message.warning(t('inbox.todoUndoFailed'));
+      }
+      refreshAfterStatusChange();
+    } catch {
+      if (!disposed && action === undoAction.value) message.warning(t('inbox.todoUndoFailed'));
+    } finally {
+      undoing.value = false;
+    }
+  }
+
+  // 单任务顺延走当前项预览与更新，重算提醒。系列实例和明确的推迟操作只改提醒。
+  async function snoozeTodo(item: TodayTodoRow, preset?: TodoSnoozePreset) {
+    if (!canMutate()) return;
+    const owner = editorIdentity.value;
+    mutatingTodo.value = true;
+    const targetAt = todoSnoozeAt(preset ?? 'tomorrow');
+    const reminderOnly = !!preset || isRecurringTodo(item);
+    try {
+      const res = reminderOnly
         ? await snoozeTodoApi(item.id, targetAt, { silent: true })
-        : Number(item.planVersion || 1) === 2
-          ? await postponeV2SingleTodo(item, targetAt)
-          : await updateTodoApi(item.id, { dueAt: targetAt }, { silent: true });
+        : await postponeV2SingleTodo(item, targetAt);
+      if (disposed || owner !== editorIdentity.value || String(res.status) === 'preview') return;
       if (res.status === 200) {
         // 只有真的顺延了截止时间才从今日区移除；重复待办仍属于今天，留着才和提示一致
-        if (!recurring) removedTodoIds.value = new Set([...removedTodoIds.value, item.id]);
+        if (!reminderOnly) removedTodoIds.value.add(item.id);
         recordOperation({
           module: '工作台',
-          operation: recurring ? '今日行动推迟提醒(重复待办)' : '今日行动顺延待办到明天',
+          operation: reminderOnly ? '今日行动推迟提醒' : '今日行动顺延待办到明天',
         });
-        message.success(recurring ? t('workbench.today.snoozeRecurringHint') : t('workbench.today.snoozedToTomorrow'));
+        const feedback = preset
+          ? 'inbox.todoSnoozed'
+          : reminderOnly
+            ? 'workbench.today.snoozeRecurringHint'
+            : 'workbench.today.snoozedToTomorrow';
+        message.success(t(feedback));
         emit('refresh');
       } else {
         message.error(res.msg || t('inbox.todoSnoozeFailed'));
       }
     } catch (error: any) {
-      message.error(error?.message || t('inbox.todoSnoozeFailed'));
+      if (!disposed && owner === editorIdentity.value) message.error(error?.message || t('inbox.todoSnoozeFailed'));
     } finally {
-      mutatingTodoId.value = '';
+      mutatingTodo.value = false;
     }
   }
 
@@ -453,7 +564,10 @@
     editingTodo.value = null;
   }
   watch([editorIdentity, () => router.currentRoute.value.fullPath], resetEditor, { flush: 'sync' });
-  onBeforeUnmount(resetEditor);
+  onBeforeUnmount(() => {
+    disposed = true;
+    resetEditor();
+  });
 
   function afterTodoSaved() {
     editingTodo.value = null;
@@ -638,6 +752,7 @@
 
   .today-actions__rows {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .today-action-row {
@@ -708,6 +823,7 @@
   }
 
   .today-action-row__title {
+    min-width: 0;
     color: var(--text-color);
     font-size: var(--ui-font-14, 14px);
     font-weight: 500;
@@ -717,9 +833,16 @@
     white-space: nowrap;
   }
 
+  .today-action-row__priority {
+    margin-inline-start: var(--ui-space-6, 6px);
+    min-height: var(--ui-layout-18, 18px);
+    padding: 0 var(--ui-space-6, 6px);
+  }
+
   .today-action-row__open.b_btn {
     width: 100%;
     min-width: 0;
+    min-height: var(--ui-layout-30, 30px);
     height: auto;
     padding: 0;
     justify-content: flex-start;

@@ -6,11 +6,27 @@
     embedded-mobile
   >
     <div class="person-center-layout" :class="{ 'person-center-layout--mobile': bookmark.isMobile }">
+      <header class="profile-header" :class="{ 'on-dark': cover?.dark && !scrolled, 'is-scrolled': scrolled }">
+        <BButton class="profile-back" :aria-label="t('common.back')" @click="goBack">
+          <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
+        </BButton>
+        <h1>{{ t('personCenter.title') }}</h1>
+        <div v-if="user.role !== 'visitor'" class="profile-bell"><NotificationBell /></div>
+      </header>
       <div
         ref="menuScrollElement"
+        @scroll.passive="syncHeader"
         class="person-menu-scroll"
         :class="{ 'person-menu-scroll--mobile': bookmark.isMobile, 'no-scrollbar': bookmark.isMobile }"
       >
+        <div class="profile-cover" :class="{ 'is-default': !cover, 'is-light': cover && !cover.dark }">
+          <ProfileBackgroundArt
+            v-if="cover"
+            :background-id="identityProfile.backgroundId"
+            :paused="appearanceOpen === true"
+          />
+          <ProfileCoverAction v-if="!isGuest" @change="openBackground" />
+        </div>
         <section class="profile-card">
           <div class="profile-card__identity">
             <BButton
@@ -26,10 +42,18 @@
                 :size="dimension(48, 'icon')"
                 :decorative="false"
               />
-              <svg-icon v-else img-id="viewUserImg" size="58" :src="user.headPicture || icon.navigation.user" />
+              <svg-icon v-else img-id="viewUserImg" size="68" :src="user.headPicture || icon.navigation.user" />
             </BButton>
             <div class="profile-card__copy">
-              <strong>{{ user.alias || t('personCenter.defaultNickname') }}</strong>
+              <div class="profile-card__name">
+                <strong>{{ user.alias || t('personCenter.defaultNickname') }}</strong>
+                <MembershipBadge
+                  v-if="isLifetimeMember"
+                  chip
+                  interactive
+                  @click="goToProfileModule('/membership')"
+                />
+              </div>
               <span v-if="user.email">{{ user.email }}</span>
             </div>
             <BButton class="profile-card__edit" @click="goToProfileModule('/myInfo')">
@@ -38,6 +62,67 @@
             </BButton>
           </div>
 
+          <ProfileSocialLinks
+            v-if="showSocial"
+            :counts="counts"
+            @open="relationKind = $event"
+            @profile="goToProfileModule(PERSON_CENTER_ENTRIES.communityProfile.path)"
+          />
+
+          <div class="profile-benefits" :class="{ 'is-member': isLifetimeMember }">
+            <BButton
+              class="profile-card__growth"
+              @click="goGrowth"
+              v-click-log="{ module: '个人中心', operation: '打开成长中心' }"
+            >
+              <span class="growth-title">
+                <SvgIcon :src="icon.userCenter.menu.growth" size="19" aria-hidden="true" />
+                <strong v-if="growthInfo">Lv.{{ growthInfo.level }} {{ growthInfo.name }}</strong>
+                <strong v-else>{{ growthLoading ? t('common.loading') : t('personCenter.growthUnavailable') }}</strong>
+                <span>{{ t('growth.entry') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" /></span>
+              </span>
+              <span v-if="growthInfo" class="growth-progress">
+                <BProgress
+                  size="small"
+                  :percent="growthInfo.progress"
+                  :aria-label="t('personCenter.growthProgress')"
+                  trail-color="var(--surface-border-color)"
+                />
+                <span
+                  >{{ growthInfo.exp
+                  }}<template v-if="growthInfo.nextLevelExp"> / {{ growthInfo.nextLevelExp }}</template> EXP</span
+                >
+              </span>
+            </BButton>
+            <div class="profile-card__assets" :aria-label="t('personCenter.assetOverview')">
+              <PointsBalanceSummary
+                layout="inline"
+                :points="growthInfo?.points"
+                :loading="growthLoading"
+                entry-source="移动个人中心"
+                @open-details="goPointsDetails"
+              />
+              <AiQuotaSummary layout="inline" entry-source="移动个人中心" @open-details="goAiQuotaDetails" />
+            </div>
+          </div>
+        </section>
+
+        <section :aria-label="t('personCenter.quickAccess')">
+          <div class="profile-quick-grid">
+            <BButton
+              v-for="entry in mobileQuickEntries"
+              :key="entry.name"
+              class="profile-quick-item"
+              :class="`profile-quick-item--${entry.name}`"
+              @click="goToProfileModule(entry.mobilePath || entry.path)"
+            >
+              <span class="profile-entry-icon"><SvgIcon :src="entry.icon" size="25" /></span>
+              <span>{{ t(entry.labelKey) }}</span>
+            </BButton>
+          </div>
+        </section>
+        <section class="profile-section profile-resources">
+          <h2>{{ t('personCenter.myResources') }}</h2>
           <div class="profile-card__stats" :aria-label="t('personCenter.resourceOverview')">
             <div class="profile-card__stat">
               <strong>{{ formatCompactNumber(user.bookmarkTotal) }}</strong>
@@ -52,67 +137,12 @@
               <span>{{ t('personCenter.storageUsed') }}</span>
             </div>
           </div>
-
-          <div class="profile-card__assets" :aria-label="t('personCenter.assetOverview')">
-            <PointsBalanceSummary
-              :points="growthInfo?.points"
-              :loading="growthLoading"
-              entry-source="移动个人中心"
-              @open-details="goPointsDetails"
-            />
-            <AiQuotaSummary
-              density="comfortable"
-              layout="tile"
-              entry-source="移动个人中心"
-              @open-details="goAiQuotaDetails"
-            />
-          </div>
-
-          <BButton
-            class="profile-card__growth"
-            @click="goGrowth"
-            v-click-log="{ module: '个人中心', operation: '打开成长中心' }"
-          >
-            <span class="profile-card__growth-icon">
-              <SvgIcon :src="icon.userCenter.growth" size="19" aria-hidden="true" />
-            </span>
-            <span class="profile-card__growth-body">
-              <span class="profile-card__growth-main">
-                <strong v-if="growthInfo">Lv.{{ growthInfo.level }} {{ growthInfo.name }}</strong>
-                <strong v-else>{{ growthLoading ? t('common.loading') : t('personCenter.growthUnavailable') }}</strong>
-                <span>{{ t('personCenter.growthProgress') }}</span>
-              </span>
-              <BProgress
-                v-if="growthInfo"
-                size="small"
-                :percent="growthInfo.progress"
-                :aria-label="t('personCenter.growthProgress')"
-              />
-            </span>
-            <SvgIcon class="profile-row-arrow" :src="icon.arrow_right" size="16" aria-hidden="true" />
-          </BButton>
         </section>
-
-        <section class="profile-section">
-          <h2>{{ t('personCenter.quickAccess') }}</h2>
-          <div class="profile-quick-grid">
-            <BButton
-              v-for="entry in mobileQuickEntries"
-              :key="entry.name"
-              class="profile-quick-item"
-              @click="goToProfileModule(entry.mobilePath || entry.path)"
-            >
-              <span class="profile-entry-icon"><SvgIcon :src="entry.icon" size="20" /></span>
-              <span>{{ t(entry.labelKey) }}</span>
-            </BButton>
-          </div>
-        </section>
-
         <section class="profile-section">
           <h2>{{ t('personCenter.appAndAccount') }}</h2>
           <MobileListSurface>
             <!-- 主题与语言已统一收敛到设置页，移动端个人中心只保留设置入口。 -->
-            <MobileListRow v-if="!isAndroidApp" interactive @click="handlePwaEntry">
+            <MobileListRow v-if="!isAndroidApp" class="installation-row" interactive @click="handlePwaEntry">
               <template #leading
                 ><span class="profile-entry-icon"><SvgIcon :src="icon.pwa.install" size="20" /></span
               ></template>
@@ -124,7 +154,7 @@
             App 内复用「安装 App」这一格:浏览器里是装 App、App 里是更新 App,同一位置的两种形态。
             不另开入口是刻意的 —— settingsRegistry 里已经写明安装类入口只保留这一处。
           -->
-            <MobileListRow v-else interactive @click="handleAppUpdateEntry">
+            <MobileListRow v-else class="installation-row" interactive @click="handleAppUpdateEntry">
               <template #leading
                 ><span class="profile-entry-icon"><SvgIcon :src="icon.pwa.android" size="20" /></span
               ></template>
@@ -137,7 +167,7 @@
             </MobileListRow>
             <MobileListRow interactive @click="goToProfileModule('/settings')">
               <template #leading
-                ><span class="profile-entry-icon"><SvgIcon :src="icon.userCenter.settingsGear" size="20" /></span
+                ><span class="profile-entry-icon"><SvgIcon :src="icon.userCenter.menu.settings" size="20" /></span
               ></template>
               <template #title>{{ t('settings.title') }}</template>
               <template #trailing><SvgIcon class="profile-row-arrow" :src="icon.arrow_right" size="17" /></template>
@@ -150,6 +180,7 @@
           <MobileListSurface>
             <MobileListRow
               v-for="entry in mobileCommunicationEntries"
+              :class="{ 'profile-cobuild': entry.name === 'coBuild' }"
               :key="entry.name"
               interactive
               @click="goToProfileModule(entry.path)"
@@ -158,7 +189,9 @@
                 ><span class="profile-entry-icon"><SvgIcon :src="entry.icon" size="20" /></span
               ></template>
               <template #title>{{ t(entry.labelKey) }}</template>
-              <template v-if="entry.descriptionKey" #subtitle>{{ t(entry.descriptionKey) }}</template>
+              <template v-if="entry.descriptionKey" #subtitle>{{
+                t(entry.name === 'coBuild' ? 'communityDirect.coBuildHint' : entry.descriptionKey)
+              }}</template>
               <template #trailing><SvgIcon class="profile-row-arrow" :src="icon.arrow_right" size="17" /></template>
             </MobileListRow>
           </MobileListSurface>
@@ -208,7 +241,15 @@
         </BButton>
       </div>
     </div>
-    <my-info v-if="userVisible" v-model:visible="userVisible" />
+    <ProfileAppearanceStudio
+      v-if="appearanceOpen !== null && !isGuest"
+      v-model:open="appearanceOpen"
+      :profile="identityProfile"
+      initial-tab="background"
+      @navigate="(destination) => goToProfileModule(destination === 'growth' ? '/growth' : '/growth?section=' + destination)"
+      @avatar-saved="loadGrowthTasks(true)"
+    />
+    <CommunityRelations v-if="relationKind" :kind="relationKind" :counts="counts" own @close="relationKind = null" />
     <ActionCardModal
       v-if="updateModalVisible"
       v-model:visible="updateModalVisible"
@@ -220,6 +261,12 @@
 </template>
 
 <script setup lang="ts">
+  import { useOwnRelations } from '@/composables/useOwnRelations';
+  import ProfileSocialLinks from '@/components/personCenter/ProfileSocialLinks.vue';
+  import NotificationBell from '@/components/notification/NotificationBell.vue';
+  import ProfileBackgroundArt from '@/components/growth/ProfileBackgroundArt.vue';
+  import ProfileCoverAction from '@/components/personCenter/ProfileCoverAction.vue';
+  import { useProfileCoverStudio } from '@/composables/useOwnAppearanceProfile';
   import { useCampaignEntry } from '@/composables/useCampaignEntry';
   import { PERSON_CENTER_ENTRIES } from '@/config/personCenterEntries';
   import router from '@/router';
@@ -245,9 +292,9 @@
   import { inventoryRoute } from '@/utils/inventoryNavigation';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useHistoryScrollMemory } from '@/composables/useHistoryScrollMemory';
-  import { frameVariant } from '@/config/growthFrames';
   import { usePwaInstall } from '@/composables/usePwaInstall';
   import { useUiDensity } from '@/composables/useUiDensity';
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { useAndroidAppUpdate } from '@/composables/useAndroidAppUpdate';
@@ -259,39 +306,41 @@
     type PersonCenterEntry,
   } from '@/config/personCenterEntries';
 
-  const MyInfo = defineAsyncComponent(() => import('@/components/personCenter/myInfo/MyInfo.vue'));
+  const ProfileAppearanceStudio = defineAsyncComponent(() => import('@/components/growth/ProfileAppearanceStudio.vue'));
+  const CommunityRelations = defineAsyncComponent(() => import('@/components/community/CommunityRelations.vue'));
   const ActionCardModal = defineAsyncComponent(() => import('@/components/base/ActionCardModal.vue'));
 
   const { t } = useI18n();
   const { dimension } = useUiDensity();
   const bookmark = bookmarkStore();
-  const menuVisible = ref(false);
-  const userVisible = ref(false);
   // 点菜单进入模块再返回时回到刚才的位置；从头像重新进入仍从顶部开始。
   const menuScrollElement = ref<HTMLElement | null>(null);
   useHistoryScrollMemory('personCenter', menuScrollElement);
 
   const user = useUserStore();
-  const mobileQuickEntries: readonly PersonCenterEntry[] = MOBILE_PERSON_CENTER_QUICK_ENTRIES;
+  const mobileQuickEntries = computed<readonly PersonCenterEntry[]>(() =>
+    !user.id || user.role === 'visitor'
+      ? MOBILE_PERSON_CENTER_QUICK_ENTRIES.map((entry) =>
+          entry.name === 'membership' ? PERSON_CENTER_ENTRIES.growth : entry,
+        )
+      : MOBILE_PERSON_CENTER_QUICK_ENTRIES,
+  );
   const { entry: campaignEntry, path: campaignPath } = useCampaignEntry();
   const mobileManagementEntries = computed<readonly PersonCenterEntry[]>(() =>
     campaignEntry.value
       ? [{ ...PERSON_CENTER_ENTRIES.campaign, path: campaignPath.value }, ...MOBILE_PERSON_CENTER_MANAGEMENT_ENTRIES]
       : MOBILE_PERSON_CENTER_MANAGEMENT_ENTRIES,
   );
-  // 游客没有自己的社区资料，与社区导航一致只对登录用户展示公开资料入口。
-  const mobileCommunicationEntries = computed<readonly PersonCenterEntry[]>(() =>
-    !user.id || user.role === 'visitor'
-      ? MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES.filter(
-          (entry) => entry.name !== PERSON_CENTER_ENTRIES.communityProfile.name,
-        )
-      : MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES,
-  );
-  const { growth: growthInfo, loading: growthLoading, load: loadGrowth } = useGrowth();
-  const equippedFrameId = computed(() => {
-    const id = growthInfo.value?.equippedFrame;
-    return frameVariant(id) ? id : null;
-  });
+  const mobileCommunicationEntries: readonly PersonCenterEntry[] = MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES;
+  const { counts, kind: relationKind, showSocial } = useOwnRelations();
+  const scrolled = ref(false);
+  function syncHeader() {
+    scrolled.value = (menuScrollElement.value?.scrollTop || 0) > dimension(32, 'layout');
+  }
+  const { growth: growthInfo, loading: growthLoading, load: loadGrowth, loadGrowthTasks } = useGrowth();
+  const { isGuest, cover, equippedFrameId, identityProfile, appearanceOpen, openBackground } =
+    useProfileCoverStudio();
+  const isLifetimeMember = computed(() => !isGuest.value && growthInfo.value?.memberActive);
   const isAndroidApp = isLightNoteAndroidApp();
   const appUpdate = useAndroidAppUpdate();
   const updateModalVisible = ref(false);
@@ -313,7 +362,7 @@
   useMobileTopBar(['personCenter'], {
     title: () => t('personCenter.title'),
     onBack: goBack,
-    searchMode: 'icon',
+    ownTopBar: true,
   });
 
   function goBack() {
@@ -408,7 +457,6 @@
   ]);
 
   function handleExitLogin() {
-    menuVisible.value = false;
     if (user.role === 'visitor') {
       bookmark.isShowLogin = true;
     } else {
@@ -426,12 +474,13 @@
 
   function zoomImage() {
     bookmark.refreshViewer(user.headPicture || icon.navigation.user);
-    menuVisible.value = false;
   }
 </script>
 
 <style lang="less" scoped>
   .person-center-layout {
+    position: relative;
+    background: var(--card-background);
     height: 100%;
     min-height: 0;
     display: flex;
@@ -440,28 +489,132 @@
 
   .person-menu-scroll {
     min-height: 0;
-    padding: var(--ui-space-2, 2px) 0 calc(var(--ui-space-24, 24px) + env(safe-area-inset-bottom));
+    padding: 0 0 calc(var(--ui-space-24, 24px) + env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior-y: contain;
     flex: 1 1 auto;
   }
 
+  :deep(.phone-container--embedded) {
+    padding: 0;
+  }
+  :deep(.phone-container--embedded .phone-body) {
+    padding: 0;
+    overflow: hidden;
+  }
+  .profile-header {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    height: var(--ui-layout-56, 56px);
+    display: flex;
+    align-items: center;
+    padding: 0 var(--ui-space-10, 10px) 0 var(--ui-space-5, 5px);
+    color: var(--text-color);
+    &.on-dark {
+      color: white;
+    }
+    &.is-scrolled {
+      background: var(--card-background);
+      border-bottom: 1px solid var(--surface-divider-color);
+    }
+    .profile-back {
+      padding: 0;
+      width: var(--ui-control-44, 44px);
+      height: var(--ui-control-44, 44px);
+      color: inherit;
+      background: transparent;
+    }
+    h1 {
+      margin: 0;
+      font-size: var(--ui-font-17, 17px);
+      font-weight: 600;
+    }
+    .profile-bell {
+      margin-left: auto;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--card-background) 70%, transparent);
+    }
+    &.on-dark .profile-bell {
+      background: rgba(20, 12, 25, 0.38);
+    }
+    :deep(.nt-bell) {
+      color: inherit;
+      width: var(--ui-control-36, 36px);
+      height: var(--ui-control-36, 36px);
+    }
+  }
+  .profile-cover {
+    position: relative;
+    height: clamp(var(--ui-layout-144, 144px), 39vw, var(--ui-layout-200, 200px));
+    isolation: isolate;
+    background-color: var(--card-background);
+    .profile-background-art {
+      z-index: -1;
+      --sail-position: 100% center;
+    }
+    &::after {
+      content: '';
+      display: block;
+      height: 100%;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(20, 10, 25, 0.55), transparent 48%);
+    }
+    &.is-light::after {
+      background:
+        linear-gradient(90deg, var(--card-background), transparent 90%),
+        linear-gradient(0deg, var(--card-background), transparent 52%);
+    }
+  }
+  // 未装备时只展示基础底纹，避免把积分商店的装扮当作默认封面。
+  .profile-cover.is-default {
+    height: var(--ui-layout-120, 120px);
+    overflow: hidden;
+    background: linear-gradient(115deg, var(--surface-panel-bg), var(--workspace-purple-selected));
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      pointer-events: none;
+      top: 40%;
+      right: -8%;
+      width: 65%;
+      height: 125%;
+      border-radius: 24px;
+      background: var(--card-background);
+      opacity: 0.38;
+      transform: rotate(-21deg);
+    }
+    &::after {
+      top: 65%;
+      right: 15%;
+      transform: rotate(15deg);
+    }
+  }
+  [data-theme='night'] .profile-cover.is-light::after {
+    background:
+      linear-gradient(0deg, var(--card-background), transparent 75%),
+      color-mix(in srgb, var(--card-background) 67%, transparent);
+  }
   .profile-card {
-    padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px) var(--ui-space-16, 16px);
-    box-sizing: border-box;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 18px;
+    position: relative;
+    margin-top: calc(-1 * var(--ui-space-11, 11px));
+    padding: 0 var(--ui-space-22, 22px);
+    border-radius: 19px 19px 0 0;
     background: var(--card-background);
   }
-
   .profile-card__identity {
     min-width: 0;
     display: flex;
     align-items: center;
     gap: var(--ui-space-12, 12px);
+    min-height: var(--ui-layout-70, 70px);
+    & + .profile-benefits {
+      margin-top: var(--ui-space-14, 14px);
+    }
   }
-
   .profile-card__avatar {
+    margin-top: calc(-1 * var(--ui-space-40, 40px));
     width: var(--ui-layout-72, 72px);
     min-width: var(--ui-layout-72, 72px);
     height: var(--ui-layout-72, 72px);
@@ -470,8 +623,8 @@
     overflow: visible;
     border: 0;
     border-radius: 50%;
-    color: var(--primary-color);
-    background: transparent;
+    color: var(--workspace-purple-text);
+    background: var(--card-background);
   }
 
   // 头像框组件会按 outerSize 输出真实外径；佩戴态必须让按钮按子元素自然占位，
@@ -481,6 +634,7 @@
     min-width: 0;
     height: auto;
     flex: 0 0 auto;
+    background: transparent;
   }
 
   .profile-card__avatar :deep(img),
@@ -491,6 +645,7 @@
   }
 
   .profile-card__copy {
+    line-height: 1.25;
     min-width: 0;
     display: flex;
     flex: 1 1 auto;
@@ -498,53 +653,133 @@
     gap: var(--ui-space-4, 4px);
   }
 
-  .profile-card__copy strong,
-  .profile-card__copy span {
+  .profile-card__name {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    min-width: 0;
+  }
+
+  .profile-card__name > strong,
+  .profile-card__copy > span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .profile-card__copy strong {
+  .profile-card__name > strong {
     color: var(--text-color);
     font-size: var(--ui-font-20, 20px);
     line-height: 1.25;
   }
 
-  .profile-card__copy span {
+  .profile-card__copy > span {
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     line-height: 1.4;
   }
 
   .profile-card__edit {
-    min-height: var(--ui-layout-32, 32px);
-    flex: 0 0 auto;
-    gap: var(--ui-space-5, 5px);
-    padding: 0 var(--ui-space-10, 10px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    color: var(--primary-color);
-    background: var(--card-background);
+    height: var(--ui-control-32, 32px);
+    flex: none;
+    gap: var(--ui-space-4, 4px);
+    padding: 0 var(--ui-space-12, 12px);
+    border-radius: 24px;
+    color: var(--person-center-menu-icon-fg);
+    background: var(--surface-panel-bg);
     font-size: var(--ui-font-12, 12px);
   }
-
   .profile-card__stats {
-    margin-top: var(--ui-space-14, 14px);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-top: 1px solid var(--surface-divider-color);
-    border-bottom: 1px solid var(--surface-divider-color);
+    padding-bottom: var(--ui-space-12, 12px);
   }
-
+  .profile-benefits {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 17px;
+    margin: 0 calc(-1 * var(--ui-space-4, 4px));
+    background: var(--person-center-menu-growth-bg);
+    &:not(.is-member) {
+      background-image: linear-gradient(110deg, var(--person-center-menu-growth-bg), var(--surface-panel-bg));
+    }
+    &.is-member::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 var(--ui-space-28, 28px);
+      z-index: -1;
+      background:
+        linear-gradient(90deg, var(--person-center-menu-growth-bg) 10%, transparent),
+        linear-gradient(0deg, var(--person-center-menu-growth-bg), transparent 60%),
+        url('@/assets/profile-backgrounds/member-card.webp') center 62% / cover;
+      opacity: 0.38;
+    }
+  }
+  [data-theme='night'] .profile-benefits.is-member::before {
+    opacity: 0.2;
+  }
+  .profile-card__growth.b_btn {
+    line-height: 1.35;
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: var(--ui-space-15, 15px) var(--ui-space-17, 17px) var(--ui-space-12, 12px);
+    text-align: left;
+    background: transparent;
+    color: var(--text-color);
+  }
+  .growth-title,
+  .growth-title > span,
+  .growth-progress {
+    display: flex;
+    align-items: center;
+  }
+  .growth-title {
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-15, 15px);
+    > :first-child {
+      color: var(--workspace-purple-text);
+    }
+    strong {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    > span {
+      margin-left: auto;
+      font-size: var(--ui-font-12, 12px);
+      white-space: nowrap;
+    }
+  }
+  .growth-progress {
+    gap: var(--ui-space-11, 11px);
+    margin-top: var(--ui-space-10, 10px);
+    font-size: var(--ui-font-11, 11px);
+    white-space: nowrap;
+    color: var(--person-center-menu-icon-fg);
+  }
+  .growth-progress .b-progress {
+    width: 43%;
+  }
   .profile-card__assets {
-    margin-top: var(--ui-space-12, 12px);
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
+    margin: 0 var(--ui-space-16, 16px);
+    border-top: 1px solid var(--surface-border-color);
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      left: 47%;
+      height: var(--ui-layout-18, 18px);
+      top: 50%;
+      transform: translateY(-50%);
+      border-left: 1px solid var(--surface-border-color);
+    }
   }
-
   .profile-card__stat {
     min-width: 0;
     min-height: var(--ui-layout-58, 58px);
@@ -558,7 +793,14 @@
   }
 
   .profile-card__stat + .profile-card__stat {
-    border-left: 1px solid var(--surface-divider-color);
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      height: var(--ui-layout-26, 26px);
+      border-left: 1px solid var(--surface-divider-color);
+    }
   }
 
   .profile-card__stat strong,
@@ -570,151 +812,86 @@
   }
 
   .profile-card__stat strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
+    font-size: var(--ui-font-18, 18px);
     line-height: 1.25;
   }
-
   .profile-card__stat span {
     color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-    line-height: 1.25;
-  }
-
-  .profile-card__growth {
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-54, 54px);
-    margin-top: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-11, 11px) var(--ui-space-2, 2px) 0;
-    border: 0;
-    border-radius: 0;
-    color: var(--text-color);
-    background: transparent;
-    line-height: normal;
-    text-align: left;
-    white-space: normal;
-  }
-
-  .profile-card__growth-icon {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 var(--ui-layout-34, 34px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 11px;
-    color: var(--primary-color);
-    background: var(--surface-panel-bg);
-  }
-
-  .profile-card__growth-body {
-    min-width: 0;
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: var(--ui-space-7, 7px);
-  }
-
-  .profile-card__growth-main {
-    display: flex;
-    align-items: center;
-  }
-
-  .profile-card__growth-main {
-    min-width: 0;
-    justify-content: space-between;
-    gap: var(--ui-space-10, 10px);
-  }
-
-  .profile-card__growth-main strong {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .profile-card__growth-main > span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    white-space: nowrap;
-  }
-
-  .profile-section {
-    --mobile-row-min-height: var(--ui-layout-60, 60px);
-    --mobile-row-padding-y: var(--ui-space-9, 9px);
-    --mobile-row-padding-x: var(--ui-space-12, 12px);
-
-    margin-top: var(--ui-space-18, 18px);
-  }
-
-  .profile-section h2 {
-    margin: 0 0 var(--ui-space-8, 8px) var(--ui-space-4, 4px);
-    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
-    letter-spacing: 0.02em;
   }
-
+  .profile-section {
+    --mobile-row-min-height: var(--ui-layout-54, 54px);
+    --mobile-row-padding-y: var(--ui-space-8, 8px);
+    --mobile-row-padding-x: 0;
+    padding: var(--ui-space-18, 18px) var(--ui-space-20, 20px) 0;
+    border-top: var(--ui-space-8, 8px) solid var(--surface-panel-bg);
+    h2 {
+      margin: 0 0 var(--ui-space-5, 5px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 500;
+    }
+    &.profile-resources h2 {
+      font-size: var(--ui-font-16, 16px);
+      color: var(--text-color);
+      font-weight: 600;
+    }
+    :deep(.mobile-list-surface) {
+      border: 0;
+      border-radius: 0;
+    }
+    :deep(.mobile-list-row__leading) {
+      width: var(--ui-layout-20, 20px);
+    }
+    .installation-row :deep(.mobile-list-row__body) {
+      flex-flow: row wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+    :deep(.mobile-list-row__title) {
+      font-weight: 500;
+    }
+  }
   .profile-quick-grid {
-    width: 100%;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-16, 16px) var(--ui-space-8, 8px) var(--ui-space-14, 14px);
   }
-
   .profile-quick-item {
     width: 100%;
     min-width: 0;
-    height: var(--ui-layout-76, 76px);
+    height: auto;
+    min-height: var(--ui-control-66, 66px);
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: var(--ui-space-7, 7px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-3, 3px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    color: var(--text-color);
-    background: var(--card-background);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 600;
-    line-height: 1.25;
-    text-align: center;
-    white-space: normal;
-  }
-
-  .profile-quick-item > span:last-child {
-    width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .profile-entry-icon {
-    width: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    flex: 0 0 var(--ui-layout-32, 32px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    color: var(--primary-color);
-    background: var(--surface-panel-bg);
+    gap: var(--ui-space-9, 9px);
+    padding: 0 var(--ui-space-2, 2px);
+    color: var(--text-color);
+    background: transparent;
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
+    white-space: normal;
+    line-height: 1.3;
   }
-
+  .profile-entry-icon {
+    display: flex;
+    color: var(--person-center-menu-icon-fg);
+  }
+  .profile-quick-item .profile-entry-icon {
+    color: var(--workspace-purple-text);
+  }
+  .profile-quick-item--membership .profile-entry-icon {
+    color: var(--person-center-menu-store-fg);
+  }
+  .profile-quick-item--organize .profile-entry-icon,
+  .profile-cobuild .profile-entry-icon {
+    color: var(--person-center-menu-community-fg);
+  }
   .profile-row-arrow {
     color: var(--desc-color);
   }
-
   .profile-update-dot {
     display: inline-block;
     width: 7px;
@@ -726,7 +903,8 @@
   }
 
   .profile-session-action {
-    width: 100%;
+    width: calc(100% - var(--ui-space-40, 40px));
+    margin-inline: var(--ui-space-20, 20px);
     min-height: var(--ui-layout-46, 46px);
     margin-top: var(--ui-space-18, 18px);
     gap: var(--ui-space-8, 8px);
@@ -737,50 +915,25 @@
   }
 
   .profile-session-action--login {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
-  }
-
-  :deep(.phone-container--embedded .phone-body) {
-    padding-top: var(--ui-space-10, 10px);
-    overflow: hidden;
-  }
-
-  html.light-note-mobile-rendering .profile-card,
-  html.light-note-mobile-rendering .profile-quick-item {
-    box-shadow: none;
-  }
-
-  html.light-note-mobile-rendering .profile-card__growth-icon,
-  html.light-note-mobile-rendering .profile-entry-icon {
-    border-color: var(--surface-border-color);
-    background: var(--surface-panel-bg);
+    border-color: var(--workspace-purple-text);
+    color: var(--workspace-purple-text);
   }
 
   @media (max-width: 360px) {
     .profile-card {
-      padding: var(--ui-space-18, 18px) var(--ui-space-14, 14px) var(--ui-space-14, 14px);
+      padding-inline: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
     }
-
-    .profile-card__avatar {
-      width: var(--ui-layout-66, 66px);
-      min-width: var(--ui-layout-66, 66px);
-      height: var(--ui-layout-66, 66px);
-    }
-
-    .profile-card__edit {
-      width: var(--ui-layout-32, 32px);
-      padding: 0;
-      font-size: 0;
-    }
-
-    .profile-quick-grid {
+    .profile-card__identity {
       gap: var(--ui-space-6, 6px);
     }
-
-    .profile-quick-item {
-      height: var(--ui-layout-72, 72px);
-      font-size: var(--ui-font-10, 10px);
+    .profile-card__edit {
+      width: var(--ui-control-32, 32px);
+      padding: 0;
+      font-size: 0;
+      gap: 0;
+    }
+    .profile-card__assets {
+      margin-inline: var(--ui-space-9, 9px);
     }
   }
 </style>

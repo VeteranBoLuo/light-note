@@ -30,7 +30,12 @@
 
       <div class="form-field">
         <label>{{ t('coBuild.categoryLabel') }}</label>
-        <BSelect v-model:value="draft.category" :options="categoryOptions" />
+        <BSelect
+          variant="default"
+          :aria-label="t('coBuild.categoryLabel')"
+          v-model:value="draft.category"
+          :options="categoryOptions"
+        />
       </div>
 
       <div v-if="!official" class="identity-setting">

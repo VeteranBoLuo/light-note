@@ -3,7 +3,9 @@ import pool from '../db/index.js';
 import { resultData } from '../util/common.js';
 import { buildObjectUrl, createDownloadSignedUrl } from '../util/obsClient.js';
 import { getFileExtension, resolveFileCategory } from '../util/fileCategory.js';
-import { listTodoPage, queryTodoPendingCount } from '../util/services/todoService.js';
+import { FILE_COUNT_SQL, FILE_TYPE_COUNTS_SQL, PROFILE_RESOURCE_COUNTS_SQL } from '../util/services/resourceStatsService.js';
+import { todoWorkspaceSmartPreview } from '../util/services/todoWorkspaceService.js';
+import { listTodoPage, queryTodoAttentionCounts, queryTodoPendingCount } from '../util/services/todoService.js';
 import { listInboxResources } from '../util/resourceInbox.js';
 import { queryFrequentBookmarks } from '../util/services/frequentBookmarkService.js';
 import { ensureNotVisitor } from '../util/auth.js';
@@ -129,10 +131,7 @@ async function queryCounts(userId) {
   const [rows] = await pool.query(
     `
       SELECT
-        (SELECT COUNT(*) FROM bookmark WHERE user_id = ? AND del_flag = 0) AS bookmarkTotal,
-        (SELECT COUNT(*) FROM tag WHERE user_id = ? AND del_flag = 0) AS tagTotal,
-        (SELECT COUNT(*) FROM note WHERE create_by = ? AND del_flag = 0) AS noteTotal,
-        (SELECT COUNT(*) FROM files WHERE create_by = ? AND del_flag = 0) AS fileTotal,
+        ${PROFILE_RESOURCE_COUNTS_SQL}, ${FILE_COUNT_SQL},
         COALESCE((SELECT ROUND(SUM(file_size) / 1048576, 2) FROM files WHERE create_by = ? AND del_flag IN (0, 1)), 0) AS usedSpace,
         COALESCE((SELECT ROUND(SUM(file_size) / 1048576, 2) FROM files WHERE create_by = ? AND del_flag = 1), 0) AS trashFileSize
     `,
@@ -158,6 +157,18 @@ async function queryWeeklyStats(userId) {
 // 今日行动条目仅取有限数量,完整列表仍由 /inbox 页面承担;
 // 任一子查询失败都降级为空数组,不拖垮工作台其余统计。
 async function queryTodayActionItems(userId, limits = {}) {
+  if (limits.desk) {
+    const [smartTodos, counts] = await Promise.all([
+      todoWorkspaceSmartPreview(pool, userId).catch(() => []),
+      limits.includeTotal ? queryTodoAttentionCounts(pool, userId).catch(() => null) : null,
+    ]);
+    return {
+      smartTodos,
+      overdueTotal: counts?.todoOverdueTotal ?? null,
+      dueTodayTotal: counts?.todoDueTodayTotal ?? null,
+    };
+  }
+
   const {
     overdue: overdueLimit = 3,
     dueToday: dueTodayLimit = 5,
@@ -180,7 +191,7 @@ async function queryTodayActionItems(userId, limits = {}) {
       limit: dueTodayLimit,
       includeTotal,
     }).catch(() => null),
-    listInboxResources(pool, { userId, limit: inboxLimit, view: 'summary', includeTotal: false }).catch(() => null),
+    inboxLimit ? listInboxResources(pool, { userId, limit: inboxLimit, view: 'summary', includeTotal: false }).catch(() => null) : null,
   ]);
   return {
     overdueTodos: overdue?.items || [],
@@ -269,23 +280,8 @@ async function queryTrend(userId) {
 }
 
 async function queryFileTypeStats(userId) {
-  const [rows] = await pool.query(
-    `
-      SELECT file_name, file_type
-      FROM files
-      WHERE create_by = ? AND del_flag = 0
-    `,
-    [userId],
-  );
-  const map = {};
-  rows.forEach((item) => {
-    const category = resolveFileCategory({
-      fileName: item.file_name,
-      fileType: item.file_type,
-    });
-    map[category] = (map[category] || 0) + 1;
-  });
-  return Object.entries(map).map(([category, value]) => ({ category, value }));
+  const [rows] = await pool.query(FILE_TYPE_COUNTS_SQL, [userId]);
+  return rows;
 }
 
 async function queryCommonBookmarks(userId) {
@@ -439,6 +435,7 @@ export const getWorkbenchToday = async (req, res) => {
     const userId = req.user.id;
     if (!userId) return res.send(resultData(null, 400, '缺少用户信息'));
 
+    if (Array.isArray(req.body?.deskKeys)) return await sendDesk(req, res, userId, true);
     const [today, continueItems] = await Promise.all([
       queryTodaySummary(userId, { overdue: 3, dueToday: 4, inbox: 3, includeTotal: true }),
       queryTodayContinueItems(userId, 2),
@@ -467,11 +464,68 @@ export const getWorkbenchToday = async (req, res) => {
   }
 };
 
+// 仅接收工作台保存的资源标识。每次从当前用户的有效资源重新取标题、地址和文件签名。
+async function queryDeskResources(userId, keys) {
+  const safe = Array.isArray(keys) ? keys.slice(0, 15).filter(key => typeof key === 'string' && /^(note|bookmark|file)-[a-zA-Z0-9_-]{1,64}$/.test(key)) : [];
+  const ids = type => safe.filter(key => key.startsWith(type + '-')).map(key => key.slice(type.length + 1));
+  const load = async (type, sql) => {
+    const selected = ids(type);
+    if (!selected.length) return [];
+    const [rows] = await pool.query(sql, [userId, selected]);
+    return rows;
+  };
+  const [notes, files, bookmarks] = await Promise.all([
+    load('note', 'SELECT id, title, COALESCE(update_time,create_time) AS updateTime FROM note WHERE create_by = ? AND del_flag = 0 AND id IN (?)'),
+    load('file', 'SELECT * FROM files WHERE create_by = ? AND del_flag = 0 AND id IN (?)'),
+    load('bookmark', 'SELECT id, name, url FROM bookmark WHERE user_id = ? AND del_flag = 0 AND id IN (?)'),
+  ]);
+  return { notes, files: files.map(formatFileRecord), bookmarks };
+}
+
+// 新工作台仅在打开统计或常用书签时运行趋势、文件分布和访问日志聚合。
+// 手机复用「今日」的轻量标题查询，文件详情交给云空间按需加载。
+async function sendDesk(req, res, userId, mobile) {
+  const [today, desk, [recentBookmarks], hotTags, notes, files] = await Promise.all([
+    queryTodaySummary(userId, { desk: true, includeTotal: mobile }),
+    queryDeskResources(userId, req.body.deskKeys),
+    pool.query(
+      'SELECT id, name, url, create_time AS savedAt FROM bookmark WHERE user_id = ? AND del_flag = 0 ORDER BY create_time DESC, id DESC LIMIT 10',
+      [userId],
+    ),
+    queryHotTags(userId),
+    mobile ? queryTodayContinueItems(userId, 10) : queryRecentNotes(userId),
+    mobile ? [] : queryRecentFiles(userId),
+  ]);
+  const recentNotes = mobile ? notes.filter(item => item.type === 'note').map(item => ({ ...item, updateTime: item.activeAt })) : notes;
+  const recentFiles = mobile ? notes.filter(item => item.type === 'file').map(item => ({ ...item, fileName: item.title, uploadTime: item.activeAt })) : files;
+  let emptyWorkspace = !recentNotes.length && !recentFiles.length && !recentBookmarks.length;
+  // 手机近期列表允许部分失败，故不能只依据空数组判断。
+  if (mobile && emptyWorkspace) {
+    const [rows] = await pool.query(
+      `SELECT NOT EXISTS(SELECT 1 FROM note WHERE create_by = ? AND del_flag = 0)
+         AND NOT EXISTS(SELECT 1 FROM files WHERE create_by = ? AND del_flag = 0) AS emptyWorkspace`,
+      [userId, userId],
+    ).catch(() => [[]]);
+    emptyWorkspace = Number(rows[0]?.emptyWorkspace) === 1;
+  }
+  return res.send(resultData({
+    generatedAt: new Date().toISOString(), today, desk, recentBookmarks, hotTags, recentNotes, recentFiles, emptyWorkspace,
+  }));
+}
+
 export const getWorkbenchSummary = async (req, res) => {
   try {
     const userId = req.user.id;
     if (!userId) return res.send(resultData(null, 400, '缺少用户信息'));
 
+    if (Array.isArray(req.body?.deskKeys)) return await sendDesk(req, res, userId, false);
+    if (req.body?.section === 'bookmarks') {
+      return res.send(resultData({ commonBookmarks: await queryCommonBookmarks(userId) }));
+    }
+    if (req.body?.section === 'stats') {
+      const [counts, trend, fileTypeStats] = await Promise.all([queryCounts(userId), queryTrend(userId), queryFileTypeStats(userId)]);
+      return res.send(resultData({ counts, trend, fileTypeStats }));
+    }
     const [counts, weeklyStats, today, trend, fileTypeStats, commonBookmarks, hotTags, recentNotes, recentFiles] =
       await Promise.all([
         queryCounts(userId),

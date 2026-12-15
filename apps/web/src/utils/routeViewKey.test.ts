@@ -6,13 +6,12 @@ import { getMainRouteViewKey, markNoteDraftPromoted } from './routeViewKey';
 describe('getMainRouteViewKey', () => {
   afterEach(() => markNoteDraftPromoted(null));
 
-  it('切换笔记详情 ID 时生成不同 key，隔离编辑器和自动保存状态', () => {
+  it('切换已有笔记沿用工作区 key', () => {
     const first = getMainRouteViewKey({ name: 'noteDetail', params: { id: 'note-a' } });
     const second = getMainRouteViewKey({ name: 'noteDetail', params: { id: 'note-b' } });
 
-    expect(first).toBe('note-detail:note-a');
-    expect(second).toBe('note-detail:note-b');
-    expect(first).not.toBe(second);
+    expect(first).toBe('note-detail:existing');
+    expect(second).toBe(first);
   });
 
   it('同一笔记保持稳定 key', () => {
@@ -35,7 +34,7 @@ describe('getMainRouteViewKey', () => {
     expect(getMainRouteViewKey({ name: 'cloudSpace', params: { id: 'b' } })).toBe('main-route-view');
   });
 
-  it('Vue Router 切换笔记 ID 时重建详情组件', async () => {
+  it('Vue Router 切换已有笔记时复用详情组件', async () => {
     let mountedCount = 0;
     const NoteDetailStub = defineComponent({
       setup() {
@@ -72,7 +71,7 @@ describe('getMainRouteViewKey', () => {
       await router.push('/noteLibrary/note-b');
       await nextTick();
       expect(host.textContent).toBe('note-b');
-      expect(mountedCount).toBe(2);
+      expect(mountedCount).toBe(1);
     } finally {
       app.unmount();
       host.remove();

@@ -10,7 +10,11 @@ const load = vi.fn(),
 const user = reactive({ id: 'owner', role: 'user' });
 const currentRoute = ref({ fullPath: '/workbenches' });
 vi.mock('./todayTodoEditorLoader', () => ({ loadTodayTodoEditor: load }));
-vi.mock('@/store', () => ({ inboxStore: () => ({}), useUserStore: () => user }));
+vi.mock('@/store', () => ({
+  bookmarkStore: () => ({ isMobile: false }),
+  inboxStore: () => ({}),
+  useUserStore: () => user,
+}));
 vi.mock('vue-router', () => ({ useRouter: () => ({ currentRoute, push: vi.fn() }) }));
 vi.mock('@/utils/common', () => ({ generateUUID: () => 'test-id' }));
 vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
@@ -50,14 +54,13 @@ beforeEach(async () => {
   app = createApp({
     render: () =>
       h(Section, {
-        overdueTodos: ['first', 'second'].map((id) => ({
+        todos: ['first', 'second'].map((id) => ({
           id,
           title: id,
           status: 'pending',
           dueAt: '2026-01-01',
           checklist: [],
         })),
-        dueTodayTodos: [],
         inboxItems: [],
         onRefresh: saved,
       }),

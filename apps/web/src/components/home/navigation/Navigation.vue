@@ -3,7 +3,8 @@
     :class="[
       'navigation',
       {
-        'navigation-manage': pagePath === '/manage',
+        'navigation-open-canvas': isCommunityRoute(route) || OPEN_CANVAS_ROUTE_NAMES.includes(String(route.name)),
+        'navigation-desk': pagePath === '/workbenches',
       },
     ]"
   >
@@ -18,44 +19,46 @@
           <span style="font-size: 18px" v-if="!bookmark.isMobile">{{ $t('navigation.title') }}</span>
         </div>
       </div>
-      <div class="navigation-tab flex-align-center" style="gap: 30px; width: max-content">
+      <div ref="navTabs" class="navigation-tab flex-align-center">
         <template v-if="navigationFucVisible">
-          <div
-            :style="{
-              color: activeRoute.path.includes('/workbenches') ? '#615ced' : '',
-            }"
-            style="font-size: 14px; cursor: pointer"
+          <BButton
+            type="text"
+            :aria-current="activeRoute.path === '/workbenches' ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.work"
             @click="router.push('/workbenches')"
-            >{{ $t('navigation.workbench') }}</div
+            >{{ $t('navigation.workbench') }}</BButton
           >
 
-          <div
+          <BButton
+            type="text"
             id="nav-bookmark-entry"
             v-route-prefetch="'/home'"
-            :style="{ color: activeRoute.path.includes('/home') ? '#615ced' : '' }"
-            style="font-size: 14px; cursor: pointer"
+            :aria-current="activeRoute.path.includes('/home') ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.home"
             @click="handleToBookmark"
-            >{{ $t('navigation.bookmark') }}</div
+            >{{ $t('navigation.bookmark') }}</BButton
           >
-          <div
+          <BButton
+            type="text"
             id="nav-note-entry"
             v-route-prefetch="'/noteLibrary'"
-            :style="{ color: activeRoute.path.includes('/noteLibrary') ? '#615ced' : '' }"
-            style="font-size: 14px; cursor: pointer"
+            :aria-current="activeRoute.path.includes('/noteLibrary') ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.note"
             @click="handleToNoteLibrary"
-            >{{ $t('navigation.note') }}</div
+            >{{ $t('navigation.note') }}</BButton
           >
-          <div
+          <BButton
+            type="text"
             id="nav-cloud-entry"
             v-route-prefetch="'/cloudSpace'"
-            :style="{ color: activeRoute.path.includes('/cloudSpace') ? '#615ced' : '' }"
-            style="font-size: 14px; cursor: pointer"
+            :aria-current="activeRoute.path.includes('/cloudSpace') ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.cloudSpace"
             @click="handleToCloudSpace"
-            >{{ $t('navigation.cloudSpace') }}</div
+            >{{ $t('navigation.cloudSpace') }}</BButton
           >
 
           <!--
@@ -65,13 +68,13 @@
           -->
           <BButton
             id="nav-todo-entry"
-            :style="{ color: isTodoRoute ? '#615ced' : '' }"
-            class="navigation-todo-entry"
+            :aria-current="isTodoRoute ? 'page' : undefined"
+            class="navigation-entry navigation-todo-entry"
             type="text"
             :title="inbox.todoAttentionTotal > 0 ? todoAttentionLabel : undefined"
             :aria-label="inbox.todoAttentionTotal > 0 ? todoAttentionLabel : $t('navigation.todo')"
             v-click-log="OPERATION_LOG_MAP.navigation.todo"
-            @click="router.push(todoNavigationTarget(inbox.todoAttentionTotal))"
+            @click="router.push(todoNavigationTarget())"
             >{{ $t('navigation.todo')
             }}<span
               v-if="inbox.todoAttentionTotal > 0"
@@ -83,24 +86,26 @@
             ></BButton
           >
 
-          <div
+          <BButton
+            type="text"
             id="nav-tag-entry"
             v-route-prefetch="'/manage/tagMg'"
-            :style="{ color: isTagRoute ? '#615ced' : '' }"
-            style="font-size: 14px; cursor: pointer"
+            :aria-current="isTagRoute ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.tag"
             @click="router.push('/manage/tagMg')"
-            >{{ $t('navigation.tag') }}</div
+            >{{ $t('navigation.tag') }}</BButton
           >
 
-          <div
+          <BButton
+            type="text"
             id="nav-resource-center-entry"
             v-route-prefetch="'/search'"
-            :style="{ color: activeRoute.path.startsWith('/search') ? '#615ced' : '' }"
-            style="font-size: 14px; cursor: pointer"
+            :aria-current="isResourceRoute ? 'page' : undefined"
+            class="navigation-entry"
             v-click-log="OPERATION_LOG_MAP.navigation.resourceCenter"
             @click="router.push('/search')"
-            >{{ $t('navigation.resourceCenter') }}</div
+            >{{ $t('navigation.resourceCenter') }}</BButton
           >
 
           <BButton
@@ -144,8 +149,10 @@
 </template>
 
 <script lang="ts" setup>
+  import { OPEN_CANVAS_ROUTE_NAMES } from '@/config/navigation';
   import { isCommunityRoute } from '@/utils/communityNavigation';
-  import { computed, onMounted, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { scrollNearestHorizontallyIntoContainer } from '@/utils/scrolling';
   import router from '@/router';
   import { bookmarkStore, inboxStore, useNoteWorkspaceStore, useUserStore } from '@/store';
   import { useRoute } from 'vue-router';
@@ -172,11 +179,34 @@
   const { totalUnread: communityUnreadTotal } = communityUnread;
 
   const navigationFucVisible = computed(() => !bookmark.isMobile);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   // 目标模块代码还在下载时先高亮目标入口，让点击立即有反馈；跳转判断仍以当前路由为准。
   const { target: pendingTarget } = useRoutePending();
   const activeRoute = computed(() => pendingTarget.value ?? route);
+  const navTabs = ref<HTMLElement | null>(null);
+  function revealCurrentEntry() {
+    const tabs = navTabs.value;
+    if (!tabs || tabs.scrollWidth <= tabs.clientWidth) return;
+    const entry = tabs.querySelector<HTMLElement>('[aria-current="page"]');
+    if (entry) scrollNearestHorizontallyIntoContainer(tabs, entry);
+  }
+  let tabsObserver: ResizeObserver | undefined;
+  onMounted(() => {
+    revealCurrentEntry();
+    if (navTabs.value && typeof ResizeObserver !== 'undefined') {
+      tabsObserver = new ResizeObserver(revealCurrentEntry);
+      tabsObserver.observe(navTabs.value);
+    } else {
+      window.addEventListener('resize', revealCurrentEntry);
+    }
+  });
+  onBeforeUnmount(() => {
+    tabsObserver?.disconnect();
+    window.removeEventListener('resize', revealCurrentEntry);
+  });
+  watch([() => activeRoute.value.fullPath, locale, () => user.role], revealCurrentEntry, { flush: 'post' });
+
   const adminRouteActive = computed(() => {
     const path = activeRoute.value.path;
     return (
@@ -189,6 +219,9 @@
   });
   const isTodoRoute = computed(
     () => activeRoute.value.path === '/inbox' && String(activeRoute.value.query?.tab || '') === 'todo',
+  );
+  const isResourceRoute = computed(() =>
+    ['/search', '/organize', '/public-resources/'].some((prefix) => activeRoute.value.path.startsWith(prefix)),
   );
   const isTagRoute = computed(
     () => activeRoute.value.path.startsWith('/manage/tag') || activeRoute.value.path.startsWith('/tag/'),
@@ -270,17 +303,27 @@
 </script>
 
 <style lang="less" scoped>
+  .navigation-entry {
+    font-size: var(--ui-font-14, 14px);
+    font-weight: inherit;
+    cursor: pointer;
+  }
+
   /* 角标绝对定位在文字右上角：数字出现或消失都不占导航流宽度，后续导航项不会跳动 */
-  .navigation-todo-entry {
+  .navigation-tab .navigation-entry {
     position: relative;
     height: auto;
     min-height: 0;
     padding: 0;
     color: var(--text-color);
-    font-size: var(--ui-font-14, 14px);
     line-height: normal;
   }
-  .navigation-tab .navigation-todo-entry:hover {
+  .navigation-tab .navigation-entry[aria-current='page'] {
+    color: var(--workspace-purple-text);
+  }
+  .navigation-tab .navigation-entry:hover,
+  .navigation-tab .navigation-entry:focus-visible {
+    color: var(--workspace-purple-text);
     text-decoration: none;
   }
   .navigation-pill-entry {
@@ -345,10 +388,14 @@
     line-height: 1;
     pointer-events: none;
   }
+  /* 为最大计数 99+ 保留固定间隔，未读数变化时不推移其他入口。 */
+  .navigation-todo-entry {
+    margin-inline-end: max(0px, calc(var(--ui-layout-22, 22px) - var(--nav-entry-gap)));
+  }
   .navigation-attention-badge {
     position: absolute;
-    top: -7px;
-    right: -14px;
+    top: calc(-1 * var(--ui-space-13, 13px));
+    inset-inline-start: calc(100% - var(--ui-space-10, 10px));
     display: inline-flex;
     min-width: var(--ui-layout-16, 16px);
     height: var(--ui-layout-16, 16px);
@@ -387,6 +434,7 @@
     position: fixed;
     top: 0;
     z-index: 200;
+    background: var(--background-color);
   }
   .navigation--search-open {
     z-index: 1000;
@@ -434,31 +482,105 @@
     .navigation-title {
       width: var(--ui-layout-140, 140px);
     }
-
-    .navigation-tab {
-      gap: var(--ui-space-20, 20px) !important;
-    }
   }
   @media (min-width: 768px) and (max-width: 1199px) {
     .navigation-title {
-      width: 108px;
+      width: var(--ui-layout-108, 108px);
     }
-
-    .navigation-tab {
-      gap: var(--ui-space-13, 13px) !important;
-    }
-
     .navigation-pill-entry {
       padding-right: var(--ui-space-8, 8px);
       padding-left: var(--ui-space-8, 8px);
     }
   }
-  .navigation-manage {
-    background-color: #ffffff;
-    color: #000000;
+  .navigation-open-canvas {
+    background: var(--workspace-open-canvas);
   }
   #navigation-container {
-    position: absolute;
     width: 100%;
+    box-sizing: border-box;
+    padding-inline-end: var(--ui-space-40, 40px);
+    @media (max-width: 1199px) {
+      padding-inline-end: var(--ui-space-16, 16px);
+    }
+  }
+  .navigation-title {
+    flex: none;
+  }
+  .navigation-right-area {
+    flex: none;
+  }
+  .navigation-tab {
+    --nav-entry-gap: var(--ui-space-30, 30px);
+    gap: var(--nav-entry-gap);
+    @media (max-width: 1399px) {
+      --nav-entry-gap: var(--ui-space-20, 20px);
+    }
+    @media (max-width: 1199px) {
+      --nav-entry-gap: var(--ui-space-13, 13px);
+    }
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px) var(--ui-space-8, 8px) 0;
+  }
+  .navigation-tab > * {
+    flex: none;
+  }
+  .navigation-desk {
+    justify-content: center;
+
+    #navigation-container {
+      width: var(--desk-width, 100%);
+      padding-inline-end: 0;
+      gap: var(--ui-space-12, 12px);
+    }
+    .navigation-title {
+      flex: none;
+      width: clamp(var(--ui-layout-100, 100px), 8.5vw, var(--ui-layout-140, 140px));
+      padding-left: 0;
+    }
+  }
+  @media (max-width: 960px) {
+    .navigation-title,
+    .navigation-desk .navigation-title {
+      width: auto;
+      margin-inline-end: var(--ui-space-16, 16px);
+    }
+    .navigation-tab {
+      --nav-entry-gap: var(--ui-space-12, 12px);
+    }
+    .navigation-tab .navigation-entry {
+      font-size: var(--ui-font-13, 13px);
+    }
+  }
+  @media (max-width: 900px) {
+    .navigation-title-link span {
+      display: none;
+    }
+    #navigation-container {
+      gap: var(--ui-space-6, 6px);
+    }
+    .navigation-right-area {
+      gap: 0 !important;
+    }
+    .navigation-pill-entry {
+      padding-inline: var(--ui-space-5, 5px);
+    }
+  }
+  @media (max-width: 860px) {
+    .navigation-title,
+    .navigation-desk .navigation-title {
+      margin-inline-end: 0;
+    }
+    .navigation-desk #navigation-container {
+      gap: var(--ui-space-6, 6px);
+    }
+    html[data-density='comfortable'] .navigation-tab {
+      --nav-entry-gap: var(--ui-space-7, 7px);
+    }
+    .navigation-pill-entry__icon {
+      display: none;
+    }
   }
 </style>

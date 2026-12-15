@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   pool: { query: vi.fn() },
   listTodoPage: vi.fn(),
+  todoWorkspaceSmartPreview: vi.fn(),
+  queryTodoAttentionCounts: vi.fn(),
   queryTodoPendingCount: vi.fn(),
   listInboxResources: vi.fn(),
 }));
@@ -15,11 +17,11 @@ vi.mock('../util/obsClient.js', () => ({
   buildObjectUrl: vi.fn(),
   createDownloadSignedUrl: vi.fn(() => ({ url: '' })),
 }));
-vi.mock('../util/fileCategory.js', () => ({
-  getFileExtension: vi.fn(() => ''),
-  resolveFileCategory: vi.fn(() => 'other'),
+vi.mock('../util/services/todoWorkspaceService.js', () => ({
+  todoWorkspaceSmartPreview: mocks.todoWorkspaceSmartPreview,
 }));
 vi.mock('../util/services/todoService.js', () => ({
+  queryTodoAttentionCounts: mocks.queryTodoAttentionCounts,
   listTodoPage: mocks.listTodoPage,
   queryTodoPendingCount: mocks.queryTodoPendingCount,
 }));
@@ -142,8 +144,37 @@ describe('getWorkbenchSummary', () => {
     vi.clearAllMocks();
     mocks.pool.query.mockResolvedValue([[]]);
     mocks.queryTodoPendingCount.mockResolvedValue(0);
+    mocks.todoWorkspaceSmartPreview.mockResolvedValue([]);
     mocks.listTodoPage.mockResolvedValue({ items: [], total: 0 });
     mocks.listInboxResources.mockResolvedValue({ items: [] });
+  });
+
+  it('首屏不查趋势、文件分布和高频操作日志，固定资料仅按当前账号有效 ID 恢复', async () => {
+    mocks.pool.query.mockImplementation(async sql =>
+      sql.includes('id IN (?)') ? [[{ id: 'n1', title: '项目' }]] : [[]]);
+    const res = createResponse();
+    await getWorkbenchSummary({ user: { id: 'user-1' }, body: { deskKeys: ['note-n1', 'not-an-id', null] } }, res);
+    const queries = mocks.pool.query.mock.calls;
+    expect(queries.map(([sql]) => sql).join(' ')).not.toMatch(/DATE_FORMAT|operation_logs|GROUP BY category/);
+    expect(queries.find(([sql]) => sql.includes('id IN (?)'))).toEqual([
+      expect.stringContaining('create_by = ? AND del_flag = 0'), ['user-1', ['n1']],
+    ]);
+    expect(res.send.mock.calls[0][0].data.desk.notes[0].title).toBe('项目');
+  });
+
+  it.each([getWorkbenchSummary, getWorkbenchToday])('有书签时按默认智能列表展示待办，保留总数 %s', async (handler) => {
+    mocks.pool.query.mockImplementation(async (sql) => sql.includes('AS savedAt') ? [[{ id: 'b1' }]] : [[]]);
+    mocks.queryTodoPendingCount.mockResolvedValue(7);
+    mocks.queryTodoAttentionCounts.mockResolvedValue({ todoOverdueTotal: 1, todoDueTodayTotal: 0 });
+    const smartTodos = [{ id: 'test', priority: 2 }, { id: 'note', priority: 2 }, { id: 'upload', priority: 1 }];
+    mocks.todoWorkspaceSmartPreview.mockResolvedValue(smartTodos);
+    const res = createResponse();
+    await handler({ user: { id: 'user-1' }, body: { deskKeys: [] } }, res);
+    const data = res.send.mock.calls[0][0].data;
+    expect(data).toMatchObject({ emptyWorkspace: false, today: { smartTodos, todoPendingTotal: 7 } });
+    expect(mocks.todoWorkspaceSmartPreview).toHaveBeenCalledWith(mocks.pool, 'user-1');
+    expect(mocks.listTodoPage).not.toHaveBeenCalled();
+    if (handler === getWorkbenchToday) expect(data.today.overdueTotal).toBe(1);
   });
 
   it('一次返回包含今天在内的近 30 天趋势，并限制查询上界', async () => {

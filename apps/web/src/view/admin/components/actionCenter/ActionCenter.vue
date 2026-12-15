@@ -190,6 +190,7 @@
         </div>
       </section>
 
+      <InlineReceipt v-if="activeSection === 'jobs'" v-model="batchResult" />
       <section class="action-center__items" :aria-label="t('adminActionCenter.listTitle')">
         <BCard
           v-for="item in filteredItems"
@@ -543,8 +544,9 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { imagePreviewMessageKey } from '@/utils/imagePreviewMessage';
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import router from '@/router';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
@@ -773,6 +775,14 @@
   const retryJobs = ref<ActionItem[]>([]);
   const retryReason = ref('');
   const batchAction = ref<BatchAction>('retry');
+  const batchResult = ref<Receipt | null>(null);
+  watch(activeSection, () => { batchResult.value = null; });
+  function reportBatch(result: { succeeded: number; failed: number }, success: string) {
+    if (activeSection.value !== 'jobs') return;
+    batchResult.value = result.failed
+      ? { tone: 'warning', text: t('adminActionCenter.batch.partial', { succeeded: result.succeeded, failed: result.failed }) }
+      : { text: success };
+  }
   const batchLoading = ref(false);
   const selectedJobKeys = ref<string[]>([]);
   const todoDiagnosticVisible = ref(false);
@@ -1163,15 +1173,9 @@
         }),
       );
       if (!result.succeeded) throw new Error(result.firstError || t('adminActionCenter.retry.failed'));
-      if (result.failed) {
-        message.warning(t('adminActionCenter.batch.partial', { succeeded: result.succeeded, failed: result.failed }));
-      } else {
-        message.success(
-          jobsToRetry.length === 1
-            ? t('adminActionCenter.retry.success')
-            : t('adminActionCenter.batch.retrySuccess', { count: result.succeeded }),
-        );
-      }
+      reportBatch(result, jobsToRetry.length === 1
+        ? t('adminActionCenter.retry.success')
+        : t('adminActionCenter.batch.retrySuccess', { count: result.succeeded }));
       retryVisible.value = false;
       retryJobs.value = [];
       retryReason.value = '';
@@ -1237,13 +1241,7 @@
             }),
           );
           if (!result.succeeded) throw new Error(result.firstError || t('adminActionCenter.dismiss.failed'));
-          if (result.failed) {
-            message.warning(
-              t('adminActionCenter.batch.partial', { succeeded: result.succeeded, failed: result.failed }),
-            );
-          } else {
-            message.success(t('adminActionCenter.batch.dismissSuccess', { count: result.succeeded }));
-          }
+          reportBatch(result, t('adminActionCenter.batch.dismissSuccess', { count: result.succeeded }));
           clearBatchSelection();
           await load();
         } catch (error: any) {

@@ -5,14 +5,17 @@
     <BLoading v-if="!ready" :loading="true" />
     <template v-else>
       <div class="backup-status" :data-state="state">
+        <div class="folder-art" aria-hidden="true" v-if="!stacked"
+          ><em></em><SvgIcon class="folder-mark" :src="icon.toolbox.download" size="26"
+        /></div>
         <div class="backup-main" role="status">
-          <BChip :tone="chip.tone" class="backup-chip">
+          <BChip v-if="state !== 'unknown'" :tone="chip.tone" class="backup-chip">
             <SvgIcon :src="chip.icon" size="13" />
             {{ t(`dataExport.chip.${state}`) }}
           </BChip>
           <p class="backup-headline">{{ headline }}</p>
-          <p class="backup-sub">{{ sub }}</p>
-          <p v-if="filesTooLarge && ['never', 'expired', 'failed'].includes(state)" class="backup-notice">
+          <p v-if="sub" class="backup-sub">{{ sub }}</p>
+          <p v-if="filesTooLarge && ['never', 'expired', 'unknown'].includes(state)" class="backup-notice">
             <SvgIcon :src="icon.message.info" size="14" />
             <span>{{ t('dataExport.filesTooLarge', { size: formatSize(summary!.fileBytes) }) }}</span>
             <BButton type="text" size="small" class="backup-link" @click="openCloudSpace">{{
@@ -38,7 +41,7 @@
               size="small"
               class="backup-link"
               :disabled="busy || !owner"
-              @click="submit(fitOptions(task!.options))"
+              @click="repeatBackup"
             >
               {{ t('dataExport.rebackup') }}
             </BButton>
@@ -62,7 +65,13 @@
       </div>
       <section class="backup-includes" :aria-label="t('dataExport.includesTitle')">
         <h3>{{ t('dataExport.includesTitle') }}</h3>
-        <p v-if="summaryFailed" class="backup-sub">{{ t('dataExport.summaryFailed') }}</p>
+        <p class="backup-sub">{{ t('dataExport.exclusions') }}</p>
+        <div v-if="summaryFailed || latestFailed" role="status" class="backup-sub">
+          {{ t(latestFailed ? 'dataExport.latestFailed' : 'dataExport.summaryFailed') }}
+          <BButton type="text" size="small" :disabled="busy || loading" @click="retryStatus">
+            {{ t('dataExport.reload') }}
+          </BButton>
+        </div>
         <ul>
           <li v-for="item in includes" :key="item.kind" :class="`is-${item.kind}`">
             <span class="include-icon"><SvgIcon :src="item.icon" size="18" /></span>
@@ -70,6 +79,10 @@
               <b>{{ item.title }}</b>
               <small>{{ item.hint }}</small>
             </span>
+            <BButton v-if="item.kind === 'file' && filesTooLarge" type="text" size="small" @click="openCloudSpace">{{
+              t('dataExport.openCloudSpace')
+            }}</BButton>
+            <span class="available" v-else-if="summary && item.count">{{ t('settingsRefine.included') }}</span>
           </li>
         </ul>
       </section>
@@ -97,11 +110,12 @@
             }}</p>
             <p v-else>{{ t(`dataExport.${KIND_HINTS[kind]}`) }}</p>
             <div v-if="kind === 'notes' && options.types.includes('notes')" class="export-note-options">
-              <label id="data-export-format">{{ t('dataExport.format') }}</label>
               <BSelect
+                variant="row"
+                :row-label="t('dataExport.format')"
+                :leading-icon="icon.resource.note"
                 v-model:value="options.noteFormat"
                 :options="formats"
-                aria-labelledby="data-export-format"
                 :disabled="busy"
               />
               <p v-if="options.noteFormat === 'original'">{{ t('dataExport.originalHint') }}</p>
@@ -170,7 +184,7 @@
   import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
 
-  type BackupState = 'never' | 'running' | 'done' | 'partial' | 'expired' | 'failed';
+  type BackupState = 'unknown' | 'never' | 'running' | 'done' | 'partial' | 'expired' | 'failed';
 
   // stacked：手机等窄屏把操作放到说明下方，主按钮撑满宽度。
   const props = defineProps<{ owner: string; stacked?: boolean }>();
@@ -199,6 +213,7 @@
   const task = ref<DataExportTask | null>(null),
     summary = ref<DataBackupSummary | null>(null),
     summaryFailed = ref(false),
+    latestFailed = ref(false),
     failures = ref<DataExportFailure[]>([]),
     failureLoading = ref(false),
     hasMoreFailures = ref(false);
@@ -217,10 +232,12 @@
     if (active.value) return 'running';
     if (current?.canDownload) return current.status === 'partial' ? 'partial' : 'done';
     if (current?.status === 'failed') return 'failed';
-    return summary.value?.lastBackup ? 'expired' : 'never';
+    if (!summary.value || latestFailed.value) return 'unknown';
+    return summary.value.lastBackup ? 'expired' : 'never';
   });
   // 进行中用品牌紫（pin），完成绿、部分完成橙、失败红；标签同时带图标和文字。
   const CHIPS: Record<BackupState, { tone: 'neutral' | 'pin' | 'success' | 'pending' | 'danger'; icon: string }> = {
+    unknown: { tone: 'neutral', icon: icon.message.info },
     never: { tone: 'neutral', icon: icon.message.info },
     running: { tone: 'pin', icon: icon.todoWorkspace.clock },
     done: { tone: 'success', icon: icon.organize.check },
@@ -244,9 +261,6 @@
       ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
     }).format(date);
   }
-  const totalRecords = computed(() =>
-    summary.value ? summary.value.notes + summary.value.bookmarks + summary.value.files : 0,
-  );
   const largeFiles = computed(() => (summary.value?.fileBytes || 0) > LARGE_FILE_BYTES);
   // 文件总量超出服务器一次能打包的大小：一键备份只含笔记和书签，文件引导到云空间批量下载。
   const filesTooLarge = computed(() => summary.value?.filesFit === false);
@@ -265,6 +279,9 @@
   const headline = computed(() => {
     const current = task.value;
     switch (state.value) {
+      case 'unknown':
+        if (!props.owner) return t('dataExport.readOnly');
+        return t(summaryFailed.value || latestFailed.value ? 'dataExport.statusUnknown' : 'dataExport.reading');
       case 'running':
         return t('dataExport.headline.running', { completed: current?.completed || 0, total: current?.total || 0 });
       case 'done':
@@ -288,15 +305,20 @@
       }
       case 'failed':
         return t('dataExport.headline.failed');
-      default:
-        return summary.value?.fileBytes
-          ? t('dataExport.headline.neverWithSize', { total: totalRecords.value, size: formatSize(summary.value.fileBytes) })
-          : t('dataExport.headline.never', { total: totalRecords.value });
+      case 'never': {
+        const { notes, bookmarks, files, fileBytes } = summary.value!;
+        const total = notes + bookmarks + files;
+        return fileBytes
+          ? t('dataExport.headline.neverWithSize', { total, size: formatSize(fileBytes) })
+          : t('dataExport.headline.never', { total });
+      }
     }
   });
   const sub = computed(() => {
     const current = task.value;
     switch (state.value) {
+      case 'unknown':
+        return '';
       case 'running':
         return t('dataExport.sub.running', { stage: stageLabel.value });
       case 'done': {
@@ -324,24 +346,29 @@
   });
   const includes = computed(() => {
     const value = summary.value;
-    const count = (n: number | undefined) => (value ? n || 0 : '—');
+    // 数量未知时只显示资料类型，破折号放在量词前容易被误读成「一」。
+    const title = (kind: DataExportType) =>
+      value ? t('dataExport.include.' + kind, { n: value[kind] }) : t('dataExport.' + kind);
     return [
       {
         kind: 'note',
+        count: value?.notes,
         icon: icon.resource.note,
-        title: t('dataExport.include.notes', { n: count(value?.notes) }),
+        title: title('notes'),
         hint: t('dataExport.include.notesHint'),
       },
       {
         kind: 'bookmark',
+        count: value?.bookmarks,
         icon: icon.resource.bookmark,
-        title: t('dataExport.include.bookmarks', { n: count(value?.bookmarks) }),
+        title: title('bookmarks'),
         hint: t('dataExport.include.bookmarksHint'),
       },
       {
         kind: 'file',
+        count: value?.files,
         icon: icon.resource.file,
-        title: t('dataExport.include.files', { n: count(value?.files) }),
+        title: title('files'),
         hint: filesTooLarge.value
           ? t('dataExport.include.filesTooLarge', { size: formatSize(value!.fileBytes) })
           : value?.fileBytes
@@ -353,6 +380,7 @@
 
   let generation = 0,
     sequence = 0,
+    summarySequence = 0,
     timer: ReturnType<typeof setTimeout> | undefined,
     requestId = '',
     requestKey = '';
@@ -373,14 +401,20 @@
     const res = await apiBasePost('/api/user/dataExports/' + action, body, { silent: true });
     if (res?.status !== 200) {
       const code = res?.data?.errorCode;
-      throw new Error(code === 'DATA_EXPORT_UNAVAILABLE' ? 'unavailable' : code === 'DATA_EXPORT_DISK_FULL' ? 'diskFull' : 'failure');
+      throw new Error(
+        code === 'DATA_EXPORT_UNAVAILABLE' ? 'unavailable' : code === 'DATA_EXPORT_DISK_FULL' ? 'diskFull' : 'failure',
+      );
     }
     return res.data;
   }
   function report(e: unknown) {
     const message = e instanceof Error ? e.message : '';
     error.value = t(
-      message === 'unavailable' ? 'dataExport.unavailable' : message === 'diskFull' ? 'dataExport.diskFull' : 'dataExport.failure',
+      message === 'unavailable'
+        ? 'dataExport.unavailable'
+        : message === 'diskFull'
+          ? 'dataExport.diskFull'
+          : 'dataExport.failure',
     );
   }
   function schedule() {
@@ -388,15 +422,24 @@
     if (active.value && !document.hidden) timer = setTimeout(() => refresh(), 3000);
   }
   async function loadSummary() {
-    const g = generation;
+    const g = generation, request = ++summarySequence;
+    summaryFailed.value = false;
     try {
-      const result = await api('summary');
-      if (g !== generation) return;
+      const result: DataBackupSummary = await api('summary');
+      if (g !== generation || request !== summarySequence) return;
+      if (!result || ![result.notes, result.bookmarks, result.files].every(Number.isFinite)) {
+        throw new Error('Invalid backup summary');
+      }
       summary.value = result;
-      summaryFailed.value = false;
     } catch {
-      if (g === generation) summaryFailed.value = true;
+      if (g !== generation || request !== summarySequence) return;
+      summary.value = null;
+      summaryFailed.value = true;
     }
+  }
+  function retryStatus() {
+    if (summaryFailed.value) void loadSummary();
+    if (latestFailed.value) void refresh();
   }
   async function refresh() {
     if (!props.owner || document.hidden || loading.value) return;
@@ -408,12 +451,13 @@
       const result = await api('latest');
       if (g !== generation || s !== sequence) return;
       task.value = result;
+      latestFailed.value = false;
       error.value = '';
       // 任务刚结束时上次备份已更新，重新读取清单。
       if (wasActive && !active.value) void loadSummary();
       schedule();
-    } catch (e) {
-      if (g === generation && s === sequence) report(e);
+    } catch {
+      if (g === generation && s === sequence) latestFailed.value = true;
     } finally {
       if (g === generation && s === sequence) {
         loading.value = false;
@@ -447,7 +491,18 @@
     empty.value = false;
   }
   function submitPrimary() {
-    void submit(state.value === 'failed' && task.value ? fitOptions(task.value.options) : oneClickBackup());
+    if (state.value === 'failed') return repeatBackup();
+    void submit(oneClickBackup());
+  }
+  function repeatBackup() {
+    if (!task.value) return;
+    const previous = task.value.options;
+    // 不能照原样备份时，让用户确认变更后的范围。
+    if (filesTooLarge.value && previous.types.includes('files')) {
+      options.value = previous;
+      return openOptions();
+    }
+    void submit(previous);
   }
   async function submit(input: DataExportOptions, fromDialog = false) {
     if (busy.value || !props.owner) return;
@@ -479,6 +534,7 @@
         empty.value = true;
       } else {
         task.value = result;
+        latestFailed.value = false;
         visible.value = false;
         failures.value = [];
         schedule();
@@ -555,7 +611,12 @@
     a.click();
     a.remove();
   }
-  useForegroundRefresh({ refresh, trailingWake: true, staleMs: 1000, canRefresh: () => Boolean(props.owner) && !busy.value });
+  useForegroundRefresh({
+    refresh,
+    trailingWake: true,
+    staleMs: 1000,
+    canRefresh: () => Boolean(props.owner) && !busy.value,
+  });
   function visibility() {
     if (document.hidden) clearTimeout(timer);
   }
@@ -568,6 +629,7 @@
       task.value = null;
       summary.value = null;
       summaryFailed.value = false;
+      latestFailed.value = false;
       visible.value = false;
       mode.value = 'options';
       busy.value = false;
@@ -595,7 +657,7 @@
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', visibility);
   });
-  defineExpose({ open });
+  defineExpose({ open, ready });
 </script>
 <style scoped lang="less">
   .data-backup {
@@ -607,13 +669,68 @@
     color: var(--danger-color);
   }
   .backup-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ui-space-16, 16px) var(--ui-space-28, 28px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-160, 160px);
+    background: var(--settings-banner);
+    gap: var(--ui-space-14, 14px);
+    border-radius: 16px;
+    padding: var(--ui-space-22, 22px);
+  }
+  .is-stacked .backup-status {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--ui-space-16, 16px);
+  }
+  .folder-art {
+    grid-area: 1/2/3/3;
+    align-self: center;
+    justify-self: center;
+    display: grid;
+    place-items: center;
+    width: var(--ui-layout-144, 144px);
+    height: var(--ui-layout-100, 100px);
+    position: relative;
+    transform: rotate(-7deg);
+    filter: drop-shadow(0 12px 8px #3b318526);
+  }
+  .folder-art::before {
+    content: '';
+    width: 80%;
+    height: 78%;
+    position: absolute;
+    top: 15%;
+    background: linear-gradient(140deg, #6557c9, #a992fc);
+    border-radius: 10px;
+    clip-path: polygon(0 0, 40% 0, 48% 10%, 100% 10%, 100% 100%, 0 100%);
+  }
+  .folder-art::after {
+    content: '';
+    position: absolute;
+    bottom: 1%;
+    width: 82%;
+    height: 60%;
+    background: linear-gradient(145deg, #cdc6ff, #8075f0 92%);
+    transform: skew(-10deg);
+    border-radius: 9px;
+    box-shadow: inset 0 2px 1px #fff7;
+  }
+  .folder-art em {
+    position: absolute;
+    width: 59%;
+    height: 66%;
+    background: repeating-linear-gradient(0deg, #fff 0 10%, #dcdbf3 10% 14%);
+    top: 8%;
+    transform: rotate(13deg);
+    border: 0.65em solid #fff;
+    border-radius: 5px;
+    box-shadow: -8px -4px #f4c491;
+  }
+  .folder-art .folder-mark {
+    position: absolute;
+    z-index: 1;
+    bottom: 16%;
+    color: white;
   }
   .backup-main {
-    flex: 1 1 var(--ui-layout-320, 320px);
     min-width: 0;
   }
   .backup-chip :deep(.b-chip__content) {
@@ -664,11 +781,9 @@
   }
   .backup-actions {
     display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--ui-space-6, 6px);
-    margin-left: auto;
+    gap: var(--ui-space-12, 12px);
+    align-items: center;
+    flex-wrap: wrap;
   }
   .backup-actions .backup-link {
     margin-top: 0;
@@ -685,33 +800,43 @@
     text-align: right;
   }
   .backup-progress {
-    flex: 1 1 100%;
+    grid-column: 1/-1;
   }
   .backup-includes {
-    margin-top: var(--ui-space-20, 20px);
-    padding-top: var(--ui-space-18, 18px);
-    border-top: 1px solid var(--workspace-divider, var(--border-color));
+    margin-top: var(--ui-space-24, 24px);
   }
   .backup-includes h3 {
-    margin: 0 0 var(--ui-space-12, 12px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
+    margin: 0;
+    font-size: var(--ui-font-16, 16px);
   }
   .backup-includes ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(var(--ui-layout-220, 220px), 1fr));
-    gap: var(--ui-space-12, 12px);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .backup-includes li {
     display: flex;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    border: 1px solid var(--workspace-divider, var(--border-color));
-    border-radius: 12px;
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
+    padding-block: var(--ui-space-16, 16px);
+  }
+  .backup-includes li + li {
+    border-top: 1px solid var(--surface-divider-color);
+  }
+  .available {
+    color: var(--success-color);
+    font-size: var(--ui-font-12, 12px);
+    flex: none;
+  }
+  .available::before {
+    content: '';
+    display: inline-block;
+    width: var(--ui-layout-6, 6px);
+    height: var(--ui-layout-6, 6px);
+    border-radius: 50%;
+    background: currentColor;
+    margin-right: var(--ui-space-6, 6px);
+    vertical-align: middle;
   }
   .include-icon {
     display: inline-flex;
@@ -720,7 +845,7 @@
     justify-content: center;
     width: var(--ui-layout-34, 34px);
     height: var(--ui-layout-34, 34px);
-    border: 1px solid currentColor;
+    background: var(--workspace-purple-selected);
     border-radius: 9px;
   }
   .is-note .include-icon {
@@ -733,6 +858,7 @@
     color: var(--resource-file-color);
   }
   .include-text {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-2, 2px);
@@ -747,6 +873,7 @@
     line-height: 1.55;
   }
   .is-stacked .backup-actions {
+    flex-direction: column;
     flex: 1 1 100%;
     align-items: stretch;
     margin-left: 0;
@@ -757,10 +884,6 @@
   .is-stacked .backup-hint {
     max-width: none;
     text-align: center;
-  }
-  .is-stacked .backup-includes ul {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--ui-space-8, 8px);
   }
 
   .data-export {
@@ -786,9 +909,6 @@
     margin: var(--ui-space-14, 14px) 0 0 var(--ui-space-26, 26px);
     display: grid;
     gap: var(--ui-space-10, 10px);
-  }
-  .export-note-options label {
-    font-size: var(--ui-font-13, 13px);
   }
   .export-note-options p {
     margin: 0;

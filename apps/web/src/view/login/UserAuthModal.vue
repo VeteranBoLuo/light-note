@@ -553,6 +553,8 @@
   }
 
   :deep(.auth-primary) {
+    /* 账号主按钮保留品牌渐变，禁用时连同白字一起淡出。 */
+    --button-disabled-fg: #fff;
     width: 100% !important;
     height: var(--ui-control-46, 46px) !important;
     margin-top: var(--ui-space-18, 18px);
@@ -563,9 +565,9 @@
     box-shadow: 0 10px 24px rgba(97, 92, 237, 0.23);
   }
 
-  :deep(.auth-primary:hover) {
-    transform: translateY(-1px);
-    box-shadow: 0 13px 28px rgba(97, 92, 237, 0.3);
+  :deep(.auth-primary:disabled:not([aria-busy='true'])),
+  :deep(.auth-secondary:disabled:not([aria-busy='true'])) {
+    opacity: 0.45 !important;
   }
 
   :deep(.auth-secondary) {
@@ -578,9 +580,16 @@
     background: var(--auth-secondary-bg) !important;
   }
 
-  :deep(.auth-secondary:hover) {
-    border-color: rgba(112, 105, 255, 0.36);
-    background: var(--auth-secondary-hover) !important;
+  @media (hover: hover) and (pointer: fine) {
+    :deep(.auth-primary:enabled:hover) {
+      transform: translateY(-1px);
+      box-shadow: 0 13px 28px rgba(97, 92, 237, 0.3);
+    }
+
+    :deep(.auth-secondary:enabled:hover) {
+      border-color: rgba(112, 105, 255, 0.36);
+      background: var(--auth-secondary-hover) !important;
+    }
   }
 
   :deep(.auth-link) {
@@ -644,9 +653,12 @@
     min-width: var(--ui-layout-88, 88px);
     height: var(--ui-control-32, 32px) !important;
     padding: 0 var(--ui-space-10, 10px) !important;
-    color: #817cff !important;
     font-size: var(--ui-font-11, 11px);
     background: transparent !important;
+  }
+
+  :deep(.auth-inline-action:is(:enabled, [aria-busy='true'])) {
+    color: #817cff;
   }
 
   :deep(.auth-input .b-input:is(:autofill, :-webkit-autofill)) {

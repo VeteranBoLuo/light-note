@@ -8,8 +8,6 @@ import type { RouteMeta } from 'vue-router';
  */
 export type MobileShellSection = 'today' | 'resources' | 'toolbox' | 'todo' | 'community' | 'profile';
 export type MobileBottomNavigationKey = MobileShellSection | 'create';
-export type MobileCreateHubActionKey = 'bookmark' | 'note' | 'file' | 'todo' | 'toolbox';
-export type MobileFormalCreateActionKey = 'note' | 'file';
 export type MobileResourcePath = '/home' | '/noteLibrary' | '/cloudSpace' | '/manage/tagMg';
 export type MobileResourceInboxTab = 'all' | 'bookmark' | 'note' | 'file';
 
@@ -26,7 +24,7 @@ export interface MobileBottomNavigationItem {
     | 'mobileNavigation.today'
     | 'mobileNavigation.resources'
     | 'mobileNavigation.toolbox'
-    | 'mobileNavigation.create'
+    | 'inbox.quickCapture'
     | 'mobileNavigation.todo'
     | 'mobileNavigation.community'
     | 'mobileNavigation.profile';
@@ -60,12 +58,10 @@ export const MOBILE_RESOURCE_NAVIGATION: readonly MobileResourceNavigationItem[]
   },
 ] as const;
 
-// 中间位置承载全局正式新建；「今日」继续负责快速收集到待整理。
-// 知识工坊降级到新建面板与更多入口，不再冒充一级目的地。
 export const MOBILE_BOTTOM_NAVIGATION: readonly MobileBottomNavigationItem[] = [
   { key: 'today', labelKey: 'mobileNavigation.today', path: '/workbenches' },
   { key: 'resources', labelKey: 'mobileNavigation.resources' },
-  { key: 'create', labelKey: 'mobileNavigation.create' },
+  { key: 'create', labelKey: 'inbox.quickCapture' },
   { key: 'todo', labelKey: 'mobileNavigation.todo', path: '/inbox' },
   { key: 'community', labelKey: 'mobileNavigation.community', path: '/community' },
 ] as const;
@@ -79,25 +75,18 @@ export function isMobileShellRoute(isMobile: boolean, meta: RouteMeta) {
 }
 
 export const MOBILE_RESOURCE_INBOX_TABS: readonly MobileResourceInboxTab[] = ['all', 'bookmark', 'note', 'file'];
-export const MOBILE_CREATE_HUB_ACTIONS: readonly MobileCreateHubActionKey[] = [
-  'bookmark',
-  'note',
-  'file',
-  'todo',
-  'toolbox',
-];
-export const MOBILE_FORMAL_CREATE_ACTIONS: readonly MobileFormalCreateActionKey[] = ['note', 'file'];
-
 export function isMobileResourceInboxTab(value: unknown): value is MobileResourceInboxTab {
   return MOBILE_RESOURCE_INBOX_TABS.includes(String(value || '') as MobileResourceInboxTab);
 }
 
-export function isMobileCreateHubActionKey(value: unknown): value is MobileCreateHubActionKey {
-  return MOBILE_CREATE_HUB_ACTIONS.includes(String(value || '') as MobileCreateHubActionKey);
-}
-
-export function isMobileFormalCreateActionKey(value: unknown): value is MobileFormalCreateActionKey {
-  return MOBILE_FORMAL_CREATE_ACTIONS.includes(String(value || '') as MobileFormalCreateActionKey);
+/** 仅资源模块和待办指定类型。其他页面由快速添加按账号恢复上次成功的类型。 */
+export function getNavigationQuickCaptureType(routeName: unknown, tab?: unknown) {
+  if (routeName === 'inbox' && !isMobileResourceInboxTab(tab)) return 'todo';
+  const path = getMobileResourcePath(routeName);
+  if (path === '/cloudSpace') return 'file';
+  if (path === '/home') return 'bookmark';
+  if (path === '/noteLibrary' || routeName === 'noteDetail' || routeName === 'noteTemplateManage') return 'note';
+  return undefined;
 }
 
 export function getMobileResourcePath(routeName: unknown): MobileResourcePath | null {

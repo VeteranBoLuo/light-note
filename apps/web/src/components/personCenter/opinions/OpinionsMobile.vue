@@ -130,5 +130,6 @@
   .opinion-page--mobile :deep(.phone-container--embedded .phone-body) {
     padding-top: 0;
     padding-bottom: var(--ui-space-20, 20px);
+    scrollbar-width: none;
   }
 </style>

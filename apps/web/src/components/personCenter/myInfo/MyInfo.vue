@@ -6,7 +6,11 @@
     :title="t('myInfo.title')"
     :mask-closable="false"
     :history-closable="false"
+    initial-focus=":scope"
+    fullscreen-mobile
+    :show-header="false"
     :show-footer="false"
+    modal-class="profile-editor-modal"
     content-class="profile-editor-modal-content"
     :close-disabled="form?.saving"
     @close="form?.requestClose()"
@@ -70,6 +74,9 @@
 </script>
 
 <style scoped>
+  :global(.modal-view.profile-editor-modal) {
+    overflow: hidden;
+  }
   :global(.modal-view .modal-content.profile-editor-modal-content) {
     display: flex;
     min-height: 0;

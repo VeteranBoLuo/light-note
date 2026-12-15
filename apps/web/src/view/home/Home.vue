@@ -4,6 +4,8 @@
       v-if="bookmark.isDesktop"
       v-show="desktopManagementMode"
       embedded
+      v-model:archive-filter="archiveFilter"
+      @refresh-archives="refreshArchiveList"
       :external-bookmarks="bookmark.bookmarkList"
       :external-total="bookmark.bookmarkTotal"
       :external-loading="bookmark.bookmarkLoading"
@@ -26,6 +28,7 @@
       :title-actionable="!bookmark.isMobile"
       @title-click="resetBookmarkView"
     >
+      <template #feedback><InlineReceipt v-if="!desktopManagementMode" v-model="selection.store.receipt" /></template>
       <template v-if="!bookmark.isMobile" #meta>
         <BookmarkScopeControl />
       </template>
@@ -79,6 +82,7 @@
         </div>
       </template>
 
+      <BookmarkArchiveBatch v-if="!bookmark.isDesktop" ref="archiveBatch" :selection="selection" @refresh="refreshArchiveList" />
       <div
         ref="workspaceRef"
         class="bookmark-workspace"
@@ -137,6 +141,9 @@
           <SvgIcon :src="icon.resource.tag" size="16" aria-hidden="true" />
           {{ $t('resourceCenter.batch.manageTags') }}
         </BButton>
+        <BButton v-if="!bookmark.isDesktop" :disabled="selection.busy.value || !selectedIds.length" @click="archiveBatch?.start()">
+          {{ $t('bookmarkMg.backfill.title') }}
+        </BButton>
         <BButton type="danger" :disabled="selection.busy.value || !selectedIds.length" @click="handleBatchDelete">{{
           $t('common.delete')
         }}</BButton>
@@ -145,6 +152,7 @@
     <BDrawer
       v-if="bookmark.isMobile"
       :open="!bookmark.isFold"
+      :destroy-on-close="false"
       :title="$t('home.filterTags')"
       placement="bottom"
       @close="bookmark.isFold = true"
@@ -170,18 +178,22 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
+  import { bookmarkDirectoryExpansionKey } from '@/composables/useTagDirectoryTree';
   import FilterPanel from '@/view/home/FilterPanel.vue';
   import BookmarkDirectoryPanel from '@/components/home/BookmarkDirectoryPanel.vue';
   import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
   import ViewPanel from '@/view/home/ViewPanel.vue';
+  import BookmarkArchiveBatch from '@/components/manage/bookmarkMg/BookmarkArchiveBatch.vue';
+  import type { ArchiveFilter } from '@/composables/useBookmarkArchives';
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import { useAndroidPullRefresh } from '@/composables/useAndroidPullRefresh';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import GuestBrowseNudge from '@/components/home/GuestBrowseNudge.vue';
-  import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { apiBasePost, apiQueryPost } from '@/http/request.ts';
   import { loadBookmarkIconsProgressively } from '@/api/commonApi.ts';
@@ -199,7 +211,7 @@
   import { RESOURCE_LIST_PAGE_SIZE, mergeResourcePage, type BookmarkSortMove } from '@/utils/resourcePagination';
   import ResourceBatchActionsDrawer from '@/components/resourceActions/ResourceBatchActionsDrawer.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
-  import { createMobileResourceHubActions, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
+  import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { batchDeleteSearchResources, clearGlobalSearchCache } from '@/api/search.ts';
@@ -208,6 +220,7 @@
 
   const BookmarkTable = defineAsyncComponent(() => import('@/components/manage/bookmarkMg/BookmarkTable.vue'));
 
+  provide(bookmarkDirectoryExpansionKey, ref(new Set<string>()));
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const router = useRouter();
@@ -223,6 +236,13 @@
     void loadCurrentBookmarkPage({ keepDrawer: true });
   });
   const bookmarkSearchInput = ref('');
+  const archiveFilter = ref<ArchiveFilter>('all');
+  const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
+  watch(archiveFilter, () => void loadCurrentBookmarkPage());
+  function refreshArchiveList() {
+    if (!bookmark.bookmarkLoading && !bookmark.bookmarkLoadingMore)
+      void loadCurrentBookmarkPage({ silent: true, preserveLoaded: true });
+  }
   const selection = useResourceSelection(
     'bookmarks',
     computed(() => bookmark.bookmarkList),
@@ -254,6 +274,12 @@
       disabled: selection.busy.value || !selectedIds.value.length,
     },
     {
+      key: 'archive',
+      label: t('bookmarkMg.backfill.title'),
+      icon: icon.bookmarkManage.snapshot,
+      disabled: selection.busy.value || !selectedIds.value.length || archiveBatch.value?.busy,
+    },
+    {
       key: 'smartOrganize',
       label: t('bookmarkMg.aiOrganizeBtn'),
       icon: icon.ai.organize,
@@ -275,7 +301,8 @@
     },
   ]);
   function handleBatchAction(action: MobilePageActionItem) {
-    if (action.key === 'manageTags') void selection.openTags('add');
+    if (action.key === 'archive') void archiveBatch.value?.start();
+    else if (action.key === 'manageTags') void selection.openTags('add');
     else if (action.key === 'smartOrganize') void selection.openOrganize();
     else if (action.key === 'delete') void handleBatchDelete();
     else selection.clear();
@@ -287,6 +314,9 @@
   const mobilePageActionsOpen = ref(false);
   const workspaceRef = ref<HTMLElement | null>(null);
   const desktopManagementMode = computed(() => bookmark.isDesktop && String(route.query.mode || '') === 'manage');
+  watch(desktopManagementMode, active => {
+    if (!active) archiveFilter.value = 'all';
+  });
 
   /*
    * 下拉刷新：书签列表走静默路径（保留旧列表与计数），标签列表复用已有的
@@ -314,12 +344,13 @@
       !bookmarkSortSaving.value,
   });
   const mobilePageActions = computed<MobilePageActionItem[]>(() => [
-    ...createMobileResourceHubActions(t),
+    ...(user.adminContext?.mode === 'readonly' ? [] : [mobileCreateAction(t, 'bookmark')]),
     {
       key: 'batch',
       label: t('common.batchActions'),
       icon: icon.filterPanel.check,
     },
+    ...createMobileResourceHubActions(t),
   ]);
   const allVisibleSelected = computed(
     () =>
@@ -416,8 +447,6 @@
     },
     auxiliaryActionLabel: () => t(batchMode.value ? 'bookmarkMg.batchCancel' : 'common.more'),
     auxiliaryActionIcon: () => (batchMode.value ? icon.common.close : icon.common.more),
-    onAdd: openAddBookmark,
-    addLabel: () => t('navigation.newBookmark'),
   });
 
   function toggleSelection(id: string | number) {
@@ -459,6 +488,7 @@
   }
 
   function handleMobilePageAction(action: MobilePageActionItem) {
+    if (action.key === 'create') return openAddBookmark();
     const hubPath = mobileResourceHubPath(action.key);
     if (hubPath) void router.push(hubPath);
     else if (action.key === 'batch') enterBatch();
@@ -492,7 +522,7 @@
           const successCount = Number(res?.data?.affectedItemCount || 0);
           const skippedCount = Number(res?.data?.invalidItemCount || 0);
           if (!successCount) {
-            message.warning(t('bookmarkMg.batchDeleteNoChanges'));
+            selection.store.receipt = { text: t('bookmarkMg.batchDeleteNoChanges'), tone: 'info' };
             return;
           }
           recordOperation({
@@ -502,11 +532,12 @@
                 ? `批量删除书签部分成功【${successCount}成功/${skippedCount}跳过】`
                 : `批量删除书签成功【${successCount}个】`,
           });
-          message[skippedCount > 0 ? 'warning' : 'success'](
-            skippedCount > 0
+          selection.store.receipt = {
+            tone: skippedCount > 0 ? 'warning' : 'success',
+            text: skippedCount > 0
               ? t('bookmarkMg.batchDeletePartial', { count: successCount, skipped: skippedCount })
               : t('bookmarkMg.batchDeleteSuccess', { count: successCount }),
-          );
+          };
           clearGlobalSearchCache();
 
           await bookmark.refreshData();
@@ -554,6 +585,7 @@
       filters: {
         userId: user.id,
         type,
+        ...(archiveFilter.value !== 'all' ? { archive: archiveFilter.value } : {}),
         ...params,
       },
     }, { activity: append ? 'incremental' : 'foreground' });
@@ -620,7 +652,7 @@
       bookmark.bookmarkPage = result.page;
       bookmark.bookmarkTotal = result.total;
       bookmark.bookmarkHasMore = result.hasMore;
-      if (requestType === 'all') {
+      if (requestType === 'all' && archiveFilter.value === 'all') {
         user.bookmarkTotal = result.total;
         bookmark.bookmarkAllLoaded = !result.hasMore;
       }
@@ -721,7 +753,7 @@
         bookmark.bookmarkPage = result.page;
         bookmark.bookmarkTotal = result.total;
         bookmark.bookmarkHasMore = result.hasMore;
-        if (requestType === 'all') {
+        if (requestType === 'all' && archiveFilter.value === 'all') {
           user.bookmarkTotal = result.total;
           bookmark.bookmarkAllLoaded = !result.hasMore;
         }

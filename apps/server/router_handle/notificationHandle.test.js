@@ -93,6 +93,33 @@ describe('聊天室通知中心可见性与旧客户端兼容', () => {
     }
   });
 
+  it('系统兜底在筛选、计数和批量已读中同样排除反馈等独立分类', async () => {
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 3 }]]).mockResolvedValueOnce([[{ unreadTotal: 8 }]]);
+    const req = { user: { id: 'recipient', role: 'root' }, body: { type: 'system_rest', unreadOnly: true, currentPage: 2, pageSize: 2 } };
+    const res = mockRes();
+    await list(req, res);
+    const [[rows, params], [total, scope], [unread, global]] = query.mock.calls;
+    expect(rows).toMatch(/is_read = 0 AND type NOT IN .*ORDER BY.*LIMIT .*OFFSET/s);
+    expect(total).toContain('is_read = 0 AND type NOT IN');
+    expect(scope).toEqual(expect.arrayContaining(['opinion_reply', 'opinion_received', 'todo_reminder', 'community_feed', 'daily_brief']));
+    expect(scope).not.toContain('system');
+    expect(params).toEqual([...scope, 2, 2]);
+    expect(global).toEqual(['recipient']);
+    expect(unread).toContain('is_read = 0');
+    expect(res.send.mock.calls[0][0].data).toMatchObject({ currentPage: 2, total: 3, unreadTotal: 8 });
+    await markAllRead(req, mockRes());
+    expect(markSnapshot.mock.calls.at(-1)[2]).toEqual(scope);
+  });
+
+  it('只看全部未读复用过滤后的计数，不再单独查询角标', async () => {
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 23 }]]);
+    const res = mockRes();
+    await list({ user: { id: 'reader' }, body: { type: 'all', unreadOnly: true } }, res);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls.every(([sql]) => sql.includes('is_read = 0'))).toBe(true);
+    expect(res.send.mock.calls[0][0].data).toMatchObject({ total: 23, unreadTotal: 23 });
+  });
+
   it('旧客户端要求完全排除聊天室时，列表、分页总数和未读总数使用同一个排除条件', async () => {
     query
       .mockResolvedValueOnce([[]])

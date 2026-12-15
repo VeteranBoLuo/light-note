@@ -40,7 +40,14 @@ export function preserveFeatureAnnouncementReads(incomingPreferences, persistedP
   return JSON.stringify(next);
 }
 
-export async function markFeatureAnnouncementSeen({ userId, announcementId, version, now = Date.now(), db = pool }) {
+export async function markFeatureAnnouncementSeen({
+  userId,
+  announcementId,
+  version,
+  opened = false,
+  now = Date.now(),
+  db = pool,
+}) {
   if (!String(userId || '').trim()) {
     throw new FeatureAnnouncementError('FEATURE_ANNOUNCEMENT_USER_REQUIRED', 401);
   }
@@ -59,12 +66,19 @@ export async function markFeatureAnnouncementSeen({ userId, announcementId, vers
     };
   }
 
-  const jsonPath = `$.featureAnnouncements."${announcement.id}"`;
+  // 关闭入口只更新提示版本。打开时原子写入两项，迟到的关闭请求不会撤销已打开记录。
+  const keys = [announcement.id];
+  if (opened === true && announcement.openedKey) keys.push(announcement.openedKey);
+  const entries = keys.flatMap((key) => [`$.featureAnnouncements."${key}"`, announcement.version]);
+  // MySQL 不会为嵌套的 JSON_SET 自动创建父对象，首次已读也要能跨设备保存。
   const [result] = await db.query(
     `UPDATE user
-        SET preferences = JSON_SET(COALESCE(preferences, JSON_OBJECT()), ?, ?)
+        SET preferences = JSON_SET(
+          JSON_INSERT(COALESCE(preferences, JSON_OBJECT()), '$.featureAnnouncements', JSON_OBJECT()),
+          ${keys.map(() => '?, ?').join(', ')}
+        )
       WHERE id = ? AND del_flag = 0`,
-    [jsonPath, announcement.version, userId],
+    [...entries, userId],
   );
   if (Number(result?.affectedRows || 0) !== 1) {
     throw new FeatureAnnouncementError('FEATURE_ANNOUNCEMENT_USER_NOT_FOUND', 404);

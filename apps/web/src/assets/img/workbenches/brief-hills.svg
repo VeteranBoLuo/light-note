@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 100" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="lnridge"><stop stop-color="#b8b4ff" stop-opacity="0"/><stop offset="1" stop-color="#bcbdff"/></linearGradient>
+    <linearGradient id="lnfog" x2=".2" y2="1"><stop stop-color="#aaa8ff"/><stop offset="1" stop-color="#dee3ff"/></linearGradient>
+    <radialGradient id="lnsun"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></radialGradient>
+  </defs>
+  <circle cx="269" cy="62" r="53" fill="url(#lnsun)"/>
+  <path fill="url(#lnridge)" opacity=".55" d="M0 96Q76 82 115 62T177 38Q191 36 215 54T304 58L380 40V100H0Z"/>
+  <path fill="url(#lnfog)" opacity=".5" d="M62 100Q116 94 159 80T217 57T260 39T322 52L380 36V100Z"/>
+  <path fill="url(#lnridge)" opacity=".85" d="M0 100Q92 56 153 75T254 81T309 63T380 59V100Z"/>
+  <path fill="none" stroke="#fff" stroke-opacity=".74" d="M0 100Q92 56 153 75T254 81T309 63T380 59M49 98Q133 105 187 84T253 74T338 67T380 60"/>
+  <path fill="url(#lnridge)" d="M54 100Q129 69 180 86T292 88T380 62V100Z"/>
+  <path d="M177 21l2 5 5 2-5 2-2 5-2-5-5-2 5-2zm-36 34l1 3 3 1-3 1-1 3-1-3-3-1 3-1zm76-45l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" fill="#9793f9"/>
+</svg>

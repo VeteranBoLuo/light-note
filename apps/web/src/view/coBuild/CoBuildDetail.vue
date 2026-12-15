@@ -223,6 +223,7 @@
               <label class="form-field"
                 ><span>{{ t('coBuild.progressLabel') }}</span
                 ><BSelect
+                  variant="default"
                   v-model:value="progressDraft"
                   :options="progressOptions"
                   :disabled="saving || detailBusy"
@@ -263,6 +264,7 @@
                 :placeholder="t('coBuild.contentPlaceholder')"
               />
               <BSelect
+                variant="default"
                 v-model:value="editDraft.category"
                 :options="categoryOptions"
                 :disabled="saving || detailBusy"
@@ -670,7 +672,7 @@
   @import (reference) '@/assets/css/workspace-surfaces.less';
   @import (reference) './coBuildShared.less';
   .co-build-detail {
-    .workspace-canvas-surface();
+    .workspace-panel-backdrop();
     .co-build-semantics();
     height: 100%;
     overflow: auto;
@@ -684,9 +686,14 @@
     box-sizing: border-box;
   }
   .back-button {
+    padding-inline-start: 0;
     gap: var(--ui-space-8, 8px);
     margin-bottom: var(--ui-space-20, 20px);
     color: var(--workspace-muted);
+  }
+  .back-button:hover,
+  .back-button:focus-visible {
+    color: var(--workspace-purple-text);
   }
   .reading-surface,
   .admin-panel,
@@ -1005,6 +1012,7 @@
     }
   }
   .is-mobile {
+    background: linear-gradient(var(--workspace-content) var(--ui-layout-56, 56px), var(--workspace-canvas) var(--ui-layout-180, 180px));
     .detail-shell {
       padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) var(--ui-space-32, 32px);
     }
@@ -1015,7 +1023,6 @@
       height: var(--ui-layout-56, 56px);
       padding: 0 var(--ui-space-12, 12px);
       background: var(--workspace-content);
-      border-bottom: 1px solid var(--workspace-divider);
       font-size: var(--ui-font-18, 18px);
       text-align: center;
     }

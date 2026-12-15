@@ -1,3 +1,4 @@
+import { pinyinQuery, searchNameFields } from '@lightnote/shared/search-pinyin';
 import {
   FEATURE_SHORTCUTS,
   getFeatureShortcut,
@@ -45,6 +46,20 @@ export function isFeatureShortcutAvailable(feature: FeatureShortcutDefinition, c
   return feature.platforms.includes(context.platform) && !(feature.requiresLogin && context.isGuest);
 }
 
+// Names and aliases are a finite static catalogue; transliterate each localized label once.
+const featurePinyin = new Map<string, ReturnType<typeof searchNameFields>>();
+function featurePinyinScore(label: string, query: string) {
+  if (!query) return 0;
+  let keys = featurePinyin.get(label);
+  if (!keys) {
+    keys = searchNameFields(label);
+    featurePinyin.set(label, keys);
+  }
+  if (keys.search_pinyin.startsWith(query)) return 1.8;
+  if (keys.search_initials.startsWith(query)) return 1.5;
+  return 0;
+}
+
 /**
  * 名称开头命中 > 名称包含（或关键词包含名称）> 说法命中；同分保持清单顺序，最多 3 项。
  * 「怎么导入书签」这类整句也能通过「关键词包含说法」命中。
@@ -57,6 +72,7 @@ export function matchFeatureShortcuts(
 ): FeatureShortcutMatch[] {
   const query = normalizeText(keyword);
   if (Array.from(query).length < FEATURE_SHORTCUT_MIN_QUERY_LENGTH) return [];
+  const phoneticQuery = pinyinQuery(query);
   const scored: Array<FeatureShortcutMatch & { score: number; order: number }> = [];
   FEATURE_SHORTCUTS.forEach((feature, order) => {
     if (!isFeatureShortcutAvailable(feature, context)) return;
@@ -69,10 +85,16 @@ export function matchFeatureShortcuts(
       scored.push({ feature, alias: null, score: 2, order });
       return;
     }
+    const phonetic = featurePinyinScore(title, phoneticQuery);
+    if (phonetic) {
+      scored.push({ feature, alias: null, score: phonetic, order });
+      return;
+    }
     const alias =
       feature.aliases.find((item) => normalizeText(item).includes(query)) ||
       feature.aliases.find((item) => {
         const normalized = normalizeText(item);
+        if (featurePinyinScore(item, phoneticQuery)) return true;
         return Array.from(normalized).length >= FEATURE_SHORTCUT_MIN_QUERY_LENGTH && query.includes(normalized);
       });
     if (alias) scored.push({ feature, alias: feature.hideAliasHint ? null : alias, score: 1, order });

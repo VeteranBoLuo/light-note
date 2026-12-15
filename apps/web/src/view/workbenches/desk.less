@@ -1,0 +1,39 @@
+@import (reference) '@/assets/css/ui-density.less';
+.desk-base {
+  --desk-columns: minmax(0, 1fr) clamp(var(--ui-layout-332, 332px), 30%, var(--ui-layout-410, 410px));
+  --desk-gap: var(--ui-space-18, 18px);
+  --desk-pad: var(--ui-space-22, 22px);
+  --desk-radius: var(--ui-space-16, 16px);
+  --desk-shadow: 0 0.2em 0.6em -0.3em #292c5410, 0 0.6em 1.75em -1em #292c5414;
+  --desk-soft: color-mix(in srgb, var(--primary-color) 4%, var(--card-background));
+  --desk-background: var(--background-color);
+  font-size: .ui-font(16px) [];
+  color: var(--text-color);
+}
+html[data-theme='day'] .desk-base {
+  --desk-background: #f8f9fc;
+  --desk-soft: #f6f7fb;
+}
+html[data-theme='night'] .desk-base {
+  --desk-background: #17191f;
+}
+@media (max-width: 1160px) {
+  .desk-base {
+    --desk-pad: var(--ui-space-18, 18px);
+    --desk-gap: var(--ui-space-15, 15px);
+  }
+}
+@media (max-width: 980px) {
+  .desk-base {
+    --desk-columns: minmax(0, 1fr) minmax(18em, 36%);
+    --desk-gap: var(--ui-space-12, 12px);
+    --desk-pad: var(--ui-space-14, 14px);
+  }
+}
+@media (max-width: 760px) {
+  .desk-base {
+    --desk-gap: var(--ui-space-12, 12px);
+    --desk-pad: var(--ui-space-16, 16px);
+    --desk-radius: var(--ui-space-14, 14px);
+  }
+}

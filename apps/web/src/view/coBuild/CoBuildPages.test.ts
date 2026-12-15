@@ -19,8 +19,10 @@ const mocks = vi.hoisted(() => ({
   addition: vi.fn(),
   deleteUpdate: vi.fn(),
   success: vi.fn(),
+  error: vi.fn(),
   confirm: vi.fn(),
   auth: vi.fn(),
+  contact: vi.fn(),
 }));
 vi.mock('@/store', async () => {
   const { reactive } = await import('vue');
@@ -44,8 +46,17 @@ vi.mock('@/api/featureRequestApi', async (importOriginal) => ({
   deleteFeatureRequestUpdate: mocks.deleteUpdate,
 }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.mock('@/api/communityDirectApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/communityDirectApi')>()),
+  getDirectContact: mocks.contact,
+}));
+vi.mock('@/composables/useCommunityChatUnread', () => ({
+  useCommunityChatUnread: () => ({ restoreDirectConversationOnOpen: vi.fn() }),
+}));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
-vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { success: mocks.success } }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
+  default: { success: mocks.success, error: mocks.error },
+}));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: mocks.confirm } }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<i />' } }));
 vi.mock('./FeatureRequestFormModal.vue', () => ({
@@ -124,6 +135,7 @@ async function mount(path = '/co-build', keepAlive = false) {
     routes: [
       { path: '/co-build', name: 'coBuild', component: CoBuildPage },
       { path: '/co-build/:id', name: 'coBuildDetail', component: CoBuildDetail },
+      { path: '/community/chat', name: 'communityChat', component: { render: () => h('div') } },
     ],
   });
   await router.push(path);
@@ -175,6 +187,7 @@ beforeEach(() => {
   mocks.admin.mockResolvedValue(response({ items: [], total: 0 }));
   mocks.detail.mockImplementation((id: string) => Promise.resolve(response(entry(id))));
   mocks.vote.mockResolvedValue(response({ voted: true, voteCount: 22 }));
+  mocks.contact.mockResolvedValue(response({ userPublicId: 'developer' }));
   for (const mock of [
     mocks.updateProgress,
     mocks.reply,
@@ -194,6 +207,45 @@ afterEach(() => {
 });
 
 describe('共建需求列表', () => {
+  it('联系开发者直接打开对应私聊，重复点击只查询一次', async () => {
+    Object.assign(useUserStore(), { role: 'user' });
+    const pending = deferred();
+    mocks.contact.mockReturnValueOnce(pending.promise);
+    const { host, router } = await mount();
+    const push = vi.spyOn(router, 'push');
+    const contact = button(host, '联系开发者');
+    contact.click();
+    contact.click();
+    await settle();
+    expect(contact.disabled).toBe(true);
+    expect(mocks.contact).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    pending.resolve(response({ userPublicId: 'developer' }));
+    await settle();
+    expect(push).toHaveBeenCalledWith({
+      path: '/community/chat',
+      query: { peer: 'developer', from: 'co-build' },
+    });
+  });
+
+  it('查询失败后可以重试，游客使用现有登录入口', async () => {
+    Object.assign(useUserStore(), { role: 'user' });
+    mocks.contact.mockRejectedValueOnce(new Error('offline'));
+    const { host, router } = await mount();
+    const contact = button(host, '联系开发者');
+    contact.click();
+    await settle();
+    expect(mocks.error).toHaveBeenCalledOnce();
+    expect(contact.disabled).toBe(false);
+    expect(router.currentRoute.value.name).toBe('coBuild');
+
+    Object.assign(useUserStore(), { role: 'visitor' });
+    await settle();
+    contact.click();
+    expect(mocks.auth).toHaveBeenCalledWith('登录', 'co_build');
+    expect(mocks.contact).toHaveBeenCalledTimes(1);
+  });
+
   it('状态统计沿用全局汇总，筛选结果数量单独展示', async () => {
     const { host } = await mount();
     const all = () =>
@@ -206,10 +258,13 @@ describe('共建需求列表', () => {
     );
     expect(all().textContent).toMatch(/全部\s*6/);
     expect(host.querySelector('.board-footer')?.textContent).toContain('共 1 条建议');
+    mocks.publicList.mockResolvedValue(response({ items: [], total: 0, summary }));
     await tab(host, '已上线');
     expect(mocks.publicList).toHaveBeenLastCalledWith(
       expect.objectContaining({ filters: expect.objectContaining({ progressStatus: 'released' }) }),
     );
+    expect(host.querySelector('.board-empty')?.textContent).toContain('清除筛选');
+    expect(all().textContent).toMatch(/全部\s*6/);
   });
   it('支持按钮不触发详情导航，并阻止未完成请求的重复投票', async () => {
     const pending = deferred();
@@ -288,6 +343,8 @@ describe('共建需求列表', () => {
     button(host, '重新加载').click();
     await settle();
     expect(host.textContent).toContain('还没有公开的建议');
+    expect(host.querySelector('.filter-search')).toBeNull();
+    expect(host.querySelector('.progress-filters')).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
   it('从详情返回保留已应用的筛选，并刷新缓存列表的投票结果', async () => {
@@ -313,11 +370,11 @@ describe('共建需求列表', () => {
     const { host } = await mount();
     expect(host.textContent).not.toContain('管理建议');
     expect(host.textContent).not.toContain('发布官方规划');
-    await select(host, '全部进度', 'declined');
+    await tab(host, '暂不考虑');
     expect(mocks.publicList).toHaveBeenLastCalledWith(
       expect.objectContaining({ filters: expect.objectContaining({ progressStatus: 'declined' }) }),
     );
-    button(host, '提交').click();
+    button(host, '提交建议').click();
     await settle();
     expect(host.querySelector('.submit-dialog')?.textContent).toContain('提交产品建议');
     button(host, '模拟保存').click();

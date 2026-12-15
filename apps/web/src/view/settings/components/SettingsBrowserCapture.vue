@@ -99,10 +99,17 @@
     gap: var(--ui-space-18, 18px);
   }
   .browser-capture-options {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-280, 280px)), 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
   .browser-capture-card {
     --b-card-shadow: none;
+    border: 0;
+    &:first-child {
+      background: var(--settings-banner);
+    }
+    &:last-child {
+      padding-inline: 0;
+    }
     display: grid;
     grid-template-rows: auto 1fr auto;
     gap: var(--ui-space-18, 18px);

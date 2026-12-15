@@ -17,11 +17,11 @@ const browser = await chromium.launch({
 });
 const cases = [
   { name: 'bookmarks', stat: '.filter-all-count', statToken: '--workspace-purple-stat', path: '/home', canvas: '.bookmark-main-panel', content: '.card-body', nav: '.filter-all-entry.active' },
-  { name: 'notes', stat: '.note-tree-root-count', statToken: '--workspace-note-stat', path: '/noteLibrary', canvas: '.note-workspace-shell', content: '.note-card', nav: '.note-tree-root.is-browse-scope' },
+  { name: 'notes', stat: '.note-count-chip', statToken: '--workspace-note-stat', path: '/noteLibrary', canvas: '.note-workspace-shell', content: '.note-card', nav: '.note-tree-root.is-browse-scope' },
   { name: 'files', stat: '.cloud-folder-row--all .cloud-folder-row__count', statToken: '--workspace-file-stat', path: '/cloudSpace', lightCanvas: 'white', canvas: '.field-list', content: '.file-card, .field-item', nav: '.cloud-folder-row.is-current' },
   { name: 'todo', path: '/inbox?tab=todo', lightCanvas: 'white', canvas: '.inbox-content', content: '.todo-summary-card, .todo-item', nav: '.todo-workspace-sidebar button.active' },
-  { name: 'tags', path: '/tag/surface-fixture', lightCanvas: 'white', canvas: '.tag-space-main', content: '.tag-profile-card', nav: '.tag-directory-row.is-active' },
-  { name: 'resources', path: '/search', lightCanvas: 'white', canvas: '.result-panel', content: '.resource-result-entry:not(.is-inspected) .result-item:not(.result-item--selected)', nav: '.resource-scope-item.active' },
+  { name: 'tags', path: '/tag/surface-fixture', canvas: '.tag-space-main', content: '.tag-content', nav: '.tag-directory-row.is-active' },
+  { name: 'resources', path: '/search', lightCanvas: 'white', canvas: '.result-panel', content: '.result-item:not(.result-item--inspected):not(.result-item--selected)', nav: '.scope-tab.active small' },
   { name: 'workshop', path: '/toolbox?view=catalog', lightCanvas: 'white', canvas: '.toolbox-home', content: '.toolbox-tool-card', nav: '.toolbox-group-filter .b-chip--selected' },
 ];
 const failures = [], results = [];
@@ -30,6 +30,86 @@ function luminance(rgb) {
   return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
 }
 function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+// Switching from discovery to results must keep the same live, focused input.
+async function checkResourceEntry(page) {
+  await page.locator('.shelf-card').first().waitFor();
+  const tabs = page.locator('.resource-center-section-bar .section-nav-item');
+  const desktop = await tabs.first().isVisible();
+  if (desktop) {
+    const positions = () => page.locator('.resource-page-header h1, .section-nav-item').evaluateAll(elements =>
+      elements.map(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+    const initial = await positions();
+    await tabs.last().click();
+    await page.locator('.organize-sidebar').waitFor();
+    assert.deepEqual(await positions(), initial, 'Switching to Organize moved the title or tabs');
+    await tabs.first().click();
+    await page.locator('.shelf-card').first().waitFor();
+    assert.deepEqual(await positions(), initial, 'Returning to Search moved the title or tabs');
+  }
+  await page.locator('.shelf-card').first().click();
+  const drawer = page.locator('.is-settled .resource-inspector-drawer');
+  await drawer.waitFor();
+  const bounds = await drawer.boundingBox();
+  assert(Math.abs(bounds.y + bounds.height - page.viewportSize().height) < 1, 'Drawer must reach viewport bottom');
+  if (desktop) assert.equal(bounds.y, 0, 'Desktop inspector must fill viewport height');
+  else assert(bounds.y > 0, 'Mobile inspector must stay a bottom sheet');
+  await drawer.locator('.b-drawer-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const lastAction = await drawer.locator('.resource-inspector-actions button').last().boundingBox();
+  assert(lastAction.y + lastAction.height <= bounds.y + bounds.height, 'Last action must be reachable');
+  await drawer.locator('.b-drawer-close').click();
+  await page.locator('.resource-inspector-drawer').waitFor({ state: 'hidden' });
+  const field = page.locator('#search-center-input, #mobile-search-page-input');
+  const before = await field.boundingBox();
+  await field.fill('ln-empty-regression-592a64');
+  await page.locator('.result-panel .empty-state').waitFor();
+  const after = await field.boundingBox();
+  assert.equal(after.x, before.x);
+  assert.equal(after.y, before.y);
+  assert(await field.evaluate(el => el === document.activeElement));
+  const home = page.locator(desktop ? '.return-home button' : '.resource-center-topbar__back');
+  await page.locator('.scope-tab.bookmark').click();
+  await page.locator(desktop ? '.reset-results' : '.mobile-clear-filters').click();
+  await page.locator('.scope-tab.all.active').waitFor();
+  assert.equal(await field.inputValue(), 'ln-empty-regression-592a64', 'Clearing filters must preserve the keyword');
+  await home.click();
+  await page.locator('.search-shelf .browse').click();
+  await page.locator('.result-item').first().waitFor();
+  assert.equal(await field.inputValue(), '');
+}
+
+// Preview and batch selection have independent meanings even while hovering.
+async function checkResourceCards(page, contentColor) {
+  const preview = page.locator('.result-item--inspected');
+  const other = page.locator('.result-item:not(.result-item--inspected)').first();
+  const surface = locator => locator.evaluate(el => {
+    const style = getComputedStyle(el);
+    return { fill: style.backgroundColor, border: style.borderTopColor };
+  });
+  const initial = await preview.boundingBox();
+  const next = await other.boundingBox();
+  assert(next.y >= initial.y + initial.height, 'Illustrated results must stack without overlapping');
+  await other.hover();
+  await page.waitForTimeout(250);
+  assert.notEqual((await surface(other)).border, (await surface(preview)).border, 'Hover must not imply preview');
+  const toggle = page.locator('.select-visible-btn');
+  const button = await toggle.boundingBox();
+  const scope = page.locator('.search-header .public-search-scope');
+  const row = await (await scope.isVisible() ? scope : page.locator('.desktop-result-controls .view-switch')).boundingBox();
+  assert(button.y < row.y + row.height && button.y + button.height > row.y, 'Batch toggle must share a toolbar row');
+  await toggle.click();
+  await other.locator('.result-click-area').click();
+  await page.waitForTimeout(250);
+  assert.equal((await surface(preview)).fill, contentColor, 'Preview alone must not appear selected');
+  assert.notEqual((await surface(other)).fill, contentColor, 'Checked resource needs selection fill');
+  assert.deepEqual(await preview.boundingBox(), initial, 'Batch controls must not displace preview');
+  await toggle.click();
+  await page.mouse.move(0, 0);
+}
+
 try {
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 900, height: 1100 }, { width: 390, height: 844 }].filter(v => !process.env.WORKSPACE_TEST_WIDTH || v.width === Number(process.env.WORKSPACE_TEST_WIDTH))) {
     const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
@@ -48,6 +128,7 @@ try {
         const url = new URL(item.path, origin);
         if (viewport.width < 1200) url.searchParams.set('renderProfile', 'mobile');
         await page.goto(url.toString());
+        if (item.name === 'resources') await checkResourceEntry(page);
         await page.mouse.move(0, 0);
         await page.locator(item.canvas).first().waitFor({ state: 'attached', timeout: 15000 });
         await page.locator(item.content).first().waitFor({ state: 'attached', timeout: 15000 });
@@ -98,6 +179,7 @@ try {
             for (const stat of stats) assert.equal(stat.actual, stat.expected, id + '/' + theme + '/stat');
           }
           await page.screenshot({ path: join(output, `${id}-${theme}.png`) });
+          if (item.name === 'resources' && viewport.width === 1440) await checkResourceCards(page, expected[1]);
           results.push({ id, theme, checks });
         }
       } catch (error) {

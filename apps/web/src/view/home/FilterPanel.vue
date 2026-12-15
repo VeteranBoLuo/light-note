@@ -41,73 +41,78 @@
           </BButton>
         </div>
       </template>
-      <template #item="{ item }: { item: TagInterface }">
-        <BActionMenu
-          class="bookmark-tag-action-menu"
-          :items="tagContextMenu"
-          :triggers="tagMenuTriggers"
-          placement="right-start"
-          :disabled="!bookmark.isDesktop || isTagDragging"
-          @select="(action, source) => handleTagMenu(action, item, source)"
-        >
-          <div
-            class="category-item"
-            :style="{
-              '--bookmark-tag-depth': Math.min(depthById.get(item.id) || 0, 8),
-              '--bookmark-tag-drop-depth': dropAfterRow?.id === item.id ? dropAfterRow.depth : undefined,
-            }"
-            :class="{
-              'is-current': bookmark.tagData?.id === item.id,
-              'is-moving-tag': draggingTagId === item.id,
-              'is-drop-before': dropTarget?.id === item.id && dropTarget.position === 'before',
-              'is-drop-inside': dropTarget?.id === item.id && dropTarget.position === 'inside',
-              'is-drop-after': dropAfterRow?.id === item.id,
-            }"
-            :data-bookmark-tag-id="item.id"
-            :draggable="tagDraggable"
-            @dragstart="onTagDragStart($event, item)"
-            @dragover="onTagDragOver($event, item.id)"
-            @dragleave="onTagDragLeave($event, item.id)"
-            @drop="onTagDrop($event, item.id)"
-            @dragend="clearTagDrag"
-            :title="tagDraggable ? t('home.dragTagHint') : undefined"
+      <template #items>
+        <DirectoryRows v-slot="{ item, guides, expandable }" :branches="visibleTree.groups">
+          <BActionMenu
+            class="bookmark-tag-action-menu"
+            :items="tagContextMenu"
+            :triggers="tagMenuTriggers"
+            placement="right-start"
+            :disabled="!bookmark.isDesktop || isTagDragging"
+            @select="(action, source) => handleTagMenu(action, item, source)"
           >
-            <BButton
-              v-if="visibleBranchIds.has(item.id) && !tagName.trim()"
-              type="text"
-              class="bookmark-tag-expand"
-              :class="{ 'is-closed': collapsed.has(item.id) }"
-              :aria-label="t(collapsed.has(item.id) ? 'bookmarkHierarchy.expand' : 'bookmarkHierarchy.collapse', { name: item.shortName || item.name })"
-              :aria-expanded="!collapsed.has(item.id)"
-              @click.stop="toggleBranch(item.id)"
+            <div
+              class="category-item"
+              :style="{
+                '--bookmark-tag-depth': Math.min(guides.length, 8),
+                '--bookmark-tag-drop-depth': dropAfterRow?.id === item.id ? dropAfterRow.depth : undefined,
+              }"
+              :class="{
+                'is-current': bookmark.tagData?.id === item.id,
+                'is-moving-tag': draggingTagId === item.id,
+                'is-drop-before': dropTarget?.id === item.id && dropTarget.position === 'before',
+                'is-drop-inside': dropTarget?.id === item.id && dropTarget.position === 'inside',
+                'is-drop-after': dropAfterRow?.id === item.id,
+              }"
+              :data-bookmark-tag-id="item.id"
+              :draggable="tagDraggable"
+              @dragstart="onTagDragStart($event, item)"
+              @dragover="onTagDragOver($event, item.id)"
+              @dragleave="onTagDragLeave($event, item.id)"
+              @drop="onTagDrop($event, item.id)"
+              @dragend="clearTagDrag"
+              :title="tagDraggable ? t('home.dragTagHint') : undefined"
             >
-              <SvgIcon :src="icon.noteTree.chevron" :size="14" />
-            </BButton>
-            <span v-else-if="hasHierarchy" class="bookmark-tag-spacer" aria-hidden="true"></span>
-            <BButton
-              type="text"
-              class="bookmark-tag-select"
-              :aria-current="bookmark.tagData?.id === item.id ? 'true' : undefined"
-              v-click-log="{ module: '首页', operation: `查询标签【${item.name}】下的书签列表` }"
-              @click="handleClickTag(item)"
-            >
-              <SvgIcon
-                :size="bookmark.isMobile ? 18 : 17"
-                :src="item.iconUrl ? item.iconUrl : icon.manage_categoryBtn_tag"
-                class="tag-item-icon"
-              />
-              <span class="text-hidden tag-item-name" :title="item.name">{{ item.shortName || item.name }}</span>
-              <SvgIcon
-                v-if="bookmark.isMobile && bookmark.tagData?.id === item.id"
-                class="tag-item-check"
-                :src="icon.filterPanel.check"
-                size="16"
-                aria-hidden="true"
-              />
-              <span class="tag-item-count">{{ item.bookmarkList?.length || 0 }}</span>
-            </BButton>
-          </div>
-        </BActionMenu>
+              <DirectoryGuides :columns="guides" :selected="bookmark.tagData?.id === item.id" />
+              <BButton
+                v-if="expandable && !tagName.trim()"
+                type="text"
+                class="bookmark-tag-expand"
+                :class="{ 'is-closed': !expanded.has(item.id) }"
+                :aria-label="t(expanded.has(item.id) ? 'bookmarkHierarchy.collapse' : 'bookmarkHierarchy.expand', { name: item.shortName || item.name })"
+                :aria-expanded="expanded.has(item.id)"
+                @click.stop="toggleBranch(item.id)"
+              >
+                <SvgIcon :src="icon.noteTree.chevron" :size="14" />
+              </BButton>
+              <span v-else-if="hasHierarchy" class="bookmark-tag-spacer" aria-hidden="true"></span>
+              <BButton
+                type="text"
+                class="bookmark-tag-select"
+                :aria-current="bookmark.tagData?.id === item.id ? 'true' : undefined"
+                v-click-log="{ module: '首页', operation: `查询标签【${item.name}】下的书签列表` }"
+                @click="handleClickTag(item)"
+              >
+                <SvgIcon
+                  :size="bookmark.isMobile ? 18 : 17"
+                  :src="item.iconUrl ? item.iconUrl : icon.manage_categoryBtn_tag"
+                  class="tag-item-icon"
+                />
+                <span class="text-hidden tag-item-name" :title="item.name">{{ item.shortName || item.name }}</span>
+                <SvgIcon
+                  v-if="bookmark.isMobile && bookmark.tagData?.id === item.id"
+                  class="tag-item-check"
+                  :src="icon.filterPanel.check"
+                  size="16"
+                  aria-hidden="true"
+                />
+                <span class="tag-item-count" :title="t('generalFields.countHint', bookmark.tagScopeCounts.get(item.id) || {})">
+                  {{ tagCount(item) }}
+                </span>
+              </BButton>
+            </div>
+          </BActionMenu>
+        </DirectoryRows>
       </template>
       <template #empty>
         <div class="empty-tag-prompt">
@@ -156,6 +161,13 @@
       @close="movingTag = null"
       @confirm="confirmTagMove"
     />
+    <TagEditorDialog
+      v-if="tagEditorVisible"
+      v-model:visible="tagEditorVisible"
+      :tag-id="editingTagId"
+      @saved="refreshEditedTag"
+      @deleted="handleEditedTagDeleted"
+    />
     <footer v-if="!bookmark.tagLoading && !bookmark.isMobile" class="filter-panel-footer">
       <i18n-t v-if="dropHint" :keypath="dropHint.key" tag="div" class="tag-drop-feedback" role="status">
         <template #name><span class="tag-drop-name">{{ dropHint.name }}</span></template>
@@ -167,14 +179,18 @@
             untagged: bookmarkCoverage.untaggedBookmarkCount,
           })
         }}</span>
-        <BButton size="small" @click="router.push('/manage/tagMg')">{{ $t('home.manageTags') }}</BButton>
+        <BButton type="text" size="small" tone="muted" trailing-chevron @click="router.push('/manage/tagMg')">
+          {{ $t('home.manageTags') }}
+        </BButton>
       </template>
     </footer>
   </div>
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref, watch } from 'vue';
+  import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
+  import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
+  import { computed, inject, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { apiBasePost } from '@/http/request.ts';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -189,7 +205,7 @@
   } from '@/components/base/BasicComponents/actionMenu';
   import { TagInterface } from '@/config/bookmarkCfg.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
-  import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
+  import { useTagDeletion } from '@/composables/useTagDeletion';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import BList from '@/components/base/BasicComponents/BList.vue';
@@ -197,56 +213,42 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { recordOperation } from '@/api/commonApi.ts';
+  import { clearGlobalSearchCache } from '@/api/search.ts';
+  import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { bookmarkDirectoryExpansionKey, useTagDirectoryTree } from '@/composables/useTagDirectoryTree';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import { summarizeBookmarkCoverage } from '@/utils/bookmarkCoverage';
-  import { bookmarkTagTree } from '@/utils/bookmarkTagTree';
   import { createBookmarkTagMovePlanner, type BookmarkTagMove } from '@/utils/bookmarkTagMove';
   import { setResourceDragLabel } from '@/utils/resourceDragLabel';
   import { resolveTreeRowDropPosition, type TreeRowDropPosition } from '@/utils/treeRowDrop';
   import BookmarkTagMoveModal from '@/components/home/BookmarkTagMoveModal.vue';
   import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
+  import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
 
   const tagName = ref('');
   const { t } = useI18n();
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const router = useRouter();
-  const collapsed = ref(new Set<string>());
-  const tree = computed(() => bookmarkTagTree(bookmark.tagList));
-  const hasHierarchy = computed(() => bookmark.tagList.some(tag => Boolean(tag.parentId)));
-  const visibleTree = computed(() => {
-    const keyword = tagName.value.trim().toLocaleLowerCase();
-    const { byId, children } = tree.value;
-    const included = new Set<string>();
-    for (const tag of bookmark.tagList) {
-      if (keyword && !tag.name.toLocaleLowerCase().includes(keyword)) continue;
-      if (hideEmptyTags.value && !tag.bookmarkList?.length) continue;
-      let ancestor: TagInterface | undefined = tag;
-      while (ancestor && !included.has(ancestor.id)) {
-        included.add(ancestor.id);
-        ancestor = byId.get(String(ancestor.parentId ?? ''));
-      }
-    }
-    const rows: TagInterface[] = [];
-    const depths = new Map<string, number>();
-    const branches = new Set<string>();
-    function visit(parentId: string, depth: number) {
-      for (const tag of children.get(parentId) || []) {
-        if (!included.has(tag.id) || depths.has(tag.id)) continue;
-        rows.push(tag);
-        depths.set(tag.id, depth);
-        if (children.get(tag.id)?.some(child => included.has(child.id))) {
-          branches.add(tag.id);
-          if (keyword || !collapsed.value.has(tag.id)) visit(tag.id, depth + 1);
-        }
-      }
-    }
-    visit('', 0);
-    return { rows, depths, branches };
+  const hideEmptyTags = computed({
+    get: () => user.preferences.hideEmptyTags ?? false,
+    set: (val: boolean) => updatePreference({ hideEmptyTags: val }),
   });
+  function tagCount(tag: TagInterface) {
+    const counts = bookmark.tagScopeCounts.get(tag.id);
+    return (user.preferences.bookmarkIncludeDescendants ? counts?.total : counts?.direct) ?? 0;
+  }
+  const { tree, visibleTree, hasHierarchy, expanded, toggleBranch, expandTagPath, activateTag } = useTagDirectoryTree({
+    expanded: inject(bookmarkDirectoryExpansionKey),
+    tags: () => bookmark.tagList,
+    keyword: () => tagName.value,
+    activeId: () => bookmark.tagData?.id,
+    include: tag => !hideEmptyTags.value || tagCount(tag) > 0,
+  });
+  const editingTagId = ref('');
+  const tagEditorVisible = ref(false);
   const filterTagList = computed(() => visibleTree.value.rows);
   const depthById = computed(() => visibleTree.value.depths);
-  const visibleBranchIds = computed(() => visibleTree.value.branches);
   const draggingTagId = ref('');
   const isTagDragging = computed(() => Boolean(draggingTagId.value));
   const dropTarget = ref<{ id: string | null; position: TreeRowDropPosition } | null>(null);
@@ -282,30 +284,17 @@
     return { key, name: target?.shortName || target?.name || '' };
   });
 
-  function expandAncestors(id: string | null) {
-    const seen = new Set<string>();
-    let current = id;
-    while (current && !seen.has(current)) {
-      seen.add(current);
-      collapsed.value.delete(current);
-      current = tree.value.byId.get(current)?.parentId || null;
-    }
-  }
-  watch(() => bookmark.tagData?.id, id => {
-    expandAncestors(tree.value.byId.get(String(id))?.parentId || null);
-  });
   watch(tagDraggable, enabled => {
     if (!enabled) clearTagDrag();
   });
   watch(tagContextId, () => {
+    expanded.value.clear();
+    tagEditorVisible.value = false;
+    editingTagId.value = '';
     clearTagDrag();
     movingTag.value = null;
   });
 
-  function toggleBranch(id: string) {
-    if (collapsed.value.has(id)) collapsed.value.delete(id);
-    else collapsed.value.add(id);
-  }
   const bookmarkCoverage = computed(() =>
     summarizeBookmarkCoverage(
       bookmark.tagList,
@@ -325,11 +314,6 @@
     { key: 'tag-actions-divider', divider: true },
     { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
   ]);
-
-  const hideEmptyTags = computed({
-    get: () => user.preferences.hideEmptyTags ?? false,
-    set: (val: boolean) => updatePreference({ hideEmptyTags: val }),
-  });
 
   const newName = ref('');
   const renameVisible = ref(false);
@@ -361,33 +345,38 @@
       rename: () => openTagDialog('rename', tag),
       addChild: () => openTagDialog('addChild', tag),
       move: () => { movingTag.value = tag; },
-      edit: () =>
-        navigateFromMobileFilter(() =>
-          router.push({ name: 'tagDetail', params: { id: tag.id }, query: { edit: '1' } }),
-        ),
+      edit: () => {
+        if (user.adminContext?.mode === 'readonly' || blockGuestWrite('edit-tag')) return;
+        editingTagId.value = tag.id;
+        tagEditorVisible.value = true;
+      },
       delete: () => handleDeleteTag(tag),
       addBookmark: () => navigateFromMobileFilter(() => router.push(`/manage/editBookmark/add/${tag.id}`)),
     };
     void actions[action]?.();
   }
 
-  const handleDeleteTag = (tag: TagInterface) => {
-    Alert.alert({
-      title: t('common.defaultTitle'),
-      content: t('home.delTagConfirm', { name: tag.name }),
-      onOk() {
-        apiBasePost('/api/bookmark/delTag', { id: tag.id }).then((res) => {
-          if (res.status === 200) {
-            message.success(t('common.deleteSuccess'));
-            if (tag.id === router.currentRoute.value.params?.id) {
-              bookmark.type = 'all';
-            }
-            bookmark.refreshTag();
-          }
-        });
-      },
+  function refreshEditedTag() {
+    clearGlobalSearchCache();
+    bookmark.refreshTag();
+  }
+
+  async function handleEditedTagDeleted(ids: string[]) {
+    if (ids.includes(String(router.currentRoute.value.params.id || ''))) await handleViewAll();
+    else bookmark.refreshData();
+    refreshEditedTag();
+  }
+
+  const requestDeletion = useTagDeletion(ref(false));
+  function handleDeleteTag(tag: TagInterface) {
+    const path = router.currentRoute.value.fullPath;
+    void requestDeletion({
+      ids: [tag.id],
+      isCurrent: () => router.currentRoute.value.fullPath === path,
+      onChanged: refreshEditedTag,
+      onDeleted: handleEditedTagDeleted,
     });
-  };
+  }
 
   async function handleRename() {
     const tag = renamingTag.value;
@@ -408,8 +397,8 @@
         : await apiBasePost('/api/bookmark/updateTag', { id: tag.id, name });
       if (res.status === 200) {
         renameVisible.value = false;
-        collapsed.value.delete(tag.id);
-        if (tagAction.value === 'rename') message.success(t('home.renameSuccess'));
+        if (tagAction.value === 'addChild') expandTagPath(tag.id);
+        else message.success(t('home.renameSuccess'));
         bookmark.refreshTag();
       }
     } catch {
@@ -426,14 +415,18 @@
     }, navigate);
   }
 
-  async function handleClickTag(tag: TagInterface) {
-    if (tag.id === router.currentRoute.value.params?.id) {
+  function handleClickTag(tag: TagInterface) {
+    activateTag(tag.id, openBookmarkTag);
+  }
+
+  async function openBookmarkTag(id: string) {
+    if (id === router.currentRoute.value.params?.id) {
       bookmark.isFold = true;
       bookmark.refreshData();
     } else {
       bookmark.type = 'normal';
       await navigateFromMobileFilter(() =>
-        router.push({ path: `/home/${tag.id}`, query: managementQuery.value }),
+        router.push({ path: `/home/${id}`, query: managementQuery.value }),
       );
       bookmark.refreshData();
     }
@@ -509,7 +502,7 @@
       const response = await apiBasePost('/api/bookmark/updateTag', move);
       if (response.status !== 200 || contextId !== tagContextId.value) return false;
       if (response.data?.moved) {
-        expandAncestors(response.data.parentId ?? null);
+        expandTagPath(response.data.parentId ?? null);
         const tags = await bookmark.loadTagList(owner, { showLoading: false });
         if (contextId !== tagContextId.value) return false;
         if (!tags) bookmark.refreshTag();
@@ -531,7 +524,7 @@
   .category-item.is-drop-before::after,
   .category-item.is-drop-after::after {
     position: absolute;
-    inset-inline-start: calc(var(--ui-space-6, 6px) + var(--bookmark-tag-drop-depth, var(--bookmark-tag-depth, 0)) * var(--ui-space-10, 10px));
+    inset-inline-start: calc(var(--ui-space-6, 6px) + var(--bookmark-tag-drop-depth, var(--bookmark-tag-depth, 0)) * var(--bookmark-tag-step));
     inset-inline-end: var(--ui-space-6, 6px);
     z-index: 2;
     /* ui-density-fixed: 插入线使用 2px 实色描边区分放置位置。 */
@@ -543,10 +536,18 @@
   .category-item.is-drop-before::after { inset-block-start: 0; }
   .category-item.is-drop-after::after { inset-block-end: 0; }
   .category-item {
+    position: relative;
     display: flex;
     align-items: center;
     min-width: 0;
-    --bookmark-tag-indent: calc(var(--bookmark-tag-depth, 0) * var(--ui-space-10, 10px));
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    --guide-origin: calc(var(--ui-space-4, 4px) + var(--bookmark-tag-toggle-width) / 2);
+    --guide-gap: var(--ui-space-2, 2px);
+    --guide-tail: var(--ui-space-2, 2px);
+    --guide-accent: var(--workspace-purple-text);
+    --bookmark-tag-indent: calc(var(--bookmark-tag-depth, 0) * var(--bookmark-tag-step));
   }
   .bookmark-tag-select.b_btn {
     display: flex;
@@ -567,19 +568,37 @@
   .bookmark-tag-select.b_btn:not(:disabled):hover {
     text-decoration: none;
   }
+  .bookmark-tag-select.b_btn:focus-visible {
+    outline: none;
+
+    &::after {
+      position: absolute;
+      inset: 0;
+      border-radius: 7px;
+      outline: 2px solid var(--workspace-purple-stat);
+      outline-offset: -2px;
+      content: '';
+      pointer-events: none;
+    }
+  }
   .bookmark-tag-expand.b_btn,
   .bookmark-tag-spacer {
-    flex: 0 0 var(--ui-control-24, 24px);
-    width: var(--ui-control-24, 24px);
-    min-width: var(--ui-control-24, 24px);
+    flex: 0 0 var(--bookmark-tag-toggle-width);
+    width: var(--bookmark-tag-toggle-width);
+    min-width: var(--bookmark-tag-toggle-width);
     min-height: var(--ui-control-24, 24px);
     padding: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bookmark-tag-expand.b_btn { transition: transform 180ms ease; }
   }
   .bookmark-tag-expand.is-closed {
     transform: rotate(-90deg);
   }
   @import (reference) "@/assets/css/workspace-surfaces.less";
   .filter-panel {
+    --bookmark-tag-step: var(--ui-space-16, 16px);
+    --bookmark-tag-toggle-width: var(--ui-control-24, 24px);
     min-width: 0;
     width: 100%;
     height: 100%;
@@ -743,9 +762,6 @@
 
   .filter-panel-footer :deep(.b_btn) {
     min-height: var(--ui-control-28, 28px);
-    padding-inline: var(--ui-space-8, 8px);
-    border-radius: 7px;
-    white-space: nowrap;
   }
 
   .tag-drop-feedback {
@@ -791,6 +807,10 @@
   // 此前实际回退成页面默认 16px。桌面端在这里与笔记、云空间侧栏统一为紧凑扫描密度；
   // 移动抽屉继续由下方规则保留 54px 触控高度和更舒展的字号。
   @media (min-width: 768px) {
+    .filter-panel {
+      --bookmark-tag-toggle-width: var(--ui-layout-18, 18px);
+    }
+
     .filter-all-entry {
       min-height: var(--ui-control-38, 38px);
       margin: var(--ui-space-2, 2px) 0 var(--ui-space-6, 6px);
@@ -798,12 +818,11 @@
     }
 
     .category-item {
-      position: relative;
       height: var(--ui-control-34, 34px);
       margin: var(--ui-space-2, 2px) 0;
       padding: 0 var(--ui-space-8, 8px);
-      padding-inline-start: calc(var(--ui-space-8, 8px) + var(--bookmark-tag-indent));
-      gap: var(--ui-space-4, 4px);
+      padding-inline-start: calc(var(--ui-space-4, 4px) + var(--bookmark-tag-indent));
+      gap: var(--ui-space-2, 2px);
       color: var(--desc-color);
       font-size: var(--ui-font-13, 13px);
       font-weight: 400;
@@ -811,35 +830,6 @@
       transition:
         color 160ms ease,
         background 160ms ease;
-
-      &:hover {
-        color: var(--resource-bookmark-color, #615ced);
-        background: color-mix(in srgb, var(--resource-bookmark-color, #615ced) 7%, transparent);
-      }
-
-      &:focus-within {
-        color: var(--resource-bookmark-color, #615ced);
-        background: color-mix(in srgb, var(--resource-bookmark-color, #615ced) 7%, transparent);
-        outline: 2px solid var(--resource-bookmark-color, #615ced);
-        outline-offset: -2px;
-      }
-
-      &.is-current {
-        color: var(--resource-bookmark-color, #615ced);
-        background: color-mix(in srgb, var(--resource-bookmark-color, #615ced) 10%, var(--workspace-panel-bg-color));
-        font-weight: 600;
-
-        &::before {
-          position: absolute;
-          top: 7px;
-          bottom: 7px;
-          left: 2px;
-          width: 3px;
-          border-radius: 999px;
-          background: var(--resource-bookmark-color, #615ced);
-          content: '';
-        }
-      }
     }
 
     .bookmark-tag-action-menu.is-menu-open .category-item:not(.is-current) {
@@ -941,24 +931,14 @@
 
     .category-item {
       width: 100%;
+      --guide-origin: calc(var(--ui-space-10, 10px) + var(--bookmark-tag-toggle-width) / 2);
+      --guide-gap: 0px;
+      --guide-tail: 0px;
       min-height: 54px;
       margin: 0;
       padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
       padding-inline-start: calc(var(--ui-space-10, 10px) + var(--bookmark-tag-indent));
       gap: var(--ui-space-4, 4px);
-      border-left: 3px solid transparent;
-      border-radius: 8px;
-
-      &:hover {
-        background-color: unset;
-      }
-
-      &.is-current {
-        border-left-color: var(--resource-bookmark-color, #615ced);
-        color: var(--resource-bookmark-color, #615ced);
-        background: var(--mobile-selected-bg) !important;
-        font-weight: 650;
-      }
     }
 
     .filter-panel-menu {
@@ -1013,12 +993,14 @@
   .filter-panel { .workspace-navigation-colors(); }
   .filter-panel .category-item:hover, .filter-all-entry:hover { .workspace-navigation-hover(); }
   .filter-panel .category-item.is-current, .filter-all-entry.active { .workspace-navigation-selected(); }
+  .category-item.is-current { font-weight: 600; }
+  .category-item.is-current .tag-item-count { color: var(--workspace-purple-text); }
   .filter-all-count { color: var(--workspace-purple-stat); }
   .filter-all-entry.active { border-color: var(--workspace-purple-stat); }
   .filter-panel .category-item.is-drop-inside,
   .filter-panel .filter-all-entry.is-drop-inside {
-    outline: 2px solid var(--workspace-purple-stat);
-    outline-offset: -2px;
+    border-color: var(--workspace-purple-stat);
+    border-style: dashed;
     background: var(--workspace-purple-selected);
   }
 </style>

@@ -67,7 +67,7 @@
               >
                 {{ t('download.downloadApk') }}
               </a>
-              <BButton v-else class="dl-btn-ghost" disabled>
+              <BButton v-else type="secondary" class="dl-btn-ghost" disabled>
                 {{ t('download.preparing') }}
               </BButton>
               <BButton class="dl-btn-ghost" @click="handleOpenPwaGuide">
@@ -89,9 +89,9 @@
               <SvgIcon :src="icon.cloudSpace.download" size="19" aria-hidden="true" />
               <span>{{ t('download.downloadApk') }}</span>
             </a>
-            <button v-else type="button" class="dl-btn-main" disabled>
+            <BButton v-else type="primary" class="dl-btn-main" disabled>
               {{ t('download.preparing') }}
-            </button>
+            </BButton>
             <BButton class="dl-btn-ghost" @click="handleOpenPwaGuide">
               {{ t('download.installPwa') }}
             </BButton>
@@ -492,20 +492,13 @@
       opacity 0.16s ease;
     box-shadow: 0 6px 18px color-mix(in srgb, var(--primary-color) 30%, transparent);
   }
-  .dl-btn-main:hover {
+  .dl-btn-main:hover:not(:disabled) {
     transform: translateY(-1px);
     box-shadow: 0 9px 22px color-mix(in srgb, var(--primary-color) 38%, transparent);
   }
-  .dl-btn-main:active {
+  .dl-btn-main:active:not(:disabled) {
     transform: translateY(0);
   }
-  .dl-btn-main:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-    box-shadow: none;
-    transform: none;
-  }
-
   .dl-btn-ghost,
   .dl-copy-btn {
     display: inline-flex;
@@ -520,7 +513,7 @@
       border-color 0.16s ease,
       background 0.16s ease;
   }
-  .dl-btn-ghost:hover,
+  .dl-btn-ghost:hover:not(:disabled),
   .dl-copy-btn:hover {
     border-color: color-mix(in srgb, var(--primary-color) 48%, transparent);
     /* 相对容器底色偏移,深浅两套主题下都能看出被 hover */

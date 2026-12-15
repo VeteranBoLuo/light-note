@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
-const mocks = vi.hoisted(() => ({ user: null as any, write: vi.fn(), locale: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: null as any, write: vi.fn(), scope: vi.fn(), locale: vi.fn() }));
+vi.mock('@/http/request.ts', () => ({ apiBasePost: mocks.scope }));
 vi.mock('@/store', () => ({ useUserStore: () => mocks.user }));
 vi.mock('@/api/userApi.ts', () => ({ default: { updateUserInfo: mocks.write } }));
 vi.mock('@/i18n', () => ({ setLocale: mocks.locale }));
@@ -21,6 +22,21 @@ beforeEach(() => {
   mocks.write.mockResolvedValue({ status: 200 });
 });
 describe('shared preference queue', () => {
+  it('saves tag and bookmark scopes separately and retries only the failed field', async () => {
+    const { updatePreference, usePreferenceSaveState } = await import('./savePreference');
+    mocks.scope.mockResolvedValueOnce({ status: 200 }).mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ status: 200 });
+    await updatePreference({ bookmarkIncludeDescendants: true });
+    await expect(updatePreference({ tagIncludeDescendants: true })).rejects.toThrow();
+    expect(mocks.user.preferences.bookmarkIncludeDescendants).toBe(true);
+    expect(mocks.user.preferences.tagIncludeDescendants).toBeUndefined();
+    await usePreferenceSaveState().retry('tagIncludeDescendants');
+    expect(mocks.user.preferences.tagIncludeDescendants).toBe(true);
+    expect(mocks.scope.mock.calls.map(([url]) => url)).toEqual([
+      '/api/bookmark/preferences', '/api/bookmark/tagPreferences', '/api/bookmark/tagPreferences',
+    ]);
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
   it('an unrelated failed preference cannot roll back an independently confirmed cloud scope', async () => {
     const first = deferred();
     mocks.write.mockReturnValueOnce(first.promise);

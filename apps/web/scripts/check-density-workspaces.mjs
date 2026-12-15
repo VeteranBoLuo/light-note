@@ -14,11 +14,43 @@ const cases = [
   ['bookmarks', '/home', '.bookmark-main-panel'],
   ['files', '/cloudSpace', '.field-list'],
   ['todo', '/inbox?tab=todo', '.inbox-content'],
-  ['search', '/search', '.result-panel'],
+  ['search-home', '/search', '.search-shelf'],
+  ['search', '/search?browse=1', '.result-panel'],
+  ['organize', '/organize', '.governance-summary'],
   ['workbench', '/workbenches', '.workbenches-container, .mobile-today'],
   ['settings', '/settings', '.settings-page'],
   ['toolbox', '/toolbox?view=catalog', '.toolbox-home'],
 ];
+async function checkResourceTabs(page) {
+  const geometry = () => page.evaluate(() => {
+    const bounds = element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    };
+    const header = [...document.querySelectorAll(
+      '.resource-page-header h1, .section-nav-item, .resource-center-topbar, .scope-tabs, #search-center-input, #mobile-search-page-input',
+    )].map(bounds);
+    const tabs = [...document.querySelectorAll('.scope-tab')].map(button => {
+      const [x, y, width, height] = bounds(button);
+      const badge = button.querySelector('small').getBoundingClientRect();
+      // A narrow strip may scroll horizontally to reveal the next tab.
+      const left = x + button.parentElement.scrollLeft;
+      return [left, y, width, height, badge.x - x + badge.width / 2, badge.y + badge.height / 2];
+    });
+    return { header, tabs };
+  });
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const initial = await geometry();
+  assert.equal(initial.tabs.length, 5);
+  for (const type of ['bookmark', 'note', 'file', 'todo', 'all']) {
+    await page.locator(`.scope-tab.${type}`).click();
+    await page.locator(`.scope-tab.${type}[aria-pressed="true"]`).waitFor();
+    assert.deepEqual(await geometry(), initial, `Selecting ${type} shifted resource tabs`);
+  }
+  await page.locator('.result-item').first().waitFor();
+  assert.deepEqual(await geometry(), initial, 'Loading search results shifted resource tabs');
+}
+
 try {
   for (const width of [1440, 900, 390].filter(
     (width) => !process.env.DENSITY_WIDTHS || process.env.DENSITY_WIDTHS.split(',').includes(String(width)),
@@ -62,6 +94,21 @@ try {
             `${name} ${width}`,
           );
           assert.ok(state.overflow <= 2, `${name}/${width}/${density} page overflow ${state.overflow}`);
+          if (name === 'search') {
+            const badge = await page.locator('.scope-tab.active small').boundingBox();
+            assert(badge && badge.height <= 22 && badge.width >= badge.height - 1, 'Search count must stay compact');
+            await checkResourceTabs(page);
+          }
+          if (name === 'organize') {
+            const metrics = page.locator('.governance-summary__metric');
+            assert.equal(await metrics.count(), 4);
+            const first = await metrics.first().boundingBox();
+            const last = await metrics.last().boundingBox();
+            assert.equal(first.y === last.y, width > 920, 'Task cards need two rows on small screens');
+            if (width >= 768 && state.density === 'standard') {
+              assert.equal((await page.locator('.organize-nav-item.active').boundingBox()).height, 34);
+            }
+          }
           if (density !== 'medium')
             await page.screenshot({ path: `${output}/${name}-${width}-${theme}-${density}.png` });
         }

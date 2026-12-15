@@ -12,7 +12,7 @@
       :aria-busy="pendingKey === item.key ? 'true' : undefined"
       :aria-label="item.key === 'todo' && inbox.todoAttentionTotal > 0 ? todoAttentionLabel : t(item.labelKey)"
       :aria-haspopup="item.key === 'create' ? 'dialog' : undefined"
-      :aria-expanded="item.key === 'create' ? createHubOpen : undefined"
+      :aria-expanded="item.key === 'create' ? inbox.quickCaptureVisible : undefined"
       @pointerdown="prefetchItem(item)"
       @focus="prefetchItem(item)"
       @click="activate(item)"
@@ -46,12 +46,6 @@
       <span v-if="item.key !== 'create'" class="mobile-bottom-nav__label">{{ t(item.labelKey) }}</span>
     </BButton>
   </nav>
-  <MobilePageActionsDrawer
-    v-model:open="createHubOpen"
-    :title="t('mobileNavigation.createHub.title')"
-    :actions="createActions"
-    @action="runCreateAction"
-  />
 </template>
 
 <script setup lang="ts">
@@ -60,14 +54,11 @@
   import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import icon from '@/config/icon';
   import {
     isMobileResourceInboxTab,
-    isMobileCreateHubActionKey,
-    isMobileFormalCreateActionKey,
+    getNavigationQuickCaptureType,
     MOBILE_BOTTOM_NAVIGATION,
-    type MobileFormalCreateActionKey,
     type MobileBottomNavigationKey,
     type MobileBottomNavigationItem,
     type MobileShellSection,
@@ -79,11 +70,6 @@
   import { prefetchResolvedRoute } from '@/utils/routePrefetch';
   import { todoNavigationTarget } from '@/utils/todoNavigation';
 
-  const emit = defineEmits<{
-    prepareFormalCreate: [];
-    formalCreate: [action: MobileFormalCreateActionKey];
-  }>();
-
   const route = useRoute();
   const router = useRouter();
   const user = useUserStore();
@@ -93,7 +79,6 @@
   const communityUnread = useCommunityChatUnread();
   const { totalUnread: communityUnreadTotal } = communityUnread;
   const pendingKey = ref<MobileShellSection | null>(null);
-  const createHubOpen = ref(false);
 
   // 屏幕阅读器听到的是完整语义，而不是一个孤立数字
   const todoAttentionLabel = computed(() =>
@@ -112,40 +97,6 @@
     community: icon.ai.conversations,
   } as const;
 
-  const createActions = computed<MobilePageActionItem[]>(() => [
-    {
-      key: 'note',
-      label: t('mobileNavigation.createHub.note'),
-      description: t('mobileNavigation.createHub.noteDescription'),
-      icon: icon.resource.note,
-    },
-    {
-      key: 'todo',
-      label: t('mobileNavigation.createHub.todo'),
-      description: t('mobileNavigation.createHub.todoDescription'),
-      icon: icon.noteDetail.toolbar.todo,
-    },
-    {
-      key: 'bookmark',
-      label: t('mobileNavigation.createHub.bookmark'),
-      description: t('mobileNavigation.createHub.bookmarkDescription'),
-      icon: icon.resource.bookmark,
-    },
-    {
-      key: 'file',
-      label: t('mobileNavigation.createHub.file'),
-      description: t('mobileNavigation.createHub.fileDescription'),
-      icon: icon.resource.file,
-    },
-    {
-      key: 'toolbox',
-      label: t('mobileNavigation.createHub.toolbox'),
-      description: t('mobileNavigation.createHub.toolboxDescription'),
-      icon: icon.toolbox.home,
-      dividerBefore: true,
-    },
-  ]);
-
   function isItemActive(key: MobileBottomNavigationKey) {
     if (key === 'create') return false;
     if (route.name === 'inbox') {
@@ -159,7 +110,7 @@
     return item.key === 'resources'
       ? getMobileResourceEntryPath()
       : item.key === 'todo'
-        ? todoNavigationTarget(inbox.todoAttentionTotal)
+        ? todoNavigationTarget()
         : item.path;
   }
 
@@ -176,8 +127,8 @@
     if (pendingKey.value === item.key) return;
     if (item.key === 'community' && route.meta.mobileShell === 'community') return;
     if (item.key === 'create') {
-      emit('prepareFormalCreate');
-      createHubOpen.value = true;
+      if (inbox.quickCaptureVisible || user.adminContext || blockGuestWrite('inbox-capture', t('inbox.guestPrompt'))) return;
+      inbox.openQuickCapture(getNavigationQuickCaptureType(route.name, route.query.tab), { autoDetectText: true });
       return;
     }
     if (item.key === 'resources' && route.meta.mobileShell === 'resources') {
@@ -197,24 +148,6 @@
     } finally {
       if (pendingKey.value === item.key) pendingKey.value = null;
     }
-  }
-
-  function runCreateAction(action: MobilePageActionItem) {
-    if (!isMobileCreateHubActionKey(action.key)) return;
-    if (action.key === 'toolbox') {
-      void router.push({ path: '/toolbox' });
-      return;
-    }
-    if (blockGuestWrite('mobile-formal-create', t('inbox.guestPrompt'))) return;
-    if (action.key === 'bookmark') {
-      void router.push({ name: 'bookmarkEditMg', params: { id: 'add' } });
-      return;
-    }
-    if (action.key === 'todo') {
-      void router.push({ name: 'todoCreate' });
-      return;
-    }
-    if (isMobileFormalCreateActionKey(action.key)) emit('formalCreate', action.key);
   }
 
   function getMobileResourcePathFromRoute() {

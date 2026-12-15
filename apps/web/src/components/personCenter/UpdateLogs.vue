@@ -7,13 +7,13 @@
       <div class="mobile-changelog-nav__heading">
         <strong class="mobile-changelog-nav__title">{{ t('changelog.title') }}</strong>
         <BButton
-          class="mobile-changelog-nav__store"
+          class="mobile-changelog-nav__support"
           size="small"
-          :aria-label="t('entitlementStore.pageTitle')"
-          v-click-log="{ module: '更新日志', operation: '从更新日志标题打开资源商店' }"
-          @click="openStore"
+          :aria-label="t('entitlementStore.sponsor.title')"
+          v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
+          @click="openDonation"
         >
-          <SvgIcon :src="icon.support.store" size="17" aria-hidden="true" />
+          <SvgIcon :src="icon.support.heart" size="17" aria-hidden="true" />
         </BButton>
       </div>
       <BButton v-if="user.role === 'root'" class="mobile-changelog-nav__create" :loading="creating" @click="createLog">
@@ -38,13 +38,13 @@
         <div class="logs-intro__heading">
           <h1 class="intro-title">{{ t('changelog.pageTitle') }}</h1>
           <BButton
-            class="logs-intro__store"
+            class="logs-intro__support"
             size="small"
-            v-click-log="{ module: '更新日志', operation: '从更新日志标题打开资源商店' }"
-            @click="openStore"
+            v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
+            @click="openDonation"
           >
-            <SvgIcon :src="icon.support.store" size="16" aria-hidden="true" />
-            <span>{{ t('entitlementStore.pageTitle') }}</span>
+            <SvgIcon :src="icon.support.heart" size="16" aria-hidden="true" />
+            <span>{{ t('entitlementStore.sponsor.title') }}</span>
           </BButton>
         </div>
         <p class="intro-desc">{{ t('changelog.pageDesc') }}</p>
@@ -77,6 +77,9 @@
               v-html="renderedContent[latestPublishedLog.id]"
               v-mermaid
             ></div>
+            <ol v-else-if="!isExpanded(latestPublishedLog.id) && latestPublishedLog.headings.length" class="log-highlights">
+              <li v-for="(heading, index) in latestPublishedLog.headings" :key="index">{{ heading }}</li>
+            </ol>
             <ol v-else-if="isExpanded(latestPublishedLog.id) && latestPublishedLog.highlights.length" class="log-highlights">
               <li v-for="(highlight, index) in latestPublishedLog.highlights" :key="index">{{ highlight }}</li>
             </ol>
@@ -109,6 +112,11 @@
                   </span>
                 </template>
                 <template #subtitle>{{ item.summary || item.tags.join(' · ') }}</template>
+                <template v-if="!isExpanded(item.id) && item.headings.length" #meta>
+                  <span v-for="(heading, index) in item.headings" :key="index" class="mobile-history-heading">
+                    {{ index + 1 }}. {{ heading }}
+                  </span>
+                </template>
                 <template #trailing><SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" /></template>
               </MobileListRow>
               <div v-if="isExpanded(item.id)" class="mobile-history-detail">
@@ -170,7 +178,7 @@
 
             <p v-if="item.summary" class="log-summary">{{ item.summary }}</p>
 
-            <ol v-if="item.highlights.length && (!item.contentMarkdown || !isExpanded(item.id))" class="log-highlights">
+            <ol v-if="visibleHighlights(item).length" class="log-highlights">
               <li v-for="(highlight, highlightIndex) in visibleHighlights(item)" :key="highlightIndex">
                 {{ highlight }}
               </li>
@@ -194,6 +202,19 @@
       </div>
     </div>
 
+    <SupportDonationModal
+      v-model:visible="donationVisible"
+      :desktop="alipayDesktop"
+      :alipay-available="donationAlipayAvailable"
+      @alipay="donationProgress?.startDonation($event)"
+    />
+    <EntitlementPurchaseProgress
+      v-if="donationOpened"
+      ref="donationProgress"
+      hide-trigger
+      :alipay-desktop="alipayDesktop"
+      @view-orders="openPurchaseHistory"
+    />
     <UpdateLogEditor
       v-if="editorVisible"
       v-model:visible="editorVisible"
@@ -206,7 +227,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, onMounted } from 'vue';
+  import { computed, ref, onDeactivated, onMounted, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
@@ -216,9 +237,13 @@
   import UpdateLogEditor from '@/components/personCenter/UpdateLogEditor.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { bookmarkStore, useUserStore } from '@/store';
+  import { updateLogHeadings } from '@/utils/updateLogSummary';
   import { noteContentToHtml } from '@/utils/common';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { createUpdateLogDraft, listManagedUpdateLogs, listUpdateLogs, type UpdateLogItem } from '@/api/updateLogApi';
+  import { getSupportCatalog } from '@/api/supportApi';
+  import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
+  import SupportDonationModal from '@/view/entitlementStore/SupportDonationModal.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
@@ -228,8 +253,18 @@
   const router = useRouter();
   const user = useUserStore();
   const bookmark = bookmarkStore();
+  const donationOpened = ref(false);
+  const donationVisible = ref(false);
+  const donationProgress = ref<InstanceType<typeof EntitlementPurchaseProgress> | null>(null);
+  const donationAlipayAccount = ref('');
+  const alipayDesktop = computed(() => !bookmark.isMobile && !bookmark.isTablet && !bookmark.isMobileDevice);
+  const canCheckAlipay = computed(
+    () => alipayDesktop.value && !!user.id && user.role !== 'visitor' && !user.adminContext,
+  );
+  const donationAlipayAvailable = computed(() => canCheckAlipay.value && donationAlipayAccount.value === user.id);
   const goBack = () => returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
-  const logs = ref<UpdateLogItem[]>([]);
+  type LogCard = UpdateLogItem & { headings: string[] };
+  const logs = ref<LogCard[]>([]);
   const renderedContent = ref<Record<string, string>>({});
   const expandedIds = ref(new Set<string>());
   const loading = ref(false);
@@ -260,10 +295,10 @@
         ),
       );
       if (sequence !== loadSequence) return;
-      logs.value = items;
+      logs.value = items.map((item) => ({ ...item, headings: updateLogHeadings(item.contentMarkdown) }));
       renderedContent.value = Object.fromEntries(renderedPairs);
-      const firstId = items.find((item) => item.status === 'published')?.id || items[0]?.id;
-      expandedIds.value = firstId && !bookmark.isMobile ? new Set([firstId]) : new Set();
+      const first = latestPublishedLog.value || logs.value[0];
+      expandedIds.value = first && !first.headings.length && !bookmark.isMobile ? new Set([first.id]) : new Set();
     } catch (error) {
       console.error(error);
       message.error(t('changelog.errorInfo'));
@@ -283,7 +318,9 @@
     expandedIds.value = next;
   }
 
-  function visibleHighlights(item: UpdateLogItem) {
+  function visibleHighlights(item: LogCard) {
+    if (item.headings.length) return isExpanded(item.id) ? [] : item.headings;
+    if (item.contentMarkdown && isExpanded(item.id)) return [];
     return isExpanded(item.id) ? item.highlights : item.highlights.slice(0, 3);
   }
 
@@ -327,10 +364,34 @@
     void getLogs();
   }
 
-  function openStore() {
-    void router.push('/store');
+  function openDonation() {
+    donationOpened.value = true;
+    donationVisible.value = true;
   }
 
+  function openPurchaseHistory() {
+    void router.push({ name: 'entitlementStore', query: { records: 'purchase' } });
+  }
+
+  watch([donationVisible, () => user.id, canCheckAlipay], async ([open, owner, eligible], _, onCleanup) => {
+    if (!open) return;
+    donationAlipayAccount.value = '';
+    if (!eligible) return;
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    try {
+      const catalog = await getSupportCatalog({ allowLocalPreview: false });
+      if (!cancelled && catalog.donationAlipayAvailable) donationAlipayAccount.value = owner;
+    } catch {
+      // AFDIAN remains available if the per-account Alipay check fails.
+    }
+  });
+  onDeactivated(() => {
+    donationVisible.value = false;
+    donationOpened.value = false;
+  });
   onMounted(getLogs);
 </script>
 
@@ -386,22 +447,19 @@
     font-size: 14px;
   }
 
-  .logs-intro :deep(.logs-intro__store.b_btn) {
-    gap: 5px;
+  .logs-intro :deep(.logs-intro__support.b_btn) {
+    gap: var(--ui-space-5, 5px);
     border: 1px solid var(--support-entry-border-color);
     color: var(--support-entry-text-color);
     background: var(--support-entry-background);
     box-shadow: none;
-  }
-
-  .logs-intro :deep(.logs-intro__store.b_btn:hover) {
-    background: var(--support-entry-hover-background);
-  }
-
-  .logs-intro :deep(.logs-intro__store.b_btn) {
-    min-height: 32px;
-    padding-inline: 10px;
+    min-height: var(--ui-control-32, 32px);
+    padding-inline: var(--ui-space-10, 10px);
     font-size: var(--ui-font-12, 12px);
+  }
+
+  .logs-intro :deep(.logs-intro__support.b_btn:hover) {
+    background: var(--support-entry-hover-background);
   }
 
   .logs-state {
@@ -677,19 +735,19 @@
     gap: 1px;
   }
 
-  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__store.b_btn) {
-    width: 44px;
-    min-width: 44px;
-    min-height: 44px;
+  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__support.b_btn) {
+    width: var(--ui-control-44, 44px);
+    min-width: var(--ui-control-44, 44px);
+    min-height: var(--ui-control-44, 44px);
     padding: 0;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--ui-space-12, 12px);
     color: var(--support-entry-text-color);
     background: transparent !important;
     box-shadow: none;
   }
 
-  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__store.b_btn:hover) {
+  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__support.b_btn:hover) {
     background: var(--support-entry-hover-background) !important;
   }
 
@@ -768,6 +826,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .mobile-history-heading {
+    display: block;
+    overflow-wrap: anywhere;
   }
 
   .mobile-history-detail {

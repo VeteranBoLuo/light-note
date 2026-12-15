@@ -7,7 +7,6 @@ import pool from '../db/index.js';
 import { createNotification } from './notification.js';
 import { sendTrackedEmail } from './emailDelivery.js';
 import { notificationSchedulerEnabled } from './notificationSchedulerPolicy.js';
-import { processDueTodoReminders, recoverTodoReminders, startTodoReminderScheduler } from './todoReminder.js';
 import { processDueTodoReminderJobs, recoverTodoReminderJobs, startTodoReminderV2Scheduler } from './todoReminderV2.js';
 import { scheduleAnnualReportNotices, sendAnnualReportNotices } from './annualReport/notice.js';
 import { generateWeeklyReports } from './weeklyReport.js';
@@ -44,14 +43,13 @@ describe('notification production isolation', () => {
       vi.stubEnv('NODE_ENV', undefined);
       vi.stubEnv('ALLOW_REMOTE_DATABASE_WRITES', 'true');
 
+      scheduleAnnualReportNotices();
+      await sendAnnualReportNotices({ now: new Date('2027-01-01T10:00:00+08:00') });
       startManorNudgeScheduler();
-      startTodoReminderScheduler();
       startTodoReminderV2Scheduler();
       startSignupSourceSurveyScheduler();
       expect(vi.getTimerCount()).toBe(0);
-      await processDueTodoReminders();
       await processDueTodoReminderJobs();
-      await recoverTodoReminders();
       await recoverTodoReminderJobs();
       await generateWeeklyReports();
       await generateGrowthNudges();
@@ -69,16 +67,22 @@ describe('notification production isolation', () => {
     },
   );
 
-  it('pauses only the 2026 annual report in production, including direct runs inside the notice window', async () => {
+  it('registers before launch in production but only scans at 10:00 UTC+8 during the release week', async () => {
     vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'production');
     vi.stubEnv('LIGHTNOTE_LOCAL_TEST', undefined);
-    const now = new Date('2026-12-16T10:00:00+08:00');
-    vi.setSystemTime(now);
-    expect(notificationSchedulerEnabled()).toBe(true);
+    vi.setSystemTime(new Date('2026-12-31T09:59:59+08:00'));
+    pool.query.mockResolvedValue([[]]);
     scheduleAnnualReportNotices();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(await sendAnnualReportNotices({ now })).toBe(0);
-    expect(await sendAnnualReportNotices({ year: '2026', now })).toBe(0);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    expect(pool.query).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pool.query).toHaveBeenCalled();
+    pool.query.mockClear();
+    await vi.advanceTimersByTimeAsync(6 * 24 * 60 * 60 * 1000);
+    expect(pool.query).toHaveBeenCalled();
+    pool.query.mockClear();
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     expect(pool.query).not.toHaveBeenCalled();
     expect(createNotification).not.toHaveBeenCalled();
   });
@@ -87,9 +91,8 @@ describe('notification production isolation', () => {
     vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'production');
     vi.stubEnv('BROWSER_PUSH_ENABLED', 'false');
     pool.query.mockImplementation(async (sql) => (sql.trim().startsWith('SELECT') ? [[]] : [{ affectedRows: 0 }]));
-    await processDueTodoReminders();
     await processDueTodoReminderJobs();
-    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query).toHaveBeenCalledTimes(1);
     expect(browserPushEnabled()).toBe(false);
     expect(notificationSchedulerEnabled()).toBe(true);
   });
@@ -101,7 +104,7 @@ describe('notification production isolation', () => {
     expect(notificationSchedulerEnabled({})).toBe(false);
   });
 
-  it.each([startTodoReminderScheduler, startTodoReminderV2Scheduler])(
+  it.each([startTodoReminderV2Scheduler])(
     'scans every five seconds but recovers leases once per minute',
     async (start) => {
       vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'production');

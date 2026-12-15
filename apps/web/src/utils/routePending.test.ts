@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType } from 'vue-router';
 import { ROUTE_PENDING_SHOW_DELAY, ROUTE_PENDING_SLOW_DELAY, installRoutePending, useRoutePending } from './routePending';
 
 function deferred<T>() {
@@ -29,7 +29,8 @@ async function setup() {
       { path: '/todo', name: 'inbox', component: () => slow.promise },
       { path: '/broken', name: 'broken', component: () => failing.promise },
       { path: '/other', name: 'other', component: () => Promise.resolve(page('Other')) },
-      { path: '/redirect', name: 'redirect', component: () => slow.promise, beforeEnter: () => ({ name: 'loaded' }) },
+      { path: '/app', redirect: { name: 'loaded' } },
+      { path: '/redirect', name: 'redirect', component: () => slow.promise, beforeEnter: () => '/app' },
     ],
   });
   installRoutePending(router);
@@ -102,5 +103,18 @@ describe('导航等待状态', () => {
     expect(pending.target.value).toBeNull();
     vi.advanceTimersByTime(ROUTE_PENDING_SHOW_DELAY);
     expect(pending.visible.value).toBe(false);
+  });
+
+  it('守卫经应用入口重定向回当前页时结束等待态', async () => {
+    const { router, pending } = await setup();
+    await router.push('/loaded');
+    const result = await router.replace('/redirect');
+
+    expect(isNavigationFailure(result, NavigationFailureType.duplicated)).toBe(true);
+    expect(router.currentRoute.value.name).toBe('loaded');
+    expect(pending.target.value).toBeNull();
+    vi.advanceTimersByTime(ROUTE_PENDING_SLOW_DELAY);
+    expect(pending.visible.value).toBe(false);
+    expect(pending.slow.value).toBe(false);
   });
 });

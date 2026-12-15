@@ -12,6 +12,7 @@ export const getNotificationList = (
     pageSize?: number;
     type?: string;
     notificationId?: string;
+    unreadOnly?: boolean;
   } & NotificationScopeOptions = {},
   options?: RequestOptions,
 ) => apiBasePost('/api/notification/list', params, options);

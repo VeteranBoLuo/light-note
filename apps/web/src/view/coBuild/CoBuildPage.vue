@@ -5,12 +5,8 @@
         <SvgIcon :src="icon.arrow_left" size="20" />
       </BButton>
       <h1>{{ t('coBuild.mobileTitle') }}</h1>
-      <div class="mobile-actions">
-        <BButton type="primary" :aria-label="submitLabel" @click="startSubmit">
-          {{ t(isVisitor ? 'coBuild.loginShort' : 'coBuild.submitShort') }}
-        </BButton>
+      <div v-if="isRoot" class="mobile-actions">
         <BActionMenu
-          v-if="isRoot"
           :items="officialActions"
           placement="bottom-right"
           :aria-label="t('coBuild.moreActions')"
@@ -25,18 +21,21 @@
 
     <main class="co-build-shell">
       <header class="page-heading">
-        <span v-if="!bookmark.isMobile" class="heading-icon"><SvgIcon :src="icon.coBuild.board" size="24" /></span>
         <div class="heading-copy">
           <h1 v-if="!bookmark.isMobile">{{ t('coBuild.title') }}</h1>
           <p>{{ t('coBuild.boardSubtitle') }}</p>
           <p v-if="isVisitor" class="visitor-hint">{{ t('coBuild.visitorHint') }}</p>
         </div>
-        <div v-if="!bookmark.isMobile" class="heading-actions">
-          <BButton type="primary" size="large" @click="startSubmit">
-            <SvgIcon :src="icon.common.plus" size="17" />{{ submitLabel }}
+        <div class="heading-actions">
+          <BButton v-if="canContact" class="contact-button" :loading="contactBusy" @click="contactDeveloper">
+            <SvgIcon v-if="!contactBusy" :src="icon.ai.conversations" size="16" aria-hidden="true" />
+            {{ t('communityDirect.contactDeveloper') }}
           </BButton>
-          <BButton v-if="isRoot" size="large" class="official-button" @click="openSubmit(true)">
-            <SvgIcon :src="icon.coBuild.official" size="17" />{{ t('coBuild.submitOfficial') }}
+          <BButton type="primary" @click="startSubmit">
+            <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />{{ submitLabel }}
+          </BButton>
+          <BButton v-if="isRoot && !bookmark.isMobile" class="official-button" @click="openSubmit(true)">
+            <SvgIcon :src="icon.coBuild.official" size="16" aria-hidden="true" />{{ t('coBuild.submitOfficial') }}
           </BButton>
         </div>
       </header>
@@ -44,12 +43,26 @@
       <section class="board-section" :aria-label="t('coBuild.publicTab')">
         <div class="board-navigation">
           <BTabs v-model:active-tab="activeTab" variant="line" :options="tabOptions" @change="changeTab" />
+          <BInput
+            v-if="showFilters"
+            v-model:value="filters.keyword"
+            class="filter-search"
+            clearable
+            :aria-label="t('coBuild.boardSearchPlaceholder')"
+            :placeholder="t('coBuild.boardSearchPlaceholder')"
+            @input="scheduleSearch"
+            @enter="applyFilters"
+          >
+            <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
+          </BInput>
         </div>
         <p v-if="activeTab === 'mine'" class="mine-hint">{{ t('coBuild.myPendingHint') }}</p>
 
-        <div v-if="activeTab === 'public' && !bookmark.isMobile" class="progress-filters">
+        <div v-if="showFilters" class="filter-row">
           <BTabs
+            v-if="activeTab === 'public'"
             v-model:active-tab="filters.progressStatus"
+            class="progress-filters"
             variant="pill"
             :options="progressTabs"
             :aria-label="t('coBuild.allProgress')"
@@ -61,58 +74,51 @@
               </span>
             </template>
           </BTabs>
-        </div>
-
-        <div v-if="activeTab !== 'mine'" class="filter-row" :class="{ 'is-admin': activeTab === 'admin' }">
-          <BInput
-            v-model:value="filters.keyword"
-            class="filter-search"
-            clearable
-            :aria-label="t('coBuild.boardSearchPlaceholder')"
-            :placeholder="t('coBuild.boardSearchPlaceholder')"
-            @input="scheduleSearch"
-            @enter="applyFilters"
-          >
-            <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
-          </BInput>
-          <BSelect
-            v-if="activeTab === 'public'"
-            v-model:value="filters.category"
-            :options="categoryFilterOptions"
-            :placeholder="t('coBuild.allCategory')"
-            :aria-label="t('coBuild.categoryLabel')"
-            @change="applyFilters"
-          />
-          <BSelect
-            v-else
-            v-model:value="filters.moderationStatus"
-            :options="moderationFilterOptions"
-            :placeholder="t('coBuild.allModeration')"
-            :aria-label="t('coBuild.allModeration')"
-            @change="applyFilters"
-          />
-          <BSelect
-            v-if="bookmark.isMobile || activeTab === 'admin'"
-            v-model:value="filters.progressStatus"
-            :options="progressFilterOptions"
-            :placeholder="t('coBuild.allProgress')"
-            :aria-label="t('coBuild.allProgress')"
-            @change="applyFilters"
-          />
-          <BSelect
-            v-if="activeTab === 'public'"
-            v-model:value="filters.sort"
-            :options="sortOptions"
-            :aria-label="t('coBuild.sortLabel')"
-            @change="applyFilters"
-          />
-        </div>
-
-        <div v-if="activeTab === 'public' && bookmark.isMobile" class="mobile-summary">
-          <span v-for="metric in mobileSummary" :key="metric.key">
-            <i class="filter-dot" :class="`is-${metric.key}`" aria-hidden="true" />{{ metric.label }}
-            <b>{{ metric.value }}</b>
-          </span>
+          <div class="filter-selects">
+            <template v-if="activeTab === 'public'">
+              <BSelect
+                variant="compact"
+                :leading-icon="icon.cloudSpace.filter"
+                :highlighted="!!filters.category"
+                v-model:value="filters.category"
+                :options="categoryFilterOptions"
+                :placeholder="t('coBuild.allCategory')"
+                :aria-label="t('coBuild.categoryLabel')"
+                @change="applyFilters"
+              />
+              <BSelect
+                variant="compact"
+                :leading-icon="icon.cloudSpace.sort"
+                :highlighted="filters.sort !== 'updated'"
+                v-model:value="filters.sort"
+                :options="sortOptions"
+                :aria-label="t('coBuild.sortLabel')"
+                @change="applyFilters"
+              />
+            </template>
+            <template v-else>
+              <BSelect
+                variant="compact"
+                :leading-icon="icon.cloudSpace.filter"
+                :highlighted="!!filters.moderationStatus"
+                v-model:value="filters.moderationStatus"
+                :options="moderationFilterOptions"
+                :placeholder="t('coBuild.allModeration')"
+                :aria-label="t('coBuild.allModeration')"
+                @change="applyFilters"
+              />
+              <BSelect
+                variant="compact"
+                :leading-icon="icon.cloudSpace.filter"
+                :highlighted="!!filters.progressStatus"
+                v-model:value="filters.progressStatus"
+                :options="progressFilterOptions"
+                :placeholder="t('coBuild.allProgress')"
+                :aria-label="t('coBuild.allProgress')"
+                @change="applyFilters"
+              />
+            </template>
+          </div>
         </div>
 
         <div v-if="loadError" class="load-error" role="alert">
@@ -148,14 +154,20 @@
                 @click="toggleVote(item)"
               >
                 <span class="vote-content">
-                  <SvgIcon :src="item.viewerVoted ? icon.coBuild.vote : icon.coBuild.voteOutline" size="18" />
-                  <span v-if="bookmark.isMobile">{{ t(item.viewerVoted ? 'coBuild.voted' : 'coBuild.vote') }}</span>
+                  <SvgIcon :src="item.viewerVoted ? icon.coBuild.vote : icon.coBuild.voteOutline" size="15" />
                   <b>{{ item.voteCount || 0 }}</b>
                 </span>
               </BButton>
               <div class="request-body">
+                <h2
+                  ><RouterLink class="request-link" :to="`/co-build/${item.id}`">{{ item.title }}</RouterLink></h2
+                >
                 <div class="request-meta">
-                  <span class="co-build-source" :class="{ 'is-official': item.sourceType === 'official' }">
+                  <span
+                    v-if="item.sourceType === 'official' || activeTab !== 'public'"
+                    class="co-build-source"
+                    :class="{ 'is-official': item.sourceType === 'official' }"
+                  >
                     <SvgIcon v-if="item.sourceType === 'official'" :src="icon.coBuild.official" size="13" />
                     {{ t(item.sourceType === 'official' ? 'coBuild.sourceOfficial' : 'coBuild.sourceUser') }}
                   </span>
@@ -165,48 +177,38 @@
                   <span v-if="activeTab !== 'public'" class="co-build-moderation">{{
                     t(`coBuild.moderation.${item.moderationStatus}`)
                   }}</span>
-                  <time v-if="!bookmark.isMobile" class="updated-time" :datetime="item.updateTime">{{
+                  <time class="updated-time" :datetime="item.updateTime">{{
                     t('coBuild.updatedAt', { time: formatTime(item.updateTime) })
                   }}</time>
-                  <span v-if="bookmark.isMobile" class="co-build-status" :class="`is-${item.progressStatus}`">{{
-                    t(`coBuild.progress.${item.progressStatus}`)
-                  }}</span>
                 </div>
-                <h2
-                  ><RouterLink class="request-link" :to="`/co-build/${item.id}`">{{ item.title }}</RouterLink></h2
-                >
                 <p class="request-content">{{ item.content }}</p>
                 <p v-if="item.developerReply" class="reply-preview">
-                  <SvgIcon :src="icon.coBuild.official" size="14" /><strong>{{ t('coBuild.developerReply') }}</strong>
+                  <strong>{{ t('coBuild.developerReply') }}</strong>
                   <span>{{ item.developerReply }}</span>
                 </p>
               </div>
-              <div v-if="!bookmark.isMobile" class="row-status">
+              <div class="row-status">
                 <span class="co-build-status" :class="`is-${item.progressStatus}`">{{
                   t(`coBuild.progress.${item.progressStatus}`)
                 }}</span>
-                <SvgIcon :src="icon.arrow_right" size="14" />
+                <SvgIcon v-if="!bookmark.isMobile" :src="icon.arrow_right" size="14" aria-hidden="true" />
               </div>
-              <time v-if="bookmark.isMobile" class="updated-time mobile-time" :datetime="item.updateTime">{{
-                t('coBuild.updatedAt', { time: formatTime(item.updateTime) })
-              }}</time>
             </article>
           </div>
           <div v-else-if="!loadError" class="board-empty">
-            <span class="empty-icon"><SvgIcon :src="icon.coBuild.board" size="32" /></span>
+            <span class="empty-icon" aria-hidden="true">
+              <SvgIcon :src="hasFilters ? icon.navigation.search : icon.coBuild.board" size="18" />
+            </span>
             <h2>{{ emptyTitle }}</h2>
             <p>{{ emptyDescription }}</p>
             <BButton v-if="hasFilters" type="text" @click="clearFilters">{{ t('coBuild.clearFilters') }}</BButton>
-            <BButton v-else type="text" @click="startSubmit"
-              >{{ submitLabel }}<SvgIcon :src="icon.arrow_right" size="14"
-            /></BButton>
           </div>
         </div>
 
-        <footer v-if="(!loading && !loadError) || items.length" class="board-footer">
-          <span>{{ t('coBuild.resultCount', { count: total }) }}</span>
+        <footer v-if="total > 0" class="board-footer">
+          <span v-if="total <= pageSize && pageSize === defaultPageSize">{{ t('coBuild.resultCount', { count: total }) }}</span>
           <BPagination
-            v-if="total > pageSize"
+            v-else
             :current="currentPage"
             :page-size="pageSize"
             :total="total"
@@ -223,6 +225,8 @@
 <script setup lang="ts">
   import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { getDirectContact } from '@/api/communityDirectApi';
+  import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
   import { RouterLink, useRouter } from 'vue-router';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
@@ -233,6 +237,7 @@
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BPagination from '@/components/base/BasicComponents/BPagination.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import FeatureRequestFormModal from './FeatureRequestFormModal.vue';
   import icon from '@/config/icon';
@@ -256,6 +261,7 @@
   const router = useRouter();
   const user = useUserStore();
   const bookmark = bookmarkStore();
+  const chatUnread = useCommunityChatUnread();
   const pageRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(pageRef);
   const goBack = () => returnToPreviousPage(router, '/personCenter');
@@ -267,6 +273,53 @@
   });
   const isVisitor = computed(() => user.role === 'visitor');
   const isRoot = computed(() => user.role === 'root');
+  const contactBusy = ref(false);
+  const rootCanContact = ref(false);
+  const canContact = computed(() => !user.adminContext && (!isRoot.value || rootCanContact.value));
+  let contactGeneration = 0;
+  watch(
+    () => [user.id, user.role, user.adminContext?.id],
+    async () => {
+      const generation = ++contactGeneration;
+      rootCanContact.value = false;
+      contactBusy.value = false;
+      if (!isRoot.value || user.adminContext) return;
+      const result = await getDirectContact().catch(() => null);
+      if (generation === contactGeneration) rootCanContact.value = Boolean(result?.data?.userPublicId);
+    },
+    { immediate: true },
+  );
+
+  async function contactDeveloper() {
+    if (!canContact.value || contactBusy.value) return;
+    if (isVisitor.value) {
+      bookmark.openAuthModal('登录', 'co_build');
+      return;
+    }
+
+    const generation = contactGeneration;
+    const sourcePath = router.currentRoute.value.fullPath;
+    const isCurrent = () =>
+      generation === contactGeneration && pageActive && router.currentRoute.value.fullPath === sourcePath;
+    contactBusy.value = true;
+    try {
+      const { data } = await getDirectContact();
+      if (!isCurrent()) return;
+      const peer = data?.userPublicId;
+      if (!peer) throw new Error('CONTACT_UNAVAILABLE');
+      chatUnread.restoreDirectConversationOnOpen(peer);
+      const failure = await router.push({
+        path: '/community/chat',
+        query: { peer, from: 'co-build' },
+      });
+      if (failure) throw failure;
+    } catch {
+      if (isCurrent()) message.error(t('communityDirect.contactFailed'));
+    } finally {
+      if (generation === contactGeneration) contactBusy.value = false;
+    }
+  }
+
   const submitLabel = computed(() => t(isVisitor.value ? 'coBuild.loginToSubmit' : 'coBuild.submit'));
   const officialActions = computed(() => [
     { key: 'official', label: t('coBuild.submitOfficial'), icon: icon.coBuild.official },
@@ -277,8 +330,9 @@
   const items = ref<FeatureRequestItem[]>([]);
   const total = ref(0);
   const currentPage = ref(1);
-  const pageSize = ref(12);
-  const summary = ref(normalizeFeatureRequestSummary());
+  const defaultPageSize = 12;
+  const pageSize = ref(defaultPageSize);
+  const summary = ref<Record<FeatureRequestProgressStatus, number> | null>(null);
   const filters = reactive({
     keyword: '',
     category: '',
@@ -307,10 +361,16 @@
     ...(!isVisitor.value ? [{ key: 'mine', label: t('coBuild.mineTab') }] : []),
     ...(isRoot.value ? [{ key: 'admin', label: t('coBuild.adminTab') }] : []),
   ]);
-  const publicCount = computed(() => progressKeys.reduce((sum, key) => sum + summary.value[key], 0));
+  const publicCount = computed(() =>
+    summary.value ? Object.values(summary.value).reduce((sum, count) => sum + count, 0) : null,
+  );
   const progressTabs = computed(() => [
-    { key: '', label: t('coBuild.all'), badge: publicCount.value },
-    ...progressKeys.map((key) => ({ key, label: t(`coBuild.progress.${key}`), badge: summary.value[key] })),
+    { key: '', label: t('coBuild.all'), badge: publicCount.value || undefined },
+    ...progressKeys.map((key) => ({
+      key,
+      label: t(`coBuild.progress.${key}`),
+      badge: summary.value?.[key] || undefined,
+    })),
   ]);
   const categoryFilterOptions = computed(() => [
     { value: '', label: t('coBuild.allCategory') },
@@ -329,14 +389,14 @@
     { value: 'newest', label: t('coBuild.sortNewest') },
     { value: 'popular', label: t('coBuild.sortPopular') },
   ]);
-  const mobileSummary = computed(() => [
-    { key: 'all', label: t('coBuild.totalPublic'), value: publicCount.value },
-    { key: 'planned', label: t('coBuild.progress.planned'), value: summary.value.planned },
-    { key: 'in_progress', label: t('coBuild.progress.in_progress'), value: summary.value.in_progress },
-    { key: 'released', label: t('coBuild.progress.released'), value: summary.value.released },
-  ]);
   const hasFilters = computed(() =>
     Boolean(filters.keyword.trim() || filters.category || filters.progressStatus || filters.moderationStatus),
+  );
+  const showFilters = computed(
+    () =>
+      activeTab.value === 'admin' ||
+      (activeTab.value === 'public' &&
+        (publicCount.value !== 0 || hasFilters.value || total.value > 0 || items.value.length > 0)),
   );
   const emptyTitle = computed(() =>
     t(
@@ -433,13 +493,18 @@
     Object.assign(filters, { keyword: '', category: '', progressStatus: '', moderationStatus: '' });
     resetAndLoad();
   }
+  function returnToBoard() {
+    pageRef.value?.scrollTo?.({ top: 0, behavior: 'auto' });
+  }
   function changePage(page: number) {
+    returnToBoard();
     cancelSearch();
     currentPage.value = page;
     items.value = [];
     void loadData();
   }
   function changePageSize(size: number) {
+    returnToBoard();
     pageSize.value = size;
     resetAndLoad();
   }
@@ -462,8 +527,12 @@
   }
   function handleSaved() {
     if (isVisitor.value || (submitOfficial.value && !isRoot.value)) return;
-    if (!submitOfficial.value) activeTab.value = 'mine';
-    resetAndLoad();
+    if (submitOfficial.value) {
+      resetAndLoad();
+    } else {
+      activeTab.value = 'mine';
+      changeTab();
+    }
   }
   async function toggleVote(item: FeatureRequestItem) {
     if (isVisitor.value) {
@@ -514,7 +583,7 @@
     () => {
       if ((activeTab.value === 'admin' && !isRoot.value) || isVisitor.value) activeTab.value = 'public';
       submitVisible.value = false;
-      summary.value = normalizeFeatureRequestSummary();
+      summary.value = null;
       changeTab();
     },
   );
@@ -530,11 +599,16 @@
   });
   onDeactivated(() => {
     pageActive = false;
+    if (contactBusy.value) {
+      ++contactGeneration;
+      contactBusy.value = false;
+    }
     ++loadGeneration;
     loading.value = false;
     cancelSearch();
   });
   onBeforeUnmount(() => {
+    ++contactGeneration;
     pageActive = false;
     ++loadGeneration;
     cancelSearch();
@@ -545,7 +619,7 @@
   @import (reference) '@/assets/css/workspace-surfaces.less';
   @import (reference) './coBuildShared.less';
   .co-build-page {
-    .workspace-canvas-surface();
+    .workspace-panel-backdrop();
     .co-build-semantics();
     height: 100%;
     overflow: auto;
@@ -553,44 +627,31 @@
   }
   .co-build-shell {
     width: 100%;
-    max-width: calc(var(--ui-layout-1280, 1280px) + 2 * var(--ui-space-24, 24px));
+    max-width: calc(var(--ui-layout-900, 900px) + 2 * var(--ui-space-24, 24px));
     margin: 0 auto;
-    padding: var(--ui-space-28, 28px) var(--ui-space-24, 24px) var(--ui-space-48, 48px);
+    padding: var(--ui-space-24, 24px) var(--ui-space-24, 24px) var(--ui-space-32, 32px);
     box-sizing: border-box;
   }
   .page-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--ui-space-16, 16px);
-    margin-bottom: var(--ui-space-24, 24px);
-  }
-  .heading-icon,
-  .empty-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
-  .heading-icon {
-    width: var(--ui-layout-48, 48px);
-    height: var(--ui-layout-48, 48px);
-    border-radius: 12px;
+    gap: var(--ui-space-12, 12px);
+    margin-bottom: var(--ui-space-18, 18px);
   }
   .heading-copy {
-    flex: 1;
+    flex: 1 1 var(--ui-layout-240, 240px);
     min-width: 0;
   }
   .heading-copy h1 {
-    margin: 0 0 var(--ui-space-6, 6px);
-    font-size: var(--ui-font-28, 28px);
+    margin: 0 0 var(--ui-space-4, 4px);
+    font-size: var(--ui-font-26, 26px);
     line-height: 1.3;
   }
   .heading-copy p {
     margin: 0;
     color: var(--workspace-muted);
-    font-size: var(--ui-font-14, 14px);
+    font-size: var(--ui-font-13, 13px);
     line-height: 1.65;
   }
   .heading-copy .visitor-hint {
@@ -600,11 +661,21 @@
   .heading-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
     gap: var(--ui-space-10, 10px);
   }
   .heading-actions .b_btn {
     gap: var(--ui-space-6, 6px);
+    height: var(--ui-control-36, 36px);
+    line-height: 1.4;
+    padding-inline: var(--ui-space-12, 12px);
+    font-weight: 600;
+  }
+  .contact-button.b_btn {
+    border: 1px solid var(--workspace-purple-text);
+    border-color: color-mix(in srgb, var(--workspace-purple-text) 42%, var(--workspace-purple-selected));
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
   }
   .official-button {
     border: 1px solid var(--workspace-border);
@@ -616,45 +687,75 @@
   .board-section {
     .workspace-content-surface();
     border: 1px solid var(--workspace-border);
-    border-radius: 14px;
-    padding: 0 var(--ui-space-24, 24px);
+    border-radius: 12px;
+    padding: 0 var(--ui-space-18, 18px);
   }
   .board-navigation {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ui-space-12, 12px);
     border-bottom: 1px solid var(--workspace-divider);
   }
   .board-navigation :deep(.tab-container.is-line) {
     width: fit-content;
     gap: var(--ui-space-12, 12px);
+    margin: 0;
+    padding: 0;
     border-bottom: 0;
   }
   .board-navigation :deep(.tab) {
-    padding: var(--ui-space-16, 16px) var(--ui-space-12, 12px);
-    font-size: var(--ui-font-15, 15px);
+    padding: var(--ui-space-13, 13px) var(--ui-space-6, 6px);
+    font-size: var(--ui-font-14, 14px);
   }
   .board-navigation :deep(.tab.is-active) {
     color: var(--workspace-purple-text);
+    font-weight: 600;
   }
-  .progress-filters :deep(.tab-badge) {
+  .filter-search {
+    align-self: center;
+    width: var(--ui-layout-220, 220px);
+    min-width: 0;
+    margin-block: var(--ui-space-6, 6px);
+  }
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-8, 8px) 0;
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .progress-filters {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .progress-filters :deep(.tab) {
+    min-height: var(--ui-control-32, 32px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-7, 7px);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .progress-filters :deep(.tab.is-active) {
+    border-color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    box-shadow: none;
+  }
+  .progress-filters :deep(.tab-badge),
+  .progress-filters :deep(.tab.is-active .tab-badge) {
+    min-width: auto;
     padding: 0;
     background: transparent;
     color: inherit;
-    opacity: 1;
+    font-variant-numeric: tabular-nums;
   }
   .mine-hint {
-    margin: var(--ui-space-16, 16px) 0;
+    margin: 0;
+    padding: var(--ui-space-12, 12px) 0;
+    border-bottom: 1px solid var(--workspace-divider);
     color: var(--workspace-muted);
     font-size: var(--ui-font-13, 13px);
     line-height: 1.6;
-  }
-  .progress-filters {
-    padding: var(--ui-space-16, 16px) 0 0;
-    overflow-x: auto;
-  }
-  .progress-filters :deep(.tab-container) {
-    width: max-content;
-    background: transparent;
-    gap: var(--ui-space-6, 6px);
-    padding: 0;
   }
   .progress-filter-label {
     display: inline-flex;
@@ -664,8 +765,8 @@
   .filter-dot {
     display: inline-block;
     flex: none;
-    width: var(--ui-layout-7, 7px);
-    height: var(--ui-layout-7, 7px);
+    width: var(--ui-layout-6, 6px);
+    height: var(--ui-layout-6, 6px);
     border-radius: 50%;
     background: var(--desc-color);
   }
@@ -679,33 +780,32 @@
   .filter-dot.is-released {
     background: var(--success-color);
   }
-  .filter-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-180, 180px) var(--ui-layout-180, 180px);
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-16, 16px) 0;
+  .filter-selects {
+    display: flex;
+    gap: var(--ui-space-8, 8px);
+    max-width: 100%;
+    margin-inline-start: auto;
   }
-  .filter-row > * {
+  .filter-selects > * {
+    width: var(--ui-layout-144, 144px);
     min-width: 0;
   }
-  .filter-row :deep(.b-input),
-  .filter-row :deep(.select-trigger) {
-    min-height: var(--ui-control-40, 40px);
+  .filter-selects :deep(.select-trigger) {
+    min-height: var(--ui-control-32, 32px);
     box-sizing: border-box;
-  }
-  .board-content {
-    border-top: 1px solid var(--workspace-divider);
+    padding-inline-start: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-13, 13px);
   }
   .request-row {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    column-gap: var(--ui-space-24, 24px);
-    padding: var(--ui-space-20, 20px) 0;
+    column-gap: var(--ui-space-12, 12px);
+    padding: var(--ui-space-14, 14px) 0;
   }
   .request-row.has-vote {
-    grid-template-columns: var(--ui-layout-54, 54px) minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
   .request-row + .request-row {
     border-top: 1px solid var(--workspace-divider);
@@ -714,12 +814,11 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: var(--ui-space-5, 5px);
+    gap: var(--ui-space-4, 4px);
   }
   .request-body h2 {
-    order: 0;
     margin: 0;
-    font-size: var(--ui-font-17, 17px);
+    font-size: var(--ui-font-15, 15px);
     font-weight: 650;
     line-height: 1.45;
     overflow-wrap: anywhere;
@@ -742,14 +841,12 @@
     outline-offset: 2px;
   }
   .request-meta {
-    order: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
   }
   .request-content {
-    order: 1;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -757,28 +854,24 @@
     overflow-wrap: anywhere;
     margin: 0;
     color: var(--workspace-muted);
-    font-size: var(--ui-font-14, 14px);
+    font-size: var(--ui-font-13, 13px);
     line-height: 1.6;
   }
   .reply-preview {
-    order: 3;
     display: flex;
     align-items: baseline;
     gap: var(--ui-space-6, 6px);
     margin: var(--ui-space-2, 2px) 0 0;
+    padding-inline-start: var(--ui-space-8, 8px);
+    border-inline-start: 2px solid var(--workspace-divider);
     min-width: 0;
-    font-size: var(--ui-font-13, 13px);
+    font-size: var(--ui-font-12, 12px);
     color: var(--workspace-muted);
     line-height: 1.6;
   }
-  .reply-preview > :first-child {
-    flex: none;
-    color: var(--warning-color);
-    align-self: center;
-  }
   .reply-preview strong {
     flex: none;
-    color: var(--workspace-purple-text);
+    color: var(--workspace-text);
     font-weight: 550;
   }
   .reply-preview > span {
@@ -788,15 +881,13 @@
     white-space: nowrap;
   }
   .row-status {
-    align-self: center;
     display: flex;
     align-items: center;
     gap: var(--ui-space-8, 8px);
     color: var(--workspace-muted);
   }
   .row-status .co-build-status {
-    min-width: var(--ui-layout-80, 80px);
-    justify-content: center;
+    padding: var(--ui-space-2, 2px) var(--ui-space-7, 7px);
   }
   .updated-time {
     color: var(--workspace-muted);
@@ -807,10 +898,10 @@
     position: relative;
     z-index: 1;
     align-self: start;
-    width: var(--ui-layout-54, 54px);
-    min-width: 0;
-    height: var(--ui-layout-60, 60px);
-    padding: var(--ui-space-6, 6px);
+    width: auto;
+    min-width: var(--ui-layout-44, 44px);
+    height: var(--ui-control-44, 44px);
+    padding: var(--ui-space-4, 4px) var(--ui-space-6, 6px);
     border: 1px solid var(--workspace-border);
     border-radius: 9px;
     color: var(--workspace-muted);
@@ -821,9 +912,9 @@
     align-items: center;
     justify-content: center;
     flex-direction: column;
-    gap: var(--ui-space-4, 4px);
+    gap: var(--ui-space-2, 2px);
     line-height: 1.2;
-    font-size: var(--ui-font-14, 14px);
+    font-size: var(--ui-font-13, 13px);
   }
   .vote-button.is-voted {
     color: var(--workspace-purple-text);
@@ -832,42 +923,43 @@
   }
   .board-footer {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
-    gap: var(--ui-space-16, 16px);
     padding: var(--ui-space-16, 16px) 0;
     border-top: 1px solid var(--workspace-divider);
     font-size: var(--ui-font-12, 12px);
     color: var(--workspace-muted);
   }
   .board-empty {
-    min-height: var(--ui-layout-320, 320px);
+    min-height: var(--ui-layout-152, 152px);
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding: var(--ui-space-24, 24px);
+    gap: var(--ui-space-5, 5px);
+    padding: var(--ui-space-20, 20px) var(--ui-space-8, 8px);
     text-align: center;
     box-sizing: border-box;
   }
   .empty-icon {
-    width: var(--ui-layout-64, 64px);
-    height: var(--ui-layout-64, 64px);
-    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    width: var(--ui-layout-32, 32px);
+    height: var(--ui-layout-32, 32px);
+    margin-bottom: var(--ui-space-3, 3px);
+    border-radius: 8px;
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
   .board-empty h2 {
-    margin: var(--ui-space-20, 20px) 0 var(--ui-space-8, 8px);
-    font-size: var(--ui-font-18, 18px);
+    margin: 0;
+    font-size: var(--ui-font-15, 15px);
   }
   .board-empty p {
-    margin: 0 0 var(--ui-space-16, 16px);
-    font-size: var(--ui-font-14, 14px);
+    margin: 0;
+    font-size: var(--ui-font-13, 13px);
     line-height: 1.7;
     color: var(--workspace-muted);
-  }
-  .board-empty .b_btn {
-    gap: var(--ui-space-6, 6px);
   }
   .load-error {
     display: flex;
@@ -884,9 +976,9 @@
   }
   .loading-row {
     display: grid;
-    grid-template-columns: var(--ui-layout-54, 54px) minmax(0, 1fr);
-    gap: var(--ui-space-12, 12px) var(--ui-space-24, 24px);
-    padding: var(--ui-space-24, 24px) 0;
+    grid-template-columns: var(--ui-layout-44, 44px) minmax(0, 1fr);
+    gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    padding: var(--ui-space-14, 14px) 0;
     border-bottom: 1px solid var(--workspace-divider);
   }
   .loading-row i,
@@ -896,7 +988,7 @@
   }
   .loading-row i {
     grid-row: span 2;
-    height: var(--ui-layout-60, 60px);
+    height: var(--ui-control-44, 44px);
   }
   .loading-row span {
     height: var(--ui-layout-18, 18px);
@@ -906,6 +998,9 @@
     width: 60%;
   }
   @media (hover: hover) and (pointer: fine) {
+    .contact-button.b_btn:hover {
+      border-color: var(--workspace-purple-text);
+    }
     .request-row:hover .request-link {
       color: var(--workspace-purple-text);
     }
@@ -915,6 +1010,7 @@
   }
 
   .is-mobile {
+    background: linear-gradient(var(--workspace-content) var(--ui-layout-56, 56px), var(--workspace-canvas) var(--ui-layout-180, 180px));
     .co-build-shell {
       padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) var(--ui-space-32, 32px);
     }
@@ -926,13 +1022,12 @@
       min-height: var(--ui-layout-56, 56px);
       padding: 0 var(--ui-space-12, 12px);
       background: var(--workspace-content);
-      border-bottom: 1px solid var(--workspace-divider);
       box-sizing: border-box;
     }
     .mobile-heading h1 {
       position: absolute;
       left: 50%;
-      width: calc(100% - var(--ui-layout-248, 248px));
+      width: calc(100% - var(--ui-layout-120, 120px));
       transform: translateX(-50%);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -952,23 +1047,22 @@
     }
     .mobile-actions {
       margin-inline-start: auto;
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-4, 4px);
-    }
-    .mobile-actions > .b_btn {
-      height: var(--ui-control-32, 32px);
-      padding-inline: var(--ui-space-8, 8px);
     }
     .page-heading {
       margin-bottom: var(--ui-space-14, 14px);
     }
-    .heading-copy p {
-      font-size: var(--ui-font-13, 13px);
+    .heading-copy {
+      flex-basis: 100%;
+    }
+    .heading-actions .b_btn {
+      height: var(--ui-control-44, 44px);
     }
     .board-section {
       padding: 0 var(--ui-space-12, 12px);
-      border-radius: 12px;
+    }
+    .board-navigation {
+      flex-direction: column;
+      gap: 0;
     }
     .board-navigation :deep(.tab-container.is-line) {
       width: 100%;
@@ -980,78 +1074,46 @@
       padding: var(--ui-space-12, 12px) var(--ui-space-4, 4px);
       font-size: var(--ui-font-14, 14px);
     }
-    .filter-row {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: var(--ui-space-8, 8px);
-      padding: var(--ui-space-12, 12px) 0;
-    }
     .filter-search {
-      grid-column: 1 / -1;
+      width: 100%;
     }
-    .filter-row.is-admin {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .filter-row :deep(.select-trigger) {
-      min-height: var(--ui-control-32, 32px);
-      padding: 0 var(--ui-space-24, 24px) 0 var(--ui-space-8, 8px);
-      font-size: var(--ui-font-12, 12px);
-    }
-    .filter-row :deep(.select-suffix) {
-      right: var(--ui-space-6, 6px);
-    }
-    .mobile-summary {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-      padding-bottom: var(--ui-space-12, 12px);
-      color: var(--workspace-muted);
-      font-size: var(--ui-font-11, 11px);
-    }
-    .mobile-summary > span {
-      display: inline-flex;
-      align-items: center;
+    .progress-filters {
+      flex-basis: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: var(--ui-space-4, 4px);
-      white-space: nowrap;
     }
-    .mobile-summary b {
-      color: var(--workspace-text);
-      font-weight: 550;
+    .progress-filters :deep(.tab) {
+      padding-inline: var(--ui-space-4, 4px);
+      min-height: var(--ui-control-40, 40px);
+      justify-content: center;
+      flex-wrap: wrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
-    .request-row,
+    .filter-selects {
+      margin-inline-start: 0;
+      flex: 1 1 100%;
+    }
+    .filter-selects > * {
+      flex: 1;
+    }
+    .request-row {
+      grid-template-columns: minmax(0, 1fr);
+      column-gap: var(--ui-space-8, 8px);
+      row-gap: var(--ui-space-5, 5px);
+    }
     .request-row.has-vote {
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: var(--ui-space-12, 12px);
-      row-gap: var(--ui-space-12, 12px);
-      padding: var(--ui-space-18, 18px) 0;
+      grid-template-columns: auto minmax(0, 1fr);
     }
-    .request-body {
-      grid-column: 1 / -1;
-      grid-row: 1;
-      gap: var(--ui-space-8, 8px);
-    }
-    .request-meta {
-      order: -1;
-      gap: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
-    }
-    .request-meta .co-build-status {
-      margin-inline-start: auto;
-    }
-    .request-body h2 {
-      font-size: var(--ui-font-16, 16px);
-    }
-    .request-content {
-      font-size: var(--ui-font-13, 13px);
+    .row-status {
+      grid-column: -2 / -1;
     }
     .reply-preview {
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
       overflow: hidden;
-      font-size: var(--ui-font-12, 12px);
-    }
-    .reply-preview > :first-child {
-      vertical-align: middle;
-      margin-inline-end: var(--ui-space-4, 4px);
     }
     .reply-preview strong {
       margin-inline-end: var(--ui-space-6, 6px);
@@ -1060,31 +1122,9 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .mobile-time {
-      grid-column: 1;
-      grid-row: 2;
-      align-self: center;
-    }
-    .vote-button.b_btn {
-      grid-column: 2;
-      grid-row: 2;
-      width: auto;
-      height: var(--ui-control-32, 32px);
-      padding: 0 var(--ui-space-10, 10px);
-    }
-    .vote-content {
-      flex-direction: row;
-      gap: var(--ui-space-5, 5px);
-      font-size: var(--ui-font-13, 13px);
-    }
-    .board-empty {
-      min-height: var(--ui-layout-280, 280px);
-      padding-inline: var(--ui-space-8, 8px);
-    }
-    .board-empty p {
-      font-size: var(--ui-font-13, 13px);
-    }
-    .board-footer {
+    .board-footer :deep(.bpagination__pages) {
+      max-width: 100%;
+      flex-wrap: wrap;
       justify-content: center;
     }
   }

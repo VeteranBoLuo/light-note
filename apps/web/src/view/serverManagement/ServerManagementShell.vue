@@ -86,7 +86,6 @@
     padding: var(--ui-space-24, 24px) var(--ui-space-16, 16px) var(--ui-space-18, 18px);
     overflow-y: auto;
     border-right: 1px solid var(--surface-border-color);
-    background: var(--card-background);
   }
   .infra-shell__brand {
     display: flex;

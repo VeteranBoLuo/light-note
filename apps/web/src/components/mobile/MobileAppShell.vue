@@ -42,9 +42,8 @@
       :aria-hidden="keyboardOpen ? 'true' : undefined"
       :inert="keyboardOpen || undefined"
     >
-      <MobileBottomNav @prepare-formal-create="prepareFormalCreate" @formal-create="openFormalCreate" />
+      <MobileBottomNav />
     </div>
-    <MobileFormalCreateLayer v-if="formalCreateLayerMounted" v-model:action="formalCreateAction" />
     <MobileGlobalSearchOverlay />
   </div>
   <slot v-else />
@@ -53,7 +52,6 @@
 <script setup lang="ts">
   import {
     computed,
-    defineAsyncComponent,
     nextTick,
     onBeforeUnmount,
     onMounted,
@@ -69,15 +67,13 @@
   import MobilePullRefreshIndicator from '@/components/mobile/MobilePullRefreshIndicator.vue';
   import { activePullIndicator } from '@/composables/useAndroidPullRefresh';
   import MobileGlobalSearchOverlay from '@/components/globalSearch/MobileGlobalSearchOverlay.vue';
-  import { getMobileResourcePath, type MobileFormalCreateActionKey } from '@/config/mobileNavigation';
+  import { getMobileResourcePath } from '@/config/mobileNavigation';
   import { getMobileTopBarBinding, getMobilePageBack } from '@/composables/useMobileTopBar';
   import { useMobileNavigationState } from '@/composables/useMobileNavigationState';
   import { mobileChatKeyboardSettlingKey, MOBILE_CHAT_KEYBOARD_SETTLE_DELAY_MS } from '@/composables/mobileChatKeyboardMotion';
   import { attachChatKeyboardKey, attachNativeChatKeyboard } from '@/composables/nativeChatKeyboard';
   import RoutePendingIndicator from '@/components/home/navigation/RoutePendingIndicator.vue';
   import { useRoutePending } from '@/utils/routePending';
-
-  const MobileFormalCreateLayer = defineAsyncComponent(() => import('@/components/mobile/MobileFormalCreateLayer.vue'));
 
   const props = defineProps<{
     enabled: boolean;
@@ -98,8 +94,6 @@
   const shellElement = ref<HTMLElement | null>(null);
   const bottomNavElement = ref<HTMLElement | null>(null);
   const bottomNavFullHeight = ref(56);
-  const formalCreateAction = ref<MobileFormalCreateActionKey | null>(null);
-  const formalCreateLayerMounted = ref(false);
   const { rememberResourceFromRoute, restoreResourceScroll, saveResourceScroll } = useMobileNavigationState();
   const restoreTimers = new Set<number>();
   const SCROLL_RESTORE_RETRY_DELAYS = [80, 240, 640, 1280] as const;
@@ -134,15 +128,6 @@
       },
     });
   });
-
-  function openFormalCreate(action: MobileFormalCreateActionKey) {
-    prepareFormalCreate();
-    formalCreateAction.value = action;
-  }
-
-  function prepareFormalCreate() {
-    formalCreateLayerMounted.value = true;
-  }
 
   const bottomNavVisibleHeight = computed(() =>
     Math.max(0, bottomNavFullHeight.value - keyboardObscuredHeight.value * (inChat.value ? 0.5 : 1)),
@@ -320,10 +305,7 @@
       // 详情页会临时卸下统一移动壳。若此时输入框仍处于聚焦或 visualViewport 的
       // 键盘收起事件晚到，旧的可视高度不能被下一次笔记库挂载继续复用。
       resetKeyboardViewportState();
-      if (!enabled) {
-        formalCreateAction.value = null;
-        return;
-      }
+      if (!enabled) return;
       nextTick(() => scheduleKeyboardStateUpdate());
     },
     { immediate: true },

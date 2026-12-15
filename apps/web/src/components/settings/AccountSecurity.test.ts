@@ -55,7 +55,7 @@ describe('账号设备下线', () => {
     await mocks.alert.mock.calls[0][0].onOk();
     await flush();
     expect(host.querySelectorAll('.sess-item')).toHaveLength(2);
-    expect(host.textContent).toContain('下线失败');
+    expect(host.textContent).toContain('退出登录失败');
     expect(mocks.success).not.toHaveBeenCalled();
   });
   it('仅在下线成功后刷新设备列表', async () => {

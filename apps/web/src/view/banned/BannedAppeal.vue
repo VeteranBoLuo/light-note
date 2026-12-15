@@ -13,9 +13,9 @@
           placeholder="请说明你的情况（必填，500 字以内）"
         />
         <input v-model="phone" class="banned-input" maxlength="50" placeholder="联系方式（选填，便于回复）" />
-        <button class="banned-submit" :disabled="submitting || !content.trim()" @click="submit">
+        <BButton type="primary" block class="banned-submit" :loading="submitting" :disabled="!content.trim()" @click="submit">
           {{ submitting ? '提交中…' : '提交申诉' }}
-        </button>
+        </BButton>
       </template>
       <div v-else class="banned-success">✅ 申诉已提交，我们会尽快处理。</div>
 
@@ -26,6 +26,7 @@
 
 <script setup lang="ts">
   import { ref } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { apiBasePost } from '@/http/request';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
 
@@ -155,24 +156,10 @@
   .banned-input:focus {
     border-color: #615ced;
   }
-  .banned-submit {
-    width: 100%;
-    border: 0;
-    cursor: pointer;
-    color: #fff;
-    background: #615ced;
-    font-size: 15px;
-    font-weight: 500;
-    padding: 10px;
+  .banned-submit.b_btn {
+    height: var(--ui-control-40, 40px);
+    font-size: var(--ui-font-15, 15px);
     border-radius: 10px;
-    transition: opacity 0.2s;
-  }
-  .banned-submit:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .banned-submit:not(:disabled):hover {
-    opacity: 0.9;
   }
   .banned-success {
     font-size: 14px;

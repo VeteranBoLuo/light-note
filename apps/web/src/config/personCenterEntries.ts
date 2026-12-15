@@ -15,13 +15,13 @@ export interface PersonCenterEntry {
 /**
  * 个人中心跨端入口的唯一语义目录。
  *
- * PC 使用紧凑双列菜单，移动端使用快捷宫格与分组列表；布局可以不同，
+ * PC 使用四列快捷菜单，移动端使用快捷宫格与分组列表；布局可以不同，
  * 但名称、路径、图标和语义色不能在两个组件里分别维护。
  */
 export const PERSON_CENTER_ENTRIES = {
   communityProfile: {
     name: 'communityProfile',
-    labelKey: 'community.publicProfile',
+    labelKey: 'community.feed.profile',
     path: '/community/profile',
     icon: icon.communityChat.profileEdit,
     tone: 'community',
@@ -45,6 +45,13 @@ export const PERSON_CENTER_ENTRIES = {
     labelKey: 'entitlementStore.entry',
     path: '/store',
     icon: icon.support.store,
+    tone: 'store',
+  },
+  membership: {
+    name: 'membership',
+    labelKey: 'membership.center',
+    path: '/membership',
+    icon: icon.growth.crown,
     tone: 'store',
   },
   resourceCenter: {
@@ -109,18 +116,18 @@ export const PERSON_CENTER_ENTRIES = {
 } as const satisfies Record<string, PersonCenterEntry>;
 
 export const DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES = [
-  PERSON_CENTER_ENTRIES.growth,
-  PERSON_CENTER_ENTRIES.entitlementStore,
+  PERSON_CENTER_ENTRIES.membership,
+  { ...PERSON_CENTER_ENTRIES.growth, labelKey: 'personCenter.menu.growth' },
+  { ...PERSON_CENTER_ENTRIES.entitlementStore, labelKey: 'personCenter.menu.entitlementStore' },
   PERSON_CENTER_ENTRIES.settings,
-  PERSON_CENTER_ENTRIES.trash,
-  PERSON_CENTER_ENTRIES.coBuild,
+  { ...PERSON_CENTER_ENTRIES.coBuild, labelKey: 'personCenter.menu.coBuild' },
   PERSON_CENTER_ENTRIES.feedback,
-  PERSON_CENTER_ENTRIES.help,
+  { ...PERSON_CENTER_ENTRIES.help, labelKey: 'personCenter.menu.help' },
   PERSON_CENTER_ENTRIES.updateLogs,
 ] as const;
 
 export const MOBILE_PERSON_CENTER_QUICK_ENTRIES = [
-  PERSON_CENTER_ENTRIES.growth,
+  PERSON_CENTER_ENTRIES.membership,
   PERSON_CENTER_ENTRIES.entitlementStore,
   PERSON_CENTER_ENTRIES.resourceCenter,
   PERSON_CENTER_ENTRIES.organize,
@@ -129,7 +136,6 @@ export const MOBILE_PERSON_CENTER_QUICK_ENTRIES = [
 export const MOBILE_PERSON_CENTER_MANAGEMENT_ENTRIES = [PERSON_CENTER_ENTRIES.trash] as const;
 
 export const MOBILE_PERSON_CENTER_COMMUNICATION_ENTRIES = [
-  PERSON_CENTER_ENTRIES.communityProfile,
   PERSON_CENTER_ENTRIES.coBuild,
   PERSON_CENTER_ENTRIES.feedback,
   PERSON_CENTER_ENTRIES.help,

@@ -35,35 +35,6 @@ export interface UpdateLogPayload {
   status: UpdateLogStatus;
 }
 
-function stripMarkdownInline(value: string) {
-  return value
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/<[^>]*>/g, '')
-    .replace(/[`*_~]/g, '')
-    .replace(/^\[[ xX]\]\s*/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function updateLogMarkdownSummaryItems(markdown: string, limit = 30) {
-  const listItems: string[] = [];
-  const paragraphs: string[] = [];
-
-  String(markdown || '')
-    .split(/\r?\n/)
-    .forEach((line) => {
-      const text = line.trim();
-      if (!text || /^#{1,6}\s/.test(text) || /^[-*_]{3,}$/.test(text) || /^!\[[^\]]*\]\([^)]+\)$/.test(text)) return;
-      const listMatch = text.match(/^(?:[-+*]|\d+[.)])\s+(.+)$/);
-      const normalized = stripMarkdownInline(listMatch?.[1] || text).slice(0, 500);
-      if (!normalized) return;
-      (listMatch ? listItems : paragraphs).push(normalized);
-    });
-
-  return (listItems.length ? listItems : paragraphs).slice(0, Math.max(0, limit));
-}
-
 function stripLegacyHtml(value: unknown) {
   return String(value ?? '')
     .replace(/<br\s*\/?>/gi, '\n')

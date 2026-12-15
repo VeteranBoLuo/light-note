@@ -25,7 +25,9 @@ const browser = await chromium.launch({
   headless: true,
 });
 const errors = [];
-const sections = new Set((process.env.LIGHTNOTE_NAVIGATION_SECTIONS || 'entries,nested,direct,desktop').split(','));
+const sections = new Set(
+  (process.env.LIGHTNOTE_NAVIGATION_SECTIONS || 'entries,nested,direct,desktop,relations').split(','),
+);
 let scenarios = 0;
 let currentCase = '';
 let activePage;
@@ -38,15 +40,26 @@ const entries = [
   ['organize', 'organize.title', '.organize-center-route', '.mobile-top-bar__back'],
   ['settings', 'settings.title', '.settings-page', '.settings-back'],
   ['trash', 'trash.title', '.ptrash-shell', '.mobile-top-bar__back'],
-  ['community-profile', 'community.publicProfile', '.community-feed', '.mobile-top-bar__back'],
+  ['community-profile', 'community.feed.profile', '.community-feed', '.mobile-top-bar__back'],
   ['co-build', 'personCenter.coBuild', '.co-build-page', '.co-build-page .mobile-back'],
   ['opinions', 'personCenter.feedback', '.opinion-page', '.common-container-back'],
   ['help', 'personCenter.help', '.help-container', '.help-mobile-exit'],
   ['updates', 'personCenter.changelog', '.logs-container', '.mobile-changelog-nav__back'],
-  ['profile', 'personCenter.editProfile', '.mobile-profile-page', '.mobile-profile-back'],
+  [
+    'profile',
+    'personCenter.editProfile',
+    '.mobile-profile-page',
+    '.mobile-profile-page .profile-toolbar > button:first-child',
+  ],
   ['campaign', 'autumn.entry', '.campaign-page', '.mobile-top-bar__back'],
 ];
-async function open(theme, width = 390, density = 'medium', initial = '/workbenches?renderProfile=mobile') {
+async function open(
+  theme,
+  width = 390,
+  density = 'medium',
+  initial = '/workbenches?renderProfile=mobile',
+  role = 'root',
+) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(15_000);
   activePage = page;
@@ -62,7 +75,7 @@ async function open(theme, width = 390, density = 'medium', initial = '/workbenc
           id: 'navigation-fixture',
           userName: 'navigation-fixture',
           alias: '导航验收',
-          role: 'root',
+          role,
           email: '',
           headPicture: '',
           storageUsed: 0,
@@ -77,6 +90,52 @@ async function open(theme, width = 390, density = 'medium', initial = '/workbenc
           { id: 'two', title: '导航说明二', section: '入门', content: '<p>本地验收文章二</p>' },
         ],
       };
+    if (pathname === '/api/search/global')
+      result = {
+        status: 200,
+        data: {
+          items: [{ id: 'navigation-note', type: 'note', title: '导航验收笔记' }],
+          total: 1,
+          summaryTotals: { note: 1 },
+          tagOptions: [],
+          popularTags: [],
+          historyCount: 0,
+        },
+      };
+    if (pathname === '/api/community/feed/capabilities') result = { status: 200, data: { feedEnabled: true } };
+    if (pathname === '/api/community/topics') result = { status: 200, data: [] };
+    if (pathname === '/api/community/profiles/options/me')
+      result = { status: 200, data: { userPublicId: 'navigation-fixture', enabled: true } };
+    if (pathname === '/api/community/profiles/navigation-fixture')
+      result = {
+        status: 200,
+        data: {
+          userPublicId: 'navigation-fixture',
+          name: '导航验收',
+          isOwn: true,
+          followingCount: 1,
+          followerCount: 0,
+          achievements: [],
+          allAchievements: [],
+          posts: { items: [], nextCursor: null },
+        },
+      };
+    if (pathname === '/api/community/relations') {
+      const query = new URL(route.request().url()).searchParams;
+      const kind = query.get('kind');
+      const own = query.get('scope') === 'me' && !query.has('userPublicId');
+      const profile = !query.has('scope') && query.get('userPublicId') === 'navigation-fixture';
+      if (own || profile) {
+        const items =
+          kind === 'following'
+            ? [{ name: '已关注的成员', userPublicId: '00000000-0000-4000-8000-000000000001', profileEnabled: true }]
+            : [];
+        result = {
+          status: 200,
+          data: kind === 'summary' ? { followingCount: 1, followerCount: 0 } : { items, nextCursor: null },
+        };
+      }
+    }
     if (pathname === '/api/trash/list')
       result = {
         status: 200,
@@ -145,11 +204,74 @@ async function back(page, selector, native) {
   else await page.locator(selector).first().click();
 }
 async function leaveProfile(page, native, source) {
-  await back(page, '.mobile-top-bar__back', native);
+  await back(page, '.profile-back', native);
   await page.waitForURL(origin + source);
-  assert.equal(await page.locator('.person-center-layout').count(), 0);
+  await page.locator('.person-center-layout').waitFor({ state: 'detached' });
 }
 try {
+  if (sections.has('relations')) {
+    currentCase = 'visitor/profile';
+    const guest = await open('day', 390, 'medium', '/personCenter?renderProfile=mobile', 'visitor');
+    await waitProfile(guest);
+    assert.equal(await guest.locator('.profile-social').count(), 0);
+    await guest.getByText('共建轻笺', { exact: true }).waitFor();
+    assert.equal(
+      await guest.locator('.profile-cover').evaluate((node) => getComputedStyle(node).backgroundImage.includes('url(')),
+      false,
+    );
+    await guest.close();
+    scenarios++;
+    for (const mobile of [true, false]) {
+      currentCase = mobile ? 'mobile/relations' : 'desktop/relations';
+      const page = await open(
+        'day',
+        mobile ? 390 : 1440,
+        'medium',
+        mobile ? '/personCenter?renderProfile=mobile' : '/co-build',
+      );
+      if (mobile) {
+        await waitProfile(page);
+        assert.equal(
+          await page
+            .locator('.profile-cover')
+            .evaluate((node) => getComputedStyle(node).backgroundImage.includes('url(')),
+          false,
+        );
+      }
+      const menu = page.locator('.navigation-right-area .navigation-icon').last();
+      // 桌面头像菜单进入社区主页后查看关系，移动端可在个人中心直接查看。
+      if (!mobile) {
+        await menu.hover();
+        const label = await page.evaluate(() =>
+          document.querySelector('#app').__vue_app__.config.globalProperties.$t('community.feed.profile'),
+        );
+        await page.locator('.profile-actions').getByRole('button', { name: label }).click();
+        await page.waitForURL('**/community/profile');
+      }
+      const social = page.locator(mobile ? '.profile-social' : '.profile-statistics');
+      const following = social.getByRole('button', { name: /1\s*关注$/ });
+      await following.waitFor();
+      await social.getByRole('button', { name: /0\s*关注者/ }).click();
+      const dialog = page.getByRole('dialog').filter({ has: page.getByRole('tab') });
+      await dialog.getByText('还没有关注者', { exact: true }).waitFor();
+      await dialog.getByRole('tab', { name: /关注\s*1/ }).click();
+      await dialog.getByText('已关注的成员', { exact: true }).waitFor();
+      if (mobile) assert.equal(await page.evaluate(nativeBack), 'handled');
+      else await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await following.click();
+      await dialog.getByText('已关注的成员', { exact: true }).click();
+      await page.waitForURL('**/community/people/00000000-0000-4000-8000-000000000001');
+      assert.equal(await dialog.count(), 0);
+      await page.goBack();
+      await following.waitFor();
+      if (mobile) await page.locator('.profile-social__home').click();
+      await page.waitForURL('**/community/profile');
+      await page.close();
+      scenarios++;
+    }
+  }
+
   if (sections.has('entries'))
     for (const theme of ['day', 'night']) {
       const page = await open(theme);
@@ -245,7 +367,7 @@ try {
         [
           'search',
           '.resource-center-topbar__menu',
-          'inbox.mobileBatchSelect',
+          'resourceCenter.viewAll',
           '.resource-center-topbar.is-selection-mode',
         ],
         ['trash', '.mobile-top-bar__action--auxiliary', 'trash.batchSelect', '.trash-page.is-mobile-batch'],
@@ -260,11 +382,17 @@ try {
           labelKey,
         );
         await page.getByRole('menu').getByRole('menuitem', { name: label, exact: true }).click();
+        // 资源中心的批量选择已移到结果工具栏，必须有可选的个人资源。
+        if (entryName === 'search') await page.locator('.result-toolbar .b-batch-toggle').click();
         await page.locator(selection).waitFor();
         const previousUrl = page.url();
         await back(page, entry[3], native);
         await page.locator(selection).waitFor({ state: 'hidden' });
         assert.equal(page.url(), previousUrl, 'first Back cancels selection');
+        if (entryName === 'search') {
+          await back(page, entry[3], native);
+          await page.locator('.result-toolbar').waitFor({ state: 'hidden' });
+        }
         await back(page, entry[3], native);
         await waitProfile(page);
         scenarios++;

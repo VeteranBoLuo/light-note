@@ -3,19 +3,13 @@ import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 
-/**
- * 工作台「明天再看」必须真的把事情挪到明天。
- *
- * 原来它复用待办页的「稍后提醒」接口，那个接口只改 todo_reminders.scheduled_at；
- * 而今日区是按 dueAt 判逾期的，于是逾期待办点完照旧留在工作台 —— 提示说「已更新下次提醒时间」，
- * 用户看到的却是列表没变。这里锁住：v1 普通待办走 updateTodo 改 dueAt，v2 单任务走
- * “预览 → 当前项更新”；v1/v2 重复待办都只推提醒（顺延 dueAt 会破坏系列日程）。
- */
+// 「明天再看」顺延单任务的截止时间，系列实例仅推迟提醒。
 const updateTodo = vi.fn();
 const previewTodoPlanUpdateV2 = vi.fn();
 const updateTodoPlanV2 = vi.fn();
 const snoozeTodo = vi.fn();
 const completeTodo = vi.fn();
+const batchSetTodoStatus = vi.fn();
 const completeInbox = vi.fn();
 const success = vi.fn();
 const error = vi.fn();
@@ -27,12 +21,17 @@ vi.mock('@/api/todoApi', () => ({
   updateTodoPlanV2,
   snoozeTodo,
   completeTodo,
+  batchSetTodoStatus,
 }));
 vi.mock('@/api/inboxApi', () => ({ completeInbox }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/utils/common', () => ({ generateUUID: vi.fn(() => 'todo-idempotency-key') }));
 vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: vi.fn(() => false) }));
-vi.mock('@/store', () => ({ inboxStore: () => ({ refreshCount: vi.fn() }), useUserStore: () => ({ id: 'test' }) }));
+vi.mock('@/store', () => ({
+  bookmarkStore: () => ({ isMobile: false }),
+  inboxStore: () => ({ refreshCount: vi.fn() }),
+  useUserStore: () => ({ id: 'test' }),
+}));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
   default: { success, error, warning: vi.fn(), info: vi.fn() },
 }));
@@ -50,6 +49,7 @@ const { default: TodayActionSection } = await import('./TodayActionSection.vue')
 
 /** 逾期两天的普通待办 */
 const OVERDUE = {
+  planVersion: 2,
   id: 'todo-overdue',
   title: '测试',
   checklist: [],
@@ -63,6 +63,7 @@ const OVERDUE = {
 let cleanup: (() => void) | undefined;
 
 interface MountSectionOptions {
+  desk?: boolean;
   contained?: boolean;
   inboxItems?: Array<{ resourceType: 'note'; resourceId: string; title: string; collectedAt: string }>;
   inboxTotal?: number;
@@ -76,10 +77,10 @@ async function mountSection(todos: Record<string, unknown>[], options: MountSect
   const app = createApp({
     render: () =>
       h(TodayActionSection, {
-        overdueTodos: todos,
-        dueTodayTodos: [],
+        todos,
         inboxItems: options.inboxItems || [],
         inboxTotal: options.inboxTotal,
+        desk: options.desk,
         contained: options.contained,
         showEmptyAction: options.showEmptyAction,
         onQuickCreate: options.onQuickCreate,
@@ -126,10 +127,94 @@ afterEach(() => {
   updateTodoPlanV2.mockReset();
   snoozeTodo.mockReset();
   completeTodo.mockReset();
+  batchSetTodoStatus.mockReset();
   completeInbox.mockReset();
   success.mockReset();
   error.mockReset();
   routerPush.mockReset();
+});
+
+describe('工作台待办快捷操作', () => {
+  it('按智能排序返回的顺序显示前三条，仅标记高优先级', async () => {
+    const host = await mountSection(
+      [
+        { ...OVERDUE, id: 'test', priority: 2, dueAt: null, remindAt: OVERDUE.dueAt },
+        { ...OVERDUE, id: 'note', title: '写下第一篇笔记', priority: 2, dueAt: null },
+        { ...OVERDUE, id: 'file', title: '上传第一份文件', priority: 1 },
+        { ...OVERDUE, id: 'other', priority: 0 },
+      ],
+      { desk: true },
+    );
+    const rows = [...host.querySelectorAll('.today-action-row')];
+    expect(rows.map((row) => row.querySelector('.today-action-row__title')?.textContent)).toEqual([
+      '测试',
+      '写下第一篇笔记',
+      '上传第一份文件',
+    ]);
+    expect(rows.map((row) => row.querySelector('.today-action-row__priority')?.textContent)).toEqual([
+      '高',
+      '高',
+      undefined,
+    ]);
+    expect(rows[0].querySelector('.today-action-row__open')?.getAttribute('aria-label')).toBe('测试 · 高优先级');
+    expect(rows.map((row) => !!row.querySelector('.is-overdue'))).toEqual([false, false, true]);
+  });
+
+  it('标题带实例 ID 打开待办详情，不勾选任务', async () => {
+    const host = await mountSection([OVERDUE], { desk: true });
+    host.querySelector<HTMLElement>('.today-action-row__title')!.click();
+    expect(routerPush).toHaveBeenCalledWith({ path: '/inbox', query: { tab: 'todo', todoId: OVERDUE.id } });
+    expect(completeTodo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { item: OVERDUE, postpone: true },
+    { item: { ...OVERDUE, seriesId: 'series-1' }, postpone: false },
+    { item: { ...OVERDUE, dueAt: '2099-12-30 12:00' }, postpone: false },
+  ])('稍后提醒不更改截止时间，允许顺延=$postpone', async ({ item, postpone }) => {
+    snoozeTodo.mockResolvedValue({ status: 200 });
+    const host = await mountSection([item], { desk: true });
+    host.querySelector<HTMLButtonElement>('.b-action-menu-anchor button')!.click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.todo-menu-snooze button')).toHaveLength(4));
+    expect(document.querySelector('.b-action-menu-panel')?.textContent?.includes('明天再看')).toBe(postpone);
+    document.querySelector<HTMLButtonElement>('.todo-menu-snooze button')!.click();
+    await vi.waitFor(() => expect(success).toHaveBeenCalledWith('已更新下次提醒时间'));
+    expect(snoozeTodo).toHaveBeenCalledOnce();
+    expect(updateTodo).not.toHaveBeenCalled();
+    expect(host.querySelectorAll('.today-action-row')).toHaveLength(1);
+  });
+
+  it('连续完成到最后一项仍可一起撤销，仅恢复这些实例', async () => {
+    completeTodo.mockResolvedValue({ status: 200 });
+    batchSetTodoStatus.mockResolvedValue({ status: 200, data: { affected: 2 } });
+    const host = await mountSection([OVERDUE, { ...OVERDUE, id: 'second', seriesId: 's' }], { desk: true });
+    for (const count of [1, 0]) {
+      host.querySelector<HTMLElement>('[role="checkbox"]')!.click();
+      await vi.waitFor(() => expect(host.querySelectorAll('.today-action-row')).toHaveLength(count));
+    }
+    expect(document.querySelector('.todo-undo-toast')?.textContent).toContain('已完成 2 项待办');
+    document.querySelector<HTMLButtonElement>('.todo-undo-toast__undo')!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll('.today-action-row')).toHaveLength(2));
+    expect(batchSetTodoStatus).toHaveBeenCalledWith([OVERDUE.id, 'second'], 'pending', { undoCompletion: true });
+    expect(document.querySelector('.todo-undo-toast')).toBeNull();
+  });
+
+  it('完成失败没有撤销提示，撤销失败时保留重试入口', async () => {
+    completeTodo.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ status: 200 });
+    batchSetTodoStatus.mockResolvedValue({ status: 409 });
+    const host = await mountSection([OVERDUE], { desk: true });
+    host.querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(document.querySelector('.todo-undo-toast')).toBeNull();
+    host.querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    await vi.waitFor(() => expect(document.querySelector('.todo-undo-toast')).not.toBeNull());
+    document.querySelector<HTMLButtonElement>('.todo-undo-toast__undo')!.click();
+    await nextTick();
+    await nextTick();
+    expect(batchSetTodoStatus).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll('.today-action-row')).toHaveLength(0);
+    expect(document.querySelector('.todo-undo-toast')).not.toBeNull();
+  });
 });
 
 describe('工作台待整理明细入口', () => {
@@ -205,51 +290,6 @@ describe('工作台今日待处理空态', () => {
 });
 
 describe('工作台今日待办 · 明天再看', () => {
-  it('逾期待办顺延 dueAt，而不是只推提醒', async () => {
-    updateTodo.mockResolvedValue({ status: 200 });
-    const host = await mountSection([OVERDUE]);
-
-    expect(snoozeButton(host)?.textContent?.trim()).toBe('明天再看');
-
-    await clickSnooze(host);
-
-    expect(updateTodo).toHaveBeenCalledTimes(1);
-    const [id, payload] = updateTodo.mock.calls[0];
-    expect(id).toBe('todo-overdue');
-    // 顺延到明天上午 9 点，格式与 todoSnoozeAt('tomorrow') 一致
-    expect(payload.dueAt).toMatch(/^\d{4}-\d{2}-\d{2}T09:00$/);
-    // 关键:不能再走只改提醒时间的接口，否则 dueAt 还在过去、条目一刷新就回来
-    expect(snoozeTodo).not.toHaveBeenCalled();
-  });
-
-  it('顺延成功后本条从今日区移除', async () => {
-    updateTodo.mockResolvedValue({ status: 200 });
-    const host = await mountSection([OVERDUE]);
-    expect(host.querySelectorAll('.today-action-row').length).toBe(1);
-
-    await clickSnooze(host);
-
-    expect(host.querySelectorAll('.today-action-row').length).toBe(0);
-    expect(success).toHaveBeenCalledWith('已顺延到明天上午 9 点');
-  });
-
-  it('重复待办只推提醒、不动 dueAt，且条目仍留在今日区', async () => {
-    snoozeTodo.mockResolvedValue({ status: 200 });
-    const host = await mountSection([{ ...OVERDUE, recurrence: { mode: 'daily', interval: 1 } }]);
-
-    // 按钮不能叫「明天再看」——它不会把这条挪到明天
-    expect(snoozeButton(host)?.textContent?.trim()).toBe('推迟提醒');
-
-    await clickSnooze(host);
-
-    // 顺延 dueAt 会让整条周期一起漂移，所以这里只能推提醒
-    expect(snoozeTodo).toHaveBeenCalledTimes(1);
-    expect(updateTodo).not.toHaveBeenCalled();
-    // 截止时间没动 → 它确实还属于今天，留在列表里才和提示一致，不能乐观移除
-    expect(host.querySelectorAll('.today-action-row').length).toBe(1);
-    expect(success).toHaveBeenCalledWith('已推迟提醒；重复待办的截止时间保持不变');
-  });
-
   it('v2 单任务通过当前项计划预览顺延截止时间', async () => {
     previewTodoPlanUpdateV2.mockResolvedValue({ status: 200, data: { previewHash: 'preview-v2' } });
     updateTodoPlanV2.mockResolvedValue({ status: 200 });
@@ -276,11 +316,13 @@ describe('工作台今日待办 · 明天再看', () => {
     expect(updateTodo).not.toHaveBeenCalled();
     expect(snoozeTodo).not.toHaveBeenCalled();
     expect(success).toHaveBeenCalledWith('已顺延到明天上午 9 点');
+    expect(updateTodoPlanV2.mock.calls[0][2].timing.dueTime).toBe('09:00');
+    expect(host.querySelectorAll('.today-action-row')).toHaveLength(0);
   });
 
   it('v2 系列实例识别为重复任务并只推迟提醒', async () => {
     snoozeTodo.mockResolvedValue({ status: 200 });
-    const host = await mountSection([{ ...OVERDUE, planVersion: 2, seriesId: 'series-1', recurrence: null }]);
+    const host = await mountSection([{ ...OVERDUE, planVersion: 2, seriesId: 'series-1' }]);
 
     expect(snoozeButton(host)?.textContent?.trim()).toBe('推迟提醒');
     await clickSnooze(host);
@@ -311,7 +353,8 @@ describe('工作台今日待办 · 明天再看', () => {
   });
 
   it('顺延失败时报错，且不把条目从列表里抹掉', async () => {
-    updateTodo.mockResolvedValue({ status: 500, msg: 'boom' });
+    previewTodoPlanUpdateV2.mockResolvedValue({ status: 200, data: { previewHash: 'preview-v2' } });
+    updateTodoPlanV2.mockResolvedValue({ status: 500, msg: 'boom' });
     const host = await mountSection([OVERDUE]);
 
     await clickSnooze(host);

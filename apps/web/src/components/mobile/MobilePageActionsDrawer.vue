@@ -16,33 +16,41 @@
       :aria-label="sheetTitle"
     >
       <slot name="before-actions" :run-action="runAction" :pending="actionHandoffPending" />
-      <BButton
-        v-for="action in actions"
-        :key="action.key"
-        class="mobile-page-actions__item"
-        :class="{
-          'is-danger': action.danger,
-          'is-selected': action.selected,
-          'has-divider': action.dividerBefore,
-          'has-description': Boolean(action.description),
-        }"
-        :type="action.danger ? 'danger' : undefined"
-        :disabled="action.disabled || actionHandoffPending"
-        :loading="action.loading"
-        role="menuitem"
-        :aria-haspopup="action.menuNavigation === 'forward' ? 'menu' : undefined"
-        @click="runAction(action)"
-      >
-        <span class="mobile-page-actions__icon" aria-hidden="true">
-          <SvgIcon v-if="action.icon" :src="action.icon" size="20" />
-        </span>
-        <span class="mobile-page-actions__copy">
-          <strong>{{ action.label }}</strong>
-          <small v-if="action.description">{{ action.description }}</small>
-        </span>
-        <SvgIcon v-if="action.menuNavigation === 'forward'" :src="icon.arrow_right" size="18" aria-hidden="true" />
-        <SvgIcon v-else-if="action.selected" :src="icon.filterPanel.check" size="18" aria-hidden="true" />
-      </BButton>
+      <template v-for="action in actions" :key="action.key">
+        <span v-if="action.groupLabel" class="mobile-page-actions__group">{{ action.groupLabel }}</span>
+        <BButton
+          class="mobile-page-actions__item"
+          :class="{
+            'is-create': action.primary,
+            'is-danger': action.danger,
+            'is-selected': action.selected,
+            'has-divider': action.dividerBefore,
+            'has-description': Boolean(action.description),
+          }"
+          :type="action.danger ? 'danger' : undefined"
+          :disabled="action.disabled || actionHandoffPending"
+          :loading="action.loading"
+          role="menuitem"
+          :aria-haspopup="action.menuNavigation === 'forward' ? 'menu' : undefined"
+          @click="runAction(action)"
+        >
+          <span class="mobile-page-actions__icon" aria-hidden="true">
+            <SvgIcon v-if="action.icon" :src="action.icon" size="20" />
+          </span>
+          <span class="mobile-page-actions__copy">
+            <strong>{{ action.label }}</strong>
+            <small v-if="action.description">{{ action.description }}</small>
+          </span>
+          <SvgIcon
+            v-if="action.primary || action.menuNavigation === 'forward'"
+            :src="icon.arrow_right"
+            size="18"
+            aria-hidden="true"
+          />
+          <SvgIcon v-else-if="action.selected" :src="icon.filterPanel.check" size="18" aria-hidden="true" />
+        </BButton>
+      </template>
+      <slot name="after-actions" :run-action="runAction" :pending="actionHandoffPending" />
     </div>
   </BDrawer>
 </template>
@@ -52,6 +60,8 @@
     key: string;
     label: string;
     icon?: string;
+    primary?: boolean;
+    groupLabel?: string;
     danger?: boolean;
     description?: string;
     dividerBefore?: boolean;

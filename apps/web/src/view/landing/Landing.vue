@@ -436,6 +436,8 @@
               >{{ t('landing.browserExtension') }}</a
             >
             <span class="footer-sep">|</span>
+            <a href="/download/android" @click="handleDocumentNavigation">{{ t('landing.androidDownload') }}</a>
+            <span class="footer-sep">|</span>
             <a href="/legal/privacy-policy.html" @click="handleDocumentNavigation">{{ t('landing.privacyPolicy') }}</a>
             <span class="footer-sep">|</span>
             <a href="/legal/user-agreement.html" @click="handleDocumentNavigation">{{ t('landing.userAgreement') }}</a>

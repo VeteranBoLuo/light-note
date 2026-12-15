@@ -245,7 +245,7 @@ describe('Navigation', () => {
    * 颜色分档必须由 overdue 是否为 0 决定：有历史逾期才是危险色。
    */
   describe('待办注意力角标', () => {
-    it.each([0, 1])('角标为 %s 时进入对应待办范围', async (count) => {
+    it.each([0, 1])('角标为 %s 时进入所有任务的未完成列表', async (count) => {
       inbox.todoAttentionTotal = count;
       inbox.todoDueTodayTotal = count;
       const host = await mountNavigation();
@@ -253,7 +253,7 @@ describe('Navigation', () => {
       entry?.click();
       expect(mocks.routerPush).toHaveBeenCalledWith({
         path: '/inbox',
-        query: { tab: 'todo', ...(count ? { attention: '1' } : {}) },
+        query: { tab: 'todo', todoEntry: 'pending' },
       });
       if (count) expect(entry?.title).toContain('今天到期或安排 1 项');
     });

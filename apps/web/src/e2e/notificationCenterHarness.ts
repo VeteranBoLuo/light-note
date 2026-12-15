@@ -1,3 +1,4 @@
+import { notificationCategory } from '@lightnote/shared';
 import { createApp, h } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
@@ -99,32 +100,68 @@ if (params.has('manor')) {
     })),
   );
 }
+if (params.has('v1')) {
+  const notices: Array<[string, string, string, number, NotificationItem['todoState']?, object?]> = [
+    ['system', '🎉 你的 2026 年度报告来了', '花 1 分钟，看看这一年留下的记录。', 1, undefined, { annualReport: 2026 }],
+    ['todo_reminder', '待办提醒', '整理本周读书笔记', 2, 'pending'],
+    ['community_feed', '你的帖子收到新评论', '林舟评论了《我的读书笔记整理方法》', 3],
+    ['streak_risk', '连签 3 天，别断啦！', '今天还没签到，来保持你的连续签到吧～', 48],
+    [
+      'community_feed',
+      '帖子审核通过',
+      '《我的读书笔记整理方法》已通过审核',
+      120,
+      undefined,
+      { kind: 'result', action: 'approve' },
+    ],
+    ['todo_reminder', '待办提醒', '确认项目复盘时间', 336, 'completed'],
+    ['todo_reminder', '待办提醒', '整理开发任务', 360, 'unavailable'],
+  ];
+  if (params.has('follow')) {
+    notices.unshift(['community_feed', '小菠萝 关注了你', '', 0, undefined, { kind: 'follow', actorName: '小菠萝' }]);
+  }
+  if (params.has('paging')) {
+    for (let i = 0; i < 45; i++) notices.push(['system', '历史通知 ' + i, '历史消息', 400 + i]);
+    notices.push(['opinion_reply', '反馈回复', '感谢反馈', 480]);
+  }
+  items.splice(
+    0,
+    items.length,
+    ...notices.map(([type, title, content, hours, todoState, meta], index) => ({
+      id: 'example-' + index,
+      type,
+      title,
+      content,
+      isRead: index < 3 || (index >= 7 && index % 2 === 0) ? 0 : 1,
+      createTime: new Date(Date.now() - hours * 3600000).toISOString(),
+      link: null,
+      meta: meta || (todoState ? { todoId: 'todo-' + index } : {}),
+      todoState,
+    })),
+  );
+}
 const counts: Record<string, number> = {
   todo_reminder: 21,
   system: 3,
+  level_up: 1,
   opinion_reply: 128,
   community_feed: 6,
   public_resource: 1,
 };
-const unread = params.get('unread') === 'off' ? { unreadTotal: 0, byType: {} } : { unreadTotal: 159, byType: counts };
+const unread = params.get('unread') === 'off' ? { unreadTotal: 0, byType: {} } : { unreadTotal: 160, byType: counts };
 function syncFixtureUnread() {
   const byType: Record<string, number> = Object.fromEntries(Object.keys(counts).map((key) => [key, 0]));
   for (const item of items) if (!item.isRead) byType[item.type] = (byType[item.type] || 0) + 1;
   unread.byType = byType;
   unread.unreadTotal = Object.values(byType).reduce((total, count) => total + count, 0);
 }
-if (params.has('readToggle') || params.has('manor')) syncFixtureUnread();
+if (params.has('readToggle') || params.has('manor') || params.has('v1')) syncFixtureUnread();
 const matchesType = (item: NotificationItem, type: string) =>
-  !type ||
-  type === 'all' ||
-  type === item.type ||
-  (type === 'system_group' && item.type === 'system') ||
-  (type === 'growth' &&
-    ['level_up', 'streak_risk', 'collection_form_reward', 'manor_digest', 'manor_water_expiring'].includes(item.type));
+  !type || type === 'all' || type === notificationCategory(item.type);
 // Keep mock responses consistent with count changes while the popover remains open.
 window.addEventListener('fixture-notification-unread', (event) => {
   const count = Number((event as CustomEvent<number>).detail) || 0;
-  unread.unreadTotal = count * 5;
+  unread.unreadTotal = count * Object.keys(counts).length;
   unread.byType = Object.fromEntries(Object.keys(counts).map((type) => [type, count]));
   void useNotification().refreshUnread();
 });
@@ -142,7 +179,10 @@ request.defaults.adapter = async (config) => {
   let status = 200;
   let msg = '';
   if (path.endsWith('/notification/unreadCount')) data = unread;
-  else if (path.endsWith('/notification/setReadState')) {
+  else if (path.endsWith('/todo/complete')) {
+    const item = items.find((row) => row.meta?.todoId === input.id);
+    if (item) item.todoState = 'completed';
+  } else if (path.endsWith('/notification/setReadState')) {
     document.body.dataset.readStateWrites = String(Number(document.body.dataset.readStateWrites || 0) + 1);
     await new Promise((resolve) => setTimeout(resolve, Number(params.get('writeDelay')) || 250));
     const item = items.find((row) => row.id === input.id);
@@ -164,23 +204,42 @@ request.defaults.adapter = async (config) => {
     items.forEach((item) => {
       if (matchesType(item, input.type)) item.isRead = 1;
     });
-    if (params.has('readToggle') || params.has('manor')) syncFixtureUnread();
+    if (params.has('readToggle') || params.has('manor') || params.has('v1')) syncFixtureUnread();
     else if (!input.type || input.type === 'all') {
       unread.unreadTotal = 0;
       unread.byType = {};
       items.forEach((item) => (item.isRead = 1));
     }
-  } else if (path.endsWith('/notification/list'))
+  } else if (path.endsWith('/notification/delete')) {
+    document.body.dataset.deleteWrites = String(Number(document.body.dataset.deleteWrites || 0) + 1);
+    if (params.has('failDelete')) status = 500;
+    else {
+      const index = items.findIndex((item) => input.ids.includes(item.id));
+      if (index >= 0) items.splice(index, 1);
+      syncFixtureUnread();
+    }
+  } else if (path.endsWith('/notification/list')) {
+    if (params.has('retry') && !document.body.dataset.failed) {
+      document.body.dataset.failed = '1';
+      status = 500;
+    }
+    const visible =
+      params.get('state') === 'empty'
+        ? []
+        : items.filter((item) => matchesType(item, input.type) && (!input.unreadOnly || !item.isRead));
+    const target = visible.findIndex((item) => item.id === input.notificationId);
+    const pageSize = input.pageSize || 20;
+    const currentPage = target < 0 ? input.currentPage || 1 : Math.floor(target / pageSize) + 1;
+    const start = (currentPage - 1) * pageSize;
     data = {
-      items:
-        params.get('state') === 'empty'
-          ? []
-          : items.filter((item) => matchesType(item, input.type)).map((item) => ({ ...item })),
-      total: params.get('state') === 'empty' ? 0 : items.filter((item) => matchesType(item, input.type)).length,
+      items: visible.slice(start, start + pageSize).map((item) => ({ ...item })),
+      total: visible.length,
       ...unread,
-      currentPage: 1,
-      pageSize: 20,
+      currentPage,
+      pageSize,
+      targetFound: target >= 0,
     };
+  }
   return { config, status: 200, statusText: 'OK', headers: {}, data: { status, data, msg } };
 };
 const router = createRouter({

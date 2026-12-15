@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  FeatureAnnouncementError,
   markFeatureAnnouncementSeen,
   preserveFeatureAnnouncementReads,
 } from './featureAnnouncementService.js';
@@ -12,33 +11,36 @@ describe('featureAnnouncementService', () => {
     const result = await markFeatureAnnouncementSeen({
       userId: 'user-1',
       announcementId: 'annual-report-2026',
-      version: 'annual-report-2026-v1',
-      now: new Date('2026-12-20T00:00:00.000Z'),
+      version: 'annual-report-2026-v2',
+      now: new Date('2027-01-02T00:00:00.000Z'),
       db,
     });
 
-    expect(result).toMatchObject({ active: true, persisted: true, version: 'annual-report-2026-v1' });
+    expect(result).toMatchObject({ active: true, persisted: true, version: 'annual-report-2026-v2' });
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('JSON_SET'), [
       '$.featureAnnouncements."annual-report-2026"',
-      'annual-report-2026-v1',
+      'annual-report-2026-v2',
       'user-1',
     ]);
   });
 
-  it('公告失效后不再产生账号写入', async () => {
-    const db = { query: vi.fn() };
+  it.each(['2026-12-31T23:59:59.999+08:00', '2027-02-01T00:00:00+08:00'])(
+    '开放窗口外不写入正式已读版本 %s',
+    async (now) => {
+      const db = { query: vi.fn() };
 
-    const result = await markFeatureAnnouncementSeen({
-      userId: 'user-1',
-      announcementId: 'annual-report-2026',
-      version: 'annual-report-2026-v1',
-      now: new Date('2027-01-31T16:00:00.000Z'),
-      db,
-    });
+      const result = await markFeatureAnnouncementSeen({
+        userId: 'user-1',
+        announcementId: 'annual-report-2026',
+        version: 'annual-report-2026-v2',
+        now: new Date(now),
+        db,
+      });
 
-    expect(result).toMatchObject({ active: false, persisted: false });
-    expect(db.query).not.toHaveBeenCalled();
-  });
+      expect(result).toMatchObject({ active: false, persisted: false });
+      expect(db.query).not.toHaveBeenCalled();
+    },
+  );
 
   it('拒绝未知公告和过期客户端版本', async () => {
     const db = { query: vi.fn() };
@@ -50,10 +52,10 @@ describe('featureAnnouncementService', () => {
       markFeatureAnnouncementSeen({
         userId: 'user-1',
         announcementId: 'annual-report-2026',
-        version: 'old-version',
+        version: 'annual-report-2026-v1',
         db,
       }),
-    ).rejects.toBeInstanceOf(FeatureAnnouncementError);
+    ).rejects.toMatchObject({ code: 'FEATURE_ANNOUNCEMENT_VERSION_STALE', status: 409 });
     expect(db.query).not.toHaveBeenCalled();
   });
 

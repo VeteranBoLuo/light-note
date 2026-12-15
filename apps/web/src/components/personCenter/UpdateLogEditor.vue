@@ -174,13 +174,13 @@
     resizeUpdateLogImageAtCursor,
     type UpdateLogImageSize,
   } from '@/utils/updateLogImageSize';
+  import { updateLogMarkdownSummaryItems } from '@/utils/updateLogSummary';
   import { recordOperation } from '@/api/commonApi';
   import {
     cleanupUpdateLogImages,
     deleteUpdateLog,
     listManagedUpdateLogs,
     saveUpdateLog,
-    updateLogMarkdownSummaryItems,
     uploadUpdateLogImage,
     type UpdateLogItem,
     type UpdateLogStatus,

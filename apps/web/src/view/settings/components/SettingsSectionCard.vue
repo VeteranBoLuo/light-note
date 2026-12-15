@@ -1,5 +1,5 @@
 <template>
-  <BCard as="section" class="settings-section-card" variant="card" padding="18px 22px 4px" radius="14px">
+  <BCard as="section" class="settings-section-card" variant="card" padding="0" radius="0">
     <header v-if="title || $slots.title" class="settings-section-card__head">
       <div
         ><h2
@@ -19,14 +19,16 @@
   .settings-section-card {
     min-width: 0;
     --b-card-shadow: none;
+    border: 0;
+    overflow: visible;
+    background: transparent;
   }
   .settings-section-card__head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--ui-space-16, 16px);
-    padding-bottom: var(--ui-space-14, 14px);
-    border-bottom: 1px solid var(--surface-divider-color, var(--border-color));
+    margin-bottom: var(--ui-space-10, 10px);
   }
   h2 {
     margin: 0;
@@ -39,9 +41,5 @@
     font-size: var(--ui-font-12, 12px);
     line-height: 1.7;
     color: var(--desc-color);
-  }
-  :global(.settings-page .is-mobile-sub .settings-section-card) {
-    --b-card-padding: 16px 16px 3px;
-    --b-card-radius: 12px;
   }
 </style>

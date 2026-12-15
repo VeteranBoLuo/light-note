@@ -1,15 +1,49 @@
 <template>
   <div class="settings-field-row" :class="{ 'is-stacked': stacked }">
-    <div class="settings-field-row__copy"
-      ><strong>{{ label }}</strong
-      ><p v-if="description">{{ description }}</p
-      ><slot name="feedback"
-    /></div>
+    <div class="settings-field-row__copy">
+      <div v-if="help" class="field-help-label">
+        <strong>{{ label }}</strong>
+        <BPopover
+          v-model:open="helpOpen"
+          :trigger="helpTrigger"
+          @pointerenter="helpTrigger = $event.pointerType === 'mouse' ? 'hover' : 'click'"
+        >
+          <BButton
+            type="text"
+            tone="muted"
+            icon-only
+            class="field-help-button"
+            :aria-label="$t('settingsRefine.fieldHelp', { field: help.title })"
+            :aria-expanded="helpOpen"
+            :aria-describedby="helpOpen ? helpId : undefined"
+            @click="helpTrigger === 'hover' && (helpOpen = true)"
+            @blur="helpOpen = false"
+          >
+            <SvgIcon :src="icon.drawingNote.help" size="16" aria-hidden="true" />
+          </BButton>
+          <template #content>
+            <div :id="helpId" class="field-help-text" role="tooltip">{{ help.text }}</div>
+          </template>
+        </BPopover>
+      </div>
+      <strong v-else>{{ label }}</strong>
+      <p v-if="description">{{ description }}</p>
+      <slot name="feedback" />
+    </div>
     <div class="settings-field-row__control"><slot /></div>
   </div>
 </template>
 <script setup lang="ts">
-  defineProps<{ label: string; description?: string; stacked?: boolean }>();
+  import { ref, useId } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+
+  defineProps<{ label: string; description?: string; stacked?: boolean; help?: { title: string; text: string } }>();
+  const helpId = useId();
+  const helpOpen = ref(false);
+  const helpTrigger = ref<'hover' | 'click'>('click');
 </script>
 <style scoped lang="less">
   .settings-field-row {
@@ -30,9 +64,36 @@
     flex: 1;
     max-width: var(--ui-layout-660, 660px);
   }
+  .field-help-label {
+    display: flex;
+    align-items: center;
+  }
+  .field-help-button.b_btn {
+    width: var(--ui-control-28, 28px);
+    height: var(--ui-control-28, 28px);
+    padding: 0;
+    border-radius: 50%;
+    &:focus-visible,
+    &[aria-expanded='true'] {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+    }
+  }
+  :global(html.light-note-mobile-rendering .settings-field-row .field-help-button.b_btn) {
+    width: var(--mobile-touch-size);
+    height: var(--mobile-touch-size);
+  }
+  .field-help-text {
+    box-sizing: border-box;
+    width: min(var(--ui-layout-280, 280px), calc(100vw - var(--ui-space-24, 24px)));
+    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
   strong {
     font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-color);
   }
   p {

@@ -11,7 +11,7 @@ import {
   withFeedNotificationPostReview,
 } from '../util/communityFeed/notifications.js';
 import crypto from 'crypto';
-import { FEEDBACK_NOTIFICATION_TYPES } from '@lightnote/shared';
+import { NOTIFICATION_CATEGORY_TYPES, NON_SYSTEM_NOTIFICATION_TYPES } from '@lightnote/shared';
 import pool from '../db/index.js';
 import { resultData } from '../util/common.js';
 import { ensureNotVisitor } from '../util/auth.js';
@@ -34,20 +34,16 @@ const EMAIL_TYPES = ['verification', 'todo_reminder', 'system'];
 const EMAIL_STATUSES = ['sending', 'accepted', 'failed', 'unknown'];
 const COMMUNITY_CHAT_EXCLUDED_SQL =
   "type <> 'community_chat' AND COALESCE(source_type, '') <> 'community_chat_message'";
-const NOTIFICATION_TYPE_GROUPS = Object.freeze({
-  system: Object.freeze(['system', 'collection_form_submission', 'signup_source_survey']),
-  feedback: FEEDBACK_NOTIFICATION_TYPES,
-  growth: Object.freeze(['level_up', 'streak_risk', 'collection_form_reward', 'manor_digest', 'manor_water_expiring']),
-  ai_routine: Object.freeze(['daily_brief', 'ai_routine']),
-});
-const PRIMARY_NOTIFICATION_TYPES = Object.freeze([
+// 老版本的系统分组包括反馈，旧类型筛选继续保持原有范围。
+const LEGACY_SYSTEM_TYPES = ['system', 'collection_form_submission', 'signup_source_survey'];
+const LEGACY_PRIMARY_TYPES = [
   'todo_reminder',
-  ...NOTIFICATION_TYPE_GROUPS.growth,
-  ...NOTIFICATION_TYPE_GROUPS.ai_routine,
+  ...NOTIFICATION_CATEGORY_TYPES.growth,
+  ...NOTIFICATION_CATEGORY_TYPES.ai_routine,
   'community_chat',
   'community_feed',
   'public_resource',
-]);
+];
 
 function appendNotificationTypeFilter(type, where, params) {
   if (!type || type === 'all') return;
@@ -56,19 +52,25 @@ function appendNotificationTypeFilter(type, where, params) {
     where.push("type NOT IN ('level_up', 'opinion_reply', 'system')");
     return;
   }
-  if (NOTIFICATION_TYPE_GROUPS[type]) {
-    const types = NOTIFICATION_TYPE_GROUPS[type];
+  const types =
+    type === 'system'
+      ? LEGACY_SYSTEM_TYPES
+      : Object.hasOwn(NOTIFICATION_CATEGORY_TYPES, type)
+        ? NOTIFICATION_CATEGORY_TYPES[type]
+        : null;
+  if (types?.length > 1) {
     where.push(`type IN (${types.map(() => '?').join(',')})`);
     params.push(...types);
     return;
   }
-  if (type === 'system_group') {
-    where.push(`type NOT IN (${PRIMARY_NOTIFICATION_TYPES.map(() => '?').join(',')})`);
-    params.push(...PRIMARY_NOTIFICATION_TYPES);
+  if (type === 'system_group' || type === 'system_rest') {
+    const excluded = type === 'system_group' ? LEGACY_PRIMARY_TYPES : NON_SYSTEM_NOTIFICATION_TYPES;
+    where.push(`type NOT IN (${excluded.map(() => '?').join(',')})`);
+    params.push(...excluded);
     return;
   }
   where.push('type = ?');
-  params.push(type);
+  params.push(types?.[0] ?? type);
 }
 
 function opinionNotificationVisibility(req) {
@@ -163,6 +165,7 @@ export const list = async (req, res) => {
     const where = ['user_id = ?', 'del_flag = 0', COMMUNITY_CHAT_TARGETED_NOTIFICATION_SQL, feedVisibility, opinionVisibility];
     const params = [userId];
     if (excludeCommunityChat) where.push(COMMUNITY_CHAT_EXCLUDED_SQL);
+    if (req.body?.unreadOnly === true) where.push('is_read = 0');
     appendNotificationTypeFilter(type, where, params);
     const whereSql = where.join(' AND ');
     let targetFound = null;
@@ -213,9 +216,13 @@ export const list = async (req, res) => {
     // 定位通知必须保持同一事务快照与原读取顺序；普通分页的三个独立读可使用连接池并发。
     const [items, total, unreadTotal] = readConnection
       ? [await readItems(), await readTotal(), await readUnreadTotal()]
-      : await Promise.all([readItems(), readTotal(), readUnreadTotal()]);
+      : await Promise.all([
+          readItems(),
+          readTotal(),
+          req.body?.unreadOnly === true && (!type || type === 'all') ? null : readUnreadTotal(),
+        ]);
     if (readConnection) await readConnection.commit();
-    res.send(resultData({ items, total, unreadTotal, currentPage, pageSize, targetFound }));
+    res.send(resultData({ items, total, unreadTotal: unreadTotal ?? total, currentPage, pageSize, targetFound }));
   } catch (error) {
     if (readConnection) await readConnection.rollback().catch(() => {});
     console.error('[notification] 列表查询失败 code=%s', error?.code || 'UNKNOWN');

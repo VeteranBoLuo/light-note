@@ -1,9 +1,18 @@
+import { featureShortcutItemsZh } from '@lightnote/shared/feature-navigation';
 // 快捷搜索「功能直达」与「最近上线」。功能的说法（别名）在 config/featureShortcuts.ts 中英混写，不进词典。
 export const featureShortcutZh = {
   subtitle: '从书签、笔记、文件、待办和标签里一起找，也能直达常用功能',
-  placeholder: '搜索资料或功能，如：导入书签',
+  placeholder: '搜索资料或功能，例如：导入书签',
+  mobilePlaceholder: '搜资料或功能',
+  resourcePlaceholder: '搜资源，支持全拼和首字母',
+  searchHelp: '搜索用法',
+  searchHelpHint: '支持用中文、全拼或拼音首字母搜索名称。',
   group: '功能',
   featured: '最近上线',
+  featuredSummary: {
+    agentIntegration: '连接外部智能体',
+    pointsLeaderboard: '查看排名与奖励',
+  },
   updateLogs: '更新日志',
   manage: '管理',
   newBadge: '新',
@@ -34,166 +43,22 @@ export const featureShortcutZh = {
     saveFailed: '保存失败，请稍后重试',
     loadFailed: '读取失败，请稍后重试',
   },
-  items: {
-    bookmarkImport: {
-      title: '导入浏览器书签',
-      location: '书签管理 › 导入导出',
-      description: '把 Chrome、Edge 导出的书签文件一键导入',
-    },
-    noteImport: {
-      title: '导入笔记',
-      location: '笔记库 › 导入',
-      description: '把 Markdown、Word、HTML 或 ZIP 文件导入为笔记',
-    },
-    noteExport: {
-      title: '导出笔记',
-      location: '笔记库 › 笔记菜单 › 导出',
-      description: '导出单篇或整个目录，多选后可合并导出',
-      hint: '在页面树里打开笔记的菜单，选择「导出」可导出单篇或整个目录；多选笔记后还能合并导出。',
-    },
-    dataBackup: {
-      title: '备份全部资料',
-      location: '设置 › 数据与备份',
-      description: '一键备份笔记、书签和文件原件',
-    },
-    aiOrganize: {
-      title: '智能打标签',
-      location: '书签管理、笔记库 › 勾选后',
-      description: '勾选内容后由 AI 推荐标签，复审后才写入',
-      hint: '先勾选要整理的书签，再点批量操作里的「智能打标签」。',
-    },
-    batchTags: {
-      title: '批量管理标签',
-      location: '资源中心 › 批量标签操作',
-      description: '一次给多条资料添加或移除标签',
-    },
-    todoCalendar: {
-      title: '添加到设备日历',
-      location: '待办 › 单条待办的更多菜单',
-      description: '把待办导出为日历文件，加入系统日历',
-      hint: '打开一条待办的更多菜单，选择「添加到设备日历」；导出的是一次性日历文件。',
-    },
-    trash: {
-      title: '回收站',
-      location: '回收站',
-      description: '恢复删除的书签、笔记和文件',
-    },
-    noteTemplates: {
-      title: '笔记模板',
-      location: '笔记库 › 模板管理',
-      description: '创建、编辑和复用你的笔记模板',
-    },
-    browserExtension: {
-      title: '浏览器扩展',
-      location: '安装 Chrome 扩展',
-      description: '在浏览器里一键收藏网页、划词剪藏',
-    },
-    browserCapture: {
-      title: '浏览器收集',
-      location: '设置 › 智能体与扩展',
-      mobileLocation: '浏览器扩展介绍',
-      description: '用浏览器扩展或书签栏收集网页',
-    },
-    agentIntegration: {
-      title: '智能体接入',
-      location: '设置 › 智能体与扩展',
-      description: '连接外部智能体，管理它们对轻笺的访问权限',
-    },
-    installApp: {
-      title: '安装轻笺',
-      location: '设置 › 通用 › 安装轻笺',
-      description: '把轻笺安装到电脑，像应用一样打开',
-    },
-    theme: {
-      title: '深色模式与主题',
-      location: '设置 › 外观 › 主题',
-      description: '切换浅色、深色或跟随系统',
-    },
-    uiDensity: {
-      title: '界面密度',
-      location: '设置 › 外观 › 界面密度',
-      description: '字太小或太挤时，切换紧凑、标准或宽松',
-    },
-    shortcuts: {
-      title: '全局快捷键',
-      location: '设置 › 通用 › 全局快捷键',
-      description: '查看全局搜索、AI 助手等快捷键',
-    },
-    coBuild: {
-      title: '共建轻笺',
-      location: '共建轻笺',
-      description: '提建议、投票，查看功能进度',
-    },
-    updateLogs: {
-      title: '更新日志',
-      location: '更新日志',
-      description: '查看每次更新了什么',
-    },
-    workshop: {
-      title: '知识工坊',
-      location: '知识工坊',
-      description: '按研究、学习、写作项目整理资料',
-    },
-    imageWorkbench: {
-      title: '图片工作台',
-      location: '知识工坊',
-      description: '在浏览器里裁剪、旋转、压缩和转换图片格式',
-    },
-    pdfWorkbench: {
-      title: 'PDF 工作台',
-      location: '知识工坊',
-      description: '整理 PDF 页面、转换图片和提取文字',
-    },
-    collectionForms: {
-      title: '公开收集',
-      location: '知识工坊',
-      description: '创建可分享的表单，集中收集回复',
-    },
-    organizeCenter: {
-      title: '资源整理',
-      location: '资源整理',
-      description: '查看整理建议、待整理资料和书签健康状态',
-    },
-    publications: {
-      title: '公开管理',
-      location: '资源中心',
-      description: '查看资料的公开状态，管理已公开的内容',
-    },
-    communityFeed: {
-      title: '社区广场',
-      location: '社区 › 广场',
-      description: '浏览社区帖子和话题，参与讨论',
-    },
-    communityChat: {
-      title: '聊天室',
-      location: '社区 › 聊天室',
-      description: '查看社区聊天消息，和其他用户交流',
-    },
-    pointsLeaderboard: {
-      title: '积分排行榜',
-      location: '成长中心 › 排行榜',
-      description: '查看周榜、月榜、总榜和榜单奖励',
-    },
-    manor: {
-      title: '知识庄园',
-      location: '知识庄园',
-      description: '种下种子、浇水并等待收获',
-    },
-    noteReference: {
-      title: '笔记参考栏',
-      location: '笔记 › 右侧面板 › 参考',
-      description: '编辑笔记时，在右侧并排参考另一篇笔记或云文件',
-      hint: '打开一篇笔记，在右侧面板切到「参考」；也可以在页面树里右键笔记，选择「参考此笔记」。',
-      emptyHint: '还没有可以参考的笔记，先新建一篇；打开笔记后在右侧面板切到「参考」。',
-    },
-  },
+  items: featureShortcutItemsZh,
 };
 
 export const featureShortcutEn: typeof featureShortcutZh = {
   subtitle: 'Search bookmarks, notes, files, todos and tags, or jump straight to a feature',
   placeholder: 'Search items or features, e.g. import bookmarks',
+  mobilePlaceholder: 'Items or features',
+  resourcePlaceholder: 'Search by name, pinyin or initials',
+  searchHelp: 'Search tips',
+  searchHelpHint: 'Find Chinese names using characters, pinyin or initials.',
   group: 'Features',
   featured: 'New releases',
+  featuredSummary: {
+    agentIntegration: 'Connect external agents',
+    pointsLeaderboard: 'View rankings and rewards',
+  },
   updateLogs: 'Changelog',
   manage: 'Manage',
   newBadge: 'New',

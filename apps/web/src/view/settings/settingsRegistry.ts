@@ -5,7 +5,8 @@
  * 这里出错的表现是入口消失、深链接打不开或分组顺序乱掉，所以必须可直接测试。
  */
 
-export type SettingsIndexSectionId = 'appearance' | 'general' | 'notification' | 'agent' | 'account' | 'export' | 'privacy';
+export type SettingsIndexSectionId =
+  'appearance' | 'general' | 'notification' | 'agent' | 'account' | 'export' | 'privacy';
 
 export type SettingsSectionGroup = 'preferences' | 'account' | 'rules';
 
@@ -159,4 +160,15 @@ export function countEnabledNotifications(
   );
   const on = visible.filter(({ key, defaultOn }) => (defaultOn ? prefs[key] !== false : prefs[key] === true)).length;
   return { on, total: visible.length };
+}
+
+export function notificationTypes(guest: boolean) {
+  return [
+    ...(guest ? [] : ['notificationsOrganize']),
+    'weeklyReport',
+    'notifyLevelUp',
+    'notifyOpinionReply',
+    'notifyFeatureRequest',
+    'notifyStreakRisk',
+  ];
 }

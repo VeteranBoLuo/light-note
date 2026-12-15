@@ -1,58 +1,193 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp, h, nextTick, ref } from 'vue';
+import { createI18n } from 'vue-i18n';
+import zh from '@/i18n/locales/zh-CN';
+import NotificationBell from './NotificationBell.vue';
+import type { NotificationItem, NotificationPage } from '@/composables/useNotification';
 
-const source = readFileSync(resolve(process.cwd(), 'src/components/notification/NotificationBell.vue'), 'utf8');
+const mock = vi.hoisted(() => ({
+  push: vi.fn(),
+  back: vi.fn(),
+  fetchList: vi.fn(),
+  markAllRead: vi.fn(),
+  markRead: vi.fn(),
+  completeTodo: vi.fn(),
+  refreshCount: vi.fn(),
+  refreshUnread: vi.fn(),
+}));
+const mobile = ref(true);
+const unreadTotal = ref(2);
+const unreadByType = ref({ todo_reminder: 1, opinion_reply: 1 });
+const user = { id: 'reader', role: 'user' };
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    push: mock.push,
+    back: mock.back,
+    currentRoute: { value: { query: {} } },
+    options: { history: { state: { back: '/' } } },
+  }),
+}));
+vi.mock('@/store', () => ({
+  bookmarkStore: () => ({}),
+  inboxStore: () => ({ refreshCount: mock.refreshCount }),
+  useUserStore: () => user,
+}));
+vi.mock('@/composables/useNotification', () => ({ useNotification: () => ({ ...mock, unreadTotal, unreadByType }) }));
+vi.mock('@/composables/useNotificationRealtime', () => ({ useNotificationRealtime: vi.fn() }));
+vi.mock('@/composables/useMobileLayout', () => ({ useMobileLayout: () => mobile }));
+vi.mock('@/api/todoApi', () => ({ completeTodo: mock.completeTodo }));
+vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
+  default: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
+vi.mock('./BrowserPushPrompt.vue', () => ({ default: () => null }));
+vi.mock('./NativeNotificationStatus.vue', () => ({ default: () => null }));
+vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+  default: ({ visible }: { visible: boolean }) => (visible ? h('div', { role: 'dialog' }) : null),
+}));
+vi.mock('@/components/mobile/MobilePageActionsDrawer.vue', () => ({ default: () => null }));
+vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: () => null }));
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: vi.fn() } }));
 
-describe('移动端通知入口', () => {
-  it('从铃铛进入独立通知页，不再渲染近全屏底部抽屉', () => {
-    expect(source).toContain("router.push({ name: 'notifications' })");
-    expect(source).toContain("t('notification.viewAll')");
-    expect(source).toContain('class="nt-open-page"');
-    expect(source).not.toContain('<BDrawer');
-    expect(source).not.toContain('mobile-full-screen');
+const reminder: NotificationItem = {
+  id: 'notice',
+  type: 'todo_reminder',
+  title: '待办提醒',
+  content: '读书',
+  link: null,
+  meta: { todoId: 'book' },
+  isRead: 0,
+  createTime: new Date().toISOString(),
+};
+const response = (items: NotificationItem[]): NotificationPage => ({
+  items,
+  total: items.length,
+  unreadTotal: 2,
+  currentPage: 1,
+  pageSize: 20,
+});
+let cleanup: () => void;
+const flush = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+};
+async function mount(page = true) {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const app = createApp({ render: () => h(NotificationBell, { page }) });
+  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.directive('auto-scrollbar', {});
+  app.directive('click-log', {});
+  app.mount(host);
+  cleanup = () => {
+    app.unmount();
+    host.remove();
+  };
+  await flush();
+  return host;
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  mobile.value = true;
+  mock.fetchList.mockResolvedValue(response([{ ...reminder }]));
+  mock.markAllRead.mockResolvedValue(true);
+  mock.markRead.mockResolvedValue(true);
+  mock.completeTodo.mockResolvedValue({ status: 200 });
+});
+afterEach(() => cleanup?.());
+
+describe('通知中心入口与筛选', () => {
+  it.each([true, false])('关注只标记已读，其他无链接通知仍打开详情，手机 %s', async (isMobile) => {
+    mobile.value = isMobile;
+    const meta = { kind: 'follow', actorName: '小菠萝' };
+    mock.fetchList.mockResolvedValue(response([
+      { ...reminder, type: 'community_feed', content: null, meta: isMobile ? meta : JSON.stringify(meta) },
+      { ...reminder, id: 'other', type: 'system', meta: {}, isRead: 1 },
+    ]));
+    const host = await mount();
+    const [follow, other] = host.querySelectorAll<HTMLButtonElement>('.nt-open');
+    expect(follow.textContent).toContain('小菠萝 关注了你');
+    follow.click();
+    await flush();
+    expect(follow.closest('.nt-item')?.classList.contains('unread')).toBe(false);
+    follow.click();
+    await flush();
+    expect(mock.markRead).toHaveBeenCalledExactlyOnceWith(['notice']);
+    expect(mock.push).not.toHaveBeenCalled();
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    other.click();
+    await flush();
+    expect(host.querySelector('[role=dialog]')).not.toBeNull();
   });
 
-  it('通知页保留返回、全部已读、筛选分组和可滚动面板', () => {
-    expect(source).toContain('v-if="isMobileLayout" class="nt-page__header"');
-    expect(source).toContain('@click="leaveNotificationPage"');
-    expect(source).toContain("t('notification.markAllRead')");
-    expect(source).toMatch(/<NotificationCenterPanel[\s\S]*?:mobile="isMobileLayout"[\s\S]*?@switch-tab="switchTab"/);
-    expect(source).toMatch(/\.nt-page[\s\S]*?height:\s*100%[\s\S]*?overflow:\s*hidden/);
+  it('从手机铃铛进入通知页，独立页可返回', async () => {
+    const bell = await mount(false);
+    bell.querySelector<HTMLButtonElement>('.nt-bell')!.click();
+    expect(mock.push).toHaveBeenCalledWith({ name: 'notifications' });
+    cleanup();
+    const page = await mount();
+    page.querySelector<HTMLButtonElement>('.nt-page__back')!.click();
+    expect(mock.back).toHaveBeenCalled();
   });
 
-  it('独立通知页在桌面使用宽屏页头和面板，不影响移动页头与铃铛浮层', () => {
-    expect(source).toContain("'is-mobile-page': isMobileLayout");
-    expect(source).toContain("'is-desktop-page': !isMobileLayout");
-    expect(source).toContain("'is-wide-desktop-page': bookmark.isDesktop");
-    expect(source).toContain('v-else class="nt-desktop-header"');
-    expect(source).toContain(':desktop-page="!isMobileLayout"');
-    expect(source).toContain(':wide-desktop-page="bookmark.isDesktop"');
-    expect(source).toContain("router.push({ path: '/settings', query: { section: 'notification' } })");
-    expect(source).toMatch(/\.nt-page\.is-desktop-page\s*>\s*:deep\(\.nt-panel\)/);
-    expect(source).toContain('v-else-if="!isMobileLayout"');
+  it.each([true, false])('反馈与系统各自统计，本类已读不影响其他分类，手机 %s', async (isMobile) => {
+    mobile.value = isMobile;
+    const host = await mount();
+    const tabs = host.querySelectorAll<HTMLElement>('[role=tab]');
+    expect(tabs).toHaveLength(9);
+    const mark = host.querySelector<HTMLButtonElement>('.nt-page__markall')!;
+    expect(mark.textContent).toContain('全部标为已读');
+    tabs[4].click();
+    await flush();
+    expect(mark.disabled).toBe(true);
+    expect(mark.textContent).toContain('本类已读');
+    expect(tabs[5].textContent).toContain('反馈1');
+    tabs[5].click();
+    await flush();
+    expect(mark.textContent).toContain('本分类标为已读');
+    mark.click();
+    await flush();
+    expect(mock.markAllRead).toHaveBeenCalledWith('feedback');
+    if (!isMobile) {
+      host.querySelector<HTMLButtonElement>('.nt-actions button')!.click();
+      expect(mock.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'notification' } });
+    }
   });
-
-  it('移动端与 PC 共用通知中心，后端只放行直接回复，聊天室角标保持独立', () => {
-    expect(source).toContain('useNotification()');
-    expect(source).not.toContain('excludeCommunityChat: isMobileLayout');
-  });
-
-  it('从通知完成待办后立即刷新导航与底栏共用的注意力角标', () => {
-    expect(source).toContain("import { bookmarkStore, inboxStore, useUserStore } from '@/store'");
-    expect(source).toContain('const inbox = inboxStore()');
-    expect(source).toMatch(
-      /if \(res\.status === 200\) \{[\s\S]*n\.todoState = 'completed';[\s\S]*await Promise\.all\(\[markNotificationRead\(n\), inbox\.refreshCount\(\)\]\)/,
+  it('切换筛选时忽略旧响应，失败可以按原条件重试', async () => {
+    const host = await mount();
+    let resolveList!: (value: NotificationPage) => void;
+    mock.fetchList
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveList = resolve;
+        }),
+      )
+      .mockRejectedValueOnce(new Error('offline'));
+    host.querySelector<HTMLElement>('[role=switch]')!.click();
+    await nextTick();
+    host.querySelectorAll<HTMLElement>('[role=tab]')[1].click();
+    await flush();
+    resolveList(response([{ ...reminder, id: 'stale' }]));
+    await flush();
+    expect(host.querySelector('.nt-item')).toBeNull();
+    host.querySelector<HTMLButtonElement>('[role=alert] button')!.click();
+    await flush();
+    expect(mock.fetchList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'todo_reminder', unreadOnly: true, currentPage: 1 }),
+      expect.anything(),
     );
+    expect(host.querySelector('.nt-item')?.getAttribute('data-notification-id')).toBe('notice');
   });
-
-  it('PC 铃铛默认无底色，只在悬停或面板展开时强调', () => {
-    expect(source).toContain(`:class="{ 'is-open': open }"`);
-    expect(source).toContain(':aria-expanded="open"');
-    expect(source).toMatch(/\.nt-bell\s*\{[\s\S]*?background:\s*transparent !important;/);
-    expect(source).toMatch(/\.nt-bell:hover\s*\{[\s\S]*?var\(--menu-item-h-bg-color\) !important;/);
-    expect(source).toMatch(
-      /\.nt-bell\.is-open\s*\{[\s\S]*?color:\s*var\(--primary-color\);[\s\S]*?color-mix\(in srgb, var\(--primary-color\) 10%, transparent\) !important;/,
-    );
+  it('未读模式完成待办后同步待办角标，留在未读空态', async () => {
+    const host = await mount();
+    host.querySelector<HTMLElement>('[role=switch]')!.click();
+    await flush();
+    host.querySelector<HTMLButtonElement>('.nt-todo-action')!.click();
+    await flush();
+    expect(mock.completeTodo).toHaveBeenCalledWith('book', { silent: true });
+    expect(mock.markRead).toHaveBeenCalledWith(['notice']);
+    expect(mock.refreshCount).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('true');
+    expect(host.querySelector('.nt-state')?.textContent).toContain('没有未读通知');
   });
 });

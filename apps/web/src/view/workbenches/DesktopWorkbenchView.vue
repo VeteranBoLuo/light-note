@@ -1,34 +1,29 @@
 <template>
-  <div class="workbenches-container">
-    <div class="workbench-shell">
-      <header class="workbench-header">
-        <div class="workbench-heading">
-          <div class="workbench-title-row">
-            <span class="workbench-title-accent" aria-hidden="true"></span>
-            <h1>
-              <BButton
-                class="workbench-title-action"
-                role="button"
-                tabindex="0"
-                @click="refreshWorkbench"
-                @keydown.enter="refreshWorkbench"
-                @keydown.space.prevent="refreshWorkbench"
-              >
-                {{ t('workbench.title') }}
-              </BButton>
-            </h1>
-          </div>
-          <p>{{ t('workbench.subtitle') }}</p>
-          <small class="workbench-data-scope">
-            {{ t('workbench.meta.todayRange') }}
-            <span class="workbench-data-updated" :aria-busy="!lastUpdatedAt" aria-live="polite">
-              ·
-              {{ lastUpdatedAt ? t('workbench.meta.lastUpdated', { time: lastUpdatedAt }) : t('common.loading') }}
-            </span>
-          </small>
+  <div class="workbenches-container desk-base" :class="{ handset: mobile }">
+    <div class="desk-shell">
+      <header v-if="!mobile" class="desk-header">
+        <h1>{{ t('workbench.title') }}</h1>
+        <BButton
+          type="text"
+          tone="muted"
+          class="date"
+          :leading-icon="icon.common.calendar"
+          :title="t('workbench.meta.lastUpdated', { time: lastUpdatedAt })"
+          :loading="initRunning"
+          @click="refreshWorkbench"
+          >{{ dateLabel }}</BButton
+        >
+        <div class="actions" v-if="!growthReadOnly">
+          <BButton
+            v-for="action in quickCreateActions"
+            :key="action.type"
+            type="secondary"
+            :leading-icon="action.icon"
+            @click="openQuickCapture(action.type)"
+            >{{ action.label }}</BButton
+          >
         </div>
       </header>
-
       <div v-if="workbenchError" class="workbench-error" role="alert" aria-live="assertive">
         <div>
           <strong>{{ t('common.requestFailed') }}</strong>
@@ -37,483 +32,274 @@
             {{ t('common.requestIdLabel') }}: {{ workbenchError.requestId }}
           </small>
         </div>
-        <BButton size="small" :loading="loadingWorkbench" @click="refreshWorkbench">
+        <BButton
+          :leading-icon="icon.infrastructure.refresh"
+          type="text"
+          size="small"
+          :loading="loadingWorkbench"
+          :disabled="initRunning"
+          @click="refreshWorkbench"
+        >
           {{ t('common.retry') }}
         </BButton>
       </div>
 
-      <div class="workbench-brief">
-        <DailyBriefCard
-          v-if="bookmark.isDesktop"
-          ref="dailyBriefCardRef"
-          :eligible="Boolean(user.id && user.role !== 'visitor')"
-          :owner-key="dailyBriefOwnerKey"
-          :visitor="
-            Boolean(user.visitorWorkspace || user.role === 'visitor' || user.adminContext?.subjectRole === 'visitor')
-          "
-          :read-only="growthReadOnly"
-          @onboarding-create="openQuickCapture"
-        />
-      </div>
-
-      <!--
-        这一块统计的是「全部未完成待办 + 整理中心全部待处理事项」，不是今天的范围，所以标题用
-        「待处理总览」而不是「今日待处理」—— 后者会让人以为它该等于顶栏待办角标
-        （逾期 + 今天）。下方待整理明细仍只展示收集工作流，不与治理问题混在一起。
-        内部命名沿用 todaySummary*，留给后续专门的工作台命名重构，不在此处机械改名。
-      -->
-      <section class="workbench-first-fold">
-        <section class="today-summary" :aria-label="t('workbench.panel.actionOverview')">
-          <div class="today-summary-heading">
-            <span class="today-summary-heading__copy">
-              <strong>{{ t('workbench.panel.actionOverview') }}</strong>
-              <small>{{ t('workbench.panel.actionOverviewHint') }}</small>
-            </span>
-            <span class="today-summary-total">
-              <strong>{{ displayCount(actionOverviewTotal) }}</strong>
-              <small>{{ t('workbench.today.actionTotalUnit') }}</small>
-            </span>
-          </div>
-          <div class="today-summary-grid">
-            <BButton
-              v-for="item in todaySummaryItems"
-              :key="item.key"
-              class="today-summary-item"
-              :class="`today-summary-item--${item.key}`"
-              @click="openTodaySummaryItem(item.key)"
-            >
-              <span class="today-summary-item__copy">
-                <span>{{ item.label }}</span>
-                <strong>{{ item.value }}</strong>
-                <small>{{ item.hint }}</small>
-              </span>
-            </BButton>
-          </div>
-          <div class="today-summary-body">
-            <div class="today-summary-details">
-              <!-- 只传待整理总数：summary 接口的 todoPendingTotal 是「全部未完成」，
-                 不是这里展示的「逾期 + 今天」，传错反而误导；待办计数回落到明细条数。 -->
-              <TodayActionSection
-                :inbox-total="todayStats.inboxPendingTotal"
-                :overdue-todos="todayOverdueTodos"
-                :due-today-todos="todayDueTodos"
-                :inbox-items="todayInboxItems"
-                :loading="summaryLoading"
-                :show-header="true"
-                :show-empty-action="true"
-                contained
-                @refresh="refreshTodayActions"
-                @quick-create="openQuickCapture()"
-              />
-            </div>
-
-            <article class="today-continue">
-              <div class="panel-header today-continue__header">
-                <div>
-                  <h2>{{ t('workbench.panel.continueWorking') }}</h2>
-                  <p>{{ t('workbench.panel.continueHint') }}</p>
-                </div>
-                <BButton
-                  v-if="activeContinueTab !== 'projects' || projectEntryCount > 0"
-                  size="small"
-                  class="quiet-button"
-                  @click="openActiveCollection"
-                >
-                  {{ t('workbench.panel.viewAll') }}
-                </BButton>
-              </div>
-
-              <BTabs v-model:active-tab="activeContinueTab" variant="pill" :options="continueTabOptions">
-                <template #label="{ tab }">
-                  <span class="continue-tab-label" :class="{ 'is-project': tab.key === 'projects' }">
-                    <SvgIcon
-                      v-if="tab.key === 'projects'"
-                      class="continue-tab-label__icon"
-                      :src="icon.toolbox.study"
-                      size="15"
-                    />{{ tab.label }}
-                  </span>
-                </template>
-              </BTabs>
-
-              <div class="today-continue__body">
-                <WorkshopProjectEntry
-                  v-show="activeContinueTab === 'projects'"
-                  inline
-                  tab-panel
-                  @state="
-                    projectEntryVisible = $event.visible;
-                    projectEntryCount = $event.count;
-                  "
-                />
-                <template v-if="activeContinueTab !== 'projects'">
-                  <div v-if="summaryLoading" class="content-list content-list--loading content-list--distributed">
-                    <div
-                      v-for="index in CONTINUE_ITEM_LIMIT"
-                      :key="`content-skeleton-${index}`"
-                      class="content-skeleton-row"
-                    >
-                      <span class="skeleton-block skeleton-row-icon"></span>
-                      <span class="content-skeleton-copy">
-                        <span class="skeleton-block content-skeleton-title"></span>
-                        <span class="skeleton-block content-skeleton-subtitle"></span>
-                      </span>
-                      <span class="skeleton-block skeleton-row-meta"></span>
-                    </div>
-                  </div>
-                  <div
-                    v-else-if="activeContinueItems.length"
-                    class="content-list"
-                    :class="{ 'content-list--distributed': activeContinueItems.length === CONTINUE_ITEM_LIMIT }"
+      <InlineReceipt v-model="importResult" />
+      <div class="desk-body">
+        <div class="workbench-brief" :class="{ starter }">
+          <DailyBriefCard
+            ref="dailyBriefCardRef"
+            compact
+            strip
+            :starter="starter"
+            :eligible="Boolean(user.id && user.role !== 'visitor')"
+            :owner-key="dailyBriefOwnerKey"
+            :visitor="
+              Boolean(user.visitorWorkspace || user.role === 'visitor' || user.adminContext?.subjectRole === 'visitor')
+            "
+            :read-only="growthReadOnly"
+            @onboarding-create="openQuickCapture"
+          />
+        </div>
+        <div v-if="!generatedAt && summaryLoading" class="empty" role="status">{{ t('common.loading') }}</div>
+        <template v-else>
+          <div class="desk-main">
+            <section class="continue-panel" :class="{ 'with-tags': hotTagTable.length > 0 }">
+              <header class="row">
+                <h2>{{ t('workbench.desk.resume') }}</h2>
+                <div class="links">
+                  <BButton
+                    type="secondary"
+                    :leading-icon="icon.growth.organize"
+                    @click="openTodaySummaryItem(organizeEntry.key)"
                   >
-                    <BButton
-                      v-for="item in activeContinueItems"
-                      :key="item.key"
-                      class="content-row"
-                      @click="openContinueItem(item)"
+                    {{ t('workbench.desk.organize') }}
+                    <b v-if="organizeEntry.value">{{ displayCount(organizeEntry.value) }}</b>
+                  </BButton>
+                  <BButton type="secondary" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
+                    {{ t('workbench.desk.stats') }}
+                  </BButton>
+                </div>
+              </header>
+              <div v-if="pins.length" class="pins">
+                <div v-for="item in pins" :key="item.key" class="pin" :class="item.type">
+                  <BButton type="text" class="pin-main" @click="openContinueItem(item)">
+                    <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
+                    <span class="pin-copy"
+                      ><strong>{{ item.title }}</strong
+                      ><small>{{ t('workbench.chart.' + item.type) }}</small></span
                     >
-                      <span class="content-row-icon" :class="`content-row-icon--${item.type}`">
-                        <SvgIcon :src="item.icon" size="18" />
-                      </span>
-                      <span class="content-row-main">
-                        <strong>{{ item.title }}</strong>
-                        <span>{{ item.description }}</span>
-                      </span>
-                      <span class="content-row-meta">{{ item.meta }}</span>
-                    </BButton>
-                  </div>
-                  <div v-else class="compact-empty compact-empty--continue">
-                    <strong>{{ t('workbench.empty.continueTitle') }}</strong>
-                    <span>{{ t('workbench.empty.continueDesc') }}</span>
-                    <BButton
-                      type="primary"
-                      @click="
-                        openQuickCapture(
-                          activeContinueTab === 'files'
-                            ? 'file'
-                            : activeContinueTab === 'bookmarks'
-                              ? 'bookmark'
-                              : 'note',
-                        )
-                      "
-                    >
-                      {{
-                        quickCreateActions.find(
-                          (action) =>
-                            action.type ===
-                            (activeContinueTab === 'files'
-                              ? 'file'
-                              : activeContinueTab === 'bookmarks'
-                                ? 'bookmark'
-                                : 'note'),
-                        )?.label
-                      }}
-                    </BButton>
-                  </div>
-                </template>
+                  </BButton>
+                  <BButton
+                    type="text"
+                    icon-only
+                    size="small"
+                    :aria-label="t('workbench.desk.unpin')"
+                    @click="togglePin(item)"
+                  >
+                    <SvgIcon :src="icon.contextMenu.unpin" size="15" />
+                  </BButton>
+                </div>
               </div>
-            </article>
-          </div>
-        </section>
-
-        <aside class="workbench-first-fold__rail" :aria-label="t('workbench.panel.quickCreate')">
-          <article class="panel-card quick-create-panel">
-            <div class="panel-header">
-              <div>
-                <h2>{{ t('workbench.panel.quickCreate') }}</h2>
-                <p>{{ t('workbench.panel.quickCreateHint') }}</p>
+              <div class="row tabs">
+                <BTabs v-model:active-tab="activeContinueTab" variant="pill" :options="continueTabOptions" />
+                <BButton type="text" tone="muted" size="small" trailing-chevron @click="openActiveCollection">{{
+                  t(mobile ? 'workbench.desk.all' : 'workbench.panel.viewAll')
+                }}</BButton>
               </div>
-            </div>
-            <div class="quick-create-grid">
-              <BButton
-                v-for="action in quickCreateActions"
-                :key="action.key"
-                class="quick-create-action"
-                @click="openQuickCapture(action.type)"
-              >
-                <span class="quick-create-icon" :class="`quick-create-icon--${action.key}`">
-                  <SvgIcon :src="action.icon" size="19" />
-                </span>
-                <span>
-                  <strong>{{ action.label }}</strong>
-                  <small>{{ action.desc }}</small>
-                </span>
-              </BButton>
-            </div>
-          </article>
-          <WorkbenchGrowth expanded />
-        </aside>
-      </section>
-
-      <section class="workbench-routine-grid">
-        <div class="workbench-routine-grid__review">
-          <DailyReviewCard class="workbench-daily-review" :read-only="growthReadOnly" />
-        </div>
-        <div v-if="dailyGrowthSectionLoading || showDailyGrowthTasks" class="workbench-routine-grid__tasks">
-          <section
-            v-if="dailyGrowthSectionLoading"
-            class="growth-task-grid growth-task-grid--single"
-            aria-hidden="true"
-          >
-            <article class="panel-card growth-panel-skeleton">
-              <div class="growth-panel-skeleton__header">
-                <span class="skeleton-block growth-panel-skeleton__title"></span>
-                <span class="skeleton-block growth-panel-skeleton__count"></span>
-              </div>
-              <span class="skeleton-block growth-panel-skeleton__bar"></span>
-              <span class="skeleton-block growth-panel-skeleton__hint"></span>
-              <div class="growth-panel-skeleton__list">
-                <span v-for="row in 3" :key="row" class="growth-panel-skeleton__row">
-                  <span class="skeleton-block growth-panel-skeleton__marker"></span>
-                  <span class="growth-panel-skeleton__copy">
-                    <span class="skeleton-block"></span>
-                    <span class="skeleton-block"></span>
-                  </span>
-                  <span class="skeleton-block growth-panel-skeleton__action"></span>
-                </span>
-              </div>
-              <span class="skeleton-block growth-panel-skeleton__footer"></span>
-            </article>
-          </section>
-
-          <section
-            v-else-if="showDailyGrowthTasks"
-            class="growth-task-grid growth-task-grid--single"
-            :aria-label="t('growth.pageTitle')"
-          >
-            <article class="panel-card today-growth-panel">
-              <DailyQuests
-                :quests="dailyGrowthQuests"
-                :bonus="dailyGrowthBonus"
-                :read-only="growthReadOnly"
-                compact
-                :manor="dailyQuestManor"
-                :show-claim-action="false"
-                @go="handleDailyQuestAction"
+              <WorkshopProjectEntry
+                v-show="activeContinueTab === 'projects'"
+                inline
+                tab-panel
+                @state="projectEntryVisible = $event.visible"
               />
-            </article>
-          </section>
-        </div>
-      </section>
-
-      <section
-        v-if="growthTaskSectionLoading || showGrowthTasks"
-        class="growth-task-grid growth-task-grid--single workbench-growth-tasks"
-        :aria-label="t('growth.pageTitle')"
-      >
-        <article v-if="growthTaskSectionLoading" class="panel-card growth-panel-skeleton" aria-hidden="true">
-          <div class="growth-panel-skeleton__header">
-            <span class="skeleton-block growth-panel-skeleton__title"></span>
-            <span class="skeleton-block growth-panel-skeleton__count"></span>
+              <template v-if="activeContinueTab !== 'projects'">
+                <div class="list" :aria-busy="summaryLoading">
+                  <div v-if="summaryLoading && !activeContinueItems.length" class="empty">{{ t('common.loading') }}</div>
+                  <div v-else-if="!activeContinueItems.length" class="empty">{{
+                    t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
+                  }}</div>
+                  <div v-for="item in activeContinueItems" :key="item.key" class="item" :class="item.type">
+                    <BButton type="text" class="item-main" :title="item.title" @click="openContinueItem(item)">
+                      <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
+                      <strong>{{ item.title }}</strong
+                      ><small>{{ item.description }}</small
+                      ><time>{{ item.meta }}</time>
+                    </BButton>
+                    <BButton
+                      v-if="allowPins"
+                      type="text"
+                      class="pin-button"
+                      icon-only
+                      size="small"
+                      :aria-pressed="pinKeys.includes(item.key)"
+                      :aria-label="pinLabel(item)"
+                      :title="pinLabel(item)"
+                      @click="togglePin(item)"
+                    >
+                      <SvgIcon
+                        :src="pinKeys.includes(item.key) ? icon.contextMenu.unpin : icon.contextMenu.pin"
+                        size="15"
+                      />
+                    </BButton>
+                  </div>
+                </div>
+              </template>
+              <footer class="row tags" v-if="hotTagTable.length">
+                <span>{{ t('workbench.panel.popularTags') }}</span>
+                <BButton
+                  v-for="tag in hotTagTable.slice(0, mobile ? 2 : 5)"
+                  :key="tag.id"
+                  size="small"
+                  type="text"
+                  @click="handleHotTagClick(tag)"
+                  ># {{ tag.name }}</BButton
+                >
+                <BButton
+                  class="all-tags"
+                  type="text"
+                  size="small"
+                  tone="muted"
+                  trailing-chevron
+                  @click="router.push('/manage/tagMg')"
+                  >{{ t('workbench.panel.manageTags') }}</BButton
+                >
+              </footer>
+            </section>
+            <WorkbenchImports v-if="starter" :key="dailyBriefOwnerKey" @imported="importResult = $event" />
           </div>
-          <span class="skeleton-block growth-panel-skeleton__bar"></span>
-          <span class="skeleton-block growth-panel-skeleton__hint"></span>
-          <div class="growth-panel-skeleton__list">
-            <span v-for="row in 2" :key="row" class="growth-panel-skeleton__row">
-              <span class="skeleton-block growth-panel-skeleton__marker"></span>
-              <span class="growth-panel-skeleton__copy">
-                <span class="skeleton-block"></span>
-                <span class="skeleton-block"></span>
-              </span>
-              <span class="skeleton-block growth-panel-skeleton__action"></span>
-            </span>
-          </div>
-          <span class="skeleton-block growth-panel-skeleton__footer"></span>
-        </article>
-        <article v-else class="panel-card today-growth-panel">
+          <aside>
+            <WorkbenchGrowth :key="dailyBriefOwnerKey" desk @tasks="panel = 'tasks'" />
+            <WorkbenchTodos
+              :key="dailyBriefOwnerKey"
+              :total="inbox.todoPendingTotal"
+              :todos="smartTodos"
+              :read-only="growthReadOnly"
+              @refresh="refreshTodayActions"
+            />
+            <DailyReviewCard desk compact :read-only="growthReadOnly" />
+          </aside>
+        </template>
+      </div>
+      <slot />
+      <BDrawer :open="panel === 'tasks'" :title="t('growth.pageTitle')" width="min(36em,96vw)" @close="panel = null">
+        <div v-if="panel === 'tasks'" class="drawer-body">
+          <DailyQuests
+            v-if="dashboard"
+            :quests="dailyGrowthQuests"
+            :bonus="dailyGrowthBonus"
+            :read-only="growthReadOnly"
+            compact
+            :manor="dailyQuestManor"
+            :show-claim-action="false"
+            @go="handleDailyQuestAction"
+          />
           <GrowthTasks
+            v-if="growthTasks"
             :data="growthTasks"
             compact
-            :max-visible="2"
+            :max-visible="6"
             show-view-all
             :read-only="growthReadOnly"
             @view="openGrowthTasks"
           />
-        </article>
-      </section>
-
-      <section class="primary-grid" :aria-label="t('workbench.panel.resourceOverview')">
-        <section class="summary-grid">
-          <template v-if="summaryLoading">
-            <div v-for="index in 4" :key="`summary-skeleton-${index}`" class="summary-card summary-skeleton">
-              <div class="summary-skeleton__header">
-                <span class="skeleton-block skeleton-icon"></span>
-                <span class="skeleton-block skeleton-label"></span>
-              </div>
-              <span class="skeleton-block skeleton-value"></span>
-              <div class="summary-skeleton__stats">
-                <span class="skeleton-block skeleton-stat"></span>
-                <span class="skeleton-block skeleton-stat"></span>
-              </div>
-              <span class="skeleton-block skeleton-meta"></span>
-            </div>
-          </template>
-          <RouterLink
-            v-for="card in summaryCards"
-            v-else
-            :key="card.key"
-            :to="card.to"
-            class="summary-card"
-            :class="`summary-card--${card.key}`"
-            @click="recordSummaryNavigation(card.label)"
-          >
-            <div class="summary-card__header">
-              <span class="summary-icon">
-                <SvgIcon :src="card.icon" size="22" />
+          <BButton type="text" trailing-chevron @click="openGrowthTasks">{{ t('growth.pageTitle') }}</BButton>
+        </div>
+      </BDrawer>
+      <BModal
+        v-model:visible="statVisible"
+        :title="t('workbench.desk.stats')"
+        :show-footer="false"
+        width="min(94vw,80em)"
+      >
+        <template v-if="!extraLoading.stats">
+          <div class="summary-grid">
+            <BButton
+              v-for="card in summaryCards"
+              :key="card.key"
+              type="secondary"
+              class="summary-entry"
+              block
+              trailing-chevron
+              @click="openStatsModule(card.to)"
+            >
+              <span class="summary-icon" :class="card.key" aria-hidden="true">
+                <SvgIcon :src="card.icon" size="21" color="currentColor" />
               </span>
-              <span class="summary-heading-copy">
-                <strong class="summary-label">{{ card.label }}</strong>
-                <span class="summary-meta">{{ card.meta }}</span>
+              <span class="summary-copy">
+                <span>{{ card.label }}</span>
+                <strong>{{ card.value.toLocaleString(locale) }}</strong>
               </span>
-              <span class="summary-arrow" aria-hidden="true">
-                <SvgIcon :src="icon.arrow_right" size="16" />
-              </span>
-            </div>
-
-            <div class="summary-card__metric">
-              <strong class="summary-value">
-                <span>{{ card.value.toLocaleString() }}</span>
-                <small>{{ card.unit }}</small>
-              </strong>
-              <div class="summary-stats">
-                <span v-for="stat in card.stats" :key="stat.label" class="summary-stat">
-                  <small>{{ stat.label }}</small>
-                  <strong>{{ stat.value }}</strong>
-                </span>
-              </div>
-            </div>
-
-            <div class="summary-progress">
-              <div class="summary-progress__track" aria-hidden="true">
-                <span :style="{ width: `${card.progress}%` }"></span>
-              </div>
-              <div class="summary-progress__footer">
-                <span>{{ card.progressLabel }}</span>
-                <strong>{{ t('workbench.summary.openModule') }}</strong>
-              </div>
-            </div>
-          </RouterLink>
-        </section>
-      </section>
-
-      <section class="analytics-section">
+            </BButton>
+          </div>
+          <div class="storage-usage">
+            <SvgIcon :src="icon.growth.storage" size="15" aria-hidden="true" />
+            {{ t('workbench.summary.storageUsage') }}
+            <span>{{ storageLabel }}</span>
+          </div>
+        </template>
         <WorkbenchCharts
-          :loading="summaryLoading"
+          v-if="statVisible"
+          :loading="extraLoading.stats"
           :theme-key="user.currentTheme || 'day'"
           :trend-data="trendChartData"
           :file-type-data="fileTypeChartData"
           @open-files="openQuickCapture('file')"
         />
-      </section>
-
-      <section class="lower-grid">
-        <article class="panel-card hot-tags-panel">
-          <div class="panel-header">
-            <div>
-              <h2>{{ t('workbench.panel.popularTags') }}</h2>
-              <p>{{ t('workbench.panel.popularTagsHint') }}</p>
-            </div>
-            <BButton size="small" class="quiet-button" @click="router.push('/manage/tagMg')">
-              {{ t('workbench.panel.manageTags') }}
+      </BModal>
+      <BModal
+        v-model:visible="listVisible"
+        :title="t('workbench.desk.' + (activeContinueTab === 'opened' ? 'opened' : 'updated'))"
+        :show-footer="false"
+      >
+        <div class="list">
+          <div class="item" v-for="item in collection" :key="item.key" :class="item.type">
+            <BButton class="item-main" type="text" @click="openContinueItem(item)">
+              <span class="resource-icon"><SvgIcon :src="item.icon" size="16" /></span><strong>{{ item.title }}</strong
+              ><time>{{ item.meta }}</time>
             </BButton>
-          </div>
-
-          <div v-if="summaryLoading" class="tag-list tag-list--loading">
-            <span
-              v-for="index in HOT_TAG_LIMIT"
-              :key="`tag-skeleton-${index}`"
-              class="skeleton-block tag-skeleton"
-            ></span>
-          </div>
-          <div v-else-if="topHotTags.length" class="tag-list">
             <BButton
-              v-for="tag in topHotTags"
-              :key="tag.id || tag.name"
-              class="tag-row"
-              @click="handleHotTagClick(tag)"
-            >
-              <span class="tag-rank">{{ tag.index }}</span>
-              <span class="tag-name">{{ tag.name }}</span>
-              <span class="tag-resource-count">
-                {{ t('workbench.meta.resourceCount', { count: Number(tag.resourceTotal || 0) }) }}
-              </span>
-            </BButton>
+              v-if="allowPins"
+              icon-only
+              type="text"
+              :aria-label="pinLabel(item)"
+              :title="pinLabel(item)"
+              @click="togglePin(item)"
+              ><SvgIcon :src="pinKeys.includes(item.key) ? icon.contextMenu.unpin : icon.contextMenu.pin" size="16"
+            /></BButton>
           </div>
-          <div v-else class="compact-empty compact-empty--small">
-            <strong>{{ t('workbench.empty.tagsTitle') }}</strong>
-            <span>{{ t('workbench.empty.tagsDesc') }}</span>
-          </div>
-        </article>
-
-        <article class="panel-card latest-update-panel">
-          <div class="panel-header">
-            <div>
-              <h2>{{ t('workbench.panel.latestUpdate') }}</h2>
-              <p>{{ t('workbench.panel.latestUpdateHint') }}</p>
-            </div>
-            <BButton size="small" class="quiet-button" @click="openUpdateLogs">
-              {{ t('workbench.panel.viewAll') }}
-              <SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
-            </BButton>
-          </div>
-
-          <div v-if="updateLogsLoading" class="update-skeleton">
-            <span class="skeleton-block skeleton-update-title"></span>
-            <span class="skeleton-block"></span>
-            <span class="skeleton-block skeleton-update-short"></span>
-          </div>
-          <div v-else-if="latestUpdateLog" class="latest-update-content">
-            <div class="latest-update-title">
-              <span class="update-dot"></span>
-              <strong>{{ latestUpdateLog.title || latestUpdateLog.label || t('workbench.logs.latest') }}</strong>
-              <BChip class="latest-update-badge" tone="pin" size="small">
-                {{ t('workbench.logs.latest') }}
-              </BChip>
-              <time>{{ latestUpdateLog.publishDate || latestUpdateLog.time || '-' }}</time>
-            </div>
-            <div v-if="latestUpdateItems.length" class="latest-update-items">
-              <div
-                v-for="(item, index) in latestUpdateItems"
-                :key="`latest-update-${index}`"
-                class="latest-update-item"
-              >
-                <span>{{ index + 1 }}</span>
-                <p>{{ item }}</p>
-              </div>
-            </div>
-          </div>
-          <div v-else class="compact-empty compact-empty--small">
-            <strong>{{ t('workbench.logs.empty') }}</strong>
-          </div>
-        </article>
-      </section>
-
-      <FilePreview v-model:visible="fileVisible" :file-info="activeFile" @close="fileVisible = false" />
+          <p v-if="!collection.length">{{ t('workbench.desk.empty') }}</p>
+        </div>
+      </BModal>
+      <FilePreview
+        v-if="fileVisible"
+        v-model:visible="fileVisible"
+        :file-info="activeFile"
+        @close="fileVisible = false"
+      />
     </div>
   </div>
 </template>
-
 <script lang="ts" setup>
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import type { TodoItem } from '@/api/todoApi';
   import WorkshopProjectEntry from '@/components/workbenches/WorkshopProjectEntry.vue';
   import { computed, defineAsyncComponent, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { apiBasePost } from '@/http/request.ts';
   import { openBookmarkUrl } from '@/utils/openBookmark.ts';
-  import { listUpdateLogs, updateLogMarkdownSummaryItems, type UpdateLogItem } from '@/api/updateLogApi.ts';
-  import { bookmarkStore, cloudSpaceStore, inboxStore, organizeStore, useUserStore } from '@/store';
+  import { cloudSpaceStore, inboxStore, organizeStore, useUserStore } from '@/store';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import TodayActionSection from '@/components/workbenches/TodayActionSection.vue';
   import DailyBriefCard from '@/components/workbenches/DailyBriefCard.vue';
   import DailyReviewCard from '@/components/workbenches/DailyReviewCard.vue';
-  import WorkbenchCharts from '@/components/workbenches/WorkbenchCharts.vue';
   import WorkbenchGrowth from '@/components/workbenches/WorkbenchGrowth.vue';
   import DailyQuests from '@/components/growth/DailyQuests.vue';
   import GrowthTasks from '@/components/growth/GrowthTasks.vue';
   import icon from '@/config/icon.ts';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import { CLOUD_FILE_CATEGORY_LABEL_KEY } from '@/constants/cloudFileCategory.ts';
   import { formatStorageSize } from '@/utils/common.ts';
   import { recordOperation } from '@/api/commonApi.ts';
@@ -523,12 +309,20 @@
   import { useGrowth } from '@/composables/useGrowth.ts';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import type { ActionCaptureType } from '@/store/inbox.ts';
-  import { openNotificationPanel } from '@/utils/notificationEntry';
   import { resolveDailyQuestRoute } from '@/utils/growthNavigation';
+  type ContinueItemType = 'note' | 'file' | 'bookmark';
   import { useManorAttention } from '@/composables/useManorAttention';
 
-  type ContinueTab = 'projects' | 'notes' | 'files' | 'bookmarks';
-  type ContinueItemType = 'note' | 'file' | 'bookmark';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import WorkbenchTodos from '@/components/workbenches/WorkbenchTodos.vue';
+  import WorkbenchImports from '@/components/workbenches/WorkbenchImports.vue';
+  import { deskOwnerKey, personalDeskOwner, readDesk, saveDeskPins, useDeskChanges } from '@/utils/deskHistory';
+  import './desk.less';
+  const props = defineProps<{ mobile?: boolean }>();
+  const WorkbenchCharts = defineAsyncComponent(() => import('@/components/workbenches/WorkbenchCharts.vue'));
+  type ContinueTab = 'opened' | 'updated' | 'projects' | 'bookmarks';
 
   interface ContinueItem {
     key: string;
@@ -538,27 +332,23 @@
     meta: string;
     icon: string;
     raw: any;
+    timestamp: number;
   }
 
   const FilePreview = defineAsyncComponent(() => import('@/components/FilePreview.vue'));
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { visibleAttention: dailyQuestManor } = useManorAttention();
   const router = useRouter();
   const user = useUserStore();
-  const bookmark = bookmarkStore();
+
   const cloud = cloudSpaceStore();
   const inbox = inboxStore();
   const organizer = organizeStore();
-  const { growth, dashboard, dashboardLoading, growthTasks, growthTasksLoading, loadDashboard, loadGrowthTasks, loadClaimable, load } =
-    useGrowth();
+  const { growth, dashboard, growthTasks, loadDashboard, loadGrowthTasks, loadClaimable, load } = useGrowth();
   const growthReadOnly = computed(() => Boolean(user.adminContext));
   const { loadDailyReview } = useDailyReview();
   const dailyBriefCardRef = ref<InstanceType<typeof DailyBriefCard> | null>(null);
-  const dailyBriefOwnerKey = computed(() =>
-    [user.id || 'visitor', user.role || '', user.adminContext?.subjectUserId || '', user.adminContext?.mode || ''].join(
-      '|',
-    ),
-  );
+  const dailyBriefOwnerKey = computed(() => deskOwnerKey(user));
 
   function refreshDailyReview() {
     if (user.role === 'visitor') return Promise.resolve(null);
@@ -568,16 +358,13 @@
   const dailyGrowthBonus = computed(
     () => dashboard.value?.questBonus || { exp: 0, points: 0, claimed: false, claimable: false },
   );
-  // 领取后保留完成清单与奖励状态，避免每日回顾下方变成空白。
-  const showDailyGrowthTasks = computed(() => Boolean(dashboard.value));
-  const showGrowthTasks = computed(() => Boolean(growthTasks.value?.tasks.some((task) => !task.claimed)));
-  const dailyGrowthSectionLoading = computed(() => dashboardLoading.value && !dashboard.value);
-  const growthTaskSectionLoading = computed(() => growthTasksLoading.value && !growthTasks.value);
-
   const loadingWorkbench = ref(true);
-  const loadingUpdateLogs = ref(true);
-  const summaryLoading = computed(() => loadingWorkbench.value);
-  const updateLogsLoading = computed(() => loadingUpdateLogs.value);
+  const extraLoading = ref({ stats: false, bookmarks: false });
+  const summaryLoading = computed(
+    () => loadingWorkbench.value || (activeContinueTab.value === 'bookmarks' && extraLoading.value.bookmarks),
+  );
+  const emptyWorkspace = ref(false);
+
   const workbenchError = ref<{ message: string; requestId?: string } | null>(null);
 
   const workbenchCounts = ref({
@@ -588,31 +375,21 @@
     usedSpace: 0,
     trashFileSize: 0,
   });
-  const weeklyStats = ref({ bookmark: 0, note: 0, file: 0, tag: 0 });
   const todayStats = ref({
     actionTotal: 0,
     todoPendingTotal: 0,
     unreadNotificationTotal: 0,
     inboxPendingTotal: 0,
   });
-  const todayOverdueTodos = ref<any[]>([]);
-  const todayDueTodos = ref<any[]>([]);
-  const todayInboxItems = ref<any[]>([]);
+  const smartTodos = ref<TodoItem[]>([]);
   const generatedAt = ref('');
-  const quickActionUsage = ref<Record<string, number>>(readQuickActionUsage());
   const trendSummary = ref<any[]>([]);
   const fileTypeSummary = ref<any[]>([]);
   const commonBookmarkTable = ref<any[]>([]);
   const hotTagTable = ref<any[]>([]);
   const recentNoteTable = ref<any[]>([]);
   const recentFileTable = ref<any[]>([]);
-  const updateLogList = ref<UpdateLogItem[]>([]);
-  const activeContinueTab = ref<ContinueTab>('notes');
   const projectEntryVisible = ref(false);
-  const projectEntryCount = ref(0);
-  watch(projectEntryVisible, (visible) => {
-    if (!visible && activeContinueTab.value === 'projects') activeContinueTab.value = 'notes';
-  });
   const fileVisible = ref(false);
   const activeFile = ref<any>(null);
 
@@ -622,37 +399,28 @@
     return Math.min(100, Number(((cloud.usedSpace / maxSpaceMb.value) * 100).toFixed(1)));
   });
 
-  const primaryResourceTotal = computed(
-    () => workbenchCounts.value.bookmarkTotal + workbenchCounts.value.noteTotal + workbenchCounts.value.fileTotal,
+  const recentBookmarkTable = ref<any[]>([]);
+  const restored = ref<{ notes: any[]; files: any[]; bookmarks: any[] }>({ notes: [], files: [], bookmarks: [] });
+  const panel = ref<'tasks' | 'stats' | 'list' | null>(null);
+  const statVisible = computed({ get: () => panel.value === 'stats', set: (v) => (panel.value = v ? 'stats' : null) });
+  const listVisible = computed({ get: () => panel.value === 'list', set: (v) => (panel.value = v ? 'list' : null) });
+  const dateLabel = computed(() =>
+    new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', weekday: 'short' }).format(
+      generatedAt.value ? new Date(generatedAt.value) : new Date(),
+    ),
   );
-  const summaryTopTag = computed(() => hotTagTable.value[0] || null);
-
-  function resourceShare(value: number) {
-    if (!primaryResourceTotal.value) return 0;
-    return Math.min(100, Math.round((Number(value || 0) / primaryResourceTotal.value) * 100));
-  }
-
+  const storageLabel = computed(() =>
+    t('workbench.summary.cloudOverviewExtra', {
+      used: formatStorageSize(cloud.usedSpace),
+      total: formatStorageSize(maxSpaceMb.value),
+      percent: storagePercent.value,
+    }),
+  );
   const summaryCards = computed(() => [
     {
       key: 'bookmark',
       label: t('workbench.summary.bookmarkTotal'),
       value: workbenchCounts.value.bookmarkTotal,
-      unit: t('workbench.summary.itemUnit'),
-      meta: t('workbench.summary.bookmarkMeta'),
-      stats: [
-        {
-          label: t('workbench.summary.weeklyAdded'),
-          value: `+${Number(weeklyStats.value.bookmark || 0)}`,
-        },
-        {
-          label: t('workbench.summary.resourceShare'),
-          value: `${resourceShare(workbenchCounts.value.bookmarkTotal)}%`,
-        },
-      ],
-      progress: resourceShare(workbenchCounts.value.bookmarkTotal),
-      progressLabel: t('workbench.summary.resourceShareDetail', {
-        percent: resourceShare(workbenchCounts.value.bookmarkTotal),
-      }),
       icon: icon.resource.bookmark,
       to: '/home',
     },
@@ -660,47 +428,13 @@
       key: 'note',
       label: t('workbench.summary.noteTotal'),
       value: workbenchCounts.value.noteTotal,
-      unit: t('workbench.summary.itemUnit'),
-      meta: t('workbench.summary.noteMeta'),
-      stats: [
-        {
-          label: t('workbench.summary.weeklyUpdated'),
-          value: `+${Number(weeklyStats.value.note || 0)}`,
-        },
-        {
-          label: t('workbench.summary.resourceShare'),
-          value: `${resourceShare(workbenchCounts.value.noteTotal)}%`,
-        },
-      ],
-      progress: resourceShare(workbenchCounts.value.noteTotal),
-      progressLabel: t('workbench.summary.resourceShareDetail', {
-        percent: resourceShare(workbenchCounts.value.noteTotal),
-      }),
       icon: icon.resource.note,
       to: '/noteLibrary',
     },
     {
-      key: 'cloud',
-      label: t('workbench.summary.cloudOverview'),
+      key: 'file',
+      label: t('workbench.chart.fileTotal'),
       value: workbenchCounts.value.fileTotal,
-      unit: t('workbench.summary.fileUnit'),
-      meta: t('workbench.summary.cloudMeta'),
-      stats: [
-        {
-          label: t('workbench.summary.weeklyUploaded'),
-          value: `+${Number(weeklyStats.value.file || 0)}`,
-        },
-        {
-          label: t('workbench.summary.storageUsage'),
-          value: `${storagePercent.value}%`,
-        },
-      ],
-      progress: storagePercent.value,
-      progressLabel: t('workbench.summary.cloudOverviewExtra', {
-        used: formatStorageSize(cloud.usedSpace),
-        total: formatStorageSize(maxSpaceMb.value),
-        percent: storagePercent.value,
-      }),
       icon: icon.resource.file,
       to: '/cloudSpace',
     },
@@ -708,144 +442,126 @@
       key: 'tag',
       label: t('workbench.summary.tagTotal'),
       value: workbenchCounts.value.tagTotal,
-      unit: t('workbench.summary.itemUnit'),
-      meta: t('workbench.summary.tagMeta'),
-      stats: [
-        {
-          label: t('workbench.summary.weeklyAdded'),
-          value: `+${Number(weeklyStats.value.tag || 0)}`,
-        },
-        {
-          label: t('workbench.summary.mostUsedTag'),
-          value: summaryTopTag.value?.name || t('workbench.summary.noTopTag'),
-        },
-      ],
-      progress: resourceShare(Number(summaryTopTag.value?.resourceTotal || 0)),
-      progressLabel: summaryTopTag.value
-        ? t('workbench.summary.topTagDetail', {
-            name: summaryTopTag.value.name,
-            count: Number(summaryTopTag.value.resourceTotal || 0),
-          })
-        : t('workbench.summary.noTagRelations'),
       icon: icon.resource.tag,
       to: '/manage/tagMg',
     },
   ]);
-
-  const CONTINUE_ITEM_LIMIT = 4;
-  const continueTabOptions = computed(() => [
-    { key: 'notes', label: t('workbench.tabs.recentNotes'), badge: recentNoteTable.value.length },
-    { key: 'files', label: t('workbench.tabs.recentFiles'), badge: recentFileTable.value.length },
-    { key: 'bookmarks', label: t('workbench.tabs.frequentBookmarks'), badge: commonBookmarkTable.value.length },
-    ...(projectEntryVisible.value ? [{ key: 'projects', label: t('toolbox.project.myProjects') }] : []),
-  ]);
-
-  const activeContinueItems = computed<ContinueItem[]>(() => {
-    if (activeContinueTab.value === 'files') {
-      return recentFileTable.value.slice(0, CONTINUE_ITEM_LIMIT).map((file) => ({
-        key: `file-${file.id || file.fileName}`,
-        type: 'file',
-        title: file.fileName || t('workbench.table.fileName'),
-        description: file.folderName || t('workbench.meta.cloudFile'),
-        meta: `${formatDateLabel(file.uploadTime)} · ${formatStorageSize(Number(file.fileSizeMB || 0))}`,
-        icon: icon.resource.file,
-        raw: file,
-      }));
-    }
-    if (activeContinueTab.value === 'bookmarks') {
-      return commonBookmarkTable.value.slice(0, CONTINUE_ITEM_LIMIT).map((bookmark) => ({
-        key: `bookmark-${bookmark.id || bookmark.name}`,
-        type: 'bookmark',
-        title: bookmark.name || t('workbench.table.bookmark'),
-        description: bookmark.url || t('workbench.meta.savedBookmark'),
-        meta: t('workbench.meta.visitCount', { count: Number(bookmark.count || 0) }),
-        icon: icon.resource.bookmark,
-        raw: bookmark,
-      }));
-    }
-    return recentNoteTable.value.slice(0, CONTINUE_ITEM_LIMIT).map((note) => ({
-      key: `note-${note.id || note.title}`,
-      type: 'note',
-      title: note.title || t('noteDetail.unnamedDoc'),
-      description: t('workbench.meta.tagCount', { count: Number(note.tagCount || 0) }),
-      meta: formatDateLabel(note.updateTime),
-      icon: icon.resource.note,
-      raw: note,
-    }));
+  const importResult = ref<Receipt | null>(null);
+  watch(dailyBriefOwnerKey, () => { importResult.value = null; });
+  const allowPins = computed(() => Boolean(personalDeskOwner(user)));
+  const starter = computed(() => allowPins.value && emptyWorkspace.value);
+  const organizeEntry = computed(() => ({ key: 'organize', value: organizer.attentionCount ?? inbox.pendingTotal }));
+  const quickCreateActions = computed(
+    () =>
+      [
+        { type: 'bookmark', label: t('workbench.actions.addBookmark.label'), icon: icon.resource.bookmark },
+        { type: 'note', label: t('workbench.actions.addNote.label'), icon: icon.resource.note },
+        { type: 'file', label: t('workbench.actions.uploadFile.label'), icon: icon.toolbox.upload },
+        { type: 'todo', label: t('workbench.actions.addTodo.label'), icon: icon.todoWorkspace.checkSquare },
+      ] as const,
+  );
+  const pinKeys = ref<string[]>([]);
+  const opened = ref<{ key: string; at: number }[]>([]);
+  const activeContinueTab = ref<ContinueTab>('updated');
+  watch(projectEntryVisible, (visible) => {
+    if (!visible && activeContinueTab.value === 'projects') activeContinueTab.value = 'updated';
   });
-
-  const quickCreateActions = computed(() =>
-    [
-      {
-        key: 'bookmark',
-        type: 'bookmark' as ActionCaptureType,
-        label: t('workbench.actions.addBookmark.label'),
-        desc: t('workbench.actions.addBookmark.desc'),
-        icon: icon.resource.bookmark,
-      },
-      {
-        key: 'note',
-        type: 'note' as ActionCaptureType,
-        label: t('workbench.actions.addNote.label'),
-        desc: t('workbench.actions.addNote.desc'),
-        icon: icon.resource.note,
-      },
-      {
-        key: 'file',
-        type: 'file' as ActionCaptureType,
-        label: t('workbench.actions.uploadFile.label'),
-        desc: t('workbench.actions.uploadFile.quickDesc'),
-        icon: icon.resource.file,
-      },
-      {
-        key: 'todo',
-        type: 'todo' as ActionCaptureType,
-        label: t('workbench.actions.addTodo.label'),
-        desc: t('workbench.actions.addTodo.desc'),
-        icon: icon.noteDetail.toolbar.todo,
-      },
-    ].sort((a, b) => Number(quickActionUsage.value[b.key] || 0) - Number(quickActionUsage.value[a.key] || 0)),
-  );
-
-  const todaySummaryItems = computed(() => [
-    {
-      key: 'todo',
-      label: t('workbench.today.todoPending'),
-      value: inbox.todoPendingTotal,
-      hint: t('workbench.today.todoPendingHint'),
-    },
-    {
-      key: 'organize',
-      label: t('workbench.today.inboxPending'),
-      value: organizer.attentionCount ?? inbox.pendingTotal,
-      hint: t('workbench.today.inboxPendingHint'),
-    },
-    {
-      key: 'notification',
-      label: t('workbench.today.unreadNotification'),
-      value: todayStats.value.unreadNotificationTotal,
-      hint: t('workbench.today.unreadNotificationHint'),
-    },
+  const continueTabOptions = computed(() => [
+    { key: 'opened', label: t('workbench.desk.opened') },
+    { key: 'updated', label: t(props.mobile ? 'workbench.desk.shortUpdated' : 'workbench.desk.updated') },
+    { key: 'bookmarks', label: t(props.mobile ? 'workbench.chart.bookmark' : 'workbench.desk.frequent') },
+    ...(projectEntryVisible.value
+      ? [{ key: 'projects', label: t(props.mobile ? 'workbench.desk.projects' : 'toolbox.project.myProjects') }]
+      : []),
   ]);
-  const actionOverviewTotal = computed(
-    () => Number(inbox.todoPendingTotal || 0) + Number((organizer.attentionCount ?? inbox.pendingTotal) || 0),
+  function itemFor(type: ContinueItemType, raw: any): ContinueItem {
+    const stamp = raw.updateTime || raw.uploadTime || raw.savedAt;
+    return {
+      key: type + '-' + raw.id,
+      type,
+      raw,
+      icon: icon.resource[type],
+      title: raw.title || raw.fileName || raw.name || t('noteDetail.unnamedDoc'),
+      description:
+        raw.folderName ||
+        (raw.tagCount ? t('workbench.meta.tagCount', { count: raw.tagCount }) : t('workbench.chart.' + type)),
+      meta: stamp ? formatDateLabel(stamp) : t('workbench.meta.visitCount', { count: Number(raw.count || 0) }),
+      timestamp: Date.parse(stamp) || 0,
+    };
+  }
+  function itemsFor(type: ContinueItemType, rows: any[]) {
+    return rows.filter((row) => row?.id).map((row) => itemFor(type, row));
+  }
+  const updated = computed(() =>
+    [
+      ...itemsFor('file', recentFileTable.value),
+      ...itemsFor('note', recentNoteTable.value),
+      ...itemsFor('bookmark', recentBookmarkTable.value),
+    ].sort((a, b) => b.timestamp - a.timestamp),
   );
+  const frequent = computed(() => itemsFor('bookmark', commonBookmarkTable.value));
+  const deskMap = computed(
+    () =>
+      new Map(
+        [
+          ...itemsFor('file', restored.value.files),
+          ...itemsFor('note', restored.value.notes),
+          ...itemsFor('bookmark', restored.value.bookmarks),
+          ...frequent.value,
+          ...updated.value,
+        ].map((item) => [item.key, item]),
+      ),
+  );
+  const pins = computed(() => pinKeys.value.flatMap((key) => deskMap.value.get(key) || []));
+  const historyItems = computed(() =>
+    opened.value.flatMap(({ key, at }) => {
+      const item = deskMap.value.get(key);
+      return item ? [{ ...item, meta: formatDateLabel(at) }] : [];
+    }),
+  );
+  const collection = computed(() =>
+    activeContinueTab.value === 'opened'
+      ? historyItems.value
+      : activeContinueTab.value === 'bookmarks'
+        ? frequent.value
+        : updated.value,
+  );
+  const activeContinueItems = computed(() => collection.value.slice(0, props.mobile ? 4 : 7));
+  function pinLabel(item: ContinueItem) {
+    return t(pinKeys.value.includes(item.key) ? 'workbench.desk.unpin' : 'workbench.desk.pin') + ' · ' + item.title;
+  }
+  function togglePin(item: ContinueItem) {
+    if (!allowPins.value) return;
+    const keys = pins.value.map((pin) => pin.key);
+    if (keys.includes(item.key)) pinKeys.value = keys.filter((key) => key !== item.key);
+    else if (keys.length === 3) return message.info(t('workbench.desk.limit'));
+    else pinKeys.value = [...keys, item.key];
+    try {
+      saveDeskPins(user, pinKeys.value);
+    } catch {
+      message.warning(t('workbench.desk.localOnly'));
+    }
+  }
+  function openActiveCollection() {
+    if (activeContinueTab.value === 'projects') return router.push('/toolbox/research_workspace?entry=workbench');
+    if (activeContinueTab.value === 'bookmarks') return router.push('/manage/bookmarkMg');
+    panel.value = 'list';
+  }
+  function openStatsModule(path: string) {
+    void closeCurrentMobileOverlayThen(
+      () => (statVisible.value = false),
+      () => router.push(path),
+    );
+  }
+  function openTodaySummaryItem(key: string) {
+    if (key === 'organize') void router.push({ path: '/organize' });
+  }
   const lastUpdatedAt = computed(() => {
     if (!generatedAt.value) return '';
     const date = new Date(generatedAt.value);
     if (Number.isNaN(date.getTime())) return '';
     return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
   });
-
-  function readQuickActionUsage() {
-    try {
-      const value = JSON.parse(localStorage.getItem('workbench-quick-action-usage') || '{}');
-      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-    } catch {
-      return {};
-    }
-  }
-
   const trendChartData = computed(() => {
     const data: { date: string; type: string; value: number }[] = [];
     trendSummary.value.forEach((item) => {
@@ -862,17 +578,6 @@
       value: Number(item.value || 0),
     })),
   );
-  const HOT_TAG_LIMIT = 10;
-  const LATEST_UPDATE_ITEM_LIMIT = 5;
-  const topHotTags = computed(() => hotTagTable.value.slice(0, HOT_TAG_LIMIT));
-  const latestUpdateLog = computed(() => updateLogList.value[0] || null);
-  const latestUpdateItems = computed(() => {
-    const item = latestUpdateLog.value;
-    if (item?.contentMarkdown) return updateLogMarkdownSummaryItems(item.contentMarkdown, LATEST_UPDATE_ITEM_LIMIT);
-    if (Array.isArray(item?.highlights)) return item.highlights.slice(0, LATEST_UPDATE_ITEM_LIMIT);
-    return Array.isArray(item?.list) ? item.list.slice(0, LATEST_UPDATE_ITEM_LIMIT) : [];
-  });
-
   function displayCount(value: number) {
     return value > 99 ? '99+' : String(Number(value || 0));
   }
@@ -886,23 +591,6 @@
     const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
     if (sameDay) return t('workbench.meta.todayAt', { time });
     return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${time}`;
-  }
-
-  function recordSummaryNavigation(label: string) {
-    recordOperation({ module: '工作台', operation: `查看${label}` });
-  }
-
-  function openTodaySummaryItem(key: string) {
-    if (key === 'notification') {
-      recordOperation({ module: '工作台', operation: '从今日待处理打开通知铃铛' });
-      openNotificationPanel();
-      return;
-    }
-    recordOperation({
-      module: '工作台',
-      operation: key === 'todo' ? '从待处理总览查看未完成待办' : '从待处理总览打开整理中心',
-    });
-    router.push(key === 'todo' ? { path: '/inbox', query: { tab: 'todo' } } : { path: '/organize' });
   }
 
   function openGrowthTasks() {
@@ -922,8 +610,6 @@
     if (blockGuestWrite('workbench-quick-capture', t('inbox.guestPrompt'))) return;
     recordOperation(OPERATION_LOG_MAP.inbox.openCapture);
     if (type) {
-      quickActionUsage.value = { ...quickActionUsage.value, [type]: Date.now() };
-      localStorage.setItem('workbench-quick-action-usage', JSON.stringify(quickActionUsage.value));
       inbox.openQuickCapture(type);
       return;
     }
@@ -931,20 +617,8 @@
     inbox.openQuickCapture();
   }
 
-  function openActiveCollection() {
-    if (activeContinueTab.value === 'projects') {
-      void router.push('/toolbox/research_workspace?entry=workbench');
-      return;
-    }
-    const routeMap: Record<Exclude<ContinueTab, 'projects'>, string> = {
-      notes: '/noteLibrary',
-      files: '/cloudSpace',
-      bookmarks: '/manage/bookmarkMg',
-    };
-    router.push(routeMap[activeContinueTab.value]);
-  }
-
   function openContinueItem(item: ContinueItem) {
+    panel.value = null;
     if (item.type === 'note') {
       recordOperation({ module: '工作台', operation: `查看近期笔记【${item.title}】` });
       router.push(
@@ -959,6 +633,10 @@
     }
     if (item.type === 'file') {
       recordOperation({ module: '工作台', operation: `预览近期文件【${item.title}】` });
+      if (props.mobile) {
+        void router.push({ path: '/cloudSpace', query: { fileId: String(item.raw.id) } });
+        return;
+      }
       activeFile.value = item.raw;
       fileVisible.value = true;
       return;
@@ -976,11 +654,6 @@
     router.push(tag?.id ? `/tag/${tag.id}` : '/manage/tagMg');
   }
 
-  function openUpdateLogs() {
-    recordOperation(OPERATION_LOG_MAP.workbenches.moreLog);
-    router.push('/updateLogs');
-  }
-
   /**
    * silent: 回到前台的静默补刷 —— 不进骨架屏、失败不弹错误条(保留屏上旧数据),
    * 并把失败抛给调用方，让 useForegroundRefresh 保留陈旧计时、下次唤醒再试。
@@ -995,12 +668,13 @@
       requestId === workbenchRequestId &&
       owner === [user.id, user.role, user.adminContext?.subjectUserId, user.adminContext?.mode].join('|');
     const silent = options.silent === true;
-    if (!silent) {
-      loadingWorkbench.value = true;
-      workbenchError.value = null;
-    }
+    if (!silent) loadingWorkbench.value = true;
     try {
-      const res = await apiBasePost('/api/workbench/summary', {}, { silent });
+      const res = await apiBasePost(
+        props.mobile ? '/api/workbench/today' : '/api/workbench/summary',
+        { deskKeys: [...pinKeys.value, ...opened.value.map((entry) => entry.key)] },
+        { silent },
+      );
       if (!isCurrent()) return;
       if (res.status !== 200) {
         const failure = {
@@ -1011,7 +685,62 @@
         workbenchError.value = failure;
         return;
       }
+      workbenchError.value = null;
       const data = res.data || {};
+      emptyWorkspace.value =
+        data.emptyWorkspace === true ||
+        (data.emptyWorkspace === undefined &&
+          data.counts?.noteTotal === 0 &&
+          data.counts?.fileTotal === 0 &&
+          data.counts?.bookmarkTotal === 0);
+      if (props.mobile) {
+        inbox.todoOverdueTotal = Number(data.today?.overdueTotal || 0);
+        inbox.todoDueTodayTotal = Number(data.today?.dueTodayTotal || 0);
+        inbox.todoAttentionTotal = inbox.todoOverdueTotal + inbox.todoDueTodayTotal;
+      }
+      todayStats.value = {
+        actionTotal: Number(data.today?.actionTotal || 0),
+        todoPendingTotal: Number(data.today?.todoPendingTotal || 0),
+        unreadNotificationTotal: Number(data.today?.unreadNotificationTotal || 0),
+        inboxPendingTotal: Number(data.today?.inboxPendingTotal || 0),
+      };
+      smartTodos.value = Array.isArray(data.today?.smartTodos) ? data.today.smartTodos : [];
+
+      inbox.pendingTotal = todayStats.value.inboxPendingTotal;
+      inbox.todoPendingTotal = todayStats.value.todoPendingTotal;
+      inbox.actionTotal = todayStats.value.actionTotal;
+      generatedAt.value = String(data.generatedAt || new Date().toISOString());
+      hotTagTable.value = Array.isArray(data.hotTags) ? data.hotTags : [];
+      recentNoteTable.value = Array.isArray(data.recentNotes) ? data.recentNotes : [];
+      recentBookmarkTable.value = Array.isArray(data.recentBookmarks) ? data.recentBookmarks : [];
+      restored.value = data.desk || { notes: [], files: [], bookmarks: [] };
+      recentFileTable.value = Array.isArray(data.recentFiles) ? data.recentFiles : [];
+      if (activeContinueTab.value === 'opened' && !historyItems.value.length) activeContinueTab.value = 'updated';
+    } catch (error: any) {
+      if (!isCurrent()) return;
+      if (silent) throw error;
+      workbenchError.value = {
+        message: error?.message || t('common.requestFailedDescription'),
+        requestId: error?.requestId,
+      };
+    } finally {
+      if (isCurrent()) loadingWorkbench.value = false;
+    }
+  }
+
+  const extraRequest = { stats: 0, bookmarks: 0 };
+  async function loadExtra(section: 'stats' | 'bookmarks') {
+    const request = ++extraRequest[section];
+    extraLoading.value[section] = true;
+    try {
+      const res = await apiBasePost('/api/workbench/summary', { section }, { silent: true });
+      if (request !== extraRequest[section]) return;
+      if (res.status !== 200) throw new Error(res.msg || t('common.requestFailed'));
+      const data = res.data || {};
+      if (section === 'bookmarks') {
+        commonBookmarkTable.value = Array.isArray(data.commonBookmarks) ? data.commonBookmarks : [];
+        return;
+      }
       workbenchCounts.value = {
         bookmarkTotal: Number(data.counts?.bookmarkTotal || 0),
         tagTotal: Number(data.counts?.tagTotal || 0),
@@ -1026,57 +755,24 @@
       cloud.usedSpace = workbenchCounts.value.usedSpace;
       cloud.trashSpace = workbenchCounts.value.trashFileSize;
       cloud.activeSpace = Math.max(0, workbenchCounts.value.usedSpace - workbenchCounts.value.trashFileSize);
-      weeklyStats.value = {
-        bookmark: Number(data.weeklyStats?.bookmark || 0),
-        note: Number(data.weeklyStats?.note || 0),
-        file: Number(data.weeklyStats?.file || 0),
-        tag: Number(data.weeklyStats?.tag || 0),
-      };
-      todayStats.value = {
-        actionTotal: Number(data.today?.actionTotal || 0),
-        todoPendingTotal: Number(data.today?.todoPendingTotal || 0),
-        unreadNotificationTotal: Number(data.today?.unreadNotificationTotal || 0),
-        inboxPendingTotal: Number(data.today?.inboxPendingTotal || 0),
-      };
-      todayOverdueTodos.value = Array.isArray(data.today?.overdueTodos) ? data.today.overdueTodos : [];
-      todayDueTodos.value = Array.isArray(data.today?.dueTodayTodos) ? data.today.dueTodayTodos : [];
-      todayInboxItems.value = Array.isArray(data.today?.inboxItems) ? data.today.inboxItems : [];
-      inbox.pendingTotal = todayStats.value.inboxPendingTotal;
-      inbox.todoPendingTotal = todayStats.value.todoPendingTotal;
-      inbox.actionTotal = todayStats.value.actionTotal;
-      generatedAt.value = String(data.generatedAt || new Date().toISOString());
+
       trendSummary.value = Array.isArray(data.trend) ? data.trend : [];
       fileTypeSummary.value = Array.isArray(data.fileTypeStats) ? data.fileTypeStats : [];
-      commonBookmarkTable.value = Array.isArray(data.commonBookmarks) ? data.commonBookmarks : [];
-      hotTagTable.value = Array.isArray(data.hotTags) ? data.hotTags : [];
-      recentNoteTable.value = Array.isArray(data.recentNotes) ? data.recentNotes : [];
-      recentFileTable.value = Array.isArray(data.recentFiles) ? data.recentFiles : [];
-    } catch (error: any) {
-      if (!isCurrent()) return;
-      if (silent) throw error;
-      workbenchError.value = {
-        message: error?.message || t('common.requestFailedDescription'),
-        requestId: error?.requestId,
-      };
-    } finally {
-      if (isCurrent()) loadingWorkbench.value = false;
-    }
-  }
-
-  async function fetchUpdateLogs() {
-    loadingUpdateLogs.value = true;
-    try {
-      // 工作台只展示最新一条；完整列表含全部 Markdown 正文，按需留给更新日志页读取。
-      const res = await listUpdateLogs({ limit: 1 });
-      updateLogList.value = Array.isArray(res.data?.items) ? res.data.items : [];
     } catch (error) {
-      console.warn('fetchUpdateLogs fallback', error);
-      updateLogList.value = [];
+      if (request !== extraRequest[section]) return;
+      message.error(error instanceof Error ? error.message : t('common.requestFailed'));
+      if (section === 'stats' && statVisible.value) panel.value = null;
+      if (section === 'bookmarks' && activeContinueTab.value === 'bookmarks') activeContinueTab.value = 'updated';
     } finally {
-      loadingUpdateLogs.value = false;
+      if (request === extraRequest[section]) extraLoading.value[section] = false;
     }
   }
-
+  watch(statVisible, (visible) => {
+    if (visible) void loadExtra('stats');
+  });
+  watch(activeContinueTab, (tab) => {
+    if (tab === 'bookmarks') void loadExtra('bookmarks');
+  });
   const initRunning = ref(false);
   const initializedOwner = ref('');
   const pendingInitOwner = ref('');
@@ -1095,13 +791,13 @@
     if (!force && initializedOwner.value === owner) return;
     initRunning.value = true;
     if (initializedOwner.value !== owner) {
+      workbenchError.value = null;
       inbox.resetForOwner(user.id || 'visitor');
       organizer.resetForOwner(owner);
     }
     try {
       await Promise.allSettled([
         fetchWorkbenchSummary(),
-        fetchUpdateLogs(),
         loadDashboard(),
         loadGrowthTasks(true),
         refreshDailyReview(),
@@ -1128,6 +824,7 @@
   watch(
     () => inbox.captureRevision,
     () => {
+      if (inbox.lastCapturedType !== 'todo') activeContinueTab.value = 'updated';
       void Promise.allSettled([
         fetchWorkbenchSummary({ silent: true }),
         organizer.loadSummary({ silent: true }),
@@ -1137,12 +834,45 @@
   );
 
   async function refreshTodayActions() {
-    await Promise.all([fetchWorkbenchSummary({ silent: true }), dailyBriefCardRef.value?.refresh()]);
+    await Promise.allSettled([fetchWorkbenchSummary(), dailyBriefCardRef.value?.refresh()]);
   }
 
+  useDeskChanges(user, (desk) => {
+    const previousKeys = new Set([...pinKeys.value, ...opened.value.map((entry) => entry.key)]);
+    pinKeys.value = desk.pins;
+    opened.value = desk.opened;
+    // 已有资料可直接重排。其他标签页新打开、且不在当前摘要内的资料需要补取。
+    const keys = [...desk.pins, ...desk.opened.map((entry) => entry.key)];
+    if (keys.some((key) => !previousKeys.has(key) && !deskMap.value.has(key))) {
+      void fetchWorkbenchSummary({ silent: true }).catch(() => {});
+    }
+  });
+
   watch(
-    () => [user.id, user.role, user.adminContext?.subjectUserId, user.adminContext?.mode],
-    () => init(),
+    () => [dailyBriefOwnerKey.value, allowPins.value],
+    () => {
+      panel.value = null;
+      fileVisible.value = false;
+      generatedAt.value = '';
+      extraRequest.stats++;
+      extraRequest.bookmarks++;
+      extraLoading.value = { stats: false, bookmarks: false };
+      emptyWorkspace.value = false;
+      trendSummary.value = [];
+      fileTypeSummary.value = [];
+      recentFileTable.value = [];
+      recentNoteTable.value = [];
+      recentBookmarkTable.value = [];
+      commonBookmarkTable.value = [];
+      hotTagTable.value = [];
+      smartTodos.value = [];
+      restored.value = { notes: [], files: [], bookmarks: [] };
+      const desk = readDesk(personalDeskOwner(user));
+      pinKeys.value = desk.pins;
+      opened.value = desk.opened;
+      activeContinueTab.value = opened.value.length ? 'opened' : 'updated';
+      void init();
+    },
     { immediate: true },
   );
 
@@ -1170,1599 +900,564 @@
     // 首屏还没成功过、或 init 正在跑时不插队：前者没有旧数据可保，后者会重复打同一批请求。
     canRefresh: () => Boolean(initializedOwner.value) && !initRunning.value,
   });
+  defineExpose({ initRunning, refreshWorkbench });
 </script>
-
-<style lang="less" scoped>
+<style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
   .workbenches-container {
-    --workbench-content-border: var(--card-border-color);
-    --workbench-action-border: color-mix(in srgb, var(--card-border-color) 64%, transparent);
-
-    [data-theme='night'] & {
-      --workbench-content-border: var(--workbench-border-color);
-      --workbench-action-border: var(--workbench-border-color);
-    }
-
-    width: 100%;
     height: 100%;
-    box-sizing: border-box;
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    padding: var(--ui-space-14, 14px) clamp(var(--ui-space-18, 18px), 1.8vw, var(--ui-space-36, 36px)) var(--ui-space-32, 32px);
-    background: var(--background-color);
-  }
-  .workbench-error {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-16, 16px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    border: 1px solid color-mix(in srgb, var(--danger-color, #d14343) 32%, transparent);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--danger-color, #d14343) 8%, var(--card-background));
-    > div {
-      display: grid;
-      gap: var(--ui-space-3, 3px);
-    }
-    strong {
-      color: var(--text-color);
-    }
-    span,
-    small {
-      color: var(--desc-color);
-    }
-  }
-
-  .workbench-shell {
     width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .workbench-header {
-    min-height: var(--ui-layout-56, 56px);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-20, 20px);
-  }
-
-  .workbench-heading {
-    min-width: 0;
-  }
-
-  .workbench-title-row {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-  }
-
-  .workbench-title-accent {
-    width: 8px;
-    height: 8px;
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: var(--primary-color);
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 10%, transparent);
-  }
-
-  .workbench-heading h1,
-  .panel-header h2,
-  .section-heading h2 {
-    margin: 0;
-    color: var(--text-color);
-  }
-
-  .workbench-heading h1 {
-    font-size: clamp(var(--ui-font-22, 22px), 2vw, var(--ui-font-28, 28px));
-    line-height: 1.2;
-    font-weight: 750;
-    letter-spacing: -0.025em;
-  }
-
-  .workbench-title-action {
-    max-width: 100%;
-    height: auto;
-    padding: 0;
-    overflow: hidden;
-    border-radius: 5px;
-    color: inherit;
-    background: transparent !important;
-    font: inherit;
-    line-height: inherit;
-    letter-spacing: inherit;
-    text-overflow: ellipsis;
-    transition: color 0.18s ease;
-
-    &:hover,
-    &:focus-visible {
-      color: var(--primary-color);
-      background: transparent !important;
-      outline: none;
-    }
-
-    &:focus-visible {
-      text-decoration: underline;
-      text-underline-offset: 4px;
-    }
-  }
-
-  .workbench-heading p,
-  .panel-header p,
-  .section-heading p {
-    margin: var(--ui-space-5, 5px) 0 0;
-    color: var(--desc-color);
-  }
-
-  .workbench-heading p {
-    margin: var(--ui-space-3, 3px) 0 0 var(--ui-space-17, 17px);
-    font-size: var(--ui-font-13, 13px);
-  }
-
-  .workbench-data-scope {
-    display: block;
-    min-height: 1.4em;
-    margin: var(--ui-space-3, 3px) 0 0 var(--ui-space-17, 17px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.4;
-  }
-
-  .workbench-data-updated {
-    display: inline-block;
-    min-width: 12em;
-  }
-
-  .workbench-first-fold {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1.65fr) minmax(var(--ui-layout-340, 340px), 1fr);
-    align-items: stretch;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .workbench-first-fold__rail {
-    min-width: 0;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-content: stretch;
-    align-self: stretch;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .workbench-first-fold__rail :deep(.growth-card) {
-    height: 100%;
-  }
-
-  .today-summary {
-    position: relative;
-    overflow: hidden;
-    border: 1px solid var(--card-border-color);
-    border-radius: 14px;
-    background: var(--card-background);
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 36%, transparent);
-  }
-
-  .today-summary::before {
-    content: none;
-  }
-
-  .today-summary-heading {
-    min-width: 0;
-    min-height: var(--ui-layout-54, 54px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-14, 14px);
+    overflow: auto;
+    padding-block: .ui-space(24px) [];
     box-sizing: border-box;
+    background: linear-gradient(
+      var(--background-color) 0,
+      var(--desk-background) var(--ui-layout-200, 200px)
+    );
+  }
+  .desk-shell {
+    width: var(--desk-width, 100%);
+    margin: auto;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-14, 14px);
-    border-bottom: 1px solid var(--card-border-color);
-    color: var(--text-color);
-    background: var(--card-background);
+    gap: var(--desk-gap);
+    grid-template-columns: minmax(0, 1fr);
   }
-
-  .today-summary-heading__copy {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .today-summary-heading__copy strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-16, 16px);
-    line-height: 1.2;
-  }
-
-  .today-summary-heading__copy small,
-  .today-summary-total small,
-  .today-summary-item__copy > span,
-  .today-summary-item__copy small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .today-summary-total {
-    min-width: var(--ui-layout-52, 52px);
-    display: grid;
-    justify-items: end;
-    gap: var(--ui-space-1, 1px);
-  }
-
-  .today-summary-total strong {
-    color: var(--primary-color);
-    font-size: var(--ui-font-30, 30px);
-    line-height: 1;
-    font-weight: 760;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .today-summary-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-10, 10px);
-    margin: 0;
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px) var(--ui-space-9, 9px);
-  }
-
-  .today-summary-body {
-    --today-action-row-height: var(--ui-layout-65, 65px);
-    // 固定容纳标题栏、四条完整待处理行和上下边框，不能随条数或页签变化。
-    /* ui-density-fixed: 末尾 2px 是上下各 1px 边框之和，不能随行高变化。 */
-    --today-work-area-height: calc(var(--ui-layout-40, 40px) + 4 * var(--today-action-row-height) + 2px);
-    display: grid;
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-    align-items: stretch;
-    gap: var(--ui-space-10, 10px);
-    padding: 0 var(--ui-space-12, 12px) var(--ui-space-12, 12px);
-  }
-
-  .today-summary-details {
-    min-width: 0;
-    height: var(--today-work-area-height);
-    min-height: 0;
-    display: flex;
-  }
-
-  .today-summary-details :deep(.today-actions) {
-    gap: 0;
-  }
-
-  .today-summary-details :deep(.today-actions__header) {
-    height: var(--ui-layout-40, 40px);
-    flex: 0 0 var(--ui-layout-40, 40px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
-    box-sizing: border-box;
-    border-bottom: 1px solid var(--surface-divider-color);
-  }
-
-  .today-summary-details :deep(.today-actions__heading) {
-    width: 100%;
+  .desk-header,
+  .row,
+  .links,
+  .actions,
+  .pin,
+  .item,
+  .tags {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--ui-space-8, 8px);
-  }
-
-  .today-summary-details :deep(.today-actions__header strong) {
-    font-size: var(--ui-font-14, 14px);
-  }
-
-  .today-summary-details :deep(.today-actions__header span) {
-    max-width: 54%;
-    overflow: hidden;
-    font-size: var(--ui-font-11, 11px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .today-summary-details :deep(.today-action-row),
-  .today-summary-details :deep(.today-actions__skeleton-row) {
-    height: var(--today-action-row-height);
-    min-height: var(--today-action-row-height);
-  }
-
-  .today-summary-details :deep(.today-actions--contained),
-  .today-continue {
-    border-color: var(--workbench-content-border);
-    background: var(--menu-body-bg-color, var(--card-background));
-  }
-
-  .today-continue {
-    --continue-row-height: var(--ui-layout-44, 44px);
     min-width: 0;
-    height: var(--today-work-area-height);
-    min-height: 0;
-    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--workbench-content-border);
-    border-radius: 12px;
-    background: var(--menu-body-bg-color, var(--card-background));
   }
-
-  .today-continue__body {
-    min-height: 0;
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .today-continue__body > :deep(.workshop-entry) {
-    flex: 1 1 auto;
-  }
-  .today-continue__header {
-    margin-bottom: var(--ui-space-4, 4px);
-  }
-
-  .today-continue__header p {
-    display: none;
-  }
-
-  .today-continue :deep(.tab-container) {
-    margin-bottom: var(--ui-space-4, 4px);
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-
-  .today-continue :deep(.is-pill .tab) {
-    min-height: var(--ui-layout-30, 30px);
-    font-weight: 500;
-    padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-  }
-
-  .today-summary-item {
-    --today-accent: var(--primary-color);
-    width: 100%;
-    min-width: 0;
-    min-height: var(--ui-layout-72, 72px);
-    height: auto;
-    padding: var(--ui-space-9, 9px) var(--ui-space-12, 12px);
-    display: block;
-    border: 1px solid var(--workbench-content-border);
-    border-radius: 11px;
-    background: var(--menu-body-bg-color, var(--card-background));
-    color: var(--text-color);
-    text-align: left;
-    cursor: pointer;
-    transition:
-      border-color 0.16s ease,
-      background-color 0.16s ease,
-      transform 0.16s ease;
-  }
-
-  @media (hover: hover) {
-    .today-summary-item:hover {
-      border-color: var(--today-accent);
-      background: color-mix(in srgb, var(--today-accent) 3%, var(--menu-body-bg-color, var(--card-background)));
-      transform: translateY(-1px);
-    }
-  }
-
-  .today-summary-item--todo {
-    --today-accent: var(--primary-color);
-  }
-
-  .today-summary-item--organize {
-    --today-accent: var(--resource-note-color, #00a884);
-    border-color: var(--resource-note-color, #00a884);
-  }
-
-  .today-summary-item--notification {
-    --today-accent: var(--resource-bookmark-color, #615ced);
-  }
-
-  .today-summary-item__copy {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-2, 2px);
-  }
-
-  .today-summary-item__copy > span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 500;
-  }
-
-  .today-summary-item__copy small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .today-summary-item__copy strong {
-    color: var(--today-accent);
-    font-size: var(--ui-font-21, 21px);
-    line-height: 1.1;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .workbench-routine-grid {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .workbench-routine-grid__tasks,
-  .workbench-routine-grid__review {
-    min-width: 0;
-    display: grid;
-    align-content: stretch;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .workbench-brief:empty,
-  .workbench-routine-grid__review:empty {
-    display: none;
-  }
-
-  .workbench-routine-grid__review:empty + .workbench-routine-grid__tasks,
-  .workbench-routine-grid__review:last-child {
-    grid-column: 1 / -1;
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review) {
-    padding: var(--ui-space-11, 11px) var(--ui-space-12, 12px);
-    box-shadow: none;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__item),
-  .workbench-routine-grid__review :deep(.daily-review__state),
-  .workbench-routine-grid__review :deep(.daily-review__loading),
-  .workbench-routine-grid__review :deep(.daily-review__compact-state) {
-    flex: 1 0 auto;
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__footer) {
-    margin-top: var(--ui-space-12, 12px);
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__header) {
-    grid-template-columns: var(--ui-layout-34, 34px) minmax(0, 1fr) auto;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__title-icon) {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    border-radius: 10px;
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__heading h2) {
-    font-size: var(--ui-font-14, 14px);
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__heading p) {
-    font-size: var(--ui-font-10_5, 10.5px);
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__loading),
-  .workbench-routine-grid__review :deep(.daily-review__state) {
-    min-height: var(--ui-layout-82, 82px);
-    margin-top: var(--ui-space-8, 8px);
-  }
-
-  .workbench-routine-grid__review :deep(.daily-review__progress-row) {
-    margin-top: var(--ui-space-7, 7px);
-  }
-
-  .workbench-routine-grid__tasks > .growth-task-grid {
-    min-height: 0;
-  }
-
-  .workbench-routine-grid__tasks > .growth-task-grid > .panel-card {
-    padding: var(--ui-space-16, 16px);
-    box-shadow: none;
-  }
-
-  .workbench-growth-tasks {
-    min-height: 0;
-  }
-
-  .summary-grid {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-auto-rows: minmax(var(--ui-layout-176, 176px), 1fr);
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .growth-task-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .growth-task-grid--single {
-    grid-template-columns: 1fr;
-  }
-
-  .today-growth-panel {
-    height: 100%;
-    min-height: var(--ui-layout-160, 160px);
-  }
-
-  .growth-panel-skeleton {
-    min-height: var(--ui-layout-160, 160px);
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-    pointer-events: none;
-  }
-
-  .growth-panel-skeleton__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .growth-panel-skeleton__title {
-    width: var(--ui-layout-86, 86px);
-    height: 14px;
-  }
-
-  .growth-panel-skeleton__count {
-    width: var(--ui-layout-46, 46px);
-    height: 12px;
-  }
-
-  .growth-panel-skeleton__bar {
-    width: 100%;
-    height: 6px;
-    border-radius: 999px;
-  }
-
-  .growth-panel-skeleton__hint {
-    width: var(--ui-layout-128, 128px);
-    height: 10px;
-  }
-
-  .growth-panel-skeleton__list {
-    min-height: 0;
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .growth-panel-skeleton__row {
-    min-height: var(--ui-layout-34, 34px);
-    padding: var(--ui-space-5, 5px) var(--ui-space-10, 10px);
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--primary-color) 3%, var(--background-color));
-  }
-
-  .growth-panel-skeleton__marker {
-    width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
-    flex: 0 0 auto;
-    border-radius: 50%;
-  }
-
-  .growth-panel-skeleton__copy {
-    min-width: 0;
-    flex: 1 1 auto;
-    display: grid;
-    gap: var(--ui-space-5, 5px);
-  }
-
-  .growth-panel-skeleton__copy .skeleton-block:first-child {
-    width: 42%;
-    height: 11px;
-  }
-
-  .growth-panel-skeleton__copy .skeleton-block:last-child {
-    width: 68%;
-    height: 8px;
-  }
-
-  .growth-panel-skeleton__action {
-    width: var(--ui-layout-58, 58px);
-    height: var(--ui-layout-24, 24px);
-    flex: 0 0 auto;
-  }
-
-  .growth-panel-skeleton__footer {
-    width: var(--ui-layout-116, 116px);
-    height: var(--ui-layout-24, 24px);
-  }
-
-  .summary-card {
-    --summary-accent: var(--primary-color);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    min-width: 0;
-    min-height: var(--ui-layout-176, 176px);
-    padding: var(--ui-space-16, 16px);
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-14, 14px);
-    border: 1px solid color-mix(in srgb, var(--summary-accent) 20%, var(--card-border-color));
-    border-radius: 14px;
-    color: var(--text-color);
-    text-decoration: none;
-    background:
-      radial-gradient(
-        circle at 100% 115%,
-        color-mix(in srgb, var(--summary-accent) 10%, transparent) 0 84px,
-        transparent 85px
-      ),
-      linear-gradient(
-        145deg,
-        color-mix(in srgb, var(--summary-accent) 7%, var(--menu-body-bg-color)),
-        var(--menu-body-bg-color) 62%
-      );
-    box-shadow: 0 10px 26px -24px color-mix(in srgb, var(--summary-accent) 80%, transparent);
-    transition:
-      transform 0.18s ease,
-      border-color 0.18s ease,
-      box-shadow 0.18s ease;
-  }
-
-  .summary-card::before {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: linear-gradient(180deg, var(--summary-accent), transparent 88%);
-  }
-
-  .summary-card:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--summary-accent) 40%, var(--card-border-color));
-    box-shadow: 0 16px 32px -26px color-mix(in srgb, var(--summary-accent) 92%, transparent);
-  }
-
-  .summary-card--bookmark {
-    --summary-accent: var(--resource-bookmark-color, #635bff);
-  }
-
-  .summary-card--note {
-    --summary-accent: var(--resource-note-color, #00a67e);
-  }
-
-  .summary-card--cloud {
-    --summary-accent: var(--resource-file-color, #ff8a00);
-  }
-
-  .summary-card--tag {
-    --summary-accent: var(--resource-tag-color, #e85aad);
-  }
-
-  .summary-icon {
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    flex: 0 0 auto;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--summary-accent);
-    background: color-mix(in srgb, var(--summary-accent) 10%, var(--menu-body-bg-color));
-  }
-
-  .summary-card__header {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-11, 11px);
-  }
-
-  .summary-heading-copy {
-    min-width: 0;
-    flex: 1 1 auto;
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .summary-arrow {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9px;
-    color: var(--summary-accent);
-    background: color-mix(in srgb, var(--summary-accent) 8%, transparent);
-    transition: transform 0.18s ease;
-  }
-
-  .summary-card:hover .summary-arrow {
-    transform: translateX(2px);
-  }
-
-  .summary-label {
-    min-width: 0;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .summary-meta {
-    min-width: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    line-height: 1.25;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .summary-card__metric {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
+  .desk-header {
     gap: var(--ui-space-16, 16px);
+    flex-wrap: wrap;
   }
-
-  .summary-value {
-    min-width: 0;
-    display: flex;
-    align-items: baseline;
-    gap: var(--ui-space-6, 6px);
-  }
-
-  .summary-value > span {
+  h1,
+  h2 {
+    margin: 0;
+    line-height: 1.4;
     color: var(--text-color);
-    font-size: var(--ui-font-30, 30px);
-    line-height: 1.1;
-    font-weight: 780;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.025em;
   }
-
-  .summary-value small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    font-weight: 500;
-    white-space: nowrap;
+  h1 {
+    font-size: .ui-font(26px) [];
   }
-
-  .summary-stats {
-    min-width: min(var(--ui-layout-210, 210px), 56%);
+  h2 {
+    font-size: .ui-font(16px) [];
+  }
+  .date {
+    font-size: .ui-font(13px) [];
+    padding-inline: 0;
+  }
+  .actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+  .actions > button {
+    font-size: .ui-font(13px) [];
+    height: .ui-control(36px) [];
+    padding-inline: .ui-space(15px) [];
+    border-radius: 0.72em;
+    font-weight: 600;
+    background: var(--card-background);
+    border: 1px solid var(--workspace-border);
+    box-shadow: 0 0.15em 0.3em #1f214506;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .actions > button:hover {
+      color: var(--workspace-purple-text);
+      border-color: var(--workspace-purple-text);
+    }
+  }
+  .desk-body {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-7, 7px);
+    grid-template-columns: var(--desk-columns);
+    grid-template-rows: auto 1fr;
+    gap: var(--desk-gap);
+    align-items: start;
   }
-
-  .summary-stat {
-    min-width: 0;
-    padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px);
-    display: grid;
-    gap: var(--ui-space-2, 2px);
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--summary-accent) 6%, var(--menu-body-bg-color));
-  }
-
-  .summary-stat small,
-  .summary-stat strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .summary-stat small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-  }
-
-  .summary-stat strong {
-    color: var(--summary-accent);
-    font-size: var(--ui-font-11_5, 11.5px);
-    font-weight: 700;
-  }
-
-  .summary-progress {
-    margin-top: auto;
-    display: grid;
-    gap: var(--ui-space-7, 7px);
-  }
-
-  .summary-progress__track {
-    height: 5px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--card-border-color) 58%, transparent);
-  }
-
-  .summary-progress__track span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(
-      90deg,
-      var(--summary-accent),
-      color-mix(in srgb, var(--summary-accent) 58%, var(--menu-body-bg-color))
-    );
-  }
-
-  .summary-progress__footer {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-10, 10px);
-    font-size: var(--ui-font-10, 10px);
-  }
-
-  .summary-progress__footer span {
-    min-width: 0;
-    color: var(--desc-color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .summary-progress__footer strong {
-    flex: 0 0 auto;
-    color: var(--summary-accent);
-    font-weight: 700;
-  }
-
-  .summary-skeleton {
-    pointer-events: none;
-  }
-
-  .summary-skeleton__header {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-11, 11px);
-  }
-
-  .summary-skeleton__stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-7, 7px);
-  }
-
-  .skeleton-block {
-    display: block;
-    border-radius: 7px;
-    background: linear-gradient(
-      90deg,
-      var(--bl-input-noBorder-bg-color) 20%,
-      var(--skeleton-body-bg-color) 50%,
-      var(--bl-input-noBorder-bg-color) 80%
-    );
-    background-size: 200% 100%;
-    animation: workbench-skeleton 1.2s infinite;
-  }
-
-  .skeleton-icon {
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    flex: 0 0 auto;
-  }
-
-  .skeleton-label {
-    width: 36%;
-    height: 13px;
-  }
-
-  .skeleton-value {
-    width: 25%;
-    height: var(--ui-layout-30, 30px);
-  }
-
-  .skeleton-stat {
-    height: var(--ui-layout-38, 38px);
-  }
-
-  .skeleton-meta {
-    width: 78%;
-    height: 7px;
-    margin-top: auto;
-  }
-
-  .primary-grid {
+  .desk-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--ui-space-12, 12px);
-    align-items: stretch;
+    gap: var(--desk-gap);
   }
-
-  .panel-card {
-    min-width: 0;
-    padding: var(--ui-space-16, 16px);
-    box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 72%, transparent);
-    border-radius: 14px;
-    color: var(--text-color);
-    background: var(--menu-body-bg-color);
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 38%, transparent);
+  .workbench-brief.starter {
+    grid-column: 1 / -1;
   }
-
-  .panel-header,
-  .section-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
+  .workbench-brief.starter:not(:empty) ~ aside {
+    grid-row: 2;
   }
-
-  .panel-header {
-    margin-bottom: var(--ui-space-12, 12px);
-  }
-
-  .panel-header h2,
-  .section-heading h2 {
-    font-size: var(--ui-font-15, 15px);
-    line-height: 1.3;
-    font-weight: 700;
-  }
-
-  .panel-header p,
-  .section-heading p {
-    font-size: var(--ui-font-11_5, 11.5px);
-    line-height: 1.4;
-  }
-
-  .quiet-button {
-    flex: 0 0 auto;
-    gap: var(--ui-space-4, 4px);
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--menu-body-bg-color));
-  }
-
-  .content-list {
-    min-height: 0;
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .content-row {
-    width: 100%;
-    height: var(--continue-row-height);
-    padding: var(--ui-space-4, 4px) var(--ui-space-7, 7px);
-    gap: var(--ui-space-8, 8px);
-    justify-content: flex-start;
-    border-radius: 0;
-    line-height: 1.4;
-    background: transparent;
-  }
-
-  .content-list--distributed > .content-row,
-  .content-list--distributed > .content-skeleton-row {
-    min-height: var(--continue-row-height);
-    height: auto;
-    flex: 1 1 0;
-  }
-
-  .content-row + .content-row {
-    border-top: 1px solid var(--surface-divider-color);
-  }
-
-  .content-row:hover {
-    background: color-mix(in srgb, var(--primary-color) 6%, var(--menu-body-bg-color));
-  }
-
-  .content-row-icon {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--primary-color) 8%, transparent);
-  }
-
-  .content-row-icon--bookmark {
-    color: var(--resource-bookmark-color, #635bff);
-    background: color-mix(in srgb, var(--resource-bookmark-color, #635bff) 9%, transparent);
-  }
-
-  .content-row-icon--note {
-    color: var(--resource-note-color, #00a67e);
-    background: color-mix(in srgb, var(--resource-note-color, #00a67e) 9%, transparent);
-  }
-
-  .content-row-icon--file {
-    color: var(--resource-file-color, #ff8a00);
-    background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 9%, transparent);
-  }
-
-  .content-row-main {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .content-row-main strong,
-  .content-row-main span {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .content-row-main strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 500;
-  }
-
-  .content-row-main span,
-  .content-row-meta {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  .content-row-meta {
-    max-width: var(--ui-layout-145, 145px);
-    flex: 0 0 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .content-list--loading {
-    gap: 0;
-  }
-
-  .content-skeleton-row {
-    height: var(--continue-row-height);
-    padding: var(--ui-space-4, 4px) var(--ui-space-7, 7px);
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .skeleton-row-icon {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    flex: 0 0 auto;
-  }
-
-  .content-skeleton-copy {
-    min-width: 0;
-    flex: 1 1 auto;
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .content-skeleton-title {
-    width: min(62%, var(--ui-layout-180, 180px));
-    height: 10px;
-  }
-
-  .content-skeleton-subtitle {
-    width: min(38%, var(--ui-layout-110, 110px));
-    height: 7px;
-  }
-
-  .skeleton-row-meta {
-    width: 16%;
-    height: 10px;
-    margin-left: auto;
-  }
-
-  .quick-create-panel {
-    height: auto;
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-  }
-
-  .quick-create-panel .panel-header {
-    margin-bottom: var(--ui-space-7, 7px);
-  }
-
-  .quick-create-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .quick-create-action {
-    width: 100%;
-    height: var(--ui-layout-38, 38px);
-    padding: 0 var(--ui-space-9, 9px);
-    gap: var(--ui-space-10, 10px);
-    justify-content: flex-start;
-    line-height: 1.2;
-    border: 1px solid var(--workbench-action-border);
-    background: color-mix(in srgb, var(--primary-color) 3%, var(--menu-body-bg-color));
-  }
-
-  .quick-create-action:hover {
-    border-color: color-mix(in srgb, var(--primary-color) 24%, var(--workbench-content-border));
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--menu-body-bg-color));
-  }
-
-  .quick-create-icon {
-    width: var(--ui-layout-26, 26px);
-    height: var(--ui-layout-26, 26px);
-    flex: 0 0 auto;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 9%, transparent);
-  }
-
-  .quick-create-icon--bookmark {
-    color: var(--resource-bookmark-color, #635bff);
-    background: color-mix(in srgb, var(--resource-bookmark-color, #635bff) 10%, transparent);
-  }
-
-  .quick-create-icon--note {
-    color: var(--resource-note-color, #00a67e);
-    background: color-mix(in srgb, var(--resource-note-color, #00a67e) 10%, transparent);
-  }
-
-  .quick-create-icon--file {
-    color: var(--resource-file-color, #ff8a00);
-    background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 10%, transparent);
-  }
-
-  .quick-create-action > span:last-child {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-  }
-
-  .quick-create-action strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-12_5, 12.5px);
-    font-weight: 650;
-  }
-
-  .quick-create-action small {
+  .workbench-brief:empty {
     display: none;
   }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded) {
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    gap: var(--ui-space-6, 6px);
-    border-color: var(--card-border-color);
-    border-radius: 14px;
-    background: var(--card-background);
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 36%, transparent);
+  aside {
+    --desk-pad: var(--ui-space-18, 18px);
+    grid-column: 2;
+    grid-row: 1/3;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--desk-gap);
   }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded .growth-progress-area) {
-    min-height: var(--ui-layout-23, 23px);
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded .growth-insight) {
-    padding: var(--ui-space-5, 5px);
-  }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded .growth-insight__icon) {
-    width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-22, 22px);
-  }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded .growth-next) {
-    min-height: var(--ui-layout-44, 44px);
-    padding: var(--ui-space-5, 5px) var(--ui-space-8, 8px);
-  }
-
-  .workbench-first-fold__rail :deep(.growth-card--expanded .growth-next__icon) {
-    width: var(--ui-layout-26, 26px);
-    height: var(--ui-layout-26, 26px);
-  }
-
-  .analytics-section {
+  .continue-panel {
     display: flex;
     flex-direction: column;
+    gap: .ui-space(12px) [];
+    min-width: 0;
+    border: 1px solid var(--workspace-border);
+    border-radius: var(--desk-radius);
+    padding: .ui-space(18px) [] var(--desk-pad) .ui-space(10px) [];
+    background: var(--card-background);
+    box-shadow: var(--desk-shadow);
   }
-
-  .section-heading {
-    padding: var(--ui-space-2, 2px) var(--ui-space-2, 2px) 0;
+  .row {
+    justify-content: space-between;
+    flex-wrap: wrap;
   }
-
-  .lower-grid {
+  .links {
+    flex-wrap: wrap;
+  }
+  .links > .b_btn {
+    padding-inline: .ui-space(9px) [];
+    font-size: .ui-font(12.5px) [];
+    border-color: var(--workspace-border);
+  }
+  .links :deep(.btn-icon) {
+    color: var(--workspace-purple-text);
+  }
+  .links b {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    border-radius: 1em;
+    font-size: .ui-font(12px) [];
+    line-height: .ui-layout(18px) [];
+    padding-inline: .ui-space(6px) [];
+  }
+  .pins {
     display: grid;
-    grid-template-columns: minmax(var(--ui-layout-280, 280px), 0.72fr) minmax(0, 1.28fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--ui-space-12, 12px);
   }
-
-  .hot-tags-panel,
-  .latest-update-panel {
-    min-height: var(--ui-layout-300, 300px);
+  .note {
+    --tone: var(--resource-note-color, #00a884);
   }
-
-  .latest-update-panel {
-    padding: var(--ui-space-20, 20px);
-    border-radius: 18px;
+  .file {
+    --tone: var(--resource-file-color, #fa8500);
+  }
+  .bookmark {
+    --tone: var(--primary-color);
+  }
+  .pin {
+    padding: var(--ui-space-9, 9px);
+    border: 1px solid var(--surface-divider-color);
+    border-color: color-mix(in srgb, var(--tone) 20%, var(--card-background));
+    border-radius: 0.85em;
     background: linear-gradient(
-      145deg,
-      var(--menu-body-bg-color) 0%,
-      color-mix(in srgb, var(--primary-color) 2.5%, var(--menu-body-bg-color)) 100%
+      105deg,
+      color-mix(in srgb, var(--tone) 6%, var(--card-background)),
+      var(--card-background)
     );
-    box-shadow: 0 18px 44px -38px rgba(30, 27, 75, 0.38);
   }
-
-  .latest-update-panel .panel-header {
-    margin-bottom: var(--ui-space-16, 16px);
-  }
-
-  .latest-update-panel .panel-header > div {
-    position: relative;
-    padding-left: var(--ui-space-14, 14px);
-  }
-
-  .latest-update-panel .panel-header > div::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 1px;
-    width: 4px;
-    height: var(--ui-layout-34, 34px);
-    border-radius: 999px;
-    background: var(--primary-color);
-  }
-
-  .latest-update-panel .panel-header h2 {
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 750;
-    letter-spacing: -0.01em;
-  }
-
-  .latest-update-panel .panel-header p {
-    margin-top: var(--ui-space-5, 5px);
-    font-size: var(--ui-font-11_5, 11.5px);
-  }
-
-  .latest-update-panel .quiet-button {
-    min-height: var(--ui-layout-34, 34px);
-    padding: 0 var(--ui-space-12, 12px);
-    border: 1px solid var(--primary-color);
-    border-radius: 10px;
-    background: var(--menu-body-bg-color);
-  }
-
-  .tag-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .tag-row {
-    width: 100%;
-    height: var(--ui-layout-30, 30px);
-    padding: 0 var(--ui-space-8, 8px);
-    gap: var(--ui-space-9, 9px);
-    justify-content: flex-start;
-    background: transparent;
-  }
-
-  .tag-row:hover {
-    background: color-mix(in srgb, var(--resource-tag-color, #e85aad) 7%, var(--menu-body-bg-color));
-  }
-
-  .tag-rank {
-    width: var(--ui-layout-20, 20px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tag-name {
-    min-width: 0;
+  .pin-main,
+  .item-main {
     flex: 1;
-    color: var(--text-color);
-    font-size: var(--ui-font-12, 12px);
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tag-resource-count {
-    flex: 0 0 auto;
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-  }
-
-  .tag-list--loading {
-    gap: var(--ui-space-10, 10px);
-  }
-
-  .tag-skeleton {
-    width: 100%;
-    height: var(--ui-layout-20, 20px);
-  }
-
-  .latest-update-content {
-    min-height: var(--ui-layout-216, 216px);
-    box-sizing: border-box;
-    overflow: hidden;
-    border: 1px solid var(--card-border-color);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--menu-body-bg-color) 94%, var(--bl-input-noBorder-bg-color));
-  }
-
-  .latest-update-title {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    min-height: var(--ui-layout-54, 54px);
-    padding: 0 var(--ui-space-14, 14px);
-    border-bottom: 1px solid var(--card-border-color);
-    background: color-mix(in srgb, var(--primary-color) 4%, var(--menu-body-bg-color));
-  }
-
-  .update-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--primary-color);
-    border: 3px solid color-mix(in srgb, var(--primary-color) 18%, var(--menu-body-bg-color));
-  }
-
-  .latest-update-title strong {
-    min-width: 0;
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 700;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .latest-update-badge {
-    flex: 0 0 auto;
-  }
-
-  .latest-update-title time {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .latest-update-items {
     display: flex;
-    flex-direction: column;
-  }
-
-  .latest-update-item {
-    display: grid;
-    grid-template-columns: var(--ui-layout-24, 24px) minmax(0, 1fr);
-    gap: var(--ui-space-10, 10px);
     align-items: center;
-    min-height: var(--ui-layout-40, 40px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
-    border-bottom: 1px solid var(--card-border-color);
+    justify-content: flex-start;
+    min-width: 0;
+    text-align: left;
+    color: var(--text-color);
+    height: auto;
+    padding: 0;
+    gap: var(--ui-space-14, 14px);
+    font-size: .ui-font(14px) [];
   }
-
-  .latest-update-item:last-child {
+  .pin-main {
+    min-height: calc(var(--ui-layout-100, 100px) * 0.58);
+  }
+  .pin-copy {
+    display: grid;
+    min-width: 0;
+    gap: var(--ui-space-5, 5px);
+  }
+  .item-main strong,
+  .pin-main strong,
+  .item-main small,
+  .tags button {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .resource-icon {
+    display: grid;
+    place-items: center;
+    width: .ui-layout(34px) [];
+    height: .ui-layout(34px) [];
+    border-radius: 0.8em;
+    flex: none;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 10%, var(--card-background));
+  }
+  .pin .resource-icon {
+    background: var(--card-background);
+  }
+  .item-main strong {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+  }
+  .item-main small {
+    width: 17%;
+  }
+  .item-main time {
+    min-width: .ui-layout(88px) [];
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .item-main small,
+  time,
+  .pin-copy small,
+  .tags,
+  .pin-button,
+  .pin button:last-child {
+    font-size: .ui-font(12px) [];
+    font-weight: 400;
+    color: var(--desc-color);
+  }
+  .pin-button[aria-pressed='true'],
+  .pin-button:hover,
+  .pin-main:hover,
+  .item-main:hover {
+    color: var(--workspace-purple-text);
+  }
+  .tabs {
+    padding-bottom: .ui-space(12px) [];
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .continue-panel > .list {
+    margin-top: calc(-1 * var(--ui-space-12, 12px));
+  }
+  .item {
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .item:last-child {
     border-bottom: 0;
   }
-
-  .latest-update-item > span {
-    width: var(--ui-layout-24, 24px);
-    height: var(--ui-layout-24, 24px);
-    border: 1px solid var(--primary-color);
-    border-radius: 7px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  .item:hover {
+    background: var(--desk-soft);
+  }
+  .item-main {
+    min-height: .ui-layout(60px) [];
+  }
+  // 常用标签占用一行时收紧桌面资料行距，保留相同的资料数量。
+  @media (min-width: 768px) {
+    .with-tags .item-main {
+      min-height: .ui-layout(52px) [];
+    }
+  }
+  .list + .tags {
+    margin-top: calc(-1 * var(--ui-space-12, 12px));
+  }
+  .tags {
+    border-top: 1px solid var(--surface-divider-color);
+    padding-top: .ui-space(10px) [];
+    justify-content: flex-start;
+    gap: var(--ui-space-11, 11px);
+  }
+  .tags button:not(.all-tags) {
+    display: block;
+    background: var(--desk-soft);
+    color: var(--desc-color);
+    max-width: calc(var(--ui-layout-100, 100px) * 1.6);
+  }
+  .tags button:hover {
     color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 9%, transparent);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 700;
   }
-
-  .latest-update-item p {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-11_5, 11.5px);
-    line-height: 1.5;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .all-tags {
+    margin-left: auto;
   }
-
-  .update-skeleton {
-    min-height: var(--ui-layout-216, 216px);
-    padding: var(--ui-space-14, 14px);
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-13, 13px);
-    border-radius: 11px;
-    background: var(--bl-input-noBorder-bg-color);
+  .drawer-body {
+    display: grid;
+    gap: var(--ui-space-16, 16px);
   }
-
-  .update-skeleton .skeleton-block {
-    width: 100%;
-    height: 11px;
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .ui-space(12px) [];
   }
-
-  .update-skeleton .skeleton-update-title {
-    width: 48%;
-    height: 14px;
+  .summary-entry.b_btn {
+    height: auto;
+    min-width: 0;
+    padding: .ui-space(14px) [] .ui-space(16px) [];
+    gap: .ui-space(12px) [];
+    border-radius: 12px;
+    text-align: left;
+    line-height: 1.3;
   }
-
-  .update-skeleton .skeleton-update-short {
-    width: 68%;
-  }
-
-  .compact-empty {
-    min-height: var(--ui-layout-236, 236px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ui-space-6, 6px);
-    border: 1px dashed color-mix(in srgb, var(--card-border-color) 70%, transparent);
+  .summary-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: .ui-layout(40px) [];
+    height: .ui-layout(40px) [];
     border-radius: 10px;
+    color: var(--workspace-purple-stat);
+    background: var(--workspace-purple-selected);
+  }
+  .summary-icon.note {
+    color: var(--workspace-note-stat);
+    background: var(--workspace-note-selected);
+  }
+  .summary-icon.file {
+    color: var(--workspace-file-stat);
+    background: var(--workspace-file-selected);
+  }
+  .summary-icon.tag {
+    color: var(--workspace-tag-stat);
+    background: var(--workspace-tag-selected);
+  }
+  .summary-copy {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: .ui-space(3px) [];
+    font-size: .ui-font(13px) [];
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .summary-copy strong {
+    font-size: .ui-font(22px) [];
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+  .summary-entry :deep(.btn-chevron) {
+    color: var(--workspace-purple-text);
+  }
+  .summary-entry:focus-visible,
+  .summary-entry:not(:disabled):active {
+    background: var(--workspace-purple-selected);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .summary-entry:not(:disabled):hover {
+      background: var(--workspace-purple-selected);
+    }
+  }
+  .storage-usage {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .ui-space(6px) [];
+    margin-block: .ui-space(14px) [];
     color: var(--desc-color);
-    text-align: center;
+    font-size: .ui-font(13px) [];
   }
-
-  .compact-empty strong {
+  .storage-usage span {
     color: var(--text-color);
-    font-size: var(--ui-font-12, 12px);
+    font-variant-numeric: tabular-nums;
   }
-
-  .compact-empty span {
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .compact-empty--small {
-    min-height: var(--ui-layout-132, 132px);
-  }
-
-  .compact-empty--continue {
-    min-height: 0;
-    flex: 1 1 auto;
-  }
-
-  @keyframes workbench-skeleton {
-    0% {
-      background-position: 200% 0;
-    }
-    100% {
-      background-position: -200% 0;
-    }
-  }
-
-  /* 1200–1399 仍是桌面布局：右侧快速创建/成长栏保持首屏可见，
-     只在真正的窄窗才收成上下结构。 */
-  @media (max-width: 1399px) {
-    .today-continue :deep(.tab-container.is-pill) {
-      gap: var(--ui-space-2, 2px);
-    }
-
-    .today-continue :deep(.is-pill .tab) {
-      padding-inline: var(--ui-space-6, 6px);
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    .today-continue :deep(.tab-badge) {
-      min-width: var(--ui-layout-17, 17px);
-      padding-inline: var(--ui-space-4, 4px);
-    }
-  }
-
-  @media (max-width: 1199px) {
-    .workbench-first-fold {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .workbench-routine-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .workbench-routine-grid__tasks,
-    .workbench-routine-grid__review {
-      grid-column: auto;
-    }
-
-    .workbench-first-fold__rail {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-template-rows: minmax(0, 1fr);
-      align-items: stretch;
-      align-self: stretch;
-    }
-
-    .quick-create-panel {
-      height: 100%;
-    }
-
+  @media (max-width: 900px) {
     .summary-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-
-  @media (max-width: 1050px) {
-    .today-summary-body,
-    .growth-task-grid {
-      grid-template-columns: 1fr;
+  @media (max-width: 560px) {
+    .summary-grid {
+      gap: .ui-space(8px) [];
+    }
+    .summary-entry.b_btn {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding: .ui-space(10px) [] .ui-space(8px) [];
+      gap: .ui-space(6px) [] .ui-space(4px) [];
+    }
+    .summary-icon {
+      width: .ui-layout(28px) [];
+      height: .ui-layout(28px) [];
+      border-radius: 8px;
+    }
+    .summary-copy {
+      display: contents;
+    }
+    .summary-copy span,
+    .storage-usage {
+      font-size: .ui-font(12px) [];
+    }
+    .summary-copy strong {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      font-size: .ui-font(20px) [];
     }
   }
-
-  @media (max-width: 760px) {
+  .empty,
+  .workbench-error {
+    padding: var(--ui-space-32, 32px);
+    text-align: center;
+    color: var(--desc-color);
+  }
+  .workbench-error {
+    color: var(--danger-color);
+  }
+  @media (max-width: 1080px) {
     .workbenches-container {
-      padding: var(--ui-space-14, 14px) var(--ui-space-12, 12px) var(--ui-space-24, 24px);
+      padding-block: .ui-space(19px) [];
     }
-
-    .workbench-header {
-      align-items: flex-start;
-      flex-direction: column;
+    .actions > button {
+      padding-inline: .ui-space(10px) [];
     }
-
-    .summary-grid,
-    .today-summary-grid,
-    .workbench-first-fold__rail,
-    .lower-grid {
-      grid-template-columns: 1fr;
+    aside {
+      --desk-pad: var(--ui-space-14, 14px);
     }
-
-    .workbench-first-fold__rail {
-      grid-template-rows: auto;
+    .pins {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-6, 6px);
     }
-
-    .workbench-first-fold__rail :deep(.growth-card) {
-      height: auto;
+    .pin {
+      padding-block: var(--ui-space-3, 3px);
     }
-
-    .today-summary-grid {
-      padding-left: var(--ui-space-9, 9px);
+    .pin-main {
+      min-height: calc(var(--ui-layout-100, 100px) * 0.45);
     }
-
-    .content-row-meta {
+    .pin-copy small,
+    .item-main small {
       display: none;
     }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .summary-card,
-    .skeleton-block {
-      animation: none !important;
-      transition: none !important;
+  @media (min-width: 768px) and (max-width: 980px) {
+    .tabs,
+    .tabs :deep(.tab-container) {
+      gap: .ui-space(2px) [];
     }
-
-    .summary-card:hover {
-      transform: none;
+    .tabs :deep(.tab) {
+      font-size: .ui-font(12px) [];
+      padding-inline: .ui-space(4px) [];
+    }
+    .tabs > .b_btn {
+      padding-inline: 0;
     }
   }
-  .continue-tab-label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-5, 5px);
+  @media (max-width: 900px) {
+    .date {
+      display: none;
+    }
   }
-  .continue-tab-label.is-project {
-    margin-left: var(--ui-space-3, 3px);
+  @media (max-width: 760px) {
+    .desk-body {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .actions {
+      margin-left: 0;
+    }
+    .desk-header h1 {
+      font-size: .ui-font(21px) [];
+    }
   }
-  .continue-tab-label__icon {
-    color: var(--primary-color);
-    flex-shrink: 0;
+
+  .workbench-brief:empty + .desk-main {
+    grid-row: 1 / 3;
+  }
+  .pin-copy {
+    line-height: 1.45;
+  }
+  .pin-main.b_btn,
+  .item-main.b_btn {
+    width: 100%;
+    line-height: 1.45;
+  }
+  .handset {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+    padding: .ui-space(12px) [] .ui-space(12px) [] calc(var(--ui-space-18, 18px) + env(safe-area-inset-bottom));
+    .desk-body {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .desk-shell {
+      width: 100%;
+    }
+    .continue-panel {
+      padding-top: .ui-space(12px) [];
+    }
+    .continue-panel .empty {
+      padding-inline: .ui-space(8px) [];
+      font-size: .ui-font(14px) [];
+      text-wrap: balance;
+    }
+    .pins {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: .ui-space(6px) [];
+    }
+    .pin {
+      position: relative;
+      padding: .ui-space(8px) [];
+    }
+    .pin-main {
+      display: grid;
+      gap: .ui-space(5px) [];
+      font-size: .ui-font(12px) [];
+      justify-content: stretch;
+    }
+    .pin button:last-child {
+      position: absolute;
+      right: 0;
+      top: 0;
+    }
+    .pin-copy small,
+    .item-main small,
+    .tags > span {
+      display: none;
+    }
+    .item,
+    .item-main {
+      min-height: .ui-layout(58px) [];
+      gap: .ui-space(6px) [];
+    }
+    .item-main {
+      font-size: .ui-font(13px) [];
+    }
+    .resource-icon {
+      width: .ui-layout(30px) [];
+      height: .ui-layout(30px) [];
+    }
+    .item-main time {
+      min-width: 0;
+      font-size: .ui-font(11px) [];
+    }
+    .row {
+      gap: .ui-space(4px) [];
+    }
+    .links {
+      gap: .ui-space(6px) [];
+    }
+    .links > .b_btn {
+      min-height: .ui-control(44px) [];
+      font-size: .ui-font(12px) [];
+      padding-inline: .ui-space(8px) [];
+      gap: .ui-space(4px) [];
+    }
+    .tags button:nth-child(n + 4):not(.all-tags) {
+      display: none;
+    }
+    .tabs {
+      flex-wrap: nowrap;
+    }
+    .tabs :deep(.tab) {
+      font-size: .ui-font(12px) [];
+      padding-inline: .ui-space(6px) [];
+    }
+    .tabs > :last-child {
+      flex: none;
+    }
+    .tabs > :first-child {
+      min-width: 0;
+      overflow-x: auto;
+    }
   }
 </style>

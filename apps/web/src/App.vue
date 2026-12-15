@@ -55,7 +55,7 @@
       <QuickCaptureModal
         v-if="inbox.quickCaptureVisible && !publicStandaloneRoute"
         v-model:visible="inbox.quickCaptureVisible"
-        @captured="inbox.notifyCaptured()"
+        @captured="onQuickCaptureSaved"
       />
       <PwaInstallGuideModal v-if="!isAndroidApp && pwaGuideVisible && !publicStandaloneRoute" />
     </template>
@@ -75,7 +75,9 @@
   import ResourceSelectionDrawer from '@/components/resourceActions/ResourceSelectionDrawer.vue';
   import { useResourceSelectionRuntime } from '@/composables/useResourceSelection';
   import { useUserActivity } from '@/composables/useUserActivity';
-  import { bookmarkStore, inboxStore, useUserStore } from '@/store';
+  import type { ActionCaptureType } from '@/store/inbox';
+  import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
+  import { bookmarkStore, inboxStore, useNoteLibraryCacheStore, useUserStore } from '@/store';
   import { useGrowth } from '@/composables/useGrowth';
   import { onMounted, onBeforeUnmount, watch, computed, defineAsyncComponent, nextTick, provide, ref } from 'vue';
   import { apiBaseGet, apiBasePost } from '@/http/request';
@@ -173,6 +175,11 @@
   useResourceSelectionRuntime();
   const bookmark = bookmarkStore();
   const inbox = inboxStore();
+  function onQuickCaptureSaved(kind: ActionCaptureType) {
+    if (kind === 'note') useNoteLibraryCacheStore().markListsStale(buildNoteDetailRequestScope(user));
+    if (kind === 'bookmark') bookmark.refreshData();
+    inbox.notifyCaptured(kind);
+  }
   const { guideVisible: pwaGuideVisible } = usePwaInstall();
   const { t, locale } = useI18n();
   provide(
@@ -754,6 +761,8 @@
   // 手机布局和桌面布局的路由不一样，切换断点后需要切换对应路由地址
   // 工作台已支持移动端访问,不再强制跳回移动首页。
   function handleRouteChange(isMobileLayout: boolean, path: string) {
+    // /admin 默认重定向到桌面总览。手机上保留管理目录，只有直达总览才进入独立子页。
+    if (isMobileLayout && path === '/admin/overview' && router.currentRoute.value.redirectedFrom?.path === '/admin') return;
     const target = (isMobileLayout ? phoneReplaceMap : deskReplaceMap)[path];
     if (!target) return;
     if (path === '/admin/userOpinion' || path === '/userOpinion') {

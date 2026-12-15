@@ -1,141 +1,187 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp, h, reactive, ref, type App } from 'vue';
+import { createI18n } from 'vue-i18n';
+import { recordDeskVisit } from '@/utils/deskHistory';
+import zhCN from '@/i18n/locales/zh-CN';
 
-const desktopSource = readFileSync(
-  resolve(process.cwd(), 'src/view/workbenches/DesktopWorkbenchView.vue'),
-  'utf8',
-).replace(/var\(--ui-(?:space|control|layout|font|card)-[\d_]+, ([\d.]+px)\)/g, '$1');
-
-describe('桌面工作台头部布局稳定性', () => {
-  it('页头不再重复提供快速添加，右侧快速创建面板继续保留', () => {
-    expect(desktopSource).not.toContain('workbench.header.quickCapture');
-    expect(desktopSource).not.toContain('capture-button');
-    expect(desktopSource).toContain('quick-create-panel');
-    expect(desktopSource).toContain('openQuickCapture(action.type)');
+const user = reactive({ id: 'u', role: 'user', adminContext: null as null | { mode: string } });
+const inbox = reactive({
+  captureRevision: 0,
+  refreshCount: vi.fn(),
+  resetForOwner: vi.fn(),
+  openQuickCapture: vi.fn(),
+});
+const post = vi.fn();
+const push = vi.fn();
+const stub = { render: () => null };
+vi.doMock('@/store', () => ({
+  useUserStore: () => user,
+  inboxStore: () => inbox,
+  cloudSpaceStore: () => ({}),
+  organizeStore: () => ({ attentionCount: 4, resetForOwner: vi.fn(), loadSummary: vi.fn() }),
+}));
+vi.doMock('@/http/request', () => ({ apiBasePost: post }));
+vi.doMock('vue-router', () => ({ useRouter: () => ({ push, currentRoute: ref({ fullPath: '/workbenches' }) }) }));
+vi.doMock('@/composables/useManorAttention', () => ({ useManorAttention: () => ({}) }));
+vi.doMock('@/composables/useGrowth', () => ({
+  useGrowth: () => ({
+    growth: ref(null),
+    loadDashboard: vi.fn(),
+    loadGrowthTasks: vi.fn(),
+    loadClaimable: vi.fn(),
+    load: vi.fn(),
+  }),
+}));
+vi.doMock('@/composables/useForegroundRefresh', () => ({ useForegroundRefresh: vi.fn() }));
+vi.doMock('@/composables/useDailyReview', () => ({ useDailyReview: () => ({ loadDailyReview: vi.fn() }) }));
+vi.doMock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
+vi.doMock('@/utils/openBookmark', () => ({ openBookmarkUrl: vi.fn() }));
+vi.doMock('@/utils/common', () => ({ formatStorageSize: String }));
+vi.doMock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.doMock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: stub }));
+vi.doMock('@/components/base/BasicComponents/BButton.vue', () => ({
+  default: {
+    render(this: any) {
+      return h('button', this.$slots.default?.());
+    },
+  },
+}));
+vi.doMock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({ default: stub }));
+vi.doMock('@/components/base/BasicComponents/BDrawer.vue', () => ({ default: stub }));
+vi.doMock('@/components/base/BasicComponents/BTabs.vue', () => ({ default: stub }));
+vi.doMock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { info: vi.fn() } }));
+for (const component of ['WorkshopProjectEntry', 'WorkbenchGrowth', 'DailyReviewCard', 'WorkbenchTodos']) {
+  vi.doMock('@/components/workbenches/' + component + '.vue', () => ({ default: stub }));
+}
+for (const component of ['DailyQuests', 'GrowthTasks'])
+  vi.doMock('@/components/growth/' + component + '.vue', () => ({ default: stub }));
+const { default: Welcome } = await import('@/components/workbenches/WorkbenchWelcome.vue');
+vi.doMock('@/components/workbenches/DailyBriefCard.vue', () => ({
+  default: {
+    props: { starter: Boolean },
+    methods: { refresh: vi.fn() },
+    render(this: any) {
+      return this.starter ? h(Welcome, { onStart: () => this.$emit('onboardingCreate') }) : h('div', 'focus');
+    },
+  },
+}));
+vi.doMock('@/components/workbenches/WorkbenchImports.vue', () => ({ default: { render: () => h('div', 'imports') } }));
+const { default: Desk } = await import('./DesktopWorkbenchView.vue');
+let app: App;
+let host: HTMLElement;
+const populated = {
+  emptyWorkspace: false,
+  recentNotes: [{ id: 'n1', title: '笔记', updateTime: '2026-12-11' }],
+  recentFiles: [{ id: 'f1', fileName: '文件', uploadTime: '2026-12-12' }],
+};
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+async function render(mobile = false) {
+  host = document.createElement('div');
+  app = createApp(Desk, { mobile }).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
+  app.mount(host);
+  await flush();
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  user.id = 'u';
+  user.adminContext = null;
+  user.role = 'user';
+  inbox.captureRevision = 0;
+  post.mockResolvedValue({ status: 200, data: populated });
+});
+afterEach(() => {
+  app.unmount();
+});
+describe('工作台首屏', () => {
+  it.each([false, true])('空账号从快速开始打开通用添加弹框，首次保存后原位更新继续工作，手机=%s', async (mobile) => {
+    post.mockResolvedValueOnce({ status: 200, data: { emptyWorkspace: true } });
+    await render(mobile);
+    expect(post.mock.calls[0][0]).toBe(mobile ? '/api/workbench/today' : '/api/workbench/summary');
+    const heading = Array.from(host.querySelectorAll('h2')).find((el) => el.textContent === '继续工作');
+    expect(heading).toBeDefined();
+    expect(host.textContent).toContain(zhCN.workbench.desk.empty);
+    expect(host.textContent).toContain('imports');
+    const start = Array.from(host.querySelectorAll('button')).find((el) => el.textContent === '快速开始');
+    start!.click();
+    expect(inbox.openQuickCapture).toHaveBeenCalledWith();
+    inbox.captureRevision++;
+    await flush();
+    expect(host.textContent).toContain('focus');
+    expect(host.contains(heading!)).toBe(true);
+    expect(host.textContent).not.toContain('imports');
+    expect(host.textContent).not.toContain('快速开始');
+    expect(Array.from(host.querySelectorAll('.item strong'), (n) => n.textContent)).toEqual(['文件', '笔记']);
+    host.querySelectorAll<HTMLButtonElement>('.item-main')[1].click();
+    expect(push).toHaveBeenCalledWith({ path: '/noteLibrary/n1', query: { from: '/workbenches' } });
+  });
+  it.each([
+    { mobile: false, count: 7 },
+    { mobile: true, count: 4 },
+  ])('按更新时间展示前 $count 条资料，手机=$mobile', async ({ mobile, count }) => {
+    const recentNotes = Array.from({ length: 9 }, (_, i) => ({
+      id: 'n' + i,
+      title: '笔记' + i,
+      updateTime: '2026-12-0' + (i + 1),
+    }));
+    post.mockResolvedValueOnce({ status: 200, data: { ...populated, recentNotes } });
+    await render(mobile);
+    const titles = Array.from(host.querySelectorAll('.item strong'), (node) => node.textContent);
+    expect(titles).toEqual(['文件', '笔记8', '笔记7', '笔记6', '笔记5', '笔记4', '笔记3'].slice(0, count));
   });
 
-  it('首屏把待处理总览与快速创建、成长卡片组成主次分栏，资源概览继续保留在下方', () => {
-    const firstFoldStart = desktopSource.indexOf('<section class="workbench-first-fold">');
-    const firstFoldEnd = desktopSource.indexOf('</section>', desktopSource.indexOf('</aside>', firstFoldStart)) + 10;
-    const firstFoldSource = desktopSource.slice(firstFoldStart, firstFoldEnd);
-    const resourceOverviewStart = desktopSource.indexOf(
-      '<section class="primary-grid" :aria-label="t(\'workbench.panel.resourceOverview\')">',
-    );
-
-    expect(firstFoldStart).toBeGreaterThan(-1);
-    expect(firstFoldSource).toContain('class="today-summary"');
-    expect(firstFoldSource).toContain('quick-create-panel');
-    expect(firstFoldSource).toContain('<WorkbenchGrowth expanded />');
-    expect(resourceOverviewStart).toBeGreaterThan(firstFoldEnd);
-    expect(desktopSource).toMatch(
-      /\.workbench-first-fold\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1\.65fr\) minmax\(340px, 1fr\)/,
-    );
-    expect(desktopSource).toMatch(
-      /\.workbench-first-fold__rail\s*\{[\s\S]*?grid-template-rows:\s*auto minmax\(0, 1fr\)[\s\S]*?align-content:\s*stretch/,
-    );
-    expect(desktopSource).toMatch(/\.workbench-first-fold__rail :deep\(\.growth-card\)\s*\{[\s\S]*?height:\s*100%/);
-    expect(desktopSource).toMatch(/\.quick-create-panel\s*\{[\s\S]*?height:\s*auto/);
+  it('按跨模块访问顺序重排，已有资料无需重取，陌生资料通过摘要补齐', async () => {
+    recordDeskVisit(user, 'file', 'f1');
+    await render();
+    const titles = () => Array.from(host.querySelectorAll('.item strong'), (n) => n.textContent);
+    expect(titles()).toEqual(['文件']);
+    recordDeskVisit(user, 'note', 'n1');
+    await flush();
+    expect(titles()).toEqual(['笔记', '文件']);
+    expect(post).toHaveBeenCalledTimes(1);
+    post.mockResolvedValueOnce({
+      status: 200,
+      data: { ...populated, desk: { notes: [], files: [], bookmarks: [{ id: 'b', name: '书签' }] } },
+    });
+    recordDeskVisit(user, 'bookmark', 'b');
+    await flush();
+    expect(post.mock.calls.at(-1)?.[1].deskKeys).toEqual(['bookmark-b', 'note-n1', 'file-f1']);
+    expect(titles()).toEqual(['书签', '笔记', '文件']);
   });
 
-  it('1200–1399 宽桌面仍保留首屏右侧栏，不提前折叠成类移动布局', () => {
-    expect(desktopSource).toContain('@media (max-width: 1199px)');
-    expect(desktopSource).not.toContain('@media (max-width: 1380px)');
-    expect(desktopSource).toMatch(
-      /@media \(max-width: 1199px\)\s*\{[\s\S]*?\.workbench-first-fold\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/,
-    );
+  it.each(['visitor', 'readonly'])('空工作台不向 %s 展示个人引导或导入', async (mode) => {
+    if (mode === 'visitor') user.role = 'visitor';
+    else user.adminContext = { mode };
+    post.mockResolvedValueOnce({ status: 200, data: { emptyWorkspace: true } });
+    await render();
+    expect(host.textContent).toContain('继续工作');
+    expect(host.textContent).not.toContain('快速开始');
+    expect(host.textContent).not.toContain('imports');
   });
-
-  it('首屏常驻数据范围行并显示更新时间加载状态', () => {
-    expect(desktopSource).toContain('<small class="workbench-data-scope">');
-    expect(desktopSource).not.toContain('<small v-if="lastUpdatedAt" class="workbench-data-scope">');
-    expect(desktopSource).toMatch(
-      /workbench\.meta\.todayRange[\s\S]*?class="workbench-data-updated"[\s\S]*?lastUpdatedAt \?[\s\S]*?common\.loading/,
-    );
-    expect(desktopSource).toMatch(/\.workbench-data-scope\s*\{[\s\S]*?min-height:\s*1\.4em/);
-    expect(desktopSource).toMatch(/\.workbench-data-updated\s*\{[\s\S]*?min-width:\s*12em/);
+  it('只读上下文不显示创建和固定操作', async () => {
+    user.adminContext = { mode: 'readonly' };
+    await render();
+    expect(host.querySelector('.actions')).toBeNull();
+    expect(host.querySelector('.pin-button')).toBeNull();
   });
-
-  it('最近更新的三种兼容数据来源统一最多展示五条要点', () => {
-    expect(desktopSource).toContain('const LATEST_UPDATE_ITEM_LIMIT = 5;');
-    expect(desktopSource).toContain('updateLogMarkdownSummaryItems(item.contentMarkdown, LATEST_UPDATE_ITEM_LIMIT)');
-    expect(desktopSource).toContain('item.highlights.slice(0, LATEST_UPDATE_ITEM_LIMIT)');
-    expect(desktopSource).toContain('item.list.slice(0, LATEST_UPDATE_ITEM_LIMIT)');
+  it('固定只保存标识，切换账号清除上一账号的固定项', async () => {
+    await render();
+    host.querySelector<HTMLButtonElement>('.pin-button')!.click();
+    await flush();
+    expect(host.querySelector('.pin-copy')?.textContent).toContain('文件');
+    expect(JSON.stringify(localStorage)).not.toContain('文件');
+    user.id = 'other';
+    await flush();
+    expect(host.querySelector('.pin-copy')).toBeNull();
+    expect(post.mock.calls.at(-1)?.[1].deskKeys).toEqual([]);
   });
-
-  it('待处理空态复用通用快速创建入口', () => {
-    expect(desktopSource).toContain(':show-empty-action="true"');
-    expect(desktopSource).toContain('@quick-create="openQuickCapture()"');
-    expect(desktopSource).toMatch(
-      /function openQuickCapture\(type\?: ActionCaptureType\)[\s\S]*?inbox\.openQuickCapture\(\);/,
-    );
-  });
-
-  it('每日任务只展示进度，领取统一收口到上方我的成长卡', () => {
-    expect(desktopSource).toContain(':show-claim-action="false"');
-    expect(desktopSource).toContain('@go="handleDailyQuestAction"');
-    expect(desktopSource).toContain('resolveDailyQuestRoute(key, false)');
-    expect(desktopSource).not.toContain('@claim="claimDailyGrowth"');
-    expect(desktopSource).not.toContain('function claimDailyGrowth');
-  });
-
-  it('第二分栏展示共享每日回顾，并让初始化与前台刷新共用回顾读模型', () => {
-    const firstFoldIndex = desktopSource.indexOf('<section class="workbench-first-fold">');
-    const routineIndex = desktopSource.indexOf('<section class="workbench-routine-grid">');
-    const reviewIndex = desktopSource.indexOf('<DailyReviewCard class="workbench-daily-review"');
-    const dailyQuestsIndex = desktopSource.indexOf('<DailyQuests');
-
-    expect(desktopSource).toContain("import DailyReviewCard from '@/components/workbenches/DailyReviewCard.vue'");
-    expect(desktopSource).toContain("import { useDailyReview } from '@/composables/useDailyReview.ts'");
-    expect(routineIndex).toBeGreaterThan(firstFoldIndex);
-    expect(reviewIndex).toBeGreaterThan(routineIndex);
-    expect(reviewIndex).toBeLessThan(dailyQuestsIndex);
-    expect(desktopSource).toContain(':read-only="growthReadOnly"');
-    expect(desktopSource.match(/refreshDailyReview\(\)/g)).toHaveLength(3);
-    expect(desktopSource).not.toContain('loadRecap');
-  });
-
-  it('简报通栏置顶，回顾与任务使用独立卡片并复用非弹框回顾', () => {
-    const routineStart = desktopSource.indexOf('<section class="workbench-routine-grid">');
-    const briefIndex = desktopSource.indexOf('class="workbench-brief"');
-    const reviewColumnIndex = desktopSource.indexOf('<div class="workbench-routine-grid__review">');
-    const resourceOverviewIndex = desktopSource.indexOf(
-      '<section class="primary-grid" :aria-label="t(\'workbench.panel.resourceOverview\')">',
-    );
-
-    expect(routineStart).toBeGreaterThan(-1);
-    expect(briefIndex).toBeLessThan(routineStart);
-    expect(reviewColumnIndex).toBeGreaterThan(briefIndex);
-    expect(resourceOverviewIndex).toBeGreaterThan(reviewColumnIndex);
-    expect(desktopSource).toMatch(
-      /\.workbench-routine-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
-    );
-    expect(desktopSource).toContain('.workbench-brief:empty');
-    expect(desktopSource).toContain('class="workbench-routine-grid__tasks"');
-    expect(desktopSource).toContain('<DailyReviewCard class="workbench-daily-review" :read-only="growthReadOnly" />');
-    expect(desktopSource).not.toContain('height: 206px');
-  });
-
-  it('今日简报只在桌面布局加载，默认开启时由独立卡片按日确保生成', () => {
-    const firstFoldIndex = desktopSource.indexOf('<section class="workbench-first-fold">');
-    const briefIndex = desktopSource.indexOf('<DailyBriefCard');
-    const reviewIndex = desktopSource.indexOf('<DailyReviewCard class="workbench-daily-review"');
-
-    expect(desktopSource).toContain("import DailyBriefCard from '@/components/workbenches/DailyBriefCard.vue'");
-    expect(desktopSource).toContain('v-if="bookmark.isDesktop"');
-    expect(briefIndex).toBeLessThan(firstFoldIndex);
-    expect(briefIndex).toBeLessThan(reviewIndex);
-    expect(desktopSource).toContain(':eligible="Boolean(user.id && user.role !== \'visitor\')"');
-    expect(desktopSource).toContain(':read-only="growthReadOnly"');
-    expect(desktopSource).toContain('dailyBriefCardRef.value?.refresh()');
-  });
-
-  it('继续处理资源页签默认最多展示四条', () => {
-    expect(desktopSource).toContain('const CONTINUE_ITEM_LIMIT = 4;');
-    expect(desktopSource).toContain('slice(0, CONTINUE_ITEM_LIMIT)');
-    expect(desktopSource).toContain('activeContinueItems.length === CONTINUE_ITEM_LIMIT');
-    expect(desktopSource).toMatch(
-      /\.content-list--distributed\s*>\s*\.content-row,[\s\S]*?\.content-list--distributed\s*>\s*\.content-skeleton-row\s*\{[\s\S]*?flex:\s*1 1 0/,
-    );
+  it('资料统计按需请求，四种快捷操作保持固定顺序', async () => {
+    await render();
+    expect(post).toHaveBeenCalledTimes(1);
+    host.querySelectorAll<HTMLButtonElement>('.actions button').forEach((button) => button.click());
+    expect(inbox.openQuickCapture.mock.calls.flat()).toEqual(['bookmark', 'note', 'file', 'todo']);
+    host.querySelector<HTMLButtonElement>('.links button:last-child')!.click();
+    await flush();
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({ section: 'stats' });
   });
 });

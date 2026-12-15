@@ -8,7 +8,7 @@ const userApi = {
   updateUserInfo(user, options?: RequestOptions) {
     return apiBasePost('/api/user/saveUserInfo', user, options);
   },
-  markFeatureAnnouncementSeen(payload: { announcementId: string; version: string }) {
+  markFeatureAnnouncementSeen(payload: { announcementId: string; version: string; opened: boolean }) {
     return apiBasePost('/api/user/feature-announcements/seen', payload, { silent: true });
   },
   saveAdminUserRemark(targetUserId: string, remarkName: string) {

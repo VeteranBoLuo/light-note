@@ -22,7 +22,7 @@ vi.mock('@/store', () => ({
   useUserStore: () => user,
 }));
 vi.mock('@/router', () => ({ default: { push: mocks.routerPush } }));
-const route = { name: 'home', path: '/home' };
+const route = { name: 'home', path: '/home', query: {} };
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: mocks.routerPush }) }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: mocks.recordOperation }));
 vi.mock('@/api/userApi.ts', () => ({
@@ -85,6 +85,8 @@ beforeEach(() => {
   user.preferences = {};
   growth.value = null;
   route.path = '/home';
+  route.name = 'home';
+  inbox.openQuickCapture.mockClear();
   bookmark.isMobile = false;
   bookmark.isDesktop = true;
   mocks.routerPush.mockClear();
@@ -96,6 +98,17 @@ afterEach(() => {
   cleanup = undefined;
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('桌面快速添加', () => {
+  it.each([['workbenches', undefined], ['home', 'bookmark'], ['cloudSpace', 'file'], ['inbox', 'todo'], ['noteLibrary', 'note']])(
+    '%s 预选 %s 并保留文本识别', async (name, type) => {
+      route.name = name;
+      const host = await mountRightArea();
+      host.querySelector<HTMLElement>('.quick-capture-btn')!.click();
+      expect(inbox.openQuickCapture).toHaveBeenCalledWith(type, { autoDetectText: true });
+    },
+  );
 });
 
 describe('知识工坊常规入口', () => {

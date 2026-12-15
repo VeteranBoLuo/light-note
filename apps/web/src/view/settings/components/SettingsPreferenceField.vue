@@ -1,19 +1,26 @@
 <template>
-  <SettingsFieldRow :label="label" :description="description" :stacked="kind !== 'switch'">
+  <SettingsFieldRow
+    :data-pref="prefKey"
+    :label="label"
+    :description="description"
+    :help="help ? { title: label, text: help } : undefined"
+    :stacked="kind !== 'switch'"
+  >
     <template #feedback><SettingsSaveStatus :keys="[prefKey]" /></template>
-    <BSwitch
-      controlled
-      v-if="kind === 'switch'"
-      :checked="Boolean(value)"
-      :disabled="disabled || pending(prefKey)"
-      :aria-label="label"
-      @change="save"
-    />
     <BSelect
-      v-else-if="kind === 'select'"
-      class="settings-choice-select"
+      v-if="kind === 'select'"
+      variant="row"
+      class="general-select"
+      :aria-label="label"
       :value="value"
       :options="selectOptions"
+      :disabled="disabled || pending(prefKey)"
+      @change="save"
+    />
+    <BSwitch
+      controlled
+      v-else-if="kind === 'switch'"
+      :checked="Boolean(value)"
       :disabled="disabled || pending(prefKey)"
       :aria-label="label"
       @change="save"
@@ -45,6 +52,7 @@
       prefKey: string;
       label: string;
       description?: string;
+      help?: string;
       kind?: 'switch' | 'select' | 'choice';
       defaultValue?: any;
       selectedValue?: any;
@@ -69,9 +77,3 @@
     }
   }
 </script>
-<style scoped>
-  .settings-choice-select {
-    width: var(--ui-layout-180, 180px);
-    max-width: 100%;
-  }
-</style>

@@ -19,19 +19,19 @@ describe('功能上新提示', () => {
 
     expect(hasLocalFeatureAnnouncementSeen(ANNOUNCEMENT_ID, 'visitor-a')).toBe(true);
     expect(hasLocalFeatureAnnouncementSeen(ANNOUNCEMENT_ID, 'visitor-b')).toBe(false);
-    expect(featureAnnouncementStorageKey(ANNOUNCEMENT_ID, 'visitor-a')).toContain('annual-report-2026-v1');
+    expect(featureAnnouncementStorageKey(ANNOUNCEMENT_ID, 'visitor-a')).toContain('annual-report-2026-v2');
   });
 
   it('登录账号只认服务端偏好中的当前已读版本', () => {
     const preferences = withFeatureAnnouncementSeen({ theme: 'day' }, ANNOUNCEMENT_ID);
 
-    expect(featureAnnouncementSeenVersion(preferences, ANNOUNCEMENT_ID)).toBe('annual-report-2026-v1');
+    expect(featureAnnouncementSeenVersion(preferences, ANNOUNCEMENT_ID)).toBe('annual-report-2026-v2');
     expect(
       shouldShowFeatureAnnouncement({
         announcementId: ANNOUNCEMENT_ID,
         guest: false,
         preferences,
-        now: new Date('2026-12-20T00:00:00.000Z'),
+        now: new Date('2027-01-02T00:00:00.000Z'),
       }),
     ).toBe(false);
   });
@@ -45,7 +45,7 @@ describe('功能上新提示', () => {
         guest: false,
         preferences: {},
         localOwnerKey: 'device-a',
-        now: new Date('2026-12-20T00:00:00.000Z'),
+        now: new Date('2027-01-02T00:00:00.000Z'),
       }),
     ).toBe(false);
   });

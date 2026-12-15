@@ -1,15 +1,22 @@
 <template>
   <!-- 数据安心的三条承诺；第三条与用户协议第 9 条一致，修改时两处同步。 -->
   <div class="data-promise" :class="{ 'is-stacked': stacked }">
-    <ul>
-      <li v-for="item in items" :key="item.key" :class="`is-${item.tone}`">
-        <span class="promise-icon"><SvgIcon :src="item.icon" size="17" /></span>
-        <span class="promise-text">
-          <b>{{ t(`dataExport.promise.${item.key}Title`) }}</b>
-          <span>{{ t(`dataExport.promise.${item.key}Body`) }}</span>
-        </span>
-      </li>
-    </ul>
+    <h2
+      ><BButton type="text" class="promise-title" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ t('dataExport.promiseTitle') }}
+        <SvgIcon :src="icon.arrow_right" size="15" :class="{ 'is-open': expanded }" /> </BButton
+    ></h2>
+    <BCollapse :open="expanded" keep-mounted>
+      <ul>
+        <li v-for="item in items" :key="item.key" :class="`is-${item.tone}`">
+          <span class="promise-icon"><SvgIcon :src="item.icon" size="17" /></span>
+          <span class="promise-text">
+            <b>{{ t(`dataExport.promise.${item.key}Title`) }}</b>
+            <span>{{ t(`dataExport.promise.${item.key}Body`) }}</span>
+          </span>
+        </li>
+      </ul>
+    </BCollapse>
     <i18n-t keypath="dataExport.promise.legal" tag="p" class="promise-legal">
       <template #agreement>
         <BButton type="text" size="small" class="promise-link" @click="emit('open-legal', 'user-agreement.html')">{{
@@ -26,6 +33,8 @@
 </template>
 
 <script setup lang="ts">
+  import { ref } from 'vue';
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { useI18n } from 'vue-i18n';
   import icon from '@/config/icon';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -34,6 +43,7 @@
   defineProps<{ stacked?: boolean }>();
   const emit = defineEmits<{ 'open-legal': [document: 'user-agreement.html' | 'privacy-policy.html'] }>();
   const { t } = useI18n();
+  const expanded = ref(false);
   const items = [
     { key: 'own', tone: 'purple', icon: icon.settings.account },
     { key: 'portable', tone: 'green', icon: icon.toolbox.download },
@@ -45,11 +55,28 @@
   .data-promise {
     color: var(--text-color);
   }
+  h2 {
+    margin: 0;
+  }
+  .promise-title.b_btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0;
+    font-size: var(--ui-font-16, 16px);
+    font-weight: 600;
+    color: var(--text-color);
+    &:hover {
+      color: var(--workspace-purple-text);
+    }
+    .is-open {
+      transform: rotate(90deg);
+    }
+  }
   .data-promise ul {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(var(--ui-layout-220, 220px), 1fr));
     margin: 0;
-    padding: 0;
+    padding: var(--ui-space-16, 16px) 0 0;
     list-style: none;
   }
   .data-promise li {

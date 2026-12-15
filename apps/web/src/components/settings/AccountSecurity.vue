@@ -1,36 +1,43 @@
 <template>
   <div class="acc-sec">
-    <SettingsSectionCard :title="t('accountSettings.binding')" :description="t('accountSettings.bindingDesc')">
-      <div v-if="accountFailed" role="alert" class="account-error"
-        >{{ t('accountSettings.accountFailed') }} <BButton @click="loadAccount">{{ t('common.retry') }}</BButton></div
-      >
-      <!-- 绑定状态 -->
-      <div class="account-field">
-        <div class="binding">
-          <span class="bind-item">{{ t('accountSettings.email') }}{{ acc.email || t('accountSettings.unbound') }}</span>
-          <span class="bind-item"
-            >GitHub：{{ acc.githubBound ? t('accountSettings.bound') : t('accountSettings.unbound') }}</span
-          >
-          <span class="bind-item">{{ t('accountSettings.method') }}{{ loginTypeText }}</span>
+    <div v-if="accountFailed" role="alert" class="account-error">
+      {{ t('accountSettings.accountFailed') }} <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>
+    </div>
+    <div v-else class="settings-banner binding" :aria-busy="accountLoading">
+      <span class="settings-symbol"><SvgIcon :src="icon.settings.account" size="22" aria-hidden="true" /></span>
+      <span v-if="accountLoading">{{ t('accountSettings.loading') }}</span>
+      <template v-else>
+        <div class="binding-info">
+          <strong>{{ acc.email || t('accountSettings.unbound') }}</strong>
+          <p>{{ t('accountSettings.method') }}{{ loginTypeText }}</p>
         </div>
-      </div>
-
-      <div class="account-field">
+        <span class="bind-item" :class="{ bound: acc.githubBound }"
+          >GitHub：{{ acc.githubBound ? t('accountSettings.bound') : t('accountSettings.unbound') }}</span
+        >
+      </template>
+    </div>
+    <SettingsSectionCard :title="t('accountSettings.binding')">
+      <div class="account-field" id="set-email">
         <div class="field-head">
-          <span class="field-label">{{ t('accountSettings.changeEmail') }}</span>
+          <span class="field-label">{{ t('accountSettings.loginEmail') }}</span>
           <span class="field-desc">{{ t('accountSettings.changeEmailDesc') }}</span>
         </div>
-        <BButton size="small" :disabled="accountLoading || accountFailed || !!user.adminContext" @click="emailVisible = true">
+        <BButton
+          type="text"
+          size="small"
+          :disabled="accountLoading || accountFailed || !!user.adminContext"
+          @click="emailVisible = true"
+        >
           {{ t('accountSettings.changeEmail') }}
         </BButton>
       </div>
       <!-- 修改密码 -->
-      <div class="account-field">
+      <div class="account-field" id="set-password">
         <div class="field-head">
-          <span class="field-label">{{ passwordLabel }}</span>
+          <span class="field-label">{{ t('accountSettings.loginPassword') }}</span>
           <span class="field-desc">{{ passwordDescription }}</span>
         </div>
-        <BButton size="small" :disabled="accountLoading || accountFailed" @click="pwVisible = true">{{
+        <BButton type="text" size="small" :disabled="accountLoading || accountFailed" @click="pwVisible = true">{{
           passwordLabel
         }}</BButton>
       </div>
@@ -38,7 +45,7 @@
     <SettingsSectionCard>
       <!-- 登录设备 / 会话 -->
       <div class="account-field account-field--col">
-        <div class="field-head field-head--row">
+        <div id="set-devices" class="field-head field-head--row">
           <span class="field-label">{{ t('accountSettings.devices') }}</span>
           <div class="sess-actions">
             <BButton size="small" :loading="loading" @click="loadSessions">{{ t('accountSettings.refresh') }}</BButton>
@@ -57,6 +64,12 @@
           loading ? t('accountSettings.loading') : t('accountSettings.empty')
         }}</div>
         <div v-for="s in sessions" :key="s.id" class="sess-item" :class="{ 'is-current': s.current }">
+          <span class="settings-symbol"
+            ><SvgIcon
+              :src="/Android|iPhone|iPad/i.test(s.userAgent) ? icon.pwa.device : icon.pwa.desktop"
+              size="19"
+              aria-hidden="true"
+          /></span>
           <div class="sess-main">
             <span class="sess-device">{{ parseUA(s.userAgent) }}</span>
             <span class="sess-meta"
@@ -67,6 +80,7 @@
           <span v-if="s.current" class="sess-badge">{{ t('accountSettings.current') }}</span>
           <BButton
             v-else
+            type="text"
             class="sess-revoke"
             :loading="revokingId === s.id"
             :disabled="revoking || loading"
@@ -190,6 +204,8 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { apiBaseGet, apiBasePost } from '@/http/request';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import AccountPasswordDialog from './AccountPasswordDialog.vue';
   import AccountEmailDialog from './AccountEmailDialog.vue';
   import { clearLoginHistory } from '@/utils/authStorage';
@@ -538,10 +554,7 @@
     box-sizing: border-box;
     min-height: var(--ui-layout-56, 56px);
     padding: var(--ui-space-12, 12px) 0;
-    border-bottom: 1px solid var(--card-border-color);
-    &:last-child {
-      border-bottom: 0;
-    }
+    flex-wrap: wrap;
   }
   .acc-sec .account-field--col {
     gap: 0;
@@ -575,14 +588,35 @@
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
   }
-  .binding {
-    display: flex;
+  .acc-sec .binding {
     flex-wrap: wrap;
-    gap: var(--ui-space-6, 6px) var(--ui-space-16, 16px);
     justify-content: flex-start;
-    width: 100%;
-    font-size: var(--ui-font-14, 14px);
+    gap: var(--ui-space-14, 14px);
+    .settings-symbol {
+      background: var(--card-background);
+    }
+    p {
+      margin: 0;
+    }
+  }
+  .binding-info {
+    min-width: 0;
+    flex: 1 1 var(--ui-layout-210, 210px);
+    overflow-wrap: anywhere;
+  }
+  .bind-item {
+    font-size: var(--ui-font-13, 13px);
     color: var(--desc-color);
+  }
+  .bound {
+    color: var(--success-color);
+  }
+  .acc-sec .settings-section-card + .settings-section-card {
+    border-top: 1px solid var(--surface-divider-color);
+    padding-top: var(--ui-space-18, 18px);
+  }
+  .acc-sec .field-head--row .field-label {
+    font-size: var(--ui-font-16, 16px);
   }
   .sess-actions {
     display: flex;
@@ -608,15 +642,14 @@
   .sess-item:last-child {
     border-bottom: 0;
   }
-  .acc-sec :deep(.settings-section-card__head) {
-    padding-bottom: var(--ui-space-10, 10px);
-  }
+
   .sess-item.is-current {
     .sess-device {
       font-weight: 600;
     }
   }
   .acc-sec .sess-main {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-2, 2px);
@@ -632,6 +665,7 @@
     color: var(--desc-color);
   }
   .sess-badge {
+    flex: none;
     font-size: var(--ui-font-11, 11px);
     padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px);
     border-radius: 999px;
@@ -644,9 +678,7 @@
     cursor: pointer;
     flex-shrink: 0;
   }
-  .account-danger-card {
-    border-color: var(--danger-color);
-  }
+
   .account-error {
     color: var(--danger-color);
     font-size: var(--ui-font-13, 13px);

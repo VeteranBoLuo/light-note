@@ -1,5 +1,5 @@
 <template>
-  <div id="tag-container">
+  <div id="tag-container" :class="{ 'desk-layout': route.path === '/workbenches' }">
     <!-- 导航栏默认显示，少数页面通过配置隐藏 -->
     <Navigation v-if="showNavigation" />
     <router-view :key="routeViewKey" :style="viewStyle" @manor-immersive-change="manorImmersive = $event" />
@@ -79,6 +79,16 @@
     width: 100%;
     overflow: hidden;
     background: var(--background-color);
+  }
+
+  // 固定导航与滚动内容共用左右边界。
+  .desk-layout {
+    --desk-width: min(92%, var(--ui-layout-1400, 1400px));
+  }
+  @media (max-width: 1160px) {
+    .desk-layout {
+      --desk-width: 94%;
+    }
   }
 
   // 高于页面内的吸顶头部，低于全局弹窗与手机外壳的顶栏、底栏。

@@ -11,16 +11,23 @@ export type MobileHomePreference = Extract<HomePagePreference, 'workbench' | 'bo
 export type AppHomePath = '/workbenches' | '/search' | '/home' | '/noteLibrary' | '/cloudSpace' | '/manage/tagMg';
 export type MobileHomePath = Extract<AppHomePath, '/workbenches' | '/home' | '/noteLibrary' | '/cloudSpace'>;
 
+export type TagSpaceViewMode = 'resources' | 'related' | 'graph' | 'todos';
+
+// 旧版「卡片视角」和未设置的账号都从相关资源开始。
+export function getTagViewPreference(value: unknown): TagSpaceViewMode {
+  return value === 'todos' || value === 'related' || value === 'graph' ? value : 'resources';
+}
+
 export interface UserPreferences {
   theme?: ThemePreference | string;
   noteViewMode?: 'card' | 'list';
   noteSidebarMode?: 'directory' | 'tags';
   noteDirectEdit?: boolean;
   noteCreatePosition?: 'top' | 'bottom';
-  noteParentOpenMode?: 'children' | 'preview';
+  parentNoteClickBehavior?: 'children' | 'preview';
   resourceView?: 'card' | 'list';
   todoView?: 'list' | 'agenda' | 'calendar' | 'matrix';
-  tagView?: 'card' | 'graph';
+  tagView?: TagSpaceViewMode | 'card';
   lang?: LanguagePreference;
   homePage?: HomePagePreference;
   uiScale?: 'small' | 'medium' | 'large';
@@ -44,9 +51,9 @@ export const DEFAULT_NOTE_VIEW_MODE: NonNullable<UserPreferences['noteViewMode']
 
 /**
  * 父页面（有子页面的笔记）的默认点击行为。
- * 缺失值必须回落到子页面目录，兼容老账号，并避免再用“正文是否为空”猜测导航意图。
+ * 使用新的账号偏好字段，旧版已保存的点击方式也统一从详情开始。
  */
-export const DEFAULT_NOTE_PARENT_OPEN_MODE: NonNullable<UserPreferences['noteParentOpenMode']> = 'children';
+export const DEFAULT_NOTE_PARENT_OPEN_MODE: NonNullable<UserPreferences['parentNoteClickBehavior']> = 'preview';
 
 /**
  * 桌面端按账号偏好打开父页面；移动端没有独立只读预览面板，统一进入子页面目录。
@@ -54,9 +61,9 @@ export const DEFAULT_NOTE_PARENT_OPEN_MODE: NonNullable<UserPreferences['notePar
 export function getNoteParentOpenMode(
   preferences?: UserPreferences | null,
   isMobile = false,
-): NonNullable<UserPreferences['noteParentOpenMode']> {
-  if (isMobile) return DEFAULT_NOTE_PARENT_OPEN_MODE;
-  return preferences?.noteParentOpenMode === 'preview' ? 'preview' : DEFAULT_NOTE_PARENT_OPEN_MODE;
+): NonNullable<UserPreferences['parentNoteClickBehavior']> {
+  if (isMobile) return 'children';
+  return preferences?.parentNoteClickBehavior === 'children' ? 'children' : DEFAULT_NOTE_PARENT_OPEN_MODE;
 }
 
 /**

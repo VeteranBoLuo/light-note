@@ -44,13 +44,6 @@ describe('mobile personal center experience', () => {
     expect(personCenterSource).toContain('icon.infrastructure.server');
   });
 
-  it('游客不展示社区公开资料入口，其余交流与支持入口照常', () => {
-    expect(personCenterSource).toContain('v-for="entry in mobileCommunicationEntries"');
-    expect(personCenterSource).toMatch(
-      /mobileCommunicationEntries = computed[\s\S]*?!user\.id \|\| user\.role === 'visitor'[\s\S]*?entry\.name !== PERSON_CENTER_ENTRIES\.communityProfile\.name/,
-    );
-  });
-
   it('keeps quick access entries in a strict four-column equal-width grid', () => {
     expect(personCenterSource).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))');
     expect(personCenterSource).toMatch(/\.profile-quick-item\s*\{[\s\S]*?width:\s*100%;/);
@@ -221,7 +214,7 @@ describe('mobile personal center experience', () => {
     expect(mobileTopBarSource).toContain('layout-mode="slot"');
     expect(personCenterSource).toContain(':class="{ \'profile-card__avatar--framed\': equippedFrameId }"');
     expect(personCenterSource).toContain(':size="dimension(48, \'icon\')"');
-    expect(personCenterSource).toMatch(/\.profile-card\s*\{[\s\S]*?padding:\s*20px 16px 16px;/);
+    // 头像框现跨越封面和资料区，检查边缘留白能容纳最大装饰出血。
     const maxProfileArtworkOverflow = Math.max(
       ...Object.values(AVATAR_FRAME_ARTWORK).map(({ artSize, outerSize }) =>
         Math.max(0, ((artSize - outerSize) * 48) / 64 / 2),
@@ -244,15 +237,15 @@ describe('mobile personal center experience', () => {
     expect(176 - stableSlot - 2 * maxNameCardBleed).toBeGreaterThanOrEqual(8);
   });
 
-  it('implements all 32 unique themes and the static-to-ceiling motion ladder', () => {
+  it('implements all unique themes and the static-to-ceiling motion ladder', () => {
     const variants = Object.keys(AVATAR_FRAME_ARTWORK);
     const staticVariants = variants.filter(
       (variant) => AVATAR_FRAME_ARTWORK[variant as keyof typeof AVATAR_FRAME_ARTWORK].motion === 'static',
     );
 
-    expect(variants).toHaveLength(32);
-    expect(variants.length - staticVariants.length).toBe(20);
-    expect(new Set(Object.values(AVATAR_FRAME_ARTWORK).map((item) => item.src)).size).toBe(32);
+    expect(variants).toHaveLength(33);
+    expect(variants.length - staticVariants.length).toBe(21);
+    expect(new Set(Object.values(AVATAR_FRAME_ARTWORK).map((item) => item.src)).size).toBe(variants.length);
     expect(staticVariants).toEqual([
       'mint',
       'ink',
@@ -288,7 +281,7 @@ describe('mobile personal center experience', () => {
     );
     expect(AVATAR_FRAME_ARTWORK.dragon.outerSize).toBeGreaterThan(AVATAR_FRAME_ARTWORK.galaxy.outerSize);
     expect(AVATAR_FRAME_ARTWORK.celestial.outerSize).toBeGreaterThan(AVATAR_FRAME_ARTWORK.dragon.outerSize);
-    expect(avatarArtworkSource.match(/\.webp';/g)).toHaveLength(51);
+    expect(avatarArtworkSource.match(/\.webp';/g)).toHaveLength(53);
     for (const layeredArtwork of [
       'frame_ocean_v2.webp',
       'frame_ocean_current_left_v1.webp',
@@ -747,7 +740,9 @@ describe('mobile personal center experience', () => {
 
   it('pauses decorative motion offscreen, on explicit opt-out and for reduced-motion users', () => {
     expect(avatarFrameSource).toContain("'avatar-frame--motion-paused': isMotionPaused");
-    expect(avatarFrameSource).toContain('const isMotionVisible = ref(!props.pauseWhenOffscreen)');
+    expect(avatarFrameSource).toContain(
+      "const isMotionVisible = ref(!props.pauseWhenOffscreen || typeof IntersectionObserver === 'undefined')",
+    );
     expect(avatarFrameSource).toContain("rootMargin: '24px 0px'");
     expect(avatarFrameSource).toMatch(
       /\.avatar-frame--motion-paused \.avatar-frame__art[\s\S]*?animation:\s*none !important;/,
