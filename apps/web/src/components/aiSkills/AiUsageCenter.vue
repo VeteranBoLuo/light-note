@@ -40,11 +40,25 @@
       <div class="usage-filters">
         <label>
           <span>{{ t('settings.ai.usage.period') }}</span>
-          <BSelect v-model:value="days" :options="periodOptions" :aria-label="t('settings.ai.usage.period')" />
+          <BSelect
+            variant="compact"
+            :leading-icon="icon.todoWorkspace.calendar"
+            :highlighted="days !== 7"
+            v-model:value="days"
+            :options="periodOptions"
+            :aria-label="t('settings.ai.usage.period')"
+          />
         </label>
         <label>
           <span>{{ t('settings.ai.usage.module') }}</span>
-          <BSelect v-model:value="moduleFilter" :options="moduleOptions" :aria-label="t('settings.ai.usage.module')" />
+          <BSelect
+            variant="compact"
+            :leading-icon="icon.cloudSpace.filter"
+            :highlighted="moduleFilter !== 'all'"
+            v-model:value="moduleFilter"
+            :options="moduleOptions"
+            :aria-label="t('settings.ai.usage.module')"
+          />
         </label>
       </div>
 
@@ -1248,7 +1262,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-110, 110px), 17%)
       minmax(var(--ui-layout-75, 75px), 13%) var(--ui-layout-16, 16px);
     min-height: var(--ui-layout-62, 62px);
-    padding: var(--ui-space-10, 10px) 0;
+    padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
     border: 0;
     border-bottom: 1px solid var(--workspace-divider);
     border-radius: 0;

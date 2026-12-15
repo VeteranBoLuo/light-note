@@ -2,6 +2,9 @@
   <section class="ocr-result">
     <div v-if="pageOptions.length" class="ocr-result__toolbar">
       <BSelect
+        variant="compact"
+        :leading-icon="icon.cloudSpace.filter"
+        :highlighted="selected !== 'full'"
         v-model:value="selected"
         :options="[{ value: 'full', label: t('toolbox.ocrResult.fullReport') }, ...pageOptions]"
         :aria-label="t('toolbox.ocrResult.page')"
@@ -40,6 +43,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';

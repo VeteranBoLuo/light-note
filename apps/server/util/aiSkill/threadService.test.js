@@ -105,6 +105,33 @@ describe('AI Skill thread', () => {
     ).rejects.toMatchObject({ code: 'AI_SKILL_THREAD_SCOPE_CONFLICT', status: 409 });
   });
 
+  it('标签资料变化后丢弃旧历史并在当前身份下开启新轮次', async () => {
+    const database = {
+      query: vi.fn().mockResolvedValue([
+        [
+          {
+            actor_user_id: 'actor-1',
+            subject_user_id: 'subject-1',
+            admin_context_mode: 'maintain',
+            admin_context_id: 'context-1',
+            skill_id: 'tag.ask',
+            skill_version: 1,
+            status: 'active',
+            scope_digest: 'b'.repeat(64),
+          },
+        ],
+      ]),
+    };
+    const turn = await resolveAiSkillThread({
+      skill: { ...skill, id: 'tag.ask' },
+      request: { threadId: 'previous' },
+      context,
+      database,
+    });
+    expect(turn).toMatchObject({ history: [], persisted: false });
+    expect(database.query).toHaveBeenCalledOnce();
+  });
+
   it('同一 actor 与 subject 在不同管理员授权上下文中也不能继承线程', async () => {
     const database = {
       query: vi.fn().mockResolvedValue([

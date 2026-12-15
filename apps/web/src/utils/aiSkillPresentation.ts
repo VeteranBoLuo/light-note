@@ -32,6 +32,17 @@ export function formatAiSkillCoverageWarnings(warnings: unknown, translate: (key
   return [...messages].filter(Boolean);
 }
 
+export function tagReadingCounts(coverage?: Record<string, unknown> | null) {
+  const read = coverage?.readableResources;
+  const total = coverage?.tagResourceCount;
+  if (
+    typeof read !== 'number' || typeof total !== 'number' ||
+    !Number.isSafeInteger(read) || !Number.isSafeInteger(total) ||
+    read < 0 || read > total
+  ) return null;
+  return { read, total };
+}
+
 export const aiSkillPresentationInternals = Object.freeze({ COVERAGE_WARNING_KEYS });
 
 /** 只接受服务端绑定的帮助来源身份；不执行模型正文或 target.path 中的任意地址。 */

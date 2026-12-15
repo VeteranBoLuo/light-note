@@ -3,6 +3,8 @@ import { persistDocumentSummary } from '../util/toolbox/documentSummary.js';
 import { resultData } from '../util/common.js';
 import { getAiProductFeatureState } from '../util/aiProductFeature.js';
 import { executeAiSkill } from '../util/aiSkill/runtime.js';
+import { callStructuredSkillModel } from '../util/aiSkill/structuredModel.js';
+import { streamStringField } from '../util/aiSkill/streamStringField.js';
 import { callGroundedSkillModelStream } from '../util/aiSkill/model.js';
 import { listAiSkills } from '../util/aiSkill/registry.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
@@ -28,10 +30,11 @@ export async function executeAiSkillRequest(req, res) {
     let persistedContent;
     const result = await executeAiSkill(req.body || {}, req, {
       commitValidatedResult: persistSummary
-        ? async ({ response, input, request, context }) => {
+        ? async ({ response, input, request, context, summaryReservation }) => {
             const { content, ...receipt } = await persistDocumentSummary({
               userId: context.identity.subjectUserId,
               requestId: request.requestId,
+              summaryReservation,
               input,
               response,
             });
@@ -68,7 +71,7 @@ function writeSse(res, event, data) {
  * 仅开放已接入增量展示与最终校验的能力；结构化写入草稿仍走普通 JSON。
  */
 export async function executeAiSkillStreamRequest(req, res) {
-  if (!['note.transform_text', 'help.answer'].includes(String(req.body?.skillId || ''))) {
+  if (!['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.explain_excerpt', 'note.explain_excerpt', 'routine.weekly_report'].includes(String(req.body?.skillId || ''))) {
     return res.status(400).send(resultData({ code: 'AI_SKILL_STREAM_UNSUPPORTED' }, 400, '该 AI 能力暂不支持流式输出'));
   }
   const abortContext = createRequestAbortContext(req, res);
@@ -82,16 +85,38 @@ export async function executeAiSkillStreamRequest(req, res) {
   res.flushHeaders?.();
   writeSse(res, 'start', { requestId: String(req.body?.requestId || '') });
   try {
+    const streamAnswer = (options) => callGroundedSkillModelStream({
+      ...options,
+      signal: abortContext.signal,
+      onDelta: (content) => writeSse(res, 'delta', { content }),
+      onReset: () => writeSse(res, 'reset', {}),
+    });
     const response = await executeAiSkill(req.body || {}, req, {
       recordTelemetry: recordAiProductEvent,
       signal: abortContext.signal,
-      callModel: (options) =>
-        callGroundedSkillModelStream({
-          ...options,
-          signal: abortContext.signal,
-          onDelta: (content) => writeSse(res, 'delta', { content }),
-          onReset: () => writeSse(res, 'reset', {}),
-        }),
+      skillDependencies: {
+        callFinalGroundedSkillModel: streamAnswer,
+        callStructuredSkillModel: (options) => {
+          let published = '';
+          return callStructuredSkillModel({
+            ...options,
+            stream: true,
+            onToolCallDelta(event) {
+              if (event.index !== 0 || event.name !== 'explain_selection') return;
+              const text = streamStringField(event.arguments || '', 'content');
+              if (text.length > published.length && text.startsWith(published)) {
+                writeSse(res, 'delta', { content: text.slice(published.length) });
+                published = text;
+              }
+            },
+            onReset() {
+              published = '';
+              writeSse(res, 'reset', {});
+            },
+          });
+        },
+      },
+      callModel: streamAnswer,
     });
     abortContext.complete();
     writeSse(res, 'complete', response);

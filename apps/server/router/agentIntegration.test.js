@@ -5,7 +5,7 @@ import { afterEach, beforeAll, afterAll, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({
   grants: new Map(),
   catalog: {},
-  quotaTool: null,
+  statsTool: null,
   receiveHint: null,
   publish: vi.fn(),
   recordOperation: vi.fn(async () => true),
@@ -59,8 +59,8 @@ vi.mock('../util/agentIntegration/callLogs.js', () => ({
 vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
   const original = await importOriginal();
   fixture.catalog.whoami = original.AGENT_TOOLS.whoami;
-  const quota = original.AGENT_TOOLS.get_cloud_storage_usage;
-  fixture.quotaTool = { ...quota, run: () => quota.exampleOutput };
+  const stats = original.AGENT_TOOLS.get_resource_stats;
+  fixture.statsTool = { ...stats, run: () => stats.exampleOutput };
   return {
     ...original,
     AGENT_TOOLS: fixture.catalog,
@@ -252,11 +252,11 @@ async function rpcResult(response) {
 it('MCP 工具日志区分成功、未知工具与 SDK 参数校验失败，只关联授权记录', async () => {
   const owner = agents[0];
   fixture.grants.set(owner.authorization, { ...owner, role: 'user', expiresAt: null });
-  fixture.catalog.get_cloud_storage_usage = fixture.quotaTool;
+  fixture.catalog.get_resource_stats = fixture.statsTool;
   try {
     const cases = [
-      { name: 'get_cloud_storage_usage', arguments: {}, outcome: 'ok' },
-      { name: 'get_cloud_storage_usage', arguments: { unexpected: 'private-value' }, outcome: 'INVALID_ARGUMENTS' },
+      { name: 'get_resource_stats', arguments: {}, outcome: 'ok' },
+      { name: 'get_resource_stats', arguments: { unexpected: 'private-value' }, outcome: 'INVALID_ARGUMENTS' },
       { name: 'private-unknown-tool', arguments: {}, outcome: 'UNKNOWN_TOOL' },
     ];
     for (const { name, arguments: args, outcome } of cases) {
@@ -267,7 +267,7 @@ it('MCP 工具日志区分成功、未知工具与 SDK 参数校验失败，只�
       });
     }
   } finally {
-    delete fixture.catalog.get_cloud_storage_usage;
+    delete fixture.catalog.get_resource_stats;
   }
 });
 
@@ -341,25 +341,25 @@ it('advertises additions and removals to the same bearer and signals on subscrip
   }]);
   await expect.poll(() => changes(legacy)).toEqual([{ jsonrpc: '2.0', method: listChangeMethod }]);
   // Simulate a new API version publishing a catalog with one additional tool.
-  fixture.catalog.get_cloud_storage_usage = fixture.quotaTool;
+  fixture.catalog.get_resource_stats = fixture.statsTool;
   for (const useModernProtocol of [true, false]) {
     const refreshed = await rpc(owner.authorization, 'tools/list', { modern: useModernProtocol });
-    expect((await rpcResult(refreshed)).tools.map(({ name }) => name)).toEqual(['whoami', 'get_cloud_storage_usage']);
+    expect((await rpcResult(refreshed)).tools.map(({ name }) => name)).toEqual(['whoami', 'get_resource_stats']);
   }
   const quotaCall = await rpc(owner.authorization, 'tools/call', {
-    params: { name: 'get_cloud_storage_usage', arguments: {} },
+    params: { name: 'get_resource_stats', arguments: {} },
   });
-  expect((await rpcResult(quotaCall)).structuredContent).toEqual(fixture.quotaTool.exampleOutput);
+  expect((await rpcResult(quotaCall)).structuredContent).toEqual(fixture.statsTool.exampleOutput);
   modern.disconnect();
   legacy.disconnect();
   await Promise.all([modern.closed, legacy.closed]);
   const reconnected = await openStream(owner.authorization, true);
   await expect.poll(() => changes(reconnected)).toHaveLength(1);
-  delete fixture.catalog.get_cloud_storage_usage;
+  delete fixture.catalog.get_resource_stats;
   const retired = await rpc(owner.authorization, 'tools/list');
   expect((await rpcResult(retired)).tools.map(({ name }) => name)).toEqual(['whoami']);
   const retiredCall = await rpc(owner.authorization, 'tools/call', {
-    params: { name: 'get_cloud_storage_usage', arguments: {} },
+    params: { name: 'get_resource_stats', arguments: {} },
   });
   const rejection = await retiredCall.json();
   expect(Boolean(rejection.error || rejection.result?.isError)).toBe(true);

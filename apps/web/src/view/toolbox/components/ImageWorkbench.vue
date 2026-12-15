@@ -26,6 +26,7 @@
       <div class="image-workbench__setting">
         <strong id="batch-image-quality">{{ t('toolbox.imageWorkbench.compress') }}</strong>
         <BSelect
+          variant="default"
           v-model:value="compression"
           :options="compressionOptions"
           :disabled="locked"
@@ -35,6 +36,7 @@
       <div class="image-workbench__setting">
         <strong id="batch-image-format">{{ t('toolbox.imageWorkbench.convert') }}</strong>
         <BSelect
+          variant="default"
           v-model:value="format"
           :options="formatOptions"
           :disabled="locked"
@@ -44,7 +46,7 @@
       <div v-if="!mobile || readyCount" class="image-workbench__actions">
         <BButton
           :type="readyCount ? 'text' : 'primary'"
-          :disabled="locked || !hasProcessable"
+          :disabled="locked || !processableEntries.length"
           @click="processBatch"
         >
           {{ processLabel }}
@@ -77,6 +79,10 @@
           <strong>{{ t('toolbox.imageWorkbench.fileList') }}</strong>
           <small v-if="entries.length" role="status">{{ listStatus }}</small>
         </header>
+        <div v-if="entries.length" class="image-workbench__scope">
+          <span>{{ t('toolbox.imageWorkbench.selectionHint') }}</span>
+          <strong role="status">{{ t('toolbox.imageWorkbench.selectedCount', { count: checkedCount }) }}</strong>
+        </div>
         <div v-if="entries.length" class="image-workbench__rows">
           <article
             v-for="entry in entries"
@@ -103,6 +109,7 @@
               </span>
               <span class="image-workbench__file-name">
                 <strong :title="entry.file.name">{{ entry.file.name }}</strong>
+                <small v-if="entry.id === activeId" class="image-workbench__previewing">{{ t('toolbox.imageWorkbench.previewing') }}</small>
                 <small v-if="hasImageEdit(entry.edit)" class="image-workbench__edited">{{
                   t('toolbox.imageWorkbench.edited')
                 }}</small>
@@ -181,7 +188,7 @@
       <div v-else class="image-workbench__detail image-workbench__detail--empty">
         <h2>{{ t('toolbox.imageWorkbench.emptyTitle') }}</h2>
         <div class="image-workbench__drop-hint">
-          <SvgIcon :src="icon.toolbox.image" size="24" aria-hidden="true" />
+          <span class="drop-art is-image_workbench" aria-hidden="true"><span class="illustration"></span></span>
           <p>{{ t('toolbox.imageWorkbench.limits', limits) }}</p>
         </div>
       </div>
@@ -201,7 +208,7 @@
       >
         <SvgIcon :src="icon.toolbox.download" size="16" aria-hidden="true" />{{ downloadLabel }}
       </BButton>
-      <BButton v-else type="primary" :disabled="locked || !hasProcessable" @click="processBatch">
+      <BButton v-else type="primary" :disabled="locked || !processableEntries.length" @click="processBatch">
         {{ processLabel }}
       </BButton>
     </MobileStickyActionBar>
@@ -365,16 +372,20 @@
     { value: 'balanced', label: t('toolbox.local.qualityBalanced') },
     { value: 'compact', label: t('toolbox.imageWorkbench.strongCompression') },
   ]);
-  const hasProcessable = computed(() => entries.value.some((entry) => entry.source));
+  const processableEntries = computed(() => entries.value.filter((entry) => entry.source));
+  const checkedCount = computed(() => processableEntries.value.filter((entry) => entry.selected && !entry.error).length);
   const readyCount = computed(() => entries.value.filter((entry) => entry.result).length);
   const failedCount = computed(() => entries.value.filter((entry) => entry.error).length);
   const selectedResults = computed(() =>
     entries.value.flatMap((entry) => (entry.result && entry.selected ? [entry.result] : [])),
   );
 
-  const processLabel = computed(() =>
-    t(attempted.value ? 'toolbox.imageWorkbench.processAgain' : 'toolbox.imageWorkbench.process'),
-  );
+  const processLabel = computed(() => {
+    const count = processableEntries.value.length;
+    return count
+      ? t(attempted.value ? 'toolbox.imageWorkbench.againAll' : 'toolbox.imageWorkbench.processAll', { count })
+      : t('toolbox.imageWorkbench.process');
+  });
   const downloadLabel = computed(() =>
     selectedResults.value.length > 1
       ? t('toolbox.imageWorkbench.downloadZip', { count: selectedResults.value.length })
@@ -641,7 +652,7 @@
   }
 
   function processBatch() {
-    void processEntries(entries.value.filter((entry) => entry.source));
+    void processEntries(processableEntries.value);
   }
 
   async function downloadOne(result: OptimizedImage) {
@@ -742,6 +753,8 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-drop-art();
   .image-workbench {
     display: grid;
     flex: 1;
@@ -751,7 +764,6 @@
     grid-template-rows: auto minmax(var(--ui-layout-176, 176px), 1fr);
     gap: var(--ui-space-12, 12px);
   }
-  .image-workbench__toolbar,
   .image-workbench__list,
   .image-workbench__detail {
     min-width: 0;
@@ -761,10 +773,11 @@
   }
   .image-workbench__toolbar {
     display: grid;
-    grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
+    grid-template-columns: auto repeat(2, minmax(0, var(--ui-layout-260, 260px))) auto;
     align-items: center;
-    gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px) var(--ui-space-16, 16px);
+    padding-block: var(--ui-space-4, 4px);
   }
   .image-workbench__setting {
     display: grid;
@@ -805,11 +818,11 @@
   }
   .image-workbench__layout {
     display: grid;
-    grid-template-columns: minmax(var(--ui-layout-264, 264px), .78fr) minmax(0, 2.22fr);
+    grid-template-columns: minmax(var(--ui-layout-300, 300px), 0.9fr) minmax(0, 2.1fr);
     grid-template-rows: minmax(0, 1fr);
     min-block-size: 0;
-    align-items: start;
-    gap: var(--ui-space-12, 12px);
+    align-items: stretch;
+    gap: var(--ui-space-18, 18px);
   }
   .image-workbench__list,
   .image-workbench__detail {
@@ -819,7 +832,7 @@
     box-sizing: border-box;
   }
   .image-workbench__list {
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     overflow: hidden;
   }
   .image-workbench__rows {
@@ -1043,11 +1056,12 @@
     }
     .image-workbench__layout {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(var(--ui-layout-132, 132px), 1fr);
+      grid-template-rows: minmax(var(--ui-layout-140, 140px), 1fr) auto;
       gap: var(--ui-space-8, 8px);
     }
     .image-workbench__list {
-      max-block-size: clamp(var(--ui-layout-124, 124px), 22vh, var(--ui-layout-208, 208px));
+      grid-row: 2;
+      max-block-size: clamp(var(--ui-layout-140, 140px), 24vh, var(--ui-layout-220, 220px));
     }
     .image-workbench__list > header {
       padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
@@ -1079,4 +1093,49 @@
       grid-column: 1 / -1;
     }
   }
+  .image-workbench__list-empty {
+    align-self: center;
+  }
+  .image-workbench__scope {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--ui-space-4, 4px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    font-size: var(--ui-font-12, 12px);
+    color: var(--workspace-muted);
+    background: var(--workspace-canvas);
+  }
+  .image-workbench__file-name {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+  }
+  .image-workbench__previewing,
+  .image-workbench__scope strong {
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
+    color: var(--workspace-purple-text);
+    white-space: nowrap;
+  }
+  .image-workbench__list article.is-focused {
+    background: var(--workspace-purple-selected);
+  }
+  @media (max-width: 767px) {
+    .image-workbench__scope {
+      padding: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    }
+    .image-workbench__list-empty {
+      padding: var(--ui-space-8, 8px);
+    }
+    .image-workbench__layout {
+      overflow: auto;
+    }
+    .image-workbench__toolbar {
+      justify-content: stretch;
+      padding: 0;
+    }
+  }
+
 </style>

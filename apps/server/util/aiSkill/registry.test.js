@@ -8,10 +8,12 @@ const EXPECTED_SKILLS = Object.freeze([
   ['help.answer', 'help', 'read'],
   ['search.summarize_selected', 'search', 'read'],
   ['search.compare_selected', 'search', 'read'],
+  ['file.explain_excerpt', 'file', 'read'],
   ['file.summarize', 'file', 'read'],
   ['file.ask', 'file', 'read'],
   ['file.compare', 'file', 'read'],
   ['file.create_note_preview', 'file', 'preview'],
+  ['note.explain_excerpt', 'note', 'read'],
   ['note.batch_summarize', 'note', 'read'],
   ['note.batch_compare', 'note', 'read'],
   ['note.create_from_sources', 'note', 'preview'],
@@ -22,12 +24,15 @@ const EXPECTED_SKILLS = Object.freeze([
   ['bookmark.parse_url', 'bookmark', 'preview'],
   ['todo.parse_draft', 'todo', 'preview'],
   ['todo.breakdown', 'todo', 'preview'],
+  ['todo.related_resources', 'todo', 'read'],
   ['note.extract_todos', 'note', 'preview'],
   ['file.extract_todos', 'file', 'preview'],
+  ['toolbox.extract_todos', 'toolbox', 'preview'],
   ['tag.analyze', 'tag', 'read'],
   ['tag.ask', 'tag', 'read'],
   ['note.ask_directory', 'note', 'read'],
   ['toolbox.summarize_text', 'toolbox', 'read'],
+  ['routine.weekly_report', 'routine', 'read'],
 ]);
 const EXPECTED_INTERNAL_SKILLS = Object.freeze([
   ['routine.daily_brief', 'routine', 'read'],
@@ -43,6 +48,21 @@ const RESOURCE_TYPES = new Set(AI_SKILL_RESOURCE_TYPES);
 const RESULT_KINDS = new Set(AI_SKILL_RESULT_KINDS);
 
 describe('AI Skill registry contract', () => {
+  it.each(['file.explain_excerpt', 'note.explain_excerpt'])('%s 只接受本轮选段，区分解释与上下文不足', async (id) => {
+    const skill = resolveAiSkill(id, 1);
+    expect(skill.contextPolicy).toMatchObject({ maxResources: 0, historyTurns: 0 });
+    expect(() => skill.validateInput({ text: ' ' })).toThrow();
+    expect(() => skill.validateInput({ text: '字'.repeat(4001) })).toThrow();
+    const input = skill.validateInput({ text: ' 该材料应及时提交。 ' });
+    const prepared = await skill.prepare({ input, request: { client: { locale: 'zh-CN' } } });
+    expect(prepared.messages[1].content).toBe('该材料应及时提交。');
+    expect(prepared.sources).toEqual([]);
+    expect(prepared.validateArguments({ needsContext: true, content: '请补选材料的定义。' }).needsContext).toBe(true);
+    expect(() => prepared.validateArguments({ needsContext: false, content: '该材料\n应及时提交。' })).toThrowError(
+      expect.objectContaining({ code: 'AI_SKILL_STRUCTURED_OUTPUT_INVALID' }),
+    );
+    expect(() => prepared.validateArguments({ content: '未知状态' })).toThrow();
+  });
   it('固定登记公共 Skill 与工具箱内部 Profile，避免能力静默增删或改名', () => {
     expect(listAiSkills()).toEqual(
       ALL_EXPECTED_SKILLS.map(([id, domain, effect]) => ({

@@ -4,7 +4,7 @@ import { createApp, h, defineAsyncComponent, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
-import { getToolboxTool, TOOLBOX_TOOL_CATALOG } from '@lightnote/shared/toolbox-protocol';
+import { getToolboxTool, TOOLBOX_PRICING_VERSION, TOOLBOX_TOOL_CATALOG } from '@lightnote/shared/toolbox-protocol';
 import globalDirect from '@/config/globalDirect';
 import { RoleEnum } from '@/config/bookmarkCfg';
 import request from '@/http/request.ts';
@@ -387,6 +387,10 @@ const comparisonFixture = createComparisonFixture(params);
 const pinAccountKey = 'lightnote.fixture.account-pins';
 (window as any).pinFixture = { fail: false, delay: 0, requests: [] as any[] };
 request.defaults.adapter = async (config) => {
+  if (config.url === '/api/support/membership') {
+    const active = params.get('member') === '1';
+    return response(config, { active, remaining: active ? { workshop: 3 } : null });
+  }
   if (config.url === '/api/toolbox/pinned-tools') {
     const fixture = (window as any).pinFixture;
     const input = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
@@ -562,7 +566,7 @@ request.defaults.adapter = async (config) => {
     const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
     (window as any).__ocrRequest = { url, body };
     if (params.get('submitError') === '1') return response(config, { code: 'TOOLBOX_UPLOAD_TYPE_UNSUPPORTED' }, 400);
-    if (url.endsWith('/quotes')) return response(config, { id: 'visual-quote', toolId, billingMedium: body.billingMedium, quotedPoints: 9, expiresAt: '2099-01-01T00:00:00Z', inputSummary: { itemCount: body.input.resourceRefs.length, totalBytes: 1000 } });
+    if (url.endsWith('/quotes')) return response(config, { id: 'visual-quote', toolId, billingMedium: body.billingMedium, quotedPoints: 0, expiresAt: '2099-01-01T00:00:00Z', inputSummary: { itemCount: body.input.resourceRefs.length, totalBytes: 1000 } });
     return response(config, { id: 'visual-ocr-job' }, 202);
   }
   if (url === '/api/toolbox/catalog') {
@@ -573,14 +577,14 @@ request.defaults.adapter = async (config) => {
       ocrUsage: { remainingPages: 50, resetsAt: '2026-09-08T16:00:00Z' },
       ocrPolicy: { maxFiles: 5, maxBytes: 20971520, maxPages: 20, dailyPages: 50 },
       protocolVersion: 1,
-      pricingVersion: 'toolbox-points-v1',
+      pricingVersion: TOOLBOX_PRICING_VERSION,
       chargeRule: 'single_medium_per_execution',
       tools: definitions.map((item) => ({
         ...item,
         price:
           item.billingMedium === 'free'
             ? { kind: 'free', currency: null, min: 0, max: 0 }
-            : { kind: 'quote', currency: 'points', min: 8, max: 60 },
+            : { kind: 'quota', currency: 'ai_quota', min: 0, max: 0 },
       })),
     });
   }

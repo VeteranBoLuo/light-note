@@ -1,9 +1,10 @@
 <template>
   <form class="collection-renderer" novalidate @submit.prevent="submit">
-    <header
-      ><h1>{{ definition.title }}</h1
-      ><p class="collection-description">{{ definition.description }}</p></header
-    >
+    <header>
+      <span v-if="!preview" class="is-forms" aria-hidden="true"><span class="illustration"></span></span>
+      <h1>{{ definition.title }}</h1
+      ><p class="collection-description">{{ definition.description }}</p>
+    </header>
     <section
       v-for="(q, index) in definition.questions"
       :key="q.id"
@@ -13,6 +14,7 @@
         }
       "
       class="collection-question"
+      :class="{ 'has-error': fieldError === q.id }"
       tabindex="-1"
       :aria-label="q.title"
     >
@@ -31,6 +33,7 @@
         v-if="q.type === 'single' || q.type === 'rating'"
         :value="q.type === 'rating' ? String(answers[q.id] ?? '') : selectedOptions(q.id)[0] || ''"
         :options="q.type === 'rating' ? ratings : choiceOptions(q)"
+        :variant="q.type === 'rating' ? 'segment' : 'default'"
         vertical
         :aria-label="q.title"
         @update:value="q.type === 'rating' ? (answers[q.id] = $event) : setChoice(q, [$event])"
@@ -177,47 +180,115 @@
   }
 </script>
 
-<style scoped>
-  .collection-question {
-    padding: var(--ui-space-20, 20px);
-    border: 1px solid var(--workspace-border);
-    border-radius: var(--ui-space-12, 12px);
-    background: var(--workspace-content);
-  }
+<style scoped lang="less">
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-artwork();
   .collection-renderer,
-  .collection-options {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-16, 16px);
-  }
-  .collection-question h3 {
-    font-size: var(--ui-font-14, 14px);
-    margin: 0 0 var(--ui-space-12, 12px);
-  }
-  .collection-required {
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-12, 12px);
-  }
-
   .collection-question {
-    box-sizing: border-box;
-  }
-  .collection-renderer header {
-    padding: var(--ui-space-8, 8px) 0;
-  }
-  .collection-question h3 {
-    overflow-wrap: anywhere;
-  }
-  .collection-renderer .collection-question {
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-16, 16px);
   }
-  .collection-renderer .collection-question > h3 {
+  .collection-renderer {
+    gap: var(--ui-space-28, 28px);
+  }
+  .collection-renderer header .is-forms {
+    float: right;
+    width: var(--ui-layout-80, 80px);
+    margin-left: var(--ui-space-12, 12px);
+  }
+  .collection-renderer header h1,
+  .collection-renderer header h2 {
+    margin: 0 0 var(--ui-space-8, 8px);
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    font-size: var(--ui-font-22, 22px);
+  }
+  .collection-description {
+    font-size: var(--ui-font-14, 14px);
+    line-height: 1.75;
+    color: var(--workspace-muted);
     margin: 0;
   }
-  .collection-renderer .collection-question :deep(.b-datetime-trigger) {
+  .collection-question {
+    box-sizing: border-box;
+    gap: var(--ui-space-14, 14px);
+    border-radius: 8px;
+    scroll-margin-block: var(--ui-space-24, 24px);
+  }
+  .collection-question.has-error {
+    outline: 1px solid var(--danger-color);
+    outline-offset: var(--ui-space-6, 6px);
+  }
+  .collection-question h3 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px);
+    overflow-wrap: anywhere;
+    font-size: var(--ui-font-15, 15px);
+    line-height: 1.6;
+    margin: 0;
+  }
+  .collection-required {
+    flex: none;
+    color: var(--danger-color);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
+  }
+  .collection-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-12, 12px) var(--ui-space-24, 24px);
+    align-items: center;
+  }
+  .collection-options :deep(.b-checkbox) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    min-height: var(--ui-control-32, 32px);
+  }
+  .collection-question :deep(.b-radio-options.is-segment) {
+    width: 100%;
+    padding: 0;
+    gap: var(--ui-space-6, 6px);
+    border: 0;
+    background: transparent;
+  }
+  .collection-question :deep(.is-segment .b-radio-option.b_btn) {
+    min-height: var(--ui-control-40, 40px);
+    padding-inline: var(--ui-space-2, 2px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .collection-question :deep(.is-segment .b-radio-option.b_btn.is-selected) {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: var(--white-color, #fff);
+  }
+  .collection-question :deep(.b-datetime-trigger) {
     width: 100%;
     justify-content: flex-start;
+  }
+  .collection-renderer > .b_btn {
+    width: 100%;
+    min-height: var(--ui-control-44, 44px);
+  }
+  @media (max-width: 767px) {
+    .collection-renderer {
+      gap: var(--ui-space-22, 22px);
+    }
+    .collection-renderer header .is-forms {
+      width: var(--ui-layout-56, 56px);
+    }
+    .collection-question :deep(.is-segment .b-radio-option.b_btn),
+    .collection-options :deep(.b-checkbox) {
+      min-height: var(--mobile-touch-size);
+    }
+    .collection-options {
+      gap: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
+    }
   }
 </style>

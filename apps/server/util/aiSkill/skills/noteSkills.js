@@ -1,6 +1,8 @@
 import { createGroundedResourceSkill, mapGroundedMarkdownToNotePreview } from './resourceSkillFactory.js';
+import { createExplainExcerptSkill } from './explainExcerptSkill.js';
 
 export const noteSkills = Object.freeze([
+  createExplainExcerptSkill('note'),
   createGroundedResourceSkill({
     id: 'note.batch_summarize',
     domain: 'note',
@@ -10,7 +12,7 @@ export const noteSkills = Object.freeze([
     taskLabel: '总结所选笔记',
     defaultInstruction: '提炼主题、关键事实、结论与下一步建议。',
     systemRole: '你是轻笺笔记模块的批量总结 Skill。',
-    historyTurns: 0,
+    historyTurns: 3,
   }),
   createGroundedResourceSkill({
     id: 'note.batch_compare',

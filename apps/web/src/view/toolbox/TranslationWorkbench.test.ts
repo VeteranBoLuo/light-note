@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   artifact: vi.fn(),
   query: {} as Record<string, string>,
 }));
+vi.mock('@/api/aiTelemetry', () => ({ recordAiProductEvent: vi.fn() }));
 vi.mock('@/api/toolbox', () => ({
   createToolboxQuote: mocks.quote,
   cancelToolboxJob: mocks.cancel,
@@ -20,7 +21,7 @@ vi.mock('@/api/toolbox', () => ({
   fetchToolboxArtifact: mocks.artifact,
 }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: vi.fn() } }));
-vi.mock('@/api/translationStream', () => ({ streamTranslation: mocks.job }));
+vi.mock('@/api/translationStream', () => ({ streamTranslationWithReconnect: mocks.job }));
 vi.mock('@/utils/aiMessageRender', () => ({ createStreamingMarkdownRenderer: () => (text: string) => text }));
 vi.mock('@/utils/saveToolboxNote', () => ({ saveToolboxNote: mocks.save }));
 vi.mock('@/store', () => ({ useUserStore: () => ({ id: 'owner' }) }));
@@ -89,6 +90,22 @@ it.each([false, true])('一次点击连续预检并创建任务（部分正文�
   expect(mocks.job).toHaveBeenCalledOnce();
   expect(mocks.push).not.toHaveBeenCalled();
 });
+it('缺少 randomUUID 的 WebView 仍能为报价和翻译生成不同的请求标识', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  try {
+    mount().click();
+    await flush();
+    const quoteId = mocks.quote.mock.calls[0][0].clientRequestId;
+    const jobId = mocks.job.mock.calls[0][0].clientRequestId;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(quoteId).toMatch(uuid);
+    expect(jobId).toMatch(uuid);
+    expect(jobId).not.toBe(quoteId);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('预检失败不创建任务', async () => {
   mocks.quote.mockRejectedValue(new Error('offline'));
   const button = mount();

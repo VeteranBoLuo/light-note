@@ -3,7 +3,7 @@
     <BCard as="section" class="agent-card agent-connection">
       <header class="agent-heading agent-connection-heading">
         <span class="agent-mark" aria-hidden="true">
-          <SvgIcon :src="icon.settings.ai" :size="22" />
+          <SvgIcon :src="icon.settings.agent" :size="38" />
         </span>
         <div>
           <h2>{{ t('agentIntegration.connectTitle') }}</h2>
@@ -11,7 +11,20 @@
         </div>
       </header>
       <div class="agent-connection-body">
-        <div class="agent-allowed">
+        <div v-if="!isGuest" class="agent-scope-heading">
+          <BButton
+            type="primary"
+            class="agent-action"
+            :disabled="instructionBusy || loading || catalogLoading || !grantsScope.length"
+            @click="openGrant()"
+            >{{ t('agentIntegration.addAuthorization') }}</BButton
+          >
+          <BButton v-if="grantsScope.length" type="text" :aria-expanded="showScope" @click="showScope = !showScope">
+            {{ t('settingsRefine.capabilities') }}
+            <SvgIcon :src="icon.arrow_right" :size="14" :class="{ 'is-expanded': showScope }" />
+          </BButton>
+        </div>
+        <div v-show="isGuest || showScope || !grantsScope.length" class="agent-allowed">
           <div class="agent-scope-heading">
             <span class="agent-label">{{ t('agentIntegration.allowed') }}</span>
             <div v-if="grantsScope.length" class="agent-chips">
@@ -35,59 +48,17 @@
           <p class="agent-muted">{{ t('agentIntegration.guestAccess') }}</p>
           <BButton type="primary" class="agent-action" @click="openLogin">{{ t('auth.login') }}</BButton>
         </div>
-        <div v-else class="agent-expiry" :class="{ 'agent-expiry--custom': duration === 'custom' }">
-          <div class="agent-expiry-field">
-            <label for="agent-grant-new-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
-            <BInput
-              id="agent-grant-new-name"
-              v-model:value="draftName"
-              :maxlength="60"
-              :placeholder="t('agentIntegration.namePlaceholder')"
-              :disabled="instructionBusy || loading"
-            />
-          </div>
-          <div class="agent-expiry-field">
-            <span id="agent-duration-label" class="agent-label">{{ t('agentIntegration.duration') }}</span>
-            <BSelect
-              v-model:value="duration"
-              :options="durationOptions"
-              aria-labelledby="agent-duration-label"
-              :disabled="instructionBusy || loading"
-            />
-          </div>
-          <div v-if="duration === 'custom'" class="agent-expiry-field">
-            <span id="agent-custom-label" class="agent-label">{{ t('agentIntegration.durations.custom') }}</span>
-            <BDateTimePicker
-              v-model:value="customDeadline"
-              :disabled="instructionBusy || loading"
-              aria-labelledby="agent-custom-label"
-            />
-            <p class="agent-muted" :class="{ 'agent-error': customDeadline && !expiry }">
-              {{ t(customDeadline && !expiry ? 'agentIntegration.invalidDeadline' : 'agentIntegration.customHint') }}
-            </p>
-          </div>
-          <BButton
-            type="primary"
-            class="agent-action agent-issue"
-            :loading="generating"
-            :disabled="instructionBusy || loading || !expiry || catalogLoading || !grantsScope.length"
-            @click="addAuthorization"
-          >
-            {{ t('agentIntegration.addAuthorization') }}
-          </BButton>
-        </div>
-        <p v-if="!isGuest" class="agent-muted">{{ t('agentIntegration.authorizationHint') }}</p>
-        <p v-if="!isGuest && generateFailed" class="agent-feedback agent-error" role="status">
-          {{ t('agentIntegration.generateFailed') }}
-        </p>
       </div>
     </BCard>
 
-    <BCard v-if="!isGuest" as="section" class="agent-card">
+    <BCard v-if="!isGuest" as="section" class="agent-card agent-history">
       <header class="agent-heading agent-between agent-history-heading">
         <div>
           <h2>{{ t('agentIntegration.grantsTitle') }}</h2>
           <p>{{ t('agentIntegration.grantsDescription') }}</p>
+          <p v-if="displayedGrants.some(({ grant, state }) => grant.automaticConfigAvailable && state !== 'revoked' && state !== 'expired')">
+            {{ t('agentIntegration.copyWarning') }}
+          </p>
         </div>
         <div class="agent-history-actions">
           <BButton
@@ -128,7 +99,9 @@
           <div class="agent-record-identity">
             <div class="agent-grant-heading">
               <strong class="agent-grant-title">{{ grant.displayName || t('agentIntegration.grantName') }}</strong>
-              <BButton type="text" size="small" @click="openRename(grant)">{{ t('agentIntegration.editName') }}</BButton>
+              <BButton type="text" size="small" @click="openRename(grant)">{{
+                t('agentIntegration.editName')
+              }}</BButton>
             </div>
             <span class="agent-muted">{{
               state === 'pending' && grant.legacySetupExpiresAt
@@ -144,11 +117,15 @@
           <dl>
             <div
               ><dt>{{ t('agentIntegration.expires') }}</dt
-              ><dd>{{ grant.expiresAt ? formatDate(grant.expiresAt) : t('agentIntegration.durations.permanent') }}</dd></div
+              ><dd>{{
+                grant.expiresAt ? formatDate(grant.expiresAt) : t('agentIntegration.durations.permanent')
+              }}</dd></div
             >
             <div
               ><dt>{{ t('agentIntegration.lastCall') }}</dt
-              ><dd>{{ grant.lastCallAt ? formatDate(grant.lastCallAt) : t('agentIntegration.noCallRecorded') }}</dd></div
+              ><dd>{{
+                grant.lastCallAt ? formatDate(grant.lastCallAt) : t('agentIntegration.noCallRecorded')
+              }}</dd></div
             >
           </dl>
           <div
@@ -201,7 +178,7 @@
               type="text"
               class="agent-action"
               :disabled="instructionBusy || loading"
-              @click="prepareReauthorization(grant)"
+              @click="openGrant(grant)"
             >
               {{ t('agentIntegration.reauthorize') }}
             </BButton>
@@ -227,6 +204,74 @@
         }}</BButton>
       </div>
     </BCard>
+    <BModal
+      v-if="!isGuest"
+      :visible="grantDialog"
+      :title="t('agentIntegration.addAuthorization')"
+      width="var(--ui-layout-480, 480px)"
+      :close-disabled="generating"
+      initial-focus="#agent-grant-new-name"
+      @close="grantDialog = false"
+    >
+      <div class="agent-expiry">
+        <p>{{ t('agentIntegration.trustWarning') }}</p>
+        <p
+          >{{ t('agentIntegration.allowed') }} ·
+          {{ grantsScope.map((group) => t('agentIntegration.groups.' + group)).join(' / ') }}</p
+        >
+        <p>{{ t('agentIntegration.allowedActions', { actions: actionsLabel }) }}</p>
+        <p v-if="grantsScope.includes('trash')">{{ t('agentIntegration.trashAccess') }}</p>
+        <div class="agent-expiry-field">
+          <label for="agent-grant-new-name" class="agent-label">{{ t('agentIntegration.optionalName') }}</label>
+          <BInput
+            id="agent-grant-new-name"
+            v-model:value="draftName"
+            :maxlength="60"
+            :placeholder="t('agentIntegration.namePlaceholder')"
+            :disabled="instructionBusy || loading"
+          />
+        </div>
+        <div class="agent-expiry-field">
+          <span id="agent-duration-label" class="agent-label">{{ t('agentIntegration.duration') }}</span>
+          <BSelect
+            variant="default"
+            v-model:value="duration"
+            :options="durationOptions"
+            aria-labelledby="agent-duration-label"
+            :disabled="instructionBusy || loading"
+          />
+        </div>
+        <div v-if="duration === 'custom'" class="agent-expiry-field">
+          <span id="agent-custom-label" class="agent-label">{{ t('agentIntegration.durations.custom') }}</span>
+          <BDateTimePicker
+            v-model:value="customDeadline"
+            :disabled="instructionBusy || loading"
+            aria-labelledby="agent-custom-label"
+          />
+          <p class="agent-muted" :class="{ 'agent-error': customDeadline && !expiry }">
+            {{ t(customDeadline && !expiry ? 'agentIntegration.invalidDeadline' : 'agentIntegration.customHint') }}
+          </p>
+        </div>
+        <p class="agent-muted">{{ t('agentIntegration.authorizationHint') }}</p>
+        <p v-if="generateFailed" class="agent-feedback agent-error" role="status">
+          {{ t('agentIntegration.generateFailed') }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="agent-name-footer">
+          <BButton :disabled="generating" @click="grantDialog = false">{{ t('common.cancel') }}</BButton>
+          <BButton
+            type="primary"
+            class="agent-action agent-issue"
+            :loading="generating"
+            :disabled="instructionBusy || loading || !expiry || catalogLoading || !grantsScope.length"
+            @click="addAuthorization"
+          >
+            {{ t('agentIntegration.addAuthorization') }}
+          </BButton>
+        </div>
+      </template>
+    </BModal>
     <SettingsAgentManual
       v-if="!isGuest && manualOpen"
       :grant-id="manualGrantId"
@@ -295,11 +340,15 @@
   import icon from '@/config/icon';
   import { bookmarkStore, useUserStore } from '@/store';
   import { copyTextToClipboard } from '@/utils/clipboard';
-  import { findVerticalScrollContainer, scrollNearestIntoContainer } from '@/utils/scrolling';
   import SettingsAgentManual from './SettingsAgentManual.vue';
   import { agentGrantState, customAgentExpiry } from './agentSettings';
 
-  const props = defineProps<{ isGuest: boolean; grantsScope: AgentGroup[]; actions: AgentAction[]; catalogLoading: boolean }>();
+  const props = defineProps<{
+    isGuest: boolean;
+    grantsScope: AgentGroup[];
+    actions: AgentAction[];
+    catalogLoading: boolean;
+  }>();
   defineEmits<{ reloadCatalog: [] }>();
   const { t, locale } = useI18n();
   const route = useRoute();
@@ -322,6 +371,8 @@
   const clearedCount = ref(0);
   const loading = ref(true);
   const loadFailed = ref(false);
+  const grantDialog = ref(false);
+  const showScope = ref(false);
   const generating = ref(false);
   const copying = ref('');
   const manualOpen = ref(false);
@@ -329,14 +380,22 @@
   const issuingManual = ref(false);
   const revoking = ref('');
   const generateFailed = ref(false);
-  const historyFeedback = ref<'authorizationCancelled' | 'cancelFailed' | 'revoked' | 'revokeFailed' | 'inactiveCleared' | 'clearInactiveFailed'>();
+  const historyFeedback = ref<
+    'authorizationCancelled' | 'cancelFailed' | 'revoked' | 'revokeFailed' | 'inactiveCleared' | 'clearInactiveFailed'
+  >();
   let timer: ReturnType<typeof setInterval>;
   let loadSequence = 0;
   let dismissCopyMessage: (() => void) | undefined;
   let active = false;
   let disposed = false;
 
-  const stateTones = { pending: 'pending', issued: 'pending', connected: 'success', revoked: 'danger', expired: 'neutral' } as const;
+  const stateTones = {
+    pending: 'pending',
+    issued: 'pending',
+    connected: 'success',
+    revoked: 'danger',
+    expired: 'neutral',
+  } as const;
   const actionsLabel = computed(() => {
     const language = locale.value;
     const labels = props.actions.map((action) => t('agentIntegration.actions.' + action));
@@ -359,9 +418,13 @@
     const expiresAt = customAgentExpiry(customDeadline.value, now.value);
     return expiresAt ? { expiresAt } : null;
   });
-  const instructionBusy = computed(() => generating.value || !!copying.value || issuingManual.value || !!revoking.value);
-  const displayedGrants = computed(() => grants.value.map((grant) => ({ grant, state: agentGrantState(grant, now.value) })));
-  const instructionLanguage = () => locale.value.startsWith('en') ? 'en' : 'zh';
+  const instructionBusy = computed(
+    () => generating.value || !!copying.value || issuingManual.value || !!revoking.value,
+  );
+  const displayedGrants = computed(() =>
+    grants.value.map((grant) => ({ grant, state: agentGrantState(grant, now.value) })),
+  );
+  const instructionLanguage = () => (locale.value.startsWith('en') ? 'en' : 'zh');
   const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }));
   const formatDate = (value: string) => dateFormat.value.format(new Date(value));
 
@@ -431,6 +494,7 @@
     try {
       const { record } = await createAgentGrant({ ...requestedExpiry, displayName: draftName.value.trim() || null });
       if (disposed || user.id !== ownerId) return;
+      grantDialog.value = false;
       draftName.value = '';
       await loadGrants(1);
       if (!active || document.activeElement !== document.body) return;
@@ -443,22 +507,25 @@
     }
   }
 
-  async function prepareReauthorization(grant: AgentGrant) {
-    draftName.value = grant.displayName ?? '';
+  function openGrant(grant?: AgentGrant) {
+    grantDialog.value = true;
+    now.value = Date.now();
+    draftName.value = grant?.displayName ?? '';
     customDeadline.value = '';
     generateFailed.value = false;
-    const originalMinutes = (Date.parse(grant.expiresAt ?? '') - Date.parse(grant.createdAt)) / 60_000;
-    duration.value = grant.expiresAt === null
-      ? 'permanent'
-      : durationOptions.value.some(({ value }) => value === String(originalMinutes)) ? String(originalMinutes) : 'custom';
-    await nextTick();
-    const field = document.getElementById('agent-grant-new-name');
-    if (field) {
-      const container = findVerticalScrollContainer(field);
-      if (container) scrollNearestIntoContainer(container, field);
-      field.focus({ preventScroll: true });
-      message.info(t('agentIntegration.reauthorizeHint'));
+    if (!grant) {
+      duration.value = 'permanent';
+      return;
     }
+
+    const originalMinutes = (Date.parse(grant.expiresAt ?? '') - Date.parse(grant.createdAt)) / 60_000;
+    duration.value =
+      grant.expiresAt === null
+        ? 'permanent'
+        : durationOptions.value.some(({ value }) => value === String(originalMinutes))
+          ? String(originalMinutes)
+          : 'custom';
+    message.info(t('agentIntegration.reauthorizeHint'));
   }
 
   function openRename(grant: AgentGrant) {
@@ -595,6 +662,7 @@
   });
   onDeactivated(() => {
     active = false;
+    grantDialog.value = false;
     manualOpen.value = false;
     clearCopyMessage();
     clearInterval(timer);
@@ -640,6 +708,30 @@
     gap: var(--ui-space-8, 8px);
   }
 
+  .agent-expiry,
+  .agent-expiry-field {
+    display: grid;
+    min-width: 0;
+    gap: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-13, 13px);
+    p {
+      margin: 0;
+      color: var(--desc-color);
+      line-height: 1.6;
+    }
+    .agent-label {
+      font-weight: 600;
+    }
+    .agent-error {
+      color: var(--danger-color);
+    }
+  }
+  .agent-expiry-field {
+    margin-top: var(--ui-space-6, 6px);
+  }
+  .is-expanded {
+    transform: rotate(90deg);
+  }
   .agent-name-error {
     margin: 0;
     color: var(--danger-color);

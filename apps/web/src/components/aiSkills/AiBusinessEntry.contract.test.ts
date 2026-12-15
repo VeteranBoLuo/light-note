@@ -56,22 +56,21 @@ describe('业务 AI 入口能力契约', () => {
     expect(snapshot).not.toContain('await generateSummary();');
   });
 
-  it('只有一个固定分析动作的入口打开即执行，不再显示重复任务按钮', () => {
+  it('资料问答由用户选择操作，收件箱保留固定分析动作', () => {
     const panel = read('components/aiSkills/AiSkillPanel.vue');
-    const noteDialog = read('components/noteLibrary/library/NoteAiDialog.vue');
+    const drawer = read('components/resourceActions/ResourceOutcomeDrawer.vue');
     const tagDetail = read('view/tagDetail/TagDetail.vue');
     const inbox = read('view/inbox/Inbox.vue');
     const search = read('view/search/SearchCenter.vue');
 
     expect(panel).toContain('visibleActions');
     expect(panel).toContain('action.id !== autoRunId');
-    expect(noteDialog).toContain("resourceRefs.length ? 'summarize' : ''");
-    expect(tagDetail).toContain("tagAiResourceRefs.length ? 'summarize' : ''");
-    expect(noteDialog).toContain(':show-grounding="false"');
+    expect(drawer).toContain('class="surface askSection"');
+    expect(tagDetail).not.toContain('auto-run-action-id');
     expect(tagDetail).toContain(':show-grounding="false"');
     expect(inbox).toContain('auto-run-action-id="analyze"');
-    expect(search).toContain("searchAiResourceRefs.value.length === 1 ? 'summarize' : ''");
-    expect(search.match(/:show-grounding="false"/gu) || []).toHaveLength(2);
+    expect(search).toContain('<ResourceOutcomeDrawer');
+    expect(search).not.toContain('auto-run-action-id="analyze"');
   });
 
   it('书签存档弹窗不在按钮上重复标记免费或额度信息', () => {

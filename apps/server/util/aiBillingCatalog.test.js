@@ -85,6 +85,18 @@ describe('aiBillingCatalog', () => {
     expect(config.providerPlan.stages).not.toHaveProperty('image_recognition');
   });
 
+  it('显式选择图片识别时，识别和待办提取共用一次执行，修复只计平台用量', () => {
+    const config = createAiSkillExecutionConfig(resolveAiSkill('file.extract_todos', 1), {
+      input: { recognizeImages: true }, scope: { resourceRefs: [{ type: 'file', id: 'f-1' }] },
+    });
+    expect(config.maxUserProviderCalls).toBe(2);
+    expect(config.providerPlan.stages).toMatchObject({
+      image_recognition: { billingScope: 'user', maxCalls: 1 },
+      model_generation: { billingScope: 'user', maxCalls: 1 },
+      output_repair: { billingScope: 'platform', maxCalls: 1 },
+    });
+  });
+
   it('直接输入型 Skill 会把大段中文正文纳入动态预占，内部积分任务可显式改由系统额度承担', () => {
     const skill = resolveAiSkill('note.transform_text', 1);
     const config = createAiSkillExecutionConfig(
@@ -121,13 +133,14 @@ describe('aiBillingCatalog', () => {
     expect(polish.reservationTokens - summary.reservationTokens).toBeGreaterThanOrEqual(6_140);
   });
 
-  it('知识工坊纯 AI Profile 支持积分或 AI 额度二选一，在售工具进入公开 AI 用量目录', () => {
+  it('知识工坊 AI 默认按额度结算，兼容已预扣积分的历史任务', () => {
     const toolboxActions = AI_BILLING_ACTIONS.filter((action) => action.module === 'toolbox' && !['toolbox.summarize_text','toolbox.translation','toolbox.extraction_suggest','toolbox.extraction_extract'].includes(action.id));
     const retiredActionIds = ['idea_to_draft', 'research_brief', 'concept_map', 'source_comparison', 'knowledge_audit'].map(
       (toolId) => `toolbox.${toolId}`,
     );
     // 已下架工具只保留计费动作用于历史用量展示，不再进入公开目录。
     expect(toolboxActions.filter((action) => action.publicCatalog).map((action) => action.id)).toEqual([
+      'toolbox.extract_todos',
       'toolbox.material_to_note',
       'toolbox.ocr_to_text',
     ]);

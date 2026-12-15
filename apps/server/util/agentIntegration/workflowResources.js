@@ -13,6 +13,8 @@ import { actOnDailyReviewItem } from '../services/dailyReviewService.js';
 import { createNote, snapshotOwnedNoteVersion } from '../services/noteService.js';
 import { restoreOwnedNoteVersion } from '../services/noteVersionRestoreService.js';
 import { updateOwnedTagDetails } from '../services/tagService.js';
+import { setTodoReminderPause } from '../services/todoReminderPauseService.js';
+import { snoozeTodo } from '../services/todoService.js';
 import { singleTodoPlanDraft } from '../services/todoSingleTaskService.js';
 import {
   createTodoPlan,
@@ -20,11 +22,10 @@ import {
   runIdempotentTodoMutation,
   updateTodoPlan,
 } from '../services/todoSeriesService.js';
-import { batchSetTodoStatus, updateTodo } from '../services/todoService.js';
 import { cancelToolboxJob, saveToolboxArtifactToNote } from '../toolbox/service.js';
 import { addToolboxWorkspaceResources, getToolboxWorkspace, listToolboxWorkspaces } from '../toolbox/workspace.js';
 import { AgentAccessError } from './grants.js';
-import { cloudUrl, getTodo, inTransaction, lightNoteUrl, noteUrl, todoUrl, unavailable } from './resources.js';
+import { cloudUrl, getBookmark, inTransaction, lightNoteUrl, noteUrl, todoUrl, unavailable } from './resources.js';
 
 function businessError(code, message, status = 409) {
   return new AgentAccessError(code, status, message);
@@ -143,31 +144,47 @@ export async function savePlan({ todoId, scope, previewHash, contextHash, reques
   return { id, seriesId: saved.seriesId ?? null, url: todoUrl(id) };
 }
 
-export async function setReminder({ id, remindAt, requestId }, { userId }) {
+async function replaceSingleReminder(db, userId, current, remindAt) {
   assertTodoPlanFeatureEnabled('base');
   if (remindAt !== null) assertTodoPlanFeatureEnabled('singleSchedule');
-  const command = { todoId: id, remindAt, idempotencyKey: 'mcp:reminder:' + requestId };
-  await inTransaction((db) =>
-    runIdempotentTodoMutation(db, userId, command, 'agent_set_reminder', async () => {
+  if (current.series_id || Number(current.plan_version) !== 2) {
+    throw businessError('TODO_REMINDER_REQUIRES_PLAN', '请通过计划编辑或在网页修改历史待办的提醒。');
+  }
+  const draft = singleTodoPlanDraft({
+    title: current.title,
+    description: current.description,
+    priority: current.priority,
+    checklist: parseChecklist(current.checklist),
+    startAt: current.start_at,
+    dueAt: current.due_at,
+    timezone: current.instance_timezone || 'Asia/Shanghai',
+    remindAt,
+  });
+  const preview = previewTodoPlan(draft);
+  await updateTodoPlan(db, userId, { ...draft, todoId: current.id, scope: 'current', previewHash: preview.previewHash });
+}
+
+export async function setReminder({ id, action, at, requestId }, { userId }) {
+  const command = { id, action, ...(at ? { at } : {}), idempotencyKey: actionIdempotencyUuid(requestId, 'mcp-todo-reminder') };
+  return inTransaction((db) =>
+    runIdempotentTodoMutation(db, userId, command, 'mcp_todo_reminder', async () => {
       const current = await currentTodo(db, userId, id, true);
-      if (current.series_id || Number(current.plan_version) !== 2) {
-        throw businessError('TODO_REMINDER_REQUIRES_PLAN', '请通过计划编辑或在网页修改历史待办的提醒。');
+      if (current.status !== 'pending') throw businessError('TODO_COMPLETED_READ_ONLY', '请先重新打开待办。');
+      const result = { action, todoId: id, url: todoUrl(id), scope: 'instance', targetId: id };
+      if (action === 'pause_week' || action === 'resume') {
+        const { reminderPausedUntil } = await setTodoReminderPause(db, userId, { todoId: id, action });
+        return { ...result, scope: current.series_id ? 'series' : 'instance', targetId: current.series_id || id, reminderPausedUntil };
       }
-      const draft = singleTodoPlanDraft({
-        title: current.title,
-        description: current.description,
-        priority: current.priority,
-        checklist: parseChecklist(current.checklist),
-        startAt: current.start_at,
-        dueAt: current.due_at,
-        timezone: current.instance_timezone || 'Asia/Shanghai',
-        remindAt,
-      });
-      const preview = previewTodoPlan(draft);
-      return updateTodoPlan(db, userId, { ...draft, todoId: id, scope: 'current', previewHash: preview.previewHash });
+      if (action === 'snooze') {
+        const instant = new Date(at);
+        if (instant.getTime() <= Date.now()) throw businessError('INVALID_ARGUMENTS', '推迟时间须晚于现在。', 400);
+        await snoozeTodo(db, userId, id, instant);
+      } else {
+        await replaceSingleReminder(db, userId, current, action === 'cancel' ? null : at);
+      }
+      return result;
     }),
   );
-  return getTodo({ id }, { userId });
 }
 
 function parseChecklist(checklist) {
@@ -177,14 +194,6 @@ function parseChecklist(checklist) {
   } catch {
     return [];
   }
-}
-
-export async function setChecklist({ id, checklist }, { userId }) {
-  await inTransaction((db) => updateTodo(db, userId, id, { checklist }));
-}
-
-export async function setTodosStatus({ ids, status }, { userId }) {
-  return inTransaction((db) => batchSetTodoStatus(db, userId, ids, status));
 }
 
 const builtins = {
@@ -219,8 +228,30 @@ async function template(userId, templateId) {
   return normalizeCanonicalNoteRecord(row);
 }
 
-export async function listBuiltinTemplates() {
-  return { items: Object.entries(builtins).map(([key, name]) => ({ id: 'builtin:' + key, name })) };
+async function personalTemplates({ offset = 0, pageSize = 20 }, { userId }) {
+  const [rows] = await pool.query(
+    'SELECT id, name, title_template AS title, description, type FROM note_template WHERE create_by = ? ORDER BY update_time DESC, id DESC LIMIT ? OFFSET ?',
+    [userId, pageSize + 1, offset],
+  );
+  return {
+    items: rows.slice(0, pageSize).map((row) => ({ ...row, description: row.description || '', title: row.title || '' })),
+    nextOffset: rows.length > pageSize ? offset + pageSize : null,
+  };
+}
+
+export async function listTemplates({ source = 'personal', offset = 0, pageSize = 20 }, grant) {
+  const builtin = source === 'personal' ? [] : Object.entries(builtins)
+    .map(([key, name]) => ({ id: 'builtin:' + key, name, source: 'builtin' }));
+  const items = builtin.slice(offset, offset + pageSize);
+  if (source === 'builtin' || offset + pageSize < builtin.length) {
+    return { items, nextOffset: offset + pageSize < builtin.length ? offset + pageSize : null };
+  }
+  // When builtins exactly fill the page, probe for a personal template before advertising another page.
+  const remaining = pageSize - items.length;
+  const personal = await personalTemplates({ offset: Math.max(0, offset - builtin.length), pageSize: remaining || 1 }, grant);
+  const hasMore = remaining ? personal.nextOffset !== null : personal.items.length > 0;
+  items.push(...personal.items.slice(0, remaining).map((item) => ({ ...item, source: 'personal' })));
+  return { items, nextOffset: hasMore ? offset + pageSize : null };
 }
 
 export async function getTemplate({ id, offset = 0 }, { userId }) {
@@ -275,14 +306,22 @@ export async function archiveBookmark({ id }, { userId }) {
   return { id, status: result.status ?? 'failed', ok: result.ok, reason: result.reason || null };
 }
 
-export async function bookmarkArchiveStatus({ id }, { userId }) {
+export async function queryBookmarkArchive({ action, id, offset = 0, limit = 20_000 }, { userId }) {
   const result = await getBookmarkArchiveStatus(userId, id);
   if (!result.bookmarkUrl) throw unavailable();
   const archive = await getBookmarkSnapshot(userId, id);
+  const available = archive?.url === result.bookmarkUrl && Boolean(archive?.content);
+  if (action === 'read' && available) {
+    return {
+      id, available, title: archive.title || (await getBookmark({ id }, { userId })).name, url: archive.url,
+      summary: archive.summary || '', content: archive.content.slice(offset, offset + limit),
+      nextOffset: archive.content.length > offset + limit ? offset + limit : null,
+    };
+  }
   return {
     id,
     status: result.archiveTask?.status || 'idle',
-    available: archive?.url === result.bookmarkUrl && Boolean(archive.content),
+    available,
     reason: result.archiveTask?.reason_code || null,
   };
 }
@@ -326,7 +365,7 @@ export async function updateTag({ id, ...patch }, { userId }) {
   return inTransaction((db) => updateOwnedTagDetails(db, { id, userId, ...patch }));
 }
 
-export async function readDocumentChunks({ id, offset = 0, limit = 5 }, { userId }) {
+export async function readDocumentChunks({ id, offset = 0, pageSize = 5 }, { userId }) {
   const [[file]] = await pool.query('SELECT id,file_name FROM files WHERE id=? AND create_by=? AND del_flag=0', [
     id,
     userId,
@@ -337,19 +376,19 @@ export async function readDocumentChunks({ id, offset = 0, limit = 5 }, { userId
       FROM ai_document_sources ds JOIN ai_document_chunks dc ON dc.source_id=ds.id
       WHERE ds.file_id=? AND ds.user_id=? AND ds.status='ready'
       ORDER BY dc.chunk_index LIMIT ? OFFSET ?`,
-    [id, userId, limit + 1, offset],
+    [id, userId, pageSize + 1, offset],
   );
   return {
     id,
     title: file.file_name,
     url: cloudUrl(id),
-    items: rows.slice(0, limit).map((row) => ({
+    items: rows.slice(0, pageSize).map((row) => ({
       index: Number(row.chunk_index),
       locatorType: row.locator_type || '',
       locator: String(row.locator_value ?? ''),
       content: row.content,
     })),
-    nextOffset: rows.length > limit ? offset + limit : null,
+    nextOffset: rows.length > pageSize ? offset + pageSize : null,
   };
 }
 

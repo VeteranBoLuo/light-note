@@ -62,7 +62,7 @@
           class="collection-option-add"
           v-if="!locked && ['single', 'multiple'].includes(q.type)"
           :disabled="q.options.length >= 30"
-          @click="q.options.push({ id: cryptoId(), label: t('collectionForms.newOption') })"
+          @click="q.options.push({ id: requestUuid(), label: t('collectionForms.newOption') })"
           >{{ t('collectionForms.addOption') }}</BButton
         >
         <BCheckbox v-if="['single', 'multiple'].includes(q.type)" v-model="q.allowOther" :disabled="locked">{{
@@ -116,6 +116,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import { requestUuid } from '@/utils/requestUuid';
   import './forms.css';
   import { useI18n } from 'vue-i18n';
   const { t } = useI18n();
@@ -128,7 +129,6 @@
   import { typeLabels } from './api';
   const model = defineModel<FormDefinition>({ required: true });
   const props = defineProps<{ locked: boolean }>();
-  const cryptoId = () => crypto.randomUUID();
   const editorRoot = ref<HTMLElement>(),
     pickerRoot = ref<HTMLElement>(),
     pickerOpen = ref(false);
@@ -175,14 +175,14 @@
   function add(type: QuestionType) {
     if (props.locked || model.value.questions.length >= 50) return;
     model.value.questions.push({
-      id: cryptoId(),
+      id: requestUuid(),
       type,
       title: t('collectionForms.newQuestion'),
       required: false,
       options: ['single', 'multiple'].includes(type)
         ? [
-            { id: cryptoId(), label: t('collectionForms.option1') },
-            { id: cryptoId(), label: t('collectionForms.option2') },
+            { id: requestUuid(), label: t('collectionForms.option1') },
+            { id: requestUuid(), label: t('collectionForms.option2') },
           ]
         : [],
     });
@@ -196,8 +196,8 @@
   }
   function copy(index: number) {
     const q = JSON.parse(JSON.stringify(model.value.questions[index]));
-    q.id = cryptoId();
-    q.options = q.options.map((o: any) => ({ ...o, id: cryptoId() }));
+    q.id = requestUuid();
+    q.options = q.options.map((o: any) => ({ ...o, id: requestUuid() }));
     model.value.questions.splice(index + 1, 0, q);
     expanded.value = q.id;
     void focusQuestion(q.id);
@@ -208,9 +208,6 @@
   .collection-edit-question {
     position: relative;
     padding: var(--ui-space-16, 16px);
-  }
-  .collection-edit-question.is-expanded {
-    border-color: var(--workspace-purple-text);
   }
   .collection-question-toggle.b_btn {
     display: flex;
@@ -226,7 +223,7 @@
   .collection-question-number {
     color: var(--workspace-purple-text);
     font-size: var(--ui-font-18, 18px);
-    align-self: flex-start;
+    align-self: center;
   }
   .collection-question-caption {
     flex: 1;
@@ -251,7 +248,7 @@
   }
   .collection-edit-question.is-expanded {
     border-color: var(--workspace-border);
-    box-shadow: inset 3px 0 var(--workspace-purple-text);
+    box-shadow: var(--surface-card-shadow);
   }
   .collection-question-editor {
     gap: var(--ui-space-12, 12px);

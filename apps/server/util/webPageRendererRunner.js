@@ -34,7 +34,10 @@ function browserUserAgent(version, profile = 'desktop') {
   return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${normalized} Safari/537.36`;
 }
 
-async function waitForRenderedDom(page, deadline, pendingRequests = () => 0) {
+async function waitForRenderedDom(page, deadline, pendingRequests = () => 0, minimumBodyLength = 0) {
+  // 存档需要正文。分享标题或短占位文字先稳定时，给延迟挂载的内容留出时间，
+  // 同时限制无正文页面占用唯一渲染槽的时间，不增加总超时。
+  const bodyGraceEnds = Math.min(deadline, Date.now() + 4_000);
   let previous = '';
   let stableCount = 0;
   while (Date.now() < deadline) {
@@ -68,7 +71,8 @@ async function waitForRenderedDom(page, deadline, pendingRequests = () => 0) {
         snapshot.shareTitle.trim().length >= 3 ||
         (snapshot.title.trim().length >= 3 && snapshot.description.trim().length >= 8);
       const loading = snapshot.text.length < 800 && /(?:加载中|正在加载|\bloading\b)/iu.test(snapshot.text);
-      if (stableCount >= 2 && hasMaterial && !loading && pendingRequests() === 0) break;
+      const waitingForBody = snapshot.text.length < minimumBodyLength && Date.now() < bodyGraceEnds;
+      if (stableCount >= 2 && hasMaterial && !waitingForBody && !loading && pendingRequests() === 0) break;
     } catch {
       // 页面可能正在由挑战脚本 reload；下一轮继续观察新文档。
       stableCount = 0;
@@ -307,7 +311,7 @@ async function run(config) {
       timeout: Math.max(1, deadline - Date.now()),
     });
     currentStage = 'settle';
-    await waitForRenderedDom(page, deadline, () => pendingRequests.size);
+    await waitForRenderedDom(page, deadline, () => pendingRequests.size, config.minimumBodyLength);
     currentStage = 'response_inspect';
     const finalResponse = mainResponse || response;
     const headers = (await finalResponse?.allHeaders().catch(() => ({}))) || {};

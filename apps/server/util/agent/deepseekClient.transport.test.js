@@ -122,6 +122,16 @@ describe('同步 Provider 响应读取与 Gateway 超时', () => {
     });
   });
 
+  it('诊断保留上游状态、错误代码和请求标识，省略自由文本', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'service_unavailable', type: 'server_error', message: 'private input' },
+    }), { status: 503, headers: { 'x-request-id': 'provider-trace' } })));
+    await expect(requestDeepSeekStream(messages)).rejects.toMatchObject({
+      upstream: { httpStatus: 503, code: 'service_unavailable', type: 'server_error', requestId: 'provider-trace' },
+      message: expect.not.stringContaining('private'),
+    });
+  });
+
   it('读取流式 HTTP 错误正文时也保留超时原因', async () => {
     const controller = new AbortController();
     const reason = Object.assign(new Error('deadline'), { code: 'AI_GATEWAY_TIMEOUT' });

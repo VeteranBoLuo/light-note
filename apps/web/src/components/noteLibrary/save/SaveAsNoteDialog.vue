@@ -49,9 +49,12 @@
                 ><span>{{ t('saveAsNote.tags') }}</span>
                 <BSelect
                   v-model:value="state.options.tags"
+                  variant="default"
+                  :aria-label="t('saveAsNote.tags')"
                   :options="tagOptions"
                   mode="multiple"
                   chip-tone="tag"
+                  search-in-dropdown
                   :show-search="true"
                   :max-tag-count="3"
                   :disabled="locked"
@@ -67,9 +70,16 @@
                 </BSelect>
               </div>
               <div class="save-note-field"
-                ><span>{{ t('saveAsNote.project') }}</span
-                ><BSelect v-model:value="state.options.projectId" :options="projectOptions" :disabled="locked"
-              /></div>
+                ><span>{{ t('saveAsNote.project') }}</span>
+                <BSelect
+                  v-model:value="state.options.projectId"
+                  variant="default"
+                  :aria-label="t('saveAsNote.project')"
+                  :leading-icon="icon.noteTemplate.project"
+                  :options="projectOptions"
+                  :disabled="locked"
+                />
+              </div>
             </template>
           </div>
         </section>
@@ -78,10 +88,10 @@
         </p>
         <p v-else class="save-note-context">{{ t('saveAsNote.free') }}</p>
       </template>
-      <p v-if="unavailable" role="alert">{{ t('saveAsNote.unavailable') }}</p>
+      <p v-if="unavailable && !error" role="alert">{{ t('saveAsNote.unavailable') }}</p>
       <p v-if="error" class="save-note-error" role="alert">{{ error }}</p>
-      <p v-if="state.noteId && pendingLinks" class="save-note-context" role="status">{{ t('saveAsNote.partial') }}</p>
-      <p v-else-if="state.uncertain" role="status">{{ t('saveAsNote.uncertain') }}</p>
+      <p v-else-if="!unavailable && state.noteId && pendingLinks" class="save-note-context" role="status">{{ t('saveAsNote.partial') }}</p>
+      <p v-else-if="!unavailable && !busy && state.uncertain" role="status">{{ t('saveAsNote.uncertain') }}</p>
     </div>
     <template #footer>
       <div class="save-note-actions">
@@ -231,7 +241,7 @@
       }
     } catch {
       if (current()) {
-        error.value = t('saveAsNote.failed');
+        error.value = t('saveAsNote.lookupFailed');
         unavailable.value = true;
       }
     } finally {
@@ -299,7 +309,7 @@
       if (cause?.code === 'SAVE_NOTE_CANCELLED') {
         state.uncertain = false;
         state.frozen = null;
-      } else error.value = t('saveAsNote.failed');
+      } else if (!state.uncertain) error.value = t('saveAsNote.failed');
     } finally {
       busy.value = false;
     }

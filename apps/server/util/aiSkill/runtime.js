@@ -1,9 +1,14 @@
+import pool from '../../db/index.js';
+import { getActiveAiExecution } from '../aiExecution/context.js';
+import { reserveMemberSkill, finishMemberUse } from '../membershipToolUsage.js';
+import { isLifetimeMember } from '../lifetimeMembership.js';
 import {
   AI_SKILL_PROTOCOL_VERSION,
+  AI_TODO_EXTRACTION_MEMBER_CHARS,
   validateAiSkillRequest,
   validateAiSkillResponse,
 } from '@lightnote/shared/ai-skill-protocol';
-import { createAiSkillExecutionConfig } from '../aiBillingCatalog.js';
+import { createAiSkillExecutionConfig, estimateAiSkillReservationTokens } from '../aiBillingCatalog.js';
 import { configureActiveAiExecution, runAiExecution } from '../aiExecution/service.js';
 import { assertAiSkillDomainEnabled } from '../aiProductFeature.js';
 import { resolveAiSkillContext, resolveAiSkillIdentity } from './contextResolver.js';
@@ -12,6 +17,7 @@ import { callGroundedSkillModel } from './model.js';
 import { resolveAiSkill } from './registry.js';
 import { appendAiSkillTurn, resolveAiSkillThread } from './threadService.js';
 import { buildAiSkillTelemetryDimensions, recordAiSkillTelemetry } from './telemetry.js';
+import { DOCUMENT_SUMMARY_MEMBER_FREE_CHARS } from './skills/documentSummarySkill.js';
 
 function messagesWithBoundedHistory(messages, history = []) {
   if (!history.length || !Array.isArray(messages) || messages.length < 2) return messages;
@@ -36,7 +42,13 @@ function resultText(result) {
   return JSON.stringify(result || {});
 }
 
+function emptyTodoPreview(response) {
+  return response?.result?.draftType === 'todo_candidates' && !response.result.candidates?.length;
+}
+
 function resolveAiSkillResultOutcome(response) {
+  // Empty is a valid preview for the UI but there is no billable deliverable.
+  if (emptyTodoPreview(response)) return { status: 'failed', errorCode: 'AI_TODO_NO_CANDIDATES' };
   const warningCodes = new Set(
     (Array.isArray(response?.coverage?.warnings) ? response.coverage.warnings : []).map(
       (warning) => String(warning || '').split(':', 1)[0],
@@ -82,6 +94,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
   const runExecution = dependencies.runExecution || runAiExecution;
   const configureExecution = dependencies.configureExecution || configureActiveAiExecution;
   const callModel = dependencies.callModel || callGroundedSkillModel;
+  const finishMembership = dependencies.finishMemberUse || finishMemberUse;
   const skill = resolveSkill(request.skillId, request.skillVersion);
   const internalExecutionOverrides = dependencies.executionConfigOverrides || {};
   const telemetryIdentity = resolveAiSkillIdentity(req);
@@ -102,6 +115,27 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         ...(extra.outcome ? { outcome: extra.outcome } : {}),
       },
     });
+  const kind = {
+    'bookmark.parse_url': 'bookmark',
+    'tag.analyze': 'resource',
+    'tag.ask': 'resource',
+    'note.batch_summarize': 'resource',
+    'note.batch_compare': 'resource',
+    'search.summarize_selected': 'resource',
+    'search.compare_selected': 'resource',
+    'toolbox.summarize_text': 'workshop',
+    'toolbox.extract_todos': 'workshop',
+    'note.extract_todos': 'workshop',
+    'file.extract_todos': 'workshop',
+  }[skill.id];
+  const isSummary = skill.id === 'toolbox.summarize_text';
+  const isExtraction = kind === 'workshop' && !isSummary;
+  const memberRequestId = isSummary ? `summary:${request.requestId}`
+    : isExtraction ? `todos:${request.requestId}` : request.requestId;
+  const actor = telemetryIdentity.actorUserId;
+  let reserved = false;
+  let delivered = false;
+  let providerCalled = false;
   void recordTelemetry('ai_skill_started');
   try {
     const internalCaller = String(dependencies.internalCaller || '');
@@ -110,6 +144,33 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
       throw aiSkillError('AI_SKILL_INTERNAL_ONLY', '该 AI 能力只能由对应的产品流程调用', 403);
     }
     assertDomainEnabled(skill.domain);
+    const workshopInput = kind === 'workshop' ? skill.validateInput(request.input) : null;
+    if (kind && req?.user?.isAuthenticated && !req.adminContext && !internalCaller && actor === telemetryIdentity.subjectUserId) {
+      const paidConfirmed = req.headers?.['x-membership-paid-confirmed'] === '1';
+      const longSummary = isSummary && workshopInput.text.length > DOCUMENT_SUMMARY_MEMBER_FREE_CHARS;
+      const largeExtraction = isExtraction && (
+        workshopInput.text?.length > AI_TODO_EXTRACTION_MEMBER_CHARS || request.scope.resourceRefs.length > 3
+      );
+      if (longSummary || largeExtraction) {
+        if (!paidConfirmed && await (dependencies.isLifetimeMember || isLifetimeMember)(dependencies.database || pool, actor)) {
+          const error = longSummary
+            ? aiSkillError('MEMBERSHIP_SUMMARY_TOO_LONG', '正文超过 2 万字，需确认使用 AI 额度继续。', 409)
+            : aiSkillError('MEMBERSHIP_TODO_LIMIT', '超过待办提取的会员免费范围，请确认使用 AI 额度。', 409);
+          error.requiredTokens = estimateAiSkillReservationTokens(skill, request);
+          throw error;
+        }
+      } else if (!paidConfirmed) {
+        try {
+          reserved = await (dependencies.reserveMemberSkill || reserveMemberSkill)(actor, kind, memberRequestId);
+        } catch (error) {
+          const exhausted = error.code === 'MEMBERSHIP_DAILY_LIMIT';
+          if (!(exhausted && kind === 'resource')) {
+            if (exhausted && kind === 'workshop') error.requiredTokens = estimateAiSkillReservationTokens(skill, request);
+            throw error;
+          }
+        }
+      }
+    }
     const result = await runExecution(
       createAiSkillExecutionConfig(skill, request, {
         requestId: request.requestId,
@@ -123,6 +184,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         surface: request.client.surface,
         persistence: dependencies.persistence,
         resolveResultOutcome: resolveAiSkillResultOutcome,
+        ...(reserved ? { billingPolicy: 'system', systemId: 'membership_' + kind } : {}),
         ...(internalExecutionOverrides.billingPolicy === 'system'
           ? {
               billingPolicy: 'system',
@@ -131,8 +193,11 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
           : {}),
       }),
       async () => {
-        const input = skill.validateInput(request.input);
-        const context = await resolveContext({ skill, request, req, database: dependencies.database });
+        const input = workshopInput || skill.validateInput(request.input);
+        const fullContext = await resolveContext({ skill, request, req, database: dependencies.database });
+        const context = skill.planContext
+          ? await skill.planContext({ context: fullContext, input, request, dependencies: dependencies.skillDependencies || {}, database: dependencies.database })
+          : fullContext;
         if (skill.providerPlanPolicy?.contextAware) {
           configureExecution(createAiSkillExecutionConfig(skill, request, {}, context));
         }
@@ -162,7 +227,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         const modelResult = prepared.result
           ? null
           : await invokeModel({
-              messages: messagesWithBoundedHistory(prepared.messages, scopedContext.history),
+              messages: messagesWithBoundedHistory(prepared.messages, scopedContext.focused ? [] : scopedContext.history),
               sources,
               coverage,
               modelPolicy: resolveInternalModelPolicy(modelPolicy, dependencies.modelPolicyOverrides),
@@ -203,13 +268,17 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         // 固定产物必须在根 Execution 仍处于 running 时完成最终校验和租约围栏写入。
         // 钩子失败会让根 Execution 进入 failed 并按 0 结算，避免“已扣费但无产物”。
         if (typeof dependencies.commitValidatedResult === 'function') {
+          const summaryReservation = reserved && isSummary ? memberRequestId : null;
           await dependencies.commitValidatedResult({
             response,
             skill,
             input,
             context: scopedContext,
             request,
+            summaryReservation,
           });
+          // The summary artifact and its membership use have committed together.
+          if (summaryReservation) reserved = false;
         }
         await appendTurn({
           thread,
@@ -220,10 +289,13 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
           assistantText: resultText(skillResult),
           database: dependencies.database,
         });
+        providerCalled = Number(getActiveAiExecution()?.providerCallCount || 0) > 0;
         return response;
       },
       dependencies.execution || {},
     );
+    delivered = true;
+    if (reserved) await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, providerCalled && !emptyTodoPreview(result));
     void recordTelemetry('ai_skill_completed', {
       durationMs: Date.now() - telemetryStartedAt,
       response: result,
@@ -231,6 +303,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
     });
     return result;
   } catch (error) {
+    if (reserved && !delivered) await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, false);
     const scopeRejected = String(error?.code || '').startsWith('AI_SKILL_SCOPE_');
     void recordTelemetry(scopeRejected ? 'ai_skill_scope_rejected' : 'ai_skill_failed', {
       durationMs: Date.now() - telemetryStartedAt,

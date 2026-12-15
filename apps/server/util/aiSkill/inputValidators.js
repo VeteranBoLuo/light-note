@@ -1,3 +1,4 @@
+import { AI_EXCERPT_MAX_CHARS } from '@lightnote/shared/ai-skill-protocol';
 import { aiSkillError } from './errors.js';
 import { extractMinimumOutputCharacters } from '../aiOutputLength.js';
 import { AI_SKILL_NOTE_TRANSFORM_MAX_TEXT_CHARS } from './limits.js';
@@ -103,16 +104,47 @@ export function validateTodoDraftInput(input) {
   return Object.freeze({ instruction });
 }
 
+export function validateExcerptInput(input) {
+  const value = plainObject(input);
+  knownKeys(value, ['text']);
+  const text = typeof value.text === 'string' ? value.text.trim() : '';
+  if (!text) throw aiSkillError('AI_SKILL_TEXT_REQUIRED', '请选择要解释的文字');
+  if (text.length > AI_EXCERPT_MAX_CHARS) {
+    throw aiSkillError('AI_SKILL_TEXT_TOO_LONG', `选段最多 ${AI_EXCERPT_MAX_CHARS} 个字符，请缩短选区`);
+  }
+  return Object.freeze({ text });
+}
+
 export function validateTodoBreakdownInput(input) {
   const value = plainObject(input);
-  knownKeys(value, ['instruction', 'detailLevel']);
-  const instruction = optionalText(value.instruction, { label: '待办描述', maxLength: 1000 });
-  if (!instruction) throw aiSkillError('AI_SKILL_INSTRUCTION_REQUIRED', '请输入要拆解的待办');
+  knownKeys(value, ['instruction', 'detailLevel', 'draft']);
+  const instruction = optionalText(value.instruction, { label: '待办要求', maxLength: value.draft ? 200 : 1000 });
   const detailLevel = String(value.detailLevel || 'concise').trim();
-  if (!['concise', 'detailed'].includes(detailLevel)) {
+  if (!['concise', 'detailed', 'missing', 'rewrite'].includes(detailLevel)) {
     throw aiSkillError('AI_SKILL_TODO_DETAIL_LEVEL_INVALID', '不支持该待办拆解粒度');
   }
-  return Object.freeze({ instruction, detailLevel });
+  if (detailLevel === 'rewrite' && !value.draft?.checklist?.length) throw aiSkillError('AI_SKILL_INPUT_INVALID', '请选择需要改写的原清单');
+  if (value.draft == null) {
+    if (!instruction) throw aiSkillError('AI_SKILL_INSTRUCTION_REQUIRED', '请输入要拆解的待办');
+    return Object.freeze({ instruction, detailLevel });
+  }
+  const draft = plainObject(value.draft, 'draft');
+  knownKeys(draft, ['title', 'description', 'checklist']);
+  const title = optionalText(draft.title, { label: '标题', maxLength: 200 });
+  const description = optionalText(draft.description, { label: '说明', maxLength: 2000 });
+  if (!Array.isArray(draft.checklist) || draft.checklist.length > 50) {
+    throw aiSkillError('AI_SKILL_INPUT_INVALID', '清单最多 50 项');
+  }
+  const checklist = draft.checklist.map((raw) => {
+    const item = plainObject(raw, '清单项');
+    knownKeys(item, ['text', 'done']);
+    if (typeof item.text !== 'string' || !item.text.trim() || typeof item.done !== 'boolean') {
+      throw aiSkillError('AI_SKILL_INPUT_INVALID', '清单项需要文字与完成状态');
+    }
+    return { text: optionalText(item.text, { label: '清单项', maxLength: 200 }), done: item.done };
+  });
+  if (!title && !description && !checklist.length) throw aiSkillError('AI_SKILL_INSTRUCTION_REQUIRED', '请输入要拆解的待办');
+  return Object.freeze({ instruction, detailLevel, draft: { title, description, checklist } });
 }
 
 const NOTE_TRANSFORM_OPERATIONS = new Set([

@@ -331,7 +331,7 @@ it('旧后端缺少协议时禁止填写，避免将修改错误计为新增', a
   const host = mount(PublicForm);
   await flush();
   expect(host.querySelector('form')).toBeNull();
-  expect(host.textContent).toContain('请更新后端');
+  expect(host.textContent).toContain(collectionFormsZh.incompatibleServer);
 });
 
 it('修改入口重新读取最新答案；凭证丢失时阻止退化成新增', async () => {
@@ -369,7 +369,7 @@ it('修改入口重新读取最新答案；凭证丢失时阻止退化成新增'
   button(host, collectionFormsZh.editSubmission).click();
   await flush();
   expect(host.querySelector('form')).toBeNull();
-  expect(host.textContent).toContain('未能识别之前的提交');
+  expect(host.textContent).toContain(collectionFormsZh.missingPreviousSubmission);
 });
 
 it.each(['collecting', 'paused', 'ended'])('仅轻笺用户填写的表单在 %s 状态可返回当前站点工作台', async (state) => {

@@ -16,7 +16,14 @@
             :placeholder="t('toolbox.itemDetail.searchTodo')"
             :aria-label="t('toolbox.itemDetail.searchTodo')"
           />
-          <BSelect v-model:value="status" :options="statusOptions" :aria-label="t('toolbox.itemDetail.todoStatus')" />
+          <BSelect
+            variant="compact"
+            :leading-icon="icon.cloudSpace.filter"
+            :highlighted="status !== 'pending'"
+            v-model:value="status"
+            :options="statusOptions"
+            :aria-label="t('toolbox.itemDetail.todoStatus')"
+          />
         </div>
         <ToolboxFeedback v-if="loading && !todos.length" state="loading" compact :title="t('common.loading')" />
         <ToolboxFeedback v-else-if="!todos.length && !failure" compact>{{

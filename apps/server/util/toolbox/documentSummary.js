@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import { insertData } from '../agent/data.js';
+import { finishMemberUse } from '../membershipToolUsage.js';
 import pool from '../../db/index.js';
 import { aiSkillError } from '../aiSkill/errors.js';
 
 // Only validated summaries are persisted. No PDF, extracted text or model prompts enter these records.
-export async function persistDocumentSummary({ userId, requestId, input, response, database = pool }) {
+export async function persistDocumentSummary({ userId, requestId, input, response, summaryReservation = null, database = pool }) {
   if (
     !userId ||
     response.status !== 'completed' ||
@@ -28,7 +29,7 @@ export async function persistDocumentSummary({ userId, requestId, input, respons
       userId,
       clientRequestId: `summary:${requestId}`,
       toolId: 'pdf_text_extractor',
-      billingMedium: 'ai_quota',
+      billingMedium: summaryReservation ? 'membership' : 'ai_quota',
       inputDigest: digest,
       optionsJson: '{}',
       status: 'succeeded',
@@ -80,6 +81,9 @@ export async function persistDocumentSummary({ userId, requestId, input, respons
       );
       if (!artifact) throw aiSkillError('AI_SUMMARY_RESULT_EXPIRED', '原总结已过期，请重新生成', 409);
       content = artifact.content;
+    }
+    if (summaryReservation && !(await finishMemberUse(connection, userId, 'workshop', summaryReservation, true))) {
+      throw aiSkillError('AI_SUMMARY_RESERVATION_LOST', '会员次数预占已失效，请重试', 409);
     }
     await connection.commit();
     return { toolboxJobId: job.id, toolboxArtifactId: artifactId, content };

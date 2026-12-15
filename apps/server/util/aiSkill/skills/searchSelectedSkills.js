@@ -12,7 +12,7 @@ export const searchSelectedSkills = Object.freeze([
     taskLabel: '总结资源中心当前选中的材料',
     defaultInstruction: '跨类型整理主题、关键事实、联系、冲突和下一步建议。',
     systemRole: '你是轻笺资源中心的选中材料总结 Skill。',
-    historyTurns: 0,
+    historyTurns: 3,
   }),
   createGroundedResourceSkill({
     id: 'search.compare_selected',

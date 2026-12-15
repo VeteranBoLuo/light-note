@@ -62,7 +62,12 @@ try {
   await page.getByRole('button', { name: '阅读摘记 · 资料转笔记', exact: true }).click();
   await page.getByRole('button', { name: '重新发起', exact: true }).click();
   await page.locator('.toolbox-workbench__restore').waitFor();
-  await page.getByRole('button', { name: '生成笔记', exact: true }).click();
+  await page.getByRole('button', { name: '下一步 · 确认费用', exact: true }).click();
+  assert.match(await page.locator('.toolbox-quote__sources').innerText(), /阅读摘记/);
+  assert.equal(await page.evaluate(() => window.taskFlowRequests.filter(
+    (r) => r.method === 'post' && r.url === '/api/toolbox/jobs',
+  ).length), 0);
+  await page.screenshot({ path: out + '/quote.png' });
   await page.locator('.toolbox-quote__actions button').last().click();
   await page.locator('.toolbox-task__progress').waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('toolbox-dismissed-old-failure')), '1');

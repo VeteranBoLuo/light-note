@@ -2,7 +2,6 @@
   <section class="document-text-workbench" :aria-label="toolName">
     <LocalFileDrop
       v-if="files.length === 0"
-      :glyph="toolIcon"
       :title="emptyTitle"
       :hint="limitHint"
       accept="application/pdf,.pdf"

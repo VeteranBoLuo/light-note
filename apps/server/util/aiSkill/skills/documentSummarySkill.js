@@ -3,11 +3,11 @@ import { aiSkillError } from '../errors.js';
 import { callGroundedSkillModel } from '../model.js';
 import { AI_DOCUMENT_SUMMARY_MAX_CHARS } from '@lightnote/shared/ai-skill-protocol';
 
-const CHUNK_CHARS = 20_000;
+export const DOCUMENT_SUMMARY_MEMBER_FREE_CHARS = 20_000;
 export function splitSummaryText(text) {
   const chunks = [];
   for (let start = 0; start < text.length;) {
-    let end = Math.min(start + CHUNK_CHARS, text.length);
+    let end = Math.min(start + DOCUMENT_SUMMARY_MEMBER_FREE_CHARS, text.length);
     // Do not split a UTF-16 surrogate pair between requests.
     if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
     chunks.push(text.slice(start, end));

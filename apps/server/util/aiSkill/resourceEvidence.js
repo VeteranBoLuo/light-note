@@ -5,6 +5,7 @@ import pool from '../../db/index.js';
 import { normalizePersonalKnowledgeText } from '../personalKnowledgeSearch.js';
 import {
   attachCloudDocumentSource,
+  isCloudDocumentImage,
   getDocumentSourceStatuses,
   recognizeCloudImageDocumentSource,
 } from '../aiDocument/service.js';
@@ -62,6 +63,7 @@ export async function prepareExplicitResourceEvidence({
   userId,
   resourceRefs = [],
   sessionId = '',
+  allowUnreadableFiles = false,
   attachSource = attachCloudDocumentSource,
   getStatuses = getDocumentSourceStatuses,
   recognizeImageSource = recognizeCloudImageDocumentSource,
@@ -79,6 +81,7 @@ export async function prepareExplicitResourceEvidence({
     } catch (error) {
       const code = String(error?.code || 'FILE_PREPARATION_FAILED');
       const safeMessage = PUBLIC_FILE_PREPARATION_ERRORS[code];
+      if (allowUnreadableFiles && safeMessage && code !== 'FILE_NOT_FOUND') continue;
       if (safeMessage) throw aiSkillError(code, safeMessage, Number(error?.status || 400));
       throw error;
     }
@@ -86,7 +89,7 @@ export async function prepareExplicitResourceEvidence({
   for (let index = 0; index < sources.length; index += 1) {
     throwIfAborted(signal);
     const source = sources[index];
-    if (!/\.(?:png|jpe?g|webp)$/iu.test(String(source?.fileName || ''))) continue;
+    if (!isCloudDocumentImage(source?.fileName)) continue;
     sources[index] = await recognizeImageSource({ userId, sourceId: String(source.id), signal });
   }
   const sourceIds = sources.map((source) => String(source.id || '')).filter(Boolean);
@@ -131,12 +134,19 @@ function splitEvidenceWarnings(warnings) {
   return { qualityWarnings, structuralWarnings };
 }
 
-function noteText(row) {
+function noteText(row, preserveNoteLinks = false) {
   if (String(row.type || '') === 'drawing') return '';
   if (['markdown', 'md'].includes(String(row.type || '').toLowerCase())) {
     return String(row.content || '')
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, ' ')
       .trim();
+  }
+  // Link collection needs the anchor target. Ordinary evidence must not expose hidden URLs to models.
+  if (preserveNoteLinks && /<a\b/iu.test(row.content || '')) {
+    const converter = new TurndownService();
+    converter.remove(['script', 'style', 'template', 'noscript']);
+    converter.addRule('skipEmbeddedImages', { filter: 'img', replacement: () => '' });
+    return converter.turndown(String(row.content));
   }
   return plainText(row.content);
 }
@@ -213,7 +223,8 @@ async function loadRowsByType({ database, userId, refs, preparedOnly = false }) 
                       ds.extracted_chars, ds.chunk_count, ds.coverage_metadata, ds.expires_at
                  FROM files f
                  LEFT JOIN ai_document_sources ds ON ds.user_id = f.create_by AND ds.file_id = f.id
-                   ${preparedOnly ? "AND ds.source_type = 'cloud' AND ds.object_key = f.obs_key AND ds.file_size = f.file_size AND ds.status = 'ready' AND (ds.expires_at IS NULL OR ds.expires_at > NOW())" : ''}
+                   AND ds.source_type = 'cloud' AND ds.object_key = f.obs_key AND ds.file_size = f.file_size
+                   ${preparedOnly ? "AND ds.status = 'ready' AND (ds.expires_at IS NULL OR ds.expires_at > NOW())" : ''}
                 WHERE f.create_by = ? AND f.del_flag = 0 AND f.id IN (${placeholders(ids)})`;
       } else if (type === 'todo') {
         sql = `SELECT id, title, description, checklist, priority, status, due_at, completed_at,
@@ -257,9 +268,9 @@ async function loadFileChunks({ database, rows, excerptsOnly = false }) {
   return bySource;
 }
 
-function rawResource(ref, row, fileChunks) {
+function rawResource(ref, row, fileChunks, preserveNoteLinks) {
   if (ref.type === 'note') {
-    const content = noteText(row);
+    const content = noteText(row, preserveNoteLinks);
     return {
       title: row.title || '无标题笔记',
       content,
@@ -300,7 +311,7 @@ function rawResource(ref, row, fileChunks) {
   const status = String(row.source_status || 'not_parsed');
   const coverageMetadata = normalizeJson(row.coverage_metadata, null);
   const recognition = coverageMetadata?.recognition;
-  const chunks = fileChunks.get(String(row.source_id || '')) || [];
+  const chunks = status === 'ready' ? fileChunks.get(String(row.source_id || '')) || [] : [];
   const content = chunks
     .map((chunk) => {
       const locator = chunk.locator_value || `片段 ${Number(chunk.chunk_index || 0) + 1}`;
@@ -346,6 +357,7 @@ export async function loadExplicitResourceEvidence({
   database = pool,
   maxCharsPerResource = AI_SKILL_MAX_CHARS_PER_RESOURCE,
   maxTotalChars = AI_SKILL_MAX_TOTAL_EVIDENCE_CHARS,
+  preserveNoteLinks = false,
 }) {
   const refs = Array.isArray(resourceRefs) ? resourceRefs : [];
   if (!refs.length) return { evidence: '', sources: [], coverage: { complete: true, warnings: [], resources: [] } };
@@ -363,7 +375,7 @@ export async function loadExplicitResourceEvidence({
       warnings.push(`resource_unavailable:${ref.type}:${ref.id}`);
       continue;
     }
-    const raw = rawResource(ref, row, fileChunks);
+    const raw = rawResource(ref, row, fileChunks, preserveNoteLinks);
     const fitted = fitContent(raw.content, maxTotalChars - usedChars, maxCharsPerResource);
     usedChars += fitted.text.length;
     const resourceWarnings = [...raw.warnings, ...(fitted.truncated ? ['resource_content_truncated'] : [])];
@@ -423,7 +435,7 @@ export async function loadExplicitResourceEvidence({
       resources,
       requestedResources: refs.length,
       representedResources: sources.length,
-      readableResources: blocks.length,
+      readableResources: sources.filter((source) => source.coverage.status === 'ready').length,
     },
   };
 }

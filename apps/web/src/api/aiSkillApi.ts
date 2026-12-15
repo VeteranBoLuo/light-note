@@ -1,3 +1,6 @@
+import { getActivePinia } from 'pinia';
+import useUserStore from '@/store/useUser';
+import i18n from '@/i18n';
 import { withForegroundActivity } from '@/http/requestActivity';
 import request, { apiBaseGet, apiBasePost, type RequestOptions } from '@/http/request';
 import {
@@ -128,12 +131,39 @@ export async function getAiSkillsConfig(): Promise<AiProductFeatureState> {
   }
 }
 
+function currentBillingAccount() {
+  if (!getActivePinia()) return '';
+  const user = useUserStore();
+  return JSON.stringify([user.id, user.adminContext?.id]);
+}
+
+async function confirmPaidFallback(error: AiSkillApiError, dailyLimitConsent?: boolean) {
+  if (error.code === 'MEMBERSHIP_DAILY_LIMIT' && dailyLimitConsent !== undefined) return dailyLimitConsent;
+  const longSummary = error.code === 'MEMBERSHIP_SUMMARY_TOO_LONG';
+  const largeExtraction = error.code === 'MEMBERSHIP_TODO_LIMIT';
+  if (!longSummary && !largeExtraction && error.code !== 'MEMBERSHIP_DAILY_LIMIT') return false;
+  const { default: Alert } = await import('@/components/base/BasicComponents/BModal/Alert');
+  const { t } = i18n.global;
+  return new Promise<boolean>((resolve) => Alert.alert({
+    title: t(longSummary ? 'aiSkills.memberSummaryTooLong' : largeExtraction ? 'aiSkills.memberTodoLimit' : 'aiSkills.memberDailyLimit'),
+    content: error.requiredTokens
+      ? t('aiSkills.memberPaidEstimate', { count: error.requiredTokens.toLocaleString() })
+      : t('aiSkills.memberPaidUsage'),
+    okText: t('aiSkills.memberUseQuota'),
+    onOk: () => resolve(true),
+    onCancel: () => resolve(false),
+  }));
+}
+
 export async function executeAiSkill(
   request: AiSkillRequest,
-  options: Pick<RequestOptions, 'signal' | 'timeout'> = {},
+  options: Pick<RequestOptions, 'signal' | 'timeout'> & { dailyLimitConsent?: boolean } = {},
+  paidConfirmed = false,
 ): Promise<AiSkillResponse> {
+  const account = currentBillingAccount();
   try {
-    const response = await apiBasePost('/api/ai/skills/execute', request, { silent: true, ...options });
+    const { dailyLimitConsent, ...transport } = options;
+    const response = await apiBasePost('/api/ai/skills/execute', request, { silent: true, ...transport, headers: paidConfirmed ? {'x-membership-paid-confirmed':'1'} : undefined });
     const result = validateAiSkillResponse(assertSuccessEnvelope(response, 'AI_SKILL_FAILED'));
     if (result.status === 'failed') {
       throw new AiSkillApiError(
@@ -145,11 +175,15 @@ export async function executeAiSkill(
     }
     return result;
   } catch (cause) {
-    throw normalizeAiSkillApiError(cause);
+    const error = normalizeAiSkillApiError(cause);
+    if (!paidConfirmed && !options.signal?.aborted && account === currentBillingAccount() &&
+          await confirmPaidFallback(error, options.dailyLimitConsent) && !options.signal?.aborted && account === currentBillingAccount()) return executeAiSkill(request,options,true);
+    throw error;
   }
 }
 
 export interface AiSkillStreamHandlers {
+  dailyLimitConsent?: boolean;
   signal?: AbortSignal;
   onStart?: (payload: Record<string, unknown>) => void;
   onDelta?: (content: string) => void;
@@ -174,13 +208,16 @@ function parseSseFrame(frame: string) {
 export async function executeAiSkillStream(
   skillRequest: AiSkillRequest,
   handlers: AiSkillStreamHandlers = {},
+  paidConfirmed = false,
 ): Promise<AiSkillResponse> {
+  const account = currentBillingAccount();
   return withForegroundActivity(async () => {
     try {
       const response = await request({
         url: '/api/ai/skills/stream',
         method: 'post',
         data: skillRequest,
+        headers: paidConfirmed ? {'x-membership-paid-confirmed':'1'} : undefined,
         adapter: 'fetch',
         responseType: 'stream',
         signal: handlers.signal,
@@ -227,7 +264,10 @@ export async function executeAiSkillStream(
       if (!completed) throw new AiSkillApiError('AI_SKILL_STREAM_INCOMPLETE', 'AI 流式响应未完整结束，请重试', 502);
       return completed;
     } catch (cause) {
-      throw normalizeAiSkillApiError(cause);
+      const error=normalizeAiSkillApiError(cause);
+      if (!paidConfirmed && !handlers.signal?.aborted && account === currentBillingAccount() &&
+          await confirmPaidFallback(error, handlers.dailyLimitConsent) && !handlers.signal?.aborted && account === currentBillingAccount()) return executeAiSkillStream(skillRequest, handlers, true);
+      throw error;
     }
   });
 }

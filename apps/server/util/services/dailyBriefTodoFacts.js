@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { DEFAULT_AGENT_STORAGE_TIME_ZONE } from '../agent/timeRange.js';
 import {
-  legacyReminderAfterPauseSql,
   todoReminderPauseJoinSql,
   v2ReminderAfterPauseSql,
 } from './todoReminderSql.js';
@@ -20,8 +19,7 @@ export async function compileBriefTodoFacts(database, userId, calendar, definiti
         AND j.scheduled_at_utc>=? AND j.scheduled_at_utc<?),
     (SELECT COALESCE(MIN(IF(r.scheduled_at>=?,r.scheduled_at,NULL)),MAX(r.scheduled_at)) FROM todo_reminders r
       WHERE r.todo_id=i.id AND r.user_id=i.user_id
-        AND r.status IN ('pending','processing','sent','failed')
-        AND (r.status NOT IN ('pending','processing') OR ${legacyReminderAfterPauseSql('r')})
+        AND r.status='sent'
         AND r.scheduled_at>=? AND r.scheduled_at<?))`;
   const base = `SELECT i.id,i.title,i.priority,DATE_FORMAT(i.due_at,'%Y-%m-%d %H:%i:%s') AS dueAt,DATE_FORMAT(i.start_at,'%Y-%m-%d %H:%i:%s') AS startAt,
       DATE_FORMAT(i.occurrence_date,'%Y-%m-%d') AS occurrenceDate,${reminder} AS reminderAt
@@ -31,7 +29,7 @@ export async function compileBriefTodoFacts(database, userId, calendar, definiti
         WHERE seed.user_id=i.user_id AND seed.resource_type='todo' AND seed.resource_id=i.id)
       AND COALESCE(i.instance_state,'normal')='normal'
       AND NULLIF(i.series_id,'') IS NULL
-      AND (i.recurrence_rule IS NULL OR i.recurrence_rule='' OR i.recurrence_rule='null')`;
+      AND (i.plan_version=2 OR i.recurrence_rule IS NULL OR i.recurrence_rule='' OR i.recurrence_rule='null')`;
   const candidates = `SELECT t.*,CASE
       WHEN dueAt<? OR (dueAt IS NULL AND occurrenceDate<?) THEN 'todo_overdue'
       WHEN dueAt<? OR (dueAt IS NULL AND occurrenceDate=?) THEN 'todo_due_today'

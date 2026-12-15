@@ -6,7 +6,7 @@ import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import { bookmarkStore } from '@/store';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { takePendingPdfExcerpt, type PendingPdfExcerpt } from '@/utils/pdfExcerptHandoff';
-import { buildPdfExcerptContent, type PdfExcerpt, type PdfExcerptFile } from '@/utils/pdfExcerpt';
+import { buildPdfExcerptContent, type ContentExcerpt, type PdfExcerptFile } from '@/utils/pdfExcerpt';
 
 export interface NotePdfExcerptEditor {
   insertExcerpt?: (excerpt: { html: string; markdown: string }, position?: 'cursor' | 'end') => boolean | Promise<boolean>;
@@ -41,9 +41,9 @@ export function useNotePdfExcerpt(options: Options) {
     }
   }
 
-  async function insertReferenceExcerpt(excerpt: PdfExcerpt, file: PdfExcerptFile) {
+  async function insertReferenceExcerpt(excerpt: ContentExcerpt, file: PdfExcerptFile) {
     const inserted = await insert(buildPdfExcerptContent(excerpt, file, t), 'cursor');
-    if (inserted) void recordOperation({ module: 'PDF 摘录', operation: '插入笔记【参考栏】' }).catch(() => {});
+    if (inserted) void recordOperation({ module: excerpt.pageStart ? 'PDF 摘录' : '文件摘录', operation: '插入笔记【参考栏】' }).catch(() => {});
     return inserted;
   }
 
@@ -71,7 +71,7 @@ export function useNotePdfExcerpt(options: Options) {
         return;
       }
       void recordOperation({
-        module: 'PDF 摘录',
+        module: arrival.page ? 'PDF 摘录' : '文件摘录',
         operation: `插入笔记【${bookmark.isMobile ? '手机' : '云空间'}】`,
       }).catch(() => {});
     }

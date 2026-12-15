@@ -148,7 +148,7 @@ const CloudPreviewHost = defineComponent({
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/noteLibrary/:id', component: NoteDetail },
+    { path: '/noteLibrary/:id', name: 'noteDetail', component: NoteDetail },
     { path: '/cloudSpace', component: CloudPreviewHost },
     { path: '/:pathMatch(.*)*', redirect: '/noteLibrary/n1?ref=file:f1' },
   ],

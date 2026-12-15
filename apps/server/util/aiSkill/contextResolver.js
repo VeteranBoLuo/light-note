@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
-import { resolvePersonalKnowledgeResourceVersions } from '../personalKnowledgeSearch.js';
+import {
+  resolvePersonalKnowledgeResourceMetadata,
+  resolvePersonalKnowledgeResourceVersions,
+} from '../personalKnowledgeSearch.js';
 import { resolveAiIdentity } from '../aiIdentity.js';
 import { resolveTagAnalysisScope } from '../services/tagAnalysisScopeService.js';
 import { resolveNoteDirectoryScope } from '../services/noteDirectoryScopeService.js';
@@ -30,7 +33,9 @@ export async function resolveAiSkillContext({
   request,
   req,
   database,
-  resolveResourceVersions = resolvePersonalKnowledgeResourceVersions,
+  resolveResourceVersions = skill.contextPolicy.scopeMode === 'tag_resources'
+    ? resolvePersonalKnowledgeResourceMetadata
+    : resolvePersonalKnowledgeResourceVersions,
   resolveTagScope = resolveTagAnalysisScope,
   resolveDirectoryScope = resolveNoteDirectoryScope,
 }) {

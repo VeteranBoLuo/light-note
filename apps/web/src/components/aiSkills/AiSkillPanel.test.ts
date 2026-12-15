@@ -129,6 +129,7 @@ afterEach(() => {
 
 beforeEach(() => {
   recordTelemetry.mockClear();
+  executeAiSkillStream.mockReset();
   executeAiSkill.mockReset();
   executeAiSkill.mockImplementation((request) => Promise.resolve(completedResponse(String(request.skillId))));
 });
@@ -169,6 +170,27 @@ describe('AiSkillPanel 自动执行预设动作', () => {
     );
     expect(recordTelemetry.mock.calls.some(([event]) => event === 'ai_skill_applied')).toBe(false);
   });
+  it('从资源分析入口打开已有结果时直接展示，只在主动重新分析后发送请求', async () => {
+    const result = completedResponse('search.summarize_selected');
+    const host = mountPromptPanel({
+      skillId: result.skillId,
+      surface: 'search',
+      resourceRefs: [{ type: 'bookmark', id: '1' }],
+      actions: [{ id: 'analyze', label: '分析资料', skillId: result.skillId }],
+      initialResult: result,
+      autoRunActionId: 'analyze',
+      explicitRun: true,
+    });
+    await flushExecution();
+    expect(host.textContent).toContain('分析完成');
+    expect(executeAiSkill).not.toHaveBeenCalled();
+    const regenerate = host.querySelector<HTMLButtonElement>('.ai-skill-panel__actions button');
+    expect(regenerate).toBeTruthy();
+    regenerate!.click();
+    await flushExecution();
+    expect(executeAiSkill).toHaveBeenCalledOnce();
+  });
+
   it('只在显式指定动作时自动执行，并在资源范围变化后以新材料重新执行', async () => {
     const resourceRefs = ref([{ type: 'bookmark' as const, id: '1' }]);
     const actions = ref<AiSkillPanelAction[]>([
@@ -324,6 +346,8 @@ describe('AiSkillPanel 自动执行预设动作', () => {
       coverage: {
         complete: false,
         warnings: [],
+        tagResourceCount: 51,
+        readableResources: 38,
         requestedResources: 46,
         analyzedResources: 43,
         unreadableResources: 3,
@@ -341,7 +365,7 @@ describe('AiSkillPanel 自动执行预设动作', () => {
           surface: 'tag_detail',
           resourceRefs: [{ type: 'tag', id: 'tag-1' }],
           scopeResourceCount: 46,
-          scopeLabel: '完整分析当前标签下的 46 项资料',
+          scopeLabel: '共 46 份资料',
           actions: [{ id: 'analyze', label: '分析', input: {} }],
           autoRunActionId: 'analyze',
         }),
@@ -370,6 +394,7 @@ describe('AiSkillPanel 自动执行预设动作', () => {
               coverageMetadataOnly: '{count} 项仅使用元数据',
               coverageTruncated: '{count} 项正文按单项预算截取',
             },
+            tagManage: { aiReadingScope: '本轮已读 {read} 份 · 共 {total} 份' },
           },
         },
       }),
@@ -382,8 +407,7 @@ describe('AiSkillPanel 自动执行预设动作', () => {
     };
 
     await flushExecution();
-    expect(host.textContent).toContain('完整分析当前标签下的 46 项资料');
-    expect(host.textContent).toContain('已纳入分析 43/46 项资料');
+    expect(host.querySelector('header [role="status"]')?.textContent).toBe('本轮已读 38 份 · 共 51 份');
     expect(host.textContent).toContain('3 项暂无可读正文');
     expect(host.textContent).toContain('5 项仅使用元数据');
     expect(host.textContent).toContain('2 项正文按单项预算截取');
@@ -613,6 +637,38 @@ describe('AiSkillPanel 手动提问草稿', () => {
     expect(host.textContent).not.toContain('来源 1');
   });
 
+  it('标签提问立即移出输入框，生成中可起草下一问，重试只发送原问题', async () => {
+    let fail!: (cause: Error) => void;
+    executeAiSkill.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const host = mountPromptPanel({ skillId: 'tag.ask', clearPromptOnSend: true });
+    const textarea = await enterPrompt(host, '有哪些快手菜？');
+    const enter = () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    enter();
+    await nextTick();
+    expect(textarea.value).toBe('');
+    expect(textarea.disabled).toBe(false);
+    expect(host.textContent).toContain('有哪些快手菜？');
+    await enterPrompt(host, '有素菜吗？');
+    enter();
+    expect(executeAiSkill).toHaveBeenCalledTimes(1);
+    fail(new Error('生成失败'));
+    await flushExecution();
+    host.querySelector<HTMLButtonElement>('.ai-skill-panel__retry')!.click();
+    await flushExecution();
+    expect(executeAiSkill.mock.calls[1][0].input.question).toBe('有哪些快手菜？');
+    expect(textarea.value).toBe('有素菜吗？');
+  });
+
+  it('标签问题未发出且尚未输入下一问时恢复原文', async () => {
+    executeAiSkill.mockRejectedValueOnce(Object.assign(new Error('网络未连接'), { code: 'OFFLINE' }));
+    const host = mountPromptPanel({ skillId: 'tag.ask', clearPromptOnSend: true });
+    const textarea = await enterPrompt(host, '有哪些快手菜？');
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushExecution();
+    expect(textarea.value).toBe('有哪些快手菜？');
+    expect(host.textContent).toContain('网络未连接');
+  });
+
   it('回答失败时保留原问题，方便修改或重试', async () => {
     executeAiSkill.mockRejectedValueOnce(Object.assign(new Error('暂时无法回答'), { code: 'HELP_FAILED' }));
     const host = mountPromptPanel({ clearPromptOnSuccess: true });
@@ -712,4 +768,34 @@ describe('AiSkillPanel streaming', () => {
     expect(host.textContent).not.toContain('中间段');
     expect(host.textContent).not.toContain('迟到段');
   });
+});
+
+describe('资料问答抽屉', () => {
+  it.each([['note_library','note.batch_summarize'], ['search','search.summarize_selected'], ['tag_detail','tag.ask']])(
+    '%s 打开时不调用，关键词和追问始终只展示一轮',
+    async (surface, skillId) => {
+      const follow = document.createElement('div');
+      const host = mountPromptPanel({
+        surface, skillId, review: follow, showHeader: false, streaming: true, clearPromptOnSend: true,
+        resourceRefs: [{ type: surface === 'tag_detail' ? 'tag' : 'note', id: '1' }],
+      });
+      executeAiSkillStream.mockResolvedValue(completedResponse(skillId));
+      await flushExecution();
+      expect(executeAiSkillStream).not.toHaveBeenCalled();
+      expect(host.querySelectorAll('.prompts button:enabled')).toHaveLength(2);
+      host.querySelectorAll<HTMLButtonElement>('.preset')[1].click();
+      await flushExecution();
+      expect(executeAiSkillStream.mock.calls[0][0]).toMatchObject({ skillId, input: { question:'materialReview.keywordPrompt' } });
+      expect(host.querySelector('.prompts')).toBeNull();
+      expect(follow.querySelector('.askSend.primary_btn')).toBeTruthy();
+      const input = await enterPrompt(follow, '再说具体一点');
+      follow.querySelector<HTMLButtonElement>('.askSend')!.click();
+      await flushExecution();
+      expect(input.value).toBe('');
+      expect(host.querySelectorAll('.ai-skill-panel__question')).toHaveLength(1);
+      expect(host.querySelector('.prompts')).toBeNull();
+      expect(host.querySelector('.ai-skill-panel__question')?.textContent).toBe('再说具体一点');
+      expect(executeAiSkillStream).toHaveBeenCalledTimes(2);
+    },
+  );
 });

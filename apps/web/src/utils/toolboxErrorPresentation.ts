@@ -1,3 +1,38 @@
+import type { ToolboxJob } from '@/api/toolbox';
+
+type Billing = ToolboxJob['billing'];
+
+export function cancelHintKey(billing: Billing): string {
+  if (billing.medium === 'points' && billing.status === 'reserved') return 'toolbox.task.cancelPoints';
+  if (billing.medium === 'membership') return 'toolbox.task.cancelMember';
+  if (billing.medium === 'ai_quota')
+    return billing.status === 'reserved' ? 'toolbox.task.cancelReservedQuota' : 'toolbox.task.cancelQuota';
+  return 'toolbox.task.cancelHint';
+}
+
+export function toolboxJobErrorMessage(
+  job: Pick<ToolboxJob, 'status' | 'error' | 'billing'>,
+  t: (key: string) => string,
+): string {
+  const reason = t(toolboxErrorMessageKey(job.error, 'toolbox.task.processingFailed'));
+  const hint = job.status === 'failed' && failedBillingHintKey(job.billing);
+  return hint ? [reason, t(hint)].join(' ') : reason;
+}
+
+function failedBillingHintKey(billing: Billing): string | undefined {
+  const returned = ['released', 'refunded'].includes(billing.status);
+  switch (billing.medium) {
+    case 'points':
+      return returned && billing.refundedPoints > 0 && billing.actualPoints === 0
+        ? 'toolbox.task.pointsReturned'
+        : 'toolbox.task.checkBilling';
+    case 'membership':
+      return returned ? 'toolbox.task.memberReleased' : 'toolbox.task.checkMember';
+    case 'ai_quota':
+      return returned ? 'toolbox.task.quotaReleased' : 'toolbox.task.checkQuota';
+  }
+}
+
 type ErrorLike = { code?: unknown; status?: unknown } | null | undefined;
 
 const EXACT_ERROR_KEYS: Readonly<Record<string, string>> = Object.freeze({
@@ -15,6 +50,8 @@ const EXACT_ERROR_KEYS: Readonly<Record<string, string>> = Object.freeze({
   TOOLBOX_RESOURCE_STALE: 'toolbox.error.sourceChanged',
   TOOLBOX_RESOURCE_UNAVAILABLE: 'toolbox.error.sourceUnavailable',
   TOOLBOX_WORKSPACE_RESOURCE_UNAVAILABLE: 'toolbox.error.sourceUnavailable',
+  TOOLBOX_PRICING_CHANGED: 'toolbox.error.pricingChanged',
+  TOOLBOX_BILLING_MEDIUM_INVALID: 'toolbox.error.pricingChanged',
   TOOLBOX_QUOTE_EXPIRED: 'toolbox.error.quoteExpired',
   TOOLBOX_POINTS_INSUFFICIENT: 'toolbox.error.pointsInsufficient',
   POINTS_INSUFFICIENT: 'toolbox.error.pointsInsufficient',
@@ -29,6 +66,12 @@ const EXACT_ERROR_KEYS: Readonly<Record<string, string>> = Object.freeze({
   AI_FIRST_TOKEN_TIMEOUT: 'toolbox.error.temporarilyUnavailable',
   AI_STREAM_IDLE_TIMEOUT: 'toolbox.error.temporarilyUnavailable',
 });
+
+export function toolboxQuoteInvalidated(error: ErrorLike) {
+  return ['TOOLBOX_QUOTE_EXPIRED', 'TOOLBOX_PRICING_CHANGED', 'TOOLBOX_BILLING_MEDIUM_INVALID'].includes(
+    String(error?.code || ''),
+  );
+}
 
 export function toolboxErrorMessageKey(error: ErrorLike, fallbackKey: string) {
   const code = String(error?.code || '').trim();

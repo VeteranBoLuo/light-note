@@ -2,8 +2,10 @@ import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../util/aiSkill/runtime.js', () => ({ executeAiSkill: vi.fn() }));
+vi.mock('../util/aiSkill/structuredModel.js', () => ({ callStructuredSkillModel: vi.fn() }));
 vi.mock('../util/aiSkill/model.js', () => ({ callGroundedSkillModelStream: vi.fn() }));
 
+const { callStructuredSkillModel } = await import('../util/aiSkill/structuredModel.js');
 const { executeAiSkill } = await import('../util/aiSkill/runtime.js');
 const { callGroundedSkillModelStream } = await import('../util/aiSkill/model.js');
 const { executeAiSkillStreamRequest } = await import('./aiSkillHandle.js');
@@ -58,7 +60,7 @@ describe('executeAiSkillStreamRequest', () => {
     vi.clearAllMocks();
   });
 
-  it.each(['note.transform_text', 'help.answer'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
+  it.each(['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
     const request = createRequest(skillId);
     const response = createResponse();
     const completed = {
@@ -92,6 +94,26 @@ describe('executeAiSkillStreamRequest', () => {
     expect(eventNames(response.frames)).toEqual(['start', 'delta', 'reset', 'delta', 'complete']);
     expect(response.frames.at(-1)).toContain('最终正文');
     expect(response.end).toHaveBeenCalledOnce();
+  });
+
+  it.each(['file.explain_excerpt', 'note.explain_excerpt'])('%s 只流式发送解释正文并保留最终上下文标记', async (skillId) => {
+    const response = createResponse();
+    const final = { result: { kind: 'text', content: '最终', needsContext: false } };
+    callStructuredSkillModel.mockImplementation(async ({ onToolCallDelta, onReset }) => {
+      const chunk = (args) => onToolCallDelta({ name: 'explain_selection', index: 0, arguments: args });
+      chunk('{"content":"释');
+      chunk('{"content":"释义","needsContext":false}');
+      onReset();
+      chunk('{"needsContext":false,"content":"最终"}');
+    });
+    executeAiSkill.mockImplementation(async (_raw, _req, deps) => {
+      await deps.skillDependencies.callStructuredSkillModel({});
+      return final;
+    });
+    await executeAiSkillStreamRequest(createRequest(skillId), response);
+    expect(eventNames(response.frames)).toEqual(['start', 'delta', 'delta', 'reset', 'delta', 'complete']);
+    expect(response.frames.filter(f => f.startsWith('event: delta')).map(f => JSON.parse(f.split('data: ')[1]).content)).toEqual(['释','义','最终']);
+    expect(response.frames.at(-1)).toContain('"needsContext":false');
   });
 
   it('拒绝把结构化或写入预览 Skill 伪装成通用流式接口', async () => {

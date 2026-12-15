@@ -25,7 +25,9 @@
         <span v-if="quotaBreakdown" class="ai-quota-summary__values" aria-hidden="true">
           <!-- 永久额度模式只显示当前可用；余额与可用的差额由下方「结算中」单独说明，避免两行相同数字。 -->
           <span class="ai-quota-summary__primary-value">
-            <small>{{ t(permanentOnly ? 'aiQuotaOneTime.available' : 'personCenter.aiQuotaTodayRemaining') }}</small>
+            <small v-if="layout !== 'inline' || !permanentOnly">{{
+              t(permanentOnly ? 'aiQuotaOneTime.available' : 'personCenter.aiQuotaTodayRemaining')
+            }}</small>
             <strong>{{ quotaBreakdown.primary }}</strong>
           </span>
           <span v-if="quotaBreakdown.secondary" class="ai-quota-summary__secondary-value">
@@ -64,7 +66,7 @@
       active?: boolean;
       density?: 'compact' | 'comfortable';
       surface?: 'panel' | 'plain';
-      layout?: 'row' | 'tile';
+      layout?: 'row' | 'tile' | 'inline';
       entrySource: '桌面个人中心' | '移动个人中心';
     }>(),
     {
@@ -79,7 +81,9 @@
     'open-details': [];
   }>();
   const { t, locale } = useI18n();
-  const { status, loading, unavailable, loginRequired, remainingPercent, permanentOnly, load } = useAiQuotaStatus({ autoLoad: false });
+  const { status, loading, unavailable, loginRequired, remainingPercent, permanentOnly, load } = useAiQuotaStatus({
+    autoLoad: false,
+  });
 
   watch(
     () => props.active,
@@ -374,5 +378,46 @@
 
   html.light-note-mobile-rendering .ai-quota-summary__icon {
     box-shadow: none;
+  }
+
+  .ai-quota-summary.is-inline.b_btn {
+    min-height: var(--ui-control-50, 50px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-3, 3px);
+    gap: var(--ui-space-5, 5px);
+    background: transparent;
+    border: 0;
+    .ai-quota-summary__icon {
+      color: var(--workspace-purple-text);
+      width: auto;
+      height: auto;
+      flex: none;
+      background: transparent;
+    }
+    .ai-quota-summary__body {
+      flex: 0 1 auto;
+    }
+  }
+  .ai-quota-summary.is-inline {
+    .ai-quota-summary__copy {
+      gap: var(--ui-space-6, 6px);
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      font-size: var(--ui-font-12, 12px);
+      overflow-wrap: anywhere;
+    }
+    .ai-quota-summary__primary-value strong {
+      font-size: var(--ui-font-16, 16px);
+    }
+    .ai-quota-summary__values {
+      width: auto;
+    }
+    .ai-quota-summary__secondary-value,
+    .ai-quota-summary__primary-value {
+      white-space: normal;
+      flex-wrap: wrap;
+    }
+    .ai-quota-summary__status {
+      text-align: left;
+    }
   }
 </style>

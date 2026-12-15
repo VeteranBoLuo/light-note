@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import pool from '../../db/index.js';
 import { normalizeNoteType } from '@lightnote/shared';
-import { queryBookmarks, queryFiles, queryNotes, queryTodos } from '../services/resourceSearchService.js';
+import { queryFiles } from '../services/resourceSearchService.js';
 import { applyOwnedNoteContentChange, createNote } from '../services/noteService.js';
 import { createBookmark } from '../services/bookmarkService.js';
 import { editOwnedBookmark, readOwnedBookmark } from '../services/bookmarkEditService.js';
-import { deleteTodo, listAgentTodoTrash, restoreTodo, setTodoStatus, updateTodo } from '../services/todoService.js';
+import { todoReminderPauseJoinSql, v2ReminderAfterPauseSql } from '../services/todoReminderSql.js';
+import { batchSetTodoStatus, deleteTodo, restoreTodo, setTodoStatus, TodoBatchStatusConflict, updateTodo } from '../services/todoService.js';
 import { createSingleTodoPlan } from '../services/todoSingleTaskService.js';
 import { runResourceDeleteSideEffects, softDeleteResources } from '../services/resourceDeleteService.js';
 import { resolveOwnedCloudFolderScope } from '../services/cloudFolderTreeService.js';
+import { readTodoOrganization, updateTodoOrganization } from '../services/todoOrganizationService.js';
 import { readTrashPage, TrashListInputError } from '../services/trashListService.js';
 import { restoreTrashResources } from '../services/trashService.js';
 import { invalidatePersonalKnowledgeCache } from '../personalKnowledgeSearch.js';
@@ -18,7 +20,7 @@ import { AgentAccessError } from './grants.js';
 
 const NOTE_READ_LENGTH = 50_000;
 export const CLOUD_ID_PATTERN = /^[1-9]\d{0,14}$/u;
-export const AGENT_TRASH_RESOURCE_TYPES = Object.freeze(['bookmark', 'note', 'file']);
+export const AGENT_TRASH_RESOURCE_TYPES = Object.freeze(['bookmark', 'note', 'file', 'todo']);
 
 export function lightNoteUrl(pathname, query = {}) {
   const url = new URL(pathname, uploadOrigin());
@@ -50,48 +52,29 @@ export const folderUrl = (id) => lightNoteUrl('/cloudSpace', { folderId: id });
 export const noteUrl = (id) => lightNoteUrl('/noteLibrary/' + encodeURIComponent(id));
 export const todoUrl = (id) => lightNoteUrl('/inbox', { tab: 'todo', todoId: id });
 
-const searchReaders = {
-  todo: queryTodos,
-  note: queryNotes,
-  file: queryFiles,
-  bookmark: queryBookmarks,
-};
-
-export function searchResources(type) {
-  return async ({ keyword = '', limit = 10, offset = 0, folderId }, { userId }) => {
-    if (type === 'file' && folderId != null) await resolveOwnedCloudFolderScope({ userId, folderId });
-    const { items } = await searchReaders[type](
-      userId,
-      {
-        keyword,
-        offset,
-        pageSize: limit + 1,
-        sort: keyword ? 'relevance' : 'latest',
-        tagNames: [],
-        folderId,
-      },
-      'zh-CN',
-      true,
-      false,
-    );
-    return {
-      items: items.slice(0, limit).map((item) => ({
-        id: item.id,
-        title: item.title,
-        description: item.description,
-        url: item.url || (type === 'file' ? cloudUrl(item.id) : lightNoteUrl(item.route)),
-      })),
-      nextOffset: items.length > limit ? offset + limit : null,
-    };
+export async function searchFiles({ keyword = '', pageSize = 10, offset = 0, folderId }, { userId }) {
+  if (folderId != null) await resolveOwnedCloudFolderScope({ userId, folderId });
+  const { items } = await queryFiles(
+    userId,
+    { keyword, offset, pageSize: pageSize + 1, sort: keyword ? 'relevance' : 'latest', tagNames: [], folderId },
+    'zh-CN',
+    true,
+    false,
+  );
+  return {
+    items: items.slice(0, pageSize).map(({ id, title, description }) => ({ id, title, description, url: cloudUrl(id) })),
+    nextOffset: items.length > pageSize ? offset + pageSize : null,
   };
 }
 
-async function readTodo(userId, id) {
-  const [[row]] = await pool.query(
+async function readTodo(userId, id, database) {
+  const [[row]] = await database.query(
     `SELECT id,title,description,status,priority,due_at,checklist,series_id,
-      (SELECT DATE_FORMAT(MIN(j.scheduled_at_utc), '%Y-%m-%dT%H:%i:%sZ') FROM todo_reminder_jobs j
-       WHERE j.todo_id=t.id AND j.user_id=t.user_id AND j.status='pending') AS nextReminderAt
-     FROM todo_items t WHERE id=? AND user_id=? AND del_flag=0`,
+      DATE_FORMAT((SELECT MIN(j.scheduled_at_utc) FROM todo_reminder_jobs j
+         WHERE j.todo_id=t.id AND j.user_id=t.user_id AND j.status IN ('pending','processing') AND ${v2ReminderAfterPauseSql('j')}), '%Y-%m-%dT%H:%i:%sZ') AS nextReminderAt,
+      DATE_FORMAT(IF(t.status='pending' AND t.instance_state='normal' AND reminder_pause.paused_until_utc > UTC_TIMESTAMP(), reminder_pause.paused_until_utc, NULL),
+        '%Y-%m-%dT%H:%i:%sZ') AS reminderPausedUntil
+     FROM todo_items t ${todoReminderPauseJoinSql('t')} WHERE t.id=? AND t.user_id=? AND t.del_flag=0`,
     [id, userId],
   );
   if (!row) throw unavailable();
@@ -113,14 +96,17 @@ function describeTodo(row) {
     url: todoUrl(row.id),
     seriesId: row.series_id == null ? null : String(row.series_id),
     nextReminderAt: row.nextReminderAt ?? null,
+    reminderPausedUntil: row.reminderPausedUntil ?? null,
     checklist: Array.isArray(entries) ? entries.map((item) => ({
       id: String(item?.id || ''), text: String(item?.text || ''), done: Boolean(item?.done),
     })) : [],
   };
 }
 
-export async function getTodo({ id }, { userId }) {
-  return describeTodo(await readTodo(userId, id));
+export async function getTodo({ id }, { userId }, database = pool) {
+  const todo = describeTodo(await readTodo(userId, id, database));
+  const organization = await readTodoOrganization(database, userId, id);
+  return { ...todo, ...organization };
 }
 
 export async function newTodo({ requestId, ...values }, { userId }) {
@@ -132,16 +118,39 @@ export async function newTodo({ requestId, ...values }, { userId }) {
 }
 
 export async function editTodo({ id, ...patch }, { userId }) {
-  await inTransaction((connection) => updateTodo(connection, userId, id, patch, { allowV2ContentPatch: true }));
-  return getTodo({ id }, { userId });
+  const keys = Object.keys(patch);
+  if (!keys.length) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请至少指定一个待修改字段。');
+  return inTransaction(async (db) => {
+    if (keys.every((key) => key === 'listId' || key === 'tagIds')) {
+      await updateTodoOrganization(db, userId, { id, ...patch });
+    } else {
+      const updated = await updateTodo(db, userId, id, patch, { allowV2ContentPatch: true });
+      if (!updated) throw unavailable();
+    }
+    return getTodo({ id }, { userId }, db);
+  });
 }
 
-export async function changeTodoStatus({ id, status }, { userId }) {
-  await inTransaction((connection) => setTodoStatus(connection, userId, id, status));
-  return getTodo({ id }, { userId });
+export async function changeTodoStatus({ ids, status, confirmed }, { userId }) {
+  if (ids.length > 1) {
+    if (confirmed !== true) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '批量更新待办需要确认。');
+    try {
+      return await inTransaction((db) => batchSetTodoStatus(db, userId, ids, status));
+    } catch (error) {
+      if (error instanceof TodoBatchStatusConflict) {
+        throw new AgentAccessError('TODO_BATCH_STATUS_CONFLICT', 409, error.message);
+      }
+      throw error;
+    }
+  }
+  const [id] = ids;
+  return inTransaction(async (db) => {
+    const affected = await setTodoStatus(db, userId, id, status);
+    return { ids, affected, item: await getTodo({ id }, { userId }, db) };
+  });
 }
 
-export async function trashTodo({ id }, { userId }) {
+async function trashTodo({ id }, { userId }) {
   const trashId = randomUUID();
   const affected = await inTransaction((connection) =>
     deleteTodo(connection, userId, id, { mcpTrashId: trashId, invalidateSearch: false }),
@@ -151,26 +160,14 @@ export async function trashTodo({ id }, { userId }) {
   return { id, trashed: true, trashId };
 }
 
-export async function searchTrashedTodos(input, { userId }) {
-  const { items, nextOffset } = await listAgentTodoTrash(pool, userId, { ...input, includeWebsite: true });
-  return {
-    items: items.map(({ deletedAt, dueAt, ...item }) => ({
-      ...item,
-      deletedAt: new Date(deletedAt).toISOString(),
-      dueAt: dueAt == null ? null : new Date(dueAt).toISOString(),
-    })),
-    nextOffset,
-  };
-}
-
-export async function restoreTrashedTodo({ id, trashId }, { userId }) {
+async function restoreTrashedTodo({ id, trashId }, { userId }) {
   if (!trashId) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '缺少本次回收标识。');
   const affected = await inTransaction((connection) =>
     restoreTodo(connection, userId, id, { trashId, invalidateSearch: false }),
   );
   if (!affected) throw new AgentAccessError('TRASH_ITEM_NOT_FOUND', 404, '回收站中找不到这条待办。');
   await invalidatePersonalKnowledgeCache(userId).catch(() => {});
-  return { id, restored: true, url: todoUrl(id) };
+  return { id, resourceType: 'todo', restoredCount: 1, rerootedCount: 0 };
 }
 
 async function readNote(userId, id) {
@@ -221,7 +218,8 @@ export async function appendNote({ id, revision, markdown }, { userId }) {
     throw new AgentAccessError('INVALID_NOTE_TYPE', 400, '仅支持追加 Markdown 笔记。');
   }
   const content = note.content ? note.content + '\n\n' + markdown : markdown;
-  return saveNoteChange({ id, revision, content, userId, note });
+  const saved = await saveNoteChange({ id, revision, content, userId, note });
+  return { id: saved.id, title: saved.title, revision: saved.revision, url: saved.url };
 }
 
 async function saveNoteChange({ id, revision, title, content, userId, note }) {
@@ -240,31 +238,31 @@ async function saveNoteChange({ id, revision, title, content, userId, note }) {
   return getNote({ id }, { userId });
 }
 
-export function trashResource(type) {
-  return async ({ id }, { userId }) => {
-    let result;
-    try {
-      result = await inTransaction((connection) => softDeleteResources(connection, { userId, items: [{ type, id }] }));
-    } catch (error) {
-      if (type === 'note' && error.code === 'NOTE_HAS_CHILDREN') {
-        return { id, trashed: false, confirmationUrl: noteUrl(id) };
-      }
-      throw error;
+export async function trashResource({ resourceType: type, id }, { userId }) {
+  if (type === 'todo') return trashTodo({ id }, { userId });
+  if (type !== 'note' && type !== 'bookmark') throw new AgentAccessError('INVALID_ARGUMENTS', 400, '无效的资料类型。');
+  let result;
+  try {
+    result = await inTransaction((connection) => softDeleteResources(connection, { userId, items: [{ type, id }] }));
+  } catch (error) {
+    if (type === 'note' && error.code === 'NOTE_HAS_CHILDREN') {
+      return { id, trashed: false, confirmationUrl: noteUrl(id) };
     }
-    if (!result.affectedItemCount) throw unavailable();
-    await runResourceDeleteSideEffects(result.sideEffects);
-    return { id, trashed: true };
-  };
+    throw error;
+  }
+  if (!result.affectedItemCount) throw unavailable();
+  await runResourceDeleteSideEffects(result.sideEffects);
+  return { id, trashed: true };
 }
 
-export async function searchTrash({ resourceType, keyword, cursor, limit = 10 }, { userId }) {
+export async function searchTrash({ resourceType, keyword, cursor, pageSize = 10 }, { userId }) {
   try {
     // Read the domain list directly so this tool does not trigger the website's expiry cleanup.
     const { items, nextCursor } = await readTrashPage(
       pool,
       userId,
-      { resourceType, keyword, cursor, pageSize: limit },
-      { includeTotals: false },
+      { resourceType, keyword, cursor, pageSize },
+      { includeTotals: false, includeTodos: true, includeTodoRecovery: true },
     );
     return {
       items: items.map((item) => {
@@ -275,6 +273,11 @@ export async function searchTrash({ resourceType, keyword, cursor, limit = 10 },
           resourceType: item.resourceType,
           deletedAt: Number.isFinite(deletedAt) ? new Date(deletedAt).toISOString() : null,
           batchCount: Number(item.batch_count),
+          ...(item.resourceType === 'todo' ? {
+            trashId: item.trash_id,
+            dueAt: item.due_at == null ? null : new Date(item.due_at).toISOString(),
+            occurrenceDate: item.occurrence_date,
+          } : {}),
         };
       }),
       nextCursor,
@@ -287,7 +290,7 @@ export async function searchTrash({ resourceType, keyword, cursor, limit = 10 },
   }
 }
 
-export async function restoreTrashItem({ id, resourceType }, { userId }) {
+export async function restoreTrashItem({ id, resourceType, trashId }, { userId }) {
   const targetId = typeof id === 'string' ? id.trim() : '';
   if (
     !targetId ||
@@ -296,6 +299,7 @@ export async function restoreTrashItem({ id, resourceType }, { userId }) {
   ) {
     throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请指定一条有效的回收站条目。');
   }
+  if (resourceType === 'todo') return restoreTrashedTodo({ id: targetId, trashId }, { userId });
   const [restored] = await restoreTrashResources({ userId, filters: { resourceType, id: targetId } });
   if (!restored) throw new AgentAccessError('TRASH_ITEM_NOT_FOUND', 404, '回收站中找不到这条资料。');
   return { id: targetId, resourceType, restoredCount: restored.count, rerootedCount: restored.rerootedCount ?? 0 };

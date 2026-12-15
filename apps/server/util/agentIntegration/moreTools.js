@@ -18,15 +18,15 @@ import { readLeaderboard } from '../services/leaderboardRead.js';
 import { createFreeOcrJob, createToolboxQuote, createToolboxJob } from '../toolbox/service.js';
 import { getWeeklyChallenges } from '../weeklyChallenge.js';
 import { AgentAccessError } from './grants.js';
-import { getNote, lightNoteUrl, noteUrl, cloudUrl } from './resources.js';
-import { getCloudFile } from './cloud.js';
-import { define } from './toolDefinition.js';
+import { lightNoteUrl } from './resources.js';
+import { getWebsiteLink } from './websiteLinks.js';
+import { define, variantInput, variantOutput } from './toolDefinition.js';
 
 const text = z.string();
 const id = text.trim().min(1).max(128);
 const count = z.number().int().nonnegative();
-const limit = count.min(1).max(30).optional();
-const offset = count.max(500).optional();
+const pageSize = count.min(1).max(30).optional();
+const offset = count.optional();
 const pageSchema = count.min(1).max(1000).optional();
 const keyword = text.trim().max(200).optional();
 const timestamp = z.iso.datetime({ offset: true });
@@ -48,7 +48,7 @@ function siteLink(value) {
   return destination?.origin === base.origin ? destination.href : '';
 }
 
-async function listNotifications({ limit = 20, offset = 0 }, { userId, role }) {
+async function listNotifications({ pageSize = 20, offset = 0 }, { userId, role }) {
   const [feed, publicResources] = await Promise.all([
     communityFeedSchemaReady(pool).catch(() => false),
     publicResourceSchemaReady(pool).catch(() => false),
@@ -66,17 +66,17 @@ async function listNotifications({ limit = 20, offset = 0 }, { userId, role }) {
   const [rows] = await pool.query(
     `SELECT id,type,title,link,create_time FROM notification WHERE ${where.join(' AND ')}
        ORDER BY create_time DESC,id DESC LIMIT ? OFFSET ?`,
-    [userId, limit + 1, offset],
+    [userId, pageSize + 1, offset],
   );
   return {
-    items: rows.slice(0, limit).map((row) => ({
+    items: rows.slice(0, pageSize).map((row) => ({
       id: String(row.id),
       type: row.type,
       title: row.title || '',
       url: siteLink(row.link),
       createdAt: row.create_time ? new Date(row.create_time).toISOString() : null,
     })),
-    nextOffset: rows.length > limit ? offset + limit : null,
+    nextOffset: rows.length > pageSize ? offset + pageSize : null,
   };
 }
 
@@ -148,8 +148,8 @@ async function publicMaterials({ keyword, type, page }, grant) {
   };
 }
 
-async function ownPublicPosts({ cursor, limit = 15 }, grant) {
-  const result = await ownPosts({ user: identity(grant), input: { before: cursor, limit } });
+async function ownPublicPosts({ cursor, pageSize = 15 }, grant) {
+  const result = await ownPosts({ user: identity(grant), input: { before: cursor, limit: pageSize } });
   return {
     nextCursor: result.nextCursor,
     items: result.items.map(({ publicId: id, title, displayStatus, pending }) => ({
@@ -162,17 +162,17 @@ async function ownPublicPosts({ cursor, limit = 15 }, grant) {
   };
 }
 
-async function listForms({ keyword, offset = 0 }, { userId }) {
-  const items = await forms.list(userId, { search: keyword });
+async function listForms({ keyword, offset = 0, pageSize = 25 }, { userId }) {
+  const items = await forms.list(userId, { search: keyword }, { limit: pageSize + 1, offset });
   return {
-    items: items.slice(offset, offset + 25).map(({ id, title, status, total, unread }) => ({
+    items: items.slice(0, pageSize).map(({ id, title, status, total, unread }) => ({
       id,
       title,
       status,
       total: Number(total),
       unread: Number(unread),
     })),
-    nextOffset: items.length > offset + 25 ? offset + 25 : null,
+    nextOffset: items.length > pageSize ? offset + pageSize : null,
   };
 }
 
@@ -191,24 +191,6 @@ async function formStats({ id }, { userId }) {
   };
 }
 
-async function openConfirmation({ action, id }, grant) {
-  let url;
-  if (action === 'share_note' || action === 'share_file') {
-    if (!id) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请提供要共享的资料 ID。');
-    if (action === 'share_note') {
-      await getNote({ id }, grant);
-      url = noteUrl(id);
-    } else {
-      if (!/^[1-9]\d{0,14}$/u.test(id)) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '文件 ID 无效。');
-      await getCloudFile({ id }, grant);
-      url = cloudUrl(id);
-    }
-  } else {
-    url = action === 'post_community' ? lightNoteUrl('/community') : lightNoteUrl('/settings', { section: 'export' });
-  }
-  return { action, confirmationRequired: true, url };
-}
-
 function jobResult(value) {
   return { id: value.id, status: value.status, url: lightNoteUrl('/toolbox/task/' + encodeURIComponent(value.id)) };
 }
@@ -224,7 +206,7 @@ async function startOcr({ ids, requestId }, { userId }) {
 }
 
 async function quoteWork({ tool, items, billingMedium, title, question, requestId }, { userId }) {
-  const { id, toolId, expiresAt, quotedPoints } = await createToolboxQuote({
+  const { id, toolId, expiresAt, billingMedium: appliedMedium } = await createToolboxQuote({
     userId,
     toolId: tool,
     billingMedium,
@@ -237,9 +219,9 @@ async function quoteWork({ tool, items, billingMedium, title, question, requestI
   return {
     id,
     toolId,
-    billingMedium,
+    billingMedium: appliedMedium,
     expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-    quotedPoints: billingMedium === 'points' ? quotedPoints : null,
+    quotedPoints: null,
   };
 }
 
@@ -255,7 +237,7 @@ export const moreAgentTools = [
     '查询未读站内通知',
     '按轻笺站内通知的可见范围返回本人未读通知摘要。',
     '我有哪些未读通知？',
-    { limit, offset },
+    { pageSize, offset },
     z.object({
       items: z.array(z.object({ id, type: text, title: text, url: text, createdAt: timestamp.nullable() })),
       nextOffset: count.nullable(),
@@ -364,7 +346,7 @@ export const moreAgentTools = [
     '查看本人社区投稿状态',
     '查看本人投稿的标题、可见状态、审核中标记和原帖入口。',
     '我刚发到广场的帖子审核通过了吗？',
-    { cursor: text.regex(/^\d{1,20}$/u).optional(), limit },
+    { cursor: text.regex(/^\d{1,20}$/u).optional(), pageSize },
     z.object({
       nextCursor: text.nullable(),
       items: z.array(z.object({ id, title: text, status: text, pending: z.boolean(), url: text })),
@@ -374,53 +356,39 @@ export const moreAgentTools = [
     ownPublicPosts,
   ),
   define(
-    'workshop',
-    'read',
-    'list_collection_forms',
-    '查看本人的收集表单',
-    '查找自己创建的表单和答卷总量，不读取单条提交内容。',
-    '我有哪些正在收集的问卷？',
-    { keyword, offset },
-    z.object({
-      items: z.array(z.object({ id, title: text, status: text, total: count, unread: count })),
-      nextOffset: count.nullable(),
-    }),
-    {},
-    { items: [], nextOffset: null },
-    listForms,
-  ),
-  define(
-    'workshop',
-    'read',
-    'get_collection_form_statistics',
-    '查询本人表单汇总',
-    '查询本人表单的总数、有效数和题目选项汇总，不返回填答人身份或原始答案。',
-    '这份收集表单一共收了多少份？',
-    { id },
-    z.object({
-      id,
-      total: count,
-      valid: count,
-      spam: count,
-      questions: z.array(z.object({ id, answered: count, choices: z.array(z.object({ id, count })) })),
-    }),
-    { id: sampleId },
-    { id: sampleId, total: 0, valid: 0, spam: 0, questions: [] },
-    formStats,
+    'workshop', 'read', 'query_collection_forms', '查询收集表单和答卷统计',
+    '列出本人的表单，可用 keyword 筛选。pageSize 默认 25，最多 30，翻页传回 nextOffset。单传 id 查看该表单的总数、有效数和题目选项汇总。',
+    '这份表单一共收了多少份？',
+    variantInput({ keyword, pageSize, offset: count.optional() }, { id }),
+    variantOutput(
+      z.object({ items: z.array(z.object({ id, title: text, status: text, total: count, unread: count })), nextOffset: count.nullable() }),
+      z.object({ id, total: count, valid: count, spam: count,
+        questions: z.array(z.object({ id, answered: count, choices: z.array(z.object({ id, count })) })) }),
+    ),
+    {}, { items: [], nextOffset: null },
+    (input, grant) => input.id ? formStats(input, grant) : listForms(input, grant),
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
     'workspace',
     'read',
-    'get_website_confirmation_link',
-    '打开需本人确认的操作',
-    '返回笔记或文件的分享入口、社区入口或数据导出设置页。请在轻笺完成确认。',
-    '帮我打开这篇笔记的分享确认位置。',
-    { action: z.enum(['share_note', 'share_file', 'post_community', 'export_account']), id: id.optional() },
-    z.object({ action: text, confirmationRequired: z.literal(true), url: text }),
-    { action: 'share_note', id: sampleId },
-    { action: 'share_note', confirmationRequired: true, url: sampleUrl },
-    openConfirmation,
+    'get_website_link',
+    '查找轻笺网页地址',
+    '按 query 查功能位置、网页链接和下一步，可选 platform。按 resourceType 和 id 查本人资料页面。仅返回导航信息。问回收站位置用本工具，要求回收文件用 trash_resource。',
+    '回收站在哪？',
+    variantInput(
+      { query: text.trim().min(1).max(120), platform: z.enum(['desktop', 'mobile']).optional() },
+      { resourceType: z.literal('note'), id },
+      { resourceType: z.enum(['file', 'folder']), id: fileId },
+    ),
+    z.object({ status: z.enum(['found', 'multiple', 'not_found']), items: z.array(z.object({
+      id: text, title: text, location: text, url: z.url(), nextStep: text,
+      platforms: z.array(z.enum(['desktop', 'mobile'])), requiresLogin: z.boolean(),
+    })).max(3) }),
+    { query: '回收站' },
+    { status: 'found', items: [{ id: 'trash', title: '回收站', location: '回收站', url: sampleUrl + '/trash',
+      nextStep: '在回收站查看已删除的资料，选择目标可恢复。', platforms: ['desktop', 'mobile'], requiresLogin: true }] },
+    getWebsiteLink,
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
@@ -442,15 +410,15 @@ export const moreAgentTools = [
     'read',
     'quote_workshop_job',
     '查询知识工坊处理报价',
-    '为 AI 文字识别或资料转笔记获取绑定材料和计费方式的报价。积分返回报价点数，AI 额度按执行时实际结算量扣除。',
-    '先看看用积分把这份文件转成笔记需要多少。',
+    '为 AI 文字识别或资料转笔记获取报价。符合条件时使用会员免费次数，否则按实际用量消耗 AI 额度。确认报价后才能启动。',
+    '先看看把这份文件转成笔记可否用会员免费次数。',
     {
       tool: z.enum(['ocr_to_text', 'material_to_note']),
       items: z
         .array(z.strictObject({ type: z.enum(['file', 'note', 'bookmark']), id }))
         .min(1)
         .max(10),
-      billingMedium: z.enum(['points', 'ai_quota']),
+      billingMedium: z.literal('ai_quota').optional(),
       title: text.max(200).optional(),
       question: text.max(TOOLBOX_PROCESSING_REQUIREMENT_MAX_CHARS).optional(),
       requestId,
@@ -465,10 +433,10 @@ export const moreAgentTools = [
     {
       tool: 'material_to_note',
       items: [{ type: 'file', id: '42' }],
-      billingMedium: 'points',
+      billingMedium: 'ai_quota',
       requestId: sampleRequest,
     },
-    { id: sampleId, toolId: 'material_to_note', billingMedium: 'points', expiresAt: sampleTime, quotedPoints: 2 },
+    { id: sampleId, toolId: 'material_to_note', billingMedium: 'ai_quota', expiresAt: sampleTime, quotedPoints: null },
     quoteWork,
     ['TOOLBOX_IDEMPOTENCY_KEY_REUSED'],
   ),

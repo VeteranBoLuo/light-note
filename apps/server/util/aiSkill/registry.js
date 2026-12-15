@@ -1,3 +1,4 @@
+import todoRelatedResources from './skills/todoRelatedResources.js';
 import publicResourceReviewSkill from './skills/publicResourceReviewSkill.js';
 import communityReviewScreenSkill from './skills/communityReviewScreenSkill.js';
 import translationSkill from './skills/translationSkill.js';
@@ -15,6 +16,7 @@ import { todoExtractionSkills } from './skills/todoExtractionSkills.js';
 import { toolboxSkills } from './skills/toolboxSkills.js';
 import tagAnalysisSkill from './skills/tagAnalysisSkill.js';
 import { scopedConversationSkills } from './skills/scopedConversationSkills.js';
+import weeklyReportSkill from './skills/weeklyReportSkill.js';
 import routineDailyBriefSkill from './skills/routineDailyBriefSkill.js';
 import { aiSkillError } from './errors.js';
 
@@ -28,10 +30,12 @@ const definitions = Object.freeze([
   ...bookmarkSkills,
   bookmarkParseSkill,
   ...todoSkills,
+  todoRelatedResources,
   ...todoExtractionSkills,
   tagAnalysisSkill,
   ...scopedConversationSkills,
   documentSummarySkill,
+  weeklyReportSkill,
   routineDailyBriefSkill,
   ...toolboxSkills,
   translationSkill,

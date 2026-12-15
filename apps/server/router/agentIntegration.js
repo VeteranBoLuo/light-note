@@ -150,17 +150,21 @@ const domainErrorAliases = {
   UPLOAD_RECEIPT_EXPIRED: 'UPLOAD_RECEIPT_EXPIRED',
   CLOUD_TEXT_EDIT_QUOTA: 'STORAGE_QUOTA_EXCEEDED',
   CLOUD_TEXT_EDIT_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  TODO_LIST_FORBIDDEN: 'TODO_LIST_NOT_FOUND',
+  TODO_TAG_FORBIDDEN: 'INVALID_TAGS',
   TODO_TAG_INVALID: 'INVALID_TAGS',
   INBOX_RESOURCE_FORBIDDEN: 'RESOURCE_NOT_FOUND',
 };
 
-function publicToolError(error, tool) {
+function publicToolError(error, tool, input) {
   const code = error.code || String(error.message || '').split(':', 1)[0];
   const mapped = error.message === '包含无效标签' ? 'INVALID_TAGS' : domainErrorAliases[code] || code;
   if (tool.errors.includes(mapped) || mapped === 'INVALID_ARGUMENTS') return mapped;
-  if (error.status === 404) return tool.name === 'complete_cloud_upload' ? 'UPLOAD_NOT_READY' : 'RESOURCE_NOT_FOUND';
+  if (tool.name === 'upload_cloud_file' && input.action === 'complete' && (error.status === 404 || error.obsStatus === 404)) {
+    return 'UPLOAD_NOT_READY';
+  }
+  if (error.status === 404) return 'RESOURCE_NOT_FOUND';
   if (error.status === 400) return 'INVALID_ARGUMENTS';
-  if (tool.name === 'complete_cloud_upload' && error.obsStatus === 404) return 'UPLOAD_NOT_READY';
   console.error('[lightnote-mcp] tool=%s code=%s', tool.name, stableAgentErrorCode(error));
   return 'TOOL_UNAVAILABLE';
 }
@@ -184,7 +188,7 @@ function makeMcpServer({ authInfo }) {
   const { grant, audit } = authInfo.extra;
   const server = new McpServer(
     { name: 'lightnote', title: '轻笺 LightNote', version: '1.0.0' },
-    { instructions: 'When the user asks for their data in 轻笺 (LightNote), use this server’s advertised tools. The catalog can change. Refresh tools/list using this same authorization when notified or when a cached tool is missing or unavailable.' },
+    { instructions: '用户查询轻笺数据或要求执行操作时，使用当前可用的对应业务工具。用户询问功能位置或索要页面链接时，使用 get_website_link。如果只有网页能完成用户要求的操作，给出对应链接并说明下一步。如果工具和网页都无法完成，如实告知用户。' },
   );
   for (const tool of Object.values(AGENT_TOOLS)) {
     const { name } = tool;
@@ -211,7 +215,7 @@ function makeMcpServer({ authInfo }) {
           Object.assign(audit, { name, outcome: 'ok' });
           return { structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] };
         } catch (error) {
-          const code = publicToolError(error, tool);
+          const code = publicToolError(error, tool, input);
           Object.assign(audit, { name, outcome: code });
           return {
             isError: true,

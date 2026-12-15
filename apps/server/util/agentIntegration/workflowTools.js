@@ -1,13 +1,9 @@
 import { z } from 'zod';
-import { NOTE_CONTENT_MAX_LENGTH } from '../contentLimits.js';
-import { getTodo } from './resources.js';
-import { cancelUpload } from './cloud.js';
-import { define } from './toolDefinition.js';
+import { define, variantInput, variantOutput } from './toolDefinition.js';
 import * as work from './workflowResources.js';
 
 const text = z.string();
 const id = text.trim().min(1).max(128);
-const cloudFileId = text.regex(/^[1-9]\d{0,14}$/u).describe('云空间文件 ID，从 search_files 或 list_cloud_files 获取。');
 const count = z.number().int().nonnegative();
 const version = count.min(1);
 const offset = count.max(1_000_000).optional();
@@ -17,7 +13,7 @@ const date = z.iso.date();
 const time = text.regex(/^\d{2}:\d{2}$/u);
 const timestamp = z.iso.datetime({ offset: true });
 const materialType = z.enum(['bookmark', 'note', 'file']);
-const checklist = z
+export const todoChecklist = z
   .array(
     z.strictObject({
       id: text.min(1).max(64).optional(),
@@ -55,7 +51,7 @@ const plan = {
   title: text.trim().min(1).max(200),
   description: text.max(10_000).optional(),
   priority: z.number().int().min(0).max(2).optional(),
-  checklist: checklist.optional(),
+  checklist: todoChecklist.optional(),
   timezone: text.min(1).max(64).describe('IANA 时区，例如 Asia/Singapore。'),
   anchorDate: date,
   startTime: time.optional(),
@@ -104,13 +100,20 @@ export const workflowAgentTools = [
     'todo',
     'update',
     'set_todo_reminder',
-    '设置、修改或取消待办提醒',
-    '替换本账号指定单次待办的站内提醒。时间带时区偏移，传 null 取消。重复计划使用计划预览与编辑。',
-    '把这条待办的提醒改成今天下午两点。',
-    { id, remindAt: timestamp.nullable(), requestId },
-    ref,
-    { id: sampleId, remindAt: sampleTime, requestId: exampleRequest },
-    sampleRef,
+    '设置、推迟、暂停或恢复待办提醒',
+    'set / cancel 设置或取消新版单次待办提醒。snooze 仅推迟所传实例各渠道的下一次提醒。pause_week / resume 对单次任务只影响本任务，对重复任务影响整个系列的提醒，待办计划继续运行。at 必须带时区，每次新操作使用新的 requestId，重试复用原值。',
+    '把这次待办的下一次提醒推迟到明天下午两点。',
+    variantInput(
+      { action: z.enum(['set', 'snooze']), id, at: timestamp, requestId },
+      { action: z.enum(['cancel', 'pause_week', 'resume']), id, requestId },
+    ),
+    z.object({
+      action: z.enum(['set', 'cancel', 'snooze', 'pause_week', 'resume']),
+      todoId: id, scope: z.enum(['instance', 'series']), targetId: id, url: text,
+      reminderPausedUntil: timestamp.nullable().optional(),
+    }),
+    { action: 'snooze', id: sampleId, at: sampleTime, requestId: exampleRequest },
+    { action: 'snooze', todoId: sampleId, scope: 'instance', targetId: sampleId, url: sampleRef.url },
     work.setReminder,
     todoErrors,
   ),
@@ -150,84 +153,6 @@ export const workflowAgentTools = [
     todoErrors,
   ),
   define(
-    'todo',
-    'update',
-    'set_todo_checklist',
-    '修改待办的子任务清单',
-    '替换指定一条待办的子任务清单。先用 get_todo 读取当前清单，保留未修改项目的 ID、内容和完成状态。',
-    '给这条待办加上「发会议邀请」，并把「准备材料」标成完成。',
-    { id, checklist },
-    ref,
-    { id: sampleId, checklist: [{ text: '发会议邀请', done: false }] },
-    sampleRef,
-    async ({ id, checklist }, { userId }) => {
-      await work.setChecklist({ id, checklist }, { userId });
-      return getTodo({ id }, { userId });
-    },
-    todoErrors,
-  ),
-  define(
-    'todo',
-    'update',
-    'set_todos_status',
-    '批量完成或重新打开待办',
-    '确认后，仅更新明确列出的待办 ID，最多 30 条。任一条不可操作整批回滚。',
-    '我确认把选出来的这三条待办标成完成。',
-    { ids: z.array(id).min(1).max(30), status: z.enum(['pending', 'completed']), confirmed: z.literal(true) },
-    z.object({ ids: z.array(id), affected: count }),
-    { ids: [sampleId], status: 'completed', confirmed: true },
-    { ids: [sampleId], affected: 1 },
-    work.setTodosStatus,
-    todoErrors,
-  ),
-  define(
-    'note',
-    'read',
-    'list_builtin_note_templates',
-    '查看内置笔记模板',
-    '列出日报、周报、会议纪要等内置模板和各自的模板 ID。',
-    '轻笺有哪些内置工作笔记模板？',
-    {},
-    z.object({ items: z.array(z.object({ id, name: text })) }),
-    {},
-    { items: [{ id: 'builtin:weekly', name: '周报' }] },
-    work.listBuiltinTemplates,
-  ),
-  define(
-    'note',
-    'read',
-    'get_note_template',
-    '读取笔记模板正文',
-    '读取内置或本人模板的标题、格式、正文。长模板根据 nextOffset 续读。',
-    '打开我那份项目日报模板。',
-    { id, offset },
-    z.object({ id, name: text, title: text, type: text, content: text, nextOffset: count.nullable() }),
-    { id: 'builtin:weekly' },
-    { id: 'builtin:weekly', name: '周报', title: '周报', type: 'html', content: '<p>本周工作</p>', nextOffset: null },
-    work.getTemplate,
-    noteErrors,
-  ),
-  define(
-    'note',
-    'create',
-    'create_note_from_template',
-    '按模板新建笔记',
-    '从真实模板复制正文和格式。可指定标题、填好的正文和父笔记。重复请求沿用同一 requestId。',
-    '用轻笺周报模板写一篇本周工作笔记。',
-    {
-      templateId: id,
-      title: title.optional(),
-      content: text.max(NOTE_CONTENT_MAX_LENGTH).optional(),
-      parentId: id.nullable().optional(),
-      requestId,
-    },
-    titled,
-    { templateId: 'builtin:weekly', title: '本周工作', requestId: exampleRequest },
-    { ...noteWrite, title: '本周工作' },
-    work.createFromTemplate,
-    noteErrors,
-  ),
-  define(
     'note',
     'update',
     'snapshot_note_version',
@@ -260,27 +185,13 @@ export const workflowAgentTools = [
     'update',
     'archive_bookmark',
     '发起网页存档',
-    '把明确指定的本人书签加到站内网页存档队列。通过 get_bookmark_archive_status 查看进度。',
+    '把明确指定的本人书签加到站内网页存档队列。通过 query_bookmark_archive 的 status 操作查看进度。',
     '把我收藏的团队手册保存成网页存档。',
     { id },
     z.object({ id, status: text, ok: z.boolean(), reason: text.nullable() }),
     { id: sampleId },
     { id: sampleId, status: 'pending', ok: true, reason: null },
     work.archiveBookmark,
-    ['RESOURCE_NOT_FOUND'],
-  ),
-  define(
-    'bookmark',
-    'read',
-    'get_bookmark_archive_status',
-    '查看书签存档状态',
-    '查看网页存档是否就绪、排队或失败。已有正文可用 read_bookmark_archive 读取。',
-    '这条书签的存档做好了吗？',
-    { id },
-    z.object({ id, status: text, available: z.boolean(), reason: text.nullable() }),
-    { id: sampleId },
-    { id: sampleId, status: 'idle', available: false, reason: null },
-    work.bookmarkArchiveStatus,
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
@@ -306,7 +217,7 @@ export const workflowAgentTools = [
     '保留选中的这个书签，把这一组里确认的重复项移入回收站。',
     {
       groupKey: hash,
-      expectedContextHash: hash.describe('取自 preview_duplicate_bookmark_group 返回的 contextHash。'),
+      expectedContextHash: hash.describe('取自 query_duplicate_bookmarks 按 groupKey 预览后返回的 contextHash。'),
       keepBookmarkId: id.describe('本组唯一要保留的书签 ID。'),
       deleteBookmarkIds: z.array(id).min(1).max(50).describe('同组除保留项外的全部书签 ID。'),
       mergeTags: z.boolean().optional(),
@@ -346,38 +257,6 @@ export const workflowAgentTools = [
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
-    'cloud',
-    'update',
-    'cancel_cloud_upload',
-    '取消未确认的文件上传',
-    '取消此前准备的本人上传。文件已经入库时只返回已确认状态。',
-    '取消这次还没有保存的文件上传。',
-    { uploadId: requestId },
-    z.object({ uploadId: requestId, cancelled: z.boolean(), alreadyConfirmed: z.boolean() }),
-    { uploadId: exampleRequest },
-    { uploadId: exampleRequest, cancelled: true, alreadyConfirmed: false },
-    cancelUpload,
-    ['UPLOAD_RECEIPT_EXPIRED'],
-  ),
-  define(
-    'cloud',
-    'read',
-    'read_cloud_document_text',
-    '读取已解析云文件正文',
-    '分页读取站内已经解析的文档文本，保留页码等定位信息。未解析时返回空列表，不触发解析或计费。',
-    '这份合同里讲付款的条款在哪一页？',
-    { id: cloudFileId, offset, limit: count.min(1).max(5).optional() },
-    ref.extend({
-      title: text,
-      items: z.array(z.object({ index: count, locator: text, locatorType: text, content: text })),
-      nextOffset: count.nullable(),
-    }),
-    { id: '42' },
-    { ...sampleRef, id: '42', title: '合同.pdf', items: [], nextOffset: null },
-    work.readDocumentChunks,
-    ['RESOURCE_NOT_FOUND'],
-  ),
-  define(
     'tag',
     'update',
     'update_tag',
@@ -396,7 +275,7 @@ export const workflowAgentTools = [
     'update',
     'mark_daily_review_item',
     '记录今日回顾进度',
-    '以 get_daily_review 返回的 reviewItemId 为指定条目记录打开回顾、延后七天或忽略。',
+    '以 get_daily_workspace 的 review 返回的 reviewItemId 为指定条目记录打开回顾、延后七天或忽略。',
     '这条轻笺回顾我已经看过了。',
     { id, action: z.enum(['open', 'snooze_7d', 'dismiss']) },
     ref.extend({ action: text, done: count }),
@@ -405,34 +284,20 @@ export const workflowAgentTools = [
     work.markReview,
   ),
   define(
-    'workshop',
-    'read',
-    'list_projects',
-    '查看本人知识工坊项目',
-    '查看研究、学习和写作项目及待推进数量。',
-    '我在轻笺有哪些进行中的项目？',
-    {
-      kind: z.enum(['research', 'learning', 'writing']).optional(),
-      status: z.enum(['active', 'paused', 'completed', 'archived']).optional(),
-      offset,
-    },
-    z.object({ items: z.array(project), nextOffset: count.nullable() }),
-    {},
-    { items: [projectExample], nextOffset: null },
-    work.listProjects,
-  ),
-  define(
-    'workshop',
-    'read',
-    'get_project',
-    '查看项目和推进事项',
-    '查看本人项目概况、下一步和看板事项，最多回传前 50 项。',
-    '我的写作项目还有哪些事要做？',
-    { id },
-    project.extend({ items: z.array(z.object({ id, title: text, status: text, lane: text })) }),
-    { id: sampleId },
-    { ...projectExample, items: [] },
-    work.getProject,
+    'workshop', 'read', 'query_projects', '查看项目列表或详情',
+    '列出项目，可按 kind、status 筛选并用 offset 翻页。单传 id 查询项目概况、下一步及前 50 个看板事项。',
+    '看看我的写作项目有哪些事项。',
+    variantInput(
+      { kind: z.enum(['research', 'learning', 'writing']).optional(),
+        status: z.enum(['active', 'paused', 'completed', 'archived']).optional(), offset },
+      { id },
+    ),
+    variantOutput(
+      project.extend({ items: z.array(z.object({ id, title: text, status: text, lane: text })) }),
+      z.object({ items: z.array(project), nextOffset: count.nullable() }),
+    ),
+    {}, { items: [projectExample], nextOffset: null },
+    (input, grant) => input.id ? work.getProject(input, grant) : work.listProjects(input, grant),
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
@@ -463,7 +328,7 @@ export const workflowAgentTools = [
     '按成果 ID 将本人已有的工坊成果保存成笔记，可选择标题和目录。同一成果版本重试返回同一保存回执。',
     '把这份 OCR 成果存成轻笺笔记。',
     {
-      id: id.describe('成果 ID，取自 get_workshop_task 返回的 artifactId。'),
+      id: id.describe('成果 ID，取自 query_workshop_tasks 按 id 查询后返回的 artifactId。'),
       title: title.optional(),
       parentId: id.nullable().optional(),
       requestId,
@@ -481,7 +346,7 @@ export const workflowAgentTools = [
     '取消工坊任务',
     '取消本人的工坊任务，是否仍可取消和费用恢复沿用工坊规则。',
     '取消刚才还在排队的 OCR 任务。',
-    { id: id.describe('工坊任务 ID，从发起任务或 list_workshop_tasks 的结果获取。') },
+    { id: id.describe('工坊任务 ID，从发起任务或 query_workshop_tasks 的列表获取。') },
     z.object({ id, status: text }),
     { id: sampleId },
     { id: sampleId, status: 'cancelled' },

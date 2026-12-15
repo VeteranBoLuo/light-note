@@ -9,6 +9,8 @@ export const AI_PRODUCT_EVENTS = Object.freeze([
   'workshop_project_opened',
 
   'ai_entry_impression',
+  'translation_first_received',
+  'translation_first_displayed',
   'ai_entry_opened',
   'ai_material_added',
   'ai_material_removed',
@@ -81,10 +83,14 @@ const ENUM_DIMENSIONS = Object.freeze({
     'help.center',
     'todo_editor',
     'quick_capture.todo',
+    'quick_capture.note',
     'bookmark.form',
     'bookmark.quick_save',
     'browser_extension.bookmark',
     'file.preview',
+    'note.preview',
+    'pdf_text_summary',
+    'weekly_report',
     'note.detail',
     'note.editor.selection',
     'desktop_workbench',
@@ -157,6 +163,7 @@ const ID_DIMENSIONS = new Set([
 const NUMBER_DIMENSIONS = new Set(['materialCount', 'sourceCount', 'failureCount', 'selectedCount', 'itemCount']);
 const BOOLEAN_DIMENSIONS = new Set(['retryable', 'restored', 'temporarySession', 'externalWeb']);
 const ALLOWED_DIMENSIONS = new Set([
+  'observedAtMs',
   ...Object.keys(ENUM_DIMENSIONS),
   ...ID_DIMENSIONS,
   ...NUMBER_DIMENSIONS,
@@ -262,6 +269,13 @@ export function normalizeAiProductEvent(input = {}) {
         throw telemetryError('AI_EVENT_DIMENSION_INVALID', `事件维度 ${key} 的标识无效`);
       }
       dimensions[key] = normalized;
+      continue;
+    }
+    if (key === 'observedAtMs') {
+      if (!['translation_first_received', 'translation_first_displayed'].includes(eventName) ||
+          !Number.isSafeInteger(value) || value <= 0 || value > 8640000000000000)
+        throw telemetryError('AI_EVENT_DIMENSION_INVALID', '事件时间无效');
+      dimensions[key] = value;
       continue;
     }
     if (NUMBER_DIMENSIONS.has(key)) {

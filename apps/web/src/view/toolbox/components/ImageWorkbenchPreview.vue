@@ -1,7 +1,8 @@
 <template>
   <div class="image-workbench-preview">
     <header class="image-workbench-preview__header">
-      <h2 :title="name">{{ mobile ? t('toolbox.imageWorkbench.comparison') : name }}</h2>
+      <h2>{{ t(images.length > 1 ? 'toolbox.imageWorkbench.comparison' : 'toolbox.imageWorkbench.emptyTitle') }}</h2>
+      <span class="image-workbench-preview__name" :title="name">{{ name }}</span>
       <BButton :disabled="disabled" @click="emit('edit')">{{ t('toolbox.imageWorkbench.edit') }}</BButton>
     </header>
     <div class="image-workbench-preview__images" :class="{ 'is-comparison': images.length > 1 }">
@@ -15,7 +16,6 @@
           class="image-workbench-preview__image"
           type="text"
           :disabled="disabled"
-          :style="{ aspectRatio }"
           :aria-label="t('toolbox.imageWorkbench.previewImage', { image: image.label })"
           @click="emit('preview', image.id, $event)"
         >
@@ -34,7 +34,6 @@
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import { useMobileLayout } from '@/composables/useMobileLayout';
   import icon from '@/config/icon';
   import { formatComparedToolboxBytes } from '@/utils/toolboxLocal';
 
@@ -55,7 +54,6 @@
   }>();
   const emit = defineEmits<{ edit: []; preview: [id: 'original' | 'processed', event: MouseEvent] }>();
   const { t } = useI18n();
-  const mobile = useMobileLayout();
   const images = computed(() => {
     const original = {
       id: 'original' as const,
@@ -76,9 +74,6 @@
       },
     ];
   });
-  const aspectRatio = computed(() =>
-    Math.min(...images.value.map(({ width, height }) => width / height)),
-  );
 </script>
 
 <style scoped lang="less">
@@ -102,6 +97,23 @@
     white-space: nowrap;
     font-size: var(--ui-font-16, 16px);
   }
+  .image-workbench-preview__name {
+    flex: 1;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .image-workbench-preview__header h2 {
+    flex: none;
+  }
+  @media (max-width: 359px) {
+    .image-workbench-preview__name {
+      display: none;
+    }
+  }
   .image-workbench-preview__header .b_btn {
     flex: none;
   }
@@ -117,21 +129,23 @@
   }
   figure {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     min-width: 0;
     min-block-size: 0;
     margin: 0;
     overflow: hidden;
-    border: 1px solid var(--workspace-border);
-    border-radius: 8px;
+    border-radius: 10px;
+    background: var(--workspace-canvas);
   }
   figcaption {
+    grid-row: 2;
+    font-size: var(--ui-font-13, 13px);
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
     gap: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
     padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
-    border-bottom: 1px solid var(--workspace-divider);
+    border-top: 1px solid var(--workspace-divider);
     font-variant-numeric: tabular-nums;
   }
   figcaption small {
@@ -147,8 +161,7 @@
     position: relative;
     display: block;
     width: 100%;
-    height: auto;
-    max-block-size: min(100%, var(--ui-layout-480, 480px));
+    height: 100%;
     min-block-size: 0;
     padding: 0;
     overflow: hidden;

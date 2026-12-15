@@ -3,7 +3,7 @@
     <SvgIcon :src="icon.message.success" size="16" class="note-pdf-excerpt-return__icon" aria-hidden="true" />
     <span class="note-pdf-excerpt-return__text">{{ t('cloudSpace.previewPanel.pdfExcerptAppendedHere') }}</span>
     <BButton class="note-pdf-excerpt-return__back" @click="emit('back')">
-      {{ t('cloudSpace.previewPanel.pdfExcerptBackToPdf') }}
+      {{ t('cloudSpace.previewPanel.excerptBackToFile') }}
     </BButton>
   </div>
 </template>

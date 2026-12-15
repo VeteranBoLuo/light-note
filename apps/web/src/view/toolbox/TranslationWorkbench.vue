@@ -1,6 +1,11 @@
 <template>
   <main class="translation-workbench" data-mobile-resource-scroll>
-    <ToolboxPageHeader tool-id="translation" class="translation-page-header" @back="returnToToolbox">
+    <ToolboxPageHeader
+      tool-id="translation"
+      class="translation-page-header"
+      :native-mobile-back="false"
+      @back="returnToToolbox"
+    >
       <template #actions
         ><BButton class="translation-history-trigger" @click="historyOpen = true">{{
           t('translation.history')
@@ -10,7 +15,7 @@
     <aside class="translation-history-desktop"
       ><TranslationHistory
         :selected="activeJobId"
-        :disabled="locked || recordLoading"
+        :disabled="locked"
         :revision="historyRevision"
         @select="openRecord"
         @deleted="onRecordsDeleted"
@@ -19,19 +24,21 @@
       <div class="translation-record-loading"
         ><BLoading :loading="recordLoading" inline :title="t('common.loading')"
       /></div>
-      <BTabs
-        :active-tab="mode"
-        @update:active-tab="!locked && (mode = $event)"
-        :options="[
-          { key: 'text', label: t('translation.text') },
-          { key: 'resource', label: t('translation.resource') },
-        ]"
-      />
       <div class="translation-body" :class="{ 'has-result': showResult }">
         <section class="translation-language">
+          <BTabs
+            variant="pill"
+            :active-tab="mode"
+            @update:active-tab="!locked && (mode = $event)"
+            :options="[
+              { key: 'text', label: t('translation.text'), disabled: locked },
+              { key: 'resource', label: t('translation.resource'), disabled: locked },
+            ]"
+          />
           <h2>{{ t('translation.languageLabel') }}</h2>
           <div class="translation-toolbar">
             <BSelect
+              variant="default"
               v-model:value="sourceLanguage"
               :aria-label="t('translation.source')"
               :options="sourceOptions"
@@ -39,6 +46,7 @@
             />
             <SvgIcon :src="icon.toolbox.arrow" size="16" />
             <BSelect
+              variant="default"
               v-model:value="targetLanguage"
               :aria-label="t('translation.target')"
               :options="languages"
@@ -48,7 +56,7 @@
               class="translation-requirements-toggle"
               type="text"
               :aria-expanded="requirementsOpen"
-              @click="requirementsOpen = !requirementsOpen"
+              @click="toggleRequirements"
               >{{ t('translation.requirementsShort')
               }}<SvgIcon
                 :src="icon.noteTree.chevron"
@@ -60,6 +68,7 @@
         </section>
         <BInput
           v-if="requirementsOpen"
+          ref="requirementsField"
           v-model:value="requirements"
           type="textarea"
           :rows="3"
@@ -130,12 +139,12 @@
           <section class="translation-output" :class="{ 'is-empty': !showResult }" :aria-busy="busy">
             <div class="translation-output-heading"
               ><strong>{{ t('translation.translated') }}</strong
-              ><BLoading v-if="busy" inline loading :title="t('translation.translating')"
+              ><BLoading v-if="busy" inline loading :title="t(reconnecting ? 'translation.reconnecting' : streamedText ? 'translation.translating' : activeJobId ? 'translation.waitingForText' : 'translation.preparing')"
             /></div>
             <div ref="outputScroll" class="translation-output-scroll" @scroll="trackOutputScroll">
               <article v-if="showResult" class="translation-prose" v-html="translatedHtml"></article>
               <div v-else-if="!busy && !recordLoading" class="translation-empty"
-                ><SvgIcon :src="icon.resource.note" size="36" /><strong>{{ t('translation.emptyTitle') }}</strong
+                ><span class="drop-art is-translation" aria-hidden="true"><span class="illustration"></span></span><strong>{{ t('translation.emptyTitle') }}</strong
                 ><p>{{ t('translation.emptyHint') }}</p></div
               >
             </div>
@@ -154,7 +163,7 @@
           <BButton type="primary" :disabled="recordLoading" @click="saveResult">{{ t('translation.save') }}</BButton>
         </template>
         <BButton v-else type="primary" :disabled="!valid || recordLoading" @click="start">{{
-          t(uncertain ? 'translation.reconnect' : 'translation.translate')
+          quote?.confirmOrdinaryRate && !uncertain ? '确认使用 AI 额度翻译' : t(uncertain ? 'translation.reconnect' : 'translation.translate')
         }}</BButton>
       </footer>
     </section>
@@ -165,26 +174,25 @@
       fullscreen-mobile
       width="var(--ui-layout-320, 320px)"
     >
-      <BLoading class="translation-history-mobile" :loading="recordLoading" :title="t('common.loading')">
-        <div class="translation-history-content">
-          <ToolboxFeedback v-if="failedRecordId" state="error"
-            >{{ t('translation.historyFailed') }}
-            <template #actions
-              ><BButton :disabled="recordLoading" @click="openRecord(failedRecordId)">{{
-                t('common.retry')
-              }}</BButton></template
-            >
-          </ToolboxFeedback>
-          <TranslationHistory
-            v-if="historyOpen"
-            :selected="activeJobId"
-            :disabled="locked || recordLoading"
-            :revision="historyRevision"
-            @select="openRecord"
-            @deleted="onRecordsDeleted"
-          />
-        </div>
-      </BLoading>
+      <div class="translation-history-mobile">
+        <ToolboxFeedback v-if="failedRecordId" state="error"
+          >{{ t('translation.historyFailed') }}
+          <template #actions
+            ><BButton :disabled="recordLoading" @click="openRecord(failedRecordId)">{{
+              t('common.retry')
+            }}</BButton></template
+          >
+        </ToolboxFeedback>
+        <TranslationHistory
+          v-if="historyOpen"
+          :selected="activeJobId"
+          :disabled="busy || uncertain"
+          :pending-id="pendingRecordId"
+          :revision="historyRevision"
+          @select="openRecord"
+          @deleted="onRecordsDeleted"
+        />
+      </div>
     </BModal>
     <BModal
       v-model:visible="pickerOpen"
@@ -227,6 +235,7 @@
   </main>
 </template>
 <script setup lang="ts">
+  import { requestUuid } from '@/utils/requestUuid';
   import ToolboxFeedback from './components/ToolboxFeedback.vue';
   import ToolboxPageHeader from './components/ToolboxPageHeader.vue';
   import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
@@ -243,10 +252,11 @@
     type ToolboxQuote,
     type ToolboxArtifact,
   } from '@/api/toolbox';
-  import { toolboxErrorMessageKey } from '@/utils/toolboxErrorPresentation';
+  import { toolboxErrorMessageKey, toolboxQuoteInvalidated } from '@/utils/toolboxErrorPresentation';
   import { takeTranslation } from '@/utils/translationHandoff';
   import type { ToolboxSelectedResource } from '@/utils/toolboxResourceSelection';
-  import { streamTranslation } from '@/api/translationStream';
+  import { recordAiProductEvent } from '@/api/aiTelemetry';
+  import { streamTranslationWithReconnect } from '@/api/translationStream';
   import { saveToolboxNote } from '@/utils/saveToolboxNote';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import type { TranslationPair } from '@/utils/translationResult';
@@ -291,8 +301,8 @@
   function retranslate() {
     if (!valid.value || locked.value || !current()) return;
     quote.value = null;
-    quoteRequestId = crypto.randomUUID();
-    jobRequestId = crypto.randomUUID();
+    quoteRequestId = requestUuid();
+    jobRequestId = requestUuid();
     void start();
   }
   async function copyResult() {
@@ -329,8 +339,8 @@
         streamController?.abort();
         uncertain.value = false;
         quote.value = null;
-        quoteRequestId = crypto.randomUUID();
-        jobRequestId = crypto.randomUUID();
+        quoteRequestId = requestUuid();
+        jobRequestId = requestUuid();
         error.value = t('translation.stopped');
       }
     } catch {
@@ -341,8 +351,9 @@
   }
   const historyOpen = ref(false),
     historyRevision = ref(0),
-    recordLoading = ref(false),
+    pendingRecordId = ref(''),
     failedRecordId = ref('');
+  const recordLoading = computed(() => Boolean(pendingRecordId.value));
   let recordGeneration = 0;
   function onRecordsDeleted(ids: string[]) {
     if (ids.includes(activeJobId.value)) {
@@ -356,8 +367,8 @@
       error.value = '';
       quote.value = null;
       preparedInput = null;
-      quoteRequestId = crypto.randomUUID();
-      jobRequestId = crypto.randomUUID();
+      quoteRequestId = requestUuid();
+      jobRequestId = requestUuid();
       void router.replace({ path: '/toolbox/translation' });
     }
     historyRevision.value++;
@@ -366,13 +377,14 @@
     void router.replace({ path: '/toolbox/translation', query: { record: id } });
   }
   async function openRecord(id: string) {
-    if (busy.value || uncertain.value || !current()) return;
+    if (!id || pendingRecordId.value === id || busy.value || uncertain.value || !current()) return;
     const generation = ++recordGeneration;
-    recordLoading.value = true;
+    pendingRecordId.value = id;
     failedRecordId.value = '';
     error.value = '';
     try {
       const saved = await fetchTranslationRecord(id);
+      if (generation !== recordGeneration || !current()) return;
       const result = saved.job.artifact?.id ? await fetchToolboxArtifact(saved.job.artifact.id) : null;
       if (generation !== recordGeneration || !current()) return;
       mode.value = 'text';
@@ -391,15 +403,15 @@
       followOutput = true;
       quote.value = null;
       preparedInput = null;
-      quoteRequestId = crypto.randomUUID();
-      jobRequestId = crypto.randomUUID();
+      quoteRequestId = requestUuid();
+      jobRequestId = requestUuid();
       await nextTick();
       historyOpen.value = false;
       rememberRecord(id);
       if (['queued', 'processing'].includes(saved.job.status)) {
         quote.value = { id: saved.quoteId } as ToolboxQuote;
         jobRequestId = saved.clientRequestId;
-        recordLoading.value = false;
+        pendingRecordId.value = '';
         await start();
       } else if (!result) {
         error.value = t(
@@ -412,7 +424,7 @@
         failedRecordId.value = id;
       }
     } finally {
-      if (generation === recordGeneration) recordLoading.value = false;
+      if (generation === recordGeneration) pendingRecordId.value = '';
     }
   }
   onMounted(() => {
@@ -420,6 +432,13 @@
     if (id) void openRecord(id);
   });
   const requirementsOpen = ref(false);
+  const requirementsField = ref<InstanceType<typeof BInput> | null>(null);
+  async function toggleRequirements() {
+    requirementsOpen.value = !requirementsOpen.value;
+    if (!requirementsOpen.value || locked.value) return;
+    await nextTick();
+    requirementsField.value?.focus();
+  }
   const pickerOpen = ref(false);
   const pickerType = ref('all');
   const pickerKeyword = ref('');
@@ -459,8 +478,7 @@
   useMobileTopBar(['toolboxTranslation'], {
     title: () => t('translation.title'),
     onBack: returnToToolbox,
-    searchMode: 'icon',
-    showNotification: false,
+    ownTopBar: true,
   });
   function returnToToolbox() {
     returnFromToolboxPage(router, 'workbench');
@@ -488,11 +506,12 @@
   const sourceOptions = computed(() => [{ value: 'auto', label: t('translation.auto') }, ...languages]);
   const quote = ref<ToolboxQuote | null>(null),
     busy = ref(false),
+    reconnecting = ref(false),
     uncertain = ref(false),
     error = ref('');
-  let quoteRequestId = crypto.randomUUID(),
+  let quoteRequestId = requestUuid(),
     disposed = false;
-  let jobRequestId: string = crypto.randomUUID();
+  let jobRequestId: string = requestUuid();
   let preparedInput: ToolboxInput | null = null;
   const current = () => !disposed && owner === buildNoteDetailRequestScope(user);
   const locked = computed(() => busy.value || uncertain.value || recordLoading.value);
@@ -505,8 +524,8 @@
       if (!locked.value) {
         // Editing a draft invalidates its quote, not the last completed result.
         quote.value = null;
-        quoteRequestId = crypto.randomUUID();
-        jobRequestId = crypto.randomUUID();
+        quoteRequestId = requestUuid();
+        jobRequestId = requestUuid();
         preparedInput = null;
         error.value = '';
       }
@@ -530,12 +549,62 @@
   );
   onBeforeUnmount(() => {
     disposed = true;
+    releaseDisplayObserver?.();
     ++recordGeneration;
     streamController?.abort();
   });
+  let releaseDisplayObserver: (() => void) | undefined;
+  function trackFirstTranslationText(signal: AbortSignal) {
+    let received = false;
+    return async (content: string) => {
+      const taskId = activeJobId.value;
+      if (received || !taskId || !content.trim() || signal.aborted || !current()) return;
+      received = true;
+      const dimensions = {
+        taskId, surface: window.innerWidth < 768 ? 'mobile' as const : 'desktop' as const,
+      };
+      void recordAiProductEvent('translation_first_received', { ...dimensions, observedAtMs: Date.now() });
+      await nextTick();
+      const article = outputScroll.value?.querySelector('article');
+      if (typeof IntersectionObserver === 'undefined' || !article || !current() || signal.aborted || activeJobId.value !== taskId) return;
+      // Two visible frames give the browser a paint opportunity after Vue commits the text.
+      let frame = 0;
+      let intersecting = false;
+      const observer = new IntersectionObserver(([entry]) => {
+        intersecting = entry.isIntersecting;
+        schedule();
+      });
+      function schedule() {
+        cancelAnimationFrame(frame);
+        if (intersecting && !document.hidden) frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            if (!current() || signal.aborted || activeJobId.value !== taskId || !article?.isConnected) return cleanup();
+            if (!document.hidden && intersecting && article.textContent?.trim()) {
+              void recordAiProductEvent('translation_first_displayed', { ...dimensions, observedAtMs: Date.now() });
+              cleanup();
+            }
+          });
+        });
+      }
+      function cleanup() {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        document.removeEventListener('visibilitychange', schedule);
+        signal.removeEventListener('abort', cleanup);
+        if (releaseDisplayObserver === cleanup) releaseDisplayObserver = undefined;
+      }
+      releaseDisplayObserver?.();
+      releaseDisplayObserver = cleanup;
+      observer.observe(article);
+      document.addEventListener('visibilitychange', schedule);
+      signal.addEventListener('abort', cleanup, { once: true });
+    };
+  }
   async function start() {
     if (!valid.value || busy.value || recordLoading.value || !current()) return;
     busy.value = true;
+    releaseDisplayObserver?.();
+    reconnecting.value = false;
     streamController = null;
     error.value = '';
     let submissionStarted = false;
@@ -567,18 +636,25 @@
         });
         if (!current()) return;
         quote.value = result;
+        if (result.confirmOrdinaryRate) {
+          error.value = '本次翻译超出会员次数或单次规格。继续将按实际模型用量扣除 AI 额度。';
+          return;
+        }
       }
       if (!current()) return;
       uncertain.value = true;
       streamController = new AbortController();
       if (!originalText.value) originalText.value = mode.value === 'text' ? text.value : '';
       submissionStarted = true;
-      const result = await streamTranslation(
+      const trackFirstText = trackFirstTranslationText(streamController.signal);
+      const result = await streamTranslationWithReconnect(
         { quoteId: quote.value.id, clientRequestId: jobRequestId },
         {
           signal: streamController.signal,
+          onReconnect: () => { reconnecting.value = true; },
           onStart: (id) => {
             if (current()) {
+              if (activeJobId.value === id) return;
               activeJobId.value = id;
               rememberRecord(id);
               historyRevision.value++;
@@ -586,7 +662,9 @@
           },
           onSnapshot: (update) => {
             if (current()) {
+              reconnecting.value = false;
               streamedText.value = update.content;
+              void trackFirstText(update.content);
               if (typeof update.original === 'string') originalText.value = update.original;
             }
           },
@@ -599,6 +677,7 @@
             .map((pair: TranslationPair) => pair.original)
             .join('');
         streamedText.value = result.content;
+        void trackFirstText(result.content);
         uncertain.value = false;
       }
     } catch (failure: any) {
@@ -619,16 +698,16 @@
           ),
         );
         if (
-          cause.definitive ||
+          cause.definitive || toolboxQuoteInvalidated(cause) ||
           (!submissionStarted &&
             Number(cause?.status) >= 400 &&
             Number(cause?.status) < 500 &&
-            (![408, 409].includes(Number(cause?.status)) || cause?.code === 'TOOLBOX_QUOTE_EXPIRED'))
+            ![408, 409].includes(Number(cause?.status)))
         ) {
           uncertain.value = false;
           quote.value = null;
-          quoteRequestId = crypto.randomUUID();
-          jobRequestId = crypto.randomUUID();
+          quoteRequestId = requestUuid();
+          jobRequestId = requestUuid();
         }
       }
     } finally {
@@ -638,30 +717,33 @@
   }
 </script>
 <style scoped lang="less">
+  @import (reference) './toolboxPresentation.less';
+  .translation-language {
+    .toolbox-tabs();
+  }
+  .toolbox-drop-art();
   .translation-workbench {
     width: 100%;
     height: 100%;
     min-height: 0;
     overflow-y: auto;
     box-sizing: border-box;
-    padding: var(--ui-space-24, 24px);
-    background: var(--surface-panel-bg);
+    padding-block: var(--ui-space-16, 16px) var(--ui-space-24, 24px);
+    padding-inline: max(var(--ui-space-24, 24px), calc((100% - var(--ui-layout-1260, 1260px)) / 2));
+    background: var(--background-color);
     display: grid;
     grid-template-columns: var(--ui-layout-240, 240px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    row-gap: var(--ui-space-14, 14px);
+    gap: var(--ui-space-24, 24px);
     color: var(--text-color);
   }
   .translation-page-header {
     grid-column: 1 / -1;
   }
   .translation-history-desktop {
-    width: var(--ui-layout-240, 240px);
-    flex-shrink: 0;
-    border: 1px solid var(--surface-border-color);
-    border-right: 0;
-    border-radius: 12px 0 0 12px;
-    background: var(--surface-panel-bg);
+    min-width: 0;
+    min-height: 0;
+    border-inline-end: 1px solid var(--workspace-border);
   }
   .translation-history-trigger.b_btn {
     display: none;
@@ -669,19 +751,16 @@
   .translation-history-mobile :deep(h2) {
     display: none;
   }
-  .translation-history-content {
-    height: 100%;
+  .translation-history-mobile {
+    height: calc(100vh - var(--ui-layout-160, 160px));
+    height: calc(100dvh - var(--ui-layout-160, 160px));
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .translation-history-content > .translation-history {
+  .translation-history-mobile > .translation-history {
     flex: 1;
     min-height: 0;
-  }
-  .translation-history-mobile {
-    height: calc(100vh - var(--ui-layout-160, 160px));
-    height: calc(100dvh - var(--ui-layout-160, 160px));
   }
   .translation-footer-spacer {
     flex: 1;
@@ -703,10 +782,6 @@
     margin: 0;
     flex: 1;
     min-width: 0;
-    background: var(--background-color);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    padding: var(--ui-space-24, 24px) var(--ui-space-24, 24px) 0;
   }
   .translation-workspace.requirements-open {
     min-height: var(--ui-layout-680, 680px);
@@ -724,7 +799,7 @@
     flex: 1;
     min-height: 0;
     gap: var(--ui-space-16, 16px);
-    padding: var(--ui-space-16, 16px) 0;
+    padding: 0;
   }
   .translation-selected,
   .translation-choose.b_btn {
@@ -778,6 +853,10 @@
     margin-left: 0;
     gap: var(--ui-space-6, 6px);
     color: var(--desc-color);
+  }
+  .translation-toolbar > .translation-requirements-toggle[aria-expanded='true'] {
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
   .translation-toolbar > .translation-requirements-toggle:hover {
     text-decoration: none;
@@ -966,8 +1045,12 @@
   .translation-material {
     margin-bottom: var(--ui-space-16, 16px);
   }
-  .translation-workspace > :deep(.tab-container),
   .translation-language {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    gap:var(--ui-space-12, 12px);
     flex-shrink: 0;
   }
   @media (min-width: 768px) and (max-width: 1023px) {
@@ -1000,16 +1083,6 @@
     border-collapse: collapse;
   }
   @media (max-width: 767px) {
-    .translation-history-content {
-      height: 100%;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
-    .translation-history-content > .translation-history {
-      flex: 1;
-      min-height: 0;
-    }
     .translation-history-mobile {
       height: 100%;
     }
@@ -1143,8 +1216,9 @@
     h2 {
       display: none;
     }
-    .translation-workspace > :deep(.tab-container) {
-      flex-shrink: 0;
+    .translation-language > :deep(.tab-container),
+    .translation-toolbar {
+      width: 100%;
     }
     .translation-body {
       gap: var(--ui-space-16, 16px);
@@ -1167,9 +1241,9 @@
     }
     .translation-toolbar > .translation-requirements-toggle {
       flex-basis: 100%;
-      justify-content: flex-start;
-      padding-inline: 0;
-      height: var(--ui-control-32, 32px);
+      justify-content: space-between;
+      padding-inline: var(--ui-space-12, 12px);
+      min-height: var(--ui-control-40, 40px);
       margin: 0;
     }
     .translation-footer {
@@ -1197,4 +1271,54 @@
       box-sizing: border-box;
     }
   }
+  .translation-toolbar > .translation-requirements-toggle {
+    color: var(--workspace-text);
+    border: 1px solid var(--workspace-border);
+  }
+  @media (min-width: 768px) {
+    .translation-toolbar {
+      flex: 1 1 var(--ui-layout-480, 480px);
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
+    .translation-toolbar > .translation-requirements-toggle {
+      margin-left: auto;
+    }
+    .translation-editor.has-output {
+      background: var(--workspace-content);
+      border-radius: 16px;
+      box-shadow: var(--surface-card-shadow);
+    }
+    .translation-editor :deep(textarea) {
+      font-size: var(--ui-font-16, 16px);
+      line-height: 1.8;
+      border: 1px solid transparent;
+      background: transparent;
+    }
+    .translation-editor :deep(textarea:focus-visible) {
+      border-color: var(--workspace-purple-text);
+    }
+    .translation-pane-title,
+    .translation-output-heading {
+      font-size: var(--ui-font-16, 16px);
+      padding: var(--ui-space-4, 4px) 0 var(--ui-space-14, 14px);
+      border-bottom: 1px solid var(--workspace-divider);
+    }
+    .translation-empty strong {
+      font-weight: 600;
+      color: var(--workspace-text);
+    }
+  }
+  @media (max-width: 767px) {
+    .translation-workbench {
+      gap: var(--ui-space-12, 12px);
+    }
+    .translation-language :deep(.tab-container.is-pill) {
+      width: 100%;
+    }
+    .translation-language :deep(.tab) {
+      flex: 1;
+    }
+  }
+
 </style>

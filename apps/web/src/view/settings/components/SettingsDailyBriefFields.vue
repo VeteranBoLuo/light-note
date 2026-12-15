@@ -1,10 +1,21 @@
 <template>
-  <SettingsFieldRow id="daily-brief-preference" :label="t('settings.ai.dailyBriefTitle')">
+  <SettingsFieldRow
+    :class="{ 'brief-last-row': !enabled }"
+    id="daily-brief-preference"
+    :description="t('settings.ai.dailyBriefDescription')"
+    :label="t('settings.ai.dailyBriefTitle')"
+  >
     <template #feedback>
-      <p class="brief-setting-description" :class="{ 'is-error': error }" :role="error ? 'status' : undefined">
+      <p v-if="loading || error || !featureEnabled" class="brief-setting-description" :class="{ 'is-error': error }" :role="error ? 'status' : undefined">
         {{ description }}
       </p>
     </template>
+    <BButton type="text" class="brief-setting-toggle" :aria-expanded="expanded"
+      aria-controls="daily-brief-explanation" @click="expanded = !expanded"
+    >
+      {{ t('settings.ai.generationDetails') }}
+      <SvgIcon :src="icon.arrow_right" :size="14" class="disclosure-chevron" :class="{ 'is-open': expanded }" aria-hidden="true" />
+    </BButton>
     <BSwitch
       :checked="enabled"
       :disabled="controlsDisabled"
@@ -14,7 +25,7 @@
   </SettingsFieldRow>
   <SettingsFieldRow
     v-if="enabled"
-    class="brief-auto-update"
+    class="brief-last-row"
     :label="t('settings.ai.dailyBriefAutoTitle')"
     :description="t('settings.ai.dailyBriefAutoDescription')"
   >
@@ -26,37 +37,34 @@
     />
   </SettingsFieldRow>
   <div class="brief-setting-explanation">
-    <BButton type="text" class="brief-setting-toggle" :aria-expanded="expanded"
-      aria-controls="daily-brief-explanation" @click="expanded = !expanded"
-    >
-      {{ t('settings.ai.generationDetails') }}
-      <SvgIcon :src="icon.arrow_right" :size="14" :class="{ 'is-open': expanded }" aria-hidden="true" />
-    </BButton>
-    <div v-show="expanded" id="daily-brief-explanation">
-      <dl>
-        <div>
-          <dt>{{ t('settings.ai.triggerTitle') }}</dt>
-          <dd>{{ t('settings.ai.triggerDescription') }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('settings.ai.scopeTitle') }}</dt>
-          <dd>{{ t('settings.ai.scopeDescription') }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('settings.ai.formatTitle') }}</dt>
-          <dd>{{ t('settings.ai.formatDescription') }}</dd>
-        </div>
-      </dl>
-      <ul>
-        <li>{{ t('settings.ai.boundaryDescription') }}</li>
-        <li>{{ t('settings.ai.boundaryNoGuess') }}</li>
-        <li>{{ t('settings.ai.boundaryControl') }}</li>
-      </ul>
-    </div>
+    <BCollapse :open="expanded" id="daily-brief-explanation" keep-mounted>
+      <div>
+        <dl>
+          <div>
+            <dt>{{ t('settings.ai.triggerTitle') }}</dt>
+            <dd>{{ t('settings.ai.triggerDescription') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('settings.ai.scopeTitle') }}</dt>
+            <dd>{{ t('settings.ai.scopeDescription') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('settings.ai.formatTitle') }}</dt>
+            <dd>{{ t('settings.ai.formatDescription') }}</dd>
+          </div>
+        </dl>
+        <ul>
+          <li>{{ t('settings.ai.boundaryDescription') }}</li>
+          <li>{{ t('settings.ai.boundaryNoGuess') }}</li>
+          <li>{{ t('settings.ai.boundaryControl') }}</li>
+        </ul>
+      </div>
+    </BCollapse>
   </div>
 </template>
 
 <script setup lang="ts">
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
@@ -92,17 +100,15 @@
   .brief-setting-description.is-error {
     color: var(--error-color);
   }
-  .brief-auto-update {
-    padding-inline-start: var(--ui-space-16, 16px);
-    border-inline-start: 2px solid var(--surface-divider-color);
-  }
   .brief-setting-explanation {
-    padding: var(--ui-space-6, 6px) 0 var(--ui-space-9, 9px);
+    padding: 0;
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     line-height: 1.7;
   }
   .brief-setting-toggle.b_btn {
+    font-size: var(--ui-font-12, 12px);
+    padding-inline: var(--ui-space-4, 4px);
     color: var(--workspace-purple-text);
   }
   .brief-setting-toggle .is-open {
@@ -124,5 +130,10 @@
   }
   .brief-setting-explanation ul {
     padding-inline-start: var(--ui-space-20, 20px);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .brief-setting-toggle .disclosure-chevron {
+      transition: transform 210ms ease;
+    }
   }
 </style>

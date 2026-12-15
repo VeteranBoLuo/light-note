@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   reserveFreeOcr: vi.fn(),
 }));
 
+vi.mock('../lifetimeMembership.js', () => ({ isLifetimeMember: vi.fn(async () => false) }));
 vi.mock('./freeOcr.js', async (importOriginal) => ({
   ...(await importOriginal()),
   prepareFreeOcrInputs: mocks.prepareFreeOcrInputs,
@@ -313,7 +314,6 @@ describe('toolbox service boundaries', () => {
       userId: 'user-1',
       toolId: 'material_to_note',
       rawInput: { resourceRefs },
-      billingMedium: 'points',
       clientRequestId: 'quote-request-1234',
       database,
     };
@@ -321,8 +321,8 @@ describe('toolbox service boundaries', () => {
     const quote = await createToolboxQuote(request);
     expect(quote).toMatchObject({
       toolId: 'material_to_note',
-      billingMedium: 'points',
-      quotedPoints: 8,
+      billingMedium: 'ai_quota',
+      quotedPoints: 0,
       status: 'active',
     });
     const inserted = database.query.mock.calls[1][1];
@@ -343,7 +343,7 @@ describe('toolbox service boundaries', () => {
             billing_medium: inserted[5],
             input_digest: inserted[6],
             input_snapshot_json: inserted[7],
-            quoted_points: 8,
+            quoted_points: 0,
             status: 'active',
             expires_at: quote.expiresAt,
           },
@@ -421,63 +421,36 @@ describe('toolbox service boundaries', () => {
     ).rejects.toMatchObject({ code: 'TOOLBOX_IDEMPOTENCY_KEY_REUSED', status: 409 });
   });
 
-  it('creates the job, points reservation and immutable input rows in one transaction', async () => {
-    const snapshot = {
-      resourceRefs: [{ type: 'note', id: 'note-1', version: 'version-1' }],
-      sourceIds: [],
-      options: { detailLevel: 'balanced' },
-    };
-    const quote = {
-      id: 'quote-1',
-      user_id: 'user-1',
-      tool_id: 'material_to_note',
-      pricing_version: 'toolbox-billing-v2',
-      billing_medium: 'points',
-      input_digest: toolboxInputDigest({ toolId: 'material_to_note', input: snapshot }),
-      input_snapshot_json: JSON.stringify(snapshot),
-      quoted_points: 20,
-      status: 'active',
-      expires_at: new Date(Date.now() + 60_000),
-    };
+  it.each(['toolbox-billing-v2', 'toolbox-billing-v3'])('refuses unconsumed %s AI points quotes without debiting', async (version) => {
+    const quote = { id: 'quote-1', tool_id: 'material_to_note', pricing_version: version,
+      status: 'active', billing_medium: 'points', quoted_points: 20,
+      expires_at: new Date(Date.now() + 60_000) };
     const connection = {
-      beginTransaction: vi.fn(),
-      commit: vi.fn(),
-      rollback: vi.fn(),
-      release: vi.fn(),
-      query: vi
-        .fn()
-        .mockResolvedValueOnce([[]])
-        .mockResolvedValueOnce([[quote]])
-        .mockResolvedValueOnce([[{ points: 100 }]])
-        .mockResolvedValueOnce([[]])
-        .mockResolvedValueOnce([{ insertId: 77 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }]),
+      beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+      query: vi.fn().mockResolvedValueOnce([[]]).mockResolvedValueOnce([[quote]]),
     };
-    const database = { getConnection: vi.fn().mockResolvedValue(connection) };
+    await expect(createToolboxJob({
+      userId: 'user-1', quoteId: quote.id, clientRequestId: 'job-request-1234',
+      database: { getConnection: async () => connection },
+    })).rejects.toMatchObject({ code: 'TOOLBOX_PRICING_CHANGED' });
+    expect(connection.rollback).toHaveBeenCalledOnce();
+    expect(connection.query).toHaveBeenCalledTimes(2);
+  });
 
-    await expect(
-      createToolboxJob({
-        userId: 'user-1',
-        quoteId: quote.id,
-        clientRequestId: 'job-request-1234',
-        database,
-      }),
-    ).resolves.toMatchObject({
-      toolId: 'material_to_note',
-      status: 'queued',
-      artifactState: 'none',
-      billing: { status: 'reserved', quotedPoints: 20 },
-    });
-    expect(connection.beginTransaction).toHaveBeenCalledOnce();
-    expect(connection.commit).toHaveBeenCalledOnce();
-    expect(connection.rollback).not.toHaveBeenCalled();
-    expect(connection.query.mock.calls[7][0]).toContain('INSERT INTO toolbox_jobs');
-    expect(connection.query.mock.calls[8][0]).toContain('INSERT INTO toolbox_job_inputs');
-    expect(connection.query.mock.calls[9][0]).toContain("status = 'consumed'");
+  it('replays a consumed old quote without making another reservation', async () => {
+    const old = { id: 'q', tool_id: 'material_to_note', pricing_version: 'toolbox-billing-v2',
+      billing_medium: 'points', status: 'consumed', consumed_job_id: 'historical' };
+    const historical = { id: 'historical', tool_id: old.tool_id, status: 'succeeded', billing_medium: 'points',
+      billing_status: 'settled', quoted_points: 8, actual_points: 8 };
+    const connection = {
+      beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+      query: vi.fn().mockResolvedValueOnce([[]]).mockResolvedValueOnce([[old]]).mockResolvedValueOnce([[historical]]),
+    };
+    await expect(createToolboxJob({
+      userId: 'user-1', quoteId: old.id, clientRequestId: 'job-request-1234',
+      database: { getConnection: async () => connection },
+    })).resolves.toMatchObject({ id: historical.id, billing: { medium: 'points', actualPoints: 8 } });
+    expect(connection.query).toHaveBeenCalledTimes(3);
   });
 
   it('creates an AI quota job without touching the points economy', async () => {
@@ -490,7 +463,7 @@ describe('toolbox service boundaries', () => {
       id: 'quote-quota-1',
       user_id: 'user-1',
       tool_id: 'material_to_note',
-      pricing_version: 'toolbox-billing-v2',
+      pricing_version: 'toolbox-billing-v3',
       billing_medium: 'ai_quota',
       input_digest: toolboxInputDigest({ toolId: 'material_to_note', input: snapshot }),
       input_snapshot_json: JSON.stringify(snapshot),
@@ -1392,7 +1365,7 @@ describe('source project transaction boundary', () => {
     };
     const quote = {
       id: 'q',
-      pricing_version: 'toolbox-billing-v2',
+      pricing_version: 'toolbox-billing-v3',
       tool_id: 'material_to_note',
       billing_medium: 'ai_quota',
       input_digest: toolboxInputDigest({ toolId: 'material_to_note', input: snapshot }),
@@ -1443,7 +1416,7 @@ describe('source project transaction boundary', () => {
 
 it('direct translation claims its lease before commit, leaving no queued window for legacy Workers', async () => {
   const snapshot = { resourceRefs: [], options: { sourceLanguage: 'auto', targetLanguage: 'en', acceptPartial: true }, translation: { characters: 2, segments: 1 } };
-  const quote = { id: 'q', tool_id: 'translation', pricing_version: 'toolbox-billing-v2', billing_medium: 'ai_quota', input_snapshot_json: JSON.stringify(snapshot), input_digest: toolboxInputDigest({ toolId: 'translation', input: snapshot }), status: 'active', expires_at: new Date(Date.now() + 60000) };
+  const quote = { id: 'q', tool_id: 'translation', pricing_version: 'toolbox-billing-v3', billing_medium: 'ai_quota', input_snapshot_json: JSON.stringify(snapshot), input_digest: toolboxInputDigest({ toolId: 'translation', input: snapshot }), status: 'active', expires_at: new Date(Date.now() + 60000) };
   const operations = [];
   const connection = { beginTransaction: vi.fn(), release: vi.fn(), rollback: vi.fn(), commit: vi.fn(() => operations.push('commit')), query: vi.fn(async (sql) => {
     operations.push(sql);

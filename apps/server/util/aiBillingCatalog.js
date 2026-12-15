@@ -36,6 +36,7 @@ function tokenAction({
   reservationTokens = DEFAULT_RESERVATION_TOKENS,
   publicCatalog = true,
   allowedBillingPolicies = ['user', 'system'],
+  systemBillingId = null,
 }) {
   return Object.freeze({
     id,
@@ -50,6 +51,7 @@ function tokenAction({
     reservationTokens,
     publicCatalog,
     allowedBillingPolicies: Object.freeze([...allowedBillingPolicies]),
+    systemBillingId,
   });
 }
 
@@ -86,14 +88,21 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     module: 'toolbox',
     labelKey: 'toolboxTranslation',
     taskTypes: ['skill_toolbox_translation'],
-    allowedBillingPolicies: ['user'],
+    systemBillingId: 'membership_workshop',
+  }),
+  tokenAction({
+    id: 'toolbox.extract_todos',
+    module: 'toolbox',
+    labelKey: 'toolboxExtractTodos',
+    taskTypes: ['skill_toolbox_extract_todos'],
+    systemBillingId: 'membership_workshop',
   }),
   tokenAction({
     id: 'toolbox.summarize_text',
     module: 'toolbox',
     labelKey: 'toolboxSummarizeText',
     taskTypes: ['skill_toolbox_summarize_text'],
-    allowedBillingPolicies: ['user'],
+    systemBillingId: 'membership_workshop',
   }),
   tokenAction({
     id: 'organize.metadata',
@@ -127,6 +136,12 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     module: 'search',
     labelKey: 'searchCompareSelected',
     taskTypes: ['skill_search_compare_selected'],
+  }),
+  tokenAction({
+    id: 'file.explain_excerpt',
+    module: 'file',
+    labelKey: 'fileExplainExcerpt',
+    taskTypes: ['skill_file_explain_excerpt'],
   }),
   tokenAction({
     id: 'file.summarize',
@@ -171,6 +186,12 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     taskTypes: ['skill_note_create_from_sources'],
   }),
   tokenAction({
+    id: 'note.explain_excerpt',
+    module: 'note',
+    labelKey: 'noteExplainExcerpt',
+    taskTypes: ['skill_note_explain_excerpt'],
+  }),
+  tokenAction({
     id: 'note.transform_text',
     module: 'note',
     labelKey: 'noteTransformText',
@@ -207,6 +228,12 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     taskTypes: ['skill_todo_parse_draft'],
   }),
   tokenAction({
+    id: 'todo.related_resources',
+    module: 'todo',
+    labelKey: 'todoRelatedResources',
+    taskTypes: ['skill_todo_related_resources'],
+  }),
+  tokenAction({
     id: 'todo.breakdown',
     module: 'todo',
     labelKey: 'todoBreakdown',
@@ -217,12 +244,14 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     module: 'note',
     labelKey: 'noteExtractTodos',
     taskTypes: ['skill_note_extract_todos'],
+    systemBillingId: 'membership_workshop',
   }),
   tokenAction({
     id: 'file.extract_todos',
     module: 'file',
     labelKey: 'fileExtractTodos',
     taskTypes: ['skill_file_extract_todos'],
+    systemBillingId: 'membership_workshop',
   }),
   tokenAction({
     id: 'note.organize_tags',
@@ -268,6 +297,14 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     module: 'note',
     labelKey: 'noteAskDirectory',
     taskTypes: ['skill_note_ask_directory'],
+  }),
+  tokenAction({
+    id: 'routine.weekly_report',
+    module: 'routine',
+    labelKey: 'routineWeeklyReport',
+    taskTypes: ['skill_routine_weekly_report'],
+    allowedBillingPolicies: ['user'],
+    reservationTokens: 8_000,
   }),
   tokenAction({
     id: 'routine.daily_brief',
@@ -402,6 +439,12 @@ function estimateInputReservationTokens(request, calibrated = false) {
   return Math.min(AI_SKILL_MAX_INPUT_RESERVATION_TOKENS, calibrated ? estimateTypedTextTokens(serialized) : Math.ceil(Buffer.byteLength(serialized, 'utf8') / 3));
 }
 
+function imageRecognitionCallLimit(skill, context, refs, request) {
+  const policy = skill?.providerPlanPolicy?.imageRecognition;
+  if (!(typeof policy === 'function' ? policy({ request, context }) : policy)) return 0;
+  return context?.pendingImageCount ?? refs.filter((ref) => ref?.type === 'file').length;
+}
+
 export function compileAiSkillProviderPlan(skill, request, context) {
   const refs = normalizedResourceRefs(request, context);
   const policyContext = Object.freeze({ resourceCount: refs.length, resourceRefs: refs, request, context });
@@ -413,9 +456,7 @@ export function compileAiSkillProviderPlan(skill, request, context) {
     0,
     Math.floor(resolvePolicyValue(skill?.providerPlanPolicy?.outputRepairCalls, policyContext, modelGenerationCalls)),
   );
-  const imageRecognitionCalls = skill?.providerPlanPolicy?.imageRecognition
-    ? refs.filter((ref) => ref?.type === 'file').length
-    : 0;
+  const imageRecognitionCalls = imageRecognitionCallLimit(skill, context, refs, request);
   return createAiProviderPlan({
     ...(imageRecognitionCalls
       ? {
@@ -446,7 +487,7 @@ export function estimateAiSkillReservationBudget(skill, request, action = getAiB
   const explicitEvidenceTokens = refs.length
     ? Math.min(maxTotalEvidenceChars, refs.length * maxCharsPerResource)
     : calibratedNote ? 0 : AI_SKILL_IMPLICIT_EVIDENCE_RESERVATION_TOKENS;
-  const imageFileCount = policy.imageRecognition ? refs.filter((ref) => ref?.type === 'file').length : 0;
+  const imageFileCount = imageRecognitionCallLimit(skill, context, refs, request);
   const generationCalls = Math.max(1, Math.floor(resolvePolicyValue(policy.modelGenerationCalls, policyContext, 1)));
   const resolvedModelPolicy =
     typeof skill?.resolveModelPolicy === 'function'
@@ -492,7 +533,8 @@ export function createAiSkillExecutionConfig(skill, request, overrides = {}, con
     error.status = 500;
     throw error;
   }
-  if (!action.allowedBillingPolicies.includes(billingPolicy)) {
+  const invalidSystemId = billingPolicy === 'system' && action.systemBillingId && overrides.systemId !== action.systemBillingId;
+  if (!action.allowedBillingPolicies.includes(billingPolicy) || invalidSystemId) {
     const error = new Error('当前 AI 能力不允许使用该额度策略');
     error.code = 'AI_BILLING_POLICY_NOT_ALLOWED';
     error.status = 500;
@@ -501,7 +543,7 @@ export function createAiSkillExecutionConfig(skill, request, overrides = {}, con
   return {
     taskType: action.taskTypes[0] || action.id.replaceAll('.', '_'),
     ...overrides,
-    // 只有服务端内部调用方能传 overrides；公开 Skill HTTP 协议没有该字段。工具箱积分任务
+    // 只有服务端内部调用方能传 overrides；公开 Skill HTTP 协议没有该字段。历史工坊积分任务
     // 使用 system 额度承担固定产物的模型成本，避免同一次执行同时扣积分和用户 AI 额度。
     billingPolicy,
     skillId: action.id,

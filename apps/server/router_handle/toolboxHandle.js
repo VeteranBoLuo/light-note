@@ -447,7 +447,15 @@ export async function getWorkspaceBoardItem(req, res) {
 
 export async function translateStream(req, res) {
   if (!requireWrite(req, res)) return;
+  let jobId;
+  const openedAt = Date.now();
+  res.once('close', () => {
+    if (jobId && !res.writableFinished) console.info('[translation-stream-closed]', JSON.stringify({
+      jobId, at: new Date().toISOString(), elapsedMs: Date.now() - openedAt,
+    }));
+  });
   const emit = (event, data) => {
+    if (event === 'start') jobId = data.jobId;
     if (res.destroyed || res.writableEnded) return false;
     if (!res.headersSent) {
       res

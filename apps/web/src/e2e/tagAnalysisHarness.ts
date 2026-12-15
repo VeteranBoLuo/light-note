@@ -69,6 +69,8 @@ function completedResponse(payload: Record<string, unknown>): AiSkillResponse {
         : empty
           ? ['note_empty:note:1']
           : [],
+      tagResourceCount: 46,
+      readableResources: empty ? 0 : partial ? 38 : 46,
       requestedResources: 46,
       analyzedResources: empty ? 0 : partial ? 43 : 46,
       unreadableResources: empty ? 46 : partial ? 3 : 0,

@@ -14,6 +14,7 @@ export async function executeTranslationJob(job, identity, database, { requestId
   }, { user: identity.user, billingUser: identity.user, resourceUser: identity.user, securityRestrictions: identity.restrictions,
     headers: {}, body: {}, path: '/toolbox/worker', method: 'POST', ip: 'toolbox-worker',
   }, { database, signal, internalCaller: 'toolbox_worker',
+    ...(job.billing_medium === 'membership' ? { executionConfigOverrides: { billingPolicy: 'system', systemId: 'membership_workshop' } } : {}),
     skillDependencies: { beforeSegment, onProgress, onTranslated: result => { pairs = result; } },
     commitValidatedResult: async ({ response }) => {
       if (!pairs?.length || !response.result?.content) throw toolboxError('TOOLBOX_TRANSLATION_RESULT_INVALID', '译文未完成', 502);

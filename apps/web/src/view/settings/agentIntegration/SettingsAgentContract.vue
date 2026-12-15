@@ -150,7 +150,7 @@
   });
   const mobileChoices = computed(() => {
     const items = filtered.value.flatMap((group) => group.items);
-    const defaults = ['create_note', 'search_notes', 'create_todo', 'search_files'];
+    const defaults = ['create_note', 'search_resources', 'create_todo', 'query_cloud_files'];
     const shown = defaults.flatMap((name) => items.filter((item) => item.name === name));
     return [...shown, ...items.filter((item) => !defaults.includes(item.name))];
   });

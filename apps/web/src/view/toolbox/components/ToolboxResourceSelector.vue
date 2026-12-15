@@ -2,11 +2,13 @@
   <section
     class="toolbox-resource-selector"
     :class="{ 'is-page-scroll': pageScroll }"
+    :data-titled="title ? '' : undefined"
     :aria-label="t('toolbox.workbench.addResources')"
   >
     <div class="toolbox-resource-selector__header">
       <div class="toolbox-resource-selector__selection-meta">
-        <strong>{{ t('toolbox.workbench.selectedResources') }}</strong>
+        <h2 v-if="title">{{ title }}</h2>
+        <strong v-else>{{ t('toolbox.workbench.selectedResources') }}</strong>
         <span aria-live="polite">{{ t('toolbox.workbench.selectionCount', { count: totalCount, max }) }}</span>
       </div>
       <BButton
@@ -176,6 +178,7 @@
   const props = withDefaults(
     defineProps<{
       modelValue: ToolboxSelectedResource[];
+      title?: string;
       allowedTypes?: ResourcePickerType[];
       fileExtensions?: string[];
       max: number;
@@ -672,4 +675,73 @@
       max-height: var(--ui-layout-480, 480px);
     }
   }
+  .toolbox-resource-selector[data-titled] {
+    @media (min-width: 768px) {
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      .toolbox-resource-selector__selected {
+        grid-row: 4;
+      }
+    }
+    .toolbox-resource-selector__selection-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+      flex: 1;
+    }
+    .toolbox-resource-selector__selection-meta h2 {
+      font-size: var(--ui-font-18, 18px);
+      margin: 0;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+    .toolbox-resource-selector__header span {
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .toolbox-resource-selector__picker {
+      padding: var(--ui-space-2, 2px);
+      border: none;
+      box-shadow: none;
+    }
+    .toolbox-resource-selector__filters {
+      background: var(--workspace-canvas);
+      border-radius: 10px;
+      width: fit-content;
+      padding: var(--ui-space-3, 3px);
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+    .toolbox-resource-selector__filters :deep(.b_btn) {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      min-height: var(--ui-control-32, 32px);
+      padding-inline: var(--ui-space-14, 14px);
+    }
+    .toolbox-resource-selector__filters :deep(.b_btn.is-selected) {
+      background: var(--workspace-content);
+      color: var(--workspace-purple-text);
+      border-color: var(--workspace-border);
+      box-shadow: var(--surface-card-shadow);
+    }
+    .toolbox-resource-selector__selected.is-empty {
+      border: 0;
+      background: var(--workspace-canvas);
+    }
+    @media (max-width: 767px) {
+      .toolbox-resource-selector__selection-meta h2 {
+        font-size: var(--ui-font-16, 16px);
+      }
+      .toolbox-resource-selector__selected {
+        max-height: calc(var(--ui-layout-54, 54px) * 2 + var(--ui-space-8, 8px));
+      }
+      .toolbox-resource-selector__selected.is-empty {
+        height: auto;
+        min-height: var(--ui-layout-54, 54px);
+        padding-block: var(--ui-space-8, 8px);
+      }
+    }
+  }
+
 </style>

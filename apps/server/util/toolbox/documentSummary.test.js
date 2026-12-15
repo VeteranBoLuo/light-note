@@ -55,6 +55,18 @@ describe('document summary artifacts', () => {
     expect(calls).toContain('summary:request');
     expect(calls).toContain('document_summary');
   });
+  it('rolls back the completed task and artifact if the shared membership reservation is missing', async () => {
+    const { connection, database } = setup();
+    await expect(persistDocumentSummary({
+      userId: 'owner', requestId: 'request', input, response: response(), database,
+      summaryReservation: 'summary:request',
+    })).rejects.toMatchObject({ code: 'AI_SUMMARY_RESERVATION_LOST' });
+    expect(connection.query.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO toolbox_jobs'))[1])
+      .toMatchObject([{ billing_medium: 'membership' }]);
+    expect(connection.query.mock.calls.some(([sql]) => sql.startsWith('INSERT INTO toolbox_artifacts'))).toBe(true);
+    expect(connection.rollback).toHaveBeenCalledOnce();
+    expect(connection.commit).not.toHaveBeenCalled();
+  });
   it('returns the existing artifact for the same request without adding another result', async () => {
     const { connection, database } = setup('existing');
     const value = response();

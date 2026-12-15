@@ -18,11 +18,10 @@ describe('今日简报展示契约', () => {
   it('桌面与获授权的移动入口共用身份与只读边界', () => {
     expect(desktop).toContain(':eligible="Boolean(user.id && user.role !== \'visitor\')"');
     expect(desktop).toContain(':read-only="growthReadOnly"');
-    expect(desktop).toContain('v-if="bookmark.isDesktop"');
+    expect(desktop).toContain(':starter="starter"');
+    expect(desktop).toContain(':owner-key="dailyBriefOwnerKey"');
     const mobile = read('view/workbenches/MobileTodayView.vue');
-    expect(mobile).toContain('DailyBriefCard');
-    expect(mobile).toContain(':eligible="Boolean(user.id && user.role !== \'visitor\')"');
-    expect(mobile).toContain(':read-only="growthReadOnly"');
+    expect(mobile).toContain('<WorkbenchDesk mobile');
   });
   it('管理员上下文展示只读默认态，不暴露更新、生成和设置动作', () => {
     expect(card).toContain('passive: () => readOnly.value');

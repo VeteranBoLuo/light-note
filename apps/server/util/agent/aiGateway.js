@@ -272,6 +272,13 @@ export function createAiGateway({
           /* 冻结的第三方 Error 也必须保留原异常，不能被追踪字段覆盖。 */
         }
       }
+      if (stage.startsWith('skill_toolbox_translation_')) {
+        console.warn('[translation-provider-error]', JSON.stringify({
+          at: new Date().toISOString(), traceId, spanId, stage, provider: gatewayTrace.provider,
+          model: gatewayTrace.model, error: gatewayTrace.error, elapsedMs: gatewayTrace.durationMs,
+          upstream: error?.upstream, networkCode: /^[A-Z][A-Z0-9_]{1,48}$/.test(error?.cause?.code) ? error.cause.code : undefined,
+        }));
+      }
       traceEvent(onTrace, { event: 'ai.span.failed', ...gatewayTrace });
       throw error;
     } finally {

@@ -2,14 +2,14 @@
   <main class="tag-analysis-harness">
     <AiSkillDialog
       v-model:visible="visible"
-      title="标签分析"
-      description="服务端会读取当前标签下的全部关联资料；内容较多时自动分批分析并汇总，不会静默截取前 20 项。"
+      :title="t('tagManage.aiSkillTitle')"
+      :description="t('tagManage.aiSkillDescription')"
       skill-id="tag.analyze"
       prompt-key="instruction"
       surface="tag_detail"
       :resource-refs="[{ type: 'tag', id: 'visual-tag' }]"
       :scope-resource-count="46"
-      scope-label="完整分析当前标签下的 46 项资料"
+      :scope-label="t('tagManage.aiSkillScope', { count: 46 })"
       :actions="actions"
       :show-prompt="false"
       :show-grounding="false"
@@ -27,16 +27,18 @@
 
 <script setup lang="ts">
   import { ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
   import AiSkillDialog from '@/components/aiSkills/AiSkillDialog.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import type { AiSkillPanelAction } from '@/components/aiSkills/types';
 
   const visible = ref(true);
+  const { t } = useI18n();
   const actions: AiSkillPanelAction[] = [
     {
       id: 'summarize',
-      label: '分析关联资料',
-      input: { instruction: '完整分析当前标签下的全部资源，归纳主题、重要发现、信息缺口和下一步建议。' },
+      label: '概览整个标签',
+      input: { instruction: '完整分析当前标签下的全部资源，归纳主要主题和代表资料。' },
     },
   ];
 </script>

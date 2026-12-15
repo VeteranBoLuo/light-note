@@ -675,10 +675,6 @@
     color: var(--workspace-text);
   }
 
-  .repair-canvas__zoom :deep(.text_btn:disabled) {
-    color: var(--workspace-muted);
-  }
-
   @media (hover: hover) and (pointer: fine) {
     .repair-canvas__zoom :deep(.text_btn:not(:disabled):hover) {
       background: var(--workspace-hover);

@@ -1,10 +1,10 @@
 import { buildFileResourceHref, buildResourceAnchorAttrs } from '@/utils/noteResourceRefs';
 
-/** 从 PDF 文字层选中的一段内容，页码从 1 开始。 */
-export interface PdfExcerpt {
+/** 文件正文选段。只有分页预览提供页码，从 1 开始。 */
+export interface ContentExcerpt {
   text: string;
-  pageStart: number;
-  pageEnd: number;
+  pageStart?: number;
+  pageEnd?: number;
 }
 
 export interface PdfExcerptSource {
@@ -12,10 +12,10 @@ export interface PdfExcerptSource {
   fileName: string;
   /** 已按界面语言格式化的页码，例如「第 12 页」「第 12–13 页」。 */
   pageLabel: string;
-  page: number;
+  page?: number;
 }
 
-/** 摘录的来源文件（云空间里的 PDF，或预览成 PDF 的 Office 文件）。 */
+/** 摘录的来源文件（云空间文件或笔记参考栏中打开的文件）。 */
 export interface PdfExcerptFile {
   fileId: string;
   fileName: string;
@@ -31,7 +31,7 @@ export type PdfExcerptHandler =
   | {
       mode: 'insert';
       file: PdfExcerptFile;
-      insert: (excerpt: PdfExcerpt, file: PdfExcerptFile) => boolean | Promise<boolean>;
+      insert: (excerpt: ContentExcerpt, file: PdfExcerptFile) => boolean | Promise<boolean>;
       undo: () => void;
     }
   | { mode: 'pick'; file: PdfExcerptFile };
@@ -41,14 +41,15 @@ export type PdfExcerptNoteTarget = { type: 'note'; id: string; title: string } |
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
-export function pdfExcerptPageLabel(excerpt: Pick<PdfExcerpt, 'pageStart' | 'pageEnd'>, t: Translate) {
-  return excerpt.pageEnd > excerpt.pageStart
+export function pdfExcerptPageLabel(excerpt: Pick<ContentExcerpt, 'pageStart' | 'pageEnd'>, t: Translate) {
+  if (!excerpt.pageStart) return '';
+  return excerpt.pageEnd && excerpt.pageEnd > excerpt.pageStart
     ? t('cloudSpace.previewPanel.pdfExcerptPages', { start: excerpt.pageStart, end: excerpt.pageEnd })
     : t('cloudSpace.previewPanel.pdfExcerptPage', { page: excerpt.pageStart });
 }
 
 /** 由选区与来源文件生成两种笔记格式的摘录。 */
-export function buildPdfExcerptContent(excerpt: PdfExcerpt, file: PdfExcerptFile, t: Translate) {
+export function buildPdfExcerptContent(excerpt: ContentExcerpt, file: PdfExcerptFile, t: Translate) {
   const source: PdfExcerptSource = {
     ...file,
     page: excerpt.pageStart,
@@ -119,9 +120,9 @@ export function buildPdfExcerptHtml(text: string, source: PdfExcerptSource) {
     : name;
   const paragraphs = text
     .split('\n\n')
-    .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
     .join('');
-  return `<blockquote>${paragraphs}<p>— ${link} · ${escapeHtml(source.pageLabel)}</p></blockquote>`;
+  return `<blockquote>${paragraphs}<p>— ${link}${source.pageLabel ? ` · ${escapeHtml(source.pageLabel)}` : ''}</p></blockquote>`;
 }
 
 /** Markdown 笔记里的摘录，结构与富文本一致。 */
@@ -130,10 +131,10 @@ export function buildPdfExcerptMarkdown(text: string, source: PdfExcerptSource) 
   const name = escapeMarkdownLinkTitle(source.fileName || source.fileId);
   const link = href ? `[${name}](${href})` : name;
   const lines = text
-    .split('\n\n')
-    .map((paragraph) => `> ${escapeMarkdownParagraph(paragraph)}`)
-    .join('\n>\n');
-  return `${lines}\n>\n> — ${link} · ${source.pageLabel}`;
+    .split('\n')
+    .map((line) => line ? `> ${escapeMarkdownParagraph(line)}` : '>')
+    .join('\n');
+  return `${lines}\n>\n> — ${link}${source.pageLabel ? ` · ${source.pageLabel}` : ''}`;
 }
 
 /** 新建笔记的默认标题：文件名去掉扩展名再加「摘录」。 */

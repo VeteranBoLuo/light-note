@@ -10,16 +10,18 @@ import {
 describe('toolbox catalog', () => {
   const notes = [{ type: 'note', id: 'note-1' }, { type: 'note', id: 'note-2' }];
 
-  it('quotes the documented bounded price ranges', () => {
-    expect(quoteToolboxPoints('material_to_note', { itemCount: 2 })).toBe(8);
-    expect(quoteToolboxPoints('material_to_note', { itemCount: 20 })).toBe(30);
-    expect(quoteToolboxPoints('ocr_to_text', { itemCount: 1, totalBytes: 4 * 1024 * 1024 })).toBe(9);
-    expect(quoteToolboxPoints('ocr_to_text', { itemCount: 99, totalBytes: 100 * 1024 * 1024 })).toBe(30);
-    for (const toolId of ['idea_to_draft', 'research_brief', 'concept_map', 'source_comparison', 'knowledge_audit', 'study_kit']) {
-      expect(() => quoteToolboxPoints(toolId, { itemCount: 2 })).toThrowError(
-        expect.objectContaining({ code: 'TOOLBOX_QUOTE_NOT_REQUIRED' }),
+  it.each(['material_to_note', 'ocr_to_text', 'translation'])('only allows quota for paid %s runs', (toolId) => {
+    expect(normalizeToolboxBillingMedium(toolId)).toBe('ai_quota');
+    for (const medium of ['points', 'membership', 'free']) {
+      expect(() => normalizeToolboxBillingMedium(toolId, medium)).toThrowError(
+        expect.objectContaining({ code: 'TOOLBOX_BILLING_MEDIUM_INVALID' }),
       );
     }
+    expect(() => quoteToolboxPoints(toolId)).toThrowError(
+      expect.objectContaining({ code: 'TOOLBOX_QUOTE_NOT_REQUIRED' }),
+    );
+    expect(getPublicToolboxCatalog().tools.find((item) => item.id === toolId)?.price)
+      .toMatchObject({ kind: 'quota', currency: 'ai_quota' });
   });
 
   it('normalizes paid inputs and refuses a server job for local tools', () => {
@@ -84,10 +86,9 @@ describe('toolbox catalog', () => {
     expect(catalog).not.toHaveProperty('aiFollowupBilling');
     expect(catalog.tools.find((item) => item.id === 'ocr_to_text')?.availability.enabled).toBe(false);
     expect(catalog.tools.find((item) => item.id === 'pdf_organizer')?.billingMedium).toBe('free');
-    expect(catalog.tools.find((item) => item.id === 'material_to_note')?.billingMedia).toEqual(['points', 'ai_quota']);
+    expect(catalog.tools.find((item) => item.id === 'material_to_note')?.billingMedia).toEqual(['ai_quota']);
     expect(catalog.tools.find((item) => item.id === 'ocr_to_text')?.billingMedia).toEqual([
       'ai_quota',
-      'points',
       'free',
     ]);
     expect(catalog.tools).toHaveLength(18);
@@ -114,7 +115,6 @@ describe('toolbox catalog', () => {
       expect(tool.price.max).toBeGreaterThanOrEqual(tool.price.min);
     }
     expect(normalizeToolboxBillingMedium('material_to_note', 'ai_quota')).toBe('ai_quota');
-    expect(normalizeToolboxBillingMedium('material_to_note', 'points')).toBe('points');
     expect(normalizeToolboxBillingMedium('ocr_to_text', 'ai_quota')).toBe('ai_quota');
   });
 

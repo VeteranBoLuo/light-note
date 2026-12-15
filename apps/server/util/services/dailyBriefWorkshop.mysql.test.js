@@ -51,7 +51,7 @@ describe.skipIf(!socketPath)('简报工坊待处理状态 SQL（隔离 MySQL）'
         `CREATE TABLE ${table}(id VARCHAR(64) PRIMARY KEY,${owner} VARCHAR(64),create_time DATETIME,update_time DATETIME,del_flag INT DEFAULT 0, name VARCHAR(255),title VARCHAR(255),description TEXT,content TEXT,url TEXT,type VARCHAR(32),file_name VARCHAR(255),file_type VARCHAR(32),folder_id INT)`,
       );
     await db.query(`CREATE TABLE todo_items(id VARCHAR(64),user_id VARCHAR(64),del_flag INT DEFAULT 0,title VARCHAR(255),priority INT DEFAULT 1,
-      due_at DATETIME,start_at DATETIME,occurrence_date DATE,status VARCHAR(16) DEFAULT 'pending',instance_state VARCHAR(16),series_id VARCHAR(64),recurrence_rule TEXT)`);
+      due_at DATETIME,start_at DATETIME,occurrence_date DATE,status VARCHAR(16) DEFAULT 'pending',instance_state VARCHAR(16),series_id VARCHAR(64),recurrence_rule TEXT,plan_version INT NOT NULL DEFAULT 2)`);
     await db.query(`CREATE TABLE todo_reminder_pauses (
       owner_id VARCHAR(64), target_id VARCHAR(64), paused_until_utc DATETIME, paused_from_utc DATETIME, PRIMARY KEY (owner_id, target_id)
     )`);

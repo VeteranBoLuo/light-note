@@ -24,11 +24,10 @@ describe('AI 额度快捷展示契约', () => {
   it('桌面头像弹层和移动个人中心复用同一个额度摘要组件', () => {
     expect(desktopProfileSource).toContain('<AiQuotaSummary');
     expect(desktopProfileSource).toContain(':active="menuVisible"');
-    expect(desktopProfileSource).toContain('layout="tile"');
+    expect(desktopProfileSource).toContain('layout="inline"');
     expect(desktopProfileSource).toContain('entry-source="桌面个人中心"');
     expect(mobileProfileSource).toContain('<AiQuotaSummary');
-    expect(mobileProfileSource).toContain('density="comfortable"');
-    expect(mobileProfileSource).toContain('layout="tile"');
+    expect(mobileProfileSource).toContain('layout="inline"');
     expect(mobileProfileSource).toContain('entry-source="移动个人中心"');
     expect(desktopProfileSource).toContain('@open-details="goAiQuotaDetails"');
     expect(mobileProfileSource).toContain('@open-details="goAiQuotaDetails"');

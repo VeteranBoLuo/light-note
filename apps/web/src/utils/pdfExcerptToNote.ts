@@ -7,7 +7,7 @@ import { rememberPdfPage, setPendingPdfExcerpt } from '@/utils/pdfExcerptHandoff
 import {
   buildPdfExcerptContent,
   pdfExcerptNoteTitle,
-  type PdfExcerpt,
+  type ContentExcerpt,
   type PdfExcerptFile,
   type PdfExcerptNoteTarget,
 } from '@/utils/pdfExcerpt';
@@ -29,7 +29,7 @@ function createIdempotencyKey() {
  */
 export async function sendPdfExcerptToNote(
   { router, t, isMobile }: PdfExcerptToNoteContext,
-  excerpt: PdfExcerpt,
+  excerpt: ContentExcerpt,
   file: PdfExcerptFile,
   target: PdfExcerptNoteTarget,
 ) {
@@ -51,7 +51,7 @@ export async function sendPdfExcerptToNote(
       return false;
     }
     // 插入已有笔记要等到达后真正写入才记录，见 useNotePdfExcerpt。
-    void recordOperation({ module: 'PDF 摘录', operation: `摘录到新笔记【${isMobile ? '手机' : '云空间'}】` }).catch(
+    void recordOperation({ module: excerpt.pageStart ? 'PDF 摘录' : '文件摘录', operation: `摘录到新笔记【${isMobile ? '手机' : '云空间'}】` }).catch(
       () => {},
     );
   } else {
@@ -61,7 +61,7 @@ export async function sendPdfExcerptToNote(
   // 浮层占用的 history 由调用方先关闭；这里只记下返回位置和页码，不改写当前地址。
   const route = router.currentRoute.value;
   const returnTo = route.path === '/cloudSpace' ? route.fullPath : '';
-  rememberPdfPage(file.fileId, excerpt.pageStart);
+  if (excerpt.pageStart) rememberPdfPage(file.fileId, excerpt.pageStart);
   setPendingPdfExcerpt({
     noteId,
     noteTitle,

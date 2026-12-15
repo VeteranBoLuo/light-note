@@ -1,16 +1,21 @@
 .toolbox-tool-accent() {
   --tool-accent: var(--workspace-purple-text);
+  --tool-tint: var(--workspace-purple-selected);
   &.is-blue {
     --tool-accent: var(--info-color);
+    --tool-tint: var(--chip-todo-bg);
   }
   &.is-teal {
     --tool-accent: var(--workspace-note-text);
+    --tool-tint: var(--workspace-note-selected);
   }
   &.is-amber {
     --tool-accent: var(--workspace-file-text);
+    --tool-tint: var(--workspace-file-selected);
   }
   &.is-rose {
     --tool-accent: var(--danger-color);
+    --tool-tint: var(--chip-danger-bg);
   }
 }
 
@@ -36,6 +41,132 @@
       line-height: 1.5;
       padding-block: var(--ui-space-10, 10px);
       white-space: normal;
+    }
+  }
+}
+
+// The workshop catalogue, page titles and empty states use the same artwork sheets.
+.toolbox-artwork() {
+  .illustration {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    background: url('@/assets/workshop/paper.webp') no-repeat left center;
+    background-size: 400% auto;
+    mix-blend-mode: multiply;
+  }
+  /* Four equal columns per sheet. The night editions are transparent and arranged independently. */
+  .is-research_workspace,
+  .is-learning_workspace,
+  .is-writing_workspace,
+  .is-image_workbench,
+  .is-image_watermark_remover,
+  .is-ocr_to_text {
+    .illustration {
+      background-image: url('@/assets/workshop/desk.webp');
+    }
+  }
+  .is-material_to_note,
+  .is-image_workbench {
+    .illustration {
+      background-position-x: (100% / 3);
+    }
+  }
+  .is-pdf_organizer,
+  .is-image_watermark_remover {
+    .illustration {
+      background-position-x: (200% / 3);
+    }
+  }
+  .is-forms,
+  .is-ocr_to_text {
+    .illustration {
+      background-position-x: 100%;
+    }
+  }
+  html[data-theme='night'] {
+    .illustration {
+      mix-blend-mode: normal;
+      background-image: url('@/assets/workshop/dusk.webp');
+      background-position-x: 0;
+    }
+    .is-translation,
+    .is-research_workspace,
+    .is-learning_workspace,
+    .is-writing_workspace,
+    .is-image_workbench,
+    .is-image_watermark_remover {
+      .illustration {
+        background-image: url('@/assets/workshop/desk-night.webp');
+      }
+    }
+    .is-pdf_organizer,
+    .is-research_workspace,
+    .is-learning_workspace,
+    .is-writing_workspace {
+      .illustration {
+        background-position-x: (100% / 3);
+      }
+    }
+    .is-forms,
+    .is-image_workbench {
+      .illustration {
+        background-position-x: (200% / 3);
+      }
+    }
+    .is-ocr_to_text,
+    .is-image_watermark_remover {
+      .illustration {
+        background-position-x: 100%;
+      }
+    }
+  }
+}
+
+.toolbox-drop-art() {
+  .toolbox-artwork();
+  .drop-art {
+    display: block;
+    width: var(--ui-layout-80, 80px);
+    max-width: 100%;
+    flex: none;
+  }
+  @media (max-width: 767px), (max-height: 620px) {
+    .drop-art {
+      width: var(--ui-layout-56, 56px);
+    }
+  }
+}
+
+.toolbox-tabs() {
+  :deep(.tab-container.is-pill) {
+    width: fit-content;
+    max-width: 100%;
+    box-sizing: border-box;
+    gap: var(--ui-space-3, 3px);
+    padding: var(--ui-space-4, 4px);
+    border-radius: 11px;
+    background: var(--workspace-canvas);
+  }
+  :deep(.tab-container.is-pill .tab) {
+    border: 1px solid transparent;
+    min-height: var(--ui-control-34, 34px);
+    justify-content: center;
+    padding-inline: var(--ui-space-18, 18px);
+    color: var(--workspace-muted);
+    border-radius: 8px;
+  }
+  :deep(.tab-container.is-pill .tab.is-active) {
+    background: var(--workspace-content);
+    color: var(--workspace-purple-text);
+    border-color: var(--workspace-border);
+    box-shadow: var(--surface-card-shadow);
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    :deep(.tab-container.is-pill .tab) {
+      min-height: var(--mobile-touch-size);
+      padding-inline: var(--ui-space-10, 10px);
     }
   }
 }

@@ -2,7 +2,6 @@
   <section class="image-pdf-tool" :aria-label="t('toolbox.tool.image_to_pdf.name')">
     <LocalFileDrop
       v-if="!entries.length"
-      :glyph="icon.toolbox.imageToPdf"
       :title="t('toolbox.local.pdfWorkbench.imageToPdf')"
       :hint="t('toolbox.local.imageToPdfDropHint')"
       accept="image/jpeg,image/png,image/webp"
@@ -38,6 +37,7 @@
         <div>
           <label id="image-pdf-page-size">{{ t('toolbox.local.pageSize') }}</label>
           <BSelect
+            variant="default"
             v-model:value="pageSize"
             :options="pageSizeOptions"
             :disabled="generating"
@@ -47,6 +47,7 @@
         <div>
           <label id="image-pdf-orientation">{{ t('toolbox.local.orientation') }}</label>
           <BSelect
+            variant="default"
             v-model:value="orientation"
             :options="orientationOptions"
             :disabled="generating || pageSize === 'fit'"
@@ -56,6 +57,7 @@
         <div>
           <label id="image-pdf-margin">{{ t('toolbox.local.margin') }}</label>
           <BSelect
+            variant="default"
             v-model:value="margin"
             :options="marginOptions"
             :disabled="generating"
@@ -65,6 +67,7 @@
         <div>
           <label id="image-pdf-quality">{{ t('toolbox.local.quality') }}</label>
           <BSelect
+            variant="default"
             v-model:value="quality"
             :options="qualityOptions"
             :disabled="generating"

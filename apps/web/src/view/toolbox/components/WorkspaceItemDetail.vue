@@ -5,7 +5,7 @@
     :title="
       picker
         ? t(`toolbox.itemDetail.${picker === 'todo' ? 'linkTodo' : picker === 'note' ? 'linkNote' : 'addEvidence'}`)
-        : creation?.title || t('toolbox.project.itemDetails')
+        : creation?.title || laneLabel
     "
     width="var(--ui-layout-580, 580px)"
     modal
@@ -47,12 +47,9 @@
     <div v-else ref="formRoot" class="item-detail">
       <div class="item-detail__body">
         <p v-if="creation?.hint" class="item-detail__hint">{{ creation.hint }}</p>
-        <div class="item-detail__type"
-          ><BChip tone="neutral">{{ laneLabel }}</BChip
-          ><BChip v-if="item.todoId" :tone="item.linkedTodo?.status === 'completed' ? 'success' : 'neutral'">{{
-            todoState
-          }}</BChip></div
-        >
+        <div v-if="item.todoId" class="item-detail__type">
+          <BChip :tone="item.linkedTodo?.status === 'completed' ? 'success' : 'neutral'">{{ todoState }}</BChip>
+        </div>
         <label
           ><span>{{ t('toolbox.workspace.itemTitleLabel') }}</span
           ><BInput v-model:value="form.title" :maxlength="255" :disabled="readonly || locked"
@@ -66,11 +63,17 @@
             :maxlength="5000"
             :disabled="readonly || locked"
         /></label>
-        <label v-if="item.lane === 'knowledge'"
-          ><span>{{ t('toolbox.itemDetail.judgement') }}</span
-          ><BSelect v-model:value="form.conclusionStatus" :options="judgements" :disabled="readonly || locked"
-        /></label>
-        <p v-if="item.lane === 'knowledge'" class="item-detail__hint">{{ t('toolbox.itemDetail.judgementHint') }}</p>
+        <div v-if="item.lane === 'knowledge'" class="item-detail__judgement">
+          <strong>{{ t('toolbox.itemDetail.judgement') }}</strong>
+          <BRadio
+            v-model:value="form.conclusionStatus"
+            variant="segment"
+            :aria-label="t('toolbox.itemDetail.judgement')"
+            :options="judgements"
+            :disabled="readonly || locked"
+          />
+          <p class="item-detail__hint">{{ t('toolbox.itemDetail.judgementHint') }}</p>
+        </div>
         <label v-if="item.lane !== 'action' && !item.todoId"
           ><span>{{ t('toolbox.workspace.itemDueLabel') }}</span
           ><BDateTimePicker v-model:value="form.dueOn" :show-time="false" :disabled="readonly || locked"
@@ -318,7 +321,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BDateTimePicker from '@/components/base/BasicComponents/BDateTimePicker.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -736,6 +739,8 @@
   }
   .item-detail__body {
     display: grid;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-16, 16px);
     padding: var(--ui-space-24, 24px);
     flex: 1;
@@ -791,7 +796,7 @@
     padding: var(--ui-space-4, 4px) 0;
   }
   .item-detail__reference {
-    border: 1px solid var(--workspace-border);
+    background: var(--workspace-canvas);
     border-radius: 10px;
     padding: var(--ui-space-12, 12px);
     display: grid;
@@ -862,4 +867,40 @@
       padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
     }
   }
+  .item-detail__judgement {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-14, 14px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .item-detail__judgement :deep(.b-radio-options.is-segment) {
+    width: 100%;
+  }
+  .item-detail__judgement :deep(.b-radio-option.b_btn) {
+    white-space: normal;
+    line-height: 1.4;
+    padding-inline: var(--ui-space-4, 4px);
+    height: auto;
+    overflow-wrap: anywhere;
+  }
+  .item-detail label > span:first-child {
+    font-weight: 500;
+  }
+  .item-detail header .b_btn {
+    background: transparent;
+    color: var(--workspace-purple-text);
+  }
+  .item-detail footer .b_btn {
+    min-width: var(--ui-layout-100, 100px);
+  }
+  @media (max-width: 767px) {
+    .item-detail__judgement :deep(.b-radio-options.is-segment) {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .item-detail footer .b_btn {
+      min-height: var(--mobile-touch-size);
+    }
+  }
+
 </style>

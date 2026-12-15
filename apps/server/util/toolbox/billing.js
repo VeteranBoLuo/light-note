@@ -1,3 +1,4 @@
+import { finishMemberUse } from '../membershipToolUsage.js';
 import { settleFreeOcr } from './freeOcr.js';
 import { createHash } from 'node:crypto';
 import { getEconomyRuntime } from '../pointsEconomyCatalog.js';
@@ -125,11 +126,12 @@ export async function settleToolboxBilling(
     };
   }
   if (billingMedium === 'free' && job.tool_id === 'ocr_to_text') return settleFreeOcr(connection, job);
-  if (billingMedium === 'ai_quota') {
+  if (billingMedium === 'ai_quota' || billingMedium === 'membership') {
     if (currentStatus !== 'quoted') {
       throw toolboxError('TOOLBOX_BILLING_STATE_INVALID', '任务计费状态异常，已停止自动结算', 500);
     }
-    const billingStatus = ['succeeded', 'partial_succeeded'].includes(String(outcome)) ? 'settled' : 'released';
+    const billingStatus = !deterministicOcr && ['succeeded', 'partial_succeeded'].includes(String(outcome)) ? 'settled' : 'released';
+    if (billingMedium === 'membership') await finishMemberUse(connection, job.user_id, 'workshop', job.id, billingStatus === 'settled');
     await connection.query(
       `UPDATE toolbox_jobs
           SET billing_status = ?, actual_points = 0, updated_at = CURRENT_TIMESTAMP

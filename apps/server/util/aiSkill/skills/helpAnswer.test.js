@@ -16,6 +16,51 @@ describe('help.answer', () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it('注册分界前后按真实发放表标记本人档位，游客和代管只看到公开规则', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    vi.stubEnv('AI_LEVEL_GIFTS_V2_EFFECTIVE_AT', '2026-12-08T00:00:00+08:00');
+    vi.resetModules();
+    try {
+      const { default: skill } = await import('./helpAnswer.js');
+      const query = vi.fn();
+      const dependencies = {
+        database: { query },
+        retrieveHelp: vi.fn().mockResolvedValue([{ id: 'old-gift', title: '旧赠额', content: '注册赠送 12 万。' }]),
+      };
+      const identity = { actorUserId: 'self-account', subjectUserId: 'self-account', actorRole: 'user' };
+      const input = { question: '新老用户注册时 Lv.1 和 Lv.15 的赠礼是多少？' };
+      for (const [created, first, total] of [
+        ['2026-12-07T15:59:59.999Z', 12, 419],
+        ['2026-12-07T16:00:00.000Z', 5, 120],
+      ]) {
+        query.mockResolvedValueOnce([[{ create_time: new Date(created) }]]);
+        const prepared = await skill.prepare({ input, context: { identity }, dependencies });
+        expect(query).toHaveBeenLastCalledWith(expect.any(String), ['self-account']);
+        expect(prepared.sources).toHaveLength(1);
+        const applicable = prepared.sources[0].excerpt.split('（当前账号适用）：')[1].split('北京时间')[0];
+        expect(applicable).toContain(`Lv.1 本级一次性赠礼 ${first} 万`);
+        expect(applicable).toContain(`累计赠礼 ${total} 万`);
+        expect(JSON.stringify(prepared.messages)).not.toContain(created);
+        expect(JSON.stringify(prepared.messages)).not.toContain('self-account');
+      }
+      query.mockResolvedValueOnce([[]]);
+      const missing = await skill.prepare({ input, context: { identity }, dependencies });
+      expect(missing.sources[0].excerpt).not.toContain('当前账号适用');
+      query.mockClear();
+      for (const other of [{ ...identity, actorRole: 'visitor' }, { ...identity, subjectUserId: 'another-account' }]) {
+        const { sources } = await skill.prepare({ input, context: { identity: other }, dependencies });
+        expect(sources[0].excerpt).toContain('前注册的普通账号');
+        expect(sources[0].excerpt).toContain('起注册的普通账号');
+        expect(sources[0].excerpt).not.toContain('当前账号适用');
+      }
+      await skill.prepare({ input: { question: '怎么导出笔记？' }, context: { identity }, dependencies });
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it('强制只检索公开帮助资料', async () => {
     const retrieveHelp = vi.fn().mockResolvedValue([{ id: 'h-1', title: '帮助', content: '公开说明' }]);
     const prepared = await helpAnswer.prepare({

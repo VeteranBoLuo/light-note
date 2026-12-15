@@ -67,6 +67,25 @@ afterEach(() => {
   cleanup.splice(0).forEach((fn) => fn());
   vi.clearAllMocks();
 });
+it('搜索无结果时可清除筛选并恢复列表，不会离开当前表单', async () => {
+  const current = form('old', '反馈');
+  state.api.mockImplementation(async (path: string, method: string, input: any) => {
+    if (path === '/old') return structuredClone(current);
+    return path === '' && !input.search ? [current] : [];
+  });
+  const { host, router } = await mount();
+  await flush();
+  const input = host.querySelector<HTMLInputElement>('aside input')!;
+  input.value = '无匹配';
+  input.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => expect(host.textContent).toContain('没有符合筛选条件的表单'));
+  const reset = Array.from(host.querySelectorAll('aside button')).find((b) => b.textContent?.trim() === '清除筛选');
+  (reset as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('aside [aria-current="page"]')?.textContent).toContain('反馈'));
+  expect(input.value).toBe('');
+  expect(router.currentRoute.value.path).toBe('/toolbox/forms/old');
+});
+
 it('新提交提醒向普通创建者展示，默认关闭且发布后可直接保存、关闭并重新读取', async () => {
   const current = { ...form('old', '反馈'), status: 'collecting', published: 1 };
   state.api.mockImplementation(async (path: string, method: string, input: any) => {

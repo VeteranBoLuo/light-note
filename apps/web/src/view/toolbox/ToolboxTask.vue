@@ -9,12 +9,31 @@
         @back="returnToToolboxParent"
       >
         <template v-if="job" #actions>
-          <span class="toolbox-task__status" :class="`is-${job.status}`">
-            <BChip :tone="toolboxJobStatusTone(isRetrying ? 'processing' : job.status)">
-              {{ isRetrying ? t('toolbox.task.retryingTitle') : t(`toolbox.task.${job.status}`) }}
-            </BChip>
-            <small>{{ formatDate(job.updatedAt) }}</small>
-          </span>
+          <BButton v-if="!isTranslation && canDismiss && job.status !== 'failed'" type="text" :loading="dismissing" @click="confirmDismiss">{{ t('toolbox.home.dismissTask') }}</BButton>
+          <div v-if="artifact && !loadFailed && !isTranslation && activeTab === 'output'" class="toolbox-result__actions">
+            <BButton
+              v-if="savedTargetUnavailable"
+              type="primary"
+              :loading="saving"
+              :disabled="comparisonBusy"
+              @click="openSaveDialog('recreate_missing_target')"
+            >
+              {{ saving ? t('toolbox.task.saving') : t('toolbox.task.saveAsNewNote') }}
+            </BButton>
+            <BButton
+              v-else-if="!artifactSaved"
+              :title="t('toolbox.task.continueResultHint')"
+              type="primary"
+              :loading="saving"
+              :disabled="comparisonBusy"
+              @click="openSaveDialog('save')"
+            >
+              {{ saving ? t('toolbox.task.saving') : t('toolbox.task.saveToNote') }}
+            </BButton>
+            <BButton v-else type="primary" :loading="openingSavedNote" @click="openSavedNote">
+              {{ t('toolbox.task.openNote') }}<SvgIcon :src="icon.toolbox.arrow" size="14" />
+            </BButton>
+          </div>
         </template>
       </ToolboxPageHeader>
 
@@ -27,6 +46,21 @@
       </div>
 
       <template v-else>
+        <div class="toolbox-task__context-links">
+          <span class="toolbox-task__status" :class="`is-${job.status}`">
+            <BChip :tone="toolboxJobStatusTone(isRetrying ? 'processing' : job.status)">
+              {{ isRetrying ? t('toolbox.task.retryingTitle') : t(`toolbox.task.${job.status}`) }}
+            </BChip>
+            <small>{{ formatDate(job.updatedAt) }}</small>
+          </span>
+          <BButton v-if="!isTranslation" type="text" @click="router.push('/toolbox/tasks')">
+            {{ t('toolbox.taskList.allTasks') }}
+          </BButton>
+        </div>
+        <div v-if="artifact && !isTranslation && savedTargetUnavailable" class="toolbox-task__refresh-warning" role="alert">
+          <strong>{{ t('toolbox.task.savedTargetUnavailableTitle') }}</strong>
+          <span>{{ t('toolbox.task.savedTargetUnavailableHint') }}</span>
+        </div>
         <BButton
           v-if="sourceProjectAvailable"
           @click="
@@ -38,8 +72,8 @@
           >{{ t('toolbox.project.source') }}</BButton
         >
         <div v-if="pendingProjectLink" class="toolbox-task__refresh-warning" role="alert">
-          <span>{{ t('toolbox.project.linkFailed') }}</span>
-          <BButton :loading="linkingProject" @click="retryProjectLink">{{ t('toolbox.project.retryLink') }}</BButton>
+          <span><strong>{{ t('toolbox.project.linkFailed') }}</strong> {{ t('toolbox.project.retryHint') }}</span>
+          <BButton type="primary" :loading="linkingProject" @click="retryProjectLink">{{ t('toolbox.project.retryLink') }}</BButton>
         </div>
 
         <div v-if="refreshFailed" class="toolbox-task__refresh-warning" role="status">
@@ -139,7 +173,7 @@
             ><span>{{ t('toolbox.task.billingTab') }}</span>
             <p
               >{{
-                t(
+                job.billing.medium === 'membership' ? t('toolbox.task.memberBillingTitle') : t(
                   job.billing.medium === 'ai_quota'
                     ? 'toolbox.taskContext.aiQuota'
                     : job.billing.medium === 'free'
@@ -162,17 +196,6 @@
             }}</small>
           </div>
         </section>
-        <div v-if="!isTranslation" class="toolbox-task__context-links"
-          ><BButton type="text" @click="router.push('/toolbox/tasks')">{{ t('toolbox.taskList.allTasks') }}</BButton
-          ><BButton
-            v-if="canDismiss && job.status !== 'failed'"
-            type="text"
-            :loading="dismissing"
-            @click="confirmDismiss"
-            >{{ t('toolbox.home.dismissTask') }}</BButton
-          ></div
-        >
-
         <template v-if="artifact && isTranslation">
           <div class="translation-task-source"
             ><SvgIcon :src="icon.toolbox.markdown" size="20" /><strong>{{ artifact.title }}</strong
@@ -224,7 +247,7 @@
             >{{ t('toolbox.task.partialReading') }}</p
           >
           <section class="toolbox-result">
-            <BTabs v-if="tabOptions.length > 1" v-model:active-tab="activeTab" variant="line" :options="tabOptions" />
+            <BTabs v-if="tabOptions.length > 1" v-model:active-tab="activeTab" variant="pill" :options="tabOptions" />
 
             <div
               v-if="activeTab === 'output'"
@@ -233,8 +256,18 @@
             >
               <div class="toolbox-result__document">
                 <div class="toolbox-result__document-head">
-                  <span>{{ t('toolbox.task.resultEyebrow') }}</span>
-                  <p>{{ isDocumentSummary ? t('toolbox.documentSummary.sourceHint') : resultMaterialSummary }}</p>
+                  <div class="toolbox-result__evidence-note">
+                    <p>{{ isDocumentSummary ? t('toolbox.documentSummary.sourceHint') : resultMaterialSummary }}</p>
+                    <BButton
+                      v-if="!isPromptCreation && !isDocumentSummary && !artifact.meta?.comparisonTable && sourcePresentations.length"
+                      type="text"
+                      size="small"
+                      :title="t('toolbox.task.citationPolicy')"
+                      @click="activeTab = 'sources'"
+                    >
+                      {{ t('toolbox.task.viewMaterials') }}
+                    </BButton>
+                  </div>
                   <div class="toolbox-result__deliver"
                     ><BButton @click="copyResult">{{ t('toolbox.local.copyResult') }}</BButton
                     ><BButton v-if="!artifact.meta?.comparisonTable" @click="downloadResult">{{
@@ -278,65 +311,7 @@
                   v-html="renderedContent"
                 ></article>
               </div>
-              <aside class="toolbox-result__rail">
-                <section
-                  v-if="!isPromptCreation && !isDocumentSummary && !isTranslation && !artifact.meta?.comparisonTable"
-                  class="toolbox-result__evidence-note"
-                >
-                  <span><SvgIcon :src="icon.toolbox.locate" size="19" /></span>
-                  <div>
-                    <strong>{{ t('toolbox.task.evidenceTitle') }}</strong>
-                    <p>{{ t('toolbox.task.citationPolicy') }}</p>
-                  </div>
-                  <BButton size="small" @click="activeTab = 'sources'">{{ t('toolbox.task.viewMaterials') }}</BButton>
-                </section>
-                <section class="toolbox-result__actions">
-                  <div class="toolbox-result__save-copy">
-                    <strong>
-                      {{
-                        savedTargetUnavailable
-                          ? t('toolbox.task.savedTargetUnavailableTitle')
-                          : t('toolbox.task.continueResultTitle')
-                      }}
-                    </strong>
-                    <span>
-                      {{
-                        t(
-                          savedTargetUnavailable
-                            ? 'toolbox.task.savedTargetUnavailableHint'
-                            : 'toolbox.task.continueResultHint',
-                        )
-                      }}
-                    </span>
-                  </div>
-                  <p v-if="isTranslation">{{
-                    t('translation.saveForm', { format: t(`translation.${translationMode}`) })
-                  }}</p>
-                  <BButton
-                    v-if="savedTargetUnavailable"
-                    type="primary"
-                    :loading="saving"
-                    :disabled="comparisonBusy"
-                    @click="openSaveDialog('recreate_missing_target')"
-                  >
-                    {{ saving ? t('toolbox.task.saving') : t('toolbox.task.saveAsNewNote') }}
-                  </BButton>
-                  <BButton
-                    v-else-if="!artifactSaved"
-                    type="primary"
-                    :loading="saving"
-                    :disabled="comparisonBusy"
-                    @click="openSaveDialog('save')"
-                  >
-                    {{ saving ? t('toolbox.task.saving') : t('toolbox.task.saveToNote') }}
-                  </BButton>
-                  <BButton v-else type="primary" :loading="openingSavedNote" @click="openSavedNote">
-                    {{ t('toolbox.task.openNote') }}<SvgIcon :src="icon.toolbox.arrow" size="14" />
-                  </BButton>
-                </section>
-              </aside>
             </div>
-
             <div v-else-if="activeTab === 'sources'" class="toolbox-result__sources">
               <div v-if="sourcePresentations.length" class="toolbox-source-summary">
                 <span><SvgIcon :src="icon.toolbox.locate" size="21" /></span>
@@ -378,7 +353,7 @@
               <div v-else class="toolbox-result__empty">{{ t('toolbox.task.noSources') }}</div>
             </div>
 
-            <div v-else-if="!usesAiQuota && job?.billing.medium !== 'free'" class="toolbox-result__billing">
+            <div v-else-if="job?.billing.medium === 'points'" class="toolbox-result__billing">
               <div
                 ><span>{{ t('toolbox.task.quoted') }}</span
                 ><strong>{{ job.billing.quotedPoints }}</strong></div
@@ -400,10 +375,24 @@
             <div v-else class="toolbox-result__quota-billing">
               <span class="toolbox-result__quota-icon"><SvgIcon :src="icon.settings.ai" size="22" /></span>
               <span class="toolbox-result__quota-copy">
-                <strong>{{ t('toolbox.task.aiQuotaBillingTitle') }}</strong>
-                <small>{{ t('toolbox.task.aiQuotaBillingDescription') }}</small>
+                <template v-if="artifact.type === 'ocr_text' && artifact.meta?.modelCalled === false">
+                  <strong>{{ t('toolbox.free') }}</strong>
+                  <small>{{ t('toolbox.task.ocrNoModel') }}</small>
+                </template>
+                <template v-else-if="job.billing.medium === 'free'">
+                  <strong>{{ t('toolbox.free') }}</strong>
+                </template>
+                <template v-else-if="job.billing.medium === 'membership'">
+                  <strong>{{ t('toolbox.task.memberBillingTitle') }}</strong>
+                  <small>{{ t('toolbox.workbench.quoteMemberRule') }}</small>
+                </template>
+                <template v-else-if="showAiUsage">
+                  <strong>{{ t('toolbox.task.aiQuotaBillingTitle') }}</strong>
+                  <small>{{ t('toolbox.task.aiQuotaBillingDescription') }}</small>
+                </template>
+                <strong v-else>{{ t('toolbox.task.quotaReleased') }}</strong>
               </span>
-              <BButton size="small" @click="openAiUsage">{{ t('toolbox.task.viewAiUsage') }}</BButton>
+              <BButton v-if="showAiUsage" size="small" @click="openAiUsage">{{ t('toolbox.task.viewAiUsage') }}</BButton>
             </div>
           </section>
         </template>
@@ -480,7 +469,7 @@
   import { stripAiAnalysisCitations } from '@/utils/aiAnalysisContent';
   import { renderMermaidBlocks } from '@/utils/mermaidRender';
   import { renderStreamingMarkdown } from '@/utils/aiMessageRender';
-  import { toolboxErrorMessageKey } from '@/utils/toolboxErrorPresentation';
+  import { cancelHintKey, toolboxErrorMessageKey, toolboxJobErrorMessage } from '@/utils/toolboxErrorPresentation';
   import {
     restoreToolboxScrollSnapshot,
     returnFromToolboxPage,
@@ -641,10 +630,11 @@
     ),
   );
   const isRetrying = computed(() => job.value?.status === 'queued' && job.value?.stage === 'retrying');
-  const usesAiQuota = computed(() => job.value?.billing.medium === 'ai_quota');
-  const visibleErrorMessage = computed(() =>
-    t(toolboxErrorMessageKey(job.value?.error, 'toolbox.task.processingFailed')),
+  const showAiUsage = computed(
+    () => job.value?.billing.medium === 'ai_quota' && artifact.value?.meta?.modelCalled !== false &&
+      !['released', 'refunded'].includes(job.value.billing.status),
   );
+  const visibleErrorMessage = computed(() => (job.value ? toolboxJobErrorMessage(job.value, t) : ''));
   const showProgress = computed(() => ['queued', 'processing'].includes(job.value?.status || ''));
   const translationLanguages = computed(() => {
     const data = artifact.value?.meta?.translation;
@@ -916,9 +906,10 @@
     void loadArtifact(artifactId);
   }
   function confirmCancel() {
+    if (!job.value) return;
     Alert.alert({
       title: t('toolbox.task.cancel'),
-      content: t('toolbox.task.cancelHint'),
+      content: t(cancelHintKey(job.value.billing)),
       okText: t('toolbox.task.cancel'),
       cancelText: t('common.cancel'),
       onOk: () => void runCancel(),
@@ -1098,6 +1089,10 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) './toolboxPresentation.less';
+  .toolbox-result {
+    .toolbox-tabs();
+  }
   .toolbox-task__recovery,
   .toolbox-task__context-links {
     display: flex;
@@ -1423,31 +1418,6 @@
     border: 1px solid var(--surface-border-color);
     text-align: left;
   }
-  .toolbox-result__actions {
-    padding: var(--ui-space-14, 14px);
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    background: var(--surface-subtle-bg, var(--hover-background));
-  }
-  .toolbox-result__actions > :deep(.b_btn) {
-    gap: var(--ui-space-6, 6px);
-  }
-  .toolbox-result__save-copy {
-    min-width: 0;
-    margin-right: auto;
-    flex: 1 1 var(--ui-layout-390, 390px);
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-  }
-  .toolbox-result__save-copy span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1.55;
-  }
   .toolbox-result__sources {
     display: grid;
     gap: var(--ui-space-12, 12px);
@@ -1582,15 +1552,12 @@
     .toolbox-result__actions {
       position: fixed;
       z-index: 40;
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
-      bottom: max(12px, env(safe-area-inset-bottom));
+      left: var(--ui-space-12, 12px);
+      right: var(--ui-space-12, 12px);
+      bottom: var(--ui-space-12, 12px);
+      bottom: max(var(--ui-space-12, 12px), env(safe-area-inset-bottom));
       background: var(--card-background);
       border: 1px solid var(--surface-border-color);
-    }
-    .toolbox-result__save-copy {
-      display: none;
     }
 
     .toolbox-task {
@@ -1612,10 +1579,6 @@
     .toolbox-result__actions {
       align-items: stretch;
       flex-direction: column;
-    }
-    .toolbox-result__save-copy {
-      margin: 0 0 var(--ui-space-5, 5px);
-      flex-basis: auto;
     }
     .toolbox-result__actions > :deep(.b_btn) {
       width: 100%;
@@ -1643,17 +1606,6 @@
     width: min(var(--ui-layout-1120, 1120px), 100%);
   }
 
-  .toolbox-task__status {
-    display: grid;
-    justify-items: end;
-    flex-shrink: 0;
-    gap: var(--ui-space-4, 4px);
-  }
-  .toolbox-task__status small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-    white-space: nowrap;
-  }
   .toolbox-task__progress {
     margin-top: var(--ui-space-14, 14px);
     padding: var(--ui-space-18, 18px);
@@ -1751,114 +1703,94 @@
     line-height: 1.5;
   }
   .toolbox-result {
+    min-width: 0;
     padding: var(--ui-space-20, 20px);
-    border-radius: 20px;
+    border-radius: 16px;
     box-shadow: var(--surface-card-shadow);
   }
   .toolbox-result__output {
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-272, 272px);
-    align-items: start;
-    gap: var(--ui-space-14, 14px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
   .toolbox-result__document {
     min-width: 0;
-    overflow: hidden;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 16px;
-    background: var(--card-background);
   }
-  .toolbox-result__document-head {
-    padding: var(--ui-space-18, 18px) var(--ui-space-20, 20px) var(--ui-space-15, 15px);
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-    border-bottom: 1px solid var(--surface-divider-color);
-  }
+  .toolbox-result__document-head,
+  .toolbox-result__evidence-note,
   .toolbox-result__deliver {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
     gap: var(--ui-space-8, 8px);
-    margin-top: var(--ui-space-8, 8px);
   }
-  .toolbox-result__document-head > span {
-    color: var(--primary-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-    font-weight: 720;
-    letter-spacing: 0.08em;
-  }
-  .toolbox-result__document-head h2 {
-    margin: 0;
-    font-size: var(--ui-font-21, 21px);
-    letter-spacing: -0.02em;
-  }
-  .toolbox-result__document-head p {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    line-height: 1.5;
-  }
-  .toolbox-result__markdown {
-    padding: 8px 20px 26px;
-  }
-  .toolbox-result__specialized {
-    padding: var(--ui-space-20, 20px);
-  }
-  .toolbox-result__specialized .toolbox-result__markdown {
-    padding: 0;
-  }
-  .toolbox-result__rail {
-    position: sticky;
-    top: var(--ui-space-12, 12px);
-    display: grid;
-    gap: var(--ui-space-10, 10px);
+  .toolbox-result__document-head {
+    justify-content: space-between;
+    padding: var(--ui-space-16, 16px) 0;
+    border-bottom: 1px solid var(--workspace-border);
   }
   .toolbox-result__evidence-note {
-    padding: var(--ui-space-14, 14px);
-    display: grid;
-    grid-template-columns: var(--ui-layout-34, 34px) minmax(0, 1fr);
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid color-mix(in srgb, var(--primary-color) 22%, var(--surface-border-color));
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--primary-color) 4%, var(--card-background));
-  }
-  .toolbox-result__evidence-note > span {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    display: grid;
-    place-items: center;
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    background: var(--workspace-canvas);
     border-radius: 10px;
-    color: var(--primary-color);
-    background: var(--card-background);
-  }
-  .toolbox-result__evidence-note > div {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-  .toolbox-result__evidence-note strong {
-    font-size: var(--ui-font-11, 11px);
+    flex: 1 1 var(--ui-layout-360, 360px);
   }
   .toolbox-result__evidence-note p {
     margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-    line-height: 1.55;
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
+    color: var(--workspace-muted);
+    flex: 1 1 var(--ui-layout-240, 240px);
+    overflow-wrap: anywhere;
   }
-  .toolbox-result__evidence-note > :deep(.b_btn) {
+  .toolbox-result__markdown {
+    box-sizing: border-box;
     width: 100%;
-    grid-column: 1 / -1;
+    max-width: var(--ui-layout-860, 860px);
+    margin-inline: auto;
+    padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px) var(--ui-space-32, 32px);
+    font-size: var(--ui-font-16, 16px);
+    line-height: 1.85;
+  }
+  .toolbox-result__specialized {
+    padding: var(--ui-space-20, 20px) 0;
+  }
+  .toolbox-result__specialized .toolbox-result__markdown {
+    padding-inline: 0;
+  }
+  .toolbox-task__context-links {
+    justify-content: space-between;
+    gap: var(--ui-space-8, 8px);
+  }
+  .toolbox-task__status {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+  }
+  .toolbox-task__status small {
+    font-size: var(--ui-font-13, 13px);
   }
   .toolbox-result__actions {
-    padding: var(--ui-space-14, 14px);
-    align-items: stretch;
-    flex-direction: column;
-    background: var(--card-background);
+    display: flex;
+    gap: var(--ui-space-8, 8px);
   }
-  .toolbox-result__actions > :deep(.b_btn) {
-    width: 100%;
-  }
-  .toolbox-result__save-copy {
-    margin: 0 0 var(--ui-space-5, 5px);
-    flex-basis: auto;
+  @media (max-width: 767px) {
+    .toolbox-result {
+      padding: var(--ui-space-12, 12px);
+    }
+    .toolbox-result__actions {
+      padding: var(--ui-space-10, 10px);
+      border-radius: 14px;
+      box-shadow: var(--surface-card-shadow);
+      box-sizing: border-box;
+    }
+    .toolbox-result__deliver {
+      width: 100%;
+      justify-content: flex-end;
+    }
+    .toolbox-result__markdown {
+      font-size: var(--ui-font-15, 15px);
+      line-height: 1.8;
+    }
   }
   .toolbox-source-summary {
     padding: var(--ui-space-14, 14px);
@@ -1978,9 +1910,7 @@
     color: var(--danger-color, #d93b3b);
   }
   @media (max-width: 767px) {
-    .toolbox-task__status small {
-      display: none;
-    }
+
     .toolbox-stage-list {
       grid-template-columns: 1fr;
     }
@@ -2012,9 +1942,6 @@
     }
     .toolbox-result__specialized {
       padding: var(--ui-space-2, 2px) var(--ui-space-3, 3px) var(--ui-space-14, 14px);
-    }
-    .toolbox-result__rail {
-      position: static;
     }
     .toolbox-source-list article {
       display: grid;

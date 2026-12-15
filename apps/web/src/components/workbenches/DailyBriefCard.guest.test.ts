@@ -27,7 +27,7 @@ vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
     setup:
       (props: { visible: boolean }, { slots }: SetupContext) =>
       () =>
-        props.visible ? slots.default?.() : null,
+        props.visible ? h('div', { role: 'dialog' }, [slots.title?.(), slots.default?.()]) : null,
   },
 }));
 vi.mock('@/store', () => ({ useUserStore: () => ({ id: 'owner' }) }));
@@ -42,8 +42,8 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function mount(locale = 'zh-CN', compact = false, formal = false, readOnly = false) {
-  const props = reactive({ eligible: formal, ownerKey: formal ? 'owner' : 'visitor', readOnly, compact });
+function mount(locale = 'zh-CN', compact = false, formal = false, readOnly = false, strip = false) {
+  const props = reactive({ eligible: formal, ownerKey: formal ? 'owner' : 'visitor', readOnly, compact, strip });
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({ render: () => h(DailyBriefCard, props) });
@@ -307,6 +307,32 @@ const focusedBrief = {
   ],
 };
 describe('正式简报的重点与安静状态', () => {
+  it('摘要可打开简报，快捷操作直接进入审核且不打开简报', async () => {
+    mocks.get.mockResolvedValue(
+      formalState({
+        ...focusedBrief,
+        insights: [{ id: 'review', factIds: ['organize_ai_pending'], text: '两条标签建议待审核' }],
+        sections: [{ id: 'organize', items: [{ id: 'organize_ai_pending', count: 2 }] }],
+      }),
+    );
+    const { host } = mount('zh-CN', true, true, false, true);
+    await vi.waitFor(() => expect(host.textContent).toContain('两条标签建议待审核'));
+    const view = host.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+    expect(view.textContent).toContain('查看简报');
+    const review = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('审核 AI 建议'));
+    review!.click();
+    await nextTick();
+    expect(mocks.push).toHaveBeenCalledWith('/organize?issue=ai_suggestions');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+
+    view.click();
+    await nextTick();
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog?.textContent?.match(/今日简报/g)).toHaveLength(1);
+    expect(dialog?.textContent).toContain('两条标签建议待审核');
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])('零新增只显示一次，平静日不出现空详情，compact=%s', async (compact) => {
     const sections = [
       {
@@ -599,6 +625,17 @@ it('旧缓存尚未更新时也最多展示一条待办，保留其他报告', a
   expect(host.textContent).toContain('选型报告有新的结论');
 });
 
+it.each([false, true])('简报与建议都暂停时，手动更新提示与按钮权限一致，readOnly=%s', async (readOnly) => {
+  const { data } = formalState({ ...focusedBrief, adviceStatus: 'paused', recommendation: '' });
+  mocks.get.mockResolvedValue({ status: 200, data: { ...data, pauseReason: 'budget' } });
+  const { host } = mount('zh-CN', false, true, readOnly);
+  const messages = zhCN.workbench.dailyBrief;
+  await vi.waitFor(() => expect(host.textContent).toContain(messages.advicePausedReadOnly));
+  expect(host.textContent).toContain(readOnly ? messages.budgetPausedReadOnly : messages.budgetPaused);
+  expect(host.querySelector(`[aria-label="${messages.updateAction}"]`) !== null).toBe(!readOnly);
+  expect(host.textContent?.split(messages.updateAction).length).toBe(readOnly ? 1 : 2);
+});
+
 it.each([
   ['no_value', '暂无需要补充的建议'],
   ['no_evidence', '当前没有需要补充行动建议的事项。'],
@@ -634,7 +671,7 @@ it.each([
   ['no_evidence', '当前没有需要补充行动建议的事项。', 'No current work needs an additional suggested action.'],
   ['deferred', 'AI 建议等待分析。', 'AI suggestion awaiting analysis.'],
   ['not_evaluated', 'AI 建议尚未分析。', 'AI suggestion not yet analyzed.'],
-  ['paused', '今日自动分析已达上限，可手动刷新。', 'Automatic analysis limit reached. Refresh manually.'],
+  ['paused', zhCN.workbench.dailyBrief.advicePaused, enUS.workbench.dailyBrief.advicePaused],
   ['failed', 'AI 建议生成失败', 'AI suggestion failed.'],
 ])('重新进入时保留 %s 状态，不依赖手动刷新', async (adviceStatus, zh, en) => {
   for (const [locale, hint] of [

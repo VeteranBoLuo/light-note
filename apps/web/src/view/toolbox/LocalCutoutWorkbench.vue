@@ -96,7 +96,7 @@
 
         <div id="empty-stage" class="cutout__empty-stage" @dragover.prevent @drop.prevent="dropImage">
           <div class="cutout__empty">
-            <span class="cutout__image-icon" aria-hidden="true"><SvgIcon :src="icon.toolbox.image" size="28" /></span>
+            <span class="drop-art is-image_workbench" aria-hidden="true"><span class="illustration"></span></span>
             <BButton id="choose" type="primary"
               ><SvgIcon :src="icon.toolbox.upload" size="16" />{{ label('choose') }}</BButton
             >
@@ -209,6 +209,8 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) './toolboxPresentation.less';
+  .toolbox-drop-art();
   @import (reference) '@/assets/css/workspace-surfaces.less';
   @import './toolboxPageScroll.less';
 
@@ -275,16 +277,6 @@
     text-align: center;
   }
 
-  .cutout__image-icon {
-    display: grid;
-    place-items: center;
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    border-radius: 10px;
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
-
   .cutout__toolbar,
   .cutout__tools,
   .cutout__actions,
@@ -320,12 +312,7 @@
     padding-inline: var(--ui-space-8, 8px);
   }
 
-  .cutout .b_btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .cutout .b_btn[aria-pressed='true'] {
+  .cutout .b_btn[aria-pressed='true']:enabled {
     border: 1px solid var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
     color: var(--workspace-purple-text);

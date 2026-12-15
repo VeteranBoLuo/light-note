@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collectResourceRefsFromHtml, parseResourceHref } from './noteResourceRefs';
 import {
+  buildPdfExcerptContent,
   buildPdfExcerptHtml,
   buildPdfExcerptMarkdown,
   normalizePdfSelectionText,
@@ -52,6 +53,15 @@ describe('PDF 摘录格式', () => {
     const markdown = buildPdfExcerptMarkdown('# 不是标题\n\n- 不是列表', { ...source, fileName: '指南[v2].pdf' });
     expect(markdown).toBe('> \\# 不是标题\n>\n> \\- 不是列表\n>\n> — [指南\\[v2\\].pdf](/cloudSpace?fileId=f1&page=12) · 第 12 页');
     expect(parseResourceHref('/cloudSpace?fileId=f1&page=12')).toEqual({ type: 'file', id: 'f1' });
+  });
+
+  it('文本文件保留所选行及来源链接，省略页码', () => {
+    const { html, markdown } = buildPdfExcerptContent(
+      { text: '周一\n- 核对范围\n\n周二' }, { fileId: 'f2', fileName: '日程.txt' }, () => '不应出现的页码',
+    );
+    expect(html).toContain('周一<br>- 核对范围');
+    expect(html).toContain('日程.txt</a></p>');
+    expect(markdown).toBe('> 周一\n> \\- 核对范围\n>\n> 周二\n>\n> — [日程.txt](/cloudSpace?fileId=f2)');
   });
 
   it('新建笔记标题去掉扩展名', () => {

@@ -2,18 +2,18 @@
   <main class="collection-workspace" :class="{ 'has-form': !!formId }">
     <ToolboxPageHeader
       tool-id="forms"
+      :section-title="!isMobile && !!form"
       class="collection-page-header"
-      :title="formId && form?.id === formId ? form.title : t('collectionForms.title')"
-      :category="formId ? t('collectionForms.title') : undefined"
+      :title="isMobile && formId && form?.id === formId ? form.title : t('collectionForms.title')"
       :back-label="isMobile && formId ? t('common.back') : t('toolbox.back')"
       :native-mobile-back="false"
       @back="isMobile && formId ? navigate('') : returnToToolbox()"
     >
-      <template v-if="form && form.id === formId" #meta
+      <template v-if="isMobile && form && form.id === formId" #meta
         ><BChip :tone="formStatusTone(form.status)">{{ t(statusLabel[form.status]) }}</BChip></template
       >
       <template #actions>
-        <BButton v-if="!isMobile || !formId" :disabled="busy" @click="createOpen = true">{{
+        <BButton v-if="!isMobile || !formId" :type="!formId ? 'primary' : 'secondary'" :disabled="busy" @click="createOpen = true">{{
           t('collectionForms.new')
         }}</BButton>
         <BActionMenu
@@ -28,56 +28,19 @@
           /></BButton>
         </BActionMenu>
 
-        <template v-if="form && form.id === formId && !loading">
-          <div v-if="!isMobile" class="collection-toolbar"
-            ><BButton class="collection-header-settings" @click="metadataOpen = true">{{
-              t('collectionForms.settings')
-            }}</BButton
-            ><BButton v-if="form.published" type="primary" @click="copyLink"
-              ><SvgIcon :src="icon.toolbox.copy" size="16" />{{ t('collectionForms.shareForm') }}</BButton
-            >
-            <BButton
-              v-if="['collecting', 'paused'].includes(form.status)"
-              :disabled="busy || dirty"
-              @click="act(form.status === 'collecting' ? 'pause' : 'resume')"
-              >{{ t(form.status === 'collecting' ? 'collectionForms.pause' : 'collectionForms.resume') }}</BButton
-            >
-            <BActionMenu :items="headerActions" :width="240" placement="bottom-right" @select="headerAction">
-              <BButton type="text" :aria-label="t('collectionForms.formActions')"
-                ><SvgIcon :src="icon.common.more" size="20"
-              /></BButton>
-            </BActionMenu>
-            <BButton
-              v-if="tab === 'settings'"
-              class="collection-desktop-save"
-              type="primary"
-              :disabled="busy || !dirty"
-              @click="save"
-              >{{ busy ? t('collectionForms.saving') : t('collectionForms.save') }}</BButton
-            >
-            <BButton
-              v-if="form.status === 'draft'"
-              class="collection-desktop-save"
-              :disabled="busy || dirty"
-              type="primary"
-              @click="confirmAction('publish')"
-              >{{ t('collectionForms.publish') }}</BButton
-            >
-            <span v-if="tab === 'settings'" class="collection-muted collection-desktop-save">{{
-              t(dirty ? 'collectionForms.unsaved' : 'collectionForms.savedLabel')
-            }}</span></div
-          >
-        </template>
       </template>
     </ToolboxPageHeader>
     <aside ref="directoryRef" class="collection-directory collection-stack" data-mobile-resource-scroll>
-      <p class="collection-muted">{{ t('collectionForms.subtitle') }}</p>
       <BInput
         v-model:value="search"
+        clearable
         :placeholder="t('collectionForms.searchForms')"
         :aria-label="t('collectionForms.searchForms')"
       />
       <BSelect
+        variant="compact"
+        :leading-icon="icon.cloudSpace.filter"
+        :highlighted="status !== 'all'"
         v-model:value="status"
         :options="[
           { value: 'all', label: t('collectionForms.allStatuses') },
@@ -92,12 +55,18 @@
         >{{ listError }}<BButton @click="loadList">{{ t('collectionForms.retry') }}</BButton></p
       >
       <BLoading v-else-if="listLoading && !forms.length" inline loading :title="t('collectionForms.loading')" />
-      <p v-else-if="!forms.length" class="collection-muted">{{ t('collectionForms.emptyForms') }}</p>
+      <template v-else-if="!forms.length">
+        <p class="collection-muted" role="status">
+          {{ t(hasListFilters || route.query.tagId ? 'collectionForms.noMatchingForms' : 'collectionForms.emptyForms') }}
+        </p>
+        <BButton v-if="hasListFilters" type="text" @click="clearListFilters">{{ t('collectionForms.clearFilters') }}</BButton>
+      </template>
       <BButton
         v-for="item in forms"
         :key="item.id"
         class="collection-entry"
         :class="{ 'is-active': item.id === formId }"
+        :aria-current="item.id === formId ? 'page' : undefined"
         @click="navigate(item.id)"
         ><span class="collection-entry-heading"
           ><strong class="collection-entry-title">{{ item.title }}</strong
@@ -120,7 +89,52 @@
         :aria-busy="loading"
       >
         <p v-if="notice" class="collection-notice" role="status">{{ notice }}</p>
+        <div v-if="!isMobile" class="collection-form-heading">
+          <div class="collection-form-title">
+            <h1>{{ form.title }}</h1>
+            <BChip :tone="formStatusTone(form.status)">{{ t(statusLabel[form.status]) }}</BChip>
+          </div>
+          <div class="collection-toolbar"
+            ><BButton class="collection-header-settings" @click="metadataOpen = true">{{
+              t('collectionForms.settings')
+            }}</BButton
+            ><BButton v-if="form.published" type="primary" @click="copyLink"
+              ><SvgIcon :src="icon.toolbox.copy" size="16" />{{ t('collectionForms.shareForm') }}</BButton
+            >
+            <BButton
+              v-if="['collecting', 'paused'].includes(form.status)"
+              :disabled="busy || dirty"
+              @click="act(form.status === 'collecting' ? 'pause' : 'resume')"
+              >{{ t(form.status === 'collecting' ? 'collectionForms.pause' : 'collectionForms.resume') }}</BButton
+            >
+            <BActionMenu :items="headerActions" :width="240" placement="bottom-right" @select="headerAction">
+              <BButton type="text" :aria-label="t('collectionForms.formActions')"
+                ><SvgIcon :src="icon.common.more" size="20"
+              /></BButton>
+            </BActionMenu>
+            <BButton
+              v-if="tab === 'settings'"
+              class="collection-desktop-save"
+              :type="form.status === 'draft' ? 'secondary' : 'primary'"
+              :disabled="busy || !dirty"
+              @click="save"
+              >{{ busy ? t('collectionForms.saving') : t('collectionForms.save') }}</BButton
+            >
+            <BButton
+              v-if="form.status === 'draft'"
+              class="collection-desktop-save"
+              :disabled="busy || dirty"
+              type="primary"
+              @click="confirmAction('publish')"
+              >{{ t('collectionForms.publish') }}</BButton
+            >
+            <span v-if="tab === 'settings'" class="collection-muted collection-desktop-save">{{
+              t(dirty ? 'collectionForms.unsaved' : 'collectionForms.savedLabel')
+            }}</span></div
+          >
+        </div>
         <BTabs
+          variant="pill"
           v-model:active-tab="tab"
           :options="[
             { key: 'settings', label: t('collectionForms.editForm') },
@@ -132,6 +146,9 @@
           ><h3>{{ t('collectionForms.dataOverview') }}</h3
           ><div class="collection-toolbar"
             ><BSelect
+              variant="compact"
+              :leading-icon="icon.todoWorkspace.calendar"
+              :highlighted="dateRange !== 'all'"
               :value="dateRange"
               :options="dateOptions"
               :aria-label="t('collectionForms.dateFilter')"
@@ -160,17 +177,6 @@
           </div>
           <div class="collection-editor-layout">
             <div v-show="!isMobile || !mobilePreview" class="collection-paper collection-stack">
-              <section class="collection-card collection-intro collection-row">
-                <div
-                  ><h2>{{ definition.title }}</h2
-                  ><p class="collection-muted collection-description">{{
-                    definition.description || t('collectionForms.description')
-                  }}</p></div
-                >
-                <BButton v-if="!isMobile" type="text" @click="metadataOpen = true">{{
-                  t('collectionForms.editForm')
-                }}</BButton>
-              </section>
               <FormEditor :key="form.id" v-model="definition" :locked="!!form.published" />
             </div>
             <aside v-show="!isMobile || mobilePreview" class="collection-live-preview collection-card collection-stack">
@@ -185,7 +191,7 @@
             <BButton type="primary" :disabled="busy || !dirty" @click="save">{{
               busy ? t('collectionForms.saving') : t(dirty ? 'collectionForms.save' : 'collectionForms.savedLabel')
             }}</BButton>
-            <BButton v-if="form.status === 'draft'" :disabled="busy || dirty" @click="confirmAction('publish')">{{
+            <BButton v-if="form.status === 'draft'" :type="dirty ? 'secondary' : 'primary'" :disabled="busy || dirty" @click="confirmAction('publish')">{{
               t('collectionForms.publish')
             }}</BButton>
           </footer>
@@ -199,12 +205,18 @@
             >
             <div class="collection-records-filters">
               <BSelect
+                variant="compact"
+                :leading-icon="icon.todoWorkspace.calendar"
+                :highlighted="dateRange !== 'all'"
                 :value="dateRange"
                 :options="dateOptions"
                 :aria-label="t('collectionForms.dateFilter')"
                 @update:value="setDateRange"
               />
               <BSelect
+                variant="compact"
+                :leading-icon="icon.cloudSpace.filter"
+                :highlighted="responseState !== 'valid'"
                 v-model:value="responseState"
                 :options="responseOptions"
                 :aria-label="t('collectionForms.responseFilter')"
@@ -356,7 +368,11 @@
           </div>
         </section>
       </div>
-      <p v-else-if="!loading && !formId" class="collection-muted">{{ t('collectionForms.selectHint') }}</p>
+      <section v-else-if="!loading && !formId" class="collection-welcome">
+        <span class="is-forms" aria-hidden="true"><span class="illustration"></span></span>
+        <h2>{{ t('collectionForms.title') }}</h2>
+        <p>{{ t(forms.length ? 'collectionForms.selectHint' : 'collectionForms.subtitle') }}</p>
+      </section>
     </section>
     <BModal v-model:visible="statisticsInfo" :title="t('collectionForms.statisticsScope')" :show-footer="false"
       ><p>{{ t('collectionForms.statisticsHint') }}</p
@@ -469,7 +485,9 @@
           :class="{ 'is-draft': form.status === 'draft' }"
         >
           <h3>{{ t('collectionForms.management') }}</h3>
-          <p class="collection-muted">{{ t('collectionForms.publishingHint') }}</p>
+          <p class="collection-muted">{{
+            t(definition.membersOnly ? 'collectionForms.memberPublishingHint' : 'collectionForms.publishingHint')
+          }}</p>
           <BButton
             v-if="form.status === 'draft'"
             :disabled="busy || dirty"
@@ -626,6 +644,7 @@
   </main>
 </template>
 <script setup lang="ts">
+  import { requestUuid } from '@/utils/requestUuid';
   import ToolboxFeedback from '../components/ToolboxFeedback.vue';
   import ToolboxPageHeader from '../components/ToolboxPageHeader.vue';
   import './forms.css';
@@ -697,6 +716,11 @@
     loading = ref(false),
     listLoading = ref(false),
     tab = ref('responses');
+  const hasListFilters = computed(() => Boolean(search.value) || status.value !== 'all');
+  function clearListFilters() {
+    search.value = '';
+    status.value = 'all';
+  }
   const responses = ref<Submission[]>([]),
     total = ref(0),
     page = ref(1),
@@ -1066,7 +1090,7 @@
     });
   }
   function question(type: FormQuestion['type'], title: string): FormQuestion {
-    return { id: crypto.randomUUID(), type, title, required: true, options: [] };
+    return { id: requestUuid(), type, title, required: true, options: [] };
   }
   async function create() {
     const generation = detailGeneration;
@@ -1082,8 +1106,8 @@
       if (template.value === 'poll') {
         const q = question('single', t('collectionForms.templatePoll'));
         q.options = [
-          { id: crypto.randomUUID(), label: t('collectionForms.option1') },
-          { id: crypto.randomUUID(), label: t('collectionForms.option2') },
+          { id: requestUuid(), label: t('collectionForms.option1') },
+          { id: requestUuid(), label: t('collectionForms.option2') },
         ];
         questions.push(q);
       }
@@ -1271,6 +1295,11 @@
     void router.replace({ query });
   });
   watch([search, status, () => route.query.tagId], () => {
+    // 输入防抖期间也不让旧查询覆盖新筛选结果。
+    ++listGeneration;
+    listController?.abort();
+    listLoading.value = true;
+    listError.value = '';
     clearTimeout(debounce);
     debounce = setTimeout(loadList, 250);
   });
@@ -1298,10 +1327,18 @@
   });
 </script>
 
-<style scoped>
+<style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-artwork();
+  .collection-detail-content {
+    .toolbox-tabs();
+  }
   .collection-workspace {
     display: grid;
-    grid-template-columns: var(--ui-layout-280, 280px) minmax(0, 1fr);
+    grid-template-columns: var(--ui-layout-260, 260px) minmax(0, 1fr);
+    // 路由根节点固定铺满视口，只收窄内容，避免宽屏右侧露出不同底色。
+    padding-inline: max(0%, calc((100% - var(--ui-layout-1260, 1260px) - var(--ui-space-48, 48px)) / 2));
     grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
     min-height: 0;
@@ -1309,7 +1346,7 @@
   }
   .collection-page-header {
     grid-column: 1 / -1;
-    margin: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    margin: var(--ui-space-16, 16px) var(--ui-space-24, 24px) var(--ui-space-20, 20px);
   }
   .collection-header-more.b_btn {
     width: var(--ui-control-44, 44px);
@@ -1318,12 +1355,12 @@
   }
   .collection-directory {
     overflow: auto;
-    padding: var(--ui-space-16, 16px);
+    padding: 0 var(--ui-space-20, 20px) var(--ui-space-20, 20px) var(--ui-space-24, 24px);
     border-right: 1px solid var(--workspace-border);
   }
   .collection-detail {
     overflow: auto;
-    padding: var(--ui-space-24, 24px);
+    padding: 0 var(--ui-space-24, 24px) var(--ui-space-24, 24px);
     min-width: 0;
   }
   .collection-directory .collection-entry {
@@ -1365,6 +1402,10 @@
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
     }
+    .collection-directory {
+      border-inline-end: 0;
+      .workspace-panel-backdrop();
+    }
     .collection-workspace.has-form .collection-directory {
       display: none;
     }
@@ -1385,7 +1426,7 @@
   }
   .collection-workspace {
     width: 100%;
-    background: var(--workspace-content);
+    background: var(--background-color);
   }
   .collection-response {
     padding: var(--ui-space-12, 12px);
@@ -1415,16 +1456,10 @@
   .collection-response .collection-entry-title {
     color: var(--workspace-text);
   }
-  .collection-detail {
-    background: var(--workspace-canvas);
-  }
-  .collection-directory {
-    background: var(--workspace-open-canvas);
-    gap: var(--ui-space-20, 20px);
-  }
+
 
   .collection-entry.is-active {
-    background: var(--workspace-hover);
+    background: var(--workspace-purple-selected);
     box-shadow: inset 3px 0 var(--workspace-purple-text);
   }
   .collection-entry small {
@@ -1435,7 +1470,7 @@
 
   .collection-editor-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-280, 280px);
+    grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
     gap: var(--ui-space-24, 24px);
     align-items: start;
     width: 100%;
@@ -1445,20 +1480,7 @@
   .collection-paper {
     min-width: 0;
   }
-  .collection-intro h2 {
-    margin: 0;
-    font-size: var(--ui-font-20, 20px);
-    overflow-wrap: anywhere;
-  }
-  .collection-intro p {
-    margin: var(--ui-space-8, 8px) 0 0;
-  }
-  .collection-intro > div {
-    min-width: 0;
-  }
-  .collection-intro > .b_btn {
-    flex: none;
-  }
+
   .collection-create-body label {
     display: flex;
     flex-direction: column;
@@ -1599,9 +1621,7 @@
       padding: var(--ui-space-16, 16px);
       background: var(--workspace-canvas);
     }
-    .collection-intro h2 {
-      font-size: var(--ui-font-16, 16px);
-    }
+
   }
   .collection-mobile-settings.b_btn {
     width: 100%;
@@ -1625,7 +1645,7 @@
     }
   }
   .collection-directory {
-    gap: var(--ui-space-16, 16px);
+    gap: var(--ui-space-12, 12px);
   }
   .collection-directory > p {
     margin: 0;
@@ -1635,9 +1655,6 @@
     padding: var(--ui-space-12, 12px);
   }
 
-  .collection-paper .collection-intro {
-    padding: var(--ui-space-16, 16px);
-  }
   @media (max-width: 768px) {
     .collection-more {
       padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
@@ -1653,7 +1670,8 @@
     color: var(--workspace-text);
   }
   .collection-directory .collection-entry.is-active {
-    background: var(--workspace-hover);
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
   .collection-entry-heading,
   .collection-entry-meta {
@@ -1677,19 +1695,8 @@
     font-size: var(--ui-font-12, 12px);
     font-weight: 500;
   }
-  .collection-paper {
-    padding: var(--ui-space-16, 16px);
-    border: 1px solid var(--workspace-border);
-    border-radius: var(--ui-space-8, 8px);
-    background: var(--workspace-content);
-  }
-  .collection-editor-layout {
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-320, 320px);
-    gap: var(--ui-space-20, 20px);
-  }
-  .collection-paper :deep(.collection-card),
-  .collection-settings-rail :deep(.collection-card) {
-    border-radius: var(--ui-space-8, 8px);
+  .collection-paper :deep(.collection-card) {
+    border-radius: 14px;
   }
   .collection-publish-card > .b_btn {
     width: 100%;
@@ -1734,12 +1741,11 @@
     background: var(--workspace-hover);
   }
 
-  .collection-editor-layout {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  }
   .collection-live-preview {
     position: sticky;
-    top: var(--ui-space-64, 64px);
+    top: 0;
+    background: var(--workspace-canvas);
+    border-color: transparent;
     min-width: 0;
     max-height: calc(100vh - var(--ui-layout-200, 200px));
     overflow: auto;
@@ -1754,9 +1760,7 @@
   .collection-live-preview :deep(.collection-renderer h1) {
     font-size: var(--ui-font-20, 20px);
   }
-  .collection-live-preview :deep(.collection-question) {
-    padding: var(--ui-space-12, 12px);
-  }
+
   .collection-preview-switch {
     justify-content: flex-start;
   }
@@ -1771,10 +1775,6 @@
       position: static;
       max-height: none;
       width: 100%;
-    }
-    .collection-directory {
-      background: var(--workspace-canvas);
-      gap: var(--ui-space-12, 12px);
     }
     .collection-directory .collection-entry {
       background: var(--workspace-content);
@@ -1803,9 +1803,7 @@
       background: var(--workspace-content);
       box-shadow: inset 0 0 0 1px var(--workspace-border);
     }
-    .collection-paper .collection-intro {
-      padding: var(--ui-space-12, 12px);
-    }
+
     .collection-mobile-save {
       margin-inline: calc(-1 * var(--ui-space-16, 16px));
       padding-inline: var(--ui-space-16, 16px);
@@ -2033,6 +2031,85 @@
       font-size: var(--ui-font-12, 12px);
     }
   }
+  .collection-welcome {
+    margin: auto;
+    text-align: center;
+    max-width: var(--ui-layout-460, 460px);
+    padding-block: var(--ui-space-40, 40px);
+  }
+  .collection-welcome .is-forms {
+    display: block;
+    width: var(--ui-layout-140, 140px);
+    margin-inline: auto;
+  }
+  .collection-welcome h2 {
+    font-size: var(--ui-font-20, 20px);
+    margin: var(--ui-space-16, 16px) 0 var(--ui-space-8, 8px);
+  }
+  .collection-welcome p {
+    font-size: var(--ui-font-14, 14px);
+    color: var(--workspace-muted);
+    margin: 0;
+  }
+  .collection-form-heading,
+  .collection-form-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-12, 12px);
+  }
+  .collection-form-heading {
+    justify-content: space-between;
+  }
+  .collection-form-title {
+    min-width: 0;
+  }
+  .collection-detail .collection-form-title h1 {
+    margin: 0;
+    font-size: var(--ui-font-20, 20px);
+    overflow-wrap: anywhere;
+  }
+  .collection-live-preview :deep(.collection-renderer) {
+    padding: var(--ui-space-20, 20px);
+    border-radius: 12px;
+    background: var(--workspace-content);
+  }
+  .collection-records {
+    box-shadow: var(--surface-card-shadow);
+  }
+  @media (max-width: 1100px) {
+    .collection-live-preview {
+      position: static;
+      max-height: none;
+    }
+  }
+  @media (max-width: 767px) {
+    .collection-page-header {
+      margin: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
+    }
+    .collection-detail {
+      padding-top: var(--ui-space-4, 4px);
+    }
+    .collection-detail-content :deep(.tab-container.is-pill) {
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .collection-detail-content :deep(.tab-container.is-pill .tab) {
+      flex: 1;
+      white-space: normal;
+      min-width: 0;
+      padding-inline: var(--ui-space-4, 4px);
+    }
+    .collection-live-preview {
+      padding: 0;
+      background: transparent;
+    }
+    .collection-live-preview :deep(.collection-renderer) {
+      padding: var(--ui-space-16, 16px);
+      border: 1px solid var(--workspace-border);
+    }
+  }
+
 </style>
 
 <style scoped>

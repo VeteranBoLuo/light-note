@@ -13,10 +13,8 @@ import { toolboxError } from './errors.js';
 export const TOOLBOX_QUOTE_TTL_MS = 10 * 60_000;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9._:@/-]{1,128}$/u;
 const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9:_-]{12,64}$/u;
-const PAID_PRICE_RANGES = Object.freeze({
-  material_to_note: Object.freeze({ min: 8, max: 30 }),
-  ocr_to_text: Object.freeze({ min: 5, max: 30 }),
-});
+// Only non-AI services with an explicit per-run price can issue new points quotes.
+const SERVICE_POINT_PRICES = Object.freeze({});
 
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -187,15 +185,13 @@ export function normalizeToolboxInput(toolId, rawInput) {
   return Object.freeze({ resourceRefs: Object.freeze(resourceRefs), sourceIds: Object.freeze(sourceIds), options, ...(toolId === 'translation' && input.text ? { text: input.text } : {}) });
 }
 
-export function quoteToolboxPoints(toolId, { itemCount, totalBytes = 0 } = {}) {
-  const count = Math.max(0, Math.floor(Number(itemCount) || 0));
-  const sizeMiB = Math.max(0, Number(totalBytes) || 0) / (1024 * 1024);
-  let points;
-  if (toolId === 'material_to_note') points = 8 + Math.max(0, count - 2) * 3;
-  else if (toolId === 'ocr_to_text') points = 5 + Math.max(0, count - 1) * 2 + Math.ceil(sizeMiB / 2) * 2;
-  else throw toolboxError('TOOLBOX_QUOTE_NOT_REQUIRED', '该工具无需服务端报价');
-  const range = PAID_PRICE_RANGES[toolId];
-  return Math.min(range.max, Math.max(range.min, Math.floor(points)));
+export function quoteToolboxPoints(toolId) {
+  const tool = getToolboxTool(toolId);
+  const price = SERVICE_POINT_PRICES[toolId];
+  if (tool?.billingMedium !== 'points' || !Number.isSafeInteger(price) || price <= 0) {
+    throw toolboxError('TOOLBOX_QUOTE_NOT_REQUIRED', '该工具不支持积分报价');
+  }
+  return price;
 }
 
 export function getPublicToolboxCatalog({ disabledToolIds = [] } = {}) {
@@ -210,7 +206,7 @@ export function getPublicToolboxCatalog({ disabledToolIds = [] } = {}) {
       ...(definition.billingMedium === 'ai_quota'
         ? { price: { kind: 'quota', currency: 'ai_quota', min: 0, max: 0 } }
         : definition.billingMedium === 'points'
-        ? { price: { kind: 'quote', currency: 'points', ...(PAID_PRICE_RANGES[definition.id] || { min: 0, max: 0 }) } }
+        ? { price: { kind: 'fixed', currency: 'points', min: quoteToolboxPoints(definition.id), max: quoteToolboxPoints(definition.id) } }
         : { price: { kind: 'free', currency: null, min: 0, max: 0 } }),
     })),
   };
@@ -224,7 +220,6 @@ export function getDisabledToolIds(env = process.env) {
 }
 
 export const toolboxCatalogInternals = Object.freeze({
-  PAID_PRICE_RANGES,
   SAFE_ID_PATTERN,
   canonicalize,
   normalizeOptions,

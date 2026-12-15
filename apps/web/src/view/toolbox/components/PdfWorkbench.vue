@@ -1,7 +1,14 @@
 <template>
   <section class="pdf-workbench" :aria-label="t('toolbox.tool.pdf_organizer.name')">
     <nav class="pdf-workbench__navigation" :aria-label="t('toolbox.tool.pdf_organizer.name')">
-      <BTabs v-model:active-tab="activeMode" :variant="mobile ? 'pill' : 'line'" :options="modeOptions" />
+      <BSelect
+        variant="compact"
+        v-if="mobile"
+        v-model:value="activeMode"
+        :aria-label="t('toolbox.tool.pdf_organizer.name')"
+        :options="modeOptions.map(({ key, label }) => ({ value: key, label }))"
+      />
+      <BTabs v-else v-model:active-tab="activeMode" variant="pill" :options="modeOptions" />
     </nav>
 
     <KeepAlive>
@@ -17,6 +24,7 @@
   import { computed, provide, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { ToolboxToolId } from '@lightnote/shared/toolbox-protocol';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import DocumentTextWorkbench from './DocumentTextWorkbench.vue';
@@ -50,6 +58,10 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '../toolboxPresentation.less';
+  .pdf-workbench__navigation {
+    .toolbox-tabs();
+  }
   .pdf-workbench {
     min-width: 0;
     display: grid;
@@ -58,37 +70,27 @@
 
   .pdf-workbench__navigation {
     min-width: 0;
-    border-bottom: 1px solid var(--surface-border-color);
+    max-width: var(--ui-layout-640, 640px);
   }
-
+  .pdf-workbench__navigation :deep(.tab-container) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
   .pdf-workbench__navigation :deep(.tab) {
     min-height: var(--ui-control-36, 36px);
-    padding-inline: var(--ui-space-12, 12px);
+    justify-content: center;
+    padding-inline: var(--ui-space-10, 10px);
+    white-space: normal;
   }
-
   @media (max-width: 767px) {
     .pdf-workbench__navigation {
-      border: 0;
+      max-width: none;
     }
-
-    .pdf-workbench__navigation :deep(.tab-container) {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--ui-space-6, 6px);
+    .pdf-workbench__navigation :deep(.b-select) {
+      width: 100%;
     }
-
-    .pdf-workbench__navigation :deep(.tab) {
+    .pdf-workbench__navigation :deep(.select-trigger) {
       min-height: var(--mobile-touch-size);
-      justify-content: center;
-      padding-inline: var(--ui-space-4, 4px);
-      text-align: center;
-      white-space: normal;
-      border: 1px solid var(--surface-border-color);
-    }
-
-    .pdf-workbench__navigation :deep(.tab.is-active) {
-      border-color: var(--primary-color);
-      color: var(--primary-color);
     }
   }
 </style>

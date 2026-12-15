@@ -12,7 +12,7 @@ export interface PendingPdfExcerpt {
   /** 整理后的正文，插入不了时复制到剪贴板。 */
   text: string;
   fileId: string;
-  page: number;
+  page?: number;
   /** 发起摘录时所在的云空间预览地址，手机「回到 PDF」优先按浏览器返回回到这里。 */
   returnTo: string;
 }

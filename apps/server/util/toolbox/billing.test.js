@@ -16,6 +16,17 @@ describe('toolbox billing', () => {
     expect(resolveToolboxActualPoints({ quotedPoints: 20, outcome: 'cancelled' })).toBe(0);
   });
 
+  it.each(['ai_quota', 'membership'])('releases %s when a PDF has a readable text layer', async (medium) => {
+    const connection = { query: vi.fn(async () => [{ affectedRows: 1 }]) };
+    const result = await settleReservedToolboxBilling(connection, {
+      id: 'job', user_id: 'owner', tool_id: 'ocr_to_text', billing_medium: medium, billing_status: 'quoted',
+    }, { outcome: 'succeeded', deterministicOcr: true });
+    expect(result).toMatchObject({ actualPoints: 0, refundedPoints: 0, billingStatus: 'released' });
+    const sql = connection.query.mock.calls.map(([statement]) => statement).join(' ');
+    expect(sql.includes('DELETE FROM membership_tool_uses')).toBe(medium === 'membership');
+    expect(sql).not.toMatch(/points_log|user_growth/);
+  });
+
   it('refunds the points reservation for deterministic OCR with no model call', async () => {
     const connection = { query: vi.fn(async () => [{ affectedRows: 1 }]) };
     const result = await settleReservedToolboxBilling(

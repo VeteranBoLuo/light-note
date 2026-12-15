@@ -2,7 +2,7 @@
   <section class="translation-history">
     <header class="history-header">
       <h2>{{ t('translation.history') }}</h2>
-      <BButton class="history-manage" type="text" :disabled="deleting" @click="toggleManage">{{
+      <BButton class="history-manage" type="text" :disabled="deleting || !!pendingId" @click="toggleManage">{{
         t(managing ? 'translation.finishManaging' : 'translation.manageHistory')
       }}</BButton>
     </header>
@@ -20,6 +20,7 @@
           class="history-row"
           :class="{ selected: item.id === selected }"
           :disabled="disabled || deleting || (managing && !canDelete(item))"
+          :aria-busy="item.id === pendingId || undefined"
           :aria-pressed="managing ? checked.includes(item.id) : item.id === selected"
           @click="managing ? toggleChecked(item.id) : emit('select', item.id)"
         >
@@ -28,7 +29,8 @@
           }}</strong>
           <small class="history-meta">
             <span>{{ languageName(item.targetLanguage) }}</span>
-            <time>{{ formatDate(item.createdAt) }}</time>
+            <BLoading v-if="item.id === pendingId" class="history-row-loading" inline loading :title="t('common.loading')" />
+            <time v-else>{{ formatDate(item.createdAt) }}</time>
           </small>
           <BChip v-if="item.status !== 'succeeded'" :tone="toolboxJobStatusTone(item.status)">{{
             t('translation.historyStatus.' + item.status)
@@ -67,6 +69,7 @@
   import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { fetchTranslationHistory, deleteTranslationHistory, type ToolboxJob } from '@/api/toolbox';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import { toolboxJobStatusTone } from '@/config/toolbox';
@@ -132,7 +135,7 @@
   }
   const listRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(listRef);
-  const props = defineProps<{ selected: string; disabled: boolean; revision: number }>();
+  const props = defineProps<{ selected: string; pendingId?: string; disabled: boolean; revision: number }>();
   const emit = defineEmits<{ select: [id: string]; deleted: [ids: string[]] }>();
   const { t, locale } = useI18n();
   const user = useUserStore(),
@@ -284,8 +287,8 @@
     color: var(--text-color);
   }
   .history-row.selected {
-    border-color: var(--surface-border-color);
-    background: var(--background-color);
+    border-color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
   .history-row.selected::before {
     content: '';
@@ -312,6 +315,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .history-meta .history-row-loading {
+    min-height: 0;
+    font: inherit;
+  }
   .history-meta time {
     flex-shrink: 0;
   }
@@ -332,4 +339,13 @@
     padding-top: var(--ui-space-12, 12px);
     margin: 0;
   }
+  @media (min-width: 768px) {
+    .translation-history {
+      padding: 0 var(--ui-space-20, 20px) 0 0;
+    }
+    .history-header h2 {
+      font-size: var(--ui-font-16, 16px);
+    }
+  }
+
 </style>

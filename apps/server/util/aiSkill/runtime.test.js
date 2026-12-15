@@ -4,6 +4,7 @@ import { createAiGateway } from '../agent/aiGateway.js';
 import { executeAiSkill } from './runtime.js';
 import helpAnswer from './skills/helpAnswer.js';
 import bookmarkParse from './skills/bookmarkParseSkill.js';
+import { DOCUMENT_SUMMARY_MEMBER_FREE_CHARS } from './skills/documentSummarySkill.js';
 
 function createExecutionPersistence() {
   return {
@@ -44,6 +45,131 @@ function resolvedContext(scopeDigest) {
 }
 
 describe('executeAiSkill', () => {
+  it.each(['search.summarize_selected', 'search.compare_selected', 'tag.analyze', 'tag.ask', 'note.batch_summarize', 'note.batch_compare'])('%s uses ordinary billing when daily member uses are exhausted', async (skillId) => {
+    const payload = { ...request(), skillId };
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const runExecution = vi.fn();
+    const reserveMemberSkill = vi.fn().mockRejectedValue(Object.assign(new Error(), { code: 'MEMBERSHIP_DAILY_LIMIT' }));
+    const deps = { assertDomainEnabled: vi.fn(), runExecution, reserveMemberSkill };
+    await executeAiSkill(payload, { user }, deps);
+    expect(reserveMemberSkill).toHaveBeenCalledWith('u-1', 'resource', payload.requestId);
+    expect(runExecution).toHaveBeenCalledOnce();
+    expect(runExecution.mock.calls[0][0].billingPolicy).toBe('user');
+  });
+
+  it('待办提取保留模型用量，空预览结算为零，有依据的草稿只结算一次', async () => {
+    const persistence = createExecutionPersistence();
+    const quota = {
+      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 30000, reservationKey: 'todo-preview' }),
+      reconcile: vi.fn().mockResolvedValue(true),
+    };
+    const provider = vi.fn().mockResolvedValue({
+      content: 'fixture',
+      usage: { promptTokens: 9, completionTokens: 3, totalTokens: 12 },
+      usageStatus: 'reported',
+    });
+    const gateway = createAiGateway({ completeClient: provider, streamClient: vi.fn() });
+    const text = '请提交周报';
+    const draft = { title: '提交周报', sourceQuote: text, sourceCitation: 1, timing: 'none', owner: 'self' };
+    for (const candidates of [[], [draft]]) {
+      const result = await executeAiSkill(
+        { ...request(), skillId: 'toolbox.extract_todos', input: { text } },
+        { user: { id: 'u-1', role: 'user' }, headers: {}, body: {} },
+        {
+          assertDomainEnabled: () => {},
+          resolveContext: async () => resolvedContext('a'.repeat(64)),
+          persistence,
+          execution: { quota },
+          skillDependencies: {
+            callStructuredSkillModel: async ({ messages, modelPolicy, trace, validateArguments }) => {
+              await gateway.complete(messages, { ...modelPolicy, trace });
+              return validateArguments({ candidates });
+            },
+          },
+        },
+      );
+      expect(result.result.writeCommitted).toBe(false);
+      expect(result.result.candidates).toHaveLength(candidates.length);
+    }
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(persistence.insertAiProviderSpan).toHaveBeenCalledTimes(2);
+    expect(quota.reconcile.mock.calls.map(([, tokens]) => tokens)).toEqual([0, 12]);
+  });
+
+  it('大段原文必须确认额度，免费预览没有待办时释放会员次数和用户费用', async () => {
+    const payload = { ...request(), skillId: 'toolbox.extract_todos', input: { text: '字'.repeat(5001) } };
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const reserveMemberSkill = vi.fn().mockResolvedValue(true);
+    const finishMemberUse = vi.fn();
+    const deps = {
+      assertDomainEnabled: vi.fn(), isLifetimeMember: async () => true,
+      resolveThread: async () => null, appendTurn: vi.fn(), reserveMemberSkill, finishMemberUse,
+      resolveContext: async () => resolvedContext('a'.repeat(64)),
+      skillDependencies: { callStructuredSkillModel: async ({ validateArguments }) => validateArguments({ candidates: [] }) },
+      runExecution: vi.fn(async (config, run) => {
+        const result = await run();
+        expect(config.resolveResultOutcome(result)).toEqual({ status: 'failed', errorCode: 'AI_TODO_NO_CANDIDATES' });
+        return result;
+      }),
+    };
+    await expect(executeAiSkill(payload, { user }, deps)).rejects.toMatchObject({
+      code: 'MEMBERSHIP_TODO_LIMIT', requiredTokens: expect.any(Number),
+    });
+    expect(deps.runExecution).not.toHaveBeenCalled();
+    await executeAiSkill(payload, { user, headers: { 'x-membership-paid-confirmed': '1' } }, deps);
+    expect(deps.runExecution.mock.calls[0][0].billingPolicy).toBe('user');
+    expect(reserveMemberSkill).not.toHaveBeenCalled();
+    const small = { ...payload, requestId: crypto.randomUUID(), input: { text: '字'.repeat(5000) } };
+    await expect(executeAiSkill(small, { user }, deps)).resolves.toMatchObject({
+      status: 'preview_ready', result: { candidates: [], writeCommitted: false },
+    });
+    expect(deps.runExecution.mock.calls[1][0].billingPolicy).toBe('system');
+    expect(finishMemberUse).toHaveBeenCalledExactlyOnceWith(expect.anything(), user.id, 'workshop', `todos:${small.requestId}`, false);
+  });
+
+  it('会员长 PDF 先返回报价，确认后按普通额度执行，且不预占共享次数', async () => {
+    const summary = { ...request(), skillId: 'toolbox.summarize_text', input: { title: 'sample.pdf', text: '字'.repeat(DOCUMENT_SUMMARY_MEMBER_FREE_CHARS + 1) } };
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const runExecution = vi.fn();
+    const reserveMemberSkill = vi.fn();
+    const deps = { assertDomainEnabled: vi.fn(), isLifetimeMember: async () => true, runExecution, reserveMemberSkill };
+    await expect(executeAiSkill(summary, { user }, deps)).rejects.toMatchObject({
+      code: 'MEMBERSHIP_SUMMARY_TOO_LONG', requiredTokens: expect.any(Number),
+    });
+    expect(runExecution).not.toHaveBeenCalled();
+    expect(reserveMemberSkill).not.toHaveBeenCalled();
+    await executeAiSkill(summary, { user, headers: { 'x-membership-paid-confirmed': '1' } }, deps);
+    expect(runExecution).toHaveBeenCalledOnce();
+    expect(runExecution.mock.calls[0][0]).toMatchObject({ billingPolicy: 'user' });
+    expect(reserveMemberSkill).not.toHaveBeenCalled();
+  });
+
+  it('正好两万字的会员 PDF 成功交付一次，失败归还一次预占', async () => {
+    const summary = { ...request(), skillId: 'toolbox.summarize_text', input: { title: 'sample.pdf', text: '字'.repeat(DOCUMENT_SUMMARY_MEMBER_FREE_CHARS) } };
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const reserveMemberSkill = vi.fn().mockResolvedValue(true);
+    const finishMemberUse = vi.fn();
+    const commitValidatedResult = vi.fn();
+    const callModel = vi.fn().mockResolvedValue({ kind: 'grounded_markdown', content: 'PDF 摘要' });
+    const deps = {
+      assertDomainEnabled: vi.fn(), resolveThread: async () => null, appendTurn: vi.fn(), reserveMemberSkill, finishMemberUse,
+      commitValidatedResult, callModel, resolveContext: async () => resolvedContext('a'.repeat(64)),
+      runExecution: async (config, run) => {
+        expect(config).toMatchObject({ billingPolicy: 'system', maxUserProviderCalls: 1 });
+        return run();
+      },
+    };
+    await expect(executeAiSkill(summary, { user }, deps)).resolves.toMatchObject({ status: 'completed' });
+    expect(reserveMemberSkill).toHaveBeenCalledOnce();
+    expect(commitValidatedResult).toHaveBeenCalledWith(expect.objectContaining({ summaryReservation: `summary:${summary.requestId}` }));
+    expect(finishMemberUse).not.toHaveBeenCalled();
+    const retry = { ...summary, requestId: crypto.randomUUID() };
+    callModel.mockRejectedValueOnce(new Error('fixture provider failed'));
+    await expect(executeAiSkill(retry, { user }, deps)).rejects.toThrow('fixture provider failed');
+    expect(commitValidatedResult).toHaveBeenCalledOnce();
+    expect(finishMemberUse).toHaveBeenCalledExactlyOnceWith(expect.anything(), user.id, 'workshop', `summary:${retry.requestId}`, false);
+  });
+
   it.each([
     'BOOKMARK_PAGE_UNREADABLE',
     'BOOKMARK_PAGE_NOT_FOUND',

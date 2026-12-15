@@ -4,17 +4,15 @@
     class="toolbox-workbench"
     :class="{
       'is-resource-workspace': resourceWorkspaceActive,
-      'has-source-guide': hasSourceGuide,
-      'is-local-workspace': Boolean(localToolComponent),
+      'has-mobile-execute': hasMobileExecute,
       'is-utility-workspace': isUtilityWorkbench,
       'is-image-workbench': toolId === 'image_workbench',
       'is-image-repair-workspace': isImageRepair,
       'is-project-detail': routeToolId.endsWith('_workspace') && Boolean(route.query.workspace),
-      'is-project-list': routeToolId.endsWith('_workspace') && !route.query.workspace,
     }"
     data-mobile-resource-scroll
   >
-    <div class="toolbox-workbench__inner">
+    <div class="toolbox-workbench__inner" :class="{ 'has-restore-message': restoreMessage }">
       <ToolboxPageHeader
         v-if="!tool || !tool.id.endsWith('_workspace')"
         :tool-id="toolId"
@@ -98,21 +96,8 @@
                 }"
               >
                 <section class="toolbox-workflow-card is-sources">
-                  <div class="toolbox-workflow-card__head">
-                    <span>{{ t('toolbox.workbench.sourceStep') }}</span>
-                    <h2>{{
-                      tool.id === 'ocr_to_text'
-                        ? t('toolbox.workbench.ocrSectionTitle')
-                        : t('toolbox.workbench.sourceSectionTitle')
-                    }}</h2>
-                    <p>{{
-                      tool.id === 'ocr_to_text'
-                        ? t('toolbox.workbench.ocrSectionDescription')
-                        : t('toolbox.workbench.sourceSectionDescription')
-                    }}</p>
-                  </div>
-
                   <ToolboxResourceSelector
+                    :title="t(tool.id === 'ocr_to_text' ? 'toolbox.workbench.ocrSectionTitle' : 'toolbox.workbench.sourceSectionTitle')"
                     v-model="selectedResources"
                     :allowed-types="allowedTypes"
                     :expand-note-branches="tool.id !== 'ocr_to_text'"
@@ -180,9 +165,9 @@
                 <aside v-auto-scrollbar class="toolbox-workflow-rail">
                   <section v-if="workflow" class="toolbox-workflow-card is-design">
                     <div class="toolbox-workflow-card__head">
-                      <span>{{ t('toolbox.workbench.designStep') }}</span>
+
                       <h2>{{ workflowText('designTitle') }}</h2>
-                      <p>{{ workflowText('designDescription') }}</p>
+
                     </div>
 
                     <div class="toolbox-intents">
@@ -290,7 +275,7 @@
                       }}</p>
                     </div>
                     <div class="toolbox-workflow-card__head">
-                      <span>{{ t('toolbox.workbench.designStep') }}</span>
+
                       <h2>{{ t('toolbox.workbench.ocrOutputTitle') }}</h2>
                       <p>{{ t('toolbox.tool.ocr_to_text.description') }}</p>
                     </div>
@@ -302,7 +287,7 @@
                     </ol>
                   </section>
 
-                  <section class="toolbox-paid-panel__footer" :class="{ 'has-billing-choice': supportsAiQuota }">
+                  <section class="toolbox-paid-panel__footer">
                     <strong class="toolbox-run-summary__title">{{ t('toolbox.workbench.runSummaryTitle') }}</strong>
                     <dl class="toolbox-run-summary">
                       <div>
@@ -320,35 +305,16 @@
                         <dd>{{ selectedBillingSummary }}</dd>
                       </div>
                     </dl>
-                    <div
-                      v-if="supportsAiQuota"
-                      class="toolbox-billing-choice"
-                      role="radiogroup"
-                      :aria-label="t('toolbox.workbench.billingChoiceTitle')"
-                    >
-                      <BButton
-                        v-for="medium in billingChoices"
-                        :key="medium.value"
-                        class="toolbox-billing-choice__item"
-                        :class="{ 'is-selected': selectedBillingMedium === medium.value }"
-                        :aria-checked="selectedBillingMedium === medium.value"
-                        role="radio"
-                        :disabled="quoting || uploading"
-                        @click="selectedBillingMedium = medium.value"
-                      >
-                        <SvgIcon :src="medium.icon" size="17" />
-                        <span
-                          ><strong>{{ medium.label }}</strong
-                          ><small>{{ medium.hint }}</small></span
-                        >
-                      </BButton>
-                    </div>
+                    <small v-if="supportsAiQuota" class="toolbox-quote-next">{{
+                      t('toolbox.workbench.aiQuotaBillingHint', { balance: aiQuotaBalanceLabel })
+                    }}</small>
                     <p v-if="tool.executionMode === 'ai_skill'" class="toolbox-reading-scope">{{
                       t('toolbox.workbench.readingScope')
                     }}</p>
                     <div class="toolbox-billing-note"
                       ><SvgIcon :src="selectedBillingIcon" size="16" /><span>{{ selectedBillingRule }}</span></div
                     >
+                    <small v-if="!isBasicOcr" class="toolbox-quote-next">{{ t('toolbox.workbench.quoteNext') }}</small>
                     <BButton type="primary" :loading="quoting || uploading" :disabled="!canQuote" @click="requestQuote">
                       {{ quoting ? t('common.loading') : generateLabel }}
                       <SvgIcon :src="icon.toolbox.arrow" size="15" />
@@ -361,30 +327,33 @@
             <template v-else>
               <section class="toolbox-confirmation">
                 <div class="toolbox-workflow-card__head">
-                  <span>{{ t('toolbox.workbench.confirmStep') }}</span>
                   <h2>{{ t('toolbox.workbench.quoteTitle') }}</h2>
+                  <small>{{ t('toolbox.workbench.quoteExpires', { time: formatQuoteExpiry(quote.expiresAt) }) }}</small>
                 </div>
-
+                <div class="toolbox-quote__sources">
+                  <strong>{{ t('toolbox.workbench.quoteSources', { count: selectedCount }) }}</strong>
+                  <span v-if="workflow && selectedIntent">
+                    {{ workflowText(`intents.${selectedIntent}.label`) }} · {{ detailOptions.find(option => option.value === detailLevel)?.label }}
+                  </span>
+                  <p>{{ quoteSourceNames }}</p>
+                </div>
                 <div class="toolbox-quote">
                   <span class="toolbox-quote__icon" :class="`is-${quote.billingMedium}`"
                     ><SvgIcon :src="quoteBillingIcon" size="27"
                   /></span>
                   <div class="toolbox-quote__copy">
-                    <span>{{ t('toolbox.workbench.runCost') }}</span>
+                    <span>{{ t(quote.billingMedium === 'points' ? 'toolbox.workbench.quotePoints' : 'toolbox.workbench.runCost') }}</span>
                     <strong>{{ quoteCostLabel }}</strong>
-                    <small>{{
-                      t('toolbox.workbench.quoteExpires', { time: formatQuoteExpiry(quote.expiresAt) })
-                    }}</small>
                   </div>
-                  <div class="toolbox-quote__balance">
+                  <div v-if="quote.billingMedium !== 'membership'" class="toolbox-quote__balance" :class="{ 'is-insufficient': insufficientBilling }">
                     <span>{{
-                      t(quote.billingMedium === 'points' ? 'growth.points' : 'toolbox.workbench.aiQuotaAvailable')
+                      t(quote.billingMedium === 'points' ? 'toolbox.workbench.quoteBalance' : 'toolbox.workbench.aiQuotaAvailable')
                     }}</span>
                     <strong>{{ quoteBalanceLabel }}</strong>
                   </div>
                 </div>
                 <div class="toolbox-quote__rules">
-                  <p
+                  <p v-if="quote.billingMedium !== 'membership'"
                     ><SvgIcon :src="icon.message.info" size="16" />{{
                       quote.billingMedium === 'points'
                         ? t('toolbox.workbench.balanceAfter', { points: quote.quotedPoints })
@@ -394,14 +363,12 @@
                   <p><SvgIcon :src="icon.toolbox.local" size="16" />{{ quoteBillingRule }}</p>
                 </div>
                 <div v-if="insufficientBilling" class="toolbox-quote__insufficient" role="alert">{{
-                  t(
-                    quote.billingMedium === 'points'
-                      ? 'toolbox.workbench.insufficientPoints'
-                      : 'toolbox.workbench.insufficientAiQuota',
-                  )
+                  quote.billingMedium === 'points'
+                    ? t('toolbox.workbench.quoteShortfall', { count: quote.quotedPoints - Number(growth?.points) })
+                    : t('toolbox.workbench.insufficientAiQuota')
                 }}</div>
-                <div class="toolbox-quote__actions">
-                  <BButton @click="quote = null">{{ t('toolbox.workbench.changeInput') }}</BButton>
+                <div class="toolbox-quote__actions" :class="{ 'is-insufficient': insufficientBilling }">
+                  <BButton :type="insufficientBilling ? 'primary' : 'secondary'" :disabled="starting" @click="quote = null">{{ t('toolbox.workbench.changeInput') }}</BButton>
                   <BButton type="primary" :loading="starting" :disabled="insufficientBilling" @click="startJob">
                     {{ starting ? t('toolbox.workbench.starting') : t('toolbox.workbench.start') }}
                     <SvgIcon :src="icon.toolbox.arrow" size="15" />
@@ -413,9 +380,12 @@
         </section>
       </template>
     </div>
-    <section v-if="tool && ['ai_skill', 'worker'].includes(tool.executionMode)" class="toolbox-mobile-execute">
+    <section v-if="tool && hasMobileExecute" class="toolbox-mobile-execute">
       <span>{{ t('toolbox.workbench.runSummarySelected', { count: selectedCount, max: tool.input.maxItems }) }}</span>
-      <BButton v-if="quote" type="primary" :loading="starting" :disabled="insufficientBilling" @click="startJob">{{
+      <BButton v-if="quote && insufficientBilling" type="primary" @click="quote = null">
+        {{ t('toolbox.workbench.changeInput') }}
+      </BButton>
+      <BButton v-else-if="quote" type="primary" :loading="starting" @click="startJob">{{
         t('toolbox.workbench.start')
       }}</BButton>
       <BButton
@@ -479,7 +449,7 @@
     saveToolboxScrollSnapshot,
   } from '@/utils/toolboxNavigation';
   import { notifyToolboxTaskChange } from '@/utils/toolboxTaskState';
-  import { toolboxErrorMessageKey } from '@/utils/toolboxErrorPresentation';
+  import { toolboxErrorMessageKey, toolboxQuoteInvalidated } from '@/utils/toolboxErrorPresentation';
   import { recordToolboxRecentUse, toolboxRecentUseIdentityKey } from '@/utils/toolboxRecentUse';
   import type { ToolboxSelectedResource } from '@/utils/toolboxResourceSelection';
   import ToolboxResourceSelector from './components/ToolboxResourceSelector.vue';
@@ -526,7 +496,9 @@
   const detailLevel = ref<'concise' | 'balanced' | 'detailed'>('balanced');
   const ocrMode = ref<'ai' | 'basic'>('ai');
   const isBasicOcr = computed(() => tool.value?.id === 'ocr_to_text' && ocrMode.value === 'basic');
-  const selectedBillingMedium = ref<PaidBillingMedium>('points');
+  const selectedBillingMedium = computed<PaidBillingMedium>(() =>
+    tool.value?.billingMedia.includes('ai_quota') ? 'ai_quota' : 'points',
+  );
   const quote = ref<ToolboxQuote | null>(null);
   const quoting = ref(false);
   const uploading = ref(false);
@@ -544,9 +516,11 @@
   const generateLabel = computed(() =>
     isBasicOcr.value
       ? t('toolbox.workbench.startFreeOcr')
-      : hasSourceGuide.value
-        ? workflowText('generateLabel')
-        : t('toolbox.workbench.getQuote'),
+      : uploadFiles.value.some((entry) => !entry.sourceId)
+        ? t('toolbox.workbench.uploadQuote')
+        : hasSourceGuide.value
+          ? workflowText('generateLabel')
+          : t('toolbox.workbench.getQuote'),
   );
   const selectedIntent = ref(workflow.value?.defaultIntent || '');
   const ocrOutcomeKeys = ['searchable', 'separated', 'reusable'] as const;
@@ -559,13 +533,17 @@
   const selectedCount = computed(
     () => selectedResources.value.length + uploadFiles.value.length + restoredSources.value.length,
   );
-  const resourceWorkspaceActive = computed(
-    () =>
-      Boolean(tool.value) &&
-      !quote.value &&
-      tool.value?.executionMode !== 'browser' &&
-      tool.value?.executionMode !== 'service',
+  const quoteSourceNames = computed(() =>
+    [
+      ...selectedResources.value.map((item) => item.title),
+      ...restoredSources.value.map((item) => item.title),
+      ...uploadFiles.value.map((entry) => entry.file.name),
+    ].join(locale.value.startsWith('zh') ? '、' : ', '),
   );
+  const hasMobileExecute = computed(
+    () => tool.value?.executionMode === 'ai_skill' || tool.value?.executionMode === 'worker',
+  );
+  const resourceWorkspaceActive = computed(() => hasMobileExecute.value && !quote.value);
   const supportsAiQuota = computed(() => !isBasicOcr.value && Boolean(tool.value?.billingMedia.includes('ai_quota')));
   watch(ocrMode, () => {
     quote.value = null;
@@ -585,7 +563,7 @@
     ),
   );
   const insufficientBilling = computed(() => {
-    if (!quote.value) return false;
+    if (!quote.value || quote.value.billingMedium === 'membership') return false;
     if (quote.value.billingMedium === 'points') {
       return growth.value?.points != null && Number(growth.value.points) < quote.value.quotedPoints;
     }
@@ -618,26 +596,11 @@
       ? freeOcrDescription.value
       : t(selectedBillingMedium.value === 'ai_quota' ? 'toolbox.aiQuotaRule' : 'toolbox.pointsRule'),
   );
-  const billingChoices = computed(() => [
-    {
-      value: 'ai_quota' as const,
-      icon: icon.settings.ai,
-      label: t('toolbox.workbench.aiQuotaBilling'),
-      hint: t('toolbox.workbench.aiQuotaBillingHint', { balance: aiQuotaBalanceLabel.value }),
-    },
-    {
-      value: 'points' as const,
-      icon: icon.toolbox.coin,
-      label: t('toolbox.workbench.pointsBilling'),
-      hint: tool.value
-        ? t('toolbox.workbench.pointsBillingHint', { min: tool.value.price.min, max: tool.value.price.max })
-        : '',
-    },
-  ]);
   const quoteBillingIcon = computed(() =>
     quote.value?.billingMedium === 'ai_quota' ? icon.settings.ai : icon.toolbox.coin,
   );
   const quoteCostLabel = computed(() =>
+    quote.value?.billingMedium === 'membership' ? t('toolbox.workbench.quoteMember') :
     quote.value?.billingMedium === 'ai_quota'
       ? t('toolbox.workbench.aiQuotaActualUsage')
       : t('toolbox.pointsExact', { points: quote.value?.quotedPoints || 0 }),
@@ -650,6 +613,7 @@
         : Number(growth.value.points).toLocaleString(),
   );
   const quoteBillingRule = computed(() =>
+    quote.value?.billingMedium === 'membership' ? t('toolbox.workbench.quoteMemberRule') :
     quote.value?.billingMedium === 'ai_quota' ? t('toolbox.aiQuotaRule') : t('toolbox.pointsRule'),
   );
   const executionTitle = computed(() => {
@@ -748,7 +712,6 @@
     retrySourceWorkspace.value = undefined;
     question.value = '';
     detailLevel.value = 'balanced';
-    selectedBillingMedium.value = 'points';
     selectedIntent.value = workflow.value?.defaultIntent || '';
     quote.value = null;
     quoting.value = false;
@@ -779,7 +742,6 @@
         ocrUsage.value = catalog.ocrUsage;
         ocrPolicy.value = catalog.ocrPolicy;
         if (loaded) {
-          selectedBillingMedium.value = loaded.billingMedia.includes('ai_quota') ? 'ai_quota' : 'points';
           if (loaded.billingMedia.includes('ai_quota')) void loadAiQuota();
           recordToolboxRecentUse(user, loaded.id);
         }
@@ -944,6 +906,7 @@
       await router.push(`/toolbox/task/${job.id}`);
     } catch (error: any) {
       if (version === stateVersion) {
+        if (toolboxQuoteInvalidated(error)) quote.value = null;
         if (error.code === 'TOOLBOX_OCR_DAILY_LIMIT' && error.data?.resetsAt) ocrUsage.value = error.data;
         message.error(t(toolboxErrorMessageKey(error, 'toolbox.workbench.startFailed')));
       }
@@ -989,8 +952,6 @@
       if (options?.intent && workflow.value?.intents.includes(options.intent as never))
         selectedIntent.value = options.intent;
       if (options?.recognitionMode === 'basic') ocrMode.value = 'basic';
-      if (previous.billing.medium !== 'free' && tool.value?.billingMedia.includes(previous.billing.medium))
-        selectedBillingMedium.value = previous.billing.medium;
       if (previous.sourceWorkspaceId) {
         const projects = await fetchToolboxWorkspaces().catch(() => []);
         if (version !== stateVersion || owner !== toolboxRecentUseIdentityKey(user)) return;
@@ -1091,7 +1052,7 @@
   }
   .toolbox-ocr-mode-options :deep(.b_btn.is-selected) {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
   }
   .toolbox-ocr-mode-options small {
     color: var(--desc-color);
@@ -1117,7 +1078,7 @@
     color: var(--text-color);
   }
   .toolbox-workbench__inner {
-    width: min(var(--ui-layout-1120, 1120px), 100%);
+    width: min(var(--ui-layout-1240, 1240px), 100%);
     margin: 0 auto;
   }
 
@@ -1129,19 +1090,6 @@
     gap: var(--ui-space-12, 12px);
   }
 
-  .toolbox-workbench__badges {
-    display: flex;
-    gap: var(--ui-space-5, 5px);
-  }
-
-  .toolbox-workbench__price {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-    color: var(--tool-accent);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 700;
-  }
   .toolbox-workbench__surface,
   .toolbox-workbench__paid {
     margin-top: var(--ui-space-18, 18px);
@@ -1149,54 +1097,6 @@
     border: 1px solid var(--surface-border-color);
     border-radius: 20px;
     background: var(--card-background);
-  }
-  .toolbox-steps {
-    margin-bottom: var(--ui-space-18, 18px);
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    overflow: hidden;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 13px;
-  }
-  .toolbox-steps > div {
-    min-height: var(--ui-layout-46, 46px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    background: var(--surface-subtle-bg, var(--hover-background));
-    font-size: var(--ui-font-12, 12px);
-  }
-  .toolbox-steps > div + div {
-    border-left: 1px solid var(--surface-border-color);
-  }
-  .toolbox-steps span {
-    width: var(--ui-layout-22, 22px);
-    height: var(--ui-layout-22, 22px);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 50%;
-    background: var(--card-background);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .toolbox-steps .is-active {
-    color: var(--primary-color);
-    background: var(--card-background);
-  }
-  .toolbox-steps .is-active span {
-    border-color: var(--primary-color);
-    color: #fff;
-    background: var(--primary-color);
-  }
-  .toolbox-steps .is-done {
-    color: #07835f;
-  }
-  .toolbox-steps .is-done span {
-    border-color: #07835f;
-    color: #07835f;
   }
   .toolbox-paid-panel {
     display: grid;
@@ -1247,7 +1147,7 @@
     display: grid;
     place-items: center;
     border-radius: 8px;
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     background: color-mix(in srgb, var(--primary-color) 8%, transparent);
   }
   .toolbox-upload-list article > span:nth-child(2) {
@@ -1312,65 +1212,6 @@
     font-size: var(--ui-font-12, 12px);
     line-height: 1.55;
   }
-  .toolbox-billing-choice {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-7, 7px);
-  }
-  .toolbox-billing-choice__item.b_btn {
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-54, 54px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
-    justify-content: flex-start;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 11px;
-    color: var(--text-color);
-    background: var(--surface-subtle-bg, var(--hover-background));
-    text-align: left;
-    white-space: normal;
-  }
-  .toolbox-billing-choice__item > :deep(svg) {
-    flex: 0 0 auto;
-    color: var(--desc-color);
-  }
-  .toolbox-billing-choice__item > span {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-2, 2px);
-  }
-  .toolbox-billing-choice__item strong,
-  .toolbox-billing-choice__item small {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-  .toolbox-billing-choice__item strong {
-    font-size: var(--ui-font-11, 11px);
-  }
-  .toolbox-billing-choice__item small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-9_5, 9.5px);
-  }
-  .toolbox-billing-choice__item.is-selected {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
-    background: var(--card-background);
-    box-shadow: inset 0 0 0 1px var(--primary-color);
-  }
-  .toolbox-billing-choice__item.is-selected > :deep(svg) {
-    color: var(--primary-color);
-  }
-  .toolbox-billing-choice__item:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .toolbox-billing-choice__item:not(.is-selected):hover {
-      border-color: var(--primary-color);
-      background: var(--hover-background);
-    }
-  }
   .toolbox-billing-note :deep(svg) {
     flex: 0 0 auto;
     color: #ad6b0d;
@@ -1381,9 +1222,9 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--ui-space-16, 16px);
-    border: 1px solid color-mix(in srgb, #ad6b0d 30%, var(--surface-border-color));
+    border: 1px solid var(--workspace-border);
     border-radius: 17px;
-    background: color-mix(in srgb, #ad6b0d 5%, var(--card-background));
+    background: var(--workspace-canvas);
   }
   .toolbox-quote__icon {
     width: var(--ui-layout-52, 52px);
@@ -1395,7 +1236,7 @@
     background: var(--card-background);
   }
   .toolbox-quote__icon.is-ai_quota {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
   }
   .toolbox-quote__copy,
   .toolbox-quote__balance {
@@ -1410,13 +1251,13 @@
   .toolbox-quote__copy > strong {
     font-size: var(--ui-font-24, 24px);
   }
-  .toolbox-quote__copy small {
-    color: var(--desc-color);
-  }
   .toolbox-quote__balance {
     min-width: var(--ui-layout-110, 110px);
     padding-left: var(--ui-space-20, 20px);
     border-left: 1px solid var(--surface-divider-color);
+  }
+  .toolbox-quote__balance.is-insufficient strong {
+    color: var(--danger-color);
   }
   .toolbox-quote__balance strong {
     font-size: var(--ui-font-19, 19px);
@@ -1447,7 +1288,7 @@
     gap: var(--ui-space-9, 9px);
   }
   @media (max-width: 767px) {
-    .toolbox-workbench__inner {
+    .has-mobile-execute .toolbox-workbench__inner {
       padding-bottom: var(--ui-space-110, 110px);
     }
     .toolbox-workbench .toolbox-paid-panel__footer > :deep(.b_btn),
@@ -1489,26 +1330,11 @@
         calc(var(--ui-space-24, 24px) + env(safe-area-inset-bottom));
     }
 
-    .toolbox-workbench__price {
-      grid-column: 1 / -1;
-      padding-top: var(--ui-space-10, 10px);
-      border-top: 1px solid var(--surface-divider-color);
-    }
     .toolbox-workbench__surface,
     .toolbox-workbench__paid {
       margin-top: var(--ui-space-11, 11px);
       padding: var(--ui-space-12, 12px);
       border-radius: 16px;
-    }
-    .toolbox-steps > div {
-      padding: var(--ui-space-7, 7px) var(--ui-space-4, 4px);
-      gap: var(--ui-space-4, 4px);
-    }
-    .toolbox-steps strong {
-      overflow: hidden;
-      font-size: var(--ui-font-10, 10px);
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
     .toolbox-upload-panel__head,
     .toolbox-paid-panel__footer {
@@ -1547,34 +1373,6 @@
     background: var(--card-background);
   }
 
-  /* 共享详情壳：知识工具、OCR 与本地工具保持同一层级，以下规则覆盖上方的旧工作台基线。 */
-  .toolbox-workbench__inner {
-    width: min(var(--ui-layout-1240, 1240px), 100%);
-  }
-
-  .toolbox-workbench__price {
-    min-width: var(--ui-layout-132, 132px);
-    padding: var(--ui-space-15, 15px) var(--ui-space-16, 16px);
-    display: grid;
-    align-items: initial;
-    gap: var(--ui-space-4, 4px);
-    box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--tool-accent) 22%, var(--surface-border-color));
-    border-radius: 16px;
-    background: var(--card-background);
-  }
-  .toolbox-workbench__price small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-  }
-  .toolbox-workbench__price strong {
-    color: var(--tool-accent);
-    font-size: var(--ui-font-15, 15px);
-    font-variant-numeric: tabular-nums;
-  }
-  .toolbox-workbench__price.is-free strong {
-    color: var(--success-color, #07835f);
-  }
   .toolbox-workbench__surface {
     padding: var(--ui-space-22, 22px);
     border-radius: 22px;
@@ -1624,18 +1422,12 @@
   }
   .toolbox-workflow-card.is-sources {
     min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
     overflow: hidden;
   }
   .toolbox-workflow-card__head {
     display: grid;
     gap: var(--ui-space-4, 4px);
-  }
-  .toolbox-workflow-card__head > span {
-    color: var(--primary-color);
-    font-size: var(--ui-font-10, 10px);
-    font-weight: 720;
-    letter-spacing: 0.07em;
   }
   .toolbox-workflow-card__head h2 {
     margin: 0;
@@ -1727,12 +1519,12 @@
   }
   .toolbox-intent strong {
     min-width: 0;
-    font-size: var(--ui-font-11_5, 11.5px);
+    font-size: var(--ui-font-13, 13px);
   }
   .toolbox-intent span {
     min-width: 0;
     color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
+    font-size: f12;
     overflow-wrap: anywhere;
   }
   .toolbox-intent.is-selected {
@@ -1763,10 +1555,10 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
-    font-size: var(--ui-font-11_5, 11.5px);
+    font-size: var(--ui-font-13, 13px);
   }
   .toolbox-field label small {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-size: var(--ui-font-9, 9px);
     font-weight: 600;
   }
@@ -1794,7 +1586,7 @@
   }
   .toolbox-detail-options :deep(.b_btn.is-selected) {
     border-color: var(--surface-border-color);
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     background: var(--card-background);
     box-shadow: var(--surface-card-shadow);
   }
@@ -1838,7 +1630,7 @@
     place-items: center;
     border: 1px solid color-mix(in srgb, var(--primary-color) 40%, var(--surface-border-color));
     border-radius: 6px;
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     background: var(--card-background);
     font-size: var(--ui-font-8, 8px);
     font-weight: 750;
@@ -1916,24 +1708,15 @@
     .toolbox-workbench.is-resource-workspace .toolbox-workbench__inner {
       position: relative;
       width: min(var(--ui-layout-1500, 1500px), 100%);
+      max-width: var(--ui-layout-1260, 1260px);
       height: 100%;
       min-height: 0;
       display: grid;
       grid-template-rows: auto minmax(0, 1fr);
     }
 
-    .toolbox-workbench.is-resource-workspace .toolbox-workbench__price {
-      min-width: 0;
-      padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
-      display: flex;
-      align-items: center;
-      border-radius: 12px;
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workbench__price small {
-      display: none;
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workbench__price strong {
-      font-size: var(--ui-font-13, 13px);
+    .toolbox-workbench.is-resource-workspace .toolbox-workbench__inner.has-restore-message {
+      grid-template-rows: auto auto minmax(0, 1fr);
     }
     .toolbox-workbench.is-resource-workspace .toolbox-workbench__paid,
     .toolbox-workbench.is-resource-workspace .toolbox-paid-panel,
@@ -1942,7 +1725,8 @@
       min-height: 0;
     }
     .toolbox-workbench.is-resource-workspace .toolbox-workbench__paid {
-      margin-top: var(--ui-space-10, 10px);
+      height:auto;
+      margin-top: var(--ui-space-20, 20px);
       overflow: hidden;
     }
     .toolbox-workbench.is-resource-workspace .toolbox-paid-panel {
@@ -1957,45 +1741,36 @@
       min-height: 0;
       align-self: stretch;
     }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources {
-      padding: var(--ui-space-12, 12px);
-      gap: var(--ui-space-8, 8px);
+    .toolbox-workbench.is-resource-workspace {
+      --panel-inset: var(--ui-space-22, 22px);
+      --panel-gap: var(--ui-space-16, 16px);
+      .toolbox-workflow-card.is-sources,
+      .toolbox-workflow-rail {
+        padding: var(--panel-inset);
+        gap: var(--panel-gap);
+      }
+      .toolbox-workflow-card.is-sources :deep(.toolbox-resource-selector__picker) {
+        min-height: 0;
+      }
+      .toolbox-workflow-rail {
+        overflow-x: hidden;
+        overflow-y: auto;
+        box-sizing: border-box;
+        border: 1px solid var(--surface-border-color);
+        border-radius: 18px;
+        background: var(--card-background);
+        box-shadow: var(--surface-card-shadow);
+        align-content: stretch;
+        grid-template-rows: 1fr auto;
+      }
+      .toolbox-workflow-card.is-design,
+      .toolbox-workflow-card.is-ocr-output {
+        padding: 0;
+        gap: var(--panel-gap);
+        border: 0;
+        box-shadow: none;
+      }
     }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources > .toolbox-workflow-card__head {
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources > .toolbox-workflow-card__head h2 {
-      font-size: var(--ui-font-16, 16px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources > .toolbox-workflow-card__head p {
-      display: none;
-    }
-    .toolbox-workbench.is-resource-workspace
-      .toolbox-workflow-card.is-sources
-      :deep(.toolbox-resource-selector__picker) {
-      min-height: 0;
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-rail {
-      overflow-x: hidden;
-      overflow-y: auto;
-      gap: var(--ui-space-9, 9px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-design,
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-ocr-output {
-      padding: var(--ui-space-13, 13px);
-      gap: var(--ui-space-10, 10px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-design > .toolbox-workflow-card__head {
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-design > .toolbox-workflow-card__head h2 {
-      font-size: var(--ui-font-16, 16px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-design > .toolbox-workflow-card__head p,
     .toolbox-workbench.is-resource-workspace .toolbox-intents__head > span,
     .toolbox-workbench.is-resource-workspace .toolbox-field__hint,
     .toolbox-workbench.is-resource-workspace .toolbox-outcomes,
@@ -2003,13 +1778,6 @@
     .toolbox-workbench.is-resource-workspace .toolbox-run-summary,
     .toolbox-workbench.is-resource-workspace .toolbox-billing-note {
       display: none;
-    }
-    .toolbox-workbench.is-resource-workspace.has-source-guide .is-design > .toolbox-workflow-card__head {
-      flex-wrap: wrap;
-    }
-    .toolbox-workbench.is-resource-workspace.has-source-guide .is-design > .toolbox-workflow-card__head p {
-      display: block;
-      flex-basis: 100%;
     }
     .toolbox-workbench.is-resource-workspace .toolbox-intents {
       gap: var(--ui-space-6, 6px);
@@ -2032,30 +1800,34 @@
       min-height: var(--ui-control-32, 32px);
     }
     .toolbox-workbench.is-resource-workspace .toolbox-paid-panel__footer {
-      padding: var(--ui-space-10, 10px);
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--ui-space-8, 8px);
-      border-radius: 14px;
+      padding: var(--panel-gap) 0 0;
+      gap: var(--ui-space-10, 10px);
+      border: 0;
+      border-top: 1px solid var(--workspace-border);
+      border-radius: 0;
       box-shadow: none;
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-paid-panel__footer.has-billing-choice {
-      grid-template-columns: minmax(0, 1fr);
-      align-items: stretch;
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-billing-choice__item.b_btn {
-      min-height: var(--ui-layout-46, 46px);
-      padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px);
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      > * {
+        grid-column: 1 / -1;
+      }
+      > .toolbox-quote-next {
+        grid-column: 1;
+      }
+      > :deep(.b_btn) {
+        grid-column: 2;
+        width: auto;
+        padding-inline: var(--ui-space-20, 20px);
+      }
     }
     .toolbox-workbench.is-resource-workspace .toolbox-paid-panel__footer > :deep(.b_btn) {
       min-height: var(--ui-layout-36, 36px);
     }
-    .toolbox-workbench.is-resource-workspace .toolbox-paid-panel__footer.has-billing-choice > :deep(.b_btn) {
-      height: 100%;
-    }
   }
   @media (min-width: 1200px) {
     .toolbox-workbench.is-resource-workspace .toolbox-workflow-grid {
-      grid-template-columns: minmax(0, 1.08fr) minmax(var(--ui-layout-440, 440px), 0.92fr);
+      gap:var(--ui-space-22, 22px);
+      grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
     }
     .toolbox-workbench.is-resource-workspace .toolbox-paid-panel {
       grid-template-rows: minmax(0, 1fr);
@@ -2065,37 +1837,8 @@
     .toolbox-workbench.is-resource-workspace {
       padding-top: var(--ui-space-8, 8px);
       padding-bottom: var(--ui-space-10, 10px);
-    }
-
-    .toolbox-workbench.is-resource-workspace .toolbox-workbench__price {
-      padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources {
-      padding: var(--ui-space-10, 10px);
-      gap: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-sources :deep(.toolbox-resource-selector) {
-      gap: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace
-      .toolbox-workflow-card.is-sources
-      :deep(.toolbox-resource-selector__picker) {
-      padding: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-design,
-    .toolbox-workbench.is-resource-workspace .toolbox-workflow-card.is-ocr-output {
-      padding: var(--ui-space-10, 10px);
-      gap: var(--ui-space-8, 8px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-intent.b_btn {
-      min-height: var(--ui-layout-50, 50px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-paid-panel__footer {
-      padding: var(--ui-space-8, 8px);
-      gap: var(--ui-space-7, 7px);
-    }
-    .toolbox-workbench.is-resource-workspace .toolbox-billing-choice__item.b_btn {
-      min-height: var(--ui-layout-42, 42px);
+      --panel-inset: var(--ui-space-18, 18px);
+      --panel-gap: var(--ui-space-12, 12px);
     }
   }
   @keyframes toolbox-pulse {
@@ -2130,9 +1873,9 @@
       background: transparent;
     }
     .toolbox-workflow-switch :deep(.b_btn.is-selected) {
-      border-color: var(--primary-color);
-      color: var(--primary-color);
-      background: var(--card-background);
+      border-color: var(--workspace-border);
+      color: var(--workspace-purple-text);
+      background: var(--workspace-content);
       box-shadow: none;
     }
     .toolbox-workflow-grid {
@@ -2148,13 +1891,6 @@
     }
   }
   @media (max-width: 767px) {
-    .toolbox-workbench__price {
-      min-width: 0;
-      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-      grid-template-columns: 1fr auto;
-      align-items: center;
-      border-radius: 12px;
-    }
     .toolbox-workbench__surface {
       padding: var(--ui-space-12, 12px);
     }
@@ -2187,9 +1923,6 @@
     .toolbox-paid-panel__footer {
       padding: var(--ui-space-13, 13px);
     }
-    .toolbox-billing-choice {
-      grid-template-columns: 1fr;
-    }
     .toolbox-run-summary > div {
       grid-template-columns: var(--ui-layout-82, 82px) minmax(0, 1fr);
     }
@@ -2200,10 +1933,6 @@
     background: var(--card-background);
   }
   html.light-note-mobile-rendering .toolbox-intent.is-selected {
-    box-shadow: none;
-  }
-  html.light-note-mobile-rendering .toolbox-billing-choice__item.is-selected {
-    border-width: 2px;
     box-shadow: none;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -2269,13 +1998,9 @@
     .toolbox-workbench.is-image-workbench .toolbox-workbench__surface {
       margin-top: var(--ui-space-8, 8px);
     }
-    html.light-note-mobile-rendering .toolbox-workbench.is-image-workbench :deep(.toolbox-page-header) {
-      min-block-size: 0;
-      justify-content: flex-end;
-      padding-block: 0;
-    }
-    html.light-note-mobile-rendering .toolbox-workbench.is-image-workbench :deep(.toolbox-page-header__identity) {
-      display: none;
+    .toolbox-workbench.is-image-workbench :deep(.toolbox-page-header) {
+      min-height: var(--ui-layout-36, 36px);
+      padding-bottom: var(--ui-space-6, 6px);
     }
   }
   @media (min-width: 768px) {
@@ -2305,26 +2030,114 @@
   }
 
   .toolbox-workbench.is-project-detail {
-    .workspace-canvas-surface();
-    padding: 0;
+    .workspace-content-surface();
+    padding: var(--ui-space-16, 16px) var(--ui-space-24, 24px) var(--ui-space-24, 24px);
   }
   .toolbox-workbench.is-project-detail .toolbox-workbench__inner {
-    width: 100%;
+    width: min(var(--ui-layout-1260, 1260px), 100%);
   }
-  @media (max-width: 767px) {
+  @media (max-width: 1199px) {
     .toolbox-workbench.is-project-detail {
       padding: 0 0 var(--ui-space-16, 16px);
     }
-  }
-
-  @media (min-width: 1200px) {
-    .toolbox-workbench.is-project-detail .toolbox-workbench__inner {
-      max-width: none;
+    .toolbox-workbench.is-project-detail :deep(.workspace-detail-head) {
+      padding-inline: var(--ui-space-16, 16px);
     }
   }
-
+  @media (max-width: 767px) {
+    .toolbox-workbench.is-project-detail {
+      .workspace-canvas-surface();
+    }
+  }
   // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
   .toolbox-workbench__surface:not(.is-project) {
     .workspace-content-surface();
   }
+  .toolbox-confirmation .toolbox-workflow-card__head,
+  .toolbox-quote__sources {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
+  }
+  .toolbox-confirmation .toolbox-workflow-card__head {
+    justify-content: space-between;
+    padding-bottom: var(--ui-space-18, 18px);
+    border-bottom: 1px solid var(--workspace-border);
+  }
+  .toolbox-quote__sources {
+    font-size: var(--ui-font-14, 14px);
+    min-width: 0;
+  }
+  .toolbox-quote__sources p {
+    margin: 0;
+    width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+    max-height: var(--ui-layout-100, 100px);
+    overflow: auto;
+  }
+  .toolbox-quote__sources p,
+  .toolbox-quote__sources span,
+  .toolbox-quote-next,
+  .toolbox-confirmation small {
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .toolbox-quote__copy strong {
+    color: var(--workspace-purple-text);
+  }
+  .toolbox-quote__actions {
+    padding-top: var(--ui-space-18, 18px);
+    border-top: 1px solid var(--workspace-border);
+  }
+  .toolbox-intent strong,
+  .toolbox-field label {
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 600;
+  }
+  .toolbox-field label small {
+    font-size: var(--ui-font-12, 12px);
+    color: var(--workspace-muted);
+  }
+  .toolbox-intent.b_btn.is-selected {
+    background: var(--workspace-purple-selected);
+    border-color: var(--primary-color);
+    box-shadow: none;
+  }
+  @media (min-width: 768px) {
+    .toolbox-options .toolbox-field:not(.is-wide) {
+      display: grid;
+      align-items: center;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: var(--ui-space-16, 16px);
+      grid-column: 1/-1;
+    }
+    .toolbox-options {
+      gap: var(--panel-gap);
+    }
+    .toolbox-workflow-rail .toolbox-intents__head {
+      display: none;
+    }
+    .toolbox-workflow-rail .toolbox-ocr-outcomes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--ui-space-8, 8px);
+    }
+    .toolbox-workflow-rail .toolbox-ocr-outcomes li {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      font-size: var(--ui-font-12, 12px);
+    }
+  }
+  @media (max-width: 767px) {
+    .toolbox-quote__actions.is-insufficient {
+      display: none;
+    }
+    .toolbox-confirmation {
+      padding: var(--ui-space-16, 16px);
+    }
+  }
+
 </style>

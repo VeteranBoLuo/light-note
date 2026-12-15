@@ -43,6 +43,7 @@ export async function streamTranslation(
   );
   const controller = new AbortController();
   let executionError;
+  let firstTextAt;
   let lastUpdate = 0;
   let sourceSent = false;
   let deliveredContent = '';
@@ -52,6 +53,10 @@ export async function streamTranslation(
     execution = run(claimed, database, {
       signal: controller.signal,
       onProgress: (update) => {
+        if (!firstTextAt && update.content?.trim()) {
+          firstTextAt = new Date().toISOString();
+          console.info('[translation-first-text]', JSON.stringify({ jobId: job.id, at: firstTextAt }));
+        }
         // Only advance the delta base after the transport accepts the event.
         // Repairs and periodic checkpoints send complete snapshots for recovery.
         if (!disconnected() && Date.now() - lastUpdate >= 100) {

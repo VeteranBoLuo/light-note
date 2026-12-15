@@ -25,7 +25,9 @@ const NON_RETRYABLE_PARSE_ERRORS = new Set([
   'OCR_ENGINE_UNAVAILABLE',
   'OCR_LANGUAGE_UNAVAILABLE',
 ]);
-const IMAGE_FILE_PATTERN = /\.(?:png|jpe?g|webp)$/iu;
+export function isCloudDocumentImage(fileName) {
+  return /\.(?:png|jpe?g|webp)$/iu.test(String(fileName || ''));
+}
 
 function serviceError(code, message, status = 400) {
   const error = new Error(`${code}: ${message}`);
@@ -575,13 +577,28 @@ export async function attachCloudDocumentSource({ userId, fileId, sessionId = ''
 }
 
 function reusableImageRecognition(source, policy, currentTime = Date.now()) {
-  if (source?.status !== 'ready') return false;
+  if (source?.status !== 'ready' || Number(source.chunk_count || 0) < 1) return false;
   const recognition = parseCoverageMetadata(source.coverage_metadata)?.recognition;
   if (!recognition || Number(recognition.policyVersion || 0) !== Number(policy.version)) return false;
   if (policy.mode === 'local_only') return recognition.engine === 'local_ocr';
   if (recognition.engine === 'deepseek_vision' && recognition.model === policy.visionModel) return true;
   const retryAfter = Date.parse(String(recognition.retryAfter || ''));
   return recognition.engine === 'local_ocr' && Number.isFinite(retryAfter) && retryAfter > currentTime;
+}
+
+/** Budget only images that still require recognition; the claim rechecks the cache under its lease. */
+export async function pendingCloudImageIds({ userId, ids, database = pool }) {
+  if (!ids.length) return [];
+  const [rows] = await database.query(
+    `SELECT f.id, s.status, s.chunk_count, s.coverage_metadata
+       FROM files f LEFT JOIN ai_document_sources s
+         ON s.file_id = f.id AND s.user_id = f.create_by AND s.source_type = 'cloud'
+        AND s.object_key = f.obs_key AND s.file_size = f.file_size
+      WHERE f.create_by = ? AND f.del_flag = 0 AND f.id IN (${ids.map(() => '?').join(',')})`,
+    [userId, ...ids],
+  );
+  const policy = getImageRecognitionPolicy();
+  return rows.filter((row) => !reusableImageRecognition(row, policy)).map((row) => String(row.id));
 }
 
 async function claimInlineImageRecognition({ userId, sourceId, leaseId, policy }) {
@@ -593,7 +610,7 @@ async function claimInlineImageRecognition({ userId, sourceId, leaseId, policy }
     ]);
     const source = await selectOwnedSource(connection, userId, sourceId, true);
     if (!source) throw serviceError('ATTACHMENT_NOT_FOUND', '待识别图片已不存在', 404);
-    if (!IMAGE_FILE_PATTERN.test(String(source.file_name || ''))) {
+    if (!isCloudDocumentImage(source.file_name)) {
       await connection.commit();
       return { source, job: jobRows[0] || null, claimed: false };
     }

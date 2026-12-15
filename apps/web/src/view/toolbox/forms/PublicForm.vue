@@ -99,6 +99,7 @@
   </main>
 </template>
 <script setup lang="ts">
+  import { requestUuid } from '@/utils/requestUuid';
   import ToolboxFeedback from '../components/ToolboxFeedback.vue';
   import './forms.css';
   import { useI18n } from 'vue-i18n';
@@ -134,7 +135,7 @@
     loginRequired = ref(false),
     reloadRequired = ref(false),
     renderKey = ref(0),
-    requestKey = ref(crypto.randomUUID());
+    requestKey = ref(requestUuid());
   const membersOnly = computed(() => form.value?.definition.membersOnly === true);
   let generation = 0;
   let lastPayload = '';
@@ -267,7 +268,7 @@
     try {
       const payload = JSON.stringify(answers);
       lastAnswers = answers;
-      if (lastPayload && lastPayload !== payload) requestKey.value = crypto.randomUUID();
+      if (lastPayload && lastPayload !== payload) requestKey.value = requestUuid();
       lastPayload = payload;
       const data = await request('POST', {
         requestKey: requestKey.value,
@@ -294,7 +295,7 @@
           lastAnswers = undefined;
           editingReceipt = '';
           lastPayload = '';
-          requestKey.value = crypto.randomUUID();
+          requestKey.value = requestUuid();
         }
       }
     } finally {
@@ -309,7 +310,7 @@
     editingReceipt = form.value?.submissionPolicy === 'replace' ? receipt.value : '';
     receipt.value = '';
     lastPayload = '';
-    requestKey.value = crypto.randomUUID();
+    requestKey.value = requestUuid();
     void load();
   }
   watch(
@@ -319,7 +320,7 @@
       editingReceipt = '';
       lastPayload = '';
       lastAnswers = undefined;
-      requestKey.value = crypto.randomUUID();
+      requestKey.value = requestUuid();
       void load();
     },
     { immediate: true },
@@ -329,8 +330,7 @@
 <style scoped>
   .collection-public {
     min-height: 100%;
-    max-width: var(--ui-layout-800, 800px);
-    margin: auto;
+    background: var(--workspace-canvas);
     padding: var(--ui-space-24, 24px);
     color: var(--workspace-text);
   }
@@ -382,6 +382,29 @@
     height: 100%;
     overflow: auto;
   }
+  .collection-public:not(.collection-public--success) > * {
+    max-width: var(--ui-layout-720, 720px);
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+  .collection-public > .collection-renderer {
+    border: 1px solid var(--workspace-border);
+    border-radius: 18px;
+    background: var(--workspace-content);
+    padding: var(--ui-space-36, 36px) var(--ui-space-40, 40px);
+    box-shadow: var(--surface-card-shadow);
+  }
+  .collection-public > .collection-muted {
+    text-align: center;
+    line-height: 1.6;
+  }
+  @media (max-width: 767px) {
+    .collection-public > .collection-renderer {
+      padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
+      border-radius: 14px;
+    }
+  }
+
 </style>
 
 <style scoped>

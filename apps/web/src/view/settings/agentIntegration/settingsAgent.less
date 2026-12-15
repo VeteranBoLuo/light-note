@@ -88,42 +88,44 @@
     flex: 0 0 auto;
   }
 
-  .agent-connection {
-    padding: 0;
+  .agent-card.agent-connection {
+    position: relative;
+    border: 0;
+    padding: var(--ui-space-22, 22px) var(--ui-space-24, 24px);
+    background: var(--settings-banner);
   }
-
+  .agent-card.agent-history {
+    padding: 0;
+    border: 0;
+    margin-top: var(--ui-space-12, 12px);
+  }
   .agent-connection-heading {
-    align-items: center;
-    margin: 0;
-    padding: var(--ui-space-20, 20px) var(--ui-space-20, 20px) 0;
-
+    margin: 0 0 var(--ui-space-14, 14px);
+    padding-inline-end: var(--ui-space-80, 80px);
     h2 {
       font-size: var(--ui-font-18, 18px);
     }
+    p {
+      font-size: var(--ui-font-13, 13px);
+    }
   }
-
   .agent-mark {
+    position: absolute;
+    right: var(--ui-space-24, 24px);
+    top: var(--ui-space-22, 22px);
     display: grid;
     place-items: center;
-    flex: none;
-    width: var(--ui-layout-42, 42px);
-    height: var(--ui-layout-42, 42px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: var(--ui-space-12, 12px);
+    transform: rotate(-12deg);
+    width: var(--ui-layout-64, 64px);
+    height: var(--ui-layout-64, 64px);
+    background: var(--card-background);
+    border-radius: 50%;
     color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
   }
-
   .agent-connection-body {
     display: grid;
     gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px) var(--ui-space-20, 20px);
-
-    > p {
-      margin: 0;
-    }
   }
-
   .agent-label {
     font-size: var(--ui-font-13, 13px);
     font-weight: 650;
@@ -192,29 +194,6 @@
     gap: var(--ui-space-8, 8px);
   }
 
-  .agent-expiry {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: var(--ui-space-12, 12px);
-    margin: var(--ui-space-2, 2px) 0 0;
-  }
-
-  .agent-expiry-field {
-    display: grid;
-    align-self: start;
-    min-width: min(100%, var(--ui-layout-184, 184px));
-    gap: var(--ui-space-6, 6px);
-
-    p {
-      margin: 0;
-    }
-  }
-
-  .agent-expiry--custom > .agent-issue {
-    align-self: center;
-  }
-
   .agent-feedback,
   .agent-state {
     color: var(--desc-color);
@@ -248,8 +227,7 @@
   .agent-record {
     display: grid;
     // Reserve the same status and action tracks even when a row has no action.
-    grid-template-columns:
-      minmax(0, 1fr) max-content minmax(0, 0.9fr) minmax(var(--ui-layout-240, 240px), 1.55fr);
+    grid-template-columns: minmax(0, 1fr) max-content minmax(0, 0.9fr) minmax(var(--ui-layout-240, 240px), 1.55fr);
     align-items: center;
     gap: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     min-width: 0;
@@ -376,7 +354,7 @@
 
   .agent-catalog-category-bar {
     position: sticky;
-    top: var(--settings-connection-sticky-offset, 0px);
+    top: calc(var(--settings-connection-sticky-offset, 0px) + var(--agent-catalog-sticky-gap, 0px));
     z-index: 9;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(var(--ui-layout-140, 140px), var(--ui-layout-224, 224px));
@@ -433,9 +411,8 @@
   }
 
   .agent-tool-card {
-    display: grid;
-    grid-template-rows: auto auto auto 1fr;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: var(--ui-space-6, 6px);
 
     .b-chip--bookmark {
@@ -472,8 +449,7 @@
     justify-content: space-between;
     flex-wrap: wrap;
     align-items: center;
-    align-self: end;
-    margin-top: var(--ui-space-4, 4px);
+    margin-top: auto;
     padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
     p {
       flex: 1 1 var(--ui-layout-174, 174px);
@@ -618,27 +594,18 @@ html.light-note-mobile-rendering .settings-body .agent-integration {
   .agent-card {
     padding: var(--ui-space-12, 12px);
   }
-  .agent-connection {
-    padding: 0;
+  .agent-card.agent-connection {
+    padding: var(--ui-space-16, 16px);
   }
   .agent-connection-heading {
-    padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) 0;
+    padding-inline-end: 0;
   }
-  .agent-connection-body {
-    padding: var(--ui-space-12, 12px);
+  .agent-mark {
+    display: none;
   }
   .agent-tool-grid,
   .agent-contract {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .agent-expiry {
-    display: grid;
-    > .agent-issue {
-      width: 100%;
-      min-height: var(--ui-control-44, 44px);
-      margin: 0;
-    }
   }
 
   .agent-record-actions > .agent-action,

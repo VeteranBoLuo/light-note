@@ -1,10 +1,14 @@
 export type BookmarkAiFields = { name?: string; description?: string; relatedTags?: string[] };
 
+type AttributedField = 'name' | 'description';
+type FieldSource = { requestId: string; value: string };
+type AttributionSnapshot = { fields: [AttributedField, FieldSource][]; tags: [string, string][] };
+
 /** Ephemeral attribution only. Values stay in this form; telemetry sends no content. */
 export function createBookmarkAiAttribution(
   recordOutcome: (requestId: string, adoptionKind: 'draft' | 'saved') => unknown,
 ) {
-  const fields = new Map<'name' | 'description', { requestId: string; value: string }>();
+  const fields = new Map<AttributedField, FieldSource>();
   const tags = new Map<string, string>();
   let revision = 0;
   const record = (requestId: string, kind: 'draft' | 'saved') => {
@@ -38,6 +42,14 @@ export function createBookmarkAiAttribution(
     };
   }
   return {
+    snapshot(): AttributionSnapshot {
+      return { fields: [...fields.entries()], tags: [...tags.entries()] };
+    },
+    restore(snapshot: AttributionSnapshot) {
+      reset();
+      for (const [field, source] of snapshot.fields) fields.set(field, source);
+      for (const [id, requestId] of snapshot.tags) tags.set(id, requestId);
+    },
     filled(requestId: string, data: BookmarkAiFields, changed: ('name' | 'description')[], addedTags: string[]) {
       if (!requestId || (!changed.length && !addedTags.length)) return;
       revision++;

@@ -3,39 +3,49 @@
     <div class="toolbox-tasks-page__inner">
       <ToolboxPageHeader
         :title="t('toolbox.presentation.tasks')"
-        :category="t('toolbox.title')"
         :back-label="t('toolbox.back')"
+        :native-mobile-back="false"
         @back="returnHome"
-      />
+      >
+        <template #actions>
+          <BButton :loading="refreshing" :disabled="loading" @click="reload">{{ t('common.refresh') }}</BButton>
+        </template>
+      </ToolboxPageHeader>
       <div class="task-filters">
         <BTabs :active-tab="filter" :options="filters" variant="pill" @update:active-tab="changeFilter" />
-        <BButton type="text" :loading="refreshing" @click="reload">{{ t('common.refresh') }}</BButton>
+        <span>{{ t('toolbox.taskList.order') }}</span>
       </div>
-      <div class="task-list-heading"
-        ><strong>{{ t(`toolbox.taskList.filters.${filter}`) }}</strong
-        ><span>{{ t('toolbox.taskList.order') }}</span></div
-      >
       <BLoading v-if="loading && !items.length" loading :title="t('common.loading')" />
       <div v-else-if="failed && !items.length" class="task-list-state" role="alert">
         <span>{{ t('toolbox.home.loadFailed') }}</span
         ><BButton @click="reload">{{ t('common.retry') }}</BButton>
       </div>
-      <div v-else-if="!items.length" class="task-list-state">{{ t('toolbox.taskList.empty') }}</div>
+      <div v-else-if="!items.length" class="task-list-state" role="status">
+        <span>{{ t('toolbox.taskList.empty') }}</span>
+        <BButton v-if="filter !== 'all'" type="text" @click="changeFilter('all')">
+          {{ t('toolbox.taskList.allTasks') }}
+        </BButton>
+      </div>
       <div v-else class="task-records">
         <article v-for="job in items" :key="job.id" class="task-record">
-          <span class="task-record__icon"><SvgIcon :src="presentation(job).icon" size="22" /></span>
+          <span class="task-record__icon" :class="`is-${job.toolId}`" aria-hidden="true">
+            <span v-if="['material_to_note', 'ocr_to_text', 'translation'].includes(job.toolId)" class="illustration"></span>
+            <SvgIcon v-else :src="presentation(job).icon" size="22" />
+          </span>
           <div class="task-record__copy">
-            <div class="task-record__title">
-              <BButton type="text" class="task-name" @click="open(job)">{{ title(job) }}</BButton>
-              <BChip :tone="toolboxJobStatusTone(job.save.status === 'save_failed' ? 'failed' : job.status)">{{
-                toolboxTaskStateLabel(job, t)
-              }}</BChip>
-            </div>
+            <BButton type="text" class="task-name" @click="open(job)">{{ title(job) }}</BButton>
             <div class="task-record__meta">{{ t(`toolbox.tool.${job.toolId}.name`) }} · {{ date(job.updatedAt) }}</div>
+          </div>
+          <div class="task-record__status">
+            <BChip :tone="toolboxJobStatusTone(job.save.status === 'save_failed' ? 'failed' : job.status)">
+              {{ toolboxTaskStateLabel(job, t) }}
+            </BChip>
+          </div>
+          <div class="task-record__summary">
             <p v-if="job.save.status === 'save_failed'">{{ t('toolbox.taskList.saveFailed') }}</p>
-            <p v-else-if="job.status === 'failed'">{{
-              t(toolboxErrorMessageKey(job.error, 'toolbox.task.processingFailed'))
-            }}</p>
+            <p v-else-if="job.status === 'failed'">{{ toolboxJobErrorMessage(job, t) }}</p>
+            <p v-else-if="toolboxTaskReady(job)">{{ t('toolbox.home.resultReadyDescription') }}</p>
+            <p v-else-if="job.status === 'processing' || job.status === 'queued'">{{ t('toolbox.home.processingDescription') }}</p>
             <small v-if="!job.title && !job.artifact">{{ t('toolbox.taskList.legacy') }}</small>
           </div>
           <div class="task-record__actions">
@@ -80,7 +90,7 @@
   import { restoreToolboxScrollSnapshot, saveToolboxScrollSnapshot } from '@/utils/toolboxNavigation';
   import { toolboxRecentUseIdentityKey } from '@/utils/toolboxRecentUse';
   import { toolboxTaskReady, toolboxTaskStateLabel, toolboxTaskTitle } from '@/utils/toolboxTaskPresentation';
-  import { toolboxErrorMessageKey } from '@/utils/toolboxErrorPresentation';
+  import { toolboxJobErrorMessage } from '@/utils/toolboxErrorPresentation';
   const { t, locale } = useI18n();
   const route = useRoute(),
     router = useRouter(),
@@ -117,8 +127,7 @@
   useMobileTopBar(['toolboxTasks'], {
     title: () => t('toolbox.presentation.tasks'),
     onBack: returnHome,
-    showNotification: false,
-    searchMode: 'icon',
+    ownTopBar: true,
   });
   function changeFilter(value: string | number) {
     if (keys.includes(value as ToolboxTaskFilter)) void router.replace({ query: { ...route.query, filter: value } });
@@ -217,6 +226,11 @@
   });
 </script>
 <style scoped lang="less">
+  @import (reference) './toolboxPresentation.less';
+  .task-filters {
+    .toolbox-tabs();
+  }
+  .toolbox-artwork();
   .toolbox-tasks-page {
     height: 100%;
     min-height: 0;
@@ -225,9 +239,9 @@
     background: var(--workspace-open-canvas);
   }
   .toolbox-tasks-page__inner {
-    max-width: var(--ui-layout-1200, 1200px);
+    max-width: var(--ui-layout-1260, 1260px);
     margin: 0 auto;
-    padding: var(--ui-space-24, 24px);
+    padding: var(--ui-space-16, 16px) var(--ui-space-24, 24px) var(--ui-space-24, 24px);
   }
   .task-filters {
     display: flex;
@@ -240,7 +254,6 @@
   .task-filters :deep(.tab-container) {
     min-width: 0;
     overflow-x: auto;
-    flex: 1;
   }
   .task-filters :deep(.tab) {
     flex-shrink: 0;
@@ -248,13 +261,7 @@
   .task-filters :deep(.tab.is-active) {
     border-color: var(--primary-color);
   }
-  .task-list-heading {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-12, 12px);
-  }
-  .task-list-heading span,
+  .task-filters > span,
   .task-record__meta,
   .task-record small,
   .task-list-foot {
@@ -268,33 +275,32 @@
     background: var(--workspace-content);
   }
   .task-record {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ui-space-14, 14px);
-    padding: var(--ui-space-20, 20px);
+    display: grid;
+    grid-template-columns: var(--ui-layout-44, 44px) minmax(0, 1fr) minmax(var(--ui-layout-120, 120px), auto) minmax(
+        0,
+        1.25fr
+      ) auto;
+    align-items: center;
+    gap: var(--ui-space-16, 16px);
+    padding: var(--ui-space-18, 18px) var(--ui-space-22, 22px);
   }
   .task-record + .task-record {
     border-top: 1px solid var(--workspace-divider);
   }
+  .task-record:hover {
+    background: var(--workspace-canvas);
+  }
   .task-record__icon {
     display: grid;
     place-items: center;
-    color: var(--primary-color);
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    flex-shrink: 0;
-    background: var(--body-background);
-    border-radius: 10px;
+    color: var(--workspace-purple-text);
+    width: var(--ui-layout-44, 44px);
+    height: var(--ui-layout-44, 44px);
   }
-  .task-record__copy {
-    flex: 1;
+  .task-record__copy,
+  .task-record__summary {
     min-width: 0;
-  }
-  .task-record__title {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-10, 10px);
-    align-items: center;
+    overflow-wrap: anywhere;
   }
   .task-name.b_btn {
     color: var(--text-color);
@@ -310,20 +316,26 @@
     margin-top: var(--ui-space-6, 6px);
   }
   .task-record p {
-    margin: var(--ui-space-8, 8px) 0 0;
-    color: var(--text-secondary);
+    margin: 0;
+    line-height: 1.6;
     font-size: var(--ui-font-13, 13px);
+    color: var(--workspace-muted);
   }
-  .task-record small {
-    display: block;
-    margin-top: var(--ui-space-4, 4px);
+  .task-name.b_btn {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .task-name.b_btn:hover {
+    color: var(--workspace-purple-text);
   }
   .task-record__actions {
-    flex-shrink: 0;
+    justify-self: end;
   }
   .task-list-foot,
   .task-list-state {
     display: flex;
+    flex-wrap: wrap;
+    text-align: center;
     justify-content: center;
     align-items: center;
     gap: var(--ui-space-12, 12px);
@@ -337,18 +349,29 @@
       gap: var(--ui-space-6, 6px);
       margin-top: var(--ui-space-16, 16px);
     }
-    .task-record {
-      padding: var(--ui-space-14, 14px);
-      gap: var(--ui-space-10, 10px);
-      flex-wrap: wrap;
+    .task-filters > span {
+      display: none;
     }
-    .task-record__title {
-      align-items: flex-start;
-      flex-direction: column-reverse;
-      gap: var(--ui-space-6, 6px);
+    .task-record {
+      grid-template-columns: var(--ui-layout-36, 36px) minmax(0, 1fr) auto;
+      gap: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+      padding: var(--ui-space-14, 14px);
+    }
+    .task-record__icon {
+      width: var(--ui-layout-36, 36px);
+      height: var(--ui-layout-36, 36px);
+    }
+    .task-record__status {
+      align-self: start;
+    }
+    .task-record__summary {
+      grid-column: 2 / -1;
+    }
+    .task-record__summary:empty {
+      display: none;
     }
     .task-record__actions {
-      margin-left: auto;
+      grid-column: 2 / -1;
     }
   }
 </style>

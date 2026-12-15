@@ -134,6 +134,13 @@ describe('AI product telemetry privacy contract', () => {
     expect(AI_PRODUCT_EVENTS.length).toBeGreaterThan(20);
   });
 
+  it('accepts PDF text summary execution telemetry', () => {
+    expect(normalizeAiProductEvent({
+      event: 'ai_skill_completed',
+      dimensions: { skillId: 'toolbox.summarize_text', surface: 'pdf_text_summary', measurementVersion: '2' },
+    })).toMatchObject({ dimensions: { surface: 'pdf_text_summary' } });
+  });
+
   it('新版采用按执行、类型和主体去重，旧事件继续兼容', async () => {
     const database = { query: vi.fn().mockResolvedValue([{ affectedRows: 1 }]) };
     const identity = { actorUserId: 'one', subjectUserId: 'one' };

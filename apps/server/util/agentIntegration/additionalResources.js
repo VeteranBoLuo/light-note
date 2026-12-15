@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import pool from '../../db/index.js';
+import { NOTE_VERSION_NEWEST_FIRST } from '../insertNoteVersion.js';
 import { normalizeNoteType } from '@lightnote/shared';
 import { getUserAiUsage } from '../aiUsageService.js';
 import { getGrowth } from '../growth.js';
@@ -17,22 +18,18 @@ import { queryFrequentBookmarks } from '../services/frequentBookmarkService.js';
 import { listOwnedResourceBacklinks } from '../services/noteReferenceService.js';
 import { moveOwnedNoteNode, queryOwnedNoteTree, resolveOwnedNoteBreadcrumb } from '../services/noteTreeService.js';
 import { listUntaggedResources } from '../services/resourceInventoryService.js';
-import { normalizeOrderedCursor, queryOrderedSearchItems } from '../services/resourceSearchService.js';
+import { normalizeOrderedCursor, queryOrderedSearchItems, SEARCH_QUERY_BY_TYPE } from '../services/resourceSearchService.js';
 import { batchWriteResourceTags } from '../services/resourceTagWriteService.js';
 import { createTag, deleteOwnedTag } from '../services/tagService.js';
-import { getTagSpaceOverview, queryTagSpaceList, queryTagSpaceResources } from '../services/tagSpaceService.js';
-import { listTodoLists, saveTodoList, updateTodoOrganization } from '../services/todoOrganizationService.js';
-import { setTodoReminderPause } from '../services/todoReminderPauseService.js';
+import { getTagSpaceOverview, queryAllTagSummaries, queryTagSpaceList, queryTagSpaceResources } from '../services/tagSpaceService.js';
+import { listTodoLists, saveTodoList } from '../services/todoOrganizationService.js';
 import { runIdempotentTodoMutation, runSeriesAction, skipTodoInstance } from '../services/todoSeriesService.js';
-import { listTodoPage, queryTodoAttentionCounts, queryTodoPendingCount, snoozeTodo } from '../services/todoService.js';
-import { getBookmarkSnapshot } from '../snapshot.js';
+import { listTodoPage, queryTodoAttentionCounts, queryTodoPendingCount } from '../services/todoService.js';
 import { getToolboxArtifact, getToolboxCatalog, getToolboxJob, listToolboxHomeTasks } from '../toolbox/service.js';
 import { getCloudFile } from './cloud.js';
 import { AgentAccessError } from './grants.js';
 import {
   cloudUrl,
-  getBookmark,
-  getTodo,
   inTransaction,
   lightNoteUrl,
   noteUrl,
@@ -47,23 +44,40 @@ function resourceUrl(type, id, url) {
   return url || lightNoteUrl('/search', { type: 'bookmark' });
 }
 
-export async function searchAllResources({ keyword = '', types, tagNames = [], date, cursor, limit = 10 }, { userId }) {
-  const selectedTypes = [...new Set(types ?? ['note', 'todo', 'file', 'bookmark'])];
+export async function searchAllResources(input, { userId }) {
+  const { keyword = '', types, tagNames = [], tagState, date, cursor, pageSize = 10,
+    result, hasDescription, titleState, noteType } = input;
+  const bookmarksOnly = hasDescription !== undefined;
+  const notesOnly = Boolean(titleState || noteType);
+  const defaultTypes = tagState ? ['note', 'file', 'bookmark'] : ['note', 'todo', 'file', 'bookmark'];
+  const inferredTypes = bookmarksOnly ? ['bookmark'] : notesOnly ? ['note'] : defaultTypes;
+  const selectedTypes = [...new Set(types ?? inferredTypes)];
+  if ((bookmarksOnly && selectedTypes.some((type) => type !== 'bookmark')) ||
+      (notesOnly && selectedTypes.some((type) => type !== 'note')) ||
+      (tagState && tagNames.length) || (cursor && !selectedTypes.includes(cursor.type))) {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '筛选条件或游标与所选资源类型不一致。');
+  }
+  const options = { keyword, tagNames, untagged: Boolean(tagState), date, noteType, titleState,
+    hasDescription, sort: keyword ? 'relevance' : 'latest' };
+  if (result === 'count') {
+    const results = await Promise.all(selectedTypes.map((type) =>
+      SEARCH_QUERY_BY_TYPE[type](userId, options, 'zh-CN', false, true)));
+    return { total: results.reduce((sum, item) => sum + item.total, 0) };
+  }
   const { items, nextCursor } = await queryOrderedSearchItems({
-    userId,
-    options: { keyword, tagNames, date, sort: keyword ? 'relevance' : 'latest' },
+    userId, options,
     lang: 'zh-CN',
     selectedTypes,
     cursor: normalizeOrderedCursor(cursor, selectedTypes),
-    pageSize: limit,
+    pageSize,
   });
   return {
-    items: items.map(({ id, type, title, description, url }) => ({
+    items: items.map(({ id, type, title, description, url, route }) => ({
       id: String(id),
       type,
       title: title || '',
       description: description || '',
-      url: resourceUrl(type, id, url),
+      url: type === 'bookmark' && !url ? lightNoteUrl(route) : resourceUrl(type, id, url),
     })),
     nextCursor: nextCursor ? { type: nextCursor.type, offset: nextCursor.offset } : null,
   };
@@ -84,12 +98,12 @@ export async function searchKnowledge({ query, types, limit }, { userId }) {
   };
 }
 
-export async function browseTodoItems({ cursor, limit = 10, tagId, ...filters }, { userId }) {
+export async function browseTodoItems({ cursor, pageSize = 10, tagId, ...filters }, { userId }) {
   const { items, total, nextCursor } = await listTodoPage(pool, userId, {
     ...filters,
     ...(tagId ? { tagIds: [tagId] } : {}),
     cursor,
-    limit,
+    limit: pageSize,
     status: filters.status ?? 'pending',
     view: 'summary',
     organization: true,
@@ -137,26 +151,6 @@ export async function todoLists(_input, { userId }) {
   };
 }
 
-export async function organizeTodo({ id, ...organization }, { userId }) {
-  if (!Object.keys(organization).length) {
-    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '请传入清单或标签。');
-  }
-  await inTransaction((connection) => updateTodoOrganization(connection, userId, { id, ...organization }));
-  return { id, url: todoUrl(id) };
-}
-
-export async function deferTodoReminder({ id, at }, { userId }) {
-  if (Date.parse(at) <= Date.now()) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '提醒时间必须晚于现在。');
-  const task = await getTodo({ id }, { userId });
-  if (task.status !== 'pending') throw new AgentAccessError('TODO_COMPLETED_READ_ONLY', 409, '请先重新打开待办。');
-  await inTransaction((connection) => snoozeTodo(connection, userId, id, at));
-  return { id, url: todoUrl(id) };
-}
-
-export async function pauseTodoReminder({ id, action, requestId }, { userId }) {
-  return todoMutation(userId, 'reminder_pause', requestId, { todoId: id, action }, setTodoReminderPause);
-}
-
 function todoMutation(userId, action, requestId, input, operation) {
   const idempotencyKey = createHash('sha256')
     .update('lightnote-mcp:' + requestId)
@@ -180,10 +174,14 @@ export async function skipTodo({ id }, { userId }) {
   return inTransaction((connection) => skipTodoInstance(connection, userId, id));
 }
 
-export async function noteChildren({ parentId, offset = 0, limit = 20 }, { userId }) {
+export async function noteChildren({ parentId, offset = 0, pageSize = 20 }, { userId }) {
+  if (pageSize === -1 && offset !== 0) {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '读取本层全部笔记时 offset 应为 0。');
+  }
   const { items } = await queryOwnedNoteTree({ userId, parentId });
+  const pageItems = pageSize === -1 ? items : items.slice(offset, offset + pageSize);
   return {
-    items: items.slice(offset, offset + limit).map(({ id, title, type, parentId, revision, childCount, isTop }) => ({
+    items: pageItems.map(({ id, title, type, parentId, revision, childCount, isTop }) => ({
       id,
       title,
       type,
@@ -193,7 +191,7 @@ export async function noteChildren({ parentId, offset = 0, limit = 20 }, { userI
       isTop,
       url: noteUrl(id),
     })),
-    nextOffset: items.length > offset + limit ? offset + limit : null,
+    nextOffset: pageSize !== -1 && items.length > offset + pageSize ? offset + pageSize : null,
   };
 }
 
@@ -247,7 +245,7 @@ function noteVersion({ id, title, type, source_revision, create_time }) {
 export async function noteVersions({ id }, { userId }) {
   await ensureActiveNote(userId, id);
   const [rows] = await pool.query(
-    'SELECT id, title, type, source_revision, create_time FROM note_versions WHERE note_id = ? ORDER BY create_time DESC, id DESC',
+    `SELECT id, title, type, source_revision, create_time FROM note_versions WHERE note_id = ? ORDER BY ${NOTE_VERSION_NEWEST_FIRST}`,
     [id],
   );
   return { items: rows.map(noteVersion) };
@@ -269,17 +267,6 @@ export async function readNoteVersion({ id, versionId, offset = 0, limit = 20_00
   };
 }
 
-export async function noteTemplates({ offset = 0, limit = 20 }, { userId }) {
-  const [rows] = await pool.query(
-    'SELECT id, name, title_template AS title, description, type FROM note_template WHERE create_by = ? ORDER BY update_time DESC, id DESC LIMIT ? OFFSET ?',
-    [userId, limit + 1, offset],
-  );
-  return {
-    items: rows.slice(0, limit).map((row) => ({ ...row, description: row.description || '', title: row.title || '' })),
-    nextOffset: rows.length > limit ? offset + limit : null,
-  };
-}
-
 export async function readCloudText({ id, offset = 0, limit = 20_000 }, { userId }) {
   const { content, ...info } = await openCloudTextEdit({ userId, id });
   return {
@@ -291,7 +278,7 @@ export async function readCloudText({ id, offset = 0, limit = 20_000 }, { userId
 }
 
 export async function browseCloudFiles(
-  { folderId, descendants = false, keyword, mime, order, offset = 0, limit = 20 },
+  { folderId, descendants = false, keyword, mime, order, offset = 0, pageSize = 20 },
   { userId },
 ) {
   const filters = ['create_by = ?', 'del_flag = 0'];
@@ -317,10 +304,10 @@ export async function browseCloudFiles(
       ' ORDER BY ' +
       sort +
       ' LIMIT ? OFFSET ?',
-    [...params, limit + 1, offset],
+    [...params, pageSize + 1, offset],
   );
   return {
-    items: rows.slice(0, limit).map((row) => ({
+    items: rows.slice(0, pageSize).map((row) => ({
       id: String(row.id),
       name: row.file_name,
       mimeType: row.file_type || 'application/octet-stream',
@@ -328,7 +315,7 @@ export async function browseCloudFiles(
       sizeBytes: Math.max(0, Number(row.file_size || 0)),
       url: cloudUrl(row.id),
     })),
-    nextOffset: rows.length > limit ? offset + limit : null,
+    nextOffset: rows.length > pageSize ? offset + pageSize : null,
   };
 }
 
@@ -348,12 +335,17 @@ const tagSummary = ({ id, name, description, counts, todoCounts }) => ({
   url: lightNoteUrl('/tag/' + encodeURIComponent(id)),
 });
 
-export async function tags({ keyword, page, limit = 20, includeEmpty = true }, { userId }) {
+export async function tags({ keyword, page = 1, pageSize = 20, includeEmpty = true }, { userId }) {
+  if (pageSize === -1) {
+    if (page !== 1) throw new AgentAccessError('INVALID_ARGUMENTS', 400, '读取全部标签时 page 应为 1。');
+    const items = await queryAllTagSummaries(pool, { userId, keyword, includeEmpty });
+    return { items: items.map(tagSummary), nextPage: null };
+  }
   const result = await queryTagSpaceList(pool, {
     userId,
     keyword,
     page,
-    pageSize: limit,
+    pageSize,
     includeEmpty,
     includeMetadata: false,
   });
@@ -376,8 +368,8 @@ export async function removeTag({ id }, { userId }) {
   return { id: String(tag.id), name: tag.name, deleted: true };
 }
 
-export async function tagResources({ id, type, keyword, page, limit = 20 }, { userId }) {
-  const result = await queryTagSpaceResources(pool, { userId, tagId: id, type, keyword, page, pageSize: limit });
+export async function tagResources({ id, type, keyword, page, pageSize = 20 }, { userId }) {
+  const result = await queryTagSpaceResources(pool, { userId, tagId: id, type, keyword, page, pageSize });
   if (!result) throw unavailable();
   return {
     items: result.items.map(({ id, type, title, description, url }) => ({
@@ -423,8 +415,8 @@ export async function frequentBookmarks(_input, { userId }) {
   return { items: rows.map(({ id, name, url, count }) => ({ id: String(id), name, url, clicks: Number(count || 0) })) };
 }
 
-export async function duplicateBookmarks({ cursor, limit }, { userId }) {
-  const result = await listDuplicateBookmarkGroups(pool, { userId, cursor, limit, includeMembers: false });
+export async function duplicateBookmarks({ cursor, pageSize }, { userId }) {
+  const result = await listDuplicateBookmarkGroups(pool, { userId, cursor, limit: pageSize, includeMembers: false });
   return { items: result.items, nextCursor: result.nextCursor || null };
 }
 
@@ -434,23 +426,8 @@ export async function duplicateBookmarkPreview({ groupKey }, { userId }) {
   return result;
 }
 
-export async function readBookmarkArchive({ id, offset = 0, limit = 20_000 }, { userId }) {
-  const bookmark = await getBookmark({ id }, { userId });
-  const archive = await getBookmarkSnapshot(userId, id);
-  const content = archive?.content || '';
-  return {
-    id,
-    available: !!archive,
-    title: archive?.title || bookmark.name,
-    url: archive?.url || bookmark.url,
-    summary: archive?.summary || '',
-    content: content.slice(offset, offset + limit),
-    nextOffset: content.length > offset + limit ? offset + limit : null,
-  };
-}
-
-export async function untaggedResources({ type, keyword, limit, cursor }, { userId }) {
-  const result = await listUntaggedResources(pool, { userId, resourceType: type, keyword, limit, cursor });
+export async function untaggedResources({ type, keyword, pageSize, cursor }, { userId }) {
+  const result = await listUntaggedResources(pool, { userId, resourceType: type, keyword, limit: pageSize, cursor });
   return {
     items: result.items.map(({ id, resourceId, type, resourceType, title, name, url }) => {
       const kind = type || resourceType;
@@ -461,8 +438,8 @@ export async function untaggedResources({ type, keyword, limit, cursor }, { user
   };
 }
 
-export async function inbox({ type, keyword, limit = 20, cursor }, { userId }) {
-  const result = await listInboxResources(pool, { userId, type, keyword, limit, cursor, view: 'summary' });
+export async function inbox({ type, keyword, pageSize = 20, cursor }, { userId }) {
+  const result = await listInboxResources(pool, { userId, type, keyword, limit: pageSize, cursor, view: 'summary' });
   return {
     items: result.items.map(({ resourceType: type, resourceId: id, title, source }) => ({ type, id, title, source })),
     total: result.total,
@@ -491,8 +468,8 @@ export async function aiUsage({ days }, { userId }) {
   return { ...summary, billingMode };
 }
 
-export async function pointsEntries({ cursor, limit, filter }, { userId }) {
-  const result = await getPointsLog(userId, { cursor, limit, filter });
+export async function pointsEntries({ cursor, pageSize, filter }, { userId }) {
+  const result = await getPointsLog(userId, { cursor, limit: pageSize, filter });
   return {
     items: result.rows.map((row) => ({
       delta: Number(row.delta || 0),

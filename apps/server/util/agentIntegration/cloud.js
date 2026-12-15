@@ -80,7 +80,7 @@ export async function renameFile({ id, name }, { userId }) {
   return getCloudFile({ id }, { userId });
 }
 
-export async function moveFile({ id, folderId }, { userId }) {
+export async function relocateOwnedFile({ id, folderId }, { userId }) {
   await inTransaction(async (connection) => {
     const target = await assertOwnedCloudFolder(connection, userId, folderId);
     const [result] = await connection.query(
@@ -90,7 +90,11 @@ export async function moveFile({ id, folderId }, { userId }) {
     if (!result.affectedRows) throw unavailable();
   });
   await invalidatePersonalKnowledgeCache(userId).catch(() => {});
-  return getCloudFile({ id }, { userId });
+}
+
+export async function moveFile(input, grant) {
+  await relocateOwnedFile(input, grant);
+  return getCloudFile({ id: input.id }, grant);
 }
 
 export async function trashFile({ id }, { userId }) {
@@ -100,12 +104,16 @@ export async function trashFile({ id }, { userId }) {
   return { id, trashed: true };
 }
 
-export async function listFolders({ keyword, parentId, limit = 20, offset = 0 }, { userId }) {
+export async function listFolders({ keyword, parentId, pageSize = 20, offset = 0 }, { userId }) {
+  if (pageSize === -1 && offset !== 0) {
+    throw new AgentAccessError('INVALID_ARGUMENTS', 400, '读取全部目录时 offset 应为 0。');
+  }
   if (parentId != null) await resolveOwnedCloudFolderScope({ userId, folderId: parentId });
   const { items } = await listOwnedCloudFolders({ userId, filters: { name: keyword } });
   const selected = parentId === undefined ? items : items.filter((item) => item.parent_id === parentId);
+  const pageItems = pageSize === -1 ? selected : selected.slice(offset, offset + pageSize);
   return {
-    items: selected.slice(offset, offset + limit).map((item) => ({
+    items: pageItems.map((item) => ({
       id: item.id,
       name: item.name,
       parentId: item.parent_id,
@@ -113,7 +121,7 @@ export async function listFolders({ keyword, parentId, limit = 20, offset = 0 },
       fileCount: Number(item.direct_file_count || 0),
       url: folderUrl(item.id),
     })),
-    nextOffset: selected.length > offset + limit ? offset + limit : null,
+    nextOffset: pageSize !== -1 && selected.length > offset + pageSize ? offset + pageSize : null,
   };
 }
 
@@ -130,11 +138,6 @@ export async function renameFolder({ id, name }, { userId }) {
 export async function moveFolder({ id, parentId }, { userId }) {
   await moveOwnedCloudFolder({ userId, id, parentId });
   return { id, url: folderUrl(id) };
-}
-
-export async function confirmFolderDeletion({ id }, { userId }) {
-  await resolveOwnedCloudFolderScope({ userId, folderId: id });
-  return { id, confirmationRequired: true, confirmationUrl: folderUrl(id) };
 }
 
 function uploadKey(grant, requestId) {

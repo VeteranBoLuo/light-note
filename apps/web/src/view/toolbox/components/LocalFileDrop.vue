@@ -7,7 +7,9 @@
     @dragleave.prevent="depth = Math.max(0, depth - 1)"
     @drop.prevent.stop="drop"
   >
-    <span class="local-file-drop__icon"><SvgIcon :src="glyph" size="28" aria-hidden="true" /></span>
+    <span class="drop-art" :class="accept.startsWith('image/') ? 'is-image_workbench' : 'is-pdf_organizer'" aria-hidden="true">
+      <span class="illustration"></span>
+    </span>
     <h2>{{ title }}</h2>
     <p>{{ hint }}</p>
     <BUpload raw-file multiple :accept="accept" :max-total-size="null" :disabled="disabled" @change="choose">
@@ -26,7 +28,6 @@
   import icon from '@/config/icon';
 
   const props = defineProps<{
-    glyph: string;
     title: string;
     hint: string;
     accept: string;
@@ -47,7 +48,12 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-drop-art();
   .local-file-drop {
+    align-content: center;
+    min-height: clamp(var(--ui-layout-320, 320px), 62vh, var(--ui-layout-560, 560px));
+    box-sizing: border-box;
     min-width: 0;
     display: grid;
     justify-items: center;
@@ -64,17 +70,14 @@
     background: var(--workspace-hover);
   }
 
-  .local-file-drop__icon {
-    display: grid;
-    place-items: center;
-    width: var(--ui-control-44, 44px);
-    height: var(--ui-control-44, 44px);
-    color: var(--primary-color);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    background: var(--card-background);
+  .local-file-drop .drop-art {
+    width: clamp(var(--ui-layout-80, 80px), 16vh, var(--ui-layout-140, 140px));
   }
-
+  .local-file-drop :deep(.b_btn) {
+    min-height: var(--ui-control-42, 42px);
+    padding-inline: var(--ui-space-24, 24px);
+    margin-top: var(--ui-space-10, 10px);
+  }
   h2,
   p {
     margin: 0;

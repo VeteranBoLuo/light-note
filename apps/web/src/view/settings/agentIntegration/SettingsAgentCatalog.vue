@@ -30,20 +30,18 @@
               <BChip :tone="agentActionTones[tool.action]">{{ t('agentIntegration.actions.' + tool.action) }}</BChip>
             </div>
             <p>{{ tool.description }}</p>
-            <p class="agent-muted">{{
-              t('agentIntegration.toolScope', { resource: t('agentIntegration.groups.' + tool.group) })
-            }}</p>
+            <p v-if="tool.hint" class="agent-muted">{{ tool.hint }}</p>
             <div class="agent-example">
               <p>{{ tool.examplePrompt }}</p>
               <BButton size="small" type="text" @click="copyExample(tool)">
                 {{
-                  copyResult?.name === tool.name && copyResult.copied
+                  copyResult?.name === tool.name && copyResult.prompt === tool.examplePrompt && copyResult.copied
                     ? t('agentIntegration.copied')
                     : t('agentIntegration.copyExample')
                 }}
               </BButton>
             </div>
-            <p v-if="copyResult?.name === tool.name && !copyResult.copied" class="agent-error" role="status">
+            <p v-if="copyResult?.name === tool.name && copyResult.prompt === tool.examplePrompt && !copyResult.copied" class="agent-error" role="status">
               {{ t('agentIntegration.copyFailed') }}
             </p>
           </BCard>
@@ -56,6 +54,7 @@
 <script setup lang="ts">
   import { computed, nextTick, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { agentToolScenarios } from '@/i18n/locales/agentToolScenarios';
   import type { AgentTool } from '@/api/agentIntegrationApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
@@ -67,24 +66,32 @@
   import { agentActionTones, agentResourceGroups } from './agentSettings';
 
   const props = defineProps<{ tools: AgentTool[] }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const catalogGroups = computed(() =>
+    ([...agentResourceGroups, 'connection'] as const).filter((key) => props.tools.some((tool) => tool.group === key)),
+  );
+  const cards = computed(() => {
+    const scenarios = agentToolScenarios[locale.value === 'en-US' ? 'en-US' : 'zh-CN'];
+    // 以服务端实际开放的工具为准；新版工具没有页面文案时使用服务端摘要。
+    return props.tools.map((tool) => ({ ...tool, ...scenarios[tool.name] }));
+  });
   const group = ref('all');
   const categoryBar = ref<HTMLElement | null>(null);
   const results = ref<HTMLElement | null>(null);
   const categoryTabs = computed(() => [
     { key: 'all', label: t('agentIntegration.all') },
-    ...agentResourceGroups.map((key) => ({ key, label: t('agentIntegration.groups.' + key) })),
+    ...catalogGroups.value.map((key) => ({ key, label: t('agentIntegration.groups.' + key) })),
   ]);
   const keyword = ref('');
-  const copyResult = ref<{ name: string; copied: boolean }>();
+  const copyResult = ref<{ name: string; prompt: string; copied: boolean }>();
 
   const matches = computed(() => {
     const query = keyword.value.trim().toLocaleLowerCase();
-    return agentResourceGroups
+    return catalogGroups.value
       .filter((key) => group.value === 'all' || key === group.value)
       .map((key) => ({
         key,
-        items: props.tools.filter(
+        items: cards.value.filter(
           (tool) =>
             tool.group === key &&
             [
@@ -92,6 +99,7 @@
               tool.title,
               tool.description,
               tool.examplePrompt,
+              tool.hint ?? '',
               t('agentIntegration.actions.' + tool.action),
             ].some((text) => text.toLocaleLowerCase().includes(query)),
         ),
@@ -100,7 +108,7 @@
   });
 
   async function copyExample(tool: AgentTool) {
-    copyResult.value = { name: tool.name, copied: await copyTextToClipboard(tool.examplePrompt) };
+    copyResult.value = { name: tool.name, prompt: tool.examplePrompt, copied: await copyTextToClipboard(tool.examplePrompt) };
   }
 
   async function returnToResults() {

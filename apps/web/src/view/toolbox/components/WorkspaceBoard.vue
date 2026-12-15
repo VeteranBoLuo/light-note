@@ -12,6 +12,9 @@
           laneText(lane)
         }}</span>
         <BSelect
+          variant="compact"
+          :leading-icon="icon.cloudSpace.filter"
+          :aria-label="t('toolbox.project.board')"
           v-model:value="mobileLane"
           :options="BOARD_LANES.map((lane) => ({ value: lane, label: `${laneText(lane)} · ${lists[lane].length}` }))"
         />
@@ -674,35 +677,45 @@
   .project-board__lanes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0;
+    gap: var(--ui-space-14, 14px);
     align-items: stretch;
   }
   .project-board__lane {
     min-width: 0;
-    padding: 0 var(--ui-space-14, 14px);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
+    padding: var(--ui-space-16, 16px) var(--ui-space-12, 12px) var(--ui-space-12, 12px);
+    border-radius: 14px;
+    background: var(--workspace-canvas);
     display: flex;
     flex-direction: column;
   }
-  .project-board__lane:first-child {
-    padding-left: 0;
+  .project-board__lane header > div {
+    width: 100%;
   }
-  .project-board__lane:last-child {
-    padding-right: 0;
+  .project-board__lane h4 {
+    display: flex;
+    gap: var(--ui-space-8, 8px);
+    align-items: center;
+    padding-inline: var(--ui-space-4, 4px);
+    &::before {
+      content: '';
+      flex: none;
+      width: var(--ui-space-8, 8px);
+      height: var(--ui-space-8, 8px);
+      border-radius: 50%;
+      background: var(--info-color);
+    }
   }
-  .project-board__lane + .project-board__lane {
-    border-left: 1px solid var(--workspace-divider);
+  .project-board__lane:nth-child(2) h4::before {
+    background: var(--workspace-note-text);
+  }
+  .project-board__lane:nth-child(3) h4::before {
+    background: var(--workspace-purple-text);
   }
   .project-board__count {
-    font-weight: 400;
+    margin-inline-start: auto;
     color: var(--workspace-muted);
-    margin-left: var(--ui-space-6, 6px);
-    background: var(--workspace-hover);
-    padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
-    border-radius: 5px;
-    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
+    font-size: var(--ui-font-13, 13px);
   }
   .project-board__lane header p {
     display: none;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { NOTE_IMPORT_LIMITS } from '@lightnote/shared/note-transfer';
-import { define } from './toolDefinition.js';
+import { define, variantInput, variantOutput } from './toolDefinition.js';
 import * as transfer from './transferResources.js';
 
 const text = z.string();
@@ -131,39 +131,29 @@ export const transferAgentTools = [
     ['RESOURCE_NOT_FOUND'],
   ),
   define(
-    'note',
-    'read',
-    'list_note_export_scope',
-    '列出待导出的笔记',
-    '列出指定笔记及可选子树的 ID、格式和版本号。用这些 ID 和版本调用 export_note 下载原格式。',
-    '把「项目记录」和下面几篇子笔记列出来准备导出。',
-    { rootNoteId: id, includeDescendants: z.boolean().optional(), offset },
-    z.object({
-      count,
-      nextOffset: count.nullable(),
-      items: z.array(z.object({ id, title: text, type: text, revision, url: text })),
-    }),
-    { rootNoteId: exampleId, includeDescendants: true },
+    'note', 'read', 'export_note', '导出笔记或查看导出范围',
+    'scope 列出 rootNoteId 指定的笔记，includeDescendants=true 包含子页面，每页最多 50 篇。content 按 id 返回原格式文件名和正文，图片保留原引用。两种操作都用 nextOffset 续读。正文续读必须带同一 revision，版本冲突时从头重读该篇。',
+    '把「项目记录」连同子页面按各自的原格式导出。',
+    variantInput(
+      { action: z.literal('scope'), rootNoteId: id, includeDescendants: z.boolean().optional(), offset },
+      { action: z.literal('content'), id, offset: z.literal(0).optional() },
+      { action: z.literal('content'), id, revision, offset },
+    ),
+    variantOutput(
+      z.object({
+        count,
+        nextOffset: count.nullable(),
+        items: z.array(z.object({ id, title: text, type: text, revision, url: text })),
+      }),
+      z.object({ id, revision, fileName: text, content: text, nextOffset: count.nullable() }),
+    ),
+    { action: 'scope', rootNoteId: exampleId, includeDescendants: true },
     {
       count: 1,
       nextOffset: null,
       items: [{ id: exampleId, title: '项目', type: 'markdown', revision: 1, url: exampleUrl }],
     },
-    transfer.noteExportScope,
-    ['RESOURCE_NOT_FOUND'],
-  ),
-  define(
-    'note',
-    'read',
-    'export_note',
-    '导出一篇笔记',
-    '返回当前笔记原格式源码及文件名。长笔记分段，后续传入同一 revision 与 nextOffset，依序拼接后写入文件。图片和其他资料引用保留为原引用。',
-    '把轻笺的这篇会议纪要导出成 Markdown 文件。',
-    { id, revision: revision.optional(), offset },
-    z.object({ id, revision, fileName: text, content: text, nextOffset: count.nullable() }),
-    { id: exampleId, revision: 1 },
-    { id: exampleId, revision: 1, fileName: '纪要.md', content: '# 纪要', nextOffset: null },
-    transfer.exportNote,
+    (input, grant) => input.action === 'scope' ? transfer.noteExportScope(input, grant) : transfer.exportNote(input, grant),
     ['RESOURCE_NOT_FOUND', 'NOTE_VERSION_CONFLICT'],
   ),
   define(

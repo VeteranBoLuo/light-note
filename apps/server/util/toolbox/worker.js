@@ -146,7 +146,7 @@ async function terminalizeExhaustedToolboxLease(connection) {
         SET status = 'failed', progress = 100, stage = 'failed', billing_status = ?, actual_points = ?,
             completed_at = CURRENT_TIMESTAMP, locked_at = NULL, locked_by = NULL,
             error_code = 'TOOLBOX_JOB_LEASE_EXHAUSTED',
-            error_message = '任务执行中断且已达到最大重试次数，预占积分已释放'
+            error_message = '任务执行中断且已达到最大重试次数，请查看任务计费记录'
       WHERE id = ? AND status = 'processing'`,
     [settlement.billingStatus, settlement.actualPoints, job.id],
   );
@@ -407,6 +407,7 @@ function coverageIsPartial(coverage) {
 }
 
 function toolboxAiExecutionOverrides(job) {
+  if (job?.billing_medium === 'membership') return { executionConfigOverrides: { billingPolicy: 'system', systemId: 'membership_workshop' } };
   return String(job?.billing_medium || 'points') === 'points'
     ? { executionConfigOverrides: { billingPolicy: 'system', systemId: 'toolbox_points' } }
     : {};
@@ -505,7 +506,7 @@ async function executeOcrTool(job, documentState, database = pool) {
     if (row.content != null) byId.get(String(row.id))?.chunks.push(String(row.content));
   }
   const readable = [...byId.values()].filter((item) => item.chunks.length);
-  if (!readable.length) throw toolboxError('TOOLBOX_OCR_EMPTY', '没有识别到可保存的文字，未扣除积分', 400);
+  if (!readable.length) throw toolboxError('TOOLBOX_OCR_EMPTY', '没有识别到可保存的文字', 400);
   const content = readable
     .map((item) => `# ${markdownSafeHeading(item.title)}\n\n${item.chunks.join('\n\n')}`)
     .join('\n\n---\n\n');
@@ -777,7 +778,7 @@ export async function cleanupExpiredToolboxData(database = pool) {
         `UPDATE toolbox_jobs SET status = 'expired', progress = 100, stage = 'expired',
             billing_status = ?, actual_points = ?, completed_at = CURRENT_TIMESTAMP,
             locked_at = NULL, locked_by = NULL, error_code = 'TOOLBOX_JOB_EXPIRED',
-            error_message = '任务已过期，预占积分已释放'
+            error_message = '任务已过期，请查看任务计费记录'
           WHERE id = ?`,
         [settlement.billingStatus, settlement.actualPoints, job.id],
       );

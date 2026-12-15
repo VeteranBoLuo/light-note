@@ -26,7 +26,7 @@ describe.skipIf(!socketPath)('日报待办与今日新增 SQL（隔离 MySQL）'
     db = await mysql.createConnection({ socketPath, user: 'root', database: schema, dateStrings: true });
     await db.query(`CREATE TABLE todo_items(id VARCHAR(64) PRIMARY KEY,user_id VARCHAR(64),title VARCHAR(255),priority INT DEFAULT 1,
    due_at DATETIME,start_at DATETIME,occurrence_date DATE,del_flag INT DEFAULT 0,status VARCHAR(16) DEFAULT 'pending',
-   instance_state VARCHAR(16) DEFAULT 'normal',series_id VARCHAR(64),recurrence_rule TEXT)`);
+   instance_state VARCHAR(16) DEFAULT 'normal',series_id VARCHAR(64),plan_version INT DEFAULT 1,recurrence_rule TEXT)`);
     await db.query(`CREATE TABLE todo_reminder_pauses (
       owner_id VARCHAR(64), target_id VARCHAR(64), paused_until_utc DATETIME, paused_from_utc DATETIME, PRIMARY KEY (owner_id, target_id)
     )`);
@@ -177,7 +177,7 @@ describe.skipIf(!socketPath)('日报待办与今日新增 SQL（隔离 MySQL）'
       'legacy',
       'owner',
       '2026-10-22 13:00:00',
-      'pending',
+      'sent',
     ]);
     expect(entries(await read()).map((e) => e.id)).toEqual(['new']);
     await db.query("UPDATE todo_reminder_jobs SET scheduled_at_utc='2026-10-23 03:00:00' WHERE id='j'");

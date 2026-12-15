@@ -1,5 +1,5 @@
 <template>
-  <!-- 按下时阻止默认行为：点按钮不能把 PDF 里的选区清掉。 -->
+  <!-- 点菜单时保留正文选区。 -->
   <div
     class="pdf-excerpt-bar"
     :class="{ 'is-mobile': mobile, 'is-done': status !== 'idle' }"
@@ -9,7 +9,7 @@
   >
     <template v-if="status === 'idle'">
       <BButton
-        v-if="mobile"
+        v-if="mobile && mode !== 'copy'"
         class="pdf-excerpt-bar__action"
         :aria-label="t('cloudSpace.previewPanel.pdfExcerptCopy')"
         @click="emit('copy')"
@@ -17,7 +17,7 @@
         <SvgIcon :src="icon.cloudSpace.preview.copy" size="16" aria-hidden="true" />
         <span>{{ t('cloudSpace.previewPanel.pdfExcerptCopy') }}</span>
       </BButton>
-      <BButton v-if="mode === 'insert'" class="pdf-excerpt-bar__action is-primary" :loading="busy" @click="emit('insert')">
+      <BButton v-if="mode === 'insert'" class="pdf-excerpt-bar__action" :loading="busy" @click="emit('insert')">
         <SvgIcon :src="icon.noteDetail.toolbar.quote" size="16" aria-hidden="true" />
         <span>{{ t('cloudSpace.previewPanel.pdfExcerptInsert') }}</span>
       </BButton>
@@ -29,7 +29,7 @@
         overlay-class-name="pdf-excerpt-note-picker-popover"
         :get-popup-container="popupContainer"
       >
-        <BButton class="pdf-excerpt-bar__action is-primary" :loading="sending">
+        <BButton class="pdf-excerpt-bar__action" :loading="sending">
           <SvgIcon :src="icon.resource.note" size="16" aria-hidden="true" />
           <span>{{ t('cloudSpace.previewPanel.pdfExcerptToNote') }}</span>
         </BButton>
@@ -37,11 +37,15 @@
           <PdfExcerptNotePicker :new-note-title="newNoteTitle" :busy="sending" @select="choose" @close="pickerOpen = false" />
         </template>
       </BPopover>
-      <BButton v-else-if="mode === 'pick'" class="pdf-excerpt-bar__action is-primary" :loading="sending" @click="pickerOpen = true">
+      <BButton v-else-if="mode === 'pick'" class="pdf-excerpt-bar__action" :loading="sending" @click="pickerOpen = true">
         <SvgIcon :src="icon.resource.note" size="16" aria-hidden="true" />
         <span>{{ t('cloudSpace.previewPanel.pdfExcerptToNote') }}</span>
       </BButton>
-      <template v-if="!mobile">
+      <BButton v-if="canExplain" class="pdf-excerpt-bar__action pdf-excerpt-bar__explain" @click="emit('explain')">
+        <SvgIcon :src="icon.common.magicWand" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
+        <span>{{ t('cloudSpace.previewPanel.explainAction') }}</span>
+      </BButton>
+      <template v-if="!mobile || mode === 'copy'">
         <span v-if="mode !== 'copy'" class="pdf-excerpt-bar__divider" aria-hidden="true" />
         <BButton class="pdf-excerpt-bar__action" @click="emit('copy')">
           <SvgIcon :src="icon.cloudSpace.preview.copy" size="16" aria-hidden="true" />
@@ -83,7 +87,7 @@
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import {
     pdfExcerptNoteTitle,
-    type PdfExcerpt,
+    type ContentExcerpt,
     type PdfExcerptFile,
     type PdfExcerptNoteTarget,
   } from '@/utils/pdfExcerpt';
@@ -95,14 +99,16 @@
     mode: 'copy' | 'insert' | 'pick';
     status: 'idle' | 'copied' | 'inserted';
     mobile: boolean;
-    excerpt: PdfExcerpt;
+    excerpt: ContentExcerpt;
     file?: PdfExcerptFile;
     /** 插入进行中，主按钮不可重复点击。 */
     busy?: boolean;
+    canExplain?: boolean;
   }>();
 
   const emit = defineEmits<{
     copy: [];
+    explain: [];
     insert: [];
     undo: [];
     /** 选笔记浮层打开或正在跳转期间，搜索框会拿走焦点和选区，预览需要保留这次摘录。 */
@@ -195,15 +201,14 @@
     color: var(--desc-color);
   }
 
-  :deep(.pdf-excerpt-bar__action.b_btn:hover),
   :deep(.pdf-excerpt-bar__action.b_btn:focus-visible) {
     background: var(--hover-background);
   }
 
-  :deep(.pdf-excerpt-bar__action.is-primary.b_btn),
-  :deep(.pdf-excerpt-bar__action.is-primary.b_btn svg) {
-    color: var(--primary-color);
-    font-weight: 600;
+  @media (hover: hover) and (pointer: fine) {
+    :deep(.pdf-excerpt-bar__action.b_btn:hover) {
+      background: var(--hover-background);
+    }
   }
 
   .pdf-excerpt-bar__divider {
@@ -267,16 +272,6 @@
     border-radius: 10px;
     /* ui-density-fixed: 手机底部主操作按钮文字，手机固定标准密度 */
     font-size: 15px;
-  }
-
-  .is-mobile :deep(.pdf-excerpt-bar__action.is-primary.b_btn) {
-    border-color: var(--primary-color);
-    background: var(--primary-color);
-    color: #fff;
-  }
-
-  .is-mobile :deep(.pdf-excerpt-bar__action.is-primary.b_btn svg) {
-    color: #fff;
   }
 
   .is-mobile .pdf-excerpt-bar__done {

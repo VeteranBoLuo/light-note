@@ -24,6 +24,10 @@ describe('local document summary', () => {
     expect(plan.maxUserProviderCalls).toBe(4);
     expect(plan.maxPlatformProviderCalls).toBe(1);
     expect(plan.billingPolicy).toBe('user');
+    expect(createAiSkillExecutionConfig(skill, request, {
+      billingPolicy: 'system',
+      systemId: 'membership_workshop',
+    }).billingPolicy).toBe('system');
     expect(() => createAiSkillExecutionConfig(skill, request, { billingPolicy: 'system' })).toThrow();
     const invoke = vi.fn().mockResolvedValue({ kind: 'grounded_markdown', content: 'Summary' });
     const prepared = await skill.prepare({ input, request, dependencies: { callGroundedSkillModel: invoke } });

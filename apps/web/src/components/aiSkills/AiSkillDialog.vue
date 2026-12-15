@@ -19,6 +19,10 @@
       :scope-label="scopeLabel"
       :actions="actions"
       :show-prompt="showPrompt"
+      :streaming="streaming"
+      :clear-prompt-on-send="clearPromptOnSend"
+      :disabled="disabled"
+      :prompt-disabled="promptDisabled"
       :prompt-key="promptKey"
       :placeholder="resolvedPlaceholder"
       :submit-label="resolvedSubmitLabel"
@@ -62,6 +66,10 @@
       scopeLabel?: string;
       actions?: readonly AiSkillPanelAction[];
       showPrompt?: boolean;
+      streaming?: boolean;
+      clearPromptOnSend?: boolean;
+      disabled?: boolean;
+      promptDisabled?: boolean;
       promptKey?: string;
       placeholder?: string;
       submitLabel?: string;

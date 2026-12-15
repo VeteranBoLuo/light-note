@@ -14,6 +14,7 @@ const names = new Set([
   'continueJobs',
   'attentionJob',
   'needsAttention',
+  'isFailedTask',
   'isReadyTask',
   'dateValue',
   'taskAttentionSummary',
@@ -65,6 +66,12 @@ describe('工坊概览展示优先级', () => {
     expect(state.continueJobs.value.map((j: { id: string }) => j.id)).toEqual(['failed', 'ready', 'running']);
     expect(state.attentionJob.value.id).toBe('failed');
     expect(state.taskAttentionSummary.value).toBe('toolbox.home.readyTaskCount:1 · toolbox.home.failedTaskCount:1');
+  });
+  it('保存失败的成果计入待处理，不重复计入待保存', () => {
+    const failed = { ...job('failed-save', 'succeeded', true), save: { status: 'save_failed' } };
+    const state = overview({ tasks: { attention: [failed], ready: [failed] } });
+    expect(state.attentionJob.value.id).toBe('failed-save');
+    expect(state.taskAttentionSummary.value).toBe('toolbox.home.failedTaskCount:1');
   });
   it('仅运行中或空数据时不提供待处理提醒', () => {
     expect(overview({ tasks: { active: [job('running')] } }).attentionJob.value).toBeUndefined();

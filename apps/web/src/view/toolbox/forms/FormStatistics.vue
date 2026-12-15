@@ -303,7 +303,7 @@
   .collection-stat-summary {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    background: var(--workspace-content);
+    background: var(--workspace-canvas);
     border: 1px solid var(--workspace-border);
     border-radius: var(--ui-space-12, 12px);
     padding: var(--ui-space-20, 20px);
@@ -388,10 +388,13 @@
   }
   .collection-trend-stick {
     width: 60%;
-    max-width: var(--ui-layout-20, 20px);
+    max-width: var(--ui-layout-36, 36px);
     background: var(--workspace-purple-text);
     position: relative;
     border-radius: var(--ui-space-2, 2px) var(--ui-space-2, 2px) 0 0;
+  }
+  .collection-trend-column:not(:last-child) .collection-trend-stick {
+    opacity: 0.7;
   }
   .collection-trend-stick > span {
     position: absolute;

@@ -9,6 +9,14 @@ export async function streamTranslation(
     onSnapshot: (update: { original?: string; content: string }) => void;
   },
 ): Promise<ToolboxArtifact> {
+  // The server emits a heartbeat every second even before the first translated segment.
+  // Abort only the local transport on silence; the caller can reconnect to the same job.
+  const transport = new AbortController();
+  const abort = () => transport.abort();
+  const idleTimeoutMs = 45_000;
+  let idleTimer = setTimeout(abort, idleTimeoutMs);
+  handlers.signal.addEventListener('abort', abort, { once: true });
+  if (handlers.signal.aborted) abort();
   return withForegroundActivity(async () => {
     const response = await request({
       url: '/api/toolbox/translation/stream',
@@ -16,7 +24,7 @@ export async function streamTranslation(
       data: { ...input, streamVersion: 2 },
       adapter: 'fetch',
       responseType: 'stream',
-      signal: handlers.signal,
+      signal: transport.signal,
       timeout: 0,
       silent: true,
     } as RequestOptions).catch((failure) => {
@@ -73,20 +81,60 @@ export async function streamTranslation(
     try {
       for (;;) {
         const { done, value } = await reader.read();
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(abort, idleTimeoutMs);
         buffer += decoder.decode(value, { stream: !done });
         let boundary;
         while ((boundary = buffer.indexOf('\n\n')) >= 0) {
           frame(buffer.slice(0, boundary));
           buffer = buffer.slice(boundary + 2);
         }
-        if (done) break;
+        if (completed || done) break;
       }
       if (buffer.trim()) frame(buffer);
       if (!completed) throw Object.assign(new Error('Stream interrupted'), { code: 'TRANSLATION_STREAM_UNKNOWN' });
       return completed;
     } finally {
-      await reader.cancel().catch(() => {});
+      void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
+  }).finally(() => {
+    clearTimeout(idleTimer);
+    handlers.signal.removeEventListener('abort', abort);
   });
+}
+
+function waitForReconnect(delay: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener('online', finish);
+      signal.removeEventListener('abort', finish);
+      if (signal.aborted) reject(new DOMException('Aborted', 'AbortError'));
+      else resolve();
+    }
+    const timer = setTimeout(() => {
+      if (navigator.onLine) finish();
+      else window.addEventListener('online', finish, { once: true });
+    }, delay);
+    signal.addEventListener('abort', finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
+export async function streamTranslationWithReconnect(
+  input: Parameters<typeof streamTranslation>[0],
+  handlers: Parameters<typeof streamTranslation>[1] & { onReconnect: () => void },
+) {
+  const delays = [1000, 2000, 4000, 8000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await streamTranslation(input, handlers);
+    } catch (error) {
+      if (handlers.signal.aborted || (error as { definitive?: boolean })?.definitive || attempt >= delays.length)
+        throw error;
+      handlers.onReconnect();
+      await waitForReconnect(delays[attempt], handlers.signal);
+    }
+  }
 }

@@ -1,3 +1,6 @@
+import { isLifetimeMember } from '../lifetimeMembership.js';
+import { remainingMemberUses, reserveMemberUse } from '../membershipToolUsage.js';
+import { getGrowthCalendarContext } from '../growthPreferences.js';
 import { taskOptions, taskIdentity, taskVisibleSql, hydrateTaskIdentities, readTaskInputs } from './taskIdentity.js';
 import translationSkill from '../aiSkill/skills/translationSkill.js';
 import { createAiSkillExecutionConfig } from '../aiBillingCatalog.js';
@@ -99,6 +102,9 @@ function formatJobError(row) {
     row.status === 'failed' &&
     (!storedMessage || /工具任务(?:处理失败|遇到临时问题)|系统将自动重试/u.test(storedMessage))
   ) {
+    if (row.billing_medium === 'membership') {
+      return { code, message: '本次任务未能完成，会员工坊次数已退回，请稍后重新发起。' };
+    }
     return {
       code,
       message:
@@ -312,10 +318,22 @@ export async function createToolboxQuote({
   const normalizedBillingMedium = normalizeToolboxBillingMedium(toolId, billingMedium);
   const requestId = normalizeToolboxRequestId(clientRequestId, '报价请求标识');
   const resolved = await resolveOwnedToolboxInput({ userId, toolId, rawInput, database });
-  if (toolId === 'translation') return formatQuote(await insertTranslationQuote({ database, userId, requestId, resolved, ttlMs: TOOLBOX_QUOTE_TTL_MS }));
+  const member = await isLifetimeMember(database, userId);
+  // Pilot limits are evaluated against the owned input, before the user confirms the quote.
+  const withinPilotLimit = resolved.itemCount <= 3 && resolved.totalBytes <= 2 * 1024 * 1024 &&
+    (!resolved.translation || resolved.translation.text.length <= 3000);
+  let appliedMedium = normalizedBillingMedium;
+  if (normalizedBillingMedium === 'ai_quota' && member && withinPilotLimit) {
+    const { dayKey } = await getGrowthCalendarContext(userId, { db: database });
+    if ((await remainingMemberUses(database, userId, dayKey)).workshop > 0) appliedMedium = 'membership';
+  }
+  if (toolId === 'translation') {
+    const quote = formatQuote(await insertTranslationQuote({ database, userId, requestId, resolved, billingMedium: appliedMedium, ttlMs: TOOLBOX_QUOTE_TTL_MS }));
+    return { ...quote, confirmOrdinaryRate: member && quote.billingMedium !== 'membership' };
+  }
   if (toolId === 'ocr_to_text' && resolved.snapshot.options.recognitionMode !== 'ai')
     throw toolboxError('TOOLBOX_OPTIONS_INVALID', '请明确选择 AI 识别');
-  const quotedPoints = normalizedBillingMedium === 'points' ? quoteToolboxPoints(toolId, resolved) : 0;
+  const quotedPoints = appliedMedium === 'points' ? quoteToolboxPoints(toolId) : 0;
 
   const [existingRows] = await database.query(
     `SELECT * FROM toolbox_quotes WHERE user_id = ? AND request_id = ? LIMIT 1`,
@@ -326,9 +344,12 @@ export async function createToolboxQuote({
     if (
       existing.tool_id !== toolId ||
       existing.input_digest !== resolved.inputDigest ||
-      String(existing.billing_medium || 'points') !== normalizedBillingMedium
+      !['membership', normalizedBillingMedium].includes(String(existing.billing_medium || 'points'))
     ) {
       throw toolboxError('TOOLBOX_IDEMPOTENCY_KEY_REUSED', '该报价标识已用于其他输入，请刷新后重试', 409);
+    }
+    if (existing.pricing_version !== TOOLBOX_PRICING_VERSION) {
+      throw toolboxError('TOOLBOX_PRICING_CHANGED', '计费规则已更新，请重新确认', 409, { refresh: true });
     }
     return formatQuote(existing);
   }
@@ -347,7 +368,7 @@ export async function createToolboxQuote({
         requestId,
         toolId,
         TOOLBOX_PRICING_VERSION,
-        normalizedBillingMedium,
+        appliedMedium,
         resolved.inputDigest,
         JSON.stringify(resolved.snapshot),
         quotedPoints,
@@ -365,9 +386,12 @@ export async function createToolboxQuote({
       !raced ||
       raced.tool_id !== toolId ||
       raced.input_digest !== resolved.inputDigest ||
-      String(raced.billing_medium || 'points') !== normalizedBillingMedium
+      !['membership', normalizedBillingMedium].includes(String(raced.billing_medium || 'points'))
     ) {
       throw toolboxError('TOOLBOX_IDEMPOTENCY_KEY_REUSED', '该报价标识已用于其他输入，请刷新后重试', 409);
+    }
+    if (raced.pricing_version !== TOOLBOX_PRICING_VERSION) {
+      throw toolboxError('TOOLBOX_PRICING_CHANGED', '计费规则已更新，请重新确认', 409, { refresh: true });
     }
     return formatQuote(raced);
   }
@@ -375,7 +399,7 @@ export async function createToolboxQuote({
     id,
     tool_id: toolId,
     pricing_version: TOOLBOX_PRICING_VERSION,
-    billing_medium: normalizedBillingMedium,
+    billing_medium: appliedMedium,
     input_digest: resolved.inputDigest,
     input_snapshot_json: resolved.snapshot,
     quoted_points: quotedPoints,
@@ -500,10 +524,7 @@ export async function createToolboxJob({ userId, quoteId, clientRequestId, sourc
     const quote = quoteRows[0];
     if (!quote) throw toolboxError('TOOLBOX_QUOTE_NOT_FOUND', '报价不存在，请重新报价', 404);
     if (translationLease && quote.tool_id !== 'translation') throw toolboxError('TOOLBOX_TOOL_INVALID', '该入口仅支持翻译');
-    assertToolAvailable(quote.tool_id);
-    if (quote.pricing_version !== TOOLBOX_PRICING_VERSION) {
-      throw toolboxError('TOOLBOX_PRICING_CHANGED', '计费规则已更新，请重新确认', 409, { refresh: true });
-    }
+    const definition = assertToolAvailable(quote.tool_id);
     if (quote.status === 'consumed' && quote.consumed_job_id) {
       const existing = await selectJobWithArtifact(connection, userId, quote.consumed_job_id, true);
       if (!existing) throw toolboxError('TOOLBOX_QUOTE_STATE_INVALID', '报价关联任务暂不可用，请联系客服', 500);
@@ -513,6 +534,11 @@ export async function createToolboxJob({ userId, quoteId, clientRequestId, sourc
       return formatJob(existing);
     }
 
+    const coveredByMembership = quote.billing_medium === 'membership' && definition.billingMedium === 'ai_quota';
+    if (quote.pricing_version !== TOOLBOX_PRICING_VERSION ||
+        (!coveredByMembership && quote.billing_medium !== definition.billingMedium)) {
+      throw toolboxError('TOOLBOX_PRICING_CHANGED', '计费规则已更新，请重新确认', 409, { refresh: true });
+    }
     if (quote.tool_id === 'ocr_to_text' && parseJson(quote.input_snapshot_json)?.options?.recognitionMode !== 'ai') {
       throw toolboxError('TOOLBOX_PRICING_CHANGED', '识别方式已更新，请重新确认', 409, { refresh: true });
     }
@@ -538,8 +564,18 @@ export async function createToolboxJob({ userId, quoteId, clientRequestId, sourc
     }
     if (quote.tool_id === 'translation' && snapshot.translation?.partial && snapshot.options?.acceptPartial !== true)
       throw toolboxError('TOOLBOX_TRANSLATION_PARTIAL_CONFIRMATION', '请确认仅翻译当前已提取的文字', 409);
-    const billingMedium = normalizeToolboxBillingMedium(quote.tool_id, quote.billing_medium || 'points');
+    const billingMedium = quote.billing_medium === 'membership' ? 'membership' : normalizeToolboxBillingMedium(quote.tool_id, quote.billing_medium);
     const jobId = crypto.randomUUID();
+    if (billingMedium === 'membership') {
+      try {
+        if (!await reserveMemberUse(connection, userId, 'workshop', jobId)) {
+          throw toolboxError('TOOLBOX_QUOTE_EXPIRED', '会员权益已变化，请重新报价', 409);
+        }
+      } catch (error) {
+        if (error.code !== 'MEMBERSHIP_DAILY_LIMIT') throw error;
+        throw toolboxError('TOOLBOX_QUOTE_EXPIRED', '今日会员次数已用完，请重新确认普通报价', 409, { refresh: true });
+      }
+    }
     const reservation =
       billingMedium === 'points'
         ? await reserveToolboxPoints(connection, {

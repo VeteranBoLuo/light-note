@@ -4,12 +4,16 @@ import { splitTranslationText } from '../../toolbox/translationText.js';
 import { createAiSkillExecutionConfig } from '../../aiBillingCatalog.js';
 describe('translation execution', () => {
   const input = {text:('Hello world.\n\n').repeat(600),sourceLanguage:'auto',targetLanguage:'zh-CN'};
-  it('budgets every segment in one root and only allows user AI quota', async () => {
+  it('budgets every segment in one root with user quota or the workshop membership benefit', async () => {
     const count = splitTranslationText(input.text).length;
     const config = createAiSkillExecutionConfig(skill,{input,scope:{resourceRefs:[]}});
     expect(config.maxUserProviderCalls).toBe(count);
     expect(config.maxPlatformProviderCalls).toBe(1);
     expect(config.reservationTokens).toBeGreaterThan(count * skill.modelPolicy.maxTokens);
+    expect(createAiSkillExecutionConfig(skill, { input }, {
+      billingPolicy: 'system',
+      systemId: 'membership_workshop',
+    }).billingPolicy).toBe('system');
     expect(() => createAiSkillExecutionConfig(skill,{input},{billingPolicy:'system'})).toThrow();
     const onTranslated = vi.fn();
     const invoke = vi.fn(async ({messages,validateArguments}) => { const source = JSON.parse(messages[1].content); return validateArguments({id:source.id,text:source.text,complete:true}); });

@@ -49,6 +49,16 @@ describe('loadExplicitResourceEvidence', () => {
     expect(database.query).toHaveBeenCalledWith(expect.stringContaining('create_by = ?'), ['u1', 'n1']);
   });
 
+  it('书签只有名称和网址时可作来源，但不计入实际读取的正文份数', async () => {
+    const result = await loadExplicitResourceEvidence({
+      userId: 'u1',
+      resourceRefs: [{ type: 'bookmark', id: 'b1' }],
+      database: databaseFor({ bookmarks: [{ id: 'b1', name: '索引页', url: 'https://example.org' }] }),
+    });
+    expect(result.sources).toHaveLength(1);
+    expect(result.coverage).toMatchObject({ requestedResources: 1, representedResources: 1, readableResources: 0 });
+  });
+
   it('手绘笔记不把 scene JSON 当正文，并明确标记覆盖不足', async () => {
     const database = databaseFor({
       notes: [{ id: 'drawing', title: '草图', type: 'drawing', content: '{"elements":[{"text":"秘密"}]}' }],

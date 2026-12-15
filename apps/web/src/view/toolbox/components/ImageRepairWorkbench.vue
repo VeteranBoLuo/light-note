@@ -130,7 +130,7 @@
               @dragleave="dragging = false"
               @drop.prevent="dropImage"
             >
-              <SvgIcon :src="icon.toolbox.image" size="44" aria-hidden="true" />
+              <span class="drop-art is-image_watermark_remover" aria-hidden="true"><span class="illustration"></span></span>
               <template v-if="canRepair">
                 <BButton type="primary" :loading="decoding" @click="picker?.open()">{{ label('choose') }}</BButton>
                 <p>{{ label('formats') + ' · ' + t('toolbox.free') }}</p>
@@ -738,6 +738,8 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-drop-art();
   @import (reference) '@/assets/css/workspace-surfaces.less';
 
   .image-repair {
@@ -894,7 +896,7 @@
     border-inline-start: 1px solid var(--workspace-divider);
   }
 
-  .image-repair__actions :deep(.b_btn[aria-pressed='true']) {
+  .image-repair__actions :deep(.b_btn[aria-pressed='true']:enabled) {
     border-color: var(--info-color);
     background: var(--workspace-canvas);
     background: color-mix(in srgb, var(--info-color) 15%, var(--workspace-content));
@@ -1043,12 +1045,6 @@
     touch-action: none;
     user-select: none;
     -webkit-touch-callout: none;
-  }
-
-  .image-repair__actions .image-repair__compare:disabled {
-    border-color: transparent;
-    background: transparent;
-    color: var(--workspace-muted);
   }
 
   .image-repair__shortcut-list {

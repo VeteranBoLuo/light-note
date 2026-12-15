@@ -102,6 +102,7 @@
         />
         <BButton
           class="custom-process-btn"
+          type="secondary"
           :disabled="isLoading || !prompt.trim()"
           @click="generate('custom')"
           v-click-log="{ module: '笔记-AI助手', operation: '自定义处理' }"
@@ -1051,7 +1052,12 @@
     gap: var(--ui-space-8, 8px);
   }
   .action-btn {
-    .workspace-content-surface();
+    &:enabled {
+      .workspace-content-surface();
+    }
+    &:disabled {
+      border-color: transparent;
+    }
     flex: 0 1 auto;
     max-width: 100%;
     height: auto;
@@ -1298,11 +1304,6 @@
     padding: 0 var(--ui-space-12, 12px);
     font-size: var(--ui-font-12, 12px);
   }
-  .apply-actions > .primary_btn:disabled {
-    background: var(--menu-item-h-bg-color);
-    color: var(--desc-color);
-  }
-
   .format-warning,
   .truncation-warning,
   .generation-feedback,

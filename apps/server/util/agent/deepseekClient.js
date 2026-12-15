@@ -141,6 +141,20 @@ function providerHttpError(cfg, status, providerMessage = '') {
   return error;
 }
 
+// Keep structured upstream identifiers for diagnostics; never retain request bodies or free-form error text.
+function upstreamDiagnostics(res, data) {
+  function identifier(value) {
+    const text = String(value ?? '');
+    return /^[a-zA-Z0-9_.:-]{1,96}$/.test(text) ? text : undefined;
+  }
+  return {
+    httpStatus: res.status,
+    code: identifier(data?.code),
+    type: identifier(data?.type),
+    requestId: identifier(res.headers?.get?.('x-request-id') || res.headers?.get?.('x-ds-trace-id')),
+  };
+}
+
 async function readProviderResponse(res, cfg, signal) {
   let data;
   try {
@@ -148,7 +162,7 @@ async function readProviderResponse(res, cfg, signal) {
   } catch (cause) {
     // 响应头成功不等于正文成功；保留超时/取消，避免误触发内容修复。
     signal?.throwIfAborted();
-    if (!res.ok) throw providerHttpError(cfg, res.status);
+    if (!res.ok) throw Object.assign(providerHttpError(cfg, res.status), { upstream: upstreamDiagnostics(res) });
     const error = new Error(`${cfg.name} 响应读取失败`);
     error.code = cause instanceof SyntaxError ? 'AI_PROVIDER_ERROR' : 'AI_NETWORK_ERROR';
     error.status = cause instanceof SyntaxError ? 502 : 503;
@@ -156,7 +170,9 @@ async function readProviderResponse(res, cfg, signal) {
     throw error;
   }
   signal?.throwIfAborted();
-  if (!res.ok) throw providerHttpError(cfg, res.status, data?.error?.message);
+  if (!res.ok) throw Object.assign(providerHttpError(cfg, res.status, data?.error?.message), {
+    upstream: upstreamDiagnostics(res, data?.error),
+  });
   return data;
 }
 
@@ -424,8 +440,10 @@ export async function requestDeepSeekStream(messages, options = {}) {
           continue; // 忽略无法解析的行
         }
 
-        if (chunk.error?.message) {
-          throw new Error(chunk.error.message);
+        if (chunk.error) {
+          throw Object.assign(new Error(chunk.error.message || 'Provider stream error'), {
+            upstream: upstreamDiagnostics(res, chunk.error),
+          });
         }
 
         if (chunk.usage) {

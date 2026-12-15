@@ -1,16 +1,19 @@
 import { z } from 'zod';
 import { NOTE_CONTENT_MAX_LENGTH } from '../contentLimits.js';
+import { editOwnedBookmark } from '../services/bookmarkEditService.js';
 import * as resources from './resources.js';
+import { createFromTemplate } from './workflowResources.js';
+import { bookmarkByUrl } from './additionalResources.js';
 import * as cloud from './cloud.js';
-import { define } from './toolDefinition.js';
-import { additionalAgentTools } from './additionalTools.js';
+import { define, variantInput, variantOutput } from './toolDefinition.js';
+import { additionalAgentTools, defineTodoQuery } from './additionalTools.js';
 import { transferAgentTools } from './transferTools.js';
-import { workflowAgentTools } from './workflowTools.js';
+import { workflowAgentTools, todoChecklist } from './workflowTools.js';
 import { moreAgentTools } from './moreTools.js';
 
 const id = z.string().min(1).max(128).describe('轻笺资料 ID，从查询结果获取。');
 const cloudId = z.string().regex(resources.CLOUD_ID_PATTERN);
-const cloudFileId = cloudId.describe('云空间文件 ID，从 search_files 或 list_cloud_files 获取。');
+const cloudFileId = cloudId.describe('云空间文件 ID，从 query_cloud_files 获取。');
 const cloudFolderId = cloudId.describe('云空间文件夹 ID，从 list_cloud_folders 获取。');
 const requestId = z
   .string()
@@ -42,17 +45,16 @@ const fileType = z
 const fileSize = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe('文件字节数，受账号配额限制。');
 const paging = {
   keyword: z.string().trim().max(200).optional().describe('搜索关键词，省略时列出资料。'),
-  limit: z.number().int().min(1).max(30).optional().describe('每页数量，最多 30。'),
+  pageSize: z.number().int().min(1).max(30).optional().describe('每页数量，最多 30。'),
   offset: z.number().int().min(0).max(100_000).optional().describe('翻页时传上一页的 nextOffset。'),
 };
-const found = z.object({ id, title: z.string(), description: z.string(), url: z.string() });
 const page = (item) =>
   z.object({
     items: z.array(item).describe('本页结果。'),
     nextOffset: z.number().int().nullable().describe('下一页从此位置开始。null 表示已到末页。'),
   });
-const searchResult = page(found);
 const link = z.object({ id, url });
+const todoTrashId = z.uuid().describe('本次待办回收的标识，从回收结果或 search_trash 取得。');
 const trash = z.object({
   id,
   trashed: z.boolean().describe('是否已移入回收站。'),
@@ -60,11 +62,14 @@ const trash = z.object({
 });
 const trashResourceType = z
   .enum(resources.AGENT_TRASH_RESOURCE_TYPES)
-  .describe('回收站资料类型，书签、笔记或云空间文件。');
+  .describe('回收站资料类型，书签、笔记、云空间文件或待办。');
 const trashItemId = z.string().trim().min(1).max(128).describe('从回收站查询结果取得的单项 ID，文件使用正整数 ID。');
 const trashItem = z.object({
   id: trashItemId,
   resourceType: trashResourceType,
+  trashId: todoTrashId.optional(),
+  dueAt: isoDate.nullable().optional(),
+  occurrenceDate: z.iso.date().nullable().optional(),
   name: z.string().describe('资料移入回收站时的名称。'),
   deletedAt: isoDate.nullable().describe('移入回收站时间，历史资料可能没有记录。'),
   batchCount: z.number().int().min(1).describe('恢复此条目会恢复的资料数，笔记可能包含同批次子页面。'),
@@ -77,18 +82,12 @@ const todo = z.object({
   priority,
   dueAt: isoDate.nullable().describe('截止时间，未设置时为 null。'),
   url,
+  listId: id.nullable().optional(),
+  tagIds: z.array(id).optional(),
   nextReminderAt: isoDate.nullable().optional(),
+  reminderPausedUntil: isoDate.nullable().optional(),
   seriesId: id.nullable().optional(),
   checklist: z.array(z.object({ id: z.string(), text: z.string(), done: z.boolean() })).optional(),
-});
-const todoTrashId = z.uuid().describe('本次待办回收的标识，从回收结果或已回收待办的搜索结果取得。');
-const trashedTodo = z.object({
-  id,
-  title: z.string(),
-  trashId: todoTrashId,
-  deletedAt: isoDate.describe('本次回收时间。'),
-  dueAt: isoDate.nullable().describe('该待办实例的截止时间。'),
-  occurrenceDate: z.iso.date().nullable().describe('重复待办的实例日期，用于区分同名实例。'),
 });
 const note = z.object({
   id,
@@ -186,7 +185,6 @@ const sampleFolder = {
 const sampleDeadline = '2030-01-30T16:00:00Z';
 const exampleLookup = { id: sampleId };
 const exampleFile = { id: sampleFile.id };
-const exampleFolder = { id: sampleFolder.id };
 
 export const AGENT_ERRORS = Object.freeze({
   NOTE_IMPORT_NOT_FOUND: '没有找到本账号的导入任务。',
@@ -209,6 +207,7 @@ export const AGENT_ERRORS = Object.freeze({
   RESOURCE_NOT_FOUND: '资源不存在或无法访问。',
   TRASH_ITEM_NOT_FOUND: '当前回收站中找不到这条资料，可能已恢复或移除。',
   NOTE_TREE_RESTORE_CONFLICT: '笔记的恢复范围已变化，请重新查询回收站。',
+  TODO_BATCH_STATUS_CONFLICT: '部分待办不存在、无法修改或已经是目标状态，整批未更改。',
   TODO_COMPLETED_READ_ONLY: '请重新打开已完成的待办，再编辑这条待办。',
   NOTE_VERSION_CONFLICT: '笔记已被修改，请重新读取后再编辑。',
   INVALID_NOTE_TYPE: '此操作仅支持文字笔记。',
@@ -244,69 +243,31 @@ export const AGENT_ERRORS = Object.freeze({
 
 const actionLabels = { read: '查询', create: '新建', update: '修改', delete: '删除', restore: '恢复' };
 
-function search(
-  group,
-  name,
-  noun,
-  sample,
-  run,
-  extraFields = {},
-  extraErrors = [],
-  description = `搜索自己轻笺中的${noun}，返回摘要和轻笺资料 ID。`,
-) {
-  return define(
-    group,
-    'read',
-    name,
-    '搜索' + noun,
-    description,
-    '在轻笺找一下和「会议」有关的' + noun + '。',
-    { ...paging, ...extraFields },
-    searchResult,
-    { keyword: '会议', limit: 10 },
-    {
-      items: [{ id: sample.id, title: sample.title || sample.name, description: '搜索摘要', url: sample.url }],
-      nextOffset: null,
-    },
-    run,
-    extraErrors,
-  );
-}
+const batchItems = (fields) => z.array(z.strictObject(fields)).min(1).max(50)
+  .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, '同一批次的 ID 须唯一。');
+const batchResult = z.object({
+  items: z.array(z.union([
+    z.object({ id, ok: z.literal(true) }),
+    z.object({ id, ok: z.literal(false), code: z.enum(['RESOURCE_NOT_FOUND', 'FOLDER_NOT_FOUND', 'TOOL_UNAVAILABLE']) }),
+  ])),
+});
 
-function lookup(group, name, noun, sample, run, identifier = id) {
-  const description =
-    group === 'cloud' ? '读取文件详情，返回需要 Bearer 令牌的下载入口。' : '按资料 ID 读取指定' + noun + '。';
-  return define(
-    group,
-    'read',
-    name,
-    '查看' + noun,
-    description,
-    '打开轻笺里的「' + (sample.title || sample.name) + '」。',
-    { id: identifier },
-    { todo, note, bookmark, cloud: file }[group],
-    { id: sample.id },
-    sample,
-    run,
-    ['RESOURCE_NOT_FOUND'],
-  );
-}
-
-function trashEntry(group, name, noun, identifier, example, run, detail = '') {
-  return define(
-    group,
-    'delete',
-    name,
-    '回收' + noun,
-    '将一条明确指定的' + noun + '移入回收站。' + detail,
-    '把轻笺里的「' + (example.title || example.name) + '」移入回收站。',
-    { id: identifier },
-    trash,
-    { id: example.id },
-    { id: example.id, trashed: true },
-    run,
-    ['RESOURCE_NOT_FOUND'],
-  );
+// Each item is independently committed. Only public error codes leave the adapter.
+async function runBatch(items, apply) {
+  const results = [];
+  for (const item of items) {
+    try {
+      await apply(item);
+      results.push({ id: item.id, ok: true });
+    } catch (error) {
+      const missing = ['RESOURCE_NOT_FOUND', 'BOOKMARK_NOT_FOUND', 'FILE_NOT_FOUND'].includes(error.code);
+      let code = 'TOOL_UNAVAILABLE';
+      if (missing || error.status === 404) code = 'RESOURCE_NOT_FOUND';
+      if (error.code === 'FOLDER_NOT_FOUND') code = 'FOLDER_NOT_FOUND';
+      results.push({ id: item.id, ok: false, code });
+    }
+  }
+  return { items: results };
 }
 
 const patch = (schema) => Object.fromEntries(Object.entries(schema).map(([name, field]) => [name, field.optional()]));
@@ -326,29 +287,30 @@ export const AGENT_TOOLS = Object.freeze(
       '核对接入账号',
       '核对授权所属账号、到期时间和开放工具。',
       '帮我核对已经接入的轻笺账号。',
-      {},
+      { includePermissions: z.boolean().optional().describe('传 true 同时返回全部授权工具名。') },
       z.object({
         accountId: id,
         displayName: z.string(),
         expiresAt: isoDate.nullable().describe('到期时间。null 表示有效至用户撤销。'),
-        permissions: z.array(z.string()),
+        toolCount: z.number().int().nonnegative(),
+        permissions: z.array(z.string()).optional(),
       }),
       {},
       {
         accountId: sampleId,
         displayName: '示例用户',
         expiresAt: sampleDeadline,
-        permissions: ['whoami', 'create_note'],
+        toolCount: 2,
       },
-      (_input, grant) => ({
+      ({ includePermissions }, grant) => ({
         accountId: grant.userId,
         displayName: grant.name,
         expiresAt: grant.expiresAt,
-        permissions: grant.tools,
+        toolCount: grant.tools.length,
+        ...(includePermissions ? { permissions: grant.tools } : {}),
       }),
     ),
-    search('todo', 'search_todos', '待办', sampleTodo, resources.searchResources('todo')),
-    lookup('todo', 'get_todo', '待办', sampleTodo, resources.getTodo),
+    defineTodoQuery(todo),
     define(
       'todo',
       'create',
@@ -367,44 +329,29 @@ export const AGENT_TOOLS = Object.freeze(
       'update',
       'update_todo',
       '编辑待办',
-      '修改指定待办或重复任务的指定实例的标题、说明或优先级。',
+      '修改一条待办实例的标题、说明、优先级、清单、标签或子任务，所有修改一起生效。省略字段保留，listId 为 null 移出清单。tagIds 和 checklist 整体替换，空数组清空；追加前用 query_todos 的 detail 读取并保留现有项。',
       '把轻笺里「整理会议纪要」的优先级改为高。',
-      { id, ...todoPatch },
+      { id, ...todoPatch, listId: id.max(64).nullable().optional(), tagIds: tagIds.optional(), checklist: todoChecklist.optional() },
       todo,
       { ...exampleLookup, priority: 2 },
       { ...sampleTodo, priority: 2 },
       resources.editTodo,
-      ['RESOURCE_NOT_FOUND', 'TODO_COMPLETED_READ_ONLY'],
+      ['RESOURCE_NOT_FOUND', 'TODO_COMPLETED_READ_ONLY', 'TODO_LIST_NOT_FOUND', 'INVALID_TAGS'],
     ),
     define(
-      'todo',
-      'update',
-      'set_todo_status',
-      '完成或重新打开',
-      '将指定实例标为完成，或重新打开它。',
-      '把轻笺里的「整理会议纪要」标为完成。',
-      { id, status: todoStatus },
-      todo,
-      { ...exampleLookup, status: 'completed' },
-      { ...sampleTodo, status: 'completed' },
+      'todo', 'update', 'set_todo_status', '完成或重新打开待办',
+      '用 ids 指定待办实例。单条返回当前待办；多条须先确认后传 confirmed=true，最多 30 条，任一条不可修改则整批回滚。',
+      '把选中的这几条待办标为完成。',
+      variantInput(
+        { ids: z.array(id).length(1), status: todoStatus, confirmed: z.literal(true).optional() },
+        { ids: z.array(id).min(2).max(30), status: todoStatus, confirmed: z.literal(true) },
+      ),
+      z.object({ ids: z.array(id), affected: z.number().int().nonnegative(), item: todo.optional() }),
+      { ids: [sampleTodo.id], status: 'completed' },
+      { ids: [sampleTodo.id], affected: 1, item: { ...sampleTodo, status: 'completed' } },
       resources.changeTodoStatus,
-      ['RESOURCE_NOT_FOUND'],
+      ['RESOURCE_NOT_FOUND', 'TODO_BATCH_STATUS_CONFLICT'],
     ),
-    define(
-      'todo',
-      'delete',
-      'trash_todo',
-      '回收待办',
-      '回收用户明确指定的一条待办并返回本次回收标识。重复待办只影响指定实例。',
-      '把轻笺里的「整理会议纪要」移入回收站。',
-      { id },
-      trash.extend({ trashId: todoTrashId }),
-      { id: sampleTodo.id },
-      { id: sampleTodo.id, trashed: true, trashId: sampleTodoTrashId },
-      resources.trashTodo,
-      ['RESOURCE_NOT_FOUND'],
-    ),
-    search('note', 'search_notes', '笔记', sampleNote, resources.searchResources('note')),
     define(
       'note',
       'read',
@@ -429,64 +376,57 @@ export const AGENT_TOOLS = Object.freeze(
       ['RESOURCE_NOT_FOUND'],
     ),
     define(
-      'note',
-      'create',
-      'create_note',
-      '新建笔记',
-      '创建一篇新的 Markdown 笔记。',
-      '把这段会议记录保存到轻笺。',
-      { title, markdown: content.optional().describe('Markdown 正文。'), requestId },
-      note,
+      'note', 'create', 'create_note', '新建笔记',
+      '创建 Markdown 笔记，或传 templateId 复制模板格式与正文。parentId 指定父笔记。普通笔记用 markdown，模板正文覆盖用 content。重试复用 requestId。',
+      '用周报模板在工作笔记下新建一篇。',
+      variantInput(
+        { title, markdown: content.optional(), parentId: id.nullable().optional(), requestId },
+        { templateId: id, title: title.optional(), content: content.optional(), parentId: id.nullable().optional(), requestId },
+      ),
+      variantOutput(note, link.extend({ title, revision })),
       { title: sampleNote.title, markdown: sampleNote.content, requestId: sampleRequest },
       { ...sampleNote, revision: 1 },
-      resources.newNote,
+      (input, grant) => input.templateId ? createFromTemplate(input, grant) : resources.newNote(input, grant),
+      ['RESOURCE_NOT_FOUND', 'NOTE_VERSION_CONFLICT', 'INVALID_NOTE_TYPE', 'NOTE_SHARE_EXPOSURE_CONFIRMATION_REQUIRED',
+        'NOTE_TREE_CYCLE', 'NOTE_TREE_DEPTH_EXCEEDED'],
     ),
     define(
       'note',
       'update',
       'update_note',
       '编辑笔记',
-      '保留原有文字格式，使用当前版本号修改标题或正文。提供正文时替换整篇正文。',
+      'rename 改标题，replace 替换完整正文并可改标题，append 在 Markdown 末尾另起一段，服务端自动插入分隔空行。均须传入当前 revision。',
       '把轻笺里的「会议记录」改名为「周会会议记录」。',
-      { id, revision, title: title.optional(), content: content.optional() },
-      note,
-      { ...exampleLookup, revision: 2, title: '周会会议记录' },
+      variantInput(
+        { action: z.literal('rename'), id, revision, title },
+        { action: z.literal('replace'), id, revision, content, title: title.optional() },
+        {
+          action: z.literal('append'), id, revision,
+          markdown: content.min(1).describe('只传要追加的 Markdown 原文，原样保留用户指定的空白。段落之间的分隔空行由服务端添加。'),
+        },
+      ),
+      variantOutput(note, link.extend({ title: z.string(), revision })),
+      { ...exampleLookup, action: 'rename', revision: 2, title: '周会会议记录' },
       { ...sampleNote, revision: 3, title: '周会会议记录' },
-      resources.editNote,
+      (input, grant) => input.action === 'append' ? resources.appendNote(input, grant) : resources.editNote(input, grant),
       ['RESOURCE_NOT_FOUND', 'NOTE_VERSION_CONFLICT', 'INVALID_NOTE_TYPE'],
     ),
-    trashEntry(
-      'note',
-      'trash_note',
-      '笔记',
-      id,
-      sampleNote,
-      resources.trashResource('note'),
-      '含子页面时须到轻笺确认。',
-    ),
-    search(
-      'cloud',
-      'search_files',
-      '云空间文件',
-      sampleFile,
-      resources.searchResources('file'),
-      {
-        folderId: folderId.optional().describe('文件夹 ID，从 list_cloud_folders 获取。省略则搜索全部文件，传 null 只搜未分类文件。'),
-      },
-      ['FOLDER_NOT_FOUND'],
-      '按文件名、文件类型、所在目录名或标签关键词查找本人云空间文件，返回摘要和文件 ID。需要查子目录、筛选 MIME 或按大小排序时，用 list_cloud_files。',
-    ),
-    lookup('cloud', 'get_cloud_file', '文件与下载', sampleFile, cloud.getCloudFile, cloudFileId),
     define(
-      'cloud',
-      'create',
-      'prepare_cloud_upload',
-      '准备上传文件',
-      '准备上传，返回供 PUT 使用的临时 URL 和请求头。PUT 时只发送此处的请求头。',
+      'cloud', 'read', 'get_cloud_file', '查看文件与下载', '读取文件详情，返回需要 Bearer 令牌的下载入口。',
+      '打开轻笺云空间的文件。', { id: cloudFileId }, file, { id: sampleFile.id }, sampleFile,
+      cloud.getCloudFile, ['RESOURCE_NOT_FOUND'],
+    ),
+    define(
+      'cloud', 'create', 'upload_cloud_file', '上传云文件或取消上传',
+      'prepare 准备上传，重试复用 requestId。将文件 PUT 到返回的 uploadUrl，只发送返回的 headers。PUT 成功后用同一 uploadId 调用 complete 入库，重复确认返回同一文件。cancel 取消未入库的上传，已入库时返回 alreadyConfirmed。',
       '把这个 PDF 上传到轻笺云空间。',
-      { requestId, fileName, fileType, fileSize },
-      upload,
-      { requestId: sampleRequest, fileName: sampleFile.name, fileType: sampleFile.mimeType, fileSize: 1048576 },
+      variantInput(
+        { action: z.literal('prepare'), requestId, fileName, fileType, fileSize },
+        { action: z.literal('complete'), uploadId: requestId, folderId: folderId.optional() },
+        { action: z.literal('cancel'), uploadId: requestId },
+      ),
+      variantOutput(upload, file, z.object({ uploadId: requestId, cancelled: z.boolean(), alreadyConfirmed: z.boolean() })),
+      { action: 'prepare', requestId: sampleRequest, fileName: sampleFile.name, fileType: sampleFile.mimeType, fileSize: 1048576 },
       {
         uploadId: sampleRequest,
         uploadUrl: sampleRoot + '/upload',
@@ -496,60 +436,52 @@ export const AGENT_TOOLS = Object.freeze(
         fileType: sampleFile.mimeType,
         fileSize: 1048576,
       },
-      cloud.prepareUpload,
-      ['STORAGE_QUOTA_EXCEEDED', 'UPLOAD_REQUEST_CONFLICT'],
+      ({ action, ...input }, grant) => {
+        if (action === 'prepare') return cloud.prepareUpload(input, grant);
+        if (action === 'complete') return cloud.completeUpload(input, grant);
+        return cloud.cancelUpload(input, grant);
+      },
+      ['UPLOAD_REQUEST_CONFLICT', 'UPLOAD_RECEIPT_EXPIRED', 'UPLOAD_NOT_READY', 'STORAGE_QUOTA_EXCEEDED', 'FOLDER_NOT_FOUND'],
     ),
     define(
-      'cloud',
-      'create',
-      'complete_cloud_upload',
-      '确认上传入库',
-      'PUT 成功后，用 uploadId 将已传输的文件保存到云空间。',
-      '把刚上传的文件放进轻笺云空间的「项目资料」。',
-      { uploadId: requestId, folderId: folderId.optional() },
-      file,
-      { uploadId: sampleRequest, folderId: '42' },
-      sampleFile,
-      cloud.completeUpload,
-      ['UPLOAD_RECEIPT_EXPIRED', 'UPLOAD_NOT_READY', 'STORAGE_QUOTA_EXCEEDED', 'FOLDER_NOT_FOUND'],
-    ),
-    define(
-      'cloud',
-      'update',
-      'rename_cloud_file',
-      '重命名文件',
-      '修改指定文件的完整名称。',
-      '把云空间的「资料.pdf」改名为「调研资料.pdf」。',
-      { id: cloudFileId, name: fileName },
-      file,
-      { ...exampleFile, name: '调研资料.pdf' },
+      'cloud', 'update', 'organize_cloud_item', '移动或重命名云文件及文件夹',
+      'type 选 file 或 folder。rename 传完整新名称 name；move 传目标目录 targetFolderId，null 表示根目录或未分类。批量移动文件用 move_files，每项单独指定目录，最多 50 项。按返回结果重试失败项。',
+      '把这个文件夹移到工作目录。',
+      variantInput(
+        { type: z.enum(['file', 'folder']), action: z.literal('rename'), id: cloudId, name: fileName },
+        { type: z.enum(['file', 'folder']), action: z.literal('move'), id: cloudId, targetFolderId: folderId },
+        { action: z.literal('move_files'), items: batchItems({ id: cloudFileId, targetFolderId: folderId }) },
+      ),
+      variantOutput(file, link, batchResult),
+      { type: 'file', action: 'rename', ...exampleFile, name: '调研资料.pdf' },
       { ...sampleFile, name: '调研资料.pdf' },
-      cloud.renameFile,
-      ['RESOURCE_NOT_FOUND', 'FILE_NAME_CONFLICT'],
+      ({ type, action, id, name, targetFolderId, items }, grant) => {
+        if (action === 'move_files') {
+          return runBatch(items, (item) => cloud.relocateOwnedFile({ id: item.id, folderId: item.targetFolderId }, grant));
+        }
+        if (action === 'rename') {
+          return type === 'file' ? cloud.renameFile({ id, name }, grant) : cloud.renameFolder({ id, name }, grant);
+        }
+        return type === 'file'
+          ? cloud.moveFile({ id, folderId: targetFolderId }, grant)
+          : cloud.moveFolder({ id, parentId: targetFolderId }, grant);
+      },
+      ['RESOURCE_NOT_FOUND', 'FILE_NAME_CONFLICT', 'FOLDER_NOT_FOUND', 'FOLDER_NAME_EXISTS',
+        'FOLDER_MOVE_CYCLE', 'FOLDER_DEPTH_EXCEEDED'],
     ),
-    define(
-      'cloud',
-      'update',
-      'move_cloud_file',
-      '移动文件',
-      '将指定文件移到目标文件夹，或移至未分类。',
-      '把云空间的「资料.pdf」移到「项目资料」。',
-      { id: cloudFileId, folderId },
-      file,
-      { ...exampleFile, folderId: '42' },
-      sampleFile,
-      cloud.moveFile,
-      ['RESOURCE_NOT_FOUND', 'FOLDER_NOT_FOUND'],
-    ),
-    trashEntry('cloud', 'trash_cloud_file', '云空间文件', cloudFileId, sampleFile, cloud.trashFile),
     define(
       'cloud',
       'read',
       'list_cloud_folders',
       '浏览文件夹',
-      '按关键词或父级目录查看云空间文件夹。',
+      '按关键词或父级目录查看云空间文件夹。只传 pageSize: -1 可一次读取本人的完整目录树。',
       '看看轻笺云空间里「项目资料」下有哪些文件夹。',
-      { ...paging, parentId: folderId.optional().describe('父文件夹 ID。省略则不限层级，传 null 只列出根目录下的文件夹。') },
+      {
+        ...paging,
+        pageSize: z.union([z.literal(-1), z.number().int().min(1).max(30)]).optional()
+          .describe('每页 1–30 个，默认 20。传 -1 返回全部匹配目录，此时 offset 须省略或为 0。'),
+        parentId: folderId.optional().describe('父文件夹 ID。省略则不限层级，传 null 只列出根目录下的文件夹。'),
+      },
       page(folder),
       { keyword: '项目' },
       { items: [sampleFolder], nextOffset: null },
@@ -571,49 +503,15 @@ export const AGENT_TOOLS = Object.freeze(
       ['FOLDER_NOT_FOUND', 'FOLDER_NAME_EXISTS', 'FOLDER_DEPTH_EXCEEDED'],
     ),
     define(
-      'cloud',
-      'update',
-      'rename_cloud_folder',
-      '重命名文件夹',
-      '修改指定文件夹的名称。',
-      '把云空间的「项目资料」改名为「归档资料」。',
-      { id: cloudFolderId, name: title },
-      link,
-      { ...exampleFolder, name: '归档资料' },
-      { id: '42', url: sampleFolder.url },
-      cloud.renameFolder,
-      ['FOLDER_NOT_FOUND', 'FOLDER_NAME_EXISTS'],
+      'bookmark', 'read', 'get_bookmark', '按 ID 或网址查询书签',
+      '传 id 获取一条书签的详情，或传完整 HTTP(S) url 查找精确匹配的书签（最多 30 条）。两者选一。',
+      '这个网址我收藏过了吗？',
+      variantInput({ id }, { url: bookmarkUrl }),
+      variantOutput(bookmark, z.object({ items: z.array(z.object({ id, name: z.string(), url: z.string() })) })),
+      { id: sampleBookmark.id }, sampleBookmark,
+      (input, grant) => input.url ? bookmarkByUrl(input, grant) : resources.getBookmark(input, grant),
+      ['RESOURCE_NOT_FOUND'],
     ),
-    define(
-      'cloud',
-      'update',
-      'move_cloud_folder',
-      '移动文件夹',
-      '移动指定文件夹及所含内容，保留目录结构。',
-      '把云空间的「项目资料」移动到「归档」下。',
-      { id: cloudFolderId, parentId: folderId },
-      link,
-      { ...exampleFolder, parentId: '12' },
-      { id: '42', url: sampleFolder.url },
-      cloud.moveFolder,
-      ['FOLDER_NOT_FOUND', 'FOLDER_NAME_EXISTS', 'FOLDER_DEPTH_EXCEEDED', 'FOLDER_MOVE_CYCLE'],
-    ),
-    define(
-      'cloud',
-      'delete',
-      'delete_cloud_folder',
-      '获取文件夹删除确认链接',
-      '返回指定文件夹的删除确认链接。由用户在轻笺页面核对并执行删除。',
-      '我想删除轻笺云空间的「项目资料」文件夹。',
-      { id: cloudFolderId },
-      z.object({ id: cloudFolderId, confirmationRequired: z.literal(true), confirmationUrl: url }),
-      exampleFolder,
-      { ...exampleFolder, confirmationRequired: true, confirmationUrl: sampleFolder.url },
-      cloud.confirmFolderDeletion,
-      ['FOLDER_NOT_FOUND'],
-    ),
-    search('bookmark', 'search_bookmarks', '书签', sampleBookmark, resources.searchResources('bookmark')),
-    lookup('bookmark', 'get_bookmark', '书签', sampleBookmark, resources.getBookmark),
     define(
       'bookmark',
       'create',
@@ -633,34 +531,56 @@ export const AGENT_TOOLS = Object.freeze(
       'update',
       'update_bookmark',
       '编辑书签',
-      '修改指定书签的名称、网址、说明或标签，只修改传入的字段。',
+      '修改指定书签的名称、网址、说明或标签，只修改传入的字段。多条描述用 set_descriptions，每项指定 id 和 description，最多 50 项；按返回结果重试失败项。',
       '把轻笺里的「团队手册」改名为「团队操作手册」。',
-      { id, ...bookmarkPatch },
-      bookmark,
+      variantInput(
+        { id, ...bookmarkPatch },
+        { action: z.literal('set_descriptions'), items: batchItems({ id, description: bookmarkDescription }) },
+      ),
+      variantOutput(bookmark, batchResult),
       { id: sampleId, name: '团队操作手册' },
       { ...sampleBookmark, name: '团队操作手册' },
-      resources.editBookmark,
+      (input, grant) => input.action === 'set_descriptions'
+        ? runBatch(input.items, ({ id, description }) =>
+          editOwnedBookmark({ userId: grant.userId, id, input: { description } }))
+        : resources.editBookmark(input, grant),
       ['RESOURCE_NOT_FOUND', 'DUPLICATE_BOOKMARK_URL', 'BOOKMARK_NAME_EXISTS', 'INVALID_TAGS'],
     ),
-    trashEntry('bookmark', 'trash_bookmark', '书签', id, sampleBookmark, resources.trashResource('bookmark')),
+    define(
+      'trash', 'delete', 'trash_resource', '移入回收站',
+      '按 resourceType 和 id 回收一项书签、笔记、文件或待办。含子页面的笔记返回页面确认链接，重复待办仅回收指定实例。',
+      '把指定的轻笺待办移入回收站。',
+      variantInput(
+        { resourceType: z.literal('file'), id: cloudFileId },
+        { resourceType: z.enum(['bookmark', 'note', 'todo']), id: trashItemId },
+      ),
+      trash.extend({ resourceType: trashResourceType, trashId: todoTrashId.optional() }),
+      { resourceType: 'todo', id: sampleTodo.id },
+      { resourceType: 'todo', id: sampleTodo.id, trashed: true, trashId: sampleTodoTrashId },
+      async (input, grant) => {
+        const result = input.resourceType === 'file' ? await cloud.trashFile(input, grant) : await resources.trashResource(input, grant);
+        return { ...result, resourceType: input.resourceType };
+      },
+      ['RESOURCE_NOT_FOUND'],
+    ),
     define(
       'trash',
       'read',
       'search_trash',
       '搜索回收站',
-      '查找自己的回收站中仍存在的书签、笔记和云空间文件。返回名称、资料 ID、回收时间及同批次笔记数量。',
+      '搜索本人回收站，省略 resourceType 同时查询书签、笔记、云文件和待办。返回回收时间和批次数量，待办还返回恢复所需的 trashId。',
       '帮我找一下轻笺回收站里的「会议记录」。',
       {
         resourceType: trashResourceType.optional(),
         keyword: paging.keyword,
-        limit: paging.limit,
+        pageSize: paging.pageSize,
         cursor: z.string().min(1).max(2048).optional().describe('沿用上一页的 nextCursor，保持搜索条件一致。'),
       },
       z.object({
         items: z.array(trashItem).describe('本页的回收站条目。'),
         nextCursor: z.string().nullable().describe('用于读取下一页。null 表示已经到末页。'),
       }),
-      { resourceType: 'note', keyword: '会议记录', limit: 10 },
+      { resourceType: 'note', keyword: '会议记录', pageSize: 10 },
       {
         items: [
           { id: sampleId, name: sampleNote.title, resourceType: 'note', deletedAt: sampleDeadline, batchCount: 1 },
@@ -674,9 +594,13 @@ export const AGENT_TOOLS = Object.freeze(
       'restore',
       'restore_trash_item',
       '恢复回收站条目',
-      '按回收站查到的类型和 ID 恢复用户明确指定的一条记录。笔记会恢复同一删除批次的子页面。',
+      '按 resourceType 和 id 恢复一个条目。笔记会恢复同批次子页面；待办须同时传本次 trashId，仅恢复该实例。',
       '把轻笺回收站里的「会议记录」恢复回来。',
-      { resourceType: trashResourceType, id: trashItemId },
+      variantInput(
+        { resourceType: z.literal('file'), id: cloudFileId },
+        { resourceType: z.enum(['note', 'bookmark']), id: trashItemId },
+        { resourceType: z.literal('todo'), id: trashItemId, trashId: todoTrashId },
+      ),
       z.object({
         id: trashItemId,
         resourceType: trashResourceType,
@@ -687,45 +611,6 @@ export const AGENT_TOOLS = Object.freeze(
       { resourceType: 'note', id: sampleId, restoredCount: 1, rerootedCount: 0 },
       resources.restoreTrashItem,
       ['TRASH_ITEM_NOT_FOUND', 'NOTE_TREE_RESTORE_CONFLICT'],
-    ),
-    define(
-      'trash',
-      'read',
-      'search_trashed_todos',
-      '搜索已回收的待办',
-      '查找本人网页或智能体回收后仍可恢复的待办，返回实例日期、截止时间和本次回收标识。',
-      '在回收站找一下刚删掉的「整理会议纪要」。',
-      paging,
-      page(trashedTodo),
-      { keyword: sampleTodo.title },
-      {
-        items: [
-          {
-            id: sampleTodo.id,
-            title: sampleTodo.title,
-            trashId: sampleTodoTrashId,
-            deletedAt: sampleDeadline,
-            dueAt: null,
-            occurrenceDate: null,
-          },
-        ],
-        nextOffset: null,
-      },
-      resources.searchTrashedTodos,
-    ),
-    define(
-      'trash',
-      'restore',
-      'restore_trashed_todo',
-      '恢复已回收的待办',
-      '按待办 ID 和回收标识撤回一次回收。重复待办只恢复这一条实例。',
-      '把刚才回收的「整理会议纪要」恢复回来。',
-      { id, trashId: todoTrashId },
-      link.extend({ restored: z.literal(true) }),
-      { id: sampleTodo.id, trashId: sampleTodoTrashId },
-      { id: sampleTodo.id, restored: true, url: sampleTodo.url },
-      resources.restoreTrashedTodo,
-      ['TRASH_ITEM_NOT_FOUND'],
     ),
     ...additionalAgentTools,
     ...transferAgentTools,

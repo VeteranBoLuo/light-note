@@ -185,7 +185,7 @@ describe('知识工具箱前端边界', () => {
     expect(homeTemplate).toContain('class="toolbox-section toolbox-catalog"');
     expect(homeTemplate.indexOf('toolbox-continue')).toBeLessThan(homeTemplate.indexOf('toolbox-tasks'));
     expect(homeTemplate.indexOf('toolbox-tasks')).toBeLessThan(homeTemplate.indexOf('toolbox-quick'));
-    expect(homeTemplate.indexOf('toolbox-quick')).toBeLessThan(homeTemplate.indexOf('toolbox-catalog'));
+    expect(homeTemplate.indexOf('toolbox-quick')).toBeLessThan(homeTemplate.indexOf('toolbox-section toolbox-catalog'));
     expect(homeTemplate).not.toContain("isGuest ? '03' : '04'");
     expect(homeTemplate).toContain('class="toolbox-group-filter"');
     expect(home).toContain('class="toolbox-catalog__search"');
@@ -199,7 +199,7 @@ describe('知识工具箱前端边界', () => {
     expect(home).toContain('overviewLoading');
     expect(home).toContain('overviewFailed');
     expect(home).toContain('class="toolbox-guest-guide"');
-    expect(home).toContain('readToolboxRecentUses');
+    expect(home).toContain('recordToolboxRecentUse(user, tool.id)');
     expect(home).toContain('TOOLBOX_DEFAULT_QUICK_TOOL_IDS');
     expect(home).toContain('resolveToolboxQuickToolIds(pinnedToolIds.value)');
     expect(TOOLBOX_DEFAULT_QUICK_TOOL_IDS[0]).toBe('material_to_note');
@@ -354,13 +354,12 @@ describe('知识工具箱前端边界', () => {
     expect(content).not.toMatch(/<svg\b/u);
   });
 
-  it('纯 AI 工具每次只选积分或 AI 额度，长文成果统一进入笔记库', () => {
+  it('纯 AI 工具按额度结算，长文成果统一进入笔记库', () => {
     const workbench = source('src/view/toolbox/ToolboxWorkbench.vue');
     const task = source('src/view/toolbox/ToolboxTask.vue');
     const home = source('src/view/toolbox/ToolboxHome.vue');
     expect(workbench).toContain("'toolbox.pointsRule'");
     expect(workbench).not.toContain("'toolbox.promptPointsRule'");
-    expect(workbench).toContain("selectedBillingMedium.value = loaded.billingMedia.includes('ai_quota')");
     expect(workbench).toContain('billingMedium: selectedBillingMedium.value');
     expect(workbench).toContain("result.billingMedium === 'ai_quota'");
     expect(workbench).toContain("selectedBillingMedium.value === 'ai_quota'");
@@ -379,7 +378,6 @@ describe('知识工具箱前端边界', () => {
     expect(home).toContain('availableRemaining ?? aiQuotaStatus.value?.remaining');
     expect(workbench).toContain('availableRemaining ?? aiQuotaStatus.value?.remaining');
     expect(home).toContain("tool.billingMedia.includes('ai_quota')");
-    expect(home).toContain("t('toolbox.billingChoiceLabel')");
     expect(home).toContain("t('toolbox.pointsLabel')");
     expect(home).not.toContain("t('toolbox.billingChoiceRange'");
     expect(task).toContain("job.artifactState === 'expired'");
@@ -433,7 +431,6 @@ describe('知识工具箱前端边界', () => {
     expect(workbench).toContain('grid-template-rows: auto minmax(0, 1fr)');
     expect(workbench).toContain('.toolbox-workbench.is-resource-workspace .toolbox-outcomes');
     expect(workbench).toContain('.toolbox-workbench.is-resource-workspace .toolbox-run-summary');
-    expect(workbench).toContain("'has-billing-choice': supportsAiQuota");
     expect(pickerSearch).toContain("options.exhaustive ? 'global' : 'ordered'");
     expect(workbench).toContain('align-items: start');
     expect(workbench).toContain('resourceRefs: selectedResources.value.map');

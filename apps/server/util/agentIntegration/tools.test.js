@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, agentCatalog, toolContract } from './tools.js';
+import { callFilterParams } from './callLogs.js';
 import { connectionGuide, connectionInstruction } from './connectionGuide.js';
+import * as additional from './additionalResources.js';
+import * as cloud from './cloud.js';
+import * as bookmarkEdit from '../services/bookmarkEditService.js';
+import * as cloudFolderTree from '../services/cloudFolderTreeService.js';
 import { resolveAgentExpiry } from './grants.js';
 import { agentLogPath } from './requestPolicy.js';
 import { summarizeApiLogPayload } from '../logPolicy.js';
@@ -17,6 +22,184 @@ describe('轻笺 MCP 工具契约', () => {
       expect(contract.errors.every(({ message }) => !!message)).toBe(true);
       expect(tool.input.safeParse(contract.exampleInput).success, tool.name).toBe(true);
       expect(tool.output.safeParse(contract.exampleOutput).success, tool.name).toBe(true);
+    }
+  });
+
+  it('导航给出可用候选，平台不支持或需求无匹配时返回空结果', async () => {
+    const lookup = (query, platform) => AGENT_TOOLS.get_website_link.run({ query, platform }, {});
+    const ambiguous = await lookup('导出');
+    expect(ambiguous.status).toBe('multiple');
+    expect(ambiguous.items.map(({ id }) => id)).toEqual(expect.arrayContaining(['note-export', 'data-backup']));
+    expect(await lookup('把整个云文件夹移到回收站')).toEqual({ status: 'not_found', items: [] });
+    expect(await lookup('导入浏览器书签', 'mobile')).toEqual({ status: 'not_found', items: [] });
+    const capture = await lookup('浏览器收集', 'mobile');
+    expect(new URL(capture.items[0].url).pathname).toBe('/browser-extension');
+  });
+
+  it('分页工具拒绝旧 limit 并保留每页上限，仅支持全量的工具接受 -1', () => {
+    const names = [
+      'query_cloud_files', 'list_cloud_folders',
+      'search_trash', 'query_collection_forms', 'search_resources', 'query_todos',
+      'query_note_tree', 'query_note_templates', 'query_tags',
+      'query_duplicate_bookmarks', 'list_inbox_resources', 'list_points_entries', 'read_cloud_file_content',
+      'list_unread_notifications', 'list_my_community_posts',
+    ];
+    for (const name of names) {
+      const tool = AGENT_TOOLS[name];
+      const accepts = (args) => tool.input.safeParse({ ...tool.exampleInput, ...args }).success;
+      const max = name === 'read_cloud_file_content' ? 5 : 30;
+      expect(accepts({ pageSize: 1 }), name).toBe(true);
+      expect(accepts({ pageSize: max }), name).toBe(true);
+      expect(accepts({ pageSize: max + 1 }), name).toBe(false);
+      expect(accepts({ pageSize: 0 }), name).toBe(false);
+      expect(accepts({ limit: 1 }), name).toBe(false);
+      expect(accepts({ pageSize: -1 }), name).toBe(['list_cloud_folders', 'query_tags', 'query_note_tree'].includes(name));
+    }
+  });
+
+  it('合并后的操作拒绝缺少定位、跨动作字段和错误页长', () => {
+    const invalid = {
+      query_todos: [{ action: 'overview', id: '1' }, { action: 'detail', pageSize: 2 }],
+      update_note: [{ action: 'append', id: 'n', revision: 1, content: 'replacement' }, { action: 'replace', id: 'n', revision: 1 }],
+      read_cloud_file_content: [{ source: 'parsed', id: '3', limit: 2 }, { source: 'original', id: '3', pageSize: 2 }],
+      get_website_link: [{ resourceType: 'folder' }, { resourceType: 'folder', id: 'invalid' }, { query: '回收站', id: '1' }],
+      create_note: [{ templateId: 'weekly', markdown: 'text', requestId: 'test-request' }],
+      organize_cloud_item: [
+        { type: 'folder', action: 'move', id: '1' },
+        { type: 'file', action: 'rename', id: '1', name: 'new.txt', targetFolderId: '2' },
+      ],
+      get_bookmark: [{}, { id: 'b', url: 'https://example.invalid' }],
+      query_tags: [{ action: 'resources', id: 't', pageSize: -1 }, { action: 'get', id: 't', keyword: 'k' }],
+      query_note_templates: [{ action: 'get', id: 't', source: 'all' }],
+      query_note_versions: [{ id: 'n', limit: 2 }],
+      query_bookmark_archive: [{ id: 'b', action: 'status', offset: 0 }],
+      query_duplicate_bookmarks: [{ groupKey: '0'.repeat(64), pageSize: 2 }],
+      query_projects: [{ id: 'p', kind: 'writing' }],
+      query_workshop_tasks: [{ id: 'j', page: 1 }],
+      query_note_tree: [{ action: 'children', id: 'n' }, { action: 'path', id: 'n', offset: 0 }],
+      query_collection_forms: [{ id: 'f', offset: 0 }, { id: 'f', keyword: 'k' }, { id: 'f', pageSize: 25 }],
+      upload_cloud_file: [
+        { action: 'prepare', uploadId: 'upload-test' }, { action: 'complete', requestId: 'upload-test' },
+        { action: 'cancel', uploadId: 'upload-test', folderId: '42' }, { uploadId: 'upload-test' },
+      ],
+      set_todo_reminder: [
+        { action: 'snooze', id: 'n', requestId: 'reminder-test' },
+        { action: 'pause_week', id: 'n', at: '2030-12-12T12:00:00Z', requestId: 'reminder-test' },
+        { action: 'resume', seriesId: 'series', requestId: 'reminder-test' },
+      ],
+      export_note: [
+        { action: 'scope', id: 'n' }, { action: 'scope', rootNoteId: 'n', revision: 1 },
+        { action: 'content', id: 'n', includeDescendants: true }, { action: 'content', id: 'n', offset: 1 },
+      ],
+      query_cloud_files: [{ keyword: '项目' }, { mode: 'search', order: 'size' }, { mode: 'search', mime: 'image/' }],
+    };
+    for (const [name, cases] of Object.entries(invalid)) {
+      expect(Object.keys(toolContract(name).outputSchema.properties).length, name).toBeGreaterThan(0);
+      for (const args of cases) expect(AGENT_TOOLS[name].input.safeParse(args).success, name).toBe(false);
+    }
+    const exportInput = AGENT_TOOLS.export_note.input;
+    for (const args of [{}, { offset: 0 }, { revision: 2 }, { revision: 2, offset: 10 }]) {
+      expect(exportInput.safeParse({ action: 'content', id: 'n', ...args }).success).toBe(true);
+    }
+    expect(AGENT_TOOLS.query_tags.input.safeParse({ action: 'resources', id: 't', pageSize: 30 }).success).toBe(true);
+    expect(AGENT_TOOLS.organize_cloud_item.input.safeParse({ type: 'file', action: 'move', id: '1', targetFolderId: null }).success).toBe(true);
+  });
+
+  it('批量整理按原顺序返回结果，遇到失败仍执行后续项', async () => {
+    const move = vi.spyOn(cloud, 'relocateOwnedFile')
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(Object.assign(new Error(), { code: 'FOLDER_NOT_FOUND' }))
+      .mockResolvedValueOnce(undefined);
+    const edit = vi.spyOn(bookmarkEdit, 'editOwnedBookmark').mockResolvedValue({ affectedRows: 1 });
+    const grant = { userId: 'owner' };
+    try {
+      const files = [{ id: '1', targetFolderId: '4' }, { id: '2', targetFolderId: '8' }, { id: '3', targetFolderId: null }];
+      const tool = AGENT_TOOLS.organize_cloud_item;
+      expect(await tool.run(tool.input.parse({ action: 'move_files', items: files }), grant)).toEqual({
+        items: [{ id: '1', ok: true }, { id: '2', ok: false, code: 'FOLDER_NOT_FOUND' }, { id: '3', ok: true }],
+      });
+      expect(move.mock.calls).toEqual(files.map(({ id, targetFolderId }) => [{ id, folderId: targetFolderId }, grant]));
+      const changes = Array.from({ length: 32 }, (_, i) => ({ id: String(i + 1), description: '说明 ' + i }));
+      const bookmarks = AGENT_TOOLS.update_bookmark;
+      const input = { action: 'set_descriptions', items: changes };
+      expect(bookmarks.input.safeParse({ ...input, items: [...changes, changes[0]] }).success).toBe(false);
+      expect((await bookmarks.run(bookmarks.input.parse(input), grant)).items).toEqual(changes.map(({ id }) => ({ id, ok: true })));
+      expect(edit.mock.calls.map(([change]) => change)).toEqual(changes.map(({ id, description }) => ({
+        id, userId: grant.userId, input: { description },
+      })));
+    } finally {
+      move.mockRestore();
+      edit.mockRestore();
+    }
+  });
+
+  it('简报读取失败时仍返回已选回顾，单独读取同一失败项仍然报错', async () => {
+    const error = new Error('brief unavailable');
+    const brief = vi.spyOn(additional, 'dailyBrief').mockRejectedValue(error);
+    const review = vi.spyOn(additional, 'dailyReview').mockResolvedValue({
+      generated: false, date: null, progress: { done: 0, total: 0, pending: 0 }, items: [],
+    });
+    const tool = AGENT_TOOLS.get_daily_workspace;
+    try {
+      const result = tool.output.parse(await tool.run({ include: ['brief', 'review'] }, { userId: 'owner' }));
+      expect(result.unavailable).toEqual(['brief']);
+      expect(result.review.generated).toBe(false);
+      expect(result).not.toHaveProperty('brief');
+      await expect(tool.run({ include: ['brief'] }, { userId: 'owner' })).rejects.toBe(error);
+      expect(review).toHaveBeenCalledTimes(1);
+    } finally {
+      brief.mockRestore();
+      review.mockRestore();
+    }
+  });
+
+  it('筛选计数和明细使用明确的工具参数，并拒绝混用筛选范围', async () => {
+    const tool = AGENT_TOOLS.search_resources;
+    for (const args of [{ hasDescription: false }, { tagState: 'untagged', noteType: 'text' }, { titleState: 'untitled' }]) {
+      expect(tool.input.safeParse({ ...args, result: 'count' }).success).toBe(true);
+      expect(tool.input.safeParse({ ...args, pageSize: 1 }).success).toBe(true);
+      expect(tool.input.safeParse({ ...args, result: 'count', pageSize: 1 }).success).toBe(false);
+    }
+    for (const args of [{ hasDescription: false, types: ['note'] }, { noteType: 'text', hasDescription: false },
+      { titleState: 'untitled', types: ['file'] }, { tagState: 'untagged', tagNames: ['个人'] }]) {
+      await expect(tool.run(args, { userId: 'owner' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    }
+    for (const args of [{ offset: 510 }, { offset: 10000 }]) {
+      expect(AGENT_TOOLS.list_unread_notifications.input.safeParse(args).success).toBe(true);
+    }
+  });
+
+  it('退役工具仅保留在审计查询，存量调用不会从历史中消失', () => {
+    const history = callFilterParams(Date.now())[1];
+    const retired = history.filter((name) => !AGENT_TOOL_NAMES.includes(name));
+    expect(retired).toEqual(expect.arrayContaining(['search_notes', 'search_bookmarks', 'search_todos', 'search_files', 'list_cloud_files', 'list_note_export_scope']));
+    for (const name of retired) expect(toolContract(name)).toBeNull();
+    expect(history).toEqual(expect.arrayContaining(['create_note_in_parent', 'list_tags', 'query_tags']));
+  });
+
+  it('一次读取跨页目录时，保留全部父子关系及原有分页结果', async () => {
+    const folders = Array.from({ length: 34 }, (_, i) => ({
+      id: String(i + 1),
+      name: String(i + 1),
+      parent_id: i === 0 ? null : '1',
+      full_path: i === 0 ? '1' : '1 / ' + (i + 1),
+      direct_file_count: 0,
+    }));
+    const snapshot = vi.spyOn(cloudFolderTree, 'listOwnedCloudFolders').mockResolvedValue({ items: folders });
+    try {
+      const list = (input) => AGENT_TOOLS.list_cloud_folders.run(input, { userId: 'owner' });
+      const first = await list({ pageSize: 30 });
+      expect(first.nextOffset).toBe(30);
+      const last = await list({ pageSize: 30, offset: first.nextOffset });
+      expect(last.nextOffset).toBeNull();
+      const all = await list({ pageSize: -1 });
+      expect(all.items).toHaveLength(folders.length);
+      expect(all).toEqual({ items: [...first.items, ...last.items], nextOffset: null });
+      expect(all.items.map((folder) => folder.parentId)).toEqual(folders.map((folder) => folder.parent_id));
+      expect(await list({ pageSize: -1, parentId: null })).toEqual({ items: [all.items[0]], nextOffset: null });
+      await expect(list({ pageSize: -1, offset: 1 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    } finally {
+      snapshot.mockRestore();
     }
   });
 
@@ -102,19 +285,20 @@ describe('轻笺 MCP 工具契约', () => {
     const output = await whoami.run({}, {
       userId: whoami.exampleOutput.accountId, name: '示例用户', expiresAt: null, tools: ['whoami'],
     });
-    expect(whoami.output.parse(output).expiresAt).toBeNull();
+    expect(whoami.output.parse(output)).toMatchObject({ expiresAt: null, toolCount: 1 });
+    expect(output).not.toHaveProperty('permissions');
+    expect((await whoami.run({ includePermissions: true }, { tools: ['whoami'] })).permissions).toEqual(['whoami']);
   });
 
-  it('回收站只注册查询和恢复，一次恢复只接受一个非空资料 ID', async () => {
+  it('回收站分别注册回收、查询和恢复，一次恢复只接受一个非空资料 ID', async () => {
     expect(
       agentCatalog()
         .filter(({ group }) => group === 'trash')
         .map(({ name, action }) => [name, action]),
     ).toEqual([
+      ['trash_resource', 'delete'],
       ['search_trash', 'read'],
       ['restore_trash_item', 'restore'],
-      ['search_trashed_todos', 'read'],
-      ['restore_trashed_todo', 'restore'],
     ]);
     const restore = AGENT_TOOLS.restore_trash_item;
     for (const input of [
@@ -131,12 +315,24 @@ describe('轻笺 MCP 工具契约', () => {
     });
   });
 
+  it('单条待办无需确认，批量状态修改须确认且最多接受 30 条', () => {
+    const input = AGENT_TOOLS.set_todo_status.input;
+    const parse = (ids, extra = {}) => input.safeParse({ ids, status: 'completed', ...extra }).success;
+    const ids = Array.from({ length: 31 }, (_, i) => String(i + 1));
+    expect(parse([])).toBe(false);
+    expect(parse(ids.slice(0, 1))).toBe(true);
+    expect(parse(ids.slice(0, 2))).toBe(false);
+    expect(parse(ids.slice(0, 2), { confirmed: false })).toBe(false);
+    expect(parse(ids.slice(0, 30), { confirmed: true })).toBe(true);
+    expect(parse(ids, { confirmed: true })).toBe(false);
+  });
+
   it('待办恢复要求同一条待办和本次回收标识', () => {
-    const { id, trashId } = AGENT_TOOLS.trash_todo.exampleOutput;
-    const restore = AGENT_TOOLS.restore_trashed_todo.input;
-    expect(restore.safeParse({ id, trashId }).success).toBe(true);
+    const { id, trashId } = AGENT_TOOLS.trash_resource.exampleOutput;
+    const restore = AGENT_TOOLS.restore_trash_item.input;
+    expect(restore.safeParse({ resourceType: 'todo', id, trashId }).success).toBe(true);
     for (const args of [{ id }, { trashId }, { id, trashId: 'old' }, { id, trashId, all: true }]) {
-      expect(restore.safeParse(args).success).toBe(false);
+      expect(restore.safeParse({ resourceType: 'todo', ...args }).success).toBe(false);
     }
   });
 

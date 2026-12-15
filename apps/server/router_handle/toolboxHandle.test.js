@@ -451,6 +451,7 @@ describe('translation stream handler', () => {
     });
     const res = createResponse();
     res.set = vi.fn().mockReturnValue(res);
+    res.once = vi.fn();
     res.flushHeaders = vi.fn();
     res.write = vi.fn();
     res.end = vi.fn();

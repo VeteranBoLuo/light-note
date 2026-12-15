@@ -41,30 +41,44 @@
       </ToolboxPageHeader>
 
       <div class="workspace-filters">
-        <BInput v-model:value="projectSearch" :placeholder="t('toolbox.project.search')" />
-        <BSelect v-model:value="projectStatus" :options="statusOptions" />
+        <BInput v-model:value="projectSearch" :placeholder="t('toolbox.project.search')">
+          <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
+        </BInput>
         <BSelect
+          variant="compact"
+          :leading-icon="icon.cloudSpace.filter"
+          :highlighted="projectStatus !== 'active'"
+          :aria-label="t('toolbox.project.projectStatus')"
+          v-model:value="projectStatus"
+          :options="statusOptions"
+        />
+        <BSelect
+          variant="compact"
+          :leading-icon="icon.cloudSpace.filter"
+          :highlighted="!!projectKind"
+          :aria-label="t('toolbox.project.allTypes')"
           v-model:value="projectKind"
           :placeholder="t('toolbox.project.allTypes')"
           :options="[{ value: '', label: t('toolbox.project.allTypes') }, ...projectTemplateOptions]"
         />
+        <span class="workspace-count" role="status">{{ t('toolbox.workspace.workspaceCount', { count: filteredWorkspaces.length }) }}</span>
       </div>
-      <p v-if="workspaces.length && !filteredWorkspaces.length">{{ t('toolbox.project.noMatching') }}</p>
       <section class="workspace-list-section" :aria-label="t('toolbox.project.myProjects')">
-        <header>
-          <BChip tone="neutral" size="medium">{{
-            t('toolbox.workspace.workspaceCount', { count: filteredWorkspaces.length })
-          }}</BChip>
-        </header>
-
+        <p v-if="workspaces.length && !filteredWorkspaces.length">{{ t('toolbox.project.noMatching') }}</p>
         <div v-if="!workspaces.length" class="workspace-empty">
-          <span><SvgIcon :src="templateIcon" size="28" /></span>
+          <span class="is-research_workspace" aria-hidden="true"><span class="illustration"></span></span>
           <h3>{{ t('toolbox.project.intro') }}</h3>
           <p>{{ t('toolbox.project.introHint') }}</p>
           <BButton type="primary" @click="openCreateModal">{{ t('toolbox.project.newProject') }}</BButton>
         </div>
 
-        <div v-else class="workspace-card-grid">
+        <div v-if="filteredWorkspaces.length" class="workspace-card-grid">
+          <div class="workspace-columns" aria-hidden="true">
+            <span>{{ t('toolbox.project.identity') }}</span>
+            <span>{{ t('toolbox.workspace.nextStep') }}</span>
+            <span>{{ t('toolbox.project.activity') }}</span>
+            <span>{{ t('toolbox.project.updated') }}</span>
+          </div>
           <article v-for="item in filteredWorkspaces" :key="item.id" class="workspace-card-container">
             <BButton
               class="workspace-card"
@@ -72,29 +86,31 @@
               :aria-label="t('toolbox.workspace.openWorkspace', { title: item.title })"
               @click="openWorkspace(item.id)"
             >
-              <span class="workspace-card__top">
+              <span class="workspace-card__top" :class="`is-${item.kind}`">
                 <span class="workspace-card__icon"><SvgIcon :src="templateIcons[item.kind]" size="21" /></span>
                 <span class="workspace-card__copy">
-                  <strong :title="item.title">{{ item.title }}</strong>
-                  <small>{{ item.goal || item.description || t(`toolbox.tool.${item.kind}_workspace.name`) }}</small>
+                  <span class="workspace-card__title">
+                    <strong :title="item.title">{{ item.title }}</strong>
+                    <span>{{ t(`toolbox.tool.${item.kind}_workspace.name`) }}</span>
+                  </span>
+                  <small v-if="item.goal || item.description">{{ item.goal || item.description }}</small>
                 </span>
-                <BChip :tone="toolboxWorkspaceStatusTone(item.status)">{{ statusLabel(item.status) }}</BChip>
               </span>
-              <span class="workspace-card__next">
+              <span class="workspace-card__next" :class="{ 'is-empty': !item.nextStep }" :title="item.nextStep || undefined">
                 <small>{{ t('toolbox.workspace.nextStep') }}</small>
-                <strong>{{ item.nextStep || t('toolbox.workspace.noNextStep') }}</strong>
+                {{ item.nextStep || t('toolbox.workspace.noNextStep') }}
               </span>
               <span class="workspace-card__meta">
-                <span>{{ t('toolbox.workspace.materialCount', { count: item.resourceCount }) }}</span>
-                <span>{{ t('toolbox.workspace.openItemCount', { count: item.openItemCount }) }}</span>
-                <span>{{ formatRelative(item.updatedAt) }}</span>
-                <SvgIcon :src="icon.toolbox.arrow" size="15" />
+                {{ t('toolbox.workspace.materialCount', { count: item.resourceCount }) }} ·
+                {{ t('toolbox.workspace.openItemCount', { count: item.openItemCount }) }}
               </span>
+              <span class="workspace-card__updated">{{ formatRelative(item.updatedAt) }}</span>
             </BButton>
             <BButton
               icon-only
               v-if="!visitorPreview"
               class="project-delete-trigger"
+              type="text"
               :disabled="!!deletingId"
               :loading="deletingId === item.id"
               :aria-label="t('toolbox.project.deleteNamed', { title: item.title })"
@@ -108,6 +124,55 @@
     </template>
 
     <template v-else>
+      <section ref="projectHead" class="workspace-detail-head" :class="{ 'is-pinned': headerPinned }">
+        <ToolboxPageHeader
+          :tool-id="`${kind}_workspace`"
+          :title="isMobileLayout ? t('toolbox.workspace.myProjects') : workspace.title"
+          :back-label="t('toolbox.workspace.myProjects')"
+          :native-mobile-back="false"
+          @back="leaveWorkspace"
+        >
+          <template #actions>
+            <template v-if="!isMobileLayout">
+              <BButton class="project-settings-desktop" :disabled="mutating" @click="openEditModal"
+                ><SvgIcon :src="icon.userCenter.menu.settings" size="16" />{{ t('toolbox.project.manage') }}</BButton
+              >
+              <BButton
+                ref="progressTrigger"
+                type="primary"
+                :aria-expanded="progressOpen"
+                aria-controls="project-progress-editor"
+                @click="focusProgressForm"
+                ><SvgIcon :src="icon.common.plus" size="16" />{{ t('toolbox.project.record') }}</BButton
+              >
+            </template>
+            <div class="project-mobile-controls">
+              <BActionMenu
+                :items="projectTabs"
+                :aria-label="t('toolbox.project.directory')"
+                @select="(key) => selectProjectTab(key)"
+              >
+                <BButton
+                  type="text"
+                  icon-only
+                  class="project-directory-trigger"
+                  :aria-label="t('toolbox.project.directory')"
+                  ><SvgIcon :src="icon.filterPanel.list" size="22"
+                /></BButton>
+              </BActionMenu>
+              <BButton
+                icon-only
+                class="project-settings-trigger"
+                :aria-label="t('toolbox.project.manage')"
+                :disabled="mutating"
+                @click="openEditModal"
+                ><SvgIcon :src="icon.userCenter.menu.settings" size="22"
+              /></BButton>
+            </div>
+          </template>
+        </ToolboxPageHeader>
+      </section>
+
       <aside class="project-directory">
         <nav ref="sectionNav" class="project-section-navigation" :aria-label="t('toolbox.workspace.sectionNavigation')">
           <BButton
@@ -123,48 +188,12 @@
         </nav>
       </aside>
       <div class="project-content">
-        <section ref="projectHead" class="workspace-detail-head" :class="{ 'is-pinned': headerPinned }">
-          <ToolboxPageHeader
-            :tool-id="`${kind}_workspace`"
-            :title="t('toolbox.workspace.myProjects')"
-            :back-label="t('toolbox.workspace.backToList')"
-            :native-mobile-back="false"
-            @back="leaveWorkspace"
-          >
-            <template #actions>
-              <div class="project-mobile-controls">
-                <BActionMenu
-                  :items="projectTabs"
-                  :aria-label="t('toolbox.project.directory')"
-                  @select="(key) => selectProjectTab(key)"
-                >
-                  <BButton
-                    type="text"
-                    icon-only
-                    class="project-directory-trigger"
-                    :aria-label="t('toolbox.project.directory')"
-                    ><SvgIcon :src="icon.filterPanel.list" size="22"
-                  /></BButton>
-                </BActionMenu>
-                <BButton
-                  icon-only
-                  class="project-settings-trigger"
-                  :aria-label="t('toolbox.project.manage')"
-                  :disabled="mutating"
-                  @click="openEditModal"
-                  ><SvgIcon :src="icon.userCenter.menu.settings" size="22"
-                /></BButton>
-              </div>
-            </template>
-          </ToolboxPageHeader>
-        </section>
-
         <div class="project-overview-panel">
           <section ref="progressSection" class="workspace-summary">
             <div class="workspace-summary__main">
               <div>
                 <div class="project-title-row"
-                  ><h2>{{ workspace.title }}</h2>
+                  ><h2 v-if="isMobileLayout">{{ workspace.title }}</h2>
                   <span class="workspace-summary__meta">
                     <BChip class="project-kind" tone="neutral">{{ t(`toolbox.tool.${kind}_workspace.name`) }}</BChip>
                     <BChip :tone="toolboxWorkspaceStatusTone(workspace.status)">{{
@@ -203,10 +232,8 @@
                   ><strong>{{ workspace.completedItemCount }}</strong
                   ><small>{{ t('toolbox.workspace.metrics.completed') }}</small></div
                 > </div
-              ><BButton class="project-settings-desktop" :disabled="mutating" @click="openEditModal"
-                ><SvgIcon :src="icon.userCenter.menu.settings" size="16" />{{ t('toolbox.project.manage') }}</BButton
-              >
-              <BButton
+              ><BButton
+                v-if="isMobileLayout"
                 ref="progressTrigger"
                 type="primary"
                 :aria-expanded="progressOpen"
@@ -265,7 +292,12 @@
             </label>
             <label class="workspace-progress-form__duration">
               <span>{{ t('toolbox.workspace.durationLabel') }}</span>
-              <BSelect v-model:value="progressDuration" :options="durationOptions" />
+              <BSelect
+                variant="default"
+                :aria-label="t('toolbox.workspace.durationLabel')"
+                v-model:value="progressDuration"
+                :options="durationOptions"
+              />
             </label>
             <BButton
               class="workspace-progress-form__submit"
@@ -321,7 +353,7 @@
               </BButton>
               <BButton
                 class="project-resource-generate"
-                :type="outcomeResources.length ? 'primary' : undefined"
+                type="primary"
                 :disabled="!outcomeResources.length"
                 @click="outcomeOpen = true"
                 >{{ t('toolbox.project.generate') }} · {{ outcomeResources.length }}</BButton
@@ -445,11 +477,11 @@
     />
     <BModal
       v-model:visible="createModalVisible"
-      :title="workspaceFormMode === 'edit' ? t('toolbox.project.manage') : templateText('createModalTitle')"
+      :title="workspaceFormMode === 'edit' ? t('toolbox.project.manage') : t('toolbox.project.newProject')"
       width="var(--ui-layout-620, 620px)"
-      :show-footer="false"
+      :show-footer="true"
       fullscreen-mobile
-      initial-focus=".workspace-create-title"
+      initial-focus=".workspace-create-title input"
       :close-disabled="creating || !!deletingId"
     >
       <div
@@ -460,23 +492,8 @@
         }"
       >
         <ToolboxFeedback v-if="workspaceFormError" state="error">{{ workspaceFormError }}</ToolboxFeedback>
-        <label v-if="workspaceFormMode !== 'edit'">
-          <span>{{ t('toolbox.workspace.projectTemplate') }}</span>
-          <BSelect :disabled="creating || !!deletingId" v-model:value="createKind" :options="projectTemplateOptions" />
-        </label>
-        <div v-if="workspaceFormMode !== 'edit'" class="workspace-modal-callout">
-          <span><SvgIcon :src="templateIcons[createKind]" size="21" /></span>
-          <div
-            ><strong>{{ templateText('createCalloutTitle') }}</strong
-            ><p>{{ templateText('createCalloutDescription') }}</p></div
-          >
-        </div>
-        <label v-if="workspaceFormMode === 'edit'" class="project-settings-status">
-          <span>{{ t('toolbox.project.projectStatus') }}</span>
-          <BSelect :disabled="creating || !!deletingId" v-model:value="editStatus" :options="statusOptions" />
-        </label>
         <label>
-          <span>{{ t('toolbox.workspace.titleLabel') }}</span>
+          <span>{{ t('toolbox.workspace.titleLabel') }} <b aria-hidden="true">*</b></span>
           <BInput
             :disabled="creating || !!deletingId"
             v-model:value="createForm.title"
@@ -485,15 +502,39 @@
             :placeholder="templateText('titlePlaceholder')"
           />
         </label>
+        <div v-if="workspaceFormMode === 'create'" class="project-templates">
+          <span>{{ t('toolbox.workspace.projectTemplate') }}</span>
+          <BRadio
+            v-model:value="createKind"
+            variant="card"
+            :options="projectTemplateOptions"
+            :aria-label="t('toolbox.workspace.projectTemplate')"
+            :disabled="creating || !!deletingId"
+          >
+            <template #prefix="{ value }">
+              <SvgIcon class="project-template-icon" :class="`is-${value}`" :src="templateIcons[value as ToolboxWorkspaceKind]" size="19" />
+            </template>
+          </BRadio>
+        </div>
         <label>
-          <span>{{ t('toolbox.workspace.goalLabel') }}</span>
+          <span>{{ t('toolbox.workspace.goalLabel') }} <small>{{ t('toolbox.workbench.optional') }}</small></span>
           <BInput
             :disabled="creating || !!deletingId"
             v-model:value="createForm.goal"
             type="textarea"
-            :rows="3"
+            :rows="2"
             :maxlength="1000"
             :placeholder="templateText('goalPlaceholder')"
+          />
+        </label>
+        <label v-if="workspaceFormMode === 'edit'" class="project-settings-status">
+          <span>{{ t('toolbox.project.projectStatus') }}</span>
+          <BSelect
+            variant="default"
+            :aria-label="t('toolbox.project.projectStatus')"
+            :disabled="creating || !!deletingId"
+            v-model:value="editStatus"
+            :options="statusOptions"
           />
         </label>
         <div class="workspace-modal-form__row">
@@ -524,6 +565,8 @@
           "
           >{{ t('toolbox.back') }}</BButton
         >
+      </div>
+      <template #footer>
         <div class="workspace-modal-actions">
           <BButton
             v-if="workspaceFormMode === 'edit' && workspace"
@@ -546,7 +589,7 @@
             {{ workspaceFormMode === 'edit' ? t('toolbox.workspace.updateAction') : templateText('createAction') }}
           </BButton>
         </div>
-      </div>
+      </template>
     </BModal>
 
     <BModal
@@ -605,6 +648,7 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { useMobileLayout } from '@/composables/useMobileLayout';
@@ -659,7 +703,6 @@
   );
   const createKind = ref(toolboxWorkspaceKind(props.toolId));
   const kind = computed(() => workspace.value?.kind || createKind.value);
-  const templateIcon = computed(() => templateIcons[kind.value]);
   const workspaces = ref<ToolboxWorkspaceSummary[]>([]);
   const workspace = ref<ToolboxWorkspace | null>(null);
   const loading = ref(true);
@@ -1341,6 +1384,8 @@
 
 <style lang="less" scoped>
   @import (reference) '@/assets/css/workspace-surfaces.less';
+  @import (reference) '../toolboxPresentation.less';
+  .toolbox-artwork();
   .knowledge-workspace {
     --workspace-accent: #615ced;
     --workspace-accent-soft: rgba(97, 92, 237, 0.09);
@@ -1375,15 +1420,13 @@
     gap: var(--ui-space-8, 8px);
   }
   .workspace-detail-head,
-  .workspace-section__head,
-  .workspace-list-section > header {
+  .workspace-section__head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-18, 18px);
   }
 
-  .workspace-kicker,
   .workspace-section__kicker {
     color: var(--workspace-accent);
     font-size: var(--ui-font-12, 12px);
@@ -1397,53 +1440,10 @@
     color: var(--text-color);
   }
 
-  .workspace-section__head p,
-  .workspace-list-section > header p {
+  .workspace-section__head p {
     margin: var(--ui-space-7, 7px) 0 0;
     color: var(--desc-color);
     line-height: 1.65;
-  }
-  .workspace-loop {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-12, 12px);
-  }
-  .workspace-loop article {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12, 12px);
-    min-width: 0;
-    padding: var(--ui-space-16, 16px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    background: var(--workspace-panel-bg-color);
-  }
-  .workspace-loop article > span,
-  .workspace-summary__icon,
-  .workspace-card__icon,
-  .workspace-modal-callout > span {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    color: var(--workspace-accent);
-    background: var(--workspace-accent-soft);
-  }
-  .workspace-loop article > span {
-    width: var(--ui-layout-38, 38px);
-    height: var(--ui-layout-38, 38px);
-    border-radius: 11px;
-  }
-  .workspace-loop div {
-    display: grid;
-    min-width: 0;
-    gap: var(--ui-space-3, 3px);
-  }
-  .workspace-loop small {
-    color: var(--desc-color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .workspace-section,
   .workspace-summary,
@@ -1471,155 +1471,173 @@
     border: 2px solid var(--workspace-accent);
     box-shadow: 0 0 0 3px var(--workspace-accent-soft);
   }
+  .workspace-count {
+    margin-left: auto;
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+  }
   .workspace-card-grid {
+    --project-columns: minmax(0, 1.4fr) minmax(0, 1fr) var(--ui-layout-160, 160px) var(--ui-layout-120, 120px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 16px;
+    box-shadow: var(--surface-card-shadow);
+    overflow: hidden;
+    background: var(--workspace-content);
+  }
+  .workspace-columns,
+  .workspace-card-grid .workspace-card.b_btn {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-300, 300px)), 1fr));
-    gap: var(--ui-space-12, 12px);
-    margin-top: var(--ui-space-12, 12px);
+    grid-template-columns: var(--project-columns);
+    align-items: center;
+    gap: var(--ui-space-20, 20px);
+    padding: var(--ui-space-16, 16px) var(--ui-space-80, 80px) var(--ui-space-16, 16px) var(--ui-space-24, 24px);
+    text-align: left;
+  }
+  .workspace-columns {
+    background: var(--workspace-canvas);
+    padding-block: var(--ui-space-12, 12px);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--workspace-muted);
   }
   .workspace-card-container {
     position: relative;
     min-width: 0;
-    display: flex;
   }
-  .workspace-card-container :deep(.project-delete-trigger) {
-    position: absolute;
-    right: 10px;
-    bottom: 14px;
-    width: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    padding: 0;
-    color: var(--desc-color);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    transition:
-      color 0.15s ease,
-      background-color 0.15s ease;
+  .workspace-card-container + .workspace-card-container {
+    border-top: 1px solid var(--workspace-divider);
   }
-  .workspace-card-container :deep(.project-delete-trigger:focus-visible) {
-    color: var(--danger-color);
-    outline: 2px solid var(--danger-color);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .workspace-card-container :deep(.project-delete-trigger:hover:not(:disabled)) {
-      color: var(--danger-color);
-      background: var(--primary-btn-h-bg-color);
-    }
-  }
-  .workspace-card-container .workspace-card__meta {
-    min-height: var(--ui-layout-32, 32px);
-    padding-right: var(--ui-space-34, 34px);
-  }
-  @media (pointer: coarse), (max-width: 767px) {
-    .workspace-card-container :deep(.project-delete-trigger) {
-      width: var(--ui-layout-44, 44px);
-      height: var(--ui-layout-44, 44px);
-      right: 6px;
-    }
-    .workspace-card-container .workspace-card__meta {
-      min-height: var(--ui-layout-44, 44px);
-      padding-right: var(--ui-space-42, 42px);
-    }
-  }
-  .workspace-card-grid :deep(.workspace-card) {
+  .workspace-card-grid .workspace-card.b_btn {
     width: 100%;
     height: auto;
-    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
-    line-height: 1.4;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: var(--ui-space-12, 12px);
-    text-align: left;
+    min-height: var(--ui-layout-84, 84px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     white-space: normal;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 15px;
+    color: var(--workspace-text);
+    line-height: 1.55;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 400;
+    &:hover,
+    &:focus-visible {
+      background: var(--workspace-hover);
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
   }
-  .workspace-card__top,
-  .workspace-card__meta,
-  .workspace-summary__meta,
-  .workspace-timeline header {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
+  .project-delete-trigger.b_btn {
+    position: absolute;
+    inset-inline-end: var(--ui-space-16, 16px);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--workspace-muted);
+    &:hover,
+    &:focus-visible {
+      color: var(--danger-color);
+      background: var(--chip-danger-bg);
+    }
   }
   .workspace-card__top {
+    display: flex;
     align-items: center;
+    gap: var(--ui-space-14, 14px);
     min-width: 0;
+    --kind-color: var(--workspace-purple-text);
+    --kind-bg: var(--workspace-purple-selected);
   }
-  .workspace-card__top :deep(.b-chip) {
-    flex-shrink: 0;
+  .is-research {
+    --kind-color: var(--info-color);
+    --kind-bg: var(--chip-todo-bg);
   }
-  .workspace-card__copy {
-    flex: 1;
-    min-width: 0;
+  .is-learning {
+    --kind-color: var(--workspace-note-text);
+    --kind-bg: var(--workspace-note-selected);
   }
   .workspace-card__icon {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    border-radius: 10px;
-  }
-  .workspace-card__copy,
-  .workspace-card__next {
+    flex: none;
     display: grid;
-    gap: var(--ui-space-6, 6px);
+    place-items: center;
+    width: var(--ui-layout-40, 40px);
+    height: var(--ui-layout-40, 40px);
+    border-radius: 11px;
+    color: var(--kind-color);
+    background: var(--kind-bg);
   }
-  .workspace-card__copy > strong {
-    font-size: var(--ui-font-15, 15px);
-    line-height: 1.4;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    overflow-wrap: anywhere;
+  .workspace-card__copy {
+    display: grid;
+    gap: var(--ui-space-4, 4px);
+    min-width: 0;
   }
-  .workspace-card__copy small,
-  .workspace-card__next small,
-  .workspace-card__meta {
-    color: var(--desc-color);
-  }
-  .workspace-card__copy small {
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1.4;
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-  .workspace-card__next {
+  .workspace-card__title {
     display: flex;
     align-items: baseline;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
-    border-radius: 8px;
-    background: var(--workspace-canvas);
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    min-width: 0;
   }
-  .workspace-card__next small {
-    flex-shrink: 0;
-    font-size: var(--ui-font-11, 11px);
+  .workspace-card__title strong {
+    font-size: var(--ui-font-15, 15px);
+    font-weight: 620;
+    overflow-wrap: anywhere;
   }
-  .workspace-card__next strong {
+  .workspace-card__title span {
+    color: var(--kind-color);
     font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
-    line-height: 1.5;
+    font-weight: 550;
+  }
+  .workspace-card__copy small,
+  .workspace-card__meta,
+  .workspace-card__updated,
+  .workspace-card__next.is-empty {
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .workspace-card__next,
+  .workspace-card__copy small,
+  .workspace-card__title strong {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
   }
-  .workspace-card__meta {
-    margin-top: auto;
-    flex-wrap: wrap;
-    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    font-size: var(--ui-font-11, 11px);
+  .workspace-card__copy small {
+    -webkit-line-clamp: 1;
   }
-  .workspace-card__meta > :last-child {
-    margin-left: auto;
-    color: var(--workspace-accent);
+  .workspace-card__next small {
+    display: none;
+  }
+  @media (max-width: 980px) {
+    .workspace-columns {
+      display: none;
+    }
+    .workspace-card-grid .workspace-card.b_btn {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: var(--ui-space-16, 16px);
+      gap: var(--ui-space-10, 10px);
+    }
+    .workspace-card__top,
+    .workspace-card__next {
+      grid-column: 1/-1;
+    }
+    .workspace-card__top {
+      padding-right: var(--ui-space-32, 32px);
+    }
+    .workspace-card__next small {
+      display: inline;
+      margin-right: var(--ui-space-8, 8px);
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .project-delete-trigger.b_btn {
+      top: var(--ui-space-16, 16px);
+      transform: none;
+      inset-inline-end: var(--ui-space-8, 8px);
+    }
+    .workspace-card__updated {
+      text-align: end;
+    }
   }
   .workspace-empty {
     min-height: var(--ui-layout-260, 260px);
@@ -1631,14 +1649,9 @@
     gap: var(--ui-space-8, 8px);
   }
   .workspace-empty > span {
-    width: var(--ui-layout-58, 58px);
-    height: var(--ui-layout-58, 58px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--workspace-accent);
-    border-radius: 17px;
-    background: var(--workspace-accent-soft);
+    display: block;
+    width: var(--ui-layout-120, 120px);
+    margin-block: var(--ui-space-10, 10px);
   }
   .workspace-empty h3,
   .workspace-empty p {
@@ -1673,16 +1686,6 @@
   .workspace-detail-head.is-pinned {
     box-shadow: 0 5px 12px -10px rgba(20, 24, 40, 0.35);
   }
-  .workspace-detail-head__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
-  }
-  :deep(.workspace-detail-head__back) {
-    padding-left: 0;
-    background: transparent;
-  }
   .workspace-summary {
     padding: var(--ui-space-24, 24px);
     display: grid;
@@ -1693,11 +1696,6 @@
     display: flex;
     gap: var(--ui-space-16, 16px);
     min-width: 0;
-  }
-  .workspace-summary__icon {
-    width: var(--ui-layout-58, 58px);
-    height: var(--ui-layout-58, 58px);
-    border-radius: 17px;
   }
   .workspace-summary__main > div {
     min-width: 0;
@@ -1716,31 +1714,6 @@
     margin: var(--ui-space-8, 8px) 0 0;
     color: var(--desc-color);
     line-height: 1.6;
-  }
-  .workspace-summary__metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
-    align-self: center;
-  }
-  .workspace-summary__metrics article {
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px);
-    text-align: center;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    background: var(--workspace-panel-bg-color);
-  }
-  .workspace-summary__metrics strong {
-    font-size: var(--ui-font-21, 21px);
-  }
-  .workspace-summary__metrics span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-  .workspace-summary__metrics .is-streak strong {
-    color: var(--workspace-accent);
   }
   .workspace-resume {
     display: grid;
@@ -1767,71 +1740,18 @@
     border-radius: 11px;
     background: var(--workspace-accent-soft);
   }
-  .workspace-resume__lead div,
-  .workspace-resume__copy {
+  .workspace-resume__lead div {
     display: grid;
     min-width: 0;
     gap: var(--ui-space-3, 3px);
   }
-  .workspace-resume__lead small,
-  .workspace-resume__copy p {
+  .workspace-resume__lead small {
     color: var(--desc-color);
   }
   .workspace-resume__lead strong {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .workspace-resume__copy h3,
-  .workspace-resume__copy p {
-    margin: 0;
-  }
-  .workspace-section-nav {
-    padding: var(--ui-space-7, 7px);
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--ui-space-7, 7px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    background: var(--workspace-panel-bg-color);
-  }
-  .workspace-section-nav :deep(.workspace-section-nav__item) {
-    width: 100%;
-    height: var(--ui-layout-46, 46px);
-    padding: 0 var(--ui-space-12, 12px);
-    justify-content: flex-start;
-    gap: var(--ui-space-9, 9px);
-    color: var(--desc-color);
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background: transparent;
-  }
-  .workspace-section-nav__item > span {
-    width: var(--ui-layout-27, 27px);
-    height: var(--ui-layout-27, 27px);
-    display: inline-grid;
-    place-items: center;
-    flex: 0 0 auto;
-    color: var(--workspace-accent);
-    border: 1px solid var(--workspace-accent);
-    border-radius: 8px;
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 750;
-    line-height: 1;
-  }
-  .workspace-section-nav__item > strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .workspace-section-nav :deep(.workspace-section-nav__item.is-active) {
-    color: var(--text-color);
-    border-color: var(--workspace-accent);
-    background: var(--card-background);
-  }
-  .workspace-section-nav__item.is-active > span {
-    color: #fff;
-    background: var(--workspace-accent);
   }
   .workspace-progress-form {
     display: grid;
@@ -1853,8 +1773,7 @@
   .workspace-progress-form__hint.is-ready {
     color: var(--workspace-accent);
   }
-  .workspace-progress-form label,
-  .workspace-modal-form label {
+  .workspace-progress-form label {
     display: grid;
     gap: var(--ui-space-6, 6px);
     min-width: 0;
@@ -2027,23 +1946,61 @@
     padding: var(--ui-space-16, 16px) var(--mobile-page-gutter, var(--ui-space-16, 16px))
       calc(var(--ui-space-20, 20px) + env(safe-area-inset-bottom));
   }
-  .workspace-modal-callout {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-14, 14px);
-    border-radius: 12px;
-    background: var(--workspace-accent-soft);
+  .workspace-modal-form label,
+  .project-templates {
+    display: grid;
+    min-width: 0;
+    gap: var(--ui-space-8, 8px);
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 570;
+    color: var(--workspace-text);
   }
-  .workspace-modal-callout > span {
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    border-radius: 11px;
+  .workspace-modal-form label b {
+    color: var(--danger-color);
   }
-  .workspace-modal-callout p {
-    margin: var(--ui-space-3, 3px) 0 0;
-    color: var(--desc-color);
-    line-height: 1.5;
+  .workspace-modal-form label small {
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 400;
+    margin-inline-start: var(--ui-space-4, 4px);
+  }
+  .workspace-modal-form :deep(.input-container input) {
+    min-height: var(--ui-control-40, 40px);
+  }
+  .workspace-modal-form :deep(.b-textarea) {
+    min-height: var(--ui-layout-64, 64px);
+  }
+  .project-templates .b-radio-options.is-card {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ui-space-10, 10px);
+  }
+  .project-templates :deep(.b-radio-option.b_btn) {
+    min-height: var(--ui-control-46, 46px);
+    padding-inline: var(--ui-space-12, 12px);
+  }
+  .project-templates :deep(.is-selected .b-radio-option__body strong) {
+    color: var(--workspace-purple-text);
+  }
+  .project-template-icon {
+    color: var(--kind-color, var(--workspace-purple-text));
+  }
+  @media (max-width: 767px) {
+    .project-template-icon {
+      display: none;
+    }
+    .project-templates :deep(.b-radio-option.b_btn) {
+      min-height: var(--ui-control-52, 52px);
+      gap: var(--ui-space-4, 4px);
+      padding-inline: var(--ui-space-6, 6px);
+    }
+    .project-templates .b-radio-options.is-card {
+      gap: var(--ui-space-6, 6px);
+    }
+  }
+  @media (max-width: 359px) {
+    .project-templates .b-radio-options.is-card {
+      grid-template-columns: 1fr;
+    }
   }
   .workspace-modal-form__row {
     display: grid;
@@ -2051,10 +2008,10 @@
     gap: var(--ui-space-12, 12px);
   }
   .workspace-modal-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--ui-space-9, 9px);
-    padding-top: var(--ui-space-4, 4px);
+    .toolbox-dialog-actions();
+    flex: none;
+    border-top: 0;
+    padding-top: 0;
   }
   .workspace-resource-modal {
     min-height: 0;
@@ -2073,13 +2030,6 @@
   .workspace-resource-modal__footer :deep(.b_btn) {
     min-width: var(--ui-layout-92, 92px);
   }
-  @media (hover: hover) and (pointer: fine) {
-    .workspace-card-grid :deep(.workspace-card:hover) {
-      border-color: var(--workspace-accent);
-      box-shadow: var(--surface-hover-shadow);
-      transform: translateY(-2px);
-    }
-  }
   @media (max-width: 1180px) {
     .workspace-resource-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2087,23 +2037,11 @@
     .workspace-summary {
       grid-template-columns: 1fr;
     }
-    .workspace-summary__metrics {
-      max-width: var(--ui-layout-580, 580px);
-    }
     .workspace-progress-form {
       grid-template-columns: minmax(0, 1fr) var(--ui-layout-150, 150px) auto;
     }
     .workspace-resume {
       grid-template-columns: 1fr auto;
-    }
-    .workspace-resume__copy {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
-  }
-  @media (max-width: 860px) {
-    .workspace-loop {
-      grid-template-columns: 1fr;
     }
   }
   @media (max-width: 767px) {
@@ -2126,72 +2064,29 @@
     .knowledge-workspace {
       gap: var(--ui-space-14, 14px);
     }
-    .workspace-list-section > header {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .workspace-loop {
-      gap: var(--ui-space-8, 8px);
-    }
-    .workspace-loop article {
-      padding: var(--ui-space-12, 12px);
-    }
     .workspace-section,
     .workspace-summary {
       padding: var(--ui-space-16, 16px);
       border-radius: 15px;
     }
-    .workspace-card-grid,
     .workspace-resource-grid,
     .workspace-progress-form,
     .workspace-modal-form__row {
       grid-template-columns: 1fr;
     }
-    .workspace-section-nav {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
     .workspace-section {
       scroll-margin-top: var(--project-sticky-inset, 148px);
-    }
-    .workspace-section-nav :deep(.workspace-section-nav__item) {
-      min-width: 0;
-      padding: 0 var(--ui-space-9, 9px);
     }
     .workspace-progress-form__summary,
     .workspace-progress-form__hint {
       grid-column: auto;
     }
-    .workspace-detail-head__actions {
-      flex-wrap: nowrap;
-      max-width: 62vw;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .workspace-detail-head__actions::-webkit-scrollbar {
-      display: none;
-    }
-    .workspace-detail-head__actions :deep(.b_btn) {
-      min-height: var(--ui-layout-36, 36px);
-    }
     .workspace-summary__main {
       align-items: flex-start;
-    }
-    .workspace-summary__icon {
-      width: var(--ui-layout-48, 48px);
-      height: var(--ui-layout-48, 48px);
-    }
-    .workspace-summary__metrics {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .workspace-resume {
       grid-template-columns: 1fr;
       padding: var(--ui-space-15, 15px);
-    }
-    .workspace-resume__copy {
-      grid-column: auto;
-      grid-row: auto;
     }
     .workspace-resume :deep(.b_btn),
     .workspace-progress-form > :deep(.b_btn) {
@@ -2200,21 +2095,6 @@
     }
     .workspace-resource-grid article {
       min-height: var(--ui-layout-52, 52px);
-    }
-    .workspace-modal-actions {
-      position: sticky;
-      bottom: 0;
-      padding: var(--ui-space-10, 10px) 0 0;
-      background: var(--card-background);
-    }
-    .workspace-modal-actions :deep(.b_btn) {
-      flex: 1;
-      width: auto;
-      min-width: 0;
-      padding: 0 var(--ui-space-10, 10px);
-      white-space: normal;
-      line-height: 1.3;
-      min-height: var(--ui-layout-44, 44px);
     }
   }
   :global(html.light-note-mobile-rendering .workspace-section.is-section-focused) {
@@ -2233,7 +2113,8 @@
     align-items: center;
   }
   .workspace-filters > :first-child {
-    flex: 1;
+    flex: 1 1 auto;
+    max-width: var(--ui-layout-340, 340px);
     min-width: var(--ui-layout-180, 180px);
   }
   .workspace-summary {
@@ -2257,14 +2138,19 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   @media (max-width: 767px) {
-    .workspace-card-grid,
     .workspace-resource-grid {
       grid-template-columns: 1fr;
     }
-    .workspace-filters {
-      flex-direction: column;
-      align-items: stretch;
-    }
+  .workspace-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workspace-filters > :first-child,
+  .workspace-count {
+    grid-column: 1/-1;
+    max-width: none;
+    margin: 0;
+  }
   }
   @media (max-width: 767px) {
     .workspace-resume {
@@ -2280,11 +2166,6 @@
     .workspace-summary__main {
       align-items: flex-start;
       gap: var(--ui-space-12, 12px);
-    }
-    .workspace-summary__icon {
-      width: var(--ui-layout-38, 38px);
-      height: var(--ui-layout-38, 38px);
-      flex-basis: var(--ui-layout-38, 38px);
     }
     .workspace-summary {
       padding: var(--ui-space-16, 16px);
@@ -2573,7 +2454,6 @@
   .workspace-section,
   .workspace-summary,
   .workspace-resume,
-  .workspace-card-grid :deep(.workspace-card),
   .workspace-resource-grid > article {
     .workspace-content-surface();
   }
@@ -2590,7 +2470,6 @@
   .project-section-navigation > .b_btn.is-current {
     .workspace-navigation-selected();
   }
-  .workspace-kicker,
   .workspace-section__kicker {
     color: var(--workspace-nav-text);
   }
@@ -2601,7 +2480,7 @@
 
   // Continuous project detail: a desktop outline, a compact touch menu, one page scroll.
   .knowledge-workspace.has-project-rail {
-    .workspace-canvas-surface();
+    .workspace-content-surface();
     --workspace-accent: var(--workspace-purple-text);
     --workspace-accent-soft: var(--workspace-purple-selected);
     display: grid;
@@ -2617,8 +2496,7 @@
       .workspace-open-surface();
       align-self: stretch;
       min-width: 0;
-      min-height: var(--project-scroll-height, 100vh);
-      border-right: 1px solid var(--workspace-border);
+      min-height: 0;
     }
     .project-section-navigation {
       .workspace-open-surface();
@@ -2628,7 +2506,7 @@
       grid-column: auto;
       grid-row: auto;
       position: sticky;
-      top: 0;
+      top: var(--project-sticky-inset);
       display: flex;
       flex-direction: column;
       gap: var(--ui-space-6, 6px);
@@ -3007,29 +2885,22 @@
     }
   }
 
-  // Approved neutral prototype: white work panels on a quiet canvas.
   .knowledge-workspace.has-project-rail {
-    gap: var(--ui-space-32, 32px);
-    grid-template-columns: var(--ui-layout-160, 160px) minmax(0, 1fr);
+    gap: var(--ui-space-24, 24px);
+    grid-template-columns: var(--ui-layout-150, 150px) minmax(0, 1fr);
     .project-content {
-      padding: var(--ui-space-16, 16px) var(--ui-space-24, 24px) var(--ui-space-24, 24px) 0;
-      gap: var(--ui-space-24, 24px);
+      gap: var(--ui-space-28, 28px);
     }
     .project-section-navigation {
       border: 0;
       border-radius: 0;
-      padding: var(--ui-space-16, 16px) var(--ui-space-8, 8px);
+      padding: 0;
       min-height: 0;
-      gap: var(--ui-space-2, 2px);
+      gap: var(--ui-space-4, 4px);
     }
-
     .project-section-navigation > .b_btn {
       min-height: var(--ui-layout-36, 36px);
       line-height: 1.4;
-    }
-    .workspace-detail-head {
-      min-height: var(--ui-layout-24, 24px);
-      margin-bottom: calc(-1 * var(--ui-space-16, 16px));
     }
     .project-overview-panel {
       display: grid;
@@ -3037,43 +2908,47 @@
       min-width: 0;
     }
     .project-kind {
-      background: var(--workspace-hover);
-      color: var(--workspace-muted);
-      border-color: transparent;
-    }
-    .project-overview-metrics > div {
-      flex-direction: column;
-      align-items: center;
-      padding: 0 var(--ui-space-12, 12px);
-    }
-    .project-overview-metrics > div + div {
-      border-left: 1px solid var(--workspace-divider);
-    }
-    .project-overview-metrics strong {
-      font-size: var(--ui-font-16, 16px);
-      font-weight: 600;
+      color: var(--workspace-purple-text);
+      background: transparent;
+      border: 0;
     }
     .project-settings-desktop {
       background: var(--workspace-content);
       border: 1px solid var(--workspace-border);
     }
-    .workspace-resume {
-      background: transparent;
-      border-color: var(--workspace-border);
-      border-radius: 6px;
-      padding: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
-    }
-    .workspace-resume__lead small {
-      color: var(--workspace-text);
-      padding-right: var(--ui-space-12, 12px);
-      border-right: 1px solid var(--workspace-divider);
-    }
-    .workspace-resume__lead strong {
-      color: var(--workspace-muted);
-      font-weight: 400;
-    }
     .workspace-resume__lead > span {
       display: none;
+    }
+    @media (min-width: 768px) {
+      .project-overview-panel {
+        background: var(--workspace-canvas);
+        border-radius: 16px;
+        padding: var(--ui-space-20, 20px) var(--ui-space-24, 24px);
+      }
+      .workspace-summary__main p {
+        color: var(--workspace-text);
+        font-size: var(--ui-font-15, 15px);
+        margin-top: var(--ui-space-12, 12px);
+      }
+      .workspace-resume {
+        border: 0;
+        border-top: 1px solid var(--workspace-border);
+        border-radius: 0;
+        padding: var(--ui-space-12, 12px) 0 0;
+        background: transparent;
+      }
+      .workspace-resume__lead small {
+        color: var(--workspace-purple-text);
+        padding-right: var(--ui-space-12, 12px);
+      }
+      .workspace-resume__lead strong {
+        font-weight: 500;
+      }
+      .workspace-section.workspace-board-section {
+        background: transparent;
+        border: 0;
+        padding: 0;
+      }
     }
     .workspace-section {
       background: var(--workspace-content);
@@ -3106,10 +2981,6 @@
     }
     .project-add-short {
       display: none;
-    }
-    .project-resource-generate:disabled {
-      background: var(--workspace-hover);
-      border: 1px solid var(--workspace-border);
     }
     .workspace-section h3 :deep(.b-chip) {
       background: var(--workspace-hover);
@@ -3227,6 +3098,7 @@
         gap: var(--ui-space-12, 12px);
       }
       .workspace-resume {
+        background: transparent;
         padding: var(--ui-space-12, 12px) 0 0;
         border: 0;
         border-top: 1px solid var(--workspace-divider);
@@ -3306,17 +3178,21 @@
     }
   }
   .knowledge-workspace.has-project-rail .workspace-detail-head {
+    grid-column: 1 / -1;
     height: auto;
     min-height: 0;
     margin: 0;
     padding: 0;
     border: 0;
-    background: var(--workspace-canvas);
+    background: var(--workspace-content);
   }
   .workspace-detail-head > .toolbox-page-header {
     width: 100%;
   }
   @media (max-width: 767px) {
+    .knowledge-workspace.has-project-rail {
+      gap: var(--ui-space-10, 10px);
+    }
     .knowledge-workspace.has-project-rail .workspace-detail-head {
       padding: var(--ui-space-10, 10px);
     }

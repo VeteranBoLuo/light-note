@@ -148,7 +148,8 @@ export type ToolboxQuote = {
   id: string;
   toolId: string;
   pricingVersion: string;
-  billingMedium: 'points' | 'ai_quota';
+  billingMedium: 'points' | 'ai_quota' | 'membership';
+  confirmOrdinaryRate?: boolean;
   quotedPoints: number;
   status: 'active' | 'consumed' | 'expired';
   expiresAt: string;
@@ -184,7 +185,7 @@ export type ToolboxJob = {
   status: 'queued' | 'processing' | 'succeeded' | 'partial_succeeded' | 'failed' | 'cancelled' | 'expired';
   stage: string;
   billing: {
-    medium: 'points' | 'ai_quota' | 'free';
+    medium: 'points' | 'ai_quota' | 'free' | 'membership';
     status: string;
     quotedPoints: number;
     actualPoints: number;

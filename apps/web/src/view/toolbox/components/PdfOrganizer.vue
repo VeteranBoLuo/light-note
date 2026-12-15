@@ -2,7 +2,6 @@
   <section class="local-tool" :aria-label="t('toolbox.tool.pdf_organizer.name')">
     <LocalFileDrop
       v-if="!sources.length && !preparing"
-      :glyph="icon.toolbox.pdf"
       :title="t('toolbox.local.pdfWorkbench.organize')"
       :hint="t('toolbox.local.dropHintPdf')"
       accept="application/pdf,.pdf"

@@ -2,7 +2,6 @@
   <section class="pdf-image-tool" :aria-label="t('toolbox.tool.pdf_to_images.name')">
     <LocalFileDrop
       v-if="!files.length"
-      :glyph="icon.toolbox.pdfToImages"
       :title="t('toolbox.local.pdfWorkbench.pdfToImages')"
       :hint="t('toolbox.local.pdfToImagesDropHint')"
       accept="application/pdf,.pdf"
@@ -15,6 +14,7 @@
         <div>
           <label id="pdf-image-format">{{ t('toolbox.local.format') }}</label>
           <BSelect
+            variant="default"
             v-model:value="format"
             :options="formatOptions"
             :disabled="converting"
@@ -24,6 +24,7 @@
         <div>
           <label id="pdf-image-scale">{{ t('toolbox.local.resolution') }}</label>
           <BSelect
+            variant="default"
             v-model:value="scale"
             :options="scaleOptions"
             :disabled="converting"
@@ -33,6 +34,7 @@
         <div>
           <label id="pdf-image-quality">{{ t('toolbox.local.quality') }}</label>
           <BSelect
+            variant="default"
             v-model:value="quality"
             :options="qualityOptions"
             :disabled="converting || format === 'image/png'"

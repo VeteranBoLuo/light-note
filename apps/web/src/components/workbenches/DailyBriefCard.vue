@@ -1,6 +1,32 @@
 <template>
+  <WorkbenchWelcome v-if="starter && showCard && !guestSample && !readOnly" @start="emit('onboardingCreate')" />
+  <section v-else-if="strip && compact && showCard && !guestSample" class="desk-brief" :aria-busy="busy">
+    <span class="desk-brief__icon" aria-hidden="true"><SvgIcon :src="icon.organize.spark" size="19" /></span>
+    <BButton
+      type="text"
+      class="desk-brief__main"
+      trailing-chevron
+      :title="focusText"
+      aria-haspopup="dialog"
+      :aria-expanded="detailsVisible"
+      @click="detailsVisible = true"
+    >
+      <strong>{{ t('workbench.desk.focus') }}</strong>
+      {{ t('workbench.desk.details') }}
+    </BButton>
+    <span class="desk-brief__text">{{ focusText }}</span>
+    <BButton
+      v-if="focusAction"
+      type="secondary"
+      class="desk-brief__action"
+      trailing-chevron
+      @click="router.push(focusAction.route)"
+    >
+      {{ t('workbench.dailyBrief.' + focusAction.label) }}
+    </BButton>
+  </section>
   <article
-    v-if="compact && showCard"
+    v-else-if="compact && showCard"
     v-bind="$attrs"
     class="daily-brief-card daily-brief-card--summary"
     :class="{ 'daily-brief-card--stacked': stackedLayout }"
@@ -81,12 +107,12 @@
             v-for="action in onboardingActions"
             :key="action.key"
             type="text"
+            trailing-chevron
             size="small"
             :disabled="busy"
             @click="openOnboardingCreate(action.type)"
           >
             {{ t(action.label) }}
-            <SvgIcon :src="icon.ai.sourceArrow" size="13" aria-hidden="true" />
           </BButton>
         </div>
       </aside>
@@ -108,8 +134,19 @@
     :title="t('workbench.dailyBrief.title')"
     :show-footer="false"
     content-class="daily-brief-detail-content"
+    width="min(90vw, 42em)"
     fullscreen-mobile
   >
+    <template #title>
+      <span class="brief-dialog-title">
+        <span class="desk-brief__icon" aria-hidden="true"><SvgIcon :src="icon.organize.spark" size="18" /></span>
+        {{ t('workbench.dailyBrief.title') }}
+        <BChip v-if="briefInsights.length" tone="neutral">{{
+          t('workbench.dailyBrief.focusCount', { count: briefInsights.length })
+        }}</BChip>
+        <BChip v-if="readOnly" tone="neutral">{{ t('workbench.dailyBrief.previewMode') }}</BChip>
+      </span>
+    </template>
     <article
       v-if="showCard"
       v-bind="compact ? {} : $attrs"
@@ -118,7 +155,7 @@
       :aria-busy="busy || visitorLoading || undefined"
     >
       <header class="daily-brief-card__header">
-        <span class="daily-brief-card__ai-mark" aria-hidden="true">{{
+        <span v-if="!compact" class="daily-brief-card__ai-mark" aria-hidden="true">{{
           guestSample
             ? t('workbench.dailyBrief.exampleMark')
             : displayBrief?.generatedBy === 'facts'
@@ -126,7 +163,8 @@
               : 'AI'
         }}</span>
         <div class="daily-brief-card__heading">
-          <div class="daily-brief-card__title-row">
+          <h2 v-if="compact && visibleHeadline" class="daily-brief-card__headline">{{ visibleHeadline }}</h2>
+          <div v-if="!compact" class="daily-brief-card__title-row">
             <h2>{{ t('workbench.dailyBrief.title') }}</h2>
             <BChip v-if="briefInsights.length" tone="neutral">{{
               t('workbench.dailyBrief.focusCount', { count: briefInsights.length })
@@ -151,7 +189,8 @@
           <BButton
             icon-only
             v-if="readyBrief"
-            size="small"
+            :type="compact ? 'ghost' : undefined"
+            :size="compact ? 'inline' : 'small'"
             class="daily-brief-card__update"
             :loading="briefUpdating"
             :disabled="busy"
@@ -234,11 +273,7 @@
             <BButton size="small" @click="refreshVisitor">{{ t('common.retry') }}</BButton></span
           ></p
         >
-        <p
-          v-if="displayBrief.headline && (guestSample || !briefInsights.length || hasActivitySummary)"
-          class="daily-brief-card__headline"
-          >{{ displayBrief.headline }}</p
-        >
+        <p v-if="!compact && visibleHeadline" class="daily-brief-card__headline">{{ visibleHeadline }}</p>
 
         <div class="daily-brief-card__insights" :class="{ 'has-lead': hasLeadInsight }">
           <article
@@ -266,11 +301,12 @@
                   <BButton
                     v-for="action in organizeActions(insight)"
                     :key="action.id"
-                    size="small"
-                    @click="router.push(action.route)"
+                    :type="compact ? 'secondary' : 'text'"
+                    trailing-chevron
+                    :size="compact ? 'inline' : 'small'"
+                    @click="openBriefRoute(action.route)"
                   >
                     {{ t(`workbench.dailyBrief.${action.label}`) }}
-                    <SvgIcon :src="icon.ai.sourceArrow" size="13" />
                   </BButton>
                 </div>
                 <div v-if="insight.sources?.length" class="daily-brief-insight__sources">
@@ -315,7 +351,10 @@
           <p>{{ adviceStatusText }}</p>
         </aside>
         <aside v-if="briefRecommendation" class="daily-brief-card__recommendation">
-          <strong>{{ t(recommendationLabelKey) }}</strong>
+          <strong>
+            <SvgIcon v-if="compact" :src="icon.organize.spark" size="16" aria-hidden="true" />
+            <span>{{ t(recommendationLabelKey) }}</span>
+          </strong>
           <div>
             <p>{{ briefRecommendation }}</p>
             <div v-if="showOnboardingActions" class="daily-brief-card__onboarding-actions">
@@ -323,12 +362,12 @@
                 v-for="action in onboardingActions"
                 :key="action.key"
                 type="text"
+                trailing-chevron
                 size="small"
                 :disabled="busy"
                 @click="openOnboardingCreate(action.type)"
               >
                 {{ t(action.label) }}
-                <SvgIcon :src="icon.ai.sourceArrow" size="13" aria-hidden="true" />
               </BButton>
             </div>
             <div v-if="displayedAdvice?.recommendationSources?.length" class="daily-brief-insight__sources">
@@ -370,9 +409,10 @@
   import type { ActionCaptureType } from '@/store/inbox';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import { useMobileLayout } from '@/composables/useMobileLayout';
+  import WorkbenchWelcome from './WorkbenchWelcome.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
+  import { useRouter, type RouteLocationRaw } from 'vue-router';
   import type { DailyBrief, DailyBriefInsight } from '@/api/dailyBriefApi';
   import { useVisitorBrief } from '@/composables/useVisitorBrief';
   import { toolboxTaskChange } from '@/utils/toolboxTaskState';
@@ -387,7 +427,7 @@
   import { resolveBriefSourceTarget, resolveBriefOrganizeActions } from '@/utils/dailyBriefNavigation';
 
   const props = withDefaults(
-    defineProps<{ eligible: boolean; ownerKey: string; readOnly?: boolean; compact?: boolean; visitor?: boolean }>(),
+    defineProps<{ eligible: boolean; ownerKey: string; readOnly?: boolean; compact?: boolean; starter?: boolean; strip?: boolean; visitor?: boolean }>(),
     {
       readOnly: false,
       compact: false,
@@ -561,6 +601,9 @@
           ),
       ),
   );
+  const visibleHeadline = computed(() =>
+    guestSample.value || !briefInsights.value.length || hasActivitySummary.value ? displayBrief.value?.headline : '',
+  );
   // 奇数条时让短待办领起一行，其余内容成对阅读；只有一条时自然占满。
   const hasLeadInsight = computed(
     () =>
@@ -592,7 +635,12 @@
   const statusText = computed(() => {
     if (briefUpdating.value)
       return t(readyBrief.value ? 'workbench.dailyBrief.updatingHint' : 'workbench.dailyBrief.generating');
-    if (state.value?.pauseReason === 'budget') return t('workbench.dailyBrief.budgetPaused');
+    if (state.value?.pauseReason === 'budget')
+      return t(
+        readOnly.value || guestSample.value
+          ? 'workbench.dailyBrief.budgetPausedReadOnly'
+          : 'workbench.dailyBrief.budgetPaused',
+      );
     if (state.value?.stale) return t('workbench.dailyBrief.staleHint');
     if (confirmedCurrent.value) return t('workbench.dailyBrief.currentHint');
     return '';
@@ -605,7 +653,7 @@
         no_value: 'adviceNoValue',
         no_evidence: 'adviceNoEvidence',
         deferred: 'adviceDeferred',
-        paused: 'advicePaused',
+        paused: readOnly.value || state.value?.pauseReason === 'budget' ? 'advicePausedReadOnly' : 'advicePaused',
         not_evaluated: 'adviceNotEvaluated',
       };
       const hint = adviceHints[displayedAdvice.value?.adviceStatus!];
@@ -634,10 +682,23 @@
     }
     return resolveBriefOrganizeActions(insight, readyBrief.value);
   }
+  const focusAction = computed(() => !readOnly.value && briefInsights.value.length && !insightChanged(briefInsights.value[0]) ? organizeActions(briefInsights.value[0])[0] : undefined);
+  const focusText = computed(() => (briefInsights.value[0] && insightChanged(briefInsights.value[0]) ? t('workbench.desk.changed') : '') || briefInsights.value[0]?.text || displayBrief.value?.headline || statusText.value ||
+    t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : busy.value ? 'common.loading' : 'workbench.dailyBrief.subtitle'));
+  function openBriefRoute(route: RouteLocationRaw) {
+    if (!detailsVisible.value || !mobileLayout.value) return void router.push(route);
+    const owner = props.ownerKey;
+    void closeCurrentMobileOverlayThen(
+      () => (detailsVisible.value = false),
+      () => {
+        if (owner === props.ownerKey) void router.push(route);
+      },
+    );
+  }
   function openSource(source: NonNullable<DailyBriefInsight['sources']>[number]) {
     const target = resolveBriefSourceTarget(source);
     if (target?.external) openBookmarkUrl(target.external, { resourceId: source.id });
-    else if (target?.route) void router.push(target.route);
+    else if (target?.route) openBriefRoute(target.route);
   }
   function insightTone(insight: DailyBriefInsight) {
     const ids = insight.factIds || [];
@@ -673,6 +734,168 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
+
+  .desk-brief {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .ui-space(4px) [] .ui-space(12px) [];
+    min-width: 0;
+    min-height: .ui-layout(96px) [];
+    box-sizing: border-box;
+    align-content: center;
+    padding: .ui-space(16px) [] var(--desk-pad);
+    border: 1px solid color-mix(in srgb, var(--primary-color) 20%, var(--card-background));
+    border-radius: var(--desk-radius);
+    background: linear-gradient(105deg, var(--desk-soft), var(--workspace-purple-selected));
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 0 55%;
+      pointer-events: none;
+      z-index: -1;
+      border-radius: inherit;
+      background: url('@/assets/img/workbenches/brief-hills.svg') right bottom / 100% 100% no-repeat;
+      opacity: 0.65;
+    }
+  }
+  html[data-theme='night'] .desk-brief::before {
+    opacity: 0.25;
+  }
+
+  .desk-brief__icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    grid-row: 1 / 3;
+    width: .ui-layout(36px) [];
+    height: .ui-layout(36px) [];
+    border-radius: 30%;
+    color: white;
+    background: linear-gradient(135deg, #9986ff, #5540ed);
+    box-shadow: 0 .3em .7em #6451ff26;
+  }
+
+  .desk-brief__main.b_btn {
+    grid-area: 1 / 2;
+    max-width: 100%;
+    height: auto;
+    padding: 0;
+    color: var(--workspace-purple-text);
+    font-size: .ui-font(12px) [];
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: normal;
+
+    strong {
+      margin-right: .ui-space(6px) [];
+      color: var(--text-color);
+      font-size: .ui-font(16px) [];
+    }
+
+    // 把查看按钮的热区铺满摘要，快捷操作独立置于上层。
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border-radius: var(--desk-radius);
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    &:focus-visible::after {
+      outline: 2px solid var(--focus-ring-color, var(--primary-color));
+      outline-offset: 2px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover::after {
+        box-shadow: inset 0 0 0 1px var(--primary-color);
+      }
+    }
+
+    &:active::after {
+      background: color-mix(in srgb, var(--primary-color) 6%, transparent);
+    }
+  }
+
+  .desk-brief__text {
+    grid-area: 2 / 2;
+    overflow: hidden;
+    color: var(--text-secondary, var(--text-color));
+    font-size: .ui-font(13.5px) [];
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+
+  .desk-brief__action.b_btn {
+    z-index: 2;
+    grid-area: 1 / 3 / 3 / 4;
+    border-color: var(--workspace-border);
+    background: var(--card-background);
+    padding-inline: .ui-space(12px) [];
+    font-size: .ui-font(13px) [];
+    color: var(--workspace-purple-text);
+  }
+
+  .brief-dialog-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .ui-space(8px) [];
+  }
+
+  .brief-dialog-title .desk-brief__icon {
+    width: .ui-layout(30px) [];
+    height: .ui-layout(30px) [];
+  }
+
+  @media (max-width: 980px) {
+    .desk-brief {
+      gap: .ui-space(8px) [];
+      padding: .ui-space(12px) [] .ui-space(14px) [];
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .desk-brief > .desk-brief__icon {
+      display: none;
+    }
+    .desk-brief__main.b_btn {
+      grid-column: 1;
+    }
+    .desk-brief__main.b_btn strong {
+      font-size: .ui-font(15px) [];
+    }
+    .desk-brief__action.b_btn {
+      grid-area: 1 / 2;
+      max-width: min(43vw, var(--ui-layout-140, 140px));
+      height: auto;
+      min-height: .ui-control(32px) [];
+      line-height: 1.45;
+      white-space: normal;
+      padding-inline: .ui-space(8px) [];
+      font-size: .ui-font(12px) [];
+    }
+    .desk-brief__text {
+      grid-column: 1 / -1;
+      font-size: .ui-font(13px) [];
+    }
+  }
+  @media (max-width: 359px) {
+    .desk-brief__main.b_btn strong {
+      display: none;
+    }
+  }
+
   .daily-brief-card__activity {
     margin: var(--ui-space-6, 6px) 0 0;
     color: var(--text-secondary);
@@ -732,10 +955,6 @@
     min-height: var(--ui-layout-32, 32px);
   }
 
-  .daily-brief-card--summary .daily-brief-card__heading p {
-    white-space: normal;
-  }
-
   /* 通栏简报完整展示；高度由内容决定，不与相邻业务卡片绑定。 */
   .daily-brief-card {
     min-width: 0;
@@ -759,25 +978,16 @@
   }
 
   :global(.modal-view.is-mobile-fullscreen .modal-content.daily-brief-detail-content) {
+    padding: .ui-space(16px) [];
     overflow-y: auto;
   }
 
   .daily-brief-card--detail {
-    padding: var(--ui-space-16, 16px);
+    padding: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
     background: transparent;
-  }
-
-  .daily-brief-card--detail .daily-brief-card__header {
-    padding: 0 0 var(--ui-space-12, 12px);
-  }
-
-  .daily-brief-card--detail .daily-brief-card__narrative,
-  .daily-brief-card--detail .daily-brief-card__state {
-    padding-left: 0;
-    padding-right: 0;
   }
 
   .daily-brief-card__ai-mark {
@@ -812,12 +1022,11 @@
 
   .daily-brief-card__heading p {
     margin: var(--ui-space-2, 2px) 0 0;
-    overflow: hidden;
     color: var(--desc-color);
     font-size: var(--ui-font-10_5, 10.5px);
     line-height: 1.45;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .daily-brief-card__actions {
@@ -1002,9 +1211,11 @@
       font-size: var(--ui-font-11, 11px);
       line-height: 1.5;
 
-      &:hover {
-        background: transparent;
-        text-decoration: underline;
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: var(--workspace-purple-selected);
+          color: var(--workspace-purple-text);
+        }
       }
     }
   }
@@ -1020,17 +1231,9 @@
       height: auto;
       min-height: var(--ui-layout-28, 28px);
       padding: var(--ui-space-2, 2px) var(--ui-space-4, 4px);
-      gap: var(--ui-space-4, 4px);
-      color: var(--info-color);
-      background: transparent;
       font-size: var(--ui-font-11, 11px);
       line-height: 1.5;
       white-space: normal;
-
-      &:hover {
-        background: transparent;
-        text-decoration: underline;
-      }
     }
   }
 
@@ -1133,13 +1336,71 @@
     .daily-brief-card__actions {
       grid-column: auto;
     }
-    .daily-brief-card__heading p {
-      white-space: nowrap;
-    }
     .daily-brief-card__recommendation {
       grid-template-columns: 1fr;
       gap: var(--ui-space-2, 2px);
       margin-top: var(--ui-space-8, 8px);
+    }
+  }
+
+  .daily-brief-card--detail {
+    .daily-brief-card__header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: 0 0 .ui-space(14px) [];
+    }
+    .daily-brief-card__heading p {
+      font-size: .ui-font(12px) [];
+      white-space: normal;
+    }
+    .daily-brief-card__headline {
+      font-size: .ui-font(17px) [];
+      overflow-wrap: anywhere;
+    }
+    .daily-brief-card__narrative,
+    .daily-brief-card__state {
+      padding: 0;
+    }
+    .daily-brief-insight {
+      border-top: 1px solid var(--surface-divider-color);
+      padding: .ui-space(14px) [] 0;
+    }
+    .daily-brief-insight + .daily-brief-insight {
+      margin-top: .ui-space(14px) [];
+    }
+    .daily-brief-insight p {
+      font-size: .ui-font(14px) [];
+    }
+    .daily-brief-insight .daily-brief-insight__actions {
+      margin-top: .ui-space(10px) [];
+    }
+    .daily-brief-insight__organize-actions {
+      gap: .ui-space(8px) [];
+      :deep(.b_btn) {
+        min-height: .ui-control(32px) [];
+        padding-inline: .ui-space(10px) [];
+        font-size: .ui-font(13px) [];
+        color: var(--workspace-purple-text);
+      }
+    }
+    .daily-brief-card__recommendation {
+      margin-top: .ui-space(18px) [];
+      padding: .ui-space(14px) [] .ui-space(16px) [];
+      gap: .ui-space(6px) [];
+      border: 0;
+      background: var(--workspace-purple-selected);
+
+      strong,
+      p {
+        font-size: .ui-font(13px) [];
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      strong {
+        display: flex;
+        align-items: center;
+        gap: .ui-space(6px) [];
+        color: var(--workspace-purple-text);
+      }
     }
   }
 

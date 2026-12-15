@@ -44,6 +44,25 @@ describe('browser material readiness', () => {
     expect(done).toBe(true);
   });
 
+  it('存档等待分享标题之后挂载的正文，不放宽提取门槛或延长截止时间', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const page = waitPage(() => ({
+      ...ready(),
+      shareTitle: '提前加载的分享标题',
+      text: Date.now() - start < 2000 ? '导航菜单'.repeat(12) : '延迟挂载的正文'.repeat(30),
+    }));
+    const pending = waitForRenderedDom(page, start + 12000, () => 0, 100);
+    await vi.runAllTimersAsync();
+    await pending;
+    expect(Date.now() - start).toBe(2800);
+    const now = Date.now();
+    const short = waitForRenderedDom(waitPage(ready), now + 1900, () => 0, 100);
+    await vi.runAllTimersAsync();
+    await short;
+    expect(Date.now() - now).toBe(1900);
+  });
+
   it('关键 GET 请求未结束时不把暂时静止的 DOM 当成完成', async () => {
     vi.useFakeTimers();
     const start = Date.now();

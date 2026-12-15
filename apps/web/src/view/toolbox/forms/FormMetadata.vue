@@ -13,6 +13,9 @@
       <label
         >{{ t('collectionForms.tags')
         }}<BSelect
+          variant="default"
+          chip-tone="tag"
+          :max-tag-count="3"
           v-model:value="tagIds"
           mode="multiple"
           :options="tags.map((t) => ({ value: t.id, label: t.name }))"
