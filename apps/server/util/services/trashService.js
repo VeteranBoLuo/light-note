@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { buildObjectKey } from '../obsClient.js';
 import { uniqueCloudFileName } from './cloudFileNameService.js';
 import pool from '../../db/index.js';
@@ -100,8 +101,8 @@ export async function restoreTrashResources({ userId, filters: rawFilters, conte
           const name = await uniqueCloudFileName(connection, userId, file.file_name, { includeDeleted: false });
           // 恢复只分配展示名，保留对象地址、稳定 ID 和所有图片引用。
           const [result] = await connection.query(
-            "UPDATE files SET file_name = ?, obs_key = COALESCE(NULLIF(obs_key, ''), ?), del_flag = 0, deleted_at = NULL WHERE id = ? AND create_by = ? AND del_flag = 1",
-            [name, buildObjectKey(userId, file.file_name), file.id, userId],
+            "UPDATE files SET ?, obs_key = COALESCE(NULLIF(obs_key, ''), ?), del_flag = 0, deleted_at = NULL WHERE id = ? AND create_by = ? AND del_flag = 1",
+            [withSearchName({ file_name: name }, 'file_name'), buildObjectKey(userId, file.file_name), file.id, userId],
           );
           count += result.affectedRows;
         }

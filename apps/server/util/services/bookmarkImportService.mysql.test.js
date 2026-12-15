@@ -6,6 +6,7 @@ import { runBookmarkImportTransaction } from './bookmarkImportService.js';
 import { localSqlStatements } from '../localSqlStatements.js';
 import { parseBrowserBookmarkTree, bookmarkImportPreview } from './browserBookmarkTree.js';
 import { descendantTagIds, loadOwnedTagHierarchy } from './tagHierarchy.js';
+import { batchDeleteOwnedTags } from './tagBatchDeleteService.js';
 import { moveOwnedTag } from './tagMoveService.js';
 
 const socket = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
@@ -26,11 +27,11 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
     db = mysql.createPool({ socketPath: socket, user: 'root', database: schema });
     await db.query('CREATE TABLE user (id VARCHAR(36) PRIMARY KEY) ENGINE=InnoDB');
     await db.query("INSERT INTO user (id) VALUES ('owner')");
-    await db.query(`CREATE TABLE bookmark (
+    await db.query(`CREATE TABLE bookmark (search_pinyin VARCHAR(200), search_initials VARCHAR(200),
       id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), name VARCHAR(255), url VARCHAR(255),
       description VARCHAR(255), del_flag INT NOT NULL DEFAULT 0, url_exact_hash BINARY(32)
     ) ENGINE=InnoDB`);
-    await db.query(`CREATE TABLE tag (
+    await db.query(`CREATE TABLE tag (search_pinyin VARCHAR(200), search_initials VARCHAR(200),
       id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255) NOT NULL, name VARCHAR(255), del_flag INT NOT NULL DEFAULT 0,
       sort INT NOT NULL DEFAULT 0, create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
       active_name VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN del_flag = 0 THEN name ELSE NULL END) STORED,
@@ -45,9 +46,12 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
       migrationConnection.release();
     }
     await db.query(`CREATE TABLE resource_tag_relations (
-      tag_id VARCHAR(36), resource_type VARCHAR(16), resource_id VARCHAR(36), user_id VARCHAR(36), source VARCHAR(16),
+      tag_id VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_general_ci, resource_type VARCHAR(16), resource_id VARCHAR(36), user_id VARCHAR(36), source VARCHAR(16),
+      FOREIGN KEY (tag_id) REFERENCES tag(id) ON DELETE CASCADE,
       UNIQUE KEY relation_key (tag_id,resource_type,resource_id,user_id)
     ) ENGINE=InnoDB`);
+    await db.query('CREATE TABLE todo_tag_relations (user_id VARCHAR(36), tag_id VARCHAR(36), target_type VARCHAR(16), target_id VARCHAR(36)) ENGINE=InnoDB');
+    await db.query('CREATE TABLE collection_form_tags (user_id VARCHAR(36), tag_id VARCHAR(36), form_id VARCHAR(36)) ENGINE=InnoDB');
   });
   afterAll(async () => {
     if (db) await db.end();
@@ -55,6 +59,8 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
     if (admin) await admin.end();
   });
   beforeEach(async () => {
+    await db.query('DELETE FROM todo_tag_relations');
+    await db.query('DELETE FROM collection_form_tags');
     await db.query('DELETE FROM resource_tag_relations');
     await db.query('DELETE FROM tag');
     await db.query('DELETE FROM bookmark');
@@ -84,6 +90,149 @@ describe.skipIf(!socket)('HTML / Excel 书签导入 · 隔离 MySQL', () => {
       connection.release();
     }
   };
+
+  it('关闭文件夹标签后仍按网址去重，保留已有书签的关联，不创建或绑定任何标签', async () => {
+    await db.query("INSERT INTO tag (id,user_id,name) VALUES ('old','owner','原有')");
+    await db.query("INSERT INTO resource_tag_relations VALUES ('old','bookmark','same','owner','manual')");
+    const parsed = parseBrowserBookmarkTree(`<DL><DT><H3>工作</H3><DL>
+      <DT><A HREF="https://same.example/Doc">同名</A>
+      <DT><A HREF="https://new.example/">同名</A>
+      <DT><A HREF="https://new.example/">重复</A>
+      <DT><H3>空目录</H3><DL></DL></DL></DL>`);
+    const input = { userId: 'owner', items: parsed.items, folders: [] };
+    expect(await runBookmarkImportTransaction(db, input)).toMatchObject({
+      createdBookmarks: 1, createdTags: 0, boundRelations: 0,
+    });
+    expect(await runBookmarkImportTransaction(db, input)).toMatchObject({ createdBookmarks: 0, boundRelations: 0 });
+    expect((await db.query('SELECT id FROM tag'))[0]).toEqual([{ id: 'old' }]);
+    expect((await db.query('SELECT tag_id,resource_id FROM resource_tag_relations'))[0])
+      .toEqual([{ tag_id: 'old', resource_id: 'same' }]);
+  });
+
+  it('只删除明确选择的完整子树，关联去重，变化后拒绝旧确认，不删除内容', async () => {
+    await db.query(`INSERT INTO tag (id,user_id,name,parent_id) VALUES
+      ('p','owner','工作',NULL), ('c','owner','资料','p'), ('g','owner','草稿','c'), ('other','other-owner','工作',NULL)`);
+    await db.query(`INSERT INTO resource_tag_relations VALUES
+      ('p','bookmark','same','owner','manual'), ('c','bookmark','same','owner','manual')`);
+    await db.query("INSERT INTO todo_tag_relations VALUES ('owner','c','series','s'), ('owner','c','todo','t')");
+    await db.query("INSERT INTO collection_form_tags VALUES ('owner','p','f')");
+    const ids = ['p', 'c', 'g'];
+    const preview = ids => batchDeleteOwnedTags(db, 'owner', { ids, preview: true });
+    for (const invalid of [[], ['p','p'], [''], [1], Array.from({length:1001}, (_,i) => String(i))]) {
+      await expect(preview(invalid)).rejects.toMatchObject({ status: 400 });
+    }
+    for (const invalid of [[...ids,'other'], [...ids,'missing']]) {
+      await expect(preview(invalid)).rejects.toMatchObject({ status: 409 });
+    }
+    const impact = await preview(ids);
+    expect(impact.counts).toEqual({ bookmark: 1, todo: 1, series: 1, form: 1 });
+    expect(impact.tags.find(tag => tag.id === 'g').name).toBe('工作 / 资料 / 草稿');
+    const submit = fingerprint => batchDeleteOwnedTags(db, 'owner', { ids, preview: false, fingerprint });
+    await expect(submit(undefined)).rejects.toMatchObject({ status: 400 });
+    await db.query("UPDATE collection_form_tags SET form_id='replacement'");
+    await expect(submit(impact.fingerprint)).rejects.toMatchObject({ status: 409 });
+    const latest = await preview(ids);
+    expect(latest.counts).toEqual(impact.counts);
+    expect(await submit(latest.fingerprint)).toEqual({ affectedRows: 3 });
+    expect((await db.query('SELECT id FROM tag'))[0]).toEqual([{ id: 'other' }]);
+    expect(await read('same')).toBeDefined();
+    for (const table of ['resource_tag_relations','todo_tag_relations','collection_form_tags']) {
+      expect((await db.query('SELECT * FROM ' + table))[0]).toHaveLength(0);
+    }
+  });
+
+  const inspect = ids => batchDeleteOwnedTags(db, 'owner', { ids, preview: true });
+  const confirm = impact => batchDeleteOwnedTags(db, 'owner', {
+    ids: impact.tags.map(row => row.id), preview: false, fingerprint: impact.fingerprint,
+  });
+
+  it('只删顶层父标签，子标签接替原位置，保留子树、排序、书签和待办关系', async () => {
+    await db.query(`INSERT INTO tag (id,user_id,name,parent_id,sort) VALUES
+      ('a','owner','前',NULL,0), ('p','owner','搜索引擎',NULL,1), ('z','owner','后',NULL,2),
+      ('b','owner','稍后阅读','p',0), ('c','owner','灵感','p',1), ('g','owner','子级','c',0)`);
+    await db.query(`INSERT INTO resource_tag_relations VALUES
+      ('p','bookmark','same','owner','manual'), ('c','bookmark','same','owner','manual')`);
+    await db.query("INSERT INTO todo_tag_relations VALUES ('owner','g','todo','task')");
+    const impact = await inspect(['p']);
+    expect(impact.tags.map(tag => tag.id)).toEqual(['p']);
+    expect(impact.descendantCount).toBe(3);
+    expect(impact.moves.map(m => m.to)).toEqual(['稍后阅读', '灵感']);
+    expect(impact.counts).toEqual({ bookmark: 1 });
+    expect(impact.withDescendants.counts).toEqual({ bookmark: 1, todo: 1 });
+    expect(impact.withDescendants.tags).toHaveLength(4);
+    expect(impact.withDescendants.moves).toEqual([]);
+    await confirm(impact);
+    const [roots] = await db.query('SELECT id FROM tag WHERE parent_id IS NULL ORDER BY sort');
+    expect(roots.map(row => row.id)).toEqual(['a','b','c','z']);
+    expect((await db.query("SELECT parent_id FROM tag WHERE id='g'"))[0][0].parent_id).toBe('c');
+    expect((await db.query('SELECT tag_id FROM resource_tag_relations'))[0]).toEqual([{tag_id: 'c'}]);
+    expect((await db.query('SELECT tag_id FROM todo_tag_relations'))[0]).toEqual([{tag_id: 'g'}]);
+  });
+
+  it('跨层多选提升至最近保留祖先，同级重名按唯一键避让，保留后缀并同步搜索字段', async () => {
+    await db.query(`INSERT INTO tag (id,user_id,name,parent_id,sort) VALUES
+      ('r','owner','工作',NULL,0), ('p','owner','旧组','r',0), ('q','owner','内层','p',1),
+      ('c','owner','Démo','q',0), ('b','owner','资料','c',0), ('g','owner','设计','b',0),
+      ('x','owner','demo','r',1), ('y','owner','Démo（2）','r',2),
+      ('h','owner','旧组','p',2), ('k','owner','demo','p',3)`);
+    const ids = ['p','q','b'];
+    const impact = await inspect(ids);
+    expect(impact.moves.find(move => move.id === 'c')).toMatchObject({
+      parentId:'r', name:'Démo（3）', renamed:true, to:'工作 / Démo（3）',
+    });
+    expect(impact.moves.find(move => move.id === 'g').to).toBe('工作 / Démo（3） / 设计');
+    expect(impact.moves.find(move => move.id === 'h').name).toBe('旧组');
+    expect(impact.moves.find(move => move.id === 'k').name).toBe('demo（4）');
+    await confirm(impact);
+    const [[child]] = await db.query("SELECT name,parent_id,search_pinyin FROM tag WHERE id='c'");
+    expect(child).toMatchObject({name:'Démo（3）',parent_id:'r'});
+    expect(child.search_pinyin).not.toBeNull();
+    expect((await db.query("SELECT parent_id FROM tag WHERE id='g'"))[0][0].parent_id).toBe('c');
+  });
+
+  it('可明确连同后代删除，确认前有新增子项或重名变化时阻止过期提交', async () => {
+    await db.query(`INSERT INTO tag (id,user_id,name,parent_id) VALUES
+      ('p','owner','工作',NULL), ('c','owner','资料','p'), ('g','owner','设计','c')`);
+    const first = await inspect(['p']);
+    await db.query("INSERT INTO tag (id,user_id,name) VALUES ('x','owner','资料')");
+    await expect(confirm(first)).rejects.toMatchObject({status:409});
+    await db.query("INSERT INTO tag (id,user_id,name,parent_id) VALUES ('n','owner','新增','c')");
+    await expect(confirm(first.withDescendants)).rejects.toMatchObject({status:409});
+    const next = await inspect(['p','g']);
+    expect(next.withDescendants.tags).toHaveLength(4);
+    await expect(confirm(next.withDescendants)).resolves.toEqual({affectedRows:4});
+    expect((await db.query('SELECT id FROM tag'))[0]).toEqual([{id:'x'}]);
+  });
+
+  it('子标签提升失败，回滚已删除的父标签和原始关联', async () => {
+    await db.query("INSERT INTO tag (id,user_id,name,parent_id) VALUES ('p','owner','父',NULL),('c','owner','子','p')");
+    await db.query("INSERT INTO resource_tag_relations VALUES ('p','bookmark','same','owner','manual')");
+    const original = await inspect(['p']);
+    await db.query("CREATE TRIGGER prevent_move BEFORE UPDATE ON tag FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='move failed'");
+    try {
+      await expect(confirm(original)).rejects.toThrow('move failed');
+    } finally {
+      await db.query('DROP TRIGGER prevent_move');
+    }
+    expect(await inspect(['p'])).toEqual(original);
+  });
+
+  it('标签实际删除失败时回滚此前解除的待办和收集表关系', async () => {
+    await db.query("INSERT INTO tag (id,user_id,name) VALUES ('a','owner','标签一'),('b','owner','标签二')");
+    await db.query("INSERT INTO todo_tag_relations VALUES ('owner','a','todo','t')");
+    await db.query("INSERT INTO collection_form_tags VALUES ('owner','b','f')");
+    const ids = ['a', 'b'];
+    const { fingerprint } = await batchDeleteOwnedTags(db, 'owner', { ids, preview: true });
+    await db.query("CREATE TRIGGER prevent_delete BEFORE DELETE ON tag FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced failure'");
+    try {
+      await expect(batchDeleteOwnedTags(db, 'owner', { ids, preview: false, fingerprint })).rejects.toThrow('forced failure');
+    } finally {
+      await db.query('DROP TRIGGER prevent_delete');
+    }
+    expect(await batchDeleteOwnedTags(db, 'owner', { ids, preview: true })).toMatchObject({
+      fingerprint, counts: { todo: 1, form: 1 },
+    });
+  });
 
   it('同网址覆盖最后一条非空描述，保留名称、空白描述和其他账号，重复计一次', async () => {
     const stats = await run([

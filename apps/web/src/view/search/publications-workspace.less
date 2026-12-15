@@ -4,10 +4,11 @@
   .workspace-open-surface();
   position: relative;
   height: 100%;
-  padding-block: .ui-space(8px) [] .ui-space(10px) [];
+  padding-block: .ui-space(16px) [] .ui-space(10px) [];
   gap: .ui-space(8px) [];
 }
 .publications-page.is-mobile {
+  padding-top: .ui-space(8px) [];
   padding-bottom: max(.ui-space(12px) [], env(safe-area-inset-bottom));
 }
 .publications-page:not(.is-mobile) :deep(.resource-page-header) {
@@ -285,9 +286,6 @@
 }
 .is-mobile .publications-filters > :first-child {
   flex-basis: auto;
-}
-.is-mobile .publications-filters :deep(.b-select) {
-  width: .ui-layout(80px) [];
 }
 .is-mobile .publications-loaded {
   padding-inline: .ui-space(12px) [];

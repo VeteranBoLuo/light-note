@@ -1,3 +1,4 @@
+import { migrateSearchPinyin, pendingPinyinTables } from '../searchPinyinSchema.js';
 import { publicResourceGrowthMetrics, persistPublicResourceAchievements } from './growthMetrics.js';
 import { combinedSearch, rankedPage } from './combinedSearch.js';
 import { randomUUID } from 'node:crypto';
@@ -123,6 +124,7 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
       PRIMARY KEY(user_id,resource_type,resource_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     await migratePublicResourceSchema(db);
     await migratePublicResourceSchema(db);
+    await migrateSearchPinyin(db);
   });
   afterAll(async () => {
     await db?.end();
@@ -147,6 +149,31 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     await db.query(
       "INSERT INTO bookmark(id,user_id,name,url,description) VALUES('b','a','资料','https://example.org/','说明')",
     );
+  });
+  it('发布检查能发现单列残缺，重复检查不回填，拉丁名称的空检索值可通过', async () => {
+    await db.query("UPDATE bookmark SET name='Example' WHERE id='b'");
+    expect(await pendingPinyinTables(db)).toEqual(['bookmark', 'note']);
+    await migrateSearchPinyin(db);
+    expect(await pendingPinyinTables(db)).toEqual([]);
+    await db.query("UPDATE note SET search_initials=NULL WHERE id='n'");
+    expect(await pendingPinyinTables(db)).toEqual(['note']);
+    expect(await pendingPinyinTables(db)).toEqual(['note']);
+    await migrateSearchPinyin(db);
+    expect(await pendingPinyinTables(db)).toEqual([]);
+  });
+  it('matches the approved title by pinyin without exposing later private names', async () => {
+    await db.query("UPDATE note SET title='《绝区零》' WHERE id='n'");
+    const published = await publish();
+    await db.query("UPDATE note SET title='重庆银行' WHERE id='n'");
+    for (const mode of ['suggest', 'full']) {
+      const query = keyword => combinedSearch(opts(B, { input: { mode, keyword, source: 'public', types: ['note'] } }));
+      for (const keyword of ['jql', 'juequling']) {
+        const found = await query(keyword);
+        expect(found.items).toHaveLength(1);
+        expect(found.items[0]).toMatchObject({ id: published.publicId, title: '《绝区零》', titleMatch: { start: 1, end: 4 } });
+      }
+      expect((await query('cqyh')).items).toHaveLength(0);
+    }
   });
   it('counts approved live own resources once, excluding copies, examples and deleted sources', async () => {
     const first = await draft();

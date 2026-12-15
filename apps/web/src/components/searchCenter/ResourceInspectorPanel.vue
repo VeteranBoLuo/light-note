@@ -4,22 +4,13 @@
     class="resource-inspector-panel"
     :class="{ 'resource-inspector-panel--drawer': presentation === 'drawer' }"
   >
-    <div
-      class="resource-inspector-hero"
-      :class="[
-        'is-' + resource.type,
-        { 'resource-inspector-hero--expanded': resource.type === 'note' && presentation === 'sidebar' },
-      ]"
-    >
-      <div class="resource-inspector-identity">
-        <span class="resource-inspector-icon" aria-hidden="true">
-          <SvgIcon :src="iconSrc" size="23" />
-        </span>
-        <div class="resource-inspector-identity__copy">
-          <span>{{ t('resourceCenter.currentResource') }}</span>
-          <strong>{{ typeLabel }}</strong>
-        </div>
-        <div v-if="publicationAction" class="resource-inspector-publication" aria-live="polite">
+    <div class="resource-inspector-identity" :class="'is-' + resource.type">
+      <span class="resource-inspector-type">
+        <SvgIcon :src="iconSrc" size="21" aria-hidden="true" />
+        {{ typeLabel }}
+      </span>
+      <div v-if="isTaggableResourceType(resource.type) || canEditTodo" class="resource-inspector-tools">
+        <div v-if="publicationAction && !canEditTodo" class="resource-inspector-publication" aria-live="polite">
           <span v-if="publicationStatus" class="resource-inspector-publication__status" :class="publicationAction">
             <SvgIcon :src="publicationIcons[publicationAction]" size="16" aria-hidden="true" />
             {{ t(publicationLabels[publicationAction]) }}
@@ -34,10 +25,26 @@
             {{ t(publicationLabels[publicationAction]) }}
           </BButton>
         </div>
+        <BButton
+          type="ghost"
+          tone="danger"
+          icon-only
+          class="resource-inspector-action--delete"
+          :title="deleteLabel"
+          :aria-label="deleteLabel"
+          :disabled="canEditTodo && !!todoPending"
+          :loading="canEditTodo && todoPending === 'delete'"
+          @click="emit('delete', resource)"
+        >
+          <SvgIcon :src="icon.table_delete" size="18" aria-hidden="true" />
+        </BButton>
       </div>
-      <h2>{{ resource.title || '-' }}</h2>
-      <p v-auto-scrollbar class="resource-inspector-description">{{ preview }}</p>
     </div>
+    <SearchArtwork v-if="resource.type !== 'todo'" class="resource-inspector-cover" :item="resource" />
+    <h2>{{ resource.title || '-' }}</h2>
+    <p v-auto-scrollbar class="resource-inspector-description" :class="{ 'is-note': resource.type === 'note' }">
+      {{ preview }}
+    </p>
 
     <TodoSearchMeta v-if="resource.type === 'todo'" :item="resource" />
     <dl class="resource-inspector-meta">
@@ -63,68 +70,71 @@
         <dt>{{ t('resourceCenter.updatedAt') }}</dt>
         <dd>{{ resource.updatedAtText || resource.extra || '-' }}</dd>
       </div>
+      <div v-if="resource.tagNames.length">
+        <dt class="resource-inspector-tags__label">{{ t('resourceCenter.tags') }}</dt>
+        <dd class="resource-inspector-tags">
+          <ResourceTagChip
+            v-for="tag in resource.tagNames.slice(0, 6)"
+            :key="tag"
+            :tag="{ name: tag }"
+            size="small"
+            max-width="min(100%, var(--ui-layout-180, 180px))"
+          />
+        </dd>
+      </div>
     </dl>
 
-    <div v-if="resource.tagNames.length" class="resource-inspector-tags">
-      <span class="resource-inspector-tags__label">{{ t('resourceCenter.tags') }}</span>
-      <ResourceTagChip
-        v-for="tag in resource.tagNames.slice(0, 6)"
-        :key="tag"
-        :tag="{ name: tag }"
-        size="small"
-        max-width="min(100%, var(--ui-layout-180, 180px))"
-      />
-    </div>
-
-    <div class="resource-inspector-actions" :class="{ 'resource-inspector-actions--todo': resource.type === 'todo' }">
-      <BButton block size="large" type="primary" @click="emit('open', resource)">
-        <SvgIcon :src="icon.noteTree.openPage" size="17" aria-hidden="true" />
+    <div class="resource-inspector-actions" :class="{ 'has-todo-actions': canEditTodo }">
+      <BButton
+        v-if="canEditTodo"
+        type="secondary"
+        :loading="todoPending === 'toggle'"
+        :disabled="!!todoPending"
+        @click="emit('toggleTodo', resource)"
+      >
+        {{ t(resource.status === 'completed' ? 'resourceCenter.todo.reopen' : 'resourceCenter.todo.complete') }}
+      </BButton>
+      <BButton block type="primary" :leading-icon="icon.noteTree.openPage" @click="emit('open', resource)">
         {{ t(resource.type === 'todo' ? 'resourceCenter.todo.open' : 'resourceCenter.openResource') }}
       </BButton>
-      <BButton v-if="resource.type === 'bookmark'" block size="large" @click="emit('readArchive', resource)">
-        <SvgIcon :src="icon.bookmarkManage.snapshot" size="17" aria-hidden="true" />
+      <BButton
+        v-if="resource.type === 'bookmark'"
+        type="secondary"
+        :leading-icon="icon.bookmarkManage.snapshot"
+        @click="emit('readArchive', resource)"
+      >
         {{ t('resourceCenter.readArchive') }}
       </BButton>
       <BButton
         v-if="isTaggableResourceType(resource.type)"
-        block
-        size="large"
+        type="soft"
+        :leading-icon="icon.ai.organize"
         class="resource-inspector-action--ai"
+        :title="allowanceLabel"
         @click="emit('analyze', resource)"
       >
-        <SvgIcon :src="icon.ai.organize" size="17" aria-hidden="true" />
-        {{ t('resourceCenter.analyzeResource') }}
+        {{ t('tagSpace.askAi') }}
+        <small v-if="remaining !== null" class="resource-inspector-ai-count">
+          <MembershipBadge compact chip /> {{ remaining }}/{{ memberToolLimits.resource }}
+        </small>
       </BButton>
       <BButton
         v-if="isTaggableResourceType(resource.type)"
-        block
-        size="large"
+        type="secondary"
+        :leading-icon="icon.contextMenu.inbox"
         class="resource-inspector-action--inbox"
         @click="emit('inbox', resource)"
       >
-        <SvgIcon :src="icon.contextMenu.inbox" size="16" aria-hidden="true" />
         {{ t('inbox.addExisting') }}
       </BButton>
       <BButton
         v-if="isTaggableResourceType(resource.type)"
-        block
-        size="large"
+        type="secondary"
+        :leading-icon="icon.resource.tag"
         class="resource-inspector-action--tags"
         @click="emit('manageTags', resource)"
       >
-        <SvgIcon :src="icon.resource.tag" size="16" aria-hidden="true" />
         {{ t('resourceCenter.manageResourceTags') }}
-      </BButton>
-      <BButton
-        v-if="isTaggableResourceType(resource.type)"
-        block
-        size="large"
-        type="danger"
-        class="resource-inspector-action--delete"
-        @click="emit('delete', resource)"
-      >
-        <SvgIcon :src="icon.table_delete" size="16" aria-hidden="true" />
-        {{ t('inbox.deleteResource') }}
       </BButton>
     </div>
   </div>
@@ -136,6 +146,10 @@
 </template>
 
 <script setup lang="ts">
+  import SearchArtwork from './SearchArtwork.vue';
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
+  import { memberToolLimits } from '@/view/membership/membershipBenefits';
+  import { useMemberToolRemaining } from '@/composables/useMemberToolRemaining';
   import { computed } from 'vue';
   import TodoSearchMeta from './TodoSearchMeta.vue';
   import { isTaggableResourceType } from '@/utils/globalSearchTypes';
@@ -157,9 +171,13 @@
       presentation?: 'sidebar' | 'drawer';
       publicationAction?: SearchPublicationAction | null;
       publicationBusy?: boolean;
+      todoWritable?: boolean;
+      todoPending?: 'toggle' | 'delete' | 'undo' | null;
     }>(),
     { presentation: 'sidebar' },
   );
+
+  const { remaining } = useMemberToolRemaining('resource', () => Boolean(props.resource && isTaggableResourceType(props.resource.type)));
 
   const emit = defineEmits<{
     open: [resource: DisplaySearchItem];
@@ -168,9 +186,16 @@
     inbox: [resource: DisplaySearchItem];
     manageTags: [resource: DisplaySearchItem];
     delete: [resource: DisplaySearchItem];
+    toggleTodo: [resource: DisplaySearchItem];
     publicationAction: [];
   }>();
   const { t } = useI18n();
+  const canEditTodo = computed(() =>
+    props.todoWritable && props.resource?.type === 'todo' && props.resource.origin !== 'public',
+  );
+  const deleteLabel = computed(() => t(canEditTodo.value ? 'inbox.deleteTodo' : 'inbox.deleteResource'));
+  const allowanceLabel = computed(() => remaining.value === null ? undefined
+    : t('membership.freeToolUses', { remaining: remaining.value, total: memberToolLimits.resource }));
   const publicationStatus = computed(
     () => props.publicationAction === 'reviewing' || props.publicationAction === 'published' || props.publicationAction === 'removed',
   );
@@ -195,58 +220,59 @@
 </script>
 
 <style scoped lang="less">
-  @import (reference) '@/assets/css/workspace-surfaces.less';
+  .resource-inspector-cover {
+    width: 100%;
+    height: clamp(var(--ui-layout-96, 96px), 17vh, var(--ui-layout-144, 144px));
+  }
+
   .resource-inspector-panel {
-    min-height: 0;
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .resource-inspector-hero {
-    --inspector-accent: var(--primary-color);
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-11, 11px);
-    padding: var(--ui-space-14, 14px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
+    gap: var(--ui-space-10, 10px);
+    min-width: 0;
+    flex: 1 0 auto;
   }
 
-  .resource-inspector-hero.is-bookmark {
-    --inspector-accent: var(--resource-bookmark-color, #7166ff);
-  }
-
-  .resource-inspector-hero.is-note {
-    --inspector-accent: var(--resource-note-color, #10a77a);
-  }
-
-  .resource-inspector-hero.is-todo {
-    --inspector-accent: var(--todo-accent-color);
-  }
-
-  .resource-inspector-hero.is-file {
-    --inspector-accent: var(--resource-file-color, #f58b22);
-  }
-
-  .resource-inspector-hero--expanded {
-    min-height: 0;
-    flex: 1 1 0;
-    overflow: hidden;
+  .resource-inspector-identity,
+  .resource-inspector-tools,
+  .resource-inspector-type {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
   }
 
   .resource-inspector-identity {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
     flex-wrap: wrap;
+    color: var(--workspace-purple-text);
+    font-weight: 600;
+    font-size: var(--ui-font-15, 15px);
+
+    &.is-note { color: var(--workspace-note-text); }
+    &.is-file { color: var(--workspace-file-text); }
+    &.is-todo { color: var(--chip-todo-fg); }
+  }
+
+  .resource-inspector-tools {
+    margin-inline-start: auto;
+    max-width: 100%;
   }
 
   .resource-inspector-publication {
-    margin-inline-start: auto;
-    max-width: 100%;
+    min-width: 0;
+  }
+
+  .resource-inspector-action--delete.b_btn {
+    color: var(--workspace-muted);
+
+    &:focus-visible,
+    &:active {
+      color: var(--danger-color);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--danger-color);
+      }
+    }
   }
 
   .resource-inspector-publication__button,
@@ -259,6 +285,11 @@
     padding-inline: var(--ui-space-10, 10px);
     background: var(--card-background);
     color: var(--workspace-purple-text);
+    max-width: 100%;
+    min-height: var(--ui-control-32, 32px);
+    height: auto;
+    line-height: 1.35;
+    white-space: normal;
     font-size: var(--ui-font-13, 13px);
     font-weight: 600;
   }
@@ -270,9 +301,6 @@
   }
 
   .resource-inspector-publication__status {
-    min-height: var(--ui-control-32, 32px);
-    white-space: nowrap;
-
     &.reviewing {
       color: var(--warning-color);
     }
@@ -284,152 +312,165 @@
     }
   }
 
-  .resource-inspector-panel--drawer .resource-inspector-publication__button {
-    min-height: var(--ui-control-44, 44px);
-  }
-
-  .resource-inspector-icon {
-    width: var(--ui-layout-42, 42px);
-    height: var(--ui-layout-42, 42px);
-    flex: 0 0 var(--ui-layout-42, 42px);
-    display: grid;
-    place-items: center;
-    border: 1px solid color-mix(in srgb, var(--inspector-accent) 28%, var(--surface-border-color));
-    border-radius: 13px;
-    color: var(--inspector-accent);
-    background: color-mix(in srgb, var(--inspector-accent) 11%, var(--card-background));
-  }
-
-  .resource-inspector-identity__copy {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .resource-inspector-identity__copy > span,
-  .resource-inspector-description,
-  .resource-inspector-empty p {
-    color: var(--desc-color);
-  }
-
-  .resource-inspector-identity__copy > span {
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .resource-inspector-identity__copy > strong {
-    color: var(--inspector-accent);
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  .resource-inspector-hero h2 {
-    flex-shrink: 0;
-    margin: 0;
-    display: -webkit-box;
-    overflow: hidden;
-    font-size: var(--ui-font-17, 17px);
-    line-height: 1.4;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  .resource-inspector-panel h2 {
+    margin: var(--ui-space-4, 4px) 0 0;
+    font-size: var(--ui-font-20, 20px);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .resource-inspector-description {
     margin: 0;
-    display: -webkit-box;
-    overflow: hidden;
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.55;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-14, 14px);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
   }
 
-  .resource-inspector-hero--expanded .resource-inspector-description {
-    min-height: 0;
-    display: block;
-    flex: 1 1 auto;
+  .resource-inspector-description.is-note {
+    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+    background: var(--workspace-canvas);
+    border-radius: 10px;
+    font-size: var(--ui-font-13, 13px);
+    max-height: var(--ui-layout-144, 144px);
     overflow: hidden auto;
-    -webkit-line-clamp: unset;
   }
 
   .resource-inspector-meta {
-    display: grid;
-    gap: var(--ui-space-7, 7px);
-    margin: 0;
-    padding: var(--ui-space-10, 10px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    background: var(--surface-panel-bg);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
+    margin: var(--ui-space-4, 4px) 0 var(--ui-space-12, 12px);
+    padding-top: var(--ui-space-18, 18px);
+    border-top: 1px solid var(--workspace-border);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.5;
   }
 
   .resource-inspector-meta > div {
-    display: grid;
-    grid-template-columns: var(--ui-layout-74, 74px) minmax(0, 1fr);
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .resource-inspector-meta dt,
-  .resource-inspector-meta dd {
-    margin: 0;
-    font-size: var(--ui-font-12, 12px);
+    display: flex;
+    min-width: 0;
+    gap: var(--ui-space-6, 6px);
+    overflow-wrap: anywhere;
   }
 
   .resource-inspector-meta dt {
-    color: var(--desc-color);
+    flex: none;
+    color: var(--workspace-muted);
   }
 
   .resource-inspector-meta dd {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .resource-inspector-panel:not(.resource-inspector-panel--drawer) .resource-inspector-meta {
+    flex-direction: column;
+    gap: var(--ui-space-10, 10px);
+    margin-bottom: var(--ui-space-4, 4px);
+    padding-top: var(--ui-space-12, 12px);
+    > div {
+      display: grid;
+      grid-template-columns: var(--ui-layout-72, 72px) minmax(0, 1fr);
+    }
   }
 
   .resource-inspector-tags {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
     gap: var(--ui-space-6, 6px);
-  }
-
-  .resource-inspector-tags__label {
-    width: 100%;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
   }
 
   .resource-inspector-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
+    --action-gap: var(--ui-space-10, 10px);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--action-gap);
     margin-top: auto;
-    padding-top: var(--ui-space-10, 10px);
-    border-top: 1px solid var(--surface-border-color);
+    padding-top: var(--ui-space-16, 16px);
+    border-top: 1px solid var(--workspace-border);
   }
 
-  .resource-inspector-actions--todo {
-    grid-template-columns: minmax(0, 1fr);
+  .resource-inspector-ai-count {
+    font-size: var(--ui-font-11, 11px);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  .resource-inspector-actions :deep(.b_btn) {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .resource-inspector-actions :deep(.b_btn) {
-    padding-inline: var(--ui-space-10, 10px);
-    gap: var(--ui-space-6, 6px);
+  .resource-inspector-actions > .b_btn {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: min-content;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--ui-control-38, 38px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
+    line-height: 1.4;
+    white-space: normal;
     font-size: var(--ui-font-13, 13px);
   }
 
-  .resource-inspector-action--ai,
-  .resource-inspector-action--inbox,
-  .resource-inspector-action--tags {
-    border-color: color-mix(in srgb, var(--primary-color) 28%, var(--surface-border-color));
-    color: var(--workspace-purple-text);
-    background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background));
+  .resource-inspector-actions > .b_btn:not(.primary_btn) {
+    flex-basis: max(calc((100% - var(--action-gap)) / 2), var(--ui-layout-124, 124px));
   }
 
-  .resource-inspector-action--delete {
-    grid-column: 1 / -1;
+  .resource-inspector-panel:not(.resource-inspector-panel--drawer) .resource-inspector-actions:not(.has-todo-actions) > .b_btn:not(.primary_btn) {
+    font-size: var(--ui-font-12, 12px);
+    padding-inline: var(--ui-space-6, 6px);
+    gap: var(--ui-space-4, 4px);
+  }
+
+  .resource-inspector-actions > .primary_btn {
+    flex-basis: 100%;
+    font-size: var(--ui-font-14, 14px);
+  }
+
+  .resource-inspector-actions.has-todo-actions > .b_btn {
+    flex: 1 1 0;
+    min-width: min(100%, var(--ui-layout-124, 124px));
+    font-size: var(--ui-font-13, 13px);
+  }
+
+  .resource-inspector-panel--drawer {
+    min-height: 100%;
+
+    // 长笔记只使用抽屉的滚动区，避免嵌套滚动。
+    .resource-inspector-description.is-note {
+      max-height: none;
+      overflow: visible;
+    }
+
+    .resource-inspector-actions > .b_btn:not(.primary_btn) {
+      min-height: var(--ui-control-44, 44px);
+    }
+
+    .resource-inspector-meta {
+      margin-bottom: var(--ui-space-4, 4px);
+      padding-top: var(--ui-space-12, 12px);
+      gap: var(--ui-space-10, 10px);
+    }
+
+    .resource-inspector-actions {
+      padding-top: var(--ui-space-12, 12px);
+      padding-bottom: max(var(--ui-space-16, 16px), env(safe-area-inset-bottom));
+
+      @media (min-height: 600px) {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        background: var(--background-color);
+      }
+    }
+
+    .resource-inspector-action--delete,
+    .resource-inspector-publication__button,
+    .resource-inspector-actions > .primary_btn {
+      min-height: var(--ui-control-44, 44px);
+    }
+
+    .resource-inspector-action--delete {
+      width: var(--ui-control-44, 44px);
+    }
   }
 
   .resource-inspector-empty {
@@ -441,31 +482,10 @@
   }
 
   .resource-inspector-empty p {
+    color: var(--workspace-muted);
     margin: 0;
     font-size: var(--ui-font-13, 13px);
     line-height: 1.55;
   }
 
-  @media (max-width: 720px) {
-    .resource-inspector-panel {
-      padding-bottom: max(var(--ui-space-4, 4px), env(safe-area-inset-bottom));
-    }
-
-    .resource-inspector-hero--expanded {
-      flex: none;
-    }
-
-    .resource-inspector-actions {
-      position: sticky;
-      bottom: 0;
-      padding: var(--ui-space-10, 10px) 0 0;
-      background: var(--background-color);
-    }
-  }
-
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
-  .resource-inspector-panel,
-  .resource-inspector-hero {
-    .workspace-content-surface();
-  }
 </style>

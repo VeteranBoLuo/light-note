@@ -1,3 +1,4 @@
+import { searchNameFields } from '@lightnote/shared/search-pinyin';
 import { persistPublicResourceAchievements } from './growthMetrics.js';
 import { randomUUID } from 'node:crypto';
 import pool from '../../db/index.js';
@@ -115,8 +116,17 @@ export async function submit({ user, input, db = pool, env = process.env, batchI
     await cancelPending(c, p);
     const revision = Number(latest?.revision || 0) + 1;
     const [insert] = await c.query(
-      'INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint) VALUES(?,?,?,?,?,?,?)',
-      [p.id, revision, material.title, material.body, material.url, material.description, material.fingerprint],
+      'INSERT INTO public_resource_revisions(publication_id,revision,title,body,url,description,fingerprint,search_pinyin,search_initials) VALUES(?,?,?,?,?,?,?,?,?)',
+      [
+        p.id,
+        revision,
+        material.title,
+        material.body,
+        material.url,
+        material.description,
+        material.fingerprint,
+        ...Object.values(searchNameFields(material.title)),
+      ],
     );
     const revisionId = insert.insertId,
       ai = flags(env).aiEnabled;

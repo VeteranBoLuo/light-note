@@ -22,6 +22,7 @@ const { buildNoteCardPreview, extractNoteCardPreviewImage, noteImageThumbnailPat
     imageUrl: String(content || '').includes('note-cover.png') ? 'https://boluo66.top/uploads/note-cover.png' : '',
     imageLocated: String(content || '').includes('note-cover.png'),
     hasContent: !/^\s*(?:<p>(?:<br\s*\/?>|&nbsp;|\s)*<\/p>)*\s*$/iu.test(String(content || '')),
+    table: String(content || '').startsWith('<table>') ? { header: ['日期'], rows: [['12-01']] } : undefined,
   })),
   extractNoteCardPreviewImage: vi.fn((content) =>
     String(content || '').includes('note-cover.png') ? 'https://boluo66.top/uploads/note-cover.png' : '',
@@ -370,6 +371,27 @@ describe('笔记置顶 handler', () => {
     expect(sql).toContain("JSON_EXTRACT(n.content, '$.elements')");
     expect(buildNoteCardPreview).toHaveBeenCalledTimes(1);
     expect(extractNoteCardPreviewImage).not.toHaveBeenCalled();
+  });
+
+  it('v2 分页将结构化表格与摘要一并返回，旧列表仍接收正文前缀', async () => {
+    const content = '<table><tr><th>日期</th></tr><tr><td>12-01</td></tr></table>';
+    for (const previewVersion of [2, 1]) {
+      poolQuery
+        .mockResolvedValueOnce([[{ id: 'n-table', type: 'html', content, tags: null }]])
+        .mockResolvedValueOnce([[{ total: 1 }]]);
+      const res = mockRes();
+      await queryNoteList({ user: { id: 'u1' }, body: { page: 1, pageSize: 48, previewVersion } }, res);
+
+      const item = lastSent(res).data.items[0];
+      if (previewVersion === 2) {
+        expect(item.previewTable).toEqual({ header: ['日期'], rows: [['12-01']] });
+        expect(item.previewSummary).toBe('纯文本摘要');
+        expect(item).not.toHaveProperty('content');
+      } else {
+        expect(item.content).toBe(content);
+        expect(item).not.toHaveProperty('previewTable');
+      }
+    }
   });
 
   it('列表显式返回空正文父页面与空手绘的内容状态', async () => {

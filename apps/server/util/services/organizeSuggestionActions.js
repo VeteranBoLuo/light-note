@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { mergeOwnedTags } from './organizeTagMerge.js';
 import { applyOrganizeArchive } from './organizeArchiveDraft.js';
 import { normalizeName, suggestionError } from './organizeSuggestionRules.js';
@@ -88,12 +89,18 @@ export async function applySuggestionMutation(
       throw suggestionError('ORGANIZE_TITLE_INVALID', '请填写有效名称');
     if (current.type === 'note') {
       await snapshotOwnedNoteVersion(c, { userId, noteId: current.id, reason: 'organize_title' });
-      await c.query(
-        'UPDATE note SET title=?,revision=revision+1,update_by=? WHERE id=? AND create_by=? AND del_flag=0',
-        [name, userId, current.id, userId],
-      );
+      await c.query('UPDATE note SET ?,revision=revision+1,update_by=? WHERE id=? AND create_by=? AND del_flag=0', [
+        withSearchName({ title: name }, 'title'),
+        userId,
+        current.id,
+        userId,
+      ]);
     } else if (current.type === 'bookmark')
-      await c.query('UPDATE bookmark SET name=? WHERE id=? AND user_id=? AND del_flag=0', [name, current.id, userId]);
+      await c.query('UPDATE bookmark SET ? WHERE id=? AND user_id=? AND del_flag=0', [
+        withSearchName({ name }, 'name'),
+        current.id,
+        userId,
+      ]);
     else {
       const result = await renameOwnedCloudFile(c, {
         userId,

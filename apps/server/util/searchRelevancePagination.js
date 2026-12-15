@@ -1,3 +1,4 @@
+import { pinyinAlternatives, pinyinRank } from './searchPinyinSql.js';
 import { buildSearchSeek, searchOrderKeys, searchSeekScope } from './searchSeekPagination.js';
 
 // Within a relevance tier, retain the original type order and each type's list order.
@@ -25,7 +26,7 @@ export function relevanceScore(type, definition, keyword, userId, idColumn, { in
   const title = `CONVERT(LOWER(TRIM(COALESCE(${definition.titleColumn}, ''))) USING utf8mb4) COLLATE utf8mb4_bin`;
   let sql = `CASE WHEN ${title} = CONVERT(LOWER(?) USING utf8mb4) COLLATE utf8mb4_bin THEN 100
     WHEN ${literalPosition(definition.titleColumn)} = 1 THEN 80
-    WHEN ${literalPosition(definition.titleColumn)} > 0 THEN 60`;
+    WHEN ${literalPosition(definition.titleColumn)} > 0 THEN 60${pinyinRank(definition.titleColumn, keyword, 58, 54)}`;
   if (type !== 'tag' && includeTags) {
     const tags =
       type === 'todo'
@@ -33,7 +34,7 @@ export function relevanceScore(type, definition, keyword, userId, idColumn, { in
          WHERE rank_rel.target_type='todo' AND rank_rel.target_id=${idColumn} AND rank_rel.user_id=?`
         : `SELECT 1 FROM resource_tag_relations rank_rel INNER JOIN tag rank_tag ON rank_tag.id=rank_rel.tag_id AND rank_tag.user_id=rank_rel.user_id
          WHERE rank_rel.resource_type='${type}' AND rank_rel.resource_id=${idColumn} AND rank_rel.user_id=?`;
-    sql += ` WHEN EXISTS (${tags} AND rank_tag.del_flag=0 AND ${literalPosition('rank_tag.name')} > 0) THEN 50`;
+    sql += ` WHEN EXISTS (${tags} AND rank_tag.del_flag=0 AND (${literalPosition('rank_tag.name')} > 0${pinyinAlternatives('rank_tag.name', keyword)})) THEN 50`;
     params.push(userId, keyword);
   }
   if (definition.url) {
@@ -99,6 +100,7 @@ export function buildRelevantSearchQuery({
 }
 
 export function relevanceReason(score) {
+  if (Number(score) >= 54 && Number(score) < 60) return 'title';
   return (
     { 100: 'title_exact', 80: 'title_prefix', 60: 'title', 50: 'tag', 40: 'url', 30: 'description', 10: 'content' }[
       Math.floor(Number(score) / 10) * 10

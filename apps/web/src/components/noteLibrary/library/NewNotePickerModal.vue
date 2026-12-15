@@ -31,6 +31,7 @@
       @keydown.esc="handlePreviewEscape"
     >
       <div v-show="!mobilePreview" class="new-note-picker__blank">
+        <p v-if="draftHint" class="new-note-picker__draft">{{ draftHint }}</p>
         <h2 class="new-note-picker__blank-title">
           {{ t(blankOnly ? 'note.picker.startBlank' : 'note.picker.blankTitle') }}
         </h2>
@@ -206,6 +207,7 @@
       builtinTemplates?: readonly BuiltinNoteTemplate[];
       myTemplates?: MyTemplate[];
       myTemplatesState?: 'idle' | 'loading' | 'success' | 'error';
+      draftHint?: string;
       blankOnly?: boolean;
       title?: string;
     }>(),
@@ -430,6 +432,13 @@
     background: var(--workspace-canvas);
     background: color-mix(in srgb, var(--workspace-purple-selected) 48%, var(--workspace-open-canvas));
     border-bottom: 1px solid var(--workspace-border);
+  }
+  .new-note-picker__draft {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
   }
   .new-note-picker__blank-title {
     grid-column: 1 / -1;

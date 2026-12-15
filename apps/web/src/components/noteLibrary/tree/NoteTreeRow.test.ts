@@ -87,7 +87,8 @@ describe('NoteTreeRow 显式页面操作', () => {
       sort: 0,
     };
     const child = { ...parent, id: 'child', parentId: 'parent', title: '子页面', childCount: 0, hasChildren: false };
-    const open = vi.fn();
+    const current = ref('child');
+    const open = vi.fn((id: string) => { current.value = id; });
     const toggle = vi.fn();
     const select = vi.fn((node, checked) => {
       const next = new Set(selectedIds.value);
@@ -101,6 +102,7 @@ describe('NoteTreeRow 显式页面操作', () => {
           node: parent,
           depth: 0,
           childrenByParent: { parent: [child] },
+          activePageId: current.value,
           expandedIds: new Set(['parent']),
           loadingKeys: new Set<string>(),
           batchMode: batch.value,
@@ -123,6 +125,15 @@ describe('NoteTreeRow 显式页面操作', () => {
     expect(toggle).not.toHaveBeenCalled();
     host.querySelector<HTMLButtonElement>('.note-tree-title')!.click();
     expect(open).toHaveBeenCalledWith('parent');
+    expect(toggle).not.toHaveBeenCalled();
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.note-tree-title')!.click();
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledWith(parent);
+    host.querySelector<HTMLButtonElement>('.note-tree-toggle')!.click();
+    host.querySelector<HTMLButtonElement>('.note-tree-action')!.click();
+    expect(toggle).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(1);
     expect(select).toHaveBeenCalledTimes(1);
     boxes()[1].click();
     await nextTick();
@@ -256,7 +267,7 @@ describe('NoteTreeRow 显式页面操作', () => {
     expect(rowClasses().contains('is-browse-scope')).toBe(true);
   });
 
-  it('单击标题只上抛页面选择，展开与管理操作保持独立', async () => {
+  it('单击叶子标题只上抛页面选择，展开与管理操作保持独立', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const events = {

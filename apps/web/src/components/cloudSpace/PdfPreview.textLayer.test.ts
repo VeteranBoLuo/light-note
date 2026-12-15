@@ -7,7 +7,7 @@ import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
 
 const pdfMocks = vi.hoisted(() => {
   const textLayers: { cancel: () => void; container: HTMLElement }[] = [];
-  const state = { lines: ['记录时把受访者的原话和研', '究者的解读分开写。'] };
+  const state = { fail: false, lines: ['记录时把受访者的原话和研', '究者的解读分开写。'] };
   class FakeTextLayer {
     textDivs: HTMLElement[] = [];
     container: HTMLElement;
@@ -17,6 +17,7 @@ const pdfMocks = vi.hoisted(() => {
       textLayers.push(this);
     }
     async render() {
+      if (state.fail) throw new Error('text layer unavailable');
       for (const line of state.lines) {
         const span = document.createElement('span');
         span.textContent = line;
@@ -61,6 +62,7 @@ let cleanup: (() => void) | undefined;
 
 beforeEach(() => {
   pdfMocks.textLayers.length = 0;
+  pdfMocks.state.fail = false;
   pdfMocks.state.lines = ['记录时把受访者的原话和研', '究者的解读分开写。'];
   pdfMocks.getDocument.mockReset();
   clipboardMocks.copyTextToClipboard.mockClear();
@@ -143,6 +145,26 @@ describe('PdfPreview 文字层与摘录', () => {
     host.querySelector<HTMLButtonElement>('.pdf-excerpt-bar button')?.click();
     await vi.waitFor(() => expect(host.querySelector('.pdf-excerpt-bar')?.textContent).toContain('已复制'));
     expect(clipboardMocks.copyTextToClipboard).toHaveBeenCalledWith('记录时把受访者的原话和研究者的解读分开写。');
+  });
+
+  it('把空白文字层和可重试的渲染失败分开处理', async () => {
+    pdfMocks.state.fail = true;
+    const host = mountPreview();
+    const notice = () => host.querySelector('.pdf-preview__text-notice');
+    await vi.waitFor(() => expect(notice()?.textContent).toContain('文字层加载失败'));
+    pdfMocks.state.fail = false;
+    pdfMocks.state.lines = ['  '];
+    notice()?.querySelector('button')?.click();
+    await vi.waitFor(() => expect(host.querySelector('.endOfContent')).not.toBeNull());
+    expect(notice()).toBeNull();
+    expect(host.querySelector('.pdf-preview__scan-tip')).toBeNull();
+    const layer = host.querySelector('.pdf-preview__text-layer')!;
+    const drag = { bubbles: true, isPrimary: true, pointerType: 'mouse', buttons: 1 };
+    layer.dispatchEvent(new PointerEvent('pointerdown', drag));
+    layer.dispatchEvent(new PointerEvent('pointermove', { ...drag, clientX: 30 }));
+    await vi.waitFor(() => expect(host.querySelector('.pdf-preview__scan-tip')?.textContent).toContain('这一页以纯图片形式显示，无法直接选中文字'));
+    expect(host.querySelector('.pdf-excerpt-bar')).toBeNull();
+    expect(host.textContent).not.toContain('识别这一页');
   });
 
   it('选区不在文字层里时不拦截复制', async () => {

@@ -30,60 +30,62 @@
 
       <BLoading v-if="loading && !folders.length" inline loading :title="t('common.loading')" />
       <template v-else>
-        <div
-          v-for="folder in visibleFolders"
-          :key="folder.id"
-          class="mobile-cloud-folder-drawer__row"
-          :class="{ 'is-current': currentFolderId === folder.id }"
-          :style="{ '--mobile-cloud-folder-depth': String(Math.min(folder.depth, 4)) }"
-          role="treeitem"
-          :aria-level="folder.depth"
-          :aria-selected="currentFolderId === folder.id"
-          :aria-expanded="folder.hasChildren ? expandedSet.has(folder.id) : undefined"
-          tabindex="0"
-          @click="selectFolder(folder)"
-          @keydown.enter.self.prevent="selectFolder(folder)"
-          @keydown.space.self.prevent="selectFolder(folder)"
-        >
-          <BButton
-            v-if="folderTreeMode && folder.hasChildren"
-            class="mobile-cloud-folder-drawer__toggle"
-            :class="{ 'is-expanded': expandedSet.has(folder.id) }"
-            :aria-label="
-              t(expandedSet.has(folder.id) ? 'cloudSpace.collapseFolder' : 'cloudSpace.expandFolder', {
-                name: folder.name,
-              })
-            "
-            @click.stop="emit('toggle', folder.id)"
+        <DirectoryRows v-slot="{ item: folder, guides }" :branches="folderBranches">
+          <div
+            class="mobile-cloud-folder-drawer__row"
+            :class="{ 'is-current': currentFolderId === folder.id }"
+            :style="{ '--mobile-cloud-folder-depth': String(Math.min(folder.depth, 4)) }"
+            role="treeitem"
+            :aria-level="folder.depth"
+            :aria-selected="currentFolderId === folder.id"
+            :aria-expanded="folder.hasChildren ? expandedSet.has(folder.id) : undefined"
+            tabindex="0"
+            @click="selectFolder(folder)"
+            @keydown.enter.self.prevent="selectFolder(folder)"
+            @keydown.space.self.prevent="selectFolder(folder)"
           >
-            <SvgIcon
-              class="mobile-cloud-folder-drawer__toggle-icon"
-              :src="icon.noteTree.chevron"
-              size="13"
-              aria-hidden="true"
-            />
-          </BButton>
-          <span v-else-if="folderTreeMode" class="mobile-cloud-folder-drawer__toggle-spacer" aria-hidden="true"></span>
-          <BButton
-            class="mobile-cloud-folder-drawer__select"
-            :title="folder.fullPath"
-            tabindex="-1"
-            @click.stop="selectFolder(folder)"
-          >
-            <SvgIcon
-              class="mobile-cloud-folder-drawer__folder"
-              :src="icon.common.folder"
-              size="18"
-              aria-hidden="true"
-            />
-            <span class="mobile-cloud-folder-drawer__name">{{ folder.name }}</span>
-            <CloudFolderFileCount
-              class="mobile-cloud-folder-drawer__count"
-              :direct-count="folder.directFileCount"
-              :total-count="folderFileTotals.get(folder.id) ?? folder.directFileCount"
-            />
-          </BButton>
-        </div>
+            <DirectoryGuides :columns="guides" :selected="currentFolderId === folder.id" />
+            <BButton
+              v-if="folderTreeMode && folder.hasChildren"
+              class="mobile-cloud-folder-drawer__toggle"
+              :class="{ 'is-expanded': expandedSet.has(folder.id) }"
+              :aria-label="
+                t(expandedSet.has(folder.id) ? 'cloudSpace.collapseFolder' : 'cloudSpace.expandFolder', {
+                  name: folder.name,
+                })
+              "
+              @click.stop="emit('toggle', folder.id)"
+            >
+              <SvgIcon
+                class="mobile-cloud-folder-drawer__toggle-icon"
+                :src="icon.noteTree.chevron"
+                size="13"
+                aria-hidden="true"
+              />
+            </BButton>
+            <span v-else-if="folderTreeMode" class="mobile-cloud-folder-drawer__toggle-spacer" aria-hidden="true"></span>
+            <BButton
+              class="mobile-cloud-folder-drawer__select"
+              :title="folder.fullPath"
+              tabindex="-1"
+              @click.stop="selectFolder(folder)"
+            >
+              <SvgIcon
+                class="mobile-cloud-folder-drawer__folder"
+                :src="icon.common.folder"
+                size="18"
+                aria-hidden="true"
+              />
+              <span class="mobile-cloud-folder-drawer__name">{{ folder.name }}</span>
+              <CloudFolderFileCount
+                :include-descendants="includeDescendants"
+                class="mobile-cloud-folder-drawer__count"
+                :direct-count="folder.directFileCount"
+                :total-count="folderFileTotals.get(folder.id) ?? folder.directFileCount"
+              />
+            </BButton>
+          </div>
+        </DirectoryRows>
         <p v-if="!visibleFolders.length" class="mobile-cloud-folder-drawer__empty">
           {{ t('cloudSpace.noFoldersToManage') }}
         </p>
@@ -93,6 +95,10 @@
 </template>
 
 <script lang="ts" setup>
+  import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
+  import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
+  import { directoryBranches } from '@/utils/directoryGuides';
+  import { activateDirectoryRow } from '@/utils/activateDirectoryRow';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -109,6 +115,7 @@
       open: boolean;
       folders: CloudFolderNode[];
       currentFolderId: string;
+      includeDescendants: boolean;
       allFileCount?: number;
       expandedIds?: string[];
       loading?: boolean;
@@ -124,6 +131,7 @@
   const expandedSet = computed(() => new Set(props.expandedIds.map(String)));
   const folderTreeMode = computed(() => props.folders.some((folder) => folder.parentId !== null));
   const visibleFolders = computed(() => flattenCloudFolderTree(props.folders, expandedSet.value));
+  const folderBranches = computed(() => directoryBranches(visibleFolders.value, folder => folder.hasChildren));
   const folderFileTotals = computed(() => cloudFolderFileTotals(props.folders));
 
   function selectAll() {
@@ -131,7 +139,13 @@
   }
 
   function selectFolder(folder: CloudFolderNode) {
-    emit('select', folder);
+    activateDirectoryRow(
+      folder.hasChildren,
+      expandedSet.value.has(folder.id),
+      props.currentFolderId === folder.id,
+      () => emit('toggle', folder.id),
+      () => emit('select', folder),
+    );
   }
 </script>
 
@@ -141,6 +155,7 @@
     max-height: calc(76vh - 92px);
     overflow-y: auto;
     display: grid;
+    --directory-gap: var(--ui-space-4, 4px);
     align-content: start;
     gap: 4px;
   }
@@ -152,7 +167,7 @@
     min-height: 44px;
     height: 44px;
     box-sizing: border-box;
-    border: 1px solid var(--surface-border-color);
+    border: 1px solid transparent;
     border-radius: 8px;
     color: var(--text-color);
     background: var(--card-background);
@@ -167,9 +182,9 @@
 
   .mobile-cloud-folder-drawer__all.is-current,
   .mobile-cloud-folder-drawer__row.is-current {
-    border-color: var(--resource-file-color, #ff8a00);
-    color: var(--resource-file-color, #ff8a00);
-    background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 7%, var(--card-background));
+    border-color: var(--workspace-file-text);
+    color: var(--workspace-file-text);
+    background: var(--workspace-file-selected);
     font-weight: 600;
   }
 
@@ -187,9 +202,12 @@
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
     gap: 7px;
-    margin-left: calc((var(--mobile-cloud-folder-depth, 1) - 1) * 18px);
-    width: calc(100% - (var(--mobile-cloud-folder-depth, 1) - 1) * 18px);
-    padding: 0 9px;
+    position: relative;
+    --guide-step: var(--ui-space-18, 18px);
+    --guide-origin: var(--ui-space-20, 20px);
+    --guide-gap: var(--ui-space-4, 4px);
+    --guide-accent: var(--workspace-file-text);
+    padding-inline-start: calc(var(--ui-space-9, 9px) + (var(--mobile-cloud-folder-depth, 1) - 1) * var(--guide-step));
   }
 
   .mobile-cloud-folder-drawer.is-tree-mode .mobile-cloud-folder-drawer__row {
@@ -226,7 +244,7 @@
   .mobile-cloud-folder-drawer__toggle-icon {
     display: inline-flex;
     transform: rotate(-90deg);
-    transition: transform 0.18s ease;
+    @media (prefers-reduced-motion: no-preference) { transition: transform 0.18s ease; }
   }
 
   .mobile-cloud-folder-drawer__toggle.is-expanded .mobile-cloud-folder-drawer__toggle-icon {
@@ -277,11 +295,5 @@
     color: var(--desc-color);
     font-size: 13px;
     text-align: center;
-  }
-
-  html.light-note-mobile-rendering .mobile-cloud-folder-drawer__all.is-current,
-  html.light-note-mobile-rendering .mobile-cloud-folder-drawer__row.is-current {
-    border-color: var(--resource-file-color, #ff8a00);
-    color: var(--resource-file-color, #ff8a00);
   }
 </style>

@@ -9,6 +9,7 @@
     :title-actionable="!bookmark.isMobile"
     @title-click="handleNoteLibraryTitleClick"
   >
+    <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
     <template #meta>
       <span class="note-count-chip">{{ $t('note.visibleCount', { total: noteTotal }) }}</span>
     </template>
@@ -99,7 +100,11 @@
       @touchcancel.passive="pullRefresh.onTouchCancel"
     >
       <template #sidebar="{ collapse }">
-        <aside class="note-sidebar-panel">
+        <aside
+          class="note-sidebar-panel"
+          @pointerenter="setDragPreviewCompact(true)"
+          @pointerleave="setDragPreviewCompact(false)"
+        >
           <NoteWorkspaceSidebar
             collapsible
             :range-selection="rangeSelection"
@@ -163,6 +168,7 @@
           v-if="desktopPreviewOpen && previewNoteId"
           :key="noteCacheScope"
           :note-id="previewNoteId"
+          reading-selection
           :batch-mode="batchMode"
           :selected="selectedNoteIds.has(previewNoteId)"
           :selection-disabled="selection.busy.value || loading || refreshing"
@@ -306,6 +312,7 @@
           drag-class="note-card-dragging"
           :scroll-sensitivity="50"
           :forceFallback="true"
+          :fallback-on-body="true"
           :touchStartThreshold="10"
           :delay="0"
           :fallback-tolerance="4"
@@ -383,6 +390,7 @@
             @end="onEnd"
             :scroll-sensitivity="50"
             :forceFallback="true"
+            :fallback-on-body="true"
             :touchStartThreshold="10"
             :delay="0"
             :fallback-tolerance="4"
@@ -501,7 +509,6 @@
       :note="$t('noteDetail.exportNoteDesc')"
     />
 
-    <NoteAiDialog v-model:visible="noteAiVisible" :notes="noteAiItems" />
     <ResourceBatchActionBar
       :range-selection="rangeSelection"
       :show-mobile-project="false"
@@ -514,7 +521,7 @@
       :clear-label="$t('resourceOutcome.batch.clear')"
       :show-clear="selectedVisibleCount > 0"
       :show-mobile-primary="false"
-      :primary-label="$t('resourceOutcome.primaryAction')"
+      :primary-label="$t('materialReview.title')"
       :more-label="$t('common.more')"
       :primary-disabled="!selectedVisibleCount"
       :primary-disabled-reason="!selectedVisibleCount ? $t('resourceOutcome.batch.selectFirst') : ''"
@@ -586,7 +593,6 @@
       v-model:open="outcomeDrawerOpen"
       :resources="outcomeResources"
       :quick-actions="noteOutcomeQuickActions"
-      :initial-quick-action-id="outcomeInitialQuickActionId"
       surface="note_library"
     />
     <NoteTagConfig
@@ -665,6 +671,7 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
@@ -696,7 +703,7 @@
   import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, ref, watch } from 'vue';
   import { storeToRefs } from 'pinia';
   import { useI18n } from 'vue-i18n';
-  import { bookmarkStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
+  import { bookmarkStore, inboxStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
   import { VueDraggable } from 'vue-draggable-plus';
   import NoteWorkspaceShell from '@/components/noteLibrary/workspace/NoteWorkspaceShell.vue';
   import NoteWorkspaceSidebar from '@/components/noteLibrary/workspace/NoteWorkspaceSidebar.vue';
@@ -742,12 +749,11 @@
   import RightMenu from '@/components/base/RightMenu.vue';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import { useInboxEnqueue } from '@/composables/useInboxEnqueue';
-  import NoteAiDialog from '@/components/noteLibrary/library/NoteAiDialog.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useMobileNavigationState } from '@/composables/useMobileNavigationState';
   import ResourceBatchActionsDrawer from '@/components/resourceActions/ResourceBatchActionsDrawer.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
-  import { createMobileResourceHubActions, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
+  import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import ResourceOutcomeDrawer, {
     type ResourceOutcomeQuickAction,
@@ -885,6 +891,7 @@
     expandedIds,
     loadingKeys: treeLoadingKeys,
     loadBreadcrumb,
+    loadChildren: loadTreeChildren,
     treeError,
     treeSearchChildrenByParent,
     treeSearchError,
@@ -897,7 +904,25 @@
     searchTree,
     selectDirectory: selectTreeDirectory,
     toggleExpanded: toggleTreeNodeBase,
-  } = useNoteTree({ enabled: noteTreeReadEnabled });
+  } = useNoteTree({ enabled: noteTreeReadEnabled, loadTree: false });
+
+  let revalidateDirectoryOnEntry = router.currentRoute.value.meta.revalidateNoteLibraryTree === true;
+  watch(
+    [noteTreeReadEnabled, noteCacheScope, () => router.currentRoute.value.name, () => bookmark.isMobile],
+    ([enabled, , routeName, isMobile], _, onCleanup) => {
+      if (!enabled || routeName !== 'noteLibrary') return;
+      // 移动抽屉打开时会独立读取当前层，回库不重复校验隐藏的目录。
+      if (!revalidateDirectoryOnEntry || isMobile) {
+        void loadTreeChildren();
+        return;
+      }
+      revalidateDirectoryOnEntry = false;
+      const request = new AbortController();
+      onCleanup(() => request.abort());
+      void noteWorkspace.revalidateTree(request.signal);
+    },
+    { immediate: true },
+  );
   async function loadNoteTreeFeatureSnapshot() {
     const requestScope = noteCacheScope.value;
     let next = { ...DISABLED_NOTE_TREE_FEATURES } as NoteTreeFeatures;
@@ -1045,7 +1070,6 @@
   const activeExportNote = ref<any | null>(null);
   const batchInboxMutating = ref(false);
   const outcomeDrawerOpen = ref(false);
-  const outcomeInitialQuickActionId = ref('');
   const outcomeResources = ref<ResourceOutcomeResource[]>([]);
   watch([outcomeDrawerOpen, moveNoteVisible, batchExportModalVisible, batchExporting], (values) => {
     if (!values.some(Boolean)) selection.finish();
@@ -1097,6 +1121,14 @@
     previewNoteId.value ? noteWorkspace.breadcrumbByNote[previewNoteId.value] || [] : [],
   );
   const hasLibraryNoteContext = computed(() => desktopPreviewOpen.value || Boolean(currentParentId.value));
+  // 从大纲后退到根目录后，再点笔记应留在当前可见的页面树。
+  watch(
+    () => router.currentRoute.value.path === '/noteLibrary' && !bookmark.isMobile && !hasLibraryNoteContext.value,
+    (atLibraryRoot) => {
+      if (atLibraryRoot) detailTab.value = 'pages';
+    },
+    { immediate: true },
+  );
   const librarySidebarMode = computed<'directory' | 'outline'>({
     get: () => (hasLibraryNoteContext.value && detailTab.value === 'outline' ? 'outline' : 'directory'),
     set: (value) => {
@@ -1335,7 +1367,7 @@
       ...(canJoinProject.value
         ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
         : []),
-      { key: 'aiSummary', label: t('note.aiSummarize'), icon: icon.ai.summary },
+      { key: 'aiSummary', label: t('materialReview.title'), icon: icon.ai.summary },
       ...(noteTreeWriteEnabled.value
         ? [
             { key: 'createChild', label: t('note.newChildPage'), icon: icon.common.add },
@@ -1452,6 +1484,7 @@
       ...noteTreeNodeMetrics(noteId),
       result: 'success',
     });
+    if (noteId === null) return showAllNotes();
     return selectTreeDirectory(noteId);
   }
 
@@ -1904,7 +1937,9 @@
                 : currentBreadcrumb.value.length > 1
                   ? currentBreadcrumb.value[currentBreadcrumb.value.length - 2].id
                   : null;
-              await selectDirectory(fallbackParentId);
+              // 删除后的回退只切换目录，保留当前筛选。
+              detailTab.value = 'pages';
+              await selectTreeDirectory(fallbackParentId);
             }
             await init();
           },
@@ -2242,7 +2277,7 @@
           {
             page,
             pageSize: RESOURCE_LIST_PAGE_SIZE,
-            // v2 让服务端返回已生成的纯文本摘要/首图位置，并省略正文前缀。
+            // v2 让服务端返回已生成的摘要和可选的首图或表格预览，并省略正文前缀。
             // 旧服务端会忽略该字段，客户端仍保留 content 解析兜底，支持滚动发布。
             previewVersion: 2,
             ...(noteTreeReadEnabled.value ? { parentId: currentParentId.value } : {}),
@@ -2413,6 +2448,7 @@
     { immediate: true },
   );
 
+  let returningToAllNotes = false;
   watch(
     [
       noteTreeFeaturesReady,
@@ -2423,7 +2459,8 @@
       pendingOnly,
     ],
     ([featuresReady, search, tag, refreshToken, parentId], previous) => {
-      if (!featuresReady) return;
+      // 回库时路由先落地，等旧关键词清空后再查询，避免短暂显示根目录的搜索结果。
+      if (!featuresReady || (returningToAllNotes && search)) return;
       const forceRefresh = Array.isArray(previous) && refreshToken !== previous[3];
       const cached = noteLibraryCache.readList(currentListCacheKey.value);
       const returnScrollSnapshot = matchingMobileReturnScroll();
@@ -2451,6 +2488,12 @@
     },
     { immediate: true },
   );
+  const inbox = inboxStore();
+  watch(() => inbox.captureRevision, () => {
+    if (inbox.lastCapturedType === 'note' && router.currentRoute.value.path === '/noteLibrary') {
+      void Promise.all([reloadNotes(true), refreshTree()]);
+    }
+  });
   void getAllTags();
   watch(noteCacheScope, () => {
     void getAllTags();
@@ -2476,13 +2519,9 @@
     },
     auxiliaryActionLabel: () => t(batchMode.value ? 'note.exitBatch' : 'common.more'),
     auxiliaryActionIcon: () => (batchMode.value ? icon.common.close : icon.common.more),
-    onAdd: showNewNotePicker,
-    addLabel: () => t(currentParentId.value && noteTreeWriteEnabled.value ? 'note.newChildPage' : 'note.newNote'),
-    showAdd: () => !batchMode.value,
   });
 
-  function clearNoteLibraryRootViewState() {
-    desktopPreviewScrollSnapshots.clear();
+  function clearLibrarySearch() {
     if (searchTimer.value) window.clearTimeout(searchTimer.value);
     if (treeSearchTimer.value) window.clearTimeout(treeSearchTimer.value);
     searchTimer.value = null;
@@ -2490,6 +2529,11 @@
     searchValue.value = '';
     treeSearchValue.value = '';
     debouncedSearch.value = '';
+  }
+
+  function clearNoteLibraryRootViewState() {
+    desktopPreviewScrollSnapshots.clear();
+    clearLibrarySearch();
     clearDesktopPreviewLocalState();
     exitBatch();
     noteWorkspace.resetLibraryRootState();
@@ -2528,8 +2572,26 @@
   });
   onActivated(applyPendingLibraryRootEntryRequest);
 
-  async function handleNoteLibraryTitleClick() {
-    await selectDirectory(null);
+  function handleNoteLibraryTitleClick() {
+    return selectDirectory(null);
+  }
+
+  async function showAllNotes() {
+    if (returningToAllNotes) return;
+    returningToAllNotes = true;
+    try {
+      const query = { ...router.currentRoute.value.query };
+      const scopeKeys = ['parent', 'preview', 'from', 'tag', 'pending', '_rt'];
+      if (scopeKeys.some((key) => key in query)) {
+        for (const key of scopeKeys) delete query[key];
+        const failure = await router.push({ path: '/noteLibrary', query });
+        if (failure) return;
+      }
+      clearLibrarySearch();
+      if (treeSearchActive.value) noteWorkspace.clearTreeSearch();
+    } finally {
+      returningToAllNotes = false;
+    }
   }
 
   onBeforeUnmount(() => {
@@ -2595,8 +2657,10 @@
 
   const selectedVisibleCount = computed(() => selection.items.value.length);
   const mobilePageActions = computed<MobilePageActionItem[]>(() => [
+    ...(user.adminContext?.mode === 'readonly'
+      ? []
+      : [mobileCreateAction(t, 'note', currentParentId.value && noteTreeWriteEnabled.value ? t('note.newChildPage') : undefined)]),
     ...(user.adminContext?.mode === 'readonly' ? [] : [{ key: 'import', label: t('noteTransfer.import'), icon: icon.file_upload }]),
-    ...createMobileResourceHubActions(t),
     {
       key: 'templates',
       label: t('note.templateManager.title'),
@@ -2607,6 +2671,7 @@
       label: t(batchMode.value ? 'common.exitBatch' : 'common.batchActions'),
       icon: icon.filterPanel.check,
     },
+    ...createMobileResourceHubActions(t),
   ]);
   const mobileNoteActions = computed<MobilePageActionItem[]>(() => {
     if (!activeMobileNote.value) return [];
@@ -2631,7 +2696,7 @@
   const mobileBatchActions = computed<MobilePageActionItem[]>(() => [
     {
       key: 'outcome',
-      label: t('resourceOutcome.primaryAction'),
+      label: t('materialReview.title'),
       icon: icon.common.magicWand,
       disabled: selectedVisibleCount.value < 1,
     },
@@ -2709,8 +2774,6 @@
     },
   ]);
 
-  const noteAiVisible = ref(false);
-  const noteAiItems = ref<any[]>([]);
   const batchActionSummary = computed(() =>
     selectedVisibleCount.value
       ? t('note.selectedCount', { count: selectedVisibleCount.value })
@@ -2743,35 +2806,16 @@
       icon: icon.toolbox.comparison,
       generatedNoteTitle: t('resourceOutcome.quickGeneratedNoteTitle'),
     },
-    {
-      id: 'create',
-      label: t('note.ai.createFromSelected'),
-      description: t('note.ai.createFromSelectedDescription'),
-      skillId: 'note.create_from_sources',
-      input: { instruction: t('note.ai.createFromSelectedInstruction') },
-      minItems: 2,
-      maxItems: 20,
-      supportedTypes: ['note'],
-      requireReadable: true,
-      icon: icon.ai.materials,
-      generatedNoteTitle: t('note.ai.generatedNoteTitle'),
-    },
   ]);
 
-  function openNotesAi(notes: any[]) {
-    const available = notes.filter((note) => String(note?.id || '').trim());
-    if (!available.length) return;
-    if (available.length > 20) message.info(t('ai.materialLimit', { count: 20 }));
-    mobileNoteActionsOpen.value = false;
-    mobileBatchActionsOpen.value = false;
-    noteAiItems.value = available.slice(0, 20);
-    noteAiVisible.value = true;
-  }
-
   function openNoteAi(note: any) {
-    openNotesAi([note]);
+    if (!String(note?.id || '').trim()) return;
+    mobileNoteActionsOpen.value = false;
+    outcomeResources.value = [
+      { type: 'note', id: String(note.id), title: note.title || t('note.untitled'), quickReadable: true },
+    ];
+    outcomeDrawerOpen.value = true;
   }
-
   async function openSelectedAiOrganize() {
     if (blockGuestWrite('ai-organize')) return;
     mobileBatchActionsOpen.value = false;
@@ -2800,6 +2844,7 @@
   }
 
   function handleMobilePageAction(action: MobilePageActionItem) {
+    if (action.key === 'create') return showNewNotePicker();
     if (action.key === 'import') {
       void closeCurrentMobileOverlayThen(() => { mobilePageActionsOpen.value = false; }, () => handleTransferMenu(action.key));
       return;
@@ -2937,7 +2982,7 @@
     }
   }
 
-  async function openSelectedOutcomeDrawer(initialQuickActionId = '') {
+  async function openSelectedOutcomeDrawer() {
     const op = await selection.prepare();
     if (!op) return;
     const selected = op.items;
@@ -2951,9 +2996,7 @@
       title: String(note.title || t('note.untitled')),
       quickReadable: true,
     }));
-    outcomeInitialQuickActionId.value = initialQuickActionId;
     mobileBatchActionsOpen.value = false;
-    noteAiVisible.value = false;
     outcomeDrawerOpen.value = true;
     recordOperation({ module: '笔记库', operation: `用所选笔记生成与处理【${outcomeResources.value.length}篇】` });
   }
@@ -3221,9 +3264,9 @@
         ...OPERATION_LOG_MAP.noteLibrary.exportBatch,
         operation: `批量导出笔记成功【${count}篇/${settings.packaging}/${mode}】`,
       });
-      if (count < selectedIds.length)
-        message.warning(t('note.batchExportPartial', { count, total: selectedIds.length }));
-      else message.success(t('noteExportSettings.started', { count }));
+      selection.store.receipt = count < selectedIds.length
+        ? { tone: 'warning', text: t('note.batchExportPartial', { count, total: selectedIds.length }) }
+        : { text: t('noteExportSettings.started', { count }) };
       batchExportModalVisible.value = false;
       selection.finish(op);
       exportOperation = null;
@@ -3314,6 +3357,14 @@
     return noteWorkspaceElement()?.querySelector<HTMLElement>('.note-tree-scroll') ?? null;
   }
 
+  function noteDragPreview() {
+    return document.querySelector<HTMLElement>('body > .note-sort-item.sortable-fallback');
+  }
+
+  function setDragPreviewCompact(compact: boolean) {
+    if (noteDragging.value) noteDragPreview()?.classList.toggle('note-drag-compact', compact);
+  }
+
   function onDragMove(_event: any, originalEvent?: PointerEvent) {
     if (originalEvent && typeof originalEvent.clientX === 'number') {
       const target = resolveDropTargetAtPoint(originalEvent.clientX, originalEvent.clientY);
@@ -3330,6 +3381,15 @@
     const sourceId = String(event?.item?.getAttribute('data-note-sort-id') || indexedNote?.id || '').trim();
     const sourceNote = noteList.value.find((item) => String(item.id) === sourceId) || indexedNote;
     beginPointerDrag({ id: sourceId, isTop: Boolean(sourceNote?.isTop) });
+    // Sortable 把抓取点写入副本的 transform-origin。目录内的标题卡沿用它，避免再监听鼠标移动。
+    const preview = noteDragPreview();
+    if (preview) {
+      const [x, y] = getComputedStyle(preview).transformOrigin.split(' ');
+      preview.style.setProperty('--note-grab-x', x);
+      preview.style.setProperty('--note-grab-y', y);
+      // 快速拖动时，指针可能在 Sortable 创建副本前就已进入目录。
+      if (noteWorkspaceElement()?.querySelector('.note-sidebar-panel:hover')) preview.classList.add('note-drag-compact');
+    }
   }
 
   async function onEnd() {
@@ -3427,9 +3487,7 @@
     /* 卡片外层为长列表启用了 content-visibility；Sortable 按下和克隆时若继续沿用，
        浏览器会把白色卡面合成到方形隔离层里。仅让活动项退出隔离，静止项仍保留虚拟化。 */
     :deep(.note-sort-item.note-card-drag-chosen),
-    :deep(.note-sort-item.note-card-drag-ghost),
-    :deep(.note-sort-item.note-card-dragging),
-    :deep(.note-sort-item.sortable-fallback) {
+    :deep(.note-sort-item.note-card-drag-ghost) {
       content-visibility: visible;
       contain-intrinsic-size: none;
     }
@@ -3448,17 +3506,11 @@
       background: var(--category-item-ba-color);
       box-shadow: none;
     }
-
-    :deep(.note-card-dragging > .note-card) {
-      opacity: 0.95;
-      transform: rotate(1deg) scale(1.02);
-      box-shadow:
-        0 18px 40px rgba(97, 92, 237, 0.22),
-        0 8px 20px rgba(0, 0, 0, 0.14);
-    }
   }
 
+  /* 拖动副本挂在 body，脱离工作区的裁剪和层叠上下文。 */
   :global(.note-card-dragging > .note-card) {
+    border-color: var(--primary-color);
     opacity: 0.95;
     transform: rotate(1deg) scale(1.02);
     box-shadow:
@@ -3467,8 +3519,44 @@
   }
 
   :global(.note-sort-item.sortable-fallback) {
+    /* 覆盖 Sortable 的内联层级，保持在目录上方、菜单和弹窗下方。 */
+    z-index: 300 !important;
     content-visibility: visible;
     contain-intrinsic-size: none;
+  }
+
+  :global(.note-sort-item.sortable-fallback *) {
+    pointer-events: none !important;
+  }
+
+  /* 进入目录时只显示标题，让出落点。状态随 Sortable 副本一起移除。 */
+  :global(.note-sort-item.sortable-fallback.note-drag-compact) {
+    opacity: 1 !important;
+  }
+
+  :global(.note-sort-item.sortable-fallback.note-drag-compact > *) {
+    display: none;
+  }
+
+  :global(.note-sort-item.sortable-fallback.note-drag-compact::after) {
+    content: attr(data-note-drop-title);
+    position: absolute;
+    left: calc(var(--note-grab-x) + var(--ui-space-16, 16px));
+    top: calc(var(--note-grab-y) - var(--ui-space-24, 24px));
+    transform: translateY(-100%);
+    width: max-content;
+    max-width: var(--ui-layout-190, 190px);
+    padding: var(--ui-space-7, 7px) var(--ui-space-11, 11px);
+    overflow: hidden;
+    border: 1px solid var(--workspace-note-stat);
+    border-radius: 9px;
+    background: var(--workspace-content);
+    color: var(--workspace-note-text);
+    box-shadow: var(--surface-hover-shadow);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 650;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .note-card-skeleton-wrap {
@@ -3712,7 +3800,7 @@
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
-    color: var(--resource-note-color, #00a884);
+    color: var(--workspace-note-stat);
     background: color-mix(in srgb, var(--resource-note-color, #00a884) 10%, transparent);
     font-size: var(--ui-font-11, 11px);
     font-weight: 650;

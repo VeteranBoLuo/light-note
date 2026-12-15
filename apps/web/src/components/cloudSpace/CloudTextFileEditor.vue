@@ -18,6 +18,10 @@
         <div>
           <label :id="copyFolderLabelId">{{ t('cloudSpace.textEdit.destination') }}</label>
           <BSelect
+            variant="default"
+            :leading-icon="icon.common.folderOutline"
+            search-in-dropdown
+            truncate-start
             v-model:value="copyFolder"
             :options="folderOptions"
             :aria-labelledby="copyFolderLabelId"
@@ -43,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { CLOUD_TEXT_EDIT_MAX_BYTES } from '@lightnote/shared/cloud-upload';

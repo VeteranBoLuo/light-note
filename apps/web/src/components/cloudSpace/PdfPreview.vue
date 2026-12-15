@@ -144,6 +144,11 @@
         </div>
       </div>
 
+      <div v-if="pageTextIssue === 'failed'" class="pdf-preview__text-notice" role="status">
+        <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
+        <span>{{ t('cloudSpace.previewPanel.pdfTextFailed', { page: noticePage }) }}</span>
+        <BButton size="small" @click="retryPageText">{{ t('common.retry') }}</BButton>
+      </div>
       <div
         ref="viewerRef"
         class="pdf-preview__viewport"
@@ -155,7 +160,6 @@
         @touchcancel="handleTouchEnd"
         @pointerdown="handleViewerPointerDown"
         @pointermove="handleViewerPointerMove"
-        @contextmenu="handleViewerContextMenu"
       >
         <div ref="pagesRef" class="pdf-preview__pages" :class="`is-${viewMode}`" :style="pagesGestureStyle">
           <div
@@ -173,22 +177,19 @@
         </div>
       </div>
 
-      <PdfExcerptBar
-        v-if="excerptVisible && selectedExcerpt"
-        ref="excerptBarRef"
-        :style="excerptBarStyle"
-        :mode="excerptMode"
-        :status="excerptStatus"
-        :mobile="isMobileLayout"
-        :excerpt="selectedExcerpt"
-        :file="excerpt?.file"
-        :busy="excerptBusy"
-        @copy="copyExcerpt"
-        @insert="insertExcerpt"
-        @undo="undoExcerpt"
-        @hold-change="excerptHeld = $event"
+      <ContentSelectionMenu
+        :key="src"
+        ref="selectionMenu"
+        :workspace="workspaceRef"
+        :viewport="viewerRef"
+        :content="pagesRef"
+        :read-selection="readSelectedExcerpt"
+        :suspended="pinchPreviewScale !== 1"
+        :excerpt="excerpt"
+        :source="explainFileId ? { type: 'file', id: explainFileId } : undefined"
+        @excerpt-docked="emit('excerpt-docked', $event)"
       />
-      <div v-if="scanTip" class="pdf-preview__scan-tip" role="status" :style="{ left: `${scanTip.left}px`, top: `${scanTip.top}px` }">
+      <div v-if="scanTipY !== null" class="pdf-preview__scan-tip" role="status" :style="{ '--scan-press-y': scanTipY + 'px' }">
         <SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />
         <span>{{ t('cloudSpace.previewPanel.pdfScannedPage') }}</span>
       </div>
@@ -227,10 +228,8 @@
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import PdfPageNavigator, { type PdfOutlineItem } from './PdfPageNavigator.vue';
-  import PdfExcerptBar from './PdfExcerptBar.vue';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import { copyTextToClipboard } from '@/utils/clipboard';
-  import { normalizePdfSelectionText, type PdfExcerpt, type PdfExcerptHandler } from '@/utils/pdfExcerpt';
+  import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
+  import { normalizePdfSelectionText, type PdfExcerptHandler } from '@/utils/pdfExcerpt';
   import icon from '@/config/icon';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { loadPdfJsRuntime } from '@/utils/pdfJsRuntime';
@@ -257,6 +256,7 @@
     initialPage?: number;
     /** 选中文字后除复制外还能做什么；不传时只能复制。 */
     excerpt?: PdfExcerptHandler;
+    explainFileId?: string;
   }>();
 
   const emit = defineEmits<{
@@ -300,22 +300,20 @@
   // 文字层：页面画完后空闲时生成，随页面一起释放；没有文字的页（扫描件）单独记下。
   const pageTextLayers = new Map<number, HTMLDivElement>();
   const textLayerTasks = new Map<number, PdfTextLayer>();
-  const textlessPages = new Set<number>();
-  const workspaceRef = ref<HTMLElement | null>(null);
-  const excerptBarRef = ref<ComponentPublicInstance | null>(null);
-  const selectedExcerpt = shallowRef<PdfExcerpt | null>(null);
-  const excerptStatus = ref<'idle' | 'copied' | 'inserted'>('idle');
-  const excerptBarPosition = ref<{ left: number; top: number } | null>(null);
-  const excerptBusy = ref(false);
-  const excerptHeld = ref(false);
-  const scanTip = ref<{ left: number; top: number } | null>(null);
-  let TextLayerClass: PdfJsRuntime['TextLayer'] | null = null;
-  let excerptStatusTimer: number | null = null;
-  let scanTipTimer: number | null = null;
+  const pageTextIssues = ref(new Map<number, 'empty' | 'failed'>());
+  const noticePage = ref(1);
+  watch(currentPage, (page) => { noticePage.value = page; });
+  const pageTextIssue = computed(() => pageTextIssues.value.get(noticePage.value));
+  const scanTipY = ref<number | null>(null);
   let scanTipShown = false;
-  let selectionFrame: number | null = null;
+  let scanTipTimer: number | undefined;
+  let scanHoldTimer: number | undefined;
+  let scanGesture: { x: number; y: number; page: number } | null = null;
+  const workspaceRef = ref<HTMLElement | null>(null);
+  const selectionMenu = ref<InstanceType<typeof ContentSelectionMenu> | null>(null);
+  defineExpose({ closeExplanation: () => selectionMenu.value?.closeExplanation() ?? false });
+  let TextLayerClass: PdfJsRuntime['TextLayer'] | null = null;
   let mouseSelecting = false;
-  let scanDragStart: { x: number; y: number } | null = null;
   let pendingInitialPage = 0;
 
   let pdfDocument: PDFDocumentProxy | null = null;
@@ -345,20 +343,6 @@
           transform: `scale(${pinchPreviewScale.value})`,
           transformOrigin: pinchOrigin.value,
         },
-  );
-
-  const excerptMode = computed(() => props.excerpt?.mode ?? 'copy');
-  // 双指缩放时页面正在变形，先隐藏摘录条；电脑上要算出位置后才显示，避免先闪在角落。
-  const excerptVisible = computed(
-    () =>
-      Boolean(selectedExcerpt.value) &&
-      pinchPreviewScale.value === 1 &&
-      (isMobileLayout.value || Boolean(excerptBarPosition.value)),
-  );
-  const excerptBarStyle = computed<CSSProperties | undefined>(() =>
-    isMobileLayout.value || !excerptBarPosition.value
-      ? undefined
-      : { left: `${excerptBarPosition.value.left}px`, top: `${excerptBarPosition.value.top}px` },
   );
 
   function normalizeElement<T extends Element>(element: Element | ComponentPublicInstance | null): T | null {
@@ -417,12 +401,18 @@
     if (!container || !TextLayer || !isCurrent()) return;
     cancelTextLayer(pageNumber);
     container.style.setProperty('--scale-factor', String(viewport.scale));
-    const layer = new TextLayer({ textContentSource: page.streamTextContent(), container, viewport });
-    textLayerTasks.set(pageNumber, layer);
+    let layer: PdfTextLayer | undefined;
     try {
+      layer = new TextLayer({ textContentSource: page.streamTextContent(), container, viewport });
+      textLayerTasks.set(pageNumber, layer);
       await layer.render();
     } catch {
-      return; // 页面释放、缩放或旋转时会取消重建，不算错误
+      if (isCurrent() && textLayerTasks.get(pageNumber) === layer) {
+        pageTextIssues.value.set(pageNumber, 'failed');
+        textLayerTasks.delete(pageNumber);
+        container.replaceChildren();
+      }
+      return;
     }
     if (!isCurrent() || textLayerTasks.get(pageNumber) !== layer) return;
     textLayerTasks.delete(pageNumber);
@@ -430,8 +420,8 @@
     const endOfContent = document.createElement('div');
     endOfContent.className = 'endOfContent';
     container.append(endOfContent);
-    if (layer.textDivs.length) textlessPages.delete(pageNumber);
-    else textlessPages.add(pageNumber);
+    if (layer.textDivs.some((span) => normalizePdfSelectionText(span.textContent || ''))) pageTextIssues.value.delete(pageNumber);
+    else pageTextIssues.value.set(pageNumber, 'empty');
   }
 
   /** 文字层不影响首屏：等这一页画完、浏览器空闲时再生成。 */
@@ -441,7 +431,10 @@
     viewport: ReturnType<PDFPageProxy['getViewport']>,
     isCurrent: () => boolean,
   ) {
-    if (!TextLayerClass || typeof page.streamTextContent !== 'function') return;
+    if (!TextLayerClass || typeof page.streamTextContent !== 'function') {
+      if (isCurrent()) pageTextIssues.value.set(pageNumber, 'failed');
+      return;
+    }
     const run = () => void renderTextLayer(pageNumber, page, viewport, isCurrent);
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 400 });
     else window.setTimeout(run, 30);
@@ -650,7 +643,6 @@
       });
       if (closestPage !== currentPage.value) currentPage.value = closestPage;
       // 选笔记浮层打开期间选区已移到搜索框，不能按选区重算，否则摘录条和浮层会被关掉。
-      if (selectedExcerpt.value && excerptStatus.value === 'idle' && !excerptHeld.value) updateExcerptBarPosition();
     });
   }
 
@@ -784,127 +776,54 @@
     return { range, excerpt: { text, pageStart: Math.min(first, last), pageEnd: Math.max(first, last) } };
   }
 
-  function clearExcerptStatusTimer() {
-    if (excerptStatusTimer !== null) window.clearTimeout(excerptStatusTimer);
-    excerptStatusTimer = null;
+  function cancelScanGesture() {
+    window.clearTimeout(scanHoldTimer);
+    scanGesture = null;
   }
 
-  function clearExcerpt() {
-    clearExcerptStatusTimer();
-    selectedExcerpt.value = null;
-    excerptStatus.value = 'idle';
-    excerptBarPosition.value = null;
-  }
-
-  function showExcerptStatus(status: 'copied' | 'inserted', duration: number) {
-    clearExcerptStatusTimer();
-    excerptStatus.value = status;
-    excerptStatusTimer = window.setTimeout(clearExcerpt, duration);
-  }
-
-  /** 电脑上摘录条浮在选区上方，上方放不下时放到下方；选区滚出可视区时隐藏。手机固定在底部。 */
-  function updateExcerptBarPosition(range?: Range | null) {
-    if (isMobileLayout.value) return;
-    const workspace = workspaceRef.value;
-    const viewer = viewerRef.value;
-    const activeRange = range ?? readSelectedExcerpt()?.range;
-    const rects =
-      typeof activeRange?.getClientRects === 'function'
-        ? Array.from(activeRange.getClientRects()).filter((rect) => rect.width && rect.height)
-        : [];
-    if (!workspace || !viewer || !rects.length) {
-      excerptBarPosition.value = null;
-      return;
-    }
-    const base = workspace.getBoundingClientRect();
-    const view = viewer.getBoundingClientRect();
-    const top = Math.min(...rects.map((rect) => rect.top));
-    const bottom = Math.max(...rects.map((rect) => rect.bottom));
-    const left = Math.min(...rects.map((rect) => rect.left));
-    const right = Math.max(...rects.map((rect) => rect.right));
-    if (bottom < view.top || top > view.bottom) {
-      excerptBarPosition.value = null;
-      return;
-    }
-    const bar = excerptBarRef.value?.$el as HTMLElement | undefined;
-    const width = bar?.offsetWidth || 220;
-    const height = bar?.offsetHeight || 42;
-    const gap = 8;
-    const y = top - height - gap >= view.top ? top - height - gap : Math.min(bottom + gap, view.bottom - height - 4);
-    const x = Math.min(Math.max(8, (left + right) / 2 - width / 2 - base.left), Math.max(8, base.width - width - 8));
-    excerptBarPosition.value = { left: Math.round(x), top: Math.round(y - base.top) };
-  }
-
-  function handleSelectionChange() {
-    if (selectionFrame !== null) return;
-    selectionFrame = requestAnimationFrame(() => {
-      selectionFrame = null;
-      // 选笔记浮层打开、插入或跳转进行中时，焦点离开了 PDF，保留这次摘录；鼠标拖选中途也先不弹出。
-      if (excerptHeld.value || excerptBusy.value || mouseSelecting) return;
-      const result = readSelectedExcerpt();
-      if (!result) {
-        if (excerptStatus.value === 'idle') clearExcerpt();
-        return;
-      }
-      clearExcerptStatusTimer();
-      excerptStatus.value = 'idle';
-      selectedExcerpt.value = result.excerpt;
-      updateExcerptBarPosition(result.range);
-      void nextTick(() => updateExcerptBarPosition());
-    });
-  }
-
-  function showScanTip(clientX: number, clientY: number) {
-    const workspace = workspaceRef.value;
-    scanDragStart = null;
-    if (!workspace) return;
+  function showScanTip() {
+    const gesture = scanGesture;
+    cancelScanGesture();
+    if (!gesture || !workspaceRef.value || scanTipShown || pageTextIssues.value.get(gesture.page) !== 'empty') return;
     scanTipShown = true;
-    const base = workspace.getBoundingClientRect();
-    scanTip.value = {
-      left: Math.round(Math.max(8, Math.min(clientX - base.left + 12, base.width - 280))),
-      top: Math.round(Math.max(8, Math.min(clientY - base.top + 16, base.height - 48))),
-    };
-    if (scanTipTimer !== null) window.clearTimeout(scanTipTimer);
-    scanTipTimer = window.setTimeout(() => {
-      scanTip.value = null;
-      scanTipTimer = null;
-    }, 2000);
-  }
-
-  function pageNumberAt(target: EventTarget | null) {
-    const element = target instanceof Element ? target : null;
-    return Number(element?.closest<HTMLElement>('[data-page-number]')?.dataset.pageNumber || 0);
+    scanTipY.value = gesture.y - workspaceRef.value.getBoundingClientRect().top;
+    scanTipTimer = window.setTimeout(() => { scanTipY.value = null; }, 2000);
   }
 
   function handleViewerPointerDown(event: PointerEvent) {
     pendingInitialPage = 0;
-    scanDragStart = null;
-    if (event.pointerType !== 'mouse' || event.button !== 0) return;
-    mouseSelecting = true;
-    closestTextLayer(event.target as Node | null)?.classList.add('selecting');
-    const pageNumber = pageNumberAt(event.target);
-    if (!scanTipShown && textlessPages.has(pageNumber)) scanDragStart = { x: event.clientX, y: event.clientY };
-  }
-
-  function handleViewerPointerMove(event: PointerEvent) {
-    if (!scanDragStart || !(event.buttons & 1)) return;
-    if (Math.hypot(event.clientX - scanDragStart.x, event.clientY - scanDragStart.y) < 8) return;
-    showScanTip(event.clientX, event.clientY);
-  }
-
-  // 手机长按会触发 contextmenu：扫描页上长按选不到字时同样提示一次。
-  function handleViewerContextMenu(event: MouseEvent) {
-    if (!scanTipShown && isMobileLayout.value && textlessPages.has(pageNumberAt(event.target))) {
-      showScanTip(event.clientX, event.clientY);
+    cancelScanGesture();
+    const element = event.target instanceof Element ? event.target : null;
+    const page = Number(element?.closest<HTMLElement>('[data-page-number]')?.dataset.pageNumber);
+    if (page) noticePage.value = page;
+    if (!event.isPrimary || event.button !== 0) return;
+    if (!scanTipShown && pageTextIssues.value.get(page) === 'empty') {
+      scanGesture = { x: event.clientX, y: event.clientY, page };
+      if (event.pointerType !== 'mouse') scanHoldTimer = window.setTimeout(showScanTip, 550);
+    }
+    if (event.pointerType === 'mouse') {
+      mouseSelecting = true;
+      closestTextLayer(element)?.classList.add('selecting');
     }
   }
 
+  function handleViewerPointerMove(event: PointerEvent) {
+    if (!scanGesture || Math.hypot(event.clientX - scanGesture.x, event.clientY - scanGesture.y) < 8) return;
+    if (event.pointerType === 'mouse' && (event.buttons & 1)) showScanTip();
+    else cancelScanGesture();
+  }
+
+  function retryPageText() {
+    const page = noticePage.value;
+    releaseRenderedPage(page, false);
+    void renderPage(page);
+  }
+
   function handleDocumentPointerUp() {
-    scanDragStart = null;
+    cancelScanGesture();
     if (!mouseSelecting) return;
     mouseSelecting = false;
     pageTextLayers.forEach((layer) => layer.classList.remove('selecting'));
-    handleSelectionChange();
   }
 
   // 复制时合并 PDF 的硬折行，快捷键、系统菜单和摘录条的「复制」得到同样的文字。
@@ -913,43 +832,6 @@
     if (!result || !event.clipboardData) return;
     event.clipboardData.setData('text/plain', result.excerpt.text);
     event.preventDefault();
-  }
-
-  async function copyExcerpt() {
-    const excerpt = selectedExcerpt.value;
-    if (!excerpt) return;
-    if (!(await copyTextToClipboard(excerpt.text))) {
-      message.warning(t('cloudSpace.previewPanel.pdfExcerptCopyFailed'));
-      return;
-    }
-    showExcerptStatus('copied', 2000);
-  }
-
-  async function insertExcerpt() {
-    const handler = props.excerpt;
-    const excerpt = selectedExcerpt.value;
-    if (handler?.mode !== 'insert' || !excerpt || excerptBusy.value) return;
-    excerptBusy.value = true;
-    let inserted = false;
-    try {
-      inserted = await handler.insert(excerpt, handler.file);
-    } catch {
-      inserted = false;
-    } finally {
-      excerptBusy.value = false;
-    }
-    if (!inserted) {
-      message.error(t('cloudSpace.previewPanel.pdfExcerptInsertFailed'));
-      return;
-    }
-    showExcerptStatus('inserted', 4000);
-    // 插入后焦点通常已回到编辑器；只有选区还留在 PDF 上时才清掉，不能顺手清掉编辑器里的光标。
-    if (readSelectedExcerpt()) window.getSelection()?.removeAllRanges();
-  }
-
-  function undoExcerpt() {
-    if (props.excerpt?.mode === 'insert') props.excerpt.undo();
-    clearExcerpt();
   }
 
   function handleWheel(event: WheelEvent) {
@@ -1060,10 +942,12 @@
     renderTasks.clear();
     textLayerTasks.forEach((layer) => layer.cancel());
     textLayerTasks.clear();
-    textlessPages.clear();
-    clearExcerpt();
+    pageTextIssues.value.clear();
+    noticePage.value = 1;
+    cancelScanGesture();
+    window.clearTimeout(scanTipTimer);
+    scanTipY.value = null;
     scanTipShown = false;
-    scanTip.value = null;
     pendingInitialPage = 0;
     renderRevisions.clear();
     renderingPages.clear();
@@ -1159,18 +1043,8 @@
     if (!mobile) mobileNavigatorOpen.value = false;
   });
 
-  watch(
-    () => excerptVisible.value && isMobileLayout.value,
-    (docked) => emit('excerpt-docked', docked),
-  );
-
-  watch(excerptHeld, (held) => {
-    if (!held) handleSelectionChange();
-  });
-
   onMounted(() => {
     window.addEventListener('resize', syncViewportSize, { passive: true });
-    document.addEventListener('selectionchange', handleSelectionChange);
     document.addEventListener('pointerup', handleDocumentPointerUp);
     document.addEventListener('pointercancel', handleDocumentPointerUp);
     document.addEventListener('copy', handleDocumentCopy);
@@ -1178,14 +1052,9 @@
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', syncViewportSize);
-    document.removeEventListener('selectionchange', handleSelectionChange);
     document.removeEventListener('pointerup', handleDocumentPointerUp);
     document.removeEventListener('pointercancel', handleDocumentPointerUp);
     document.removeEventListener('copy', handleDocumentCopy);
-    if (selectionFrame !== null) cancelAnimationFrame(selectionFrame);
-    selectionFrame = null;
-    if (scanTipTimer !== null) window.clearTimeout(scanTipTimer);
-    scanTipTimer = null;
     void destroyPdf();
   });
 </script>
@@ -1364,18 +1233,33 @@
   .pdf-preview__scan-tip {
     position: absolute;
     z-index: 7;
+    top: clamp(var(--ui-space-16, 16px), calc(var(--scan-press-y) - var(--ui-layout-32, 32px)), calc(100% - var(--ui-space-16, 16px)));
+    left: 50%;
+    transform: translate(-50%, -50%);
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-6, 6px);
+    width: max-content;
     max-width: calc(100% - var(--ui-space-16, 16px));
     padding: var(--ui-space-7, 7px) var(--ui-space-10, 10px);
     border-radius: 8px;
-    background: rgb(20 22 30 / 88%);
+    background: rgb(20 22 30 / 90%);
     color: #fff;
     font-size: var(--ui-font-12, 12px);
-    line-height: 1.4;
     pointer-events: none;
-    box-shadow: 0 6px 18px rgb(0 0 0 / 22%);
+    user-select: none;
+  }
+
+  .pdf-preview__text-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+    border-bottom: 1px solid var(--card-border-color);
+    background: var(--background-color);
+    color: var(--text-color);
+    font-size: var(--ui-font-13, 13px);
   }
 
   @media (max-width: 600px) {

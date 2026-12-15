@@ -1,20 +1,20 @@
 <template>
   <div class="public-note-tree" :style="{ '--tree-depth': String(depth) }">
-    <div class="public-note-tree__row" :class="{ 'is-active': node.id === activeId }">
+    <div class="public-note-tree__row" :class="{ 'is-active': node.id === activeId }" @click="openRow">
       <BButton
         v-if="node.hasChildren"
         class="public-note-tree__toggle"
         :class="{ 'is-expanded': expanded }"
         :aria-label="expanded ? t('noteShare.collapseDirectory') : t('noteShare.expandDirectory')"
         :aria-expanded="expanded"
-        @click="toggle"
+        @click.stop="toggle"
       >
         <span class="public-note-tree__chevron" aria-hidden="true">
           <SvgIcon :src="icon.noteTree.chevron" size="14" />
         </span>
       </BButton>
       <span v-else class="public-note-tree__toggle-placeholder" />
-      <BButton class="public-note-tree__label" :title="node.title" @click="emit('open', node.id)">
+      <BButton class="public-note-tree__label" :title="node.title" :aria-expanded="node.hasChildren ? expanded : undefined">
         <SvgIcon :src="noteIcon" size="15" :style="{ color: noteColor }" aria-hidden="true" />
         <span>{{ node.title || t('note.untitled') }}</span>
       </BButton>
@@ -28,6 +28,8 @@
         :node="child"
         :active-id="activeId"
         :depth="depth + 1"
+        :expanded-ids="expandedIds"
+        @toggle="emit('toggle', $event)"
         :get-children="getChildren"
         @open="emit('open', $event)"
       />
@@ -36,7 +38,8 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref } from 'vue';
+  import { activateDirectoryRow } from '@/utils/activateDirectoryRow';
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -51,13 +54,13 @@
       activeId: string;
       depth?: number;
       getChildren: (id: string) => Promise<PublicNoteShareTreeItem[]>;
-      defaultExpanded?: boolean;
+      expandedIds: Set<string>;
     }>(),
-    { depth: 0, defaultExpanded: false },
+    { depth: 0 },
   );
-  const emit = defineEmits<{ open: [id: string] }>();
+  const emit = defineEmits<{ open: [id: string]; toggle: [id: string] }>();
   const { t } = useI18n();
-  const expanded = ref(props.defaultExpanded);
+  const expanded = computed(() => props.expandedIds.has(props.node.id));
   const loading = ref(false);
   const loaded = ref(false);
   const children = ref<PublicNoteShareTreeItem[]>([]);
@@ -65,7 +68,7 @@
   const noteColor = computed(() => getNoteTreePageColor(props.node.type));
 
   async function loadChildren() {
-    if (loaded.value) return;
+    if (loaded.value || loading.value) return;
     loading.value = true;
     try {
       children.value = await props.getChildren(props.node.id);
@@ -77,14 +80,23 @@
     }
   }
 
-  async function toggle() {
-    expanded.value = !expanded.value;
-    if (expanded.value) await loadChildren();
+  function toggle() {
+    emit('toggle', props.node.id);
   }
 
-  onMounted(() => {
-    if (expanded.value) void loadChildren();
-  });
+  function openRow() {
+    activateDirectoryRow(
+      props.node.hasChildren,
+      expanded.value,
+      props.activeId === props.node.id,
+      toggle,
+      () => emit('open', props.node.id),
+    );
+  }
+
+  watch(expanded, (open) => {
+    if (open) void loadChildren();
+  }, { immediate: true });
 </script>
 
 <style scoped lang="less">

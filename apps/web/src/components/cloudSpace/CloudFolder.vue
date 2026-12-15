@@ -24,72 +24,74 @@
       <div v-for="index in 6" :key="index" class="cloud-folder-skeleton__row"></div>
     </div>
     <div v-else v-auto-scrollbar class="cloud-folder-tree" role="tree" :aria-label="t('cloudSpace.folderTree')">
-      <BActionMenu
-        v-for="folder in visibleFolders"
-        :key="folder.id"
-        class="cloud-folder-action-menu"
-        :items="folderMenuItems(folder)"
-        :triggers="folderMenuTriggers"
-        placement="right-start"
-        :disabled="Boolean(draggingFolderId) || Boolean(cloud.draggingFile?.id)"
-        :aria-label="t('cloudSpace.folderActionsFor', { name: folder.name })"
-        @select="(action, source) => handleFolderMenu(action, folder, source)"
-      >
-        <div class="cloud-folder-item">
-          <div
-            class="cloud-folder-row"
-            :class="{
-              'is-current': String(cloud.folder.id) === folder.id,
-              'is-file-drop-target': fileDropTargetId === folder.id,
-              'is-folder-drop-target': folderDropTarget?.id === folder.id && folderDropTarget.position === 'inside',
-              'is-folder-dragging': draggingFolderId === folder.id,
-              'is-sort-before': folderDropTarget?.id === folder.id && folderDropTarget.position === 'before',
-              'is-sort-after': folderDropTarget?.id === folder.id && folderDropTarget.position === 'after',
-            }"
-            :style="{ '--cloud-folder-depth': String(Math.min(folder.depth, 6)) }"
-            :title="folder.fullPath"
-            role="treeitem"
-            :aria-level="folder.depth"
-            :aria-selected="String(cloud.folder.id) === folder.id"
-            :aria-expanded="folder.hasChildren ? expandedIds.has(folder.id) : undefined"
-            tabindex="0"
-            :draggable="!bookmark.isTouchDevice"
-            @click.stop="folderClick(folder)"
-            @keydown.enter.prevent.stop="folderClick(folder)"
-            @keydown.space.prevent.stop="folderClick(folder)"
-            @dragstart="onFolderDragStart($event, folder)"
-            @dragend="onFolderDragEnd"
-            @dragover.prevent="onFolderRowDragOver($event, folder)"
-            @dragleave.prevent="clearFileDropTarget($event, folder.id)"
-            @drop.prevent="onDropFolder($event, folder)"
-            v-click-log="{ module: '云空间', operation: `查看文件夹【${folder.fullPath}】` }"
-          >
-            <BButton
-              v-if="folderTreeMode && folder.hasChildren"
-              class="cloud-folder-row__chevron"
-              :class="{ 'is-expanded': expandedIds.has(folder.id) }"
-              :aria-label="
-                t(expandedIds.has(folder.id) ? 'cloudSpace.collapseFolder' : 'cloudSpace.expandFolder', {
-                  name: folder.name,
-                })
-              "
-              @click.stop="cloud.toggleFolderExpanded(folder.id)"
+      <DirectoryRows v-slot="{ item: folder, guides }" :branches="folderBranches">
+        <BActionMenu
+          class="cloud-folder-action-menu"
+          :items="folderMenuItems(folder)"
+          :triggers="folderMenuTriggers"
+          placement="right-start"
+          :disabled="Boolean(draggingFolderId) || Boolean(cloud.draggingFile?.id)"
+          :aria-label="t('cloudSpace.folderActionsFor', { name: folder.name })"
+          @select="(action, source) => handleFolderMenu(action, folder, source)"
+        >
+          <div class="cloud-folder-item">
+            <div
+              class="cloud-folder-row"
+              :class="{
+                'is-current': String(cloud.folder.id) === folder.id,
+                'is-file-drop-target': fileDropTargetId === folder.id,
+                'is-folder-drop-target': folderDropTarget?.id === folder.id && folderDropTarget.position === 'inside',
+                'is-folder-dragging': draggingFolderId === folder.id,
+                'is-sort-before': folderDropTarget?.id === folder.id && folderDropTarget.position === 'before',
+                'is-sort-after': folderDropTarget?.id === folder.id && folderDropTarget.position === 'after',
+              }"
+              :style="{ '--cloud-folder-depth': String(Math.min(folder.depth, 6)) }"
+              :title="folder.fullPath"
+              role="treeitem"
+              :aria-level="folder.depth"
+              :aria-selected="String(cloud.folder.id) === folder.id"
+              :aria-expanded="folder.hasChildren ? expandedIds.has(folder.id) : undefined"
+              tabindex="0"
+              :draggable="!bookmark.isTouchDevice"
+              @click.stop="folderClick(folder)"
+              @keydown.enter.self.prevent.stop="folderClick(folder)"
+              @keydown.space.self.prevent.stop="folderClick(folder)"
+              @dragstart="onFolderDragStart($event, folder)"
+              @dragend="onFolderDragEnd"
+              @dragover.prevent="onFolderRowDragOver($event, folder)"
+              @dragleave.prevent="clearFileDropTarget($event, folder.id)"
+              @drop.prevent="onDropFolder($event, folder)"
+              v-click-log="{ module: '云空间', operation: `查看文件夹【${folder.fullPath}】` }"
             >
-              <span class="cloud-folder-row__chevron-icon" aria-hidden="true">
-                <SvgIcon :src="icon.noteTree.chevron" size="13" />
-              </span>
-            </BButton>
-            <span v-else-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"></span>
-            <SvgIcon class="cloud-folder-row__folder-icon" size="17" :src="icon.common.folder" aria-hidden="true" />
-            <span class="cloud-folder-row__name">{{ folder.name }}</span>
-            <CloudFolderFileCount
-              class="cloud-folder-row__count"
-              :direct-count="folder.directFileCount"
-              :total-count="folderFileTotals.get(folder.id) ?? folder.directFileCount"
-            />
+              <DirectoryGuides :columns="guides" :selected="String(cloud.folder.id) === folder.id" />
+              <BButton
+                v-if="folderTreeMode && folder.hasChildren"
+                class="cloud-folder-row__chevron"
+                :class="{ 'is-expanded': expandedIds.has(folder.id) }"
+                :aria-label="
+                  t(expandedIds.has(folder.id) ? 'cloudSpace.collapseFolder' : 'cloudSpace.expandFolder', {
+                    name: folder.name,
+                  })
+                "
+                @click.stop="cloud.toggleFolderExpanded(folder.id)"
+              >
+                <span class="cloud-folder-row__chevron-icon" aria-hidden="true">
+                  <SvgIcon :src="icon.noteTree.chevron" size="13" />
+                </span>
+              </BButton>
+              <span v-else-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"></span>
+              <SvgIcon class="cloud-folder-row__folder-icon" size="17" :src="icon.common.folder" aria-hidden="true" />
+              <span class="cloud-folder-row__name">{{ folder.name }}</span>
+              <CloudFolderFileCount
+                :include-descendants="cloud.includeDescendants"
+                class="cloud-folder-row__count"
+                :direct-count="folder.directFileCount"
+                :total-count="folderFileTotals.get(folder.id) ?? folder.directFileCount"
+              />
+            </div>
           </div>
-        </div>
-      </BActionMenu>
+        </BActionMenu>
+      </DirectoryRows>
 
       <p v-if="!visibleFolders.length" class="cloud-folder-empty">{{ t('cloudSpace.noFoldersToManage') }}</p>
     </div>
@@ -150,6 +152,10 @@
 </template>
 
 <script lang="ts" setup>
+  import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
+  import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
+  import { directoryBranches } from '@/utils/directoryGuides';
+  import { activateDirectoryRow } from '@/utils/activateDirectoryRow';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
@@ -213,6 +219,7 @@
   const expandedIds = computed(() => new Set(cloud.expandedFolderIds));
   const folderTreeMode = computed(() => cloud.folderList.some((folder) => folder.parentId !== null));
   const visibleFolders = computed(() => flattenCloudFolderTree(cloud.folderList, expandedIds.value));
+  const folderBranches = computed(() => directoryBranches(visibleFolders.value, folder => folder.hasChildren));
   const folderFileTotals = computed(() => cloudFolderFileTotals(cloud.folderList));
   const folderDropHint = computed(() => {
     const target = folderDropTarget.value;
@@ -295,6 +302,16 @@
   }
 
   function folderClick(folder: CloudFolderNode) {
+    activateDirectoryRow(
+      folder.hasChildren,
+      expandedIds.value.has(folder.id),
+      String(cloud.folder.id) === folder.id,
+      () => cloud.toggleFolderExpanded(folder.id),
+      () => openFolder(folder),
+    );
+  }
+
+  function openFolder(folder: CloudFolderNode) {
     cloud.folder = { id: folder.id, name: folder.name };
     cloud.expandFolderAncestors(folder.id);
     void cloud.queryFieldList();
@@ -374,7 +391,7 @@
       const createdId = isRename ? editingFolder.value?.id : String(response.data || '');
       await cloud.queryFolder();
       const refreshed = cloud.folderList.find((folder) => folder.id === createdId);
-      if (refreshed) folderClick(refreshed);
+      if (refreshed) openFolder(refreshed);
     } catch {
       editorError.value = t(
         editorMode.value === 'rename' ? 'cloudSpace.renameFolderFailed' : 'cloudSpace.createFolderFailed',
@@ -664,6 +681,8 @@
   }
 
   .cloud-folder-row {
+    --guide-origin: calc(var(--ui-space-8, 8px) + var(--ui-layout-22, 22px) / 2);
+    --guide-accent: var(--workspace-file-text);
     position: relative;
     width: 100%;
     min-width: 0;
@@ -778,7 +797,7 @@
   .cloud-folder-row__chevron-icon {
     display: inline-flex;
     transform: rotate(-90deg);
-    transition: transform 0.18s ease;
+    @media (prefers-reduced-motion: no-preference) { transition: transform 0.18s ease; }
   }
 
   .cloud-folder-row__chevron.is-expanded .cloud-folder-row__chevron-icon {

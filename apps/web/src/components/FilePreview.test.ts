@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { rememberPdfPage } from '@/utils/pdfExcerptHandoff';
+import { personalDeskOwner, readDesk, recordDeskVisit } from '@/utils/deskHistory';
 import FilePreview from './FilePreview.vue';
 import { requestActivitySnapshot } from '@/http/requestActivity';
 import { HTML_PREVIEW_REFERRER_POLICY, HTML_PREVIEW_SANDBOX } from '@/utils/htmlPreview';
@@ -19,6 +20,8 @@ const pdfLifecycle = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn() })
 const commonHttpMocks = vi.hoisted(() => ({ getFileShareDownload: vi.fn(), requestAndroidDownload: vi.fn() }));
 const communityChatApiMocks = vi.hoisted(() => ({ getCommunityChatFileDownload: vi.fn() }));
 
+const previewUser = { id: 'preview-user', role: 'user' };
+vi.mock('@/store', () => ({ useUserStore: () => previewUser }));
 vi.mock('@/api/filePreviewApi.ts', () => filePreviewApiMocks);
 vi.mock('@/http/common.ts', () => commonHttpMocks);
 vi.mock('@/api/communityChatApi', () => communityChatApiMocks);
@@ -56,6 +59,13 @@ vi.mock('@/components/noteLibrary/detail/ResourceBacklinks.vue', () => ({
       placement: String,
     },
     template: '<div class="resource-backlinks-stub" :data-compact="String(compact)" :data-placement="placement" />',
+  },
+}));
+
+vi.mock('@/components/ContentSelectionMenu.vue', () => ({
+  default: {
+    props: ['content', 'source', 'excerpt', 'workspace', 'viewport'],
+    template: '<div class="selection-menu-stub" :data-file-id="source?.id" :data-content="content?.className" />',
   },
 }));
 
@@ -142,6 +152,7 @@ const createObjectUrl = vi.fn(() => 'blob:https://boluo66.top/html-preview');
 const revokeObjectUrl = vi.fn();
 
 beforeEach(() => {
+  localStorage.clear();
   Object.values(filePreviewApiMocks).forEach((mock) => mock.mockReset());
   filePreviewApiMocks.resolveOwnedFilePreview.mockResolvedValue({ previewType: 'image', status: 'ready' });
   Object.values(commonHttpMocks).forEach((mock) => mock.mockReset());
@@ -511,6 +522,27 @@ describe('FilePreview HTML sandbox', () => {
 });
 
 describe('FilePreview PDF preview', () => {
+  it('本人文件渲染成功后才记访问，同次预览重复渲染不会挤掉更新的访问', async () => {
+    const keys = () => readDesk(personalDeskOwner(previewUser)).opened.map((entry) => entry.key);
+    await mountPdfPreview();
+    expect(keys()).toEqual([]);
+    const rendered = document.body.querySelector<HTMLButtonElement>('.pdf-rendered')!;
+    rendered.click();
+    await nextTick();
+    expect(keys()).toEqual(['file-pdf-1']);
+    recordDeskVisit(previewUser, 'note', 'n1');
+    rendered.click();
+    await nextTick();
+    expect(keys()).toEqual(['note-n1', 'file-pdf-1']);
+  });
+
+  it('加载失败的文件不记访问', async () => {
+    await mountPdfPreview();
+    document.body.querySelector<HTMLButtonElement>('.pdf-fail')!.click();
+    await nextTick();
+    expect(readDesk(personalDeskOwner(previewUser)).opened).toEqual([]);
+  });
+
   it('passes the signed URL to the local PDF renderer instead of relying on an iframe plugin', async () => {
     const { fileUrl } = await mountPdfPreview();
     const preview = document.body.querySelector<HTMLElement>('.pdf-preview-stub');
@@ -658,7 +690,7 @@ describe('FilePreview derived previews', () => {
         'https://files.example/chat-derived.pdf?signature=test',
       ),
     );
-    expect(filePreviewApiMocks.resolveCommunityChatFilePreview).toHaveBeenCalledWith('file-public-1');
+    expect(filePreviewApiMocks.resolveCommunityChatFilePreview).toHaveBeenCalledWith('file-public-1', undefined);
     expect(filePreviewApiMocks.resolveOwnedFilePreview).not.toHaveBeenCalled();
     expect(filePreviewApiMocks.prepareOwnedFilePreview).not.toHaveBeenCalled();
     expect(document.body.querySelector('.file-preview-backlinks')).toBeNull();
@@ -1023,6 +1055,8 @@ describe('FilePreview text request lifecycle', () => {
     await nextTick();
 
     expect(document.body.querySelector('.preview-text')?.textContent).toContain('new file content');
+    const menu = document.body.querySelector<HTMLElement>('.selection-menu-stub');
+    expect(menu?.dataset.content).toContain('preview-text');
     expect(document.body.querySelector('.preview-text')?.textContent).not.toContain('old file content');
   });
 });
@@ -1568,17 +1602,17 @@ describe('FilePreview verified image content', () => {
     expect(document.querySelector('.retry-btn')).toBeNull();
   });
 
-  it('uses chat attachment authorization for image inspection', async () => {
+  it('uses the direct conversation scope to inspect an image without falling back to personal cloud storage', async () => {
     filePreviewApiMocks.resolveCommunityChatFilePreview.mockResolvedValue({
       previewType: 'image',
       status: 'ready',
       sourceDownloadUrl: '/verified-chat-jpeg',
     });
-    mountVerified(ref(file()), { kind: 'community_chat_file', publicId: 'chat-public' });
+    mountVerified(ref(file()), { kind: 'community_chat_file', publicId: 'chat-public', peerId: 'chat-peer' });
     await vi.waitFor(() =>
       expect(document.querySelector('.preview-image')?.getAttribute('src')).toBe('/verified-chat-jpeg'),
     );
-    expect(filePreviewApiMocks.resolveCommunityChatFilePreview).toHaveBeenCalledWith('chat-public');
+    expect(filePreviewApiMocks.resolveCommunityChatFilePreview).toHaveBeenCalledWith('chat-public', 'chat-peer');
     expect(filePreviewApiMocks.resolveOwnedFilePreview).not.toHaveBeenCalled();
   });
 

@@ -236,6 +236,32 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     expect(requestMocks.apiBasePost).toHaveBeenCalledWith('/api/bookmark/snapshot', { id: 'bookmark-1' });
   });
 
+  it('重新生成时保留原摘要和正文，避免重复提交，失败后恢复操作', async () => {
+    const pending = deferred();
+    requestMocks.apiBasePost.mockResolvedValueOnce({
+      status: 200,
+      data: { content: '网页全文', summary: '旧摘要\n\n- 第一项\n- <b>第二项</b>' },
+    }).mockReturnValueOnce(pending.promise);
+    const host = mountModal();
+    await vi.waitFor(() => expect(host.textContent).toContain('旧摘要'));
+    const refresh = button(host, 'bookmarkMg.aiSummaryRefresh');
+    refresh.click();
+    refresh.click();
+    await nextTick();
+
+    expect(requestMocks.apiBasePost).toHaveBeenCalledTimes(2);
+    expect(button(host, 'bookmarkMg.aiSummaryGenerating').disabled).toBe(true);
+    expect(button(host, 'bookmarkMg.snapshotArchive').disabled).toBe(true);
+    expect(host.textContent).toContain('网页全文');
+    expect(host.textContent).toContain('旧摘要');
+    expect(Array.from(host.querySelectorAll('li'), item => item.textContent)).toEqual(['第一项', '<b>第二项</b>']);
+
+    pending.reject(new Error('暂时不可用'));
+    await vi.waitFor(() => expect(button(host, 'bookmarkMg.aiSummaryRefresh').disabled).toBe(false));
+    expect(host.textContent).toContain('旧摘要');
+    expect(button(host, 'bookmarkMg.snapshotArchive').disabled).toBe(false);
+  });
+
   it('AI 摘要必须由用户显式触发，并明确调用计量接口', async () => {
     let snapshotReads = 0;
     requestMocks.apiBasePost.mockImplementation(async (path: string, body: any) => {
@@ -340,6 +366,16 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     expect(requestMocks.apiBasePost).toHaveBeenCalledTimes(2);
   });
 
+  it('识别服务端的驼峰失败码并展示本地化原因', async () => {
+    requestMocks.apiBasePost.mockResolvedValue({
+      status: 200,
+      data: { archiveTask: { status: 'failed', reasonCode: 'EMPTY_CONTENT', msg: 'fallback' } },
+    });
+    const host = mountModal();
+    await vi.waitFor(() => expect(host.textContent).toContain('bookmarkMg.archiveFailure.EMPTY_CONTENT'));
+    expect(host.textContent).not.toContain('fallback');
+  });
+
   it('读取失败时显示原因并保留已有正文', async () => {
     requestMocks.apiBasePost.mockResolvedValue({
       status: 200,
@@ -354,6 +390,8 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     expect(host.textContent).toContain('旧正文');
     expect(host.textContent).toContain('bookmarkMg.archiveReread');
     expect(host.textContent).toContain('bookmarkMg.archivePreserved');
+    expect(host.textContent).toContain('bookmarkMg.archiveUpdateFailed');
+    expect(host.textContent).toContain('bookmarkMg.aiSummaryGenerate');
     expect(host.textContent).not.toContain('bookmarkMg.archiveFailedCount');
     expect(host.textContent).not.toContain('bookmarkMg.archiveRetryFailed');
     const retry = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('bookmarkMg.archiveReread'));
@@ -417,6 +455,9 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
       const host = mountModal();
       await vi.waitFor(() => expect(host.textContent).toContain(`bookmarkMg.archiveFailure.${reason}`));
       expect(host.textContent).toContain('bookmarkMg.archiveBookmarkSafe');
+      expect(host.textContent).toContain('example.com');
+      expect(host.textContent).not.toContain('/current');
+      expect(host.textContent).not.toContain('bookmarkMg.aiSummaryGenerate');
       expect(host.textContent).toContain('bookmarkMg.archiveReread');
       button(host, 'bookmarkMg.archiveOpenOriginal').click();
       expect(openOriginal).toHaveBeenCalledWith('https://example.com/current', { resourceId: 'bookmark-1' });
@@ -490,6 +531,23 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     requestMocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { archiveTask: { status: 'pending' } } });
     button(host, 'common.retry').click();
     await vi.waitFor(() => expect(host.textContent).toContain('bookmarkMg.archiveState_pending'));
+    expect(requestMocks.apiBasePost.mock.calls.filter(([path]) => path.endsWith('/archive'))).toHaveLength(1);
+  });
+
+  it('入队后首次查询断网，自动恢复时读取新正文且不重复提交', async () => {
+    vi.useFakeTimers();
+    requestMocks.apiBasePost
+      .mockResolvedValueOnce(failedSnapshot())
+      .mockResolvedValueOnce({ status: 200, data: { ok: true } })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 200, data: { content: '新正文', archiveTask: { status: 'succeeded' } } });
+    const host = mountModal();
+    await vi.advanceTimersByTimeAsync(0);
+    button(host, 'bookmarkMg.archiveRetryRead').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.textContent).toContain('bookmarkMg.archiveLoadError');
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(host.textContent).toContain('新正文');
     expect(requestMocks.apiBasePost.mock.calls.filter(([path]) => path.endsWith('/archive'))).toHaveLength(1);
   });
 

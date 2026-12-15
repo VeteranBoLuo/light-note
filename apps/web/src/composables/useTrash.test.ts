@@ -225,7 +225,8 @@ describe('回收站列表与批量操作', () => {
     await state.alert.mock.calls.at(-1)![0].onOk();
     expect(trash.selectedIds.value).toHaveLength(130);
     expect(trash.selectedIds.value[0]).toBe('file:101');
-    expect(state.warning).toHaveBeenCalledWith('trash.partialSuccess');
+    expect(trash.receipt.value).toEqual({ tone: 'warning', text: 'trash.partialSuccess' });
+    expect(state.warning).not.toHaveBeenCalled();
   });
 
   it.each([1, 2])('第 %i 批提交后回包丢失，刷新列表且只统计已确认删除', async (lostBatch) => {
@@ -251,7 +252,9 @@ describe('回收站列表与批量操作', () => {
     expect(trash.total.value).toBe(777 - 100 * lostBatch);
     expect(trash.selectedIds.value).toHaveLength(230 - 100 * lostBatch);
     expect(trash.selectedIds.value[0]).toBe(`file:${100 * lostBatch + 1}`);
-    expect(state.translate).toHaveBeenCalledWith('trash.deleteOutcomeUnknown', { count: 100 * (lostBatch - 1) });
+    expect(trash.receipt.value?.tone).toBe('warning');
+    if (lostBatch === 1) expect(state.translate).toHaveBeenCalledWith('trash.deleteUnconfirmed', undefined);
+    else expect(state.translate).toHaveBeenCalledWith('trash.deleteOutcomeUnknown', { count: 100 * (lostBatch - 1) });
     expect(state.error).not.toHaveBeenCalled();
     expect(state.log).toHaveBeenCalledTimes(lostBatch - 1);
     expect(trash.actionPending.value).toBe(false);

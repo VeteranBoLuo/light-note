@@ -14,15 +14,21 @@
         </i18n-t>
         <span class="gs-feature-row__path">{{ location }}</span>
       </span>
-      <span v-else class="gs-feature-row__main is-stacked">
+      <BTooltip v-else class="gs-feature-row__main is-stacked" :title="fullDescription" :delay="500">
         <span class="gs-feature-row__title-line">
           <span class="gs-feature-row__title">{{ title }}</span>
           <span class="gs-feature-row__badge">{{ t('featureShortcut.newBadge') }}</span>
         </span>
-        <span class="gs-feature-row__desc">{{ description || defaultDescription }}</span>
-      </span>
-      <span class="gs-feature-row__action">
-        <span v-if="date" class="gs-feature-row__date">{{ date }}</span>
+        <span class="gs-feature-row__desc">{{ featuredDescription }}</span>
+      </BTooltip>
+      <SvgIcon
+        v-if="variant === 'featured'"
+        class="gs-feature-row__arrow"
+        :src="icon.toolbox.arrow"
+        size="16"
+        aria-hidden="true"
+      />
+      <span v-else class="gs-feature-row__action">
         <span class="gs-feature-row__verb">{{ t(feature.mode === 'guide' ? 'featureShortcut.guide' : 'featureShortcut.open') }}</span>
         <kbd class="gs-feature-row__enter" aria-hidden="true">↵</kbd>
       </span>
@@ -34,7 +40,9 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import type { FeatureShortcutDefinition } from '@/config/featureShortcuts';
   import { highlightKeyword } from '@/utils/globalSearchHighlight';
 
@@ -48,16 +56,19 @@
       keyword?: string;
       alias?: string | null;
       description?: string;
-      date?: string;
     }>(),
-    { active: false, variant: 'match', keyword: '', alias: null, description: '', date: '' },
+    { active: false, variant: 'match', keyword: '', alias: null, description: '' },
   );
 
   const emit = defineEmits<{ open: []; activate: [] }>();
-  const { t } = useI18n();
+  const { t, te } = useI18n();
   const title = computed(() => t(`featureShortcut.items.${props.feature.key}.title`));
   const location = computed(() => t(`featureShortcut.items.${props.feature.key}.location`));
-  const defaultDescription = computed(() => t(`featureShortcut.items.${props.feature.key}.description`));
+  const fullDescription = computed(() => props.description || t(`featureShortcut.items.${props.feature.key}.description`));
+  const featuredDescription = computed(() => {
+    const summary = `featureShortcut.featuredSummary.${props.feature.key}`;
+    return !props.description && te(summary) ? t(summary) : fullDescription.value;
+  });
 </script>
 
 <style scoped lang="less">
@@ -67,8 +78,21 @@
     transition: background 0.15s ease;
   }
 
+  .gs-feature-row.is-featured {
+    background: color-mix(in srgb, var(--primary-color) 5%, var(--menu-body-bg-color, var(--card-background)));
+  }
+
   .gs-feature-row.is-active {
-    background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+    background: var(--workspace-purple-selected);
+  }
+
+  .gs-feature-row.is-active .gs-feature-row__arrow {
+    color: var(--workspace-purple-text);
+  }
+
+  .gs-feature-row__arrow {
+    color: var(--desc-color);
+    transform: rotate(-45deg);
   }
 
   .gs-feature-row__open.b_btn {
@@ -89,7 +113,9 @@
   }
 
   .is-featured .gs-feature-row__open.b_btn {
-    min-height: var(--ui-layout-54, 54px);
+    min-height: var(--ui-layout-56, 56px);
+    grid-template-columns: var(--ui-layout-32, 32px) minmax(0, 1fr) max-content;
+    padding-inline: var(--ui-space-11, 11px) var(--ui-space-13, 13px);
   }
 
   .gs-feature-row__icon {
@@ -107,6 +133,11 @@
     background: var(--menu-body-bg-color, var(--card-background));
   }
 
+  .is-featured .gs-feature-row__icon {
+    width: var(--ui-layout-32, 32px);
+    height: var(--ui-layout-32, 32px);
+  }
+
   .gs-feature-row__main {
     min-width: 0;
     display: flex;
@@ -116,6 +147,7 @@
 
   .gs-feature-row__main.is-stacked {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-2, 2px);
   }
 
@@ -152,6 +184,10 @@
 
   .gs-feature-row__alias {
     flex-shrink: 0;
+  }
+
+  .gs-feature-row__desc {
+    font-size: var(--ui-font-12, 12px);
   }
 
   .gs-feature-row__path {
@@ -203,12 +239,5 @@
 
   .is-active .gs-feature-row__enter {
     visibility: visible;
-  }
-
-  .gs-feature-row :deep(.gs-highlight) {
-    padding: 0 var(--ui-space-1, 1px);
-    border-radius: 3px;
-    color: inherit;
-    background: color-mix(in srgb, var(--primary-color) 25%, transparent);
   }
 </style>

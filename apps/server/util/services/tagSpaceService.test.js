@@ -36,6 +36,24 @@ describe('tagSpaceService', () => {
     expect(result).not.toHaveProperty('facets');
   });
 
+  it('目录摘要以父级 ID 区分同名标签并保留原完整名称', async () => {
+    const workDocs = { id: 'work-docs', name: '资料', parent_id: 'work' };
+    const personalDocs = { id: 'personal-docs', name: '资料', parent_id: 'personal' };
+    const db = { query: vi.fn()
+      .mockResolvedValueOnce([[workDocs, personalDocs]])
+      .mockResolvedValueOnce([[
+        { id: 'work', name: '工作', parent_id: null },
+        { id: 'personal', name: '个人', parent_id: null },
+        workDocs,
+        personalDocs,
+      ]]) };
+    const result = await queryTagSpaceList(db, { userId: 'owner', includeMetadata: false });
+    expect(result.items).toMatchObject([
+      { id: 'work-docs', name: '工作 / 资料', shortName: '资料', parentId: 'work' },
+      { id: 'personal-docs', name: '个人 / 资料', shortName: '资料', parentId: 'personal' },
+    ]);
+  });
+
   it('在数据库分页并只统计仍存在且属于当前用户的资源', async () => {
     const db = {
       query: vi
@@ -282,6 +300,7 @@ describe('tagSpaceService', () => {
       '%项目 50!%!_!!%',
       '项目 50%_!',
       '项目 50!%!_!!%',
+      '%项目 50!%!_!!%',
       20,
     ]);
     expect(result).toEqual([

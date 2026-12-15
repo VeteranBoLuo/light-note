@@ -1,336 +1,322 @@
 <template>
   <div class="search-center-route">
-    <!-- 移动端资源中心是独立二级页；整理中心从资料模块入口进入。 -->
+    <!-- 移动端独立顶栏常驻，切换首页和结果时保留输入焦点。 -->
     <ResourceCenterTopBar
       v-if="bookmark.isMobile"
       :keyword="queryState.keyword"
       input-id="mobile-search-page-input"
+      :placeholder="t('resourceCenter.discover.mobilePlaceholder')"
+      :return-home="!exploring"
       show-menu
       :selection-mode="batchMode"
       selection-variant="basic"
       :selected-count="selectedCount"
       :allow-sort="false"
-      :allow-batch="batchTypes.length > 0"
+      :allow-batch="false"
+      search-actions
+      :allow-publications="showPublicScope"
+      @browse="browseAll"
+      @organize="router.push('/organize')"
+      @publish="openPublications"
       :create-label="t('inbox.quickCapture')"
       @update:keyword="onMobileSearchKeyword"
       @submit="submitSearch"
       @back="leaveSearchPage"
       @create="inbox.openQuickCapture()"
       @batch="toggleBatchMode"
-      @filter="mobileFilterVisible = true"
+      @filter="openFilters"
       @cancel-selection="exitBatchMode"
-    />
+    >
+      <template #search-suffix><SearchUsageHelp /></template>
+    </ResourceCenterTopBar>
 
     <ResourcePageShell
       class="search-center-shell"
       :title="t('resourceCenter.title')"
       :subtitle="t('resourceCenter.subtitle')"
+      compact-header
+      :show-header="!bookmark.isMobile"
       title-actionable
       @title-click="resetSearchView"
       accent="neutral"
       layout="workspace"
-      :class="{ 'search-center-shell--mobile': bookmark.isMobile }"
     >
+      <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #actions>
-        <BButton
-          v-if="publicScope.eligible && publicScope.caps.enabled"
-          class="publications-entry"
-          @click="openPublications"
-        >
+        <BButton v-if="showPublicScope" class="publications-entry" @click="openPublications">
           <SvgIcon class="publications-entry__icon" :src="icon.cloudSpace.preview.globe" size="16" aria-hidden="true" />
           <span>{{ t('publicResources.title') }}</span>
         </BButton>
       </template>
       <template v-if="!bookmark.isMobile" #meta>
         <ResourceCenterSectionNav />
+        <div v-if="!exploring" class="return-home">
+          <BButton type="text" @click="resetSearchView">
+            <SvgIcon :src="icon.toolbox.arrow" size="16" aria-hidden="true" />
+            {{ t('resourceCenter.discover.back') }}
+          </BButton>
+        </div>
       </template>
 
       <div
         class="search-page"
         :class="{
-          'search-page--night': user.currentTheme === 'night',
           'search-page--mobile': bookmark.isMobile,
           'search-page--batch': batchMode,
         }"
       >
-        <section class="search-layout">
-          <aside v-if="!bookmark.isMobile" class="resource-scope-pane" :aria-label="t('resourceCenter.scopeTitle')">
-            <section class="resource-scope-section">
-              <BButton
-                class="resource-scope-title"
-                :aria-expanded="scopeTypesExpanded"
-                :title="t(scopeTypesExpanded ? 'common.collapse' : 'common.expand')"
-                @click="scopeTypesExpanded = !scopeTypesExpanded"
-              >
-                <span>{{ t('resourceCenter.scopeTitle') }}</span>
-                <SvgIcon
-                  class="resource-scope-chevron"
-                  :class="{ 'is-expanded': scopeTypesExpanded }"
-                  :src="icon.noteTree.chevron"
-                  size="13"
-                  aria-hidden="true"
-                />
-              </BButton>
-              <div v-show="scopeTypesExpanded" class="resource-scope-list">
+        <section class="search-layout" :class="{ exploring }" v-auto-scrollbar>
+          <section class="search-header">
+            <h2 v-if="exploring" class="explore-title">{{ t('resourceCenter.discover.title') }}</h2>
+            <div v-else class="scope-row">
+              <div class="scope-tabs" :aria-label="t('resourceCenter.scopeTitle')" role="group" @keydown="navigateScopes">
                 <BButton
                   v-for="item in typeFilters"
                   :key="item.value"
-                  class="resource-scope-item"
-                  :class="{ active: isTypeFilterActive(item.value) }"
+                  class="scope-tab"
+                  :class="[item.value, { active: isTypeFilterActive(item.value) }]"
                   :aria-pressed="isTypeFilterActive(item.value)"
                   @click="selectDesktopType(item.value)"
                 >
-                  <span class="filter-dot" :class="`filter-dot--${item.value}`" aria-hidden="true"></span>
-                  <span class="resource-scope-item__label">{{ item.label }}</span>
-                  <span class="filter-count">{{ item.count }}</span>
+                  <SvgIcon
+                    v-if="!bookmark.isMobile"
+                    :src="item.value === 'all' ? icon.navigation.portal : getSearchTypeIcon(item.value)"
+                    size="16"
+                    aria-hidden="true"
+                  />
+                  {{ item.label }} <small>{{ item.count }}</small>
                 </BButton>
               </div>
-            </section>
-            <div class="resource-scope-divider"></div>
-            <section class="resource-scope-section">
-              <BButton
-                class="resource-scope-title"
-                :aria-expanded="scopeStateExpanded"
-                :title="t(scopeStateExpanded ? 'common.collapse' : 'common.expand')"
-                @click="scopeStateExpanded = !scopeStateExpanded"
-              >
-                <span>{{ t('resourceCenter.resourceState') }}</span>
-                <SvgIcon
-                  class="resource-scope-chevron"
-                  :class="{ 'is-expanded': scopeStateExpanded }"
-                  :src="icon.noteTree.chevron"
-                  size="13"
-                  aria-hidden="true"
-                />
-              </BButton>
-              <div v-show="scopeStateExpanded" class="resource-scope-list">
-                <BButton
-                  class="resource-scope-item"
-                  :class="{ active: queryState.untagged }"
-                  :aria-pressed="queryState.untagged"
-                  @click="toggleUntagged"
-                >
-                  <span class="filter-dot" aria-hidden="true"></span>
-                  <span class="resource-scope-item__label">{{ t('resourceCenter.untagged') }}</span>
-                </BButton>
-              </div>
-            </section>
-            <div class="resource-scope-divider"></div>
-            <section class="resource-scope-section resource-scope-section--tags">
-              <BButton
-                class="resource-scope-title"
-                :aria-expanded="scopeTagsExpanded"
-                :title="t(scopeTagsExpanded ? 'common.collapse' : 'common.expand')"
-                @click="scopeTagsExpanded = !scopeTagsExpanded"
-              >
-                <span>{{ t('resourceCenter.tagFilter') }}</span>
-                <span v-if="queryState.tags.length" class="resource-scope-title__count">{{
-                  queryState.tags.length
+              <template v-if="!bookmark.isMobile">
+                <span class="total" role="status">{{
+                  t('resourceCenter.totalCount', { count: filteredResultTotal })
                 }}</span>
-                <SvgIcon
-                  class="resource-scope-chevron"
-                  :class="{ 'is-expanded': scopeTagsExpanded }"
-                  :src="icon.noteTree.chevron"
-                  size="13"
-                  aria-hidden="true"
-                />
+                <BCheckbox controlled :checked="queryState.untagged" @change="toggleUntagged">{{
+                  t('resourceCenter.untagged')
+                }}</BCheckbox>
+              </template>
+            </div>
+            <div v-if="!bookmark.isMobile" class="search-band" @keydown.esc.stop="resetSearchView">
+              <div class="search-header-input">
+                <BInput
+                  id="search-center-input"
+                  v-model:value="queryState.keyword"
+                  :placeholder="t('resourceCenter.discover.placeholder')"
+                  height="44px"
+                  @input="syncQueryDebounced"
+                  @enter="submitSearch"
+                >
+                  <template #prefix>
+                    <SvgIcon :src="icon.navigation.phone_search" size="17" aria-hidden="true" />
+                  </template>
+                  <template #suffix>
+                    <BButton
+                      v-if="queryState.keyword"
+                      type="ghost"
+                      icon-only
+                      :aria-label="t('resourceCenter.clear')"
+                      @mousedown.prevent
+                      @click="clearKeyword"
+                    >
+                      <SvgIcon :src="icon.common.close" size="15" aria-hidden="true" />
+                    </BButton>
+                    <SearchUsageHelp v-else />
+                  </template>
+                </BInput>
+                <BButton type="primary" class="submit-search" @mousedown.prevent @click="submitSearch">{{
+                  t('resourceCenter.discover.search')
+                }}</BButton>
+              </div>
+            </div>
+            <div v-if="exploring" class="popular-tags">
+              <span v-if="popularTags.length">{{ t('resourceCenter.discover.tags') }}</span>
+              <BButton v-for="tag in popularTags" :key="tag" class="popular-tag" @click="toggleTagFilter(tag)">
+                <b aria-hidden="true">#</b><span>{{ tag }}</span>
               </BButton>
-              <div v-show="scopeTagsExpanded" class="resource-scope-tag-filter">
+              <ResourceTagFilterPopover
+                v-if="!bookmark.isMobile && tagOptions.length"
+                compact
+                :items="tagOptions"
+                :selected="queryState.tags"
+                :result-count="viewState.loading ? undefined : filteredResultTotal"
+                discovery
+                @visible="homePickerOpen = $event"
+                @toggle="toggleTagFilter"
+                @clear="clearTagFilters"
+              />
+              <BButton v-if="bookmark.isMobile && !popularTags.length" @click="openFilters">{{
+                t('common.filter')
+              }}</BButton>
+            </div>
+            <div v-else-if="!bookmark.isMobile" class="search-options">
+              <PublicSearchScopeControl v-if="showPublicScope" :hint="false" :title="t('publicResources.scopeHint')" />
+              <BButton
+                type="text"
+                class="reset-results"
+                :class="{ 'reserve-slot': !hasActiveAdvancedFilters }"
+                :disabled="!hasActiveAdvancedFilters"
+                @click="clearAdvancedFilters"
+              >
+                {{ t('resourceCenter.clearFilters') }}
+              </BButton>
+              <div class="desktop-result-controls">
                 <ResourceTagFilterPopover
                   v-if="tagOptions.length"
+                  compact
                   :items="tagOptions"
                   :selected="queryState.tags"
                   @toggle="toggleTagFilter"
                   @clear="clearTagFilters"
                 />
-                <span v-else class="resource-scope-empty-hint">{{ t('resourceCenter.noTagsAvailable') }}</span>
-              </div>
-            </section>
-          </aside>
-
-          <BCard
-            v-if="!bookmark.isMobile"
-            as="section"
-            variant="raised"
-            padding="16px 20px"
-            class="search-header"
-            :class="{ 'search-header--public': publicScope.eligible && publicScope.caps.enabled }"
-          >
-            <div class="search-header-input">
-              <b-input
-                id="search-center-input"
-                v-model:value="queryState.keyword"
-                :placeholder="t('resourceCenter.searchPlaceholder')"
-                height="42px"
-                @input="syncQueryDebounced"
-                @enter="submitSearch"
-              >
-                <template #prefix>
-                  <svg-icon :src="icon.navigation.search" size="18" />
-                </template>
-              </b-input>
-
-              <div class="desktop-result-controls">
-                <label class="select-wrap select-wrap--compact">
-                  <span>{{ t('resourceCenter.sort.label') }}</span>
-                  <BSelect
-                    class="filter-select"
-                    :options="sortOptions"
-                    v-model:value="queryState.sort"
-                    @change="applyQueryState('切换排序')"
-                  />
-                </label>
-                <label class="select-wrap select-wrap--compact">
-                  <span>{{ t('resourceCenter.date.label') }}</span>
-                  <BSelect
-                    class="filter-select"
-                    :options="dateOptions"
-                    v-model:value="queryState.date"
-                    @change="applyQueryState('筛选时间范围')"
-                  />
-                </label>
-                <div class="view-switch">
-                  <BButton class="view-btn" :class="{ active: queryState.view === 'card' }" @click="setView('card')">
-                    {{ t('resourceCenter.view.cardShort') }}
+                <BSelect
+                  class="filter-select"
+                  variant="compact"
+                  :leading-icon="icon.cloudSpace.sort"
+                  :highlighted="queryState.sort !== defaultSortForKeyword(queryState.keyword)"
+                  :aria-label="t('resourceCenter.sort.label')"
+                  :options="sortOptions"
+                  v-model:value="queryState.sort"
+                  @change="applyQueryState('切换排序')"
+                />
+                <BSelect
+                  class="filter-select"
+                  variant="compact"
+                  :leading-icon="icon.todoWorkspace.calendar"
+                  :highlighted="queryState.date !== 'all'"
+                  :aria-label="t('resourceCenter.date.label')"
+                  :options="dateOptions"
+                  v-model:value="queryState.date"
+                  @change="applyQueryState('筛选时间范围')"
+                />
+                <BTabs
+                  class="view-switch"
+                  variant="segment"
+                  :active-tab="queryState.view"
+                  :options="[
+                    { key: 'card', label: t('resourceCenter.discover.cards') },
+                    { key: 'list', label: t('resourceCenter.discover.list') },
+                  ]"
+                  @change="setView(parseView($event))"
+                >
+                  <template #label="{ tab }">
+                    <span class="view-switch-icon" :title="tab.label" :aria-label="tab.label">
+                      <SvgIcon
+                        :src="tab.key === 'card' ? icon.navigation.portal : icon.filterPanel.list"
+                        size="15"
+                        aria-hidden="true"
+                      />
+                      <span class="switch-title">{{ tab.label }}</span>
+                    </span>
+                  </template>
+                </BTabs>
+                <BTooltip :title="t('resourceCenter.refresh')">
+                  <BButton
+                    type="ghost"
+                    icon-only
+                    :loading="viewState.loading"
+                    :aria-label="t('resourceCenter.refresh')"
+                    @click="refreshData()"
+                  >
+                    <SvgIcon :src="icon.cloudSpace.preview.retry" size="16" aria-hidden="true" />
                   </BButton>
-                  <BButton class="view-btn" :class="{ active: queryState.view === 'list' }" @click="setView('list')">
-                    {{ t('resourceCenter.view.listShort') }}
-                  </BButton>
-                </div>
-                <BButton class="tagless-btn" :class="{ active: queryState.untagged }" @click="toggleUntagged">
-                  {{ t('resourceCenter.untagged') }}
-                </BButton>
-              </div>
-
-              <BTooltip :title="t('resourceCenter.refresh')">
+                </BTooltip>
                 <BButton
-                  class="search-header-icon-btn refresh-btn"
-                  :disabled="viewState.loading"
-                  :aria-label="t('resourceCenter.refresh')"
-                  @click="refreshData()"
-                  v-click-log="{ module: '资源中心', operation: '刷新搜索结果' }"
+                  v-if="manageInToolbar"
+                  type="secondary"
+                  class="manage-todos"
+                  trailing-chevron
+                  @click="manageTodos"
                 >
-                  <span
-                    class="refresh-icon"
-                    :class="{ 'refresh-icon--spinning': viewState.loading }"
-                    aria-hidden="true"
-                  >
-                    <SvgIcon :src="icon.cloudSpace.preview.retry" size="17" />
-                  </span>
+                  {{ t('resourceCenter.todo.manage') }}
                 </BButton>
-              </BTooltip>
-            </div>
-            <PublicSearchScopeControl />
-          </BCard>
-
-          <!-- 移动端不放一排类型 Tab：用户搜索时先看最佳匹配，而不是先决定类型。
-               类型收进底部筛选抽屉，这里只保留一行类型数量作为结果概览。 -->
-          <BCard as="main" variant="card" padding="16px" class="result-panel">
-            <PublicSearchScopeControl v-if="bookmark.isMobile" class="search-public-scope" />
-            <p v-if="publicSearchFailed" class="search-public-failure" role="status"
-              >{{ t('publicResources.publicFailed') }}
-              <BButton size="small" @click="refreshData()">{{ t('publicResources.retry') }}</BButton></p
-            >
-            <p v-if="publicScope.included" class="search-public-hint">{{ t('publicResources.privateFilters') }}</p>
-            <div class="result-toolbar result-toolbar--summary">
-              <div class="result-heading">
-                <template v-if="bookmark.isMobile">
-                  <div class="result-title"
-                    ><BButton class="mobile-result-title-reset" @click="resetSearchView">{{
-                      t('resourceCenter.results')
-                    }}</BButton></div
-                  >
-                  <div class="result-subtitle">{{ mobileResultSubtitle }}</div>
-                </template>
-                <div v-else class="desktop-result-heading">
-                  <strong>{{ desktopTypeSummary.label }}</strong>
-                  <span>{{ t('resourceCenter.count', { count: desktopTypeSummary.count }) }}</span>
-                </div>
-              </div>
-              <div v-if="bookmark.isMobile" class="toolbar-actions toolbar-actions--mobile">
-                <BButton
-                  class="mobile-toolbar-btn mobile-toolbar-btn--icon"
-                  :disabled="viewState.loading"
-                  :aria-label="t('resourceCenter.refresh')"
-                  :title="t('resourceCenter.refresh')"
-                  @click="refreshData()"
-                  v-click-log="{ module: '资源中心', operation: '刷新搜索结果' }"
-                >
-                  <span
-                    class="refresh-icon"
-                    :class="{ 'refresh-icon--spinning': viewState.loading }"
-                    aria-hidden="true"
-                  >
-                    <SvgIcon :src="icon.cloudSpace.preview.retry" size="16" />
-                  </span>
-                </BButton>
-                <BButton
-                  class="mobile-toolbar-btn mobile-filter-btn"
-                  :class="{ active: mobileActiveFilterCount > 0 }"
-                  @click="mobileFilterVisible = true"
-                  v-click-log="{ module: '资源中心', operation: '打开移动端筛选' }"
-                >
-                  <SvgIcon :src="icon.cloudSpace.filter" size="15" aria-hidden="true" />
-                  <span>{{ t('common.filter') }}</span>
-                  <span v-if="mobileActiveFilterCount" class="mobile-filter-count">{{ mobileActiveFilterCount }}</span>
-                </BButton>
-                <BButton
-                  v-if="publicScope.eligible && publicScope.caps.enabled"
-                  class="mobile-toolbar-btn"
-                  @click="openPublications"
-                >
-                  <SvgIcon class="publications-entry__icon" :src="icon.cloudSpace.preview.globe" size="16" aria-hidden="true" />
-                  {{ t('publicResources.title') }}
-                </BButton>
-              </div>
-              <div v-else class="toolbar-actions">
                 <BBatchToggle
-                  v-if="batchTypes.length > 0"
+                  v-else
                   size="small"
                   class="select-visible-btn"
                   :disabled="!batchMode && !selectableVisibleItems.length"
                   @click="toggleBatchMode"
                   :active="batchMode"
                 />
-                <BButton
-                  size="small"
-                  class="clear-btn"
-                  :disabled="!queryState.keyword"
-                  @click="clearKeyword"
-                  v-click-log="{ module: '资源中心', operation: '清空搜索关键词' }"
-                >
-                  {{ t('resourceCenter.clear') }}
-                </BButton>
-                <BButton
-                  size="small"
-                  class="clear-btn"
-                  :disabled="!hasActiveAdvancedFilters"
-                  @click="clearAdvancedFilters"
-                  v-click-log="{ module: '资源中心', operation: '清空筛选条件' }"
-                >
-                  {{ t('resourceCenter.clearFilters') }}
-                </BButton>
               </div>
             </div>
+            <div v-else class="result-toolbar">
+              <span class="mobile-result-count" role="status">
+                <span>{{ t('resourceCenter.discover.results', { count: filteredResultTotal }) }}</span>
+                <span class="compact-total">{{ t('resourceCenter.count', { count: filteredResultTotal }) }}</span>
+              </span>
+              <BButton
+                v-if="hasActiveAdvancedFilters"
+                type="text"
+                class="mobile-clear-filters"
+                @click="clearAdvancedFilters"
+                :aria-label="t('resourceCenter.clearFilters')"
+              >
+                {{ t('common.clear') }}
+              </BButton>
+              <BButton
+                type="secondary"
+                icon-only
+                :aria-label="t(effectiveView === 'card' ? 'resourceCenter.view.list' : 'resourceCenter.view.card')"
+                @click="setView(effectiveView === 'card' ? 'list' : 'card')"
+              >
+                <SvgIcon
+                  :src="effectiveView === 'card' ? icon.filterPanel.list : icon.navigation.portal"
+                  size="16"
+                  aria-hidden="true"
+                />
+              </BButton>
+              <BButton
+                type="secondary"
+                class="mobile-filter-btn"
+                :class="{ active: mobileActiveFilterCount }"
+                :aria-label="[t('common.filter'), mobileActiveFilterCount || ''].join(' ').trim()"
+                @click="openFilters"
+              >
+                <SvgIcon :src="icon.cloudSpace.filter" size="15" aria-hidden="true" />
+                <span class="filter-label">{{ t('common.filter') }}</span>
+                <span v-if="mobileActiveFilterCount">{{ mobileActiveFilterCount }}</span>
+              </BButton>
+              <BButton v-if="manageInToolbar" type="secondary" class="manage-todos" trailing-chevron @click="manageTodos">
+                {{ t('resourceCenter.todo.manage') }}
+              </BButton>
+              <BBatchToggle
+                v-else
+                size="small"
+                :enter-label="t('resourceCenter.discover.batch')"
+                :exit-label="t('resourceCenter.cancel')"
+                :disabled="!batchMode && !selectableVisibleItems.length"
+                @click="toggleBatchMode"
+                :active="batchMode"
+              />
+            </div>
+          </section>
 
-            <AiSkillPanel
-              v-if="bookmark.isMobile && searchAiVisible && explicitSearchAiResourceContext"
-              class="search-ai-panel search-ai-panel--mobile"
-              :title="t('ai.entry.searchSkillTitle')"
-              :description="t('ai.entry.searchSkillDescription')"
-              skill-id="search.summarize_selected"
-              surface="search"
-              :resource-refs="searchAiResourceRefs"
-              :scope-label="searchAiScopeLabel"
-              :initial-input="searchAiInitialInput"
-              :actions="searchAiActions"
-              :show-prompt="false"
-              :show-grounding="false"
-              :auto-run-action-id="searchAiAutoRunActionId"
-              :icon-src="icon.ai.organize"
-            />
-
+          <SearchShelf
+            v-if="exploring"
+            :items="shelfItems"
+            :visits="visits"
+            :history-count="historyCount"
+            @preview="previewShelfItem"
+            @browse="browseAll"
+          >
+            <BLoading v-if="viewState.loading && !shelfItems.length" loading inline :title="t('common.loading')" />
+            <div v-else-if="viewState.error && !homePickerOpen" class="result-error-state" role="alert">
+              <p>{{ viewState.error.message }}</p
+              ><BButton @click="refreshData()">{{ t('common.retry') }}</BButton>
+            </div>
+            <div v-else-if="!shelfItems.length" class="empty-state">
+              <h3>{{ t('resourceCenter.discover.empty') }}</h3>
+              <BButton type="primary" @click="inbox.openQuickCapture()">{{ t('inbox.quickCapture') }}</BButton>
+            </div>
+          </SearchShelf>
+          <main v-else class="result-panel">
+            <p v-if="publicSearchFailed" class="search-public-failure" role="status"
+              >{{ t('publicResources.publicFailed') }}
+              <BButton size="small" @click="refreshData()">{{ t('publicResources.retry') }}</BButton></p
+            >
+            <p v-if="publicScope.included" class="search-public-hint">{{ t('publicResources.privateFilters') }}</p>
             <div
+              v-auto-scrollbar
               v-range-selection-scroll="rangeSelection"
               ref="resultScrollRef"
               class="result-scroll-area"
@@ -339,7 +325,7 @@
               @touchend.passive="pullRefresh.onTouchEnd"
               @touchcancel.passive="pullRefresh.onTouchCancel"
             >
-              <TagMatchStrip v-if="!shouldShowLoadingSkeleton" :items="viewState.tagMatches" @open="openTagMatch" />
+              <TagMatchStrip v-if="!shouldShowLoadingSkeleton" :items="viewState.tagMatches" :keyword="queryState.keyword" @open="openTagMatch" />
 
               <div
                 v-if="shouldShowLoadingSkeleton"
@@ -356,16 +342,33 @@
                   <div class="result-sk-line result-sk-line--desc result-sk-line--desc2"></div>
                   <div class="result-sk-meta">
                     <div class="result-sk-line result-sk-line--meta1"></div>
-                    <div class="result-sk-line result-sk-line--meta2"></div>
                   </div>
                 </div>
               </div>
 
               <template v-else-if="visibleGroups.length">
-                <section v-for="group in visibleGroups" :key="group.type" class="result-group">
-                  <div class="group-header">
-                    <span>{{ getSearchTypeLabel(t, group.type) }}</span>
+                <div v-if="effectiveView==='list' && !bookmark.isMobile" class="columns">
+                  <span>{{ t('resourceCenter.discover.name') }}</span><span>{{ t('resourceCenter.discover.format') }}</span>
+                  <span>{{t('resourceCenter.tags')}}</span><span>{{ t('resourceCenter.updatedAt') }}</span>
+                </div>
+                <section v-for="group in visibleGroups" :key="group.type" class="result-group" :class="`is-${group.type}`">
+                  <div
+                    v-if="effectiveView === 'card' || (group.type === 'todo' && !manageInToolbar)"
+                    class="group-header"
+                  >
+                    <SvgIcon :src="getSearchTypeIcon(group.type)" size="16" aria-hidden="true" />
+                    <strong>{{ getSearchTypeLabel(t, group.type) }}</strong>
                     <span>{{ t('resourceCenter.count', { count: summaryTotals[group.type] }) }}</span>
+                    <BButton
+                      v-if="group.type === 'todo' && !manageInToolbar"
+                      class="manage-todos"
+                      type="text"
+                      :size="bookmark.isMobile ? 'default' : 'small'"
+                      trailing-chevron
+                      @click="manageTodos"
+                    >
+                      {{ t(batchMode ? 'resourceCenter.todo.batchHint' : 'resourceCenter.todo.manage') }}
+                    </BButton>
                   </div>
                   <div class="result-grid" :class="{ 'result-grid--list': effectiveView === 'list' }">
                     <RightMenu
@@ -376,15 +379,14 @@
                       :key="getItemSelectionKey(item)"
                       class="resource-result-entry"
                       :data-search-resource-key="getItemSelectionKey(item)"
-                      :class="{
-                        'is-inspected': !bookmark.isMobile && activeInspectedResourceKey === getItemSelectionKey(item),
-                      }"
                     >
                       <SearchResultItem
                         :item="item"
                         :type-label="getSearchTypeLabel(t, item.type)"
                         :keyword="queryState.keyword"
+                        :inspected="!bookmark.isMobile && activeInspectedResourceKey === getItemSelectionKey(item)"
                         :selected="isItemSelected(item)"
+                        :batch-mode="batchMode"
                         :selectable="batchMode && item.origin !== 'public' && isTaggableResourceType(item.type)"
                         :view="effectiveView"
                         :compact="bookmark.isMobile"
@@ -407,11 +409,18 @@
               </div>
 
               <div v-else class="empty-state">
-                <div class="empty-orbit"></div>
+                <div class="empty-orbit">
+                  <SvgIcon :src="icon.navigation.phone_search" size="31" aria-hidden="true" />
+                </div>
                 <h3>{{ t('resourceCenter.emptyTitle') }}</h3>
                 <p>{{ t('resourceCenter.emptyDesc') }}</p>
-                <div class="empty-actions">
+                <BButton v-if="showSearchFeedback" type="secondary" @click="browseAll">
+                  {{ t('resourceCenter.discover.all') }}
+                </BButton>
+                <div v-else class="empty-actions">
                   <BButton
+                    type="secondary"
+                    :leading-icon="icon.resource.bookmark"
                     class="empty-action-btn"
                     @click="router.push('/manage/editBookmark/add')"
                     v-click-log="{ module: '资源中心', operation: '空状态创建书签' }"
@@ -419,6 +428,8 @@
                     {{ t('resourceCenter.emptyActionBookmark') }}
                   </BButton>
                   <BButton
+                    type="secondary"
+                    :leading-icon="icon.resource.note"
                     class="empty-action-btn"
                     @click="router.push('/noteLibrary/add')"
                     v-click-log="{ module: '资源中心', operation: '空状态创建笔记' }"
@@ -426,6 +437,8 @@
                     {{ t('resourceCenter.emptyActionNote') }}
                   </BButton>
                   <BButton
+                    type="secondary"
+                    :leading-icon="icon.toolbox.upload"
                     class="empty-action-btn"
                     @click="router.push('/cloudSpace')"
                     v-click-log="{ module: '资源中心', operation: '空状态上传文件' }"
@@ -446,28 +459,11 @@
                 ><BButton @click="retryMoreResults">{{ t('common.retry') }}</BButton></div
               >
             </div>
-          </BCard>
+          </main>
 
-          <aside v-if="!bookmark.isMobile" class="resource-inspector-pane">
-            <AiSkillPanel
-              v-if="searchAiVisible && explicitSearchAiResourceContext"
-              class="search-ai-panel"
-              :title="t('ai.entry.searchSkillTitle')"
-              :description="t('ai.entry.searchSkillDescription')"
-              skill-id="search.summarize_selected"
-              surface="search"
-              :resource-refs="searchAiResourceRefs"
-              :scope-label="searchAiScopeLabel"
-              :initial-input="searchAiInitialInput"
-              :actions="searchAiActions"
-              :show-prompt="false"
-              :show-grounding="false"
-              :auto-run-action-id="searchAiAutoRunActionId"
-              :icon-src="icon.ai.organize"
-              presentation="sidebar"
-            />
+          <aside v-if="!bookmark.isMobile && !exploring" v-auto-scrollbar class="resource-inspector-pane">
             <PublicResourceReader
-              v-else-if="inspectedResource?.origin === 'public'"
+              v-if="inspectedResource?.origin === 'public'"
               :key="inspectedResource.id"
               :resource-id="inspectedResource.id"
               embedded
@@ -488,7 +484,10 @@
               @analyze="openResourceAi"
               @inbox="(item) => handleItemMenu('addInbox', item)"
               @manage-tags="openSingleTagWorkspace"
-              @delete="(item) => handleItemMenu('delete', item)"
+              :todo-writable="todoWritable"
+              :todo-pending="todoPending"
+              @toggle-todo="handleTodoAction('toggle', $event)"
+              @delete="deleteInspectedResource"
             />
           </aside>
         </section>
@@ -497,76 +496,42 @@
 
     <BDrawer
       v-if="bookmark.isMobile"
+      show-handle
       :open="mobileFilterVisible"
       :title="t('resourceCenter.mobileFiltersTitle')"
       placement="bottom"
-      height="min(76dvh, 640px)"
-      body-padding="14px 16px max(18px, env(safe-area-inset-bottom))"
+      panel-class="resource-filter-drawer"
+      body-padding="var(--ui-space-14, 14px) var(--ui-space-16, 16px) 0"
       @close="mobileFilterVisible = false"
     >
       <div class="mobile-filter-drawer">
-        <div class="mobile-filter-field mobile-filter-search">
-          <label class="mobile-filter-label" for="mobile-filter-search-input">
-            {{ t('resourceCenter.searchFieldLabel') }}
-          </label>
-          <BInput
-            id="mobile-filter-search-input"
-            v-model:value="queryState.keyword"
-            :placeholder="t('resourceCenter.searchPlaceholder')"
-            height="40px"
-            clearable
-            @input="syncQueryDebounced"
-            @enter="submitSearch"
-          >
-            <template #prefix>
-              <SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" />
-            </template>
-          </BInput>
-        </div>
-
         <div class="mobile-filter-section">
-          <span class="mobile-filter-label">{{ t('resourceCenter.typeFilter') }}</span>
+          <span class="mobile-filter-label">{{ t('resourceCenter.scopeTitle') }}</span>
           <div class="mobile-filter-types">
             <BButton
-              v-for="type in SEARCH_CENTER_TYPE_LIST"
-              :key="type"
+              v-for="item in typeFilters"
+              :key="item.value"
               class="mobile-filter-type"
-              :class="{ active: isTypeSelected(type) }"
-              :aria-pressed="isTypeSelected(type)"
-              @click="toggleTypeFilter(type)"
+              :class="{ active: isTypeFilterActive(item.value) }"
+              :aria-pressed="isTypeFilterActive(item.value)"
+              @click="item.value === 'all' ? selectDesktopType('all') : toggleTypeFilter(item.value)"
             >
-              <span class="filter-dot" :class="`filter-dot--${type}`" aria-hidden="true"></span>
-              <span>{{ getSearchTypeLabel(t, type) }}</span>
-              <span class="filter-count">{{ summaryTotals[type] || 0 }}</span>
+              <SvgIcon
+                :src="item.value === 'all' ? icon.navigation.portal : getSearchTypeIcon(item.value)"
+                size="16"
+                aria-hidden="true"
+              />
+              {{ item.label }}<span class="filter-count">{{ item.count }}</span>
             </BButton>
           </div>
         </div>
-
-        <div class="mobile-filter-field">
-          <span class="mobile-filter-label">{{ t('resourceCenter.sort.label') }}</span>
-          <BSelect
-            class="mobile-filter-select"
-            :options="sortOptions"
-            v-model:value="queryState.sort"
-            @change="applyQueryState('切换排序')"
-          />
-        </div>
-
-        <div class="mobile-filter-field">
-          <span class="mobile-filter-label">{{ t('resourceCenter.date.label') }}</span>
-          <BSelect
-            class="mobile-filter-select"
-            :options="dateOptions"
-            v-model:value="queryState.date"
-            @change="applyQueryState('筛选时间范围')"
-          />
-        </div>
-
         <div class="mobile-filter-section">
           <span class="mobile-filter-label">{{ t('resourceCenter.resourceState') }}</span>
           <BButton
+            type="secondary"
             class="tagless-btn mobile-filter-toggle"
             :class="{ active: queryState.untagged }"
+            :aria-pressed="queryState.untagged"
             @click="toggleUntagged"
           >
             {{ t('resourceCenter.untagged') }}
@@ -574,8 +539,15 @@
         </div>
 
         <div v-if="tagOptions.length" class="mobile-filter-section">
-          <span class="mobile-filter-label">{{ t('resourceCenter.tagFilter') }}</span>
-          <BInput v-model:value="tagSearch" :placeholder="t('resourceCenter.tagSearchPlaceholder')" clearable />
+          <div class="tag-heading">
+            <span class="mobile-filter-label">{{ t('resourceCenter.tagFilter') }}</span>
+            <BButton v-if="queryState.tags.length" type="text" @click="clearTagFilters">{{
+              t('common.clear')
+            }}</BButton>
+          </div>
+          <BInput v-model:value="tagSearch" height="44px" :placeholder="t('resourceCenter.tagSearchPlaceholder')" clearable>
+            <template #prefix><SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" /></template>
+          </BInput>
           <div class="mobile-filter-tags">
             <ResourceTagChip
               v-for="tag in filteredTagOptions"
@@ -587,29 +559,58 @@
               :selected="queryState.tags.includes(tag)"
               show-selected-indicator
               @click="toggleTagFilter(tag)"
-            />
+            >
+              <template #label><SvgIcon v-if="!queryState.tags.includes(tag)" :src="icon.resource.tag" size="14" aria-hidden="true"/> {{ tag }}</template>
+            </ResourceTagChip>
           </div>
+          <span v-if="!filteredTagOptions.length" role="status">{{ t('resourceCenter.noTagMatches') }}</span>
         </div>
-
+        <div class="mobile-filter-order">
+          <BSelect
+            variant="compact"
+            :aria-label="t('resourceCenter.sort.label')"
+            :leading-icon="icon.cloudSpace.sort"
+            :options="sortOptions"
+            v-model:value="queryState.sort"
+            @change="applyQueryState('切换排序')"
+          />
+          <BSelect
+            variant="compact"
+            :aria-label="t('resourceCenter.date.label')"
+            :leading-icon="icon.todoWorkspace.calendar"
+            :options="dateOptions"
+            v-model:value="queryState.date"
+            @change="applyQueryState('筛选时间范围')"
+          />
+        </div>
+        <PublicSearchScopeControl v-if="showPublicScope" />
         <div class="mobile-filter-footer">
           <BButton :disabled="!hasActiveAdvancedFilters" @click="clearAdvancedFilters">
             {{ t('resourceCenter.clearFilters') }}
           </BButton>
-          <BButton type="primary" @click="mobileFilterVisible = false">{{ t('common.confirm') }}</BButton>
+          <BButton type="primary" :loading="viewState.loading" @click="mobileFilterVisible = false">{{
+            t('resourceCenter.discover.apply', { count: filteredResultTotal })
+          }}</BButton>
         </div>
       </div>
     </BDrawer>
     <BDrawer
-      v-if="bookmark.isMobile"
+      v-if="bookmark.isMobile || exploring"
       :open="mobileInspectorVisible"
       :title="t('resourceCenter.resourceDetails')"
-      placement="bottom"
-      height="min(82dvh, 720px)"
-      body-padding="14px 16px max(16px, env(safe-area-inset-bottom))"
+      :placement="bookmark.isMobile ? 'bottom' : 'right'"
+      width="var(--ui-layout-460, 460px)"
+      show-handle
+      :panel-class="
+        bookmark.isMobile ? 'resource-inspector-drawer inspector-sheet' : 'resource-inspector-drawer inspector-side'
+      "
+      height="auto"
+      body-padding="var(--ui-space-14, 14px) var(--ui-space-16, 16px) 0"
       @close="mobileInspectorVisible = false"
     >
       <PublicResourceReader
         v-if="inspectedResource?.origin === 'public'"
+        class="drawer-public-reader"
         :resource-id="inspectedResource.id"
         embedded
       />
@@ -629,9 +630,23 @@
         @analyze="openInspectedMobileAi"
         @inbox="(item) => handleItemMenu('addInbox', item)"
         @manage-tags="openSingleTagWorkspace"
-        @delete="(item) => handleItemMenu('delete', item)"
+        :todo-writable="todoWritable"
+        :todo-pending="todoPending"
+        @toggle-todo="handleTodoAction('toggle', $event)"
+        @delete="deleteInspectedResource"
       />
     </BDrawer>
+
+    <TodoUndoToast
+      v-if="todoUndo"
+      :action="todoUndo"
+      :loading="!!todoPending"
+      :mobile="bookmark.isMobile"
+      :class="{ 'above-batch': batchMode }"
+      :style="{ '--batch-inset': rangeSelection.inset + 'px' }"
+      @undo="todoActions.undoLast"
+      @dismiss="todoUndo = null"
+    />
 
     <BookmarkSnapshotModal
       v-if="archiveBookmarkId"
@@ -652,9 +667,9 @@
       :detail="batchActionDetail"
       :aria-label="t('resourceOutcome.batch.ariaLabel')"
       :clear-label="t('resourceOutcome.batch.clear')"
-      :show-clear="selectedCount > 0"
+      :show-clear="selectedCount > 0 && !allMatchingActive"
       :show-mobile-primary="false"
-      :primary-label="t('resourceOutcome.primaryAction')"
+      :primary-label="t('materialReview.title')"
       :more-label="t('common.more')"
       :primary-disabled="allMatchingActive || !selectedCount"
       :primary-disabled-reason="batchPrimaryDisabledReason"
@@ -676,9 +691,10 @@
       </template>
       <template #actions>
         <BButton
-          :disabled="selectionStore.busy || viewState.loading || !batchResultTotal"
+          :disabled="selectionStore.busy || viewState.loading || (!allMatchingActive && !batchResultTotal)"
+          :title="allMatchingActive ? undefined : t('resourceSelection.matchingScope')"
           @click="toggleSelectAllMatching()"
-          >{{ t('resourceSelection.allMatching') }}</BButton
+          >{{ matchingActionLabel }}</BButton
         >
         <BButton :disabled="!selectedCount" @click="batchAddToInbox">
           <SvgIcon :src="icon.contextMenu.inbox" size="16" aria-hidden="true" />
@@ -699,6 +715,8 @@
       v-model:open="outcomeDrawerOpen"
       :resources="outcomeResources"
       :quick-actions="searchOutcomeQuickActions"
+      :initial-result="explicitSearchAiResourceContext ? analysisResults.get(analysisKey) : undefined"
+      @analysis="rememberAnalysis"
       surface="search"
     />
 
@@ -713,6 +731,10 @@
 </template>
 
 <script setup lang="ts">
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
+  import SearchShelf from '@/components/searchCenter/SearchShelf.vue';
+  import { personalDeskOwner, readDesk, useDeskChanges, type DeskVisit } from '@/utils/deskHistory';
+  import SearchUsageHelp from '@/components/search/SearchUsageHelp.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
@@ -735,12 +757,11 @@
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
-  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import RightMenu from '@/components/base/RightMenu.vue';
@@ -750,6 +771,7 @@
     batchDeleteSearchResources,
     clearGlobalSearchCache,
     fetchGlobalSearch,
+    fetchSearchDiscovery,
     previewSearchBatchSelection,
     type BatchResourceItem,
     type BatchSelection,
@@ -772,7 +794,7 @@
     type ResourceSort,
     type ResourceView,
   } from '@/components/searchCenter/searchUtils.ts';
-  import { getSearchTypeLabel, SEARCH_CENTER_TYPE_LIST } from '@/components/searchCenter/searchMeta.ts';
+  import { getSearchTypeIcon, getSearchNoteTypeLabel, getSearchTypeLabel, SEARCH_CENTER_TYPE_LIST } from '@/components/searchCenter/searchMeta.ts';
   import {
     isTaggableResourceType,
     TAGGABLE_RESOURCE_TYPES,
@@ -789,17 +811,22 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
-  import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import { isAiDocumentFileNameSupported } from '@lightnote/shared';
-  import type { AiSkillResourceRef } from '@lightnote/shared/ai-skill-protocol';
+  import type { AiSkillResourceRef, AiSkillResponse } from '@lightnote/shared/ai-skill-protocol';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { SEARCH_PAGE_SIZE, mergeResourcePage } from '@/utils/resourcePagination';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import TagMatchStrip from '@/components/searchCenter/TagMatchStrip.vue';
   import ResourceTagFilterPopover from '@/components/searchCenter/ResourceTagFilterPopover.vue';
+  import TodoUndoToast from '@/components/todo/TodoUndoToast.vue';
+  import { useSearchTodoActions } from '@/components/searchCenter/useSearchTodoActions';
   import ResourceInspectorPanel from '@/components/searchCenter/ResourceInspectorPanel.vue';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { findVerticalScrollContainer } from '@/utils/scrolling';
+  import {
+    findVerticalScrollContainer,
+    scrollNearestHorizontallyIntoContainer,
+    scrollNearestIntoContainer,
+  } from '@/utils/scrolling';
   import {
     trackSearchReturnNavigation,
     resolveSearchReturnPath,
@@ -823,6 +850,7 @@
   const router = useRouter();
   const user = useUserStore();
   const publicScope = usePublicResourceScope();
+  const showPublicScope = computed(() => publicScope.eligible && publicScope.caps.enabled);
   const publicSearchFailed = ref(false);
   const appendError = ref(false);
   const personalSummaryTotals = ref<Record<string, number>>({});
@@ -835,7 +863,7 @@
   const { t } = useI18n();
 
   const SEARCH_VIEW_STORAGE_KEY = 'resource-center-view-mode';
-  const SEARCH_QUERY_KEYS = ['q', 'type', 'sort', 'view', 'tags', 'date', 'untagged', 'public'] as const;
+  const SEARCH_QUERY_KEYS = ['q', 'type', 'sort', 'view', 'tags', 'date', 'untagged', 'public', 'browse'] as const;
   const SKELETON_DELAY_MS = 140;
   const syncTimer = ref<number | null>(null);
   const isRouteApplying = ref(false);
@@ -854,9 +882,12 @@
   });
   const tagSearch = ref('');
   const showLoadingSkeleton = ref(false);
-  const scopeTypesExpanded = ref(true);
-  const scopeStateExpanded = ref(true);
-  const scopeTagsExpanded = ref(true);
+  const browse = ref(false);
+  const homePickerOpen = ref(false);
+  const visits = ref<DeskVisit[]>([]);
+  const historyCount = ref(0);
+  const shelfItems = ref<DisplaySearchItem[]>([]);
+  const popularTags = ref<string[]>([]);
   let skeletonTimer: number | null = null;
   const resultScrollRef = ref<HTMLElement | null>(null);
 
@@ -937,25 +968,40 @@
     error: null,
   });
 
+  const refreshLoadedResults = () => loadData(true, SKELETON_DELAY_MS, false, true, true);
   const selectionSession = useResourceSelection(
     'search',
     computed(() => viewState.rawItems.filter((item) => item.origin !== 'public' && isTaggableResourceType(item.type))),
     undefined,
     computed(() => viewState.loading),
-    () => loadData(true, SKELETON_DELAY_MS, false, true, true),
+    refreshLoadedResults,
   );
   const selectedIds = selectionSession.ids;
-  const searchAiVisible = ref(false);
   const outcomeDrawerOpen = ref(false);
   const outcomeResources = ref<ResourceOutcomeResource[]>([]);
   watch(outcomeDrawerOpen, (open) => {
-    if (!open) selectionSession.finish();
+    if (!open) {
+      explicitSearchAiResourceContext.value=null;
+      selectionSession.finish();
+    }
   });
   const explicitSearchAiResourceContext = ref<{
     ref: AiSkillResourceRef;
     type: TaggableResourceType;
     title: string;
+    updatedAt: number;
   } | null>(null);
+  const analysisResults = new Map<string, AiSkillResponse>();
+  watch(() => [user.id, user.adminContext], () => {
+    closeSearchAi();
+    analysisResults.clear();
+  }, { flush: 'sync' });
+  const analysisKey = computed(() => JSON.stringify([user.id, user.adminContext, explicitSearchAiResourceContext.value]));
+  function rememberAnalysis(result: AiSkillResponse) {
+    if (!explicitSearchAiResourceContext.value || !result.sources.length || result.skillId!=='search.summarize_selected') return;
+    if (analysisResults.size >= 30) analysisResults.delete(analysisResults.keys().next().value!);
+    analysisResults.set(analysisKey.value, result);
+  }
   const allMatchingSummary = computed(() => selectionStore.query?.summary || null);
   const excludedSelectionIds = computed({
     get: () => (selectionStore.query?.excludedItems || []).map(getItemSelectionKey),
@@ -966,8 +1012,7 @@
   });
   const selectionPreviewLoading = ref(false);
 
-  // 移动端强制卡片视图:列表视图会把卡片撑得很宽导致横向滚动,且移动端列表/卡片无实质差异
-  const effectiveView = computed<ResourceView>(() => (bookmark.isMobile ? 'card' : queryState.view));
+  const effectiveView = computed<ResourceView>(() => queryState.view);
 
   const sortOptions = computed(() => [
     { value: 'relevance', label: t('resourceCenter.sort.relevance') },
@@ -996,34 +1041,42 @@
 
   const allVisibleItems = computed(() => visibleGroups.value.flatMap((group) => group.items));
   const inspectedResourceKey = ref('');
-  const inspectedResource = computed(
-    () =>
-      allVisibleItems.value.find((item) => getItemSelectionKey(item) === inspectedResourceKey.value) ||
-      allVisibleItems.value[0] ||
-      null,
+  const hasActiveAdvancedFilters = computed(() =>
+    Boolean(
+      queryState.tags.length ||
+      queryState.date !== 'all' ||
+      queryState.untagged ||
+      queryState.types.length ||
+      queryState.sort !== defaultSortForKeyword(queryState.keyword),
+    ),
+  );
+  const showSearchFeedback = computed(() => Boolean(queryState.keyword.trim() || hasActiveAdvancedFilters.value));
+  const showShelf = computed(() => !browse.value && !showSearchFeedback.value && !batchMode.value);
+  const exploring = computed(() => showShelf.value || homePickerOpen.value);
+  const inspectedResource = computed(() =>
+    exploring.value
+      ? shelfItems.value.find((item) => getItemSelectionKey(item) === inspectedResourceKey.value) || null
+      : allVisibleItems.value.find((item) => getItemSelectionKey(item) === inspectedResourceKey.value) ||
+        allVisibleItems.value[0] ||
+        null,
   );
   const activeInspectedResourceKey = computed(() =>
     inspectedResource.value ? getItemSelectionKey(inspectedResource.value) : '',
   );
+  watch(activeInspectedResourceKey, (key) => {
+    const target = explicitSearchAiResourceContext.value;
+    if (target && key !== getItemSelectionKey({ type: target.type, id: target.ref.id })) closeSearchAi();
+  });
   const publication = useSearchResourcePublication(
     computed(() => {
       const item = inspectedResource.value;
-      const inspectorVisible = bookmark.isMobile ? mobileInspectorVisible.value : !searchAiVisible.value;
+      const inspectorVisible = bookmark.isMobile || exploring.value ? mobileInspectorVisible.value : !outcomeDrawerOpen.value;
       if (!inspectorVisible || !item || item.origin === 'public') return null;
       if (item.type !== 'bookmark' && (item.type !== 'note' || item.raw?.type === 'drawing')) return null;
       return { kind: item.type, sourceId: item.id, title: item.title };
     }),
   );
-  const RESOURCE_INSPECTOR_ICONS: Record<SearchCenterType, string> = {
-    todo: icon.todoWorkspace.checkSquare,
-    bookmark: icon.resource.bookmark,
-    note: icon.resource.note,
-    file: icon.resource.file,
-  };
-  const inspectedResourceIcon = computed(() => {
-    const type = inspectedResource.value?.type;
-    return type && type !== 'tag' ? RESOURCE_INSPECTOR_ICONS[type] : icon.resource.bookmark;
-  });
+  const inspectedResourceIcon = computed(() => getSearchTypeIcon(inspectedResource.value?.type ?? 'bookmark'));
   function compactInspectorText(value: unknown, format = '') {
     const source = String(value || '');
     if (!source) return '';
@@ -1054,11 +1107,7 @@
       '-'
     );
   });
-  const inspectedNoteTypeLabel = computed(() => {
-    const format = String(inspectedResource.value?.raw?.type || 'html').toLowerCase();
-    const key = format === 'drawing' ? 'drawing' : format === 'markdown' || format === 'md' ? 'markdown' : 'html';
-    return t('resourceCenter.noteTypes.' + key);
-  });
+  const inspectedNoteTypeLabel = computed(() => getSearchNoteTypeLabel(t, inspectedResource.value?.raw?.type));
   // 标签是筛选条件与空间导航，不进入资源勾选、批量处理或右侧检查器。
   const selectableVisibleItems = computed(() =>
     allVisibleItems.value.filter((item) => item.origin !== 'public' && isTaggableResourceType(item.type)),
@@ -1067,13 +1116,28 @@
   const batchResultTotal = computed(() =>
     batchTypes.value.reduce((sum, type) => sum + Number(personalSummaryTotals.value[type] || 0), 0),
   );
-  watch(batchTypes, (types) => {
-    if (!types.length) exitBatchMode();
+  // 按完整匹配数判断，首屏只加载出待办时仍可能有下一页资料。
+  const todoOnly = computed(() =>
+    !batchTypes.value.length ||
+    (selectedTypes.value.includes('todo') && summaryTotals.value.todo > 0 &&
+      batchTypes.value.every((type) => !summaryTotals.value[type])),
+  );
+  const manageInToolbar = computed(() => todoOnly.value && !batchMode.value);
+  watch([todoOnly, () => selectedIds.value.length, () => selectionStore.query], () => {
+    if (batchMode.value && todoOnly.value && !selectedIds.value.length && !selectionStore.query) exitBatchMode();
   });
+
+  function manageTodos() {
+    if (syncTimer.value) clearTimeout(syncTimer.value);
+    void router.push({ path: '/inbox', query: { tab: 'todo', todoSearch: queryState.keyword.trim() } });
+  }
   const filteredResultTotal = computed(() =>
     selectedTypes.value.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0),
   );
   const allMatchingActive = computed(() => allMatchingSummary.value?.mode === 'allMatching');
+  const matchingActionLabel = computed(() =>
+    t(allMatchingActive.value ? 'resourceSelection.cancelMatching' : 'resourceSelection.selectMatching'),
+  );
   const rangeSelection = useRangeSelection({
     active: batchMode,
     mobile: () => bookmark.isMobile,
@@ -1136,13 +1200,14 @@
   const mobileBatchActions = computed<MobilePageActionItem[]>(() => [
     {
       key: 'allMatching',
-      label: t('resourceSelection.allMatching'),
+      label: matchingActionLabel.value,
+      description: allMatchingActive.value ? undefined : t('resourceSelection.matchingScope'),
       icon: icon.filterPanel.check,
-      disabled: selectionStore.busy || viewState.loading || !batchResultTotal.value,
+      disabled: selectionStore.busy || viewState.loading || (!allMatchingActive.value && !batchResultTotal.value),
     },
     {
       key: 'outcome',
-      label: t('resourceOutcome.primaryAction'),
+      label: t('materialReview.title'),
       icon: icon.common.magicWand,
       disabled: allMatchingActive.value || selectedCount.value < 1,
       description: batchPrimaryDisabledReason.value || undefined,
@@ -1173,7 +1238,7 @@
       dividerBefore: true,
       disabled: selectedCount.value < 1,
     },
-  ]);
+  ].filter((action) => !allMatchingActive.value || action.key !== 'clear'));
   const searchOutcomeQuickActions = computed<ResourceOutcomeQuickAction[]>(() => [
     {
       id: 'summarize',
@@ -1214,96 +1279,21 @@
     const keyword = tagSearch.value.trim().toLocaleLowerCase();
     return keyword ? tagOptions.value.filter((tag) => tag.toLocaleLowerCase().includes(keyword)) : tagOptions.value;
   });
-  const selectedSearchAiResourceRefs = computed<AiSkillResourceRef[]>(() =>
-    selectionSession.items.value.map((item) => ({
-      type: item.type as AiSkillResourceRef['type'],
-      id: String(item.id),
-    })),
-  );
-  const searchAiResourceRefs = computed<AiSkillResourceRef[]>(() =>
-    explicitSearchAiResourceContext.value
-      ? [explicitSearchAiResourceContext.value.ref]
-      : selectedSearchAiResourceRefs.value,
-  );
-  const searchAiInitialInput = computed<Record<string, unknown>>(() => ({}));
-  const searchAiScopeLabel = computed(() => {
-    const resource = explicitSearchAiResourceContext.value;
-    if (resource) {
-      return t('ai.entry.resourceScope', {
-        type: getSearchTypeLabel(t, resource.type),
-        title: resource.title || t('inbox.untitled'),
-      });
-    }
-    return searchAiResourceRefs.value.length
-      ? t('ai.entry.selectedScope', { count: searchAiResourceRefs.value.length })
-      : '';
-  });
-  const searchAiInitialPrompt = computed(() => {
-    const resource = explicitSearchAiResourceContext.value;
-    if (!resource) return '';
-    return t('ai.entry.analyzeResourcePrompt', {
-      type: getSearchTypeLabel(t, resource.type),
-      title: resource.title || t('inbox.untitled'),
-    });
-  });
-  const searchAiAutoRunActionId = computed(() => {
-    if (explicitSearchAiResourceContext.value) return 'analyze';
-    return searchAiResourceRefs.value.length === 1 ? 'summarize' : '';
-  });
-  const searchAiActions = computed(() => {
-    const actions: Array<{
-      id: string;
-      label: string;
-      skillId: string;
-      input: Record<string, unknown>;
-    }> = [];
-    if (explicitSearchAiResourceContext.value) {
-      actions.push({
-        id: 'analyze',
-        label: t('ai.entry.analyzeAgain'),
-        skillId: 'search.summarize_selected',
-        input: { instruction: searchAiInitialPrompt.value },
-      });
-    } else if (searchAiResourceRefs.value.length) {
-      actions.push({
-        id: 'summarize',
-        label: t('ai.entry.summarizeSelected'),
-        skillId: 'search.summarize_selected',
-        input: { instruction: t('ai.entry.summarizeSelectedInstruction') },
-      });
-    }
-    if (!explicitSearchAiResourceContext.value && searchAiResourceRefs.value.length >= 2) {
-      actions.push({
-        id: 'compare',
-        label: t('ai.entry.compareSelected'),
-        skillId: 'search.compare_selected',
-        input: { instruction: t('ai.entry.compareSelectedInstruction') },
-      });
-    }
-    return actions;
-  });
-  const hasActiveAdvancedFilters = computed(
-    () =>
-      queryState.tags.length > 0 ||
-      queryState.date !== 'all' ||
-      queryState.untagged ||
-      queryState.types.length > 0 ||
-      queryState.sort !== defaultSortForKeyword(queryState.keyword),
-  );
   const mobileActiveFilterCount = computed(
     () =>
       queryState.tags.length +
       Number(queryState.date !== 'all') +
       Number(queryState.untagged) +
-      // 类型 Tab 已收进抽屉，类型条件计入「筛选 N」角标
-      Number(queryState.types.length > 0) +
+      Number(queryState.types.length > 1) +
       Number(queryState.sort !== defaultSortForKeyword(queryState.keyword)),
   );
+
+
 
   const typeFilters = computed(() => [
     {
       value: 'all' as const,
-      label: t('resourceCenter.types.allResults'),
+      label: t('resourceCenter.types.all'),
       count: SEARCH_CENTER_TYPE_LIST.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0),
     },
     ...SEARCH_CENTER_TYPE_LIST.map((type) => ({
@@ -1313,31 +1303,6 @@
     })),
   ]);
 
-  const desktopTypeSummary = computed(() => {
-    if (!queryState.types.length) {
-      return {
-        ...typeFilters.value[0],
-        label: queryState.keyword.trim() ? t('resourceCenter.results') : t('resourceCenter.recentContent'),
-      };
-    }
-    if (queryState.types.length === 1) {
-      return typeFilters.value.find((item) => item.value === queryState.types[0]) || typeFilters.value[0];
-    }
-    return {
-      value: 'all' as const,
-      label: t('resourceCenter.types.selectedCount', { count: queryState.types.length }),
-      count: filteredResultTotal.value,
-    };
-  });
-  // 类型 Tab 移入抽屉后，这里承担「结果总数 + 各类型数量」的概览职责
-  const mobileResultSubtitle = computed(() => {
-    const total = t('resourceCenter.totalCount', { count: filteredResultTotal.value });
-    const breakdown = selectedTypes.value
-      .filter((type) => Number(summaryTotals.value[type] || 0) > 0)
-      .map((type) => `${getSearchTypeLabel(t, type)} ${summaryTotals.value[type]}`)
-      .join(' · ');
-    return breakdown ? `${total} · ${breakdown}` : total;
-  });
   function menuForSearchItem(item: DisplaySearchItem) {
     const openItem = {
       key: 'open',
@@ -1374,19 +1339,12 @@
     return type === 'all' ? queryState.types.length === 0 : queryState.types.includes(type);
   }
 
-  // 抽屉里的类型是多选：空数组表示全选（与 URL 协议一致），
-  // 取消最后一个会让结果永远为空，因此忽略这次点击而不是清空。
-  function isTypeSelected(type: SearchCenterType) {
-    return queryState.types.length === 0 || queryState.types.includes(type);
-  }
-
   function toggleTypeFilter(type: SearchCenterType) {
-    const selected = new Set(queryState.types.length ? queryState.types : SEARCH_CENTER_TYPE_LIST);
+    const selected = new Set(queryState.types);
     if (selected.has(type)) selected.delete(type);
     else selected.add(type);
-    const next = SEARCH_CENTER_TYPE_LIST.filter((item) => selected.has(item));
-    if (!next.length) return;
-    queryState.types = next.length === SEARCH_CENTER_TYPE_LIST.length ? [] : next;
+    queryState.types = SEARCH_CENTER_TYPE_LIST.filter(item => selected.has(item));
+    if (queryState.types.length === SEARCH_CENTER_TYPE_LIST.length) queryState.types = [];
     applyQueryState('筛选资源类型');
   }
 
@@ -1463,11 +1421,13 @@
       title: String(rawItem.title || rawItem.name || rawItem.fileName || rawItem.label || '').trim(),
       description: String(rawItem.description || rawItem.desc || '').trim(),
       extra: rawItem.extra ? String(rawItem.extra) : '',
+      path: rawItem.path,
       category: rawItem.category,
       url: rawItem.url,
       route: rawItem.route,
       iconUrl: rawItem.iconUrl,
       tags: Array.isArray(rawItem.tags) ? rawItem.tags : [],
+      titleMatch: rawItem.titleMatch,
       matchReason: rawItem.matchReason ? String(rawItem.matchReason) : undefined,
       snippet: rawItem.snippet ? String(rawItem.snippet) : undefined,
       status: rawItem.status,
@@ -1500,6 +1460,8 @@
       queryState.date = parseDate(Array.isArray(route.query.date) ? route.query.date[0] : route.query.date);
       const untaggedRaw = Array.isArray(route.query.untagged) ? route.query.untagged[0] : route.query.untagged;
       queryState.untagged = String(untaggedRaw || '0') === '1';
+      // 从带关键词或筛选的直达链接进入后，移除最后一个条件仍应停在结果页。
+      browse.value = route.query.browse === '1' || showSearchFeedback.value;
     } finally {
       isRouteApplying.value = false;
     }
@@ -1509,6 +1471,7 @@
     const q = queryState.keyword.trim();
     return {
       ...(publicScope.included || route.query.public !== undefined ? { public: publicScope.included ? '1' : '0' } : {}),
+      ...(browse.value && !showSearchFeedback.value ? { browse: '1' } : {}),
       ...(q ? { q } : {}),
       ...(queryState.types.length ? { type: queryState.types.join(',') } : {}),
       ...(queryState.sort !== defaultSortForKeyword(q) ? { sort: queryState.sort } : {}),
@@ -1573,7 +1536,7 @@
         usingPersonalFallback = true;
       }
     }
-    const result = await fetchGlobalSearch(keyword, pageSize, force, query, { activity: append ? 'incremental' : 'foreground' });
+    const result = await fetchGlobalSearch(keyword, pageSize, force, { ...query, includeTodoTotal: true }, { activity: append ? 'incremental' : 'foreground' });
     return { ...result, publicSearchFailed: usingPersonalFallback };
   }
 
@@ -1593,7 +1556,8 @@
       ? readSearchReturn(searchReturnScope.value, route.fullPath, effectiveView.value)
       : null;
     const loadedCount = returnSnapshot?.loadedCount ?? (preserveLoaded ? viewState.rawItems.length : 0);
-    if (append && (viewState.loading || viewState.loadingMore || !viewState.hasMore)) return false;
+    if (append && (exploring.value || viewState.loading || viewState.loadingMore || !viewState.hasMore)) return false;
+    const loadingShelf = showShelf.value;
     const seq = append ? requestSeq : ++requestSeq;
     if (!append) {
       appendError.value = false;
@@ -1632,6 +1596,20 @@
     try {
       await publicScope.ensure();
       if (seq !== requestSeq) return false;
+      if (loadingShelf) {
+        const history = readDesk(personalDeskOwner(user)).opened;
+        const shelf = await fetchSearchDiscovery(history.map((entry) => entry.key), { silent });
+        if (seq !== requestSeq) return false;
+        visits.value = history;
+        popularTags.value = shelf.popularTags || [];
+        historyCount.value = shelf.historyCount || 0;
+        shelfItems.value = mapDisplayItems(normalizeSearchResultItems(shelf), '');
+        viewState.tagOptions = shelf.tagOptions || [];
+        viewState.rawItems = [];
+        viewState.tagMatches = [];
+        viewState.error = null;
+        return true;
+      }
       const res = await fetchSearchPage(
         queryState.keyword,
         SEARCH_PAGE_SIZE,
@@ -1733,6 +1711,10 @@
       const requestError = error as Error & { requestId?: string };
       // 静默刷新失败必须保留旧结果:下拉一下就把列表清成错误态,比不刷新更糟
       if (!append && !silent) {
+        if (loadingShelf) {
+          shelfItems.value = [];
+          popularTags.value = [];
+        }
         viewState.rawItems = [];
         viewState.tagMatches = [];
         summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
@@ -1799,6 +1781,8 @@
   }
 
   function syncQueryNow() {
+    if (syncTimer.value) clearTimeout(syncTimer.value);
+    syncTimer.value = null;
     const query = buildQueryPayload();
     if (isSameSearchQuery(query)) {
       viewState.loading = false;
@@ -1809,16 +1793,14 @@
   }
 
   function reconcileImplicitSortForKeyword() {
-    const routeKeyword = normalizeQueryValue(route.query.q);
-    const routeHasExplicitSort = Boolean(normalizeQueryValue(route.query.sort));
-    if (routeHasExplicitSort) return;
-    if (queryState.sort === defaultSortForKeyword(routeKeyword)) {
+    if (!normalizeQueryValue(route.query.sort)) {
       queryState.sort = defaultSortForKeyword(queryState.keyword);
     }
   }
 
   function syncQueryDebounced() {
     if (syncTimer.value) clearTimeout(syncTimer.value);
+    if (queryState.keyword.trim()) browse.value = true;
     reconcileImplicitSortForKeyword();
     viewState.loading = true;
     syncTimer.value = window.setTimeout(syncQueryNow, 250);
@@ -1838,7 +1820,26 @@
     selectionSession.clear();
   }
 
+  function previewShelfItem(item: DisplaySearchItem) {
+    inspectResource(item);
+    mobileInspectorVisible.value = true;
+  }
+  function browseAll() {
+    browse.value = true;
+    if (showSearchFeedback.value) {
+      queryState.keyword = '';
+      clearAdvancedFilters();
+    } else applyQueryState('查看全部资源');
+  }
+  function openFilters() {
+    if (exploring.value) browseAll();
+    tagSearch.value = '';
+    mobileFilterVisible.value = true;
+  }
+
   function submitSearch() {
+    if (!queryState.keyword.trim()) browse.value = true;
+    focusSearchInput();
     reconcileImplicitSortForKeyword();
     const q = queryState.keyword.trim();
     if (q) {
@@ -1852,6 +1853,26 @@
     queryState.types = type === 'all' ? [] : [type];
     queryState.type = type;
     applyQueryState(`切换资源类型【${getSearchTypeLabel(t, type)}】`);
+  }
+
+  function navigateScopes(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'));
+    const index = buttons.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    const last = buttons.length - 1;
+    const targets: Record<string, number> = {
+      ArrowLeft: index ? index - 1 : last,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    };
+    const target = buttons[targets[event.key]];
+    if (!target) return;
+    event.preventDefault();
+    target.focus({ preventScroll: true });
+    scrollNearestHorizontallyIntoContainer(event.currentTarget as HTMLElement, target);
+    target.click();
   }
 
   function openTagMatch(item: TagMatchItem) {
@@ -1889,16 +1910,20 @@
 
   function clearKeyword() {
     queryState.keyword = '';
+    browse.value = true;
     reconcileImplicitSortForKeyword();
+    focusSearchInput();
     applyQueryState('清空搜索关键词');
   }
 
   function toggleUntagged() {
     queryState.untagged = !queryState.untagged;
+    if (queryState.untagged) queryState.tags = [];
     applyQueryState('筛选无标签资源');
   }
 
   function toggleTagFilter(tag: string) {
+    queryState.untagged = false;
     if (queryState.tags.includes(tag)) {
       queryState.tags = queryState.tags.filter((item) => item !== tag);
     } else {
@@ -1919,21 +1944,31 @@
     inspectedResourceKey.value = '';
     mobileInspectorVisible.value = false;
     mobileFilterVisible.value = false;
+    browse.value = false;
+    homePickerOpen.value = false;
     queryState.keyword = '';
-    queryState.type = 'all';
-    clearAdvancedFilters();
+    resetFilters();
+    applyQueryState('返回查找首页');
+    if (!bookmark.isMobile) focusSearchInput();
     void nextTick(() => {
       resultScrollRef.value?.scrollTo({ top: 0 });
-      document.querySelector<HTMLElement>('.search-center-route .search-page')?.scrollTo({ top: 0 });
+      document.querySelector<HTMLElement>('.search-center-route .search-layout')?.scrollTo({ top: 0 });
     });
   }
   function clearAdvancedFilters() {
+    browse.value = true;
+    resetFilters();
+    applyQueryState('清空筛选');
+  }
+
+  function resetFilters() {
+    tagSearch.value = '';
+    queryState.type = 'all';
     queryState.tags = [];
     queryState.date = 'all';
     queryState.untagged = false;
     queryState.types = [];
     queryState.sort = defaultSortForKeyword(queryState.keyword);
-    applyQueryState('清空筛选');
   }
 
   /**
@@ -1952,6 +1987,12 @@
       if (silent) throw error;
     }
   }
+
+  useDeskChanges(user, ({ opened }) => {
+    if (!showShelf.value || JSON.stringify(opened) === JSON.stringify(visits.value)) return;
+    // 只更新首页，保留当前筛选、分页和检查器。
+    void loadData(true, SKELETON_DELAY_MS, false, true).catch(() => {});
+  });
 
   function openItem(item: DisplaySearchItem) {
     if (item.type === 'note') inspectedResourceKey.value = getItemSelectionKey(item);
@@ -2009,7 +2050,7 @@
   }
 
   function toggleBatchMode() {
-    if (!batchTypes.value.length) return;
+    if (!batchMode.value && !selectableVisibleItems.value.length) return;
     batchMode.value = !batchMode.value;
     closeSearchAi();
     outcomeDrawerOpen.value = false;
@@ -2094,7 +2135,7 @@
     };
     if (op.items.length) {
       Alert.alert({
-        title: t('resourceSelection.allMatching'),
+        title: t('resourceSelection.selectMatching'),
         content: t('resourceSelection.replace', { count: op.items.length }),
         onOk: preview,
         onCancel: () => selectionStore.finish(op),
@@ -2124,6 +2165,7 @@
   watch(
     () => matchingQueryKey(),
     (key) => {
+      closeSearchAi();
       if (selectionStore.query && key !== matchingQueryKey(selectionStore.query.query)) {
         selectionStore.query = null;
         selectionStore.busy = false;
@@ -2134,7 +2176,7 @@
   );
 
   function closeSearchAi() {
-    searchAiVisible.value = false;
+    if (explicitSearchAiResourceContext.value) outcomeDrawerOpen.value=false;
     explicitSearchAiResourceContext.value = null;
   }
 
@@ -2170,10 +2212,18 @@
       ref: { type: item.type as AiSkillResourceRef['type'], id: String(item.id) },
       type: item.type,
       title: String(item.title || '').trim(),
+      updatedAt: item.updatedAtMs,
     };
-    searchAiVisible.value = true;
+    outcomeResources.value = [
+      {
+        type: item.type,
+        id: String(item.id),
+        title: item.title || t('inbox.untitled'),
+        quickReadable: item.type !== 'file' || isAiDocumentFileNameSupported(item.title),
+      },
+    ];
+    outcomeDrawerOpen.value = true;
   }
-
   function snapshotDisplaySearchItem(item: DisplaySearchItem): DisplaySearchItem {
     return {
       ...item,
@@ -2187,6 +2237,32 @@
     return closeCurrentMobileOverlayThen(() => {
       mobileInspectorVisible.value = false;
     }, next);
+  }
+
+  const todoActions = useSearchTodoActions(refreshLoadedResults);
+  const { writable: todoWritable, pending: todoPending, undo: todoUndo } = todoActions;
+
+  function handleTodoAction(action: 'toggle' | 'remove', item: DisplaySearchItem) {
+    const snapshot = snapshotDisplaySearchItem(item);
+    const key = getItemSelectionKey(snapshot);
+    const path = route.fullPath;
+    const scope = searchReturnScope.value;
+    const identity = searchIdentityVersion();
+    const stillInspecting = () =>
+      path === route.fullPath && scope === searchReturnScope.value &&
+      identity === searchIdentityVersion() && activeInspectedResourceKey.value === key;
+    const apply = () => {
+      if (!stillInspecting()) return;
+      inspectedResourceKey.value = key;
+      return action === 'remove' ? todoActions.remove(snapshot, stillInspecting) : todoActions.toggle(snapshot);
+    };
+    if (mobileInspectorVisible.value) void closeMobileInspectorThen(apply);
+    else void apply();
+  }
+
+  function deleteInspectedResource(item: DisplaySearchItem) {
+    if (item.type === 'todo') handleTodoAction('remove', item);
+    else handleItemMenu('delete', item);
   }
 
   function openInspectedMobileResource(item: DisplaySearchItem) {
@@ -2280,9 +2356,11 @@
     const typeLabel = getSearchTypeLabel(t, resourceType);
     const name = item.title || '-';
     Alert.alert({
-      title: t('resourceCenter.batch.deleteConfirmTitle'),
+      title: t('inbox.deleteConfirmTitle'),
       content: t('resourceCenter.deleteConfirmTrash', { type: typeLabel, name }),
-      okText: t('resourceCenter.batch.deleteConfirmOk'),
+      keyboard: true,
+      okType: 'danger',
+      okText: t('inbox.deleteConfirmOk'),
       cancelText: t('resourceCenter.batch.deleteConfirmCancel'),
       async onOk() {
         try {
@@ -2347,6 +2425,8 @@
     Alert.alert({
       title: t('resourceCenter.batch.deleteConfirmTitle'),
       content: t('resourceCenter.batch.deleteConfirmContent', { count: requestedCount }),
+      keyboard: true,
+      okType: 'danger',
       okText: t('resourceCenter.batch.deleteConfirmOk'),
       cancelText: t('resourceCenter.batch.deleteConfirmCancel'),
       onCancel: () => selectionSession.finish(op),
@@ -2394,10 +2474,11 @@
     enabled: computed(() => publicScope.included),
     refresh: async () => {
       await publicScope.ensure(true);
-      if (publicScope.included) await loadData(true, SKELETON_DELAY_MS, false, true, true);
+      if (publicScope.included) await refreshLoadedResults();
     },
     canRefresh: () => !viewState.loading && !viewState.loadingMore,
   });
+  let dataTarget = '';
   let isInitialRouteLoad = true;
   watch(
     // 移动抽屉会用同 URL 的 history state 管理返回栈；可见 URL 变化只同步筛选，显式选择由模块会话维护。
@@ -2408,13 +2489,22 @@
       archiveBookmarkId.value = '';
       archiveOriginalUrl.value = '';
       archiveCapture = null;
-      if (route.path !== '/search') return;
+      if (route.path !== '/search') {
+        dataTarget = '';
+        return;
+      }
       mobileInspectorVisible.value = false;
       const identityChanged = Boolean(
         previous?.[1] && (previous[1] !== searchReturnScope.value || previous[2] !== searchIdentityVersion()),
       );
       if (identityChanged) {
         requestSeq += 1;
+        homePickerOpen.value = false;
+        mobileFilterVisible.value = false;
+        shelfItems.value = [];
+        visits.value = [];
+        popularTags.value = [];
+        historyCount.value = 0;
         viewState.rawItems = [];
         viewState.tagOptions = [];
         viewState.tagMatches = [];
@@ -2424,13 +2514,34 @@
         summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
         personalSummaryTotals.value = {};
       }
+      const priorTarget = dataTarget;
       applyRouteState(identityChanged);
+      dataTarget = JSON.stringify([
+        showShelf.value,
+        queryState.keyword,
+        queryState.types,
+        queryState.sort,
+        queryState.tags,
+        queryState.date,
+        queryState.untagged,
+        publicScope.included,
+      ]);
       if (
         identityChanged &&
         route.query.public !== undefined &&
         String(route.query.public) !== (publicScope.included ? '1' : '0')
       ) {
+        dataTarget = '';
         void router.replace({ path: '/search', query: { ...route.query, public: publicScope.included ? '1' : '0' } });
+        return;
+      }
+      if (!identityChanged && priorTarget === dataTarget && !isInitialRouteLoad) {
+        viewState.loading = false;
+        nextTick(() => {
+          const root = resultScrollRef.value;
+          const active = root?.querySelector<HTMLElement>('.result-item--inspected');
+          if (root && active) scrollNearestIntoContainer(root, active);
+        });
         return;
       }
       nextTick(() => {
@@ -2439,6 +2550,7 @@
       });
       // 模块级搜索缓存用于同页筛选/视图切换，不能跨页面进入继续充当资源事实源。
       // 每次 SearchCenter 重新挂载时强制请求一次，确保新增、编辑或删除后的资源立即可见。
+      if (isInitialRouteLoad) clearGlobalSearchCache();
       const force = isInitialRouteLoad || identityChanged;
       isInitialRouteLoad = false;
       void loadData(force);
@@ -2453,6 +2565,10 @@
     },
   );
 
+  watch(exploring, () => {
+    mobileInspectorVisible.value = false;
+    void setupResultLoadObserver();
+  });
   watch(
     () => bookmark.isMobile,
     () => {
@@ -2492,16 +2608,17 @@
     showNotification: false,
   });
 
-  // 完整搜索页是二级页面：返回发起搜索的来源页，没有历史时回落资料首页
+  // 结果页先回查找首页，首页再回来源页。
   function leaveSearchPage() {
     if (batchMode.value) exitBatchMode();
+    else if (!exploring.value) resetSearchView();
     else returnToPreviousPage(router, '/home');
   }
 
   // 打开资源中心自动聚焦搜索框(移动端不主动聚焦,避免一进页面就弹出软键盘)。
   onMounted(() => {
     void setupResultLoadObserver();
-    // 移动端类型 Tab 已移入筛选抽屉，不再需要横向滚动定位；也不主动聚焦，避免一进页面就弹软键盘
+
     if (!bookmark.isMobile) focusSearchInput();
   });
 
@@ -2523,7 +2640,10 @@
     color: var(--text-color);
     background: transparent;
     font-weight: 500;
-    transition: color 0.2s, background-color 0.2s, border-color 0.2s;
+    transition:
+      color 0.2s,
+      background-color 0.2s,
+      border-color 0.2s;
   }
 
   .publications-entry__icon {
@@ -2544,465 +2664,640 @@
     color: var(--workspace-purple-text);
     background: var(--workspace-purple-selected);
   }
-  .search-header.search-header--public {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .search-header--public > .public-search-scope {
-    width: 100%;
-  }
-  .search-public-scope {
-    margin-bottom: var(--ui-space-12, 12px);
-  }
   .search-public-hint {
     font-size: var(--ui-font-12, 12px);
     color: var(--desc-color);
-    margin-bottom: var(--ui-space-8, 8px);
   }
   .search-public-failure {
     font-size: var(--ui-font-12, 12px);
     color: var(--warning-color);
     padding: var(--ui-space-8, 8px) 0;
   }
-  .mobile-result-title-reset.b_btn {
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-  .mobile-result-title-reset.b_btn:hover {
-    color: var(--primary-color);
+  .return-home {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-12, 12px);
+    margin-left: var(--ui-space-10, 10px);
+    &::before {
+      content: '';
+      height: var(--ui-layout-18, 18px);
+      border-left: 1px solid var(--workspace-border);
+    }
+    .b_btn {
+      height: var(--ui-control-32, 32px);
+      padding-inline: var(--ui-space-10, 10px);
+      gap: var(--ui-space-5, 5px);
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-13, 13px);
+      &:hover {
+        background: var(--workspace-purple-selected);
+      }
+      > :first-child {
+        transform: rotate(180deg);
+      }
+    }
   }
   @import (reference) '@/assets/css/workspace-surfaces.less';
   .search-center-route {
-    width: 100%;
+    display: flex;
+    flex-direction: column;
     height: 100%;
     min-height: 0;
-    box-sizing: border-box;
   }
 
-  /* 完整搜索页专用顶栏：占位与共享 MobileTopBar 一致（56px），
-     其下的 ResourcePageShell 需要相应让出高度。 */
+  .search-center-route .search-center-shell {
+    padding: 0;
+    gap: 0;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .search-center-shell :deep(.resource-page-body) {
+    overflow: hidden;
+  }
 
   .search-page {
-    --search-hero-bg: var(--workspace-content);
-    --search-panel-bg: var(--workspace-canvas);
     --search-card-bg: var(--workspace-content);
     --search-border-color: var(--workspace-border);
     --search-muted-bg: var(--workspace-canvas);
-
     height: 100%;
     min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
-    padding: 0;
-    box-sizing: border-box;
-    color: var(--text-color);
-  }
-
-  .search-page--night {
-    --search-hero-bg: var(--workspace-content);
-    --search-panel-bg: var(--workspace-canvas);
-    --search-card-bg: var(--workspace-content);
-    --search-border-color: var(--workspace-border);
-    --search-muted-bg: var(--workspace-canvas);
-  }
-
-  .search-header {
-    --b-card-background: var(--search-hero-bg);
-    --b-card-border-color: var(--search-border-color);
-    --b-card-shadow: var(--surface-raised-shadow);
-
-    position: relative;
     overflow: hidden;
-    border-radius: 18px;
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-14, 14px);
-    background:
-      radial-gradient(
-        circle at 97% -10%,
-        color-mix(in srgb, var(--resource-bookmark-color) 7%, transparent),
-        transparent 42%
-      ),
-      var(--search-hero-bg);
-    border-color: var(--search-border-color);
-    box-shadow: var(--surface-raised-shadow);
-  }
-
-  p {
-    margin: 0;
-    color: var(--desc-color);
-    line-height: 1.7;
-  }
-
-  :deep(.b-input) {
-    border-radius: 18px;
-  }
-
-  .refresh-btn,
-  .clear-btn,
-  .tagless-btn,
-  .view-btn,
-  .empty-action-btn {
-    border: 0;
-    cursor: pointer;
-    color: inherit;
-    font: inherit;
-  }
-
-  .refresh-btn {
-    height: var(--ui-layout-46, 46px);
-    border-radius: 16px;
-    color: #fff;
-    background: linear-gradient(
-      135deg,
-      var(--resource-bookmark-color),
-      color-mix(in srgb, var(--resource-bookmark-color) 70%, #ffffff)
-    );
-    font-weight: 700;
-  }
-
-  .refresh-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 0;
-    transform-origin: center;
-  }
-
-  .refresh-icon--spinning {
-    animation: search-refresh-spin 0.7s linear infinite;
-  }
-
-  @keyframes search-refresh-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  .search-header-input {
-    display: grid;
-    grid-template-columns: minmax(var(--ui-layout-220, 220px), 1fr) var(--ui-layout-110, 110px);
-    gap: var(--ui-space-10, 10px);
-    align-items: center;
-  }
-
-  .result-subtitle,
-  .filter-count {
-    color: var(--desc-color);
-  }
-
-  .desktop-result-heading {
-    display: flex;
-    align-items: baseline;
-    gap: var(--ui-space-8, 8px);
-    white-space: nowrap;
-  }
-
-  .desktop-result-heading span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-
-  .resource-scope-pane,
-  .resource-inspector-pane {
-    min-width: 0;
-    box-sizing: border-box;
-    border: 1px solid var(--search-border-color);
-    border-radius: 16px;
-    background: var(--search-card-bg);
-  }
-
-  .resource-scope-pane {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px);
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-  }
-
-  .resource-scope-section,
-  .resource-scope-list {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .resource-scope-title {
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-30, 30px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-8, 8px);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    background: transparent;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 700;
-    line-height: 1.2;
-    text-align: left;
-  }
-
-  .resource-scope-title:hover {
-    color: var(--text-color);
-    background: var(--search-muted-bg);
-  }
-
-  .resource-scope-chevron {
-    flex: 0 0 auto;
-    transform: rotate(-90deg);
-    transition: transform 0.18s ease;
-  }
-
-  .resource-scope-chevron.is-expanded {
-    transform: rotate(0deg);
-  }
-
-  .resource-scope-item {
-    width: 100%;
-    min-height: var(--ui-layout-40, 40px);
-    display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-    padding: 0 var(--ui-space-10, 10px);
-    border: 1px solid transparent;
-    border-radius: 11px;
-    background: transparent;
-    color: var(--text-color);
-    text-align: left;
-  }
-
-  .resource-scope-item:hover,
-  .resource-scope-item.active {
-    border-color: color-mix(in srgb, var(--primary-color) 30%, var(--search-border-color));
-    background: color-mix(in srgb, var(--primary-color) 8%, var(--search-card-bg));
-    color: var(--primary-color);
-  }
-
-  .resource-scope-item__label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .resource-scope-divider {
-    height: 1px;
-    margin: var(--ui-space-8, 8px) var(--ui-space-6, 6px);
-    background: var(--search-border-color);
-  }
-
-  .resource-scope-section--tags {
-    min-height: 0;
-  }
-
-  .resource-scope-title__count {
-    min-width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
-    margin-left: auto;
-    padding-inline: var(--ui-space-5, 5px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--primary-color);
-    border-radius: 999px;
-    color: var(--primary-color);
-    background: var(--search-card-bg);
-    font-size: var(--ui-font-10, 10px);
-    line-height: 1;
-  }
-
-  .resource-scope-tag-filter {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-6, 6px) var(--ui-space-2, 2px);
-  }
-
-  .resource-scope-empty-hint {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .resource-scope-empty-hint {
-    padding: var(--ui-space-4, 4px) var(--ui-space-2, 2px);
-  }
-
-  .resource-inspector-pane {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-14, 14px);
-    overflow: hidden;
-  }
-
-  .search-ai-panel {
-    width: 100%;
-    min-height: 0;
-    flex: 1 1 auto;
-    box-sizing: border-box;
-    border-color: var(--search-border-color);
-    background: var(--search-card-bg);
-  }
-
-  .search-ai-panel--mobile {
-    flex: 0 0 auto;
-    margin: 0 0 var(--ui-space-12, 12px);
-  }
-
-  .resource-result-entry {
-    border-radius: 14px;
-  }
-
-  .resource-result-entry.is-inspected :deep(.result-item) {
-    border-color: var(--primary-color);
-    background: var(--search-card-bg);
-    box-shadow: none;
-  }
-
-  .resource-result-entry.is-inspected :deep(.result-item.result-item--selected) {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-color) 45%, transparent);
+    color: var(--workspace-text);
   }
 
   .search-layout {
-    margin-top: var(--ui-space-20, 20px);
+    .workspace-open-surface();
+    --list-columns: minmax(0, 2fr) minmax(0, 1.15fr) minmax(0, 1fr) var(--ui-layout-120, 120px);
     display: grid;
-    grid-template-columns: var(--ui-layout-210, 210px) minmax(0, 1fr);
-    gap: var(--ui-space-20, 20px);
-    align-items: start;
-  }
-
-  .result-panel {
-    --b-card-border-color: var(--search-border-color);
-
-    border-radius: 20px;
-  }
-
-  .filter-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #94a3b8;
-  }
-
-  .filter-dot--bookmark {
-    background: var(--resource-bookmark-color);
-  }
-
-  .filter-dot--note {
-    background: var(--resource-note-color);
-  }
-
-  .filter-dot--file {
-    background: var(--resource-file-color);
-  }
-
-  .filter-dot--tag {
-    background: var(--resource-tag-color);
-  }
-
-  .filter-dot--todo {
-    background: var(--todo-accent-color);
-  }
-
-  .result-panel {
-    --b-card-background: var(--search-card-bg);
-    --b-card-shadow: var(--surface-card-shadow);
-
-    min-height: var(--ui-layout-420, 420px);
-  }
-
-  .result-toolbar {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    align-items: center;
-    padding-bottom: var(--ui-space-14, 14px);
-    border-bottom: 1px solid var(--search-border-color);
-  }
-
-  .result-title {
-    font-size: var(--ui-font-20, 20px);
-    font-weight: 800;
-  }
-
-  .toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .clear-btn {
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    border-radius: 12px;
-    background: var(--search-muted-bg);
-  }
-
-  .clear-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .select-wrap {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    align-items: center;
-    font-size: var(--ui-font-13, 13px);
-    color: var(--desc-color);
-  }
-
-  .filter-select {
-    min-width: var(--ui-layout-140, 140px);
-  }
-
-  .view-switch {
-    display: inline-flex;
-    border: 1px solid var(--search-border-color);
-    border-radius: 10px;
+    grid-template-columns: minmax(0, 1fr) max(var(--ui-layout-280, 280px), 31vw);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: var(--ui-space-22, 22px);
+    height: 100%;
+    box-sizing: border-box;
+    padding: var(--ui-space-14, 14px) var(--ui-space-36, 36px) var(--ui-space-20, 20px);
     overflow: hidden;
+    &.exploring {
+      display: block;
+      overflow: hidden auto;
+    }
   }
-
-  .view-btn {
-    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+  .search-header {
+    min-width: 0;
+  }
+  .exploring .search-header {
+    padding: 0 var(--ui-space-18, 18px);
+    border-radius: 20px;
+    background:
+      linear-gradient(90deg, var(--workspace-purple-selected) 5%, var(--workspace-canvas) 36%, transparent 77%),
+      url('@/assets/profile-backgrounds/sky.webp') right 48% / auto 162% no-repeat,
+      var(--workspace-canvas);
+  }
+  .explore-title,
+  .scope-row {
+    display: flex;
+    box-sizing: border-box;
+    height: var(--ui-layout-48, 48px);
+    margin: 0;
+  }
+  .explore-title {
+    align-items: flex-end;
+    margin-bottom: var(--ui-space-18, 18px);
+    font-size: var(--ui-font-24, 24px);
+    line-height: 1.2;
+  }
+  .scope-row,
+  .scope-tabs,
+  .popular-tags,
+  .search-options,
+  .desktop-result-controls,
+  .result-toolbar,
+  .view-switch-icon,
+  .group-header {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    min-width: 0;
+  }
+  .scope-row {
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-13, 13px);
+    .total {
+      margin-left: auto;
+      min-width: var(--ui-layout-90, 90px);
+      text-align: right;
+      white-space: nowrap;
+    }
+    > :last-child {
+      white-space: nowrap;
+      flex: none;
+    }
+  }
+  .scope-tabs {
+    height: 100%;
+    gap: clamp(var(--ui-space-8, 8px), 1vw, var(--ui-space-14, 14px));
+    overflow: auto hidden;
+    scrollbar-width: none;
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  .scope-tab.b_btn {
+    position: relative;
+    flex: none;
+    height: 100%;
     background: transparent;
+    color: var(--workspace-muted);
+    font-weight: 600;
+    font-size: var(--ui-font-14, 14px);
+    padding: 0 var(--ui-space-4, 4px);
+    gap: var(--ui-space-6, 6px);
+    border: 0;
+    small {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      height: var(--ui-layout-18, 18px);
+      min-width: calc(4ch + var(--ui-space-6, 6px));
+      padding-inline: var(--ui-space-3, 3px);
+      font-weight: 600;
+      line-height: 1;
+      border-radius: 6px;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--workspace-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    &.active,
+    &:hover {
+      color: var(--workspace-purple-text);
+    }
+    &.active small {
+      color: inherit;
+      background: var(--workspace-purple-selected);
+    }
+    &.active::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--ui-space-3, 3px);
+      background: currentColor;
+      border-radius: 3px;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
   }
-
-  .view-btn.active {
-    background: var(--primary-color);
-    color: #fff;
+  .scope-tab.note > :first-child:not(small),
+  .is-note .group-header > :first-child {
+    color: var(--resource-note-color);
   }
-
-  .tagless-btn {
-    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
-    border-radius: 10px;
-    background: var(--search-muted-bg);
-  }
-
-  .tagless-btn.active {
-    background: color-mix(in srgb, var(--resource-file-color) 16%, transparent);
+  .scope-tab.file > :first-child:not(small),
+  .is-file .group-header > :first-child {
     color: var(--resource-file-color);
   }
+  .scope-tab.todo > :first-child:not(small),
+  .is-todo .group-header > :first-child {
+    color: var(--todo-accent-color);
+  }
+  .scope-tab.bookmark > :first-child:not(small),
+  .is-bookmark .group-header > :first-child {
+    color: var(--resource-bookmark-color);
+  }
+  .search-layout:not(.exploring) .search-band {
+    position: relative;
+    padding: var(--ui-space-18, 18px);
+    border-radius: 0 16px 16px 16px;
+    background-color: var(--workspace-purple-selected);
+    background-image: linear-gradient(110deg, var(--workspace-purple-selected), var(--workspace-canvas) 58%,
+      color-mix(in srgb, var(--workspace-tag-selected) 40%, var(--workspace-purple-selected)));
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background: radial-gradient(var(--workspace-purple-text) 1px, transparent 1px) 0 0 / var(--ui-space-12, 12px) var(--ui-space-12, 12px);
+      mask-image: linear-gradient(90deg, transparent 48%, black);
+      opacity: 0.18;
+    }
+  }
+  .search-header-input {
+    .workspace-content-surface();
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: var(--ui-control-54, 54px);
+    box-sizing: border-box;
+    padding: var(--ui-space-5, 5px);
+    border: 1px solid var(--workspace-border);
+    border-color: color-mix(in srgb, var(--workspace-purple-text) 25%, var(--workspace-border));
+    border-radius: 13px;
+    &:focus-within {
+      border-color: var(--primary-color);
+      box-shadow: 0 0 0 3px var(--workspace-purple-selected);
+    }
+    > .input-container {
+      flex: 1;
+      min-width: 0;
+    }
+    :deep(.b-input),
+    :deep(.b-input:focus) {
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      outline: none;
+      font-size: var(--ui-font-15, 15px);
+      width: 100%;
+    }
+    :deep(.prefix-icon) {
+      color: var(--workspace-purple-text);
+    }
+  }
+  .submit-search.b_btn {
+    width: var(--ui-layout-84, 84px);
+    height: var(--ui-control-42, 42px);
+    flex: none;
+    border-radius: 11px;
+    font-weight: 650;
+  }
+  .exploring .search-header-input {
+    max-width: var(--ui-layout-650, 650px);
+    border-color: var(--primary-color);
+  }
+  .popular-tags {
+    padding: var(--ui-space-14, 14px) 0 var(--ui-space-16, 16px);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--workspace-muted);
+    gap: var(--ui-space-10, 10px);
+    > span {
+      white-space: nowrap;
+    }
+    .popular-tag {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: var(--ui-layout-144, 144px);
+      height: var(--ui-control-30, 30px);
+      gap: var(--ui-space-5, 5px);
+      padding: 0 var(--ui-space-10, 10px);
+      border-radius: 8px;
+      font-size: var(--ui-font-13, 13px);
+      color: var(--workspace-text);
+      background: var(--workspace-content);
+      b {
+        font-size: var(--ui-font-16, 16px);
+        font-weight: 500;
+        color: var(--workspace-purple-text);
+      }
+      span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      &:hover {
+        color: var(--workspace-purple-text);
+        border-color: currentColor;
+      }
+    }
+  }
+  .search-options,
+  .desktop-result-controls {
+    flex-wrap: wrap;
+  }
+  .search-options {
+    padding: var(--ui-space-10, 10px) 0 var(--ui-space-4, 4px);
+    // 清空筛选按条件显隐，不能改变工具栏行数。
+    .reserve-slot {
+      visibility: hidden;
+    }
+    .public-search-scope,
+    .reset-results {
+      font-size: var(--ui-font-12, 12px);
+    }
+    .reset-results {
+      padding: 0;
+      height: var(--ui-control-32, 32px);
+    }
+  }
+  .desktop-result-controls {
+    margin-left: auto;
+  }
+  .filter-select {
+    width: auto;
+    min-width: var(--ui-layout-90, 90px);
+    font-size: var(--ui-font-12, 12px);
+  }
+  .view-switch-icon {
+    gap: var(--ui-space-4, 4px);
+    padding: 0 var(--ui-space-7, 7px);
+    height: var(--ui-control-28, 28px);
+  }
+  .desktop-result-controls .manage-todos {
+    font-size: var(--ui-font-12, 12px);
+    padding-inline: var(--ui-space-8, 8px);
+  }
+  .todo-undo-toast.above-batch {
+    bottom: max(
+      calc(var(--ui-layout-96, 96px) + env(safe-area-inset-bottom)),
+      calc(var(--batch-inset) + var(--ui-space-10, 10px))
+    );
+  }
+  .select-visible-btn {
+    --batch-toggle-height: var(--ui-control-32, 32px);
+  }
+  .resource-inspector-pane {
+    .workspace-content-surface();
+    grid-column: 2;
+    grid-row: 1/3;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--workspace-border);
+    border-radius: 16px;
+    padding: var(--ui-space-18, 18px) var(--ui-space-20, 20px);
+  }
+  .search-page--batch .resource-inspector-pane {
+    padding-bottom: var(--ui-space-112, 112px);
+  }
+  .resource-result-entry {
+    min-width: 0;
+  }
+  .result-panel {
+    .workspace-open-surface();
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .result-group {
+    min-width: 0;
+  }
+  .group-header {
+    padding: var(--ui-space-10, 10px) 0 var(--ui-space-7, 7px);
+    font-size: var(--ui-font-14, 14px);
+    > span {
+      color: var(--workspace-muted);
+      font-size: var(--ui-font-12, 12px);
+    }
+    .manage-todos {
+      order: 1;
+      padding-inline: 0;
+    }
+    &::after {
+      content: '';
+      height: 1px;
+      flex: 1;
+      background: var(--workspace-border);
+    }
+  }
+  .result-grid,
+  .result-skeleton {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-8, 8px);
+  }
+  .result-grid--list,
+  .result-skeleton--list {
+    gap: 0;
+  }
+  .columns {
+    .workspace-content-surface();
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: var(--list-columns);
+    padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 12px 12px 0 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .search-shelf,
+    .result-panel {
+      animation: search-reveal 160ms ease-out;
+    }
+  }
+  @keyframes search-reveal {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @media (max-width: 1350px) {
+    .switch-title {
+      display: none;
+    }
+    .desktop-result-controls {
+      gap: var(--ui-space-5, 5px);
+    }
+  }
+  @media (max-width: 1199px) {
+    .search-layout {
+      padding-inline: var(--ui-space-12, 12px);
+      column-gap: var(--ui-space-12, 12px);
+      --list-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) var(--ui-layout-108, 108px);
+    }
+    .search-layout:not(.exploring) .search-band,
+    .exploring .search-header {
+      padding-inline: var(--ui-space-12, 12px);
+    }
+    .resource-inspector-pane {
+      padding: var(--ui-space-12, 12px);
+    }
+    .scope-tabs {
+      gap: var(--ui-space-8, 8px);
+    }
+    .scope-row .total {
+      display: none;
+    }
+    .scope-row > :last-child {
+      margin-left: auto;
+    }
+    .scope-tab.b_btn {
+      gap: var(--ui-space-3, 3px);
+      font-size: var(--ui-font-13, 13px);
+    }
+  }
+  .search-page--mobile {
+    .search-layout {
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+    }
+    .search-layout.exploring {
+      display: block;
+      padding: var(--ui-space-10, 10px) var(--ui-space-13, 13px);
+      .workspace-canvas-surface();
+    }
+    .exploring .search-header {
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .search-header {
+      padding: 0;
+      flex: none;
+      .workspace-content-surface();
+    }
+    .explore-title {
+      height: var(--ui-layout-84, 84px);
+      align-items: center;
+      margin: 0;
+      padding: 0 var(--ui-space-14, 14px);
+      font-size: var(--ui-font-18, 18px);
+      background:
+        linear-gradient(90deg, var(--workspace-canvas) 22%, transparent 82%),
+        url('@/assets/profile-backgrounds/sky.webp') 90% center/auto 119% no-repeat;
+    }
+    .popular-tags {
+      overflow: auto hidden;
+      gap: var(--ui-space-6, 6px);
+      padding: var(--ui-space-5, 5px) var(--ui-space-10, 10px);
+      font-size: var(--ui-font-12, 12px);
+    }
+    .popular-tags .popular-tag {
+      flex: none;
+      height: var(--ui-control-44, 44px);
+      background: var(--workspace-canvas);
+      font-size: var(--ui-font-12, 12px);
+      padding: 0 var(--ui-space-6, 6px);
+    }
+    .scope-row {
+      border-bottom: 1px solid var(--workspace-border);
+      height: var(--ui-control-44, 44px);
+    }
+    .scope-tabs {
+      width: 100%;
+      box-sizing: border-box;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(max-content, 1fr);
+      gap: 0;
+      padding-inline: var(--ui-space-4, 4px);
+    }
+    .scope-tab.b_btn {
+      width: 100%;
+      line-height: 1.4;
+      padding: 0 var(--ui-space-1, 1px);
+      gap: var(--ui-space-2, 2px);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .scope-tab.b_btn small {
+      font-size: var(--ui-font-11, 11px);
+      min-width: calc(4ch + var(--ui-space-4, 4px));
+      padding-inline: var(--ui-space-2, 2px);
+    }
+    .result-toolbar {
+      padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+      gap: var(--ui-space-6, 6px);
+      font-weight: 600;
+      font-size: var(--ui-font-13, 13px);
+      border-bottom: 1px solid var(--workspace-border);
+      --batch-toggle-height: var(--ui-control-44, 44px);
+      > .b_btn {
+        height: var(--ui-control-44, 44px);
+        font-size: var(--ui-font-13, 13px);
+        gap: var(--ui-space-4, 4px);
+        padding-inline: var(--ui-space-9, 9px);
+      }
+      .mobile-result-count {
+        margin-right: auto;
+        .compact-total {
+          display: none;
+        }
+        @media (max-width: 379px) {
+          > :first-child {
+            display: none;
+          }
+          .compact-total {
+            display: inline;
+            font-variant-numeric: tabular-nums;
+          }
+        }
+      }
+      .mobile-clear-filters {
+        padding: 0;
+        // 窄屏保留筛选抽屉内的清空操作，避免压缩批量按钮。
+        @media (max-width: 379px) {
+          display: none;
+        }
+      }
+      @media (max-width: 379px) {
+        .mobile-filter-btn {
+          min-width: var(--ui-control-44, 44px);
+          .filter-label {
+            display: none;
+          }
+        }
+      }
+      .mobile-filter-btn.active {
+        color: var(--workspace-purple-text);
+        border-color: currentColor;
+      }
+    }
+    .result-panel {
+      flex: 1;
+      padding: 0 var(--ui-space-12, 12px);
+    }
+    .result-grid--list {
+      padding-top: var(--ui-space-6, 6px);
+    }
+    .result-group + .result-group .result-grid--list {
+      padding-top: 0;
+    }
+  }
 
-  .tag-chip {
-    min-height: var(--ui-layout-28, 28px);
+  .view-switch.is-segment {
+    padding: var(--ui-space-2, 2px);
+    border-radius: 9px;
+    background: var(--workspace-hover);
+
+    :deep(.tab) {
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      color: var(--workspace-text);
+      font-size: var(--ui-font-13, 13px);
+    }
+
+    :deep(.tab.is-active) {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-content);
+      border-color: var(--workspace-border);
+      box-shadow: none;
+      font-weight: 600;
+    }
+
+    :deep(.tab:focus-visible) {
+      outline: 2px solid var(--workspace-purple-text);
+      outline-offset: -2px;
+    }
+  }
+
+  .search-public-hint,
+  .search-public-failure {
+    margin: 0;
+    flex: none;
+    line-height: 1.5;
   }
 
   .result-scroll-area {
-    position: relative;
-    margin-top: var(--ui-space-12, 12px);
-    box-sizing: border-box;
-    border-radius: 14px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    padding-bottom: var(--ui-space-20, 20px);
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .result-load-sentinel {
@@ -3015,45 +3310,9 @@
     color: var(--desc-color);
   }
 
-  .result-group {
-    margin-top: var(--ui-space-16, 16px);
-  }
-
-  .group-header {
-    display: flex;
-    justify-content: space-between;
-    color: var(--desc-color);
-    font-weight: 700;
-    font-size: var(--ui-font-13, 13px);
-    margin-bottom: var(--ui-space-10, 10px);
-  }
-
-  .result-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-250, 250px), 1fr));
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .result-grid--list {
-    /* minmax(0,1fr):裸 1fr 的最小值是 min-content,会被超长描述撑破 → 横向溢出、标签/时间被推出视口;
-       minmax(0,1fr) 让单列最小可收缩到 0,列表行内 row-desc 的 flex-shrink 才生效,行宽收敛到容器内 */
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .result-skeleton {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-240, 240px), 1fr));
-    gap: var(--ui-space-14, 14px);
-    margin-top: var(--ui-space-18, 18px);
-  }
-
-  .result-skeleton--list {
-    grid-template-columns: 1fr;
-  }
-
   .result-sk-card {
-    min-height: var(--ui-layout-168, 168px);
-    border-radius: 16px;
+    min-height: var(--ui-layout-96, 96px);
+    border-radius: 14px;
     border: 1px solid var(--search-border-color);
     background: var(--search-card-bg);
     box-shadow: var(--surface-card-shadow);
@@ -3082,7 +3341,6 @@
     flex: 1;
     width: auto;
   }
-  .result-skeleton--list .result-sk-line--desc2,
   .result-skeleton--list .result-sk-meta {
     display: none;
   }
@@ -3123,10 +3381,6 @@
     width: 92%;
   }
 
-  .result-sk-line--desc2 {
-    width: 86%;
-  }
-
   .result-sk-meta {
     display: flex;
     flex-direction: column;
@@ -3140,10 +3394,8 @@
     border-radius: 999px;
   }
 
-  .result-sk-line--meta2 {
-    width: 58%;
-    height: var(--ui-layout-11, 11px);
-    border-radius: 999px;
+  @media (prefers-reduced-motion: reduce) {
+    .result-sk-line, .result-sk-dot { animation: none; }
   }
 
   @keyframes sk-breathe {
@@ -3156,7 +3408,7 @@
   }
 
   .empty-state {
-    min-height: var(--ui-layout-300, 300px);
+    min-height: 100%;
     display: grid;
     place-items: center;
     align-content: center;
@@ -3190,17 +3442,30 @@
     font-size: var(--ui-font-13, 13px);
   }
 
+  .empty-state > .b_btn {
+    margin-top: var(--ui-space-14, 14px);
+  }
+
   .empty-state h3 {
     margin: var(--ui-space-16, 16px) 0 var(--ui-space-8, 8px);
     color: var(--text-color);
   }
 
+  .empty-state p {
+    margin: 0;
+    max-width: var(--ui-layout-420, 420px);
+    line-height: 1.6;
+    font-size: var(--ui-font-14, 14px);
+  }
+
   .empty-orbit {
-    width: var(--ui-layout-76, 76px);
-    height: var(--ui-layout-76, 76px);
+    display: grid;
+    place-items: center;
+    width: var(--ui-layout-68, 68px);
+    height: var(--ui-layout-68, 68px);
     border-radius: 50%;
-    border: 12px solid color-mix(in srgb, var(--resource-bookmark-color) 14%, transparent);
-    border-top-color: var(--resource-bookmark-color);
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
 
   .empty-actions {
@@ -3211,735 +3476,35 @@
     justify-content: center;
   }
 
-  .empty-action-btn {
-    min-height: var(--ui-layout-32, 32px);
-    border-radius: 12px;
-    padding: 0 var(--ui-space-12, 12px);
-    background: var(--search-muted-bg);
-  }
-
-  /* 桌面端工作区：顶部承担定位与搜索，筛选保持可见，仅让结果列表滚动。 */
-  @media (min-width: 768px) {
-    .search-center-shell :deep(.resource-page-body) {
-      min-height: 0;
-      overflow: hidden;
-    }
-
-    .search-page {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-8, 8px);
-      height: 100%;
-      overflow: hidden;
-      padding: 0;
-    }
-
-    .search-header {
-      grid-column: 2;
-      grid-row: 1;
-      min-height: var(--ui-layout-58, 58px);
-      box-sizing: border-box;
-      padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-      flex-direction: row;
-      align-items: center;
-      gap: var(--ui-space-10, 10px);
-      border-radius: 14px;
-      box-shadow: var(--surface-raised-shadow);
-    }
-
-    .search-header-input {
-      width: 100%;
-      flex: 1 1 auto;
-      min-width: 0;
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-    }
-
-    :deep(.search-header-input .b-input) {
-      min-width: var(--ui-layout-220, 220px);
-      flex: 1 1 var(--ui-layout-320, 320px);
-      border-radius: 12px;
-    }
-
-    .search-header-icon-btn {
-      height: var(--ui-layout-42, 42px);
-      border-radius: 11px;
-      font-weight: 600;
-    }
-
-    .search-header-icon-btn {
-      width: var(--ui-layout-42, 42px);
-      min-width: var(--ui-layout-42, 42px);
-      padding: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--text-color);
-      background: var(--search-muted-bg);
-    }
-
-    .search-layout {
-      flex: 1 1 auto;
-      min-height: 0;
-      margin-top: 0;
-      grid-template-columns: clamp(var(--ui-layout-220, 220px), 14vw, var(--ui-layout-280, 280px)) minmax(0, 1fr) clamp(
-          var(--ui-layout-350, 350px),
-          20vw,
-          var(--ui-layout-410, 410px)
-        );
-      grid-template-rows: auto minmax(0, 1fr);
-      gap: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-      align-items: stretch;
-      overflow: hidden;
-    }
-
-    .resource-scope-pane,
-    .resource-inspector-pane {
-      min-height: 0;
-      height: 100%;
-      grid-row: 1 / 3;
-    }
-
-    .resource-scope-pane {
-      grid-column: 1;
-    }
-
-    .resource-inspector-pane {
-      grid-column: 3;
-    }
-
-    .search-page--batch .resource-inspector-pane {
-      padding-bottom: var(--ui-space-112, 112px);
-    }
-
-    .result-panel {
-      grid-column: 2;
-      grid-row: 2;
-    }
-
-    .result-panel {
-      min-height: 0;
-      padding: var(--ui-space-14, 14px);
-      border-radius: 16px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .result-toolbar--summary {
-      flex: 0 0 auto;
-      min-height: var(--ui-layout-38, 38px);
-      padding: 0 var(--ui-space-2, 2px) var(--ui-space-7, 7px);
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .result-heading {
-      min-width: 0;
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-10, 10px);
-    }
-
-    .result-title {
-      flex: 0 0 auto;
-      font-size: var(--ui-font-17, 17px);
-    }
-
-    .result-subtitle {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: var(--ui-font-12, 12px);
-    }
-
-    .clear-btn {
-      height: var(--ui-layout-32, 32px);
-      min-height: var(--ui-layout-32, 32px);
-      padding: 0 var(--ui-space-10, 10px);
-      border-radius: 8px;
-      background: transparent;
-      font-size: var(--ui-font-14, 14px);
-      line-height: 1;
-      box-shadow: none;
-    }
-
-    .clear-btn:hover:not(:disabled) {
-      background: var(--search-muted-bg);
-    }
-
-    .desktop-result-controls {
-      min-width: max-content;
-      flex: 0 0 auto;
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-7, 7px);
-      overflow: visible;
-    }
-
-    .search-header .select-wrap > span,
-    .search-header .tagless-btn {
-      display: none;
-    }
-
-    .result-toolbar--summary > .toolbar-actions {
-      flex: 0 0 auto;
-      margin-left: auto;
-      white-space: nowrap;
-    }
-
-    .select-wrap {
-      flex: 0 0 auto;
-    }
-
-    .filter-select {
-      width: var(--ui-layout-112, 112px);
-      min-width: var(--ui-layout-112, 112px);
-    }
-
-    .view-switch {
-      flex: 0 0 auto;
-      height: var(--ui-layout-32, 32px);
-      border-radius: 9px;
-    }
-
-    .view-btn,
-    .tagless-btn {
-      height: var(--ui-layout-30, 30px);
-      min-height: var(--ui-layout-30, 30px);
-      line-height: 1;
-      padding: 0 var(--ui-space-10, 10px);
-      border-radius: 8px;
-      background: transparent;
-      font-size: var(--ui-font-12, 12px);
-    }
-
-    .view-btn.active {
-      border-radius: 8px;
-    }
-
-    .tagless-btn {
-      background: color-mix(in srgb, var(--background-color) 70%, transparent);
-    }
-
-    .select-visible-btn {
-      --batch-toggle-height: var(--ui-layout-32, 32px);
-      --batch-toggle-font-size: 14px;
-      --batch-toggle-radius: 8px;
-      --batch-toggle-shadow: none;
-    }
-
-    .tag-chip {
-      min-height: var(--ui-layout-26, 26px);
-      height: var(--ui-layout-26, 26px);
-      line-height: 1;
-    }
-
-    .result-scroll-area {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow: hidden auto;
-      margin-top: var(--ui-space-6, 6px);
-      overscroll-behavior: contain;
-      scrollbar-gutter: stable;
-      mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
-    }
-
-    .result-group:first-child,
-    .result-skeleton {
-      margin-top: var(--ui-space-4, 4px);
-    }
-
-    .result-group:last-child {
-      margin-bottom: 0;
-    }
-
-    .result-grid {
-      grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-280, 280px), 1fr));
-    }
-
-    .result-grid--list {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .empty-state {
-      min-height: 100%;
-    }
-  }
-
-  @media (min-width: 768px) and (max-width: 1180px) {
-    .select-visible-btn {
-      margin-left: 0;
-    }
-
-    .result-toolbar--summary {
-      flex-wrap: wrap;
-    }
-
-    .desktop-result-controls {
-      width: 100%;
-      min-width: 0;
-      order: 3;
-      flex-basis: 100%;
-      flex-wrap: wrap;
-    }
-
-    .search-header-input {
-      flex-wrap: wrap;
-    }
-
-    :deep(.search-header-input > .input-container) {
-      flex: 1 1 calc(100% - var(--ui-layout-100, 100px));
-      min-width: var(--ui-layout-220, 220px);
-    }
-
-    :deep(.search-header-input > .b-tooltip-wrap) {
-      flex: 0 0 auto;
-    }
-  }
-
-  @media (min-width: 768px) and (max-width: 1380px) {
-    .search-layout {
-      grid-template-columns: minmax(var(--ui-layout-176, 176px), var(--ui-layout-200, 200px)) minmax(0, 1fr) minmax(
-          var(--ui-layout-270, 270px),
-          var(--ui-layout-300, 300px)
-        );
-      gap: var(--ui-space-10, 10px);
-    }
-
-    .result-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  @media (min-width: 768px) and (max-width: 980px) {
-    .search-layout {
-      grid-template-columns:
-        minmax(var(--ui-layout-96, 96px), var(--ui-layout-120, 120px)) minmax(var(--ui-layout-240, 240px), 1fr)
-        minmax(var(--ui-layout-210, 210px), 28vw);
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .resource-scope-pane {
-      padding: var(--ui-space-9, 9px) var(--ui-space-6, 6px);
-    }
-
-    .resource-scope-item {
-      grid-template-columns: 8px minmax(0, 1fr);
-      gap: var(--ui-space-7, 7px);
-      padding-inline: var(--ui-space-7, 7px);
-    }
-
-    .resource-scope-item .filter-count {
-      display: none;
-    }
-
-    .resource-scope-title {
-      padding-inline: var(--ui-space-6, 6px);
-    }
-
-    .resource-inspector-pane {
-      padding: var(--ui-space-10, 10px);
-    }
-  }
-
-  @media (min-width: 768px) and (max-width: 900px) {
-    .desktop-result-controls {
-      gap: var(--ui-space-5, 5px);
-    }
-
-    .desktop-result-controls .select-wrap > span {
-      display: none;
-    }
-
-    .desktop-result-controls .filter-select {
-      width: var(--ui-layout-104, 104px);
-      min-width: var(--ui-layout-104, 104px);
-    }
-
-    .desktop-result-controls .view-btn,
-    .desktop-result-controls .tagless-btn {
-      padding-inline: var(--ui-space-8, 8px);
-    }
-  }
-
-  @media (max-width: 767px) {
-    .search-page {
-      padding: 0;
-      display: block;
-      overflow-y: auto;
-    }
-
-    .search-header {
-      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
-      border-radius: 16px;
-    }
-
-    .search-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .search-header-input {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .result-panel {
-      overflow: visible;
-    }
-
-    .result-scroll-area {
-      overflow: visible;
-    }
-  }
-
-  @media (max-width: 767px) {
-    .search-center-shell :deep(.resource-page-header) {
-      display: none;
-    }
-
-    /* 页面自带 56px 顶栏后，正文容器不能再按整屏高度撑开 */
-    .search-center-route {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .search-center-route .search-center-shell {
-      min-height: 0;
-      flex: 1 1 auto;
-    }
-
-    .search-header {
-      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    }
-
-    .search-header-input {
-      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .refresh-btn {
-      width: 100%;
-      min-width: 0;
-      height: var(--ui-layout-38, 38px);
-      padding-inline: var(--ui-space-10, 10px);
-      border-radius: 11px;
-    }
-
-    .search-layout {
-      margin-top: var(--ui-space-12, 12px);
-      gap: var(--ui-space-12, 12px);
-    }
-
-    .result-panel {
-      min-height: 0;
-      padding: var(--ui-space-10, 10px);
-      border-radius: 14px;
-    }
-
-    .result-toolbar--summary {
-      min-height: 0;
-      padding-bottom: var(--ui-space-8, 8px);
-      align-items: center;
-      flex-direction: row;
-      gap: var(--ui-space-8, 8px);
-    }
-
-    .result-heading {
-      flex: 1 1 auto;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-2, 2px);
-    }
-
-    .result-title {
-      white-space: nowrap;
-      font-size: var(--ui-font-16, 16px);
-      line-height: 1.2;
-    }
-
-    .result-subtitle {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: var(--ui-font-12, 12px);
-      line-height: 1.35;
-    }
-
-    .toolbar-actions {
-      flex: 0 0 auto;
-      width: auto;
-      gap: var(--ui-space-4, 4px);
-    }
-
-    .toolbar-actions :deep(.b_btn) {
-      flex: 0 0 auto;
-      min-width: 0;
-      height: var(--ui-layout-28, 28px);
-      min-height: var(--ui-layout-28, 28px);
-      padding: 0 var(--ui-space-8, 8px);
-      border-radius: 8px;
-      font-size: var(--ui-font-12, 12px);
-    }
-
-    .result-panel,
-    .result-scroll-area,
-    .result-group,
-    .result-grid {
-      min-width: 0;
-      max-width: 100%;
-    }
-
-    .select-wrap {
-      min-width: 0;
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      gap: var(--ui-space-4, 4px);
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    .filter-select {
-      width: 100%;
-      min-width: 0;
-    }
-
-    :deep(.filter-select .select-trigger) {
-      height: var(--ui-layout-32, 32px);
-      min-height: var(--ui-layout-32, 32px);
-      padding: 0 var(--ui-space-8, 8px);
-      border-radius: 8px;
-      font-size: var(--ui-font-12, 12px);
-    }
-
-    .tagless-btn {
-      width: 100%;
-      height: var(--ui-layout-32, 32px);
-      min-height: var(--ui-layout-32, 32px);
-      padding: 0 var(--ui-space-8, 8px);
-      border-radius: 8px;
-      font-size: var(--ui-font-12, 12px);
-      white-space: nowrap;
-    }
-
-    .tag-chip {
-      flex: 0 0 auto;
-      height: var(--ui-layout-40, 40px);
-      min-height: var(--ui-layout-40, 40px);
-      padding: 0 var(--ui-space-12, 12px);
-      line-height: 1;
-    }
-
-    .result-scroll-area {
-      margin-top: var(--ui-space-8, 8px);
-    }
-
-    .result-grid,
-    .result-grid--list {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  /* 移动端使用独立的紧凑工作区：顶部仅保留视图与类型切换，筛选进入底部抽屉，结果占满余下高度。 */
-  .search-center-shell--mobile :deep(.resource-page-header) {
-    display: none;
-  }
-
-  .search-center-shell--mobile :deep(.resource-page-body) {
-    overflow: hidden;
-  }
-
-  .search-page--mobile {
-    height: 100%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .search-page--mobile .search-layout {
-    flex: 1 1 auto;
-    min-height: 0;
-    margin-top: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-6, 6px);
-    overflow: hidden;
-  }
-
-  .search-page--mobile .filter-dot {
-    width: 6px;
-    height: 6px;
-  }
-
-  .search-page--mobile .filter-count {
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .search-page--mobile .result-panel {
-    --b-card-background: transparent;
-    --b-card-shadow: none;
-
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 0 !important;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  /* 类型 Tab 移入抽屉后，这一行要承载「总数 + 各类型数量」；
-     与工具按钮挤在同一行会把统计截断，因此让统计独占一行。 */
-  .search-page--mobile .result-toolbar--summary {
-    flex: 0 0 auto;
-    padding: var(--ui-space-4, 4px) 0 var(--ui-space-7, 7px);
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .search-page--mobile .result-heading {
-    width: 100%;
-    min-width: 0;
-    flex: 1 1 100%;
-    display: flex;
-    align-items: baseline;
-    flex-direction: row;
-    gap: var(--ui-space-7, 7px);
-  }
-
-  .search-page--mobile .result-title {
-    flex: 0 0 auto;
-    font-size: var(--ui-font-16, 16px);
-  }
-
-  .search-page--mobile .result-subtitle {
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--ui-font-11, 11px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .search-page--mobile .toolbar-actions--mobile {
-    flex: 0 0 auto;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .search-page--mobile .mobile-toolbar-btn {
-    min-width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
-    min-height: var(--ui-layout-40, 40px);
-    padding: 0 var(--ui-space-9, 9px);
-    gap: var(--ui-space-4, 4px);
-    border: 1px solid var(--search-border-color);
-    border-radius: 10px;
-    color: var(--desc-color);
-    background: var(--search-card-bg);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1;
-  }
-
-  .search-page--mobile .mobile-toolbar-btn--icon {
-    width: var(--ui-layout-40, 40px);
-    padding: 0;
-  }
-
-  .search-page--mobile .mobile-toolbar-btn.active {
-    border-color: color-mix(in srgb, var(--primary-color) 35%, var(--search-border-color));
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 9%, var(--search-card-bg));
-  }
-
-  .search-page--mobile .mobile-toolbar-btn:disabled {
-    opacity: 0.48;
-  }
-
-  .mobile-filter-count {
-    min-width: 16px;
-    height: 16px;
-    padding: 0 var(--ui-space-4, 4px);
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: var(--primary-color);
-    color: #fff;
-    font-size: var(--ui-font-10, 10px);
-    font-weight: 700;
-  }
-
-  .search-page--mobile .result-scroll-area {
-    flex: 1 1 auto;
-    min-height: 0;
-    margin-top: 0;
-    padding: 0 var(--ui-space-2, 2px) var(--ui-space-12, 12px);
-    overflow: hidden auto;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .search-page.search-page--batch .result-scroll-area {
+  .search-page--batch .result-scroll-area {
     padding-bottom: var(--ui-space-112, 112px);
-    scroll-padding-bottom: 112px;
+    scroll-padding-bottom: var(--ui-space-112, 112px);
   }
 
   .search-page--mobile.search-page--batch .result-scroll-area {
     padding-bottom: var(--ui-space-164, 164px);
-    scroll-padding-bottom: 164px;
+    scroll-padding-bottom: var(--ui-space-164, 164px);
   }
 
-  .search-page--mobile .result-group {
-    margin-top: var(--ui-space-9, 9px);
+  .drawer-public-reader {
+    padding-bottom: max(var(--ui-space-16, 16px), env(safe-area-inset-bottom));
   }
 
-  .search-page--mobile .result-group:first-child,
-  .search-page--mobile .result-skeleton {
-    margin-top: var(--ui-space-7, 7px);
+  :global(.resource-inspector-drawer.inspector-side) {
+    height: 100%;
+    max-height: none;
+    box-sizing: border-box;
   }
 
-  .search-page--mobile .group-header {
-    margin-bottom: var(--ui-space-6, 6px);
-    padding: 0 var(--ui-space-2, 2px);
-    font-size: var(--ui-font-12, 12px);
+  :global(.resource-inspector-drawer.inspector-sheet) {
+    max-height: min(82vh, var(--ui-layout-720, 720px));
+    max-height: min(82dvh, var(--ui-layout-720, 720px));
   }
 
-  .search-page--mobile .result-grid,
-  .search-page--mobile .result-grid--list {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .search-page--mobile .result-skeleton {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .search-page--mobile .result-sk-card {
-    min-height: var(--ui-layout-106, 106px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    gap: var(--ui-space-7, 7px);
-    border-radius: 14px;
-  }
-
-  .search-page--mobile .result-sk-line--desc2,
-  .search-page--mobile .result-sk-line--meta2 {
-    display: none;
-  }
-
-  .search-page--mobile .result-sk-meta {
-    min-height: 11px;
-    margin-top: 0;
-  }
-
-  .search-page--mobile .empty-state {
-    min-height: 100%;
+  :global(.resource-filter-drawer .b-drawer-close),
+  :global(.resource-inspector-drawer .b-drawer-close) {
+    width: var(--ui-control-44, 44px);
+    height: var(--ui-control-44, 44px);
   }
 
   .mobile-filter-drawer {
@@ -3949,7 +3514,6 @@
     gap: var(--ui-space-16, 16px);
   }
 
-  .mobile-filter-field,
   .mobile-filter-section {
     min-width: 0;
     display: flex;
@@ -3957,31 +3521,49 @@
     gap: var(--ui-space-8, 8px);
   }
 
+  .tag-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--ui-control-32, 32px);
+  }
+  .mobile-filter-tags .tag-chip {
+    min-height: var(--ui-control-44, 44px);
+    border-radius: 8px;
+    &:not(.b-chip--selected) {
+      background: var(--workspace-canvas);
+      border-color: var(--workspace-border);
+      color: var(--workspace-muted);
+    }
+    &.b-chip--selected {
+      color: var(--workspace-tag-text);
+      background: var(--workspace-tag-selected);
+      border-color: currentColor;
+    }
+  }
   .mobile-filter-label {
     color: var(--text-color);
     font-size: var(--ui-font-13, 13px);
     font-weight: 650;
   }
 
-  .mobile-filter-select {
-    width: 100%;
-  }
-
-  .mobile-filter-search {
-    padding-bottom: var(--ui-space-2, 2px);
-  }
-
-  .mobile-filter-search :deep(.b-input) {
-    border-radius: 10px;
-    font-size: var(--ui-font-13, 13px);
+  .mobile-filter-order {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    :deep(.select-trigger) {
+      min-height: var(--ui-control-44, 44px);
+      border: 1px solid var(--workspace-border);
+    }
+    gap: var(--ui-space-8, 8px);
   }
 
   .mobile-filter-toggle {
     width: max-content;
-    min-height: var(--ui-layout-34, 34px);
+    min-height: var(--ui-control-44, 44px);
   }
 
   .mobile-filter-tags {
+    max-height: 30vh;
     max-height: 30dvh;
     display: flex;
     flex-wrap: wrap;
@@ -3999,20 +3581,22 @@
   .mobile-filter-type {
     width: 100%;
     min-width: 0;
-    height: var(--ui-layout-38, 38px);
+    height: var(--ui-control-44, 44px);
     padding: 0 var(--ui-space-10, 10px);
     gap: var(--ui-space-7, 7px);
     justify-content: flex-start;
-    border: 1px solid var(--search-border-color);
+    border: 1px solid var(--workspace-border);
     border-radius: 10px;
     color: var(--text-color);
     background: var(--workspace-content) !important;
     font-size: var(--ui-font-13, 13px);
   }
 
+  .mobile-filter-toggle.active,
   .mobile-filter-type.active {
-    border-color: color-mix(in srgb, var(--primary-color) 55%, transparent);
-    background: color-mix(in srgb, var(--primary-color) 10%, var(--workspace-content)) !important;
+    border-color: var(--workspace-purple-text);
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected) !important;
   }
 
   .mobile-filter-type .filter-count {
@@ -4025,7 +3609,7 @@
     position: sticky;
     bottom: 0;
     margin-top: auto;
-    padding-top: var(--ui-space-10, 10px);
+    padding: var(--ui-space-10, 10px) 0 max(var(--ui-space-16, 16px), env(safe-area-inset-bottom));
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--ui-space-10, 10px);
@@ -4035,22 +3619,5 @@
   .mobile-filter-footer :deep(.b_btn) {
     width: 100%;
     min-height: var(--ui-layout-40, 40px);
-  }
-
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
-  .resource-scope-pane,
-  .result-panel,
-  .result-scroll-area {
-    .workspace-open-surface();
-  }
-
-  .resource-scope-pane {
-    .workspace-navigation-colors();
-  }
-  .resource-scope-item:hover {
-    .workspace-navigation-hover();
-  }
-  .resource-scope-item.active {
-    .workspace-navigation-selected();
   }
 </style>

@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { insertData } from '../agent/data.js';
 import { RESOURCE_TYPE, insertResourceTagRelations } from '../resourceTags.js';
 import { inspectBookmarkUrl } from '../bookmarkUrl.js';
@@ -30,23 +31,24 @@ function normalizeImportItem(item) {
     name: toText(item?.name),
     url: String(item?.url ?? '').trim(),
     description: toText(item?.description),
-    // HTML 导入传 folder，Excel 导入传 tagNames；两种来源走完全相同的去重与关联规则。
+    // 表格使用 tagNames，兼容旧接口的 folder 字段。HTML 目录导入只读取 folderPath。
     tagNames: normalizeTagNames(item?.tagNames ?? item?.folder),
   };
 }
 
 /**
- * 在调用方已开启的事务内导入书签。标签与书签均先预加载并在内存映射中同步更新，
- * 因而同一批次以及当前账号既有数据都不会重复创建。Excel 可更新同网址书签的非空描述；
- * HTML 默认只补缺失标签关联，同名但网址不同的匹配不更新描述。
+ * 在调用方已开启的事务内导入书签。folders 为 null 时兼容表格的名称匹配和描述更新。
+ * HTML 使用数组，按规范化网址去重，空数组表示无目录或本次不转换文件夹。
  */
 export async function importBookmarksWithTags(connection, { userId, items = [], overwriteDescriptions = false, folders = null } = {}) {
   if (!connection) throw new Error('缺少数据库连接');
   if (!userId) throw new Error('缺少用户身份');
 
   const sourceItems = Array.isArray(items) ? items : [];
-  if (folders) await loadOwnedTagHierarchy(connection, userId, { lock: true });
-  const [tagRows] = await connection.query('SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0 AND parent_id IS NULL', [userId]);
+  if (folders?.length) await loadOwnedTagHierarchy(connection, userId, { lock: true });
+  const [tagRows] = folders ? [[]] : await connection.query(
+    'SELECT id, name FROM tag WHERE user_id = ? AND del_flag = 0 AND parent_id IS NULL', [userId],
+  );
   const [bookmarkRows] = await connection.query(
     'SELECT id, name, url FROM bookmark WHERE user_id = ? AND del_flag = 0',
     [userId],
@@ -100,7 +102,7 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
     const tagIds = new Set();
     const folderTagId = folders && importedFolders.get(JSON.stringify(rawItem.folderPath));
     if (folderTagId) tagIds.add(folderTagId);
-    for (const tagName of item.tagNames) {
+    for (const tagName of folders ? [] : item.tagNames) {
       let tagId = tagMap.get(tagName);
       if (!tagId) {
         const tag = await ensureTag({ userId, name: tagName, connection });
@@ -123,7 +125,7 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
         description: item.description,
       });
       bookmarkPayload.url_exact_hash = createBookmarkExactUrlHash(canonicalUrl);
-      await connection.query('INSERT INTO bookmark SET ?', [bookmarkPayload]);
+      await connection.query('INSERT INTO bookmark SET ?', [withSearchName(bookmarkPayload, 'name')]);
       bookmarkId = bookmarkPayload.id;
       bookmarkMap.set(bookmarkName, bookmarkId);
       bookmarkUrlMap.set(canonicalUrl, { id: bookmarkId, url: canonicalUrl });
@@ -140,6 +142,7 @@ export async function importBookmarksWithTags(connection, { userId, items = [], 
     }
     stats.affectedBookmarkIds.push(bookmarkId);
 
+    if (!tagIds.size) continue;
     // A successful INSERT IGNORE already holds the existing/new relation locks
     // until commit. Repeated input pairs cannot add another relation in this transaction.
     const processedTagIds = processedRelations.get(bookmarkId) || new Set();

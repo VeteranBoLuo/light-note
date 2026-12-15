@@ -122,6 +122,18 @@ describe.skipIf(!socketPath)('公开收集 MySQL 原子性和统计', () => {
       await admin.end();
     }
   });
+  it('按账号和标题分页时能越过默认 500 份，并按 ID 稳定排列同一更新时间的表单', async () => {
+    const ids = Array.from({ length: 502 }, (_, i) => 'form-' + String(i).padStart(3, '0'));
+    const rows = ids.map((id) => [id, 'u', id, '活动', '{}', '2030-01-01']);
+    rows.push(['foreign', 'other', 'foreign', '活动', '{}', '2030-01-02']);
+    rows.push(['unmatched', 'u', 'unmatched', '其他', '{}', '2030-01-02']);
+    await pool.query('INSERT INTO collection_forms (id,user_id,public_id,title,definition,updated_at) VALUES ?', [rows]);
+    const query = { search: '活动' };
+    expect((await service.list('u', query)).map((form) => form.id)).toEqual(ids.slice(0, 500));
+    const tail = await service.list('u', query, { offset: 500, limit: 3 });
+    expect(tail.map((form) => form.id)).toEqual(ids.slice(500));
+  });
+
   it('并发重试只入库一次；关闭后同请求仍返回原回执', async () => {
     const f = await published(),
       input = { requestKey: randomUUID(), answers: { choice: ['b', 'a', 'b'], rating: 4 } };

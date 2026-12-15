@@ -182,7 +182,7 @@ export function createFormsService(pool) {
     for (const tagId of unique)
       await db.query('INSERT INTO collection_form_tags SET ?', [insertData({ formId, tagId, userId })]);
   }
-  async function list(userId, query = {}) {
+  async function list(userId, query = {}, { limit = 500, offset = 0 } = {}) {
     const params = [userId],
       clauses = [];
     if (query.tagId) {
@@ -204,8 +204,8 @@ export function createFormsService(pool) {
       `SELECT f.id,f.title,f.status,f.version,f.updated_at,
       (SELECT COUNT(*) FROM collection_submissions s WHERE s.form_id=f.id) AS total,
       (SELECT COUNT(*) FROM collection_submissions s WHERE s.form_id=f.id AND s.is_read=0 AND s.spam=0) AS unread
-      FROM collection_forms f WHERE f.user_id=? ${clauses.length ? 'AND ' + clauses.join(' AND ') : ''} ORDER BY f.updated_at DESC, f.id LIMIT 500`,
-      params,
+      FROM collection_forms f WHERE f.user_id=? ${clauses.length ? 'AND ' + clauses.join(' AND ') : ''} ORDER BY f.updated_at DESC, f.id LIMIT ? OFFSET ?`,
+      [...params, limit, offset],
     );
   }
   async function get(userId, id) {

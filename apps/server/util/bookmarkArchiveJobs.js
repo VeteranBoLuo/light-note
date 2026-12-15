@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
+import { validatePublicWebUrl } from './webUrlSafety.js';
+import { createHash, randomUUID } from 'node:crypto';
 import pool from '../db/index.js';
 import { archiveBookmark, ensureBookmarkSnapshotTable, saveBookmarkSnapshotInTransaction } from './snapshot.js';
 import { archiveFailure } from './bookmarkArchivePolicy.js';
@@ -28,7 +30,9 @@ export async function ensureBookmarkArchiveSchema() {
   await pool.query(ARCHIVE_JOB_SCHEMA);
 }
 
-const activeStatuses = ['pending', 'running', 'retry_wait'];
+const activeStatuses = ['pending', 'running', 'retry_wait', 'batch_wait'];
+const MAX_ACTIVE = 100;
+const publicStatus = (status) => status === 'batch_wait' ? 'pending' : status;
 export function archiveRetryDelay(reason, attempts) {
   return archiveFailure(reason).retryable && attempts < 3 ? (attempts === 1 ? 30 : 120) : null;
 }
@@ -65,13 +69,13 @@ export async function enqueueBookmarkArchiveInTransaction(connection, userId, bo
   const job = jobs[0];
   if (failedOnly && (!job || job.status !== 'failed')) return null;
   if (job?.url === bookmarks[0].url && activeStatuses.includes(job.status)) {
-    return { ok: true, status: job.status };
+    return { ok: true, status: publicStatus(job.status) };
   }
   const [[count]] = await connection.query(
     "SELECT COUNT(*) AS count FROM bookmark_archive_jobs WHERE user_id = ? AND status IN ('pending','running','retry_wait')",
     [userId],
   );
-  const full = Number(count.count) >= 100;
+  const full = Number(count.count) >= MAX_ACTIVE;
   await connection.query(
     `INSERT INTO bookmark_archive_jobs (bookmark_id, user_id, url, status, reason_code) VALUES (?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), url = VALUES(url), status = VALUES(status), reason_code = VALUES(reason_code), attempts = 0,
@@ -80,6 +84,139 @@ export async function enqueueBookmarkArchiveInTransaction(connection, userId, bo
     [bookmarkId, userId, bookmarks[0].url, full ? 'failed' : 'pending', full ? 'QUEUE_FULL' : null],
   );
   return full ? archiveFailure('QUEUE_FULL') : { ok: true, status: 'pending' };
+}
+
+// 列表筛选须先于分页，且与角标共用相同的归属、网址和正文判断。
+const snapshotJoin = `s.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        AND s.user_id = CONVERT(b.user_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND BINARY s.url = BINARY b.url`;
+const taskJoin = `j.bookmark_id = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        AND j.user_id = CONVERT(b.user_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND BINARY j.url = BINARY b.url`;
+const hasContent = "s.content IS NOT NULL AND s.content <> ''";
+const saved = `EXISTS (SELECT 1 FROM bookmark_snapshot s WHERE ${snapshotJoin} AND ${hasContent})`;
+const active = `EXISTS (SELECT 1 FROM bookmark_archive_jobs j WHERE ${taskJoin}
+  AND j.status IN ('pending','running','retry_wait','batch_wait'))`;
+const failed = `EXISTS (SELECT 1 FROM bookmark_archive_jobs j WHERE ${taskJoin} AND j.status = 'failed')`;
+export function archiveFilterCondition(filter) {
+  switch (filter) {
+    case 'saved': return saved;
+    case 'active': return active;
+    case 'failed': return failed;
+    case 'missing': return `NOT ${saved} AND NOT ${active} AND NOT ${failed}`;
+    default: return '';
+  }
+}
+
+// 列表与后台刷新共用同一口径。只返回当前网址的状态，不传正文或失败请求细节。
+export async function listBookmarkArchiveStates(userId, ids, db = pool) {
+  if (!ids.length) return [];
+  const [rows] = await db.query(
+    `SELECT b.id,
+            (${hasContent}) AS hasSnapshot,
+            (s.summary IS NOT NULL AND s.summary <> '') AS hasSummary,
+            j.status AS archiveStatus, j.reason_code AS archiveReason
+       FROM bookmark b
+       LEFT JOIN bookmark_snapshot s ON ${snapshotJoin}
+       LEFT JOIN bookmark_archive_jobs j ON ${taskJoin}
+      WHERE b.user_id = ? AND b.del_flag = 0 AND b.id IN (?)`,
+    [userId, ids],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    hasSnapshot: Boolean(Number(row.hasSnapshot)),
+    hasSummary: Boolean(Number(row.hasSummary)),
+    archiveStatus: publicStatus(row.archiveStatus),
+    archiveReason: row.archiveStatus === 'failed' ? row.archiveReason : null,
+  }));
+}
+
+// 预览不发出网络请求。提交时在用户锁下重读，只有用户确认的当前网址才能入队。
+async function readBatch(userId, ids, db, lock = false) {
+  const [rows] = await db.query(
+    `SELECT b.id, b.url, (${hasContent}) AS hasSnapshot, j.status
+       FROM bookmark b
+       LEFT JOIN bookmark_snapshot s ON ${snapshotJoin}
+       LEFT JOIN bookmark_archive_jobs j ON ${taskJoin}
+      WHERE b.user_id = ? AND b.del_flag = 0 AND b.id IN (?)
+      ORDER BY b.id ${lock ? 'FOR UPDATE' : ''}`, [userId, ids],
+  );
+  const counts = { total: ids.length, saved: 0, active: 0, missing: 0, failed: 0, blocked: 0, unavailable: ids.length - rows.length };
+  const candidates = [];
+  for (const row of rows) {
+    if (Number(row.hasSnapshot)) { counts.saved++; continue; }
+    if (activeStatuses.includes(row.status)) { counts.active++; continue; }
+    try {
+      const input = String(row.url || '').trim();
+      const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input);
+      validatePublicWebUrl(withScheme ? input : 'https://' + input);
+    } catch {
+      counts.blocked++;
+      continue;
+    }
+    const retry = row.status === 'failed';
+    counts[retry ? 'failed' : 'missing']++;
+    candidates.push({ id: row.id, url: row.url, retry });
+  }
+  const fingerprint = createHash('sha256').update(JSON.stringify([userId, candidates])).digest('hex');
+  return { counts, candidates, fingerprint };
+}
+
+export async function previewArchiveBatch(userId, ids, db = pool) {
+  const { counts, fingerprint } = await readBatch(userId, ids, db);
+  return { ...counts, fingerprint };
+}
+
+async function withArchiveOwner(db, userId, fn) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [users] = await connection.query('SELECT id FROM user WHERE id = ? AND del_flag = 0 FOR UPDATE', [userId]);
+    if (!users.length) return null;
+    const result = await fn(connection);
+    await connection.commit();
+    return result;
+  } finally {
+    try { await connection.rollback(); } finally { connection.release(); }
+  }
+}
+
+export async function enqueueArchiveBatch(userId, ids, { fingerprint, retryFailed }, db = pool) {
+  return withArchiveOwner(db, userId, async (connection) => {
+    const current = await readBatch(userId, ids, connection, true);
+    if (fingerprint !== current.fingerprint) return { reason: 'SELECTION_CHANGED' };
+    const selected = current.candidates.filter(item => !item.retry || retryFailed === true);
+    if (!selected.length) return { ids: [] };
+    const [[load]] = await connection.query(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(status <> 'batch_wait'), 0) AS active
+       FROM bookmark_archive_jobs WHERE user_id = ? AND status IN (?)`, [userId, activeStatuses],
+    );
+    if (Number(load.total) + selected.length > MAX_EXPLICIT_RESOURCE_SELECTION) return { reason: 'QUEUE_FULL' };
+    const free = MAX_ACTIVE - Number(load.active);
+    const values = selected.map(({ id, url }, index) => [id, userId, url, index < free ? 'pending' : 'batch_wait']);
+    await connection.query(
+      `INSERT INTO bookmark_archive_jobs (bookmark_id, user_id, url, status) VALUES ?
+       ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), url = VALUES(url), status = VALUES(status),
+       reason_code = NULL, attempts = 0, next_attempt_at = CURRENT_TIMESTAMP, lease_token = NULL,
+       lease_expires_at = NULL, source = NULL, char_count = 0`, [values],
+    );
+    return { ids: selected.map(item => item.id) };
+  });
+}
+
+// 仅在常规队列暂时没有到期任务时补位。排队记录随现有任务持久化，关闭页面不影响后续处理。
+async function promoteWaiting(userId) {
+  return withArchiveOwner(pool, userId, async (connection) => {
+    const [[load]] = await connection.query(
+      "SELECT COUNT(*) AS active FROM bookmark_archive_jobs WHERE user_id = ? AND status IN ('pending','running','retry_wait')",
+      [userId],
+    );
+    const free = MAX_ACTIVE - Number(load.active);
+    if (free <= 0) return false;
+    const [result] = await connection.query(
+      `UPDATE bookmark_archive_jobs SET status = 'pending', next_attempt_at = NOW()
+       WHERE user_id = ? AND status = 'batch_wait' ORDER BY next_attempt_at, bookmark_id LIMIT ?`, [userId, free],
+    );
+    return result.affectedRows > 0;
+  });
 }
 
 export async function getBookmarkArchiveStatus(userId, bookmarkId, { db = pool } = {}) {
@@ -102,7 +239,7 @@ export async function getBookmarkArchiveStatus(userId, bookmarkId, { db = pool }
   const failure = task.reason_code ? archiveFailure(task.reason_code) : null;
   return {
     bookmarkUrl,
-    archiveTask: task.status ? { ...task, msg: failure?.msg || null, retryable: failure?.retryable || false } : null,
+    archiveTask: task.status ? { ...task, status: publicStatus(task.status), msg: failure?.msg || null, retryable: failure?.retryable || false } : null,
     failedCount: Number(counts[0]?.count || 0),
   };
 }
@@ -119,11 +256,16 @@ export async function claimBookmarkArchive() {
       lease_expires_at = NULL WHERE status = 'running' AND lease_expires_at < NOW() AND attempts >= 3`);
   }
   const [[due]] = await pool.query(
-    `SELECT bookmark_id FROM bookmark_archive_jobs
+    `(SELECT bookmark_id, NULL AS waitingOwner FROM bookmark_archive_jobs
      WHERE attempts < 3 AND ((status IN ('pending','retry_wait') AND next_attempt_at <= NOW())
-       OR (status = 'running' AND lease_expires_at < NOW())) LIMIT 1`,
+       OR (status = 'running' AND lease_expires_at < NOW())) LIMIT 1)
+     UNION ALL
+     (SELECT q.bookmark_id, q.user_id FROM bookmark_archive_jobs q WHERE q.status = 'batch_wait'
+       AND (SELECT COUNT(*) FROM bookmark_archive_jobs a WHERE a.user_id = q.user_id
+         AND a.status IN ('pending','running','retry_wait')) < ${MAX_ACTIVE}
+       ORDER BY q.next_attempt_at LIMIT 1) LIMIT 1`,
   );
-  if (!due) return null;
+  if (!due || (due.waitingOwner && !(await promoteWaiting(due.waitingOwner)))) return null;
   const token = randomUUID();
   const [result] = await pool.query(
     `UPDATE bookmark_archive_jobs SET status = 'running', attempts = attempts + 1,
@@ -192,7 +334,7 @@ export async function processBookmarkArchive() {
   if (!job) return false;
   let result;
   try {
-    result = await archiveBookmark(job.user_id, job.bookmark_id, { persist: false, retry: false });
+    result = await archiveBookmark(job.user_id, job.bookmark_id, { persist: false, retry: false, expectedUrl: job.url });
   } catch {
     result = archiveFailure('FETCH_FAILED');
   }

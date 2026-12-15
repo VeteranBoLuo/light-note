@@ -98,12 +98,12 @@ const button = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (e) => e.getAttribute('aria-label') === text || e.textContent?.replace('✓', '').trim() === text,
   )!;
-async function mount(visible?: ReturnType<typeof ref<boolean>>) {
+async function mount(visible?: ReturnType<typeof ref<boolean>>, props = {}) {
   host = document.createElement('div');
   document.body.append(host);
   app = createApp({
     render: () =>
-      visible ? h(KeepAlive, null, { default: () => (visible.value ? h(Workspace) : null) }) : h(Workspace),
+      visible ? h(KeepAlive, null, { default: () => (visible.value ? h(Workspace) : null) }) : h(Workspace, props),
   });
   app.use(createPinia());
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
@@ -168,6 +168,30 @@ afterEach(async () => {
   await nextTick();
   document.body.innerHTML = '';
   sessionStorage.clear();
+});
+it('总览向导取消后不发起任务，重新打开须经预检确认才进入进度页', async () => {
+  const onWizardClose = vi.fn();
+  const onWizardStarted = vi.fn();
+  await mount(undefined, { fromOverview: true, onWizardClose, onWizardStarted });
+  button('重新整理').click();
+  await settle();
+  expect(document.querySelector('[role="dialog"] .resource-option')).not.toBeNull();
+  button('取消').click();
+  await settle();
+  expect(onWizardClose).toHaveBeenCalledOnce();
+  expect(api.previewRun).not.toHaveBeenCalled();
+  button('重新整理').click();
+  await settle();
+  await toScope();
+  button('确认整理范围').click();
+  await settle();
+  expect(api.startRun).not.toHaveBeenCalled();
+  expect(onWizardStarted).not.toHaveBeenCalled();
+  button('开始整理 23 项').click();
+  await settle();
+  expect(api.startRun).toHaveBeenCalledOnce();
+  expect(onWizardStarted).toHaveBeenCalledOnce();
+  expect(document.querySelector('.run-wizard')).toBeNull();
 });
 it('对象和项目默认不勾选，手动选择后返回保留选择', async () => {
   await mount();
@@ -1876,7 +1900,7 @@ it('简报审核入口打开指定历史任务且后续分页保持待审核筛�
     'older-run',
     expect.objectContaining({ resourceType: 'note', reviewOnly: true }),
   );
-  expect(document.body.textContent).toContain('简报统计各次整理的待审核建议');
+  expect(document.body.textContent).toContain(zh.organizeWorkspace.reviewEntryHint);
 });
 
 it('忽略建议成功后进入已处理，显示已忽略并同步跨组提示', async () => {

@@ -13,6 +13,7 @@ import {
   hashShareVisitorIp,
   verifyShareAccessCode,
 } from '../util/sharePolicy.js';
+import { openOwnerToken, sealOwnerToken } from '../util/noteShareOwnerToken.js';
 import { issueNoteShareTicket, readNoteShareTicket } from '../util/noteShareTicket.js';
 import { NoteShareScopeError, getSharedNotePage, listSharedNoteChildren } from '../util/services/noteShareService.js';
 import { normalizeCanonicalNoteRecord } from '../util/noteReadModel.js';
@@ -85,7 +86,8 @@ async function cleanupOldShareEvents() {
   }
 }
 
-function mapOwnerShare(row) {
+function mapOwnerShare(row, allowCopy, paged) {
+  const state = getNoteShareState(row);
   return {
     id: String(row.id),
     rootNoteId: String(row.root_note_id),
@@ -100,7 +102,10 @@ function mapOwnerShare(row) {
     lastAccessAt: row.last_access_at,
     revokedAt: row.revoked_at,
     createTime: row.create_time,
-    state: getNoteShareState(row),
+    state,
+    ...(paged
+      ? { canCopy: allowCopy && state === 'active' && Boolean(row.token_sealed) }
+      : { token: allowCopy && state === 'active' ? openOwnerToken(row.id, row.token_sealed) : null }),
   };
 }
 
@@ -138,9 +143,9 @@ async function insertNoteShare(connection, { rootNoteId, ownerUserId, input }) {
   const shareId = generateUUID();
   await connection.query(
     `INSERT INTO note_shares
-       (id, root_note_id, owner_user_id, scope_type, token_hash, token_hint, description,
+       (id, root_note_id, owner_user_id, scope_type, token_hash, token_hint, token_sealed, description,
         access_code_hash, expires_at, max_access_count, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), ?, 'active')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), ?, 'active')`,
     [
       shareId,
       rootNoteId,
@@ -148,6 +153,7 @@ async function insertNoteShare(connection, { rootNoteId, ownerUserId, input }) {
       input.scopeType,
       hashShareToken(token),
       token.slice(-8),
+      sealOwnerToken(shareId, token),
       input.description,
       await hashShareAccessCode(input.accessCode),
       input.expiresInDays,
@@ -205,22 +211,75 @@ export async function listNoteShares(req, res) {
     const rootNoteId = String(req.body?.rootNoteId || '').trim();
     const params = [req.user.id];
     let where = 's.owner_user_id = ?';
+    if (req.body?.trashedNotes === true) where += ' AND root.del_flag <> 0';
     if (rootNoteId) {
       where += ' AND s.root_note_id = ?';
       params.push(rootNoteId);
     }
+    const paged = req.body?.paged === true;
+    const cursor = req.body?.cursor;
+    if (paged && cursor != null) {
+      const time = new Date(cursor.time);
+      if (!Number.isFinite(time.getTime()) || typeof cursor.id !== 'string' || !cursor.id || cursor.id.length > 36) {
+        return res.send(resultData(null, 400, L(req, '分享分页参数无效', 'Invalid share cursor')));
+      }
+      where += ' AND (s.create_time < ? OR (s.create_time = ? AND s.id < ?))';
+      params.push(time, time, cursor.id);
+    }
+    const pageSize = paged ? 50 : 200;
     const [rows] = await pool.query(
       `${NOTE_SHARE_SELECT}
        WHERE ${where}
-       ORDER BY s.create_time DESC
-       LIMIT 200`,
-      params,
+       ORDER BY s.create_time DESC, s.id DESC
+       LIMIT ?`,
+      [...params, paged ? pageSize + 1 : pageSize],
     );
-    void cleanupOldShareEvents();
-    return res.send(resultData(rows.map(mapOwnerShare)));
+    const items = rows.slice(0, pageSize).map((row) => mapOwnerShare(row, !req.isAdminPreview, paged));
+    res.set('Cache-Control', 'no-store');
+    if (!paged) return res.send(resultData(items));
+    const last = items.at(-1);
+    const nextCursor = rows.length > pageSize ? { time: last.createTime, id: last.id } : null;
+    return res.send(resultData({ items, nextCursor }));
   } catch (error) {
     console.error('[note-share] list failed code=%s', stableAgentErrorCode(error));
     return res.send(resultData(null, 500, L(req, '获取分享记录失败', 'Could not load note shares')));
+  }
+}
+
+export async function copyOwnerNoteShare(req, res) {
+  res.set('Cache-Control', 'no-store');
+  const shareId = String(req.body?.shareId || '');
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.query(
+      `${NOTE_SHARE_SELECT} WHERE s.id = ? AND s.owner_user_id = ? FOR UPDATE`,
+      [shareId, req.user.id],
+    );
+    const row = rows[0];
+    if (!row || getNoteShareState(row) !== 'active') {
+      await connection.rollback();
+      return publicError(req, res, 409, 'NOTE_SHARE_INACTIVE', '分享已失效', 'This share is no longer active');
+    }
+    let token = openOwnerToken(shareId, row.token_sealed);
+    if (!token) {
+      const cached = req.body?.token;
+      if (typeof cached !== 'string' || cached.length > 128 || hashShareToken(cached) !== row.token_hash) {
+        await connection.rollback();
+        return publicError(req, res, 409, 'NOTE_SHARE_TOKEN_UNAVAILABLE', '尚未找回原链接', 'The original link is unavailable');
+      }
+      token = cached;
+      await connection.query('UPDATE note_shares SET token_sealed = ? WHERE id = ?', [sealOwnerToken(shareId, token), shareId]);
+    }
+    await connection.commit();
+    return res.send(resultData({ token }));
+  } catch (error) {
+    if (connection) await connection.rollback();
+    console.error('[note-share] owner copy failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '获取分享链接失败', 'Could not retrieve the share link')));
+  } finally {
+    connection?.release();
   }
 }
 
@@ -242,6 +301,35 @@ export async function revokeNoteShare(req, res) {
   }
 }
 
+export async function deleteNoteShare(req, res) {
+  const shareId = String(req.body?.shareId || '');
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.query(
+      `SELECT s.status, s.revoked_at, s.expires_at, s.max_access_count, s.access_count, root.del_flag AS root_del_flag
+         FROM note_shares s
+         JOIN note root ON root.id = s.root_note_id AND root.create_by = s.owner_user_id
+        WHERE s.id = ? AND s.owner_user_id = ? FOR UPDATE`,
+      [shareId, req.user.id],
+    );
+    if (!rows.length || getNoteShareState(rows[0]) === 'active') {
+      await connection.rollback();
+      return res.send(resultData(null, 404, L(req, '没有可删除的分享记录', 'No eligible share record was found to delete')));
+    }
+    await connection.query('DELETE FROM note_shares WHERE id = ? AND owner_user_id = ?', [shareId, req.user.id]);
+    await connection.commit();
+    return res.send(resultData({ deleted: true }));
+  } catch (error) {
+    if (connection) await connection.rollback();
+    console.error('[note-share] delete failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '删除分享记录失败', 'Could not delete the share record')));
+  } finally {
+    connection?.release();
+  }
+}
+
 export async function rotateNoteShare(req, res) {
   const connection = await pool.getConnection();
   let transactionStarted = false;
@@ -260,6 +348,11 @@ export async function rotateNoteShare(req, res) {
       await connection.rollback();
       transactionStarted = false;
       return res.send(resultData(null, 404, L(req, '分享或笔记不存在', 'The share or note was not found')));
+    }
+    if (getNoteShareState(rows[0]) !== 'active') {
+      await connection.rollback();
+      transactionStarted = false;
+      return publicError(req, res, 409, 'NOTE_SHARE_INACTIVE', '分享已失效，请刷新列表', 'This share is no longer active');
     }
     await connection.query(
       `UPDATE note_shares
@@ -383,6 +476,10 @@ export async function resolveNoteShare(req, res) {
       parentId: row.root_note_id,
     });
     const ticket = await issueNoteShareTicket(ticketScope);
+    // A successful read supplies the original secret for pre-recovery shares.
+    if (row.token_sealed === null) {
+      await connection.query('UPDATE note_shares SET token_sealed = ? WHERE id = ?', [sealOwnerToken(row.id, token), row.id]);
+    }
     if (!resumesReadingSession) {
       await connection.query(
         `UPDATE note_shares

@@ -1,5 +1,6 @@
+import { pinyinAlternatives, pinyinRank } from '../searchPinyinSql.js';
 import { getDerivedRelatedTags } from './tagRelationService.js';
-import { loadOwnedTagHierarchy, tagPaths } from './tagHierarchy.js';
+import { descendantTagIds, loadOwnedTagHierarchy, tagPaths } from './tagHierarchy.js';
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 50;
@@ -12,6 +13,59 @@ const TAG_SPACE_UNION_COLLATION = 'utf8mb4_unicode_ci';
 
 function normalizeUnionText(expression) {
   return `CONVERT(${expression} USING utf8mb4) COLLATE ${TAG_SPACE_UNION_COLLATION}`;
+}
+
+const LIVE_RESOURCE_JOINS = `FROM resource_tag_relations r
+    LEFT JOIN bookmark b
+      ON r.resource_type = 'bookmark'
+     AND b.id = r.resource_id
+     AND b.user_id = r.user_id
+     AND b.del_flag = 0
+    LEFT JOIN note n
+      ON r.resource_type = 'note'
+     AND n.id = r.resource_id
+     AND n.create_by = r.user_id
+     AND n.del_flag = 0
+    LEFT JOIN files f
+      ON r.resource_type = 'file'
+     AND f.id = r.resource_id
+     AND f.create_by = r.user_id
+     AND f.del_flag = 0`;
+
+// 目录首屏一次返回所有父节点的统计。按资源排序，仅为当前资源记录已计入的祖先，
+// 避免同一资料挂在多个分支时重复计数，也无需为每个父节点保留一份资源集合。
+async function directoryTreeCounts(db, userId, hierarchy) {
+  const parents = new Map(hierarchy.map(row => [String(row.id), String(row.parent_id ?? '')]));
+  const counts = new Map();
+  for (const id of parents.values()) {
+    if (parents.has(id)) counts.set(id, { bookmark: 0, note: 0, file: 0, total: 0 });
+  }
+  if (!counts.size) return {};
+  const [links] = await db.query(
+    `SELECT r.tag_id, r.resource_type, r.resource_id
+     ${LIVE_RESOURCE_JOINS}
+     WHERE r.user_id = ? AND (b.id IS NOT NULL OR n.id IS NOT NULL OR f.id IS NOT NULL)
+     ORDER BY r.resource_type, r.resource_id`,
+    [userId],
+  );
+  const seen = new Set();
+  let previous;
+  for (const link of links) {
+    const key = link.resource_type + ':' + link.resource_id;
+    if (key !== previous) seen.clear();
+    previous = key;
+    let id = String(link.tag_id);
+    while (parents.has(id) && !seen.has(id)) {
+      seen.add(id);
+      const count = counts.get(id);
+      if (count) {
+        count[link.resource_type]++;
+        count.total++;
+      }
+      id = parents.get(id);
+    }
+  }
+  return Object.fromEntries(counts);
 }
 
 function liveResourceStatsJoin(singleTag = false) {
@@ -30,22 +84,7 @@ function liveResourceStatsJoin(singleTag = false) {
           ELSE NULL
         END
       ) AS last_activity_time
-    FROM resource_tag_relations r
-    LEFT JOIN bookmark b
-      ON r.resource_type = 'bookmark'
-     AND b.id = r.resource_id
-     AND b.user_id = r.user_id
-     AND b.del_flag = 0
-    LEFT JOIN note n
-      ON r.resource_type = 'note'
-     AND n.id = r.resource_id
-     AND n.create_by = r.user_id
-     AND n.del_flag = 0
-    LEFT JOIN files f
-      ON r.resource_type = 'file'
-     AND f.id = r.resource_id
-     AND f.create_by = r.user_id
-     AND f.del_flag = 0
+    ${LIVE_RESOURCE_JOINS}
     WHERE r.user_id = ?${singleTag ? ' AND r.tag_id = ?' : ''}
     GROUP BY r.tag_id
   ) stats ON stats.tag_id = t.id
@@ -72,6 +111,9 @@ const TAG_BASE_COLUMNS = `
   stats.last_activity_time,
   ${TODO_TAG_COUNT} AS todo_count,
   ${FORM_TAG_COUNT} AS form_count,
+  (EXISTS (SELECT 1 FROM resource_tag_relations r WHERE r.tag_id=t.id AND r.user_id=t.user_id)
+    OR EXISTS (SELECT 1 FROM todo_tag_relations tr WHERE tr.tag_id=t.id AND tr.user_id=t.user_id)
+    OR EXISTS (SELECT 1 FROM collection_form_tags ft WHERE ft.tag_id=t.id AND ft.user_id=t.user_id)) AS has_stored_links,
   ${TODO_TAG_PENDING} AS todo_pending_count
 `;
 
@@ -218,12 +260,15 @@ function normalizeSummaryRow(row, paths) {
   return {
     id: String(row?.id || ''),
     name: paths?.get(String(row?.id))?.join(' / ') || String(row?.name || ''),
+    shortName: String(row?.name || ''),
+    parentId: row?.parent_id == null ? null : String(row.parent_id),
     description: String(row?.description || ''),
     iconUrl: row?.icon_url || '',
     sort: Number(row?.sort || 0),
     createTime: row?.create_time || null,
     lastActivityTime: row?.last_activity_time || null,
     formCount: Number(row?.form_count || 0),
+    hasStoredLinks: Boolean(Number(row?.has_stored_links)),
     todoCounts: { total: Number(row?.todo_count || 0), pending: Number(row?.todo_pending_count || 0) },
     counts: {
       bookmark,
@@ -239,11 +284,11 @@ function normalizeSummaryRow(row, paths) {
   };
 }
 
-function buildKeywordCondition(keyword, params) {
+function buildKeywordCondition(keyword, params, phonetic = false) {
   if (!keyword) return '';
   const like = `%${escapeLike(keyword)}%`;
   params.push(like, like);
-  return " AND (t.name LIKE ? ESCAPE '!' OR t.description LIKE ? ESCAPE '!')";
+  return ` AND (t.name LIKE ? ESCAPE '!'${phonetic ? pinyinAlternatives('t.name', keyword) : ''} OR t.description LIKE ? ESCAPE '!')`;
 }
 
 function filterCondition(filter) {
@@ -318,22 +363,7 @@ async function queryCoveredResourceCounts(db, userId) {
        COUNT(DISTINCT CASE WHEN r.resource_type = 'bookmark' AND b.id IS NOT NULL THEN r.resource_id END) AS bookmark_count,
        COUNT(DISTINCT CASE WHEN r.resource_type = 'note' AND n.id IS NOT NULL THEN r.resource_id END) AS note_count,
        COUNT(DISTINCT CASE WHEN r.resource_type = 'file' AND f.id IS NOT NULL THEN r.resource_id END) AS file_count
-     FROM resource_tag_relations r
-     LEFT JOIN bookmark b
-       ON r.resource_type = 'bookmark'
-      AND b.id = r.resource_id
-      AND b.user_id = r.user_id
-      AND b.del_flag = 0
-     LEFT JOIN note n
-       ON r.resource_type = 'note'
-      AND n.id = r.resource_id
-      AND n.create_by = r.user_id
-      AND n.del_flag = 0
-     LEFT JOIN files f
-       ON r.resource_type = 'file'
-      AND f.id = r.resource_id
-      AND f.create_by = r.user_id
-      AND f.del_flag = 0
+     ${LIVE_RESOURCE_JOINS}
      WHERE r.user_id = ?`,
     [userId],
   );
@@ -346,9 +376,18 @@ async function queryCoveredResourceCounts(db, userId) {
 }
 
 function buildResourceBranch(type, { userId, tagId, keyword }) {
+  // type 只来自已规范化的三种资源。先按资源合并关系，再排序和分页。
+  const subtree = Array.isArray(tagId);
+  const params = [userId, tagId];
+  const relation = subtree
+    ? `(SELECT user_id, resource_id, MAX(create_time) AS create_time
+        FROM resource_tag_relations
+        WHERE user_id = ? AND tag_id IN (?) AND resource_type = '${type}'
+        GROUP BY user_id, resource_id) r`
+    : 'resource_tag_relations r';
+  const condition = subtree ? '1 = 1' : `r.user_id = ? AND r.tag_id = ? AND r.resource_type = '${type}'`;
   const like = `%${escapeLike(keyword)}%`;
   if (type === 'bookmark') {
-    const params = [userId, tagId];
     const keywordSql = keyword
       ? " AND (b.name LIKE ? ESCAPE '!' OR b.description LIKE ? ESCAPE '!' OR b.url LIKE ? ESCAPE '!')"
       : '';
@@ -367,20 +406,17 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
         b.create_time,
         b.create_time AS update_time,
         r.create_time AS added_time
-      FROM resource_tag_relations r
+      FROM ${relation}
       INNER JOIN bookmark b
         ON b.id = r.resource_id
        AND b.user_id = r.user_id
        AND b.del_flag = 0
-      WHERE r.user_id = ?
-        AND r.tag_id = ?
-        AND r.resource_type = 'bookmark'${keywordSql}`,
+      WHERE ${condition}${keywordSql}`,
       params,
     };
   }
 
   if (type === 'note') {
-    const params = [userId, tagId];
     const keywordSql = keyword
       ? " AND (n.title LIKE ? ESCAPE '!' OR (COALESCE(n.type, 'html') <> 'drawing' AND n.content LIKE ? ESCAPE '!'))"
       : '';
@@ -399,19 +435,16 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
         n.create_time,
         COALESCE(n.update_time, n.create_time) AS update_time,
         r.create_time AS added_time
-      FROM resource_tag_relations r
+      FROM ${relation}
       INNER JOIN note n
         ON n.id = r.resource_id
        AND n.create_by = r.user_id
        AND n.del_flag = 0
-      WHERE r.user_id = ?
-        AND r.tag_id = ?
-        AND r.resource_type = 'note'${keywordSql}`,
+      WHERE ${condition}${keywordSql}`,
       params,
     };
   }
 
-  const params = [userId, tagId];
   const keywordSql = keyword
     ? " AND (f.file_name LIKE ? ESCAPE '!' OR f.file_type LIKE ? ESCAPE '!' OR folders.name LIKE ? ESCAPE '!')"
     : '';
@@ -430,7 +463,7 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
       f.create_time,
       f.create_time AS update_time,
       r.create_time AS added_time
-    FROM resource_tag_relations r
+    FROM ${relation}
     INNER JOIN files f
       ON f.id = r.resource_id
      AND f.create_by = r.user_id
@@ -439,9 +472,7 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
       ON folders.id = f.folder_id
      AND folders.create_by = r.user_id
      AND folders.del_flag = 0
-    WHERE r.user_id = ?
-      AND r.tag_id = ?
-      AND r.resource_type = 'file'${keywordSql}`,
+    WHERE ${condition}${keywordSql}`,
     params,
   };
 }
@@ -515,18 +546,20 @@ function normalizeResourceRow(row, keyword, tagsByResource) {
 
 export async function queryTagSpaceResources(
   db,
-  { userId, tagId, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
+  { userId, tagId, includeDescendants = false, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
 ) {
   const ownerId = String(userId || '').trim();
   const normalizedTagId = String(tagId || '').trim();
   if (!ownerId) throw new Error('USER_REQUIRED');
   if (!normalizedTagId) throw new Error('TAG_REQUIRED');
 
-  const [tagRows] = await db.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0 LIMIT 1', [
-    normalizedTagId,
-    ownerId,
-  ]);
-  if (!tagRows?.length) return null;
+  const tagRows = includeDescendants
+    ? await loadOwnedTagHierarchy(db, ownerId)
+    : (await db.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0 LIMIT 1', [
+        normalizedTagId, ownerId,
+      ]))[0];
+  if (!tagRows?.some(row => String(row.id) === normalizedTagId)) return null;
+  const scope = includeDescendants ? descendantTagIds(tagRows, normalizedTagId) : [normalizedTagId];
 
   const normalizedKeyword = normalizeKeyword(keyword);
   const normalizedType = normalizeResourceType(type);
@@ -534,33 +567,39 @@ export async function queryTagSpaceResources(
   const normalizedPage = toPositiveInteger(page, 1, MAX_PAGE);
   const normalizedPageSize = toPositiveInteger(pageSize, 20, MAX_PAGE_SIZE);
   const offset = (normalizedPage - 1) * normalizedPageSize;
-  const countUnion = buildResourceUnion({
+  const union = buildResourceUnion({
     userId: ownerId,
-    tagId: normalizedTagId,
-    keyword: normalizedKeyword,
-    type: normalizedType,
-  });
-  const rowUnion = buildResourceUnion({
-    userId: ownerId,
-    tagId: normalizedTagId,
+    tagId: scope.length === 1 ? normalizedTagId : scope,
     keyword: normalizedKeyword,
     type: normalizedType,
   });
   const orderColumn = normalizedSort === 'added' ? 'added_time' : 'update_time';
+  // 首屏目录可能还在分页读取，资源区不能等待或依赖目录统计成功。
+  const withCounts = includeDescendants && normalizedType === 'all' && !normalizedKeyword && normalizedPage === 1;
+  const fields = withCounts
+    ? "COUNT(*) AS total, SUM(resource_type = 'bookmark') AS bookmark_count, SUM(resource_type = 'note') AS note_count, SUM(resource_type = 'file') AS file_count"
+    : 'COUNT(*) AS total';
   const [countResult, rowResult] = await Promise.all([
-    db.query(`SELECT COUNT(*) AS total FROM (${countUnion.sql}) tag_space_resources`, countUnion.params),
+    db.query(`SELECT ${fields} FROM (${union.sql}) tag_space_resources`, union.params),
     db.query(
       `SELECT *
-       FROM (${rowUnion.sql}) tag_space_resources
+       FROM (${union.sql}) tag_space_resources
        ORDER BY ${orderColumn} DESC, resource_type ASC, id DESC
        LIMIT ? OFFSET ?`,
-      [...rowUnion.params, normalizedPageSize, offset],
+      [...union.params, normalizedPageSize, offset],
     ),
   ]);
   const rows = rowResult?.[0] || [];
   const tagsByResource = await queryResourceTags(db, { userId: ownerId, items: rows });
-  const total = Math.max(0, Number(countResult?.[0]?.[0]?.total || 0));
+  const summary = countResult?.[0]?.[0];
+  const total = Math.max(0, Number(summary?.total || 0));
   return {
+    ...(withCounts ? { counts: {
+      bookmark: Number(summary?.bookmark_count || 0),
+      note: Number(summary?.note_count || 0),
+      file: Number(summary?.file_count || 0),
+      total,
+    } } : {}),
     items: rows.map((row) => normalizeResourceRow(row, normalizedKeyword, tagsByResource)),
     total,
     page: normalizedPage,
@@ -572,6 +611,38 @@ export async function queryTagSpaceResources(
   };
 }
 
+function queryTagListRows(db, { ownerId, keyword, includeEmpty, filter, sort }, pagination) {
+  // 网页每页显示三类资料预览；全量标签摘要只需要名称、路径和计数。
+  const columns = pagination ? TAG_SUMMARY_COLUMNS : TAG_BASE_COLUMNS;
+  const params = pagination ? [ownerId, ownerId, ownerId, ownerId, ownerId] : [ownerId, ownerId];
+  const keywordCondition = buildKeywordCondition(keyword, params);
+  if (pagination) params.push(pagination.limit, pagination.offset);
+  return db.query(
+    `SELECT ${columns}
+     FROM tag t
+     ${LIVE_RESOURCE_STATS_JOIN}
+     WHERE t.user_id = ?
+       AND t.del_flag = 0${keywordCondition}
+       AND ${includeEmpty && filter === 'all' ? '1 = 1' : filterCondition(filter)}
+     ORDER BY ${sortExpression(sort)}${pagination ? ' LIMIT ? OFFSET ?' : ''}`,
+    params,
+  );
+}
+
+export async function queryAllTagSummaries(db, { userId, keyword, includeEmpty }) {
+  const ownerId = String(userId || '').trim();
+  if (!ownerId) throw new Error('USER_REQUIRED');
+  const [rows] = await queryTagListRows(db, {
+    ownerId,
+    keyword: normalizeKeyword(keyword),
+    includeEmpty,
+    filter: 'all',
+    sort: 'recent',
+  });
+  const paths = await tagDisplayPaths(db, ownerId, rows);
+  return rows.map((row) => normalizeSummaryRow(row, paths));
+}
+
 export async function queryTagSpaceList(
   db,
   {
@@ -581,6 +652,7 @@ export async function queryTagSpaceList(
     sort = 'recent',
     includeEmpty = false,
     includeMetadata = true,
+    includeTreeCounts = false,
     page = 1,
     pageSize = DEFAULT_PAGE_SIZE,
   } = {},
@@ -595,20 +667,11 @@ export async function queryTagSpaceList(
   const normalizedPageSize = toPositiveInteger(pageSize, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
   const offset = (normalizedPage - 1) * normalizedPageSize;
 
-  const rowParams = [ownerId, ownerId, ownerId, ownerId, ownerId];
-  const keywordCondition = buildKeywordCondition(normalizedKeyword, rowParams);
-  // 续页通过多读一条判断末页，不重复扫描整个账号计算分面与覆盖率。
-  rowParams.push(normalizedPageSize + (includeMetadata === false ? 1 : 0), offset);
-  const rowsPromise = db.query(
-    `SELECT ${TAG_SUMMARY_COLUMNS}
-     FROM tag t
-     ${LIVE_RESOURCE_STATS_JOIN}
-     WHERE t.user_id = ?
-       AND t.del_flag = 0${keywordCondition}
-       AND ${normalizedIncludeEmpty && normalizedFilter === 'all' ? '1 = 1' : filterCondition(normalizedFilter)}
-     ORDER BY ${sortExpression(normalizedSort)}
-     LIMIT ? OFFSET ?`,
-    rowParams,
+  // 续页多取一条判断末页，首屏的合计由独立查询提供。
+  const rowsPromise = queryTagListRows(
+    db,
+    { ownerId, keyword: normalizedKeyword, includeEmpty: normalizedIncludeEmpty, filter: normalizedFilter, sort: normalizedSort },
+    { limit: normalizedPageSize + (includeMetadata === false ? 1 : 0), offset },
   );
   if (includeMetadata === false) {
     const [rows] = await rowsPromise;
@@ -641,8 +704,10 @@ export async function queryTagSpaceList(
         ? scopedFacets.tagCount
         : scopedFacets.active
       : scopedFacets[normalizedFilter];
-  const paths = await tagDisplayPaths(db, ownerId, rows);
+  const hierarchy = includeTreeCounts && normalizedPage === 1 ? await loadOwnedTagHierarchy(db, ownerId) : null;
+  const paths = hierarchy ? tagPaths(hierarchy) : await tagDisplayPaths(db, ownerId, rows);
   return {
+    ...(hierarchy ? { treeCounts: await directoryTreeCounts(db, ownerId, hierarchy) } : {}),
     items: (rows || []).map(row => normalizeSummaryRow(row, paths)),
     total,
     page: normalizedPage,
@@ -682,9 +747,9 @@ export async function queryTagMatches(db, { userId, keyword = '', limit = 8 } = 
 
   const normalizedLimit = toPositiveInteger(limit, 8, 20);
   const params = [ownerId, ownerId];
-  const keywordCondition = buildKeywordCondition(normalizedKeyword, params);
+  const keywordCondition = buildKeywordCondition(normalizedKeyword, params, true);
   const escapedKeyword = escapeLike(normalizedKeyword);
-  params.push(normalizedKeyword, `${escapedKeyword}%`, normalizedLimit);
+  params.push(normalizedKeyword, `${escapedKeyword}%`, `%${escapedKeyword}%`, normalizedLimit);
 
   const [rows] = await db.query(
     `SELECT ${TAG_BASE_COLUMNS}
@@ -695,7 +760,9 @@ export async function queryTagMatches(db, { userId, keyword = '', limit = 8 } = 
        CASE
          WHEN LOWER(t.name) = LOWER(?) THEN 0
          WHEN t.name LIKE ? ESCAPE '!' THEN 1
-         ELSE 2
+         WHEN t.name LIKE ? ESCAPE '!' THEN 2
+         ${pinyinRank('t.name', normalizedKeyword, 3, 4)}
+         ELSE 5
        END,
        (
          COALESCE(stats.bookmark_count, 0)

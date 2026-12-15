@@ -34,7 +34,7 @@
       <span>{{ resourceMeta }}</span>
     </div>
 
-    <p>{{ item.description || resourceTypeLabel }}</p>
+    <p>{{ item.description }}</p>
 
     <div class="resource-row-tags">
       <span v-for="resourceTag in visibleOtherTags" :key="resourceTag.id">#{{ resourceTag.name }}</span>
@@ -62,9 +62,10 @@
   const emit = defineEmits<{ open: [item: TagSpaceResourceItem] }>();
   const { t, locale } = useI18n();
 
+  const isMarkdown = computed(() => props.item.fileType === 'text/markdown' || /\.md$/i.test(props.item.title));
   const resourceIcon = computed(() => {
     if (props.item.type === 'note') return icon.resource.note;
-    if (props.item.type === 'file') return icon.resource.file;
+    if (props.item.type === 'file') return isMarkdown.value ? icon.toolbox.markdown : icon.resource.file;
     return icon.resource.bookmark;
   });
   const resourceTypeLabel = computed(() => {
@@ -84,7 +85,7 @@
       }
     }
     if (props.item.type === 'file') {
-      const fileType = String(props.item.fileType || t('tagSpace.file')).toUpperCase();
+      const fileType = isMarkdown.value ? 'Markdown' : String(props.item.fileType || t('tagSpace.file')).toUpperCase();
       return props.item.fileSize > 0 ? `${fileType} · ${formatFileSize(props.item.fileSize)}` : fileType;
     }
     return props.item.folderName || resourceTypeLabel.value;
@@ -107,10 +108,33 @@
 </script>
 
 <style scoped lang="less">
+  .resource-row-highlight() {
+    background: var(--surface-card-hover-bg);
+
+    @media (min-width: 768px) {
+      &.tag-space-resource-row--bookmark .resource-row-icon {
+        background: var(--workspace-content);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-purple-text) 22%, var(--workspace-content));
+      }
+    }
+  }
+
   .tag-space-resource-row {
+    --resource-row-tint: var(--workspace-purple-selected);
     --resource-row-accent: var(--resource-bookmark-color, #615ced);
     min-height: var(--ui-layout-68, 68px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px) !important;
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    border: 0;
+    background: var(--workspace-content);
+    box-shadow: none;
+    @media (hover: hover) and (pointer: fine) {
+      &:hover { .resource-row-highlight(); }
+    }
+    &:focus-visible {
+      .resource-row-highlight();
+      outline: 2px solid var(--workspace-purple-text);
+      outline-offset: -2px;
+    }
     display: grid;
     grid-template-columns: auto minmax(var(--ui-layout-190, 190px), 0.9fr) minmax(var(--ui-layout-230, 230px), 1.3fr) minmax(var(--ui-layout-90, 90px), auto) auto auto;
     align-items: center;
@@ -119,28 +143,25 @@
   }
 
   .tag-space-resource-row--note {
+    --resource-row-tint: var(--workspace-note-selected);
     --resource-row-accent: var(--resource-note-color, #00a884);
   }
 
   .tag-space-resource-row--file {
+    --resource-row-tint: var(--workspace-file-selected);
     --resource-row-accent: var(--resource-file-color, #ff8a00);
   }
 
-  .tag-space-resource-row:hover,
-  .tag-space-resource-row:focus-visible {
-    border-color: var(--resource-row-accent);
-  }
-
   .resource-row-icon {
-    width: var(--ui-layout-40, 40px);
-    height: var(--ui-layout-40, 40px);
+    width: var(--ui-layout-44, 44px);
+    height: var(--ui-layout-44, 44px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid color-mix(in srgb, var(--resource-row-accent) 55%, var(--surface-border-color));
+
     border-radius: 11px;
     color: var(--resource-row-accent);
-    background: var(--workspace-panel-bg-color);
+    background: var(--resource-row-tint);
   }
 
   .resource-row-identity {
@@ -160,18 +181,19 @@
 
   .resource-row-identity strong {
     color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
+    font-size: var(--ui-font-14, 14px);
   }
 
   .resource-row-identity span,
   .tag-space-resource-row > p,
   .tag-space-resource-row > time {
     color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
   }
 
   .tag-space-resource-row > p {
     margin: 0;
+    font-size: var(--ui-font-13, 13px);
   }
 
   .resource-row-tags {
@@ -211,30 +233,26 @@
 
   @media (max-width: 767px) {
     .tag-space-resource-row {
-      min-height: 76px;
-      padding: 10px !important;
+      min-height: 0;
+      padding: var(--ui-space-10, 10px) 0;
       grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: 9px;
+      gap: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
     }
-
-    .tag-space-resource-row > p,
-    .tag-space-resource-row > time,
-    .resource-row-tags {
-      display: none;
+    .tag-space-resource-row > p {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      font-size: var(--ui-font-12, 12px);
     }
-
+    .tag-space-resource-row > time {
+      align-self: start;
+      font-size: var(--ui-font-11, 11px);
+    }
+    .tag-space-resource-row > p:empty,
+    .resource-row-open,
+    .resource-row-tags { display: none; }
     .resource-row-icon {
-      width: 38px;
-      height: 38px;
+      width: var(--ui-layout-38, 38px);
+      height: var(--ui-layout-38, 38px);
     }
-
-    .resource-row-identity strong {
-      font-size: 14px;
-    }
-  }
-
-  html.light-note-mobile-rendering .tag-space-resource-row:focus-visible {
-    border-color: var(--resource-row-accent);
-    box-shadow: none;
   }
 </style>

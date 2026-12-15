@@ -2,6 +2,7 @@
   <BPopover
     v-model:open="open"
     class="resource-tag-filter"
+    :class="{ compact }"
     overlay-class-name="resource-tag-filter-overlay"
     trigger="click"
     placement="bottom-left"
@@ -18,7 +19,7 @@
       </span>
       <span class="resource-tag-filter__trigger-copy">
         <strong>{{ triggerTitle }}</strong>
-        <small>{{ triggerSummary }}</small>
+        <small v-if="!compact">{{ triggerSummary }}</small>
       </span>
       <SvgIcon
         class="resource-tag-filter__trigger-chevron"
@@ -74,6 +75,9 @@
             {{ t('resourceCenter.noTagMatches') }}
           </div>
         </div>
+        <BButton v-if="discovery && selected.length" type="primary" :loading="resultCount === undefined" @click="open = false">
+          {{ t('resourceCenter.discover.apply', { count: resultCount ?? '…' }) }}
+        </BButton>
       </section>
     </template>
   </BPopover>
@@ -91,11 +95,15 @@
   const props = defineProps<{
     items: string[];
     selected: string[];
+    compact?: boolean;
+    discovery?: boolean;
+    resultCount?: number;
   }>();
 
   const emit = defineEmits<{
     toggle: [tag: string];
     clear: [];
+    visible: [open: boolean];
   }>();
 
   const { t } = useI18n();
@@ -119,6 +127,7 @@
   });
 
   watch(open, (visible) => {
+    emit('visible', visible);
     if (!visible) {
       search.value = '';
     }
@@ -147,7 +156,18 @@
     text-align: left;
   }
 
-  .resource-tag-filter__trigger.is-active {
+  .resource-tag-filter.compact {
+    width: auto;
+    flex: none;
+    .resource-tag-filter__trigger {
+      height: var(--ui-control-32, 32px);
+      gap: var(--ui-space-5, 5px);
+      background: var(--workspace-content);
+      border-radius: 8px;
+    }
+  }
+
+  .resource-tag-filter .resource-tag-filter__trigger.is-active {
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 8%, var(--search-card-bg));
   }

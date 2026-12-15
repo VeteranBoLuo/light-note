@@ -24,10 +24,13 @@ export interface TagSpacePreviewResource {
 }
 
 export interface TagSpaceSummary {
+  hasStoredLinks?: boolean;
   formCount?: number;
   todoCounts?: { total: number; pending: number };
   id: string;
   name: string;
+  shortName?: string;
+  parentId?: string | null;
   description: string;
   iconUrl: string;
   sort: number;
@@ -39,6 +42,7 @@ export interface TagSpaceSummary {
 
 export interface TagSpaceListResponse {
   items: TagSpaceSummary[];
+  treeCounts?: Record<string, TagSpaceCounts>;
   total?: number;
   page: number;
   pageSize: number;
@@ -86,6 +90,7 @@ export interface TagSpaceResourceItem {
 }
 
 export interface TagSpaceResourceListResponse {
+  counts?: TagSpaceCounts;
   items: TagSpaceResourceItem[];
   total: number;
   page: number;
@@ -103,6 +108,41 @@ function ensureSuccess<T>(response: any): T {
   return response.data as T;
 }
 
+export interface TagPromotion {
+  id: string;
+  parentId: string | null;
+  name: string;
+  from: string;
+  to: string;
+  renamed: boolean;
+}
+
+export interface TagDeletionImpact {
+  moves: TagPromotion[];
+  fingerprint: string;
+  tags: Array<Pick<TagSpaceSummary, 'id' | 'parentId' | 'name'>>;
+  counts: Record<string, number>;
+}
+
+export interface TagDeletionPreview extends TagDeletionImpact {
+  descendantCount: number;
+  withDescendants?: TagDeletionImpact;
+}
+
+export async function previewTagDeletion(ids: string[]) {
+  const response = await apiBasePost('/api/bookmark/batchDeleteTags', { ids, preview: true }, {
+    silent: true, feedback: false,
+  });
+  return ensureSuccess<TagDeletionPreview>(response);
+}
+
+export async function deleteTags(ids: string[], fingerprint: string) {
+  const response = await apiBasePost('/api/bookmark/batchDeleteTags', { ids, preview: false, fingerprint }, {
+    silent: true, feedback: false,
+  });
+  return ensureSuccess<{ affectedRows: number }>(response);
+}
+
 /** 与书签编辑器共用完整标签列表，供本地搜索和关联选择。 */
 export async function fetchSelectableTags(): Promise<Array<{ id: string; name: string }>> {
   const response = await apiBasePost('/api/bookmark/queryTagList', {}, { silent: true, feedback: false });
@@ -117,6 +157,7 @@ export async function fetchTagSpaces(params: {
   sort?: TagSpaceSort;
   includeEmpty?: boolean;
   includeMetadata?: boolean;
+  includeTreeCounts?: boolean;
   page?: number;
   pageSize?: number;
 }): Promise<TagSpaceListResponse> {
@@ -137,6 +178,7 @@ export async function fetchTagSpaceResources(params: {
   id: string;
   keyword?: string;
   type?: TagSpaceResourceFilter;
+  includeDescendants?: boolean;
   sort?: TagSpaceResourceSort;
   page?: number;
   pageSize?: number;

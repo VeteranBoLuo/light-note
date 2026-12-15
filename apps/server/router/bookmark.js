@@ -6,7 +6,7 @@ import * as bookmarkHandle from '../router_handle/bookmarkHandle.js';
 import * as tagGraphHandle from '../router_handle/tagGraphHandle.js';
 import * as tagSpaceHandle from '../router_handle/tagSpaceHandle.js';
 import { aiActionRateLimiter, expensiveFreeActionRateLimiter } from '../util/requestRateLimit.js';
-import { saveBookmarkScopePreference } from '../router_handle/cloudSpacePreferenceHandle.js';
+import { saveBookmarkScopePreference, saveTagScopePreference } from '../router_handle/cloudSpacePreferenceHandle.js';
 import { createBookmarkHtmlUpload } from '../util/bookmarkHtmlUpload.js';
 
 const bookmarkHtmlUpload = createBookmarkHtmlUpload();
@@ -30,18 +30,21 @@ router.post('/getTagGraph', tagGraphHandle.getTagGraph);
 
 
 router.post('/preferences', saveBookmarkScopePreference);
+router.post('/tagPreferences', saveTagScopePreference);
 
 router.post('/getBookmarkList', bookmarkHandle.getBookmarkList);
 
 router.post('/addTag', bookmarkHandle.addTag);
 
 router.post('/delTag', bookmarkHandle.delTag);
+router.post('/batchDeleteTags', bookmarkHandle.batchDeleteTags);
 
 router.post('/updateTag', bookmarkHandle.updateTag);
 
 router.post('/addBookmark', bookmarkHandle.addBookmark);
 
 router.post('/resolveUrl', bookmarkHandle.resolveBookmarkUrl);
+router.post('/lookupSavedUrls', bookmarkHandle.lookupSavedBookmarkUrls);
 
 router.post('/getBookmarkDetail', bookmarkHandle.getBookmarkDetail);
 
@@ -62,6 +65,10 @@ router.post('/archive', expensiveFreeActionRateLimiter, bookmarkHandle.doArchive
 
 
 router.post('/snapshot', bookmarkHandle.getSnapshot);
+router.post('/previewArchiveBatch', bookmarkHandle.previewBookmarkArchives);
+router.post('/batchArchive', expensiveFreeActionRateLimiter, bookmarkHandle.batchArchiveBookmarks);
+router.post('/getArchiveBatchProgress', bookmarkHandle.getArchiveBatchProgress);
+router.post('/getArchiveStates', bookmarkHandle.getArchiveStates);
 
 router.post('/summarize', aiActionRateLimiter, bookmarkHandle.doSummarizeBookmark);
 

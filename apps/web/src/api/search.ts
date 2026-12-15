@@ -32,6 +32,7 @@ export interface SearchCursor {
 }
 
 export interface SearchResultItem {
+  titleMatch?: { query: string; start: number; end: number; full: boolean };
   origin?: 'personal' | 'public';
   publicResource?: PublicResourceItem;
   id: string;
@@ -114,6 +115,7 @@ export interface GlobalSearchQuery {
   includeMetadata?: boolean;
   /** 将标签从主结果剥离；ordered 模式可显式包含待办，首屏元数据返回 tagMatches。 */
   separateTagMatches?: boolean;
+  includeTodoTotal?: boolean;
   /** 以下待办条件只有在 types 显式包含 todo 时才生效 */
   todoStatus?: 'all' | 'pending' | 'completed';
   todoPriority?: Array<0 | 1 | 2>;
@@ -246,6 +248,7 @@ export async function fetchGlobalSearch(
     untagged: query.untagged === true,
     ...(query.fileExtensions?.length ? { fileExtensions: query.fileExtensions } : {}),
     // 标签匹配与资源结果是两类对象；显式开启时无论分页模式如何，都让服务端独立返回标签导航。
+    ...(query.includeTodoTotal === true ? { includeTodoTotal: true } : {}),
     ...(query.separateTagMatches === true ? { separateTagMatches: true } : {}),
     // 待办条件只在显式搜索待办时下发，避免污染既有资源调用方的缓存键
     ...(includesTodo
@@ -444,4 +447,16 @@ export function batchDeleteSearchResources(itemsOrSelection: BatchResourceItem[]
     '/api/search/batchDeleteResources',
     Array.isArray(itemsOrSelection) ? { items: itemsOrSelection } : { selection: itemsOrSelection },
   );
+}
+
+export async function fetchSearchDiscovery(opened: string[], options?: RequestOptions) {
+  const identity = searchIdentityVersion();
+  const res = await apiBasePost('/api/search/global', { mode: 'discovery', opened }, options);
+  assertSearchIdentity(identity, options?.signal);
+  if (res.status !== 200) {
+    throw Object.assign(new Error(res.msg || i18n.global.t('common.requestFailedDescription')), {
+      requestId: res.requestId,
+    });
+  }
+  return res.data as { items: SearchResultItem[]; tagOptions: string[]; popularTags: string[]; historyCount: number };
 }

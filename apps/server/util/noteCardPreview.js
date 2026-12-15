@@ -7,6 +7,9 @@ export const NOTE_CARD_PREVIEW_MAX_TEXT = 280;
 export const NOTE_CARD_PREVIEW_MAX_BLOCKS = 3;
 export const NOTE_CARD_PREVIEW_SUMMARY_MAX_LENGTH = 300;
 const NOTE_CARD_PREVIEW_SOURCE_MAX_LENGTH = 4000;
+const TABLE_PREVIEW_MAX_ROWS = 3;
+const TABLE_PREVIEW_MAX_COLUMNS = 4;
+const TABLE_PREVIEW_MAX_CELL_LENGTH = 36;
 
 const TRUSTED_ORIGINS = new Set(managedUploadOrigins());
 const SAFE_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -125,6 +128,45 @@ function truncatePreviewParts(beforeImage, afterImage, maxLength, separator) {
   };
 }
 
+function tableCellText(node) {
+  if (node.type === 'text') return node.data;
+  if (node.type !== 'tag' || SUMMARY_IGNORED_TAGS.has(node.name) || node.name === 'table') return '';
+  if (node.name === 'br') return ' ';
+  const text = node.children.map(tableCellText).join('');
+  return BLOCK_TAGS.has(node.name) ? ` ${text} ` : text;
+}
+
+function buildTablePreview(table) {
+  if (!table) return;
+  const rowNodes = table.children.flatMap((child) => {
+    if (child.name === 'tr') return [child];
+    if (child.name === 'thead' || child.name === 'tbody' || child.name === 'tfoot') {
+      return child.children.filter((row) => row.name === 'tr');
+    }
+    return [];
+  });
+  let header = null;
+  const rows = [];
+  for (const row of rowNodes) {
+    if (rows.length === TABLE_PREVIEW_MAX_ROWS) break;
+    const cells = row.children.filter((cell) => cell.name === 'th' || cell.name === 'td');
+    if (!cells.length) continue;
+    // 合并单元格使用原有文本摘要，避免预览里的值错列。
+    if (cells.some((cell) => Number(cell.attribs?.rowspan ?? 1) !== 1 || Number(cell.attribs?.colspan ?? 1) !== 1)) {
+      return;
+    }
+    const values = cells.slice(0, TABLE_PREVIEW_MAX_COLUMNS).map((cell) =>
+      truncatePreviewText(normalizePreviewLine(tableCellText(cell)), TABLE_PREVIEW_MAX_CELL_LENGTH),
+    );
+    if (!header && !rows.length && (row.parent?.name === 'thead' || cells.every((cell) => cell.name === 'th'))) {
+      header = values;
+    } else {
+      rows.push(values);
+    }
+  }
+  if (header?.some(Boolean) || rows.some((row) => row.some(Boolean))) return { header, rows };
+}
+
 function inspectHtmlCardPreview(content) {
   const document = parseDocument(String(content || ''), {
     decodeEntities: true,
@@ -134,6 +176,7 @@ function inspectHtmlCardPreview(content) {
   let textLength = 0;
   let blocks = 0;
   let imageUrl = '';
+  let firstTable;
   let hasContent = false;
   let buffer = '';
   const beforeImage = [];
@@ -162,6 +205,7 @@ function inspectHtmlCardPreview(content) {
       const childSummaryIgnored = summaryIgnored || SUMMARY_IGNORED_TAGS.has(tagName) || isMermaidSourceNode(node);
       const childImageLocationIgnored = imageLocationIgnored || IGNORED_TAGS.has(tagName);
       const childContentIgnored = contentIgnored || CONTENT_IGNORED_TAGS.has(tagName);
+      if (!firstTable && !childSummaryIgnored && !childImageLocationIgnored && tagName === 'table') firstTable = node;
       if (!childContentIgnored && VISUAL_CONTENT_TAGS.has(tagName)) hasContent = true;
       const isBlock = !childSummaryIgnored && BLOCK_TAGS.has(tagName);
       if (isBlock) {
@@ -190,7 +234,7 @@ function inspectHtmlCardPreview(content) {
 
   visit(document.children);
   flush();
-  return { beforeImage, afterImage, imageUrl, hasContent };
+  return { beforeImage, afterImage, imageUrl, hasContent, firstTable };
 }
 
 function previewHtmlFromContent(content, type) {
@@ -200,7 +244,7 @@ function previewHtmlFromContent(content, type) {
 }
 
 /**
- * 服务端一次生成卡片纯文本摘要、首图位置和可信原图地址。
+ * 服务端一次生成卡片纯文本摘要、首图位置和可选的表格预览。
  * 这里不会渲染 HTML，也不信任任意外链；输入和输出都有硬上限，避免把正文解析工作
  * 分摊到几十个移动端 WebView 卡片组件上。
  */
@@ -216,6 +260,7 @@ export function buildNoteCardPreview(content, type, options = {}) {
       afterImage: afterLines,
       imageUrl,
       hasContent,
+      firstTable,
     } = inspectHtmlCardPreview(previewHtmlFromContent(source, type));
     const separator = options.singleLine ? ' ' : '\n';
     const beforeText = beforeLines.join(separator);
@@ -223,7 +268,16 @@ export function buildNoteCardPreview(content, type, options = {}) {
     const betweenParts = beforeText && afterText ? separator : '';
     const summary = truncatePreviewText(`${beforeText}${betweenParts}${afterText}`, maxLength);
     if (!imageUrl) {
-      return { summary, beforeImage: summary, afterImage: '', imageUrl: '', imageLocated: false, hasContent };
+      const table = buildTablePreview(firstTable);
+      return {
+        summary,
+        beforeImage: summary,
+        afterImage: '',
+        imageUrl: '',
+        imageLocated: false,
+        hasContent,
+        ...(table && { table }),
+      };
     }
     const previewParts = truncatePreviewParts(beforeText, afterText, maxLength, betweenParts);
     return { summary, ...previewParts, imageUrl, imageLocated: true, hasContent };

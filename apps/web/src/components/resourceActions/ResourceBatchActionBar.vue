@@ -367,7 +367,8 @@
     white-space: nowrap;
   }
 
-  .resource-batch-action-bar__actions :deep(.batch-action-delete.b_btn) {
+  .resource-batch-action-bar__actions :deep(.batch-action-delete.b_btn:is(:enabled, .loading)),
+  .resource-batch-action-bar--mobile :deep(.batch-action-delete.b_btn:is(:enabled, .loading)) {
     color: var(--danger-color);
   }
 
@@ -378,6 +379,11 @@
   .resource-batch-action-bar__primary {
     min-width: var(--ui-layout-116, 116px);
     gap: var(--ui-space-7, 7px);
+  }
+
+  .resource-batch-action-bar__primary,
+  .resource-batch-action-bar__actions :deep(.b_btn:disabled:not(.loading)),
+  .resource-batch-action-bar--mobile :deep(.b_btn:disabled:not(.loading)) {
     font-weight: 700;
   }
 
@@ -460,7 +466,6 @@
   }
 
   .resource-batch-action-bar--mobile :deep(.batch-action-delete.b_btn) {
-    color: var(--danger-color);
     gap: var(--ui-space-5, 5px);
   }
   .resource-batch-action-bar--mobile.has-project-action > :deep(.b_btn) {

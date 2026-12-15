@@ -116,9 +116,17 @@ router.post('/share/list', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return noteShareHandle.listNoteShares(req, res);
 });
+router.post('/share/copy', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return noteShareHandle.copyOwnerNoteShare(req, res);
+});
 router.post('/share/revoke', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return noteShareHandle.revokeNoteShare(req, res);
+});
+router.post('/share/delete', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return noteShareHandle.deleteNoteShare(req, res);
 });
 router.post('/share/rotate', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;

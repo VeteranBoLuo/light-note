@@ -42,10 +42,10 @@ beforeEach(() => {
         ];
       }
       if (sql.startsWith('UPDATE files')) {
-        const [name, fallbackKey, id, owner] = params;
+        const [fields, fallbackKey, id, owner] = params;
         const file = state.files.find((f) => f.id === id && f.create_by === owner && f.del_flag === 1);
         if (!file) return [{ affectedRows: 0 }];
-        file.file_name = name;
+        Object.assign(file, fields);
         file.obs_key ||= fallbackKey;
         file.del_flag = 0;
         return [{ affectedRows: 1 }];
@@ -85,7 +85,13 @@ it('历史记录没有对象键时按旧名称固定原件地址，重复恢复�
   state.files = [file(1, '图.png', 0, 'new'), file(2, '图.png', 1, null)];
   const args = { userId: 'u', filters: { type: 'file', ids: ['2'] } };
   await restoreTrashResources(args);
-  expect(state.files[1]).toMatchObject({ file_name: '图 (1).png', obs_key: 'files/u/图.png', del_flag: 0 });
+  expect(state.files[1]).toMatchObject({
+    file_name: '图 (1).png',
+    search_pinyin: 'tu',
+    search_initials: 't',
+    obs_key: 'files/u/图.png',
+    del_flag: 0,
+  });
   expect(await restoreTrashResources(args)).toEqual([]);
 });
 it('未被正常文件占用的名称直接恢复', async () => {

@@ -29,7 +29,7 @@
             @stop-generate="stopBookmarkMetaGeneration"
             @submit="submit"
             @cancel="requestCancel"
-            @add-tag="goAddTag"
+            @tag-created="selectCreatedTag"
             @view-snapshot="snapVisible = true"
           />
           <PublicResourceSavedSource v-if="isEdit && bookmarkId" :resource-id="bookmarkId" />
@@ -37,6 +37,7 @@
         </BLoading>
       </div>
       <footer class="bookmark-edit-page__footer">
+        <InlineReceipt v-model="completionFailure" />
         <div class="bookmark-edit-page__footer-inner">
           <BButton class="bookmark-edit-page__cancel" @click="requestCancel">
             {{ $t('common.cancel') }}
@@ -58,6 +59,7 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BookmarkEditorForm from '@/components/manage/bookmarkEditMg/BookmarkEditorForm.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
@@ -68,6 +70,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
 
   const {
+    completionFailure,
     bookmarkData,
     tagOptions,
     saveSnapshot,
@@ -90,7 +93,7 @@
     stopBookmarkMetaGeneration,
     submit,
     requestCancel,
-    goAddTag,
+    selectCreatedTag,
   } = useBookmarkEditor();
 </script>
 

@@ -48,8 +48,9 @@ describe.skipIf(!socketPath)('HEIF jobs on isolated MySQL', () => {
       `CREATE TABLE files (id INT PRIMARY KEY, create_by VARCHAR(255), file_name VARCHAR(255), file_type VARCHAR(255), file_size BIGINT, obs_key VARCHAR(255), del_flag INT) ENGINE=InnoDB`,
     );
     await state.db.query(
-      `CREATE TABLE community_chat_message_files (id INT PRIMARY KEY, owner_user_id VARCHAR(255), file_name VARCHAR(255), content_type VARCHAR(255), file_size BIGINT, object_key VARCHAR(255), status VARCHAR(20), message_id INT, expires_at DATETIME) ENGINE=InnoDB`,
+      `CREATE TABLE community_chat_message_files (id INT PRIMARY KEY, public_id VARCHAR(64) NOT NULL, owner_user_id VARCHAR(255), file_name VARCHAR(255), content_type VARCHAR(255), file_size BIGINT, object_key VARCHAR(255), status VARCHAR(20), message_id INT, expires_at DATETIME) ENGINE=InnoDB`,
     );
+    await state.db.query('CREATE TABLE community_direct_files (file_public_id VARCHAR(64) PRIMARY KEY) ENGINE=InnoDB');
     state.body = await readFile(new URL('../imagePreview/fixtures/primary.heic', import.meta.url));
   });
   beforeEach(async () => {
@@ -106,7 +107,7 @@ describe.skipIf(!socketPath)('HEIF jobs on isolated MySQL', () => {
   });
   it('bounds chat display URLs by attachment expiry and rejects expired sources', async () => {
     await state.db.query(
-      "INSERT INTO community_chat_message_files VALUES (1,'owner','chat.heic','image/heic',?,'chat-original','attached',1,DATE_ADD(NOW(),INTERVAL 30 SECOND))",
+      "INSERT INTO community_chat_message_files VALUES (1,'chat-heif','owner','chat.heic','image/heic',?,'chat-original','attached',1,DATE_ADD(NOW(),INTERVAL 30 SECOND))",
       [state.body.length],
     );
     const input = { ownerUserId: 'owner', fileId: 1, sourceType: 'community_chat_file' };

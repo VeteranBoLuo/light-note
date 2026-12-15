@@ -44,6 +44,14 @@
     border-radius: 10px;
     background: var(--resource-file-color);
   }
+  @media (hover: hover) and (pointer: fine) {
+    .upload-action:hover {
+      background: var(--resource-file-color);
+    }
+    .upload-action:not(:disabled):hover {
+      background: color-mix(in srgb, var(--resource-file-color) 88%, white);
+    }
+  }
   .upload-action--mobile {
     width: var(--ui-layout-34, 34px);
     min-width: var(--ui-layout-34, 34px);

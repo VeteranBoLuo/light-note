@@ -141,7 +141,11 @@ async function selectOwnedFile(
       : `SELECT id, owner_user_id AS create_by, file_name, content_type AS file_type,
                 file_size, object_key AS obs_key, expires_at
            FROM community_chat_message_files
-          WHERE id = ? AND owner_user_id = ? AND message_id IS NOT NULL
+          WHERE id = ? AND owner_user_id = ?
+            AND (message_id IS NOT NULL OR EXISTS (
+              SELECT 1 FROM community_direct_files direct_file
+              WHERE direct_file.file_public_id = community_chat_message_files.public_id
+            ))
             AND status = 'attached' AND object_key IS NOT NULL AND expires_at > NOW()
           LIMIT 1${lock ? ' FOR UPDATE' : ''}`;
   const [rows] = await db.query(sql, [fileId, ownerUserId]);

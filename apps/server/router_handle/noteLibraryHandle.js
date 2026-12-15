@@ -1,6 +1,7 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { managedUploadUrl } from '../util/uploadOrigin.js';
 import { postDetail as getCommunitySaveSource } from '../util/communityFeed/posts.js';
-import { insertNoteVersion } from '../util/insertNoteVersion.js';
+import { insertNoteVersion, NOTE_VERSION_NEWEST_FIRST } from '../util/insertNoteVersion.js';
 import { readNoteExportScope, readScopedNotesForExport } from '../util/services/noteExportService.js';
 import { previewDescriptor, hydrateImagePreviewStates } from '../util/imagePreview/service.js';
 import { registerAsset, syncNoteImageReferences, syncContentReferences, removeImageReferences } from '../util/imagePreview/references.js';
@@ -227,7 +228,7 @@ export const uploadNoteImage = async (req, res) => {
       const placement = await prepareOwnedNotePlacement(connection, { userId, parentId: null });
       noteData.parent_id = placement.parentId;
       noteData.sort = placement.sort;
-      await connection.query('INSERT INTO note SET ?', [noteData]);
+      await connection.query('INSERT INTO note SET ?', [withSearchName(noteData, 'title')]);
       await connection.query('INSERT INTO note_images SET ?', [insertData({ noteId: noteData.id, url: fileUrl })]);
       await registerAsset(connection,{owner:userId,sourceType:'note_image',sourceId:req.file.filename,locator:req.file.filename,storage:'local',reconciled:true});
       await connection.commit();
@@ -262,8 +263,12 @@ export const addNote = async (req, res) => {
       addToInbox = false,
       inboxSource = 'quick_capture',
       idempotencyKey: rawIdempotencyKey = null,
+      initialTagIds = [],
       ...noteBody
     } = req.body || {};
+    if (!Array.isArray(initialTagIds) || initialTagIds.length > 100 || initialTagIds.some(id => typeof id !== 'string' || !id.trim())) {
+      return res.send(resultData(null, 400, L(req, '标签参数无效', 'Invalid tags')));
+    }
     const idempotencyKey =
       typeof rawIdempotencyKey === 'string' ? rawIdempotencyKey.trim().slice(0, 512) || null : null;
     if (String(noteBody.parentId || '').trim()) assertNoteTreeFeature(req, NOTE_TREE_FEATURE.WRITE);
@@ -274,6 +279,7 @@ export const addNote = async (req, res) => {
       userId,
       userRole: req.user.role,
       note: noteBody,
+      initialTagIds,
       addToInbox: addToInbox === true,
       inboxSource,
       request: req,
@@ -293,6 +299,9 @@ export const addNote = async (req, res) => {
   } catch (e) {
     if (e instanceof NoteTreeError || e instanceof NoteTreeFeatureError) {
       return sendNoteTreeError(req, res, 'add-note', e);
+    }
+    if (e.message === '包含无效标签') {
+      return res.send(resultData(null, 400, L(req, '标签已失效，请重新选择', 'Select available tags and try again')));
     }
     if (e instanceof DrawingSceneValidationError) {
       return res.send(resultData(null, 400, L(req, '手绘正文无效或超出限制', 'Invalid drawing content')));
@@ -455,8 +464,8 @@ async function insertCurrentNoteVersion(connection, { noteId, userId, currentNot
     createBy: userId,
   });
   const versionId = await insertNoteVersion(connection, versionData);
-  await pruneNoteVersions(connection, noteId, keep);
   await syncContentReferences(connection,{owner:userId,refType:'note_version',refId:versionId,content:versionData.content,type:currentNote.type});
+  await pruneNoteVersions(connection, noteId, keep, userId);
   return versionId;
 }
 
@@ -492,7 +501,7 @@ async function snapshotNoteVersion(
   // 时间合并:距该笔记上一条版本不足窗口则并入,不新增
   if (!force) {
     const [lastRows] = await connection.query(
-      'SELECT create_time FROM note_versions WHERE note_id=? ORDER BY create_time DESC, id DESC LIMIT 1',
+      `SELECT create_time FROM note_versions WHERE note_id=? ORDER BY ${NOTE_VERSION_NEWEST_FIRST} LIMIT 1`,
       [noteId],
     );
     if (lastRows.length > 0 && Date.now() - new Date(lastRows[0].create_time).getTime() < mergeWindowMs) {
@@ -684,7 +693,7 @@ export const updateNote = async (req, res) => {
           : {}),
       });
       await connection.query('update note set ? where id=? and create_by=? and del_flag=0', [
-        snakeCaseKeys(updateParams),
+        withSearchName(snakeCaseKeys(updateParams), 'title'),
         noteId,
         userId,
       ]);
@@ -795,8 +804,8 @@ export const updateDrawingNote = async (req, res) => {
         keep: DRAWING_VERSION_KEEP,
       });
       await connection.query(
-        'UPDATE note SET title=?, content=?, update_by=?, revision=? WHERE id=? AND create_by=? AND del_flag=0',
-        [title, content, userId, nextRevision, noteId, userId],
+        'UPDATE note SET ?, content=?, update_by=?, revision=? WHERE id=? AND create_by=? AND del_flag=0',
+        [withSearchName({ title: title }, 'title'), content, userId, nextRevision, noteId, userId],
       );
     }
     await connection.commit();
@@ -1125,7 +1134,7 @@ export const queryNoteList = async (req, res) => {
           note.previewTextBeforeImage = cardPreview.beforeImage;
           note.previewTextAfterImage = cardPreview.afterImage;
           note.previewImageLocated = cardPreview.imageLocated;
-          // v2 客户端只消费上面的纯文本字段；不再把 48 份正文前缀传给 WebView 重复净化和解析。
+          if (cardPreview.table) note.previewTable = cardPreview.table;
         }
         if (lightweightCardPreview) delete note.content;
         else if (drawing) note.content = '';
@@ -1807,7 +1816,7 @@ export const getNoteVersions = async (req, res) => {
               source_revision, reason, create_by, create_time
        FROM note_versions
        WHERE note_id = ?
-       ORDER BY create_time DESC, id DESC`,
+       ORDER BY ${NOTE_VERSION_NEWEST_FIRST}`,
       [noteId],
     );
     // HTML / Markdown 沿用 content + type；drawing 只回元素数，避免历史面板一次下载最多 10 份大 scene。

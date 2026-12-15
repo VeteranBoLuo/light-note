@@ -139,9 +139,22 @@ try {
       const { page, errors } = await open(
         `/e2e/android-share-capture.html?scenario=bulk&theme=${theme}&renderProfile=${width < 768 ? 'mobile' : 'desktop'}`,
         width,
+        width < 768 ? 720 : 900,
       );
       await page.locator('.file-list__item').first().waitFor();
       assert.equal(await page.locator('.file-list__item').count(), 100);
+      await page.waitForFunction((mobile) => {
+        const first = document.querySelector('.file-list__item')?.getBoundingClientRect();
+        const viewport = document.querySelector(mobile ? '.capture-modal' : '.modal-content')?.getBoundingClientRect();
+        const actions = document.querySelector('.capture-actions')?.getBoundingClientRect();
+        return (
+          first &&
+          viewport &&
+          actions &&
+          first.top >= viewport.top &&
+          first.bottom <= Math.min(viewport.bottom, actions.top)
+        );
+      }, width < 768);
       assert.equal(
         await page
           .locator('[data-testid=bridge-log]')
@@ -158,7 +171,7 @@ try {
       assert.match(await page.locator('#share-skipped-details').innerText(), /已失效.jpg/);
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${output}/share-${width}-${theme}.png` });
-      await page.getByRole('button', { name: '加入待整理', exact: true }).click();
+      await page.getByRole('button', { name: '保存文件', exact: true }).click();
       try {
         await page.waitForFunction(
           () => document.querySelector('[data-testid=bridge-log]')?.textContent.includes('share.complete'),
@@ -189,6 +202,62 @@ try {
           .getByText(/share.complete/)
           .count(),
         1,
+      );
+      await page.getByRole('button', { name: '完成', exact: true }).waitFor();
+      const dialog = await page.getByRole('dialog', { name: '保存结果' }).elementHandle();
+      // 已保存时就地接收 A。未保存又连续收到 B、C 和一条正文时，只派发一次原生通知。
+      await page.evaluate(async () => {
+        const sample = await fetch('/__native-share/' + 'e'.repeat(32) + '/0');
+        const size = (await sample.blob()).size;
+        const queue = [];
+        window.completedShares = [];
+        window.sendShares = (...names) => {
+          for (const name of names) {
+            queue.push({
+              id: name.repeat(32),
+              limits: { files: 100, bytes: 500 * 1024 * 1024 },
+              text: name === 'd' ? '第二次分享的内容' : '',
+              files: name === 'd' ? [] : [{ index: 0, name: name + '.png', mimeType: 'image/png', size }],
+            });
+          }
+          window.dispatchEvent(new Event('light-note:native-share'));
+        };
+        window.LightNoteAndroid.postMessage = (raw) => {
+          const { type, token, excludeIds, shareId } = JSON.parse(raw);
+          if (type === 'share.complete') window.completedShares.push(shareId);
+          if (type !== 'share.peek') return;
+          const share = queue.find(({ id }) => !window.completedShares.includes(id) && !excludeIds.includes(id));
+          const reply = share ? { status: 'ready', queued: true, share } : { status: 'none' };
+          queueMicrotask(() => window.__lightNoteAndroidShareResult({ token, ...reply }));
+        };
+        window.sendShares('a');
+      });
+      await page.getByTitle('a.png', { exact: true }).waitFor();
+      assert.match(await page.locator('.capture-modal').innerText(), /可继续从其他应用分享文件/);
+      assert.equal((await page.locator('.capture-modal').innerText()).match(/500 MB/g)?.length, 1);
+      await page.evaluate(() => window.sendShares('b', 'c', 'd'));
+      await page.locator('.file-list__name').nth(2).waitFor();
+      assert.deepEqual(await page.locator('.file-list__name').allTextContents(), ['a.png', 'b.png', 'c.png']);
+      assert(await dialog.evaluate((node) => node === document.querySelector('[role="dialog"]')));
+      await page.locator('.file-list__remove').nth(1).click();
+      assert.deepEqual(await page.locator('.file-list__name').allTextContents(), ['a.png', 'c.png']);
+      assert.deepEqual(await page.evaluate(() => window.completedShares), []);
+      await page.getByRole('button', { name: '保存文件', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('.capture-modal textarea')?.value === '第二次分享的内容');
+      assert.deepEqual(
+        await page.evaluate(() => window.completedShares),
+        ['a', 'b', 'c'].map((name) => name.repeat(32)),
+      );
+      assert(await dialog.evaluate((node) => node === document.querySelector('[role="dialog"]')));
+      assert.equal(await page.getByRole('button', { name: '完成', exact: true }).count(), 0);
+      // 关闭正文时先确认原生已释放这一批，随后自动打开等待中的文件。
+      await page.evaluate(() => window.sendShares('f'));
+      await page.getByRole('button', { name: '关闭', exact: true }).first().click();
+      await page.getByTitle('f.png', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 1);
+      assert.deepEqual(
+        await page.evaluate(() => window.completedShares),
+        ['a', 'b', 'c', 'd'].map((name) => name.repeat(32)),
       );
       assert.deepEqual(errors, []);
       results.push({ flow: 'share', width, theme, status: 'passed' });
@@ -237,7 +306,7 @@ try {
           await warning.waitFor();
           assert.match(await warning.innerText(), /分享文件未加入|Shared files were not added/);
           assert.match(await warning.innerText(), /500 MB/);
-          assert.equal(await page.getByRole('button', { name: /^(加入待整理|Add to inbox)$/ }).isDisabled(), true);
+          assert.equal(await page.getByRole('button', { name: /^(保存文件|Save files)$/ }).isDisabled(), true);
           assert.equal(await page.locator('.file-list__item').count(), 0);
           const cloudUpload = page.getByRole('button', { name: /去云空间上传|Go to Cloud Space/ });
           if (scenario === 'oversized') {

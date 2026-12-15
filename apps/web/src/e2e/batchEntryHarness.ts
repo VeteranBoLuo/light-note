@@ -8,6 +8,7 @@ import zh from '@/i18n/locales/zh-CN';
 import en from '@/i18n/locales/en-US';
 import { bookmarkStore, useUserStore } from '@/store';
 import { useResourceSelectionRuntime } from '@/composables/useResourceSelection';
+import noteLibraryRoutes from '@/router/modules/noteLibrary';
 import MobileAppShell from '@/components/mobile/MobileAppShell.vue';
 import Snapshot from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
 import Host from '@/components/resourceActions/ResourceBatchTagsHost.vue';
@@ -18,6 +19,8 @@ const params = new URLSearchParams(location.search);
 const pinia = createPinia();
 setActivePinia(pinia);
 const type = params.get('module') === 'notes' ? 'note' : 'bookmark';
+const treeReentry = params.has('treeReentry');
+const treeReads: Array<{ parentId: string | null; depth: number | string }> = [];
 const tags = [
   { id: 'tag1', name: '工作' },
   { id: 'tag2', name: '学习' },
@@ -35,6 +38,11 @@ const items = Array.from({ length: params.has('noteNavigation') ? 26 : 8 }, (_, 
   tagList: [],
   updateTime: '2026-09-07 12:00:00',
 }));
+const noteTreeFeatures = {
+  noteTreeRead: params.has('tree'),
+  noteTreeWrite: params.has('tree'),
+  noteTreeMobile: params.has('tree'),
+};
 // Two directory scopes plus a nested child exercise selection boundaries on the real note page.
 if (params.has('noteScope')) {
   const parents = [null, null, '1', '1', '2', '2', '3', null];
@@ -47,11 +55,61 @@ if (params.has('noteNavigation')) {
     hasChildren: items.some((child: any) => child.parentId === item.id),
   }));
 }
+// 存档列表验收只使用内存任务，覆盖失败、首次成功和保留旧存档的重试。
+const batchFixture = params.has('archiveBatch');
+const archiveFixture = params.has('archiveStates') || batchFixture;
+let batchPolls = 0;
+const archiveStates = new Map([
+  ['1', { archiveStatus: 'failed', archiveReason: 'EMPTY_CONTENT', hasSnapshot: false }],
+  ['2', { archiveStatus: 'running', archiveReason: '', hasSnapshot: false }],
+  ['3', { archiveStatus: 'failed', archiveReason: 'TIMEOUT', hasSnapshot: true }],
+]);
+if (archiveFixture) items.forEach(item => Object.assign(item, archiveStates.get(item.id)));
 request.defaults.adapter = async (config) => {
   const url = String(config.url);
   const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data || {};
   let data: any = [];
-  if (url.endsWith('/snapshot')) {
+  if (batchFixture && url.endsWith('/previewArchiveBatch')) {
+    const rows = body.ids.map((id: string) => archiveStates.get(id));
+    const saved = rows.filter((row: any) => row?.hasSnapshot).length;
+    const failed = rows.filter((row: any) => !row?.hasSnapshot && row?.archiveStatus === 'failed').length;
+    const active = rows.filter((row: any) => row?.archiveStatus === 'running').length;
+    data = { total: rows.length, saved, failed, active, missing: rows.length - saved - failed - active,
+      blocked: 0, unavailable: 0, fingerprint: 'fixture' };
+  } else if (batchFixture && url.endsWith('/batchArchive')) {
+    const ids = body.ids.filter((id: string) => !archiveStates.has(id) ||
+      (body.retryFailed && !archiveStates.get(id)?.hasSnapshot && archiveStates.get(id)?.archiveStatus === 'failed'));
+    ids.forEach((id: string) => archiveStates.set(id, { archiveStatus: 'pending', archiveReason: '', hasSnapshot: false }));
+    batchPolls = 0;
+    data = { ids };
+  } else if (batchFixture && url.endsWith('/getArchiveBatchProgress')) {
+    const complete = ++batchPolls >= 2;
+    const failedIds = complete && body.ids.includes('4') ? ['4'] : [];
+    if (complete) body.ids.forEach((id: string) => archiveStates.set(id, {
+      archiveStatus: id === '4' ? 'failed' : 'succeeded',
+      archiveReason: id === '4' ? 'TIMEOUT' : '', hasSnapshot: id !== '4',
+    }));
+    data = { saved: complete ? body.ids.length - failedIds.length : 0, pending: complete ? 0 : body.ids.length,
+      failedIds, reasons: failedIds.length ? [{ code: 'TIMEOUT', count: 1 }] : [], skipped: 0 };
+  } else if (batchFixture && url.endsWith('/getArchiveStates')) {
+    data = { items: body.ids.map((id: string) => ({ id, ...archiveStates.get(id) })) };
+  } else if (archiveFixture && url.endsWith('/getArchiveStates')) {
+    data = { items: body.ids.map((id: string) => {
+      const state = archiveStates.get(id);
+      if (state) Object.assign(state, { archiveStatus: 'succeeded', archiveReason: '', hasSnapshot: true });
+      return { id, ...state };
+    }) };
+  } else if (archiveFixture && url.endsWith('/archive')) {
+    data = { ok: true, status: 'pending' };
+    archiveStates.set(body.id, { archiveStatus: 'pending', archiveReason: '', hasSnapshot: true });
+  } else if (archiveFixture && url.endsWith('/snapshot')) {
+    const state = archiveStates.get(body.id);
+    data = {
+      bookmarkUrl: 'https://example.com',
+      content: state?.hasSnapshot ? '此前保存的正文' : null,
+      archiveTask: { status: state?.archiveStatus, reasonCode: state?.archiveReason },
+    };
+  } else if (url.endsWith('/snapshot')) {
     const state = params.get('state') || 'failed';
     data = {
       content: state === 'empty' || state === 'pending' ? null : '这是此前保存的网页正文。'.repeat(60),
@@ -79,16 +137,20 @@ request.defaults.adapter = async (config) => {
       ? items.filter((item: any) => (!body.parentId || item.parentId === body.parentId) &&
           (!body.keyword || item.title.includes(body.keyword)))
       : params.has('tree') && url.endsWith('/queryNoteList') ? items.slice(0, 3) : items;
-    data = { items: scopeItems, total: scopeItems.length, page: 1, hasMore: false };
-  } else if (url.endsWith('/getNoteTreeFeatures'))
-    data = {
-      features: {
-        noteTreeRead: params.has('tree'),
-        noteTreeWrite: params.has('tree'),
-        noteTreeMobile: params.has('tree'),
-      },
-    };
-  else if (url.endsWith('/queryNoteTree'))
+    const visible = !batchFixture ? scopeItems : scopeItems.map(item => ({ ...item, ...archiveStates.get(item.id) }))
+      .filter(item => {
+        switch (body.filters?.archive) {
+          case 'missing': return !item.archiveStatus;
+          case 'saved': return item.hasSnapshot;
+          case 'failed': return item.archiveStatus === 'failed';
+          case 'active': return ['pending', 'running'].includes(item.archiveStatus || '');
+          default: return true;
+        }
+      });
+    data = { items: visible, total: visible.length, page: 1, hasMore: false };
+  } else if (url.endsWith('/getNoteTreeFeatures')) data = { features: noteTreeFeatures };
+  else if (url.endsWith('/queryNoteTree')) {
+    if (treeReentry) treeReads.push(body);
     data = {
       parentId: body.parentId || null,
       maxDepth: 8,
@@ -103,7 +165,13 @@ request.defaults.adapter = async (config) => {
           sort: Number(item.id),
         })),
     };
-  else if (url.endsWith('/getNoteDetail')) data = items.find((item) => item.id === body.id);
+  } else if (url.endsWith('/getNoteDetail')) {
+    const item = items.find((entry) => entry.id === body.id);
+    data = treeReentry && item ? {
+      ...item, type: 'markdown', createBy: 'fixture-user', noteTreeFeatures,
+      breadcrumb: [{ id: item.id, title: item.title }],
+    } : item;
+  }
   else if (url.endsWith('/queryNoteBreadcrumb')) {
     if (params.has('noteScope')) {
       const path: Array<{ id: string; title: string }> = [];
@@ -152,7 +220,6 @@ request.defaults.adapter = async (config) => {
   return { config, status: 200, statusText: 'OK', headers: {}, data: { status: 200, data } };
 };
 const { default: Home } = await import('@/view/home/Home.vue');
-const { default: Notes } = await import('@/view/noteLibrary/NoteLibrary.vue');
 const { default: Center } = await import('@/view/organize/OrganizeCenter.vue');
 const { default: CloudActions } = await import('@/components/cloudSpace/MobileCloudSpaceActionsDrawer.vue');
 const { default: BookmarkManage } = await import('@/view/manage/BookmarkMg.vue');
@@ -165,9 +232,10 @@ const router = createRouter({
       component: Layout,
       children: [
         { path: 'home', name: 'home', component: Home },
-        { path: 'manage/bookmarkMg', name: 'bookmarkManage', component: BookmarkManage },
-        { path: 'noteLibrary', name: 'noteLibrary', component: Notes },
-        { path: 'note/:id', alias: '/noteLibrary/:id', name: 'noteDetail', component: { render: () => null } },
+        { path: 'manage/bookmarkMg', name: batchFixture ? 'bookmarkMg' : 'bookmarkManage', component: BookmarkManage },
+        noteLibraryRoutes[0],
+        treeReentry ? noteLibraryRoutes[2] :
+          { path: 'note/:id', alias: '/noteLibrary/:id', name: 'noteDetail', component: { render: () => null } },
         { path: 'organize', name: 'organizeCenter', component: Center },
         {
           path: 'cloud-menu',
@@ -194,7 +262,17 @@ const router = createRouter({
   ],
 });
 // 浏览器验收直接复用页面正在使用的内存路由，避免动态导入/HMR 生成另一个 Web history 实例。
-Object.assign(window, { batchEntryFixture: { router } });
+Object.assign(window, { batchEntryFixture: {
+  router,
+  ...(treeReentry ? {
+    treeReads,
+    createRecipe() {
+      const child = items.find((item) => item.id === '3')!;
+      items.push(Object.assign({ ...child, id: '99', title: '菜谱' }, { parentId: null }));
+      Object.assign(child, { parentId: '99' });
+    },
+  } : {}),
+} });
 // 笔记树和库内预览沿用模块路由，验收时同步到内存路由，避免跳出夹具。
 if (params.has('tree')) {
   const { default: moduleRouter } = await import('@/router');
@@ -222,7 +300,7 @@ const user = useUserStore();
 user.id = 'fixture-user';
 user.role = 'user';
 if (params.has('noteNavigation')) {
-  user.preferences.noteParentOpenMode = params.get('parentMode') === 'preview' ? 'preview' : 'children';
+  user.preferences.parentNoteClickBehavior = params.get('parentMode') === 'children' ? 'children' : 'preview';
   user.preferences.noteDirectEdit = params.has('directEdit');
   user.preferences.noteViewMode = params.get('view') === 'list' ? 'list' : 'card';
 }

@@ -24,13 +24,16 @@ export function useResourceSelectionRuntime() {
   watch(
     () => buildNoteDetailRequestScope(user),
     (scope) => {
+      store.receipt = null;
       clearOrganizeHandoff();
       if (store.module && store.identity !== scope) store.end();
     },
     { flush: 'sync' },
   );
-  const remove = router.afterEach((to, _from, failure) => {
-    if (!failure) store.navigate(to);
+  const remove = router.afterEach((to, from, failure) => {
+    if (failure) return;
+    if (to.path !== from.path && from.path !== '/search/batch-tags') store.receipt = null;
+    store.navigate(to);
   });
   onScopeDispose(remove);
 }

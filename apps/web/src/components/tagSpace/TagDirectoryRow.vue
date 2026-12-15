@@ -3,37 +3,30 @@
     class="tag-directory-row"
     :class="[`tag-directory-row--${tone}`, { 'is-active': active }]"
     :aria-current="active ? 'page' : undefined"
-    :aria-label="ariaLabel || `${label}, ${count}`"
-    :title="label"
+    :aria-label="ariaLabel || `${fullLabel || label}, ${count}`"
+    :title="fullLabel || label"
     :disabled="disabled"
     @click="emit('activate')"
   >
     <span class="tag-directory-row__icon" aria-hidden="true">
       <SvgIcon :src="iconSrc || icon.resource.tag" :size="iconSize" />
     </span>
-    <span class="tag-directory-row__content"
-      ><span class="tag-directory-row__label">{{ label }}</span>
-      <small v-if="todoCount">{{
-        t('todoWorkspace.tagTodoCount', { total: todoCount, pending: todoPending || 0 })
-      }}</small></span
-    >
-    <strong class="tag-directory-row__count">{{ count }}</strong>
+    <span class="tag-directory-row__label">{{ label }}</span>
+    <strong class="tag-directory-row__count" :title="countHint">{{ count }}</strong>
   </BButton>
 </template>
 
 <script setup lang="ts">
-  import { useI18n } from 'vue-i18n';
-  const { t } = useI18n();
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
   withDefaults(
     defineProps<{
-      todoCount?: number;
-      todoPending?: number;
       label: string;
+      fullLabel?: string;
       count: number | string;
+      countHint?: string;
       iconSrc?: string;
       iconSize?: number;
       active?: boolean;
@@ -59,18 +52,19 @@
 <style scoped lang="less">
   @import (reference) "@/assets/css/workspace-surfaces.less";
   .tag-directory-row {
-    --tag-directory-accent: var(--primary-color);
+    position: relative;
     --tag-directory-icon-color: var(--resource-tag-color, #ec4899);
 
     width: 100%;
     min-width: 0;
-    min-height: var(--ui-control-38, 38px);
-    height: auto;
-    padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px);
+    min-height: var(--ui-control-34, 34px);
+    height: var(--ui-control-34, 34px);
+    padding: 0 var(--ui-space-8, 8px);
+    padding-inline-start: calc(var(--ui-space-8, 8px) + var(--tag-directory-row-offset, 0px));
     justify-content: flex-start;
     gap: var(--ui-space-8, 8px);
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: 8px;
     color: var(--desc-color);
     background: transparent;
     line-height: 1.3;
@@ -88,22 +82,9 @@
     --tag-directory-icon-color: var(--desc-color);
   }
 
-  .tag-directory-row:hover,
-  .tag-directory-row:focus-visible {
-    border-color: var(--surface-border-color);
-    color: var(--text-color);
-    background: var(--workspace-panel-bg-color);
-  }
-
-  .tag-directory-row.is-active {
-    border-color: var(--tag-directory-accent);
-    color: var(--tag-directory-accent);
-    background: color-mix(in srgb, var(--tag-directory-accent) 8%, var(--card-background, transparent));
-  }
-
   .tag-directory-row__icon {
-    width: var(--ui-layout-24, 24px);
-    height: var(--ui-layout-24, 24px);
+    width: var(--ui-layout-20, 20px);
+    height: var(--ui-layout-20, 20px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -118,7 +99,7 @@
     min-width: 0;
     overflow: hidden;
     flex: 1;
-    font-size: var(--ui-font-12, 12px);
+    font-size: var(--ui-font-13, 13px);
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -127,13 +108,8 @@
   .tag-directory-row__count {
     flex: 0 0 auto;
     color: inherit;
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
     font-variant-numeric: tabular-nums;
-  }
-
-  :global(html.light-note-mobile-rendering .tag-directory-row.is-active) {
-    border-color: var(--tag-directory-accent);
-    box-shadow: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -141,23 +117,24 @@
       transition: none;
     }
   }
-  .tag-directory-row__content {
-    display: grid;
-    flex: 1;
-    min-width: 0;
-    text-align: left;
-    gap: var(--ui-space-3, 3px);
-  }
-  .tag-directory-row__content small {
-    white-space: normal;
-    font-size: var(--ui-font-10, 10px);
-    color: var(--desc-color);
-    line-height: 1.4;
-  }
-
   // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
 
   .tag-directory-row { .workspace-navigation-colors(tag); .workspace-navigation-default(); }
   .tag-directory-row:hover { .workspace-navigation-hover(); }
-  .tag-directory-row.is-active { .workspace-navigation-selected(); }
+  .tag-directory-row.is-active {
+    .workspace-navigation-selected();
+    border-color: transparent;
+    font-weight: 600;
+    &.tag-directory-row--tag {
+      border-color: var(--chip-tag-border);
+    }
+    &:not(.tag-directory-row--tag)::before {
+      content: '';
+      position: absolute;
+      inset: 25% auto 25% 0;
+      width: var(--ui-layout-3, 3px);
+      background: currentColor;
+      border-radius: 4px;
+    }
+  }
 </style>

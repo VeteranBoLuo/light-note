@@ -194,6 +194,7 @@
   </BDrawer>
 </template>
 <script setup lang="ts">
+  import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
   import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router';
@@ -235,7 +236,7 @@
     }>(),
     { initialMode: 'add', operationKey: '' },
   );
-  const emit = defineEmits<{ updated: [key: string]; close: [key: string] }>();
+  const emit = defineEmits<{ updated: [key: string, result: Receipt]; close: [key: string] }>();
   const operationKey = props.operationKey;
   const open = ref(true);
   const initialIdentity = buildNoteDetailRequestScope(useUserStore());
@@ -473,9 +474,12 @@
             ? `批量加标签成功【资源${selectedResourceCount.value}个，关系新增${affected}条】`
             : `批量移除标签成功【资源${selectedResourceCount.value}个，关系移除${affected}条】`,
       });
-      message.success(t('resourceCenter.batch.submitSuccess', { affected, skipped }));
       clearGlobalSearchCache();
-      emit('updated', operationKey);
+      emit('updated', operationKey, {
+        text: t('resourceCenter.batch.submitSuccess', { affected, skipped }),
+        tone: skipped ? 'info' : 'success',
+        persistent: skipped > 0,
+      });
       submitLoading.value = false;
       closeDrawer();
     } catch {

@@ -88,7 +88,7 @@
     min-height: .ui-control(36px) [];
     margin-bottom: .ui-space(15px) [];
     color: var(--desc-color);
-    font-size: .ui-font(12px) [];
+    font-size: .ui-font(13px) [];
     line-height: 1.5;
   }
   .public-detail-back {
@@ -96,6 +96,10 @@
     padding-inline: 0;
     color: var(--text-color);
     font-size: inherit;
+  }
+  .public-detail-back:hover,
+  .public-detail-back:focus-visible {
+    color: var(--workspace-purple-text);
   }
   @media (max-width: 767px) {
     .public-detail-layout {

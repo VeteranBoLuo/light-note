@@ -144,7 +144,7 @@ describe.skipIf(!socketPath)('ordinary upload integrity with real MySQL transact
        (1,'user-1','owned',0,NULL),(2,'other','private',0,NULL),
        (3,'user-1','trashed',1,NULL),(4,'user-1','child',0,1)`,
     );
-    await db.query(`CREATE TABLE files (
+    await db.query(`CREATE TABLE files (search_pinyin VARCHAR(200), search_initials VARCHAR(200),
       id INT PRIMARY KEY AUTO_INCREMENT, create_by VARCHAR(255), file_name VARCHAR(255),
       file_type VARCHAR(255), file_size BIGINT, directory VARCHAR(255), folder_id INT,
       del_flag INT DEFAULT 0, obs_key VARCHAR(500), is_top INT DEFAULT 0, create_time DATETIME DEFAULT CURRENT_TIMESTAMP,

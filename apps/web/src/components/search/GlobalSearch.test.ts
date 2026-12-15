@@ -318,6 +318,60 @@ function key(target: Element, name: string) {
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 }
 
+it('点击搜索用法后仍可输入，Escape 先收起示例，重新打开搜索不残留帮助', async () => {
+  const host = mountSearch();
+  const input = await openAndType(host, '');
+  const help = () => document.querySelector<HTMLButtonElement>('button[aria-label="搜索用法"]')!;
+  help().focus();
+  help().click();
+  await nextTick();
+  expect(document.activeElement).toBe(input);
+  const details = document.getElementById(input.getAttribute('aria-describedby')!)!;
+  expect(help().getAttribute('aria-controls')).toBe(details.id);
+  expect(Array.from(details.querySelectorAll('mark'), (mark) => mark.textContent)).toEqual(['会议', '会议', '会议记录']);
+  expect(details.textContent).toContain('huiyi');
+  expect(details.textContent).toContain('hyjl');
+  key(input, 'Escape');
+  await nextTick();
+  expect(help().getAttribute('aria-expanded')).toBe('false');
+  expect(input.hasAttribute('aria-describedby')).toBe(false);
+  help().click();
+  await nextTick();
+  input.value = 'hyjl';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  expect(input.hasAttribute('aria-describedby')).toBe(false);
+  input.blur();
+  document.querySelector<HTMLElement>('.input-clear-btn')!.click();
+  await nextTick();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('');
+  expect(help().getAttribute('aria-expanded')).toBe('false');
+  help().click();
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('button[aria-label="resourceCenter.cancel"]')!.click();
+  await nextTick();
+  await openAndType(host, '');
+  expect(help().getAttribute('aria-expanded')).toBe('false');
+});
+
+it('从帮助返回输入后，首次按向上键直接选中最后一项，回车打开该结果', async () => {
+  state.items = [
+    { id: 'n1', type: 'note', title: '第一项', description: '' },
+    { id: 'n2', type: 'note', title: '第二项', description: '' },
+  ];
+  const input = await openAndType(mountSearch(), '');
+  const help = document.querySelector<HTMLButtonElement>('button[aria-label="搜索用法"]')!;
+  help.click();
+  await nextTick();
+  key(input, 'ArrowUp');
+  await nextTick();
+  expect(help.getAttribute('aria-expanded')).toBe('false');
+  key(input, 'Enter');
+  await nextTick();
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith(expect.anything(), state.items[1]);
+});
+
 it('输入命中功能时功能组排在资料前，上下键先经过功能，Enter 关闭搜索并执行', async () => {
   state.items = [{ id: 'n1', type: 'note', title: '周报导出流程', description: '' }];
   const host = mountSearch();
@@ -350,6 +404,31 @@ it('只命中功能没有资料时，资料区退为一行提示', async () => {
   expect(document.querySelectorAll('.gs-feature-row')).toHaveLength(1);
   expect(document.querySelector('.global-search__empty-inline')!.textContent).toContain('没有找到包含「收藏夹」的资料');
   expect(document.querySelector('.global-search__empty')).toBeNull();
+});
+
+it('最近上线保留配置顺序和自定义说明，键盘能跨过两项进入首条资料再返回打开功能', async () => {
+  state.featured.items = [
+    { featureId: 'agent-integration', description: '', publishDate: '2026-12-04' },
+    { featureId: 'points-leaderboard', description: '查看本周排名', publishDate: '2026-12-01' },
+  ];
+  state.items = [{ id: 'b1', type: 'bookmark', title: '书签一', description: '' }];
+  const input = await openAndType(mountSearch(), '');
+  const cards = document.querySelectorAll('.global-search-featured [data-gs-nav]');
+  expect(cards).toHaveLength(2);
+  expect(cards[0].textContent).toContain('连接外部智能体');
+  expect(cards[1].textContent).toContain('查看本周排名');
+  for (let i = 0; i < 3; i++) key(input, 'ArrowDown');
+  await nextTick();
+  expect(document.querySelector('.global-search-result.is-active')?.textContent).toContain('书签一');
+  key(input, 'ArrowUp');
+  key(input, 'Enter');
+  await nextTick();
+  expect(state.runFeature).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: 'points-leaderboard' }),
+    expect.anything(),
+    '【桌面快捷搜索】',
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
 });
 
 it('未输入时顶部展示最近上线，最近资料每类保留 2 条；只有 Root 看到管理入口', async () => {

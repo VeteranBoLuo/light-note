@@ -36,6 +36,21 @@ describe('noteService.createNote', () => {
     enqueueResources.mockResolvedValue({ changed: 1 });
   });
 
+  it('随手记只写入当前用户可用的标签，并与笔记一起提交', async () => {
+    connection.query.mockImplementation(async (sql) => sql.startsWith('SELECT id FROM tag') ? [[{ id: 't1' }]] : [{ affectedRows: 1 }]);
+    const result = await createNote({ userId: 'u1', note: { title: '想法' }, initialTagIds: ['t1', 't1'] });
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('FROM tag'), ['t1', 'u1']);
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('INTO resource_tag_relations'), [[['t1', 'note', result.id, 'u1', 'manual']]]);
+    expect(connection.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('标签不可用时回滚，不留下缺少标签的随手记', async () => {
+    connection.query.mockImplementation(async (sql) => sql.startsWith('SELECT id FROM tag') ? [[]] : [{ affectedRows: 1 }]);
+    await expect(createNote({ userId: 'u1', note: { title: '想法' }, initialTagIds: ['other'] })).rejects.toThrow('包含无效标签');
+    expect(connection.rollback).toHaveBeenCalledTimes(1);
+    expect(connection.commit).not.toHaveBeenCalled();
+  });
+
   it('只落受支持类型，并把创建与待整理入队放进同一事务', async () => {
     const result = await createNote({
       userId: 'user-1',
@@ -279,7 +294,7 @@ describe('noteService.applyOwnedNoteContentChange', () => {
       if (sql.startsWith('SELECT title, content, type, revision FROM note')) {
         return [[{ title: '目标笔记', content: '旧正文', type: 'markdown', revision: 4 }]];
       }
-      if (sql.startsWith('SELECT id FROM note_versions')) return [[]];
+      if (sql.startsWith('SELECT COUNT(*) AS n FROM note_versions')) return [[{ n: 1 }]];
       if (sql.startsWith('UPDATE note SET content')) return [{ affectedRows: 1 }];
       return [{ affectedRows: 1 }];
     });
@@ -319,7 +334,7 @@ describe('noteService.applyOwnedNoteContentChange', () => {
       if (sql.startsWith('SELECT title, content, type, revision FROM note')) {
         return [[{ title: '目标笔记', content: 'AI 正文', type: 'markdown', revision: 5 }]];
       }
-      if (sql.startsWith('SELECT id FROM note_versions')) return [[]];
+      if (sql.startsWith('SELECT COUNT(*) AS n FROM note_versions')) return [[{ n: 1 }]];
       if (sql.startsWith('UPDATE note SET content')) return [{ affectedRows: 1 }];
       return [{ affectedRows: 1 }];
     });
@@ -360,7 +375,7 @@ describe('noteService.applyOwnedNoteContentChange', () => {
       if (sql.startsWith('SELECT title, content, type, revision FROM note')) {
         return [[{ title: '日报', content: '&gt; 原始引用', type: 'markdown', revision: 8 }]];
       }
-      if (sql.startsWith('SELECT id FROM note_versions')) return [[]];
+      if (sql.startsWith('SELECT COUNT(*) AS n FROM note_versions')) return [[{ n: 1 }]];
       if (sql.startsWith('UPDATE note SET content')) return [{ affectedRows: 1 }];
       return [{ affectedRows: 1 }];
     });
@@ -440,7 +455,7 @@ describe('noteService 笔记提及引用同步接入(N0)', () => {
       if (sql.startsWith('SELECT title, content, type, revision FROM note')) {
         return [[{ title: 'T', content: '<a href="/noteLibrary/n1">x</a>', type: 'html', revision: 1 }]];
       }
-      if (sql.startsWith('SELECT id FROM note_versions')) return [[]];
+      if (sql.startsWith('SELECT COUNT(*) AS n FROM note_versions')) return [[{ n: 1 }]];
       return [{ affectedRows: 1 }];
     });
     await applyOwnedNoteContentChange(connection, {
@@ -461,7 +476,7 @@ describe('noteService 笔记提及引用同步接入(N0)', () => {
       if (sql.startsWith('SELECT title, content, type, revision FROM note')) {
         return [[{ title: 'T', content: '旧正文', type: 'html', revision: 1 }]];
       }
-      if (sql.startsWith('SELECT id FROM note_versions')) return [[]];
+      if (sql.startsWith('SELECT COUNT(*) AS n FROM note_versions')) return [[{ n: 1 }]];
       return [{ affectedRows: 1 }];
     });
 

@@ -1,3 +1,4 @@
+import type { Receipt } from '@/components/base/InlineReceipt.vue';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
@@ -88,8 +89,12 @@ export const useResourceSelectionStore = defineStore('resourceSelection', () => 
     mode?: 'add' | 'remove';
   } | null>(null);
   const tagUpdate = ref(0);
-  function completeTags(token: string) {
-    if (handoff.value?.token === token && isCurrent(handoff.value.operation)) tagUpdate.value++;
+  // 抽屉和临时选择会先关闭，结果跟随来源页，离开页面或切换身份时清除。
+  const receipt = ref<Receipt | null>(null);
+  function completeTags(token: string, result?: Receipt) {
+    if (handoff.value?.token !== token || !isCurrent(handoff.value.operation)) return;
+    receipt.value = result || null;
+    tagUpdate.value++;
   }
   function closeTags(token: string) {
     const current = handoff.value;
@@ -223,6 +228,7 @@ export const useResourceSelectionStore = defineStore('resourceSelection', () => 
     query,
     handoff,
     tagUpdate,
+    receipt,
     completeTags,
     closeTags,
     keys,

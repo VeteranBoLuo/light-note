@@ -1,3 +1,4 @@
+import { bookmarkDirectoryCounts } from '@/utils/bookmarkTagTree';
 import { defineStore } from 'pinia';
 import { TagInterface } from '@/config/bookmarkCfg.ts';
 import type { GlobalImageViewerOptions } from '@/types/imageViewer';
@@ -77,6 +78,7 @@ export default defineStore('bookmark', {
     browserId: '',
   }),
   getters: {
+    tagScopeCounts: state => bookmarkDirectoryCounts(state.tagList),
     tagsById: state => new Map(state.tagList.map(tag => [String(tag.id), tag])),
 
     /**

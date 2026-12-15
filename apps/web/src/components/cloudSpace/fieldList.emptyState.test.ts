@@ -103,7 +103,6 @@ describe('cloud file empty state layout', () => {
 
   it('旧版 App 没有入队回执时按已开始下载收口，不再显示无法确认警告', () => {
     expect(source).toContain('const submitted = succeeded + unconfirmed');
-    expect(source).toContain("message.success(t('cloudSpace.batchDownloadHandedOff', { count: submitted }))");
     expect(source).not.toContain('batchDownloadAndroidUnconfirmed');
   });
 

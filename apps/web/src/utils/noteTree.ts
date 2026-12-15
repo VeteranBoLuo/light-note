@@ -39,7 +39,7 @@ export interface FlatNoteTreeItem extends NoteTreeItem {
 /** 父页面的主点击只由显式偏好决定，不再把“正文是否为空”当作导航意图。 */
 export function shouldBrowseNoteChildrenOnOpen(
   note: { childCount?: unknown; hasChildren?: unknown } | null | undefined,
-  parentOpenMode: 'children' | 'preview' = 'children',
+  parentOpenMode: 'children' | 'preview',
   treeReadEnabled = true,
 ) {
   return Boolean(

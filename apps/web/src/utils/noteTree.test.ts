@@ -117,7 +117,6 @@ describe('noteTree 前端纯函数', () => {
   });
 
   it('父页面是否浏览子页面只取决于显式偏好，不再依赖正文内容', () => {
-    expect(shouldBrowseNoteChildrenOnOpen({ childCount: 2 })).toBe(true);
     expect(shouldBrowseNoteChildrenOnOpen({ childCount: 2 }, 'children')).toBe(true);
     expect(shouldBrowseNoteChildrenOnOpen({ childCount: 2 }, 'preview')).toBe(false);
     expect(shouldBrowseNoteChildrenOnOpen({ childCount: 0 }, 'children')).toBe(false);

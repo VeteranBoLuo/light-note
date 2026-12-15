@@ -16,7 +16,7 @@ function integer(value, fallback, max) {
   return number;
 }
 
-function branches(userId, types, keyword, countOnly = false) {
+function branches(userId, types, keyword, { countOnly = false, includeTodoRecovery = false } = {}) {
   const params = [];
   const parts = types.map((type) => {
     const config = TYPES[type];
@@ -45,12 +45,14 @@ function branches(userId, types, keyword, countOnly = false) {
         params.push(`%${keyword}%`);
       }
     }
+    const recoveryColumns = type === 'todo' ? 'COALESCE(t.mcp_trash_id, t.web_trash_id) AS trash_id, t.due_at' : 'NULL AS trash_id, NULL AS due_at';
     const fields = countOnly
       ? 'COUNT(*) AS entry_count'
       : `CONVERT(CAST(t.id AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin AS id,
          CONVERT(t.${config.name} USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name,
          _utf8mb4'${type}' COLLATE utf8mb4_bin AS resourceType,
          t.deleted_at,
+         ${includeTodoRecovery ? recoveryColumns + ',' : ''}
          DATE_FORMAT(COALESCE(t.deleted_at, '1000-01-01 00:00:00'), '%Y-%m-%d %H:%i:%s.%f') AS cursor_time,
          ${type === 'file' ? 't.file_size' : 'NULL'} AS file_size,
          ${type === 'todo' ? "DATE_FORMAT(t.occurrence_date, '%Y-%m-%d')" : 'NULL'} AS occurrence_date,
@@ -70,7 +72,7 @@ function branches(userId, types, keyword, countOnly = false) {
 }
 
 async function countEntries(database, userId, types, keyword) {
-  const query = branches(userId, types, keyword, true);
+  const query = branches(userId, types, keyword, { countOnly: true });
   const [[row]] = await database.query(`SELECT SUM(entry_count) AS total FROM (${query.sql}) counts`, query.params);
   return Number(row?.total || 0);
 }
@@ -95,7 +97,7 @@ function decodeCursor(cursor, scope) {
   }
 }
 
-export async function readTrashPage(database, userId, options = {}, { includeTotals = true, includeTodos = false } = {}) {
+export async function readTrashPage(database, userId, options = {}, { includeTotals = true, includeTodos = false, includeTodoRecovery = false } = {}) {
   const resourceType = options.resourceType || '';
   const keyword = String(options.keyword || '').trim();
   const types = Object.keys(TYPES).filter((type) => includeTodos || type !== 'todo');
@@ -107,7 +109,7 @@ export async function readTrashPage(database, userId, options = {}, { includeTot
     .update(JSON.stringify(includeTodos ? [String(userId), resourceType, keyword, 'todo'] : [String(userId), resourceType, keyword]))
     .digest('hex');
   const cursor = options.cursor == null ? null : decodeCursor(options.cursor, scope);
-  const query = branches(userId, selectedTypes, keyword);
+  const query = branches(userId, selectedTypes, keyword, { includeTodoRecovery });
   const boundary = cursor
     ? `WHERE cursor_time < ? OR (cursor_time = ? AND
         (resourceType > ? OR (resourceType = ? AND id < ?)))`

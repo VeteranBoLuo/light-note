@@ -13,7 +13,6 @@ const {
   forgetOwnedNoteShareToken,
   readNoteShareSessionTicket,
   readOwnedNoteShareToken,
-  rememberOwnedNoteShareToken,
   saveNoteShareSessionTicket,
 } = await import('./noteShare');
 
@@ -39,12 +38,14 @@ describe('note share URL', () => {
     expect(`${url.pathname}${url.search}`).not.toContain(token);
   });
 
-  it('仅在所有者当前标签页记住新建链接，并用尾部提示防止错配旧记录', () => {
+  it('旧版标签页保存的链接仍按服务端尾号匹配', () => {
     sessionStorage.clear();
     const token = `owner-${'a'.repeat(43)}`;
-    rememberOwnedNoteShareToken('share-1', token);
+    sessionStorage.setItem('light-note:note-share-owner-links', JSON.stringify({
+      'share-1': { token, tokenHint: token.slice(-16) },
+    }));
 
-    expect(readOwnedNoteShareToken('share-1', token.slice(-16))).toBe(token);
+    expect(readOwnedNoteShareToken('share-1', token.slice(-8))).toBe(token);
     expect(readOwnedNoteShareToken('share-1', 'wrong-hint')).toBe('');
     expect(sessionStorage.getItem('light-note:note-share-reading-session')).toBeNull();
 
@@ -98,23 +99,14 @@ describe('note share URL', () => {
     expect(outlineSource).toMatch(/\.note-outline-list[\s\S]*?height:\s*calc\(100% - 12px\)/);
   });
 
-  it('分享目录折叠箭头旋转真实包裹层，新链接复制区保留间距', () => {
+  it('分享目录折叠箭头旋转真实包裹层', () => {
     const treeSource = readFileSync(
       resolve(process.cwd(), 'src/components/noteLibrary/share/PublicNoteTree.vue'),
-      'utf8',
-    );
-    const modalSource = readFileSync(
-      resolve(process.cwd(), 'src/components/noteLibrary/share/NoteShareModal.vue'),
       'utf8',
     );
     expect(treeSource).toContain('class="public-note-tree__chevron"');
     expect(treeSource).toContain('.public-note-tree__toggle.is-expanded .public-note-tree__chevron');
     expect(treeSource).toContain('box-shadow: inset 3px 0 0 var(--primary-color)');
-    expect(modalSource).toContain('class="note-share-modal__new-link-row"');
-    expect(modalSource.replace(/var\(--ui-[\w-]+, ([\d.]+px)\)/g, '$1')).toContain('gap: 10px');
-    expect(modalSource).toContain('@click="copyRecordLink(record)"');
-    expect(modalSource).toContain('readOwnedNoteShareToken(record.id, record.tokenHint)');
-    expect(modalSource).toContain("okText: t('noteShare.rotateAndCopy')");
   });
 
   it('页头及品牌保留安全间距，操作在新页面打开', () => {

@@ -35,9 +35,6 @@ vi.mock('@/components/base/BasicComponents/BButton.vue', () => ({
 vi.mock('@/components/base/BasicComponents/BInput.vue', () => ({
   default: defineComponent({ name: 'BInputStub', setup: () => () => h('div') }),
 }));
-vi.mock('@/components/base/BasicComponents/BTabs.vue', () => ({
-  default: defineComponent({ name: 'BTabsStub', setup: () => () => h('div') }),
-}));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: defineComponent({ name: 'SvgIconStub', setup: () => () => h('i') }),
 }));
@@ -68,6 +65,7 @@ describe('NoteLibrarySidebar 当前预览定位', () => {
   function mountSidebar(options: {
     activeId: Ref<string | null>;
     mode?: Ref<'directory' | 'outline'>;
+    outlineEnabled?: Ref<boolean>;
     searchActive?: Ref<boolean>;
     loadingKeys?: Ref<Set<string>>;
     treeScrollTop?: Ref<number>;
@@ -82,7 +80,8 @@ describe('NoteLibrarySidebar 当前预览定位', () => {
         h(NoteLibrarySidebar, {
           mode: mode.value,
           directoryEnabled: true,
-          outlineEnabled: true,
+          outlineEnabled: options.outlineEnabled?.value ?? true,
+          'onUpdate:mode': (value: 'directory' | 'outline') => { mode.value = value; },
           surface: options.surface || 'library',
           activePageId: options.activeId.value,
           treeScrollTop: options.treeScrollTop?.value || 0,
@@ -98,6 +97,37 @@ describe('NoteLibrarySidebar 当前预览定位', () => {
     cleanup = () => app.unmount();
     return { children, host, mode };
   }
+
+  it('打开笔记后在原位启用大纲，切换回来保留目录与滚动位置', async () => {
+    const activeId = ref<string | null>(null);
+    const outlineEnabled = ref(false);
+    const { host, mode } = mountSidebar({ activeId, outlineEnabled });
+    const [pages, outline] = host.querySelectorAll<HTMLElement>('[role="tab"]');
+    const tree = host.querySelector<HTMLElement>('.note-tree-scroll')!;
+    tree.scrollTop = 126;
+    expect(outline.getAttribute('aria-disabled')).toBe('true');
+    pages.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    outline.click();
+    await nextTick();
+    expect(mode.value).toBe('directory');
+    activeId.value = 'leaf-note';
+    outlineEnabled.value = true;
+    await nextTick();
+    expect(outline.hasAttribute('aria-disabled')).toBe(false);
+    outline.click();
+    await nextTick();
+    expect(mode.value).toBe('outline');
+    expect(host.querySelector('.note-sidebar-outline')).not.toBeNull();
+    pages.click();
+    await nextTick();
+    expect(host.querySelector('.note-tree-scroll')).toBe(tree);
+    expect(tree.scrollTop).toBe(126);
+    outline.click();
+    await nextTick();
+    outlineEnabled.value = false;
+    await nextTick();
+    expect(mode.value).toBe('directory');
+  });
 
   it('预览笔记时隐藏根浏览边框，关闭预览后恢复', async () => {
     const activeId = ref<string | null>(null);

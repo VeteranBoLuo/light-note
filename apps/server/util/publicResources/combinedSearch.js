@@ -1,7 +1,9 @@
+import { pinyinAlternatives } from '../searchPinyinSql.js';
 import pool from '../../db/index.js';
 import { queryTagMatches } from '../services/tagSpaceService.js';
 import {
   SEARCH_ORDER_DEFINITIONS,
+  titleMatchFields,
   SEARCH_FILTER_BY_TYPE,
   SEARCH_QUERY_BY_TYPE,
   GLOBAL_SEARCH_TYPES,
@@ -69,7 +71,7 @@ function publicFilter(user, kind, options) {
   const where = [visibleSql(), 'p.owner_id<>?', 'p.kind=?'],
     params = [user.id, user.id, user.id, kind];
   if (options.keyword) {
-    where.push('(LOCATE(?,r.title)>0 OR LOCATE(?,r.body)>0 OR LOCATE(?,r.url)>0 OR LOCATE(?,r.description)>0)');
+    where.push(`(LOCATE(?,r.title)>0${pinyinAlternatives('r.title', options.keyword)} OR LOCATE(?,r.body)>0 OR LOCATE(?,r.url)>0 OR LOCATE(?,r.description)>0)`);
     params.push(options.keyword, options.keyword, options.keyword, options.keyword);
   }
   if (options.date !== 'all') {
@@ -194,6 +196,7 @@ async function hydrate(db, user, rows, options, lang) {
         id: row.public_id,
         type: row.kind,
         title: row.title,
+        ...titleMatchFields(row.title, options.keyword),
         description: resource.summary,
         route: `/public-resources/${row.public_id}`,
         publicResource: resource,

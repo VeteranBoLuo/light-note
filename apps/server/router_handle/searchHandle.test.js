@@ -229,6 +229,38 @@ describe('globalSearch pagination', () => {
     });
   });
 
+  it('发现页按访问顺序回查个人资源，去重、跳过失效标识并优先推荐同标签内容', async () => {
+    mocks.pool.query.mockImplementation(async (sql, params) => {
+      if (!sql.includes('FROM bookmark b')) return [[]];
+      const tag_list = [{ name: '工作' }];
+      if (sql.includes('b.id IN')) {
+        expect(sql).toContain('b.user_id = ?');
+        expect(sql).toContain('b.del_flag = 0');
+        expect(params).toContain('owner');
+        expect(params).toContain('older');
+        return [[{ id: 'older', tag_list }]];
+      }
+      return [[{ id: 'newest', create_time: '2026-12-12' }, { id: 'related', tag_list }]];
+    });
+    const res = createResponse();
+    await globalSearch({
+      user: { id: 'other' }, resourceUser: { id: 'owner' }, headers: {},
+      body: { mode: 'discovery', opened: ['bookmark-missing', 'bookmark-older', 'bookmark-older', 'tag-1', null] },
+    }, res);
+    const { data } = res.send.mock.calls.at(-1)[0];
+    expect(data.historyCount).toBe(1);
+    expect(data.items.map(item => item.id)).toEqual(['older', 'related', 'newest']);
+    expect(data.nextCursor).toBeUndefined();
+  });
+
+  it('没有访问记录时返回近期资源，不虚构访问次数', async () => {
+    const res = createResponse();
+    await globalSearch({ user: { id: 'owner' }, headers: {}, body: { mode: 'discovery' } }, res);
+    expect(res.send.mock.calls.at(-1)[0].data).toMatchObject({
+      historyCount: 0, items: [{ id: 'bookmark-13' }], tagOptions: ['工作', '稍后读'],
+    });
+  });
+
   it('按类型和筛选条件统计总数，只返回请求页并暴露后续页状态', async () => {
     const res = createResponse();
 
@@ -276,6 +308,29 @@ describe('globalSearch pagination', () => {
     });
     expect(payload.data.hasMore).toBe(true);
     expect(payload.data.tagOptions).toEqual(['工作', '稍后读']);
+  });
+
+  it.each([false, true])('类型边界只返回指向后续命中的游标（文件命中 %s）', async (hasFile) => {
+    mocks.pool.query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM bookmark b')) return [[{ id: 'b1', name: '项目书签' }]];
+      if (hasFile && sql.includes('FROM files')) return [[{ id: 42, file_name: '项目.txt' }]];
+      return [[]];
+    });
+    const body = { paginationMode: 'ordered', types: ['bookmark', 'note', 'file'], pageSize: 1, includeMetadata: false };
+    const search = async (cursor) => {
+      const res = createResponse();
+      await globalSearch({ user: { id: 'owner' }, headers: {}, body: { ...body, cursor } }, res);
+      return res.send.mock.calls.at(-1)[0].data;
+    };
+    const page = await search();
+    expect(page.items.map((item) => item.id)).toEqual(['b1']);
+    expect(page.hasMore).toBe(hasFile);
+    expect(page.nextCursor).toEqual(hasFile ? { type: 'file', offset: 0 } : null);
+    if (hasFile) {
+      const last = await search(page.nextCursor);
+      expect(last.items.map((item) => item.id)).toEqual(['42']);
+      expect(last.nextCursor).toBeNull();
+    }
   });
 
   it('全部结果按固定类型顺序合计返回 40 条，并在类型耗尽时用下一类型补齐', async () => {

@@ -1,6 +1,8 @@
 <template>
   <div class="suggestion-tag-editor">
     <BSelect
+      variant="default"
+      search-in-dropdown
       ref="select"
       :value="selectedKeys"
       :options="options"

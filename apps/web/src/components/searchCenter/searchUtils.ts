@@ -45,6 +45,7 @@ function getRawTime(raw: any): string {
     raw.uploadTime ||
     raw.updatedAt ||
     raw.createTime ||
+    raw.create_time ||
     raw.createAt ||
     raw.modifiedAt ||
     raw.lastModified ||

@@ -22,6 +22,51 @@ await import('../util/common.js');
 const { normalizeBookmarkUrl } = await import('./bookmarkHandle.js');
 const source = readFileSync(new URL('./bookmarkHandle.js', import.meta.url), 'utf8');
 
+describe('书签存档状态批量读取', () => {
+  it('批量进度按资源账号去重，失败原因码保留大小写，变更或删除归为跳过', async () => {
+    const { getArchiveBatchProgress } = await import('./bookmarkHandle.js');
+    const jobs = await import('../util/bookmarkArchiveJobs.js');
+    const list = vi.spyOn(jobs, 'listBookmarkArchiveStates').mockResolvedValue([
+      { id: 'a', archiveStatus: 'failed', archiveReason: 'EMPTY_CONTENT' },
+      { id: 'b', archiveStatus: 'pending' }, { id: 'c', hasSnapshot: true },
+    ]);
+    try {
+      const req = {
+        user: { id: 'admin', role: 'admin' }, resourceUser: { id: 'owner' }, adminContext: { mode: 'readonly' },
+        body: { ids: ['a', 'b', 'c', 'a', 'd'], userId: 'other' },
+      };
+      const res = { send: vi.fn() };
+      await getArchiveBatchProgress(req, res);
+      expect(list).toHaveBeenCalledWith('owner', ['a', 'b', 'c', 'd']);
+      expect(res.send.mock.calls[0][0].data).toEqual({
+        saved: 1, failedIds: ['a'], pending: 1, skipped: 1, reasons: [{ code: 'EMPTY_CONTENT', count: 1 }],
+      });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it('限定当前资源账号、去重并拒绝空或超限列表', async () => {
+    const { getArchiveStates } = await import('./bookmarkHandle.js');
+    const jobs = await import('../util/bookmarkArchiveJobs.js');
+    const list = vi.spyOn(jobs, 'listBookmarkArchiveStates').mockResolvedValue([{ id: 'a', archiveStatus: 'running' }]);
+    try {
+      const res = { send: vi.fn() };
+      const req = { user: { id: 'admin' }, resourceUser: { id: 'owner' }, body: { ids: ['a', 'a'], userId: 'other' } };
+      await getArchiveStates(req, res);
+      expect(list).toHaveBeenCalledWith('owner', ['a']);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200, data: { items: [{ id: 'a', archiveStatus: 'running' }] } }));
+      for (const ids of [[], [' '], [2], Array(101).fill('a')]) {
+        await getArchiveStates({ ...req, body: { ids } }, res);
+        expect(res.send).toHaveBeenLastCalledWith(expect.objectContaining({ status: 400 }));
+      }
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      list.mockRestore();
+    }
+  });
+});
+
 describe('书签导入描述协议', () => {
   it.each(['excel', 'html'])('%s 导入使用服务端模式并返回实际更新数量，纯描述修改也失效缓存', async (format) => {
     const service = await import('../util/services/bookmarkImportService.js');
@@ -54,6 +99,70 @@ describe('书签导入描述协议', () => {
     } finally {
       importSpy.mockRestore();
       invalidate.mockRestore();
+      read.mockRestore();
+      unlink.mockRestore();
+    }
+  });
+});
+
+describe('批量删除标签的身份和缓存', () => {
+  it('只读代管不进入事务，维护时仅使用当前资源账号，成功提交后才失效缓存', async () => {
+    const { batchDeleteTags } = await import('./bookmarkHandle.js');
+    const service = await import('../util/services/tagBatchDeleteService.js');
+    const knowledge = await import('../util/personalKnowledgeSearch.js');
+    const run = vi.spyOn(service, 'batchDeleteOwnedTags').mockResolvedValueOnce({ tags: [] })
+      .mockResolvedValueOnce({ affectedRows: 1 });
+    const invalidate = vi.spyOn(knowledge, 'invalidatePersonalKnowledgeCache').mockResolvedValue(undefined);
+    try {
+      const req = {
+        user: { id: 'admin', role: 'admin' }, resourceUser: { id: 'owner' }, adminContext: { mode: 'readonly' },
+        adminCapability: { policy: 'content_write' }, body: { ids: ['one'], preview: true, userId: 'other' },
+      };
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), send: vi.fn() };
+      await batchDeleteTags(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(run).not.toHaveBeenCalled();
+      req.adminContext.mode = 'maintain';
+      await batchDeleteTags(req, res);
+      expect(run.mock.calls[0][1]).toBe('owner');
+      expect(invalidate).not.toHaveBeenCalled();
+      req.body = { ids: ['one'], preview: false, fingerprint: 'a'.repeat(64) };
+      await batchDeleteTags(req, res);
+      expect(invalidate).toHaveBeenCalledExactlyOnceWith('owner');
+    } finally {
+      run.mockRestore();
+      invalidate.mockRestore();
+    }
+  });
+});
+
+describe('HTML 导入文件夹选项', () => {
+  it.each([
+    [undefined, 1, true], ['true', 1, true], ['false', 0, true], ['invalid', -1, true],
+    ['true', 1, false], ['false', -1, false],
+  ])('foldersAsTags=%s, folders=%i, withBookmark=%s', async (option, count, withBookmark) => {
+    const service = await import('../util/services/bookmarkImportService.js');
+    const { promises: fs } = await import('node:fs');
+    const { importBookmarksHtml } = await import('./bookmarkHandle.js');
+    const run = vi.spyOn(service, 'runBookmarkImportTransaction').mockResolvedValue({
+      createdTags: 0, createdBookmarks: 0, boundRelations: 0, createdBookmarkIds: [], affectedBookmarkIds: [],
+    });
+    const read = vi.spyOn(fs, 'readFile').mockResolvedValue(
+      withBookmark
+        ? '<DL><DT><H3>资料</H3><DL><DT><A HREF="https://example.com/">示例</A></DL></DL>'
+        : '<DL><DT><H3>资料</H3><DL></DL></DL>',
+    );
+    const unlink = vi.spyOn(fs, 'unlink').mockResolvedValue(undefined);
+    try {
+      const res = { send: vi.fn() };
+      await importBookmarksHtml({
+        user: { id: 'owner', role: 'user' }, file: { path: '/tmp/bookmarks.html' }, body: { foldersAsTags: option },
+      }, res);
+      if (count < 0) expect(run).not.toHaveBeenCalled();
+      else expect(run.mock.calls[0][1].folders).toHaveLength(count);
+      expect(res.send.mock.calls[0][0].status).toBe(count < 0 ? 400 : 200);
+    } finally {
+      run.mockRestore();
       read.mockRestore();
       unlink.mockRestore();
     }
@@ -145,7 +254,7 @@ describe('快速添加网页元信息接入', () => {
     [{ addToInbox: true, nameConflict: 'suffix', inboxSource: 'quick_capture' }, true],
     [{ addToInbox: true, nameConflict: 'suffix', inboxSource: 'system_share' }, true],
     [{ addToInbox: true, inboxSource: 'quick_capture' }, false],
-    [{ addToInbox: false, nameConflict: 'suffix', inboxSource: 'quick_capture' }, false],
+    [{ addToInbox: false, nameConflict: 'suffix', inboxSource: 'quick_capture' }, true],
     [{ addToInbox: true, nameConflict: 'suffix', inboxSource: 'browser_extension' }, false],
   ])('按明确的快速收集协议启用，不覆盖完整表单或扩展的手填信息：%j', async (options, enabled) => {
     const service = await import('../util/services/bookmarkService.js');

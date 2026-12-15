@@ -2,6 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 
+import { personalDeskOwner, readDesk } from '@/utils/deskHistory';
+
+const user = { id: 'health-test', role: 'user' };
+vi.mock('@/store', () => ({ useUserStore: () => user }));
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/http/request.ts', () => ({ apiBaseGet: mocks.get, apiBasePost: mocks.post }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
@@ -28,6 +32,21 @@ beforeEach(() => {
   mocks.get.mockResolvedValue(response);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it('只在打开疑似失效的书签时记访问，扫描列表本身不计入', async () => {
+  mocks.get.mockResolvedValueOnce({
+    status: 200,
+    data: { ...response.data, suspect: [{ id: 'b1', name: '示例', url: 'https://example.com' }] },
+  });
+  const visible = mount();
+  visible.value = true;
+  await settle();
+  const owner = personalDeskOwner(user);
+  expect(readDesk(owner).opened).toEqual([]);
+  document.querySelector<HTMLAnchorElement>('.lh-item-name')!.click();
+  expect(readDesk(owner).opened.map((item) => item.key)).toEqual(['bookmark-b1']);
+  localStorage.clear();
+});
 
 it('coalesces slow polls and pauses requests while the page is hidden', async () => {
   const visible = mount(); visible.value = true; await settle();

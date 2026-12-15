@@ -9,6 +9,7 @@
     :title-actionable="!bookmark.isMobile"
     @title-click="resetCloudSpace"
   >
+    <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
     <template v-if="!bookmark.isMobile" #meta>
       <CloudFileScopeControl
         :include-descendants="cloud.includeDescendants"
@@ -40,9 +41,11 @@
         :title="`${$t('cloudSpace.sort')}：${cloudSortLabel}`"
       >
         <div class="cloud-sort-control">
-          <SvgIcon class="cloud-sort-icon" :src="icon.cloudSpace.sort" size="16" aria-hidden="true" />
           <BSelect
             class="cloud-sort-select"
+            variant="compact"
+            :leading-icon="icon.cloudSpace.sort"
+            :highlighted="cloudSortValue !== 'createTime:desc'"
             :value="cloudSortValue"
             :options="cloudSortOptions"
             :aria-label="$t('cloudSpace.sort')"
@@ -120,7 +123,8 @@
       </div>
 
       <div v-if="showInboxFileOrganizer" class="inbox-file-organizer">
-        <span>{{ t('inbox.completeFileHint') }}</span>
+        <InlineReceipt v-if="completionFailure" v-model="completionFailure" />
+        <span v-else>{{ t('inbox.completeFileHint') }}</span>
         <BButton type="primary" size="small" :loading="completingInbox" @click="completeOrganizingFile">
           {{ t('inbox.complete') }}
         </BButton>
@@ -197,6 +201,7 @@
     <MobileCloudFolderDrawer
       v-if="bookmark.isMobile"
       v-model:open="mobileFolderDrawerOpen"
+      :include-descendants="cloud.includeDescendants"
       :folders="cloud.folderList"
       :current-folder-id="String(cloud.folder.id || 'all')"
       :all-file-count="cloud.allFileCount"
@@ -239,9 +244,12 @@
       @close="closePreview"
       @text-edit-saved="handleTextEditSaved"
     />
+    <MobileCloudUploadEntry v-if="bookmark.isMobile && mobileUploadOpen" v-model:open="mobileUploadOpen" />
     <MobileCloudSpaceActionsDrawer
       v-if="bookmark.isMobile"
       v-model:open="mobilePageActionsOpen"
+      :can-upload="user.adminContext?.mode !== 'readonly'"
+      @upload="mobileUploadOpen = true"
       :batch-mode="batchMode"
       :creating="mobileFolderCreating"
       :folders="cloud.folderList"
@@ -252,6 +260,8 @@
       :sort-options="cloudSortOptions"
       :include-descendants="cloud.includeDescendants"
       :scope-disabled="scopeDisabled"
+      :scope-counts="currentFolderCounts"
+      :scope-local="fileScope.localOnly.value"
       :scope-error="fileScope.error.value"
       :before-open-create-folder="allowMobileFolderCreate"
       :before-manage-folders="allowMobileFolderCreate"
@@ -272,6 +282,7 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import icon from '@/config/icon';
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import type { SelectedResource, SelectionOperation } from '@/store/resourceSelection';
@@ -342,7 +353,7 @@
   const route = useRoute();
   const router = useRouter();
   const reportResourceLogin = useResourceLoginPrompt();
-  const { isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
+  const { completionFailure, isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
   const deletedOrganizingFileId = ref('');
   const organizingFileId = computed(() => {
     const value = route.query.fileId;
@@ -401,10 +412,7 @@
   async function completeOrganizingFile() {
     if (!organizingFileId.value) return;
     const completed = await completeInboxResource('file', organizingFileId.value);
-    if (!completed) {
-      message.warning(t('inbox.completeFailed'));
-      return;
-    }
+    if (!completed) return;
     message.success(t('inbox.completedSuccess'));
     router.push({ path: '/organize', query: { issue: 'pending', resourceType: 'file' } });
   }
@@ -452,6 +460,8 @@
       void cloud.queryFieldList();
     },
   );
+  const MobileCloudUploadEntry = defineAsyncComponent(() => import('@/components/cloudSpace/MobileCloudUploadEntry.vue'));
+  const mobileUploadOpen = ref(false);
   const mobilePageActionsOpen = ref(false);
   const mobileFolderDrawerOpen = ref(false);
   const cloudContainerRef = ref<HTMLElement | null>(null);
@@ -594,8 +604,6 @@
     },
     auxiliaryActionLabel: () => t(batchMode.value ? 'cloudSpace.exitBatch' : 'common.more'),
     auxiliaryActionIcon: () => (batchMode.value ? icon.common.close : icon.common.more),
-    onAdd: () => openCurrentFolderUpload(),
-    addLabel: () => t('cloudSpace.uploadFile'),
   });
 
   // 拖拽状态
@@ -1275,11 +1283,8 @@
     min-width: var(--ui-layout-142, 142px);
     display: flex;
     align-items: center;
-    gap: var(--ui-space-7, 7px);
-    padding-left: var(--ui-space-10, 10px);
     border: 0;
     border-radius: 10px;
-    color: var(--resource-file-color, #ff8a00);
     background: var(--bl-input-noBorder-bg-color);
     transition:
       color 0.2s,
@@ -1292,19 +1297,15 @@
 
   .cloud-sort-control:focus-within {
     outline: 2px solid var(--focus-ring-color);
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 
   .cloud-sort-select {
-    width: var(--ui-layout-110, 110px);
-    min-width: 0;
-    color: var(--text-color);
+    width: 100%;
   }
 
   .cloud-sort-select :deep(.select-trigger) {
-    height: var(--ui-layout-34, 34px);
-    border: 0;
-    background: transparent;
+    height: var(--ui-control-36, 36px);
   }
 
   @media (max-width: 1550px) and (min-width: 768px) {
@@ -1315,25 +1316,15 @@
     .cloud-sort-control {
       width: var(--ui-layout-48, 48px);
       min-width: var(--ui-layout-48, 48px);
-      justify-content: center;
-      gap: var(--ui-space-2, 2px);
-      padding-left: 0;
-    }
-
-    .cloud-sort-icon {
-      pointer-events: none;
-    }
-
-    .cloud-sort-select {
-      position: absolute;
-      inset: 0;
-      width: 100%;
     }
 
     .cloud-sort-select :deep(.select-trigger) {
-      width: 100%;
-      padding: 0;
-      background: transparent;
+      --b-select-compact-padding: 0;
+      justify-content: center;
+    }
+
+    .cloud-sort-select :deep(.select-prefix) {
+      margin: 0;
     }
 
     .cloud-sort-select :deep(.select-text) {

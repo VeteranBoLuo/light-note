@@ -4,10 +4,34 @@ const mocks = vi.hoisted(() => ({ apiBasePost: vi.fn() }));
 
 vi.mock('@/http/request.ts', () => ({ apiBasePost: mocks.apiBasePost }));
 
-const { fetchTagSpace, fetchTagSpaceResources, fetchTagSpaces } = await import('./tagSpace');
+const { deleteTags, previewTagDeletion, fetchTagSpace, fetchTagSpaceResources, fetchTagSpaces } = await import('./tagSpace');
 
 describe('tagSpace api', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('keeps tree counts separate from the resource query scope and forwards it on filtered pages', async () => {
+    const treeCounts = { root: { bookmark: 2, note: 1, file: 0, total: 3 } };
+    mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { items: [], treeCounts } })
+      .mockResolvedValueOnce({ status: 200, data: { items: [], total: 0 } });
+    expect((await fetchTagSpaces({ includeTreeCounts: true })).treeCounts).toEqual(treeCounts);
+    const params = { id: 'root', includeDescendants: true, type: 'note' as const, keyword: 'test', page: 2 };
+    await fetchTagSpaceResources(params);
+    expect(mocks.apiBasePost.mock.calls[1][1]).toEqual(params);
+  });
+
+  it('批量删除只提交预览时的 ID 和指纹，服务端范围变化时返回冲突', async () => {
+    const ids = ['a', 'b'];
+    const impact = { fingerprint: 'f'.repeat(64), tags: [], counts: { bookmark: 2 } };
+    mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: impact })
+      .mockResolvedValueOnce({ status: 409, msg: 'changed' });
+    const result = await previewTagDeletion(ids);
+    expect(result).toEqual(impact);
+    await expect(deleteTags(ids, result.fingerprint)).rejects.toMatchObject({ status: 409 });
+    expect(mocks.apiBasePost.mock.calls).toEqual([
+      ['/api/bookmark/batchDeleteTags', { ids, preview: true }, { silent: true, feedback: false }],
+      ['/api/bookmark/batchDeleteTags', { ids, preview: false, fingerprint: impact.fingerprint }, { silent: true, feedback: false }],
+    ]);
+  });
 
   it('续页允许省略统计，不将未知总数伪造成零', async () => {
     const data = { items: [{ id: 'tag-next' }], page: 2, pageSize: 50, hasMore: false };

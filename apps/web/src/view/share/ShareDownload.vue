@@ -65,13 +65,13 @@
               >
             </dl>
             <div class="action-buttons">
-              <BButton type="success" size="large" :loading="loading" @click="previewFile" class="preview-btn">
+              <BButton type="secondary" size="large" :loading="loading" @click="previewFile">
                 {{ t('common.preview') }}
               </BButton>
-              <BButton type="primary" size="large" :loading="loading" @click="downloadFile" class="download-btn">
+              <BButton type="primary" size="large" :loading="loading" @click="downloadFile">
                 {{ downloadSuccess ? t('cloudSpace.downloadAgain') : t('cloudSpace.download') }}
               </BButton>
-              <BButton size="large" class="copy-btn" @click="copyShareLink">{{
+              <BButton type="secondary" size="large" @click="copyShareLink">{{
                 t('cloudSpace.shareCopyLink')
               }}</BButton>
             </div>
@@ -310,28 +310,13 @@
     }
   }
   .action-buttons {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    .download-btn,
-    .preview-btn,
-    .copy-btn {
-      width: 100%;
-      min-width: 0;
-      height: 40px;
-      min-height: 40px;
-      padding: 0 6px;
-      box-sizing: border-box;
-      font-size: 14px;
-      border-radius: 8px;
-    }
-    .preview-btn {
-      background: var(--success-color);
-      color: var(--workspace-content);
-    }
-    .preview-btn:hover {
-      background: var(--success-color);
-      filter: brightness(0.94);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+
+    > .b_btn {
+      flex: 1 0 auto;
+      min-width: max-content;
     }
   }
   .share-code-form {

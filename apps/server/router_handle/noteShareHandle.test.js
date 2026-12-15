@@ -32,7 +32,7 @@ vi.mock('../util/services/noteShareService.js', () => {
   };
 });
 
-const { getNoteShareImage, getNoteSharePage, resolveNoteShare } = await import('./noteShareHandle.js');
+const { getNoteShareImage, getNoteSharePage, deleteNoteShare, copyOwnerNoteShare, rotateNoteShare, listNoteShares, resolveNoteShare } = await import('./noteShareHandle.js');
 
 function mockRes() {
   const res = { headers: new Map(), body: null };
@@ -72,6 +72,68 @@ function activeShareRow(overrides = {}) {
     ...overrides,
   };
 }
+
+describe('owner share deletion', () => {
+  it.each([
+    ['active', {}, false],
+    ['revoked', { revoked_at: new Date() }, true],
+    ['expired', { expires_at: new Date(0) }, true],
+    ['access_limit_reached', { access_count: 2, max_access_count: 2 }, true],
+    ['note_unavailable', { root_del_flag: 1 }, true],
+  ])('checks the current %s state under lock before deleting', async (_state, changes, deletable) => {
+    vi.clearAllMocks();
+    mocks.connection.query.mockResolvedValueOnce([[activeShareRow(changes)]]).mockResolvedValue([{ affectedRows: 1 }]);
+    const res = mockRes();
+    await deleteNoteShare({ user: { id: 'owner-1' }, body: { shareId: 'share-1' }, headers: {} }, res);
+    expect(mocks.connection.query.mock.calls[0]).toEqual([expect.stringContaining('FOR UPDATE'), ['share-1', 'owner-1']]);
+    expect(res.body.status).toBe(deletable ? 200 : 404);
+    expect(mocks.connection.query.mock.calls.some(([sql]) => sql.startsWith('DELETE'))).toBe(deletable);
+  });
+});
+
+describe('owner share copy and rotation', () => {
+  it.each([copyOwnerNoteShare, rotateNoteShare])('rejects a share revoked by an earlier transaction', async (action) => {
+    vi.clearAllMocks();
+    mocks.connection.query.mockResolvedValueOnce([[activeShareRow({ status: 'revoked' })]]);
+    const res = mockRes();
+    await action({ user: { id: 'owner-1' }, body: { shareId: 'share-1' }, headers: {} }, res);
+    expect(res.body).toMatchObject({ status: 409, data: { errorCode: 'NOTE_SHARE_INACTIVE' } });
+    expect(mocks.connection.query).toHaveBeenCalledTimes(1);
+    expect(mocks.connection.rollback).toHaveBeenCalledOnce();
+  });
+
+  it('paginates tied timestamps without returning raw tokens in background refreshes', async () => {
+    const created = new Date(2026, 11, 10, 12, 0, 0);
+    const rows = Array.from({ length: 51 }, (_, i) => activeShareRow({
+      id: String(51 - i), create_time: created, token_sealed: Buffer.alloc(71),
+    }));
+    mocks.pool.query.mockResolvedValueOnce([rows]);
+    const req = { user: { id: 'owner-1' }, body: { paged: true, rootNoteId: 'root-1' } };
+    const res = mockRes();
+    await listNoteShares(req, res);
+    expect(res.body.data.items).toHaveLength(50);
+    expect(res.body.data.items[0].canCopy).toBe(true);
+    expect(res.body.data.items[0]).not.toHaveProperty('token');
+    expect(res.body.data.nextCursor).toEqual({ time: '2026-12-10 12:00:00', id: '2' });
+    mocks.pool.query.mockResolvedValueOnce([[rows[50]]]);
+    const next = mockRes();
+    await listNoteShares({ ...req, body: { ...req.body, cursor: res.body.data.nextCursor } }, next);
+    expect(mocks.pool.query).toHaveBeenLastCalledWith(expect.stringContaining('s.id < ?'), [
+      'owner-1', 'root-1', created, created, '2', 51,
+    ]);
+    expect(next.body.data.items.map((row) => row.id)).toEqual(['1']);
+    expect(next.body.data.nextCursor).toBeNull();
+  });
+
+  it('never backfills a cached token that does not match the stored digest', async () => {
+    vi.clearAllMocks();
+    mocks.connection.query.mockResolvedValueOnce([[activeShareRow({ token_hash: '0'.repeat(64), token_sealed: null })]]);
+    const res = mockRes();
+    await copyOwnerNoteShare({ user: { id: 'owner-1' }, body: { shareId: 'share-1', token: 'other' }, headers: {} }, res);
+    expect(res.body).toMatchObject({ status: 409, data: { errorCode: 'NOTE_SHARE_TOKEN_UNAVAILABLE' } });
+    expect(mocks.connection.query).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('note share public resolve', () => {
   beforeEach(() => {
@@ -142,6 +204,32 @@ describe('note share public resolve', () => {
       'ticket-value',
       expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/api/note/share/image/share-1/' }),
     );
+  });
+
+  it('旧链接成功读取后可在另一个所有者会话还原，失效或代管时隐藏令牌', async () => {
+    vi.stubEnv('NOTE_SHARE_RECOVERY_SECRET', 'owner-recovery-test-key'.repeat(2));
+    try {
+      const token = 'legacy-token'.repeat(4);
+      const row = activeShareRow({ token_sealed: null });
+      mocks.connection.query.mockResolvedValueOnce([[row]]).mockResolvedValue([{ affectedRows: 1 }]);
+      await resolveNoteShare({ body: { token }, headers: {}, socket: {} }, mockRes());
+      const update = mocks.connection.query.mock.calls.find(([sql]) => sql.includes('SET token_sealed = ?'));
+      const [sealed, id] = update[1];
+      expect(id).toBe(row.id);
+      expect(sealed.includes(Buffer.from(token))).toBe(false);
+      for (const [status, isAdminPreview, expected] of [
+        ['active', false, token], ['active', true, null], ['revoked', false, null],
+      ]) {
+        mocks.pool.query.mockResolvedValueOnce([[{ ...row, status, token_sealed: sealed }]]);
+        const res = mockRes();
+        await listNoteShares({ user: { id: 'owner-1' }, body: {}, isAdminPreview }, res);
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+        expect(res.body.data[0].token).toBe(expected);
+        expect(res.body.data[0]).not.toHaveProperty('token_sealed');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('访问次数耗尽时不读取正文、不签发票据也不增加计数', async () => {

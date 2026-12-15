@@ -1,6 +1,6 @@
 <template>
   <BTooltip class="cloud-folder-file-count" :title="description" :aria-label="description">
-    {{ totalCount }}
+    {{ includeDescendants ? totalCount : directCount }}
   </BTooltip>
 </template>
 
@@ -9,7 +9,7 @@
   import { useI18n } from 'vue-i18n';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
 
-  const props = defineProps<{ directCount: number; totalCount: number }>();
+  const props = defineProps<{ includeDescendants: boolean; directCount: number; totalCount: number }>();
   const { t } = useI18n();
   const description = computed(() =>
     t('cloudSpace.folderFileCountDescription', { direct: props.directCount, total: props.totalCount }),

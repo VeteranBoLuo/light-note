@@ -33,6 +33,24 @@ function webp(chunkType, payload) {
 }
 
 describe('safeImageSize', () => {
+  it.each([
+    ['49492a00080000000100120103000100000008000000', true],
+    ['4d4d002a000000080001011200030000000100060000', true],
+    ['49492a00080000000100120103000100000003000000', false],
+    ['49492a00ffffffff', false],
+    ['49492a0008000000ffff120103000100000008000000', false],
+  ])('reads display axes only when requested and within the EXIF segment (%s)', (hex, swapped) => {
+    const app1 = Buffer.from('ffe10000457869660000' + hex, 'hex');
+    app1.writeUInt16BE(app1.length - 2, 2);
+    const jpeg = Buffer.concat([JPEG_2X3.subarray(0, 2), app1, JPEG_2X3.subarray(2)]);
+    expect(safeImageSize(jpeg)).toEqual({ type: 'jpg', width: 2, height: 3 });
+    expect(safeImageSize(jpeg, { autoOrient: true })).toEqual({
+      type: 'jpg',
+      width: swapped ? 3 : 2,
+      height: swapped ? 2 : 3,
+    });
+  });
+
   it('解析业务支持的 PNG、JPEG、GIF 与三种 WebP 头', () => {
     const vp8x = Buffer.alloc(10);
     vp8x.writeUIntLE(6, 4, 3);

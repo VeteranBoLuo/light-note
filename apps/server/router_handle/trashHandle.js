@@ -76,7 +76,7 @@ async function purgeDeletedInboxRelationsForUser(connection, resourceType, userI
 // 阈值 = RANKS 的 cumExp(Lv5=2700 / Lv10=14500 / Lv15=50000),与 growth.js 单一事实源保持一致。
 const RETAIN_DAYS_CASE = `CASE
   WHEN COALESCE(g.exp, 0) >= 50000 THEN 36500
-  WHEN COALESCE(g.exp, 0) >= 14500 THEN 180
+  WHEN COALESCE(g.exp, 0) >= 14500 OR EXISTS(SELECT 1 FROM lifetime_memberships m WHERE m.user_id=BINARY g.user_id) THEN 180
   WHEN COALESCE(g.exp, 0) >= 2700 THEN 60
   ELSE 30 END`;
 // 过期条件:资源表用别名 alias,调用方须 LEFT JOIN user_growth g;按所有者等级算保留天数

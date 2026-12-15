@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
 import { assertTagsHaveNoChildren, loadOwnedTagHierarchy, MAX_TAG_DEPTH, tagPaths } from './tagHierarchy.js';
@@ -56,7 +57,7 @@ export async function createTag({
   if (sort !== undefined && Number.isFinite(Number(sort))) fields.sort = Number(sort);
   const data = insertData(fields);
   try {
-    await connection.query('INSERT INTO tag SET ?', [data]);
+    await connection.query('INSERT INTO tag SET ?', [withSearchName(data, 'name')]);
   } catch (error) {
     if (error?.code !== 'ER_DUP_ENTRY') throw error;
     // 数据库唯一键才是并发下的最终裁决。另一个事务先创建同名标签时，
@@ -80,11 +81,17 @@ export async function deleteOwnedTag(connection, userId, tagId) {
   );
   if (!tag) return null;
   await assertTagsHaveNoChildren(connection, userId, [tagId]);
-  await connection.query('DELETE FROM todo_tag_relations WHERE tag_id = ? AND user_id = ?', [tagId, userId]);
-  await connection.query('DELETE FROM collection_form_tags WHERE tag_id = ? AND user_id = ?', [tagId, userId]);
-  // Foreign keys also remove resource and related-tag associations.
-  await connection.query('DELETE FROM tag WHERE id = ? AND user_id = ?', [tagId, userId]);
+  await deleteOwnedTagRows(connection, userId, [tagId]);
   return tag;
+}
+
+// 调用方须在同一事务中锁定并验证归属和子标签范围。
+export async function deleteOwnedTagRows(connection, userId, ids) {
+  await connection.query('DELETE FROM todo_tag_relations WHERE tag_id IN (?) AND user_id = ?', [ids, userId]);
+  await connection.query('DELETE FROM collection_form_tags WHERE tag_id IN (?) AND user_id = ?', [ids, userId]);
+  // Foreign keys also remove resource and related-tag associations.
+  const [result] = await connection.query('DELETE FROM tag WHERE id IN (?) AND user_id = ?', [ids, userId]);
+  return result.affectedRows;
 }
 
 /** 只更新标签图标，调用方持有标签锁并在同一事务内保存审核结果。 */
@@ -109,10 +116,12 @@ export async function updateOwnedTagDetails(connection, { userId, id, name, desc
   const nextName = name ?? tag.name;
   const nextDescription = normalizeTagDescription(description) ?? tag.description ?? '';
   try {
-    await connection.query(
-      'UPDATE tag SET name=?,description=? WHERE id=? AND user_id=? AND del_flag=0',
-      [nextName, nextDescription || null, id, userId],
-    );
+    await connection.query('UPDATE tag SET ?,description=? WHERE id=? AND user_id=? AND del_flag=0', [
+      withSearchName({ name: nextName }, 'name'),
+      nextDescription || null,
+      id,
+      userId,
+    ]);
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') throw Object.assign(new Error('标签已存在'), { code: 'TAG_NAME_EXISTS', status: 409 });
     throw error;

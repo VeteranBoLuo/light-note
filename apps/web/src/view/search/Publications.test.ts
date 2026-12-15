@@ -121,6 +121,24 @@ afterEach(() => {
   app?.unmount();
   host?.remove();
 });
+it('清空已提交的搜索立即恢复列表，编辑关键词不逐字请求', async () => {
+  await mount();
+  const input = host.querySelector<HTMLInputElement>('.publications-filters input')!;
+  const type = async (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await settle();
+  };
+  await type('笔记');
+  expect(mocks.get).toHaveBeenCalledTimes(1);
+  button('搜索').click();
+  await settle();
+  expect(mocks.get).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ q: '笔记' }));
+  await type('');
+  expect(mocks.get).toHaveBeenCalledTimes(3);
+  expect(mocks.get).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ q: '', page: 1 }));
+});
+
 it('首批取1000项元信息；勾选同步预览，提交前保留原列表且只作一次短确认', async () => {
   await mount();
   expect(mocks.get.mock.calls[0]).toEqual(['workspace', expect.objectContaining({ page: 1, pageSize: 1000 })]);

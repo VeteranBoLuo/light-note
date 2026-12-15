@@ -15,6 +15,11 @@ const noteLibraryRouter: RouteRecordRaw[] = [
     },
     path: '/noteLibrary',
     name: 'noteLibrary',
+    beforeEnter(to, from) {
+      if (from.matched.length && from.name !== 'noteDetail' && from.name !== 'noteTemplateManage') {
+        to.meta.revalidateNoteLibraryTree = true;
+      }
+    },
     component: () => import('@/view/noteLibrary/NoteLibrary.vue'),
   },
   {

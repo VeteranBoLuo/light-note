@@ -1,8 +1,11 @@
 export const MAX_TAG_DEPTH = 16;
 
-export async function loadOwnedTagHierarchy(connection, userId, { lock = false, ordered = false } = {}) {
+export async function loadOwnedTagHierarchy(connection, userId, { lock = false, ordered = false, nameKeys = false } = {}) {
+  const weight = nameKeys
+    ? ', HEX(WEIGHT_STRING(RTRIM(CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_520_ci))) AS name_key'
+    : '';
   const [rows] = await connection.query(
-    `SELECT id, name, parent_id${ordered ? ', sort' : ''} FROM tag WHERE user_id=? AND del_flag=0${ordered ? ' ORDER BY sort, create_time DESC, id DESC' : ''}${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT id, name, parent_id${ordered ? ', sort' : ''}${weight} FROM tag WHERE user_id=? AND del_flag=0${ordered ? ' ORDER BY sort, create_time DESC, id DESC' : ''}${lock ? ' FOR UPDATE' : ''}`,
     [userId],
   );
   return rows;

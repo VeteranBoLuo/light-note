@@ -1,142 +1,115 @@
 <template>
   <div class="governance-summary">
-    <header class="governance-summary__heading">
-      <div
-        ><h2>{{ t('organize.overview.resourceGovernance') }}</h2
-        ><p>{{ t('organize.summaryView.description') }}</p></div
+    <header class="governance-summary__ai-entry">
+      <img class="ai-art" src="@/assets/tagSpace/directory.webp" alt="" />
+      <h2
+        ><SvgIcon :src="icon.organize.spark" size="19" aria-hidden="true" />{{ t('organize.views.aiSuggestions') }}</h2
       >
-      <div class="governance-summary__updated"
-        ><small v-if="summary">{{ t('organize.overview.updatedAt', { time: updatedAt }) }}</small
-        ><BButton size="small" @click="emit('refresh')">{{ t('organize.refresh') }}</BButton></div
+      <p
+        >{{ t('organize.summaryView.aiDescription') }}<span>{{ t('organize.summaryView.aiConfirmation') }}</span></p
       >
+      <BButton type="primary" class="ai-action" @click="emit('select', 'ai_suggestions')">
+        {{ activeRun ? t('organize.summaryView.aiContinue') : t('organize.summaryView.aiAction') }}
+        <span aria-hidden="true">→</span>
+      </BButton>
     </header>
-
-    <div class="governance-summary__metrics">
-      <BCard class="governance-summary__ai-entry" padding="var(--ui-space-20, 20px)" radius="12px">
-        <div class="governance-summary__ai-icon" aria-hidden="true">
-          <SvgIcon :src="icon.common.magicWand" size="22" />
-        </div>
-        <div class="governance-summary__ai-copy">
-          <span>{{ t('organize.summaryView.aiEyebrow') }}</span>
-          <h3>{{ t('organize.views.aiSuggestions') }}</h3>
-          <p>{{ t('organize.summaryView.aiDescription') }}</p>
-        </div>
-        <BButton type="primary" class="governance-summary__ai-action" @click="emit('select', 'ai_suggestions')">
-          {{ t('organize.summaryView.aiAction') }} <span aria-hidden="true">→</span>
+    <p v-if="error" class="summary-warning" role="status">{{ t('organize.staleSummaryHint') }}</p>
+    <section>
+      <header class="summary-heading">
+        <h3>{{ t('organize.summaryView.tasks') }}</h3>
+        <time v-if="updatedAt" :datetime="summary?.generatedAt" :title="updatedAt.toLocaleString(locale)">
+          {{
+            t('organize.overview.updatedAt', {
+              time: updatedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
+            })
+          }}
+        </time>
+        <BButton type="ghost" size="small" class="refresh" @click="emit('refresh')">
+          <SvgIcon :src="icon.infrastructure.refresh" size="15" aria-hidden="true" />{{ t('organize.refresh') }}
         </BButton>
-      </BCard>
-      <BCard
-        v-for="metric in metrics"
-        :key="metric.key"
-        class="governance-summary__metric"
-        padding="var(--ui-space-20, 20px)"
-        radius="12px"
-      >
-        <div class="governance-summary__metric-title"
-          ><SvgIcon :src="metric.icon" size="17" /><h3>{{ metric.label }}</h3></div
+      </header>
+      <div class="task-grid">
+        <BButton
+          v-for="metric in metrics"
+          :key="metric.key"
+          class="governance-summary__metric"
+          :class="metric.key"
+          @click="emit('select', metric.key)"
         >
-        <div class="governance-summary__value"
-          ><strong>{{ metric.display }}</strong
-          ><span>{{ t(metric.unit) }}</span></div
-        >
-        <p>{{
-          metric.display === '—'
-            ? t('organize.summaryView.unavailable')
-            : metric.value === 0
-              ? t('organize.summaryView.clear')
-              : metric.description
-        }}</p>
-        <BButton class="governance-summary__link" size="small" @click="emit('select', metric.key)"
-          >{{ t('organize.summaryView.details') }} <span aria-hidden="true">→</span></BButton
-        >
-      </BCard>
-    </div>
-    <p class="governance-summary__scope">{{ t('organize.overview.governanceOverlapHint') }}</p>
-
-    <div class="governance-summary__charts">
-      <BCard class="governance-summary__panel" padding="var(--ui-space-24, 24px)" radius="12px">
-        <header
-          ><div
-            ><h3>{{ t('organize.summaryView.untaggedComposition') }}</h3
-            ><p>{{ t('organize.summaryView.untaggedDescription') }}</p></div
-          ><SvgIcon :src="icon.resource.tag" size="20"
-        /></header>
-        <OrganizeDonutChart
-          v-if="untaggedTypes"
-          :items="untaggedTypes"
-          :total="untaggedTotal"
-          :center-value="untaggedTotal"
-          :aria-label="t('organize.summaryView.untaggedComposition')"
-        />
-        <div v-else class="governance-summary__empty" role="status">{{
-          t('organize.summaryView.compositionUnavailable')
-        }}</div>
-        <footer>{{
-          untaggedTotal === 0 && untaggedTypes
-            ? t('organize.overview.untaggedEmpty')
-            : t('organize.summaryView.typeScope')
-        }}</footer>
-      </BCard>
-      <BCard class="governance-summary__panel" padding="var(--ui-space-24, 24px)" radius="12px">
-        <header
-          ><div
-            ><h3>{{ t('organize.overview.healthStatus') }}</h3
-            ><p>{{ t('organize.overview.healthCoverageDescription') }}</p></div
-          ><SvgIcon :src="icon.bookmarkManage.healthCheck" size="20"
-        /></header>
-        <template v-if="coverage">
-          <div class="governance-summary__coverage"
-            ><span>{{ t('organize.overview.healthCoverage') }}</span
-            ><strong>{{
-              t('organize.overview.healthCoverageValue', { checked: coverage.checked, total: coverage.total })
-            }}</strong></div
+          <span class="task-title">
+            <span class="task-icon"><SvgIcon :src="metric.icon" size="17" aria-hidden="true" /></span>
+            {{ metric.label }}<span class="task-arrow" aria-hidden="true">↗</span>
+          </span>
+          <span class="task-value"
+            ><strong>{{ metric.count }}</strong
+            >{{ metric.unit }}</span
           >
-          <BProgress
-            size="small"
-            :percent="coveragePercent"
-            :aria-label="
-              t('organize.overview.healthCoverageAria', { checked: coverage.checked, total: coverage.total })
-            "
-          />
-          <ul class="governance-summary__health"
-            ><li v-for="status in healthStatuses" :key="status.key"
-              ><span :style="{ background: status.color }" aria-hidden="true"></span><span>{{ status.label }}</span
-              ><strong>{{ status.value }}</strong></li
-            ></ul
-          >
-        </template>
-        <div v-else class="governance-summary__empty" role="status">{{ t('organize.summaryView.unavailable') }}</div>
-        <footer>{{ t('organize.summaryView.healthScope') }}</footer>
-      </BCard>
-      <BCard class="governance-summary__panel" padding="var(--ui-space-24, 24px)" radius="12px">
-        <header
-          ><div
-            ><h3>{{ t('organize.overview.pendingComposition') }}</h3
-            ><p>{{ t('organize.summaryView.pendingDescription') }}</p></div
-          ><SvgIcon :src="icon.contextMenu.inbox" size="20"
-        /></header>
-        <OrganizeDonutChart
-          v-if="pendingTypes && pendingTotal > 0"
-          :items="pendingTypes"
-          :total="pendingTotal"
-          :center-value="pendingTotal"
-          :center-label="t('organize.views.pending')"
-          :aria-label="t('organize.overview.pendingComposition')"
-        />
-        <div
-          v-else-if="summary?.pendingShortcut.state === 'ready' && pendingTotal === 0"
-          class="governance-summary__empty governance-summary__empty--clear"
-          ><strong>0</strong><span>{{ t('organize.overview.pendingEmpty') }}</span></div
-        >
-        <div v-else class="governance-summary__empty" role="status">{{ t('organize.summaryView.unavailable') }}</div>
-        <footer
-          ><BButton size="small" class="governance-summary__link" @click="emit('select', 'pending')"
-            >{{ t('organize.summaryView.pendingDetails') }} <span aria-hidden="true">→</span></BButton
-          ></footer
-        >
-      </BCard>
-    </div>
-    <p v-if="error" class="governance-summary__warning" role="status">{{ t('organize.staleSummaryHint') }}</p>
+          <span>{{ metric.hint }}</span>
+        </BButton>
+      </div>
+    </section>
+    <section>
+      <header class="summary-heading">
+        <h3>{{ t('organize.overview.resourceGovernance') }}</h3>
+        <span>{{ t('organize.overview.governanceOverlapHint') }}</span>
+      </header>
+      <div class="charts">
+        <BCard class="panel" padding="0" radius="14px">
+          <header class="panel-heading">
+            <h4>{{ t('organize.summaryView.composition') }}</h4>
+            <span v-for="type in types" :key="type.key" class="legend"
+              ><i :style="{ background: type.color }" />{{ type.label }}</span
+            >
+          </header>
+          <div v-for="row in composition" :key="row.label" class="composition">
+            <span>{{ row.label }}</span>
+            <template v-if="row.totals">
+              <span class="track" aria-hidden="true">
+                <i
+                  v-for="type in types"
+                  :key="type.key"
+                  :style="{ background: type.color, flexGrow: row.totals[type.key] }"
+                />
+              </span>
+              <span class="breakdown">
+                <span
+                  v-for="type in types"
+                  :key="type.key"
+                  class="legend"
+                  :aria-label="type.label + ' ' + row.totals[type.key]"
+                  :title="type.label + ' ' + row.totals[type.key]"
+                >
+                  <i :style="{ background: type.color }" />{{ row.totals[type.key].toLocaleString(locale) }}
+                </span>
+              </span>
+            </template>
+            <span v-else class="missing">{{ t('organize.summaryView.compositionUnavailable') }}</span>
+          </div>
+        </BCard>
+        <BCard class="panel" padding="0" radius="14px">
+          <header class="panel-heading">
+            <h4>{{ t('organize.overview.healthCoverage') }}</h4>
+            <span v-if="coverage">{{ t('organize.overview.healthCoverageValue', coverage) }}</span>
+          </header>
+          <div v-if="coverage" class="coverage">
+            <OrganizeDonutChart
+              compact
+              :items="coverageItems"
+              :total="coverage.total"
+              :center-value="coveragePercent"
+              :aria-label="t('organize.overview.healthCoverageAria', coverage)"
+            />
+            <dl :aria-label="t('organize.overview.healthStatus')">
+              <div v-for="status in healthStatuses" :key="status.label">
+                <dt class="legend"><i :style="{ background: status.color }" />{{ status.label }}</dt>
+                <dd>{{ status.value?.toLocaleString(locale) ?? '—' }}</dd>
+              </div>
+            </dl>
+          </div>
+          <p v-else class="missing">{{ t('organize.summaryView.unavailable') }}</p>
+        </BCard>
+      </div>
+    </section>
   </div>
 </template>
 <script setup lang="ts">
@@ -144,420 +117,494 @@
   import { useI18n } from 'vue-i18n';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import OrganizeDonutChart from './OrganizeDonutChart.vue';
+  import { useOrganizeTasks } from './useOrganizeTasks';
   import icon from '@/config/icon';
-  import type { OrganizeIssueType, OrganizeResourceType, OrganizeSummary } from '@/api/organizeApi';
+  import type { OrganizeIssueType, OrganizeSummary } from '@/api/organizeApi';
   const props = defineProps<{
     summary: OrganizeSummary | null;
     error?: boolean;
+    activeRun?: boolean;
   }>();
   const emit = defineEmits<{ select: [view: 'pending' | 'ai_suggestions' | OrganizeIssueType]; refresh: [] }>();
   const { t, locale } = useI18n();
-  const count = (value: unknown) => Math.max(0, Number(value) || 0);
-  const display = (value: number | null | undefined, more = false) =>
-    value == null ? '—' : `${count(value).toLocaleString(locale.value)}${more ? '+' : ''}`;
+  const metrics = useOrganizeTasks(() => props.summary);
   const updatedAt = computed(() => {
     const date = new Date(props.summary?.generatedAt || '');
-    return Number.isNaN(date.getTime())
-      ? '—'
-      : date.toLocaleString(locale.value, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return Number.isNaN(date.getTime()) ? null : date;
   });
-  const metrics = computed(() =>
-    [
-      {
-        key: 'untagged' as const,
-        label: t('organize.views.untagged'),
-        icon: icon.resource.tag,
-        value: props.summary?.issues.untagged.findingCount,
-        more: props.summary?.issues.untagged.hasMore,
-        unit: 'organize.summaryView.resources',
-        description: t('organize.summaryView.untaggedMetric'),
-      },
-      {
-        key: 'duplicate_bookmark' as const,
-        label: t('organize.views.duplicateBookmark'),
-        icon: icon.resource.bookmark,
-        value:
-          props.summary?.issues.duplicateBookmark.groupCount ?? props.summary?.issues.duplicateBookmark.findingCount,
-        more: props.summary?.issues.duplicateBookmark.hasMore,
-        unit: 'organize.summaryView.groups',
-        description: t('organize.summaryView.duplicateMetric'),
-      },
-      {
-        key: 'bookmark_health' as const,
-        label: t('organize.views.bookmarkHealth'),
-        icon: icon.bookmarkManage.healthCheck,
-        value: props.summary?.issues.bookmarkHealth.findingCount,
-        more: props.summary?.issues.bookmarkHealth.hasMore,
-        unit: 'organize.summaryView.bookmarks',
-        description: t('organize.summaryView.healthMetric'),
-      },
-    ].map((metric) => ({ ...metric, display: display(metric.value, metric.more) })),
+  const types = computed(
+    () =>
+      [
+        { key: 'bookmark', label: t('resourceCenter.types.bookmark'), color: 'var(--primary-color)' },
+        { key: 'note', label: t('resourceCenter.types.note'), color: 'var(--resource-note-color)' },
+        { key: 'file', label: t('resourceCenter.types.file'), color: 'var(--resource-file-color)' },
+      ] as const,
   );
-  function typeChart(totals?: Record<OrganizeResourceType, number> | null) {
-    if (!totals) return null;
-    return (['bookmark', 'note', 'file'] as const).map((type) => ({
-      key: type,
-      label: t(`resourceCenter.types.${type}`),
-      value: count(totals[type]),
-      color:
-        type === 'bookmark'
-          ? 'var(--primary-color)'
-          : type === 'note'
-            ? 'var(--resource-note-color)'
-            : 'var(--resource-file-color)',
+  const composition = computed(() => {
+    const pending = props.summary?.pendingShortcut;
+    const untagged = props.summary?.issues.untagged;
+    return [
+      { label: t('organize.views.pending'), totals: pending?.state === 'ready' ? pending.typeTotals : null },
+      { label: t('organize.summaryView.untagged'), totals: untagged?.state === 'ready' ? untagged.typeTotals : null },
+    ].map((row) => ({
+      ...row,
+      totals: types.value.every((type) => Number.isFinite(row.totals?.[type.key])) ? row.totals : null,
     }));
-  }
-  const untaggedTypes = computed(() =>
-    typeChart(props.summary?.issues.untagged.state === 'ready' ? props.summary.issues.untagged.typeTotals : null),
-  );
-  const untaggedTotal = computed(() => untaggedTypes.value?.reduce((sum, item) => sum + item.value, 0) ?? 0);
-  const pendingTypes = computed(() =>
-    typeChart(props.summary?.pendingShortcut.state === 'ready' ? props.summary.pendingShortcut.typeTotals : null),
-  );
-  const pendingTotal = computed(() => count(props.summary?.pendingShortcut.count));
-  const coverage = computed(() =>
-    props.summary?.issues.bookmarkHealth.state === 'ready' ? props.summary.issues.bookmarkHealth.coverage : null,
-  );
-  const coveragePercent = computed(() =>
-    coverage.value?.total ? Math.min(100, (100 * coverage.value.checked) / coverage.value.total) : 0,
-  );
+  });
+  const coverage = computed(() => {
+    const health = props.summary?.issues.bookmarkHealth;
+    const data = health?.coverage;
+    return health?.state === 'ready' && data && Number.isFinite(data.checked) && Number.isFinite(data.total)
+      ? data
+      : null;
+  });
+  const coverageItems = computed(() => [
+    {
+      key: 'checked',
+      label: t('organize.overview.healthCoverage'),
+      value: coverage.value?.checked ?? 0,
+      color: 'var(--primary-color)',
+    },
+  ]);
+  const coveragePercent = computed(() => {
+    if (!coverage.value?.total) return '—';
+    const { checked, total } = coverage.value;
+    const percent = Math.round((100 * checked) / total);
+    if (checked > 0 && !percent) return '<1%';
+    if (checked < total && percent === 100) return '>99%';
+    return percent + '%';
+  });
   const healthStatuses = computed(() => {
     const health = props.summary?.issues.bookmarkHealth;
     return [
-      {
-        key: 'normal',
-        label: t('organize.overview.healthNormal'),
-        value: count(health?.alive),
-        color: 'var(--success-color)',
-      },
-      {
-        key: 'user',
-        label: t('organize.overview.healthUserNormal'),
-        value: count(health?.userNormalCount),
-        color: 'var(--primary-color)',
-      },
-      {
-        key: 'suspect',
-        label: t('organize.views.bookmarkHealth'),
-        value: count(health?.findingCount),
-        color: 'var(--danger-color)',
-      },
-      {
-        key: 'unknown',
-        label: t('organize.overview.healthUnknown'),
-        value: count(health?.unknownCount),
-        color: 'var(--warning-color)',
-      },
-      {
-        key: 'unchecked',
-        label: t('organize.overview.healthUnchecked'),
-        value: count(health?.unchecked),
-        color: 'var(--desc-color)',
-      },
+      { label: t('organize.overview.healthNormal'), value: health?.alive, color: 'var(--success-color)' },
+      { label: t('organize.views.bookmarkHealth'), value: health?.findingCount, color: 'var(--warning-color)' },
+      { label: t('organize.overview.healthUserNormal'), value: health?.userNormalCount, color: 'var(--primary-color)' },
+      { label: t('organize.overview.healthUnknown'), value: health?.unknownCount, color: 'var(--desc-color)' },
+      { label: t('organize.overview.healthUnchecked'), value: health?.unchecked, color: 'var(--workspace-border)' },
     ];
   });
 </script>
 <style scoped lang="less">
-  @import (reference) '@/assets/css/workspace-surfaces.less';
   .governance-summary {
-    --summary-surface: var(--workspace-content);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-20, 20px);
-    min-width: 0;
-    padding: var(--ui-space-20, 20px);
-    box-sizing: border-box;
-    color: var(--text-color);
-  }
-  :global([data-theme='night'] .governance-summary) {
-    --summary-surface: var(--workspace-content);
-  }
-  .governance-summary h2,
-  .governance-summary h3,
-  .governance-summary p {
-    margin: 0;
-  }
-  .governance-summary h2 {
-    font-size: var(--ui-font-22, 22px);
-    line-height: 1.4;
-  }
-  .governance-summary h3 {
-    font-size: var(--ui-font-15, 15px);
-    line-height: 1.4;
-  }
-  .governance-summary p,
-  .governance-summary footer,
-  .governance-summary small {
-    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    line-height: 1.6;
-  }
-  .governance-summary__heading,
-  .governance-summary__updated {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    flex-wrap: wrap;
-  }
-  .governance-summary__heading p {
-    margin-top: var(--ui-space-6, 6px);
-  }
-  .governance-summary__metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--ui-space-14, 14px);
-  }
-  .governance-summary__metric,
-  .governance-summary__ai-entry,
-  .governance-summary__panel {
-    --b-card-background: var(--summary-surface);
-    --b-card-shadow: none;
-    min-width: 0;
+    color: var(--workspace-muted);
+    h2,
+    h3,
+    h4,
+    p,
+    dl,
+    dd {
+      margin: 0;
+    }
+    h2,
+    h3,
+    h4,
+    strong,
+    dd {
+      color: var(--workspace-text);
+    }
+    h3,
+    h4 {
+      margin-right: auto;
+    }
+    h3 {
+      font-size: var(--ui-font-16, 16px);
+    }
+    h4 {
+      font-size: var(--ui-font-14, 14px);
+    }
   }
   .governance-summary__ai-entry {
-    display: grid;
-    grid-template-columns: var(--ui-layout-44, 44px) minmax(0, 1fr);
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    padding: var(--ui-space-22, 22px) 39% var(--ui-space-22, 22px) var(--ui-space-32, 32px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 16px;
+    background: linear-gradient(
+      112deg,
+      var(--workspace-purple-selected),
+      var(--workspace-canvas) 54%,
+      var(--workspace-tag-selected)
+    );
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 0 40%;
+      z-index: -2;
+      opacity: 0.2;
+      background: radial-gradient(var(--workspace-purple-text) 0.8px, transparent 1px) 0 0 / var(--ui-space-16, 16px)
+        var(--ui-space-16, 16px);
+      mask-image: linear-gradient(90deg, transparent, black);
+    }
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-23, 23px);
+      line-height: 1.45;
+    }
+    h2 > :first-child {
+      color: var(--workspace-purple-text);
+    }
+    p {
+      font-size: var(--ui-font-13, 13px);
+      margin: var(--ui-space-6, 6px) 0 var(--ui-space-18, 18px);
+      line-height: 1.7;
+    }
+  }
+  .ai-art {
+    position: absolute;
+    z-index: -1;
+    right: 3%;
+    top: 4%;
+    height: 92%;
+    width: 39%;
+    object-fit: contain;
+  }
+  .ai-action.b_btn {
+    gap: var(--ui-space-10, 10px);
+    padding-inline: var(--ui-space-18, 18px);
+    height: var(--ui-control-36, 36px);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 600;
+    box-shadow: 0 4px 10px color-mix(in srgb, var(--primary-color) 14%, transparent);
+  }
+  .governance-summary .summary-warning {
+    color: var(--warning-color);
+  }
+  .summary-heading,
+  .panel-heading {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--ui-space-12, 12px);
-    border-color: var(--primary-color);
-    background: var(--mobile-selected-bg, var(--summary-surface));
+    min-height: var(--ui-layout-24, 24px);
+    margin-bottom: var(--ui-space-12, 12px);
   }
-  .governance-summary__ai-icon {
-    width: var(--ui-layout-42, 42px);
-    height: var(--ui-layout-42, 42px);
+  .refresh.b_btn {
+    height: var(--ui-control-28, 28px);
+    padding-inline: var(--ui-space-6, 6px);
+    gap: var(--ui-space-6, 6px);
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
+    &:not(:disabled):hover {
+      color: var(--workspace-purple-text);
+    }
+  }
+  .task-grid,
+  .charts {
+    display: grid;
+    gap: var(--ui-space-16, 16px);
+  }
+  .task-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .governance-summary__metric.b_btn {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: var(--ui-space-4, 4px);
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: var(--ui-space-17, 17px) var(--ui-space-22, 22px);
+    line-height: 1.5;
+    background: var(--workspace-content);
+    color: var(--workspace-muted);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--ui-font-12, 12px);
+    border-radius: 14px;
+    border: 1px solid var(--workspace-border);
+    transition:
+      border-color 0.16s,
+      background-color 0.16s;
+    &:focus-visible {
+      border-color: var(--workspace-purple-text);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:not(:disabled):hover {
+        border-color: var(--workspace-purple-text);
+        background: color-mix(in srgb, var(--workspace-content) 72%, var(--workspace-purple-selected));
+        .task-arrow {
+          color: var(--workspace-purple-text);
+        }
+      }
+    }
+  }
+  .task-title {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+    font-weight: 650;
+    color: var(--workspace-text);
+    font-size: var(--ui-font-14, 14px);
+  }
+  .task-icon {
     display: grid;
     place-items: center;
-    border: 1px solid var(--primary-color);
-    border-radius: 12px;
-    color: var(--primary-color);
-    background: var(--card-background);
+    flex: none;
+    width: var(--ui-layout-34, 34px);
+    height: var(--ui-layout-34, 34px);
+    border-radius: 10px;
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
   }
-  .governance-summary__ai-copy {
-    min-width: 0;
+  .untagged .task-icon {
+    color: var(--resource-tag-color, var(--workspace-tag-text));
+    background: var(--workspace-tag-selected);
   }
-  .governance-summary__ai-copy > span {
-    display: block;
-    margin-bottom: var(--ui-space-2, 2px);
-    color: var(--primary-color);
-    font-size: var(--ui-font-10, 10px);
-    font-weight: 750;
-    letter-spacing: 0.06em;
+  .duplicate_bookmark .task-icon {
+    color: var(--info-color);
+    background: color-mix(in srgb, var(--info-color) 10%, var(--workspace-content));
   }
-  .governance-summary__ai-copy p {
-    margin-top: var(--ui-space-5, 5px);
+  .bookmark_health .task-icon {
+    color: var(--resource-file-color);
+    background: var(--workspace-file-selected);
   }
-  .governance-summary__ai-action.b_btn {
-    grid-column: 1 / -1;
-    width: 100%;
-    min-height: var(--ui-control-36, 36px);
+  .task-arrow {
+    margin-left: auto;
+    color: var(--workspace-muted);
+    font-weight: 400;
   }
-  .governance-summary__metric-title {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-  }
-  .governance-summary__metric-title > :first-child,
-  .governance-summary__panel header > :last-child {
-    color: var(--primary-color);
-    flex-shrink: 0;
-  }
-  .governance-summary__value {
+  .task-value {
     display: flex;
     align-items: baseline;
-    gap: var(--ui-space-8, 8px);
-    margin: var(--ui-space-18, 18px) 0 var(--ui-space-6, 6px);
-  }
-  .governance-summary__value strong {
-    font-size: var(--ui-font-32, 32px);
-    font-weight: 600;
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-  }
-  .governance-summary__value span {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-  }
-  .governance-summary__link.b_btn {
-    padding: 0;
-    background: transparent;
-    border: 0;
-    color: var(--desc-color);
-    height: var(--ui-control-32, 32px);
-    gap: var(--ui-space-8, 8px);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .governance-summary__metric .governance-summary__link {
-    margin-top: var(--ui-space-12, 12px);
-  }
-  .governance-summary__link.b_btn:hover {
-    color: var(--primary-color);
-  }
-  .governance-summary__link.b_btn:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 4px;
-    border-radius: 4px;
-  }
-  .governance-summary__scope {
-    margin-top: calc(-1 * var(--ui-space-10, 10px)) !important;
-  }
-  .governance-summary__charts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-20, 20px);
-    align-items: start;
-  }
-  .governance-summary__panel {
-    display: flex;
-    flex-direction: column;
-    min-height: var(--ui-layout-330, 330px);
-  }
-  .governance-summary__panel header {
-    display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: var(--ui-space-14, 14px);
-    margin-bottom: var(--ui-space-22, 22px);
-  }
-  .governance-summary__panel header p {
+    flex-wrap: wrap;
+    column-gap: var(--ui-space-6, 6px);
     margin-top: var(--ui-space-6, 6px);
+    font-variant-numeric: tabular-nums;
+    strong {
+      font-size: var(--ui-font-28, 28px);
+      line-height: 1.25;
+    }
   }
-  .governance-summary__panel footer {
-    border-top: 1px solid var(--surface-divider-color);
-    padding-top: var(--ui-space-14, 14px);
-    margin-top: auto;
+  .charts {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   }
-  .governance-summary__panel :deep(.organize-donut-chart) {
-    margin: 0 0 var(--ui-space-24, 24px);
-    grid-template-columns: var(--ui-layout-140, 140px) minmax(0, 1fr);
-    gap: var(--ui-space-24, 24px);
+  .panel.card-container {
+    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px) var(--ui-space-10, 10px);
+    --b-card-shadow: none;
+    --b-card-background: var(--workspace-content);
+    --b-card-border-color: var(--workspace-border);
+    color: var(--workspace-muted);
   }
-  .governance-summary__panel :deep(.organize-donut-chart__visual) {
-    width: var(--ui-layout-140, 140px);
+  .panel-heading {
+    margin-bottom: var(--ui-space-6, 6px);
   }
-  .governance-summary__panel :deep(.organize-donut-chart__legend-item) {
-    font-size: var(--ui-font-12, 12px);
+  .legend {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-5, 5px);
+    i {
+      width: var(--ui-space-8, 8px);
+      height: var(--ui-space-8, 8px);
+      border-radius: 50%;
+      flex: none;
+    }
   }
-  .governance-summary__coverage {
+  .composition {
+    display: grid;
+    grid-template-columns: minmax(var(--ui-layout-70, 70px), auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-space-14, 14px);
+    min-height: var(--ui-layout-38, 38px);
+    font-variant-numeric: tabular-nums;
+    > :first-child {
+      color: var(--workspace-text);
+    }
+  }
+  .missing {
+    grid-column: 2/-1;
+  }
+  .track {
+    display: flex;
+    height: var(--ui-space-8, 8px);
+    background: var(--workspace-canvas);
+    border-radius: 999px;
+    overflow: hidden;
+    i {
+      box-shadow: inset 1px 0 var(--workspace-content);
+    }
+  }
+  .breakdown {
     display: flex;
     justify-content: space-between;
     gap: var(--ui-space-10, 10px);
-    font-size: var(--ui-font-12, 12px);
-    margin-bottom: var(--ui-space-10, 10px);
-    color: var(--desc-color);
+    min-width: var(--ui-layout-112, 112px);
   }
-  .governance-summary__coverage strong {
-    color: var(--text-color);
-  }
-  .governance-summary__health {
-    list-style: none;
-    padding: 0;
-    margin: var(--ui-space-18, 18px) 0 var(--ui-space-20, 20px);
-    display: grid;
-    gap: var(--ui-space-12, 12px);
-  }
-  .governance-summary__health li {
-    display: grid;
-    grid-template-columns: 8px 1fr auto;
-    gap: var(--ui-space-10, 10px);
-    align-items: center;
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-  }
-  .governance-summary__health li > span:first-child {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-  }
-  .governance-summary__health strong {
-    color: var(--text-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .governance-summary__empty {
-    min-height: var(--ui-layout-160, 160px);
+  .coverage {
     display: flex;
-    flex-direction: column;
+    gap: var(--ui-space-16, 16px);
     align-items: center;
-    justify-content: center;
-    text-align: center;
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.7;
-    padding: var(--ui-space-16, 16px);
-    gap: var(--ui-space-12, 12px);
-    flex: 1;
+    margin-left: calc(-1 * var(--ui-space-8, 8px));
+    dl {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--ui-space-12, 12px) var(--ui-space-24, 24px);
+    }
+    dl > div {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      column-gap: var(--ui-space-4, 4px);
+    }
+    dd {
+      font-weight: 600;
+    }
   }
-  .governance-summary__empty--clear strong {
-    font-size: var(--ui-font-42, 42px);
-    font-weight: 600;
-    color: var(--text-color);
+  @media (min-width: 921px) and (max-height: 760px) {
+    .governance-summary {
+      gap: var(--ui-space-16, 16px);
+    }
+    .governance-summary__ai-entry {
+      padding-block: var(--ui-space-16, 16px);
+      p {
+        margin-bottom: var(--ui-space-12, 12px);
+      }
+    }
+    .summary-heading {
+      margin-bottom: var(--ui-space-8, 8px);
+    }
   }
-  .governance-summary__warning {
-    color: var(--danger-color) !important;
+  @media (max-width: 1199px) {
+    .governance-summary__metric.b_btn {
+      padding: var(--ui-space-14, 14px);
+    }
+    .task-grid,
+    .charts {
+      gap: var(--ui-space-10, 10px);
+    }
+    .task-title {
+      gap: var(--ui-space-6, 6px);
+    }
+    .panel.card-container {
+      padding: var(--ui-space-14, 14px);
+    }
+    .composition {
+      gap: var(--ui-space-8, 8px);
+    }
+    .breakdown {
+      min-width: var(--ui-layout-86, 86px);
+    }
+    .coverage {
+      gap: var(--ui-space-8, 8px);
+      dl {
+        gap: var(--ui-space-8, 8px);
+      }
+    }
   }
-  @media (max-width: 1200px) {
-    .governance-summary__metrics {
+  @media (max-width: 920px) {
+    .task-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .governance-summary__panel :deep(.organize-donut-chart) {
-      grid-template-columns: var(--ui-layout-110, 110px) minmax(0, 1fr);
-      gap: var(--ui-space-14, 14px);
-    }
-    .governance-summary__panel :deep(.organize-donut-chart__visual) {
-      width: var(--ui-layout-110, 110px);
-    }
-  }
-  @media (max-width: 950px) {
-    .governance-summary__charts {
-      grid-template-columns: 1fr;
+    .charts {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 767px) {
     .governance-summary {
-      gap: 16px;
-      padding: 12px;
-    }
-    .governance-summary__metrics {
-      gap: 10px;
-    }
-    .governance-summary__metric {
-      --b-card-padding: 16px !important;
+      gap: var(--ui-space-16, 16px);
+      font-size: var(--ui-font-11, 11px);
+      h3 {
+        font-size: var(--ui-font-15, 15px);
+      }
+      h4 {
+        font-size: var(--ui-font-13, 13px);
+      }
     }
     .governance-summary__ai-entry {
-      --b-card-padding: 16px !important;
-      grid-column: 1 / -1;
+      padding: var(--ui-space-16, 16px) 40% var(--ui-space-16, 16px) var(--ui-space-16, 16px);
+      border-radius: 14px;
+      h2 {
+        font-size: var(--ui-font-17, 17px);
+        gap: var(--ui-space-6, 6px);
+      }
+      p {
+        margin: var(--ui-space-6, 6px) 0 var(--ui-space-12, 12px);
+        font-size: var(--ui-font-12, 12px);
+        line-height: 1.6;
+        max-width: var(--ui-layout-120, 120px);
+      }
+      p span {
+        display: none;
+      }
     }
-    .governance-summary__metric:last-child {
-      grid-column: 1 / -1;
+    .ai-art {
+      width: 42%;
+      height: 48%;
+      right: 0;
+      top: 26%;
+      object-fit: cover;
+      object-position: 70% center;
+      mask-image: linear-gradient(90deg, transparent, black 12%);
     }
-    .governance-summary__panel {
-      --b-card-padding: 20px !important;
-      min-height: 0;
+    .summary-heading {
+      gap: var(--ui-space-6, 6px);
+      margin-bottom: var(--ui-space-8, 8px);
     }
-    .governance-summary__value strong {
-      font-size: 28px;
+    .refresh.b_btn {
+      font-size: var(--ui-font-11, 11px);
+      height: var(--ui-control-32, 32px);
     }
-    .governance-summary__link.b_btn {
-      min-height: 44px;
+    .governance-summary__metric.b_btn {
+      padding: var(--ui-space-13, 13px) var(--ui-space-14, 14px);
+      gap: var(--ui-space-2, 2px);
+      font-size: var(--ui-font-11, 11px);
     }
-    .governance-summary__metric-title {
-      gap: 6px;
+    .task-title {
+      font-size: var(--ui-font-13, 13px);
+      gap: var(--ui-space-8, 8px);
     }
-    .governance-summary__metric-title h3 {
-      font-size: 13px;
+    .task-icon {
+      width: var(--ui-layout-31, 31px);
+      height: var(--ui-layout-31, 31px);
+      border-radius: 9px;
     }
-    .governance-summary__updated {
-      width: 100%;
+    .task-value strong {
+      font-size: var(--ui-font-22, 22px);
     }
-    .governance-summary__panel footer {
-      margin-top: 8px;
+    .panel.card-container {
+      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px) var(--ui-space-10, 10px);
+    }
+    .composition {
+      min-height: var(--ui-layout-34, 34px);
+    }
+    .coverage dl {
+      grid-template-columns: repeat(auto-fit, minmax(var(--ui-layout-96, 96px), 1fr));
     }
   }
-
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
-  .governance-summary__panel {
-    .workspace-content-surface();
+  @media (max-width: 359px) {
+    .governance-summary__metric.b_btn {
+      padding: var(--ui-space-10, 10px);
+    }
+    .task-title {
+      gap: var(--ui-space-4, 4px);
+    }
+    .task-arrow {
+      display: none;
+    }
+    .summary-heading {
+      flex-wrap: wrap;
+    }
+    .governance-summary__ai-entry {
+      padding-right: 34%;
+    }
+    .ai-art {
+      width: 34%;
+    }
+    .composition {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
   }
 </style>

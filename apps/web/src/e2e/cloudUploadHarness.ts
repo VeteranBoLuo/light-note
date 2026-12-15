@@ -186,20 +186,20 @@ const upload = useCloudUpload();
 i18n.global.setLocaleMessage('zh-CN', zh);
 i18n.global.setLocaleMessage('en-US', en);
 await setLocale(params.get('lang') === 'en' ? 'en-US' : 'zh-CN');
-const mobileCreateAction = ref<'file' | null>(null);
-const MobileCreateLayer = params.has('mobileCreate')
-  ? (await import('@/components/mobile/MobileFormalCreateLayer.vue')).default
+const mobileUploadOpen = ref(false);
+const MobileCloudUploadEntry = params.has('mobileCreate')
+  ? (await import('@/components/cloudSpace/MobileCloudUploadEntry.vue')).default
   : null;
 const app = createApp({
   render: () => [
     h(GlobalCloudUploadQueue),
     h(RouterView),
-    ...(MobileCreateLayer
+    ...(MobileCloudUploadEntry
       ? [
-          h(MobileCreateLayer, {
-            action: mobileCreateAction.value,
-            'onUpdate:action': (value: any) => {
-              mobileCreateAction.value = value;
+          h(MobileCloudUploadEntry, {
+            open: mobileUploadOpen.value,
+            'onUpdate:open': (value: boolean) => {
+              mobileUploadOpen.value = value;
             },
           }),
         ]
@@ -217,7 +217,7 @@ Object.assign(window, {
     router,
     upload,
     openMobileCreate: () => {
-      mobileCreateAction.value = 'file';
+      mobileUploadOpen.value = true;
     },
     start: (count = 60, names?: string[], folderId: string | null = 'album-a', offset = 0) =>
       upload.enqueue(

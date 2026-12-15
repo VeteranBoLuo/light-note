@@ -1,7 +1,7 @@
 <template>
   <figure
     class="organize-donut-chart"
-    :class="{ 'organize-donut-chart--empty': isEmpty }"
+    :class="{ 'organize-donut-chart--empty': isEmpty, 'organize-donut-chart--compact': compact }"
     role="group"
     :aria-label="ariaLabel || centerLabel || undefined"
   >
@@ -31,7 +31,7 @@
       </div>
     </div>
 
-    <ul v-if="normalizedItems.length" class="organize-donut-chart__legend">
+    <ul v-if="!compact && normalizedItems.length" class="organize-donut-chart__legend">
       <li v-for="item in normalizedItems" :key="item.key" class="organize-donut-chart__legend-item">
         <span
           class="organize-donut-chart__legend-dot"
@@ -72,6 +72,7 @@
 
   const props = withDefaults(
     defineProps<{
+      compact?: boolean;
       total?: number | null;
       items: OrganizeDonutChartItem[];
       centerLabel?: string;
@@ -331,6 +332,15 @@
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     text-align: center;
+  }
+
+  .organize-donut-chart--compact {
+    width: var(--ui-layout-100, 100px);
+    display: block;
+    .organize-donut-chart__center {
+      inset: 18%;
+      strong { font-size: var(--ui-font-18, 18px); }
+    }
   }
 
   @media (max-width: 767px) {

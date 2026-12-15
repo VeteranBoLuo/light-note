@@ -73,6 +73,7 @@
     <NoteReadonlyPreview
       v-else-if="target.type === 'note'"
       :key="`note:${target.id}`"
+      reading-selection
       class="note-reference-panel__body"
       variant="reference"
       :note-id="target.id"
@@ -118,7 +119,7 @@
     type NoteReferenceRecent,
     type NoteReferenceTarget,
   } from '@/utils/noteReference';
-  import type { PdfExcerpt, PdfExcerptFile, PdfExcerptHandler } from '@/utils/pdfExcerpt';
+  import type { ContentExcerpt, PdfExcerptFile, PdfExcerptHandler } from '@/utils/pdfExcerpt';
 
   const FilePreview = defineAsyncComponent(() => import('@/components/FilePreview.vue'));
 
@@ -127,7 +128,7 @@
     currentNoteId: string;
     ownerKey: string;
     /** 左侧笔记可写时提供：PDF 选中文字后插到编辑器光标处。 */
-    excerptInsert?: (excerpt: PdfExcerpt, file: PdfExcerptFile) => boolean | Promise<boolean>;
+    excerptInsert?: (excerpt: ContentExcerpt, file: PdfExcerptFile) => boolean | Promise<boolean>;
     excerptUndo?: () => void;
   }>();
 

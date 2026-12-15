@@ -104,6 +104,7 @@
     fileId: string;
     previewTicket?: string;
     communityChatPublicId?: string;
+    communityChatPeerId?: string;
   }>();
   const emit = defineEmits<{ error: [error: unknown] }>();
   const { t } = useI18n();
@@ -156,7 +157,7 @@
       const page = props.previewTicket
         ? await listSharedArchivePreview(props.previewTicket, input)
         : props.communityChatPublicId
-          ? await listCommunityChatArchivePreview(props.communityChatPublicId, input)
+          ? await listCommunityChatArchivePreview(props.communityChatPublicId, input, props.communityChatPeerId)
           : await listOwnedArchivePreview(props.fileId, input);
       if (currentRequest !== requestId) return;
       items.value = append ? [...items.value, ...page.items] : page.items;
@@ -197,7 +198,7 @@
   }
 
   watch(
-    () => [props.fileId, props.previewTicket, props.communityChatPublicId],
+    () => [props.fileId, props.previewTicket, props.communityChatPublicId, props.communityChatPeerId],
     () => {
       directory.value = '';
       activeQuery.value = '';

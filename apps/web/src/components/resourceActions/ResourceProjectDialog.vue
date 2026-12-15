@@ -22,6 +22,7 @@
           <div v-if="!createdId" class="project-join__filters">
             <BInput v-model:value="query" :placeholder="t('toolbox.project.search')" :disabled="busy" />
             <BSelect
+              variant="default"
               v-model:value="status"
               :disabled="busy"
               :options="statusOptions"
@@ -31,6 +32,7 @@
           <div class="project-join__field">
             <span class="project-join__label">{{ t('toolbox.project.choose') }}</span>
             <BSelect
+              variant="default"
               v-model:value="selectedId"
               :disabled="busy || !!createdId"
               :placeholder="t('toolbox.project.choose')"
@@ -55,7 +57,13 @@
                 :maxlength="120"
                 :placeholder="t('toolbox.workspace.titleLabel')"
               />
-              <BSelect v-model:value="kind" :disabled="busy" :options="kindOptions" />
+              <BSelect
+                variant="default"
+                :aria-label="t('toolbox.project.allTypes')"
+                v-model:value="kind"
+                :disabled="busy"
+                :options="kindOptions"
+              />
               <BButton type="primary" :loading="busy" :disabled="!title.trim()" @click="createAndAdd">{{
                 t('toolbox.project.createThenJoin')
               }}</BButton>

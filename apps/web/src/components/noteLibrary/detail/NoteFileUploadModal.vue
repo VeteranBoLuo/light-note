@@ -38,6 +38,9 @@
 
         <label id="note-file-upload-folder-label">{{ t('noteDetail.editor.fileUpload.folder') }}</label>
         <BSelect
+          variant="default"
+          :leading-icon="icon.common.folderOutline"
+          truncate-start
           v-model:value="folderValue"
           :options="folderOptions"
           :loading="foldersLoading"

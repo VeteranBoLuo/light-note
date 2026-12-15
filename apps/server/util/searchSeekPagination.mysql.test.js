@@ -32,7 +32,7 @@ describe.skipIf(!socket)('search seek ordering (isolated MySQL)', () => {
     await admin.query(`CREATE DATABASE ${schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
     created = true;
     db = await mysql.createConnection({ socketPath: socket, user: 'root', database: schema });
-    await db.query(`CREATE TABLE things (id BIGINT PRIMARY KEY, owner VARCHAR(36), title VARCHAR(255),
+    await db.query(`CREATE TABLE things (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id BIGINT PRIMARY KEY, owner VARCHAR(36), title VARCHAR(255),
       is_top INT, sort INT, create_time DATETIME(6), update_time DATETIME(6), due_at DATETIME(6), status VARCHAR(20), del_flag INT DEFAULT 0,
       KEY owner (owner), KEY recent (create_time, del_flag, owner))`);
     for (let i = 0; i < 27; i += 1)
@@ -289,15 +289,15 @@ describe.skipIf(!socket)('search seek ordering (isolated MySQL)', () => {
     }
   });
   it('round-trips handler cursors, preserves legacy offsets and excludes internal keys from results', async () => {
-    await db.query(`CREATE TABLE bookmark (id BIGINT PRIMARY KEY, user_id VARCHAR(36), del_flag INT,
+    await db.query(`CREATE TABLE bookmark (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id BIGINT PRIMARY KEY, user_id VARCHAR(36), del_flag INT,
       name VARCHAR(255), description TEXT, url VARCHAR(255), create_time DATETIME(6), is_top INT, sort INT,
       KEY idx_bookmark_search_time(user_id,del_flag,create_time,id))`);
-    await db.query(`CREATE TABLE tag (id VARCHAR(36), user_id VARCHAR(36), name VARCHAR(255), del_flag INT)`);
+    await db.query(`CREATE TABLE tag (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id VARCHAR(36), user_id VARCHAR(36), name VARCHAR(255), del_flag INT)`);
     await db.query(
       `CREATE TABLE resource_tag_relations (tag_id VARCHAR(36), user_id VARCHAR(36), resource_id VARCHAR(36), resource_type VARCHAR(20))`,
     );
     for (let i = 1; i <= 7; i += 1)
-      await db.query('INSERT INTO bookmark VALUES (?,?,?,?,?,?,?,?,?)', [
+      await db.query('INSERT INTO bookmark (id,user_id,del_flag,name,description,url,create_time,is_top,sort) VALUES (?,?,?,?,?,?,?,?,?)', [
         i,
         i === 7 ? 'other' : 'owner',
         0,

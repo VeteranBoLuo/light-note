@@ -20,7 +20,7 @@
           <SvgIcon :src="item.iconUrl || icon.resource.tag" size="22" />
         </span>
         <span class="tag-match-card__body">
-          <strong>{{ item.name }}</strong>
+          <strong v-html="highlightKeyword(item.name, keyword || '')"></strong>
           <span class="tag-match-card__description">
             {{ item.description || t('resourceCenter.tagMatches.defaultDescription') }}
           </span>
@@ -38,13 +38,14 @@
 </template>
 
 <script setup lang="ts">
+  import { highlightKeyword } from '@/utils/globalSearchHighlight';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import type { TagMatchItem } from '@/api/search.ts';
 
-  defineProps<{ items: TagMatchItem[] }>();
+  defineProps<{ items: TagMatchItem[]; keyword?: string }>();
   const emit = defineEmits<{ open: [item: TagMatchItem] }>();
   const { t } = useI18n();
 </script>
@@ -59,7 +60,7 @@
 
   .tag-match-strip__heading {
     display: flex;
-    align-items: flex-end;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);
     color: var(--desc-color);
@@ -70,7 +71,12 @@
     min-width: 0;
     display: flex;
     align-items: baseline;
-    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+  }
+
+  .tag-match-strip__heading > span {
+    flex-shrink: 0;
   }
 
   .tag-match-strip__heading strong {
@@ -172,8 +178,19 @@
       padding: var(--ui-space-10, 10px) 0 var(--ui-space-12, 12px);
     }
 
+    .tag-match-strip__heading {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      row-gap: var(--ui-space-4, 4px);
+    }
+
+    .tag-match-strip__heading > div {
+      display: contents;
+    }
+
     .tag-match-strip__heading > div > span {
-      display: none;
+      grid-row: 2;
+      grid-column: 1 / -1;
     }
 
     .tag-match-strip__list {

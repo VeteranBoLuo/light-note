@@ -9,6 +9,7 @@ import icon from '@/config/icon';
 import { getNoteTreePageColor, getNoteTreePageIcon, isMarkdownNoteTreePage } from '@/utils/noteTreePresentation';
 
 const editorSource = readFileSync(resolve(process.cwd(), 'src/components/noteLibrary/detail/Editor.vue'), 'utf8');
+const selectionPanelSource = readFileSync(resolve(process.cwd(), 'src/components/noteLibrary/detail/NoteSelectionAi.vue'), 'utf8');
 const warmupPreviewSource = readFileSync(
   resolve(process.cwd(), 'src/components/noteLibrary/detail/NoteEditorWarmupPreview.vue'),
   'utf8',
@@ -321,13 +322,12 @@ describe('编辑器 V2 交互回归', () => {
     expect(editorSource).toContain('@click="previewSelectedRichMediaTextImage"');
   });
 
-  it('划词菜单避开顶部工具栏，AI 选段操作在文字尾部挂载临时等待标记', () => {
+  it('划词格式菜单避开顶部工具栏，AI 按钮打开选段面板', () => {
     expect(editorSource).toContain('adjustContextToolbarAwayFromMainToolbar');
     expect(editorSource).toContain("editor.on('contexttoolbar-show', handleContextToolbarShow)");
     expect(editorSource).toContain("addEventListener('scroll', scheduleContextToolbarAdjustment");
-    expect(editorSource).toContain("'data-mce-bogus': 'all'");
-    expect(editorSource).toContain('ln-ai-selection-pending__spinner');
-    expect(editorSource).toContain('removeSelectionAiPendingMarker(pendingMarker)');
+    expect(editorSource).toContain("editor.ui.registry.addButton('aiEdit'");
+    expect(editorSource).toContain('<NoteSelectionAi');
   });
 
   it('富文本表格上下文工具栏为所有图标补充本地化悬停提示', () => {
@@ -405,21 +405,16 @@ describe('编辑器 V2 交互回归', () => {
   });
 
   it('富文本划词 AI 只提交选段协议，并在原选区未变化时安全写回', () => {
-    const selectionAi = sourceBetween(
-      editorSource,
-      '// 划词 AI 是一条独立的「选段改写」链路',
-      'const syncCheckboxAttribute',
-    );
-    expect(selectionAi).toContain("skillId: 'note.transform_text'");
-    expect(selectionAi).toContain('input: { text, operation, targetLanguage }');
-    expect(selectionAi).toContain("surface: 'note.editor.selection'");
-    expect(selectionAi).not.toContain('selectionAction: action');
-    expect(selectionAi).not.toContain('selectionText: text');
-    expect(selectionAi).toContain('getBookmark?.(2, true)');
-    expect(selectionAi).toContain('moveToBookmark?.(bookmark)');
-    expect(selectionAi).toContain('currentSelection !== text');
-    expect(selectionAi).toContain('editor.undoManager.transact');
-    expect(selectionAi).toContain('editor.dom.encode(out)');
+    const selection = sourceBetween(editorSource, 'function richAiSelection()', 'function openSelectionPanel()');
+    expect(selectionPanelSource).toContain(':skill-id="skillId"');
+    expect(selectionPanelSource).toContain("'note.explain_excerpt' : 'note.transform_text'");
+    expect(selectionPanelSource).toContain('surface="note.editor.selection"');
+    expect(selectionPanelSource).toContain('text: props.selection.text');
+    expect(selectionPanelSource).toContain('targetLanguage: language.value');
+    expect(selection).toContain('rangeBelongsToTinyMce(editor, range)');
+    expect(selection).toContain('editor.selection.getContent() !== original');
+    expect(selection).toContain('editor.undoManager.transact');
+    expect(selection).toContain('editor.dom.encode(value)');
   });
 
   it('续写仍是右侧全文动作，读取完整笔记并要求保留原文后追加', () => {

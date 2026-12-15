@@ -15,6 +15,15 @@ function db(preferences = { theme: 'night', cloudView: 'table' }) {
   return { ...connection, getConnection: vi.fn(async () => connection), connection };
 }
 describe('cloud file display account preference', () => {
+  it('isolates the three scopes across field saves and stale profile updates', async () => {
+    const saved = { bookmarkIncludeDescendants: true, cloudIncludeDescendants: false };
+    const database = db(saved);
+    await cloudSpacePreference({ user, resource: 'tag', input: { includeDescendants: true }, write: true, database });
+    const persisted = database.connection.query.mock.calls[1][1][0];
+    const merged = preserveCloudSpacePreference({ tagIncludeDescendants: false, theme: 'day' }, persisted);
+    expect(JSON.parse(merged)).toEqual({ ...saved, tagIncludeDescendants: true, theme: 'day' });
+    expect(await cloudSpacePreference({ user, resource: 'tag', database: db(merged) })).toEqual({ includeDescendants: true });
+  });
   it('defaults off and reads the account after a new login/device', async () => {
     expect(await cloudSpacePreference({ user, database: db() })).toEqual({ includeDescendants: false });
     expect(await cloudSpacePreference({ user, database: db({ cloudIncludeDescendants: true }) })).toEqual({

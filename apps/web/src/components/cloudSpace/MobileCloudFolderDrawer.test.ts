@@ -72,11 +72,13 @@ describe('MobileCloudFolderDrawer', () => {
     const selected = vi.fn();
     const openChanged = vi.fn();
     const expandedIds = ref<string[]>([]);
+    const includeDescendants = ref(true);
     const app = createApp({
       render: () =>
         h(MobileCloudFolderDrawer, {
           open: true,
           folders,
+          includeDescendants: includeDescendants.value,
           currentFolderId: 'all',
           allFileCount: 4,
           expandedIds: expandedIds.value,
@@ -125,6 +127,12 @@ describe('MobileCloudFolderDrawer', () => {
     host.querySelector<HTMLButtonElement>('.mobile-cloud-folder-drawer__toggle')?.click();
     await nextTick();
     expect(host.textContent).toContain('周报');
+    includeDescendants.value = false;
+    await nextTick();
+    expect([...host.querySelectorAll('.mobile-cloud-folder-drawer__count')].map(node => node.textContent))
+      .toEqual(['4', '2', '1', '0']);
+    includeDescendants.value = true;
+    await nextTick();
     expect(selected).not.toHaveBeenCalled();
     expect(
       [...host.querySelectorAll<HTMLElement>('.mobile-cloud-folder-drawer__count')].map((node) => node.textContent),

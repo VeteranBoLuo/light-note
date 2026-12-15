@@ -1,8 +1,10 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
+import { isLifetimeMember } from '../lifetimeMembership.js';
 import pool from '../../db/index.js';
 import { normalizeNoteType } from '@lightnote/shared';
 import { DrawingSceneValidationError, serializeDrawingScene } from '@lightnote/shared/drawing-note';
 import { insertData } from '../agent/data.js';
-import { insertNoteVersion } from '../insertNoteVersion.js';
+import { insertNoteVersion, NOTE_VERSION_OLDEST_FIRST } from '../insertNoteVersion.js';
 import { syncNoteImageReferences, syncContentReferences, removeImageReferences } from '../imagePreview/references.js';
 import { invalidatePersonalKnowledgeCache } from '../personalKnowledgeSearch.js';
 import { sanitizePersistedNoteContent } from '../noteHtmlSanitizer.js';
@@ -16,12 +18,17 @@ import { NoteTreeError } from './noteTreeService.js';
 export const NOTE_VERSION_KEEP = 20;
 export const DRAWING_VERSION_KEEP = 10;
 
-export async function pruneNoteVersions(connection, noteId, keep = NOTE_VERSION_KEEP) {
+export async function noteVersionLimit(db, userId, baseLimit = NOTE_VERSION_KEEP) {
+  return baseLimit === NOTE_VERSION_KEEP && await isLifetimeMember(db, userId) ? 100 : baseLimit;
+}
+
+export async function pruneNoteVersions(connection, noteId, keep = NOTE_VERSION_KEEP, userId) {
   const [cntRows] = await connection.query('SELECT COUNT(*) AS n FROM note_versions WHERE note_id=?', [noteId]);
-  const overflow = cntRows[0].n - keep;
+  if (cntRows[0].n <= keep) return;
+  const overflow = cntRows[0].n - await noteVersionLimit(connection, userId, keep);
   if (overflow <= 0) return;
   const [oldRows] = await connection.query(
-    'SELECT id FROM note_versions WHERE note_id=? ORDER BY create_time ASC, id ASC LIMIT ?',
+    `SELECT id FROM note_versions WHERE note_id=? ORDER BY ${NOTE_VERSION_OLDEST_FIRST} LIMIT ?`,
     [noteId, overflow],
   );
   if (oldRows.length === 0) return;
@@ -111,16 +118,22 @@ export async function restoreOwnedNoteVersion({ userId, versionId, expectedRevis
       type: curRows[0].type,
     });
     // 覆盖为目标版本(含 type:恢复时 md/html 模式一并回到该版本)。
-    await connection.query(
-      'UPDATE note SET title=?, content=?, type=?, update_by=?, revision=? WHERE id=? AND create_by=?',
-      [verTitle, verContent, verType, userId, nextRevision, noteId, userId],
-    );
+    await connection.query('UPDATE note SET ?, content=?, type=?, update_by=?, revision=? WHERE id=? AND create_by=?', [
+      withSearchName({ title: verTitle }, 'title'),
+      verContent,
+      verType,
+      userId,
+      nextRevision,
+      noteId,
+      userId,
+    ]);
     await pruneNoteVersions(
       connection,
       noteId,
       verType === 'drawing' || normalizeNoteType(curRows[0].type) === 'drawing'
         ? DRAWING_VERSION_KEEP
         : NOTE_VERSION_KEEP,
+      userId,
     );
     // 笔记内联提及(N0):恢复版本会用目标版本正文覆盖当前正文,必须同步引用(§4.6 恢复不能漏)。
     const restoredRefs = extractOwnedResourceRefs({ content: String(verContent), type: verType });

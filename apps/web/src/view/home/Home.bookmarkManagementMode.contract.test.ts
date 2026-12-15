@@ -69,7 +69,7 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(directorySource).toContain("import FilterPanel from '@/view/home/FilterPanel.vue'");
     expect(directorySource).toContain('<FilterPanel />');
     expect(filterSource).toContain("String(router.currentRoute.value.query.mode || '') === 'manage'");
-    expect(filterSource).toContain('router.push({ path: `/home/${tag.id}`, query: managementQuery.value })');
+    expect(filterSource).toContain('router.push({ path: `/home/${id}`, query: managementQuery.value })');
     expect(filterSource).toContain("router.replace({ path: '/home', query: managementQuery.value })");
   });
 

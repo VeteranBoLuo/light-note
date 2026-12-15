@@ -258,7 +258,7 @@ describe('updateNote 引用同步接入(N0)', () => {
     const updateCall = connection.query.mock.calls.find(
       ([sql]) => sql === 'update note set ? where id=? and create_by=? and del_flag=0',
     );
-    expect(updateCall?.[1]).toEqual([{ title: '安全标题', updateBy: 'u1', revision: 2 }, 'note-1', 'u1']);
+    expect(updateCall?.[1]).toEqual([{ title: '安全标题', search_pinyin: 'anquanbiaoti', search_initials: 'aqbt', updateBy: 'u1', revision: 2 }, 'note-1', 'u1']);
     expect(lastSent(res).status).toBe(200);
   });
 
@@ -371,8 +371,8 @@ describe('手绘笔记专用保存边界', () => {
 
     expect(lastSent(res)).toMatchObject({ status: 200, data: { id: 'drawing-1', revision: 4 } });
     expect(connection.query).toHaveBeenCalledWith(
-      expect.stringContaining('UPDATE note SET title=?, content=?'),
-      ['新草图', scene, 'u1', 4, 'drawing-1', 'u1'],
+      expect.stringContaining('UPDATE note SET ?, content=?'),
+      [{ title: '新草图', search_pinyin: 'xincaotu', search_initials: 'xct' }, scene, 'u1', 4, 'drawing-1', 'u1'],
     );
     expect(extractOwnedResourceRefs).not.toHaveBeenCalled();
     expect(syncNoteResourceRefs).not.toHaveBeenCalled();
@@ -398,8 +398,8 @@ describe('手绘笔记专用保存边界', () => {
 
     expect(lastSent(res)).toMatchObject({ status: 200, data: { id: 'drawing-1', revision: 4 } });
     expect(connection.query).toHaveBeenCalledWith(
-      expect.stringContaining('UPDATE note SET title=?, content=?'),
-      ['新草图', scene, 'u1', 4, 'drawing-1', 'u1'],
+      expect.stringContaining('UPDATE note SET ?, content=?'),
+      [{ title: '新草图', search_pinyin: 'xincaotu', search_initials: 'xct' }, scene, 'u1', 4, 'drawing-1', 'u1'],
     );
   });
 

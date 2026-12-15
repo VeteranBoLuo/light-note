@@ -101,6 +101,36 @@ try {
         async (density) => (await import('/src/composables/useUiDensity.ts')).applyUiDensity(density, false),
         profile.density,
       );
+      // Returning to all notes clears both searches and route filters without replacing the tree.
+      const root = page.locator('.note-tree-root');
+      const heading = page.locator('.resource-page-title-action');
+      const search = page.locator('.note-search input');
+      const treeSearch = page.locator('.note-tree-search input');
+      await search.fill('设计资料 26');
+      await waitList('', 1);
+      await nav({ parent: '1', preview: '7', tag: 'null', pending: '1' });
+      await waitPreview('1', '7');
+      await treeSearch.fill('设计');
+      await root.click();
+      await waitRoute('', '');
+      assert.deepEqual(await page.evaluate(() => window.batchEntryFixture.router.currentRoute.value.query), {});
+      assert.equal(await search.inputValue(), '');
+      assert.equal(await treeSearch.inputValue(), '');
+      await waitList('', 26);
+      const child = page.locator('.note-tree-row[data-note-tree-node-id="3"]');
+      await child.waitFor();
+      const originalChild = await child.elementHandle();
+      const originalRow = await rows.first().elementHandle();
+      const tree = page.locator('.note-tree-scroll');
+      const scrollTop = await tree.evaluate((el) => {
+        el.scrollTop = 48;
+        return el.scrollTop;
+      });
+      await heading.click();
+      await waitList('', 26);
+      assert.equal(await tree.evaluate((el) => el.scrollTop), scrollTop);
+      assert(await originalChild.evaluate((el) => el.isConnected), 'Keep the expanded subtree mounted');
+      assert(await originalRow.evaluate((el) => el.isConnected), 'Do not reload the current list');
       // Ordinary parent clicks and breadcrumb clicks must resolve the same preference.
       await page.locator('.note-tree-row[data-note-tree-node-id="1"] .note-tree-title').click();
       if (profile.parentMode === 'children') await waitList('1', 2);
@@ -165,8 +195,10 @@ try {
       await assertSelection();
       await nav({ parent: '1', preview: '7' });
       await waitPreview('1', '7');
-      await page.locator('.resource-page-title-action').click();
+      const previewChild = await child.elementHandle();
+      await heading.click();
       await waitList('', 26);
+      assert(await previewChild.evaluate((el) => el.isConnected), 'Keep the directory mounted across previews');
       await assertSelection();
       await nav({ parent: '1', preview: '7' });
       await waitPreview('1', '7');

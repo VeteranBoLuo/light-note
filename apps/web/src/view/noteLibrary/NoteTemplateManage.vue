@@ -505,7 +505,9 @@
     }
     const leave = () => {
       allowRouteLeave = true;
-      void router.push('/noteLibrary');
+      const state = router.options.history.state;
+      if (state.fromQuickCreate === true && state.back) router.back();
+      else void router.push('/noteLibrary');
     };
     if (editing.value && editDirty.value) confirmDiscard(leave);
     else leave();

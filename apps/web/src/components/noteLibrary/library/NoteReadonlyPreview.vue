@@ -64,45 +64,55 @@
       </div>
     </header>
 
-    <div
-      ref="previewScrollRef"
-      v-auto-scrollbar
-      class="note-readonly-preview__scroll"
-      @wheel.passive="releaseOutlineNavigation"
-      @touchstart.passive="releaseOutlineNavigation"
-      @pointerdown="releaseOutlineNavigation"
-      @keydown="handleOutlineNavigationKey"
-    >
-      <div v-if="loading" class="note-readonly-preview__loading">
-        <BLoading inline loading :title="t('common.loading')" />
-      </div>
-      <template v-else-if="error">
-        <div class="note-readonly-preview__error">
-          <strong>{{ t('common.requestFailed') }}</strong>
-          <BButton size="small" @click="loadPreview">{{ t('common.retry') }}</BButton>
+    <div ref="readingPaneRef" class="note-readonly-preview__body">
+      <div
+        ref="previewScrollRef"
+        v-auto-scrollbar
+        class="note-readonly-preview__scroll"
+        @wheel.passive="releaseOutlineNavigation"
+        @touchstart.passive="releaseOutlineNavigation"
+        @pointerdown="releaseOutlineNavigation"
+        @keydown="handleOutlineNavigationKey"
+      >
+        <div v-if="loading" class="note-readonly-preview__loading">
+          <BLoading inline loading :title="t('common.loading')" />
         </div>
-      </template>
-      <article v-else class="note-readonly-preview__article">
-        <DrawingNoteEditor
-          v-if="displayNote.type === 'drawing'"
-          class="note-readonly-preview__drawing"
-          :content="String(displayNote.content || '')"
-          :title="String(displayNote.title || '')"
-          :note-id="String(displayNote.id || noteId)"
-          readonly
-          @ready="centerDrawingPreview"
-        />
-        <div
-          v-else-if="previewHtml"
-          ref="previewContentRef"
-          class="note-readonly-preview__content note-rich-content is-image-preview-enabled"
-          @click="handlePreviewContentActivation"
-          @keydown="handlePreviewImageActivation"
-          v-html="previewHtml"
-          v-mermaid
-        ></div>
-        <p v-else class="note-readonly-preview__empty">{{ t('common.none') }}</p>
-      </article>
+        <template v-else-if="error">
+          <div class="note-readonly-preview__error">
+            <strong>{{ t('common.requestFailed') }}</strong>
+            <BButton size="small" @click="loadPreview">{{ t('common.retry') }}</BButton>
+          </div>
+        </template>
+        <article v-else class="note-readonly-preview__article">
+          <DrawingNoteEditor
+            v-if="displayNote.type === 'drawing'"
+            class="note-readonly-preview__drawing"
+            :content="String(displayNote.content || '')"
+            :title="String(displayNote.title || '')"
+            :note-id="String(displayNote.id || noteId)"
+            readonly
+            @ready="centerDrawingPreview"
+          />
+          <div
+            v-else-if="previewHtml"
+            ref="previewContentRef"
+            class="note-readonly-preview__content note-rich-content is-image-preview-enabled"
+            @click="handlePreviewContentActivation"
+            @keydown="handlePreviewImageActivation"
+            v-html="previewHtml"
+            v-mermaid
+          ></div>
+          <p v-else class="note-readonly-preview__empty">{{ t('common.none') }}</p>
+        </article>
+      </div>
+      <ContentSelectionMenu
+        v-if="readingSelection && !loading && !error && previewContentRef"
+        :key="noteId"
+        :workspace="readingPaneRef"
+        :viewport="previewScrollRef"
+        :content="previewContentRef"
+        :source="{ type: 'note', id: noteId }"
+      />
     </div>
 
     <BModal
@@ -151,6 +161,7 @@
 </template>
 
 <script lang="ts" setup>
+  import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
   import ResourceReferenceSummary from '@/components/resourcePicker/ResourceReferenceSummary.vue';
   import { bookmarkStore } from '@/store';
   import NoteInlineTags from '@/components/noteLibrary/NoteInlineTags.vue';
@@ -172,6 +183,7 @@
   import { ensureDrawingThumbnail } from '@/api/drawingThumbnail';
   import { consumeNoteDetail, invalidateNoteDetailPrefetch } from '@/api/noteDetailPrefetch';
   import { resolveNoteResourceRefs, type ResolvedResourceReference } from '@/api/noteReferences';
+  import { openBookmarkUrl } from '@/utils/openBookmark';
   import { useUserStore } from '@/store';
   import { useNoteCodeHighlight } from '@/composables/useNoteCodeHighlight';
   import { normalizeNoteContentResourceUrls, noteContentToHtml } from '@/utils/common';
@@ -224,6 +236,7 @@
   const props = withDefaults(
     defineProps<{
       noteId: string;
+      readingSelection?: boolean;
       batchMode?: boolean;
       selected?: boolean;
       selectionDisabled?: boolean;
@@ -267,6 +280,7 @@
   const previewSourceHtml = ref('');
   const previewContentRef = ref<HTMLElement | null>(null);
   useNoteCodeHighlight(previewContentRef, previewHtml);
+  const readingPaneRef = ref<HTMLElement | null>(null);
   const previewScrollRef = ref<HTMLElement | null>(null);
   const resolvedResourceRefs = ref<ResolvedResourceReference[]>([]);
   const resourcePreviewVisible = ref(false);
@@ -415,7 +429,8 @@
     };
     const navigation = resolveAiSourceNavigation(source);
     if (navigation.kind === 'external') {
-      window.open(navigation.url, '_blank', 'noopener,noreferrer');
+      if (ref.type === 'bookmark') openBookmarkUrl(navigation.url, { resourceId: ref.id, forceNewTab: true });
+      else window.open(navigation.url, '_blank', 'noopener,noreferrer');
       return;
     }
     if (navigation.kind === 'internal') await router.push(navigation.target);
@@ -851,6 +866,14 @@
     min-width: var(--ui-layout-36, 36px);
     min-height: var(--ui-control-36, 36px);
     padding: 0;
+  }
+
+  .note-readonly-preview__body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
   }
 
   .note-readonly-preview__scroll {

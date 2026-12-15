@@ -8,6 +8,7 @@ import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
 import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 import { recordOperation } from '@/api/commonApi.ts';
+import { useTagDeletion } from '@/composables/useTagDeletion';
 import { normalizeTagIconValue } from '@/utils/tagIcon.ts';
 
 export type TagResourceKind = 'bookmark' | 'note' | 'file';
@@ -15,8 +16,9 @@ export type TagResourceItem = { rawId: string; name: string; type: ResourceType 
 
 export interface UseTagEditorOptions {
   tagId?: MaybeRef<string>;
-  onSaved?: (id: string) => void | Promise<void>;
-  onDeleted?: () => void | Promise<void>;
+  excludeBookmarkId?: string;
+  onSaved?: (id: string, name: string) => void | Promise<void>;
+  onDeleted?: (ids: string[]) => void | Promise<void>;
   onClose?: () => void;
 }
 
@@ -138,11 +140,15 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
       if (response.status !== 200 || !response.data) return;
 
       if (response.data.tag) tag.value = response.data.tag;
-      allResources.value = (response.data.resources || []).map((item: TagResourceItem) => ({
-        rawId: String(item.rawId),
-        name: item.name || (item.type === 'note' ? t('inbox.untitledNote') : ''),
-        type: item.type,
-      }));
+      // 从书签表单新建时，当前书签的关联由外层表单保存，避免取消编辑后仍已绑定。
+      const excluded = handleType.value === 'add' && options.excludeBookmarkId;
+      allResources.value = (response.data.resources || [])
+        .filter((item: TagResourceItem) => !excluded || item.type !== 'bookmark' || String(item.rawId) !== excluded)
+        .map((item: TagResourceItem) => ({
+          rawId: String(item.rawId),
+          name: item.name || (item.type === 'note' ? t('inbox.untitledNote') : ''),
+          type: item.type,
+        }));
       const activeIds = new Set(allResources.value.map((item) => `${item.type}:${item.rawId}`));
       const selectedIds = (type: TagResourceKind) =>
         (response.data.selectedIds?.[type] || []).map(String).filter((id: string) => activeIds.has(`${type}:${id}`));
@@ -185,7 +191,7 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
       allowLeave.value = true;
       initialFingerprint.value = fingerprint();
       const savedId = String(response.data?.id || tag.value.id || resolvedTagId.value);
-      if (options.onSaved) await options.onSaved(savedId);
+      if (options.onSaved) await options.onSaved(savedId, name);
       else router.back();
     } finally {
       saving.value = false;
@@ -199,6 +205,7 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
     }
     Alert.alert({
       title: t('tagManage.discardTitle'),
+      keyboard: true,
       content: t('tagManage.discardContent'),
       okText: t('tagManage.discardAndLeave'),
       cancelText: t('tagManage.continueEditing'),
@@ -210,6 +217,7 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
   }
 
   function requestCancel() {
+    if (saving.value || deleting.value) return;
     confirmLeave(() => {
       allowLeave.value = true;
       if (options.onClose) options.onClose();
@@ -219,27 +227,17 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
 
   const deleting = ref(false);
 
-  /** 编辑态底部的「删除标签」:移动端标签卡片去管理化后,删除入口统一收敛到这里。 */
+  const requestDeletion = useTagDeletion(deleting);
   function requestDelete() {
-    if (handleType.value !== 'edit' || !tag.value.id || deleting.value) return;
-    if (blockGuestWrite('delete-tag')) return;
-    Alert.alert({
-      title: t('tagManage.confirmDeleteTitle'),
-      content: t('tagManage.confirmDeleteContent', { name: tag.value.name }),
-      async onOk() {
-        deleting.value = true;
-        try {
-          const res = await apiBasePost('/api/bookmark/delTag', { id: tag.value.id });
-          if (res.status !== 200) return;
-          recordOperation({ module: '标签管理', operation: `删除标签成功【${tag.value.name}】` });
-          message.success(t('tagManage.deleteSuccess'));
-          // 删除后目标页已不存在,直接放行离开守卫；弹框与旧路由各自处理下一落点。
-          allowLeave.value = true;
-          if (options.onDeleted) await options.onDeleted();
-          else router.push('/manage/tagMg');
-        } finally {
-          deleting.value = false;
-        }
+    const id = tag.value.id;
+    if (handleType.value !== 'edit' || !id || saving.value || loading.value) return;
+    void requestDeletion({
+      ids: [id],
+      isCurrent: () => tag.value.id === id && resolvedTagId.value === id && !saving.value,
+      async onDeleted(ids) {
+        allowLeave.value = true;
+        if (options.onDeleted) await options.onDeleted(ids);
+        else await router.push('/manage/tagMg');
       },
     });
   }
@@ -256,6 +254,7 @@ export function useTagEditor(options: UseTagEditorOptions = {}) {
     tag,
     loading,
     saving,
+    isDirty,
     activeResourceType,
     searchMap,
     handleType,

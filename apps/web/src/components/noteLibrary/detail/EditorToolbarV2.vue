@@ -2,13 +2,14 @@
   <div
     ref="toolbarRef"
     class="editor-toolbar-v2"
-    :class="{ 'is-mobile': mobile, 'is-compact': compact && !mobile }"
+    :class="{ 'is-mobile': mobile, 'is-compact': compact && !mobile, 'has-selection-action': !!$slots.selection }"
     role="toolbar"
     :aria-label="ariaLabel"
     @pointerdown.capture="captureFontSizeSelection"
     @keydown.enter.capture="captureFontSizeSelection"
     @keydown.space.capture="captureFontSizeSelection"
   >
+    <slot name="selection" />
     <template v-if="mobile">
       <BButton
         v-for="action in mobilePrimaryActions"
@@ -493,8 +494,7 @@
   :deep(.editor-toolbar-v2__button.disabled) {
     border-color: var(--surface-divider-color, var(--surface-border-color)) !important;
     background: transparent;
-    color: var(--desc-color);
-    opacity: 0.4;
+    color: var(--button-disabled-fg);
   }
 
   :deep(.editor-toolbar-v2__button.is-menu) {
@@ -541,6 +541,10 @@
     overflow: hidden;
   }
 
+  .editor-toolbar-v2.is-mobile.has-selection-action {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
   :deep(.editor-toolbar-v2__mobile-button) {
     width: 100%;
     min-width: 0;
@@ -564,9 +568,8 @@
   }
 
   :deep(.editor-toolbar-v2__mobile-button.disabled) {
-    color: var(--desc-color);
+    color: var(--button-disabled-fg);
     background: transparent;
-    opacity: 0.4;
   }
 
   :deep(.editor-toolbar-v2__mobile-button span) {

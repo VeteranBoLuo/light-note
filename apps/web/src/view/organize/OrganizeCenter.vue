@@ -4,12 +4,14 @@
       class="organize-shell"
       :title="t('resourceCenter.title')"
       :subtitle="t('resourceCenter.subtitle')"
+      compact-header
       title-actionable
       @title-click="resetOrganizer"
       accent="neutral"
       layout="workspace"
       :show-header="!bookmark.isMobile"
     >
+      <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #meta>
         <ResourceCenterSectionNav v-if="!bookmark.isMobile" />
       </template>
@@ -17,29 +19,27 @@
       <div class="organize-page">
         <div class="organize-workspace">
           <aside v-if="!bookmark.isMobile" class="organize-sidebar" :aria-label="t('organize.navigationLabel')">
-            <div class="organize-sidebar__heading">
-              <SvgIcon :src="icon.ai.organize" size="18" aria-hidden="true" />
-              <span>{{ t('organize.navigationLabel') }}</span>
-            </div>
-            <BButton
-              v-for="item in issueOptions"
-              :key="item.key"
-              class="organize-nav-item"
-              :class="{ active: activeView === item.key }"
-              :aria-pressed="activeView === item.key"
-              @click="selectView(item.key)"
-            >
-              <SvgIcon :src="item.icon" size="16" aria-hidden="true" />
-              <span>{{ item.label }}</span>
-              <span
-                v-if="item.key === 'ai_suggestions' && aiNavLabel"
-                class="organize-ai-status"
-                :class="{ paused: aiNavStatus === 'paused' }"
-                role="status"
-                >{{ aiNavLabel }}</span
+            <div v-for="group in navigationGroups" :key="group.label" class="organize-nav-group">
+              <div class="organize-sidebar__heading">{{ group.label }}</div>
+              <BButton
+                v-for="item in group.items"
+                :key="item.key"
+                class="organize-nav-item"
+                :class="{ active: activeView === item.key }"
+                :aria-pressed="activeView === item.key"
+                @click="selectView(item.key)"
               >
-              <span v-if="item.count !== null" class="organize-nav-item__count">{{ item.count }}</span>
-            </BButton>
+                <SvgIcon :src="item.icon" size="16" aria-hidden="true" />
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="item.key === 'ai_suggestions' && aiNavLabel"
+                  class="organize-ai-status"
+                  :class="{ paused: aiNavStatus === 'paused' }"
+                  role="status"
+                >{{ aiNavLabel }}</span>
+                <span v-if="item.count !== null" class="organize-nav-item__count">{{ item.count }}</span>
+              </BButton>
+            </div>
           </aside>
 
           <component :is="bookmark.isMobile ? 'div' : 'main'" ref="organizeMainRef" class="organize-main" tabindex="-1">
@@ -69,24 +69,35 @@
 
             <KeepAlive>
               <OrganizeAiSuggestions
-                v-if="activeView === 'ai_suggestions'"
+                ref="aiWorkspace"
+                v-if="activeView === 'ai_suggestions' || overviewWizard"
+                v-show="activeView === 'ai_suggestions'"
+                :from-overview="overviewWizard"
+                @wizard-close="overviewWizard = false"
+                @wizard-started="selectView('ai_suggestions')"
                 @refresh-summary="refreshSummary"
                 @run-status="updateAiNavStatus"
               />
             </KeepAlive>
 
-            <section v-if="activeView === 'overview'" class="organize-overview organize-scroll-view">
+            <section v-if="activeView === 'overview'" v-auto-scrollbar class="organize-overview organize-scroll-view">
               <div v-if="organize.summaryError && !summary" class="organize-state organize-state--error" role="alert">
                 <strong>{{ t('organize.loadFailedTitle') }}</strong>
                 <span>{{ t('organize.loadFailedDescription') }}</span>
                 <BButton size="small" type="primary" @click="refreshSummary">{{ t('organize.retry') }}</BButton>
               </div>
 
-              <BLoading v-else :loading="organize.summaryLoading" :title="t('organize.loading')">
+              <BLoading
+                v-else
+                class="organize-overview__loading"
+                :loading="organize.summaryLoading"
+                :title="t('organize.loading')"
+              >
                 <OrganizeOverviewDashboard
                   :summary="summary"
                   :error="organize.summaryError"
-                  @select="selectView"
+                  :active-run="Boolean(aiNavLabel)"
+                  @select="selectOverviewTask"
                   @refresh="refreshSummary"
                 />
               </BLoading>
@@ -95,8 +106,7 @@
             <section v-else-if="activeView === 'pending'" class="organize-issue-view organize-issue-view--pending">
               <header class="organize-view-heading organize-view-heading--compact">
                 <div>
-                  <span class="organize-view-heading__eyebrow">{{ t('organize.collectionEyebrow') }}</span>
-                  <h2>{{ t('organize.views.pending') }}</h2>
+                  <h2>{{ currentTaskTitle }}</h2>
                   <p>{{ t('organize.pendingDescription') }}</p>
                 </div>
               </header>
@@ -108,16 +118,25 @@
             <section
               v-else-if="activeView === 'untagged'"
               class="organize-issue-view"
+              :class="{ 'has-batch-bar': untaggedBatchMode && !bookmark.isMobile }"
             >
               <header class="organize-view-heading organize-view-heading--compact">
                 <div>
-                  <span class="organize-view-heading__eyebrow">{{ t('organize.governanceEyebrow') }}</span>
-                  <h2>{{ t('organize.views.untagged') }}</h2>
+                  <h2>{{ currentTaskTitle }}</h2>
                   <p>{{ t('organize.untagged.description') }}</p>
                 </div>
               </header>
 
               <div class="organize-filter-bar">
+                <BTabs
+                  v-if="!bookmark.isMobile"
+                  v-model:active-tab="untaggedType"
+                  class="organize-filter-bar__tabs"
+                  variant="pill"
+                  :aria-label="t('organize.untagged.typeFilter')"
+                  :options="resourceTypeOptions.map(({ label, value }) => ({ label, key: value }))"
+                  @change="applyUntaggedFilters"
+                />
                 <BInput
                   v-model:value="untaggedKeyword"
                   class="organize-filter-bar__search"
@@ -126,8 +145,12 @@
                   @enter="applyUntaggedFilters"
                 />
                 <BSelect
+                  v-if="bookmark.isMobile"
                   v-model:value="untaggedType"
                   class="organize-filter-bar__type"
+                  variant="compact"
+                  :leading-icon="icon.cloudSpace.filter"
+                  :highlighted="untaggedType !== 'all'"
                   :aria-label="t('organize.untagged.typeFilter')"
                   :options="resourceTypeOptions"
                   @change="applyUntaggedFilters"
@@ -204,7 +227,7 @@
                         <p>{{ item.summary || item.url || t('organize.untagged.noSummary') }}</p>
                         <small>{{ formatDate(item.updatedAt || item.createdAt) }}</small>
                       </div>
-                      <div class="organize-resource-row__actions">
+                      <div v-if="!untaggedBatchMode" class="organize-resource-row__actions">
                         <BButton size="small" @click="openResource(item)">{{ t('organize.open') }}</BButton>
                         <BButton size="small" type="primary" @click="openBatchTags([item])">
                           {{ t('organize.untagged.addTag') }}
@@ -227,8 +250,7 @@
             <section v-else-if="activeView === 'duplicate_bookmark'" class="organize-issue-view">
               <header class="organize-view-heading organize-view-heading--compact">
                 <div>
-                  <span class="organize-view-heading__eyebrow">{{ t('organize.governanceEyebrow') }}</span>
-                  <h2>{{ t('organize.views.duplicateBookmark') }}</h2>
+                  <h2>{{ currentTaskTitle }}</h2>
                   <p>{{ t('organize.duplicate.description') }}</p>
                 </div>
                 <BButton :loading="duplicateList.loading" @click="loadDuplicates(true)">{{
@@ -301,8 +323,7 @@
             <section v-else-if="activeView === 'bookmark_health'" class="organize-issue-view">
               <header class="organize-view-heading organize-view-heading--compact">
                 <div>
-                  <span class="organize-view-heading__eyebrow">{{ t('organize.governanceEyebrow') }}</span>
-                  <h2>{{ t('organize.views.bookmarkHealth') }}</h2>
+                  <h2>{{ currentTaskTitle }}</h2>
                   <p>{{ t('organize.health.description') }}</p>
                 </div>
                 <BButton
@@ -435,7 +456,12 @@
                         <small>{{ t('organize.health.checkedAt', { time: formatDate(item.checkedAt) }) }}</small>
                       </div>
                       <div class="organize-health-row__actions">
-                        <BButton size="small" @click="openExternal(item.url)">{{ t('organize.open') }}</BButton>
+                        <BButton
+                          size="small"
+                          @click="openBookmarkUrl(item.url, { resourceId: item.id, forceNewTab: true })"
+                        >
+                          {{ t('organize.open') }}
+                        </BButton>
                         <BButton size="small" :loading="checkingHealthIds.has(item.id)" @click="recheckHealth(item)">
                           {{ t('organize.health.recheck') }}
                         </BButton>
@@ -621,6 +647,8 @@
 </template>
 
 <script setup lang="ts">
+  import { useResourceSelectionStore } from '@/store/resourceSelection';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { arrayRangeOptions, useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
@@ -646,12 +674,15 @@
   import ResourceCenterSectionNav from '@/components/searchCenter/ResourceCenterSectionNav.vue';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import { useOrganizeTasks } from './useOrganizeTasks';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import OrganizeOverviewDashboard from '@/view/organize/OrganizeOverviewDashboard.vue';
   import { listRuns } from '@/api/organizeSuggestionApi';
   import OrganizeAiSuggestions from '@/view/organize/OrganizeSuggestionWorkspace.vue';
   import OrganizeIssueListState from '@/view/organize/OrganizeIssueListState.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import Inbox from '@/view/inbox/Inbox.vue';
+  import { openBookmarkUrl } from '@/utils/openBookmark';
   import { bookmarkStore, organizeStore, useUserStore } from '@/store';
   import {
     getBookmarkHealth,
@@ -813,11 +844,6 @@
     ),
   );
 
-  function displayCount(value: number | null | undefined, hasMore = false) {
-    if (value === null || value === undefined) return '—';
-    return hasMore ? `${value}+` : String(value);
-  }
-
   function showMobileNavigationCount(value: string | null) {
     return value !== null && value !== '—' && value !== '0' && value !== '0+';
   }
@@ -897,41 +923,36 @@
     document.removeEventListener('visibilitychange', aiNavVisibility);
   });
 
-  const pendingCount = computed(() => displayCount(summary.value?.pendingShortcut.count));
-  const issueOptions = computed<Array<{ key: OrganizeView; label: string; icon: string; count: string | null }>>(() => [
-    { key: 'overview', label: t('organize.views.overview'), icon: icon.ai.organize, count: null },
+  const aiWorkspace = ref<InstanceType<typeof OrganizeAiSuggestions> | null>(null);
+  const tasks = useOrganizeTasks(() => summary.value);
+  type NavigationItem = { key: OrganizeView; label: string; icon: string; count: string | null };
+  const navigationGroups = computed<Array<{ label: string; items: NavigationItem[] }>>(() => [
     {
-      key: 'ai_suggestions',
-      label: t('organize.views.aiSuggestions'),
-      icon: icon.common.magicWand,
-      count: null,
+      label: t('organize.summaryView.workspace'),
+      items: [
+        { key: 'overview', label: t('organize.views.overview'), icon: icon.navigation.portal, count: null },
+        { key: 'ai_suggestions', label: t('organize.views.aiSuggestions'), icon: icon.organize.spark, count: null },
+      ],
     },
-    { key: 'pending', label: t('organize.views.pending'), icon: icon.contextMenu.inbox, count: pendingCount.value },
-    {
-      key: 'untagged',
-      label: t('organize.views.untagged'),
-      icon: icon.resource.tag,
-      count: displayCount(summary.value?.issues.untagged.findingCount, summary.value?.issues.untagged.hasMore),
-    },
-    {
-      key: 'duplicate_bookmark',
-      label: t('organize.views.duplicateBookmark'),
-      icon: icon.resource.bookmark,
-      count: displayCount(
-        summary.value?.issues.duplicateBookmark.groupCount ?? summary.value?.issues.duplicateBookmark.findingCount,
-        summary.value?.issues.duplicateBookmark.hasMore,
-      ),
-    },
-    {
-      key: 'bookmark_health',
-      label: t('organize.views.bookmarkHealth'),
-      icon: icon.bookmarkManage.healthCheck,
-      count: displayCount(
-        summary.value?.issues.bookmarkHealth.findingCount,
-        summary.value?.issues.bookmarkHealth.hasMore,
-      ),
-    },
+    { label: t('organize.navigationLabel'), items: tasks.value },
   ]);
+  const issueOptions = computed(() => navigationGroups.value.flatMap((group) => group.items));
+  const currentTaskTitle = computed(() => {
+    const task = tasks.value.find((item) => item.key === activeView.value);
+    return task && task.count !== '—' ? `${task.label} · ${task.count}` : task?.label;
+  });
+
+  // 让向导沿用建议页的预检与确认逻辑，取消时保留总览滚动位置。
+  const overviewWizard = ref(false);
+  watch(activeView, () => {
+    overviewWizard.value = false;
+  });
+  async function selectOverviewTask(view: OrganizeView) {
+    if (view !== 'ai_suggestions' || aiNavLabel.value) return selectView(view);
+    overviewWizard.value = true;
+    await nextTick();
+    if (overviewWizard.value) aiWorkspace.value?.openWizard();
+  }
 
   const resourceTypeOptions = computed(() => [
     { label: t('resourceCenter.types.all'), value: 'all' },
@@ -1263,7 +1284,9 @@
       identity: buildNoteDetailRequestScope(user),
     };
   }
-  async function refreshAfterTags() {
+  const selectionStore = useResourceSelectionStore();
+  async function refreshAfterTags(_key: string, result: Receipt) {
+    selectionStore.receipt = result;
     await Promise.all([loadUntagged(true), refreshSummary()]);
   }
 
@@ -1514,10 +1537,6 @@
     }
   }
 
-  function openExternal(url: string) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-
   function resetOrganizer() {
     clearUntaggedNoteReturn();
     untaggedKeyword.value = '';
@@ -1627,6 +1646,12 @@
     --organize-accent: var(--primary-color);
   }
 
+  @media (min-width: 768px) {
+    .organize-main {
+      padding: var(--ui-space-18, 18px) clamp(var(--ui-space-12, 12px), 1.5vw, var(--ui-space-22, 22px)) 0;
+    }
+  }
+
   .organize-page,
   .organize-workspace,
   .organize-main {
@@ -1638,51 +1663,49 @@
 
   .organize-workspace {
     display: grid;
-    grid-template-columns: var(--ui-layout-208, 208px) minmax(0, 1fr);
-    gap: var(--ui-space-22, 22px);
+    grid-template-columns: clamp(var(--ui-layout-178, 178px), 15.1vw, var(--ui-layout-224, 224px)) minmax(0, 1fr);
+    background: var(--workspace-open-canvas);
   }
 
   .organize-sidebar {
-    max-height: 100%;
-    min-height: 0;
-    align-self: start;
     overflow: hidden auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-4, 4px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-18, 18px) var(--ui-space-8, 8px) 0;
-    box-sizing: border-box;
-    border: 0;
-    border-right: 1px solid var(--surface-divider-color);
-    border-radius: 0;
-    background: transparent;
+    padding: var(--ui-space-22, 22px) var(--ui-space-13, 13px);
+    border-right: 1px solid var(--workspace-border);
+    color: var(--workspace-muted);
+  }
+
+  .organize-nav-group {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organize-nav-group + .organize-nav-group {
+    border-top: 1px solid var(--workspace-border);
+    margin-top: var(--ui-space-22, 22px);
+    padding-top: var(--ui-space-18, 18px);
   }
 
   .organize-sidebar__heading {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    margin: 0 0 var(--ui-space-5, 5px);
-    padding: var(--ui-space-5, 5px) var(--ui-space-9, 9px) var(--ui-space-12, 12px);
-    border-bottom: 1px solid var(--surface-divider-color);
-    color: var(--desc-color);
+    padding-inline: var(--ui-space-10, 10px);
     font-size: var(--ui-font-12, 12px);
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .organize-nav-item.b_btn {
     width: 100%;
-    min-height: var(--ui-control-42, 42px);
+    height: var(--ui-control-34, 34px);
     display: grid;
-    grid-template-columns: var(--ui-layout-20, 20px) minmax(0, 1fr) auto;
+    grid-template-columns: var(--ui-layout-16, 16px) minmax(0, 1fr) auto;
     gap: var(--ui-space-8, 8px);
-    padding: 0 var(--ui-space-10, 10px) 0 var(--ui-space-7, 7px);
+    padding: 0 var(--ui-space-10, 10px);
     border: 1px solid transparent;
-    border-left: 4px solid transparent;
-    border-radius: 11px;
-    color: var(--text-color);
+    border-radius: 9px;
+    color: inherit;
     background: transparent;
     text-align: left;
+    line-height: 1.4;
+    font-size: var(--ui-font-13, 13px);
     transition:
       color 0.16s ease,
       background-color 0.16s ease,
@@ -1694,69 +1717,27 @@
     text-overflow: ellipsis;
   }
 
-  .organize-nav-item:hover,
+  .organize-nav-item.b_btn:hover,
   .organize-nav-item:focus-visible {
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--card-background));
+    color: var(--workspace-purple-text);
+    background: var(--workspace-canvas);
   }
 
-  .organize-nav-item.active {
-    border-left-color: var(--primary-color);
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--card-background));
-    font-weight: 700;
-  }
-
-  .organize-nav-item:focus-visible {
+  .organize-nav-item.b_btn.active {
     border-color: var(--primary-color);
-    outline: none;
+    color: var(--workspace-purple-text);
+    background: var(--workspace-purple-selected);
+    font-weight: 650;
   }
 
-  .organize-nav-item__count,
-  .organize-mobile-nav__count {
-    min-width: var(--ui-layout-22, 22px);
-    padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px);
-    box-sizing: border-box;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    color: var(--desc-color);
-    background: var(--workspace-panel-bg-color);
-    font-size: var(--ui-font-11, 11px);
-    line-height: var(--ui-layout-18, 18px);
-    text-align: center;
-  }
-
-  .organize-nav-item.active .organize-nav-item__count,
-  .organize-mobile-nav__item.active .organize-mobile-nav__count {
-    border: 1px solid var(--primary-color);
-    color: var(--primary-color);
-    background: var(--card-background);
+  .organize-nav-item__count {
+    font-size: var(--ui-font-12, 12px);
+    font-variant-numeric: tabular-nums;
   }
 
   .organize-main {
+    min-width: 0;
     overflow: hidden;
-  }
-
-  @media (min-width: 1200px) {
-    .organize-shell {
-      background: var(--background-color);
-    }
-
-    .organize-workspace {
-      grid-template-columns: var(--ui-layout-220, 220px) minmax(0, 1fr);
-      gap: var(--ui-space-16, 16px);
-    }
-
-    .organize-sidebar {
-      padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px);
-      border: 1px solid var(--surface-divider-color);
-      border-radius: 14px;
-      background: var(--workspace-open-canvas);
-    }
-
-    .organize-sidebar__heading {
-      padding-inline: var(--ui-space-7, 7px);
-    }
   }
 
   .organize-scroll-view,
@@ -1769,9 +1750,18 @@
     scrollbar-gutter: stable;
   }
 
+  .organize-overview__loading {
+    height: auto;
+    min-height: 100%;
+  }
+
   .organize-issue-view {
     display: flex;
     flex-direction: column;
+  }
+
+  .organize-issue-view.has-batch-bar {
+    padding-bottom: var(--ui-layout-96, 96px);
   }
 
   .organize-issue-view--pending {
@@ -1791,24 +1781,11 @@
     margin-bottom: var(--ui-space-14, 14px);
   }
 
-  .organize-view-heading__eyebrow {
-    display: block;
-    margin-bottom: var(--ui-space-5, 5px);
-    color: var(--primary-color);
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 750;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
   .organize-view-heading h2 {
     margin: 0;
     color: var(--text-color);
-  }
-
-  .organize-view-heading h2 {
-    font-size: clamp(var(--ui-font-22, 22px), 2vw, var(--ui-font-28, 28px));
-    line-height: 1.25;
+    font-size: var(--ui-font-20, 20px);
+    line-height: 1.35;
   }
 
   .organize-view-heading p {
@@ -1826,9 +1803,14 @@
   .organize-filter-bar {
     flex: 0 0 auto;
     display: grid;
-    grid-template-columns: minmax(var(--ui-layout-220, 220px), 1fr) var(--ui-layout-150, 150px) auto auto;
+    grid-template-columns: 1fr minmax(var(--ui-layout-160, 160px), var(--ui-layout-320, 320px)) auto auto;
+    align-items: center;
     gap: var(--ui-space-8, 8px);
     margin-bottom: var(--ui-space-10, 10px);
+  }
+
+  .organize-filter-bar__tabs {
+    justify-self: start;
   }
 
   .organize-filter-bar__search,
@@ -1873,11 +1855,14 @@
   }
 
   .organize-resource-row.is-batch-mode {
-    grid-template-columns: auto var(--ui-layout-40, 40px) minmax(0, 1fr) auto;
+    grid-template-columns: auto var(--ui-layout-40, 40px) minmax(0, 1fr);
     cursor: pointer;
+    align-items: center;
+    .organize-resource-row__body small { display: none; }
   }
 
   .organize-resource-row.is-batch-mode.is-selected {
+    background: var(--workspace-purple-selected);
     border-color: var(--primary-color);
   }
 
@@ -1903,11 +1888,18 @@
     background: var(--workspace-panel-bg-color);
   }
 
+  .organize-resource-row__icon.is-bookmark,
+  .organize-duplicate-card__icon {
+    background: var(--workspace-purple-selected);
+  }
+
   .organize-resource-row__icon.is-note {
+    background: var(--workspace-note-selected);
     color: var(--resource-note-color, #00a884);
   }
 
   .organize-resource-row__icon.is-file {
+    background: var(--workspace-file-selected);
     color: var(--resource-file-color, #f59e0b);
   }
 
@@ -2339,8 +2331,12 @@
   }
 
   @media (max-width: 1100px) and (min-width: 768px) {
-    .organize-workspace {
-      grid-template-columns: 190px minmax(0, 1fr);
+    .organize-filter-bar {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+
+    .organize-filter-bar__tabs {
+      grid-column: 1 / -1;
     }
 
     .organize-resource-row,
@@ -2356,14 +2352,12 @@
       justify-content: flex-start;
     }
 
-    .organize-resource-row.is-batch-mode .organize-resource-row__actions {
-      grid-column: 3 / -1;
-    }
   }
 
   @media (max-width: 767px) {
     .organize-shell {
-      padding: 0 12px max(12px, env(safe-area-inset-bottom));
+      padding: 0;
+      background: var(--workspace-canvas);
     }
 
     .organize-page {
@@ -2380,20 +2374,22 @@
     .organize-main {
       display: flex;
       flex-direction: column;
+      padding-inline: var(--ui-space-13, 13px);
+      background: var(--workspace-canvas);
     }
 
     .organize-mobile-nav {
-      width: 100%;
-      min-height: 45px;
       display: flex;
-      gap: 22px;
-      margin-bottom: 12px;
-      padding: 0 2px 7px;
+      flex: none;
+      gap: var(--ui-space-4, 4px);
+      margin: 0 calc(-1 * var(--ui-space-13, 13px)) var(--ui-space-12, 12px);
+      padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
       overflow-x: auto;
-      flex: 0 0 auto;
-      border-bottom: 1px solid var(--surface-divider-color);
+      border-bottom: 1px solid var(--workspace-border);
+      background: var(--workspace-content);
       scrollbar-width: none;
       scroll-snap-type: x proximity;
+      scroll-padding-inline: var(--ui-space-12, 12px);
     }
 
     .organize-mobile-nav::-webkit-scrollbar {
@@ -2401,66 +2397,31 @@
     }
 
     .organize-mobile-nav__item.b_btn {
-      position: relative;
-      width: auto;
-      min-width: max-content;
-      min-height: 37px;
+      height: var(--ui-control-42, 42px);
       display: flex;
       flex: 0 0 auto;
-      gap: 6px;
-      padding: 0 2px;
+      gap: var(--ui-space-6, 6px);
+      padding: 0 var(--ui-space-10, 10px);
       border: 0;
-      border-radius: 0;
-      color: var(--desc-color);
+      border-radius: 8px;
+      color: var(--workspace-muted);
       background: transparent;
-      box-shadow: none;
+      font-size: var(--ui-font-12, 12px);
       scroll-snap-align: start;
     }
 
-    .organize-mobile-nav__item.b_btn:hover,
     .organize-mobile-nav__item.b_btn:focus-visible {
-      color: var(--text-color);
-      background: transparent;
+      outline-offset: -2px;
     }
 
-    .organize-mobile-nav__item.b_btn:focus-visible {
-      outline: 2px solid var(--primary-color);
-      outline-offset: 2px;
-    }
-
-    .organize-mobile-nav__item.active {
-      color: var(--primary-color);
-      background: transparent;
-      font-weight: 700;
-      box-shadow: none;
-    }
-
-    .organize-mobile-nav__item.active::after {
-      position: absolute;
-      right: 0;
-      bottom: -8px;
-      left: 0;
-      height: 3px;
-      border-radius: 999px 999px 0 0;
-      background: var(--primary-color);
-      content: '';
+    .organize-mobile-nav__item.b_btn.active {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+      font-weight: 650;
     }
 
     .organize-mobile-nav__count {
-      min-width: 18px;
-      height: 18px;
-      padding: 0 5px;
-      border: 0;
-      color: var(--desc-color);
-      background: var(--workspace-panel-bg-color);
-      font-size: 10px;
-      line-height: 18px;
-    }
-
-    .organize-mobile-nav__item.active .organize-mobile-nav__count {
-      border: 0;
-      color: var(--primary-color);
-      background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
+      font-size: var(--ui-font-11, 11px);
     }
 
     .organize-scroll-view,
@@ -2555,9 +2516,6 @@
       justify-content: flex-start;
     }
 
-    .organize-resource-row.is-batch-mode .organize-resource-row__actions {
-      grid-column: 3 / -1;
-    }
 
     .organize-resource-row__actions :deep(.b_btn),
     .organize-duplicate-card__actions :deep(.b_btn),
@@ -2598,10 +2556,6 @@
   :global(html.light-note-mobile-rendering .duplicate-candidate.selected) {
     border-color: var(--primary-color);
     box-shadow: none;
-  }
-
-  :global(html.light-note-mobile-rendering .organize-mobile-nav__item.active::after) {
-    background: var(--primary-color);
   }
 
   :global(html.light-note-mobile-rendering .organize-resource-row),

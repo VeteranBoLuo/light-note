@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildNoteCardPreview, extractNoteCardPreviewImage, NOTE_CARD_PREVIEW_MAX_TEXT } from './noteCardPreview.js';
 
-describe('笔记卡片首图提取', () => {
+describe('笔记卡片预览', () => {
   it('一次生成纯文本摘要，并保留首图在正文中的原始顺序', () => {
     const preview = buildNoteCardPreview(
       '<p>图片上方第一段</p><p>图片上方第二段</p><img src="/uploads/note-flow.png"><p>图片下方正文</p>',
@@ -114,5 +114,55 @@ describe('笔记卡片首图提取', () => {
     expect(buildNoteCardPreview('<svg viewBox="0 0 10 10"></svg>', 'html').hasContent).toBe(true);
     expect(buildNoteCardPreview('   \n\t', 'markdown').hasContent).toBe(false);
     expect(buildNoteCardPreview('```js\nconst answer = 42;\n```', 'markdown').hasContent).toBe(true);
+  });
+
+  it('HTML 卡片保留首张表格的表头、前三行和空单元格，仅返回单元格文字', () => {
+    const preview = buildNoteCardPreview(
+      '<p>简短说明</p><table><thead><tr><th>日期</th><th>重量</th><th>备注</th><th>来源</th><th>其他</th></tr></thead>' +
+        '<tbody><tr><td>12-01</td><td><strong>60.2</strong></td><td>早<br>上</td><td></td><td>不在预览中</td></tr>' +
+        '<tr><td>12-02</td><td>59.8</td><td></td></tr>' +
+        '<tr><td>12-03</td><td>60.1</td><td>甲 &amp; 乙<script>隐藏文字</script></td></tr>' +
+        '<tr><td>12-04</td><td>61.0</td><td>第四行</td></tr></tbody></table>' +
+        '<table><tr><td>第二张表</td></tr></table>',
+      'html',
+    );
+
+    expect(preview.table).toEqual({
+      header: ['日期', '重量', '备注', '来源'],
+      rows: [
+        ['12-01', '60.2', '早 上', ''],
+        ['12-02', '59.8', ''],
+        ['12-03', '60.1', '甲 & 乙'],
+      ],
+    });
+    expect(preview.summary).toContain('简短说明');
+  });
+
+  it('Markdown 表格共用现有解析，HTML 无表头时首行仍是数据', () => {
+    const markdown = '| 日期 | 备注 |\n| --- | --- |\n| 12-01 | **完成** |';
+    expect(buildNoteCardPreview(markdown, 'markdown').table).toEqual({
+      header: ['日期', '备注'],
+      rows: [['12-01', '完成']],
+    });
+
+    const longText = '长'.repeat(100);
+    const html = `<table><tr><td>12-01</td><td>${longText}</td></tr></table>`;
+    expect(buildNoteCardPreview(html, 'html').table).toEqual({
+      header: null,
+      rows: [['12-01', `${longText.slice(0, 36)}…`]],
+    });
+  });
+
+  it('合并单元格回退至摘要，已有首图保持原预览顺序', () => {
+    const merged = buildNoteCardPreview('<table><tr><td colspan="2">合并文字</td></tr></table>', 'html');
+    expect(merged.table).toBeUndefined();
+    expect(merged.summary).toBe('合并文字');
+
+    const withImage = buildNoteCardPreview(
+      '<p>图片前文字</p><img src="/uploads/note-cover.png"><table><tr><td>图片后文字</td></tr></table>',
+      'html',
+    );
+    expect(withImage).toMatchObject({ beforeImage: '图片前文字', afterImage: '图片后文字', imageLocated: true });
+    expect(withImage.table).toBeUndefined();
   });
 });

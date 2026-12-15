@@ -213,9 +213,10 @@
 
   async function selectBreadcrumb(parentId: string | null) {
     // 面包屑只切换抽屉内的层级并同步浏览范围，不应像完成选择一样关闭抽屉。
+    const shouldLoad = parentId !== browseParentId.value || Boolean(error.value);
     browseParentId.value = parentId;
     emit('select', parentId);
-    await loadLevel();
+    if (shouldLoad) await loadLevel();
   }
 
   async function closeAndEmit(

@@ -117,6 +117,65 @@ describe('noteWorkspace 目录元数据同步', () => {
     expect(mocks.apiBasePost).toHaveBeenCalledTimes(1);
   });
 
+  it('回库保留旧目录直到响应返回，更新已展开分支并延迟读取折叠分支', async () => {
+    const workspace = useNoteWorkspaceStore();
+    const expanded = treeNode({ id: 'expanded', hasChildren: true, childCount: 1 });
+    const folded = treeNode({ id: 'folded', hasChildren: true, childCount: 1 });
+    const emptied = treeNode({ id: 'emptied', hasChildren: true, childCount: 1 });
+    workspace.childrenByParent = {
+      [NOTE_TREE_ROOT_KEY]: [expanded, folded, emptied],
+      expanded: [treeNode({ id: 'old-expanded-child' })],
+      folded: [treeNode({ id: 'old-folded-child' })],
+      emptied: [treeNode({ id: 'deleted-child' })],
+    };
+    workspace.loadedKeys = new Set(Object.keys(workspace.childrenByParent));
+    workspace.expandedIds = new Set(['expanded', 'emptied']);
+    mocks.apiBasePost
+      .mockResolvedValueOnce({ status: 200, data: { items: [expanded, folded,
+        { ...emptied, hasChildren: false, childCount: 0 }, treeNode({ id: 'external-note' }),
+      ] } })
+      .mockResolvedValueOnce({ status: 200, data: { items: [treeNode({ id: 'external-child' })] } });
+
+    const refresh = workspace.revalidateTree(new AbortController().signal);
+    expect(workspace.childrenByParent[NOTE_TREE_ROOT_KEY]).toHaveLength(3);
+    expect(workspace.loadingKeys.size).toBe(0);
+    await refresh;
+    expect(workspace.childrenByParent[NOTE_TREE_ROOT_KEY].some((node) => node.id === 'external-note')).toBe(true);
+    expect(workspace.childrenByParent.expanded[0].id).toBe('external-child');
+    expect(workspace.childrenByParent.emptied).toBeUndefined();
+    expect(workspace.expandedIds.has('expanded')).toBe(true);
+    expect(mocks.apiBasePost.mock.calls.map(([, body]) => body)).toEqual([
+      { parentId: null, depth: 1 }, { parentId: 'expanded', depth: 1 },
+    ]);
+
+    mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { items: [treeNode({ id: 'new-folded-child' })] } });
+    await workspace.toggleExpanded(folded);
+    expect(workspace.childrenByParent.folded[0].id).toBe('new-folded-child');
+  });
+
+  it('回库请求失败或离开后收到响应时，保留旧目录并不继续查子层', async () => {
+    const workspace = useNoteWorkspaceStore();
+    const parent = treeNode({ id: 'parent', hasChildren: true, childCount: 1 });
+    workspace.childrenByParent = { [NOTE_TREE_ROOT_KEY]: [parent], parent: [treeNode()] };
+    workspace.loadedKeys = new Set([NOTE_TREE_ROOT_KEY, 'parent']);
+    workspace.expandedIds = new Set(['parent']);
+    mocks.apiBasePost.mockRejectedValueOnce(new Error('offline'));
+    await workspace.revalidateTree(new AbortController().signal);
+    expect(workspace.childrenByParent[NOTE_TREE_ROOT_KEY]).toEqual([parent]);
+    expect(workspace.treeError).toBe('offline');
+
+    let finish!: (response: unknown) => void;
+    mocks.apiBasePost.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const controller = new AbortController();
+    const refresh = workspace.revalidateTree(controller.signal);
+    controller.abort();
+    finish({ status: 200, data: { items: [{ ...parent, title: '迟到的父页' }] } });
+    await refresh;
+    expect(workspace.childrenByParent[NOTE_TREE_ROOT_KEY]).toEqual([parent]);
+    expect(workspace.treeError).toBe('');
+    expect(mocks.apiBasePost).toHaveBeenCalledTimes(2);
+  });
+
   it('显式进入笔记库根页会生成独立请求令牌，旧请求结束不能覆盖较新的导航', () => {
     const workspace = useNoteWorkspaceStore();
 

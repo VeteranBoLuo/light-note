@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import { apiBasePost } from '@/http/request';
+import { BOOKMARK_TAG_LIMIT } from '@/config/bookmarkCfg';
 import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
 import { createBookmarkAiAdoption } from '@/utils/bookmarkAiAdoption';
 import { bookmarkRecognitionFailure, type BookmarkRecognitionFailure } from '@/utils/bookmarkRecognitionFailure';
@@ -25,8 +26,6 @@ interface UseBookmarkMetaOptions {
   refreshTags: () => Promise<TagOption[]>;
 }
 
-// 书签最多关联 4 个标签（后端 addBookmark / updateBookmark 强制上限，超出会回滚）
-const MAX_RELATED_TAGS = 4;
 export const BOOKMARK_META_GENERATION_TIMEOUT_MS = 50_000;
 
 interface ActiveGeneration {
@@ -142,7 +141,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
       currentIds: bookmarkData.value.relatedTags || [],
       previousAiIds: aiSelectedTagIds,
       incomingAiIds: ids,
-      cap: MAX_RELATED_TAGS,
+      cap: BOOKMARK_TAG_LIMIT,
     });
     bookmarkData.value.relatedTags = result.selectedIds;
     aiSelectedTagIds = result.aiSelectedIds;
@@ -154,7 +153,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
       currentIds: bookmarkData.value.relatedTags || [],
       previousAiIds: aiSelectedTagIds,
       incomingAiIds: ids,
-      cap: MAX_RELATED_TAGS,
+      cap: BOOKMARK_TAG_LIMIT,
     });
     bookmarkData.value.relatedTags = result.selectedIds;
     aiSelectedTagIds = result.aiSelectedIds;
@@ -255,7 +254,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
       } else {
         message.success(i18n.global.t('bookmarkMeta.genOnly'));
       }
-      const availableTagSlots = Math.max(0, MAX_RELATED_TAGS - bookmarkData.value.relatedTags.length);
+      const availableTagSlots = Math.max(0, BOOKMARK_TAG_LIMIT - bookmarkData.value.relatedTags.length);
       const creatableTags = [...new Set(newTags.map((name) => String(name || '').trim()).filter(Boolean))].slice(
         0,
         availableTagSlots,
@@ -326,6 +325,17 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
     });
   }
 
+  function captureMetaDraft() {
+    return { undo: undoSnapshot.value, edited: [...editedFields], aiSelectedTagIds, adoption: adoption.snapshot() };
+  }
+
+  function restoreMetaDraft(draft: ReturnType<typeof captureMetaDraft>) {
+    undoSnapshot.value = draft.undo;
+    editedFields = new Set(draft.edited);
+    aiSelectedTagIds = draft.aiSelectedTagIds;
+    adoption.restore(draft.adoption);
+  }
+
   function disposeBookmarkMeta() {
     sessionVersion++;
     stopBookmarkMetaGeneration({ notify: false });
@@ -342,6 +352,8 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
     undoBookmarkMeta,
     clearMetaUndo,
     disposeBookmarkMeta,
+    captureMetaDraft,
+    restoreMetaDraft,
     recognitionFailure,
     recordSavedAiAdoption: adoption.saved,
   };

@@ -523,16 +523,18 @@
     padding: 0 var(--ui-space-12, 12px);
     border-radius: 6px;
     border: 1px solid transparent;
-    background: transparent;
+    &:where(:enabled, .loading) {
+      background: transparent;
+    }
   }
   .suggestion-actions .b_btn:not(.primary_btn):hover:not(:disabled) {
     background: var(--workspace-hover);
   }
-  .suggestion-actions .b_btn.primary_btn {
+  .suggestion-actions .b_btn.primary_btn:where(:enabled, .loading) {
     background: var(--primary-color);
     color: white;
   }
-  .suggestion-actions .suggestion-edit-action {
+  .suggestion-actions .suggestion-edit-action:enabled {
     color: var(--text-color);
     background: var(--workspace-canvas);
     border-color: var(--workspace-border);

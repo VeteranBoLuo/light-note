@@ -9,7 +9,7 @@
         <small class="gs-suggestion__meta"
           ><span v-if="item.origin === 'public'" class="gs-suggestion__public"
             >{{ t('publicResources.public') }} · {{ item.publicResource?.author.name }} · </span
-          >{{ metaText }}</small
+          ><span v-html="highlightKeyword(metaText, keyword, false)"></span><span v-if="matchedTag" v-html="' · #' + highlightKeyword(matchedTag, keyword)"></span></small
         >
       </span>
     </BButton>
@@ -35,7 +35,7 @@
   import icon from '@/config/icon';
   import type { SearchResultItem } from '@/api/search';
   import type { GlobalSearchType } from '@/utils/globalSearchTypes';
-  import { highlightKeyword } from '@/utils/globalSearchHighlight';
+  import { highlightKeyword, searchSegments } from '@/utils/globalSearchHighlight';
 
   const props = defineProps<{ item: SearchResultItem; keyword: string }>();
   const emit = defineEmits<{ open: [item: SearchResultItem]; locate: [item: SearchResultItem] }>();
@@ -51,10 +51,11 @@
   };
 
   const typeIcon = computed(() => TYPE_ICONS[props.item.type] || icon.resource.bookmark);
-  const highlightedTitle = computed(() => highlightKeyword(props.item.title, props.keyword));
+  const highlightedTitle = computed(() => highlightKeyword(props.item.title, props.keyword, props.item.titleMatch));
 
   // 副标题统一为「类型 · 状态或时间」：待办等类型的状态串由服务端按语言拼好，
   // 前端不重复实现一套状态文案。
+  const matchedTag = computed(() => props.item.tags?.find(tag => searchSegments(tag.name, props.keyword).some(part => part.highlight))?.name);
   const metaText = computed(() => {
     const typeLabel = t(`resourceCenter.types.${props.item.type}`);
     if (props.item.origin === 'public') return typeLabel;
@@ -167,10 +168,5 @@
     line-height: 1.4;
   }
 
-  .gs-suggestion__title :deep(.gs-highlight) {
-    padding: 0 var(--ui-space-1, 1px);
-    border-radius: 3px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 16%, transparent);
-  }
+
 </style>

@@ -89,7 +89,7 @@ describe('笔记库路由布局根节点', () => {
     expect(source).not.toContain('setNoteSidebarModeFromUser');
   });
 
-  it('具体目录始终展示页面与大纲，根笔记库仍保持单页签', () => {
+  it('大纲只在预览笔记或进入具体目录时可用', () => {
     expect(source).toContain(
       'const hasLibraryNoteContext = computed(() => desktopPreviewOpen.value || Boolean(currentParentId.value))',
     );

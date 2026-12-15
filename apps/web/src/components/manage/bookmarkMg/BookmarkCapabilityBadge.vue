@@ -2,7 +2,7 @@
   <BTooltip :title="tooltip">
     <span
       class="bookmark-capability"
-      :class="[`bookmark-capability--${type}`, { 'bookmark-capability--compact': compact }]"
+      :class="[`bookmark-capability--${tone}`, { 'bookmark-capability--compact': compact }]"
       role="button"
       tabindex="0"
       :aria-label="tooltip"
@@ -12,7 +12,7 @@
     >
       <span class="bookmark-capability__icon" aria-hidden="true">
         <SvgIcon
-          :src="type === 'snapshot' ? icon.bookmarkManage.snapshot : icon.ai.summary"
+          :src="tone === 'failed' ? icon.message.warning : tone === 'pending' ? icon.message.info : icon.bookmarkManage.snapshot"
           :size="compact ? 14 : 13"
         />
       </span>
@@ -22,19 +22,30 @@
 </template>
 
 <script setup lang="ts">
+  import { computed } from 'vue';
+  import { useI18n } from 'vue-i18n';
+  import type { BookmarkInterface } from '@/config/bookmarkCfg';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
 
-  withDefaults(
-    defineProps<{
-      type: 'snapshot' | 'summary';
-      label: string;
-      tooltip: string;
-      compact?: boolean;
-    }>(),
-    { compact: false },
-  );
+  const props = defineProps<{ bookmark: BookmarkInterface; compact?: boolean }>();
+  const { t, te } = useI18n();
+  const tone = computed(() => {
+    const status = props.bookmark.archiveStatus;
+    if (status === 'failed') return 'failed';
+    return status && status !== 'succeeded' ? 'pending' : 'snapshot';
+  });
+  const label = computed(() => {
+    if (tone.value === 'failed') return t(props.bookmark.hasSnapshot ? 'bookmarkMg.badgeUpdateFailed' : 'bookmarkMg.badgeArchiveFailed');
+    return t(tone.value === 'pending' ? 'bookmarkMg.snapshotArchiving' : 'bookmarkMg.badgeArchived');
+  });
+  const tooltip = computed(() => {
+    if (tone.value === 'snapshot') return t('bookmarkMg.badgeArchivedHint');
+    if (tone.value === 'pending') return t(`bookmarkMg.archiveState_${props.bookmark.archiveStatus}`);
+    const key = `bookmarkMg.archiveFailure.${props.bookmark.archiveReason}`;
+    return label.value + ' · ' + t(te(key) ? key : 'bookmarkMg.archiveFailureUnknown');
+  });
 
   const emit = defineEmits<{ click: [event: MouseEvent | KeyboardEvent] }>();
 </script>
@@ -83,7 +94,13 @@
     }
   }
 
-  .bookmark-capability--summary {
+  .bookmark-capability--failed {
+    --badge-color: var(--danger-color);
+    --badge-accent: var(--danger-color);
+    border-color: var(--danger-color);
+  }
+
+  .bookmark-capability--pending {
     --badge-color: var(--primary-color);
     --badge-accent: var(--resource-tag-color);
   }

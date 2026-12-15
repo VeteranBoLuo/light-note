@@ -1,7 +1,7 @@
 <template>
   <component :is="shellComponent" v-bind="shellProps" v-on="shellListeners">
     <div class="note-move-shell" :class="{ 'is-mobile': bookmark.isMobile }">
-      <div class="note-move-summary">
+      <div class="note-move-summary" :class="{ 'is-batch': isBatchMove }">
         <strong v-if="isBatchMove">{{ t('note.moveSelectedPages', { count: selectedIds.size }) }}</strong>
         <strong v-else>{{ note?.title || t('note.untitled') }}</strong>
         <span v-if="isBatchMove">{{ t('note.moveSelectedScope', { count: affectedIds.size }) }}</span>
@@ -451,6 +451,10 @@
     color: var(--desc-color);
     background: var(--workspace-panel-bg-color, var(--menu-body-bg-color));
     font-size: var(--ui-font-12, 12px);
+  }
+
+  .note-move-summary.is-batch {
+    flex-wrap: wrap;
   }
 
   .note-move-summary strong,

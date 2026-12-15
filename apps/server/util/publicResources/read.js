@@ -1,3 +1,4 @@
+import { pinyinAlternatives, pinyinRank } from '../searchPinyinSql.js';
 import pool from '../../db/index.js';
 import { access, date, fail, fields, first, ready, uuid } from './core.js';
 
@@ -86,12 +87,12 @@ export async function search({ user, input = {}, db = pool, env = process.env, s
       params.push(new Date(value));
     }
   if (q) {
-    where.push('(LOCATE(?,r.title)>0 OR LOCATE(?,r.body)>0 OR LOCATE(?,r.url)>0 OR LOCATE(?,r.description)>0)');
+    where.push(`(LOCATE(?,r.title)>0${pinyinAlternatives('r.title', q)} OR LOCATE(?,r.body)>0 OR LOCATE(?,r.url)>0 OR LOCATE(?,r.description)>0)`);
     params.push(q, q, q, q);
   }
   // Rank the entire visible set before LIMIT, including all note/bookmark bodies.
   const rank = q
-    ? 'CASE WHEN r.title=? THEN 100 WHEN LEFT(r.title,CHAR_LENGTH(?))=? THEN 80 WHEN LOCATE(?,r.title)>0 THEN 60 WHEN LOCATE(?,r.url)>0 THEN 40 WHEN LOCATE(?,r.description)>0 THEN 30 ELSE 10 END'
+    ? `CASE WHEN r.title=? THEN 100 WHEN LEFT(r.title,CHAR_LENGTH(?))=? THEN 80 WHEN LOCATE(?,r.title)>0 THEN 60${pinyinRank('r.title', q, 58, 54)} WHEN LOCATE(?,r.url)>0 THEN 40 WHEN LOCATE(?,r.description)>0 THEN 30 ELSE 10 END`
     : '0';
   const rankParams = q ? [q, q, q, q, q, q] : [];
   const sort = input.sort || 'relevance';

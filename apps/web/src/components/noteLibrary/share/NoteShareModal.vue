@@ -1,14 +1,14 @@
 <template>
   <BModal
     v-model:visible="visible"
-    :title="t('noteShare.manageTitle')"
+    :title="t(trashedNotes ? 'noteShare.trashedRecords' : 'noteShare.manageTitle')"
     width="var(--ui-layout-560, 560px)"
     :show-footer="false"
     fullscreen-mobile
     @close="closeModal"
   >
     <div class="note-share-modal">
-      <div class="note-share-modal__target">
+      <div v-if="!trashedNotes" class="note-share-modal__target">
         <span class="note-share-modal__target-icon"><SvgIcon :src="icon.share" size="18" /></span>
         <div>
           <strong>{{ note.title || t('note.untitled') }}</strong>
@@ -16,110 +16,144 @@
         </div>
       </div>
 
-      <div class="note-share-modal__form">
-        <label>{{ t('noteShare.scope') }}</label>
-        <BSelect v-model:value="scopeType" :options="scopeOptions" />
-        <p class="note-share-modal__scope-hint" :class="{ 'is-warning': scopeType === 'subtree' }">
-          {{ t(scopeType === 'subtree' ? 'noteShare.subtreeHint' : 'noteShare.singleHint') }}
-        </p>
-
+      <section v-if="showForm" class="note-share-modal__form">
+        <div class="note-share-modal__records-title">
+          <h3>{{ t(rotatingId ? 'noteShare.rotateTitle' : 'noteShare.newLink') }}</h3>
+          <BButton v-if="records.length" size="small" :disabled="submitting" @click="closeForm">{{ t('common.cancel') }}</BButton>
+        </div>
         <div class="note-share-modal__grid">
           <div>
-            <label>{{ t('noteShare.expiry') }}</label>
-            <BSelect v-model:value="expiresInDays" :options="expiryOptions" />
+            <label>{{ t('noteShare.scope') }}</label>
+            <BSelect
+              variant="row"
+              :leading-icon="icon.resource.note"
+              :aria-label="t('noteShare.scope')"
+              v-model:value="scopeType"
+              :options="scopeOptions"
+            />
+            <p class="note-share-modal__scope-hint" :class="{ 'is-warning': scopeType === 'subtree' }">
+              {{ t(scopeType === 'subtree' ? 'noteShare.subtreeHint' : 'noteShare.singleHint') }}
+            </p>
           </div>
           <div>
-            <label>{{ t('noteShare.accessCode') }}</label>
-            <BInput
-              v-model:value="accessCode"
-              :maxlength="12"
-              autocomplete="off"
-              :placeholder="t('noteShare.accessCodePlaceholder')"
+            <label>{{ t('noteShare.expiry') }}</label>
+            <BSelect
+              variant="row"
+              :leading-icon="icon.todoWorkspace.clock"
+              :aria-label="t('noteShare.expiry')"
+              v-model:value="expiresInDays"
+              :options="expiryOptions"
             />
           </div>
         </div>
-        <div class="note-share-modal__grid">
+        <BButton class="note-share-modal__advanced" size="small" :aria-expanded="advanced" @click="advanced = !advanced">
+          {{ t('noteShare.moreSettings') }}
+          <SvgIcon :src="icon.noteTree.chevron" size="12" aria-hidden="true" />
+        </BButton>
+        <div v-if="advanced" class="note-share-modal__grid">
+          <div>
+            <label>{{ t('noteShare.accessCode') }}</label>
+            <p v-if="rotatingId && records.find(row => row.id === rotatingId)?.requiresCode" class="note-share-modal__scope-hint">
+              {{ t('noteShare.rotateCodeHint') }}
+            </p>
+            <BInput v-model:value="accessCode" :maxlength="12" autocomplete="off" :placeholder="t('noteShare.accessCodePlaceholder')" />
+          </div>
           <div>
             <label>{{ t('noteShare.accessLimit') }}</label>
             <BInput v-model:value="maxAccessCount" type="number" :placeholder="t('noteShare.unlimited')" />
           </div>
-          <div>
+          <div class="note-share-modal__description">
             <label>{{ t('noteShare.description') }}</label>
             <BInput v-model:value="description" :maxlength="200" :placeholder="t('noteShare.descriptionPlaceholder')" />
           </div>
         </div>
         <div class="note-share-modal__actions">
-          <BButton type="primary" :loading="submitting" @click="submitShare">
-            {{ t('noteShare.createAndCopy') }}
+          <BButton type="primary" :loading="submitting" @click="rotatingId ? confirmRotate(rotatingId) : submitShare()">
+            {{ t(rotatingId ? 'noteShare.rotate' : 'noteShare.createAndCopy') }}
           </BButton>
         </div>
-        <div v-if="lastCreatedUrl" class="note-share-modal__new-link" role="status">
-          <strong>{{ t('noteShare.newLinkReady') }}</strong>
-          <div class="note-share-modal__new-link-row">
-            <BInput v-model:value="lastCreatedUrl" readonly />
-            <BButton @click="copyLastCreatedLink">{{ t('noteShare.copyLink') }}</BButton>
-          </div>
-        </div>
-      </div>
+      </section>
 
-      <section class="note-share-modal__records" :aria-label="t('noteShare.currentLinks')">
-        <div class="note-share-modal__records-title">
-          <h3>{{ t('noteShare.currentLinks') }}</h3>
-          <span v-if="records.length">{{ records.length }}</span>
+      <section v-else class="note-share-modal__records" :aria-label="t('noteShare.currentLinks')">
+        <div ref="recordsTitle" class="note-share-modal__records-title">
+          <h3>{{ t('noteShare.currentLinks') }} <span v-if="records.length && !nextCursor && !pageHistory.length">{{ records.length }}</span></h3>
+          <BButton v-if="records.length && !trashedNotes" size="small" :disabled="loading || submitting" @click="formOpen = true">{{ t('noteShare.newLink') }}</BButton>
         </div>
         <BLoading v-if="loading" inline loading :title="t('common.loading')" />
-        <p v-else-if="!records.length" class="note-share-modal__empty">{{ t('noteShare.noLinks') }}</p>
-        <article v-for="record in records" v-else :key="record.id" class="note-share-modal__record">
+        <BButton v-else-if="listFailed" @click="loadRecords()">{{ t('common.retry') }}</BButton>
+        <p v-else-if="!records.length" class="note-share-modal__empty">{{ t(trashedNotes ? 'noteShare.noTrashedRecords' : 'noteShare.noLinks') }}</p>
+        <article v-for="record in records" v-else :key="record.id" class="note-share-modal__record" :class="{ 'is-recent': record.id === recentId }">
           <div class="note-share-modal__record-main">
             <div class="note-share-modal__record-heading">
               <strong>{{
-                t(record.scopeType === 'subtree' ? 'noteShare.subtreeScope' : 'noteShare.singleScope')
+                trashedNotes ? record.rootTitle || t('note.untitled') : t(record.scopeType === 'subtree' ? 'noteShare.subtreeScope' : 'noteShare.singleScope')
               }}</strong>
               <span class="note-share-modal__state" :class="`is-${record.state}`">{{ stateLabel(record.state) }}</span>
             </div>
             <p>
               {{ t('noteShare.linkMeta', { hint: record.tokenHint, expires: formatDate(record.expiresAt) }) }}
             </p>
-            <div class="note-share-modal__record-stats">
-              <div>
-                <span>{{ t('noteShare.accessCount') }}</span>
-                <strong>{{ record.accessCount }}</strong>
-              </div>
-              <div>
-                <span>{{ t('noteShare.limitCount') }}</span>
-                <strong>{{ record.maxAccessCount ?? t('noteShare.unlimited') }}</strong>
-              </div>
-            </div>
+            <p>{{ t('noteShare.visits', { count: record.accessCount, limit: record.maxAccessCount ?? t('noteShare.unlimited') }) }}</p>
           </div>
           <div class="note-share-modal__record-actions">
             <BButton
-              size="small"
-              :disabled="record.state !== 'active' || submitting"
-              @click="copyRecordLink(record)"
-            >
-              {{ t('noteShare.copyLink') }}
-            </BButton>
-            <BButton size="small" :disabled="record.state !== 'active' || submitting" @click="confirmRotate(record.id)">
-              {{ t('noteShare.rotate') }}
-            </BButton>
-            <BButton
+              v-if="record.state !== 'active'"
               size="small"
               type="danger"
-              :disabled="record.state !== 'active' || submitting"
-              @click="confirmRevoke(record.id)"
+              :disabled="submitting"
+              @click="confirmRecordAction(record, 'delete')"
             >
-              {{ t('noteShare.revoke') }}
+              {{ t('common.delete') }}
             </BButton>
+            <template v-else>
+              <NoteShareCopyButton
+                size="small"
+                :share-id="record.id"
+                :cached-token="record.cachedToken"
+                :initially-copied="record.id === recentId && createdAndCopied"
+                @manual="showManualUrl(record.id, $event)"
+                @copied="clearManualUrl"
+                @refresh="loadRecords()"
+                :disabled="(!record.canCopy && !record.cachedToken) || submitting"
+              />
+              <BActionMenu :items="recordMenu" :triggers="['click']" placement="bottom-right" :z-index="800"
+                :disabled="submitting" @select="handleRecordMenu(record, $event)">
+                <template #default="{ open }">
+                  <BButton size="small" :disabled="submitting" :aria-label="t('common.more')" :aria-expanded="open">
+                    <SvgIcon :src="icon.common.more" size="16" aria-hidden="true" />
+                  </BButton>
+                </template>
+              </BActionMenu>
+            </template>
+          </div>
+          <div v-if="manualId === record.id && manualUrl" class="note-share-modal__manual" @focusin="selectManualUrl">
+            <label>{{ t('noteShare.manualCopy') }}
+              <BInput :value="manualUrl" readonly />
+            </label>
           </div>
         </article>
+        <div v-if="manualUrl && listFailed" class="note-share-modal__manual" @focusin="selectManualUrl">
+          <label>{{ t('noteShare.manualCopy') }}<BInput :value="manualUrl" readonly /></label>
+        </div>
+        <div v-if="nextCursor || pageHistory.length" class="note-share-modal__actions">
+          <span aria-live="polite">{{ t('noteShare.pageNumber', { page: pageHistory.length + 1 }) }}</span>
+          <BButton size="small" :disabled="!pageHistory.length || loading || submitting" @click="changePage(false)">
+            {{ t('noteShare.previousPage') }}
+          </BButton>
+          <BButton size="small" :disabled="!nextCursor || loading || submitting" @click="changePage(true)">
+            {{ t('noteShare.nextPage') }}
+          </BButton>
+        </div>
       </section>
     </div>
   </BModal>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import NoteShareCopyButton from './NoteShareCopyButton.vue';
+  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -135,29 +169,84 @@
     createNoteShare,
     listNoteShares,
     revokeNoteShare,
+    deleteNoteShare,
     rotateNoteShare,
     forgetOwnedNoteShareToken,
     readOwnedNoteShareToken,
-    rememberOwnedNoteShareToken,
+    type NoteShareCursor,
     type NoteShareInput,
     type NoteShareRecord,
     type NoteShareScope,
   } from '@/api/noteShare';
 
-  const props = defineProps<{ note: { id: string; title?: string } }>();
+  const props = withDefaults(defineProps<{ note?: { id: string; title?: string }; trashedNotes?: boolean }>(), {
+    note: () => ({ id: '' }),
+  });
   const emit = defineEmits<{ close: [] }>();
   const visible = defineModel<boolean>('visible', { default: false });
   const { t, locale } = useI18n();
   const loading = ref(false);
   const submitting = ref(false);
-  const records = ref<NoteShareRecord[]>([]);
+  const records = ref<(NoteShareRecord & { cachedToken?: string })[]>([]);
+  const recordsTitle = ref<HTMLElement | null>(null);
+  const pageHistory = ref<(NoteShareCursor | null)[]>([]);
+  const cursor = ref<NoteShareCursor | null>(null);
+  const nextCursor = ref<NoteShareCursor | null>(null);
+  let listRequest = 0;
   const scopeType = ref<NoteShareScope>('single');
   const expiresInDays = ref<1 | 7 | 30>(7);
   const accessCode = ref('');
   const maxAccessCount = ref('');
   const description = ref('');
-  const lastCreatedToken = ref('');
-  const lastCreatedUrl = ref('');
+  const formOpen = ref(false);
+  const advanced = ref(false);
+  const listFailed = ref(false);
+  const rotatingId = ref('');
+  const recentId = ref('');
+  const createdAndCopied = ref(false);
+  const manualId = ref('');
+  const manualUrl = ref('');
+  let recentTimer: ReturnType<typeof setTimeout> | undefined;
+  const showForm = computed(() => !props.trashedNotes &&
+    (formOpen.value || (!records.value.length && !loading.value && !listFailed.value)));
+  const recordMenu = computed(() => [
+    { key: 'rotate', label: t('noteShare.rotate') },
+    { key: 'revoke', label: t('noteShare.revoke'), danger: true },
+  ]);
+
+  function selectManualUrl(event: FocusEvent) {
+    if (event.target instanceof HTMLInputElement) event.target.select();
+  }
+
+  function clearManualUrl() {
+    manualId.value = '';
+    manualUrl.value = '';
+  }
+
+  function showManualUrl(id: string, url: string) {
+    manualId.value = id;
+    manualUrl.value = url;
+  }
+
+  function closeForm() {
+    formOpen.value = false;
+    advanced.value = false;
+    rotatingId.value = '';
+    resetForm();
+  }
+
+  function handleRecordMenu(record: NoteShareRecord, key: string) {
+    if (key === 'revoke') return confirmRecordAction(record, 'revoke');
+    if (key !== 'rotate') return;
+    resetForm();
+    rotatingId.value = record.id;
+    scopeType.value = record.scopeType;
+    maxAccessCount.value = String(record.maxAccessCount ?? '');
+    description.value = record.description || '';
+    advanced.value = Boolean(record.requiresCode || record.maxAccessCount || record.description);
+    formOpen.value = true;
+  }
+
   let stateVersion = 0;
 
   const scopeOptions = computed(() => [
@@ -171,7 +260,7 @@
   ]);
 
   function currentInput(): NoteShareInput {
-    const rawLimit = String(maxAccessCount.value || '').trim();
+    const rawLimit = String(maxAccessCount.value ?? '').trim();
     return {
       scopeType: scopeType.value,
       expiresInDays: expiresInDays.value,
@@ -194,10 +283,17 @@
     loading.value = false;
     submitting.value = false;
     records.value = [];
-    lastCreatedToken.value = '';
-    lastCreatedUrl.value = '';
-    resetForm();
+    pageHistory.value = [];
+    cursor.value = nextCursor.value = null;
+    clearTimeout(recentTimer);
+    recentId.value = '';
+    createdAndCopied.value = false;
+    listFailed.value = false;
+    clearManualUrl();
+    closeForm();
   }
+
+  onBeforeUnmount(resetState);
 
   function closeModal() {
     visible.value = false;
@@ -205,22 +301,55 @@
     emit('close');
   }
 
-  async function loadRecords() {
+  async function loadRecords(quiet = false, history = pageHistory.value, target = cursor.value) {
     const version = stateVersion;
     const noteId = props.note.id;
-    if (!visible.value || !noteId) return;
-    loading.value = true;
+    if (!visible.value || (!noteId && !props.trashedNotes)) return;
+    const request = ++listRequest;
+    if (!quiet) loading.value = true;
     try {
-      const nextRecords = await listNoteShares(noteId);
-      if (version !== stateVersion || !visible.value || props.note.id !== noteId) return;
-      records.value = nextRecords;
+      const page = await listNoteShares(noteId, props.trashedNotes, target);
+      if (version !== stateVersion || request !== listRequest) return;
+      if (!page.items.length && history.length) {
+        await loadRecords(quiet, history.slice(0, -1), history[history.length - 1]);
+        return;
+      }
+      const items = [...page.items];
+      const recentIndex = target ? -1 : items.findIndex((row) => row.id === recentId.value);
+      if (recentIndex > 0) items.unshift(...items.splice(recentIndex, 1));
+      records.value = items.map((record) => ({
+        ...record,
+        cachedToken: !record.canCopy && record.state === 'active'
+          ? readOwnedNoteShareToken(record.id, record.tokenHint)
+          : undefined,
+      }));
+      cursor.value = target;
+      pageHistory.value = history;
+      nextCursor.value = page.nextCursor;
+      listFailed.value = false;
+      if (!page.items.some((row) => row.id === manualId.value && row.state === 'active')) clearManualUrl();
     } catch {
-      if (version === stateVersion && visible.value && props.note.id === noteId) {
+      if (!quiet && version === stateVersion && request === listRequest) {
+        listFailed.value = true;
         message.error(t('noteShare.loadFailed'));
       }
     } finally {
-      if (version === stateVersion && props.note.id === noteId) loading.value = false;
+      if (version === stateVersion && request === listRequest) loading.value = false;
     }
+  }
+
+  async function changePage(forward: boolean) {
+    const history = pageHistory.value;
+    if (forward && nextCursor.value) await loadRecords(false, [...history, cursor.value], nextCursor.value);
+    else if (!forward && history.length) await loadRecords(false, history.slice(0, -1), history[history.length - 1]);
+    if (history !== pageHistory.value) {
+      await nextTick();
+      recordsTitle.value?.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  function refreshVisiblePage() {
+    if (!document.hidden && !submitting.value && !loading.value) void loadRecords(true);
   }
 
   async function createAndCopy(
@@ -233,56 +362,34 @@
       const result = await create();
       if (version !== stateVersion || !visible.value || props.note.id !== noteId) return;
       if (result.replacedShareId) forgetOwnedNoteShareToken(result.replacedShareId);
-      rememberOwnedNoteShareToken(result.id, result.token);
-      lastCreatedToken.value = result.token;
+      clearManualUrl();
+      createdAndCopied.value = false;
       try {
-        lastCreatedUrl.value = await copyNoteShareUrl(result.token);
+        await copyNoteShareUrl(result.token);
+        if (version !== stateVersion) return;
+        createdAndCopied.value = true;
         message.success(t('noteShare.createdAndCopied'));
       } catch {
-        lastCreatedUrl.value = buildNoteShareUrl(result.token);
-        message.warning(t('noteShare.copyFailed'));
+        if (version !== stateVersion) return;
+        showManualUrl(result.id, buildNoteShareUrl(result.token));
+        message.warning(t('noteShare.manualCopy'));
       }
-      resetForm();
-      await loadRecords();
+      closeForm();
+      clearTimeout(recentTimer);
+      recentId.value = result.id;
+      await loadRecords(false, [], null);
+      if (version !== stateVersion) return;
+      recentTimer = setTimeout(() => { recentId.value = ''; }, 2200);
+      await nextTick();
+      recordsTitle.value?.scrollIntoView({ block: 'nearest' });
     } catch (error: any) {
       if (version === stateVersion && visible.value && props.note.id === noteId) {
         message.error(error?.message || t('noteShare.manageFailed'));
+        if (error?.code === 'NOTE_SHARE_INACTIVE') await loadRecords();
       }
     } finally {
       if (version === stateVersion && props.note.id === noteId) submitting.value = false;
     }
-  }
-
-  async function copyLastCreatedLink() {
-    if (!lastCreatedToken.value) return;
-    try {
-      await copyNoteShareUrl(lastCreatedToken.value);
-      message.success(t('noteShare.copied'));
-    } catch {
-      message.warning(t('noteShare.copyFailed'));
-    }
-  }
-
-  async function copyKnownRecordLink(record: NoteShareRecord) {
-    const token = readOwnedNoteShareToken(record.id, record.tokenHint);
-    if (!token) return false;
-    try {
-      await copyNoteShareUrl(token);
-      message.success(t('noteShare.copied'));
-    } catch {
-      message.warning(t('noteShare.copyFailed'));
-    }
-    return true;
-  }
-
-  async function copyRecordLink(record: NoteShareRecord) {
-    if (await copyKnownRecordLink(record)) return;
-    Alert.alert({
-      title: t('noteShare.copyUnavailableTitle'),
-      content: t('noteShare.copyUnavailableConfirm'),
-      okText: t('noteShare.rotateAndCopy'),
-      onOk: () => createAndCopy(() => rotateNoteShare(record.id, currentInput())),
-    });
   }
 
   function submitShare() {
@@ -291,30 +398,45 @@
   }
 
   function confirmRotate(shareId: string) {
+    const version = stateVersion;
     Alert.alert({
       title: t('noteShare.rotateTitle'),
       content: t('noteShare.rotateConfirm'),
-      onOk: () => createAndCopy(() => rotateNoteShare(shareId, currentInput())),
+      onOk: () => {
+        if (version === stateVersion && visible.value && !submitting.value) {
+          void createAndCopy(() => rotateNoteShare(shareId, currentInput()));
+        }
+      },
     });
   }
 
-  function confirmRevoke(shareId: string) {
+  function confirmRecordAction(record: NoteShareRecord, action: 'delete' | 'revoke') {
+    const shareId = record.id;
+    const version = stateVersion;
+    const noteId = props.note.id;
+    const deleting = action === 'delete';
     Alert.alert({
-      title: t('noteShare.revokeTitle'),
-      content: t('noteShare.revokeConfirm'),
+      title: t(deleting ? 'noteShare.deleteTitle' : 'noteShare.revokeTitle'),
+      content: t(record.state === 'access_limit_reached' ? 'noteShare.deleteExhaustedConfirm'
+        : deleting ? 'noteShare.deleteConfirm' : 'noteShare.revokeConfirm'),
+      okText: t(deleting ? 'common.delete' : 'noteShare.revoke'),
+      okType: 'danger',
+      cancelText: t('common.cancel'),
       onOk: async () => {
-        const version = stateVersion;
-        const noteId = props.note.id;
+        if (version !== stateVersion || !visible.value || submitting.value) return;
         submitting.value = true;
         try {
-          await revokeNoteShare(shareId);
+          if (deleting) await deleteNoteShare(shareId);
+          else await revokeNoteShare(shareId);
           if (version !== stateVersion || !visible.value || props.note.id !== noteId) return;
-          message.success(t('noteShare.revoked'));
+          message.success(t(deleting ? 'noteShare.deleted' : 'noteShare.revoked'));
           forgetOwnedNoteShareToken(shareId);
+          if (shareId === manualId.value) clearManualUrl();
           await loadRecords();
         } catch {
           if (version === stateVersion && visible.value && props.note.id === noteId) {
             message.error(t('noteShare.manageFailed'));
+            if (deleting) await loadRecords();
           }
         } finally {
           if (version === stateVersion && props.note.id === noteId) submitting.value = false;
@@ -337,9 +459,18 @@
 
   watch(
     visible,
-    (open) => {
+    (open, _previous, onCleanup) => {
       resetState();
       if (open) void loadRecords();
+      if (!open) return;
+      window.addEventListener('focus', refreshVisiblePage);
+      document.addEventListener('visibilitychange', refreshVisiblePage);
+      const timer = window.setInterval(refreshVisiblePage, 15000);
+      onCleanup(() => {
+        window.clearInterval(timer);
+        window.removeEventListener('focus', refreshVisiblePage);
+        document.removeEventListener('visibilitychange', refreshVisiblePage);
+      });
     },
     { immediate: true },
   );
@@ -365,10 +496,9 @@
     display: flex;
     gap: var(--ui-space-12, 12px);
     align-items: flex-start;
-    padding: var(--ui-space-14, 14px);
-    border: 1px solid var(--card-border-color);
-    border-radius: 12px;
-    background: var(--menu-item-bg-color);
+    padding-bottom: var(--ui-space-12, 12px);
+    border-bottom: 1px solid var(--card-border-color);
+    overflow-wrap: anywhere;
 
     strong {
       display: block;
@@ -423,7 +553,8 @@
 
   .note-share-modal__grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: var(--ui-space-12, 12px);
 
     > div {
@@ -435,44 +566,30 @@
 
   .note-share-modal__actions {
     display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
     justify-content: flex-end;
     padding-top: var(--ui-space-4, 4px);
   }
 
-  .note-share-modal__new-link {
-    display: grid;
-    gap: var(--ui-space-7, 7px);
-    padding: var(--ui-space-11, 11px);
-    color: var(--text-color);
-    border: 1px solid var(--primary-color);
-    border-radius: 10px;
-    background: var(--selected-bg-color);
-    font-size: var(--ui-font-12, 12px);
+  .note-share-modal__description,
+  .note-share-modal__manual { grid-column: 1 / -1; }
 
-    .note-share-modal__record-heading {
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-      min-width: 0;
-    }
+  .note-share-modal__manual label {
+    display: grid;
+    gap: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-12, 12px);
   }
 
-  .note-share-modal__new-link-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-
-    :deep(.b_btn) {
-      min-height: var(--ui-control-36, 36px);
-    }
+  .note-share-modal__advanced {
+    justify-self: start;
+    &[aria-expanded="false"] :deep(svg) { transform: rotate(-90deg); }
   }
 
   .note-share-modal__records {
     display: grid;
     gap: var(--ui-space-10, 10px);
-    padding-top: var(--ui-space-16, 16px);
-    border-top: 1px solid var(--card-border-color);
+
   }
 
   .note-share-modal__records-title {
@@ -481,7 +598,7 @@
     gap: var(--ui-space-8, 8px);
 
     h3 {
-      margin: 0;
+      margin: 0 auto 0 0;
       color: var(--text-color);
       font-size: var(--ui-font-14, 14px);
     }
@@ -499,8 +616,9 @@
   }
 
   .note-share-modal__record {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     gap: var(--ui-space-12, 12px);
     padding: var(--ui-space-12, 12px);
     border: 1px solid var(--card-border-color);
@@ -523,36 +641,18 @@
     }
   }
 
-  .note-share-modal__record-stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(var(--ui-layout-88, 88px), 1fr));
-    gap: var(--ui-space-8, 8px);
-    max-width: var(--ui-layout-240, 240px);
-    margin-top: var(--ui-space-8, 8px);
+  .note-share-modal__record.is-recent {
+    border-color: var(--primary-color);
+    background: var(--selected-bg-color);
+  }
 
-    > div {
-      display: grid;
-      gap: var(--ui-space-2, 2px);
-      padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px);
-      border: 1px solid var(--card-border-color);
-      border-radius: 8px;
-      background: var(--menu-item-bg-color);
-    }
-
-    span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
-      line-height: 1.35;
-    }
-
-    strong {
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-      line-height: 1.4;
-    }
+  .note-share-modal__record-heading strong {
+    overflow-wrap: anywhere;
   }
 
   .note-share-modal__state {
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
     border-radius: 999px;
     color: var(--desc-color);
@@ -575,15 +675,24 @@
   }
 
   @media (max-width: 720px) {
-    .note-share-modal__new-link-row {
-      grid-template-columns: 1fr;
+    .note-share-modal {
+      padding: var(--ui-space-16, 16px);
     }
+
+    .note-share-modal :deep(.b_btn) {
+      min-height: var(--ui-control-36, 36px);
+    }
+
+    .note-share-modal__form > .note-share-modal__actions :deep(.b_btn) {
+      width: 100%;
+    }
+
     .note-share-modal__grid {
       grid-template-columns: 1fr;
     }
 
     .note-share-modal__record {
-      flex-direction: column;
+      grid-template-columns: 1fr;
     }
 
     .note-share-modal__record-actions {

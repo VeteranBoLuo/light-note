@@ -8,9 +8,9 @@ describe('移动资料共享入口', () => {
   it('按资源中心、整理中心、知识工坊顺序复用统一图标和无筛选路由', () => {
     const actions = createMobileResourceHubActions((key) => key);
     expect(actions).toEqual([
-      { key: 'resource-center', label: 'navigation.resourceCenter', icon: icon.navigation.search },
+      { key: 'resource-center', label: 'navigation.resourceCenter', icon: icon.navigation.search, groupLabel: 'mobileNavigation.commonEntries' },
       { key: 'organize-center', label: 'organize.title', icon: icon.ai.organize },
-      { key: 'toolbox', label: 'navigation.toolbox', icon: icon.toolbox.home },
+      { key: 'toolbox', label: 'mobileNavigation.createHub.toolbox', description: 'mobileNavigation.createHub.toolboxDescription', icon: icon.toolbox.home },
     ]);
     expect(mobileResourceHubPath('resource-center')).toBe('/search');
     expect(mobileResourceHubPath('organize-center')).toBe('/organize');

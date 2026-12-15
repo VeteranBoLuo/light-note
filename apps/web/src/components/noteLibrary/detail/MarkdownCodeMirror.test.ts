@@ -121,6 +121,17 @@ describe('MarkdownCodeMirror', () => {
     expect(model.value).toBe('**正文**');
   });
 
+  it('撤销 AI 替换只恢复被替换的选段，并保留此前的编辑', async () => {
+    const { editor } = await mountEditor('请确认');
+    editor.value!.replaceRange(3, 3, '日期');
+    editor.value!.replaceRangeAsUndoStep(1, 5, '核对时间');
+    expect(editor.value!.getValue()).toBe('请核对时间');
+    editor.value!.undo();
+    expect(editor.value!.getValue()).toBe('请确认日期');
+    editor.value!.redo();
+    expect(editor.value!.getValue()).toBe('请核对时间');
+  });
+
   it('Mod+Y 重做已撤销的编辑，并阻止浏览器默认快捷键', async () => {
     const { host, editor, model } = await mountEditor('正文');
     editor.value?.applyEdit(wrapSelection({ value: '正文', selectionStart: 0, selectionEnd: 2 }, '**'));

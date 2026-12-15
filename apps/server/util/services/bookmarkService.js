@@ -1,9 +1,11 @@
+import { BOOKMARK_BATCH_MAX_URLS } from '@lightnote/shared';
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
 import { createIconBatch } from '../bookmarkIconBatchService.js';
 import { EXPLICIT_WEB_READ_MAX_BYTES, fetchWebMeta } from '../fetchWebMeta.js';
-import { enqueueResources } from '../resourceInbox.js';
+import { attachPendingStatus, enqueueResources } from '../resourceInbox.js';
 import { RESOURCE_TYPE, insertResourceTagRelations, validateUserTags } from '../resourceTags.js';
 import { archiveBookmarkBackground } from '../snapshot.js';
 import { ensureTag } from './tagService.js';
@@ -14,6 +16,22 @@ import { createBookmarkExactUrlHash } from './bookmarkExactUrlService.js';
 
 export function normalizeBookmarkUrl(value) {
   return requireBookmarkUrl(value).canonicalUrl;
+}
+
+export async function findSavedBookmarkUrls({ userId, urls, database = pool }) {
+  if (!userId || !Array.isArray(urls) || !urls.length || urls.length > BOOKMARK_BATCH_MAX_URLS ||
+      urls.some((url) => typeof url !== 'string' || url.length > 255)) {
+    throw bookmarkServiceError('BOOKMARK_BATCH_INVALID', '请提供有效的书签地址列表');
+  }
+  const exact = new Set(urls.map((url) => requireBookmarkUrl(url, { allowTextExtraction: false }).canonicalUrl));
+  const hashes = [...exact].map(createBookmarkExactUrlHash);
+  const [rows] = await database.query(
+    `SELECT DISTINCT BINARY url AS url FROM bookmark
+       WHERE user_id = ? AND del_flag = 0 AND url_exact_hash IN (${hashes.map(() => '?').join(', ')})`,
+    [userId, ...hashes],
+  );
+  // Compare the persisted bytes too, including case-sensitive paths and query parameters.
+  return rows.map((row) => String(row.url)).filter((url) => exact.has(url));
 }
 
 export function shouldResetBookmarkIcon(existingUrl, nextUrl) {
@@ -224,6 +242,13 @@ export async function createBookmark({
           tags: [],
         };
       }
+      if (captureMetadata && !addToInbox) {
+        const [existing] = await attachPendingStatus(connection, {
+          userId, resourceType: 'bookmark', items: urlDuplicates,
+        });
+        if (!transactionConnection) await connection.commit();
+        return { id: existing.id, name: existing.name, url, duplicate: true, addedToInbox: false, isPending: existing.isPending, tags: [] };
+      }
       throw bookmarkServiceError(
         'DUPLICATE_URL',
         `该网址已收藏为「${urlDuplicates[0].name}」`,
@@ -257,7 +282,7 @@ export async function createBookmark({
       description,
       id: idempotentBookmarkId,
     });
-    await connection.query('INSERT INTO bookmark SET ?', [data]);
+    await connection.query('INSERT INTO bookmark SET ?', [withSearchName(data, 'name')]);
 
     const validTagIds = await validateUserTags(connection, { tagIds: normalizedTagIds, userId });
     const ensuredTagIds = [];

@@ -58,7 +58,7 @@ describe.skipIf(!socketPath)('托管上传真实 MySQL 并发', () => {
     await state.db.query(
       'CREATE TABLE image_assets (id INT PRIMARY KEY, storage_kind VARCHAR(20), source_locator VARCHAR(500)) ENGINE=InnoDB',
     );
-    await state.db.query(`CREATE TABLE files (
+    await state.db.query(`CREATE TABLE files (search_pinyin VARCHAR(200), search_initials VARCHAR(200),
       id BIGINT PRIMARY KEY AUTO_INCREMENT, create_by VARCHAR(32), file_name VARCHAR(255),
       file_type VARCHAR(255), file_size BIGINT, directory VARCHAR(255), folder_id BIGINT,
       del_flag INT DEFAULT 0, obs_key VARCHAR(255), KEY owner_key(create_by,obs_key),

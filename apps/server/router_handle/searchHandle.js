@@ -1,4 +1,5 @@
 import { SEARCH_TYPES, GLOBAL_SEARCH_TYPES, BATCH_EDITABLE_TYPES, SUGGEST_TOTAL_LIMIT, SUGGEST_PER_TYPE_LIMIT, TODO_STATUSES, TODO_DUE_FILTERS, TYPE_LABELS, SEARCH_TEXTS, FILE_CATEGORY_LABELS, toText, stripHtml, buildSnippet, normalizeDate, normalizeLimit, normalizePage, normalizeSearchOffset, normalizeSearchType, normalizeSearchTypes, normalizeOrderedCursor, searchItemRelevance, queryRelevantSearchItems, normalizeSearchSort, normalizeSearchDate, normalizeSearchTagNames, buildDateCondition, SEARCH_ORDER_DEFINITIONS, buildSearchOrder, groupItems, buildLike, normalizeLang, formatFileSizeMb, formatFileSearchExtra, getSearchText, formatText, buildBookmarkSearchFilter, buildNoteSearchFilter, buildFileSearchFilter, buildTagSearchFilter, SEARCH_FILTER_BY_TYPE, queryBookmarks, queryNotes, queryFiles, queryTags, normalizeTodoStatus, normalizeTodoPriorities, normalizeTodoDue, buildTodoDueCondition, formatTodoDueText, buildTodoExtra, buildTodoSearchFilter, queryTodos, SEARCH_QUERY_BY_TYPE, queryGlobalMaterialItems, queryOrderedSearchItems, diversifySuggestItems, SOURCE_TYPE_BOOST, querySuggestItems, buildOrderedHasMoreByType, querySearchTagOptions } from '../util/services/resourceSearchService.js';
+import { querySearchDiscovery } from '../util/services/searchDiscovery.js';
 import pool from '../db/index.js';
 import { buildRelevantSearchQuery, relevanceReason } from '../util/searchRelevancePagination.js';
 import {
@@ -242,6 +243,11 @@ export const globalSearch = async (req, res) => {
     const userId = (req.resourceUser || req.user)?.id;
     if (!userId) return res.send(resultData(null, 400, '缺少用户信息'));
 
+    if (req.body?.mode === 'discovery') {
+      const shelf = await querySearchDiscovery(userId, normalizeLang(req.headers['x-lang']), req.body.opened);
+      return res.send(resultData(shelf));
+    }
+
     const keyword = toText(req.body?.keyword || req.body?.filters?.keyword).slice(0, 200);
     const mode = req.body?.mode === 'suggest' ? 'suggest' : 'full';
     const paginationMode = ['ordered', 'global'].includes(req.body?.paginationMode)
@@ -348,7 +354,7 @@ export const globalSearch = async (req, res) => {
             queryFiles(userId, options, lang, false),
             separateTagMatches ? Promise.resolve({ total: 0, items: [] }) : queryTags(userId, options, lang, false),
             // 待办统计只在调用方显式请求待办时才执行，既有资源调用方不承担这次查询
-            selectedTypes.includes('todo')
+            selectedTypes.includes('todo') || (paginationMode === 'ordered' && req.body.includeTodoTotal === true)
               ? queryTodos(userId, options, lang, false)
               : Promise.resolve({ total: 0, items: [] }),
             querySearchTagOptions(userId),

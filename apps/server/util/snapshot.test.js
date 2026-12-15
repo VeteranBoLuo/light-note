@@ -52,6 +52,12 @@ describe('archiveBookmark 网页读取预算', () => {
 
 describe('archive result persistence boundaries', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('书签已改网址时不对未经确认的新网址发请求', async () => {
+    mocks.poolQuery.mockResolvedValueOnce([[{ url: 'https://example.org/new' }]]);
+    expect(await archiveBookmark('u', 'b', { expectedUrl: 'https://example.org/old' }))
+      .toMatchObject({ ok: false, reason: 'RESOURCE_CHANGED' });
+    expect(mocks.fetchWebMeta).not.toHaveBeenCalled();
+  });
   it('worker fetch does not write content before lease validation', async () => {
     mocks.poolQuery.mockResolvedValueOnce([[{ url: 'https://example.com', name: 'fixture' }]]);
     mocks.fetchWebMeta.mockResolvedValueOnce({ ok: true, bodyText: 'content '.repeat(30), source: 'rendered_dom' });

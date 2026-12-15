@@ -64,8 +64,33 @@ function parseGif(bytes) {
   return dimensions('gif', uint16le(bytes, 6), uint16le(bytes, 8));
 }
 
-function parseJpeg(bytes) {
+// Inspect only the primary TIFF directory within this APP1 segment. Broken or
+// absent orientation metadata must not invalidate otherwise readable JPEGs.
+function exifSwapsAxes(segment) {
+  if (segment.length < 14 || ascii(segment, 0, 6) !== 'Exif\0\0') return false;
+  const tiff = segment.subarray(6);
+  const order = ascii(tiff, 0, 2);
+  if (order !== 'II' && order !== 'MM') return false;
+  const read16 = order === 'II' ? uint16le : uint16be;
+  const read32 = order === 'II' ? uint32le : uint32be;
+  if (read16(tiff, 2) !== 42) return false;
+  const directory = read32(tiff, 4);
+  if (directory < 8 || directory + 2 > tiff.length) return false;
+  const count = read16(tiff, directory);
+  if (directory + 2 + count * 12 > tiff.length) return false;
+  for (let i = 0; i < count; i++) {
+    const entry = directory + 2 + i * 12;
+    if (read16(tiff, entry) !== 0x0112) continue;
+    if (read16(tiff, entry + 2) !== 3 || read32(tiff, entry + 4) !== 1) return false;
+    const orientation = read16(tiff, entry + 8);
+    return orientation >= 5 && orientation <= 8;
+  }
+  return false;
+}
+
+function parseJpeg(bytes, autoOrient) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let swapAxes = false;
   let offset = 2;
   while (offset < bytes.length) {
     if (bytes[offset] !== 0xff) throw invalidImage();
@@ -79,9 +104,14 @@ function parseJpeg(bytes) {
 
     const segmentLength = uint16be(bytes, offset);
     if (segmentLength < 2 || offset + segmentLength > bytes.length) throw invalidImage();
+    if (autoOrient && marker === 0xe1 && !swapAxes) {
+      swapAxes = exifSwapsAxes(bytes.subarray(offset + 2, offset + segmentLength));
+    }
     if (JPEG_START_OF_FRAME_MARKERS.has(marker)) {
       if (segmentLength < 7) throw invalidImage();
-      return dimensions('jpg', uint16be(bytes, offset + 5), uint16be(bytes, offset + 3));
+      const width = uint16be(bytes, offset + 5);
+      const height = uint16be(bytes, offset + 3);
+      return swapAxes ? dimensions('jpg', height, width) : dimensions('jpg', width, height);
     }
     offset += segmentLength;
   }
@@ -120,9 +150,9 @@ function parseWebp(bytes) {
  * 只解析产品允许上传的 PNG、JPEG、GIF 与 WebP，且所有读取和循环均受输入长度约束。
  * 不探测 HEIF/JXL/ICNS 等未开放格式，避免通用图片探测器在恶意文件上进入无界解析。
  */
-export function safeImageSize(input) {
+export function safeImageSize(input, { autoOrient = false } = {}) {
   const bytes = assertBytes(input);
-  const result = parsePng(bytes) || parseGif(bytes) || parseJpeg(bytes) || parseWebp(bytes);
+  const result = parsePng(bytes) || parseGif(bytes) || parseJpeg(bytes, autoOrient) || parseWebp(bytes);
   if (!result) throw invalidImage();
   return result;
 }

@@ -52,6 +52,18 @@ describe('resource selection session', () => {
     s.removeConfirmed(operation, [item('a')]);
     expect(s.items).toHaveLength(1);
   });
+  it('批量标签关闭临时抽屉后仍有回执，过期提交无法改写结果', () => {
+    const s = useResourceSelectionStore();
+    s.start('notes', 'user');
+    s.setItems([item('a')]);
+    const token = s.handoffTags(s.beginOperation()!, '/noteLibrary', true);
+    s.completeTags(token, { text: '变更 1 条' });
+    s.closeTags(token);
+    expect(s.module).toBeNull();
+    s.completeTags(token, { text: '过期结果' });
+    expect(s.receipt?.text).toBe('变更 1 条');
+    expect(s.tagUpdate).toBe(1);
+  });
   it('标签往返保留会话，其他主模块导航清理，取消导航由调用方忽略', () => {
     const s = useResourceSelectionStore();
     s.start('notes', 'user');

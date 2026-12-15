@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { lockCloudObjectForPublication } from '../util/services/cloudObjectPublication.js';
 import { cloudMultipartUploads } from '../util/services/cloudMultipartUploadService.js';
 import { freezeCloudUpload, publishedUploadKey, trackCloudUpload } from '../util/services/cloudUploadFinalization.js';
@@ -555,12 +556,14 @@ router.post('/confirmUpload', async (req, res) => {
       if (existingRows.length) {
         fileId = existingRows[0].id;
         await connection.query('UPDATE files SET ? WHERE id = ? AND create_by = ?', [
-          snakeCaseKeys(fileInfo),
+          withSearchName(snakeCaseKeys(fileInfo), 'file_name'),
           fileId,
           userId,
         ]);
       } else {
-        const [insertResult] = await connection.query('INSERT INTO files SET ?', [snakeCaseKeys(fileInfo)]);
+        const [insertResult] = await connection.query('INSERT INTO files SET ?', [
+          withSearchName(snakeCaseKeys(fileInfo), 'file_name'),
+        ]);
         fileId = insertResult.insertId;
       }
       await registerCloudImage(connection, { ...fileInfo, id: fileId });

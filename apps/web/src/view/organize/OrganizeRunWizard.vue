@@ -26,11 +26,12 @@
         <p>{{ t(`organizeWizard.descriptions.${steps[step]}`) }}</p>
       </header>
 
-      <div v-if="step === 0" class="wizard-options">
+      <div v-if="step === 0" class="wizard-options resource-options">
         <BButton
           v-for="type in types"
           :key="type"
           class="wizard-option resource-option"
+          :data-type="type"
           :class="{ chosen: modelValue.resourceTypes.includes(type) }"
           :aria-pressed="modelValue.resourceTypes.includes(type)"
           :aria-label="t(`organizeWorkspace.resources.${type}`)"
@@ -252,7 +253,8 @@
         t('organizeWizard.retryPreview')
       }}</BButton>
       <div
-        ><BButton v-if="step > 0" :disabled="busy" @click="goBack(step - 1)">{{
+        ><BButton v-if="fromOverview && step === 0" :disabled="busy" type="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</BButton>
+        <BButton v-if="step > 0" :disabled="busy" @click="goBack(step - 1)">{{
           t('organizeWizard.previous')
         }}</BButton>
         <BButton
@@ -284,6 +286,7 @@
     busy: boolean;
     error: string;
     headerTarget?: HTMLElement | null;
+    fromOverview?: boolean;
     initialStep?: number;
   }>();
   const emit = defineEmits<{
@@ -292,6 +295,7 @@
     'clear-error': [];
     preview: [options: RunOptions];
     start: [];
+    cancel: [];
   }>();
   const { t } = useI18n();
   const step = ref(props.initialStep || 0),
@@ -496,12 +500,59 @@
   );
   watch(step, async () => {
     await nextTick();
-    content.value?.closest('.b-drawer-body')?.scrollTo?.({ top: 0 });
+    content.value?.closest('.b-drawer-body, .organize-wizard-modal')?.scrollTo?.({ top: 0 });
     heading.value?.focus({ preventScroll: true });
   });
 </script>
 
 <style scoped lang="less">
+  :global(.modal-content.organize-wizard-modal) {
+    padding: 0;
+    border-radius: 0 0 12px 12px;
+  }
+  .organize-wizard-modal {
+    .wizard-nav {
+      width: auto;
+      padding: var(--ui-space-14, 14px) var(--ui-space-24, 24px) 0;
+    }
+    .wizard-heading h3 { font-size: var(--ui-font-18, 18px); }
+    .wizard-footer {
+      background: var(--workspace-content);
+      padding-bottom: max(var(--ui-space-16, 16px), env(safe-area-inset-bottom));
+    }
+    .wizard-option.b_btn {
+      background: var(--workspace-content);
+      &.chosen { background: var(--workspace-purple-selected); }
+    }
+    .resource-symbol {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+    }
+    [data-type='note'] .resource-symbol {
+      color: var(--workspace-note-text);
+      background: var(--workspace-note-selected);
+    }
+    [data-type='file'] .resource-symbol {
+      color: var(--workspace-file-text);
+      background: var(--workspace-file-selected);
+    }
+    [data-type='tag'] .resource-symbol {
+      color: var(--workspace-tag-text);
+      background: var(--workspace-tag-selected);
+    }
+    @media (min-width: 768px) {
+      .resource-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .resource-option.b_btn {
+        padding: var(--ui-space-12, 12px);
+        gap: var(--ui-space-10, 10px);
+        .resource-symbol { width: var(--ui-layout-36, 36px); height: var(--ui-layout-36, 36px); }
+        .option-copy { gap: var(--ui-space-2, 2px); }
+        strong { font-size: var(--ui-font-14, 14px); }
+      }
+    }
+  }
   .run-wizard {
     color: var(--text-color);
     min-height: 100%;

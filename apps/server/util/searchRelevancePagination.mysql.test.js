@@ -38,18 +38,18 @@ describe.skipIf(!socket)('cross-type relevance pagination (isolated MySQL)', () 
     await admin.query(`CREATE DATABASE ${schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
     created = true;
     db = await mysql.createConnection({ socketPath: socket, user: 'root', database: schema });
-    await db.query(`CREATE TABLE bookmark (id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),del_flag INT DEFAULT 0,
+    await db.query(`CREATE TABLE bookmark (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),del_flag INT DEFAULT 0,
       name VARCHAR(255),description TEXT,url VARCHAR(255),create_time DATETIME(6),is_top INT DEFAULT 0,sort INT DEFAULT 0)`);
-    await db.query(`CREATE TABLE note (id VARCHAR(36) PRIMARY KEY,create_by VARCHAR(36),del_flag INT DEFAULT 0,
+    await db.query(`CREATE TABLE note (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id VARCHAR(36) PRIMARY KEY,create_by VARCHAR(36),del_flag INT DEFAULT 0,
       title VARCHAR(255),content TEXT,type VARCHAR(30) DEFAULT 'html',create_time DATETIME(6),update_time DATETIME(6),
       update_by VARCHAR(36),deleted_at DATETIME,revision INT DEFAULT 1,parent_id VARCHAR(36),tree_delete_batch_id VARCHAR(36),
       is_top INT DEFAULT 0,sort INT DEFAULT 0,KEY idx_note_parent (parent_id))`);
-    await db.query(`CREATE TABLE files (id INT PRIMARY KEY,create_by VARCHAR(36),del_flag INT DEFAULT 0,
+    await db.query(`CREATE TABLE files (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id INT PRIMARY KEY,create_by VARCHAR(36),del_flag INT DEFAULT 0,
       file_name VARCHAR(255),file_type VARCHAR(100),file_size BIGINT DEFAULT 0,folder_id INT,create_time DATETIME(6))`);
     await db.query(`CREATE TABLE folders (id INT PRIMARY KEY,name VARCHAR(255))`);
-    await db.query(`CREATE TABLE tag (id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),name VARCHAR(255),description TEXT,
+    await db.query(`CREATE TABLE tag (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),name VARCHAR(255),description TEXT,
       parent_id VARCHAR(36) DEFAULT NULL,del_flag INT DEFAULT 0,sort INT DEFAULT 0,create_time DATETIME(6),icon_url TEXT)`);
-    await db.query(`CREATE TABLE todo_items (id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),title VARCHAR(255),description TEXT,
+    await db.query(`CREATE TABLE todo_items (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id VARCHAR(36) PRIMARY KEY,user_id VARCHAR(36),title VARCHAR(255),description TEXT,
       status VARCHAR(20) DEFAULT 'pending',priority INT DEFAULT 1,due_at DATETIME(6),completed_at DATETIME,
       update_time DATETIME(6),del_flag INT DEFAULT 0,instance_state VARCHAR(20) DEFAULT 'normal')`);
     await db.query(
@@ -108,6 +108,35 @@ describe.skipIf(!socket)('cross-type relevance pagination (isolated MySQL)', () 
     );
     return res.send.mock.calls.at(-1)[0];
   }
+  it('returns both name representations with original offsets before pagination', async () => {
+    await insert('bookmark', { id: 'han', user_id: 'owner', name: '《绝区零》', search_initials: 'jql', search_pinyin: 'juequling' });
+    await insert('bookmark', { id: 'literal', user_id: 'owner', name: 'JQL' });
+    await insert('bookmark', { id: 'private', user_id: 'other', name: '绝区零', search_initials: 'jql', search_pinyin: 'juequling' });
+    for (const mode of ['full', 'suggest']) {
+      const result = await request({ keyword: 'jql', mode });
+      expect(result.data.items.map(item => item.id)).toEqual(['literal', 'han']);
+      expect(result.data.items[1].titleMatch).toMatchObject({ start: 1, end: 4, full: false });
+      const full = await request({ keyword: 'jue', mode });
+      expect(full.data.items.map(item => item.id)).toEqual(['han']);
+      expect(full.data.items[0].titleMatch).toMatchObject({ start: 1, end: 2, full: true });
+    }
+  });
+  it('matches each resource name and a related tag without duplicating resources', async () => {
+    const keys = { search_pinyin: 'chongqing', search_initials: 'cq' };
+    await insert('tag', { id: 'tg', user_id: 'owner', name: '重庆', ...keys });
+    await insert('files', { id: 9, create_by: 'owner', file_name: '重庆.pdf', ...keys });
+    await insert('note', { id: 'n', create_by: 'owner', title: '重庆', ...keys });
+    await insert('todo_items', { id: 't', user_id: 'owner', title: '重庆', ...keys });
+    await insert('bookmark', { id: 'b', user_id: 'owner', name: '攻略' });
+    await insert('resource_tag_relations', { resource_id: 'b', resource_type: 'bookmark', tag_id: 'tg', user_id: 'owner' });
+    for (const mode of ['full', 'suggest']) {
+      for (const keyword of ['cq', 'chongqing']) {
+        const result = await request({ keyword, mode });
+        expect(result.data.items.map(x => x.type).sort()).toEqual(['bookmark', 'file', 'note', 'tag', 'todo']);
+        expect(result.data.items.find(x => x.id === 'b')).toMatchObject({ matchReason: 'tag' });
+      }
+    }
+  });
   function checkPageReads(data, hasCursor) {
     const calls = pool.query.mock.calls;
     const ranked = calls.filter(([sql]) => sql.includes(') ranked_search'));

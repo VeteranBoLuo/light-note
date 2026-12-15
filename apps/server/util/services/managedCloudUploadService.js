@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import {
   lockCloudObjectForPublication,
   beginCloudObjectDeletion,
@@ -214,16 +215,19 @@ export async function insertVerifiedCloudFile(
     }
     const finalName = await uniqueCloudFileName(connection, userId, normalizeFileName(fileName));
     const [insertResult] = await connection.query('INSERT INTO files SET ?', [
-      {
-        create_by: userId,
-        file_name: finalName,
-        file_type: normalizeFileType(fileType),
-        file_size: verifiedSize,
-        directory: `${bucketBaseUrl}/files/${userId}/`,
-        folder_id: targetFolderId,
-        del_flag: 0,
-        obs_key: publicationKey,
-      },
+      withSearchName(
+        {
+          create_by: userId,
+          file_name: finalName,
+          file_type: normalizeFileType(fileType),
+          file_size: verifiedSize,
+          directory: `${bucketBaseUrl}/files/${userId}/`,
+          folder_id: targetFolderId,
+          del_flag: 0,
+          obs_key: publicationKey,
+        },
+        'file_name',
+      ),
     ]);
     const createdFile = {
       id: insertResult.insertId,

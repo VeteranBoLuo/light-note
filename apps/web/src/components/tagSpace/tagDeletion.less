@@ -1,0 +1,46 @@
+.b-alert-rich-content.tag-batch-impact {
+  text-align: start;
+  overflow-wrap: anywhere;
+  .tag-batch-targets {
+    max-height: min(24vh, var(--ui-layout-160, 160px));
+    overflow: auto;
+    font-weight: 600;
+    color: var(--text-color);
+  }
+  .tag-batch-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px) var(--ui-space-16, 16px);
+    padding: var(--ui-space-12, 12px);
+    border-radius: 8px;
+    background: var(--workspace-hover);
+    span::before {
+      content: '';
+      display: inline-block;
+      width: var(--ui-space-6, 6px);
+      height: var(--ui-space-6, 6px);
+      margin-inline-end: var(--ui-space-5, 5px);
+      vertical-align: middle;
+      border-radius: 50%;
+      background: var(--metric-color, var(--workspace-tag-text));
+    }
+    .kind-bookmark { --metric-color: var(--workspace-purple-text); }
+    .kind-file { --metric-color: var(--workspace-file-text); }
+    .kind-note { --metric-color: var(--workspace-note-text); }
+    b { color: var(--text-color); }
+  }
+  small { font-size: var(--ui-font-12, 12px); color: var(--desc-color); }
+  strong { color: var(--danger-color, var(--error-color)); }
+}
+
+.tag-batch-impact .tag-promotions {
+  padding: var(--ui-space-10, 10px);
+  border: 1px solid var(--surface-border-color);
+  border-radius: 8px;
+  font-size: var(--ui-font-13, 13px);
+  color: var(--desc-color);
+  b { color: var(--text-color); }
+  div { margin-top: var(--ui-space-4, 4px); }
+  span { color: var(--workspace-purple-text); }
+  small { display: block; }
+}

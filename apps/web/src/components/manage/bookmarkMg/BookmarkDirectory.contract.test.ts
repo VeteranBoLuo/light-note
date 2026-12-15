@@ -28,9 +28,8 @@ describe('书签管理标签目录契约', () => {
     const source = read('components/manage/bookmarkMg/BookmarkTable.vue');
     expect(source).toContain('<TagDirectoryRow');
     expect(source).toContain('const allTags = computed(() => {');
-    expect(source).toContain('tableData.value.forEach((item) => {');
-    expect(source).toContain('const canonicalTags = new Map(bookmark.tagList.map');
-    expect(source).toContain('canonicalTag?.iconUrl || t.iconUrl');
+    expect(source).toContain('<TagDirectoryBranch');
+    expect(source).toContain('useTagDirectoryTree({');
     expect(source).toContain("bookmark.loadTagList(String(user.id || ''), { showLoading: false })");
     expect(source).toContain(':icon-src="directoryTag.iconUrl || icon.manage_categoryBtn_tag"');
     expect(source).toContain('const untaggedBookmarkCount = computed(');
@@ -40,7 +39,7 @@ describe('书签管理标签目录契约', () => {
   it('普通点击保留书签筛选语义，悬停和右键菜单再提供标签空间操作', () => {
     const source = read('components/manage/bookmarkMg/BookmarkTable.vue');
     expect(source).toContain("const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu']");
-    expect(source).toContain('@activate="setBookmarkFilter(directoryTag.id)"');
+    expect(source).toContain('@activate="activateTag(directoryTag.id, setBookmarkFilter)"');
     expect(source).toContain("if (action === 'filter') setBookmarkFilter(target.id)");
     expect(source).toContain('router.push(`/tag/${target.id}`)');
     expect(source).toContain('router.push(`/manage/editBookmark/add/${target.id}`)');

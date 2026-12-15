@@ -1,15 +1,174 @@
 <template>
   <BDrawer
     :open="open"
-    :title="t('resourceOutcome.title')"
-    width="var(--ui-layout-620, 620px)"
+    :title="review ? t(selectedTool ? 'materialReview.draft' : 'materialReview.title') : t('resourceOutcome.title')"
+    :panel-class="review ? 'reviewDrawer' : ''"
+    :width="review ? 'min(var(--ui-layout-580,580px),100vw)' : 'var(--ui-layout-620,620px)'"
     :mobile-full-screen="true"
     body-padding="0"
     @close="closeDrawer"
     @after-close="handleAfterClose"
   >
-    <div class="resource-outcome-drawer">
-      <div ref="drawerScrollRef" v-auto-scrollbar class="resource-outcome-drawer__scroll">
+    <template v-if="review" #header-leading>
+      <BButton
+        v-if="selectedTool"
+        icon-only
+        class="backBtn"
+        :aria-label="t('materialReview.title')"
+        :disabled="quoting || starting"
+        @click="backToCatalog"
+      >
+        <SvgIcon :src="icon.arrow_left" size="20" />
+      </BButton>
+      <SvgIcon v-else class="drawerMark" :src="icon.ai.organize" size="23" />
+    </template>
+    <div :class="review ? 'reviewBody' : 'resource-outcome-drawer'">
+      <div
+        ref="drawerScrollRef"
+        v-auto-scrollbar
+        :class="review ? ['drawerScroll', { reading: inTurn && !selectedTool }] : 'resource-outcome-drawer__scroll'"
+      >
+        <template v-if="review">
+          <ReviewScope :key="resourcesKey" :surface="surface" :items="resources" />
+          <section v-if="selectedTool" class="workFlow surface">
+            <fieldset class="formatGroup">
+              <legend>{{ t('materialReview.layout') }}</legend>
+              <div class="formats">
+                <BButton
+                  v-for="(style, key) in formats"
+                  :key="key"
+                  block
+                  :aria-pressed="format === key"
+                  :class="{ formatActive: format === key }"
+                  :disabled="quoting || starting"
+                  @click="format = key"
+                >
+                  <span class="formatSample" :class="style" aria-hidden="true"><i /><i /><i /><i /></span>
+                  {{ t('materialReview.' + key) }}
+                  <span v-if="format === key" class="selectedMark"
+                    ><SvgIcon :src="icon.organize.check" size="14"
+                  /></span>
+                </BButton>
+              </div>
+            </fieldset>
+            <div class="requestHeader">
+              <label for="workRequest"
+                >{{ t('materialReview.request') }} <small>{{ t('materialReview.optional') }}</small></label
+              >
+              <small>{{ question.length }} / {{ requestMax }}</small>
+            </div>
+            <BInput
+              id="workRequest"
+              type="textarea"
+              v-model:value="question"
+              :rows="4"
+              :maxlength="requestMax"
+              :disabled="quoting || starting"
+              :placeholder="t('materialReview.example')"
+            />
+            <div v-if="flowError" class="resource-outcome-state is-error" role="alert">{{ flowError }}</div>
+            <div class="generateFoot">
+              <div class="generationCost">
+                <ReviewQuota tool="workshop" :remaining="workshopRemaining" />
+                <small v-if="freeCandidate">{{ t('materialReview.freeHint') }}</small>
+                <small v-else-if="!quote">{{ billingHint }}</small>
+                <strong v-if="quote">{{ quoteCostLabel }}</strong>
+                <small v-if="insufficientBilling">{{ insufficientBillingReason }}</small>
+              </div>
+              <BButton
+                type="primary"
+                :loading="starting || quoting"
+                :disabled="starting || quoting || !canQuote || insufficientBilling"
+                @click="quote ? startJob() : requestQuote()"
+                >{{
+                  t(
+                    quote
+                      ? 'resourceOutcome.confirmGenerate'
+                      : freeCandidate
+                        ? 'materialReview.generate'
+                        : 'resourceOutcome.prepareQuote',
+                  )
+                }}</BButton
+              >
+            </div>
+          </section>
+          <template v-if="open && follow && summary">
+            <AiSkillPanel
+              v-show="!selectedTool"
+              :key="resourcesKey"
+              class="surface askSection"
+              :review="follow"
+              :title="
+                t(
+                  surface === 'note_library' && resources.length === 1
+                    ? 'materialReview.noteAsk'
+                    : 'materialReview.ask',
+                )
+              "
+              :show-header="false"
+              :skill-id="summary.skillId"
+              :surface="surface"
+              :resource-refs="aiResourceRefs"
+              :actions="reviewActions"
+              :disabled="!!summary.reason"
+              :empty-text="summary.reason"
+              :initial-result="initialResult"
+              :placeholder="t('materialReview.placeholder')"
+              :show-grounding="false"
+              show-prompt
+              streaming
+              clear-prompt-on-send
+              @turn="inTurn = $event"
+              @busy="reviewBusy = $event"
+              @analysis="emit('analysis', $event)"
+            >
+              <template #result-actions="{ response, result }">
+                <BButton
+                  v-if="
+                    result?.kind === 'grounded_markdown' &&
+                    response.sources.length &&
+                    user.id &&
+                    !user.adminContext &&
+                    user.role !== 'visitor'
+                  "
+                  type="soft"
+                  size="inline"
+                  :leading-icon="icon.resource.note"
+                  :loading="creatingQuickNote"
+                  @click="saveQuickResult(response)"
+                >
+                  {{ t('aiSkills.saveAsNote') }}
+                </BButton>
+              </template>
+            </AiSkillPanel>
+            <section v-show="!selectedTool" class="workSection">
+              <div class="sectioncap">
+                <h2><SvgIcon :src="icon.toolbox.home" size="19" />{{ t('materialReview.workshop') }}</h2>
+                <ReviewQuota tool="workshop" :remaining="workshopRemaining" />
+              </div>
+              <BLoading v-if="catalogLoading" inline loading :title="t('resourceOutcome.loadingCatalog')" />
+              <BButton v-else-if="catalogError" @click="loadCatalog"
+                >{{ t('resourceOutcome.catalogFailed') }} · {{ t('common.retry') }}</BButton
+              >
+              <BButton
+                v-else-if="noteOption"
+                class="workLink"
+                :disabled="reviewBusy || !noteOption.eligible"
+                @click="selectTool(noteOption.tool)"
+              >
+                <span class="workIcon"><SvgIcon :src="icon.toolbox.materialNote" size="26" /></span>
+                <span class="workLabel"
+                  ><strong>{{ t(resources.length > 1 ? 'materialReview.merge' : 'materialReview.draft') }}</strong>
+                  <small>{{ noteOption.reason || t('materialReview.draftHint') }}</small></span
+                >
+                <SvgIcon :src="icon.arrow_right" size="18" />
+              </BButton>
+              <p v-else>{{ t('resourceOutcome.noAvailableTools') }}</p>
+              <p v-if="workshopRemaining && resources.length > 3" class="subnote">{{ t('materialReview.limit') }}</p>
+            </section>
+          </template>
+        </template>
+        <template v-else>
         <header class="resource-outcome-drawer__intro">
           <span class="resource-outcome-drawer__intro-icon" aria-hidden="true">
             <SvgIcon :src="icon.ai.organize" size="22" />
@@ -74,7 +233,7 @@
             :actions="quickPanelActions"
             :show-prompt="false"
             :show-grounding="false"
-            :auto-run-action-id="selectedQuickAction.id"
+            :auto-run-action-id="selectedQuickAction.skillId.startsWith('search.') ? undefined : selectedQuickAction.id"
             :icon-src="selectedQuickAction.icon || icon.ai.organize"
             @result-action="handleQuickResultAction"
           >
@@ -176,37 +335,9 @@
           <section class="resource-outcome-section">
             <div class="resource-outcome-section__heading">
               <div>
-                <h3>{{ t('toolbox.workbench.billingChoiceTitle') }}</h3>
-                <p>{{ t('resourceOutcome.singleBillingHint') }}</p>
+                <h3>{{ toolPriceLabel(selectedTool) }}</h3>
+                <p>{{ billingHint }}</p>
               </div>
-            </div>
-            <div
-              class="resource-outcome-billing"
-              role="radiogroup"
-              :aria-label="t('toolbox.workbench.billingChoiceTitle')"
-            >
-              <BButton
-                v-for="medium in billingChoices"
-                :key="medium.value"
-                class="resource-outcome-billing__item"
-                :class="{ 'is-selected': billingMedium === medium.value }"
-                :aria-checked="billingMedium === medium.value"
-                role="radio"
-                :disabled="quoting || starting"
-                @click="billingMedium = medium.value"
-              >
-                <SvgIcon :src="medium.icon" size="18" aria-hidden="true" />
-                <span>
-                  <strong>{{ medium.label }}</strong>
-                  <small>{{ medium.hint }}</small>
-                </span>
-                <SvgIcon
-                  v-if="billingMedium === medium.value"
-                  :src="icon.message.success"
-                  size="16"
-                  aria-hidden="true"
-                />
-              </BButton>
             </div>
           </section>
 
@@ -314,9 +445,10 @@
             </div>
           </section>
         </template>
+        </template>
       </div>
-
-      <footer v-if="selectedTool" class="resource-outcome-drawer__footer">
+      <div v-if="review" v-show="!selectedTool" ref="follow" class="reviewFollow"/>
+      <footer v-if="!review && selectedTool" class="resource-outcome-drawer__footer">
         <div class="resource-outcome-drawer__footer-copy">
           <strong>{{ quote ? quoteCostLabel : toolPriceLabel(selectedTool) }}</strong>
           <small>{{ quote ? t('resourceOutcome.readyToStart') : t('resourceOutcome.quoteBeforeStart') }}</small>
@@ -373,6 +505,9 @@
     type ToolboxQuote,
   } from '@/api/toolbox';
   import { aiResourceCountBucket, recordAiProductEvent } from '@/api/aiTelemetry';
+  import ReviewScope from '@/components/aiSkills/review/ReviewScope.vue';
+  import ReviewQuota from '@/components/aiSkills/review/ReviewQuota.vue';
+  import {useMemberToolRemaining} from '@/composables/useMemberToolRemaining';
   import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -395,7 +530,7 @@
   import { useUserStore } from '@/store';
   import { persistAiMarkdownResultAsNote, persistAiNotePreview } from '@/utils/aiNoteDraft';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { toolboxErrorMessageKey } from '@/utils/toolboxErrorPresentation';
+  import { toolboxErrorMessageKey, toolboxQuoteInvalidated } from '@/utils/toolboxErrorPresentation';
 
   type BillingMedium = 'points' | 'ai_quota';
   type DetailLevel = 'concise' | 'balanced' | 'detailed';
@@ -409,13 +544,14 @@
       surface: 'cloud_space' | 'search' | 'bookmark_manage' | 'note_library' | 'workspace';
       sourceWorkspaceId?: string;
       initialToolId?: string;
+      initialResult?: AiSkillResponse;
       quickActions?: readonly ResourceOutcomeQuickAction[];
-      initialQuickActionId?: string;
     }>(),
-    { quickActions: () => [], initialQuickActionId: '' },
+    { quickActions: () => [] },
   );
   const emit = defineEmits<{
     'update:open': [open: boolean];
+    analysis:[result: AiSkillResponse];
     'job-created': [jobId: string];
   }>();
 
@@ -436,7 +572,6 @@
   const selectedIntent = ref('');
   const question = ref('');
   const detailLevel = ref<DetailLevel>('balanced');
-  const billingMedium = ref<BillingMedium>('points');
   const quote = ref<ToolboxQuote | null>(null);
   const quoting = ref(false);
   const starting = ref(false);
@@ -491,6 +626,28 @@
         return { tool, eligible: !reason, reason };
       });
   });
+  const review = computed(() => ['note_library', 'search'].includes(props.surface) && !props.initialToolId);
+  const follow = ref<HTMLElement | null>(null);
+  const inTurn = ref(false);
+  const reviewBusy = ref(false);
+  const formats = { abstract: 'summary', outline: 'outline', excerpts: 'quotes' };
+  const format = ref<keyof typeof formats>('abstract');
+  const requestMax = TOOLBOX_PROCESSING_REQUIREMENT_MAX_CHARS - 40;
+  const noteOption = computed(() => toolOptions.value.find((item) => item.tool.id === 'material_to_note'));
+  const reviewActions = computed(() =>
+    props.quickActions.map((action) => {
+      const reason = quickActionReason(action);
+      return { ...action, reason, disabled: !!reason || action.disabled };
+    }),
+  );
+  const summary = computed(() => reviewActions.value.find((action) => action.id === 'summarize'));
+  const { remaining: workshopRemaining } = useMemberToolRemaining('workshop', () => props.open && review.value);
+  const freeCandidate = computed(
+    () =>
+      !!workshopRemaining.value &&
+      props.resources.length <= 3 &&
+      (!quote.value || quote.value.billingMedium === 'membership'),
+  );
   const visibleToolOptions = computed(() =>
     toolsExpanded.value ? toolOptions.value : toolOptions.value.slice(0, toolPreviewLimit),
   );
@@ -499,32 +656,14 @@
       ? t('settings.ai.quotaUnlimited')
       : formatAiQuotaTokens(aiQuotaStatus.value?.availableRemaining ?? aiQuotaStatus.value?.remaining, locale.value),
   );
-  const billingChoices = computed(() => {
-    const tool = selectedTool.value;
-    if (!tool) return [];
-    return [
-      ...(tool.billingMedia.includes('ai_quota')
-        ? [
-            {
-              value: 'ai_quota' as const,
-              icon: icon.settings.ai,
-              label: t('toolbox.workbench.aiQuotaBilling'),
-              hint: t('toolbox.workbench.aiQuotaBillingHint', { balance: aiQuotaBalanceLabel.value }),
-            },
-          ]
-        : []),
-      ...(tool.billingMedia.includes('points')
-        ? [
-            {
-              value: 'points' as const,
-              icon: icon.toolbox.coin,
-              label: t('toolbox.workbench.pointsBilling'),
-              hint: t('toolbox.workbench.pointsBillingHint', { min: tool.price.min, max: tool.price.max }),
-            },
-          ]
-        : []),
-    ];
-  });
+  const billingMedium = computed<BillingMedium>(() =>
+    selectedTool.value?.billingMedia.includes('ai_quota') ? 'ai_quota' : 'points',
+  );
+  const billingHint = computed(() =>
+    billingMedium.value === 'ai_quota'
+      ? t('toolbox.workbench.aiQuotaBillingHint', { balance: aiQuotaBalanceLabel.value })
+      : t('toolbox.pointsRule'),
+  );
   const detailOptions = computed<Array<{ value: DetailLevel; label: string }>>(() => [
     { value: 'concise', label: t('toolbox.workbench.detailConcise') },
     { value: 'balanced', label: t('toolbox.workbench.detailBalanced') },
@@ -539,7 +678,7 @@
   });
   const canQuote = computed(() => Boolean(selectedTool.value && !toolEligibilityReason(selectedTool.value)));
   const insufficientBilling = computed(() => {
-    if (!quote.value) return false;
+    if (!quote.value || quote.value.billingMedium==='membership') return false;
     if (quote.value.billingMedium === 'points') {
       return growth.value?.points != null && Number(growth.value.points) < quote.value.quotedPoints;
     }
@@ -554,9 +693,11 @@
     ),
   );
   const quoteCostLabel = computed(() =>
-    quote.value?.billingMedium === 'ai_quota'
-      ? t('toolbox.workbench.aiQuotaActualUsage')
-      : t('toolbox.pointsExact', { points: quote.value?.quotedPoints || 0 }),
+    quote.value?.billingMedium === 'membership'
+      ? t('materialReview.benefit')
+      : quote.value?.billingMedium === 'ai_quota'
+        ? t('toolbox.workbench.aiQuotaActualUsage')
+        : t('toolbox.pointsExact', { points: quote.value?.quotedPoints || 0 }),
   );
   const resourcesKey = computed(() =>
     props.resources.map((resource) => `${resource.type}:${resource.id}:${resource.version || ''}`).join('|'),
@@ -587,7 +728,7 @@
   function toolPriceLabel(tool: ToolboxCatalogItem) {
     if (tool.price.kind === 'free') return t('toolbox.free');
     if (tool.billingMedia.includes('ai_quota')) {
-      return t('toolbox.billingChoiceRange', { min: tool.price.min, max: tool.price.max });
+      return t('toolbox.workbench.aiQuotaBilling');
     }
     return t('toolbox.points', { min: tool.price.min, max: tool.price.max });
   }
@@ -638,7 +779,6 @@
     selectedQuickActionId.value = '';
     selectedToolId.value = tool.id;
     selectedIntent.value = isToolboxWorkflowTool(tool.id) ? TOOLBOX_WORKFLOW_PRESENTATION[tool.id].defaultIntent : '';
-    billingMedium.value = tool.billingMedia.includes('ai_quota') ? 'ai_quota' : 'points';
     question.value = '';
     detailLevel.value = 'balanced';
     quote.value = null;
@@ -706,7 +846,7 @@
             version: resource.version,
           })),
           options: {
-            question: question.value.trim(),
+            question: review.value ? [t('materialReview.layout')+' · '+t('materialReview.'+format.value),question.value.trim()].join('\n').trim() : question.value.trim(),
             intent: selectedIntent.value || undefined,
             detailLevel: detailLevel.value,
           },
@@ -714,6 +854,10 @@
       });
       if (version !== stateVersion) return;
       quote.value = result;
+      if (review.value && result.billingMedium==='membership') {
+        await startJob();
+        return;
+      }
       await Promise.all([
         loadGrowth(true),
         result.billingMedium === 'ai_quota' ? loadAiQuota({ force: true }) : Promise.resolve(),
@@ -762,6 +906,7 @@
       await closeAndNavigate(`/toolbox/task/${job.id}`);
     } catch (error: any) {
       if (version !== stateVersion) return;
+      if (toolboxQuoteInvalidated(error)) quote.value = null;
       flowError.value = t(toolboxErrorMessageKey(error, 'toolbox.workbench.startFailed'));
       message.error(flowError.value);
     } finally {
@@ -771,7 +916,7 @@
 
   async function saveQuickResult(response: AiSkillResponse) {
     const version = stateVersion;
-    const action = selectedQuickAction.value;
+    const action = review.value ? summary.value : selectedQuickAction.value;
     if (!action || creatingQuickNote.value) return;
     creatingQuickNote.value = true;
     try {
@@ -849,7 +994,6 @@
     selectedIntent.value = '';
     question.value = '';
     detailLevel.value = 'balanced';
-    billingMedium.value = 'points';
     quote.value = null;
     quoting.value = false;
     starting.value = false;
@@ -864,23 +1008,21 @@
   }
 
   watch(
-    [() => props.open, resourcesKey, () => props.initialQuickActionId],
+    [() => props.open, resourcesKey],
     ([open]) => {
       if (!open) {
         stateVersion += 1;
         return;
       }
       resetState();
+      inTurn.value=false;
+      reviewBusy.value=false;
+      format.value='abstract';
       resetDrawerScroll();
-      const initialQuickAction = props.quickActions.find((action) => action.id === props.initialQuickActionId);
-      if (initialQuickAction && !quickActionReason(initialQuickAction)) {
-        selectQuickAction(initialQuickAction);
-      } else {
-        void loadCatalog();
-        if (user.id && user.role !== 'visitor') {
-          void loadGrowth();
-          void loadAiQuota();
-        }
+      void loadCatalog();
+      if (user.id && user.role !== 'visitor') {
+        void loadGrowth();
+        void loadAiQuota();
       }
       void recordAiProductEvent('ai_entry_opened', {
         surface: props.surface,
@@ -902,7 +1044,7 @@
     { flush: 'sync' },
   );
 
-  watch([question, detailLevel, selectedIntent, billingMedium], () => {
+  watch([format, question, detailLevel, selectedIntent, billingMedium], () => {
     quote.value = null;
     flowError.value = '';
   });
@@ -1250,16 +1392,14 @@
   }
 
   .resource-outcome-intent.b_btn.is-selected,
-  .resource-outcome-detail-options :deep(.b_btn.is-selected),
-  .resource-outcome-billing__item.b_btn.is-selected {
+  .resource-outcome-detail-options :deep(.b_btn.is-selected) {
     border: 2px solid var(--primary-color);
     color: var(--primary-color);
     background: var(--card-background);
     font-weight: 650;
   }
 
-  .resource-outcome-intent small,
-  .resource-outcome-billing__item small {
+  .resource-outcome-intent small {
     color: var(--desc-color);
     font-size: var(--ui-font-11, 11px);
     font-weight: 400;
@@ -1304,41 +1444,6 @@
     height: auto;
     min-height: var(--ui-control-38, 38px);
     border-radius: 10px;
-  }
-
-  .resource-outcome-billing {
-    display: grid;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .resource-outcome-billing__item.b_btn {
-    position: relative;
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-64, 64px);
-    justify-content: flex-start;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-38, 38px) var(--ui-space-9, 9px) var(--ui-space-12, 12px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 11px;
-    background: var(--workspace-panel-bg-color);
-    line-height: 1.4;
-    text-align: left;
-    white-space: normal;
-  }
-
-  .resource-outcome-billing__item > span {
-    min-width: 0;
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .resource-outcome-billing__item > :deep(svg:last-child) {
-    position: absolute;
-    top: var(--ui-space-12, 12px);
-    right: var(--ui-space-12, 12px);
   }
 
   .resource-outcome-state {
@@ -1464,11 +1569,16 @@
 
     .resource-outcome-drawer__footer {
       min-height: 70px;
+      flex-wrap: wrap;
       padding-right: max(12px, env(safe-area-inset-right));
       padding-left: max(12px, env(safe-area-inset-left));
     }
 
     .resource-outcome-drawer__footer-copy {
+      flex: 1 0 100%;
+    }
+
+    .resource-outcome-drawer__footer-copy small {
       display: none;
     }
 
@@ -1486,8 +1596,7 @@
   }
 
   :global(html.light-note-mobile-rendering .resource-outcome-intent.b_btn.is-selected),
-  :global(html.light-note-mobile-rendering .resource-outcome-detail-options .b_btn.is-selected),
-  :global(html.light-note-mobile-rendering .resource-outcome-billing__item.b_btn.is-selected) {
+  :global(html.light-note-mobile-rendering .resource-outcome-detail-options .b_btn.is-selected) {
     border-color: var(--primary-color);
     color: var(--primary-color);
     background: var(--card-background);

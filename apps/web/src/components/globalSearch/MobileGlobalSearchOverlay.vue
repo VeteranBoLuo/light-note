@@ -1,36 +1,30 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="gs-layer" :style="layerStyle" role="dialog" aria-modal="true" @keydown.esc="cancel">
-      <header class="gs-layer__head">
-        <BButton class="gs-layer__back" :aria-label="t('common.back')" @click="cancel">
-          <SvgIcon :src="icon.noteDetail.back" size="19" aria-hidden="true" />
-        </BButton>
-        <div class="gs-layer__input">
-          <BInput
-            id="mobile-global-search-input"
-            ref="inputRef"
-            v-model:value="keyword"
-            :placeholder="t('featureShortcut.placeholder')"
-            height="38px"
-            clearable
-            @enter="submitFullSearch"
-          >
-            <template #prefix>
-              <SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" />
-            </template>
-          </BInput>
-        </div>
-        <BButton class="gs-layer__cancel" @click="cancel">{{ t('globalSearch.cancel') }}</BButton>
-      </header>
-
-      <PublicSearchScopeControl class="gs-layer__scope" publication-entry @publish="openPublications" />
+    <div
+      v-if="open"
+      class="gs-layer"
+      :style="layerStyle"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('globalSearch.placeholder')"
+      @keydown.esc="cancel"
+    >
+      <QuickSearchHeader
+        ref="inputRef"
+        v-model="keyword"
+        mobile
+        :placeholder="t('featureShortcut.mobilePlaceholder')"
+        @enter="submitFullSearch"
+        @close="cancel"
+        @publish="openPublications"
+      />
       <p v-if="publicFailed" class="gs-layer__public-error" role="status">{{ t('publicResources.publicFailed') }}</p>
-      <div class="gs-layer__body">
+      <div v-auto-scrollbar class="gs-layer__body">
         <template v-if="!trimmedKeyword">
           <section v-if="featuredEntries.length" class="gs-layer__section">
             <div class="gs-layer__section-head">
               <span>{{ t('featureShortcut.featured') }}</span>
-              <BButton class="gs-layer__text-action" @click="openUpdateLogs">
+              <BButton type="text" class="gs-layer__text-action" @click="openUpdateLogs">
                 {{ t('featureShortcut.updateLogs') }} ›
               </BButton>
             </div>
@@ -47,13 +41,13 @@
           <section v-if="recentKeywords.length" class="gs-layer__section">
             <div class="gs-layer__section-head">
               <span>{{ t('globalSearch.recent') }}</span>
-              <BButton class="gs-layer__text-action" @click="clearRecentKeywords">
+              <BButton type="text" class="gs-layer__text-action" @click="clearRecentKeywords">
                 {{ t('globalSearch.clearRecent') }}
               </BButton>
             </div>
             <div class="gs-layer__recent">
               <BButton v-for="word in recentKeywords" :key="word" class="gs-layer__chip" @click="applyRecent(word)">
-                {{ word }}
+                <span>{{ word }}</span>
               </BButton>
             </div>
           </section>
@@ -64,17 +58,22 @@
             </div>
             <div class="gs-layer__types">
               <span v-for="type in GLOBAL_SEARCH_TYPES" :key="type" class="gs-layer__type" :class="`is-${type}`">
-                <SvgIcon :src="typeIcons[type]" size="14" aria-hidden="true" />
+                <SvgIcon :src="typeIcons[type]" size="17" aria-hidden="true" />
                 {{ t(`resourceCenter.types.${type}`) }}
               </span>
               <span class="gs-layer__type is-feature">
-                <SvgIcon :src="icon.toolbox.arrow" size="14" aria-hidden="true" />
+                <SvgIcon :src="icon.navigation.portal" size="17" aria-hidden="true" />
                 {{ t('featureShortcut.searchable') }}
               </span>
             </div>
           </section>
 
-          <p v-if="!recentKeywords.length" class="gs-layer__hint">{{ t('globalSearch.emptyHint') }}</p>
+          <p v-if="!recentKeywords.length" class="gs-layer__hint">
+            {{ t('globalSearch.emptyHint') }}
+            <template v-if="publicScope.eligible && publicScope.caps.enabled">
+              {{ t(publicScope.included ? 'globalSearch.publicIncludedHint' : 'globalSearch.publicExcludedHint') }}
+            </template>
+          </p>
         </template>
 
         <template v-else>
@@ -98,7 +97,7 @@
           <div v-else-if="failed" class="gs-layer__state" role="alert">
             <strong>{{ t('globalSearch.failedTitle') }}</strong>
             <span>{{ t('globalSearch.failedDesc') }}</span>
-            <BButton type="primary" size="small" @click="retry">{{ t('common.retry') }}</BButton>
+            <BButton type="primary" @click="retry">{{ t('common.retry') }}</BButton>
           </div>
 
           <template v-else-if="items.length">
@@ -113,7 +112,7 @@
               @open="openItem"
               @locate="locateItem"
             />
-            <BButton class="gs-layer__view-all" @click="submitFullSearch">
+            <BButton type="soft" block class="gs-layer__view-all" @click="submitFullSearch">
               {{ t('globalSearch.viewAll') }}
             </BButton>
           </template>
@@ -121,7 +120,7 @@
           <div v-else class="gs-layer__state">
             <strong>{{ t('globalSearch.noResultTitle', { keyword: trimmedKeyword }) }}</strong>
             <span>{{ t('globalSearch.noResultDesc') }}</span>
-            <BButton type="primary" size="small" @click="submitFullSearch">
+            <BButton type="primary" @click="submitFullSearch">
               {{ t('globalSearch.openFullSearch') }}
             </BButton>
           </div>
@@ -132,13 +131,13 @@
 </template>
 
 <script setup lang="ts">
-  import PublicSearchScopeControl from '@/components/publicResources/PublicSearchScopeControl.vue';
+  import QuickSearchHeader from '@/components/search/QuickSearchHeader.vue';
+  import { clearGlobalSearchCache } from '@/api/searchCache';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import GlobalSearchSuggestionItem from '@/components/globalSearch/GlobalSearchSuggestionItem.vue';
   import icon from '@/config/icon';
@@ -169,7 +168,7 @@
     { allowPublicScope: true },
   );
 
-  const inputRef = ref<InstanceType<typeof BInput> | null>(null);
+  const inputRef = ref<InstanceType<typeof QuickSearchHeader> | null>(null);
   const layerHeight = ref('');
   const layerTop = ref('0px');
 
@@ -296,12 +295,13 @@
 
   watch(open, (visible) => {
     if (visible) {
+      clearGlobalSearchCache();
       void publicScope.ensure(true);
       void featured.ensure();
       syncViewport();
       window.visualViewport?.addEventListener('resize', syncViewport);
       window.visualViewport?.addEventListener('scroll', syncViewport);
-      void nextTick(() => document.getElementById('mobile-global-search-input')?.focus());
+      void nextTick(() => inputRef.value?.focus());
       return;
     }
     window.visualViewport?.removeEventListener('resize', syncViewport);
@@ -324,11 +324,6 @@
 </script>
 
 <style scoped lang="less">
-  .gs-layer__scope {
-    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
-    border-bottom: 1px solid var(--workspace-border);
-    flex-shrink: 0;
-  }
   .gs-layer__public-error {
     font-size: var(--ui-font-12, 12px);
     color: var(--warning-color);
@@ -346,191 +341,139 @@
     background: var(--surface-page-bg, var(--background-color));
   }
 
-  .gs-layer__head {
-    height: 56px;
-    padding: 0 8px 0 4px;
-    flex: 0 0 56px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    border-bottom: 1px solid var(--surface-divider-color);
-  }
-
-  .gs-layer__back {
-    width: 38px;
-    min-width: 38px;
-    height: 38px;
-    padding: 0;
-    border-radius: 11px;
-    color: var(--text-color);
-    background: transparent !important;
-  }
-
-  .gs-layer__input {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .gs-layer__input :deep(.b-input) {
-    border-radius: 10px;
-    font-size: 13px;
-  }
-
-  .gs-layer__cancel {
-    flex: 0 0 auto;
-    height: 38px;
-    padding: 0 8px;
-    color: var(--desc-color);
-    background: transparent !important;
-    font-size: 13px;
-  }
-
   .gs-layer__body {
     min-height: 0;
     flex: 1 1 auto;
-    padding: 10px 10px calc(16px + env(safe-area-inset-bottom));
+    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px) calc(var(--ui-space-16, 16px) + env(safe-area-inset-bottom));
     overflow-y: auto;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
 
   .gs-layer__section + .gs-layer__section {
-    margin-top: 16px;
-  }
-
-  .gs-layer__section-head {
-    padding: 0 4px;
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: var(--desc-color);
-    font-size: 12px;
-  }
-
-  .gs-layer__section-head--tight {
-    margin-bottom: 4px;
-  }
-
-  .gs-layer__text-action {
-    height: 26px;
-    padding: 0 6px;
-    color: var(--primary-color);
-    background: transparent !important;
-    font-size: 12px;
-  }
-
-  .gs-layer__recent {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .gs-layer__chip {
-    max-width: 100%;
-    height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 999px;
-    color: var(--text-color);
-    background: var(--card-background) !important;
-    font-size: 12px;
-  }
-
-  .gs-layer__types {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .gs-layer__type {
-    height: 28px;
-    padding: 0 10px;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border-radius: 999px;
-    color: var(--desc-color);
-    background: var(--workspace-panel-bg-color);
-    font-size: 12px;
-  }
-
-  .gs-layer__type.is-bookmark {
-    color: var(--resource-bookmark-color);
-  }
-
-  .gs-layer__type.is-note {
-    color: var(--resource-note-color);
-  }
-
-  .gs-layer__type.is-file {
-    color: var(--resource-file-color);
-  }
-
-  .gs-layer__type.is-tag {
-    color: var(--resource-tag-color);
-  }
-
-  .gs-layer__type.is-todo {
-    color: var(--primary-color);
-  }
-
-  .gs-layer__type.is-feature {
-    border: 1px solid color-mix(in srgb, var(--primary-color) 40%, transparent);
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
+    margin-top: var(--ui-space-22, 22px);
   }
 
   .gs-layer__features {
     margin-bottom: var(--ui-space-16, 16px);
   }
 
-  .gs-layer__hint {
-    margin: 20px 4px 0;
+  .gs-layer__section-head {
+    margin-bottom: var(--ui-space-8, 8px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     color: var(--desc-color);
-    font-size: 12px;
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 600;
+  }
+
+  .gs-layer__section-head--tight {
+    margin-bottom: var(--ui-space-4, 4px);
+  }
+
+  .gs-layer__text-action.b_btn {
+    padding: 0;
+    font-size: var(--ui-font-13, 13px);
+  }
+
+  .gs-layer__recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+  }
+
+  .gs-layer__chip {
+    max-width: 100%;
+    padding: 0 var(--ui-space-10, 10px);
+    border-radius: 999px;
+    color: var(--text-color);
+    background: var(--surface-subtle-bg, var(--hover-background));
+    font-size: var(--ui-font-13, 13px);
+  }
+
+  .gs-layer__chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gs-layer__types {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ui-space-8, 8px);
+  }
+
+  .gs-layer__type {
+    min-height: var(--ui-control-40, 40px);
+    padding: 0 var(--ui-space-2, 2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-4, 4px);
+    border-radius: 10px;
+    color: var(--text-color);
+    background: var(--surface-subtle-bg, var(--hover-background));
+    font-size: var(--ui-font-13, 13px);
+  }
+
+  .gs-layer__type.is-bookmark { --type-color: var(--resource-bookmark-color); }
+  .gs-layer__type.is-note { --type-color: var(--resource-note-color); }
+  .gs-layer__type.is-file { --type-color: var(--resource-file-color); }
+  .gs-layer__type.is-todo { --type-color: var(--todo-module-color); }
+  .gs-layer__type.is-tag {
+    --type-color: var(--resource-tag-color);
+    order: 1;
+  }
+  .gs-layer__type.is-feature { order: 1; }
+  .gs-layer__type > :first-child {
+    flex-shrink: 0;
+    color: var(--type-color, var(--primary-color));
+  }
+
+  .gs-layer__hint {
+    margin: var(--ui-space-20, 20px) var(--ui-space-4, 4px) 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
     text-align: center;
   }
 
   .gs-layer__skeleton {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--ui-space-10, 10px);
   }
 
   .gs-layer__skeleton-row {
-    height: 54px;
+    height: var(--ui-layout-54, 54px);
     border-radius: 12px;
     background: var(--workspace-panel-bg-color);
     animation: gs-skeleton 1.3s ease-in-out infinite;
   }
 
   .gs-layer__state {
-    padding: 40px 20px;
+    padding: var(--ui-space-40, 40px) var(--ui-space-20, 20px);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: var(--ui-space-8, 8px);
     text-align: center;
   }
 
   .gs-layer__state strong {
-    font-size: 14px;
+    font-size: var(--ui-font-14, 14px);
   }
 
   .gs-layer__state span {
     color: var(--desc-color);
-    font-size: 12px;
+    font-size: var(--ui-font-12, 12px);
   }
 
   .gs-layer__view-all {
-    width: 100%;
-    height: 42px;
-    margin-top: 10px;
-    border: 1px solid color-mix(in srgb, var(--primary-color) 42%, transparent);
+    height: var(--ui-control-44, 44px);
+    margin-top: var(--ui-space-12, 12px);
     border-radius: 12px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 8%, transparent) !important;
-    font-size: 13px;
+    font-weight: 600;
   }
 
   @keyframes gs-skeleton {

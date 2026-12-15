@@ -1,0 +1,121 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createApp, nextTick, ref } from 'vue';
+import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import i18n from '@/i18n';
+import { useUserStore } from '@/store';
+import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
+import { resetMobileOverlayHistoryForTests } from '@/utils/mobileOverlayHistory';
+import BookmarkEdit from './BookmarkEdit.vue';
+import BookmarkEditMobile from './BookmarkEditMobile.vue';
+
+const api = vi.hoisted(() => ({ apiBasePost: vi.fn(), apiQueryPost: vi.fn() }));
+vi.mock('@/http/request', () => api);
+vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { success: vi.fn() } }));
+vi.mock('@/components/noteLibrary/detail/ResourceBacklinks.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/components/publicResources/PublicResourceSavedSource.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/composables/useMemberToolRemaining', () => ({ useMemberToolRemaining: () => ({ remaining: null }) }));
+
+let cleanup: () => void;
+afterEach(() => {
+  cleanup?.();
+  resetMobileOverlayHistoryForTests();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+function button(text: string, root: ParentNode = document) {
+  return [...root.querySelectorAll('button')].find((el) => el.textContent?.trim() === text)!;
+}
+
+function fill(input: HTMLInputElement, text: string) {
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+it.each([false, true])('在书签表单内取消或创建标签时保留草稿（mobile=%s）', async (mobile) => {
+  if (mobile) vi.stubGlobal('innerWidth', 390);
+  const existing = { id: 'old', name: '已有标签' };
+  const bookmark = { id: 'b1', name: '原书签', url: 'https://example.com/', description: '' };
+  api.apiQueryPost.mockImplementation(async (path: string) => ({
+    status: 200,
+    data: path.endsWith('/getBookmarkDetail') ? bookmark : [existing],
+  }));
+  api.apiBasePost.mockImplementation(async (path: string) => {
+    if (path.endsWith('/getTagEditorData')) {
+      const resources = [bookmark, { id: 'b2', name: '其他书签' }].map(({ id, name }) => ({
+        type: 'bookmark',
+        rawId: id,
+        name,
+      }));
+      return { status: 200, data: { resources } };
+    }
+    if (path.endsWith('/addTag')) return { status: 200, data: { id: 'new' } };
+    throw new Error(path);
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/manage/editBookmark/:id', component: mobile ? BookmarkEditMobile : BookmarkEdit }],
+  });
+  const path = '/manage/editBookmark/b1';
+  await router.push(path);
+  const app = createApp(RouterView);
+  app.use(createPinia()).use(router).use(i18n);
+  app.provide(MOBILE_LAYOUT_CONTEXT, ref(mobile));
+  app.directive('click-log', {});
+  useUserStore().setUserInfo({ id: 'owner', role: 'user' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  app.mount(host);
+  cleanup = () => {
+    app.unmount();
+    host.remove();
+  };
+
+  const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+  await vi.waitFor(() => expect(trigger.textContent).toContain(existing.name));
+  const title = host.querySelector<HTMLInputElement>('#bookmark-editor-name')!;
+  fill(title, '未保存的书签');
+  for (const action of ['取消', '保存']) {
+    trigger.click();
+    await nextTick();
+    button('新增标签').click();
+    await nextTick();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await vi.waitFor(() => expect(dialog.textContent).toContain('其他书签'));
+    expect(dialog.textContent).not.toContain(bookmark.name);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    const name = dialog.querySelector('input')!;
+    expect(name.value).toBe('');
+    if (mobile && action === '取消') {
+      fill(name, '待确认');
+      window.history.back();
+      await vi.waitFor(() => expect(button('继续编辑')).toBeDefined());
+      button('继续编辑').click();
+      await vi.waitFor(() => expect(button('继续编辑')).toBeUndefined());
+      expect(name.value).toBe('待确认');
+      window.history.back();
+      await vi.waitFor(() => expect(button('放弃并离开')).toBeDefined());
+      button('放弃并离开').click();
+    } else {
+      if (action === '保存') fill(name, '  新标签  ');
+      button(action, dialog).click();
+    }
+    await vi.waitFor(() => expect(document.contains(dialog)).toBe(false));
+    expect(router.currentRoute.value.fullPath).toBe(path);
+    expect(title.value).toBe('未保存的书签');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.textContent).toContain(existing.name);
+    if (action === '取消') expect(trigger.textContent).not.toContain('新标签');
+    else expect(trigger.textContent).toContain('新标签');
+  }
+  expect(api.apiBasePost).toHaveBeenCalledWith(
+    '/api/bookmark/addTag',
+    expect.objectContaining({
+      name: '新标签',
+      bookmarkList: [],
+    }),
+  );
+  expect(api.apiBasePost).toHaveBeenCalledTimes(3);
+});

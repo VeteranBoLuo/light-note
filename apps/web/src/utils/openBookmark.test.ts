@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const user = { preferences: { openBookmarkIn: 'newTab' as 'newTab' | 'current' } };
+import { personalDeskOwner, readDesk } from './deskHistory';
+
+const user = { id: 'u', role: 'user', preferences: { openBookmarkIn: 'newTab' as 'newTab' | 'current' } };
 const warning = vi.fn();
 
 vi.mock('@/store', () => ({ useUserStore: () => user }));
@@ -16,9 +18,27 @@ const { openBookmarkUrl } = await import('./openBookmark');
 describe('openBookmarkUrl', () => {
   beforeEach(() => {
     user.preferences.openBookmarkIn = 'newTab';
+    localStorage.clear();
     warning.mockReset();
     vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
+  });
+
+  it('校验通过后在跳转前写入，存储不可用也能打开', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const read = () => readDesk(personalDeskOwner(user)).opened.map((entry) => entry.key);
+    openBookmarkUrl('javascript:alert(1)', { resourceId: 'bad' });
+    openBookmarkUrl('https://example.com');
+    expect(read()).toEqual([]);
+    const beforeNavigate = vi.fn(() => read());
+    openBookmarkUrl('https://example.com', { resourceId: 'b1', beforeNavigate });
+    expect(beforeNavigate).toHaveReturnedWith(['bookmark-b1']);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(openBookmarkUrl('https://example.com', { resourceId: 'b2' })).toBe(true);
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(read()).toEqual(['bookmark-b1']);
   });
 
   it('打开旧的小红书 HTTP 短链前自动升级为 HTTPS', () => {

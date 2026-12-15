@@ -124,10 +124,5 @@
     white-space: nowrap;
   }
 
-  .gs-feature :deep(.gs-highlight) {
-    padding: 0 var(--ui-space-1, 1px);
-    border-radius: 3px;
-    color: inherit;
-    background: color-mix(in srgb, var(--primary-color) 25%, transparent);
-  }
+
 </style>

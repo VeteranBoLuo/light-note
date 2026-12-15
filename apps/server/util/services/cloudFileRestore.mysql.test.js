@@ -45,7 +45,7 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
     );
     await state.db.query('CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, role VARCHAR(32), del_flag INT) ENGINE=InnoDB');
     await state.db.query("INSERT INTO user VALUES ('u','user',0), ('other','user',0)");
-    await state.db.query(`CREATE TABLE files (id INT PRIMARY KEY, create_by VARCHAR(32), file_name VARCHAR(255),
+    await state.db.query(`CREATE TABLE files (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id INT PRIMARY KEY, create_by VARCHAR(32), file_name VARCHAR(255),
       obs_key VARCHAR(512), del_flag INT, deleted_at DATETIME NULL,
       file_type VARCHAR(100), file_size BIGINT,
       KEY owner_name(create_by,file_name)) ENGINE=InnoDB`);

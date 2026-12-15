@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { queueLegacyObjectRetirement } from './cloudLegacyObjectLifecycle.js';
 import {
   reserveRenameStage,
@@ -149,8 +150,8 @@ export async function renameOwnedCloudFile(connection, { userId, id, name, prese
   const retiredInTransaction =
     sourceKey !== targetKey && (await queueLegacyObjectRetirement(connection, userId, sourceKey));
   await connection.query(
-    'UPDATE files SET file_name=?,obs_key=?,directory=? WHERE id=? AND create_by=? AND del_flag=0',
-    [finalName, targetKey, `${bucketBaseUrl}/files/${userId}/`, id, userId],
+    'UPDATE files SET ?,obs_key=?,directory=? WHERE id=? AND create_by=? AND del_flag=0',
+    [withSearchName({ file_name: finalName }, 'file_name'), targetKey, `${bucketBaseUrl}/files/${userId}/`, id, userId],
   );
   return {
     name: finalName,

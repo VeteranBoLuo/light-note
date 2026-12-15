@@ -19,7 +19,7 @@
       aria-hidden="true"
     />
     <span v-if="showHash" aria-hidden="true">#</span>
-    <span class="resource-tag-chip__text">{{ tag.name }}</span>
+    <span class="resource-tag-chip__text"><slot name="label">{{ tag.name }}</slot></span>
     <slot name="suffix" />
   </BChip>
 
@@ -34,7 +34,7 @@
   >
     <BButton class="resource-tag-chip__label tag-detail-label" :disabled="disabled" @click.stop="emit('click', $event)">
       <span v-if="showHash" aria-hidden="true">#</span>
-      <span class="resource-tag-chip__text">{{ tag.name }}</span>
+      <span class="resource-tag-chip__text"><slot name="label">{{ tag.name }}</slot></span>
     </BButton>
     <BTooltip
       v-if="hasDetail"

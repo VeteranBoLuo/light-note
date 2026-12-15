@@ -9,12 +9,19 @@
     :show-back="!bookmark.isMobile"
     @back="goBack"
   >
+    <template #feedback>
+      <InlineReceipt v-model="receipt">
+        <BButton v-if="receipt?.tone === 'warning'" type="text" size="small" :disabled="loading || actionPending"
+          @click="fetchList({ preserveRange: true, preserveSelection: true })">{{ t('common.reviewTrash') }}</BButton>
+      </InlineReceipt>
+    </template>
     <template #actions>
+      <BButton type="text" :disabled="listLocked" @click="shareRecordsOpen = true">{{ $t('noteShare.trashedRecords') }}</BButton>
       <BButton :loading="restoringAll" :disabled="!trashTotal || listLocked" @click="confirmRestoreAll">
         {{ $t('trash.restoreAll') }}
       </BButton>
       <BButton
-        type="text"
+        type="secondary"
         class="trash-danger-outline"
         :loading="emptyingAll"
         :disabled="!trashTotal || listLocked"
@@ -277,13 +284,14 @@
         {{ $t('trash.restoreSelected') }}<template v-if="selectedIds.length"> ({{ selectedIds.length }})</template>
       </BButton>
       <BButton
-        type="text"
+        type="secondary"
         class="trash-danger-outline"
         :disabled="!selectedIds.length || listLocked"
         @click="confirmDelete(selectedItems)"
         >{{ $t('trash.permanentDeleteShort') }}</BButton
       >
     </MobileStickyActionBar>
+    <NoteShareModal v-if="shareRecordsOpen" v-model:visible="shareRecordsOpen" trashed-notes />
     <MobilePageActionsDrawer
       v-model:open="mobileActionsOpen"
       :object-title="activeMobileItem ? $t('trash.itemActions') : $t('trash.title')"
@@ -313,7 +321,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, ref, watch } from 'vue';
+  import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
@@ -336,11 +344,14 @@
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
   import MobileListRow from '@/components/mobile/MobileListRow.vue';
   import MobileStickyActionBar from '@/components/mobile/MobileStickyActionBar.vue';
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { recordOperation } from '@/api/commonApi';
 
+  const NoteShareModal = defineAsyncComponent(() => import('@/components/noteLibrary/share/NoteShareModal.vue'));
+  const shareRecordsOpen = ref(false);
   const { t, locale } = useI18n();
   const router = useRouter();
   const bookmark = bookmarkStore();
@@ -353,6 +364,8 @@
     initialized,
     scopePending,
     actionPending,
+    receipt,
+    fetchList,
     listLocked,
     emptyingAll,
     restoringAll,
@@ -438,6 +451,7 @@
         icon: icon.filterPanel.check,
         disabled: listLocked.value || !items.value.length,
       },
+      { key: 'share-records', label: t('noteShare.trashedRecords'), icon: icon.share, disabled: listLocked.value },
       {
         key: 'restore-all',
         label: t('trash.restoreAll'),
@@ -504,10 +518,14 @@
       selectedIds.value = [];
       mobileBatchMode.value = true;
     } else if (action.key === 'restore-all') confirmRestoreAll();
+    else if (action.key === 'share-records') shareRecordsOpen.value = true;
     else if (action.key === 'empty-all') confirmEmptyAll();
     else if (action.key === 'restore-item' && item) confirmRestore(item);
     else if (action.key === 'delete-item' && item) confirmDelete(item);
   }
+  watch(scopePending, (pending) => {
+    if (pending) shareRecordsOpen.value = false;
+  });
   // Appending pages must never exit batch mode or clear existing selections.
   watch(selectionResetVersion, () => {
     mobileBatchMode.value = false;
@@ -678,19 +696,16 @@
   .trash-restore.b_btn {
     color: var(--workspace-purple-text, var(--primary-color));
   }
-  .trash-delete.b_btn,
-  .trash-danger-outline.b_btn {
+  .trash-delete.b_btn:enabled,
+  .trash-danger-outline.b_btn:where(:enabled, .loading) {
     color: var(--danger-color);
-    &:hover,
-    &:focus-visible {
-      color: var(--danger-color);
-    }
-    &:disabled {
-      color: var(--disabled-color, var(--desc-color));
-    }
   }
   .trash-danger-outline.b_btn {
-    border: 1px solid var(--danger-color);
+    --btn-padding: var(--ui-space-10, 10px);
+    &:where(:enabled, .loading) {
+      border-color: var(--danger-color);
+      background: transparent;
+    }
   }
   .trash-empty-state {
     height: 100%;

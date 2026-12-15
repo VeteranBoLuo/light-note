@@ -6,6 +6,7 @@
           <label for="bookmark-editor-url">
             {{ $t('bookmarkMg.bookmarkUrl') }} <span class="required-mark">*</span>
           </label>
+          <MemberToolAllowanceLink v-if="remaining !== null" tool="bookmark" :remaining="remaining" />
         </div>
         <div class="bookmark-url-row">
           <BInput
@@ -108,23 +109,29 @@
       <div class="bookmark-field">
         <div class="bookmark-field__heading">
           <label>{{ $t('bookmarkMg.relatedTag') }}</label>
-          <span class="bookmark-field__hint">{{ $t('bookmarkEditor.optional') }}</span>
+          <span class="bookmark-field__hint">
+            {{ $t(tagLimitReached ? 'quickSave.tagMax' : 'bookmarkEditor.optional') }}
+          </span>
         </div>
         <BSelect
           v-model:value="bookmarkData.relatedTags"
           class="bookmark-tag-select"
+          variant="default"
+          :aria-label="$t('bookmarkMg.relatedTag')"
           mode="multiple"
           chip-tone="tag"
+          search-in-dropdown
           :max-tag-count="3"
-          :options="tagOptions"
+          :options="selectableTags"
           :placeholder="$t('bookmarkEditor.tagPlaceholder')"
           :show-search="true"
           :filter-option="SelectionSearch"
         >
-          <template #dropdown-footer>
+          <template v-if="user.adminContext?.mode !== 'readonly'" #dropdown-footer="{ close }">
             <BButton
               class="bookmark-add-tag"
-              @click="$emit('addTag')"
+              :disabled="tagLimitReached || saving || generating || resolvingUrl"
+              @click="openTagDialog(close)"
               v-click-log="{ module: '书签详情', operation: '下拉里新增标签' }"
             >
               <SvgIcon :src="icon.common.add" size="16" />
@@ -132,6 +139,13 @@
             </BButton>
           </template>
         </BSelect>
+        <TagEditorDialog
+          v-if="tagDialogOpen"
+          v-model:visible="tagDialogOpen"
+          tag-id="add"
+          :exclude-bookmark-id="bookmarkData.id"
+          @saved="(id, name) => emit('tagCreated', id, name)"
+        />
       </div>
 
       <div class="bookmark-field bookmark-description-field">
@@ -179,7 +193,14 @@
 </template>
 
 <script lang="ts" setup>
-  import { ref } from 'vue';
+  import MemberToolAllowanceLink from '@/view/membership/MemberToolAllowanceLink.vue';
+  import { useMemberToolRemaining } from '@/composables/useMemberToolRemaining';
+  import { computed, ref, watch } from 'vue';
+  import { useUserStore } from '@/store';
+  import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { BOOKMARK_TAG_LIMIT } from '@/config/bookmarkCfg';
+  import { buildResourceReadScope } from '@/utils/resourceReadScope';
+  import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
   import BookmarkRecognitionNotice from '@/components/bookmark/BookmarkRecognitionNotice.vue';
   import type { BookmarkRecognitionFailure } from '@/utils/bookmarkRecognitionFailure';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -210,6 +231,10 @@
     { mobile: false, showActions: true },
   );
 
+  const { remaining, refresh } = useMemberToolRemaining('bookmark');
+  watch(() => props.generating, (busy, wasBusy) => {
+    if (wasBusy && !busy) void refresh();
+  });
   const bookmarkData = defineModel<BookmarkEditorData>('bookmarkData', { required: true });
   const saveSnapshot = defineModel<boolean>('saveSnapshot', { default: true });
   const nameInput = ref<InstanceType<typeof BInput> | null>(null);
@@ -224,9 +249,40 @@
     stopGenerate: [];
     submit: [];
     cancel: [];
-    addTag: [];
+    tagCreated: [id: string, name: string];
     viewSnapshot: [];
   }>();
+
+  const user = useUserStore();
+  const tagDialogOpen = ref(false);
+  const tagLimitReached = computed(() => bookmarkData.value.relatedTags.length >= BOOKMARK_TAG_LIMIT);
+  const selectableTags = computed(() =>
+    tagLimitReached.value
+      ? props.tagOptions.map((tag) => ({ ...tag, disabled: !bookmarkData.value.relatedTags.includes(tag.value) }))
+      : props.tagOptions,
+  );
+  let restoreTagFocus: (() => void) | undefined;
+
+  function openTagDialog(close: () => void) {
+    close();
+    if (blockGuestWrite('add-tag')) return;
+    restoreTagFocus = close;
+    tagDialogOpen.value = true;
+  }
+
+  watch(
+    tagDialogOpen,
+    (open) => {
+      if (open) return;
+      restoreTagFocus?.();
+      restoreTagFocus = undefined;
+    },
+    { flush: 'post' },
+  );
+
+  watch([() => buildResourceReadScope(user), () => bookmarkData.value.id], () => {
+    tagDialogOpen.value = false;
+  });
 
   function handleGenerateClick() {
     if (props.resolvingUrl || props.saving) return;
@@ -264,13 +320,6 @@
 
     &:hover:not(:disabled) {
       color: var(--primary-color);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-
-    &:disabled {
-      color: var(--desc-color);
-      opacity: 0.55;
     }
   }
 
@@ -458,13 +507,6 @@
     }
   }
 
-  :deep(.bookmark-tag-select .select-trigger) {
-    min-height: var(--ui-control-40, 40px);
-    border-color: var(--surface-border-color);
-    border-radius: 8px;
-    background: var(--card-background);
-  }
-
   .bookmark-add-tag {
     width: 100%;
     height: var(--ui-control-32, 32px);
@@ -556,8 +598,7 @@
       justify-content: center;
     }
 
-    :deep(.b-input),
-    :deep(.bookmark-tag-select .select-trigger) {
+    :deep(.b-input) {
       min-height: 44px;
       height: 44px;
     }

@@ -97,13 +97,14 @@ export async function saveBookmarkSnapshotInTransaction(connection, userId, book
 }
 
 // 归档指定书签的网页正文(抓取 + 落库,幂等覆盖)。校验书签归属当前用户。
-export async function archiveBookmark(userId, bookmarkId, { signal, persist = true, retry = true } = {}) {
+export async function archiveBookmark(userId, bookmarkId, { signal, persist = true, retry = true, expectedUrl } = {}) {
   const [rows] = await pool.query('SELECT id, url, name FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0', [
     bookmarkId,
     userId,
   ]);
   if (!rows.length) return { ok: false, reason: 'not_found', msg: '书签不存在' };
   const url = rows[0].url;
+  if (expectedUrl !== undefined && url !== expectedUrl) return archiveFailure('RESOURCE_CHANGED');
   if (!url) return { ok: false, reason: 'no_url', msg: '该书签没有网址' };
   let meta = await fetchWebMeta(url, {
     bodyLimit: SNAPSHOT_LIMIT,

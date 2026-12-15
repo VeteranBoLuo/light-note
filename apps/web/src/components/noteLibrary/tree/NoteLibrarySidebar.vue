@@ -1,7 +1,22 @@
 <template>
   <nav class="note-library-sidebar" :aria-label="t('note.libraryNavigation')">
     <div v-if="tabs.length > 1" class="note-library-sidebar__head">
-      <BTabs v-model:active-tab="activeTab" :options="tabs" variant="segment" />
+      <BTabs v-model:active-tab="activeTab" :options="tabs" variant="segment">
+        <template #label="{ tab }">
+          <BTooltip v-if="tab.disabled" class="note-sidebar-tab" :title="t('note.openForOutline')" always>
+            <SvgIcon :src="icon.account.lock" size="15" aria-hidden="true" />
+            {{ tab.label }}
+          </BTooltip>
+          <span v-else class="note-sidebar-tab">
+            <SvgIcon
+              :src="tab.key === 'directory' ? icon.resource.note : icon.noteDetail.toolbar.bulletList"
+              size="15"
+              aria-hidden="true"
+            />
+            {{ tab.label }}
+          </span>
+        </template>
+      </BTabs>
       <BTooltip v-if="collapsible" :title="t('note.collapsePageSidebar')" :shortcut="sidebarShortcut">
         <BButton
           class="note-library-sidebar__collapse"
@@ -13,7 +28,7 @@
       </BTooltip>
     </div>
 
-    <div v-if="activeTab === 'directory'" class="note-directory-panel">
+    <div v-if="directoryEnabled" v-show="activeTab === 'directory'" class="note-directory-panel">
       <div class="note-library-sidebar__search-row">
         <BInput
           v-model:value="directorySearch"
@@ -26,16 +41,9 @@
             <SvgIcon :src="icon.navigation.search" size="14" aria-hidden="true" />
           </template>
         </BInput>
-        <!-- 只有一个页签时不单独占一行标题栏，收起按钮跟在搜索框后面。 -->
-        <BTooltip v-if="collapsible && tabs.length <= 1" :title="t('note.collapsePageSidebar')" :shortcut="sidebarShortcut">
-          <BButton
-            class="note-library-sidebar__collapse"
-            :aria-label="t('note.collapsePageSidebar')"
-            @click="emit('collapse')"
-          >
-            <SvgIcon :src="icon.noteTree.panelLeftClose" size="16" aria-hidden="true" />
-          </BButton>
-        </BTooltip>
+        <span v-if="searchActive && !searchLoading && !treeError" class="note-tree-search-count">
+          {{ searchMatchCount }}
+        </span>
       </div>
       <BButton
         class="note-tree-root"
@@ -52,7 +60,6 @@
       >
         <SvgIcon :src="icon.noteTree.root" size="17" aria-hidden="true" />
         <span>{{ t('note.knowledgeRoot') }}</span>
-        <span class="note-tree-root-count">{{ searchActive ? searchMatchCount : rootItems.length }}</span>
       </BButton>
 
       <div
@@ -112,7 +119,7 @@
       <p v-if="treeError" class="note-tree-error">{{ t('note.treeLoadFailed') }}</p>
     </div>
 
-    <div v-else class="note-sidebar-outline">
+    <div v-if="activeTab === 'outline'" class="note-sidebar-outline">
       <slot name="outline" />
     </div>
   </nav>
@@ -220,8 +227,8 @@
   const sidebarShortcut = getWorkspacePanelShortcutLabel('sidebar');
   const activeTab = defineModel<'directory' | 'outline'>('mode', { default: 'directory' });
   const tabs = computed(() => [
-    ...(props.directoryEnabled ? [{ key: 'directory', label: t('note.pagesTab') }] : []),
-    ...(props.outlineEnabled || props.surface === 'detail' ? [{ key: 'outline', label: t('note.outlineTab') }] : []),
+    ...(props.directoryEnabled ? [{ key: 'directory', label: t('note.pagesTab'), disabled: false }] : []),
+    { key: 'outline', label: t('note.outlineTab'), disabled: props.surface !== 'detail' && !props.outlineEnabled },
   ]);
   const rootItems = computed(() => props.childrenByParent[NOTE_TREE_ROOT_KEY] || []);
   const treeScrollRef = ref<HTMLElement | null>(null);
@@ -235,20 +242,23 @@
   watch(
     tabs,
     (options) => {
-      if (options.some((option) => option.key === activeTab.value)) return;
-      const first = options[0]?.key;
+      const available = options.filter((option) => !option.disabled);
+      if (available.some((option) => option.key === activeTab.value)) return;
+      const first = available[0]?.key;
       if (first === 'directory' || first === 'outline') activeTab.value = first;
     },
     { immediate: true },
   );
   watch(
-    treeScrollRef,
-    (element) => {
+    [treeScrollRef, activeTab],
+    ([element, tab]) => {
       activeRevealAttemptId += 1;
       if (!element) {
         restoredTreeScrollElement = null;
         return;
       }
+      // 大纲下的目录保留挂载，但隐藏时没有可用的滚动高度。
+      if (tab !== 'directory') return;
       // 路由切换时先恢复用户原来的树滚动位置，再由当前页定位做最终校正。
       // 两段逻辑分开等待 nextTick 会形成竞态：后执行的旧位置恢复可能覆盖当前页定位。
       if (props.surface === 'detail' && restoredTreeScrollElement !== element) {
@@ -363,20 +373,68 @@
     }
   }
 
-  :deep(.tab-container.is-segment) {
-    flex: 0 0 auto;
-    width: 100%;
+  .note-library-sidebar__head :deep(.tab-container.is-segment) {
+    gap: var(--ui-space-2, 2px);
+    padding: var(--ui-space-3, 3px);
+    border: 0;
+    border-radius: 10px;
+    background: var(--workspace-canvas);
   }
 
-  :deep(.is-segment .tab) {
+  .note-library-sidebar__head :deep(.is-segment .tab) {
     flex: 1;
     justify-content: center;
+    min-height: var(--ui-control-28, 28px);
+    padding: 0;
+    line-height: 1.4;
+    border: 1px solid transparent;
+    border-radius: 7px;
+  }
+  .note-library-sidebar__head :deep(.tab:not([aria-disabled]):not(.is-active)) {
+    color: var(--text-color);
+    font-weight: 500;
+    &:hover {
+      color: var(--workspace-purple-text);
+    }
+  }
+  .note-library-sidebar__head :deep(.tab.is-active) {
+    background: var(--workspace-content);
+    border-color: var(--workspace-border);
+    color: var(--workspace-purple-text);
+    box-shadow: 0 1px 3px rgba(27, 28, 62, 0.06);
+  }
+  .note-library-sidebar__head :deep(.tab:focus-visible) {
+    outline: 2px solid var(--workspace-purple-text);
+    outline-offset: -2px;
+  }
+  .note-library-sidebar__head :deep(.tab > span),
+  .note-sidebar-tab {
+    display: flex;
+    align-self: stretch;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-5, 5px);
   }
 
   .note-directory-panel,
   .note-sidebar-outline {
     flex: 1;
     min-height: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .note-directory-panel,
+    .note-sidebar-outline {
+      animation: note-sidebar-in 160ms ease-out;
+    }
+  }
+  @keyframes note-sidebar-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .note-library-sidebar__head :deep(.tab) { transition: none; }
   }
 
   .note-directory-panel {
@@ -444,8 +502,9 @@
     }
   }
 
-  .note-tree-root-count {
-    margin-left: auto;
+  .note-tree-search-count {
+    flex: 0 0 auto;
+    color: var(--workspace-note-text);
     font-size: var(--ui-font-11, 11px);
     font-variant-numeric: tabular-nums;
   }
@@ -554,6 +613,5 @@
   .note-library-sidebar { .workspace-navigation-colors(note); }
   .note-tree-root:hover { .workspace-navigation-hover(); }
   .note-tree-root.is-browse-scope { .workspace-navigation-selected(); }
-  .note-tree-root-count { color: var(--workspace-note-stat); }
   .note-tree-root.is-browse-scope { border-color: var(--workspace-note-stat); }
 </style>

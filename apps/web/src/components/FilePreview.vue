@@ -108,13 +108,15 @@
         >
           <!-- 1. PDF预览 -->
           <PdfPreview
+            ref="pdfPreviewRef"
             v-if="(previewType === 'pdf' || previewType === 'converted-pdf') && effectiveFileUrl"
             :key="previewAttempt"
             :src="effectiveFileUrl"
             :file-name="fileInfo.fileName"
             :initial-page="pdfStartPage || undefined"
-            :excerpt="!previewAccess || previewAccess.kind === 'owner' ? pdfExcerpt : undefined"
-            @excerpt-docked="pdfExcerptDocked = $event"
+            :excerpt="ownedPreview ? pdfExcerpt : undefined"
+            :explain-file-id="ownedPreview ? fileInfo.id : undefined"
+            @excerpt-docked="excerptDocked = $event"
             class="preview-pdf-viewer"
             @rendered="onRendered"
             @error="onPdfError"
@@ -125,9 +127,8 @@
             v-else-if="previewType === 'archive' && derivedReady"
             :file-id="String(fileInfo.id)"
             :preview-ticket="sharePreviewTicket"
-            :community-chat-public-id="
-              previewAccess?.kind === 'community_chat_file' ? previewAccess.publicId : undefined
-            "
+            :community-chat-public-id="chatFileAccess?.publicId"
+            :community-chat-peer-id="chatFileAccess?.peerId"
             @error="onDerivedPreviewError"
           />
 
@@ -268,7 +269,7 @@
           </div>
 
           <!-- 7. 文本文件预览 -->
-          <div v-else-if="previewType === 'text'" class="text-preview-container">
+          <div v-else-if="previewType === 'text'" ref="textWorkspace" class="text-preview-container">
             <CloudTextFileEditor
               v-if="textEditing"
               ref="textEditorRef"
@@ -313,11 +314,22 @@
               v-else
               v-show="!textEditing"
               :class="{ 'text-wrap': wrapText, 'text-no-wrap': !wrapText }"
+              ref="plainTextRef"
               class="preview-text"
               @scroll="onTextScroll"
-            >
-                {{ textContent }}
-            </pre>
+            >{{ textContent }}</pre>
+            <small v-if="textTruncated && !textEditing" class="text-truncated">{{ t('cloudSpace.previewPanel.contentTruncated') }}</small>
+            <ContentSelectionMenu
+              v-if="ownedPreview && visible && !textEditing && !loading && !error && textContent"
+              :key="previewAttempt"
+              ref="textMenuRef"
+              :workspace="textWorkspace"
+              :viewport="isMarkdownFile ? markdownContainerRef : plainTextRef"
+              :content="isMarkdownFile ? markdownContainerRef : plainTextRef"
+              :excerpt="pdfExcerpt"
+              :source="fileInfo.id ? { type: 'file', id: fileInfo.id } : undefined"
+              @excerpt-docked="excerptDocked = $event"
+            />
           </div>
 
           <!-- 8. 不支持预览的文件类型 -->
@@ -334,18 +346,18 @@
         <!-- 手机上 PDF 底部摘录条出现时先让开，选区消失后恢复。 -->
         <div
           v-if="
-            !loading && !isHtmlFullscreen && !pdfExcerptDocked && !textEditing && (showNext || sourceDownloadUrl || canEditText)
+            !loading && !isHtmlFullscreen && !excerptDocked && !textEditing && (showNext || sourceDownloadUrl || canEditText)
           "
           class="preview-controls"
         >
           <div v-if="showNext" class="preview-control-group">
             <BTooltip :title="t('cloudSpace.previewPanel.previous')">
-              <BButton size="small" @click="handlePrev" class="action-btn">
+              <BButton size="small" :aria-label="t('cloudSpace.previewPanel.previous')" @click="handlePrev" class="action-btn">
                 <SvgIcon :src="icon.arrow_left" size="17" />
               </BButton>
             </BTooltip>
             <BTooltip :title="t('cloudSpace.previewPanel.next')">
-              <BButton size="small" @click="handleNext" class="action-btn">
+              <BButton size="small" :aria-label="t('cloudSpace.previewPanel.next')" @click="handleNext" class="action-btn">
                 <SvgIcon :src="icon.arrow_left" size="17" class="next-icon" />
               </BButton>
             </BTooltip>
@@ -353,7 +365,7 @@
           <span v-if="showNext && (sourceDownloadUrl || canEditText)" class="control-divider"></span>
           <div v-if="sourceDownloadUrl || canEditText" class="preview-control-group">
             <BTooltip v-if="sourceDownloadUrl" :title="t('cloudSpace.previewPanel.download')">
-              <BButton size="small" @click="downloadFile" class="action-btn">
+              <BButton size="small" :aria-label="t('cloudSpace.previewPanel.download')" @click="downloadFile" class="action-btn">
                 <SvgIcon :src="icon.cloudSpace.download" size="17" />
               </BButton>
             </BTooltip>
@@ -399,6 +411,8 @@
 
 <script setup lang="ts">
   import { useForegroundLoading } from '@/composables/useForegroundLoading';
+  import { useUserStore } from '@/store';
+  import { personalDeskOwner, recordDeskVisit } from '@/utils/deskHistory';
   import { captureResourceOpen } from '@/utils/resourceReuseRuntime';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -407,6 +421,7 @@
   import { imagePreviewMessageKey } from '@/utils/imagePreviewMessage';
   import { isImagePreviewCandidate } from '@lightnote/shared/file-category';
   import VideoPreview from '@/components/base/VideoPreview.vue';
+  import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
   import PdfPreview from '@/components/cloudSpace/PdfPreview.vue';
   import { takeRememberedPdfPage } from '@/utils/pdfExcerptHandoff';
   import type { PdfExcerptHandler } from '@/utils/pdfExcerpt';
@@ -418,7 +433,7 @@
   import icon from '@/config/icon.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import { announceNativeDownloadStart } from '@/composables/useAndroidDownloadProgress';
-  import { getCommunityChatFileDownload } from '@/api/communityChatApi';
+  import { getCommunityChatFileDownload, getCommunityChatImageDownload } from '@/api/communityChatApi';
   import { getFileShareDownload, requestAndroidDownload } from '@/http/common.ts';
   import {
     prepareCommunityChatFilePreview,
@@ -479,7 +494,8 @@
     previewAccess?:
       | { kind: 'share'; token: string; accessCode?: string }
       | { kind: 'owner' }
-      | { kind: 'community_chat_file'; publicId: string };
+      | { kind: 'community_chat_file'; publicId: string; peerId?: string }
+      | { kind: 'community_chat_image'; publicId: string };
     /**
      * 嵌入在页面局部（如笔记参考栏）：不全屏、不锁页面滚动、不占用移动返回栈，
      * Esc 与左右键交给宿主页面；标题与关闭由宿主自行提供。
@@ -501,6 +517,7 @@
   }>();
 
   const showNext = computed(() => !!props.showNext);
+  const chatFileAccess = computed(() => props.previewAccess?.kind === 'community_chat_file' ? props.previewAccess : null);
   const { t } = useI18n();
 
   // 内部状态
@@ -508,7 +525,13 @@
   useForegroundLoading(() => props.visible && loading.value);
   const previewAttempt = ref(0);
   const pdfStartPage = ref(0);
-  const pdfExcerptDocked = ref(false);
+  const ownedPreview = computed(() => !props.previewAccess || props.previewAccess.kind === 'owner');
+  const textWorkspace = ref<HTMLElement | null>(null);
+  const plainTextRef = ref<HTMLElement | null>(null);
+  const textMenuRef = ref<InstanceType<typeof ContentSelectionMenu> | null>(null);
+  const textTruncated = ref(false);
+  const excerptDocked = ref(false);
+  const pdfPreviewRef = ref<{ closeExplanation: () => boolean } | null>(null);
   const error = ref(false);
   const errorMessage = ref('');
   const previewFailureCode = ref('');
@@ -672,7 +695,8 @@
   const unsupportedTypes = ['unsupported'];
   const isMarkdownFile = computed(() => {
     const fileName = props.fileInfo?.fileName?.toLowerCase() || '';
-    return fileName?.endsWith('.md') || fileName?.endsWith('.markdown');
+    if (fileName.lastIndexOf('.') > 0) return fileName.endsWith('.md') || fileName.endsWith('.markdown');
+    return /^text\/(?:x-)?markdown(?:\s*;|$)/i.test(props.fileInfo?.fileType || '');
   });
 
   function buildHeadingId(text: string) {
@@ -815,6 +839,29 @@
     },
   );
 
+  const user = useUserStore();
+  // 同一次预览的重试、派生文件轮询和编辑后重新加载都只记一次。
+  let pendingVisitOwner = '';
+  watch(
+    () => (props.visible && ownedPreview.value ? props.fileInfo?.id : null),
+    (id) => {
+      pendingVisitOwner = id ? personalDeskOwner(user) : '';
+    },
+    { immediate: true },
+  );
+  watch(
+    [loading, error, () => props.fileInfo?.id, () => props.visible],
+    () => {
+      const id = props.fileInfo?.id;
+      if (!pendingVisitOwner || !id || loading.value || error.value || unsupportedTypes.includes(previewType.value)) return;
+      if (props.visible && ownedPreview.value && pendingVisitOwner === personalDeskOwner(user)) {
+        recordDeskVisit(user, 'file', id);
+      }
+      pendingVisitOwner = '';
+    },
+    { flush: 'post' },
+  );
+
   watch(
     () => props.textEditScope,
     () => {
@@ -837,7 +884,7 @@
     }
     const requestAttempt = ++previewAttempt.value;
     if (!retryDerived) pdfStartPage.value = props.initialPage || (file?.id ? takeRememberedPdfPage(String(file.id)) : 0) || 0;
-    pdfExcerptDocked.value = false;
+    excerptDocked.value = false;
     cancelPreviewPolling();
     htmlAbortController?.abort();
     htmlAbortController = null;
@@ -848,18 +895,33 @@
     errorMessage.value = '';
     previewFailureCode.value = '';
     textContent.value = '';
+    textTruncated.value = false;
     markdownContent.value = '';
     resetImageView();
     resetHtmlPreview();
     resetDerivedPreviewState();
     try {
+      const access = props.previewAccess;
+      if (access?.kind === 'community_chat_image') {
+        const sourceUrl = await fetchChatImageSource(access.publicId);
+        if (requestAttempt !== previewAttempt.value || !props.visible) return;
+        imageSourceState.value = {
+          fileId: access.publicId,
+          previewType: 'image',
+          formatId: '',
+          status: 'ready',
+          errorCode: '',
+          pollAfterMs: 0,
+        };
+        sharedSourceFileUrl.value = sourceUrl;
+        return;
+      }
       if (isImageCandidate.value) {
-        const access = props.previewAccess;
         const state =
           access?.kind === 'share'
             ? await prepareSharedFilePreview(access.token, String(access.accessCode || '').trim(), retryDerived)
             : access?.kind === 'community_chat_file'
-              ? await resolveCommunityChatFilePreview(access.publicId)
+              ? await resolveCommunityChatFilePreview(access.publicId, access.peerId)
               : await resolveOwnedFilePreview(String(file.id));
         if (requestAttempt !== previewAttempt.value || !props.visible) return;
         if (state.previewType !== 'image' && state.errorCode !== 'IMAGE_SOURCE_UNSUPPORTED') {
@@ -893,16 +955,15 @@
         sharedSourceFileUrl.value = result.downloadUrl;
       }
       if (
-        props.previewAccess?.kind === 'community_chat_file' &&
+        access?.kind === 'community_chat_file' &&
         !effectiveFileUrl.value &&
         !unsupportedTypes.includes(previewType.value)
       ) {
-        const expectedFileId = activePreviewFileId;
-        const response = await getCommunityChatFileDownload(props.previewAccess.publicId);
+        const response = await getCommunityChatFileDownload(access.publicId, access.peerId);
+        if (requestAttempt !== previewAttempt.value || !props.visible) return;
         if (response?.status !== 200 || !response?.data?.downloadUrl) {
-          throw new Error(response?.msg || 'COMMUNITY_CHAT_FILE_DOWNLOAD_FAILED');
+          throw Object.assign(new Error(response?.msg || 'COMMUNITY_CHAT_FILE_DOWNLOAD_FAILED'), { status: response?.status });
         }
-        if (expectedFileId !== activePreviewFileId) return;
         sharedSourceFileUrl.value = String(response.data.downloadUrl);
       }
       if (['word', 'excel', 'ppt'].includes(previewType.value)) {
@@ -924,7 +985,7 @@
       }
     } catch (err) {
       if (requestAttempt !== previewAttempt.value || !props.visible) return;
-      if (props.previewAccess?.kind === 'community_chat_file' && previewRequestStatus(err) === 410) {
+      if (props.previewAccess?.kind.startsWith('community_chat_') && previewRequestStatus(err) === 410) {
         loading.value = false;
         emit('source-expired');
         return;
@@ -992,7 +1053,7 @@
     const expectedFileId = activePreviewFileId;
     const pollingStartedAt = Date.now();
     const shareAccess = props.previewAccess?.kind === 'share' ? props.previewAccess : null;
-    const chatAccess = props.previewAccess?.kind === 'community_chat_file' ? props.previewAccess : null;
+    const chatAccess = chatFileAccess.value;
     const needsPreparation = (state: FilePreviewState) =>
       state.status === 'missing' || (state.status === 'failed' && retryDerived);
     let state: FilePreviewState;
@@ -1004,12 +1065,13 @@
       sharePreviewTicket.value = String(state.previewTicket || '');
       sharedSourceFileUrl.value = String(state.sourceDownloadUrl || '');
     } else if (chatAccess) {
-      state = initialState || (await resolveCommunityChatFilePreview(chatAccess.publicId));
+      state = initialState || (await resolveCommunityChatFilePreview(chatAccess.publicId, chatAccess.peerId));
+      if (requestAttempt !== previewAttempt.value || !props.visible) return;
       if (needsPreparation(state)) {
-        state = await prepareCommunityChatFilePreview(chatAccess.publicId, retryDerived);
+        state = await prepareCommunityChatFilePreview(chatAccess.publicId, retryDerived, chatAccess.peerId);
       }
       if (requestAttempt !== previewAttempt.value || !props.visible) return;
-      const downloadResponse = await getCommunityChatFileDownload(chatAccess.publicId);
+      const downloadResponse = await getCommunityChatFileDownload(chatAccess.publicId, chatAccess.peerId);
       if (requestAttempt !== previewAttempt.value || !props.visible) return;
       if (downloadResponse?.status === 200) {
         sharedSourceFileUrl.value = String(downloadResponse.data?.downloadUrl || '');
@@ -1071,7 +1133,7 @@
       state = shareAccess
         ? await resolveSharedFilePreview(sharePreviewTicket.value)
         : chatAccess
-          ? await resolveCommunityChatFilePreview(chatAccess.publicId)
+          ? await resolveCommunityChatFilePreview(chatAccess.publicId, chatAccess.peerId)
           : await resolveOwnedFilePreview(expectedFileId);
     }
   }
@@ -1127,7 +1189,8 @@
   async function loadTextContent(url?: string) {
     const expectedFileId = activePreviewFileId;
     if (!url) {
-      textContent.value = t('cloudSpace.previewPanel.invalidUrl');
+      error.value = true;
+      errorMessage.value = t('cloudSpace.previewPanel.invalidUrl');
       loading.value = false;
       return;
     }
@@ -1144,7 +1207,9 @@
 
       if (controller.signal.aborted || textAbortController !== controller || expectedFileId !== activePreviewFileId)
         return;
-      textContent.value = truncated ? content + `\n\n${t('cloudSpace.previewPanel.contentTruncated')}` : content;
+      textContent.value = content;
+      textTruncated.value = truncated;
+      loading.value = false;
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -1157,10 +1222,7 @@
       textContent.value = t('cloudSpace.previewPanel.textLoadFailed');
       throw err;
     } finally {
-      if (textAbortController === controller) {
-        textAbortController = null;
-        if (expectedFileId === activePreviewFileId) loading.value = false;
-      }
+      if (textAbortController === controller) textAbortController = null;
     }
   }
 
@@ -1346,18 +1408,31 @@
     return Number(requestError?.status || requestError?.response?.status || requestError?.response?.data?.status || 0);
   }
 
+  async function fetchChatImageSource(publicId: string, asAttachment = false) {
+    const response = await getCommunityChatImageDownload(publicId, asAttachment);
+    if (response?.status !== 200 || !response?.data?.downloadUrl) {
+      throw Object.assign(new Error(response?.msg || 'COMMUNITY_CHAT_IMAGE_DOWNLOAD_FAILED'), { status: response?.status });
+    }
+    return String(response.data.downloadUrl);
+  }
+
   async function downloadFile() {
+    const file = props.fileInfo;
+    const access = props.previewAccess;
     let downloadUrl = sourceDownloadUrl.value;
     try {
-      if (props.previewAccess?.kind === 'community_chat_file') {
-        const response = await getCommunityChatFileDownload(props.previewAccess.publicId);
+      if (access?.kind === 'community_chat_image') {
+        downloadUrl = await fetchChatImageSource(access.publicId, true);
+      } else if (access?.kind === 'community_chat_file') {
+        const response = await getCommunityChatFileDownload(access.publicId, access.peerId, true);
         downloadUrl = String(response?.data?.downloadUrl || '');
-        if (response?.status !== 200 || !downloadUrl) throw new Error('COMMUNITY_CHAT_FILE_DOWNLOAD_FAILED');
-        sharedSourceFileUrl.value = downloadUrl;
+        if (response?.status !== 200 || !downloadUrl) {
+          throw Object.assign(new Error(response?.msg || 'COMMUNITY_CHAT_FILE_DOWNLOAD_FAILED'), { status: response?.status });
+        }
       }
     } catch (err) {
       if (previewRequestStatus(err) === 410) {
-        emit('source-expired');
+        if (file.id === activePreviewFileId) emit('source-expired');
         return;
       }
       message.error((err as Error)?.message || t('communityChat.attachment.downloadFailed'));
@@ -1365,23 +1440,25 @@
     }
     if (!downloadUrl) return;
 
-    if (requestAndroidDownload(downloadUrl, props.fileInfo.fileName)) {
+    if (requestAndroidDownload(downloadUrl, file.fileName)) {
       announceNativeDownloadStart();
       return;
     }
 
     const link = document.createElement('a');
     link.href = downloadUrl;
-    link.download = props.fileInfo.fileName;
+    link.download = file.fileName;
     link.target = '_blank';
     link.rel = 'noopener';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    recordOperation({
-      module: '文件预览',
-      operation: `下载文件成功【${props.fileInfo.fileName || props.fileInfo.id}】`,
-    });
+    if (access?.kind !== 'community_chat_file' || !access.peerId) {
+      recordOperation({
+        module: '文件预览',
+        operation: `下载文件成功【${file.fileName || file.id}】`,
+      });
+    }
   }
 
   function retry() {
@@ -1713,6 +1790,7 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
+      if (pdfPreviewRef.value?.closeExplanation?.() || textMenuRef.value?.closeExplanation()) return;
       if (excelPreviewRef.value?.closeFind()) return;
       if (isHtmlFullscreen.value) {
         void exitHtmlFullscreen();
@@ -2165,6 +2243,13 @@
         }
 
         .text-preview-container {
+          position: relative;
+
+          .text-truncated {
+            padding: var(--ui-space-4, 4px) var(--ui-space-16, 16px);
+            color: var(--desc-color);
+          }
+
           width: 100%;
           height: 100%;
           display: flex;
@@ -2289,7 +2374,12 @@
         height: var(--ui-layout-30, 30px);
         padding: 0;
         border-radius: 9px;
-        color: var(--text-color);
+        &:enabled {
+          color: var(--text-color);
+        }
+        &:disabled {
+          background: transparent;
+        }
       }
 
       .preview-control-group .action-btn.text-edit-btn {

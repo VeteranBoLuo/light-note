@@ -18,7 +18,20 @@
           v-bind="editorToolbarProps"
           @action="handleEditorToolbarAction"
           @capture-font-size-selection="captureRichFontSizeSelection"
-        />
+        >
+          <template v-if="usesNativeTextSelectionMenu && selectionAvailable" #selection>
+            <BButton
+              class="editor-toolbar-v2__mobile-button"
+              data-selection-ai-trigger
+              :aria-label="t('selectionAi.title')"
+              @mousedown.prevent
+              @click="openSelectionPanel"
+            >
+              <SvgIcon :src="icon.common.magicWand" size="18" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
+              <span>AI</span>
+            </BButton>
+          </template>
+        </EditorToolbarV2>
       </div>
       <EditorFindBar
         v-if="richFindVisible && !readonly"
@@ -77,6 +90,18 @@
           v-bind="editorToolbarProps"
           @action="handleEditorToolbarAction"
         >
+          <template v-if="usesNativeTextSelectionMenu && selectionAvailable" #selection>
+            <BButton
+              class="editor-toolbar-v2__mobile-button"
+              data-selection-ai-trigger
+              :aria-label="t('selectionAi.title')"
+              @mousedown.prevent
+              @click="openSelectionPanel"
+            >
+              <SvgIcon :src="icon.common.magicWand" size="18" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
+              <span>AI</span>
+            </BButton>
+          </template>
           <template v-if="!isMobile" #trailing>
             <div class="md-view-switch" role="group" :aria-label="t('noteDetail.editor.viewMode')">
               <BTooltip v-for="option in desktopMdViewOptions" :key="option.key" :title="option.label">
@@ -155,6 +180,7 @@
               @geometry-change="mdScrollSync.refresh()"
               @keydown="onMarkdownEditorKeydown"
               @command="runMarkdownToolbarAction"
+              @pointerdown.capture="beginMarkdownSelection"
               @selection-change="onMarkdownSelectionChange"
               @history-change="markdownHistoryState = $event"
               @ready="handleMarkdownRuntimeReady"
@@ -164,7 +190,7 @@
               :placeholder="$t('note.mdPlaceholder')"
             />
           </div>
-          <div class="md-preview-pane" v-show="mdView === 'preview' || mdView === 'split'">
+          <div ref="mdPreviewPaneRef" class="md-preview-pane" v-show="mdView === 'preview' || mdView === 'split'">
             <div
               ref="mdPreviewRef"
               v-auto-scrollbar
@@ -175,6 +201,14 @@
               v-html="renderedMd"
               v-mermaid
             ></div>
+            <ContentSelectionMenu
+              v-if="readingSelection && mdView !== 'edit' && renderedMd"
+              :key="noteId"
+              :workspace="mdPreviewPaneRef"
+              :viewport="mdPreviewRef"
+              :content="mdPreviewRef"
+              :source="{ type: 'note', id: noteId }"
+            />
           </div>
         </div>
       </div>
@@ -728,6 +762,9 @@
         </BButton>
       </div>
     </BDrawer>
+    <NoteSelectionAi v-if="aiSelection && (aiSelectionExpanded || !usesNativeTextSelectionMenu)"
+      :selection="aiSelection" :touch="usesNativeTextSelectionMenu" :expanded="aiSelectionExpanded"
+      @expand="aiSelectionExpanded = true" @close="closeSelectionPanel" />
     <FilePreview
       v-if="inlineFilePreviewInfo"
       v-model:visible="inlineFilePreviewVisible"
@@ -758,6 +795,7 @@
   import i18n from '@/i18n';
   import { useI18n } from 'vue-i18n';
   import type { Ui } from 'tinymce';
+  import { openBookmarkUrl } from '@/utils/openBookmark';
   import { useUserStore } from '@/store';
   import { bookmarkStore } from '@/store';
   import icon from '@/config/icon';
@@ -900,9 +938,8 @@
     type TextGradientAngle,
   } from '@/utils/richTextEffects';
   import type { CloudUploadResult } from '@/api/cloudFileUploadApi';
-  import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
-  import { recordAiSkillApplied } from '@/api/aiTelemetry';
-  import { getAiQuotaErrorPresentation } from '@/utils/aiQuotaErrorPresentation';
+  import NoteSelectionAi, { type NoteTextSelection } from './NoteSelectionAi.vue';
+  import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
 
   // 两套重型编辑引擎按笔记类型分包，Markdown 不再下载 TinyMCE，富文本也不下载 CodeMirror。
   const TinyMceEditor = defineAsyncComponent({
@@ -935,6 +972,7 @@
       type: Boolean,
       default: false,
     },
+    readingSelection: Boolean,
     noteId: {
       type: String,
       default: '',
@@ -1529,7 +1567,8 @@
     };
     const navigation = resolveAiSourceNavigation(source);
     if (navigation.kind === 'external') {
-      window.open(navigation.url, '_blank', 'noopener,noreferrer');
+      if (ref.type === 'bookmark') openBookmarkUrl(navigation.url, { resourceId: ref.id, forceNewTab: true });
+      else window.open(navigation.url, '_blank', 'noopener,noreferrer');
       return;
     }
     if (navigation.kind !== 'internal') return;
@@ -1785,6 +1824,7 @@
   // Markdown 编辑器与预览的滚动同步
   const mdCodeMirrorRef = ref<MarkdownCodeMirrorExpose | null>(null);
   const mdPreviewRef = ref<HTMLElement | null>(null);
+  const mdPreviewPaneRef = ref<HTMLElement | null>(null);
   let mdRenderedSource = '';
   const { dialog: mathDialog, saveError: mathSaveError, open: openMath, apply: applyMath, close: closeMath } = useNoteMathEditor(
     () => ({ noteId: String(props.noteId || ''), type: currentType.value, readonly: props.readonly,
@@ -2870,8 +2910,100 @@
     if (range && rangeBelongsToTinyMce(editor, range)) lastRichExcerptRange = range.cloneRange();
   }
 
+  const aiSelection = shallowRef<NoteTextSelection | null>(null);
+  const aiSelectionExpanded = ref(false);
+  const selectionAvailable = ref(false);
+  let markdownSelectionPointerId: number | null = null;
+
+  function resetMarkdownSelectionGesture() {
+    markdownSelectionPointerId = null;
+  }
+
+  function closeSelectionPanel() {
+    resetMarkdownSelectionGesture();
+    aiSelectionExpanded.value = false;
+    aiSelection.value = null;
+    selectionAvailable.value = false;
+  }
+  watch([currentType, mdView, usesNativeTextSelectionMenu, () => props.noteId, () => props.readonly, () => user.id, () => user.adminContext?.id], closeSelectionPanel);
+
+  function markdownAiSelection(): NoteTextSelection | null {
+    const editor = mdCodeMirrorRef.value;
+    if (!editor || props.readonly || mdView.value === 'preview') return null;
+    const { from, to } = editor.getSelection();
+    if (from === to) return null;
+    const source = editor.getValue();
+    const text = source.slice(from, to);
+    if (!text.trim()) return null;
+    return {
+      text,
+      rect: () => editor.coordsAtPos(to),
+      replace(value) {
+        if (props.readonly || editor !== mdCodeMirrorRef.value || editor.getValue() !== source) return false;
+        editor.replaceRangeAsUndoStep(from, to, value);
+        return true;
+      },
+    };
+  }
+
+  function richAiSelection(): NoteTextSelection | null {
+    const editor = editorRef.value;
+    if (!editor || props.readonly) return null;
+    const live = editor.selection.getRng();
+    const range = (live.collapsed && usesNativeTextSelectionMenu.value ? lastRichExcerptRange : live)?.cloneRange();
+    if (!range || range.collapsed || !rangeBelongsToTinyMce(editor, range)) return null;
+    editor.selection.setRng(range);
+    const text = editor.selection.getContent({ format: 'text' });
+    if (!text.trim()) return null;
+    const original = editor.selection.getContent();
+    return {
+      text,
+      rect: () => rangeBelongsToTinyMce(editor, range) ? range.getBoundingClientRect() : null,
+      replace(value) {
+        if (props.readonly || editor !== editorRef.value || !rangeBelongsToTinyMce(editor, range)) return false;
+        editor.focus();
+        editor.selection.setRng(range);
+        if (editor.selection.getContent() !== original || editor.selection.getContent({ format: 'text' }) !== text) return false;
+        editor.undoManager.transact(() => editor.selection.setContent(editor.dom.encode(value).replace(/\r?\n/g, '<br>')));
+        return true;
+      },
+    };
+  }
+
+  function openSelectionPanel() {
+    const selection = currentType.value === 'markdown' ? markdownAiSelection() : richAiSelection();
+    if (!selection) { message.warning(t('noteDetail.editor.aiSelectFirst')); return; }
+    aiSelection.value = selection;
+    aiSelectionExpanded.value = true;
+    if (currentType.value === 'html') editorRef.value?.dispatch('contexttoolbar-hide');
+  }
+
+  function beginMarkdownSelection(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0 || usesNativeTextSelectionMenu.value || props.readonly) return;
+    markdownSelectionPointerId = event.pointerId;
+    if (!aiSelectionExpanded.value) aiSelection.value = null;
+  }
+
+  function finishMarkdownSelection(event: PointerEvent) {
+    if (event.pointerId !== markdownSelectionPointerId) return;
+    resetMarkdownSelectionGesture();
+    if (event.type === 'pointerup') updateMarkdownSelectionMenu();
+  }
+
+  function updateMarkdownSelectionMenu() {
+    if (aiSelectionExpanded.value || markdownSelectionPointerId !== null) return;
+    if (usesNativeTextSelectionMenu.value) {
+      selectionAvailable.value = Boolean(mdCodeMirrorRef.value?.getSelectedText().trim());
+      return;
+    }
+    aiSelection.value = mdCodeMirrorRef.value?.getScrollElement()?.contains(document.activeElement)
+      ? markdownAiSelection()
+      : null;
+  }
+
   function onMarkdownSelectionChange() {
     markdownCaretTouched = true;
+    updateMarkdownSelectionMenu();
     syncMarkdownInlineMenus();
   }
 
@@ -5335,7 +5467,11 @@
       };
       editor.on('contexttoolbar-show', handleContextToolbarShow);
       editor.on('SelectionChange', scheduleContextToolbarAdjustment);
-      editor.on('SelectionChange NodeChange', () => rememberRichExcerptRange(editor));
+      editor.on('SelectionChange NodeChange', () => {
+        rememberRichExcerptRange(editor);
+        if (usesNativeTextSelectionMenu.value && !aiSelectionExpanded.value && editor.hasFocus())
+          selectionAvailable.value = !editor.selection.isCollapsed() && !!editor.selection.getContent({ format: 'text' }).trim();
+      });
       // 摘录插入后又产生了新的撤销步骤（继续输入、其它编辑），「撤销」就不再针对这次插入。
       editor.on('AddUndo', () => {
         if (lastExcerptResult?.kind === 'html') lastExcerptResult = null;
@@ -5703,6 +5839,7 @@
       editor.ui.registry.addContextToolbar('textselection', {
         predicate: (node: Element) =>
           !usesNativeTextSelectionMenu.value &&
+          !aiSelectionExpanded.value &&
           !props.readonly &&
           !editor.selection.isCollapsed() &&
           !node.matches('img, figure.image') &&
@@ -6361,115 +6498,12 @@
         },
       } satisfies Ui.Toolbar.ToolbarMenuButtonSpec);
 
-      // 划词 AI 是一条独立的「选段改写」链路：只传动作枚举和选中文字，
-      // 由服务端组装受限提示并强制纯文本输出。全文助手的【标题】/【正文】契约不再进入这里。
-      const normalizeSelectionAiOutput = (value: string) => {
-        let output = String(value || '').trim();
-        output = output
-          .replace(/^```(?:text|plaintext)?\s*/iu, '')
-          .replace(/```\s*$/u, '')
-          .trim();
-        // 兼容切换期间仍返回旧标记的上游，避免再把「标题/正文」字样写进选区。
-        const bodyMarker = output.lastIndexOf('【正文】');
-        if (bodyMarker >= 0) output = output.slice(bodyMarker + '【正文】'.length).trim();
-        return output.replace(/^【标题】\s*/u, '').trim();
-      };
-      const createSelectionAiPendingMarker = () => {
-        const range = editor.selection?.getRng?.()?.cloneRange?.() as Range | undefined;
-        if (!range) return null;
-        const marker = editor.dom.create('span', {
-          class: 'ln-ai-selection-pending',
-          contenteditable: 'false',
-          'data-mce-bogus': 'all',
-          role: 'status',
-          'aria-label': t('noteDetail.editor.aiSelectionProcessing'),
-          title: t('noteDetail.editor.aiSelectionProcessing'),
-        }) as HTMLElement;
-        marker.appendChild(editor.dom.create('span', { class: 'ln-ai-selection-pending__spinner' }));
-        try {
-          range.collapse(false);
-          range.insertNode(marker);
-          return marker;
-        } catch {
-          marker.remove();
-          return null;
-        }
-      };
-      const removeSelectionAiPendingMarker = (marker: HTMLElement | null) => {
-        const parent = marker?.parentNode;
-        marker?.remove();
-        parent?.normalize?.();
-      };
-      const aiEditSelection = async (action: string) => {
-        const raw = editor.selection ? editor.selection.getContent({ format: 'text' }) : '';
-        const text = String(raw || '').trim();
-        if (!text) {
-          message.warning(t('noteDetail.editor.aiSelectFirst'));
-          return;
-        }
-        const bookmark = editor.selection?.getBookmark?.(2, true) ?? null;
-        const pendingMarker = createSelectionAiPendingMarker();
-        editor.setProgressState(true);
-        try {
-          const operation = action === 'condense' ? 'summarize' : action;
-          const targetLanguage =
-            operation === 'translate' ? (String(currentLang.value).startsWith('zh') ? 'English' : '简体中文') : '';
-          const skillResponse = await executeAiSkill(
-            createAiSkillRequest({
-              skillId: 'note.transform_text',
-              input: { text, operation, targetLanguage },
-              surface: 'note.editor.selection',
-            }),
-          );
-          const out = normalizeSelectionAiOutput(String(skillResponse.result?.content || ''));
-          if (out) {
-            removeSelectionAiPendingMarker(pendingMarker);
-            editor.focus();
-            if (bookmark) editor.selection?.moveToBookmark?.(bookmark);
-            const currentSelection = String(editor.selection?.getContent?.({ format: 'text' }) || '').trim();
-            if (currentSelection !== text) {
-              message.warning(t('noteDetail.editor.aiSelectionChanged'));
-              return;
-            }
-            editor.undoManager.transact(() => {
-              // 文本编码后回填：结果不能注入 HTML，且整次替换作为一个撤销步骤。
-              editor.selection.setContent(editor.dom.encode(out).replace(/\r?\n/g, '<br>'));
-            });
-            void recordAiSkillApplied({
-              skillId: 'note.transform_text',
-              requestId: skillResponse.requestId,
-              adoptionKind: 'insert',
-              surface: 'note.editor.selection',
-              resourceType: 'note',
-              resourceCount: 1,
-            });
-          } else {
-            message.info(t('noteDetail.editor.aiEmpty'));
-          }
-        } catch (error) {
-          const quotaFailure = getAiQuotaErrorPresentation(error, (key, params) => t(key, params));
-          if (quotaFailure) message.warning(quotaFailure.message);
-          else message.info(t('noteDetail.editor.aiFailed'));
-        } finally {
-          removeSelectionAiPendingMarker(pendingMarker);
-          editor.setProgressState(false);
-        }
-      };
-      editor.ui.registry.addMenuButton('aiEdit', {
+      editor.ui.registry.addIcon('ln-selection-ai', atob(icon.common.magicWand.split(',')[1]));
+      editor.ui.registry.addButton('aiEdit', {
+        icon: 'ln-selection-ai',
         text: 'AI',
-        tooltip: t('noteDetail.editor.aiEditTip'),
-        fetch: function (callback) {
-          callback([
-            { type: 'menuitem', text: t('noteDetail.editor.aiPolish'), onAction: () => aiEditSelection('polish') },
-            {
-              type: 'menuitem',
-              text: t('noteDetail.editor.aiTranslate'),
-              onAction: () => aiEditSelection('translate'),
-            },
-            { type: 'menuitem', text: t('noteDetail.editor.aiCondense'), onAction: () => aiEditSelection('condense') },
-            { type: 'menuitem', text: t('noteDetail.editor.aiExpand'), onAction: () => aiEditSelection('expand') },
-          ]);
-        },
+        tooltip: t('selectionAi.title'),
+        onAction: openSelectionPanel,
       });
 
       const syncCheckboxAttribute = (target: EventTarget | null) => {
@@ -6590,7 +6624,6 @@
       '.note-editor-body, .mce-content-body { padding: var(--note-editor-content-padding-top, 12px) 20px clamp(180px, 35vh, 380px); background-color: var(--workspace-content); line-height: var(--note-editor-content-line-height, 1.65); } .note-editor-body > :first-child, .mce-content-body > :first-child { margin-top: 0; } .mce-content-body:not([dir=rtl])[data-mce-placeholder]:not(.mce-visualblocks)::before { top: var(--note-editor-content-padding-top, 12px); left: 20px; color: var(--desc-color); opacity: 0.88; } .note-editor-body pre.code-block, .mce-content-body pre.code-block, .note-editor-body pre[class*="language-"], .mce-content-body pre[class*="language-"] { background: var(--pre-bg-color); color: var(--pre-text-color); border-color: var(--pre-border-color); box-shadow: inset 0 1px 0 var(--pre-highlight-color, transparent); } .note-editor-body pre.code-block[data-language]::before, .mce-content-body pre.code-block[data-language]::before { color: var(--pre-muted-color, var(--desc-color)); }',
       '.note-editor-body img[data-ln-size], .mce-content-body img[data-ln-size] { display:block; height:auto!important; max-width:100%!important; margin-inline:auto; } .note-editor-body img[data-ln-size="original"], .mce-content-body img[data-ln-size="original"] { width:auto!important; } .note-editor-body img[data-ln-size="small"], .mce-content-body img[data-ln-size="small"] { width:40%!important; } .note-editor-body img[data-ln-size="medium"], .mce-content-body img[data-ln-size="medium"] { width:64%!important; } .note-editor-body img[data-ln-size="large"], .mce-content-body img[data-ln-size="large"] { width:82%!important; } .note-editor-body img[data-ln-size="full"], .mce-content-body img[data-ln-size="full"] { width:100%!important; }',
       '.note-editor-body .ln-media-text, .mce-content-body .ln-media-text { --ln-media-width:36%; --ln-media-max-width:340px; --ln-media-max-height:260px; display:block; clear:both; margin:14px 0; } .note-editor-body .ln-media-text[data-ln-media-width="30"], .mce-content-body .ln-media-text[data-ln-media-width="30"] { --ln-media-width:30%; --ln-media-max-width:280px; --ln-media-max-height:220px; } .note-editor-body .ln-media-text[data-ln-media-width="42"], .mce-content-body .ln-media-text[data-ln-media-width="42"] { --ln-media-width:42%; --ln-media-max-width:400px; --ln-media-max-height:300px; } .note-editor-body .ln-media-text__item, .mce-content-body .ln-media-text__item { display:flex; align-items:flex-start; gap:14px; margin:10px 0; padding:10px; border:1px solid var(--surface-border-color, #e3e6eb); border-radius:10px; box-sizing:border-box; } .note-editor-body .ln-media-text[data-ln-media-position="right"] .ln-media-text__item, .mce-content-body .ln-media-text[data-ln-media-position="right"] .ln-media-text__item { flex-direction:row-reverse; } .note-editor-body .ln-media-text__media, .mce-content-body .ln-media-text__media { display:flex; flex:0 1 var(--ln-media-width); max-width:var(--ln-media-max-width); min-width:0; justify-content:center; align-items:flex-start; } .note-editor-body .ln-media-text__media img, .mce-content-body .ln-media-text__media img { display:block!important; float:none!important; width:auto!important; max-width:100%!important; height:auto!important; max-height:var(--ln-media-max-height)!important; margin:0!important; border-radius:8px; object-fit:contain; } .note-editor-body .ln-media-text__content, .mce-content-body .ln-media-text__content { position:relative; flex:1 1 auto; min-width:0; min-height:44px; overflow-wrap:anywhere; } .note-editor-body .ln-media-text__content > :first-child, .mce-content-body .ln-media-text__content > :first-child { margin-top:0; } .note-editor-body .ln-media-text__content > :last-child, .mce-content-body .ln-media-text__content > :last-child { margin-bottom:0; } .note-editor-body[contenteditable="true"] .ln-media-text__content[data-mce-placeholder]::before, .mce-content-body[contenteditable="true"] .ln-media-text__content[data-mce-placeholder]::before { content:attr(data-mce-placeholder); position:absolute; inset:0 auto auto 0; color:var(--desc-color, #8a919f); pointer-events:none; } .note-editor-body .ln-media-text__item[data-ln-media-item-selected="true"], .mce-content-body .ln-media-text__item[data-ln-media-item-selected="true"] { border-color:var(--primary-color, #615ced); }',
-      '.note-editor-body .ln-ai-selection-pending, .mce-content-body .ln-ai-selection-pending { display:inline-flex; width:18px; height:18px; align-items:center; justify-content:center; margin-left:5px; border:1px solid var(--primary-color, #615ced); border-radius:999px; background:var(--background-color, #fff); vertical-align:text-bottom; box-sizing:border-box; } .note-editor-body .ln-ai-selection-pending__spinner, .mce-content-body .ln-ai-selection-pending__spinner { width:9px; height:9px; border:2px solid var(--surface-border-color, #d7d9e0); border-top-color:var(--primary-color, #615ced); border-radius:50%; box-sizing:border-box; animation:ln-ai-selection-spin .7s linear infinite; } @keyframes ln-ai-selection-spin { to { transform:rotate(360deg); } }',
       // 资源 chip 用普通 inline box，不参与行高计算；避免插入后把整行文字向下撑开。
       '.note-editor-body a.ln-resource-link, .mce-content-body a.ln-resource-link{ display:inline; margin:0 2px; padding:0 6px; line-height:inherit; vertical-align:baseline; overflow-wrap:anywhere; -webkit-box-decoration-break:clone; box-decoration-break:clone; }',
       bookmark.isMobile
@@ -6612,6 +6645,9 @@
 
   onMounted(() => {
     ensureToolbar();
+    window.addEventListener('pointerup', finishMarkdownSelection, true);
+    window.addEventListener('pointercancel', finishMarkdownSelection, true);
+    window.addEventListener('blur', resetMarkdownSelectionGesture);
     const container = document.getElementById('editor-container');
     if (container && 'IntersectionObserver' in window) {
       visibilityObserver = new IntersectionObserver(async (entries) => {
@@ -6634,6 +6670,9 @@
   });
 
   onBeforeUnmount(() => {
+    window.removeEventListener('pointerup', finishMarkdownSelection, true);
+    window.removeEventListener('pointercancel', finishMarkdownSelection, true);
+    window.removeEventListener('blur', resetMarkdownSelectionGesture);
     if (mdRenderTimer) clearTimeout(mdRenderTimer);
     if (mdScrollUnlockTimer) window.clearTimeout(mdScrollUnlockTimer);
     if (mermaidCompanionTimer) window.clearTimeout(mermaidCompanionTimer);
@@ -7090,35 +7129,7 @@
     }
   }
 
-  #editor-container .ln-ai-selection-pending {
-    display: inline-flex;
-    width: 18px;
-    height: 18px;
-    align-items: center;
-    justify-content: center;
-    margin-left: 5px;
-    border: 1px solid var(--primary-color);
-    border-radius: 999px;
-    background: var(--background-color);
-    vertical-align: text-bottom;
-    box-sizing: border-box;
-  }
 
-  #editor-container .ln-ai-selection-pending__spinner {
-    width: 9px;
-    height: 9px;
-    border: 2px solid var(--surface-border-color);
-    border-top-color: var(--primary-color);
-    border-radius: 50%;
-    box-sizing: border-box;
-    animation: ln-ai-selection-spin 0.7s linear infinite;
-  }
-
-  @keyframes ln-ai-selection-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
 
   #editor-container .note-editor-body[contenteditable='true'] .ln-media-text__content[data-mce-placeholder]::before {
     content: attr(data-mce-placeholder);
@@ -7390,6 +7401,7 @@
   }
   .md-editor-pane,
   .md-preview-pane {
+    position: relative;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -7397,7 +7409,6 @@
     overflow: hidden;
   }
   .md-editor-pane {
-    position: relative;
     border-right: 1px solid var(--card-border-color, #e8eaf2);
   }
   .md-textarea {
@@ -7439,6 +7450,9 @@
   .note-editor .tox .tox-toolbar__group {
     border: none !important;
     box-shadow: none !important;
+  }
+  .tox-pop [data-mce-name='aiedit'] svg {
+    color: var(--focus-ring-color, var(--primary-color));
   }
   .note-editor .tox .tox-tbtn svg {
     fill: var(--w-e-toolbar-color) !important;

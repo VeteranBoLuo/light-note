@@ -22,6 +22,7 @@ const messages = {
   RATE_LIMITED: '网站限制了请求频率，请稍后重试',
   CONTENT_TOO_LARGE: '网页超过安全读取大小限制，建议保存具体文章页面',
   NOT_HTML: '该链接是文件或图片，不能作为网页正文存档',
+  BLOCKED_PORT: '该网址使用了不支持的端口，请打开原网页查看',
   BLOCKED_HOST: '该地址不允许由服务器读取',
   INVALID_URL: '书签网址格式无效',
   RENDERER_DISABLED: '网页渲染服务未启用，暂时无法读取此页面',

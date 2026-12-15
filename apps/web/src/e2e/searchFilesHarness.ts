@@ -147,7 +147,7 @@ const router = createRouter({
     { path: '/cloudSpace', name: 'cloudSpace', component: CloudSpace },
   ],
 });
-await router.replace('/search');
+await router.replace(surface === 'center' ? '/search?browse=1' : '/search');
 watch(
   router.currentRoute,
   (route) => {

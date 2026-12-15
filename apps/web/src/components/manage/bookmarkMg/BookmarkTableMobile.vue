@@ -5,7 +5,9 @@
     :class="{ 'bookmark-mobile-list--batch': batchMode }"
     :loading="initialLoading"
     :error="loadError"
-    :list-data="tableData"
+    :list-data="filteredRows"
+    :has-filters="archiveFilter !== 'all'"
+    @clear-filters="archiveFilter = 'all'"
     :title="$t('bookmarkMg.title')"
     :subtitle="$t('bookmarkMg.subtitle')"
     :selected-keys="selectedIds"
@@ -16,16 +18,19 @@
     @retry="retryLoad"
     @visible-items-change="selectionVisible = $event"
   >
+    <template #filter><BookmarkArchiveFilter v-model="archiveFilter" /></template>
+    <template #before-list>
+      <InlineReceipt v-model="selection.store.receipt" />
+      <BookmarkArchiveBatch ref="archiveBatch" :selection="selection" @refresh="reloadBookmarks({ refreshIcons: false })" />
+    </template>
     <template #item="{ data }">
       <span class="bookmark-item-main" :class="{ 'is-batch-mode': batchMode }">
         <BookmarkFavicon :bookmark-id="data.id" :src="data.iconUrl" :size="20" :tile-size="38" />
         <span class="bookmark-item-copy">
           <span class="bookmark-item-name">{{ data.name }}</span>
-          <span v-if="data.hasSnapshot || data.hasSummary" class="bm-badges">
+          <span v-if="hasArchiveBadge(data as BookmarkInterface)" class="bm-badges">
             <BookmarkCapabilityBadge
-              type="snapshot"
-              :label="$t('bookmarkMg.badgeArchived')"
-              :tooltip="$t('bookmarkMg.badgeArchivedHint')"
+              :bookmark="data as BookmarkInterface"
               @click="handleBookmarkSnapshotClick({ id: String(data.id) })"
               v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
             />
@@ -116,6 +121,7 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const { canJoinProject, joinProject } = useProjectResourceAction();
@@ -129,6 +135,9 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
+  import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
+  import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
+  import { type ArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import PhoneListMg from '@/components/base/phoneComponents/PhoneListMg.vue';
   import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
@@ -161,6 +170,10 @@
     reloadBookmarks,
     confirmDeleteBookmark,
   } = useBookmarkManage();
+  const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
+  const archiveFilter = defineModel<ArchiveFilter>('archiveFilter', { default: 'all' });
+  const filteredRows = computed(() => tableData.value.filter(row => matchesArchiveFilter(row, archiveFilter.value)));
+  useBookmarkArchives(tableData);
   // 列表角标点击 → 弹出网页正文存档 / AI 摘要(与编辑页快照同一弹框)
   const snapVisible = ref(false);
   const snapBookmarkId = ref('');
@@ -222,7 +235,7 @@
     if (!item) return [];
     return [
       { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      ...(item.hasSnapshot || item.hasSummary
+      ...(hasArchiveBadge(item)
         ? [{ key: 'snapshot', label: t('bookmarkMg.badgeArchived'), icon: icon.contextMenu.archive }]
         : []),
       ...(canJoinProject.value
@@ -254,6 +267,12 @@
       label: t('resourceOutcome.primaryAction'),
       icon: icon.common.magicWand,
       disabled: !selectedIds.value.length,
+    },
+    {
+      key: 'archive',
+      label: t('bookmarkMg.backfill.title'),
+      icon: icon.bookmarkManage.snapshot,
+      disabled: !selectedIds.value.length || selection.busy.value || archiveBatch.value?.busy,
     },
     {
       key: 'smartOrganize',
@@ -420,7 +439,8 @@
   }
 
   function handleMobileBatchAction(action: MobilePageActionItem) {
-    if (action.key === 'outcome') openSelectedOutcomeDrawer();
+    if (action.key === 'archive') void archiveBatch.value?.start();
+    else if (action.key === 'outcome') openSelectedOutcomeDrawer();
     else if (action.key === 'smartOrganize') openSelectedAiOrganize();
     else if (action.key === 'clear') selectedIds.value = [];
     else if (action.key === 'delete') handleBatchDelete();
@@ -481,7 +501,7 @@
           const successCount = Number(res?.data?.affectedItemCount || 0);
           const skippedCount = Number(res?.data?.invalidItemCount || 0);
           if (!successCount) {
-            message.warning(t('bookmarkMg.batchDeleteNoChanges'));
+            selection.store.receipt = { text: t('bookmarkMg.batchDeleteNoChanges'), tone: 'info' };
             return;
           }
           recordOperation({
@@ -491,11 +511,12 @@
                 ? `批量删除书签部分成功【${successCount}成功/${skippedCount}跳过】`
                 : `批量删除书签成功【${successCount}个】`,
           });
-          message[skippedCount > 0 ? 'warning' : 'success'](
-            skippedCount > 0
+          selection.store.receipt = {
+            tone: skippedCount > 0 ? 'warning' : 'success',
+            text: skippedCount > 0
               ? t('bookmarkMg.batchDeletePartial', { count: successCount, skipped: skippedCount })
               : t('bookmarkMg.batchDeleteSuccess', { count: successCount }),
-          );
+          };
           clearGlobalSearchCache();
 
           await reloadBookmarks();

@@ -5,11 +5,16 @@ import { bookmarkStore, useUserStore } from '@/store';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import Alert from '@/components/base/BasicComponents/BModal/Alert';
 import { recordOperation, refreshBookmarkIconAfterSave } from '@/api/commonApi';
+import { clearGlobalSearchCache } from '@/api/search';
+import { BOOKMARK_TAG_LIMIT } from '@/config/bookmarkCfg';
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 import { useInboxOrganizer } from '@/composables/useInboxOrganizer';
+import { useMembershipReturnDraft } from './useMembershipReturnDraft';
 import { useBookmarkMeta } from '@/composables/useBookmarkMeta';
 import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
 import { useI18n } from 'vue-i18n';
+
+import { discardQuickEditorDraft, quickCaptureOwner, readQuickEditorDraft } from '@/utils/quickCaptureEditor';
 
 export interface BookmarkEditorData {
   id: string;
@@ -37,7 +42,7 @@ export function useBookmarkEditor() {
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const { t } = useI18n();
-  const { isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
+  const { completionFailure, isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
 
   const bookmarkData = ref<BookmarkEditorData>({
     id: '',
@@ -69,7 +74,7 @@ export function useBookmarkEditor() {
     t(handleType.value === 'add' ? 'bookmarkEditor.addTitle' : 'bookmarkEditor.editTitle'),
   );
   const saveLabel = computed(() =>
-    isOrganizingFromInbox.value ? t('inbox.saveAndComplete') : t('bookmarkEditor.saveBookmark'),
+    completionFailure.value ? t('common.retryOrganize') : isOrganizingFromInbox.value ? t('inbox.saveAndComplete') : t('bookmarkEditor.saveBookmark'),
   );
   const saving = computed(() => submitting.value || completingInbox.value);
 
@@ -119,6 +124,8 @@ export function useBookmarkEditor() {
     undoBookmarkMeta,
     clearMetaUndo,
     disposeBookmarkMeta,
+    captureMetaDraft,
+    restoreMetaDraft,
     recognitionFailure,
     recordSavedAiAdoption,
   } = useBookmarkMeta({
@@ -140,6 +147,16 @@ export function useBookmarkEditor() {
     return !fieldErrors.name && !fieldErrors.url;
   }
 
+  watch(editorSignature, () => { completionFailure.value = null; });
+
+  async function finishOrganizing() {
+    const completed = await completeInboxResource('bookmark', bookmarkData.value.id || bookmarkId.value);
+    if (!completed) return;
+    message.success(t('inbox.saveAndCompleteSuccess'));
+    allowLeave = true;
+    await router.push({ path: '/organize', query: { issue: 'pending', resourceType: 'bookmark' } });
+  }
+
   async function submit() {
     if (
       blockGuestWrite(
@@ -150,6 +167,7 @@ export function useBookmarkEditor() {
       return;
     if (loading.value || saving.value || resolvingUrl.value || generating.value || !validate()) return;
 
+    if (completionFailure.value && !isDirty.value && isOrganizingFromInbox.value) return finishOrganizing();
     submitting.value = true;
     try {
       const urlResult = await preflightBookmarkUrl(bookmarkData.value.url, {
@@ -181,6 +199,7 @@ export function useBookmarkEditor() {
         operation: `${handleType.value === 'add' ? '新增' : '保存'}书签成功【${bookmarkData.value.name || params.url}】`,
       });
       if (handleType.value === 'add') {
+        discardQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user));
         const createdBookmarkId = String(res.data?.id || '').trim();
         if (createdBookmarkId) {
           bookmarkData.value.id = createdBookmarkId;
@@ -200,14 +219,7 @@ export function useBookmarkEditor() {
       markPristine();
 
       if (isOrganizingFromInbox.value && handleType.value === 'edit') {
-        const completed = await completeInboxResource('bookmark', bookmarkData.value.id || bookmarkId.value);
-        if (!completed) {
-          message.warning(t('inbox.completeFailed'));
-          return;
-        }
-        message.success(t('inbox.saveAndCompleteSuccess'));
-        allowLeave = true;
-        await router.push({ path: '/organize', query: { issue: 'pending', resourceType: 'bookmark' } });
+        await finishOrganizing();
         return;
       }
 
@@ -223,8 +235,20 @@ export function useBookmarkEditor() {
     router.back();
   }
 
-  function goAddTag() {
-    router.push({ name: 'tagMg', query: { create: '1' } });
+  function selectCreatedTag(id: string, name: string) {
+    if (!id || id === 'add') return;
+    clearGlobalSearchCache();
+    bookmark.refreshTag();
+    if (!tagOptions.value.some((tag) => tag.value === id)) {
+      tagOptions.value.unshift({ value: id, label: name });
+    }
+    const selected = bookmarkData.value.relatedTags;
+    if (selected.includes(id)) return;
+    if (selected.length >= BOOKMARK_TAG_LIMIT) {
+      message.warning(t('quickSave.tagMax'));
+      return;
+    }
+    selected.push(id);
   }
 
   function confirmDiscardChanges(): Promise<boolean> {
@@ -254,7 +278,14 @@ export function useBookmarkEditor() {
     });
   }
 
-  onBeforeRouteLeave(() => {
+  const takeMembershipDraft = useMembershipReturnDraft(
+    () => quickCaptureOwner(user),
+    () => ({ data: bookmarkData.value, saveSnapshot: saveSnapshot.value, meta: captureMetaDraft() }),
+    () => !ready.value || saving.value || generating.value || resolvingUrl.value,
+  );
+
+  onBeforeRouteLeave((to) => {
+    if (to.name === 'membership') return true;
     if (allowLeave || !isDirty.value) return true;
     return confirmDiscardChanges();
   });
@@ -284,6 +315,11 @@ export function useBookmarkEditor() {
     try {
       await getTagSelect();
       if (handleType.value === 'add') {
+        const staged = readQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user));
+        if (staged?.kind === 'bookmark') {
+          bookmarkData.value.url = staged.url;
+          bookmarkData.value.name = staged.title;
+        }
         const tagId = router.currentRoute.value.params.tagId;
         if (tagId) bookmarkData.value.relatedTags = [String(tagId)];
       } else {
@@ -308,6 +344,12 @@ export function useBookmarkEditor() {
         }
       }
       markPristine();
+      const draft = takeMembershipDraft();
+      if (draft) {
+        bookmarkData.value = draft.data;
+        saveSnapshot.value = draft.saveSnapshot;
+        restoreMetaDraft(draft.meta);
+      }
       ready.value = true;
     } finally {
       loading.value = false;
@@ -320,6 +362,7 @@ export function useBookmarkEditor() {
   });
 
   return {
+    completionFailure,
     bookmarkData,
     tagOptions,
     saveSnapshot,
@@ -342,6 +385,6 @@ export function useBookmarkEditor() {
     stopBookmarkMetaGeneration,
     submit,
     requestCancel,
-    goAddTag,
+    selectCreatedTag,
   };
 }

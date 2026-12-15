@@ -6,7 +6,7 @@ function fail(code, status) {
 }
 
 export async function cloudSpacePreference({ user, input, write = false, database = pool, resource = 'file' }) {
-  const field = resource === 'bookmark' ? 'bookmarkIncludeDescendants' : 'cloudIncludeDescendants';
+  const field = { file: 'cloudIncludeDescendants', bookmark: 'bookmarkIncludeDescendants', tag: 'tagIncludeDescendants' }[resource];
   if (!user?.id || !['user', 'root', 'test'].includes(user.role)) fail('CLOUD_PREFERENCE_LOGIN_REQUIRED', 403);
   if (
     write &&

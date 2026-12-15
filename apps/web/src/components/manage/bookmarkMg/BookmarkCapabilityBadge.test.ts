@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h } from 'vue';
 
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => true }) }));
 vi.mock('@/components/base/BasicComponents/BTooltip.vue', () => ({
   default: { template: '<span><slot /></span>' },
 }));
@@ -25,9 +26,7 @@ describe('BookmarkCapabilityBadge 交互契约', () => {
     const app = createApp({
       render: () =>
         h(BookmarkCapabilityBadge, {
-          type: 'snapshot',
-          label: '网页存档',
-          tooltip: '查看网页存档',
+          bookmark: { id: '1', name: '示例', url: 'https://example.com', hasSnapshot: true },
           onClick,
         }),
     });

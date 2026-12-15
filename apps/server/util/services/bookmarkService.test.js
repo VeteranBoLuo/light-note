@@ -24,7 +24,7 @@ vi.mock('../resourceTags.js', () => ({
   insertResourceTagRelations,
   validateUserTags,
 }));
-vi.mock('../resourceInbox.js', () => ({ enqueueResources }));
+vi.mock('../resourceInbox.js', async (importOriginal) => ({ ...await importOriginal(), enqueueResources }));
 vi.mock('../snapshot.js', () => ({ archiveBookmarkBackground }));
 vi.mock('../bookmarkIconBatchService.js', () => ({ createIconBatch }));
 vi.mock('../fetchWebMeta.js', () => ({
@@ -374,6 +374,18 @@ describe('bookmarkService.createBookmark', () => {
     });
     expect(connection.query.mock.calls.some(([sql]) => /^(?:INSERT|UPDATE)\b/.test(sql))).toBe(false);
     expect(archiveBookmarkBackground).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('仅保存已有书签时保留真实待整理状态 pending=%s', async (pending) => {
+    connection.query.mockReset();
+    connection.query.mockResolvedValueOnce([[{ id: 'existing', name: '原名称' }]])
+      .mockResolvedValueOnce([pending ? [{ resourceId: 'existing' }] : []]);
+    const result = await createBookmark({
+      userId: 'user-1', bookmark: { url: 'https://example.com/a' }, captureMetadata: true, addToInbox: false,
+    });
+    expect(result).toMatchObject({ id: 'existing', name: '原名称', duplicate: true, addedToInbox: false, isPending: pending });
+    expect(enqueueResources).not.toHaveBeenCalled();
+    expect(connection.query.mock.calls.every(([sql]) => /^\s*SELECT/.test(sql))).toBe(true);
   });
 
   it('总时限结束会终止慢网页读取并继续保存', async () => {

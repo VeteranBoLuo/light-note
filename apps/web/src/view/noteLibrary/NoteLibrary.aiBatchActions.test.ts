@@ -70,7 +70,7 @@ describe('笔记库批量 AI 操作语义', () => {
     expect(source).toContain("key: 'smartOrganize'");
     expect(source).toContain('icon: icon.common.magicWand');
     expect(source).toContain('icon: icon.ai.organize');
-    expect(source).toContain('<NoteAiDialog');
+    expect(source).toContain('<ResourceOutcomeDrawer');
     expect(source).not.toContain("key: 'assistant'");
   });
 
@@ -85,7 +85,7 @@ describe('笔记库批量 AI 操作语义', () => {
   it('单篇笔记的桌面右键与移动菜单共用 AI 总结入口', () => {
     expect(source).toMatch(/function menuForNote\(note: any\)[\s\S]*key: 'aiSummary'[\s\S]*icon: icon\.ai\.summary/);
     expect(source).toMatch(/action === 'aiSummary'[\s\S]*openNoteAi\(note\)/);
-    expect(source).toMatch(/function openNoteAi\(note: any\)[\s\S]*openNotesAi\(\[note\]\)/);
+    expect(source).toMatch(/function openNoteAi\(note: any\)[\s\S]*outcomeDrawerOpen.value = true/);
     expect(source).toMatch(/const mobileNoteActions = computed[\s\S]*menuForNote\(activeMobileNote\.value\)/);
   });
 
@@ -149,11 +149,11 @@ describe('笔记库批量 AI 操作语义', () => {
     );
   });
 
-  it('总结、比较与资料成稿复用笔记专属 Skill，普通入口不展示预计消耗', () => {
+  it('总结与比较复用笔记专属 Skill，资料成稿交给工坊，普通入口不展示预计消耗', () => {
     expect(source).toContain("skillId: 'note.batch_summarize'");
     expect(source).toContain("skillId: 'note.batch_compare'");
-    expect(source).toContain("skillId: 'note.create_from_sources'");
-    expect(source).toContain(':initial-quick-action-id="outcomeInitialQuickActionId"');
+    expect(source).not.toContain("skillId: 'note.create_from_sources'");
+    expect(source).not.toContain(':initial-quick-action-id="outcomeInitialQuickActionId"');
     expect(source).not.toMatch(/noteAiMenuOptions[\s\S]{0,1400}(estimated|预计消耗)/);
   });
 
@@ -588,12 +588,10 @@ describe('笔记库页面树交互接线', () => {
     expect(detailSource).not.toContain('canShowPrivateNavigation && detailBreadcrumb.length');
     expect(detailSource).toContain('v-for="item in detailBreadcrumbTailDisplay"');
     expect(detailSource).toContain('class="note-detail-content"');
-    expect(detailSource).toContain('const detailInstanceRouteId = routeNoteLoadKey.value.split');
-    expect(detailSource).toContain('if (id !== detailInstanceRouteId && !isPromotedCurrentDraft) return;');
   });
 
   it('桌面端按偏好进入库内预览或编辑，移动端仍直接打开正文', () => {
-    expect(treeRowSource).toContain('@click="emit(\'open\', node.id)"');
+    expect(treeRowSource).toContain("emit('open', props.node.id)");
     expect(treeRowSource).not.toContain("key: 'open'");
     expect(source).toContain('@open="openLibraryNote"');
     expect(source).toContain('shouldOpenNoteDirectly(user.preferences, bookmark.isMobile)');

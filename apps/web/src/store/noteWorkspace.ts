@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
+import { isEqual } from 'lodash-es';
 import { apiBasePost } from '@/http/request';
 import type { NoteBreadcrumbItem, NoteTreeItem, NoteTreeQueryResult } from '@/types/noteTree';
 import {
@@ -299,23 +300,26 @@ export default defineStore('noteWorkspace', () => {
     return normalizedItems;
   }
 
-  function loadChildren(parentId: string | null = null, force = false): Promise<NoteTreeItem[]> {
+  function loadChildren(parentId: string | null = null, force = false, revalidation?: AbortSignal): Promise<NoteTreeItem[]> {
+    if (revalidation?.aborted) return Promise.resolve([]);
     const key = parentKey(normalizedId(parentId));
     if (!force && loadedKeys.value.has(key)) return Promise.resolve(childrenByParent.value[key] || []);
     const inFlight = childrenRequests.get(key);
     if (inFlight) return inFlight;
     const requestOwner = ownerKey.value;
     const requestGeneration = treeRequestSeq;
-    loadingKeys.value = markSet(loadingKeys.value, key, true);
+    const showLoading = !revalidation || !Object.hasOwn(childrenByParent.value, key);
+    if (showLoading) loadingKeys.value = markSet(loadingKeys.value, key, true);
     treeError.value = '';
     const request = (async () => {
       try {
         const response = await apiBasePost(
           '/api/note/queryNoteTree',
           { parentId: normalizedId(parentId), depth: 1 },
-          { silent: true },
+          revalidation ? { silent: true, signal: revalidation, activity: 'background' } : { silent: true },
         );
         if (
+          revalidation?.aborted ||
           requestOwner !== ownerKey.value ||
           requestGeneration !== treeRequestSeq ||
           childrenRequests.get(key) !== request
@@ -326,8 +330,20 @@ export default defineStore('noteWorkspace', () => {
         }
         const payload = (response.data || {}) as NoteTreeQueryResult;
         const items = sortNoteTreeItems(Array.isArray(payload.items) ? payload.items : []);
-        childrenByParent.value = { ...childrenByParent.value, [key]: items };
-        loadedKeys.value = markSet(loadedKeys.value, key, true);
+        // 已经没有子页的节点不能继续显示旧子页。
+        const emptyBranches = revalidation
+          ? items.filter((item) => !item.hasChildren && Object.hasOwn(childrenByParent.value, item.id))
+          : [];
+        if (!revalidation || emptyBranches.length || !isEqual(childrenByParent.value[key], items)) {
+          const nextChildren = { ...childrenByParent.value, [key]: items };
+          for (const item of emptyBranches) delete nextChildren[item.id];
+          childrenByParent.value = nextChildren;
+        }
+        // 根层成功后，折叠分支保留旧快照并在下次展开时重新读取。
+        loadedKeys.value = revalidation && key === NOTE_TREE_ROOT_KEY
+          ? new Set([key])
+          : markSet(loadedKeys.value, key, true);
+        if (revalidation) return items;
         // 展开状态会跨当前浏览会话保存在 sessionStorage。恢复根层时不能只恢复箭头，
         // 还要把已记住的展开分支一并取回，否则会出现“箭头朝下但子页面为空”。
         const restoredBranches = items.filter((item) => item.hasChildren && expandedIds.value.has(item.id));
@@ -337,6 +353,7 @@ export default defineStore('noteWorkspace', () => {
         return items;
       } catch (error) {
         if (
+          !revalidation?.aborted &&
           requestOwner === ownerKey.value &&
           requestGeneration === treeRequestSeq &&
           childrenRequests.get(key) === request
@@ -347,12 +364,34 @@ export default defineStore('noteWorkspace', () => {
       } finally {
         if (childrenRequests.get(key) === request) {
           childrenRequests.delete(key);
-          loadingKeys.value = markSet(loadingKeys.value, key, false);
+          if (showLoading) loadingKeys.value = markSet(loadingKeys.value, key, false);
         }
       }
     })();
     childrenRequests.set(key, request);
     return request;
+  }
+
+  async function revalidateTree(signal: AbortSignal) {
+    if (signal.aborted) return;
+    // 外部写入可能发生在旧请求发出之后。回库时重新查根层，并保留已有展示。
+    const generation = ++treeRequestSeq;
+    childrenRequests.clear();
+    loadingKeys.value = new Set();
+    const visited = new Set<string>();
+
+    async function refreshExpanded(items: NoteTreeItem[]) {
+      for (const item of items) {
+        if (signal.aborted || generation !== treeRequestSeq) return;
+        if (!item.hasChildren || !expandedIds.value.has(item.id) || visited.has(item.id)) continue;
+        visited.add(item.id);
+        // 逐层、逐分支读，展开较多目录时也不会瞬间发出一批请求。
+        const children = await loadChildren(item.id, false, signal);
+        if (expandedIds.value.has(item.id)) await refreshExpanded(children);
+      }
+    }
+
+    await refreshExpanded(await loadChildren(null, true, signal));
   }
 
   function revealBreadcrumb(items: NoteBreadcrumbItem[]) {
@@ -699,6 +738,7 @@ export default defineStore('noteWorkspace', () => {
     insertCreatedNote,
     invalidateBreadcrumbBranch,
     refreshTree,
+    revalidateTree,
     resetLibraryRootState,
     searchTree,
     seedBreadcrumb,

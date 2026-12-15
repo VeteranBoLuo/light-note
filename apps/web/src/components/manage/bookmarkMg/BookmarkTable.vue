@@ -6,25 +6,30 @@
     accent="bookmark"
     layout="workspace"
   >
+    <template #feedback>
+      <InlineReceipt v-if="!embedded || managementMode" v-model="selection.store.receipt" />
+    </template>
     <template v-if="embedded" #meta>
       <BookmarkScopeControl />
     </template>
     <template #actions>
       <BButton
-        class="resource-action resource-action--utility"
+        class="resource-action"
+        type="secondary"
+        :leading-icon="icon.bookmarkManage.importExport"
         :disabled="isImporting"
         @click="showImportExportModal"
         v-click-log="OPERATION_LOG_MAP.bookmarkMg.importExport"
       >
-        <SvgIcon :src="icon.bookmarkManage.importExport" color="currentColor" size="18" />
         {{ $t('bookmarkMg.importExport') }}
       </BButton>
       <BButton
-        class="resource-action resource-action--utility"
+        class="resource-action"
+        type="secondary"
+        :leading-icon="icon.bookmarkManage.healthCheck"
         @click="healthVisible = true"
         v-click-log="OPERATION_LOG_MAP.bookmarkMg.healthCheck"
       >
-        <SvgIcon :src="icon.bookmarkManage.healthCheck" color="currentColor" size="18" />
         {{ $t('bookmarkMg.healthCheck') }}
       </BButton>
       <BButton
@@ -60,6 +65,7 @@
         'bookmark-manage-page--embedded': embedded,
       }"
     >
+      <BookmarkArchiveBatch ref="archiveBatch" :selection="selection" @refresh="refreshArchiveList" />
       <!-- 图标补全进度卡 -->
       <BCard v-if="iconBatchState" class="icon-batch-progress-card">
         <div class="icon-batch-progress-content">
@@ -149,25 +155,37 @@
 
           <div class="bookmark-directory-section bookmark-directory-section--tags">
             <span class="bookmark-directory-section__label">{{ $t('tagSpace.directoryTopics') }}</span>
-            <BActionMenu
-              v-for="directoryTag in allTags"
-              :key="directoryTag.id"
-              :items="bookmarkTagActionItems()"
-              :triggers="tagMenuTriggers"
-              placement="right-start"
-              :disabled="!bookmark.isDesktop"
-              :aria-label="$t('bookmarkMg.tagFilterActions', { name: directoryTag.name })"
-              @select="(action, source) => handleBookmarkTagAction(action, directoryTag, source)"
-            >
-              <TagDirectoryRow
-                :label="directoryTag.name"
-                :count="directoryTag.count"
-                :icon-src="directoryTag.iconUrl || icon.manage_categoryBtn_tag"
-                :active="activeFilter === directoryTag.id"
-                @activate="setBookmarkFilter(directoryTag.id)"
-              />
-            </BActionMenu>
-            <p v-if="!allTags.length" class="bookmark-directory-empty">{{ $t('bookmarkMg.noTags') }}</p>
+            <DirectoryRows v-slot="{ item: directoryTag, guides, expandable }" :branches="directoryTree.groups">
+              <BActionMenu
+                :items="bookmarkTagActionItems()"
+                :triggers="tagMenuTriggers"
+                placement="right-start"
+                :disabled="!bookmark.isDesktop"
+                :aria-label="$t('bookmarkMg.tagFilterActions', { name: directoryTag.name })"
+                @select="(action, source) => handleBookmarkTagAction(action, directoryTag, source)"
+              >
+                <TagDirectoryBranch
+                  :label="directoryTag.name"
+                  :guides="guides"
+                  :selected="activeFilter === directoryTag.id"
+                  :depth="guides.length"
+                  :hierarchical="hasHierarchy"
+                  :expandable="expandable"
+                  :expanded="expanded.has(directoryTag.id)"
+                  @toggle="toggleBranch(directoryTag.id)"
+                >
+                  <TagDirectoryRow
+                    :label="directoryTag.shortName || directoryTag.name"
+                    :full-label="directoryTag.name"
+                    :count="directoryTag.count"
+                    :icon-src="directoryTag.iconUrl || icon.manage_categoryBtn_tag"
+                    :active="activeFilter === directoryTag.id"
+                    @activate="activateTag(directoryTag.id, setBookmarkFilter)"
+                  />
+                </TagDirectoryBranch>
+              </BActionMenu>
+            </DirectoryRows>
+            <p v-if="!directoryTree.rows.length" class="bookmark-directory-empty">{{ $t('bookmarkMg.noTags') }}</p>
           </div>
 
           <div class="bookmark-directory-section bookmark-directory-section--other">
@@ -236,6 +254,7 @@
                     <svg-icon :src="icon.navigation.search" size="16" />
                   </template>
                 </b-input>
+                <BookmarkArchiveFilter v-model="archiveFilter" />
               </div>
               <div class="result-toolbar-right">
                 <div class="result-subtitle">{{ resultSubtitle }}</div>
@@ -376,6 +395,7 @@
                             target="_blank"
                             rel="noopener noreferrer"
                             @click.stop="handleBookmarkUrlClick($event, bookmarkItem)"
+                            @auxclick.middle.stop="handleBookmarkUrlClick($event, bookmarkItem)"
                             >{{ bookmarkItem.url }}</a
                           >
                         </div>
@@ -383,11 +403,9 @@
                     </div>
                   </div>
 
-                  <div v-if="bookmarkItem.hasSnapshot || bookmarkItem.hasSummary" class="bm-badges">
+                  <div v-if="hasArchiveBadge(bookmarkItem)" class="bm-badges">
                     <BookmarkCapabilityBadge
-                      type="snapshot"
-                      :label="$t('bookmarkMg.badgeArchived')"
-                      :tooltip="$t('bookmarkMg.badgeArchivedHint')"
+                      :bookmark="bookmarkItem"
                       @click="handleBookmarkSnapshotClick(bookmarkItem)"
                       v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
                     />
@@ -470,11 +488,9 @@
                     />
                     <div class="text-hidden">{{ text }}</div>
                     <BookmarkCapabilityBadge
-                      v-if="(record as BookmarkInterface).hasSnapshot || (record as BookmarkInterface).hasSummary"
-                      type="snapshot"
+                      v-if="hasArchiveBadge(record as BookmarkInterface)"
                       compact
-                      :label="$t('bookmarkMg.badgeArchived')"
-                      :tooltip="$t('bookmarkMg.badgeArchivedHint')"
+                      :bookmark="record as BookmarkInterface"
                       @click="handleBookmarkSnapshotClick(record as BookmarkInterface)"
                       v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
                     />
@@ -499,6 +515,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       @click.stop="handleBookmarkUrlClick($event, record as BookmarkInterface)"
+                      @auxclick.middle.stop="handleBookmarkUrlClick($event, record as BookmarkInterface)"
                       >{{ text }}</a
                     >
                   </div>
@@ -537,7 +554,7 @@
                 {{ hasActiveFilters ? $t('bookmarkMg.emptyResultsDesc') : $t('bookmarkMg.emptyLibraryDesc') }}
               </p>
               <div class="result-status-actions">
-                <BButton v-if="hasActiveFilters" type="primary" @click="clearFilters">
+                <BButton v-if="hasActiveFilters" type="primary" @click="clearFilters()">
                   {{ $t('bookmarkMg.clearFilters') }}
                 </BButton>
                 <template v-else>
@@ -629,6 +646,13 @@
             <SvgIcon :src="icon.resource.tag" size="16" aria-hidden="true" />
             {{ $t('resourceCenter.batch.manageTags') }}
           </BButton>
+          <BButton
+            :disabled="!selectedRows.length || selection.busy.value || archiveBatch?.busy"
+            @click="archiveBatch?.start()"
+          >
+            <SvgIcon :src="icon.bookmarkManage.snapshot" size="16" aria-hidden="true" />
+            {{ $t('bookmarkMg.backfill.title') }}
+          </BButton>
           <BPopover v-model:open="aiOrganizeGuideOpen" trigger="manual" placement="bottom-right">
             <BButton
               :class="{ 'is-feature-guide': aiOrganizeGuideOpen }"
@@ -664,9 +688,13 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
+  import { bookmarkImportReceipt } from '@/utils/actionReceipts';
+  import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect } from '@/directives/rangeSelection';
   import { useResourceSelection } from '@/composables/useResourceSelection';
+  import { recordDeskVisit } from '@/utils/deskHistory';
   import { bookmarkStore, useUserStore } from '@/store';
   import { computed, defineAsyncComponent, nextTick, ref, onMounted, onUnmounted, watch } from 'vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -686,6 +714,9 @@
   import icon from '@/config/icon.ts';
   import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
+  import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
+  import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
+  import { type ArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import BookmarkVirtualGrid from './BookmarkVirtualGrid.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -712,6 +743,8 @@
   import { buildNetscapeBookmarkHtml, groupBookmarksForHtml } from '@/utils/bookmarkHtml';
   import BookmarkImportPreview, { type BookmarkImportDirectoryPreview } from './BookmarkImportPreview.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
+  import { useTagDirectoryTree } from '@/composables/useTagDirectoryTree';
+  import TagDirectoryBranch from '@/components/tagSpace/TagDirectoryBranch.vue';
   import TagDirectoryRow from '@/components/tagSpace/TagDirectoryRow.vue';
   import BookmarkAiDialog from '@/components/manage/bookmarkMg/BookmarkAiDialog.vue';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
@@ -754,6 +787,7 @@
   const emit = defineEmits<{
     'management-mode-change': [enabled: boolean];
     'load-more': [];
+    'refresh-archives': [];
   }>();
   const embedded = computed(() => props.embedded);
   const managementMode = computed(() => props.managementMode);
@@ -765,6 +799,15 @@
   const internalManage = useBookmarkManage();
   const operationLoading = ref(false);
   const tableData = computed(() => (props.embedded ? props.externalBookmarks : internalManage.bookmarks.value));
+  const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
+  const archiveFilter = defineModel<ArchiveFilter>('archiveFilter', { default: 'all' });
+  const refreshArchiveList = () => {
+    if (props.embedded) emit('refresh-archives');
+    else void internalManage.reloadBookmarks({ refreshIcons: false });
+  };
+  useBookmarkArchives(tableData, () => !props.embedded || props.managementMode, () => {
+    if (props.embedded && archiveFilter.value !== 'all') refreshArchiveList();
+  });
   const loading = computed({
     get: () => (props.embedded ? props.externalLoading || operationLoading.value : internalManage.loading.value),
     set: (value: boolean) => {
@@ -967,10 +1010,15 @@
   function handleBookmarkUrlClick(event: MouseEvent, item: BookmarkInterface) {
     if (selectionMode.value) {
       event.preventDefault();
-      toggleBookmarkSelection(item.id);
+      if (event.button !== 1) toggleBookmarkSelection(item.id);
       return;
     }
-    handleStoredBookmarkClick(event, item.url);
+    if (withProtocol(item.url)) {
+      recordDeskVisit(user, 'bookmark', item.id);
+      return;
+    }
+    event.preventDefault();
+    message.warning(t('bookmarkUrl.invalid'));
   }
 
   function handleBookmarkSnapshotClick(item: BookmarkInterface) {
@@ -1014,38 +1062,30 @@
 
   // ── 筛选逻辑 ──
   const allTags = computed(() => {
-    if (props.embedded) {
-      return bookmark.tagList
-        .map((tag) => ({
-          id: String(tag.id),
-          name: tag.name,
-          count: Array.isArray(tag.bookmarkList) ? tag.bookmarkList.length : 0,
-          iconUrl: tag.iconUrl,
-        }))
-        .filter((tag) => tag.count > 0)
-        .sort((a, b) => b.count - a.count);
-    }
-    const canonicalTags = new Map(bookmark.tagList.map((item) => [String(item.id), item]));
-    const tagMap = new Map<string, { id: string; name: string; count: number; iconUrl?: string }>();
-    tableData.value.forEach((item) => {
-      item.tagList?.forEach((t) => {
-        const canonicalTag = canonicalTags.get(String(t.id));
-        if (!tagMap.has(t.id)) {
-          tagMap.set(t.id, {
-            id: t.id,
-            name: canonicalTag?.name || t.name,
-            count: 0,
-            iconUrl: canonicalTag?.iconUrl || t.iconUrl,
-          });
+    if (props.embedded) return [];
+    const tags = new Map(bookmark.tagList.map(tag => [String(tag.id), {
+      id: String(tag.id), name: tag.name, shortName: tag.shortName,
+      parentId: tag.parentId, iconUrl: tag.iconUrl, count: 0,
+    }]));
+    for (const item of tableData.value) {
+      for (const tag of item.tagList || []) {
+        const id = String(tag.id);
+        let entry = tags.get(id);
+        if (!entry) {
+          entry = { id, name: tag.name, shortName: tag.shortName, parentId: tag.parentId, iconUrl: tag.iconUrl, count: 0 };
+          tags.set(id, entry);
         }
-        const entry = tagMap.get(t.id)!;
+        entry.iconUrl ||= tag.iconUrl;
         entry.count++;
-        if (!entry.iconUrl && (canonicalTag?.iconUrl || t.iconUrl)) {
-          entry.iconUrl = canonicalTag?.iconUrl || t.iconUrl;
-        }
-      });
-    });
-    return Array.from(tagMap.values()).sort((a, b) => b.count - a.count);
+      }
+    }
+    return [...tags.values()];
+  });
+  const { visibleTree: directoryTree, hasHierarchy, expanded, toggleBranch, activateTag } = useTagDirectoryTree({
+    tags: () => allTags.value,
+    keyword: () => '',
+    activeId: () => activeFilter.value,
+    include: tag => tag.count > 0,
   });
   const untaggedBookmarkCount = computed(() => tableData.value.filter((item) => !item.tagList?.length).length);
 
@@ -1057,18 +1097,20 @@
   });
 
   const filteredBookmarks = computed(() => {
-    const data = filteredByKeyword.value;
-    if (props.embedded) return data;
+    if (props.embedded) return filteredByKeyword.value;
+    const data = filteredByKeyword.value.filter(row => matchesArchiveFilter(row, archiveFilter.value));
     if (activeFilter.value === 'all') return data;
     if (activeFilter.value === 'noTag') return data.filter((item) => !item.tagList?.length);
     return data.filter((item) => item.tagList?.some((t) => t.id === activeFilter.value));
   });
   const hasActiveFilters = computed(() =>
-    props.embedded ? bookmark.type !== 'all' : Boolean(tableSearchValue.value.trim()) || activeFilter.value !== 'all',
+    archiveFilter.value !== 'all' ||
+    (props.embedded ? bookmark.type !== 'all' : Boolean(tableSearchValue.value.trim()) || activeFilter.value !== 'all'),
   );
   const showLoadError = computed(() => loadError.value && tableData.value.length === 0);
 
-  function clearFilters() {
+  function clearFilters(resetArchive = true) {
+    if (resetArchive) archiveFilter.value = 'all';
     tableSearchValue.value = '';
     activeFilter.value = 'all';
     if (props.embedded) {
@@ -1110,7 +1152,7 @@
     window.clearTimeout(embeddedSearchTimer);
     const value = tableSearchValue.value.trim();
     if (!value) {
-      clearFilters();
+      clearFilters(false);
       return;
     }
     activeFilter.value = 'all';
@@ -1126,7 +1168,7 @@
     if (!props.embedded) return;
     window.clearTimeout(embeddedSearchTimer);
     if (!value.trim()) {
-      if (bookmark.type === 'search') clearFilters();
+      if (bookmark.type === 'search') clearFilters(false);
       return;
     }
     embeddedSearchTimer = window.setTimeout(applyEmbeddedSearch, 280);
@@ -1465,7 +1507,7 @@
           const successCount = Number(res?.data?.affectedItemCount || 0);
           const skippedCount = Number(res?.data?.invalidItemCount || 0);
           if (successCount === 0) {
-            message.warning(t('bookmarkMg.batchDeleteNoChanges'));
+            selection.store.receipt = { text: t('bookmarkMg.batchDeleteNoChanges'), tone: 'info' };
             return;
           }
 
@@ -1476,11 +1518,12 @@
                 ? `批量删除书签部分成功【${successCount}成功/${skippedCount}跳过】`
                 : `批量删除书签成功【${successCount}个】`,
           });
-          message[skippedCount > 0 ? 'warning' : 'success'](
-            skippedCount > 0
+          selection.store.receipt = {
+            tone: skippedCount > 0 ? 'warning' : 'success',
+            text: skippedCount > 0
               ? t('bookmarkMg.batchDeletePartial', { count: successCount, skipped: skippedCount })
               : t('bookmarkMg.batchDeleteSuccess', { count: successCount }),
-          );
+          };
 
           clearGlobalSearchCache();
           await init();
@@ -1502,7 +1545,7 @@
     }
     if (!props.embedded) return filteredBookmarks.value;
 
-    const filters: Record<string, unknown> = { type: bookmark.type };
+    const filters: Record<string, unknown> = { type: bookmark.type, archive: archiveFilter.value };
     if (bookmark.type === 'normal') {
       filters.tagId = bookmark.tagData?.id;
       filters.includeDescendants = user.preferences.bookmarkIncludeDescendants === true;
@@ -1608,12 +1651,6 @@
     return resolveBookmarkUrlInput(url, { allowTextExtraction: false }).canonicalUrl;
   }
 
-  function handleStoredBookmarkClick(event: MouseEvent, url: string) {
-    if (withProtocol(url)) return;
-    event.preventDefault();
-    message.warning(t('bookmarkUrl.invalid'));
-  }
-
   type BUploadExpose = { open: () => void };
   const importFileInput = ref<BUploadExpose | null>(null);
   const handleImport = () => {
@@ -1642,12 +1679,37 @@
     if (file) handleFileChange(file);
   };
 
+  let importSession = 0;
+  watch([() => user.id, () => user.adminContext, () => route.path], () => { importSession++; }, { flush: 'sync' });
+  onUnmounted(() => { importSession++; });
+
+  type ImportSummary = Parameters<typeof bookmarkImportReceipt>[1] & {
+    iconBatch?: Parameters<typeof refreshAfterBookmarkImport>[0];
+  };
+  async function finishImport(data: ImportSummary | undefined, session: number) {
+    importStage.value = 'refreshing';
+    const result = bookmarkImportReceipt(t, data || {});
+    try {
+      await refreshAfterBookmarkImport(data?.iconBatch, startIconBatchTracking, async (options) => {
+        if (await init(options) === false) throw new Error('BOOKMARK_REFRESH_FAILED');
+      });
+    } catch {
+      // 导入已经提交，刷新失败不能引导用户再次导入。
+      result.tone = 'warning';
+      result.hint = [result.hint, t('common.refreshFailed')].filter(Boolean).join(' · ');
+    }
+    if (session === importSession) selection.store.receipt = result;
+  }
+
   const handleFileChange = async (file: File) => {
     if (!file || isImporting.value) return;
+    const session = ++importSession;
+    selection.store.receipt = null;
     importFileName.value = file.name;
     importStage.value = 'reading';
     try {
       const jsonData = await readFirstExcelSheet(file);
+      if (session !== importSession) return;
       // 兼容书签页导出与「数据与备份」里的书签表（含早期「标题」表头的备份）。
       const bookmarksToImport = parseBookmarkExcelRows(jsonData);
       if (!bookmarksToImport) {
@@ -1660,27 +1722,13 @@
         { items: bookmarksToImport },
         { silent: true },
       );
+      if (session !== importSession) return;
       if (Number(res?.status) !== 200) {
         message.error(res?.msg || t('bookmarkMg.excelImportFailed'));
         return;
       }
 
-      const {
-        parsedTotal,
-        createdTags,
-        createdBookmarks,
-        updatedBookmarks,
-        boundRelations,
-        skippedInvalidUrls,
-        iconBatch,
-      } = res.data || {};
-      const summary = t('bookmarkMg.excelImportSummary', {
-        parsed: parsedTotal || 0,
-        tags: createdTags || 0,
-        bookmarks: createdBookmarks || 0,
-        updated: updatedBookmarks || 0,
-        relations: boundRelations || 0,
-      });
+      const { parsedTotal, createdTags, createdBookmarks, updatedBookmarks, boundRelations } = res.data || {};
       if (Number(createdBookmarks || 0) > 0 || Number(updatedBookmarks || 0) > 0 || Number(boundRelations || 0) > 0) {
         clearGlobalSearchCache();
         recordOperation({
@@ -1688,14 +1736,9 @@
           operation: `导入 Excel 书签完成【解析${parsedTotal || 0}条/新增书签${createdBookmarks || 0}个/更新描述${updatedBookmarks || 0}个/新增标签${createdTags || 0}个/关联${boundRelations || 0}条】`,
         });
       }
-      importStage.value = 'refreshing';
-      await refreshAfterBookmarkImport(iconBatch, startIconBatchTracking, init);
-      message.success(
-        skippedInvalidUrls
-          ? `${summary}${t('bookmarkMg.excelImportInvalidUrls', { count: skippedInvalidUrls })}`
-          : summary,
-      );
+      await finishImport(res.data, session);
     } catch (err: any) {
+      if (session !== importSession) return;
       message.error(err?.message || t('bookmarkMg.excelImportFailed'));
     } finally {
       importStage.value = 'idle';
@@ -1741,45 +1784,36 @@
     }
   };
 
-  const confirmHTMLImport = async () => {
+  const confirmHTMLImport = async (foldersAsTags: boolean) => {
     const file = htmlPreviewFile.value;
     if (!file || !htmlPreview.value || htmlPreviewLoading.value || isImporting.value) return;
+    const session = ++importSession;
+    selection.store.receipt = null;
     importFileName.value = file.name;
     importStage.value = 'importing';
     try {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('foldersAsTags', String(foldersAsTags));
       const res = await apiBasePost('/api/bookmark/importBookmarksHtml', formData, {
         silent: true,
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      if (session !== importSession) return;
       if (res.status === 200) {
-        const { parsedTotal, createdTags, createdBookmarks, boundRelations, skippedInvalidUrls, iconBatch } =
-          res.data || {};
-        const summary = t('bookmarkMg.excelImportSummary', {
-          parsed: parsedTotal || 0,
-          tags: createdTags || 0,
-          bookmarks: createdBookmarks || 0,
-          updated: 0,
-          relations: boundRelations || 0,
-        });
+        const { createdTags, createdBookmarks } = res.data || {};
         recordOperation({
           module: '书签管理',
           operation: `导入 HTML 书签成功【新增书签${createdBookmarks || 0}个/标签${createdTags || 0}个】`,
         });
+        clearGlobalSearchCache();
         htmlPreviewOpen.value = false;
-        importStage.value = 'refreshing';
-        await refreshAfterBookmarkImport(iconBatch, startIconBatchTracking, init);
-        message.success(
-          skippedInvalidUrls
-            ? `${summary}${t('bookmarkMg.excelImportInvalidUrls', { count: skippedInvalidUrls })}`
-            : summary,
-        );
+        await finishImport(res.data, session);
       } else {
         message.error(res.msg || t('bookmarkHierarchy.importFailed'));
       }
     } catch (err: any) {
-      message.error(t('bookmarkHierarchy.importFailed'));
+      if (session === importSession) message.error(t('bookmarkHierarchy.importFailed'));
     } finally {
       importStage.value = 'idle';
       importFileName.value = '';
@@ -1945,7 +1979,6 @@
   :deep(.resource-page-actions .resource-action) {
     height: var(--ui-control-36, 36px);
     padding: 0 var(--ui-space-13, 13px);
-    border: 1px solid transparent;
     border-radius: 9px;
     line-height: var(--ui-control-36, 36px);
     transition:
@@ -1953,19 +1986,6 @@
       border-color 0.18s ease,
       background 0.18s ease,
       box-shadow 0.18s ease;
-  }
-
-  :deep(.resource-page-actions .resource-action--utility) {
-    color: var(--text-color);
-    border-color: var(--surface-border-color);
-    background: var(--card-background);
-    box-shadow: var(--surface-card-shadow);
-
-    &:hover {
-      color: var(--resource-bookmark-color);
-      border-color: color-mix(in srgb, var(--resource-bookmark-color) 24%, var(--surface-border-color));
-      background: color-mix(in srgb, var(--resource-bookmark-color) 4%, var(--card-background));
-    }
   }
 
   :deep(.resource-page-actions .resource-action--ai) {
@@ -2007,6 +2027,7 @@
 
   .result-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     margin-bottom: var(--ui-space-14, 14px);
@@ -2019,6 +2040,8 @@
 
   .result-toolbar-left {
     display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     align-items: center;
     gap: var(--ui-space-10, 10px);
     flex-shrink: 0;
@@ -2184,10 +2207,12 @@
   }
 
   .bookmark-directory-section {
+    --directory-gap: var(--ui-space-2, 2px);
+    --directory-accent: var(--workspace-purple-text);
     margin-top: var(--ui-space-15, 15px);
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-3, 3px);
+    gap: var(--directory-gap);
   }
 
   .bookmark-directory-section :deep(.b-action-menu-anchor) {

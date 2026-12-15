@@ -6,6 +6,7 @@
       :data-reuse-resource-id="!isNoteSwitching && !readonly ? note.id : undefined"
     >
       <NoteHeader
+        :inert="isNoteSwitching"
         :updateTime="updateTime"
         :readonly="readonly"
         :isStartEdit="isStartEdit || isLeaving"
@@ -130,6 +131,7 @@
           class="note-body-header editor-panel"
           :class="{ 'is-switching': isNoteSwitching }"
           :aria-busy="isNoteSwitching"
+          :inert="isNoteSwitching"
         >
           <div
             v-if="canShowPrivateNavigation || (showInboxOrganizer && !bookmark.isMobile)"
@@ -181,9 +183,10 @@
               :loading="completingInbox"
               @click="saveAndCompleteInbox"
             >
-              {{ t('inbox.saveAndComplete') }}
+              {{ t(completionFailure ? 'common.retryOrganize' : 'inbox.saveAndComplete') }}
             </BButton>
           </div>
+          <InlineReceipt v-model="completionFailure" />
           <div :key="noteContentKey" class="note-detail-content">
             <NotePdfExcerptReturn v-if="pdfExcerptReturnTarget" @back="returnToPdf" />
             <div class="note-body-title n-title">
@@ -224,6 +227,7 @@
               class="editor-component"
               v-model:content="note.content"
               :type="note.type === 'markdown' ? 'markdown' : 'html'"
+              :reading-selection="nodeType !== 'share' && !readonly"
               :revision="note.revision"
               :persist-mode-conversion="persistEditorModeConversion"
               @update:type="note.type = $event"
@@ -246,9 +250,9 @@
           />
         </div>
         <template v-if="!isDrawingNote" #ai="{ collapse }">
-          <NoteDetailSidePanel v-model:tab="sidePanelTab" class="note-detail-ai-slot" @collapse="collapse">
+          <NoteDetailSidePanel :inert="isNoteSwitching" v-model:tab="sidePanelTab" class="note-detail-ai-slot" @collapse="collapse">
             <template #ai>
-              <AiReply class="ai-panel" />
+              <AiReply :key="noteContentKey" class="ai-panel" />
             </template>
             <template #reference>
               <NoteReferencePanel
@@ -364,7 +368,9 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
+  import { recordDeskVisit } from '@/utils/deskHistory';
   import { captureResourceOpen } from '@/utils/resourceReuseRuntime';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
@@ -445,7 +451,8 @@
     parseNoteReferenceQuery,
     type NoteReferenceTarget,
   } from '@/utils/noteReference';
-  import { markNoteDraftPromoted } from '@/utils/routeViewKey';
+  import { getMainRouteViewKey, markNoteDraftPromoted } from '@/utils/routeViewKey';
+  import { discardQuickEditorDraft, quickCaptureOwner, readQuickEditorDraft, recordSavedQuickTitle } from '@/utils/quickCaptureEditor';
   import { discardAiNoteDraft, readAiNoteDraft } from '@/utils/aiNoteDraft';
   import { createNoteDraftSession, newNoteDraftEntry, sameNoteDraftContent, type NoteDraftContent } from '@/utils/noteDraft';
   import { NOTE_TREE_ROOT_KEY, useNoteTree } from '@/composables/useNoteTree';
@@ -522,7 +529,7 @@
   const user = useUserStore();
   const nStore = noteStore();
   const { guardWrite, isGuest } = useGuestGuard();
-  const { isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
+  const { completionFailure, isOrganizingFromInbox, completingInbox, completeInboxResource } = useInboxOrganizer();
   const { addResourcesToInbox, removeResourcesFromInbox } = useInboxEnqueue();
   const DEFAULT_NOTE_TITLE = t('note.untitledDoc');
   const DEFAULT_NOTE_CONTENT = '<p><br></p>';
@@ -552,6 +559,14 @@
     return from ? { from } : {};
   };
   const returnToSource = () => {
+    const state = router.options.history.state;
+    if (
+      state.back &&
+      (state.fromQuickCreate === true || readQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user)))
+    ) {
+      router.back();
+      return;
+    }
     const target = sourceReturnPath() || router.resolve(noteLibraryFallback()).fullPath;
     if (router.options.history.state.back === target) router.back();
     else void router.push(target);
@@ -1018,6 +1033,7 @@
 
   // 历史版本恢复后:回写标题/正文并刷新编辑器与目录
   async function onVersionRestored(data: any) {
+    const stillCurrent = currentNoteSession();
     if (!data) return;
     void localDraft?.clear();
     // 恢复的版本可能是不同编辑模式(md/html):模式变了直接重载,保证编辑器与内容一致(罕见路径)
@@ -1036,6 +1052,7 @@
     if (typeof data.content === 'string') {
       const content = normalizeLoadedContent(data.content, data.type);
       const applied = await editorRef.value?.replaceContentWithUndo?.(content, restoredType);
+      if (!stillCurrent()) return;
       if (!applied) {
         note.content = content;
       }
@@ -1146,7 +1163,11 @@
       content: t('noteDetail.conflict.overwriteConfirm'),
       okText: t('noteDetail.conflict.overwrite'),
       okType: 'danger',
-      onOk: () => void performConflictOverwrite(local, cloud),
+      onOk: () => {
+        if (conflictLocalVersion.value === local && conflictCloudVersion.value === cloud) {
+          void performConflictOverwrite(local, cloud);
+        }
+      },
     });
   }
 
@@ -1171,6 +1192,7 @@
   }
 
   async function openVersionHistory() {
+    const stillCurrent = currentNoteSession();
     if (readonly.value) {
       versionHistoryVisible.value = true;
       return;
@@ -1178,10 +1200,11 @@
     // 历史恢复只基于已经落库的 revision。先保存当前编辑内容，避免“刚写完还没到
     // 自动保存计时点就点恢复”时，本地新内容没有进入恢复前快照。
     const saved = await saveImmediately(false);
-    if (saved) versionHistoryVisible.value = true;
+    if (saved && stillCurrent()) versionHistoryVisible.value = true;
   }
 
   async function triggerEditorSwitch() {
+    const stillCurrent = currentNoteSession();
     // 格式转换前先把“尚未转换的原文”完整落库；确认弹窗随后携带这个 revision
     // 调用独立原子转换接口，服务端会强制创建 format_conversion 还原点。
     if (note.id || hasNewNoteDraft()) {
@@ -1189,6 +1212,7 @@
       if (!saved) return;
     }
     await nextTick();
+    if (!stillCurrent()) return;
     await editorRef.value?.triggerModeSwitch?.();
   }
 
@@ -1198,12 +1222,14 @@
     baseRevision: number;
     analysisHash: string;
   }) {
+    const stillCurrent = currentNoteSession();
     if (!note.id) return null;
     try {
       const response = await apiBasePost('/api/note/convertMode', {
         id: note.id,
         ...payload,
       });
+      if (!stillCurrent()) return null;
       if (response.status === 409 && response.data?.code === 'NOTE_VERSION_CONFLICT') {
         const cloud = normalizeConflictVersion(response.data?.details?.current, note.id);
         if (cloud) {
@@ -1257,13 +1283,14 @@
   }
 
   async function triggerEditorUndo() {
+    const stillCurrent = currentNoteSession();
     if (!editorRef.value?.triggerUndoSwitch) return;
     if (note.id || hasNewNoteDraft()) {
       const saved = await saveImmediately(false);
       if (!saved) return;
     }
     await nextTick();
-    editorRef.value.triggerUndoSwitch();
+    if (stillCurrent()) editorRef.value?.triggerUndoSwitch?.();
   }
 
   provide('note', note);
@@ -1277,9 +1304,10 @@
   });
   provide('applyContentFromAi', async (content: string, type: 'html' | 'markdown') => {
     if (isDrawingNote.value) return;
+    const stillCurrent = currentNoteSession();
     const normalizedContent = type === 'markdown' ? normalizeMarkdownBlockquoteEntities(content) : content;
     const applied = await editorRef.value?.replaceContentWithUndo?.(normalizedContent, type);
-    if (!applied) {
+    if (!applied && stillCurrent()) {
       note.content = normalizedContent;
     }
   });
@@ -1379,17 +1407,20 @@
     watchDraftUnload(false);
   }
 
-  async function restoreEditorDraft(routeId: string, source: string, requestVersion: number) {
+  async function readEditorDraft(routeId: string, source: string, writable: boolean) {
     const scope = noteCacheScope.value;
-    const baseline = currentNoteVersion(updateTime.value);
-    if (readonly.value) return;
     if (routeId === 'add') creationDraftToken = newNoteDraftEntry(scope, source);
     const key = routeId === 'add' ? `new:${creationDraftToken}` : routeId;
-    const session = user.id && user.role !== 'visitor' && !user.adminContext
+    const session = writable && user.id && user.role !== 'visitor' && !user.adminContext
       ? createNoteDraftSession(scope, key)
       : null;
-    const restored = await session?.read();
-    if (requestVersion !== noteLoadVersion || scope !== noteCacheScope.value) return;
+    return { scope, session, restored: await session?.read() };
+  }
+
+  function applyEditorDraft(routeId: string, draft: Awaited<ReturnType<typeof readEditorDraft>>) {
+    if (readonly.value) return;
+    const { scope, session, restored } = draft;
+    const baseline = currentNoteVersion(updateTime.value);
     draftScope = scope;
     localDraft = session;
     if (restored && !sameNoteDraftContent(restored, baseline)) {
@@ -1722,13 +1753,13 @@
     openingPageId.value = normalizedId;
     isNoteSwitching.value = true;
     try {
-      // 目标详情仍使用独立 RouterView key 隔离编辑器与保存队列，但先让当前页面留在屏幕上。
-      // 请求落入现有的有界预取缓存后再换路由，新实例可同步消费结果，不会暴露整页骨架。
+      // 保留当前工作区，预取完成后切换正文。
       await prefetchNoteDetail(user, normalizedId);
     } catch {
       // 预取失败仍进入目标页，由详情页既有的错误/重试态收口。
     }
     if (requestVersion !== noteOpenRequestVersion) return;
+    let switched = false;
     try {
       // 在编辑页内切换笔记时保留参考内容；目标就是被参考的笔记时不再参考自己。
       const carriedReference = options.reference === undefined ? referenceTarget.value : options.reference;
@@ -1743,11 +1774,11 @@
           ...(nextReference ? { [NOTE_REFERENCE_QUERY_KEY]: formatNoteReferenceQuery(nextReference) } : {}),
         },
       });
-      if (requestVersion !== noteOpenRequestVersion || isNavigationFailure(navigationFailure)) return;
+      switched = !isNavigationFailure(navigationFailure);
     } finally {
       if (requestVersion === noteOpenRequestVersion) {
         openingPageId.value = null;
-        isNoteSwitching.value = false;
+        if (!switched) isNoteSwitching.value = false;
       }
     }
   }
@@ -1778,7 +1809,7 @@
       return;
     }
     const items = await loadWorkspaceBreadcrumb(noteId);
-    if (items.length) note.parentId = items.at(-2)?.id || null;
+    if (noteId === note.id && items.length) note.parentId = items.at(-2)?.id || null;
   }
 
   watch(detailTreeSearchValue, (value) => {
@@ -1979,6 +2010,10 @@
         markNoteDraftPromoted(promotedDraftRouteId);
         const nextQuery = { ...router.currentRoute.value.query };
         delete nextQuery.shareExposureAcknowledged;
+        const quickDraft = readQuickEditorDraft(nextQuery.captureDraft, quickCaptureOwner(user));
+        if (quickDraft?.kind === 'note' && quickDraft.title === note.title) recordSavedQuickTitle(quickDraft.titleRequestId);
+        discardQuickEditorDraft(nextQuery.captureDraft, quickCaptureOwner(user));
+        delete nextQuery.captureDraft;
         discardAiNoteDraft(nextQuery.aiDraft);
         delete nextQuery.aiDraft;
         router.replace({ path: `/noteLibrary/${note.id}`, query: nextQuery }).then();
@@ -2029,6 +2064,7 @@
   }
 
   function requestSaveVersion() {
+    completionFailure.value = null;
     requestedSaveVersion += 1;
     latestRequestedTitle = note.title;
     saveStatus.value = navigator.onLine ? 'pending' : 'offline';
@@ -2199,15 +2235,14 @@
   }
 
   async function saveAndCompleteInbox() {
+    const stillCurrent = currentNoteSession();
     if (!guardWrite(undefined, 'save-note') || !note.id) return;
     const shouldReturnToInbox = isOrganizingFromInbox.value;
     const saved = await saveImmediately(false);
-    if (!saved) return;
+    if (!saved || !stillCurrent()) return;
     const completed = await completeInboxResource('note', note.id);
-    if (!completed) {
-      message.warning(t('inbox.completeFailed'));
-      return;
-    }
+    if (!stillCurrent()) return;
+    if (!completed) return;
     note.isPending = false;
     invalidateNoteDetailPrefetch(user, note.id);
     noteLibraryCache.updateNotePendingState(noteCacheScope.value, note.id, false);
@@ -2220,6 +2255,7 @@
 
   const togglingInbox = ref(false);
   async function toggleNoteInbox() {
+    const stillCurrent = currentNoteSession();
     if (!note.id || readonly.value || togglingInbox.value) return;
     const wasPending = Boolean(note.isPending);
     const resource = [{ resourceType: 'note' as const, resourceId: note.id }];
@@ -2228,7 +2264,7 @@
       const ok = wasPending
         ? await removeResourcesFromInbox(resource, '笔记')
         : await addResourcesToInbox(resource, '笔记');
-      if (!ok) return;
+      if (!ok || !stillCurrent()) return;
       const nextPending = !wasPending;
       note.isPending = nextPending;
       invalidateNoteDetailPrefetch(user, note.id);
@@ -2244,15 +2280,17 @@
 
   const savingManualVersion = ref(false);
   async function saveManualVersion() {
+    const stillCurrent = currentNoteSession();
     if (savingManualVersion.value || readonly.value) return;
     savingManualVersion.value = true;
     try {
       const saved = await saveImmediately(false);
-      if (!saved || !note.id) return;
+      if (!saved || !note.id || !stillCurrent()) return;
       const response = await apiBasePost('/api/note/createNoteVersion', {
         id: note.id,
         revision: note.revision,
       });
+      if (!stillCurrent()) return;
       if (response.status === 409 && response.data?.code === 'NOTE_VERSION_CONFLICT') {
         const cloud = normalizeConflictVersion(response.data?.details?.current, note.id);
         if (cloud) openVersionConflict(cloud, currentNoteVersion());
@@ -2306,6 +2344,7 @@
   }
 
   async function delNote() {
+    const stillCurrent = currentNoteSession();
     if (!guardWrite(undefined, 'delete-note')) {
       return;
     }
@@ -2315,8 +2354,10 @@
         content: t('note.deleteOneConfirm', { title: note.title || t('note.untitled') }),
         okText: t('note.moveToTrash'),
         async onOk() {
+          if (!stillCurrent()) return;
           const fallbackId = currentNoteDeletionFallbackId();
           const res = await apiBasePost('/api/note/delNote', { ids: [String(note.id)] });
+          if (!stillCurrent()) return;
           if (res.status === 409 && res.data?.code === 'NOTE_HAS_CHILDREN') {
             message.warning(res.msg || t('note.deleteScopeChanged'));
             return;
@@ -2341,6 +2382,7 @@
     let preview;
     try {
       preview = await fetchNoteDeletePreview(note.id);
+      if (!stillCurrent()) return;
     } catch (error) {
       console.warn('[note-detail] delete preview failed', error);
       message.error(t('note.deletePreviewFailed'));
@@ -2358,11 +2400,13 @@
       okText:
         preview.totalCount > 1 ? t('note.moveItemsToTrash', { count: preview.totalCount }) : t('note.moveToTrash'),
       async onOk() {
+        if (!stillCurrent()) return;
         const fallbackId = currentNoteDeletionFallbackId();
         const res = await apiBasePost('/api/note/deleteNoteSubtree', {
           id: preview.id,
           expectedDescendantCount: preview.descendantCount,
         });
+        if (!stillCurrent()) return;
         if (res.status === 409 && res.data?.code === 'NOTE_TREE_DELETE_CONFLICT') {
           message.warning(t('note.deleteScopeChanged'));
           void delNote();
@@ -2424,7 +2468,7 @@
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
       event.preventDefault(); // 阻止默认的保存行为
       // 快捷键只立即冲刷普通保存队列；手动历史版本仅由顶部“保存版本”按钮创建。
-      if (event.repeat || readonly.value) return;
+      if (event.repeat || readonly.value || isNoteSwitching.value || !isReady.value) return;
       void saveImmediately(true);
     }
   };
@@ -2464,6 +2508,8 @@
 
   async function persistBeforeLeave() {
     captureDetailTreeScroll();
+    // 目标笔记仍在读取时，屏幕上保留的是已经保存的上一份正文。
+    if (!isReady.value || (isNoteSwitching.value && !draftScope && !contentAutosaveReady.value)) return true;
     captureTitleBeforeLeave();
     void localDraft?.flush();
     // 返回发生在失焦事件之前时，主动把当前标题纳入保存队列；不能依赖事件时序。
@@ -2546,6 +2592,9 @@
     nStore.headings = [];
     versionHistoryVisible.value = false;
     saveTemplateVisible.value = false;
+    shareVisible.value = false;
+    activeShareNote.value = null;
+    childTypePickerVisible.value = false;
     attachPagesVisible.value = false;
     moveSelfVisible.value = false;
     renamePageVisible.value = false;
@@ -2559,6 +2608,11 @@
   }
 
   let noteLoadVersion = 0;
+  // 同一工作区可以先后编辑多篇笔记，异步操作只能回写发起时的那一次加载。
+  function currentNoteSession() {
+    const version = noteLoadVersion;
+    return () => version === noteLoadVersion;
+  }
   let readonlyToolbarObserver: MutationObserver | null = null;
 
   function syncReadonlyEditorChrome() {
@@ -2602,14 +2656,15 @@
     if (routeId === 'add') {
       appliedTemplateName = '';
       templateTitleApplied = false;
-      const stagedAiDraft = readAiNoteDraft(query.aiDraft);
-      const nextType = stagedAiDraft?.type || resolveInitialNoteType(query);
+      const quickDraft = readQuickEditorDraft(query.captureDraft, quickCaptureOwner(user));
+      const stagedDraft = quickDraft?.kind === 'note' ? quickDraft : readAiNoteDraft(query.aiDraft);
+      const nextType = stagedDraft?.type || resolveInitialNoteType(query);
       Object.assign(note, {
         id: '',
-        title: stagedAiDraft?.title || DEFAULT_NOTE_TITLE,
-        lastTitle: stagedAiDraft?.title || DEFAULT_NOTE_TITLE,
+        title: stagedDraft?.title || DEFAULT_NOTE_TITLE,
+        lastTitle: stagedDraft?.title || DEFAULT_NOTE_TITLE,
         content:
-          stagedAiDraft?.content ??
+          stagedDraft?.content ??
           (nextType === 'drawing' ? DEFAULT_DRAWING_CONTENT : nextType === 'markdown' ? '' : DEFAULT_NOTE_CONTENT),
         createBy: '',
         type: nextType,
@@ -2620,14 +2675,15 @@
       updateTime.value = '';
       nodeType.value = 'add';
       pendingNewNoteTitleFocus = true;
-      if (stagedAiDraft) {
+      if (stagedDraft) {
         templateTitleApplied = true;
       } else {
         await applyTemplateFromQuery(query, () => requestVersion === noteLoadVersion);
       }
       if (requestVersion !== noteLoadVersion) return;
-      await restoreEditorDraft(routeId, routeNoteLoadKey.value, requestVersion);
+      const draft = await readEditorDraft(routeId, routeNoteLoadKey.value, !readonly.value);
       if (requestVersion !== noteLoadVersion) return;
+      applyEditorDraft(routeId, draft);
       latestRequestedTitle = note.title;
       noteContentKey.value = `note-content:add:${requestVersion}`;
       isReady.value = true;
@@ -2658,6 +2714,8 @@
           // 兼容前后端短暂错版本：旧服务端没有聚合字段时仍能恢复原来的独立能力读取。
           void loadNoteTreeFeatureSnapshot();
         }
+        const draft = await readEditorDraft(routeId, '', user.role === 'root' || user.id === detailRecord.createBy);
+        if (requestVersion !== noteLoadVersion) return;
         const rawType = detailRecord.type;
         Object.assign(note, {
           ...detailRecord,
@@ -2681,13 +2739,15 @@
         });
         updateTime.value = detailRecord.updateTime ?? detailRecord.createTime;
         nodeType.value = user.id === note.createBy ? 'edit' : 'share';
-        if (nodeType.value === 'edit') recordOpened('note', note.id);
+        if (nodeType.value === 'edit') {
+          recordDeskVisit(user, 'note', note.id);
+          recordOpened('note', note.id);
+        }
         if (note.type === 'drawing' && nodeType.value === 'edit') {
           // 历史笔记不要求用户制造一次正文 revision；完整 scene 到达后静默补齐当前版派生图。
           void ensureDrawingThumbnail(note.id, note.revision, String(note.content || '')).catch(() => false);
         }
-        await restoreEditorDraft(routeId, '', requestVersion);
-        if (requestVersion !== noteLoadVersion) return;
+        applyEditorDraft(routeId, draft);
         noteContentKey.value = `note-content:${note.id}`;
         contentApplied = true;
         isReady.value = true;
@@ -2733,11 +2793,13 @@
     const rawId = route.params.id;
     const id = Array.isArray(rawId) ? rawId.join('/') : String(rawId || '');
     if (id !== 'add') return id;
-    return [id, route.query.parent, route.query.type, route.query.builtin, route.query.templateId]
+    const parts = [id, route.query.parent, route.query.type, route.query.builtin, route.query.templateId];
+    if (route.query.captureDraft) parts.push(route.query.captureDraft);
+    return parts
       .map((item) => routeQueryValue(item))
       .join('|');
   });
-  const detailInstanceRouteId = routeNoteLoadKey.value.split('|', 1)[0];
+  const workspaceRouteKey = getMainRouteViewKey(router.currentRoute.value);
 
   watch(noteCacheScope, () => {
     closeDraftSession();
@@ -2752,12 +2814,7 @@
       const route = router.currentRoute.value;
       const rawId = route.params.id;
       const id = Array.isArray(rawId) ? rawId.join('/') : String(rawId || '');
-      // 不同笔记 ID 会由 RouterView 的 key 创建新实例。旧实例可能在路由提交与卸载之间
-      // 收到一次 watch 回调，必须忽略，避免重复请求或让旧编辑器参与新笔记的状态更新。
-      // 唯一例外是 add 首次保存为真实 ID：它有意沿用当前编辑器实例。
-      const isPromotedCurrentDraft =
-        detailInstanceRouteId === 'add' && id === note.id;
-      if (id !== detailInstanceRouteId && !isPromotedCurrentDraft) return;
+      if (route.name !== 'noteDetail' || getMainRouteViewKey(route) !== workspaceRouteKey) return;
       void loadRouteNote(id, { ...route.query });
     },
     { immediate: true },
@@ -2792,6 +2849,7 @@
   });
   onUnmounted(() => {
     markNoteDraftPromoted(null);
+    noteOpenRequestVersion += 1;
     noteLoadVersion += 1;
     window.clearTimeout(detailTreeSearchTimer);
     detailTreeMotionCleanupTimers.forEach((timer) => window.clearTimeout(timer));

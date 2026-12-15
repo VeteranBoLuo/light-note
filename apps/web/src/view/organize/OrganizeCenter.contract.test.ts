@@ -28,10 +28,6 @@ describe('整理中心 2.0 页面契约', () => {
     expect(source).toContain("activeView === 'ai_suggestions'");
     expect(source).toContain("activeView === 'pending'");
     expect(source).toContain('<Inbox embedded />');
-    expect(source).toContain('summary.value?.pendingShortcut.count');
-    expect(dashboardSource).toContain('props.summary?.pendingShortcut.count');
-    expect(dashboardSource).toContain('props.summary?.issues.untagged.findingCount');
-    expect(dashboardSource).toContain('props.summary?.issues.duplicateBookmark.groupCount');
     expect(dashboardSource).toContain("emit('select', 'ai_suggestions')");
     expect(dashboardSource).not.toContain('knowledgeStructure');
   });
@@ -41,7 +37,6 @@ describe('整理中心 2.0 页面契约', () => {
     expect(source).toContain("import BSelect from '@/components/base/BasicComponents/BSelect.vue'");
     expect(dashboardSource).toContain("import BCard from '@/components/base/BasicComponents/BCard.vue'");
     expect(source).toContain("import BModal from '@/components/base/BasicComponents/BModal/BModal.vue'");
-    expect(dashboardSource).toContain("import BProgress from '@/components/base/BasicComponents/BProgress.vue'");
     expect(source).toContain("import icon from '@/config/icon'");
     expect(`${source}\n${dashboardSource}`).not.toMatch(/<(input|select|table)\b/);
     expect(`${source}\n${dashboardSource}`).not.toMatch(/<svg\b|<path\b/);
@@ -66,7 +61,7 @@ describe('整理中心 2.0 页面契约', () => {
     expect(source).not.toContain('class="organize-selection-bar"');
   });
 
-  it('移动端内部导航横向滚动，不把五个入口压成等宽网格', () => {
+  it('移动端内部导航横向滚动，不把各个入口压成等宽网格', () => {
     expect(source).toContain('class="organize-mobile-nav"');
     expect(source).toContain('role="tablist"');
     expect(source).toContain(':aria-selected="activeView === item.key"');
@@ -78,22 +73,7 @@ describe('整理中心 2.0 页面契约', () => {
     expect(mobileNavStyle).not.toContain('grid-template-columns');
   });
 
-  it('页面使用共享主题 Token 和移动渲染基线，选中态包含实色指示线', () => {
-    expect(source).toContain('var(--card-background)');
-    expect(source).toContain('var(--text-color)');
-    expect(source).toContain('html.light-note-mobile-rendering .organize-nav-item.active');
-    expect(dashboardSource).toContain('var(--surface-divider-color)');
-    expect(source).toMatch(/\.organize-nav-item\.b_btn\s*\{[\s\S]*?border-left:\s*4px solid transparent/);
-    expect(source).toMatch(/\.organize-nav-item\.active\s*\{[\s\S]*?border-left-color:\s*var\(--primary-color\)/);
-    expect(source).toMatch(
-      /\.organize-mobile-nav__item\.active::after\s*\{[\s\S]*?height:\s*3px;[\s\S]*?background:\s*var\(--primary-color\)/,
-    );
-  });
-
-  it('桌面菜单切换只过渡颜色，选中前后不改变边框宽度或内边距', () => {
-    expect(source.replace(/var\(--ui-[\w-]+, ([\d.]+px)\)/g, '$1')).toMatch(
-      /\.organize-nav-item\.b_btn\s*\{[\s\S]*?padding:\s*0 10px 0 7px;[\s\S]*?transition:\s*color[\s\S]*?background-color[\s\S]*?border-color/,
-    );
+  it('导航切换不改变边框宽度和内边距', () => {
     expect(desktopNavStyle).not.toContain('transition: all');
     expect(source).not.toMatch(/\.organize-nav-item\.active\s*\{[^}]*padding-left/);
   });
@@ -101,16 +81,12 @@ describe('整理中心 2.0 页面契约', () => {
   it('总览使用服务端全量统计，详情入口按领域跳转', () => {
     expect(source).toContain('<OrganizeOverviewDashboard');
     expect(dashboardSource).toContain('<OrganizeDonutChart');
-    expect(dashboardSource).toContain('props.summary.pendingShortcut.typeTotals');
-    expect(dashboardSource).toContain('props.summary.issues.untagged.typeTotals');
-    expect(dashboardSource).toContain('props.summary.issues.bookmarkHealth.coverage');
     expect(dashboardSource).toContain("emit('select', metric.key)");
     expect(dashboardSource).not.toMatch(/longUnused|completionRate|pendingPreview|untaggedPreview/);
   });
 
   it('总览刷新使用同一摘要入口，待整理详情保留独立语义', () => {
     expect(dashboardSource).toContain("emit('refresh')");
-    expect(dashboardSource).toContain("emit('select', 'pending')");
     expect(dashboardSource).toContain("t('organize.overview.governanceOverlapHint')");
     expect(source).toContain('@refresh="refreshSummary"');
   });
@@ -120,16 +96,8 @@ describe('整理中心 2.0 页面契约', () => {
     expect(source).not.toContain("organize.loadIssue('knowledge_structure'");
     expect(source).not.toContain('knowledgeStructureSummary');
     expect(dashboardSource).toContain('class="governance-summary__ai-entry"');
-    expect(dashboardSource).toContain(':src="icon.common.magicWand"');
     expect(dashboardSource).toContain("emit('select', 'ai_suggestions')");
     expect(dashboardSource).toContain("t('organize.summaryView.aiAction')");
-  });
-
-  it('移动导航用固定尺寸下划线表达选中，切换时不改变文字盒模型', () => {
-    expect(source).toMatch(/\.organize-mobile-nav__item\.b_btn\s*\{[\s\S]*?border:\s*0;/);
-    expect(source).toMatch(/\.organize-mobile-nav__item\.active::after\s*\{[\s\S]*?bottom:\s*-8px;/);
-    expect(source).not.toMatch(/\.organize-mobile-nav__item\.active\s*\{[^}]*border:/);
-    expect(source).toContain("value !== null && value !== '—' && value !== '0' && value !== '0+'");
   });
 
   it('重复项弹窗关闭后把焦点还给触发点或主内容区', () => {

@@ -22,6 +22,19 @@ const legacyTlsError = {
 describe('explicit web read browser fallback', () => {
   beforeEach(() => axiosGet.mockReset());
 
+  it('将存档所需正文长度传给两种渲染环境，短占位内容不能充当存档', async () => {
+    axiosGet.mockResolvedValueOnce({
+      headers: { 'content-type': 'text/html' },
+      data: Buffer.from('<html><head><meta property="og:title" content="文章标题"></head><body><script></script></body></html>'),
+    });
+    const renderer = vi.fn().mockResolvedValueOnce(readablePage)
+      .mockResolvedValueOnce({ ...readablePage, bodyText: '完整文章正文'.repeat(28) });
+    const result = await fetchWebMeta(url, { minimumBodyLength: 100, renderFallback: true, renderer });
+    expect(renderer.mock.calls.map(([, options]) => [options.profile, options.minimumBodyLength]))
+      .toEqual([['desktop', 100], ['mobile', 100]]);
+    expect(result).toMatchObject({ ok: true, bodyText: '完整文章正文'.repeat(28) });
+  });
+
   it('静态 404 只补一次桌面渲染，读取真实内容并释放错误响应', async () => {
     const body = new Readable({ read() {} });
     axiosGet.mockRejectedValueOnce({ response: { status: 404, data: body } });

@@ -15,6 +15,7 @@
     setSelection: (from: number, to?: number) => void;
     applyEdit: (result: EditResult) => void;
     replaceRange: (from: number, to: number, text: string, selectionFrom?: number, selectionTo?: number) => void;
+    replaceRangeAsUndoStep: (from: number, to: number, text: string) => void;
     replaceAll: (value: string, addToHistory?: boolean) => void;
     undo: () => boolean;
     redo: () => boolean;
@@ -44,7 +45,7 @@
   import { nextTick, onBeforeUnmount, onMounted, ref, watch, getCurrentInstance } from 'vue';
   import { markdownCodeLanguageControls } from '@/utils/markdownCodeLanguageControls';
   import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } from '@codemirror/autocomplete';
-  import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+  import { defaultKeymap, history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
   import { markdown } from '@codemirror/lang-markdown';
   import {
     bracketMatching,
@@ -347,13 +348,14 @@
     view.dispatch({ selection: { anchor: safeFrom, head: safeTo } });
   }
 
-  function replaceRange(from: number, to: number, text: string, selectionFrom?: number, selectionTo?: number) {
+  function replaceRange(from: number, to: number, text: string, selectionFrom?: number, selectionTo?: number, standalone = false) {
     if (!view || props.readonly) return;
     const safeFrom = safePosition(from);
     const safeTo = safePosition(to);
     const fallbackCaret = safeFrom + text.length;
     view.dispatch({
       changes: { from: safeFrom, to: safeTo, insert: text },
+      annotations: standalone ? isolateHistory.of('full') : undefined,
       selection: {
         anchor: selectionFrom ?? fallbackCaret,
         head: selectionTo ?? selectionFrom ?? fallbackCaret,
@@ -501,6 +503,7 @@
     setSelection,
     applyEdit,
     replaceRange,
+    replaceRangeAsUndoStep: (from: number, to: number, text: string) => replaceRange(from, to, text, undefined, undefined, true),
     replaceAll,
     undo: () => Boolean(view && undo(view)),
     redo: () => Boolean(view && redo(view)),

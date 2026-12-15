@@ -1,4 +1,4 @@
-import { computed, watch, type Ref } from 'vue';
+import { computed, unref, watch, type MaybeRef, type Ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import router from '@/router';
 import useUserStore from '@/store/useUser';
@@ -25,12 +25,12 @@ export function useNoteTree(
   options: {
     enabled?: Ref<boolean>;
     ownerKey?: Ref<string>;
-    loadTree?: Ref<boolean>;
+    loadTree?: MaybeRef<boolean>;
     revealBreadcrumb?: Ref<boolean>;
   } = {},
 ) {
   const enabled = computed(() => options.enabled?.value !== false);
-  const loadTreeEnabled = computed(() => options.loadTree?.value !== false);
+  const loadTreeEnabled = computed(() => unref(options.loadTree) !== false);
   const revealBreadcrumbEnabled = computed(() => options.revealBreadcrumb?.value !== false);
   const user = useUserStore();
   const workspace = useNoteWorkspaceStore();

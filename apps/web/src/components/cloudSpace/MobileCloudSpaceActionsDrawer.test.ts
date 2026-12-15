@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
+import zhCN from '@/i18n/locales/zh-CN';
 import { cloudFileScopeZh } from '@/i18n/locales/cloudFileScope';
 import MobileCloudSpaceActionsDrawer from './MobileCloudSpaceActionsDrawer.vue';
 
@@ -8,7 +9,7 @@ vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
   default: {
     name: 'BDrawerStub',
     props: ['open', 'title'],
-    emits: ['close'],
+    emits: ['close', 'after-close'],
     setup(
       props: { open: boolean; title: string },
       { slots, emit }: { slots: Record<string, () => unknown>; emit: (event: string) => void },
@@ -17,6 +18,7 @@ vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
         props.open
           ? h('section', { class: 'drawer-stub', 'data-title': props.title }, [
               h('button', { class: 'drawer-close-control', onClick: () => emit('close') }, 'drawer close'),
+              h('button', { class: 'end-close', onClick: () => emit('after-close') }),
               slots['header-leading']?.(),
               slots['header-actions']?.(),
               slots.default?.(),
@@ -74,10 +76,12 @@ function mountDrawer(props: Record<string, unknown> = {}) {
     messages: {
       'zh-CN': {
         common: { back: '返回', close: '关闭', cancel: '取消', delete: '删除', batchActions: '批量操作' },
+        mobileNavigation: zhCN.mobileNavigation,
         navigation: { resourceCenter: '资源中心', toolbox: '知识工坊' },
         organize: { title: '资源整理' },
         cloudSpace: {
           ...cloudFileScopeZh,
+          allFile: '全部文件',
           mobileActionsTitle: '云空间操作',
           newFolder: '新建文件夹',
           manageFolders: '文件夹管理',
@@ -158,6 +162,26 @@ describe('MobileCloudSpaceActionsDrawer', () => {
     else expect(onManageFolderTags).not.toHaveBeenCalled();
   });
 
+  it('首项显示当前上传位置，等更多抽屉退场后只打开一次上传', async () => {
+    const onUpload = vi.fn();
+    const close = vi.fn();
+    const host = mountDrawer({
+      canUpload: true, onUpload, 'onUpdate:open': close,
+      currentFolderId: 'folder-1',
+      folders: [{ id: 'folder-1', name: '工作', parentId: null, depth: 1, sort: 0 }],
+    });
+    const upload = host.querySelector<HTMLButtonElement>('.mobile-page-actions__item')!;
+    expect(upload.textContent).toContain('上传文件至当前文件夹');
+    expect(upload.textContent).toContain('工作');
+    upload.click();
+    upload.click();
+    await nextTick();
+    expect(close).toHaveBeenCalledWith(false);
+    expect(onUpload).not.toHaveBeenCalled();
+    host.querySelector<HTMLButtonElement>('.end-close')!.click();
+    await vi.waitFor(() => expect(onUpload).toHaveBeenCalledOnce());
+  });
+
   it('在同一个抽屉内切换到命名表单并校验后提交去空格名称', async () => {
     const onCreateFolder = vi.fn();
     const host = mountDrawer({ onCreateFolder });
@@ -166,10 +190,11 @@ describe('MobileCloudSpaceActionsDrawer', () => {
     expect(host.querySelector('.drawer-stub')?.getAttribute('data-title')).toBe('云空间操作');
     const actions = host.querySelectorAll<HTMLButtonElement>('.mobile-page-actions__item');
     expect(actions).toHaveLength(6);
-    expect(actions[2].textContent).toContain('知识工坊');
-    expect(host.querySelector('.has-divider')).toBeNull();
-    expect(actions[0].textContent).toContain('资源中心');
-    expect(actions[1].textContent).toContain('资源整理');
+    expect(host.querySelector('.is-create')).toBeNull();
+    expect(host.querySelector('.mobile-page-actions__group')?.textContent).toBe('常用入口');
+    expect(actions[3].textContent).toContain('资源中心');
+    expect(actions[4].textContent).toContain('资源整理');
+    expect(actions[5].textContent).toContain('知识工坊');
     expect(host.textContent).not.toContain('新建子级、移动、重命名或删除文件夹');
 
     pageAction(host, '文件夹管理').click();

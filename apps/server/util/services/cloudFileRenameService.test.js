@@ -55,7 +55,7 @@ it.each(['uploads', 'renamed'])('随机对象改名只写元数据，保留原�
   const result = await renameOwnedCloudFile(connection, { userId: 'u', id: 1, name: '新名字' });
   expect(result.name).toBe('新名字.pdf');
   expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE files'), [
-    '新名字.pdf',
+    expect.objectContaining({ file_name: '新名字.pdf' }),
     objectKey,
     'https://obs.invalid/files/u/',
     1,
@@ -85,7 +85,7 @@ it.each([
     sourceEtag: '"version-1"',
   });
   expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE files'), [
-    expected,
+    expect.objectContaining({ file_name: expected }),
     expect.stringMatching(/^files\/u\/renamed\//),
     'https://obs.invalid/files/u/',
     1,
@@ -133,7 +133,7 @@ it.each(['file'])('回收站或保留图片占用目标时使用独立地址 (%s
   expect(copyObjectInObs).toHaveBeenCalledExactlyOnceWith('files/u/old.jpg', target, { sourceEtag: '"version-1"' });
   expect(relocateCloudImage).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), target, 'new.jpg');
   expect(c.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE files'), [
-    'new.jpg',
+    expect.objectContaining({ file_name: 'new.jpg' }),
     target,
     'https://obs.invalid/files/u/',
     1,
@@ -210,7 +210,7 @@ it.each([
   const result = await renameOwnedCloudFile(connection, { userId: 'u', id: 1, name: 'new.pdf' });
   await result.cleanup();
   expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE files'), [
-    'new.pdf',
+    expect.objectContaining({ file_name: 'new.pdf' }),
     objectKey,
     'https://obs.invalid/files/u/',
     1,

@@ -28,7 +28,6 @@ describe('统一标签模块交互契约', () => {
   it('移动端不显示局部搜索，只保留共享顶栏的全局搜索', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     expect(detail).toMatch(/<BInput\s+v-if="!bookmark\.isMobile"/u);
-    expect(detail).toContain('html.light-note-mobile-rendering');
   });
 
   it('移动端以同一标签空间目录快速切换，不恢复第二套标签管理页', () => {
@@ -43,9 +42,6 @@ describe('统一标签模块交互契约', () => {
     expect(detail).toContain(':loading="sidebarLoading"');
     expect(detail).toContain(':error="sidebarError"');
     expect(detail).toContain("useMobileTopBar(['tagDetail']");
-    expect(detail).toContain("addLabel: () => t('tagSpace.createTag')");
-    expect(detail).toContain('showAdd: () => !isReadOnly.value');
-    expect(detail).toContain('class="mobile-tag-edit"');
     expect(detail).toContain('@click="editTag()"');
     expect(mobileTopBar).toContain('v-if="activeBinding?.onAdd && showAdd"');
     expect(drawer).toContain('<BDrawer');
@@ -60,8 +56,8 @@ describe('统一标签模块交互契约', () => {
     expect(drawer).toContain('tagItem.counts.note');
     expect(drawer).toContain('tagItem.counts.file');
     expect(drawer).toContain("t('tagSpace.switcherNoMatchDesc')");
-    expect(drawer).toContain('matches.findIndex');
-    expect(drawer).toContain('activeTagId.value');
+    expect(drawer).toContain('useTagDirectoryTree');
+    expect(drawer).toContain('activeId: () => activeTagId.value');
     expect(drawer).toContain('closeCurrentMobileOverlayThen');
     expect(drawer).toContain('tagItem.iconUrl || icon.resource.tag');
     expect(directoryRow).toContain(':disabled="disabled"');
@@ -93,47 +89,31 @@ describe('统一标签模块交互契约', () => {
     expect(settings).not.toContain('tagManageView');
   });
 
-  it('首屏骨架与完成态都保留桌面常驻问答栏，窄端沿用原有折叠边界', () => {
+  it('首屏骨架与完成态均保留目录和资料区域，窄端沿用原有折叠边界', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     expect(detail).toContain('class="tag-space-workspace tag-space-workspace--skeleton"');
     expect(detail).toContain('class="tag-directory-rail tag-directory-rail--skeleton"');
     expect(detail).toContain('class="skeleton-profile-card"');
     expect(detail).toContain('class="skeleton-resources-panel"');
-    expect(detail).toContain('class="tag-ai-rail tag-ai-rail--skeleton"');
-    expect(detail).toContain(':class="{ \'has-ai\': bookmark.isDesktop }"');
-    expect(detail).toContain("'has-ai': bookmark.isDesktop");
+    expect(detail).not.toContain('tag-ai-rail');
     expect(detail).not.toContain('has-insights');
     expect(detail).not.toContain('tag-insight-rail');
     expect(detail).toMatch(/@media \(max-width: 1260px\)[\s\S]*?\.tag-directory-rail\s*\{[\s\S]*?display:\s*none/u);
-    expect(detail).toMatch(/@media \(max-width: 980px\)[\s\S]*?\.tag-ai-rail\s*\{[\s\S]*?display:\s*none/u);
     expect(detail).toMatch(
       /@media \(max-width: 767px\)[\s\S]*?\.skeleton-profile-card\s*\{[\s\S]*?grid-template-columns:\s*1fr/u,
     );
   });
 
-  it('标签模块复用标准页头，操作集中到右侧且不在目录与主题卡片重复出现', () => {
+  it('保留新建、编辑与标签问答的入口及权限限制', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
-    expect(detail).toContain(':title="t(\'tagSpace.title\')"');
-    expect(detail).toContain(':subtitle="t(\'tagSpace.subtitle\')"');
-    expect(detail).toContain('compact-mobile-heading');
-    expect(detail).toContain(':show-header="!bookmark.isMobile"');
-    expect(detail).toContain('<template #actions>');
-    expect(detail).not.toContain('class="tag-profile-actions"');
-    expect(detail).not.toContain('class="rail-add"');
-  });
-
-  it('完整桌面按原型保留目录、内容与问答三栏，窄端仍沿用既有折叠边界', () => {
-    const detail = read('view/tagDetail/TagDetail.vue').replace(/var\(--ui-[\w-]+, ([\d.]+px)\)/g, '$1');
+    expect(detail).toContain('@click="createTag"');
+    expect(detail).toContain('@click="editTag()"');
+    expect(detail).toContain("!isReadOnly.value ? [mobileCreateAction(t, 'tag')]");
     const zhLocale = read('i18n/locales/zh-CN-core.ts');
-    expect(detail).toMatch(/\.tag-space-workspace\.has-ai\s*\{[\s\S]*?220px minmax\(0, 1fr\) 360px/u);
-    expect(detail).toMatch(/@media \(max-width: 1500px\)[\s\S]*?196px minmax\(0, 1fr\) 324px/u);
-    expect(detail).toMatch(/@media \(min-width: 1200px\)[\s\S]*?background:\s*var\(--background-color\)/u);
-    expect(detail).toMatch(/<BButton\s+v-if="!bookmark\.isDesktop"[\s\S]*?@click="openTagInAi"/u);
+    expect(detail).toContain('@click="openTagInAi"');
     expect(zhLocale).toContain("askAi: '问一问'");
     expect(zhLocale).toContain("aiSkillTitle: '标签问答'");
-    expect(zhLocale).toContain("aiSkillDescription: '只读当前标签资料，每轮自动确认范围。'");
-    expect(detail).toContain("id: 'next-actions'");
-    expect(detail).toContain("id: 'gaps'");
+    expect(zhLocale).toContain("aiSummarize: '概览整个标签'");
   });
 
   it('左侧目录分页读取全部标签，详情资源默认完整进入触底自动续页', () => {
@@ -152,7 +132,7 @@ describe('统一标签模块交互契约', () => {
     expect(detail).toContain('related-topic-grid');
   });
 
-  it('桌面端复用共享页头基线，页面本身不滚动且目录与资源列表各自滚动', () => {
+  it('桌面端页面本身不滚动且目录与资源列表各自滚动', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     expect(detail).not.toMatch(/\.tag-space-shell\s*\{[^}]*padding-top:/u);
     expect(detail).toMatch(/\.tag-space-detail\s*\{[\s\S]*?overflow:\s*hidden/u);
@@ -188,8 +168,7 @@ describe('统一标签模块交互契约', () => {
     expect(detail).toMatch(/\.tag-switching-status\s*\{[\s\S]*?background:\s*var\(--card-background\)/u);
     expect(main).toContain(':inert="detailRefreshing"');
     expect(detail).not.toContain('tag-switching-overlay');
-    expect(detail).toContain('switchingTagId ?');
-    expect(detail).toContain('displayedTagId === String(sidebarTag.id)');
+    expect(detail).toContain('(switchingTagId || displayedTagId) === sidebarTag.id');
     expect(detail).toContain('const tags = new Map(sidebarTags.value.map');
     expect(detail).toContain('if (!sidebarTags.value.length) void loadSidebarTags()');
   });
@@ -200,22 +179,20 @@ describe('统一标签模块交互契约', () => {
     expect(detail).toContain('class="tag-space-workspace"');
     expect(detail).toContain('class="tag-directory-rail"');
     expect(detail).toContain('class="tag-profile-card"');
-    expect(detail).toContain('class="tag-ai-rail"');
+    expect(detail).toContain('class="tagSources"');
     expect(detail).not.toContain('class="tag-insight-rail"');
     expect(detail).toContain("value: 'related'");
     expect(detail).toContain('<TagSpaceResourceRow');
     expect(detail).toContain('v-for="group in resourceGroups"');
-    expect(detail).toContain("t('tagSpace.resourceSectionTitle'");
+    expect(detail).toContain('group.count');
     expect(resourceRow).toContain('class="tag-space-resource-row"');
     expect(resourceRow).toContain('resource-row-tags');
   });
 
-  it('标签说明只在主档案展示，相关标签留在主区页签且问答栏常驻', () => {
+  it('标签说明只在主档案展示，相关标签留在主区页签且问答通过抽屉打开', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     expect(detail).toContain("'has-custom-icon': tag.iconUrl && !tagIconLoadError");
-    expect(detail).toMatch(/\.tag-profile-icon\s*\{[\s\S]*?background:\s*var\(--workspace-panel-bg-color\)/u);
-    expect(detail).toContain("'has-ai': bookmark.isDesktop");
-    expect(detail).toContain('v-if="bookmark.isDesktop" class="tag-ai-rail"');
+    expect(detail).toContain(':open="tagAiVisible"');
     expect(detail).not.toContain('has-insights');
     expect(detail).not.toContain("t('tagSpace.coUsedTitle')");
     expect(detail).not.toContain('insight-card--description');
@@ -224,16 +201,13 @@ describe('统一标签模块交互契约', () => {
     expect(detail).not.toContain("t('tagSpace.noSimilarTags')");
     expect(detail).not.toContain("t('tagSpace.usageTipsTitle')");
     expect(detail).not.toContain('class="usage-tips"');
-    expect(detail).toContain('class="mobile-tag-edit"');
-    expect(detail.match(/@click="editTag\(\)"/gu) || []).toHaveLength(2);
-    expect(detail).toContain("tag.value?.description || ''");
+    expect(detail).toContain('tag.description');
   });
 
   it('目录与主区去掉重复标题，当前标签直接留在稳定目录中', () => {
     const detail = read('view/tagDetail/TagDetail.vue');
     expect(detail).not.toContain("t('tagSpace.currentTopic')");
     expect(detail).not.toContain("t('tagSpace.workspaceTitle')");
-    expect(detail).not.toContain('class="rail-heading"');
     expect(detail).toContain('if (tag.value && !tags.has(displayedTagId.value))');
   });
 
@@ -274,19 +248,18 @@ describe('统一标签模块交互契约', () => {
     expect(editor).not.toContain("'/api/file/queryFiles'");
   });
 
-  it('标签问答只携带当前标签选择器，桌面常驻并支持放大、复制与用户确认后存笔记', () => {
+  it('标签问答只携带当前标签选择器，抽屉支持放大、复制与用户确认后存笔记', () => {
     const detail = read('view/tagDetail/TagDetail.vue').replace(/var\(--ui-[\w-]+, (\d+(?:\.\d+)?px)\)/gu, '$1');
     const noteDetail = read('view/noteLibrary/NoteDetail.vue').replace(/var\(--ui-[\w-]+, (\d+(?:\.\d+)?px)\)/gu, '$1');
     const aiPanel = read('components/aiSkills/AiSkillPanel.vue').replace(/var\(--ui-[\w-]+, (\d+(?:\.\d+)?px)\)/gu, '$1');
-    expect(detail).toContain('skill-id="tag.analyze"');
+    expect(detail).toContain("skillId: 'tag.analyze'");
     expect(detail).toContain("[{ type: 'tag', id: displayedTagId.value }]");
     expect(detail).not.toContain('aiResourceItems.value.slice(0, 20)');
     expect(detail).not.toContain("t('ai.materialLimit'");
-    expect(detail).toContain(':show-prompt="false"');
+    expect(detail.match(/skill-id="tag.ask"/gu)).toHaveLength(1);
     expect(detail).toContain(':show-grounding="false"');
-    expect(detail).toContain("tagAiResourceRefs.length ? 'summarize' : ''");
+    expect(detail).not.toContain(':auto-run-action-id=');
     expect(detail).toContain('#result="{ response, result }"');
-    expect(detail).toContain('#result-actions="{ response, result }"');
     expect(detail).toContain('persistAiMarkdownResultAsNote');
     expect(detail).toContain("t('aiSkills.saveAsNote')");
     expect(detail).toContain('openExpandedTagAnswer(response)');
@@ -295,34 +268,17 @@ describe('统一标签模块交互契约', () => {
     expect(detail).toContain('copyTextToClipboard(tagAiAnswerText(response))');
     expect(detail).toContain('query: { from: route.fullPath }');
     expect(noteDetail).toContain("if (source.startsWith('/tag/')) return t('tagSpace.backToSpaces')");
-    expect(detail).toContain('class="mobile-tag-ai"');
-    expect(detail).toMatch(/class="mobile-tag-ai"[\s\S]*?@click="openTagInAi"/u);
-    expect(detail).toMatch(/\.mobile-tag-ai\s*\{[\s\S]*?border-color:\s*var\(--primary-color\)/u);
     expect(detail).toContain('skill-id="tag.ask"');
     expect(detail).toContain('prompt-key="question"');
-    expect(detail).toContain(':prompt-rows="1"');
-    expect(detail).toContain('presentation="sidebar"');
     expect(detail).toMatch(/skill-id="tag\.ask"[\s\S]*?:show-grounding="false"/u);
     expect(detail).toContain(':key="`tag-ai:${requestedTagId}`"');
     expect(detail).toContain('const requestedTagId = computed(() => currentTagId())');
     expect(detail).toContain(':disabled="detailRefreshing || !tagAiResourceRefs.length"');
     expect(detail).toContain(':prompt-disabled="tagAskOverLimit"');
-    expect(detail).toContain('const TAG_ASK_MAX_RESOURCES = AI_SCOPED_CONVERSATION_MAX_RESOURCES');
+    expect(detail).toContain('const TAG_ASK_MAX_RESOURCES = AI_TAG_MAX_RESOURCES');
     expect(detail).toContain("t('tagManage.aiAskLimit', { count: TAG_ASK_MAX_RESOURCES })");
     expect(detail).toContain("? t('tagManage.aiNoResources')");
     expect(detail).not.toContain(':actions-label="t(\'tagManage.aiActionsLabel\')"');
-    expect(detail).toContain('--ai-skill-panel-gap: 9px');
-    expect(detail).toContain('--ai-skill-panel-padding: 13px');
-    expect(detail).toContain('--ai-skill-actions-wrap: nowrap');
-    expect(detail).toContain('--ai-skill-action-min-height: 30px');
-    expect(detail).toContain('--ai-skill-action-padding: 4px');
-    expect(detail).toContain('--ai-skill-action-font-size: 12px');
-    expect(detail).toContain('--ai-skill-chat-composer-min-height: 64px');
-    expect(detail).toContain('--ai-skill-chat-composer-max-height: 104px');
-    expect(detail).toContain('--ai-skill-chat-composer-padding: 10px 66px 10px 12px');
-    expect(detail).toContain('--ai-skill-chat-composer-action-bottom: 8px');
-    expect(detail).toContain('class="skeleton-ai-actions"');
-    expect(detail).toMatch(/\.skeleton-block--ai-composer\s*\{[\s\S]*?height:\s*64px/u);
     expect(aiPanel).toContain('var(--ai-skill-panel-gap, 12px)');
     expect(aiPanel).toContain('var(--ai-skill-panel-padding, 15px)');
     expect(aiPanel).toContain('var(--ai-skill-actions-wrap, wrap)');
@@ -330,7 +286,7 @@ describe('统一标签模块交互契约', () => {
     expect(aiPanel).toContain('var(--ai-skill-chat-composer-min-height, 112px)');
     expect(aiPanel).toContain('var(--ai-skill-chat-composer-max-height, 180px)');
     expect(aiPanel).toContain('var(--ai-skill-chat-composer-padding, 13px 14px 50px)');
-    expect(detail).toContain('v-if="!bookmark.isDesktop"');
+    expect(detail).toContain('v-if="tagAiVisible && tagFollow"');
     expect(detail).not.toContain('desktopTagAiOpen');
   });
 

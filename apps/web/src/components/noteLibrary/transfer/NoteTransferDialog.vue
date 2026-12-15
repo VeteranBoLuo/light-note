@@ -56,12 +56,23 @@
         <div class="note-transfer__fields">
           <div class="note-transfer__field"
             ><label>{{ t('noteTransfer.scope') }}</label
-            ><BSelect v-model:value="includeDescendants" :disabled="busy" :options="scopeOptions" @change="loadScope"
-          /></div>
+            ><BSelect
+              variant="default"
+              :aria-label="t('noteTransfer.scope')"
+              v-model:value="includeDescendants"
+              :disabled="busy"
+              :options="scopeOptions"
+              @change="loadScope"
+            /></div>
           <div v-if="includeDescendants === 'self'" class="note-transfer__field"
             ><label>{{ t('noteTransfer.format') }}</label
-            ><BSelect v-model:value="format" :disabled="busy" :options="formatOptions"
-          /></div>
+            ><BSelect
+              variant="default"
+              :aria-label="t('noteTransfer.format')"
+              v-model:value="format"
+              :disabled="busy"
+              :options="formatOptions"
+            /></div>
         </div>
         <NoteExportOptions
           v-if="includeDescendants === 'subtree' && scope && scope.count <= scope.limit"

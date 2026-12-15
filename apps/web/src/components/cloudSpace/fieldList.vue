@@ -9,6 +9,7 @@
     @touchcancel.passive="pullRefresh.onTouchCancel"
     @keydown.esc="cancelRangeOnEscape"
   >
+    <InlineReceipt v-model="downloadResult" class="download-result" />
     <CloudVirtualGrid
       v-if="viewMode === 'card' && (cloud.loading || cloud.fileList.length)"
       class="file-card-grid"
@@ -385,7 +386,7 @@
               v-else
               class="edit-file-input"
               :class="{ 'edit-file-input--saving': isFileRenaming(item) }"
-              v-model:value="item.fileName"
+              v-model:value="renameDraft"
               :disabled="isFileRenaming(item)"
               @click.stop
               @enter="submitReName(item)"
@@ -616,7 +617,13 @@
         <div class="share-limit-grid">
           <div>
             <label class="share-field-label">{{ $t('cloudSpace.shareExpiry') }}</label>
-            <BSelect v-model:value="shareExpiresInDays" :options="shareExpiryOptions" />
+            <BSelect
+              variant="row"
+              :leading-icon="icon.todoWorkspace.clock"
+              :aria-label="t('cloudSpace.shareExpiry')"
+              v-model:value="shareExpiresInDays"
+              :options="shareExpiryOptions"
+            />
           </div>
           <div>
             <label class="share-field-label">{{ $t('cloudSpace.shareAccessCode') }}</label>
@@ -876,7 +883,7 @@
       <div class="rename-modal-field">
         <b-input
           ref="renameModalInput"
-          v-model:value="renameModalValue"
+          v-model:value="renameDraft"
           class="rename-modal-input"
           :disabled="renameModalSubmitting"
           @enter="confirmRename"
@@ -896,6 +903,8 @@
   </div>
 </template>
 <script setup lang="ts">
+  import { downloadReceipt } from '@/utils/actionReceipts';
+  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect } from '@/directives/rangeSelection';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -939,7 +948,6 @@
   import { submitAndroidBatchDownload } from '@/utils/androidBatchDownload.ts';
   import { submitBrowserBatchDownloads, triggerPreparedBrowserDownload } from '@/utils/browserBatchDownload.ts';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
-  import { cloneDeep } from 'lodash-es';
   import { useI18n } from 'vue-i18n';
   import {
     CLOUD_FILE_CATEGORY_LABEL_KEY,
@@ -1673,10 +1681,12 @@
   const activeTagFile = ref<any>(null);
   const renameModalVisible = ref(false);
   const renameModalFile = ref<any>(null);
-  const renameModalValue = ref('');
+  const renameDraft = ref('');
   const renameModalInput = ref<{ inputEl?: HTMLInputElement } | null>(null);
   const renamingFileIds = ref<Set<string>>(new Set());
   const renameModalSubmitting = computed(() => isFileRenaming(renameModalFile.value));
+  const downloadResult = ref<Receipt | null>(null);
+  watch([() => user.id, () => user.adminContext], () => { downloadResult.value = null; });
   const downloadProgress = ref({
     visible: false,
     percent: 0,
@@ -1801,7 +1811,8 @@
   function submitReName(file) {
     if (isFileRenaming(file)) return;
     const previousName = originalName.value;
-    const baseName = String(file.fileName || '').trim();
+    const baseName = renameDraft.value.trim();
+    if (!baseName) return;
     const nextName = originalExt.value ? `${baseName}.${originalExt.value}` : baseName;
     void updateFileName(file, nextName, previousName);
   }
@@ -1985,7 +1996,7 @@
       };
     }
 
-    const res = await apiBasePost('/api/file/downloadFileById', { id: file.id });
+    const res = await apiBasePost('/api/file/downloadFileById', { id: file.id }, { silent: true });
     if (res.status !== 200 || !res.data?.downloadUrl) {
       throw new Error(t('cloudSpace.downloadFailed'));
     }
@@ -2018,6 +2029,7 @@
   const runAndroidBatchDownload = async (selectedFiles: any[]) => {
     const operation = selection.operation();
     const current = () => selection.current(operation);
+    downloadResult.value = null;
     batchDownloadLoading.value = true;
     batchDownloadCancelled.value = false;
     downloadProgress.value = {
@@ -2047,30 +2059,13 @@
     } finally {
       if (current()) {
         batchDownloadLoading.value = false;
-        setTimeout(() => {
-          if (current()) downloadProgress.value.visible = false;
-        }, 600);
+        downloadProgress.value.visible = false;
       }
     }
 
     if (!current()) return;
     const submitted = succeeded + unconfirmed;
-    if (cancelled) {
-      message.info(
-        submitted > 0
-          ? t('cloudSpace.batchDownloadCancelledPartial', { count: submitted })
-          : t('cloudSpace.batchDownloadCancelled'),
-      );
-    } else if (!submitted) {
-      message.error(t('cloudSpace.batchDownloadFailed'));
-    } else if (failed > 0) {
-      message.warning(t('cloudSpace.batchDownloadPartial', { success: submitted, failed }));
-    } else {
-      // 进度卡片只画单个下载的进度，说不出「一共交了几个」，这条汇总不算重复播报；
-      // 旧版 App 不回传入队回执，但后续仍会回传下载进度。这里按「已开始」中性收口，
-      // 不再把兼容性超时显示成失败预警，也绝不能超时重发造成重复下载。
-      message.success(t('cloudSpace.batchDownloadHandedOff', { count: submitted }));
-    }
+    downloadResult.value = downloadReceipt(t, submitted, failed, cancelled, true);
 
     if (submitted > 0) {
       recordOperation({ module: '云空间', operation: `批量提交下载文件【${submitted}个】` });
@@ -2080,6 +2075,7 @@
   const runBrowserSequentialDownloads = async (selectedFiles: any[]) => {
     const operation = selection.operation();
     const current = () => selection.current(operation);
+    downloadResult.value = null;
     batchDownloadLoading.value = true;
     batchDownloadCancelled.value = false;
     downloadProgress.value = {
@@ -2114,24 +2110,12 @@
     } finally {
       if (current()) {
         batchDownloadLoading.value = false;
-        window.setTimeout(() => {
-          if (current()) downloadProgress.value.visible = false;
-        }, 600);
+        downloadProgress.value.visible = false;
       }
     }
 
     if (!current()) return;
-    if (cancelled) {
-      message.info(
-        submitted > 0
-          ? t('cloudSpace.batchDownloadBrowserCancelledPartial', { count: submitted })
-          : t('cloudSpace.batchDownloadCancelled'),
-      );
-    } else if (!submitted) {
-      message.error(t('cloudSpace.batchDownloadFailed'));
-    } else if (failed > 0) {
-      message.warning(t('cloudSpace.batchDownloadBrowserPartial', { submitted, failed }));
-    }
+    downloadResult.value = downloadReceipt(t, submitted, failed, cancelled, false);
 
     if (submitted > 0) {
       recordOperation({ module: '云空间', operation: `依次提交下载文件【${submitted}个】` });
@@ -2141,6 +2125,7 @@
   const runZipBatchDownload = async (selectedFiles: any[]) => {
     const operation = selection.operation();
     const current = () => selection.current(operation);
+    downloadResult.value = null;
     batchDownloadLoading.value = true;
     batchDownloadCancelled.value = false;
     batchDownloadAbortController.value = new AbortController();
@@ -2212,22 +2197,21 @@
       URL.revokeObjectURL(url);
 
       downloadProgress.value.percent = 100;
+      downloadResult.value = { text: t('common.zipSubmitted', { count: selectedFiles.length }) };
       recordOperation({ module: '云空间', operation: `批量下载文件成功【${selectedFiles.length}个】` });
     } catch (error) {
       if (!current()) return;
       if (isBatchDownloadCancelledError(error)) {
-        message.info(t('cloudSpace.batchDownloadCancelled'));
+        downloadResult.value = { tone: 'info', text: t('cloudSpace.batchDownloadCancelled') };
       } else {
         console.error('batch download failed:', error);
-        message.error(t('cloudSpace.batchDownloadFailed'));
+        downloadResult.value = { tone: 'warning', text: t('cloudSpace.batchDownloadFailed') };
       }
     } finally {
       if (current()) {
         batchDownloadLoading.value = false;
         batchDownloadAbortController.value = null;
-        setTimeout(() => {
-          if (current()) downloadProgress.value.visible = false;
-        }, 600);
+        downloadProgress.value.visible = false;
       }
     }
   };
@@ -2446,7 +2430,7 @@
     event.dataTransfer.effectAllowed = 'copyMove';
     const fileUrl = String(file.fileUrl || '');
     const fileName = String(file.fileName || 'file');
-    setResourceDragLabel(event.dataTransfer, fileName, 'file');
+    setResourceDragLabel(event.dataTransfer, fileName, 'file', t('cloudSpace.fileDragHint'));
     const mimeType = String(file.fileType || '').includes('/') ? String(file.fileType) : 'application/octet-stream';
     cloud.draggingFile = {
       id: String(file.id),
@@ -2473,12 +2457,19 @@
     suppressCardClickUntil = Date.now() + 250;
   }
 
-  function openRenameModal(file) {
-    if (isFileRenaming(file)) return;
-    renameModalFile.value = file;
+  function beginRename(file) {
+    if (renamingFileIds.value.size || renameModalVisible.value) return false;
+    const previousFile = cloud.fileList.find((item) => item.isRename);
+    if (previousFile) cancelRename(previousFile);
     originalName.value = file.fileName || '';
     originalExt.value = getFileExt(originalName.value);
-    renameModalValue.value = getFileBaseName(originalName.value);
+    renameDraft.value = getFileBaseName(originalName.value);
+    return true;
+  }
+
+  function openRenameModal(file) {
+    if (!beginRename(file)) return;
+    renameModalFile.value = file;
     renameModalVisible.value = true;
     nextTick(() => {
       const input = renameModalInput.value?.inputEl;
@@ -2489,7 +2480,7 @@
     const f = renameModalFile.value;
     if (!f || isFileRenaming(f)) return;
     const previousName = originalName.value;
-    const baseName = renameModalValue.value.trim();
+    const baseName = renameDraft.value.trim();
     if (!baseName) return;
     const nextName = originalExt.value ? `${baseName}.${originalExt.value}` : baseName;
     if (nextName === previousName) {
@@ -2504,20 +2495,15 @@
     }
   }
   function handleReName(file) {
-    if (isFileRenaming(file)) return;
-    originalName.value = cloneDeep(file.fileName);
-    originalExt.value = getFileExt(originalName.value);
-    file.fileName = getFileBaseName(originalName.value);
+    if (!beginRename(file)) return;
     file.isRename = true;
-    document.querySelector('.edit-file-input .b-input') as HTMLInputElement;
     nextTick(() => {
-      (document.querySelector('.edit-file-input .b-input') as HTMLInputElement).focus();
+      document.querySelector<HTMLInputElement>('.edit-file-input .b-input')?.focus();
     });
   }
 
   function cancelRename(file: any) {
     if (isFileRenaming(file)) return;
-    file.fileName = originalName.value;
     file.isRename = false;
   }
 </script>
@@ -2566,6 +2552,10 @@
     @supports (width: 1cqi) {
       --file-card-min-width: clamp(var(--ui-layout-260, 260px), 15cqi, var(--ui-layout-360, 360px));
     }
+  }
+  .download-result {
+    padding-inline: var(--ui-space-12, 12px);
+    border-bottom: 1px solid var(--surface-divider-color);
   }
   .download-progress-track {
     position: relative;

@@ -42,13 +42,15 @@
         :data-note-tree-node-id="node.id"
         :data-note-tree-parent-id="node.parentId || NOTE_TREE_ROOT_KEY"
         :data-note-tree-pinned="node.isTop ? '1' : '0'"
+        @click="openRow"
         @dragstart.stop="emit('dragStart', node, $event)"
         @dragend.stop="emit('dragEnd')"
       >
+        <DirectoryGuides :columns="guides" :selected="active || browsing" />
         <BButton
           class="note-tree-toggle"
           :class="{ 'is-expanded': expanded, 'is-loading': loading }"
-          :disabled="!node.hasChildren || loading || searchMode"
+          :disabled="!canToggle"
           :aria-label="expanded ? t('note.treeCollapse') : t('note.treeExpand')"
           :aria-expanded="node.hasChildren ? expanded : undefined"
           @click.stop="emit('toggle', node)"
@@ -68,7 +70,7 @@
           @change="emit('selectNote', node, $event)"
         />
 
-        <BButton class="note-tree-title" @click="emit('open', node.id)">
+        <BButton class="note-tree-title" :aria-expanded="node.hasChildren ? expanded : undefined">
           <SvgIcon
             :src="referenced && !active ? icon.noteTree.reference : pageIcon"
             size="16"
@@ -97,10 +99,11 @@
       <div v-if="expanded && children.length" class="note-tree-children-motion">
         <ul class="note-tree-children">
           <NoteTreeRow
-            v-for="child in children"
+            v-for="(child, index) in children"
             :key="child.id"
             :node="child"
             :depth="depth + 1"
+            :guides="[...(guides || []), index < children.length - 1]"
             :active-page-id="activePageId"
             :browse-parent-id="browseParentId"
             :children-by-parent="childrenByParent"
@@ -141,6 +144,8 @@
 </template>
 
 <script lang="ts" setup>
+  import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
+  import { activateDirectoryRow } from '@/utils/activateDirectoryRow';
   import type { RangeSelectionController } from '@/composables/useRangeSelection';
   import { vRangeSelect } from '@/directives/rangeSelection';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -162,6 +167,7 @@
     defineProps<{
       node: NoteTreeItem;
       depth: number;
+      guides?: boolean[];
       activePageId?: string | null;
       browseParentId?: string | null;
       childrenByParent: Record<string, NoteTreeItem[]>;
@@ -221,6 +227,18 @@
   const browsing = computed(() => !props.activePageId && props.browseParentId === props.node.id);
   const expanded = computed(() => props.expandedIds.has(props.node.id));
   const loading = computed(() => props.loadingKeys.has(props.node.id));
+  const canToggle = computed(() => props.node.hasChildren && !loading.value && !props.searchMode);
+
+  function openRow() {
+    activateDirectoryRow(
+      props.node.hasChildren && !props.searchMode,
+      expanded.value,
+      active.value || browsing.value,
+      () => { if (!loading.value) emit('toggle', props.node); },
+      () => emit('open', props.node.id),
+    );
+  }
+
   // 未传集合时保持详情页等既有调用方的动画；笔记库传入集合后，只允许用户手动操作的节点过渡。
   const animateChildren = computed(() => !props.motionExpansionIds || props.motionExpansionIds.has(props.node.id));
   const children = computed(() => props.childrenByParent[props.node.id || NOTE_TREE_ROOT_KEY] || []);
@@ -359,6 +377,9 @@
   .note-tree-node {
     position: relative;
     transition: padding 180ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    --guide-selected-start: initial;
+
+    &:first-child { --guide-selected-start: 0px; }
 
     &.is-drop-before {
       padding-top: var(--ui-space-14, 14px);
@@ -373,7 +394,7 @@
       position: absolute;
       z-index: 2;
       right: 5px;
-      left: calc(var(--note-tree-depth) * 14px + 7px);
+      left: calc(var(--note-tree-depth) * var(--ui-space-14, 14px) + var(--ui-space-7, 7px));
       height: 4px;
       border-radius: 999px;
       background: var(--resource-note-color, #00a884);
@@ -428,10 +449,16 @@
     position: relative;
     min-width: 0;
     height: var(--ui-control-34, 34px);
-    margin-block: var(--ui-space-2, 2px);
-    padding-left: calc(var(--note-tree-depth) * 14px);
+    // 只在行首留间距，避免子树卸载时相邻外边距合并，导致下一行跳动。
+    margin-block-start: var(--ui-space-2, 2px);
+    --guide-step: var(--ui-space-14, 14px);
+    --guide-origin: calc(var(--ui-layout-22, 22px) / 2);
+    --guide-gap: var(--ui-space-2, 2px);
+    --guide-tail: var(--ui-space-2, 2px);
+    --guide-accent: var(--workspace-note-text);
+    padding-left: calc(var(--note-tree-depth) * var(--guide-step));
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: var(--ui-layout-22, 22px) minmax(0, 1fr);
     align-items: center;
     border: 1px solid transparent;
     border-radius: 9px;
@@ -460,17 +487,6 @@
       border-color: transparent;
       background: color-mix(in srgb, var(--note-page-format-color) 11%, var(--workspace-panel-bg-color));
       font-weight: 650;
-
-      &::before {
-        position: absolute;
-        top: 7px;
-        bottom: 7px;
-        left: 2px;
-        width: 3px;
-        border-radius: 999px;
-        background: var(--note-page-format-color);
-        content: '';
-      }
     }
 
     &.is-browse-scope {

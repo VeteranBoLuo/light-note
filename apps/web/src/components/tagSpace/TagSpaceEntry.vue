@@ -55,7 +55,7 @@
   import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
-  import { createMobileResourceHubActions, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
+  import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
 
   const { t } = useI18n();
   const route = useRoute();
@@ -68,18 +68,19 @@
   const mobilePageActionsOpen = ref(false);
   const creationHandled = ref(false);
   const isReadOnly = computed(() => user.adminContext?.mode === 'readonly');
-  const mobilePageActions = computed<MobilePageActionItem[]>(() => createMobileResourceHubActions(t));
+  const mobilePageActions = computed<MobilePageActionItem[]>(() => [
+    ...(!isReadOnly.value ? [mobileCreateAction(t, 'tag')] : []),
+    ...createMobileResourceHubActions(t),
+  ]);
 
   useMobileTopBar(['tagMg'], {
     onAuxiliaryAction: () => (mobilePageActionsOpen.value = true),
     auxiliaryActionLabel: () => t('common.more'),
     auxiliaryActionIcon: () => icon.common.more,
-    onAdd: createTag,
-    addLabel: () => t('tagSpace.createTag'),
-    showAdd: () => !isReadOnly.value,
   });
 
   function handleMobilePageAction(action: MobilePageActionItem) {
+    if (action.key === 'create') return createTag();
     const path = mobileResourceHubPath(action.key);
     if (path) void router.push(path);
   }

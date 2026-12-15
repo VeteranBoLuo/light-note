@@ -1,5 +1,8 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
+import { pruneNoteVersions, DRAWING_VERSION_KEEP, NOTE_VERSION_KEEP } from './noteVersionRestoreService.js';
+import { insertResourceTagRelations, validateUserTags, RESOURCE_TYPE } from '../resourceTags.js';
 import { insertNoteVersion } from '../insertNoteVersion.js';
-import { registerAsset, syncNoteImageReferences, removeImageReferences, syncContentReferences } from '../imagePreview/references.js';
+import { registerAsset, syncNoteImageReferences, syncContentReferences } from '../imagePreview/references.js';
 import pool from '../../db/index.js';
 import { insertData } from '../agent/data.js';
 import { normalizeMarkdownBlockquoteEntities, normalizeNoteType } from '@lightnote/shared';
@@ -15,7 +18,6 @@ import { NOTE_CONTENT_MAX_LENGTH } from '../contentLimits.js';
 
 const CREATABLE_NOTE_TYPES = new Set(['html', 'markdown', 'drawing']);
 const AI_EDITABLE_NOTE_TYPES = new Set(['html', 'markdown']);
-const NOTE_VERSION_KEEP = 20;
 
 /**
  * 在当前事务内强制保存一份笔记旧态。用于 AI 写入/撤销等低频但高风险路径；
@@ -51,17 +53,9 @@ export async function snapshotOwnedNoteVersion(
       createBy: String(userId),
     }));
 
-  const [versionRows] = await connection.query(
-    'SELECT id FROM note_versions WHERE note_id = ? ORDER BY create_time DESC, id DESC',
-    [String(noteId)],
-  );
-  const staleVersionIds = versionRows.slice(NOTE_VERSION_KEEP).map((row) => row.id);
-  if (staleVersionIds.length) {
-    const placeholders = staleVersionIds.map(() => '?').join(',');
-    await removeImageReferences(connection,'note_version',staleVersionIds);
-    await connection.query(`DELETE FROM note_versions WHERE id IN (${placeholders})`, staleVersionIds);
-  }
+  const baseLimit = currentType === 'drawing' ? DRAWING_VERSION_KEEP : NOTE_VERSION_KEEP;
   await syncContentReferences(connection,{owner:userId,refType:'note_version',refId:imageVersionId,content:currentContent,type:currentType});
+  await pruneNoteVersions(connection, String(noteId), baseLimit, userId);
   return true;
 }
 
@@ -99,6 +93,7 @@ export async function createNote({
   userId,
   userRole,
   note = {},
+  initialTagIds = [],
   addToInbox = false,
   inboxSource = 'quick_capture',
   request,
@@ -174,7 +169,11 @@ export async function createNote({
     }
     data.parent_id = placement.parentId;
     data.sort = placement.sort;
-    await connection.query('INSERT INTO note SET ?', [data]);
+    await connection.query('INSERT INTO note SET ?', [withSearchName(data, 'title')]);
+    if (initialTagIds.length) {
+      const tagIds = await validateUserTags(connection, { tagIds: initialTagIds, userId });
+      await insertResourceTagRelations(connection, { userId, tagIds, resourceType: RESOURCE_TYPE.NOTE, resourceId: data.id });
+    }
     // 正文引用本站上传图片时登记引用(引用计数语义,见 util/noteImages.js):
     // 模板实例化/粘贴复用等路径创建的笔记也成为图片合法引用者,原笔记删除时不误删共享文件。
     // 只登记确属当前用户的图片,防止把他人图片锚定为自己的引用。
@@ -355,8 +354,8 @@ export async function applyOwnedNoteContentChange(
     reason: snapshotReason,
   });
 
-  const titleClause = title === undefined ? '' : 'title = ?, ';
-  const titleParams = title === undefined ? [] : [nextTitle];
+  const titleClause = title === undefined ? '' : '?, ';
+  const titleParams = title === undefined ? [] : [withSearchName({ title: nextTitle }, 'title')];
   const [updateResult] = await connection.query(
     `UPDATE note SET ${titleClause}content = ?, type = ?, update_by = ?, revision = revision + 1 WHERE id = ? AND create_by = ? AND del_flag = 0`,
     [...titleParams, nextContent, nextType, String(actorUserId || userId), String(noteId), String(userId)],

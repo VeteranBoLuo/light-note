@@ -850,6 +850,7 @@ export async function fetchWebMeta(
     try {
       rendered = await renderer(target.href, {
         bodyLimit,
+        minimumBodyLength,
         signal,
         timeout: Math.max(12_000, Number(timeout) || 0),
         profile,

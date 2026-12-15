@@ -28,9 +28,7 @@ describe('资源中心 2.0 工作区边界', () => {
     expect(source).not.toMatch(/RESOURCE_INSPECTOR_ICONS[\s\S]{0,220}?tag:/);
   });
 
-  it('标签筛选位于桌面左栏，移动端复用同一查询状态并收进筛选抽屉', () => {
-    expect(source).toContain('class="resource-scope-section resource-scope-section--tags"');
-    expect(source).toContain('class="resource-scope-tag-filter"');
+  it('标签筛选使用桌面弹窗，移动端复用同一查询状态并收进筛选抽屉', () => {
     expect(source).toContain('<ResourceTagFilterPopover');
     expect(source).toContain(':selected="queryState.tags"');
     expect(source).toContain('@toggle="toggleTagFilter"');
@@ -70,18 +68,14 @@ describe('资源中心 2.0 工作区边界', () => {
     );
     expect(source).toMatch(/buildQueryPayload[\s\S]*?queryState\.sort !== defaultSortForKeyword\(q\)/);
     expect(source).toMatch(/queryState\.keyword\.trim\(\) \? res\.tagMatches \|\| \[\] : \[\]/);
-    expect(source).toContain("t('resourceCenter.recentContent')");
   });
 
-  it('桌面保留资源范围、结果和检查器三栏，只有左右栏与列表区独立滚动', () => {
-    expect(source).toContain('class="resource-scope-pane"');
+  it('桌面查找保留范围切换、结果和独立滚动的检查器', () => {
+    expect(source).toContain('class="scope-tabs"');
     expect(source).toContain('class="result-panel"');
     expect(source).toContain('class="resource-inspector-pane"');
-    expect(source.replace(/var\(--ui-layout-\d+,\s*(\d+px)\)/g, '$1')).toMatch(
-      /@media \(min-width: 768px\)[\s\S]*?\.search-layout\s*\{[\s\S]*?grid-template-columns:\s*clamp\(220px, 14vw, 280px\) minmax\(0, 1fr\) clamp\(\s*350px,\s*20vw,\s*410px\s*\)/,
-    );
-    expect(source).toMatch(/\.resource-scope-pane\s*\{[\s\S]*?overflow:\s*hidden auto/);
-    expect(source).toMatch(/@media \(min-width: 768px\)[\s\S]*?\.search-page\s*\{[\s\S]*?overflow:\s*hidden/);
+    expect(source).toMatch(/\.resource-inspector-pane\s*\{[\s\S]*?overflow:\s*hidden auto/);
+    expect(source).toMatch(/\.search-page\s*\{[\s\S]*?overflow:\s*hidden/);
     expect(source).toMatch(/\.result-scroll-area\s*\{[\s\S]*?overflow:\s*hidden auto/);
   });
 

@@ -14,6 +14,8 @@
         <b-space>
           <b-button
             size="small"
+            type="text"
+            tone="muted"
             :disabled="running || starting || resetting || summary.checked === 0"
             @click="resetCheck"
           >
@@ -53,7 +55,13 @@
         <div v-auto-scrollbar class="lh-list">
           <div v-for="d in summary.suspect" :key="d.id" class="lh-item">
             <div class="lh-item-main">
-              <a class="lh-item-name" :href="normalizeUrl(d.url) || undefined" target="_blank" rel="noopener"
+              <a
+                class="lh-item-name"
+                :href="normalizeUrl(d.url) || undefined"
+                target="_blank"
+                rel="noopener"
+                @click="recordVisit(d)"
+                @auxclick.middle="recordVisit(d)"
                 >🔗 {{ d.name }}</a
               >
               <div class="lh-item-url">{{ d.url }}</div>
@@ -89,6 +97,8 @@
   import BSpace from '@/components/base/BasicComponents/BSpace.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import { recordOperation } from '@/api/commonApi.ts';
+  import { recordDeskVisit } from '@/utils/deskHistory';
+  import { useUserStore } from '@/store';
   import { resolveBookmarkUrlInput } from '@lightnote/shared';
 
   const visible = defineModel<boolean>('visible');
@@ -141,6 +151,10 @@
       (summary.value.total > 0 && summary.value.checked >= summary.value.total),
   );
 
+  const user = useUserStore();
+  function recordVisit(item: SuspectItem) {
+    if (normalizeUrl(item.url)) recordDeskVisit(user, 'bookmark', item.id);
+  }
   function normalizeUrl(u: string) {
     return resolveBookmarkUrlInput(u, { allowTextExtraction: false }).canonicalUrl;
   }

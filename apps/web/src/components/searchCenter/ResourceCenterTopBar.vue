@@ -5,16 +5,23 @@
     搜索结果和待整理列表是不同路由，但都需要一致的返回、局部搜索和快速添加入口。
     它们不能用共享顶栏——那里的全局搜索按钮在本页会变成第二个搜索入口。
 
-    右侧统一为「快速添加」：两侧动作等宽，切换分区时搜索框宽度不跳；
-    离开本页由左侧返回箭头承担，不再放与之重复的「取消」。
+    左侧按选择、查找结果、来源页分层返回。右侧按页面提供菜单或快速添加。
   -->
-  <header class="resource-center-topbar" :class="{ 'is-selection-mode': selectionMode }">
+  <header
+    class="resource-center-topbar"
+    :class="{
+      'is-selection-mode': selectionMode,
+      'is-search': searchActions && !selectionMode,
+      'is-results': returnHome && !selectionMode,
+    }"
+  >
     <BButton
       class="resource-center-topbar__back"
-      :aria-label="t(selectionMode ? 'inbox.mobileBatchCancel' : 'common.back')"
+      :aria-label="t(selectionMode ? 'inbox.mobileBatchCancel' : returnHome ? 'resourceCenter.discover.back' : 'common.back')"
       @click="selectionMode ? emit('cancelSelection') : emit('back')"
     >
       <SvgIcon :src="icon.noteDetail.back" size="19" aria-hidden="true" />
+      <span v-if="searchActions && !selectionMode" class="home-label" aria-hidden="true">{{ t('navigation.index') }}</span>
     </BButton>
 
     <strong v-if="selectionMode" class="resource-center-topbar__selection-title">
@@ -33,8 +40,9 @@
       @enter="emit('submit')"
     >
       <template #prefix>
-        <SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" />
+        <slot name="search-prefix"><SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" /></slot>
       </template>
+      <template v-if="$slots['search-suffix']" #suffix><slot name="search-suffix" /></template>
     </BInput>
 
     <div v-if="selectionMode && selectionVariant === 'inbox'" class="resource-center-topbar__selection-actions">
@@ -60,8 +68,8 @@
     <BButton
       v-else-if="showMenu && !selectionMode"
       class="resource-center-topbar__menu"
-      :aria-label="t('inbox.mobileMenu')"
-      :title="t('inbox.mobileMenu')"
+      :aria-label="menuTitle"
+      :title="menuTitle"
       @click="menuOpen = true"
     >
       <SvgIcon :src="icon.common.more" size="19" aria-hidden="true" />
@@ -78,7 +86,7 @@
   </header>
   <MobilePageActionsDrawer
     v-model:open="menuOpen"
-    :title="t('inbox.mobileMenu')"
+    :title="menuTitle"
     :actions="menuActions"
     @action="emitMenu"
   />
@@ -96,6 +104,7 @@
   const props = withDefaults(
     defineProps<{
       keyword: string;
+      returnHome?: boolean;
       inputId: string;
       placeholder?: string;
       createLabel?: string;
@@ -108,6 +117,8 @@
       selectionVariant?: 'inbox' | 'basic';
       allowBatch?: boolean;
       allowSort?: boolean;
+      searchActions?: boolean;
+      allowPublications?: boolean;
     }>(),
     {
       placeholder: '',
@@ -127,13 +138,14 @@
     (event: 'update:keyword', value: string): void;
     (event: 'submit'): void;
     (event: 'back'): void;
-    (event: 'create' | 'batch' | 'sort' | 'filter'): void;
+    (event: 'create' | 'batch' | 'sort' | 'filter' | 'browse' | 'publish' | 'organize'): void;
     (event: 'cancelSelection'): void;
     (event: 'completeSelected'): void;
     (event: 'deleteSelected'): void;
   }>();
 
   const { t } = useI18n();
+  const menuTitle = computed(() => t(props.searchActions ? 'resourceCenter.title' : 'inbox.mobileMenu'));
   const menuOpen = ref(false);
   const menuActions = computed<MobilePageActionItem[]>(() => {
     const actions: MobilePageActionItem[] = [
@@ -142,11 +154,19 @@
     if (props.allowBatch) actions.push({ key: 'batch', label: t('inbox.mobileBatchSelect') });
     if (props.allowSort) actions.push({ key: 'sort', label: t('inbox.mobileSort') });
     actions.push({ key: 'filter', label: t('inbox.mobileFilter') });
+    if (props.searchActions) {
+      actions.push({ key: 'browse', label: t('resourceCenter.viewAll'), icon: icon.navigation.portal });
+      actions.push({ key: 'organize', label: t('resourceCenter.sections.organize'), icon: icon.ai.organize });
+      if (props.allowPublications) {
+        actions.push({ key: 'publish', label: t('publicResources.title'), icon: icon.cloudSpace.preview.globe });
+      }
+    }
     return actions;
   });
 
   function emitMenu(action: MobilePageActionItem) {
-    if (action.key === 'create' || action.key === 'batch' || action.key === 'sort' || action.key === 'filter') {
+    if (action.key === 'create' || action.key === 'batch' || action.key === 'sort' || action.key === 'filter' ||
+        action.key === 'browse' || action.key === 'publish' || action.key === 'organize') {
       emit(action.key);
     }
   }
@@ -174,6 +194,27 @@
     border-radius: 11px;
     color: var(--text-color);
     background: transparent !important;
+  }
+
+  // 首页预留同样的返回文案宽度，输入首字切到结果时光标不横移。
+  .is-search .resource-center-topbar__back {
+    gap: 0;
+    width: auto;
+    font-size: var(--ui-font-13, 13px);
+  }
+  .is-search:not(.is-results) .home-label {
+    visibility: hidden;
+  }
+
+  .is-results {
+    background: linear-gradient(115deg, var(--workspace-purple-selected), var(--workspace-open-canvas));
+
+    .resource-center-topbar__back {
+      color: var(--workspace-purple-text);
+    }
+    .resource-center-topbar__input :deep(.b-input) {
+      background: var(--workspace-content);
+    }
   }
 
   .resource-center-topbar__input {

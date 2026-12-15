@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import pool from '../../db/index.js';
 import { snakeCaseKeys } from '../agent/data.js';
 import { replaceResourceTagRelations, RESOURCE_TYPE, validateUserTags } from '../resourceTags.js';
@@ -72,7 +73,7 @@ export async function editOwnedBookmark({
     let updated = { affectedRows: 1 };
     if (Object.keys(fields).length) {
       [updated] = await connection.query('UPDATE bookmark SET ? WHERE id = ? AND user_id = ? AND del_flag = 0', [
-        fields,
+        withSearchName(fields, 'name'),
         id,
         userId,
       ]);

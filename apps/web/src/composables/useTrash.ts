@@ -1,3 +1,4 @@
+import type { Receipt } from '@/components/base/InlineReceipt.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { apiBasePost } from '@/http/request';
@@ -74,6 +75,7 @@ export function useTrash() {
   const hasMore = ref(false);
   const initialized = ref(false);
   const scopePending = ref(false);
+  const receipt = ref<Receipt | null>(null);
   const actionPending = ref(false);
   const emptyingAll = ref(false);
   const restoringAll = ref(false);
@@ -250,6 +252,7 @@ export function useTrash() {
       blockGuestWrite(mode === 'restore' ? 'restore-trash' : 'delete-trash')
     )
       return;
+    receipt.value = null;
     const operation = ++mutationSeq;
     actionPending.value = true;
     const groups = new Map<TrashResourceType, string[]>();
@@ -285,7 +288,9 @@ export function useTrash() {
         }
       }
       complete = true;
-      if (success) message.success(t(mode === 'restore' ? 'trash.restoreSuccess' : 'trash.permanentDeleteSuccess'));
+      if (success) receipt.value = {
+        text: t(mode === 'restore' ? 'common.trashRestored' : 'common.trashDeleted', { count: success }),
+      };
       else message.warning(t(mode === 'restore' ? 'trash.restoreFailed' : 'common.deleteFailed'));
     } catch (error) {
       // A lost response or a gateway error can arrive after the server committed.
@@ -297,8 +302,15 @@ export function useTrash() {
       }
     } finally {
       if (operation === mutationSeq) {
-        if (outcomeUnknown) message.warning(t('trash.deleteOutcomeUnknown', { count: success }));
-        else if (success && !complete) message.warning(t('trash.partialSuccess', { count: success }));
+        if (outcomeUnknown || (success && !complete)) {
+          receipt.value = {
+            tone: 'warning',
+            text:
+              outcomeUnknown && !success
+                ? t('trash.deleteUnconfirmed')
+                : t(outcomeUnknown ? 'trash.deleteOutcomeUnknown' : 'trash.partialSuccess', { count: success }),
+          };
+        }
         if (success) {
           const log = mode === 'restore' ? OPERATION_LOG_MAP.trash.restore : OPERATION_LOG_MAP.trash.permanentDelete;
           recordOperation({
@@ -334,6 +346,7 @@ export function useTrash() {
 
   async function mutateAll(mode: 'restoreAll' | 'emptyAll') {
     if (actionPending.value || blockGuestWrite(mode === 'restoreAll' ? 'restore-trash' : 'delete-trash')) return;
+    receipt.value = null;
     const operation = ++mutationSeq;
     actionPending.value = true;
     const pending = mode === 'restoreAll' ? restoringAll : emptyingAll;
@@ -341,8 +354,8 @@ export function useTrash() {
     try {
       const response = await apiBasePost(`/api/trash/${mode}`, {});
       if (operation !== mutationSeq || response.status !== 200) return;
-      message.success(t(mode === 'restoreAll' ? 'trash.restoreSuccess' : 'trash.emptyAllSuccess'));
       const affected = Number(response.data?.[mode === 'restoreAll' ? 'restored' : 'deleted'] || 0);
+      receipt.value = { text: t(mode === 'restoreAll' ? 'common.trashRestored' : 'common.trashDeleted', { count: affected }) };
       if (affected)
         recordOperation({
           ...OPERATION_LOG_MAP.trash[mode],
@@ -391,6 +404,7 @@ export function useTrash() {
     () => {
       requestSeq += 1;
       mutationSeq += 1;
+      receipt.value = null;
       actionPending.value = false;
       emptyingAll.value = false;
       restoringAll.value = false;
@@ -425,6 +439,7 @@ export function useTrash() {
     initialized,
     scopePending,
     actionPending,
+    receipt,
     listLocked,
     emptyingAll,
     restoringAll,

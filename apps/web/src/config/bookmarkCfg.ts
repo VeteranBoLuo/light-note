@@ -1,3 +1,6 @@
+// 与 addBookmark / updateBookmark 的关联上限一致，和选择器折叠显示的数量无关。
+export const BOOKMARK_TAG_LIMIT = 4;
+
 export interface TagInterface {
   id: string;
   name: string;
@@ -22,6 +25,8 @@ export interface BookmarkInterface {
   iconUrl?: string;
   iconCheckedAt?: string;
   hasSnapshot?: boolean; // 是否已有网页正文存档(列表/编辑页角标)
+  archiveStatus?: 'pending' | 'running' | 'retry_wait' | 'failed' | 'succeeded' | null;
+  archiveReason?: string | null;
   hasSummary?: boolean; // 是否已有 AI 摘要
   [key: string]: any;
 }

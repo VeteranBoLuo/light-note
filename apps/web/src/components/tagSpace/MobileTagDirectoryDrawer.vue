@@ -6,7 +6,8 @@
     show-handle
     height="min(78dvh, 680px)"
     body-padding="0"
-    :title="t('tagSpace.switchTag')"
+    :title="t(batchActive ? 'tagSpace.batchTitle' : 'tagSpace.switchTag')"
+    :close-disabled="busy"
     :close-label="t('common.close')"
     @close="emit('update:open', false)"
   >
@@ -14,6 +15,7 @@
       <BButton
         class="mobile-tag-directory__close"
         :aria-label="t('common.close')"
+        :disabled="busy"
         @click="close"
       >
         <SvgIcon :src="icon.common.close" size="22" aria-hidden="true" />
@@ -21,17 +23,29 @@
     </template>
     <div class="mobile-tag-directory">
       <div class="mobile-tag-directory__toolbar">
-        <div class="mobile-tag-directory__summary">
-          <span>{{ t('tagSpace.allTags') }}</span>
-          <strong>{{ total }}</strong>
-        </div>
-        <BInput v-model:value="keyword" clearable height="42px" :placeholder="t('tagSpace.searchPlaceholder')">
+        <BInput v-model:value="keyword" :disabled="busy" clearable height="var(--ui-control-42, 42px)" :placeholder="t('tagSpace.searchPlaceholder')">
           <template #prefix>
             <SvgIcon :src="icon.navigation.search" size="17" aria-hidden="true" />
           </template>
         </BInput>
       </div>
 
+      <TagDirectoryBatch
+        v-if="open"
+        v-model:active="batchActive"
+        v-model:keyword="keyword"
+        v-model:busy="busy"
+        mobile
+        :tags="tags"
+        :total="total"
+        :scope="scope"
+        :current-id="currentTagId"
+        :open-branches="expanded"
+        :read-only="readOnly || batchReadOnly"
+        :disabled="loading || error || batchDisabled || !!switchingTagId"
+        @deleted="afterDelete"
+        @refresh="emit('retry')"
+      />
       <div v-if="error && tags.length" class="mobile-tag-directory__inline-error" role="alert">
         <span>{{ t('tagSpace.staleError') }}</span>
         <BButton size="small" @click="emit('retry')">{{ t('common.retry') }}</BButton>
@@ -57,7 +71,7 @@
         <BButton type="primary" @click="emit('retry')">{{ t('common.retry') }}</BButton>
       </div>
 
-      <div v-else-if="!filteredTags.length" class="mobile-tag-directory__state">
+      <div v-else-if="!batchActive && !directoryTree.rows.length" class="mobile-tag-directory__state">
         <span class="mobile-tag-directory__state-icon">#</span>
         <strong>{{ keyword.trim() ? t('tagSpace.noMatchTitle') : t('tagSpace.emptyTitle') }}</strong>
         <p>{{ keyword.trim() ? t('tagSpace.switcherNoMatchDesc') : t('tagSpace.emptyDesc') }}</p>
@@ -65,71 +79,85 @@
         <BButton v-else-if="!readOnly" type="primary" @click="createTag">{{ t('tagSpace.createTag') }}</BButton>
       </div>
 
-      <div v-else v-auto-scrollbar class="mobile-tag-directory__list" :aria-busy="loading">
-        <BButton
-          v-for="tagItem in filteredTags"
-          :key="tagItem.id"
-          class="mobile-tag-directory__row"
-          :class="{ 'is-active': activeTagId === String(tagItem.id) }"
-          :aria-current="activeTagId === String(tagItem.id) ? 'page' : undefined"
-          :disabled="Boolean(switchingTagId)"
-          :aria-label="
-            t('tagSpace.openSpaceBreakdownAria', {
-              name: tagItem.name,
-              total: tagItem.counts.total,
-              bookmark: tagItem.counts.bookmark,
-              note: tagItem.counts.note,
-              file: tagItem.counts.file,
-            })
-          "
-          @click="selectTag(String(tagItem.id))"
-        >
-          <span class="mobile-tag-directory__row-icon" aria-hidden="true">
-            <SvgIcon :src="tagItem.iconUrl || icon.resource.tag" size="19" />
-          </span>
-          <span class="mobile-tag-directory__row-copy">
-            <span class="mobile-tag-directory__row-title">
-              <strong>{{ tagItem.name }}</strong>
-              <small v-if="activeTagId === String(tagItem.id)">{{ t('tagSpace.currentTag') }}</small>
-            </span>
-            <span class="mobile-tag-directory__metrics" aria-hidden="true">
-              <span
-                class="mobile-tag-directory__metric mobile-tag-directory__metric--bookmark"
-                :class="{ 'is-zero': !tagItem.counts.bookmark }"
-              >
-                <i></i>{{ t('tagSpace.bookmark') }} <b>{{ tagItem.counts.bookmark }}</b>
+      <div v-else-if="!batchActive" v-auto-scrollbar class="mobile-tag-directory__list" :aria-busy="loading">
+        <DirectoryRows v-slot="{ item: tagItem, guides, expandable }" :branches="directoryTree.groups">
+          <TagDirectoryBranch
+            :label="tagItem.name"
+            :guides="guides"
+            :selected="activeTagId === String(tagItem.id)"
+            :depth="guides.length"
+            :hierarchical="hasHierarchy"
+            :expandable="!keyword.trim() && expandable"
+            :expanded="expanded.has(tagItem.id)"
+            mobile
+            @toggle="toggleBranch(tagItem.id)"
+          >
+            <BButton
+              class="mobile-tag-directory__row"
+              :class="{ 'is-active': activeTagId === String(tagItem.id) }"
+              :aria-current="activeTagId === String(tagItem.id) ? 'page' : undefined"
+              :disabled="Boolean(switchingTagId)"
+              :aria-label="
+                t('tagSpace.openSpaceBreakdownAria', {
+                  name: tagItem.name,
+                  total: tagItem.counts.total,
+                  bookmark: tagItem.counts.bookmark,
+                  note: tagItem.counts.note,
+                  file: tagItem.counts.file,
+                })
+              "
+              @click="activateTag(tagItem.id, selectTag)"
+            >
+              <span class="mobile-tag-directory__row-icon" aria-hidden="true">
+                <SvgIcon :src="tagItem.iconUrl || icon.resource.tag" size="19" />
               </span>
-              <span
-                class="mobile-tag-directory__metric mobile-tag-directory__metric--note"
-                :class="{ 'is-zero': !tagItem.counts.note }"
-              >
-                <i></i>{{ t('tagSpace.note') }} <b>{{ tagItem.counts.note }}</b>
+              <span class="mobile-tag-directory__row-copy">
+                <span class="mobile-tag-directory__row-title">
+                  <strong>{{ tagItem.shortName || tagItem.name }}</strong>
+                </span>
+                <span class="mobile-tag-directory__metrics" aria-hidden="true">
+                  <span
+                    class="mobile-tag-directory__metric mobile-tag-directory__metric--bookmark"
+                    :class="{ 'is-zero': !tagItem.counts.bookmark }"
+                  >
+                    <i></i>{{ t('tagSpace.bookmark') }} <b>{{ tagItem.counts.bookmark }}</b>
+                  </span>
+                  <span
+                    class="mobile-tag-directory__metric mobile-tag-directory__metric--note"
+                    :class="{ 'is-zero': !tagItem.counts.note }"
+                  >
+                    <i></i>{{ t('tagSpace.note') }} <b>{{ tagItem.counts.note }}</b>
+                  </span>
+                  <span
+                    class="mobile-tag-directory__metric mobile-tag-directory__metric--file"
+                    :class="{ 'is-zero': !tagItem.counts.file }"
+                  >
+                    <i></i>{{ t('tagSpace.file') }} <b>{{ tagItem.counts.file }}</b>
+                  </span>
+                </span>
               </span>
-              <span
-                class="mobile-tag-directory__metric mobile-tag-directory__metric--file"
-                :class="{ 'is-zero': !tagItem.counts.file }"
-              >
-                <i></i>{{ t('tagSpace.file') }} <b>{{ tagItem.counts.file }}</b>
-              </span>
-            </span>
-          </span>
-          <small v-if="tagItem.todoCounts?.total">{{ t('todoWorkspace.tagTodoCount', tagItem.todoCounts) }}</small>
-          <strong class="mobile-tag-directory__row-total">{{ tagItem.counts.total }}</strong>
-        </BButton>
+              <strong class="mobile-tag-directory__row-total">{{ tagItem.counts.total }}</strong>
+            </BButton>
+          </TagDirectoryBranch>
+        </DirectoryRows>
       </div>
     </div>
   </BDrawer>
 </template>
 
 <script setup lang="ts">
+  import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { TagSpaceSummary } from '@/api/tagSpace';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
+  import TagDirectoryBatch from './TagDirectoryBatch.vue';
+  import TagDirectoryBranch from './TagDirectoryBranch.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { useTagDirectoryTree } from '@/composables/useTagDirectoryTree';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
 
   const props = withDefaults(
@@ -142,6 +170,9 @@
       loading?: boolean;
       error?: boolean;
       readOnly?: boolean;
+      batchReadOnly?: boolean;
+      batchDisabled?: boolean;
+      scope: string;
     }>(),
     {
       switchingTagId: '',
@@ -156,23 +187,26 @@
     select: [id: string];
     create: [];
     retry: [];
+    deleted: [ids: string[]];
   }>();
   const { t } = useI18n();
   const keyword = ref('');
+  const batchActive = ref(false);
+  const busy = ref(false);
+
+  async function afterDelete(ids: string[]) {
+    if (!ids.includes(props.currentTagId)) return emit('deleted', ids);
+    await closeCurrentMobileOverlayThen(
+      () => emit('update:open', false),
+      () => emit('deleted', ids),
+    );
+  }
 
   const activeTagId = computed(() => props.switchingTagId || props.currentTagId);
-  const filteredTags = computed(() => {
-    const normalizedKeyword = keyword.value.trim().toLocaleLowerCase();
-    const matches = normalizedKeyword
-      ? props.tags.filter((tagItem) =>
-          String(tagItem.name || '')
-            .toLocaleLowerCase()
-            .includes(normalizedKeyword),
-        )
-      : props.tags;
-    const activeIndex = matches.findIndex((tagItem) => String(tagItem.id) === activeTagId.value);
-    if (activeIndex <= 0) return matches;
-    return [matches[activeIndex], ...matches.slice(0, activeIndex), ...matches.slice(activeIndex + 1)];
+  const { visibleTree: directoryTree, hasHierarchy, expanded, toggleBranch, activateTag } = useTagDirectoryTree({
+    tags: () => props.tags,
+    keyword: () => keyword.value,
+    activeId: () => activeTagId.value,
   });
 
   async function selectTag(id: string) {
@@ -226,30 +260,11 @@
   }
 
   .mobile-tag-directory__toolbar {
-    padding: 12px 16px 10px;
-    display: grid;
-    gap: 10px;
-    border-bottom: 1px solid var(--surface-divider-color);
-    background: var(--surface-page-bg, var(--background-color));
-  }
-
-  .mobile-tag-directory__summary {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--desc-color);
-    font-size: 13px;
-  }
-
-  .mobile-tag-directory__summary strong {
-    color: var(--text-color);
-    font-size: 14px;
-    font-variant-numeric: tabular-nums;
+    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px) var(--ui-space-6, 6px);
   }
 
   .mobile-tag-directory__list {
+    --directory-gap: var(--ui-space-6, 6px);
     min-height: 0;
     padding: 8px 12px max(14px, env(safe-area-inset-bottom));
     display: flex;
@@ -262,9 +277,10 @@
   .mobile-tag-directory__row {
     width: 100%;
     min-width: 0;
-    min-height: 68px;
+    min-height: var(--ui-control-60, 60px);
     height: auto;
     padding: 9px 10px;
+    padding-inline-start: calc(var(--ui-space-10, 10px) + var(--tag-directory-row-offset, 0px));
     justify-content: flex-start;
     gap: 10px;
     border: 1px solid transparent;
@@ -284,13 +300,15 @@
   }
 
   .mobile-tag-directory__row.is-active {
-    border-color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color) 7%, var(--card-background, transparent));
+    border-color: var(--chip-tag-border);
+    background: var(--workspace-tag-selected);
+    color: var(--workspace-tag-text);
+    .mobile-tag-directory__row-total { color: inherit; }
   }
 
   .mobile-tag-directory__row-icon {
-    width: 36px;
-    height: 36px;
+    width: var(--ui-layout-26, 26px);
+    height: var(--ui-layout-26, 26px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -326,22 +344,12 @@
     white-space: nowrap;
   }
 
-  .mobile-tag-directory__row-title small {
-    padding: 1px 5px;
-    flex: 0 0 auto;
-    border: 1px solid var(--primary-color);
-    border-radius: 999px;
-    color: var(--primary-color);
-    font-size: 10px;
-    line-height: 1.35;
-  }
-
   .mobile-tag-directory__metrics {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
-    overflow: hidden;
+    gap: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
+    flex-wrap: wrap;
     color: var(--desc-color);
     font-size: 11px;
     line-height: 1.2;
@@ -383,7 +391,7 @@
 
   .mobile-tag-directory__metric.is-zero {
     color: var(--desc-color);
-    opacity: 0.62;
+    opacity: 0.85;
   }
 
   .mobile-tag-directory__row-total {
@@ -495,11 +503,6 @@
 
   :global(html.light-note-mobile-rendering .mobile-tag-directory__inline-error) {
     box-shadow: none;
-  }
-
-  :global(html.light-note-mobile-rendering .mobile-tag-directory__row.is-active) {
-    border-color: var(--primary-color);
-    background: var(--workspace-panel-bg-color);
   }
 
   @keyframes mobile-tag-directory-pulse {

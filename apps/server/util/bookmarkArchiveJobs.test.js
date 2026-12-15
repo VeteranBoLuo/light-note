@@ -23,6 +23,7 @@ vi.mock('../db/index.js', () => ({
 vi.mock('./snapshot.js', async (original) => ({ ...(await original()), archiveBookmark: mocks.archive, ensureBookmarkSnapshotTable: vi.fn() }));
 vi.mock('./personalKnowledgeSearch.js', () => ({ invalidatePersonalKnowledgeCache: mocks.invalidate }));
 const {
+  previewArchiveBatch, enqueueArchiveBatch, listBookmarkArchiveStates,
   archiveRetryDelay,
   claimBookmarkArchive,
   enqueueBookmarkArchive,
@@ -48,7 +49,83 @@ function locked(current = job, url = job.url) {
     .mockResolvedValueOnce([[{ url }]])
     .mockResolvedValueOnce([[current]]);
 }
+describe('批量补存档', () => {
+  const rows = [
+    { id: 'a', url: 'https://example.org/1' },
+    { id: 'b', url: 'example.org/2', status: 'failed' },
+    { id: 'c', url: 'https://example.org/3', status: 'failed', hasSnapshot: 1 },
+    { id: 'd', url: 'http://localhost:15173' },
+    { id: 'e', url: 'http://192.168.1.1' },
+    { id: 'f', url: 'https://example.org/4', status: 'batch_wait' },
+    { id: 'g', url: 'https://example.org/5', status: 'retry_wait' },
+    { id: 'h', url: 'file:///test' },
+  ];
+  const ids = [...rows.map(row => row.id), 'gone'];
+
+  async function prepare(current = rows, active = 99, total = 99) {
+    mocks.query.mockResolvedValueOnce([rows]);
+    const plan = await previewArchiveBatch('u', ids);
+    mocks.connectionQuery.mockResolvedValueOnce([[{ id: 'u' }]]).mockResolvedValueOnce([current])
+      .mockResolvedValueOnce([[{ total, active }]]);
+    return plan;
+  }
+
+  it.each([false, true])('跳过已存、无效和活动任务，按确认重试并将超额部分留给 Worker %s', async retryFailed => {
+    const plan = await prepare();
+    expect(plan).toMatchObject({ total: 9, missing: 1, failed: 1, saved: 1, blocked: 3, active: 2, unavailable: 1 });
+    expect(JSON.stringify(plan)).not.toContain('example.org');
+    const result = await enqueueArchiveBatch('u', ids, { fingerprint: plan.fingerprint, retryFailed });
+    expect(result.ids).toEqual(retryFailed ? ['a', 'b'] : ['a']);
+    const values = mocks.connectionQuery.mock.calls[3][1][0];
+    expect(values).toEqual([['a', 'u', rows[0].url, 'pending'],
+      ...(retryFailed ? [['b', 'u', rows[1].url, 'batch_wait']] : [])]);
+    expect(mocks.commit).toHaveBeenCalledTimes(1);
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it.each([{ url: 'https://other.example' }, { hasSnapshot: 1 }, { status: 'running' }])(
+    '提交前网址或状态改变时拒绝旧确认 %j', async change => {
+      const plan = await prepare([{ ...rows[0], ...change }, ...rows.slice(1)]);
+      expect(await enqueueArchiveBatch('u', ids, plan)).toEqual({ reason: 'SELECTION_CHANGED' });
+      expect(mocks.connectionQuery).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('超过账号总上限时不写入部分任务', async () => {
+    const plan = await prepare(rows, 100, 999);
+    expect(await enqueueArchiveBatch('u', ids, { ...plan, retryFailed: true })).toEqual({ reason: 'QUEUE_FULL' });
+    expect(mocks.connectionQuery).toHaveBeenCalledTimes(3);
+  });
+
+  it('待补位任务恢复时在账号锁内复核余量', async () => {
+    mocks.query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ waitingOwner: 'u' }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]).mockResolvedValueOnce([[job]]);
+    mocks.connectionQuery.mockResolvedValueOnce([[{ id: 'u' }]]).mockResolvedValueOnce([[{ active: 96 }]])
+      .mockResolvedValueOnce([{ affectedRows: 4 }]);
+    expect(await claimBookmarkArchive()).toEqual(job);
+    expect(mocks.connectionQuery.mock.calls[2][1]).toEqual(['u', 4]);
+  });
+
+  it('补位前单条请求命中同一书签仍复用队列', async () => {
+    locked({ ...job, status: 'batch_wait' });
+    expect(await enqueueBookmarkArchive('u', 'b')).toEqual({ ok: true, status: 'pending' });
+    expect(mocks.connectionQuery).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('persistent bookmark archives', () => {
+  it('returns only status flags and terminal failure reasons, including a preserved previous archive', async () => {
+    mocks.query.mockResolvedValueOnce([[
+      { id: 'a', hasSnapshot: 1, hasSummary: 0, archiveStatus: 'failed', archiveReason: 'TIMEOUT', content: 'private' },
+      { id: 'b', hasSnapshot: '0', hasSummary: 0, archiveStatus: 'retry_wait', archiveReason: 'DNS_FAILED' },
+    ]]);
+    expect(await listBookmarkArchiveStates('u', ['a', 'b'])).toEqual([
+      { id: 'a', hasSnapshot: true, hasSummary: false, archiveStatus: 'failed', archiveReason: 'TIMEOUT' },
+      { id: 'b', hasSnapshot: false, hasSummary: false, archiveStatus: 'retry_wait', archiveReason: null },
+    ]);
+    expect(await listBookmarkArchiveStates('u', [])).toEqual([]);
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
   it('retries transient errors with bounded backoff, not access restrictions', () => {
     expect(archiveRetryDelay('TIMEOUT', 1)).toBe(30);
     expect(archiveRetryDelay('DNS_FAILED', 2)).toBe(120);

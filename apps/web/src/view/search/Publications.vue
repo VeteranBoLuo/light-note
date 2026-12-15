@@ -49,9 +49,19 @@
               :placeholder="t('publicResources.workspace.search')"
               clearable
               :disabled="operationLocked"
+              @input="onKeywordInput"
               @enter="reload"
             />
-            <BSelect v-model:value="kind" :options="kindOptions" :disabled="operationLocked" @change="reload" />
+            <BSelect
+              variant="compact"
+              :leading-icon="icon.cloudSpace.filter"
+              :highlighted="kind !== 'all'"
+              :aria-label="t('resourceCenter.typeFilter')"
+              v-model:value="kind"
+              :options="kindOptions"
+              :disabled="operationLocked"
+              @change="reload"
+            />
             <BButton :disabled="operationLocked" @click="reload">{{ t('common.search') }}</BButton>
           </div>
           <div class="publications-loaded">
@@ -531,6 +541,9 @@
   function retryMore() {
     moreError.value = false;
     void load(true);
+  }
+  function onKeywordInput(value: string) {
+    if (!value && appliedFilters.q) reload();
   }
   function reload() {
     if (operationLocked.value) return;

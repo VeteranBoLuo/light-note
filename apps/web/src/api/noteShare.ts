@@ -25,7 +25,6 @@ function sessionStorageOrNull() {
 
 interface StoredOwnedNoteShareToken {
   token: string;
-  tokenHint: string;
 }
 
 function readOwnedTokenMap(): Record<string, StoredOwnedNoteShareToken> {
@@ -35,27 +34,7 @@ function readOwnedTokenMap(): Record<string, StoredOwnedNoteShareToken> {
     const value = JSON.parse(storage.getItem(NOTE_SHARE_OWNER_LINKS_KEY) || '{}');
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   } catch {
-    storage.removeItem(NOTE_SHARE_OWNER_LINKS_KEY);
     return {};
-  }
-}
-
-export function rememberOwnedNoteShareToken(shareId: string, token: string) {
-  const storage = sessionStorageOrNull();
-  const id = String(shareId || '').trim();
-  const secret = String(token || '').trim();
-  if (!storage || !id || !secret) return;
-  try {
-    const entries = Object.entries(readOwnedTokenMap()).slice(-29);
-    storage.setItem(
-      NOTE_SHARE_OWNER_LINKS_KEY,
-      JSON.stringify({
-        ...Object.fromEntries(entries),
-        [id]: { token: secret, tokenHint: noteShareTokenHint(secret) },
-      }),
-    );
-  } catch {
-    // 隐私模式或禁用存储时仍可使用刚生成链接，只是不支持重新打开弹窗后复制。
   }
 }
 
@@ -63,7 +42,7 @@ export function readOwnedNoteShareToken(shareId: string, expectedHint = '') {
   const id = String(shareId || '').trim();
   if (!id) return '';
   const value = readOwnedTokenMap()[id];
-  if (!value?.token || (expectedHint && value.tokenHint !== expectedHint)) return '';
+  if (typeof value?.token !== 'string' || (expectedHint && value.token.slice(-8) !== expectedHint)) return '';
   return value.token;
 }
 
@@ -128,6 +107,7 @@ export interface NoteShareInput {
 }
 
 export interface NoteShareRecord {
+  canCopy: boolean;
   id: string;
   rootNoteId: string;
   rootTitle: string;
@@ -211,18 +191,36 @@ export async function createNoteShare(rootNoteId: string, input: NoteShareInput)
   );
 }
 
-export async function listNoteShares(rootNoteId: string) {
-  const response = await apiBasePost('/api/note/share/list', { rootNoteId }, { silent: true });
-  if (response.status !== 200 || !Array.isArray(response.data)) {
-    throw new Error(response.data?.errorCode || 'NOTE_SHARE_LIST_FAILED');
-  }
-  return response.data as NoteShareRecord[];
+export interface NoteShareCursor {
+  time: string;
+  id: string;
+}
+
+export async function listNoteShares(rootNoteId: string, trashedNotes: boolean, cursor: NoteShareCursor | null) {
+  return requireSuccess<{ items: NoteShareRecord[]; nextCursor: NoteShareCursor | null }>(
+    await apiBasePost('/api/note/share/list', { rootNoteId, trashedNotes, paged: true, cursor }, { silent: true }),
+    'NOTE_SHARE_LIST_FAILED',
+  );
+}
+
+export async function getOwnerNoteShareToken(shareId: string, token?: string) {
+  return requireSuccess<{ token: string }>(
+    await apiBasePost('/api/note/share/copy', { shareId, token }, { silent: true }),
+    'NOTE_SHARE_COPY_UNAVAILABLE',
+  ).token;
 }
 
 export async function revokeNoteShare(shareId: string) {
   requireSuccess(
     await apiBasePost('/api/note/share/revoke', { shareId }, { silent: true }),
     'NOTE_SHARE_REVOKE_FAILED',
+  );
+}
+
+export async function deleteNoteShare(shareId: string) {
+  requireSuccess(
+    await apiBasePost('/api/note/share/delete', { shareId }, { silent: true }),
+    'NOTE_SHARE_DELETE_FAILED',
   );
 }
 

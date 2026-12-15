@@ -1,5 +1,6 @@
 import request, { apiBasePost, type ApiResponse, type RequestOptions } from '@/http/request.ts';
 import type { DerivedFilePreviewType, FilePreviewStrategy } from '@lightnote/shared';
+import { communityChatFilePath } from '@/api/communityChatApi';
 
 export type FilePreviewJobStatus = 'missing' | 'queued' | 'processing' | 'ready' | 'failed';
 
@@ -124,21 +125,20 @@ export async function listSharedArchivePreview(
   return unwrap(await apiBasePost('/api/file/share/preview/archive', { previewTicket, ...input }, { silent: true }));
 }
 
-const communityChatFilePath = (publicId: string) => `/api/community-chat/files/${encodeURIComponent(publicId)}/preview`;
-
-export async function resolveCommunityChatFilePreview(publicId: string): Promise<FilePreviewState> {
-  return unwrap(await apiBasePost(`${communityChatFilePath(publicId)}/resolve`, { workbook: true }, { silent: true }));
+export async function resolveCommunityChatFilePreview(publicId: string, peerId?: string): Promise<FilePreviewState> {
+  return unwrap(await apiBasePost(`${communityChatFilePath(publicId, peerId)}/preview/resolve`, { workbook: true }, { silent: true }));
 }
 
-export async function prepareCommunityChatFilePreview(publicId: string, retry = false): Promise<FilePreviewState> {
+export async function prepareCommunityChatFilePreview(publicId: string, retry = false, peerId?: string): Promise<FilePreviewState> {
   return unwrap(
-    await apiBasePost(`${communityChatFilePath(publicId)}/prepare`, { retry, workbook: true }, { silent: true }),
+    await apiBasePost(`${communityChatFilePath(publicId, peerId)}/preview/prepare`, { retry, workbook: true }, { silent: true }),
   );
 }
 
 export async function listCommunityChatArchivePreview(
   publicId: string,
   input: { directory?: string; query?: string; offset?: number; limit?: number },
+  peerId?: string,
 ): Promise<ArchivePreviewPage> {
-  return unwrap(await apiBasePost(`${communityChatFilePath(publicId)}/archive`, input, { silent: true }));
+  return unwrap(await apiBasePost(`${communityChatFilePath(publicId, peerId)}/preview/archive`, input, { silent: true }));
 }

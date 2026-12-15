@@ -9,7 +9,7 @@
       aria-haspopup="menu"
       @keydown.down.prevent.stop="focusOptions"
     >
-      <span class="cloud-scope-trigger-label">{{ label('scopeTriggerLabel') }}</span>
+      <span v-if="!compact" class="cloud-scope-trigger-label">{{ label('scopeTriggerLabel') }}</span>
       <span class="cloud-scope-trigger-value">{{
         label(
           allFiles
@@ -24,7 +24,8 @@
     <template #content>
       <div
         ref="menu"
-        class="cloud-scope-menu" :class="{ 'cloud-scope-menu--bookmark': kind === 'bookmark' }"
+        class="cloud-scope-menu"
+        :class="{ 'cloud-scope-menu--bookmark': kind === 'bookmark', 'cloud-scope-menu--tag': kind === 'tag' }"
         role="menu"
         :aria-label="label('scopeTitle')"
         @keydown="navigateOptions"
@@ -78,7 +79,8 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   const props = defineProps<{
-    kind?: 'bookmark';
+    kind?: 'bookmark' | 'tag';
+    compact?: boolean;
     includeDescendants: boolean;
     allFiles: boolean;
     counts: { direct: number; total: number } | null;
@@ -89,7 +91,7 @@
   const emit = defineEmits<{ change: [value: boolean]; retry: [] }>();
   const { t } = useI18n();
   const label = (key: string, values: Record<string, number> = {}) =>
-    t(`${props.kind === 'bookmark' ? 'bookmarkHierarchy' : 'cloudSpace'}.${key}`, values);
+    t(`${props.kind === 'tag' ? 'tagResourceScope' : props.kind === 'bookmark' ? 'bookmarkHierarchy' : 'cloudSpace'}.${key}`, values);
   const open = ref(false);
   const trigger = ref<InstanceType<typeof BButton> | null>(null);
   const menu = ref<HTMLElement | null>(null);
@@ -217,6 +219,10 @@
   .cloud-scope-menu--bookmark .cloud-scope-marker {
     color: var(--workspace-purple-text);
   }
+  .cloud-scope-menu--tag .cloud-scope-option.b_btn.is-selected {
+    background: var(--workspace-tag-selected);
+  }
+  .cloud-scope-menu--tag .cloud-scope-marker { color: var(--resource-tag-color); }
   .cloud-scope-marker {
     display: inline-flex;
     align-items: center;

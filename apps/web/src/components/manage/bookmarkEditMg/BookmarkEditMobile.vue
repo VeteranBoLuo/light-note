@@ -7,6 +7,7 @@
     show-back
     @back="requestCancel"
   >
+    <template #feedback><InlineReceipt v-model="completionFailure" /></template>
     <BLoading :loading="loading" style="height: unset">
       <BookmarkEditorForm
         v-model:bookmark-data="bookmarkData"
@@ -27,7 +28,7 @@
         @stop-generate="stopBookmarkMetaGeneration"
         @submit="submit"
         @cancel="requestCancel"
-        @add-tag="goAddTag"
+        @tag-created="selectCreatedTag"
         @view-snapshot="snapVisible = true"
       />
       <PublicResourceSavedSource v-if="isEdit && bookmarkId" :resource-id="bookmarkId" />
@@ -38,6 +39,7 @@
 </template>
 
 <script lang="ts" setup>
+  import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import BookmarkEditorForm from '@/components/manage/bookmarkEditMg/BookmarkEditorForm.vue';
@@ -48,6 +50,7 @@
   import { useBookmarkEditor } from '@/composables/useBookmarkEditor';
 
   const {
+    completionFailure,
     bookmarkData,
     tagOptions,
     saveSnapshot,
@@ -70,7 +73,7 @@
     stopBookmarkMetaGeneration,
     submit,
     requestCancel,
-    goAddTag,
+    selectCreatedTag,
   } = useBookmarkEditor();
   useMobileTopBar(['bookmarkEditMg', 'bookmarkEditMgAddByTag'], { ownTopBar: true, onBack: requestCancel });
 </script>

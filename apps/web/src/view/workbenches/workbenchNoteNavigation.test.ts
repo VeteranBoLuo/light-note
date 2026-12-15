@@ -21,10 +21,9 @@ describe('今日与工作台打开笔记时记录返回来源', () => {
     );
   });
 
-  it('移动端今日继续处理笔记保留服务端目标参数并补充来源', () => {
-    expect(mobileSource).toMatch(
-      /function openContinueItem[\s\S]*?item\.type !== 'note'[\s\S]*?query: \{ \.\.\.target\.query, from: router\.currentRoute\.value\.fullPath \}/,
-    );
+  it('手机沿用同一份笔记导航，文件交给移动云空间预览', () => {
+    expect(mobileSource).toContain('<WorkbenchDesk mobile');
+    expect(desktopSource).toMatch(/if \(props.mobile\)[\s\S]*?path: '\/cloudSpace', query: \{ fileId: String\(item.raw.id\)/);
   });
 
   it('今日待整理笔记也携带当前工作台地址', () => {

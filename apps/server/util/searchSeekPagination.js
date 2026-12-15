@@ -1,3 +1,4 @@
+import { pinyinRank } from './searchPinyinSql.js';
 import { createHash } from 'node:crypto';
 
 export function searchSeekScope(userId, options, types, type = '') {
@@ -45,7 +46,7 @@ export function searchOrderKeys({ sort, keyword, titleColumn, updatedColumn, fal
     });
     if (keyword)
       keys.unshift({
-        sql: `CASE WHEN LOWER(COALESCE(${titleColumn}, '')) = LOWER(?) THEN 3 WHEN LOWER(COALESCE(${titleColumn}, '')) LIKE LOWER(?) THEN 2 WHEN LOWER(COALESCE(${titleColumn}, '')) LIKE LOWER(?) THEN 1 ELSE 0 END`,
+        sql: `CASE WHEN LOWER(COALESCE(${titleColumn}, '')) = LOWER(?) THEN 3 WHEN LOWER(COALESCE(${titleColumn}, '')) LIKE LOWER(?) THEN 2 WHEN LOWER(COALESCE(${titleColumn}, '')) LIKE LOWER(?) THEN 1${pinyinRank(titleColumn, keyword, 0.8, 0.6)} ELSE 0 END`,
         direction: 'DESC',
         params: [keyword, `${keyword}%`, `%${keyword}%`],
       });

@@ -212,7 +212,7 @@
   import icon from '@/config/icon.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { bookmarkStore } from '@/store';
-  import { defineAsyncComponent, ref } from 'vue';
+  import { defineAsyncComponent, ref, watch } from 'vue';
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -392,6 +392,11 @@
   }
 
   const exportModalVisible = ref(false);
+  watch(() => props.note.id, () => {
+    tagConfDlgVisible.value = false;
+    exportModalVisible.value = false;
+    mobileActionsOpen.value = false;
+  });
   const openExportModal = () => {
     exportModalVisible.value = true;
   };

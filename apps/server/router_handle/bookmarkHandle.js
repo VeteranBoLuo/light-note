@@ -1,4 +1,9 @@
-import { enqueueBookmarkArchive, getBookmarkArchiveStatus } from '../util/bookmarkArchiveJobs.js';
+import { withSearchName } from '@lightnote/shared/search-pinyin';
+import { MAX_EXPLICIT_RESOURCE_SELECTION } from '@lightnote/shared/resource-selection';
+import {
+  archiveFilterCondition, enqueueArchiveBatch, enqueueBookmarkArchive, getBookmarkArchiveStatus,
+  listBookmarkArchiveStates, previewArchiveBatch,
+} from '../util/bookmarkArchiveJobs.js';
 import pool from '../db/index.js';
 import { L, resultData, snakeCaseKeys, mergeExistingProperties } from '../util/common.js';
 import { getDerivedRelatedTags } from '../util/services/tagRelationService.js';
@@ -22,7 +27,7 @@ import {
   resetHealth,
 } from '../util/linkHealth.js';
 import { attachPendingStatus } from '../util/resourceInbox.js';
-import { createBookmark, normalizeBookmarkUrl } from '../util/services/bookmarkService.js';
+import { createBookmark, findSavedBookmarkUrls, normalizeBookmarkUrl } from '../util/services/bookmarkService.js';
 import { editOwnedBookmark, readOwnedBookmark } from '../util/services/bookmarkEditService.js';
 import { runBookmarkImportTransaction } from '../util/services/bookmarkImportService.js';
 import { bookmarkImportPreview, parseBrowserBookmarkTree } from '../util/services/browserBookmarkTree.js';
@@ -30,6 +35,7 @@ import { descendantTagIds, loadOwnedTagHierarchy, tagPaths } from '../util/servi
 import { moveOwnedTag } from '../util/services/tagMoveService.js';
 import { createIconBatch } from '../util/bookmarkIconBatchService.js';
 import { getIconBatchStatus, retryIconBatchFailures } from '../util/bookmarkIconBatchService.js';
+import { batchDeleteOwnedTags } from '../util/services/tagBatchDeleteService.js';
 import { createTag as createTagService, deleteOwnedTag, normalizeTagDescription } from '../util/services/tagService.js';
 import {
   BookmarkUrlError,
@@ -126,6 +132,18 @@ function sendBookmarkUrlError(res, error, fallbackStatus = 500) {
   return res.send(resultData(null, fallbackStatus, String(error?.message || error)));
 }
 
+export const lookupSavedBookmarkUrls = async (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  try {
+    const urls = await findSavedBookmarkUrls({ userId: (req.resourceUser || req.user).id, urls: req.body?.urls });
+    res.send(resultData({ urls }));
+  } catch (error) {
+    if (error instanceof BookmarkUrlError) return sendBookmarkUrlError(res, error);
+    if (error?.code === 'BOOKMARK_BATCH_INVALID') return res.send(resultData(null, 400, error.message));
+    res.send(resultData(null, 500, '暂时无法核对已收藏的链接，请重试'));
+  }
+};
+
 export const resolveBookmarkUrl = async (req, res) => {
   try {
     const resolution = await resolveBookmarkUrlForClient(req.body?.url, {
@@ -153,7 +171,7 @@ export const queryTagList = (req, res) => {
         )
         FROM bookmark b
         INNER JOIN resource_tag_relations r ON b.id = r.resource_id AND r.resource_type = 'bookmark'
-        WHERE r.tag_id = t.id AND b.del_flag = 0
+        WHERE r.tag_id = t.id AND r.user_id = t.user_id AND b.user_id = t.user_id AND b.del_flag = 0
     ) AS bookmarkList,
     (
         SELECT JSON_ARRAYAGG(
@@ -383,6 +401,22 @@ export const addTag = async (req, res) => {
   }
 };
 
+export const batchDeleteTags = async (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  const userId = (req.resourceUser || req.user)?.id;
+  try {
+    const result = await batchDeleteOwnedTags(pool, userId, req.body || {});
+    if (result.affectedRows) await invalidatePersonalKnowledgeCache(userId).catch(() => {});
+    res.send(resultData(result));
+  } catch (error) {
+    if (error.status === 400) return res.send(resultData(null, 400, L(req, '标签选择无效', 'Invalid tag selection')));
+    if (error.status === 409) return res.send(resultData(null, 409, L(req,
+      '标签或关联内容已变化，请刷新后重新确认', 'Tags or links changed. Refresh and review again.')));
+    console.error('[bookmark] 批量删除标签失败 code=%s', stableAgentErrorCode(error));
+    res.send(resultData(null, 500, L(req, '删除标签失败，请重试', 'Could not delete tags. Try again.')));
+  }
+};
+
 export const delTag = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   let connection;
@@ -448,7 +482,11 @@ export const updateTag = async (req, res) => {
     const fields = snakeCaseKeys(mergeExistingProperties(params));
     let updateResult = { affectedRows: 1 };
     if (Object.keys(fields).length) {
-      [updateResult] = await connection.query('UPDATE tag SET ? WHERE id=? AND user_id=?', [fields, id, userId]);
+      [updateResult] = await connection.query('UPDATE tag SET ? WHERE id=? AND user_id=?', [
+        withSearchName(fields, 'name'),
+        id,
+        userId,
+      ]);
     }
 
     // 只要传了bookmarkList，就需要重新处理
@@ -514,6 +552,9 @@ export const getBookmarkList = async (req, res) => {
     const pagination = normalizeOptionalPagination(req.body);
     const where = ['b.user_id = ?', 'b.del_flag = 0'];
     const params = [userId];
+    const archiveFilter = archiveFilterCondition(filters.archive);
+    if (archiveFilter) where.push(archiveFilter);
+    else if (filters.archive && filters.archive !== 'all') return res.send(resultData(null, 400, '无效的存档状态'));
 
     if (type === 'normal' && filters.tagId) {
       const tagIds = filters.includeDescendants === true
@@ -583,19 +624,9 @@ export const getBookmarkList = async (req, res) => {
     try {
       const ids = (result || []).map((item) => item.id).filter(Boolean);
       if (ids.length) {
-        const [snaps] = await pool.query(
-          `SELECT bookmark_id,
-                  (content IS NOT NULL AND content <> '') AS hasSnapshot,
-                  (summary IS NOT NULL AND summary <> '') AS hasSummary
-             FROM bookmark_snapshot WHERE bookmark_id IN (?)`,
-          [ids],
-        );
-        const snapshotMap = new Map(snaps.map((snapshot) => [snapshot.bookmark_id, snapshot]));
-        for (const item of result) {
-          const snapshot = snapshotMap.get(item.id);
-          item.hasSnapshot = !!(snapshot && Number(snapshot.hasSnapshot));
-          item.hasSummary = !!(snapshot && Number(snapshot.hasSummary));
-        }
+        const states = await listBookmarkArchiveStates(userId, ids);
+        const byId = new Map(states.map((state) => [state.id, state]));
+        for (const item of result) Object.assign(item, byId.get(item.id));
       }
     } catch (error) {
       console.warn('[书签角标] 快照标记回填失败(忽略):', error.message);
@@ -734,6 +765,65 @@ export const doIgnoreHealth = async (req, res) => {
   }
 };
 
+function archiveBatchHandler(action) {
+  return async (req, res) => {
+    if ((action === 'enqueue' || !req.adminContext) && !ensureNotVisitor(req, res)) return;
+    const { ids, fingerprint, retryFailed } = req.body || {};
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_EXPLICIT_RESOURCE_SELECTION ||
+        ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,255}$/.test(id))) {
+      return res.send(resultData(null, 400, '请重新选择书签'));
+    }
+    const userId = (req.resourceUser || req.user).id;
+    const unique = [...new Set(ids)];
+    try {
+      if (action === 'preview') return res.send(resultData(await previewArchiveBatch(userId, unique)));
+      if (action === 'progress') {
+        const states = await listBookmarkArchiveStates(userId, unique);
+        const failed = states.filter(item => item.archiveStatus === 'failed' && !item.hasSnapshot);
+        const failedIds = failed.map(item => item.id);
+        const counts = new Map();
+        for (const item of failed) {
+          const code = item.archiveReason || 'UNKNOWN';
+          counts.set(code, (counts.get(code) || 0) + 1);
+        }
+        const reasons = Array.from(counts, ([code, count]) => ({ code, count }));
+        const saved = states.filter(item => item.hasSnapshot).length;
+        const pending = states.filter(item => !item.hasSnapshot && ['pending', 'running', 'retry_wait'].includes(item.archiveStatus)).length;
+        return res.send(resultData({ saved, pending, failedIds, reasons, skipped: unique.length - saved - pending - failedIds.length }));
+      }
+      if (typeof fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(fingerprint) || typeof retryFailed !== 'boolean') {
+        return res.send(resultData(null, 400, '请重新确认补存范围'));
+      }
+      const result = await enqueueArchiveBatch(userId, unique, { fingerprint, retryFailed });
+      if (!result) return res.send(resultData(null, 404, '账号不可用'));
+      if (result.reason) return res.send(resultData(result, 409, '请重新检查补存范围和队列状态'));
+      res.send(resultData(result));
+    } catch (error) {
+      console.error('[bookmark-archive] batch %s failed code=%s', action, stableAgentErrorCode(error));
+      res.send(resultData(null, 500, '暂时无法处理批量补存档'));
+    }
+  };
+}
+
+export const previewBookmarkArchives = archiveBatchHandler('preview');
+export const batchArchiveBookmarks = archiveBatchHandler('enqueue');
+export const getArchiveBatchProgress = archiveBatchHandler('progress');
+
+export const getArchiveStates = async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+      ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 255)) {
+    return res.send(resultData(null, 400, '请指定 1 至 100 条书签'));
+  }
+  try {
+    const items = await listBookmarkArchiveStates((req.resourceUser || req.user).id, [...new Set(ids)]);
+    return res.send(resultData({ items }));
+  } catch (error) {
+    console.error('[bookmark-archive] states failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, '暂时无法获取存档状态'));
+  }
+};
+
 // POST /bookmark/archive —— 手动(重新)归档网页正文,防死链
 export const doArchiveBookmark = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
@@ -756,8 +846,11 @@ export const getSnapshot = async (req, res) => {
   try {
     const { id } = req.body || {};
     if (!id) return res.send(resultData(null, 400, '缺少书签 id'));
-    const snap = await getBookmarkSnapshot((req.resourceUser || req.user)?.id, id);
-    res.send(resultData({ ...snap, ...(await getBookmarkArchiveStatus((req.resourceUser || req.user)?.id, id)) }));
+    const userId = (req.resourceUser || req.user)?.id;
+    // 先读任务。若 Worker 恰好在两次查询之间提交，活动状态仍会触发下一次刷新。
+    const status = await getBookmarkArchiveStatus(userId, id);
+    const snap = await getBookmarkSnapshot(userId, id);
+    res.send(resultData({ ...snap, ...status }));
   } catch (error) {
     console.error('[bookmark-archive] read failed code=%s', stableAgentErrorCode(error));
     res.send(resultData(null, 500, '获取存档失败，请稍后重试'));
@@ -795,7 +888,9 @@ export const addBookmark = async (req, res) => {
       duplicateToInbox: addToInbox === true,
       // 仅快速添加的自动命名请求读取网页信息；完整表单和扩展保留用户已填写的名称。
       captureMetadata:
-        addToInbox === true && nameConflict === 'suffix' && ['quick_capture', 'system_share'].includes(inboxSource),
+        nameConflict === 'suffix' &&
+        ['quick_capture', 'system_share'].includes(inboxSource) &&
+        (req.body?.inboxSource !== undefined || addToInbox === true),
       saveSnapshot: saveSnapshot !== false,
       request: req,
       suppressUserRewards: req.suppressUserRewards || req.isVisitorWorkspace,
@@ -988,12 +1083,21 @@ export const importBookmarksHtml = async (req, res) => {
   }
   if (req.query?.preview === 'true') return res.send(resultData(bookmarkImportPreview(parsed)));
 
+  const option = req.body?.foldersAsTags;
+  if (option !== undefined && option !== 'true' && option !== 'false') {
+    return res.send(resultData(null, 400, L(req, '文件夹选项无效', 'Invalid folder option')));
+  }
+  if (option === 'false' && !parsed.items.length) {
+    return res.send(resultData(null, 400, L(req, '没有可导入的书签', 'No bookmarks to import')));
+  }
+
   let stats;
   try {
     stats = await runBookmarkImportTransaction(pool, {
       userId,
       items: parsed.items,
-      folders: parsed.folders,
+      // 空目录树仍走 HTML 的账号锁与网址去重。null 保留给表格导入。
+      folders: option === 'false' ? [] : parsed.folders,
     });
   } catch (e) {
     console.error('[bookmark] HTML 导入失败 code=%s', stableAgentErrorCode(e));

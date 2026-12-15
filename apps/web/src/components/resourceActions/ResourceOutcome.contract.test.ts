@@ -79,7 +79,7 @@ describe('资源批量操作与成果抽屉契约', () => {
     expect(resourceCenter).not.toContain('desktopBatchMoreActions');
     expect(resourceCenter).not.toMatch(/mobileBatchActions[\s\S]*?key: 'exit'/);
     expect(resourceCenter).toMatch(
-      /\.search-page--batch \.resource-inspector-pane\s*\{[\s\S]*?padding-bottom:\s*112px/,
+      /\.search-page--batch \.resource-inspector-pane\s*\{[\s\S]*?padding-bottom:\s*var\(--ui-space-112,\s*112px\)/,
     );
     expect(resourceCenter).toContain(':primary-disabled="allMatchingActive || !selectedCount"');
     expect(resourceCenter).toMatch(/function openBatchOutcomeDrawer\(\)[\s\S]*?if \(allMatchingActive\.value\)/);
@@ -115,9 +115,7 @@ describe('资源批量操作与成果抽屉契约', () => {
     expect(noteLibrary).toContain('@click="toggleBatchMode"');
     expect(noteLibrary).toMatch(/<BBatchToggle[^>]*:active="batchMode"/);
     expect(noteLibrary).toContain(':show-mobile-primary="false"');
-    expect(noteLibrary).toContain('showAdd: () => !batchMode.value');
-    expect(noteLibrary).toContain('<NoteAiDialog');
-    expect(noteLibrary).toContain('openNotesAi([note])');
+    expect(noteLibrary).not.toContain('<NoteAiDialog');
     expect(noteLibrary).toContain("supportedTypes: ['note']");
   });
 

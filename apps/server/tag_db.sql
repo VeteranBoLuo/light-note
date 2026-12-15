@@ -316,6 +316,7 @@ CREATE TABLE `note_shares` (
   `scope_type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `token_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `token_hint` varchar(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `token_sealed` varbinary(160) DEFAULT NULL,
   `description` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `access_code_hash` varchar(255) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `expires_at` datetime NOT NULL,
@@ -876,6 +877,7 @@ CREATE TABLE `community_chat_messages` (
   `user_id` varchar(255) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
   `client_request_id` varchar(64) NOT NULL,
   `payload_fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `batch_id` char(36) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `reply_to_id` bigint unsigned DEFAULT NULL,
   `message_kind` varchar(16) NOT NULL DEFAULT 'text',
   `sticker_source` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
@@ -895,6 +897,7 @@ CREATE TABLE `community_chat_messages` (
   UNIQUE KEY `uk_community_chat_message_request` (`user_id`,`client_request_id`),
   KEY `idx_community_chat_message_room_status_id` (`room_id`,`status`,`id`),
   KEY `idx_community_chat_message_reply` (`reply_to_id`),
+  KEY `idx_community_chat_message_batch` (`batch_id`,`id`),
   KEY `idx_community_chat_message_user_time` (`user_id`,`create_time`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

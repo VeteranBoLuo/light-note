@@ -6,17 +6,18 @@
     :count="snapshot.count"
     :initial-mode="mode"
     :is-current="isCurrent"
-    @updated="updated = true"
+    @updated="(_key, result) => updated = result"
     @close="goBack"
   />
 </template>
 <script setup lang="ts">
+  import { useResourceSelectionStore } from '@/store/resourceSelection';
+  import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { useI18n } from 'vue-i18n';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { computed, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { useUserStore, cloudSpaceStore } from '@/store';
-  import { useResourceSelectionStore } from '@/store/resourceSelection';
   import { buildNoteDetailRequestScope } from '@/api/noteDetailPrefetch';
   import ResourceBatchTagsDrawer from '@/components/resourceActions/ResourceBatchTagsDrawer.vue';
   import type { BatchSelection } from '@/api/search';
@@ -34,7 +35,7 @@
     ? rawFrom
     : '/search';
   const mode = computed(() => (route.query.mode === 'remove' ? ('remove' as const) : ('add' as const)));
-  const updated = ref(false);
+  const updated = ref<Receipt | null>(null);
   const isCurrent = () =>
     identity === buildNoteDetailRequestScope(user) &&
     (!token || (!!handoff && store.handoff?.token === token && store.busy && store.isCurrent(handoff.operation)));
@@ -71,8 +72,11 @@
   const snapshot = readSnapshot();
   async function goBack() {
     if (updated.value && isCurrent()) {
-      if (handoff) store.completeTags(token);
-      else sessionStorage.removeItem('resource-center-batch-items');
+      if (handoff) store.completeTags(token, updated.value);
+      else {
+        store.receipt = updated.value;
+        sessionStorage.removeItem('resource-center-batch-items');
+      }
       if (from.split('?')[0] === '/cloudSpace') void cloudSpaceStore().queryFieldList({ silent: true });
     }
     const target = router.resolve(from);

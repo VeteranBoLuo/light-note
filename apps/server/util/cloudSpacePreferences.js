@@ -19,11 +19,12 @@ export function mergeCloudSpacePreference(value, includeDescendants, key = 'clou
 export function preserveCloudSpacePreference(incoming, persisted) {
   const next = parse(incoming);
   const saved = parse(persisted);
-  for (const key of ['cloudIncludeDescendants', 'bookmarkIncludeDescendants']) {
+  for (const key of ['cloudIncludeDescendants', 'bookmarkIncludeDescendants', 'tagIncludeDescendants']) {
     if (Object.hasOwn(saved, key)) next[key] = saved[key];
     else delete next[key];
   }
   delete next.cloud_include_descendants;
   delete next.bookmark_include_descendants;
+  delete next.tag_include_descendants;
   return JSON.stringify(next);
 }

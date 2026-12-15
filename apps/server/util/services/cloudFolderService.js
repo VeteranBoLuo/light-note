@@ -16,6 +16,24 @@ function normalizeFolderName(value) {
   return name;
 }
 
+/** Caller holds the owner row lock. */
+export async function ensureRootCloudFolder(connection, userId, name) {
+  const [folderRows] = await connection.query(
+    `SELECT id, name FROM folders
+     WHERE create_by = ? AND name = ? AND parent_id IS NULL AND del_flag = 0
+     ORDER BY id ASC LIMIT 1`,
+    [userId, name],
+  );
+  if (folderRows.length) {
+    return { id: String(folderRows[0].id), name: folderRows[0].name || name, created: false };
+  }
+
+  const [insertResult] = await connection.query('INSERT INTO folders SET ?', [
+    { name: name, create_by: userId, parent_id: null, del_flag: 0 },
+  ]);
+  return { id: String(insertResult.insertId), name: name, created: true };
+}
+
 /**
  * 查找或创建当前账号的同名云空间目录。
  *
@@ -35,24 +53,10 @@ export async function ensureOwnedCloudFolder({ userId, name, database = pool } =
     ]);
     if (!userRows.length) throw serviceError('USER_NOT_FOUND', '用户不存在', 404);
 
-    const [folderRows] = await connection.query(
-      `SELECT id, name FROM folders
-       WHERE create_by = ? AND name = ? AND parent_id IS NULL AND del_flag = 0
-       ORDER BY id ASC LIMIT 1`,
-      [normalizedUserId, normalizedName],
-    );
-    if (folderRows.length) {
-      await connection.commit();
-      transactionStarted = false;
-      return { id: String(folderRows[0].id), name: folderRows[0].name || normalizedName, created: false };
-    }
-
-    const [insertResult] = await connection.query('INSERT INTO folders SET ?', [
-      { name: normalizedName, create_by: normalizedUserId, parent_id: null, del_flag: 0 },
-    ]);
+    const folder = await ensureRootCloudFolder(connection, normalizedUserId, normalizedName);
     await connection.commit();
     transactionStarted = false;
-    return { id: String(insertResult.insertId), name: normalizedName, created: true };
+    return folder;
   } catch (error) {
     if (transactionStarted) {
       try {

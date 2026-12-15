@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { buildRichTextDemoContent } from './richTextDemoContent.js';
 import crypto from 'crypto';
 import pool from '../../db/index.js';
@@ -541,14 +542,17 @@ export async function seedNewUserWorkspaceData({ userId, lang = 'zh-CN', siteUrl
     for (const tag of content.tags) {
       const tagId = ids.tags[tag.key];
       await connection.query('INSERT INTO tag SET ?', [
-        insertData({
-          id: tagId,
-          name: tag.name,
-          userId,
-          sort: tag.sort,
-          iconUrl: tag.iconUrl,
-          delFlag: 0,
-        }),
+        withSearchName(
+          insertData({
+            id: tagId,
+            name: tag.name,
+            userId,
+            sort: tag.sort,
+            iconUrl: tag.iconUrl,
+            delFlag: 0,
+          }),
+          'name',
+        ),
       ]);
       await markOnboardingSeedResource(connection, {
         userId,
@@ -569,9 +573,7 @@ export async function seedNewUserWorkspaceData({ userId, lang = 'zh-CN', siteUrl
         delFlag: 0,
       });
       bookmarkPayload.url_exact_hash = createBookmarkExactUrlHash(bookmark.url);
-      await connection.query('INSERT INTO bookmark SET ?', [
-        bookmarkPayload,
-      ]);
+      await connection.query('INSERT INTO bookmark SET ?', [withSearchName(bookmarkPayload, 'name')]);
       await markOnboardingSeedResource(connection, {
         userId,
         resourceType: RESOURCE_TYPE.BOOKMARK,
@@ -597,15 +599,18 @@ export async function seedNewUserWorkspaceData({ userId, lang = 'zh-CN', siteUrl
             ? normalizeMarkdownBlockquoteEntities(resolvedContent)
             : sanitizePersistedNoteContent(resolvedContent, 'html', 'seed-new-user-note');
       await connection.query('INSERT INTO note SET ?', [
-        insertData({
-          id: noteId,
-          title: note.title,
-          content: noteContent,
-          type: note.type,
-          createBy: userId,
-          sort: note.sort ?? 0,
-          delFlag: 0,
-        }),
+        withSearchName(
+          insertData({
+            id: noteId,
+            title: note.title,
+            content: noteContent,
+            type: note.type,
+            createBy: userId,
+            sort: note.sort ?? 0,
+            delFlag: 0,
+          }),
+          'title',
+        ),
       ]);
       await markOnboardingSeedResource(connection, {
         userId,
@@ -780,16 +785,19 @@ export async function seedNewUserCloudFile({ userId, lang = 'zh-CN', siteUrl, fo
             })
           : null;
       const [insertResult] = await connection.query('INSERT INTO files SET ?', [
-        {
-          create_by: userId,
-          file_name: file.fileName,
-          file_type: file.fileType,
-          file_size: file.fileBody.length,
-          directory: `${bucketBaseUrl}/files/${userId}/`,
-          folder_id: resolvedFolderId,
-          del_flag: 0,
-          obs_key: file.objectKey,
-        },
+        withSearchName(
+          {
+            create_by: userId,
+            file_name: file.fileName,
+            file_type: file.fileType,
+            file_size: file.fileBody.length,
+            directory: `${bucketBaseUrl}/files/${userId}/`,
+            folder_id: resolvedFolderId,
+            del_flag: 0,
+            obs_key: file.objectKey,
+          },
+          'file_name',
+        ),
       ]);
       const fileId = Number(insertResult.insertId);
       await markOnboardingSeedResource(connection, {

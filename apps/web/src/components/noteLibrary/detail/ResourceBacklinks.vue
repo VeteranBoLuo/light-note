@@ -11,7 +11,13 @@
       placement="bottom-right"
       overlay-class-name="resource-backlinks-popover"
     >
-      <BButton class="resource-backlinks__trigger" :aria-expanded="expanded" :title="t('note.resourceBacklinks.title')">
+      <BButton
+        class="resource-backlinks__trigger"
+        :type="compact ? 'soft' : undefined"
+        :leading-icon="compact ? icon.noteDetail.toolbar.link : undefined"
+        :aria-expanded="expanded"
+        :title="t('note.resourceBacklinks.title')"
+      >
         <span class="resource-backlinks__title">{{
           t(compact ? 'note.resourceBacklinks.compactTitle' : 'note.resourceBacklinks.title')
         }}</span>
@@ -51,6 +57,7 @@
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
+  import icon from '@/config/icon';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import ResourceBacklinkContent from '@/components/noteLibrary/detail/ResourceBacklinkContent.vue';
@@ -241,12 +248,34 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .resource-backlinks--compact {
-    :deep(.resource-backlinks__trigger.b_btn.default_btn) {
+  .resource-backlinks--header.resource-backlinks--compact {
+    .resource-backlinks__trigger {
       min-height: var(--ui-control-32, 32px);
-      padding: var(--ui-space-4, 4px) var(--ui-space-9, 9px);
-      font-size: var(--ui-font-12, 12px);
+      padding: 0 var(--ui-space-8, 8px);
+      border: 1px solid var(--button-soft-pressed);
+      border-radius: 8px;
+      font-size: var(--ui-font-13, 13px);
       line-height: 1.2;
+
+      &:hover,
+      &[aria-expanded='true'] {
+        border-color: currentColor;
+      }
+
+      &[aria-expanded='true'] {
+        background: var(--button-soft-pressed);
+      }
+    }
+
+    .resource-backlinks__count {
+      box-sizing: border-box;
+      min-width: var(--ui-layout-18, 18px);
+      padding: 0 var(--ui-space-4, 4px);
+      border-radius: 999px;
+      background: var(--button-soft-fg);
+      color: var(--button-soft-bg);
+      font-weight: 600;
+      line-height: var(--ui-layout-18, 18px);
     }
   }
 
@@ -274,8 +303,8 @@
       min-height: 44px;
     }
 
-    .resource-backlinks--compact :deep(.resource-backlinks__trigger.b_btn.default_btn) {
-      min-height: 44px;
+    .resource-backlinks--header.resource-backlinks--compact .resource-backlinks__trigger {
+      min-height: var(--ui-control-36, 36px);
     }
   }
 </style>

@@ -44,6 +44,7 @@ export async function queryTagSpaces(req, res) {
       sort: req.body?.sort,
       includeEmpty: req.body?.includeEmpty,
       includeMetadata: req.body?.includeMetadata,
+      includeTreeCounts: req.body?.includeTreeCounts === true,
       page: req.body?.page ?? req.body?.currentPage,
       pageSize: req.body?.pageSize,
     });
@@ -83,6 +84,7 @@ export async function queryTagSpaceResourceList(req, res) {
       tagId: req.body?.id ?? req.body?.filters?.id,
       keyword: req.body?.keyword,
       type: req.body?.type,
+      includeDescendants: req.body?.includeDescendants === true,
       sort: req.body?.sort,
       page: req.body?.page ?? req.body?.currentPage,
       pageSize: req.body?.pageSize,

@@ -65,7 +65,8 @@
               :node="rootTreeNode"
               :active-id="page.id"
               :get-children="getTreeChildren"
-              default-expanded
+              :expanded-ids="expandedShareNodes"
+              @toggle="toggleShareNode"
               @open="openPage"
             />
           </template>
@@ -88,12 +89,11 @@
       </aside>
 
       <section class="note-share-reader__document-shell">
-        <div class="note-share-reader__mobile-bar">
-          <BButton v-if="isSubtreeShare || headings.length" @click="mobileNavigationOpen = true">
+        <div v-if="isSubtreeShare || headings.length" class="note-share-reader__mobile-bar">
+          <BButton @click="mobileNavigationOpen = true">
             <SvgIcon :src="icon.noteTree.sidebarOpen" size="17" />
             {{ t(isSubtreeShare ? 'noteShare.pagesAndOutline' : 'noteShare.outline') }}
           </BButton>
-          <span>{{ t('noteShare.readonly') }}</span>
         </div>
         <article class="note-share-reader__article" :aria-busy="pageLoading">
           <nav
@@ -108,11 +108,8 @@
             </template>
           </nav>
           <div class="note-share-reader__title-row">
-            <div>
-              <h1>{{ page.title || t('note.untitled') }}</h1>
-              <p v-if="share.description" class="note-share-reader__description">{{ share.description }}</p>
-            </div>
-            <span class="note-share-reader__readonly-badge">{{ t('noteShare.readonly') }}</span>
+            <h1>{{ page.title || t('note.untitled') }}</h1>
+            <p v-if="share.description" class="note-share-reader__description">{{ share.description }}</p>
           </div>
           <div class="note-share-reader__meta">
             <span v-if="share.creatorName">{{ t('noteShare.sharedBy', { name: share.creatorName }) }}</span>
@@ -139,16 +136,15 @@
           />
           <p v-else class="note-share-reader__empty">{{ t('noteShare.emptyPage') }}</p>
         </article>
-        <footer class="note-share-reader__footer">
-          <span>{{ t('noteShare.poweredBy') }}</span>
-          <BButton size="small" @click="router.push('/app')">{{ t('noteShare.createOwnNotes') }}</BButton>
-        </footer>
+        <footer class="note-share-reader__footer">{{ t('noteShare.poweredBy') }}</footer>
       </section>
     </main>
 
     <BDrawer
       v-if="isSubtreeShare || headings.length"
+      :key="token"
       :open="mobileNavigationOpen"
+      :destroy-on-close="false"
       placement="bottom"
       height="min(76dvh, 680px)"
       :title="t(isSubtreeShare ? 'noteShare.pagesAndOutline' : 'noteShare.outline')"
@@ -167,7 +163,8 @@
         :node="rootTreeNode"
         :active-id="page.id"
         :get-children="getTreeChildren"
-        default-expanded
+        :expanded-ids="expandedShareNodes"
+        @toggle="toggleShareNode"
         @open="openPageFromDrawer"
       />
       <div v-else-if="outlineLoading" class="note-share-reader__outline-status" role="status">
@@ -240,7 +237,14 @@
   const headings = ref<Array<{ id: string; text: string; level: number; element: HTMLElement }>>([]);
   const activeHeadingIndex = ref<number | null>(null);
   const breadcrumb = ref<Array<{ id: string; title: string }>>([]);
+  const expandedShareNodes = reactive(new Set<string>());
+  function toggleShareNode(id: string) {
+    if (expandedShareNodes.has(id)) expandedShareNodes.delete(id);
+    else expandedShareNodes.add(id);
+  }
+
   const treeChildren = new Map<string, PublicNoteShareTreeItem[]>();
+  const pendingTreeReads = new Map<string, Promise<PublicNoteShareTreeItem[]>>();
   let referrerMeta: HTMLMetaElement | null = null;
   let previousReferrerPolicy: string | null = null;
   let headingSpyFrame = 0;
@@ -294,6 +298,9 @@
   function applyPage(nextPage: PublicNoteSharePage, nextBreadcrumb: Array<{ id: string; title: string }>) {
     Object.assign(page, { ...nextPage, protectedImages: nextPage.protectedImages === true });
     breadcrumb.value = nextBreadcrumb;
+    for (const ancestor of nextBreadcrumb) {
+      if (ancestor.id !== nextPage.id) expandedShareNodes.add(ancestor.id);
+    }
     void renderPage();
   }
 
@@ -355,6 +362,9 @@
       accessTicket.value = data.accessTicket;
       saveNoteShareSessionTicket(token.value, data.accessTicket, data.ticketExpiresIn);
       Object.assign(share, data.share);
+      expandedShareNodes.clear();
+      expandedShareNodes.add(data.share.rootNoteId);
+      pendingTreeReads.clear();
       treeChildren.clear();
       treeChildren.set(data.share.rootNoteId, data.children || []);
       applyPage(data.page, data.breadcrumb || []);
@@ -364,7 +374,18 @@
     } catch (error: any) {
       const code = String(error?.code || '');
       requiresCode.value = code === 'SHARE_CODE_REQUIRED' || code === 'SHARE_CODE_INVALID';
-      errorMessage.value = error?.message || t('noteShare.unavailableDescription');
+      if (requiresCode.value) {
+        errorMessage.value = code === 'SHARE_CODE_INVALID' ? error.message : '';
+      } else {
+        const reasons: Record<string, string> = {
+          SHARE_NOT_FOUND: 'noteShare.unavailableDescription',
+          SHARE_REVOKED: 'noteShare.revokedLink',
+          SHARE_EXPIRED: 'noteShare.expiredLink',
+          SHARE_NOTE_UNAVAILABLE: 'noteShare.noteUnavailable',
+          SHARE_ACCESS_LIMIT_REACHED: 'noteShare.limitReached',
+        };
+        errorMessage.value = t(reasons[code] || 'noteShare.readerLoadFailed');
+      }
     } finally {
       loading.value = false;
     }
@@ -392,14 +413,22 @@
   async function getTreeChildren(parentId: string) {
     const cached = treeChildren.get(parentId);
     if (cached) return cached;
-    try {
-      const data = await getPublicNoteShareTree(accessTicket.value, parentId);
-      treeChildren.set(parentId, data.items || []);
-      return data.items || [];
-    } catch (error: any) {
-      message.warning(error?.message || t('noteShare.directoryUnavailable'));
+    const pending = pendingTreeReads.get(parentId);
+    if (pending) return pending;
+
+    const ticket = accessTicket.value;
+    const request = getPublicNoteShareTree(ticket, parentId).then(data => {
+      const items = data.items || [];
+      if (ticket === accessTicket.value) treeChildren.set(parentId, items);
+      return items;
+    }).catch(error => {
+      if (ticket === accessTicket.value) message.warning(error?.message || t('noteShare.directoryUnavailable'));
       throw error;
-    }
+    }).finally(() => {
+      if (pendingTreeReads.get(parentId) === request) pendingTreeReads.delete(parentId);
+    });
+    pendingTreeReads.set(parentId, request);
+    return request;
   }
 
   function scrollToHeading(index: number) {
@@ -481,6 +510,7 @@
   }
 
   watch(token, () => {
+    mobileNavigationOpen.value = false;
     Object.assign(page, {
       id: '',
       parentId: null,
@@ -717,11 +747,14 @@
   }
 
   .note-share-reader__outline-list {
-    height: calc(100% - 12px);
+    height: 100%;
+    margin: 0;
   }
 
-  .note-share-reader__drawer-outline {
+  .note-share-reader__drawer-outline.is-mobile {
     min-height: 0;
+    padding: 0;
+    margin: 0;
   }
 
   .note-share-reader__document-shell {
@@ -760,11 +793,6 @@
   }
 
   .note-share-reader__title-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 18px;
-
     h1 {
       margin: 0;
       font-size: clamp(30px, 4vw, 44px);
@@ -779,15 +807,6 @@
     line-height: 1.65;
   }
 
-  .note-share-reader__readonly-badge {
-    flex: 0 0 auto;
-    padding: 5px 9px;
-    border: 1px solid var(--card-border-color);
-    border-radius: 999px;
-    color: var(--desc-color);
-    background: var(--body-bg-color);
-    font-size: 12px;
-  }
 
   .note-share-reader__meta {
     display: flex;
@@ -870,10 +889,7 @@
   }
 
   .note-share-reader__footer {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
+    text-align: center;
     padding: 4px 24px 30px;
     color: var(--desc-color);
     font-size: 12px;
@@ -933,9 +949,6 @@
       font-size: 30px;
     }
 
-    .note-share-reader__readonly-badge {
-      display: none;
-    }
 
     .note-share-reader__footer {
       background: var(--menu-body-bg-color);
@@ -953,7 +966,6 @@
       box-shadow: none;
     }
 
-    .note-share-reader__readonly-badge,
     .note-share-reader__gate-icon {
       border-width: 1px;
       border-style: solid;

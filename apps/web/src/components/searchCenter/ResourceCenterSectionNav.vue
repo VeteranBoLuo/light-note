@@ -8,6 +8,7 @@
         :aria-selected="activeSection === 'resources'"
         @click="goTo('resources')"
       >
+        <SvgIcon class="section-nav-item__icon" :src="icon.navigation.search" size="15" aria-hidden="true" />
         {{ t('resourceCenter.sections.resources') }}
       </BButton>
       <BButton
@@ -130,7 +131,8 @@
     --b-chip-bg: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
     --b-chip-border: transparent;
 
-    min-width: var(--ui-layout-20, 20px);
+    min-width: calc(3ch + 2 * var(--ui-space-5, 5px));
+    box-sizing: border-box;
     height: var(--ui-layout-18, 18px);
     min-height: var(--ui-layout-18, 18px);
     padding: 0 var(--ui-space-5, 5px);
@@ -180,10 +182,11 @@
     }
 
     .section-nav-item.active {
-      border-color: var(--workspace-purple-text);
-      background: var(--workspace-purple-selected);
+      border-color: var(--workspace-border);
+      background: var(--workspace-content);
       color: var(--workspace-purple-text);
-      box-shadow: none;
+      font-weight: 600;
+      box-shadow: 0 2px 5px rgba(32, 33, 72, 0.08);
     }
 
     :deep(.organize-attention-badge.b-chip--neutral.b-chip--small) {

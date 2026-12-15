@@ -16,6 +16,8 @@
       <div class="export-field export-format-field">
         <label class="export-label" :for="formatId">{{ t('noteExportSettings.format') }}</label>
         <BSelect
+          variant="row"
+          :leading-icon="icon.resource.file"
           :id="formatId"
           v-model:value="format"
           :disabled="busy"
@@ -302,8 +304,6 @@
     min-height: var(--export-control-height);
     border: 1px solid var(--surface-border-color);
     border-radius: 8px;
-    background: var(--background-color);
-    padding: 0 var(--ui-space-12, 12px);
     font-size: var(--ui-font-13, 13px);
   }
   .export-name-field :deep(.b-input) {
@@ -428,9 +428,6 @@
   .export-icon-action:focus-visible {
     background: var(--primary-btn-h-bg-color);
     color: var(--text-color);
-  }
-  .export-icon-action:disabled {
-    opacity: 0.25;
   }
   .export-up-icon {
     transform: rotate(180deg);

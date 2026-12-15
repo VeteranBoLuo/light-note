@@ -34,18 +34,20 @@
 
     <div v-if="!hasSubView" class="mobile-page-actions" role="menu" :aria-label="drawerTitle">
       <BButton
-        v-for="action in resourceHubActions"
-        :key="action.key"
-        class="mobile-page-actions__item"
+        v-if="canUpload"
+        class="mobile-page-actions__item is-create has-description"
         role="menuitem"
-        @click="selectResourceHubAction(action.key)"
+        :disabled="isBusy"
+        @click="handoff(() => emit('upload'))"
       >
         <span class="mobile-page-actions__icon" aria-hidden="true">
-          <SvgIcon :src="action.icon" size="20" />
+          <SvgIcon :src="uploadAction.icon" size="20" />
         </span>
-        <span class="mobile-page-actions__copy"
-          ><strong>{{ action.label }}</strong></span
-        >
+        <span class="mobile-page-actions__copy">
+          <strong>{{ uploadAction.label }}</strong>
+          <small>{{ uploadAction.description }}</small>
+        </span>
+        <SvgIcon :src="icon.arrow_right" size="18" aria-hidden="true" />
       </BButton>
       <BButton class="mobile-page-actions__item" role="menuitem" @click="openManageFolders">
         <span class="mobile-page-actions__icon" aria-hidden="true">
@@ -66,21 +68,18 @@
       </BButton>
       <div class="mobile-cloud-scope">
         <div class="mobile-cloud-scope__heading">
-          <strong>{{ t('cloudSpace.scopeTreeTitle') }}</strong>
-          <BSwitch
-            :checked="includeDescendants"
-            controlled
-            :disabled="scopeDisabled"
-            :aria-label="t('cloudSpace.scopeTreeTitle')"
+          <strong>{{ t('cloudSpace.scopeLabel') }}</strong>
+          <CloudFileScopeControl
+            compact
+            :all-files="currentFolderId === 'all'"
+            :counts="scopeCounts ?? null"
+            :include-descendants="!!includeDescendants"
+            :local-only="!!scopeLocal"
+            :disabled="!!scopeDisabled"
+            :error="scopeError || ''"
             @change="emit('scope-change', $event)"
+            @retry="emit('scope-retry')"
           />
-        </div>
-        <p>{{ t('cloudSpace.scopeTreeHint') }}</p>
-        <p>{{ t('cloudSpace.scopeExample') }}</p>
-        <p v-if="currentFolderId === 'all'">{{ t('cloudSpace.scopeAllHint') }}</p>
-        <div v-if="scopeError" class="mobile-cloud-scope__error" role="alert">
-          <span>{{ t(scopeError === 'load' ? 'cloudSpace.scopeLoadFailed' : 'cloudSpace.scopeSaveFailed') }}</span>
-          <BButton type="text" @click="emit('scope-retry')">{{ t('cloudSpace.scopeRetry') }}</BButton>
         </div>
       </div>
       <BButton class="mobile-page-actions__item" role="menuitem" @click="selectBatchAction">
@@ -89,6 +88,23 @@
         </span>
         <span class="mobile-page-actions__copy">
           <strong>{{ t(batchMode ? 'common.exitBatch' : 'common.batchActions') }}</strong>
+        </span>
+      </BButton>
+      <span class="mobile-page-actions__group">{{ t('mobileNavigation.commonEntries') }}</span>
+      <BButton
+        v-for="action in resourceHubActions"
+        :key="action.key"
+        class="mobile-page-actions__item"
+        :class="{ 'has-description': action.description }"
+        role="menuitem"
+        @click="selectResourceHubAction(action.key)"
+      >
+        <span class="mobile-page-actions__icon" aria-hidden="true">
+          <SvgIcon :src="action.icon" size="20" />
+        </span>
+        <span class="mobile-page-actions__copy">
+          <strong>{{ action.label }}</strong>
+          <small v-if="action.description">{{ action.description }}</small>
         </span>
       </BButton>
     </div>
@@ -202,13 +218,14 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
+  import CloudFileScopeControl from './CloudFileScopeControl.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import type { CloudFolderNode } from '@/types/cloudFolder';
   import { flattenCloudFolderTree, normalizeCloudFolderList } from '@/utils/cloudFolderTree';
   import {
     createMobileResourceHubActions,
+    mobileCreateAction,
     mobileResourceHubPath,
     type MobileResourceHubPath,
   } from '@/utils/mobileResourceHubActions';
@@ -226,6 +243,7 @@
       open: boolean;
       batchMode?: boolean;
       canManageTags?: boolean;
+      canUpload?: boolean;
       creating?: boolean;
       folders?: CloudFolderNode[];
       currentFolderId?: string;
@@ -236,6 +254,8 @@
       sortValue?: string;
       sortOptions?: SortOption[];
       includeDescendants?: boolean;
+      scopeCounts?: { direct: number; total: number } | null;
+      scopeLocal?: boolean;
       scopeDisabled?: boolean;
       scopeError?: string;
     }>(),
@@ -255,6 +275,7 @@
   const emit = defineEmits<{
     'update:open': [open: boolean];
     batch: [];
+    upload: [];
     sort: [value: string];
     'scope-change': [value: boolean];
     'scope-retry': [];
@@ -288,6 +309,11 @@
     () => props.sortOptions.find((option) => option.value === props.sortValue)?.label || t('cloudSpace.sortLatest'),
   );
   const normalizedFolders = computed(() => normalizeCloudFolderList(props.folders));
+  const uploadAction = computed(() => {
+    const current = normalizedFolders.value.find((folder) => folder.id === props.currentFolderId);
+    const folder = current?.fullPath || current?.name || t('cloudSpace.allFile');
+    return mobileCreateAction((key) => t(key, { folder }), 'file');
+  });
   const flatFolders = computed(() => flattenCloudFolderTree(normalizedFolders.value));
   const formSubmitting = computed(() =>
     isRenameFolderView.value
@@ -349,9 +375,13 @@
     resolveVisualClose = null;
   }
 
-  async function selectResourceHubAction(key: string) {
+  function selectResourceHubAction(key: string) {
     const path = mobileResourceHubPath(key);
-    if (!path || isBusy.value) return;
+    if (path) void handoff(() => emit('navigate', path));
+  }
+
+  async function handoff(run: () => void) {
+    if (isBusy.value) return;
     navigationHandoffPending.value = true;
     const visuallyClosed = waitForVisualClose();
     try {
@@ -359,7 +389,7 @@
         () => emit('update:open', false),
         async () => {
           await visuallyClosed;
-          emit('navigate', path);
+          run();
         },
       );
     } finally {
@@ -481,7 +511,8 @@
   }
   .mobile-cloud-scope__heading {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--ui-space-16, 16px);
     color: var(--text-color);
@@ -489,23 +520,6 @@
   }
   .mobile-cloud-scope__heading strong {
     min-width: 0;
-  }
-  .mobile-cloud-scope__heading :deep(.b-switch) {
-    flex-shrink: 0;
-    --primary-color: var(--resource-file-color);
-  }
-  .mobile-cloud-scope p {
-    margin: var(--ui-space-6, 6px) 0 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .mobile-cloud-scope__error {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    color: var(--danger-color, var(--text-color));
-    font-size: var(--ui-font-12, 12px);
   }
   .mobile-page-actions {
     padding: 10px 16px max(18px, env(safe-area-inset-bottom));

@@ -26,7 +26,6 @@
       @activate="handleParentActivate"
     />
     <div class="note-preview-body" :class="{ 'has-image': hasPreviewImage }">
-      <!-- 正文仍只做纯文本插值；压缩首图按正文原顺序插入，绝不恢复 v-html。 -->
       <DrawingNoteThumbnail
         v-if="isDrawingNote"
         :note-id="String(note.id || '')"
@@ -48,6 +47,7 @@
           {{ previewTextAfterImage }}
         </div>
       </template>
+      <NoteCardTablePreview v-else-if="note.previewTable" :preview="note.previewTable" />
       <div v-else class="note-content">{{ summary }}</div>
     </div>
     <div class="note-footer">
@@ -112,6 +112,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import NoteFormatBadge from '@/components/noteLibrary/library/NoteFormatBadge.vue';
+  import NoteCardTablePreview from '@/components/noteLibrary/library/NoteCardTablePreview.vue';
   import NoteParentLink from '@/components/noteLibrary/library/NoteParentLink.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import { useNoteCardPreview } from '@/composables/useNoteSummary';

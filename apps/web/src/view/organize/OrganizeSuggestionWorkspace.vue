@@ -154,7 +154,14 @@
             ></template
           >
         </BTabs>
-        <BSelect v-model:value="kind" :options="kindOptions" :aria-label="t('organizeWorkspace.checkFilter')" />
+        <BSelect
+          variant="compact"
+          :leading-icon="icon.cloudSpace.filter"
+          :highlighted="kind !== 'all'"
+          v-model:value="kind"
+          :options="kindOptions"
+          :aria-label="t('organizeWorkspace.checkFilter')"
+        />
       </nav>
       <p class="workspace-count-hint">{{ t('organizeProgress.tabHint') }}</p>
       <p
@@ -290,205 +297,211 @@
                 }}</span>
               </div>
             </div>
-            <div
-              v-if="openGroups.has(group.key)"
-              :id="`group-${group.key}`"
-              class="group-content"
-              :inert="batchPreparing || undefined"
-            >
-              <BSelect
-                v-if="group.key === 'reviewed'"
-                v-model:value="reviewFilter"
-                :options="reviewFilterOptions"
-                :aria-label="t('organizeWorkspace.reviewFilter')"
-              />
-              <p v-if="group.key === 'reviewed' && reviewFilter !== 'all'" class="workspace-count-hint" role="status">{{
-                t('organizeWorkspace.reviewVisible', { count: filteredGroupItems(group).length })
-              }}</p>
-              <BCard
-                v-for="item in filteredGroupItems(group)"
-                v-range-select="{ controller: resourceType === 'tag' ? iconRangeSelection : suggestionRangeSelection, key: item.id, group: group.key }"
-                :key="item.id"
-                as="article"
-                padding="0"
-                :class="{ 'is-quiet': !primarySuggestions(item).length, 'is-expanded': expanded.has(item.id) }"
-                class="workspace-resource"
-                ><header
-                  :class="{
-                    'is-expandable': item.suggestions.length || workDetails(item).length,
-                    'has-selection':
-                      batch.selecting.value &&
-                      item.suggestions.some((s) => batch.applicable.value.some((a) => a.id === s.id)),
-                  }"
-                  @click="(item.suggestions.length || workDetails(item).length) && toggleDetails(item.id)"
-                  ><BCheckbox
-                    v-if="
-                      batch.selecting.value &&
-                      item.suggestions.some((s) => batch.applicable.value.some((a) => a.id === s.id))
-                    "
-                    controlled
-                    :model-value="resourceSelected(item)"
-                    :indeterminate="resourceMixed(item)"
-                    :disabled="batch.busy.value"
-                    :aria-label="t('organizeWorkspace.batch.select', { title: item.resource.title })"
-                    @click.stop
-                    @update:model-value="selectResource(item, $event)"
-                  />
-                  <BButton
-                    class="resource-symbol"
-                    :class="item.resource.type"
-                    :loading="openingFile === item.id"
-                    :aria-label="
-                      resourceOpenLabel(item) + '：' + (item.resource.title || t('organizeWorkspace.unnamed'))
-                    "
-                    @click.stop="openOriginal(item)"
-                    ><SvgIcon
-                      v-if="openingFile !== item.id"
-                      :src="item.resource.iconUrl || resourceIcons[item.resource.type]"
-                      size="21" /></BButton
-                  ><div class="resource-identity"
-                    ><h4
-                      ><BButton class="resource-title-link" @click.stop="openOriginal(item)">{{
-                        item.resource.title || t('organizeWorkspace.unnamed')
-                      }}</BButton></h4
-                    ><small
-                      >{{
-                        item.resource.type === 'tag'
-                          ? t('organizeWorkspace.resources.tag')
-                          : item.resource.source.folder || t('organizeWorkspace.root')
-                      }}<template v-if="item.resource.type === 'file'">
-                        ·
+            <BCollapse :open="openGroups.has(group.key)">
+              <div
+                :id="`group-${group.key}`"
+                class="group-content"
+                :inert="batchPreparing || undefined"
+              >
+                <BSelect
+                  variant="compact"
+                  :leading-icon="icon.cloudSpace.filter"
+                  :highlighted="reviewFilter !== 'all'"
+                  v-if="group.key === 'reviewed'"
+                  v-model:value="reviewFilter"
+                  :options="reviewFilterOptions"
+                  :aria-label="t('organizeWorkspace.reviewFilter')"
+                />
+                <p v-if="group.key === 'reviewed' && reviewFilter !== 'all'" class="workspace-count-hint" role="status">{{
+                  t('organizeWorkspace.reviewVisible', { count: filteredGroupItems(group).length })
+                }}</p>
+                <BCard
+                  v-for="item in filteredGroupItems(group)"
+                  v-range-select="{ controller: resourceType === 'tag' ? iconRangeSelection : suggestionRangeSelection, key: item.id, group: group.key }"
+                  :key="item.id"
+                  as="article"
+                  padding="0"
+                  :class="{ 'is-quiet': !primarySuggestions(item).length, 'is-expanded': expanded.has(item.id) }"
+                  class="workspace-resource"
+                  ><header
+                    :class="{
+                      'is-expandable': item.suggestions.length || workDetails(item).length,
+                      'has-selection':
+                        batch.selecting.value &&
+                        item.suggestions.some((s) => batch.applicable.value.some((a) => a.id === s.id)),
+                    }"
+                    @click="(item.suggestions.length || workDetails(item).length) && toggleDetails(item.id)"
+                    ><BCheckbox
+                      v-if="
+                        batch.selecting.value &&
+                        item.suggestions.some((s) => batch.applicable.value.some((a) => a.id === s.id))
+                      "
+                      controlled
+                      :model-value="resourceSelected(item)"
+                      :indeterminate="resourceMixed(item)"
+                      :disabled="batch.busy.value"
+                      :aria-label="t('organizeWorkspace.batch.select', { title: item.resource.title })"
+                      @click.stop
+                      @update:model-value="selectResource(item, $event)"
+                    />
+                    <BButton
+                      class="resource-symbol"
+                      :class="item.resource.type"
+                      :loading="openingFile === item.id"
+                      :aria-label="
+                        resourceOpenLabel(item) + '：' + (item.resource.title || t('organizeWorkspace.unnamed'))
+                      "
+                      @click.stop="openOriginal(item)"
+                      ><SvgIcon
+                        v-if="openingFile !== item.id"
+                        :src="item.resource.iconUrl || resourceIcons[item.resource.type]"
+                        size="21" /></BButton
+                    ><div class="resource-identity"
+                      ><h4
+                        ><BButton class="resource-title-link" @click.stop="openOriginal(item)">{{
+                          item.resource.title || t('organizeWorkspace.unnamed')
+                        }}</BButton></h4
+                      ><small
+                        >{{
+                          item.resource.type === 'tag'
+                            ? t('organizeWorkspace.resources.tag')
+                            : item.resource.source.folder || t('organizeWorkspace.root')
+                        }}<template v-if="item.resource.type === 'file'">
+                          ·
+                          {{
+                            t(
+                              `organizeFile.${item.resource.reading?.state || (['waiting_content', 'preparing_content'].includes(item.aiStatus) ? 'waiting' : 'legacy')}`,
+                            )
+                          }}</template
+                        ></small
+                      ></div
+                    >
+                    <div class="resource-conclusion-tools">
+                      <BChip
+                        v-if="item.resource.type === 'tag' && item.outcome"
+                        :tone="
+                          item.outcome === 'unfinished' ? 'danger' : item.outcome === 'manual' ? 'pending' : 'neutral'
+                        "
+                        class="resource-outcome"
+                      >
                         {{
                           t(
-                            `organizeFile.${item.resource.reading?.state || (['waiting_content', 'preparing_content'].includes(item.aiStatus) ? 'waiting' : 'legacy')}`,
+                            item.outcome === 'manual'
+                              ? 'organizeIcons.manualGroup'
+                              : `organizeProgress.outcomes.${item.outcome}`,
                           )
-                        }}</template
-                      ></small
-                    ></div
-                  >
-                  <div class="resource-conclusion-tools">
-                    <BChip
-                      v-if="item.resource.type === 'tag' && item.outcome"
-                      :tone="
-                        item.outcome === 'unfinished' ? 'danger' : item.outcome === 'manual' ? 'pending' : 'neutral'
-                      "
-                      class="resource-outcome"
-                    >
-                      {{
-                        t(
-                          item.outcome === 'manual'
-                            ? 'organizeIcons.manualGroup'
-                            : `organizeProgress.outcomes.${item.outcome}`,
-                        )
-                      }}
-                    </BChip>
-                    <span
-                      v-if="['priority', 'manual'].includes(group.key) && primarySuggestions(item).length"
-                      class="resource-issue-label"
-                      :class="`issue-${group.key}`"
-                      >{{ resourceConclusion(item) }}</span
-                    >
-                    <span v-else class="resource-conclusion" :class="`conclusion-${group.key}`">{{
-                      resourceConclusion(item)
-                    }}</span>
-                    <BButton
-                      v-if="item.suggestions.length || workDetails(item).length"
-                      class="resource-detail-toggle"
-                      :aria-expanded="expanded.has(item.id)"
-                      :aria-controls="`checks-${item.id}`"
-                      :aria-label="
-                        t(expanded.has(item.id) ? 'organizeWorkspace.hideChecks' : 'organizeWorkspace.showChecks') +
-                        '：' +
-                        (item.resource.title || t('organizeWorkspace.unnamed'))
-                      "
-                      @click.stop="toggleDetails(item.id)"
-                    >
-                      <SvgIcon
-                        :src="icon.noteTree.chevron"
-                        size="16"
-                        class="expand-chevron"
-                        :class="{ 'is-open': expanded.has(item.id) }"
+                        }}
+                      </BChip>
+                      <span
+                        v-if="['priority', 'manual'].includes(group.key) && primarySuggestions(item).length"
+                        class="resource-issue-label"
+                        :class="`issue-${group.key}`"
+                        >{{ resourceConclusion(item) }}</span
+                      >
+                      <span v-else class="resource-conclusion" :class="`conclusion-${group.key}`">{{
+                        resourceConclusion(item)
+                      }}</span>
+                      <BButton
+                        v-if="item.suggestions.length || workDetails(item).length"
+                        class="resource-detail-toggle"
+                        :aria-expanded="expanded.has(item.id)"
+                        :aria-controls="`checks-${item.id}`"
+                        :aria-label="
+                          t(expanded.has(item.id) ? 'organizeWorkspace.hideChecks' : 'organizeWorkspace.showChecks') +
+                          '：' +
+                          (item.resource.title || t('organizeWorkspace.unnamed'))
+                        "
+                        @click.stop="toggleDetails(item.id)"
+                      >
+                        <SvgIcon
+                          :src="icon.noteTree.chevron"
+                          size="16"
+                          class="expand-chevron"
+                          :class="{ 'is-open': expanded.has(item.id) }"
+                        />
+                      </BButton>
+                    </div> </header
+                  ><p v-if="resourceSecondaryState(item)" class="resource-state-detail">{{
+                    resourceSecondaryState(item)
+                  }}</p>
+                  <BCollapse :open="expanded.has(item.id)">
+                    <div :id="`checks-${item.id}`" class="resource-expanded"
+                      ><p v-if="Object.values(item.resource.guards || {}).some(Boolean)" class="resource-guards">{{
+                        t('organizeWorkspace.usage', {
+                          children: item.resource.guards.children || 0,
+                          pinned: item.resource.guards.pinned || 0,
+                          references: item.resource.guards.references || 0,
+                          todos: item.resource.guards.todos || 0,
+                          shares: item.resource.guards.shares || 0,
+                        })
+                      }}</p
+                      ><OrganizeTagIconSuggestion
+                        v-for="suggestion in primarySuggestions(item).filter((s) => s.kind === 'tag_icon')"
+                        :key="suggestion.id"
+                        :suggestion="suggestion"
+                        :title="item.resource.title"
+                        :review="iconReview"
+                        :unfinished="item.outcome === 'unfinished'"
                       />
-                    </BButton>
-                  </div> </header
-                ><p v-if="resourceSecondaryState(item)" class="resource-state-detail">{{
-                  resourceSecondaryState(item)
-                }}</p>
-                <div v-if="expanded.has(item.id)" :id="`checks-${item.id}`" class="resource-expanded"
-                  ><p v-if="Object.values(item.resource.guards || {}).some(Boolean)" class="resource-guards">{{
-                    t('organizeWorkspace.usage', {
-                      children: item.resource.guards.children || 0,
-                      pinned: item.resource.guards.pinned || 0,
-                      references: item.resource.guards.references || 0,
-                      todos: item.resource.guards.todos || 0,
-                      shares: item.resource.guards.shares || 0,
-                    })
-                  }}</p
-                  ><OrganizeTagIconSuggestion
-                    v-for="suggestion in primarySuggestions(item).filter((s) => s.kind === 'tag_icon')"
-                    :key="suggestion.id"
-                    :suggestion="suggestion"
-                    :title="item.resource.title"
-                    :review="iconReview"
-                    :unfinished="item.outcome === 'unfinished'"
-                  />
-                  <p v-if="workDetails(item).length" class="resource-work-details">
-                    <span v-for="detail in workDetails(item)" :key="detail">{{ detail }}</span>
-                  </p>
-                  <p v-if="fileReadingDetails(item).length" class="file-reading-details">
-                    <span
-                      v-for="detail in fileReadingDetails(item)"
-                      :key="detail.text"
-                      :class="{ 'reading-warning': detail.warning }"
-                      >{{ detail.text }}</span
-                    >
-                  </p>
-                  <OrganizeWorkspaceSuggestion
-                    v-for="suggestion in primarySuggestions(item).filter((s) => s.kind !== 'tag_icon')"
-                    :key="suggestion.id"
-                    :run-id="run.id"
-                    :resource-title="item.resource.title"
-                    :resource-id="item.resource.id"
-                    :suggestion="suggestion"
-                    :batch-busy="batch.busy.value"
-                    :batch-selecting="batch.selecting.value"
-                    :batch-selected="batch.selected.has(suggestion.id)"
-                    :batch-error="batch.errors.get(suggestion.id)"
-                    @batch-select="
-                      (checked) => (checked ? batch.selected.add(suggestion.id) : batch.selected.delete(suggestion.id))
-                    "
-                    :analyzing="['queued', 'running', 'waiting_content', 'preparing_content'].includes(item.aiStatus)"
-                    @changed="changed"
-                    @busy-change="suggestionBusy"
-                    @preview-archive="openArchive"
-                  />
-                  <div v-if="expanded.has(item.id) && secondarySuggestions(item).length" class="resource-check-summary">
-                    <div class="resource-check-details">
-                      <div v-for="suggestion in secondarySuggestions(item)" :key="suggestion.id">
-                        <span>{{ t(`organizeWorkspace.checks.${suggestion.kind}`) }}</span>
-                        <p
-                          ><template v-if="['applied', 'ignored', 'closed', 'expired'].includes(suggestion.status)"
-                            ><span :class="{ 'suggestion-applied': suggestion.status === 'applied' }">{{
-                              t(`organizeWorkspace.status.${suggestion.status}`)
-                            }}</span>
-                            · </template
-                          >{{ suggestion.reason }}</p
+                      <p v-if="workDetails(item).length" class="resource-work-details">
+                        <span v-for="detail in workDetails(item)" :key="detail">{{ detail }}</span>
+                      </p>
+                      <p v-if="fileReadingDetails(item).length" class="file-reading-details">
+                        <span
+                          v-for="detail in fileReadingDetails(item)"
+                          :key="detail.text"
+                          :class="{ 'reading-warning': detail.warning }"
+                          >{{ detail.text }}</span
                         >
+                      </p>
+                      <OrganizeWorkspaceSuggestion
+                        v-for="suggestion in primarySuggestions(item).filter((s) => s.kind !== 'tag_icon')"
+                        :key="suggestion.id"
+                        :run-id="run.id"
+                        :resource-title="item.resource.title"
+                        :resource-id="item.resource.id"
+                        :suggestion="suggestion"
+                        :batch-busy="batch.busy.value"
+                        :batch-selecting="batch.selecting.value"
+                        :batch-selected="batch.selected.has(suggestion.id)"
+                        :batch-error="batch.errors.get(suggestion.id)"
+                        @batch-select="
+                          (checked) => (checked ? batch.selected.add(suggestion.id) : batch.selected.delete(suggestion.id))
+                        "
+                        :analyzing="['queued', 'running', 'waiting_content', 'preparing_content'].includes(item.aiStatus)"
+                        @changed="changed"
+                        @busy-change="suggestionBusy"
+                        @preview-archive="openArchive"
+                      />
+                      <div v-if="secondarySuggestions(item).length" class="resource-check-summary">
+                        <div class="resource-check-details">
+                          <div v-for="suggestion in secondarySuggestions(item)" :key="suggestion.id">
+                            <span>{{ t(`organizeWorkspace.checks.${suggestion.kind}`) }}</span>
+                            <p
+                              ><template v-if="['applied', 'ignored', 'closed', 'expired'].includes(suggestion.status)"
+                                ><span :class="{ 'suggestion-applied': suggestion.status === 'applied' }">{{
+                                  t(`organizeWorkspace.status.${suggestion.status}`)
+                                }}</span>
+                                · </template
+                              >{{ suggestion.reason }}</p
+                            >
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </div>
-              </BCard>
-              <OrganizeGroupContinuation
-                v-if="run.pages && (!(group.key in groupCursors) || groupCursors[group.key] || groupErrors[group.key])"
-                :cursor="groupCursors[group.key]"
-                :loading="groupLoading.has(group.key)"
-                :error="groupErrors[group.key]"
-                :disabled="readingView || loading || switching || writing || batchPreparing"
-                @load="loadGroup(group.key)"
-                @retry="loadGroup(group.key)"
-              />
-            </div>
+                  </BCollapse>
+                </BCard>
+                <OrganizeGroupContinuation
+                  v-if="run.pages && (!(group.key in groupCursors) || groupCursors[group.key] || groupErrors[group.key])"
+                  :cursor="groupCursors[group.key]"
+                  :loading="groupLoading.has(group.key)"
+                  :error="groupErrors[group.key]"
+                  :disabled="readingView || loading || switching || writing || batchPreparing"
+                  @load="loadGroup(group.key)"
+                  @retry="loadGroup(group.key)"
+                />
+              </div>
+            </BCollapse>
           </section>
           <BButton
             v-if="resourceType === 'tag' && tagPageIndex > 0"
@@ -567,11 +580,13 @@
       :file-info="previewFile"
       @close="filePreviewVisible = false"
     />
-    <BDrawer
-      :open="drawer"
-      :title="t('organize.aiSuggestions.regenerate')"
+    <component
+      :is="fromOverview ? BModal : BDrawer"
+      v-bind="fromOverview
+        ? { visible: drawer, showFooter: false, fullscreenMobile: true, closeDisabled: starting, contentClass: 'organize-wizard-modal' }
+        : { open: drawer, bodyPadding: '0' }"
+      :title="fromOverview ? t('organize.views.aiSuggestions') : t('organize.aiSuggestions.regenerate')"
       width="var(--ui-layout-660, 660px)"
-      body-padding="0"
       @close="closeDrawer"
     >
       <template #header-actions><div ref="wizardHeader" /></template>
@@ -587,6 +602,8 @@
       </div>
       <OrganizeRunWizard
         :header-target="wizardHeader"
+        :from-overview="fromOverview"
+        @cancel="closeDrawer"
         :initial-step="initialStep"
         v-if="drawer && !retryConfirmation"
         v-model="draft"
@@ -597,7 +614,7 @@
         @preview="preflight"
         @start="start"
       />
-    </BDrawer>
+    </component>
     <BookmarkSnapshotModal
       v-if="archiveVisible"
       v-model:visible="archiveVisible"
@@ -607,6 +624,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
@@ -645,10 +663,11 @@
     import('@/components/FilePreview.vue').then((module) => module.default),
   );
   import { resolveResourceRoute } from '@/utils/resourceNavigation';
-  import { resolveBookmarkUrlInput } from '@lightnote/shared';
+  import { openBookmarkUrl } from '@/utils/openBookmark';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -681,8 +700,14 @@
     type WorkspaceItem,
     type SuggestionChange,
   } from '@/api/organizeSuggestionApi';
-  const { t, locale } = useI18n(),
-    emit = defineEmits<{ 'refresh-summary': []; 'run-status': [status: string] }>();
+  const { t, locale } = useI18n();
+  const props = defineProps<{ fromOverview?: boolean }>();
+  const emit = defineEmits<{
+    'refresh-summary': [];
+    'run-status': [status: string];
+    'wizard-close': [];
+    'wizard-started': [];
+  }>();
   const archiveVisible = ref(false);
   const archiveResourceId = ref('');
   const archiveDraftContext = ref<{ runId: string; suggestionId: string }>();
@@ -940,21 +965,15 @@
       }
       return;
     }
-    let href = '';
     if (item.resource.type === 'bookmark') {
-      href = resolveBookmarkUrlInput(item.resource.url || item.resource.source.url || '', {
-        allowTextExtraction: false,
-      }).canonicalUrl;
-      if (!href) {
-        message.warning(t('bookmarkUrl.invalid'));
-        return;
-      }
-    } else {
-      const target = resolveResourceRoute(item.resource, { noteReturnPath: '/organize?issue=ai_suggestions' });
-      if (!target) return;
-      href = router.resolve(target).href;
+      openBookmarkUrl(item.resource.url || item.resource.source.url || '', {
+        resourceId: item.resource.id,
+        forceNewTab: true,
+      });
+      return;
     }
-    window.open(href, '_blank', 'noopener,noreferrer');
+    const target = resolveResourceRoute(item.resource, { noteReturnPath: '/organize?issue=ai_suggestions' });
+    if (target) window.open(router.resolve(target).href, '_blank', 'noopener,noreferrer');
   }
   function toggleDetails(id: string) {
     const next = new Set(expanded.value);
@@ -1139,6 +1158,7 @@
       if (ticket === draftSequence) draftBusy.value = false;
     }
   }
+  defineExpose({ openWizard: resetDraft });
   function resetDraft() {
     startedPreview.value = null;
     retryConfirmation.value = false;
@@ -1156,6 +1176,7 @@
     drawer,
     (open) => {
       if (!open) {
+        if (props.fromOverview) emit('wizard-close');
         draftSequence++;
         draftBusy.value = false;
         preview.value = null;
@@ -1248,8 +1269,9 @@
       }
       starting.value = false;
       draftBusy.value = false;
-      startedPreview.value = null;
+      if (props.fromOverview) emit('wizard-started');
       drawer.value = false;
+      startedPreview.value = null;
       schedule();
       emit('refresh-summary');
     } catch (e) {
@@ -2281,11 +2303,13 @@
     height: var(--ui-control-32, 32px);
     padding: 0 var(--ui-space-12, 12px);
     font-size: var(--ui-font-12, 12px);
-    color: var(--ow-purple);
-    background: var(--ow-purple-soft);
     border: 1px solid transparent;
+    &:enabled {
+      color: var(--ow-purple);
+      background: var(--ow-purple-soft);
+    }
   }
-  .batch-entry.b_btn:hover {
+  .batch-entry.b_btn:enabled:hover {
     border-color: var(--ow-purple);
   }
   .resource-batch-toolbar {
@@ -2553,9 +2577,13 @@
   .conclusion-unfinished {
     color: var(--workspace-file-text);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .expand-chevron {
+      transition: transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+  }
   .expand-chevron {
     flex-shrink: 0;
-    transition: transform 0.15s;
   }
   .expand-chevron.is-open {
     transform: rotate(180deg);

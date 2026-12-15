@@ -1,3 +1,5 @@
+import { matchPinyin, pinyinQuery } from '@lightnote/shared/search-pinyin';
+import { pinyinAlternatives, pinyinRank } from '../searchPinyinSql.js';
 import pool from '../../db/index.js';
 import { Parser } from 'htmlparser2';
 import { buildRelevantSearchQuery, relevanceReason } from '../searchRelevancePagination.js';
@@ -224,6 +226,13 @@ export function normalizeOrderedCursor(value, selectedTypes) {
   };
 }
 
+export function titleMatchFields(title, keyword) {
+  const query = pinyinQuery(keyword);
+  if (!query || toText(title).toLowerCase().includes(query)) return {};
+  const match = matchPinyin(toText(title), query);
+  return match ? { titleMatch: { query, ...match } } : {};
+}
+
 export function searchItemRelevance(item, keyword) {
   const query = toText(keyword).toLowerCase();
   if (!query) return { score: 0, reason: '' };
@@ -240,7 +249,9 @@ export function searchItemRelevance(item, keyword) {
   if (title === query) return { score: 100 + pending, reason: 'title_exact' };
   if (title.startsWith(query)) return { score: 80 + pending, reason: 'title_prefix' };
   if (title.includes(query)) return { score: 60 + pending, reason: 'title' };
-  if (tags.includes(query)) return { score: 50 + pending, reason: 'tag' };
+  const phonetic = item.titleMatch || matchPinyin(title, query);
+  if (phonetic) return { score: (phonetic.full ? 58 : 54) + pending, reason: 'title' };
+  if (tags.includes(query) || item.tags?.some(tag => matchPinyin(tag?.name || tag, query))) return { score: 50 + pending, reason: 'tag' };
   if (url.includes(query)) return { score: 40 + pending, reason: 'url' };
   if (description.includes(query)) return { score: 30 + pending, reason: 'description' };
   return { score: 10 + pending, reason: 'content' };
@@ -421,6 +432,10 @@ export function formatText(template, params = {}) {
 export function buildBookmarkSearchFilter(userId, options) {
   const { keyword, tagNames, untagged, date } = options;
   const where = ['b.user_id = ?', 'b.del_flag = 0'];
+  if (options.hasDescription !== undefined) {
+    const nonBlank = "COALESCE(b.description, '') REGEXP '[^[:space:]]'";
+    where.push(options.hasDescription ? nonBlank : 'NOT (' + nonBlank + ')');
+  }
   const params = [userId];
   if (options.materialIds?.length) {
     where.push(`b.id IN (${options.materialIds.map(() => '?').join(',')})`);
@@ -430,7 +445,7 @@ export function buildBookmarkSearchFilter(userId, options) {
   if (keyword) {
     where.push(`
       (
-        b.name LIKE ?
+        b.name LIKE ?${pinyinAlternatives('b.name', keyword)}
         OR b.description LIKE ?
         OR b.url LIKE ?
         OR EXISTS (
@@ -442,7 +457,7 @@ export function buildBookmarkSearchFilter(userId, options) {
             AND keyword_rel.user_id = ?
             AND keyword_tag.user_id = ?
             AND keyword_tag.del_flag = 0
-            AND keyword_tag.name LIKE ?
+            AND (keyword_tag.name LIKE ?${pinyinAlternatives('keyword_tag.name', keyword)})
         )
       )
     `);
@@ -465,6 +480,13 @@ export function buildBookmarkSearchFilter(userId, options) {
 export function buildNoteSearchFilter(userId, options) {
   const { keyword, tagNames, untagged, date } = options;
   const where = ['n.create_by = ?', 'n.del_flag = 0'];
+  if (options.titleState === 'untitled') {
+    where.push("(COALESCE(n.title, '') NOT REGEXP '[^[:space:]]' OR LOWER(TRIM(n.title)) IN ('未命名文档', '未命名笔记', 'untitled', 'untitled document', 'untitled note'))");
+  }
+  if (options.noteType === 'text') where.push("COALESCE(n.type, 'html') <> 'drawing'");
+  if (options.noteType === 'markdown') where.push("n.type IN ('md', 'markdown')");
+  if (options.noteType === 'drawing') where.push("n.type = 'drawing'");
+  if (options.noteType === 'html') where.push("COALESCE(n.type, 'html') = 'html'");
   const params = [userId];
   if (options.materialIds?.length) {
     where.push(`n.id IN (${options.materialIds.map(() => '?').join(',')})`);
@@ -474,7 +496,7 @@ export function buildNoteSearchFilter(userId, options) {
   if (keyword) {
     where.push(`
       (
-        n.title LIKE ?
+        n.title LIKE ?${pinyinAlternatives('n.title', keyword)}
         OR (COALESCE(n.type, 'html') <> 'drawing' AND n.content LIKE ?)
         OR EXISTS (
           SELECT 1
@@ -485,7 +507,7 @@ export function buildNoteSearchFilter(userId, options) {
             AND keyword_rel.user_id = ?
             AND keyword_tag.user_id = ?
             AND keyword_tag.del_flag = 0
-            AND keyword_tag.name LIKE ?
+            AND (keyword_tag.name LIKE ?${pinyinAlternatives('keyword_tag.name', keyword)})
         )
       )
     `);
@@ -528,7 +550,7 @@ export function buildFileSearchFilter(userId, options) {
   if (keyword) {
     where.push(`
       (
-        files.file_name LIKE ?
+        files.file_name LIKE ?${pinyinAlternatives('files.file_name', keyword)}
         OR files.file_type LIKE ?
         OR folders.name LIKE ?
         OR EXISTS (
@@ -540,7 +562,7 @@ export function buildFileSearchFilter(userId, options) {
             AND keyword_rel.user_id = ?
             AND keyword_tag.user_id = ?
             AND keyword_tag.del_flag = 0
-            AND keyword_tag.name LIKE ?
+            AND (keyword_tag.name LIKE ?${pinyinAlternatives('keyword_tag.name', keyword)})
         )
       )
     `);
@@ -574,7 +596,7 @@ export function buildTagSearchFilter(userId, options) {
     params.push(...options.materialIds);
   }
   if (keyword) {
-    where.push('(t.name LIKE ? OR t.description LIKE ?)');
+    where.push(`(t.name LIKE ?${pinyinAlternatives('t.name', keyword)} OR t.description LIKE ?)`);
     const like = buildLike(keyword);
     params.push(like, like);
   }
@@ -641,6 +663,7 @@ export async function queryBookmarks(userId, options, lang, includeItems, includ
       id: toText(item.id),
       type: 'bookmark',
       title: toText(item.name) || text.unnamedBookmark,
+      ...titleMatchFields(item.name, keyword),
       description: buildSnippet(toText(item.description) || toText(item.url), keyword),
       extra: '',
       tags: Array.isArray(item.tag_list) ? item.tag_list : [],
@@ -713,6 +736,7 @@ export async function queryNotes(userId, options, lang, includeItems, includeTot
         id,
         type: 'note',
         title: toText(item.title) || text.unnamedNote,
+        ...titleMatchFields(item.title, keyword),
         description:
           item.type === 'drawing' ? text.openNote : buildSnippet(stripHtml(item.content), keyword) || text.openNote,
         extra: normalizeDate(item.update_time || item.create_time),
@@ -780,6 +804,7 @@ export async function queryFiles(userId, options, lang, includeItems, includeTot
       id: toText(item.id),
       type: 'file',
       title: toText(item.file_name) || text.unnamedFile,
+      ...titleMatchFields(item.file_name, keyword),
       description: item.folder_name ? formatText(text.fileInFolder, { folder: item.folder_name }) : text.cloudFile,
       category: resolveFileCategory({
         fileName: item.file_name,
@@ -827,6 +852,7 @@ export async function queryTags(userId, options, lang, includeItems, includeTota
       id: toText(item.id),
       type: 'tag',
       title: toText(item.name) || text.unnamedTag,
+      ...titleMatchFields(item.name, keyword),
       description: toText(item.description) || text.tagDescription,
       extra: formatText(text.relatedBookmarks, { count: Number(item.resource_count || 0) }),
       route: `/tag/${item.id}`,
@@ -896,7 +922,7 @@ export function buildTodoSearchFilter(userId, options) {
   if (keyword) {
     const like = buildLike(keyword);
     where.push(
-      `(t.title LIKE ? OR t.description LIKE ? OR EXISTS (SELECT 1 FROM todo_tag_relations tr INNER JOIN tag tg ON tg.id = tr.tag_id AND tg.user_id = tr.user_id AND tg.del_flag = 0 WHERE tr.target_type = 'todo' AND tr.target_id = t.id AND tr.user_id = t.user_id AND tg.name LIKE ?))`,
+      `(t.title LIKE ?${pinyinAlternatives('t.title', keyword)} OR t.description LIKE ? OR EXISTS (SELECT 1 FROM todo_tag_relations tr INNER JOIN tag tg ON tg.id = tr.tag_id AND tg.user_id = tr.user_id AND tg.del_flag = 0 WHERE tr.target_type = 'todo' AND tr.target_id = t.id AND tr.user_id = t.user_id AND (tg.name LIKE ?${pinyinAlternatives('tg.name', keyword)})))`,
     );
     params.push(like, like, like);
   }
@@ -972,6 +998,7 @@ export async function queryTodos(userId, options, lang, includeItems, includeTot
       type: 'todo',
       tags: Array.isArray(item.tags) ? item.tags : typeof item.tags === 'string' ? JSON.parse(item.tags) : [],
       title: toText(item.title) || text.unnamedTodo,
+      ...titleMatchFields(item.title, keyword),
       description: buildSnippet(toText(item.description), keyword),
       extra: buildTodoExtra(item, text),
       status: toText(item.status) === 'completed' ? 'completed' : 'pending',
@@ -1016,8 +1043,8 @@ export async function queryGlobalMaterialItems({ userId, options, lang, selected
     // Same relevance tiers as global search, evaluated before LIMIT rather than sorting a sampled page.
     let score = '0';
     if (keyword) {
-      const tags = `EXISTS (SELECT 1 FROM resource_tag_relations rank_rel INNER JOIN tag rank_tag ON rank_tag.id = rank_rel.tag_id WHERE rank_rel.resource_type = '${type}' AND rank_rel.resource_id = ${filter.idColumn} AND rank_rel.user_id = ? AND rank_tag.user_id = ? AND rank_tag.del_flag = 0 AND LOWER(rank_tag.name) LIKE LOWER(?))`;
-      score = `CASE WHEN LOWER(${definition.title}) = LOWER(?) THEN 100 WHEN LOWER(${definition.title}) LIKE LOWER(?) THEN 80 WHEN LOWER(${definition.title}) LIKE LOWER(?) THEN 60 WHEN ${tags} THEN 50`;
+      const tags = `EXISTS (SELECT 1 FROM resource_tag_relations rank_rel INNER JOIN tag rank_tag ON rank_tag.id = rank_rel.tag_id WHERE rank_rel.resource_type = '${type}' AND rank_rel.resource_id = ${filter.idColumn} AND rank_rel.user_id = ? AND rank_tag.user_id = ? AND rank_tag.del_flag = 0 AND (LOWER(rank_tag.name) LIKE LOWER(?)${pinyinAlternatives('rank_tag.name', keyword)}))`;
+      score = `CASE WHEN LOWER(${definition.title}) = LOWER(?) THEN 100 WHEN LOWER(${definition.title}) LIKE LOWER(?) THEN 80 WHEN LOWER(${definition.title}) LIKE LOWER(?) THEN 60${pinyinRank(definition.title, keyword, 58, 54)} WHEN ${tags} THEN 50`;
       params.push(keyword, `${keyword}%`, buildLike(keyword), userId, userId, buildLike(keyword));
       if (definition.url) {
         score += ` WHEN LOWER(${definition.url}) LIKE LOWER(?) THEN 40`;
@@ -1037,7 +1064,7 @@ export async function queryGlobalMaterialItems({ userId, options, lang, selected
   if (cursor) {
     const { score, time, resourceType, id } = cursor;
     if (
-      ![0, 10, 30, 40, 50, 60, 80, 100].includes(score) ||
+      ![0, 10, 30, 40, 50, 54, 58, 60, 80, 100].includes(score) ||
       !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(time)) ||
       !types.includes(resourceType) ||
       typeof id !== 'string' ||
@@ -1129,8 +1156,18 @@ export async function queryOrderedSearchItems({ userId, options, lang, selectedT
     typeIndex += 1;
     typeOffset = 0;
     typeSeek = undefined;
-    if (remaining === 0 && typeIndex < orderedTypes.length) {
-      nextCursor = { type: orderedTypes[typeIndex], offset: 0 };
+  }
+
+  // 当前类型恰好填满本页时，用相同归属和筛选条件探测后续类型，避免发出空尾页游标。
+  if (remaining === 0 && !nextCursor) {
+    const db = options.database || pool;
+    for (const type of orderedTypes.slice(typeIndex)) {
+      const { fromSql, whereSql, params } = SEARCH_FILTER_BY_TYPE[type](userId, options);
+      const [rows] = await db.query(`SELECT 1 FROM ${fromSql} WHERE ${whereSql} LIMIT 1`, params);
+      if (rows.length) {
+        nextCursor = { type, offset: 0 };
+        break;
+      }
     }
   }
 

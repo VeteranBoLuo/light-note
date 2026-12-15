@@ -78,12 +78,15 @@
           class="tag-editor-footer__delete"
           type="danger"
           :loading="deleting"
+          :disabled="saving"
           @click="emit('delete')"
         >
           {{ $t('tagManage.deleteTag') }}
         </BButton>
-        <BButton @click="emit('cancel')">{{ $t('common.cancel') }}</BButton>
-        <BButton type="primary" :loading="saving" @click="emit('submit')">{{ $t('common.save') }}</BButton>
+        <BButton :disabled="saving || deleting" @click="emit('cancel')">{{ $t('common.cancel') }}</BButton>
+        <BButton type="primary" :loading="saving" :disabled="deleting" @click="emit('submit')">
+          {{ $t('common.save') }}
+        </BButton>
       </div>
     </footer>
   </div>
@@ -356,6 +359,10 @@
       z-index: 2;
       padding: 10px 0 max(4px, env(safe-area-inset-bottom));
       background: var(--card-background);
+    }
+
+    .tag-editor-footer__actions > .b_btn {
+      min-height: var(--ui-control-44, 44px);
     }
   }
 </style>

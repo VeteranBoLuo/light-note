@@ -13,21 +13,27 @@
           <SvgIcon :src="icon.file_upload" size="22" />
         </span>
         <span>
-          <strong>{{ t('mobileNavigation.createHub.file') }}</strong>
+          <strong>{{ t('cloudSpace.uploadFile') }}</strong>
           <small>{{ t('cloudSpace.uploadMobileSelectionHint', { count: CLOUD_UPLOAD_MOBILE_SELECTION_LIMIT }) }}</small>
         </span>
       </div>
-      <label class="mobile-cloud-upload__folder">
-        <span>{{ t('cloudSpace.uploadDestination') }}</span>
+      <div class="mobile-cloud-upload__folder">
         <BSelect
           v-model:value="selectedFolderValue"
           :options="folderOptions"
           :loading="folderLoading"
-          :aria-label="t('cloudSpace.uploadDestination')"
+          variant="row"
+          :row-label="t('cloudSpace.uploadDestination')"
+          :leading-icon="icon.common.folderOutline"
+          truncate-start
           @change="folderSelectionTouched = true"
-        />
+        >
+          <template #option-prefix>
+            <SvgIcon :src="icon.common.folderOutline" color="var(--resource-file-color)" aria-hidden="true" />
+          </template>
+        </BSelect>
         <small>{{ t('cloudSpace.uploadDestinationHint') }}</small>
-      </label>
+      </div>
       <BButton block type="primary" class="mobile-cloud-upload__button" :loading="checking" @click="chooseFiles">
         <SvgIcon :src="icon.file_upload" size="17" aria-hidden="true" />
         {{ t('cloudSpace.chooseFiles') }}
@@ -180,11 +186,6 @@
     font-size: var(--ui-font-12, 12px);
     font-weight: 400;
     line-height: 1.45;
-  }
-
-  .mobile-cloud-upload__folder :deep(.select-trigger) {
-    min-height: var(--ui-control-44, 44px);
-    border-radius: 10px;
   }
 
   :global(html.light-note-mobile-rendering .mobile-cloud-upload__intro) {

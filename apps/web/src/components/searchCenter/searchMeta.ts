@@ -1,3 +1,4 @@
+import icon from '@/config/icon';
 import {
   TAGGABLE_RESOURCE_TYPES,
   type GlobalSearchType,
@@ -10,4 +11,14 @@ export const SEARCH_CENTER_TYPE_LIST: SearchCenterType[] = [...TAGGABLE_RESOURCE
 export function getSearchTypeLabel(t: (key: string) => string, type: GlobalSearchType | 'all') {
   if (type === 'all') return t('resourceCenter.types.all');
   return t(`resourceCenter.types.${type}`);
+}
+
+export function getSearchTypeIcon(type: GlobalSearchType) {
+  return type === 'todo' ? icon.todoWorkspace.checkSquare : icon.resource[type];
+}
+
+export function getSearchNoteTypeLabel(t: (key: string) => string, type: unknown) {
+  const format = String(type || 'html').toLowerCase();
+  const key = format === 'drawing' ? 'drawing' : format === 'markdown' || format === 'md' ? 'markdown' : 'html';
+  return t('resourceCenter.noteTypes.' + key);
 }

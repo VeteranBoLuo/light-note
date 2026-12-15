@@ -1,9 +1,5 @@
 <template>
-  <ProfileBackgroundSurface
-    class="profile-editor-identity"
-    :class="{ 'has-extended-meta': profile.title || profile.role !== 'member' }"
-    :background-id="profile.backgroundId"
-  >
+  <div class="profile-editor-identity" :class="{ 'is-decorated': profile.backgroundId }">
     <header class="profile-editor-identity__person">
       <component
         :is="avatarEditable ? BButton : 'span'"
@@ -13,6 +9,7 @@
             : { 'aria-hidden': true }
         "
         class="profile-editor-identity__avatar"
+        :class="{ 'has-frame': frameId }"
         :style="{ '--profile-editor-avatar-slot': `${avatarSlot}px` }"
         @click="avatarEditable && $emit('edit-avatar')"
       >
@@ -24,28 +21,32 @@
           layout-mode="slot"
           pause-when-offscreen
         />
-        <SvgIcon
-          v-else
-          class="profile-editor-identity__avatar-image"
-          :src="avatar"
-          :size="avatarSize"
-          :density-aware="false"
-        />
+        <span v-else class="profile-editor-identity__avatar-image">
+          <SvgIcon :src="avatar" :size="avatarSize" :density-aware="false" />
+        </span>
       </component>
       <div class="profile-editor-identity__copy">
-        <strong :title="profile.name">{{ profile.name || t('communityChat.memberFallback') }}</strong>
-        <span v-if="profile.communityId" class="profile-editor-identity__id">@{{ profile.communityId }}</span>
+        <div class="profile-editor-identity__name">
+          <strong :title="profile.name">{{ profile.name || t('communityChat.memberFallback') }}</strong>
+          <MembershipBadge
+            v-if="profile.lifetimeMember"
+            class="profile-editor-identity__vip"
+            chip
+            interactive
+            :disabled="membershipDisabled"
+            @click="$emit('open-membership')"
+          />
+        </div>
         <div class="profile-editor-identity__meta">
+          <span v-if="profile.communityId">@{{ profile.communityId }}</span>
           <span>Lv.{{ profile.level }} {{ profile.levelName }}</span>
-          <span v-if="profile.role !== 'member'" class="profile-editor-identity__role">{{
-            t(`communityChat.authorRole.${profile.role}`)
-          }}</span>
+          <span v-if="profile.role !== 'member'">{{ t(`communityChat.authorRole.${profile.role}`) }}</span>
         </div>
         <small v-if="profile.title" class="profile-editor-identity__title">{{ profile.title }}</small>
       </div>
+      <slot />
     </header>
-    <footer v-if="$slots.actions" class="profile-editor-identity__actions"><slot name="actions" /></footer>
-  </ProfileBackgroundSurface>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -55,104 +56,115 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
-  import ProfileBackgroundSurface from '@/components/growth/ProfileBackgroundSurface.vue';
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { avatarFrameStableSlot } from '@/config/avatarFrameArtwork';
   import { frameVariant } from '@/config/growthFrames';
   import icon from '@/config/icon';
   import { useUiDensity } from '@/composables/useUiDensity';
 
-  const props = defineProps<{ profile: CommunityChatAuthorProfile; avatarEditable?: boolean }>();
-  defineEmits<{ 'edit-avatar': [] }>();
+  const props = defineProps<{
+    profile: CommunityChatAuthorProfile;
+    avatarEditable?: boolean;
+    membershipDisabled?: boolean;
+  }>();
+  defineEmits<{ 'edit-avatar': []; 'open-membership': [] }>();
   const { t } = useI18n();
   const { dimension } = useUiDensity();
   const frameId = computed(() => (frameVariant(props.profile.frameId) ? props.profile.frameId : null));
   const avatar = computed(() => props.profile.avatar || icon.communityChat.defaultAvatar);
-  const avatarSize = computed(() => dimension(54, 'layout'));
-  // 始终给最大头像框留槽位，装扮切换时不挤动昵称；框体仍由共享组件独立分层渲染。
-  const avatarSlot = computed(() => avatarFrameStableSlot(avatarSize.value));
+  const avatarSize = computed(() => dimension(frameId.value ? 44 : 80, 'layout'));
+  // 佩戴头像框时为画布出血留足空间。
+  const avatarSlot = computed(() => frameId.value ? avatarFrameStableSlot(avatarSize.value) : avatarSize.value);
 </script>
 
 <style scoped lang="less">
-  .profile-editor-identity {
-    border: 1px solid var(--surface-border-color);
-    border-radius: 16px;
-    background: var(--card-background);
-  }
   .profile-editor-identity__person {
     display: flex;
-    align-items: flex-start;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-16, 16px) var(--ui-space-16, 16px) var(--ui-space-12, 12px);
-    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+    padding-block: var(--ui-space-8, 8px) var(--ui-space-20, 20px);
+    border-bottom: 1px solid var(--surface-divider-color);
   }
   .is-decorated .profile-editor-identity__person {
-    box-sizing: border-box;
-    min-height: var(--ui-layout-160, 160px);
-    align-items: center;
-    padding-block: var(--ui-space-16, 16px);
+    align-items: flex-start;
+    padding-block: var(--ui-space-10, 10px) 0;
+    border: 0;
   }
-  .has-extended-meta .profile-editor-identity__person {
-    padding-top: var(--ui-space-44, 44px);
+  .is-decorated .profile-editor-identity__avatar {
+    margin-top: calc(var(--profile-editor-avatar-slot) / -2 - var(--ui-space-10, 10px));
   }
   .profile-editor-identity__avatar,
   .profile-editor-identity__avatar.b_btn {
     position: relative;
     width: var(--profile-editor-avatar-slot);
-    height: var(--ui-layout-84, 84px);
+    height: var(--profile-editor-avatar-slot);
     flex: 0 0 var(--profile-editor-avatar-slot);
     display: grid;
     place-items: center;
     padding: 0;
     border: 0;
     border-radius: 50%;
+    background: var(--background-color);
+    box-shadow: 0 0 0 var(--ui-space-2, 2px) var(--background-color), 0 2px 8px rgba(28, 32, 64, 0.1);
   }
-  .is-decorated .profile-editor-identity__avatar {
-    height: var(--profile-editor-avatar-slot);
+  .profile-editor-identity__avatar.has-frame {
+    background: radial-gradient(circle, var(--background-color) 57%, transparent 58%);
+    box-shadow: none;
+  }
+  .profile-editor-identity__avatar-image {
+    display: grid;
+    clip-path: circle(50%);
   }
   .profile-editor-identity__avatar-image :deep(img) {
-    border-radius: 50%;
     object-fit: cover;
   }
   .profile-editor-identity__copy {
-    flex: 1;
+    flex: 1 1 var(--ui-layout-128, 128px);
     min-width: 0;
     display: grid;
     gap: var(--ui-space-5, 5px);
-    padding-top: var(--ui-space-12, 12px);
   }
-  .profile-editor-identity__copy > strong {
+  .profile-editor-identity__name {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    min-width: 0;
+  }
+  .profile-editor-identity__vip {
+    flex-shrink: 0;
+  }
+  .profile-editor-identity__vip :deep(.vip-mark) {
+    color: #684221;
+    border-color: #f6d69d;
+    background: #ffe4b8;
+  }
+  .profile-editor-identity__name strong {
+    min-width: 0;
     overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: var(--ui-font-19, 19px);
     line-height: 1.32;
     font-weight: 700;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  .is-decorated .profile-editor-identity__copy {
-    padding-top: 0;
-  }
-  .profile-editor-identity__id,
   .profile-editor-identity__meta,
   .profile-editor-identity__title {
     color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
+    font-size: var(--ui-font-13, 13px);
     line-height: 1.5;
   }
-  .profile-editor-identity__id {
-    overflow-wrap: anywhere;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
   .profile-editor-identity__meta {
+    font-size: var(--ui-font-12, 12px);
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    overflow-wrap: anywhere;
     gap: var(--ui-space-4, 4px) 0;
   }
-  .profile-editor-identity__role {
-    display: inline-flex;
-    align-items: center;
-  }
-  .profile-editor-identity__role::before {
+  .profile-editor-identity__meta span + span::before {
+    display: inline-block;
+    vertical-align: middle;
     content: '';
     width: var(--ui-space-3, 3px);
     height: var(--ui-space-3, 3px);
@@ -162,28 +174,5 @@
   }
   .profile-editor-identity__title {
     overflow-wrap: anywhere;
-  }
-  .profile-editor-identity {
-    position: relative;
-  }
-  .profile-editor-identity .profile-editor-identity__actions {
-    position: absolute;
-    top: var(--ui-space-12, 12px);
-    right: var(--ui-space-12, 12px);
-    display: flex;
-    border: 0;
-    padding: 0;
-  }
-  .profile-editor-identity--stacked .profile-editor-identity__actions {
-    position: static;
-    justify-content: flex-end;
-    padding: 0 var(--ui-space-12, 12px) var(--ui-space-12, 12px);
-  }
-  .profile-editor-identity--stacked.has-extended-meta .profile-editor-identity__person {
-    padding-top: var(--ui-space-16, 16px);
-  }
-  .profile-editor-identity__id,
-  .profile-editor-identity__meta {
-    color: var(--text-color);
   }
 </style>

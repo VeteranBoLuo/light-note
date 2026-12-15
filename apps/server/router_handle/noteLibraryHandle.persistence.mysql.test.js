@@ -42,7 +42,7 @@ describe.skipIf(!socketPath)('首次笔记保存与再次编辑（隔离 MySQL�
     state.pool = mysql.createPool({ socketPath, user: 'root', database: schema, connectionLimit: 3 });
     await state.pool.query('CREATE TABLE user (id VARCHAR(64) PRIMARY KEY, preferences TEXT) ENGINE=InnoDB');
     await state.pool.query("INSERT INTO user VALUES ('first-user',NULL),('other-user',NULL)");
-    await state.pool.query(`CREATE TABLE note (
+    await state.pool.query(`CREATE TABLE note (search_pinyin VARCHAR(200), search_initials VARCHAR(200),
       id VARCHAR(64) PRIMARY KEY, title VARCHAR(255), content LONGTEXT, type VARCHAR(20),
       create_by VARCHAR(64), update_by VARCHAR(64), parent_id VARCHAR(64), sort INT DEFAULT 0,
       is_top INT DEFAULT 0, del_flag INT DEFAULT 0, revision INT DEFAULT 1, tree_delete_batch_id VARCHAR(64),
