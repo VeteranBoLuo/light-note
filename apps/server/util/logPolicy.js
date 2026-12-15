@@ -6,6 +6,8 @@ const API_LOG_SKIP_SUBSTRINGS = Object.freeze([
   'getUserList',
   'analyzeImgUrl',
   'getIconBatchStatus',
+  'getArchiveStates',
+  'getArchiveBatchProgress',
   'getRelatedTag',
   'getOpinionNotice',
   'noticeSummary',
@@ -69,6 +71,20 @@ function normalizeApiPath(originalUrl) {
   return pathname.startsWith('/api/') ? pathname.slice(4) : pathname;
 }
 
+export function privateCommunityChatLogPath(originalUrl) {
+  const path = normalizeApiPath(String(originalUrl || '').toLowerCase()).replace(/\/$/u, '');
+  const direct = '/community-chat/direct';
+  if (path === '/community-chat/rooms' || path === direct + '/contact' || path === direct + '/conversations') return path;
+  // The public room and private chat share file staging.
+  if (/^\/community-chat\/rooms\/[^/]+\/files\/prepare$/u.test(path)) return '/community-chat/rooms/:room/files/prepare';
+  if (/^\/community-chat\/files\/[^/]+\/confirm$/u.test(path)) return '/community-chat/files/:id/confirm';
+  if (path !== direct && !path.startsWith(direct + '/')) return '';
+  const operation = path.match(/^\/community-chat\/direct\/[^/]+\/(profile|messages|search|read|block)$/u)?.[1];
+  if (operation) return direct + '/:peer/' + operation;
+  if (/^\/community-chat\/direct\/[^/]+\/files\/[^/]+\/download$/u.test(path)) return direct + '/:peer/files/:id/download';
+  return direct;
+}
+
 export function extensionAuthorizationLogPath(originalUrl) {
   const path = normalizeApiPath(String(originalUrl || '').toLowerCase()).replace(/\/$/u, '');
   return /^\/user\/extension\/(?:authorize|exchange)$/u.test(path) ? path : '';
@@ -104,6 +120,7 @@ export function summarizeApiLogPayload(originalUrl, payload) {
   if (['/user/github', '/user/github/bind'].includes(normalizeApiPath(originalUrl)))
     return { payloadSummary: 'github_oauth_omitted', confirmed: payload?.confirm === true };
   const path = normalizeApiPath(originalUrl);
+  if (privateCommunityChatLogPath(originalUrl)) return { payloadSummary: 'community_direct_content_omitted' };
   if (path.startsWith('/user/email-change/')) return { payloadSummary: 'account_email_change_omitted' };
   if (/^\/community-chat\/rooms\/[^/]+\/search\/?$/u.test(path)) return { payloadSummary: 'community_chat_search' };
   if (path.startsWith('/public-resources/'))
@@ -151,6 +168,9 @@ export function shouldSkipApiLog(originalUrl, method) {
   if (/\/(?:toolbox|public)\/forms(?:[/?]|$)/.test(url)) return true;
   if (API_LOG_SKIP_SUBSTRINGS.some((key) => url.includes(key))) return true;
   const path = normalizeApiPath(url);
+  const privateChatPath = privateCommunityChatLogPath(url);
+  if (privateChatPath.startsWith('/community-chat/direct') &&
+      (method === 'GET' || privateChatPath.endsWith('/read') || privateChatPath.endsWith('/search'))) return true;
   if (method === 'GET' && path === '/user/admin/avatar') return true;
   if ((method === 'GET' || method === 'HEAD') &&
       /^\/(?:uploads\/[^/]+|note\/share\/image\/[^/]+\/[^/]+\/[^/]+)$/.test(path)) return true;

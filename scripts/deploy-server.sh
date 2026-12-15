@@ -95,6 +95,7 @@ ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureAdminAsyncJo
 
 echo "🔎  幂等安装聊天室过期图片预览结构…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureCommunityChatExpiredPreviewSchema.js"
+ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureCommunityDirectSchema.js"
 
 echo "📨  幂等初始化华为发送记录与送达回执 Schema…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureHuaweiPushDeliverySchema.js"
@@ -112,8 +113,10 @@ ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureInfraAlertSc
 echo "🔎  幂等安装爱发电订单恢复凭证结构…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureAfdianCheckoutResumeSchema.js"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureSupportAlipaySchema.js"
-echo "🔎  执行只读 Schema 发布门禁…"
-ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/checkSchemaAssertions.js"
+echo "🔎  幂等安装永久会员与每日权益用量结构…"
+ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/ensureMembershipSchema.js"
+echo "🔎  只读检查 Schema、拼音回填、旧待办和分享恢复配置…"
+ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/checkSchemaAssertions.js --release"
 
 echo "🔎  检查浏览器推送 Schema 与配置…"
 ssh -i "$KEY" "$HOST" "cd '$REMOTE' && '$REMOTE_NODE' scripts/checkBrowserPushRuntime.js"
@@ -188,3 +191,7 @@ else
   echo "    先停止 ${DOCUMENT_WORKER_PM2}，再恢复备份目录 ${REMOTE}_bak_${TS}；重启 ${PM2} 后，再用同一备份版本启动 ${DOCUMENT_WORKER_PM2}。"
   exit 1
 fi
+
+# 与新版 API 一起解除年报临时屏蔽。已解除时不重复重载 Nginx。
+ssh -i "$KEY" "$HOST" "cd '$REMOTE' && bash -s -- /www/server/panel/vhost/nginx/extension/boluo66.top '$REMOTE_NODE'" \
+  < "$DEPLOY_SCRIPT_DIR/lib/release-annual-report-hold.sh"

@@ -11,6 +11,16 @@ const signatures = (items, patch = {}) => detectSignatures({
 });
 const overflow = (items, patch) => signatures(items, patch).filter(x => x.ruleCode === 'PARAMETER_OVERFLOW');
 
+describe('批量补存档的选择范围', () => {
+  it.each(['previewArchiveBatch', 'batchArchive', 'getArchiveBatchProgress'])('%s 限定路由、字段和数量', action => {
+    const ids = selection(MAX_EXPLICIT_RESOURCE_SELECTION).map(item => item.id);
+    const path = '/bookmark/' + action;
+    expect(overflow([], { path, body: { ids } })).toEqual([]);
+    expect(overflow([], { path, body: { ids: [...ids, 'more'] } })).toHaveLength(1);
+    expect(overflow([], { path, body: { other: ids } })).toHaveLength(1);
+  });
+});
+
 describe('批量删除的结构化选择预算', () => {
   it.each([0, 1, 416, MAX_EXPLICIT_RESOURCE_SELECTION])('合法的 %i 项选择按项数校验', (count) => {
     expect(overflow(selection(count))).toEqual([]);

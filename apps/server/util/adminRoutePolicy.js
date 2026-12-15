@@ -118,7 +118,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'file', [
   ['POST', '/file/text-edit/overwrite'],
 ]);
 
-declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'bookmark', [['POST', '/bookmark/preferences']]);
+declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'bookmark', [['POST', '/bookmark/preferences'], ['POST', '/bookmark/tagPreferences']]);
 
 declare(ADMIN_POLICIES.BACKGROUND_WRITE, 'note', [['POST', '/image-previews/retry']]);
 
@@ -144,8 +144,12 @@ declare(ADMIN_POLICIES.READ, 'bookmark', [
   ['POST', '/bookmark/getTagGraph'],
   ['POST', '/bookmark/getBookmarkList'],
   ['POST', '/bookmark/getBookmarkDetail'],
+  ['POST', '/bookmark/lookupSavedUrls'],
   ['POST', '/bookmark/resolveUrl'],
   ['POST', '/bookmark/snapshot'],
+  ['POST', '/bookmark/getArchiveStates'],
+  ['POST', '/bookmark/previewArchiveBatch'],
+  ['POST', '/bookmark/getArchiveBatchProgress'],
   ['GET', '/bookmark/health'],
   ['POST', '/bookmark/getIconBatchStatus'],
 ]);
@@ -154,6 +158,7 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'bookmark', [
   ['POST', '/bookmark/updateTagSort'],
   ['POST', '/bookmark/addTag'],
   ['POST', '/bookmark/delTag'],
+  ['POST', '/bookmark/batchDeleteTags'],
   ['POST', '/bookmark/updateTag'],
   ['POST', '/bookmark/addBookmark'],
   ['POST', '/bookmark/delBookmark'],
@@ -163,6 +168,7 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'bookmark', [
   ['POST', '/bookmark/importBookmarksHtml'],
   ['POST', '/bookmark/importBookmarksExcel'],
   ['POST', '/bookmark/archive'],
+  ['POST', '/bookmark/batchArchive'],
   ['POST', '/bookmark/health/ignore'],
   ['POST', '/bookmark/retryIconBatchFailures'],
 ]);
@@ -244,6 +250,8 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'note', [
 declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'note', [
   ['POST', '/note/share/create'],
   ['POST', '/note/share/revoke'],
+  ['POST', '/note/share/delete'],
+  ['POST', '/note/share/copy'],
   ['POST', '/note/share/rotate'],
 ]);
 
@@ -366,7 +374,6 @@ declare(ADMIN_POLICIES.READ, 'todo', [
   ['POST', '/todo/v2/config'],
   ['POST', '/todo/v2/preview'],
   ['POST', '/todo/v2/update-preview'],
-  ['POST', '/todo/v2/convert-preview'],
   // 日历导出中转不改用户内容,只把已可读的待办换成一次性下载地址,与 /note/exportFile 同属只读
   ['POST', '/todo/exportCalendar'],
   ['GET', '/todo/exportCalendar'],
@@ -390,7 +397,6 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'todo', [
   ['POST', '/todo/reminder/pause'],
   ['POST', '/todo/v2/create'],
   ['POST', '/todo/v2/update'],
-  ['POST', '/todo/v2/convert'],
   ['POST', '/todo/v2/series/pause'],
   ['POST', '/todo/v2/series/resume'],
   ['POST', '/todo/v2/instance/skip'],
@@ -539,6 +545,9 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'support', [
   ['GET', '/support/store/state'],
   ['GET', '/support/store/orders'],
   ['GET', '/support/checkout'],
+  ['GET', '/support/membership'],
+  ['POST', '/support/membership/daily-ai'],
+  ['POST', '/support/donations'],
   ['POST', '/support/checkout-intents'],
   ['GET', '/support/checkout-intents/:intentId'],
   ['POST', '/support/checkout-intents/:intentId/resume'],
@@ -638,11 +647,13 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'points_leaderboard', [
   ['GET', '/growth/leaderboard/weekly-rank'],
   ['GET', '/growth/leaderboard/avatar/:communityId'],
 ]);
+declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'weekly_report_archive', [['POST', '/growth/weeklyReport/archive']]);
 // 年度报告含本人的标题、网站与标签明细，纪念成就也只记在真实登录账号上；任何代管上下文都不开放。
 declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'annual_report', [
   ['GET', '/growth/annual-report/status'],
   ['GET', '/growth/annual-report'],
   ['POST', '/growth/annual-report/complete'],
+  ['POST', '/growth/annual-report/archive'],
 ]);
 declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'growth_preferences', [
   ['PUT', '/growth/preferences'],
@@ -663,6 +674,7 @@ declare(ADMIN_POLICIES.ENTITLEMENT_WRITE, 'growth', [
   ['POST', '/growth/equipTitle'],
   ['POST', '/growth/equipFrame'],
   ['POST', '/growth/equipBackground'],
+  ['POST', '/growth/equipChatBubble'],
   ['POST', '/growth/lottery/draw'],
   ['POST', '/growth/achievement/claim'],
   ['POST', '/growth/claimAll'],

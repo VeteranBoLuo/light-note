@@ -6,6 +6,9 @@ import mysql from 'mysql2/promise';
 
 // These suites create and remove their own random schemas. Never load application .env.
 const suites = {
+  'util/services/tagSpaceScope.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/services/captureDraft/captureDraft.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/aiSkill/tagReadingScope.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/agentIntegration/grants.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/adminAgentAccess.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiLevelGifts.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
@@ -82,6 +85,7 @@ const suites = {
   'util/services/coreUsageReport.mysql.test.js': 'M02_TEST_MYSQL_SOCKET',
   'util/toolbox/itemDetails.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/toolbox/taskList.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'router/resourceStats.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/fileCategory.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/organizeTagMerge.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/frequentBookmarkService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

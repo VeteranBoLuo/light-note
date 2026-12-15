@@ -218,6 +218,7 @@ SELECT '[14] missing_core_column' AS check_name, expected.n AS detail FROM (
   SELECT 'note_shares', 'root_note_id', 'note_shares.root_note_id' UNION ALL
   SELECT 'note_shares', 'scope_type', 'note_shares.scope_type' UNION ALL
   SELECT 'note_shares', 'token_hash', 'note_shares.token_hash' UNION ALL
+  SELECT 'note_shares', 'token_sealed', 'note_shares.token_sealed' UNION ALL
   SELECT 'note_shares', 'access_code_hash', 'note_shares.access_code_hash' UNION ALL
   SELECT 'note_shares', 'expires_at', 'note_shares.expires_at' UNION ALL
   SELECT 'note_shares', 'status', 'note_shares.status' UNION ALL
@@ -1569,6 +1570,8 @@ FROM (
   SELECT 'user_growth_preferences', 'low_pressure_mode', 'user_growth_preferences.low_pressure_mode' UNION ALL
   SELECT 'user_growth_preferences', 'timezone', 'user_growth_preferences.timezone' UNION ALL
   SELECT 'user_growth_preferences', 'utc_offset_minutes', 'user_growth_preferences.utc_offset_minutes' UNION ALL
+  SELECT 'user_growth_preferences', 'reward_previous_timezone', 'user_growth_preferences.reward_previous_timezone' UNION ALL
+  SELECT 'user_growth_preferences', 'reward_timezone_switch_at_ms', 'user_growth_preferences.reward_timezone_switch_at_ms' UNION ALL
   SELECT 'growth_recap_state', 'snoozed_until', 'growth_recap_state.snoozed_until' UNION ALL
   SELECT 'growth_recap_state', 'dismissed_at', 'growth_recap_state.dismissed_at' UNION ALL
   SELECT 'growth_recap_state', 'last_shown_date', 'growth_recap_state.last_shown_date'
@@ -2414,7 +2417,7 @@ FROM support_checkout_intents i
 LEFT JOIN support_alipay_checkouts a ON a.intent_id=i.id
 WHERE i.option_key='alipay' AND (
   a.intent_id IS NULL OR a.environment NOT IN ('sandbox','production')
-  OR i.intent_type<>'permanent' OR i.first_purchase_candidate<>0
+  OR i.intent_type NOT IN ('permanent','donation') OR i.first_purchase_candidate<>0
   OR a.app_id NOT REGEXP '^[0-9]{16}$' OR a.seller_id NOT REGEXP '^[0-9]{16}$'
 );
 
@@ -4666,7 +4669,123 @@ OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DA
   AND index_name='idx_todo_mcp_trash'
   GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='user_id,del_flag,mcp_trash_id');
 
+SELECT 'community_direct' AS check_name, 'missing conversation, send or attachment uniqueness' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_threads' AND index_name='uk_direct_pair' AND non_unique=0 GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='low_peer,high_peer')
+   OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_messages' AND index_name='uk_direct_message_request' AND non_unique=0 GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='thread_id,sender,client_request_id')
+   OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_files' AND index_name='uk_direct_file' AND non_unique=0 AND column_name='file_public_id');
+
+SELECT 'community_direct_stickers' AS check_name, 'missing nullable sticker fields or lookup index' AS detail FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema=DATABASE() AND table_name='community_direct_messages'
+    AND column_name='sticker_source' AND data_type='enum'
+    AND column_type='enum(''official'',''custom'')' AND is_nullable='YES'
+)
+OR NOT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema=DATABASE() AND table_name='community_direct_messages'
+    AND column_name='sticker_key' AND data_type='varchar' AND character_maximum_length=64
+    AND collation_name='ascii_bin' AND is_nullable='YES'
+)
+OR NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='community_direct_messages' AND index_name='idx_direct_message_sticker'
+  GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='sticker_source,sticker_key'
+);
+
+SELECT 'community_direct_conversation_preferences' AS check_name, 'missing participant preferences or thread cascade' AS detail FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='community_direct_conversation_preferences' AND index_name='PRIMARY'
+  GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='thread_id,owner_public_id'
+)
+OR (SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema=DATABASE() AND table_name='community_direct_conversation_preferences'
+    AND column_name IN ('pinned','hidden_through') AND is_nullable='NO') <> 2
+OR NOT EXISTS (SELECT 1 FROM information_schema.referential_constraints
+  WHERE constraint_schema=DATABASE() AND table_name='community_direct_conversation_preferences'
+    AND referenced_table_name='community_direct_threads' AND delete_rule='CASCADE');
+
+SELECT 'community_direct_recall' AS check_name, 'missing recall timestamp or thread index' AS detail FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='community_direct_messages'
+    AND column_name='recalled_at' AND data_type='datetime' AND datetime_precision=3 AND is_nullable='YES'
+) OR NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_messages'
+    AND index_name='idx_direct_recalled' GROUP BY index_name
+    HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='thread_id,recalled_at'
+);
+
+SELECT 'community_direct_message_actions' AS check_name, 'missing reply or scoped deletion structure' AS detail FROM DUAL
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema=DATABASE() AND table_name='community_direct_messages'
+    AND column_name='reply_to_public_id' AND data_type='char' AND character_maximum_length=36
+    AND collation_name='ascii_bin' AND is_nullable='YES'
+)
+OR NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='community_direct_message_deletions' AND index_name='PRIMARY'
+  GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='message_id,owner_public_id'
+)
+OR NOT EXISTS (
+  SELECT 1 FROM information_schema.referential_constraints
+  WHERE constraint_schema=DATABASE() AND table_name='community_direct_message_deletions'
+    AND referenced_table_name='community_direct_messages' AND delete_rule='CASCADE'
+);
+
+SELECT 'community_chat_message_batch' AS check_name, expected.tab AS detail
+FROM (
+  SELECT 'community_chat_messages' AS tab, 'idx_community_chat_message_batch' AS idx
+  UNION ALL
+  SELECT 'community_direct_messages', 'idx_direct_message_batch'
+) expected
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema=DATABASE() AND table_name=expected.tab
+    AND column_name='batch_id' AND data_type='char' AND character_maximum_length=36
+    AND collation_name='ascii_bin' AND is_nullable='YES'
+)
+OR NOT EXISTS (
+  SELECT 1 FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name=expected.tab AND index_name=expected.idx
+  GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='batch_id,id'
+);
+
 SELECT 'web_todo_trash' AS check_name, 'missing website trash id on todo_items' AS detail FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='todo_items'
   AND column_name='web_trash_id' AND data_type='char' AND character_maximum_length=36 AND is_nullable='YES'
   AND collation_name='ascii_bin');
+
+SELECT 'membership_monthly_card' AS check_name, 'missing account, order or monthly delivery cursor' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
+  AND column_name IN ('user_id','support_order_id','activated_at','next_card_month')) <> 4;
+SELECT 'membership_tool_usage' AS check_name, 'missing usage receipt primary key' AS detail FROM DUAL
+WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='membership_tool_uses' AND index_name='PRIMARY'),'') <> 'user_id,kind,request_id';
+SELECT 'membership_chat_bubble' AS check_name, 'missing lifetime_memberships.equipped_chat_bubble' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
+  AND column_name='equipped_chat_bubble' AND data_type='varchar' AND character_maximum_length=64
+  AND is_nullable='YES' AND collation_name='ascii_bin');
+
+SELECT 'note_share_owner_copy' AS check_name, 'missing nullable note_shares.token_sealed VARBINARY(160)' AS detail FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE()
+  AND table_name='note_shares' AND column_name='token_sealed' AND data_type='varbinary'
+  AND character_maximum_length=160 AND is_nullable='YES');
+
+SELECT 'resource_search_pinyin' AS check_name, 'missing resource name search columns' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+  AND table_name IN ('bookmark','note','files','tag','todo_items','public_resource_revisions')
+  AND column_name IN ('search_pinyin','search_initials') AND collation_name='ascii_bin'
+  AND character_maximum_length=200) <> 12;
+
+SELECT 'weekly_report_archive' AS check_name, 'missing weekly archive identity' AS detail FROM DUAL
+WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='weekly_report_archives' AND index_name='PRIMARY'),'') <> 'user_id,week_start';
+
+SELECT 'annual_report_archive' AS check_name, 'missing annual archive snapshot index' AS detail FROM DUAL
+WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+  FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='annual_report_archives'
+    AND index_name='idx_annual_snapshot'),'') <> 'user_id,data_end,poster_hash'
+OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+  AND table_name='annual_report_archives' AND column_name='file_id') <> 1;

@@ -47,6 +47,7 @@ vi.mock('./obsClient.js', () => ({
 
 const { drawLottery, getLotteryStatus } = await import('./lottery.js');
 const { updateGrowthPreferences } = await import('./growthPreferences.js');
+const { ensureMembershipSchema } = await import('./lifetimeMembership.js');
 const { prepareManagedCloudUpload, confirmManagedCloudUpload } =
   await import('./services/managedCloudUploadService.js');
 const { publishedUploadKey } = await import('./services/cloudUploadFinalization.js');
@@ -82,7 +83,8 @@ describe.skipIf(!socketPath)('安全边界回归（隔离 MySQL，模拟对象�
         ai_bonus_tokens BIGINT DEFAULT 0, streak_protect_cards INT DEFAULT 0);
       CREATE TABLE user_growth_preferences (user_id VARCHAR(64) PRIMARY KEY, weekly_active_target INT DEFAULT 5,
         streak_reminder_enabled INT DEFAULT 1, celebration_enabled INT DEFAULT 1, low_pressure_mode INT DEFAULT 0,
-        timezone VARCHAR(64), utc_offset_minutes INT, points_goal_item_id VARCHAR(64), points_goal_enabled INT DEFAULT 0);
+        timezone VARCHAR(64), utc_offset_minutes INT, reward_previous_timezone VARCHAR(64), reward_timezone_switch_at_ms BIGINT,
+        points_goal_item_id VARCHAR(64), points_goal_enabled INT DEFAULT 0);
       CREATE TABLE points_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id VARCHAR(64), delta INT, reason VARCHAR(32), ref VARCHAR(64),
         meta JSON, KEY idx_user_reason_ref(user_id,reason,ref));
       CREATE TABLE points_economy_operations (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id VARCHAR(64), request_id VARCHAR(64),
@@ -90,7 +92,7 @@ describe.skipIf(!socketPath)('安全边界回归（隔离 MySQL，模拟对象�
         replay_count INT DEFAULT 0, last_replayed_at DATETIME, updated_at DATETIME, item_id VARCHAR(64), cost_points INT,
         points_rewarded INT, ai_tokens_granted BIGINT, storage_mb_granted INT, makeup_cards_granted INT, draw_count INT, pity_hits INT,
         UNIQUE KEY receipt(user_id,request_id));
-      CREATE TABLE files (id BIGINT AUTO_INCREMENT PRIMARY KEY, create_by VARCHAR(64), file_name VARCHAR(255), file_type VARCHAR(255),
+      CREATE TABLE files (search_pinyin VARCHAR(200), search_initials VARCHAR(200), id BIGINT AUTO_INCREMENT PRIMARY KEY, create_by VARCHAR(64), file_name VARCHAR(255), file_type VARCHAR(255),
         file_size BIGINT, directory VARCHAR(255), folder_id BIGINT, del_flag INT DEFAULT 0, obs_key VARCHAR(500),
         KEY owner_key(create_by,obs_key(150)), KEY owner_name(create_by,file_name));
       CREATE TABLE image_assets (id INT PRIMARY KEY, storage_kind VARCHAR(20), source_locator VARCHAR(500));
@@ -103,6 +105,7 @@ describe.skipIf(!socketPath)('安全边界回归（隔离 MySQL，模拟对象�
     await state.db.query(
       await readFile(new URL('../migrations/20260925_cloud_legacy_object_lifecycle.sql', import.meta.url), 'utf8'),
     );
+    await ensureMembershipSchema(state.db);
   });
   beforeEach(async () => {
     for (const version of [4, 5, 6, 7, 8, 9])
@@ -179,9 +182,9 @@ describe.skipIf(!socketPath)('安全边界回归（隔离 MySQL，模拟对象�
       results.push(await draw());
       expect((await getLotteryStatus('owner')).free.remaining).toBe(0);
     }
-    expect(results.filter((result) => result.ok)).toHaveLength(2);
-    expect((await state.db.query('SELECT points FROM user_growth'))[0][0].points).toBe(20);
-    expect((await state.db.query("SELECT * FROM points_log WHERE reason='lottery_free'"))[0]).toHaveLength(2);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect((await state.db.query('SELECT points FROM user_growth'))[0][0].points).toBe(10);
+    expect((await state.db.query("SELECT * FROM points_log WHERE reason='lottery_free'"))[0]).toHaveLength(1);
   });
 
   it('多个请求在旧 RR 快照下等待账号锁，也只有一个能消耗当天额度', async () => {

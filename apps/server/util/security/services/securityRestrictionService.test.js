@@ -49,6 +49,18 @@ describe('restrictionBlocksRequest', () => {
     expect(restrictionBlocksRequest(restriction('ai_lock'), { method: 'POST', path: '/note/save' })).toBe(false);
   });
 
+  it('上传限制允许取消已有的 MCP 上传，准备和确认仍受限', () => {
+    const request = (action) => ({
+      method: 'POST', path: '/agent/v1/mcp', agentAuthorization: { userId: 'owner' },
+      body: { method: 'tools/call', params: { name: 'upload_cloud_file', arguments: { action } } },
+    });
+    for (const action of ['prepare', 'complete', undefined]) {
+      expect(restrictionBlocksRequest(restriction('upload_lock'), request(action))).toBe(true);
+    }
+    expect(restrictionBlocksRequest(restriction('upload_lock'), request('cancel'))).toBe(false);
+    expect(restrictionBlocksRequest(restriction('write_lock'), request('cancel'))).toBe(true);
+  });
+
   it('登录与完全限制阻断所有请求', () => {
     expect(restrictionBlocksRequest(restriction('login_lock'), { method: 'GET', path: '/bookmark/list' })).toBe(true);
     expect(restrictionBlocksRequest(restriction('full_lock'), { method: 'GET', path: '/bookmark/list' })).toBe(true);

@@ -22,11 +22,13 @@ export const writeSecurityEvent = async ({ context, evidenceList, threat, decisi
   }
   const eventId = crypto.randomBytes(16).toString('hex');
   const primaryEvidence = [...evidenceList].sort((a, b) => Number(b.scoreDelta || 0) - Number(a.scoreDelta || 0))[0];
+  const redactEvidence = context.privateAgent || context.privateCommunityChat;
+  const logPath = redactEvidence ? context.originalUrl : context.path;
   const windowKey = Math.floor(Date.now() / (5 * 60 * 1000));
   const actorKey = context.userId || context.sourceIp || 'anonymous';
   const clusterKey = crypto
     .createHash('sha256')
-    .update(`${primaryEvidence?.ruleCode || threat.attackType}|${context.path}|${actorKey}|${windowKey}`)
+    .update(`${primaryEvidence?.ruleCode || threat.attackType}|${context.privateCommunityChat ? logPath : context.path}|${actorKey}|${windowKey}`)
     .digest('hex');
   const ipAttackCount5m = await countIpAttacks(context.sourceIp, '5 MINUTE');
   const ipAttackCount24h = await countIpAttacks(context.sourceIp, '24 HOUR');
@@ -39,17 +41,17 @@ export const writeSecurityEvent = async ({ context, evidenceList, threat, decisi
     action_taken: decision.actionTaken,
     blocked: decision.blocked ? 1 : 0,
     request_method: context.method,
-    request_path: context.privateAgent ? context.originalUrl : context.path,
+    request_path: logPath,
     request_url: context.originalUrl,
     status_code: statusCode || null,
     response_time_ms: responseTimeMs || null,
     source_ip: context.sourceIp,
-    x_forwarded_for: context.privateAgent ? '' : context.xForwardedFor,
-    user_agent: context.privateAgent ? '' : context.userAgent,
+    x_forwarded_for: redactEvidence ? '' : context.xForwardedFor,
+    user_agent: redactEvidence ? '' : context.userAgent,
     user_id: context.userId || null,
     role: context.role || null,
     matched_rule: threat.matchedRule,
-    matched_payload: context.privateAgent ? '' : threat.matchedPayload,
+    matched_payload: redactEvidence ? '' : threat.matchedPayload,
     payload_summary: safeJsonStringify(context.payloadSummary),
     headers_summary: safeJsonStringify(context.headersSummary),
     ip_attack_count_5m: ipAttackCount5m,
@@ -78,10 +80,10 @@ export const writeSecurityEvent = async ({ context, evidenceList, threat, decisi
           item.detector,
           item.attackType,
           item.severity,
-          context.privateAgent ? '' : item.matchedField,
+          redactEvidence ? '' : item.matchedField,
           item.fieldContext || null,
-          context.privateAgent ? '' : item.matchedValuePreview,
-          context.privateAgent ? item.ruleName : item.evidenceMessage,
+          redactEvidence ? '' : item.matchedValuePreview,
+          redactEvidence ? item.ruleName : item.evidenceMessage,
           item.scoreDelta,
           item.confidence,
           item.policyMode || 'observe',

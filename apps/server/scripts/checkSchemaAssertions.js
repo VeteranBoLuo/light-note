@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pool from '../db/index.js';
@@ -6,6 +7,8 @@ import { knowledgeManorSchemaReady } from '../util/services/knowledgeManorSchema
 import { knowledgeManorAdminSchemaReady } from '../util/services/knowledgeManorAdminSchema.js';
 import { assertHuaweiPushInstallationSchema } from '../util/huaweiPushInstallationSchema.js';
 import { assertLeaderboardReady } from '../util/services/leaderboardSettlement.js';
+import { pendingPinyinTables } from '../util/searchPinyinSchema.js';
+import { openOwnerToken, sealOwnerToken } from '../util/noteShareOwnerToken.js';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const assertionPath = path.resolve(scriptDir, '../migrations/schema-assertions.sql');
@@ -22,6 +25,8 @@ function splitStatements(source) {
 
 let failed = false;
 try {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 1 || args[0] !== '--release')) throw new Error('INVALID_CHECK_ARGUMENTS');
   const source = await readFile(assertionPath, 'utf8');
   if (process.env.HUAWEI_PUSH_INSTALLATION_V2_ENABLED === 'true') await assertHuaweiPushInstallationSchema(pool);
   if ((process.env.KNOWLEDGE_MANOR_ENABLED === 'true' || process.env.POINTS_LEADERBOARD_OPEN_WEEK) && (!(await knowledgeManorSchemaReady(pool)) || !(await knowledgeManorAdminSchemaReady(pool)))) {
@@ -53,6 +58,23 @@ try {
     process.exitCode = 1;
   } else {
     console.log('[schema-check] all assertions passed');
+    if (args[0] === '--release') {
+      const pending = await pendingPinyinTables(pool);
+      if (pending.length) {
+        console.error('[release-check] pending search pinyin: %s', pending.join(', '));
+        process.exitCode = 1;
+      }
+      const todo = spawnSync(process.execPath, [path.join(scriptDir, 'upgradeLegacyTodoPlans.js'), '--check'], {
+        stdio: 'inherit',
+      });
+      if (todo.status !== 0) {
+        console.error('[release-check] legacy todo check failed');
+        process.exitCode = 1;
+      }
+      const sealed = sealOwnerToken('check', 'probe');
+      if (openOwnerToken('check', sealed) !== 'probe') throw new Error('NOTE_SHARE_RECOVERY_CHECK_FAILED');
+      if (!process.exitCode) console.log('[release-check] search pinyin, legacy todos and share key verified');
+    }
   }
 } catch (error) {
   console.error('[schema-check] could not complete code=%s', String(error?.code || error?.message || 'UNKNOWN'));

@@ -9,6 +9,20 @@ import { AI_SKILL_NOTE_TRANSFORM_MAX_TEXT_CHARS } from '../aiSkill/limits.js';
 import { resolveRequestFieldPolicy } from './requestFieldPolicy.js';
 
 describe('请求字段安全策略', () => {
+  it('批量删标签仅接受有界的 ID 数组，不豁免签名检测', () => {
+    const context = { method: 'POST', path: '/api/bookmark/batchDeleteTags', body: {
+      ids: Array.from({ length: 1000 }, (_, i) => 'tag-' + i),
+    } };
+    expect(resolveRequestFieldPolicy(context, 'body.ids')).toMatchObject({
+      sizeUnit: 'items', trustedEnvelope: true, skipSignatureRules: [],
+    });
+    context.body.ids.push('extra');
+    expect(resolveRequestFieldPolicy(context, 'body.ids')).toMatchObject({ overBudget: true, trustedEnvelope: false });
+    context.body.ids = ['tag-1', { id: 'tag-2' }];
+    expect(resolveRequestFieldPolicy(context, 'body.ids')?.trustedEnvelope).not.toBe(true);
+    expect(resolveRequestFieldPolicy(context, 'body.fingerprint')).toBeNull();
+  });
+
   it('批量审核只豁免有界原因，数组、归属与超限字段保持校验', () => {
     const context={method:'POST',path:'/api/public-resources/moderation/batch',body:{items:[{publicId:'id',reason:'SELECT 只是待核实的引用',owner:'forged'}]}};
     expect(resolveRequestFieldPolicy(context,'body.items')).toMatchObject({maxSize:100,sizeUnit:'items',trustedEnvelope:true,skipSignatureRules:[]});

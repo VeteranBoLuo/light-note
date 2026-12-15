@@ -3,6 +3,7 @@ import { resultData, formatDateTime, insertData } from './common.js';
 import { isSelfTraffic, rememberInternalDevice } from './logExclude.js';
 import {
   extensionAuthorizationLogPath,
+  privateCommunityChatLogPath,
   shouldSkipApiLog,
   summarizeApiLogPayload,
   summarizeExtensionAuthorizationLog,
@@ -90,6 +91,8 @@ export function sanitizeLogUrl(value) {
   const raw = String(value || '').slice(0, MAX_LOG_TEXT_LENGTH);
   if (!raw) return '';
   if (isAgentIntegrationPath(raw)) return agentLogPath(raw);
+  const privateChatPath = privateCommunityChatLogPath(raw);
+  if (privateChatPath) return privateChatPath;
   const extensionAuthorization = extensionAuthorizationLogPath(raw);
   if (extensionAuthorization) return extensionAuthorization;
   if (/^(?:\/api)?\/public-resources(?:\/|[?#]|$)/.test(raw)) return raw.split(/[?#]/, 1)[0];

@@ -50,6 +50,33 @@ const policy = ({
 // 这里只声明“通用安全检测如何理解字段”，不取代业务 handler 的权威内容校验。
 // 路由、字段、语义和容量预算必须一起命中；形态不符或超限时仍回到通用签名/异常检测。
 const REQUEST_FIELD_POLICIES = new Map([
+  ...['previewArchiveBatch', 'batchArchive', 'getArchiveBatchProgress'].map(action => [
+    'POST /bookmark/' + action,
+    new Map([['body.ids', policy({
+      semantic: 'explicit-bookmark-archive-selection',
+      maxSize: MAX_EXPLICIT_RESOURCE_SELECTION,
+      sizeUnit: 'items',
+      measure: value => value.length,
+      accepts: value => Array.isArray(value) &&
+        value.every(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,255}$/.test(id)),
+    })]]),
+  ]),
+  [
+    'POST /bookmark/batchDeleteTags',
+    new Map([
+      [
+        'body.ids',
+        policy({
+          semantic: 'explicit-tag-selection',
+          maxSize: MAX_EXPLICIT_RESOURCE_SELECTION,
+          sizeUnit: 'items',
+          measure: (value) => (Array.isArray(value) ? value.length : 0),
+          accepts: (value) => Array.isArray(value) &&
+            value.every(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,255}$/.test(id)),
+        }),
+      ],
+    ]),
+  ],
   [
     'POST /search/batchDeleteResources',
     new Map([

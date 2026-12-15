@@ -16,6 +16,11 @@ vi.mock('./logPolicy.js', async (importOriginal) => ({
 }));
 
 const { logFunction, sanitizeLogUrl, sanitizeSensitivePayload } = await import('./log.js');
+
+it('在通用日志中用路由模板替换私聊参与者标识并移除查询参数', () => {
+  expect(sanitizeLogUrl('/api/community-chat/direct/peer/search?query=private')).toBe('/community-chat/direct/:peer/search');
+  expect(sanitizeLogUrl('/api/community-chat/direct/peer/files/file/download')).toBe('/community-chat/direct/:peer/files/:id/download');
+});
 const { summarizeApiLogPayload } = await import('./logPolicy.js');
 
 describe('API 日志脱敏', () => {

@@ -52,7 +52,7 @@ export const restrictionBlocksRequest = (restrictions, req) => {
   if (types.has('full_lock') || types.has('login_lock')) return true;
   if (types.has('write_lock') && !['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
   const agentUpload = req.agentAuthorization && method === 'POST' && req.body?.method === 'tools/call' &&
-    ['prepare_cloud_upload', 'complete_cloud_upload'].includes(req.body?.params?.name);
+    req.body?.params?.name === 'upload_cloud_file' && req.body.params.arguments?.action !== 'cancel';
   if (types.has('upload_lock') && (isUploadPath(path) || agentUpload)) return true;
   // AI 已嵌入多个业务模块，无法由请求路径完整识别。ai_lock 在统一 AI Execution
   // 根执行中按身份失败关闭；这里不能误拦只读的旧会话档案和额度查询。

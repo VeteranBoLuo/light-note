@@ -2,6 +2,7 @@ import { isHuaweiSubscriptionRequest } from '../huaweiPushPolicy.js';
 import { isBrowserPushSubscriptionRequest } from '../browserPushPolicy.js';
 import { sanitizeObject } from './payloadSanitizer.js';
 import { agentLogPath, isAgentIntegrationPath } from '../agentIntegration/requestPolicy.js';
+import { privateCommunityChatLogPath } from '../logPolicy.js';
 
 export const getClientIp = (req) => {
   // 用 req.ip(trust proxy=1 下由 nginx 追加的 X-Forwarded-For 链末尾解析出的真实客户端 IP)，
@@ -15,15 +16,29 @@ export const buildRequestContext = (req) => {
   const sourceIp = getClientIp(req);
   const privateCollection = /^\/(?:api\/)?toolbox\/forms(?:[/?]|$)/.test(req.path || req.url || '');
   const privateAgent = isAgentIntegrationPath(req.path || req.url);
+  const rawUrl = req.originalUrl || req.url || req.path || '';
+  const privateChatPath = privateCommunityChatLogPath(rawUrl) || privateCommunityChatLogPath(req.path);
+  const privateCommunityChat = Boolean(privateChatPath);
   const body = privateCollection ? { collection: '[PRIVATE_COLLECTION_CONTENT]' } : req.body || {};
   const query = privateCollection ? {} : req.query || {};
+  const payloadSummary = privateAgent
+    ? { payloadSummary: 'agent_integration' }
+    : privateCommunityChat
+      ? { payloadSummary: 'community_direct_content_omitted' }
+      : sanitizeObject({
+          query,
+          body: isBrowserPushSubscriptionRequest(req) || isHuaweiSubscriptionRequest(req)
+            ? { subscription: '[PUSH_CREDENTIALS_REDACTED]' }
+            : body,
+          params: req.params || {},
+        });
   return {
     method: req.method,
     path: req.path || req.url || '',
-    originalUrl: privateAgent ? agentLogPath(req.originalUrl || req.url) : privateCollection
-      ? String(req.originalUrl || req.url || '').split('?')[0] : req.originalUrl || req.url || '',
+    originalUrl: privateAgent ? agentLogPath(rawUrl) : privateChatPath || (privateCollection ? rawUrl.split('?')[0] : rawUrl),
     privateCollection,
     privateAgent,
+    privateCommunityChat,
     sourceIp,
     xForwardedFor: req.headers['x-forwarded-for'] || '',
     userAgent: req.headers['user-agent'] || '',
@@ -34,15 +49,8 @@ export const buildRequestContext = (req) => {
     body,
     params: req.params || {},
     headers: req.headers || {},
-    payloadSummary: privateAgent ? { payloadSummary: 'agent_integration' } : sanitizeObject({
-      query,
-      body:
-        isBrowserPushSubscriptionRequest(req) || isHuaweiSubscriptionRequest(req)
-          ? { subscription: '[PUSH_CREDENTIALS_REDACTED]' }
-          : body,
-      params: req.params || {},
-    }),
-    headersSummary: privateAgent ? {} : sanitizeObject({
+    payloadSummary,
+    headersSummary: privateAgent || privateCommunityChat ? {} : sanitizeObject({
       userAgent: req.headers['user-agent'] || '',
       referer: req.headers.referer || '',
       origin: req.headers.origin || '',

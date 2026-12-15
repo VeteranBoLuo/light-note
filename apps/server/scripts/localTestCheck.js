@@ -23,7 +23,7 @@ try {
   assert.match(row.version, /^5\.7\./);
   assert.equal(row.name, 'lightnote_local');
   console.log('[local-check] isolated MySQL 5.7 verified');
-  execFileSync(process.execPath, ['scripts/checkSchemaAssertions.js'], { env: process.env, stdio: 'inherit' });
+  execFileSync(process.execPath, ['scripts/checkSchemaAssertions.js', '--release'], { env: process.env, stdio: 'inherit' });
   for (const script of ['checkImagePreviewRuntime.js', 'checkFilePreviewRuntime.js', 'checkOcrRuntime.js', 'checkNoteImportRuntime.js', 'checkDataExportRuntime.js']) {
     execFileSync(process.execPath, [`scripts/${script}`], { env: process.env, stdio: 'inherit' });
   }

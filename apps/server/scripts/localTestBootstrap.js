@@ -49,6 +49,18 @@ const migrations = [
   '20261203_api_log_mcp_route_index.sql',
   '20261130_community_post_pinning.sql',
   '20261203_community_chat_expired_previews.sql',
+  '20261204_community_direct_messages.sql',
+  '20261207_community_direct_conversation_preferences.sql',
+  '20261207_community_direct_stickers.sql',
+  '20261207_community_direct_message_actions.sql',
+  '20261207_community_chat_message_batches.sql',
+  '20261215_community_direct_recall.sql',
+  '20261208_lifetime_membership.sql',
+  '20261210_membership_chat_bubble.sql',
+  '20261210_note_share_owner_copy.sql',
+  '20261211_weekly_report_archives.sql',
+  '20261215_annual_report_archives.sql',
+  '20261211_weekly_report_archive_help.sql',
 ];
 const ensureModules = [
   ['security/index.js', 'ensureSecurityTables'], ['notification.js', 'ensureNotificationTable'],
@@ -62,6 +74,7 @@ const ensureModules = [
   ['communityChatSchema.js', 'ensureCommunityChatSchema'], ['communityFeed/schema.js', 'ensureCommunityFeedSchema'],
   ['afdianSupportSchema.js', 'ensureAfdianSupportSchema'], ['afdianSupportRewardSchema.js', 'ensureAfdianSupportRewardSchema'],
   ['afdianSupportPackageSchema.js', 'ensureAfdianSupportPackageSchema'],
+  ['lifetimeMembership.js', 'ensureMembershipSchema'],
   ['supportAlipaySchema.js', 'ensureSupportAlipaySchema'],
   ['todoWorkspaceSchema.js', 'ensureTodoWorkspaceSchema'],
 ];
@@ -95,6 +108,7 @@ try {
     if (file === '20260905_organize_ai_group.sql') await (await import('../util/organizeSchema.js')).ensureOrganizeSchema();
     if (file === '20261107_afdian_fixed_products.sql') await (await import('../util/afdianSupportSchema.js')).ensureAfdianSupportSchema();
     if (file === '20261130_community_post_pinning.sql') await applySql(await fs.readFile(new URL('../migrations/20260914_community_feed.sql', import.meta.url), 'utf8'));
+    if (file === '20261204_community_direct_messages.sql') await (await import('../util/communityChatSchema.js')).ensureCommunityChatSchema();
     await applySql(await fs.readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
     await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [file]);
     if (file === '20260708_growth.sql') {
@@ -127,6 +141,7 @@ try {
   await (await import('../util/huaweiPushDeliverySchema.js')).ensureHuaweiPushDeliverySchema(pool);
   await (await import('../util/publicResources/schema.js')).migratePublicResourceSchema(pool);
   await (await import('../util/bookmarkIconRuntimeCheck.js')).assertBookmarkIconWorkerRuntime();
+  await (await import('../util/searchPinyinSchema.js')).migrateSearchPinyin(pool);
   const accountsFile = path.join(stateDir, 'accounts.json');
   let accounts;
   try { accounts = JSON.parse(await fs.readFile(accountsFile, 'utf8')); }
@@ -146,13 +161,13 @@ try {
     await seedNewUserCloudFile({ userId: account.id, folderId: seed.folderId, siteUrl: process.env.SITE_URL });
     console.log('[local-bootstrap] seeded role=%s', account.role);
   }
-  const todoPlanUpgrade = '20261106_initial_todo_plans_v2';
+  const todoPlanUpgrade = '20261215_legacy_todo_plans_v2';
   const [todoPlanUpgradeApplied] = await pool.query('SELECT name FROM local_test_migrations WHERE name=?', [todoPlanUpgrade]);
   if (!todoPlanUpgradeApplied.length) {
-    const { upgradeInitialTodoPlans } = await import('../util/services/initialTodoPlanUpgradeService.js');
-    const result = await upgradeInitialTodoPlans(pool, { apply: true });
+    const { upgradeLegacyTodoPlans } = await import('../util/services/legacyTodoUpgradeService.js');
+    const result = await upgradeLegacyTodoPlans(pool, { apply: true });
     await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [todoPlanUpgrade]);
-    console.log('[local-bootstrap] todo sample upgrade %s', JSON.stringify(result));
+    console.log('[local-bootstrap] todo plan upgrade %s', JSON.stringify(result));
   }
   console.log('[local-bootstrap] ready; credentials remain in .local-test/accounts.json');
 } catch (error) {

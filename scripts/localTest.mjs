@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { parseEnv } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { startLocalMysql } from './localMysql.mjs';
 import { stopManagedChild } from './localProcessLifecycle.mjs';
 import { localTestPorts } from '../apps/server/util/localTestPorts.js';
 import { assertLocalTestEnvironment } from '../apps/server/util/localTestEnvironment.js';
@@ -127,15 +128,20 @@ function prepareConfig() {
   const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ?? leaderboardRange('week', now).start;
   const nextMonth = leaderboardRange('month', now).end;
   const nextRewardMonth = openWeek && openWeek <= nextMonth ? nextMonth.slice(0, 7) : '';
-  const defaults = { LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'off', AI_DAILY_QUOTA_MODE: 'level',
+  const defaults = { LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'on', AI_DAILY_QUOTA_MODE: 'off',
     AI_DAILY_BRIEF_PLATFORM_BILLING: 'off', AI_RESERVATION_CALIBRATION_MODE: 'legacy', AI_DAILY_BRIEF_DAILY_QUOTA: '66000', POINTS_ECONOMY_C11_ENABLED: 'false',
+    POINTS_ECONOMY_C13_ENABLED: 'true',
+    POINTS_ECONOMY_C14_ENABLED: 'true',
+    POINTS_ECONOMY_C15_ENABLED: 'true',
+    POINTS_EARNING_C9_EFFECTIVE_DAY: '20261208',
+    AI_LEVEL_GIFTS_V2_EFFECTIVE_AT: '2026-12-08T00:00:00+08:00',
     POINTS_ECONOMY_C12_ENABLED: 'true',
     AI_GIFT_NETWORK_REGISTRATION_LIMIT: '3', AI_GIFT_GLOBAL_REGISTRATION_LIMIT: '20', AI_GIFT_NEW_ACCOUNT_TOKEN_LIMIT: '500000',
     SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}',
     POINTS_LEADERBOARD_OPEN_WEEK: openWeek,
     POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: nextRewardMonth,
     POINTS_LEADERBOARD_MONTHLY_STORAGE_REWARD_MONTH: nextRewardMonth,
-    // 保留 C10 回退目录与积分获取 C5–C8 的生效边界，本机默认体验 C12 兑换。
+    // 保留历史消费目录和积分获取边界，现有本机配置优先。
     // C8 成就快照由 localTestBootstrap 在缺失时补齐；已有值（含用户自行改过的）一律保留。
     POINTS_EARNING_C5_ENABLED: 'true', POINTS_EARNING_C5_EFFECTIVE_DAY: '20260815', POINTS_EARNING_C5_EFFECTIVE_WEEK: '202634',
     POINTS_EARNING_C6_ENABLED: 'true', POINTS_EARNING_C6_EFFECTIVE_DAY: '20260820',
@@ -166,12 +172,13 @@ function run(label, executablePath, args, env, { persistent = true, cwd = root }
   const child = spawn(executablePath, args, { cwd, env, detached: true, stdio: ['ignore', fd, fd] });
   closeSync(fd);
   child.label = label;
+  child.persistent = persistent;
   children.push(child);
   if (ownsLock) saveState('starting');
   child.on('error', () => { if (!stopping) void shutdown(1, `${label}无法启动`); });
   child.on('exit', (code) => {
-    if (!persistent) { children.splice(children.indexOf(child), 1); if (ownsLock && !stopping) saveState('starting'); }
-    if (!stopping && persistent) void shutdown(code || 1, `${label}意外退出`);
+    if (!child.persistent) { children.splice(children.indexOf(child), 1); if (ownsLock && !stopping) saveState('starting'); }
+    if (!stopping && child.persistent) void shutdown(code || 1, `${label}意外退出`);
   });
   return child;
 }
@@ -242,6 +249,37 @@ function dockerEnv() {
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) if (process.env[name]) proxies[name] = process.env[name];
   return { ...childEnv({}), ...proxies, COLIMA_HOME: vmDir, DOCKER_CONFIG: path.join(stateDir, 'docker-config'), DOCKER_HOST: `unix://${vmDir}/default/docker.sock` };
 }
+async function ensureDockerVm() {
+  const env = dockerEnv();
+  const docker = executable('docker');
+  const colima = executable('colima');
+  const options = { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 };
+  let ready = false;
+  try { execFileSync(docker, ['info', '--format', '{{.ServerVersion}}'], { ...options, timeout: 3000 }); ready = true; }
+  catch { /* 专属虚拟机尚未启动。 */ }
+
+  // 旧版 MySQL 异常退出后，专属虚拟机可能仍以 Rosetta 运行。
+  // 持续轮询时 Rosetta 的常驻内存会不断增长，改用 Colima 自带的 QEMU binfmt。
+  const amd64Runtime = () => execFileSync(colima, ['ssh', '--', 'sh', '-c', `
+    if [ "$(uname -m)" = x86_64 ]; then echo native
+    elif grep -qsx enabled /proc/sys/fs/binfmt_misc/rosetta; then echo rosetta
+    elif grep -qsx enabled /proc/sys/fs/binfmt_misc/qemu-x86_64; then echo qemu
+    else echo unavailable; fi
+  `], options).trim();
+  if (ready) {
+    const runtime = amd64Runtime();
+    if (runtime === 'native' || runtime === 'qemu') return runtime;
+    if (execFileSync(docker, ['ps', '-q'], options).trim()) {
+      throw new Error('专属虚拟机中仍有运行中的容器，未自动重启。请先检查容器后再启动本机测试环境。');
+    }
+    await oneShot('docker-vm-stop', colima, ['stop'], env, root);
+  }
+  await oneShot('docker-vm', colima, ['start', '--cpu', '2', '--memory', '4', '--disk', '20',
+    '--vm-type=vz', '--vz-rosetta=false', '--binfmt=true', '--activate=false'], env, root);
+  const runtime = amd64Runtime();
+  if (runtime !== 'native' && runtime !== 'qemu') throw new Error('专属虚拟机缺少可用的 amd64 运行环境，请检查 .local-test/logs/docker-vm.log。');
+  return runtime;
+}
 async function serve(migrateOnly = false) {
   const config = prepareConfig();
   if (existsSync(lockFile)) {
@@ -260,14 +298,24 @@ async function serve(migrateOnly = false) {
     for (const binary of ['docker', 'colima', 'redis-server', 'weed', 'mailpit', 'pnpm']) executable(binary);
     await ensureLocalDependencies();
     if (!existsSync(config.LIGHTNOTE_LOCAL_FAVICON_ENTRY || '')) throw new Error('缺少本机工具箱 favimg 源码；请在同级准备 toolkit，或在 .local-test/server.env 设置 LIGHTNOTE_LOCAL_FAVICON_ENTRY。');
-    let dockerReady = false;
-    try { execFileSync(executable('docker'), ['info', '--format', '{{.ServerVersion}}'], { env: dockerEnv(), stdio: 'ignore', timeout: 3000 }); dockerReady = true; }
-    catch { /* 冷启动才启动专属虚拟机；不重复执行已在线虚拟机的初始化。 */ }
-    if (!dockerReady) await oneShot('docker-vm', executable('colima'), ['start', '--cpu', '2', '--memory', '4', '--disk', '20', '--vm-type=vz', '--vz-rosetta', '--activate=false'], dockerEnv(), root);
+    const runtime = await ensureDockerVm();
     const admin = JSON.parse(readFileSync(path.join(stateDir, 'mysql-admin.json'), 'utf8'));
     privateWrite(path.join(stateDir, 'mysql-root-password'), admin.password);
-    const database = run('mysql', executable('docker'), ['run', '--rm', '--name', containerName, '--platform', 'linux/amd64', '--publish', `127.0.0.1:${ports.mysql}:3306`, '--mount', `type=bind,source=${stateDir}/mysql57,target=/var/lib/mysql`, '--mount', `type=bind,source=${stateDir}/mysql-root-password,target=/run/secrets/mysql-root-password,readonly`, '--env', 'MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-root-password', '--env', 'MYSQL_ROOT_HOST=%', 'mysql:5.7.44', '--skip-log-bin', '--skip-name-resolve', '--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci', '--default-time-zone=+08:00', '--innodb-buffer-pool-size=134217728', '--max-connections=120'], dockerEnv());
-    await waitPort(ports.mysql, database);
+    const mysqlArgs = [
+      'run', '--rm', '--name', containerName, '--platform', 'linux/amd64', '--publish', `127.0.0.1:${ports.mysql}:3306`,
+      '--mount', `type=bind,source=${stateDir}/mysql57,target=/var/lib/mysql`,
+      '--mount', `type=bind,source=${stateDir}/mysql-root-password,target=/run/secrets/mysql-root-password,readonly`,
+      '--env', 'MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-root-password', '--env', 'MYSQL_ROOT_HOST=%',
+      'mysql:5.7.44', '--skip-log-bin', '--skip-name-resolve', ...(runtime === 'qemu' ? ['--innodb-use-native-aio=0'] : []),
+      '--character-set-server=utf8mb4',
+      '--collation-server=utf8mb4_unicode_ci', '--default-time-zone=+08:00', '--innodb-buffer-pool-size=134217728', '--max-connections=120',
+    ];
+    await startLocalMysql({
+      runtime,
+      launch: () => run('mysql', executable('docker'), mysqlArgs, dockerEnv(), { persistent: false }),
+      waitReady: child => waitPort(ports.mysql, child, 120000),
+      readLog: () => readFileSync(path.join(stateDir, 'logs/mysql.log'), 'utf8'),
+    });
     await initializeDatabase(config);
     const redisPassword = decodeURIComponent(new URL(config.REDIS_URL).password);
     const redisConfig = path.join(stateDir, 'redis.conf');
@@ -279,6 +327,12 @@ async function serve(migrateOnly = false) {
     await waitPort(ports.smtp, run('mail', executable('mailpit'), ['--listen', `127.0.0.1:${ports.mail}`, '--smtp', `127.0.0.1:${ports.smtp}`, '--database', path.join(stateDir, 'mail.db'), '--disable-version-check', '--quiet'], env));
     await waitPort(ports.favicon, run('favicon', process.execPath, [path.join(serverDir, 'scripts/localTestFavicon.js')], env, { cwd: serverDir }));
     await oneShot('bootstrap', process.execPath, [path.join(serverDir, 'scripts/localTestBootstrap.js')], env);
+    if (env.MEMBERSHIP_CHECKOUT_USER_IDS === undefined) {
+      const localAccounts = JSON.parse(readFileSync(path.join(stateDir, 'accounts.json'), 'utf8'));
+      env.MEMBERSHIP_CHECKOUT_USER_IDS = localAccounts
+        .filter((account) => ['user', 'test', 'root'].includes(account.role))
+        .map((account) => account.id).join(',');
+    }
     await oneShot('schema', process.execPath, [path.join(serverDir, 'scripts/checkSchemaAssertions.js')], env);
     if (migrateOnly) { await shutdown(); return; }
     const api = run('api', process.execPath, [path.join(serverDir, 'app.js')], env, { cwd: serverDir });

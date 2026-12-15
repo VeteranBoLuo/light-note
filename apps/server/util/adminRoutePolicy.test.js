@@ -25,6 +25,13 @@ function createRes() {
 }
 
 describe('adminRoutePolicyMiddleware', () => {
+  it.each(['readonly', 'maintain'])('会员每日 AI 领取拒绝 %s 代管', (mode) => {
+    const next = vi.fn(), res = createRes();
+    adminRoutePolicyMiddleware(createReq('/support/membership/daily-ai', 'POST', mode), res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
   it.each(['readonly', 'maintain'])('管理员私有头像拒绝 %s 代管上下文', (mode) => {
     const next = vi.fn(), res = createRes();
     adminRoutePolicyMiddleware(createReq('/user/admin/avatar?userId=target', 'GET', mode), res, next);
@@ -266,10 +273,18 @@ describe('adminRoutePolicyMiddleware', () => {
     }
   });
 
-  it('只读接口在 readonly 与 maintain 模式都放行', () => {
+  it('批量补存档仅在可维护时允许写入', () => {
     for (const mode of ['readonly', 'maintain']) {
       const next = vi.fn();
-      adminRoutePolicyMiddleware(createReq('/bookmark/getBookmarkList', 'POST', mode), createRes(), next);
+      adminRoutePolicyMiddleware(createReq('/bookmark/batchArchive', 'POST', mode), createRes(), next);
+      expect(next).toHaveBeenCalledTimes(mode === 'maintain' ? 1 : 0);
+    }
+  });
+
+  it.each(['/bookmark/getBookmarkList', '/bookmark/getArchiveStates', '/bookmark/getArchiveBatchProgress', '/bookmark/previewArchiveBatch'])('%s 在 readonly 与 maintain 模式都放行', (path) => {
+    for (const mode of ['readonly', 'maintain']) {
+      const next = vi.fn();
+      adminRoutePolicyMiddleware(createReq(path, 'POST', mode), createRes(), next);
       expect(next).toHaveBeenCalledTimes(1);
     }
   });
@@ -453,7 +468,7 @@ describe('adminRoutePolicyMiddleware', () => {
 
   it('笔记公开分享不允许管理员代替目标用户创建、撤销或轮换', () => {
     for (const mode of ['readonly', 'maintain']) {
-      for (const path of ['/note/share/create', '/note/share/revoke', '/note/share/rotate']) {
+      for (const path of ['/note/share/create', '/note/share/revoke', '/note/share/delete', '/note/share/copy', '/note/share/rotate']) {
         const next = vi.fn();
         const res = createRes();
         adminRoutePolicyMiddleware(createReq(path, 'POST', mode), res, next);

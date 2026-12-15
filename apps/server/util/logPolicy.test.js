@@ -17,6 +17,13 @@ it.each(['/api/user/github', '/api/user/github/bind'])('GitHub 认证日志不�
   });
 });
 
+it('私聊请求只保留操作类型，记录查询与回执直接跳过', () => {
+  const prefix='/api/community-chat/direct/someone/';
+  expect(summarizeApiLogPayload(prefix+'messages',{content:'正文', fileIds:['附件']})).toEqual({payloadSummary:'community_direct_content_omitted'});
+  expect(shouldSkipApiLog(prefix+'search','POST')).toBe(true);
+  expect(shouldSkipApiLog(prefix+'read','PUT')).toBe(true);
+});
+
 describe('API 日志跳过策略', () => {
   it('管理员头像只豁免精确 GET，不豁免写方法和相似路径', () => {
     expect(shouldSkipApiLog('/api/user/admin/avatar?userId=target', 'GET')).toBe(true);

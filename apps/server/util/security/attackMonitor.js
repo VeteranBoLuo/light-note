@@ -62,9 +62,10 @@ export const attackMonitor = async (req, res, next) => {
   debugSecurity(context.method, context.originalUrl, evidenceList.length, threat.threatScore, decision.actionTaken);
 
   let responsePayload = '';
+  const privateResponse = context.privateAgent || context.privateCollection || context.privateCommunityChat;
   const originalSend = res.send;
   res.send = function (body) {
-    responsePayload = body;
+    if (!privateResponse) responsePayload = body;
     return originalSend.call(this, body);
   };
 
@@ -76,7 +77,7 @@ export const attackMonitor = async (req, res, next) => {
     const responseEvidence = detectResponseBehavior(
       responseContext,
       res.statusCode,
-      context.privateAgent ? '[PRIVATE_RESPONSE]' : context.privateCollection ? '[PRIVATE_COLLECTION_CONTENT]' : responsePayload,
+      responsePayload,
     );
     const responsePolicyResult = await applySecurityPolicies({
       context: responseContext,
