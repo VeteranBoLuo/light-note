@@ -4,11 +4,11 @@
       <!-- 移动端弹框使用正常 flex 流；三个以上操作改为整宽纵向排列，避免窄屏下长文案被压成多行。 -->
       <div
         class="bAlert bAlert--mobile"
-        :class="{ out: isExit, 'bAlert--stacked-actions': footer.length > 2, 'bAlert--choices': choices.length > 0 }"
+        :class="{ out: isExit, 'bAlert--stacked-actions': footer.length > 2, 'bAlert--choices': choices.length > 0, 'bAlert--checkbox': !!checkbox }"
       >
         <div class="bAlert-m-body">
           <slot name="title">
-            <div class="bAlert-m-title">{{ title }}</div>
+            <div class="bAlert-m-title">{{ resolvedTitle }}</div>
           </slot>
           <div v-if="choices.length" class="bAlert-m-content bAlert-choices-content">
             <p class="bAlert-choice-task">{{ content }}</p>
@@ -17,6 +17,9 @@
             <p v-if="choiceHint" class="bAlert-choice-hint">{{ choiceHint }}</p>
           </div>
           <div v-else class="bAlert-m-content" v-html="safeContent" />
+          <BCheckbox v-if="checkbox && !choices.length" v-model="checked" class="bAlert-checkbox">
+            {{ checkbox.label }}
+          </BCheckbox>
         </div>
         <div class="bAlert-m-footer">
           <slot name="footer" v-if="footer?.length > 0">
@@ -58,7 +61,7 @@
         :class="{ out: isExit, 'bAlert--multi-action': footer.length > 2, 'bAlert--choices': choices.length > 0 }"
       >
         <slot name="title">
-          <div class="bAlert-title">{{ title }}</div>
+          <div class="bAlert-title">{{ resolvedTitle }}</div>
         </slot>
         <div v-if="choices.length" class="bAlert-content bAlert-choices-content">
           <p class="bAlert-choice-task">{{ content }}</p>
@@ -67,6 +70,9 @@
           <p v-if="choiceHint" class="bAlert-choice-hint">{{ choiceHint }}</p>
         </div>
         <div v-else class="bAlert-content" v-html="safeContent" />
+        <BCheckbox v-if="checkbox && !choices.length" v-model="checked" class="bAlert-checkbox">
+          {{ checkbox.label }}
+        </BCheckbox>
         <div class="bAlert-footer">
           <slot name="footer" v-if="footer?.length > 0">
             <b-space :wrap="footer.length > 2">
@@ -80,7 +86,7 @@
             </b-space>
           </slot>
           <b-space v-else>
-            <b-button class="btn" @click="cancelAlert">{{ cancelText || $t('common.cancel') }}</b-button>
+            <b-button class="btn" type="secondary" @click="cancelAlert">{{ cancelText || $t('common.cancel') }}</b-button>
             <b-button class="btn" :type="okType" @click="onOk">{{
               selectedConfirmText || okText || $t('common.confirm')
             }}</b-button>
@@ -93,7 +99,8 @@
 
 <script lang="ts" setup>
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import bAlert from '@/components/base/BasicComponents/BModal/Alert.ts';
+  import BCheckbox from '../BCheckbox.vue';
+  import bAlert, { type AlertCheckbox } from '@/components/base/BasicComponents/BModal/Alert.ts';
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import DOMPurify from 'dompurify';
   import BRadio from '../BRadio.vue';
@@ -120,6 +127,7 @@
       title: string;
       mobilePlacement?: 'center' | 'bottom';
       keyboard?: boolean;
+      checkbox?: AlertCheckbox;
       okText: string;
       okType: 'primary' | 'danger' | 'success' | 'function';
       cancelText: string;
@@ -146,7 +154,10 @@
   );
   // 弹框内容在桌面端以 v-html 渲染;部分调用方会拼入用户可控文本(文件/书签/会话标题),必须净化防 XSS:
   // 保留 <br>/<div> 等良性格式,剥离 <script>/onerror 等脚本与事件处理器。
-  const safeContent = computed(() => DOMPurify.sanitize(String(props.content || '')));
+  const checked = ref(false);
+  const checkedOption = computed(() => checked.value && !props.choices.length ? props.checkbox : undefined);
+  const resolvedTitle = computed(() => checkedOption.value?.title ?? props.title);
+  const safeContent = computed(() => DOMPurify.sanitize(String(checkedOption.value?.content ?? props.content ?? '')));
   const selectedChoice = ref(
     props.choices.find((choice) => choice.value === props.defaultChoice)?.value || props.choices[0]?.value || '',
   );
@@ -190,7 +201,7 @@
   }
 
   function onOk() {
-    runAfterHistory(() => bAlert.onOk(props.choices.length ? selectedChoice.value : undefined));
+    runAfterHistory(() => bAlert.onOk(props.choices.length ? selectedChoice.value : checkedOption.value?.value));
   }
 
   function btnFunc(func) {
@@ -252,6 +263,19 @@
   .bAlert--multi-action {
     /* ui-density-fixed: 40px 是左右视口安全预算，内容宽度通过密度变量调整。 */
     width: min(var(--ui-layout-680, 680px), calc(100vw - 40px));
+  }
+  .bAlert-checkbox {
+    flex: none;
+    align-self: stretch;
+    min-height: var(--ui-control-36, 36px);
+    box-sizing: border-box;
+    padding-inline: 0;
+    margin-top: var(--ui-space-6, 6px);
+    &:focus-visible { outline: 2px solid var(--primary-color); }
+  }
+  .bAlert--mobile .bAlert-checkbox {
+    min-height: var(--ui-control-44, 44px);
+    margin: 0;
   }
   .bAlert-title {
     flex: 0 0 auto;
@@ -402,6 +426,12 @@
     flex-direction: column;
     background-color: var(--phone-menu-item-bg-color);
   }
+  .bAlert.bAlert--mobile.bAlert--checkbox {
+    width: min(100%, var(--ui-layout-360, 360px));
+    .bAlert-m-body { min-height: 0; }
+    .bAlert-m-content { max-height: 55vh; }
+    .bAlert-m-footer { flex-shrink: 0; }
+  }
   .bAlert--mobile .bAlert-m-body {
     display: flex;
     flex-direction: column;
@@ -455,12 +485,16 @@
   .bAlert--mobile .btn:hover {
     background: transparent;
   }
+  // 移动确认框用文字色区分动作，按下时也要保留可读的前景色。
+  .bAlert--mobile .btn:not(:disabled):active {
+    background: var(--button-ghost-pressed);
+  }
   .bAlert--mobile .btn.is-primary {
     color: var(--primary-color);
     font-weight: 600;
   }
   .bAlert--mobile .btn.is-danger {
-    color: var(--danger-color, #fe2c55);
+    color: var(--button-danger-fg);
   }
   .bAlert--mobile.bAlert--stacked-actions .bAlert-m-footer {
     flex-direction: column;

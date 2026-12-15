@@ -60,6 +60,8 @@ export const notificationMessages = {
       approve: "帖子审核通过",
       reject: "帖子审核未通过",
     },
+    communityFollowTitle: "{name} 关注了你",
+    communityFollowAnonymous: "有人关注了你",
     communityTitles: {
       review: "有新帖子待审核",
       auto_approved: "新帖已自动审核通过",
@@ -131,6 +133,8 @@ export const notificationMessages = {
       approve: "Post approved",
       reject: "Post not approved",
     },
+    communityFollowTitle: "{name} followed you",
+    communityFollowAnonymous: "Someone followed you",
     communityTitles: {
       review: "New post awaiting review",
       auto_approved: "New post automatically approved",
@@ -275,7 +279,11 @@ export function notificationPresentation(item, locale = "zh-CN") {
     }
   }
   if (item.type === "community_feed") {
-    if (meta.kind === "result") {
+    if (meta.kind === "follow") {
+      title = meta.actorName
+        ? messages.communityFollowTitle.replace("{name}", () => meta.actorName)
+        : messages.communityFollowAnonymous;
+    } else if (meta.kind === "result") {
       title = Object.hasOwn(messages.communityPostReviewTitles, meta.action)
         ? messages.communityPostReviewTitles[meta.action]
         : messages.communityResultTitle;

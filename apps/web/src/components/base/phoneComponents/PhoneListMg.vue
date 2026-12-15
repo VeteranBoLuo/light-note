@@ -16,15 +16,19 @@
       </slot>
     </template>
     <div class="edit-list-container">
-      <BInput
-        v-model:value="searchValue"
-        class="table-search-input"
-        :placeholder="placeholder || $t('common.searchContent')"
-      >
-        <template #prefix>
-          <SvgIcon color="var(--desc-color)" :src="icon.navigation.search" size="16" />
-        </template>
-      </BInput>
+      <div class="phone-list-search">
+        <BInput
+          v-model:value="searchValue"
+          class="table-search-input"
+          :placeholder="placeholder || $t('common.searchContent')"
+        >
+          <template #prefix>
+            <SvgIcon color="var(--desc-color)" :src="icon.navigation.search" size="16" />
+          </template>
+        </BInput>
+        <slot name="filter" />
+      </div>
+      <slot name="before-list" />
       <div v-range-selection-scroll="rangeSelection" class="list-body">
         <div
           v-if="loading"
@@ -59,7 +63,7 @@
             :key="item.id || item.name"
             interactive
             range-selectable
-            :complex="Boolean(item.hasSnapshot || item.hasSummary)"
+            :complex="Boolean(item.hasSnapshot || item.hasSummary || item.archiveStatus)"
             :selected="selectedKeys.includes(String(item.id || item.name))"
             class="list-item"
             @click="$emit('item-click', item)"
@@ -82,7 +86,7 @@
           <span>
             {{ hasSearch ? $t('bookmarkMg.emptyResultsDesc') : $t('bookmarkMg.emptyLibraryDesc') }}
           </span>
-          <BButton v-if="hasSearch" size="small" type="primary" @click="searchValue = ''">
+          <BButton v-if="hasSearch" size="small" type="primary" @click="clearFilters">
             {{ $t('bookmarkMg.clearFilters') }}
           </BButton>
           <BButton v-else size="small" type="primary" @click="$emit('add')">{{ $t('common.add') }}</BButton>
@@ -107,6 +111,7 @@
   import { backRouterPage } from '@/utils/common';
 
   const props = defineProps({
+    hasFilters: Boolean,
     rangeSelection: { type: Object as PropType<RangeSelectionController>, default: undefined },
     title: {
       type: String,
@@ -147,12 +152,17 @@
   });
   const emit = defineEmits<{
     (event: 'add'): void;
+    (event: 'clear-filters'): void;
     (event: 'retry'): void;
     (event: 'item-click', item: Record<string, any>): void;
     (event: 'visible-items-change', items: Record<string, any>[]): void;
   }>();
   const searchValue = ref('');
-  const hasSearch = computed(() => Boolean(searchValue.value.trim()));
+  const hasSearch = computed(() => props.hasFilters || Boolean(searchValue.value.trim()));
+  function clearFilters() {
+    searchValue.value = '';
+    emit('clear-filters');
+  }
   const dataList = computed(() => {
     if (hasSearch.value) {
       return props.listData.filter((data: any) => {
@@ -188,7 +198,14 @@
     padding: 14px;
   }
 
+  .phone-list-search {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+  }
   .table-search-input {
+    flex: 1;
+    min-width: 0;
     width: 100%;
   }
   .table-search-input :deep(.b-input) {

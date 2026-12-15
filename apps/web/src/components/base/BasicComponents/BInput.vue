@@ -35,6 +35,7 @@
       :class="inputTheme"
       :value="value"
       :type="type"
+      :inputmode="inputmode"
       @input="handleInput"
       @keydown="handleKeydown"
       @select="$emit('select', $event)"
@@ -78,6 +79,7 @@
       id?: string;
       placeholder?: string;
       type?: string;
+      inputmode?: 'decimal' | 'numeric' | 'text' | 'search' | 'email' | 'url' | 'tel' | 'none';
       autocomplete?: 'off' | 'on' | 'email' | 'username' | 'current-password' | 'new-password' | 'one-time-code';
       height?: string;
       theme?: 'al-day' | '';

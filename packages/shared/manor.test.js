@@ -106,8 +106,108 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
       expect(() => command(s, 'fertilize', [0, 'eco', quantity])).toThrow('MANOR_COMMAND_INVALID');
     }
   });
+  it('复收作物每个后续轮次可补水一次，末轮收完清空', () => {
+    let s = adopted();
+    s.seeds.tomato = 1;
+    s = command(s, 'plant', [0, 'tomato']).state;
+    s = command(s, 'water', [[0]]).state;
+    const startWater = s.water;
+    expect(M.waterRegrowth(s, [0])).toEqual([]);
+    s.now = s.plots[0].next;
+    M.harvest(s, [0]);
+    expect(M.quoteRegrowthWater(s, 0)).toBeCloseTo(0.9);
+    s.now = s.plots[0].next;
+    expect(M.waterRegrowth(s, [0])).toEqual([]);
+    M.harvest(s, [0], true);
+    expect(s.water).toBe(startWater - 3);
+    expect(s.plots[0].wateredRound).toBe(2);
+    expect(M.waterRegrowth(s, [0])).toEqual([]);
+    s.fertilizers.eco = 10;
+    expect(M.fertilize(s, 0, 'eco', 10)).toBeCloseTo(3);
+    s.now = s.plots[0].next;
+    M.harvest(s, [0], true);
+    expect(s.plots[0].crop).toBeNull();
+    expect(s.water).toBe(startWater - 3);
+  });
+
+  it.each([['waterRegrowth', 'fertilize'], ['fertilize', 'waterRegrowth']])('先执行 %s 再执行 %s 时分别结算额度', (first, second) => {
+    let s = adopted();
+    s.fertilizers.eco = 10;
+    Object.assign(s.plots[0], { crop: 'tomato', planted: s.now, watered: s.now, done: 1, next: s.now + 6 });
+    const args = { waterRegrowth: [[0]], fertilize: [0, 'eco', 10] };
+    for (const action of [first, second]) {
+      const next = command(s, action, args[action]);
+      if (action === 'waterRegrowth') expect(next.result).toEqual([{ i: 0, gain: expect.closeTo(0.9) }]);
+      else expect(next.result).toBeCloseTo(3);
+      s = next.state;
+    }
+    expect(s.water).toBe(27);
+    expect(s.fertilizers.eco).toBe(7);
+    expect(s.plots[0].accel).toBeCloseTo(3);
+    expect(M.remaining(s, 0)).toBeCloseTo(2.1);
+    expect(M.quoteRegrowthWater(s, 0)).toBe(0);
+    expect(M.fertilizerRoom(s, 0)).toBe(0);
+  });
+
+  it('旧轮次保留已用额度、成熟时刻和补水记录，收获后按独立额度计算', () => {
+    const s = adopted();
+    s.version = 'knowledge-manor-v6';
+    s.water = 27;
+    Object.assign(s.plots[0], { crop: 'tomato', planted: s.now, watered: s.now, done: 1, next: s.now + 5.1, accel: 0.9, wateredRound: 1 });
+    const projected = projectManor(s, context());
+    expect(projected).toMatchObject({ version: MANOR_VERSION, water: 27 });
+    expect(projected.plots[0]).toEqual(s.plots[0]);
+    expect(M.quoteRegrowthWater(projected, 0)).toBe(0);
+    expect(M.fertilizerRoom(projected, 0)).toBeCloseTo(2.1);
+
+    projected.now = projected.plots[0].next;
+    const next = command(projected, 'harvest', [[0]]).state;
+    expect(command(next, 'waterRegrowth', [[0]]).state.plots[0].accel).toBe(0);
+    expect(s.version).toBe('knowledge-manor-v6');
+  });
+
+  it('临近成熟时只结算实际缩短的时间，成熟后再点不会扣水', () => {
+    const s = adopted();
+    Object.assign(s.plots[0], { crop: 'tomato', planted: s.now, watered: s.now, done: 1, next: s.now + 0.25, accel: 3 });
+    const first = command(s, 'waterRegrowth', [[0]]);
+    expect(first.result).toEqual([{ i: 0, gain: 0.25 }]);
+    expect(M.plotState(first.state, 0)).toBe('ripe');
+    const repeated = command(first.state, 'waterRegrowth', [[0]]);
+    expect(repeated.result).toEqual([]);
+    expect(repeated.state.water).toBe(27);
+  });
+
+  it('长周期补水最多提前三小时，水不足时保留本轮机会', () => {
+    const s = adopted();
+    Object.assign(s.plots[0], { crop: 'tea', planted: s.now, watered: s.now, done: 1, next: s.now + 36, accel: 0 });
+    expect(M.quoteRegrowthWater(s, 0)).toBe(3);
+    s.water = 2;
+    expect(M.waterRegrowth(s, [0])).toEqual([]);
+    s.water = 3;
+    expect(M.waterRegrowth(s, [0])).toEqual([{ i: 0, gain: 3 }]);
+    expect(s.water).toBe(0);
+  });
+
+  it('会员满桶余量当日可续领，种子和肥料只发一次，次日不结转', () => {
+    let s = adopted();
+    s.water = 97;
+    const member = context({ memberActive: true });
+    expect(command(s, 'claimMemberSupply', ['all']).result).toBeNull();
+    const first = command(s, 'claimMemberSupply', ['all'], member);
+    expect(first.result).toEqual({ water: 3, pendingWater: 7, seed: 1, fertilizer: 1 });
+    expect(command(first.state, 'claimMemberSupply', ['all'], member).result).toBeNull();
+    s = first.state;
+    s.water = 96;
+    const refill = command(s, 'claimMemberSupply', ['water'], member);
+    expect(refill.result).toEqual({ water: 4, pendingWater: 3, seed: 0, fertilizer: 0 });
+    refill.state.water = 0;
+    const tomorrow = context({ memberActive: true, now: new Date('2026-10-25T02:00:00Z'), calendar: { ...member.calendar, dayKey:'20261025' } });
+    const next = command(refill.state, 'claimMemberSupply', ['all'], tomorrow);
+    expect(next.result).toEqual({ water: 10, pendingWater: 0, seed: 1, fertilizer: 1 });
+    expect(command(next.state, 'claimMemberSupply', ['all'], tomorrow).result).toBeNull();
+  });
   it('任务水滴只能来自既有成长完成事实，满桶剩余额度保留', () => {
-    let s = adopted(); s.water = 58;
+    let s = adopted(); s.water = M.RULES.waterCap - 2;
     expect(command(s, 'claimAllDailyWater').result).toBeNull();
     const ctx = context({ dailyDone: [false, false, true] });
     const first = command(s, 'claimAllDailyWater', [], ctx);
@@ -148,10 +248,10 @@ describe('正式庄园沿用确认玩法与轻笺积分', () => {
   });
   it('满桶时保留余额，部分装入后可继续领取', () => {
     const ctx=context({dailyDone:[true,true,true]});
-    let s=adopted();s.water=47;
+    let s=adopted();s.water=M.RULES.waterCap-13;
     const bulk=command(s,'claimAllDailyWater',[],ctx);
     expect(bulk.result).toEqual({water:13,pending:7});
-    expect(bulk.state).toMatchObject({water:60,dailyWaterClaims:[13,0,0]});
+    expect(bulk.state).toMatchObject({water:M.RULES.waterCap,dailyWaterClaims:[13,0,0]});
     bulk.state.water=40;
     expect(command(bulk.state,'claimAllDailyWater',[],ctx).result).toEqual({water:7,pending:0});
   });

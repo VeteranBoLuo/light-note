@@ -84,7 +84,7 @@ export interface ToolboxToolDefinition {
 }
 
 export const TOOLBOX_PROTOCOL_VERSION: 1;
-export const TOOLBOX_PRICING_VERSION: "toolbox-billing-v2";
+export const TOOLBOX_PRICING_VERSION: "toolbox-billing-v3";
 export const TOOLBOX_PROCESSING_REQUIREMENT_MAX_CHARS: 1000;
 export const TOOLBOX_BILLING_MEDIA: readonly ToolboxBillingMedium[];
 export const TOOLBOX_JOB_STATUSES: readonly ToolboxJobStatus[];

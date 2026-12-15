@@ -21,8 +21,8 @@ describe('annual report contract', () => {
   });
 
   it('opens at the absolute launch moment and closes entries a month after new year', () => {
-    expect(isAnnualReportOpen(report, Date.parse('2026-12-14T23:59:59.999+08:00'))).toBe(false);
-    expect(isAnnualReportOpen(report, Date.parse('2026-12-15T00:00:00.000+08:00'))).toBe(true);
+    expect(isAnnualReportOpen(report, Date.parse('2026-12-31T23:59:59.999+08:00'))).toBe(false);
+    expect(isAnnualReportOpen(report, Date.parse('2027-01-01T00:00:00.000+08:00'))).toBe(true);
     expect(isAnnualReportEntryWindow(report, Date.parse('2027-01-31T23:59:59.000+08:00'))).toBe(true);
     expect(isAnnualReportEntryWindow(report, Date.parse('2027-02-01T00:00:00.000+08:00'))).toBe(false);
     // 入口截止后报告本身仍可访问，旧通知链接不失效。
@@ -30,9 +30,12 @@ describe('annual report contract', () => {
   });
 
   it('limits notices to the first launch week', () => {
-    expect(isAnnualReportNoticeWindow(report, Date.parse('2026-12-15T10:00:00+08:00'))).toBe(true);
-    expect(isAnnualReportNoticeWindow(report, Date.parse('2026-12-21T10:00:00+08:00'))).toBe(true);
-    expect(isAnnualReportNoticeWindow(report, Date.parse('2026-12-22T10:00:00+08:00'))).toBe(false);
+    expect(isAnnualReportNoticeWindow(report, Date.parse('2026-12-15T10:00:00+08:00'))).toBe(false);
+    const before = Date.parse('2026-12-31T23:59:59.999+08:00');
+    expect(isAnnualReportNoticeWindow({ ...report, noticeFrom: '2026-12-15T00:00:00+08:00' }, before)).toBe(false);
+    expect(isAnnualReportNoticeWindow(report, Date.parse('2027-01-01T10:00:00+08:00'))).toBe(true);
+    expect(isAnnualReportNoticeWindow(report, Date.parse('2027-01-07T10:00:00+08:00'))).toBe(true);
+    expect(isAnnualReportNoticeWindow(report, Date.parse('2027-01-08T10:00:00+08:00'))).toBe(false);
   });
 
   it('keeps the announcement window aligned with the entry window', () => {

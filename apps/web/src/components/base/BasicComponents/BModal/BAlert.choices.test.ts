@@ -75,7 +75,11 @@ describe('选择范围后统一确认', () => {
     await nextTick();
     expect(radios[2].getAttribute('aria-checked')).toBe('true');
     expect(document.activeElement).toBe(radios[2]);
-    document.querySelector<HTMLButtonElement>('.bAlert-footer .default_btn')!.click();
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('.bAlert-footer button')].find(
+      (button) => button.textContent?.trim() === '取消',
+    );
+    expect(cancel).toBeDefined();
+    cancel!.click();
     expect(onOk).not.toHaveBeenCalled();
     open();
     expect(document.querySelector('[role=radio]')?.getAttribute('aria-checked')).toBe('true');
@@ -107,4 +111,30 @@ it('Escape cancels an opted-in confirmation without confirming or reaching backg
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(document.querySelector('.bAlert')).not.toBeNull();
   expect(onCancel).toHaveBeenCalledOnce();
+});
+
+it('可选范围默认不勾选，切换时同步更新标题、净化后的正文与提交值', async () => {
+  const onOk = vi.fn();
+  const show = () => Alert.alert({
+    title: '删除 1 个标签？', content: '保留子标签', onOk,
+    checkbox: { value: 'all', label: '同时删除所有子标签', title: '删除 3 个标签？', content: '含两个子标签<script>bad()</script>' },
+  });
+  const toggle = () => document.querySelector<HTMLElement>('.bAlert-checkbox')!.click();
+  const submit = () => document.querySelector<HTMLButtonElement>('.bAlert-footer .primary_btn')!.click();
+  show();
+  expect(document.querySelector('.bAlert-checkbox')?.getAttribute('aria-checked')).toBe('false');
+  toggle();
+  await nextTick();
+  expect(document.querySelector('.bAlert-title')?.textContent).toBe('删除 3 个标签？');
+  expect(document.querySelector('.bAlert-content')?.textContent).toBe('含两个子标签');
+  submit();
+  expect(onOk).toHaveBeenLastCalledWith('all');
+  show();
+  toggle();
+  await nextTick();
+  toggle();
+  await nextTick();
+  expect(document.querySelector('.bAlert-content')?.textContent).toBe('保留子标签');
+  submit();
+  expect(onOk).toHaveBeenLastCalledWith(undefined);
 });

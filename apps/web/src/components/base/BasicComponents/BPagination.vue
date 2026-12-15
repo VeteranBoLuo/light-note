@@ -160,6 +160,7 @@
     }
 
     &--nav {
+      color: var(--text-color);
       font-size: var(--ui-font-16, 16px);
       font-weight: 300;
       padding: 0 var(--ui-space-4, 4px);
@@ -179,7 +180,7 @@
     }
 
     &:disabled {
-      opacity: 0.2;
+      color: var(--button-disabled-fg);
       cursor: not-allowed;
     }
   }

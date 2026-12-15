@@ -23,25 +23,27 @@
         :delay="delay"
         v-bind="options"
       >
-        <div :key="item[nodeType.id]" v-for="item in listOptions" @click="nodeClick(item)">
-          <slot name="item" :item="item">
-            <div
-              class="category-item"
-              :title="item[nodeType.title]"
-              :style="{
-                backgroundColor:
-                  String(nodeCheckId) === String(item[nodeType.id]) ? 'var(--category-item-ba-color)' : '',
-              }"
-            >
-              <slot name="icon" :item="item"> </slot>
-              <span class="text-hidden" style="width: 100%">
-                <slot name="title" :item="item">
-                  {{ item[nodeType.title] }}
-                </slot>
-              </span>
-            </div>
-          </slot>
-        </div>
+        <slot name="items">
+          <div :key="item[nodeType.id]" v-for="item in listOptions" @click="nodeClick(item)">
+            <slot name="item" :item="item">
+              <div
+                class="category-item"
+                :title="item[nodeType.title]"
+                :style="{
+                  backgroundColor:
+                    String(nodeCheckId) === String(item[nodeType.id]) ? 'var(--category-item-ba-color)' : '',
+                }"
+              >
+                <slot name="icon" :item="item"> </slot>
+                <span class="text-hidden" style="width: 100%">
+                  <slot name="title" :item="item">
+                    {{ item[nodeType.title] }}
+                  </slot>
+                </span>
+              </div>
+            </slot>
+          </div>
+        </slot>
         <div v-if="listOptions && listOptions.length === 0" class="empty-state">
           <slot name="empty"> </slot>
         </div>

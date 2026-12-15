@@ -6,6 +6,7 @@ import {
   validateAiSkillRequest,
   validateAiSkillResponse,
   hasUsableBookmarkFields,
+  isTodoRelatedResourceList,
 } from "./aiSkillProtocol.js";
 
 const requestFixture = () => ({
@@ -24,6 +25,14 @@ const requestFixture = () => ({
 });
 
 describe("aiSkillProtocol", () => {
+  it("待办资料允许空结果，并校验身份去重和匹配理由的来源", () => {
+    const file = { type: "file", id: "1", title: "报价.xlsx", kind: "fileName", evidence: "报价" };
+    expect(isTodoRelatedResourceList([])).toBe(true);
+    expect(isTodoRelatedResourceList([file, { ...file, type: "note", kind: "noteText" }])).toBe(true);
+    expect(isTodoRelatedResourceList([file, file])).toBe(false);
+    expect(isTodoRelatedResourceList([{ ...file, kind: "noteText" }])).toBe(false);
+    expect(isTodoRelatedResourceList([{ ...file, evidence: " " }])).toBe(false);
+  });
   it.each([
     {},
     {

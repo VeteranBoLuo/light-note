@@ -291,6 +291,29 @@ describe('virtual list scroll layout', () => {
 });
 
 describe('dynamic BVirtualList', () => {
+  it('restores the visible header above an ancestor-scrolled list', async () => {
+    const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
+    const host = mount({
+      setup: () => () => h('div', { class: 'page-scroller', style: 'overflow-y:auto' }, [
+        h(BVirtualList, {
+          ref: listRef,
+          items: [{ id: 'first' }],
+          dynamicHeight: true,
+          scrollMode: 'ancestor',
+        }),
+      ]),
+    }, {});
+    await nextTick();
+
+    const page = host.querySelector<HTMLElement>('.page-scroller')!;
+    const list = host.querySelector<HTMLElement>('.b-virtual-list')!;
+    list.getBoundingClientRect = () => new DOMRect(0, 150 - page.scrollTop, 320, 600);
+    for (const top of [0, 24, 180]) {
+      listRef.value!.restoreScrollAnchor({ key: 'first', index: 0, offset: top - 150 });
+      expect(page.scrollTop).toBe(top);
+    }
+  });
+
   it('retains an active operation row, releases it afterwards, and unobserves recycled DOM', async () => {
     const original = globalThis.ResizeObserver;
     const observed = new Set<Element>();

@@ -2,7 +2,7 @@ import model from './manorModel.js';
 import { MANOR_SPECIES } from './manorSpecies.js';
 
 export { model as manorModel, MANOR_SPECIES };
-export const MANOR_VERSION = 'knowledge-manor-v6';
+export const MANOR_VERSION = 'knowledge-manor-v7';
 
 export class ManorError extends Error {
   constructor(code, status = 409) {
@@ -42,6 +42,7 @@ function rememberDailyUsage(s) {
   const day = s.calendarDay;
   (s.dailyUsage ||= {})[s.dayKey] = {
     freeUsed: s.freeUsed,
+    memberSupply: { ...s.memberSupply },
     waterClaims: [...s.dailyWaterClaims],
     waterBonusClaimed: s.dailyWaterBonusClaimed || 0,
     poopPicked: s.poopDay === day,
@@ -55,6 +56,7 @@ function rememberDailyUsage(s) {
 function restoreDailyUsage(s, dayKey) {
   const usage = s.dailyUsage?.[dayKey];
   s.freeUsed = usage?.freeUsed || 0;
+  s.memberSupply = { water: 0, seed: 0, fertilizer: 0, ...usage?.memberSupply };
   s.dailyWaterClaims = usage ? [...usage.waterClaims] : [0, 0, 0];
   s.dailyWaterBonusClaimed = usage?.waterBonusClaimed || 0;
   s.poopDay = usage?.poopPicked ? s.calendarDay : null;
@@ -91,8 +93,8 @@ export function createManor({ now, calendar, points }) {
 }
 
 /** Read projection: real time and real task progress; it does not award or persist anything. */
-export function projectManor(saved, { now, calendar, points, dailyDone = [false, false, false], supplyEligibility = {} }) {
-  if (![MANOR_VERSION, 'knowledge-manor-v5', 'knowledge-manor-v4', 'knowledge-manor-v3', 'knowledge-manor-v2', 'knowledge-manor-v1'].includes(saved.version)) throw new ManorError('MANOR_VERSION_UNSUPPORTED', 409);
+export function projectManor(saved, { now, calendar, points, dailyDone = [false, false, false], memberActive = false, supplyEligibility = {} }) {
+  if (![MANOR_VERSION, 'knowledge-manor-v6', 'knowledge-manor-v5', 'knowledge-manor-v4', 'knowledge-manor-v3', 'knowledge-manor-v2', 'knowledge-manor-v1'].includes(saved.version)) throw new ManorError('MANOR_VERSION_UNSUPPORTED', 409);
   const s = structuredClone(saved);
   if (s.version === 'knowledge-manor-v1') {
     s.emptyCastStreak = 0;
@@ -121,6 +123,7 @@ export function projectManor(saved, { now, calendar, points, dailyDone = [false,
   s.weekKey = calendar.weekKey;
   s.calendarTimezone = calendar.timezone || null;
   s.calendarOffsetMinutes = calendar.utcOffsetMinutes;
+  s.memberActive = memberActive === true;
   s.wallet = points;
   s.dailyDone = [...dailyDone];
   s.supplyEligibility = { ...supplyEligibility, 'dex-30': Object.keys(s.discoveries).filter(k => Object.hasOwn(MANOR_SPECIES, k)).length >= 30 };
@@ -137,7 +140,15 @@ const commandCatalog = Object.freeze({
     return result;
   },
   water(s, a) { if (a.length !== 1) invalid(); return model.water(s, indices(a[0])); },
-  harvest(s, a) { if (a.length !== 1) invalid(); return model.harvest(s, indices(a[0])); },
+  waterRegrowth(s, a) { if (a.length !== 1) invalid(); return model.waterRegrowth(s, indices(a[0])); },
+  harvest(s, a) {
+    if (a.length < 1 || a.length > 2 || (a.length === 2 && typeof a[1] !== 'boolean')) invalid();
+    return model.harvest(s, indices(a[0]), a[1]);
+  },
+  claimMemberSupply(s, a) {
+    if (a.length !== 1 || !['water', 'seed', 'fertilizer', 'all'].includes(a[0])) invalid();
+    return model.claimMemberSupply(s, a[0]);
+  },
   fertilize(s, a) {
     if (a.length < 2 || a.length > 3) invalid();
     return model.fertilize(s, integer(a[0], 0, model.RULES.plotCount - 1), key(a[1], model.FERT), a.length === 2 ? 1 : integer(a[2], 1));

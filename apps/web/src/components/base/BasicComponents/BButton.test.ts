@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, reactive } from 'vue';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import icon from '@/config/icon';
 import BButton from './BButton.vue';
 
 const buttonSource = readFileSync(resolve(process.cwd(), 'src/components/base/BasicComponents/BButton.vue'), 'utf8');
@@ -98,5 +99,59 @@ describe('BButton loading content', () => {
     }
     button.click();
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('BButton opt-in presentation', () => {
+  it('keeps legacy slotted children directly on the native default button', () => {
+    const { host } = mountButton({}, () => h('strong', 'Save'));
+    const button = host.querySelector('button')!;
+    expect(button.classList.contains('default_btn')).toBe(true);
+    expect([...button.children].map((child) => child.tagName)).toEqual(['STRONG']);
+  });
+
+  it('renders an outlined action with a decorative leading icon replaced in place while loading', async () => {
+    const props = reactive({ type: 'secondary', leadingIcon: icon.infrastructure.refresh, loading: false });
+    const { host } = mountButton(props);
+    const button = host.querySelector('button')!;
+    const box = button.firstElementChild!;
+    expect(button.classList.contains('secondary_btn')).toBe(true);
+    expect(box.getAttribute('aria-hidden')).toBe('true');
+    props.loading = true;
+    await nextTick();
+    expect(button.firstElementChild).toBe(box);
+    expect(box.querySelector('.btn-leading-hidden')).not.toBeNull();
+    expect(box.querySelector('.btn-spinner')).not.toBeNull();
+    expect(button.textContent).toBe('Save');
+    expect(button.disabled).toBe(true);
+  });
+
+  it('restores the trailing indicator after loading without changing the label or the pressed state', async () => {
+    const props = reactive({ type: 'ghost', size: 'inline', 'aria-pressed': true, trailingChevron: true, loading: false });
+    const { host, onClick } = mountButton(props);
+    const button = host.querySelector('button')!;
+    props.loading = true;
+    await nextTick();
+    expect(button.querySelector('.btn-chevron')).toBeNull();
+    expect(button.querySelectorAll('.btn-spinner')).toHaveLength(1);
+    expect(button.textContent).toBe('Save');
+    button.click();
+    expect(onClick).not.toHaveBeenCalled();
+    props.loading = false;
+    await nextTick();
+    expect(button.querySelector('.btn-chevron')).not.toBeNull();
+    expect(button.querySelector('.btn-spinner')).toBeNull();
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    button.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the chevron and muted tone only when requested', () => {
+    const { host } = mountButton({ type: 'text', tone: 'muted', trailingChevron: true });
+    const button = host.querySelector('button')!;
+    expect(button.classList.contains('text_btn--muted')).toBe(true);
+    expect(button.lastElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.textContent).toBe('Save');
   });
 });

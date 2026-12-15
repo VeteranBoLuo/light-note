@@ -5,6 +5,20 @@ import {
   formatWeeklyReportExperience,
 } from "./notificationPresentation.js";
 describe("shared notification presentation", () => {
+  it("localizes follow notices and treats display names as literal text", () => {
+    const type = "community_feed";
+    const meta = { kind: "follow", actorName: "小$&菠萝" };
+    expect(notificationPresentation({ type, meta }, "zh-CN")).toEqual({
+      title: "小$&菠萝 关注了你",
+      content: "",
+    });
+    expect(
+      notificationPresentation({ type, meta: JSON.stringify(meta) }, "en-US").title,
+    ).toBe("小$&菠萝 followed you");
+    expect(notificationPresentation({ type, meta: { kind: "follow" } }).title)
+      .toBe("有人关注了你");
+  });
+
   it("summarizes batch review results and gives individual results a readable outcome", () => {
     const item = {
       type: "public_resource",

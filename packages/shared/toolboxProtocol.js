@@ -12,7 +12,7 @@ export const TOOLBOX_IMAGE_TYPES = Object.freeze(["image/jpeg", "image/png", "im
  * 知识库服务只读写当前账号的必要结构、引用与推进状态，不复制资料正文。
  */
 export const TOOLBOX_PROTOCOL_VERSION = 1;
-export const TOOLBOX_PRICING_VERSION = "toolbox-billing-v2";
+export const TOOLBOX_PRICING_VERSION = "toolbox-billing-v3";
 export const TOOLBOX_PROCESSING_REQUIREMENT_MAX_CHARS = 1_000;
 
 export const TOOLBOX_BILLING_MEDIA = Object.freeze(["free", "points", "ai_quota"]);
@@ -105,8 +105,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "idea_to_draft",
     phase: "launch",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: { kind: "prompt", minItems: 0, maxItems: 0 },
     output: {
       artifactType: "note_draft",
@@ -119,8 +118,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "material_to_note",
     phase: "launch",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: {
       kind: "resources",
       minItems: 1,
@@ -138,8 +136,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "research_brief",
     phase: "launch",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: {
       kind: "resources",
       minItems: 1,
@@ -157,8 +154,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "concept_map",
     phase: "launch",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: {
       kind: "resources",
       minItems: 1,
@@ -176,8 +172,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "source_comparison",
     phase: "next",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: {
       kind: "resources",
       minItems: 2,
@@ -195,8 +190,7 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "knowledge_audit",
     phase: "launch",
     executionMode: "ai_skill",
-    billingMedium: "points",
-    billingMedia: ["points", "ai_quota"],
+    billingMedium: "ai_quota",
     input: {
       kind: "resources",
       minItems: 2,
@@ -320,8 +314,8 @@ export const TOOLBOX_TOOL_CATALOG = Object.freeze([
     id: "ocr_to_text",
     phase: "next",
     executionMode: "worker",
-    billingMedium: "points",
-    billingMedia: ["ai_quota", "points", "free"],
+    billingMedium: "ai_quota",
+    billingMedia: ["ai_quota", "free"],
     input: {
       kind: "documents",
       minItems: 1,

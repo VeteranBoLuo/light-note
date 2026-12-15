@@ -258,6 +258,11 @@
     // BSelect 的下拉层会 Teleport 到 body。只有“触发器确实位于当前 Popover 内”的下拉层
     // 才属于内部交互；页面上其他 BSelect 仍应关闭当前 Popover，避免旧浮层残留并遮挡新控件。
     if (t instanceof Element) {
+      // Teleport 的子菜单及其二次确认不能被判为点击外部。
+      if (t.closest('.bAlert-bg')) return;
+      const menuId = t.closest<HTMLElement>('.b-action-menu-panel')?.dataset.actionMenuId;
+      if (menuId && Array.from(panelRef.value?.querySelectorAll<HTMLElement>('.b-action-menu-anchor.is-menu-open') || [])
+        .some(anchor => anchor.dataset.actionMenuId === menuId)) return;
       const dropdown = t.closest<HTMLElement>('.select-dropdown[data-b-select-id]');
       const selectId = dropdown?.dataset.bSelectId;
       const ownedByPanel = Array.from(
@@ -272,6 +277,7 @@
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !open.value) return;
     const openPanels = document.querySelectorAll<HTMLElement>('.b-popover-panel[data-open]');
     if (panelRef.value !== openPanels.item(openPanels.length - 1)) return;
+    if (panelRef.value?.querySelector('.b-action-menu-anchor.is-menu-open') || document.querySelector('.bAlert-bg')) return;
     // Capture runs before BSelect's target handler. Let an owned open select
     // consume Escape first, including its search input teleported to body.
     if (event.target instanceof Element) {

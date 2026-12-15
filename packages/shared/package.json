@@ -9,6 +9,14 @@
     "test": "vitest run"
   },
   "exports": {
+    "./search-pinyin": {
+      "types": "./searchPinyin.d.ts",
+      "default": "./searchPinyin.js"
+    },
+    "./feature-navigation": {
+      "types": "./featureNavigation.d.ts",
+      "default": "./featureNavigation.js"
+    },
     "./cloud-upload": {
       "types": "./cloudUpload.d.ts",
       "default": "./cloudUpload.js"
@@ -28,6 +36,10 @@
     "./community-chat-inline-emojis": {
       "types": "./communityChatInlineEmojis.d.ts",
       "default": "./communityChatInlineEmojis.js"
+    },
+    "./community-chat-links": {
+      "types": "./communityChatLinks.d.ts",
+      "default": "./communityChatLinks.js"
     },
     "./community-chat-attachments": {
       "types": "./communityChatAttachments.d.ts",
@@ -145,6 +157,7 @@
   },
   "dependencies": {
     "katex": "0.18.2",
-    "marked": "^17.0.6"
+    "marked": "^17.0.6",
+    "pinyin-pro": "^3.29.5"
   }
 }

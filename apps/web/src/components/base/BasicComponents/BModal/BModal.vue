@@ -28,7 +28,10 @@
         tabindex="-1"
         @keydown="handleModalKeydown"
       >
-        <div class="modal-header">
+        <span v-if="!showHeader" :id="modalTitleId" class="modal-accessible-title">
+          {{ title || t('common.defaultTitle') }}
+        </span>
+        <div v-else class="modal-header">
           <template v-if="isMobileFullscreen && $slots.mobileHeader">
             <span :id="modalTitleId" class="modal-accessible-title">
               {{ title || t('common.defaultTitle') }}
@@ -39,8 +42,12 @@
             <div :id="modalTitleId" class="modal-title">
               <slot name="title">{{ title || t('common.defaultTitle') }}</slot>
             </div>
+            <slot name="headerActions" />
             <BButton
               class="modal-close"
+              type="ghost"
+              size="inline"
+              icon-only
               :disabled="props.closeDisabled"
               :aria-label="t('common.close')"
               @click="handleClose"
@@ -56,7 +63,7 @@
           <div class="modal-footer">
             <b-space>
               <b-button type="primary" @click="$emit('ok')">{{ t('common.confirm') }}</b-button>
-              <b-button @click="handleClose">{{ t('common.cancel') }}</b-button>
+              <b-button type="secondary" @click="handleClose">{{ t('common.cancel') }}</b-button>
             </b-space>
           </div>
         </slot>
@@ -88,6 +95,8 @@
     defineProps<{
       title?: string;
       maskClosable?: boolean; // 点击遮罩层关闭
+      /** 内容自带标题栏时仅保留弹窗的无障碍名称。 */
+      showHeader?: boolean;
       showFooter?: boolean; // 是否显示底部
       escClosable?: boolean; // 按下esc关闭
       top?: string;
@@ -108,6 +117,7 @@
     {
       title: '',
       maskClosable: true,
+      showHeader: true,
       showFooter: true,
       escClosable: true,
       top: '50%',
@@ -189,6 +199,7 @@
 
   function resolveInitialFocusElement() {
     if (!props.initialFocus || !modalRef.value) return null;
+    if (props.initialFocus === ':scope') return modalRef.value;
     try {
       return modalRef.value.querySelector<HTMLElement>(props.initialFocus);
     } catch {
@@ -223,7 +234,7 @@
     }
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === modalRef.value)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -349,27 +360,6 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
-  }
-
-  .modal-close.b_btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--ui-control-28, 28px);
-    height: var(--ui-control-28, 28px);
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--desc-color);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: all 0.15s ease;
-    padding: 0;
-
-    &:hover {
-      background: var(--menu-item-h-bg-color);
-      color: var(--text-color);
-    }
   }
 
   .modal-content {

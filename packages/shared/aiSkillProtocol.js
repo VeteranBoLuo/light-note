@@ -1,7 +1,26 @@
+export const AI_TODO_EXTRACTION_MAX_CHARS = 20_000;
+export const AI_TODO_EXTRACTION_MEMBER_CHARS = 5_000;
 export const AI_SKILL_PROTOCOL_VERSION = 1;
+export const AI_EXCERPT_MAX_CHARS = 4000;
+export const AI_PDF_EXCERPT_MAX_CHARS = AI_EXCERPT_MAX_CHARS;
 export const AI_DOCUMENT_SUMMARY_MAX_CHARS = 100_000;
 // 标签问答与目录问答共用同一项安全上限。前后端必须从这里读取，避免界面提示与服务端拒绝阈值漂移。
 export const AI_SCOPED_CONVERSATION_MAX_RESOURCES = 50;
+export const AI_TAG_MAX_RESOURCES = 500;
+
+// Recognize explicit per-step character caps. Other free-form requirements go to the model unchanged.
+export function todoRewriteCharacterLimit(instruction) {
+  const clauses = String(instruction || "").split(/[,，。;；\n]/u);
+  const limits = [];
+  for (const clause of clauses) {
+    const text = clause.trim();
+    const match = text.match(/^(?:每(?:一)?(?:项|条|步)(?:骤)?\s*)?(?:不超过|最多|至多|不多于)\s*(\d+)\s*(?:个)?(?:字符|字)(?!母)/u)
+      || text.match(/^(?:每(?:一)?(?:项|条|步)(?:骤)?\s*)?(\d+)\s*个?(?:字符|字)(?:以内|以下)/u)
+      || text.match(/^(?:(?:each|every) (?:step|item)\s*)?(?:at most|up to|no more than)\s+(\d+)\s+characters?\b/i);
+    if (match && Number(match[1]) > 0) limits.push(Number(match[1]));
+  }
+  return limits.length ? Math.min(...limits) : null;
+}
 
 export const AI_SKILL_STATUSES = Object.freeze([
   "completed",
@@ -327,6 +346,27 @@ export function hasUsableBookmarkFields(value) {
   );
 }
 
+const relatedEvidenceKinds = {
+  bookmark: ["title", "bookmarkText"],
+  note: ["title", "noteText"],
+  file: ["fileName", "fileText", "folder", "folderTags", "tag"],
+};
+
+export function isTodoRelatedResourceList(items) {
+  if (!Array.isArray(items) || items.length > 8) return false;
+  const seen = new Set();
+  return items.every((item) => {
+    if (!item || typeof item.type !== "string" ||
+        !Object.hasOwn(relatedEvidenceKinds, item.type) ||
+        !relatedEvidenceKinds[item.type].includes(item.kind)) return false;
+    if (![item.id, item.title, item.evidence].every(value => typeof value === "string" && value.trim())) return false;
+    const key = item.type + ":" + item.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function validateAiSkillResponse(input) {
   const value = assertPlainObject(
     input,
@@ -389,6 +429,10 @@ export function validateAiSkillResponse(input) {
   }
   if (status === "failed" && !value.error)
     protocolError("AI_SKILL_ERROR_REQUIRED", "失败终态必须包含 error");
+  if (skillId === "todo.related_resources" && status === "completed" &&
+      (result?.kind !== "field_suggestions" || !isTodoRelatedResourceList(result.items))) {
+    protocolError("AI_SKILL_RESULT_INVALID", "待办推荐资料格式无效");
+  }
   if (
     skillId === "bookmark.parse_url" &&
     ["completed", "preview_ready", "needs_confirmation"].includes(status) &&

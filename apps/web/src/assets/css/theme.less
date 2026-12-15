@@ -6,6 +6,30 @@ html[data-theme='night'] {
   color-scheme: dark;
 }
 
+/* 实底按钮使用白字。轻量按钮的前景和底色按主题配对。 */
+:root {
+  --button-primary-bg: #5b54e5;
+  --button-primary-hover: #5048d6;
+  --button-primary-pressed: #433bbd;
+  --button-danger-bg: #c72b48;
+  --button-danger-hover: #b21d3b;
+  --button-danger-pressed: #991b36;
+  --button-outline: #ccd0df;
+  --button-soft-fg: #5146d9;
+  --button-soft-bg: #eeedff;
+  --button-soft-hover: #e4e1ff;
+  --button-soft-pressed: #d9d6ff;
+  --button-ghost-fg: #565c71;
+  --button-ghost-hover: #f2f3f8;
+  --button-ghost-pressed: #e5e7f0;
+  --button-danger-fg: #bd2743;
+  --button-danger-wash: #fff0f2;
+  --button-danger-wash-pressed: #ffe2e8;
+  --button-disabled-bg: #f6f6f8;
+  --button-disabled-fg: #898c95;
+  --button-disabled-stripe: #eeeef1;
+}
+
 /* 云空间封面操作叠在用户内容上，浅深主题共用同一对比度。 */
 :root {
   --cloud-file-cover-action-color: #fff;
@@ -14,6 +38,8 @@ html[data-theme='night'] {
 }
 
 [data-theme='day'] {
+  --search-hit-bg: #ffda75;
+  --search-hit-text: #352606;
   --chat-link-card-border: var(--workspace-border);
   --chat-link-card-icon-surface: #f5f0ff;
   --chat-link-card-detail: #5746b2;
@@ -165,12 +191,14 @@ html[data-theme='night'] {
   --background-color: #ffffff;
   --surface-page-bg: var(--background-color);
   --surface-panel-bg: #f6f7fb;
+  --todo-recovery-symbol-color: #bc4d38;
+  --todo-recovery-symbol-bg: #fff1ed;
+  --todo-recovery-reference-bg: #fafafd;
   --surface-card-bg: #ffffff;
   --surface-card-hover-bg: #f0eeff;
   --surface-raised-background: linear-gradient(145deg, #ffffff 0%, #f8f9ff 100%);
   --surface-border-color: #e6e9f2;
   --batch-toggle-accent: #615ced;
-  --batch-toggle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 1px 2px rgba(22, 27, 45, 0.08);
   --surface-divider-color: #edf0f6;
   --modal-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
   --surface-card-shadow: 0 12px 30px -28px rgba(38, 49, 95, 0.32);
@@ -380,6 +408,23 @@ html[data-theme='night'] {
 }
 
 [data-theme='night'] {
+  --button-outline: #626779;
+  --button-soft-fg: #bbb6ff;
+  --button-soft-bg: #403c63;
+  --button-soft-hover: #453f69;
+  --button-soft-pressed: #494469;
+  --button-ghost-fg: #b6bccf;
+  --button-ghost-hover: #393c47;
+  --button-ghost-pressed: #454955;
+  --button-danger-fg: #ff93a8;
+  --button-danger-wash: #4c303f;
+  --button-danger-wash-pressed: #602d42;
+  --button-disabled-bg: #35373f;
+  --button-disabled-fg: #838691;
+  --button-disabled-stripe: #3d3f47;
+
+  --search-hit-bg: #dbab4e;
+  --search-hit-text: #21190b;
   --chat-link-card-border: #827b96;
   --chat-link-card-icon-surface: #453d5a;
   --chat-link-card-detail: #c9bff5;
@@ -504,11 +549,13 @@ html[data-theme='night'] {
   --background-color: #1c1e24;
   --surface-page-bg: var(--background-color);
   --surface-panel-bg: #252933;
+  --todo-recovery-symbol-color: #ff9c85;
+  --todo-recovery-symbol-bg: #37262a;
+  --todo-recovery-reference-bg: #191b20;
   --surface-card-bg: #2e333e;
   --surface-raised-background: linear-gradient(145deg, #353b47 0%, #2f3440 100%);
   --surface-border-color: #3b4351;
   --batch-toggle-accent: #a39cff;
-  --batch-toggle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.2);
   --surface-divider-color: #343b48;
   --modal-shadow: 0 0 0 1px var(--surface-border-color);
   --surface-card-shadow: 0 12px 28px -22px rgba(0, 0, 0, 0.78);
@@ -748,4 +795,10 @@ html[data-theme='night'] {
   --workbench-table-header-bg: rgba(58, 66, 85, 0.74);
   --workbench-table-row-hover-bg: rgba(84, 96, 126, 0.24);
   --workbench-table-row-hover-border: rgba(135, 151, 196, 0.3);
+}
+
+mark.gs-highlight {
+  background: var(--search-hit-bg);
+  color: var(--search-hit-text);
+  border-radius: var(--ui-space-3, 3px);
 }

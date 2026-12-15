@@ -20,18 +20,20 @@ export const ANNUAL_REPORT_CHAPTERS = Object.freeze([
 /** 少数据账号只展示封面、实际记录与海报。 */
 export const ANNUAL_REPORT_LIGHT_CHAPTERS = Object.freeze(['cover', 'overview', 'poster']);
 
+const OPEN_2026 = '2027-01-01T00:00:00.000+08:00';
+
 export const ANNUAL_REPORTS = Object.freeze({
   2026: Object.freeze({
     year: 2026,
     announcementId: 'annual-report-2026',
     achievementKey: 'annual_review_2026',
     // 普通账号的开放时刻；Root 与测试账号可提前查看用于线上验收。
-    openFrom: '2026-12-15T00:00:00.000+08:00',
+    openFrom: OPEN_2026,
     // 入口（成长中心按钮、「今日」入口行）截止；报告页本身长期可访问。
     entryUntil: '2027-02-01T00:00:00.000+08:00',
     // 站内通知只在这几天的 10:00 检查发送，服务重启后次日补发，同一账号最多一次。
-    noticeFrom: '2026-12-15T00:00:00.000+08:00',
-    noticeUntil: '2026-12-22T00:00:00.000+08:00',
+    noticeFrom: OPEN_2026,
+    noticeUntil: '2027-01-08T00:00:00.000+08:00',
   }),
 });
 
@@ -59,7 +61,7 @@ export function isAnnualReportEntryWindow(definition, now = Date.now()) {
 }
 
 export function isAnnualReportNoticeWindow(definition, now = Date.now()) {
-  if (!definition) return false;
+  if (!isAnnualReportOpen(definition, now)) return false;
   const timestamp = toTimestamp(now);
   const from = Date.parse(definition.noticeFrom);
   const until = Date.parse(definition.noticeUntil);

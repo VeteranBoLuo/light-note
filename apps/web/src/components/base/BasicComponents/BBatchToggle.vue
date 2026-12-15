@@ -1,5 +1,6 @@
 <template>
   <BButton
+    type="secondary"
     class="b-batch-toggle"
     :class="[`b-batch-toggle--${size}`, { 'is-active': active }]"
     :size="size"
@@ -61,11 +62,7 @@
     gap: var(--batch-toggle-gap, 0.5em);
     height: var(--batch-toggle-height, var(--_batch-height));
     padding: 0 var(--batch-toggle-padding-x, var(--_batch-padding-x));
-    border: 1px solid var(--surface-border-color);
     border-radius: var(--batch-toggle-radius, var(--_batch-radius));
-    background: var(--primary-btn-bg-color);
-    color: var(--text-color);
-    box-shadow: var(--batch-toggle-shadow);
     font-size: var(--batch-toggle-font-size, var(--_batch-font-size));
     font-weight: 500;
     line-height: 1;
@@ -88,7 +85,8 @@
       --_batch-radius: 12px;
     }
 
-    &.is-active {
+    &.is-active:where(:enabled, .loading),
+    &.is-active:not(:disabled):hover {
       border-color: var(--batch-toggle-accent);
       color: var(--batch-toggle-accent);
     }
@@ -96,11 +94,6 @@
     &:focus-visible {
       outline: 2px solid var(--batch-toggle-accent);
       outline-offset: 3px;
-    }
-
-    &:disabled {
-      box-shadow: none;
-      cursor: not-allowed;
     }
 
     &.loading .b-batch-toggle__icon {
@@ -135,26 +128,10 @@
     }
   }
 
-  @media (hover: hover) and (pointer: fine) {
-    .b-batch-toggle.b_btn:not(:disabled):hover {
-      background: var(--primary-btn-h-bg-color);
-      border-color: var(--desc-color);
-
-      &.is-active {
-        border-color: var(--batch-toggle-accent);
-      }
-    }
-  }
-
   @media (max-width: 767px) {
     .b-batch-toggle.b_btn {
       min-height: 44px;
     }
-  }
-
-  :global(html.light-note-mobile-rendering .b-batch-toggle.b_btn) {
-    // 渲染兼容档可能在桌面预览启用；尺寸仍由视口与组件 size 决定。
-    box-shadow: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

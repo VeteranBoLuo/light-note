@@ -69,6 +69,66 @@ afterEach(() => {
 });
 
 describe('BSelect keyboard interaction', () => {
+  it('整行选择时点击字段名也能打开，选中后仍保留原始值和无障碍名称', async () => {
+    const { host, value } = mountSelect(false, {}, 'single', { variant: 'row', rowLabel: '保存位置' });
+    const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+    expect(trigger.getAttribute('aria-label')).toBe('保存位置');
+    host.querySelector<HTMLElement>('.select-row-label')!.click();
+    await nextTick();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    document.querySelectorAll<HTMLElement>('[role="option"]')[1].click();
+    await nextTick();
+    expect(value.value).toBe('first');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.textContent).toContain('First available');
+  });
+
+  it('标准表单可连续选择多个搜索结果，Escape 收起面板并将焦点还给原字段', async () => {
+    const { host, value } = mountSelect(true, { ariaLabel: '关联标签' }, 'multiple', {
+      variant: 'default',
+      searchInDropdown: true,
+    });
+    const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+    pressKey(trigger, 'ArrowDown');
+    await nextTick();
+    const search = document.querySelector<HTMLInputElement>('.select-search-input')!;
+    expect(document.activeElement).toBe(search);
+    for (const query of ['First', 'Second']) {
+      search.value = query;
+      search.dispatchEvent(new Event('input'));
+      await nextTick();
+      pressKey(search, 'Enter');
+      await nextTick();
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    }
+    expect(value.value).toEqual(['first', 'second']);
+    pressKey(search, 'Escape');
+    await nextTick();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('紧凑筛选区分默认空字符串和数值 0，切回默认项后仍能识别选中项', async () => {
+    const { host } = mountSelect(false, {}, 'single', {
+      variant: 'compact',
+      options: [
+        { label: '全部优先级', value: '' },
+        { label: '低', value: 0 },
+      ],
+    });
+    const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+    for (const label of ['全部优先级', '低', '全部优先级']) {
+      trigger.click();
+      await nextTick();
+      expect(trigger.textContent).toContain(label);
+      const selected = document.querySelectorAll('[role="option"][aria-selected="true"]');
+      expect(selected).toHaveLength(1);
+      expect(selected[0].textContent).toContain(label);
+      document.querySelector<HTMLElement>('[role="option"][aria-selected="false"]')!.click();
+      await nextTick();
+    }
+  });
+
   it.each([
     ['', 500],
     ['600', 700],
@@ -102,6 +162,29 @@ describe('BSelect keyboard interaction', () => {
     await nextTick();
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(document.body.querySelector('.select-search-input')).not.toBeNull();
+  });
+
+  it('单选的下拉搜索支持输入后回车选中，并将焦点还给触发器', async () => {
+    const { host, value } = mountSelect(true, { ariaLabel: 'Choose a list' }, 'single', { searchInDropdown: true });
+    const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
+    trigger.focus();
+    pressKey(trigger, 'Enter');
+    await nextTick();
+
+    const search = document.activeElement as HTMLInputElement;
+    expect(search).toBeInstanceOf(HTMLInputElement);
+    search.value = 'Second';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect([...document.body.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual([
+      'Second available',
+    ]);
+
+    pressKey(search, 'Enter');
+    await nextTick();
+    expect(value.value).toBe('second');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('支持为 Teleport 下拉层附加业务样式类', async () => {

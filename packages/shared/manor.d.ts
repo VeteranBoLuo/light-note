@@ -1,10 +1,12 @@
-export const MANOR_VERSION: 'knowledge-manor-v6';
+export const MANOR_VERSION: 'knowledge-manor-v7';
 export const MANOR_COMMANDS: readonly string[];
 export interface ManorState {
   version: string;
   now: number;
   wallet: number;
   adopted: boolean;
+  memberActive?: boolean;
+  memberSupply?: { water: number; seed: number; fertilizer: number };
   guide: string | null;
   water: number;
   xp: number;
@@ -36,6 +38,7 @@ export interface ManorContext {
   now: Date | string | number;
   points: number;
   calendar: { dayKey: string; weekKey: string; utcOffsetMinutes: number; timezone?: string };
+  memberActive?: boolean;
   dailyDone?: boolean[];
   supplyEligibility?: Record<string, boolean>;
   random?: () => number;

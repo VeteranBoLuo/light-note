@@ -272,11 +272,12 @@
   }
 
   function setRelativeScrollTop(top: number, behavior: ScrollBehavior = 'auto') {
-    const target = Math.max(0, Number(top) || 0);
+    const relativeTop = Number(top) || 0;
     if (props.scrollMode === 'ancestor') {
       const viewport = ancestorViewport();
       if (viewport) {
-        const ancestorTarget = Math.max(0, viewport.listOffset + target);
+        // A negative list-relative offset preserves the visible header above the first row.
+        const ancestorTarget = Math.max(0, viewport.listOffset + relativeTop);
         if (behavior === 'smooth' && typeof viewport.ancestor.scrollTo === 'function') {
           viewport.ancestor.scrollTo({ top: ancestorTarget, left: 0, behavior });
         } else viewport.ancestor.scrollTop = ancestorTarget;
@@ -286,6 +287,7 @@
     }
     const scroller = scrollerRef.value;
     if (!scroller) return;
+    const target = Math.max(0, relativeTop);
     if (behavior === 'smooth' && typeof scroller.scrollTo === 'function') {
       scroller.scrollTo({ top: target, left: 0, behavior });
       scrollTop.value = target;

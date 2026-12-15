@@ -2,6 +2,11 @@ const achievementGlyph = (content: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${content}</g></svg>`;
 
 export default {
+  account: {
+    mail: achievementGlyph('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/>'),
+    lock: achievementGlyph('<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>'),
+    hide: achievementGlyph('<path d="m3 3 18 18M9 7.5a10 10 0 0 1 3-.5c5.4 0 8.5 5 8.5 5a14 14 0 0 1-2.4 2.8M6 9a15 15 0 0 0-2.5 3s3.1 5 8.5 5a10 10 0 0 0 3-.5M10.4 10.4a2.3 2.3 0 0 0 3.2 3.2"/>'),
+  },
   payment: { alipay: '/payment-brands/alipay.png', afdian: '/payment-brands/afdian.png' },
   garden: {
     view: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M3.5 12s3.1-5 8.5-5s8.5 5 8.5 5s-3.1 5-8.5 5s-8.5-5-8.5-5Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.15" stroke="currentColor" stroke-width="1.7"/></svg>',
@@ -32,6 +37,7 @@ export default {
   },
   // 轻笺自研资源图标：统一 24 × 24、圆角线性轮廓，颜色由资源语义色控制。
   resource: {
+    cloud: achievementGlyph('<path d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>'),
     bookmark:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M7 4.75A2.25 2.25 0 0 1 9.25 2.5h5.5A2.25 2.25 0 0 1 17 4.75V20.5l-5-3.1l-5 3.1V4.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 7h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".55"/></svg>',
     note: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M6.5 2.75h7.25l3.75 3.75v14.75h-11V2.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.75 2.75V6.5h3.75M9.25 10.5h5.5M9.25 14h5.5M9.25 17.5h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -114,6 +120,8 @@ export default {
   },
   // 待办总览：对应原型中的「逾期 / 今日 / 本周」三个紫色概览符号。
   communityChat: {
+    reply:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="m10 5-6 6 6 6M4 11h9a7 7 0 0 1 7 7v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     defaultAvatar:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#615ced"/><circle cx="20" cy="15" r="7" fill="#fff"/><path d="M8.5 35c1.15-7.25 5-10.9 11.5-10.9S30.35 27.75 31.5 35" fill="#fff"/></svg>',
     poll: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v14H3.5V6A1.5 1.5 0 0 1 5 4.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 4.5V2.75h8V4.5M7.5 10h9M7.5 14h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m15.2 15.2l1.25 1.25l2.35-2.55" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -373,6 +381,8 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></g></svg>',
   },
   todo: {
+    priorityNormal: achievementGlyph('<path d="M6.5 9.5h11m-11 5h11"/>'),
+    priorityHigh: achievementGlyph('<path d="m6.5 11 5.5-5 5.5 5m-11 7 5.5-5 5.5 5"/>'),
     drag: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></g></svg>',
     repeat:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M6.5 7.5h10a3.5 3.5 0 0 1 3.5 3.5v.5M7.5 16.5h10A3.5 3.5 0 0 0 21 13"/><path d="m6.5 4.5l-3 3l3 3M17.5 13.5l3 3l-3 3"/></g></svg>',

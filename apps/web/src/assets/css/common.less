@@ -5,6 +5,16 @@
 }
 /*--------------------------IOS样式End-----------------------------*/
 
+// 统一接管浏览器焦点轮廓；低优先级让各组件保留自己的聚焦反馈。
+:where(:focus) {
+  outline: none;
+}
+
+:where(:focus-visible:not([tabindex='-1'])) {
+  outline: 2px solid var(--primary-color, #615ced);
+  outline-offset: 2px;
+}
+
 // Escape 保留实际焦点，统一隐藏浏览器因该按键显示的焦点环。
 html.light-note-hide-escape-focus-ring {
   --image-viewer-focus-ring-color: transparent;

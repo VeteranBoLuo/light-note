@@ -4,6 +4,13 @@
   background: var(--workspace-canvas);
   border-color: var(--workspace-border);
 }
+// 顶部与导航同色，内容滚走后才露出固定的细分隔线。用于页面自身的滚动容器。
+.workspace-panel-backdrop(@canvas: var(--workspace-canvas)) {
+  background:
+    linear-gradient(var(--surface-page-bg), var(--surface-page-bg)) top / 100% 1px no-repeat local,
+    linear-gradient(var(--surface-divider-color), var(--surface-divider-color)) top / 100% 1px no-repeat scroll,
+    linear-gradient(var(--surface-page-bg) var(--ui-space-24, 24px), @canvas var(--ui-layout-208, 208px));
+}
 // 浅色保留原白色区域；深色仍与目录/画布共用中性底色。
 .workspace-open-surface() {
   background: var(--workspace-open-canvas);

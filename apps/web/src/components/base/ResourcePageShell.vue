@@ -6,11 +6,12 @@
       `resource-page-shell--layout-${layout}`,
       {
         'resource-page-shell--with-back': showBack,
+        'resource-page-shell--compact-header': showHeader && compactHeader,
         'resource-page-shell--mobile-compact': compactMobileHeading,
       },
     ]"
   >
-    <header v-if="showHeader" class="resource-page-header">
+    <header v-if="showHeader" class="resource-page-header" :class="{ 'is-compact': compactHeader }">
       <BButton
         v-if="showBack"
         class="resource-page-back"
@@ -23,8 +24,8 @@
 
       <div class="resource-page-heading">
         <div class="resource-page-title-row">
-          <span class="resource-page-accent" aria-hidden="true"></span>
-          <h1>
+          <span v-if="!compactHeader" class="resource-page-accent" aria-hidden="true"></span>
+          <h1 :aria-description="compactHeader ? subtitle : undefined">
             <BButton
               v-if="titleActionable"
               class="resource-page-title-action"
@@ -40,7 +41,7 @@
           </h1>
           <slot name="meta" />
         </div>
-        <p v-if="subtitle">{{ subtitle }}</p>
+        <p v-if="subtitle && !compactHeader">{{ subtitle }}</p>
       </div>
 
       <div v-if="slots.actions" class="resource-page-actions">
@@ -48,6 +49,7 @@
       </div>
     </header>
 
+    <slot name="feedback" />
     <div class="resource-page-body">
       <slot />
     </div>
@@ -68,6 +70,7 @@
       layout?: 'contained' | 'workspace';
       showBack?: boolean;
       titleActionable?: boolean;
+      compactHeader?: boolean;
       compactMobileHeading?: boolean;
       showHeader?: boolean;
     }>(),
@@ -138,6 +141,31 @@
     align-items: center;
     gap: var(--ui-space-12, 12px);
     flex: 0 0 auto;
+  }
+
+  .resource-page-header.is-compact {
+    min-height: var(--ui-control-40, 40px);
+
+    .resource-page-title-action:focus-visible {
+      text-decoration: none;
+      outline: 2px solid var(--workspace-purple-text);
+      outline-offset: -2px;
+    }
+  }
+
+  // 查找与整理共用整行页头，工作区留白由各自内容区承担。
+  @media (min-width: 768px) {
+    .resource-page-shell--compact-header {
+      padding: 0;
+      gap: 0;
+
+      .resource-page-header.is-compact {
+        box-sizing: border-box;
+        min-height: var(--ui-layout-72, 72px);
+        padding: var(--ui-space-14, 14px) var(--ui-space-36, 36px);
+        border-bottom: 1px solid var(--workspace-border);
+      }
+    }
   }
 
   .resource-page-back {

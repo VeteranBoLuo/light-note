@@ -8,7 +8,11 @@ const GardenModel = (() => {
     // 过滤器另产 6 / 8 / 10 滴。每块地浇水 5 滴。
     dailyWaterTiers: DAILY_WATER_TIERS,
     dailyWater: DAILY_WATER_TIERS[2],
-    waterCap: 60,
+    waterCap: 100,
+    regrowthWater: 3,
+    regrowthWaterShare: 0.15,
+    regrowthWaterMaxHours: 3,
+    memberWater: 10,
     purifierCost: 240,
     purifierWater: 6,
     purifierLevels: Object.freeze([
@@ -203,7 +207,7 @@ const GardenModel = (() => {
     RULES.purifierLevels.filter(t=>t.gardenLevel===lv).forEach(t=>facilities.push(t.level===1?"海水过滤器":`海水过滤器 Lv.${t.level} 升级`));
     return { plots: plotsOpen(lv) - prev, crops: Object.keys(CROPS).filter((k) => CROPS[k].price !== null && CROPS[k].unlock === lv), facilities };
   }
-  const emptyPlot = (lastCrop = null) => ({ crop: null, planted: null, watered: null, accel: 0, done: 0, next: null, lastCrop,
+  const emptyPlot = (lastCrop = null) => ({ crop: null, planted: null, watered: null, accel: 0, done: 0, next: null, wateredRound: null, lastCrop,
     pollinated:false, pollinationPending:false });
 
   // ---------- 地块 ----------
@@ -287,6 +291,27 @@ const GardenModel = (() => {
     if (s.guide === "water" && done.includes(0)) { s.guide = null; s.discoveryGuide = "fish"; }
     return done;
   }
+  const GROWTH_TIME_EPSILON = 1e-9;
+  function quoteRegrowthWater(s, i) {
+    const p = s.plots[i];
+    if (!p?.crop || !p.done || CROPS[p.crop].type !== "multi" || p.wateredRound === p.done) return 0;
+    if (plotState(s, i) !== "growing") return 0;
+    const gain = Math.min(RULES.regrowthWaterMaxHours, cycle(s, p) * RULES.regrowthWaterShare, remaining(s, i));
+    return gain > GROWTH_TIME_EPSILON ? gain : 0;
+  }
+  function waterRegrowth(s, indices) {
+    const done = [];
+    for (const i of indices) {
+      const gain = quoteRegrowthWater(s, i);
+      if (!gain || s.water < RULES.regrowthWater) continue;
+      const p = s.plots[i];
+      s.water -= RULES.regrowthWater;
+      p.next = Math.max(s.now, p.next - gain);
+      p.wateredRound = p.done;
+      done.push({ i, gain });
+    }
+    return done;
+  }
   function discoverCrop(s, key) {
     const first = !s.cropDex[key];
     s.cropDex[key] ??= { first: day(s), count: 0 };
@@ -295,7 +320,7 @@ const GardenModel = (() => {
     return first;
   }
   // 收获物进仓库；月光兰每轮另产一份星辉肥。剪完花仍留在田中，不能重复领取。
-  function harvest(s, indices) {
+  function harvest(s, indices, replenish = false) {
     const out = [];
     for (const i of indices) {
       if (plotState(s, i) !== "ripe") continue;
@@ -323,18 +348,19 @@ const GardenModel = (() => {
       else if (p.done < c.harvests) {
         p.next = s.now + c.every;
         p.accel = 0;
+        if (replenish) waterRegrowth(s, [i]);
       } else if (c.type === "multi") Object.assign(p, emptyPlot(key));
       if (first) diary(s, `第一次收获「${c.name}」`);
       out.push({ i, key, xp, item: !!item, first, quantity:item?1+bonus:0, bonus, fertilizer:c.fertilizer||null });
     }
     return out;
   }
-  const FERT_TIME_EPSILON = 1e-9;
   function fertilizerRoom(s, i) {
     if (plotState(s, i) !== "growing") return 0;
     const p = s.plots[i];
+    // 旧轮次已记入 accel 的补水量无法与施肥拆分，下一轮收获时照常归零。
     const room = Math.min(cycle(s, p) * RULES.accelShare - p.accel, p.next - s.now);
-    return room > FERT_TIME_EPSILON ? room : 0;
+    return room > GROWTH_TIME_EPSILON ? room : 0;
   }
   // 详情预览与实际扣除共用上限。达到上限或成熟时，最后一份可以只发挥部分肥效。
   function quoteFertilizer(s, i, kind, quantity = 1) {
@@ -344,7 +370,7 @@ const GardenModel = (() => {
     if (!fert || !Number.isSafeInteger(stock) || stock < 1 || !room || !Number.isSafeInteger(quantity) || quantity < 1) {
       return { max: 0, used: 0, gain: 0 };
     }
-    const max = Math.min(stock, Math.ceil((room - FERT_TIME_EPSILON) / fert.hours));
+    const max = Math.min(stock, Math.ceil((room - GROWTH_TIME_EPSILON) / fert.hours));
     const used = Math.min(quantity, max);
     return { max, used, gain: Math.min(used * fert.hours, room) };
   }
@@ -494,6 +520,23 @@ const GardenModel = (() => {
     s.water += water;
     return { water, pending: pendingDailyWater(s) };
   }
+  function claimMemberSupply(s, kind) {
+    if (!s.adopted || !s.memberActive) return null;
+    const supply = s.memberSupply ||= { water: 0, seed: 0, fertilizer: 0 };
+    const water = kind === 'all' || kind === 'water'
+      ? Math.max(0, Math.min(RULES.memberWater - supply.water, RULES.waterCap - s.water)) : 0;
+    const seed = Number(!supply.seed && (kind === 'all' || kind === 'seed'));
+    const fertilizer = Number(!supply.fertilizer && (kind === 'all' || kind === 'fertilizer'));
+    if (!water && !seed && !fertilizer) return null;
+    s.water += water;
+    supply.water += water;
+    s.seeds.radish = (s.seeds.radish || 0) + seed;
+    supply.seed += seed;
+    s.fertilizers.rabbit = (s.fertilizers.rabbit || 0) + fertilizer;
+    supply.fertilizer += fertilizer;
+    return { water, seed, fertilizer, pendingWater: RULES.memberWater - supply.water };
+  }
+  const dailyCastLimit = s => RULES.dailyFree + (s.memberActive ? 2 : 0);
   function advance(s, hours) {
     if (s.casting || !Number.isFinite(hours) || hours < 0) return false;
     const oldDay = day(s);
@@ -711,9 +754,9 @@ const GardenModel = (() => {
     if (s.casting || s.firstCompanionPending) return null;
     if (!["bait", "rainbow",...Object.keys(BAIT_RECIPES)].includes(choice)) return null;
     let source;
-    if (s.freeUsed < RULES.dailyFree) {
+    if (s.freeUsed < dailyCastLimit(s)) {
+      source = s.freeUsed < RULES.dailyFree ? "free" : "member_free";
       s.freeUsed++;
-      source = "free";
     } else if (choice === "rainbow" && s.rainbowBait > 0) {
       s.rainbowBait--;
       source = "rainbow";
@@ -724,7 +767,7 @@ const GardenModel = (() => {
       s.craftedBait[choice]--;
       source=choice;
     } else return null;
-    if (source !== "free") s.preferredBait = choice;
+    if (source !== "free" && source !== "member_free") s.preferredBait = choice;
     s.casting = true;
     s.castPending = true;
     s.castSource = source;
@@ -1046,6 +1089,10 @@ const GardenModel = (() => {
     replantSeed,
     water,
     harvest,
+    waterRegrowth,
+    quoteRegrowthWater,
+    claimMemberSupply,
+    dailyCastLimit,
     fertilizerRoom,
     quoteFertilizer,
     fertilize,

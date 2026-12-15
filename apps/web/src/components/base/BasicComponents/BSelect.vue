@@ -3,7 +3,9 @@
     class="b-select"
     ref="containerRef"
     :data-b-select-id="selectId"
+    :data-variant="variant"
     :class="{
+      'is-highlighted': variant === 'compact' && highlighted,
       'is-multiple': isMultiple,
       'is-open': isOpen,
       'is-disabled': disabled,
@@ -21,7 +23,7 @@
       :aria-controls="usesInlineInput ? undefined : listboxId"
       :aria-haspopup="usesInlineInput ? undefined : 'listbox'"
       :aria-activedescendant="usesInlineInput ? undefined : activeOptionDomId"
-      :aria-label="usesInlineInput ? undefined : ariaLabel || undefined"
+      :aria-label="usesInlineInput ? undefined : ariaLabel || rowLabel || undefined"
       :aria-labelledby="usesInlineInput ? undefined : ariaLabelledby || undefined"
       @click="toggleOpen"
       @keydown="handleTriggerKeydown"
@@ -29,6 +31,10 @@
       @mouseleave="isHovering = false"
       ref="triggerRef"
     >
+      <span v-if="$slots.prefix || leadingIcon" class="select-prefix" aria-hidden="true">
+        <slot name="prefix"><SvgIcon v-if="leadingIcon" :src="leadingIcon" :size="16" /></slot>
+      </span>
+      <span v-if="variant === 'row' && rowLabel" class="select-row-label">{{ rowLabel }}</span>
       <!-- 单选：显示文字 -->
       <template v-if="!isMultiple">
         <input
@@ -48,7 +54,7 @@
           :aria-busy="loading || undefined"
           :aria-controls="listboxId"
           :aria-activedescendant="activeOptionDomId"
-          :aria-label="ariaLabel || undefined"
+          :aria-label="ariaLabel || rowLabel || undefined"
           :aria-labelledby="ariaLabelledby || undefined"
           :aria-invalid="editable && !inlineInputValid ? 'true' : undefined"
           :disabled="disabled"
@@ -58,8 +64,16 @@
           @blur="handleInlineBlur"
           @keydown.stop="handleTriggerKeydown"
         />
-        <span v-else class="select-text" :class="{ 'is-placeholder': !displayText }">
-          <slot name="selected-label" :value="value">{{ displayText || placeholderText }}</slot>
+        <span
+          v-else
+          class="select-text"
+          :class="{ 'is-placeholder': !displayText, 'truncate-start': truncateStart }"
+          :title="truncateStart ? displayText : undefined"
+        >
+          <slot name="selected-label" :value="value">
+            <bdi v-if="truncateStart">{{ displayText || placeholderText }}</bdi>
+            <template v-else>{{ displayText || placeholderText }}</template>
+          </slot>
         </span>
       </template>
 
@@ -87,28 +101,39 @@
       <div
         ref="dropdownRef"
         class="select-dropdown"
-        :id="listboxId"
-        role="listbox"
-        :aria-multiselectable="isMultiple || undefined"
-        :aria-busy="loading || undefined"
+        :data-variant="variant"
+        :id="searchInDropdown ? undefined : listboxId"
+        :role="searchInDropdown ? undefined : 'listbox'"
+        :aria-multiselectable="(!searchInDropdown && isMultiple) || undefined"
+        :aria-busy="(!searchInDropdown && loading) || undefined"
         :data-b-select-id="selectId"
-        :class="[dropdownClassName, { 'has-footer': $slots['dropdown-footer'], 'is-tag-tone': chipTone === 'tag' }]"
+        :class="[
+          dropdownClassName,
+          {
+            'has-footer': $slots['dropdown-footer'],
+            'is-tag-tone': chipTone === 'tag',
+            'has-dropdown-search': constrainedPanel,
+          },
+        ]"
         v-show="isOpen"
         :style="[dropdownStyle, { zIndex: dropdownZIndex }]"
         @click.stop
+        @keydown="handleDropdownKeydown"
       >
-        <div v-if="showSearch && isMultiple" class="select-search-bar">
+        <div v-if="showSearch && (isMultiple || searchInDropdown)" class="select-search-bar">
+          <SvgIcon v-if="variant" class="select-search-icon" :src="icon.navigation.phone_search" :size="16" aria-hidden="true" />
           <input
+            ref="dropdownSearchRef"
             v-model="searchText"
             class="select-search-input"
-            :placeholder="t('common.searchPlaceholder')"
+            :placeholder="searchPlaceholder || t('common.searchPlaceholder')"
             role="combobox"
             aria-autocomplete="list"
             :aria-expanded="isOpen"
             :aria-busy="loading || undefined"
             :aria-controls="listboxId"
             :aria-activedescendant="activeOptionDomId"
-            :aria-label="ariaLabel || undefined"
+            :aria-label="ariaLabel || rowLabel || undefined"
             :aria-labelledby="ariaLabelledby || undefined"
             @click.stop
             @input="handleSearchInput"
@@ -116,28 +141,47 @@
           />
         </div>
         <div
-          v-for="(item, optionIndex) in filteredOptions"
-          :key="item.value"
-          :id="optionDomId(optionIndex)"
-          class="select-option"
-          :class="{
-            'is-selected': isSelected(item.value),
-            'is-disabled': item.disabled,
-            'is-active': activeOptionIndex === optionIndex,
-          }"
-          role="option"
-          :aria-selected="isSelected(item.value)"
-          :aria-disabled="Boolean(item.disabled)"
-          @click="selectOption(item)"
+          ref="optionsRef"
+          class="select-options"
+          :id="searchInDropdown ? listboxId : undefined"
+          :role="searchInDropdown ? 'listbox' : 'presentation'"
+          :aria-label="searchInDropdown ? ariaLabel || rowLabel || undefined : undefined"
+          :aria-labelledby="searchInDropdown ? ariaLabelledby || undefined : undefined"
+          :aria-multiselectable="(searchInDropdown && isMultiple) || undefined"
+          :aria-busy="(searchInDropdown && loading) || undefined"
         >
-          <span v-if="isMultiple" class="select-option-check">
-            <span v-if="isSelected(item.value)" class="check-icon">&#10003;</span>
-          </span>
-          <span class="select-option-label">{{ item.label }}</span>
+          <div
+            v-for="(item, optionIndex) in filteredOptions"
+            :key="item.value"
+            :id="optionDomId(optionIndex)"
+            class="select-option"
+            :class="{
+              'is-selected': isSelected(item.value),
+              'is-disabled': item.disabled,
+              'is-active': activeOptionIndex === optionIndex,
+            }"
+            role="option"
+            :aria-selected="isSelected(item.value)"
+            :aria-disabled="Boolean(item.disabled)"
+            @click="selectOption(item)"
+          >
+            <span v-if="isMultiple" class="select-option-check" aria-hidden="true">
+              <span v-if="isSelected(item.value)" class="check-icon">&#10003;</span>
+            </span>
+            <slot v-if="variant" name="option-prefix" :option="item" />
+            <span class="select-option-label">{{ item.label }}</span>
+            <SvgIcon
+              v-if="variant && !isMultiple && isSelected(item.value)"
+              class="select-tick"
+              :src="icon.organize.check"
+              :size="17"
+              aria-hidden="true"
+            />
+          </div>
+          <div v-if="filteredOptions.length === 0" class="select-no-data">{{ t('common.noMatch') }}</div>
         </div>
-        <div v-if="filteredOptions.length === 0" class="select-no-data">{{ t('common.noMatch') }}</div>
         <div v-if="$slots['dropdown-footer']" class="select-dropdown-footer">
-          <slot name="dropdown-footer" />
+          <slot name="dropdown-footer" :close="closeDropdownSearch" />
         </div>
       </div>
     </Teleport>
@@ -156,10 +200,18 @@
   const props = withDefaults(
     defineProps<{
       options: BaseOptions[];
+      /** 不指定样式时保留已接入的时间输入、分页等专用外观。 */
+      variant?: 'default' | 'row' | 'compact';
+      rowLabel?: string;
+      leadingIcon?: string;
+      highlighted?: boolean;
+      truncateStart?: boolean;
       placeholder?: string;
       allowClear?: boolean;
       mode?: 'single' | 'multiple';
       showSearch?: boolean;
+      searchInDropdown?: boolean;
+      searchPlaceholder?: string;
       filterOption?: (value: string, option: BaseOptions) => boolean;
       maxTagCount?: number;
       chipTone?: 'default' | 'tag';
@@ -198,6 +250,7 @@
   const emit = defineEmits<{
     change: [value: any];
     search: [value: string];
+    openChange: [open: boolean];
     validityChange: [valid: boolean];
   }>();
 
@@ -207,7 +260,10 @@
   const placeholderText = computed(() => props.placeholder || t('common.pleaseSelect'));
 
   const isMultiple = computed(() => props.mode === 'multiple');
-  const usesInlineInput = computed(() => !isMultiple.value && (props.showSearch || props.editable));
+  const constrainedPanel = computed(() => props.searchInDropdown || Boolean(props.variant));
+  const usesInlineInput = computed(
+    () => !isMultiple.value && (props.editable || (props.showSearch && !props.searchInDropdown)),
+  );
   const isOpen = ref(false);
   const isHovering = ref(false);
   const searchText = ref('');
@@ -229,7 +285,13 @@
     dropdownZIndex.value = layer;
   }
   const triggerRef = ref<HTMLElement>();
-  const dropdownStyle = ref({ top: '0px', left: '0px', width: '0px' });
+  const dropdownSearchRef = ref<HTMLInputElement>();
+  const optionsRef = ref<HTMLElement>();
+  const dropdownStyle = ref<{ top: string; left: string; width: string; maxHeight?: string }>({
+    top: '0px',
+    left: '0px',
+    width: '0px',
+  });
   const dropdownRef = ref<HTMLElement>();
   const selectId = `b-select-${Math.random().toString(36).slice(2, 10)}`;
   const listboxId = `${selectId}-listbox`;
@@ -279,7 +341,7 @@
   const displayText = computed(() => {
     if (isMultiple.value) return '';
     const v = modelValue.value;
-    if (v == null || v === '') return '';
+    if (v == null || (v === '' && !props.variant)) return '';
     const matched = props.options.find((opt) => opt.value === v);
     return matched ? matched.label : String(v);
   });
@@ -341,6 +403,7 @@
       const selectedIndex = filteredOptions.value.findIndex((item) => isSelected(item.value) && !item.disabled);
       activeOptionIndex.value =
         selectedIndex >= 0 ? selectedIndex : direction === 1 ? firstEnabledIndex() : lastEnabledIndex();
+      if (props.searchInDropdown) void nextTick(() => dropdownSearchRef.value?.focus());
       return;
     }
     moveActiveOption(direction);
@@ -353,6 +416,15 @@
     if (event.isComposing || event.key === 'Process' || event.keyCode === 229) return;
 
     const typingInSearch = event.target instanceof HTMLInputElement;
+    if (event.key === 'Tab' && isOpen.value && props.searchInDropdown && dropdownSearchRef.value) {
+      if (typingInSearch && event.shiftKey) {
+        event.preventDefault();
+        closeDropdownSearch();
+      } else if (!typingInSearch && !event.shiftKey) {
+        event.preventDefault();
+        dropdownSearchRef.value?.focus();
+      }
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       openForKeyboard(event.key === 'ArrowDown' ? 1 : -1);
@@ -377,7 +449,8 @@
         selectingCurrentValue.value = false;
         setInlineInputValid(true);
       }
-      isOpen.value = false;
+      if (props.searchInDropdown) closeDropdownSearch();
+      else isOpen.value = false;
       return;
     }
     if (event.key === 'Enter' && props.editable && typingInSearch && searchText.value.trim()) {
@@ -402,6 +475,8 @@
   }
 
   function isSelected(value: any): boolean {
+    // “全部优先级”“不关联项目”等明确提供的空字符串选项也要显示选中标记。
+    if (props.variant && !isMultiple.value && value === '') return modelValue.value === '';
     return currentValues.value.includes(value);
   }
 
@@ -426,7 +501,22 @@
       setInlineInputValid(true);
       isOpen.value = false;
       activeOptionIndex.value = -1;
+      if (props.searchInDropdown) closeDropdownSearch();
     }
+  }
+
+  function closeDropdownSearch() {
+    isOpen.value = false;
+    searchText.value = '';
+    activeOptionIndex.value = -1;
+    triggerRef.value?.focus({ preventScroll: true });
+  }
+
+  function handleDropdownKeydown(event: KeyboardEvent) {
+    if (!props.searchInDropdown || event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeDropdownSearch();
   }
 
   function removeTag(value: any) {
@@ -577,7 +667,7 @@
     const viewportWidth = document.documentElement.clientWidth;
     const viewportGutter = 8;
     const availableWidth = Math.max(viewportWidth - viewportGutter * 2, 0);
-    let preferredMinWidth = document.documentElement.clientWidth <= 720 ? triggerWidth : dimension(180, 'layout');
+    let preferredMinWidth = viewportWidth <= 720 && !props.variant ? triggerWidth : dimension(180, 'layout');
     if (props.dropdownWidth === 'content' && dropdownRef.value) {
       const panel = dropdownRef.value;
       const previousWidth = panel.style.width;
@@ -585,11 +675,42 @@
       preferredMinWidth = panel.getBoundingClientRect().width;
       panel.style.width = previousWidth;
     }
-    const dropdownWidth = Math.min(Math.max(triggerWidth, preferredMinWidth), availableWidth);
+    const alignEnd = props.variant === 'row' && viewportWidth > 720;
+    const anchorWidth = alignEnd ? Math.min(triggerWidth, dimension(320, 'layout')) : triggerWidth;
+    const dropdownWidth = Math.min(Math.max(anchorWidth, preferredMinWidth), availableWidth);
     const dropdownLeft = Math.min(
-      Math.max(rLeft, viewportGutter),
+      Math.max(alignEnd ? rect.right - dropdownWidth : rLeft, viewportGutter),
       Math.max(viewportGutter, viewportWidth - viewportGutter - dropdownWidth),
     );
+
+    if (constrainedPanel.value && dropdownRef.value && optionsRef.value) {
+      const panel = dropdownRef.value;
+      const options = optionsRef.value;
+      // 先按最终宽度排版，长路径换行后的高度决定面板向上还是向下展开。
+      if (props.variant) panel.style.width = `${dropdownWidth}px`;
+      const visualViewport = window.visualViewport;
+      const viewportTop = visualViewport?.offsetTop ?? 0;
+      const viewportBottom = viewportTop + (visualViewport?.height ?? window.innerHeight);
+      const gap = 4;
+      const above = Math.max(0, Math.min(rTop, viewportBottom) - viewportTop - gap);
+      const below = Math.max(0, viewportBottom - Math.max(rBottom, viewportTop) - gap);
+      const preferredHeight = Math.min(
+        dimension(280, 'layout'),
+        panel.offsetHeight - options.offsetHeight + options.scrollHeight,
+      );
+      const placeAbove = below < preferredHeight && above > below;
+      const maxHeight = Math.min(placeAbove ? above : below, dimension(280, 'layout'));
+      const top = placeAbove
+        ? Math.min(rTop, viewportBottom) - Math.min(preferredHeight, maxHeight) - gap
+        : Math.max(rBottom, viewportTop) + gap;
+      dropdownStyle.value = {
+        top: `${top}px`,
+        left: `${dropdownLeft}px`,
+        width: `${dropdownWidth}px`,
+        maxHeight: `${maxHeight}px`,
+      };
+      return;
+    }
 
     if (placementAbove) {
       // 已翻到上面，保持上方，重新计算高度
@@ -659,10 +780,30 @@
   onUnmounted(() => {
     document.removeEventListener('click', handleClickOutside, true);
     document.removeEventListener('focusin', handleFocusOutside, true);
+    stopTrackingDropdownPosition();
   });
+
+  function stopTrackingDropdownPosition() {
+    window.removeEventListener('scroll', updateDropdownPosition, true);
+    window.removeEventListener('resize', updateDropdownPosition);
+    window.visualViewport?.removeEventListener('resize', updateDropdownPosition);
+    window.visualViewport?.removeEventListener('scroll', updateDropdownPosition);
+    document.removeEventListener('transitionend', handleAnchorTransitionEnd, true);
+  }
+
+  function handleAnchorTransitionEnd(event: TransitionEvent) {
+    if (
+      event.propertyName === 'transform' &&
+      event.target instanceof Element &&
+      event.target.contains(triggerRef.value || null)
+    ) {
+      updateDropdownPosition();
+    }
+  }
 
   // 窗口滚动/缩放时更新位置
   watch(isOpen, (val) => {
+    emit('openChange', val);
     if (val) {
       // 无论从哪条路径打开(点击 / 单选可搜索时内联 input 的 focus·input / keepOpen),都在此统一算定位。
       // 修复:「单选+可搜索」的内联 input 带 @click.stop 绕过了 toggleOpen,导致面板从未计算位置、停在左上角(0,0)。
@@ -671,9 +812,14 @@
       nextTick(() => updateDropdownPosition());
       window.addEventListener('scroll', updateDropdownPosition, true);
       window.addEventListener('resize', updateDropdownPosition);
+      if (constrainedPanel.value) {
+        window.visualViewport?.addEventListener('resize', updateDropdownPosition);
+        window.visualViewport?.addEventListener('scroll', updateDropdownPosition);
+        document.addEventListener('transitionend', handleAnchorTransitionEnd, true);
+      }
     } else {
-      window.removeEventListener('scroll', updateDropdownPosition, true);
-      window.removeEventListener('resize', updateDropdownPosition);
+      stopTrackingDropdownPosition();
+      if (props.searchInDropdown) searchText.value = '';
     }
   });
 
@@ -681,9 +827,20 @@
   watch(density, () => {
     if (isOpen.value) nextTick(updateDropdownPosition);
   });
+  watch(
+    activeOptionDomId,
+    (id) => {
+      if (constrainedPanel.value && id) document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' });
+    },
+    { flush: 'post' },
+  );
 
   watch(filteredOptions, (options) => {
     if (!isOpen.value) return;
+    if (constrainedPanel.value) {
+      if (props.searchInDropdown && searchText.value) activeOptionIndex.value = firstEnabledIndex();
+      void nextTick(updateDropdownPosition);
+    }
     if (
       activeOptionIndex.value >= 0 &&
       (!options[activeOptionIndex.value] || options[activeOptionIndex.value]?.disabled)
@@ -815,6 +972,14 @@
     &.is-placeholder {
       color: var(--desc-color, #999);
     }
+  }
+
+  .select-prefix {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    margin-inline-end: var(--ui-space-6, 6px);
+    color: var(--desc-color);
   }
 
   .select-tag {
@@ -956,6 +1121,27 @@
     overflow-y: auto;
   }
 
+  .select-options {
+    display: contents;
+  }
+
+  .select-dropdown.has-dropdown-search {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    .select-options {
+      display: block;
+      min-height: 0;
+      overflow: auto;
+    }
+    .select-search-bar,
+    .select-dropdown-footer {
+      position: static;
+      flex-shrink: 0;
+    }
+  }
+
   .select-search-bar {
     padding: var(--ui-space-4, 4px) var(--ui-space-4, 4px) var(--ui-space-8, 8px);
     border-bottom: 1px solid var(--card-border-color, #eee);
@@ -1085,7 +1271,8 @@
       border-color: color-mix(in srgb, var(--primary-color) 26%, transparent);
     }
   }
-  .select-dropdown.is-tag-tone {
+  .select-dropdown.is-tag-tone,
+  .select-dropdown[data-variant] {
     padding: var(--ui-space-6, 6px);
     border: 1px solid var(--surface-border-color);
     border-radius: 12px;
@@ -1157,6 +1344,8 @@
       background: transparent;
       color: var(--primary-color);
       font-size: var(--ui-font-13, 13px);
+      // 焦点和悬停的细轮廓立即生效，避免从浏览器默认宽度过渡。
+      transition-property: background-color, color;
     }
     .select-dropdown-footer :deep(.b_btn:hover),
     .select-dropdown-footer :deep(.b_btn:focus-visible) {
@@ -1167,5 +1356,176 @@
     .select-no-data {
       min-height: var(--ui-control-64, 64px);
     }
+  }
+
+  .b-select[data-variant] {
+    min-width: 0;
+
+    .select-trigger {
+      border-radius: 9px;
+    }
+    &:not(.is-disabled).is-open .select-trigger,
+    .select-trigger:focus-visible {
+      border-color: var(--batch-toggle-accent);
+      box-shadow: var(--bl-input-focus-shadow);
+      .select-arrow {
+        color: var(--workspace-purple-text);
+      }
+    }
+  }
+
+  .b-select[data-variant='default'] .select-trigger {
+    min-height: var(--ui-control-40, 40px);
+  }
+
+  .b-select[data-variant='row'],
+  .b-select[data-variant='compact'] {
+    .select-trigger {
+      font-size: var(--ui-font-13, 13px);
+    }
+    &:where(:not(.is-disabled)) .select-trigger {
+      background: var(--surface-panel-bg);
+      border-color: transparent;
+    }
+    .select-text {
+      font-size: inherit;
+      font-weight: 500;
+    }
+    &:not(.is-disabled) {
+      &.is-open .select-trigger,
+      &.is-highlighted .select-trigger {
+        background: var(--workspace-purple-selected);
+        .select-text,
+        .select-prefix,
+        .select-arrow {
+          color: var(--workspace-purple-text);
+        }
+      }
+    }
+  }
+
+  .b-select[data-variant='row'] {
+    width: 100%;
+    .select-trigger {
+      min-height: var(--ui-control-44, 44px);
+      height: auto;
+      padding-block: var(--ui-space-7, 7px);
+      border-radius: 10px;
+    }
+    .select-row-label {
+      flex: none;
+      max-width: 52%;
+      margin-inline-end: var(--ui-space-10, 10px);
+      color: var(--desc-color);
+      font-weight: 400;
+      overflow-wrap: anywhere;
+    }
+    .select-text {
+      text-align: end;
+      &.truncate-start {
+        direction: rtl;
+        text-align: right;
+      }
+    }
+    &:not(.is-disabled) {
+      @media (hover: hover) and (pointer: fine) {
+        .select-trigger:where(:hover) {
+          background: var(--workspace-hover);
+          border-color: var(--bl-input-hover-border-color);
+        }
+      }
+      .select-text:not(.is-placeholder),
+      .select-arrow {
+        color: var(--workspace-purple-text);
+      }
+    }
+  }
+
+  .b-select[data-variant='compact'] {
+    .select-trigger {
+      padding-inline: var(--b-select-compact-padding, var(--ui-space-9, 9px) var(--ui-space-26, 26px));
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:not(.is-disabled) .select-trigger:where(:hover) {
+        background: var(--workspace-hover);
+        .select-text,
+        .select-prefix,
+        .select-arrow {
+          color: var(--workspace-purple-text);
+        }
+      }
+    }
+    .select-suffix {
+      right: var(--ui-space-6, 6px);
+    }
+  }
+
+  .select-dropdown[data-variant] {
+    .select-search-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: center;
+      padding: var(--ui-space-10, 10px);
+      color: var(--desc-color);
+      &:focus-within {
+        color: var(--workspace-purple-text);
+      }
+    }
+    .select-search-icon {
+      grid-area: 1 / 1;
+      z-index: 1;
+      margin-inline-start: var(--ui-space-11, 11px);
+      pointer-events: none;
+    }
+    .select-search-input {
+      grid-area: 1 / 1;
+      min-width: 0;
+      padding-inline-start: var(--ui-space-34, 34px);
+      &:focus {
+        border-color: var(--bl-input-focus-border-color);
+        box-shadow: var(--bl-input-focus-shadow);
+      }
+    }
+    .select-option:not(.is-selected) .select-option-check {
+      border-color: var(--bl-input-hover-border-color);
+    }
+    .select-option {
+      min-height: var(--ui-control-36, 36px);
+      height: auto;
+      padding-block: var(--ui-space-6, 6px);
+      line-height: 1.5;
+      box-sizing: border-box;
+      &:hover {
+        background: transparent;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:not(.is-disabled):hover {
+          background: var(--workspace-hover);
+        }
+      }
+      &.is-active {
+        outline: 2px solid var(--batch-toggle-accent);
+        outline-offset: -2px;
+      }
+      &.is-selected,
+      &.is-selected:hover {
+        background: var(--workspace-purple-selected);
+        color: var(--workspace-purple-text);
+        font-weight: 600;
+      }
+    }
+    .select-option-label {
+      flex: 1;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .select-tick {
+      flex: none;
+    }
+  }
+
+  :global(html.light-note-mobile-rendering .select-dropdown[data-variant] .select-option),
+  :global(html.light-note-mobile-rendering .b-select[data-variant='default'] .select-trigger) {
+    min-height: var(--ui-control-44, 44px);
   }
 </style>

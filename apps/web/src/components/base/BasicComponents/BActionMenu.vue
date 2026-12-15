@@ -3,6 +3,7 @@
     ref="anchorRef"
     class="b-action-menu-anchor"
     :class="{ 'is-menu-open': open }"
+    :data-action-menu-id="open ? menuId : undefined"
     :aria-expanded="open"
     aria-haspopup="menu"
     @mouseenter="handleAnchorEnter"
@@ -20,6 +21,7 @@
           v-if="open"
           ref="panelRef"
           class="b-action-menu-panel"
+          :data-action-menu-id="menuId"
           data-drawer-keep-open
           :data-placement="resolvedPlacement"
           :data-source="openSource"
@@ -55,7 +57,7 @@
 
 <script setup lang="ts">
   import { useUiDensity } from '@/composables/useUiDensity';
-  import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
 
@@ -73,6 +75,7 @@
       zIndex?: number;
       disabled?: boolean;
       ariaLabel?: string;
+      ignoreUnrelatedScroll?: boolean;
     }>(),
     {
       triggers: () => ['click'],
@@ -94,6 +97,7 @@
     openChange: [open: boolean, source: BActionMenuSource];
   }>();
 
+  const menuId = useId();
   const anchorRef = ref<HTMLElement | null>(null);
   const panelRef = ref<HTMLElement | null>(null);
   const open = ref(false);
@@ -246,7 +250,8 @@
         resizeObserver = new ResizeObserver(computePosition);
         resizeObserver.observe(panelRef.value);
       }
-      if (source === 'keyboard') focusFirstItem();
+      // computePosition 更新响应式 visibility，下一次渲染后按钮才可接收焦点。
+      if (source === 'keyboard') void nextTick(focusFirstItem);
     });
   }
 
@@ -303,9 +308,10 @@
     if (event.button === 0 && openSource.value === 'hover') doClose();
   }
 
-  function handleAnchorClick() {
+  function handleAnchorClick(event: MouseEvent) {
     if (!triggerSet.value.has('click') || props.disabled) return;
-    open.value ? doClose() : doOpen('click');
+    const keyboard = event.detail === 0 && event.target instanceof HTMLButtonElement;
+    open.value ? doClose() : doOpen(keyboard ? 'keyboard' : 'click');
   }
 
   function handleContextMenu(event: MouseEvent) {
@@ -355,12 +361,16 @@
     if (event.key !== 'Escape') return;
     event.preventDefault();
     doClose();
-    anchorRef.value?.focus({ preventScroll: true });
+    const trigger = anchorRef.value?.querySelector<HTMLElement>('button, [tabindex]') ?? anchorRef.value;
+    trigger?.focus({ preventScroll: true });
   }
 
   function handleWindowScroll(event: Event) {
     const target = event.target;
-    if (target instanceof Node && panelRef.value?.contains(target)) return;
+    if (target instanceof Node) {
+      if (panelRef.value?.contains(target)) return;
+      if (props.ignoreUnrelatedScroll && anchorRef.value && !target.contains(anchorRef.value)) return;
+    }
     doClose();
   }
 
@@ -433,26 +443,21 @@
     text-align: left;
   }
 
-  .b-action-menu__item.b_btn:hover,
+  .b-action-menu__item.b_btn:where(:enabled):hover,
   .b-action-menu__item.b_btn:focus-visible {
     color: var(--text-color);
     background: var(--menu-item-h-bg-color);
     outline: none;
   }
 
-  .b-action-menu__item.b_btn.is-danger {
+  .b-action-menu__item.b_btn.is-danger:where(:enabled) {
     color: var(--danger-color, #f04455);
   }
 
-  .b-action-menu__item.b_btn.is-danger:hover,
+  .b-action-menu__item.b_btn.is-danger:where(:enabled):hover,
   .b-action-menu__item.b_btn.is-danger:focus-visible {
     color: var(--danger-color, #f04455);
     background: var(--action-menu-danger-hover-bg, #fff0f1);
-  }
-
-  .b-action-menu__item.b_btn:disabled {
-    opacity: 0.48;
-    cursor: not-allowed;
   }
 
   .b-action-menu__icon {

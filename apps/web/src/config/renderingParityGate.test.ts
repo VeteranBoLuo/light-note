@@ -213,10 +213,15 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
       .map((path) => relative(sourceRoot, path))
       .sort();
 
-    expect(containerQueryFiles).toEqual(['view/cloudSpace/cloudSpace.vue']);
+    expect(containerQueryFiles).toEqual([
+      'components/workbenches/WorkbenchGrowth.vue',
+      'view/cloudSpace/cloudSpace.vue',
+      'view/settings/components/SettingsNotificationSection.vue',
+    ]);
     expect(containerTypeFiles).toEqual([
       'components/cloudSpace/fieldList.vue',
       'components/home/CardPanel.vue',
+      'components/workbenches/WorkbenchGrowth.vue',
       'view/cloudSpace/cloudSpace.vue',
       'view/noteLibrary/NoteLibrary.vue',
     ]);
@@ -229,24 +234,68 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
     );
   });
 
-  it('云空间容器查询只增强桌面数量排版，无查询时仍有完整的独立行回退', () => {
-    const filename = resolve(sourceRoot, 'view/cloudSpace/cloudSpace.vue');
+  function compileScopedStyles(path: string, id: string) {
+    const filename = resolve(sourceRoot, path);
     const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename });
     const style = descriptor.styles.find((item) => item.scoped);
     expect(style).toBeDefined();
     const compiled = compileStyle({
       source: style!.content.replace(/(['"])@\//g, `$1${sourceRoot.replaceAll('\\', '/')}/`),
       filename,
-      id: 'data-v-cloud-fallback',
+      id,
       scoped: true,
       preprocessLang: style!.lang,
     });
     expect(compiled.errors).toEqual([]);
+    return { descriptor, root: compiled.rawResult!.root };
+  }
+
+  it('忽略容器查询后，聊天通知选项仍按两列自适应，移动端保留触控高度', () => {
+    const { root } = compileScopedStyles('view/settings/components/SettingsNotificationSection.vue', 'data-v-alerts');
+    const layout: string[] = [];
+    const heights: string[] = [];
+    root.walkRules((rule) => {
+      if (rule.parent?.type === 'root' && rule.selector.endsWith('.community-notification-settings__rail')) {
+        rule.walkDecls('grid-template-columns', (decl) => { layout.push(decl.value); });
+      }
+      if (rule.parent?.type === 'atrule' && rule.parent.name === 'media' &&
+          rule.selector.endsWith('.community-notification-settings__option')) {
+        rule.walkDecls('min-height', (decl) => { heights.push(decl.value); });
+      }
+    });
+    expect(layout).toContain('repeat(2, minmax(0, 1fr))');
+    expect(heights).toContain('var(--ui-control-44, 44px)');
+  });
+
+  it('成长卡在没有容器查询时保留单列数据、下一步说明和可换行的结算摘要', () => {
+    const { root } = compileScopedStyles('components/workbenches/WorkbenchGrowth.vue', 'data-v-growth-fallback');
+    const base = new Map<string, Map<string, string>>();
+    root.each((rule) => {
+      if (rule.type !== 'rule') return;
+      for (const selector of rule.selectors) {
+        const declarations = base.get(selector) ?? new Map<string, string>();
+        rule.walkDecls((decl) => {
+          declarations.set(decl.prop, decl.value);
+        });
+        base.set(selector, declarations);
+      }
+    });
+    const layout = (selector: string) => base.get(selector + '[data-v-growth-fallback]');
+    expect(layout('.growth-insight')?.get('grid-template-columns')).toBe('minmax(0, 1fr)');
+    expect(layout('.growth-insight__icon')?.get('display')).toBe('none');
+    expect(layout('.growth-next__copy')?.get('grid-template-columns')).toBe('minmax(0, 1fr)');
+    expect(layout('.growth-next__meta')?.get('grid-area')).toBeUndefined();
+    expect(layout('.growth-next__meta')?.get('flex-wrap')).toBe('wrap');
+    expect(layout('.growth-card--compact-today .growth-footer__summary')?.get('flex-wrap')).toBe('wrap');
+  });
+
+  it('云空间容器查询只增强桌面数量排版，无查询时仍有完整的独立行回退', () => {
+    const { descriptor, root } = compileScopedStyles('view/cloudSpace/cloudSpace.vue', 'data-v-cloud-fallback');
 
     const fallback = new Map<string, Map<string, string>>();
     const querySelectors = new Set<string>();
     const containerOwners = new Set<string>();
-    compiled.rawResult!.root.walkRules((rule) => {
+    root.walkRules((rule) => {
       let conditional = false;
       let containerQuery = false;
       for (let parent = rule.parent; parent; parent = parent.parent) {
@@ -325,8 +374,7 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
       /\.avatar-frame__portrait\s*\{[\s\S]*?width:\s*var\(--frame-display-avatar-size\);[\s\S]*?height:\s*var\(--frame-display-avatar-size\);/u,
     );
     expect(avatarStyles).toContain("'avatar-frame--motion-paused': isMotionPaused");
-    expect(avatarStyles).toContain('const isMotionVisible = ref(!props.pauseWhenOffscreen)');
-    expect(avatarStyles).toContain("rootMargin: '24px 0px'");
+    // 可见性、观察范围及旧 WebView 回退由 AvatarFramePreview.loading.test.ts 挂载组件验证。
     expect(avatarStyles).toMatch(
       /\.avatar-frame--motion-paused \.avatar-frame__art[\s\S]*?animation:\s*none\s*!important/u,
     );

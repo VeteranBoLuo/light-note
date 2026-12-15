@@ -71,6 +71,18 @@ async function advance(ms: number) {
 }
 
 describe('BActionMenu', () => {
+  it('忽略旁边面板的滚动，菜单所在列表滚动时仍关闭', async () => {
+    const { anchor, host } = mountMenu({ triggers: ['contextmenu'], ignoreUnrelatedScroll: true });
+    const otherPanel = document.createElement('div');
+    host.append(otherPanel);
+    anchor.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await nextTick();
+    otherPanel.dispatchEvent(new Event('scroll'));
+    expect(anchor.getAttribute('aria-expanded')).toBe('true');
+    host.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(anchor.getAttribute('aria-expanded')).toBe('false');
+  });
   it('已打开的数字宽度菜单随密度变化，恢复标准后保持原宽度', async () => {
     const { anchor } = mountMenu({ width: 208, triggers: ['click'] });
     anchor.click();

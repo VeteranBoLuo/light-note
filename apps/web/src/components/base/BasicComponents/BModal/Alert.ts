@@ -10,6 +10,13 @@ const div = document.createElement('div');
 div.setAttribute('class', 'alert-container');
 // 添加到body上
 document.body.appendChild(div);
+export interface AlertCheckbox {
+  label: string;
+  value: string;
+  title: string;
+  content: string;
+}
+
 let modalParams;
 function sendInfo(params) {
   const { title, okText, okType, cancelText, content, onOk, footer, choices, defaultChoice, choiceLabel, choiceHint } =
@@ -33,6 +40,7 @@ function sendInfo(params) {
     choiceLabel,
     choiceHint,
     keyboard: params.keyboard,
+    checkbox: params.checkbox,
   });
   // 把虚拟节点渲染DOM容器中
   render(vNode, div);
@@ -53,6 +61,7 @@ export default {
     title: string;
     mobilePlacement?: 'center' | 'bottom';
     keyboard?: boolean;
+    checkbox?: AlertCheckbox;
     okText?: string;
     okType?: 'primary' | 'danger' | 'success' | 'function';
     cancelText?: string;

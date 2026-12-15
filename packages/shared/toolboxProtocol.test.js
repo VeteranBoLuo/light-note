@@ -121,7 +121,7 @@ describe("toolbox protocol", () => {
     expect(isToolboxPaidTool("material_to_note")).toBe(true);
     expect(isToolboxPaidTool("study_kit")).toBe(false);
     expect(getToolboxTool("study_kit")).toBeNull();
-    expect(getToolboxTool("ocr_to_text")?.billingMedia).toEqual(["ai_quota", "points", "free"]);
+    expect(getToolboxTool("ocr_to_text")?.billingMedia).toEqual(["ai_quota", "free"]);
     // 历史概念图谱成果仍可保存为笔记，依赖协议中保留的成果定义。
     expect(getToolboxTool("concept_map")?.output.canSaveToNote).toBe(true);
   });

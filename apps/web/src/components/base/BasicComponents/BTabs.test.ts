@@ -9,7 +9,7 @@ afterEach(() => {
   cleanup = undefined;
 });
 
-function mountTabs(variant: 'line' | 'solid' = 'line') {
+function mountTabs(variant: 'line' | 'solid' = 'line', disabled: string[] = []) {
   const host = document.createElement('div');
   document.body.append(host);
   const active = ref('ask');
@@ -23,7 +23,7 @@ function mountTabs(variant: 'line' | 'solid' = 'line') {
             { key: 'ask', label: 'Ask' },
             { key: 'research', label: 'Research' },
             { key: 'organize', label: 'Organize' },
-          ],
+          ].map((tab) => ({ ...tab, disabled: disabled.includes(tab.key) })),
           activeTab: active.value,
           variant,
           'onUpdate:activeTab': (value: string) => {
@@ -66,6 +66,22 @@ describe('BTabs keyboard navigation', () => {
     expect(onChange).toHaveBeenCalledWith('research');
     expect(document.activeElement).toBe(tabs[1]);
     expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('skips disabled tabs on click, activation and keyboard navigation', async () => {
+    const { host, active, onSelect } = mountTabs('line', ['research']);
+    const tabs = host.querySelectorAll<HTMLElement>('[role="tab"]');
+    expect(tabs[1].getAttribute('aria-disabled')).toBe('true');
+    tabs[1].click();
+    tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(onSelect).not.toHaveBeenCalled();
+    tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    await nextTick();
+    expect(active.value).toBe('organize');
+    expect(document.activeElement).toBe(tabs[2]);
+    tabs[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    await nextTick();
+    expect(document.activeElement).toBe(tabs[0]);
   });
 
   it('wraps focus and supports Home and End', async () => {

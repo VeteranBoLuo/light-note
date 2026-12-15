@@ -1,9 +1,19 @@
 // 补签仅限今天之前最近若干自然日，按账号时区计算，前后端共用。
 export declare const MAKEUP_WINDOW_DAYS: 30;
+export declare const MEMBER_DAILY_AI_TOKENS: number;
+export declare const MEMBER_TOOL_LIMITS: Readonly<Record<'bookmark' | 'workshop' | 'resource', number>>;
+export declare const MEMBER_CHAT_BUBBLE_ID: 'bubble_member_sail';
+export type ChatBubbleId = typeof MEMBER_CHAT_BUBBLE_ID | null;
 
 export declare const OPINION_CONTENT_MIN_LENGTH: 6;
 export declare const OPINION_CONTENT_MAX_LENGTH: 500;
 export declare const FEEDBACK_NOTIFICATION_TYPES: readonly ['opinion_reply', 'opinion_received'];
+export type NotificationCategory =
+  | 'todo_reminder' | 'growth' | 'community_feed' | 'feedback'
+  | 'ai_routine' | 'community_chat' | 'public_resource' | 'system_rest';
+export declare const NOTIFICATION_CATEGORY_TYPES: Readonly<Record<Exclude<NotificationCategory, 'system_rest'>, readonly string[]>>;
+export declare const NON_SYSTEM_NOTIFICATION_TYPES: readonly string[];
+export declare function notificationCategory(type: string): NotificationCategory;
 
 export type ApiStatus =
   200 | 400 | 401 | 403 | 404 | 423 | 500 | 'preview' | 'visitor';
@@ -41,6 +51,7 @@ export declare const SITE_COMPLIANCE: {
 
 export interface FeatureAnnouncementDefinition {
   readonly id: string;
+  readonly openedKey?: string;
   readonly version: string;
   readonly publishedAt: string;
   readonly expiresAt: string;
@@ -50,8 +61,9 @@ export interface FeatureAnnouncementDefinition {
 export declare const FEATURE_ANNOUNCEMENTS: {
   readonly ANNUAL_REPORT_2026: {
     readonly id: 'annual-report-2026';
-    readonly version: 'annual-report-2026-v1';
-    readonly publishedAt: '2026-12-15T00:00:00.000+08:00';
+    readonly openedKey: 'annual-report-2026:opened';
+    readonly version: 'annual-report-2026-v2';
+    readonly publishedAt: '2027-01-01T00:00:00.000+08:00';
     readonly expiresAt: '2027-02-01T00:00:00.000+08:00';
   };
 };
@@ -72,6 +84,8 @@ export interface AfdianCheckoutOptionDefinition {
 }
 
 /** 公开的爱发电创作者主页，不包含任何服务端凭证。 */
+export declare const SUPPORT_PAYMENT_MAX_CNY: 50;
+export declare function parseDonationAmount(value: unknown): number | null;
 export declare const AFDIAN_CREATOR_URL: string;
 /** 已下线的爱发电支持赠送策略；仅用于解释切换日前的历史支持订单。 */
 export declare const AFDIAN_AI_REWARD_POLICY: {
@@ -194,6 +208,16 @@ export declare const BOOKMARK_URL_CODE: {
 
 export declare const MAX_BOOKMARK_INPUT_LENGTH: 4000;
 
+export const BOOKMARK_BATCH_MAX_CHARS: 60000;
+export const BOOKMARK_BATCH_MAX_URLS: 100;
+export const BOOKMARK_BATCH_AI_MAX_URLS: 20;
+export declare function extractBookmarkBatch(value: string): {
+  items: Array<{ url: string; label: string; count: number; similar: boolean }>;
+  duplicates: number;
+  invalid: number;
+  overflow: number;
+  tooLong: boolean;
+};
 export declare function resolveBookmarkUrlInput(
   value: unknown,
   options?: { allowTextExtraction?: boolean; maxInputLength?: number },

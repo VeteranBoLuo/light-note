@@ -1,6 +1,12 @@
+export declare const AI_TODO_EXTRACTION_MAX_CHARS: number;
+export declare const AI_TODO_EXTRACTION_MEMBER_CHARS: number;
+export declare function todoRewriteCharacterLimit(instruction: string): number | null;
+export declare const AI_EXCERPT_MAX_CHARS: number;
+export declare const AI_PDF_EXCERPT_MAX_CHARS: number;
 export declare const AI_DOCUMENT_SUMMARY_MAX_CHARS: number;
 export declare const AI_SKILL_PROTOCOL_VERSION: 1;
 export declare const AI_SCOPED_CONVERSATION_MAX_RESOURCES: 50;
+export declare const AI_TAG_MAX_RESOURCES: 500;
 export type AiSkillStatus =
   "completed" | "preview_ready" | "needs_confirmation" | "failed" | "cancelled";
 export type AiSkillResultKind =
@@ -17,6 +23,15 @@ export interface AiSkillResourceRef {
   id: string;
   version?: string;
 }
+
+export interface TodoRelatedResource {
+  type: "bookmark" | "note" | "file";
+  id: string;
+  title: string;
+  kind: "fileName" | "title" | "folder" | "folderTags" | "tag" | "fileText" | "noteText" | "bookmarkText";
+  evidence: string;
+}
+export declare function isTodoRelatedResourceList(items: unknown): items is TodoRelatedResource[];
 
 export interface AiSkillNoteDirectorySelector {
   type: "note_directory";

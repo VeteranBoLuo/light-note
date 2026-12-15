@@ -1,9 +1,32 @@
+import { ANNUAL_REPORTS } from './annualReport.js';
+
 // 补签仅限今天之前最近若干自然日，按账号时区计算，前后端共用。
 export const MAKEUP_WINDOW_DAYS = 30;
+export const MEMBER_DAILY_AI_TOKENS = 5_000;
+export const MEMBER_TOOL_LIMITS = Object.freeze({ bookmark: 20, workshop: 3, resource: 5 });
+export const MEMBER_CHAT_BUBBLE_ID = 'bubble_member_sail';
 
 export const OPINION_CONTENT_MIN_LENGTH = 6;
 export const OPINION_CONTENT_MAX_LENGTH = 500;
 export const FEEDBACK_NOTIFICATION_TYPES = Object.freeze(['opinion_reply', 'opinion_received']);
+// 站内通知分类。未列出的系统及后续新增消息统一归入 system_rest。
+export const NOTIFICATION_CATEGORY_TYPES = Object.freeze({
+  todo_reminder: Object.freeze(['todo_reminder']),
+  growth: Object.freeze(['level_up', 'streak_risk', 'collection_form_reward', 'manor_digest', 'manor_water_expiring']),
+  community_feed: Object.freeze(['community_feed']),
+  feedback: FEEDBACK_NOTIFICATION_TYPES,
+  ai_routine: Object.freeze(['daily_brief', 'ai_routine']),
+  community_chat: Object.freeze(['community_chat']),
+  public_resource: Object.freeze(['public_resource']),
+});
+export const NON_SYSTEM_NOTIFICATION_TYPES = Object.freeze(Object.values(NOTIFICATION_CATEGORY_TYPES).flat());
+
+export function notificationCategory(type) {
+  for (const [key, types] of Object.entries(NOTIFICATION_CATEGORY_TYPES)) {
+    if (types.includes(type)) return key;
+  }
+  return 'system_rest';
+}
 
 // 轻笺前后端共享契约 —— 单一来源,改这里前后端同步生效。
 // 这些是 resultData 的「业务 status」(HTTP 始终 200,除少数显式 res.status)。
@@ -47,10 +70,12 @@ export const SITE_COMPLIANCE = Object.freeze({
 export const FEATURE_ANNOUNCEMENTS = Object.freeze({
   // 与 annual-report 契约中的开放、入口截止时刻一致：控制成长中心红点与「今日」入口行。
   ANNUAL_REPORT_2026: Object.freeze({
-    id: 'annual-report-2026',
-    version: 'annual-report-2026-v1',
-    publishedAt: '2026-12-15T00:00:00.000+08:00',
-    expiresAt: '2027-02-01T00:00:00.000+08:00',
+    id: ANNUAL_REPORTS[2026].announcementId,
+    // 关闭上新提示只记 id，实际打开报告才同时记 openedKey。
+    openedKey: `${ANNUAL_REPORTS[2026].announcementId}:opened`,
+    version: 'annual-report-2026-v2',
+    publishedAt: ANNUAL_REPORTS[2026].openFrom,
+    expiresAt: ANNUAL_REPORTS[2026].entryUntil,
   }),
 });
 
@@ -81,6 +106,16 @@ export function isFeatureAnnouncementActive(announcement, now = Date.now()) {
  * 避免档位或方案 ID 分别维护后发生错配。这里不包含 OAuth Secret 或 API Token。
  */
 export const AFDIAN_CREATOR_URL = 'https://afdian.com/a/lightnote';
+
+export const SUPPORT_PAYMENT_MAX_CNY = 50;
+
+export function parseDonationAmount(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const raw = String(value);
+  if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) return null;
+  const amount = Number(raw);
+  return amount >= 1 && amount <= SUPPORT_PAYMENT_MAX_CNY ? amount : null;
+}
 
 /**
  * 已下线的爱发电支持赠送策略，仅用于解释切换日前已经承诺的历史支持订单。
@@ -478,7 +513,19 @@ function cleanBookmarkUrlInput(value) {
 }
 
 function stripTrailingPunctuation(value) {
-  return String(value || '').replace(TRAILING_PUNCTUATION, '');
+  const text = String(value || '');
+  const stripped = text.replace(TRAILING_PUNCTUATION, '');
+  // A closing parenthesis can belong to the path (e.g. a Wikipedia article)
+  // even when another closing parenthesis surrounds the Markdown destination.
+  if (text[stripped.length] !== ')' || !stripped.includes('(')) return stripped;
+  let balance = 0;
+  for (const char of stripped) {
+    if (char === '(') balance++;
+    if (char === ')' && balance > 0) balance--;
+  }
+  let end = stripped.length;
+  while (balance-- > 0 && text[end] === ')') end++;
+  return text.slice(0, end);
 }
 
 function parseHttpUrlCandidate(
@@ -572,6 +619,63 @@ function extractBookmarkUrlCandidates(input) {
     if (candidates.length >= MAX_BOOKMARK_URL_CANDIDATES) return candidates;
   }
   return candidates;
+}
+
+export const BOOKMARK_BATCH_MAX_CHARS = 60_000;
+export const BOOKMARK_BATCH_MAX_URLS = 100;
+export const BOOKMARK_BATCH_AI_MAX_URLS = 20;
+
+// Comparison only. The bookmark itself always retains its query string and fragment.
+function bookmarkComparisonKey(url) {
+  const key = new URL(url);
+  for (const name of [...key.searchParams.keys()]) {
+    if (/^(?:utm_[a-z_]+|fbclid|gclid|msclkid)$/iu.test(name)) key.searchParams.delete(name);
+  }
+  return key.href;
+}
+
+/** Local review only. Never send the original text or excerpts to a URL lookup. */
+export function extractBookmarkBatch(value) {
+  const text = String(value ?? '');
+  const result = { items: [], duplicates: 0, invalid: 0, overflow: 0, tooLong: text.length > BOOKMARK_BATCH_MAX_CHARS };
+  if (result.tooLong) return result;
+  const byUrl = new Map();
+  const byKey = new Map();
+  // Consume entire scheme tokens, including unsupported schemes and credentials,
+  // so their embedded domains cannot be matched again as standalone URLs.
+  const pattern = /[a-z][a-z\d+.-]{0,30}:\/\/[^\s<>"'`，。；！？、（）【】《》“”「」]+|(?<![\p{L}\p{N}@._\-/])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[a-z]{2,63}(?![a-z\d_@-])(?::\d{1,5})?(?:[/?#][^\s<>"'`，。；！？、（）【】《》“”「」]*)?/giu;
+  const prepared = text.replace(/[,;|](?=https?:\/\/)/giu, ' ');
+  for (const match of prepared.matchAll(pattern)) {
+    const token = match[0];
+    const explicit = token.includes('://');
+    if (!explicit && /\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|gif|png|webp|js|json)$/iu.test(token)) continue;
+    const url = parseHttpUrlCandidate(explicit ? token : 'https://' + token);
+    if (!url) {
+      result.invalid++;
+      continue;
+    }
+    const before = text.slice(Math.max(0, match.index - 265), match.index);
+    const label = before.match(/\[([^\]\r\n]{1,255})\]\(<?$/u)?.[1]?.trim() || '';
+    const existing = byUrl.get(url);
+    if (existing) {
+      existing.count++;
+      existing.label ||= label;
+      result.duplicates++;
+      continue;
+    }
+    const key = bookmarkComparisonKey(url);
+    const related = byKey.get(key);
+    const item = { url, label, count: 1, similar: Boolean(related) };
+    byUrl.set(url, item);
+    if (result.items.length >= BOOKMARK_BATCH_MAX_URLS) {
+      result.overflow++;
+      continue;
+    }
+    if (related) related.similar = true;
+    byKey.set(key, item);
+    result.items.push(item);
+  }
+  return result;
 }
 
 function invalidBookmarkUrl(code, input = '') {

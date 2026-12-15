@@ -2,17 +2,18 @@
   <div ref="containerRef" class="flex-align-center-gap tab-container" :class="`is-${variant}`" role="tablist">
     <div
       class="dom-hover tab"
-      v-for="tab in resolvedOptions"
+      v-for="(tab, index) in resolvedOptions"
       :key="tab.key ?? tab.label"
       :class="{
         'is-active': activeValue === (tab.key ?? tab.label),
         'has-badge': tab.badge !== undefined,
       }"
       role="tab"
-      :tabindex="activeValue === (tab.key ?? tab.label) ? 0 : -1"
+      :tabindex="!tab.disabled && activeValue === (tab.key ?? tab.label) ? 0 : -1"
+      :aria-disabled="tab.disabled || undefined"
       :aria-selected="activeValue === (tab.key ?? tab.label)"
       @click="tabChange(tab)"
-      @keydown="handleTabKeydown($event, tab, resolvedOptions.indexOf(tab))"
+      @keydown="handleTabKeydown($event, tab, index)"
     >
       <span
         ><slot name="label" :tab="tab">{{ tab.label }}</slot></span
@@ -32,6 +33,7 @@
     label: string;
     key?: string;
     badge?: string | number;
+    disabled?: boolean;
   }
 
   const emit = defineEmits<{
@@ -65,7 +67,7 @@
 
   function tabChange(tab: string | TabItem) {
     const resolved = typeof tab === 'string' ? resolvedOptions.value.find((t) => (t.key ?? t.label) === tab) : tab;
-    if (!resolved) return;
+    if (!resolved || resolved.disabled) return;
     const value = resolved.key ?? resolved.label;
     // select 对切换与重复点击都触发；change 仍只代表值真的变化。
     emit('select', value);
@@ -86,16 +88,15 @@
     const horizontalKey = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     if (!horizontalKey && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
-    const count = resolvedOptions.value.length;
-    if (!count) return;
-    const targetIndex =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? count - 1
-          : (index + (event.key === 'ArrowRight' ? 1 : -1) + count) % count;
-    const target = resolvedOptions.value[targetIndex];
-    if (!target) return;
+    const options = resolvedOptions.value;
+    const step = event.key === 'ArrowLeft' || event.key === 'End' ? -1 : 1;
+    let targetIndex = event.key === 'Home' ? -1 : event.key === 'End' ? options.length : index;
+    for (let i = 0; i < options.length; i++) {
+      targetIndex = (targetIndex + step + options.length) % options.length;
+      if (!options[targetIndex]?.disabled) break;
+    }
+    const target = options[targetIndex];
+    if (!target || target.disabled || (horizontalKey && targetIndex === index)) return;
     tabChange(target);
     nextTick(() => containerRef.value?.querySelectorAll<HTMLElement>('[role="tab"]')[targetIndex]?.focus());
   }
@@ -190,6 +191,12 @@
       color: var(--text-color);
       font-weight: 500;
     }
+  }
+  .tab-container .tab[aria-disabled='true'] {
+    color: var(--desc-color);
+    background: transparent;
+    cursor: not-allowed;
+    opacity: 0.62;
   }
   .tab-badge {
     min-width: var(--ui-layout-18, 18px);

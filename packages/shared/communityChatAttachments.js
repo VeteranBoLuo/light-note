@@ -7,6 +7,21 @@ export const COMMUNITY_CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const COMMUNITY_CHAT_EXPIRED_PREVIEW_MAX_EDGE = 256;
 export const COMMUNITY_CHAT_EXPIRED_PREVIEW_MAX_BYTES = 2048;
 
+export function groupCommunityChatAttachments(attachments, { hasText, groupTextWithImages = false }) {
+  const textPart = { hasText: true, attachments: [] };
+  const parts = hasText ? [textPart] : [];
+
+  for (const attachment of attachments) {
+    if (hasText && groupTextWithImages && attachment.kind === "image") {
+      textPart.attachments.push(attachment);
+    } else {
+      parts.push({ hasText: false, attachments: [attachment] });
+    }
+  }
+
+  return parts;
+}
+
 export const COMMUNITY_CHAT_BLOCKED_FILE_EXTENSIONS = Object.freeze([
   "aab",
   "apk",

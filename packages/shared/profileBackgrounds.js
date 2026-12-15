@@ -4,6 +4,7 @@ export const PROFILE_BACKGROUND_IDS = Object.freeze([
   "background_sky",
   "background_coast",
   "background_stars",
+  "background_member_sail",
 ]);
 
 export function isProfileBackgroundId(value) {

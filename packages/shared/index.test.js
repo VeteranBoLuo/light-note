@@ -6,7 +6,43 @@ import {
   SITE_COMPLIANCE,
   normalizeMarkdownBlockquoteEntities,
   resolveBookmarkUrlInput,
+  extractBookmarkBatch,
 } from './index.js';
+
+describe('extractBookmarkBatch', () => {
+  it('keeps text order, exact parameters and markdown names, merging only identical URLs', () => {
+    const result = extractBookmarkBatch('资料 example.org，https://a.test/p?t=1&utm_source=doc。\n[例子](https://EXAMPLE.org/) https://a.test/p?t=1 https://a.test/p?t=2');
+    expect(result.duplicates).toBe(1);
+    expect(result.items).toEqual([
+      { url: 'https://example.org', label: '例子', count: 2, similar: false },
+      { url: 'https://a.test/p?t=1&utm_source=doc', label: '', count: 1, similar: true },
+      { url: 'https://a.test/p?t=1', label: '', count: 1, similar: true },
+      { url: 'https://a.test/p?t=2', label: '', count: 1, similar: false },
+    ]);
+  });
+
+  it('rejects private credentials, unsupported schemes, email and oversized links without extracting fragments', () => {
+    const result = extractBookmarkBatch('hello@example.org ftp://x.example.org https://alice:private@a.test https://a.test/' + 'v'.repeat(260));
+    expect(result).toMatchObject({ items: [], invalid: 3, overflow: 0 });
+  });
+
+  it('keeps balanced path delimiters and separates adjacent links from files', () => {
+    const input = '[页面](https://example.org/wiki/Title_(book)) https://a.test/p,https://b.test/x?a=1,2 a.test:8443/ok 草案.pdf';
+    expect(extractBookmarkBatch(input).items.map(({ url }) => url)).toEqual([
+      'https://example.org/wiki/Title_(book)', 'https://a.test/p', 'https://b.test/x?a=1,2', 'https://a.test:8443/ok',
+    ]);
+    expect(resolveBookmarkUrlInput('https://example.org/wiki/Title_(book)').canonicalUrl)
+      .toBe('https://example.org/wiki/Title_(book)');
+  });
+
+  it('reports limits without changing the single-bookmark picker', () => {
+    const text = Array.from({ length: 103 }, (_, i) => 'https://example.org/' + i).join(' ');
+    expect(extractBookmarkBatch(text).items).toHaveLength(100);
+    expect(extractBookmarkBatch(text).overflow).toBe(3);
+    expect(resolveBookmarkUrlInput(text).candidates).toHaveLength(5);
+    expect(extractBookmarkBatch('x'.repeat(60001))).toMatchObject({ tooLong: true, items: [] });
+  });
+});
 
 describe('SITE_COMPLIANCE', () => {
   it('明确区分产品品牌、网站 ICP 和网站公安备案信息', () => {
@@ -27,8 +63,8 @@ describe('FEATURE_ANNOUNCEMENTS', () => {
     const announcement = getFeatureAnnouncement(FEATURE_ANNOUNCEMENTS.ANNUAL_REPORT_2026.id);
 
     expect(announcement).toBe(FEATURE_ANNOUNCEMENTS.ANNUAL_REPORT_2026);
-    expect(isFeatureAnnouncementActive(announcement, new Date('2026-12-14T15:59:59.999Z'))).toBe(false);
-    expect(isFeatureAnnouncementActive(announcement, new Date('2026-12-14T16:00:00.000Z'))).toBe(true);
+    expect(isFeatureAnnouncementActive(announcement, new Date('2026-12-31T15:59:59.999Z'))).toBe(false);
+    expect(isFeatureAnnouncementActive(announcement, new Date('2026-12-31T16:00:00.000Z'))).toBe(true);
     expect(isFeatureAnnouncementActive(announcement, new Date('2027-01-31T15:59:59.999Z'))).toBe(true);
     expect(isFeatureAnnouncementActive(announcement, new Date('2027-01-31T16:00:00.000Z'))).toBe(false);
   });

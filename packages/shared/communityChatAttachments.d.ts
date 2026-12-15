@@ -24,5 +24,9 @@ export declare const COMMUNITY_CHAT_ATTACHMENT_RETENTION_DAYS: 30;
 export declare const COMMUNITY_CHAT_IMAGE_MAX_BYTES: number;
 export declare const COMMUNITY_CHAT_EXPIRED_PREVIEW_MAX_EDGE: 256;
 export declare const COMMUNITY_CHAT_EXPIRED_PREVIEW_MAX_BYTES: 2048;
+export declare function groupCommunityChatAttachments<T extends { kind: CommunityChatAttachmentKind }>(
+  attachments: readonly T[],
+  options: { hasText: boolean; groupTextWithImages?: boolean },
+): Array<{ hasText: boolean; attachments: T[] }>;
 export declare const COMMUNITY_CHAT_BLOCKED_FILE_EXTENSIONS: readonly string[];
 export declare const COMMUNITY_CHAT_BLOCKED_FILE_MIME_TYPES: readonly string[];

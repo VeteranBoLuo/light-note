@@ -123,6 +123,7 @@
       placeholder?: string;
       disabled?: boolean;
       showTime?: boolean;
+      startRangeEmpty?: boolean;
     }>(),
     {
       mode: 'single',
@@ -134,7 +135,7 @@
   const value = defineModel<string>('value', { default: '' });
   const endValue = defineModel<string>('endValue', { default: '' });
   const { t, locale } = useI18n();
-  const open = ref(false);
+  const open = defineModel<boolean>('open', { default: false });
   const viewMonth = ref(startOfMonth(new Date()));
   const draftStartDate = ref('');
   const draftEndDate = ref('');
@@ -234,7 +235,7 @@
     const defaultDate = toDatePart(current);
     const defaultHour = String(current.getHours()).padStart(2, '0');
     const defaultMinute = String(current.getMinutes()).padStart(2, '0');
-    draftStartDate.value = start.date || defaultDate;
+    draftStartDate.value = start.date || (mode.value === 'range' && props.startRangeEmpty ? '' : defaultDate);
     draftStartHour.value = start.hour || defaultHour;
     draftStartMinute.value = normalizeMinute(start.minute || defaultMinute);
     draftEndDate.value = end.date;
