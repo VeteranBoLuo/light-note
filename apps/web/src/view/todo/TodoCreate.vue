@@ -52,8 +52,6 @@
     enabled: true,
     schedulerEnabled: true,
     aiEnabled: true,
-    conversionEnabled: true,
-    simpleCreateEnabled: true,
     singleTaskScheduleEnabled: true,
     independentTaskAdvancedEnabled: true,
     quickReminderPresetsEnabled: true,
@@ -121,7 +119,7 @@
     align-items: center;
     flex: 0 0 auto;
     border-bottom: 1px solid var(--surface-divider-color);
-    background: var(--card-background);
+    background: inherit;
   }
 
   .todo-create-page__header h1 {

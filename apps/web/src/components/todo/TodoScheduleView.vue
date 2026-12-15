@@ -111,6 +111,7 @@
             <SvgIcon
               :src="icon.pagination.chevron"
               size="12"
+              class="history-chevron"
               :class="{ 'is-collapsed': !completedHistoryOpen }"
               aria-hidden="true"
             />
@@ -123,72 +124,75 @@
             <span v-if="!hasMore">{{ group.instanceCount }}</span>
           </h3>
         </header>
-        <div v-if="group.key !== 'completed' || completedHistoryOpen" class="todo-agenda-group__items">
-          <article v-for="entry in group.entries" :key="entry.item.id" class="todo-agenda-item">
-            <time
-              :datetime="
-                (entry.item.status === 'completed' ? todoAgendaAt(entry.item) : itemDateTime(entry.item)) || undefined
-              "
-            >
-              <strong>{{ entry.day }}</strong>
-              <span>{{ entry.time }}</span>
-            </time>
-            <MobileSwipeDelete
-              class="todo-agenda-card-swipe"
-              :enabled="swipeEnabled"
-              :open="openSwipeId === entry.item.id"
-              :disabled="disabled"
-              :loading="deletingId === entry.item.id"
-              :label="t('inbox.deleteTodo')"
-              allow-interactive-start
-              @swipe-start="beginSwipe(entry.item.id)"
-              @update:open="updateSwipe(entry.item.id, $event)"
-              @delete="deleteFromSwipe(entry.item)"
-            >
-              <BButton
-                class="todo-agenda-card"
-                :class="todoStateClass(entry.item)"
-                @click="$emit('preview', entry.item)"
+        <BCollapse :open="group.key !== 'completed' || completedHistoryOpen">
+          <div class="todo-agenda-group__items">
+            <article v-for="entry in group.entries" :key="entry.item.id" class="todo-agenda-item">
+              <time
+                :datetime="
+                  (entry.item.status === 'completed' ? todoAgendaAt(entry.item) : itemDateTime(entry.item)) || undefined
+                "
               >
-                <span class="todo-agenda-card__priority" :class="`is-priority-${entry.item.priority}`"></span>
-                <span class="todo-agenda-card__content">
-                  <strong>{{ entry.item.title }}</strong>
-                  <span class="todo-agenda-card__meta">
-                    <small v-if="entry.seriesId" class="is-series">
-                      <SvgIcon :src="icon.todo.repeat" size="12" aria-hidden="true" />
-                      {{
-                        entry.missedCount
-                          ? t('inbox.todoAgendaMissedSeries', { count: entry.missedCount })
-                          : t('inbox.todoRecurringInstance')
-                      }}
-                    </small>
-                    <small :class="todoStateClass(entry.item)">{{ todoStateLabel(entry.item) }}</small>
-                    <small>{{ t(`inbox.todoPriority${entry.item.priority}`) }}</small>
-                    <TodoTimeText
-                      v-if="entry.item.status === 'pending' && entry.item.startAt && entry.item.dueAt"
-                      class="todo-agenda-card__deadline"
-                      :class="{ 'is-overdue': isOverdue(entry.item) }"
-                      :text="deadlineLabel(entry.item)"
-                    />
-                  </span>
-                  <TodoReminderText :item="entry.item" class="todo-agenda-card__reminder" />
-                </span>
-              </BButton>
-              <TodoSubitems
-                :item="entry.item"
+                <strong>{{ entry.day }}</strong>
+                <span>{{ entry.time }}</span>
+              </time>
+              <MobileSwipeDelete
+                class="todo-agenda-card-swipe"
+                :enabled="swipeEnabled"
+                :open="openSwipeId === entry.item.id"
                 :disabled="disabled"
-                @update-checklist="$emit('update-checklist', entry.item, $event)"
-                @edit="$emit('edit', entry.item, $event)"
-              />
-            </MobileSwipeDelete>
-          </article>
-        </div>
+                :loading="deletingId === entry.item.id"
+                :label="t('inbox.deleteTodo')"
+                allow-interactive-start
+                @swipe-start="beginSwipe(entry.item.id)"
+                @update:open="updateSwipe(entry.item.id, $event)"
+                @delete="deleteFromSwipe(entry.item)"
+              >
+                <BButton
+                  class="todo-agenda-card"
+                  :class="todoStateClass(entry.item)"
+                  @click="$emit('preview', entry.item)"
+                >
+                  <span class="todo-agenda-card__priority" :class="`is-priority-${entry.item.priority}`"></span>
+                  <span class="todo-agenda-card__content">
+                    <strong>{{ entry.item.title }}</strong>
+                    <span class="todo-agenda-card__meta">
+                      <small v-if="entry.seriesId" class="is-series">
+                        <SvgIcon :src="icon.todo.repeat" size="12" aria-hidden="true" />
+                        {{
+                          entry.missedCount
+                            ? t('inbox.todoAgendaMissedSeries', { count: entry.missedCount })
+                            : t('inbox.todoRecurringInstance')
+                        }}
+                      </small>
+                      <small :class="todoStateClass(entry.item)">{{ todoStateLabel(entry.item) }}</small>
+                      <small>{{ t(`inbox.todoPriority${entry.item.priority}`) }}</small>
+                      <TodoTimeText
+                        v-if="entry.item.status === 'pending' && entry.item.startAt && entry.item.dueAt"
+                        class="todo-agenda-card__deadline"
+                        :class="{ 'is-overdue': isOverdue(entry.item) }"
+                        :text="deadlineLabel(entry.item)"
+                      />
+                    </span>
+                    <TodoReminderText :item="entry.item" class="todo-agenda-card__reminder" />
+                  </span>
+                </BButton>
+                <TodoSubitems
+                  :item="entry.item"
+                  :disabled="disabled"
+                  @update-checklist="$emit('update-checklist', entry.item, $event)"
+                  @edit="$emit('edit', entry.item, $event)"
+                />
+              </MobileSwipeDelete>
+            </article>
+          </div>
+        </BCollapse>
       </section>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import TodoSubitems from './TodoSubitems.vue';
   import TodoReminderText from './TodoReminderText.vue';
   import TodoTimeText from './TodoTimeText.vue';
@@ -228,7 +232,11 @@
   }>();
   const bookmark = bookmarkStore();
   const { t, locale } = useI18n();
-  const visibleMonth = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  function currentMonth() {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+  const visibleMonth = ref(currentMonth());
   const selectedDayKey = ref('');
   const openSwipeId = ref('');
   const completedHistoryOpen = ref(false);
@@ -243,10 +251,7 @@
   );
   watch(
     () => props.view,
-    () => {
-      openSwipeId.value = '';
-      completedHistoryOpen.value = false;
-    },
+    resetView,
   );
 
   const parseDate = (value: string) => new Date(String(value).replace(' ', 'T'));
@@ -361,7 +366,16 @@
   function closeSwipe() {
     openSwipeId.value = '';
   }
-  defineExpose({ closeSwipe });
+  function resetView() {
+    closeSwipe();
+    selectedDayKey.value = '';
+    completedHistoryOpen.value = false;
+    const month = currentMonth();
+    if (visibleMonth.value.getTime() === month.getTime()) return false;
+    visibleMonth.value = month;
+    return true;
+  }
+  defineExpose({ closeSwipe, resetView });
   /**
    * 窄屏格子只放得下截断的标题,点它应该先展开当天详情看清楚,而不是直接弹编辑框;
    * 桌面格子信息完整,点条目直接打开详情预览。
@@ -438,12 +452,14 @@
   }
   @import (reference) '@/assets/css/workspace-surfaces.less';
   .todo-calendar-head {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
     align-items: center;
-    justify-content: center;
     gap: var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-12, 12px);
-    padding-top: var(--ui-space-10, 10px);
+    margin-bottom: var(--ui-space-8, 8px);
+    > :first-child {
+      grid-column: 2;
+    }
   }
   .todo-calendar-head :deep(.b_btn) {
     min-width: var(--ui-layout-36, 36px);
@@ -747,6 +763,11 @@
   .todo-agenda-group__history.b_btn {
     color: var(--desc-color);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .todo-agenda-group__history .history-chevron {
+      transition: transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+  }
   .todo-agenda-group__history .is-collapsed {
     transform: rotate(-90deg);
   }
@@ -902,10 +923,11 @@
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
   }
-  .todo-calendar-head {
-    flex-wrap: wrap;
-    padding-top: 0;
-    margin-bottom: var(--ui-space-8, 8px);
+  @media (max-width: 767px) {
+    .todo-calendar-empty-hint {
+      grid-column: 1 / -1;
+      text-align: center;
+    }
   }
   @media (min-width: 768px) and (max-height: 819px) {
     .todo-calendar-day {

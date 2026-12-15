@@ -327,12 +327,18 @@ describe('TodoScheduleView mobile swipe delete', () => {
 
   it('切换日历月份时把完整 6 周可视范围交给上层按需补齐', async () => {
     const ranges: Array<{ startDate: string; endDate: string }> = [];
+    const schedule = ref<InstanceType<typeof TodoScheduleView>>();
     const host = document.createElement('div');
     document.body.append(host);
     const app = createApp({
       setup() {
         return () =>
-          h(TodoScheduleView, { items: [todo], view: 'calendar', onRangeChange: (range) => ranges.push(range) });
+          h(TodoScheduleView, {
+            ref: schedule,
+            items: [todo],
+            view: 'calendar',
+            onRangeChange: (range) => ranges.push(range),
+          });
       },
     });
     app.use(createPinia());
@@ -349,6 +355,18 @@ describe('TodoScheduleView mobile swipe delete', () => {
     host.querySelectorAll<HTMLButtonElement>('.todo-calendar-head button')[1].click();
     await nextTick();
     expect(ranges).toHaveLength(2);
+    const grid = host.querySelector('.todo-calendar-grid');
+    host.querySelector<HTMLElement>('.todo-calendar-day')!.click();
+    await nextTick();
+    expect(host.querySelector('.todo-calendar-daylist')).not.toBeNull();
+    expect(schedule.value!.resetView()).toBe(true);
+    await nextTick();
+    expect(host.querySelector('.todo-calendar-daylist')).toBeNull();
+    expect(host.querySelector('.todo-calendar-grid')).toBe(grid);
+    expect(ranges[2]).toEqual(ranges[0]);
+    expect(schedule.value!.resetView()).toBe(false);
+    await nextTick();
+    expect(ranges).toHaveLength(3);
   });
 });
 

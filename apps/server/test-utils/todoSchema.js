@@ -30,4 +30,5 @@ export async function installTodoTestSchema(connection) {
       await connection.query(sql);
     }
   }
+  await connection.query('ALTER TABLE todo_items ADD search_pinyin VARCHAR(200), ADD search_initials VARCHAR(200)');
 }

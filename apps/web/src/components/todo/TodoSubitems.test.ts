@@ -85,6 +85,9 @@ describe('Subitem default and session override', () => {
     host.querySelector<HTMLButtonElement>('footer button')!.click();
     await nextTick();
     expect(host.querySelectorAll('.todo-subitems__row')).toHaveLength(7);
+    store.expandedSubitems = {};
+    await nextTick();
+    expect(host.querySelectorAll('.todo-subitems__row')).toHaveLength(5);
   });
   it('detail shows all subitems regardless of default', () => {
     const { host } = mount(false, true);

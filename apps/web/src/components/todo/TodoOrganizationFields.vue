@@ -3,16 +3,33 @@
     <label v-if="showList">
       <span>{{ t('todoWorkspace.list') }}</span>
       <BSelect
-        :value="listId || ''"
+        variant="default"
+        :value="listId || 'unassigned'"
         :options="listOptions"
         :placeholder="t('todoWorkspace.unassigned')"
-        :disabled="disabled || loading"
-        @change="emit('update:listId', $event || null)"
-      />
+        :aria-label="t('todoWorkspace.list')"
+        chip-tone="tag"
+        show-search
+        search-in-dropdown
+        :filter-option="matchesListName"
+        :loading="loading"
+        :disabled="disabled || loading || listFailed || listDialogOpen"
+        @change="emit('update:listId', $event === 'unassigned' ? null : $event)"
+      >
+        <template #dropdown-footer="{ close }">
+          <BButton :disabled="disabled || user.adminContext?.mode === 'readonly'" @click="openListDialog(close)">
+            <SvgIcon :src="icon.common.add" size="16" aria-hidden="true" />
+            <span>{{ t('todoWorkspace.newList') }}</span>
+          </BButton>
+        </template>
+      </BSelect>
     </label>
+    <TodoListEditorDialog v-if="showList" v-model:open="listDialogOpen" @saved="listCreated" />
     <div v-if="showTags" class="todo-organization-fields__tags">
       <span>{{ t('todoWorkspace.tags') }} · {{ t('todoWorkspace.tagLimit') }}</span>
       <BSelect
+        variant="default"
+        search-in-dropdown
         :value="tagIds"
         mode="multiple"
         chip-tone="tag"
@@ -22,7 +39,7 @@
         :aria-label="t('todoWorkspace.tags')"
         show-search
         :loading="loading"
-        :disabled="disabled || loading || failed || tagDialogOpen"
+        :disabled="disabled || loading || tagsFailed || tagDialogOpen"
         @change="changeTags"
       >
         <template #dropdown-footer>
@@ -38,22 +55,26 @@
       </BSelect>
       <TagEditorDialog v-if="tagDialogOpen" v-model:visible="tagDialogOpen" tag-id="add" @saved="tagCreated" />
     </div>
-    <p v-if="failed" role="alert"
+    <p v-if="listFailed || tagsFailed" role="alert"
       >{{ t('todoWorkspace.loadFailed') }} <BButton size="small" @click="load">{{ t('common.retry') }}</BButton></p
     >
   </section>
 </template>
 <script setup lang="ts">
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
   import useUserStore from '@/store/useUser';
+  import useTodoStore from '@/store/todo';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { getTodoLists, type TodoList } from '@/api/todoApi';
   import { fetchSelectableTags } from '@/api/tagSpace';
+  import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { todoCalendarOwnerKey } from '@/utils/todoCalendarAccess';
+  import TodoListEditorDialog from './TodoListEditorDialog.vue';
 
   const props = withDefaults(
     defineProps<{
@@ -82,12 +103,16 @@
     { immediate: true },
   );
   const loading = ref(false),
-    failed = ref(false),
+    listFailed = ref(false),
+    tagsFailed = ref(false),
+    listDialogOpen = ref(false),
     tagDialogOpen = ref(false);
   const user = useUserStore();
+  const todo = useTodoStore();
   let sequence = 0;
+  let restoreListFocus: (() => void) | undefined;
   const listOptions = computed(() => [
-    { value: '', label: t('todoWorkspace.unassigned') },
+    { value: 'unassigned', label: t('todoWorkspace.unassigned') },
     ...lists.value.map((list) => ({ value: list.id, label: list.name })),
   ]);
   const tagOptions = computed(() =>
@@ -100,38 +125,73 @@
   function changeTags(value: string[]) {
     if (!props.disabled && (value.length <= 4 || value.length < props.tagIds.length)) emit('update:tagIds', value);
   }
+  function matchesListName(search: string, option: { label: string }) {
+    return option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
+  }
+  function openListDialog(close: () => void) {
+    if (blockGuestWrite('todo-update', t('inbox.guestPrompt'))) return;
+    close();
+    restoreListFocus = close;
+    listDialogOpen.value = true;
+  }
+  function listCreated(list: TodoList) {
+    lists.value = [...lists.value, list];
+    if (todo.ownerId === todoCalendarOwnerKey(user) && !todo.lists.some((existing) => existing.id === list.id)) {
+      todo.lists = [...todo.lists, { ...list, pendingTotal: 0, completedTotal: 0 }];
+      if (todo.workspaceEnabled && todo.refreshing) void todo.refreshList({ silent: true });
+    }
+    if (!props.disabled) emit('update:listId', list.id);
+  }
   async function load() {
     const current = ++sequence;
     loading.value = true;
-    failed.value = false;
-    try {
-      const [response, tagRows] = await Promise.all([getTodoLists(), fetchSelectableTags()]);
-      if (current !== sequence) return;
-      if (response.status !== 200) throw new Error('load');
-      lists.value = response.data.items;
-      tags.value = tagRows;
-    } catch {
-      if (current === sequence) failed.value = true;
-    } finally {
-      if (current === sequence) loading.value = false;
+    listFailed.value = false;
+    tagsFailed.value = false;
+    const [listResult, tagResult] = await Promise.allSettled([
+      props.showList ? getTodoLists() : undefined,
+      props.showTags ? fetchSelectableTags() : undefined,
+    ] as const);
+    if (current !== sequence) return;
+    if (props.showList) {
+      if (listResult.status === 'fulfilled' && listResult.value?.status === 200)
+        lists.value = listResult.value.data.items;
+      else listFailed.value = true;
     }
+    if (props.showTags) {
+      if (tagResult.status === 'fulfilled' && tagResult.value) tags.value = tagResult.value;
+      else tagsFailed.value = true;
+    }
+    loading.value = false;
   }
   async function tagCreated(id: string) {
-    const owner = user.id;
+    const owner = todoCalendarOwnerKey(user);
     await load();
-    if (owner === user.id && !props.disabled && props.tagIds.length < 4)
+    if (owner === todoCalendarOwnerKey(user) && !props.disabled && props.tagIds.length < 4)
       emit('update:tagIds', [...new Set([...props.tagIds, id])]);
   }
   watch(
-    () => user.id,
+    () => todoCalendarOwnerKey(user),
     () => {
+      restoreListFocus = undefined;
+      listDialogOpen.value = false;
       tagDialogOpen.value = false;
       lists.value = [];
       tags.value = [];
       void load();
     },
   );
+  watch(listDialogOpen, async (open) => {
+    if (open) return;
+    await nextTick();
+    restoreListFocus?.();
+    restoreListFocus = undefined;
+  });
+  watch(() => [props.showList, props.showTags], load);
   onMounted(load);
+  onBeforeUnmount(() => {
+    sequence++;
+    restoreListFocus = undefined;
+  });
 </script>
 <style scoped lang="less">
   .todo-organization-fields {

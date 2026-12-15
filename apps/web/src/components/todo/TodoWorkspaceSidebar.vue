@@ -35,13 +35,16 @@
       :triggers="bookmark.isMobile ? [] : ['hover', 'contextmenu']"
       placement="right-start"
       :z-index="650"
-      :disabled="user.adminContext?.mode === 'readonly'"
+      :disabled="user.adminContext?.mode === 'readonly' || todoDragging"
       @select="handleListAction(list, $event)"
     >
       <BButton
         class="todo-workspace-sidebar__list-title"
-        :class="{ active: current === list.id }"
+        :class="{ active: current === list.id, 'is-drop-target': dropTarget === list.id }"
         :aria-pressed="current === list.id"
+        @dragover="hoverDropTarget($event, list.id)"
+        @dragleave="leaveDropTarget"
+        @drop="dropOnList($event, list.id)"
         @click="select(list.id)"
         ><i :style="{ background: list.color }"></i><span>{{ list.name }}</span
         ><small>{{ store.loadFailed ? '—' : countForStatus(list.pendingTotal, list.completedTotal) }}</small></BButton
@@ -69,8 +72,11 @@
       </BActionMenu>
     </BActionMenu>
     <BButton
-      :class="{ active: current === 'unassigned' }"
+      :class="{ active: current === 'unassigned', 'is-drop-target': dropTarget === null }"
       :aria-pressed="current === 'unassigned'"
+      @dragover="hoverDropTarget($event, null)"
+      @dragleave="leaveDropTarget"
+      @drop="dropOnList($event, null)"
       @click="select('unassigned')"
       ><SvgIcon :src="icon.contextMenu.inbox" size="20" /><span>{{ t('todoWorkspace.unassigned') }}</span
       ><small>{{ store.loadFailed ? '—' : scopeCount('unassigned') }}</small></BButton
@@ -84,36 +90,24 @@
         emit('changed');
       "
     />
-    <BModal
-      v-model:visible="editing"
-      :title="t(form.id ? 'todoWorkspace.editList' : 'todoWorkspace.newList')"
-      :show-footer="false"
-      width="var(--ui-layout-420, 420px)"
-    >
-      <div class="todo-list-form">
-        <label>{{ t('todoWorkspace.listName') }}<BInput v-model:value="form.name" :maxlength="40" /></label>
-        <label>{{ t('todoWorkspace.color') }}<BSelect v-model:value="form.color" :options="colors" /></label>
-        <footer
-          ><BButton v-if="form.id" :disabled="saving" @click="remove()">{{ t('todoWorkspace.deleteList') }}</BButton
-          ><BButton type="primary" :loading="saving" :disabled="!form.name.trim()" @click="save">{{
-            t('common.save')
-          }}</BButton></footer
-        >
-      </div>
-    </BModal>
+    <TodoListEditorDialog
+      v-model:open="editing"
+      :list="editingList"
+      :removing="removing"
+      @saved="listSaved"
+      @remove="remove"
+    />
   </aside>
 </template>
 <script setup lang="ts">
-  import { computed, reactive, ref, watch } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import type { BActionMenuItem } from '@/components/base/BasicComponents/actionMenu';
   import TodoListAssociations from './TodoListAssociations.vue';
+  import TodoListEditorDialog from './TodoListEditorDialog.vue';
   import { bookmarkStore } from '@/store';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -121,9 +115,10 @@
   import icon from '@/config/icon';
   import useTodoStore from '@/store/todo';
   import useUserStore from '@/store/useUser';
-  import { saveTodoList, removeTodoList, type TodoList } from '@/api/todoApi';
-  withDefaults(defineProps<{ picker?: boolean }>(), { picker: false });
-  const emit = defineEmits<{ changed: [] }>();
+  import { removeTodoList, type TodoList } from '@/api/todoApi';
+  import { todoCalendarOwnerKey } from '@/utils/todoCalendarAccess';
+  const props = defineProps<{ picker?: boolean; todoDragging?: boolean }>();
+  const emit = defineEmits<{ changed: []; 'drop-todo': [event: DragEvent, listId: string | null] }>();
   const user = useUserStore();
   const bookmark = bookmarkStore();
   const associationsOpen = ref(false),
@@ -143,25 +138,47 @@
     }
   }
   watch(
-    () => user.id,
+    () => todoCalendarOwnerKey(user),
     () => {
       editing.value = false;
-      saving.value = false;
+      removing.value = false;
       associationsOpen.value = false;
       associationList.value = null;
     },
   );
   const store = useTodoStore();
   const { t } = useI18n();
-  const editing = ref(false),
-    saving = ref(false);
-  const form = reactive({ id: '', name: '', color: '#6554ed' });
-  const colors = computed(() =>
-    ['#6554ed', '#00a884', '#ff8a00', '#0ea5e9', '#ec4899'].map((value, index) => ({
-      value,
-      label: t(`todoWorkspace.color${index}`),
-    })),
+  const editing = ref(false);
+  const editingList = ref<TodoList>();
+  const removing = ref(false);
+  const dropTarget = ref<string | null>();
+  watch(
+    () => props.todoDragging,
+    () => {
+      dropTarget.value = undefined;
+    },
   );
+  function hoverDropTarget(event: DragEvent, listId: string | null) {
+    if (!event.dataTransfer || !props.todoDragging) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    dropTarget.value = listId;
+  }
+  function leaveDropTarget(event: DragEvent) {
+    if (
+      event.currentTarget instanceof Node &&
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    )
+      return;
+    dropTarget.value = undefined;
+  }
+  function dropOnList(event: DragEvent, listId: string | null) {
+    if (!props.todoDragging) return;
+    event.preventDefault();
+    dropTarget.value = undefined;
+    emit('drop-todo', event, listId);
+  }
   const current = computed(() =>
     store.filters.listId === null ? 'unassigned' : store.filters.listId || store.filters.scope || 'all',
   );
@@ -202,31 +219,16 @@
   function edit(list?: TodoList) {
     if (user.adminContext?.mode === 'readonly') return;
     if (blockGuestWrite('todo-update', t('inbox.guestPrompt'))) return;
-    Object.assign(form, { id: list?.id || '', name: list?.name || '', color: list?.color || '#6554ed' });
+    editingList.value = list;
     editing.value = true;
   }
-  async function save() {
-    if (saving.value || user.adminContext?.mode === 'readonly') return;
-    const owner = user.id;
-    saving.value = true;
-    try {
-      const res = await saveTodoList({ ...form, id: form.id || undefined });
-      if (owner !== user.id) return;
-      if (res.status !== 200) throw new Error();
-      if (res.status === 200) {
-        editing.value = false;
-        store.organizationEpoch++;
-        emit('changed');
-      }
-    } catch {
-      if (owner === user.id) message.error(t('todoWorkspace.saveFailed'));
-    } finally {
-      if (owner === user.id) saving.value = false;
-    }
+  function listSaved() {
+    store.organizationEpoch++;
+    emit('changed');
   }
-  function remove(list?: TodoList) {
-    const targetId = list?.id || form.id;
-    const owner = user.id;
+  function remove(list: TodoList) {
+    const targetId = list.id;
+    const owner = todoCalendarOwnerKey(user);
     Alert.alert({
       title: t('todoWorkspace.deleteList'),
       okText: t('common.delete'),
@@ -234,11 +236,11 @@
       cancelText: t('common.cancel'),
       content: t('todoWorkspace.deleteListHint'),
       onOk: async () => {
-        if (saving.value || owner !== user.id || user.adminContext?.mode === 'readonly') return;
-        saving.value = true;
+        if (removing.value || owner !== todoCalendarOwnerKey(user) || user.adminContext?.mode === 'readonly') return;
+        removing.value = true;
         try {
           const res = await removeTodoList(targetId);
-          if (owner !== user.id) return;
+          if (owner !== todoCalendarOwnerKey(user)) return;
           if (res.status !== 200) throw new Error();
           if (res.status === 200) {
             if (store.filters.listId === targetId) delete store.filters.listId;
@@ -247,9 +249,9 @@
             emit('changed');
           }
         } catch {
-          if (owner === user.id) message.error(t('todoWorkspace.saveFailed'));
+          if (owner === todoCalendarOwnerKey(user)) message.error(t('todoWorkspace.saveFailed'));
         } finally {
-          if (owner === user.id) saving.value = false;
+          if (owner === todoCalendarOwnerKey(user)) removing.value = false;
         }
       },
     });
@@ -386,16 +388,6 @@
     min-width: var(--ui-layout-44, 44px);
     min-height: var(--ui-layout-44, 44px);
   }
-  .todo-list-form,
-  .todo-list-form label {
-    display: grid;
-    gap: var(--ui-space-12, 12px);
-  }
-  .todo-list-form footer {
-    display: flex;
-    gap: var(--ui-space-10, 10px);
-    justify-content: flex-end;
-  }
   // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
   .todo-workspace-sidebar {
     .workspace-open-surface();
@@ -409,6 +401,12 @@
   }
   .todo-workspace-sidebar :deep(button.active) {
     .workspace-navigation-selected();
+  }
+  .todo-workspace-sidebar :deep(button.is-drop-target) {
+    outline: 2px dashed var(--primary-color);
+    outline-offset: -2px;
+    color: var(--primary-color);
+    background: var(--todo-navigation-soft-color, var(--card-background));
   }
   /* 此按钮只在 isMobile 分支渲染，触控区域与可见底色分开。 */
   .todo-workspace-sidebar .todo-workspace-sidebar__mobile-more.b_btn {

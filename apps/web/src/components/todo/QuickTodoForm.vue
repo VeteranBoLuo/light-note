@@ -1,12 +1,8 @@
 <template>
   <div class="quick-todo-form">
-    <div class="quick-todo-form__intro">
-      <strong>{{ t('inbox.quickTodoHeading') }}</strong>
-      <span>{{ t('inbox.quickTodoEnterHint') }}</span>
-    </div>
-
     <label class="quick-todo-form__title">
       <span>{{ t('inbox.todoTitle') }}</span>
+      <small v-if="!mobile">{{ t('inbox.quickTodoEnterHint') }}</small>
       <BInput
         ref="titleInput"
         v-model:value="title"
@@ -19,7 +15,7 @@
 
     <div class="quick-todo-form__options">
       <div class="quick-todo-form__field">
-        <span>{{ t('inbox.quickTodoDue') }}</span>
+        <span><SvgIcon :src="icon.todoWorkspace.calendar" aria-hidden="true" />{{ t('inbox.quickTodoDue') }}</span>
         <div class="quick-todo-form__date-options" role="group" :aria-label="t('inbox.quickTodoDue')">
           <BButton
             v-for="option in dueOptions"
@@ -33,31 +29,43 @@
           </BButton>
         </div>
       </div>
-      <label class="quick-todo-form__field">
-        <span>{{ t('inbox.todoPriority') }}</span>
-        <div
-          v-if="!mobile"
+      <div v-if="!mobile" class="quick-todo-form__field">
+        <span><SvgIcon :src="icon.todoWorkspace.star" aria-hidden="true" />{{ t('inbox.todoPriority') }}</span>
+        <BRadio
+          v-model:value="priority"
           class="quick-todo-form__priority-options"
-          role="group"
+          variant="segment"
+          :options="priorityOptions"
           :aria-label="t('inbox.todoPriority')"
+          :disabled="saving"
         >
-          <BButton
-            v-for="option in priorityOptions"
-            :key="option.value"
-            size="small"
-            :class="{ 'is-active': priority === option.value }"
-            :aria-pressed="priority === option.value"
-            @click="priority = option.value"
-          >
-            {{ option.label }}
-          </BButton>
-        </div>
-        <BSelect v-else v-model:value="priority" :options="priorityOptions" />
-      </label>
+          <template #prefix="{ value }">
+            <SvgIcon :src="priorityIcons[value]" :color="priorityColors[value]" aria-hidden="true" />
+          </template>
+        </BRadio>
+      </div>
+      <BSelect
+        v-else
+        v-model:value="priority"
+        variant="row"
+        :row-label="t('inbox.todoPriority')"
+        :leading-icon="icon.todoWorkspace.star"
+        :options="priorityOptions"
+      >
+        <template #selected-label>
+          <span class="quick-todo-form__priority-value">
+            <SvgIcon :src="priorityIcons[priority]" :color="priorityColors[priority]" aria-hidden="true" />
+            {{ t(`inbox.todoPriority${priority}`) }}
+          </span>
+        </template>
+        <template #option-prefix="{ option }">
+          <SvgIcon :src="priorityIcons[option.value]" :color="priorityColors[option.value]" aria-hidden="true" />
+        </template>
+      </BSelect>
     </div>
 
-    <div v-if="reminderPresetsEnabled" class="quick-todo-form__field">
-      <span>{{ t('inbox.todoReminder') }}</span>
+    <div v-if="reminderPresetsEnabled" class="quick-todo-form__field quick-todo-form__reminder">
+      <span><SvgIcon :src="icon.settings.notification" aria-hidden="true" />{{ t('inbox.todoReminder') }}</span>
       <div class="quick-todo-form__reminder-options" role="group" :aria-label="t('inbox.todoReminder')">
         <BButton
           v-for="option in reminderOptions"
@@ -82,15 +90,26 @@
           </template>
         </BTimePicker>
       </div>
-      <small>{{
-        duePreset === 'none' ? t('inbox.quickTodoReminderNeedsDue') : t('inbox.quickTodoReminderHint')
-      }}</small>
+      <small>
+        <SvgIcon :src="icon.message.info" aria-hidden="true" />
+        {{ duePreset === 'none' ? t('inbox.quickTodoReminderNeedsDue') : t('inbox.quickTodoReminderHint') }}
+      </small>
       <small v-if="quickReminderError" class="quick-todo-form__error" role="alert">{{ quickReminderError }}</small>
     </div>
 
+    <slot name="destination" />
     <div class="quick-todo-form__actions">
-      <BButton :disabled="saving" @click="openDetails">{{ t('inbox.quickTodoDetails') }}</BButton>
-      <BButton type="primary" :loading="saving" :disabled="!canSubmit" @click="submit">
+      <BButton type="secondary" trailing-chevron :disabled="saving" @click="openDetails">{{
+        t('inbox.quickTodoDetails')
+      }}</BButton>
+      <BButton
+        type="primary"
+        size="large"
+        :leading-icon="icon.organize.check"
+        :loading="saving"
+        :disabled="!canSubmit"
+        @click="submit"
+      >
         {{ t('inbox.quickTodoCreate') }}
       </BButton>
     </div>
@@ -100,6 +119,9 @@
 <script setup lang="ts">
   import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -142,6 +164,8 @@
     { value: 'tomorrow', label: t('inbox.quickTodoTomorrow') },
     ...(!props.mobile ? [{ value: 'week' as const, label: t('inbox.quickTodoThisWeek') }] : []),
   ]);
+  const priorityIcons = [icon.noteTree.chevron, icon.todo.priorityNormal, icon.todo.priorityHigh];
+  const priorityColors = ['var(--info-color)', 'var(--desc-color)', 'var(--error-color)'];
   const priorityOptions = computed(() =>
     ([0, 1, 2] as const).map((value) => ({ value, label: t(`inbox.todoPriority${value}`) })),
   );
@@ -210,226 +234,146 @@
 <style scoped lang="less">
   .quick-todo-form {
     display: grid;
-    gap: var(--ui-space-18, 18px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-14, 14px);
     min-width: 0;
-  }
+    font-size: var(--ui-font-14, 14px);
 
-  .quick-todo-form__intro {
+    small {
+      display: flex;
+      gap: var(--ui-space-6, 6px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 400;
+      line-height: 1.6;
+    }
+    .quick-todo-form__error {
+      color: var(--danger-color);
+    }
+  }
+  .quick-todo-form__title {
     display: grid;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .quick-todo-form__intro strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-16, 16px);
-  }
-
-  .quick-todo-form__intro span,
-  .quick-todo-form__title small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-
-  .quick-todo-form__error {
-    color: var(--danger-color, #e5484d) !important;
-    font-weight: 600;
-  }
-
-  .quick-todo-form__title,
-  .quick-todo-form__field {
-    display: grid;
-    gap: var(--ui-space-7, 7px);
-    min-width: 0;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 500;
-  }
-
-  .quick-todo-form__title :deep(.b-input) {
-    border: 1px solid color-mix(in srgb, var(--primary-color) 30%, var(--surface-border-color)) !important;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--bl-input-noBorder-bg-color) 78%, var(--card-background)) !important;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+    margin-bottom: var(--ui-space-8, 8px);
     font-size: var(--ui-font-15, 15px);
-  }
+    font-weight: 600;
 
-  .quick-todo-form__title :deep(.b-input:hover) {
-    border-color: color-mix(in srgb, var(--primary-color) 52%, var(--surface-border-color)) !important;
+    .input-container {
+      grid-column: 1 / -1;
+    }
   }
-
-  .quick-todo-form__title :deep(.b-input:focus-visible) {
-    border-color: var(--primary-color) !important;
-    background: var(--card-background) !important;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 13%, transparent) !important;
-  }
-
   .quick-todo-form__options {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-150, 150px);
-    gap: var(--ui-space-14, 14px);
-    align-items: end;
+    gap: inherit;
   }
-
-  .quick-todo-form__date-options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-6, 6px);
+  .quick-todo-form__field {
+    display: grid;
+    grid-template-columns: var(--ui-layout-106, 106px) minmax(0, 1fr);
+    gap: var(--ui-space-12, 12px);
+    align-items: center;
+    > span {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-7, 7px);
+      color: var(--text-color);
+      font-weight: 500;
+      > * {
+        color: var(--desc-color);
+        flex: none;
+      }
+    }
+    small {
+      grid-column: 1 / -1;
+      > * {
+        flex: none;
+        margin-top: var(--ui-space-3, 3px);
+      }
+    }
   }
-
+  .quick-todo-form__date-options,
   .quick-todo-form__reminder-options {
     display: flex;
     flex-wrap: wrap;
     gap: var(--ui-space-7, 7px);
-  }
 
-  .quick-todo-form__daily-reminder :deep(.b-time-trigger) {
-    min-width: var(--ui-layout-154, 154px);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
+    :deep(.b_btn) {
+      min-width: var(--ui-layout-64, 64px);
+      min-height: var(--ui-control-36, 36px);
+      height: auto;
+      padding: 0 var(--ui-space-14, 14px);
+      border: 1px solid var(--surface-border-color);
+      border-radius: 9px;
+      background: var(--card-background);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 500;
+      line-height: 1.4;
+      &:hover:not(:disabled) {
+        border-color: var(--focus-ring-color);
+      }
+    }
+    :deep(.b_btn.is-active),
+    .quick-todo-form__daily-reminder.is-active :deep(.b-time-trigger) {
+      background: var(--mobile-selected-bg);
+      border-color: var(--batch-toggle-accent);
+      color: var(--workspace-purple-text);
+      font-weight: 600;
+    }
   }
-
-  .quick-todo-form__daily-reminder.is-active :deep(.b-time-trigger) {
-    border-color: var(--primary-color);
-    background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
-    color: var(--primary-color);
-    font-weight: 700;
+  .quick-todo-form__priority-value {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    vertical-align: middle;
   }
-
   .quick-todo-form__priority-options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-7, 7px);
+    justify-self: start;
   }
-
-  .quick-todo-form__priority-options :deep(.b_btn) {
-    min-height: var(--ui-layout-32, 32px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 9px;
+  .quick-todo-form__daily-reminder :deep(.b-time-trigger) {
+    gap: var(--ui-space-5, 5px);
+    justify-content: center;
   }
-
-  .quick-todo-form__priority-options :deep(.b_btn.is-active) {
-    border-color: var(--primary-color);
-    background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
-    color: var(--primary-color);
-    font-weight: 700;
-  }
-
-  .quick-todo-form__reminder-options :deep(.b_btn) {
-    height: var(--ui-layout-36, 36px);
-    min-height: var(--ui-layout-36, 36px);
-    line-height: var(--ui-layout-36, 36px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 9px;
-  }
-
-  .quick-todo-form__reminder-options :deep(.b-time-trigger) {
-    height: var(--ui-layout-36, 36px);
-    min-height: var(--ui-layout-36, 36px);
-  }
-
-  .quick-todo-form__reminder-options :deep(.b_btn.is-active) {
-    border-color: var(--primary-color);
-    background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
-    color: var(--primary-color);
-    font-weight: 700;
-  }
-
-  .quick-todo-form__date-options :deep(.b_btn) {
-    min-height: var(--ui-layout-32, 32px);
-    border: 1px solid transparent;
-    border-radius: 9px;
-  }
-
-  .quick-todo-form__date-options :deep(.b_btn.is-active) {
-    border-color: color-mix(in srgb, var(--primary-color) 34%, transparent);
-    background: color-mix(in srgb, var(--primary-color) 11%, var(--card-background));
-    color: var(--primary-color);
-    font-weight: 600;
-  }
-
-  .quick-todo-form__actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
-    padding-top: var(--ui-space-2, 2px);
+  .quick-todo-form__daily-reminder :deep(.b-time-trigger__icon) {
+    margin-left: 0;
   }
 
   @media (max-width: 767px) {
     .quick-todo-form {
-      gap: var(--ui-space-14, 14px);
-    }
-
-    .quick-todo-form__intro {
-      display: flex;
-      align-items: baseline;
-      gap: var(--ui-space-6, 6px);
-    }
-
-    .quick-todo-form__intro strong {
-      font-size: var(--ui-font-15, 15px);
-    }
-
-    .quick-todo-form__intro span {
       font-size: var(--ui-font-13, 13px);
+      gap: var(--ui-space-12, 12px);
     }
-
-    .quick-todo-form__options {
-      grid-template-columns: 1fr;
-      gap: var(--ui-space-14, 14px);
+    .quick-todo-form__title {
+      margin-bottom: var(--ui-space-6, 6px);
+      font-weight: 700;
     }
-
-    .quick-todo-form__field :deep(.b-select) {
-      width: 100%;
+    .quick-todo-form__field {
+      grid-template-columns: var(--ui-layout-80, 80px) minmax(0, 1fr);
+      gap: var(--ui-space-8, 8px);
     }
-
-    .quick-todo-form__actions :deep(.b_btn) {
-      flex: 1 1 0;
-      width: auto;
-      height: var(--ui-layout-48, 48px);
-      min-height: var(--ui-layout-48, 48px);
+    .quick-todo-form__reminder {
+      grid-template-columns: minmax(0, 1fr);
     }
-
-    .quick-todo-form__actions {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      left: 0;
-      z-index: 2;
-      gap: var(--ui-space-9, 9px);
-      padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px)
-        calc(var(--ui-space-20, 20px) + env(safe-area-inset-bottom));
-      border-top: 1px solid var(--surface-divider-color);
-      background: var(--card-background);
+    .quick-todo-form__date-options,
+    .quick-todo-form__reminder-options {
+      gap: var(--ui-space-6, 6px);
+      :deep(.b_btn) {
+        flex: 1 0 auto;
+        min-width: 0;
+        min-height: var(--ui-control-44, 44px);
+        padding-inline: var(--ui-space-8, 8px);
+      }
     }
-
-    .quick-todo-form__date-options {
-      gap: var(--ui-space-2, 2px);
+    .quick-todo-form__daily-reminder {
+      flex: 1 0 auto;
+      :deep(.b-time-trigger) {
+        width: 100%;
+      }
     }
-
-    .quick-todo-form__date-options :deep(.b_btn) {
-      position: relative;
-      z-index: 0;
-      isolation: isolate;
-      min-height: var(--ui-layout-44, 44px);
-      padding: 0 var(--ui-space-8, 8px);
-      border: 0;
-      background: transparent !important;
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    .quick-todo-form__date-options :deep(.b_btn::before) {
-      position: absolute;
-      z-index: -1;
-      inset: 10px 2px;
-      border: 1px solid var(--surface-border-color);
-      border-radius: 999px;
-      background: var(--workspace-panel-bg-color);
-      content: '';
-    }
-
-    .quick-todo-form__date-options :deep(.b_btn.is-active::before) {
-      border-color: var(--primary-color);
-      background: var(--mobile-selected-bg);
+  }
+  @media (max-width: 359px) {
+    .quick-todo-form__field {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

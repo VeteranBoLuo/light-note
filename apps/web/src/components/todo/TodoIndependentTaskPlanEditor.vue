@@ -50,7 +50,12 @@
         <template v-if="planType === 'scheduled'">
           <label>
             <span>{{ t('inbox.todoPlanFrequency') }}</span>
-            <BSelect v-model:value="frequency" :options="frequencyOptions" />
+            <BSelect
+              variant="default"
+              :aria-label="t('inbox.todoPlanFrequency')"
+              v-model:value="frequency"
+              :options="frequencyOptions"
+            />
           </label>
           <label>
             <span>{{ t('inbox.todoPlanInterval') }}</span>
@@ -83,7 +88,12 @@
           </label>
           <label>
             <span>{{ t('inbox.todoPlanAfterCompletionUnit') }}</span>
-            <BSelect v-model:value="afterUnit" :options="unitOptions" />
+            <BSelect
+              variant="default"
+              :aria-label="t('inbox.todoPlanAfterCompletionUnit')"
+              v-model:value="afterUnit"
+              :options="unitOptions"
+            />
           </label>
         </template>
       </div>
@@ -196,6 +206,7 @@
               <div class="todo-independent-plan__inline todo-independent-plan__inline--select">
                 <BInput v-model:value="nudgeIntervalValue" type="number" />
                 <BSelect
+                  variant="default"
                   v-model:value="nudgeIntervalUnit"
                   :options="nudgeIntervalUnitOptions"
                   :aria-label="t('inbox.todoReminderIntervalUnit')"
@@ -208,7 +219,12 @@
             </label>
             <label>
               <span>{{ t('inbox.todoNudgeStop') }}</span>
-              <BSelect v-model:value="nudgeStop" :options="nudgeStopOptions" />
+              <BSelect
+                variant="default"
+                :aria-label="t('inbox.todoNudgeStop')"
+                v-model:value="nudgeStop"
+                :options="nudgeStopOptions"
+              />
             </label>
           </template>
         </div>
@@ -235,31 +251,39 @@
     </section>
 
     <section class="todo-independent-plan__more" :class="{ 'is-open': moreSettingsOpen }">
-      <div class="todo-independent-plan__more-head">
-        <div>
-          <strong>{{ t('inbox.todoGuidedMoreTitle') }}</strong>
+      <BButton
+        type="text"
+        class="todo-independent-plan__more-head"
+        :aria-expanded="moreSettingsOpen"
+        aria-controls="todo-independent-plan-more-fields"
+        @click="moreSettingsOpen = !moreSettingsOpen"
+      >
+        <strong>{{ t('inbox.todoGuidedMoreTitle') }}</strong>
+        <span class="todo-independent-plan__zone">{{ timezoneOptions.find(option => option.value === planTiming.timezone)?.label || planTiming.timezone }}</span>
+        <SvgIcon class="todo-independent-plan__chevron" :src="icon.noteTree.chevron" size="16" aria-hidden="true" />
+      </BButton>
+      <BCollapse :open="moreSettingsOpen" id="todo-independent-plan-more-fields">
+        <div class="todo-independent-plan__fields">
+          <label class="todo-independent-plan__wide">
+            <span>{{ t('inbox.todoPlanTimezone') }}</span>
+            <BSelect
+              variant="default"
+              :aria-label="t('inbox.todoPlanTimezone')"
+              v-model:value="planTiming.timezone"
+              :options="timezoneOptions"
+            />
+            <small class="todo-independent-plan__field-hint">{{ t('inbox.todoPlanTimezoneHint') }}</small>
+          </label>
         </div>
-        <BButton
-          size="small"
-          :aria-expanded="moreSettingsOpen"
-          aria-controls="todo-independent-plan-more-fields"
-          @click="moreSettingsOpen = !moreSettingsOpen"
-        >
-          {{ moreSettingsOpen ? t('common.collapse') : t('common.expand') }}
-        </BButton>
-      </div>
-      <div v-if="moreSettingsOpen" id="todo-independent-plan-more-fields" class="todo-independent-plan__fields">
-        <label class="todo-independent-plan__wide">
-          <span>{{ t('inbox.todoPlanTimezone') }}</span>
-          <BSelect v-model:value="planTiming.timezone" :options="timezoneOptions" />
-          <small class="todo-independent-plan__field-hint">{{ t('inbox.todoPlanTimezoneHint') }}</small>
-        </label>
-      </div>
+      </BCollapse>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -622,7 +646,6 @@
 
   .todo-independent-plan__intro > div:first-child,
   .todo-independent-plan__step-head > div,
-  .todo-independent-plan__more-head > div,
   .todo-independent-plan__past > header {
     display: grid;
     gap: var(--ui-space-3, 3px);
@@ -636,7 +659,6 @@
 
   .todo-independent-plan__intro span,
   .todo-independent-plan__step-head small,
-  .todo-independent-plan__more-head small,
   .todo-independent-plan__past header small {
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
@@ -908,26 +930,49 @@
     line-height: 1.45;
   }
 
-  .todo-independent-plan__more {
-    display: grid;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
+  .todo-independent-plan__more .todo-independent-plan__fields {
+    padding: 0 var(--ui-space-14, 14px) var(--ui-space-14, 14px);
+  }
+
+  .todo-independent-plan__more-head.b_btn {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: auto;
+    min-height: var(--ui-layout-44, 44px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
+    gap: var(--ui-space-8, 8px);
+    border-radius: inherit;
+    color: var(--desc-color);
+    text-align: start;
+  }
+
+  .todo-independent-plan__more-head:hover {
     background: var(--workspace-panel-bg-color);
   }
 
-  .todo-independent-plan__more.is-open {
-    border-color: var(--primary-color);
+  .todo-independent-plan__zone {
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 400;
   }
 
-  .todo-independent-plan__more-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
+  .todo-independent-plan__chevron {
+    flex: none;
   }
 
-  .todo-independent-plan__more-head :deep(.b_btn) {
-    flex: 0 0 auto;
+  .is-open > .todo-independent-plan__more-head .todo-independent-plan__chevron {
+    color: var(--primary-color);
+    transform: rotate(180deg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .todo-independent-plan__chevron {
+      transition: transform 210ms ease;
+    }
   }
 
   @media (max-width: 767px) {
@@ -961,9 +1006,6 @@
       font-size: var(--ui-font-12, 12px);
     }
 
-    .todo-independent-plan__more-head {
-      align-items: flex-start;
-    }
   }
 
   html.light-note-mobile-rendering .todo-independent-plan__choices :deep(.b_btn.is-active),

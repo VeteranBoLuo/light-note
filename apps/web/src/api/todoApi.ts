@@ -25,8 +25,6 @@ export interface TodoPlanFeatureState {
   enabled: boolean;
   schedulerEnabled: boolean;
   aiEnabled: boolean;
-  conversionEnabled: boolean;
-  simpleCreateEnabled: boolean;
   singleTaskScheduleEnabled: boolean;
   independentTaskAdvancedEnabled: boolean;
   quickReminderPresetsEnabled: boolean;
@@ -62,12 +60,6 @@ export interface TodoSingleTaskReminderSchedule {
   nextAt?: string | null;
   remainingCount?: number;
   paused?: boolean;
-}
-
-export interface TodoRecurrence {
-  frequency: TodoRecurrenceFrequency;
-  interval: number;
-  endAt?: string | null;
 }
 
 export interface TodoReminderConfig {
@@ -226,8 +218,6 @@ export interface TodoItem {
   instanceTimezone?: string | null;
   isException?: boolean;
   instanceState?: 'normal' | 'skipped';
-  recurrence?: TodoRecurrence | null;
-  recurrenceInstanceAt?: string | null;
   createdAt: string;
   updatedAt: string;
   resourceRefs?: TodoResourceRefView[];
@@ -241,10 +231,6 @@ export interface TodoPayload {
   checklist?: TodoChecklistItem[];
   priority?: TodoPriority;
   dueAt?: string | null;
-  reminder?: TodoReminderConfig | null;
-  recurrence?: TodoRecurrence | null;
-  /** 兼容旧调用方；服务端会转换为单次站内提醒。 */
-  reminderAt?: string | null;
   /** 传入即整体替换关联的参考资料;不传表示不改动 */
   resourceRefs?: TodoResourceRefInput[];
 }
@@ -261,13 +247,11 @@ export interface TodoCreateInitialValues extends Partial<
 
 export type TodoEditorSubmission =
   | { kind: 'organization'; scope: TodoPlanScope; payload: TodoOrganizationPatch & { title: string } }
-  | { kind: 'legacy'; payload: TodoPayload }
-  | { kind: 'v2'; scope: TodoPlanScope; payload: TodoPlanWritePayload; convertLegacyTodoId?: string };
+  | { kind: 'v2'; scope: TodoPlanScope; payload: TodoPlanWritePayload };
 
 export const listTodos = (params: { status: TodoFilterStatus; keyword: string; sort: TodoSort }) =>
   apiBasePost('/api/todo/list', params, { silent: true });
 export const countTodos = () => apiBasePost('/api/todo/count', {}, { silent: true });
-export const createTodo = (payload: TodoPayload) => apiBasePost('/api/todo/create', payload);
 export const getTodoPlanV2Config = () => apiBasePost('/api/todo/v2/config', {}, { silent: true });
 export const previewTodoPlanV2 = (payload: TodoPlanDraft) =>
   apiBasePost('/api/todo/v2/preview', payload, { silent: true });
@@ -275,14 +259,6 @@ export const createTodoPlanV2 = (payload: TodoPlanWritePayload, options?: Pick<R
   apiBasePost('/api/todo/v2/create', payload, options);
 export const ensureTodoCalendarRangeV2 = (endDate: string) =>
   apiBasePost('/api/todo/v2/calendar-range', { endDate }, { silent: true });
-export const previewLegacyTodoConversionV2 = (legacyTodoId: string, payload: TodoPlanDraft) =>
-  apiBasePost('/api/todo/v2/convert-preview', { legacyTodoId, ...payload }, { silent: true });
-export const convertLegacyTodoPlanV2 = (legacyTodoId: string, payload: TodoPlanWritePayload) =>
-  apiBasePost('/api/todo/v2/convert', {
-    legacyTodoId,
-    legacyConversionAcknowledged: true,
-    ...payload,
-  });
 export const previewTodoPlanUpdateV2 = (todoId: string, scope: TodoPlanScope, payload: TodoPlanDraft) =>
   apiBasePost('/api/todo/v2/update-preview', { todoId, scope, ...payload }, { silent: true });
 export const updateTodoPlanV2 = (
@@ -336,8 +312,8 @@ export interface TodoWorkspaceQuery {
 export const getTodoWorkspace = (params: TodoWorkspaceQuery) =>
   apiBasePost('/api/todo/workspace', params, { silent: true });
 export const getTodoLists = () => apiBasePost('/api/todo/lists', {}, { silent: true });
-export const saveTodoList = (input: { id?: string; name: string; color: string }) =>
-  apiBasePost('/api/todo/lists/save', input);
+export const saveTodoList = (input: { id?: string; name: string; color: string }, options?: { silent?: boolean }) =>
+  apiBasePost('/api/todo/lists/save', input, options);
 export const removeTodoList = (id: string) => apiBasePost('/api/todo/lists/delete', { id });
 export const organizeTodos = (
   input: TodoOrganizationPatch & { ids: string[]; scope?: TodoPlanScope; tagMode?: 'add' | 'remove' },

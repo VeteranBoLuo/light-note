@@ -295,9 +295,9 @@
       items: groupedItems.value[key],
     })),
   );
-  const selectedQuadrantKey = ref<TodoMatrixQuadrantKey>(
-    TODO_MATRIX_QUADRANT_ORDER.find((key) => groupedItems.value[key].length > 0) || 'importantUrgent',
-  );
+  const defaultQuadrant = () =>
+    TODO_MATRIX_QUADRANT_ORDER.find((key) => groupedItems.value[key].length > 0) || 'importantUrgent';
+  const selectedQuadrantKey = ref<TodoMatrixQuadrantKey>(defaultQuadrant());
   const selectedQuadrant = computed(
     () =>
       quadrants.value.find((quadrant) => quadrant.key === selectedQuadrantKey.value) || {
@@ -423,6 +423,7 @@
     mobileActionsOpen.value = false;
     mobileActionItem.value = null;
   }
+  defineExpose({ resetView: () => selectQuadrant(defaultQuadrant()) });
 
   function openMobileActions(item: TodoItem) {
     if (props.disabled) return;

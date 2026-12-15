@@ -16,6 +16,7 @@ vi.mock('./todoService.js', () => ({
 }));
 import {
   todoWorkspaceGroups,
+  todoWorkspaceSmartPreview,
   todoWorkspaceGroupPage,
   todoWorkspaceSeriesPage,
   workspaceNodeQuery,
@@ -120,6 +121,60 @@ describe.skipIf(!socket)('workspace SQL against isolated MySQL', () => {
   }
   const nodeId = (node) => (node.kind === 'series' ? node.representative.id : node.item.id);
 
+  it('工作台取智能列表前三项，保留提醒顺序、跨组顺序与系列代表，不混入已完成项', async () => {
+    await add('a-capture', { priority: 2 });
+    await add('z-test', { priority: 2 });
+    await remind('z-test', (await date(-1)) + ' 15:00:00');
+    await add('series-first', { series_id: 'series-a', occurrence_date: await date(1), list_id: 'ideas' });
+    await add('series-next', { series_id: 'series-a', occurrence_date: await date(2), list_id: 'ideas' });
+    await add('upload');
+    await add('done', { priority: 2, status: 'completed' });
+    await add('other', { priority: 2, user_id: 'other' });
+    const input = { status: 'pending', sort: 'smart' };
+    const expected = async () => {
+      const { groups } = await todoWorkspaceGroups(db, 'owner', input);
+      const ids = [];
+      for (const group of groups) {
+        const page = await todoWorkspaceGroupPage(db, 'owner', { ...input, groupKey: group.key });
+        ids.push(...page.nodes.map(nodeId));
+      }
+      return ids.slice(0, 3);
+    };
+    const preview = async () => (await todoWorkspaceSmartPreview(db, 'owner')).map((item) => item.id);
+    expect(await preview()).toEqual(['z-test', 'a-capture', 'series-first']);
+    expect(await preview()).toEqual(await expected());
+    await db.query("UPDATE todo_items SET status = 'completed' WHERE id = 'z-test'");
+    expect(await preview()).toEqual(['a-capture', 'series-first', 'upload']);
+    expect(await preview()).toEqual(await expected());
+  });
+
+  it('所有任务先展示需关注，再展示其他高优先级和普通清单，分组分页不遗漏或重复系列', async () => {
+    const today = await date(0), yesterday = await date(-1), tomorrow = await date(1);
+    await add('planned', { occurrence_date: yesterday, list_id: 'work' });
+    await remind('planned', `${tomorrow} 18:00:00`);
+    await add('deadline', { due_at: `${today} 23:59:59` });
+    await add('today', { series_id: 'series-a', occurrence_date: today });
+    await add('future', { series_id: 'series-a', occurrence_date: tomorrow });
+    await add('important', { priority: 2 });
+    await remind('important', `${today} 09:00:00`);
+    await add('ordinary', { occurrence_date: yesterday, due_at: `${tomorrow} 09:00:00`, list_id: 'work' });
+    await add('done', { status: 'completed', occurrence_date: yesterday });
+    const input = { scope: 'all', status: 'pending', sort: 'smart' };
+    expect((await todoWorkspaceGroups(db, 'owner', input)).groups).toEqual([
+      { key: 'focus', nodeCount: 4, instanceCount: 5 },
+      { key: 'work', nodeCount: 1, instanceCount: 1 },
+    ]);
+    const focus = { ...input, groupKey: 'focus', limit: 3 };
+    const first = await todoWorkspaceGroupPage(db, 'owner', focus);
+    expect(first.total).toBe(4);
+    expect(first.nodes.map(nodeId).sort()).toEqual(['deadline', 'planned', 'today']);
+    expect((await todoWorkspaceSmartPreview(db, 'owner')).map((item) => item.id)).toEqual(first.nodes.map(nodeId));
+    const last = await todoWorkspaceGroupPage(db, 'owner', { ...focus, cursor: first.nextCursor });
+    expect(last.nodes.map(nodeId)).toEqual(['important']);
+    const work = await todoWorkspaceGroupPage(db, 'owner', { ...input, groupKey: 'work' });
+    expect(work.nodes.map(nodeId)).toEqual(['ordinary']);
+  });
+
   it('角标与需关注范围完全对应，包含无截止实例、系列与分页，完成后同时归零', async () => {
     const { queryTodoAttentionCounts } = await vi.importActual('./todoService.js');
     const today = await date(0), yesterday = await date(-1), tomorrow = await date(1);
@@ -189,10 +244,10 @@ describe.skipIf(!socket)('workspace SQL against isolated MySQL', () => {
     expect(page.nextCursor).toBeNull();
   });
 
-  it('同组无截止任务在分页前按有效提醒升序，忽略已发送、取消、暂停及其他账号的 Job', async () => {
+  it('同组无截止任务在分页前按有效提醒升序，忽略旧表、已发送、取消、暂停及其他账号的 Job', async () => {
     const tomorrow = await date(1);
     for (const id of ['a-late', 'z-early', 'legacy', 'no-reminder']) {
-      await add(id, id === 'no-reminder' ? {} : { occurrence_date: tomorrow, start_at: `${tomorrow} 08:00:00` });
+      await add(id, id === 'no-reminder' ? {} : { occurrence_date: id === 'legacy' ? await date(2) : tomorrow, start_at: `${tomorrow} 08:00:00` });
     }
     await remind('a-late', `${tomorrow} 11:10:00`);
     await remind('z-early', `${tomorrow} 10:00:00`);
@@ -214,7 +269,7 @@ describe.skipIf(!socket)('workspace SQL against isolated MySQL', () => {
       expect(page.total).toBe(4);
       cursor = page.nextCursor;
     } while (cursor);
-    expect(ids).toEqual(['legacy', 'z-early', 'a-late', 'no-reminder']);
+    expect(ids).toEqual(['z-early', 'a-late', 'legacy', 'no-reminder']);
     expect(
       (await todoWorkspaceGroupPage(db, 'owner', { ...input, sort: 'priority', groupKey: 'all', limit: 10 })).nodes.map(
         nodeId,

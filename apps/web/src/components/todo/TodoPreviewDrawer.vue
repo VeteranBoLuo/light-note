@@ -267,11 +267,6 @@
         interval: series.plan?.interval || 1,
       });
     }
-    if (props.item.recurrence) {
-      return t(`inbox.todoRecurrenceSummary.${props.item.recurrence.frequency}`, {
-        interval: props.item.recurrence.interval,
-      });
-    }
     return '';
   }
 

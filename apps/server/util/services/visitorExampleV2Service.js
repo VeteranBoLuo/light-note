@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { managedUploadUrl } from '../uploadOrigin.js';
 import { insertData } from '../agent/data.js';
 import { ensureTag } from './tagService.js';
@@ -49,6 +50,11 @@ export async function readVisitorV2Snapshot(db, owner, lock = false) {
   for (const [table, [column]] of Object.entries(SNAPSHOT_TABLES)) {
     const [rows] = await db.query(`SELECT * FROM ${table} WHERE ${column}=?${lock ? ' FOR UPDATE' : ''}`, [owner]);
     if (rows.length > 5000) throw exampleError('VISITOR_SNAPSHOT_TOO_LARGE');
+    // Derived search keys should not turn a schema backfill into a visitor-content change.
+    for (const row of rows) {
+      delete row.search_pinyin;
+      delete row.search_initials;
+    }
     tables[table] = rows.sort((a, b) => exampleHash(a).localeCompare(exampleHash(b)));
   }
   return { owner, tables };
@@ -133,7 +139,7 @@ export async function applyVisitorV2(connection, { snapshot, images, now = new D
         parentId: null,
         revision: 1,
       });
-      await connection.query('INSERT INTO note SET ?', [row]);
+      await connection.query('INSERT INTO note SET ?', [withSearchName(row, 'title')]);
       item.id = String(row.id);
     }
   const noteMap = new Map(plan.notes.map((n) => [n.title, String(n.id)]));
@@ -298,7 +304,7 @@ export async function applyVisitorV2(connection, { snapshot, images, now = new D
     entry.id = String(item.id);
     // Demo status is installation data, not an actual completion/reward event.
     await connection.query('UPDATE todo_items SET ?,status=? WHERE id=? AND user_id=?', [
-      { ...values, checklist: JSON.stringify(todo.checklist) },
+      withSearchName({ ...values, checklist: JSON.stringify(todo.checklist) }, 'title'),
       item.status,
       item.id,
       owner,
@@ -438,9 +444,11 @@ export function verifyVisitorRestore(current, changes, manifest) {
   for (const row of current.tables.note)
     if (created.has(`note:${row.parent_id}`)) throw exampleError('VISITOR_RESTORE_CONFLICT');
 }
-const sqlRow = (row) =>
+const sqlRow = (row, table) =>
   Object.fromEntries(
-    Object.entries(row)
+    Object.entries(
+      withSearchName(row, { todo_items: 'title', bookmark: 'name', tag: 'name', files: 'file_name' }[table]),
+    )
       .filter(([key]) => key !== 'active_name')
       .map(([key, value]) => [
         key,
@@ -494,11 +502,11 @@ export async function restoreVisitorV2(connection, { owner, changes, manifest })
                   Number(current.tables.toolbox_workspaces.find((r) => r.id === change.before.id).board_version) + 1,
               }
             : {}),
-        }),
+        }, change.table),
         owner,
         ...values,
       ]);
-    else await connection.query(`INSERT INTO ${change.table} SET ?`, [sqlRow(change.before)]);
+    else await connection.query(`INSERT INTO ${change.table} SET ?`, [sqlRow(change.before, change.table)]);
   }
   // Relations first. New resources go to their recoverable deleted state, never hard-delete assets.
   const newRows = changes

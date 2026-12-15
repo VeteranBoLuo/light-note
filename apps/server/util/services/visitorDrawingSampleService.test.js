@@ -81,7 +81,7 @@ describe('visitorDrawingSampleService', () => {
     });
     const target = buildVisitorDrawingSampleTarget();
     expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('revision = revision + 1'), [
-      '手绘笔记示例',
+      expect.objectContaining({ title: '手绘笔记示例' }),
       target.content,
       VISITOR_DRAWING_SAMPLE_NOTE_ID,
       'visitor-user',

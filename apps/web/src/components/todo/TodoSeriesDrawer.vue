@@ -37,6 +37,8 @@
           :aria-label="t('inbox.todoStatusGroupLabel')"
         />
         <BSelect
+          variant="row"
+          :leading-icon="icon.todoWorkspace.calendar"
           :value="wholeSeries ? 'all' : 'current'"
           @update:value="wholeSeries = $event === 'all'"
           :options="[

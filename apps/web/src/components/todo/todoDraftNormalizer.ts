@@ -233,6 +233,8 @@ export function normalizeQuickTodoInitial(initial: TodoCreateInitialValues & { t
     task: {
       title: initial.title,
       description: initial.description || '',
+      ...(initial.listId ? { listId: initial.listId } : {}),
+      ...(initial.tagIds?.length ? { tagIds: [...initial.tagIds] } : {}),
       priority: initial.priority ?? 1,
       checklist: initial.checklist || [],
       contextRefs: [],

@@ -22,6 +22,7 @@
         <div class="todo-reminder-repeat__interval">
           <BInput v-model:value="intervalCount" type="number" :aria-label="t('inbox.todoReminderEvery')" />
           <BSelect
+            variant="default"
             v-model:value="intervalUnit"
             :aria-label="t('inbox.todoReminderIntervalUnit')"
             :options="intervalUnitOptions"
@@ -59,14 +60,24 @@
       </p>
       <label v-if="repeatKind === 'monthly' && needsShortMonthPolicy">
         <span>{{ t('inbox.todoReminderShortMonth') }}</span>
-        <BSelect v-model:value="shortMonthPolicy" :options="shortMonthOptions" />
+        <BSelect
+          variant="default"
+          :aria-label="t('inbox.todoReminderShortMonth')"
+          v-model:value="shortMonthPolicy"
+          :options="shortMonthOptions"
+        />
       </label>
     </div>
 
     <div class="todo-reminder-repeat__grid todo-reminder-repeat__stop">
       <label>
         <span>{{ t('inbox.todoReminderStop') }}</span>
-        <BSelect v-model:value="stopType" :options="stopOptions" />
+        <BSelect
+          variant="default"
+          :aria-label="t('inbox.todoReminderStop')"
+          v-model:value="stopType"
+          :options="stopOptions"
+        />
       </label>
       <label v-if="stopType === 'until'">
         <span>{{ t('inbox.todoReminderUntil') }}</span>

@@ -29,7 +29,6 @@ import {
 import { completeGrowthTask } from '../util/growthTaskCompletion.js';
 import {
   createTodoPlan,
-  convertLegacyTodoPlan,
   deleteTodoPlan,
   ensureTodoCalendarRange,
   previewTodoPlan,
@@ -193,56 +192,6 @@ export async function ensureTodoCalendarRangeV2(req, res) {
     return sendTodoError(res, error);
   }
   return withTransaction(res, (connection) => ensureTodoCalendarRange(connection, req.user.id, req.body || {}));
-}
-
-export async function previewLegacyConversionV2(req, res) {
-  if (!ensureNotVisitor(req, res)) return;
-  const legacyTodoId = String(req.body?.legacyTodoId || '').trim();
-  if (!legacyTodoId) return res.send(resultData(null, 400, '缺少要转换的旧版待办 ID'));
-  try {
-    assertTodoPlanFeatureEnabled('conversion');
-    const [rows] = await pool.query(
-      `SELECT id, recurrence_rule AS recurrenceRule
-         FROM todo_items
-        WHERE id = ? AND user_id = ? AND COALESCE(plan_version, 1) = 1 AND del_flag = 0 LIMIT 1`,
-      [legacyTodoId, req.user.id],
-    );
-    if (!rows[0]) return res.send(resultData(null, 404, '旧版待办不存在、已转换或无权操作'));
-    const [reminderRows] = await pool.query(
-      `SELECT COUNT(*) AS reminderCount FROM todo_reminders
-        WHERE todo_id = ? AND user_id = ?`,
-      [legacyTodoId, req.user.id],
-    );
-    return res.send(
-      resultData({
-        ...previewTodoPlan(req.body || {}),
-        legacyTodoId,
-        legacyHadRecurrence: Boolean(rows[0].recurrenceRule),
-        legacyReminderCount: Number(reminderRows[0]?.reminderCount || 0),
-      }),
-    );
-  } catch (error) {
-    return sendTodoError(res, error);
-  }
-}
-
-export async function convertLegacyTodoV2(req, res) {
-  if (!ensureNotVisitor(req, res)) return;
-  try {
-    assertTodoPlanFeatureEnabled('conversion');
-  } catch (error) {
-    return sendTodoError(res, error);
-  }
-  return withTransaction(
-    res,
-    (connection) =>
-      runIdempotentTodoMutation(connection, req.user.id, req.body || {}, 'convert_legacy', () =>
-        convertLegacyTodoPlan(connection, req.user.id, req.body || {}),
-      ),
-    {
-      afterCommit: () => completeGrowthTask(req.user.id, 'first_todo', { userRole: req.user.role }),
-    },
-  );
 }
 
 export async function updatePreviewTodoV2(req, res) {

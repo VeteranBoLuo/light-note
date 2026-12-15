@@ -3,6 +3,7 @@
     v-if="showCard"
     class="daily-review"
     :class="{
+      'daily-review--desk': desk,
       'daily-review--compact': !displayAll && !showCompletedDesktop && (isTerminal || compact),
       'daily-review--line': inline && !displayAll,
       'daily-review--summary': compact && !inline && !isTerminal,
@@ -28,6 +29,8 @@
         <BButton
           v-else
           class="daily-review__start"
+          type="text"
+          trailing-chevron
           size="small"
           :loading="loading || Boolean(actionKey)"
           :disabled="!review"
@@ -73,7 +76,33 @@
     </template>
 
     <template v-else>
-      <header class="daily-review__header">
+      <header v-if="desk" class="desk-review-head">
+        <SvgIcon :src="icon.noteTemplate.review" size="17" aria-hidden="true" />
+        <strong>{{ t('growth.dailyReviewTitle') }}</strong>
+        <span v-if="progress.total">{{ progress.done }} / {{ progress.total }}</span>
+        <BButton
+          v-if="pendingItems.length > 1"
+          type="text"
+          tone="muted"
+          size="small"
+          :disabled="Boolean(actionKey)"
+          @click="showNext"
+        >
+          {{ t('growth.dailyReviewChange') }}
+          <SvgIcon :src="icon.infrastructure.refresh" size="14" aria-hidden="true" />
+        </BButton>
+        <BButton
+          v-if="currentItem"
+          icon-only
+          type="text"
+          size="small"
+          :aria-label="t('growth.dailyReviewViewDetails')"
+          @click="openDetails"
+        >
+          <SvgIcon :src="icon.common.more" size="16" />
+        </BButton>
+      </header>
+      <header v-else class="daily-review__header">
         <span v-if="!displayAll" class="daily-review__title-icon" aria-hidden="true">
           <SvgIcon :src="icon.noteTemplate.review" size="21" />
         </span>
@@ -202,6 +231,21 @@
       </div>
       <div v-else-if="isEmpty" class="daily-review__summary-state">
         <span>{{ t('growth.dailyReviewEmptyDesc') }}</span>
+      </div>
+      <div v-else-if="desk && currentItem" class="desk-review-item">
+        <strong :title="currentItem.title">{{ currentItem.title || t('growth.dailyReviewUntitled') }}</strong>
+        <span>{{ itemTypeLabel(currentItem) }} · {{ itemReason(currentItem) }}</span>
+        <BButton
+          type="text"
+          size="small"
+          trailing-chevron
+          :loading="actionKey === actionId(currentItem, 'open')"
+          :disabled="!canOpen(currentItem) || Boolean(actionKey)"
+          :title="canOpen(currentItem) ? '' : t('growth.dailyReviewUnavailable')"
+          @click="openItem(currentItem)"
+        >
+          {{ t('growth.dailyReviewOpen') }}
+        </BButton>
       </div>
       <div v-else-if="currentItem" class="daily-review__summary-body">
         <div class="daily-review__summary-progress">
@@ -372,7 +416,7 @@
 
   defineOptions({ name: 'DailyReviewCard' });
 
-  const props = withDefaults(defineProps<{ readOnly?: boolean; compact?: boolean; inline?: boolean; displayAll?: boolean }>(), {
+  const props = withDefaults(defineProps<{ desk?: boolean; readOnly?: boolean; compact?: boolean; inline?: boolean; displayAll?: boolean }>(), {
     readOnly: false,
     compact: false,
     inline: false,
@@ -1478,6 +1522,8 @@
     flex-shrink: 0;
     height: var(--ui-layout-32, 32px);
     min-height: var(--ui-layout-32, 32px);
+  }
+  .daily-review__line :deep(.b_btn:not(.text_btn)) {
     color: var(--primary-color);
   }
 
@@ -1485,5 +1531,71 @@
     .daily-review * {
       scroll-behavior: auto !important;
     }
+  }
+
+  .daily-review.daily-review--desk {
+    padding: var(--ui-space-14, 14px) var(--desk-pad);
+    border: 1px solid var(--workspace-border);
+    border-radius: var(--desk-radius);
+    box-shadow: var(--desk-shadow);
+    background: var(--card-background);
+    background-image: linear-gradient(
+      118deg,
+      var(--card-background) 45%,
+      color-mix(in srgb, var(--resource-note-color) 6%, var(--card-background))
+    );
+  }
+  .daily-review--desk::before {
+    display: none;
+  }
+  .desk-review-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-16, 16px);
+    line-height: 1.5;
+  }
+  .desk-review-head > :first-child {
+    color: var(--workspace-note-text);
+  }
+  .desk-review-head button:first-of-type {
+    margin-left: auto;
+  }
+  .desk-review-head > span,
+  .desk-review-item span {
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
+  }
+  .desk-review-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--ui-space-4, 4px);
+    margin-top: var(--ui-space-10, 10px);
+    padding-right: 25%;
+    font-size: var(--ui-font-14, 14px);
+    line-height: 1.5;
+  }
+  .desk-review-item::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 75%;
+    background: url('@/assets/img/workbenches/review-book.svg') right bottom / contain no-repeat;
+    pointer-events: none;
+  }
+  .desk-review-item strong {
+    max-width: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .desk-review-item span {
+    overflow-wrap: anywhere;
+  }
+  .desk-review-item .b_btn {
+    padding-inline: 0;
+    color: var(--workspace-purple-text);
   }
 </style>

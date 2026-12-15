@@ -40,14 +40,31 @@ function resolveTodoMutationResult(response: { status?: unknown }, succeeded: bo
   return response.status === 'preview' ? 'preview' : succeeded;
 }
 
+// 只比较决定工作区结果的条件。未归类（null）和所有清单（undefined）是不同范围。
+function sameWorkspaceQuery(a: TodoWorkspaceQuery | null, b: TodoWorkspaceQuery) {
+  return (
+    !!a &&
+    a.presentation === b.presentation &&
+    a.status === b.status &&
+    a.keyword === b.keyword &&
+    a.sort === b.sort &&
+    a.scope === b.scope &&
+    a.listId === b.listId &&
+    (a.priority ?? '') === (b.priority ?? '') &&
+    a.rangeStart === b.rangeStart &&
+    a.rangeEnd === b.rangeEnd &&
+    JSON.stringify(a.tagIds ?? []) === JSON.stringify(b.tagIds ?? [])
+  );
+}
+
 export default defineStore('todo', {
   state: () => ({
     items: [] as TodoItem[],
     workspaceEnabled: false,
     seriesPresentation: false,
     groups: [] as WorkspaceGroupPage[],
-    groupQueryKey: '',
-    groupQuery: {} as TodoWorkspaceQuery,
+    // 成功返回的空结果也是已加载状态。与正在编辑的筛选条件分开，续页只读已提交的查询。
+    appliedQuery: null as TodoWorkspaceQuery | null,
     selectedSeriesItems: {} as Record<string, TodoItem>,
     seriesPages: {} as Record<
       string,
@@ -63,6 +80,7 @@ export default defineStore('todo', {
     >,
     filters: { scope: 'all', tagIds: [] } as TodoWorkspaceQuery,
     lists: [] as TodoList[],
+    workspaceTags: [] as { id: string; name: string }[],
     overview: {} as Record<string, number>,
     navigationCounts: {} as Partial<Record<'pending' | 'completed', Record<string, number>>>,
     groupCounts: {} as Record<string, number>,
@@ -92,30 +110,64 @@ export default defineStore('todo', {
     ownerId: '',
     requestId: 0,
   }),
+  getters: {
+    workspaceQuery(state): TodoWorkspaceQuery {
+      const { presentation } = state.filters;
+      return {
+        ...state.filters,
+        tagIds: [...(state.filters.tagIds || [])],
+        status: presentation === 'agenda' || presentation === 'calendar' ? 'all' : state.status,
+        keyword: state.keyword,
+        sort: state.sort,
+        ...(state.seriesPresentation ? { presentation: 'series' as const } : {}),
+      };
+    },
+    workspaceCurrent(): boolean {
+      return sameWorkspaceQuery(this.appliedQuery, this.workspaceQuery);
+    },
+  },
   actions: {
-    focusAttention() {
-      const filters = { scope: 'attention', tagIds: [] };
-      const queryKey = JSON.stringify({ ...filters, status: 'pending', keyword: '', sort: 'smart', presentation: 'series' });
-      const retainItems = this.workspaceEnabled && this.seriesPresentation && this.groupQueryKey === queryKey;
-      // Retain only results from this exact scope. A failed entry must not relabel an old list as attention tasks.
+    matchesWorkspaceQuery(query: TodoWorkspaceQuery) {
+      return sameWorkspaceQuery(query, this.workspaceQuery);
+    },
+    // 页面准备标签或日历范围期间，旧查询也不能再提交。
+    cancelWorkspaceRequest() {
+      this.requestId++;
+      this.loading = false;
+      this.refreshing = false;
+      this.loadingMore = false;
+      for (const group of this.groups) group.loading = false;
+    },
+    focusList(scope: 'attention' | 'all', status: 'pending' | 'all', keyword = '') {
+      const filters = { scope, tagIds: [] };
+      const retainItems =
+        this.workspaceEnabled &&
+        this.seriesPresentation &&
+        sameWorkspaceQuery(this.appliedQuery, {
+          ...filters,
+          status,
+          keyword,
+          sort: 'smart',
+          presentation: 'series',
+        });
+      // 只有相同查询才能复用旧列表，防止请求失败后展示其他范围的待办。
       if (!retainItems) {
         this.items = [];
         this.groups = [];
-        this.groupQueryKey = '';
+        this.appliedQuery = null;
         this.statusTotals = { pending: 0, completed: 0, all: 0 };
         this.total = 0;
         this.nextCursor = null;
       }
-      this.requestId++;
-      this.loading = !retainItems;
-      this.refreshing = true;
-      this.loadingMore = false;
+      this.cancelWorkspaceRequest();
       this.loadFailed = false;
+      this.refreshing = true;
+      this.loading = !retainItems;
       this.filters = filters;
-      this.status = 'pending';
-      this.effectiveStatus = 'pending';
+      this.status = status;
+      this.effectiveStatus = status;
       this.sort = 'smart';
-      this.keyword = '';
+      this.keyword = keyword;
       this.selectedSeriesItems = {};
     },
     resetForOwner(ownerId: string) {
@@ -123,6 +175,7 @@ export default defineStore('todo', {
       this.ownerId = ownerId;
       this.filters = { scope: 'all', tagIds: [] };
       this.lists = [];
+      this.workspaceTags = [];
       this.overview = {};
       this.navigationCounts = {};
       this.nextCursor = null;
@@ -134,7 +187,7 @@ export default defineStore('todo', {
       this.checklistErrors = {};
       this.groupCounts = {};
       this.groups = [];
-      this.groupQueryKey = '';
+      this.appliedQuery = null;
       this.selectedSeriesItems = {};
       this.seriesPages = {};
       this.statusTotals = { pending: 0, completed: 0, all: 0 };
@@ -214,7 +267,7 @@ export default defineStore('todo', {
       group.loading = true;
       group.failed = false;
       try {
-        const res = await getTodoWorkspaceGroup({ ...this.groupQuery, groupKey: key, cursor: group.nextCursor });
+        const res = await getTodoWorkspaceGroup({ ...this.appliedQuery, groupKey: key, cursor: group.nextCursor });
         if (generation !== this.requestId || !this.groups.includes(group)) return;
         if (res.status !== 200) {
           group.failed = true;
@@ -257,28 +310,24 @@ export default defineStore('todo', {
       this.effectiveStatus = requestStatus;
       if (options.keyword !== undefined) this.keyword = options.keyword;
       if (options.sort) this.sort = options.sort;
-      const requestId = ++this.requestId;
+      this.cancelWorkspaceRequest();
+      const requestId = this.requestId;
       this.refreshing = true;
-      for (const group of this.groups) group.loading = false;
-      if (!options.silent && !(this.seriesPresentation && this.groups.length)) this.loading = true;
       this.loadFailed = false;
+      this.loading = !options.silent && !this.appliedQuery;
       try {
-        const query = {
-          ...(this.workspaceEnabled ? this.filters : {}),
-          status: requestStatus,
-          keyword: this.keyword,
-          sort: this.sort,
-          ...(this.workspaceEnabled && this.seriesPresentation ? { presentation: 'series' as const } : {}),
-        };
-        const res = this.workspaceEnabled ? await getTodoWorkspace(query) : await listTodos(query);
+        const baseQuery = { status: requestStatus, keyword: this.keyword, sort: this.sort };
+        const query: TodoWorkspaceQuery = this.workspaceEnabled
+          ? { ...this.workspaceQuery, status: requestStatus }
+          : baseQuery;
+        const res = this.workspaceEnabled ? await getTodoWorkspace(query) : await listTodos(baseQuery);
         if (requestId !== this.requestId) return false;
         if (res.status !== 200) {
           this.loadFailed = true;
           return false;
         }
-        if (this.workspaceEnabled && this.seriesPresentation) {
-          const key = JSON.stringify(query);
-          const preserve = key === this.groupQueryKey;
+        if (query.presentation === 'series') {
+          const preserve = sameWorkspaceQuery(this.appliedQuery, query);
           const groups: WorkspaceGroupPage[] = (res.data.groups || []).map((group: TodoWorkspaceGroup) => ({
             ...group,
             nodes: [],
@@ -287,12 +336,13 @@ export default defineStore('todo', {
             loading: false,
             failed: false,
           }));
-          if (preserve) {
+          if (this.appliedQuery) {
             await Promise.all(
-              groups.map(async (group) => {
-                const old = this.groups.find((entry) => entry.key === group.key);
-                if (!old?.loaded) return;
-                let remaining = Math.max(1, old.nodes.length);
+              groups.map(async (group, index) => {
+                // 原范围补回已加载的页；切换范围时只预取首组首页，其余仍由虚拟列表按需加载。
+                const old = preserve ? this.groups.find((entry) => entry.key === group.key) : undefined;
+                if (preserve ? !old?.loaded : index !== 0) return;
+                let remaining = Math.max(1, old?.nodes.length ?? 0);
                 do {
                   const page = await getTodoWorkspaceGroup({ ...query, groupKey: group.key, cursor: group.nextCursor });
                   if (requestId !== this.requestId) return;
@@ -327,12 +377,13 @@ export default defineStore('todo', {
             selected = results.flatMap((result) => result.data.items);
           }
           this.selectedSeriesItems = Object.fromEntries(selected.map((item) => [item.id, item]));
-          this.groupQuery = query;
-          this.groupQueryKey = key;
           this.groups = groups;
-          if (!preserve) this.selectedSeriesItems = {};
           this.syncGroupItems();
-        } else this.groups = [];
+        } else {
+          this.groups = [];
+          this.items = Array.isArray(res.data?.items) ? res.data.items : [];
+        }
+        this.appliedQuery = this.workspaceEnabled ? query : null;
         if (this.workspaceEnabled) {
           this.lists = res.data?.lists || [];
           this.overview = res.data?.overview || {};
@@ -341,9 +392,7 @@ export default defineStore('todo', {
           this.statusTotals = res.data?.statusTotals || { pending: 0, completed: 0, all: 0 };
           this.nextCursor = res.data?.nextCursor || null;
         }
-        if (!this.seriesPresentation || !this.workspaceEnabled)
-          this.items = Array.isArray(res.data?.items) ? res.data.items : [];
-        this.total = this.seriesPresentation
+        this.total = query.presentation === 'series'
           ? this.groups.reduce((total, group) => total + group.instanceCount, 0)
           : Number(res.data?.total || 0);
         this.pendingTotal = Number(res.data?.pendingTotal ?? res.data?.overview?.allTotal ?? 0);
@@ -369,15 +418,12 @@ export default defineStore('todo', {
       return true;
     },
     async loadMore() {
-      if (!this.nextCursor || this.loadingMore) return;
+      if (!this.nextCursor || !this.appliedQuery || this.loadingMore || this.refreshing) return;
       const generation = this.requestId;
       this.loadingMore = true;
       try {
         const res = await getTodoWorkspace({
-          ...this.filters,
-          status: this.effectiveStatus,
-          keyword: this.keyword,
-          sort: this.sort,
+          ...this.appliedQuery,
           cursor: this.nextCursor,
         });
         if (generation !== this.requestId) return;

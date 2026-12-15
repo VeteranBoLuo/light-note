@@ -120,21 +120,3 @@ export async function loadTodoResourceRefMap(db, { userId, todoIds } = {}) {
   });
   return result;
 }
-
-/** 重复任务生成下一实例时复制参考资料,顺序保持一致。 */
-export async function copyTodoResourceRefs(connection, { userId, fromTodoId, toTodoId } = {}) {
-  const ownerId = String(userId || '').trim();
-  const source = String(fromTodoId || '').trim();
-  const target = String(toTodoId || '').trim();
-  if (!ownerId || !source || !target || source === target) return { count: 0 };
-
-  const [result] = await connection.query(
-    `INSERT INTO todo_resource_refs
-       (todo_id, user_id, target_type, target_id, target_name_snapshot, sort_order)
-     SELECT ?, user_id, target_type, target_id, target_name_snapshot, sort_order
-       FROM todo_resource_refs
-      WHERE todo_id = ? AND user_id = ?`,
-    [target, source, ownerId],
-  );
-  return { count: Number(result?.affectedRows || 0) };
-}

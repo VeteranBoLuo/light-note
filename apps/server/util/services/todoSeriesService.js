@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import { writeTodoOrganization, copyTodoOrganization, readTodoOrganization } from './todoOrganizationService.js';
 import crypto from 'crypto';
 import { queueNotificationChange, queueNotificationSourceChange } from '../notificationRealtimeEvents.js';
@@ -475,7 +476,7 @@ async function createFromPreview(
   );
   if (!seriesId && rule) rule.todo_id = items[0].id;
   for (const item of items) {
-    await connection.query('INSERT INTO todo_items SET ?', [item]);
+    await connection.query('INSERT INTO todo_items SET ?', [withSearchName(item, 'title')]);
   }
   await writeTodoOrganization(
     connection,
@@ -537,53 +538,6 @@ export async function createTodoPlan(connection, userId, input = {}, options = {
   return response;
 }
 
-/**
- * 用户主动把一条 v1 待办转换成 v2。旧重复/提醒语义不做自动推断：前端必须先让用户
- * 重新选择计划并提交同一套权威预览；转换成功后才在同一事务里退休旧实例与旧提醒。
- */
-export async function convertLegacyTodoPlan(connection, userId, input = {}, options = {}) {
-  const legacyTodoId = String(input?.legacyTodoId || '').trim();
-  if (!legacyTodoId) throw serviceError('TODO_LEGACY_ID_REQUIRED', '缺少要转换的旧版待办 ID');
-  if (input?.legacyConversionAcknowledged !== true) {
-    throw serviceError('TODO_LEGACY_ACK_REQUIRED', '请先确认旧版重复与提醒规则不会被自动沿用');
-  }
-  const [rows] = await connection.query(
-    `SELECT id, title, recurrence_rule AS recurrenceRule
-       FROM todo_items
-      WHERE id = ? AND user_id = ? AND COALESCE(plan_version, 1) = 1 AND del_flag = 0
-      LIMIT 1 FOR UPDATE`,
-    [legacyTodoId, userId],
-  );
-  const legacy = rows[0];
-  if (!legacy) throw serviceError('TODO_LEGACY_NOT_FOUND', '旧版待办不存在、已转换或无权操作', 404);
-
-  input = { ...(await readTodoOrganization(connection, userId, legacyTodoId)), ...input };
-  // 转换只替换已有待办的计划语义，不属于“创建一个待办”，不得完成每日创建任务。
-  const response = await createTodoPlan(connection, userId, input, { ...options, suppressUserRewards: true });
-  if (response.replayed) {
-    // createTodoPlan 的业务幂等命中时，旧任务应已在首次事务中退休；不重复触碰它。
-    return { ...response, convertedFromTodoId: legacyTodoId };
-  }
-  await connection.query(
-    `UPDATE todo_items
-        SET del_flag = 1, deleted_at = NOW(), update_time = NOW()
-      WHERE id = ? AND user_id = ? AND COALESCE(plan_version, 1) = 1 AND del_flag = 0`,
-    [legacyTodoId, userId],
-  );
-  await connection.query(
-    `UPDATE todo_reminders
-        SET status = 'cancelled', last_error = 'converted_to_v2', update_time = NOW()
-      WHERE todo_id = ? AND user_id = ? AND status IN ('pending','processing','paused_complete','paused_delete')`,
-    [legacyTodoId, userId],
-  );
-  await invalidatePersonalKnowledgeCache(userId, { database: connection });
-  return {
-    ...response,
-    convertedFromTodoId: legacyTodoId,
-    legacyHadRecurrence: Boolean(parseJson(legacy.recurrenceRule, null)),
-  };
-}
-
 /** v2 非创建写操作的统一幂等护栏；必须在调用方事务内执行。 */
 export async function runIdempotentTodoMutation(connection, userId, input, action, callback) {
   const idempotencyKey = String(input?.idempotencyKey || '')
@@ -628,12 +582,6 @@ function sqlDateTimeFromInstant(instant, timezone) {
   return `${zoned.year}-${pad(zoned.month)}-${pad(zoned.day)} ${pad(zoned.hour)}:${pad(zoned.minute)}:00`;
 }
 
-function utcSqlFromInstant(instant) {
-  const utc = instant.toZonedDateTimeISO('UTC');
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${utc.year}-${pad(utc.month)}-${pad(utc.day)} ${pad(utc.hour)}:${pad(utc.minute)}:00`;
-}
-
 function plainDateTimeFromDatabase(value) {
   if (value instanceof Date) {
     return new Temporal.PlainDateTime(
@@ -657,17 +605,19 @@ export async function snoozeV2Todo(connection, userId, current, targetAt) {
   const timezone = String(current.instance_timezone || current.instanceTimezone || 'Asia/Shanghai');
   let target;
   try {
-    target = Temporal.PlainDateTime.from(String(targetAt).replace(' ', 'T')).toZonedDateTime(timezone, {
-      disambiguation: 'compatible',
-    });
+    target = targetAt instanceof Date
+      ? Temporal.Instant.from(targetAt.toISOString()).toZonedDateTimeISO(timezone)
+      : Temporal.PlainDateTime.from(String(targetAt).replace(' ', 'T')).toZonedDateTime(timezone);
   } catch {
     throw serviceError('TODO_SNOOZE_TIME_INVALID', '稍后提醒时间无效');
   }
   if (Temporal.Instant.compare(target.toInstant(), Temporal.Now.instant()) <= 0) {
     throw serviceError('TODO_SNOOZE_TIME_PAST', '稍后提醒时间必须晚于当前时间');
   }
-  const scheduledAtUtc = utcSqlFromInstant(target.toInstant());
-  const scheduledAtLocal = sqlDateTimeFromInstant(target.toInstant(), timezone);
+  // Browser plans use minute precision. MCP supplies an absolute instant, including seconds.
+  if (!(targetAt instanceof Date)) target = target.with({ second: 0, millisecond: 0, microsecond: 0, nanosecond: 0 });
+  const scheduledAtUtc = target.toInstant().toString({ smallestUnit: 'second' }).slice(0, 19).replace('T', ' ');
+  const scheduledAtLocal = target.toPlainDateTime().toString({ smallestUnit: 'second' }).replace('T', ' ');
   const [rows] = await connection.query(
     `SELECT id, channel, status FROM todo_reminder_jobs
       WHERE todo_id = ? AND user_id = ? AND status IN ('pending','paused')
@@ -911,14 +861,14 @@ export async function generateAfterCompletionNext(connection, userId, current, c
     item.id = existing.id;
     await connection.query(
       `UPDATE todo_items
-          SET title = ?, description = ?, checklist = ?, priority = ?, sort_order = ?, status = 'pending',
+          SET ?, description = ?, checklist = ?, priority = ?, sort_order = ?, status = 'pending',
               start_at = ?, due_at = ?, completed_at = NULL, plan_version = 2, series_version = ?,
               occurrence_date = ?, instance_timezone = ?, is_exception = 0, instance_state = 'normal',
               generated_by_todo_id = ?, recurrence_rule = NULL, recurrence_instance_at = ?,
               del_flag = 0, deleted_at = NULL, mcp_trash_id = NULL, web_trash_id = NULL, update_time = NOW()
         WHERE id = ? AND user_id = ? AND del_flag = 1`,
       [
-        content.title,
+        withSearchName({ title: content.title }, 'title'),
         content.description,
         JSON.stringify(resetChecklist(content.checklist)),
         content.priority,
@@ -940,7 +890,7 @@ export async function generateAfterCompletionNext(connection, userId, current, c
       [existing.id, userId],
     );
   } else {
-    await connection.query('INSERT INTO todo_items SET ?', [item]);
+    await connection.query('INSERT INTO todo_items SET ?', [withSearchName(item, 'title')]);
   }
   await copySeriesRefsToItem(connection, series.id, userId, item.id);
   await copyTodoOrganization(connection, userId, series.id, item.id, 'series');
@@ -1083,7 +1033,7 @@ export async function ensureSeriesBuffer(connection, seriesId, { now = new Date(
   const jobs = [];
   for (const occurrence of missing) {
     const item = itemRow(series.user_id, content, occurrence, { seriesId: series.id, seriesVersion: series.version });
-    const [inserted] = await connection.query('INSERT IGNORE INTO todo_items SET ?', [item]);
+    const [inserted] = await connection.query('INSERT IGNORE INTO todo_items SET ?', [withSearchName(item, 'title')]);
     // 唯一键兜底命中时，不得继续为未落库的随机 item.id 创建孤立提醒 Job。
     if (!Number(inserted?.affectedRows || 0)) continue;
     items.push(item);
@@ -1395,11 +1345,11 @@ export async function updateTodoPlan(connection, userId, input = {}, options = {
     );
     const nextRuleVersion = Number(ruleVersions[0]?.maxVersion || 0) + 1;
     await connection.query(
-      `UPDATE todo_items SET title = ?, description = ?, checklist = ?, priority = ?, start_at = ?, due_at = ?,
+      `UPDATE todo_items SET ?, description = ?, checklist = ?, priority = ?, start_at = ?, due_at = ?,
               occurrence_date = ?, instance_timezone = ?, is_exception = 1, update_time = NOW()
         WHERE id = ?`,
       [
-        content.title,
+        withSearchName({ title: content.title }, 'title'),
         content.description,
         JSON.stringify(content.checklist),
         content.priority,

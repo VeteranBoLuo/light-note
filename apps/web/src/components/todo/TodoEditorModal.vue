@@ -12,15 +12,9 @@
     :mask-closable="true"
     @close="close"
   >
-    <div
-      v-auto-scrollbar
-      class="todo-editor-shell"
-      :class="{ 'is-mobile': bookmark.isMobile, 'uses-simple-editor': useSimpleEditor }"
-      :style="{ '--todo-editor-sticky-gutter': bookmark.isMobile ? '16px' : 'var(--ui-space-22, 22px)' }"
-    >
+    <div v-auto-scrollbar class="todo-editor-shell" :class="{ 'is-mobile': bookmark.isMobile }">
       <TodoSimpleEditorForm
         ref="simpleFormRef"
-        v-if="useSimpleEditor"
         :item="item"
         :initial-values="initialValues"
         :saving="saving"
@@ -28,22 +22,6 @@
         :mobile="bookmark.isMobile"
         :advanced-enabled="todoPlanFeatures.independentTaskAdvancedEnabled"
         @advanced-change="simpleAdvanced = $event"
-        @open-resource="openResourceRef"
-        @submit="save"
-        @cancel="close"
-      />
-      <TodoEditorForm
-        ref="legacyFormRef"
-        v-else
-        :item="item"
-        :initial-values="initialValues"
-        :saving="saving"
-        :reset-key="formKey"
-        :mobile-wizard="bookmark.isMobile"
-        :v2-enabled="todoPlanFeatures.enabled"
-        :legacy-conversion-enabled="todoPlanFeatures.conversionEnabled"
-        sticky-actions
-        @mobile-step-change="mobileStep = $event"
         @open-resource="openResourceRef"
         @submit="save"
         @cancel="close"
@@ -59,16 +37,12 @@
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
-  import TodoEditorForm from '@/components/todo/TodoEditorForm.vue';
   import TodoSimpleEditorForm from '@/components/todo/TodoSimpleEditorForm.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import {
     organizeTodos,
-    createTodo,
     createTodoPlanV2,
-    convertLegacyTodoPlanV2,
     getTodoPlanV2Config,
-    updateTodo,
     updateTodoPlanV2,
     type TodoEditorSubmission,
     type TodoCreateInitialValues,
@@ -97,44 +71,31 @@
   const bookmark = bookmarkStore();
   const saving = ref(false);
   const simpleFormRef = ref<{ isDirty: () => boolean; revealChecklist: () => Promise<void> } | null>(null);
-  const legacyFormRef = ref<{ isDirty: () => boolean; revealChecklist: () => Promise<void> } | null>(null);
-  // 表单挂载或灰度配置切换表单后，定位到本次入口指定的内容区域。
+  // 表单挂载后，定位到本次入口指定的内容区域。
   watch(
-    [visible, simpleFormRef, legacyFormRef, () => props.initialSection],
+    [visible, simpleFormRef, () => props.initialSection],
     async () => {
       if (!visible.value || props.initialSection !== 'checklist') return;
       await nextTick();
       if (!visible.value || props.initialSection !== 'checklist') return;
-      await (useSimpleEditor.value ? simpleFormRef.value : legacyFormRef.value)?.revealChecklist();
+      await simpleFormRef.value?.revealChecklist();
     },
     { flush: 'post' },
   );
   let confirmingClose = false;
   async function mayClose() {
-    return confirmTodoDiscard(
-      Boolean((useSimpleEditor.value ? simpleFormRef.value : legacyFormRef.value)?.isDirty()),
-      t,
-    );
+    return confirmTodoDiscard(Boolean(simpleFormRef.value?.isDirty()), t);
   }
-  const mobileStep = ref<1 | 2 | 3>(1);
   const simpleAdvanced = ref(false);
   const formKey = ref(0);
   const todoPlanFeatures = ref<TodoPlanFeatureState>({
     enabled: true,
     schedulerEnabled: true,
     aiEnabled: true,
-    conversionEnabled: true,
-    simpleCreateEnabled: true,
     singleTaskScheduleEnabled: true,
     independentTaskAdvancedEnabled: true,
     quickReminderPresetsEnabled: true,
   });
-
-  const useSimpleEditor = computed(
-    () =>
-      props.item?.planVersion === 2 ||
-      (!props.item && todoPlanFeatures.value.simpleCreateEnabled && todoPlanFeatures.value.singleTaskScheduleEnabled),
-  );
 
   const shellTitle = computed(() =>
     props.item ? t('inbox.editTodo') : simpleAdvanced.value ? t('inbox.todoIndependentPlan') : t('inbox.createTodo'),
@@ -143,13 +104,10 @@
   watch(visible, async (open) => {
     if (!open) return;
     formKey.value += 1;
-    mobileStep.value = 1;
     simpleAdvanced.value = false;
     try {
       const response = await getTodoPlanV2Config();
       if (response.status === 200 && response.data) {
-        // 灰度期间旧后端只返回 V2 的四个开关；合并而不是整对象替换，
-        // 避免缺失的新开关被当作 false 而意外退回旧版复杂表单。
         todoPlanFeatures.value = { ...todoPlanFeatures.value, ...(response.data as Partial<TodoPlanFeatureState>) };
       }
     } catch {
@@ -170,15 +128,9 @@
               listId: submission.payload.listId,
               tagIds: submission.payload.tagIds,
             })
-          : submission.kind === 'v2'
-            ? submission.convertLegacyTodoId
-              ? await convertLegacyTodoPlanV2(submission.convertLegacyTodoId, submission.payload)
-              : props.item?.planVersion === 2
-                ? await updateTodoPlanV2(props.item.id, submission.scope, submission.payload)
-                : await createTodoPlanV2(submission.payload)
-            : props.item
-              ? await updateTodo(props.item.id, submission.payload)
-              : await createTodo(submission.payload);
+          : props.item
+            ? await updateTodoPlanV2(props.item.id, submission.scope, submission.payload)
+            : await createTodoPlanV2(submission.payload);
       if (res.status !== 200) throw new Error(res.msg || t('inbox.todoSaveFailed'));
       useTodoStore().organizationEpoch++;
       message.success(t('inbox.todoSaved'));
@@ -231,7 +183,7 @@
     min-width: 0;
     min-height: 100%;
   }
-  .todo-editor-shell.uses-simple-editor:not(.is-mobile) {
+  .todo-editor-shell:not(.is-mobile) {
     height: 100%;
     min-height: 0;
     overflow: hidden;
@@ -240,10 +192,5 @@
     height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-  .todo-editor-step-count {
-    color: var(--primary-color);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 700;
   }
 </style>

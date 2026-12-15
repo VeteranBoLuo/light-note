@@ -31,6 +31,11 @@ export const visitorImageLocator = (owner, sha256, extension) =>
   `note-visitor-${exampleHash(owner).slice(0, 12)}-${sha256.slice(0, 24)}.${extension}`;
 export function matchesRollingObject(entry, row) {
   if (exampleHash(row) === entry.expected) return true;
+  // 旧托管快照早于两列回收站标记。只允许移除两个空列再校验整行。
+  if (entry.type === 'todo' && row?.mcp_trash_id === null && row.web_trash_id === null) {
+    const { mcp_trash_id, web_trash_id, ...legacy } = row;
+    return exampleHash(legacy) === entry.expected;
+  }
   // The board-details migration added two NULL columns to existing actions. Only this
   // exact legacy shape is compatible; populated fields and all other edits still fail.
   if (entry.type !== 'action' || !row || row.details_json != null || row.linked_todo_id != null) return false;

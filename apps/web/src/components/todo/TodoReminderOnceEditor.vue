@@ -2,7 +2,12 @@
   <div class="todo-reminder-once">
     <label>
       <span>{{ t('inbox.todoReminderWhen') }}</span>
-      <BSelect v-model:value="onceType" :options="typeOptions" />
+      <BSelect
+        variant="default"
+        :aria-label="t('inbox.todoReminderWhen')"
+        v-model:value="onceType"
+        :options="typeOptions"
+      />
     </label>
     <label v-if="onceType === 'before_due'">
       <span>{{ t('inbox.todoReminderOffsetMinutes') }}</span>

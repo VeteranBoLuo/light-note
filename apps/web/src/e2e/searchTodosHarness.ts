@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router';
 import { createI18n } from 'vue-i18n';
 import request from '@/http/request';
+import { applyUiDensity } from '@/composables/useUiDensity';
 import globalDirect from '@/config/globalDirect';
 import zh from '@/i18n/locales/zh-CN';
 import en from '@/i18n/locales/en-US';
@@ -20,10 +21,13 @@ const pinia = createPinia();
 setActivePinia(pinia);
 const user = useUserStore(pinia);
 user.id = 'search-fixture-user';
+user.role = params.has('guest') ? 'visitor' : 'user';
 const bookmark = bookmarkStore(pinia);
 bookmark.screenWidth = window.innerWidth;
 document.documentElement.dataset.theme = params.get('theme') === 'night' ? 'night' : 'day';
 document.documentElement.classList.toggle('light-note-mobile-rendering', params.get('renderProfile') === 'mobile');
+applyUiDensity(params.get('density'), bookmark.isMobile);
+const deleted = new Set<string>();
 const rows = params.has('groups')
   ? ['bookmark', 'note', 'file', 'todo', 'tag'].flatMap((type) =>
       Array.from({ length: 8 }, (_, i) => ({
@@ -69,7 +73,23 @@ request.defaults.adapter = async (config) => {
   const url = String(config.url);
   let data: unknown = [];
   let status = 200;
-  if (url.includes('/search/')) {
+  if (url.includes('/todo/')) {
+    const ids: string[] = body.ids || [body.id || body.todoId];
+    const todos = rows.filter((row) => row.type === 'todo' && ids.includes(row.id));
+    if (url.endsWith('/workspace')) {
+      data = {
+        items: todos.map((row) => ({ ...row, planVersion: 2, seriesId: row.id === 'todo-2' ? 'series' : null })),
+      };
+    } else {
+      for (const row of todos) {
+        if (url.endsWith('/delete')) deleted.add(row.id);
+        else if (url.endsWith('/batch-restore')) deleted.delete(row.id);
+        else if ('status' in row) row.status = body.status || (url.endsWith('/complete') ? 'completed' : 'pending');
+      }
+      data = { affected: todos.length };
+      document.documentElement.dataset.todoAction = JSON.stringify({ url, ids, scope: body.scope });
+    }
+  } else if (url.includes('/search/')) {
     if (url.includes('batchSelectionPreview')) {
       const types = body.selection?.query?.types || [];
       document.documentElement.dataset.batchTypes = types.join(',');
@@ -86,6 +106,8 @@ request.defaults.adapter = async (config) => {
           ? []
           : rows.filter(
               (row) =>
+                !deleted.has(row.id) &&
+                (!params.has('onlyTodos') || row.type === 'todo') &&
                 (!body.types?.length || body.types.includes(row.type)) &&
                 (!body.keyword || row.title.includes(body.keyword)),
             );
@@ -126,11 +148,13 @@ const router = createRouter({
     { path: '/search', component: SearchCenter },
     {
       path: '/inbox',
-      component: { render: () => h('p', { id: 'todo-destination' }, router.currentRoute.value.fullPath) },
+      component: params.has('workspace')
+        ? () => import('@/view/inbox/Inbox.vue')
+        : { render: () => h('p', { id: 'todo-destination' }, router.currentRoute.value.fullPath) },
     },
   ],
 });
-await router.push({ path: '/search', query: params.get('type') ? { type: params.get('type')! } : {} });
+await router.push({ path: '/search', query: params.get('type') ? { type: params.get('type')! } : { browse: '1' } });
 const app = createApp({ render: () => (params.get('surface') === 'quick' ? h(GlobalSearch) : h(RouterView)) });
 app
   .use(pinia)

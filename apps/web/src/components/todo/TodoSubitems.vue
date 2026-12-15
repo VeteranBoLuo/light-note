@@ -17,57 +17,63 @@
         aria-hidden="true"
       />
     </BButton>
-    <div
-      v-if="open || detail"
-      :id="panelId"
-      class="todo-subitems__panel"
-      @click.stop
-      role="group"
-      :aria-label="t('todoWorkspace.subitems')"
-    >
-      <BCheckbox
-        v-for="entry in visibleItems"
-        :key="entry.id"
-        class="todo-subitems__row"
-        controlled
-        :model-value="entry.done"
-        :disabled="disabled || pending || item.status === 'completed'"
-        @update:model-value="toggle(entry.id, $event)"
+    <BCollapse :open="open || !!detail">
+      <div
+        :id="panelId"
+        class="todo-subitems__panel"
+        @click.stop
+        role="group"
+        :aria-label="t('todoWorkspace.subitems')"
       >
-        <span :class="{ done: entry.done }">{{ entry.text }}</span>
-      </BCheckbox>
-      <small v-if="pending" role="status">{{ t('todoWorkspace.saving') }}</small>
-      <p v-if="store.checklistErrors[item.id]" role="alert"
-        >{{ t('todoWorkspace.saveFailed') }}
-        <BButton
-          size="small"
-          :disabled="pending || disabled || item.status === 'completed'"
-          @click="emit('update-checklist', store.checklistErrors[item.id])"
-          >{{ t('common.retry') }}</BButton
-        ></p
-      >
-      <footer>
-        <BButton v-if="item.checklist.length > 5 && !detail" size="small" @click="showAll = !showAll">{{
-          showAll
-            ? t('todoWorkspace.lessSubitems')
-            : t('todoWorkspace.moreSubitems', { count: item.checklist.length - 5 })
-        }}</BButton>
-        <BButton
-          v-if="editable !== false && item.status !== 'completed'"
-          class="todo-subitems__edit"
-          size="small"
-          :disabled="disabled || pending"
-          @click="emit('edit')"
+        <BCollapse v-for="(entries, index) in rowGroups" :key="index" :open="index === 0 || showAll">
+          <div class="todo-subitems__rows">
+            <BCheckbox
+              v-for="entry in entries"
+              :key="entry.id"
+              class="todo-subitems__row"
+              controlled
+              :model-value="entry.done"
+              :disabled="disabled || pending || item.status === 'completed'"
+              @update:model-value="toggle(entry.id, $event)"
+            >
+              <span :class="{ done: entry.done }">{{ entry.text }}</span>
+            </BCheckbox>
+          </div>
+        </BCollapse>
+        <small v-if="pending" role="status">{{ t('todoWorkspace.saving') }}</small>
+        <p v-if="store.checklistErrors[item.id]" role="alert"
+          >{{ t('todoWorkspace.saveFailed') }}
+          <BButton
+            size="small"
+            :disabled="pending || disabled || item.status === 'completed'"
+            @click="emit('update-checklist', store.checklistErrors[item.id])"
+            >{{ t('common.retry') }}</BButton
+          ></p
         >
-          <SvgIcon :src="icon.card_edit" size="15" aria-hidden="true" />
-          <span>{{ t('todoWorkspace.editSubitems') }}</span>
-        </BButton>
-      </footer>
-    </div>
+        <footer>
+          <BButton v-if="item.checklist.length > 5 && !detail" size="small" @click="showAll = !showAll">{{
+            showAll
+              ? t('todoWorkspace.lessSubitems')
+              : t('todoWorkspace.moreSubitems', { count: item.checklist.length - 5 })
+          }}</BButton>
+          <BButton
+            v-if="editable !== false && item.status !== 'completed'"
+            class="todo-subitems__edit"
+            size="small"
+            :disabled="disabled || pending"
+            @click="emit('edit')"
+          >
+            <SvgIcon :src="icon.card_edit" size="15" aria-hidden="true" />
+            <span>{{ t('todoWorkspace.editSubitems') }}</span>
+          </BButton>
+        </footer>
+      </div>
+    </BCollapse>
   </section>
 </template>
 <script setup lang="ts">
-  import { computed, ref, useId } from 'vue';
+  import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
+  import { computed, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -81,15 +87,22 @@
   const { t } = useI18n();
   const store = useTodoStore();
   const showAll = ref(false);
+  watch(
+    () => store.expandedSubitems,
+    () => {
+      showAll.value = false;
+    },
+  );
   const panelId = `todo-subitems-${useId()}`;
   const user = useUserStore();
   // An explicit session override (including false) takes precedence over the account default.
   const open = computed(() => store.expandedSubitems[props.item.id] ?? user.preferences.todoSubitemsExpanded === true);
   const done = computed(() => props.item.checklist.filter((item) => item.done).length);
   const pending = computed(() => Boolean(store.checklistPending[props.item.id]));
-  const visibleItems = computed(() =>
-    props.detail || showAll.value ? props.item.checklist : props.item.checklist.slice(0, 5),
-  );
+  const rowGroups = computed(() => {
+    const rows = props.item.checklist;
+    return props.detail || rows.length <= 5 ? [rows] : [rows.slice(0, 5), rows.slice(5)];
+  });
   function toggle(id: string, done: boolean) {
     emit(
       'update-checklist',
@@ -106,6 +119,11 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-4, 4px);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .todo-subitems__chevron {
+      transition: transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
   }
   .todo-subitems__chevron {
     flex: 0 0 var(--ui-layout-14, 14px);
@@ -131,6 +149,9 @@
     gap: var(--ui-space-8, 8px);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .todo-subitems__rows {
+    display: grid;
   }
   .todo-subitems__row + .todo-subitems__row {
     border-top: 1px solid var(--workspace-divider);

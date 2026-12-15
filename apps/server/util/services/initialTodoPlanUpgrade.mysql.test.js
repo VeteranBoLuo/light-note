@@ -5,8 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { installTodoTestSchema } from '../../test-utils/todoSchema.js';
 import { localSqlStatements } from '../localSqlStatements.js';
 import { buildNewUserSeedContent, newUserSeedResourceId } from './newUserSeedService.js';
+import { upgradeLegacyTodoPlans } from './legacyTodoUpgradeService.js';
 import { upgradeInitialTodoPlans } from './initialTodoPlanUpgradeService.js';
-import { createSingleTodoPlan } from './todoSingleTaskService.js';
+import { previewTodoPlan, updateTodoPlan } from './todoSeriesService.js';
+import { restoreTodo } from './todoService.js';
+import { createSingleTodoPlan, singleTodoPlanDraft } from './todoSingleTaskService.js';
 import { exampleHash, rollVisitorExamples, VISITOR_EXAMPLE_VERSION } from './visitorExampleScheduleService.js';
 
 vi.mock('../personalKnowledgeSearch.js', async (importOriginal) => ({
@@ -92,7 +95,10 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
         [owner, id],
       );
       for (const key of todo.tagKeys) {
-        await admin.query('INSERT IGNORE INTO tag (id,user_id) VALUES (?,?)', [newUserSeedResourceId(owner, `tag:${key}`), owner]);
+        await admin.query('INSERT IGNORE INTO tag (id,user_id) VALUES (?,?)', [
+          newUserSeedResourceId(owner, `tag:${key}`),
+          owner,
+        ]);
         await admin.query(
           "INSERT INTO todo_tag_relations (user_id,target_type,target_id,tag_id) VALUES (?,'todo',?,?)",
           [owner, id, newUserSeedResourceId(owner, `tag:${key}`)],
@@ -156,7 +162,7 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
     }
     expect((await versions(ids)).every((row) => row.plan_version === 1)).toBe(true);
   });
-  it('upgrades unchanged managed visitor tasks and keeps the next daily roll consistent', async () => {
+  it.each([false, true])('keeps managed daily roll consistent during full upgrade=%s', async (full) => {
     const id = randomUUID();
     await admin.query(
       "INSERT INTO todo_items (id,user_id,title,checklist,status,due_at) VALUES (?,'visitor','托管示例','[]','pending','2026-11-05 18:00:00')",
@@ -167,7 +173,7 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
       type: 'todo',
       id,
       offsets: { due_at: 0, start_at: null, completed_at: null },
-      expected: exampleHash(row),
+      expected: exampleHash(full ? { ...row, web_trash_id: undefined, mcp_trash_id: undefined } : row),
     };
     await admin.query(
       'INSERT INTO visitor_example_maintenance (user_id,version,enabled,manifest_json,last_success_date) VALUES (?,?,1,?,?)',
@@ -178,7 +184,8 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
         '2026-11-05',
       ],
     );
-    expect((await upgradeInitialTodoPlans(db, { apply: true, now, userId: 'visitor' })).visitor.upgraded).toBe(1);
+    if (full) expect((await upgradeLegacyTodoPlans(db, { apply: true, now })).upgraded).toBe(1);
+    else expect((await upgradeInitialTodoPlans(db, { apply: true, now, userId: 'visitor' })).visitor.upgraded).toBe(1);
     expect((await versions([id]))[0].plan_version).toBe(2);
     await expect(rollVisitorExamples(db, 'visitor', { now, invalidate: async () => {} })).resolves.toMatchObject({
       changed: true,
@@ -229,5 +236,71 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
     } finally {
       connection.release();
     }
+  });
+
+  it('preserves history, trash, organization, timestamps and IDs across a dry run and repeated upgrades', async () => {
+    const ids = await seed();
+    await admin.query(
+      `UPDATE todo_items SET status='completed',completed_at='2026-09-04 09:00:00',
+       due_at='2026-09-04 18:00:00',series_id=id,recurrence_rule='{"frequency":"daily"}',
+       update_time='2026-09-04 09:00:00' WHERE id=?`,
+      [ids[0]],
+    );
+    await admin.query("UPDATE todo_items SET del_flag=1,web_trash_id='trash' WHERE id=?", [ids[1]]);
+    await admin.query(
+      `INSERT INTO todo_reminders (id,user_id,todo_id,status,scheduled_at)
+      VALUES ('past','owner',?,'sent','2026-09-04 08:00:00')`,
+      [ids[0]],
+    );
+    const snapshot = async () =>
+      Promise.all(
+        [
+          'SELECT id,title,description,priority,checklist,list_id,sort_order,completed_at,status,due_at,recurrence_rule,update_time,web_trash_id,del_flag FROM todo_items ORDER BY id',
+          'SELECT * FROM todo_tag_relations ORDER BY target_id,tag_id',
+          'SELECT * FROM todo_reminders',
+          'SELECT * FROM todo_resource_refs',
+        ].map(async (sql) => (await admin.query(sql))[0]),
+      );
+    await admin.query(
+      `INSERT INTO todo_resource_refs (user_id,todo_id,target_type,target_id,target_name_snapshot,sort_order)
+      VALUES ('owner',?,'note','note-a','snapshot',1)`,
+      [ids[1]],
+    );
+    const before = await snapshot();
+    expect(await upgradeLegacyTodoPlans(db, { now })).toMatchObject({ eligible: ids.length, upgraded: 0 });
+    expect((await versions(ids)).every((row) => row.plan_version === 1)).toBe(true);
+    expect((await upgradeLegacyTodoPlans(db, { apply: true, now })).upgraded).toBe(ids.length);
+    expect(await snapshot()).toEqual(before);
+    expect((await versions(ids)).every((row) => row.plan_version === 2)).toBe(true);
+    expect((await upgradeLegacyTodoPlans(db, { apply: true, now })).scanned).toBe(0);
+    expect(await restoreTodo(admin, 'owner', ids[1], { trashId: 'trash' })).toBe(1);
+    const draft = singleTodoPlanDraft({ title: '恢复后编辑', dueAt: '2026-11-07 18:00:00' });
+    const { previewHash } = previewTodoPlan(draft, { now });
+    const result = await updateTodoPlan(
+      admin,
+      'owner',
+      { ...draft, todoId: ids[1], scope: 'current', previewHash },
+      { now },
+    );
+    expect(result.todoId).toBe(ids[1]);
+    expect((await admin.query('SELECT title,due_at FROM todo_items WHERE id=?', [ids[1]]))[0][0]).toEqual({
+      title: '恢复后编辑',
+      due_at: '2026-11-07 18:00:00',
+    });
+    expect((await snapshot()).slice(1)).toEqual(before.slice(1));
+    expect((await admin.query('SELECT COUNT(*) AS n FROM todo_reminder_jobs'))[0][0].n).toBe(0);
+  });
+
+  it('rolls back the entire migration on active schedules, including paused reminders in trash', async () => {
+    await admin.query(
+      `INSERT INTO todo_items (id,user_id,title) VALUES ('a','owner','ok'),('b','owner','repeat'),('c','other','pause')`,
+    );
+    await admin.query(`UPDATE todo_items SET series_id=id,recurrence_rule='{"frequency":"daily"}' WHERE id='b'`);
+    await admin.query(`UPDATE todo_items SET del_flag=1,mcp_trash_id='trash' WHERE id='c'`);
+    await admin.query(`INSERT INTO todo_reminders (id,user_id,todo_id,status,scheduled_at)
+      VALUES ('future','other','c','paused_delete',NOW()+INTERVAL 1 DAY)`);
+    expect(await upgradeLegacyTodoPlans(db)).toMatchObject({ eligible: 1, blocked: { plan: 1, reminder: 1 } });
+    await expect(upgradeLegacyTodoPlans(db, { apply: true })).rejects.toMatchObject({ code: 'TODO_UPGRADE_BLOCKED' });
+    expect((await versions(['a', 'b', 'c'])).every((row) => row.plan_version === 1)).toBe(true);
   });
 });

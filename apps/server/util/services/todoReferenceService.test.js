@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  copyTodoResourceRefs,
   loadTodoResourceRefMap,
   MAX_TODO_RESOURCE_REFS,
   normalizeTodoResourceRefs,
@@ -116,20 +115,6 @@ describe('todoReferenceService', () => {
 
   it('无待办 ID 时不查询', async () => {
     await expect(loadTodoResourceRefMap(connection, { userId: 'u1', todoIds: [] })).resolves.toEqual(new Map());
-    expect(connection.query).not.toHaveBeenCalled();
-  });
-
-  it('复制引用时限定来源归属', async () => {
-    connection.query.mockResolvedValueOnce([{ affectedRows: 2 }]);
-    const result = await copyTodoResourceRefs(connection, { userId: 'u1', fromTodoId: 't1', toTodoId: 't2' });
-    expect(result).toEqual({ count: 2 });
-    expect(connection.query.mock.calls[0][1]).toEqual(['t2', 't1', 'u1']);
-  });
-
-  it('源与目标相同时不复制', async () => {
-    await expect(copyTodoResourceRefs(connection, { userId: 'u1', fromTodoId: 't1', toTodoId: 't1' })).resolves.toEqual(
-      { count: 0 },
-    );
     expect(connection.query).not.toHaveBeenCalled();
   });
 });

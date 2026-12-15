@@ -4,6 +4,9 @@
       :range-selection="rangeSelection"
       :range-group="rangeGroup"
       :workspace="workspace"
+      :list-drag-enabled="listDragEnabled"
+      @list-drag-start="emit('list-drag-start', representative, $event)"
+      @list-drag-end="emit('list-drag-end')"
       @organize="emit('organize', representative)"
       :item="representative"
       :selectable="selectable"
@@ -121,6 +124,7 @@
       rangeSelection?: RangeSelectionController;
       rangeGroup?: string;
       workspace?: boolean;
+      listDragEnabled?: boolean;
       instanceCount?: number;
       overdueCount?: number;
       futureCount?: number;
@@ -148,6 +152,8 @@
   const emit = defineEmits<{
     'view-series': [];
     organize: [item: TodoItemType];
+    'list-drag-start': [item: TodoItemType, event: DragEvent];
+    'list-drag-end': [];
     'swipe-start': [id: string];
     'update-swipe-open': [item: TodoItemType, open: boolean];
     select: [item: TodoItemType, selected: boolean];

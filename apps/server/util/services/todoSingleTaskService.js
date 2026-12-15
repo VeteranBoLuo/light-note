@@ -86,6 +86,11 @@ export async function upgradePlainTodoPlan(
     [todoId, userId, todoId, userId, todoId, userId],
   );
   if (Number(reminders.total) !== 0) return false;
+  return upgradeTodoInstance(connection, row, { apply, now });
+}
+
+/** 调用方在事务中锁定并核验原记录、重复与提醒。只补计划元数据，不触发新建奖励或重排。 */
+export async function upgradeTodoInstance(connection, row, { apply, now }) {
   const preview = assertTodoPlanReady(
     previewTodoPlan(
       singleTodoPlanDraft({
@@ -101,10 +106,12 @@ export async function upgradePlainTodoPlan(
   );
   const occurrence = preview.occurrences[0];
   if (!apply) return true;
-  await connection.query(
-    `UPDATE todo_items SET plan_version=2, occurrence_date=?, instance_timezone=?, instance_state=?, is_exception=0
+  const [result] = await connection.query(
+    `UPDATE todo_items SET plan_version=2, occurrence_date=?, instance_timezone=?, instance_state=?, is_exception=0,
+        series_id=NULL, update_time=update_time
       WHERE id=? AND user_id=? AND COALESCE(plan_version,1)=1`,
-    [occurrence.occurrenceDate, occurrence.timezone, occurrence.state, todoId, userId],
+    [occurrence.occurrenceDate, occurrence.timezone, occurrence.state, row.id, row.user_id],
   );
+  if (result.affectedRows !== 1) throw new Error('TODO_UPGRADE_CONFLICT');
   return true;
 }

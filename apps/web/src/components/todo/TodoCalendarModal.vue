@@ -11,8 +11,13 @@
       <strong class="todo-calendar__title">{{ item.title }}</strong>
       <p v-if="dueText" class="todo-calendar__due">{{ dueText }}</p>
       <div class="todo-calendar__field">
-        <span class="todo-calendar__label">{{ t('inbox.calendarAlarmLabel') }}</span>
-        <BSelect v-model:value="alarm" :options="alarmOptions" :aria-label="t('inbox.calendarAlarmLabel')" />
+        <BSelect
+          variant="row"
+          :row-label="t('inbox.calendarAlarmLabel')"
+          :leading-icon="icon.todoWorkspace.clock"
+          v-model:value="alarm"
+          :options="alarmOptions"
+        />
       </div>
       <p class="todo-calendar__note">
         {{ canInsert ? t('inbox.calendarInsertNote') : t('inbox.calendarExportNote') }}
@@ -34,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -119,15 +125,6 @@
     align-items: center;
     gap: var(--ui-space-12, 12px);
     margin-top: var(--ui-space-4, 4px);
-  }
-  .todo-calendar__label {
-    flex-shrink: 0;
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .todo-calendar__field :deep(.b-select) {
-    min-width: 0;
-    flex: 1;
   }
   .todo-calendar__note {
     margin: var(--ui-space-4, 4px) 0 0;

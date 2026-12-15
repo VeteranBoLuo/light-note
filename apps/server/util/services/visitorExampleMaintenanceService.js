@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 // Explicit visitor-only maintenance. No runtime route calls this service.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -147,17 +148,20 @@ export async function applyVisitorPlan(connection, { snapshot, manifest, uploads
     if (!snapshot.tables.note.some((x) => x.id === n.id)) {
       const placement = await prepareOwnedNotePlacement(connection, { userId, parentId: null });
       await connection.query('INSERT INTO note SET ?', [
-        insertData({
-          id: n.id,
-          title: n.title,
-          content: '',
-          type: n.type,
-          createBy: userId,
-          updateBy: userId,
-          sort: placement.sort,
-          parentId: null,
-          revision: 1,
-        }),
+        withSearchName(
+          insertData({
+            id: n.id,
+            title: n.title,
+            content: '',
+            type: n.type,
+            createBy: userId,
+            updateBy: userId,
+            sort: placement.sort,
+            parentId: null,
+            revision: 1,
+          }),
+          'title',
+        ),
       ]);
     }
   for (const n of plan.notes) {

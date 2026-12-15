@@ -1,3 +1,4 @@
+import { withSearchName } from '@lightnote/shared/search-pinyin';
 import pool from '../../db/index.js';
 import { serializeDrawingScene } from '@lightnote/shared/drawing-note';
 import { NEW_USER_DRAWING_NOTE_EXAMPLE_SCENE } from './newUserDrawingNoteExample.js';
@@ -94,9 +95,15 @@ export async function syncVisitorDrawingSample({ db = pool, apply = false } = {}
     });
     const [result] = await connection.query(
       `UPDATE note
-          SET title = ?, content = ?, revision = revision + 1, update_time = NOW()
+          SET ?, content = ?, revision = revision + 1, update_time = NOW()
         WHERE id = ? AND create_by = ? AND revision = ? AND del_flag = 0 AND type = 'drawing'`,
-      [target.title, target.content, target.id, row.createBy, inspection.currentRevision],
+      [
+        withSearchName({ title: target.title }, 'title'),
+        target.content,
+        target.id,
+        row.createBy,
+        inspection.currentRevision,
+      ],
     );
     if (Number(result?.affectedRows || 0) !== 1) {
       throw syncError('VISITOR_DRAWING_SAMPLE_CONFLICT', '游客手绘示例同步发生并发冲突');

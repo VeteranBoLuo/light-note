@@ -5,11 +5,11 @@
     :style="{ '--todo-footer-height': `${footerHeight}px` }"
   >
     <div class="todo-simple-editor__body">
-      <main ref="editorBodyRef" class="todo-simple-editor__main">
+      <main class="todo-simple-editor__main">
         <div v-if="draft.independentTasks.enabled && !item" class="todo-simple-editor__mode-notice">
           <div class="todo-simple-editor__mode-head">
             <strong>{{ t('inbox.todoIndependentEnabled') }}</strong>
-            <BButton v-if="mobile" class="todo-simple-editor__mode-exit" size="small" @click="disableAdvancedMode">
+            <BButton v-if="mobile" class="todo-simple-editor__mode-exit" size="small" @click="setAdvancedMode(false)">
               {{ t('inbox.todoDisableAdvanced') }}
             </BButton>
           </div>
@@ -31,7 +31,13 @@
               }}</small></div
             ></header
           >
-          <BSelect v-model:value="scope" :options="scopeOptions" :disabled="saving" />
+          <BSelect
+            variant="default"
+            :aria-label="t('inbox.todoPlanEditScope')"
+            v-model:value="scope"
+            :options="scopeOptions"
+            :disabled="saving"
+          />
         </section>
         <section class="todo-simple-editor__section todo-simple-editor__content">
           <header>
@@ -54,11 +60,17 @@
               :placeholder="t('inbox.todoDescriptionPlaceholder')"
               @select="applyResourceRef"
             />
-            <span class="todo-simple-editor__resource-hint">
-              <small>{{ t('inbox.todoMentionHint') }}</small>
-              <BButton size="small" @click="resourcePickerVisible = true"> @ {{ t('inbox.todoAddResource') }} </BButton>
-            </span>
           </label>
+          <TodoRelatedResources
+            :key="String(item?.id || '') + ':' + resetKey"
+            :title="draft.task.title"
+            :description="draft.task.description"
+            :linked="resourceRefs"
+            :todo-id="item?.id"
+            :disabled="saving"
+            @apply="items => items.forEach(applyResourceRef)"
+            @pending="pendingResources = $event"
+          />
           <div v-if="resourceRefs.length" class="todo-simple-editor__resource-list">
             <TodoResourceLinks
               :items="resourceRefs"
@@ -68,40 +80,36 @@
               @remove="removeResourceRef"
             />
           </div>
-          <BModal
-            v-model:visible="resourcePickerVisible"
-            :title="t('inbox.todoAddResource')"
-            width="var(--ui-layout-460, 460px)"
-            :show-footer="false"
-          >
-            <ResourcePickerPanel
-              :allowed-types="['bookmark', 'note', 'file', 'todo', 'tag']"
-              :exclude-keys="item?.id ? [`todo:${item.id}`] : []"
-              :placeholder="t('note.resourceMention.searchPlaceholder')"
-              @select="applyResourceRef"
-              @close="resourcePickerVisible = false"
-            />
-          </BModal>
-          <TodoOrganizationFields
-            v-model:list-id="draft.task.listId"
-            v-model:tag-ids="draft.task.tagIds"
-            @selection-summary="organizationSummary = $event"
-            :disabled="saving"
-          />
           <div class="todo-simple-editor__priority">
             <span>{{ t('inbox.todoPriority') }}</span>
             <div role="group" :aria-label="t('inbox.todoPriority')">
               <BButton
                 v-for="option in priorityOptions"
                 :key="option.value"
-                size="small"
-                :class="{ 'is-active': draft.task.priority === option.value }"
+                block
+                :data-priority="option.value"
+                :aria-pressed="draft.task.priority === option.value"
+                :disabled="saving"
                 @click="draft.task.priority = option.value"
               >
-                {{ option.label }}
+                <SvgIcon :src="option.icon" size="17" color="var(--priority-ink)" aria-hidden="true" />
+                <span class="todo-priority-label">{{ option.label }}</span>
+                <SvgIcon
+                  v-if="draft.task.priority === option.value"
+                  class="todo-priority-check"
+                  :src="icon.pwa.check"
+                  size="14"
+                  aria-hidden="true"
+                />
               </BButton>
             </div>
           </div>
+          <TodoOrganizationFields
+            v-model:list-id="draft.task.listId"
+            v-model:tag-ids="draft.task.tagIds"
+            @selection-summary="organizationSummary = $event"
+            :disabled="saving"
+          />
           <div ref="checklistSectionRef">
             <TodoChecklistEditor
               v-model="draft.task.checklist"
@@ -132,7 +140,12 @@
             </label>
             <label>
               <span>{{ t('inbox.todoPlanTimezone') }}</span>
-              <BSelect v-model:value="draft.timing.timezone" :options="timezoneOptions" />
+              <BSelect
+                variant="default"
+                :aria-label="t('inbox.todoPlanTimezone')"
+                v-model:value="draft.timing.timezone"
+                :options="timezoneOptions"
+              />
             </label>
           </div>
         </section>
@@ -149,6 +162,7 @@
 
         <section
           v-if="advancedEnabled || draft.independentTasks.enabled"
+          ref="advancedSection"
           class="todo-simple-editor__section todo-simple-editor__advanced"
           :class="{ 'is-enabled': draft.independentTasks.enabled }"
         >
@@ -159,7 +173,8 @@
             </div>
             <BSwitch
               v-if="!item || (!item.seriesId && draft.independentTasks.plan.type !== 'once')"
-              v-model:checked="draft.independentTasks.enabled"
+              :checked="draft.independentTasks.enabled"
+              @update:checked="setAdvancedMode"
             />
           </header>
           <div v-if="!draft.independentTasks.enabled" class="todo-simple-editor__advanced-summary">
@@ -220,12 +235,12 @@
     </div>
 
     <footer ref="footerRef" class="todo-simple-editor__footer">
-      <section v-if="!mobile || submitBlockedReason" class="todo-simple-editor__footer-status" aria-live="polite">
-        <span class="todo-simple-editor__footer-hint">{{ submitBlockedReason || footerHint }}</span>
+      <section v-if="!mobile || submitBlockedReason || pendingResources" class="todo-simple-editor__footer-status" aria-live="polite">
+        <span class="todo-simple-editor__footer-hint">{{ pendingResources ? t('inbox.relatedPending') : submitBlockedReason || footerHint }}</span>
       </section>
       <div>
         <BButton v-if="!mobile" :disabled="saving" @click="emit('cancel')">{{ t('common.cancel') }}</BButton>
-        <BButton type="primary" :loading="saving" :disabled="!canSubmit" @click="submit">
+        <BButton type="primary" :loading="saving" :disabled="!canSubmit || !!pendingResources" @click="submit">
           {{ submitLabel }}
         </BButton>
       </div>
@@ -239,13 +254,14 @@
   import { todoTodayInTimezone } from '@/utils/todoPlanning';
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import icon from '@/config/icon';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDateTimePicker from '@/components/base/BasicComponents/BDateTimePicker.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
-  import ResourcePickerPanel from '@/components/resourcePicker/ResourcePickerPanel.vue';
+  import TodoRelatedResources from './TodoRelatedResources.vue';
   import TodoResourceLinks from '@/components/todo/TodoResourceLinks.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import TodoIndependentTaskPlanEditor from './TodoIndependentTaskPlanEditor.vue';
@@ -264,7 +280,6 @@
     type TodoPlanPreview,
     type TodoPlanScope,
     type TodoPlanTiming,
-    type TodoPriority,
     type TodoResourceRefView,
   } from '@/api/todoApi';
   import { generateUUID } from '@/utils/common';
@@ -347,14 +362,18 @@
     checklistSectionRef.value?.scrollIntoView({ block: 'start', behavior: 'auto' });
   }
   const checklistOpen = ref(true);
-  const resourcePickerVisible = ref(false);
+  const pendingResources = ref(0);
   const resourceRefs = ref<TodoResourceRefView[]>([]);
-  const editorBodyRef = ref<HTMLElement | null>(null);
+  const advancedSection = ref<HTMLElement | null>(null);
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
   let previewSequence = 0;
 
   const priorityOptions = computed(() =>
-    ([0, 1, 2] as TodoPriority[]).map((value) => ({ value, label: t(`inbox.todoPriority${value}`) })),
+    ([
+      { value: 0, icon: icon.noteTree.chevron },
+      { value: 1, icon: icon.todo.priorityNormal },
+      { value: 2, icon: icon.todo.priorityHigh },
+    ] as const).map(({ value, icon }) => ({ value, icon, label: t(`inbox.todoPriority${value}`) })),
   );
   const timezoneOptions = computed(() => [
     { value: 'Asia/Shanghai', label: t('inbox.todoTimezoneChina') },
@@ -482,7 +501,6 @@
             untilDate: plan.end.untilDate || suggestTodoPlanEndDate(draft.timing.startAt || draft.timing.dueAt),
           };
         }
-        void nextTick(scrollEditorToTop);
       }
       emit('advanced-change', enabled);
     },
@@ -506,27 +524,13 @@
     previewTimer = setTimeout(() => void loadPreview(), 260);
   }
 
-  function scrollEditorToTop() {
-    const editorBody = editorBodyRef.value;
-    if (!editorBody) return;
-    editorBody.scrollTop = 0;
-
-    // PC 由组件内容区滚动；移动抽屉和独立新建页由外层壳滚动。
-    // 找到最近的真实滚动祖先即可同时覆盖两种入口，避免依赖 UA 或页面路由。
-    let parent = editorBody.parentElement;
-    while (parent) {
-      if (/auto|scroll/.test(window.getComputedStyle(parent).overflowY)) {
-        parent.scrollTop = 0;
-        break;
-      }
-      parent = parent.parentElement;
-    }
-  }
-
-  function disableAdvancedMode() {
-    if (!draft.independentTasks.enabled) return;
-    draft.independentTasks.enabled = false;
-    void nextTick(scrollEditorToTop);
+  async function setAdvancedMode(enabled: boolean) {
+    draft.independentTasks.enabled = enabled;
+    await nextTick();
+    advancedSection.value?.scrollIntoView?.({
+      block: 'start',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
   }
 
   async function loadPreview() {
@@ -552,7 +556,6 @@
   }
 
   function applyResourceRef(item: { type: string; id: string; title: string }) {
-    resourcePickerVisible.value = false;
     if (item.type === 'todo' && item.id === props.item?.id) return;
     const key = `${item.type}:${item.id}`;
     if (resourceRefs.value.some((ref) => `${ref.type}:${ref.id}` === key)) return;
@@ -620,7 +623,7 @@
   }
 
   function submit() {
-    if (!canSubmit.value) return;
+    if (!canSubmit.value || pendingResources.value) return;
     if (organizationOnly.value) {
       emit('submit', {
         kind: 'organization',
@@ -649,7 +652,7 @@
   defineExpose({
     submit,
     revealChecklist,
-    isDirty: () => scope.value !== 'current' || JSON.stringify(draft) !== initialFingerprint,
+    isDirty: () => pendingResources.value > 0 || scope.value !== 'current' || JSON.stringify(draft) !== initialFingerprint,
   });
 </script>
 
@@ -794,27 +797,59 @@
   }
 
   .todo-simple-editor__priority > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-7, 7px);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ui-space-8, 8px);
   }
 
-  .todo-simple-editor__resource-hint {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
+  .todo-simple-editor__priority :deep(.b_btn) {
+    --priority-ink: var(--chip-todo-fg);
+    --priority-fill: var(--chip-todo-bg);
+    position: relative;
+    min-width: 0;
+    height: var(--ui-layout-42, 42px);
+    padding-inline: var(--ui-space-4, 4px);
+    gap: var(--ui-space-7, 7px);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 8px;
+    background: var(--card-background);
+    color: var(--text-color);
+    font-weight: 500;
+  }
+
+  .todo-simple-editor__priority :deep([data-priority='0']) {
+    --priority-ink: var(--chip-success-fg);
+    --priority-fill: var(--chip-success-bg);
+  }
+
+  .todo-simple-editor__priority :deep([data-priority='2']) {
+    --priority-ink: var(--chip-danger-fg);
+    --priority-fill: var(--chip-danger-bg);
+  }
+
+  .todo-priority-check {
+    position: absolute;
+    inset-inline-end: var(--ui-space-6, 6px);
+    color: var(--priority-ink);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .todo-simple-editor__priority :deep(.b_btn[aria-pressed='false']:not(:disabled):hover) {
+      background: var(--workspace-panel-bg-color);
+    }
+  }
+
+  .todo-simple-editor__priority :deep(.b_btn[aria-pressed='true']) {
+    border-color: var(--priority-ink);
+    background: var(--priority-fill);
+  }
+
+  .is-mobile .todo-simple-editor__priority :deep(.b_btn) {
+    min-height: var(--ui-layout-44, 44px);
   }
 
   .todo-simple-editor__resource-list {
     min-width: 0;
-  }
-
-  .todo-simple-editor__priority :deep(.b_btn.is-active) {
-    border-color: var(--primary-color);
-    background: var(--mobile-selected-bg, var(--workspace-panel-bg-color));
-    color: var(--primary-color);
-    font-weight: 700;
   }
 
   .todo-simple-editor__time-grid {
@@ -961,8 +996,8 @@
     min-height: var(--ui-layout-44, 44px);
   }
 
-  .is-mobile .todo-simple-editor__advanced.is-enabled > header {
-    display: none;
+  .todo-simple-editor__advanced {
+    scroll-margin-block-start: var(--ui-space-12, 12px);
   }
 
   .is-mobile .todo-simple-editor__time-grid {

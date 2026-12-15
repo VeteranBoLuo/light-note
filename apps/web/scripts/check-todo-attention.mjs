@@ -103,7 +103,7 @@ try {
           : []),
       ];
       const requests = [];
-      let failNextAttention = false;
+      let failNextList = false;
       const attentionIds = ['today-task', 'overdue-task', 'scheduled-task', 'scheduled-overdue-task'];
       const attentionCount = () =>
         items.filter((item) => attentionIds.includes(item.id) && item.status === 'pending').length;
@@ -113,6 +113,8 @@ try {
           (item) =>
             (!query.status || query.status === 'all' || item.status === query.status) &&
             (query.scope !== 'attention' || (attentionIds.includes(item.id) && item.status === 'pending')) &&
+            (query.groupKey !== 'focus' || attentionIds.includes(item.id)) &&
+            (query.groupKey !== 'unassigned' || !attentionIds.includes(item.id)) &&
             (!query.keyword || item.title.includes(query.keyword)) &&
             (!query.ids || query.ids.includes(item.id)),
         );
@@ -170,8 +172,8 @@ try {
           const selected = filtered(query);
           const pendingTotal = selected.filter((item) => item.status === 'pending').length;
           const completedTotal = selected.length - pendingTotal;
-          if (failNextAttention && query.scope === 'attention') {
-            failNextAttention = false;
+          if (failNextList && query.scope === 'all' && query.status === 'pending') {
+            failNextList = false;
             status = 500;
           } else
             data = {
@@ -182,15 +184,10 @@ try {
               ...(query.presentation === 'series'
                 ? {
                     items: [],
-                    groups: selected.length
-                      ? [
-                          {
-                            key: query.scope === 'attention' ? 'all' : 'unassigned',
-                            nodeCount: selected.length,
-                            instanceCount: selected.length,
-                          },
-                        ]
-                      : [],
+                    groups: (query.scope === 'attention' ? ['all'] : ['focus', 'unassigned']).flatMap((key) => {
+                      const count = filtered({ ...query, groupKey: key }).length;
+                      return count ? [{ key, nodeCount: count, instanceCount: count }] : [];
+                    }),
                   }
                 : { items: selected }),
             };
@@ -216,7 +213,36 @@ try {
         `${origin}/inbox?tab=todo${width < 768 ? '&renderProfile=mobile' : ''}${direct ? '&attention=1' : ''}`,
       );
       await entry.locator('[role="status"]').waitFor();
-      if (!direct) await entry.click();
+      const openAll = async () => {
+        const request = page.waitForRequest((request) => {
+          if (new URL(request.url()).pathname !== '/api/todo/workspace') return false;
+          const query = request.postDataJSON();
+          return query.scope === 'all' && query.status === 'pending' && query.presentation === 'series' &&
+            query.sort === 'smart' && !query.keyword && query.listId === undefined;
+        });
+        await entry.click();
+        await request;
+        await page.waitForFunction(() => !new URL(location.href).searchParams.has('todoEntry'));
+        await page.locator('.todo-attention-context').waitFor({ state: 'hidden' });
+      };
+      const verifyAll = async () => {
+        const active = page.locator(width >= 768 ? '.todo-workspace-sidebar button.active' : '.mobile-todo-heading__scope');
+        assert((await active.textContent()).includes(lang === 'zh-CN' ? '所有任务' : 'All tasks'));
+        await page.getByText(items[1].title, { exact: true }).waitFor();
+        if (attentionCount()) assert.equal(await page.locator('.todo-item__title').first().textContent(), items[0].title);
+      };
+      const selectAttention = async () => {
+        if (width < 768) await page.locator('.mobile-todo-heading__scope').click();
+        await page.locator('.todo-workspace-sidebar:visible button')
+          .filter({ hasText: lang === 'zh-CN' ? '需关注' : 'Needs attention' }).click();
+        await page.locator('.todo-attention-context').waitFor();
+      };
+      if (!direct) {
+        await openAll();
+        await verifyAll();
+        await page.screenshot({ path: `${output}/${width}-${theme}-${density}-${lang}-all.png`, animations: 'disabled' });
+        await selectAttention();
+      }
       await page.locator('.todo-attention-context').waitFor();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has('attention'));
       await page.waitForFunction((count) => document.querySelectorAll('.todo-item').length === count, expectedCount);
@@ -245,7 +271,7 @@ try {
       const titleSize = await title.evaluate((node) => ({
         height: node.getBoundingClientRect().height,
         lineHeight: parseFloat(getComputedStyle(node).lineHeight),
-        fullHeight: node.scrollHeight,
+        fullHeight: node.querySelector('.todo-item__title-text')?.scrollHeight ?? node.scrollHeight,
       }));
       assert(titleSize.height <= titleSize.lineHeight * 2 + 1, 'List titles use at most two lines');
       assert(titleSize.fullHeight > titleSize.height, 'Long title fixture must exercise truncation');
@@ -297,7 +323,8 @@ try {
       await detailTitle.waitFor({ state: 'hidden' });
 
       // Re-enter on the same page after clearing the scope; old search must not hide the counted task.
-      await page.locator('.todo-attention-context button').click();
+      await openAll();
+      await verifyAll();
       await page.locator('.todo-item').nth(1).waitFor();
       if (width === 1440 && theme === 'day' && lang === 'zh-CN')
         capacities[density] = await page.locator('.todo-item').evaluateAll(
@@ -314,31 +341,26 @@ try {
         await page.locator('.inbox-empty').waitFor();
       }
       const checkFailure = width === 1440 && theme === 'day' && density === 'medium' && lang === 'zh-CN';
-      if (checkFailure) failNextAttention = true;
-      await entry.click();
-      await page.locator('.todo-attention-context').waitFor();
+      if (checkFailure) failNextList = true;
+      await openAll();
       if (checkFailure) {
         await page.locator('.inbox-error').waitFor();
         assert.equal(await page.locator('.todo-item').count(), 0, 'Failed scope entry must not display old tasks');
         await page.locator('.inbox-error button').click();
       }
-      await page.waitForFunction((count) => document.querySelectorAll('.todo-item').length === count, expectedCount);
-      assert.equal(await page.locator('.todo-item').count(), expectedCount);
-      assert.equal(
-        requests.filter(([path, query]) => path === '/api/todo/workspace' && query.scope === 'attention').at(-1)[1]
-          .keyword,
-        '',
-      );
+      await verifyAll();
 
       // A failed refresh keeps the scope visible and permits an ordinary retry.
       if (checkFailure) {
-        failNextAttention = true;
-        await entry.click();
+        failNextList = true;
+        await openAll();
         await page.locator('.inbox-error, .inbox-error-banner').first().waitFor();
         await page.locator('.inbox-error button, .inbox-error-banner button').first().click();
-        await page.locator('.todo-item').waitFor();
+        await verifyAll();
         await page.waitForFunction(() => !document.querySelector('.inbox-error, .inbox-error-banner'));
       }
+      await selectAttention();
+      await page.waitForFunction((count) => document.querySelectorAll('.todo-item').length === count, expectedCount);
       for (let remaining = expectedCount; remaining > 0; remaining--) {
         await page.locator('.todo-item__main-check').first().click();
         await page.waitForFunction((count) => document.querySelectorAll('.todo-item').length === count, remaining - 1);
@@ -351,6 +373,8 @@ try {
         return !entry?.querySelector('[role="status"]');
       }, width >= 768);
       await page.screenshot({ path: `${output}/${label}-empty.png`, animations: 'disabled' });
+      await openAll();
+      await verifyAll();
       reports.push(label);
       console.log(label);
     } catch (error) {

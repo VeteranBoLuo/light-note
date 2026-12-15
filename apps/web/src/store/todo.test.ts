@@ -45,7 +45,7 @@ describe('todo store', () => {
     setActivePinia(createPinia());
   });
 
-  it('角标入口清除旧范围、关键词、优先级及选择，只请求需关注的未完成任务', async () => {
+  it.each(['all', 'attention'] as const)('进入 %s 未完成列表时清除旧范围、关键词、优先级及选择', async (scope) => {
     const store = useTodoStore();
     store.workspaceEnabled = true;
     store.filters = { scope: 'week', listId: 'hidden-list', tagIds: ['tag'], priority: 2, rangeStart: '2026-01-01' };
@@ -56,12 +56,30 @@ describe('todo store', () => {
     store.items = [{ id: 'hidden-future-task' } as any];
     const generation = store.requestId;
     getTodoWorkspace.mockResolvedValueOnce({ status: 200, data: { items: [] } });
-    store.focusAttention();
+    store.focusList(scope, 'pending');
     expect(store.items).toEqual([]);
     expect(store.requestId).toBeGreaterThan(generation);
     await store.refreshList();
-    expect(getTodoWorkspace).toHaveBeenCalledWith({ scope: 'attention', tagIds: [], status: 'pending', sort: 'smart', keyword: '' });
+    expect(getTodoWorkspace).toHaveBeenCalledWith({ scope, tagIds: [], status: 'pending', sort: 'smart', keyword: '' });
     expect(store.selectedSeriesItems).toEqual({});
+  });
+
+  it('资源中心按关键词进入全部状态的列表，旧清单和已选择的实例不带入', async () => {
+    const store = useTodoStore();
+    store.workspaceEnabled = true;
+    store.seriesPresentation = true;
+    store.filters = { scope: 'today', listId: 'old', priority: 2, tagIds: ['old'] };
+    store.status = 'pending';
+    store.selectedSeriesItems = { old: { id: 'old' } as any };
+    store.items = [{ id: 'old' } as any];
+    store.focusList('all', 'all', '项目');
+    expect(store.items).toEqual([]);
+    expect(store.selectedSeriesItems).toEqual({});
+    getTodoWorkspace.mockResolvedValueOnce({ status: 200, data: { groups: [] } });
+    await store.refreshList();
+    expect(getTodoWorkspace).toHaveBeenCalledWith({
+      scope: 'all', tagIds: [], status: 'all', sort: 'smart', keyword: '项目', presentation: 'series',
+    });
   });
 
   it('重复进入相同需关注范围时保留已加载内容，刷新失败仍可重试', async () => {
@@ -75,10 +93,10 @@ describe('todo store', () => {
     getTodoWorkspaceGroup.mockResolvedValueOnce({ status: 200, data: {
       nodes: [{ kind: 'item', key: 'todo:today', item }], total: 1, nextCursor: null,
     } });
-    store.focusAttention();
+    store.focusList('attention', 'pending');
     await store.refreshList();
     await store.loadGroup('all');
-    store.focusAttention();
+    store.focusList('attention', 'pending');
     expect(store.items).toEqual([item]);
     getTodoWorkspace.mockResolvedValueOnce({ status: 500 });
     expect(await store.refreshList()).toBe(false);
@@ -86,7 +104,7 @@ describe('todo store', () => {
     expect(store.loadFailed).toBe(true);
     store.seriesPresentation = false;
     store.items = [{ id: 'calendar-future' } as any];
-    store.focusAttention();
+    store.focusList('attention', 'pending');
     expect(store.items).toEqual([]);
   });
 
@@ -336,6 +354,30 @@ describe('series workspace pagination', () => {
     await pending;
     expect(store.items).toEqual([]);
     expect(store.groups).toEqual([]);
+  });
+  it('切换筛选等待新首组就绪再替换旧行，失败保留原范围，后续分组继续按需加载', async () => {
+    const store = await setup();
+    getTodoWorkspaceGroup.mockResolvedValueOnce({ status: 200, data: { nodes: [node('previous')] } });
+    await store.loadGroup('focus');
+    store.filters.listId = null;
+    expect(store.workspaceCurrent).toBe(false);
+    getTodoWorkspaceGroup.mockResolvedValueOnce({ status: 500 });
+    expect(await store.refreshList()).toBe(false);
+    expect(store.items.map((item) => item.id)).toEqual(['previous']);
+    expect(store.workspaceCurrent).toBe(false);
+    expect(store.loadFailed).toBe(true);
+
+    let resolve!: (value: unknown) => void;
+    getTodoWorkspaceGroup.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+    const pending = store.refreshList();
+    await vi.waitFor(() => expect(getTodoWorkspaceGroup).toHaveBeenCalledTimes(3));
+    expect(store.loading).toBe(false);
+    expect(store.items.map((item) => item.id)).toEqual(['previous']);
+    resolve({ status: 200, data: { nodes: [node('next')] } });
+    expect(await pending).toBe(true);
+    expect(store.workspaceCurrent).toBe(true);
+    expect(store.items.map((item) => item.id)).toEqual(['next']);
+    expect(store.groups[1].loaded).toBe(false);
   });
   it('refreshes the loaded prefix atomically and preserves it if verification fails', async () => {
     const store = await setup();

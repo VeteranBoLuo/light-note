@@ -12,6 +12,10 @@
     <article
       v-range-select="{ controller: rangeSelection, key: item.id, group: rangeGroup }"
       class="todo-item"
+      :draggable="canDragRow || undefined"
+      @pointerdown.capture="rememberDragOrigin"
+      @dragstart.self.stop="startListDrag"
+      @dragend.self.stop="emit('list-drag-end')"
       @click="selectable && openPreviewFromCard($event)"
       :class="{
         'is-overdue': overdue,
@@ -46,8 +50,15 @@
           />
           <div class="todo-item__title-content">
             <span v-if="selectable" class="todo-item__selection-title">{{ item.title }}</span>
-            <BButton v-else-if="cardPreviewable" class="todo-item__title" @click.stop="emit('preview')">
-              {{ item.title }}
+            <BButton
+              v-else-if="cardPreviewable"
+              class="todo-item__title"
+              :title="
+                canDragRow ? t(item.seriesId ? 'todoWorkspace.dragOccurrenceToList' : 'todoWorkspace.dragToList') : undefined
+              "
+              @click.stop="emit('preview')"
+            >
+              <span class="todo-item__title-text">{{ item.title }}</span>
             </BButton>
             <span v-else class="todo-item__title todo-item__title--static">{{ item.title }}</span>
             <section v-if="item.resourceRefs?.length" class="todo-resource-refs" @click.stop>
@@ -114,16 +125,13 @@
         </div>
         <div class="todo-item__chips">
           <span class="todo-priority" :class="`is-priority-${item.priority}`">{{ priorityLabel }}</span>
-          <span v-if="seriesLabel || item.recurrence" class="todo-recurrence-label">{{
-            seriesLabel || recurrenceLabel
-          }}</span>
+          <span v-if="seriesLabel" class="todo-recurrence-label">{{ seriesLabel }}</span>
           <span v-if="seriesProgressLabel" class="todo-series-progress">{{ seriesProgressLabel }}</span>
           <span v-if="!workspace && reminderLabel" class="todo-reminder-label">{{ reminderLabel }}</span>
           <TodoTimeText v-if="!workspace && pausedUntilLabel" class="todo-plan-state-label" :text="pausedUntilLabel" />
           <span v-if="item.series?.status === 'paused'" class="todo-plan-state-label">{{
             t('inbox.todoSeriesPausedBadge')
           }}</span>
-          <span v-for="label in legacyLabels" :key="label" class="todo-legacy-label">{{ label }}</span>
         </div>
         <p v-if="item.description" class="todo-item__description">{{ item.description }}</p>
         <TodoSubitems
@@ -185,6 +193,7 @@
       <div class="todo-item__actions todo-item__actions--desktop">
         <template v-if="item.status === 'pending'">
           <BSelect
+            variant="compact"
             class="todo-item__priority-select"
             :value="item.priority"
             :options="priorityOptions"
@@ -235,7 +244,7 @@
           placement="bottom-right"
           :disabled="writeDisabled"
           :aria-label="t('common.more')"
-          @select="handleDesktopMoreAction"
+          @select="handleMoreAction"
         >
           <template #item-priority="{ close }">
             <TodoPriorityMenu
@@ -250,22 +259,13 @@
             />
           </template>
           <template #item-snooze="{ close }">
-            <div class="todo-menu-snooze" role="group" :aria-label="t('inbox.todoSnooze')">
-              <span class="todo-menu-snooze__label">{{ t('inbox.todoSnooze') }}</span>
-              <div class="todo-menu-snooze__options">
-                <BButton
-                  v-for="option in snoozeOptions"
-                  :key="option.key"
-                  role="menuitem"
-                  :disabled="writeDisabled"
-                  @click="
-                    close();
-                    handleDesktopMoreAction(option.key);
-                  "
-                  >{{ option.label }}</BButton
-                >
-              </div>
-            </div>
+            <TodoSnoozeMenu
+              :disabled="writeDisabled"
+              @select="
+                close();
+                emit('snooze', $event);
+              "
+            />
           </template>
           <BButton class="todo-more-button" size="small" :disabled="writeDisabled" :aria-label="t('common.more')">
             <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
@@ -275,6 +275,7 @@
       <div class="todo-item__actions todo-item__actions--mobile">
         <template v-if="seriesDetail">
           <BSelect
+            variant="compact"
             v-if="item.status === 'pending'"
             class="todo-occurrence-priority"
             :value="item.priority"
@@ -330,6 +331,7 @@
   import type { RangeSelectionController } from '@/composables/useRangeSelection';
   import { vRangeSelect } from '@/directives/rangeSelection';
   import TodoSubitems from './TodoSubitems.vue';
+  import TodoSnoozeMenu from './TodoSnoozeMenu.vue';
   import TodoPriorityMenu from './TodoPriorityMenu.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import { computed, ref } from 'vue';
@@ -376,6 +378,7 @@
     rangeGroup?: string;
     item: TodoItem;
     workspace?: boolean;
+    listDragEnabled?: boolean;
     seriesDetail?: boolean;
     disabled?: boolean;
     deleting?: boolean;
@@ -386,6 +389,8 @@
   }>();
   const emit = defineEmits<{
     organize: [];
+    'list-drag-start': [event: DragEvent];
+    'list-drag-end': [];
     'toggle-complete': [completed: boolean];
     'update-checklist': [checklist: TodoChecklistItem[]];
     preview: [];
@@ -578,28 +583,13 @@
         })
       : t('inbox.todoSeriesProgressRolling', { current: props.item.occurrenceNo || progress.generated });
   });
-  const recurrenceLabel = computed(() => {
-    const recurrence = props.item.recurrence;
-    if (!recurrence) return '';
-    return t(`inbox.todoRecurrenceSummary.${recurrence.frequency}`, { interval: recurrence.interval });
-  });
-  const legacyLabels = computed(() => {
-    if (Number(props.item.planVersion || 1) === 2) return [];
-    const labels: string[] = [];
-    if (props.item.recurrence) labels.push(t('inbox.todoLegacyCompletionBadge'));
-    if (props.item.reminder?.mode === 'repeat') labels.push(t('inbox.todoLegacyReminderBadge'));
-    return labels;
-  });
   const priorityOptions = computed(() => [0, 1, 2].map((value) => ({ value, label: t(`inbox.todoPriority${value}`) })));
   const user = useUserStore();
   const writeDisabled = computed(() => props.disabled || user.adminContext?.mode === 'readonly');
-  const cardPreviewable = computed(() => !props.seriesDetail && !props.selectable && !props.disabled);
-  const snoozeOptions = computed(() =>
-    (['tenMinutes', 'oneHour', 'threeHours', 'oneDay'] as const).map((preset) => ({
-      key: `snooze-${preset}`,
-      label: t(`inbox.todoSnooze${preset[0].toUpperCase()}${preset.slice(1)}`),
-    })),
+  const canDragRow = computed(
+    () => props.listDragEnabled && !props.selectable && !writeDisabled.value && props.item.status === 'pending',
   );
+  const cardPreviewable = computed(() => !props.seriesDetail && !props.selectable && !props.disabled);
   const reminderPauseMenuItem = computed(() => {
     if (pauseAction.value === 'resume') {
       return { key: 'reminder-resume', label: t('inbox.todoReminderResume'), icon: icon.ai.play };
@@ -726,13 +716,7 @@
   function handleMobileMenuAction(action: MobilePageActionItem) {
     if (writeDisabled.value) return;
     if (action.key.startsWith('priority-')) changePriority(action.key.slice('priority-'.length));
-    else if (action.key.startsWith('snooze-')) {
-      emit('snooze', action.key.slice('snooze-'.length) as TodoSnoozePreset);
-    } else handleMoreAction(action.key);
-  }
-
-  function handleDesktopMoreAction(key: string) {
-    handleMoreAction(key);
+    else handleMoreAction(action.key);
   }
 
   function handleMoreAction(key: string) {
@@ -752,16 +736,28 @@
     else if (key === 'delete') emit('delete');
   }
 
-  function openPreviewFromCard(event: MouseEvent) {
-    if (props.disabled) return;
-    const target = event.target as HTMLElement | null;
-    if (
-      target?.closest(
-        'button, a, input, textarea, select, [role="button"], [role="checkbox"], [role="combobox"], .todo-checklist, .todo-resource-refs',
-      )
-    ) {
+  const interactiveTargetSelector =
+    'button, a, input, textarea, select, [role="button"], [role="checkbox"], [role="combobox"], .todo-checklist, .todo-resource-refs';
+  let dragStartedOnControl = false;
+
+  function rememberDragOrigin(event: PointerEvent) {
+    const target = event.target;
+    // 原生 dragstart 的目标是待办行，须在按下时识别行内控件。
+    dragStartedOnControl =
+      target instanceof Element && !target.closest('.todo-item__title') && Boolean(target.closest(interactiveTargetSelector));
+  }
+
+  function startListDrag(event: DragEvent) {
+    if (!canDragRow.value) return;
+    if (dragStartedOnControl) {
+      event.preventDefault();
       return;
     }
+    emit('list-drag-start', event);
+  }
+
+  function openPreviewFromCard(event: MouseEvent) {
+    if (props.disabled || (event.target instanceof Element && event.target.closest(interactiveTargetSelector))) return;
     if (props.selectable) emit('select', !props.selected);
     else if (!props.seriesDetail) emit('preview');
   }
@@ -788,33 +784,6 @@
 </script>
 
 <style scoped lang="less">
-  .todo-menu-snooze {
-    padding: var(--ui-space-7, 7px) var(--ui-space-12, 12px);
-  }
-  .todo-menu-snooze__label {
-    display: block;
-    margin-bottom: var(--ui-space-7, 7px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .todo-menu-snooze__options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-6, 6px);
-  }
-  .todo-menu-snooze__options .b_btn {
-    width: 100%;
-    height: var(--ui-layout-30, 30px);
-    padding: 0 var(--ui-space-4, 4px);
-    border: 1px solid var(--surface-border-color);
-    background: transparent;
-    font-size: var(--ui-font-12, 12px);
-  }
-  .todo-menu-snooze__options .b_btn:hover,
-  .todo-menu-snooze__options .b_btn:focus-visible {
-    color: var(--workspace-purple-text);
-    background: var(--workspace-hover);
-  }
   .todo-item__organization {
     display: flex;
     flex-wrap: wrap;
@@ -905,8 +874,10 @@
     box-shadow: 0 12px 30px -28px rgba(30, 40, 80, 0.5);
   }
   .todo-item .todo-item__actions .todo-occurrence-delete.b_btn {
-    color: var(--danger-color);
     white-space: nowrap;
+    &:where(:enabled, .loading) {
+      color: var(--danger-color);
+    }
   }
   .todo-occurrence-priority {
     width: var(--ui-layout-100, 100px);
@@ -918,19 +889,12 @@
   .todo-start-label {
     color: var(--desc-color);
   }
-  .todo-plan-state-label,
-  .todo-legacy-label {
+  .todo-plan-state-label {
     padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px);
     border-radius: 999px;
     font-weight: 600;
-  }
-  .todo-plan-state-label {
     border: 1px solid var(--primary-color);
     color: var(--primary-color);
-  }
-  .todo-legacy-label {
-    border: 1px solid #b45309;
-    color: #92400e;
   }
   .todo-item::before {
     position: absolute;
@@ -972,6 +936,18 @@
   .todo-item.is-selectable,
   .todo-item__body.is-editable {
     cursor: pointer;
+  }
+  .todo-item[draggable='true'] {
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    .todo-item__body.is-editable,
+    .todo-item__title.b_btn {
+      cursor: inherit;
+    }
   }
   .todo-item__meta {
     display: flex;
@@ -1017,11 +993,6 @@
     border-color: var(--chip-pin-border) !important;
     background: var(--chip-pin-bg) !important;
     color: var(--chip-pin-fg) !important;
-  }
-  .todo-item__chips > .todo-legacy-label {
-    border-color: var(--chip-pending-border) !important;
-    background: var(--chip-pending-bg) !important;
-    color: var(--chip-pending-fg) !important;
   }
   .todo-reminder-label {
     border-color: var(--chip-pending-border) !important;
@@ -1099,7 +1070,9 @@
     white-space: normal;
     transition: color 0.2s;
   }
-  .todo-item:not(.is-series-detail) .todo-item__title,
+  /* 旧版 WebView 不会截断按钮自身的文本，行数限制放在内部文字上。 */
+  .todo-item:not(.is-series-detail) .todo-item__title-text,
+  .todo-item:not(.is-series-detail) .todo-item__title--static,
   .todo-item:not(.is-series-detail) .todo-item__selection-title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -1242,11 +1215,14 @@
     height: var(--ui-layout-34, 34px);
     min-height: var(--ui-layout-34, 34px);
     box-sizing: border-box;
-    border: 0;
     border-radius: 9px;
+  }
+  .todo-item__actions :deep(.select-trigger),
+  .todo-item__actions :deep(.b_btn:where(:enabled, .loading)) {
     background: var(--workspace-panel-bg-color);
   }
   .todo-item__actions :deep(.b_btn) {
+    border: 0;
     padding: 0 var(--ui-space-11, 11px);
     line-height: var(--ui-layout-34, 34px);
     color: var(--desc-color);
@@ -1349,11 +1325,13 @@
       padding-inline: var(--ui-space-12, 12px);
       border: 0;
       border-radius: 10px;
-      background: transparent !important;
       font-size: var(--ui-font-12, 12px);
       white-space: nowrap;
     }
-    .todo-item__actions--mobile :deep(.b_btn::before) {
+    .todo-item__actions--mobile :deep(.b_btn:where(:enabled, .loading)) {
+      background: transparent;
+    }
+    .todo-item__actions--mobile :deep(.b_btn:where(:enabled, .loading)::before) {
       position: absolute;
       z-index: -1;
       inset: 3px 0;

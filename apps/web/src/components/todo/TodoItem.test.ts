@@ -155,8 +155,6 @@ function mountTodoItem(
             todoDue: '截止：{time}',
             todoOverdue: '已逾期：{time}',
             todoScheduledDate: '安排 {time}',
-            todoLegacyCompletionBadge: '旧版完成触发重复',
-            todoLegacyReminderBadge: '旧版多次提醒',
             todoSeriesPausedBadge: '系列已暂停',
             todoSeriesSkipInstance: '跳过本次',
             todoSeriesPause: '暂停系列',
@@ -687,26 +685,7 @@ describe('TodoItem card preview', () => {
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
-  it('旧版重复/周期提醒与新版暂停状态都有不依赖混色的文字标记', async () => {
-    const legacy = mountTodoItem({
-      ...todo,
-      planVersion: 1,
-      recurrence: { frequency: 'daily', interval: 1 },
-      reminder: {
-        mode: 'repeat',
-        channels: ['in_app'],
-        startAt: '2026-08-06 09:00:00',
-        endAt: '2026-08-06 18:00:00',
-        intervalMinutes: 60,
-      },
-    });
-    await nextTick();
-    expect(legacy.host.querySelectorAll('.todo-legacy-label')).toHaveLength(2);
-    expect(legacy.host.textContent).toContain('旧版完成触发重复');
-    expect(legacy.host.textContent).toContain('旧版多次提醒');
-    cleanup?.();
-    cleanup = undefined;
-
+  it('暂停状态有不依赖混色的文字标记', async () => {
     const paused = mountTodoItem({
       ...todo,
       planVersion: 2,

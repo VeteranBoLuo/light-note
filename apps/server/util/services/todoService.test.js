@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { batchSetTodoStatus, createTodo, deleteTodo, listTodoPage, listTodos, nextRecurrenceAt, queryTodoAttentionCounts, reorderTodos, setTodoStatus, snoozeTodo, updateTodo } from './todoService.js';
+import {
+  batchSetTodoStatus,
+  createTodo,
+  deleteTodo,
+  listTodoPage,
+  listTodos,
+  queryTodoAttentionCounts,
+  reorderTodos,
+  setTodoStatus,
+  snoozeTodo,
+  updateTodo,
+} from './todoService.js';
 
 describe('todoService', () => {
   let connection;
@@ -13,157 +24,34 @@ describe('todoService', () => {
     expect(connection.query).not.toHaveBeenCalled();
   });
 
-  it('创建带提醒的待办时写入待办和提醒计划', async () => {
-    connection.query.mockResolvedValue([{ affectedRows: 1 }]);
-    await createTodo(connection, 'user-1', {
-      title: '处理账单',
-      dueAt: '2026-07-20T18:00',
-      reminderAt: '2026-07-20T17:00',
-    });
-
-    expect(connection.query).toHaveBeenCalledTimes(5);
-    expect(connection.query.mock.calls[0][0]).toContain('INSERT INTO todo_items');
-    expect(connection.query.mock.calls[3][0]).toContain('INSERT INTO todo_reminders');
-    expect(connection.query.mock.calls[4][0]).toContain('INSERT IGNORE INTO growth_events');
-  });
-
-  it('管理员维护上下文创建待办时不写成长事实', async () => {
-    connection.query.mockResolvedValue([{ affectedRows: 1 }]);
-    await createTodo(connection, 'user-1', { title: '代用户维护' }, { suppressUserRewards: true });
-    expect(connection.query.mock.calls.some(([sql]) => String(sql).includes('INSERT IGNORE INTO growth_events'))).toBe(
-      false,
+  it.each([true, false])('历史客户端一次提醒只创建新版计划，管理员维护=%s', async (suppressUserRewards) => {
+    connection.query.mockImplementation(async (sql) =>
+      sql.includes('FROM todo_plan_requests') ? [[]] : [{ affectedRows: 1 }],
     );
-  });
-
-  it('创建周期提醒时分别写入站内和邮箱渠道', async () => {
-    connection.query.mockResolvedValue([{ affectedRows: 1 }]);
-    await createTodo(connection, 'user-1', {
-      title: '周期复盘',
-      dueAt: '2026-07-30T18:00',
-      reminder: {
-        mode: 'repeat',
-        channels: ['in_app', 'email'],
-        startAt: '2026-07-20T09:00',
-        endAt: '2026-07-30T09:00',
-        intervalMinutes: 1440,
-        email: 'owner@example.com',
+    const { id } = await createTodo(
+      connection,
+      'user-1',
+      {
+        title: '处理账单',
+        dueAt: '2026-07-20T18:00',
+        reminderAt: '2026-07-20T17:00',
       },
-    });
-
-    const reminderInserts = connection.query.mock.calls.filter(([sql]) => sql === 'INSERT INTO todo_reminders SET ?');
-    expect(reminderInserts).toHaveLength(2);
-    expect(reminderInserts.map(([, [row]]) => row.channel)).toEqual(['in_app', 'email']);
+      { now: new Date('2026-07-19T00:00:00Z'), suppressUserRewards },
+    );
+    const calls = connection.query.mock.calls;
+    expect(calls.find(([sql]) => sql === 'INSERT INTO todo_items SET ?')[1][0]).toMatchObject({ id, plan_version: 2 });
+    expect(calls.some(([sql]) => sql.includes('INSERT IGNORE INTO todo_reminder_jobs'))).toBe(true);
+    expect(calls.some(([sql]) => sql.includes('todo_reminders'))).toBe(false);
+    expect(calls.some(([sql]) => sql.includes('INSERT IGNORE INTO growth_events'))).toBe(!suppressUserRewards);
   });
 
-  it('更新提醒时优先复用相同计划时间的历史记录，避免唯一索引冲突', async () => {
-    connection.query
-      .mockResolvedValueOnce([
-        [
-          {
-            id: 'todo-1',
-            title: '回访客户',
-            description: null,
-            checklist: '[]',
-            priority: 1,
-            due_at: '2026-07-21T10:00',
-          },
-        ],
-      ])
-      .mockResolvedValueOnce([[]])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[{ id: 'historical-reminder' }]])
-      .mockResolvedValueOnce([{ affectedRows: 1 }]);
-
-    await updateTodo(connection, 'user-1', 'todo-1', {
-      reminder: {
-        mode: 'once',
-        channels: ['in_app'],
-        startAt: '2026-07-20T09:00',
-      },
-    });
-
-    expect(connection.query.mock.calls[4]).toEqual([
-      expect.stringContaining('ORDER BY (scheduled_at = ?) DESC'),
-      ['todo-1', 'user-1', 'in_app', '2026-07-20 09:00:00'],
-    ]);
-    expect(connection.query.mock.calls[5][1].at(-1)).toBe('historical-reminder');
-  });
-
-  it('邮箱渠道必须提供有效邮箱', async () => {
-    await expect(
-      createTodo(connection, 'user-1', {
-        title: '测试邮件提醒',
-        reminder: {
-          mode: 'once',
-          channels: ['email'],
-          startAt: '2026-07-20T09:00',
-          email: 'invalid',
-        },
-      }),
-    ).rejects.toThrow('提醒邮箱格式无效');
+  it.each([
+    { recurrence: { frequency: 'daily' } },
+    { reminder: { mode: 'repeat', channels: ['in_app'] } },
+    { reminder: { mode: 'once', channels: ['email'] } },
+  ])('拒绝不等价的旧计划，不丢配置也不回写旧版 %o', async (values) => {
+    await expect(createTodo(connection, 'owner', { title: '复盘', ...values })).rejects.toMatchObject({ status: 409 });
     expect(connection.query).not.toHaveBeenCalled();
-  });
-
-  it('周期提醒结束时间必须晚于开始时间', async () => {
-    await expect(
-      createTodo(connection, 'user-1', {
-        title: '错误周期',
-        reminder: {
-          mode: 'repeat',
-          channels: ['in_app'],
-          startAt: '2026-07-20T09:00',
-          endAt: '2026-07-20T08:00',
-          intervalMinutes: 60,
-        },
-      }),
-    ).rejects.toThrow('提醒结束时间必须晚于开始时间');
-  });
-
-  it('限制单个周期计划的提醒次数，避免邮件滥发', async () => {
-    await expect(
-      createTodo(connection, 'user-1', {
-        title: '过于频繁的计划',
-        reminder: {
-          mode: 'repeat',
-          channels: ['email'],
-          startAt: '2026-07-20T09:00',
-          endAt: '2026-07-21T09:00',
-          intervalMinutes: 5,
-          email: 'owner@example.com',
-        },
-      }),
-    ).rejects.toThrow('单个周期提醒最多执行 100 次');
-  });
-
-  it('重复任务与重复提醒分别落库，完成后才能生成下一实例', async () => {
-    connection.query.mockResolvedValue([{ affectedRows: 1 }]);
-    await createTodo(connection, 'user-1', {
-      title: '每周复盘',
-      dueAt: '2026-07-31T18:00',
-      recurrence: { frequency: 'weekly', interval: 1, endAt: '2026-09-01T18:00' },
-      reminder: {
-        mode: 'repeat',
-        channels: ['in_app'],
-        startAt: '2026-07-31T09:00',
-        endAt: '2026-07-31T17:00',
-        intervalMinutes: 120,
-      },
-    });
-
-    const todoRow = connection.query.mock.calls[0][1][0];
-    expect(JSON.parse(todoRow.recurrence_rule)).toMatchObject({ frequency: 'weekly', interval: 1 });
-    expect(todoRow.series_id).toBe(todoRow.id);
-    const reminderRow = connection.query.mock.calls.find(([sql]) => sql === 'INSERT INTO todo_reminders SET ?')[1][0];
-    expect(reminderRow.repeat_interval_minutes).toBe(120);
-  });
-
-  it('月度重复在月末按目标月最后一天生成，不跳到下下个月', () => {
-    const next = nextRecurrenceAt('2027-01-31 18:00:00', { frequency: 'monthly', interval: 1 });
-    expect(next?.getFullYear()).toBe(2027);
-    expect(next?.getMonth()).toBe(1);
-    expect(next?.getDate()).toBe(28);
-    expect(next?.getHours()).toBe(18);
   });
 
   it('拒绝晚于截止时间的提醒', async () => {
@@ -186,67 +74,21 @@ describe('todoService', () => {
   it('软删除始终带 user_id 条件', async () => {
     connection.query.mockResolvedValueOnce([{ affectedRows: 1 }]).mockResolvedValueOnce([{ affectedRows: 1 }]);
     await expect(deleteTodo(connection, 'user-3', 'todo-2')).resolves.toBe(1);
-    expect(connection.query.mock.calls[0][1]).toEqual([null, expect.stringMatching(/^[a-f0-9-]{36}$/), 'todo-2', 'user-3']);
+    expect(connection.query.mock.calls[0][1]).toEqual([
+      null,
+      expect.stringMatching(/^[a-f0-9-]{36}$/),
+      'todo-2',
+      'user-3',
+    ]);
     expect(connection.query.mock.calls[1][1]).toEqual(['todo-2', 'user-3']);
   });
 
-  it('完成重复任务时创建清单重置的下一实例，重复执行不会为未插入行创建孤立提醒', async () => {
-    const current = {
-      id: 'todo-series-1',
-      user_id: 'user-3',
-      title: '每日巡检',
-      description: '检查服务',
-      checklist: JSON.stringify([{ id: 'check-1', text: '查看状态', done: true }]),
-      priority: 2,
-      sort_order: 1000,
-      status: 'pending',
-      due_at: '2026-07-30 18:00:00',
-      series_id: 'todo-series-1',
-      recurrence_rule: JSON.stringify({ frequency: 'daily', interval: 1, endAt: null }),
-    };
-    connection.query
-      .mockResolvedValue([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[current]])
-      .mockResolvedValueOnce([
-        [
-          {
-            id: 'reminder-1',
-            channel: 'in_app',
-            scheduledAt: '2026-07-30 17:00:00',
-            startAt: '2026-07-30 17:00:00',
-            intervalMinutes: null,
-            endAt: null,
-            email: null,
-          },
-        ],
-      ])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }]);
-
-    await expect(setTodoStatus(connection, 'user-3', current.id, 'completed')).resolves.toBe(1);
-
-    const nextInsert = connection.query.mock.calls.find(([sql]) => sql.includes('INSERT IGNORE INTO todo_items'));
-    expect(nextInsert[1]).toEqual(
-      expect.arrayContaining([
-        '2026-07-31 18:00:00',
-        'todo-series-1',
-        JSON.stringify({ frequency: 'daily', interval: 1, endAt: null }),
-      ]),
-    );
-    expect(JSON.parse(nextInsert[1][4])).toEqual([{ id: 'check-1', text: '查看状态', done: false }]);
-    expect(connection.query.mock.calls.some(([sql]) => sql === 'INSERT INTO todo_reminders SET ?')).toBe(true);
-
-    connection.query.mockReset();
-    connection.query
-      .mockResolvedValue([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[{ ...current, status: 'pending' }]])
-      .mockResolvedValueOnce([[]])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 0 }]);
-    await setTodoStatus(connection, 'user-3', current.id, 'completed');
-    expect(connection.query.mock.calls.some(([sql]) => sql === 'INSERT INTO todo_reminders SET ?')).toBe(false);
+  it('未迁移数据不会再生成旧任务或投递旧提醒', async () => {
+    connection.query.mockResolvedValue([[{ id: 'old', plan_version: 1, status: 'pending' }]]);
+    await expect(setTodoStatus(connection, 'owner', 'old', 'completed')).rejects.toMatchObject({ status: 409 });
+    await expect(updateTodo(connection, 'owner', 'old', { priority: 2 })).rejects.toMatchObject({ status: 409 });
+    await expect(snoozeTodo(connection, 'owner', 'old', '2027-02-02 09:00')).rejects.toMatchObject({ status: 409 });
+    expect(connection.query.mock.calls.every(([sql]) => sql.trim().startsWith('SELECT'))).toBe(true);
   });
 
   it('v2 完成状态按 series_id 进入系列服务并生成下一项', async () => {
@@ -289,32 +131,6 @@ describe('todoService', () => {
     ]);
   });
 
-  it('撤销完成时同一事务恢复原任务，并删除本次自动生成的下一实例', async () => {
-    const current = {
-      id: 'todo-series-2',
-      status: 'completed',
-      due_at: '2026-07-30 18:00:00',
-      series_id: 'todo-series-2',
-      recurrence_rule: JSON.stringify({ frequency: 'daily', interval: 1 }),
-    };
-    connection.query
-      .mockResolvedValue([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[current]])
-      .mockResolvedValueOnce([[]])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[{ id: 'generated-next' }]])
-      .mockResolvedValueOnce([{ affectedRows: 1 }]);
-
-    await expect(
-      batchSetTodoStatus(connection, 'user-3', [current.id], 'pending', { undoCompletion: true }),
-    ).resolves.toMatchObject({ affected: 1 });
-    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM todo_items'), [
-      'generated-next',
-      'user-3',
-    ]);
-  });
-
   it('批量状态操作发现任一目标变化时显式失败，交由外层事务整体回滚', async () => {
     connection.query.mockResolvedValueOnce([[]]);
     await expect(batchSetTodoStatus(connection, 'user-3', ['missing'], 'completed')).rejects.toThrow(
@@ -322,7 +138,7 @@ describe('todoService', () => {
     );
   });
 
-  it('拖动排序会逐项校验归属并写入日期、优先级和稳定顺序', async () => {
+  it('拖动排序会逐项校验归属并写入优先级和稳定顺序', async () => {
     connection.query.mockResolvedValue([{ affectedRows: 1 }]);
     await expect(
       reorderTodos(connection, 'user-4', [
@@ -330,9 +146,9 @@ describe('todoService', () => {
         { id: 'todo-b', dueAt: null, priority: 0 },
       ]),
     ).resolves.toEqual({ affected: 2 });
-    expect(connection.query.mock.calls[0][1]).toEqual(['2026-08-01 09:00:00', 2, 2, 1000, 'todo-a', 'user-4']);
-    expect(connection.query.mock.calls[1][1]).toEqual([null, 0, 0, 2000, 'todo-b', 'user-4']);
-    expect(connection.query.mock.calls[0][0]).toContain('due_at = IF(COALESCE(plan_version, 1) = 2, due_at, ?)');
+    expect(connection.query.mock.calls[0][1]).toEqual([2, 2, 1000, 'todo-a', 'user-4']);
+    expect(connection.query.mock.calls[1][1]).toEqual([0, 0, 2000, 'todo-b', 'user-4']);
+    expect(connection.query.mock.calls[0][0]).not.toContain('due_at =');
   });
 
   it('新版待办排序接口始终保留数据库截止时间，时间修改必须改走带范围的 v2 编辑', async () => {
@@ -341,20 +157,7 @@ describe('todoService', () => {
     await expect(
       reorderTodos(connection, 'user-4', [{ id: 'todo-v2', dueAt: '2026-08-02T09:00', priority: 1 }]),
     ).resolves.toEqual({ affected: 1 });
-    expect(connection.query.mock.calls[0][0]).toContain('due_at = IF(COALESCE(plan_version, 1) = 2, due_at, ?)');
-  });
-
-  it('稍后提醒在没有现有计划时创建站内提醒', async () => {
-    connection.query
-      .mockResolvedValueOnce([[{ id: 'todo-1' }]])
-      .mockResolvedValueOnce([{ affectedRows: 0 }])
-      .mockResolvedValueOnce([{ affectedRows: 1 }]);
-    const target = new Date(Date.now() + 60 * 60_000);
-    const result = await snoozeTodo(connection, 'user-5', 'todo-1', target);
-    expect(result.id).toBe('todo-1');
-    const insert = connection.query.mock.calls[2];
-    expect(insert[0]).toBe('INSERT INTO todo_reminders SET ?');
-    expect(insert[1][0]).toMatchObject({ todo_id: 'todo-1', user_id: 'user-5', channel: 'in_app' });
+    expect(connection.query.mock.calls[0][0]).not.toContain('due_at =');
   });
 
   it('v2 稍后提醒只写 reminder jobs，不会回流旧调度表', async () => {
@@ -377,6 +180,26 @@ describe('todoService', () => {
     expect(result).toMatchObject({ id: 'todo-v2', snoozedJobs: 1 });
     expect(connection.query.mock.calls[2][0]).toContain('UPDATE todo_reminder_jobs');
     expect(connection.query.mock.calls.every(([sql]) => !sql.includes('todo_reminders'))).toBe(true);
+  });
+
+  it('带偏移的绝对时间只移动每个渠道最近的一次，保留实例时区和秒数', async () => {
+    connection.query
+      .mockResolvedValueOnce([[{ id: 'current', plan_version: 2, instance_timezone: 'Asia/Singapore' }]])
+      .mockResolvedValueOnce([
+        [
+          { id: 'in-app-first', channel: 'in_app' },
+          { id: 'email-first', channel: 'email' },
+          { id: 'in-app-later', channel: 'in_app' },
+          { id: 'email-later', channel: 'email' },
+        ],
+      ])
+      .mockResolvedValue([{ affectedRows: 1 }]);
+    const result = await snoozeTodo(connection, 'owner', 'current', new Date('2099-08-07T05:10:17-04:00'));
+    expect(result.snoozedJobs).toBe(2);
+    expect(connection.query.mock.calls.slice(2).map(([, params]) => params)).toEqual([
+      ['2099-08-07 09:10:17', '2099-08-07 17:10:17', 'in-app-first', 'owner'],
+      ['2099-08-07 09:10:17', '2099-08-07 17:10:17', 'email-first', 'owner'],
+    ]);
   });
 
   it('筛选全部时不追加完成状态条件', async () => {
@@ -622,6 +445,7 @@ describe('todoService', () => {
         [
           {
             id: 'todo-1',
+            planVersion: 2,
             title: '整理发票',
             checklist: JSON.stringify([
               { id: 'a', text: '归档', done: true },
@@ -645,22 +469,26 @@ describe('todoService', () => {
       ])
       .mockResolvedValueOnce([[{ total: 2 }]])
       .mockResolvedValueOnce([
-        [
-          { todoId: 'todo-1', channel: 'in_app', scheduledAt: '2026-07-23 09:00:00', startAt: null },
-          { todoId: 'todo-1', channel: 'email', scheduledAt: '2026-07-23 09:00:00', startAt: null },
-        ],
-      ]);
+        [{ todoId: 'todo-1', mode: 'once_per_instance', triggerType: 'at_start', channels: ['in_app', 'email'] }],
+      ])
+      .mockResolvedValueOnce([[{ todoId: 'todo-1', scheduledAtLocal: '2026-07-23 09:00:00' }]]);
 
     const result = await listTodoPage(connection, 'user-5', { status: 'pending', limit: 1, view: 'summary' });
 
     expect(connection.query.mock.calls[0][0]).toContain('LIMIT ? OFFSET ?');
     expect(connection.query.mock.calls[0][0]).not.toContain('description');
     expect(connection.query.mock.calls[0][1]).toEqual(['user-5', 'pending', 2, 0]);
-    expect(connection.query.mock.calls[2][0]).not.toContain('target_email');
+    expect(JSON.stringify(result)).not.toContain('targetEmail');
     expect(result).toEqual({
       items: [
         {
           id: 'todo-1',
+          planVersion: 2,
+          series: null,
+          seriesId: null,
+          occurrenceNo: null,
+          occurrenceDate: null,
+          instanceTimezone: null,
           title: '整理发票',
           priority: 2,
           status: 'pending',
@@ -672,7 +500,7 @@ describe('todoService', () => {
           checklistProgress: { completed: 1, total: 2 },
           reminderChannels: ['in_app', 'email'],
           nextReminderAt: '2026-07-23 09:00:00',
-          configuredReminderAt: '2026-07-23 09:00:00',
+          configuredReminderAt: null,
           reminderAt: '2026-07-23 09:00:00',
         },
       ],
@@ -709,6 +537,7 @@ describe('todoService', () => {
         ],
       ])
       .mockResolvedValueOnce([[{ total: 1 }]])
+      .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([
         [
           {
@@ -767,7 +596,7 @@ describe('todoService', () => {
             dueAt: null,
             actionAt: null,
             completedAt: null,
-            planVersion: 1,
+            planVersion: 2,
             seriesId: null,
             occurrenceNo: null,
             occurrenceDate: '2026-08-20',
@@ -786,7 +615,9 @@ describe('todoService', () => {
             intervalMinutes: null,
           },
         ],
-      ]);
+      ])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]);
 
     const result = await listTodoPage(connection, 'user-5', {
       status: 'pending',
@@ -795,7 +626,7 @@ describe('todoService', () => {
       view: 'summary',
     });
 
-    expect(connection.query.mock.calls[2][0]).toContain("status NOT IN ('cancelled','paused_delete')");
+    expect(connection.query.mock.calls[2][0]).toContain("status = 'sent'");
     expect(connection.query.mock.calls[2][1]).toEqual([
       'todo-legacy-sent',
       'user-5',
@@ -804,6 +635,7 @@ describe('todoService', () => {
     ]);
     expect(result.items[0]).toMatchObject({
       reminderChannels: ['in_app'],
+      nextReminderAt: null,
       configuredReminderAt: '2026-08-20 16:00:00',
       reminderAt: '2026-08-20 16:00:00',
       matchedReminderAt: '2026-08-20 16:00:00',

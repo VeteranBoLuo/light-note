@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installTodoTestSchema } from '../../test-utils/todoSchema.js';
-import { deleteTodo, listAgentTodoTrash, restoreTodo } from './todoService.js';
+import { deleteTodo, restoreTodo } from './todoService.js';
 import { deleteTodoPlan } from './todoSeriesService.js';
 import { readTrashPage } from './trashListService.js';
 import { restoreTrashResources } from './trashService.js';
@@ -91,9 +91,11 @@ describe.skipIf(!socketPath)('待办回收与标签删除（隔离 MySQL）', ()
     const otherTrash = randomUUID();
     await expect(remove('owner', 'current', firstTrash)).resolves.toBe(1);
     await expect(remove('other', 'isolated', otherTrash)).resolves.toBe(1);
-    const { items } = await listAgentTodoTrash(db, 'owner');
+    const { items } = await readTrashPage(db, 'owner', { resourceType: 'todo' }, {
+      includeTodos: true, includeTotals: false, includeTodoRecovery: true,
+    });
     expect(items).toEqual([
-      expect.objectContaining({ id: 'current', trashId: firstTrash, occurrenceDate: '2030-02-01' }),
+      expect.objectContaining({ id: 'current', trash_id: firstTrash, occurrence_date: '2030-02-01' }),
     ]);
     await expect(restore('other', 'current', firstTrash)).resolves.toBe(0);
     await expect(restore('owner', 'cancelled', firstTrash)).resolves.toBe(0);
@@ -124,19 +126,27 @@ describe.skipIf(!socketPath)('待办回收与标签删除（隔离 MySQL）', ()
     await expect(restore('owner', 'current', secondTrash)).resolves.toBe(1);
   });
 
-  it('站内恢复会清除标识，随后在站内删除不会重新进入 Agent 的可撤回列表', async () => {
+  it('站内重新回收产生新标识，MCP 能用新标识恢复，站内列表不返回标识', async () => {
     const previous = randomUUID();
     await expect(remove('owner', 'manual', previous)).resolves.toBe(1);
     await expect(restore('owner', 'manual')).resolves.toBe(1);
     await expect(remove('owner', 'manual')).resolves.toBe(1);
     await expect(restore('owner', 'manual', previous)).resolves.toBe(0);
-    expect((await listAgentTodoTrash(db, 'owner', { keyword: '普通待办' })).items).toEqual([]);
     const page = await readTrashPage(db, 'owner', { resourceType: 'todo', keyword: '普通待办' }, {
       includeTodos: true,
       includeTotals: false,
     });
     expect(page.items).toEqual([expect.objectContaining({ id: 'manual', resourceType: 'todo' })]);
-    await expect(restore('owner', 'manual')).resolves.toBe(1);
+    expect(page.items[0]).not.toHaveProperty('trash_id');
+    const agentPage = await readTrashPage(db, 'owner', { resourceType: 'todo', keyword: '普通待办' }, {
+      includeTodos: true, includeTotals: false, includeTodoRecovery: true,
+    });
+    const marker = agentPage.items[0].trash_id;
+    expect(marker).toEqual(expect.any(String));
+    expect(marker).not.toBe(previous);
+    await expect(transaction((connection) =>
+      restoreTodo(connection, 'owner', 'manual', { trashId: marker, invalidateSearch: false }),
+    )).resolves.toBe(1);
   });
 
   it('网站回收站只恢复和彻底删除明确回收的本人待办', async () => {

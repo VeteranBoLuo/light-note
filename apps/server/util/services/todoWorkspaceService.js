@@ -2,11 +2,13 @@ import { Temporal } from '@js-temporal/polyfill';
 import crypto from 'node:crypto';
 import { listTodoPage } from './todoService.js';
 import { organizationError, todoOrganizationFilters } from './todoOrganizationService.js';
+import { todoDueSql } from './todoAttentionSql.js';
 import { nextTodoReminderAtSql, todoReminderPauseJoinSql } from './todoReminderSql.js';
 
 const stamp = (sql) => `COALESCE(DATE_FORMAT(${sql}, '%Y%m%d%H%i%s'), '99991231235959')`;
 const reverseStamp = (sql) => `LPAD(99999999999999 - CAST(${stamp(sql)} AS UNSIGNED), 14, '0')`;
-const attention = "(i.status = 'pending' AND (i.priority = 2 OR i.due_at < NOW()))";
+const attention = todoDueSql('i').attention;
+const highPriority = "(i.status = 'pending' AND i.priority = 2)";
 const scheduled =
   "(i.status = 'pending' AND i.plan_version = 2 AND s.id IS NOT NULL AND s.repeat_mode IN ('scheduled', 'after_completion'))";
 const nodeIdentity = `IF(${scheduled}, CONCAT('series:', i.series_id), CONCAT('todo:', i.id))`;
@@ -65,7 +67,7 @@ function fingerprint(userId, input, kind) {
     .createHash('sha256')
     .update(
       JSON.stringify([
-        'reminder-order-v2',
+        'attention-order-v3',
         kind,
         userId,
         input.status,
@@ -136,8 +138,9 @@ async function workspaceClocks(db, userId) {
 export function workspaceNodeQuery(userId, raw, clocks = []) {
   const input = normalize(raw);
   const filter = filterSql(userId, input);
-  const group = workspaceGrouped(input)
-    ? `CASE WHEN i.status = 'completed' THEN 'completed' WHEN ${attention} THEN 'focus' ELSE COALESCE(i.list_id, 'unassigned') END`
+  const smartGroups = workspaceGrouped(input);
+  const group = smartGroups
+    ? `CASE WHEN i.status = 'completed' THEN 'completed' WHEN ${highPriority} THEN 'focus' ELSE COALESCE(i.list_id, 'unassigned') END`
     : "'all'";
   // A series appears once in the current filtered result. Any attention occurrence promotes the whole summary.
   const node = nodeIdentity;
@@ -150,11 +153,13 @@ export function workspaceNodeQuery(userId, raw, clocks = []) {
   const rank = `CASE WHEN DATE(${at}) = DATE(${now}) AND ${overdue} THEN 0 WHEN DATE(${at}) = DATE(${now}) THEN 1 WHEN ${overdue} THEN 2 WHEN ${at} IS NOT NULL THEN 3 ELSE 4 END`;
   const representative = `CONCAT(${rank}, ${stamp(`IF(${overdue}, COALESCE(i.due_at, ${at}), ${at})`)}, '|', i.id)`;
   const members = `SELECT i.id, ${group} AS groupKey, ${node} AS nodeKey,
+    ${smartGroups ? attention : '0'} AS needsAttention,
     IF(${scheduled}, i.series_id, NULL) AS seriesId, ${representative} AS representativeOrder,
     IF(${overdue}, 1, 0) AS overdue, IF(i.status = 'pending' AND DATE(${at}) > DATE(${now}), 1, 0) AS future
     FROM todo_items i LEFT JOIN todo_series s ON s.id = i.series_id AND s.user_id = i.user_id ${clockJoin}
     WHERE ${filter.where.join(' AND ')}`;
-  const grouped = `SELECT CASE WHEN MAX(groupKey = 'focus') THEN 'focus' ELSE SUBSTRING_INDEX(MIN(CONCAT(representativeOrder, '~', groupKey)), '~', -1) END AS groupKey, nodeKey, MAX(seriesId) AS seriesId,
+  const grouped = `SELECT CASE WHEN MAX(needsAttention) OR MAX(groupKey = 'focus') THEN 'focus' ELSE SUBSTRING_INDEX(MIN(CONCAT(representativeOrder, '~', groupKey)), '~', -1) END AS groupKey, nodeKey, MAX(seriesId) AS seriesId,
+    MAX(needsAttention) AS needsAttention,
     COUNT(*) AS instanceCount, SUM(overdue) AS overdueCount, SUM(future) AS futureCount,
     SUBSTRING_INDEX(MIN(representativeOrder), '|', -1) AS representativeId FROM (${members}) membership GROUP BY nodeKey`;
   return { input, params: [...clocks.flat(), ...filter.params], sql: grouped };
@@ -182,7 +187,7 @@ export function workspaceNodeCountQuery(userId, raw) {
     // named "focus", which the original CASE also placed in this group.
     return {
       sql: `SELECT COUNT(DISTINCT ${nodeIdentity}) AS total ${members.sql}
-        AND (${attention} OR (i.status = 'pending' AND i.list_id = 'focus'))`,
+        AND (${attention} OR ${highPriority} OR (i.status = 'pending' AND i.list_id = 'focus'))`,
       params: members.params,
     };
   }
@@ -190,6 +195,9 @@ export function workspaceNodeCountQuery(userId, raw) {
   // series. Keep the full grouping semantics for those counts.
   return null;
 }
+
+const groupOrder = "CASE groupKey WHEN 'focus' THEN 0 WHEN 'completed' THEN 2 ELSE 1 END, groupKey";
+const nodePageOrder = 'orderKey, nodeKey';
 
 export async function todoWorkspaceGroups(db, userId, raw) {
   const input = normalize(raw);
@@ -204,7 +212,7 @@ export async function todoWorkspaceGroups(db, userId, raw) {
   } else {
     const query = workspaceNodeQuery(userId, input, await workspaceClocks(db, userId));
     [rows] = await db.query(
-      `SELECT groupKey AS \`key\`, COUNT(*) AS nodeCount, SUM(instanceCount) AS instanceCount FROM (${query.sql}) nodes GROUP BY groupKey ORDER BY CASE groupKey WHEN 'focus' THEN 0 WHEN 'completed' THEN 2 ELSE 1 END, groupKey`,
+      `SELECT groupKey AS \`key\`, COUNT(*) AS nodeCount, SUM(instanceCount) AS instanceCount FROM (${query.sql}) nodes GROUP BY groupKey ORDER BY ${groupOrder}`,
       query.params,
     );
   }
@@ -222,7 +230,7 @@ function nodeOrder(sort) {
   const at = `CASE WHEN r.due_at IS NULL THEN COALESCE(${nextTodoReminderAtSql('r')}, ${plannedAt}) ELSE ${plannedAt} END`;
   const created = 'COALESCE(s.create_time, r.create_time)';
   const orders = {
-    smart: `CONCAT(IF(r.due_at < NOW(), '0', IF(DATE(${at}) = CURDATE(), '1', '2')), ${stamp(at)}, 2 - r.priority)`,
+    smart: `CONCAT(IF(n.needsAttention, '0', '1'), IF(r.due_at < NOW(), '0', IF(DATE(${at}) = CURDATE(), '1', '2')), ${stamp(at)}, 2 - r.priority)`,
     priority: `CONCAT(2 - r.priority, ${stamp(at)})`,
     action: stamp(at),
     due: stamp('r.due_at'),
@@ -245,6 +253,28 @@ async function hydratePage(db, userId, ids) {
     );
   return { items: (await Promise.all(batches)).flatMap((page) => page.items) };
 }
+function orderedWorkspaceNodes(query) {
+  return `SELECT n.*, ${nodeOrder(query.input.sort)} AS orderKey FROM (${query.sql}) n
+    INNER JOIN todo_items r ON r.id = n.representativeId AND r.user_id = ?
+    LEFT JOIN todo_series s ON s.id = r.series_id AND s.user_id = r.user_id
+    ${todoReminderPauseJoinSql('r')}`;
+}
+
+// 工作台按默认列表的组序和组内顺序跨组取前三个节点，系列只加载代表实例。
+export async function todoWorkspaceSmartPreview(db, userId) {
+  const query = workspaceNodeQuery(userId, { status: 'pending', sort: 'smart' }, await workspaceClocks(db, userId));
+  const [rows] = await db.query(
+    `SELECT representativeId FROM (${orderedWorkspaceNodes(query)}) ordered
+     ORDER BY ${groupOrder}, ${nodePageOrder} LIMIT 3`,
+    [...query.params, userId],
+  );
+  if (!rows.length) return [];
+  const ids = rows.map((row) => String(row.representativeId));
+  const { items } = await hydratePage(db, userId, ids);
+  const byId = new Map(items.filter((item) => item.status === 'pending').map((item) => [String(item.id), item]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
 export async function todoWorkspaceGroupPage(db, userId, raw) {
   const input = normalize(raw);
   if (typeof input.groupKey !== 'string' || !input.groupKey || input.groupKey.length > 64)
@@ -252,12 +282,9 @@ export async function todoWorkspaceGroupPage(db, userId, raw) {
   const scope = fingerprint(userId, input, 'group');
   const cursor = decodeCursor(input.cursor, scope);
   const query = workspaceNodeQuery(userId, input, await workspaceClocks(db, userId));
-  const ordered = `SELECT n.*, ${nodeOrder(input.sort)} AS orderKey FROM (${query.sql}) n
-    INNER JOIN todo_items r ON r.id = n.representativeId AND r.user_id = ?
-    LEFT JOIN todo_series s ON s.id = r.series_id AND s.user_id = r.user_id
-    ${todoReminderPauseJoinSql('r')} WHERE n.groupKey = ?`;
+  const ordered = `${orderedWorkspaceNodes(query)} WHERE n.groupKey = ?`;
   const [rows] = await db.query(
-    `SELECT * FROM (${ordered}) ordered ${cursor ? 'WHERE orderKey > ? OR (orderKey = ? AND nodeKey > ?)' : ''} ORDER BY orderKey, nodeKey LIMIT ?`,
+    `SELECT * FROM (${ordered}) ordered ${cursor ? 'WHERE orderKey > ? OR (orderKey = ? AND nodeKey > ?)' : ''} ORDER BY ${nodePageOrder} LIMIT ?`,
     [
       ...query.params,
       userId,

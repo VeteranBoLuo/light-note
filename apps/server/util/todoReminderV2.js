@@ -78,14 +78,15 @@ async function claimJob(id) {
               i.title, i.description, i.due_at AS dueAt, i.status AS todoStatus,
               i.del_flag AS todoDeleted, i.instance_state AS instanceState,
               s.status AS seriesStatus, u.preferences,
+              (i.id IS NULL OR u.id IS NULL) AS missingTarget,
               NOT ${v2ReminderAfterPauseSql('j')} AS skippedByReminderPause,
               (UTC_TIMESTAMP() < reminder_pause.paused_until_utc AND j.scheduled_at_utc > UTC_TIMESTAMP()) AS deferredDuringPause
          FROM todo_reminder_jobs j
-         JOIN todo_items i ON i.id = j.todo_id AND i.user_id = j.user_id
+         LEFT JOIN todo_items i ON i.id = j.todo_id AND i.user_id = j.user_id
          LEFT JOIN todo_reminder_rules r ON r.id = j.rule_id
          LEFT JOIN todo_series s ON s.id = j.series_id
          ${todoReminderPauseJoinSql('i')}
-         JOIN user u ON u.id = j.user_id AND u.del_flag = 0
+         LEFT JOIN user u ON u.id = j.user_id AND u.del_flag = 0
         WHERE j.id = ? AND j.status = 'pending' AND (j.scheduled_at_utc <= UTC_TIMESTAMP() OR j.cancel_reason = 'quiet_hours_deferred')
         LIMIT 1 FOR UPDATE`,
       [id],
@@ -93,6 +94,12 @@ async function claimJob(id) {
     const job = rows[0];
     if (!job) {
       await connection.rollback();
+      return null;
+    }
+    // 任务仍在且已锁定，但关联记录已失效。回滚会让它永久占用到期队列。
+    if (job.missingTarget) {
+      await markClaimSkipped(connection, id, 'todo_inactive');
+      await connection.commit();
       return null;
     }
     if (job.cancel_reason === 'instance_updated') {

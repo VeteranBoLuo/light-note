@@ -83,7 +83,7 @@ describe('清单关联管理', () => {
       { ids: ['one'], scope: 'current', listId: 'target' },
       { silent: true },
     );
-    expect(host.querySelector('.todo-list-associations__row button')?.textContent).toContain('取消关联');
+    expect(host.querySelector('.todo-list-associations__row button')?.textContent).toContain('移出本清单');
   });
   it('切换账号后忽略旧的关联查询响应', async () => {
     let old!: (value: any) => void;

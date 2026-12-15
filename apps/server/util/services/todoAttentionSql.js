@@ -1,3 +1,5 @@
+export const VISIBLE_TODO_SQL = "del_flag = 0 AND COALESCE(instance_state, 'normal') = 'normal'";
+
 /** Navigation counts and workspace attention filters share the same date boundaries. */
 export function todoDueSql(alias = '') {
   const prefix = alias ? `${alias}.` : '';

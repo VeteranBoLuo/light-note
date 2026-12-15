@@ -91,10 +91,10 @@ function mutationResponse(nextReview: DailyReviewSnapshot) {
   return { status: 200, data: { ok: true as const, review: nextReview } };
 }
 
-function mountCard(readOnly = false, compact = false, inline = compact) {
+function mountCard(readOnly = false, compact = false, inline = compact, desk = false) {
   const host = document.createElement('div');
   document.body.append(host);
-  const app = createApp({ render: () => h(DailyReviewCard, { readOnly, compact, inline }) });
+  const app = createApp({ render: () => h(DailyReviewCard, { readOnly, compact, inline, desk }) });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
   app.directive('click-log', {});
   app.mount(host);
@@ -225,6 +225,24 @@ describe('DailyReviewCard', () => {
     await nextTick();
     expect(host.textContent).toContain('第二条');
     expect(host.textContent).toContain('第 2 条，共 3 条');
+  });
+
+  it('工作台换一条仅切换预览，打开时处理当前条目', async () => {
+    review.value = snapshot({
+      session: { id: 'session-1', status: 'active', itemCount: 2 },
+      progress: { done: 0, total: 2, pending: 2 },
+      items: [item(), item({ id: 'daily-item-2', slot: 2, resourceId: 'note-2', title: '第二条笔记' })],
+    });
+    const host = mountCard(false, true, false, true);
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === label);
+    button(zhCN.growth.dailyReviewChange)!.click();
+    await settle();
+    expect(host.textContent).toContain('第二条笔记');
+    expect(actOnItem).not.toHaveBeenCalled();
+    button(zhCN.growth.dailyReviewOpen)!.click();
+    await settle();
+    expect(actOnItem).toHaveBeenCalledWith('daily-item-2', 'open', expect.anything());
   });
 
   it('资源失效被剔除后按有效条目重排位置，不出现 3/2', async () => {

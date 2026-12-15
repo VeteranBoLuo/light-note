@@ -146,6 +146,19 @@ describe('QuickTodoForm', () => {
     });
   });
 
+  it('优先级可用键盘切换，进入完整编辑器时保留数值为 0 的低优先级', async () => {
+    const { host, onDetails } = mountQuickTodoForm();
+    const group = host.querySelector<HTMLElement>('[role="radiogroup"][aria-label="优先级"]')!;
+    const selected = () => group.querySelector<HTMLButtonElement>('[aria-checked="true"]')!;
+    expect(selected().textContent?.trim()).toBe('普通');
+    selected().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await nextTick();
+    expect(selected().textContent?.trim()).toBe('低');
+    expect(document.activeElement).toBe(selected());
+    clickButton(host, '完善详情');
+    expect(onDetails).toHaveBeenCalledWith(expect.objectContaining({ priority: 0 }));
+  });
+
   it('只填写标题即可创建，并把快捷日期带入待办草稿', async () => {
     const { host, onSubmit } = mountQuickTodoForm();
     await setTitle(host, '整理本周读书笔记');

@@ -12,7 +12,6 @@ vi.mock('../emailDelivery.js', () => ({ sendTrackedEmail: vi.fn() }));
 
 import { createNotification } from '../notification.js';
 import { sendTrackedEmail } from '../emailDelivery.js';
-import { processDueTodoReminders } from '../todoReminder.js';
 import { processDueTodoReminderJobs } from '../todoReminderV2.js';
 import { listTodoPage } from './todoService.js';
 import { ensureSeriesBuffer } from './todoSeriesService.js';
@@ -106,6 +105,27 @@ describe.skipIf(!socket)('todo reminder pause on isolated MySQL', () => {
     return row;
   }
 
+  it('retires orphaned reminders once without blocking or duplicating a valid delivery', async () => {
+    await addTodo('gone');
+    await db.query("INSERT INTO user (id, del_flag) VALUES ('inactive', 1)");
+    await addTodo('no-owner', { owner: 'inactive' });
+    await addTodo('valid');
+    await addJob('gone', 'missing-todo', -60);
+    await addJob('no-owner', 'inactive-user', -60, { channel: 'email' });
+    await addJob('valid', 'deliver', -10);
+    await db.query("DELETE FROM todo_items WHERE id = 'gone'");
+
+    await processDueTodoReminderJobs();
+    await processDueTodoReminderJobs();
+
+    for (const id of ['missing-todo', 'inactive-user']) {
+      expect(await jobStatus(id)).toEqual({ status: 'skipped', cancel_reason: 'todo_inactive' });
+    }
+    expect((await jobStatus('deliver')).status).toBe('sent');
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(sendTrackedEmail).not.toHaveBeenCalled();
+  });
+
   it('shares one pause across a series, keeps generating tasks, and resumes without delivering the backlog', async () => {
     await db.query(`INSERT INTO todo_series (id, user_id, title, repeat_mode, timezone, schedule_rule)
       VALUES ('series', 'owner', '健身', 'scheduled', 'Asia/Shanghai', ?)`, [JSON.stringify({
@@ -189,46 +209,5 @@ describe.skipIf(!socket)('todo reminder pause on isolated MySQL', () => {
     } finally {
       clock.mockRestore();
     }
-  });
-
-  it('advances a legacy repeat to its first original slot at the cutoff and cancels a missed one-off', async () => {
-    await addTodo('legacy', { planVersion: 1 });
-    await addTodo('legacy-once', { planVersion: 1 });
-    await setPause('legacy', 'pause_week');
-    await setPause('legacy-once', 'pause_week');
-    const anchor = '2000-01-01 18:10:00';
-    await db.query(`UPDATE todo_reminder_pauses SET paused_from_utc = '1999-12-29 10:10:00',
-      paused_until_utc = '2000-01-02 10:10:00'`);
-    await db.query(
-      `INSERT INTO todo_reminders (id,todo_id,user_id,scheduled_at,schedule_start_at,repeat_interval_minutes,repeat_end_at)
-       VALUES ('repeat','legacy','owner',?,?,1440,'2000-01-02 18:10:00'), ('once','legacy-once','owner',?, ?,NULL,NULL)`,
-      [anchor, anchor, anchor, anchor],
-    );
-    expect((await listTodoPage(db, 'owner', { ids: ['legacy'] })).items[0].reminder.nextAt).toBe('2000-01-02 18:10:00');
-    await processDueTodoReminders();
-    expect((await db.query('SELECT id,status,scheduled_at FROM todo_reminders ORDER BY id'))[0]).toEqual([
-      { id: 'once', status: 'cancelled', scheduled_at: anchor },
-      { id: 'repeat', status: 'pending', scheduled_at: '2000-01-02 18:10:00' },
-    ]);
-    expect(createNotification).not.toHaveBeenCalled();
-    await processDueTodoReminders();
-    expect(createNotification).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the next original legacy slot available when resuming early', async () => {
-    await addTodo('early-resume', { planVersion: 1 });
-    await setPause('early-resume', 'pause_week');
-    await mocks.db.query(`INSERT INTO todo_reminders
-      (id,todo_id,user_id,scheduled_at,schedule_start_at,repeat_interval_minutes,repeat_end_at)
-      VALUES ('daily','early-resume','owner',DATE_SUB(NOW(), INTERVAL 1 HOUR),DATE_SUB(NOW(), INTERVAL 1 HOUR),1440,DATE_ADD(NOW(), INTERVAL 14 DAY))`);
-    await processDueTodoReminders();
-    expect(createNotification).not.toHaveBeenCalled();
-    const [[row]] = await mocks.db.query(`SELECT scheduled_at, status,
-      TIMESTAMPDIFF(HOUR, schedule_start_at, scheduled_at) AS hoursFromAnchor
-      FROM todo_reminders WHERE id = 'daily'`);
-    expect(row).toMatchObject({ status: 'pending', hoursFromAnchor: 24 });
-    await setPause('early-resume', 'resume');
-    const page = await listTodoPage(db, 'owner', { ids: ['early-resume'] });
-    expect(page.items[0]).toMatchObject({ reminderPausedUntil: null, reminder: { nextAt: row.scheduled_at } });
   });
 });

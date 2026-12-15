@@ -66,13 +66,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('simple todo editor submission', () => {
+  it('切换高级模式后滚动到设置区，保留已填写的任务标题', async () => {
+    const { host, setTitle } = mount();
+    await setTitle('每周复盘');
+    const section = host.querySelector<HTMLElement>('.todo-simple-editor__advanced')!;
+    const toggle = section.querySelector<HTMLElement>('[role="switch"]')!;
+    section.scrollIntoView = vi.fn();
+    toggle.click();
+    await nextTick();
+    expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    expect(section.querySelector('.todo-independent-plan')).not.toBeNull();
+    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('每周复盘');
+  });
+
   it('子事项编辑入口展开区域并定位，不修改草稿', async () => {
     const { form, host } = mount();
     const heading = host.querySelector<HTMLElement>('.todo-checklist-editor')!.parentElement!;
     heading.scrollIntoView = vi.fn();
-    expect(host.querySelector('.todo-checklist-editor__list')).toBeNull();
+    const panel = host.querySelector<HTMLElement>('.todo-checklist-editor__panel')!;
+    expect(panel.hasAttribute('inert')).toBe(true);
     await form.value!.revealChecklist();
-    expect(host.querySelector('.todo-checklist-editor__list')).not.toBeNull();
+    expect(panel.hasAttribute('inert')).toBe(false);
     expect(heading.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' });
     expect(form.value!.isDirty()).toBe(false);
   });
