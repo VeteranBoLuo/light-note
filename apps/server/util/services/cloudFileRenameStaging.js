@@ -53,18 +53,27 @@ export async function cleanupRenameStage({
   env = process.env,
 } = {}) {
   if (!imagePreviewWorkerEnabled(env)) return false;
+  // Discover without locking the due index. Updating available_at while another
+  // worker holds a range lock on that index can deadlock with the primary key.
+  let candidateId = id;
+  if (candidateId === undefined) {
+    const [[candidate]] = await database.query(
+      'SELECT id FROM cloud_file_rename_staging WHERE available_at<=NOW() ORDER BY available_at,id LIMIT 1',
+    );
+    if (!candidate) return false;
+    candidateId = candidate.id;
+  }
   const connection = await database.getConnection();
   let stage;
   const token = randomUUID();
   try {
     await connection.beginTransaction();
-    const [rows] = await connection.query(
+    // Recheck the lease under the same primary-key lock used by the API.
+    const [[row]] = await connection.query(
       `SELECT *, created_at <= DATE_SUB(NOW(),INTERVAL 1 DAY) AS expired
-      FROM cloud_file_rename_staging WHERE available_at<=NOW() ${id ? 'AND id=?' : ''}
-      ORDER BY available_at,id LIMIT 1 FOR UPDATE`,
-      id ? [id] : [],
+      FROM cloud_file_rename_staging WHERE id=? AND available_at<=NOW() FOR UPDATE`,
+      [candidateId],
     );
-    const row = rows[0];
     if (!row) {
       await connection.commit();
       return false;

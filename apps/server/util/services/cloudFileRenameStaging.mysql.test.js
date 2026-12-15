@@ -159,16 +159,39 @@ describe.skipIf(!socket)('durable rename staging (isolated MySQL)', () => {
     expect(remove).toHaveBeenCalledTimes(2);
   });
   it('claims each due attempt once across concurrent workers', async () => {
-    const item = stage();
-    await reserveRenameStage(item, database);
-    await due(item.id);
+    for (let round = 0; round < 10; round++) {
+      const item = stage();
+      await reserveRenameStage(item, database);
+      await due(item.id);
+      const remove = vi.fn();
+      const results = await Promise.all(
+        Array.from({ length: 4 }, () => cleanupRenameStage({ database, env, remove })),
+      );
+      expect(results.sort()).toEqual([false, false, false, true]);
+      expect(remove).toHaveBeenCalledExactlyOnceWith(item.targetKey);
+      expect((await row(item.id)).attempts).toBe(1);
+    }
+  });
+  it('rechecks a stale candidate after targeted cleanup and leaves the next reservation for another poll', async () => {
+    const first = stage();
+    const next = stage();
+    for (const item of [first, next]) await reserveRenameStage(item, database);
+    await due(first.id);
     const remove = vi.fn();
-    const results = await Promise.all([
-      cleanupRenameStage({ database, env, remove }),
-      cleanupRenameStage({ database, env, remove }),
-    ]);
-    expect(results.sort()).toEqual([false, true]);
-    expect(remove).toHaveBeenCalledOnce();
+    const worker = {
+      query: (...args) => database.query(...args),
+      getConnection: async () => {
+        // The API wins the lease between discovery and the worker's transaction.
+        await cleanupRenameStage({ database, env, remove, id: first.id });
+        await due(next.id);
+        return database.getConnection();
+      },
+    };
+    expect(await cleanupRenameStage({ database: worker, env, remove })).toBe(false);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(first.targetKey);
+    expect((await row(next.id)).attempts).toBe(0);
+    expect(await cleanupRenameStage({ database, env, remove })).toBe(true);
+    expect(remove).toHaveBeenNthCalledWith(2, next.targetKey);
   });
   it('cleans an adopted journal after API acknowledgement loss without deleting its object', async () => {
     const item = stage();
