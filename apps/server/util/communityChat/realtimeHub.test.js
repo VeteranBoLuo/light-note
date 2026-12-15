@@ -227,10 +227,15 @@ describe('communityChat realtime hub', () => {
     const second = connectClient(url, origin, { headers: { Cookie: 'sid=session-b' } });
     await Promise.all([subscribe(first), subscribe(second)]);
 
+    broker.publish('direct.changed', { content: 'private', peerId: 'peer' }, { targetUserId: 'user-a' });
+    expect((await first.waitFor('direct.changed')).payload).toEqual({});
+    broker.publish('direct.changed', {});
     broker.publish('access.changed', { reason: 'community_banned', disconnect: true }, { targetUserId: 'user-a' });
     const event = await first.waitFor('access.changed');
     await new Promise((resolve) => setTimeout(resolve, 40));
 
+    expect(first.events.filter(item => item.type === 'direct.changed')).toHaveLength(1);
+    expect(second.events.some(item => item.type === 'direct.changed')).toBe(false);
     expect(event.payload).toEqual({ reason: 'community_banned', disconnect: true });
     expect(second.events.some((item) => item.type === 'access.changed')).toBe(false);
     expect(JSON.stringify(event)).not.toContain('user-a');

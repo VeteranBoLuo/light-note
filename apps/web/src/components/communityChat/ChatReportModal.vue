@@ -13,6 +13,7 @@
 
       <label id="community-chat-report-reason-label">{{ t('communityChat.report.reasonLabel') }}</label>
       <BSelect
+        variant="default"
         v-model:value="reasonCode"
         class="chat-report-modal__reason"
         :options="reasonOptions"

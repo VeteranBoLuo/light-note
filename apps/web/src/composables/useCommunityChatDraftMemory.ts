@@ -2,6 +2,7 @@ import { reactive } from 'vue';
 import type { CommunityChatMessageReply, CommunityChatPendingAttachment } from '@/api/communityChatApi';
 
 const MAX_REMEMBERED_DRAFTS = 32;
+const MAX_DIRECT_READING_POSITIONS = 32;
 
 export interface CommunityChatDraftMentionTarget {
   key: string;
@@ -34,6 +35,28 @@ export interface CommunityChatComposerDraftSession {
 }
 
 const draftMemory = new Map<string, CommunityChatComposerDraftSession>();
+// 私聊只保留阅读位置，使用独立的容量上限，避免挤掉未发出的房间草稿。
+const directReadingPositions = new Map<string, CommunityChatReadingAnchor>();
+
+export function getDirectReadingAnchor(identityKey: string, peerId: string) {
+  return directReadingPositions.get(draftKey(identityKey, peerId));
+}
+
+export function rememberDirectReadingAnchor(identityKey: string, peerId: string, anchor: CommunityChatReadingAnchor | null) {
+  const key = draftKey(identityKey, peerId);
+  directReadingPositions.delete(key);
+  if (!anchor || !identityKey || !peerId) return;
+  directReadingPositions.set(key, anchor);
+  if (directReadingPositions.size > MAX_DIRECT_READING_POSITIONS) {
+    const oldest = directReadingPositions.keys().next().value;
+    if (oldest) directReadingPositions.delete(oldest);
+  }
+}
+
+export function clearCommunityChatReadingPositions() {
+  directReadingPositions.clear();
+  for (const session of draftMemory.values()) session.readingAnchor = null;
+}
 
 function draftKey(identityKey: string, roomSlug: string) {
   return `${String(identityKey || '').trim()}::${String(roomSlug || '').trim()}`;
@@ -112,5 +135,6 @@ export function touchCommunityChatDraftSession(session: CommunityChatComposerDra
 
 /** 测试和身份环境重置使用；正常路由切换不应调用。 */
 export function clearCommunityChatDraftMemory() {
+  directReadingPositions.clear();
   draftMemory.clear();
 }

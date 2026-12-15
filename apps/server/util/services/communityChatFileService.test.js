@@ -28,6 +28,7 @@ const {
   getCommunityChatFileDownload,
   normalizeCommunityChatFileName,
   prepareCommunityChatFileUpload,
+  signCommunityChatFileDownload,
 } = await import('./communityChatFileService.js');
 
 const FILES_ENV = {
@@ -86,6 +87,21 @@ describe('communityChatFileService', () => {
       expect(() => assertCommunityChatFileAllowed(fileName, fileType)).toThrow();
     }
     expect(() => assertCommunityChatFileAllowed('notes.txt', 'text/plain')).not.toThrow();
+  });
+
+  it('下载模式在签名时保留原文件名和剩余有效期', () => {
+    const file = {
+      objectKey: 'community-chat/files/notes.txt',
+      fileName: '读书笔记.txt',
+      remainingSeconds: 17,
+    };
+    const result = signCommunityChatFileDownload(file, undefined, { asAttachment: true });
+    expect(mocks.createDownloadSignedUrl).toHaveBeenCalledWith({
+      objectKey: file.objectKey,
+      fileName: file.fileName,
+      expires: 16,
+    });
+    expect(result.downloadUrl).toBe('https://download.example/signed');
   });
 
   it('在事务中合并图片与文件待发送配额，再创建 15 分钟 OBS 直传地址', async () => {

@@ -393,8 +393,9 @@
   }
 
   .community-notification-settings__dot {
-    width: 12px;
-    height: 12px;
+    flex-shrink: 0;
+    width: var(--ui-space-12, 12px);
+    height: var(--ui-space-12, 12px);
     box-sizing: border-box;
     border: 2px solid var(--surface-border-color);
     border-radius: 50%;
@@ -654,8 +655,8 @@
     .community-notification-settings:not(.is-sidebar) .community-notification-settings__compact-result {
       min-width: 0;
       max-width: 100%;
-      white-space: nowrap;
-      overflow: hidden;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .is-sidebar .community-notification-settings__option {

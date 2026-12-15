@@ -53,6 +53,7 @@
             {{ t('communityChat.poll.maxSelectionsLabel') }}
           </label>
           <BSelect
+            variant="default"
             v-model:value="maxSelections"
             :options="maxSelectionOptions"
             :disabled="submitting"

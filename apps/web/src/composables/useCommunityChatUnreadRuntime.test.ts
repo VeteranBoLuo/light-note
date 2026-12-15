@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
+import {
+  clearCommunityChatDraftMemory,
+  getCommunityChatDraftSession,
+  getDirectReadingAnchor,
+  rememberDirectReadingAnchor,
+} from './useCommunityChatDraftMemory';
 
 const mocks = vi.hoisted(() => ({
   getRooms: vi.fn(),
@@ -66,6 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   while (apps.length) apps.pop()?.unmount();
+  clearCommunityChatDraftMemory();
   document.body.innerHTML = '';
   vi.useRealTimers();
 });
@@ -153,8 +160,12 @@ describe('useCommunityChatUnreadRuntime', () => {
     expect(mocks.getRooms).toHaveBeenCalledTimes(1);
   });
 
-  it('退出登录时立即清空旧账号角标并停止订阅', async () => {
+  it('退出登录时清空旧账号角标与会话阅读位置，保留原有草稿', async () => {
     const runtime = await mountRuntime();
+    const room = getCommunityChatDraftSession('user-b:user', 'general');
+    room.text = '未发送';
+    room.readingAnchor = { publicId: 'old', offsetTop: 0, scrollHeight: 950, scrollTop: 120 };
+    rememberDirectReadingAnchor('user-b:user', 'peer', room.readingAnchor);
     useCommunityChatUnread().syncDirectory({
       messagingEnabled: true,
       items: [{ slug: 'general', unreadCount: 3, mentionCount: 0 }],
@@ -164,6 +175,9 @@ describe('useCommunityChatUnreadRuntime', () => {
     runtime.userRole.value = 'visitor';
     await nextTick();
 
+    expect(getDirectReadingAnchor('user-b:user', 'peer')).toBeUndefined();
+    expect(room.readingAnchor).toBeNull();
+    expect(getCommunityChatDraftSession('user-b:user', 'general').text).toBe('未发送');
     expect(useCommunityChatUnread().totalUnread.value).toBe(0);
     expect(mocks.socketOptions?.enabled.value).toBe(true);
     expect(mocks.socketOptions?.roomSlug.value).toBe('general');

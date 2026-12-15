@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import zhCN from '@/i18n/locales/zh-CN';
 
 const mocks = vi.hoisted(() => ({
@@ -22,9 +22,9 @@ vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
 vi.mock('./CommunityChatWorkspace.vue', () => ({
   default: {
     name: 'CommunityChatWorkspaceStub',
-    props: ['access', 'rooms'],
+    props: ['access', 'rooms', 'peerId'],
     template:
-      '<section class="community-workspace-stub" :data-authenticated="String(access.authenticated)" :data-can-post="String(access.canPost)">真实消息工作区</section>',
+      '<section class="community-workspace-stub" :data-peer="peerId" :data-authenticated="String(access.authenticated)" :data-can-post="String(access.canPost)">真实消息工作区</section>',
   },
 }));
 
@@ -70,6 +70,7 @@ function access(overrides = {}) {
 }
 
 let cleanup: (() => void) | undefined;
+let mountedRouter: Router;
 
 async function flushAsync() {
   await Promise.resolve();
@@ -86,6 +87,7 @@ async function mountPage({ flush = true } = {}) {
     history: createMemoryHistory(),
     routes: [{ path: '/community/chat', component: { template: '<div />' } }],
   });
+  mountedRouter = router;
   await router.push('/community/chat');
   app.use(router);
   app.use(
@@ -124,6 +126,19 @@ afterEach(() => {
 });
 
 describe('CommunityChat workspace bootstrap', () => {
+  it('群聊和两段私聊之间切换时复用工作区，不重新加载房间目录', async () => {
+    const host = await mountPage();
+    const workspace = host.querySelector<HTMLElement>('.community-workspace-stub');
+    expect(workspace).not.toBeNull();
+    for (const peer of ['first', 'second', '']) {
+      await mountedRouter.push({ path: '/community/chat', query: peer ? { peer } : {} });
+      await flushAsync();
+      expect(host.querySelector('.community-workspace-stub')).toBe(workspace);
+      expect(workspace?.dataset.peer).toBe(peer);
+      expect(host.querySelector('.community-chat-bootstrap')).toBeNull();
+    }
+    expect(mocks.getRooms).toHaveBeenCalledOnce();
+  });
   it('切号后的旧目录响应不能恢复上一个账号的发言权', async () => {
     let finish!: (value: unknown) => void;
     mocks.getRooms.mockReturnValueOnce(

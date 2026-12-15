@@ -100,7 +100,7 @@ function validateDimensions(dimensions) {
   return { width, height };
 }
 
-export async function validateCommunityChatImage(file, { allowGif = false } = {}) {
+export async function validateCommunityChatImage(file, { allowGif = false, autoOrient = false } = {}) {
   if (!file?.path || !Number(file.size)) {
     throw chatError('COMMUNITY_CHAT_IMAGE_REQUIRED', 400, '请选择要发送的图片', 'Select an image to send');
   }
@@ -125,7 +125,7 @@ export async function validateCommunityChatImage(file, { allowGif = false } = {}
 
   let dimensions;
   try {
-    dimensions = safeImageSize(buffer);
+    dimensions = safeImageSize(buffer, { autoOrient });
   } catch {
     throw chatError(
       'COMMUNITY_CHAT_IMAGE_CONTENT_INVALID',
@@ -247,7 +247,7 @@ export async function uploadCommunityChatImage({
       throw chatError('COMMUNITY_CHAT_ROOM_NOT_FOUND', 404, '聊天室不存在或已暂停', 'Room not found or paused');
     }
 
-    const validated = await validateCommunityChatImage(file);
+    const validated = await validateCommunityChatImage(file, { autoOrient: true });
     const fileName = normalizeImageFileName(requestedFileName || file.originalname);
     const publicId = randomUUID();
     const objectKey = `community-chat/${ownerObjectSegment(user.id)}/${publicId}.${validated.extension}`;
@@ -373,6 +373,7 @@ async function publishPendingImage(db, publicId, userId, expiredPreview) {
 export async function getCommunityChatImageDownload({
   user,
   imagePublicId,
+  asAttachment = false,
   env = process.env,
   db = pool,
   createSignedUrl = createDownloadSignedUrl,
@@ -446,11 +447,16 @@ export async function getCommunityChatImageDownload({
   }
   // OBS 只接受整数秒 TTL，预留 1 秒覆盖查询与签名耗时，保证 URL 不越过资源截止点。
   const expires = Math.min(300, remainingSeconds - 1);
-  const signed = createSignedUrl({ objectKey: image.objectKey, expires });
+  const metadata = publicImage(image);
+  const signed = createSignedUrl({
+    objectKey: image.objectKey,
+    expires,
+    ...(asAttachment && { fileName: metadata.fileName }),
+  });
   if (!signed?.url) {
     throw chatError('COMMUNITY_CHAT_IMAGE_UNAVAILABLE', 503, '图片暂时无法打开', 'Image is temporarily unavailable');
   }
-  return { ...publicImage(image), signedUrl: signed.url, expiresIn: expires };
+  return { ...metadata, signedUrl: signed.url, expiresIn: expires };
 }
 
 export async function discardCommunityChatImage({

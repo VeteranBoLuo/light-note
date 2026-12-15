@@ -351,7 +351,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import CommunityMarkdown from './CommunityMarkdown.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
-  import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
+  import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
   import { feedOperation, type FeedPost } from '@/api/communityFeedApi';
@@ -367,6 +367,7 @@
   const props = defineProps<{
     post?: FeedPost | null;
     initialTopic?: string;
+    initialImage?: File;
     imagesEnabled?: boolean;
     inlineImagesEnabled?: boolean;
     resourcesEnabled?: boolean;
@@ -529,7 +530,8 @@
       ],
       repeatAction: unused,
       imageAction: {
-        ...action('communityImage', 'image'),
+        key: 'communityImage',
+        icon: glyph.image,
         label: t('community.feed.insertImage'),
         disabled:
           busy.value ||
@@ -1095,6 +1097,11 @@
       }
     }
   }
+  // 入口只提供一张待附加的图片，走同一套草稿恢复、上传、预览与发布确认。
+  onMounted(() => {
+    if (props.initialImage && !props.post) void addImages([props.initialImage]);
+  });
+
   async function addImages(files: File[], inline = false) {
     if (editorDisposed || !props.imagesEnabled || busy.value || (!inline && uploading.value)) return;
     if (inline && insertionTarget?.generation !== generation) return;

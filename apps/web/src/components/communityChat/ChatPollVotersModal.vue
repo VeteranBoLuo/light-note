@@ -12,6 +12,8 @@
           {{ t('communityChat.poll.voters.optionLabel') }}
         </label>
         <BSelect
+          variant="compact"
+          :leading-icon="icon.cloudSpace.filter"
           class="chat-poll-voters-modal__select"
           v-model:value="selectedOptionPublicId"
           :options="optionChoices"

@@ -16,7 +16,7 @@
         />
         <span v-else class="post-avatar-fallback" aria-hidden="true">{{ Array.from(post.author.name || '?')[0] }}</span>
         <span class="post-author-copy"
-          ><strong>{{ post.author.name }}</strong
+          ><strong>{{ post.author.name }} <MembershipBadge v-if="post.author.lifetimeMember" /></strong
           ><span
             ><time>{{ formatDate(post.publishedAt) }}</time
             ><span v-if="post.author.level"> · Lv.{{ post.author.level }}</span></span
@@ -79,6 +79,7 @@
   </article>
 </template>
 <script setup lang="ts">
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { useCommunityPreviewImages } from '@/composables/useCommunityPreviewImages';
   import { useRouter, useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';

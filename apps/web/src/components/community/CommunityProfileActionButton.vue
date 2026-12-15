@@ -1,6 +1,8 @@
 <template>
   <BButton
-    size="small"
+    :size="action === 'follow' ? 'small' : 'inline'"
+    :type="action === 'follow' ? undefined : 'ghost'"
+    :leading-icon="action === 'follow' ? undefined : glyph"
     class="community-profile-action-button"
     :class="{
       'is-follow': action === 'follow',
@@ -9,9 +11,10 @@
     :loading="loading"
     :aria-label="action === 'follow' && following ? t('community.feed.unfollow') : label"
   >
-    <span class="profile-action-content">
+    <template v-if="action !== 'follow'">{{ label }}</template>
+    <span v-else class="profile-action-content">
       <SvgIcon class="profile-action-icon" :src="glyph" size="14" aria-hidden="true" />
-      <span class="profile-action-label" :data-reserve-label="action === 'follow' ? t('community.feed.followed') : undefined">
+      <span class="profile-action-label" :data-reserve-label="t('community.feed.followed')">
         <span>{{ label }}</span>
       </span>
     </span>
@@ -45,10 +48,12 @@
 </script>
 
 <style scoped lang="less">
-  .community-profile-action-button.b_btn {
-    --profile-action-bg: var(--card-background);
-    --profile-action-border: var(--surface-border-color);
-    --profile-action-color: var(--text-color);
+  .community-profile-action-button.ghost_btn {
+    height: var(--ui-control-32, 32px);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--text-color);
+  }
+  .community-profile-action-button.is-follow {
     position: relative;
     padding: 0;
     min-height: var(--ui-control-36, 36px);
@@ -56,8 +61,6 @@
     border-radius: var(--ui-space-6, 6px);
     background: transparent;
     font-size: var(--ui-font-13, 13px);
-  }
-  .community-profile-action-button.is-follow {
     --profile-action-bg: var(--primary-color);
     --profile-action-border: transparent;
     --profile-action-color: var(--primary-contrast-color, #fff);
@@ -96,7 +99,7 @@
     content: attr(data-reserve-label);
     visibility: hidden;
   }
-  .community-profile-action-button.loading {
+  .community-profile-action-button.is-follow.loading {
     .profile-action-icon {
       visibility: hidden;
     }
@@ -114,7 +117,12 @@
     }
   }
   @media (max-width: 767px) {
-    .community-profile-action-button.b_btn {
+    .community-profile-action-button.ghost_btn {
+      background: var(--card-background);
+      border-color: var(--surface-border-color);
+      font-size: var(--ui-font-12, 12px);
+    }
+    .community-profile-action-button.is-follow {
       min-height: var(--ui-control-44, 44px);
       font-size: var(--ui-font-12, 12px);
     }

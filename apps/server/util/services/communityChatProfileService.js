@@ -262,6 +262,7 @@ export async function buildProfilePayload({ db, author, avatarPath, locale, incl
       avatar: Boolean(Number(author.authorHasAvatar || 0))
         ? `${avatarPath}${author.authorAvatarVersion ? `?v=${encodeURIComponent(author.authorAvatarVersion)}` : ''}`
         : '',
+      ...(Number(author.authorMemberActive) ? { lifetimeMember:true } : {}),
       ...publicFrame(author.authorFrameId),
       backgroundShopEnabled: Boolean(getEconomyRuntime().catalog.backgroundItems?.length),
       backgroundId: isProfileBackgroundId(author.authorBackgroundId) ? author.authorBackgroundId : null,
@@ -316,7 +317,7 @@ async function loadVisibleMessageAuthor({ user, messagePublicId, env, db }) {
             LEFT(SHA2(account.head_picture, 256), 16) AS authorAvatarVersion,
             COALESCE(growth.exp, 0) AS authorExp,
             growth.equipped_title AS authorTitleId,
-            growth.equipped_frame AS authorFrameId,
+            growth.equipped_frame AS authorFrameId, EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY account.id) AS authorMemberActive,
             growth.equipped_background AS authorBackgroundId,
             account.create_time AS authorRegisteredAt,
             profile.bio,
@@ -384,7 +385,7 @@ export async function loadCommunityProfileAuthor({ userId, db = pool }) {
             LEFT(SHA2(account.head_picture, 256), 16) AS authorAvatarVersion,
             COALESCE(growth.exp, 0) AS authorExp,
             growth.equipped_title AS authorTitleId,
-            growth.equipped_frame AS authorFrameId,
+            growth.equipped_frame AS authorFrameId, EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY account.id) AS authorMemberActive,
             growth.equipped_background AS authorBackgroundId,
             account.create_time AS authorRegisteredAt,
             profile.bio,

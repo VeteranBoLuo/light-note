@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { parseCommunityPostDocument } from '@lightnote/shared/community-feed';
+import { notificationPresentation } from '@lightnote/shared/notification-presentation';
 import pool from '../../db/index.js';
 import { extractBlocks } from '../knowledgeText.js';
+import { publishCommunityDirectChange } from '../communityChat/realtimeBroker.js';
+import { createNotification } from '../notification.js';
 import { queueNotificationChange } from '../notificationRealtimeEvents.js';
 import { buildProfilePayload, loadCommunityProfileAuthor } from '../services/communityChatProfileService.js';
 import {
@@ -123,7 +126,8 @@ export async function relation({ user, input, env = process.env, db = pool }) {
   strictFields(input, ['requestId', 'userPublicId', 'action', 'enabled']);
   if (!['follow', 'mute', 'block'].includes(input.action) || typeof input.enabled !== 'boolean')
     fail('COMMUNITY_INVALID_INPUT');
-  return transaction(
+  let changedPeer;
+  const result = await transaction(
     {
       user,
       requestId: input.requestId,
@@ -136,7 +140,7 @@ export async function relation({ user, input, env = process.env, db = pool }) {
     async (c) => {
       const target = await first(
         c,
-        "SELECT i.user_id,u.role FROM community_chat_user_identities i JOIN user u ON u.id=i.user_id WHERE i.public_id=? AND u.del_flag='0' FOR UPDATE",
+        "SELECT i.user_id,u.role,u.preferences FROM community_chat_user_identities i JOIN user u ON u.id=i.user_id WHERE i.public_id=? AND u.del_flag='0' FOR UPDATE",
         [publicId(input.userPublicId)],
       );
       if (!target || target.user_id === user.id) fail('COMMUNITY_INTERACTION_UNAVAILABLE', 404);
@@ -156,13 +160,31 @@ export async function relation({ user, input, env = process.env, db = pool }) {
           ]);
       } else if (input.action === 'follow') {
         if (input.enabled) {
-          await identity(c, user.id);
+          const actor = await identity(c, user.id);
           await publicProfileRow(c, input.userPublicId, user.id, true);
           await requirePair(c, user.id, target.user_id, { lock: true });
-          await c.query('INSERT IGNORE INTO community_follows (follower_user_id,followee_user_id) VALUES (?,?)', [
-            user.id,
-            target.user_id,
-          ]);
+          const [follow] = await c.query(
+            'INSERT IGNORE INTO community_follows (follower_user_id,followee_user_id) VALUES (?,?)',
+            [user.id, target.user_id],
+          );
+          if (follow.affectedRows && parseJson(target.preferences)?.notificationsInApp !== false) {
+            const { alias } = await first(c, 'SELECT alias FROM user WHERE id=?', [user.id]);
+            const meta = { kind: 'follow', actorId: actor.userPublicId, actorName: alias?.trim() || '' };
+            const type = 'community_feed';
+            // The per-recipient source key survives unfollowing and deleting the notice.
+            await createNotification(
+              target.user_id,
+              {
+                type,
+                title: notificationPresentation({ type, meta }).title,
+                meta,
+                sourceType: 'community_feed_follow',
+                sourceId: actor.userPublicId,
+                inAppOnly: true,
+              },
+              c,
+            );
+          }
         } else
           await c.query('DELETE FROM community_follows WHERE follower_user_id=? AND followee_user_id=?', [
             user.id,
@@ -180,10 +202,15 @@ export async function relation({ user, input, env = process.env, db = pool }) {
             target.user_id,
           ]);
       }
-      if (input.action === 'block') queueNotificationChange(c, [user.id, target.user_id]);
+      if (input.action === 'block') {
+        queueNotificationChange(c, [user.id, target.user_id]);
+        changedPeer = target.user_id;
+      }
       return { userPublicId: input.userPublicId, action: input.action, enabled: input.enabled };
     },
   );
+  if (changedPeer) publishCommunityDirectChange(user.id, changedPeer);
+  return result;
 }
 export async function clearBlockedRelations(c, a, b) {
   queueNotificationChange(c, [a, b]);
@@ -295,32 +322,54 @@ function cardPost({ publicId, title, body }) {
   };
 }
 
+// Keep the counts and cursor pages subject to the same account and block filters.
+function relationSource(followers) {
+  const member = followers ? 'follower_user_id' : 'followee_user_id';
+  const owner = followers ? 'followee_user_id' : 'follower_user_id';
+  return `FROM community_follows f
+    JOIN user u ON u.id=f.${member} AND u.del_flag='0' AND u.role<>'visitor'
+    JOIN community_chat_user_identities i ON i.user_id=u.id
+    WHERE f.${owner}=?
+      AND NOT EXISTS(SELECT 1 FROM community_chat_members m WHERE m.user_id=u.id AND m.status='banned')
+      AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b
+        WHERE (b.user_id=? AND b.blocked_user_id=u.id) OR (b.blocked_user_id=? AND b.user_id=u.id))`;
+}
+
 async function relationCount(db, targetId, viewer, followers) {
-  const field = followers ? 'follower_user_id' : 'followee_user_id',
-    owner = followers ? 'followee_user_id' : 'follower_user_id';
-  const row = await first(
-    db,
-    `SELECT COUNT(*) AS count FROM community_follows f JOIN user u ON u.id=f.${field} AND u.del_flag='0' AND u.role<>'visitor' JOIN community_chat_user_identities i ON i.user_id=u.id LEFT JOIN community_profile_options o ON o.user_id=u.id WHERE f.${owner}=?  AND NOT EXISTS(SELECT 1 FROM community_chat_members m WHERE m.user_id=u.id AND m.status='banned') AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b WHERE (b.user_id=? AND b.blocked_user_id=u.id) OR (b.blocked_user_id=? AND b.user_id=u.id))`,
-    [targetId, viewer, viewer],
-  );
+  const row = await first(db, `SELECT COUNT(*) AS count ${relationSource(followers)}`, [targetId, viewer, viewer]);
   return Number(row.count);
 }
 
 export async function relationList({ user, input, env = process.env, db = pool }) {
-  await access(db, user, { env });
-  const target = await publicProfileRow(db, input.userPublicId, user?.id || ''),
-    { limit } = pageOptions(input),
-    viewer = user?.id || '';
+  const account = await access(db, user, { env });
+  const viewer = user?.id || '';
+  const own = input.scope === 'me';
+  if (own && !account) fail('COMMUNITY_LOGIN_REQUIRED', 403);
+  if (own && input.userPublicId !== undefined) fail('COMMUNITY_INVALID_INPUT');
+  // Opening the account menu must not create a public identity or hydrate posts and achievements.
+  if (own && input.kind === 'summary') {
+    const [followingCount, followerCount] = await Promise.all([
+      relationCount(db, account.id, viewer, false),
+      relationCount(db, account.id, viewer, true),
+    ]);
+    return { followingCount, followerCount };
+  }
   const followers = input.kind === 'followers';
   if (!followers && input.kind !== 'following') fail('COMMUNITY_INVALID_INPUT');
-  const field = followers ? 'follower_user_id' : 'followee_user_id',
-    where = followers ? 'followee_user_id' : 'follower_user_id';
+  const target = own ? account : await publicProfileRow(db, input.userPublicId, viewer);
+  const { limit } = pageOptions(input);
   if (input.after) publicId(input.after);
   const [rows] = await db.query(
-    `SELECT i.public_id AS userPublicId,i.community_id AS communityId,1 AS profileEnabled,COALESCE(NULLIF(u.alias,''),'成员') AS name FROM community_follows f JOIN user u ON u.id=f.${field} AND u.del_flag='0' JOIN community_chat_user_identities i ON i.user_id=u.id LEFT JOIN community_profile_options o ON o.user_id=u.id WHERE f.${where}=?  AND NOT EXISTS(SELECT 1 FROM community_chat_members m WHERE m.user_id=u.id AND m.status='banned') AND NOT EXISTS(SELECT 1 FROM community_chat_blocks b WHERE (b.user_id=? AND b.blocked_user_id=u.id) OR (b.blocked_user_id=? AND b.user_id=u.id)) ${input.after ? 'AND i.public_id>?' : ''} ORDER BY i.public_id LIMIT ?`,
+    `SELECT i.public_id AS userPublicId,i.community_id AS communityId,1 AS profileEnabled,
+      COALESCE(NULLIF(u.alias,''),'成员') AS name, (u.head_picture IS NOT NULL AND u.head_picture<>'') AS hasAvatar
+      ${relationSource(followers)} ${input.after ? 'AND i.public_id>?' : ''} ORDER BY i.public_id LIMIT ?`,
     [target.id, viewer, viewer, ...(input.after ? [input.after] : []), limit + 1],
   );
-  return { items: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit - 1].userPublicId : null };
+  const items = rows.slice(0, limit).map(({ hasAvatar, ...member }) => ({
+    ...member,
+    avatar: hasAvatar ? `/api/community/profiles/${member.userPublicId}/avatar` : '',
+  }));
+  return { items, nextCursor: rows.length > limit ? rows[limit - 1].userPublicId : null };
 }
 export async function members({ user, input = {}, env = process.env, db = pool }) {
   await access(db, user, { env });

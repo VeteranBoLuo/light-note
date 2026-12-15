@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
 import { COMMUNITY_CHAT_INLINE_EMOJIS } from '@lightnote/shared/community-chat-inline-emojis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +28,8 @@ import {
   markCommunityChatRoomRead,
   pinCommunityChatMessage,
   recallCommunityChatMessage,
+  searchCommunityChatHistory,
+  listCommunityChatHistorySenders,
   toggleCommunityChatMessageLike,
   unpinCommunityChatMessage,
 } from './communityChatMessageService.js';
@@ -109,6 +112,50 @@ describe('communityChatMessageService', () => {
         userId === 'user-2' ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111',
       communityId: userId === 'user-2' ? 'ln_MINT22' : 'ln_OWNER1',
     }));
+  });
+
+  it('公开消息只显示发送者本人装备的会员气泡', () => {
+    const view = (authorMemberActive, authorChatBubbleId) =>
+      __test__.toPublicMessage({ ...messageRow(), authorMemberActive, authorChatBubbleId }, 'user-2', new Set()).author;
+    expect(view(1, MEMBER_CHAT_BUBBLE_ID)).toMatchObject({ lifetimeMember: true, chatBubbleId: MEMBER_CHAT_BUBBLE_ID });
+    expect(view(1, 'unknown_bubble')).toMatchObject({ lifetimeMember: true, chatBubbleId: null });
+    expect(view(0, MEMBER_CHAT_BUBBLE_ID)).not.toHaveProperty('chatBubbleId');
+  });
+
+  it('历史链接分页按已扫描的消息前进，过滤无效 URL 并沿用当前账号的可见性', async () => {
+    const rows = Array.from({ length: 21 }, (_, index) => ({
+      internalId: 100 - index,
+      publicId: `history-${index}`,
+      content: index ? 'https://??' : '说明 https://boluo66.top/docs，测试 https://example.com。',
+      createdAt: '2026-12-07T01:00:00.000Z',
+      authorName: '成员',
+      messageKind: 'text',
+    }));
+    const query = vi.fn(async (sql) => {
+      if (sql.includes('FROM community_chat_rooms room')) return [[{ id: 2 }]];
+      if (sql.includes('FROM community_chat_members')) return [[]];
+      return [rows];
+    });
+    const result = await searchCommunityChatHistory({
+      user: { id: 'viewer', role: 'user' }, roomSlug: 'general', env: PUBLIC_ENV, db: { query },
+      input: { kind: 'link', startAt: '2026-12-07T00:00:00.000Z', endBefore: '2026-12-08T00:00:00.000Z' },
+    });
+    expect(result.items.map((item) => item.links)).toEqual([['https://boluo66.top/docs', 'https://example.com']]);
+    expect(result.nextBefore).toBe('history-19');
+    const [sql, params] = query.mock.calls.at(-1);
+    expect(sql).toContain("message.status = 'active'");
+    expect(sql).toContain('FROM community_chat_blocks');
+    expect(sql).toContain('FROM community_chat_message_deletions');
+    expect(params).toEqual([2, 'viewer', 'viewer', new Date('2026-12-07'), new Date('2026-12-08'), 21]);
+  });
+
+  it('受限账号无法读取聊天室的历史发送者', async () => {
+    const query = vi.fn(async (sql) => sql.includes('FROM community_chat_members')
+      ? [[{ status: 'banned' }]] : [[{ id: 2 }]]);
+    await expect(listCommunityChatHistorySenders({
+      user: { id: 'viewer', role: 'user' }, roomSlug: 'general', env: PUBLIC_ENV, db: { query }, query: '昵称',
+    })).rejects.toMatchObject({ code: 'COMMUNITY_CHAT_RESTRICTED' });
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('消息开关缺省关闭时在获取事务连接前失败关闭', async () => {
@@ -1475,9 +1522,12 @@ describe('communityChatMessageService', () => {
     expect(connection.rollback).not.toHaveBeenCalled();
   });
 
-  it('图片与文件按统一顺序绑定，期限以消息时间为唯一事实', async () => {
+  it.each([false, true])('图片与文件按统一顺序绑定，图文合发=%s，期限按所属消息计算', async (grouped) => {
     const imagePublicId = '33333333-3333-4333-8333-333333333333';
     const filePublicId = '44444444-4444-4444-8444-444444444444';
+    const content = grouped ? '这张截图是文件的说明' : '';
+    const fileMessageId = grouped ? 41 : 40;
+    let insertedBatch = [];
     const connection = createConnection(async (sql, params) => {
       const text = String(sql);
       if (text.includes('FROM community_chat_members')) return [[MEMBER], []];
@@ -1488,7 +1538,7 @@ describe('communityChatMessageService', () => {
       }
       if (text.includes('WHERE message.user_id = ?') && text.includes('client_request_id')) return [[], []];
       if (text.includes('SELECT attachment.*')) {
-        expect(params).toEqual([40, 40]);
+        expect(params).toEqual(grouped ? [40, 41, 40, 41] : [40, 40]);
         return [
           [
             {
@@ -1508,7 +1558,7 @@ describe('communityChatMessageService', () => {
               hasObject: 1,
             },
             {
-              messageId: 40,
+              messageId: fileMessageId,
               publicId: filePublicId,
               kind: 'file',
               fileName: 'notes.pdf',
@@ -1517,7 +1567,7 @@ describe('communityChatMessageService', () => {
               width: 0,
               height: 0,
               status: 'attached',
-              sortOrder: 1,
+              sortOrder: grouped ? 0 : 1,
               id: 92,
               expiresAt: '2099-09-09T10:00:00.000Z',
               isExpired: 0,
@@ -1558,7 +1608,22 @@ describe('communityChatMessageService', () => {
           [],
         ];
       }
-      if (text.includes('INSERT INTO community_chat_messages')) return [{ insertId: 40 }, []];
+      if (text.includes('INSERT INTO community_chat_messages')) {
+        if (grouped) insertedBatch = params[0];
+        return [{ insertId: 40 }, []];
+      }
+      if (text.includes('SELECT id, public_id AS publicId FROM community_chat_messages WHERE batch_id')) {
+        return [insertedBatch.map(([publicId], index) => ({ id: 40 + index, publicId })), []];
+      }
+      if (text.includes('WHERE message.batch_id = ?')) {
+        return [insertedBatch.map(([publicId], index) => messageRow({
+          internalId: 40 + index,
+          publicId,
+          userId: 'user-1',
+          content: index === 0 ? content : '',
+          batchId: insertedBatch[0][0],
+        })), []];
+      }
       if (text.includes('UPDATE community_chat_message_images')) return [{ affectedRows: 1 }, []];
       if (text.includes('UPDATE community_chat_message_files')) return [{ affectedRows: 1 }, []];
       if (text.includes('UPDATE community_chat_rooms')) return [{ affectedRows: 1 }, []];
@@ -1574,20 +1639,25 @@ describe('communityChatMessageService', () => {
       user: { id: 'user-1', role: 'user' },
       roomSlug: 'general',
       clientRequestId: 'request-mixed-success',
-      content: '',
+      content,
       imagePublicIds: [imagePublicId],
       attachmentRefs: [
         { kind: 'image', publicId: imagePublicId },
         { kind: 'file', publicId: filePublicId },
       ],
+      ...(grouped ? { splitAttachments: true, groupTextWithImages: true } : {}),
       env: FILES_ENV,
       db,
     });
 
-    expect(result.message.attachments).toMatchObject([
-      { publicId: imagePublicId, kind: 'image', availability: 'available' },
-      { publicId: filePublicId, kind: 'file', availability: 'available' },
-    ]);
+    const image = { publicId: imagePublicId, kind: 'image', availability: 'available' };
+    const file = { publicId: filePublicId, kind: 'file', availability: 'available' };
+    expect(result.message.attachments).toMatchObject(grouped ? [image] : [image, file]);
+    if (grouped) {
+      expect(result.messages).toHaveLength(2);
+      expect(result.messages[0]).toMatchObject({ content, attachments: [image] });
+      expect(result.messages[1]).toMatchObject({ content: '', attachments: [file] });
+    }
     expect(result.message.images).toHaveLength(1);
     const attachmentUpdates = connection.query.mock.calls.filter(([sql]) =>
       String(sql).includes("SET message_id = ?, status = 'attached'"),
@@ -1598,19 +1668,19 @@ describe('communityChatMessageService', () => {
       expect(String(sql)).toContain('expires_at > NOW()');
     }
     expect(attachmentUpdates[0]?.[1]).toEqual([40, 0, 40, 91, 'user-1']);
-    expect(attachmentUpdates[1]?.[1]).toEqual([40, 1, 40, 92, 'user-1']);
+    expect(attachmentUpdates[1]?.[1]).toEqual([fileMessageId, grouped ? 0 : 1, fileMessageId, 92, 'user-1']);
     const messageInsert = connection.query.mock.calls.find(([sql]) =>
       String(sql).includes('INSERT INTO community_chat_messages'),
     );
     const expectedFingerprint = createHash('sha256')
       .update(
         JSON.stringify({
-          version: 5,
+          version: grouped ? 7 : 5,
           roomSlug: 'general',
           messageKind: 'text',
           stickerSource: null,
           stickerKey: null,
-          content: '',
+          content,
           replyToPublicId: null,
           mentionUserPublicIds: [],
           mentionMessagePublicIds: [],
@@ -1621,7 +1691,8 @@ describe('communityChatMessageService', () => {
         }),
       )
       .digest('hex');
-    expect(messageInsert?.[1]?.[4]).toBe(expectedFingerprint);
+    const actualFingerprint = grouped ? messageInsert?.[1]?.[0]?.[0]?.[4] : messageInsert?.[1]?.[4];
+    expect(actualFingerprint).toBe(expectedFingerprint);
     expect(connection.commit).toHaveBeenCalledTimes(1);
   });
 

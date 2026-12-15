@@ -1,61 +1,55 @@
 <template>
   <section
     class="community-workspace"
-    :class="{ 'has-room-list': showRoomList, 'has-history': historyOpen }"
+    :class="{ 'has-history': historyDocked }"
     :aria-label="t('communityChat.workspaceLabel')"
     @copy="copyInlineEmojiSelection"
   >
-    <aside v-if="showRoomList" v-auto-scrollbar class="community-workspace__rooms">
-      <div class="community-workspace__rooms-heading">
-        <span class="community-workspace__rooms-mark" aria-hidden="true">
-          <SvgIcon :src="icon.ai.conversations" size="20" />
-        </span>
-        <div>
-          <strong>{{ t('communityChat.roomsTitle') }}</strong>
-          <span>{{ t('communityChat.roomsSubtitle') }}</span>
-        </div>
-      </div>
-      <div class="community-workspace__room-list" role="list">
-        <BButton
-          v-for="room in rooms"
-          :key="room.slug"
-          class="community-room-button"
-          :class="{ 'is-current': room.slug === selectedRoomSlug }"
-          :aria-current="room.slug === selectedRoomSlug ? 'page' : undefined"
-          @click="selectRoom(room.slug)"
-        >
-          <span class="community-room-button__symbol" aria-hidden="true">{{
-            room.type === 'announcement' ? '!' : '#'
-          }}</span>
-          <span class="community-room-button__copy">
-            <strong>{{ room.name }}</strong>
-            <small>{{ room.description }}</small>
-          </span>
-          <span v-if="room.unreadCount > 0" class="community-room-button__badge" :aria-label="unreadLabel(room)">
-            {{ room.unreadCount > 99 ? '99+' : room.unreadCount }}
-          </span>
-        </BButton>
-      </div>
-    </aside>
-
     <div class="community-workspace__conversation" :class="{ 'has-keyboard-trial': keyboardTrial && currentRoom }">
-      <header v-if="currentRoom" class="community-conversation-header">
+      <header class="community-conversation-header">
+        <BButton
+          v-if="isDirect && fromBoard"
+          type="text"
+          icon-only
+          :aria-label="t('communityDirect.backBoard')"
+          @click="returnToPreviousPage(router, '/co-build', '/co-build')"
+        >
+          <SvgIcon :src="icon.arrow_left" size="18" aria-hidden="true" />
+        </BButton>
         <div class="community-conversation-header__title">
-          <slot v-if="!$slots['header-title']" name="header-navigation">
+          <BButton
+            v-if="isDirect && !$slots['header-title']"
+            type="text"
+            icon-only
+            class="community-conversation-header__avatar"
+            :disabled="!directPeer"
+            :aria-label="t('communityDirect.profile', { name: conversationName })"
+            @click="directTimeline?.openProfile()"
+          >
+            <AvatarFramePreview
+              :src="effectiveDirectPeer?.avatar || icon.communityChat.defaultAvatar"
+              :frame-id="effectiveDirectPeer?.frameId"
+              :size="dimension(32, 'icon')"
+              layout-mode="slot"
+            />
+          </BButton>
+          <slot v-else-if="!$slots['header-title']" name="header-navigation">
             <span aria-hidden="true"><SvgIcon :src="icon.ai.conversations" size="17" /></span>
           </slot>
           <div>
             <div class="community-conversation-header__title-line">
-              <slot name="header-title" :room="currentRoom"
-                ><strong>{{ currentRoom.name }}</strong></slot
+              <slot name="header-title" :title="conversationName"
+                ><strong>{{ conversationName }}</strong></slot
               >
+              <small v-if="isDirect" class="community-conversation-header__kind">{{ t('communityDirect.title') }}</small>
               <BButton
-                v-if="canViewOnlinePresence && realtimeEnabled && onlineCount != null"
+                v-if="!isDirect && canViewOnlinePresence && realtimeEnabled && onlineCount != null"
                 class="community-conversation-header__online"
                 @click="openOnlineMembers"
                 >{{ t('communityChat.onlineCount', { count: onlineCount }) }}</BButton
               >
               <span
+                v-if="!isDirect"
                 class="community-conversation-header__delivery"
                 :class="`is-${realtimeStatus}`"
                 role="status"
@@ -65,11 +59,11 @@
                 <i aria-hidden="true"></i>
               </span>
             </div>
-            <small>{{ currentRoom.description }}</small>
+            <small v-if="currentRoom">{{ currentRoom.description }}</small>
           </div>
         </div>
         <div class="community-conversation-header__actions">
-          <ChatKeyboardTrialPanel v-if="canTestKeyboard && currentUser.role === 'root' && !keyboardTrial" />
+          <ChatKeyboardTrialPanel v-if="!isDirect && canTestKeyboard && currentUser.role === 'root' && !keyboardTrial" />
           <BButton
             ref="historyButton"
             class="community-conversation-header__tool"
@@ -78,6 +72,7 @@
             :aria-expanded="historyOpen"
             :aria-controls="historyVisited ? historyId : undefined"
             :aria-label="t('communityChat.history.title')"
+            :disabled="isDirect && !directPeer"
             @click="toggleHistory"
           >
             <SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" />
@@ -87,7 +82,27 @@
       </header>
       <ChatKeyboardTrialPanel v-if="keyboardTrial && currentRoom" :trial="keyboardTrial" :reading="keyboardReading" />
 
-      <div class="community-message-stream" :aria-busy="initialLoading">
+      <CommunityDirectTimeline
+        v-if="isDirect"
+        :key="realtimeIdentityKey + ':' + directPeerId"
+        :can-reedit="directComposer.canReedit"
+        :recalling-id="directComposer.recallingId.value"
+        @recall="directComposer.recall"
+        @reedit="directComposer.reedit"
+        @recalled="clearDeletedDirectReply"
+        @clock="directComposer.syncClock"
+        ref="directTimeline"
+        :peer-id="directPeerId"
+        :access="access"
+        :history-open="historyDocked"
+        @peer="setDirectPeer"
+        @reply="startDirectReply"
+        @deleted="clearDeletedDirectReply"
+        @preview-image="openImagePreview($event, [$event])"
+        @preview-file="openDirectFilePreview"
+        @sticker-saved="customStickerRefreshKey += 1"
+      />
+      <div v-else class="community-message-stream" :aria-busy="initialLoading">
         <ChatMessageSkeleton v-if="initialLoading" :label="t('communityChat.messagesLoading')" />
         <div v-if="pinnedMessage" class="community-pinned-message" role="status">
           <BButton
@@ -158,10 +173,12 @@
                 class="community-message"
                 :class="{
                   'is-own': chatMessage.isOwn,
+                  'has-text-bubble': hasTextBubble(chatMessage),
                   'is-focused': chatMessage.publicId === transientFocusedMessagePublicId,
                   'is-recalled': chatMessage.status === 'recalled',
                   'is-recall-compact': chatMessage.status === 'recalled' && !isRecalledMessageExpanded(chatMessage),
                   'is-sending': chatMessage.deliveryState === 'sending',
+                  'is-batch-continuation': roomBatchContinuations.has(chatMessage.publicId),
                 }"
                 :data-message-public-id="chatMessage.publicId"
               >
@@ -205,15 +222,17 @@
                   v-if="chatMessage.status !== 'recalled' || isRecalledMessageExpanded(chatMessage)"
                   class="community-message__body"
                 >
-                  <div class="community-message__meta">
+                  <div class="community-message__meta chat-message-meta">
                     <BButton
                       class="community-message__author-name"
                       :aria-label="t('communityChat.profile.view', { name: authorName(chatMessage) })"
                       @click.stop="openAuthorProfile(chatMessage)"
                     >
                       {{ authorName(chatMessage) }}
+                      <MembershipBadge v-if="chatMessage.author.lifetimeMember" chip compact />
                     </BButton>
                     <GrowthLevelChip
+                      v-if="!chatMessage.author.lifetimeMember"
                       class="community-message__level"
                       :level="chatMessage.author.level"
                       :name="chatMessage.author.levelName"
@@ -223,7 +242,7 @@
                     </span>
                     <time :datetime="chatMessage.createdAt">{{ formatMessageTime(chatMessage.createdAt) }}</time>
                   </div>
-                  <div class="community-message__payload" @click="handleMessageTap($event, chatMessage)">
+                  <div class="community-message__payload">
                     <div class="community-message__surface">
                       <div
                         v-if="chatMessage.status === 'recalled' && chatMessage.canViewRecalledContent"
@@ -243,6 +262,7 @@
                           :aria-label="t('communityChat.replyJump', { name: replyAuthorName(chatMessage) })"
                           @click.stop="jumpToMessage(chatMessage.reply.publicId)"
                         >
+                          <ChatReplyThumbnail v-if="chatMessage.reply.status === 'active'" :image-url="chatMessage.reply.attachment?.imageUrl" />
                           <strong>{{
                             t('communityChat.replyReference', { name: replyAuthorName(chatMessage) })
                           }}</strong>
@@ -277,8 +297,14 @@
                         />
                         <p
                           v-else-if="messageHasText(chatMessage)"
-                          class="community-message__content"
-                          :class="{ 'is-standalone-card': isStandaloneLinkCard(chatMessage) }"
+                          class="community-message__content chat-text-bubble"
+                          v-bind="bookmark.isMobile && hasTextBubble(chatMessage) && messageHasActions(chatMessage)
+                            ? mobileChatBubbleActions(() => openMobileMessageActions(chatMessage))
+                            : undefined"
+                          :class="{
+                            'is-standalone-card': isStandaloneLinkCard(chatMessage),
+                            'is-member-bubble': chatMessage.status === 'active' && messageUsesMemberBubble(chatMessage),
+                          }"
                         >
                           <span
                             v-if="chatMessage.mentionEveryone || chatMessage.mentions?.length"
@@ -304,10 +330,12 @@
                         </p>
                         <ChatMessageAttachments
                           v-else-if="messageHasAttachments(chatMessage)"
+                          :max-columns="bookmark.isDesktop ? 4 : 2"
                           :attachments="messageAttachments(chatMessage)"
                           :author-name="authorName(chatMessage)"
                           :ready-image-ids="readyMessageImageIds"
                           :priority-image-ids="priorityMessageImageIds"
+                          :show-file-download="!messageDownloadAttachment(chatMessage)"
                           @preview-image="handleMessageAttachmentImageClick(chatMessage, $event)"
                           @open-file="openFileAttachmentPreview"
                           @download-file="downloadFileAttachment"
@@ -317,6 +345,7 @@
                         <div
                           v-else-if="chatMessage.messageKind === 'sticker'"
                           class="community-message__sticker"
+                          @click="openMobileMessageActions(chatMessage)"
                           :class="{ 'has-image': Boolean(chatMessage.sticker?.url) }"
                         >
                           <img
@@ -332,7 +361,22 @@
                           />
                           <span v-else>{{ t('communityChat.sticker.messageFallback') }}</span>
                         </div>
-                        <div v-if="messageHasActions(chatMessage)" class="community-message__actions">
+                        <BButton
+                          v-if="bookmark.isMobile && !hasTextBubble(chatMessage) && messageHasActions(chatMessage)"
+                          type="text"
+                          size="small"
+                          icon-only
+                          class="community-message__mobile-actions"
+                          :aria-label="t('communityChat.messageActions')"
+                          @click.stop="openMobileMessageActions(chatMessage)"
+                        >
+                          <SvgIcon :src="icon.common.more" size="16" aria-hidden="true" />
+                        </BButton>
+                        <ChatMessageActions
+                          v-else-if="!bookmark.isMobile && messageHasActions(chatMessage)"
+                          :floating="hasTextBubble(chatMessage)"
+                          class="community-message__actions"
+                        >
                           <BTooltip
                             v-if="canLikeMessage(chatMessage)"
                             :title="likeActionLabel(chatMessage)"
@@ -363,7 +407,22 @@
                               :aria-label="t('communityChat.replyAction')"
                               @click.stop="startReply(chatMessage)"
                             >
-                              <SvgIcon :src="icon.noteDetail.toolbar.quote" size="15" aria-hidden="true" />
+                              <SvgIcon :src="icon.communityChat.reply" size="15" aria-hidden="true" />
+                            </BButton>
+                          </BTooltip>
+                          <BTooltip
+                            v-if="messageDownloadAttachment(chatMessage)"
+                            :title="t('communityChat.attachment.download')"
+                            :delay="80"
+                          >
+                            <BButton
+                              size="small"
+                              class="community-message__action"
+                              :loading="downloadingAttachmentIds.has(messageDownloadAttachment(chatMessage)!.publicId)"
+                              :aria-label="t('communityChat.attachment.downloadNamed', { name: messageDownloadAttachment(chatMessage)!.fileName })"
+                              @click.stop="downloadMessageAttachment(chatMessage)"
+                            >
+                              <SvgIcon :src="icon.cloudSpace.download" size="15" aria-hidden="true" />
                             </BButton>
                           </BTooltip>
                           <BTooltip
@@ -420,10 +479,11 @@
                               </BButton>
                             </BTooltip>
                           </BActionMenu>
-                        </div>
+                        </ChatMessageActions>
                       </div>
                       <ChatMessageAttachments
                         v-if="messageHasText(chatMessage) && messageHasAttachments(chatMessage)"
+                        :max-columns="bookmark.isDesktop ? 4 : 2"
                         :attachments="messageAttachments(chatMessage)"
                         :author-name="authorName(chatMessage)"
                         :ready-image-ids="readyMessageImageIds"
@@ -476,58 +536,54 @@
             </template>
           </div>
         </div>
-        <BButton
-          v-if="focusedMessagePublicId && hasNewerThanFocus"
-          class="community-message-list__new"
-          :aria-label="t('communityChat.backToLatest')"
-          @click="returnToLatest"
-        >
-          <SvgIcon :src="icon.noteTree.chevron" size="15" aria-hidden="true" />
-          <span>{{ t('communityChat.backToLatest') }}</span>
-        </BButton>
-        <BButton
-          v-else-if="pendingNewMessageCount > 0"
-          class="community-message-list__new community-message-list__new--unread"
-          :aria-label="t('communityChat.newMessages', { count: pendingNewMessageCount })"
+        <ChatJumpButton
+          v-if="!initialLoading && (hasNewerThanFocus || roomUnreadCount > 0 || showBackToBottom)"
+          :latest="hasNewerThanFocus"
+          :unread-count="roomUnreadCount"
           @click="jumpToLatest"
-        >
-          <SvgIcon :src="icon.ai.scrollDown" size="15" aria-hidden="true" />
-          <span>{{ t('communityChat.newMessages', { count: pendingNewMessageDisplayCount }) }}</span>
-        </BButton>
-        <BButton
-          v-else-if="showBackToBottom"
-          class="community-message-list__new"
-          :aria-label="t('communityChat.backToBottom')"
-          @click="jumpToLatest"
-        >
-          <SvgIcon :src="icon.ai.scrollDown" size="15" aria-hidden="true" />
-          <span>{{ t('communityChat.backToBottom') }}</span>
-        </BButton>
+        />
       </div>
 
-      <footer ref="composerEl" class="community-composer">
-        <div
-          v-if="canPostCurrentRoom"
-          class="community-composer__surface"
-          :class="{ 'is-drag-active': isComposerDragActive }"
-          :aria-busy="attachmentUploadsInFlight > 0"
-          @paste="handleComposerPaste"
-          @dragenter.prevent="handleComposerDragEnter"
-          @dragover.prevent="handleComposerDragOver"
-          @dragleave="handleComposerDragLeave"
-          @drop.prevent="handleComposerDrop"
-        >
-          <div v-if="isComposerDragActive" class="community-composer__drop-overlay" role="status">
-            <span aria-hidden="true">
-              <SvgIcon :src="icon.file_upload" size="22" />
-            </span>
-            <strong>{{
-              t(props.access.filesEnabled ? 'communityChat.attachment.dropHint' : 'communityChat.image.dropHint')
-            }}</strong>
-          </div>
-
+      <CommunityChatComposer
+        ref="composer"
+        :class="{ 'direct-composer': isDirect }"
+        v-model:expression-open="expressionPanelOpen"
+        :can-post="isDirect ? canComposeDirect : canPostCurrentRoom"
+        :can-send="isDirect ? directCanSend : canSend"
+        :mobile="bookmark.isMobile"
+        :history-open="historyDocked"
+        :length="isDirect ? (directPeer ? directLength : 0) : draftLength"
+        :sending="isDirect ? directSending : sending"
+        :uploading="isDirect ? directUploading : attachmentUploadsInFlight > 0"
+        :drag-active="isDirect ? directDragging : isComposerDragActive"
+        :upload="isDirect ? directUploadOptions : composerUpload"
+        :readonly-message="
+          t(access.emergencyReadOnly ? 'communityChat.emergencyReadOnlyComposer' :
+            (isDirect ? 'communityDirect.readonly' : 'communityChat.announcementReadOnly'))
+        "
+        @paste="isDirect ? directComposer.onPaste($event) : handleComposerPaste($event)"
+        @dragenter="isDirect ? directComposer.onDragEnter($event) : handleComposerDragEnter($event)"
+        @dragover="isDirect ? directComposer.onDragOver($event) : handleComposerDragOver($event)"
+        @dragleave="isDirect ? directComposer.onDragLeave() : handleComposerDragLeave($event)"
+        @drop="isDirect ? directComposer.onDrop($event) : handleComposerDrop($event)"
+        @expression-open-change="handleExpressionPanelOpenChange"
+        @toggle-mobile-expressions="toggleMobileExpressionPanel"
+        @files="isDirect ? directComposer.upload($event) : handleAttachmentFiles($event)"
+        @send-pointerdown="retainComposerFocus"
+        @send="submitComposer"
+      >
+        <template #before-input>
           <ChatPendingAttachments
-            v-if="pendingAttachments.length"
+            v-if="isDirect && directPeer && directFiles.length"
+            class="direct-composer__files"
+            :attachments="directFiles"
+            :disabled="directSending"
+            @retry="directComposer.retryFile($event.publicId)"
+            @preview="previewPendingAttachment"
+            @remove="directComposer.removeFile($event.publicId)"
+          />
+          <ChatPendingAttachments
+            v-if="!isDirect && pendingAttachments.length"
             :attachments="pendingAttachments"
             :removing-ids="removingAttachmentIds"
             @preview="previewPendingAttachment"
@@ -535,7 +591,7 @@
             @remove="removePendingAttachment"
           />
 
-          <div v-if="mentionEveryone || mentionTargets.length" class="community-composer__mentions">
+          <div v-if="!isDirect && (mentionEveryone || mentionTargets.length)" class="community-composer__mentions">
             <strong>{{ t('communityChat.mentioning') }}</strong>
             <div>
               <BButton
@@ -560,27 +616,23 @@
             </div>
           </div>
 
-          <div v-if="replyTarget" class="community-composer__reply">
+          <div v-if="composerReplyTarget" class="community-composer__reply">
+            <ChatReplyThumbnail :image-url="composerReplyTarget.attachment?.imageUrl" />
             <div>
-              <strong>{{ t('communityChat.replyingTo', { name: replyTarget.authorName }) }}</strong>
-              <span>{{ composerReplySummary(replyTarget) }}</span>
+              <strong>{{ t('communityChat.replyingTo', { name: composerReplyTarget.authorName }) }}</strong>
+              <span>{{ composerReplySummary(composerReplyTarget) }}</span>
             </div>
-            <BButton size="small" :aria-label="t('communityChat.cancelReply')" @click="cancelReply">
+            <BButton
+              size="small"
+              :disabled="isDirect && directSending"
+              :aria-label="t('communityChat.cancelReply')"
+              @click="isDirect ? directComposer.setReply() : cancelReply()"
+            >
               <SvgIcon :src="icon.common.close" size="14" aria-hidden="true" />
             </BButton>
           </div>
-
-          <div v-if="bookmark.isMobile && expressionPanelOpen" class="community-composer__auxiliary">
-            <ChatExpressionPanel
-              v-model:tab="expressionPanelTab"
-              :recent="recentEmojis"
-              :custom-sticker-refresh-key="customStickerRefreshKey"
-              @select-emoji="insertEmoji"
-              @select-official-sticker="sendOfficialSticker"
-              @select-sticker="sendCustomSticker"
-            />
-          </div>
-
+        </template>
+        <template #default>
           <BPopover
             v-model:open="mentionSuggestionsOpen"
             class="community-composer__mention-anchor"
@@ -590,23 +642,27 @@
           >
             <ChatComposerInput
               ref="composerInput"
-              v-model:value="draft"
-              class="community-composer__input"
+              :scope="composerScope"
+              :value="isDirect ? (directPeer ? directContent : '') : draft"
+              :disabled="isDirect && (!directPeer || directSending)"
               :rows="1"
               :maxlength="2000"
-              :submit-on-enter="true"
+              :submit-on-enter="!isDirect || !bookmark.isMobile"
               :placeholder="
-                t(bookmark.isMobile ? 'communityChat.messagePlaceholderMobile' : 'communityChat.messagePlaceholder')
+                isDirect && effectiveDirectPeer
+                  ? t('communityDirect.placeholder', { name: effectiveDirectPeer.name })
+                  : t(bookmark.isMobile ? 'communityChat.messagePlaceholderMobile' : 'communityChat.messagePlaceholder')
               "
-              @input="handleComposerTextInput"
-              @keydown="handleComposerKeydown"
-              @select="handleComposerSelectionChange"
-              @compositionstart="handleComposerCompositionStart"
-              @compositionend="handleComposerCompositionEnd"
+              @update:value="updateComposerText"
+              @input="!isDirect && handleComposerTextInput()"
+              @keydown="!isDirect && handleComposerKeydown($event)"
+              @select="!isDirect && handleComposerSelectionChange()"
+              @compositionstart="!isDirect && handleComposerCompositionStart()"
+              @compositionend="!isDirect && handleComposerCompositionEnd()"
               @focus="handleComposerFocus"
-              @enter="sendMessage"
+              @enter="submitComposer"
             />
-            <template #content>
+            <template v-if="!isDirect" #content>
               <ChatMentionSuggestions
                 embedded
                 :query="mentionSearchQuery"
@@ -619,126 +675,81 @@
               />
             </template>
           </BPopover>
-
-          <div class="community-composer__toolbar">
-            <div class="community-composer__tools">
-              <BPopover
-                v-if="!bookmark.isMobile"
-                v-model:open="expressionPanelOpen"
-                trigger="click"
-                placement="top-left"
-                overlay-class-name="community-composer__expression-popover"
-                @open-change="handleExpressionPanelOpenChange"
-              >
-                <BButton
-                  class="community-composer__attach"
-                  :class="{ 'is-active': expressionPanelOpen }"
-                  :aria-label="t('communityChat.expression.action')"
-                  :title="t('communityChat.expression.action')"
-                >
-                  <SvgIcon :src="icon.noteDetail.toolbar.emoji" size="19" aria-hidden="true" />
-                </BButton>
-                <template #content>
-                  <ChatExpressionPanel
-                    v-model:tab="expressionPanelTab"
-                    :recent="recentEmojis"
-                    :custom-sticker-refresh-key="customStickerRefreshKey"
-                    @select-emoji="insertEmoji"
-                    @select-official-sticker="sendOfficialSticker"
-                    @select-sticker="sendCustomSticker"
-                  />
-                </template>
-              </BPopover>
-              <BButton
-                v-else
-                class="community-composer__attach"
-                :class="{ 'is-active': expressionPanelOpen }"
-                :aria-label="t('communityChat.expression.action')"
-                :title="t('communityChat.expression.action')"
-                @click="toggleMobileExpressionPanel"
-              >
-                <SvgIcon :src="icon.noteDetail.toolbar.emoji" size="19" aria-hidden="true" />
-              </BButton>
-
-              <BUpload
-                raw-file
-                multiple
-                :accept="props.access.filesEnabled ? '' : 'image/jpeg,image/png,image/webp'"
-                :max-total-size="null"
-                :disabled="attachmentUploadDisabled"
-                @change="handleAttachmentFiles"
-              >
-                <BButton
-                  class="community-composer__attach"
-                  :disabled="attachmentUploadDisabled"
-                  :aria-label="
-                    t(props.access.filesEnabled ? 'communityChat.attachment.add' : 'communityChat.image.add')
-                  "
-                  :title="t(props.access.filesEnabled ? 'communityChat.attachment.add' : 'communityChat.image.add')"
-                >
-                  <SvgIcon :src="icon.file_upload" size="19" aria-hidden="true" />
-                </BButton>
-              </BUpload>
-              <BButton
-                v-if="canCreatePoll"
-                class="community-composer__attach"
-                :aria-label="t('communityChat.poll.createAction')"
-                :title="t('communityChat.poll.createAction')"
-                @click="pollComposerVisible = true"
-              >
-                <SvgIcon :src="icon.communityChat.poll" size="19" aria-hidden="true" />
-              </BButton>
-              <span class="community-composer__upload-hint">{{ attachmentInputHint }}</span>
+        </template>
+        <template #expressions>
+          <ChatExpressionPanel
+            v-model:tab="expressionPanelTab"
+            :recent="recentEmojis"
+            :custom-sticker-refresh-key="customStickerRefreshKey"
+            @select-emoji="insertEmoji"
+            @select-official-sticker="sendOfficialSticker"
+            @select-sticker="sendCustomSticker"
+          />
+        </template>
+        <template #extra-tools>
+          <BButton
+            v-if="!isDirect && canCreatePoll"
+            class="community-composer__attach"
+            :aria-label="t('communityChat.poll.createAction')"
+            :title="t('communityChat.poll.createAction')"
+            @click="pollComposerVisible = true"
+          >
+            <SvgIcon :src="icon.communityChat.poll" size="19" aria-hidden="true" />
+          </BButton>
+        </template>
+        <template #feedback>
+          <p v-if="isDirect && directError" class="direct-composer__error" role="alert">{{ directError }}</p>
+        </template>
+        <template v-if="!access.authenticated" #unavailable>
+          <div class="community-composer__guest" role="status">
+            <div>
+              <strong>{{ t('communityChat.guestReadOnlyTitle') }}</strong>
+              <span>{{ t('communityChat.guestReadOnlyDescription') }}</span>
             </div>
-            <div class="community-composer__actions">
-              <span :class="{ 'is-near-limit': draftLength > 1800 }">{{ draftLength }}/2000</span>
-              <BButton
-                icon-only
-                type="primary"
-                class="community-composer__send"
-                :loading="sending"
-                :disabled="!canSend"
-                :aria-label="t('communityChat.sendAction')"
-                :title="t('communityChat.sendAction')"
-                @pointerdown="retainComposerFocus"
-                @click="sendMessage"
-              >
-                <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
-              </BButton>
-            </div>
+            <BButton type="primary" @click="openAuthentication">{{ t('communityChat.guestLoginAction') }}</BButton>
           </div>
-        </div>
-        <div v-else-if="!access.authenticated" class="community-composer__guest" role="status">
-          <div>
-            <strong>{{ t('communityChat.guestReadOnlyTitle') }}</strong>
-            <span>{{ t('communityChat.guestReadOnlyDescription') }}</span>
-          </div>
-          <BButton type="primary" @click="openAuthentication">{{ t('communityChat.guestLoginAction') }}</BButton>
-        </div>
-        <div v-else class="community-composer__locked" role="status">
-          <SvgIcon :src="icon.message.info" size="17" aria-hidden="true" />
-          <span>
-            {{
-              access.emergencyReadOnly
-                ? t('communityChat.emergencyReadOnlyComposer')
-                : t('communityChat.announcementReadOnly')
-            }}
-          </span>
-        </div>
-      </footer>
+        </template>
+      </CommunityChatComposer>
     </div>
     <CommunityChatHistory
-      v-if="historyVisited"
+      v-if="historyVisited && !bookmark.isMobile"
       v-show="historyOpen"
       :id="historyId"
       ref="historyPanel"
       :active="historyOpen"
-      :room-slug="selectedRoomSlug"
+      :room-slug="isDirect ? undefined : selectedRoomSlug"
+      :peer-public-id="directPeerId || undefined"
       :scope="historyScope"
       :visibility-revision="historyVisibilityRevision"
+      :conversation-name="conversationName"
+      :can-filter-self="canFilterHistorySelf"
       @close="closeHistory"
       @locate="locateFromHistory"
     />
+    <BDrawer
+      v-if="historyVisited && bookmark.isMobile"
+      :open="historyOpen"
+      placement="bottom"
+      height="82%"
+      :destroy-on-close="false"
+      show-handle
+      :title="t('communityChat.history.title')"
+      body-padding="0"
+      @close="closeHistory"
+    >
+      <CommunityChatHistory
+        :id="historyId"
+        :active="historyOpen"
+        :room-slug="isDirect ? undefined : selectedRoomSlug"
+        :peer-public-id="directPeerId || undefined"
+        :scope="historyScope"
+        :visibility-revision="historyVisibilityRevision"
+        :conversation-name="conversationName"
+        :can-filter-self="canFilterHistorySelf"
+        mobile
+        @locate="locateFromMobileHistory"
+      />
+    </BDrawer>
   </section>
 
   <ChatPollComposerModal
@@ -814,7 +825,10 @@
       fileName: filePreviewAttachment.fileName,
       fileType: filePreviewAttachment.fileType,
     }"
-    :preview-access="{ kind: 'community_chat_file', publicId: filePreviewAttachment.publicId }"
+    :preview-access="filePreviewAccess"
+    :show-next="(filePreviewGallery?.items.length || 0) > 1"
+    @prev="stepFilePreview(-1)"
+    @next="stepFilePreview(1)"
     @source-expired="handleFilePreviewExpired"
     @close="closeFileAttachmentPreview"
   />
@@ -846,6 +860,8 @@
 </template>
 
 <script setup lang="ts">
+  import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import { publicArtworkUrl } from '@/utils/publicArtwork';
   import GrowthLevelChip from '@/components/growth/GrowthLevelChip.vue';
   import {
@@ -855,6 +871,7 @@
     COMMUNITY_CHAT_BLOCKED_FILE_EXTENSIONS as COMMUNITY_CHAT_BLOCKED_FILE_EXTENSION_LIST,
     COMMUNITY_CHAT_BLOCKED_FILE_MIME_TYPES as COMMUNITY_CHAT_BLOCKED_FILE_TYPE_LIST,
     COMMUNITY_CHAT_IMAGE_MAX_BYTES,
+    groupCommunityChatAttachments,
   } from '@lightnote/shared/community-chat-attachments';
   import {
     COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE,
@@ -887,6 +904,7 @@
     getCommunityChatReadReceiptCounts,
     getCommunityChatReadReceiptReaders,
     getCommunityChatFileDownload,
+    getCommunityChatImageDownload,
     pinCommunityChatMessage,
     recallCommunityChatMessage,
     reportCommunityChatMessage,
@@ -919,15 +937,16 @@
     type CommunityChatRoom,
     type CommunityChatSticker,
   } from '@/api/communityChatApi';
+  import type { DirectPeer } from '@/api/communityDirectApi';
   import { recordOperation } from '@/api/commonApi';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import type { BActionMenuItem } from '@/components/base/BasicComponents/actionMenu';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
-  import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import AvatarFramePreview from '@/components/growth/AvatarFramePreview.vue';
@@ -936,12 +955,18 @@
   import CommunityChatHistory from '@/components/communityChat/CommunityChatHistory.vue';
   import ChatReportModal from '@/components/communityChat/ChatReportModal.vue';
   import ChatImageViewerModal from '@/components/communityChat/ChatImageViewerModal.vue';
+  import ChatJumpButton from '@/components/communityChat/ChatJumpButton.vue';
+  import { chatBatchContinuations, chatReplyAttachment } from '@/utils/communityChatMessageBatch';
   import ChatMessageAttachments from '@/components/communityChat/ChatMessageAttachments.vue';
+  import ChatReplyThumbnail from '@/components/communityChat/ChatReplyThumbnail.vue';
+  import { mobileChatBubbleActions } from '@/components/communityChat/mobileChatBubbleActions';
+  import ChatMessageActions from '@/components/communityChat/ChatMessageActions.vue';
   import ChatPendingAttachments from '@/components/communityChat/ChatPendingAttachments.vue';
   import ChatUserProfileModal from '@/components/communityChat/ChatUserProfileModal.vue';
   import ChatOnlineMembersModal from '@/components/communityChat/ChatOnlineMembersModal.vue';
   import ChatExpressionPanel from '@/components/communityChat/ChatExpressionPanel.vue';
   import ChatComposerInput from '@/components/communityChat/ChatComposerInput.vue';
+  import CommunityChatComposer from '@/components/communityChat/CommunityChatComposer.vue';
   import { copyInlineEmojiSelection } from '@/components/communityChat/inlineEmojiClipboard';
   import ChatInlineEmojiText from '@/components/communityChat/ChatInlineEmojiText.vue';
   import { chatMessageMatchesPage, chatMessagePostId, splitChatMessageLinks } from '@/components/communityChat/chatMessageLinks';
@@ -961,15 +986,17 @@
     type CommunityChatRealtimeEvent,
   } from '@/composables/useCommunityChatSocket';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
+  import { useDirectChatComposer } from '@/composables/useDirectChatComposer';
   import {
     createCommunityChatDraftSession,
     getCommunityChatDraftSession,
+    type CommunityChatReadingAnchor,
     touchCommunityChatDraftSession,
     type CommunityChatComposerDraftSession,
     type CommunityChatDraftMentionTarget,
   } from '@/composables/useCommunityChatDraftMemory';
   import { useCommunityChatEmojiRecent } from '@/composables/useCommunityChatEmojiRecent';
-  import { useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
+  import { MESSAGE_PAGINATION_EDGE_PX, useCommunityChatViewportController } from '@/composables/useCommunityChatViewportController';
   import { mobileChatKeyboardSettlingKey } from '@/composables/mobileChatKeyboardMotion';
   import type { ChatKeyboardReading, ChatKeyboardTrial } from '@/composables/chatKeyboardTiming';
   import { attachChatKeyboardKey } from '@/composables/nativeChatKeyboard';
@@ -979,7 +1006,6 @@
   import icon from '@/config/icon';
   import { requestAndroidDownload } from '@/http/common';
   import { communityChatExpiredPreviewUrl, type ChatImageViewerImage } from '@/utils/communityChatImagePreview';
-  import { getCloudPreviewType } from '@/constants/cloudFileCategory';
   import { frameVariant } from '@/config/growthFrames';
   import { bookmarkStore, useUserStore } from '@/store';
   import { resolveCommunityChatMentionQuery } from '@/utils/communityChatMentionQuery';
@@ -991,10 +1017,17 @@
     type MobileOverlayHistoryHandle,
   } from '@/utils/mobileOverlayHistory';
   import { scrollIntoContainer } from '@/utils/scrolling';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { COMMUNITY_CHAT_REEDIT_WINDOW_MS, useChatReeditImages } from '@/composables/useChatReeditImages';
+  import CommunityDirectTimeline from './CommunityDirectTimeline.vue';
 
   const props = defineProps<{
     access: CommunityChatAccess;
-    rooms: CommunityChatRoom[];
+    rooms: readonly CommunityChatRoom[];
+    roomSlug?: string;
+    peerId?: string;
+    peerHint?: DirectPeer;
+    fromBoard?: boolean;
     unblockRevision?: number;
   }>();
   const emit = defineEmits<{
@@ -1036,7 +1069,47 @@
     loadAllAchievements: loadProfileAchievements,
   } = useCommunityChatProfile();
   const selectedRoomSlug = ref('');
+  const defaultRoom = computed(() => props.rooms.find((room) => room.slug === 'general') || props.rooms[0]);
+  const socketRoomSlug = ref('');
+  const directPeerId = computed(() => props.peerId || '');
+  const isDirect = computed(() => Boolean(directPeerId.value));
+  const historyDocked = computed(() => historyOpen.value && !bookmark.isMobile);
+  const canFilterHistorySelf = computed(() => Boolean(currentUser.id && currentUser.role !== 'visitor'));
+  const directTimeline = ref<InstanceType<typeof CommunityDirectTimeline>>();
+  const directPeer = shallowRef<DirectPeer>();
+  const effectiveDirectPeer = computed(() =>
+    directPeer.value ||
+    (props.peerHint?.userPublicId === directPeerId.value ? props.peerHint : undefined) ||
+    unread.direct.value?.items.find((item) => item.userPublicId === directPeerId.value),
+  );
+  const canComposeDirect = computed(() => props.access.canPost && props.access.postingEnabled);
+  const directCanPost = computed(() => canComposeDirect.value && Boolean(directPeer.value));
+  const directComposer = useDirectChatComposer({
+    owner: computed(() => currentUser.id || ''),
+    peerId: directPeerId,
+    canPost: directCanPost,
+    filesEnabled: computed(() => Boolean(props.access.filesEnabled)),
+    mobile: computed(() => bookmark.isMobile),
+    onRecalled: (recall) => directTimeline.value?.applyRecalls([recall]),
+    onRestored: () => void nextTick(() => {
+      composerInput.value?.focus();
+      syncComposerInputHeight();
+    }),
+    onSending: () => directTimeline.value?.beginSend(),
+    onSent: (id, messages) => {
+      if (id === directPeerId.value && directPeer.value) directTimeline.value?.sent(messages);
+    },
+  });
+  const {
+    content: directContent, reply: directReply, length: directLength, files: directFiles, sending: directSending,
+    uploading: directUploading, error: directError, canSend: directCanSend, uploadOptions: directUploadOptions,
+    dragging: directDragging,
+  } = directComposer;
+  function setDirectPeer(id: string, peer: DirectPeer | undefined) {
+    if (id === directPeerId.value) directPeer.value = peer;
+  }
   const chatMessages = ref<CommunityChatMessage[]>([]);
+  const roomBatchContinuations = computed(() => chatBatchContinuations(chatMessages.value));
   const initialLoading = ref(false);
   const olderLoading = ref(false);
   const olderLoadError = ref(false);
@@ -1046,7 +1119,8 @@
   const nextBefore = ref<string | null>(null);
   const nextAfter = ref<string | null>(null);
   const messageListEl = ref<HTMLElement | null>(null);
-  const composerEl = ref<HTMLElement | null>(null);
+  const composer = ref<InstanceType<typeof CommunityChatComposer>>();
+  const composerEl = computed(() => composer.value?.element || null);
   const messageContentEl = ref<HTMLElement | null>(null);
   const composerInput = ref<InstanceType<typeof ChatComposerInput> | null>(null);
   const composerDraftSession = shallowRef(createCommunityChatDraftSession());
@@ -1166,7 +1240,18 @@
   const removingAttachmentIds = ref(new Set<string>());
   const attachmentUploadControllers = new Map<string, AbortController>();
   const filePreviewVisible = ref(false);
-  const filePreviewAttachment = ref<CommunityChatAttachment | null>(null);
+  const filePreviewGallery = shallowRef<{ items: CommunityChatAttachment[]; peerId?: string }>();
+  const filePreviewIndex = ref(0);
+  const filePreviewAttachment = computed(() => filePreviewGallery.value?.items[filePreviewIndex.value]);
+  const filePreviewAccess = computed(() => {
+    const publicId = filePreviewAttachment.value?.publicId;
+    if (!publicId) return undefined;
+    const peerId = filePreviewGallery.value?.peerId;
+    return filePreviewAttachment.value?.kind === 'image' && !peerId
+      ? { kind: 'community_chat_image' as const, publicId }
+      : { kind: 'community_chat_file' as const, publicId, peerId };
+  });
+  const downloadingAttachmentIds = ref(new Set<string>());
   const onlineMembersVisible = ref(false);
   const onlineMembersLoading = ref(false);
   const onlineMembersError = ref(false);
@@ -1185,10 +1270,9 @@
   const recalledDraftSnapshots = ref(new Map<string, CommunityChatReeditDraftSnapshot>());
   const mobileMessageActionsVisible = ref(false);
   const mobileMessageActionTarget = ref<CommunityChatMessage | null>(null);
-  const mobileMessageActionImageTarget = ref<CommunityChatImage | null>(null);
   const recallClock = ref(Date.now());
   const serverClockOffsetMs = ref(0);
-  const pendingNewMessageCount = ref(0);
+  const guestNewMessageCount = ref(0);
   const distanceFromBottom = ref(0);
   const focusedMessagePublicId = ref('');
   const transientFocusedMessagePublicId = ref('');
@@ -1245,10 +1329,7 @@
   let mentionSearchGeneration = 0;
   const INITIAL_MESSAGE_PAGE_SIZE = 30;
   const FOCUSED_MESSAGE_WINDOW_LIMIT = 120;
-  const MESSAGE_PAGINATION_EDGE_PX = 180;
   const { density: uiDensity, dimension } = useUiDensity();
-  const COMPOSER_INPUT_MIN_HEIGHT = 42;
-  const COMPOSER_INPUT_MAX_HEIGHT = 112;
   const AVATAR_LONG_PRESS_MS = 480;
   const AVATAR_LONG_PRESS_MOVE_TOLERANCE = 10;
   const AVATAR_MOTION_SCROLL_IDLE_MS = 140;
@@ -1270,10 +1351,11 @@
   const READ_RECEIPT_COUNT_BATCH_MAX = 100;
   const BACK_TO_BOTTOM_DESKTOP_THRESHOLD = 128;
   const BACK_TO_BOTTOM_MOBILE_THRESHOLD = 320;
-  const COMMUNITY_CHAT_REEDIT_WINDOW_MS = 5 * 60 * 1000;
+  const { sentImages, cacheReeditImages, pruneImages } = useChatReeditImages();
 
   interface CommunityChatReeditDraftSnapshot {
     content: string;
+    imageIds: string[];
     replyTarget: CommunityChatMessageReply | null;
     mentionTargets: CommunityChatDraftMentionTarget[];
     mentionEveryone: boolean;
@@ -1281,8 +1363,10 @@
   }
 
   const currentRoom = computed(() => props.rooms.find((room) => room.slug === selectedRoomSlug.value) || null);
-  const pendingNewMessageDisplayCount = computed(() =>
-    pendingNewMessageCount.value > 99 ? '99+' : pendingNewMessageCount.value,
+  const conversationName = computed(() =>
+    isDirect.value
+      ? effectiveDirectPeer.value?.name || t('communityDirect.title')
+      : currentRoom.value?.name || t('communityChat.title'),
   );
   const chatImageSequence = computed(() => {
     const seen = new Set<string>();
@@ -1299,10 +1383,9 @@
   const activeImageViewerImages = computed(() =>
     imageViewerTracksChatSequence.value ? chatImageSequence.value : imageViewerImages.value,
   );
-  const showRoomList = computed(() => props.rooms.length > 1);
   const showBackToBottom = computed(() => {
     const threshold = bookmark.isMobile ? BACK_TO_BOTTOM_MOBILE_THRESHOLD : BACK_TO_BOTTOM_DESKTOP_THRESHOLD;
-    return !initialLoading.value && chatMessages.value.length > 0 && distanceFromBottom.value > threshold;
+    return chatMessages.value.length > 0 && distanceFromBottom.value > threshold;
   });
   const isLatestMessageWindow = computed(() => !focusedMessagePublicId.value && !hasNewerThanFocus.value);
   const messageViewport = useCommunityChatViewportController({
@@ -1315,6 +1398,13 @@
       scheduleVisibleReadReceipts();
     },
   });
+  // 未读数遵循会话列表的通知偏好，不能用当前消息页的条数推算。游客没有服务端未读位置。
+  const roomUnreadCount = computed(() => {
+    if (messageViewport.getIntent() === 'follow-latest' && isLatestMessageWindow.value) return 0;
+    if (!props.access.authenticated) return guestNewMessageCount.value;
+    return unread.rooms.value.find((room) => room.slug === selectedRoomSlug.value)?.unreadCount ?? 0;
+  });
+  const { captureMessageViewportAnchor } = messageViewport;
   const keyboardSettling = inject(mobileChatKeyboardSettlingKey, null);
   watch(() => keyboardSettling?.value, (settling) => {
     if (settling) resetReadReceiptVisibilityTracking();
@@ -1325,7 +1415,7 @@
   const communityClock = computed(() => recallClock.value + serverClockOffsetMs.value);
   const focusMessageFromRoute = computed(() => {
     const value = route.query.message;
-    return typeof value === 'string' ? value.trim() : '';
+    return !isDirect.value && typeof value === 'string' ? value.trim() : '';
   });
   const canSend = computed(() => {
     const hasPayload = Boolean(String(draft.value || '').trim()) || pendingAttachments.value.length > 0;
@@ -1358,6 +1448,7 @@
   const canPostCurrentRoom = computed(
     () =>
       props.access.canPost &&
+      Boolean(currentRoom.value) &&
       (currentRoom.value?.type !== 'announcement' ||
         props.access.memberRole === 'admin' ||
         props.access.memberRole === 'moderator'),
@@ -1403,6 +1494,13 @@
         (imageAttachmentLimit.value !== null ||
           pendingAttachments.value.some((attachment) => attachment.kind === 'file'))),
   );
+  const composerUpload = computed(() => ({
+    accept: props.access.filesEnabled ? '' : 'image/jpeg,image/png,image/webp',
+    label: t(props.access.filesEnabled ? 'communityChat.attachment.add' : 'communityChat.image.add'),
+    hint: attachmentInputHint.value,
+    dropHint: t(props.access.filesEnabled ? 'communityChat.attachment.dropHint' : 'communityChat.image.dropHint'),
+    disabled: attachmentUploadDisabled.value,
+  }));
   const workspaceActive = useCommunityChatActivation();
   const keyboardReading = ref<ChatKeyboardReading>();
   const ChatKeyboardTrialPanel = import.meta.env.DEV
@@ -1435,13 +1533,15 @@
     Boolean(workspaceActive.value && props.access.realtimeEnabled && props.access.canRead),
   );
   const realtimeIdentityKey = computed(() => `${currentUser.id || 'guest'}:${currentUser.role || 'visitor'}`);
-  const historyScope = computed(() =>
-    workspaceActive.value && props.access.canRead && selectedRoomSlug.value
-      ? JSON.stringify([realtimeIdentityKey.value, selectedRoomSlug.value])
-      : '',
+  const composerScope = computed(() =>
+    JSON.stringify([realtimeIdentityKey.value, directPeerId.value, selectedRoomSlug.value]),
   );
-  watch(historyScope, (_scope, previous) => {
-    if (previous) historyOpen.value = false;
+  const historyScope = computed(() =>
+    workspaceActive.value && props.access.canRead && (directPeerId.value || selectedRoomSlug.value)
+      ? composerScope.value : '',
+  );
+  watch(historyScope, (scope) => {
+    if (!scope) historyOpen.value = false;
   });
   const postLinkVisibilityRevision = ref(0);
   const postLinkScope = computed(() =>
@@ -1505,7 +1605,7 @@
     status: realtimeStatus,
   } = useCommunityChatSocket({
     enabled: realtimeEnabled,
-    roomSlug: selectedRoomSlug,
+    roomSlug: socketRoomSlug,
     identityKey: realtimeIdentityKey,
     onEvent: handleRealtimeEvent,
     onSynchronized: handleRealtimeSynchronized,
@@ -1541,11 +1641,13 @@
     const target = mobileMessageActionTarget.value;
     if (!target) return [];
     const actions: MobilePageActionItem[] = [];
-    if (mobileMessageActionImageTarget.value) {
+    const attachment = messageDownloadAttachment(target);
+    if (attachment) {
       actions.push({
-        key: 'preview-image',
-        label: t('communityChat.image.preview'),
-        icon: icon.cloudSpace.preview.zoomIn,
+        key: 'download-attachment',
+        label: t('communityChat.attachment.downloadNamed', { name: attachment.fileName }),
+        icon: icon.cloudSpace.download,
+        disabled: downloadingAttachmentIds.value.has(attachment.publicId),
       });
     }
     if (canLikeMessage(target)) {
@@ -1558,7 +1660,7 @@
       });
     }
     if (canReplyToMessage(target)) {
-      actions.push({ key: 'reply', label: t('communityChat.replyAction'), icon: icon.noteDetail.toolbar.quote });
+      actions.push({ key: 'reply', label: t('communityChat.replyAction'), icon: icon.communityChat.reply });
     }
     if (canRecallMessage(target)) {
       actions.push({
@@ -1637,6 +1739,10 @@
     return Boolean(
       chatMessage.mentionEveryone || chatMessage.mentions?.length || String(chatMessage.content || '').trim(),
     );
+  }
+
+  function hasTextBubble(chatMessage: CommunityChatMessage) {
+    return chatMessage.messageKind !== 'poll' && messageHasText(chatMessage) && !isStandaloneLinkCard(chatMessage);
   }
 
   function isStandaloneLinkCard(chatMessage: CommunityChatMessage) {
@@ -1727,10 +1833,6 @@
     );
   }
 
-  function unreadLabel(room: CommunityChatRoom) {
-    return t('communityChat.roomUnread', { room: room.name, count: room.unreadCount });
-  }
-
   function authorName(chatMessage: CommunityChatMessage) {
     return chatMessage.author.name || t('communityChat.memberFallback');
   }
@@ -1744,14 +1846,16 @@
   }
 
   function createReeditDraftSnapshot(chatMessage: CommunityChatMessage): CommunityChatReeditDraftSnapshot | null {
-    if (!chatMessage.isOwn || chatMessage.status !== 'active' || !String(chatMessage.content || '').trim()) {
-      return null;
-    }
+    if (!chatMessage.isOwn || chatMessage.status !== 'active') return null;
+    // 同一批次的纯图片会拆成多条消息，按撤回消息自己的附件顺序取图。
+    const imageIds = messageAttachments(chatMessage).filter((item) => item.kind === 'image').map((item) => item.publicId);
+    if (!String(chatMessage.content || '').trim() && !imageIds.some((id) => sentImages.value.has(id))) return null;
 
     const mentionItems = Array.isArray(chatMessage.mentionItems) ? chatMessage.mentionItems : [];
 
     return {
-      content: chatMessage.content,
+      content: chatMessage.content || '',
+      imageIds,
       replyTarget: chatMessage.reply ? { ...chatMessage.reply } : null,
       mentionTargets: mentionItems.map((item) => ({
         key: `user:${item.userPublicId}`,
@@ -1767,7 +1871,8 @@
   function canReeditRecalledMessage(chatMessage: CommunityChatMessage) {
     if (!chatMessage.isOwn || chatMessage.status !== 'recalled') return false;
     const snapshot = recalledDraftSnapshots.value.get(chatMessage.publicId);
-    return Boolean(snapshot && snapshot.expiresAt > communityClock.value);
+    return Boolean(snapshot && snapshot.expiresAt > communityClock.value &&
+      (snapshot.content.trim() || snapshot.imageIds.some((id) => sentImages.value.has(id))));
   }
 
   function pruneExpiredReeditDraftSnapshots() {
@@ -1779,23 +1884,89 @@
 
   function refreshRecallClock() {
     recallClock.value = Date.now();
+    pruneImages(recallClock.value);
     pruneExpiredReeditDraftSnapshots();
   }
 
+  let restoringDraft = false;
   function reeditRecalledMessage(chatMessage: CommunityChatMessage) {
+    refreshRecallClock();
     if (!canReeditRecalledMessage(chatMessage)) return;
     const snapshot = recalledDraftSnapshots.value.get(chatMessage.publicId);
-    if (!snapshot) return;
-
+    if (!snapshot || restoringDraft) return;
     const draftSession = composerDraftSession.value;
+    if (attachmentUploadBusy.value || removingAttachmentIds.value.size ||
+        (snapshot.imageIds.length && draftSession.pendingAttachments.length)) {
+      message.warning(t('communityChat.recall.finishDraft'));
+      return;
+    }
+    const draftKey = draftPayloadKey(draftSession);
+    const originalText = draftSession.text;
+    const current = () =>
+      !isUnmounted && !isDirect.value && composerDraftSession.value === draftSession &&
+      recalledDraftSnapshots.value.get(chatMessage.publicId) === snapshot &&
+      snapshot.expiresAt > Date.now() + serverClockOffsetMs.value &&
+      !attachmentUploadBusy.value && !removingAttachmentIds.value.size &&
+      draftSession.text === originalText && draftPayloadKey(draftSession) === draftKey;
+    const restore = () => restoreRecalledDraft(draftSession, snapshot, current);
+    if (!draftSession.text && !draftSession.replyTarget && !draftSession.mentionTargets.length && !draftSession.mentionEveryone) {
+      void restore();
+      return;
+    }
+    Alert.alert({
+      title: t('communityChat.recall.replaceTitle'),
+      content: t('communityChat.recall.replaceDescription'),
+      footer: [
+        { label: t('common.cancel'), type: 'dashed', function: () => Alert.destroy() },
+        { label: t('communityChat.recall.replaceAction'), type: 'danger', function: () => {
+          Alert.destroy();
+          void restore();
+        } },
+      ],
+    });
+  }
+
+  async function restoreRecalledDraft(
+    draftSession: CommunityChatComposerDraftSession,
+    snapshot: CommunityChatReeditDraftSnapshot,
+    current: () => boolean,
+  ) {
+    if (restoringDraft || !current()) return;
+    let reply = snapshot.replyTarget;
+    if (reply) {
+      restoringDraft = true;
+      try {
+        const response = await getCommunityChatMessage(reply.publicId);
+        if (!response.data?.message) throw new Error('COMMUNITY_CHAT_MESSAGE_DETAIL_INVALID');
+        if (response.data.message.status !== 'active') reply = null;
+      } catch (error) {
+        if (![403, 404, 410].includes(communityChatErrorStatus(error))) {
+          if (current()) message.error(t('communityChat.messagesLoadFailed'));
+          return;
+        }
+        reply = null;
+      } finally {
+        restoringDraft = false;
+      }
+      if (!current()) return;
+      if (!reply) message.warning(t('communityChat.replyUnavailable'));
+    }
+    const files = snapshot.imageIds.flatMap((id) => {
+      const image = sentImages.value.get(id);
+      return image && image.expiresAt > Date.now() ? [image.file] : [];
+    });
+    if (files.length < snapshot.imageIds.length) message.warning(t('communityChat.recall.missingImages'));
+    if (!files.length && !snapshot.content.trim()) return;
     draftSession.text = snapshot.content;
-    draftSession.replyTarget = snapshot.replyTarget ? { ...snapshot.replyTarget } : null;
+    draftSession.replyTarget = reply ? { ...reply } : null;
     draftSession.mentionTargets = snapshot.mentionTargets.map((target) => ({ ...target }));
     draftSession.mentionEveryone = snapshot.mentionEveryone;
     draftSession.pendingClientRequestId = null;
     touchCommunityChatDraftSession(draftSession);
     closeMentionSuggestions();
+    if (files.length) void handleAttachmentFiles(files);
     void nextTick(() => {
+      if (isDirect.value || composerDraftSession.value !== draftSession) return;
       composerInput.value?.focus();
       composerInput.value?.setSelectionRange(snapshot.content.length, snapshot.content.length);
       syncComposerInputHeight();
@@ -1842,6 +2013,7 @@
       return t('communityChat.poll.summary', { question: content || t('communityChat.poll.cardLabel') });
     }
     if (content) return content;
+    if (reply.attachment?.fileName) return reply.attachment.fileName;
     if (reply.hasSticker) return t('communityChat.sticker.messageFallback');
     if (reply.hasImages) return t('communityChat.image.messageFallback');
     if (reply.hasAttachments) return t('communityChat.attachment.messageFallback');
@@ -1855,22 +2027,7 @@
   function replySummary(chatMessage: CommunityChatMessage) {
     const reply = chatMessage.reply;
     if (!reply) return '';
-    if (reply.status === 'active') {
-      const content = inlineEmojiPlainText(reply.content).replace(/\s+/g, ' ').trim();
-      if (reply.hasPoll) {
-        return t('communityChat.poll.summary', { question: content || t('communityChat.poll.cardLabel') });
-      }
-      return (
-        content ||
-        (reply.hasSticker
-          ? t('communityChat.sticker.messageFallback')
-          : reply.hasImages
-            ? t('communityChat.image.messageFallback')
-            : reply.hasAttachments
-              ? t('communityChat.attachment.messageFallback')
-              : t('communityChat.replyUnavailable'))
-      );
-    }
+    if (reply.status === 'active') return composerReplySummary(reply);
     return reply.status === 'recalled' ? t('communityChat.replyRecalled') : t('communityChat.replyUnavailable');
   }
 
@@ -1912,6 +2069,12 @@
     const currentFrameId = currentGrowth.value?.equippedFrame;
     const frameId = chatMessage.isOwn && currentFrameId !== undefined ? currentFrameId : chatMessage.author.frameId;
     return frameVariant(frameId) ? frameId : null;
+  }
+
+  function messageUsesMemberBubble(chatMessage: CommunityChatMessage) {
+    const equipped = chatMessage.isOwn ? currentGrowth.value?.equippedChatBubble : undefined;
+    const bubbleId = equipped === undefined ? chatMessage.author.chatBubbleId : equipped;
+    return bubbleId === MEMBER_CHAT_BUBBLE_ID;
   }
 
   function authorRoleLabel(role: CommunityChatMessage['author']['role']) {
@@ -2071,12 +2234,24 @@
   function messageHasActions(chatMessage: CommunityChatMessage) {
     if (!props.access.authenticated) return false;
     return (
+      Boolean(messageDownloadAttachment(chatMessage)) ||
       canLikeMessage(chatMessage) ||
       canReplyToMessage(chatMessage) ||
       canRecallMessage(chatMessage) ||
       canDeleteMessage(chatMessage) ||
       messageMenuItems(chatMessage).length > 0
     );
+  }
+
+  function messageDownloadAttachment(chatMessage: CommunityChatMessage) {
+    if (!props.access.authenticated || chatMessage.status !== 'active' || chatMessage.deliveryState || messageHasText(chatMessage)) return;
+    const attachments = messageAttachments(chatMessage);
+    if (attachments.length === 1 && attachments[0].availability === 'available') return attachments[0];
+  }
+
+  function downloadMessageAttachment(chatMessage: CommunityChatMessage) {
+    const attachment = messageDownloadAttachment(chatMessage);
+    if (attachment) void downloadFileAttachment(attachment);
   }
 
   function formatMessageTime(value: string) {
@@ -2088,10 +2263,6 @@
       hour: '2-digit',
       minute: '2-digit',
     }).format(date);
-  }
-
-  function isNearBottom() {
-    return messageViewport.isNearBottom();
   }
 
   async function scrollToBottom() {
@@ -2329,7 +2500,8 @@
   }
 
   function setHistoryOpen(open: boolean) {
-    const anchor = messageViewport.shouldFollowLatest() ? null : captureMessageViewportAnchor();
+    const anchor = isDirect.value || bookmark.isMobile || messageViewport.shouldFollowLatest()
+      ? null : captureMessageViewportAnchor();
     historyOpen.value = open;
     if (anchor) void restoreMessageViewportAnchor(anchor);
   }
@@ -2347,11 +2519,17 @@
   }
 
   function locateFromHistory(publicId: string) {
-    if (!bookmark.isDesktop) {
-      historyOpen.value = false;
-      historyButton.value?.$el.focus({ preventScroll: true });
-    }
-    return jumpToMessage(publicId, { reload: true });
+    return isDirect.value ? directTimeline.value?.locate(publicId) : jumpToMessage(publicId, { reload: true });
+  }
+
+  function locateFromMobileHistory(publicId: string) {
+    const scope = historyScope.value;
+    return closeCurrentMobileOverlayThen(
+      closeHistory,
+      async () => {
+        if (scope && historyScope.value === scope) await locateFromHistory(publicId);
+      },
+    );
   }
 
   watch(
@@ -2383,7 +2561,7 @@
     if (markReadTimer !== undefined) window.clearTimeout(markReadTimer);
     markReadTimer = window.setTimeout(() => {
       markReadTimer = undefined;
-      if (isNearBottom()) void markLatestRead();
+      void markLatestRead();
     }, 160);
   }
 
@@ -2542,23 +2720,19 @@
     ) {
       void loadOlder();
     }
-    if (
-      !programmaticMessageNavigationActive &&
-      scrollingDown &&
-      nextDistanceFromBottom <= MESSAGE_PAGINATION_EDGE_PX &&
-      focusedMessagePublicId.value &&
-      hasNewerThanFocus.value &&
-      nextAfter.value &&
-      !newerLoading.value
-    ) {
-      void loadNewer();
+    if (!programmaticMessageNavigationActive && !initialLoading.value && scrollingDown && focusedMessagePublicId.value) {
+      if (hasNewerThanFocus.value) {
+        if (nextDistanceFromBottom <= MESSAGE_PAGINATION_EDGE_PX) void loadNewer();
+      } else if (messageViewport.isAtBottom()) {
+        // 只有手动滚到已接上最新消息的末尾，才退出历史定位并跟随后续推送。
+        void exitMessageFocus();
+        messageViewport.followLatest();
+      }
     }
     scheduleVisibleReadReceipts();
-    if (nextDistanceFromBottom >= 96) return;
-    pendingNewMessageCount.value = 0;
-    // 定位历史消息的时间窗尚未接到最新页时，当前窗口底部并不等于聊天室最新消息，
-    // 不能提前清角标或写入已读游标。
-    if (!hasNewerThanFocus.value) scheduleMarkLatestRead();
+    if (!messageViewport.isAtLatestBottom()) return;
+    guestNewMessageCount.value = 0;
+    scheduleMarkLatestRead();
   }
 
   function pauseAvatarMotionForScroll() {
@@ -2617,9 +2791,18 @@
   }
 
   function handleComposerFocus() {
-    if (bookmark.isMobile) {
+    if (bookmark.isMobile || isDirect.value) {
       expressionPanelOpen.value = false;
     }
+  }
+
+  function updateComposerText(value: string) {
+    if (isDirect.value) directComposer.changeText(value);
+    else draft.value = value;
+  }
+
+  function submitComposer() {
+    return isDirect.value ? directComposer.send() : sendMessage();
   }
 
   function retainComposerFocus(event: PointerEvent) {
@@ -2638,32 +2821,56 @@
     closeMentionSuggestions();
   }
 
-  async function jumpToLatest() {
-    if (hasNewerThanFocus.value) {
-      await returnToLatest();
-      return;
-    }
+  function exitMessageFocus() {
     if (programmaticMessageNavigationActive) cancelProgrammaticMessageNavigation();
-    if (focusedMessagePublicId.value) {
-      // 定位窗口已包含最新消息，解除定位后可以直接贴底。
-      focusedMessagePublicId.value = '';
-      transientFocusedMessagePublicId.value = '';
-      void clearFocusMessageRoute();
-    }
-    pendingNewMessageCount.value = 0;
+    focusedMessagePublicId.value = '';
+    transientFocusedMessagePublicId.value = '';
+    hasNewerThanFocus.value = false;
+    nextAfter.value = null;
+    composerDraftSession.value.readingAnchor = null;
+    guestNewMessageCount.value = 0;
+    return clearFocusMessageRoute();
+  }
+
+  async function jumpToLatest() {
+    if (hasNewerThanFocus.value) return returnToLatest();
+    void exitMessageFocus();
     await scrollToBottom();
     await markLatestRead();
   }
 
   async function revealOutgoingMessage() {
-    if (isLatestMessageWindow.value) {
+    if (!hasNewerThanFocus.value) {
+      // 自己的实时推送可能先于发送回执到达，先解除已接到最新页的定位。
+      void exitMessageFocus();
       await scrollToBottom();
       return;
     }
-    // 历史深链窗口可能仍允许发送。保留既有“看到本地待发送气泡”的反馈，但不把历史窗口升级成跟随最新。
+    // 历史窗口有缺口时只预览待发送气泡，成功后再取完整的最新页。
     await nextTick();
     const element = messageListEl.value;
     if (element) messageViewport.applyScrollTop(element.scrollHeight, { intent: 'preserve-position' });
+  }
+
+  function beginRoomSend({ preview = true } = {}) {
+    if (programmaticMessageNavigationActive) cancelProgrammaticMessageNavigation();
+    const generation = loadGeneration;
+    const navigation = messageNavigationGeneration;
+    return async (confirmed: CommunityChatMessage[]) => {
+      if (generation !== loadGeneration || isUnmounted || !workspaceActive.value) return;
+      const navigated = navigation !== messageNavigationGeneration;
+      if (hasNewerThanFocus.value) {
+        if (!navigated) await returnToLatest();
+        return;
+      }
+      mergeLatest(confirmed);
+      if (!navigated && (!preview || messageViewport.shouldFollowLatest())) {
+        if (!preview) void exitMessageFocus();
+        guestNewMessageCount.value = 0;
+        await scrollToBottom();
+        void markLatestRead();
+      }
+    };
   }
 
   function retainUnchangedMessageReferences(items: CommunityChatMessage[]) {
@@ -2685,52 +2892,10 @@
     return true;
   }
 
-  interface MessageViewportAnchor {
-    publicId: string;
-    offsetTop: number;
-    scrollHeight: number;
-    scrollTop: number;
-  }
-
-  function captureMessageViewportAnchor(fullyVisible = false): MessageViewportAnchor | null {
-    const element = messageListEl.value;
-    if (!element) return null;
-    const containerTop = element.getBoundingClientRect().top;
-    const messageElements = Array.from(element.querySelectorAll<HTMLElement>('[data-message-public-id]'));
-    const anchorElement =
-      messageElements.find((item) => {
-        const rect = item.getBoundingClientRect();
-        return fullyVisible ? rect.top >= containerTop : rect.bottom >= containerTop - 1;
-      }) || messageElements[0];
-    const publicId = String(anchorElement?.dataset.messagePublicId || '');
-    if (!anchorElement || !publicId) return null;
-    return {
-      publicId,
-      offsetTop: anchorElement.getBoundingClientRect().top - containerTop,
-      scrollHeight: element.scrollHeight,
-      scrollTop: element.scrollTop,
-    };
-  }
-
-  async function restoreMessageViewportAnchor(anchor: MessageViewportAnchor | null) {
+  async function restoreMessageViewportAnchor(anchor: CommunityChatReadingAnchor | null) {
     if (!anchor) return;
     await nextTick();
-    const element = messageListEl.value;
-    if (!element) return;
-    const anchorElement = Array.from(element.querySelectorAll<HTMLElement>('[data-message-public-id]')).find(
-      (item) => item.dataset.messagePublicId === anchor.publicId,
-    );
-    if (anchorElement) {
-      const containerTop = element.getBoundingClientRect().top;
-      const nextOffsetTop = anchorElement.getBoundingClientRect().top - containerTop;
-      messageViewport.adjustScrollTop((nextOffsetTop - anchor.offsetTop), {
-        intent: 'preserve-position',
-      });
-    } else {
-      messageViewport.applyScrollTop(anchor.scrollTop + (element.scrollHeight - anchor.scrollHeight), {
-        intent: 'preserve-position',
-      });
-    }
+    messageViewport.restoreReadingAnchor(anchor);
   }
 
   function trimFocusedMessageWindow(direction: 'older' | 'newer') {
@@ -2809,6 +2974,7 @@
   async function markLatestRead() {
     if (!props.access.authenticated || !workspaceActive.value || isUnmounted || document.visibilityState !== 'visible')
       return;
+    if (initialLoading.value || !messageViewport.isAtLatestBottom()) return;
     const roomSlug = selectedRoomSlug.value;
     if (!roomSlug || !chatMessages.value.length) return;
     // 撤回消息仍保留在消息流里，但服务端明确不允许它作为已读游标。若直接提交最后一条
@@ -2864,7 +3030,7 @@
     olderLoadError.value = false;
     cancelInitialBottomAnchor();
     loadError.value = false;
-    pendingNewMessageCount.value = 0;
+    guestNewMessageCount.value = 0;
     nextAfter.value = null;
     try {
       const messagePagePromise = (async () => {
@@ -2926,6 +3092,7 @@
         beginInitialBottomAnchor();
         await restoreInitialBottomAnchor();
       }
+      if (generation !== loadGeneration || isUnmounted) return;
       initialLoading.value = false;
       // 定位旧消息只代表用户读到了该时间窗，不能把窗口内最后一条误当成聊天室最新消息。
       if (!hasNewerThanFocus.value && !savedAnchor) void markLatestRead();
@@ -2972,7 +3139,9 @@
       } else {
         await nextTick();
       }
-      if (!trimmed && element) {
+      if (messageViewport.shouldFollowLatest()) {
+        await scrollToBottom();
+      } else if (!trimmed && element) {
         messageViewport.adjustScrollTop(element.scrollHeight - previousScrollHeight, {
           intent: 'preserve-position',
         });
@@ -3040,11 +3209,12 @@
       return;
     }
     latestRefreshInFlight = true;
+    const generation = loadGeneration;
     const messageNavigationGenerationAtStart = messageNavigationGeneration;
     const existingIds = new Set(chatMessages.value.map((item) => item.publicId));
     try {
       const response = await getCommunityChatMessages(roomSlug, { limit: INITIAL_MESSAGE_PAGE_SIZE }, { activity: background ? 'background' : 'foreground' });
-      if (roomSlug !== selectedRoomSlug.value) return;
+      if (generation !== loadGeneration || roomSlug !== selectedRoomSlug.value) return;
       const page = response.data as CommunityChatMessagePage;
       syncCommunityClock(page.serverTime);
       prewarmInitialViewportImages(page.items || [], page.focusPublicId || '');
@@ -3060,8 +3230,9 @@
       // 请求发出后用户可能浏览历史，或点击置顶、引用、深链消息。提交时重新读取当前视口意图，
       // 禁止旧请求沿用发出时的几何快照把用户抢回最新消息。
       if (messageViewport.shouldFollowLatest() && messageNavigationGenerationAtStart === messageNavigationGeneration) {
-        pendingNewMessageCount.value = 0;
+        guestNewMessageCount.value = 0;
         await scrollToBottom();
+        if (generation !== loadGeneration || isUnmounted) return;
         void markLatestRead();
         if (focusedMessagePublicId.value && newMessageCount > 0) {
           focusedMessagePublicId.value = '';
@@ -3073,7 +3244,7 @@
         // 权威最新页可能补入当前定位窗口之前的旧消息。更新 DOM 后恢复可视锚点，不能只保留原始
         // scrollTop，否则新增内容会把已定位消息整体推到视口下方。
         await restoreMessageViewportAnchor(viewportAnchor);
-        if (newMessageCount > 0) pendingNewMessageCount.value += newMessageCount;
+        if (generation === loadGeneration && !props.access.authenticated) guestNewMessageCount.value += newMessageCount;
       }
     } catch {
       // 后台轮询失败时保留旧消息，不闪空态也不打扰用户。
@@ -3091,10 +3262,22 @@
   }
 
   async function handleRealtimeEvent(event: CommunityChatRealtimeEvent) {
+    if (event.type === 'direct.changed') {
+      unread.invalidateDirect();
+      void unread.refresh({ afterCurrent: true });
+      return;
+    }
     if (event.type === 'runtime.changed' || event.type === 'access.changed') {
+      unread.invalidateDirect();
       emit('accessInvalidated');
       return;
     }
+    const affectsUnread = event.type === 'message.created' || event.type === 'message.removed' ||
+      (event.type === 'message.updated' && event.payload.reason === 'recall');
+    if (props.access.authenticated && affectsUnread && (!selectedRoomSlug.value || !messageViewport.shouldFollowLatest())) {
+      void unread.refresh({ afterCurrent: true });
+    }
+    if (!selectedRoomSlug.value) return;
     const messagePublicId = String(event.payload.messagePublicId || '');
     if (!messagePublicId) return;
     if (event.type === 'message.created') {
@@ -3149,41 +3332,20 @@
 
   async function handleRealtimeSynchronized() {
     emit('accessInvalidated');
+    if (isDirect.value) unread.invalidateDirect();
     await Promise.all([refreshLatest({ force: true }), loadPinnedMessage()]);
-  }
-
-  function selectRoom(roomSlug: string) {
-    if (roomSlug === selectedRoomSlug.value) {
-      if (isLatestMessageWindow.value) void jumpToLatest();
-      else void returnToLatest();
-      return;
-    }
-    selectedRoomSlug.value = roomSlug;
   }
 
   async function returnToLatest() {
     messageViewport.followLatest();
-    focusedMessagePublicId.value = '';
-    hasNewerThanFocus.value = false;
-    nextAfter.value = null;
-    pendingNewMessageCount.value = 0;
-    await clearFocusMessageRoute();
+    await exitMessageFocus();
     await loadInitial({ ignoreFocus: true });
   }
 
-  function openMobileMessageActions(chatMessage: CommunityChatMessage, imageTarget: CommunityChatImage | null = null) {
+  function openMobileMessageActions(chatMessage: CommunityChatMessage) {
     if (!bookmark.isMobile || !messageHasActions(chatMessage)) return;
     mobileMessageActionTarget.value = chatMessage;
-    mobileMessageActionImageTarget.value = imageTarget;
     mobileMessageActionsVisible.value = true;
-  }
-
-  function handleMessageImageClick(chatMessage: CommunityChatMessage, imageItem: CommunityChatImage) {
-    if (!bookmark.isMobile || !messageHasActions(chatMessage)) {
-      openImagePreview(imageItem);
-      return;
-    }
-    openMobileMessageActions(chatMessage, imageItem);
   }
 
   function handleMessageAttachmentImageClick(chatMessage: CommunityChatMessage, attachment: CommunityChatAttachment) {
@@ -3195,29 +3357,20 @@
       }
       return;
     }
-    const imageItem = attachmentToImage(attachment);
-    if (imageItem) handleMessageImageClick(chatMessage, imageItem);
-  }
-
-  function handleMessageTap(event: MouseEvent, chatMessage: CommunityChatMessage) {
-    if (!bookmark.isMobile || !messageHasActions(chatMessage)) return;
-    const target = event.target instanceof HTMLElement ? event.target : null;
-    if (target?.closest('button, a, input, textarea, [role="button"], [role="menuitem"]')) return;
-    const selection = window.getSelection?.();
-    if (selection && !selection.isCollapsed) return;
-    openMobileMessageActions(chatMessage);
+    const gallery = chatMessages.value.flatMap((item) =>
+      item.status === 'active' ? messageAttachments(item).filter((file) => attachmentToImage(file)) : [],
+    );
+    openFileAttachmentPreview(attachment, gallery);
   }
 
   function handleMobileMessageAction(action: MobilePageActionItem) {
     const target = mobileMessageActionTarget.value;
     if (!target) return;
-    const imageTarget = mobileMessageActionImageTarget.value;
     // 抽屉会先释放移动端 history 占位，再异步派发 action。目标消息必须保留到这里，
     // 不能在 v-model 变为 false 时提前清空；拿到稳定快照后即可释放引用。
     mobileMessageActionTarget.value = null;
-    mobileMessageActionImageTarget.value = null;
-    if (action.key === 'preview-image' && imageTarget) {
-      openImagePreview(imageTarget);
+    if (action.key === 'download-attachment') {
+      downloadMessageAttachment(target);
       return;
     }
     if (action.key === 'like') {
@@ -3662,6 +3815,7 @@
     const clientRequestId = pendingPollClientRequestIds.get(payloadKey) || createCommunityChatClientRequestId();
     pendingPollClientRequestIds.set(payloadKey, clientRequestId);
     pollSubmitting.value = true;
+    const confirmSend = beginRoomSend({ preview: false });
     try {
       const response = await sendCommunityChatMessage(roomSlug, {
         clientRequestId,
@@ -3676,11 +3830,9 @@
       });
       const sentMessage = response.data?.message as CommunityChatMessage | undefined;
       if (!sentMessage) throw new Error('COMMUNITY_CHAT_POLL_CREATE_INVALID');
-      if (roomSlug === selectedRoomSlug.value) mergeLatest([sentMessage]);
       pendingPollClientRequestIds.clear();
       pollComposerVisible.value = false;
-      await scrollToBottom();
-      void markLatestRead();
+      await confirmSend([sentMessage]);
       void recordOperation({ module: '公共聊天室', operation: 'Root 发起聊天室投票' });
       message.success(t('communityChat.poll.createSuccess'));
     } catch (error: any) {
@@ -3738,19 +3890,27 @@
 
   async function recallMessage(chatMessage: CommunityChatMessage) {
     if (messageActionBusyId.value) return;
+    const identity = realtimeIdentityKey.value;
     const reeditSnapshot = createReeditDraftSnapshot(chatMessage);
+    const originals = reeditSnapshot?.imageIds.map((publicId) => ({
+      publicId,
+      sourceFile: sentImages.value.get(publicId)?.file,
+    }));
     messageActionBusy.value = { publicId: chatMessage.publicId, action: 'recall' };
     try {
       const response = await recallCommunityChatMessage(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_CHAT_RECALL_FAILED');
+      if (isUnmounted || identity !== realtimeIdentityKey.value) return;
       historyVisibilityRevision.value++;
       if (reeditSnapshot) {
         const recalledAt = new Date(String(response.data?.recalledAt || '')).getTime();
         const recallBaseTime = Number.isFinite(recalledAt) ? recalledAt : communityClock.value;
+        const expiresAt = recallBaseTime + COMMUNITY_CHAT_REEDIT_WINDOW_MS;
+        if (originals) cacheReeditImages(originals, expiresAt - serverClockOffsetMs.value);
         const nextSnapshots = new Map(recalledDraftSnapshots.value);
         nextSnapshots.set(chatMessage.publicId, {
           ...reeditSnapshot,
-          expiresAt: recallBaseTime + COMMUNITY_CHAT_REEDIT_WINDOW_MS,
+          expiresAt,
         });
         recalledDraftSnapshots.value = nextSnapshots;
       }
@@ -3794,10 +3954,16 @@
     try {
       const response = await deleteCommunityChatMessage(chatMessage.publicId);
       if (response?.status !== 200) throw new Error('COMMUNITY_CHAT_DELETE_FAILED');
+      recalledDraftSnapshots.value.delete(chatMessage.publicId);
+      for (const attachment of messageAttachments(chatMessage)) sentImages.value.delete(attachment.publicId);
       historyVisibilityRevision.value++;
       mobileMessageActionsVisible.value = false;
       if (replyTarget.value?.publicId === chatMessage.publicId) cancelReply();
-      chatMessages.value = chatMessages.value.filter((item) => item.publicId !== chatMessage.publicId);
+      chatMessages.value = chatMessages.value
+        .filter((item) => item.publicId !== chatMessage.publicId)
+        .map((item) => item.reply?.publicId === chatMessage.publicId
+          ? { ...item, reply: { ...item.reply, status: 'deleted', content: '', attachment: undefined } }
+          : item);
       if (recalledExpandedMessageIds.value.has(chatMessage.publicId)) {
         const nextExpandedIds = new Set(recalledExpandedMessageIds.value);
         nextExpandedIds.delete(chatMessage.publicId);
@@ -3831,9 +3997,25 @@
       hasAttachments: messageHasAttachments(chatMessage),
       hasSticker: chatMessage.messageKind === 'sticker' || Boolean(chatMessage.sticker),
       hasPoll: chatMessage.messageKind === 'poll' || Boolean(chatMessage.poll),
+      attachment: messageHasText(chatMessage) ? undefined : chatReplyAttachment(messageAttachments(chatMessage)),
     };
     pendingClientRequestId.value = null;
     void nextTick(() => composerInput.value?.focus());
+  }
+
+  const composerReplyTarget = computed(() => (isDirect.value ? directReply.value : replyTarget.value));
+
+  function startDirectReply(target: CommunityChatMessageReply) {
+    if (!directCanPost.value || directSending.value) return;
+    directComposer.setReply(target);
+    void nextTick(() => composerInput.value?.focus());
+  }
+
+  function clearDeletedDirectReply(publicId: string, attachmentIds: string[] = []) {
+    if (filePreviewGallery.value?.items.some((file) => attachmentIds.includes(file.publicId))) closeFileAttachmentPreview();
+    if (imageViewerImages.value.some((image) => attachmentIds.includes(image.publicId))) resetImagePreview();
+    historyVisibilityRevision.value++;
+    if (directReply.value?.publicId === publicId) directComposer.setReply();
   }
 
   function cancelReply() {
@@ -4071,9 +4253,11 @@
   }
 
   function insertEmoji(emoji: string) {
+    if (isDirect.value && (!directCanPost.value || directSending.value)) return;
+    const inlineEmojiCount = isDirect.value ? directComposer.inlineEmojiCount.value : draftInlineEmojiCount.value;
     if (
       resolveCommunityChatInlineEmoji(emoji) &&
-      draftInlineEmojiCount.value >= COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE
+      inlineEmojiCount >= COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE
     ) {
       message.warning(
         t('communityChat.emoji.limit', {
@@ -4084,11 +4268,12 @@
     }
     if (!composerInput.value?.replaceSelection(emoji)) return;
     rememberEmoji(emoji);
-    pendingClientRequestId.value = null;
+    if (!isDirect.value) pendingClientRequestId.value = null;
     expressionPanelOpen.value = false;
     closeMentionSuggestions();
+    const scope = composerScope.value;
     void nextTick(() => {
-      composerInput.value?.focus();
+      if (scope === composerScope.value) composerInput.value?.focus();
     });
   }
 
@@ -4107,24 +4292,44 @@
     imageViewerVisible.value = true;
   }
 
-  function openFileAttachmentPreview(attachment: CommunityChatAttachment) {
+  function resetImagePreview() {
+    imageViewerVisible.value = false;
+    imageViewerTracksChatSequence.value = false;
+    imageViewerImages.value = [];
+    imageViewerInitialPublicId.value = '';
+  }
+
+  function openFileAttachmentPreview(
+    attachment: CommunityChatAttachment,
+    gallery: CommunityChatAttachment[] = [attachment],
+    peerId?: string,
+  ) {
     if (attachment.availability !== 'available') return;
-    if (getCloudPreviewType(attachment) === 'unsupported') {
-      void downloadFileAttachment(attachment);
-      return;
-    }
-    filePreviewAttachment.value = { ...attachment };
+    const index = gallery.findIndex((item) => item.publicId === attachment.publicId);
+    filePreviewGallery.value = { items: index < 0 ? [attachment] : gallery, peerId };
+    filePreviewIndex.value = Math.max(0, index);
     filePreviewVisible.value = true;
+  }
+
+  function openDirectFilePreview(attachment: CommunityChatAttachment, gallery: CommunityChatAttachment[]) {
+    if (directPeerId.value) openFileAttachmentPreview(attachment, gallery, directPeerId.value);
+  }
+
+  function stepFilePreview(direction: -1 | 1) {
+    const length = filePreviewGallery.value?.items.length || 0;
+    if (length > 1) filePreviewIndex.value = (filePreviewIndex.value + direction + length) % length;
   }
 
   function closeFileAttachmentPreview() {
     filePreviewVisible.value = false;
-    filePreviewAttachment.value = null;
+    filePreviewGallery.value = undefined;
   }
 
   function handleFilePreviewExpired() {
     const publicId = filePreviewAttachment.value?.publicId;
-    if (publicId) markMessageAttachmentExpired(publicId);
+    if (publicId && filePreviewGallery.value?.peerId) directTimeline.value?.markAttachmentExpired(publicId);
+    else if (publicId) markMessageAttachmentExpired(publicId);
+    if (historyOpen.value) historyVisibilityRevision.value++;
     closeFileAttachmentPreview();
     message.warning(t('communityChat.attachment.resourceExpired'));
   }
@@ -4144,14 +4349,17 @@
     });
   }
 
-  function communityChatAttachmentErrorStatus(error: any) {
+  function communityChatErrorStatus(error: any) {
     return Number(error?.response?.status || error?.status || error?.response?.data?.status || 0);
   }
 
   async function downloadFileAttachment(attachment: CommunityChatAttachment) {
-    if (attachment.availability !== 'available') return;
+    if (attachment.availability !== 'available' || downloadingAttachmentIds.value.has(attachment.publicId)) return;
+    downloadingAttachmentIds.value.add(attachment.publicId);
     try {
-      const response = await getCommunityChatFileDownload(attachment.publicId);
+      const response = attachment.kind === 'image'
+        ? await getCommunityChatImageDownload(attachment.publicId, true)
+        : await getCommunityChatFileDownload(attachment.publicId, undefined, true);
       const downloadUrl = String(response?.data?.downloadUrl || '');
       if (response?.status !== 200 || !downloadUrl) throw new Error('COMMUNITY_CHAT_FILE_DOWNLOAD_FAILED');
       if (requestAndroidDownload(downloadUrl, attachment.fileName)) {
@@ -4168,21 +4376,20 @@
       link.remove();
       message.success(t('common.downloadStarted'));
     } catch (error: any) {
-      if (communityChatAttachmentErrorStatus(error) === 410) {
+      if (communityChatErrorStatus(error) === 410) {
         markMessageAttachmentExpired(attachment.publicId);
         if (filePreviewAttachment.value?.publicId === attachment.publicId) closeFileAttachmentPreview();
         message.warning(t('communityChat.attachment.resourceExpired'));
         return;
       }
       message.error(error?.response?.data?.msg || error?.message || t('communityChat.attachment.downloadFailed'));
+    } finally {
+      downloadingAttachmentIds.value.delete(attachment.publicId);
     }
   }
 
   function syncComposerInputHeight() {
-    composerInput.value?.syncHeight(
-      dimension(COMPOSER_INPUT_MIN_HEIGHT, 'layout'),
-      dimension(COMPOSER_INPUT_MAX_HEIGHT, 'layout'),
-    );
+    composerInput.value?.syncHeight();
   }
 
   watch(
@@ -4494,6 +4701,14 @@
   }
 
   function previewPendingAttachment(attachment: CommunityChatPendingAttachment) {
+    if (isDirect.value) {
+      const images = directFiles.value.flatMap((file) =>
+        file.url ? [{ publicId: file.publicId, url: file.url, width: 0, height: 0, fileName: file.fileName }] : [],
+      );
+      const image = images.find((file) => file.publicId === attachment.publicId);
+      if (image) openImagePreview(image, images);
+      return;
+    }
     const imageItem = attachmentToImage(attachment);
     if (!imageItem) return;
     const images = pendingAttachments.value
@@ -4857,6 +5072,8 @@
         role: authorRole,
         avatar: currentAvatar || previousAuthor?.avatar || '',
         frameId: previousAuthor?.frameId || null,
+        lifetimeMember: currentGrowth.value?.memberActive ?? previousAuthor?.lifetimeMember,
+        chatBubbleId: previousAuthor?.chatBubbleId,
         level: previousAuthor?.level || 1,
         levelName: previousAuthor?.levelName || '蒙童',
         title: previousAuthor?.title || null,
@@ -4914,14 +5131,33 @@
       mentions: mentionSnapshot.map((target) => target.name),
       mentionEveryone: mentionEveryoneSnapshot,
     });
+    const hasText = messageHasText(optimisticMessage);
+    const parts = groupCommunityChatAttachments(optimisticAttachments, { hasText, groupTextWithImages: true });
+    const splitAttachments = parts.length > 1;
+    const groupTextWithImages = splitAttachments && hasText && parts[0].attachments.length > 0;
+    const optimisticMessages: CommunityChatMessage[] = splitAttachments
+      ? parts.map((part, index) => ({
+          ...optimisticMessage,
+          publicId: index === 0 ? optimisticPublicId : `${optimisticPublicId}-attachment-${index}`,
+          batchId: optimisticPublicId,
+          content: part.hasText ? optimisticMessage.content : '',
+          attachments: part.attachments,
+          images: [],
+          reply: index === 0 ? optimisticMessage.reply : null,
+          mentions: part.hasText ? optimisticMessage.mentions : [],
+          mentionEveryone: part.hasText && optimisticMessage.mentionEveryone,
+        }))
+      : [optimisticMessage];
+    const optimisticIds = new Set(optimisticMessages.map((item) => item.publicId));
     draftSession.sending = true;
-    chatMessages.value = [...chatMessages.value, optimisticMessage];
+    chatMessages.value = [...chatMessages.value, ...optimisticMessages];
     draftSession.text = '';
     draftSession.replyTarget = null;
     draftSession.mentionTargets = [];
     draftSession.mentionEveryone = false;
     draftSession.pendingAttachments = [];
     touchCommunityChatDraftSession(draftSession);
+    const confirmSend = beginRoomSend();
     await revealOutgoingMessage();
     try {
       const payload = {
@@ -4933,19 +5169,27 @@
         ...(mentionEveryoneSnapshot ? { mentionEveryone: true } : {}),
         ...(imagePublicIds.length ? { imagePublicIds } : {}),
         ...(attachmentRefs.length ? { attachmentRefs } : {}),
+        ...(splitAttachments ? { splitAttachments: true } : {}),
+        ...(groupTextWithImages ? { groupTextWithImages: true } : {}),
       };
       const response = await sendCommunityChatMessage(roomSlug, payload);
+      const sentMessages = response.data?.messages as CommunityChatMessage[] | undefined;
       const sentMessage = response.data?.message as CommunityChatMessage | undefined;
-      if (!sentMessage) throw new Error('COMMUNITY_CHAT_SEND_RESPONSE_INVALID');
-      chatMessages.value = chatMessages.value.filter((item) => item.publicId !== optimisticPublicId);
-      if (roomSlug === selectedRoomSlug.value) mergeLatest([sentMessage]);
-      draftSession.pendingClientRequestId = null;
-      if (messageViewport.shouldFollowLatest()) {
-        await scrollToBottom();
-        void markLatestRead();
+      const confirmed = Array.isArray(sentMessages) ? sentMessages : sentMessage ? [sentMessage] : null;
+      if (!confirmed) throw new Error('COMMUNITY_CHAT_SEND_RESPONSE_INVALID');
+      if (!isUnmounted && draftSession.identityKey === realtimeIdentityKey.value && imagePublicIds.length) {
+        const images = attachmentSnapshot.filter((item) => item.kind === 'image');
+        // 普通用户遵循服务端撤回期限。管理员没有截止时间，也只短暂保留原图。
+        const deadline = Date.parse(confirmed[0]?.recallDeadlineAt || '');
+        cacheReeditImages(images, Number.isFinite(deadline)
+          ? deadline - serverClockOffsetMs.value
+          : Date.now() + COMMUNITY_CHAT_REEDIT_WINDOW_MS);
       }
+      chatMessages.value = chatMessages.value.filter((item) => !optimisticIds.has(item.publicId));
+      draftSession.pendingClientRequestId = null;
+      await confirmSend(confirmed);
     } catch (error: any) {
-      chatMessages.value = chatMessages.value.filter((item) => item.publicId !== optimisticPublicId);
+      chatMessages.value = chatMessages.value.filter((item) => !optimisticIds.has(item.publicId));
       // 输入框发送期间保持可编辑：失败的消息放回草稿前部，不覆盖期间新输入的内容。
       const typedDuringSend = draftSession.text;
       const mentionsDuringSend = draftSession.mentionTargets.filter(
@@ -4970,6 +5214,12 @@
   }
 
   async function sendSticker(sticker: CommunityChatSticker) {
+    if (isDirect.value) {
+      if (!directCanPost.value || directSending.value || directUploading.value) return;
+      expressionPanelOpen.value = false;
+      await directComposer.send(sticker);
+      return;
+    }
     const roomSlug = selectedRoomSlug.value;
     if (!roomSlug || !canPostCurrentRoom.value || sending.value || !sticker.key) return;
     const draftSession = composerDraftSession.value;
@@ -4990,6 +5240,7 @@
     touchCommunityChatDraftSession(draftSession);
     expressionPanelOpen.value = false;
     chatMessages.value = [...chatMessages.value, optimisticMessage];
+    const confirmSend = beginRoomSend();
     await revealOutgoingMessage();
     try {
       const response = await sendCommunityChatMessage(roomSlug, {
@@ -5003,11 +5254,7 @@
       const sentMessage = response.data?.message as CommunityChatMessage | undefined;
       if (!sentMessage) throw new Error('COMMUNITY_CHAT_SEND_RESPONSE_INVALID');
       chatMessages.value = chatMessages.value.filter((item) => item.publicId !== optimisticPublicId);
-      if (roomSlug === selectedRoomSlug.value) mergeLatest([sentMessage]);
-      if (messageViewport.shouldFollowLatest()) {
-        await scrollToBottom();
-        void markLatestRead();
-      }
+      await confirmSend([sentMessage]);
     } catch (error: any) {
       chatMessages.value = chatMessages.value.filter((item) => item.publicId !== optimisticPublicId);
       draftSession.replyTarget = replySnapshot;
@@ -5063,17 +5310,31 @@
   }
 
   watch(
-    () => props.rooms.map((room) => room.slug).join('|'),
+    [() => props.rooms.map((room) => room.slug).join('|'), () => props.roomSlug, directPeerId],
     () => {
-      if (!props.rooms.some((room) => room.slug === selectedRoomSlug.value)) {
-        selectedRoomSlug.value = props.rooms[0]?.slug || '';
+      const requestedRoom = props.rooms.find((room) => room.slug === props.roomSlug);
+      const room = requestedRoom || defaultRoom.value;
+      selectedRoomSlug.value = isDirect.value ? '' : room?.slug || '';
+      if (selectedRoomSlug.value || !props.rooms.some((item) => item.slug === socketRoomSlug.value)) {
+        socketRoomSlug.value = room?.slug || '';
       }
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   );
+
+  watch(directPeerId, () => {
+    directPeer.value = undefined;
+    resetImagePreview();
+    closeFileAttachmentPreview();
+    expressionPanelOpen.value = false;
+    composerIsComposing.value = false;
+    void nextTick(syncComposerInputHeight);
+  }, { flush: 'sync' });
 
   watch(realtimeIdentityKey, (nextIdentity, previousIdentity) => {
     if (!previousIdentity || nextIdentity === previousIdentity) return;
+    sentImages.value.clear();
+    recalledDraftSnapshots.value.clear();
     rememberReadingPosition();
     bindComposerDraftSession(nextIdentity, selectedRoomSlug.value);
     expressionPanelOpen.value = false;
@@ -5091,9 +5352,12 @@
     selectedRoomSlug,
     (nextRoomSlug) => {
       rememberReadingPosition();
+      loadGeneration++;
       resetComposerDragState();
       bindComposerDraftSession(realtimeIdentityKey.value, nextRoomSlug);
       chatMessages.value = [];
+      initialLoading.value = false;
+      olderLoading.value = false;
       hasMore.value = false;
       nextBefore.value = null;
       nextAfter.value = null;
@@ -5106,14 +5370,11 @@
       messageActionBusy.value = null;
       mobileMessageActionsVisible.value = false;
       mobileMessageActionTarget.value = null;
-      mobileMessageActionImageTarget.value = null;
-      imageViewerVisible.value = false;
-      imageViewerTracksChatSequence.value = false;
-      imageViewerImages.value = [];
-      imageViewerInitialPublicId.value = '';
+      resetImagePreview();
+      closeFileAttachmentPreview();
       releaseMessageImagePreloads({ clearReady: true });
       closeCommunityProfile({ reset: true });
-      pendingNewMessageCount.value = 0;
+      guestNewMessageCount.value = 0;
       distanceFromBottom.value = 0;
       focusedMessagePublicId.value = '';
       transientFocusedMessagePublicId.value = '';
@@ -5390,6 +5651,8 @@
   onBeforeUnmount(() => {
     if (!readingPositionCapturedForLeave) rememberReadingPosition();
     isUnmounted = true;
+    sentImages.value.clear();
+    recalledDraftSnapshots.value.clear();
     stopRefocusAfterDuplicateNavigation();
     cancelAvatarLongPress();
     clearAvatarClickSuppression();
@@ -5422,16 +5685,14 @@
     window.removeEventListener('pageshow', handleReadReceiptWindowFocus);
     window.removeEventListener('resize', syncComposerInputHeight);
     mobileMessageActionTarget.value = null;
-    mobileMessageActionImageTarget.value = null;
-    imageViewerVisible.value = false;
-    imageViewerTracksChatSequence.value = false;
-    imageViewerImages.value = [];
+    resetImagePreview();
     releaseMessageImagePreloads({ clearReady: true });
   });
 </script>
 
 <style scoped lang="less">
   @import (reference) '@/assets/css/workspace-surfaces.less';
+  @import (reference) '@/components/communityChat/memberChatBubble.less';
 
   .community-workspace {
     .workspace-open-surface();
@@ -5449,137 +5710,6 @@
   .community-workspace.has-history {
     // 窄屏同时给聊天和记录保留可操作宽度。
     --chat-history-track: min(var(--chat-history-width, var(--ui-layout-340, 340px)), 42%);
-  }
-
-  .community-workspace.has-room-list {
-    grid-template-columns: var(--ui-layout-270, 270px) minmax(0, 1fr) var(--chat-history-track);
-  }
-
-  .community-workspace__rooms {
-    min-width: 0;
-    overflow: auto;
-    padding: var(--ui-space-14, 14px) var(--ui-space-10, 10px);
-    border-right: 1px solid var(--surface-divider-color);
-    background: var(--workspace-panel-bg-color);
-  }
-
-  .community-workspace__rooms-heading {
-    min-width: 0;
-    padding: var(--ui-space-4, 4px) var(--ui-space-6, 6px) var(--ui-space-14, 14px);
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-  }
-
-  .community-workspace__rooms-mark {
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    flex: 0 0 var(--ui-layout-36, 36px);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--primary-color);
-    border-radius: 12px;
-    color: #fff;
-    background: var(--primary-color);
-  }
-
-  .community-workspace__rooms-heading > div {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-2, 2px);
-  }
-
-  .community-workspace__rooms-heading strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-14, 14px);
-  }
-
-  .community-workspace__rooms-heading span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .community-workspace__room-list {
-    display: grid;
-    gap: var(--ui-space-5, 5px);
-  }
-
-  .community-room-button {
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-62, 62px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-9, 9px);
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid transparent !important;
-    border-radius: 13px;
-    color: var(--text-color);
-    background: transparent !important;
-    text-align: left;
-    line-height: normal;
-  }
-
-  .community-room-button.is-current {
-    border-color: var(--primary-color) !important;
-    color: var(--primary-color);
-    background: var(--card-background) !important;
-  }
-
-  .community-room-button__symbol {
-    width: var(--ui-layout-31, 31px);
-    height: var(--ui-layout-31, 31px);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    color: var(--desc-color);
-    background: var(--card-background);
-    font-weight: 800;
-  }
-
-  .community-room-button.is-current .community-room-button__symbol {
-    border-color: var(--primary-color);
-    color: #fff;
-    background: var(--primary-color);
-  }
-
-  .community-room-button__copy {
-    min-width: 0;
-    display: grid;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .community-room-button__copy strong,
-  .community-room-button__copy small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .community-room-button__copy strong {
-    font-size: var(--ui-font-13, 13px);
-  }
-
-  .community-room-button__copy small {
-    color: var(--desc-color);
-    font-size: var(--ui-font-10, 10px);
-  }
-
-  .community-room-button__badge {
-    min-width: var(--ui-layout-18, 18px);
-    height: var(--ui-layout-18, 18px);
-    padding: 0 var(--ui-space-5, 5px);
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px solid var(--card-background);
-    border-radius: 999px;
-    color: var(--danger-fill-fg, #fff);
-    background: var(--danger-fill-bg, #d93b3b);
-    font-size: var(--ui-font-9, 9px);
   }
 
   .community-workspace__conversation {
@@ -5701,6 +5831,21 @@
     border-radius: 10px;
     color: var(--primary-color);
     font-weight: 800;
+  }
+
+  .community-conversation-header__avatar.b_btn {
+    flex: 0 0 var(--ui-layout-36, 36px);
+    width: var(--ui-layout-36, 36px);
+    height: var(--ui-layout-36, 36px);
+    min-width: 0;
+    padding: 0;
+  }
+
+  .direct-composer__error {
+    margin: 0;
+    padding: 0 var(--ui-space-12, 12px) var(--ui-space-8, 8px);
+    color: var(--danger-color);
+    font-size: var(--ui-font-12, 12px);
   }
 
   .community-conversation-header__title > div {
@@ -5853,39 +5998,11 @@
   }
 
   .community-workspace:not(.has-history) {
-    .community-message-list__content,
-    .community-composer {
+    --chat-jump-offset: var(--chat-lane-shift, 0px);
+
+    .community-message-list__content {
       margin-inline-start: var(--chat-lane-closed-start, auto);
     }
-
-    .community-message-list__new {
-      left: calc(50% - var(--chat-lane-shift, 0px));
-    }
-  }
-
-  .community-message-list__new {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    z-index: 1;
-    min-height: var(--ui-layout-36, 36px);
-    gap: var(--ui-space-6, 6px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
-    transform: translateX(-50%);
-    border: 1px solid var(--primary-color) !important;
-    border-radius: 999px;
-    color: var(--primary-color);
-    background: var(--card-background) !important;
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .community-message-list__new--unread {
-    border-color: var(--primary-color) !important;
-    color: var(--primary-contrast-color, #fff);
-    background: var(--primary-color) !important;
-    box-shadow: 0 8px 20px rgb(0 0 0 / 12%);
   }
 
   .community-message-list__older {
@@ -5994,6 +6111,20 @@
     flex-direction: row-reverse;
   }
 
+  .community-message.is-batch-continuation {
+    padding-block: var(--ui-space-3, 3px);
+
+    .community-message__avatar {
+      height: 0;
+      min-height: 0;
+      visibility: hidden;
+    }
+
+    .community-message__meta {
+      display: none;
+    }
+  }
+
   .community-message.is-recall-compact {
     margin: var(--ui-space-1, 1px) auto var(--ui-space-5, 5px);
     padding: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
@@ -6042,8 +6173,7 @@
   .community-message__body {
     min-width: 0;
     max-width: min(
-      var(--ui-layout-680, 680px),
-      calc(var(--chat-lane-width, 100%) * 0.68),
+      var(--chat-message-max-width),
       calc(100% - var(--ui-layout-40, 40px) - var(--ui-space-15, 15px))
     );
     display: grid;
@@ -6097,6 +6227,14 @@
     align-items: center;
   }
 
+  .community-message__mobile-actions.b_btn {
+    flex: none;
+    min-width: var(--ui-control-44, 44px);
+    min-height: var(--ui-control-44, 44px);
+    padding: 0;
+    color: var(--desc-color);
+  }
+
   .community-message__primary.is-sticker-only .community-message__actions {
     top: 0;
   }
@@ -6123,6 +6261,7 @@
   .community-message__author-name {
     width: auto;
     height: auto;
+    gap: var(--ui-space-4, 4px);
     min-height: var(--ui-layout-20, 20px);
     padding: 0;
     line-height: var(--ui-layout-20, 20px);
@@ -6329,23 +6468,14 @@
     text-decoration-color: currentColor;
   }
 
-  .community-message__actions {
-    position: relative;
-    top: 4px;
-    z-index: 1;
-    flex: 0 0 auto;
-    min-height: var(--ui-layout-24, 24px);
-    width: fit-content;
-    padding: var(--ui-space-2, 2px);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-1, 1px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 8px;
-    background: var(--card-background);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.16s ease;
+  .community-message .community-message__content.is-member-bubble:not(.is-standalone-card) {
+    .member-chat-bubble();
+
+    .community-message__mention,
+    :deep(.chat-message-link:not(.chat-message-link--entry)) {
+      color: inherit;
+      text-decoration-color: currentColor;
+    }
   }
 
   .community-message:hover .community-message__actions,
@@ -6354,24 +6484,9 @@
     pointer-events: auto;
   }
 
-  .community-message__actions :deep(.b_btn) {
-    min-width: var(--ui-layout-29, 29px);
-    min-height: var(--ui-layout-27, 27px);
-    padding: var(--ui-space-3, 3px) var(--ui-space-6, 6px);
-    gap: var(--ui-space-4, 4px);
-    border: 0 !important;
-    border-radius: 6px;
-    color: var(--desc-color);
-    background: transparent !important;
-  }
-
   .community-message__action.is-selected {
     color: var(--primary-color) !important;
     background: var(--mobile-selected-bg, var(--workspace-panel-bg-color)) !important;
-  }
-
-  .community-message__action.is-danger {
-    color: var(--danger-color) !important;
   }
 
   .community-message__reactions {
@@ -6405,65 +6520,6 @@
     padding-inline: var(--ui-space-6, 6px);
   }
 
-  .community-composer {
-    width: 100%;
-    max-width: var(--chat-lane-width, 100%);
-    margin-inline: auto;
-    box-sizing: border-box;
-    padding: var(--ui-space-7, 7px) var(--chat-lane-gutter, var(--ui-space-24, 24px)) var(--ui-space-12, 12px);
-  }
-
-  .community-composer__surface {
-    width: 100%;
-    min-width: 0;
-    position: relative;
-    overflow: hidden;
-    box-sizing: border-box;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 14px;
-    background: var(--surface-page-bg, var(--background-color));
-    transition:
-      border-color 0.16s ease,
-      box-shadow 0.16s ease;
-  }
-
-  .community-composer__surface:focus-within {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 2px var(--primary-shadow-color, rgba(97, 92, 237, 0.12));
-  }
-
-  .community-composer__surface.is-drag-active {
-    border: 2px dashed var(--primary-color);
-  }
-
-  .community-composer__drop-overlay {
-    position: absolute;
-    inset: 5px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid var(--primary-color);
-    border-radius: 11px;
-    color: var(--primary-color);
-    background: var(--card-background);
-    pointer-events: none;
-  }
-
-  .community-composer__drop-overlay > span {
-    width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--primary-color);
-    border-radius: 10px;
-  }
-
-  .community-composer__drop-overlay strong {
-    font-size: var(--ui-font-12, 12px);
-  }
-
   .community-composer__mentions {
     padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) 0;
     display: flex;
@@ -6495,21 +6551,6 @@
     font-size: var(--ui-font-10, 10px);
   }
 
-  .community-composer__auxiliary {
-    min-width: 0;
-    padding: var(--ui-space-8, 8px) var(--ui-space-8, 8px) 0;
-    display: flex;
-  }
-
-  .community-composer__auxiliary > * {
-    width: 100%;
-  }
-
-  .community-composer__auxiliary {
-    padding-bottom: var(--ui-space-8, 8px);
-    border-bottom: 1px solid var(--surface-border-color);
-  }
-
   .community-composer__reply {
     margin: var(--ui-space-8, 8px) var(--ui-space-10, 10px) 0;
     padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px) var(--ui-space-7, 7px) var(--ui-space-10, 10px);
@@ -6523,6 +6564,7 @@
   }
 
   .community-composer__reply > div {
+    flex: 1;
     min-width: 0;
     display: grid;
     gap: var(--ui-space-2, 2px);
@@ -6545,13 +6587,6 @@
     font-size: var(--ui-font-10, 10px);
   }
 
-  .community-composer__input {
-    width: 100%;
-    min-width: 0;
-    display: block;
-    font-size: var(--ui-font-13, 13px);
-  }
-
   .community-composer__mention-anchor {
     width: 100%;
     min-width: 0;
@@ -6564,133 +6599,9 @@
     overflow: hidden;
   }
 
-  :global(.community-composer__expression-popover) {
-    width: var(--ui-layout-360, 360px);
-    max-width: calc(100% - 16px);
-    box-sizing: border-box;
-    overflow: hidden;
-  }
-
   :global(.community-composer__mention-popover.b-popover-fade-enter-from),
   :global(.community-composer__mention-popover.b-popover-fade-leave-to) {
     transform: none;
-  }
-
-  .community-composer__input.chat-composer-input__rich,
-  .community-composer__input :deep(.b-textarea) {
-    min-height: var(--ui-layout-42, 42px);
-    max-height: var(--ui-layout-112, 112px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px) var(--ui-space-2, 2px) !important;
-    resize: none;
-    border: 0 !important;
-    border-radius: 0;
-    outline: 0;
-    box-shadow: none !important;
-    background: transparent !important;
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.45;
-  }
-
-  .community-composer__input.chat-composer-input__rich:focus {
-    outline: 0;
-  }
-
-  .community-composer__toolbar,
-  .community-composer__tools,
-  .community-composer__actions {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-  }
-
-  .community-composer__toolbar {
-    min-height: var(--ui-layout-38, 38px);
-    padding: var(--ui-space-1, 1px) var(--ui-space-6, 6px) var(--ui-space-5, 5px) var(--ui-space-7, 7px);
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-  }
-
-  .community-composer__tools {
-    flex: 1 1 auto;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .community-composer__attach {
-    width: var(--ui-layout-32, 32px);
-    min-width: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    min-height: var(--ui-layout-32, 32px);
-    padding: 0;
-    display: grid;
-    place-items: center;
-    border: 1px solid transparent !important;
-    border-radius: 10px;
-    color: var(--desc-color);
-    background: transparent !important;
-  }
-
-  .community-composer__attach:hover,
-  .community-composer__attach:focus-visible,
-  .community-composer__attach.is-active {
-    border-color: var(--surface-border-color) !important;
-    color: var(--primary-color);
-    background: var(--workspace-panel-bg-color) !important;
-  }
-
-  .community-composer__attach.is-active {
-    border-color: var(--primary-color) !important;
-  }
-
-  .community-composer__upload-hint,
-  .community-composer__actions > span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-9, 9px);
-    line-height: 1.5;
-  }
-
-  .community-composer__actions {
-    flex: 0 0 auto;
-    gap: var(--ui-space-9, 9px);
-  }
-
-  .community-composer__actions > span {
-    min-width: var(--ui-layout-42, 42px);
-    text-align: right;
-  }
-
-  .community-composer__actions > span.is-near-limit {
-    color: var(--danger-color);
-    font-weight: 700;
-  }
-
-  .community-composer__send {
-    width: var(--ui-layout-34, 34px);
-    min-width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    min-height: var(--ui-layout-34, 34px);
-    padding: 0;
-    display: grid;
-    place-items: center;
-    border-radius: 12px;
-  }
-
-  .community-composer__send :deep(.btn-spinner) {
-    margin-right: 0;
-  }
-
-  .community-composer__locked {
-    width: 100%;
-    min-height: var(--ui-layout-44, 44px);
-    box-sizing: border-box;
-    padding: 0 var(--ui-space-12, 12px);
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 12px;
-    color: var(--desc-color);
-    background: var(--workspace-panel-bg-color);
-    font-size: var(--ui-font-12, 12px);
   }
 
   .community-composer__guest {
@@ -6729,56 +6640,6 @@
   }
 
   @media (max-width: 767px) {
-    .community-workspace.has-room-list {
-      grid-template-columns: minmax(0, 1fr) var(--chat-history-track);
-      grid-template-rows: auto minmax(0, 1fr);
-    }
-
-    .community-workspace__rooms {
-      grid-column: 1 / -1;
-      padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px) var(--ui-space-8, 8px);
-      overflow-x: auto;
-      overflow-y: hidden;
-      border-right: 0;
-      border-bottom: 1px solid var(--surface-divider-color);
-      background: var(--card-background);
-    }
-
-    .community-workspace__rooms-heading {
-      display: none;
-    }
-
-    .community-workspace__room-list {
-      width: max-content;
-      display: flex;
-      gap: var(--ui-space-7, 7px);
-    }
-
-    .community-room-button {
-      width: auto;
-      min-width: 128px;
-      min-height: 43px;
-      padding: var(--ui-space-5, 5px) var(--ui-space-8, 8px);
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      border-color: var(--surface-border-color) !important;
-      border-radius: 12px;
-    }
-
-    .community-room-button__symbol {
-      width: 27px;
-      height: 27px;
-      border-radius: 9px;
-    }
-
-    .community-room-button__copy small {
-      display: none;
-    }
-
-    .community-room-button__copy strong {
-      max-width: 86px;
-      font-size: 12px;
-    }
-
     .community-conversation-header {
       height: var(--chat-header-height, 52px);
       min-height: var(--chat-header-height, 52px);
@@ -6884,70 +6745,6 @@
       display: none;
     }
 
-    .community-composer {
-      padding: var(--ui-space-5, 5px) var(--chat-lane-gutter, var(--ui-space-8, 8px))
-        calc(var(--ui-space-8, 8px) + env(safe-area-inset-bottom));
-    }
-
-    .community-composer__surface {
-      border-radius: 13px;
-    }
-
-    .community-composer__auxiliary {
-      padding-inline: var(--ui-space-6, 6px);
-    }
-
-    .community-composer__input.chat-composer-input__rich,
-    .community-composer__input :deep(.b-textarea) {
-      min-height: 42px;
-      max-height: 96px;
-      padding: var(--ui-space-7, 7px) var(--ui-space-9, 9px) var(--ui-space-1, 1px) !important;
-    }
-
-    .community-composer__toolbar {
-      min-height: 36px;
-      padding: var(--ui-space-1, 1px) var(--ui-space-5, 5px) var(--ui-space-4, 4px) var(--ui-space-6, 6px);
-      gap: var(--ui-space-7, 7px);
-    }
-
-    .community-composer__tools {
-      gap: var(--ui-space-5, 5px);
-    }
-
-    .community-composer__attach,
-    .community-composer__send {
-      width: 34px;
-      min-width: 34px;
-      height: 34px;
-      min-height: 34px;
-    }
-
-    .community-composer__upload-hint {
-      font-size: 8px;
-    }
-
-    .community-composer__actions {
-      gap: var(--ui-space-5, 5px);
-    }
-
-    .community-composer__actions > span {
-      min-width: 38px;
-      font-size: 8px;
-    }
-
-    .has-history .community-composer__toolbar {
-      flex-wrap: wrap;
-    }
-
-    .has-history .community-composer__actions {
-      margin-inline-start: auto;
-    }
-
-    .has-history .community-composer__upload-hint {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
     .community-composer__guest {
       min-height: 64px;
       padding: var(--ui-space-7, 7px) var(--ui-space-8, 8px) var(--ui-space-7, 7px) var(--ui-space-10, 10px);
@@ -6972,9 +6769,6 @@
       --community-message-content-width: 97%;
     }
 
-    .community-composer__upload-hint {
-      display: none;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

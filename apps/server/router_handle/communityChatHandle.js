@@ -1,3 +1,5 @@
+import * as direct from '../util/services/communityDirectService.js';
+import { publicProfile } from '../util/communityFeed/profiles.js';
 import { L, reqLang, resultData } from '../util/common.js';
 import { sendProfileAvatar } from '../util/profileAvatarResponse.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
@@ -25,6 +27,8 @@ import {
   pinCommunityChatMessage,
   recallCommunityChatMessage,
   searchCommunityChatMessages,
+  searchCommunityChatHistory,
+  listCommunityChatHistorySenders,
   toggleCommunityChatMessageLike,
   unpinCommunityChatMessage,
 } from '../util/services/communityChatMessageService.js';
@@ -67,6 +71,7 @@ import {
 import { sendPreviewError } from './filePreviewHandle.js';
 import {
   blockCommunityChatMessageAuthor,
+  blockCommunityChatPeer,
   listCommunityChatBlocks,
   listCommunityChatReports,
   reportCommunityChatMessage,
@@ -215,10 +220,55 @@ export async function acceptRules(req, res) {
   }
 }
 
+function directHandler(operation, { redirect = false } = {}) {
+  return async (req, res) => {
+    if (rejectAdminPreview(req, res) || !requireRegistered(req, res)) return;
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const data = await operation({
+        user: req.user,
+        peerId: req.params.peerId,
+        messagePublicId: req.params.messagePublicId,
+        filePublicId: req.params.publicId,
+        input: req.method === 'GET' ? req.query : req.body || {},
+        before: req.query.before,
+      });
+      return redirect ? res.redirect(302, data.signedUrl) : res.send(resultData(data));
+    } catch (error) {
+      return sendError(req, res, error);
+    }
+  };
+}
+export const directProfile = directHandler(direct.directProfile);
+export const directContact = directHandler(direct.directContact);
+export const directDirectory = directHandler(direct.directDirectory);
+export const directMessages = directHandler(direct.directMessages);
+export const sendDirect = directHandler(direct.sendDirect);
+export const recallDirectMessage = directHandler(direct.recallDirectMessage);
+export const deleteDirectMessage = directHandler(direct.deleteDirectMessage);
+export const searchDirect = directHandler(direct.searchDirect);
+export const readDirect = directHandler(direct.readDirect);
+export const updateDirectPreferences = directHandler(direct.updateDirectPreferences);
+export const directFileDownload = directHandler(direct.directFileDownload);
+export const directFileImage = directHandler(direct.directFileImage, { redirect: true });
+export const directStickerContent = directHandler(direct.directStickerContent, { redirect: true });
+export const saveDirectSticker = directHandler(direct.saveDirectSticker);
+export const blockDirectPeer = directHandler(blockCommunityChatPeer);
+
 export async function rooms(req, res) {
   if (rejectAdminPreview(req, res)) return;
   try {
-    return res.send(resultData(await listCommunityChatRooms({ user: req.user, locale: reqLang(req) })));
+    const directory = await listCommunityChatRooms({ user: req.user, locale: reqLang(req) });
+    if (
+      directory.messagingEnabled &&
+      directory.access.authenticated &&
+      directory.access.canRead &&
+      directory.access.canEnter
+    ) {
+      directory.direct = await direct.directDirectory({ user: req.user, accessChecked: true });
+    }
+    res.set('Cache-Control', 'private, no-store');
+    return res.send(resultData(directory));
   } catch (error) {
     return sendError(req, res, error);
   }
@@ -279,12 +329,13 @@ export async function searchMessages(req, res) {
   if (rejectAdminPreview(req, res)) return;
   res.set('Cache-Control', 'no-store');
   try {
-    const data = await searchCommunityChatMessages({
-      user: req.user,
-      roomSlug: req.params?.slug,
-      query: req.body?.query,
-      before: req.body?.before,
-    });
+    const context = { user: req.user, roomSlug: req.params?.slug };
+    const input = req.body || {};
+    const data = input.senders === true
+      ? await listCommunityChatHistorySenders({ ...context, query: input.query })
+      : input.kind !== undefined
+        ? await searchCommunityChatHistory({ ...context, input })
+        : await searchCommunityChatMessages({ ...context, query: input.query, before: input.before });
     return res.send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);
@@ -321,6 +372,8 @@ export async function createMessage(req, res) {
       mentionMessagePublicIds: req.body?.mentionMessagePublicIds,
       imagePublicIds: req.body?.imagePublicIds,
       attachmentRefs: req.body?.attachmentRefs,
+      splitAttachments: req.body?.splitAttachments,
+      groupTextWithImages: req.body?.groupTextWithImages,
       poll: req.body?.poll,
     });
     return res.send(resultData(data, 200, L(req, '消息已发送', 'Message sent')));
@@ -548,6 +601,21 @@ export async function image(req, res) {
   }
 }
 
+export async function imageDownload(req, res) {
+  if (rejectAdminPreview(req, res)) return;
+  try {
+    const { signedUrl, expiresIn } = await getCommunityChatImageDownload({
+      user: req.user,
+      imagePublicId: req.params?.publicId,
+      asAttachment: req.body?.asAttachment === true,
+    });
+    res.set('Cache-Control', 'private, no-store');
+    return res.send(resultData({ downloadUrl: signedUrl, expiresIn }));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+
 export async function discardImage(req, res) {
   if (rejectAdminPreview(req, res) || !requireRegistered(req, res)) return;
   try {
@@ -603,7 +671,11 @@ export async function discardFile(req, res) {
 export async function fileDownload(req, res) {
   if (rejectAdminPreview(req, res)) return;
   try {
-    const data = await getCommunityChatFileDownload({ user: req.user, filePublicId: req.params?.publicId });
+    const data = await getCommunityChatFileDownload({
+      user: req.user,
+      filePublicId: req.params?.publicId,
+      asAttachment: req.body?.asAttachment === true,
+    });
     return res.send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);
@@ -611,7 +683,10 @@ export async function fileDownload(req, res) {
 }
 
 async function communityChatPreviewSource(req) {
-  return getCommunityChatFileSource({ user: req.user, filePublicId: req.params?.publicId });
+  const input = { user: req.user, filePublicId: req.params?.publicId };
+  return req.params?.peerId
+    ? direct.getDirectFileSource({ ...input, peerId: req.params.peerId })
+    : getCommunityChatFileSource(input);
 }
 
 function publicCommunityChatPreviewState(data, source) {
@@ -619,7 +694,8 @@ function publicCommunityChatPreviewState(data, source) {
 }
 
 export async function resolveFilePreview(req, res) {
-  if (rejectAdminPreview(req, res)) return;
+  if (rejectAdminPreview(req, res) || (req.params?.peerId && !requireRegistered(req, res))) return;
+  if (req.params?.peerId) res.set('Cache-Control', 'private, no-store');
   try {
     const source = await communityChatPreviewSource(req);
     const data = await resolvePreviewArtifact({
@@ -636,7 +712,8 @@ export async function resolveFilePreview(req, res) {
 }
 
 export async function prepareFilePreview(req, res) {
-  if (rejectAdminPreview(req, res)) return;
+  if (rejectAdminPreview(req, res) || (req.params?.peerId && !requireRegistered(req, res))) return;
+  if (req.params?.peerId) res.set('Cache-Control', 'private, no-store');
   try {
     const source = await communityChatPreviewSource(req);
     const data = await preparePreviewArtifact({
@@ -654,7 +731,8 @@ export async function prepareFilePreview(req, res) {
 }
 
 export async function listFileArchivePreview(req, res) {
-  if (rejectAdminPreview(req, res)) return;
+  if (rejectAdminPreview(req, res) || (req.params?.peerId && !requireRegistered(req, res))) return;
+  if (req.params?.peerId) res.set('Cache-Control', 'private, no-store');
   try {
     const source = await communityChatPreviewSource(req);
     const data = await listPreviewArchive({
@@ -682,6 +760,21 @@ export async function messageAuthorProfile(req, res) {
       messagePublicId: req.params?.publicId,
       locale: reqLang(req),
     });
+    // Resolve the author from the visible message first. The feed checks post
+    // visibility and both directions of blocking for the requesting viewer.
+    if (data.userPublicId && data.communityActions) {
+      try {
+        const { previewPosts } = await publicProfile({
+          user: req.user, id: data.userPublicId, input: { view: 'preview-posts' },
+        });
+        data.previewPosts = previewPosts;
+      } catch (error) {
+        if (![403, 404, 503].includes(error.status)) {
+          console.warn('[社区客厅] 名片帖子预览不可用 code=%s', stableAgentErrorCode(error));
+        }
+        data.previewPosts = [];
+      }
+    }
     return res.send(resultData(data));
   } catch (error) {
     return sendError(req, res, error);

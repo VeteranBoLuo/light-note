@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('../db/index.js', () => ({ default: { query: mocks.query } }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn() }));
+vi.mock('../db/index.js', () => ({
+  default: { query: mocks.query, getConnection: async () => mocks },
+}));
 
 const {
   COMMUNITY_CHAT_ROOM_SEED_SQL,
@@ -18,6 +20,7 @@ const {
 describe('ensureCommunityChatSchema', () => {
   beforeEach(() => {
     mocks.query.mockReset();
+    mocks.release.mockClear();
     mocks.query.mockResolvedValue([[], []]);
   });
 
@@ -31,6 +34,8 @@ describe('ensureCommunityChatSchema', () => {
         .every(([sql]) => String(sql).includes('CREATE TABLE IF NOT EXISTS')),
     ).toBe(true);
     const sqlCalls = mocks.query.mock.calls.map(([sql]) => String(sql));
+    expect(sqlCalls.some((sql) => sql.includes('ADD INDEX idx_direct_message_sticker'))).toBe(true);
+    expect(mocks.release).toHaveBeenCalledOnce();
     for (const column of [
       'recalled_at',
       'recalled_by',

@@ -345,6 +345,8 @@ describe('communityChatCustomStickerService', () => {
     const result = await removeCommunityChatCustomSticker({ user, stickerPublicId: publicId });
 
     expect(result).toEqual({ publicId, removed: true, retainedForMessages: true });
+    expect(query.mock.calls[1][0]).toContain('FROM community_direct_messages');
+    expect(query.mock.calls[1][1]).toEqual([publicId, publicId]);
     expect(query.mock.calls[2][1]).toEqual(['removed', publicId, user.id]);
     expect(mocks.deleteObject).not.toHaveBeenCalled();
   });
@@ -361,6 +363,8 @@ describe('communityChatCustomStickerService', () => {
     const result = await cleanupCommunityChatCustomStickers();
 
     expect(result).toEqual({ scanned: 1, removed: 1 });
+    expect(mocks.poolQuery.mock.calls[0][0]).toContain('NOT EXISTS (SELECT 1 FROM community_direct_messages');
+    expect(mocks.poolQuery.mock.calls[1][0]).toContain('NOT EXISTS (SELECT 1 FROM community_direct_messages');
     expect(mocks.deleteObject).toHaveBeenCalledWith('stickers/cleanup.png');
     expect(mocks.poolQuery.mock.calls[2][0]).toContain('DELETE FROM community_chat_custom_stickers');
   });

@@ -18,6 +18,7 @@ const BROADCAST_TYPES = new Set([
   'message.removed',
   'runtime.changed',
   'access.changed',
+  'direct.changed',
 ]);
 
 export class CommunityChatRealtimeProtocolError extends Error {
@@ -132,6 +133,7 @@ function normalizeBroadcastPayload(type, payload) {
         : {}),
     };
   }
+  if (type === 'direct.changed') return {};
   if (type === 'runtime.changed') {
     return {
       postingEnabled: Boolean(payload.postingEnabled),

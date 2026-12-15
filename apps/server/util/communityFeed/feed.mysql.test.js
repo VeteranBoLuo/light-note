@@ -1,3 +1,4 @@
+import { ensureMembershipSchema } from '../lifetimeMembership.js';
 import { consumePostReview } from './reviewWorker.js';
 import { communityGrowthMetrics, communityWeekPosts } from './growthMetrics.js';
 import { taskRewardStates, claimTaskRewards } from './taskRewards.js';
@@ -25,7 +26,7 @@ import {
   postState,
   commentState,
 } from './comments.js';
-import { relation, updateProfileOptions, profileOptions, members, publicProfile } from './profiles.js';
+import { relation, relationList, updateProfileOptions, profileOptions, members, publicProfile } from './profiles.js';
 import { reportContent, appeal, results, dismissReport, moderationQueue } from './governance.js';
 import { markNotificationSnapshotRead } from '../notificationReadSnapshot.js';
 import { purgeCommunityFeedData } from './lifecycle.js';
@@ -138,7 +139,8 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     );
     await db.query(`CREATE TABLE user_growth_preferences(user_id varchar(255) PRIMARY KEY,
       weekly_active_target int,streak_reminder_enabled int,celebration_enabled int,low_pressure_mode int,
-      timezone varchar(64),utc_offset_minutes int,points_goal_item_id varchar(80),points_goal_enabled int)`);
+      timezone varchar(64),utc_offset_minutes int,reward_previous_timezone varchar(64),reward_timezone_switch_at_ms bigint,
+      points_goal_item_id varchar(80),points_goal_enabled int)`);
     await db.query(
       'CREATE TABLE points_earning_period_policy(period_type varchar(8),period_key varchar(8),policy_version varchar(80),PRIMARY KEY(period_type,period_key))',
     );
@@ -151,6 +153,7 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
     await db.query(
       'CREATE TABLE IF NOT EXISTS security_account_restrictions(id int PRIMARY KEY,user_id varchar(255),restriction_type varchar(32),scope_json json,reason varchar(255),status varchar(20),expires_at datetime,created_at datetime)',
     );
+    await ensureMembershipSchema(db);
     await ensureCommunityFeedSchema(db);
     await ensureCommunityFeedSchema(db);
     await db.query(
@@ -1129,11 +1132,76 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
       code: 'COMMUNITY_THREAD_LOCKED',
     });
   });
+  it('scopes account counts and pages to the viewer and exposes only authorized avatar paths', async () => {
+    const { userPublicId } = await identity(db, A.id);
+    const other = await identity(db, B.id);
+    const mine = (user, kind) => relationList({ db, user, env, input: { scope: 'me', kind } });
+    expect(await mine(A, 'summary')).toEqual({ followingCount: 0, followerCount: 0 });
+    await db.query('UPDATE user SET head_picture=? WHERE id=?', ['private-avatar', B.id]);
+    await run(relation, B, input({ userPublicId, action: 'follow', enabled: true }));
+    expect(await mine(A, 'summary')).toEqual({ followingCount: 0, followerCount: 1 });
+    expect(await mine(B, 'summary')).toEqual({ followingCount: 1, followerCount: 0 });
+    const page = await mine(A, 'followers');
+    expect(page.items).toMatchObject([{ userPublicId: other.userPublicId, avatar: `/api/community/profiles/${other.userPublicId}/avatar` }]);
+    expect(JSON.stringify(page)).not.toContain('private-avatar');
+    expect(await relationList({ db, user: A, env, input: { userPublicId, kind: 'followers' } })).toEqual(page);
+    expect((await mine(B, 'following')).items).toMatchObject([{ userPublicId, avatar: '' }]);
+    await expect(mine(null, 'summary')).rejects.toMatchObject({ status: 403 });
+    await expect(relationList({ db, user: B, env, input: { scope: 'me', kind: 'summary', userPublicId } }))
+      .rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
+    await db.query("UPDATE user SET role='visitor' WHERE id=?", [B.id]);
+    expect((await mine(A, 'summary')).followerCount).toBe(0);
+    expect((await mine(A, 'followers')).items).toEqual([]);
+  });
+  it('sends one inbox-only follow notice per pair, including across retries and re-follows', async () => {
+    const { userPublicId } = await identity(db, A.id);
+    const follow = (enabled = true) => input({ userPublicId, action: 'follow', enabled });
+    const request = follow();
+    await Promise.all([run(relation, B, request), run(relation, B, follow())]);
+    await run(relation, B, request);
+    const visible = async () => (await db.query(
+      `SELECT * FROM notification WHERE del_flag=0 AND ${feedNotificationVisibleSql(true)}`,
+    ))[0];
+    const [notice] = await visible();
+    expect(notice).toMatchObject({
+      type: 'community_feed', user_id: A.id, title: '测试成员b 关注了你', link: null, is_read: 0,
+      source_type: 'community_feed_follow', source_id: (await identity(db, B.id)).userPublicId,
+      browser_push_pending: 0, browser_push_created_at: null,
+      meta: { kind: 'follow', actorName: '测试成员b' },
+    });
+    await db.query('UPDATE notification SET is_read=1 WHERE id=?', [notice.id]);
+    await run(relation, B, follow(false));
+    await run(relation, B, follow());
+    expect(await visible()).toMatchObject([{ id: notice.id, is_read: 1 }]);
+    await db.query('UPDATE notification SET del_flag=1 WHERE id=?', [notice.id]);
+    await run(relation, B, follow(false));
+    await run(relation, B, follow());
+    expect(await visible()).toHaveLength(0);
+    await run(relation, ROOT, follow());
+    expect(await visible()).toMatchObject([{ user_id: A.id, title: '测试成员root 关注了你' }]);
+  });
+  it('respects disabled inboxes, does not backfill existing follows and hides blocked or deleted actors', async () => {
+    const { userPublicId } = await identity(db, A.id);
+    const follow = () => input({ userPublicId, action: 'follow', enabled: true });
+    await db.query('UPDATE user SET preferences=? WHERE id=?', [JSON.stringify({ notificationsInApp: false }), A.id]);
+    await run(relation, B, follow());
+    await db.query("UPDATE user SET preferences='{}' WHERE id=?", [A.id]);
+    await run(relation, B, follow());
+    expect((await db.query('SELECT id FROM notification'))[0]).toHaveLength(0);
+    await run(relation, ROOT, follow());
+    const unread = async () => (await db.query(
+      `SELECT id FROM notification WHERE is_read=0 AND ${feedNotificationVisibleSql(true)}`,
+    ))[0];
+    expect(await unread()).toHaveLength(1);
+    await db.query("UPDATE user SET del_flag='1' WHERE id=?", [ROOT.id]);
+    expect(await unread()).toHaveLength(0);
+  });
   it('block invalidates discovery and relationships', async () => {
     const p = await published();
     const author = p.author.userPublicId;
     await run(relation, B, input({ userPublicId: author, action: 'follow', enabled: true }));
     await run(relation, B, input({ userPublicId: author, action: 'block', enabled: true }));
+    expect((await db.query(`SELECT id FROM notification WHERE ${feedNotificationVisibleSql(true)}`))[0]).toHaveLength(0);
     expect((await listPosts({ user: B, env, db })).items).toEqual([]);
     expect((await db.query('SELECT * FROM community_follows'))[0]).toHaveLength(0);
     await expect(

@@ -17,6 +17,13 @@ function approvedPostVisibleSql(alias, viewer) {
 // No body snippets: unavailable sources must not leak through historical notifications.
 export function feedNotificationVisibleSql(ready) {
   if (!ready) return "type <> 'community_feed'";
+  const actorVisible = `EXISTS (
+    SELECT 1 FROM community_chat_user_identities actor
+    JOIN user au ON au.id=actor.user_id AND au.del_flag='0' AND au.role<>'visitor'
+    WHERE actor.public_id=CONVERT(JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.actorId')) USING ascii) COLLATE ascii_bin
+      AND NOT EXISTS (SELECT 1 FROM community_chat_members am WHERE am.user_id=actor.user_id AND am.status='banned')
+      AND NOT EXISTS (SELECT 1 FROM community_chat_blocks ab WHERE (ab.user_id=notification.user_id AND ab.blocked_user_id=actor.user_id) OR (ab.blocked_user_id=notification.user_id AND ab.user_id=actor.user_id))
+  )`;
   return `(type<>'community_feed' OR (
     source_type IN ('community_feed_review','${AUTO_APPROVED_SOURCE}')
     AND EXISTS (SELECT 1 FROM user reviewer WHERE reviewer.id=notification.user_id AND reviewer.role='root' AND reviewer.del_flag='0')
@@ -28,10 +35,11 @@ export function feedNotificationVisibleSql(ready) {
         OR (source_type='${AUTO_APPROVED_SOURCE}' AND ${approvedPostVisibleSql('reviewed', 'notification.user_id')})
       )
     )
-  ) OR (source_type='community_feed_result' AND EXISTS (SELECT 1 FROM community_moderation_actions result_action WHERE result_action.public_id=notification.source_id AND result_action.subject_id=notification.user_id)) OR (source_type IN ('community_feed_comment','community_feed_post','community_feed_post_like','community_feed_comment_like') AND EXISTS (
+  ) OR (source_type='community_feed_follow' AND ${actorVisible})
+  OR (source_type='community_feed_result' AND EXISTS (SELECT 1 FROM community_moderation_actions result_action WHERE result_action.public_id=notification.source_id AND result_action.subject_id=notification.user_id)) OR (source_type IN ('community_feed_comment','community_feed_post','community_feed_post_like','community_feed_comment_like') AND EXISTS (
     SELECT 1 FROM community_posts fp WHERE CONVERT(fp.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.postId')) AND fp.status='published' AND ${authorVisibleSql('fp')}
     AND NOT EXISTS (SELECT 1 FROM community_chat_blocks fb WHERE (fb.user_id=notification.user_id AND fb.blocked_user_id=fp.author_id) OR (fb.blocked_user_id=notification.user_id AND fb.user_id=fp.author_id))
-    AND EXISTS (SELECT 1 FROM community_chat_user_identities actor JOIN user au ON au.id=actor.user_id AND au.del_flag='0' AND au.role<>'visitor' WHERE NOT EXISTS(SELECT 1 FROM community_chat_members am WHERE am.user_id=actor.user_id AND am.status='banned') AND CONVERT(actor.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.actorId')) AND NOT EXISTS (SELECT 1 FROM community_chat_blocks ab WHERE (ab.user_id=notification.user_id AND ab.blocked_user_id=actor.user_id) OR (ab.blocked_user_id=notification.user_id AND ab.user_id=actor.user_id)))
+    AND ${actorVisible}
     AND (source_type IN ('community_feed_post','community_feed_post_like') OR EXISTS (SELECT 1 FROM community_comments fc WHERE CONVERT(fc.public_id USING utf8mb4) COLLATE utf8mb4_bin=JSON_UNQUOTE(JSON_EXTRACT(notification.meta,'$.commentId')) AND fc.post_id=fp.id AND fc.status='published' AND ${authorVisibleSql('fc')})))))`;
 }
 // Read current content only after applying feedNotificationVisibleSql; never store private body snapshots.

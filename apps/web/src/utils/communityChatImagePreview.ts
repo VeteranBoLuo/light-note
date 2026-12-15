@@ -2,6 +2,7 @@ import type { CommunityChatAttachment, CommunityChatImage } from '@/api/communit
 
 export type ChatImageViewerImage = Pick<CommunityChatImage, 'publicId' | 'url' | 'width' | 'height'> & {
   expired?: boolean;
+  fileName?: string;
 };
 
 export function communityChatExpiredPreviewUrl(attachment: CommunityChatAttachment) {

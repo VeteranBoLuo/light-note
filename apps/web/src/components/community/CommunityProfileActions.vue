@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="userPublicId && !user.adminContext && (loading || profile || loadError)"
+    v-if="userPublicId && !user.adminContext && (loading || profile || loadError || canMessage)"
     class="community-profile-actions"
     :class="{ 'community-profile-actions--card': cardLayout, 'is-own': profile?.isOwn }"
     :aria-busy="loading"
@@ -23,16 +23,24 @@
         :loading="busy"
         @click="follow"
       />
-      <BButton
-        type="text"
-        class="community-profile-actions__home"
-        @click="$emit('navigate', '/community/people/' + userPublicId)"
-      >
-        {{ t('community.feed.profile') }}
-        <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
-      </BButton>
     </template>
-    <template v-else-if="loadError">
+    <BButton
+      v-if="!loading && canMessage"
+      class="community-profile-actions__message"
+      @click="openDirectConversation"
+    >
+      <SvgIcon :src="icon.ai.conversations" size="15" aria-hidden="true" />{{ t('communityDirect.sendMessage') }}
+    </BButton>
+    <BButton
+      v-if="profile && !loading"
+      type="text"
+      class="community-profile-actions__home"
+      @click="$emit('navigate', '/community/people/' + userPublicId)"
+    >
+      {{ t('community.feed.profile') }}
+      <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+    </BButton>
+    <template v-if="loadError">
       <span role="status">{{ t('community.feed.loadError') }}</span>
       <BButton size="small" @click="loadProfile">{{ t('community.feed.retry') }}</BButton>
     </template>
@@ -40,7 +48,7 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useUserStore } from '@/store';
   import type { CommunityProfileActionsState } from '@/composables/useCommunityChatProfile';
@@ -50,12 +58,16 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import CommunityProfileActionButton from './CommunityProfileActionButton.vue';
+  import { directChatPath } from '@/api/communityDirectApi';
+  import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
+  const unread = useCommunityChatUnread();
   const props = defineProps<{
     userPublicId: string;
     preparedProfile?: CommunityProfileActionsState | null;
     cardLayout?: boolean;
+    ownCard?: boolean;
   }>();
-  defineEmits<{ navigate: [path: string] }>();
+  const emit = defineEmits<{ navigate: [path: string] }>();
   const { t } = useI18n(),
     user = useUserStore(),
     profile = ref<CommunityProfileActionsState | null>(null),
@@ -63,7 +75,19 @@
     loading = ref(true),
     loadError = ref(false),
     error = ref(false);
+  const canMessage = computed(() =>
+    Boolean(
+      user.id &&
+      user.role !== 'visitor' &&
+      unread.direct.value &&
+      (profile.value ? !profile.value.isOwn && !props.ownCard : props.cardLayout && !props.ownCard),
+    ),
+  );
   let generation = 0;
+  function openDirectConversation() {
+    unread.restoreDirectConversationOnOpen(props.userPublicId);
+    emit('navigate', directChatPath(props.userPublicId));
+  }
   async function loadProfile() {
     const current = ++generation;
     const targetId = props.userPublicId;
@@ -128,6 +152,12 @@
     flex-wrap: wrap;
     gap: var(--ui-space-12, 12px);
     margin: 0;
+  }
+  .community-profile-actions__message.b_btn {
+    color: var(--workspace-purple-text);
+    border: 1px solid var(--primary-color);
+    background: transparent;
+    gap: var(--ui-space-5, 5px);
   }
   .community-profile-actions__home {
     gap: var(--ui-space-4, 4px);

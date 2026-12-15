@@ -600,7 +600,7 @@ export function registerCommunityChatRealtimeHub(server, options = {}) {
     for (const ws of wss.clients) {
       const context = ws.communityChatContext;
       if (!context) continue;
-      if (event.type === 'access.changed') {
+      if (event.type === 'access.changed' || event.type === 'direct.changed') {
         if (!internal.targetUserId || internal.targetUserId !== context.user?.id) continue;
       } else if (
         event.type === 'message.created' ||

@@ -43,7 +43,7 @@
       <BButton
         icon-only
         class="chat-pending-attachment__remove"
-        :disabled="removingIds.has(attachment.publicId)"
+        :disabled="disabled || removingIds.has(attachment.publicId)"
         :loading="removingIds.has(attachment.publicId)"
         :aria-label="t('communityChat.attachment.removeNamed', { name: attachment.fileName })"
         @click="emit('remove', attachment)"
@@ -66,6 +66,7 @@
     defineProps<{
       attachments: CommunityChatPendingAttachment[];
       removingIds?: Set<string>;
+      disabled?: boolean;
     }>(),
     { removingIds: () => new Set<string>() },
   );
@@ -208,10 +209,12 @@
     position: absolute;
     top: -7px;
     right: -7px;
-    border: 1px solid var(--danger-color) !important;
+    border: 1px solid currentColor;
     border-radius: 50% !important;
-    color: var(--danger-color) !important;
     background: var(--card-background) !important;
+    &:where(:enabled, .loading) {
+      color: var(--danger-color);
+    }
   }
 
   @media (max-width: 767px) {

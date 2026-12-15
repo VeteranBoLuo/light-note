@@ -60,6 +60,7 @@
   } from '@lightnote/shared/community-chat-inline-emojis';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { useUiDensity } from '@/composables/useUiDensity';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import { inlineEmojiBounds } from './inlineEmojiBounds';
   import { selectInlineEmoji, syncInlineEmojiSelection } from './inlineEmojiSelection';
@@ -68,6 +69,7 @@
   const props = withDefaults(
     defineProps<{
       value?: string;
+      scope?: string;
       rows?: number;
       maxlength?: number;
       submitOnEnter?: boolean;
@@ -95,13 +97,14 @@
     enter: [event: KeyboardEvent];
   }>();
   const { t } = useI18n();
+  const { dimension } = useUiDensity();
   const plainInput = ref<InstanceType<typeof BInput> | null>(null);
   const richInput = ref<HTMLElement | null>(null);
   const richMode = computed(() => countCommunityChatInlineEmojis(props.value) > 0);
   type EditorSelection = { start: number; end: number };
   type EditorSnapshot = EditorSelection & { value: string };
   const HISTORY_LIMIT = 100;
-  let heightBounds: { minHeight: number; maxHeight: number } | null = null;
+  let heightBounds: { minHeight?: number; maxHeight?: number } | null = null;
   let pendingSelection: EditorSelection | null = null;
   let beforeInputSnapshot: EditorSnapshot | null = null;
   let undoStack: EditorSnapshot[] = [];
@@ -368,21 +371,24 @@
     else (plainInput.value?.inputEl as HTMLTextAreaElement | null | undefined)?.blur();
   }
 
-  function syncHeight(minHeight: number, maxHeight: number) {
+  function syncHeight(minHeight?: number, maxHeight?: number) {
     heightBounds = { minHeight, maxHeight };
     const input = richMode.value
       ? richInput.value
       : (plainInput.value?.inputEl as HTMLTextAreaElement | null | undefined);
     if (!input) return;
+    const style = minHeight === undefined || maxHeight === undefined ? getComputedStyle(input) : undefined;
+    const min = minHeight ?? (Number.parseFloat(style?.minHeight || '') || dimension(42, 'layout'));
+    const max = maxHeight ?? (Number.parseFloat(style?.maxHeight || '') || dimension(112, 'layout'));
     // 重置输入高度以测量内容时，保住外层高度，避免浏览器先夹紧消息区的滚动位置。
     const container = input.parentElement;
     const originalMinHeight = container?.style.minHeight ?? '';
     if (container) container.style.minHeight = `${container.offsetHeight}px`;
     input.style.height = 'auto';
     const contentHeight = input.scrollHeight;
-    const nextHeight = Math.min(Math.max(contentHeight, minHeight), maxHeight);
+    const nextHeight = Math.min(Math.max(contentHeight, min), max);
     input.style.height = `${nextHeight}px`;
-    input.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
+    input.style.overflowY = contentHeight > max ? 'auto' : 'hidden';
     if (container) container.style.minHeight = originalMinHeight;
   }
 
@@ -445,15 +451,15 @@
     const wantsRedo = (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey);
     if (!wantsUndo && !wantsRedo) return false;
     const handled = wantsRedo ? applyHistory(redoStack, undoStack) : applyHistory(undoStack, redoStack);
-    if (handled) event.preventDefault();
-    return handled;
+    if (handled || props.scope) event.preventDefault();
+    return handled || Boolean(props.scope);
   }
 
   function handleBeforeInput(event: InputEvent) {
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       const handled =
         event.inputType === 'historyUndo' ? applyHistory(undoStack, redoStack) : applyHistory(redoStack, undoStack);
-      if (handled) event.preventDefault();
+      if (handled || props.scope) event.preventDefault();
       return;
     }
     beforeInputSnapshot = snapshot();
@@ -657,22 +663,29 @@
   }
 
   watch(
-    [() => props.value, richMode],
-    async ([value, isRich]) => {
+    [() => props.value, richMode, () => props.scope],
+    async ([value, isRich, scope], previous) => {
       const nextValue = String(value || '');
+      const scopeChanged = Boolean(previous?.length) && scope !== previous[2];
       const internalUpdate = pendingEmittedValue === nextValue;
-      if (nextValue !== observedValue) {
-        if (!internalUpdate) {
+      if (scopeChanged || nextValue !== observedValue) {
+        if (scopeChanged || !internalUpdate) {
           undoStack = [];
           redoStack = [];
           beforeInputSnapshot = null;
           lastSelection = { start: nextValue.length, end: nextValue.length };
+          if (scopeChanged) {
+            pendingEmittedValue = null;
+            pendingSelection = null;
+            restoreFocusAfterModeChange = false;
+          }
         }
         observedValue = nextValue;
       }
       if (internalUpdate) pendingEmittedValue = null;
       await nextTick();
       if (isRich && richInput.value && serializeRichContent() !== nextValue) renderRichContent(nextValue);
+      if (scopeChanged) setSelectionRange(nextValue.length, nextValue.length);
       // 普通 textarea 切为富输入时，父层的测高可能早于表情 DOM 渲染。组件记住
       // 已配置的高度边界，并在真实内容落入新节点后再次测量，避免多行文本被锁在最小高度。
       syncRememberedHeight();

@@ -1,19 +1,33 @@
 <template>
   <nav class="community-navigation" :aria-label="t('community.title')">
     <template v-if="!isMobile">
-      <p class="community-navigation-title">{{ t('community.title') }}</p>
-      <BButton
-        v-for="item in items"
-        :key="item.key"
-        class="community-destination"
-        :aria-current="currentPath === item.key ? 'page' : undefined"
-        @click="select(item.key)"
-      >
-        <SvgIcon :src="item.icon" size="20" />
-        <span>{{ item.label }}</span>
-        <span v-if="item.key === '/community/chat' && unread.totalUnread.value" class="community-navigation-badge">{{
-          unread.totalUnread.value > 99 ? '99+' : unread.totalUnread.value
-        }}</span>
+      <p class="community-navigation-title">{{ t('communityDirect.conversations') }}</p>
+      <CommunityRecentChats
+        :selected="selectedPeer"
+        :selected-room="selectedRoom"
+        :rooms="unread.rooms.value"
+        :show-direct="authenticated"
+        :preference-busy="preferenceBusy"
+        @room="select(roomPath($event))"
+        @select="selectPeer"
+        @profile="memberCard?.open($event)"
+        @preferences="handlePreference"
+      />
+      <div v-if="items.length" class="community-destinations">
+        <BButton
+          v-for="item in items"
+          :key="item.key"
+          class="community-destination"
+          :aria-current="isSelected(item.key) ? 'page' : undefined"
+          @click="select(item.key)"
+        >
+          <SvgIcon class="community-destination-icon" :src="item.icon" size="18" />
+          <span>{{ item.label }}</span>
+        </BButton>
+      </div>
+      <BButton v-if="!user.adminContext" class="community-cobuild" @click="select('/co-build')">
+        <SvgIcon :src="icon.coBuild.board" size="18" />{{ t('navigation.coBuild')
+        }}<SvgIcon :src="icon.arrow_right" size="14" />
       </BButton>
     </template>
     <template v-else>
@@ -25,14 +39,44 @@
         @click="mobileOpen = true"
       >
         <span class="community-mobile-label">{{ currentLabel }}</span>
+        <span
+          v-if="hasOtherUnread"
+          class="community-mobile-unread"
+          :aria-label="t('communityDirect.newActivity')"
+        ></span>
         <SvgIcon :src="icon.noteTree.chevron" size="16" />
       </BButton>
       <MobilePageActionsDrawer
         v-model:open="mobileOpen"
-        :title="t('community.title')"
+        :title="mobileConversation?.item.name || t('communityDirect.conversations')"
         :actions="mobileActions"
-        @action="select($event.key)"
-      />
+        @action="handleMobileAction"
+      >
+        <template v-if="!mobileConversation" #before-actions="{ runAction }">
+          <CommunityRecentChats
+            mobile
+            :selected="selectedPeer"
+            :selected-room="selectedRoom"
+            :rooms="unread.rooms.value"
+            :show-direct="authenticated"
+            :preference-busy="preferenceBusy"
+            @room="runAction({ key: roomPath($event), label: currentLabel })"
+            @select="selectMobilePeer($event, runAction)"
+            @profile="runAction({ key: 'card:' + $event, label: currentLabel })"
+            @menu="openConversationActions"
+          />
+        </template>
+        <template v-if="!mobileConversation" #after-actions="{ runAction }">
+          <BButton
+            v-if="!user.adminContext"
+            class="community-cobuild"
+            @click="runAction({ key: '/co-build', label: t('navigation.coBuild') })"
+          >
+            <SvgIcon :src="icon.coBuild.board" size="18" />{{ t('navigation.coBuild')
+            }}<SvgIcon :src="icon.arrow_right" size="14" />
+          </BButton>
+        </template>
+      </MobilePageActionsDrawer>
     </template>
     <div
       v-if="authenticated && !isMobile"
@@ -76,9 +120,16 @@
           <SvgIcon :src="icon.userCenter.settingsGear" size="18" aria-hidden="true" />
         </BButton>
         <template #content>
-          <section :id="settingsId" class="community-settings-popup" role="dialog" :aria-labelledby="`${settingsId}-title`">
+          <section
+            :id="settingsId"
+            class="community-settings-popup"
+            role="dialog"
+            :aria-labelledby="`${settingsId}-title`"
+          >
             <header class="community-settings-popup__header">
-              <h2 :id="`${settingsId}-title`" ref="settingsHeading" tabindex="-1">{{ t('community.feed.settings') }}</h2>
+              <h2 :id="`${settingsId}-title`" ref="settingsHeading" tabindex="-1">{{
+                t('community.feed.settings')
+              }}</h2>
               <BButton type="text" icon-only :aria-label="t('common.close')" @click="closeSettings">
                 <SvgIcon :src="icon.common.close" size="16" aria-hidden="true" />
               </BButton>
@@ -92,15 +143,26 @@
         </template>
       </BPopover>
     </div>
+    <Teleport v-if="removedConversation" to="body">
+      <div class="community-conversation-undo">
+        <span role="status">{{ t('communityDirect.conversationRemoved') }}</span>
+        <BButton type="text" size="small" :disabled="preferenceBusy" @click="undoRemove">
+          {{ t('communityDirect.undoRemove') }}
+        </BButton>
+      </div>
+    </Teleport>
+    <CommunityMemberCard v-if="authenticated" ref="memberCard" />
   </nav>
 </template>
 <script setup lang="ts">
-  import { computed, nextTick, ref, useId, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue';
   import { useRouter, useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
-  import MobilePageActionsDrawer from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { useUserStore } from '@/store';
@@ -108,8 +170,12 @@
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
   import CommunityBlockedMembers from './CommunityBlockedMembers.vue';
   import CommunitySettingsPanel from './CommunitySettingsPanel.vue';
+  import CommunityRecentChats from './CommunityRecentChats.vue';
+  import CommunityMemberCard from './CommunityMemberCard.vue';
+  import { directChatPath, updateDirectPreferences, type DirectConversation, type DirectPreferenceAction } from '@/api/communityDirectApi';
+  const memberCard = ref<InstanceType<typeof CommunityMemberCard>>();
   const props = defineProps<{ active: 'chat' | 'feed'; label?: string; chatOnly?: boolean; blockRevision?: number }>();
-  defineEmits<{ unblocked: [] }>();
+  const emit = defineEmits<{ unblocked: []; peerSelected: [item: DirectConversation] }>();
   const user = useUserStore();
   const route = useRoute();
   const authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
@@ -125,7 +191,6 @@
     unread = useCommunityChatUnread();
   const isMobile = useMobileLayout();
   const items = computed(() => [
-    { key: '/community/chat', label: t('community.chat'), icon: icon.ai.conversations },
     ...(!props.chatOnly
       ? [{ key: '/community/feed', label: t('community.feed.title'), icon: icon.navigation.portal }]
       : []),
@@ -148,34 +213,70 @@
                 ...(!props.chatOnly
                   ? [{ key: '/community/profile', label: t('community.feed.myProfile'), icon: icon.navigation.user }]
                   : []),
-                { key: '/community/preferences', label: t('community.feed.settings'), icon: icon.userCenter.settingsGear },
+                {
+                  key: '/community/preferences',
+                  label: t('community.feed.settings'),
+                  icon: icon.userCenter.settingsGear,
+                },
               ]
             : []),
         ]
       : []),
   ]);
+  const selectedPeer = computed(() => props.active === 'chat' && typeof route.query.peer === 'string' ? route.query.peer : '');
+  const selectedRoom = computed(() => {
+    if (props.active !== 'chat' || selectedPeer.value) return '';
+    const rooms = unread.rooms.value;
+    const requested = rooms.find((room) => room.slug === route.query.room);
+    return (requested || rooms.find((room) => room.slug === 'general') || rooms[0])?.slug || 'general';
+  });
+  const isSelected = (key: string) => key === currentPath.value;
+  const hasOtherUnread = computed(() => {
+    const direct = unread.direct.value;
+    const selectedUnread = direct?.items.find((row) => row.userPublicId === selectedPeer.value)?.unreadCount || 0;
+    const selectedPublicUnread = unread.rooms.value.find((room) => room.slug === selectedRoom.value)?.unreadCount || 0;
+    return (direct?.totalUnread || 0) > selectedUnread || unread.publicUnread.value > selectedPublicUnread;
+  });
   const mobileOpen = ref(false);
+  const mobileConversation = shallowRef<{ item: DirectConversation; actions: MobilePageActionItem[] }>();
+  const preferenceBusy = ref(false);
+  const removedConversation = shallowRef<DirectConversation>();
+  let undoTimer: number | undefined;
+  let alive = true;
   const settingsOpen = ref(false);
   const settingsId = useId();
   const settingsHeading = ref<HTMLElement>();
   const settingsTrigger = ref<InstanceType<typeof BButton>>();
   const currentLabel = computed(
-    () => props.label || items.value.find((item) => item.key === currentPath.value)?.label || t('community.title'),
+    () => props.label || items.value.find((item) => item.key === currentPath.value)?.label ||
+      t(props.active === 'chat' ? 'communityChat.title' : 'community.title'),
   );
-  const mobileActions = computed(() =>
-    items.value.map((item, index) => ({
+  const mobileActions = computed<MobilePageActionItem[]>(() => {
+    const conversation = mobileConversation.value;
+    if (conversation) return [
+      { key: 'conversations-back', label: t('communityDirect.backToConversations'), icon: icon.arrow_left, menuNavigation: 'back' },
+      ...conversation.actions.map((item) => ({
+        ...item, disabled: item.disabled || preferenceBusy.value,
+        dividerBefore: item.key === 'remove',
+      })),
+    ];
+    return items.value.map((item, index) => ({
       ...item,
-      selected: item.key === currentPath.value,
-      dividerBefore: index === 2,
-      description:
-        item.key === '/community/chat' && unread.totalUnread.value
-          ? t('community.feed.unreadMessages', { count: unread.totalUnread.value })
-          : undefined,
-    })),
-  );
+      selected: isSelected(item.key),
+      dividerBefore: index === 0,
+    }));
+  });
   watch([isMobile, authenticated, () => user.id, () => route.path], () => {
     mobileOpen.value = false;
     settingsOpen.value = false;
+  });
+  watch(mobileOpen, (open) => {
+    if (open) mobileConversation.value = undefined;
+  });
+  watch([() => user.id, authenticated], clearUndo);
+  onBeforeUnmount(() => {
+    alive = false;
+    clearUndo();
   });
   async function focusSettings(open: boolean) {
     if (!open) return;
@@ -187,37 +288,172 @@
     settingsTrigger.value?.$el.focus({ preventScroll: true });
   }
   function select(value: string) {
+    if (value.startsWith('card:')) return memberCard.value?.open(value.slice(5));
+    if (props.active === 'chat' && (value === '/community/chat' || value.startsWith('/community/chat?'))) {
+      const target = router.resolve(value);
+      const query = { ...target.query };
+      for (const key of ['renderProfile', 'imeTrace', 'imeMode']) {
+        if (route.query[key]) query[key] = route.query[key];
+      }
+      return void router.push({ path: target.path, query });
+    }
     void router.push(value);
+  }
+
+  function roomPath(slug: string) {
+    return slug === 'general' ? '/community/chat' : '/community/chat?room=' + encodeURIComponent(slug);
+  }
+
+  function selectPeer(item: DirectConversation) {
+    emit('peerSelected', item);
+    select(directChatPath(item.userPublicId));
+  }
+
+  function selectMobilePeer(item: DirectConversation, runAction: (action: MobilePageActionItem) => void) {
+    emit('peerSelected', item);
+    runAction({ key: directChatPath(item.userPublicId), label: item.name });
+  }
+
+  function openConversationActions(item: DirectConversation, actions: MobilePageActionItem[]) {
+    mobileConversation.value = { item, actions };
+  }
+
+  function handleMobileAction(action: MobilePageActionItem) {
+    const context = mobileConversation.value;
+    mobileConversation.value = undefined;
+    if (action.key === 'conversations-back') return;
+    if (context) handlePreference(context.item, action.key);
+    else select(action.key);
+  }
+
+  function handlePreference(item: DirectConversation, action: string) {
+    if (action === 'pin' || action === 'unpin') return void changePreference(item, action, user.id);
+    if (action !== 'remove' || !item.lastMessagePublicId || !authenticated.value) return;
+    const owner = user.id;
+    Alert.alert({
+      title: t('communityDirect.removeConversation'),
+      content: t('communityDirect.removeConversationConfirm', { name: item.name }),
+      okText: t('communityDirect.removeConversation'),
+      okType: 'danger',
+      cancelText: t('common.cancel'),
+      onOk: () => void changePreference(item, 'remove', owner),
+    });
+  }
+
+  function clearUndo() {
+    removedConversation.value = undefined;
+    if (undoTimer !== undefined) window.clearTimeout(undoTimer);
+    undoTimer = undefined;
+  }
+
+  function undoRemove() {
+    const item = removedConversation.value;
+    if (item) void changePreference(item, 'restore', user.id);
+  }
+
+  async function changePreference(item: DirectConversation, action: DirectPreferenceAction, owner: string) {
+    const sameOwner = () => alive && authenticated.value && user.id === owner;
+    if (!sameOwner() || preferenceBusy.value) return;
+    const token = unread.captureDirectorySyncToken();
+    preferenceBusy.value = true;
+    try {
+      const messageId = action === 'remove' || action === 'restore' ? item.lastMessagePublicId : undefined;
+      const response = await updateDirectPreferences(item.userPublicId, action, messageId);
+      if (!sameOwner()) return;
+      if (response.status !== 200 || !response.data) throw new Error('DIRECT_PREFERENCE_FAILED');
+      if (!unread.applyDirectPreferences(item, response.data, token)) return;
+      void unread.refresh({ afterCurrent: true });
+      if (action === 'remove' && response.data.removed) {
+        if (item.userPublicId === selectedPeer.value) select('/community/chat');
+        clearUndo();
+        removedConversation.value = item;
+        undoTimer = window.setTimeout(clearUndo, 8000);
+      } else if (action === 'remove' || (action === 'restore' && response.data.removed)) {
+        clearUndo();
+        message.info(t('communityDirect.conversationChanged'));
+      } else if (action === 'restore') {
+        clearUndo();
+        message.success(t('communityDirect.conversationRestored'));
+      }
+    } catch {
+      if (sameOwner()) message.error(t('communityDirect.preferenceFailed'));
+    } finally {
+      preferenceBusy.value = false;
+    }
   }
 </script>
 <style scoped lang="less">
+  .community-cobuild.b_btn {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: flex-start;
+    width: 100%;
+    margin-top: auto;
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    gap: var(--ui-space-8, 8px);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    border: 1px solid var(--primary-color);
+    font-weight: 600;
+  }
+  .community-navigation > .community-cobuild:last-child {
+    margin-block-end: var(--ui-space-20, 20px);
+  }
+  .community-cobuild > :last-child {
+    margin-inline-start: auto;
+  }
+  .community-mobile-unread {
+    width: var(--ui-layout-8, 8px);
+    height: var(--ui-layout-8, 8px);
+    border-radius: 50%;
+    background: var(--primary-color);
+  }
+
   .community-navigation {
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-8, 8px);
     height: 100%;
-    min-height: var(--ui-layout-300, 300px);
+    min-height: 0;
+  }
+  .community-destination,
+  .community-navigation > .community-cobuild,
+  .community-navigation-profile {
+    transition-property: color, background-color, border-color;
   }
   .community-navigation-title {
-    margin: var(--ui-space-6, 6px) var(--ui-space-12, 12px) var(--ui-space-16, 16px);
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
+    margin: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    font-size: var(--ui-font-15, 15px);
+    font-weight: 650;
+    color: var(--text-color);
+  }
+  .community-destinations {
+    flex-shrink: 0;
+    display: grid;
+    gap: var(--ui-space-6, 6px);
+    border-top: 1px solid var(--workspace-divider);
+    padding-block-start: var(--ui-space-6, 6px);
   }
   .community-destination {
     position: relative;
     width: 100%;
     justify-content: flex-start;
     gap: var(--ui-space-10, 10px);
-    min-height: var(--ui-layout-44, 44px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+    min-height: var(--ui-layout-36, 36px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-8, 8px);
     border: 0;
     border-radius: 8px;
     background: transparent;
     color: var(--text-color);
   }
+  .community-destination:not([aria-current]):hover,
+  .community-destination:not([aria-current]):focus-visible {
+    background: var(--workspace-hover);
+    color: var(--workspace-text);
+  }
   .community-destination[aria-current='page'] {
     color: var(--workspace-purple-text);
-    background: var(--workspace-hover);
+    background: var(--workspace-purple-selected);
     font-weight: 600;
   }
   .community-destination[aria-current='page']::before {
@@ -230,30 +466,28 @@
     border-radius: 2px;
     background: var(--workspace-purple-text);
   }
-  .community-navigation-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    align-self: center;
-    flex: 0 0 auto;
-    height: var(--ui-layout-18, 18px);
-    line-height: 1;
-    padding: 0 var(--ui-space-5, 5px);
-    box-sizing: border-box;
-    white-space: nowrap;
-    margin-left: auto;
-    font-size: var(--ui-font-11, 11px);
-    min-width: var(--ui-layout-18, 18px);
-    border-radius: 10px;
-    background: var(--workspace-hover);
-  }
   .community-navigation-footer {
     position: relative;
     display: flex;
     flex-shrink: 0;
-    margin: auto calc(-1 * var(--ui-space-20, 20px)) 0;
+    margin: 0 calc(-1 * var(--community-sidebar-padding, var(--ui-space-12, 12px)));
     padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
     border-top: 1px solid var(--workspace-divider);
+  }
+  .community-conversation-undo {
+    position: fixed;
+    z-index: 1200;
+    inset-block-start: var(--ui-layout-80, 80px);
+    inset-inline-end: var(--ui-space-16, 16px);
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-6, 6px) var(--ui-space-12, 12px);
+    background: var(--card-background);
+    border: 1px solid var(--workspace-border);
+    border-radius: 10px;
+    box-shadow: var(--shadow-popover, var(--shadow-sm));
+    font-size: var(--ui-font-13, 13px);
   }
   .community-navigation-profile {
     min-width: 0;
@@ -370,12 +604,80 @@
   .community-settings-popup__body :deep(.community-blocked-members .community-section-loading) {
     min-height: var(--ui-layout-40, 40px);
   }
+  @media (min-width: 768px) and (max-height: 420px) {
+    .community-navigation {
+      gap: var(--ui-space-4, 4px);
+
+      .community-navigation-title {
+        margin-block: 0;
+      }
+      > :deep(.community-conversation-list) {
+        flex: 1 1 auto;
+      }
+      :deep(.community-room-row) {
+        min-height: var(--ui-layout-36, 36px);
+      }
+      :deep(.community-room-row__open.b_btn) {
+        padding-block: var(--ui-space-3, 3px);
+      }
+      :deep(.community-room-row__copy .recent-chat__preview) {
+        display: none;
+      }
+      :deep(.recent-chat) {
+        min-height: var(--ui-layout-44, 44px);
+      }
+      .community-destinations {
+        display: flex;
+        padding-block-start: var(--ui-space-4, 4px);
+      }
+      .community-destination {
+        flex: 1 1 max-content;
+        width: auto;
+        min-width: 0;
+        min-height: var(--ui-control-28, 28px);
+        height: var(--ui-control-28, 28px);
+        justify-content: center;
+        padding: 0 var(--ui-space-4, 4px);
+        font-size: var(--ui-font-12, 12px);
+      }
+      .community-destination > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .community-destination-icon {
+        display: none;
+      }
+      .community-cobuild.b_btn {
+        height: var(--ui-control-28, 28px);
+        padding-block: 0;
+      }
+      > .community-cobuild:last-child {
+        margin-block-end: var(--ui-space-6, 6px);
+      }
+      .community-navigation-footer {
+        padding-block: var(--ui-space-3, 3px);
+      }
+      .community-navigation-profile {
+        height: var(--ui-layout-36, 36px);
+        min-height: var(--ui-layout-36, 36px);
+        padding-block: 0;
+      }
+      .community-settings-anchor {
+        inset-block: var(--ui-space-3, 3px);
+      }
+    }
+  }
+  @media (min-width: 768px) and (height < 320px) {
+    .community-navigation-title {
+      display: none;
+    }
+    .community-navigation :deep(.community-room-row.is-primary) {
+      position: relative;
+    }
+  }
   @media (max-width: 767px) {
     .community-navigation {
       height: auto;
-      min-height: 0;
-    }
-    .community-navigation {
       min-width: 0;
     }
     .community-mobile-switch {

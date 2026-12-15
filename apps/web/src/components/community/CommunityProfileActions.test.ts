@@ -32,6 +32,18 @@ function mount(preparedProfile?: { isOwn: boolean; following: boolean } | null) 
   return { host, props };
 }
 describe('CommunityProfileActions', () => {
+  it('可用私聊在他人的名片上位于关注与公开主页之间，自己的名片只保留管理入口', async () => {
+    const {useCommunityChatUnread}=await import('@/composables/useCommunityChatUnread');
+    const unread=useCommunityChatUnread();
+    unread.syncDirectory({messagingEnabled:true,access:{authenticated:true},items:[],direct:{items:[],nextBefore:null,totalUnread:0}} as any);
+    try {
+      const {host,props}=mount({isOwn:false,following:false});
+      expect(Array.from(host.querySelectorAll('button'),b=>b.textContent?.trim())).toEqual(['关注','发消息','公开主页']);
+      props.preparedProfile={isOwn:true,following:false};
+      await nextTick();
+      expect(host.textContent).not.toContain('发消息');
+    } finally { unread.reset(); }
+  });
   it('已准备的状态直接显示，关注成功同步缓存供下次打开使用', async () => {
     const prepared = reactive({ isOwn: false, following: false });
     mocks.operation.mockReturnValue(vi.fn().mockResolvedValue({}));

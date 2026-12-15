@@ -26,6 +26,9 @@
           <div class="save-location-field">
             <span>{{ t('community.feed.saveTags') }}</span>
             <BSelect
+              variant="default"
+              :aria-label="t('community.feed.saveTags')"
+              search-in-dropdown
               v-model:value="tags"
               :options="selectableTags"
               mode="multiple"

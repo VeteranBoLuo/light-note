@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DirectConversation } from '@/api/communityDirectApi';
 
 const mocks = vi.hoisted(() => ({ getRooms: vi.fn() }));
 vi.mock('@/api/communityChatApi', () => ({
@@ -11,6 +12,43 @@ describe('useCommunityChatUnread', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useCommunityChatUnread().reset();
+  });
+
+  it('私聊按对方读取目录未读数，展开页读完、进入首页和切换身份后不会复用旧数值', async () => {
+    const unread = useCommunityChatUnread();
+    const row = (userPublicId: string, unreadCount: number) => ({ userPublicId, unreadCount } as DirectConversation);
+    const directory = {
+      messagingEnabled: true, access: { authenticated: true }, items: [],
+      direct: { totalUnread: 49, items: [row('a', 4)], nextBefore: 'cursor' },
+    } as any;
+    unread.syncDirectory(directory);
+    unread.syncExpandedUnread([row('b', 45)]);
+    expect(unread.directUnreadCount('a')).toBe(4);
+    expect(unread.directUnreadCount('b')).toBe(45);
+    expect(unread.directUnreadCount('c')).toBe(0);
+    mocks.getRooms.mockResolvedValueOnce({ data: directory });
+    await unread.refreshAfterDirectRead('b');
+    expect(unread.directUnreadCount('b')).toBe(0);
+    unread.syncExpandedUnread([row('b', 3), row('c', 2)]);
+    unread.syncDirectory({ ...directory, direct: { ...directory.direct, items: [row('b', 1)] } });
+    expect(unread.directUnreadCount('b')).toBe(1);
+    unread.reset();
+    unread.syncDirectory(directory);
+    expect(unread.directUnreadCount('c')).toBe(0);
+  });
+
+  it('社区总角标合并两种会话，房间已读及切换身份分别处理', () => {
+    const unread=useCommunityChatUnread();
+    const previous=unread.captureDirectorySyncToken();
+    const directory={messagingEnabled:true,access:{authenticated:true},items:[{slug:'general',unreadCount:2,mentionCount:0}],direct:{totalUnread:3,items:[],nextBefore:null}} as any;
+    unread.syncDirectory(directory,previous);
+    expect(unread.totalUnread.value).toBe(5);
+    unread.markRoomRead('general');
+    expect(unread.publicUnread.value).toBe(0);
+    expect(unread.totalUnread.value).toBe(3);
+    unread.reset();
+    unread.syncDirectory(directory,previous);
+    expect(unread.direct.value).toBeNull();
   });
 
   it('只在服务端确认消息试点开启时累计房间角标', async () => {

@@ -51,7 +51,16 @@
                   :placeholder="t('publicResources.flow.reviewSearch')"
                   clearable
                   @enter="reload"
-                /><BSelect v-model:value="kind" :options="kindOptions" :disabled="locked" @change="reload" /><BButton
+                /><BSelect
+                  variant="compact"
+                  :leading-icon="icon.cloudSpace.filter"
+                  :highlighted="kind !== 'all'"
+                  :aria-label="t('resourceCenter.typeFilter')"
+                  v-model:value="kind"
+                  :options="kindOptions"
+                  :disabled="locked"
+                  @change="reload"
+                /><BButton
                   :disabled="locked"
                   @click="reload"
                   >{{ t('common.search') }}</BButton

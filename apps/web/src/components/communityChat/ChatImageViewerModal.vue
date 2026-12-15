@@ -32,6 +32,7 @@
       id: item.publicId,
       src: item.url,
       alt: t('communityChat.image.previewAlt'),
+      fileName: item.fileName,
       width: item.width,
       height: item.height,
       unavailableMessage: item.expired ? t('communityChat.attachment.imageExpired') : undefined,

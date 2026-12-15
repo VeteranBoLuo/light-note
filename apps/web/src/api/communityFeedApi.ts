@@ -16,10 +16,15 @@ export interface PublicUserCard extends CommunityChatAuthorProfile, CommunityPro
   previewPosts: ProfilePostPreview[];
 }
 
-export interface PublicCommunityProfile extends CommunityChatAuthorProfile, CommunityProfileActionsState {
-  userPublicId: string;
+export const relationKinds = ['following', 'followers'] as const;
+export type RelationKind = (typeof relationKinds)[number];
+export interface RelationCounts {
   followerCount: number;
   followingCount: number;
+}
+
+export interface PublicCommunityProfile extends CommunityChatAuthorProfile, CommunityProfileActionsState, RelationCounts {
+  userPublicId: string;
   allAchievements: CommunityChatPublicAchievement[];
   featuredPostItems: FeedPost[];
   muted: boolean;
@@ -52,6 +57,7 @@ export interface FeedImage {
 export interface FeedAuthor {
   userPublicId: string;
   name: string;
+  lifetimeMember?: boolean;
   communityId?: string;
   avatar?: string;
   level?: number;

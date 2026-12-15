@@ -4,12 +4,14 @@ import { createApp, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 import icon from '@/config/icon';
+import rawComposerSource from '@/components/communityChat/CommunityChatComposer.vue?raw';
 import rawWorkspaceSource from './CommunityChatWorkspace.vue?raw';
 const workspaceSource = rawWorkspaceSource.replace(
   /var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g,
   '$1',
 );
 import { clearCommunityChatDraftMemory, getCommunityChatDraftSession } from '@/composables/useCommunityChatDraftMemory';
+import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
 
 const mocks = vi.hoisted(() => ({
   getMessages: vi.fn(),
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   discardImage: vi.fn(),
   discardFile: vi.fn(),
   downloadFile: vi.fn(),
+  downloadImage: vi.fn(),
   deleteMessage: vi.fn(),
   markRead: vi.fn(),
   sendMessage: vi.fn(),
@@ -87,6 +90,7 @@ vi.mock('@/api/communityChatApi', () => ({
   discardCommunityChatImage: mocks.discardImage,
   discardCommunityChatFile: mocks.discardFile,
   getCommunityChatFileDownload: mocks.downloadFile,
+  getCommunityChatImageDownload: mocks.downloadImage,
   markCommunityChatRoomRead: mocks.markRead,
   sendCommunityChatMessage: mocks.sendMessage,
   getCommunityChatRooms: mocks.getRooms,
@@ -325,6 +329,7 @@ async function mountWorkspace(options: { rooms?: any[]; access?: any } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useCommunityChatUnread().reset();
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   mocks.createClientRequestId.mockReturnValue('request-fixed-0001');
   clearCommunityChatDraftMemory();
@@ -429,6 +434,10 @@ beforeEach(() => {
   mocks.blockAuthor.mockResolvedValue({ status: 200, data: { id: 'block-1', displayName: '薄荷' } });
   mocks.getBlocks.mockResolvedValue({ status: 200, data: { items: [] } });
   mocks.unblockUser.mockResolvedValue({ status: 200, data: { id: 'block-1', unblocked: true } });
+  mocks.downloadImage.mockImplementation(async (publicId: string) => ({
+    status: 200,
+    data: { downloadUrl: `/api/community-chat/images/${publicId}` },
+  }));
   mocks.getMessages.mockResolvedValue({
     data: {
       roomSlug: 'general',
@@ -1978,8 +1987,7 @@ describe('CommunityChatWorkspace', () => {
     });
 
     const host = await mountWorkspace();
-    await new Promise((resolve) => window.setTimeout(resolve, 30));
-    await flushAsync();
+    await vi.waitFor(() => expect(host.querySelector('.community-message-stream')?.getAttribute('aria-busy')).toBe('false'));
 
     expect(mocks.getMessages).toHaveBeenNthCalledWith(1, 'general', { focus: 'message-1', limit: 30 });
     expect(host.querySelector('[data-message-public-id="message-1"]')?.classList.contains('is-focused')).toBe(true);
@@ -2130,6 +2138,73 @@ describe('CommunityChatWorkspace', () => {
     expect(host.textContent).not.toContain(zhCN.communityChat.messagesLoadFailed);
   });
 
+  it('恢复历史位置和切回前台都不推进已读，只有稳定滚到最新页底部才确认', async () => {
+    vi.useFakeTimers();
+    const session = getCommunityChatDraftSession('user-1:user', 'general');
+    session.readingAnchor = { publicId: 'message-1', offsetTop: 0, scrollTop: 120, scrollHeight: 1000 };
+    mocks.getMessages.mockResolvedValue({
+      data: { items: [chatMessage(), chatMessage({ publicId: 'message-2' })], focusPublicId: 'message-1', hasNewer: false },
+    });
+    const host = await mountWorkspace();
+    const list = host.querySelector<HTMLElement>('.community-message-list')!;
+    Object.defineProperties(list, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, writable: true, value: 120 },
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+
+    const scrollTo = async (top: number, delay = 250) => {
+      list.scrollTop = top;
+      list.dispatchEvent(new Event('scroll'));
+      await vi.advanceTimersByTimeAsync(delay);
+    };
+    await scrollTo(595);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+    await scrollTo(600, 40);
+    await scrollTo(550);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+    await scrollTo(596);
+    expect(mocks.markRead).toHaveBeenCalledTimes(1);
+    expect(mocks.markRead).toHaveBeenCalledWith('general', 'message-2', expect.anything());
+  });
+
+  it('历史窗口按当前会话的未读数提示，收到推送和撤回后与目录同步', async () => {
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    const directory = (unreadCount: number) => ({
+      access, messagingEnabled: true,
+      items: [{ ...rooms[0], unreadCount }, { ...rooms[0], slug: 'other', unreadCount: 20 }],
+    });
+    useCommunityChatUnread().syncDirectory(directory(45));
+    getCommunityChatDraftSession('user-1:user', 'general').readingAnchor =
+      { publicId: 'message-1', offsetTop: -12, scrollTop: 120, scrollHeight: 1000 };
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage()], focusPublicId: 'message-1', hasNewer: true },
+    });
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    const button = () => host.querySelector('.community-message-list__new');
+    expect(button()?.textContent).toContain('45 条新消息');
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    await flushAsync();
+    mocks.getRooms.mockResolvedValueOnce({ data: directory(105) });
+    socket.message('message.created', { roomSlug: 'general', messagePublicId: 'new' }, 'new-event');
+    await flushAsync();
+    await flushAsync();
+    expect(button()?.textContent).toContain('99+ 条新消息');
+    expect(button()?.getAttribute('aria-label')).toBe('105 条新消息');
+    mocks.getRooms.mockResolvedValueOnce({ data: directory(0) });
+    socket.message('message.updated', { roomSlug: 'general', messagePublicId: 'new', reason: 'recall' }, 'recall-event');
+    await flushAsync();
+    await flushAsync();
+    expect(button()?.textContent).toContain('回到最新消息');
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
   it('浏览历史时新消息不抢滚动，点击提示后到底部并推进已读', async () => {
     vi.useFakeTimers();
     const host = await mountWorkspace();
@@ -2159,6 +2234,7 @@ describe('CommunityChatWorkspace', () => {
     });
 
     await vi.advanceTimersByTimeAsync(8000);
+    await useCommunityChatUnread().refresh();
     await flushAsync();
 
     expect(mocks.getMessages).toHaveBeenLastCalledWith('general', { limit: 30 }, { activity: 'background' });
@@ -2166,6 +2242,10 @@ describe('CommunityChatWorkspace', () => {
     const newMessagesButton = host.querySelector<HTMLButtonElement>('.community-message-list__new');
     expect(newMessagesButton?.textContent).toContain('1 条新消息');
     expect(newMessagesButton?.classList.contains('community-message-list__new--unread')).toBe(true);
+    messageList.scrollTop = 550;
+    messageList.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(host.querySelector('.community-message-list__new')?.textContent).toContain('1 条新消息');
     expect(mocks.markRead).not.toHaveBeenCalled();
 
     newMessagesButton?.click();
@@ -2332,6 +2412,46 @@ describe('CommunityChatWorkspace', () => {
     expect(list.scrollTop).toBe(1000);
     expect(mocks.routerReplace).toHaveBeenCalledWith({ query: { filter: 'keep' } });
     expect(mocks.getMessages).toHaveBeenCalledTimes(requests);
+  });
+
+  it('恢复阅读位置后手动滚到最新一条，下一次实时推送自动贴底', async () => {
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    const session = getCommunityChatDraftSession('user-1:user', 'general');
+    session.readingAnchor = { publicId: 'message-1', offsetTop: 0, scrollTop: 100, scrollHeight: 1000 };
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage()], focusPublicId: 'message-1', hasNewer: false },
+    });
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    await flushAsync();
+    await flushAsync();
+    const list = host.querySelector<HTMLElement>('.community-message-list')!;
+    Object.defineProperties(list, {
+      scrollHeight: { configurable: true, get: () => host.querySelector('[data-message-public-id="message-2"]') ? 1200 : 1000 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, writable: true, value: 550 },
+    });
+    list.dispatchEvent(new Event('scroll'));
+    await flushAnimationFrame();
+    expect(session.readingAnchor).not.toBeNull();
+    expect(list.scrollTop).toBe(550);
+
+    list.dispatchEvent(new WheelEvent('wheel'));
+    list.scrollTop = 600;
+    list.dispatchEvent(new Event('scroll'));
+    await flushAnimationFrame();
+    expect(session.readingAnchor).toBeNull();
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage(), chatMessage({ publicId: 'message-2' })] },
+    });
+    socket.message('message.created', { roomSlug: 'general', messagePublicId: 'message-2' });
+    await flushAsync();
+    await flushAsync();
+    expect(list.scrollTop).toBe(1200);
+    expect(host.querySelector('.community-message-list__new')).toBeNull();
   });
 
   it('PC 添加提及导致输入区增高时跟随最新，失焦再聚焦本身不产生第二次滚动', async () => {
@@ -2574,7 +2694,7 @@ describe('CommunityChatWorkspace', () => {
     expect(host.textContent).not.toContain('旧游标取回的消息');
   });
 
-  it('上滑加载更早消息后，图片预览数量同步包含已加载历史图片', async () => {
+  it('上滑加载更早消息后，可以在通用预览里翻到历史图片', async () => {
     const latestImage = {
       publicId: 'image-latest',
       url: '/api/community-chat/images/image-latest',
@@ -2630,10 +2750,14 @@ describe('CommunityChatWorkspace', () => {
     imageButtons[1]?.click();
     await flushAsync();
 
-    expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
+    expect(document.body.querySelector<HTMLImageElement>('.fullscreen-preview .preview-image')?.src).toContain(
       '/api/community-chat/images/image-latest',
     );
-    expect(document.body.textContent).toContain('2 / 2');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await flushAsync();
+    expect(document.body.querySelector<HTMLImageElement>('.fullscreen-preview .preview-image')?.src).toContain(
+      '/api/community-chat/images/image-older',
+    );
   });
 
   it('首屏按图片元数据预留尺寸，图片异步解码只替换占位而不二次改写滚动位置', async () => {
@@ -2997,6 +3121,50 @@ describe('CommunityChatWorkspace', () => {
     expect(host.querySelector('.community-message.is-focused')).toBeNull();
   });
 
+  it.each([false, true])('恢复阅读后发送，自己的推送先于回执到达仍贴底，历史有缺口=%s', async (hasNewer) => {
+    WorkspaceRealtimeSocket.instances = [];
+    vi.stubGlobal('WebSocket', WorkspaceRealtimeSocket);
+    const session = getCommunityChatDraftSession('user-1:user', 'general');
+    session.readingAnchor = { publicId: 'message-1', offsetTop: 0, scrollTop: 100, scrollHeight: 1000 };
+    mocks.getMessages.mockResolvedValueOnce({
+      data: { items: [chatMessage()], focusPublicId: 'message-1', hasNewer },
+    });
+    const request = deferred<any>();
+    mocks.sendMessage.mockReturnValueOnce(request.promise);
+    const host = await mountWorkspace({ access: { ...access, realtimeEnabled: true } });
+    const socket = WorkspaceRealtimeSocket.instances[0];
+    socket.open();
+    socket.message('room.subscribed', { roomSlug: 'general' });
+    await flushAsync();
+    await flushAsync();
+    const list = host.querySelector<HTMLElement>('.community-message-list')!;
+    Object.defineProperties(list, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, writable: true, value: 100 },
+    });
+    const sent = chatMessage({ publicId: 'message-sent', content: '重新测试', isOwn: true });
+    const middle = chatMessage({ publicId: 'message-middle', content: '中间消息' });
+    mocks.getMessages.mockClear().mockResolvedValue({ data: { items: [chatMessage(), middle, sent] } });
+    const textarea = host.querySelector<HTMLTextAreaElement>('textarea')!;
+    textarea.value = sent.content;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    host.querySelector<HTMLButtonElement>('.community-composer__send')!.click();
+    await flushAsync();
+    socket.message('message.created', { roomSlug: 'general', messagePublicId: sent.publicId }, 'event-self');
+    await flushAsync();
+    if (!hasNewer) expect(host.querySelector('.community-message-list__new')).toBeNull();
+    request.resolve({ data: { message: sent } });
+    await vi.waitFor(() => expect(host.querySelectorAll('[data-message-public-id="message-sent"]')).toHaveLength(1));
+    await flushAsync();
+    expect(mocks.getMessages).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('中间消息');
+    expect(session.readingAnchor).toBeNull();
+    expect(host.querySelector('.community-message-list__new')).toBeNull();
+    expect(list.scrollTop).toBe(1000);
+  });
+
   it('提及在输入框上方用 tag 编辑，发送后在气泡内展示昵称且提交稳定消息公有 ID', async () => {
     vi.useFakeTimers();
     mocks.bookmark.isMobile = true;
@@ -3279,9 +3447,7 @@ describe('CommunityChatWorkspace', () => {
     expect(workspaceSource).toMatch(
       /\.community-message\.is-own\s+\.community-message__primary\s*\{[\s\S]*?flex-direction:\s*row-reverse;/u,
     );
-    expect(workspaceSource).toMatch(
-      /\.community-message__actions\s*\{[\s\S]*?position:\s*relative;[\s\S]*?flex:\s*0 0 auto;/u,
-    );
+    expect(actionArea?.classList.contains('chat-message-actions')).toBe(true);
     expect(workspaceSource).toMatch(
       /\.community-message__surface\s*\{[\s\S]*?flex-direction:\s*column;[\s\S]*?align-items:\s*flex-start;/u,
     );
@@ -3453,6 +3619,18 @@ describe('CommunityChatWorkspace', () => {
     reeditButton?.click();
     await flushAsync();
 
+    expect(draftSession.text).toBe('当前草稿');
+    expect(mocks.alert.mock.calls.at(-1)[0].title).toBe(zhCN.communityChat.recall.replaceTitle);
+    const lookup = deferred<any>();
+    mocks.getMessage.mockReturnValueOnce(lookup.promise);
+    mocks.alert.mock.calls.at(-1)[0].footer[1].function();
+    draftSession.text = '等待回复校验时输入的新内容';
+    lookup.resolve({ data: { message: chatMessage({ publicId: reply.publicId }) } });
+    await flushAsync();
+    expect(draftSession.text).toBe('等待回复校验时输入的新内容');
+    reeditButton?.click();
+    mocks.alert.mock.calls.at(-1)[0].footer[1].function();
+    await flushAsync();
     expect(draftSession.text).toBe(content);
     expect(draftSession.replyTarget).toEqual(reply);
     expect(draftSession.mentionTargets).toEqual([
@@ -3464,6 +3642,83 @@ describe('CommunityChatWorkspace', () => {
       },
     ]);
     expect(draftSession.pendingAttachments).toEqual([pendingAttachment]);
+  });
+
+  it.each(['图文回复', '纯图片分条', '引用已撤回'])('%s重新编辑时仅重新上传对应图片，重发使用新附件 ID', async (kind) => {
+    const split = kind === '纯图片分条';
+    const now = new Date().toISOString();
+    const files = ['a.png', 'b.png'].map((name) => new File([name], name, { type: 'image/png' }));
+    const images = files.map((sourceFile, i) => ({
+      kind: 'image' as const, localId: 'local-' + i, publicId: 'sent-' + i, sourceFile,
+      fileName: sourceFile.name, fileSize: sourceFile.size, fileType: sourceFile.type,
+      state: 'ready' as const, progress: 100, availability: 'available' as const,
+      url: '/image-' + i, expiresAt: null, width: 100, height: 100,
+    }));
+    const reply = split ? null : { publicId: 'original', authorName: '薄荷', content: '原文', status: 'active', hasImages: false };
+    const content = split ? '' : '请看图片';
+    const sent = (split ? [[images[0]], [images[1]]] : [images]).map((attachments, i) =>
+      chatMessage({ publicId: 'mine-' + i, isOwn: true, canRecall: true, content, reply, createdAt: now,
+        attachments: attachments.map(({ sourceFile, ...attachment }) => attachment) }));
+    const target = sent.at(-1)!;
+    mocks.getMessages.mockResolvedValueOnce({ data: { items: [], serverTime: now } });
+    mocks.sendMessage.mockResolvedValue({ data: { messages: sent } });
+    mocks.recallMessage.mockResolvedValueOnce({ status: 200, data: { recalledAt: now } });
+    if (reply) mocks.getMessage.mockResolvedValueOnce({ data: { message: chatMessage({
+      publicId: 'original', status: kind === '引用已撤回' ? 'recalled' : 'active',
+    }) } });
+    const host = await mountWorkspace();
+    const draft = getCommunityChatDraftSession('user-1:user', 'general');
+    draft.text = content;
+    draft.replyTarget = reply;
+    draft.pendingAttachments = images;
+    await flushAsync();
+    const send = () => host.querySelector<HTMLButtonElement>('.community-composer__send')!.click();
+    send();
+    const recallSelector = `[data-message-public-id="${target.publicId}"] button[aria-label="${zhCN.communityChat.recall.action}"]`;
+    await vi.waitFor(() => expect(host.querySelector(recallSelector)).not.toBeNull());
+    mocks.getMessages.mockResolvedValueOnce({ data: { items: [
+      chatMessage({ publicId: target.publicId, isOwn: true, status: 'recalled', recalledAt: now, content: '' }),
+    ], serverTime: now } });
+    host.querySelector<HTMLButtonElement>(recallSelector)!.click();
+    mocks.alert.mock.calls.at(-1)[0].footer[1].function();
+    await flushAsync();
+    await flushAsync();
+    expect(mocks.uploadImage).not.toHaveBeenCalled();
+    let seq = 0;
+    mocks.createClientRequestId.mockImplementation(() => 'restored-' + ++seq);
+    mocks.uploadImage.mockImplementation(async (_room, file: File) => ({
+      status: 200, data: { publicId: 'new-' + file.name, url: '/new-' + file.name },
+    }));
+    const reedit = host.querySelector<HTMLButtonElement>('.community-message__recall-reedit')!;
+    if (split) {
+      draft.pendingAttachments = [images[0]];
+      reedit.click();
+      expect(draft.pendingAttachments).toHaveLength(1);
+      expect(mocks.uploadImage).not.toHaveBeenCalled();
+      draft.pendingAttachments = [];
+      mocks.uploadImage.mockRejectedValueOnce(new Error('upload failed'));
+    }
+    reedit.click();
+    if (split) {
+      await vi.waitFor(() => expect(draft.pendingAttachments[0]?.state).toBe('failed'));
+      expect(host.querySelector<HTMLButtonElement>('.community-composer__send')?.disabled).toBe(true);
+      host.querySelector<HTMLButtonElement>('.chat-pending-attachment__retry')!.click();
+    }
+    const expectedFiles = split ? files.slice(1) : files;
+    const ids = expectedFiles.map((file) => 'new-' + file.name);
+    await vi.waitFor(() => expect(draft.pendingAttachments.map((item) => item.publicId)).toEqual(ids));
+    expect(mocks.uploadImage.mock.calls.map(([, file]) => file.name)).toEqual(
+      split ? ['b.png', 'b.png'] : ['a.png', 'b.png'],
+    );
+    expect(draft.text).toBe(content);
+    expect(draft.replyTarget).toEqual(kind === '引用已撤回' ? null : reply);
+    if (kind === '引用已撤回') expect(mocks.messageWarning).toHaveBeenCalledWith(zhCN.communityChat.replyUnavailable);
+    send();
+    await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(2));
+    const payload = mocks.sendMessage.mock.calls[1][1];
+    expect(payload.imagePublicIds).toEqual(ids);
+    expect(payload.replyToPublicId).toBe(kind === '图文回复' ? 'original' : undefined);
+    expect(payload.clientRequestId).not.toBe(mocks.sendMessage.mock.calls[0][1].clientRequestId);
   });
 
   it('重新编辑可恢复 @所有人', async () => {
@@ -3674,7 +3929,7 @@ describe('CommunityChatWorkspace', () => {
       label: '提及身份不完整的旧消息',
       overrides: { mentions: ['旧成员'] },
     },
-  ])('$label撤回后只恢复文字和可用提及', async ({ overrides }) => {
+  ])('$label无本地原图时仅回填文字和可用提及', async ({ overrides }) => {
     const now = new Date();
     const activeMessage = chatMessage({
       content: '待撤回内容',
@@ -3884,6 +4139,26 @@ describe('CommunityChatWorkspace', () => {
     expect(document.body.textContent).toContain(zhCN.communityChat.replyAction);
     expect(document.body.textContent).toContain(zhCN.communityChat.report.action);
     expect(host.querySelector('.community-message__mobile-actions')).toBeNull();
+    expect(host.querySelector('.community-message__actions')).toBeNull();
+  });
+
+  it('移动端选择正文不打开操作面板，取消选区后可以用键盘打开', async () => {
+    mocks.bookmark.isMobile = true;
+    const host = await mountWorkspace();
+    const bubble = host.querySelector<HTMLElement>('.community-message__content')!;
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(bubble);
+    try {
+      bubble.click();
+      await flushAsync();
+      expect(document.body.querySelector('.mobile-page-actions')).toBeNull();
+    } finally {
+      selection.removeAllRanges();
+    }
+    bubble.focus();
+    bubble.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flushAsync();
+    expect(document.body.querySelector('.mobile-page-actions')?.textContent).toContain(zhCN.communityChat.replyAction);
   });
 
   it('移动端只允许点击消息气泡打开操作面板，消息行空白与用户信息不触发', async () => {
@@ -4126,9 +4401,9 @@ describe('CommunityChatWorkspace', () => {
   });
 
   it('桌面表情浮层使用确定宽度，不被上传后的个人表情网格撑满视口', () => {
-    expect(workspaceSource).toContain('overlay-class-name="community-composer__expression-popover"');
-    expect(workspaceSource).toMatch(
-      /\.community-composer__expression-popover\)\s*\{[\s\S]*?width:\s*360px;[\s\S]*?max-width:\s*calc\(100% - 16px\);[\s\S]*?box-sizing:\s*border-box;/u,
+    expect(rawComposerSource).toContain('overlay-class-name="community-composer__expression-popover"');
+    expect(rawComposerSource).toMatch(
+      /\.community-composer__expression-popover\)\s*\{[\s\S]*?width:\s*var\(--ui-layout-360, 360px\);[\s\S]*?max-width:\s*calc\(100% - var\(--ui-space-16, 16px\)\);[\s\S]*?box-sizing:\s*border-box;/u,
     );
   });
 
@@ -4731,6 +5006,79 @@ describe('CommunityChatWorkspace', () => {
     );
   });
 
+  it.each([false, true])('图文在发送中和确认后共用同一条消息，另带普通文件=%s', async (withFile) => {
+    const request = deferred<any>();
+    mocks.sendMessage.mockReturnValueOnce(request.promise);
+    const images = ['one', 'two'].map((name) => ({
+      localId: `image-${name}`,
+      publicId: `image-${name}`,
+      kind: 'image' as const,
+      fileName: `${name}.png`,
+      fileType: 'image/png',
+      fileSize: 12,
+      url: `/api/community-chat/images/${name}`,
+      availability: 'available' as const,
+      expiresAt: null,
+      state: 'ready' as const,
+      progress: 100,
+    }));
+    const file = {
+      localId: 'file-1',
+      publicId: 'file-1',
+      kind: 'file' as const,
+      fileName: 'notes.txt',
+      fileType: 'text/plain',
+      fileSize: 12,
+      availability: 'available' as const,
+      expiresAt: null,
+      state: 'ready' as const,
+      progress: 100,
+    };
+    const host = await mountWorkspace();
+    const draft = getCommunityChatDraftSession('user-1:user', 'general');
+    draft.text = '这是两张截图的说明';
+    draft.pendingAttachments = withFile ? [images[0], file, images[1]] : images;
+    await flushAsync();
+    host.querySelector<HTMLButtonElement>('.community-composer__send')?.click();
+
+    await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledOnce());
+    expect(mocks.sendMessage).toHaveBeenCalledWith('general', {
+      clientRequestId: 'request-fixed-0001',
+      content: '这是两张截图的说明',
+      imagePublicIds: images.map((image) => image.publicId),
+      attachmentRefs: (withFile ? [images[0], file, images[1]] : images).map(({ kind, publicId }) => ({ kind, publicId })),
+      ...(withFile ? { splitAttachments: true, groupTextWithImages: true } : {}),
+    });
+    const pending = host.querySelectorAll('[data-message-public-id^="pending-"]');
+    expect(pending).toHaveLength(withFile ? 2 : 1);
+    expect(pending[0].textContent).toContain('这是两张截图的说明');
+    expect(pending[0].querySelectorAll('.chat-attachments__image')).toHaveLength(2);
+    if (withFile) expect(pending[1].textContent).toContain('notes.txt');
+
+    const message = chatMessage({
+      publicId: 'confirmed-combined',
+      content: '这是两张截图的说明',
+      isOwn: true,
+      attachments: images,
+      ...(withFile ? { batchId: 'confirmed-combined' } : {}),
+    });
+    request.resolve({ data: withFile ? {
+      messages: [message, chatMessage({
+        publicId: 'confirmed-file',
+        content: '',
+        isOwn: true,
+        batchId: 'confirmed-combined',
+        attachments: [file],
+      })],
+    } : { message } });
+    await vi.waitFor(() => {
+      const confirmed = host.querySelector('[data-message-public-id="confirmed-combined"]');
+      expect(confirmed?.textContent).toContain('这是两张截图的说明');
+      expect(confirmed?.querySelectorAll('.chat-attachments__image')).toHaveLength(2);
+      expect(host.querySelectorAll('[data-message-public-id^="pending-"]')).toHaveLength(0);
+    });
+  });
+
   it('普通文件进入统一队列并只通过 attachmentRefs 发送，保留名称、类型和大小', async () => {
     mocks.sendMessage.mockResolvedValue({
       data: {
@@ -4902,14 +5250,14 @@ describe('CommunityChatWorkspace', () => {
     ).toBe(false);
   });
 
-  it('移动端点击聊天图片先打开消息操作抽屉，再由查看大图进入统一查看器', async () => {
-    vi.useFakeTimers();
+  it.each(['', '一起看看'])('移动端点图片预览，按是否有文字选择消息操作入口（%s）', async (content) => {
     mocks.bookmark.isMobile = true;
     mocks.getMessages.mockResolvedValueOnce({
       data: {
         roomSlug: 'general',
         items: [
           chatMessage({
+            content,
             images: [
               {
                 publicId: 'image-mobile-viewer-1',
@@ -4933,23 +5281,19 @@ describe('CommunityChatWorkspace', () => {
     host.querySelector<HTMLButtonElement>('.community-message__image')?.click();
     await flushAsync();
 
-    expect(document.body.querySelector('.b-image-viewer-modal')).toBeNull();
-    expect(document.body.querySelector('.mobile-page-actions')).not.toBeNull();
-    expect(document.body.textContent).toContain(zhCN.communityChat.image.preview);
-    expect(document.body.textContent).toContain(zhCN.communityChat.replyAction);
-
-    const previewAction = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
-      (button) => button.textContent?.trim() === zhCN.communityChat.image.preview,
-    );
-    expect(previewAction).not.toBeNull();
-    previewAction?.click();
-    await vi.advanceTimersByTimeAsync(500);
-    await flushAsync();
-
-    expect(document.body.querySelector('.b-image-viewer-modal')).not.toBeNull();
-    expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
+    expect(document.body.querySelector('.mobile-page-actions')).toBeNull();
+    expect(document.body.querySelector<HTMLImageElement>('.fullscreen-preview .preview-image')?.src).toContain(
       '/api/community-chat/images/image-mobile-viewer-1',
     );
+    document.body.querySelector<HTMLButtonElement>('.header-close-btn')?.click();
+    await vi.waitFor(() => expect(document.body.querySelector('.fullscreen-preview')).toBeNull());
+    const more = host.querySelector<HTMLButtonElement>('.community-message__mobile-actions');
+    expect(Boolean(more)).toBe(!content);
+    const trigger = content ? host.querySelector<HTMLElement>('.community-message__content') : more;
+    trigger?.click();
+    await flushAsync();
+    expect(document.body.querySelector('.mobile-page-actions')?.textContent).toContain(zhCN.communityChat.replyAction);
+    if (!content) expect(document.body.querySelector('.mobile-page-actions')?.textContent).toContain('下载 image-1.png');
   });
 
   it('PC 端点击聊天图片直接进入统一查看器，并启用缩放、旋转和下载能力', async () => {
@@ -4989,14 +5333,14 @@ describe('CommunityChatWorkspace', () => {
     host.querySelector<HTMLButtonElement>('.community-message__image')?.click();
     await flushAsync();
 
-    expect(document.body.querySelector('.b-image-viewer-modal')).not.toBeNull();
-    expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
+    expect(document.body.querySelector('.fullscreen-preview')).not.toBeNull();
+    expect(document.body.querySelector<HTMLImageElement>('.fullscreen-preview .preview-image')?.src).toContain(
       '/api/community-chat/images/image-viewer-1',
     );
     expect(document.body.textContent).not.toContain('使用方向键切换图片');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    await nextTick();
-    expect(document.body.querySelector<HTMLImageElement>('.b-image-viewer__image')?.src).toContain(
+    await flushAsync();
+    expect(document.body.querySelector<HTMLImageElement>('.fullscreen-preview .preview-image')?.src).toContain(
       '/api/community-chat/images/image-viewer-2',
     );
   });

@@ -19,6 +19,7 @@ import mysql from 'mysql2/promise';
 import express from 'express';
 const { COMMUNITY_CHAT_TABLE_SQL } = await import('../util/communityChatSchema.js');
 const { ensureCommunityFeedSchema } = await import('../util/communityFeed/schema.js');
+const { ensureMembershipSchema } = await import('../util/lifetimeMembership.js');
 const topics = await import('../util/communityFeed/topics.js');
 const fixturePort = Number(process.env.COMMUNITY_FIXTURE_PORT || 19092);
 const webOrigin = process.env.COMMUNITY_FIXTURE_WEB_ORIGIN || 'http://localhost:5173';
@@ -41,6 +42,7 @@ if (reuseSchema && !/^community_browser_[a-f0-9]{32}$/.test(reuseSchema)) throw 
 const schema = reuseSchema || 'community_browser_' + randomUUID().replaceAll('-', '');
 if (!reuseSchema) await admin.query(`CREATE DATABASE ${schema}`);
 const db = mysql.createPool({ socketPath, user: 'root', database: schema, connectionLimit: 8 });
+await ensureMembershipSchema(db);
 const env = {
   COMMUNITY_FEED_ENABLED: 'true',
   COMMUNITY_FEED_WRITES_ENABLED: 'true',
@@ -56,7 +58,8 @@ if (!reuseSchema) {
   await ensureCommunityFeedSchema(db);
   await db.query(`CREATE TABLE user_growth_preferences(user_id varchar(255) PRIMARY KEY,
   weekly_active_target int,streak_reminder_enabled int,celebration_enabled int,low_pressure_mode int,
-  timezone varchar(64),utc_offset_minutes int,points_goal_item_id varchar(80),points_goal_enabled int)`);
+  timezone varchar(64),utc_offset_minutes int,reward_previous_timezone varchar(64),reward_timezone_switch_at_ms bigint,
+  points_goal_item_id varchar(80),points_goal_enabled int)`);
   await db.query(
     'CREATE TABLE points_earning_period_policy(period_type varchar(8),period_key varchar(8),policy_version varchar(80),PRIMARY KEY(period_type,period_key))',
   );

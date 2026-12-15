@@ -7,11 +7,13 @@ const communityUnreadTotal = ref(0);
 const openQuickCapture = vi.fn();
 const routerPush = vi.fn();
 const routerReplace = vi.fn();
-const inbox = { todoAttentionTotal: 0, todoOverdueTotal: 0, todoDueTodayTotal: 0, refreshCount: vi.fn(), openQuickCapture };
-const formalCreate = vi.fn();
+const inbox = { quickCaptureVisible: false, todoAttentionTotal: 0, todoOverdueTotal: 0, todoDueTodayTotal: 0, refreshCount: vi.fn(), openQuickCapture };
+const user = { id: 'user-1', role: 'user', adminContext: null as null | object };
+const blockWrite = vi.fn(() => false);
+const route = { name: 'workbenches', query: {}, meta: { mobileShell: 'today' }, fullPath: '/workbenches' };
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ name: 'workbenches', query: {}, meta: { mobileShell: 'today' }, fullPath: '/workbenches' }),
+  useRoute: () => route,
   useRouter: () => ({
     replace: routerReplace,
     push: routerPush,
@@ -20,7 +22,7 @@ vi.mock('vue-router', () => ({
 }));
 vi.mock('@/store', () => ({
   inboxStore: () => inbox,
-  useUserStore: () => ({ id: 'user-1', role: 'user' }),
+  useUserStore: () => user,
 }));
 vi.mock('@/composables/useMobileNavigationState', () => ({
   getMobileResourceEntryPath: () => '/home',
@@ -31,16 +33,7 @@ vi.mock('@/composables/useCommunityChatUnread', () => ({
     totalUnread: communityUnreadTotal,
   }),
 }));
-vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
-vi.mock('@/components/mobile/MobilePageActionsDrawer.vue', () => ({
-  default: {
-    name: 'MobilePageActionsDrawerStub',
-    props: ['open', 'actions'],
-    emits: ['update:open', 'action'],
-    template:
-      '<div v-if="open" class="create-hub-stub"><button v-for="action in actions" :key="action.key" @click="$emit(\'action\', action)">{{ action.label }}</button></div>',
-  },
-}));
+vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => blockWrite() }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<i />' },
 }));
@@ -55,7 +48,7 @@ let cleanup: (() => void) | undefined;
 function mount() {
   const host = document.createElement('div');
   document.body.append(host);
-  const app = createApp({ render: () => h(MobileBottomNav, { onFormalCreate: formalCreate }) });
+  const app = createApp({ render: () => h(MobileBottomNav) });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
   app.directive('click-log', {});
   app.mount(host);
@@ -73,7 +66,9 @@ beforeEach(() => {
   routerReplace.mockClear();
   inbox.todoAttentionTotal = 0;
   inbox.todoDueTodayTotal = 0;
-  formalCreate.mockClear();
+  inbox.quickCaptureVisible = false;
+  user.adminContext = null;
+  route.name = 'workbenches';
 });
 
 afterEach(() => {
@@ -82,68 +77,40 @@ afterEach(() => {
 });
 
 describe('移动底栏 · 聊天室未读角标', () => {
-  it.each([0, 1])('待办角标为 %s 时与桌面进入同一范围', async (count) => {
+  it.each([0, 1])('待办角标为 %s 时进入所有任务的未完成列表', async (count) => {
     inbox.todoAttentionTotal = count;
     inbox.todoDueTodayTotal = count;
     const host = mount();
     host.querySelector<HTMLButtonElement>('.mobile-bottom-nav__item:nth-child(4)')?.click();
     await nextTick();
     expect(routerReplace).toHaveBeenCalledWith({
-      path: '/inbox', query: { tab: 'todo', ...(count ? { attention: '1' } : {}) },
+      path: '/inbox', query: { tab: 'todo', todoEntry: 'pending' },
     });
   });
-  it('中间新建入口把笔记交给笔记库的正式创建流程，不再打开快速收集', async () => {
+  it.each([
+    ['workbenches', undefined], ['home', 'bookmark'], ['cloudSpace', 'file'], ['inbox', 'todo'],
+  ])('在 %s 点击中间按钮直接进入快速添加的 %s 页签', async (name, kind) => {
+    route.name = name;
     const host = mount();
-    const captureEntry = host.querySelector<HTMLButtonElement>(
-      `.mobile-bottom-nav__item[aria-label="${zhCN.mobileNavigation.create}"]`,
-    );
-
-    captureEntry?.click();
+    host.querySelector<HTMLButtonElement>(`[aria-label="${zhCN.inbox.quickCapture}"]`)!.click();
     await nextTick();
-    const noteAction = [...host.querySelectorAll<HTMLButtonElement>('.create-hub-stub button')].find((button) =>
-      button.textContent?.includes(zhCN.mobileNavigation.createHub.note),
-    );
-    expect(noteAction).not.toBeUndefined();
-
-    noteAction?.click();
-    await nextTick();
-    expect(formalCreate).toHaveBeenCalledWith('note');
+    expect(openQuickCapture).toHaveBeenCalledExactlyOnceWith(kind, { autoDetectText: true });
     expect(routerPush).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  it('已有分享会话、只读或游客状态下不重复开启', () => {
+    const host = mount();
+    const entry = host.querySelector<HTMLButtonElement>('.mobile-bottom-nav__item:nth-child(3)')!;
+    inbox.quickCaptureVisible = true;
+    entry.click();
+    inbox.quickCaptureVisible = false;
+    user.adminContext = {};
+    entry.click();
+    user.adminContext = null;
+    blockWrite.mockReturnValueOnce(true);
+    entry.click();
     expect(openQuickCapture).not.toHaveBeenCalled();
-  });
-
-  it('中间新建入口把资料生成作为二级动作打开知识工坊', async () => {
-    const host = mount();
-    const captureEntry = host.querySelector<HTMLButtonElement>(
-      `.mobile-bottom-nav__item[aria-label="${zhCN.mobileNavigation.create}"]`,
-    );
-
-    captureEntry?.click();
-    await nextTick();
-    const toolboxAction = [...host.querySelectorAll<HTMLButtonElement>('.create-hub-stub button')].find((button) =>
-      button.textContent?.includes(zhCN.mobileNavigation.createHub.toolbox),
-    );
-
-    toolboxAction?.click();
-    await nextTick();
-    expect(routerPush).toHaveBeenCalledWith({ path: '/toolbox' });
-  });
-
-  it('书签和待办继续进入各自的完整新建页面', async () => {
-    const host = mount();
-    host
-      .querySelector<HTMLButtonElement>(`.mobile-bottom-nav__item[aria-label="${zhCN.mobileNavigation.create}"]`)
-      ?.click();
-    await nextTick();
-    const actions = [...host.querySelectorAll<HTMLButtonElement>('.create-hub-stub button')];
-
-    actions.find((button) => button.textContent?.includes(zhCN.mobileNavigation.createHub.bookmark))?.click();
-    expect(routerPush).toHaveBeenCalledWith({ name: 'bookmarkEditMg', params: { id: 'add' } });
-
-    routerPush.mockClear();
-    actions.find((button) => button.textContent?.includes(zhCN.mobileNavigation.createHub.todo))?.click();
-    expect(routerPush).toHaveBeenCalledWith({ name: 'todoCreate' });
-    expect(formalCreate).not.toHaveBeenCalled();
   });
 
   it('只把数字角标挂在聊天室入口，并提供完整读屏语义', async () => {

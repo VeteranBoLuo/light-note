@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import pool from '../db/index.js';
 
 export const COMMUNITY_CHAT_TABLE_SQL = [
@@ -549,6 +550,27 @@ export const COMMUNITY_CHAT_RUNTIME_POLICY_SEED_SQL = `
   VALUES (1, 1)
 `;
 
+export async function ensureCommunityDirectSchema() {
+  const connection = await pool.getConnection();
+  try {
+    for (const name of [
+      '20261204_community_direct_messages.sql',
+      '20261207_community_direct_conversation_preferences.sql',
+      '20261207_community_direct_stickers.sql',
+      '20261207_community_direct_message_actions.sql',
+      '20261207_community_chat_message_batches.sql',
+      '20261215_community_direct_recall.sql',
+    ]) {
+      const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
+      for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+        await connection.query(statement);
+      }
+    }
+  } finally {
+    connection.release();
+  }
+}
+
 let ensurePromise = null;
 
 /**
@@ -558,6 +580,7 @@ export function ensureCommunityChatSchema() {
   if (!ensurePromise) {
     ensurePromise = (async () => {
       for (const sql of COMMUNITY_CHAT_TABLE_SQL) await pool.query(sql);
+      await ensureCommunityDirectSchema();
       await ensureCommunityChatMessageRecallColumns();
       await ensureCommunityChatRoomPinColumns();
       await ensureCommunityChatMessagePayloadColumns();

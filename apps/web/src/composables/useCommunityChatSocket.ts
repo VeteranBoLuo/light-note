@@ -7,7 +7,7 @@ export type CommunityChatRealtimeStatus = 'disabled' | 'connecting' | 'connected
 
 export interface CommunityChatRealtimeEvent {
   protocolVersion: 1;
-  type: 'message.created' | 'message.updated' | 'message.removed' | 'runtime.changed' | 'access.changed';
+  type: 'message.created' | 'message.updated' | 'message.removed' | 'runtime.changed' | 'access.changed' | 'direct.changed';
   eventId: string;
   serverTime: string;
   payload: Record<string, unknown>;
@@ -55,6 +55,7 @@ const BROADCAST_EVENT_TYPES = new Set([
   'message.removed',
   'runtime.changed',
   'access.changed',
+  'direct.changed',
 ]);
 const MAX_SEEN_EVENT_IDS = 512;
 const MAX_SERVER_EVENT_PAYLOAD_BYTES = 512 * 1024;

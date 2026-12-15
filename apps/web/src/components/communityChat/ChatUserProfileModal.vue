@@ -49,6 +49,7 @@
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import ChatUserProfileContent from '@/components/communityChat/ChatUserProfileContent.vue';
   import MyInfo from '@/components/personCenter/myInfo/MyInfo.vue';
+  import { useUserStore } from '@/store';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import type { CommunityProfileActionsState } from '@/composables/useCommunityChatProfile';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -61,7 +62,7 @@
       loading?: boolean;
       error?: boolean;
       authenticated?: boolean;
-      chatActions?: boolean;
+      chatActions?: boolean | 'block';
       isOwn?: boolean;
       allAchievements?: CommunityChatPublicAchievement[] | null;
       allAchievementsLoading?: boolean;
@@ -99,7 +100,14 @@
   const cardVisible = computed(() => visible.value && overlay.value === 'card');
   const canEdit = computed(() => props.isOwn && props.authenticated);
   const returningFromEditor = ref(false);
+  const user = useUserStore();
+  const preparedPosts = computed(() => props.previewPosts ?? props.profile?.previewPosts);
   const loadedPreviewPosts = ref<ProfilePostPreview[]>();
+  const previewPending = ref(false);
+
+  watch(visible, (open) => {
+    if (!open && !isMobileLayout.value) emit('afterClose');
+  }, { flush: 'post' });
 
   watch([visible, () => props.sessionKey, canEdit], ([open, session, editable], [, previousSession]) => {
     if (open && session === previousSession && editable) return;
@@ -138,14 +146,17 @@
       () => props.profile?.userPublicId,
       () => props.loading || props.error,
       () => props.actionsProfile === null,
-      () => props.previewPosts,
+      preparedPosts,
       () => props.sessionKey,
     ],
     ([open, publicId, pending, unavailable, prepared], _, onCleanup) => {
+      previewPending.value = false;
       if (!open) return;
       loadedPreviewPosts.value = undefined;
       if (!publicId || pending || unavailable || prepared !== undefined) return;
 
+      // 旧服务端和独立的个人资料入口没有内嵌帖子，等预览结束再一起呈现。
+      previewPending.value = true;
       const request = new AbortController();
       onCleanup(() => request.abort());
       void feedGet<{ previewPosts: ProfilePostPreview[] }>(
@@ -156,7 +167,10 @@
         .then(({ previewPosts }) => {
           if (!request.signal.aborted && Array.isArray(previewPosts)) loadedPreviewPosts.value = previewPosts;
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          if (!request.signal.aborted) previewPending.value = false;
+        });
     },
     { immediate: true },
   );
@@ -165,8 +179,10 @@
     cardLayout: true,
     actionsProfile: props.actionsProfile,
     profile: props.profile,
-    previewPosts: props.previewPosts ?? loadedPreviewPosts.value,
-    loading: props.loading,
+    previewPosts: preparedPosts.value ?? loadedPreviewPosts.value,
+    loading: props.loading || previewPending.value,
+    linkLeaderboard: props.authenticated && Boolean(user.id) && user.id !== 'visitor' && !user.adminContext &&
+      (user.role === 'user' || user.role === 'root'),
     error: props.error,
     authenticated: props.authenticated,
     chatActions: props.chatActions,

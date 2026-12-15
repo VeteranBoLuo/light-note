@@ -369,6 +369,7 @@ export async function postDtos(db, rows, user) {
     subscription: p.subscription || 'unset',
     isOwn: p.author_id === user?.id,
     author: {
+      ...(Number(p.author_member) ? { lifetimeMember:true } : {}),
       ...publicGrowthProfile({ authorExp: p.author_exp, authorTitleId: p.author_title }),
       userPublicId: p.user_public_id,
       communityId: p.community_id,
@@ -380,7 +381,7 @@ export async function postDtos(db, rows, user) {
 }
 const POST_SOURCE =
   'FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?';
-const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
+const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY u.id) AS author_member,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
 const PUBLISHED_POST_VISIBLE = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`;
 const PUBLISHED_POST_ORDER = 'p.published_at DESC,p.id DESC';
 export async function listPosts({ user, input = {}, env = process.env, db = pool }) {

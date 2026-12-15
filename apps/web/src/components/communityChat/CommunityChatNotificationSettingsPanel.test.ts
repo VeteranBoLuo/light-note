@@ -101,10 +101,10 @@ describe('CommunityChatNotificationSettingsPanel', () => {
     const host = await mountPanel();
 
     expect(host.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(host.textContent).toContain(zhCN.communityChat.notifications.levelMentions);
+    expect(host.textContent).toContain('管理员、回复和@我');
     expect(host.textContent).toContain(zhCN.communityChat.notifications.levelMentionsDescription);
     expect(host.querySelector('.community-notification-settings__thumb')).toBeNull();
-    expect(host.textContent).toContain(zhCN.communityChat.notifications.levelMentionsOnly);
+    expect(host.textContent).toContain('仅成员回复或@我');
     expect(host.querySelectorAll('.community-notification-settings__dot')).toHaveLength(4);
     expect(host.querySelectorAll('.community-notification-settings__option.is-current')).toHaveLength(1);
     expect(host.querySelector('.community-notification-settings__channels span')?.classList.contains('is-active')).toBe(
@@ -117,8 +117,8 @@ describe('CommunityChatNotificationSettingsPanel', () => {
     const host = await mountPanel();
 
     expect(host.textContent).toContain(zhCN.communityChat.notifications.disabledLabel);
-    expect(host.textContent).toContain('聊天室角标和回复 / 提及通知都会关闭');
-    expect(host.textContent).toContain('公共聊天历史仍可在聊天室内主动查看');
+    expect(host.textContent).toContain('聊天室入口不显示未读提醒');
+    expect(host.textContent).toContain('仍可在聊天室查看消息');
     expect(host.textContent).toContain('PC / 移动端通知中心：不发送');
     expect(host.textContent).not.toContain('PC / 移动端通知中心：回复或提及');
     expect(host.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
@@ -146,14 +146,14 @@ describe('CommunityChatNotificationSettingsPanel', () => {
   it('可单独选择仅提及档并提交新的四档枚举值', async () => {
     const host = await mountPanel();
     const mentionsOnly = Array.from(host.querySelectorAll<HTMLElement>('[role="radio"]')).find((item) =>
-      item.textContent?.includes(zhCN.communityChat.notifications.levelMentionsOnly),
+      item.textContent?.includes('仅成员回复或@我'),
     );
     mentionsOnly?.click();
     await flushAsync();
 
     expect(mocks.updateSettings).toHaveBeenCalledWith({ enabled: true, level: 'mentions_only' });
     expect(host.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain(
-      zhCN.communityChat.notifications.levelMentionsOnly,
+      '仅成员回复或@我',
     );
   });
 
@@ -161,11 +161,11 @@ describe('CommunityChatNotificationSettingsPanel', () => {
     mocks.getSettings.mockResolvedValueOnce({ data: settings(true, 'all') });
     const host = await mountPanel(true);
 
-    expect(host.textContent).toContain('先选择聊天室角标范围');
-    expect(host.textContent).toContain('普通聊天不会进入通知中心');
-    expect(host.textContent).toContain('全部消息角标');
-    expect(host.textContent).toContain('角标：任何新消息');
-    expect(host.textContent).toContain('通知中心：只接收该档允许的回复或提及');
+    expect(host.textContent).toContain('选择哪些消息会在聊天室入口显示未读提醒');
+    expect(host.textContent).toContain('只有符合所选范围的回复和提到你的消息才会进入通知中心');
+    expect(host.textContent).toContain('所有新消息');
+    expect(host.textContent).toContain('所有新消息都会显示未读提醒');
+    expect(host.textContent).toContain('通知中心只接收所选范围内的回复和提到你的消息');
   });
 
   it('紧凑模式展示角标和通知中心提醒结果', async () => {
@@ -187,9 +187,9 @@ describe('CommunityChatNotificationSettingsPanel', () => {
     mocks.getSettings.mockResolvedValueOnce({ data: settings(false) });
     const host = await mountPanel(true);
 
-    expect(host.textContent).toContain('角标：已关闭');
-    expect(host.textContent).toContain('通知中心：不发送');
-    expect(host.textContent).not.toContain('通知中心：只接收该档允许的回复或提及');
+    expect(host.textContent).toContain('未读提醒已关闭');
+    expect(host.textContent).toContain('通知中心不接收聊天室消息');
+    expect(host.textContent).not.toContain('通知中心只接收所选范围内的回复和提到你的消息');
   });
 });
 

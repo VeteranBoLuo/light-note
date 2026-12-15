@@ -4,16 +4,18 @@
     :chat-only="!available"
     :block-revision="blockRevision"
     @unblocked="$emit('unblocked')"
+    @peer-selected="$emit('peerSelected', $event)"
   />
 </template>
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useUserStore } from '@/store';
   import { feedGet } from '@/api/communityFeedApi';
+  import type { DirectPeer } from '@/api/communityDirectApi';
   import CommunityNavigation from './CommunityNavigation.vue';
   import { knownCommunityLayout, rememberCommunityLayout } from '@/utils/communityLayoutAvailability';
   defineProps<{ blockRevision?: number }>();
-  const emit = defineEmits<{ available: [value: boolean]; unblocked: [] }>();
+  const emit = defineEmits<{ available: [value: boolean]; unblocked: []; peerSelected: [peer: DirectPeer] }>();
   const user = useUserStore();
   const owner = computed(() => `${user.id}|${user.role}|${user.adminContext?.id || ''}`);
   const available = ref(knownCommunityLayout(owner.value));

@@ -181,6 +181,12 @@ export function publishCommunityChatRealtimeEvent(type, payload, internal = {}) 
   return communityChatRealtimeBroker.publish(type, payload, internal);
 }
 
+export function publishCommunityDirectChange(...participants) {
+  for (const targetUserId of new Set(participants.filter(Boolean))) {
+    publishCommunityChatRealtimeEvent('direct.changed', {}, { targetUserId });
+  }
+}
+
 export const __test__ = {
   MAX_REDIS_ENVELOPE_BYTES,
   MAX_SEEN_EVENT_IDS,

@@ -46,7 +46,7 @@
           ><BLoading :loading="true" :title="t('community.feed.loading')"
         /></div>
         <div v-else-if="failed" class="resource-loading" role="alert">
-          <p>{{ t('community.feed.resourceUnavailable') }}</p
+          <p>{{ t(draft ? 'community.feed.draftResourceUnavailable' : 'community.feed.resourceUnavailable') }}</p
           ><BButton @click="open(selected!)">{{ t('community.feed.retry') }}</BButton>
         </div>
         <template v-else-if="content">
@@ -63,7 +63,7 @@
             <div class="browser-page">
               <span class="bookmark-emblem"><SvgIcon :src="icon.resource.bookmark" /></span>
               <h2>{{ selected.title }}</h2>
-              <p class="resource-url">{{ safeUrl || t('community.feed.resourceUnavailable') }}</p>
+              <p class="resource-url">{{ safeUrl || t('community.feed.resourceLinkUnavailable') }}</p>
               <a v-if="safeUrl" class="resource-visit" :href="safeUrl" target="_blank" rel="noopener noreferrer"
                 >{{ t('community.feed.visitWebsite') }}<SvgIcon :src="icon.noteTree.openPage"
               /></a>
@@ -100,6 +100,7 @@
   const props = defineProps<{
     resources?: FeedResource[];
     editable?: boolean;
+    draft?: boolean;
     disabled?: boolean;
     compact?: boolean;
     forComment?: boolean;

@@ -4,12 +4,24 @@ import { MOBILE_LAYOUT_CONTEXT } from '@/composables/useMobileLayout';
 import CommunityNavigation from './CommunityNavigation.vue';
 const push = vi.hoisted(() => vi.fn());
 const user = vi.hoisted(() => ({ id: '', role: 'visitor', alias: '', headPicture: '' }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }), useRoute: () => ({ path: '/community/posts/example' }) }));
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }), useRoute: () => ({ path: '/community/posts/example', query: {} }) }));
 vi.mock('@/store', () => ({ useUserStore: () => user }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('@/composables/useCommunityChatUnread', () => ({
-  useCommunityChatUnread: () => ({ totalUnread: { value: 8 } }),
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: vi.fn() } }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
+  default: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
+vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { template: '<span />' } }));
+vi.mock('@/composables/useCommunityChatUnread', () => ({
+  useCommunityChatUnread: () => ({
+    publicUnread: ref(8),
+    direct: ref(null),
+    directPreferenceChange: ref(null),
+    rooms: ref([{ slug: 'general', name: '轻笺聊天室', description: '公共聊天室', unreadCount: 8 }]),
+  }),
+}));
+vi.mock('@/api/communityDirectApi', () => ({ directChatPath: (id: string) => '/community/chat?peer=' + id }));
+vi.mock('./CommunityMemberCard.vue', () => ({ default: {template:'<div />'} }));
 vi.mock('./CommunitySettingsPanel.vue', () => ({ default: { template: '<div><slot /></div>' } }));
 vi.mock('./CommunityBlockedMembers.vue', () => ({ default: { template: '<div />' } }));
 let cleanup = () => {};
@@ -53,12 +65,13 @@ describe('Community navigation', () => {
       host.remove();
     };
     const tabs = host.querySelectorAll<HTMLElement>('.community-destination');
-    expect(tabs[1].getAttribute('aria-current')).toBe('page');
-    tabs[1].click();
+    expect(tabs[0].getAttribute('aria-current')).toBe('page');
+    tabs[0].click();
     await nextTick();
     expect(push).toHaveBeenCalledWith('/community/feed');
-    expect(tabs[0].textContent).toContain('8');
-    tabs[0].click();
+    const publicRoom = host.querySelector<HTMLButtonElement>('.community-room-row__open')!;
+    expect(publicRoom.textContent).toContain('8');
+    publicRoom.click();
     await nextTick();
     expect(push).toHaveBeenLastCalledWith('/community/chat');
   });
@@ -67,7 +80,8 @@ describe('Community navigation', () => {
 vi.mock('@/components/mobile/MobilePageActionsDrawer.vue', () => ({
   default: {
     props: ['open', 'actions'],
-    template: `<div v-if="open" role="menu"><button v-for="action in actions" :key="action.key" @click="$emit('action', action)">{{ action.label }}</button></div>`,
+    methods: { runAction(action: unknown) { this.$emit('action', action); } },
+    template: `<div v-if="open" role="menu"><slot name="before-actions" :run-action="runAction" /><button v-for="action in actions" :key="action.key" @click="runAction(action)">{{ action.label }}</button></div>`,
   },
 }));
 it.each(['visitor', 'user', 'root'])(

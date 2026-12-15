@@ -107,7 +107,7 @@ describe('ChatUserProfileContent', () => {
     const onEdit = vi.fn();
     const onNavigate = vi.fn();
     const host = mountProfile({ profile: profile(), cardLayout: true, isOwn: true, authenticated: true, onEdit, onNavigate });
-    findButton(host, zhCN.community.feed.editProfile)?.click();
+    findButton(host, zhCN.community.feed.editProfileShort)?.click();
     expect(onEdit).toHaveBeenCalledOnce();
     expect(onNavigate).not.toHaveBeenCalled();
   });

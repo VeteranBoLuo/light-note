@@ -1,11 +1,11 @@
 import { beforeAll, afterAll, afterEach, expect, it, vi } from 'vitest';
 import { createApp, nextTick } from 'vue';
 import Discussion from './CommunityPostDiscussion.vue';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), query: { comment: 'target' } }));
-vi.mock('@/api/communityFeedApi', () => ({ feedGet: mocks.get, feedOperation: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), operation: vi.fn(), query: { comment: 'target' }, error: vi.fn() }));
+vi.mock('@/api/communityFeedApi', () => ({ feedGet: mocks.get, feedOperation: mocks.operation }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: vi.fn() } }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
-  default: { success: vi.fn(), error: vi.fn() },
+  default: { success: vi.fn(), error: mocks.error },
 }));
 vi.mock('@/utils/mobileOverlayHistory', () => ({ closeCurrentMobileOverlayThen: vi.fn() }));
 vi.mock('@/store', () => ({ useUserStore: () => ({ id: 'viewer' }) }));
@@ -40,6 +40,9 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   mocks.get.mockReset();
+  mocks.operation.mockReset();
+  mocks.error.mockReset();
+  mocks.query.comment = 'target';
 });
 const comment = (id: string) => ({
   publicId: id,
@@ -49,12 +52,13 @@ const comment = (id: string) => ({
   author: { name: id },
   revision: 1,
 });
-async function mount() {
+async function mount(props: Partial<InstanceType<typeof Discussion>['$props']> = {}) {
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp(Discussion, {
     post: { publicId: 'post', topics: [], commentCount: 2 } as any,
     canWrite: false,
+    ...props,
   });
   app.mount(host);
   cleanup = () => {
@@ -119,4 +123,42 @@ it('keeps only withdrawn roots with replies and hides their original body', asyn
   expect(host.textContent).toContain('community.feed.commentDeleted');
   expect(host.textContent).not.toContain('private original');
   expect(host.querySelector('.feed-replies-toggle')).not.toBeNull();
+});
+
+it('keeps the focused toggle stable while saving and allows an exact retry after failure', async () => {
+  mocks.query.comment = '';
+  const updatePost = vi.fn();
+  let rejectSave!: (error: Error) => void;
+  const firstSave = new Promise((_, reject) => {
+    rejectSave = reject;
+  });
+  const save = vi.fn().mockReturnValueOnce(firstSave).mockResolvedValueOnce({
+    liked: true,
+    subscription: 'unset',
+  });
+  mocks.operation.mockReturnValue(save);
+  const host = await mount({
+    canWrite: true,
+    post: { publicId: 'post', topics: [], liked: false, likeCount: 3, subscription: 'unset' } as any,
+    onUpdatePost: updatePost,
+  });
+  const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="community.feed.likes"]')!;
+  toggle.focus();
+  toggle.click();
+  await nextTick();
+  expect(toggle.getAttribute('aria-busy')).toBe('true');
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  expect(toggle.textContent).toContain('3');
+  expect(document.activeElement).toBe(toggle);
+  toggle.click();
+  rejectSave(new Error('offline'));
+  await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith('community.feed.postStateFailed'));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(updatePost).not.toHaveBeenCalled();
+  expect(host.querySelector('.post-tools-error')).toBeNull();
+
+  toggle.click();
+  await vi.waitFor(() => expect(updatePost).toHaveBeenCalledWith({ liked: true, subscription: 'unset', likeCount: 4 }));
+  expect(mocks.operation).toHaveBeenCalledTimes(1);
+  expect(toggle.hasAttribute('aria-busy')).toBe(false);
 });

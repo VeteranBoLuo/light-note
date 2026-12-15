@@ -22,6 +22,22 @@ const chatError = (code, status, zhMessage, enMessage) => new CommunityChatError
 let customStickerCleanupTimer = null;
 let customStickerCleanupRunning = false;
 
+const directStickerReference = (key) =>
+  `SELECT 1 FROM community_direct_messages WHERE sticker_source = 'custom' AND sticker_key = ${key}`;
+
+export async function assertOwnedCommunityChatCustomSticker({ userId, stickerKey, db }) {
+  const sticker = await queryFirst(
+    db,
+    `SELECT id FROM community_chat_custom_stickers
+      WHERE public_id = ? AND user_id = ? AND status = 'active'
+      LIMIT 1 FOR UPDATE`,
+    [stickerKey, userId],
+  );
+  if (!sticker) {
+    throw chatError('CUSTOM_STICKER_UNAVAILABLE', 409, '这个自定义表情已不可用', 'This custom sticker is unavailable');
+  }
+}
+
 function assertRegisteredUser(user) {
   if (!user?.id || user.role === 'visitor') {
     throw chatError('LOGIN_REQUIRED', 403, '请先注册或登录', 'Please register or sign in first');
@@ -333,6 +349,16 @@ export async function saveCommunityChatMessageSticker({
       LIMIT 1`,
     [normalizedMessagePublicId, user.id, user.id, user.id],
   );
+  return saveCommunityChatStickerToLibrary({ user, source, db, copyObject, deleteObject });
+}
+
+export async function saveCommunityChatStickerToLibrary({
+  user,
+  source,
+  db = pool,
+  copyObject = copyObjectInObs,
+  deleteObject = deleteObjectFromObs,
+}) {
   if (!source) {
     throw chatError(
       'CUSTOM_STICKER_MESSAGE_NOT_FOUND',
@@ -510,8 +536,9 @@ export async function removeCommunityChatCustomSticker({
           AND sticker_source = 'custom'
           AND sticker_key = ?
           AND status IN ('active', 'recalled')
+        UNION ALL ${directStickerReference('?')}
         LIMIT 1`,
-      [publicId],
+      [publicId, publicId],
     );
     objectKey = sticker.objectKey;
     retainedForMessages = Boolean(reference);
@@ -589,6 +616,10 @@ export async function getCommunityChatCustomStickerDownload({
   if (!sticker) {
     throw chatError('CUSTOM_STICKER_NOT_FOUND', 404, '表情不存在或当前不可查看', 'Sticker not found or unavailable');
   }
+  return signCommunityChatCustomSticker(sticker, createSignedUrl);
+}
+
+export function signCommunityChatCustomSticker(sticker, createSignedUrl = createDownloadSignedUrl) {
   const signed = createSignedUrl({ objectKey: sticker.objectKey, expires: 300 });
   if (!signed?.url) {
     throw chatError('CUSTOM_STICKER_UNAVAILABLE', 503, '表情暂时无法打开', 'Sticker is temporarily unavailable');
@@ -620,6 +651,7 @@ export async function cleanupCommunityChatCustomStickers({
                 AND message.sticker_key = sticker.public_id
                 AND message.status IN ('active', 'recalled')
            )
+           AND NOT EXISTS (${directStickerReference('sticker.public_id')})
          )
       ORDER BY sticker.update_time ASC, sticker.id ASC
       LIMIT ?`,
@@ -647,6 +679,7 @@ export async function cleanupCommunityChatCustomStickers({
                    AND message.sticker_key = sticker.public_id
                    AND message.status IN ('active', 'recalled')
               )
+              AND NOT EXISTS (${directStickerReference('sticker.public_id')})
             )
           )`,
       [row.publicId],

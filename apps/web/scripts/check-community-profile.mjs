@@ -238,7 +238,7 @@ try {
 
     page = await open({ width, state: 'own', bio: 'empty', honors: 'week', theme: width < 768 ? 'night' : 'day' });
     const card = page.getByRole('dialog', { name: '用户名片', exact: true });
-    const edit = card.getByRole('button', { name: '编辑社区资料', exact: true });
+    const edit = card.getByRole('button', { name: '编辑资料', exact: true });
     const editor = page.getByRole('dialog', { name: '编辑资料', exact: true });
     const bio = editor.getByRole('textbox', { name: /社区简介/ });
     const cancelEdit = editor.getByRole('button', { name: '取消', exact: true });
@@ -258,9 +258,14 @@ try {
     if (width < 768) {
       const nickname = await editor.getByText('菠萝', { exact: true }).boundingBox();
       const appearance = await editor.getByRole('button', { name: '个人装扮', exact: true }).boundingBox();
-      assert(nickname && appearance && nickname.y + nickname.height <= appearance.y,
-        'Appearance control must fit below the identity on a narrow screen');
+      assert(nickname && appearance && appearance.y + appearance.height <= nickname.y &&
+        appearance.x + appearance.width <= dialogBounds.x + dialogBounds.width,
+        'Appearance control must fit above the identity on a narrow screen');
     }
+    await cancelEdit.focus();
+    await page.keyboard.press('Tab');
+    const firstAction = editor.getByRole('button', { name: width < 768 ? '返回' : '个人装扮', exact: true });
+    assert(await firstAction.evaluate(button => button === document.activeElement), 'Tab wraps to the visible toolbar');
     await cancelEdit.click();
     await editor.waitFor({ state: 'hidden' });
     await card.waitFor();

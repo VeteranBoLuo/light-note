@@ -1,8 +1,10 @@
 <template>
   <PublicResourceModeration v-if="isPublicModeration" :section-options="managementOptions" @section="changeModerationSection"/>
-  <main v-else ref="surface" v-auto-scrollbar class="community-feed community-surface" @scroll.passive="rememberScroll">
+  <main v-else ref="surface" v-auto-scrollbar class="community-feed community-surface" :class="{ 'has-split-feed': splitFeed }">
     <MobileTopBar v-if="mobileProfile" />
     <CommunityLayout
+      ref="communityLayout"
+      :split-feed="splitFeed"
       class="feed-container"
       :class="{ 'is-post-detail': mode === 'detail', 'is-mobile-public-profile': mobileProfile }"
       :disabled="mobileProfile"
@@ -70,120 +72,128 @@
               >
             </div>
           </section>
-          <section class="feed-filters" :aria-label="t('community.feed.filters')">
-            <div class="feed-toolbar">
-              <BTabs
-                class="feed-stream-tabs"
-                variant="line"
-                v-model:active-tab="filters.stream"
-                :options="streamOptions"
-                @change="filterChanged"
-              />
-              <div class="feed-search">
-                <BInput
-                  v-model:value="filters.q"
-                  :placeholder="t('community.feed.search')"
-                  :aria-label="t('community.feed.search')"
-                  @keydown.enter.prevent="filterChanged"
+          <div ref="streamPanel" :class="{ 'keep-stream-height': keepStreamHeight }">
+            <section class="feed-filters" :aria-label="t('community.feed.filters')">
+              <div class="feed-toolbar">
+                <BTabs
+                  class="feed-stream-tabs"
+                  variant="line"
+                  v-model:active-tab="filters.stream"
+                  :options="streamOptions"
+                  @change="filterChanged"
                 />
-                <BButton @click="filterChanged">{{ t('common.search') }}</BButton>
-                <BButton v-if="filters.q.trim()" class="feed-clear" @click="clearSearch">{{
-                  t('community.feed.clearSearch')
+                <div class="feed-search">
+                  <BInput
+                    v-model:value="filters.q"
+                    :placeholder="t('community.feed.search')"
+                    :aria-label="t('community.feed.search')"
+                    @keydown.enter.prevent="filterChanged"
+                  />
+                  <BButton @click="filterChanged">{{ t('common.search') }}</BButton>
+                  <BButton v-if="filters.q.trim()" class="feed-clear" @click="clearSearch">{{
+                    t('community.feed.clearSearch')
+                  }}</BButton>
+                </div>
+              </div>
+              <div class="feed-mobile-topics" :aria-label="t('community.feed.topicFilter')">
+                <BButton :aria-pressed="!filters.topic" @click="chooseTopic('')">{{
+                  t('community.feed.allTopics')
                 }}</BButton>
+                <BButton
+                  v-for="topic in topicOptions"
+                  :key="topic.value"
+                  :aria-pressed="filters.topic === topic.value"
+                  @click="chooseTopic(filters.topic === topic.value ? '' : topic.value)"
+                  ># {{ topic.label }}</BButton
+                >
+              </div>
+            </section>
+            <CommunityOfficialCampaign
+              @participate="participateInTopic"
+              @claimed="load"
+              v-if="!hasFilters && filters.stream === 'latest'"
+              :topics="topicRows"
+            />
+            <div class="feed-loading-region feed-stream-region" :aria-busy="loading && !loadingMore">
+              <CommunityFeedLoading
+                v-if="loading && !loadingMore"
+                :refreshing="posts.length > 0"
+                :label="t('community.feed.loading')"
+              />
+              <div v-if="newAvailable" class="feed-new-notice" role="status">
+                <BButton class="feed-new" @click="filterChanged()">{{ t('community.feed.newAvailable') }}</BButton>
+              </div>
+              <BVirtualList
+                ref="feedList"
+                :key="splitFeed ? 'column' : 'page'"
+                :items="posts"
+                item-key="publicId"
+                dynamic-height
+                :item-height="280"
+                scroll-mode="ancestor"
+                :overscan="3"
+                :loading="loading"
+                :show-loading-indicator="loadingMore"
+                :paused="loading && !loadingMore"
+                :has-more="Boolean(cursor) && !moreFailed"
+                :loading-text="t('community.feed.loading')"
+                @load-more="loadMore"
+              >
+                <template #default="{ item }"
+                  ><CommunityPostCard
+                    :post="item"
+                    :can-like="canWrite"
+                    :like-pending="liking.has(item.publicId)"
+                    :like-failed="likeErrors.has(item.publicId)"
+                    @like="togglePostLike"
+                /></template>
+              </BVirtualList>
+              <section v-if="!loading && !error && !posts.length" class="feed-empty" aria-live="polite">
+                <h2>{{
+                  t(
+                    hasFilters
+                      ? 'community.feed.noResults'
+                      : filters.stream === 'following'
+                        ? 'community.feed.followingEmpty'
+                        : 'community.feed.emptyTitle',
+                  )
+                }}</h2>
+                <p>{{
+                  t(
+                    hasFilters
+                      ? 'community.feed.noResultsHint'
+                      : filters.stream === 'following'
+                        ? 'community.feed.followingEmptyHint'
+                        : canWrite
+                          ? 'community.feed.emptyWriteHint'
+                          : 'community.feed.emptyReadHint',
+                  )
+                }}</p>
+                <BButton v-if="hasFilters" @click="resetFilters">{{ t('community.feed.clearFilters') }}</BButton>
+                <BButton
+                  v-else-if="filters.stream === 'following'"
+                  @click="
+                    filters.stream = 'latest';
+                    filterChanged();
+                  "
+                  >{{ t('community.feed.explore') }}</BButton
+                >
+                <BButton
+                  v-else-if="canWrite"
+                  type="primary"
+                  @click="
+                    editing = null;
+                    editor = true;
+                  "
+                  >{{ t('community.feed.firstPost') }}</BButton
+                >
+                <BButton v-else @click="go('/community/chat')">{{ t('community.feed.visitChat') }}</BButton>
+              </section>
+              <div v-if="moreFailed" role="alert" class="feed-error">
+                {{ t('community.feed.loadError') }} <BButton @click="loadMore">{{ t('community.feed.retry') }}</BButton>
               </div>
             </div>
-            <div class="feed-mobile-topics" :aria-label="t('community.feed.topicFilter')">
-              <BButton :aria-pressed="!filters.topic" @click="chooseTopic('')">{{
-                t('community.feed.allTopics')
-              }}</BButton>
-              <BButton
-                v-for="topic in topicOptions"
-                :key="topic.value"
-                :aria-pressed="filters.topic === topic.value"
-                @click="chooseTopic(filters.topic === topic.value ? '' : topic.value)"
-                ># {{ topic.label }}</BButton
-              >
-            </div>
-          </section>
-          <CommunityOfficialCampaign
-            @participate="participateInTopic"
-            @claimed="load"
-            v-if="!hasFilters && filters.stream === 'latest'"
-            :topics="topicRows"
-          />
-          <BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')">
-            <div v-if="newAvailable" class="feed-new-notice" role="status">
-              <BButton class="feed-new" @click="filterChanged()">{{ t('community.feed.newAvailable') }}</BButton>
-            </div>
-            <BVirtualList
-              ref="feedList"
-              :items="posts"
-              item-key="publicId"
-              dynamic-height
-              :item-height="280"
-              scroll-mode="ancestor"
-              :overscan="3"
-              :loading="loading"
-              :show-loading-indicator="loadingMore"
-              :paused="loading && !loadingMore"
-              :has-more="Boolean(cursor) && !moreFailed"
-              :loading-text="t('community.feed.loading')"
-              @load-more="loadMore"
-            >
-              <template #default="{ item }"
-                ><CommunityPostCard
-                  :post="item"
-                  :can-like="canWrite"
-                  :like-pending="liking.has(item.publicId)"
-                  :like-failed="likeErrors.has(item.publicId)"
-                  @like="togglePostLike"
-              /></template>
-            </BVirtualList>
-            <section v-if="!loading && !error && !posts.length" class="feed-empty" aria-live="polite">
-              <h2>{{
-                t(
-                  hasFilters
-                    ? 'community.feed.noResults'
-                    : filters.stream === 'following'
-                      ? 'community.feed.followingEmpty'
-                      : 'community.feed.emptyTitle',
-                )
-              }}</h2>
-              <p>{{
-                t(
-                  hasFilters
-                    ? 'community.feed.noResultsHint'
-                    : filters.stream === 'following'
-                      ? 'community.feed.followingEmptyHint'
-                      : canWrite
-                        ? 'community.feed.emptyWriteHint'
-                        : 'community.feed.emptyReadHint',
-                )
-              }}</p>
-              <BButton v-if="hasFilters" @click="resetFilters">{{ t('community.feed.clearFilters') }}</BButton>
-              <BButton
-                v-else-if="filters.stream === 'following'"
-                @click="
-                  filters.stream = 'latest';
-                  filterChanged();
-                "
-                >{{ t('community.feed.explore') }}</BButton
-              >
-              <BButton
-                v-else-if="canWrite"
-                type="primary"
-                @click="
-                  editing = null;
-                  editor = true;
-                "
-                >{{ t('community.feed.firstPost') }}</BButton
-              >
-              <BButton v-else @click="go('/community/chat')">{{ t('community.feed.visitChat') }}</BButton>
-            </section>
-            <div v-if="moreFailed" role="alert" class="feed-error">
-              {{ t('community.feed.loadError') }} <BButton @click="loadMore">{{ t('community.feed.retry') }}</BButton>
-            </div>
-          </BLoading>
+          </div>
         </template>
         <template v-if="mode === 'detail'">
           <BButton class="post-back" @click="backFromPost"
@@ -383,7 +393,7 @@
           </BLoading>
         </template>
         <template v-if="mode === 'profile'">
-          <h1 v-if="!mobileProfile">{{ t('community.feed.profile') }}</h1
+          <h1 v-if="!mobileProfile && !profile">{{ t('community.feed.profile') }}</h1
           ><BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')"
             ><template v-if="profile"
               ><div class="public-profile-card"
@@ -393,6 +403,7 @@
                   :chat-actions="false"
                   :all-achievements="profile.allAchievements"
                   :authenticated="authenticated"
+                  :link-leaderboard="canViewLeaderboard"
                   :is-own="false"
                   public-layout
                   @navigate="go"
@@ -404,9 +415,8 @@
                         <SvgIcon :src="icon.growth.tenure" size="14" aria-hidden="true" />
                         {{ profile.communityTenureLabel }}
                       </span>
-                      <template v-for="kind in ['following', 'followers']" :key="kind">
+                      <template v-for="kind in relationKinds" :key="kind">
                         <BButton
-                          v-if="kind === 'followers' ? profile.followerCount : profile.followingCount"
                           @click="
                             relationKind = kind;
                             relationsOpen = true;
@@ -415,12 +425,15 @@
                           <strong>{{ kind === 'followers' ? profile.followerCount : profile.followingCount }}</strong
                           >{{ t('community.feed.' + kind) }}
                         </BButton>
-                        <span v-else><strong>0</strong>{{ t('community.feed.' + kind) }}</span>
                       </template></div
                     >
                   </template>
                   <template #identityActions>
-                    <div v-if="!preview && (profile.isOwn || authenticated)" class="profile-summary-actions">
+                    <div
+                      v-if="!preview && (profile.isOwn || authenticated)"
+                      class="profile-summary-actions"
+                      :class="{ 'profile-owner-tools': profile.isOwn && !mobileProfile }"
+                    >
                       <CommunityProfileActionButton
                         v-if="canChangeProfileBackground && !mobileProfile"
                         action="background"
@@ -466,7 +479,7 @@
                     </div>
                   </template>
                   <template v-if="profile.isOwn && !preview" #achievementActions>
-                    <BButton type="text" size="small" @click="profileEditSection = 'achievements'">{{
+                    <BButton type="text" class="profile-section-edit" @click="profileEditSection = 'achievements'">{{
                       t('community.feed.editAchievementsShort')
                     }}</BButton>
                   </template>
@@ -541,6 +554,7 @@
         v-if="relationsOpen"
         :user-public-id="String(profile?.userPublicId || route.params.id)"
         :kind="relationKind"
+        :counts="profile"
         @close="relationsOpen = false"
       />
       <CommunityTopicManager
@@ -615,6 +629,7 @@
           <p v-if="dialog.kind === 'report'">{{ t('community.feed.reportHint') }}</p>
 
           <BSelect
+            variant="default"
             v-if="dialog.kind === 'report'"
             v-model:value="reportReason"
             :options="reportOptions"
@@ -642,7 +657,7 @@
         </div>
       </BModal>
     </CommunityLayout>
-    <BBackToTop v-if="['feed', 'detail'].includes(mode)" :target="surface" :label="t('community.feed.backToTop')" />
+    <BBackToTop v-if="['feed', 'detail'].includes(mode)" :target="scrollSurface" :label="t('community.feed.backToTop')" />
   </main>
 </template>
 <script setup lang="ts">
@@ -653,7 +668,6 @@
   import { communityTopicCover } from '@/config/communityTopicCovers';
   import CommunityRelations from '@/components/community/CommunityRelations.vue';
   import CommunityTopicManager from '@/components/community/CommunityTopicManager.vue';
-  import type { FeedTopic } from '@/api/communityFeedApi';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
@@ -666,13 +680,23 @@
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import CommunityOfficialCampaign from '@/components/community/CommunityOfficialCampaign.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import CommunityFeedLoading from '@/components/community/CommunityFeedLoading.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BBackToTop from '@/components/base/BasicComponents/BBackToTop.vue';
   import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
   import { useUserStore } from '@/store';
-  import { feedGet, feedOperation, type FeedPost, type FeedPage, type PublicCommunityProfile } from '@/api/communityFeedApi';
+  import {
+    feedGet,
+    feedOperation,
+    relationKinds,
+    type FeedPost,
+    type FeedPage,
+    type FeedTopic,
+    type PublicCommunityProfile,
+    type RelationKind,
+  } from '@/api/communityFeedApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -703,6 +727,9 @@
   const isMobile = useMobileLayout();
   const mode = computed(() => String(route.meta.feedMode || 'feed')),
     authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
+  const canViewLeaderboard = computed(() =>
+    authenticated.value && !preview.value && user.id !== 'visitor' && (user.role === 'user' || user.role === 'root'),
+  );
   const mobileProfile = computed(() => isMobile.value && mode.value === 'profile');
   const caps = ref({
       feedEnabled: false,
@@ -724,6 +751,9 @@
   const latestHeadPublishedAt = ref('');
   const filters = reactive({ stream: 'latest', topic: '', q: '' });
   let appliedFilters = { ...filters };
+  function sameFeedFilters() {
+    return filters.stream === appliedFilters.stream && filters.topic === appliedFilters.topic && filters.q === appliedFilters.q;
+  }
   const feedList = ref<InstanceType<typeof BVirtualList>>();
   const moreFailed = ref(false);
   const hasFilters = computed(() => Boolean(filters.q.trim() || filters.topic));
@@ -796,7 +826,16 @@
     dialogBody = ref(''),
     reportReason = ref('other'),
     relationsOpen = ref(false),
-    relationKind = ref('followers');
+    relationKind = ref<RelationKind>('followers');
+  const communityLayout = ref<InstanceType<typeof CommunityLayout>>();
+  const splitFeed = computed(() => mode.value === 'feed' && !isMobile.value);
+  const scrollSurface = computed(() => splitFeed.value ? communityLayout.value?.content : surface.value);
+  const streamPanel = ref<HTMLElement>();
+  const keepStreamHeight = ref(false);
+  watch(scrollSurface, (scroller, _, onCleanup) => {
+    scroller?.addEventListener('scroll', rememberScroll, { passive: true });
+    onCleanup(() => scroller?.removeEventListener('scroll', rememberScroll));
+  }, { flush: 'post' });
   function participateInTopic(topic: string) {
     if (!canWrite.value) {
       chooseTopic(topic);
@@ -829,26 +868,26 @@
     operationKey = '',
     timer: ReturnType<typeof setInterval> | null = null;
   const owner = computed(() => `${user.id}|${user.role}|${user.adminContext?.id || ''}`);
-  const scrollKey = () => `community-feed-scroll:${owner.value}:${JSON.stringify(appliedFilters)}`;
+  const scrollKey = (scope = appliedFilters) => `community-feed-scroll:${owner.value}:${JSON.stringify(scope)}`;
   function clearScrollMemory() {
     try {
       const prefix = `community-feed-scroll:${owner.value}:`;
       for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
     } catch {}
   }
-  function scrollMemory() {
+  function scrollMemory(scope = appliedFilters) {
     try {
-      return JSON.parse(sessionStorage.getItem(scrollKey()) || 'null');
+      return JSON.parse(sessionStorage.getItem(scrollKey(scope)) || 'null');
     } catch {
       return null;
     }
   }
   let restoringScroll = false;
   function rememberScroll() {
-    if (!restoringScroll && mode.value === 'feed' && !loading.value && surface.value)
+    if (!restoringScroll && mode.value === 'feed' && !loading.value && scrollSurface.value)
       try {
-        const top = surface.value.getBoundingClientRect().top;
-        const card = Array.from(surface.value.querySelectorAll<HTMLElement>('[data-post-id]')).find(
+        const top = scrollSurface.value.getBoundingClientRect().top;
+        const card = Array.from(scrollSurface.value.querySelectorAll<HTMLElement>('[data-post-id]')).find(
           (el) => el.getBoundingClientRect().bottom > top,
         );
         const anchorIndex = posts.value.findIndex((post) => post.publicId === card?.dataset.postId);
@@ -931,8 +970,7 @@
     clearScrollMemory();
     filters.q = '';
     filters.stream = 'latest';
-    appliedFilters = { ...filters };
-    if (surface.value) surface.value.scrollTop = 0;
+    if (scrollSurface.value) scrollSurface.value.scrollTop = 0;
     if (result.status === 'published') {
       // A same-route navigation does not run the route watcher. Fetch explicitly.
       if (mode.value === 'feed') await load();
@@ -982,7 +1020,7 @@
           : 'moderation/queue'
         : 'posts';
   }
-  async function readPage(more = false) {
+  async function readPage(more = false, restorePosition = true) {
     const current = generation;
     const params: any =
       mode.value === 'feed'
@@ -998,7 +1036,7 @@
       mode.value === 'feed' && !more
         ? await restoreCommunityFeed<FeedPost>(
             (before) => feedGet<FeedPage<FeedPost>>(path, { ...params, ...(before ? { before } : {}) }),
-            scrollMemory(),
+            restorePosition ? scrollMemory() : null,
             () => current === generation,
           )
         : await feedGet<FeedPage<any>>(path, params, { activity: more ? 'incremental' : 'foreground' });
@@ -1019,7 +1057,10 @@
   }
   const isPublicModeration = computed(()=>mode.value==='moderation'&&managementTab.value==='publicResources');
   function changeModerationSection(value:string){ void router.replace({path:'/community/moderation',query:{tab:value}}); }
-  async function load() {
+  function load() {
+    return loadPage(true);
+  }
+  async function loadPage(restorePosition: boolean) {
     if(isPublicModeration.value){loading.value=false;return;}
 
     if (
@@ -1032,6 +1073,10 @@
     const current = ++generation;
     newAvailable.value = false;
     filters.topic = typeof route.params.slug === 'string' ? route.params.slug : '';
+    if (mode.value === 'feed' && !sameFeedFilters()) {
+      posts.value = [];
+      cursor.value = null;
+    }
     appliedFilters = { ...filters };
     moreFailed.value = false;
     loadingMore.value = false;
@@ -1069,7 +1114,7 @@
         profile.value = result;
         posts.value = result.posts.items;
         cursor.value = result.posts.nextCursor;
-      } else if (mode.value !== 'feed' || caps.value.feedEnabled) await readPage();
+      } else if (mode.value !== 'feed' || caps.value.feedEnabled) await readPage(false, restorePosition);
     } catch (failure: any) {
       if (current === generation) {
         const unavailable = mode.value === 'detail' && failure?.code === 'COMMUNITY_CONTENT_UNAVAILABLE';
@@ -1083,7 +1128,7 @@
         loading.value = false;
         await nextTick();
         if (current === generation) {
-          if (mode.value === 'feed' && surface.value && memory) {
+          if (mode.value === 'feed' && scrollSurface.value && memory && restorePosition) {
             const index = posts.value.findIndex((post) => post.publicId === memory.anchor);
             if (index >= 0) {
               // 交给虚拟列表维护行键与行内偏移，后续高度测量也沿用同一个阅读锚点。
@@ -1116,11 +1161,26 @@
     }
   }
   function filterChanged() {
-    appliedFilters = { ...filters };
-    if (surface.value) surface.value.scrollTop = 0;
+    if (filters.stream !== appliedFilters.stream && streamPanel.value && scrollSurface.value) {
+      rememberScroll();
+      const scroller = scrollSurface.value;
+      const panelTop = streamPanel.value.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      keepStreamHeight.value = scroller.scrollTop > 0;
+      // Keep the toolbar at its clicked height while replacing the list with a short or empty stream.
+      if (panelTop < 0) scroller.scrollTop = Math.max(0, scroller.scrollTop + panelTop);
+      const previousOffset = scrollMemory(filters)?.offset;
+      void loadPage(panelTop <= 0 && typeof previousOffset === 'number' && previousOffset <= 0);
+      return;
+    }
+    if (sameFeedFilters() && !newAvailable.value) {
+      rememberScroll();
+      void load();
+      return;
+    }
+    if (scrollSurface.value) scrollSurface.value.scrollTop = 0;
     newAvailable.value = false;
     try {
-      sessionStorage.removeItem(scrollKey());
+      sessionStorage.removeItem(scrollKey(filters));
     } catch {}
     void load();
   }
@@ -1335,6 +1395,7 @@
     [() => route.fullPath, owner],
     () => {
       generation++;
+      keepStreamHeight.value = false;
       newAvailable.value = false;
       latestHead.value = '';
       latestHeadPublishedAt.value = '';
@@ -1342,7 +1403,7 @@
       likeErrors.value.clear();
       likeOperations.clear();
       restoringScroll = true;
-      if (surface.value) surface.value.scrollTop = 0;
+      if (scrollSurface.value) scrollSurface.value.scrollTop = 0;
       if (timer) clearInterval(timer);
       posts.value = [];
       managed.value = [];
@@ -1406,6 +1467,8 @@
       color: var(--text-color);
       padding: 0;
     }
+    &.has-split-feed { overflow: hidden; }
+    .keep-stream-height { min-height: var(--community-available-height); }
     .feed-main-column {
       min-width: 0;
     }
@@ -1463,6 +1526,10 @@
       min-width: var(--ui-layout-160, 160px);
     }
     .feed-filters {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--workspace-open-canvas);
       padding: 0 0 var(--ui-space-8, 8px);
       border-bottom: 1px solid var(--surface-border-color);
     }
@@ -1829,8 +1896,19 @@
       .feed-stream-tabs.tab-container :deep(.tab) {
         min-height: 40px;
       }
-      .feed-toolbar {
-        display: block;
+      .feed-mobile-topics {
+        padding-bottom: var(--ui-space-8, 8px);
+        border-bottom: 1px solid var(--surface-border-color);
+      }
+      .feed-filters, .feed-toolbar {
+        display: contents;
+      }
+      .feed-stream-tabs.tab-container {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        min-height: var(--ui-control-40, 40px);
+        background: var(--workspace-open-canvas);
       }
       .feed-search {
         max-width: none;
@@ -1964,12 +2042,11 @@
     gap: var(--ui-space-12, 12px);
   }
   .profile-section-heading h2 {
-    font-size: var(--ui-font-15, 15px);
+    font-size: var(--ui-font-16, 16px);
     margin: 0;
   }
   .profile-section-edit.b_btn {
-    background: transparent;
-    color: var(--primary-color);
+    margin-inline-start: auto;
     font-size: var(--ui-font-13, 13px);
     padding: 0;
   }
@@ -2014,6 +2091,13 @@
     align-items: center;
     gap: var(--ui-space-6, 6px);
   }
+  .profile-owner-tools {
+    gap: 0;
+    padding: var(--ui-space-2, 2px);
+    border-radius: 10px;
+    background: var(--card-background);
+    border: 1px solid var(--surface-border-color);
+  }
   .profile-summary-actions .profile-more.b_btn {
     min-width: var(--ui-control-36, 36px);
     min-height: var(--ui-control-36, 36px);
@@ -2028,6 +2112,7 @@
   @media (hover: hover) and (pointer: fine) {
     .profile-summary-actions .profile-more:not(:disabled):hover {
       color: var(--text-color);
+      background: var(--button-ghost-hover);
     }
   }
   .profile-statistics {
@@ -2060,6 +2145,9 @@
     font-weight: 650;
   }
   @media (max-width: 767px) {
+    .is-mobile-public-profile .profile-statistics .b_btn {
+      min-height: var(--ui-control-32, 32px);
+    }
     .is-mobile-public-profile .profile-summary-actions {
       gap: var(--ui-space-4, 4px);
     }
@@ -2067,6 +2155,10 @@
       min-width: var(--ui-control-44, 44px);
       min-height: var(--ui-control-44, 44px);
     }
+  }
+
+  .feed-stream-region {
+    position: relative;
   }
 
   .feed-loading-region.loader-container {

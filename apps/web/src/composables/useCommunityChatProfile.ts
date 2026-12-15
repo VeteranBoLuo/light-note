@@ -191,11 +191,13 @@ export function useCommunityChatProfile() {
       return;
     }
     profile.value = null;
-    void loadPublicProfile()
-      .catch(() => undefined)
-      .finally(() => {
-        if (opening === openingGeneration) visible.value = true;
-      });
+    // 快请求直接展开完整名片。慢请求只打开一次，关闭后迟到的数据不会再打开弹层。
+    let delay: ReturnType<typeof setTimeout>;
+    const skeleton = new Promise<void>((resolve) => { delay = setTimeout(resolve, 150); });
+    void Promise.race([loadPublicProfile().catch(() => undefined), skeleton]).then(() => {
+      clearTimeout(delay);
+      if (opening === openingGeneration) visible.value = true;
+    });
   }
 
   function openOwnProfile() {

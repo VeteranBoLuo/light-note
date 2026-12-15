@@ -3,6 +3,10 @@
     <section v-if="topics?.length">
       <h2>{{ t('community.feed.topicBrowse') }}</h2>
       <BSelect
+        variant="compact"
+        :leading-icon="icon.cloudSpace.filter"
+        :highlighted="!!selectedTopic"
+        search-in-dropdown
         v-if="(topics?.length || 0) > 6"
         :value="selectedTopic || ''"
         :options="[{ value: '', label: t('community.feed.allTopics') }, ...(topics || [])]"
@@ -39,6 +43,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import icon from '@/config/icon';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';

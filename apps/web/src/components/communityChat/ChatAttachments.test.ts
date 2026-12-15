@@ -41,6 +41,25 @@ function mount(component: any, props: Record<string, unknown>) {
 }
 
 describe('ChatMessageAttachments', () => {
+  it('校正历史照片方向时保留已加载的图片、预览顺序和原附件', async () => {
+    const attachments = ['first', 'second'].map((publicId) => ({
+      publicId, kind: 'image', availability: 'available', url: '/images/' + publicId, width: 1920, height: 1080,
+    }));
+    const preview = vi.fn();
+    const host = mount(ChatMessageAttachments, { attachments, onPreviewImage: preview });
+    const images = [...host.querySelectorAll('img')];
+    for (const image of images) {
+      Object.defineProperties(image, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1920 } });
+      image.dispatchEvent(new Event('load'));
+      await nextTick();
+      expect(image.closest('button')?.style.aspectRatio).toBe('1080 / 1920');
+    }
+    expect(host.querySelectorAll('img')[1]).toBe(images[1]);
+    images[1].click();
+    expect(preview).toHaveBeenCalledWith(attachments[1]);
+    expect(attachments[1].width).toBe(1920);
+  });
+
   it('有效图片和过期图片共用网格和预览入口，过期文件继续显示状态', async () => {
     const emitted = { preview: [] as string[], download: [] as string[] };
     const imageClicks: string[] = [];
@@ -132,6 +151,43 @@ describe('ChatMessageAttachments', () => {
     expect(imageClicks).toEqual(['image-expired', 'old-image-without-preview']);
     expect(emitted.preview).toEqual(['pdf-ready']);
     expect(emitted.download).toEqual(['binary-ready']);
+  });
+
+  it('私聊可以在附件旁统一放操作，图片和文件卡片仍能点击', async () => {
+    const preview: string[] = [];
+    const download: string[] = [];
+    const host = mount(ChatMessageAttachments, {
+      attachments: [
+        {
+          publicId: 'picture',
+          kind: 'image',
+          url: '/api/community-chat/direct/peer/files/picture/image',
+          fileName: '照片.png',
+          fileType: 'image/png',
+        },
+        { publicId: 'report', kind: 'file', fileName: '报告.pdf', fileType: 'application/pdf' },
+      ].map((attachment) => ({
+        ...attachment,
+        fileSize: 512,
+        availability: 'available',
+        expiresAt: null,
+      })),
+      canPreviewFile: () => false,
+      showFileDownload: false,
+      onPreviewImage: (attachment: { publicId: string }) => preview.push(attachment.publicId),
+      onDownloadFile: (attachment: { publicId: string }) => download.push(attachment.publicId),
+    });
+
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/api/community-chat/direct/peer/files/picture/image');
+    expect(host.querySelector('.chat-attachments__download')).toBeNull();
+    for (const label of ['communityChat.image.preview', 'communityChat.attachment.downloadNamed:报告.pdf']) {
+      const control = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      expect(control).not.toBeNull();
+      control?.click();
+      await nextTick();
+    }
+    expect(preview).toEqual(['picture']);
+    expect(download).toEqual(['report']);
   });
 });
 

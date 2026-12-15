@@ -104,12 +104,12 @@ try {
     for (const theme of ['day', 'night']) {
       const p = await page('b', width, theme);
       assert.ok((await p.locator('.feed-post').count()) < 20);
-      await p.locator('.community-feed').evaluate((el) => {
+      await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       await p.waitForFunction(() => window.communityFixture.calls.some((call) => call.params?.before));
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      await p.locator('.community-feed').evaluate((el) => (el.scrollTop = 0));
+      await p.locator(width < 768 ? '.community-feed' : '.community-layout-content').evaluate((el) => (el.scrollTop = 0));
       await p.waitForTimeout(600);
       await p.screenshot({ path: `/tmp/lightnote-community-p2-qa/${width}-${theme}-feed.png` });
       await p.getByRole('link', { name: title, exact: true }).click();

@@ -16,7 +16,7 @@ try {
   });
   await p.goto('http://localhost:5173/e2e/community-p2.html?account=a');
   await p.locator('.feed-post').first().waitFor();
-  await p.locator('.community-feed').evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await p.locator('.community-layout-content').evaluate((e) => (e.scrollTop = e.scrollHeight));
   await p.locator('.feed-loading-region .feed-error').waitFor();
   await p.waitForTimeout(800);
   assert.equal(failures, 1);
@@ -25,8 +25,8 @@ try {
   await p.locator('.feed-loading-region .feed-error button').click();
   await p.waitForFunction(() => document.querySelectorAll('.feed-loading-region .feed-error').length === 0);
   await p.waitForTimeout(500);
-  await p.locator('.community-feed').evaluate((e) => (e.scrollTop += 300));
-  const anchor = await p.locator('.community-feed').evaluate((e) => {
+  await p.locator('.community-layout-content').evaluate((e) => (e.scrollTop += 300));
+  const anchor = await p.locator('.community-layout-content').evaluate((e) => {
     const top = e.getBoundingClientRect().top;
     const c = [...e.querySelectorAll('[data-post-id]')].find((c) => c.getBoundingClientRect().bottom > top);
     return { id: c.dataset.postId, offset: c.getBoundingClientRect().top - top };
@@ -38,7 +38,7 @@ try {
   await p.waitForTimeout(500);
   const offset = await p
     .locator(`[data-post-id="${anchor.id}"]`)
-    .evaluate((e) => e.getBoundingClientRect().top - e.closest('.community-feed').getBoundingClientRect().top);
+    .evaluate((e) => e.getBoundingClientRect().top - e.closest('.community-layout-content').getBoundingClientRect().top);
   assert.ok(Math.abs(offset - anchor.offset) < 5, JSON.stringify({ anchor, offset }));
   console.log('PASS: failed continuation pauses, keeps posts, retries; virtual list returns to reading anchor');
 } finally {

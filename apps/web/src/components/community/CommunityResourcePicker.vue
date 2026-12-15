@@ -101,7 +101,7 @@
               COMMUNITY_RESOURCE_INVALID_URL: 'resourceInvalidUrl',
               COMMUNITY_RESOURCE_EMPTY: 'resourceEmpty',
             } as Record<string, string>
-          )[e.code || e.response?.data?.data?.code] || 'resourceUnavailable';
+          )[e.code || e.response?.data?.data?.code] || 'resourceAddFailed';
     } finally {
       if (current === generation) busy.value = false;
     }

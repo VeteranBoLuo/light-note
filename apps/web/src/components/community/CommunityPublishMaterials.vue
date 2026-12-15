@@ -3,6 +3,8 @@
     <div class="publish-topics" role="group" :aria-label="t('community.feed.topics')">
       <h2>{{ t('community.feed.topics') }}</h2>
       <BSelect
+        variant="default"
+        search-in-dropdown
         v-if="topics.length > 6"
         :value="draft.topics[0] || ''"
         :options="topics"
@@ -101,6 +103,7 @@
     </div>
     <CommunityPostResources
       compact
+      draft
       :resources="draft.resources"
       :editable="!preview"
       :disabled="busy"

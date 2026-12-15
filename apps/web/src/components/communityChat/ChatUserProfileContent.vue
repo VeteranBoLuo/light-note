@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="contentRoot"
     class="chat-profile-content"
     :class="{
       'chat-profile-content--identity-only': identityOnly,
@@ -9,7 +10,16 @@
       'chat-profile-content--public': publicLayout,
     }"
   >
-    <div v-if="loading" class="chat-profile-content__state">
+    <div v-if="loading && cardLayout" class="profile-skeleton" role="status" :aria-label="t('communityChat.profile.loading')">
+      <div class="profile-skeleton__identity" aria-hidden="true"><span /><span /></div>
+      <span class="profile-skeleton__actions" aria-hidden="true" />
+      <span class="profile-skeleton__bio" aria-hidden="true" />
+      <span class="profile-skeleton__heading" aria-hidden="true" />
+      <div class="profile-skeleton__items" aria-hidden="true"><span /><span /><span /></div>
+      <span class="profile-skeleton__heading" aria-hidden="true" />
+      <span class="profile-skeleton__post" aria-hidden="true" />
+    </div>
+    <div v-else-if="loading" class="chat-profile-content__state">
       <BLoading inline loading :title="t('communityChat.profile.loading')" />
     </div>
 
@@ -32,10 +42,14 @@
       </div>
 
       <template v-if="view === 'summary'">
+        <header v-if="publicLayout && !isMobileLayout" class="chat-profile-content__public-heading">
+          <h1>{{ t('community.feed.profile') }}</h1>
+          <slot name="identityActions" />
+        </header>
         <ProfileBackgroundSurface
           :background-id="profile.backgroundId"
           :banner="publicLayout && isMobileLayout"
-          :theme-cover="publicLayout"
+          :wide="publicLayout || stableLayout"
           :class="{
             'chat-profile-content__hero': !publicLayout && $slots.identityActions,
             'chat-profile-content__public-hero': publicLayout,
@@ -43,7 +57,7 @@
         >
           <ProfileIdentity :profile="profile">
             <slot name="identityDescription" />
-            <template v-if="publicLayout && $slots.identityActions" #headingActions>
+            <template v-if="publicLayout && isMobileLayout && $slots.identityActions" #headingActions>
               <slot name="identityActions" />
             </template>
             <template v-if="inlineIdentityActions && !identityOnly" #utility>
@@ -56,6 +70,7 @@
               <CommunityProfileActions
                 :user-public-id="profile.userPublicId"
                 :prepared-profile="actionsProfile"
+                :own-card="isOwn"
                 card-layout
                 @navigate="emit('navigate', $event)"
               />
@@ -77,6 +92,7 @@
               v-if="communityActions && profile.userPublicId"
               :user-public-id="profile.userPublicId"
               :prepared-profile="actionsProfile"
+              :own-card="isOwn"
               card-layout
               @navigate="emit('navigate', $event)"
             />
@@ -114,29 +130,31 @@
           <LeaderboardProfileHonors
             v-if="cardLayout && profile.leaderboardHonors?.length"
             :honors="profile.leaderboardHonors"
+            :linked="linkLeaderboard"
+            @navigate="emit('navigate', $event)"
           />
 
           <section v-if="publicLayout" class="chat-profile-content__public-honors" aria-labelledby="public-profile-honors-title">
             <header class="chat-profile-content__public-honors-heading">
               <h2 id="public-profile-honors-title">{{ t('communityChat.profile.publicHonors') }}</h2>
-              <div>
-                <BButton
-                  v-if="profile.achievementCount > 0"
-                  type="text"
-                  size="small"
-                  :aria-label="t('communityChat.profile.viewAllAchievements', { count: profile.achievementCount })"
-                  @click="openAllAchievements"
-                >
-                  {{ t('communityChat.profile.allAchievementsLink', { count: profile.achievementCount }) }}
-                  <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
-                </BButton>
-                <slot name="achievementActions" />
-              </div>
+              <BButton
+                v-if="profile.achievementCount > 0"
+                type="text"
+                tone="muted"
+                size="inline"
+                trailing-chevron
+                :aria-label="t('communityChat.profile.viewAllAchievements', { count: profile.achievementCount })"
+                @click="openAllAchievements"
+              >
+                {{ t('communityChat.profile.allAchievementsLink', { count: profile.achievementCount }) }}
+              </BButton>
+              <slot name="achievementActions" />
             </header>
             <div class="chat-profile-content__public-honors-body">
               <LeaderboardProfileHonors
                 v-if="profile.leaderboardHonors?.length"
                 :honors="profile.leaderboardHonors"
+                :linked="linkLeaderboard"
                 compact
               />
               <AchievementGrid
@@ -206,20 +224,20 @@
           <div v-if="!cardLayout && isOwn && authenticated" class="chat-profile-content__actions chat-profile-content__actions--own">
             <BButton type="primary" @click="emit('edit')">
               <SvgIcon :src="icon.communityChat.profileEdit" size="16" aria-hidden="true" />
-              {{ t('community.feed.editProfile') }}
+              {{ t('community.feed.editProfileShort') }}
             </BButton>
           </div>
 
           <div
-            v-else-if="!cardLayout && authenticated && chatActions && !isOwn"
+            v-else-if="!cardLayout && authenticated && memberActions.length && !isOwn"
             class="chat-profile-content__actions chat-profile-content__actions--moderation"
-            :class="{ 'is-single': profile.role === 'official' }"
+            :class="{ 'is-single': memberActions.length === 1 }"
           >
             <BButton v-if="profile.role !== 'official'" @click="emit('block')">
               <SvgIcon :src="icon.navigation.permissions" size="16" aria-hidden="true" />
               {{ t('communityChat.blocks.action') }}
             </BButton>
-            <BButton type="danger" @click="emit('report')">
+            <BButton v-if="chatActions === true" type="danger" @click="emit('report')">
               <SvgIcon :src="icon.message.warning" size="16" aria-hidden="true" />
               {{ t('communityChat.report.action') }}
             </BButton>
@@ -290,6 +308,7 @@
 </template>
 
 <script setup lang="ts">
+  import MembershipBadge from '@/view/membership/MembershipBadge.vue';
   import type { ProfilePostPreview } from '@/api/communityFeedApi';
   import CommunityProfileActions from '@/components/community/CommunityProfileActions.vue';
   import { computed, defineComponent, h, nextTick, ref, watch, type PropType } from 'vue';
@@ -326,10 +345,11 @@
       /** 仅弹窗名片使用紧凑布局；公开主页与装扮预览沿用各自的结构。 */
       cardLayout?: boolean;
       publicLayout?: boolean;
+      linkLeaderboard?: boolean;
       /** 装扮预览：头像槽按最大头像框预留、默认与插画背景共用同一盒模型，切换时名片内容不位移。 */
       stableLayout?: boolean;
       communityActions?: boolean;
-      chatActions?: boolean;
+      chatActions?: boolean | 'block';
       actionsProfile?: CommunityProfileActionsState | null;
       profile?: CommunityChatAuthorProfile | null;
       previewPosts?: ProfilePostPreview[];
@@ -377,10 +397,12 @@
   );
   const view = ref<ProfileView>('summary');
   const memberActions = computed<BActionMenuItem[]>(() => [
-    ...(props.profile?.role === 'official'
+    ...(!props.chatActions || props.profile?.role === 'official'
       ? []
       : [{ key: 'block', label: t('communityChat.blocks.action'), icon: icon.navigation.permissions }]),
-    { key: 'report', label: t('communityChat.report.title'), icon: icon.message.warning, danger: true },
+    ...(props.chatActions === true
+      ? [{ key: 'report', label: t('communityChat.report.title'), icon: icon.message.warning, danger: true }]
+      : []),
   ]);
   function selectMemberAction(key: string) {
     if (key === 'block') emit('block');
@@ -397,12 +419,12 @@
             {
               default: () => [
                 h(SvgIcon, { src: icon.communityChat.profileEdit, size: 16, 'aria-hidden': 'true' }),
-                t('community.feed.editProfile'),
+                t('community.feed.editProfileShort'),
               ],
             },
           );
         }
-        if (!props.authenticated || !props.chatActions) return null;
+        if (!props.authenticated || !memberActions.value.length) return null;
         const label = t('communityChat.profile.moreActions');
         return h(
           BActionMenu,
@@ -503,6 +525,7 @@
             name: profile.levelName,
           }),
         ];
+        if (profile.lifetimeMember) tags.push(h(MembershipBadge, { chip: true }));
         if (profile.role !== 'member') {
           tags.push(h('span', { class: 'chat-profile-content__role' }, t(`communityChat.authorRole.${profile.role}`)));
         }
@@ -571,6 +594,9 @@
       return () => {
         const compactPublic = props.publicLayout && !gridProps.expanded;
         const useButton = props.cardLayout || props.publicLayout;
+        const emblemSize = useButton
+          ? dimension(props.publicLayout ? 40 : 32, 'layout')
+          : props.compact ? 38 : 30;
         if (!gridProps.achievements.length) {
           if (compactPublic) {
             return h('p', { class: 'chat-profile-content__public-empty' }, t(
@@ -595,6 +621,7 @@
               {
                 'chat-profile-content__achievement-list--expanded': gridProps.expanded,
                 'chat-profile-content__achievement-list--public': compactPublic,
+                'chat-profile-content__achievement-list--gallery': props.publicLayout && gridProps.expanded,
                 'chat-profile-content__achievement-list--single':
                   props.cardLayout && !gridProps.expanded && gridProps.achievements.length === 1,
                 'chat-profile-content__achievement-list--three':
@@ -622,11 +649,11 @@
               h(AchievementEmblem, {
                 achievementKey: achievement.key,
                 group: achievement.group,
-                size: compactPublic || props.cardLayout ? dimension(32, 'layout') : props.compact ? 38 : 30,
+                size: emblemSize,
               }),
               h('span', { class: 'chat-profile-content__achievement-copy' }, [
                 h('strong', achievementName(achievement.key)),
-                compactPublic ? null : h('small', achievementGroupName(achievement.group)),
+                compactPublic && isMobileLayout.value ? null : h('small', achievementGroupName(achievement.group)),
               ]),
               props.cardLayout
                 ? h(SvgIcon, {
@@ -638,12 +665,32 @@
                 : null,
             ];
             return useButton
-              ? h(BButton, attributes, { default: () => children })
+              ? h(BButton, { ...attributes, type: props.publicLayout ? 'ghost' : undefined }, { default: () => children })
               : h('span', attributes, children);
           }),
         );
       };
     },
+  });
+
+  const contentRoot = ref<HTMLElement>();
+  watch(() => props.loading, async (loading, wasLoading, onCleanup) => {
+    const root = contentRoot.value;
+    if (!props.cardLayout || !wasLoading || loading || !root?.animate ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const height = root.offsetHeight;
+    let animation: Animation | undefined;
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+      animation?.cancel();
+    });
+    await nextTick();
+    if (cancelled || !root.isConnected) return;
+    animation = root.animate([
+      { height: height + 'px', opacity: 0, overflow: 'hidden' },
+      { height: root.offsetHeight + 'px', opacity: 1, overflow: 'hidden' },
+    ], { duration: 160, easing: 'ease-out' });
   });
 
   const subviewTitle = computed(() => t('communityChat.profile.allAchievements'));
@@ -672,6 +719,45 @@
     align-content: start;
     gap: var(--ui-space-16, 16px);
     color: var(--text-color);
+  }
+
+  .profile-skeleton {
+    display: grid;
+    gap: var(--ui-space-20, 20px);
+
+    span {
+      display: block;
+      border-radius: var(--ui-space-8, 8px);
+      background: var(--workspace-divider);
+    }
+
+    &__identity {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-16, 16px);
+      min-height: var(--ui-layout-144, 144px);
+      padding-inline: var(--ui-space-16, 16px);
+      border-radius: var(--ui-space-12, 12px);
+      background: var(--workspace-canvas);
+
+      span:first-child {
+        width: var(--ui-layout-80, 80px);
+        height: var(--ui-layout-80, 80px);
+        border-radius: 50%;
+      }
+      span:last-child { width: 42%; height: var(--ui-layout-48, 48px); }
+    }
+
+    &__actions { width: 54%; height: var(--ui-control-32, 32px); }
+    &__bio { width: 72%; height: var(--ui-layout-16, 16px); }
+    &__heading { width: 22%; height: var(--ui-layout-14, 14px); }
+    &__items {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--ui-space-8, 8px);
+      height: var(--ui-layout-64, 64px);
+    }
+    &__post { height: var(--ui-layout-64, 64px); }
   }
 
   .chat-profile-content--identity-only {
@@ -1436,6 +1522,12 @@
   .chat-profile-content--card.chat-profile-content--mobile {
     gap: var(--ui-space-16, 16px);
 
+    .profile-skeleton__items {
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: var(--ui-layout-56, 56px);
+      height: auto;
+    }
+
     .chat-profile-content__identity {
       gap: var(--ui-space-12, 12px);
     }
@@ -1506,6 +1598,19 @@
     min-height: 0;
     gap: var(--ui-space-12, 12px);
 
+    .chat-profile-content__public-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--ui-space-12, 12px);
+      flex-wrap: wrap;
+
+      h1 {
+        margin: 0;
+        font-size: var(--ui-font-22, 22px);
+      }
+    }
+
     .chat-profile-content__public-hero {
       border: 1px solid var(--surface-border-color);
       border-radius: var(--ui-space-12, 12px);
@@ -1518,7 +1623,7 @@
     .chat-profile-content__identity,
     .chat-profile-content__public-hero.is-decorated > .chat-profile-content__identity {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-columns: auto minmax(0, 1fr);
       align-items: start;
       gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
       padding: var(--ui-space-18, 18px);
@@ -1528,7 +1633,7 @@
     }
 
     .chat-profile-content__public-hero.is-decorated > .chat-profile-content__identity {
-      min-height: var(--ui-layout-174, 174px);
+      min-height: var(--profile-art-height);
       align-content: center;
     }
 
@@ -1571,9 +1676,11 @@
       font-size: var(--ui-font-11, 11px);
     }
 
-    .chat-profile-content__heading-actions {
-      grid-column: 3;
-      min-width: 0;
+    .chat-profile-content__rarity {
+      text-shadow: none;
+      color: var(--chip-pending-fg);
+      border-color: var(--chip-pending-border);
+      background: var(--chip-pending-bg);
     }
 
     .chat-profile-content__public-description {
@@ -1597,31 +1704,22 @@
       border-bottom: 1px solid var(--workspace-divider);
     }
 
-    .chat-profile-content__public-honors-heading,
-    .chat-profile-content__public-honors-heading > div,
-    .chat-profile-content__achievement-list--public {
+    .chat-profile-content__public-honors-heading {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-    }
+      gap: 0 var(--ui-space-10, 10px);
 
-    .chat-profile-content__public-honors-heading { gap: 0 var(--ui-space-12, 12px); }
-    .chat-profile-content__public-honors-heading > div { gap: var(--ui-space-8, 8px); }
-
-    .chat-profile-content__public-honors-heading h2 {
-      margin: 0;
-      font-size: var(--ui-font-16, 16px);
-    }
-
-    .chat-profile-content__public-honors-heading .b_btn {
-      gap: var(--ui-space-4, 4px);
-      padding-inline: var(--ui-space-4, 4px);
+      h2 {
+        margin: 0;
+        font-size: var(--ui-font-16, 16px);
+      }
     }
 
     .chat-profile-content__public-honors-body {
-      display: grid;
-      justify-items: start;
-      gap: var(--ui-space-8, 8px);
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--ui-space-10, 10px);
       min-width: 0;
     }
 
@@ -1632,27 +1730,53 @@
     }
 
     .chat-profile-content__achievement-list--public {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      flex: 1 1 var(--ui-layout-440, 440px);
       min-width: 0;
-      gap: var(--ui-space-6, 6px);
+      gap: var(--ui-space-10, 10px);
+    }
+  }
 
-      .chat-profile-content__achievement.b_btn {
-        display: flex;
-        height: auto;
-        min-height: var(--ui-control-48, 48px);
-        max-width: 100%;
-        gap: var(--ui-space-6, 6px);
-        padding: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
-        border-radius: var(--ui-space-8, 8px);
-        border: 1px solid var(--surface-border-color);
-        background: var(--card-background);
-        line-height: 1.35;
+  // 全部成就由弹窗传送到 body，和主页共用同一套徽章与文字排版。
+  .chat-profile-content__achievement-list--gallery {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-200, 200px)), 1fr));
+  }
 
-        strong {
-          font-size: var(--ui-font-13, 13px);
-          white-space: normal;
-          overflow-wrap: anywhere;
+  .chat-profile-content__achievement-list--gallery,
+  .chat-profile-content__achievement-list--public {
+    .chat-profile-content__achievement.b_btn {
+      display: grid;
+      width: 100%;
+      height: auto;
+      min-height: var(--ui-layout-64, 64px);
+      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      gap: var(--ui-space-10, 10px);
+      border: 1px solid var(--surface-border-color);
+      border-radius: 10px;
+      background: var(--card-background);
+      text-align: start;
+      line-height: 1.4;
+
+      strong,
+      small {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      strong { font-size: var(--ui-font-14, 14px); }
+      small {
+        font-size: var(--ui-font-12, 12px);
+        font-weight: 400;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        &:not(:disabled):hover {
+          background: var(--surface-card-hover-bg);
+          border-color: var(--primary-color);
         }
       }
+
+      &:not(:disabled):active { background: var(--button-ghost-pressed); }
     }
   }
 
@@ -1666,28 +1790,37 @@
       }
 
       .chat-profile-content__avatar {
-        grid-area: 1 / 1 / 4 / 2;
-        align-self: center;
         width: var(--ui-layout-52, 52px);
         height: var(--ui-layout-52, 52px);
       }
 
-      .chat-profile-content__identity-copy { display: contents; }
-
       .chat-profile-content__identity-copy > strong {
-        grid-area: 1 / 2 / 2 / 3;
         font-size: var(--ui-font-17, 17px);
       }
 
-      .chat-profile-content__community-id { grid-area: 2 / 2 / 3 / 3; }
-      .chat-profile-content__identity-tags { grid-area: 3 / 2 / 4 / -1; }
-      .chat-profile-content__profile-title { grid-column: 2 / -1; }
       .chat-profile-content__heading-actions {
-        grid-area: 1 / 3 / 3 / 4;
-        align-self: center;
+        min-width: 0;
+        grid-column: 2 / -1;
+        justify-self: start;
+        &:empty { display: none; }
       }
       .chat-profile-content__public-description { grid-column: 1 / -1; }
-      .chat-profile-content__public-honors-heading { justify-content: space-between; }
+      .chat-profile-content__achievement-list--public {
+        display: flex;
+        gap: var(--ui-space-6, 6px);
+
+        .chat-profile-content__achievement.b_btn {
+          flex: 1 1 0;
+          grid-template-columns: minmax(0, 1fr);
+          justify-items: center;
+          align-content: start;
+          gap: var(--ui-space-4, 4px);
+          padding: var(--ui-space-8, 8px) var(--ui-space-4, 4px);
+          text-align: center;
+
+          strong { font-size: var(--ui-font-12, 12px); }
+        }
+      }
     }
   }
 

@@ -2,6 +2,7 @@ import { withForegroundActivity } from '@/http/requestActivity';
 import axios from 'axios';
 import type { CommunityChatAttachment as CommunityChatAttachmentContract } from '@lightnote/shared/community-chat-attachments';
 import { apiBaseGet, apiBasePost, apiBasePut, type RequestOptions } from '@/http/request';
+import type { ProfilePostPreview } from '@/api/communityFeedApi';
 import type { LeaderboardHonor } from '@/api/pointsLeaderboardApi';
 
 export type CommunityChatAccessStatus =
@@ -68,12 +69,15 @@ export interface CommunityChatNotificationSettings {
 }
 
 export interface CommunityChatRoomDirectory {
+  direct?: import('./communityDirectApi').DirectDirectory;
   access: CommunityChatAccess;
   messagingEnabled: boolean;
   items: CommunityChatRoom[];
 }
 
 export interface CommunityChatMessageAuthor {
+  lifetimeMember?: boolean;
+  chatBubbleId?: import('@lightnote/shared').ChatBubbleId;
   name: string;
   userPublicId?: string;
   communityId?: string;
@@ -100,6 +104,7 @@ export interface CommunityChatAuthorProfile extends CommunityChatMessageAuthor {
   backgroundId?: string | null;
   backgroundShopEnabled?: boolean;
   communityActions?: CommunityProfileActionsState | null;
+  previewPosts?: ProfilePostPreview[];
   bio: string;
   communityTenureLabel: string | null;
   achievements: CommunityChatPublicAchievement[];
@@ -133,6 +138,7 @@ export interface CommunityChatMessageReply {
   hasAttachments?: boolean;
   hasSticker?: boolean;
   hasPoll?: boolean;
+  attachment?: { fileName: string; imageUrl?: string };
 }
 
 export interface CommunityChatImage {
@@ -220,6 +226,7 @@ export interface CommunityChatCustomSticker {
 
 export interface CommunityChatMessage {
   publicId: string;
+  batchId?: string;
   content: string;
   messageKind?: 'text' | 'sticker' | 'poll';
   stickerSource?: CommunityChatStickerSource | null;
@@ -324,6 +331,8 @@ export interface SendCommunityChatMessageInput {
   mentionMessagePublicIds?: string[];
   imagePublicIds?: string[];
   attachmentRefs?: Array<{ kind: 'image' | 'file'; publicId: string }>;
+  splitAttachments?: boolean;
+  groupTextWithImages?: boolean;
   poll?: {
     endsAt: string;
     options: string[];
@@ -431,11 +440,25 @@ export const getCommunityChatMessages = (
   options?: RequestOptions,
 ) => apiBaseGet(`${roomPath(roomSlug)}/messages`, params, { silent: true, ...options });
 
+export type CommunityChatHistoryKind = 'all' | 'image' | 'file' | 'link';
+
+export interface CommunityChatSearchInput {
+  query: string;
+  before?: string;
+  kind?: CommunityChatHistoryKind;
+  sender?: string;
+  startAt?: string;
+  endBefore?: string;
+}
+
 export interface CommunityChatSearchResult {
   publicId: string;
   authorName: string;
   createdAt: string;
   snippet: { before: string; match: string; after: string };
+  messageKind?: 'text' | 'sticker' | 'poll';
+  attachments?: CommunityChatAttachment[];
+  links?: string[];
 }
 
 export interface CommunityChatSearchPage {
@@ -445,9 +468,12 @@ export interface CommunityChatSearchPage {
 
 export const searchCommunityChatMessages = (
   roomSlug: string,
-  input: { query: string; before?: string },
+  input: CommunityChatSearchInput,
   options?: RequestOptions,
 ) => apiBasePost(`${roomPath(roomSlug)}/search`, input, { silent: true, ...options });
+
+export const searchCommunityChatHistorySenders = (roomSlug: string, query: string, options?: RequestOptions) =>
+  apiBasePost(`${roomPath(roomSlug)}/search`, { senders: true, query }, { silent: true, ...options });
 
 export const getCommunityChatPinnedMessage = (roomSlug: string) =>
   apiBaseGet(`${roomPath(roomSlug)}/pin`, undefined, { silent: true });
@@ -614,8 +640,16 @@ export async function uploadCommunityChatFile(
 export const discardCommunityChatFile = (filePublicId: string) =>
   apiBasePost(`/api/community-chat/files/${encodeURIComponent(filePublicId)}/discard`, {}, { silent: true });
 
-export const getCommunityChatFileDownload = (filePublicId: string) =>
-  apiBasePost(`/api/community-chat/files/${encodeURIComponent(filePublicId)}/download`, {}, { silent: true });
+export function communityChatFilePath(publicId: string, peerId?: string) {
+  const scope = peerId ? `/direct/${encodeURIComponent(peerId)}` : '';
+  return `/api/community-chat${scope}/files/${encodeURIComponent(publicId)}`;
+}
+
+export const getCommunityChatFileDownload = (publicId: string, peerId?: string, asAttachment = false) =>
+  apiBasePost(`${communityChatFilePath(publicId, peerId)}/download`, asAttachment ? { asAttachment } : {}, { silent: true });
+
+export const getCommunityChatImageDownload = (publicId: string, asAttachment = false) =>
+  apiBasePost(`/api/community-chat/images/${encodeURIComponent(publicId)}/download`, { asAttachment }, { silent: true });
 
 export const markCommunityChatRoomRead = (
   roomSlug: string,

@@ -442,18 +442,32 @@ export async function getCommunityChatFileSource({ user, filePublicId, env = pro
 export async function getCommunityChatFileDownload({
   user,
   filePublicId,
+  asAttachment = false,
   env = process.env,
   db = pool,
   createSignedUrl = createDownloadSignedUrl,
 }) {
   const file = await getCommunityChatFileSource({ user, filePublicId, env, db });
+  return signCommunityChatFileDownload(file, createSignedUrl, { asAttachment });
+}
+
+export function signCommunityChatFileDownload(
+  file,
+  createSignedUrl = createDownloadSignedUrl,
+  { asAttachment = false, responseContentType } = {},
+) {
   const remainingSeconds = Math.floor(Number(file.remainingSeconds));
   if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 1) {
     throw chatError('COMMUNITY_CHAT_FILE_EXPIRED', 410, '资源已过期', 'The attachment has expired');
   }
   // OBS 只接受整数秒 TTL，预留 1 秒覆盖查询与签名耗时，保证 URL 不越过资源截止点。
   const expires = Math.min(600, remainingSeconds - 1);
-  const signed = createSignedUrl({ objectKey: file.objectKey, expires });
+  const signed = createSignedUrl({
+    objectKey: file.objectKey,
+    expires,
+    ...(asAttachment ? { fileName: file.fileName } : {}),
+    ...(responseContentType ? { responseContentType } : {}),
+  });
   if (!signed?.url) throw chatError('COMMUNITY_CHAT_FILE_UNAVAILABLE', 503, '文件暂时无法下载', 'File is unavailable');
   return {
     ...publicFile(file),

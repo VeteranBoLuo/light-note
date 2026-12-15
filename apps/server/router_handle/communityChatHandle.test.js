@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getPinnedMessage: vi.fn(),
   getAuthorAvatar: vi.fn(),
   getAuthorProfile: vi.fn(),
+  publicProfile: vi.fn(),
   getAuthorAchievements: vi.fn(),
   getOwnProfile: vi.fn(),
   getOwnProfileAvatar: vi.fn(),
@@ -45,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   listPreviewArchive: vi.fn(),
   reportMessage: vi.fn(),
   blockAuthor: vi.fn(),
+  blockPeer: vi.fn(),
   listBlocks: vi.fn(),
   unblockUser: vi.fn(),
   listReports: vi.fn(),
@@ -99,6 +101,10 @@ vi.mock('../util/services/communityChatReadReceiptService.js', () => ({
   listCommunityChatReadReceiptCounts: mocks.listReadReceiptCounts,
   listCommunityChatReadReceiptReaders: mocks.listReadReceiptReaders,
 }));
+vi.mock('../util/communityFeed/profiles.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  publicProfile: mocks.publicProfile,
+}));
 vi.mock('../util/services/communityChatProfileService.js', () => ({
   getCommunityChatMessageAuthorProfile: mocks.getAuthorProfile,
   getCommunityChatMessageAuthorAchievements: mocks.getAuthorAchievements,
@@ -128,6 +134,7 @@ vi.mock('./filePreviewHandle.js', () => ({ sendPreviewError: vi.fn() }));
 vi.mock('../util/services/communityChatModerationService.js', () => ({
   reportCommunityChatMessage: mocks.reportMessage,
   blockCommunityChatMessageAuthor: mocks.blockAuthor,
+  blockCommunityChatPeer: mocks.blockPeer,
   listCommunityChatBlocks: mocks.listBlocks,
   unblockCommunityChatUser: mocks.unblockUser,
   listCommunityChatReports: mocks.listReports,
@@ -141,6 +148,7 @@ vi.mock('../util/services/communityChatNotificationService.js', () => ({
 const { CommunityChatError } = await import('../util/services/communityChatAccessService.js');
 const {
   access,
+  blockDirectPeer,
   blockMessageAuthor,
   createMessage,
   deleteMessage,
@@ -180,7 +188,7 @@ const {
 } = await import('./communityChatHandle.js');
 
 function mockRes() {
-  const res = { status: vi.fn(), send: vi.fn() };
+  const res = { status: vi.fn(), send: vi.fn(), set: vi.fn() };
   res.status.mockReturnValue(res);
   return res;
 }
@@ -357,6 +365,24 @@ describe('communityChatHandle', () => {
     });
   });
 
+  it('只为已验证的消息作者附带当前查看者可见的帖子，预览不可用时保留名片', async () => {
+    const user = { id: 'viewer', role: 'user' };
+    const req = { user, params: { publicId: 'message' }, query: { id: 'forged' } };
+    const profile = { userPublicId: 'author', communityActions: { following: true, isOwn: false } };
+    const previewPosts = [{ publicId: 'post', title: '公开帖子', excerpt: '摘要' }];
+    mocks.getAuthorProfile.mockResolvedValueOnce({ ...profile }).mockResolvedValueOnce({ ...profile })
+      .mockResolvedValueOnce({ ...profile, communityActions: null });
+    mocks.publicProfile.mockResolvedValueOnce({ previewPosts }).mockRejectedValueOnce({ status: 403 });
+    const res = mockRes();
+    await messageAuthorProfile(req, res);
+    expect(mocks.publicProfile).toHaveBeenCalledWith({ user, id: 'author', input: { view: 'preview-posts' } });
+    expect(res.send).toHaveBeenLastCalledWith(expect.objectContaining({ data: { ...profile, previewPosts } }));
+    await messageAuthorProfile(req, res);
+    expect(res.send).toHaveBeenLastCalledWith(expect.objectContaining({ data: { ...profile, previewPosts: [] } }));
+    await messageAuthorProfile(req, res);
+    expect(mocks.publicProfile).toHaveBeenCalledTimes(2);
+  });
+
   it('作者全部成就继续只接受消息公有 ID，个人资料读写使用当前登录身份和版本号', async () => {
     const user = { id: 'user-1', role: 'user' };
     mocks.getAuthorAchievements.mockResolvedValue({ achievements: [{ key: 'streak_7', group: 'checkin' }] });
@@ -456,6 +482,8 @@ describe('communityChatHandle', () => {
             { kind: 'image', publicId: 'image-1' },
             { kind: 'file', publicId: 'file-1' },
           ],
+          splitAttachments: true,
+          groupTextWithImages: true,
           userId: 'forged-user',
           status: 'official',
         },
@@ -483,6 +511,8 @@ describe('communityChatHandle', () => {
         { kind: 'image', publicId: 'image-1' },
         { kind: 'file', publicId: 'file-1' },
       ],
+      splitAttachments: true,
+      groupTextWithImages: true,
     });
     expect(mocks.markRead).toHaveBeenCalledWith({
       user,
@@ -947,6 +977,21 @@ describe('communityChatHandle', () => {
     });
     expect(mocks.blockAuthor).toHaveBeenCalledWith({ user, messagePublicId: 'message-1' });
     expect(reportRes.send).toHaveBeenCalledWith(expect.objectContaining({ msg: '举报已提交' }));
+  });
+
+  it('私聊屏蔽绑定认证用户与路由内的成员标识，拒绝代用身份', async () => {
+    const user = { id: 'user-1', role: 'user' };
+    const req = { user, method: 'POST', params: { peerId: 'peer' }, query: {}, body: { targetUserId: 'forged-user' } };
+    const denied = mockRes();
+    await blockDirectPeer({ ...req, adminContext: { id: 'preview' } }, denied);
+    expect(denied.status).toHaveBeenCalledWith(403);
+    expect(mocks.blockPeer).not.toHaveBeenCalled();
+
+    const res = mockRes();
+    mocks.blockPeer.mockResolvedValue({ id: 'block-1' });
+    await blockDirectPeer(req, res);
+    expect(mocks.blockPeer).toHaveBeenCalledWith(expect.objectContaining({ user, peerId: 'peer' }));
+    expect(res.send).toHaveBeenCalledWith({ data: { id: 'block-1' }, status: 200, msg: '' });
   });
 
   it('Root 举报审核接口拒绝管理员预览并只透传处置白名单字段', async () => {

@@ -4,8 +4,8 @@
       chat
       class="community-chat-page"
       :class="{
+        'is-desktop': bookmark.isDesktop,
         'has-header-navigation': !preview && (bootstrapLoading || (messagingReady && access)),
-        'has-multiple-rooms': serverRooms.length > 1,
       }"
     >
       <template #navigation>
@@ -15,6 +15,7 @@
           :block-revision="blockRevision"
           @available="feedAvailable = $event"
           @unblocked="unblockRevision++"
+          @peer-selected="peerHint = $event"
         />
       </template>
       <section v-if="preview" class="community-chat-unavailable" role="status">
@@ -40,16 +41,25 @@
       </section>
 
       <CommunityChatWorkspace
-        v-else-if="messagingReady && access"
+        v-else-if="messagingReady && access && (!selectedPeer || access.authenticated)"
+        :key="identity"
         :access="access"
         :rooms="serverRooms"
+        :room-slug="selectedRoom"
+        :peer-id="selectedPeer"
+        :peer-hint="peerHint"
+        :from-board="route.query.from === 'co-build'"
         :unblock-revision="unblockRevision"
-        @room-read="handleRoomRead"
         @access-invalidated="loadDirectory({ background: true })"
         @blocked="blockRevision++"
       >
-        <template v-if="isMobile" #header-title="{ room }">
-          <CommunityNavigation active="chat" :label="room.name" :chat-only="!feedAvailable" />
+        <template v-if="isMobile" #header-title="{ title }">
+          <CommunityNavigation
+            active="chat"
+            :label="title"
+            :chat-only="!feedAvailable"
+            @peer-selected="peerHint = $event"
+          />
         </template>
       </CommunityChatWorkspace>
 
@@ -57,8 +67,11 @@
         <span class="community-chat-unavailable__icon" aria-hidden="true">
           <SvgIcon :src="icon.ai.conversations" size="26" />
         </span>
-        <h1>{{ unavailableTitle }}</h1>
-        <p>{{ unavailableDescription }}</p>
+        <h1>{{ selectedPeer ? t('communityDirect.unavailable') : unavailableTitle }}</h1>
+        <p v-if="!selectedPeer">{{ unavailableDescription }}</p>
+        <BButton v-if="selectedPeer" @click="router.push('/community/chat')">{{
+          t('communityDirect.backChat')
+        }}</BButton>
         <BButton type="primary" :loading="bootstrapLoading" @click="loadDirectory">
           {{ t('communityChat.retryWorkspace') }}
         </BButton>
@@ -68,23 +81,19 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useCommunityPreview } from '@/composables/useCommunityPreview';
-  import { useRouter } from 'vue-router';
+  import { useRouter, useRoute } from 'vue-router';
   import { useI18n } from 'vue-i18n';
-  import {
-    getCommunityChatRooms,
-    type CommunityChatAccess,
-    type CommunityChatRoom,
-    type CommunityChatRoomDirectory,
-  } from '@/api/communityChatApi';
+  import { getCommunityChatRooms, type CommunityChatAccess, type CommunityChatRoom, type CommunityChatRoomDirectory } from '@/api/communityChatApi';
+  import type { DirectPeer } from '@/api/communityDirectApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
   import icon from '@/config/icon';
-  import { useUserStore } from '@/store';
+  import { bookmarkStore, useUserStore } from '@/store';
   import ChatMessageSkeleton from '@/components/communityChat/ChatMessageSkeleton.vue';
   import CommunityChatWorkspace from './CommunityChatWorkspace.vue';
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
@@ -94,20 +103,31 @@
 
   const { t } = useI18n();
   const isMobile = useMobileLayout();
+  const bookmark = bookmarkStore();
   const user = useUserStore();
-  const router = useRouter();
+  const router = useRouter(),
+    route = useRoute();
+  const selectedPeer = computed(() => (typeof route.query.peer === 'string' ? route.query.peer : ''));
+  const selectedRoom = computed(() => (typeof route.query.room === 'string' ? route.query.room : ''));
+  const peerHint = shallowRef<DirectPeer>();
   const { preview, identity } = useCommunityPreview();
   const feedAvailable = ref(knownCommunityLayout(`${user.id}|${user.role}|${user.adminContext?.id || ''}`));
   const blockRevision = ref(0);
   const unblockRevision = ref(0);
   const access = ref<CommunityChatAccess | null>(null);
-  const serverRooms = ref<CommunityChatRoom[]>([]);
-  const directoryMessagingEnabled = ref(false);
   const bootstrapLoading = ref(true);
   const communityUnread = useCommunityChatUnread();
+  const serverRooms = shallowRef<CommunityChatRoom[]>([]);
   let directoryRefreshTimer: number | undefined;
   let lastDirectoryRefreshAt = 0;
   let directoryGeneration = 0;
+
+  watch(communityUnread.directoryAccess, (next) => {
+    if (next && !preview.value && !bootstrapLoading.value) access.value = next;
+  });
+  watch(communityUnread.rooms, (rooms) => {
+    if (!preview.value && !bootstrapLoading.value) serverRooms.value = [...rooms];
+  });
 
   const DIRECTORY_FALLBACK_REFRESH_MS = 8_000;
   const DIRECTORY_REALTIME_SAFETY_REFRESH_MS = 60_000;
@@ -120,7 +140,6 @@
     () =>
       access.value?.canEnter === true &&
       access.value?.canRead === true &&
-      directoryMessagingEnabled.value &&
       serverRooms.value.length > 0,
   );
   const unavailableTitle = computed(() =>
@@ -139,38 +158,31 @@
       directoryGeneration++;
       access.value = null;
       serverRooms.value = [];
-      directoryMessagingEnabled.value = false;
       bootstrapLoading.value = false;
       return;
     }
     if (background && bootstrapLoading.value) return;
     const generation = ++directoryGeneration;
     if (!background) bootstrapLoading.value = true;
-    const unreadSyncToken = communityUnread.captureDirectorySyncToken();
+    const requestToken = communityUnread.captureDirectorySyncToken();
     try {
-      const response = await getCommunityChatRooms();
+      const response = await getCommunityChatRooms({ activity: background ? 'background' : 'incremental' });
       if (generation !== directoryGeneration) return;
       const directory = response.data as CommunityChatRoomDirectory;
       access.value = directory?.access || null;
-      serverRooms.value = directory?.items || [];
-      directoryMessagingEnabled.value = Boolean(directory?.messagingEnabled);
-      communityUnread.syncDirectory(directory, unreadSyncToken);
+      serverRooms.value = directory?.messagingEnabled ? directory.items || [] : [];
+      communityUnread.syncDirectory(directory, requestToken);
       lastDirectoryRefreshAt = Date.now();
     } catch {
       if (generation !== directoryGeneration) return;
       if (!background) {
         access.value = null;
         serverRooms.value = [];
-        directoryMessagingEnabled.value = false;
         communityUnread.reset();
       }
     } finally {
       if (generation === directoryGeneration && !background) bootstrapLoading.value = false;
     }
-  }
-
-  function handleRoomRead(roomSlug: string) {
-    serverRooms.value = serverRooms.value.map((room) => (room.slug === roomSlug ? { ...room, unreadCount: 0 } : room));
   }
 
   onMounted(() => {
@@ -192,7 +204,10 @@
   watch(
     () => identity.value,
     (_next, previous) => {
-      if (previous) void loadDirectory();
+      if (previous) {
+        peerHint.value = undefined;
+        void loadDirectory();
+      }
     },
   );
 
@@ -218,12 +233,24 @@
       calc((100vw - var(--community-sidebar-width) - var(--chat-history-width)) * 0.72),
       var(--ui-layout-1200, 1200px)
     );
+    --chat-message-limit: var(--ui-layout-680, 680px);
+    --chat-message-ratio: 0.68;
+    --chat-message-max-width: min(var(--chat-message-limit), calc(var(--chat-lane-width) * var(--chat-message-ratio)));
     --chat-lane-gutter: var(--ui-space-24, 24px);
     height: 100%;
     min-height: 0;
   }
+  .community-chat-page.is-desktop {
+    --chat-message-limit: var(--ui-layout-900, 900px);
+    --chat-message-ratio: 0.9;
+
+    // 操作栏移到作者行时，紧凑密度下也要与引用和正文留出间距。
+    :deep(.has-text-bubble .chat-message-meta) {
+      min-height: var(--ui-layout-24, 24px);
+    }
+  }
   @media (min-width: 1400px) {
-    .community-chat-page:not(.has-multiple-rooms) {
+    .community-chat-page {
       // 通道尽量使用记录展开后的可用宽度，给消息列表的滚动条槽留出空间。
       --chat-lane-available: calc(
         100vw - var(--community-sidebar-width) - var(--chat-history-width) - var(--ui-space-20, 20px)
@@ -237,6 +264,13 @@
       --chat-lane-closed-start: calc((100% - var(--chat-lane-width)) / 2 - var(--chat-lane-shift));
     }
   }
+  .community-chat-page :deep(.has-text-bubble) {
+    position: relative;
+  }
+  .community-chat-page :deep(.chat-message-meta time) {
+    opacity: var(--chat-time-opacity, 1);
+  }
+
   .community-chat-bootstrap {
     height: 100%;
     min-height: 0;

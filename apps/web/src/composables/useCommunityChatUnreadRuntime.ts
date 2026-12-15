@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, watch, type ComputedRef, type Ref } from 'vue';
 import { useCommunityChatSocket, type CommunityChatRealtimeEvent } from './useCommunityChatSocket';
 import { useCommunityChatUnread } from './useCommunityChatUnread';
+import { clearCommunityChatReadingPositions } from './useCommunityChatDraftMemory';
 
 type ReadonlyStringRef = Readonly<Ref<string>> | ComputedRef<string>;
 type ReadonlyBooleanRef = Readonly<Ref<boolean>> | ComputedRef<boolean>;
@@ -73,6 +74,7 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
 
   function handleRealtimeEvent(event: CommunityChatRealtimeEvent) {
     if (!authenticated.value) return;
+    if (event.type === 'direct.changed' || event.type === 'access.changed' || event.type === 'runtime.changed') unread.invalidateDirect();
     // 点赞等互动不会改变未读数，避免公共房间每次点赞都让所有在线用户请求目录。
     if (event.type === 'message.updated' && event.payload.reason !== 'recall') return;
     schedulePassiveRefresh({ afterCurrent: true, debounceMs: REALTIME_REFRESH_DEBOUNCE_MS });
@@ -94,6 +96,7 @@ export function useCommunityChatUnreadRuntime(options: UseCommunityChatUnreadRun
     () => {
       clearPassiveRefreshTimer();
       lastPassiveRefreshAt = -Infinity;
+      clearCommunityChatReadingPositions();
       unread.reset();
       if (mounted) refreshNow();
     },

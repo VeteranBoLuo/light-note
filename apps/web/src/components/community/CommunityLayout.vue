@@ -3,18 +3,20 @@
     ref="layout"
     class="community-layout"
     :style="availableHeight ? { '--community-available-height': availableHeight + 'px' } : undefined"
-    :class="{ 'is-disabled': disabled, 'is-chat': chat, 'has-context': !disabled && $slots.aside }"
+    :class="{ 'is-disabled': disabled, 'is-chat': chat, 'split-feed': splitFeed, 'has-context': !disabled && $slots.aside }"
   >
     <aside v-show="!disabled" class="community-layout-nav"><slot name="navigation" /></aside>
     <div class="community-layout-main">
-      <div class="community-layout-content"><slot /></div>
+      <div ref="content" class="community-layout-content"><slot /></div>
       <aside v-if="!disabled && $slots.aside" class="community-layout-context"><slot name="aside" /></aside>
     </div>
   </div>
 </template>
 <script setup lang="ts">
   import { onMounted, onBeforeUnmount, ref } from 'vue';
-  defineProps<{ disabled?: boolean; chat?: boolean }>();
+  defineProps<{ disabled?: boolean; chat?: boolean; splitFeed?: boolean }>();
+  const content = ref<HTMLElement>();
+  defineExpose({ content });
   const layout = ref<HTMLElement>();
   const availableHeight = ref(0);
   let observer: ResizeObserver | undefined;
@@ -49,7 +51,8 @@
 
   .community-layout {
     .workspace-open-surface();
-    --community-sidebar-width: var(--ui-layout-200, 200px);
+    --community-sidebar-width: var(--ui-layout-228, 228px);
+    --community-sidebar-padding: var(--ui-space-12, 12px);
     display: grid;
     grid-template-columns: var(--community-sidebar-width) minmax(0, 1fr);
     width: 100%;
@@ -77,12 +80,13 @@
     overflow: auto;
     box-sizing: border-box;
     border-right: 1px solid var(--workspace-divider);
-    padding: var(--ui-space-28, 28px) var(--ui-space-20, 20px) 0;
+    padding: var(--ui-space-12, 12px) var(--community-sidebar-padding) 0;
     min-width: 0;
   }
   .community-layout-content {
     min-width: 0;
-    padding: var(--ui-space-32, 32px) var(--ui-space-38, 38px) var(--ui-space-72, 72px);
+    --community-content-top: var(--ui-space-32, 32px);
+    padding: var(--community-content-top) var(--ui-space-38, 38px) var(--ui-space-72, 72px);
     box-sizing: border-box;
   }
   .community-layout-context {
@@ -104,6 +108,30 @@
     display: flex;
     flex-direction: column;
   }
+  .community-layout.split-feed {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .split-feed .community-layout-main {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .split-feed .community-layout-content {
+    padding-top: 0;
+  }
+  .split-feed .community-layout-content::before {
+    content: '';
+    display: block;
+    height: var(--community-content-top);
+  }
+  .split-feed .community-layout-nav,
+  .split-feed .community-layout-content,
+  .split-feed .community-layout-context {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+  }
   .community-layout.is-chat {
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
@@ -123,7 +151,17 @@
   }
   .is-chat .community-layout-nav {
     max-height: none;
-    overflow: auto;
+  }
+  @media (min-width: 768px) {
+    .community-layout-nav {
+      overflow: hidden;
+      overflow: clip;
+    }
+  }
+  @media (min-width: 768px) and (max-height: 420px) {
+    .community-layout-nav {
+      padding-block-start: var(--ui-space-4, 4px);
+    }
   }
   .community-layout.is-disabled {
     display: block;
@@ -137,7 +175,7 @@
   }
   @media (max-width: 1199px) {
     .community-layout {
-      --community-sidebar-width: var(--ui-layout-176, 176px);
+      --community-sidebar-width: var(--ui-layout-200, 200px);
     }
     .has-context .community-layout-main {
       grid-template-columns: minmax(0, 1fr);
@@ -147,7 +185,8 @@
       display: none;
     }
     .community-layout-content {
-      padding: var(--ui-space-28, 28px) var(--ui-space-28, 28px) var(--ui-space-72, 72px);
+      --community-content-top: var(--ui-space-28, 28px);
+      padding: var(--community-content-top) var(--ui-space-28, 28px) var(--ui-space-72, 72px);
     }
   }
   @media (max-width: 767px) {

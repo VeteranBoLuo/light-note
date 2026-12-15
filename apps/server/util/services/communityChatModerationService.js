@@ -3,7 +3,7 @@ import pool from '../../db/index.js';
 import { queueNotificationChange, queueNotificationSourceChange } from '../notificationRealtimeEvents.js';
 import { generateUUID } from '../agent/data.js';
 import { getCommunityChatFeatureState } from '../communityChatFeature.js';
-import { publishCommunityChatRealtimeEvent } from '../communityChat/realtimeBroker.js';
+import { publishCommunityChatRealtimeEvent, publishCommunityDirectChange } from '../communityChat/realtimeBroker.js';
 import { CommunityChatError, assertCommunityChatMessagingAccess } from './communityChatAccessService.js';
 
 const REPORT_REASON_CODES = new Set([
@@ -279,6 +279,39 @@ export async function reportCommunityChatMessage({
 
 export async function blockCommunityChatMessageAuthor({ user, messagePublicId, env = process.env, db = pool }) {
   const normalizedMessagePublicId = normalizePublicId(messagePublicId, '消息标识');
+  return blockCommunityChatMember({ user, env, db }, async (connection) => {
+    const target = await loadModerationMessage(connection, normalizedMessagePublicId, { lock: true });
+    if (!target || !['active', 'hidden'].includes(target.status)) {
+      throw chatError('BLOCK_MESSAGE_UNAVAILABLE', 404, '无法从该消息屏蔽作者', 'The message author is unavailable');
+    }
+    return target;
+  });
+}
+
+export async function blockCommunityChatPeer({ user, peerId, env = process.env, db = pool }) {
+  const publicId = normalizePublicId(peerId, '成员标识').toLowerCase();
+  return blockCommunityChatMember({ user, env, db }, async (connection, feature) => {
+    const target = await queryFirst(
+      connection,
+      `SELECT account.id AS userId, account.alias AS authorName,
+              account.role AS accountRole, account.del_flag AS accountDeleted
+         FROM community_chat_user_identities identity
+         JOIN user account ON account.id = identity.user_id
+         LEFT JOIN community_chat_members member ON member.user_id = account.id
+        WHERE identity.public_id = ? AND account.del_flag = '0' AND account.role IN ('root', 'user', 'test')
+          AND COALESCE(member.status, '') <> 'banned'
+          AND (? = 'public' OR account.role = 'root' OR (member.status = 'active' AND member.rules_version = ?))
+        LIMIT 1 FOR UPDATE`,
+      [publicId, feature.accessMode, feature.rulesVersion],
+    );
+    if (!target) {
+      throw chatError('BLOCK_MEMBER_UNAVAILABLE', 404, '当前无法屏蔽该成员', 'This member is unavailable');
+    }
+    return target;
+  });
+}
+
+async function blockCommunityChatMember({ user, env, db }, loadTarget) {
   assertMessagingEnabled(env);
 
   const connection = await db.getConnection();
@@ -286,11 +319,8 @@ export async function blockCommunityChatMessageAuthor({ user, messagePublicId, e
   let expectedDisplayName = '';
   try {
     await connection.beginTransaction();
-    await assertCommunityChatMessagingAccess({ user, env, db: connection, lock: true });
-    const target = await loadModerationMessage(connection, normalizedMessagePublicId, { lock: true });
-    if (!target || !['active', 'hidden'].includes(target.status)) {
-      throw chatError('BLOCK_MESSAGE_UNAVAILABLE', 404, '无法从该消息屏蔽作者', 'The message author is unavailable');
-    }
+    const { feature } = await assertCommunityChatMessagingAccess({ user, env, db: connection, lock: true });
+    const target = await loadTarget(connection, feature);
     if (target.userId === user.id) {
       throw chatError('BLOCK_SELF_FORBIDDEN', 400, '不能屏蔽自己', 'You cannot block yourself');
     }
@@ -320,11 +350,12 @@ export async function blockCommunityChatMessageAuthor({ user, messagePublicId, e
         target.userId,
       ]);
     }
-    await clearBlockedRelations(connection,user.id,target.userId);
+    await clearBlockedRelations(connection, user.id, target.userId);
     await connection.commit();
+    if (!existing) publishCommunityDirectChange(user.id, target.userId);
     return {
       id: blockId,
-      displayName: authorName(target),
+      displayName: expectedDisplayName,
       alreadyBlocked: Boolean(existing),
     };
   } catch (error) {
@@ -377,6 +408,7 @@ export async function unblockCommunityChatUser({ user, blockId, env = process.en
     throw chatError('BLOCK_NOT_FOUND', 404, '未找到该屏蔽记录', 'Block record not found');
   }
   queueNotificationChange(db, [user.id, previous?.blockedUserId].filter(Boolean));
+  publishCommunityDirectChange(user.id, previous?.blockedUserId);
   return { id: normalizedBlockId, unblocked: true };
 }
 

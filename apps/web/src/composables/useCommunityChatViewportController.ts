@@ -1,4 +1,5 @@
-import { nextTick, type Ref } from 'vue';
+import { nextTick, shallowRef, type Ref } from 'vue';
+import type { CommunityChatReadingAnchor } from './useCommunityChatDraftMemory';
 
 export type CommunityChatViewportIntent = 'follow-latest' | 'preserve-position';
 
@@ -23,6 +24,7 @@ interface CommunityChatViewportGeometry {
 interface UseCommunityChatViewportControllerOptions {
   element: Ref<HTMLElement | null>;
   contentElement?: Ref<HTMLElement | null>;
+  messageAttribute?: 'data-message-public-id' | 'data-message';
   getComposerHeight?: () => number | undefined;
   isLatestWindow: () => boolean;
   onMetrics?: (metrics: CommunityChatViewportMetrics) => void;
@@ -36,8 +38,8 @@ interface SetScrollTopOptions {
   intent?: CommunityChatViewportIntent;
 }
 
+export const MESSAGE_PAGINATION_EDGE_PX = 180;
 const STRICT_BOTTOM_EPSILON_PX = 4;
-const NEAR_BOTTOM_THRESHOLD_PX = 96;
 const GEOMETRY_EPSILON_PX = 0.5;
 
 /**
@@ -48,7 +50,7 @@ const GEOMETRY_EPSILON_PX = 0.5;
  * 输入框 focus/blur 不是滚动意图，因此不进入这套状态转换。
  */
 export function useCommunityChatViewportController(options: UseCommunityChatViewportControllerOptions) {
-  let intent: CommunityChatViewportIntent = 'follow-latest';
+  const intent = shallowRef<CommunityChatViewportIntent>('follow-latest');
   let lastScrollTop = 0;
   let geometry: CommunityChatViewportGeometry | null = null;
   let followGeneration = 0;
@@ -89,36 +91,37 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
   }
 
   function setIntent(nextIntent: CommunityChatViewportIntent) {
-    if (intent === nextIntent) {
+    if (intent.value === nextIntent) {
       if (nextIntent === 'preserve-position') cancelScheduledFollow();
       return;
     }
     cancelScheduledFollow();
-    intent = nextIntent;
+    intent.value = nextIntent;
   }
 
   function followLatest() {
     clearUserScrollIntent();
     cancelScheduledFollow();
-    intent = 'follow-latest';
+    intent.value = 'follow-latest';
   }
 
   function preservePosition() {
     clearUserScrollIntent();
     cancelScheduledFollow();
-    intent = 'preserve-position';
+    intent.value = 'preserve-position';
   }
 
   function shouldFollowLatest() {
-    return intent === 'follow-latest' && !userScrollIntentPending && options.isLatestWindow();
-  }
-
-  function isNearBottom(threshold = NEAR_BOTTOM_THRESHOLD_PX) {
-    return readMetrics().distanceFromBottom < threshold;
+    return intent.value === 'follow-latest' && !userScrollIntentPending && options.isLatestWindow();
   }
 
   function isAtBottom(epsilon = STRICT_BOTTOM_EPSILON_PX) {
-    return readMetrics().distanceFromBottom <= epsilon;
+    return !!options.element.value && readMetrics().distanceFromBottom <= epsilon;
+  }
+
+  // 历史页末尾、恢复位置或布局收缩造成的贴底，都不能推进会话已读位置。
+  function isAtLatestBottom() {
+    return intent.value === 'follow-latest' && options.isLatestWindow() && isAtBottom();
   }
 
   function writeLatestPosition(generation: number) {
@@ -173,6 +176,49 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     return commitMetrics();
   }
 
+  const messageAttribute = options.messageAttribute ?? 'data-message-public-id';
+  const messageSelector = `[${messageAttribute}]`;
+
+  function captureMessageViewportAnchor(fullyVisible = false): CommunityChatReadingAnchor | null {
+    const element = options.element.value;
+    if (!element) return null;
+    const containerTop = element.getBoundingClientRect().top;
+    const messageElements = Array.from(element.querySelectorAll<HTMLElement>(messageSelector));
+    const anchorElement =
+      messageElements.find((item) => {
+        const rect = item.getBoundingClientRect();
+        return fullyVisible ? rect.top >= containerTop : rect.bottom >= containerTop - 1;
+      }) || messageElements[0];
+    const publicId = String(anchorElement?.getAttribute(messageAttribute) || '');
+    if (!anchorElement || !publicId) return null;
+    return {
+      publicId,
+      offsetTop: anchorElement.getBoundingClientRect().top - containerTop,
+      scrollHeight: element.scrollHeight,
+      scrollTop: element.scrollTop,
+    };
+  }
+
+  function restoreReadingAnchor(anchor: CommunityChatReadingAnchor | null) {
+    if (!anchor) return;
+    const element = options.element.value;
+    if (!element) return;
+    const anchorElement = Array.from(element.querySelectorAll<HTMLElement>(messageSelector)).find(
+      (item) => item.getAttribute(messageAttribute) === anchor.publicId,
+    );
+    if (anchorElement) {
+      const containerTop = element.getBoundingClientRect().top;
+      const nextOffsetTop = anchorElement.getBoundingClientRect().top - containerTop;
+      adjustScrollTop(nextOffsetTop - anchor.offsetTop, {
+        intent: 'preserve-position',
+      });
+    } else {
+      applyScrollTop(anchor.scrollTop + (element.scrollHeight - anchor.scrollHeight), {
+        intent: 'preserve-position',
+      });
+    }
+  }
+
   function readGeometry(): CommunityChatViewportGeometry | null {
     const element = options.element.value;
     if (!element) return null;
@@ -192,7 +238,7 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
     const previousGeometry = geometry;
     geometry = nextGeometry;
 
-    if (previousGeometry && previousGeometry.element === nextGeometry.element && intent === 'preserve-position') {
+    if (previousGeometry && previousGeometry.element === nextGeometry.element && intent.value === 'preserve-position') {
       const heightReduction = previousGeometry.height - nextGeometry.height;
       const visualTopDelta = nextGeometry.top - previousGeometry.top;
       // 置顶栏移动消息区顶边时，补偿相同距离以保留原阅读位置。
@@ -251,7 +297,7 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
       // 输入区或键盘收起时，浏览器可能先把旧 scrollTop 向上夹紧到新的最大值，再派发 scroll。
       // 原本就在跟随态时仍应保持跟随；历史态被内容收缩夹到末尾时则不能借此恢复跟随，
       // 只有用户实际向下滚到严格底部才获得该资格。
-      if (atLatestBottom && (intent === 'follow-latest' || scrollingDown)) {
+      if (atLatestBottom && (intent.value === 'follow-latest' || scrollingDown)) {
         setIntent('follow-latest');
       } else {
         setIntent('preserve-position');
@@ -266,7 +312,7 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
   function reset(nextIntent: CommunityChatViewportIntent = 'follow-latest') {
     cancelScheduledFollow();
     clearUserScrollIntent();
-    intent = nextIntent;
+    intent.value = nextIntent;
     geometry = null;
     commitMetrics();
   }
@@ -309,12 +355,14 @@ export function useCommunityChatViewportController(options: UseCommunityChatView
   return {
     adjustScrollTop,
     applyScrollTop,
+    captureMessageViewportAnchor,
+    restoreReadingAnchor,
     followLatest,
-    getIntent: () => intent,
+    getIntent: () => intent.value,
     handleScroll,
     handleUserScrollIntent,
     isAtBottom,
-    isNearBottom,
+    isAtLatestBottom,
     preservePosition,
     reconcileGeometry,
     requestFollowLatest,

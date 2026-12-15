@@ -1,0 +1,34 @@
+.member-chat-bubble() {
+  --member-bubble-base: #382034;
+  --member-bubble-rim: #b58a58;
+
+  html[data-theme='night'] & {
+    --member-bubble-base: #321e31;
+    --member-bubble-rim: #b18b63;
+  }
+
+  position: relative;
+  isolation: isolate;
+  padding-inline-end: var(--ui-space-20, 20px);
+  border-color: var(--member-bubble-rim);
+  color: #fff5e6;
+  background: linear-gradient(130deg, #4c2c43, var(--member-bubble-base) 65%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 218 159 / 24%),
+    inset 0 -1px 0 rgb(255 218 159 / 12%);
+
+  // 从同主题场景取右侧山水，压暗纹样以保持长消息和链接的可读性。
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: min(55%, var(--ui-layout-108, 108px));
+    border-radius: inherit;
+    background:
+      linear-gradient(90deg, var(--member-bubble-base), rgb(48 25 44 / 66%) 86%, rgb(48 25 44 / 42%)),
+      url('@/assets/profile-backgrounds/member-sail-scene-v2.webp') right bottom / auto 100% no-repeat;
+    pointer-events: none;
+  }
+}

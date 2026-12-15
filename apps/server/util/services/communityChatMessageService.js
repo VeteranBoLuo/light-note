@@ -1,13 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE,
-  COMMUNITY_CHAT_INLINE_EMOJI_MAX_RAW_LENGTH,
-  communityChatInlineEmojiLogicalLength,
-  communityChatInlineEmojiToPlainText,
-  countCommunityChatInlineEmojis,
-  findUnknownCommunityChatInlineEmojiTokens,
-} from '@lightnote/shared/community-chat-inline-emojis';
+import { MEMBER_CHAT_BUBBLE_ID } from '@lightnote/shared';
+import { communityChatInlineEmojiToPlainText } from '@lightnote/shared/community-chat-inline-emojis';
 import { resolveCommunityChatOfficialSticker } from '@lightnote/shared/community-chat-stickers';
+import {
+  COMMUNITY_CHAT_RECALL_WINDOW_SECONDS, normalizeMessageContent, normalizeStickerSource, normalizeStickerKey, summarizeChatReplyAttachment,
+} from './communityChatMessageContent.js';
+import { assertOwnedCommunityChatCustomSticker } from './communityChatCustomStickerService.js';
 import pool from '../../db/index.js';
 import { COMMUNITY_CHAT_PRIMARY_ROOM_SLUG, getCommunityChatFeatureState } from '../communityChatFeature.js';
 import { resolveCommunityChatImageAttachmentLimit } from '../communityChatImagePolicy.js';
@@ -21,6 +19,7 @@ import {
 } from './communityChatAccessService.js';
 import { assertCommunityChatPostingAllowed, getCommunityChatBlockedUserIds } from './communityChatModerationService.js';
 import { publishCommunityChatRealtimeEvent } from '../communityChat/realtimeBroker.js';
+import { createCommunityChatMessageParts, getCommunityChatAttachmentTargets } from './communityChatMessageBatch.js';
 import { deliverCommunityChatMessageNotifications } from './communityChatNotificationService.js';
 import { queueNotificationChange, queueNotificationSourceChange } from '../notificationRealtimeEvents.js';
 import {
@@ -35,22 +34,27 @@ import {
   normalizeCommunityChatPollDraft,
 } from './communityChatPollService.js';
 import { loadCommunityChatReadCounts } from './communityChatReadReceiptService.js';
+import {
+  chatHistoryKeyword,
+  chatHistoryMatch,
+  mapChatHistoryPage,
+  messageSearchSnippet,
+  normalizeChatHistoryCriteria,
+  readChatHistoryPage,
+} from './communityChatHistorySearch.js';
 
 export {
   getCommunityChatMessageAuthorAchievements,
   getCommunityChatMessageAuthorProfile,
 } from './communityChatProfileService.js';
 
-const MAX_MESSAGE_LENGTH = 2000;
 const DEFAULT_PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
 const MAX_MENTION_TARGETS = 5;
-export const COMMUNITY_CHAT_RECALL_WINDOW_SECONDS = 120;
+export { COMMUNITY_CHAT_RECALL_WINDOW_SECONDS };
 const ROOM_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9:_-]{8,64}$/;
 const MESSAGE_KINDS = Object.freeze(['text', 'sticker', 'poll']);
-const STICKER_SOURCES = Object.freeze(['official', 'custom']);
-const CUSTOM_STICKER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const chatError = (code, status, zhMessage, enMessage) => new CommunityChatError(code, status, zhMessage, enMessage);
 
@@ -186,102 +190,8 @@ function normalizeMessageKind(value) {
   return kind;
 }
 
-function normalizeStickerSource(value, messageKind) {
-  const source = String(value || '').trim();
-  if (messageKind !== 'sticker') {
-    if (source)
-      throw chatError(
-        'INVALID_STICKER_MESSAGE',
-        400,
-        '文字消息不能携带表情来源',
-        'Text messages cannot include a sticker source',
-      );
-    return null;
-  }
-  if (!STICKER_SOURCES.includes(source)) {
-    throw chatError('INVALID_STICKER_SOURCE', 400, '表情来源无效', 'Invalid sticker source');
-  }
-  return source;
-}
-
-function normalizeStickerKey(value, messageKind, stickerSource) {
-  const stickerKey = String(value || '').trim();
-  if (messageKind !== 'sticker') {
-    if (stickerKey)
-      throw chatError(
-        'INVALID_STICKER_MESSAGE',
-        400,
-        '文字消息不能携带表情标识',
-        'Text messages cannot include a sticker key',
-      );
-    return null;
-  }
-  if (stickerSource === 'official') {
-    const officialSticker = resolveCommunityChatOfficialSticker(stickerKey);
-    if (!officialSticker) {
-      throw chatError('OFFICIAL_STICKER_NOT_FOUND', 400, '官方表情不存在', 'Official sticker not found');
-    }
-    return officialSticker.key;
-  }
-  const publicId = stickerKey.toLowerCase();
-  if (!CUSTOM_STICKER_ID_PATTERN.test(publicId)) {
-    throw chatError('INVALID_STICKER_KEY', 400, '自定义表情标识无效', 'Invalid custom sticker identifier');
-  }
-  return publicId;
-}
-
 function messagePayloadFingerprint(payload) {
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
-
-function normalizeMessageContent(value, { allowEmpty = false, allowInlineEmoji = true } = {}) {
-  const content = String(value || '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-    .trim();
-  const rawLength = Array.from(content).length;
-  if (rawLength > COMMUNITY_CHAT_INLINE_EMOJI_MAX_RAW_LENGTH) {
-    throw chatError(
-      'MESSAGE_TOO_LONG',
-      400,
-      `消息不能超过 ${MAX_MESSAGE_LENGTH} 个字符`,
-      `Messages cannot exceed ${MAX_MESSAGE_LENGTH} characters`,
-    );
-  }
-  const unknownTokens = findUnknownCommunityChatInlineEmojiTokens(content);
-  if (unknownTokens.length) {
-    throw chatError('INLINE_EMOJI_NOT_FOUND', 400, '消息中包含不可用的小表情', 'Message contains an unavailable emoji');
-  }
-  const inlineEmojiCount = countCommunityChatInlineEmojis(content);
-  if (!allowInlineEmoji && inlineEmojiCount) {
-    throw chatError(
-      'INLINE_EMOJI_NOT_ALLOWED',
-      400,
-      '当前消息类型不能使用小表情',
-      'Inline emoji are not allowed in this message type',
-    );
-  }
-  if (inlineEmojiCount > COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE) {
-    throw chatError(
-      'TOO_MANY_INLINE_EMOJIS',
-      400,
-      `每条消息最多使用 ${COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE} 个小表情`,
-      `A message can include at most ${COMMUNITY_CHAT_INLINE_EMOJI_MAX_PER_MESSAGE} inline emoji`,
-    );
-  }
-  const length = communityChatInlineEmojiLogicalLength(content);
-  if (!length && !allowEmpty) {
-    throw chatError('MESSAGE_EMPTY', 400, '消息内容不能为空', 'Message content cannot be empty');
-  }
-  if (length > MAX_MESSAGE_LENGTH) {
-    throw chatError(
-      'MESSAGE_TOO_LONG',
-      400,
-      `消息不能超过 ${MAX_MESSAGE_LENGTH} 个字符`,
-      `Messages cannot exceed ${MAX_MESSAGE_LENGTH} characters`,
-    );
-  }
-  return content;
 }
 
 function normalizePageSize(value) {
@@ -312,7 +222,7 @@ async function loadRoom(db, roomSlug, { lock = false } = {}) {
 
 const MESSAGE_SELECT = `
   SELECT message.id AS internalId, message.public_id AS publicId, message.room_id AS roomId,
-         message.user_id AS userId, message.content, message.status,
+         message.user_id AS userId, message.content, message.status, message.batch_id AS batchId,
          message.message_kind AS messageKind, message.sticker_source AS stickerSource,
          message.sticker_key AS stickerKey, message.mention_everyone AS mentionEveryone,
          message.read_receipt_enabled AS readReceiptEnabled,
@@ -349,8 +259,10 @@ const MESSAGE_SELECT = `
          LEFT(SHA2(account.head_picture, 256), 16) AS authorAvatarVersion,
          COALESCE(growth.exp, 0) AS authorExp,
          growth.equipped_title AS authorTitleId,
-         growth.equipped_frame AS authorFrameId,
+         growth.equipped_frame AS authorFrameId, vip.user_id IS NOT NULL AS authorMemberActive,
+         vip.equipped_chat_bubble AS authorChatBubbleId,
          reply.public_id AS replyPublicId,
+         reply.id AS replyInternalId,
          reply.user_id AS replyUserId,
          reply.message_kind AS replyMessageKind,
          CASE WHEN reply.status = 'active' THEN LEFT(reply.content, 280) ELSE '' END AS replyContent,
@@ -430,6 +342,7 @@ const MESSAGE_SELECT = `
           AND custom_sticker.status IN ('active', 'removed')
     LEFT JOIN community_chat_members membership ON membership.user_id = message.user_id
     LEFT JOIN user_growth growth ON growth.user_id = message.user_id
+    LEFT JOIN lifetime_memberships vip ON vip.user_id = BINARY account.id
     LEFT JOIN community_chat_messages reply ON reply.id = message.reply_to_id
     LEFT JOIN user reply_account ON reply_account.id = reply.user_id`;
 
@@ -535,15 +448,20 @@ function publicMentionItems(row) {
     .slice(0, MAX_MENTION_TARGETS);
 }
 
-async function loadMessageAttachments(db, rows) {
+async function loadMessageAttachments(db, rows, deletedReplyIds, { history = false, keyword = '' } = {}) {
   const messageIds = [
-    ...new Set(rows.map((row) => Number(row.internalId)).filter((id) => Number.isInteger(id) && id > 0)),
+    ...new Set(rows.flatMap((row) => {
+      const replyId = Number(row.replyInternalId);
+      return row.replyStatus === 'active' && !row.replyContent && Number(row.replyAttachmentCount) === 1 && !deletedReplyIds.has(replyId)
+        ? [Number(row.internalId), replyId]
+        : [Number(row.internalId)];
+    }).filter((id) => Number.isInteger(id) && id > 0)),
   ];
   const byMessageId = new Map();
   if (!messageIds.length) return byMessageId;
   const placeholders = messageIds.map(() => '?').join(',');
   const [attachmentRows] = await db.query(
-    `SELECT attachment.*
+    `SELECT attachment.*${keyword ? `, ${chatHistoryMatch('attachment.fileName')} AS historyMatch` : ''}
        FROM (
          SELECT image.message_id AS messageId, image.public_id AS publicId, 'image' AS kind,
                 image.file_name AS fileName, image.content_type AS contentType,
@@ -552,8 +470,7 @@ async function loadMessageAttachments(db, rows) {
                 image.expires_at AS expiresAt,
                 (image.expires_at IS NULL OR image.expires_at <= NOW()) AS isExpired,
                 (image.object_key IS NOT NULL) AS hasObject,
-                CASE WHEN image.expires_at <= NOW()
-                     THEN image.expired_preview_webp END AS expiredPreviewWebp
+                ${history ? 'NULL' : 'CASE WHEN image.expires_at <= NOW() THEN image.expired_preview_webp END'} AS expiredPreviewWebp
            FROM community_chat_message_images image
           WHERE image.message_id IN (${placeholders})
          UNION ALL
@@ -568,15 +485,27 @@ async function loadMessageAttachments(db, rows) {
           WHERE file.message_id IN (${placeholders})
        ) attachment
       ORDER BY attachment.messageId ASC, attachment.sortOrder ASC, attachment.id ASC`,
-    [...messageIds, ...messageIds],
+    [...(keyword ? [keyword] : []), ...messageIds, ...messageIds],
   );
   for (const attachment of attachmentRows) {
     const messageId = Number(attachment.messageId);
     const items = byMessageId.get(messageId) || [];
-    items.push(toPublicAttachment(attachment));
+    const item = toPublicAttachment(attachment);
+    if (keyword) item.historyMatch = attachment.historyMatch;
+    items.push(item);
     byMessageId.set(messageId, items);
   }
   return byMessageId;
+}
+
+async function loadDeletedRoomReplyIds(db, rows, viewerUserId) {
+  const replyIds = [...new Set(rows.map((row) => Number(row.replyInternalId)).filter(Boolean))];
+  if (!viewerUserId || !replyIds.length) return new Set();
+  const [deleted] = await db.query(
+    'SELECT message_id AS messageId FROM community_chat_message_deletions WHERE user_id = ? AND message_id IN (?)',
+    [viewerUserId, replyIds],
+  );
+  return new Set(deleted.map((row) => Number(row.messageId)));
 }
 
 async function loadMessageLikes(db, rows, viewerUserId) {
@@ -646,10 +575,12 @@ function toPublicMessage(
   blockedUserIds = new Set(),
   attachments = [],
   likes = {},
-  { memberRole = 'visitor', now = Date.now(), authorAvatar = row.authorAvatar || '', poll = null, readCount } = {},
+  { memberRole = 'visitor', now = Date.now(), authorAvatar = row.authorAvatar || '', poll = null, readCount,
+    replyAttachment, replyDeleted = false } = {},
 ) {
   const publicAttachments = attachments.map(normalizePublicAttachment);
   const replyBlocked = Boolean(row.replyUserId && blockedUserIds.has(row.replyUserId));
+  const replyHidden = replyBlocked || replyDeleted;
   const growth = publicGrowthProfile(row);
   const isOwn = row.userId === viewerUserId;
   const isRecalled = row.status === 'recalled';
@@ -692,6 +623,7 @@ function toPublicMessage(
   }
   return {
     publicId: row.publicId,
+    ...(row.batchId && { batchId: row.batchId }),
     content: contentVisible ? row.content : '',
     messageKind: row.messageKind || 'text',
     stickerSource: sticker?.source || null,
@@ -733,19 +665,21 @@ function toPublicMessage(
       communityId: row.authorCommunityId || '',
       role: row.authorRole || 'member',
       avatar: authorAvatar,
+      ...(Number(row.authorMemberActive) ? { lifetimeMember: true, chatBubbleId: row.authorChatBubbleId === MEMBER_CHAT_BUBBLE_ID ? MEMBER_CHAT_BUBBLE_ID : null } : {}),
       frameId: row.authorFrameId || null,
       ...growth,
     },
     reply: row.replyPublicId
       ? {
           publicId: row.replyPublicId,
-          content: replyBlocked ? '' : row.replyContent || '',
-          status: replyBlocked ? 'blocked' : row.replyStatus || 'unavailable',
-          authorName: replyBlocked ? '' : row.replyAuthorName || '',
-          hasImages: replyBlocked ? false : Boolean(Number(row.replyImageCount || 0)),
-          hasAttachments: replyBlocked ? false : Boolean(Number(row.replyAttachmentCount || 0)),
-          hasSticker: replyBlocked ? false : row.replyMessageKind === 'sticker',
-          hasPoll: replyBlocked ? false : row.replyMessageKind === 'poll',
+          content: replyHidden ? '' : row.replyContent || '',
+          status: replyDeleted ? 'deleted' : replyBlocked ? 'blocked' : row.replyStatus || 'unavailable',
+          authorName: replyHidden ? '' : row.replyAuthorName || '',
+          hasImages: !replyHidden && Boolean(Number(row.replyImageCount || 0)),
+          hasAttachments: !replyHidden && Boolean(Number(row.replyAttachmentCount || 0)),
+          hasSticker: !replyHidden && row.replyMessageKind === 'sticker',
+          hasPoll: !replyHidden && row.replyMessageKind === 'poll',
+          ...(!replyHidden && replyAttachment && { attachment: replyAttachment }),
         }
       : null,
   };
@@ -810,10 +744,16 @@ async function loadMessageByPublicId(
   blockedUserIds = new Set(),
 ) {
   const [rows] = await db.query(`${MESSAGE_SELECT} WHERE message.public_id = ? LIMIT 1`, [publicId]);
-  if (!rows[0]) return null;
+  const messages = await hydrateRoomMessages(db, rows, viewerUserId, memberRole, feature, blockedUserIds);
+  return messages[0] || null;
+}
+
+async function hydrateRoomMessages(db, rows, viewerUserId, memberRole, feature, blockedUserIds = new Set(), reuseAvatarByAuthor = false) {
+  if (!rows.length) return [];
   const viewerIsRoot = memberRole === 'admin';
+  const deletedReplyIds = await loadDeletedRoomReplyIds(db, rows, viewerUserId);
   const [attachments, likes, polls, readCounts] = await Promise.all([
-    loadMessageAttachments(db, rows),
+    loadMessageAttachments(db, rows, deletedReplyIds),
     loadMessageLikes(db, rows, viewerUserId),
     loadCommunityChatPolls(db, rows, {
       viewerUserId,
@@ -822,23 +762,39 @@ async function loadMessageByPublicId(
     }),
     loadCommunityChatReadCounts(db, rows, { viewerIsRoot }),
   ]);
-  const internalId = Number(rows[0].internalId);
-  const authorAvatar = rows[0].authorHasAvatar
-    ? `/api/community-chat/messages/${encodeURIComponent(rows[0].publicId)}/author-avatar${rows[0].authorAvatarVersion ? `?v=${encodeURIComponent(rows[0].authorAvatarVersion)}` : ''}`
-    : '';
-  return toPublicMessage(
-    rows[0],
-    viewerUserId,
-    blockedUserIds,
-    attachments.get(internalId) || [],
-    likes.get(internalId) || {},
-    {
-      memberRole,
-      authorAvatar,
-      poll: polls.get(internalId) || null,
-      readCount: readCounts.get(internalId),
-    },
+  const avatarByAuthor = new Map();
+  return rows.map((row) => {
+    const id = Number(row.internalId);
+    let authorAvatar = row.authorHasAvatar
+      ? `/api/community-chat/messages/${encodeURIComponent(row.publicId)}/author-avatar${row.authorAvatarVersion ? `?v=${encodeURIComponent(row.authorAvatarVersion)}` : ''}`
+      : '';
+    if (reuseAvatarByAuthor) {
+      if (authorAvatar && !avatarByAuthor.has(row.userId)) avatarByAuthor.set(row.userId, authorAvatar);
+      authorAvatar = avatarByAuthor.get(row.userId) || '';
+    }
+    const replyId = Number(row.replyInternalId);
+    const replyAttachment = row.replyStatus === 'active' && !row.replyContent
+      ? summarizeChatReplyAttachment(attachments.get(replyId))
+      : undefined;
+    return toPublicMessage(row, viewerUserId, blockedUserIds, attachments.get(id) || [], likes.get(id) || {}, {
+      memberRole, authorAvatar, poll: polls.get(id) || null, readCount: readCounts.get(id),
+      replyAttachment, replyDeleted: deletedReplyIds.has(replyId),
+    });
+  });
+}
+
+async function loadRoomSendResult(db, { publicId, batchId }, userId, memberRole, feature) {
+  if (!batchId) return { message: await loadMessageByPublicId(db, publicId, userId, memberRole, feature) };
+  const [rows] = await db.query(
+    `${MESSAGE_SELECT} WHERE message.batch_id = ? AND message.user_id = ? AND message.status IN ('active', 'recalled')
+      AND NOT EXISTS (
+        SELECT 1 FROM community_chat_message_deletions d WHERE d.user_id = ? AND d.message_id = message.id
+      ) ORDER BY message.id`,
+    [batchId, userId, userId],
   );
+  const blockedUserIds = rows.some((row) => row.replyInternalId) ? await getCommunityChatBlockedUserIds({ userId, db }) : new Set();
+  const messages = await hydrateRoomMessages(db, rows, userId, memberRole, feature, blockedUserIds);
+  return { message: messages[0] || null, messages };
 }
 
 export async function getCommunityChatMessage({ user, messagePublicId, env = process.env, db = pool }) {
@@ -1064,7 +1020,7 @@ async function loadIdempotentMessage(db, userId, clientRequestId, { lock = false
   return queryFirst(
     db,
     `SELECT message.id AS internalId, message.public_id AS publicId, message.room_id AS roomId, message.content,
-            message.payload_fingerprint AS payloadFingerprint,
+            message.payload_fingerprint AS payloadFingerprint, message.batch_id AS batchId,
             message.mention_everyone AS mentionEveryone,
             message.reply_to_id AS replyToId, reply.public_id AS replyPublicId
        FROM community_chat_messages message
@@ -1322,20 +1278,6 @@ function messageViewerFilter(user) {
   return { viewerUserId, clause, params: viewerUserId ? [viewerUserId, viewerUserId] : [] };
 }
 
-function messageSearchSnippet(content, matchAt, matchLength) {
-  const characters = Array.from(content);
-  const start = Number(matchAt) - 1;
-  const end = start + matchLength;
-  const plainCharacters = (part) => Array.from(communityChatInlineEmojiToPlainText(part.join('')));
-  const before = plainCharacters(characters.slice(0, start));
-  const after = plainCharacters(characters.slice(end));
-  return {
-    before: (before.length > 28 ? '…' : '') + before.slice(-28).join(''),
-    match: plainCharacters(characters.slice(start, end)).join(''),
-    after: after.slice(0, 62).join('') + (after.length > 62 ? '…' : ''),
-  };
-}
-
 export async function searchCommunityChatMessages({ user, roomSlug, query, before, env = process.env, db = pool }) {
   const keyword = typeof query === 'string' ? query.trim() : '';
   const matchLength = Array.from(keyword).length;
@@ -1382,6 +1324,77 @@ export async function searchCommunityChatMessages({ user, roomSlug, query, befor
     snippet: messageSearchSnippet(content, matchAt, matchLength),
   }));
   return { items, nextBefore: rows.length > pageSize ? items[items.length - 1].publicId : null };
+}
+
+export async function searchCommunityChatHistory({ user, roomSlug, input, env = process.env, db = pool }) {
+  const criteria = normalizeChatHistoryCriteria(input);
+  const before = normalizePublicMessageId(input.before, { optional: true });
+  const [, room] = await Promise.all([
+    assertCommunityChatReadAccess({ user, env, db }),
+    loadRoom(db, normalizeRoomSlug(roomSlug)),
+  ]);
+  const visibility = messageViewerFilter(user);
+  const where = [`message.room_id = ? AND message.status = 'active' ${visibility.clause}`];
+  const params = [room.id, ...visibility.params];
+  if (criteria.sender === 'self') {
+    if (!visibility.viewerUserId) return { items: [], nextBefore: null };
+    where.push('message.user_id = ?');
+    params.push(visibility.viewerUserId);
+  } else if (criteria.sender) {
+    where.push('message.user_id = (SELECT user_id FROM community_chat_user_identities WHERE public_id = ?)');
+    params.push(criteria.sender);
+  }
+  if (before) {
+    const cursor = await queryFirst(db, 'SELECT id FROM community_chat_messages WHERE room_id = ? AND public_id = ?', [room.id, before]);
+    if (!cursor) throw chatError('MESSAGE_CURSOR_INVALID', 400, '历史消息游标已失效', 'The message history cursor is invalid');
+    where.push('message.id < ?');
+    params.push(cursor.id);
+  }
+  const page = await readChatHistoryPage({
+    db,
+    source: `community_chat_messages message LEFT JOIN user account ON account.id = message.user_id AND account.del_flag = '0'`,
+    fields: `message.message_kind AS messageKind, COALESCE(NULLIF(account.alias, ''), '') AS authorName`,
+    where,
+    params,
+    assets: {
+      image: { table: 'community_chat_message_images', predicate: '' },
+      file: { table: 'community_chat_message_files', predicate: '' },
+    },
+    criteria,
+    pageSize: 20,
+  });
+  const attachments = criteria.kind === 'link' ? new Map() : await loadMessageAttachments(db, page.rows, new Set(), {
+    history: true,
+    keyword: criteria.keyword,
+  });
+  return mapChatHistoryPage(page, criteria, (row) => attachments.get(Number(row.internalId)) || []);
+}
+
+export async function listCommunityChatHistorySenders({ user, roomSlug, query, env = process.env, db = pool }) {
+  const keyword = chatHistoryKeyword(query);
+  const [, room] = await Promise.all([
+    assertCommunityChatReadAccess({ user, env, db }),
+    loadRoom(db, normalizeRoomSlug(roomSlug)),
+  ]);
+  const { viewerUserId, clause, params } = messageViewerFilter(user);
+  const name = 'CONVERT(account.alias USING utf8mb4) COLLATE utf8mb4_unicode_ci';
+  const communityId = 'CONVERT(identity.community_id USING utf8mb4) COLLATE utf8mb4_unicode_ci';
+  const [rows] = await db.query(
+    `SELECT /*+ MAX_EXECUTION_TIME(2500) */ identity.public_id AS userPublicId, identity.community_id AS communityId,
+            COALESCE(NULLIF(account.alias, ''), '') AS displayName
+       FROM community_chat_messages message
+       JOIN user account ON account.id = message.user_id AND account.del_flag = '0'
+       JOIN community_chat_user_identities identity ON identity.user_id = message.user_id
+      WHERE message.room_id = ? AND message.status = 'active' ${clause}
+        ${viewerUserId ? 'AND message.user_id <> ?' : ''}
+        ${keyword ? `AND (${chatHistoryMatch(name)} > 0 OR ${chatHistoryMatch(communityId)} > 0)` : ''}
+      GROUP BY identity.public_id, identity.community_id, account.alias
+      ORDER BY ${keyword ? `CASE WHEN ${name} = ? OR ${communityId} = ? THEN 0 ELSE 1 END,` : ''}
+        MAX(message.create_time) DESC, MAX(message.id) DESC
+      LIMIT 20`,
+    [room.id, ...params, ...(viewerUserId ? [viewerUserId] : []), ...(keyword ? [keyword, keyword, keyword, keyword] : [])],
+  );
+  return { items: rows };
 }
 
 export async function listCommunityChatMessages({
@@ -1528,40 +1541,7 @@ export async function listCommunityChatMessages({
     historyRows.reverse();
     rows = historyRows;
   }
-  const authorAvatarByUserId = new Map();
-  for (const row of rows) {
-    if (!row.authorHasAvatar || authorAvatarByUserId.has(row.userId)) continue;
-    authorAvatarByUserId.set(
-      row.userId,
-      `/api/community-chat/messages/${encodeURIComponent(row.publicId)}/author-avatar${row.authorAvatarVersion ? `?v=${encodeURIComponent(row.authorAvatarVersion)}` : ''}`,
-    );
-  }
-  const viewerIsRoot = memberRole === 'admin';
-  const [attachments, likes, polls, readCounts] = await Promise.all([
-    loadMessageAttachments(db, rows),
-    loadMessageLikes(db, rows, viewerUserId),
-    loadCommunityChatPolls(db, rows, {
-      viewerUserId,
-      viewerIsRoot,
-      pollsEnabled: feature.pollsEnabled,
-    }),
-    loadCommunityChatReadCounts(db, rows, { viewerIsRoot }),
-  ]);
-  const items = rows.map((row) =>
-    toPublicMessage(
-      row,
-      viewerUserId,
-      blockedUserIds,
-      attachments.get(Number(row.internalId)) || [],
-      likes.get(Number(row.internalId)) || {},
-      {
-        memberRole,
-        authorAvatar: authorAvatarByUserId.get(row.userId) || '',
-        poll: polls.get(Number(row.internalId)) || null,
-        readCount: readCounts.get(Number(row.internalId)),
-      },
-    ),
-  );
+  const items = await hydrateRoomMessages(db, rows, viewerUserId, memberRole, feature, blockedUserIds, true);
 
   return {
     roomSlug: room.slug,
@@ -1590,6 +1570,8 @@ export async function createCommunityChatMessage({
   mentionMessagePublicIds,
   imagePublicIds,
   attachmentRefs,
+  splitAttachments,
+  groupTextWithImages,
   messageKind,
   stickerSource,
   stickerKey,
@@ -1624,6 +1606,14 @@ export async function createCommunityChatMessage({
   const normalizedMentionUserPublicIds = normalizeCommunityChatUserPublicIds(mentionUserPublicIds);
   const normalizedMentionMessagePublicIds = normalizeMentionMessagePublicIds(mentionMessagePublicIds);
   assertMentionTargetCount(normalizedMentionUserPublicIds);
+  const hasText = Boolean(normalizedContent || normalizedMentionEveryone || normalizedMentionUserPublicIds.length || normalizedMentionMessagePublicIds.length);
+  const batch = createCommunityChatMessageParts({
+    content: normalizedContent,
+    attachments: normalizedAttachmentRefs,
+    splitAttachments,
+    groupTextWithImages,
+    hasText,
+  });
 
   if (normalizedMessageKind !== 'poll' && poll !== undefined && poll !== null) {
     throw chatError('INVALID_POLL', 400, '非投票消息不能携带投票参数', 'Only poll messages can include poll data');
@@ -1672,11 +1662,13 @@ export async function createCommunityChatMessage({
   }
 
   const multipleChoicePoll = normalizedPoll?.selectionMode === 'multiple';
+  const batchVersion = hasText && batch?.parts[0].attachments.length ? 7 : 6;
   const payloadFingerprint = messagePayloadFingerprint({
     // 普通消息必须继续沿用 v2，保证新旧实例滚动发布期间的重试仍能命中同一幂等指纹；
     // 旧单选投票继续沿用 v3；只有多选新增字段进入 v4，避免同一单选请求跨版本重试冲突。
     // v5 只用于普通文件；显式 attachmentRefs 中仅有图片时仍折叠成旧 imagePublicIds 契约。
-    version: usesFileAttachmentContract ? 5 : multipleChoicePoll ? 4 : normalizedPoll ? 3 : 2,
+    // v7 distinguishes an actual text-and-image group followed by separate files from the old split layout.
+    version: batch ? batchVersion : usesFileAttachmentContract ? 5 : multipleChoicePoll ? 4 : normalizedPoll ? 3 : 2,
     roomSlug: normalizedRoomSlug,
     messageKind: normalizedMessageKind,
     stickerSource: normalizedStickerSource,
@@ -1686,7 +1678,7 @@ export async function createCommunityChatMessage({
     ...(normalizedMentionEveryone ? { mentionEveryone: true } : {}),
     mentionUserPublicIds: normalizedMentionUserPublicIds,
     mentionMessagePublicIds: normalizedMentionMessagePublicIds,
-    ...(usesFileAttachmentContract
+    ...(batch || usesFileAttachmentContract
       ? { attachmentRefs: normalizedAttachmentRefs }
       : { imagePublicIds: normalizedAttachmentImagePublicIds }),
     ...(normalizedPoll
@@ -1763,9 +1755,9 @@ export async function createCommunityChatMessage({
         normalizedImagePublicIds,
         payloadFingerprint,
       );
-      const message = await loadMessageByPublicId(connection, existing.publicId, user.id, memberRole, feature);
+      const result = await loadRoomSendResult(connection, existing, user.id, memberRole, feature);
       await connection.commit();
-      return { message, idempotent: true };
+      return { ...result, idempotent: true };
     }
 
     // 附件子开关只拦截首次创建：一次已成功但响应丢失的请求，
@@ -1845,22 +1837,7 @@ export async function createCommunityChatMessage({
       );
     }
     if (normalizedStickerSource === 'custom') {
-      const customSticker = await queryFirst(
-        connection,
-        `SELECT id
-           FROM community_chat_custom_stickers
-          WHERE public_id = ? AND user_id = ? AND status = 'active'
-          LIMIT 1 FOR UPDATE`,
-        [normalizedStickerKey, user.id],
-      );
-      if (!customSticker) {
-        throw chatError(
-          'CUSTOM_STICKER_UNAVAILABLE',
-          409,
-          '这个自定义表情已不可用',
-          'This custom sticker is unavailable',
-        );
-      }
+      await assertOwnedCommunityChatCustomSticker({ db: connection, stickerKey: normalizedStickerKey, userId: user.id });
     }
 
     let replyToId = null;
@@ -1873,8 +1850,12 @@ export async function createCommunityChatMessage({
               SELECT 1 FROM community_chat_blocks blocked
                WHERE blocked.user_id = ? AND blocked.blocked_user_id = community_chat_messages.user_id
             )
+            AND NOT EXISTS (
+              SELECT 1 FROM community_chat_message_deletions deletion
+               WHERE deletion.user_id = ? AND deletion.message_id = community_chat_messages.id
+            )
           LIMIT 1 FOR UPDATE`,
-        [room.id, normalizedReplyPublicId, user.id],
+        [room.id, normalizedReplyPublicId, user.id, user.id],
       );
       if (!reply) {
         throw chatError(
@@ -1909,29 +1890,48 @@ export async function createCommunityChatMessage({
     }
 
     await ensureCommunityChatIdentity({ userId: user.id, db: connection });
-    const publicId = randomUUID();
-    const [insertResult] = await connection.query(
-      `INSERT INTO community_chat_messages
-         (public_id, room_id, user_id, client_request_id, payload_fingerprint,
-          reply_to_id, message_kind, sticker_source, sticker_key, mention_everyone,
-          read_receipt_enabled, content, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-      [
-        publicId,
-        room.id,
-        user.id,
-        normalizedRequestId,
-        payloadFingerprint,
-        replyToId,
-        normalizedMessageKind,
-        normalizedStickerSource,
-        normalizedStickerKey,
-        normalizedMentionEveryone ? 1 : 0,
-        user.role === 'root' && feature.readReceiptsEnabled ? 1 : 0,
-        normalizedContent,
-      ],
-    );
-    const messageId = insertResult.insertId;
+    const publicId = batch?.id || randomUUID();
+    const receiptEnabled = user.role === 'root' && feature.readReceiptsEnabled ? 1 : 0;
+    let messageId;
+    let lastMessageId;
+    let lastPublicId = publicId;
+    let attachmentTargets;
+    if (batch) {
+      await connection.query(
+        `INSERT INTO community_chat_messages
+          (public_id, room_id, user_id, client_request_id, payload_fingerprint, batch_id,
+           reply_to_id, mention_everyone, read_receipt_enabled, content)
+         VALUES ?`,
+        [batch.parts.map((part, index) => [
+          part.publicId, room.id, user.id, index === 0 ? normalizedRequestId : randomUUID(),
+          index === 0 ? payloadFingerprint : null, batch.id, index === 0 ? replyToId : null,
+          index === 0 && normalizedMentionEveryone ? 1 : 0, receiptEnabled, part.content,
+        ])],
+      );
+      const [rows] = await connection.query(
+        'SELECT id, public_id AS publicId FROM community_chat_messages WHERE batch_id = ? ORDER BY id',
+        [batch.id],
+      );
+      const ids = new Map(rows.map((row) => [row.publicId, row.id]));
+      messageId = ids.get(publicId);
+      lastMessageId = rows[rows.length - 1].id;
+      lastPublicId = rows[rows.length - 1].publicId;
+      attachmentTargets = getCommunityChatAttachmentTargets(batch, ids);
+    } else {
+      const [insertResult] = await connection.query(
+        `INSERT INTO community_chat_messages
+           (public_id, room_id, user_id, client_request_id, payload_fingerprint,
+            reply_to_id, message_kind, sticker_source, sticker_key, mention_everyone,
+            read_receipt_enabled, content, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+        [
+          publicId, room.id, user.id, normalizedRequestId, payloadFingerprint, replyToId, normalizedMessageKind,
+          normalizedStickerSource, normalizedStickerKey, normalizedMentionEveryone ? 1 : 0, receiptEnabled, normalizedContent,
+        ],
+      );
+      messageId = insertResult.insertId;
+      lastMessageId = messageId;
+    }
     if (normalizedPoll) {
       await insertCommunityChatPoll(connection, { messageId, poll: normalizedPoll });
     }
@@ -1941,6 +1941,8 @@ export async function createCommunityChatMessage({
           ? pendingImageByPublicId.get(attachmentRef.publicId)
           : pendingFileByPublicId.get(attachmentRef.publicId);
       const table = attachmentRef.kind === 'image' ? 'community_chat_message_images' : 'community_chat_message_files';
+      const target = attachmentTargets?.get(attachmentRef);
+      const ownerMessageId = target?.messageId ?? messageId;
       const [attached] = await connection.query(
         `UPDATE ${table}
             SET message_id = ?, status = 'attached', sort_order = ?,
@@ -1948,7 +1950,7 @@ export async function createCommunityChatMessage({
                                 FROM community_chat_messages WHERE id = ?)
           WHERE id = ? AND owner_user_id = ? AND status = 'pending' AND message_id IS NULL
             AND expires_at > NOW()`,
-        [messageId, sortOrder, messageId, attachment?.id || 0, user.id],
+        [ownerMessageId, target?.position ?? sortOrder, ownerMessageId, attachment?.id || 0, user.id],
       );
       if (Number(attached?.affectedRows || 0) !== 1) {
         throw chatError(
@@ -1974,20 +1976,20 @@ export async function createCommunityChatMessage({
         ]),
       );
     }
-    await connection.query(`UPDATE community_chat_rooms SET last_message_id = ? WHERE id = ?`, [messageId, room.id]);
+    await connection.query(`UPDATE community_chat_rooms SET last_message_id = ? WHERE id = ?`, [lastMessageId, room.id]);
     await connection.query(
       `INSERT INTO community_chat_reads (room_id, user_id, last_read_message_id)
        VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE
          last_read_message_id = GREATEST(last_read_message_id, VALUES(last_read_message_id)),
          update_time = CURRENT_TIMESTAMP`,
-      [room.id, user.id, messageId],
+      [room.id, user.id, lastMessageId],
     );
-    const message = await loadMessageByPublicId(connection, publicId, user.id, memberRole, feature);
+    const result = await loadRoomSendResult(connection, { publicId, batchId: batch?.id }, user.id, memberRole, feature);
     await connection.commit();
     publishCommunityChatRealtimeEvent('message.created', {
       roomSlug: normalizedRoomSlug,
-      messagePublicId: publicId,
+      messagePublicId: lastPublicId,
     });
     // 站内提醒是提交后的附加能力。尤其 Root 的 @所有人可能产生较大扇出，
     // 不能占用消息事务、拖慢响应，或因提醒链路失败把已成功消息伪装成发送失败。
@@ -1999,7 +2001,7 @@ export async function createCommunityChatMessage({
     }).catch((error) => {
       console.error('[community-chat] 站内提醒投递失败 code=%s', error?.code || error?.name || 'UNKNOWN');
     });
-    return { message, idempotent: false };
+    return { ...result, idempotent: false };
   } catch (error) {
     await connection.rollback();
     if (error?.code === 'ER_DUP_ENTRY' && expectedRoomId !== null && typeof db.query === 'function') {
@@ -2016,8 +2018,8 @@ export async function createCommunityChatMessage({
           normalizedImagePublicIds,
           payloadFingerprint,
         );
-        const message = await loadMessageByPublicId(db, existing.publicId, user.id, viewerMemberRole, requestedFeature);
-        if (message) return { message, idempotent: true };
+        const result = await loadRoomSendResult(db, existing, user.id, viewerMemberRole, requestedFeature);
+        if (result.message || result.messages) return { ...result, idempotent: true };
       }
     }
     throw error;

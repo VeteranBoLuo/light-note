@@ -16,10 +16,16 @@
     <Teleport :to="actionsTarget || 'body'" :disabled="!showSidebar || !actionsTarget">
       <div class="post-reading-tools" :class="{ 'is-bottom-bar': !showSidebar }" v-show="!commentsOpen && !overlayOpen">
         <div v-if="showSidebar" class="post-tools-heading">{{ t('community.feed.postActions') }}</div>
-        <div class="feed-actions discussion-actions" role="group" :aria-label="t('community.feed.postActions')">
+        <div
+          class="feed-actions discussion-actions"
+          :class="{ 'is-updating-post-state': stateBusy }"
+          role="group"
+          :aria-label="t('community.feed.postActions')"
+        >
           <BButton
-            :disabled="busy || !canWrite"
-            :loading="stateBusy === 'like'"
+            :disabled="!canWrite || (busy && !stateBusy)"
+            :aria-disabled="Boolean(stateBusy) || undefined"
+            :aria-busy="stateBusy === 'like' || undefined"
             border="0"
             :aria-pressed="post.liked"
             :title="t(post.liked ? 'community.feed.liked' : 'community.feed.likes')"
@@ -45,8 +51,9 @@
             ><span v-if="showSidebar">{{ t('community.feed.comments') }}</span>
           </BButton>
           <BButton
-            :disabled="busy || !canWrite"
-            :loading="stateBusy === 'subscription'"
+            :disabled="!canWrite || (busy && !stateBusy)"
+            :aria-disabled="Boolean(stateBusy) || undefined"
+            :aria-busy="stateBusy === 'subscription' || undefined"
             :icon-only="!showSidebar"
             border="0"
             :aria-pressed="post.subscription === 'enabled'"
@@ -193,7 +200,7 @@
           :resources="draftResources"
           :resources-enabled="commentResourcesEnabled"
           @pick-resource="openResourceOverlay({ kind: 'picker' })"
-          @preview-resource="previewResource"
+          @preview-resource="previewResource($event, true)"
           @remove-resource="removeResource"
           :replying="reply?.author?.name"
           :quote="reply?.body"
@@ -216,6 +223,7 @@
     <CommunityPostResources
       v-if="resourceOverlay?.kind === 'preview'"
       :preview-resource="resourceOverlay.resource"
+      :draft="resourceOverlay.draft"
       @close="closeResourceOverlay"
     />
     <CommunitySavePost
@@ -313,7 +321,7 @@
   const canPinPost = computed(() => props.canWrite && user.role === 'root' && !user.adminContext);
   const commentsOpen = ref(false);
   const isMobile = useMobileLayout();
-  type ResourceOverlay = { kind: 'picker' } | { kind: 'preview'; resource: FeedResource };
+  type ResourceOverlay = { kind: 'picker' } | { kind: 'preview'; resource: FeedResource; draft: boolean };
   const resourceOverlay = ref<ResourceOverlay | null>(null);
   let resourceTransition = false;
   let reopenCommentsAfterResource = false;
@@ -359,8 +367,8 @@
     );
   }
 
-  function previewResource(resource: FeedResource) {
-    void openResourceOverlay({ kind: 'preview', resource: { ...resource } });
+  function previewResource(resource: FeedResource, draft = false) {
+    void openResourceOverlay({ kind: 'preview', resource: { ...resource }, draft });
   }
 
   function addResource(resource: FeedResource) {
@@ -392,7 +400,7 @@
     ),
   );
   const targetUnavailable = ref(false);
-  const stateBusy = ref('');
+  const stateBusy = ref<'like' | 'subscription' | null>(null);
   const pendingTargetRoot = ref('');
   const commentList = ref<InstanceType<typeof BVirtualList>>();
   let initialized = false;
@@ -544,7 +552,12 @@
       if (current === generation) error.value = true;
     }
   }
-  async function perform(path: string, input: Record<string, any>, method: 'post' | 'put' = 'post') {
+  async function perform(
+    path: string,
+    input: Record<string, any>,
+    method: 'post' | 'put' = 'post',
+    failureMessage?: string,
+  ) {
     if (busy.value) return false;
     const current = generation;
     const key = JSON.stringify({ path, input, method });
@@ -553,7 +566,7 @@
       pendingKey = key;
     }
     busy.value = true;
-    error.value = false;
+    if (!failureMessage) error.value = false;
     try {
       const result = await pending!();
       if (current !== generation) return false;
@@ -561,7 +574,10 @@
       pendingKey = '';
       return result;
     } catch {
-      if (current === generation) error.value = true;
+      if (current === generation) {
+        if (failureMessage) message.error(failureMessage);
+        else error.value = true;
+      }
       return false;
     } finally {
       if (current === generation) busy.value = false;
@@ -596,19 +612,25 @@
     });
     if (result) Object.assign(comment, { liked: result.liked, likeCount: result.likeCount });
   }
-  async function state(input: any) {
-    if (busy.value) return;
-    stateBusy.value = input.liked !== undefined ? 'like' : 'subscription';
+  async function state(input: { liked: boolean } | { subscription: 'enabled' | 'disabled' }) {
+    if (!props.canWrite || busy.value || stateBusy.value) return;
+    const current = generation;
+    stateBusy.value = 'liked' in input ? 'like' : 'subscription';
     try {
-      const result = await perform('posts/state', { postId: props.post.publicId, ...input });
-      if (result)
+      const result = await perform(
+        'posts/state',
+        { postId: props.post.publicId, ...input },
+        'post',
+        t('community.feed.postStateFailed'),
+      );
+      if (result && current === generation)
         emit('update-post', {
           liked: result.liked,
           subscription: result.subscription,
           likeCount: Math.max(0, props.post.likeCount + Number(result.liked) - Number(props.post.liked)),
         });
     } finally {
-      stateBusy.value = '';
+      if (current === generation) stateBusy.value = null;
     }
   }
   async function solve(resolved: boolean, commentId?: string) {
@@ -701,6 +723,7 @@
       pending = null;
       pendingKey = '';
       busy.value = false;
+      stateBusy.value = null;
       submitted.value = '';
       pendingTargetRoot.value = '';
       targetUnavailable.value = false;
@@ -978,6 +1001,9 @@
   }
   .discussion-actions :deep(.b_btn[aria-pressed='true']) {
     color: var(--workspace-purple-text);
+  }
+  .discussion-actions.is-updating-post-state :deep(.b_btn.disabled) {
+    opacity: 1;
   }
   .discussion-actions .discussion-open-comments {
     margin: 0;

@@ -40,7 +40,10 @@ const memberSearchLimiter = rateLimit({
 const messageSearchLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
-  keyGenerator: (req) => `community-chat-message-search:${req.user?.id || ipKeyGenerator(req.ip || '')}`,
+  keyGenerator: (req) => {
+    const surface = req.params.slug && req.body?.senders === true ? 'history-senders' : 'message-search';
+    return `community-chat-${surface}:${req.user?.id || ipKeyGenerator(req.ip || '')}`;
+  },
   standardHeaders: true,
   legacyHeaders: false,
   handler: (_req, res) =>
@@ -55,6 +58,16 @@ const readReceiptLimiter = rateLimit({
   legacyHeaders: false,
   handler: (_req, res) =>
     res.status(429).send({ data: { code: 'RATE_LIMITED' }, status: 429, msg: '已读同步过于频繁，请稍后再试' }),
+});
+
+const conversationPreferenceLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  keyGenerator: (req) => `community-chat-conversation-preference:${req.user?.id || ipKeyGenerator(req.ip || '')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) =>
+    res.status(429).send({ data: { code: 'RATE_LIMITED' }, status: 429, msg: '操作过于频繁，请稍后再试' }),
 });
 
 const governanceWriteLimiter = rateLimit({
@@ -113,6 +126,24 @@ router.get('/access', handle.access);
 router.post('/access-requests', accessWriteLimiter, handle.requestAccess);
 router.post('/membership/accept-rules', accessWriteLimiter, handle.acceptRules);
 router.get('/rooms', handle.rooms);
+router.get('/direct/contact', handle.directContact);
+router.get('/direct/conversations', handle.directDirectory);
+router.get('/direct/:peerId/profile', handle.directProfile);
+router.get('/direct/:peerId/messages', handle.directMessages);
+router.post('/direct/:peerId/messages', messageWriteLimiter, handle.sendDirect);
+router.post('/direct/:peerId/messages/:messagePublicId/recall', messageWriteLimiter, handle.recallDirectMessage);
+router.delete('/direct/:peerId/messages/:messagePublicId', messageWriteLimiter, handle.deleteDirectMessage);
+router.get('/direct/:peerId/messages/:messagePublicId/sticker', handle.directStickerContent);
+router.post('/direct/:peerId/messages/:messagePublicId/save-sticker', imageWriteLimiter, handle.saveDirectSticker);
+router.post('/direct/:peerId/search', messageSearchLimiter, handle.searchDirect);
+router.put('/direct/:peerId/read', readReceiptLimiter, handle.readDirect);
+router.put('/direct/:peerId/preferences', conversationPreferenceLimiter, handle.updateDirectPreferences);
+router.post('/direct/:peerId/block', governanceWriteLimiter, handle.blockDirectPeer);
+router.post('/direct/:peerId/files/:publicId/download', handle.directFileDownload);
+router.get('/direct/:peerId/files/:publicId/image', handle.directFileImage);
+router.post('/direct/:peerId/files/:publicId/preview/resolve', handle.resolveFilePreview);
+router.post('/direct/:peerId/files/:publicId/preview/prepare', attachmentWriteLimiter, handle.prepareFilePreview);
+router.post('/direct/:peerId/files/:publicId/preview/archive', handle.listFileArchivePreview);
 router.post('/identity', profileWriteLimiter, handle.ensureIdentity);
 router.get('/settings/notifications', handle.notificationSettings);
 router.put('/settings/notifications', governanceWriteLimiter, handle.updateNotificationSettings);
@@ -175,6 +206,7 @@ router.post('/messages/:publicId/save-sticker', imageWriteLimiter, handle.saveMe
 router.post('/messages/:publicId/report', governanceWriteLimiter, handle.reportMessage);
 router.post('/messages/:publicId/block-author', governanceWriteLimiter, handle.blockMessageAuthor);
 router.get('/images/:publicId', handle.image);
+router.post('/images/:publicId/download', handle.imageDownload);
 router.post('/images/:publicId/discard', imageWriteLimiter, handle.discardImage);
 router.get('/blocks', handle.blocks);
 router.post('/blocks/:blockId/unblock', governanceWriteLimiter, handle.unblockUser);

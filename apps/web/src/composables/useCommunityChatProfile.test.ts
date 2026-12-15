@@ -83,6 +83,33 @@ beforeEach(() => {
 });
 
 describe('useCommunityChatProfile', () => {
+  it('慢请求只展开一次，关闭后返回的数据留给下次打开', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: (response: unknown) => void;
+      mocks.getPublic.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      const state = useCommunityChatProfile();
+      const message = chatMessage('slow-card');
+      state.openForMessage(message);
+      expect(state.visible.value).toBe(false);
+      await vi.advanceTimersByTimeAsync(151);
+      expect(state.visible.value).toBe(true);
+      expect(state.profileLoading.value).toBe(true);
+      state.visible.value = false;
+      const previewPosts = [{ publicId: 'post', title: '缓存预览', excerpt: '' }];
+      finish({ data: { ...publicProfile('薄荷'), previewPosts } });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(state.visible.value).toBe(false);
+      state.openForMessage(message);
+      expect(state.visible.value).toBe(true);
+      expect(state.profileLoading.value).toBe(false);
+      expect(state.profile.value?.previewPosts).toEqual(previewPosts);
+      expect(mocks.getPublic).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('新接口一次返回完整名片，不再请求广场能力和资料接口', async () => {
     mocks.getPublic.mockResolvedValue({
       data: {
