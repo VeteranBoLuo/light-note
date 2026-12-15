@@ -9,6 +9,7 @@ import { sendTrackedEmail } from './emailDelivery.js';
 import { notificationSchedulerEnabled } from './notificationSchedulerPolicy.js';
 import { processDueTodoReminders, recoverTodoReminders, startTodoReminderScheduler } from './todoReminder.js';
 import { processDueTodoReminderJobs, recoverTodoReminderJobs, startTodoReminderV2Scheduler } from './todoReminderV2.js';
+import { scheduleAnnualReportNotices, sendAnnualReportNotices } from './annualReport/notice.js';
 import { generateWeeklyReports } from './weeklyReport.js';
 import { generateGrowthNudges } from './growth.js';
 import { generateManorNudges, startManorNudgeScheduler } from './services/knowledgeManorNudges.js';
@@ -67,6 +68,20 @@ describe('notification production isolation', () => {
       expect(browserPushEnabled()).toBe(false);
     },
   );
+
+  it('pauses only the 2026 annual report in production, including direct runs inside the notice window', async () => {
+    vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'production');
+    vi.stubEnv('LIGHTNOTE_LOCAL_TEST', undefined);
+    const now = new Date('2026-12-16T10:00:00+08:00');
+    vi.setSystemTime(now);
+    expect(notificationSchedulerEnabled()).toBe(true);
+    scheduleAnnualReportNotices();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await sendAnnualReportNotices({ now })).toBe(0);
+    expect(await sendAnnualReportNotices({ year: '2026', now })).toBe(0);
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(createNotification).not.toHaveBeenCalled();
+  });
 
   it('production still scans reminders when browser push is disabled', async () => {
     vi.stubEnv('LIGHTNOTE_RUNTIME_ENV', 'production');

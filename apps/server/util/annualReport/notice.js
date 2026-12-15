@@ -6,11 +6,19 @@ import crypto from 'crypto';
 import { getAnnualReportDefinition, isAnnualReportNoticeWindow } from '@lightnote/shared/annual-report';
 import pool from '../../db/index.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
+import { resolveLightNoteRuntime } from '../databaseConnectionSafety.js';
 import { createNotification } from '../notification.js';
 import { notificationSchedulerEnabled } from '../notificationSchedulerPolicy.js';
 import { buildAnnualReport } from './build.js';
 
+const NOTICE_YEAR = 2026;
 const NOTICE_HOUR = 10;
+
+function annualReportNoticesEnabled(year) {
+  if (!notificationSchedulerEnabled()) return false;
+  // 2026 年报改版期间暂停生产通知，避免重启补发；保留隔离环境的投递验收。
+  return Number(year) !== 2026 || resolveLightNoteRuntime().runtime !== 'production';
+}
 
 export function annualReportNoticeId(year, userId) {
   return crypto.createHash('md5').update(`annual-report:${year}:${userId}`).digest('hex');
@@ -40,8 +48,8 @@ async function candidateUserIds(year, db) {
   return [...ids];
 }
 
-export async function sendAnnualReportNotices({ year = 2026, now = new Date(), db = pool } = {}) {
-  if (!notificationSchedulerEnabled()) return 0;
+export async function sendAnnualReportNotices({ year = NOTICE_YEAR, now = new Date(), db = pool } = {}) {
+  if (!annualReportNoticesEnabled(year)) return 0;
   const definition = getAnnualReportDefinition(year);
   if (!isAnnualReportNoticeWindow(definition, now)) return 0;
   let sent = 0;
@@ -94,7 +102,7 @@ export async function sendAnnualReportNotices({ year = 2026, now = new Date(), d
 
 /** 每天 10:00 检查；窗口外直接返回，服务重启错过当天时次日补发。 */
 export function scheduleAnnualReportNotices() {
-  if (!notificationSchedulerEnabled()) return;
+  if (!annualReportNoticesEnabled(NOTICE_YEAR)) return;
   const now = new Date();
   const next = new Date(now);
   next.setHours(NOTICE_HOUR, 0, 0, 0);
