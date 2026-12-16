@@ -1,32 +1,46 @@
 <template>
   <aside
     class="todo-workspace-sidebar"
-    :class="{ 'todo-workspace-sidebar--picker': picker }"
+    :class="{ 'todo-workspace-sidebar--picker': picker, 'has-list-menu': bookmark.isMobile, 'is-folded': folded }"
     :aria-label="t('todoWorkspace.chooseScope')"
   >
-    <div v-if="!picker" class="todo-workspace-sidebar__caption"
-      ><SvgIcon :src="icon.todoWorkspace.quick" size="16" />{{ t('todoWorkspace.quick') }}</div
-    >
+    <header v-if="!picker" class="todo-workspace-sidebar__caption">
+      <SvgIcon :src="icon.todoWorkspace.quick" size="20" aria-hidden="true" />
+      <strong>{{ t('todoWorkspace.quickViews') }}</strong>
+      <BButton
+        type="text"
+        size="small"
+        :aria-expanded="!folded"
+        :aria-label="t(folded ? 'todoWorkspace.expandNav' : 'todoWorkspace.collapseNav')"
+        @click="folded = !folded"
+      >
+        <SvgIcon :src="folded ? icon.arrow_right : icon.arrow_left" size="16" />
+      </BButton>
+    </header>
     <BButton
       v-for="scope in scopes"
       :key="scope.key"
       :class="{ active: current === scope.key }"
       :aria-pressed="current === scope.key"
+      :title="folded ? scope.label : undefined"
+      :aria-label="folded ? scope.label : undefined"
       @click="select(scope.key)"
     >
       <SvgIcon :src="scope.icon" size="20" /><span>{{ scope.label }}</span
       ><small>{{ store.loadFailed ? '—' : (scope.count ?? '—') }}</small>
     </BButton>
-    <header
-      ><SvgIcon :src="icon.common.folderOutline" size="20" /><strong>{{ t('todoWorkspace.lists') }}</strong
-      ><BButton
+    <header class="todo-workspace-sidebar__lists-heading">
+      <SvgIcon :src="icon.common.folderOutline" size="20" aria-hidden="true" />
+      <strong>{{ t('todoWorkspace.lists') }}</strong>
+      <BButton
         size="small"
         :disabled="user.adminContext?.mode === 'readonly'"
         :aria-label="t('todoWorkspace.newList')"
         @click="edit()"
-        >+</BButton
-      ></header
-    >
+      >
+        <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />
+      </BButton>
+    </header>
     <BActionMenu
       v-for="list in store.lists"
       :key="list.id"
@@ -42,6 +56,8 @@
         class="todo-workspace-sidebar__list-title"
         :class="{ active: current === list.id, 'is-drop-target': dropTarget === list.id }"
         :aria-pressed="current === list.id"
+        :title="folded ? list.name : undefined"
+        :aria-label="folded ? list.name : undefined"
         @dragover="hoverDropTarget($event, list.id)"
         @dragleave="leaveDropTarget"
         @drop="dropOnList($event, list.id)"
@@ -74,6 +90,8 @@
     <BButton
       :class="{ active: current === 'unassigned', 'is-drop-target': dropTarget === null }"
       :aria-pressed="current === 'unassigned'"
+      :title="folded ? t('todoWorkspace.unassigned') : undefined"
+      :aria-label="folded ? t('todoWorkspace.unassigned') : undefined"
       @dragover="hoverDropTarget($event, null)"
       @dragleave="leaveDropTarget"
       @drop="dropOnList($event, null)"
@@ -117,6 +135,7 @@
   import useUserStore from '@/store/useUser';
   import { removeTodoList, type TodoList } from '@/api/todoApi';
   import { todoCalendarOwnerKey } from '@/utils/todoCalendarAccess';
+  const folded = ref(false);
   const props = defineProps<{ picker?: boolean; todoDragging?: boolean }>();
   const emit = defineEmits<{ changed: []; 'drop-todo': [event: DragEvent, listId: string | null] }>();
   const user = useUserStore();
@@ -262,6 +281,7 @@
   .todo-workspace-sidebar {
     --primary-color: var(--todo-workspace-accent);
     --todo-navigation-soft-color: var(--todo-workspace-selected);
+    --sidebar-action-size: var(--ui-control-32, 32px);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -271,13 +291,25 @@
     border: 1px solid var(--surface-border-color);
     border-radius: 16px;
   }
+  // 标题和目录行共用图标、名称、操作或计数三列。
+  .todo-workspace-sidebar header,
+  .todo-workspace-sidebar > :deep(button),
+  .todo-workspace-sidebar .todo-workspace-sidebar__list-title {
+    display: grid;
+    grid-template-columns: var(--ui-layout-20, 20px) minmax(0, 1fr) var(--sidebar-action-size);
+    align-items: center;
+    gap: var(--ui-space-10, 10px);
+  }
+  .todo-workspace-sidebar small,
+  .todo-workspace-sidebar i,
+  .todo-workspace-sidebar :deep(.icon-base64) {
+    justify-self: center;
+  }
   .todo-workspace-sidebar > :deep(button),
   .todo-workspace-sidebar__list-title {
     width: 100%;
     min-width: 0;
     min-height: var(--ui-layout-40, 40px);
-    justify-content: flex-start;
-    gap: var(--ui-space-10, 10px);
     padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
     border: 1px solid transparent;
     border-radius: 9px;
@@ -304,15 +336,12 @@
     font-weight: 600;
   }
   .todo-workspace-sidebar span {
-    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .todo-workspace-sidebar small {
-    flex-shrink: 0;
-    margin-left: auto;
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     font-variant-numeric: tabular-nums;
@@ -320,31 +349,26 @@
   .todo-workspace-sidebar :deep(.active) small {
     color: var(--primary-color);
   }
-  .todo-workspace-sidebar__caption {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-2, 2px) var(--ui-space-10, 10px) var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-  }
   .todo-workspace-sidebar header {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    margin-top: var(--ui-space-14, 14px);
-    padding: var(--ui-space-16, 16px) var(--ui-space-10, 10px) var(--ui-space-6, 6px);
-    border-top: 1px solid var(--surface-divider-color);
+    padding-inline: var(--ui-space-10, 10px);
+    border-inline: 1px solid transparent;
     color: var(--desc-color);
+  }
+  .todo-workspace-sidebar__lists-heading {
+    border-top: 1px solid var(--surface-divider-color);
   }
   .todo-workspace-sidebar header strong {
-    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--ui-font-13, 13px);
     font-weight: 500;
   }
   .todo-workspace-sidebar header :deep(button) {
-    min-width: var(--ui-layout-26, 26px);
-    min-height: var(--ui-layout-26, 26px);
+    width: 100%;
+    min-width: 0;
+    height: var(--sidebar-action-size);
     padding: 0;
     color: var(--desc-color);
     background: transparent;
@@ -353,8 +377,6 @@
   .todo-workspace-sidebar__list {
     position: relative;
     min-width: 0;
-  }
-  .todo-workspace-sidebar__list {
     display: flex;
     align-items: center;
   }
@@ -362,13 +384,12 @@
     flex: 1;
   }
   .todo-workspace-sidebar i {
-    width: 9px;
-    height: 9px;
-    margin-inline: var(--ui-space-5, 5px) var(--ui-space-6, 6px);
+    width: var(--ui-space-9, 9px);
+    height: var(--ui-space-9, 9px);
     border-radius: 50%;
-    flex-shrink: 0;
   }
   .todo-workspace-sidebar--picker {
+    --sidebar-action-size: var(--ui-layout-44, 44px);
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -377,16 +398,16 @@
   .todo-workspace-sidebar--picker > :deep(button),
   .todo-workspace-sidebar--picker .todo-workspace-sidebar__list-title {
     min-height: var(--ui-layout-44, 44px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
+    padding-inline-end: 0;
+  }
+  .todo-workspace-sidebar--picker.has-list-menu > :deep(button) {
+    /* ui-density-fixed: 为移动端清单行右侧的更多按钮留出相同的触控宽度。 */
+    padding-inline-end: 44px;
   }
   .todo-workspace-sidebar--picker header {
     margin-top: var(--ui-space-8, 8px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px) 0;
-  }
-  .todo-workspace-sidebar--picker header :deep(button),
-  .todo-workspace-sidebar--picker .todo-workspace-sidebar__mobile-more {
-    min-width: var(--ui-layout-44, 44px);
-    min-height: var(--ui-layout-44, 44px);
+    padding-top: var(--ui-space-8, 8px);
+    padding-inline-end: 0;
   }
   // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
   .todo-workspace-sidebar {
@@ -436,5 +457,40 @@
   .todo-workspace-sidebar__mobile-more.is-open::before,
   .todo-workspace-sidebar__mobile-more:active::before {
     background: var(--workspace-hover);
+  }
+
+  .todo-workspace-sidebar:not(.todo-workspace-sidebar--picker) {
+    gap: var(--ui-space-3, 3px);
+    padding: var(--ui-space-12, 12px) var(--ui-space-10, 10px);
+    header {
+      min-height: var(--ui-layout-32, 32px);
+    }
+    > :deep(button),
+    .todo-workspace-sidebar__list-title {
+      min-height: var(--ui-layout-36, 36px);
+      padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
+    }
+    .todo-workspace-sidebar__lists-heading {
+      margin-top: var(--ui-space-10, 10px);
+      padding-block: var(--ui-space-12, 12px) var(--ui-space-6, 6px);
+    }
+    &.is-folded {
+      padding-inline: var(--ui-space-6, 6px);
+      > :deep(button),
+      .todo-workspace-sidebar__list-title,
+      header {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        padding-inline: 0;
+      }
+      > :deep(button > small),
+      > :deep(button > span:not(.svg-icon)),
+      .todo-workspace-sidebar__list-title > span,
+      .todo-workspace-sidebar__list-title > small,
+      header > strong,
+      header > :first-child {
+        display: none;
+      }
+    }
   }
 </style>

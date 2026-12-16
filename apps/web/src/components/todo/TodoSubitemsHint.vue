@@ -50,17 +50,14 @@
   onBeforeUnmount(() => window.removeEventListener('storage', syncStorage));
 </script>
 <style scoped lang="less">
-  @import (reference) '@/assets/css/workspace-surfaces.less';
   .todo-subitems-hint {
-    .workspace-canvas-surface();
+    color: var(--desc-color);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    margin-bottom: var(--ui-space-10, 10px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 8px;
+    padding: 0 var(--ui-space-6, 6px);
+    margin-bottom: var(--ui-space-4, 4px);
     font-size: var(--ui-font-12, 12px);
   }
   p {

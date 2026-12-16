@@ -41,7 +41,7 @@
           }}</BButton></div
         >
         <div v-else-if="group.loading" class="status"
-          ><BLoading inline loading :title="t(group.rec ? 'inbox.relatedLoading' : 'common.loading')"
+          ><BLoading delayed inline :loading="group.rec || !debouncing" :title="t(group.rec ? 'inbox.relatedLoading' : 'common.loading')"
         /></div>
         <div v-else-if="!group.items.length" class="status">{{
           t(group.rec ? 'inbox.relatedEmpty' : 'inbox.relatedNoMatch')
@@ -189,6 +189,7 @@
     results,
     loading,
     searchFailed,
+    debouncing,
     searchNow,
     search,
     reset: resetSearch,
@@ -257,7 +258,6 @@
     if (visible && manual) {
       resetSearch();
       if (value) {
-        loading.value = true;
         search(value);
       } else void searchNow('');
     } else resetSearch();

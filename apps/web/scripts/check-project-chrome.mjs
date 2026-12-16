@@ -19,10 +19,10 @@ try {
       await page.waitForTimeout(400);
       if (width < 768) {
         const topBar = await page.evaluate(() => {
-          const back = document.querySelector('.toolbox-page-header__back');
+          const back = document.querySelector('.mobile-page-header__back');
           const controls = [...document.querySelectorAll('.project-mobile-controls button')];
           return {
-            font: parseFloat(getComputedStyle(document.querySelector('.toolbox-page-header h1')).fontSize),
+            font: parseFloat(getComputedStyle(document.querySelector('.mobile-page-header h1')).fontSize),
             heights: [back, ...controls].map((n) => n.getBoundingClientRect().height),
           };
         });

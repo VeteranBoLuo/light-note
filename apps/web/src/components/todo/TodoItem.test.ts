@@ -275,7 +275,29 @@ describe('TodoItem card preview', () => {
     expect(meta.classList.contains('is-today')).toBe(todayState);
     expect(meta.querySelector('.overdue') !== null).toBe(overdueState);
     if (!patch.dueAt) expect(meta.textContent).not.toContain('截止');
-    expect(host.querySelector('.todo-item__title-content')?.textContent?.trim()).toBe(todo.title);
+    expect(host.querySelector('.todo-item__title')?.textContent?.trim()).toBe(todo.title);
+  });
+
+  it('任务行直达详情，子事项、时间和提醒各自独立', async () => {
+    const { host, onPreview, onEdit, onToggleComplete } = mountTodoItem(
+      {
+        ...todo,
+        checklist: [{ id: '1', text: '校对一遍', done: false }],
+      },
+      { workspace: true },
+    );
+    const click = (selector: string) => host.querySelector<HTMLElement>(selector)!.click();
+    click('.todo-subitems__toggle');
+    await nextTick();
+    expect(host.querySelector('.todo-subitems__panel')?.textContent).toContain('校对一遍');
+    click('.todo-item__meta');
+    click('.todo-item__next-reminder');
+    expect(onEdit.mock.calls).toEqual([['time'], ['reminder']]);
+    expect(onPreview).not.toHaveBeenCalled();
+    click('.todo-item');
+    expect(onPreview).toHaveBeenCalledOnce();
+    expect(host.querySelector('.todo-subitems__toggle')?.getAttribute('aria-expanded')).toBe('true');
+    expect(onToggleComplete).not.toHaveBeenCalled();
   });
 
   it('省略显示的标题仍保留完整内容和详情入口', async () => {

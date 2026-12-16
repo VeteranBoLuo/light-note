@@ -211,7 +211,7 @@
               </BButton>
             </div>
 
-            <div v-if="captureType === 'file'" class="file-capture" :class="{ 'has-files': files.length }">
+            <div v-if="captureType === 'file'" ref="fileCapture" class="file-capture" :class="{ 'has-files': files.length }">
               <div v-if="fileSelectionTooLarge" class="capture-file-notice">
                 <MobileNoticeStrip
                   class="capture-file-warning"
@@ -439,6 +439,7 @@
     type ManagedCloudUploadFile,
   } from '@/api/cloudFileUploadApi';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { useFileDropNavigationGuard } from '@/composables/useFileDropNavigationGuard';
   import { bookmarkStore, inboxStore, todoStore, useUserStore } from '@/store';
   import cloudSpaceStore from '@/store/cloudSpace';
   import {
@@ -497,6 +498,7 @@
   }
 
   const visible = defineModel<boolean>('visible');
+  useFileDropNavigationGuard(visible);
   const emit = defineEmits<{ captured: [kind: ActionCaptureType] }>();
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -661,6 +663,7 @@
     { flush: 'sync' },
   );
   const files = ref<ManagedCloudUploadFile[]>([]);
+  const fileCapture = ref<HTMLElement | null>(null);
   const fileSelection = ref<HTMLElement | null>(null);
   const fileList = ref<HTMLElement | null>(null);
   const fileSelectionTooLarge = ref(false);
@@ -1157,13 +1160,34 @@
     addFiles(Array.from(event.dataTransfer?.files || []), 'drop');
   }
 
+  // 刚打开时焦点可能在弹窗标题栏、抽屉外壳或 body。正文里的粘贴已由 @paste 消费。
+  watch([quickShellVisible, fileCapture], ([open, panel], _, onCleanup) => {
+    const dialog = panel?.closest('[role="dialog"]');
+    if (!open || !dialog) return;
+    function pasteFromShell(event: ClipboardEvent) {
+      const target = event.target === document || event.target === document.body || event.target === document.documentElement
+        ? document.activeElement
+        : event.target;
+      if (target !== document.body && (!(target instanceof Element) || target.closest('[role="dialog"]') !== dialog)) return;
+      handlePaste(event);
+    }
+    document.addEventListener('paste', pasteFromShell);
+    onCleanup(() => document.removeEventListener('paste', pasteFromShell));
+  });
+
   function handlePaste(event: ClipboardEvent) {
     const clipboard = event.clipboardData;
-    if (!clipboard?.files.length) return;
+    if (!clipboard) return;
+    const pastedFiles = clipboard.files?.length
+      ? Array.from(clipboard.files)
+      : Array.from(clipboard.items || []).flatMap((item) => {
+          const file = item.kind === 'file' && item.getAsFile();
+          return file ? [file] : [];
+        });
+    if (!pastedFiles.length) return;
     // 云空间等底层页面也监听粘贴。弹窗内的同一次操作只交给当前表单。
     event.stopPropagation();
     if (event.defaultPrevented || submitting.value || successText.value) return;
-    const pastedFiles = Array.from(clipboard.files);
     if (captureType.value === 'note') {
       // 表格、网页选区可能同时携带文本和预览图。让输入框原生处理文本、光标与撤销。
       if (clipboard.getData('text/plain') || clipboard.getData('text/uri-list')) return;

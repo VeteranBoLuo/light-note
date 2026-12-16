@@ -14,6 +14,8 @@ import { todoTodayInTimezone } from '@/utils/todoPlanning';
 
 export { todoTodayInTimezone } from '@/utils/todoPlanning';
 
+export type TodoEditorSection = 'checklist' | 'time' | 'reminder';
+
 export interface TodoCreateDraftV3 {
   task: {
     listId?: string | null;

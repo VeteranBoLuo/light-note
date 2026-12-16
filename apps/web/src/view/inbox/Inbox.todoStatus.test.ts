@@ -14,6 +14,7 @@ vi.mock('@/api/todoApi', async (importOriginal) => ({
   getTodoWorkspaceGroup: groupPage,
 }));
 import useTodoStore from '@/store/todo';
+import { useTodoRun } from './useTodoRun';
 
 // 执行页面真实的请求编排，配合真实 Store；仅隔离网络及无关的滚动副作用。
 const source = readFileSync(resolve(process.cwd(), 'src/view/inbox/Inbox.vue'), 'utf8');
@@ -58,7 +59,7 @@ function pageRefresh(
      const calendarRange = {startDate: '2026-11-30', endDate: '2027-01-10'};
      const ensureCalendarRange = async () => {};
      const hasPendingWrite = {}, todoBatchMutating = {}, collapsedGroups = {}, todoSelectionMode = {};
-     const recentOpen = {}, overviewOverride = {}, seriesDrawerOpen = {}, todoBatchActionsOpen = {};
+     const dayOrigin = {}, dayOverviewOpen = {}, recentOpen = {}, overviewOverride = {}, seriesDrawerOpen = {}, todoBatchActionsOpen = {};
      const openSwipeTodoId = {}, scopeDrawerOpen = {}, scheduleViewRef = {}, matrixViewRef = {}, selectedTodoIds = {};
      const normalizeTodoView = view => view, clearTodoSelection = () => {}, applyDefaultTodoSort = () => {};
      ${executable}; return Object.assign(refreshList, {reset: resetTodoView});`,
@@ -154,6 +155,55 @@ describe('待办页签请求与列表分组一致', () => {
   });
 });
 
+describe('连续处理', () => {
+  function setup() {
+    const todo = useTodoStore();
+    todo.appliedQuery = todo.workspaceQuery;
+    todo.groups = ['focus', 'later'].map((key) => ({
+      key,
+      nodeCount: 2,
+      instanceCount: 2,
+      nodes: [],
+      nextCursor: null,
+      loaded: false,
+      loading: false,
+      failed: false,
+    }));
+    const id = ref('one');
+    return { todo, id, run: useTodoRun(todo, id) };
+  }
+  it('限定本组，跨页按展示顺序处理，刷新后跳过已移出的任务', async () => {
+    const { todo, id, run } = setup();
+    groupPage
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { nodes: [{ kind: 'item', key: 'one', item: { id: 'one', status: 'pending' } }], nextCursor: 'next' },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { nodes: [{ kind: 'series', key: 's', representative: { id: 'two', status: 'pending' } }] },
+      });
+    expect((await run.start('focus'))?.id).toBe('one');
+    expect(groupPage).toHaveBeenCalledTimes(2);
+    expect(groupPage.mock.calls.every(([query]) => query.groupKey === 'focus')).toBe(true);
+    expect(run.progress.value).toMatchObject({ index: 1, total: 2, next: true, previous: false });
+    todo.items = todo.items.filter((item) => item.id !== 'one');
+    expect(run.neighbor(1)?.id).toBe('two');
+    id.value = 'two';
+    expect(run.neighbor(-1)).toBeUndefined();
+    expect(run.neighbor(1)).toBeUndefined();
+    run.reset();
+    expect(run.progress.value).toBeUndefined();
+  });
+  it('筛选条件变化会丢弃准备中的旧列表', async () => {
+    const { todo, run } = setup();
+    const first = run.start();
+    todo.cancelWorkspaceRequest();
+    expect(await first).toBeUndefined();
+    expect(run.preparing.value).toBe(false);
+    expect(run.progress.value).toBeUndefined();
+  });
+});
 
 // 执行真实视图 watcher，防止页签刷新与状态恢复各发起一次请求。
 const viewWatch = ast.statements.find(

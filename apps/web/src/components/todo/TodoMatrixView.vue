@@ -222,11 +222,18 @@
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { computed, ref, watch } from 'vue';
   import { useTodoClock } from '@/composables/useTodoClock';
   import { useI18n } from 'vue-i18n';
-  import type { TodoChecklistItem, TodoItem, TodoPriority, TodoReminderPauseAction, TodoSeriesAction } from '@/api/todoApi';
+  import type {
+    TodoChecklistItem,
+    TodoItem,
+    TodoPriority,
+    TodoReminderPauseAction,
+    TodoSeriesAction,
+  } from '@/api/todoApi';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import type { BActionMenuItem } from '@/components/base/BasicComponents/actionMenu';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
@@ -267,7 +274,7 @@
   );
   const emit = defineEmits<{
     preview: [item: TodoItem];
-    edit: [item: TodoItem, section?: 'checklist'];
+    edit: [item: TodoItem, section?: TodoEditorSection];
     delete: [item: TodoItem];
     'toggle-complete': [item: TodoItem, completed: boolean];
     'update-checklist': [item: TodoItem, checklist: TodoChecklistItem[]];
@@ -939,6 +946,40 @@
       min-height: var(--ui-layout-140, 140px);
       padding: var(--ui-space-12, 12px);
       gap: var(--ui-space-8, 8px);
+    }
+  }
+
+  .todo-matrix:not(.is-mobile) {
+    gap: var(--ui-space-6, 6px);
+    .todo-matrix__guide-compact {
+      margin: 0;
+    }
+    .todo-matrix__grid {
+      gap: var(--ui-space-14, 14px);
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+    }
+    .todo-matrix__quadrant {
+      border: 1px solid var(--surface-border-color);
+      border-radius: var(--ui-space-14, 14px);
+    }
+    .todo-matrix__heading strong {
+      font-size: var(--ui-font-15, 15px);
+    }
+    .todo-matrix__heading p,
+    .todo-matrix-card__meta {
+      font-size: var(--ui-font-12, 12px);
+    }
+    .todo-matrix-card__title {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .todo-matrix__items {
+      background: transparent;
+    }
+    .todo-matrix-card:hover,
+    .todo-matrix-card:focus-within {
+      background: var(--matrix-soft);
     }
   }
 </style>

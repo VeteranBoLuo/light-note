@@ -134,6 +134,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type {
@@ -183,7 +184,7 @@
     'toggle-complete': [item: TodoItemType, completed: boolean];
     'update-checklist': [item: TodoItemType, checklist: TodoChecklistItem[]];
     preview: [item: TodoItemType];
-    edit: [item: TodoItemType, section?: 'checklist'];
+    edit: [item: TodoItemType, section?: TodoEditorSection];
     delete: [item: TodoItemType];
     'add-to-calendar': [item: TodoItemType];
     snooze: [item: TodoItemType, preset: TodoSnoozePreset];
@@ -237,7 +238,7 @@
     );
   }
 
-  function openEditor(item: TodoItemType, section?: 'checklist') {
+  function openEditor(item: TodoItemType, section?: TodoEditorSection) {
     void closeCurrentMobileOverlayThen(
       () => emit('update:open', false),
       () => emit('edit', item, section),

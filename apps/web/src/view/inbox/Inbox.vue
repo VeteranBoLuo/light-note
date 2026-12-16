@@ -10,7 +10,6 @@
       'inbox-page--mobile-resources': isMobileResourceInbox,
       'inbox-page--resource-workspace': !embedded && !isTodoFocused && !bookmark.isMobile,
       'todo-sidebar-layout': isTodoFocused && !embedded && bookmark.isDesktop,
-      'todo-desktop-columns': bookmark.isDesktop,
       'is-selection-mode': todoSelectionMode || resourceSelectionMode,
     }"
   >
@@ -42,37 +41,66 @@
     <header v-if="!bookmark.isMobile && !embedded" class="inbox-hero">
       <div class="inbox-hero__heading">
         <div class="inbox-hero__title-row">
-          <span class="inbox-hero__accent" aria-hidden="true"></span>
-          <h1
-            ><BButton class="workspace-title-reset" @click="resetTodoView">{{
-              isTodoFocused ? t('inbox.todoPageTitle') : t('inbox.title')
-            }}</BButton></h1
-          >
+          <span v-if="!isTodoFocused" class="inbox-hero__accent" aria-hidden="true"></span>
+          <h1>
+            <BButton class="workspace-title-reset" @click="resetTodoView">
+              <SvgIcon v-if="isTodoFocused" :src="icon.todoWorkspace.emblem" size="36" aria-hidden="true" />
+              {{ isTodoFocused ? t('inbox.todoPageTitle') : t('inbox.title') }}
+            </BButton>
+          </h1>
         </div>
-        <p>{{ isTodoFocused ? t('todoWorkspace.subtitle') : t('inbox.subtitle') }}</p>
+        <p v-if="!isTodoFocused">{{ t('inbox.subtitle') }}</p>
       </div>
+      <BTabs
+        v-if="isTodoFocused"
+        v-model:active-tab="todoView"
+        class="todo-view-switch"
+        :options="todoViewOptions"
+        variant="segment"
+        :aria-label="t('inbox.todoViewGroupLabel')"
+      >
+        <template #label="{ tab }"
+          ><span class="todo-view-label"
+            ><SvgIcon :src="viewIcons[tab.key]" size="17" aria-hidden="true" />{{ tab.label }}</span
+          ></template
+        >
+      </BTabs>
       <ResourceCenterSectionNav v-if="!isTodoFocused" class="section-switcher section-switcher--hero" />
-      <div v-if="isTodoFocused" class="inbox-hero__actions">
+      <div
+        v-if="isTodoFocused"
+        class="inbox-hero__actions"
+        :class="{ 'has-scope': !bookmark.isDesktop && !isUnscopedTodoView }"
+      >
+        <BButton
+          v-if="!bookmark.isDesktop && !isUnscopedTodoView"
+          class="todo-tablet-scope"
+          :aria-label="`${t('todoWorkspace.chooseScope')} · ${todoScopeLabel}`"
+          @click="scopeDrawerOpen = true"
+        >
+          <SvgIcon :src="icon.common.folderOutline" size="16" aria-hidden="true" />
+          <span>{{ todoScopeLabel }}</span>
+          <SvgIcon :src="icon.noteTree.chevron" size="14" aria-hidden="true" />
+        </BButton>
         <BInput
           v-model:value="inbox.keyword"
           class="todo-hero-search"
           :placeholder="t('inbox.todoSearchPlaceholder')"
-          height="40px"
+          :height="bookmark.isDesktop ? '36px' : '44px'"
           clearable
           @enter="search"
         >
           <template #prefix><SvgIcon :src="icon.navigation.search" size="18" aria-hidden="true" /></template>
         </BInput>
+        <BBatchToggle
+          v-if="todoView === 'list'"
+          :active="todoSelectionMode"
+          :disabled="!todoSelectionMode && !todo.items.length && !pageLoading"
+          @click="toggleTodoSelectionMode"
+        />
         <BButton type="primary" @click="openTodoEditor()">
           <SvgIcon :src="icon.common.plus" size="18" aria-hidden="true" />
           {{ t('inbox.createTodo') }}
         </BButton>
-        <BBatchToggle
-          v-if="todoView === 'list'"
-          :active="todoSelectionMode"
-          :disabled="pageLoading || !todo.items.length"
-          @click="toggleTodoSelectionMode"
-        />
       </div>
     </header>
 
@@ -82,13 +110,13 @@
         class="todo-side-panel"
         :todo-dragging="Boolean(draggedTodo)"
         @drop-todo="dropTodoOnList"
-        @changed="changeOrganizationScope"
+        @changed="
+          dayOrigin = null;
+          changeOrganizationScope();
+        "
       />
       <div class="inbox-workspace-main">
         <template v-if="isTodoFocused && !embedded && !showTodoSidebar && !isUnscopedTodoView">
-          <BButton v-if="!bookmark.isDesktop && !isMobileTodoPrimary" @click="scopeDrawerOpen = true"
-            >{{ t('todoWorkspace.chooseScope') }} · {{ todoScopeLabel }}</BButton
-          >
           <BDrawer
             :open="scopeDrawerOpen"
             :placement="bookmark.isDesktop ? 'right' : 'bottom'"
@@ -97,7 +125,13 @@
             body-padding="10px 18px max(18px, env(safe-area-inset-bottom))"
             @close="scopeDrawerOpen = false"
           >
-            <TodoWorkspaceSidebar picker @changed="changeOrganizationScope" />
+            <TodoWorkspaceSidebar
+              picker
+              @changed="
+                dayOrigin = null;
+                changeOrganizationScope();
+              "
+            />
           </BDrawer>
         </template>
 
@@ -117,11 +151,32 @@
               {{ t('todoWorkspace.chooseScope') }} · {{ todoScopeLabel }}
             </BButton>
           </div>
-          <p>{{ t('inbox.todoPageSubtitle') }}</p>
         </header>
 
+        <!-- 移动端先选择视图，再选择该视图的完成状态。 -->
+        <section v-if="isTodoFocused && bookmark.isMobile" class="todo-workspace-toolbar">
+          <BTabs
+            v-model:active-tab="todoView"
+            class="todo-workspace-toolbar__views"
+            :aria-label="t('inbox.todoViewGroupLabel')"
+            :options="todoViewOptions"
+            variant="pill"
+          />
+        </section>
+        <TodoDayOverview
+          v-if="isTodoFocused && !embedded && !isUnscopedTodoView"
+          :ready="todo.overview.allTotal !== undefined && !todo.loadFailed"
+          :failed="todo.loadFailed"
+          :due="todo.overview.today"
+          :overdue="todo.overview.overdue"
+          :disabled="hasPendingOperation || todoSelectionMode"
+          :scope="todo.status === 'pending' ? todo.filters.scope : undefined"
+          :expanded="dayOverviewOpen"
+          @toggle="dayOverviewOpen = !dayOverviewOpen"
+          @filter="filterDay"
+        />
         <section
-          v-if="isTodoFocused && !bookmark.isMobile && showTodoOverview"
+          v-if="isTodoFocused && showTodoOverview"
           class="todo-summary-grid"
           :aria-label="t('inbox.todoSummaryLabel')"
         >
@@ -177,6 +232,12 @@
           </BButton>
         </aside>
 
+        <section v-if="isTodoFocused && !isUnscopedTodoView && dayOrigin" class="todo-day-context">
+          <strong>{{ todoScopeLabel }}</strong>
+          <BButton type="text" size="small" :disabled="hasPendingOperation" @click="restoreDay">{{
+            t('todoWorkspace.backToList')
+          }}</BButton>
+        </section>
         <section v-if="isTodoFocused && todo.filters.scope === 'attention'" class="todo-attention-context">
           <div>
             <strong>{{ t('todoWorkspace.attention') }}</strong>
@@ -186,17 +247,6 @@
         </section>
 
         <div class="todo-controls-row" :class="{ 'is-desktop': isTodoFocused && !bookmark.isMobile && !embedded }">
-          <!-- 移动端先选择视图，再选择该视图的完成状态。 -->
-          <section v-if="isTodoFocused && bookmark.isMobile" class="todo-workspace-toolbar">
-            <BTabs
-              v-model:active-tab="todoView"
-              class="todo-workspace-toolbar__views"
-              :aria-label="t('inbox.todoViewGroupLabel')"
-              :options="todoViewOptions"
-              variant="pill"
-            />
-          </section>
-
           <section
             v-if="!isMobileTodoPrimary || todoViewUsesStatusFilter(todoView)"
             class="inbox-toolbar"
@@ -228,6 +278,7 @@
               <template v-else>
                 <div class="inbox-toolbar__todo-tabs">
                   <BTabs
+                    v-if="embedded"
                     v-model:active-tab="todoView"
                     class="inbox-toolbar__todo-views"
                     :options="todoViewOptions"
@@ -346,6 +397,17 @@
                 @change="search"
               />
             </div>
+            <BButton
+              v-if="canProcess && !bookmark.isMobile"
+              class="todo-process"
+              size="small"
+              type="text"
+              :loading="preparingRun"
+              :disabled="todo.groups.some((g) => g.loading)"
+              @click="startRun()"
+            >
+              {{ t('todoWorkspace.process') }} <SvgIcon :src="icon.arrow_right" size="15" />
+            </BButton>
           </div>
         </div>
         <TodoSubitemsHint
@@ -378,7 +440,14 @@
               controlled
               :checked="allTodoItemsSelected"
               :indeterminate="someTodoItemsSelected"
-              :disabled="!todo.items.length || todoBatchMutating || todoRangeSelection.selecting"
+              :disabled="
+                !todo.items.length ||
+                pageLoading ||
+                todoResultsStale ||
+                todo.refreshing ||
+                todoBatchMutating ||
+                todoRangeSelection.selecting
+              "
               :aria-label="
                 t(allTodoItemsSelected ? 'inbox.todoBatchUnselectAll' : 'inbox.selectAll', {
                   count: todo.items.length,
@@ -467,7 +536,9 @@
           <div class="inbox-batch__actions">
             <span>{{ t('inbox.selectedCount', { count: selectedItems.length }) }}</span>
             <RangeSelectionToggle v-if="bookmark.isMobile" :controller="resourceRangeSelection" />
-            <span v-if="resourceRangeSelection.hintKey" role="status" aria-live="polite">{{ t(resourceRangeSelection.hintKey) }}</span>
+            <span v-if="resourceRangeSelection.hintKey" role="status" aria-live="polite">{{
+              t(resourceRangeSelection.hintKey)
+            }}</span>
             <BButton
               size="small"
               type="primary"
@@ -503,6 +574,7 @@
         >
           <div
             ref="scrollContainer"
+            :aria-busy="isTodoFocused ? todoPending : pageLoading"
             class="inbox-scroll"
             @scroll="handleInboxScroll"
             @touchstart.passive="pullRefresh.onTouchStart"
@@ -511,8 +583,8 @@
             @touchcancel.passive="pullRefresh.onTouchCancel"
           >
             <BLoading
-              :loading="pageLoading"
-              :title="t(isTodoFocused ? 'todoWorkspace.loadingTasks' : 'common.loading')"
+              :loading="isTodoFocused ? !!todoHint : pageLoading"
+              :title="isTodoFocused ? todoHint : t('common.loading')"
               class="inbox-loading"
             >
               <div v-if="!pageLoading && pageLoadFailed && !hasPageResult" class="inbox-empty inbox-error">
@@ -573,7 +645,22 @@
                 @update-checklist="updateTodoChecklist"
                 @delete="confirmDeleteTodo"
                 @range-change="changeCalendarRange"
-              />
+              >
+                <template #agenda-detail="{ item }">
+                  <TodoPreviewDrawer
+                    inline
+                    allow-complete
+                    :item="item"
+                    :disabled="hasPendingOperation || todoBatchMutating || user.adminContext?.mode === 'readonly'"
+                    :reopening="updatingTodoId === item.id"
+                    @complete="toggleTodo($event, true)"
+                    @preview="openTodoPreview"
+                    @edit="openTodoEditor"
+                    @update-checklist="updateTodoChecklist"
+                    @reminder-pause="handleReminderPause"
+                  />
+                </template>
+              </TodoScheduleView>
               <div
                 v-else-if="isTodoFocused"
                 v-range-selection-scroll="todoRangeSelection"
@@ -581,7 +668,12 @@
                 :inert="todo.refreshing || todoResultsStale || undefined"
               >
                 <small v-if="hasTodoSeries" class="todo-count-hint">{{ t('todoWorkspace.instanceCountHint') }}</small>
-                <section v-for="group in todoGroupLists" :key="group.key" class="todo-group">
+                <section
+                  v-for="group in todoGroupLists"
+                  :key="group.key"
+                  class="todo-group"
+                  :class="{ 'is-focus': group.key === 'focus' }"
+                >
                   <header
                     :class="{ 'is-collapsed': collapsedGroups[group.key] }"
                     @click="collapsedGroups[group.key] = !collapsedGroups[group.key]"
@@ -592,7 +684,7 @@
                       ><SvgIcon
                         :src="
                           group.key === 'focus'
-                            ? icon.todoWorkspace.focus
+                            ? icon.todoWorkspace.quick
                             : group.key === 'completed'
                               ? icon.todoWorkspace.checkSquare
                               : icon.common.folderOutline
@@ -615,12 +707,16 @@
                         { count: group.instanceCount, rows: group.nodeCount },
                       )
                     }}</span>
-                    <div v-if="bookmark.isDesktop" class="todo-group__columns" aria-hidden="true"
-                      ><span>{{ t('todoWorkspace.organization') }}</span
-                      ><span class="todo-group__centered-column">{{ t('todoWorkspace.priority') }}</span
-                      ><span class="todo-group__centered-column">{{ t('todoWorkspace.time') }}</span
-                      ><span class="todo-group__centered-column">{{ t('todoWorkspace.nextReminder') }}</span></div
+                    <BButton
+                      v-if="canProcess && group.nodeCount > 1"
+                      class="todo-process"
+                      type="text"
+                      size="small"
+                      :disabled="preparingRun || group.loading"
+                      @click.stop="startRun(group.key)"
                     >
+                      {{ t('todoWorkspace.processGroup') }}<SvgIcon :src="icon.arrow_right" size="15" />
+                    </BButton>
                   </header>
                   <BCollapse :open="!collapsedGroups[group.key]" keep-mounted>
                     <div class="todo-group__items">
@@ -628,7 +724,7 @@
                         :items="seriesRows(group)"
                         item-key="key"
                         dynamic-height
-                        :item-height="140"
+                        :item-height="72"
                         scroll-mode="ancestor"
                         :paused="!!collapsedGroups[group.key] || group.failed || todo.refreshing"
                         :loading="group.loading"
@@ -642,10 +738,10 @@
                               t('todoWorkspace.loadFailed')
                             }}</BButton>
                             <BLoading
-                              v-else
+                              v-else-if="group.loading && groupHint && !todoHint"
                               inline
-                              :loading="true"
-                              :title="t(group.loaded ? 'todoWorkspace.loadingMore' : 'common.loading')"
+                              loading
+                              :title="groupHint"
                             />
                           </div>
                           <TodoSeriesGroup
@@ -804,7 +900,7 @@
               </div>
               <BButton
                 v-if="isTodoFocused && displayedTodoView !== 'list' && todo.nextCursor"
-                :disabled="todoResultsStale || todo.refreshing"
+                :inert="todoResultsStale || todo.refreshing || undefined"
                 :loading="todo.loadingMore"
                 @click="loadMoreTodos"
                 >{{ t('todoWorkspace.more') }}</BButton
@@ -921,7 +1017,9 @@
     <TodoSeriesDrawer
       v-if="activeSeries"
       v-model:open="seriesDrawerOpen"
-      :representative="todo.items.find((item) => item.id === activeSeries?.representative.id) || activeSeries.representative"
+      :representative="
+        todo.items.find((item) => item.id === activeSeries?.representative.id) || activeSeries.representative
+      "
       :items="[]"
       :query="activeSeries.query"
       :disabled="hasPendingOperation || todoBatchMutating"
@@ -949,6 +1047,10 @@
       :disabled="hasPendingOperation || todoBatchMutating || user.adminContext?.mode === 'readonly'"
       :deleting="deletingTodoId === previewTodo.id"
       :reopening="updatingTodoId === previewTodo.id"
+      allow-complete
+      :progress="runProgress"
+      @step="stepRun"
+      @complete="toggleTodo($event, true)"
       @reopen="toggleTodo($event, false)"
       @edit="openTodoEditor"
       @delete="confirmDeleteTodo"
@@ -1043,6 +1145,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { arrayRangeOptions, mergeRangeSelection, useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
@@ -1053,6 +1156,8 @@
     todoCalendarOwnerKey,
     isCalendarPermissionError,
   } from '@/utils/todoCalendarAccess';
+  import { useTodoRun } from './useTodoRun';
+  import TodoDayOverview from '@/components/todo/TodoDayOverview.vue';
   import TodoWorkspaceSidebar from '@/components/todo/TodoWorkspaceSidebar.vue';
   import TodoOrganizationFields from '@/components/todo/TodoOrganizationFields.vue';
   import ResourceTagFilterPopover from '@/components/searchCenter/ResourceTagFilterPopover.vue';
@@ -1063,6 +1168,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -1133,7 +1239,11 @@
   import { resolveFileAiSummaryPresentation } from '@/utils/fileAiSummary';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
-  import { createMobileResourceHubActions, mobileCreateAction, mobileResourceHubPath } from '@/utils/mobileResourceHubActions';
+  import {
+    createMobileResourceHubActions,
+    mobileCreateAction,
+    mobileResourceHubPath,
+  } from '@/utils/mobileResourceHubActions';
 
   const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
   const embedded = computed(() => props.embedded);
@@ -1198,6 +1308,46 @@
     { value: '', label: t('todoWorkspace.anyPriority') },
     ...[0, 1, 2].map((value) => ({ value, label: t(`inbox.todoPriority${value}`) })),
   ]);
+  const dayOverviewOpen = ref(false);
+  function captureDayOrigin() {
+    return {
+      view: todoView.value,
+      keyword: inbox.keyword,
+      status: todo.status,
+      sort: todo.sort,
+      filters: { ...todo.filters, tagIds: [...(todo.filters.tagIds || [])] },
+    };
+  }
+  const dayOrigin = ref<ReturnType<typeof captureDayOrigin> | null>(null);
+  async function filterDay(scope: 'today' | 'overdue') {
+    if (dayOrigin.value && scope === todo.filters.scope && todo.status === 'pending') return restoreDay();
+    dayOrigin.value ??= captureDayOrigin();
+    inbox.keyword = '';
+    todo.status = 'pending';
+    todo.sort = 'smart';
+    todo.filters = { scope, tagIds: [] };
+    if (todoView.value === 'agenda') {
+      entryViewChange = true;
+      todoView.value = 'list';
+      return;
+    }
+    await changeOrganizationScope();
+  }
+  async function restoreDay() {
+    const origin = dayOrigin.value;
+    if (!origin) return;
+    dayOrigin.value = null;
+    inbox.keyword = origin.keyword;
+    todo.status = origin.status;
+    todo.sort = origin.sort;
+    todo.filters = origin.filters;
+    if (origin.view !== todoView.value) {
+      entryViewChange = true;
+      todoView.value = origin.view;
+      return;
+    }
+    await changeOrganizationScope();
+  }
   async function resetTodoView() {
     if (hasPendingWrite.value || todoBatchMutating.value) return;
     const previousQuery = todo.workspaceQuery;
@@ -1216,6 +1366,8 @@
     todo.expandedSubitems = {};
     recentOpen.value = false;
     overviewOverride.value = null;
+    dayOverviewOpen.value = false;
+    dayOrigin.value = null;
     seriesDrawerOpen.value = false;
     todoBatchActionsOpen.value = false;
     openSwipeTodoId.value = '';
@@ -1354,7 +1506,7 @@
   const displayedTodoView = computed<TodoView>(() => {
     const query = todo.appliedQuery;
     if (!query || todoView.value === 'calendar') return todoView.value;
-    return query.presentation === 'series' ? 'list' : query.presentation ?? 'matrix';
+    return query.presentation === 'series' ? 'list' : (query.presentation ?? 'matrix');
   });
   const calendarEntering = computed(
     () => todoView.value === 'calendar' && todo.appliedQuery?.presentation !== 'calendar',
@@ -1366,8 +1518,10 @@
   const updateViewportHeight = () => {
     viewportHeight.value = window.innerHeight;
   };
-  const showTodoOverview = computed(
-    () => !isUnscopedTodoView.value || (overviewOverride.value ?? viewportHeight.value >= 820),
+  const showTodoOverview = computed(() =>
+    isUnscopedTodoView.value
+      ? !bookmark.isMobile && (overviewOverride.value ?? viewportHeight.value >= 820)
+      : dayOverviewOpen.value,
   );
   const isUnscopedTodoView = computed(() => todoView.value === 'calendar' || todoView.value === 'matrix');
   let savedTodoRange: { scope?: string; listId?: string | null } | null = null;
@@ -1703,6 +1857,14 @@
     if (isMobileResourceInbox.value) return inbox.loading;
     return inbox.filterType === 'todo' ? todo.loading : inbox.loading;
   });
+  const todoPending = computed(
+    () => isTodoFocused.value && (pageLoading.value || (todo.refreshing && todoResultsStale.value)),
+  );
+  const todoHint = useLoadingHint(() => todoPending.value, 'todoWorkspace.loadingTasks');
+  const groupHint = useLoadingHint(
+    () => isTodoFocused.value && todo.groups.some((group) => group.loading),
+    'todoWorkspace.loadingMore',
+  );
   const pageLoadFailed = computed(() => {
     if (isMobileTodoPrimary.value) return todo.loadFailed;
     if (isMobileResourceInbox.value) return inbox.loadFailed;
@@ -1734,7 +1896,8 @@
         const next = mergeRangeSelection(selectedTodoIds.value, keys, previous);
         const additions = new Set(keys);
         for (const key of previous) if (!next.has(key)) delete todo.selectedSeriesItems[key];
-        for (const item of selectedTodoItems.value) if (additions.has(item.id)) todo.selectedSeriesItems[item.id] = item;
+        for (const item of selectedTodoItems.value)
+          if (additions.has(item.id)) todo.selectedSeriesItems[item.id] = item;
         selectedTodoIds.value = [...next];
         return true;
       },
@@ -1770,6 +1933,7 @@
   const emptyStateTitle = computed(() => {
     if (inbox.filterType === 'todo') {
       if (todo.filters.scope === 'attention') return t('todoWorkspace.attentionEmptyTitle');
+      if (todoView.value === 'agenda') return t('todoWorkspace.agendaEmpty');
       return todo.status === 'completed' ? t('inbox.todoCompletedEmptyTitle') : t('inbox.todoEmptyTitle');
     }
     if (isInboxGloballyEmpty.value) return t('inbox.emptyTitle');
@@ -1779,6 +1943,7 @@
   const emptyStateDesc = computed(() => {
     if (inbox.filterType === 'todo') {
       if (todo.filters.scope === 'attention') return t('todoWorkspace.attentionEmptyHint');
+      if (todoView.value === 'agenda') return t('todoWorkspace.agendaHint');
       return isMobileTodoPrimary.value ? t('inbox.todoPrimaryEmptyDesc') : t('inbox.todoEmptyDesc');
     }
     if (isInboxGloballyEmpty.value) return t('inbox.emptyDesc');
@@ -1850,6 +2015,12 @@
       badge: todo.overview.allTotal === undefined ? undefined : todo.statusTotals.all,
     },
   ]);
+  const viewIcons: Record<string, string> = {
+    list: icon.common.batchSelect,
+    agenda: icon.todoWorkspace.clock,
+    calendar: icon.todoWorkspace.calendar,
+    matrix: icon.infrastructure.overview,
+  };
   const todoViewOptions = computed(() => [
     { key: 'list', label: t('inbox.todoViewList') },
     { key: 'agenda', label: t('inbox.todoViewAgenda') },
@@ -1883,7 +2054,10 @@
       },
     ],
     scope: () => JSON.stringify([inbox.filterType, router.currentRoute.value.fullPath]),
-    ...arrayRangeOptions(() => inbox.selectedKeys, (keys) => (inbox.selectedKeys = keys)),
+    ...arrayRangeOptions(
+      () => inbox.selectedKeys,
+      (keys) => (inbox.selectedKeys = keys),
+    ),
   });
 
   watch(
@@ -1908,6 +2082,8 @@
       recentCompleted.value = [];
       recentOpen.value = false;
       overviewOverride.value = null;
+      dayOverviewOpen.value = false;
+      dayOrigin.value = null;
       workspaceTags.value = [];
       selectedTodoIds.value = [];
       organizationOpen.value = false;
@@ -1950,7 +2126,11 @@
     await refreshList();
     await openRequestedTodo(requestedTodoId, { listReady: true });
     if (scrollContainer.value) {
-      resizeObserver = new ResizeObserver(updateScrollFade);
+      resizeObserver = new ResizeObserver(([entry]) => {
+        if (entry && scrollContainer.value)
+          scrollContainer.value.style.setProperty('--todo-viewport-height', entry.contentRect.height + 'px');
+        updateScrollFade();
+      });
       resizeObserver.observe(scrollContainer.value);
     }
     scheduleTodoMidnightRefresh();
@@ -2037,6 +2217,7 @@
   async function applyTodoListEntry(scope: 'all' | 'attention') {
     inbox.filterType = 'todo';
     inbox.keyword = '';
+    dayOrigin.value = null;
     todo.focusList(scope, 'pending');
     savedTodoRange = null;
     collapsedGroups.value = {};
@@ -2315,8 +2496,7 @@
         }
         todo.workspaceEnabled = true;
         todo.seriesPresentation = todoView.value === 'list';
-        if (todoView.value === 'agenda' || todoView.value === 'calendar')
-          todo.filters.presentation = todoView.value;
+        if (todoView.value === 'agenda' || todoView.value === 'calendar') todo.filters.presentation = todoView.value;
         else delete todo.filters.presentation;
         const owner = todoCalendarOwnerKey(user);
         if (todo.refreshing || todo.loadingMore) todo.cancelWorkspaceRequest();
@@ -2330,7 +2510,9 @@
             if (generation !== pageRefreshGeneration || owner !== todoCalendarOwnerKey(user)) return false;
           }
         }
-        const freshTags = rangeOnly ? workspaceTags.value : await fetchSelectableTags().catch(() => workspaceTags.value);
+        const freshTags = rangeOnly
+          ? workspaceTags.value
+          : await fetchSelectableTags().catch(() => workspaceTags.value);
         if (generation !== pageRefreshGeneration || owner !== todoCalendarOwnerKey(user)) return false;
         workspaceTags.value = freshTags;
         todo.filters.tagIds = (todo.filters.tagIds || []).filter((id) => freshTags.some((tag) => tag.id === id));
@@ -2416,7 +2598,11 @@
       .catch((error) => {
         if (ensuredCalendarRanges.get(key) !== pending) return;
         ensuredCalendarRanges.delete(key);
-        if (todoView.value === 'calendar' && calendarRange?.startDate === range.startDate && !isCalendarPermissionError(error))
+        if (
+          todoView.value === 'calendar' &&
+          calendarRange?.startDate === range.startDate &&
+          !isCalendarPermissionError(error)
+        )
           message.warning(t('inbox.todoCalendarRangeFailed'));
       });
     ensuredCalendarRanges.set(key, pending);
@@ -2748,8 +2934,8 @@
       deletingKey.value = '';
     }
   }
-  const todoEditorSection = ref<'checklist'>();
-  function openTodoEditor(item: TodoItemType | null = null, section?: 'checklist') {
+  const todoEditorSection = ref<TodoEditorSection>();
+  function openTodoEditor(item: TodoItemType | null = null, section?: TodoEditorSection) {
     if (item?.status === 'completed' || user.adminContext?.mode === 'readonly') return;
     todoEditorSection.value = section;
     openSwipeTodoId.value = '';
@@ -2765,7 +2951,40 @@
     editingTodo.value = item;
     todoEditorVisible.value = true;
   }
+  const run = useTodoRun(todo, previewTodoId);
+  const { preparing: preparingRun, progress: runProgress } = run;
+  const canProcess = computed(
+    () =>
+      isTodoFocused.value &&
+      todoView.value === 'list' &&
+      todo.status === 'pending' &&
+      !props.embedded &&
+      !todoSelectionMode.value &&
+      !hasPendingOperation.value &&
+      !todoResultsStale.value &&
+      !todo.loadFailed &&
+      todo.groups.reduce((count, group) => count + group.nodeCount, 0) > 1,
+  );
+  async function startRun(groupKey?: string) {
+    if (!canProcess.value) return;
+    try {
+      const first = await run.start(groupKey);
+      if (first && canProcess.value && !todoPreviewVisible.value && !todoEditorVisible.value) showPreview(first);
+      else run.reset();
+    } catch {
+      message.error(t('todoWorkspace.loadFailed'));
+    }
+  }
+  function stepRun(direction: 1 | -1) {
+    const item = run.neighbor(direction);
+    if (item) showPreview(item);
+    else todoPreviewVisible.value = false;
+  }
   function openTodoPreview(item: TodoItemType, focusRef = '') {
+    run.reset();
+    showPreview(item, focusRef);
+  }
+  function showPreview(item: TodoItemType, focusRef = '') {
     openSwipeTodoId.value = '';
     scheduleViewRef.value?.closeSwipe();
     previewTodoId.value = item.id;
@@ -2774,6 +2993,8 @@
     todoPreviewVisible.value = true;
   }
   function clearTodoPreview() {
+    if (todoPreviewVisible.value) return;
+    run.reset();
     previewTodoId.value = '';
     previewTodoSeed.value = null;
     previewTodoFocusRef.value = '';
@@ -2791,7 +3012,9 @@
       const result = await todo.setCompleted(item, completed);
       if (result === true) {
         if (!completed) recentCompleted.value = recentCompleted.value.filter((recent) => recent.id !== item.id);
-        if (previewTodoId.value === item.id) {
+        if (previewTodoId.value === item.id && completed) {
+          if (todoPreviewVisible.value) stepRun(1);
+        } else if (previewTodoId.value === item.id) {
           previewTodoSeed.value = todo.items.find((current) => current.id === item.id) || {
             ...item,
             status: completed ? 'completed' : 'pending',
@@ -3114,6 +3337,7 @@
   }
 
   @import (reference) '@/assets/css/workspace-surfaces.less';
+  @import (reference) '@/assets/css/workspace-header.less';
   .inbox-workspace-body,
   .inbox-workspace-main {
     display: contents;
@@ -3145,7 +3369,7 @@
     flex: 0 1 auto;
   }
   .inbox-hero__actions > :deep(.b_btn) {
-    min-height: var(--ui-layout-40, 40px);
+    min-height: var(--ui-control-36, 36px);
   }
   .todo-hero-search {
     width: clamp(var(--ui-layout-180, 180px), 18vw, var(--ui-layout-280, 280px));
@@ -3162,7 +3386,7 @@
     align-items: center;
     margin-bottom: var(--ui-space-12, 12px);
   }
-  .todo-workspace-filters > :last-child {
+  .todo-workspace-filters > .todo-filter-controls {
     width: var(--ui-layout-160, 160px);
   }
   .todo-sidebar-layout :deep(.todo-item) {
@@ -3315,10 +3539,6 @@
     border-radius: 999px;
     background: var(--desc-color);
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--desc-color) 10%, transparent);
-  }
-  .inbox-page--todo-focused .inbox-hero__accent {
-    background: var(--todo-module-color);
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--todo-module-color) 10%, transparent);
   }
   .todo-workspace-toolbar {
     display: flex;
@@ -3506,10 +3726,9 @@
     flex-shrink: 0;
   }
   .inbox-toolbar__right--todo {
-    grid-template-columns: minmax(var(--ui-layout-160, 160px), var(--ui-layout-230, 230px)) var(
-        --ui-layout-120,
-        120px
-      ) auto;
+    grid-template-columns:
+      minmax(var(--ui-layout-160, 160px), var(--ui-layout-230, 230px)) var(--ui-layout-120, 120px)
+      auto;
   }
   .todo-toolbar-control {
     align-self: stretch;
@@ -4402,106 +4621,6 @@
     border-radius: 12px;
     overflow: hidden;
   }
-  @media (min-width: 1200px) {
-    .inbox-page.todo-desktop-columns :deep(.todo-item.is-workspace) {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--ui-space-12, 12px);
-      padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px);
-    }
-    .inbox-page.todo-desktop-columns :deep(.todo-item.is-workspace::before) {
-      display: none;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__body) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) var(--todo-detail-columns);
-      gap: var(--ui-space-5, 5px) var(--todo-column-gap);
-      align-items: center;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__main-line),
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__selection-line) {
-      grid-column: 1;
-      grid-row: 1;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__description) {
-      grid-column: 1;
-      grid-row: 2;
-      margin: 0 0 0 var(--ui-space-30, 30px);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__organization) {
-      grid-column: 2;
-      grid-row: 1 / span 2;
-      min-width: 0;
-      margin: 0;
-      gap: var(--ui-space-8, 8px);
-      flex-wrap: wrap;
-      overflow: hidden;
-      white-space: nowrap;
-      font-size: var(--ui-font-12, 12px);
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__organization > span) {
-      flex: 0 1 auto;
-      color: var(--desc-color);
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__chips) {
-      grid-column: 3;
-      grid-row: 1 / span 2;
-      margin: 0;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__chips),
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__meta),
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__next-reminder) {
-      justify-content: center;
-      text-align: center;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__chips > :not(.todo-priority)) {
-      display: none;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__timing) {
-      display: contents;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__timing > .is-empty) {
-      display: flex;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__next-reminder) {
-      grid-column: 5;
-      grid-row: 1 / span 2;
-      font-size: var(--ui-font-12, 12px);
-      color: var(--desc-color);
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__reminder-prefix) {
-      display: none;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__meta) {
-      grid-column: 4;
-      grid-row: 1 / span 2;
-      margin: 0;
-      font-size: var(--ui-font-12, 12px);
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-subitems) {
-      grid-column: 1 / -1;
-      grid-row: 3;
-      margin-left: var(--ui-space-30, 30px);
-      margin-top: 0;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__actions--desktop) {
-      grid-column: 2;
-      grid-row: 1;
-      margin: 0;
-      align-self: start;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__priority-select) {
-      display: none;
-    }
-    .inbox-page.todo-desktop-columns :deep(.is-workspace .todo-item__actions--desktop > .b-popover) {
-      display: none;
-    }
-  }
   @media (max-width: 1099px) {
     .todo-summary-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4539,16 +4658,6 @@
   .todo-side-panel {
     box-sizing: border-box;
     width: var(--ui-layout-224, 224px);
-  }
-  .inbox-page--todo-focused .inbox-hero {
-    min-height: var(--ui-layout-54, 54px);
-    margin-bottom: var(--ui-space-14, 14px);
-    gap: var(--ui-space-16, 16px);
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  .inbox-page--todo-focused .inbox-hero p {
-    margin-top: var(--ui-space-5, 5px);
   }
   .todo-summary-grid {
     gap: var(--ui-space-16, 16px);
@@ -4639,7 +4748,7 @@
     border-bottom-left-radius: inherit;
     border-bottom-right-radius: inherit;
   }
-  .inbox-page--todo-focused .todo-group > header > .b_btn {
+  .inbox-page--todo-focused .todo-group > header > .b_btn:first-child {
     background: transparent;
     border: 0;
     display: flex;
@@ -4673,60 +4782,23 @@
   .group-folder-icon {
     color: var(--primary-color);
   }
-  .todo-desktop-columns {
-    --todo-organization-width: var(--ui-layout-160, 160px);
-    --todo-priority-width: var(--ui-layout-64, 64px);
-    --todo-time-width: var(--ui-layout-140, 140px);
-    --todo-column-gap: var(--ui-space-12, 12px);
-    --todo-detail-columns: var(--todo-organization-width) var(--todo-priority-width) var(--todo-time-width)
-      var(--todo-time-width);
-  }
-  .todo-group__columns {
-    margin-left: auto;
-    display: grid;
-    grid-template-columns: var(--todo-detail-columns);
-    gap: var(--todo-column-gap);
-    flex-shrink: 0;
-    padding-right: calc(
-      var(--ui-layout-34, 34px) + var(--ui-space-12, 12px) + var(--ui-space-16, 16px) - var(--ui-space-14, 14px)
-    );
-    color: var(--todo-workspace-muted);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
-  }
-  .todo-group__centered-column {
-    text-align: center;
-  }
-  .inbox-page--todo-focused :deep(.is-workspace .todo-priority) {
-    min-width: var(--ui-layout-58, 58px);
-    justify-content: center;
-    border-radius: 999px;
-  }
-  .inbox-page--todo-focused :deep(.is-workspace .todo-priority.is-priority-1) {
-    color: var(--todo-workspace-warning) !important;
-    background: var(--todo-workspace-warning-bg) !important;
-    border-color: var(--todo-workspace-warning) !important;
-  }
-  .inbox-page--todo-focused :deep(.is-workspace .todo-priority.is-priority-2) {
-    color: var(--todo-workspace-danger) !important;
-    background: var(--todo-workspace-danger-bg) !important;
-    border-color: var(--todo-workspace-danger) !important;
-  }
+
   .inbox-page--todo-focused :deep(.is-workspace .todo-item__meta .overdue) {
-    color: var(--todo-workspace-danger);
+    color: var(--danger-color, #cf3550);
   }
-  .inbox-page--todo-focused :deep(.is-workspace .todo-item__organization > span) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-5, 5px);
-  }
-  .inbox-page--todo-focused :deep(.is-workspace .todo-item__organization > span .svg-icon) {
-    color: var(--primary-color);
-  }
-  .inbox-page--todo-focused :deep(.todo-subitems > .b_btn) {
-    color: var(--primary-color);
-    background: var(--todo-navigation-soft-color);
+  .inbox-page--todo-focused :deep(.is-list-row .todo-subitems__toggle.b_btn) {
+    padding: 0 var(--ui-space-5, 5px);
+    height: var(--ui-layout-24, 24px);
+    min-height: var(--ui-layout-24, 24px);
+    gap: var(--ui-space-6, 6px);
+    background: transparent;
+    color: var(--desc-color);
     border: 1px solid transparent;
+  }
+  .inbox-page--todo-focused :deep(.is-list-row .todo-subitems__toggle.b_btn:hover),
+  .inbox-page--todo-focused :deep(.is-list-row .todo-subitems__toggle.b_btn[aria-expanded='true']) {
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
   }
   @media (min-width: 1600px) {
     .todo-sidebar-layout .inbox-workspace-body {
@@ -4755,11 +4827,6 @@
     }
     .todo-summary-card strong {
       font-size: var(--ui-font-28, 28px);
-    }
-  }
-  @media (max-width: 1099px) {
-    .todo-group__columns {
-      display: none;
     }
   }
   .todo-summary-card.is-week .todo-summary-card__icon {
@@ -5031,6 +5098,167 @@
     .todo-group__items :deep(.todo-item) {
       padding: var(--ui-space-12, 12px);
       gap: var(--ui-space-6, 6px);
+    }
+  }
+
+  .todo-side-panel.is-folded {
+    width: var(--ui-layout-56, 56px);
+    flex-basis: var(--ui-layout-56, 56px);
+  }
+  @media (min-width: 768px) {
+    .inbox-page--todo-focused:not(.inbox-page--embedded) {
+      padding-top: 0;
+      padding-inline: var(--workspace-gutter);
+    }
+    .inbox-page--todo-focused .inbox-hero {
+      .workspace-compact-header();
+      margin: 0;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      row-gap: var(--ui-space-8, 8px);
+      min-width: 0;
+    }
+    .inbox-page--todo-focused .inbox-hero__heading {
+      flex: none;
+    }
+    .inbox-page--todo-focused .inbox-hero__title-row {
+      .workspace-title-row();
+
+      .workspace-title-reset {
+        gap: var(--ui-space-8, 8px);
+        letter-spacing: inherit;
+        &:focus-visible {
+          outline: 2px solid var(--workspace-purple-text);
+          outline-offset: -2px;
+        }
+      }
+    }
+    .inbox-hero__actions {
+      margin-left: auto;
+    }
+    .inbox-page:not(.todo-sidebar-layout) .inbox-hero__actions > :deep(.b_btn) {
+      min-height: var(--ui-control-44, 44px);
+    }
+  }
+  .todo-view-label {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .todo-view-switch.tab-container {
+    padding: var(--ui-space-3, 3px);
+    border-radius: 10px;
+    background: var(--workspace-canvas);
+    border: 0;
+    gap: var(--ui-space-2, 2px);
+  }
+  .todo-view-switch :deep(.tab) {
+    box-sizing: border-box;
+    min-width: 0;
+    height: var(--ui-control-30, 30px);
+    line-height: 1;
+    min-height: 0;
+    padding: 0 var(--ui-space-12, 12px);
+    border-radius: var(--ui-space-8, 8px);
+    color: var(--desc-color);
+    border: 1px solid transparent;
+  }
+  .inbox-page:not(.todo-sidebar-layout) .todo-view-switch :deep(.tab) {
+    height: var(--ui-control-38, 38px);
+  }
+  .inbox-page--todo-focused .todo-view-switch :deep(.tab.is-active) {
+    box-shadow: none;
+    background: var(--card-background);
+    color: var(--workspace-purple-text);
+    border-color: var(--surface-border-color);
+  }
+  .todo-view-switch :deep(.tab:focus-visible) {
+    outline: 2px solid var(--workspace-purple-text);
+    outline-offset: -2px;
+  }
+  .inbox-hero__actions.has-scope {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  .todo-tablet-scope {
+    margin-right: auto;
+    max-width: 32%;
+    gap: var(--ui-space-6, 6px);
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .todo-day-context {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin-bottom: var(--ui-space-8, 8px);
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .inbox-page--todo-focused .todo-group > header {
+    min-height: var(--ui-layout-40, 40px);
+    padding: var(--ui-space-3, 3px) var(--ui-space-14, 14px);
+  }
+  .inbox-page--todo-focused .todo-group.is-focus > header {
+    background: linear-gradient(105deg, var(--workspace-purple-selected), var(--workspace-canvas));
+  }
+  .todo-group.is-focus :deep(.group-focus-icon) {
+    color: var(--workspace-purple-text);
+  }
+  .todo-group-chevron {
+    order: -1;
+  }
+  .inbox-page--todo-focused .todo-group > header > .b_btn:first-child {
+    font-size: var(--ui-font-15, 15px);
+  }
+  .todo-group > header .todo-process.b_btn,
+  .todo-workspace-filters .todo-process.b_btn {
+    margin-left: auto;
+    padding: 0 var(--ui-space-6, 6px);
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 500;
+    gap: var(--ui-space-4, 4px);
+    background: transparent;
+    color: var(--desc-color);
+    white-space: nowrap;
+  }
+  .todo-workspace-filters .todo-process.b_btn,
+  .todo-group > header .todo-process.b_btn:hover {
+    color: var(--workspace-purple-text);
+  }
+  .inbox-page--todo-focused .todo-summary-card {
+    min-height: var(--ui-layout-64, 64px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px);
+  }
+  .inbox-page--todo-focused .todo-summary-card__icon {
+    width: var(--ui-layout-36, 36px);
+    height: var(--ui-layout-36, 36px);
+  }
+  .inbox-page--todo-focused .todo-summary-card strong {
+    font-size: var(--ui-font-22, 22px);
+  }
+  @media (max-width: 767px) {
+    .inbox-page--mobile-todo .todo-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--ui-space-6, 6px);
+    }
+    .inbox-page--mobile-todo .todo-summary-card {
+      min-height: var(--ui-layout-42, 42px);
+      padding: var(--ui-space-8, 8px);
+    }
+    .inbox-page--mobile-todo .todo-summary-card small,
+    .inbox-page--mobile-todo .todo-summary-card__icon {
+      display: none;
+    }
+    .inbox-page--mobile-todo .todo-summary-card > div > span {
+      font-size: var(--ui-font-12, 12px);
     }
   }
 </style>

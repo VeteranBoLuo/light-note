@@ -30,7 +30,12 @@ const response = (hash: string, requiredChoices: string[] = []) => ({
 });
 function mount(item?: TodoItem) {
   const submissions: TodoEditorSubmission[] = [];
-  const form = ref<{ submit: () => void; isDirty: () => boolean; revealChecklist: () => Promise<void> }>();
+  const form = ref<{
+    submit: () => void;
+    isDirty: () => boolean;
+    revealChecklist: () => Promise<void>;
+    revealSection: (section: 'time') => Promise<void>;
+  }>();
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({
@@ -77,6 +82,20 @@ describe('simple todo editor submission', () => {
     expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(section.querySelector('.todo-independent-plan')).not.toBeNull();
     expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('每周复盘');
+  });
+
+  it('新建时收起可选字段，直接编辑时间会定位并展开日期，切换不影响草稿', async () => {
+    const { form, host } = mount();
+    const time = host.querySelector<HTMLButtonElement>('.todo-simple-editor__time button')!;
+    const extras = host.querySelector<HTMLButtonElement>('.todo-simple-editor__extras button')!;
+    expect(time.getAttribute('aria-expanded')).toBe('false');
+    expect(extras.getAttribute('aria-expanded')).toBe('false');
+    await form.value!.revealSection('time');
+    expect(time.getAttribute('aria-expanded')).toBe('true');
+    extras.click();
+    await nextTick();
+    expect(extras.getAttribute('aria-expanded')).toBe('true');
+    expect(form.value!.isDirty()).toBe(false);
   });
 
   it('子事项编辑入口展开区域并定位，不修改草稿', async () => {

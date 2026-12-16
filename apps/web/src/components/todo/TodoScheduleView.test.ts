@@ -361,7 +361,8 @@ describe('TodoScheduleView mobile swipe delete', () => {
     expect(host.querySelector('.todo-calendar-daylist')).not.toBeNull();
     expect(schedule.value!.resetView()).toBe(true);
     await nextTick();
-    expect(host.querySelector('.todo-calendar-daylist')).toBeNull();
+    expect(host.querySelector('.todo-calendar-day.is-today.is-selected')).not.toBeNull();
+    expect(host.querySelector('.todo-calendar-daylist')).not.toBeNull();
     expect(host.querySelector('.todo-calendar-grid')).toBe(grid);
     expect(ranges[2]).toEqual(ranges[0]);
     expect(schedule.value!.resetView()).toBe(false);

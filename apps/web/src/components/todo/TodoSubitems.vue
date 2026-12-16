@@ -1,13 +1,19 @@
 <template>
   <section v-if="item.checklist?.length" class="todo-subitems">
+    <h3 v-if="detail" class="todo-subitems__heading">
+      {{ t('todoWorkspace.subitems') }} <span>{{ done }}/{{ item.checklist.length }}</span>
+    </h3>
     <BButton
-      v-if="!detail"
+      v-else
       class="todo-subitems__toggle"
       size="small"
       :aria-expanded="open"
       :aria-controls="panelId"
-      @click="store.expandedSubitems[item.id] = !open"
+      @click.stop="store.expandedSubitems[item.id] = !open"
     >
+      <span class="todo-subitems__meter" aria-hidden="true"
+        ><i :style="{ width: (done / item.checklist.length) * 100 + '%' }"></i
+      ></span>
       <span>{{ t('todoWorkspace.subitems') }} {{ done }}/{{ item.checklist.length }}</span>
       <SvgIcon
         class="todo-subitems__chevron"
@@ -203,5 +209,35 @@
     border: 0;
     border-left: 1px solid var(--workspace-divider);
     border-radius: 0;
+  }
+
+  .todo-subitems__meter {
+    display: inline-flex;
+    overflow: hidden;
+    width: var(--ui-layout-38, 38px);
+    height: var(--ui-space-5, 5px);
+    border-radius: var(--ui-space-4, 4px);
+    background: var(--surface-border-color);
+  }
+  .todo-subitems__meter i {
+    background: var(--workspace-purple-text);
+    border-radius: inherit;
+  }
+  .todo-subitems__heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    margin: 0;
+    font-size: var(--ui-font-14, 14px);
+  }
+  .todo-subitems__heading span {
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-12, 12px);
+  }
+  @media (min-width: 768px) {
+    .todo-subitems__panel .todo-subitems__row {
+      min-height: var(--ui-layout-36, 36px);
+      padding: var(--ui-space-6, 6px) var(--ui-space-4, 4px);
+    }
   }
 </style>

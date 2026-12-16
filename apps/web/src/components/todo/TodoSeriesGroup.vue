@@ -102,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import type { RangeSelectionController } from '@/composables/useRangeSelection';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -160,7 +161,7 @@
     'toggle-complete': [item: TodoItemType, completed: boolean];
     'update-checklist': [item: TodoItemType, checklist: TodoChecklistItem[]];
     preview: [item: TodoItemType];
-    edit: [item: TodoItemType, section?: 'checklist'];
+    edit: [item: TodoItemType, section?: TodoEditorSection];
     delete: [item: TodoItemType];
     'add-to-calendar': [item: TodoItemType];
     snooze: [item: TodoItemType, preset: TodoSnoozePreset];

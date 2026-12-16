@@ -15,7 +15,6 @@ vi.mock('vue-router', async (importOriginal) => ({
 }));
 
 const editorModalSource = readFileSync(resolve(process.cwd(), 'src/components/todo/TodoEditorModal.vue'), 'utf8');
-const previewSource = readFileSync(resolve(process.cwd(), 'src/components/todo/TodoPreviewDrawer.vue'), 'utf8');
 let cleanup: (() => void) | undefined;
 
 const todo: TodoItem = {
@@ -86,6 +85,7 @@ function mountPreview(focusRef = '', item: TodoItem = todo) {
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.unstubAllGlobals();
   routerPush.mockReset();
 });
 
@@ -114,6 +114,22 @@ describe('TodoPreviewDrawer', () => {
     expect(resource?.getAttribute('aria-current')).toBe('true');
   });
 
+  it('手机全屏预览的标题关联对话框，返回只关闭预览并保留编辑、删除入口', async () => {
+    vi.stubGlobal('innerWidth', 390);
+    const { visible, onDelete, onEdit } = mountPreview();
+    await nextTick();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const title = document.getElementById(dialog.getAttribute('aria-labelledby')!)!;
+    expect(title.textContent).toBe(zhCN.inbox.todoPreviewTitle);
+    const header = title.closest('header')!;
+    expect(header.querySelector('[aria-label="删除待办"]')).not.toBeNull();
+    expect(header.querySelector('[aria-label="编辑待办"]')).not.toBeNull();
+    header.querySelector<HTMLButtonElement>('[aria-label="返回"]')!.click();
+    await vi.waitFor(() => expect(visible.value).toBe(false));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('预览内清单可快速勾选，删除与编辑使用带无障碍名称的纯图标按钮', async () => {
     const { visible, onEdit, onDelete, onUpdateChecklist } = mountPreview();
     await nextTick();
@@ -127,7 +143,6 @@ describe('TodoPreviewDrawer', () => {
     expect(editButton.getAttribute('aria-label')).toBe('编辑待办');
     expect(deleteButton.textContent?.trim()).toBe('');
     expect(editButton.textContent?.trim()).toBe('');
-    expect(previewSource).toContain('mobile-header-side-width="96px"');
 
     deleteButton.click();
     expect(onDelete).toHaveBeenCalledWith(todo);

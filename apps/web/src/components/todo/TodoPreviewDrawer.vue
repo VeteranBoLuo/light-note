@@ -1,13 +1,13 @@
 <template>
-  <BDrawer
+  <component
+    :is="inline ? 'aside' : BDrawer"
+    :class="{ 'todo-preview-inline': inline }"
     :open="visible === true"
-    :title="t('inbox.todoPreviewTitle')"
+    :title="inline ? undefined : t('inbox.todoPreviewTitle')"
     :placement="bookmark.isMobile ? 'bottom' : 'right'"
     :mobile-full-screen="bookmark.isMobile"
-    :mobile-centered-header="bookmark.isMobile"
-    mobile-header-side-width="96px"
-    :close-icon="bookmark.isMobile ? icon.arrow_left : undefined"
-    width="var(--ui-layout-600, 600px)"
+    mobile-page-header
+    width="var(--ui-layout-560, 560px)"
     height="100%"
     body-padding="0"
     :mask-closable="true"
@@ -45,7 +45,7 @@
         </BButton>
       </BTooltip>
       <BTooltip
-        v-if="item.status !== 'completed'"
+        v-if="!allowComplete && item.status !== 'completed'"
         :title="t('inbox.editTodo')"
         :disabled="bookmark.isMobile || disabled || deleting"
         :delay="80"
@@ -61,85 +61,125 @@
       </BTooltip>
     </template>
 
-    <div v-auto-scrollbar class="todo-preview">
-      <header class="todo-preview__hero">
-        <div class="todo-preview__eyebrow">
-          <span class="todo-preview__status" :class="`is-${item.status}`">
-            <i aria-hidden="true"></i>
-            {{ statusLabel }}
-          </span>
-          <span class="todo-preview__priority" :class="`is-priority-${item.priority}`">
-            {{ priorityLabel }}
-          </span>
-        </div>
-        <h2>{{ item.title }}</h2>
-      </header>
-
-      <section v-if="item.description" class="todo-preview__section todo-preview__description">
-        <h3>{{ t('inbox.todoDescription') }}</h3>
-        <p>{{ item.description }}</p>
-      </section>
-
-      <TodoSubitems
-        :item="item"
-        detail
-        :disabled="disabled"
-        @update-checklist="emit('update-checklist', item, $event)"
-        @edit="openEditor('checklist')"
-      />
-      <section class="todo-preview__section todo-preview__schedule">
-        <h3>
-          <SvgIcon :src="icon.common.calendar" size="15" aria-hidden="true" />
-          {{ t('inbox.todoPreviewSchedule') }}
-        </h3>
-        <dl>
-          <div v-for="row in scheduleRows" :key="row.key">
-            <dt>{{ row.label }}</dt>
-            <dd>
-              {{ row.value }}
-              <BButton
-                v-if="row.key === 'reminder' && pauseAction"
-                type="text"
-                size="small"
-                :disabled="disabled"
-                @click="emit('reminder-pause', item, pauseAction)"
-              >
-                {{ t(pauseAction === 'resume' ? 'inbox.todoReminderResume' : 'inbox.todoReminderPause') }}
-              </BButton>
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <section
-        v-if="item.resourceRefs?.length"
-        ref="resourceSectionRef"
-        class="todo-preview__section todo-preview__resources"
-        :class="{ 'is-focused': hasFocusedResource }"
-      >
-        <div class="todo-preview__section-head">
-          <h3>{{ t('inbox.todoResourceRefs', { count: item.resourceRefs.length }) }}</h3>
-          <span>{{
-            t(hasFocusedResource ? 'inbox.todoPreviewLocatedResource' : 'inbox.todoPreviewResourceHint')
+    <div class="todo-preview-shell">
+      <div ref="body" v-auto-scrollbar class="todo-preview">
+        <div v-if="progress" class="todo-preview__steps">
+          <BButton type="text" size="small" :disabled="disabled || !progress.previous" @click="emit('step', -1)"
+            ><SvgIcon :src="icon.arrow_left" size="16" />{{ t('todoWorkspace.previousTask') }}</BButton
+          >
+          <span aria-live="polite">{{
+            t('todoWorkspace.processingProgress', { index: progress.index, count: progress.total })
           }}</span>
+          <BButton type="text" size="small" :disabled="disabled || !progress.next" @click="emit('step', 1)"
+            >{{ t('todoWorkspace.nextTask') }}<SvgIcon :src="icon.arrow_right" size="16"
+          /></BButton>
         </div>
-        <TodoResourceLinks
-          :items="item.resourceRefs"
-          :disabled="disabled"
-          :focus-key="hasFocusedResource ? normalizedFocusRef : ''"
-          @open="openResourceRef"
-        />
-      </section>
+        <header class="todo-preview__hero">
+          <div class="todo-preview__eyebrow">
+            <BButton v-if="inline" class="todo-preview__expand" type="text" size="small" @click="emit('preview', item)">
+              {{ t('inbox.todoPreviewTitle') }}<SvgIcon :src="icon.arrow_right" size="14" />
+            </BButton>
+            <span class="todo-preview__status" :class="`is-${item.status}`">
+              <i aria-hidden="true"></i>
+              {{ statusLabel }}
+            </span>
+            <span class="todo-preview__priority" :class="`is-priority-${item.priority}`">
+              {{ priorityLabel }}
+            </span>
+          </div>
+          <h2>{{ item.title }}</h2>
+          <div v-if="item.list || item.tags?.length" class="todo-preview__labels">
+            <span v-if="item.list"><i :style="{ background: item.list.color }"></i>{{ item.list.name }}</span>
+            <span v-for="tag in item.tags" :key="tag.id"># {{ tag.name }}</span>
+          </div>
+        </header>
 
-      <footer class="todo-preview__meta">
-        <span>{{ t('inbox.todoPreviewCreatedAt', { time: formatAbsolute(item.createdAt) }) }}</span>
-        <span>{{ t('inbox.todoPreviewUpdatedAt', { time: formatAbsolute(item.updatedAt) }) }}</span>
+        <section v-if="item.description" class="todo-preview__section todo-preview__description">
+          <h3>{{ t('inbox.todoDescription') }}</h3>
+          <p>{{ item.description }}</p>
+        </section>
+
+        <TodoSubitems
+          :item="item"
+          detail
+          :disabled="disabled"
+          @update-checklist="emit('update-checklist', item, $event)"
+          @edit="openEditor('checklist')"
+        />
+        <section class="todo-preview__section todo-preview__schedule">
+          <h3>
+            <SvgIcon :src="icon.common.calendar" size="15" aria-hidden="true" />
+            {{ t('inbox.todoPreviewSchedule') }}
+          </h3>
+          <dl>
+            <div v-for="row in scheduleRows" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd>
+                {{ row.value }}
+                <BButton
+                  v-if="row.key === 'reminder' && pauseAction"
+                  type="text"
+                  size="small"
+                  :disabled="disabled"
+                  @click="emit('reminder-pause', item, pauseAction)"
+                >
+                  {{ t(pauseAction === 'resume' ? 'inbox.todoReminderResume' : 'inbox.todoReminderPause') }}
+                </BButton>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          v-if="item.resourceRefs?.length"
+          ref="resourceSectionRef"
+          class="todo-preview__section todo-preview__resources"
+          :class="{ 'is-focused': hasFocusedResource }"
+        >
+          <div class="todo-preview__section-head">
+            <h3>{{ t('inbox.todoResourceRefs', { count: item.resourceRefs.length }) }}</h3>
+            <span>{{
+              t(hasFocusedResource ? 'inbox.todoPreviewLocatedResource' : 'inbox.todoPreviewResourceHint')
+            }}</span>
+          </div>
+          <TodoResourceLinks
+            :items="item.resourceRefs"
+            :disabled="disabled"
+            :focus-key="hasFocusedResource ? normalizedFocusRef : ''"
+            @open="openResourceRef"
+          />
+        </section>
+
+        <footer class="todo-preview__meta">
+          <span>{{ t('inbox.todoPreviewCreatedAt', { time: formatAbsolute(item.createdAt) }) }}</span>
+          <span>{{ t('inbox.todoPreviewUpdatedAt', { time: formatAbsolute(item.updatedAt) }) }}</span>
+        </footer>
+      </div>
+      <footer v-if="allowComplete && item.status === 'pending'" class="todo-preview__footer">
+        <BButton v-if="!item.checklist?.length" type="text" :disabled="disabled" @click="openEditor('checklist')"
+          ><SvgIcon :src="icon.common.plus" size="14" />{{ t('todoWorkspace.subitems') }}</BButton
+        >
+        <BButton :disabled="disabled || deleting" @click="openEditor()"
+          ><SvgIcon :src="icon.table_edit" size="16" />{{ t('inbox.editTodo') }}</BButton
+        >
+        <BButton
+          class="todo-preview__complete"
+          type="primary"
+          :loading="reopening"
+          :disabled="disabled || deleting"
+          @click="emit('complete', item)"
+        >
+          <SvgIcon :src="icon.todoWorkspace.checkSquare" size="17" />{{
+            t(progress?.next ? 'todoWorkspace.completeNext' : 'todoWorkspace.markDone')
+          }}
+        </BButton>
       </footer>
     </div>
-  </BDrawer>
+  </component>
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import TodoSubitems from './TodoSubitems.vue';
   import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -168,15 +208,21 @@
       disabled?: boolean;
       deleting?: boolean;
       reopening?: boolean;
+      inline?: boolean;
+      allowComplete?: boolean;
+      progress?: { index: number; total: number; previous: boolean; next: boolean };
       focusRef?: string;
     }>(),
     { disabled: false, deleting: false, reopening: false, focusRef: '' },
   );
   const visible = defineModel<boolean>('visible');
   const emit = defineEmits<{
-    edit: [item: TodoItem, section?: 'checklist'];
+    edit: [item: TodoItem, section?: TodoEditorSection];
     delete: [item: TodoItem];
     reopen: [item: TodoItem];
+    complete: [item: TodoItem];
+    preview: [item: TodoItem];
+    step: [direction: -1 | 1];
     'update-checklist': [item: TodoItem, checklist: TodoChecklistItem[]];
     'reminder-pause': [item: TodoItem, action: TodoReminderPauseAction];
     closed: [];
@@ -185,6 +231,13 @@
   const { pausedUntilLabel, pauseAction } = useTodoReminderPresentation(() => props.item);
   const router = useRouter();
   const bookmark = bookmarkStore();
+  const body = ref<HTMLElement | null>(null);
+  watch(
+    () => props.item.id,
+    () => {
+      if (body.value) body.value.scrollTop = 0;
+    },
+  );
   const resourceSectionRef = ref<HTMLElement | null>(null);
   const normalizedFocusRef = computed(() => String(props.focusRef || '').trim());
   const hasFocusedResource = computed(() =>
@@ -298,8 +351,9 @@
     emit('delete', props.item);
   }
 
-  function openEditor(section?: 'checklist') {
+  function openEditor(section?: TodoEditorSection) {
     if (props.item.status === 'completed') return;
+    if (props.inline) return emit('edit', props.item, section);
     const itemSnapshot = JSON.parse(JSON.stringify(props.item)) as TodoItem;
     void closeCurrentMobileOverlayThen(
       () => (visible.value = false),
@@ -311,6 +365,7 @@
     const noteReturnPath = resolveTodoResourceReturnPath(router.currentRoute.value.fullPath, props.item.id, resource);
     const target = resolveResourceRoute(resource, { noteReturnPath });
     if (!target) return;
+    if (props.inline) return void router.push(target);
     void closeCurrentMobileOverlayThen(
       () => (visible.value = false),
       () => router.push(target),
@@ -320,13 +375,15 @@
 
 <style scoped lang="less">
   .todo-preview {
-    min-height: 100%;
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
     display: grid;
     align-content: start;
     gap: var(--ui-space-14, 14px);
     padding: var(--ui-space-20, 20px) var(--ui-space-22, 22px) var(--ui-space-28, 28px);
     box-sizing: border-box;
-    background: var(--page-background-color, var(--background-color));
+    background: var(--background-color);
   }
 
   :deep(.b_btn.todo-preview__action) {
@@ -361,9 +418,7 @@
 
   .todo-preview__hero,
   .todo-preview__section {
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
-    border-radius: 16px;
-    background: var(--card-background, var(--background-color));
+    min-width: 0;
   }
 
   .todo-preview__resources.is-focused {
@@ -379,7 +434,7 @@
     display: grid;
     gap: var(--ui-space-8, 8px);
     padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
-    border-top: 3px solid var(--todo-accent-color, var(--primary-color));
+    overflow-wrap: anywhere;
   }
 
   .todo-preview__hero h2 {
@@ -545,5 +600,88 @@
     .todo-preview__schedule dl > div {
       grid-template-columns: var(--ui-layout-92, 92px) minmax(0, 1fr);
     }
+  }
+
+  .todo-preview-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .todo-preview__steps,
+  .todo-preview__footer,
+  .todo-preview__labels,
+  .todo-preview__labels span {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+  }
+  .todo-preview__labels,
+  .todo-preview__steps {
+    font-size: var(--ui-font-13, 13px);
+    color: var(--desc-color);
+    flex-wrap: wrap;
+  }
+  .todo-preview__labels i {
+    width: var(--ui-space-8, 8px);
+    height: var(--ui-space-8, 8px);
+    flex-shrink: 0;
+    border-radius: 50%;
+  }
+  .todo-preview__steps {
+    justify-content: space-between;
+    padding: var(--ui-space-6, 6px);
+    background: var(--workspace-canvas);
+    border-radius: var(--ui-space-10, 10px);
+  }
+  .todo-preview__footer {
+    justify-content: flex-end;
+    border-top: 1px solid var(--surface-border-color);
+    padding: var(--ui-space-12, 12px) var(--ui-space-20, 20px)
+      max(var(--ui-space-12, 12px), env(safe-area-inset-bottom));
+  }
+  .todo-preview .todo-preview__hero,
+  .todo-preview .todo-preview__section {
+    padding: 0;
+    border-radius: 0;
+  }
+  .todo-preview .todo-preview__schedule,
+  .todo-preview .todo-preview__resources {
+    padding-top: var(--ui-space-16, 16px);
+    border-top: 1px solid var(--surface-border-color);
+  }
+  .todo-preview .todo-preview__resources.is-focused {
+    border-color: var(--primary-color);
+  }
+  .todo-preview .todo-preview__description h3 {
+    display: none;
+  }
+  .todo-preview .todo-preview__hero h2 {
+    font-size: var(--ui-font-22, 22px);
+    line-height: 1.45;
+  }
+
+  .todo-preview-inline {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    min-width: 0;
+    height: calc(var(--todo-viewport-height, 60vh) - var(--ui-space-12, 12px));
+    min-height: var(--ui-layout-240, 240px);
+    box-sizing: border-box;
+    border: 1px solid var(--surface-border-color);
+    border-radius: var(--ui-space-14, 14px);
+    overflow: hidden;
+    background: var(--card-background);
+  }
+  .todo-preview__expand {
+    order: 3;
+    margin-left: auto;
+  }
+  .todo-preview__footer {
+    flex-wrap: wrap;
+  }
+  .todo-preview__footer > .text_btn {
+    margin-right: auto;
   }
 </style>

@@ -137,7 +137,7 @@
       </div>
     </section>
 
-    <section class="todo-independent-plan__step">
+    <section ref="reminderSection" class="todo-independent-plan__step">
       <header class="todo-independent-plan__step-head">
         <div>
           <strong>{{ t('inbox.todoGuidedReminderTitle') }}</strong>
@@ -259,7 +259,9 @@
         @click="moreSettingsOpen = !moreSettingsOpen"
       >
         <strong>{{ t('inbox.todoGuidedMoreTitle') }}</strong>
-        <span class="todo-independent-plan__zone">{{ timezoneOptions.find(option => option.value === planTiming.timezone)?.label || planTiming.timezone }}</span>
+        <span class="todo-independent-plan__zone">{{
+          timezoneOptions.find((option) => option.value === planTiming.timezone)?.label || planTiming.timezone
+        }}</span>
         <SvgIcon class="todo-independent-plan__chevron" :src="icon.noteTree.chevron" size="16" aria-hidden="true" />
       </BButton>
       <BCollapse :open="moreSettingsOpen" id="todo-independent-plan-more-fields">
@@ -308,6 +310,8 @@
       needsPastPolicy: false,
     },
   );
+  const reminderSection = ref<HTMLElement | null>(null);
+  defineExpose({ revealReminder: () => reminderSection.value?.scrollIntoView?.({ block: 'start' }) });
   const timingFieldsRef = ref<HTMLElement | null>(null);
   const startFieldRef = ref<HTMLElement | null>(null);
   const dueFieldRef = ref<HTMLElement | null>(null);
@@ -1005,7 +1009,6 @@
       padding-inline: var(--ui-space-6, 6px);
       font-size: var(--ui-font-12, 12px);
     }
-
   }
 
   html.light-note-mobile-rendering .todo-independent-plan__choices :deep(.b_btn.is-active),

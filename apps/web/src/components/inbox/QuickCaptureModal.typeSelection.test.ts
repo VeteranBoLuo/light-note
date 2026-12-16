@@ -180,6 +180,29 @@ describe.each([false, true])('快速添加类型选择 · mobile=%s', (isMobile)
     layout.isDesktop = !isMobile;
   });
 
+  it('在工作台打开时阻止浏览器打开文件，关闭和卸载后释放监听', async () => {
+    const { host, visible } = mount();
+    function prevented(target: Element, type: string, types = ['Files']) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, dropEffect: 'copy' } });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    expect(prevented(host.querySelector('.capture-intro')!, 'dragover')).toBe(true);
+    expect(prevented(document.body, 'drop')).toBe(true);
+    expect(prevented(document.body, 'drop', ['text/plain'])).toBe(false);
+    visible.value = false;
+    await nextTick();
+    expect(prevented(document.body, 'drop')).toBe(false);
+    visible.value = true;
+    await nextTick();
+    expect(prevented(document.body, 'drop')).toBe(true);
+    cleanup?.();
+    cleanup = undefined;
+    expect(prevented(document.body, 'dragover')).toBe(false);
+    expect(prevented(document.body, 'drop')).toBe(false);
+  });
+
   it('明确从笔记入口打开时，首次挂载粘贴网址仍保留笔记和原文', async () => {
     const { host } = mount();
     await pasteText(host, 'https://example.com/reference');

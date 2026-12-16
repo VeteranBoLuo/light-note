@@ -4,8 +4,7 @@
     :title="shellTitle"
     :placement="bookmark.isMobile ? 'bottom' : 'right'"
     :mobile-full-screen="bookmark.isMobile"
-    :mobile-centered-header="bookmark.isMobile"
-    :close-icon="bookmark.isMobile ? icon.arrow_left : undefined"
+    mobile-page-header
     width="min(var(--ui-layout-1280, 1280px), 94vw)"
     height="100%"
     body-padding="0"
@@ -31,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TodoEditorSection } from '@/components/todo/todoDraftNormalizer';
   import useTodoStore from '@/store/todo';
   import { computed, nextTick, ref, watch } from 'vue';
   import { confirmTodoDiscard } from './confirmTodoDiscard';
@@ -52,14 +52,13 @@
   } from '@/api/todoApi';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import { bookmarkStore } from '@/store';
-  import icon from '@/config/icon';
   import { resolveResourceRoute, resolveTodoResourceReturnPath } from '@/utils/resourceNavigation';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
 
   const props = defineProps<{
     item?: TodoItem | null;
     initialValues?: TodoCreateInitialValues;
-    initialSection?: 'checklist';
+    initialSection?: TodoEditorSection;
   }>();
   const visible = defineModel<boolean>('visible');
   const emit = defineEmits<{
@@ -70,15 +69,18 @@
   const router = useRouter();
   const bookmark = bookmarkStore();
   const saving = ref(false);
-  const simpleFormRef = ref<{ isDirty: () => boolean; revealChecklist: () => Promise<void> } | null>(null);
+  const simpleFormRef = ref<{
+    isDirty: () => boolean;
+    revealSection: (section: TodoEditorSection) => Promise<void>;
+  } | null>(null);
   // 表单挂载后，定位到本次入口指定的内容区域。
   watch(
     [visible, simpleFormRef, () => props.initialSection],
     async () => {
-      if (!visible.value || props.initialSection !== 'checklist') return;
+      if (!visible.value || !props.initialSection) return;
       await nextTick();
-      if (!visible.value || props.initialSection !== 'checklist') return;
-      await simpleFormRef.value?.revealChecklist();
+      if (!visible.value || !props.initialSection) return;
+      await simpleFormRef.value?.revealSection(props.initialSection);
     },
     { flush: 'post' },
   );

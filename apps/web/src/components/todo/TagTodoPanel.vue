@@ -1,14 +1,14 @@
 <template>
-  <section class="tag-todo-panel" :aria-label="t('todoWorkspace.tagTodos')">
+  <section class="tag-todo-panel" :aria-busy="loading" :aria-label="t('todoWorkspace.tagTodos')">
     <BTabs v-model:active-tab="status" :options="options" variant="pill" />
     <p v-if="failed" role="alert"
       >{{ t('todoWorkspace.loadFailed') }} <BButton @click="load(false)">{{ t('common.retry') }}</BButton></p
     >
-    <BLoading v-if="loading && !items.length" loading inline :title="t('common.loading')" />
-    <p v-else-if="!items.length && !failed">{{ t('todoWorkspace.empty') }}</p>
+    <p v-if="!loading && !items.length && !failed">{{ t('todoWorkspace.empty') }}</p>
     <BButton
       v-for="item in items"
       :key="item.id"
+      :inert="replacing || undefined"
       block
       class="tag-todo-panel__row"
       @click="router.push({ path: '/inbox', query: { tab: 'todo', todoId: item.id } })"
@@ -21,12 +21,14 @@
       <small v-if="item.list">{{ item.list.name }}</small>
       <small>{{ t(item.status === 'completed' ? 'inbox.todoCompleted' : 'inbox.todoPending') }}</small>
     </BButton>
+    <BLoading v-if="loadingHint" loading inline :title="loadingHint" />
     <BButton v-if="nextCursor" :loading="loading" @click="load(true)">{{ t('todoWorkspace.more') }}</BButton>
   </section>
 </template>
 <script setup lang="ts">
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useRouter } from 'vue-router';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -46,6 +48,8 @@
     nextCursor = ref<string | null>(null),
     loading = ref(false),
     failed = ref(false);
+  const replacing = computed(() => loading.value && !nextCursor.value);
+  const loadingHint = useLoadingHint(() => replacing.value);
   const totals = ref({ pending: 0, completed: 0, all: 0 });
   let sequence = 0;
   const options = computed(() =>
@@ -73,15 +77,21 @@
       nextCursor.value = res.data.nextCursor;
       totals.value = res.data.statusTotals;
     } catch {
-      if (current === sequence) failed.value = true;
+      if (current === sequence) {
+        if (!append) items.value = [];
+        failed.value = true;
+      }
     } finally {
       if (current === sequence) loading.value = false;
     }
   }
   watch(
     () => [props.tagId, status.value, user.id, store.organizationEpoch],
-    () => {
-      items.value = [];
+    ([tag, , owner, epoch], previous) => {
+      if (!previous || tag !== previous[0] || owner !== previous[2] || epoch !== previous[3]) {
+        items.value = [];
+        totals.value = { pending: 0, completed: 0, all: 0 };
+      }
       nextCursor.value = null;
       void load();
     },

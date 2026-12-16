@@ -47,7 +47,7 @@
       </section>
       <p v-if="error" class="todo-plan-preview__error" role="alert">{{ error }}</p>
       <section v-if="preview" class="todo-plan-preview__schedule">
-        <strong>{{ preview.displaySummary.title }}</strong>
+        <strong>{{ editing && !independent ? t('todoWorkspace.editSummary') : preview.displaySummary.title }}</strong>
         <p>{{ preview.displaySummary.range }}</p>
         <p v-if="preview.displaySummary.timing"
           >{{ preview.displaySummary.timing
@@ -93,7 +93,7 @@
       </dl>
       <div v-if="!preview" class="todo-plan-preview__empty">
         <strong>{{ fallbackTitle }}</strong>
-        <p v-if="!error">{{ t('inbox.todoPlanPreviewFillHint') }}</p>
+        <p v-if="!error && !editing">{{ t('inbox.todoPlanPreviewFillHint') }}</p>
       </div>
     </div>
   </BCard>
@@ -114,6 +114,7 @@
       dueNextDay?: boolean;
       organization?: { listName: string; tags: Array<{ id: string; name: string }> };
       error?: string;
+      editing?: boolean;
       independent?: boolean;
       task?: {
         title: string;
@@ -160,7 +161,11 @@
   );
   const checklistDone = computed(() => previewChecklist.value.filter((item) => item.done).length);
   const fallbackTitle = computed(() =>
-    props.independent ? t('inbox.todoIndependentPreviewFallback') : t('inbox.todoSinglePreviewFallback'),
+    props.editing
+      ? t('todoWorkspace.editSummary')
+      : props.independent
+        ? t('inbox.todoIndependentPreviewFallback')
+        : t('inbox.todoSinglePreviewFallback'),
   );
 </script>
 

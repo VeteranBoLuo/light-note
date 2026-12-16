@@ -1,12 +1,6 @@
 <template>
   <main class="todo-create-page">
-    <header class="todo-create-page__header">
-      <BButton class="todo-create-page__back" :aria-label="t('common.back')" @click="leave">
-        <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
-      </BButton>
-      <h1>{{ t('inbox.createTodo') }}</h1>
-      <span aria-hidden="true"></span>
-    </header>
+    <MobilePageHeader class="todo-create-page__header" :title="t('inbox.createTodo')" @back="leave" />
     <div v-auto-scrollbar class="todo-create-page__body">
       <TodoSimpleEditorForm
         ref="formRef"
@@ -22,13 +16,13 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import useTodoStore from '@/store/todo';
   import { onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter, onBeforeRouteLeave } from 'vue-router';
   import { confirmTodoDiscard } from '@/components/todo/confirmTodoDiscard';
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import TodoSimpleEditorForm from '@/components/todo/TodoSimpleEditorForm.vue';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
@@ -39,7 +33,7 @@
     type TodoEditorSubmission,
     type TodoPlanFeatureState,
   } from '@/api/todoApi';
-  import icon from '@/config/icon';
+
 
   const { t } = useI18n();
   const router = useRouter();
@@ -67,6 +61,8 @@
       // 保留随版本发布的默认值，后端仍会做最终功能开关校验。
     }
   });
+
+  useMobileTopBar(['todoCreate'], { ownTopBar: true, onBack: leave });
 
   function leave() {
     if (saving.value) return;
@@ -110,37 +106,8 @@
   }
 
   .todo-create-page__header {
-    position: relative;
-    min-height: calc(var(--ui-layout-56, 56px) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) var(--ui-space-12, 12px) 0;
-    box-sizing: border-box;
-    display: grid;
-    grid-template-columns: var(--ui-control-44, 44px) minmax(0, 1fr) var(--ui-control-44, 44px);
-    align-items: center;
-    flex: 0 0 auto;
-    border-bottom: 1px solid var(--surface-divider-color);
-    background: inherit;
-  }
-
-  .todo-create-page__header h1 {
-    margin: 0;
-    overflow: hidden;
-    color: var(--text-color);
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 700;
-    line-height: 1;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .todo-create-page__back {
-    width: var(--ui-control-44, 44px);
-    min-width: var(--ui-control-44, 44px);
-    height: var(--ui-control-44, 44px);
-    padding: 0;
-    color: var(--text-color);
-    background: transparent !important;
+    margin-top: env(safe-area-inset-top);
+    box-shadow: inset 0 -1px var(--surface-divider-color);
   }
 
   .todo-create-page__body {
