@@ -43,7 +43,7 @@
                 @click="selectItem(item)"
               >
                 <span v-if="item.icon" class="b-action-menu__icon" aria-hidden="true">
-                  <SvgIcon :src="item.icon" size="15" />
+                  <SvgIcon :src="item.icon" :color="item.iconColor" size="15" />
                 </span>
                 <span class="b-action-menu__label">{{ item.label }}</span>
               </BButton>

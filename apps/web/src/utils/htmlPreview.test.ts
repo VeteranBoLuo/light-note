@@ -60,6 +60,25 @@ describe('HTML preview sandbox policy', () => {
     expect(result).toMatch(/^<html style><script data-light-note-anchor-bridge>[\s\S]*<\/script><!-- Page saved/);
   });
 
+  it('prevents file navigation inside the preview without claiming text or overriding a handled drop', () => {
+    const dom = new JSDOM(buildHtmlPreviewDocument('<body>预览</body>'), { runScripts: 'dangerously' });
+    const target = dom.window.document.body;
+    const drag = (type: string, types: string[]) => {
+      const event = new dom.window.Event(type, { bubbles: true, cancelable: true });
+      const dataTransfer = { types, dropEffect: 'copy' };
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      target.dispatchEvent(event);
+      return { prevented: event.defaultPrevented, effect: dataTransfer.dropEffect };
+    };
+    expect(drag('dragover', ['Files'])).toEqual({ prevented: true, effect: 'none' });
+    expect(drag('drop', ['Files']).prevented).toBe(true);
+    expect(drag('dragover', ['text/plain']).prevented).toBe(false);
+    expect(drag('drop', ['text/plain']).prevented).toBe(false);
+    target.addEventListener('dragover', (event) => event.preventDefault());
+    expect(drag('dragover', ['Files'])).toEqual({ prevented: true, effect: 'copy' });
+    dom.window.close();
+  });
+
   it('scrolls to a percent-encoded legacy name anchor inside the isolated document', () => {
     const source =
       '<!doctype html><a href="#%E7%AB%A0%E8%8A%82"><span>章节目录</span></a><div></div><a name="章节">正文</a>';

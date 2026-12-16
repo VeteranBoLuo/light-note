@@ -56,6 +56,7 @@
   import SvgIcon from './SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
+  const props = withDefaults(defineProps<{ autoCloseMs?: number }>(), { autoCloseMs: 12000 });
   const value = defineModel<Receipt | null>({ required: true });
   const { t } = useI18n();
   const expanded = ref(false);
@@ -77,7 +78,7 @@
       if (!receipt || receipt.persistent || receipt.tone === 'warning' || open || hover || focus) return;
       const timer = setTimeout(() => {
         value.value = null;
-      }, 12000);
+      }, props.autoCloseMs);
       cleanup(() => clearTimeout(timer));
     },
     { immediate: true },

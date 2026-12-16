@@ -49,7 +49,19 @@
           @pointerdown="startResize"
           @keydown="handleResizeKeydown"
         />
+        <MobilePageHeader
+          v-if="mobilePageHeader && mobileFullScreen && isMobileLayout"
+          class="b-drawer-page-header"
+          :title-id="drawerTitleId"
+          :title="title"
+          :back-label="closeLabel"
+          :back-disabled="closeDisabled"
+          @back="handleClose"
+        >
+          <slot name="header-actions" />
+        </MobilePageHeader>
         <div
+          v-else
           class="b-drawer-header"
           :class="{ 'b-drawer-header--centered': mobileCenteredHeader }"
           :style="
@@ -92,6 +104,7 @@
 </template>
 
 <script lang="ts" setup>
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted, getCurrentInstance } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -125,6 +138,7 @@
       fullScreen?: boolean;
       mobileFullScreen?: boolean;
       mobileCenteredHeader?: boolean;
+      mobilePageHeader?: boolean;
       mobileHeaderSideWidth?: string;
       closeIcon?: string;
       destroyOnClose?: boolean;
@@ -708,6 +722,10 @@
     pointer-events: none;
   }
 
+  .b-drawer-page-header {
+    margin-top: env(safe-area-inset-top);
+    box-shadow: inset 0 -1px var(--surface-divider-color);
+  }
   .b-drawer-header.b-drawer-header--centered {
     display: grid;
     grid-template-columns:

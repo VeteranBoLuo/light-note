@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import BLoading from './BLoading.vue';
@@ -48,6 +48,38 @@ describe('BLoading bar', () => {
 });
 
 describe('BLoading shared data feedback', () => {
+  it('延迟提示不延迟忙碌语义，快请求不闪，慢请求完成立即恢复', async () => {
+    vi.useFakeTimers();
+    const host = document.createElement('div');
+    const busy = ref(true);
+    const app = createApp({
+      render: () => h(BLoading, { delayed: true, loading: busy.value, title: '加载资料' }, () => '内容'),
+    });
+    app.use(createI18n({ legacy: false, locale: 'zh', messages: { zh: { common: { stillLoading: '请继续等待', loading: '加载中' } } } }));
+    app.mount(host);
+    const status = () => host.querySelector('[role="status"]');
+    try {
+      expect(host.querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+      await vi.advanceTimersByTimeAsync(120);
+      busy.value = false;
+      await nextTick();
+      busy.value = true;
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(199);
+      expect(status()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(status()?.textContent).toContain('加载资料');
+      await vi.advanceTimersByTimeAsync(2800);
+      expect(status()?.textContent).toContain('请继续等待');
+      busy.value = false;
+      await nextTick();
+      expect(status()).toBeNull();
+    } finally {
+      app.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('自定义插画指示器沿用加载状态与无障碍语义，不额外显示通用圆点', () => {
     const host = document.createElement('div');
     const app = createApp({ render: () => h(BLoading, { loading: true, inline: true, title: '唤醒庄园' }, {

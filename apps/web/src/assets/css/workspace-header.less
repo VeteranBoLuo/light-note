@@ -1,0 +1,16 @@
+// 桌面与平板的工作区页头。操作换行时，标题仍按首行的高度居中。
+.workspace-compact-header(@inline-padding: 0) {
+  --header-height: var(--ui-layout-72, 72px);
+  --header-inset: var(--ui-space-14, 14px);
+  box-sizing: border-box;
+  min-height: var(--header-height);
+  padding: var(--header-inset) @inline-padding;
+}
+
+.workspace-title-row() {
+  min-height: calc(var(--header-height) - 2 * var(--header-inset));
+
+  h1 {
+    font-size: var(--ui-font-26, 26px);
+  }
+}

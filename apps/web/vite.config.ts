@@ -24,6 +24,10 @@ export default defineConfig(({ command, mode }) => {
   // 避免缺失或误配 .env 时把调试请求、游客在线状态写入生产运行时。
   if (command === 'serve') assertLocalViteBackend(env.VITE_ENV);
   return {
+    // 只从应用入口扫描，避免本地历史 HTML 产物中的失效引用中断预构建。
+    optimizeDeps: {
+      entries: ['index.html'],
+    },
     esbuild: {
       pure: ['console.log'], // 构建时删除 console.log
       drop: ['debugger'], // 构建时删除 debugger
@@ -34,6 +38,15 @@ export default defineConfig(({ command, mode }) => {
       manifest: true,
     },
     plugins: [
+      {
+        name: 'lightnote-dev-cache',
+        apply: 'serve',
+        // 在 CLI 参数合并后隔离各端口的预构建产物，避免并行服务互相替换依赖。
+        config(config) {
+          const port = config.server?.port ?? 5173;
+          if (!config.cacheDir) return { cacheDir: `node_modules/.vite/dev-${port}` };
+        },
+      },
       manorRuntime(),
       pdfJsCmaps(),
       imageRepairModel(),

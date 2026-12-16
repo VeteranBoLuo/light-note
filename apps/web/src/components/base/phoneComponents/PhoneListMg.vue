@@ -29,11 +29,12 @@
         <slot name="filter" />
       </div>
       <slot name="before-list" />
-      <div v-range-selection-scroll="rangeSelection" class="list-body">
+      <div v-range-selection-scroll="rangeSelection" class="list-body" @scroll="handleScroll">
         <div
           v-if="loading"
+          v-show="loadingHint"
           class="phone-list-skeleton"
-          :aria-label="$t('bookmarkMg.loadingState.title')"
+          :aria-label="loadingHint"
           aria-busy="true"
         >
           <MobileListSurface>
@@ -91,15 +92,20 @@
           </BButton>
           <BButton v-else size="small" type="primary" @click="$emit('add')">{{ $t('common.add') }}</BButton>
         </div>
+        <BButton v-if="!loading && !error && hasMore" class="next-page" :loading="loadingMore" @click="emit('more')">
+          {{ $t(moreError ? 'bookmarkMg.retryPage' : 'common.loadMore') }}
+        </BButton>
       </div>
     </div>
   </ResourcePageShell>
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import type { RangeSelectionController } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
-  import { computed, ref, watch, type PropType } from 'vue';
+  import { isNearResourceScrollEnd } from '@/utils/resourcePagination';
+  import { computed, watch, type PropType } from 'vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import MobileListRow from '@/components/mobile/MobileListRow.vue';
   import MobileListSurface from '@/components/mobile/MobileListSurface.vue';
@@ -111,6 +117,10 @@
   import { backRouterPage } from '@/utils/common';
 
   const props = defineProps({
+    remoteSearch: Boolean,
+    hasMore: Boolean,
+    moreError: Boolean,
+    loadingMore: Boolean,
     hasFilters: Boolean,
     rangeSelection: { type: Object as PropType<RangeSelectionController>, default: undefined },
     title: {
@@ -151,28 +161,28 @@
     },
   });
   const emit = defineEmits<{
+    (event: 'more'): void;
     (event: 'add'): void;
     (event: 'clear-filters'): void;
     (event: 'retry'): void;
     (event: 'item-click', item: Record<string, any>): void;
     (event: 'visible-items-change', items: Record<string, any>[]): void;
   }>();
-  const searchValue = ref('');
+  const loadingHint = useLoadingHint(() => props.loading, 'bookmarkMg.loadingState.title');
+  const searchValue = defineModel<string>('search', { default: '' });
+  function handleScroll(event: Event) {
+    if (!props.hasMore || props.loadingMore || props.moreError || props.error || props.loading) return;
+    if (isNearResourceScrollEnd(event.currentTarget as HTMLElement)) emit('more');
+  }
   const hasSearch = computed(() => props.hasFilters || Boolean(searchValue.value.trim()));
   function clearFilters() {
     searchValue.value = '';
     emit('clear-filters');
   }
   const dataList = computed(() => {
-    if (hasSearch.value) {
-      return props.listData.filter((data: any) => {
-        return String(data?.name || '')
-          .toLowerCase()
-          .includes(searchValue.value.toLowerCase());
-      });
-    } else {
-      return props.listData;
-    }
+    const keyword = searchValue.value.trim().toLowerCase();
+    if (props.remoteSearch || !keyword) return props.listData;
+    return props.listData.filter(item => String(item.name || '').toLowerCase().includes(keyword));
   });
   watch(
     [dataList, () => props.loading, () => props.error],
@@ -224,6 +234,7 @@
     -webkit-overflow-scrolling: touch;
     border-radius: var(--mobile-surface-radius, 16px);
   }
+  .next-page { flex: none; margin-top: var(--ui-space-12, 12px); }
   .list-body :deep(> .mobile-list-surface) {
     flex: 0 0 auto;
   }

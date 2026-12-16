@@ -1,6 +1,252 @@
 const achievementGlyph = (content: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${content}</g></svg>`;
 
+// 文件图标的上半部区分用途，下半部保留格式简称。所有图形和文字均来自下方静态配置。
+const fileMarks = {
+  document: 'M7 5h8M7 8.5h10M7 12h6',
+  sheet: 'M7 5h10v7H7zM7 8.5h10M11 5v7',
+  slides: 'M7 5h10v6H7zM12 11v2M6 5h12',
+  code: 'm9 5.5-3 3 3 3m6-6 3 3-3 3M13 5l-2 7',
+  data: 'M10 5H9q-1 0-1 1v1q0 1.5-2 1.5 2 0 2 1.5v1q0 1 1 1h1M14 5h1q1 0 1 1v1q0 1.5 2 1.5-2 0-2 1.5v1q0 1-1 1h-1',
+  settings: 'M7 6h10M7 11h10M10 4.5v3M14 9.5v3',
+  terminal: 'm7 5 3.5 3.5L7 12m5 0h5',
+  archive: 'M9 4h2m0 2.5h2M9 9h2m0 2.5h2',
+  image: 'M6 12l4-4 3 3 2-2 3 3M15 5.5h.1',
+  vector: 'M7 5l10 2-5 6zM7 5l5.5 4',
+  audio: 'M6 8v1M9 6v5M12 4v9M15 6v5M18 8v1',
+  video: 'M9 4.5v8l7-4z',
+  book: 'M6 5q3-1 6 1 3-2 6-1v7q-3-1-6 1-3-2-6-1zM12 6v7',
+  font: 'M8 7V5h8v2M12 5v7M10 12h4',
+  mail: 'M6.5 5h11v7h-11zM7 5.5l5 4 5-4',
+  calendar: 'M7 6h10v7H7zM10 4v3M14 4v3M7 9h10',
+  database: 'M7 6a5 2 0 1 0 10 0 5 2 0 1 0-10 0v5a5 2 0 0 0 10 0V6',
+  package: 'M6 6l6-2.5L18 6v5l-6 2.5L6 11zM6 6l6 2.5L18 6M12 8.5v5',
+};
+
+function createFileFormatIcons(): ReadonlyMap<string, () => string> {
+  const icons = new Map<string, () => string>();
+  // 简称只负责绘制，不把它当作额外的扩展名。
+  const shortLabels: Record<string, string> = {
+    NUMBERS: 'NUM',
+    GEOJSON: 'GEO',
+    PROPERTIES: 'PROP',
+    SQLITE: 'LITE',
+    SVELTE: 'SVEL',
+    GRADLE: 'GRDL',
+    SKETCH: 'SK',
+    DRAWIO: 'DRAW',
+    CPP: 'C++',
+    HPP: 'H++',
+  };
+  const page = 'M4 4a3 3 0 0 1 3-3h13l8 8v19a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z';
+
+  function render(mark: keyof typeof fileMarks, color: string, extension: string) {
+    const label = shortLabels[extension] || extension;
+    const width = Math.min(25, label.length * 7.3);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="${color}">
+        <path d="${page}"/>
+        <path fill="#fff" opacity=".81" d="${page}"/>
+        <path opacity=".6" d="M20 1v6a2 2 0 0 0 2 2h6Z"/>
+        <path d="${fileMarks[mark]}" stroke="${color}" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+        <rect x="1.5" y="15" width="29" height="14" rx="3"/>
+        <text x="16" y="26" font-family="Arial,sans-serif" font-weight="bold" font-size="11" text-anchor="middle" textLength="${width}" lengthAdjust="spacingAndGlyphs" fill="white">${label}</text>
+      </svg>`;
+  }
+
+  // 主扩展名、别名与 MIME 共用一份缓存，首次取用时同步生成 SVG。
+  function add(mark: keyof typeof fileMarks, color: string, ...formats: (string | [string, ...string[]])[]) {
+    for (const format of formats) {
+      const [extension, ...aliases] = typeof format === 'string' ? [format] : format;
+      let svg: string | undefined;
+      const getIcon = () => (svg ??= render(mark, color, extension));
+      icons.set(extension.toLowerCase(), getIcon);
+      for (const alias of aliases) icons.set(alias, getIcon);
+    }
+  }
+
+  // 文档、表格、演示与电子书
+  add('document', '#db3946', ['PDF', 'application/pdf'], 'OFD');
+  add(
+    'document',
+    '#2664c9',
+    ['DOC', 'application/msword', 'application/vnd.ms-word'],
+    ['DOCX', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    'DOCM',
+    'DOT',
+    'DOTX',
+    'WPS',
+  );
+  add(
+    'document',
+    '#167eaf',
+    ['ODT', 'application/vnd.oasis.opendocument.text'],
+    ['RTF', 'application/rtf', 'text/rtf'],
+  );
+  add('document', '#db6227', 'PAGES');
+  add(
+    'sheet',
+    '#168054',
+    ['XLS', 'application/vnd.ms-excel'],
+    ['XLSX', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    'XLSM',
+    'XLSB',
+    'XLTX',
+    'ET',
+  );
+  add('sheet', '#37843d', ['ODS', 'application/vnd.oasis.opendocument.spreadsheet'], 'NUMBERS');
+  add(
+    'sheet',
+    '#008675',
+    ['CSV', 'text/csv', 'application/csv', 'text/x-csv', 'application/x-csv'],
+    ['TSV', 'text/tab-separated-values'],
+  );
+  add(
+    'slides',
+    '#d44d26',
+    ['PPT', 'application/vnd.ms-powerpoint'],
+    ['PPTX', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    'PPTM',
+    'PPS',
+    'PPSX',
+    'DPS',
+  );
+  add('slides', '#ba6114', ['ODP', 'application/vnd.oasis.opendocument.presentation']);
+  add('slides', '#2870c0', 'KEY');
+  add('book', '#5b8434', ['EPUB', 'application/epub+zip'], 'MOBI', 'AZW', 'AZW3', 'FB2', 'DJVU', 'CBZ', 'CBR');
+
+  // 文本、网页、数据与配置
+  add('document', '#687587', ['TXT', 'text/plain'], 'LOG');
+  add(
+    'document',
+    '#3364bd',
+    ['MD', 'markdown', 'mdown', 'mkd', 'text/markdown', 'text/x-markdown'],
+    'MDX',
+    'RST',
+    'TEX',
+  );
+  add('code', '#de501d', ['HTML', 'htm', 'xhtml', 'text/html', 'application/xhtml+xml'], ['MHT', 'mhtml']);
+  add('code', '#2464c6', ['CSS', 'text/css'], 'LESS');
+  add('code', '#bc477f', 'SCSS', 'SASS');
+  add('data', '#aa6705', ['JSON', 'application/json'], 'JSON5', ['JSONL', 'ndjson', 'application/x-ndjson'], 'GEOJSON');
+  add('data', '#b65724', ['XML', 'text/xml', 'application/xml'], 'XSL', 'XSD', 'RSS');
+  add('settings', '#9453aa', ['YAML', 'yml', 'application/yaml', 'application/x-yaml'], ['TOML', 'application/toml']);
+  add('settings', '#536986', 'INI', 'CFG', 'CONF', 'ENV', 'PROPERTIES', 'PLIST', 'LOCK');
+  add('database', '#2274aa', ['SQL', 'application/sql'], ['DB', 'db3'], 'MDB', 'DBF');
+  add('database', '#50608f', ['SQLITE', 'sqlite3', 'application/vnd.sqlite3']);
+  add('calendar', '#cc3d67', ['ICS', 'text/calendar'], ['VCF', 'text/vcard', 'text/x-vcard']);
+  add('mail', '#3276b8', ['EML', 'message/rfc822'], 'MSG', 'MBOX');
+
+  // 编程语言与脚本
+  add('code', '#a76c00', ['JS', 'mjs', 'cjs', 'text/javascript', 'application/javascript'], 'JSX');
+  add('code', '#276bc1', ['TS', 'cts', 'text/typescript'], 'TSX');
+  add('code', '#14845d', 'VUE');
+  add('code', '#d44a18', 'SVELTE', 'ASTRO');
+  add('code', '#336fa1', ['PY', 'pyw', 'pyi', 'text/x-python'], 'IPYNB');
+  add('code', '#c8492c', 'JAVA', ['SWIFT', 'swiftinterface']);
+  add('code', '#7554c5', 'KT', 'KTS', 'CS', 'FS', 'PHP', 'LUA', 'PL');
+  add('code', '#077c98', 'GO', 'DART', 'R', 'GRADLE');
+  add('code', '#365cac', 'C', 'H', ['CPP', 'cc', 'c++', 'cxx'], ['HPP', 'h++', 'hxx'], 'M', 'MM');
+  add('code', '#ac5034', 'RS', 'RB', 'SCALA');
+  add(
+    'terminal',
+    '#42516e',
+    ['SH', 'application/x-sh'],
+    'BASH',
+    'ZSH',
+    'FISH',
+    ['BAT', 'application/x-bat'],
+    'CMD',
+    'PS1',
+  );
+  add('terminal', '#227d66', ['DIFF', 'patch']);
+
+  // 图片与设计源文件
+  add('image', '#098790', ['PNG', 'image/png'], 'APNG', ['BMP', 'image/bmp']);
+  add('image', '#2973c9', ['JPG', 'jpeg', 'jpe', 'jfif', 'image/jpeg'], ['TIF', 'tiff', 'image/tiff']);
+  add('image', '#b63e8c', ['GIF', 'image/gif']);
+  add('image', '#168960', ['WEBP', 'image/webp'], ['AVIF', 'image/avif']);
+  add(
+    'image',
+    '#6861bd',
+    ['HEIC', 'image/heic'],
+    ['HEIF', 'image/heif'],
+    ['ICO', 'image/x-icon', 'image/vnd.microsoft.icon'],
+  );
+  add('image', '#5a6379', 'RAW', 'DNG', 'CR2', 'CR3', 'NEF', 'ARW', 'RAF', 'ORF');
+  add('vector', '#bc6806', ['SVG', 'svgz', 'image/svg+xml'], 'AI', 'EPS', 'SKETCH');
+  add('image', '#1365ad', ['PSD', 'image/vnd.adobe.photoshop'], 'PSB', 'XCF');
+  add('vector', '#8a41c6', 'FIG', 'XD', 'CDR', 'INDD', 'DRAWIO');
+  add('vector', '#3b6695', 'DWG', 'DXF', 'STL', 'OBJ', 'FBX', 'GLB', 'GLTF', 'BLEND');
+  add(
+    'font',
+    '#754daf',
+    ['TTF', 'font/ttf'],
+    ['OTF', 'font/otf'],
+    'TTC',
+    ['WOFF', 'font/woff'],
+    ['WOFF2', 'font/woff2'],
+    'EOT',
+  );
+
+  // 音乐、视频与字幕
+  add(
+    'audio',
+    '#cd3763',
+    ['MP3', 'audio/mpeg', 'audio/mp3'],
+    ['AAC', 'audio/aac'],
+    ['M4A', 'audio/mp4', 'audio/x-m4a'],
+    'WMA',
+    'AMR',
+  );
+  add('audio', '#9f4199', ['WAV', 'audio/wav', 'audio/x-wav'], ['FLAC', 'audio/flac'], 'APE', 'ALAC', ['AIF', 'aiff']);
+  add('audio', '#8654bd', ['OGG', 'oga', 'audio/ogg'], ['OPUS', 'audio/opus'], ['MID', 'midi'], 'M4B', 'M3U', 'M3U8');
+  add(
+    'video',
+    '#5157cc',
+    ['MP4', 'video/mp4'],
+    ['MOV', 'video/quicktime'],
+    ['M4V', 'video/x-m4v'],
+    ['AVI', 'video/x-msvideo'],
+    ['WMV', 'video/x-ms-wmv'],
+  );
+  add(
+    'video',
+    '#7744bf',
+    ['MKV', 'video/x-matroska'],
+    ['WEBM', 'video/webm'],
+    ['FLV', 'video/x-flv'],
+    ['OGV', 'video/ogg'],
+    ['MPG', 'mpeg', 'video/mpeg'],
+    '3GP',
+    'MTS',
+    'M2TS',
+  );
+  add('document', '#5967ad', 'SRT', ['VTT', 'text/vtt'], 'LRC', 'ASS', 'SSA', 'SUB');
+
+  // 压缩包、磁盘镜像与安装包
+  add(
+    'archive',
+    '#b26a09',
+    ['ZIP', 'zipx', 'application/zip', 'application/x-zip-compressed'],
+    ['7Z', 'application/x-7z-compressed'],
+  );
+  add('archive', '#834abb', ['RAR', 'application/vnd.rar', 'application/x-rar-compressed']);
+  add(
+    'archive',
+    '#93602b',
+    ['TAR', 'application/x-tar'],
+    ['GZ', 'tgz', 'application/gzip', 'application/x-gzip'],
+    ['BZ2', 'tbz', 'tbz2', 'application/x-bzip2'],
+    ['XZ', 'txz', 'application/x-xz'],
+    'ZST',
+    'LZ4',
+    'CAB',
+  );
+  add('package', '#516686', 'ISO', 'IMG', 'DMG', 'PKG', 'DEB', 'RPM', 'EXE', 'MSI', 'IPA', 'JAR', 'WAR');
+  add('package', '#25815c', ['APK', 'application/vnd.android.package-archive'], 'AAB', 'XAPK');
+  return icons;
+}
+
 export default {
   account: {
     mail: achievementGlyph('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/>'),
@@ -16,6 +262,21 @@ export default {
       '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   },
   todoWorkspace: {
+    emblem: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <defs>
+        <linearGradient id="board" x1="4" y1="3" x2="30" y2="35" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#61D7FF"/><stop offset=".55" stop-color="#0EA5E9"/><stop offset="1" stop-color="#1472DF"/>
+        </linearGradient>
+        <linearGradient id="clip" x1="18" y1="1" x2="18" y2="9" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#89E4FF"/><stop offset="1" stop-color="#DDF8FF"/>
+        </linearGradient>
+      </defs>
+      <rect x="3" y="4" width="30" height="31" rx="6" fill="url(#board)"/>
+      <path fill="#087BD2" fill-opacity=".55" d="M10 4h16v4a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z"/>
+      <rect x="11" y="1" width="14" height="8" rx="2.5" fill="url(#clip)"/>
+      <path stroke="#1584D8" stroke-width="2" stroke-linecap="round" d="M16 5h4"/>
+      <path stroke="#FFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="m10.5 21 5 5 10-11"/>
+    </svg>`,
     calendar: achievementGlyph(
       '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 11h18M7 15h2M15 15h2M7 18h2"/>',
     ),
@@ -35,8 +296,65 @@ export default {
     ),
     file: achievementGlyph('<path d="M6 3h8l4 4v14H6ZM14 3v5h4M9 12h6M9 16h4"/>'),
   },
-  // 轻笺自研资源图标：统一 24 × 24、圆角线性轮廓，颜色由资源语义色控制。
   resource: {
+    // 页头使用彩色标识，列表和操作入口沿用下方的线性图标。
+    workbenchEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <defs>
+        <linearGradient id="panel" x1="0" y1="0" x2=".65" y2="1">
+          <stop stop-color="#9385FF"/><stop offset=".55" stop-color="#665CFB"/><stop offset="1" stop-color="#4A40DA"/>
+        </linearGradient>
+        <linearGradient id="tile" x1=".1" y1="0" x2=".8" y2="1">
+          <stop stop-color="#ACBFFF"/><stop offset="1" stop-color="#6B80FF"/>
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="15.5" height="19" rx="4" fill="url(#panel)"/>
+      <rect x="19.5" y="1" width="15.5" height="12" rx="4" fill="url(#tile)"/>
+      <rect x="1" y="23" width="15.5" height="12" rx="4" fill="url(#tile)"/>
+      <rect x="19.5" y="16" width="15.5" height="19" rx="4" fill="url(#panel)"/>
+      <path fill="#FFF" d="M8.75 5.5Q9.5 9.75 13.75 10.5Q9.5 11.25 8.75 15.5Q8 11.25 3.75 10.5Q8 9.75 8.75 5.5Z"/>
+    </svg>`,
+    centerEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <defs>
+        <linearGradient id="top" x1="6" y1="3" x2="28" y2="21" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#A28BFF"/><stop offset=".55" stop-color="#7768FF"/><stop offset="1" stop-color="#5845EB"/>
+        </linearGradient>
+        <linearGradient id="base" x1="2" y1="19" x2="34" y2="32" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#7566F6"/><stop offset="1" stop-color="#4334CD"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#base)" d="m1.9 23.1 16.1-8 16.1 8a1.7 1.7 0 0 1 0 3L20 33.5a4.4 4.4 0 0 1-4 0L1.9 26.1a1.7 1.7 0 0 1 0-3Z"/>
+      <path fill="#ABA2FF" d="m1.9 16.3 16.1-8 16.1 8a1.7 1.7 0 0 1 0 3L20 26.7a4.4 4.4 0 0 1-4 0L1.9 19.3a1.7 1.7 0 0 1 0-3Z"/>
+      <path fill="url(#top)" d="M16 2a4.4 4.4 0 0 1 4 0l14.1 7.4a1.7 1.7 0 0 1 0 3L20 19.8a4.4 4.4 0 0 1-4 0L1.9 12.4a1.7 1.7 0 0 1 0-3Z"/>
+      <path fill="#FFF" d="M17 7.4a2.2 2.2 0 0 1 2 0l5 2.6a1 1 0 0 1 0 1.8l-5 2.6a2.2 2.2 0 0 1-2 0l-5-2.6a1 1 0 0 1 0-1.8Z"/>
+    </svg>`,
+    bookmarkEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <defs>
+        <linearGradient id="back" x1="10" y1="0" x2="34" y2="6" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#9387FF"/><stop offset="1" stop-color="#C7C0FF"/>
+        </linearGradient>
+        <linearGradient id="front" x1="3" y1="3" x2="24" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#9485FF"/><stop offset=".5" stop-color="#665CFB"/><stop offset="1" stop-color="#5040E6"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#back)" transform="rotate(9 21 26)" d="M10 6a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v25l-11-6.5L10 31Z"/>
+      <path fill="url(#front)" d="M1 8a5 5 0 0 1 5-5h14a5 5 0 0 1 5 5v27l-12-7-12 7Z"/>
+      <rect x="7.5" y="10.5" width="11" height="2.2" rx="1.1" fill="#FFF"/>
+    </svg>`,
+    tagEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <defs>
+        <linearGradient id="back" x1="10" y1="1" x2="35" y2="18" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#FFC0DD"/><stop offset="1" stop-color="#FA86B9"/>
+        </linearGradient>
+        <linearGradient id="front" x1="3" y1="4" x2="24" y2="32" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#FF8BC3"/><stop offset=".52" stop-color="#EC4899"/><stop offset="1" stop-color="#D92877"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#back)" d="M9 5a4 4 0 0 1 4-4h7.5a5 5 0 0 1 3.54 1.46l9.5 9.5a5 5 0 0 1 0 7.08L23 29.58 9 15Z"/>
+      <path fill="url(#front)" d="M1 9a5 5 0 0 1 5-5h8a5 5 0 0 1 3.54 1.46l12.5 12.5a4.5 4.5 0 0 1 0 6.36l-8.72 8.72a4.5 4.5 0 0 1-6.36 0l-12.5-12.5A5 5 0 0 1 1 17Z"/>
+      <circle cx="9" cy="12" r="3" fill="#FFF"/>
+      <path d="m14.5 24.5 7-7" stroke="#FFF" stroke-width="2.3" stroke-linecap="round"/>
+    </svg>`,
+    // 轻笺自研资源图标：统一 24 × 24、圆角线性轮廓，颜色由资源语义色控制。
     cloud: achievementGlyph('<path d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>'),
     bookmark:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M7 4.75A2.25 2.25 0 0 1 9.25 2.5h5.5A2.25 2.25 0 0 1 17 4.75V20.5l-5-3.1l-5 3.1V4.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 7h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".55"/></svg>',
@@ -52,12 +370,32 @@ export default {
   },
   // 庄园游戏入口：立体菜园、小屋与海湾；小尺寸保留清晰的彩色轮廓。
   manor: {
+    fertilizer: achievementGlyph('<path d="M8 8 6 3h12l-2 5m-8 0h8m-8 0C5 11 3 14 3 17q0 4 5 4h8q5 0 5-4c0-3-2-6-5-9"/><path d="M12 18v-6m0 4c-3 0-4-2-4-3m4 3c3 0 4-2 4-3"/>'),
     journalGuide: achievementGlyph('<path d="M12 6c-3-2.3-6.3-2.8-9-2v14c3-.8 6-.5 9 2 3-2.5 6-2.8 9-2V4c-2.7-.8-6-.3-9 2Zm0 0v14"/>'),
     sceneMusic: achievementGlyph('<path d="M10 17V5l9-2v12M10 8l9-2"/><ellipse cx="7" cy="17.5" rx="3" ry="2.5"/><ellipse cx="16" cy="15.5" rx="3" ry="2.5"/>'),
     water: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M12 3s-6.5 7.1-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.1 12 3 12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 14.5a3 3 0 0 0 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     entry: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 32 32" fill="none"><path d="m2 20 13-7.5 15 7.8v4L17 31 2 24Z" fill="#A66B37" stroke="#744927" stroke-width="1.1" stroke-linejoin="round"/><path d="m2 20 13-7.5 15 7.8L17 27Z" fill="#93CB65" stroke="#4E833B" stroke-width="1.1" stroke-linejoin="round"/><path d="m17 27 13-6.7v4L17 31Z" fill="#815330"/><path d="m16.8 20.6 6.6-2.5 4.2 2.2-7.2 3.5Z" fill="#54BDCA"/><path d="m18.9 21 3.6-1.4m-1.9 3 3.8-1.7" stroke="#C3F4EE" stroke-width=".9" stroke-linecap="round"/><path d="M6.6 18V11l7-4.2L21 11v7.2l-7.2 3.9Z" fill="#FFF0C4" stroke="#9A6238" stroke-width="1.1" stroke-linejoin="round"/><path d="m13.8 21.9 7.2-3.7V11l-7.2 3.5Z" fill="#E8C188"/><path d="m5.1 11.3 8.4-6.8L22 9.6l-8.1 5.2Z" fill="#F78B42" stroke="#A9512E" stroke-width="1.1" stroke-linejoin="round"/><path d="m5.1 11.3 8.4-6.8L14 7l-7.4 5.4Z" fill="#FFC45A"/><path d="M9 19.2v-4.7l3 1.5v4.8" fill="#AA663A"/><path d="m16.6 15.8 2.5-1.3v2.9l-2.5 1.3Z" fill="#55B8D0" stroke="#FFF4D9" stroke-width=".8" stroke-linejoin="round"/><path d="M24 13V7.1" stroke="#557C32" stroke-width="1.5" stroke-linecap="round"/><path d="M24 8C19.8 7.7 18.8 4.7 19.5 2 23.8 2 25 4.4 24 8Z" fill="#79BA49" stroke="#4C8437" stroke-width="1"/><path d="M24 7.8c-.1-4 2.1-6.3 6.1-6.3.3 3.8-1.5 6.4-6.1 6.3Z" fill="#AFD858" stroke="#4C8437" stroke-width="1"/><path d="m4.5 22 4-2m-.6 3.8 3.4-1.7" stroke="#5E993D" stroke-width="1.1" stroke-linecap="round"/></svg>',
   },
   noteTree: {
+    libraryEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <defs>
+        <linearGradient id="cover" x1="8" y1="3" x2="31" y2="32" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#60E3BE"/><stop offset="1" stop-color="#00AD88"/>
+        </linearGradient>
+        <linearGradient id="spine" x1="5" y1="4" x2="5" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#1FCAA1"/><stop offset="1" stop-color="#049A7D"/>
+        </linearGradient>
+      </defs>
+      <path fill="#068C73" d="M3 10a6 6 0 0 1 6-6h24a3 3 0 0 1 3 3v28a2 2 0 0 1-2 2H9a6 6 0 0 1-6-6z"/>
+      <path fill="#D0F8ED" d="M10 25h25v9.5H10a4.75 4.75 0 0 1 0-9.5"/>
+      <path fill="#FFF" d="M9 28h26v4H9a2 2 0 0 1 0-4"/>
+      <path fill="url(#cover)" d="M3 8a6 6 0 0 1 6-6h24a4 4 0 0 1 4 4v20a3 3 0 0 1-3 3H9a6 6 0 0 0-6 6z"/>
+      <path fill="url(#spine)" d="M3 8a6 6 0 0 1 6-6v27a6 6 0 0 0-6 6z"/>
+      <path stroke="#FFF" stroke-opacity=".36" d="M9.5 2v27"/>
+      <path stroke="#FFF" stroke-width="2.4" stroke-linecap="round" d="M15.5 11h14M15.5 17h8"/>
+      <path fill="#FFBF42" d="M24 29h7v10l-3.5-2.6L24 39z"/>
+      <path fill="#FFDA72" d="M24 29h7v3h-7z"/>
+    </svg>`,
     root: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M12 20.5v-7.25M12 13.25c0-3.6 2.15-5.75 6.45-6.45c-.15 4.2-2.3 6.35-6.45 6.45ZM12 15.5c0-3.1-1.85-4.95-5.55-5.55c.1 3.65 1.95 5.5 5.55 5.55Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 20.5h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".62"/></svg>',
     chevron:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="m6.5 9l5.5 5.5L17.5 9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -793,6 +1131,7 @@ export default {
     rename:
       'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNHB4IiBoZWlnaHQ9IjI0cHgiIHZpZXdCb3g9IjAgMCAyMCAyMCI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNMTQuNSAyYS40OC40OCAwIDAgMSAuMzUyLjE0OEEuNDguNDggMCAwIDEgMTUgMi41YS40OC40OCAwIDAgMS0uMTQ4LjM1MkEuNDguNDggMCAwIDEgMTQuNSAzSDEzdjE0aDEuNWEuNDguNDggMCAwIDEgLjM1Mi4xNDhhLjQ4LjQ4IDAgMCAxIC4xNDguMzUyYS40OC40OCAwIDAgMS0uMTQ4LjM1MmEuNDguNDggMCAwIDEtLjM1Mi4xNDhoLTRhLjQ4LjQ4IDAgMCAxLS4zNTItLjE0OEEuNDguNDggMCAwIDEgMTAgMTcuNWEuNDguNDggMCAwIDEgLjE0OC0uMzUyQS40OC40OCAwIDAgMSAxMC41IDE3SDEyVjNoLTEuNWEuNDguNDggMCAwIDEtLjM1Mi0uMTQ4QS40OC40OCAwIDAgMSAxMCAyLjVhLjQ4LjQ4IDAgMCAxIC4xNDgtLjM1MkEuNDguNDggMCAwIDEgMTAuNSAyek0xMSA1SDVxLS40MTQgMC0uNzczLjE1NmEyLjEgMi4xIDAgMCAwLS42NDEuNDNhMS45IDEuOSAwIDAgMC0uNDMuNjMzUTMuMDA4IDYuNTc5IDMgN3Y2cTAgLjQxNC4xNTYuNzczcS4xNTcuMzYuNDMuNjQxdC42MzMuNDNUNSAxNWg2djFINXEtLjYyNSAwLTEuMTY0LS4yMzRhMy4xIDMuMSAwIDAgMS0uOTUzLS42NDFBMi45NSAyLjk1IDAgMCAxIDIgMTNWN3EwLS42MTcuMjM0LTEuMTY0YTMgMyAwIDAgMSAuNjQxLS45NTNxLjQwNi0uNDA2Ljk1My0uNjQ5UTQuMzc1IDMuOTkyIDUgNGg2em00LTFxLjYxOCAwIDEuMTY0LjIzNGEzIDMgMCAwIDEgMS42MDIgMS42MDJRMTguMDA4IDYuMzkgMTggN3Y2cTAgLjYyNS0uMjM0IDEuMTY0cS0uMjM1LjU0LS42NDEuOTUzcS0uNDA2LjQxNC0uOTYuNjQ5QTMgMyAwIDAgMSAxNSAxNmgtMXYtMWgxcS40MTQgMCAuNzczLS4xNTZhMi4xIDIuMSAwIDAgMCAuNjQxLS40M2ExLjkgMS45IDAgMCAwIC40My0uNjMzcS4xNDgtLjM2LjE1Ni0uNzgxVjdhMS45IDEuOSAwIDAgMC0uMTU2LS43NzNhMi4xIDIuMSAwIDAgMC0uNDMtLjY0MWExLjkgMS45IDAgMCAwLS42MzMtLjQzUTE1LjQyMSA1LjAwOCAxNSA1aC0xVjR6TTcuNSA2YS41LjUgMCAwIDEgLjQ1NC4yOTJsMi43NSA2YS41LjUgMCAxIDEtLjkwOC40MTZsLS43ODQtMS43MUw5IDExSDZsLS4wMTMtLjAwMmwtLjc4MyAxLjcxYS41LjUgMCAxIDEtLjkwOC0uNDE2bDIuNzUtNmwuMDM0LS4wNjNBLjUuNSAwIDAgMSA3LjUgNm0tMS4wNTUgNGgyLjExTDcuNSA3LjY5OHoiLz48L3N2Zz4=',
 
+    fileFormatIcon: createFileFormatIcons(),
     fileIcon: {
       image:
         '<svg t="1772777312558" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="29682" width="200" height="200"><path d="M928 160H96c-17.7 0-32 14.3-32 32v640c0 17.7 14.3 32 32 32h832c17.7 0 32-14.3 32-32V192c0-17.7-14.3-32-32-32z m-40 632H136v-39.9l138.5-164.3 150.1 178L658.1 489 888 761.6V792z m0-129.8L664.2 396.8c-3.2-3.8-9-3.8-12.2 0L424.6 666.4l-144-170.7c-3.2-3.8-9-3.8-12.2 0L136 652.7V232h752v430.2z" fill="#FF7F00" p-id="29683"></path><path d="M304 456c48.6 0 88-39.4 88-88s-39.4-88-88-88-88 39.4-88 88 39.4 88 88 88z m0-116c15.5 0 28 12.5 28 28s-12.5 28-28 28-28-12.5-28-28 12.5-28 28-28z" fill="#FF7F00" p-id="29684"></path></svg>',

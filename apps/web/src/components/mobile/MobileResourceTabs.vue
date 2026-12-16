@@ -7,6 +7,7 @@
       class="mobile-resource-tab"
       :class="[`mobile-resource-tab--${item.key}`, { 'mobile-resource-tab--active': activePath === item.path }]"
       :aria-current="activePath === item.path ? 'page' : undefined"
+      :aria-busy="pendingPath === item.path || undefined"
       @click="selectResource(item.path)"
       v-click-log="{ module: '移动端导航', operation: `切换${t(item.labelKey)}` }"
     >
@@ -31,12 +32,14 @@
   import { getMobileTopBarBinding } from '@/composables/useMobileTopBar';
   import { useMobileNavigationState } from '@/composables/useMobileNavigationState';
   import { createRoutePrefetchDirective } from '@/directives/routePrefetch';
+  import { useRoutePending } from '@/utils/routePending';
 
   const route = useRoute();
   const router = useRouter();
   const vRoutePrefetch = createRoutePrefetchDirective(router);
   const { t } = useI18n();
-  const { saveResourceScroll, scrollCurrentResourceToTop, setLastMobileResourcePath } = useMobileNavigationState();
+  const { scrollCurrentResourceToTop } = useMobileNavigationState();
+  const { target: pendingTarget } = useRoutePending();
 
   const resourceIcons = {
     bookmark: icon.resource.bookmark,
@@ -45,18 +48,23 @@
     tag: icon.resource.tag,
   } as const;
 
-  const activePath = computed(() => getMobileResourcePath(route.name));
+  // 只提前切换高亮。滚动位置和最近打开的页签由 MobileAppShell 按实际路由记录。
+  const pendingPath = computed(() => getMobileResourcePath(pendingTarget.value?.name));
+  const activePath = computed(() => (pendingTarget.value ? pendingPath.value : getMobileResourcePath(route.name)));
 
   function selectResource(path: MobileResourcePath) {
-    if (activePath.value === path) {
+    if (pendingPath.value === path) return;
+    if (getMobileResourcePath(route.name) === path) {
+      if (pendingTarget.value) {
+        // 切回原页时取消在途导航，保留原目录、查询和滚动位置。
+        return router.push(route.fullPath);
+      }
       const reset = getMobileTopBarBinding(route.name)?.onTitleClick;
       if (reset) reset();
       else scrollCurrentResourceToTop();
       return;
     }
-    saveResourceScroll(activePath.value);
-    setLastMobileResourcePath(path);
-    router.push(path);
+    return router.push(path);
   }
 </script>
 
@@ -128,6 +136,15 @@
 
   .mobile-resource-tab--tag.mobile-resource-tab--active {
     color: var(--resource-tag-color, #615ced);
+  }
+
+  // 英文名称更长，窄屏优先收紧两侧留白，保留四个完整入口和原来的触控高度。
+  .mobile-resource-tabs:lang(en) {
+    padding-inline: clamp(var(--ui-space-8, 8px), calc(50% - var(--ui-layout-160, 160px)), var(--ui-space-18, 18px));
+
+    .mobile-resource-tab {
+      font-size: clamp(var(--ui-font-12, 12px), 3.75vw, var(--ui-font-14, 14px));
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

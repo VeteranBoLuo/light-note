@@ -38,6 +38,28 @@ const items = Array.from({ length: params.has('noteNavigation') ? 26 : 8 }, (_, 
   tagList: [],
   updateTime: '2026-09-07 12:00:00',
 }));
+// 首项无图，后续项分别走真实的图片预览组件与手绘画布。
+const noteMedia = type === 'note' && params.has('noteMedia');
+if (noteMedia) {
+  const url = new URL('../assets/profile-backgrounds/mountains.webp', import.meta.url).href;
+  const summary = '清晨从山脚出发，沿着山脊向北走。越过最后一道坡，云层散开，远处的群山渐渐清晰。';
+  Object.assign(items[0]!, { title: '周末徒步计划', content: '周六早上七点在车站集合，记得带上水、地图和相机。' });
+  Object.assign(items[1]!, {
+    title: '山间手记，云开时分', content: `<p>${summary}</p><img src="${url}">`,
+    previewSummary: summary, previewTextBeforeImage: summary, previewImageLocated: true,
+    imagePreview: { sourceType: 'note', sourceId: '2', status: 'ready', url, expiresAt: Date.now() + 3600000 },
+  });
+  Object.assign(items[2]!, {
+    title: '山脊速写', type: 'drawing', noteType: 'drawing',
+    content: JSON.stringify({
+      v: 2, page: { width: 1448, height: 1448 },
+      elements: [
+        { id: 'peaks', kind: 'stroke', color: '#22695d', width: 22, points: [150, 930, 490, 550, 680, 730, 960, 390, 1300, 930] },
+        { id: 'trail', kind: 'stroke', color: '#ce7940', width: 18, points: [180, 1000, 620, 915, 930, 980, 1250, 960] },
+      ],
+    }),
+  });
+}
 const noteTreeFeatures = {
   noteTreeRead: params.has('tree'),
   noteTreeWrite: params.has('tree'),
@@ -299,7 +321,7 @@ bookmark.tagList = [];
 const user = useUserStore();
 user.id = 'fixture-user';
 user.role = 'user';
-if (params.has('noteNavigation')) {
+if (params.has('noteNavigation') || noteMedia) {
   user.preferences.parentNoteClickBehavior = params.get('parentMode') === 'children' ? 'children' : 'preview';
   user.preferences.noteDirectEdit = params.has('directEdit');
   user.preferences.noteViewMode = params.get('view') === 'list' ? 'list' : 'card';

@@ -139,7 +139,7 @@
             :key="previewAttempt"
             :srcdoc="htmlDocument"
             :title="fileInfo.fileName"
-            :sandbox="HTML_PREVIEW_SANDBOX"
+            :sandbox="previewAccess?.kind === 'community_post_html' ? 'allow-scripts' : HTML_PREVIEW_SANDBOX"
             :referrerpolicy="HTML_PREVIEW_REFERRER_POLICY"
             class="html-preview-iframe"
             allow="fullscreen"
@@ -164,7 +164,7 @@
             <div class="preview-audio-card">
               <div class="preview-audio-summary">
                 <div class="preview-audio-artwork">
-                  <SvgIcon :src="icon.cloudSpace.fileIcon.audio" size="42" aria-hidden="true" />
+                  <SvgIcon :src="getFileIcon(fileInfo)" size="42" aria-hidden="true" />
                 </div>
                 <div class="preview-audio-meta">
                   <span class="preview-audio-name" :title="fileInfo.fileName">{{ fileInfo.fileName }}</span>
@@ -431,6 +431,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { getFileIcon } from '@/utils/fileIcon';
   import { recordOperation } from '@/api/commonApi.ts';
   import { announceNativeDownloadStart } from '@/composables/useAndroidDownloadProgress';
   import { getCommunityChatFileDownload, getCommunityChatImageDownload } from '@/api/communityChatApi';
@@ -494,6 +495,7 @@
     previewAccess?:
       | { kind: 'share'; token: string; accessCode?: string }
       | { kind: 'owner' }
+      | { kind: 'community_post_html'; load: (signal: AbortSignal) => Promise<string> }
       | { kind: 'community_chat_file'; publicId: string; peerId?: string }
       | { kind: 'community_chat_image'; publicId: string };
     /**
@@ -1144,7 +1146,8 @@
   }
 
   async function loadHtmlDocument(url?: string) {
-    if (!url) {
+    const post = props.previewAccess?.kind === 'community_post_html' ? props.previewAccess : null;
+    if (!url && !post) {
       error.value = true;
       errorMessage.value = t('cloudSpace.previewPanel.invalidUrl');
       loading.value = false;
@@ -1160,7 +1163,12 @@
       onHtmlError();
     }, 30_000);
     try {
-      const response = await fetch(url, { mode: 'cors', signal: controller.signal });
+      if (post) {
+        const source = await post.load(controller.signal);
+        if (!controller.signal.aborted && expectedFileId === activePreviewFileId) htmlDocument.value = source;
+        return;
+      }
+      const response = await fetch(url!, { mode: 'cors', signal: controller.signal });
       if (!response.ok) {
         throw new Error(`HTTP错误! 状态码: ${response.status}`);
       }

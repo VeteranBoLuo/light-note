@@ -9,6 +9,7 @@ export interface BActionMenuItem {
   key: string;
   label?: string;
   icon?: string;
+  iconColor?: string;
   danger?: boolean;
   disabled?: boolean;
   divider?: boolean;

@@ -1,25 +1,13 @@
 <template>
-  <header v-if="!ownTopBar" class="mobile-top-bar">
-    <template v-if="isSecondary">
-      <BButton
-        class="mobile-top-bar__back"
-        :class="{ 'mobile-top-bar__back--text': leadingActionLabel }"
-        :aria-label="leadingActionLabel || t('common.back')"
-        :title="leadingActionLabel || t('common.back')"
-        @click="activeBinding?.onBack?.()"
-      >
-        <span v-if="leadingActionLabel">{{ leadingActionLabel }}</span>
-        <SvgIcon v-else :src="icon.arrow_left" size="20" aria-hidden="true" />
-      </BButton>
-      <h1 class="mobile-top-bar__title"
-        ><BButton v-if="activeBinding?.onTitleClick" class="mobile-title-reset" @click="activeBinding.onTitleClick()">{{
-          secondaryTitle
-        }}</BButton
-        ><template v-else>{{ secondaryTitle }}</template></h1
-      >
-    </template>
+  <component
+    :is="isSecondary ? MobilePageHeader : 'header'"
+    v-if="!ownTopBar"
+    class="mobile-top-bar"
+    :class="{ 'mobile-top-bar--primary': !isSecondary }"
+    v-bind="secondaryProps"
+  >
     <BButton
-      v-else
+      v-if="!isSecondary"
       class="mobile-top-bar__profile"
       :aria-label="t('mobileNavigation.profile')"
       :title="t('mobileNavigation.profile')"
@@ -108,10 +96,11 @@
         <NotificationBell />
       </div>
     </div>
-  </header>
+  </component>
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, onMounted, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { showManorEntry } from '@/utils/manorAccess';
@@ -147,8 +136,17 @@
   const isSecondary = computed(() =>
     Boolean(activeBinding.value?.title && activeBinding.value?.onBack && activeBinding.value?.canGoBack?.() !== false),
   );
-  const secondaryTitle = computed(() => activeBinding.value?.title?.() || '');
-  const leadingActionLabel = computed(() => activeBinding.value?.leadingActionLabel?.() || '');
+  const secondaryProps = computed(() => {
+    const binding = activeBinding.value;
+    if (!isSecondary.value || !binding) return {};
+    return {
+      title: binding.title?.() || '',
+      leadingLabel: binding.leadingActionLabel?.(),
+      titleActionable: !!binding.onTitleClick,
+      onBack: binding.onBack,
+      onTitleClick: binding.onTitleClick,
+    };
+  });
   const showSearch = computed(() => !isSecondary.value && activeBinding.value?.searchMode !== 'icon');
   const showNotification = computed(() => activeBinding.value?.showNotification !== false);
   const { reasons: manorReasons, entryLabel: manorEntryLabel } = useManorAttention();
@@ -207,16 +205,20 @@
     position: relative;
     z-index: 4;
     width: 100%;
-    height: 56px;
-    padding: 0 8px 0 12px;
+    background: var(--surface-page-bg, var(--background-color));
+    box-shadow: inset 0 -1px var(--surface-divider-color);
+  }
+  .mobile-top-bar--primary {
+    box-shadow: none;
+    border-bottom: 1px solid var(--surface-divider-color);
+    height: var(--ui-layout-56, 56px);
+    padding: 0 var(--ui-space-8, 8px) 0 var(--ui-space-12, 12px);
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex: 0 0 56px;
-    border-bottom: 1px solid var(--surface-divider-color);
+    gap: var(--ui-space-8, 8px);
+    flex: none;
     color: var(--text-color);
-    background: var(--surface-page-bg, var(--background-color));
   }
 
   .mobile-top-bar__profile {
@@ -247,47 +249,6 @@
     border: 2px solid var(--surface-page-bg, var(--background-color));
     border-radius: 50%;
     background: var(--danger-fill-bg, #d93b3b);
-  }
-
-  .mobile-top-bar__back {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    padding: 0;
-    border-radius: 11px;
-    color: var(--text-color);
-    background: transparent !important;
-  }
-
-  .mobile-top-bar__back--text {
-    width: auto;
-    min-width: 52px;
-    padding-inline: 8px;
-    color: var(--primary-color);
-    font-weight: 650;
-  }
-
-  .mobile-title-reset.b_btn {
-    height: auto;
-    padding: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-  .mobile-title-reset.b_btn:hover {
-    color: var(--primary-color);
-  }
-  .mobile-top-bar__title {
-    min-width: 0;
-    margin: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    color: var(--text-color);
-    font-size: 18px;
-    font-weight: 720;
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .mobile-top-bar__actions {
@@ -325,8 +286,11 @@
 
   .mobile-top-bar__action--text {
     width: auto;
-    min-width: 52px;
-    padding-inline: 8px;
+    max-width: max(var(--ui-space-96, 96px), 28vw);
+    white-space: normal;
+    line-height: 1.3;
+    min-width: var(--ui-control-52, 52px);
+    padding-inline: var(--ui-space-4, 4px);
     color: var(--primary-color);
     font-size: 14px;
     font-weight: 650;

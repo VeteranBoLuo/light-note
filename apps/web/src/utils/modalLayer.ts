@@ -34,3 +34,13 @@ export function releaseModalLayer(layer: symbol) {
 export function isTopModalLayer(layer: symbol) {
   return modalLayers.at(-1) === layer;
 }
+
+/** 页面快捷操作需让位给最上层的弹窗，包括抽屉退出动画期间。 */
+export function hasActiveModalLayer(): boolean {
+  if (modalLayers.length) return true;
+  if (typeof document === 'undefined') return false;
+  // 确认框和全局搜索等独立浮层不经过 BModal / BDrawer，跳过已关闭但保留 DOM 的外壳。
+  return Array.from(document.querySelectorAll('.bAlert-bg, [aria-modal="true"]')).some(
+    (panel) => !panel.closest('[hidden], [aria-hidden="true"]') && panel.getClientRects().length > 0,
+  );
+}

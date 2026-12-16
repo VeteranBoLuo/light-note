@@ -6,12 +6,24 @@
       `resource-page-shell--layout-${layout}`,
       {
         'resource-page-shell--with-back': showBack,
+        'resource-page-shell--mobile-header': mobileHeader,
         'resource-page-shell--compact-header': showHeader && compactHeader,
         'resource-page-shell--mobile-compact': compactMobileHeading,
       },
     ]"
   >
-    <header v-if="showHeader" class="resource-page-header" :class="{ 'is-compact': compactHeader }">
+    <MobilePageHeader
+      v-if="mobileHeader"
+      class="resource-mobile-header"
+      :title="title"
+      :title-actionable="titleActionable"
+      @title-click="emit('titleClick')"
+      @back="emit('back')"
+    >
+      <slot name="meta" />
+      <slot name="actions" />
+    </MobilePageHeader>
+    <header v-else-if="showHeader" class="resource-page-header" :class="{ 'is-compact': compactHeader }">
       <BButton
         v-if="showBack"
         class="resource-page-back"
@@ -23,7 +35,7 @@
       </BButton>
 
       <div class="resource-page-heading">
-        <div class="resource-page-title-row">
+        <div class="resource-page-title-row" :class="{ 'has-prefix': slots['title-prefix'] }">
           <span v-if="!compactHeader" class="resource-page-accent" aria-hidden="true"></span>
           <h1 :aria-description="compactHeader ? subtitle : undefined">
             <BButton
@@ -35,6 +47,7 @@
               @keydown.enter="emit('titleClick')"
               @keydown.space.prevent="emit('titleClick')"
             >
+              <slot name="title-prefix" />
               {{ title }}
             </BButton>
             <template v-else>{{ title }}</template>
@@ -57,12 +70,14 @@
 </template>
 
 <script setup lang="ts">
-  import { useSlots } from 'vue';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
+  import { computed, useSlots } from 'vue';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
 
-  withDefaults(
+  const props = withDefaults(
     defineProps<{
       title: string;
       subtitle?: string;
@@ -90,9 +105,13 @@
     titleClick: [];
   }>();
   const slots = useSlots();
+  const mobile = useMobileLayout();
+  const mobileHeader = computed(() => mobile.value && props.showHeader && props.showBack);
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-header.less';
+
   .resource-page-shell {
     --resource-page-accent: var(--primary-color);
     --resource-page-content-width: min(100%, 1540px);
@@ -110,7 +129,7 @@
 
   .resource-page-shell--layout-workspace {
     --resource-page-content-width: 100%;
-    padding-inline: clamp(16px, 1.6vw, 40px);
+    padding-inline: var(--workspace-gutter);
   }
 
   .resource-page-shell--bookmark {
@@ -160,10 +179,11 @@
       gap: 0;
 
       .resource-page-header.is-compact {
-        box-sizing: border-box;
-        min-height: var(--ui-layout-72, 72px);
-        padding: var(--ui-space-14, 14px) var(--ui-space-36, 36px);
-        border-bottom: 1px solid var(--workspace-border);
+        .workspace-compact-header(var(--workspace-gutter));
+
+        .resource-page-title-row.has-prefix {
+          .workspace-title-row();
+        }
       }
     }
   }
@@ -210,6 +230,11 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-9, 9px);
+  }
+
+  :slotted(.resource-page-emblem) {
+    flex: none;
+    margin-inline-end: var(--ui-space-8, 8px);
   }
 
   .resource-page-accent {
@@ -304,18 +329,12 @@
       flex-wrap: wrap;
     }
 
-    .resource-page-back {
-      width: 44px;
-      min-width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      background: transparent;
+    .resource-page-shell--mobile-header {
+      padding-top: 0;
+    }
 
-      &:hover,
-      &:active {
-        color: var(--resource-page-accent);
-        background: color-mix(in srgb, var(--resource-page-accent) 8%, transparent);
-      }
+    .resource-mobile-header {
+      margin-inline: calc(-1 * var(--ui-space-12, 12px));
     }
 
     .resource-page-title-row {

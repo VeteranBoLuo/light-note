@@ -4,23 +4,23 @@
       class="view-mode-button"
       :class="{ active: user.preferences.noteViewMode === 'card' }"
       :title="compact ? $t('note.cardView') : undefined"
-      :aria-label="compact ? $t('note.cardView') : undefined"
+      :aria-label="$t('note.cardView')"
       :aria-pressed="user.preferences.noteViewMode === 'card'"
       @click="setMode('card')"
     >
       <SvgIcon :src="icon.navigation.portal" size="15" />
-      <span v-if="!compact">{{ $t('note.cardView') }}</span>
+      <span v-if="!compact" class="view-label">{{ $t('note.cardView') }}</span>
     </BButton>
     <BButton
       class="view-mode-button"
       :class="{ active: user.preferences.noteViewMode === 'list' }"
       :title="compact ? $t('note.listView') : undefined"
-      :aria-label="compact ? $t('note.listView') : undefined"
+      :aria-label="$t('note.listView')"
       :aria-pressed="user.preferences.noteViewMode === 'list'"
       @click="setMode('list')"
     >
       <SvgIcon :src="icon.filterPanel.list" size="15" />
-      <span v-if="!compact">{{ $t('note.listView') }}</span>
+      <span v-if="!compact" class="view-label">{{ $t('note.listView') }}</span>
     </BButton>
   </div>
 </template>
@@ -35,7 +35,10 @@
   // compact：只出图标不出文字。手机端工具栏放不下两个带文字的按钮
   withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
   const user = useUserStore();
-  const setMode = async (mode: any) => {
+  const emit = defineEmits<{ choose: [] }>();
+  const setMode = async (mode: 'card' | 'list') => {
+    emit('choose');
+    if (user.preferences.noteViewMode === mode) return;
     // 统一走 updatePreference(本地生效 + 游客只本地 + 登录同步后端并失败回滚)
     try {
       await updatePreference({ noteViewMode: mode });

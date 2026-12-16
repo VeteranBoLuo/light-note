@@ -4,14 +4,18 @@
     :title="sheetTitle"
     placement="bottom"
     height="auto"
+    :show-handle="plain"
     body-padding="10px 16px max(18px, env(safe-area-inset-bottom))"
     @close="emit('update:open', false)"
     @after-close="handleAfterClose"
   >
+    <template v-if="objectIcon" #header-leading>
+      <SvgIcon class="mobile-page-actions__object-icon" :src="objectIcon" size="24" aria-hidden="true" />
+    </template>
     <div
       ref="actionsRef"
       class="mobile-page-actions"
-      :class="{ 'is-compact': compact }"
+      :class="{ 'is-compact': compact, 'is-plain': plain }"
       role="menu"
       :aria-label="sheetTitle"
     >
@@ -35,7 +39,7 @@
           @click="runAction(action)"
         >
           <span class="mobile-page-actions__icon" aria-hidden="true">
-            <SvgIcon v-if="action.icon" :src="action.icon" size="20" />
+            <SvgIcon v-if="action.icon" :src="action.icon" :color="action.iconColor" size="20" />
           </span>
           <span class="mobile-page-actions__copy">
             <strong>{{ action.label }}</strong>
@@ -60,6 +64,7 @@
     key: string;
     label: string;
     icon?: string;
+    iconColor?: string;
     primary?: boolean;
     groupLabel?: string;
     danger?: boolean;
@@ -85,6 +90,8 @@
       open: boolean;
       title?: string;
       objectTitle?: string;
+      objectIcon?: string;
+      plain?: boolean;
       compact?: boolean;
       actions: MobilePageActionItem[];
     }>(),
@@ -141,4 +148,23 @@
 
 <style scoped lang="less">
   @import './mobilePageActions.less';
+
+  .mobile-page-actions__object-icon {
+    flex: none;
+    margin-right: var(--ui-space-8, 8px);
+  }
+  .mobile-page-actions__object-icon + :deep(.b-drawer-title) {
+    flex: 1;
+  }
+  .mobile-page-actions.is-plain {
+    gap: 0;
+    .mobile-page-actions__item {
+      --mobile-action-bg: transparent;
+      padding-inline: var(--ui-space-4, 4px);
+      border-color: transparent;
+      &:active {
+        --mobile-action-bg: var(--workspace-hover);
+      }
+    }
+  }
 </style>

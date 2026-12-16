@@ -5,24 +5,12 @@
     :class="{ 'is-scroll-layout': layout === 'scroll', 'is-workspace': appearance === 'workspace' }"
   >
     <section class="admin-data-page__surface">
-      <header class="admin-data-page__header">
+      <div class="admin-data-page__header">
         <div class="admin-data-page__title-block">
-          <!--
-            移动端返回。这些页在手机上是从后台菜单 router.push 进来的顶级路由，既没有
-            CommonContainer 顶栏、也不显示底栏（底栏只在 meta.mobileBottomNav 为 true 时出现），
-            进来之后除了系统手势没有任何退路。
-          -->
-          <BButton
-            v-if="bookmark.isMobile"
-            class="admin-data-page__back"
-            :aria-label="t('common.back')"
-            @click="goBack"
-          >
-            <svg-icon :src="icon.arrow_left" size="20" />
-          </BButton>
+          <MobilePageHeader v-if="bookmark.isMobile" class="admin-mobile-header" :title="title" @back="goBack" />
           <p v-if="eyebrow" class="admin-data-page__eyebrow">{{ eyebrow }}</p>
-          <div class="admin-data-page__heading-row">
-            <div class="admin-data-page__heading-copy">
+          <div v-if="!bookmark.isMobile || $slots.actions" class="admin-data-page__heading-row">
+            <div v-if="!bookmark.isMobile" class="admin-data-page__heading-copy">
               <h2 class="admin-data-page__title">{{ title }}</h2>
               <p v-if="subtitle" class="admin-data-page__subtitle">{{ subtitle }}</p>
             </div>
@@ -31,7 +19,7 @@
             </div>
           </div>
         </div>
-      </header>
+      </div>
 
       <ul v-if="$slots.metrics" class="admin-data-page__metrics">
         <slot name="metrics" />
@@ -62,15 +50,13 @@
 </template>
 
 <script lang="ts" setup>
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, ref } from 'vue';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
-  import icon from '@/config/icon.ts';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { bookmarkStore } from '@/store';
 
   const props = withDefaults(
@@ -153,22 +139,8 @@
     min-width: 0;
   }
 
-  /* 桌面端不出现：那边有常驻侧边导航，不需要返回 */
-  .admin-data-page__back.b_btn {
-    .admin-focus-ring(8px);
-
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin: 0 0 6px -6px;
-    padding: 4px 6px;
-    border: none;
-    border-radius: 8px;
-    background: none;
-    font: inherit;
-    font-size: 13px;
-    color: var(--desc-color);
-    cursor: pointer;
+  .admin-mobile-header {
+    margin-inline: calc(-1 * var(--ui-space-14, 14px));
   }
 
   .admin-data-page__eyebrow {
@@ -382,37 +354,21 @@
       box-shadow: none;
     }
 
-    .admin-data-page__title-block {
-      position: relative;
-    }
-
-    .admin-data-page__back.b_btn {
-      position: absolute;
-      z-index: 1;
-      top: 0;
-      left: -8px;
-      width: 44px;
-      height: 52px;
-      margin: 0;
-      padding: 0;
-      justify-content: center;
-      border: 0;
-      border-radius: 12px;
-      color: var(--text-color);
-      background: transparent;
-    }
-
     .admin-data-page__eyebrow,
     .admin-data-page__subtitle {
       display: none;
     }
 
     .admin-data-page__heading-row {
-      min-height: 52px;
+      min-height: var(--ui-layout-52, 52px);
       align-items: stretch;
       flex-direction: column;
       justify-content: center;
       gap: 7px;
+    }
+
+    .admin-mobile-header ~ .admin-data-page__heading-row {
+      min-height: 0;
     }
 
     .admin-data-page__heading-copy {

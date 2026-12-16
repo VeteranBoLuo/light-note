@@ -183,7 +183,7 @@
   }
 
   // 保留未指定类型的插槽按钮和历史配色，旧调用可按场景逐步迁移。
-  .default_btn:where(:not(:disabled), .loading) {
+  .default_btn:where(:not(:disabled), .loading, [aria-busy='true']) {
     color: var(--text-color);
     background-color: var(--primary-btn-bg-color);
   }

@@ -2,23 +2,15 @@
   <div :class="{ 'common-container--embedded-mobile': embeddedMobile && bookmark.isMobile }">
     <div
       class="phone-container no-scrollbar"
-      :class="{ 'phone-container--embedded': embeddedMobile }"
+      :class="{ 'phone-container--embedded': embeddedMobile, 'phone-container--cover': headerInContent }"
       v-if="bookmark.isMobile"
     >
-      <div v-if="showNavigation" class="phone-navigation">
-        <slot name="navigation">
-          <BButton
-            v-if="showBack"
-            style="position: absolute; left: 0; top: 30px; transform: translateY(-50%)"
-            class="flex-align-center common-container-back"
-            :aria-label="$t('common.back')"
-            @click="backClick"
-          >
-            <svg-icon :src="icon.arrow_left" size="25" />
-          </BButton>
-          <span>{{ title }}</span>
-        </slot>
-      </div>
+      <template v-if="!headerInContent">
+        <slot v-if="$slots.navigation" name="navigation" />
+        <MobilePageHeader v-else :title="title" :show-back="showBack" @back="backClick">
+          <slot name="actions" />
+        </MobilePageHeader>
+      </template>
       <div class="phone-body">
         <slot name="default" />
       </div>
@@ -28,9 +20,7 @@
 </template>
 
 <script lang="ts" setup>
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import icon from '@/config/icon.ts';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { bookmarkStore } from '@/store';
   import { getCurrentInstance, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue';
   import { useRoute } from 'vue-router';
@@ -45,9 +35,10 @@
       type: Boolean,
       default: true,
     },
-    showNavigation: {
+    // 封面自行渲染导航栏，容器不再添加页边距，仍响应系统返回。
+    headerInContent: {
       type: Boolean,
-      default: true,
+      default: false,
     },
     embeddedMobile: {
       type: Boolean,
@@ -58,15 +49,7 @@
   const routeName = route.name;
   let active = true;
   function onSystemBack(event: Event) {
-    if (
-      event.defaultPrevented ||
-      !active ||
-      route.name !== routeName ||
-      !bookmark.isMobile ||
-      !props.showBack ||
-      !props.showNavigation
-    )
-      return;
+    if (event.defaultPrevented || !active || route.name !== routeName || !bookmark.isMobile || !props.showBack) return;
     event.preventDefault();
     backClick();
   }
@@ -96,16 +79,10 @@
 </script>
 
 <style lang="less" scoped>
-  .common-container-back.b_btn {
-    padding: 0;
-    width: 44px;
-    height: 44px;
-    background: transparent;
-  }
   .phone-container {
     position: fixed !important;
     top: 0 !important;
-    padding: 0 var(--ui-space-20, 20px) var(--ui-space-20, 20px) var(--ui-space-20, 20px);
+    padding-bottom: var(--ui-space-20, 20px);
     box-sizing: border-box;
     width: 100%;
     height: 100% !important;
@@ -113,26 +90,21 @@
     flex-direction: column;
   }
 
-  .phone-navigation {
-    margin: 0 auto;
-    font-size: 20px;
-    font-weight: 550;
-    width: calc(100% - 40px);
-    height: 60px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: fixed;
-    top: 0;
-  }
   .phone-body {
-    height: calc(100% - 80px);
-    width: calc(100% - 40px);
-    position: fixed;
-    top: 60px;
+    min-height: 0;
+    flex: 1 1 auto;
+    margin-inline: var(--phone-gutter, var(--ui-space-20, 20px));
     padding-top: var(--ui-space-20, 20px);
     box-sizing: border-box;
     overflow: auto;
+  }
+
+  .phone-container--cover {
+    padding: 0;
+    .phone-body {
+      margin: 0;
+      padding: 0;
+    }
   }
 
   .common-container--embedded-mobile {
@@ -146,22 +118,5 @@
     top: auto !important;
     height: 100% !important;
     min-height: 0;
-    padding: 0 var(--ui-space-20, 20px) var(--ui-space-20, 20px);
-  }
-
-  .phone-container--embedded .phone-navigation {
-    position: relative;
-    top: auto;
-    width: 100%;
-    flex: 0 0 60px;
-  }
-
-  .phone-container--embedded .phone-body {
-    position: relative;
-    top: auto;
-    width: 100%;
-    height: auto;
-    min-height: 0;
-    flex: 1 1 auto;
   }
 </style>

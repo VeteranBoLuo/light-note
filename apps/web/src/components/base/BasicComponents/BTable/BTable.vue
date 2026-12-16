@@ -101,7 +101,7 @@
           </template>
         </div>
       </div>
-      <div v-if="props.loading" class="table-loading">
+      <div v-if="props.loading && props.showLoadingIndicator" class="table-loading">
         <BLoading inline :loading="true" :title="props.loadingText" />
       </div>
     </div>
@@ -204,6 +204,7 @@
       type: Boolean,
       default: false,
     },
+    showLoadingIndicator: { type: Boolean, default: true },
     loadingText: {
       type: String,
       default: '',

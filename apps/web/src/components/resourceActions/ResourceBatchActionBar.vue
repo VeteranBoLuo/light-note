@@ -382,8 +382,8 @@
   }
 
   .resource-batch-action-bar__primary,
-  .resource-batch-action-bar__actions :deep(.b_btn:disabled:not(.loading)),
-  .resource-batch-action-bar--mobile :deep(.b_btn:disabled:not(.loading)) {
+  .resource-batch-action-bar__actions :deep(.b_btn),
+  .resource-batch-action-bar--mobile :deep(.b_btn) {
     font-weight: 700;
   }
 

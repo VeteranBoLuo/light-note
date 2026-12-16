@@ -1,3 +1,4 @@
+import { requestUuid } from '@/utils/requestUuid';
 /**
  * 上传的 HTML 属于不可信内容。只允许文件自身脚本与 3D 场景常用的指针锁定，
  * 不开放同源身份、表单、弹窗、下载或顶层导航，避免预览内容接触轻笺登录态。
@@ -10,6 +11,15 @@ const HTML_PREVIEW_ANCHOR_BRIDGE_MARKER = 'data-light-note-anchor-bridge';
 
 const HTML_PREVIEW_ANCHOR_BRIDGE = `<script ${HTML_PREVIEW_ANCHOR_BRIDGE_MARKER}>
   (() => {
+    // iframe 内的拖放不会冒泡到外层页面，单独阻止浏览器打开本地文件。
+    const preventFileNavigation = (event) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      if (event.type === 'dragover') event.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', preventFileNavigation);
+    window.addEventListener('drop', preventFileNavigation);
+
     const resolveAnchorTarget = (rawHash) => {
       const candidates = [rawHash];
       try {
@@ -100,4 +110,32 @@ function prependHtmlMarkup(source: string, markup: string) {
   }
 
   return `${markup}${source}`;
+}
+
+/** 广场的原文在无同源身份的 srcdoc 中打开。仅允许本次文档内的脚本和内嵌资源。 */
+export function buildCommunityHtmlDocument(source: string) {
+  const nonce = requestUuid().replaceAll('-', '');
+  const policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "img-src data:",
+    "media-src data:",
+    "font-src data:",
+    "style-src 'unsafe-inline'",
+    "script-src 'nonce-" + nonce + "'",
+  ].join('; ');
+  const doc = new DOMParser().parseFromString(source, 'text/html');
+  doc.querySelectorAll('base,meta[http-equiv],link,iframe,object,embed,script[src]').forEach((el) => el.remove());
+  for (const link of doc.querySelectorAll('[href]')) {
+    if (!link.getAttribute('href')?.startsWith('#')) link.removeAttribute('href');
+  }
+  const meta = doc.createElement('meta');
+  meta.httpEquiv = 'Content-Security-Policy';
+  meta.content = policy;
+  const bridge = doc.createElement('template');
+  bridge.innerHTML = HTML_PREVIEW_ANCHOR_BRIDGE;
+  doc.head.prepend(meta, bridge.content);
+  for (const script of doc.querySelectorAll('script')) script.setAttribute('nonce', nonce);
+  return '<!doctype html>' + doc.documentElement.outerHTML;
 }

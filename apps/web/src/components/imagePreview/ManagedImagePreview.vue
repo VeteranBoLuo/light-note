@@ -20,7 +20,7 @@
       <slot name="fallback">
         <SvgIcon
           class="managed-image-preview__placeholder"
-          :src="mediaKind === 'video' ? icon.cloudSpace.fileIcon.video : icon.toolbox.image"
+          :src="placeholderIcon || (mediaKind === 'video' ? icon.cloudSpace.fileIcon.video : icon.toolbox.image)"
           :size="24"
           aria-hidden="true"
         />
@@ -87,6 +87,7 @@
       originalUrl?: string;
       originalBytes?: number;
       mediaKind?: 'image' | 'video';
+      placeholderIcon?: string;
     }>(),
     {
       alt: '',

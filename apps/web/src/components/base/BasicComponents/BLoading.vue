@@ -2,7 +2,7 @@
   <div v-if="bar" v-show="loading" class="b-loading-bar" role="progressbar" :aria-label="title" :aria-valuetext="title">
     <span class="b-loading-bar__indicator" aria-hidden="true"></span>
   </div>
-  <div v-else-if="inline" v-show="loading" class="b-loading-inline" role="status" aria-live="polite">
+  <div v-else-if="inline" v-show="visible" class="b-loading-inline" :class="{ 'is-delayed': delayed }" role="status" aria-live="polite">
     <span class="b-loading-inline__indicator" aria-hidden="true">
       <slot name="indicator"><i></i><i></i><i></i></slot>
     </span>
@@ -12,15 +12,15 @@
   </div>
   <div
     v-else
-    v-show="!!$slots.default || loading"
+    v-show="!!$slots.default || visible"
     class="loader-container"
-    :class="{ 'is-standalone': !$slots.default && loading }"
+    :class="{ 'is-standalone': !$slots.default && visible, 'is-visible': visible }"
     :aria-busy="loading"
   >
-    <div v-if="$slots.default" class="b-loading-content">
+    <div v-if="$slots.default" class="b-loading-content" :inert="contentInert || undefined" :aria-busy="contentInert || undefined">
       <slot></slot>
     </div>
-    <div v-if="loading" class="b-loading-overlay" role="status" aria-live="polite">
+    <div v-if="visible" class="b-loading-overlay" :class="{ 'is-delayed': delayed }" role="status" aria-live="polite">
       <span class="b-loading-inline__indicator" aria-hidden="true"><slot name="indicator"><i></i><i></i><i></i></slot></span>
       <span v-if="displayTitle || $slots.title" class="b-loading-inline__title">
         <slot name="title">{{ displayTitle }}</slot>
@@ -32,7 +32,12 @@
 <script lang="ts" setup>
   import { computed, getCurrentInstance } from 'vue';
 
+  import { useLoadingPhase } from '@/composables/useLoadingHint';
+
   const props = defineProps({
+    // 仅普通查询显式开启；提交、上传和路由进度沿用即时反馈。
+    delayed: Boolean,
+    contentInert: Boolean,
     loading: {
       type: Boolean,
       default: false,
@@ -51,7 +56,11 @@
     },
   });
   const instance = getCurrentInstance();
+  const phase = useLoadingPhase(() => props.delayed && props.loading);
+  const visible = computed(() => props.loading && (!props.delayed || phase.value !== 'hidden'));
   const displayTitle = computed(() => {
+    if (props.delayed && phase.value === 'slow')
+      return instance?.appContext.config.globalProperties.$t?.('common.stillLoading') || props.title;
     const fallback = props.inline
       ? ''
       : instance?.appContext.config.globalProperties.$t?.('common.loading') || 'Loading';
@@ -60,6 +69,20 @@
 </script>
 
 <style lang="less" scoped>
+  // 请求刚过阈值就返回时，让提示淡入，数据到达直接撤掉，不等待动画结束。
+  @media (prefers-reduced-motion: no-preference) {
+    .is-delayed {
+      animation: b-loading-appear 120ms ease-in;
+    }
+  }
+  .disable-animations .is-delayed {
+    animation: none;
+  }
+  @keyframes b-loading-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
   .b-loading-bar {
     position: fixed;
     z-index: 1200;
@@ -171,10 +194,16 @@
   .loader-container.both-center {
     position: absolute;
   }
+  // 已有列表上的独立提示也要盖在定位行之上，避免文字与下方内容重叠。
+  .loader-container.is-standalone.is-refreshing {
+    z-index: 2;
+    background: color-mix(in srgb, var(--menu-body-bg-color) 76%, transparent);
+    pointer-events: none;
+  }
   .b-loading-content {
     height: 100%;
   }
-  .loader-container[aria-busy='true'] > .b-loading-content {
+  .loader-container.is-visible > .b-loading-content {
     opacity: 0.35;
     filter: blur(1px);
   }
