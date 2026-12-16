@@ -1,17 +1,21 @@
 <template>
-  <div class="tag-graph-canvas" :class="{ 'tag-graph-canvas--compact': compact, 'tag-graph-canvas--full': fullHeight }">
+  <div
+    class="tag-graph-canvas"
+    :aria-busy="!!loading"
+    :class="{ 'tag-graph-canvas--compact': compact, 'tag-graph-canvas--full': fullHeight }"
+  >
     <div v-if="loading && !nodes.length" class="graph-state">
-      <BLoading inline loading :title="t('tagGraph.loading')" />
+      <BLoading inline :loading="!!loadingHint" :title="loadingHint" />
     </div>
     <div v-else-if="!nodes.length" class="graph-state graph-state--empty">
       {{ t('tagGraph.empty') }}
     </div>
     <div v-show="nodes.length" ref="containerRef" class="graph-stage"></div>
-    <div v-if="loading && nodes.length" class="graph-refresh-indicator">
-      <BLoading inline loading :title="t('tagGraph.loading')" />
+    <div v-if="loadingHint && nodes.length" class="graph-refresh-indicator">
+      <BLoading inline :loading="!!loadingHint" :title="loadingHint" />
     </div>
     <div v-if="nodes.length" class="graph-zoom-hint">{{ t('tagGraph.zoomHint') }}</div>
-    <div class="graph-actions" :class="{ 'graph-actions--loading': loading }">
+    <div class="graph-actions" :inert="loading || undefined" :class="{ 'graph-actions--loading': loadingHint }">
       <slot name="actions" />
     </div>
   </div>
@@ -21,6 +25,7 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { Graph } from '@antv/g6';
   import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import type { TagGraphEdge, TagGraphNode } from '@/api/tagGraph.ts';
   import { getEdgeColor, getNodeLabel, GRAPH_NODE_COLOR, isNeighbor, resolveGraphViewportSize } from './shared.ts';
@@ -41,6 +46,7 @@
   }>();
 
   const { t } = useI18n();
+  const loadingHint = useLoadingHint(() => !!props.loading, 'tagGraph.loading');
   const compact = ref(false);
   const containerRef = ref<HTMLElement | null>(null);
   let graph: Graph | null = null;

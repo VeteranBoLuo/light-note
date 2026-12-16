@@ -9,6 +9,18 @@ const { deleteTags, previewTagDeletion, fetchTagSpace, fetchTagSpaceResources, f
 describe('tagSpace api', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('按共同资料数分页搜索相关标签，交集查询携带两个标签标识', async () => {
+    const data = { relatedTags: [], relatedTotal: 27 };
+    mocks.apiBasePost.mockResolvedValue({ status: 200, data });
+    const query = { relatedOrder: 'shared' as const, relatedPage: 2, relatedKeyword: '设计' };
+    expect(await fetchTagSpace('work', 20, query)).toEqual(data);
+    await fetchTagSpaceResources({ id: 'work', sharedTagId: 'design', page: 2 });
+    expect(mocks.apiBasePost.mock.calls).toEqual([
+      ['/api/bookmark/getTagSpace', { id: 'work', relatedLimit: 20, ...query }, { silent: true, feedback: false }],
+      ['/api/bookmark/queryTagSpaceResources', { id: 'work', sharedTagId: 'design', page: 2 }, { silent: true, feedback: false }],
+    ]);
+  });
+
   it('keeps tree counts separate from the resource query scope and forwards it on filtered pages', async () => {
     const treeCounts = { root: { bookmark: 2, note: 1, file: 0, total: 3 } };
     mocks.apiBasePost.mockResolvedValueOnce({ status: 200, data: { items: [], treeCounts } })

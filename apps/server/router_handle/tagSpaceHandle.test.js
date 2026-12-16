@@ -53,6 +53,19 @@ describe('tagSpaceHandle', () => {
     );
   });
 
+  it('查询相关标签和共同资料沿用当前用户范围', async () => {
+    const user = { id: 'user-1' };
+    const options = { relatedOrder: 'shared', relatedLimit: 20, relatedPage: 2, relatedKeyword: '设计' };
+    await getTagSpace({ user, body: { id: 'a', ...options } }, createResponse());
+    await queryTagSpaceResourceList({ user, body: { id: 'a', sharedTagId: 'b' } }, createResponse());
+    expect(mocks.getTagSpaceOverview).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ userId: 'user-1', tagId: 'a', ...options }),
+    );
+    expect(mocks.queryTagSpaceResources).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ userId: 'user-1', tagId: 'a', sharedTagId: 'b' }),
+    );
+  });
+
   it('管理员代看时统一读取 subject，而不是管理员自己的资源', async () => {
     const request = {
       user: { id: 'root-1' },

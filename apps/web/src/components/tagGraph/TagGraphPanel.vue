@@ -83,7 +83,7 @@
           >
             <span class="resource-item-dot" :style="{ background: resourceGroupColors[item.type] }"></span>
             <div class="resource-item-body">
-              <div class="resource-item-label text-hidden">{{ item.label }}</div>
+              <div class="resource-item-label text-hidden" :title="item.label">{{ item.label }}</div>
               <div class="resource-item-type">{{ t('tagGraph.nodeType.' + item.type) }}</div>
             </div>
             <span class="resource-item-open">{{ t('tagGraph.panel.open') }}</span>
@@ -201,6 +201,7 @@
   }
 
   .panel-title {
+    overflow-wrap: anywhere;
     min-width: 0;
     color: var(--text-color);
     font-size: var(--ui-font-20, 20px);
@@ -265,6 +266,7 @@
 
   .resource-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-4, 4px);
     margin-top: var(--ui-space-10, 10px);
   }

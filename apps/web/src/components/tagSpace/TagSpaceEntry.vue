@@ -1,7 +1,7 @@
 <template>
   <div class="tag-space-entry-route">
-    <div class="tag-space-entry">
-      <BLoading v-if="loading" :loading="true" class="tag-space-entry__loading" />
+    <div class="tag-space-entry" :aria-busy="loading">
+      <BLoading v-if="loading" :loading="!!loadingHint" :title="loadingHint" class="tag-space-entry__loading" />
 
       <BCard
         v-else-if="loadError"
@@ -42,6 +42,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
@@ -63,6 +64,7 @@
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const loading = ref(true);
+  const loadingHint = useLoadingHint(() => loading.value);
   const loadError = ref(false);
   const tagEditorVisible = ref(false);
   const mobilePageActionsOpen = ref(false);

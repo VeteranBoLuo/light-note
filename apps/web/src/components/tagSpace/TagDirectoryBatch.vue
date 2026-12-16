@@ -11,6 +11,7 @@
       @click="toggleBatch"
     />
   </div>
+  <slot name="search" />
   <template v-if="active">
     <p v-if="onlyEmpty" class="empty-hint">{{ t('tagSpace.emptyHint') }}</p>
     <div v-auto-scrollbar class="batch-tree" :class="{ mobile }">
@@ -76,7 +77,7 @@
           type="ghost"
           tone="danger"
           size="inline"
-          :disabled="!picked.size || blocked"
+          :disabled="!picked.size || blocked || deleteDisabled"
           :loading="busy"
           :leading-icon="icon.toolbox.delete"
           @click="preview"
@@ -135,6 +136,7 @@
     mobile?: boolean;
     readOnly?: boolean;
     disabled?: boolean;
+    deleteDisabled?: boolean;
     scope: string;
   }>();
   const emit = defineEmits<{ deleted: [ids: string[]]; refresh: [] }>();
@@ -247,12 +249,12 @@
   onBeforeUnmount(reset);
 
   function preview() {
-    if (blocked.value || !active.value || props.readOnly || !picked.value.size) return;
+    if (blocked.value || props.deleteDisabled || !active.value || props.readOnly || !picked.value.size) return;
     const ids = [...picked.value];
     const request = session;
     void requestDeletion({
       ids,
-      isCurrent: () => request === session && active.value && !props.disabled && !props.readOnly &&
+      isCurrent: () => request === session && active.value && !props.disabled && !props.deleteDisabled && !props.readOnly &&
         picked.value.size === ids.length && ids.every(id => picked.value.has(id)),
       matches: impact => impact.tags.every(tag => tree.value.byId.get(tag.id)?.name === tag.name),
       onChanged: () => emit('refresh'),

@@ -129,7 +129,6 @@ describe('统一标签模块交互契约', () => {
     expect(detail).not.toContain('showGroupedOverview');
     expect(detail).not.toContain('loadGroupedPreviews');
     expect(detail).not.toContain("t('tagSpace.viewAllType'");
-    expect(detail).toContain('related-topic-grid');
   });
 
   it('桌面端页面本身不滚动且目录与资源列表各自滚动', () => {
@@ -161,7 +160,6 @@ describe('统一标签模块交互契约', () => {
     const template = descriptor.template!.content;
     const main = template.match(/<main class="tag-space-main"[^>]*>[\s\S]*?<\/main>/u)?.[0] || '';
     expect(main).toContain(':aria-busy="detailRefreshing"');
-    expect(main).toContain('v-if="detailRefreshing" class="tag-switching-status"');
     expect(template.replace(main, '')).not.toContain('class="tag-switching-status"');
     expect(detail).toMatch(/\.tag-space-main\s*\{[\s\S]*?position:\s*relative/u);
     expect(detail).toContain('<BLoading inline loading');

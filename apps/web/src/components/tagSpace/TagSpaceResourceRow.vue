@@ -29,7 +29,7 @@
       <SvgIcon v-else :src="resourceIcon" size="20" />
     </span>
 
-    <div class="resource-row-identity">
+    <div class="resource-row-identity" :class="{ wide: !item.description }" :title="item.title">
       <strong>{{ item.title || t('tagSpace.untitledResource') }}</strong>
       <span>{{ resourceMeta }}</span>
     </div>
@@ -57,6 +57,7 @@
   const props = defineProps<{
     item: TagSpaceResourceItem;
     currentTagId: string;
+    sharedTagId?: string;
     sort: TagSpaceResourceSort;
   }>();
   const emit = defineEmits<{ open: [item: TagSpaceResourceItem] }>();
@@ -74,7 +75,7 @@
     return t('tagSpace.bookmark');
   });
   const visibleOtherTags = computed(() =>
-    (props.item.tags || []).filter((tag) => String(tag.id) !== props.currentTagId).slice(0, 2),
+    (props.item.tags || []).filter((tag) => String(tag.id) !== props.currentTagId && String(tag.id) !== props.sharedTagId).slice(0, 2),
   );
   const resourceMeta = computed(() => {
     if (props.item.type === 'bookmark') {
@@ -85,7 +86,7 @@
       }
     }
     if (props.item.type === 'file') {
-      const fileType = isMarkdown.value ? 'Markdown' : String(props.item.fileType || t('tagSpace.file')).toUpperCase();
+      const fileType = isMarkdown.value ? 'Markdown' : String(props.item.fileType || t('tagSpace.file')).split('/').pop()?.toUpperCase();
       return props.item.fileSize > 0 ? `${fileType} · ${formatFileSize(props.item.fileSize)}` : fileType;
     }
     return props.item.folderName || resourceTypeLabel.value;
@@ -122,8 +123,8 @@
   .tag-space-resource-row {
     --resource-row-tint: var(--workspace-purple-selected);
     --resource-row-accent: var(--resource-bookmark-color, #615ced);
-    min-height: var(--ui-layout-68, 68px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
+    min-height: var(--ui-layout-60, 60px);
+    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
     border: 0;
     background: var(--workspace-content);
     box-shadow: none;
@@ -153,8 +154,8 @@
   }
 
   .resource-row-icon {
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
+    width: var(--ui-layout-40, 40px);
+    height: var(--ui-layout-40, 40px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -162,6 +163,25 @@
     border-radius: 11px;
     color: var(--resource-row-accent);
     background: var(--resource-row-tint);
+  }
+
+  .tag-space-resource-row--file .resource-row-icon {
+    position: relative;
+    border-radius: 6px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto auto;
+      width: var(--ui-space-10, 10px);
+      aspect-ratio: 1;
+      border-bottom-left-radius: 3px;
+      background: linear-gradient(45deg, var(--resource-row-accent) 50%, var(--workspace-content) 51%);
+    }
+  }
+
+  @media (min-width: 768px) {
+    .tag-space-resource-row > p:empty { display: none; }
+    .resource-row-identity.wide { grid-column: span 2; }
   }
 
   .resource-row-identity {
@@ -206,8 +226,11 @@
   .resource-row-tags span {
     max-width: var(--ui-layout-92, 92px);
     overflow: hidden;
-    color: var(--resource-tag-color, #ec4899);
-    font-size: var(--ui-font-10, 10px);
+    color: var(--workspace-tag-text);
+    padding: var(--ui-space-3, 3px) var(--ui-space-7, 7px);
+    background: var(--workspace-tag-selected);
+    border-radius: 8px;
+    font-size: var(--ui-font-12, 12px);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -223,7 +246,7 @@
 
   @media (max-width: 1180px) {
     .tag-space-resource-row {
-      grid-template-columns: auto minmax(190px, 0.9fr) minmax(180px, 1.2fr) auto auto;
+      grid-template-columns: auto minmax(0, 0.9fr) minmax(0, 1.2fr) auto auto;
     }
 
     .resource-row-tags {

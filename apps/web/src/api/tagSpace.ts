@@ -60,6 +60,8 @@ export interface TagSpaceListResponse {
   };
 }
 
+export const RELATED_TAG_PAGE_SIZE = 20;
+
 export interface RelatedTagSummary {
   id: string;
   name: string;
@@ -71,6 +73,7 @@ export interface RelatedTagSummary {
 export interface TagSpaceDetailResponse {
   tag: TagSpaceSummary;
   relatedTags: RelatedTagSummary[];
+  relatedTotal?: number;
 }
 
 export interface TagSpaceResourceItem {
@@ -165,10 +168,14 @@ export async function fetchTagSpaces(params: {
   return ensureSuccess<TagSpaceListResponse>(response);
 }
 
-export async function fetchTagSpace(id: string, relatedLimit = 8): Promise<TagSpaceDetailResponse> {
+export async function fetchTagSpace(
+  id: string,
+  relatedLimit = 8,
+  related?: { relatedOrder: 'shared'; relatedPage?: number; relatedKeyword?: string },
+): Promise<TagSpaceDetailResponse> {
   const response = await apiBasePost(
     '/api/bookmark/getTagSpace',
-    { id, relatedLimit },
+    { id, relatedLimit, ...related },
     { silent: true, feedback: false },
   );
   return ensureSuccess<TagSpaceDetailResponse>(response);
@@ -179,6 +186,7 @@ export async function fetchTagSpaceResources(params: {
   keyword?: string;
   type?: TagSpaceResourceFilter;
   includeDescendants?: boolean;
+  sharedTagId?: string;
   sort?: TagSpaceResourceSort;
   page?: number;
   pageSize?: number;

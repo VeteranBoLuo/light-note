@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { queryTagSpaceList, queryTagSpaceResources } from './tagSpaceService.js';
+import { getTagSpaceOverview, queryTagSpaceList, queryTagSpaceResources } from './tagSpaceService.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 describe.skipIf(!socketPath)('tag subtree browsing', () => {
@@ -61,6 +61,27 @@ describe.skipIf(!socketPath)('tag subtree browsing', () => {
     expect(result.items).toHaveLength(1);
     expect((await queryTagSpaceResources(db, { userId: '1', tagId: '1' })).total).toBe(1);
     expect(await queryTagSpaceResources(db, { ...scope, tagId: '6' })).toBeNull();
+  });
+  it('pages every shared tag and intersects live resources by owner, type and id before pagination', async () => {
+    const options = { userId: '1', tagId: '2', relatedOrder: 'shared', relatedLimit: 2 };
+    const first = await getTagSpaceOverview(db, options);
+    const next = await getTagSpaceOverview(db, { ...options, relatedPage: 2 });
+    expect(first.relatedTotal).toBe(3);
+    expect([...first.relatedTags, ...next.relatedTags].map((t) => [String(t.id), t.sharedCount]))
+      .toEqual([['1', 1], ['3', 1], ['4', 1]]);
+    const search = await getTagSpaceOverview(db, { ...options, relatedKeyword: 'c' });
+    expect(search.relatedTotal).toBe(1);
+    expect(search.relatedTags[0].name).toBe('c');
+    expect((await getTagSpaceOverview(db, { ...options, relatedKeyword: '%' })).relatedTotal).toBe(0);
+    const pair = { ...options, sharedTagId: '4', includeDescendants: true };
+    const result = await queryTagSpaceResources(db, pair);
+    expect(result.items.map((item) => item.type)).toEqual(['note']);
+    expect(result.total).toBe(1);
+    expect((await queryTagSpaceResources(db, { ...pair, page: 2 })).items).toEqual([]);
+    for (const sharedTagId of ['5', '6']) {
+      expect((await queryTagSpaceResources(db, { ...pair, sharedTagId })).total).toBe(0);
+    }
+    expect(await queryTagSpaceResources(db, { ...pair, tagId: '6' })).toBeNull();
   });
   it('deduplicates across branches before ordering by latest link and paging, keeping different types with the same id', async () => {
     const first = await queryTagSpaceResources(db, scope);

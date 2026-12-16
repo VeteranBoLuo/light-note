@@ -4,18 +4,42 @@
     :title="t('tagSpace.title')"
     accent="tag"
     layout="workspace"
-    :show-header="false"
+    :show-header="!bookmark.isMobile"
+    compact-header
+    title-actionable
+    @title-click="resetTagView"
   >
-    <div class="tag-space-detail" :class="{ 'is-graph': viewMode === 'graph' }">
+    <template #title-prefix>
+      <SvgIcon class="tag-emblem" :src="icon.resource.tagEmblem" size="36" aria-hidden="true" />
+    </template>
+    <template #meta>
+      <span v-if="sidebarTagTotal" class="rail-count" :aria-label="t('tagSpace.resultCount', { count: sidebarTagTotal })">
+        {{ sidebarTagTotal }}
+      </span>
+    </template>
+    <template #actions>
+      <BTooltip v-if="!isReadOnly" class="rail-create" :title="createDisabledReason" :disabled="!createDisabled">
+        <BButton
+          type="secondary"
+          :disabled="createDisabled"
+          :aria-description="createDisabled ? createDisabledReason : undefined"
+          :leading-icon="batchActive ? icon.account.lock : icon.common.plus"
+          @click="createTag"
+        >{{ t('tagSpace.createTag') }}</BButton>
+      </BTooltip>
+    </template>
+    <div class="tag-space-detail" :aria-busy="detailLoading">
       <div
         v-if="detailLoading"
+        v-show="initialHint"
         class="tag-space-workspace tag-space-workspace--skeleton"
         aria-busy="true"
-        :aria-label="t('common.loading')"
+        :aria-label="initialHint"
       >
+        <span v-if="initialHint === t('common.stillLoading')" class="tag-initial-status" role="status">{{ initialHint }}</span>
         <aside class="tag-directory-rail tag-directory-rail--skeleton" aria-hidden="true">
-          <span class="skeleton-block skeleton-block--directory-search"></span>
           <span class="skeleton-block skeleton-block--directory-label"></span>
+          <span class="skeleton-block skeleton-block--directory-search"></span>
           <div class="skeleton-directory-list">
             <div v-for="index in 9" :key="index" class="skeleton-directory-row">
               <span class="skeleton-block skeleton-block--directory-icon"></span>
@@ -39,7 +63,7 @@
 
           <BCard variant="card" padding="0" class="skeleton-resources-panel">
             <div class="space-primary-tabs">
-              <span v-for="index in 4" :key="index" class="skeleton-block skeleton-block--tab"></span>
+              <span v-for="index in 3" :key="index" class="skeleton-block skeleton-block--tab"></span>
             </div>
             <div class="skeleton-resource-toolbar">
               <div class="skeleton-resource-filters">
@@ -76,53 +100,39 @@
         class="tag-space-workspace"
       >
         <aside class="tag-directory-rail" :aria-label="t('tagSpace.sidebarTitle')">
-          <div class="rail-heading">
-            <h1>
-              <BButton class="tag-title-reset" @click="resetTagView">{{ t('tagSpace.title') }}</BButton>
-            </h1>
-            <span class="rail-count" :aria-label="t('tagSpace.resultCount', { count: sidebarTagTotal })">{{ sidebarTagTotal }}</span>
-            <BTooltip v-if="!isReadOnly" class="rail-create" :title="createDisabledReason" :disabled="!createDisabled">
-              <BButton
-                size="small"
-                type="primary"
-                :disabled="createDisabled"
-                :aria-description="createDisabled ? createDisabledReason : undefined"
-                @click="createTag"
-              >
-                <SvgIcon :src="batchActive ? icon.account.lock : icon.common.plus" size="15" aria-hidden="true" />
-                {{ t('tagSpace.createTag') }}
-              </BButton>
-            </BTooltip>
-          </div>
-          <BInput
-            v-model:value="directoryKeyword"
-            :disabled="tagMutationBusy || directoryBusy"
-            class="rail-search"
-            clearable
-            :placeholder="t('tagSpace.searchPlaceholder')"
-          >
-            <template #prefix><SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" /></template>
-          </BInput>
           <TagDirectoryBatch
             v-model:active="batchActive"
             v-model:keyword="directoryKeyword"
             v-model:busy="directoryBusy"
             :scope="directoryScope"
             :tags="directorySidebarTags"
-            :current-id="displayedTagId"
+            :current-id="requestedTagId"
             :open-branches="expandedDirectoryTags"
             :read-only="isReadOnly || isGuest"
-            :disabled="sidebarError || sidebarLoading || detailRefreshing || tagMutationBusy"
+            :disabled="sidebarError || sidebarLoading || tagMutationBusy"
+            :delete-disabled="detailRefreshing"
             @deleted="settleDeletedTags"
             @refresh="loadSidebarTags"
-          />
+          >
+            <template #search>
+              <BInput
+                v-model:value="directoryKeyword"
+                :disabled="tagMutationBusy || directoryBusy"
+                class="rail-search"
+                clearable
+                :placeholder="t('tagSpace.searchPlaceholder')"
+              >
+                <template #prefix><SvgIcon :src="icon.navigation.search" size="16" aria-hidden="true" /></template>
+              </BInput>
+            </template>
+          </TagDirectoryBatch>
           <div v-if="!batchActive && directorySidebarTags.length" v-auto-scrollbar class="rail-section rail-section--directory">
             <div v-if="sidebarError" class="rail-directory-state" role="alert">
               <span>{{ t('tagSpace.staleError') }}</span>
               <BButton size="small" @click="loadSidebarTags()">{{ t('common.retry') }}</BButton>
             </div>
-            <p v-else-if="sidebarLoading && !sidebarTags.length" class="rail-directory-state" role="status">
-              {{ t('common.loading') }}
+            <p v-else-if="sidebarLoading && !sidebarTags.length" v-show="directoryHint" class="rail-directory-state" role="status">
+              {{ directoryHint }}
             </p>
             <p v-else-if="!directoryTree.rows.length" class="rail-directory-state" role="status">
               {{ t('tagSpace.noMatchTitle') }}
@@ -164,7 +174,7 @@
 
         <main class="tag-space-main" :aria-busy="detailRefreshing">
           <BCard as="section" variant="card" padding="0" class="tag-profile-card">
-            <img class="tag-illustration" src="@/assets/tagSpace/directory.webp" alt="" />
+            <img class="tag-illustration" src="@/assets/tagSpace/landscape.webp" alt="" />
             <div class="tag-profile-main">
               <span class="tag-profile-icon" :class="{ 'has-custom-icon': tag.iconUrl && !tagIconLoadError }">
                 <img
@@ -181,7 +191,7 @@
                     <BButton
                       class="tag-title-reset mobile-tag-switcher"
                       :aria-label="`${tag.name} · ${t('tagSpace.switchTag')}`"
-                      :disabled="detailRefreshing || directoryBusy"
+                      :disabled="directoryBusy"
                       @click="openMobileTagDirectory"
                     >
                       <span class="mobile-tag-name">{{ tag.shortName || tag.name }}</span>
@@ -197,6 +207,7 @@
                     <SvgIcon :src="icon.resource.tag" size="14" aria-hidden="true" />
                     <span :title="tag.name">{{ tag.name }}</span>
                   </template>
+                  <span class="profile-summary">{{ profileResourceLabel }} · {{ t('tagSpace.relationCount', { count: relatedTotal }, relatedTotal) }}</span>
                   <span>{{ profileActivityLabel }}</span>
                 </div>
               </div>
@@ -204,17 +215,12 @@
             <p v-if="tag.description" class="tag-description" :title="tag.description">{{ tag.description }}</p>
             <div class="tag-profile-actions">
               <BButton
-                v-if="!bookmark.isMobile && !isReadOnly"
-                class="compact-create"
-                type="primary"
+                type="soft"
                 size="small"
                 :disabled="detailRefreshing"
-                @click="createTag"
+                :aria-busy="detailRefreshing || undefined"
+                @click="openTagInAi"
               >
-                <SvgIcon :src="icon.common.plus" size="15" aria-hidden="true" />
-                {{ t('tagSpace.createTag') }}
-              </BButton>
-              <BButton type="soft" size="small" :disabled="detailRefreshing" @click="openTagInAi">
                 <SvgIcon :src="icon.ai.ask" size="16" aria-hidden="true" />
                 {{ t('tagSpace.askAi') }}
               </BButton>
@@ -227,6 +233,7 @@
                 :aria-label="t('tagSpace.editDescription')"
                 :title="t('tagSpace.editDescription')"
                 :disabled="detailRefreshing || directoryBusy"
+                :aria-busy="detailRefreshing || undefined"
                 @click="editTag()"
               >
                 <SvgIcon :src="icon.table_edit" size="16" aria-hidden="true" />
@@ -234,6 +241,7 @@
               </BButton>
               <BButton
                 v-if="tag.formCount"
+                :aria-busy="detailRefreshing || undefined"
                 size="small"
                 :disabled="detailRefreshing"
                 @click="router.push({ path: '/toolbox/forms', query: { tagId: tag.id } })"
@@ -241,26 +249,38 @@
             </div>
           </BCard>
 
-          <BCard class="tag-content" padding="0">
-            <div class="space-primary-tabs" role="tablist" :aria-label="t('tagSpace.viewMode')">
+          <BCard class="tag-content" padding="0" :inert="detailRefreshing">
+            <div class="tag-views">
+              <div class="space-primary-tabs" role="tablist" :aria-label="t('tagSpace.viewMode')">
+                <BButton
+                  v-for="tabOption in viewTabs"
+                  :key="tabOption.value"
+                  role="tab"
+                  class="space-primary-tab"
+                  :class="{ 'is-active': activeTab === tabOption.value }"
+                  :aria-selected="activeTab === tabOption.value"
+                  @click="setViewMode(tabOption.value)"
+                >
+                  <SvgIcon class="view-icon" :src="tabOption.icon" size="16" aria-hidden="true" />
+                  {{ tabOption.label }}
+                  <span v-if="tabOption.count !== undefined" class="view-count">{{ tabOption.count }}</span>
+                </BButton>
+              </div>
+
               <BButton
-                v-for="tabOption in viewTabs"
-                :key="tabOption.value"
-                role="tab"
-                class="space-primary-tab"
-                :class="{ 'is-active': viewMode === tabOption.value }"
-                :aria-selected="viewMode === tabOption.value"
-                :disabled="detailRefreshing"
-                @click="setViewMode(tabOption.value)"
-              >
-                <SvgIcon class="view-icon" :src="tabOption.icon" size="16" aria-hidden="true" />
-                {{ tabOption.label }}
-                <span v-if="tabOption.count !== undefined" class="view-count">{{ tabOption.count }}</span>
-              </BButton>
+                class="graph-toggle"
+                :class="{ 'is-hidden': activeTab !== 'related' }"
+                size="small"
+                type="secondary"
+                :leading-icon="viewMode === 'graph' ? icon.resource.tag : icon.toolbox.conceptMap"
+                :aria-label="t(viewMode === 'graph' ? 'tagSpace.backToRelated' : 'tagSpace.showGraph')"
+                :title="t(viewMode === 'graph' ? 'tagSpace.backToRelated' : 'tagSpace.showGraph')"
+                @click="setViewMode(viewMode === 'graph' ? 'related' : 'graph')"
+              ><span class="graph-label">{{ t(viewMode === 'graph' ? 'tagSpace.backToRelated' : 'tagSpace.showGraph') }}</span></BButton>
             </div>
 
             <TagTodoPanel v-if="viewMode === 'todos' && tag" :key="tag.id" :tag-id="tag.id" />
-            <BCard v-else-if="viewMode === 'resources'" as="section" variant="card" padding="0" class="resources-panel">
+            <BCard v-show="viewMode === 'resources'" as="section" variant="card" padding="0" class="resources-panel">
               <div class="resource-toolbar">
                 <div class="resource-tabs no-scrollbar" :aria-label="t('tagSpace.resourceFilters')">
                   <BButton
@@ -270,7 +290,6 @@
                     class="resource-tab"
                     :class="[`resource-tab--${typeOption.value}`, { 'is-active': activeType === typeOption.value }]"
                     :aria-pressed="activeType === typeOption.value"
-                    :disabled="detailRefreshing"
                     @click="activeType = typeOption.value"
                   >
                     <span>{{ typeOption.label }}</span>
@@ -281,7 +300,6 @@
                   <TagScopeControl
                     kind="tag"
                     :compact="bookmark.isMobileDevice"
-                    :disabled="detailRefreshing"
                     :counts="scopeCounts"
                   />
                   <BInput
@@ -290,7 +308,6 @@
                     clearable
                     height="32px"
                     class="resource-search"
-                    :disabled="detailRefreshing"
                     :placeholder="t(includeDescendants ? 'generalFields.searchTree' : 'tagSpace.searchInSpace')"
                   >
                     <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
@@ -303,7 +320,6 @@
                     :leading-icon="icon.cloudSpace.sort"
                     :highlighted="resourceSort !== 'updated'"
                     :options="resourceSortOptions"
-                    :disabled="detailRefreshing"
                   />
                 </div>
               </div>
@@ -312,7 +328,9 @@
                 ref="resourceScrollRef"
                 v-auto-scrollbar
                 class="resource-scroll-region"
-                :inert="detailRefreshing"
+                :aria-busy="resourceLoading || resourceLoadingMore"
+                :inert="resourceLoading || undefined"
+                :class="{ 'is-refreshing': filterHint }"
                 @scroll.passive="scheduleResourceAutoLoad"
               >
                 <div v-if="resourceError && resourceItems.length" class="inline-error" role="alert">
@@ -320,17 +338,13 @@
                   <BButton size="small" @click="loadResources(true)">{{ t('common.retry') }}</BButton>
                 </div>
 
-                <div v-if="resourceLoading" class="filtered-loading" aria-busy="true">
-                  <span v-for="index in 6" :key="index" class="skeleton-row"></span>
-                </div>
-
-                <div v-else-if="resourceError && !resourceItems.length" class="resource-state" role="alert">
+                <div v-if="resourceError && !resourceItems.length" class="resource-state" role="alert">
                   <span class="state-symbol">!</span>
                   <strong>{{ t('tagSpace.resourcesLoadFailed') }}</strong>
                   <BButton type="primary" @click="loadResources(true)">{{ t('common.retry') }}</BButton>
                 </div>
 
-                <div v-else-if="!resourceItems.length" class="resource-state">
+                <div v-else-if="!resourceLoading && !resourceItems.length" class="resource-state">
                   <span class="state-symbol">#</span>
                   <strong>{{
                     resourceKeyword.trim() ? t('tagSpace.noResourceMatch') : t('tagSpace.noResources')
@@ -355,7 +369,7 @@
                         :key="`${item.type}:${item.id}`"
                         :item="item"
                         :current-tag-id="displayedTagId"
-                        :sort="resourceSort"
+                        :sort="displayedSort"
                         @open="openResource"
                       />
                     </div>
@@ -368,58 +382,30 @@
                   class="resource-sentinel"
                   aria-live="polite"
                 >
-                  <BLoading v-if="resourceLoadingMore" inline loading :title="t('tagSpace.loadingMore')" />
+                  <BLoading v-if="moreHint" inline loading :title="moreHint" />
                 </div>
               </div>
             </BCard>
 
-            <BCard
-              v-else-if="viewMode === 'related'"
-              as="section"
-              variant="card"
-              padding="18px"
-              class="related-panel"
-              :inert="detailRefreshing"
-            >
-              <div class="panel-heading">
-                <div>
-                  <strong>{{ t('tagSpace.relatedSpaceTitle', { name: tag.name }) }}</strong>
-                  <span>{{ t('tagSpace.relatedSpaceHint') }}</span>
-                </div>
-              </div>
-              <div v-if="relatedTags.length" class="related-topic-grid related-topic-grid--panel">
-                <BCard
-                  v-for="related in relatedTags"
-                  :key="related.id"
-                  as="article"
-                  variant="card"
-                  interactive
-                  padding="14px"
-                  class="related-topic-card"
-                  role="button"
-                  tabindex="0"
-                  @click="openRelatedTag(related.id)"
-                  @keydown.enter="openRelatedTag(related.id)"
-                  @keydown.space.prevent="openRelatedTag(related.id)"
-                >
-                  <span class="related-topic-icon">
-                    <SvgIcon :src="related.iconUrl || icon.resource.tag" size="20" />
-                  </span>
-                  <div>
-                    <strong>{{ related.name }}</strong>
-                    <span>{{ t('tagSpace.sharedResources', { count: related.sharedCount || 0 }) }}</span>
-                  </div>
-                  <span class="related-topic-open" aria-hidden="true">→</span>
-                </BCard>
-              </div>
-              <div v-else class="resource-state resource-state--compact">
-                <span class="state-symbol">#</span>
-                <strong>{{ t('tagSpace.relatedEmptyTitle') }}</strong>
-                <p>{{ t('tagSpace.relatedEmptyHint') }}</p>
-              </div>
-            </BCard>
-
-            <BCard v-else as="section" variant="card" padding="0" class="graph-panel" :inert="detailRefreshing">
+            <RelatedTagPanel
+              v-if="relatedTags.length && (viewMode === 'related' || selectedRelation)"
+              v-show="viewMode === 'related'"
+              :key="tag.id"
+              v-model:selected="selectedRelation"
+              :tag="tag"
+              :tags="relatedTags"
+              :directory="sidebarTags"
+              :total="relatedTotal"
+              :inactive="detailRefreshing || viewMode !== 'related'"
+              @open-tag="openRelatedTag"
+              @open-resource="openResource"
+            />
+            <div v-else-if="viewMode === 'related'" class="resource-state resource-state--compact">
+              <SvgIcon :src="icon.resource.tag" size="26" aria-hidden="true" />
+              <strong>{{ t('tagSpace.relatedEmptyTitle') }}</strong>
+              <p>{{ t('tagSpace.relatedEmptyHint') }}</p>
+            </div>
+            <BCard v-if="viewMode === 'graph'" as="section" variant="card" padding="0" class="graph-panel">
               <div v-if="graphError" class="graph-error" role="alert">
                 <span>{{ t('tagSpace.graphLoadFailed') }}</span>
                 <BButton size="small" @click="loadGraph">{{ t('common.retry') }}</BButton>
@@ -453,8 +439,8 @@
             </BCard>
           </BCard>
 
-          <div v-if="detailRefreshing" class="tag-switching-status" role="status" aria-live="polite">
-            <BLoading inline loading :title="t('common.loading')" />
+          <div v-if="switchingHint || filterHint" class="tag-switching-status">
+            <BLoading inline loading :title="switchingHint || filterHint" />
           </div>
         </main>
 
@@ -485,7 +471,8 @@
       :read-only="isReadOnly"
       :batch-read-only="isGuest"
       :scope="directoryScope"
-      :batch-disabled="detailRefreshing || tagMutationBusy || directoryBusy"
+      :batch-disabled="tagMutationBusy || directoryBusy"
+      :delete-disabled="detailRefreshing"
       @deleted="settleDeletedTags"
       @select="openRelatedTag"
       @create="createTag"
@@ -633,10 +620,13 @@
   import TagTodoPanel from '@/components/todo/TagTodoPanel.vue';
   import useTodoStore from '@/store/todo';
   import { computed, onActivated, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { mergeTagResources } from './mergeTagResources';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { apiBasePost } from '@/http/request.ts';
   import {
+    RELATED_TAG_PAGE_SIZE,
     fetchTagSpace,
     fetchTagSpaceResources,
     fetchTagSpaces,
@@ -679,6 +669,7 @@
   import { useTagDirectoryTree } from '@/composables/useTagDirectoryTree';
   import MobileTagDirectoryDrawer from '@/components/tagSpace/MobileTagDirectoryDrawer.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import RelatedTagPanel from './RelatedTagPanel.vue';
   import TagSpaceResourceRow from '@/components/tagSpace/TagSpaceResourceRow.vue';
   import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -713,6 +704,8 @@
 
   const tag = ref<TagSpaceSummary | null>(null);
   const relatedTags = ref<RelatedTagSummary[]>([]);
+  const relatedTotal = ref(0);
+  const selectedRelation = ref<RelatedTagSummary>();
   const tagIconLoadError = ref(false);
   const detailLoading = ref(true);
   const detailRefreshing = ref(false);
@@ -742,6 +735,15 @@
   const resourceLoading = ref(false);
   const resourceLoadingMore = ref(false);
   const resourceError = ref(false);
+  const displayedSort = ref<TagSpaceResourceSort>('updated');
+  const initialHint = useLoadingHint(() => detailLoading.value);
+  const switchingHint = useLoadingHint(() => detailRefreshing.value);
+  const directoryHint = useLoadingHint(() => sidebarLoading.value && !sidebarTags.value.length);
+  const resourceDebounce = ref<number>();
+  const filterHint = useLoadingHint(
+    () => resourceLoading.value && !resourceDebounce.value && !detailRefreshing.value && viewMode.value === 'resources',
+  );
+  const moreHint = useLoadingHint(() => resourceLoadingMore.value, 'tagSpace.loadingMore');
   const resourceScrollRef = ref<HTMLElement | null>(null);
   const resourceSentinelRef = ref<HTMLElement | null>(null);
   const filePreviewVisible = ref(false);
@@ -756,7 +758,7 @@
   const tagEditorVisible = ref(false);
   const editingTagId = ref('');
   const tagMutationBusy = ref(false);
-  const createDisabled = computed(() => detailRefreshing.value || batchActive.value || tagMutationBusy.value);
+  const createDisabled = computed(() => batchActive.value || directoryBusy.value || tagMutationBusy.value);
   const createDisabledReason = computed(() => t(batchActive.value ? 'tagSpace.createAfterBatch' : 'tagSpace.createAfterUpdate'));
   const graphLoading = ref(false);
   const graphError = ref(false);
@@ -768,7 +770,6 @@
   let resourceSequence = 0;
   let graphSequence = 0;
   let suppressResourceWatch = false;
-  let resourceDebounce: ReturnType<typeof setTimeout> | null = null;
   let resourceObserver: IntersectionObserver | null = null;
   let resourceAutoLoadFrame = 0;
   const TAG_ASK_MAX_RESOURCES = AI_TAG_MAX_RESOURCES;
@@ -846,11 +847,16 @@
       time: new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(date),
     });
   });
+  const activeTab = computed(() => viewMode.value === 'graph' ? 'related' : viewMode.value);
+  const profileResourceLabel = computed(() => {
+    const counts = tag.value?.counts;
+    const kind = counts?.total && (['file', 'bookmark', 'note'] as const).find(key => counts[key] === counts.total);
+    return t(`tagSpace.summary.${kind || 'all'}`, { count: counts?.total || 0 }, counts?.total || 0);
+  });
   const viewTabs = computed<Array<{ value: TagSpaceViewMode; icon: string; label: string; count?: number }>>(() => [
     { value: 'resources', icon: icon.ai.materials, label: t('tagSpace.relatedResourcesTab'), count: resourceCounts.value?.total || 0 },
     { value: 'todos', icon: icon.todoWorkspace.checkSquare, label: t('todoWorkspace.tagTodos'), count: tag.value?.todoCounts?.total || 0 },
-    { value: 'related', icon: icon.resource.tag, label: t('tagSpace.relatedTagsTab'), count: relatedTags.value.length },
-    { value: 'graph', icon: icon.toolbox.conceptMap, label: t('tagSpace.graphTab') },
+    { value: 'related', icon: icon.resource.tag, label: t('tagSpace.relatedTagsTab'), count: relatedTotal.value },
   ]);
   const resourceSortOptions = computed<BaseOptions[]>(() => [
     { value: 'updated', label: t('tagSpace.sortByUpdated') },
@@ -876,6 +882,7 @@
     activeType.value = 'all';
     resourceSort.value = 'updated';
     resourceKeyword.value = '';
+    selectedRelation.value = undefined;
     viewMode.value = 'resources';
     activeGraphNode.value = null;
     await nextTick();
@@ -974,19 +981,22 @@
   async function loadDetail(options: { force?: boolean } = {}) {
     const tagId = currentTagId();
     if (!tagId) return;
-    if (!options.force && displayedTagId.value === tagId) return;
+    // 快速切回当前展示的标签时，仍要让先前目标的在途响应失效。
+    if (!options.force && displayedTagId.value === tagId && !switchingTagId.value) return;
 
     const previousTagId = displayedTagId.value;
     const path = route.fullPath;
     const preserveContent = Boolean(tag.value);
     const sequence = ++detailSequence;
-    if (resourceDebounce) clearTimeout(resourceDebounce);
+    cancelResourceDebounce();
     const subtree = includeDescendants.value;
     detailLoading.value = !preserveContent;
     detailRefreshing.value = preserveContent;
     switchingTagId.value = preserveContent && previousTagId !== tagId ? tagId : '';
     detailError.value = false;
     resourceSequence += 1;
+    // 丢弃在途续页。回退后由列表观察器按原页码重新判断是否需要续页。
+    resourceLoadingMore.value = false;
     graphSequence += 1;
     graphLoading.value = false;
     suppressResourceWatch = true;
@@ -998,6 +1008,8 @@
     if (!preserveContent) {
       tag.value = null;
       relatedTags.value = [];
+      relatedTotal.value = 0;
+      selectedRelation.value = undefined;
       tagIconLoadError.value = false;
       graphData.value = null;
       activeGraphNode.value = null;
@@ -1011,7 +1023,7 @@
 
     try {
       const [detailResult, resourcesResult] = await Promise.allSettled([
-        fetchTagSpace(tagId),
+        fetchTagSpace(tagId, RELATED_TAG_PAGE_SIZE, { relatedOrder: 'shared' }),
         fetchTagSpaceResources({
           id: tagId,
           includeDescendants: subtree,
@@ -1035,12 +1047,15 @@
       if (resources?.counts) treeCounts.value[tagId] = resources.counts;
       rememberTagSpaceId(detail.tag.id);
       relatedTags.value = detail.relatedTags || [];
+      relatedTotal.value = detail.relatedTotal ?? relatedTags.value.length;
+      selectedRelation.value = undefined;
       tagIconLoadError.value = false;
       graphData.value = null;
       activeGraphNode.value = null;
       // 只在打开新标签时应用默认页，当前标签的数据刷新保留手动选择。
       setViewMode(previousTagId === tagId ? viewMode.value : getTagViewPreference(user.preferences.tagView));
-      resourceItems.value = resources?.items || [];
+      displayedSort.value = 'updated';
+      resourceItems.value = mergeTagResources([], resources?.items || []);
       tagPreview.value = subtree ? [] : resourceItems.value;
       resourcePage.value = resources?.page || 1;
       resourceHasMore.value = Boolean(resources?.hasMore);
@@ -1054,7 +1069,7 @@
       await nextTick();
       if (sequence === detailSequence) {
         suppressResourceWatch = false;
-        if (subtree !== includeDescendants.value) void loadResources(true);
+        if (subtree !== includeDescendants.value) resourceLoading.value = true;
       }
     } catch (error) {
       if (sequence !== detailSequence) return;
@@ -1063,6 +1078,8 @@
       if (preserveContent && previousTagId) {
         message.error(t('tagSpace.detailLoadFailedDesc'));
         if (currentTagId() === tagId && previousTagId !== tagId) {
+          // 请求已结束，回退路由时直接保留原详情，避免离线时再次请求和报错。
+          switchingTagId.value = '';
           await router.replace(`/tag/${previousTagId}`);
         }
       } else {
@@ -1074,7 +1091,12 @@
         detailRefreshing.value = false;
         switchingTagId.value = '';
         suppressResourceWatch = false;
-        if (tag.value) void nextTick(connectResourceObserver);
+        if (tag.value) {
+          // 切换失败时原筛选请求已失效，必须让当前条件重新取得结果。
+          if (resourceLoading.value) void loadResources(true);
+          else void nextTick(connectResourceObserver);
+          if (viewMode.value === 'graph' && !graphData.value && !graphLoading.value && !graphError.value) void loadGraph();
+        }
       }
     }
   }
@@ -1082,14 +1104,12 @@
   async function loadResources(reset: boolean) {
     const tagId = displayedTagId.value;
     if (!tagId || (!reset && (!resourceHasMore.value || resourceLoadingMore.value))) return;
+    if (reset) cancelResourceDebounce();
     const sequence = reset ? ++resourceSequence : resourceSequence;
     if (reset) {
       resourceLoading.value = true;
       resourceLoadingMore.value = false;
-      if (resourceScrollRef.value) resourceScrollRef.value.scrollTop = 0;
       resourceError.value = false;
-      resourceItems.value = [];
-      resourcePage.value = 1;
       resourceHasMore.value = false;
     } else {
       resourceLoadingMore.value = true;
@@ -1109,11 +1129,12 @@
       });
       if (sequence !== resourceSequence) return;
       if (result.counts) treeCounts.value[tagId] = result.counts;
-      if (reset) resourceItems.value = result.items;
-      else {
-        const merged = new Map(resourceItems.value.map((item) => [`${item.type}:${item.id}`, item]));
-        result.items.forEach((item) => merged.set(`${item.type}:${item.id}`, item));
-        resourceItems.value = [...merged.values()];
+      if (reset) {
+        if (resourceScrollRef.value) resourceScrollRef.value.scrollTop = 0;
+        displayedSort.value = resourceSort.value;
+        resourceItems.value = mergeTagResources([], result.items);
+      } else {
+        resourceItems.value = mergeTagResources(resourceItems.value, result.items);
       }
       resourcePage.value = result.page;
       resourceHasMore.value = result.hasMore;
@@ -1125,7 +1146,8 @@
     } catch (error) {
       if (sequence === resourceSequence) {
         resourceError.value = true;
-        if (!reset) resourceHasMore.value = false;
+        if (reset) resourceItems.value = [];
+        resourceHasMore.value = false;
       }
       console.warn('[tag-space] failed to load resources', error);
     } finally {
@@ -1240,6 +1262,7 @@
   }
 
   function setViewMode(mode: TagSpaceViewMode) {
+    if (mode === 'related') selectedRelation.value ??= relatedTags.value[0];
     viewMode.value = mode;
     if (mode === 'graph' && !graphData.value && !graphLoading.value) loadGraph();
   }
@@ -1282,7 +1305,7 @@
   }
 
   function createTag() {
-    if (isReadOnly.value || blockGuestWrite('create-tag')) return;
+    if (isReadOnly.value || createDisabled.value || blockGuestWrite('create-tag')) return;
     editingTagId.value = 'add';
     tagEditorVisible.value = true;
   }
@@ -1312,6 +1335,8 @@
     clearGlobalSearchCache();
     sidebarTags.value = sidebarTags.value.filter(item => !removed.has(item.id));
     sidebarTotal.value = sidebarTags.value.length;
+    if (selectedRelation.value && removed.has(selectedRelation.value.id)) selectedRelation.value = undefined;
+    relatedTotal.value -= relatedTags.value.filter(item => removed.has(item.id)).length;
     relatedTags.value = relatedTags.value.filter(item => !removed.has(item.id));
     for (const item of new Set([...resourceItems.value, ...tagPreview.value])) {
       if (item.tags?.length) item.tags = item.tags.filter(link => !removed.has(link.id));
@@ -1338,7 +1363,18 @@
     const fresh = new Map(sidebarTags.value.map(item => [item.id, item]));
     const current = fresh.get(displayedTagId.value);
     if (current) tag.value = current;
-    for (const item of relatedTags.value) item.name = fresh.get(item.id)?.name ?? item.name;
+    const tagId = displayedTagId.value;
+    const sequence = detailSequence;
+    try {
+      const detail = await fetchTagSpace(tagId, RELATED_TAG_PAGE_SIZE, { relatedOrder: 'shared' });
+      if (sequence !== detailSequence || directoryScope.value !== scope) return;
+      relatedTags.value = detail.relatedTags || [];
+      relatedTotal.value = detail.relatedTotal ?? relatedTags.value.length;
+      selectedRelation.value = relatedTags.value.find(item => item.id === selectedRelation.value?.id);
+    } catch {
+      if (sequence !== detailSequence || directoryScope.value !== scope) return;
+      sidebarError.value = true;
+    }
     for (const item of new Set([...resourceItems.value, ...tagPreview.value])) {
       for (const link of item.tags || []) link.name = fresh.get(link.id)?.name ?? link.name;
     }
@@ -1494,17 +1530,30 @@
     }
   }
 
-  watch(includeDescendants, () => {
-    if (!tag.value || suppressResourceWatch || detailRefreshing.value) return;
-    if (resourceDebounce) clearTimeout(resourceDebounce);
-    void loadResources(true);
-  });
-  watch([activeType, resourceSort, resourceKeyword], () => {
-    if (!tag.value || suppressResourceWatch || detailRefreshing.value) return;
-    if (resourceDebounce) clearTimeout(resourceDebounce);
-    resourceDebounce = setTimeout(() => loadResources(true), resourceKeyword.value.trim() ? 260 : 0);
-  });
+  function cancelResourceDebounce() {
+    window.clearTimeout(resourceDebounce.value);
+    resourceDebounce.value = undefined;
+  }
 
+  function refreshResources(delay = 0) {
+    if (!tag.value || suppressResourceWatch || detailRefreshing.value) return;
+    cancelResourceDebounce();
+    // 立即让上一个查询失效，包含等待关键词防抖的这段时间。
+    resourceSequence++;
+    resourceLoading.value = true;
+    resourceLoadingMore.value = false;
+    if (delay) {
+      resourceDebounce.value = window.setTimeout(() => {
+        resourceDebounce.value = undefined;
+        void loadResources(true);
+      }, delay);
+    } else void loadResources(true);
+  }
+
+  watch(includeDescendants, () => refreshResources());
+  watch([activeType, resourceSort, resourceKeyword], ([, , keyword], [, , previous]) => {
+    refreshResources(keyword.trim() && keyword !== previous ? 260 : 0);
+  });
   watch([viewMode, resourceHasMore, () => resourceItems.value.length], () => {
     void nextTick(connectResourceObserver);
   });
@@ -1552,7 +1601,7 @@
     sidebarSequence += 1;
     resourceSequence += 1;
     graphSequence += 1;
-    if (resourceDebounce) clearTimeout(resourceDebounce);
+    cancelResourceDebounce();
     disconnectResourceObserver();
   });
 </script>
@@ -1561,11 +1610,27 @@
   @import (reference) "@/assets/css/workspace-surfaces.less";
 
   .tag-space-shell.resource-page-shell {
-    .workspace-canvas-surface();
-    background-image: linear-gradient(var(--surface-page-bg), var(--workspace-canvas) var(--ui-layout-180, 180px));
-    padding: var(--ui-space-16, 16px) clamp(var(--ui-space-16, 16px), 1.6vw, var(--ui-space-32, 32px))
-      var(--ui-space-20, 20px);
+    .workspace-open-surface();
+    padding: 0 var(--workspace-gutter) var(--ui-space-20, 20px);
   }
+  .tag-space-shell :deep(.resource-page-header.is-compact) {
+    padding-inline: 0;
+    border: 0;
+  }
+  .tag-emblem {
+    flex: none;
+    margin-inline-end: var(--ui-space-8, 8px);
+  }
+  .rail-count {
+    padding: var(--ui-space-2, 2px) var(--ui-space-9, 9px);
+    color: var(--workspace-tag-text);
+    background: var(--workspace-tag-selected);
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: var(--ui-font-14, 14px);
+  }
+  .rail-create .b_btn { height: var(--ui-control-36, 36px); }
+  .rail-create :deep(.b_btn:enabled .btn-icon) { color: var(--workspace-purple-text); }
 
   .tag-space-detail {
     height: 100%;
@@ -1574,7 +1639,7 @@
   }
 
   .tag-space-workspace {
-    --tag-profile-height: var(--ui-layout-130, 130px);
+    --tag-profile-height: var(--ui-layout-150, 150px);
     height: 100%;
     min-height: 0;
     display: grid;
@@ -1592,28 +1657,22 @@
     height: 100%;
     min-height: 0;
     box-sizing: border-box;
-    padding: var(--ui-space-18, 18px) var(--ui-space-14, 14px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 16px;
+    padding-inline-end: var(--ui-space-16, 16px);
+    border-inline-end: 1px solid var(--workspace-border);
   }
-
-  .rail-heading {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-    margin: 0 var(--ui-space-3, 3px) var(--ui-space-16, 16px);
-
-    h1 { margin: 0; font-size: var(--ui-font-22, 22px); }
-    .rail-count {
-      padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
-      color: var(--workspace-tag-text);
-      background: var(--workspace-tag-selected);
-      border-radius: 7px;
-      font-size: var(--ui-font-12, 12px);
+  .tag-directory-rail :deep(.batch-tools) {
+    margin: var(--ui-space-8, 8px) 0 var(--ui-space-16, 16px);
+    > span {
+      color: var(--workspace-text);
+      font-size: var(--ui-font-16, 16px);
+      padding: 0;
     }
-    .rail-create { margin-inline-start: auto; }
-    .rail-create .b_btn { padding-inline: var(--ui-space-10, 10px); }
+    .b-batch-toggle:not(:disabled) {
+      border-color: transparent;
+      background: transparent;
+      padding-inline: var(--ui-space-5, 5px);
+      &:hover { background: var(--workspace-hover); }
+    }
   }
   .tag-title-reset.b_btn {
     max-width: 100%;
@@ -1627,7 +1686,7 @@
     font: inherit;
   }
   .tag-title-reset.b_btn:hover { color: var(--workspace-tag-text); }
-  .rail-create .b_btn, .tag-profile-actions .b_btn {
+  .tag-profile-actions .b_btn {
     height: var(--ui-control-32, 32px);
     gap: var(--ui-space-6, 6px);
     font-size: var(--ui-font-13, 13px);
@@ -1668,15 +1727,14 @@
   }
 
   .tag-space-main {
-    .workspace-canvas-surface();
+    .workspace-open-surface();
     position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     height: 100%;
-    gap: var(--ui-space-14, 14px);
-    border-radius: 16px;
+    gap: var(--ui-space-6, 6px);
     overflow: auto;
   }
 
@@ -1692,32 +1750,24 @@
     gap: var(--ui-space-12, 12px);
     padding: var(--ui-space-16, 16px) 38% var(--ui-space-16, 16px) var(--ui-space-24, 24px);
     border-radius: 16px;
-    background: linear-gradient(110deg, var(--workspace-content), var(--workspace-purple-selected) 60%, var(--workspace-tag-selected));
-    border-color: var(--workspace-border);
+    background: linear-gradient(110deg, var(--workspace-purple-selected), var(--workspace-tag-selected));
+    border: 0;
     box-shadow: none;
     overflow: hidden;
-  }
-  .tag-profile-card::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 0 48%;
-    z-index: -2;
-    opacity: 0.14;
-    background: radial-gradient(var(--workspace-purple-text) 0.7px, transparent 0.9px) 0 0 / var(--ui-space-15, 15px) var(--ui-space-15, 15px);
-    mask-image: linear-gradient(90deg, transparent, black);
   }
   .tag-illustration {
     position: absolute;
     z-index: -1;
-    inset-inline-end: 4%;
+    inset-inline-end: 0;
     top: 50%;
-    transform: translateY(-50%);
-    width: 34%;
-    height: min(88%, var(--ui-layout-140, 140px));
-    object-fit: contain;
+    transform: translateY(-55%);
+    width: 75%;
+    height: 130%;
+    mask-image: linear-gradient(90deg, transparent, black 35%);
     object-position: right center;
     pointer-events: none;
   }
+  html[data-theme='night'] .tag-illustration { opacity: 0.65; }
   .tag-profile-main, .tag-profile-actions, .tag-profile-meta {
     display: flex;
     align-items: center;
@@ -1740,7 +1790,7 @@
   }
   .tag-profile-identity { min-width: 0; }
   .tag-profile-title-row h2 { margin: 0; font-size: var(--ui-font-24, 24px); line-height: 1.25; }
-  .tag-title-reset.b_btn.mobile-tag-switcher, .tag-profile-actions .compact-create { display: none; }
+  .tag-title-reset.b_btn.mobile-tag-switcher { display: none; }
   .tag-description, .tag-profile-meta span:first-of-type, .mobile-tag-name, .desktop-tag-title > span {
     min-width: 0;
     text-overflow: ellipsis;
@@ -1775,10 +1825,11 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    padding-inline: var(--ui-space-24, 24px);
-    border-radius: 16px;
-    overflow: hidden;
+    padding-inline: var(--ui-space-16, 16px) 0;
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
+    overflow: hidden;
   }
   .space-primary-tabs, .resource-tabs {
     display: flex;
@@ -1786,10 +1837,25 @@
     align-items: center;
     overflow-x: auto;
   }
+  .tag-views {
+    display: flex;
+    flex: none;
+    min-width: 0;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .graph-toggle.b_btn {
+    &.is-hidden { visibility: hidden; }
+    flex: none;
+    height: var(--ui-control-32, 32px);
+    font-size: var(--ui-font-13, 13px);
+  }
   .space-primary-tabs {
+    min-width: 0;
+    flex: 1;
     height: var(--ui-control-52, 52px);
     gap: var(--ui-space-36, 36px);
-    border-bottom: 1px solid var(--workspace-divider);
   }
   .space-primary-tab.b_btn, .resource-tab.b_btn {
     position: relative;
@@ -1829,7 +1895,7 @@
     background: var(--workspace-purple-selected);
   }
   .tag-content :deep(.tag-todo-panel) { min-height: 0; overflow: auto; border: 0; }
-  .resources-panel, .related-panel, .graph-panel {
+  .resources-panel, .graph-panel {
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -1878,6 +1944,12 @@
   }
   .resource-sort { min-width: var(--ui-layout-116, 116px); }
   .resource-scroll-region {
+    &.is-refreshing {
+      opacity: 0.65;
+      @media (prefers-reduced-motion: no-preference) {
+        transition: opacity 120ms ease 180ms;
+      }
+    }
     min-height: 0;
     flex: 1;
     overflow: auto;
@@ -1976,62 +2048,6 @@
     }
   }
 
-  .related-topic-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-220, 220px), 1fr));
-    gap: var(--ui-space-9, 9px);
-  }
-
-  .related-topic-card {
-    min-height: var(--ui-layout-68, 68px);
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    cursor: pointer;
-  }
-
-  .related-topic-card:hover,
-  .related-topic-card:focus-visible {
-    border-color: var(--resource-tag-color, #ec4899);
-  }
-
-  .related-topic-icon {
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 10px;
-    background: var(--workspace-panel-bg-color);
-    overflow: hidden;
-  }
-
-  .related-topic-card > div {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-3, 3px);
-  }
-
-  .related-topic-card strong,
-  .related-topic-card span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .related-topic-card strong {
-    font-size: var(--ui-font-14, 14px);
-  }
-
-  .related-topic-card > div > span,
-  .related-topic-open {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-
   .resource-sentinel {
     min-height: var(--ui-layout-46, 46px);
     display: flex;
@@ -2040,53 +2056,12 @@
     padding-top: var(--ui-space-8, 8px);
   }
 
-  .filtered-loading {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .filtered-loading {
-    padding: var(--ui-space-12, 12px);
-  }
-
   .inline-error {
     margin: var(--ui-space-10, 10px) var(--ui-space-12, 12px) 0;
   }
 
   .resource-state--compact {
     min-height: var(--ui-layout-260, 260px);
-  }
-
-  .panel-heading {
-    min-height: var(--ui-layout-48, 48px);
-    display: flex;
-    align-items: center;
-  }
-
-  .panel-heading > div {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-4, 4px);
-  }
-
-  .panel-heading strong {
-    color: var(--text-color);
-    font-size: var(--ui-font-15, 15px);
-  }
-
-  .panel-heading span {
-    color: var(--desc-color);
-    font-size: var(--ui-font-11, 11px);
-  }
-
-  .related-topic-grid--panel {
-    margin-top: var(--ui-space-12, 12px);
-    grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-230, 230px), 1fr));
-  }
-
-  .related-topic-card {
-    min-height: var(--ui-layout-76, 76px);
   }
 
   .tag-ai-result {
@@ -2141,11 +2116,12 @@
     overflow: hidden;
   }
 
+  .tag-initial-status,
   .tag-switching-status {
     position: absolute;
     z-index: 8;
-    right: 12px;
-    bottom: 12px;
+    right: var(--ui-space-12, 12px);
+    bottom: var(--ui-space-12, 12px);
     padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
     pointer-events: none;
     border: 1px solid var(--surface-border-color);
@@ -2153,13 +2129,8 @@
     background: var(--card-background);
   }
 
-  .related-panel {
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow: auto;
-  }
-
   .tag-space-workspace--skeleton {
+    position: relative;
     pointer-events: none;
   }
 
@@ -2349,7 +2320,7 @@
   @media (max-width: 1260px) {
     .tag-space-workspace { grid-template-columns: minmax(0, 1fr); }
     .desktop-tag-title, .tag-directory-rail { display: none; }
-    .tag-title-reset.b_btn.mobile-tag-switcher, .tag-profile-actions .compact-create {
+    .tag-title-reset.b_btn.mobile-tag-switcher {
       display: inline-flex;
       gap: var(--ui-space-5, 5px);
     }
@@ -2360,13 +2331,23 @@
     .graph-layout :deep(.tag-graph-panel) { display: none; }
   }
   @media (max-width: 767px) {
-    .tag-space-shell.resource-page-shell { padding: var(--ui-space-12, 12px); }
+    .tag-space-shell.resource-page-shell { padding: 0; }
+    .tag-space-shell :deep(.resource-page-body) {
+      padding: var(--ui-space-12, 12px);
+      box-sizing: border-box;
+    }
+    .tag-profile-meta .profile-summary { display: none; }
+    .tag-profile-meta span:last-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tag-profile-meta .profile-summary + span { border: 0; padding: 0; margin: 0; }
+    .tag-profile-meta span:first-of-type:not(.profile-summary) ~ span:last-of-type { display: none; }
+    .graph-toggle.b_btn { width: var(--ui-control-36, 36px); padding: 0; }
+    .graph-label { display: none; }
     .tag-space-workspace { --tag-profile-height: var(--ui-layout-116, 116px); }
     .tag-space-main { gap: var(--ui-space-12, 12px); }
-    .tag-profile-card::before { display: none; }
+
     .tag-description { max-width: 48%; }
     .tag-profile-card { padding: var(--ui-space-10, 10px) var(--ui-space-14, 14px); gap: var(--ui-space-8, 8px); }
-    .tag-profile-main { gap: var(--ui-space-10, 10px); width: 100%; }
+    .tag-profile-main { gap: var(--ui-space-10, 10px); width: 57%; }
     .tag-profile-icon { width: var(--ui-layout-42, 42px); height: var(--ui-layout-42, 42px); border-radius: 12px; }
     .tag-profile-title-row h2 { font-size: var(--ui-font-19, 19px); }
     .tag-profile-meta {
@@ -2379,11 +2360,12 @@
     .tag-profile-actions .b_btn { padding-inline: var(--ui-space-9, 9px); }
     .tag-profile-actions .tag-edit.b_btn { width: var(--ui-control-44, 44px); height: var(--ui-control-44, 44px); padding: 0; }
     .tag-illustration {
-      width: 51%;
-      height: var(--ui-layout-60, 60px);
-      inset: auto 1% var(--ui-space-6, 6px) auto;
-      transform: none;
-      object-position: right bottom;
+      width: 62%;
+      height: 100%;
+      transform: translateY(-50%);
+      object-fit: cover;
+      object-position: 85% center;
+      mask-image: linear-gradient(90deg, transparent 8%, black 60%);
     }
     .tag-content, .skeleton-resources-panel { padding-inline: var(--ui-space-14, 14px); }
     .space-primary-tabs {
@@ -2402,7 +2384,7 @@
     .resource-sort { margin-left: auto; min-width: var(--ui-layout-90, 90px); }
     .resource-sort :deep(.select-prefix) { display: none; }
     .resource-group-heading { font-size: var(--ui-font-14, 14px); }
-    .related-topic-grid--panel, .skeleton-profile-card { grid-template-columns: 1fr; }
+    .skeleton-profile-card { grid-template-columns: 1fr; }
     .graph-panel { overflow: auto; }
     .graph-layout { min-height: var(--ui-layout-360, 360px); }
   }
@@ -2412,7 +2394,7 @@
     .resource-tab.b_btn { padding-inline: var(--ui-space-3, 3px); }
     .space-primary-tabs { gap: var(--ui-space-4, 4px); }
     .tag-profile-actions { max-width: 54%; }
-    .tag-illustration { width: 44%; }
+
   }
   @media (prefers-reduced-motion: reduce) {
     .skeleton-block, .skeleton-row { animation: none; }

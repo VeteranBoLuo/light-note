@@ -1,9 +1,6 @@
 import { rankRelatedTags } from '../tagRelationScore.js';
 
-/**
- * 标签相关度的唯一查询入口。相关标签由「共同资源」自动推导,
- * 不再读取用户手工维护的 tag_relations,保证标签详情、单标签图谱与全局地图口径一致。
- */
+/** 标签关系从有效资料的共现推导。目录按共同资料数分页，图谱对候选集计算相似度。 */
 
 const DEFAULT_LIMIT = 8;
 /** 候选集上限:先按共现数取头部,再在内存里归一化评分,避免为每个候选发单独 SQL。 */
@@ -16,7 +13,7 @@ function normalizeLimit(value, fallback = DEFAULT_LIMIT) {
 }
 
 /** 某标签下的资源总数(书签/笔记/文件合计),用于相似度归一化的分母。 */
-async function queryTagResourceCounts(db, userId, tagIds) {
+export async function queryTagResourceCounts(db, userId, tagIds) {
   if (!tagIds.length) return new Map();
   const placeholders = tagIds.map(() => '?').join(',');
   const [rows] = await db.query(
@@ -54,14 +51,7 @@ async function queryTagResourceCounts(db, userId, tagIds) {
  * 取与 tagId 共享资源的候选标签及共现数。
  * 共现键是 resource_type + resource_id,不同类型下相同 ID 不会被误判为同一资源。
  */
-async function queryCoOccurrence(db, userId, tagId) {
-  const [rows] = await db.query(
-    `SELECT
-        candidate.tag_id AS id,
-        t.name AS name,
-        t.icon_url AS iconUrl,
-        COUNT(*) AS sharedCount
-       FROM resource_tag_relations center
+const CO_OCCURRENCE = `FROM resource_tag_relations center
        INNER JOIN resource_tag_relations candidate
           ON candidate.user_id = center.user_id
          AND candidate.resource_type = center.resource_type
@@ -89,11 +79,32 @@ async function queryCoOccurrence(db, userId, tagId) {
           (center.resource_type = 'bookmark' AND b.id IS NOT NULL)
           OR (center.resource_type = 'note' AND n.id IS NOT NULL)
           OR (center.resource_type = 'file' AND f.id IS NOT NULL)
-        )
-      GROUP BY candidate.tag_id, t.name, t.icon_url
-      ORDER BY sharedCount DESC, t.sort, t.create_time DESC
-      LIMIT ?`,
-    [userId, tagId, CANDIDATE_LIMIT],
+        )`;
+
+// 标签空间按真实交集展示全部关联（包括只共同标记过一次的标签）。
+// 图谱与旧调用仍按相似度筛选，不能先截取相似度候选再做目录搜索。
+export async function querySharedTags(db, { userId, tagId, page, pageSize, keyword }) {
+  const search = keyword ? " AND t.name LIKE ? ESCAPE '!'" : '';
+  const params = [userId, tagId];
+  if (keyword) params.push(`%${keyword.replace(/[!%_]/g, (char) => '!' + char)}%`);
+  const [count, rows] = await Promise.all([
+    db.query(`SELECT COUNT(DISTINCT candidate.tag_id) AS total ${CO_OCCURRENCE}${search}`, params),
+    queryCoOccurrence(db, params, search, pageSize, (page - 1) * pageSize),
+  ]);
+  return {
+    relatedTotal: Number(count[0][0].total),
+    relatedTags: rows.map((row) => ({ ...row, id: String(row.id), sharedCount: Number(row.sharedCount) })),
+  };
+}
+
+async function queryCoOccurrence(db, params, search = '', limit = CANDIDATE_LIMIT, offset = 0) {
+  const [rows] = await db.query(
+    `SELECT candidate.tag_id AS id, t.name AS name, t.icon_url AS iconUrl, COUNT(*) AS sharedCount
+      ${CO_OCCURRENCE}${search}
+      GROUP BY candidate.tag_id, t.name, t.icon_url, t.sort, t.create_time
+      ORDER BY sharedCount DESC, t.sort, t.create_time DESC, candidate.tag_id
+      LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
   );
   return rows;
 }
@@ -107,7 +118,7 @@ export async function getDerivedRelatedTags(db, { userId, tagId, limit = DEFAULT
   const centerTagId = String(tagId || '').trim();
   if (!ownerId || !centerTagId) return [];
 
-  const candidates = await queryCoOccurrence(db, ownerId, centerTagId);
+  const candidates = await queryCoOccurrence(db, [ownerId, centerTagId]);
   if (!candidates.length) return [];
 
   const counts = await queryTagResourceCounts(db, ownerId, [centerTagId, ...candidates.map((row) => String(row.id))]);

@@ -39,10 +39,11 @@
         :tags="tags"
         :total="total"
         :scope="scope"
-        :current-id="currentTagId"
+        :current-id="activeTagId"
         :open-branches="expanded"
         :read-only="readOnly || batchReadOnly"
-        :disabled="loading || error || batchDisabled || !!switchingTagId"
+        :disabled="loading || error || batchDisabled"
+        :delete-disabled="deleteDisabled"
         @deleted="afterDelete"
         @refresh="emit('retry')"
       />
@@ -53,8 +54,9 @@
 
       <div
         v-if="loading && !tags.length"
+        v-show="loadingHint"
         class="mobile-tag-directory__skeleton"
-        :aria-label="t('common.loading')"
+        :aria-label="loadingHint"
         aria-busy="true"
       >
         <span v-for="index in 8" :key="index" class="mobile-tag-directory__skeleton-row">
@@ -96,7 +98,6 @@
               class="mobile-tag-directory__row"
               :class="{ 'is-active': activeTagId === String(tagItem.id) }"
               :aria-current="activeTagId === String(tagItem.id) ? 'page' : undefined"
-              :disabled="Boolean(switchingTagId)"
               :aria-label="
                 t('tagSpace.openSpaceBreakdownAria', {
                   name: tagItem.name,
@@ -148,6 +149,7 @@
 <script setup lang="ts">
   import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import { computed, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import type { TagSpaceSummary } from '@/api/tagSpace';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -172,6 +174,7 @@
       readOnly?: boolean;
       batchReadOnly?: boolean;
       batchDisabled?: boolean;
+      deleteDisabled?: boolean;
       scope: string;
     }>(),
     {
@@ -190,6 +193,7 @@
     deleted: [ids: string[]];
   }>();
   const { t } = useI18n();
+  const loadingHint = useLoadingHint(() => props.open && props.loading && !props.tags.length);
   const keyword = ref('');
   const batchActive = ref(false);
   const busy = ref(false);

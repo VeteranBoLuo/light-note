@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  queryTagResourceCounts: vi.fn(async () => new Map([['tag-1', 4]])),
   ensureUserOrAdminPolicy: vi.fn(() => true),
   getDerivedRelatedTags: vi.fn(() => []),
 }));
@@ -11,7 +12,7 @@ vi.mock('../util/auth.js', () => ({ ensureUserOrAdminPolicy: mocks.ensureUserOrA
 vi.mock('../util/common.js', () => ({
   resultData: (data, status = 200, msg = '') => ({ data, status, msg }),
 }));
-vi.mock('../util/services/tagRelationService.js', () => ({ getDerivedRelatedTags: mocks.getDerivedRelatedTags }));
+vi.mock('../util/services/tagRelationService.js', () => ({ getDerivedRelatedTags: mocks.getDerivedRelatedTags, queryTagResourceCounts: mocks.queryTagResourceCounts }));
 
 const { getTagGraph } = await import('./tagGraphHandle.js');
 
@@ -27,6 +28,7 @@ describe('标签图谱的管理员代看归属', () => {
 
   it('单标签图谱使用 subject 用户', async () => {
     mocks.query.mockResolvedValueOnce([[{ id: 'tag-1', name: '产品', icon_url: '' }]]);
+    const res = response();
     await getTagGraph(
       {
         user: { id: 'root-1' },
@@ -35,8 +37,10 @@ describe('标签图谱的管理员代看归属', () => {
         adminCapability: { policy: 'read' },
         body: { tagId: 'tag-1', includeResources: false },
       },
-      response(),
+      res,
     );
+    expect(res.send.mock.calls[0][0].data.nodes[0].meta.relatedCount).toBe(4);
+    expect(mocks.queryTagResourceCounts).toHaveBeenCalledWith(expect.anything(), 'subject-1', ['tag-1']);
     expect(mocks.query.mock.calls[0][1]).toEqual(['tag-1', 'subject-1']);
     expect(mocks.getDerivedRelatedTags).toHaveBeenCalledWith(
       expect.anything(),

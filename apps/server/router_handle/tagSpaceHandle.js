@@ -62,6 +62,9 @@ export async function getTagSpace(req, res) {
       userId: getResourceUserId(req),
       tagId: req.body?.id ?? req.body?.filters?.id,
       relatedLimit: req.body?.relatedLimit,
+      relatedOrder: req.body?.relatedOrder,
+      relatedPage: req.body?.relatedPage,
+      relatedKeyword: req.body?.relatedKeyword,
     });
     if (!data) {
       return res.send(resultData(null, 404, L(req, '标签不存在', 'Tag not found')));
@@ -84,6 +87,7 @@ export async function queryTagSpaceResourceList(req, res) {
       tagId: req.body?.id ?? req.body?.filters?.id,
       keyword: req.body?.keyword,
       type: req.body?.type,
+      sharedTagId: req.body?.sharedTagId,
       includeDescendants: req.body?.includeDescendants === true,
       sort: req.body?.sort,
       page: req.body?.page ?? req.body?.currentPage,

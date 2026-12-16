@@ -1,5 +1,5 @@
 import { pinyinAlternatives, pinyinRank } from '../searchPinyinSql.js';
-import { getDerivedRelatedTags } from './tagRelationService.js';
+import { getDerivedRelatedTags, querySharedTags } from './tagRelationService.js';
 import { descendantTagIds, loadOwnedTagHierarchy, tagPaths } from './tagHierarchy.js';
 
 const DEFAULT_PAGE_SIZE = 24;
@@ -375,7 +375,7 @@ async function queryCoveredResourceCounts(db, userId) {
   };
 }
 
-function buildResourceBranch(type, { userId, tagId, keyword }) {
+function buildResourceBranch(type, { userId, tagId, sharedTagId, keyword }) {
   // type 只来自已规范化的三种资源。先按资源合并关系，再排序和分页。
   const subtree = Array.isArray(tagId);
   const params = [userId, tagId];
@@ -385,7 +385,16 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
         WHERE user_id = ? AND tag_id IN (?) AND resource_type = '${type}'
         GROUP BY user_id, resource_id) r`
     : 'resource_tag_relations r';
-  const condition = subtree ? '1 = 1' : `r.user_id = ? AND r.tag_id = ? AND r.resource_type = '${type}'`;
+  let condition = subtree ? '1 = 1' : `r.user_id = ? AND r.tag_id = ? AND r.resource_type = '${type}'`;
+  if (sharedTagId) {
+    condition += ` AND EXISTS (
+      SELECT 1 FROM resource_tag_relations other
+      JOIN tag t ON t.id = other.tag_id AND t.user_id = other.user_id AND t.del_flag = 0
+      WHERE other.user_id = r.user_id AND other.tag_id = ?
+        AND other.resource_type = r.resource_type AND other.resource_id = r.resource_id
+    )`;
+    params.push(sharedTagId);
+  }
   const like = `%${escapeLike(keyword)}%`;
   if (type === 'bookmark') {
     const keywordSql = keyword
@@ -477,9 +486,9 @@ function buildResourceBranch(type, { userId, tagId, keyword }) {
   };
 }
 
-function buildResourceUnion({ userId, tagId, keyword, type }) {
+function buildResourceUnion({ userId, tagId, sharedTagId, keyword, type }) {
   const selectedTypes = type === 'all' ? ['bookmark', 'note', 'file'] : [type];
-  const branches = selectedTypes.map((resourceType) => buildResourceBranch(resourceType, { userId, tagId, keyword }));
+  const branches = selectedTypes.map((resourceType) => buildResourceBranch(resourceType, { userId, tagId, sharedTagId, keyword }));
   return {
     sql: branches.map((branch) => branch.sql).join('\nUNION ALL\n'),
     params: branches.flatMap((branch) => branch.params),
@@ -546,13 +555,18 @@ function normalizeResourceRow(row, keyword, tagsByResource) {
 
 export async function queryTagSpaceResources(
   db,
-  { userId, tagId, includeDescendants = false, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
+  { userId, tagId, sharedTagId, includeDescendants = false, keyword = '', type = 'all', sort = 'updated', page = 1, pageSize = 20 } = {},
 ) {
   const ownerId = String(userId || '').trim();
   const normalizedTagId = String(tagId || '').trim();
   if (!ownerId) throw new Error('USER_REQUIRED');
   if (!normalizedTagId) throw new Error('TAG_REQUIRED');
 
+  if (sharedTagId !== undefined) {
+    if (typeof sharedTagId !== 'string' || !sharedTagId.trim() || sharedTagId.trim() === normalizedTagId) return null;
+    sharedTagId = sharedTagId.trim();
+    includeDescendants = false;
+  }
   const tagRows = includeDescendants
     ? await loadOwnedTagHierarchy(db, ownerId)
     : (await db.query('SELECT id FROM tag WHERE id = ? AND user_id = ? AND del_flag = 0 LIMIT 1', [
@@ -569,6 +583,7 @@ export async function queryTagSpaceResources(
   const offset = (normalizedPage - 1) * normalizedPageSize;
   const union = buildResourceUnion({
     userId: ownerId,
+    sharedTagId,
     tagId: scope.length === 1 ? normalizedTagId : scope,
     keyword: normalizedKeyword,
     type: normalizedType,
@@ -791,7 +806,9 @@ export async function queryTagMatches(db, { userId, keyword = '', limit = 8 } = 
   });
 }
 
-export async function getTagSpaceOverview(db, { userId, tagId, relatedLimit = 8 } = {}) {
+export async function getTagSpaceOverview(db, {
+  userId, tagId, relatedLimit = 8, relatedOrder, relatedPage, relatedKeyword,
+} = {}) {
   const ownerId = String(userId || '').trim();
   const normalizedTagId = String(tagId || '').trim();
   if (!ownerId || !normalizedTagId) return null;
@@ -804,6 +821,18 @@ export async function getTagSpaceOverview(db, { userId, tagId, relatedLimit = 8 
     [ownerId, normalizedTagId, ownerId, normalizedTagId],
   );
   if (!rows?.length) return null;
+  if (relatedOrder === 'shared') {
+    const [paths, related] = await Promise.all([
+      tagDisplayPaths(db, ownerId, rows),
+      querySharedTags(db, {
+        userId: ownerId, tagId: normalizedTagId,
+        page: toPositiveInteger(relatedPage, 1, MAX_PAGE),
+        pageSize: toPositiveInteger(relatedLimit, 8, MAX_PAGE_SIZE),
+        keyword: normalizeKeyword(relatedKeyword),
+      }),
+    ]);
+    return { tag: normalizeSummaryRow(rows[0], paths), ...related };
+  }
   const relatedTags = await getDerivedRelatedTags(db, {
     userId: ownerId,
     tagId: normalizedTagId,

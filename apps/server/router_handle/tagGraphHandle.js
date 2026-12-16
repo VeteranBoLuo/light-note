@@ -3,7 +3,7 @@ import { resultData } from '../util/common.js';
 import { ensureUserOrAdminPolicy } from '../util/auth.js';
 import { ADMIN_POLICIES } from '../util/adminRoutePolicy.js';
 import { getFileExtension, resolveFileCategory } from '../util/fileCategory.js';
-import { getDerivedRelatedTags } from '../util/services/tagRelationService.js';
+import { getDerivedRelatedTags, queryTagResourceCounts } from '../util/services/tagRelationService.js';
 
 const DEFAULT_LIMIT_RELATED_TAGS = 12;
 const DEFAULT_LIMIT_PER_TYPE = 20;
@@ -49,10 +49,7 @@ async function queryCenterTag(userId, tagId) {
   return rows[0] || null;
 }
 
-/**
- * 单标签图谱的相邻标签:与标签详情、全局知识地图共用 tagRelationService 的共现推导与评分,
- * 不再混合已下线的手工 tag_relations,避免同一份数据在不同入口给出不同结论。
- */
+/** 单标签图谱保留相似度筛选，和相关标签列表共用有效资料的共现计算。 */
 async function queryRelatedTags(userId, tagId, limit) {
   return getDerivedRelatedTags(pool, { userId, tagId, limit });
 }
@@ -141,6 +138,10 @@ export const getTagGraph = async (req, res) => {
 
     const nodes = new Map();
     const edges = new Map();
+    const relatedTags = await queryRelatedTags(userId, tagId, relatedTagLimit);
+    // 图中每类资源都有展示上限，不能用已绘制的节点数量替代总数。
+    const total = relatedTags[0]?.sourceResourceCount ??
+      (await queryTagResourceCounts(pool, userId, [tagId])).get(String(tagId)) ?? 0;
     const centerNodeId = toNodeId('tag', centerTag.id);
 
     pushNode(nodes, {
@@ -151,10 +152,9 @@ export const getTagGraph = async (req, res) => {
       size: getNodeSize('tag', 0, true),
       weight: 0,
       iconUrl: centerTag.icon_url,
-      meta: { relatedCount: 0, isCenter: true },
+      meta: { relatedCount: total, isCenter: true },
     });
 
-    const relatedTags = await queryRelatedTags(userId, tagId, relatedTagLimit);
     relatedTags.forEach((tag) => {
       // tagRelationService 返回驼峰字段:targetResourceCount 即该标签的资源总数。
       const relatedCount = Number(tag.targetResourceCount || 0);
