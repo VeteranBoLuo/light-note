@@ -80,6 +80,7 @@ export async function insertTestApproval(db, { limit, enabled = 1, writes = 'una
   const conn = await db.getConnection();
   try {
     await conn.beginTransaction();
+    await conn.query('SELECT revision FROM ai_assistant_policy_revisions ORDER BY revision ASC LIMIT 1 FOR UPDATE');
     const [[row]] = await conn.query('SELECT revision FROM ai_assistant_policy_revisions ORDER BY revision DESC LIMIT 1 FOR UPDATE');
     const revision = (row?.revision ?? 0) + 1;
     const { build, review, report } = sampleReview(revision, limit);

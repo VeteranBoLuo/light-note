@@ -66,9 +66,6 @@ export async function changeCapability(db, req) {
   try {
     const result = await inTransaction(db, async (conn) => {
       await requireRoot(conn, req, true);
-      // 所有发布串行，业务事务只共享读最新修订。锁定后重算影响范围，不能沿用页面授权。
-      const [[anchor]] = await conn.query('SELECT revision FROM ai_capability_revisions WHERE revision=1 FOR UPDATE');
-      if (!anchor) conflict();
       const ctx = await controlContext(conn, true);
       const winner = await lookup(conn, actor, operationId, hash, true);
       if (winner) {

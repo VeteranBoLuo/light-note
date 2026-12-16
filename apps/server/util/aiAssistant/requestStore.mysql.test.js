@@ -1683,8 +1683,10 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
       const publish = (changes = {}) => manageAssistant(db, root, { ...op, ...changes });
       const op = { operationId: randomUUID(), revision: first, action: 'members', members: ['other','owner'], confirmed: true, reason: '已核对试点范围差异' };
       try {
-        const [one, two] = await Promise.all([publish(), publish({members: ['owner','other']})]);
-        expect(two).toEqual(one);
+        const [one, ...replays] = await Promise.all([
+          publish(), publish({ members: ['owner', 'other'] }), publish(), publish(),
+        ]);
+        expect(replays).toEqual([one, one, one]);
         const before = await manageAssistant(db, root);
         expect(before.versions).toHaveLength(2);
         await expect(publish({reason:'本次原因已经改变'})).rejects.toMatchObject({status:409});

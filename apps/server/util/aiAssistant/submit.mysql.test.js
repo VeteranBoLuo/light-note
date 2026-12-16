@@ -1897,13 +1897,21 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       await expect(changeCapability(db, { ...req, body: cmd })).rejects.toMatchObject({ status: 403 });
       for (const bad of [{ entries: ['mcp'] }, { entries: ['page', 'page'] }, { reason: '短' }, { confirmed: false }])
         await expect(change({ ...cmd, ...bad })).rejects.toHaveProperty('issues');
-      const pair = await Promise.allSettled([change(cmd), change({ ...cmd, operationId: randomUUID() })]);
-      expect(pair.filter((v) => v.status === 'fulfilled')).toHaveLength(1);
-      expect(pair.find((v) => v.status === 'rejected').reason.status).toBe(409);
-      const winner = pair.find((v) => v.status === 'fulfilled').value;
+      const ids = [cmd.operationId, randomUUID(), randomUUID(), randomUUID()];
+      const race = await Promise.allSettled(ids.map((operationId) => change({ ...cmd, operationId })));
+      expect(race.filter((v) => v.status === 'fulfilled')).toHaveLength(1);
+      expect(race.filter((v) => v.status === 'rejected').map((v) => v.reason.status)).toEqual([409, 409, 409]);
+      const winner = race.find((v) => v.status === 'fulfilled').value;
       const { operationId } = winner;
       expect(await readChangeReceipt(db, { ...root, body: { operationId } })).toEqual(winner);
       expect(await change({ ...cmd, operationId })).toEqual(winner);
+      const [audit] = await db.query(
+        "SELECT request_id,outcome FROM admin_operation_audit WHERE request_id IN (?) AND outcome<>'intent'",
+        [ids],
+      );
+      expect(audit).toHaveLength(ids.length);
+      for (const request_id of ids)
+        expect(audit).toContainEqual({ request_id, outcome: request_id === operationId ? 'succeeded' : 'denied' });
       await expect(change({ ...cmd, operationId, reason: '改写不同的操作理由' })).rejects.toMatchObject({
         status: 409,
       });
@@ -2245,6 +2253,21 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
         [resumed.revision],
       );
       expect(audit.metadata).toMatchObject({ approvalRevision: first, evaluation: proof.fingerprint });
+    });
+
+    it('M11 独立审批与后台暂停并发时，旧表单只能先提交或返回冲突，不能覆盖新批次', async () => {
+      const first = await seed('approval');
+      const [pause, approval] = await Promise.allSettled([
+        publish(first, 'pause'),
+        insertTestApproval(db, { limit: 30000, enabled: 0 }),
+      ]);
+      expect(approval.status).toBe('fulfilled');
+      if (pause.status === 'rejected') expect(pause.reason).toMatchObject({ status: 409 });
+      else expect(pause.value.revision).toBeLessThan(approval.value.approvalRevision);
+      const [[latest]] = await db.query(
+        'SELECT revision,enabled,operation_id FROM ai_assistant_policy_revisions ORDER BY revision DESC LIMIT 1',
+      );
+      expect(latest).toEqual({ revision: approval.value.approvalRevision, enabled: 0, operation_id: null });
     });
 
     it('M11 旧事务已建立快照时，提交前仍要看到新审批，不能借用旧批次证明', async () => {

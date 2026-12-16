@@ -240,15 +240,16 @@ export function catalogDefinitions() {
   return (registry ??= definitions());
 }
 
-export async function controlContext(db, lock = false) {
-  const [pilot] = await pilotRevisions(db, lock ? 'LOCK IN SHARE MODE' : '');
+export async function controlContext(db, publishing = false) {
+  // 与助手写入同序，先锁试点，再锁能力并重算影响范围。
+  const [pilot] = await pilotRevisions(db, publishing ? 'LOCK IN SHARE MODE' : '');
   const pilotOpen = pilotEnabled(pilot);
   return {
     pilotOpen,
     pilotRevision: pilot?.revision ?? 0,
     writable: pilotOpen && allowsWrites(writeState(pilot)),
     skills: getAiProductFeatureState().skills,
-    policy: await capabilityPolicy(db, lock),
+    policy: await capabilityPolicy(db, publishing ? 'publish' : false),
   };
 }
 

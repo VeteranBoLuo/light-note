@@ -45,6 +45,11 @@ export function pilotEnabled(row) {
 
 // 从已批准批次读取有效期和上限。旧修订即使启用也不能隐式授予整个环境名单。
 export async function pilotRevisions(database, lock = '', count = 1) {
+  // 先按主键正序锁首条修订，再倒序读最新值。5.7 上按主键等值加锁后再做范围读，
+  // 会和已排队的发布互等。首条由首次审批生成，编号不一定是 1。
+  if (lock) {
+    await database.query(`SELECT revision FROM ai_assistant_policy_revisions ORDER BY revision ASC LIMIT 1 ${lock}`);
+  }
   // 外层锁不会传到 MySQL 子查询。审批也要做当前读，否则可能混用新名单和事务旧快照中的审批。
   const [rows] = await database.query(
     `SELECT p.revision,p.enabled,p.write_state,p.token_limit,p.reason_code,p.operator_id,

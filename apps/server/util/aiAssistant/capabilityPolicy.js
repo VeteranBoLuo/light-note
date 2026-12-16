@@ -15,8 +15,18 @@ export const controls = Object.freeze({
 const known = new Set(Object.entries(controls).flatMap(([id, entries]) => entries.map((e) => id + '/' + e)));
 
 export async function capabilityPolicy(db, lock = false) {
-  // 与发布事务共用固定行，即使隔离级别没有间隙锁，检查和业务提交之间也不能插入新修订。
-  if (lock) await db.query('SELECT revision FROM ai_capability_revisions WHERE revision=1 LOCK IN SHARE MODE');
+  // 发布独占首条，业务共享到提交。与试点一致，先正序范围读，避免 5.7 上等值锁升级死锁。
+  if (lock) {
+    const publishing = lock === 'publish';
+    const [[anchor]] = await db.query(
+      'SELECT revision FROM ai_capability_revisions ORDER BY revision ASC LIMIT 1 ' +
+        (publishing ? 'FOR UPDATE' : 'LOCK IN SHARE MODE'),
+    );
+    if (anchor?.revision !== 1) {
+      if (publishing) throw Object.assign(Error('CAPABILITY_CONFLICT'), { status: 409 });
+      throw Object.assign(Error('CAPABILITY_POLICY_UNAVAILABLE'), { status: 503 });
+    }
+  }
   const [[row]] = await db.query(
     'SELECT revision,settings FROM ai_capability_revisions ORDER BY revision DESC LIMIT 1' +
       (lock ? ' LOCK IN SHARE MODE' : ''),

@@ -111,9 +111,6 @@ async function publish(db, req, command) {
   try {
     return await inTransaction(db, async (conn) => {
       await requireRoot(conn, req, true);
-      await conn.query('SELECT revision FROM ai_assistant_policy_revisions WHERE revision=? FOR UPDATE', [
-        command.revision,
-      ]);
       const [current] = await pilotRevisions(conn, 'FOR UPDATE');
       const winner = await previous(conn, true);
       if (winner) {
