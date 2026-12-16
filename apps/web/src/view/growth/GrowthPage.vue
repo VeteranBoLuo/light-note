@@ -5,43 +5,29 @@
     :class="{
       'growth-page--wide': useWideDesktopLayout,
       'growth-page--mobile': bookmark.isMobile,
-      'growth-page--inventory': inventoryPage,
+      'growth-page--inventory': inventoryPage && !bookmark.isMobile,
       'growth-page--leaderboard': activeSection === 'leaderboard',
     }"
   >
     <div class="growth-container" :class="{ 'growth-container--wide': useWideDesktopLayout }">
-      <header v-if="bookmark.isMobile" class="growth-mobile-header">
+      <MobilePageHeader
+        v-if="bookmark.isMobile"
+        class="growth-mobile-header"
+        :title="mobileInventoryDetail ? detailTitle(inventoryTab) : t('growth.pageTitle')"
+        @back="backFromHeader"
+      >
         <BButton
-          type="text"
-          icon-only
-          class="growth-mobile-back"
-          :aria-label="t('common.back')"
-          v-click-log="{ module: '成长', operation: '返回上一页' }"
-          @click="goBack"
-        >
-          <SvgIcon :src="icon.arrow_left" size="18" />
-        </BButton>
-        <h1>{{ t(mobileInventory ? 'growth.inventoryTitle' : 'growth.pageTitle') }}</h1>
-        <BActionMenu
-          v-if="mobileInventory"
-          :items="inventoryRewardActions"
-          class="growth-inventory-rewards"
-          placement="bottom-right"
-          :aria-label="t('growth.mobileTabRewards')"
-          @select="openInventoryReward"
-        >
-          <BButton type="text">{{ t('growth.mobileTabRewards') }} <SvgIcon :src="icon.arrow_right" size="14" /></BButton>
-        </BActionMenu>
-        <BButton
-          v-else
+          v-if="!mobileInventoryDetail"
           type="text"
           class="growth-mobile-report"
+          :aria-label="t('growth.weeklyReportEntry')"
           v-click-log="{ module: '成长', operation: '打开成长周报' }"
           @click="openWeeklyReport"
         >
-          {{ t('growth.weeklyReportEntry') }}
+          <span class="report-full">{{ t('growth.weeklyReportEntry') }}</span>
+          <span class="report-short">{{ t('growth.mobileGrowth.report') }}</span>
         </BButton>
-      </header>
+      </MobilePageHeader>
       <header v-else-if="!useWideDesktopLayout" class="growth-hero">
         <BButton class="growth-back" v-click-log="{ module: '成长', operation: '返回上一页' }" @click="goBack">
           <svg-icon :src="icon.arrow_left" size="16" />
@@ -78,7 +64,7 @@
         </div>
       </header>
 
-      <AnnualReportEntry v-if="bookmark.isMobile && !mobileInventory" :dismissible="false" source="成长中心" />
+      <AnnualReportEntry v-if="bookmark.isMobile && !mobileInventoryDetail" :dismissible="false" source="成长中心" />
 
       <div v-if="isAdminContext" class="growth-admin-notice" role="status">
         <strong>{{ t('growth.adminContextTitle') }}</strong>
@@ -160,10 +146,10 @@
 
         <main ref="growthMainRef" class="growth-main">
           <BTabs
-            v-if="!useWideDesktopLayout && !mobileInventory"
+            v-if="!useWideDesktopLayout && !mobileInventoryDetail"
             v-model:active-tab="activeSection"
             class="growth-section-tabs"
-            variant="segment"
+            :variant="bookmark.isMobile ? 'line' : 'segment'"
             :options="sectionOptions"
             v-click-log="{ module: '成长', operation: '切换成长模块' }"
             @select="handleSectionTabSelect"
@@ -180,6 +166,7 @@
                 :max-streak="stats.maxStreak"
                 :milestones="streakMilestones"
                 :claimable-count="claimableCount"
+                :claim-sources="claimSources"
                 :show-claim-all="growthV2Enabled"
                 :next-step="growthV2Enabled ? overviewNextStep : null"
                 :manor="dailyQuestManor"
@@ -197,6 +184,7 @@
                 @claim-stage="onClaim('overview')"
                 @dismiss-receipt="clearReceipt"
                 @quest="handleQuestAction"
+                @tasks="openDailyTasks"
                 @next-step="handleOverviewNextStep"
                 @open-calendar="openCalendar"
                 @manor="handleQuestAction('manor')"
@@ -207,7 +195,7 @@
             <div class="growth-overview-row">
               <section class="growth-panel growth-panel--rank">
                 <div v-if="!growth && (growthLoading || !growthError)" class="growth-state"
-                  ><BLoading inline loading
+                  ><BLoading delayed inline loading
                 /></div>
                 <div v-else-if="growthError && !growth" class="growth-state growth-state--error">
                   <span>{{ t('growth.growthLoadFailed') }}</span>
@@ -226,9 +214,13 @@
                 />
               </section>
 
+              <GrowthNextStep v-if="bookmark.isMobile && dashboard && !dailyComplete"
+                stacked :next-step="growthV2Enabled ? overviewNextStep : null" :manor="dailyQuestManor"
+                :read-only="isAdminContext" :low-pressure="lowPressureMode"
+                @next-step="handleOverviewNextStep" @manor="handleQuestAction('manor')" @tasks="openDailyTasks" />
               <section class="growth-panel growth-panel--achievements">
                 <div v-if="!dashboard && (dashboardLoading || !dashboardError)" class="growth-state"
-                  ><BLoading inline loading
+                  ><BLoading delayed inline loading
                 /></div>
                 <div v-else-if="dashboardError && !dashboard" class="growth-state growth-state--error">
                   <span>{{ t('growth.dashboardLoadFailed') }}</span>
@@ -263,13 +255,13 @@
           </template>
 
           <template v-if="activeSection === 'tasks'">
-            <header v-if="growthV2Enabled" class="growth-section-heading">
+            <header v-if="growthV2Enabled && !bookmark.isMobile" class="growth-section-heading">
               <div>
                 <h2>{{ t('growth.taskCenterTitle') }}</h2>
                 <p>{{ t('growth.taskCenterSubtitle') }}</p>
               </div>
-              <GrowthClaimReceipt v-if="receipt" :receipt="receipt" :block="bookmark.isMobile" @dismiss="clearReceipt" />
-              <BTooltip v-else-if="claimableCount > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
+              <GrowthClaimReceipt v-if="receipt" :receipt="receipt" @dismiss="clearReceipt" />
+              <BTooltip v-if="claimableCount > 0" :title="claimAllTooltip" :disabled="!bookmark.isDesktop" :delay="160">
                 <BButton
                   class="growth-claim-all"
                   type="primary"
@@ -288,7 +280,7 @@
                 <BTabs
                   v-model:active-tab="taskView"
                   class="growth-task-tabs"
-                  variant="line"
+                  :variant="bookmark.isMobile ? 'pill' : 'line'"
                   :options="taskViewOptions"
                   @select="handleTaskViewSelect"
                 />
@@ -298,7 +290,7 @@
                 <div class="growth-task-workspace__main">
                   <template v-if="taskView === 'daily'">
                     <div v-if="!dashboard && (dashboardLoading || !dashboardError)" class="growth-state">
-                      <BLoading inline loading />
+                      <BLoading delayed inline loading />
                     </div>
                     <div v-else-if="dashboardError && !dashboard" class="growth-state growth-state--error">
                       <span>{{ t('growth.dashboardLoadFailed') }}</span>
@@ -307,13 +299,14 @@
                     <DailyQuests
                       v-else
                       :quests="quests"
+                      :mobile="bookmark.isMobile"
                       :bonus="questBonus"
                       :claiming="claimingRewards"
                       :read-only="isAdminContext"
                       :daily-exp="growth?.dailyExp || 0"
                       :daily-cap="growth?.dailyCap || 0"
                       :daily-cap-reached="Boolean(growth?.dailyCapReached)"
-                      @claim="onClaim"
+                      @claim="onClaim('tasks')"
                       @go="handleQuestAction"
                     />
                   </template>
@@ -324,7 +317,7 @@
 
                   <section v-else id="growth-tasks">
                     <div v-if="!growthTasks && (growthTasksLoading || !growthTasksError)" class="growth-state"
-                      ><BLoading inline loading
+                      ><BLoading delayed inline loading
                     /></div>
                     <div v-else-if="growthTasksError && !growthTasks" class="growth-state growth-state--error">
                       <span>{{ t('growth.tasksLoadFailed') }}</span>
@@ -340,8 +333,18 @@
                   </section>
                 </div>
 
+                <MobileGrowthClaim v-if="bookmark.isMobile && growthV2Enabled"
+                  :count="claimableCount" :sources="claimSources" :read-only="isAdminContext"
+                  :claiming="claimingRewards" :receipt="receipt" @claim="onClaimAll" @dismiss="clearReceipt" />
                 <aside class="growth-task-summary" :aria-label="t('growth.taskTodayExperience')">
-                  <header>
+                  <header v-if="bookmark.isMobile" class="mobile-exp">
+                    <h3>{{ t('growth.taskTodayExperience') }}</h3>
+                    <span>{{ growth?.dailyExp ?? '—' }} / {{ growth?.dailyCap || '—' }}</span>
+                    <BButton type="text" size="small" :aria-expanded="rulesExpanded" @click="rulesExpanded = !rulesExpanded">
+                      {{ t('growth.mobileGrowth.rules') }}<SvgIcon :src="icon.arrow_right" size="14" />
+                    </BButton>
+                  </header>
+                  <header v-else>
                     <span class="growth-task-summary__icon" aria-hidden="true">
                       <SvgIcon :src="icon.growth.level" size="19" />
                     </span>
@@ -350,14 +353,17 @@
                       <p>{{ t('growth.taskTodayExperienceSubtitle') }}</p>
                     </div>
                   </header>
-                  <div class="growth-task-summary__progress">
+                  <div v-if="!bookmark.isMobile" class="growth-task-summary__progress">
                     <strong>{{ growth?.dailyExp || 0 }}</strong>
                     <span>/ {{ growth?.dailyCap || 0 }}</span>
                   </div>
-                  <div class="growth-task-summary__track" aria-hidden="true">
+                  <BProgress v-if="bookmark.isMobile" size="small" :percent="dailyExperiencePercent"
+                    :show-info="false" :aria-label="t('growth.taskTodayExperience')" />
+                  <div v-else class="growth-task-summary__track" aria-hidden="true">
                     <span :style="{ width: `${dailyExperiencePercent}%` }"></span>
                   </div>
-                  <dl class="growth-task-summary__sources">
+                  <p v-if="bookmark.isMobile">{{ t('growth.taskTodayExperienceSubtitle') }}</p>
+                  <dl v-if="!bookmark.isMobile || rulesExpanded" class="growth-task-summary__sources">
                     <div
                       ><dt>{{ t('growth.earnCheckin') }}</dt
                       ><dd>{{ t('growth.earnCheckinValue') }}</dd></div
@@ -371,7 +377,7 @@
                       ><dd>{{ t('growth.earnDailyQuestValue') }}</dd></div
                     >
                   </dl>
-                  <div class="growth-task-summary__points">
+                  <div v-if="!bookmark.isMobile || rulesExpanded" class="growth-task-summary__points">
                     <strong>{{ t('growth.taskPointsSummary') }}</strong>
                     <span>{{ t('growth.taskDailyPoints') }}</span>
                     <span v-if="weekly">{{ t('growth.taskWeeklyPoints', { n: weekly.totalPoints }) }}</span>
@@ -383,7 +389,7 @@
 
           <template v-if="activeSection === 'achievements'">
             <section v-if="!dashboard && (dashboardLoading || !dashboardError)" class="growth-panel growth-state">
-              <BLoading inline loading />
+              <BLoading delayed inline loading />
             </section>
             <section v-else-if="dashboardError && !dashboard" class="growth-panel growth-state growth-state--error">
               <span>{{ t('growth.dashboardLoadFailed') }}</span>
@@ -392,6 +398,7 @@
             <template v-else>
               <AchievementCollection
                 v-model:result="achievementResult"
+                :mobile="bookmark.isMobile"
                 :achievements="achievements"
                 :milestones="streakMilestones"
                 :current-streak="currentStreak"
@@ -413,8 +420,31 @@
           <PointsLeaderboard v-if="activeSection === 'leaderboard'" :mobile="bookmark.isMobile" />
 
           <template v-if="activeSection === 'rewards'">
+            <section v-if="bookmark.isMobile && !mobileInventoryDetail" class="reward-summary">
+              <header>
+                <div>
+                  <h2>{{ t('growth.mobileGrowth.balance') }}</h2>
+                  <strong class="reward-summary__balance">{{ rewardBalance == null ? '—' : n(rewardBalance) }}</strong>
+                </div>
+                <img src="@/assets/growth/coins.svg" alt="" />
+                <BButton type="text" size="small" trailing-chevron @click="assetDetail = 'points'">
+                  {{ t('growth.pointsLogTitle') }}
+                </BButton>
+              </header>
+              <MobileGrowthClaim
+                v-if="growthV2Enabled"
+                inline
+                :count="claimableCount"
+                :sources="claimSources"
+                :claiming="claimingRewards"
+                :read-only="isAdminContext"
+                :receipt="receipt"
+                @claim="onClaimAll"
+                @dismiss="clearReceipt"
+              />
+            </section>
             <BButton
-              v-if="!mobileInventory && growthV2Enabled && preferences && freeLotteryRemaining > 0 && !lowPressureMode"
+              v-if="!bookmark.isMobile && showFreeDrawHint"
               class="growth-free-lottery-hint"
               v-click-log="{ module: '成长', operation: '打开免费抽奖提示' }"
               @click="selectRewardSection('lottery')"
@@ -424,10 +454,10 @@
               <SvgIcon :src="icon.arrow_right" size="13" />
             </BButton>
             <BTabs
-              v-if="!useWideDesktopLayout && !mobileInventory"
+              v-if="!useWideDesktopLayout && !mobileInventoryDetail"
               v-model:active-tab="activeRewardSection"
               class="growth-reward-tabs"
-              variant="line"
+              :variant="bookmark.isMobile ? 'pill' : 'line'"
               :options="rewardSectionOptions"
               v-click-log="{ module: '成长', operation: '切换资产与奖励子页' }"
               @select="handleRewardTabSelect"
@@ -441,26 +471,62 @@
               }"
             >
               <MyInventory
-                v-if="activeRewardSection === 'inventory'"
+                v-if="renderAsset('inventory')"
+                v-show="activeRewardSection === 'inventory'"
                 v-model:active-tab="inventoryTab"
                 :read-only="isAdminContext"
                 :show-points-summary="pointsCenterEnabled"
-                :show-heading="!mobileInventory"
+                :show-heading="!bookmark.isMobile"
+                @acquire="openAcquire"
+                @reward="selectRewardSection"
                 @open-calendar="openCalendar"
               />
               <PointsShop
-                v-else-if="activeRewardSection === 'shop'"
+                v-if="renderAsset('shop')"
+                v-show="activeRewardSection === 'shop'"
+                :embedded="bookmark.isMobile"
                 :read-only="isAdminContext"
-                :scroll-target="route.hash.startsWith('#shop-') ? route.hash.slice(6) : ''"
+                :scroll-target="activeRewardSection === 'shop' && route.hash.startsWith('#shop-') ? route.hash.slice(6) : ''"
                 :show-goal="pointsCenterEnabled"
               />
-              <LotteryDraw v-else :read-only="isAdminContext" @focus-draw="scrollLotteryToPreferredPosition(true)" />
+              <LotteryDraw
+                v-if="renderAsset('lottery')"
+                v-show="activeRewardSection === 'lottery'"
+                ref="drawPanel"
+                v-model:pool="selectedPool"
+                :read-only="isAdminContext"
+                :embedded="bookmark.isMobile"
+                @backpack="selectRewardSection('inventory')"
+                @focus-draw="scrollLotteryToPreferredPosition(true)"
+              />
             </section>
           </template>
         </main>
       </div>
     </div>
 
+    <BDrawer
+      v-if="bookmark.isMobile"
+      :open="Boolean(assetDetail)"
+      :title="assetDetail ? detailTitle(assetDetail) : ''"
+      mobile-full-screen
+      mobile-page-header
+      @close="assetDetail = undefined"
+    >
+      <MyInventory
+        v-if="assetDetail"
+        :active-tab="assetDetail"
+        :show-heading="false"
+        :show-points-summary="pointsCenterEnabled"
+        :read-only="isAdminContext"
+        @acquire="openAcquire"
+      />
+    </BDrawer>
+    <EntitlementAcquireModal
+      v-model:visible="acquireVisible"
+      asset="ai"
+      :open-points="bookmark.isMobile ? openAiShop : undefined"
+    />
     <WeeklyReportModal v-model:visible="wrVisible" />
 
     <BModal
@@ -515,7 +581,7 @@
 </template>
 
 <script setup lang="ts">
-  import type { CheckinReceipt } from '@/utils/actionReceipts';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { returnToPreviousPage } from '@/utils/pageReturn';
@@ -527,6 +593,7 @@
   import DailyQuests from '@/components/growth/DailyQuests.vue';
   import RankLadder from '@/components/growth/RankLadder.vue';
   import LevelUpOverlay from '@/components/growth/LevelUpOverlay.vue';
+  import GrowthNextStep from '@/components/growth/overview/GrowthNextStep.vue';
   import GrowthTodayPanel from '@/components/growth/overview/GrowthTodayPanel.vue';
   import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
   import GrowthRankPanel from '@/components/growth/overview/GrowthRankPanel.vue';
@@ -536,12 +603,16 @@
   import GrowthTimeline from '@/components/growth/GrowthTimeline.vue';
   import PointsShop from '@/components/growth/PointsShop.vue';
   import LotteryDraw from '@/components/growth/LotteryDraw.vue';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
+  import EntitlementAcquireModal from '@/components/support/EntitlementAcquireModal.vue';
   import MyInventory from '@/components/growth/MyInventory.vue';
   import WeeklyChallenge from '@/components/growth/WeeklyChallenge.vue';
   import PointsLeaderboard from '@/components/growth/leaderboard/PointsLeaderboard.vue';
   import GrowthPreferencesCard from '@/components/growth/GrowthPreferencesCard.vue';
+  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
+  import MobileGrowthClaim from '@/components/growth/MobileGrowthClaim.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -567,7 +638,7 @@
     resolveGrowthActionRoute,
     resolveWeeklyChallengeRoute,
   } from '@/utils/growthNavigation';
-  import { pickOverviewNextStep } from '@/utils/growthOverview';
+  import { hasFinishedDailyQuests, pickOverviewNextStep } from '@/utils/growthOverview';
   import { useManorAttention } from '@/composables/useManorAttention';
   import {
     findVerticalScrollContainer,
@@ -584,12 +655,12 @@
 
   type GrowthSection = 'overview' | 'tasks' | 'achievements' | 'leaderboard' | 'rewards';
   type TaskView = 'daily' | 'weekly' | 'onboarding';
-  type GrowthNavOption<T extends string> = { key: T; label: string; icon: string; badge?: number };
+  type GrowthNavOption<T extends string> = { key: T; label: string; icon: string; badge?: number | string };
   type DesktopGrowthNavOption = {
     key: string;
     label: string;
     icon: string;
-    badge?: number;
+    badge?: number | string;
     /** 次要状态（如今日任务进度），以普通文字显示。 */
     meta?: string;
     /** 需要提醒但不计入角标的状态（如今日免费抽奖）。 */
@@ -614,11 +685,15 @@
         : 'overview';
     },
     set: (section) => {
+      if (bookmark.isMobile && section === 'rewards') {
+        void navigateGrowth(section, 'inventory');
+        return;
+      }
       void navigateGrowth(section);
     },
   });
   const activeRewardSection = computed<RewardSection>({
-    get: () => rewardSectionFromQuery(route.query, growthV2Enabled.value ? 'inventory' : 'shop'),
+    get: () => rewardSectionFromQuery(route.query, !bookmark.isMobile && !growthV2Enabled.value ? 'shop' : 'inventory'),
     set: (reward) => {
       void navigateGrowth('rewards', reward);
     },
@@ -626,22 +701,47 @@
   const inventoryTab = computed<InventoryTab>({
     get: () => inventoryTabFromQuery(route.query),
     set: (tab) => {
-      void router.replace(inventoryRoute(tab, route.query));
+      if (bookmark.isMobile && tab !== 'overview') assetDetail.value = tab;
+      else void router.replace(inventoryRoute(tab, route.query));
     },
   });
   const inventoryPage = computed(() => activeSection.value === 'rewards' && activeRewardSection.value === 'inventory');
-  const mobileInventory = computed(() => bookmark.isMobile && inventoryPage.value);
-  const inventoryRewardActions = computed(() => [
-    { key: 'shop', label: t('growth.rewardTabShop'), icon: icon.growth.coin },
-    { key: 'lottery', label: t('growth.rewardTabLottery'), icon: icon.growth.reward },
-  ]);
-  function openInventoryReward(reward: string) {
-    if (reward === 'shop' || reward === 'lottery') selectRewardSection(reward);
+  // 个人中心和旧链接直达明细。资产页内打开明细时，抽屉自己管理唯一的返回占位。
+  const mobileInventoryDetail = computed(() => bookmark.isMobile && inventoryPage.value && inventoryTab.value !== 'overview');
+  const assetDetail = ref<Exclude<InventoryTab, 'overview'>>();
+  const acquireVisible = ref(false);
+  function detailTitle(tab: InventoryTab) {
+    return t(tab === 'ai' ? 'growth.inventoryAiUsage' : 'growth.pointsLogTitle');
   }
+  function openAcquire() {
+    if (!assetDetail.value) {
+      acquireVisible.value = true;
+      return;
+    }
+    void closeCurrentMobileOverlayThen(
+      () => { assetDetail.value = undefined; },
+      () => { acquireVisible.value = true; },
+    );
+  }
+  function openAiShop() {
+    void navigateGrowth('rewards', 'shop', '#shop-ai');
+  }
+  const rulesExpanded = ref(false);
   const taskView = ref<TaskView>(
     route.hash === '#growth-weekly' ? 'weekly' : route.hash === '#growth-tasks' ? 'onboarding' : 'daily',
   );
   const growthPageRef = ref<HTMLElement | null>(null);
+  // 只挂载访问过的资产页。切换时保留筛选、抽奖回执和内容高度，离开资产区后释放。
+  const assetPositions = new Map<RewardSection, number>();
+  const visitedAssets = ref(new Set<RewardSection>());
+  const mobileAsset = computed(() =>
+    bookmark.isMobile && activeSection.value === 'rewards' && !mobileInventoryDetail.value
+      ? activeRewardSection.value
+      : undefined,
+  );
+  function renderAsset(key: RewardSection) {
+    return activeRewardSection.value === key || (Boolean(mobileAsset.value) && visitedAssets.value.has(key));
+  }
   const growthMainRef = ref<HTMLElement | null>(null);
   const taskTabsScrollRef = ref<HTMLElement | null>(null);
   let taskTabsRevealFrame = 0;
@@ -668,7 +768,7 @@
     }
     entries.push({
       key: 'rewards',
-      label: growthV2Enabled.value && !bookmark.isMobile ? t('growth.assetsRewardsTitle') : t('growth.mobileTabRewards'),
+      label: bookmark.isMobile ? t('growth.mobileGrowth.assets') : growthV2Enabled.value ? t('growth.assetsRewardsTitle') : t('growth.mobileTabRewards'),
       icon: icon.growth.reward,
     });
     return entries;
@@ -679,6 +779,13 @@
       { key: 'shop', label: t('growth.rewardTabShop'), icon: icon.growth.coin },
       { key: 'lottery', label: t('growth.rewardTabLottery'), icon: icon.growth.reward },
     ];
+    if (bookmark.isMobile) {
+      return [
+        options[0],
+        { key: 'shop', label: t('growth.mobileGrowth.redeem'), icon: icon.growth.coin },
+        { key: 'lottery', label: t('growth.mobileGrowth.draw'), icon: icon.growth.reward },
+      ];
+    }
     if (growthV2Enabled.value) return options;
     return [options[1], options[2], options[0]];
   });
@@ -723,6 +830,7 @@
     growth,
     dashboard,
     growthTasks,
+    shop,
     lottery,
     weekly,
     claimable,
@@ -752,6 +860,7 @@
     loadRanks,
     inventory,
     loadInventory,
+    loadShop,
   } = useGrowth();
   // 成长中心 V2 已全量开放：只有服务端明确下发 false（应急回退）才显示旧版，加载期间不先闪旧版。
   const growthV2Enabled = computed(() => growth.value?.features?.growthCenterV2 !== false);
@@ -791,24 +900,35 @@
   }, { immediate: true });
   onBeforeUnmount(() => weeklyRankRequest?.abort());
   const claimableCount = computed(() => Number(claimable.value?.count || 0));
-  const { achievementClaimableCount, claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } =
+  const { achievementClaimableCount, claimSources, claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } =
     useGrowthClaimFeedback(claimable);
-  const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
+  const { receipt, show: showReceipt, clear: clearReceipt, checkinResult, showCheckin } = useTransientClaimReceipt();
   const lowPressureMode = computed(() => Boolean(preferences.value?.lowPressureMode));
   const freeLotteryRemaining = computed(() => Number(lottery.value?.freeRemaining || 0));
+  const showFreeDrawHint = computed(
+    () => growthV2Enabled.value && Boolean(preferences.value) && !lowPressureMode.value && freeLotteryRemaining.value > 0,
+  );
+  const selectedPool = ref<'free' | 'paid'>();
+  const drawPanel = ref<InstanceType<typeof LotteryDraw> | null>(null);
+  const rewardBalance = computed(() => {
+    // 抽奖动画结束前沿用抽取前的余额，避免提前透露抽取结果。
+    if (activeRewardSection.value === 'lottery' && lottery.value) {
+      return drawPanel.value?.displayedPoints ?? lottery.value.points;
+    }
+    return growth.value?.points ?? shop.value?.points ?? inventory.value?.assets?.points ?? lottery.value?.points;
+  });
   const calendarVisible = ref(false);
   const ranksVisible = ref(false);
   const preferencesVisible = ref(false);
-  const checkinResult = ref<CheckinReceipt | null>(null);
   const achievementResult = ref<(Receipt & { key: string }) | null>(null);
-  watch([activeSection, () => user.id, isAdminContext], () => {
+  watch([activeSection, mobileInventoryDetail, () => user.id, isAdminContext], () => {
     clearReceipt();
-    checkinResult.value = null;
+    rulesExpanded.value = false;
     achievementResult.value = null;
   });
   const { checking, levelUp, checkin, announceUnreadLevelUp } = useGrowthCheckin({
     readOnly: isAdminContext,
-    onReceipt: (result) => { if (activeSection.value === 'overview') checkinResult.value = result; },
+    onReceipt: (result) => { if (activeSection.value === 'overview') showCheckin(result); },
     onChanged: () => {
       void heatmapRef.value?.reload();
       if (useWideDesktopLayout.value) void loadLottery();
@@ -818,6 +938,7 @@
   const usingProtectCard = ref(false);
   const heatmapRef = ref<{ reload: () => void | Promise<void> } | null>(null);
 
+  const dailyComplete = computed(() => hasFinishedDailyQuests(quests.value, growth.value?.checkedInToday));
   const dailyQuestDoneCount = computed(() => quests.value.filter((quest) => quest.done).length);
   const weeklyChallengeDoneCount = computed(
     () => weekly.value?.challenges?.filter((challenge) => challenge.done).length || 0,
@@ -828,12 +949,12 @@
   const taskViewOptions = computed<GrowthNavOption<TaskView>[]>(() => [
     {
       key: 'daily',
-      label: t('growth.taskTabDaily', { done: dailyQuestDoneCount.value, total: quests.value.length }),
+      label: t(bookmark.isMobile ? 'growth.mobileGrowth.daily' : 'growth.taskTabDaily', { done: dailyQuestDoneCount.value, total: quests.value.length }),
       icon: icon.growth.action,
     },
     {
       key: 'weekly',
-      label: t('growth.taskTabWeekly', {
+      label: t(bookmark.isMobile ? 'growth.mobileGrowth.weekly' : 'growth.taskTabWeekly', {
         done: weekly.value ? weeklyChallengeDoneCount.value : '—',
         total: weekly.value ? weeklyChallengeCount.value : '—',
       }),
@@ -841,7 +962,7 @@
     },
     {
       key: 'onboarding',
-      label: t('growth.taskTabOnboarding', {
+      label: t(bookmark.isMobile ? 'growth.mobileGrowth.starter' : 'growth.taskTabOnboarding', {
         done: onboardingDoneCount.value,
         total: onboardingTaskCount.value,
       }),
@@ -984,17 +1105,15 @@
 
   function handleSectionTabSelect(section: string) {
     // 切换或再次点击当前分区时，只重置承载正文的滚动容器；宽屏左栏保持独立固定。
-    if (bookmark.isMobile && section === 'rewards' && activeRewardSection.value === 'lottery') {
-      void scrollLotteryToPreferredPosition();
-      return;
-    }
     void nextTick(() =>
       resetMobileScrollElement(useWideDesktopLayout.value ? growthMainRef.value : growthPageRef.value),
     );
   }
 
   function handleRewardTabSelect(section: string) {
-    if (section === 'lottery') void scrollLotteryToPreferredPosition();
+    if (bookmark.isMobile) {
+      if (section === activeRewardSection.value) resetMobileScrollElement(growthPageRef.value);
+    } else if (section === 'lottery') void scrollLotteryToPreferredPosition();
   }
 
   function selectSection(section: GrowthSection) {
@@ -1003,7 +1122,7 @@
   }
 
   // 分区与奖励目标一次性提交，页签只从路由读取，避免两个监听分别反写而丢失 reward。
-  function navigateGrowth(section: GrowthSection, reward = activeRewardSection.value) {
+  function navigateGrowth(section: GrowthSection, reward = activeRewardSection.value, anchor?: string) {
     const target = {
       query: {
         ...route.query,
@@ -1014,19 +1133,18 @@
         ...(section === 'rewards'
           ? {
               reward,
-              inventoryTab: reward === 'inventory' && inventoryTab.value !== 'overview' ? inventoryTab.value : undefined,
+              inventoryTab: !bookmark.isMobile && reward === 'inventory' && inventoryTab.value !== 'overview' ? inventoryTab.value : undefined,
             }
-          : {}),
+          : bookmark.isMobile ? { reward: undefined, inventoryTab: undefined } : {}),
       },
-      hash:
+      hash: anchor ?? (
         sectionForHash(route.hash) === section ||
         (section === 'rewards' && reward === 'shop' && route.hash.startsWith('#shop-'))
           ? route.hash
-          : '',
+          : ''),
     };
-    const enteringInventory = section === 'rewards' && reward === 'inventory';
-    // 手机背包是二级页面；跨进出背包保留来源，同页页签仍用 replace。
-    return bookmark.isMobile && inventoryPage.value !== enteringInventory ? router.push(target) : router.replace(target);
+    // 一级导航、资产分段和页内快捷入口都是同级切换，不能在背包和兑换之间反复入栈。
+    return router.replace(target);
   }
 
   function isDesktopNavigationActive(option: DesktopGrowthNavOption) {
@@ -1060,6 +1178,11 @@
     cancelAnimationFrame(taskTabsRevealFrame);
   });
 
+  function openDailyTasks() {
+    taskView.value = 'daily';
+    selectSection('tasks');
+  }
+
   function handleTaskViewSelect(view: string) {
     taskView.value = view as TaskView;
     revealTaskTab('smooth');
@@ -1072,7 +1195,6 @@
       void nextTick(() => resetMobileScrollElement(growthMainRef.value));
       return;
     }
-    if (section === 'lottery') void scrollLotteryToPreferredPosition();
   }
 
   // 空缺省:游客 / 加载前统一给零值,组件照常渲染(成就全未解锁、统计为 0,呈现"待收集"引导)
@@ -1104,16 +1226,16 @@
   );
   const currentStreak = computed(() => dashboard.value?.currentStreak ?? growth.value?.streak ?? 0);
 
-  async function onClaim(origin?: 'overview') {
+  async function onClaim(origin: 'overview' | 'tasks') {
     if (isAdminContext.value || claimingRewards.value) return;
     const owner = user.id;
     try {
       const res = await claimDailyBonus();
-      if (owner !== user.id || isAdminContext.value || (origin && activeSection.value !== origin)) return;
+      if (owner !== user.id || isAdminContext.value || activeSection.value !== origin) return;
       if (res?.status === 200 && res.data?.ok) {
         const feedback = resolveDailyQuestClaimFeedback(res.data);
         if (feedback.level === 'success') {
-          if (origin === 'overview') {
+          if (growthV2Enabled.value || (origin === 'overview' && !bookmark.isMobile)) {
             showReceipt(
               claimReceipt(
                 { exp: res.data.expGained, points: res.data.pointsEarned, claimed: 1 },
@@ -1133,8 +1255,12 @@
     }
   }
 
+  let dismissClaimError: (() => void) | undefined;
   async function onClaimAll() {
     if (isAdminContext.value || claimingRewards.value) return;
+    // 重试成功时，不应同时看到上次失败的提示和本次到账回执。
+    dismissClaimError?.();
+    dismissClaimError = undefined;
     const owner = user.id;
     const origin = activeSection.value;
     const pendingBreakdown = snapshotClaimableBreakdown();
@@ -1150,11 +1276,13 @@
           message.info(t('growth.claimAllEmpty'));
         }
       } else {
-        message.error(t('growth.claimAllFailed'));
+        dismissClaimError = message.error(t('growth.claimAllFailed'));
       }
     } catch (error) {
       console.error('一键领取成长奖励失败:', error);
-      if (owner === user.id && !isAdminContext.value) message.error(t('growth.claimAllFailed'));
+      if (owner === user.id && !isAdminContext.value) {
+        dismissClaimError = message.error(t('growth.claimAllFailed'));
+      }
     }
   }
 
@@ -1275,11 +1403,11 @@
   }
 
   const shouldLoadLottery = computed(() =>
-    (!mobileInventory.value && activeSection.value === 'rewards') ||
+    (!bookmark.isMobile && activeSection.value === 'rewards') || mobileAsset.value === 'lottery' ||
     (activeSection.value === 'overview' && useWideDesktopLayout.value),
   );
   function loadPageContext() {
-    if (!mobileInventory.value) loadGrowthChrome();
+    if (!mobileInventoryDetail.value) loadGrowthChrome();
     else if (inventoryTab.value !== 'ai') void load();
   }
 
@@ -1287,7 +1415,7 @@
     loadPageContext();
     if (activeSection.value === 'overview') void Promise.all([loadWeekly(), loadInventory()]);
     if (activeSection.value === 'tasks') void Promise.all([loadGrowthTasks(true), loadWeekly()]);
-    if (shouldLoadLottery.value) void loadLottery();
+    if (shouldLoadLottery.value && !drawPanel.value) void loadLottery();
     scrollToHash();
   });
 
@@ -1308,36 +1436,68 @@
    * 那件事已由上面的 onMounted 完成；真正取不到新数据的只有「页面一直在、人离开了」：
    * Android App 切后台再回来、PC 标签页搁很久再切回。
    * 成长页几乎每块都绑在「今天」上（每日任务、签到、连续天数），挂一夜回来看到的会是昨天。
-   * 刷新过程静默，提示由顶部那条全局细进度条负责（composable 内部已注册）。
+   * 前台刷新过程静默，已加载的内容保持可见。
    */
   useForegroundRefresh({
     refresh: () => {
-      if (mobileInventory.value) return Promise.all([load(true), loadInventory()]);
       const requests: Array<Promise<unknown>> = [loadDashboard(), load(true), loadClaimable(), loadWeeklyRank()];
       if (activeSection.value === 'tasks') requests.push(loadGrowthTasks(true), loadWeekly());
       if (activeSection.value === 'overview') requests.push(loadWeekly(), loadInventory());
-      if (inventoryPage.value && inventoryTab.value === 'overview') requests.push(loadInventory());
-      if (shouldLoadLottery.value) requests.push(loadLottery());
+      // 已访问的资产分段切回时不会重新挂载。前台恢复时同步刷新它们，未访问的分段仍按需加载。
+      if (mobileAsset.value) {
+        if (visitedAssets.value.has('inventory')) requests.push(loadInventory());
+        if (visitedAssets.value.has('shop')) requests.push(loadShop());
+      } else if (inventoryPage.value && inventoryTab.value === 'overview') {
+        requests.push(loadInventory());
+      }
+      if (shouldLoadLottery.value || drawPanel.value) requests.push(loadLottery());
       return Promise.all(requests);
     },
     // 领取奖励在途或周报弹框开着时不插队刷新：会把面板数据换到用户正在看的内容底下。
     canRefresh: () =>
-      (!mobileInventory.value || inventoryTab.value === 'overview') && !claimingRewards.value && !claimingAch.value && !wrVisible.value,
+      !mobileInventoryDetail.value && !claimingRewards.value && !claimingAch.value && !wrVisible.value,
   });
 
   // 工作台「查看全部成长任务」会带 hash；已在成长页时再进一次不会重挂载（router-view key 固定），
   // 所以同页 hash 变化要单独响应。
   watch([() => route.hash, () => Boolean(growth.value), useWideDesktopLayout], () => scrollToHash());
 
-  watch([mobileInventory, inventoryTab], loadPageContext);
+  watch([mobileInventoryDetail, inventoryTab], loadPageContext);
+  watch(mobileAsset, (tab, previous) => {
+    if (!tab) {
+      visitedAssets.value.clear();
+      assetPositions.clear();
+      assetDetail.value = undefined;
+      return;
+    }
+    visitedAssets.value.add(tab);
+    const page = growthPageRef.value;
+    if (!page) return;
+    if (previous) assetPositions.set(previous, page.scrollTop);
+    void nextTick(() => {
+      if (mobileAsset.value === tab && !route.hash) page.scrollTop = assetPositions.get(tab) ?? 0;
+    });
+  }, { immediate: true });
   watch(inventoryTab, () => {
     if (inventoryPage.value) {
       void nextTick(() => resetMobileScrollElement(useWideDesktopLayout.value ? growthMainRef.value : growthPageRef.value));
     }
   });
-  watch(shouldLoadLottery, (enabled) => { if (enabled) void loadLottery(); });
+  // 抽奖组件挂载时自行刷新。其他页面只预取免费次数。
+  watch(shouldLoadLottery, (enabled) => {
+    if (enabled && !drawPanel.value) void loadLottery();
+  }, { flush: 'post' });
 
+  watch([() => user.id, () => user.adminContext?.id], () => {
+    selectedPool.value = undefined;
+    assetPositions.clear();
+    visitedAssets.value.clear();
+    if (mobileAsset.value) visitedAssets.value.add(mobileAsset.value);
+    assetDetail.value = undefined;
+    acquireVisible.value = false;
+  });
   watch(activeSection, (section) => {
+    if (section !== 'rewards') selectedPool.value = undefined;
     if (section === 'tasks') void Promise.all([loadGrowthTasks(), loadWeekly()]);
     if (section === 'overview') void Promise.all([loadWeekly(), loadInventory()]);
   });
@@ -1373,8 +1533,12 @@
     }
   }
 
+  function backFromHeader() {
+    recordOperation({ module: '成长', operation: '返回上一页' });
+    goBack();
+  }
   function goBack() {
-    returnToPreviousPage(router, mobileInventory.value ? '/growth' : bookmark.isMobile ? '/personCenter' : '/home');
+    returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
   }
   useMobileTopBar(['growth'], { ownTopBar: true, onBack: goBack });
 </script>
@@ -1383,47 +1547,26 @@
   @import (reference) '@/assets/css/workspace-surfaces.less';
 
   .growth-mobile-header {
-    display: grid;
-    grid-template-columns: var(--ui-layout-88, 88px) minmax(0, 1fr) var(--ui-layout-88, 88px);
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-  }
-  .growth-mobile-header h1 {
-    margin: 0;
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 600;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-  .growth-mobile-header .growth-mobile-back {
-    width: var(--ui-control-44, 44px);
-    height: var(--ui-control-44, 44px);
-    padding: 0;
-    color: var(--text-color);
+    margin-inline: calc(-1 * var(--ui-space-12, 12px));
   }
   .growth-mobile-report {
-    justify-self: end;
     max-width: 100%;
     font-size: var(--ui-font-12, 12px);
   }
-  .growth-inventory-rewards {
-    justify-self: end;
-  }
-  .growth-inventory-rewards > .b_btn {
-    min-height: var(--ui-control-44, 44px);
-    color: var(--desc-color);
-  }
+
   .growth-page.growth-page--mobile {
-    padding-top: var(--ui-space-8, 8px);
+    padding-top: 0;
+
+    .growth-section-tabs :deep(.tab.is-active) {
+      color: var(--workspace-purple-text);
+    }
   }
   .growth-page--mobile .growth-container {
+    max-width: none;
     gap: var(--ui-space-8, 8px);
   }
   .growth-page--mobile .growth-main {
     gap: var(--ui-space-12, 12px);
-  }
-  .growth-page--mobile .growth-shop-panel {
-    padding: var(--ui-space-12, 12px);
   }
   /* 与设置页同理:index.vue 子路由根元素被内联 position:fixed + height:calc(100%-60px),
      必须自身 overflow-y:auto 在固定框内滚动,勿用 min-height:100vh(见记忆 subroute-fixed-scroll)。 */
@@ -1495,7 +1638,7 @@
     overflow-y: auto;
     scrollbar-width: thin;
   }
-  .growth-page.growth-page--leaderboard {
+  .growth-page.growth-page--leaderboard:not(.growth-page--mobile) {
     overflow: hidden;
     padding-bottom: var(--ui-space-16, 16px);
 
@@ -2144,9 +2287,6 @@
     .growth-section-heading :deep(.b-tooltip-wrap) {
       width: 100%;
     }
-    .growth-section-heading .growth-claim-all {
-      width: 100%;
-    }
     .growth-task-center {
       padding: 0;
     }
@@ -2159,28 +2299,151 @@
       }
     }
     .growth-task-tabs.tab-container {
-      // 按最长标签保留舒适内边距；空间足够时三项等宽铺满，不足时由外层滚动。
+      // 优先三等分，长文案只占自身需要的宽度，总宽超出时才由外层横滑。
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      width: max-content;
-      min-width: 100%;
+      grid-template-columns: repeat(3, minmax(max-content, 1fr));
+      min-width: min-content;
       box-sizing: border-box;
       gap: 0;
       margin-bottom: 0;
-      padding: 0 var(--ui-space-8, 8px);
+      padding: 0 var(--ui-space-4, 4px);
     }
+
     .growth-task-tabs :deep(.tab) {
-      min-width: var(--ui-layout-104, 104px);
       min-height: var(--ui-control-44, 44px);
       box-sizing: border-box;
       justify-content: center;
-      padding: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+      font-variant-numeric: tabular-nums;
+      padding: var(--ui-space-4, 4px);
       line-height: 1.3;
       white-space: nowrap;
     }
     .growth-task-workspace {
       padding: var(--ui-space-12, 12px);
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @import (reference) '@/components/growth/mobile.less';
+  .growth-page.growth-page--mobile {
+    --growth-gutter: .ui-space(14px)[];
+    background: var(--surface-panel-bg);
+    padding-inline: var(--growth-gutter);
+    .growth-container { gap: 0; }
+    .growth-mobile-header, .growth-section-tabs.tab-container {
+      margin-inline: calc(-1 * var(--growth-gutter));
+      background: var(--surface-card-bg);
+    }
+    .growth-mobile-report.b_btn {
+      .mobile-link();
+      .report-short { display: none; }
+      @media (max-width: 355px) {
+        .report-full { display: none; }
+        .report-short { display: inline; }
+      }
+    }
+    .growth-section-tabs.tab-container {
+      width: auto;
+      border: 0;
+      border-radius: 0;
+      gap: 0;
+      margin-block: 0 .ui-space(2px)[];
+      padding: 0 .ui-space(8px)[];
+      box-shadow: 0 1px 0 var(--surface-divider-color);
+      :deep(.underline) { display: none; }
+      :deep(.tab) {
+        flex: 1 1 0;
+        position: relative;
+        min-width: 0;
+        gap: .ui-space(4px)[];
+        font-size: .ui-font(15px)[];
+        padding: 0;
+        line-height: 1.25;
+        font-weight: 500;
+        &.is-active {
+          font-weight: 650;
+          &::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            width: .ui-control(24px)[];
+            height: .ui-space(3px)[];
+            border-radius: 3px;
+            background: var(--primary-color);
+          }
+        }
+      }
+      :deep(.tab-badge) {
+        line-height: 1;
+        font-size: .ui-font(11px)[];
+        padding-inline: .ui-space(3px)[];
+        margin: 0;
+      }
+    }
+    .growth-overview-row { grid-template-columns: minmax(0, 1fr); gap: .ui-space(12px)[]; }
+    .growth-panel--rank, .growth-panel--footprint, .growth-panel--achievements, .growth-task-summary,
+    #growth-tasks, #growth-weekly { .mobile-card(); }
+    .growth-task-center, .growth-panel--today, .growth-inventory-panel {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: transparent;
+      overflow: visible;
+    }
+    .growth-task-tabs-scroll { overflow-x: auto; }
+    .reward-summary {
+      .mobile-card();
+      padding-block: .ui-space(12px)[];
+      background: linear-gradient(110deg, color-mix(in srgb, var(--primary-color) 11%, var(--surface-card-bg)), color-mix(in srgb, #7fb0ff 16%, var(--surface-card-bg)));
+      header { display: flex; align-items: center; justify-content: space-between; gap: .ui-space(4px)[]; }
+      header > div { min-width: 0; flex-shrink: 0; max-width: 52%; }
+      img { min-width: 0; width: 31%; max-height: .ui-layout(64px)[]; }
+      h2 { font-size: .ui-font(14px)[]; margin: 0; font-weight: 550; }
+      header .b_btn { .mobile-link(); flex: none; align-self: flex-start; }
+      &__balance { display: block; font-size: .ui-font(33px)[]; line-height: 1.2; overflow-wrap: anywhere; }
+    }
+    .growth-reward-workspace, .growth-shop-panel {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      overflow: visible;
+    }
+    .growth-task-tabs.tab-container, .growth-reward-tabs.tab-container {
+      .mobile-segment();
+      grid-template-columns: none;
+      margin: 0;
+      box-sizing: border-box;
+    }
+    .growth-reward-tabs.tab-container {
+      position: sticky;
+      top: calc(var(--ui-control-44, 44px) + var(--ui-space-8, 8px));
+      z-index: 2;
+      grid-auto-columns: minmax(0, 1fr);
+      box-shadow: 0 0 0 var(--ui-space-8, 8px) var(--surface-panel-bg);
+      :deep(.tab) { min-height: .ui-control(40px)[]; font-size: .ui-font(15px)[]; }
+    }
+    .growth-task-workspace {
+      padding: .ui-space(12px)[] 0 0;
+      grid-template-columns: minmax(0, 1fr);
+      gap: .ui-space(12px)[];
+    }
+    .growth-task-summary {
+      gap: .ui-space(10px)[];
+      .mobile-exp {
+        flex-wrap: wrap;
+        h3 { .mobile-heading(); }
+        span { color: var(--desc-color); font-size: .ui-font(13px)[]; }
+        .b_btn { .mobile-link(); margin-left: auto; }
+        .b_btn :deep(svg) { transform: rotate(90deg); }
+        .b_btn[aria-expanded="true"] :deep(svg) { transform: rotate(-90deg); }
+      }
+    }
+    @media (max-width: 360px) {
+      --growth-gutter: .ui-space(12px)[];
+      .growth-section-tabs.tab-container :deep(.tab) { font-size: .ui-font(13px)[]; gap: .ui-space(2px)[]; }
     }
   }
 </style>

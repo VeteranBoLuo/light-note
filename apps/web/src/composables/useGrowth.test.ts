@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   checkin: vi.fn(),
   useProtectCard: vi.fn(),
   getInventory: vi.fn(),
+  getLottery: vi.fn(),
   getDashboard: vi.fn(),
   getClaimable: vi.fn(),
   claimAll: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/api/growthApi.ts', () => ({
     checkin: mocks.checkin,
     useProtectCard: mocks.useProtectCard,
     getInventory: mocks.getInventory,
+    getLottery: mocks.getLottery,
     getDashboard: mocks.getDashboard,
     getClaimable: mocks.getClaimable,
     claimAll: mocks.claimAll,
@@ -83,6 +85,7 @@ describe('useGrowth load', () => {
     mocks.claimGrowthTask.mockReset();
     mocks.checkin.mockReset();
     mocks.getInventory.mockReset();
+    mocks.getLottery.mockReset();
     mocks.getDashboard.mockReset();
     mocks.getClaimable.mockReset();
     mocks.claimAll.mockReset();
@@ -98,6 +101,21 @@ describe('useGrowth load', () => {
         weekly: { count: 0, items: [] },
       },
     });
+  });
+
+  it('切换资产子页时旧请求不能覆盖兑换或抽取后的背包和奖池', async () => {
+    const bag = deferred<unknown>();
+    const draw = deferred<unknown>();
+    mocks.getInventory.mockReturnValueOnce(bag.promise).mockResolvedValueOnce({ status: 200, data: { assets: { points: 100 } } });
+    mocks.getLottery.mockReturnValueOnce(draw.promise).mockResolvedValueOnce({ status: 200, data: { points: 100 } });
+    const store = useGrowth();
+    const pending = Promise.all([store.loadInventory(), store.loadLottery()]);
+    await Promise.all([store.loadInventory(), store.loadLottery()]);
+    bag.resolve({ status: 200, data: { assets: { points: 600 } } });
+    draw.resolve({ status: 200, data: { points: 600 } });
+    await pending;
+    expect(store.inventory.value?.assets.points).toBe(100);
+    expect(store.lottery.value?.points).toBe(100);
   });
 
   it('不同账号的赠礼段位表隔离缓存，忽略旧账号晚到的表', async () => {

@@ -5,6 +5,7 @@
       <MembershipEntry v-if="canOpenMembership && !bookmark.isMobile" :active="growth?.memberActive" />
     </header>
     <BTabs
+      v-if="!bookmark.isMobile"
       class="inv-tabs"
       :active-tab="activeTab"
       :options="tabOptions"
@@ -12,13 +13,13 @@
       @update:active-tab="selectTab"
     />
     <section v-if="visitedTabs.has('overview')" v-show="activeTab === 'overview'" class="inv-overview">
-      <div v-if="!inv && !inventoryError" class="inv-state"><BLoading inline loading /></div>
+      <div v-if="!inv && !inventoryError" class="inv-state"><BLoading delayed inline loading /></div>
       <div v-if="inventoryError" class="inv-state" role="alert">
         {{ t('growth.inventoryLoadFailed') }}
         <BButton @click="loadInventory">{{ t('common.retry') }}</BButton>
       </div>
       <div v-if="inv" class="inv-assets" :aria-label="t('growth.inventoryAssetsTitle')">
-        <article class="asset">
+        <article v-if="!bookmark.isMobile" class="asset">
           <span class="asset-icon"><SvgIcon :src="icon.growth.coin" :size="22" /></span>
           <div class="asset-body">
             <span>{{ t('growth.assetPoints') }}</span>
@@ -33,8 +34,9 @@
             <BButton :disabled="readOnly" @click="goToExchange()">{{ t('growth.assetExchange') }}</BButton>
           </footer>
         </article>
-        <article class="asset">
-          <span class="asset-icon"><SvgIcon :src="icon.growth.ai" :size="22" /></span>
+        <article class="asset asset-ai">
+          <img v-if="bookmark.isMobile" class="asset-art" src="@/assets/growth/power.svg" alt="" />
+          <span v-else class="asset-icon"><SvgIcon :src="icon.growth.ai" :size="22" /></span>
           <div class="asset-body">
             <span>{{ t('growth.assetAiBalance') }}</span>
             <strong :title="(inv?.assets.aiBonusTokens || 0).toLocaleString(locale) + ' tokens'">
@@ -44,21 +46,24 @@
           <p>{{ t(permanentOnly ? 'aiQuotaOneTime.retained' : 'growth.assetAiHint') }}</p>
           <footer>
             <BButton type="text" class="asset-detail" @click="selectTab('ai')">
-              {{ t(bookmark.isMobileDevice ? 'growth.inventoryDetailShort' : 'growth.inventoryAiUsage') }}
+              {{ t(!bookmark.isMobile && bookmark.isMobileDevice ? 'growth.inventoryDetailShort' : 'growth.inventoryAiUsage') }}
               <SvgIcon :src="icon.arrow_right" :size="14" aria-hidden="true" />
             </BButton>
-            <BButton :disabled="readOnly" @click="openAcquire">{{ t('settings.ai.acquireQuota') }}</BButton>
+            <BButton v-if="!bookmark.isMobile" :disabled="readOnly" @click="openAcquire">{{ t('settings.ai.acquireQuota') }}</BButton>
           </footer>
         </article>
         <article class="asset asset-storage">
-          <span class="asset-icon"><SvgIcon :src="icon.growth.storage" :size="22" /></span>
+          <img v-if="bookmark.isMobile" class="asset-art" src="@/assets/growth/storage.svg" alt="" />
+          <span v-else class="asset-icon"><SvgIcon :src="icon.growth.storage" :size="22" /></span>
           <div class="asset-body">
             <span>{{ t('growth.assetStorage') }}</span>
-            <strong>{{ fmtStorage(inv?.assets.storageBonusMb || 0) }}</strong>
+            <strong>
+              {{ fmtStorage(inv.assets.storageBonusMb || 0) }}<small v-if="bookmark.isMobile">{{ inv.assets.storageBonusMb >= 1024 ? 'GB' : 'MB' }}</small>
+            </strong>
           </div>
           <p>{{ t('growth.assetStorageHint') }}</p>
           <footer>
-            <BButton :disabled="readOnly" @click="goToStore('storage')">{{ t('growth.assetBuyStorage') }}</BButton>
+            <BButton :disabled="readOnly" :trailing-chevron="bookmark.isMobile" @click="goToStore('storage')">{{ t('growth.assetBuyStorage') }}</BButton>
           </footer>
         </article>
       </div>
@@ -68,15 +73,22 @@
         :active="growth?.memberActive"
       />
       <section v-if="inv" class="inv-items-panel">
-        <h3 class="inv-label">{{ t('growth.inventoryItemsTitle') }}</h3>
+        <header class="inv-items-head">
+          <h3 class="inv-label">{{ t('growth.inventoryItemsTitle') }}</h3>
+          <BButton v-if="bookmark.isMobile" type="text" trailing-chevron @click="emit('reward', 'shop')">
+            {{ t('growth.assetExchange') }}
+          </BButton>
+        </header>
         <div class="inv-items">
           <div v-for="it in visibleItems" :key="it.id" class="inv-item">
-            <span class="item-icon"><SvgIcon :src="itemIcon(it.id)" :size="26" /></span>
+            <img v-if="bookmark.isMobile && it.id === 'makeup_card'" src="@/assets/growth/checkcard.svg" class="asset-art" alt="" />
+            <img v-else-if="bookmark.isMobile && it.id === 'ai_pack'" src="@/assets/growth/power.svg" class="asset-art" alt="" />
+            <span v-else class="item-icon"><SvgIcon :src="itemIcon(it.id)" :size="26" /></span>
             <div class="item-main">
               <div class="item-name-row"
                 ><strong>{{ it.id === 'makeup_card' ? t('growth.shopItems.makeup_card.name') : it.name }}</strong
                 ><span :class="{ 'is-empty': it.qty < 1 }">{{
-                  it.qty > 0 ? '×' + it.qty : t('growth.itemEmptyQty')
+                  it.qty > 0 ? '× ' + it.qty : t('growth.itemEmptyQty')
                 }}</span></div
               >
               <p>{{ itemDescription(it) }}</p>
@@ -89,7 +101,7 @@
               >{{ t('growth.itemUse') }}</BButton
             >
             <div v-else-if="it.action === 'makeup'" class="item-actions">
-              <BButton type="text" :disabled="readOnly" @click="goToExchange('makeup_card')">
+              <BButton v-if="!bookmark.isMobile" type="text" :disabled="readOnly" @click="goToExchange('makeup_card')">
                 {{ t('growth.assetExchange') }}
               </BButton>
               <BButton
@@ -98,7 +110,7 @@
                   readOnly ? t('growth.adminContextActionUnavailable') : !canMakeup ? t('growth.itemMakeupHint') : ''
                 "
                 @click="onMakeup"
-                >{{ t('growth.itemGoMakeup') }}</BButton
+                >{{ t(bookmark.isMobile ? 'growth.mobileGrowth.checkin' : 'growth.itemGoMakeup') }}</BButton
               >
             </div>
           </div>
@@ -124,7 +136,6 @@
       :balance-revision="historyRevision"
       @acquire="openAcquire"
     />
-    <EntitlementAcquireModal v-model:visible="acquireVisible" asset="ai" />
   </div>
 </template>
 
@@ -146,7 +157,6 @@
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import type { InventoryTab } from '@/utils/inventoryNavigation';
   import { bookmarkStore, useUserStore } from '@/store';
-  import EntitlementAcquireModal from '@/components/support/EntitlementAcquireModal.vue';
   import { formatAiTokens } from '@/utils/growthAssetChange';
   import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
 
@@ -158,7 +168,7 @@
     showPointsSummary: true,
     showHeading: true,
   });
-  const emit = defineEmits<{ 'open-calendar': [] }>();
+  const emit = defineEmits<{ 'open-calendar': []; acquire: []; reward: [section: 'shop'] }>();
   const activeTab = defineModel<InventoryTab>('activeTab', { default: 'overview' });
   const readOnly = computed(() => props.readOnly);
   const { inventory: inv, inventoryError, growth, loadInventory, useItem } = useGrowth();
@@ -168,12 +178,10 @@
   const loginRequired = computed(() => !user.id || user.role === 'visitor');
   const canOpenMembership = computed(() => !loginRequired.value && !readOnly.value);
   const accountKey = computed(() => [user.id, user.role, user.adminContext?.id || ''].join(':'));
-  const acquireVisible = ref(false);
   const visitedTabs = reactive(new Set<InventoryTab>());
   watch([activeTab, accountKey], ([tab, owner], previous) => {
     if (owner !== previous?.[1]) {
       visitedTabs.clear();
-      acquireVisible.value = false;
     }
     if (visitedTabs.has(tab)) return;
     visitedTabs.add(tab);
@@ -189,6 +197,10 @@
   }
 
   const historyRevision = ref(0);
+  // 同页领取、抽奖和兑换均会刷新背包快照。首次加载已有单独的记录请求。
+  watch(inv, (next, previous) => {
+    if (next && previous && bookmark.isMobile) historyRevision.value++;
+  });
   const visibleItems = computed(() => (inv.value?.items || []).filter((item) => item.id !== 'ai_pack' || item.qty > 0));
   const canMakeup = computed(() => Boolean(growth.value?.makeupDays?.length));
 
@@ -211,12 +223,12 @@
   function openAcquire() {
     if (readOnly.value) return;
     if (loginRequired.value) goToStore('ai');
-    else acquireVisible.value = true;
+    else emit('acquire');
   }
 
   function fmtStorage(mb: number) {
-    if (mb >= 1024) return (mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1) + 'GB';
-    return mb + 'MB';
+    const amount = mb >= 1024 ? (mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1) : String(mb);
+    return bookmark.isMobile ? amount : amount + (mb >= 1024 ? 'GB' : 'MB');
   }
   const fmtTokens = (n: number) => formatAiTokens(n, locale.value);
   function itemIcon(itemId: string) {
@@ -226,7 +238,7 @@
     return item.id === 'ai_pack'
       ? t(permanentOnly.value ? 'aiQuotaOneTime.legacyPackDescription' : 'growth.legacyAiPackDesc')
       : item.id === 'makeup_card'
-        ? t('growth.inventoryMakeupHint', { n: MAKEUP_WINDOW_DAYS })
+        ? t(bookmark.isMobile ? 'growth.mobileGrowth.makeup' : 'growth.inventoryMakeupHint', { n: MAKEUP_WINDOW_DAYS })
         : item.desc;
   }
 
@@ -236,7 +248,7 @@
     try {
       const res = await useItem(it.id);
       if (res?.status === 200 && res.data?.ok) {
-        historyRevision.value++;
+        if (!bookmark.isMobile) historyRevision.value++;
         if (it.id === 'ai_pack') message.success(t('growth.aiPackUseOk', { n: fmtTokens(res.data.amount || 0) }));
         else message.success(t('growth.itemUse'));
         recordOperation({ module: '成长', operation: '使用成长物品' });
@@ -474,34 +486,49 @@
     align-items: flex-end;
     align-self: center;
   }
-  .is-mobile.inv,
-  .is-mobile .inv-overview {
-    gap: .ui-space(14px) [];
-  }
-  .is-mobile .inv-tabs :deep(.tab) {
-    flex: 1;
-    justify-content: center;
-    min-width: 0;
-    min-height: .ui-control(44px) [];
-    text-align: center;
-    white-space: normal;
-  }
-  .is-mobile .inv-tabs {
-    gap: .ui-space(6px) [];
-  }
-  .is-mobile .inv-label {
-    font-size: .ui-font(15px) [];
-    margin-bottom: .ui-space(10px) [];
-  }
-  .is-mobile .inv-item {
-    padding: .ui-space(10px) [];
-    gap: .ui-space(8px) [];
-    flex-wrap: wrap;
-  }
-  .is-mobile .item-main {
-    flex-basis: 50%;
-  }
-  .is-mobile .inv-item > .b_btn {
-    margin-left: auto;
+  @import (reference) './mobile.less';
+  .inv.is-mobile {
+    gap: .ui-space(12px)[];
+    .inv-overview { gap: .ui-space(12px)[]; }
+    .inv-assets { grid-template-columns: minmax(0, 1fr); border: 0; background: none; }
+    .asset-storage small { margin-inline-start: .ui-space(4px)[]; }
+    .asset-art { width: .ui-layout(44px)[]; flex-shrink: 0; }
+    .asset {
+      padding: .ui-space(14px)[] .ui-space(16px)[];
+      gap: .ui-space(10px)[];
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      background: var(--surface-card-bg);
+      & > p { display: none; }
+      &.asset-ai { border-radius: 16px 16px 0 0; }
+      &.asset-storage { border-radius: 0 0 16px 16px; border-inline-start: 0; border-top: 1px solid var(--surface-divider-color); }
+      &-body strong { font-size: .ui-font(21px)[]; overflow-wrap: anywhere; }
+      footer { grid-column: 3; align-self: center; }
+      footer .b_btn { .mobile-link(); background: transparent; }
+    }
+    .inv-items-panel, .inv-member-entry { .mobile-card(); }
+    .inv-member-entry { order: 1; }
+    .inv-items-panel { padding-block: .ui-space(10px)[] .ui-space(14px)[]; }
+    .inv-items-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .ui-space(6px)[];
+      margin-bottom: .ui-space(8px)[];
+      .b_btn { .mobile-link(); }
+    }
+    .inv-label { .mobile-heading(); font-size: .ui-font(16px)[]; }
+    .item-name-row { font-size: .ui-font(15px)[]; }
+    .item-name-row > span { font-size: .ui-font(14px)[]; font-weight: 600; }
+    .item-main { overflow-wrap: anywhere; }
+    .item-main p { margin-top: .ui-space(3px)[]; }
+    .item-actions > .b_btn, .inv-item > .b_btn { border-radius: 10px; }
+    .item-actions > .b_btn:not(:disabled), .inv-item > .b_btn:not(:disabled) {
+      background: var(--workspace-purple-selected);
+      border-color: transparent;
+    }
+    .inv-items { border: 0; }
+    .inv-item { padding: 0; gap: .ui-space(10px)[]; }
+    .inv-item + .inv-item { padding-top: .ui-space(12px)[]; margin-top: .ui-space(12px)[]; }
   }
 </style>

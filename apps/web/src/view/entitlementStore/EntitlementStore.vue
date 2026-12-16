@@ -55,8 +55,8 @@
             t('entitlementStore.localPreviewHint')
           }}
         </div>
-        <BCard v-if="catalogLoading && !catalog" class="store-state" role="status">
-          <BLoading inline loading :title="t('entitlementStore.loading')" />
+        <BCard v-if="catalogLoading && !catalog" v-show="catalogHint" class="store-state" role="status">
+          <BLoading inline loading :title="catalogHint" />
         </BCard>
         <BCard v-else-if="catalogError && !catalog" class="store-state" role="alert">
           <SvgIcon :src="icon.message.error" size="22" color="var(--error-color)" aria-hidden="true" />
@@ -188,6 +188,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import MembershipEntry from '@/view/membership/MembershipEntry.vue';
   import { getMembershipCenter, type MembershipCenterData } from '@/api/membershipApi';
   import CommercePageShell from '@/components/support/CommercePageShell.vue';
@@ -278,6 +279,7 @@
   }
   const catalog = ref<SupportCatalog | null>(null);
   const catalogLoading = ref(true);
+  const catalogHint = useLoadingHint(() => catalogLoading.value && !catalog.value, 'entitlementStore.loading');
   const catalogError = ref(false);
   const storeState = ref<EntitlementStoreState>({ ...emptyStoreState });
   const stateReady = ref(false);
@@ -770,15 +772,10 @@
   }
   .is-mobile {
     :deep(.mobile-top-bar) {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      border-bottom-color: transparent;
+      box-shadow: none;
     }
     :deep(.mobile-top-bar__action--text) {
       color: var(--workspace-purple-text);
-    }
-    :deep(.mobile-top-bar__title) {
-      text-align: center;
     }
     .store-layout.has-membership {
       grid-template-columns: minmax(0, 1fr);

@@ -1,5 +1,5 @@
 import { createPinia } from 'pinia';
-import { createApp, h, ref } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { expect, it, vi } from 'vitest';
 import { feedGet, type PublicUserCard } from '@/api/communityFeedApi';
@@ -49,6 +49,92 @@ it.each([
   }
 });
 
+it('手机切榜保留卡片和榜单，分期复用数据，取消的请求不能覆盖最新选择', async () => {
+  const calls: Array<{
+    signal: AbortSignal;
+    finish: (score: number) => void;
+    fail: () => void;
+  }> = [];
+  vi.mocked(getPointsLeaderboard).mockImplementation((board, period, signal) =>
+    new Promise<LeaderboardData>((resolve, reject) => {
+      calls.push({
+        signal, fail: () => reject(new Error('offline')),
+        finish: (score) => {
+          const mine: LeaderboardEntry = {
+            rank: 1, nickname: '我', communityId: null, avatar: null, score, activeDays: 1,
+            qualified: false, isMe: true, champion: false, rewardSlot: null, rewardPoints: 0, rewardState: 'none',
+          };
+          resolve({
+            board, phase: period === 'previous' ? 'settled' : 'live', range: null, previousAvailable: true,
+            rows: [mine], mine, ownDays: 1, total: 1, weekly: null,
+            rules: { limit: 20, minimumScore: 0, minimumDays: 0, prizes: [] },
+          });
+        },
+      });
+    }),
+  );
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/growth', component: PointsLeaderboard }] });
+  await router.push('/growth?section=leaderboard');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const pinia = createPinia();
+  const app = createApp(PointsLeaderboard, { mobile: true });
+  app.use(router).use(pinia).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.directive('auto-scrollbar', {});
+  app.component('svg-icon', { render: () => null });
+  const mine = () => host.querySelector('.leaderboard-mine');
+  const rows = () => host.querySelector('.rank-mobile');
+  const change = async (board: string, period?: string) => {
+    await router.replace({ query: { section: 'leaderboard', board, period } });
+    await nextTick();
+  };
+  try {
+    app.mount(host);
+    expect(host.querySelector('.leaderboard-heading')).toBeNull();
+    calls[0].finish(123);
+    await vi.waitFor(() => expect(rows()?.textContent).toContain('123'));
+    const elements = [mine(), rows()];
+    await change('month');
+    expect(host.querySelector('.leaderboard-board-tabs [aria-selected=true]')?.textContent?.trim()).toBe('月榜');
+    expect(host.querySelector('.leaderboard-heading')).toBeNull();
+    expect(mine()).toBe(elements[0]);
+    expect(rows()).toBe(elements[1]);
+    expect(mine()?.textContent).toContain('本周表现');
+    expect(host.querySelector('.leaderboard-list')?.getAttribute('aria-busy')).toBe('true');
+    await change('total');
+    expect(calls[1].signal.aborted).toBe(true);
+    calls[2].finish(456);
+    await vi.waitFor(() => expect(rows()?.textContent).toContain('456'));
+    calls[1].finish(789);
+    await nextTick();
+    expect(mine()).toBe(elements[0]);
+    expect(rows()).toBe(elements[1]);
+    expect(rows()?.textContent).toContain('456');
+    await change('week');
+    expect(rows()?.textContent).toContain('123');
+    await change('week', 'previous');
+    calls[4].finish(321);
+    await vi.waitFor(() => expect(mine()?.textContent).toContain('321'));
+    await change('week');
+    expect(mine()?.textContent).toContain('123');
+    await change('month');
+    calls[6].fail();
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(mine()).toBeNull();
+    expect(rows()).toBeNull();
+    await change('total');
+    expect(rows()?.textContent).toContain('456');
+    useUserStore(pinia).id = 'another-viewer';
+    await nextTick();
+    expect(mine()).toBeNull();
+    await change('week');
+    expect(rows()).toBeNull();
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});
+
 it.each([
   { role: 'root', mobile: false, canFollow: true },
   { role: 'user', mobile: true, canFollow: true },
@@ -76,7 +162,8 @@ it.each([
     board: 'week', phase: 'live', range: null, previousAvailable: false, rows: [row], mine: null, ownDays: 0, total: 1,
     rules: { limit: 20, minimumScore: 100, minimumDays: 3, prizes: [88, 77, 66] },
   });
-  vi.mocked(feedGet).mockClear().mockResolvedValue(profile);
+  let finish!: (value: PublicUserCard) => void;
+  vi.mocked(feedGet).mockClear().mockReturnValue(new Promise<PublicUserCard>((resolve) => { finish = resolve; }));
   const host = document.createElement('div');
   document.body.append(host);
   const pinia = createPinia();
@@ -100,6 +187,9 @@ it.each([
       return button!;
     });
     openCard.click();
+    await nextTick();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    finish(profile);
     await vi.waitFor(() => {
       const dialog = document.querySelector('[role="dialog"]');
       expect(dialog?.textContent).toContain('公开主页');

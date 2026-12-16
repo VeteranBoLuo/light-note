@@ -198,12 +198,12 @@
       </InlineReceipt>
       <GrowthClaimReceipt v-if="receipt" class="growth-receipt" :receipt="receipt" block @dismiss="clearReceipt" />
       <div class="growth-footer">
-        <div class="growth-footer__summary">
+        <div class="growth-footer__summary" :class="{ 'has-claimable': showClaimableSummary }">
           <span class="streak">
             <SvgIcon :src="icon.growth.checkin" size="16" aria-hidden="true" />
             {{ t('growth.streak') }} · {{ t('growth.daysVal', { n: g.streak }) }}
           </span>
-          <span v-if="props.compactToday" class="claimable-summary">
+          <span v-if="showClaimableSummary" class="claimable-summary">
             {{ t('growth.claimableSummary', { n: claimable }) }}
           </span>
         </div>
@@ -239,7 +239,7 @@
 </template>
 
 <script setup lang="ts">
-  import { checkinReceipt, type CheckinReceipt } from '@/utils/actionReceipts';
+  import { checkinReceipt } from '@/utils/actionReceipts';
   import GrowthRewardChips from '@/components/growth/GrowthRewardChips.vue';
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { computed, onMounted, ref, watch } from 'vue';
@@ -295,8 +295,6 @@
   );
   const memberRewardPending = useMemberRewardHint(memberId);
   const checking = ref(false);
-  const checkinResult = ref<CheckinReceipt | null>(null);
-  watch([() => user.id, readOnly], () => { checkinResult.value = null; });
   const {
     status: aiQuotaStatus,
     loading: aiQuotaLoading,
@@ -305,9 +303,10 @@
     load: loadAiQuota,
   } = useAiQuotaStatus({ autoLoad: false });
   const claimable = computed(() => Number(claimableData.value?.count || 0));
+  const showClaimableSummary = computed(() => props.compactToday && claimable.value > 0);
   const { claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } = useGrowthClaimFeedback(claimableData);
   // 领取结果在本卡片原位展示，不再弹出多行全局提示；与成长页「今天」卡共用同一回执。
-  const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
+  const { receipt, show: showReceipt, clear: clearReceipt, checkinResult, showCheckin } = useTransientClaimReceipt();
   watch([() => user.id, readOnly], clearReceipt);
   const dailyProgress = computed(() => ({
     completed: Number(claimableData.value?.today?.completed || 0),
@@ -471,7 +470,7 @@
         if (res.data.already) {
           message.info(t('growth.alreadyChecked'));
         } else {
-          checkinResult.value = checkinReceipt(t, res.data, true);
+          showCheckin(checkinReceipt(t, res.data, true));
           recordOperation({
             module: '工作台',
             operation: `每日签到（连续 ${res.data.streak} 天,+${res.data.expGained}）`,
@@ -898,9 +897,8 @@
     padding-inline: .ui-space(10px)[];
   }
 
-  .growth-card--compact-today .growth-receipt {
-    border-top: 0;
-    padding-top: 0;
+  .growth-receipt {
+    padding-bottom: .ui-space(10px)[];
   }
 
   .growth-footer {
@@ -960,7 +958,7 @@
     }
   }
 
-  .growth-card--compact-today .growth-footer__summary {
+  .growth-footer__summary.has-claimable {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -975,7 +973,7 @@
     .growth-card .member-link.b_btn {
       padding-inline: .ui-space(10px)[];
     }
-    .growth-card--compact-today .growth-footer__summary {
+    .growth-footer__summary.has-claimable {
       display: grid;
       align-items: normal;
       justify-content: normal;
@@ -1069,7 +1067,6 @@
     --claim-chip-bg: var(--surface);
     --claim-chip-border: var(--metrics-edge);
     --claim-chip-text: var(--accent);
-    --claim-chip-accent: var(--accent);
   }
 
   .growth-card--member .growth-actions {

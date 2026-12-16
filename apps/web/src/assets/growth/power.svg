@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <filter id="blur" x="-100%" y="-140%" width="300%" height="380%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+    <linearGradient id="deep" x1="0" y1=".1" x2=".7" y2=".95">
+      <stop stop-color="#bdaeff" />
+      <stop offset=".4" stop-color="#6953e9" />
+      <stop offset=".88" stop-color="#4332c1" />
+      <stop offset="1" stop-color="#8c77fb" />
+    </linearGradient>
+    <linearGradient id="iris" x1=".2" y1="0" x2=".72" y2="1">
+      <stop stop-color="#e0dafe" />
+      <stop offset=".34" stop-color="#ab93ff" />
+      <stop offset=".63" stop-color="#8062ff" />
+      <stop offset="1" stop-color="#5343e9" />
+    </linearGradient>
+    <linearGradient id="lilac" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff" />
+      <stop offset=".5" stop-color="#f0edff" />
+      <stop offset="1" stop-color="#a399ff" />
+    </linearGradient>
+    <linearGradient id="shine" x2=".8" y2=".95">
+      <stop stop-color="white" />
+      <stop offset=".5" stop-color="white" stop-opacity=".35" />
+      <stop offset="1" stop-color="white" stop-opacity=".07" />
+    </linearGradient>
+    <path id="sparkle" d="M0 -11C2 -2 2 -2 10 0Q2 1 0 11Q-2 2 -10 0Q-2 -2 0 -11Z" />
+  </defs>
+  <ellipse cx="50" cy="88" rx="32" ry="5" fill="#6551d8" opacity=".23" filter="url(#blur)" />
+  <g transform="translate(48 47) rotate(12)">
+    <rect x="-30" y="-33" width="68" height="70" rx="18" fill="url(#deep)" />
+    <rect x="-35" y="-35" width="68" height="68" rx="18" fill="url(#iris)" stroke="url(#shine)" stroke-width="2" />
+    <path d="M-31 6v-20q0-17 17-17H6" stroke="#fff" opacity=".45" stroke-linecap="round" stroke-width="2.1" fill="none" />
+    <path d="M5 -25q2-2 5 0l-5 19h11q4 0 2 4L-5 24q-4 4-5 1L-5 6h-12q-3-1 0-5Z" transform="translate(1 2.4)" fill="#5537ca" />
+    <path d="M5 -25q2-2 5 0l-5 19h11q4 0 2 4L-5 24q-4 4-5 1L-5 6h-12q-3-1 0-5Z" fill="url(#lilac)" stroke="#fff" />
+  </g>
+  <use href="#sparkle" transform="translate(17 17) scale(.83)" fill="#9e7dff" />
+  <use href="#sparkle" transform="translate(81 76) scale(.55)" fill="#ffbf32" />
+</svg>

@@ -1196,11 +1196,11 @@
     .translation-workbench {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
-      padding: var(--ui-space-10, 10px) 0 0;
+      padding: 0;
       background: var(--background-color);
     }
     .translation-page-header {
-      margin-inline: var(--ui-space-16, 16px);
+      margin-inline: 0;
     }
     .translation-workspace {
       border: 0;

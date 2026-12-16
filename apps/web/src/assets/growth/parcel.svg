@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <filter id="blur" x="-100%" y="-140%" width="300%" height="380%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+    <linearGradient id="cream" x2=".35" y2="1">
+      <stop stop-color="white" />
+      <stop offset="1" stop-color="#ffea97" />
+    </linearGradient>
+    <linearGradient id="deep" x1="0" y1=".1" x2=".7" y2=".95">
+      <stop stop-color="#bdaeff" />
+      <stop offset=".4" stop-color="#6953e9" />
+      <stop offset=".88" stop-color="#4332c1" />
+      <stop offset="1" stop-color="#8c77fb" />
+    </linearGradient>
+    <linearGradient id="gold" x2=".7" y2="1">
+      <stop stop-color="#fff7b3" />
+      <stop offset=".28" stop-color="#ffdc66" />
+      <stop offset=".69" stop-color="#ffb12c" />
+      <stop offset="1" stop-color="#f28115" />
+    </linearGradient>
+    <linearGradient id="iris" x1=".2" y1="0" x2=".72" y2="1">
+      <stop stop-color="#e0dafe" />
+      <stop offset=".34" stop-color="#ab93ff" />
+      <stop offset=".63" stop-color="#8062ff" />
+      <stop offset="1" stop-color="#5343e9" />
+    </linearGradient>
+    <linearGradient id="shine" x2=".8" y2=".95">
+      <stop stop-color="white" />
+      <stop offset=".5" stop-color="white" stop-opacity=".35" />
+      <stop offset="1" stop-color="white" stop-opacity=".07" />
+    </linearGradient>
+    <filter id="soft" x="-60%" y="-70%" width="220%" height="240%">
+      <feGaussianBlur stdDeviation="1.5" />
+    </filter>
+    <path id="sparkle" d="M0 -11C2 -2 2 -2 10 0Q2 1 0 11Q-2 2 -10 0Q-2 -2 0 -11Z" />
+  </defs>
+  <ellipse cx="49" cy="88" rx="31" ry="5" fill="#725cd5" opacity=".27" filter="url(#blur)" />
+  <g transform="translate(49 52) rotate(-9)">
+    <rect x="-30" y="-11" width="66" height="49" rx="10" fill="url(#deep)" />
+    <rect x="-33" y="-13" width="64" height="48" rx="9" fill="url(#iris)" stroke="url(#shine)" />
+    <rect x="-8" y="-14" width="14" height="49" rx="1" fill="url(#cream)" />
+    <rect x="-32" y="-11" width="62" height="6" fill="#4635b3" opacity=".35" filter="url(#soft)" />
+    <path d="M-1-22C-28-55-38-29-22-25Q-13-22-1-22C28-55 36-28 22-25Q14-22-1-22Z" fill="none" stroke="url(#gold)" stroke-width="7.8" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="-36" y="-26" width="74" height="19" rx="6" fill="url(#deep)" />
+    <rect x="-38" y="-27" width="72" height="17" rx="5" fill="url(#iris)" stroke="url(#shine)" stroke-width="1.5" />
+    <path d="M-10-27H5v17h-15Z" fill="url(#gold)" />
+    <path d="M-35-20q0-4 4-4h15" stroke="#fff" opacity=".6" stroke-linecap="round" stroke-width="2.5" fill="none" />
+  </g>
+  <use href="#sparkle" fill="#ffbb39" transform="translate(86 19) scale(.71)" />
+  <use href="#sparkle" fill="#a58aff" transform="translate(10 35) scale(.54)" />
+</svg>

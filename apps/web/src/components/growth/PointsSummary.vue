@@ -7,7 +7,7 @@
       </div>
       <BButton @click="$emit('exchange')">{{ t('growth.pointsUsageExchangeAction') }}</BButton>
     </div>
-    <div v-if="loading && !summary" class="summary-state"><BLoading inline loading /></div>
+    <div v-if="loading && !summary" class="summary-state"><BLoading delayed inline loading /></div>
     <div v-else-if="error" class="summary-state is-error" role="alert">
       <span>{{ t('growth.pointsCenterLoadFailed') }}</span>
       <BButton :loading="loading" @click="load">{{ t('common.retry') }}</BButton>

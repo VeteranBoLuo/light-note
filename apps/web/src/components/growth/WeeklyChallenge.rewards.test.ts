@@ -49,4 +49,13 @@ it('未完成、待领取、已领取三种状态均展示各自奖励', async (
   host.querySelector<HTMLButtonElement>('.wc-claim')!.click();
   await vi.waitFor(() => expect(host.querySelectorAll('.wc-item')[1].textContent).toContain('growth.weeklyClaimOk'));
   expect(host.querySelectorAll('.wc-item')[0].textContent).not.toContain('growth.weeklyClaimOk');
+  const row = host.querySelectorAll('.wc-item')[1];
+  Object.assign(state.weekly.value.challenges[1], { claimable: false, claimed: true });
+  await nextTick();
+  expect(row.querySelector('.wc-claimed, .wc-reward')).toBeNull();
+  expect(row.querySelectorAll('button')).toHaveLength(1);
+  row.querySelector('button')!.click();
+  await nextTick();
+  expect(row.querySelector('.wc-claimed')).not.toBeNull();
+  expect(row.querySelector('.wc-reward')?.textContent).toBe('+60 积分');
 });

@@ -35,13 +35,13 @@
       </div>
 
       <div v-if="!shown" class="wr-state">
-        <BLoading v-if="loading" :loading="true" />
+        <BLoading delayed v-if="loading" :loading="true" />
         <template v-else-if="loadFailed">
           <p>{{ t('growth.weeklyReportFailed') }}</p>
           <BButton @click="retry">{{ t('growth.wrRetry') }}</BButton>
         </template>
       </div>
-      <BLoading v-else :loading="loading">
+      <BLoading delayed v-else :loading="loading">
         <div class="wr-workspace">
           <div v-show="!isMobile || !analysisOpen" class="wr-poster-column">
             <div class="wr-poster-stage" :style="stageStyle">

@@ -1,6 +1,8 @@
+import type { Composer } from 'vue-i18n';
 import type {
   Achievement,
   GrowthNextAction,
+  Quest,
   StreakMilestone,
   TimelineItem,
   WeeklyChallenge,
@@ -9,6 +11,11 @@ import type {
 /**
  * 成长概览的纯展示派生：只整理服务端已返回的事实，不在前端重算奖励或资格。
  */
+
+// 签到接口先于任务列表刷新时，已签到的卡片和下一步入口也应同时更新。
+export function hasFinishedDailyQuests(quests: Quest[], signed = false): boolean {
+  return quests.length > 0 && quests.every((quest) => quest.done || (quest.key === 'checkin' && signed));
+}
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -139,6 +146,22 @@ export function pickOverviewNextStep(
     target: challenge.target,
     points: Number(challenge.reward || 0),
   };
+}
+
+// 主目标可能已经达标，仍需把服务端给出的其他解锁条件解释清楚。
+export function achievementCondition(item: Achievement, t: Composer['t']): string {
+  let condition = t(`growth.achDesc.${item.key}`);
+  if (item.minLevel) {
+    condition = t('growth.frameAchievementConditionWithLevel', { condition, level: item.minLevel });
+  }
+  if (!item.unlocked && item.minActiveDays && item.currentActiveDays != null) {
+    condition = t('growth.achActivityRequirement', {
+      condition,
+      current: Math.min(item.currentActiveDays, item.minActiveDays),
+      total: item.minActiveDays,
+    });
+  }
+  return condition;
 }
 
 const achievementTime = (value?: string | null) => {

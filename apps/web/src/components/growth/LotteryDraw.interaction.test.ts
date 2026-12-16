@@ -44,7 +44,7 @@ import { LOTTERY_TIMINGS, LOTTERY_CARD_MS } from './useLotteryReveal';
 const FREE_REVEAL_MS = LOTTERY_TIMINGS.free.charge + LOTTERY_TIMINGS.free.opening + LOTTERY_CARD_MS + 80;
 
 let cleanup: (() => void) | undefined;
-async function mount(readOnly = false) {
+async function mount(readOnly = false, embedded = false) {
   const host = document.createElement('div');
   document.body.append(host);
   const router = createRouter({
@@ -53,7 +53,7 @@ async function mount(readOnly = false) {
   });
   await router.push('/growth');
   const onFocusDraw = vi.fn();
-  const app = createApp({ render: () => h(LotteryDraw, { readOnly, onFocusDraw }) });
+  const app = createApp({ render: () => h(LotteryDraw, { readOnly, embedded, onFocusDraw }) });
   app.use(router).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.mount(host);
   cleanup = () => {
@@ -104,6 +104,36 @@ afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('移动资产页共用抽奖舞台', () => {
+  it('免费次数和两档积分操作并列，抽取中不能交叉重复扣款', async () => {
+    mocks.draw.mockReturnValue(new Promise(() => {}));
+    const { host } = await mount(false, true);
+    const free = host.querySelector<HTMLButtonElement>('.lt-daily-action')!;
+    const paid = host.querySelector<HTMLButtonElement>('.lt-draw-button--paid')!;
+    const ten = host.querySelector<HTMLButtonElement>('.lt-draw-button--ten')!;
+    expect(host.querySelector('[role="tab"]')).toBeNull();
+    expect(host.textContent).toContain('今日剩余 2 次');
+    expect(ten.textContent).toContain('1,600');
+    free.click();
+    await nextTick();
+    expect(paid.disabled && ten.disabled).toBe(true);
+    paid.click();
+    expect(mocks.draw.mock.calls).toEqual([[1, true]]);
+  });
+
+  it('免费次数用完不影响单抽，十连仍按实时价格判断余额', async () => {
+    mocks.status.free.remaining = 0;
+    mocks.status.points = 200;
+    mocks.draw.mockReturnValue(new Promise(() => {}));
+    const { host } = await mount(false, true);
+    expect(host.querySelector<HTMLButtonElement>('.lt-daily-action')!.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('.lt-draw-button--ten')!.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('.lt-draw-button--paid')!.click();
+    await nextTick();
+    expect(mocks.draw.mock.calls).toEqual([[1, false]]);
+  });
 });
 
 describe('方案 A 抽取模式与到账反馈', () => {

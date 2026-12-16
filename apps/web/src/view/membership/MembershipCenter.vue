@@ -1,12 +1,9 @@
 <template>
   <CommercePageShell class="membership-page" :title="t('membership.center')" :page-icon="icon.support.store">
     <template #actions>
-      <RouterLink class="member-link" to="/store">
-        <SvgIcon :src="icon.arrow_left" size="14" aria-hidden="true" />
-        {{ t('entitlementStore.pageTitle') }}
-      </RouterLink>
+      <BButton type="text" :leading-icon="icon.arrow_left" @click="goBack">{{ t('common.back') }}</BButton>
     </template>
-    <BLoading v-if="!center && !error" inline loading :title="t('membership.loading')" />
+    <BLoading delayed v-if="!center && !error" inline loading :title="t('membership.loading')" />
     <div v-if="error" class="member-error" role="alert">
       {{ error }} <BButton type="text" @click="reload">{{ t('common.retry') }}</BButton>
     </div>
@@ -36,10 +33,13 @@
               <span>{{ t('membership.appearance') }}</span>
             </div>
           </section>
-          <section class="rewards" aria-labelledby="member-claims-title">
+          <section class="rewards" :class="{ 'has-actions': canClaimAll }" aria-labelledby="member-claims-title">
             <header class="panel-heading">
               <h2 id="member-claims-title">{{ t('membership.claimTitle') }}</h2>
-              <small v-if="device.isDesktop">{{ t('membership.dailyRefresh') }}</small>
+              <span v-if="giftClaimed && !receipt" class="gift-claimed">
+                <SvgIcon :src="icon.organize.check" size="18" aria-hidden="true" />{{ t('membership.claimedAll') }}
+              </span>
+              <small v-else-if="device.isDesktop">{{ t('membership.dailyRefresh') }}</small>
             </header>
             <div class="panel-row ai-reward">
               <span class="reward-icon"><SvgIcon :src="icon.growth.ai" size="24" aria-hidden="true" /></span>
@@ -47,15 +47,17 @@
                 <strong>{{ t('membership.aiReward', { amount: dailyAmount }) }}</strong>
                 <small>{{ t('membership.aiHint') }}</small>
               </div>
+              <span v-if="center.aiClaimed && !giftClaimed" class="claim-state">{{ t('membership.claimed') }}</span>
               <BButton
+                v-else-if="!center.aiClaimed"
                 type="text"
                 class="claim-one"
                 size="small"
                 :loading="claiming === 'ai'"
-                :disabled="busy || center.aiClaimed"
+                :disabled="busy || !!user.adminContext"
                 @click="claim('ai')"
               >
-                {{ t(center.aiClaimed ? 'membership.claimed' : 'membership.claim') }}
+                {{ t('membership.claim') }}
               </BButton>
             </div>
             <div class="panel-row manor-reward">
@@ -64,23 +66,26 @@
                 <strong>{{ t('membership.manorSupply') }}</strong>
                 <small>{{ t('membership.dailySupply', dailySupplies) }}</small>
                 <small v-if="manor && !manor.state.adopted">{{ t('membership.adoptHint') }}</small>
-                <small v-else-if="manor && supplies.full && supplies.water">{{
+                <small v-else-if="manor && supplies.full && supplies.water && !receipt?.pendingWater">{{
                   t('membership.waterRemainder', { count: supplies.water })
                 }}</small>
               </div>
+              <span v-if="manor?.state.adopted && !supplies.remaining && !giftClaimed" class="claim-state">
+                {{ t('membership.claimed') }}
+              </span>
               <BButton
-                v-if="manor?.state.adopted"
+                v-if="supplies.collectible"
                 class="claim-one"
                 type="text"
                 size="small"
                 :loading="claiming === 'supplies'"
-                :disabled="busy || !supplies.collectible"
+                :disabled="busy || !!user.adminContext"
                 @click="claim('supplies')"
               >
-                {{ t(supplies.remaining ? 'membership.claim' : 'membership.claimed') }}
+                {{ t('membership.claim') }}
               </BButton>
               <BButton
-                v-else-if="manor"
+                v-else-if="manor && !manor.state.adopted"
                 type="text"
                 class="claim-one"
                 size="small"
@@ -88,7 +93,7 @@
                 >{{ t('membership.adopt') }}</BButton
               >
               <BButton
-                v-else
+                v-else-if="!manor"
                 type="text"
                 class="claim-one"
                 size="small"
@@ -100,22 +105,25 @@
                 <template v-if="!manorLoading">{{ t(device.isMobile ? 'common.retry' : 'membership.loadManor') }}</template>
               </BButton>
             </div>
-            <div v-if="manor?.state.adopted" class="panel-actions">
-              <span v-if="giftClaimed" class="gift-claimed" role="status">
-                <SvgIcon :src="icon.organize.check" size="18" aria-hidden="true" />{{ t('membership.claimedAll') }}
-              </span>
+            <div v-if="canClaimAll" class="panel-actions">
               <BButton
-                v-else
                 type="primary"
                 class="claim-all"
                 :loading="claiming === 'all'"
-                :disabled="busy || (center.aiClaimed && !supplies.collectible)"
+                :disabled="busy || !!user.adminContext"
                 @click="claim('all')"
               >
                 {{ t('membership.claimAll') }}
               </BButton>
             </div>
-            <InlineReceipt v-model="claimResult" class="member-receipt" />
+            <GrowthClaimReceipt
+              v-if="receipt"
+              class="member-receipt"
+              :class="{ 'has-many-rewards': receipt.rewards.length >= 4 }"
+              :receipt="receipt"
+              block
+              @dismiss="clearReceipt"
+            />
           </section>
         </BCard>
         <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-uses-title">
@@ -233,7 +241,9 @@
   </CommercePageShell>
 </template>
 <script setup lang="ts">
-  import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import GrowthClaimReceipt from '@/components/growth/GrowthClaimReceipt.vue';
+  import { useTransientClaimReceipt } from '@/composables/useGrowthClaimFeedback';
+  import type { ClaimRewardItem } from '@/utils/growthClaimFeedback';
   import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
   import { useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
@@ -245,6 +255,7 @@
     type MembershipTool,
   } from '@/api/membershipApi';
   import { inventoryRoute } from '@/utils/inventoryNavigation';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
   import { randomRequestId } from '@/utils/randomRequestId';
   import { memberDailyTokens, memberStorage, memberToolLimits } from './membershipBenefits';
   import { getManor, runManorCommand } from '@/api/manorApi';
@@ -335,6 +346,7 @@
     { value: spaceAmount, label: 'membership.storageHighlight' },
   ]);
   const supplies = computed(() => memberSupplies(manor.value?.state));
+  const canClaimAll = computed(() => center.value?.aiClaimed === false && supplies.value.collectible);
   const giftClaimed = computed(() =>
     Boolean(center.value?.aiClaimed && manor.value?.state.adopted && !supplies.value.remaining),
   );
@@ -345,8 +357,8 @@
     background.value = equippedBackground.value === 'background_member_sail';
     appearance.value = true;
   }
-  const claimResult = ref<Receipt | null>(null);
-  watch(() => center.value?.dayKey, () => { claimResult.value = null; });
+  const { receipt, show: showReceipt, clear: clearReceipt } = useTransientClaimReceipt();
+  watch([() => center.value?.dayKey, () => center.value?.active], clearReceipt);
   let generation = 0;
   async function reload() {
     const seq = ++generation;
@@ -386,7 +398,7 @@
   watch(
     () => [user.id, user.adminContext],
     () => {
-      claimResult.value = null;
+      clearReceipt();
       center.value = null;
       manor.value = null;
       checkout.value = false;
@@ -395,9 +407,12 @@
     },
     { immediate: true },
   );
+  function goBack() {
+    returnToPreviousPage(router, device.isMobile ? '/personCenter' : '/home');
+  }
   useMobileTopBar(['membership'], {
     title: () => t('membership.center'),
-    onBack: () => router.push('/store'),
+    onBack: goBack,
     showNotification: false,
   });
   function onVisible() {
@@ -424,19 +439,27 @@
     const current = () => user.id === owner && !user.adminContext;
     busy.value = true;
     claiming.value = kind;
-    claimResult.value = null;
     const day = center.value.dayKey;
-    const received: string[] = [];
+    const received: ClaimRewardItem[] = [];
+    let pendingWater = 0;
     let failed = false;
     let checkingSupplies = kind === 'supplies';
     try {
       if (kind !== 'supplies' && !center.value.aiClaimed) {
         const result = await claimDailyMemberAi();
         if (!current()) return;
-        if (result.awarded > 0) received.push(t('membership.aiReceived', { amount: result.awarded.toLocaleString(locale.value) }));
-        if (center.value?.dayKey === result.dayKey) center.value.aiClaimed = true;
         void reloadQuota({ force: true });
         void reloadGrowth(true);
+        // 跨天后不继续用上一日的操作领取新一天的庄园补给。
+        if (center.value?.dayKey !== day || result.dayKey !== day) return;
+        if (result.awarded > 0) {
+          received.push({
+            kind: 'ai',
+            value: result.awarded,
+            label: t('membership.aiReceived', { amount: result.awarded.toLocaleString(locale.value) }),
+          });
+        }
+        center.value.aiClaimed = true;
       }
       if (kind !== 'ai' && manor.value && supplies.value.collectible) {
         checkingSupplies = true;
@@ -448,10 +471,12 @@
           requestId: randomRequestId(),
         });
         if (!current()) return;
-        const supply = snapshot.result as { water?: number; seed?: number; fertilizer?: number } | null;
-        if (supply?.water) received.push(t('common.supplyWater', { n: supply.water }));
-        if (supply?.seed) received.push(t('common.supplySeed', { n: supply.seed }));
-        if (supply?.fertilizer) received.push(t('common.supplyFertilizer', { n: supply.fertilizer }));
+        const supply = snapshot.result as { water?: number; seed?: number; fertilizer?: number; pendingWater?: number } | null;
+        for (const [kind, key] of [['water', 'supplyWater'], ['fertilizer', 'supplyFertilizer'], ['seed', 'supplySeed']] as const) {
+          const value = supply?.[kind];
+          if (value && value > 0) received.push({ kind, value, label: t('common.' + key, { n: value }) });
+        }
+        pendingWater = supply?.pendingWater ?? 0;
         void refreshManorAttention(true);
       }
     } catch {
@@ -461,17 +486,24 @@
       claiming.value = null;
       busy.value = false;
     }
-    if (!current() || center.value?.dayKey !== day) return;
-    if (received.length || failed) {
-      const hint = checkingSupplies
-        ? t('membership.suppliesUnconfirmed')
-        : t(kind === 'ai' ? 'membership.aiUnconfirmed' : 'membership.claimFailed');
-      claimResult.value = {
-        text: received.join(' · ') || hint,
-        hint: failed && received.length ? hint : undefined,
-        tone: failed ? 'warning' : 'success',
-      };
+    if (!current() || !center.value?.active || center.value.dayKey !== day) return;
+    if (!received.length && !failed) {
+      clearReceipt();
+      return;
     }
+    const warning = failed
+      ? t(checkingSupplies ? 'membership.suppliesUnconfirmed' : kind === 'ai' ? 'membership.aiUnconfirmed' : 'membership.claimFailed')
+      : undefined;
+    showReceipt({
+      single: true,
+      sources: '',
+      summary: failed
+        ? t(received.length ? 'membership.partiallyReceived' : 'membership.unconfirmed')
+        : t(giftClaimed.value ? 'membership.claimedAll' : 'membership.received'),
+      rewards: received,
+      warning,
+      pendingWater,
+    });
   }
   function pay(provider: CheckoutPaymentProvider) {
     const c = center.value;
@@ -765,8 +797,23 @@
       grid-column: 1 / -1;
     }
   }
+  .member-receipt {
+    --claim-chip-bg: var(--card-background);
+    --claim-chip-border: var(--pass-border);
+    --claim-chip-text: var(--pass-gold);
+    padding-top: var(--ui-space-14, 14px);
+    border-top: 1px solid var(--pass-border);
+  }
+  .claim-state {
+    flex: none;
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+  }
   .panel-row {
     min-width: 0;
+  }
+  .member-layout--wide .rewards:not(.has-actions) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ai-reward {
     border-inline-end: 1px solid var(--pass-border);
@@ -897,6 +944,9 @@
       grid-template-columns: minmax(0, 1fr) auto;
       gap: var(--ui-space-16, 16px);
       .panel-heading {
+        min-height: var(--ui-control-36, 36px);
+      }
+      &.has-actions .panel-heading {
         grid-column: 1;
       }
     }
@@ -973,12 +1023,19 @@
       padding: var(--ui-space-16, 16px);
       gap: var(--ui-space-18, 18px) var(--ui-space-6, 6px);
     }
+    .gift-claimed {
+      font-size: var(--ui-font-13, 13px);
+    }
     .claim-one.b_btn {
       white-space: normal;
       max-width: 27%;
     }
     .panel-actions .claim-all.b_btn {
       min-width: var(--ui-layout-100, 100px);
+    }
+    .member-receipt.has-many-rewards :deep(.claim-receipt__rewards) {
+      display: grid;
+      grid-template-columns: repeat(2, max-content);
     }
     .reward-copy small {
       text-wrap: balance;

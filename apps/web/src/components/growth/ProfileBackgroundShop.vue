@@ -193,6 +193,7 @@
     notice.value = null;
     visible.value = true;
   }
+  defineExpose({ preview });
   function redeem() {
     if (!canRedeem.value || !selected.value || busy.value) return;
     const item = { ...selected.value };
@@ -255,7 +256,9 @@
         const offset = tabs
           ? tabs.getBoundingClientRect().height + (parseFloat(getComputedStyle(container).paddingTop) || 0)
           : 0;
-        scrollIntoContainer(container, section.value, offset, 'auto');
+        const segment = container.querySelector<HTMLElement>('.growth-page--mobile .growth-reward-tabs');
+        const inset = segment ? segment.getBoundingClientRect().height + (parseFloat(getComputedStyle(segment).top) || 0) : offset;
+        scrollIntoContainer(container, section.value, inset, 'auto');
       }
     },
     { immediate: true },

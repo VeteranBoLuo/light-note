@@ -3,9 +3,9 @@
     <div class="cal-head" :class="{ 'cal-head--untitled': !showTitle }">
       <span v-if="showTitle" class="cal-title">{{ t('growth.calTitle') }}</span>
       <div class="cal-nav">
-        <BButton class="cal-arrow" :aria-label="t('common.previous')" @click="prevMonth">‹</BButton>
+        <BButton class="cal-arrow" type="ghost" icon-only :aria-label="t('common.previous')" @click="prevMonth">‹</BButton>
         <span class="cal-month">{{ monthLabel }}</span>
-        <BButton class="cal-arrow" :aria-label="t('common.next')" :disabled="atCurrentMonth" @click="nextMonth"
+        <BButton class="cal-arrow" type="ghost" icon-only :aria-label="t('common.next')" :disabled="atCurrentMonth" @click="nextMonth"
           >›</BButton
         >
       </div>
@@ -180,11 +180,11 @@
     align-items: center;
     gap: var(--ui-space-8, 8px);
   }
-  .cal-arrow {
+  .cal-arrow.b_btn {
     width: var(--ui-control-24, 24px);
     min-width: var(--ui-control-24, 24px);
-    height: var(--ui-control-24, 24px) !important;
-    padding: 0 !important;
+    height: var(--ui-control-24, 24px);
+    padding: 0;
     border-radius: 7px;
     border: 1px solid color-mix(in srgb, var(--card-border-color) 55%, transparent);
     background: transparent;
@@ -194,7 +194,7 @@
     font-size: var(--ui-font-15, 15px);
   }
   .cal-arrow:hover:not(.disabled) {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     border-color: color-mix(in srgb, var(--primary-color) 45%, transparent);
   }
   .cal-month {
@@ -237,7 +237,7 @@
   }
   .cal-cell.today:not(.checked) {
     box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary-color) 60%, transparent);
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-weight: 700;
   }
   .cal-cell.makeup-able {
@@ -283,7 +283,7 @@
     background: linear-gradient(135deg, var(--primary-color), color-mix(in srgb, var(--primary-color) 72%, #22d3ee));
   }
   .cal-month-count {
-    color: var(--primary-color);
+    color: var(--workspace-purple-text);
     font-weight: 600;
   }
 </style>

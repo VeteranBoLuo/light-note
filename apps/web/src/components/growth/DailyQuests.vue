@@ -1,11 +1,12 @@
 <template>
-  <div class="dq" :class="{ 'dq--compact': compact }">
+  <div class="dq" :class="{ 'dq--compact': compact, 'dq--mobile': mobile }">
+    <div class="dq-today">
     <div class="dq-head">
       <span class="dq-title-wrap"
-        ><span class="dq-title"><GrowthTaskIcon task-key="daily" compact />{{ t('growth.dashTasks') }}</span
+        ><span class="dq-title"><GrowthTaskIcon v-if="!mobile" task-key="daily" compact />{{ t(mobile ? 'growth.mobileGrowth.today' : 'growth.dashTasks') }}</span
         ><small>{{ t('growth.dailyResetTime') }}</small></span
       >
-      <span class="dq-count" :class="{ allDone }">{{ doneCount }}/{{ quests.length }}</span>
+      <span v-if="!mobile" class="dq-count" :class="{ allDone }">{{ doneCount }}/{{ quests.length }}</span>
     </div>
     <div v-if="allDone" class="dq-completed" role="status">
       <span class="dq-completed__icon"><SvgIcon :src="icon.growth.action" size="24" /></span>
@@ -17,29 +18,33 @@
       </div>
     </div>
     <div class="dq-list">
-      <div v-for="q in quests" :key="q.key" class="dq-item" :class="{ done: q.done }">
-        <GrowthTaskIcon :task-key="q.key" :completed="q.done" :compact="compact" />
+      <div v-for="q in orderedQuests" :key="q.key" class="dq-item" :class="{ done: q.done }">
+        <GrowthTaskIcon :task-key="q.key" :completed="q.done && !mobile" :compact="compact" />
         <span class="dq-label">
           {{ questLabel(q) }}
+          <small v-if="mobile && q.target && !q.done" class="dq-counted">{{ q.cur ?? 0 }}/{{ q.target }}</small>
           <small v-if="q.countedEvent" class="dq-counted">
             {{ t('growth.questCountedEvent', { type: activityTypeLabel(q.countedEvent.type) }) }}
           </small>
         </span>
-        <span v-if="q.target && !q.done" class="dq-prog">{{ q.cur ?? 0 }}/{{ q.target }}</span>
+        <span v-if="!mobile && q.target && !q.done" class="dq-prog">{{ q.cur ?? 0 }}/{{ q.target }}</span>
         <BButton
-          v-if="!q.done && q.key !== 'checkin' && !readOnly"
+          v-if="!q.done && (mobile || q.key !== 'checkin') && !readOnly"
           size="small"
+          :type="mobile ? 'soft' : undefined"
           class="dq-go"
           v-click-log="{ module: '成长', operation: `前往日常任务-${q.key}` }"
           @click="$emit('go', q.key)"
         >
-          {{ t('growth.tasksGoTo') }}
+          {{ t(q.key === 'checkin' ? 'growth.checkin' : 'growth.tasksGoTo') }}<SvgIcon v-if="mobile" :src="icon.arrow_right" size="14" />
         </BButton>
-        <span v-else-if="q.done" class="dq-tag">{{ t('growth.questDone') }}</span>
+        <span v-else-if="q.done" class="dq-tag"><SvgIcon v-if="mobile" :src="icon.filterPanel.check" size="14" />{{ t('growth.questDone') }}</span>
       </div>
     </div>
 
+    </div>
     <div class="dq-stages">
+      <h3 v-if="mobile">{{ t('growth.mobileGrowth.stages') }}</h3>
       <div
         v-for="stage in stages"
         :key="stage.key"
@@ -48,7 +53,7 @@
       >
         <GrowthTaskIcon task-key="reward" :completed="stage.claimed" compact />
         <span class="dq-stage-main">
-          <b>{{ t('growth.questStageTitle', { n: stage.required, total: quests.length || 3 }) }}</b>
+          <b>{{ t(mobile ? 'growth.overview.stageCount' : 'growth.questStageTitle', { n: stage.required, total: quests.length || 3 }) }}</b>
           <small>{{ stageReward(stage) }}</small>
         </span>
         <span class="dq-stage-state">
@@ -57,7 +62,7 @@
               ? t('growth.questStageClaimed')
               : stage.claimable
                 ? t('growth.questStageReady')
-                : `${doneCount}/${stage.required}`
+                : mobile ? t('growth.mobileGrowth.left', { n: Math.max(0, stage.required - doneCount) }) : `${doneCount}/${stage.required}`
           }}
         </span>
       </div>
@@ -183,6 +188,7 @@
       dailyCap?: number;
       dailyCapReached?: boolean;
       compact?: boolean;
+      mobile?: boolean;
       /** 庄园入口可见时的提醒数据；为空则不显示庄园水滴行。 */
       manor?: ManorAttention | null;
     }>(),
@@ -221,6 +227,9 @@
     if (props.manor.water > 0) return t('growth.questManorCollect', { n: props.manor.water });
     return props.manor.fresh ? t('growth.questManorVisit') : '';
   });
+  const orderedQuests = computed(() => props.mobile
+    ? [...props.quests].sort((a,b) => Number(a.done) - Number(b.done))
+    : props.quests);
   const allDone = computed(() => props.quests.length > 0 && doneCount.value === props.quests.length);
 
   // 奖励文案同时兼容只有积分的策略版本，避免出现「可领 +0 经验」。
@@ -270,6 +279,7 @@
 </script>
 
 <style scoped lang="less">
+  .dq-today { display: contents; }
   .dq {
     display: flex;
     flex-direction: column;
@@ -647,5 +657,59 @@
       max-width: 68%;
       text-align: right;
     }
+  }
+
+  html.light-note-mobile-rendering {
+    .dq-go {
+      min-height: var(--ui-control-32, 32px);
+    }
+    .dq-go,
+    .dq-title-wrap small,
+    .dq-prog,
+    .dq-count.allDone {
+      color: var(--workspace-purple-text);
+    }
+  }
+
+  @import (reference) './mobile.less';
+  .dq.dq--mobile {
+    gap: .ui-space(12px)[];
+    .dq-today, .dq-stages {
+      .mobile-card();
+      display: block;
+      padding-bottom: .ui-space(6px)[];
+    }
+    .dq-title-wrap {
+      display: flex;
+      flex: 1;
+      flex-direction: row;
+      align-items: baseline;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      small { font-size: .ui-font(12px)[]; color: var(--desc-color); }
+    }
+    h3, .dq-title { .mobile-heading(); }
+    .dq-list { gap: 0; margin-top: .ui-space(6px)[]; }
+    .dq-item, .dq-stage {
+      display: flex;
+      align-items: center;
+      gap: .ui-space(12px)[];
+      padding: .ui-space(8px)[] 0;
+      min-height: .ui-control(58px)[];
+      box-sizing: border-box;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+    .dq-item + .dq-item { border-top: 1px solid var(--surface-divider-color); }
+    .dq-go.b_btn { min-height: .ui-control(36px)[]; font-size: .ui-font(13px)[]; gap: .ui-space(2px)[]; }
+    .dq-label { font-size: .ui-font(15px)[]; font-weight: 500; overflow-wrap: anywhere; }
+    .dq-counted, .dq-stage-main small { font-size: .ui-font(12px)[]; }
+    .dq-stage-main b { font-size: .ui-font(14px)[]; }
+    .dq-stage-main { flex: 1; }
+    .dq-tag, .dq-stage-state { display: flex; align-items: center; font-size: .ui-font(13px)[]; gap: .ui-space(4px)[]; font-weight: 500; }
+    .claimed .dq-stage-state { color: var(--success-color); }
+    .dq-stages h3 { margin-bottom: .ui-space(6px)[]; }
+    .dq-stage { min-height: .ui-control(64px)[]; }
   }
 </style>

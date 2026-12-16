@@ -3,11 +3,15 @@
     <header class="reward-heading">
       <span class="prize-mark" aria-hidden="true"><SvgIcon :src="icon.growth.reward" size="19" /></span>
       <h3>{{ title }}</h3>
-      <span class="slot-count">
+      <BButton v-if="mobile" type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ t('growth.leaderboard.rewardEligibility') }}<SvgIcon :src="icon.arrow_right" size="14" />
+      </BButton>
+      <span v-else class="slot-count">
         {{ t(board === 'month' ? 'growth.leaderboard.monthRewardSeats' : 'growth.leaderboard.rewardSeats', { n: rules.prizes.length }) }}
       </span>
     </header>
     <p v-if="modeNote" class="reward-mode">{{ modeNote }}</p>
+    <div v-show="!mobile || expanded" class="prize-details">
     <ol class="prizes">
       <li v-for="(prize, index) in podium" :key="index" :data-rank="index + 1">
         <span class="prize-tier">
@@ -44,17 +48,20 @@
         {{ t(prizeRule) }}
       </p>
     </footer>
+    </div>
   </BCard>
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, ref, watch } from 'vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import { useI18n } from 'vue-i18n';
   import type { LeaderboardData, LeaderboardRewardSummary } from '@/api/pointsLeaderboardApi';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
 
+  const expanded = ref(false);
   const props = defineProps<{
     board: LeaderboardData['board'];
     rewards: LeaderboardRewardSummary;
@@ -97,6 +104,7 @@
     });
     return tiers;
   });
+  watch(() => props.board, () => { expanded.value = false; });
 </script>
 
 <style scoped lang="less">
@@ -238,5 +246,21 @@
     p { margin: var(--ui-space-4, 4px) 0 0; }
     .reward-threshold { color: var(--workspace-purple-text); font-weight: 600; }
     .reward-guide { color: var(--desc-color); font-size: var(--ui-font-12, 12px); }
+  }
+
+  @import (reference) '../mobile.less';
+  .leaderboard-prizes.rewards-mobile {
+    border: 0;
+    background: var(--surface-card-bg);
+    border-radius: 16px;
+    .prize-mark { display: none; }
+    .reward-heading {
+      flex-wrap: wrap;
+      h3 { .mobile-heading(); }
+      .b_btn { .mobile-link(); margin-left: auto; }
+      .b_btn :deep(svg) { transform: rotate(90deg); }
+      .b_btn[aria-expanded="true"] :deep(svg) { transform: rotate(-90deg); }
+    }
+    .reward-mode { color: var(--desc-color); }
   }
 </style>

@@ -26,7 +26,7 @@
         {{ t('growth.leaderboard.topLimit', { n: data.rules.limit }) }}
       </span>
     </header>
-    <div v-if="loading && !data" class="list-state"><BLoading inline :loading="true" :title="t('growth.leaderboard.loading')" /></div>
+    <div v-if="loading && !data" class="list-state"><BLoading delayed inline :loading="true" :title="t('growth.leaderboard.loading')" /></div>
     <div v-else-if="error" class="list-state" role="alert">
       <SvgIcon :src="icon.message.warning" size="24" aria-hidden="true" />
       <strong>{{ t('growth.leaderboard.failed') }}</strong>
@@ -60,7 +60,7 @@
         :aria-label="title"
       >
         <MobileListRow
-          v-for="row in rows"
+          v-for="row in mobileRows"
           :key="row.rank"
           :selected="!('unavailable' in row) && row.isMe"
         >
@@ -86,6 +86,10 @@
             <strong v-else class="rank-score">{{ 'unavailable' in row ? '—' : number(row.score) }}</strong>
           </template>
         </MobileListRow>
+        <BButton v-if="rows.length > 5" type="text" block class="rank-expand" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ t(expanded ? 'growth.mobileGrowth.collapseRank' : 'growth.mobileGrowth.moreRank') }}
+          <SvgIcon :src="icon.arrow_right" size="14" />
+        </BButton>
       </MobileListSurface>
       <BTable
         v-else
@@ -126,7 +130,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { LeaderboardData, LeaderboardEntry } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -171,6 +175,9 @@
   });
   const summary = computed(() => props.data?.weekly ?? props.data?.monthly);
   const rows = computed(() => props.data?.rows ?? []);
+  const expanded = ref(false);
+  const mobileRows = computed(() => expanded.value ? rows.value : rows.value.slice(0,5));
+  watch([() => props.data?.board, () => props.historical], () => { expanded.value = false; });
   const columns = computed<Column[]>(() => {
     const result: Column[] = [
       { key: 'rank', title: t('growth.leaderboard.rank'), width: 56 },
@@ -396,4 +403,14 @@
     }
   }
 
+
+  @import (reference) '../mobile.less';
+  .leaderboard-list.leaderboard-list--mobile {
+    border: 0;
+    border-radius: 16px;
+    background: var(--surface-card-bg);
+    .list-heading h3 { .mobile-heading(); }
+    .rank-expand { .mobile-link(); min-height: .ui-control(44px)[]; }
+    .rank-expand[aria-expanded="true"] :deep(svg) { transform: rotate(-90deg); }
+  }
 </style>

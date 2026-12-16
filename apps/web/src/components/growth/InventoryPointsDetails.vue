@@ -25,6 +25,8 @@
   @import (reference) '@/assets/css/ui-density.less';
   .inventory-points {
     display: grid;
+    // 筛选项超长时由流水内的页签横滑，不能把整列撑出视口。
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     gap: .ui-space(18px) [];
   }

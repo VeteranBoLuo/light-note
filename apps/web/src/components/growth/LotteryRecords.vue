@@ -3,13 +3,13 @@
     <header class="lr-head">
       <div
         ><h3>{{ t(inventory ? 'growth.inventoryRecent' : 'growth.lotteryRecent') }}</h3>
-        <p v-if="inventory">{{ t('growth.inventoryRecentScope') }}</p></div
+        <p v-if="inventory && !bookmark.isMobile">{{ t('growth.inventoryRecentScope') }}</p></div
       >
       <BButton type="text" @click="openRecords()"
-        >{{ t(inventory ? 'growth.inventoryHistoryTitle' : 'growth.lotteryAllRecords') }} <SvgIcon :src="icon.arrow_right" :size="15"
+        >{{ t(bookmark.isMobile ? 'growth.mobileGrowth.records' : inventory ? 'growth.inventoryHistoryTitle' : 'growth.lotteryAllRecords') }} <SvgIcon :src="icon.arrow_right" :size="15"
       /></BButton>
     </header>
-    <div v-if="recentLoading && !recent.length" class="lr-state"><BLoading inline loading /></div>
+    <div v-if="recentLoading && !recent.length" class="lr-state"><BLoading delayed inline loading /></div>
     <div v-else-if="recentError && !recent.length" class="lr-state" role="alert">
       {{ historyText('Failed') }} <BButton @click="loadRecent">{{ t('common.retry') }}</BButton>
     </div>
@@ -22,8 +22,11 @@
         ><span>{{ t('growth.lotteryHistoryStatus') }}</span>
       </div>
       <div v-for="row in recent" :key="row.id" class="lr-row">
-        <div class="lr-reward">
-          <SvgIcon :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="20" />
+        <span v-if="inventory && bookmark.isMobile" class="lr-symbol">
+          <SvgIcon :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="18" />
+        </span>
+        <div class="lr-reward" :title="recordStatus(row)">
+          <SvgIcon v-if="!inventory || !bookmark.isMobile" :src="row.results.length === 1 ? prizeIcon(row.results[0]) : icon.growth.reward" :size="20" />
           <strong v-if="row.results.length === 1">{{ label(row.results[0]) }}</strong>
           <BButton v-else type="text" @click="openRecords(row.id)">{{
             t('growth.lotteryRewardCount', { n: row.results.length })
@@ -33,27 +36,27 @@
           <span class="lr-mode">{{ recordTitle(row) }}</span>
           <time :datetime="row.createdAt">{{ time(row.createdAt, inventory && bookmark.isMobile) }}</time>
         </div>
-        <span class="lr-delivered"><SvgIcon :src="icon.growth.action" :size="16" />{{ recordStatus(row) }}</span>
+        <span v-if="!inventory || !bookmark.isMobile" class="lr-delivered"><SvgIcon :src="icon.growth.action" :size="16" />{{ recordStatus(row) }}</span>
       </div>
     </template>
     <div v-if="recentError && recent.length" class="lr-state" role="alert">
       {{ historyText('Failed') }} <BButton @click="loadRecent">{{ t('common.retry') }}</BButton>
     </div>
-    <p v-if="inventory" class="lr-note">{{ t('growth.inventoryAutoCreditNote') }}</p>
+    <p v-if="inventory && !bookmark.isMobile" class="lr-note">{{ t('growth.inventoryAutoCreditNote') }}</p>
 
     <BDrawer
       :open="opened"
       :title="historyText('Title')"
       width="var(--ui-layout-560, 560px)"
       mobile-full-screen
-      :mobile-centered-header="bookmark.isMobile"
+      :mobile-page-header="bookmark.isMobile"
       @close="opened = false"
     >
       <div class="lr-drawer" :class="{ 'is-inventory': inventory }">
         <BTabs v-model:active-tab="mode" :options="modeOptions" variant="pill" />
         <p class="lr-note">{{ historyText('Hint') }}</p>
         <div ref="listRef" class="lr-list" v-auto-scrollbar @scroll.passive="loadNearEnd">
-          <div v-if="listLoading && !rows.length" class="lr-state"><BLoading inline loading /></div>
+          <div v-if="listLoading && !rows.length" class="lr-state"><BLoading delayed inline loading /></div>
           <p v-else-if="!listError && !rows.length" class="lr-state">{{ historyText('Empty') }}</p>
           <article v-for="row in rows" :key="row.id" class="lr-receipt">
             <header>
@@ -105,7 +108,7 @@
           <div v-if="listError" class="lr-state" role="alert"
             >{{ historyText('Failed') }} <BButton @click="loadPage(!rows.length)">{{ t('common.retry') }}</BButton></div
           >
-          <div v-else-if="listLoading && rows.length" class="lr-state"><BLoading inline loading /></div>
+          <div v-else-if="listLoading && rows.length" class="lr-state"><BLoading delayed inline loading /></div>
           <p v-else-if="rows.length && !hasMore" class="lr-end">{{ historyText('End') }}</p>
         </div>
       </div>
@@ -423,6 +426,8 @@
     flex-wrap: wrap;
   }
   .lr-drawer {
+    min-width: 0;
+    > .tab-container { flex-shrink: 0; flex-wrap: wrap; }
     height: 100%;
     min-height: 0;
     display: flex;
@@ -543,19 +548,34 @@
     font-size: .ui-font(12px) [];
     color: var(--desc-color);
   }
-  .is-mobile.is-inventory .lr-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .ui-space(4px) [] .ui-space(8px) [];
-    grid-column: 1;
-    grid-row: 2;
+  @import (reference) './mobile.less';
+  .is-mobile.lr {
+    .mobile-card();
+    padding-block: .ui-space(8px)[];
+    .lr-head { margin-bottom: .ui-space(4px)[]; }
+    .lr-head .b_btn { .mobile-link(); }
   }
-  .is-mobile.is-inventory .lr-meta time {
-    white-space: nowrap;
-  }
-  .is-mobile.is-inventory .lr-row > .lr-delivered {
-    grid-row: 2;
-    align-self: start;
+  .is-mobile.is-inventory {
+    .lr-symbol {
+      width: .ui-control(32px)[];
+      height: .ui-control(32px)[];
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: var(--workspace-purple-selected);
+      color: var(--workspace-purple-text);
+    }
+    .lr-row {
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content);
+      gap: .ui-space(10px)[];
+      padding-block: .ui-space(8px)[];
+    }
+    .lr-head + .lr-row { border: 0; }
+    .lr-meta { display: grid; grid-row: 1; grid-column: 2; gap: .ui-space(2px)[]; }
+    .lr-mode { font-size: .ui-font(14px)[]; color: var(--text-color); }
+    .lr-meta time { grid-row: auto; }
+    .lr-reward { grid-column: 3; text-align: end; justify-content: end; max-width: 42vw; }
+    .lr-reward strong { color: var(--text-color); font-size: .ui-font(14px)[]; font-weight: 600; }
   }
   .lr-drawer.is-inventory {
     .lr-receipt {

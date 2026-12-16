@@ -7,7 +7,7 @@
     :tabindex="scrollWholeBoard ? 0 : undefined"
     :aria-label="t('growth.leaderboard.title')"
   >
-    <header class="leaderboard-heading">
+    <header v-if="!mobile || (data && !hasPersonalCard)" class="leaderboard-heading" :inert="switchingBoard">
       <div class="leaderboard-title">
         <span class="title-mark" aria-hidden="true"><SvgIcon :src="icon.growth.trophy" size="24" /></span>
         <h2>{{ t('growth.leaderboard.title') }}</h2>
@@ -20,20 +20,21 @@
     <div class="leaderboard-toolbar">
       <BTabs
         class="leaderboard-board-tabs"
-        :active-tab="board"
+        :active-tab="requestedBoard"
         :options="boardOptions"
-        :variant="mobile ? 'solid' : 'line'"
+        :variant="mobile ? 'pill' : 'line'"
         :aria-label="t('growth.leaderboard.tab')"
         @change="selectBoard"
       >
         <template #label="{ tab }">
           <span class="board-tab-label">
-            <SvgIcon :src="boardIcons[tab.key as LeaderboardType]" size="17" class="board-label-icon" aria-hidden="true" />
+            <SvgIcon v-if="!mobile" :src="boardIcons[tab.key as LeaderboardType]" size="17" class="board-label-icon" aria-hidden="true" />
             {{ tab.label }}
           </span>
         </template>
       </BTabs>
-      <div class="leaderboard-period">
+      <BLoading v-if="switchHint" bar loading class="board-progress" :title="switchHint" />
+      <div v-if="!mobile || (data && !hasPersonalCard)" class="leaderboard-period" :inert="switchingBoard">
         <span v-if="rangeLabel" class="board-period-label">
           <SvgIcon :src="board === 'total' ? icon.noteDetail.history : icon.common.calendar" size="15" class="board-label-icon" aria-hidden="true" />
           <span><strong>{{ rangeLabel }}</strong><span v-if="periodHint"> · {{ periodHint }}</span></span>
@@ -41,7 +42,7 @@
         <BTabs
           v-if="board !== 'total' && previousAvailable"
           class="leaderboard-period-tabs"
-          :active-tab="period"
+          :active-tab="requestedPeriod"
           :options="periodOptions"
           variant="pill"
           :aria-label="t('growth.leaderboard.period')"
@@ -50,9 +51,10 @@
       </div>
     </div>
 
-    <BCard v-if="data && data.canParticipate !== false && data.phase !== 'closing'" as="section" :padding="mobile ? '10px 12px' : '12px 16px'" class="leaderboard-mine">
+    <BCard v-if="data && hasPersonalCard" as="section" :padding="mobile ? '14px 16px' : '12px 16px'" class="leaderboard-mine" :inert="switchingBoard">
       <header class="mine-heading">
-        <h3 class="mine-title"><SvgIcon :src="icon.growth.rank" size="17" class="mine-icon" aria-hidden="true" />{{ personalTitle }}</h3>
+        <h3 class="mine-title"><SvgIcon v-if="!mobile" :src="icon.growth.rank" size="17" class="mine-icon" aria-hidden="true" />{{ mobile && weekly && !historical ? t('growth.mobileGrowth.rankWeek') : personalTitle }}</h3>
+        <BButton v-if="mobile" type="text" size="small" trailing-chevron :disabled="!rules" @click="rulesOpen = true">{{ t('growth.leaderboard.rules') }}</BButton>
         <span v-if="historical && personalHint" class="mine-award" :class="{ 'is-paid': data.mine?.rewardState === 'paid' }">{{ personalHint }}</span>
       </header>
       <dl class="my-metrics" :class="{ 'has-days': showPersonalDays }">
@@ -62,27 +64,32 @@
         </div>
         <div>
           <dt>{{ t('growth.leaderboard.score') }}</dt>
-          <dd>{{ number(data.mine?.score ?? 0) }} <small v-if="!historical">{{ t('growth.leaderboard.pointsUnit') }}</small></dd>
+          <dd>{{ number(data.mine?.score ?? 0) }} <small v-if="!historical && !mobile">{{ t('growth.leaderboard.pointsUnit') }}</small></dd>
         </div>
         <div v-if="showPersonalDays">
           <dt>{{ t('growth.leaderboard.days') }}</dt>
           <dd>{{ number(data.ownDays) }} <small>{{ t('growth.leaderboard.daysUnit') }}</small></dd>
         </div>
       </dl>
+      <div v-if="mobile && (rangeLabel || (previousAvailable && board !== 'total'))" class="mobile-period">
+        <span>{{ rangeLabel }}<template v-if="periodHint"> · {{ periodHint }}</template></span>
+        <BTabs v-if="previousAvailable && board !== 'total'" class="leaderboard-period-tabs" :active-tab="requestedPeriod"
+          :options="periodOptions" :aria-label="t('growth.leaderboard.period')" variant="pill" @change="selectPeriod" />
+      </div>
       <div v-if="!historical && (personalHint || sources.length)" class="my-detail">
         <strong v-if="personalHint">{{ personalHint }}</strong>
         <span v-if="sources.length">{{ sources.join(' · ') }}</span>
       </div>
     </BCard>
 
-    <div ref="columnsElement" class="leaderboard-columns" :class="{ 'has-prizes': currentRewards }">
+    <div ref="columnsElement" class="leaderboard-columns" :inert="switching" :class="{ 'has-prizes': currentRewards }">
       <LeaderboardRows
         :title="rankingTitle"
         :data="data"
         :historical="historical"
         :show-qualification="showQualification"
         :mobile="mobile"
-        :bounded="!scrollWholeBoard"
+        :bounded="!mobile && !scrollWholeBoard"
         :loading="loading"
         :error="error"
         @retry="load()"
@@ -118,9 +125,10 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
+  import { useProfileCardOpening } from '@/composables/useProfileCardOpening';
   import { feedGet, type PublicUserCard } from '@/api/communityFeedApi';
   import ChatUserProfileModal from '@/components/communityChat/ChatUserProfileModal.vue';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -128,6 +136,8 @@
   import { getPointsLeaderboard, type LeaderboardData, type LeaderboardPeriod, type LeaderboardType } from '@/api/pointsLeaderboardApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
@@ -142,7 +152,7 @@
   const user = useUserStore();
   const router = useRouter();
   const profileAuthenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
-  const profileOpen = ref(false);
+  const { visible: profileOpen, open: showCard, close: closeCard } = useProfileCardOpening();
   const profile = ref<PublicUserCard | null>(null);
   const profileLoading = ref(false);
   const profileError = ref(false);
@@ -193,8 +203,7 @@
     profileId = communityId;
     profileTrigger = trigger;
     profileSession.value += 1;
-    profileOpen.value = true;
-    void loadProfile();
+    showCard(loadProfile());
   }
 
   watch(profileOpen, (open) => {
@@ -209,7 +218,6 @@
     profileTrigger = null;
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
-  watch([() => user.id, () => user.role, () => user.adminContext?.id], () => (profileOpen.value = false));
 
   function navigateFromProfile(path: string) {
     const target = router.resolve(path);
@@ -224,13 +232,26 @@
       () => router.push(path),
     );
   }
-  const board = computed<LeaderboardType>(() => {
+  const requestedBoard = computed<LeaderboardType>(() => {
     const key = router?.currentRoute.value.query.board;
     return key === 'month' || key === 'total' ? key : 'week';
   });
-  const period = computed<LeaderboardPeriod>(() =>
-    board.value !== 'total' && router?.currentRoute.value.query.period === 'previous' ? 'previous' : 'current',
+  const requestedPeriod = computed<LeaderboardPeriod>(() =>
+    requestedBoard.value !== 'total' && router?.currentRoute.value.query.period === 'previous' ? 'previous' : 'current',
   );
+  // 标签立即响应路由。标题、日期、计分规则、名次和行数据始终使用同一次响应。
+  type Snapshot = { data: LeaderboardData; period: LeaderboardPeriod };
+  const displayed = shallowRef<Snapshot>();
+  const data = computed(() => displayed.value?.data ?? null);
+  const board = computed(() => data.value?.board ?? requestedBoard.value);
+  const period = computed(() => displayed.value?.period ?? requestedPeriod.value);
+  const switchingBoard = computed(() => board.value !== requestedBoard.value);
+  const switching = computed(() => switchingBoard.value || period.value !== requestedPeriod.value);
+  const switchHint = useLoadingHint(() => switching.value, 'growth.leaderboard.loading');
+  // 只在本次排行页内保留已看的榜单（最多五份），每次切回仍重新校验。
+  const snapshots = new Map<string, Snapshot>();
+  const requestKey = computed(() => requestedBoard.value + ':' + requestedPeriod.value);
+
   const boardIcons = { week: icon.growth.checkin, month: icon.common.calendar, total: icon.growth.crown };
   const weekly = computed(() => board.value === 'week');
   const boardOptions = computed(() => ['week', 'month', 'total'].map((key) => ({ key, label: t('growth.leaderboard.' + key) })));
@@ -238,16 +259,16 @@
     { key: 'current', label: t(weekly.value ? 'growth.leaderboard.currentWeek' : 'growth.leaderboard.currentMonth') },
     { key: 'previous', label: t(weekly.value ? 'growth.leaderboard.ranking.previous' : 'growth.leaderboard.ranking.lastMonth') },
   ]);
-  const previousAvailable = ref(period.value === 'previous');
+  const previousAvailable = computed(() => data.value?.previousAvailable ?? (period.value === 'previous'));
   const loading = ref(true);
   const error = ref(false);
-  const data = ref<LeaderboardData | null>(null);
+  const hasPersonalCard = computed(() => data.value && data.value.canParticipate !== false && data.value.phase !== 'closing');
   const historical = computed(() => period.value === 'previous');
   const rewards = computed(() => data.value?.weekly ?? data.value?.monthly);
   const currentRewards = computed(() => historical.value ? null : rewards.value);
   const showPersonalDays = computed(() => board.value !== 'total');
   const showQualification = computed(() => !historical.value && (weekly.value || data.value?.monthly?.mode === 'reward'));
-  const rules = ref<LeaderboardData['rules']>();
+  const rules = computed(() => data.value?.rules);
   const rulesOpen = ref(false);
   const boardViewport = ref<HTMLElement | null>(null);
   const columnsElement = ref<HTMLElement | null>(null);
@@ -258,6 +279,10 @@
 
   const refresh = useForegroundRefresh({ refresh: () => load(true), canRefresh: () => !inflight });
   async function load(silent = false) {
+    const key = requestKey.value;
+    const targetBoard = requestedBoard.value;
+    const targetPeriod = requestedPeriod.value;
+    if (silent) snapshots.clear();
     const controller = new AbortController();
     inflight?.abort();
     inflight = controller;
@@ -266,20 +291,25 @@
       error.value = false;
     }
     try {
-      const result = await getPointsLeaderboard(board.value, period.value, controller.signal);
+      const result = await getPointsLeaderboard(targetBoard, targetPeriod, controller.signal);
       if (controller.signal.aborted) return;
-      previousAvailable.value = result.previousAvailable;
-      if (historical.value && !result.previousAvailable) {
-        selectPeriod('current');
-        return;
+      if (!result.previousAvailable) {
+        snapshots.delete(targetBoard + ':previous');
+        if (targetPeriod === 'previous') {
+          selectPeriod('current');
+          return;
+        }
       }
-      data.value = result;
-      rules.value = result.rules;
+      displayed.value = { data: result, period: targetPeriod };
+      if (props.mobile && result.phase !== 'closing') snapshots.set(key, displayed.value);
+      else snapshots.delete(key);
       error.value = false;
       refresh.markLoaded();
     } catch (failure) {
       if (controller.signal.aborted) return;
       if (silent) throw failure;
+      // 新榜加载失败时不能让旧榜的数字留在新标签下。
+      if (switching.value) displayed.value = undefined;
       error.value = !data.value || data.value.phase === 'closing';
     } finally {
       if (inflight === controller) {
@@ -289,13 +319,16 @@
     }
   }
 
-  watch(board, () => {
-    previousAvailable.value = period.value === 'previous';
-    rules.value = undefined;
+  const viewer = computed(() => [user.id, user.role, user.adminContext?.id]);
+  watch([requestKey, viewer], ([key, owner], [, previousOwner]) => {
+    if (previousOwner && owner !== previousOwner) {
+      profileRequest?.abort();
+      closeCard();
+      snapshots.clear();
+      displayed.value = undefined;
+    }
     rulesOpen.value = false;
-  });
-  watch([board, period, () => user.id, () => user.role], () => {
-    data.value = null;
+    displayed.value = props.mobile ? snapshots.get(key) ?? displayed.value : undefined;
     if (boardViewport.value) boardViewport.value.scrollTop = 0;
     void load();
   }, { immediate: true });
@@ -305,6 +338,10 @@
   });
 
   watch([boardViewport, columnsElement, data, loading, error, historical, () => props.mobile], ([viewport, columns], _, onCleanup) => {
+    if (props.mobile) {
+      scrollWholeBoard.value = false;
+      return;
+    }
     const list = columns?.querySelector<HTMLElement>('.leaderboard-list');
     if (!viewport || !columns || !list) return;
 
@@ -337,7 +374,7 @@
   }, { flush: 'post' });
 
   function selectBoard(key: string) {
-    if (key === board.value || (key !== 'week' && key !== 'month' && key !== 'total')) return;
+    if (key === requestedBoard.value || (key !== 'week' && key !== 'month' && key !== 'total')) return;
     const { query, hash } = router.currentRoute.value;
     void router.replace({ query: { ...query, board: key, period: undefined }, hash });
   }
@@ -616,7 +653,7 @@
       grid-template-rows: auto minmax(0, 1fr);
       gap: var(--ui-space-8, 8px);
     }
-    .leaderboard-prizes { grid-row: 1; }
+
     .my-metrics {
       gap: var(--ui-space-6, 6px);
       > div + div { padding-inline-start: var(--ui-space-8, 8px); }
@@ -630,6 +667,61 @@
 
     .leaderboard-columns {
       flex: none;
+      grid-template-rows: auto;
+    }
+  }
+
+  @import (reference) '../mobile.less';
+  .points-leaderboard.is-mobile {
+    gap: .ui-space(12px)[];
+    flex: none;
+    overflow: visible;
+    .leaderboard-toolbar {
+      order: -1;
+      position: relative;
+    }
+    .board-progress {
+      position: absolute;
+      inset: auto 0 0;
+      z-index: 1;
+    }
+    .leaderboard-board-tabs.tab-container { .mobile-segment(); margin: 0; }
+    .leaderboard-mine {
+      background: linear-gradient(110deg, color-mix(in srgb, var(--primary-color) 12%, var(--surface-card-bg)), color-mix(in srgb, #7fb0ff 17%, var(--surface-card-bg)));
+      border: 0;
+      border-radius: 16px;
+    }
+    .mine-heading {
+      flex-wrap: wrap;
+      gap: .ui-space(4px)[];
+      .mine-title { .mobile-heading(); }
+      .b_btn { .mobile-link(); margin-left: auto; }
+      .mine-award { flex-basis: 100%; }
+    }
+    .my-metrics {
+      margin-block: .ui-space(10px)[] .ui-space(14px)[];
+      > div { text-align: center; }
+      dd { font-size: .ui-font(21px)[]; line-height: 1.4; }
+      dt { font-size: .ui-font(13px)[]; }
+    }
+    .mobile-period {
+      padding-top: .ui-space(8px)[];
+      border-top: 1px solid var(--surface-divider-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .ui-space(4px)[];
+      font-size: .ui-font(12px)[];
+      color: var(--desc-color);
+      .leaderboard-period-tabs { margin-left: auto; order: 0; }
+      :deep(.tab) { font-size: .ui-font(12px)[]; padding-inline: .ui-space(6px)[]; }
+      :deep(.tab.is-active) { color: var(--workspace-purple-text); }
+    }
+    .my-detail strong { color: var(--desc-color); font-weight: 400; }
+    .leaderboard-columns, .leaderboard-columns.has-prizes {
+      flex: none;
+      gap: .ui-space(12px)[];
       grid-template-rows: auto;
     }
   }

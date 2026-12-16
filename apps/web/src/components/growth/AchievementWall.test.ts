@@ -26,6 +26,7 @@ vi.mock('./AvatarFramePreview.vue', () => ({
   },
 }));
 import AchievementWall from './AchievementWall.vue';
+import AchievementCollection from './AchievementCollection.vue';
 let cleanup: () => void;
 const profile = {
   bio: 'fixture',
@@ -59,7 +60,7 @@ function achievement(key: string, unlocked = true): Achievement {
     reward: 50,
   };
 }
-function mount(items: Achievement[], overrides: Record<string, unknown> = {}) {
+function mount(items: Achievement[], overrides: Record<string, unknown> = {}, collection = false) {
   const onClaim = vi.fn();
   const props = reactive({
     achievements: items,
@@ -70,7 +71,12 @@ function mount(items: Achievement[], overrides: Record<string, unknown> = {}) {
   });
   const host = document.createElement('div');
   document.body.append(host);
-  const app = createApp({ setup: () => () => h(AchievementWall, props) });
+  const app = createApp({
+    setup: () => () =>
+      collection
+        ? h(AchievementCollection, { ...props, mobile: true, milestones: [], currentStreak: 0, showHighlights: false })
+        : h(AchievementWall, props),
+  });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.directive('click-log', {});
   app.mount(host);
@@ -152,6 +158,30 @@ describe('achievement collection behavior', () => {
       '出类拔萃',
       '文坛巨擘',
     ]);
+  });
+  it('explains a locked badge with a full primary counter on mobile and in its detail', async () => {
+    const badge = { ...achievement('join_30', false), cur: 40, target: 30, currentActiveDays: 3, minActiveDays: 7 };
+    const { host, onClaim } = mount([badge], {}, true);
+    expect(host.querySelector('.near-detail')?.textContent).toContain('活跃天数 3/7');
+    click(host, '.near-detail');
+    await flush();
+    expect(host.querySelector('.awd-desc')?.textContent).toContain('加入轻笺满 30 天 · 活跃天数 3/7');
+    expect(host.querySelector('.awd-claim')).toBeNull();
+    expect(onClaim).not.toHaveBeenCalled();
+  });
+  it('opens and focuses the mobile claimable filter without claiming a reward', async () => {
+    const item = { ...achievement('streak_30'), claimed: false, claimable: true };
+    const { host, onClaim } = mount([item, achievement('streak_1')], { claimableCount: 1 }, true);
+    const target = host.querySelectorAll<HTMLElement>('.aw-filters [role="tab"]')[1];
+    expect(target.textContent).toContain('待领取 1');
+    target.focus();
+    target.click();
+    await flush();
+    expect(document.activeElement).toBe(target);
+    expect(target.getAttribute('aria-selected')).toBe('true');
+    expect(host.querySelectorAll('.aw-badge')).toHaveLength(1);
+    expect(host.querySelector('.aw-claim')).not.toBeNull();
+    expect(onClaim).not.toHaveBeenCalled();
   });
   it('updates a selected detail after claiming and gives an empty filter a way back', async () => {
     const item = { ...achievement('streak_30'), claimed: false, claimable: true };

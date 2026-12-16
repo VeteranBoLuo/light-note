@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="apricot" x1=".35" y1=".2" x2=".8" y2="1">
+      <stop stop-color="#fff" />
+      <stop offset="1" stop-color="#ffedbd" />
+    </linearGradient>
+    <filter id="blur" x="-100%" y="-140%" width="300%" height="380%">
+      <feGaussianBlur stdDeviation="3" />
+    </filter>
+    <linearGradient id="cream" x2=".35" y2="1">
+      <stop stop-color="white" />
+      <stop offset="1" stop-color="#ffea97" />
+    </linearGradient>
+    <linearGradient id="shine" x2=".8" y2=".95">
+      <stop stop-color="white" />
+      <stop offset=".5" stop-color="white" stop-opacity=".35" />
+      <stop offset="1" stop-color="white" stop-opacity=".07" />
+    </linearGradient>
+    <path id="sparkle" d="M0 -11C2 -2 2 -2 10 0Q2 1 0 11Q-2 2 -10 0Q-2 -2 0 -11Z" />
+    <linearGradient id="tangerine" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#ffe38c" />
+      <stop offset=".5" stop-color="#ffab40" />
+      <stop offset="1" stop-color="#fc751c" />
+    </linearGradient>
+  </defs>
+  <ellipse cx="48" cy="87" rx="32" ry="5.2" fill="#d78326" opacity=".22" filter="url(#blur)" />
+  <g transform="translate(50 49) rotate(-10)">
+    <rect x="-33.5" y="-26" width="70" height="63" rx="14" fill="#ea7829" />
+    <rect x="-35" y="-30" width="70" height="63" rx="13" fill="url(#tangerine)" stroke="url(#shine)" stroke-width="1.4" />
+    <rect x="-30.5" y="-10" width="61" height="40" rx="8" fill="#ffa326" />
+    <rect x="-30.5" y="-12" width="61" height="40" rx="8" fill="url(#apricot)" stroke="white" />
+    <path d="M-32-20q1-7 9-7H20" stroke="#ffeb99" stroke-width="2.5" fill="none" stroke-linecap="round" />
+    <g id="ring">
+      <rect x="-21" y="-39" width="10.5" height="21" rx="5.5" fill="#d46c14" />
+      <rect x="-22" y="-40" width="10" height="20" rx="5" fill="url(#cream)" />
+      <path d="M-19 -34v7" stroke="#fff" stroke-width="2.5" stroke-linecap="round" />
+    </g>
+    <use href="#ring" x="34" />
+    <path d="M-12 8l8 8L13 1" stroke="#e68419" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M-12 6l8 8L13 -1" stroke="url(#tangerine)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <use href="#sparkle" transform="translate(88 27) scale(.82)" fill="#ffb137" />
+</svg>

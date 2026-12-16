@@ -30,7 +30,7 @@
       />
     </div>
 
-    <div v-if="loading && !data" class="activity-heatmap__skeleton" aria-hidden="true">
+    <div v-if="loading && !data" v-show="loadingHint" class="activity-heatmap__skeleton" aria-hidden="true">
       <span v-for="index in 35" :key="index"></span>
     </div>
     <div v-else-if="loadError && !data" class="activity-heatmap__error">
@@ -113,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import icon from '@/config/icon';
   import { computed, nextTick, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -162,6 +163,7 @@
   const data = ref<HeatmapData | null>(null);
   const selectedType = ref<'all' | ActivityType>('all');
   const loading = ref(true);
+  const loadingHint = useLoadingHint(() => loading.value);
   const loadError = ref(false);
   const selectedCell = ref<HeatmapCell | null>(null);
   const scrollRef = ref<HTMLElement | null>(null);

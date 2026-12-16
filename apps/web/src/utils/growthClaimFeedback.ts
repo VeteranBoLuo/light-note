@@ -81,3 +81,4 @@ export function growthRewardItems(
 }
 
 export type GrowthRewardItem = ReturnType<typeof growthRewardItems>[number];
+export type ClaimRewardItem = GrowthRewardItem | { kind: 'ai' | 'seed' | 'fertilizer'; value: number; label: string };

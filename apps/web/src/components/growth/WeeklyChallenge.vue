@@ -10,7 +10,7 @@
       <div class="wc-sub">{{ t('growth.weeklySubtitle') }}</div>
       <div class="wc-reset">{{ t('growth.weeklyResetTime') }}</div>
     </div>
-    <div v-if="loading && !weekly" class="wc-loading"><BLoading inline loading /></div>
+    <div v-if="loading && !weekly" class="wc-loading"><BLoading delayed inline loading /></div>
     <div v-else-if="loadError && !weekly" class="wc-error">
       <span>{{ t('growth.weeklyLoadFailed') }}</span
       ><BButton size="small" @click="reload">{{ t('common.retry') }}</BButton>
@@ -23,12 +23,12 @@
             {{ nameOf(c.key) }}
             <span class="wc-target">{{ c.cur }}/{{ c.target }}</span>
           </div>
-          <div class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</div>
+          <div v-if="settledKey !== c.key" class="wc-reward">{{ t('growth.weeklyReward', { n: c.reward }) }}</div>
           <div v-if="descriptionOf(c.key)" class="wc-description">{{ descriptionOf(c.key) }}</div>
           <InlineReceipt v-if="receivedKey === c.key" v-model="rewardResult" />
           <div class="wc-bar"><div class="wc-fill" :style="{ width: pct(c) + '%' }"></div></div>
         </div>
-        <div class="wc-action">
+        <div v-if="settledKey !== c.key" class="wc-action">
           <BButton
             v-if="c.claimable"
             class="wc-claim"
@@ -105,6 +105,10 @@
   }
 
   const receivedKey = ref('');
+  // 单行领取成功时，到账明细暂时代替这一行的奖励金额和已领取状态。
+  const settledKey = computed(() =>
+    rewardResult.value && (rewardResult.value.tone ?? 'success') === 'success' ? receivedKey.value : null,
+  );
   const claimingKey = ref<string | null>(null);
   async function onClaim(c: WeeklyChallenge) {
     if (props.readOnly || claimingKey.value || claimingRewards.value) return;
@@ -303,5 +307,16 @@
   html.light-note-mobile-rendering .wc-item.done {
     border-color: #f59e0b;
     box-shadow: none;
+  }
+
+  html.light-note-mobile-rendering {
+    .wc-go {
+      min-height: var(--ui-control-32, 32px);
+    }
+    .wc-go,
+    .wc-total,
+    .wc-reset {
+      color: var(--workspace-purple-text);
+    }
   }
 </style>

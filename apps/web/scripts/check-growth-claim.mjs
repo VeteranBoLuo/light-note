@@ -14,11 +14,12 @@ const browser = await chromium.launch({
 const errors = [];
 let checked = 0;
 try {
-  for (const panel of ['workbench', 'growth', 'tasks']) {
-    const claimSelector = { workbench: '.claim-button', growth: '.today-panel__claim', tasks: '.growth-claim-all' }[panel];
+  for (const panel of ['workbench', 'growth', 'tasks', 'assets']) {
+    const claimSelector = { workbench: '.claim-button', growth: '.today-panel__claim', tasks: '.growth-claim-all', assets: '.reward-summary .growth-claim-all' }[panel];
     const signinSelector = panel === 'workbench' ? '.checkin-button' : '.today-quest__action';
     for (const width of [1440, 390, 320])
       for (const theme of ['day', 'night']) {
+        if (panel === 'assets' && width === 1440) continue;
         const densities = width === 1440 ? ['small', 'standard', 'large'] : ['standard'];
         for (const density of densities) {
           const scenarios =
@@ -27,8 +28,9 @@ try {
               : width === 1440
                 ? ['water', 'signin', 'mixed']
                 : ['water', 'signin', 'mixed', 'partial', 'full', 'empty', 'failure'];
+          if (panel === 'tasks' && density === 'standard' && width !== 320) scenarios.push('stage');
           for (const scenario of scenarios) {
-            if (panel === 'tasks' && scenario === 'signin') continue; // 签到入口只在成长概览与工作台。
+            if (!['workbench', 'growth'].includes(panel) && scenario === 'signin') continue; // 签到入口只在成长概览与工作台。
             const page = await browser.newPage({ viewport: { width, height: 1000 }, deviceScaleFactor: 1 });
             page.on('pageerror', (error) => errors.push(`${panel}/${scenario}: ${error}`));
             // 夹具使用内存状态，避免开发服务热更新在签到和领取之间重置场景。
@@ -47,6 +49,21 @@ try {
               assert.equal(await claim.count(), 0, `${panel}/${scenario}: unexpected claim action`);
             } else {
               await claim.waitFor();
+              if (panel === 'assets') {
+                assert((await claim.boundingBox()).height >= 36, 'asset card claim action');
+              } else if (width < 600 && panel !== 'workbench') {
+                assert((await claim.boundingBox()).height >= 44, 'mobile claim action');
+                if (panel === 'tasks') {
+                  const tabs = page.locator('.growth-task-tabs-scroll');
+                  await tabs.waitFor();
+                  assert(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth), 'mobile task counters fit');
+                } else {
+                  assert((await page.locator('.today-calendar__btn').boundingBox()).height >= 32, 'calendar action');
+                  if (scenario === 'signin') {
+                    assert((await page.locator(signinSelector).boundingBox()).height >= 44, 'mobile check-in');
+                  }
+                }
+              }
               if (scenario === 'signin') {
                 await page.locator(signinSelector).evaluate((element) => {
                   element.click();
@@ -67,6 +84,15 @@ try {
                 );
                 if (panel === 'growth') assert.equal(await page.locator('.today-track .is-ready').count(), 0);
               }
+              if (scenario === 'stage') {
+                await page.locator('.dq-claim').click();
+                const stage = page.locator('.claim-receipt');
+                await stage.waitFor();
+                assert.match(await stage.innerText(), /已领取日常任务奖励/);
+                assert.match(await stage.innerText(), /积分 \+15/);
+                assert.equal(await stage.getByRole('button').count(), 1);
+                assert(await claim.isVisible(), 'remaining water can still be claimed');
+              }
               await claim.evaluate((element) => {
                 element.click();
                 element.click();
@@ -81,15 +107,22 @@ try {
                 await page.getByText('领取未完成，请稍后重试', { exact: true }).first().waitFor();
               } else {
                 const receipt = page.locator('.claim-receipt');
-                await receipt.waitFor();
+                await receipt.filter({ hasText: /水滴/ }).waitFor();
                 await receipt.evaluate((element) =>
                   Promise.all(
                     element.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {})),
                   ),
                 );
                 assert.match(await receipt.innerText(), new RegExp(`水滴 \\+${scenario === 'partial' ? 2 : 20}`));
-                // 签到的独立成功消息可以仍在显示，领取结果只应出现在原位。
+                // 连续签到和领取只保留一份最新结果，奖励本身不可点击。
+                assert.equal(await receipt.getByRole('button').count(), 1);
+                assert.equal(await receipt.getByRole('button', { name: '关闭' }).count(), 1);
+                if (scenario === 'signin') assert.equal(await page.locator('.inline-receipt').count(), 0);
                 assert.equal(await page.locator('.b-message-success').filter({ hasText: /已领取|水滴/ }).count(), 0);
+                if (panel === 'assets') {
+                  await page.getByText('签到奖励', { exact: true }).first().waitFor();
+                  assert.equal(await page.locator('.lr-state[role="alert"]').count(), 0);
+                }
                 if (scenario === 'partial') assert.match(await receipt.innerText(), /剩余 18 滴/);
                 assert.equal(await claim.count(), 0, `${panel}/${scenario}: already claimed action remained`);
                 assert.equal(
@@ -121,20 +154,18 @@ try {
                 if (scenario === 'partial') assert.equal(snapshot.claimable.manor.pending, 18);
                 if (scenario === 'mixed') {
                   const text = await page.locator('body').innerText();
-                  if (panel !== 'tasks') assert.match(text, /131 EXP/);
-                  if (panel === 'growth') assert(text.includes('360'), 'balance did not refresh after mixed reward');
+                  if (['workbench', 'growth'].includes(panel)) assert.match(text, /131 EXP/);
+                  if (['growth', 'assets'].includes(panel)) assert(text.includes('360'), 'balance did not refresh after mixed reward');
                 }
                 await page.screenshot({
                   path: path.join(out, `${panel}-${width}-${theme}-${density}-${scenario}.png`),
                   fullPage: false,
                 });
                 if (scenario === 'mixed') {
-                  await receipt.getByRole('button', { name: /成长任务/ }).click();
-                  const sources = page.locator('.claim-receipt__sources');
-                  await sources.waitFor();
-                  assert.match(await sources.innerText(), /成长任务 ×1、成就 ×1、庄园水滴 ×1/);
-                  await page.keyboard.press('Escape');
-                  await sources.waitFor({ state: 'hidden' });
+                  const status = receipt.getByRole('status');
+                  assert.match(await status.innerText(), /已领取 3 项/);
+                  assert.match(await status.innerText(), /成长任务 ×1、成就 ×1、庄园水滴 ×1/);
+                  assert.equal(await status.getByRole('button').count(), 0);
                   await receipt.getByRole('button', { name: '关闭' }).click();
                   await receipt.waitFor({ state: 'detached' });
                 }

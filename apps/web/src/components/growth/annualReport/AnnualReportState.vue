@@ -1,8 +1,8 @@
 <template>
   <section class="ar-state" :class="{ 'is-immersive': immersive }" :aria-busy="kind === 'loading' || undefined">
     <template v-if="kind === 'loading'">
-      <span class="ars-dots" aria-hidden="true"><i /><i /><i /></span>
-      <p role="status">{{ t('annualReport.states.loading', { year }) }}</p>
+      <span v-show="loadingHint" class="ars-dots" aria-hidden="true"><i /><i /><i /></span>
+      <p v-show="loadingHint" role="status">{{ loadingHint === t('common.stillLoading') ? loadingHint : t('annualReport.states.loading', { year }) }}</p>
     </template>
     <template v-else>
       <span class="ars-icon"><SvgIcon :src="stateIcon" size="26" /></span>
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -48,6 +49,7 @@
         }).format(Date.parse(props.openFrom))
       : '',
   );
+  const loadingHint = useLoadingHint(() => props.kind === 'loading');
   const stateIcon = computed(() => {
     if (props.kind === 'failed') return icon.message.warning;
     if (props.kind === 'login') return icon.navigation.user;

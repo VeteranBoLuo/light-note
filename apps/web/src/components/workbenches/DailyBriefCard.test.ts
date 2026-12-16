@@ -43,7 +43,8 @@ describe('今日简报展示契约', () => {
     expect(narrativeStyle).toBeTruthy();
     expect(narrativeStyle).not.toContain('overflow-y: auto;');
     expect(card).toContain('displayBrief.value?.insights || []');
-    expect(card).toContain("(loading || state?.status === 'generating') && !readyBrief");
+    expect(card).toContain('(loading || briefUpdating) && !readyBrief');
+    expect(card).toContain("updating.value || state.value?.status === 'generating'");
     expect(card).toContain('daily-brief-card__refresh-error');
     expect(card).toContain('daily-brief-card__state-surface');
     expect(card).toContain('manualTitle');

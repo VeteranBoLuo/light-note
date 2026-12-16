@@ -17,16 +17,16 @@
       ><span>{{ t('growth.pointsLedgerChange') }}</span
       ><span></span>
     </div>
-    <div v-if="(loading || !initialized) && !rows.length" class="ledger-loading"><BLoading inline loading /></div>
+    <div v-if="(loading || !initialized) && !rows.length" class="ledger-loading"><BLoading delayed inline loading /></div>
     <div v-else-if="loadError && !rows.length" class="ledger-empty">
       <span>{{ t('growth.pointsLogFailed') }}</span
       ><BButton @click="reload">{{ t('common.retry') }}</BButton>
     </div>
     <div v-else-if="!rows.length" class="ledger-empty">{{ t('growth.pointsLogEmpty') }}</div>
-    <BLoading v-else :loading="replacing">
+    <BLoading delayed v-else :loading="replacing">
       <BVirtualList
         :inert="replacing || undefined"
-        :show-loading-indicator="!replacing"
+        :show-loading-indicator="!!moreHint"
         class="ledger-list"
         :items="rows"
         :item-height="64"
@@ -34,7 +34,7 @@
         scroll-mode="ancestor"
         :loading="loading"
         :has-more="hasMore && !loadError"
-        :loading-text="t('common.loading')"
+        :loading-text="moreHint"
         @load-more="loadMore"
       >
         <template #default="{ item: row }">
@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import growthApi from '@/api/growthApi.ts';
@@ -120,6 +121,7 @@
   const loading = ref(false);
   const replacing = ref(false);
   const initialized = ref(false);
+  const moreHint = useLoadingHint(() => loading.value && !replacing.value && initialized.value);
   const loadError = ref(false);
   const cursor = ref<string | null>(null);
   const hasMore = ref(false);

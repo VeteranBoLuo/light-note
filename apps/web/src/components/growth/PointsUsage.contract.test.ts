@@ -41,7 +41,7 @@ describe('积分资产入口与明细页契约', () => {
     expect(icon.growth.coin).not.toBe(icon.nullImg);
     expect(balanceSource).toContain('<BButton');
     expect(balanceSource).toContain('icon.growth.coin');
-    expect(balanceSource).toContain("t('personCenter.pointsLoading')");
+    expect(balanceSource).toContain("'personCenter.pointsLoading'");
     expect(balanceSource).toContain("t('personCenter.pointsUnavailable')");
     expect(balanceSource).toContain("'is-unavailable': unavailable");
     expect(balanceSource).toContain(':aria-busy="loading"');

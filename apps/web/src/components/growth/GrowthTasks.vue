@@ -438,6 +438,12 @@
   }
 
   .growth-tasks--mobile {
+    .growth-task__go,
+    .growth-task__claim,
+    .growth-tasks__completed-toggle,
+    .growth-tasks__action {
+      min-height: var(--ui-control-32, 32px);
+    }
     .growth-task {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;

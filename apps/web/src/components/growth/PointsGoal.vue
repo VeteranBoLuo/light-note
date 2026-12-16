@@ -1,6 +1,6 @@
 <template>
   <section ref="root" class="points-goal" :class="{ 'is-mobile': mobile }" :aria-busy="loading || saving">
-    <div v-if="loading && !summary" class="points-goal-state"><BLoading inline loading /></div>
+    <div v-if="loading && !summary" class="points-goal-state"><BLoading delayed inline loading /></div>
     <div v-if="error" class="points-goal-state" role="alert">
       <span>{{ t('growth.pointsCenterLoadFailed') }}</span>
       <BButton :loading="loading" @click="load">{{ t('common.retry') }}</BButton>
@@ -9,15 +9,15 @@
       <header class="points-goal-heading">
         <div class="points-goal-heading__copy">
           <h3>{{ t('growth.pointsCenterGoal') }}</h3>
-          <p>{{
+          <p v-if="!mobile || editing || !summary.goal?.enabled">{{
             t(summary.goal?.enabled || editing ? 'growth.pointsCenterGoalHint' : 'growth.pointsCenterGoalEmpty')
           }}</p>
         </div>
-        <div v-if="summary.goal?.enabled && !editing" class="points-goal-actions">
-          <BButton type="text" data-goal-edit :disabled="actionDisabled" @click="startEditing">
-            {{ t('growth.pointsCenterGoalChange') }}
+        <div v-if="summary.goal?.enabled && (!editing || mobile)" class="points-goal-actions">
+          <BButton v-if="!editing" type="text" :trailing-chevron="mobile" data-goal-edit :disabled="actionDisabled" @click="startEditing">
+            {{ t(mobile ? 'growth.mobileGrowth.change' : 'growth.pointsCenterGoalChange') }}
           </BButton>
-          <BButton type="text" :disabled="actionDisabled" :loading="saving" @click="saveGoal(false)">
+          <BButton v-if="!mobile || editing" type="text" :disabled="actionDisabled" :loading="saving" @click="saveGoal(false)">
             {{ t('growth.pointsCenterGoalDisable') }}
           </BButton>
         </div>
@@ -57,10 +57,14 @@
       <div v-else-if="summary.goal?.enabled" class="points-goal-progress">
         <div class="points-goal-product-row">
           <div class="points-goal-product">
-            <span class="points-goal-product__icon" aria-hidden="true"><SvgIcon :src="goalIcon" size="25" /></span>
+            <img v-if="mobile && goalItem?.effect === 'storage'" class="goal-art" src="@/assets/growth/storage.svg" alt="" />
+            <img v-else-if="mobile && goalItem?.effect === 'ai_pack'" class="goal-art" src="@/assets/growth/power.svg" alt="" />
+            <img v-else-if="mobile && goalItem?.effect === 'makeup_card'" class="goal-art" src="@/assets/growth/checkcard.svg" alt="" />
+            <span v-else class="points-goal-product__icon" aria-hidden="true"><SvgIcon :src="goalIcon" size="25" /></span>
             <div class="points-goal-product__copy">
               <strong>{{ goalName }}</strong>
-              <p v-if="goalDescription">{{ goalDescription }}</p>
+              <p v-if="mobile && !goalUnavailable && !goalReached">{{ t('growth.pointsCenterGoalShortfall', { n: formatNumber(shortfall) }) }}</p>
+              <p v-else-if="!mobile && goalDescription">{{ goalDescription }}</p>
             </div>
           </div>
           <div v-if="goalUnavailable" class="points-goal-unavailable" role="status">
@@ -72,10 +76,11 @@
               <SvgIcon :src="icon.growth.action" size="17" aria-hidden="true" />
               {{ t('growth.pointsCenterGoalReached') }}
             </strong>
-            <strong v-else class="points-goal-shortfall">
+            <strong v-else-if="!mobile" class="points-goal-shortfall">
               {{ t('growth.pointsCenterGoalShortfall', { n: formatNumber(shortfall) }) }}
             </strong>
-            <span>{{
+            <span v-if="mobile">{{ formatNumber(balance) }} / {{ formatNumber(price) }}</span>
+            <span v-else>{{
               t('growth.pointsCenterGoalBalance', { balance: formatNumber(balance), price: formatNumber(price) })
             }}</span>
           </div>
@@ -85,9 +90,9 @@
           :percent="progress"
           :aria-label="t('growth.pointsCenterGoalProgress')"
           size="small"
-          show-info
+          :show-info="!mobile"
         />
-        <div v-if="!goalUnavailable" class="points-goal-meta">
+        <div v-if="!goalUnavailable && (!mobile || goalReached || estimate)" class="points-goal-meta">
           <div class="points-goal-meta__copy">
             <template v-if="goalReached">
               <p>{{ redemptionRestriction || t('growth.pointsCenterGoalReachedHint') }}</p>
@@ -492,7 +497,16 @@
     margin-top: 0;
   }
   .points-goal.is-mobile {
-    padding: var(--ui-space-14, 14px);
-    gap: var(--ui-space-12, 12px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-16, 16px) var(--ui-space-16, 16px);
+    gap: var(--ui-space-8, 8px);
+    border: 0;
+    border-radius: 16px;
+    .goal-art { width: var(--ui-layout-44, 44px); }
+    .points-goal-heading h3 { flex-basis: min(var(--ui-layout-128, 128px), 100%); font-size: var(--ui-font-16, 16px); }
+    .points-goal-heading > .b_btn { margin-inline-start: auto; }
+    .points-goal-product { flex-basis: min-content; gap: var(--ui-space-8, 8px); }
+    .points-goal-product-row { column-gap: var(--ui-space-8, 8px); }
+    .points-goal-product__copy p { margin: 0; color: var(--workspace-purple-text); }
+    .points-goal-actions .b_btn { color: var(--workspace-purple-text); padding-inline: 0; }
   }
 </style>

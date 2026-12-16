@@ -538,8 +538,15 @@
   }
 
   @media (max-width: 767px) {
+    .cutout__privacy {
+      min-width: 0;
+      line-height: 1.25;
+    }
+    .cutout > :deep(.mobile-page-header) {
+      margin-inline: calc(-1 * var(--ui-space-12, 12px));
+    }
     .cutout-page {
-      padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px)
+      padding: 0 var(--ui-space-12, 12px)
         calc(var(--ui-space-20, 20px) + env(safe-area-inset-bottom));
     }
 

@@ -1,5 +1,25 @@
 <template>
   <section class="rank-panel" :class="{ 'rank-panel--stacked': stacked }" :aria-label="t('growth.overview.rankTitle')">
+    <div v-if="stacked" class="level-mobile">
+      <div class="level-mobile__row">
+        <h2><SvgIcon :src="icon.growth.trophy" size="20" />Lv.{{ growth.level }} {{ rankName(growth.level) }}</h2>
+        <BButton type="text" size="small" trailing-chevron @click="points ? $emit('open-shop') : $emit('open-tasks')">
+          {{ t('growth.mobileGrowth.points', { n: fmt(points) }) }}
+        </BButton>
+      </div>
+      <div class="level-mobile__row">
+        <span>{{ growth.isMax ? t('growth.overview.maxReached') : t('growth.overview.toNextLevel', { n: fmt(growth.expToNext), lv: growth.level + 1, name: rankName(growth.level + 1) }) }}</span>
+        <span v-if="!growth.isMax">{{ fmt(levelCurrent) }} / {{ fmt(levelSpan) }}</span>
+      </div>
+      <BProgress :percent="growth.isMax ? 100 : 100 * levelCurrent / levelSpan" size="small" :show-info="false" :aria-label="trackLabel" />
+      <div class="level-mobile__row">
+        <span>{{ t('growth.overview.expSummary', { exp: fmt(growth.exp), week: fmt(weekExp) }) }}</span>
+        <BButton type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ t('growth.overview.rankTitle') }}<SvgIcon :src="icon.arrow_right" size="14" />
+        </BButton>
+      </div>
+    </div>
+    <template v-else>
     <div class="rank-panel__top">
       <span class="rank-panel__avatar" :class="{ 'has-frame': frameId }">
         <AvatarFramePreview
@@ -127,6 +147,8 @@
       </template>
     </div>
 
+    </template>
+    <template v-if="!stacked || expanded">
     <div class="rank-benefits">
       <div v-for="benefit in benefits" :key="benefit.key" class="rank-benefit">
         <small class="rank-benefit__label"
@@ -148,12 +170,14 @@
         {{ t('growth.viewAllRanks') }}<SvgIcon :src="icon.arrow_right" size="12" />
       </BButton>
     </div>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -194,6 +218,7 @@
     return te(key) ? t(key) : props.ranks.find((rank) => rank.level === level)?.name || '';
   }
 
+  const expanded = ref(false);
   const levelCount = computed(() => Math.max(2, props.ranks.length || 15));
   const ticks = computed(() =>
     [1, 5, 10, levelCount.value].filter((level, index, list) => list.indexOf(level) === index),
@@ -696,6 +721,32 @@
       margin-left: 0;
       width: 100%;
       justify-content: flex-start;
+    }
+  }
+
+  html.light-note-mobile-rendering .rank-panel__link.b_btn {
+    min-height: var(--ui-control-32, 32px);
+    color: var(--workspace-purple-text);
+  }
+
+  @import (reference) '../mobile.less';
+  .level-mobile {
+    display: grid;
+    gap: .ui-space(8px)[];
+    margin-block: calc(-1 * .ui-space(5px)[]);
+    &__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      column-gap: .ui-space(8px)[];
+      font-size: .ui-font(13px)[];
+      color: var(--desc-color);
+      h2 { .mobile-heading(); display: flex; align-items: center; gap: .ui-space(6px)[]; }
+      h2 :deep(svg) { color: var(--workspace-purple-text); }
+      .b_btn { .mobile-link(); gap: .ui-space(3px)[]; }
+      .b_btn[aria-expanded] :deep(svg) { transform: rotate(90deg); }
+      .b_btn[aria-expanded="true"] :deep(svg) { transform: rotate(-90deg); }
     }
   }
 </style>

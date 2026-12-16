@@ -11,7 +11,7 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
   it('复用全站桌面与紧凑布局判断，只在宽屏显示左侧导航', () => {
     expect(source).toContain('bookmark.isDesktop && !bookmark.isCompactLayout');
     expect(source).toContain('<aside v-if="useWideDesktopLayout" class="growth-desktop-sidebar">');
-    expect(source).toMatch(/<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventory"[\s\S]*?class="growth-section-tabs"/);
+    expect(source).toMatch(/<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventoryDetail"[\s\S]*?class="growth-section-tabs"/);
     expect(source).toMatch(/\.growth-workspace--wide\s*\{[\s\S]*?grid-template-columns:\s*200px minmax\(0, 1fr\)/);
     expect(source).toContain('max-width: 1480px');
   });
@@ -30,7 +30,6 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).not.toContain('scrollbar-gutter: stable');
     expect(source).toContain('ref="growthMainRef" class="growth-main"');
     expect(source).toContain('useWideDesktopLayout.value ? growthMainRef.value : growthPageRef.value');
-    expect(source).toContain("bookmark.isMobile && section === 'rewards'");
     expect(source).toMatch(
       /function selectRewardSection[\s\S]*?if \(useWideDesktopLayout\.value\)[\s\S]*?resetMobileScrollElement\(growthMainRef\.value\)/,
     );
@@ -43,7 +42,7 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).toContain('key: `reward-${option.key}`');
     expect(source).not.toContain('growth-side-subnav');
     expect(source).toMatch(
-      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventory"[\s\S]*?class="growth-reward-tabs"/,
+      /<template v-if="activeSection === 'rewards'">[\s\S]*?<BTabs[\s\S]*?v-if="!useWideDesktopLayout && !mobileInventoryDetail"[\s\S]*?class="growth-reward-tabs"/,
     );
   });
 
@@ -53,13 +52,7 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     expect(source).toContain('v-model:active-tab="inventoryTab"');
   });
 
-  it('宽屏和紧凑桌面都使用资产与奖励全称，移动端保留短标签', () => {
-    expect(source).toContain('growthV2Enabled.value && !bookmark.isMobile');
-    expect(source).toContain("t('growth.assetsRewardsTitle')");
-    expect(source).toContain("t('growth.mobileTabRewards')");
-  });
-
-  it('移动端进入抽奖时等待面板布局稳定，并在积分抽奖标题上方保留完整间距', () => {
+  it('抽奖操作聚焦时等待面板布局稳定，在标题上方保留完整间距', () => {
     expect(source).toContain('async function scrollLotteryToPreferredPosition(');
     expect(source).toContain("document.getElementById('lottery-title')");
     expect(source).toContain('requestAnimationFrame(() => requestAnimationFrame(() => resolve()))');
@@ -70,7 +63,9 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
 
   it('扁平导航不再依赖折叠状态，奖励项直接切换对应页', () => {
     expect(source).not.toContain('rewardsExpanded');
-    expect(source).not.toContain(':aria-expanded');
+    const sidebar = source.match(/<aside[^>]*class="growth-desktop-sidebar"[\s\S]*?<\/aside>/)?.[0];
+    expect(sidebar).toBeTruthy();
+    expect(sidebar).not.toContain(':aria-expanded');
     expect(source).toMatch(/function isDesktopNavigationActive[\s\S]*?option\.reward === activeRewardSection\.value/);
   });
 
@@ -115,9 +110,9 @@ describe('GrowthPage 宽屏桌面导航布局', () => {
     );
   });
 
-  it('一键领取只保留一份按钮模板，桌面显示构成 Tooltip', () => {
+  it('桌面任务标题区只显示一个领取按钮和构成 Tooltip', () => {
     const taskHeading =
-      source.match(/<header v-if="growthV2Enabled" class="growth-section-heading">[\s\S]*?<\/header>/)?.[0] || '';
+      source.match(/<header[^>]*class="growth-section-heading">[\s\S]*?<\/header>/)?.[0] || '';
     expect(taskHeading).toContain('<BTooltip');
     expect(taskHeading).toContain(':disabled="!bookmark.isDesktop"');
     expect(taskHeading.match(/class="growth-claim-all"/g)).toHaveLength(1);

@@ -5,7 +5,7 @@
       <BButton size="small" @click="emit('retry')">{{ t('common.retry') }}</BButton>
     </div>
     <div v-else-if="!ready" class="purchase-history__state">
-      <BLoading inline loading :title="t('entitlementStore.layout.historyLoading')" />
+      <BLoading delayed inline loading :title="t('entitlementStore.layout.historyLoading')" />
     </div>
     <div v-else-if="!authenticated || (!orders.length && !pendingOrders.length)" class="purchase-history__state">
       <SvgIcon :src="icon.noteDetail.history" size="23" aria-hidden="true" />

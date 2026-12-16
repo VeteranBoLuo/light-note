@@ -68,17 +68,15 @@
     <div class="daily-brief-card__summary-copy">
       <p class="daily-brief-card__headline">{{
         (displayBrief ? (!guestSample && briefInsights.length ? briefInsights[0].text : displayBrief.headline) : '') ||
-        t(
+        (guestSample && visitorLoading ? visitorHint : t(
           guestSample
-            ? visitorLoading
-              ? 'common.loading'
-              : visitorFailed
+            ? visitorFailed
                 ? 'workbench.dailyBrief.sampleFailed'
                 : 'workbench.dailyBrief.sampleEmpty'
             : errorMessage
               ? 'workbench.dailyBrief.failedTitle'
               : 'workbench.dailyBrief.subtitle',
-        )
+        ))
       }}</p>
       <p v-if="hasActivitySummary && briefInsights.length" class="daily-brief-card__activity">{{
         displayBrief?.headline
@@ -209,7 +207,7 @@
         :role="visitorFailed ? 'alert' : 'status'"
       >
         <div class="daily-brief-card__state-main">
-          <BLoading v-if="visitorLoading" :loading="true" inline :title="t('common.loading')" />
+          <BLoading v-if="visitorLoading" :loading="!!visitorHint" inline :title="visitorHint" />
           <template v-else>
             <span>{{
               t(visitorFailed ? 'workbench.dailyBrief.sampleFailed' : 'workbench.dailyBrief.sampleEmpty')
@@ -219,16 +217,18 @@
         </div>
       </div>
       <div
-        v-else-if="(loading || state?.status === 'generating') && !readyBrief"
+        v-else-if="(loading || briefUpdating) && !readyBrief"
+        v-show="briefUpdating || briefHint"
         class="daily-brief-card__state"
         role="status"
       >
         <div class="daily-brief-card__state-surface">
-          <div class="daily-brief-card__state-main">
+          <BLoading v-if="!briefUpdating" :loading="true" inline :title="briefHint" />
+          <div v-else class="daily-brief-card__state-main">
             <BLoading :loading="true" inline :title="t('workbench.dailyBrief.generating')" />
             <span>{{ t('workbench.dailyBrief.generatingHint') }}</span>
           </div>
-          <small class="daily-brief-card__state-foot">
+          <small v-if="briefUpdating" class="daily-brief-card__state-foot">
             <i aria-hidden="true"></i>
             {{ t('workbench.dailyBrief.autoGenerateHint') }}
           </small>
@@ -253,7 +253,7 @@
               {{ t('workbench.dailyBrief.retryAction') }}
             </BButton>
           </div>
-          <small class="daily-brief-card__state-foot">
+          <small v-if="briefUpdating" class="daily-brief-card__state-foot">
             <i aria-hidden="true"></i>
             {{ t('workbench.dailyBrief.autoGenerateHint') }}
           </small>
@@ -404,6 +404,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, defineComponent, ref, watch } from 'vue';
   import { AI_QUOTA_ERROR_CODES } from '@lightnote/shared/ai-quota-protocol';
   import type { ActionCaptureType } from '@/store/inbox';
@@ -460,6 +461,7 @@
     failed: visitorFailed,
     refresh: refreshVisitor,
   } = useVisitorBrief({ enabled: () => guestSample.value, owner: () => props.ownerKey, locale: () => locale.value });
+  const visitorHint = useLoadingHint(() => visitorLoading.value);
   const readOnly = computed(() => props.readOnly);
   const { state, loading, updating, errorCode, confirmedCurrent, refreshAfterChange, update } = useDailyBrief({
     eligible: () => props.eligible && !guestSample.value,
@@ -474,6 +476,7 @@
   const displayBrief = computed(() => (guestSample.value ? visitorState.value?.brief : readyBrief.value));
   const briefUpdating = computed(() => updating.value || state.value?.status === 'generating');
   const busy = computed(() => loading.value || briefUpdating.value);
+  const briefHint = useLoadingHint(() => loading.value && !briefUpdating.value);
   const showCard = computed(
     () =>
       guestSample.value ||
@@ -684,7 +687,7 @@
   }
   const focusAction = computed(() => !readOnly.value && briefInsights.value.length && !insightChanged(briefInsights.value[0]) ? organizeActions(briefInsights.value[0])[0] : undefined);
   const focusText = computed(() => (briefInsights.value[0] && insightChanged(briefInsights.value[0]) ? t('workbench.desk.changed') : '') || briefInsights.value[0]?.text || displayBrief.value?.headline || statusText.value ||
-    t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : busy.value ? 'common.loading' : 'workbench.dailyBrief.subtitle'));
+    (loading.value ? briefHint.value : t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : 'workbench.dailyBrief.subtitle')));
   function openBriefRoute(route: RouteLocationRaw) {
     if (!detailsVisible.value || !mobileLayout.value) return void router.push(route);
     const owner = props.ownerKey;

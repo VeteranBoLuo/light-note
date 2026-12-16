@@ -15,7 +15,7 @@
         />
       </header>
 
-      <div v-if="loading" class="chart-skeleton chart-skeleton--trend"></div>
+      <div v-if="loading" v-show="chartHint" class="chart-skeleton chart-skeleton--trend"></div>
       <div v-else-if="visibleTrendData.length" class="trend-content">
         <div class="trend-summary-grid">
           <div
@@ -90,7 +90,7 @@
           <p>{{ t('workbench.chart.fileTypeHint') }}</p>
         </div>
       </header>
-      <div v-if="loading" class="chart-skeleton"></div>
+      <div v-if="loading" v-show="chartHint" class="chart-skeleton"></div>
       <div v-else-if="fileTypeData.length" ref="typeRef" class="chart-body type-plot">
         <canvas ref="typeCanvasRef" class="type-canvas"></canvas>
         <div class="type-center">
@@ -142,6 +142,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -185,6 +186,7 @@
   const emit = defineEmits<{ openFiles: [] }>();
 
   const { t } = useI18n();
+  const chartHint = useLoadingHint(() => props.loading);
   const activeTrendRange = ref<TrendRange>('sevenDays');
   const trendRangeOptions = computed(() => [
     { key: 'sevenDays', label: t('workbench.chart.rangeSevenDays') },

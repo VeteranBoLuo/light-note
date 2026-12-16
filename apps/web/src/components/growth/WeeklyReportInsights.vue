@@ -112,7 +112,7 @@
         </div>
       </div>
       <InlineReceipt v-model="rewardResult" />
-      <BLoading v-if="!weekly && weeklyLoading" inline loading class="wr-challenge-state" />
+      <BLoading delayed v-if="!weekly && weeklyLoading" inline loading class="wr-challenge-state" />
       <div v-else-if="!weekly" class="wr-challenge-state">
         <span>{{ t('growth.wrChallengeLoadFailed') }}</span>
         <BButton type="text" @click="reloadWeekly">{{ t('growth.wrRetry') }}</BButton>

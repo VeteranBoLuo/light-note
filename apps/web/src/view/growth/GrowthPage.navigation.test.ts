@@ -3,6 +3,7 @@ import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import zh from '@/i18n/locales/zh-CN';
+import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
 import { resolveSettingsAndInventoryRedirect } from '@/router/settingsNavigation';
 
 const mocks = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ vi.mock('@/store', () => ({
 }));
 vi.mock('@/composables/useGrowth.ts', async () => {
   const { ref } = await import('vue');
-  for (const key of ['growth', 'dashboard', 'growthTasks', 'lottery', 'weekly', 'claimable', 'preferences'])
+  for (const key of ['growth', 'dashboard', 'growthTasks', 'shop', 'lottery', 'weekly', 'claimable', 'preferences'])
     mocks.state[key] = ref(null);
   mocks.state.ranks = ref([]);
   mocks.state.inventory = ref(null);
@@ -48,6 +49,7 @@ vi.mock('@/composables/useGrowth.ts', async () => {
     'useProtectCard',
     'loadRanks',
     'loadInventory',
+    'loadShop',
     'doCheckin',
     'markRead',
   ])
@@ -77,7 +79,17 @@ vi.mock('@/components/growth/PointsShop.vue', () => ({
   },
 }));
 vi.mock('@/components/growth/LotteryDraw.vue', () => ({ default: { render: () => h('h2', '抽奖测试页') } }));
-vi.mock('@/components/growth/MyInventory.vue', () => ({ default: { render: () => h('h2', '背包测试页') } }));
+vi.mock('@/components/growth/MyInventory.vue', () => ({
+  default: {
+    emits: ['reward'],
+    setup(_: unknown, { emit }: { emit: (name: string, value: string) => void }) {
+      return () => h('section', [
+        h('h2', '背包测试页'),
+        h('button', { onClick: () => emit('reward', 'shop') }, '积分兑换'),
+      ]);
+    },
+  },
+}));
 vi.mock('@/components/growth/WeeklyChallenge.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/GrowthPreferencesCard.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/AchievementHighlights.vue', () => ({ default: { render: () => null } }));
@@ -128,7 +140,9 @@ beforeEach(() => {
   mocks.bookmark.isDesktop = true;
   mocks.bookmark.isMobile = false;
   mocks.bookmark.isCompactLayout = false;
-  mocks.state.growth.value = { features: { growthCenterV2: true, pointsCenter: true } };
+  mocks.state.growth.value = { points: 52, features: { growthCenterV2: true, pointsCenter: true } };
+  mocks.state.claimable.value = null;
+  mocks.state.shop.value = null;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -201,19 +215,15 @@ describe('成长中心路由导航', () => {
       const { host, router, click } = await mount(
         `/growth?section=rewards&reward=shop&renderProfile=${mobile ? 'mobile' : 'desktop'}#shop-${target}`,
       );
-      const scrollTarget = () => host.querySelector('.growth-main h2')?.getAttribute('data-target');
+      const scrollTarget = () => host.querySelector('[data-target]')?.getAttribute('data-target');
       const selectShop = async () => {
         if (mobile && router.currentRoute.value.query.section !== 'rewards') {
-          click('奖励', 'tab');
+          click('资产', 'tab');
           await settle();
         }
-        if (mobile && host.querySelector('.growth-inventory-rewards')) {
-          click('奖励');
-          await settle();
-          click('兑换', 'menuitem');
-        } else {
-          click('兑换', mobile ? 'tab' : 'button');
-        }
+        if (mobile) {
+          click('兑换', 'tab');
+        } else click('兑换');
         await settle();
       };
       expect(scrollTarget()).toBe(target);
@@ -231,25 +241,79 @@ describe('成长中心路由导航', () => {
       }
     },
   );
-  it('移动端背包收起成长页签，仍可到抽奖并按访问顺序返回', async () => {
+  it('紧凑桌面显示资产与奖励和完整的三个入口', async () => {
+    mocks.bookmark.isCompactLayout = true;
+    const { host } = await mount('/growth?section=rewards');
+    expect(host.querySelector('.growth-section-tabs .is-active')?.textContent).toBe(zh.growth.assetsRewardsTitle);
+    expect([...host.querySelectorAll('.growth-reward-tabs .tab')].map(t => t.textContent)).toEqual([
+      zh.growth.rewardTabInventory, zh.growth.rewardTabShop, zh.growth.rewardTabLottery,
+    ]);
+  });
+  it('移动端资产保留一级页签，默认展示背包，切换子页不会累积历史记录', async () => {
     Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
-    const { host, router, click } = await mount();
-    click('奖励', 'tab');
+    const { host, router, click } = await mount('/growth?renderProfile=mobile');
+    click('资产', 'tab');
     await settle();
-    expect(host.querySelector('.growth-section-tabs')).toBeNull();
-    expect(host.querySelector('.growth-main h2')?.textContent).toBe('背包测试页');
-    click('奖励');
-    await settle();
-    click('抽奖', 'menuitem');
-    await settle();
-    expect(router.currentRoute.value.query).toMatchObject({ section: 'rewards', reward: 'lottery' });
-    expect(host.querySelector('.growth-main h2')?.textContent).toBe('抽奖测试页');
-    router.back();
-    await settle();
+    expect(host.querySelector('.growth-section-tabs .is-active')?.textContent).toBe('资产');
+    expect([...host.querySelectorAll('.growth-reward-tabs .tab')].map(t => t.textContent)).toEqual(['背包', '兑换', '抽奖']);
+    expect(host.querySelector('.reward-summary__balance')?.textContent).toBe('52');
+    expect(host.querySelector('.reward-summary .mobile-claim')).toBeNull();
     expect(router.currentRoute.value.query.reward).toBe('inventory');
+    mocks.state.claimable.value = { count: 2, achievements: { count: 2 } };
+    await settle();
+    expect(host.querySelector('.reward-summary')?.textContent).toContain('待领取 2 项');
+    click('抽奖', 'tab');
+    await settle();
+    expect(host.querySelector('.growth-main')?.textContent).toContain('抽奖测试页');
+    expect(router.currentRoute.value.query.reward).toBe('lottery');
+    click('任务', 'tab');
+    await settle();
+    expect(router.currentRoute.value.query.reward).toBeUndefined();
+    click('资产', 'tab');
+    await settle();
+    expect(host.querySelector('.growth-main')?.textContent).toContain('背包测试页');
     router.back();
     await settle();
-    expect(router.currentRoute.value.path).toBe('/growth');
+    expect(router.currentRoute.value.path).toBe('/source');
+  });
+  it('从后台恢复时同步已打开的资产分段，离开资产后不再刷新原分段', async () => {
+    Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+    const { click } = await mount('/growth?section=rewards&reward=inventory');
+    const { refresh } = vi.mocked(useForegroundRefresh).mock.calls.at(-1)![0];
+    const { loadInventory, loadShop, loadLottery } = mocks.state;
+    const refreshCounts = async () => {
+      const loaders = [loadInventory, loadShop, loadLottery];
+      for (const loader of loaders) loader.mockClear();
+      await refresh();
+      return loaders.map(loader => loader.mock.calls.length);
+    };
+    expect(await refreshCounts()).toEqual([1, 0, 0]);
+    click('兑换', 'tab');
+    await settle();
+    click('抽奖', 'tab');
+    await settle();
+    expect(await refreshCounts()).toEqual([1, 1, 1]);
+    click('任务', 'tab');
+    await settle();
+    expect(await refreshCounts()).toEqual([0, 0, 0]);
+  });
+  it.each(['shop', 'lottery', 'inventory'])('从 %s 多轮切换资产子页不叠加历史，独立恢复滚动并一次退出', async reward => {
+    Object.assign(mocks.bookmark, { isDesktop: false, isMobile: true, isCompactLayout: true });
+    const { host, router, click } = await mount('/growth?section=rewards&reward=' + reward + '&renderProfile=mobile');
+    const page = host.querySelector<HTMLElement>('.growth-page')!;
+    const positions = { inventory: 32, shop: 528, lottery: 110 };
+    page.scrollTop = positions[reward as keyof typeof positions];
+    for (let round = 0; round < 3; round++) {
+      for (const [tab, label] of [['inventory', '背包'], ['shop', '兑换'], ['lottery', '抽奖']] as const) {
+        if (router.currentRoute.value.query.reward === tab) continue;
+        if (tab === 'shop') click('积分兑换');
+        else click(label, 'tab');
+        await settle();
+        expect(router.currentRoute.value.query).toMatchObject({ reward: tab, renderProfile: 'mobile' });
+        expect(page.scrollTop).toBe(round || tab === reward ? positions[tab] : 0);
+        page.scrollTop = positions[tab];
+      }
+    }
     router.back();
     await settle();
     expect(router.currentRoute.value.path).toBe('/source');

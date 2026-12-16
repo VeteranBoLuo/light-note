@@ -1,29 +1,33 @@
 <template>
   <div class="workbenches-container desk-base" :class="{ handset: mobile }">
-    <div class="desk-shell">
-      <header v-if="!mobile" class="desk-header">
-        <h1>{{ t('workbench.title') }}</h1>
+    <header v-if="!mobile" class="desk-header">
+      <h1>
+        <SvgIcon :src="icon.resource.workbenchEmblem" size="36" aria-hidden="true" />
+        {{ t('workbench.title') }}
+      </h1>
+      <BButton
+        type="text"
+        tone="muted"
+        class="date"
+        :leading-icon="icon.common.calendar"
+        :title="t('workbench.meta.lastUpdated', { time: lastUpdatedAt })"
+        :loading="initRunning && !!initializedOwner"
+        :disabled="initRunning" :aria-busy="initRunning || undefined"
+        @click="refreshWorkbench"
+        >{{ dateLabel }}</BButton
+      >
+      <div class="actions" v-if="!growthReadOnly">
         <BButton
-          type="text"
-          tone="muted"
-          class="date"
-          :leading-icon="icon.common.calendar"
-          :title="t('workbench.meta.lastUpdated', { time: lastUpdatedAt })"
-          :loading="initRunning"
-          @click="refreshWorkbench"
-          >{{ dateLabel }}</BButton
+          v-for="action in quickCreateActions"
+          :key="action.type"
+          type="secondary"
+          :leading-icon="action.icon"
+          @click="openQuickCapture(action.type)"
+          >{{ action.label }}</BButton
         >
-        <div class="actions" v-if="!growthReadOnly">
-          <BButton
-            v-for="action in quickCreateActions"
-            :key="action.type"
-            type="secondary"
-            :leading-icon="action.icon"
-            @click="openQuickCapture(action.type)"
-            >{{ action.label }}</BButton
-          >
-        </div>
-      </header>
+      </div>
+    </header>
+    <div class="desk-shell">
       <div v-if="workbenchError" class="workbench-error" role="alert" aria-live="assertive">
         <div>
           <strong>{{ t('common.requestFailed') }}</strong>
@@ -61,7 +65,7 @@
             @onboarding-create="openQuickCapture"
           />
         </div>
-        <div v-if="!generatedAt && summaryLoading" class="empty" role="status">{{ t('common.loading') }}</div>
+        <div v-if="!generatedAt && summaryLoading" v-show="summaryHint" class="empty" role="status">{{ summaryHint }}</div>
         <template v-else>
           <div class="desk-main">
             <section class="continue-panel" :class="{ 'with-tags': hotTagTable.length > 0 }">
@@ -115,7 +119,7 @@
               />
               <template v-if="activeContinueTab !== 'projects'">
                 <div class="list" :aria-busy="summaryLoading">
-                  <div v-if="summaryLoading && !activeContinueItems.length" class="empty">{{ t('common.loading') }}</div>
+                  <div v-if="summaryLoading && !activeContinueItems.length" v-show="summaryHint" class="empty">{{ summaryHint }}</div>
                   <div v-else-if="!activeContinueItems.length" class="empty">{{
                     t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
                   }}</div>
@@ -281,6 +285,7 @@
   </div>
 </template>
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import type { TodoItem } from '@/api/todoApi';
   import WorkshopProjectEntry from '@/components/workbenches/WorkshopProjectEntry.vue';
@@ -463,6 +468,7 @@
   const pinKeys = ref<string[]>([]);
   const opened = ref<{ key: string; at: number }[]>([]);
   const activeContinueTab = ref<ContinueTab>('updated');
+  const summaryHint = useLoadingHint(() => summaryLoading.value);
   watch(projectEntryVisible, (visible) => {
     if (!visible && activeContinueTab.value === 'projects') activeContinueTab.value = 'updated';
   });
@@ -908,7 +914,7 @@
     height: 100%;
     width: 100%;
     overflow: auto;
-    padding-block: .ui-space(24px) [];
+    padding: 0 var(--workspace-gutter) .ui-space(24px) [];
     box-sizing: border-box;
     background: linear-gradient(
       var(--background-color) 0,
@@ -916,8 +922,6 @@
     );
   }
   .desk-shell {
-    width: var(--desk-width, 100%);
-    margin: auto;
     display: grid;
     gap: var(--desk-gap);
     grid-template-columns: minmax(0, 1fr);
@@ -935,7 +939,10 @@
     min-width: 0;
   }
   .desk-header {
-    gap: var(--ui-space-16, 16px);
+    box-sizing: border-box;
+    min-height: .ui-layout(72px) [];
+    padding-block: .ui-space(14px) [];
+    gap: .ui-space(8px) [] .ui-space(9px) [];
     flex-wrap: wrap;
   }
   h1,
@@ -945,7 +952,13 @@
     color: var(--text-color);
   }
   h1 {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(8px) [];
     font-size: .ui-font(26px) [];
+    font-weight: 750;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
   }
   h2 {
     font-size: .ui-font(16px) [];
@@ -1303,7 +1316,7 @@
   }
   @media (max-width: 1080px) {
     .workbenches-container {
-      padding-block: .ui-space(19px) [];
+      padding-bottom: .ui-space(19px) [];
     }
     .actions > button {
       padding-inline: .ui-space(10px) [];
@@ -1378,9 +1391,6 @@
       display: flex;
       flex-direction: column;
       align-items: stretch;
-    }
-    .desk-shell {
-      width: 100%;
     }
     .continue-panel {
       padding-top: .ui-space(12px) [];

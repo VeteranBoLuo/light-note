@@ -30,7 +30,7 @@ document.body.style.cssText = 'display:block;margin:0;background:var(--backgroun
 document.getElementById('app')!.style.width = '100%';
 applyUiDensity(params.get('density') || 'standard', mobile);
 let signed = scenario !== 'signin';
-let stagesClaimed = signed;
+let stagesClaimed = signed && scenario !== 'stage';
 const { dailyWater, dailyWaterTiers, waterCap } = manorModel.RULES;
 let waterClaimed = scenario === 'empty' ? dailyWater : 0;
 let mixedClaimed = scenario !== 'mixed';
@@ -138,6 +138,11 @@ request.defaults.adapter = async (config) => {
     signed = true;
     stagesClaimed = true;
     data = { ok: true, already, streak: 4, expGained: 21, pointsEarned: 30, growth: growth() };
+  } else if (url.endsWith('/growth/claimDailyBonus')) {
+    stagesClaimed = true;
+    extraExp += 15;
+    extraPoints += 15;
+    data = { ok: true, expGained: 15, pointsEarned: 15, growth: growth() };
   } else if (url.endsWith('/growth/claimAll')) {
     if (scenario === 'failure') {
       status = 500;
@@ -175,6 +180,14 @@ request.defaults.adapter = async (config) => {
   else if (url.endsWith('/growth/weekly')) data = { challenges: [], weekKey: '202648' };
   else if (url.endsWith('/growth/inventory'))
     data = { items: [], assets: { points: growth().points, storageBonusMb: 0, aiBonusTokens: 0 } };
+  else if (url.endsWith('/growth/inventory/acquisitions'))
+    data = {
+      rows: [
+        { id: 'fixture-checkin', source: 'checkin', createdAt: '2026-12-16T02:01:00Z', results: [{ kind: 'points', amount: 30 }] },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    };
   else if (url.endsWith('/growth/lottery'))
     data = { freeRemaining: 0, freeDailyLimit: 1, points: growth().points, prizes: [] };
   else if (url.includes('/growth/heatmap'))
@@ -227,7 +240,12 @@ const router = createRouter({
   ],
 });
 const panel = params.get('panel');
-await router.push(panel === 'tasks' ? '/growth?section=tasks' : panel === 'growth' ? '/growth' : '/workbenches');
+const entries: Record<string, string> = {
+  growth: '/growth',
+  tasks: '/growth?section=tasks',
+  assets: '/growth?section=rewards&reward=inventory',
+};
+await router.push(entries[panel || ''] || '/workbenches');
 await router.isReady();
 const app = createApp(RouterView)
   .use(pinia)

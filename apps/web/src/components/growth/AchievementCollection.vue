@@ -1,12 +1,14 @@
 <template>
-  <div class="achievement-collection">
+  <div class="achievement-collection" :class="{ 'is-mobile': mobile }">
     <header class="ac-heading">
       <h1>{{ t('growth.achievementCollectionTitle') }}</h1>
       <span>{{ t('growth.achUnlocked', { n: unlockedCount, total: totalAchievements }) }}</span>
-      <span v-if="claimableCount" class="ac-claimable">{{ t('growth.achClaimableN', { n: claimableCount }) }}</span>
+      <BProgress v-if="mobile" :percent="totalAchievements ? unlockedCount * 100 / totalAchievements : 0"
+        :show-info="false" size="small" :aria-label="t('growth.achievementCollectionTitle')" />
+      <span v-else-if="claimableCount" class="ac-claimable">{{ t('growth.achClaimableN', { n: claimableCount }) }}</span>
     </header>
     <div
-      v-if="milestones.length || (showHighlights && achievements.length)"
+      v-if="!mobile && (milestones.length || (showHighlights && achievements.length))"
       class="ac-overview"
       :class="{ 'ac-overview--split': milestones.length && showHighlights && achievements.length }"
     >
@@ -29,12 +31,23 @@
         :read-only="readOnly"
         :animated="animated"
         :show-heading="false"
+        :mobile="mobile"
         @claim="emit('claim', $event)"
-      />
+      >
+        <template v-if="mobile" #summary="{ filter, claim }">
+          <MobileAchievementSummary
+            :achievements="achievements" :milestones="milestones" :current-streak="currentStreak"
+            :animated="animated" :read-only="readOnly" :claiming-key="claimingKey"
+            @select="wall?.openDetail($event)" @filter="filter" @claim="claim"
+          />
+        </template>
+      </AchievementWall>
     </section>
   </div>
 </template>
 <script setup lang="ts">
+  import BProgress from '@/components/base/BasicComponents/BProgress.vue';
+  import MobileAchievementSummary from './MobileAchievementSummary.vue';
   import type { Receipt } from '@/components/base/InlineReceipt.vue';
   import { ref } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -50,6 +63,7 @@
       unlockedCount: number;
       totalAchievements: number;
       claimableCount?: number;
+      mobile?: boolean;
       claimingKey?: string | null;
       readOnly?: boolean;
       animated?: boolean;
@@ -90,6 +104,20 @@
   .ac-heading .ac-claimable {
     margin-left: auto;
     color: var(--warning-color);
+  }
+  @import (reference) './mobile.less';
+  .achievement-collection.is-mobile {
+    gap: .ui-space(12px)[];
+    .ac-heading {
+      .mobile-card();
+      justify-content: space-between;
+      h1 { .mobile-heading(); }
+      span { color: var(--desc-color); }
+      .b-progress { flex-basis: 100%; }
+    }
+    .ac-wall {
+      padding: 0; border: 0; background: transparent;
+    }
   }
   .ac-overview {
     display: grid;

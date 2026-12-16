@@ -66,6 +66,8 @@ export interface Achievement {
   cur: number;
   minLevel?: number; // 复合成就的最低等级；0/缺省表示无等级门槛
   currentLevel?: number; // 服务端参与解锁判断的当前等级，供多条件进度展示
+  minActiveDays?: number;
+  currentActiveDays?: number;
   unlocked: boolean;
   reward?: number; // 解锁后可领的积分
   frameId?: string | null; // 可选头像框奖励
@@ -419,6 +421,8 @@ let growthTasksRequest: Promise<GrowthTasksData | null> | null = null;
 let growthTasksRequestOwnerId: string | null = null;
 let growthRequestVersion = 0;
 let shopRequestVersion = 0;
+let inventoryRequestVersion = 0;
+let lotteryRequestVersion = 0;
 let dashboardRequestVersion = 0;
 let claimableRequestVersion = 0;
 let weeklyRequestVersion = 0;
@@ -813,20 +817,22 @@ export function useGrowth() {
   async function loadInventory() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
+    const version = ++inventoryRequestVersion;
+    const current = () => generation === ownerGeneration && version === inventoryRequestVersion;
     inventoryLoading.value = true;
     inventoryError.value = false;
     try {
       const res = await growthApi.getInventory();
-      if (generation !== ownerGeneration) return null;
+      if (!current()) return null;
       if (res?.status === 200 && res.data) inventory.value = res.data as Inventory;
       else inventoryError.value = true;
     } catch (err) {
       console.warn('加载背包失败:', err);
-      if (generation === ownerGeneration) inventoryError.value = true;
+      if (current()) inventoryError.value = true;
     } finally {
-      if (generation === ownerGeneration) inventoryLoading.value = false;
+      if (current()) inventoryLoading.value = false;
     }
-    return generation === ownerGeneration ? inventory.value : null;
+    return current() ? inventory.value : null;
   }
 
   // 使用一件历史背包消耗品(旧 AI 加油包 → 永久余额);成功则刷新背包与资产
@@ -949,11 +955,13 @@ export function useGrowth() {
   async function loadLottery() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
+    const version = ++lotteryRequestVersion;
+    const current = () => generation === ownerGeneration && version === lotteryRequestVersion;
     lotteryLoading.value = true;
     lotteryError.value = false;
     try {
       const res = await growthApi.getLottery();
-      if (generation !== ownerGeneration) return null;
+      if (!current()) return null;
       if (res?.status === 200 && res.data) {
         const nextLottery = res.data as LotteryStatus;
         lottery.value = nextLottery;
@@ -962,11 +970,11 @@ export function useGrowth() {
       }
     } catch (err) {
       console.warn('加载抽奖信息失败:', err);
-      if (generation === ownerGeneration) lotteryError.value = true;
+      if (current()) lotteryError.value = true;
     } finally {
-      if (generation === ownerGeneration) lotteryLoading.value = false;
+      if (current()) lotteryLoading.value = false;
     }
-    return generation === ownerGeneration ? lottery.value : null;
+    return current() ? lottery.value : null;
   }
 
   // 抽奖:times=1 单抽 / 10 十连;free=true 用每日免费次数(单抽)。成功则刷新抽奖状态 + 成长快照

@@ -193,7 +193,7 @@ describe('成长概览「今天」', () => {
     expect(weekly.host.querySelector('.today-next__tag')?.textContent).toBe('This week');
   });
 
-  it('首次使用时签到格说明首次签到，移动端把一键领取放到进度条下方整行', async () => {
+  it('首次使用时签到格说明首次签到，移动端在任务下方整行领取', async () => {
     const { host } = mount({
       growth: baseGrowth({ streak: 0, checkedInToday: true, level: 1 }),
       totalCheckins: 0,
@@ -203,6 +203,18 @@ describe('成长概览「今天」', () => {
     expect(host.querySelector('.today-panel__head .today-panel__claim')).toBeNull();
     expect(host.querySelector('.today-panel__claim--block')?.textContent).toContain('一键领取 1 项');
     expect(host.querySelector('.today-streak small')?.textContent).toBe('首次签到后开始累计');
+  });
+  it('移动端折叠已完成任务，展开时不触发签到或领取', async () => {
+    const { host, events, buttons } = mount({ stacked: true, growth: baseGrowth({ checkedInToday: true }) });
+    expect(host.textContent).toContain('2/3');
+    const toggle = buttons().find((button) => button.textContent?.includes('已完成 2 项'))!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(host.textContent).not.toContain('已签到');
+    toggle.click();
+    await nextTick();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(host.textContent).toContain('已签到');
+    expect(events).toHaveLength(0);
   });
   it('签到成功与到账奖励一起播报，奖励不提供领取来源入口', () => {
     const { host, events } = mount({
@@ -240,11 +252,12 @@ describe('成长概览「今天」', () => {
     };
     const desktop = mount({ receipt, claimableCount: 0, growth: baseGrowth({ checkedInToday: true }) });
     const box = desktop.host.querySelector('.today-panel__head .claim-receipt');
-    expect(box?.getAttribute('role')).toBe('status');
-    // 不再显示「已领取 N 项」，来源与条数留在悬停说明和读屏文字里。
-    expect(box?.getAttribute('title')).toBe('已领取：成长任务 ×1、成就 ×1');
-    expect(box?.querySelector('.claim-receipt__summary')).toBeNull();
-    expect(box?.querySelector('.claim-receipt__sr')?.textContent).toBe('已领取：成长任务 ×1、成就 ×1');
+    const status = box?.querySelector('[role="status"]');
+    expect(status?.textContent).toContain(receipt.summary);
+    expect(status?.textContent).toContain(receipt.sources);
+    expect(status?.querySelector('button')).toBeNull();
+    expect(box?.hasAttribute('title')).toBe(false);
+    expect(box?.querySelectorAll('button')).toHaveLength(1);
     expect([...box!.querySelectorAll('.claim-receipt__reward')].map((item) => item.textContent?.trim())).toEqual([
       '经验 +30',
       '积分 +10',
@@ -255,11 +268,18 @@ describe('成长概览「今天」', () => {
 
     const mobile = mount({ receipt, stacked: true, claimableCount: 0 });
     expect(mobile.host.querySelector('.today-panel__head .claim-receipt')).toBeNull();
+    const result = mobile.host.querySelector('.claim-receipt')!;
+    expect(result.textContent).toContain(receipt.summary);
+    expect(result.textContent).toContain(receipt.sources);
+    expect(result.hasAttribute('title')).toBe(false);
+    expect(result.querySelectorAll('button')).toHaveLength(1);
+    result.querySelector('button')!.click();
+    expect(mobile.events).toContainEqual(['dismiss-receipt']);
     expect(mobile.host.querySelector('.claim-receipt--block .claim-receipt__reward')?.textContent).toContain(
       '经验 +30',
     );
   });
-  it('没有可列出的奖励时，回执才显示文字摘要', () => {
+  it('没有可列出的奖励时仍显示领取摘要', () => {
     const { host } = mount({
       receipt: { id: 2, single: true, summary: '已领取日常任务奖励', sources: '日常任务 ×1', rewards: [] },
       claimableCount: 0,

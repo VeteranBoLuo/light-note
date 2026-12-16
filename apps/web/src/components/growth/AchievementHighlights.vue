@@ -161,6 +161,7 @@
   @media (max-width: 767px) {
     .achievement-highlights :deep(.tab) {
       min-width: 0;
+      min-height: var(--ui-control-44, 44px);
       white-space: normal;
       line-height: 1.4;
     }

@@ -18,13 +18,16 @@
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import type { GrowthRewardItem } from '@/utils/growthClaimFeedback';
+  import type { ClaimRewardItem } from '@/utils/growthClaimFeedback';
 
-  defineProps<{ rewards: GrowthRewardItem[] }>();
-  const icons: Record<GrowthRewardItem['kind'], string> = {
+  defineProps<{ rewards: ClaimRewardItem[] }>();
+  const icons: Record<ClaimRewardItem['kind'], string> = {
     exp: icon.growth.level,
     points: icon.growth.coin,
     water: icon.manor.water,
+    ai: icon.growth.ai,
+    seed: icon.growth.tenure,
+    fertilizer: icon.manor.fertilizer,
     frames: icon.growth.crown,
   };
 </script>
@@ -40,8 +43,8 @@
     gap: .ui-space(6px) [];
   }
   .claim-receipt__reward.b-chip {
-    --b-chip-border: var(--claim-chip-border, var(--workspace-border));
-    --b-chip-bg: var(--claim-chip-bg, var(--card-background));
+    --b-chip-border: var(--claim-chip-border, transparent);
+    --b-chip-bg: var(--claim-chip-bg, var(--surface-divider-color));
     --b-chip-fg: var(--claim-chip-text, var(--text-color));
     padding: .ui-space(2px) [] .ui-space(8px) [];
     line-height: 1.5;

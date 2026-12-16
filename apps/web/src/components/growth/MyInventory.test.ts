@@ -7,9 +7,9 @@ import type { InventoryTab } from '@/utils/inventoryNavigation';
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { render: () => null } }));
 
-const mocks = vi.hoisted(() => ({ state: {} as any, detailsMounts: 0, aiMounts: 0, recordOpens: 0 }));
+const mocks = vi.hoisted(() => ({ state: {} as any, mobile: false, detailsMounts: 0, aiMounts: 0, recordOpens: 0 }));
 vi.mock('@/store', () => ({
-  bookmarkStore: () => ({ isMobile: false, isMobileDevice: false }),
+  bookmarkStore: () => ({ isMobile: mocks.mobile, isMobileDevice: mocks.mobile }),
   useUserStore: () => ({ id: 'test-user', role: 'user' }),
 }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
@@ -64,6 +64,7 @@ const flush = async () => {
   await nextTick();
 };
 beforeEach(() => {
+  mocks.mobile = false;
   mocks.detailsMounts = 0;
   mocks.aiMounts = 0;
   mocks.recordOpens = 0;
@@ -99,12 +100,14 @@ async function mount(initial: InventoryTab = 'overview', readOnly = false) {
   });
   await router.push('/growth');
   const openCalendar = vi.fn();
+  const reward = vi.fn();
   const app = createApp({
     render: () =>
       h(MyInventory, {
         activeTab: tab.value,
         readOnly,
         onOpenCalendar: openCalendar,
+        onReward: reward,
         'onUpdate:activeTab': (next: InventoryTab) => {
           tab.value = next;
         },
@@ -121,10 +124,21 @@ async function mount(initial: InventoryTab = 'overview', readOnly = false) {
     [...host.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.trim() === label)!.click();
     await flush();
   };
-  return { host, router, tab, click, openCalendar };
+  return { host, router, tab, click, openCalendar, reward };
 }
 
 describe('背包内容整合与操作边界', () => {
+  it('手机背包只展示资产与道具，兑换通过所属成长页切换，AI 用量由明细入口打开', async () => {
+    mocks.mobile = true;
+    const { click, reward, host, tab, router } = await mount();
+    expect(host.querySelector('[role="tab"]')).toBeNull();
+    expect(host.textContent).not.toContain('3,280');
+    await click('去兑换');
+    expect(reward.mock.calls).toEqual([['shop']]);
+    expect(router.currentRoute.value.fullPath).toBe('/growth');
+    await click('AI 用量');
+    expect(tab.value).toBe('ai');
+  });
   it('背景刷新失败时保留已加载的资产并提供重试', async () => {
     const { host } = await mount();
     mocks.state.inventoryError.value = true;

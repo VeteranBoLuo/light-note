@@ -1,13 +1,13 @@
 <template>
   <div ref="shopRoot" class="ps" :class="{ 'is-mobile': bookmark.isMobile }">
     <BButton v-if="journey && !readOnly" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton>
-    <div v-if="!shop && (shopLoading || !shopError)" class="ps-state"><BLoading inline loading /></div>
+    <div v-if="!shop && (shopLoading || !shopError)" class="ps-state"><BLoading delayed inline loading /></div>
     <div v-else-if="shopError && !shop" class="ps-state ps-state--error">
       <span>{{ t('growth.shopLoadFailed') }}</span>
       <BButton size="small" @click="loadShop">{{ t('common.retry') }}</BButton>
     </div>
     <template v-else>
-      <div class="ps-head">
+      <div v-if="!embedded" class="ps-head">
         <div class="ps-head-left">
           <h2 class="ps-title"><SvgIcon :src="icon.growth.reward" size="18" /> {{ t('growth.shopTitle') }}</h2>
           <div class="ps-sub">{{ t('growth.shopSubtitle') }}</div>
@@ -20,6 +20,29 @@
         </div>
       </div>
 
+      <section v-if="embedded && featured.length" class="ps-popular">
+        <header class="ps-mobile-heading">
+          <h2>{{ t('growth.mobileGrowth.popular') }}</h2>
+          <BButton type="text" trailing-chevron @click="scrollToItem(consumables[0].id)">
+            {{ t('growth.mobileGrowth.catalog') }}
+          </BButton>
+        </header>
+        <div class="ps-popular__items">
+          <BButton
+            v-for="item in featured"
+            :key="item.id"
+            class="ps-shortcut"
+            :class="{ 'ps-shortcut--card': item.effect === 'makeup_card' }"
+            @click="scrollToItem(item.id)"
+          >
+            <img v-if="item.effect === 'makeup_card'" src="@/assets/growth/checkcard.svg" alt="" />
+            <img v-else-if="itemAsset(item) === 'ai'" src="@/assets/growth/power.svg" alt="" />
+            <img v-else src="@/assets/growth/storage.svg" alt="" />
+            <strong>{{ itemName(item) }}</strong>
+            <span class="ps-cost"><img src="@/assets/growth/coin.svg" alt="" />{{ t('growth.shopCost', { n: formatPoints(item.cost) }) }}</span>
+          </BButton>
+        </div>
+      </section>
       <div class="ps-store-bridge">
         <span class="ps-store-bridge__icon" aria-hidden="true"><SvgIcon :src="icon.support.store" size="19" /></span>
         <div class="ps-store-bridge__copy">
@@ -47,6 +70,25 @@
         @redeem="scrollToGoalItem"
       />
 
+      <section v-if="embedded && featuredBackgrounds.length" class="ps-backgrounds">
+        <header class="ps-mobile-heading">
+          <h2>{{ t('profileBackgrounds.title') }}</h2>
+          <BButton type="text" trailing-chevron @click="scrollToItem(featuredBackgrounds[0].id)">
+            {{ t('growth.mobileGrowth.backgrounds') }}
+          </BButton>
+        </header>
+        <div class="ps-popular__items">
+          <BButton v-for="item in featuredBackgrounds" :key="item.id" class="ps-thumbnail" type="text"
+            @click="backgroundPanel?.preview(item)">
+            <img :src="profileBackground(item.id)?.thumbnail" alt="" />
+            <span class="ps-caption">
+              <strong>{{ t('profileBackgrounds.' + item.id) }}</strong>
+              <span v-if="item.owned">{{ t(item.equipped ? 'profileBackgrounds.using' : 'profileBackgrounds.owned') }}</span>
+              <span v-else class="ps-cost"><img src="@/assets/growth/coin.svg" alt="" />{{ t('growth.shopCost', { n: formatPoints(item.cost) }) }}</span>
+            </span>
+          </BButton>
+        </div>
+      </section>
       <!-- 实用道具 -->
       <div v-if="consumables.length" class="ps-section-title">{{ t('growth.shopSectionConsumable') }}</div>
       <div class="ps-grid">
@@ -114,7 +156,7 @@
       </div>
 
       <!-- 个人背景与头像框装扮 -->
-      <ProfileBackgroundShop :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++" />
+      <ProfileBackgroundShop ref="backgroundPanel" :read-only="readOnly" :scroll-target="scrollTarget" @purchased="goalRefreshKey++" />
 
       <div v-if="frames.length" class="ps-frame-toolbar">
         <div class="ps-section-title">{{ t('growth.shopSectionFrame') }}</div>
@@ -254,12 +296,13 @@
   import { recordOperation } from '@/api/commonApi.ts';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { frameVariant, sortFramesByRarity } from '@/config/growthFrames';
+  import { profileBackground } from '@/config/profileBackgrounds';
   import { findVerticalScrollContainer, scrollIntoContainer } from '@/utils/scrolling';
 
   const { t, te, locale } = useI18n();
   const { dimension } = useUiDensity();
   const router = useRouter();
-  const props = withDefaults(defineProps<{ readOnly?: boolean; scrollTarget?: string; showGoal?: boolean }>(), {
+  const props = withDefaults(defineProps<{ readOnly?: boolean; scrollTarget?: string; showGoal?: boolean; embedded?: boolean }>(), {
     readOnly: false,
     scrollTarget: '',
     showGoal: false,
@@ -388,6 +431,17 @@
             Number(!a.purchaseCosts && isLimitReached(a)) - Number(!b.purchaseCosts && isLimitReached(b)),
         ) || [],
   );
+  // 快捷入口只定位到真实的商品卡，兑换限制、价格确认和扣款仍走原有流程。
+  const featured = computed(() => {
+    const candidates = consumables.value.filter((item) => item.cost != null && !isLimitReached(item));
+    const card = candidates.find((item) => item.effect === 'makeup_card');
+    const packs = candidates.filter((item) => itemAsset(item) === 'ai' || itemAsset(item) === 'storage');
+    return (card ? [card, ...packs] : packs).slice(0, 2);
+  });
+  const backgroundPanel = ref<InstanceType<typeof ProfileBackgroundShop>>();
+  const featuredBackgrounds = computed(() => shop.value?.items
+    .filter(item => item.effect === 'background' && item.cost != null && profileBackground(item.id))
+    .slice(0, 2) ?? []);
   const frames = computed(() =>
     sortFramesByRarity(
       shop.value?.frames || shop.value?.items.filter((i) => i.type === 'cosmetic' && i.effect === 'frame') || [],
@@ -432,7 +486,8 @@
           (parseFloat(getComputedStyle(container).paddingTop) || 0) +
           dimension(16, 'space')
         : dimension(16, 'space');
-      scrollIntoContainer(container, target, offset, behavior);
+      const segment = props.embedded ? container.querySelector('.growth-reward-tabs') : null;
+      scrollIntoContainer(container, target, offset + (segment?.getBoundingClientRect().height ?? 0), behavior);
     }
   }
 
@@ -788,7 +843,93 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--ui-space-12, 12px);
   }
+  @import (reference) './mobile.less';
+  .ps-popular {
+    .mobile-card();
+    padding-top: .ui-space(8px)[];
+    &__items {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .ui-space(10px) [];
+    }
+    .ps-shortcut.b_btn {
+      width: 100%;
+      min-width: 0;
+      height: auto;
+      padding: .ui-space(10px) [] .ui-space(6px) [];
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      line-height: 1.4;
+      border: 0;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--primary-color) 8%, var(--surface-card-bg));
+      color: var(--workspace-purple-text);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      strong { font-size: .ui-font(14px) []; font-weight: 600; color: var(--text-color); }
+      > img { width: .ui-layout(64px)[]; }
+      .ps-cost { font-size: .ui-font(13px)[]; }
+      gap: .ui-space(3px)[];
+      &:only-child { grid-column: 1 / -1; flex-direction: row; justify-content: center; }
+      &.ps-shortcut--card {
+        background: color-mix(in srgb, var(--warning-color) 9%, var(--surface-card-bg));
+        color: var(--warning-color);
+      }
+    }
+  }
+  .ps-mobile-heading {
+    display: flex;
+    gap: .ui-space(6px)[];
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: .ui-space(8px)[];
+    h2 { .mobile-heading(); font-size: .ui-font(16px)[]; }
+    .b_btn { .mobile-link(); }
+  }
+  .ps-cost {
+    display: inline-flex;
+    gap: .ui-space(3px)[];
+    align-items: center;
+    color: var(--warning-color);
+    img { width: .ui-layout(16px)[]; }
+  }
+  .ps-backgrounds {
+    .mobile-card();
+    padding-top: .ui-space(8px)[];
+    .ps-thumbnail.b_btn {
+      padding: 0;
+      height: auto;
+      border: none;
+      width: 100%;
+      min-width: 0;
+      flex-direction: column;
+      justify-content: flex-start;
+      white-space: normal;
+      color: var(--text-color);
+      > img { width: 100%; aspect-ratio: 2.15; object-fit: cover; border-radius: 10px; }
+    }
+    .ps-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .ui-space(3px)[];
+      flex-wrap: wrap;
+      width: 100%;
+      font-size: .ui-font(12px)[];
+      strong { font-size: .ui-font(13px)[]; font-weight: 500; }
+    }
+  }
   .ps.is-mobile {
+    .ps-item-unavailable { white-space: normal; overflow-wrap: anywhere; }
+    .ps-item-foot {
+      flex-wrap: wrap;
+      .b_btn { margin-inline-start: auto; }
+    }
+    .ps-purchase-meta { flex: 1 1 min-content; min-width: min(100%, var(--ui-layout-80, 80px)); }
+    .ps-visitor { order: -3; }
+    .ps-popular { order: -2; }
+    .points-goal, .ps-backgrounds { order: -1; }
     gap: var(--ui-space-12, 12px);
 
     .ps-store-bridge {

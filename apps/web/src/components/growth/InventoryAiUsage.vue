@@ -23,7 +23,7 @@
         </template>
         <strong v-else-if="status?.exempt">{{ t('settings.ai.quotaUnlimited') }}</strong>
         <strong v-else-if="quotaFallbackText">{{ quotaFallbackText }}</strong>
-        <BLoading v-else inline loading :title="t('settings.ai.quotaLoading')" />
+        <BLoading delayed v-else inline loading :title="t('settings.ai.quotaLoading')" />
       </div>
       <p v-if="pendingTokens && !permanentOnly && metrics.length" class="ai-quota-settling" role="status">
         <SvgIcon :src="icon.message.info" size="16" aria-hidden="true" />
@@ -176,6 +176,9 @@
     color: var(--warning-color);
   }
   @media (max-width: 767px) {
+    .inventory-ai-usage :deep(.usage-filters) {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-140, 140px)), 1fr));
+    }
     .ai-quota-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;

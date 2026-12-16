@@ -1,9 +1,9 @@
 import { createApp, defineComponent, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import zhCN from '@/i18n/locales/zh-CN';
 import enUS from '@/i18n/locales/en-US';
-import { useGrowthClaimFeedback } from './useGrowthClaimFeedback';
+import { useGrowthClaimFeedback, useTransientClaimReceipt } from './useGrowthClaimFeedback';
 
 const fallback = { daily: 2, growthTasks: 0, achievements: 0, weekly: 0, community: 0, manor: 0 };
 const empty = { daily: 0, growthTasks: 0, achievements: 0, weekly: 0, community: 0, manor: 0 };
@@ -158,5 +158,39 @@ it('中英文领取回执显示服务端实际到账的水滴数量', () => {
     withFeedback(locale, ({ claimSuccessMessage }) => {
       expect(claimSuccessMessage({ claimed: 1, water: 4, receipts: [{ type: 'manor', status: 'claimed' }] }, empty)).toBe(expected);
     });
+  }
+});
+
+it('连续签到和领取只显示最近一次结果，部分到账保留剩余提示，普通到账自动收起', () => {
+  vi.useFakeTimers();
+  let feedback!: ReturnType<typeof useTransientClaimReceipt>;
+  const app = createApp({
+    setup() {
+      feedback = useTransientClaimReceipt();
+      return () => null;
+    },
+  });
+  app.mount(document.createElement('div'));
+  try {
+    const { receipt, show, checkinResult, showCheckin, clear } = feedback;
+    const claimed = { single: true, summary: '已领取庄园水滴', sources: '庄园水滴 ×1', rewards: [] };
+    show(claimed);
+    showCheckin({ text: '签到成功', rewards: [] });
+    expect(receipt.value).toBeNull();
+    expect(checkinResult.value?.text).toBe('签到成功');
+
+    show({ ...claimed, pendingWater: 18 });
+    expect(checkinResult.value).toBeNull();
+    vi.advanceTimersByTime(15000);
+    expect(receipt.value?.pendingWater).toBe(18);
+    clear();
+    expect(receipt.value).toBeNull();
+
+    show(claimed);
+    vi.advanceTimersByTime(12000);
+    expect(receipt.value).toBeNull();
+  } finally {
+    app.unmount();
+    vi.useRealTimers();
   }
 });

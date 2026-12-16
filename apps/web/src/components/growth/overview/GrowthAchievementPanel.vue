@@ -38,7 +38,7 @@
             <b>{{ achievementName(item.key) }}</b>
             <span>{{ fmt(Math.min(item.cur, item.target)) }}/{{ fmt(item.target) }}</span>
           </div>
-          <small>{{ achievementDesc(item.key) }}</small>
+          <small>{{ achievementDesc(item) }}</small>
           <BProgress
             :percent="item.target ? (Math.min(item.cur, item.target) / item.target) * 100 : 0"
             size="small"
@@ -60,7 +60,7 @@
   import AchievementEmblem from '@/components/growth/AchievementEmblem.vue';
   import icon from '@/config/icon.ts';
   import { useUiDensity } from '@/composables/useUiDensity';
-  import { rankAchievements } from '@/utils/growthOverview';
+  import { achievementCondition, rankAchievements } from '@/utils/growthOverview';
   import type { Achievement } from '@/composables/useGrowth.ts';
 
   const props = withDefaults(
@@ -88,9 +88,8 @@
     const name = `growth.achName.${key}`;
     return te(name) ? t(name) : key;
   }
-  function achievementDesc(key: string) {
-    const desc = `growth.achDesc.${key}`;
-    return te(desc) ? t(desc) : '';
+  function achievementDesc(item: Achievement) {
+    return te(`growth.achDesc.${item.key}`) ? achievementCondition(item, t) : '';
   }
   function formatDate(value?: string | null) {
     const time = value ? Date.parse(value) : NaN;
@@ -239,5 +238,10 @@
   }
   .ach-panel--stacked .ach-panel__near {
     margin-top: .ui-space(4px) [];
+  }
+
+  html.light-note-mobile-rendering .ach-panel__all.b_btn {
+    min-height: var(--ui-control-32, 32px);
+    color: var(--workspace-purple-text);
   }
 </style>

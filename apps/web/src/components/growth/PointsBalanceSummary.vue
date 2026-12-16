@@ -1,7 +1,7 @@
 <template>
   <BButton
     class="points-balance-summary"
-    :class="[`is-${layout}`, { 'is-loading': loading, 'is-unavailable': unavailable }]"
+    :class="[`is-${layout}`, { 'is-loading': !!balanceHint, 'is-unavailable': unavailable }]"
     :aria-label="accessibleLabel"
     :aria-busy="loading"
     :title="accessibleLabel"
@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -58,9 +59,10 @@
   const unavailable = computed(
     () => !loginRequired.value && (props.points == null || !Number.isFinite(Number(props.points))),
   );
+  const balanceHint = useLoadingHint(() => loading.value && props.points == null, 'personCenter.pointsLoading');
   const balanceText = computed(() => {
     if (loginRequired.value) return '0';
-    if (props.loading && props.points == null) return t('personCenter.pointsLoading');
+    if (props.loading && props.points == null) return balanceHint.value;
     if (unavailable.value) return t('personCenter.pointsUnavailable');
     return Number(props.points).toLocaleString(locale.value);
   });

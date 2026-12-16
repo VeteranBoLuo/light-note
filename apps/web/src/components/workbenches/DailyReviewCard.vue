@@ -143,7 +143,7 @@
 
     <template v-if="displayAll || showCompletedDesktop">
       <div v-if="loading && !review" class="daily-review__loading">
-        <BLoading inline :loading="true" :title="t('growth.dailyReviewLoading')" />
+        <BLoading delayed inline :loading="true" :title="t('growth.dailyReviewLoading')" />
       </div>
 
       <div v-else-if="error && !review" class="daily-review__state daily-review__state--error" role="alert">
@@ -223,7 +223,7 @@
 
     <template v-else-if="compact && !inline && !isTerminal">
       <div v-if="loading && !review" class="daily-review__summary-state" role="status">
-        <BLoading inline :loading="true" :title="t('growth.dailyReviewLoading')" />
+        <BLoading delayed inline :loading="true" :title="t('growth.dailyReviewLoading')" />
       </div>
       <div v-else-if="error && !review" class="daily-review__summary-state is-error" role="alert">
         <span>{{ t('growth.dailyReviewLoadFailedDesc') }}</span>
@@ -262,7 +262,7 @@
 
     <template v-else-if="!isTerminal && !compact">
       <div v-if="loading && !review" class="daily-review__loading">
-        <BLoading inline :loading="true" :title="t('growth.dailyReviewLoading')" />
+        <BLoading delayed inline :loading="true" :title="t('growth.dailyReviewLoading')" />
       </div>
 
       <div v-else-if="error && !review" class="daily-review__state daily-review__state--error" role="alert">

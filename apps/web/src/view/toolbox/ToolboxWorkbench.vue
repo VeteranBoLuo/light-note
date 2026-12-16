@@ -29,7 +29,7 @@
       </ToolboxPageHeader>
 
       <div v-if="loading || restoringInput" class="toolbox-workbench__state"
-        ><BLoading inline loading :title="t('common.loading')"
+        ><BLoading delayed inline loading :title="t('common.loading')"
       /></div>
       <div v-else-if="!tool" class="toolbox-workbench__state is-error" role="alert">
         <span>{{ t(isToolboxRetiredToolId(routeToolId) ? 'toolbox.retired' : 'toolbox.unavailable') }}</span>
@@ -2045,6 +2045,15 @@
     }
   }
   @media (max-width: 767px) {
+    .toolbox-workbench.is-image-repair-workspace {
+      padding-top: 0;
+    }
+    .is-image-repair-workspace .toolbox-workbench__inner > :deep(.mobile-page-header) {
+      margin-inline: calc(-1 * var(--ui-space-12, 12px));
+    }
+    .toolbox-workbench.is-project-detail :deep(.workspace-detail-head) {
+      padding-inline: 0;
+    }
     .toolbox-workbench.is-project-detail {
       .workspace-canvas-surface();
     }

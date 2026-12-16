@@ -12,18 +12,12 @@
     @close="close"
   >
     <template #mobileHeader="{ close: closeModal }">
-      <div class="appearance-studio__mobile-header">
-        <BButton
-          type="text"
-          icon-only
-          class="appearance-studio__back"
-          :aria-label="t('common.back')"
-          :disabled="busy || avatar.saving.value"
-          @click="closeModal"
-        >
-          <SvgIcon :src="icon.arrow_left" size="23" aria-hidden="true" />
-        </BButton>
-        <h2>{{ t('profileAppearance.title') }}</h2>
+      <MobilePageHeader
+        class="appearance-studio__mobile-header"
+        :title="t('profileAppearance.title')"
+        :back-disabled="busy || avatar.saving.value"
+        @back="closeModal"
+      >
         <BButton
           v-if="isTrying"
           type="text"
@@ -32,7 +26,7 @@
           @click="revertTrial"
           >{{ t('profileAppearance.revert') }}</BButton
         >
-      </div>
+      </MobilePageHeader>
     </template>
     <template #title
       ><span class="appearance-studio__title"
@@ -90,7 +84,7 @@
           @upload="avatar.upload"
           @restore="avatar.selectDefault"
         />
-        <BLoading
+        <BLoading delayed
           v-else-if="shopLoading && !shop"
           class="appearance-studio__state"
           inline
@@ -362,6 +356,7 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { MEMBER_CHAT_BUBBLE_ID, type ChatBubbleId } from '@lightnote/shared';
   import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -1054,23 +1049,7 @@
 <style scoped lang="less">
   @import (reference) '@/components/communityChat/memberChatBubble.less';
   .appearance-studio__mobile-header {
-    box-sizing: border-box;
     width: 100%;
-    height: var(--ui-layout-56, 56px);
-    padding-inline: var(--ui-space-8, 8px);
-    display: grid;
-    grid-template-columns: var(--ui-control-44, 44px) minmax(0, 1fr) var(--ui-control-44, 44px);
-    align-items: center;
-  }
-  .appearance-studio__mobile-header h2 {
-    margin: 0;
-    text-align: center;
-    font-size: var(--ui-font-18, 18px);
-  }
-  .appearance-studio__back.b_btn {
-    width: var(--ui-control-44, 44px);
-    height: var(--ui-control-44, 44px);
-    padding: 0;
   }
   .appearance-studio__mobile-revert.b_btn {
     padding: 0;
@@ -1637,6 +1616,7 @@
     }
     .appearance-studio__toolbar :deep(.is-line .tab) {
       min-width: 0;
+      min-height: var(--ui-control-44, 44px);
       white-space: normal;
     }
     .appearance-studio__filters {

@@ -103,6 +103,20 @@ function locate() {
   [...host.querySelectorAll('button')].find((button) => button.textContent === '定位目标')!.click();
 }
 describe('积分目标商品定位', () => {
+  it('热门兑换沿用实际价格，跳至对应商品，不自动购买或推荐已达上限的商品', async () => {
+    state.model.shop.value.items.unshift(
+      { ...item('makeup_card'), effect: 'makeup_card', cost: 123 },
+      { ...item('ai_pack_small'), limitReached: true },
+    );
+    await mount({ embedded: true });
+    const buttons = host.querySelectorAll<HTMLButtonElement>('.ps-shortcut');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].textContent).toContain('123 积分');
+    buttons[0].click();
+    expect(vi.mocked(scrollIntoContainer).mock.calls.at(-1)?.[1].dataset.shopItemId).toBe('makeup_card');
+    expect(state.model.buyItem).not.toHaveBeenCalled();
+    expect(host.querySelector('.ps-balance')).toBeNull();
+  });
   it.each(['storage', 'ai', 'makeup_card', 'unknown', ''])(
     '锚点 %s 只滚动到对应资产，不高亮或触发购买',
     async (scrollTarget) => {

@@ -1,32 +1,50 @@
 <template>
-  <div class="lt" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice }">
+  <div class="lt" :class="{ 'is-mobile': bookmark.isMobile, 'is-narrow': bookmark.isMobileDevice, 'lt-assets': embedded }">
     <header class="lt-header">
       <div class="lt-heading"
         ><h2 id="lottery-title">{{ t('growth.lotteryTitle') }}</h2
         ><p>{{ t('growth.lotterySubtitle') }}</p></div
       >
-      <div class="lt-wallet"
+      <div v-if="!embedded" class="lt-wallet"
         ><span>{{ t('growth.myPoints') }}</span
         ><strong v-if="lottery">{{ displayedPoints.toLocaleString(locale) }}</strong
-        ><BLoading v-else inline loading
+        ><BLoading delayed v-else inline loading
       /></div>
-      <BButton class="lt-history-button" @click="records?.open()"
+      <BButton :type="embedded ? 'text' : undefined" :trailing-chevron="embedded" class="lt-history-button" @click="records?.open()"
         ><SvgIcon :src="icon.noteDetail.history" :size="17" />{{ t('growth.lotteryHistoryTitle') }}</BButton
       >
       <BButton v-if="!bookmark.isMobile" type="text" @click="goBackpack"
         >{{ t('growth.inventoryTitle') }}<SvgIcon :src="icon.arrow_right" :size="15"
       /></BButton>
+      <div v-if="embedded && lottery" class="lt-daily">
+        <img src="@/assets/growth/parcel.svg" alt="" />
+        <div>
+          <strong>{{ t('growth.lotteryFreePoolTab') }}</strong>
+          <p>{{ dailyHint }}</p>
+        </div>
+        <BButton class="lt-daily-action" type="soft" :loading="rolling && lastMode === 'free'"
+          :disabled="readOnly || !canFree" @click="onDraw(1, true)">
+          {{ t(freeDaily === 0 ? 'growth.mobileGrowth.locked' : freeRemaining ? 'growth.mobileGrowth.freeAction' : 'growth.mobileGrowth.used') }}
+        </BButton>
+      </div>
     </header>
-    <BTabs v-model:active-tab="activePoolMode" class="lt-pool-tabs" variant="line" :options="poolModeOptions" />
+    <BTabs v-if="!embedded" v-model:active-tab="activePoolMode" class="lt-pool-tabs" variant="line" :options="poolModeOptions" />
     <div v-if="!lottery && !lotteryError" class="lt-state"
-      ><BLoading inline loading :title="t('growth.lotteryLoading')"
+      ><BLoading delayed inline loading :title="t('growth.lotteryLoading')"
     /></div>
     <div v-else-if="!lottery" class="lt-state" role="alert"
       >{{ t('growth.lotteryLoadFailed') }}<BButton @click="loadLottery">{{ t('common.retry') }}</BButton></div
     >
     <div v-else class="lt-layout">
       <section class="lt-machine" :aria-busy="rolling || undefined" aria-labelledby="lottery-title">
-        <div class="lt-theater" :class="{ 'is-paid': activePoolMode === 'paid' }">
+        <div v-if="embedded && visiblePhase === 'idle'" class="lt-pool-art">
+          <div class="lt-machine-head">
+            <strong>{{ t('growth.lotteryPaidPoolTitle') }}</strong>
+            <BButton type="text" trailing-chevron @click="showOdds = true">{{ t('growth.lotteryOdds') }}</BButton>
+          </div>
+          <span>{{ t('growth.mobileGrowth.guarantee', { n: pityEvery }) }}</span>
+        </div>
+        <div v-else class="lt-theater" :class="{ 'is-paid': activePoolMode === 'paid' }">
           <div class="lt-machine-head"
             ><strong>{{
               t(activePoolMode === 'free' ? 'growth.lotteryFreePoolTab' : 'growth.lotteryPaidPoolTab')
@@ -34,6 +52,7 @@
             <BButton v-if="canSkip" type="text" class="lt-skip" @click="presentation.skip()">
               <SvgIcon :src="icon.growth.skip" :size="16" />{{ t('growth.lotterySkipAnimation') }}
             </BButton>
+            <BButton v-else-if="embedded" type="text" class="lt-skip" trailing-chevron @click="showOdds = true">{{ t('growth.lotteryOdds') }}</BButton>
             <span v-else>{{
               activePoolMode === 'free'
                 ? t('growth.lotteryLevelBenefit', { level: lottery.level })
@@ -56,7 +75,10 @@
             @backpack="goBackpack"
           />
         </div>
-        <div v-if="activePoolCountsPity" class="lt-pity-panel" :class="{ 'is-triggered': showPityTriggered }">
+        <h3 v-if="embedded && activePoolMode === 'free' && visiblePhase !== 'idle'" class="lt-paid-heading">
+          {{ t('growth.lotteryPaidPoolTitle') }}
+        </h3>
+        <div v-if="embedded || activePoolCountsPity" class="lt-pity-panel" :class="{ 'is-triggered': showPityTriggered }">
           <div
             ><strong>{{ t('growth.lotteryPityLeft', { n: pityRemaining }) }}</strong
             ><span>{{ pityCurrent }}/{{ pityEvery }}</span></div
@@ -70,10 +92,10 @@
             aria-valuemin="0"
             ><span :style="{ width: `${pityPercent}%` }"></span
           ></div>
-          <small>{{ t('growth.lotteryPaidPityOnly') }}</small>
+          <small v-if="!embedded">{{ t('growth.lotteryPaidPityOnly') }}</small>
         </div>
         <div class="lt-draw-options">
-          <template v-if="activePoolMode === 'free'">
+          <template v-if="!embedded && activePoolMode === 'free'">
             <BButton
               class="lt-draw-button lt-draw-button--free"
               type="primary"
@@ -105,23 +127,23 @@
             <div class="lt-paid-actions">
               <BButton
                 class="lt-draw-button lt-draw-button--paid"
-                type="primary"
-                :loading="rolling && drawingTimes === 1"
+                :type="embedded ? 'soft' : 'primary'"
+                :loading="rolling && drawingTimes === 1 && lastMode === 'paid'"
                 :disabled="readOnly || !canDraw(1)"
                 @click="onDraw(1)"
-                ><span>{{ t('growth.lotteryDrawOne') }} ·</span>
-                <span>{{
+                ><span>{{ t('growth.lotteryDrawOne') }}{{ embedded ? '' : ' ·' }}</span>
+                <span class="lt-cost"><img v-if="embedded" src="@/assets/growth/coin.svg" alt="" />{{
                   t('growth.lotteryCostLabel', { n: lottery.paid.singleCost.toLocaleString(locale) })
                 }}</span></BButton
               >
               <BButton
                 class="lt-draw-button lt-draw-button--ten"
-                type="secondary"
+                :type="embedded ? 'primary' : 'secondary'"
                 :loading="rolling && drawingTimes === 10"
                 :disabled="readOnly || !canDraw(10)"
                 @click="onDraw(10)"
-                ><span>{{ t('growth.lotteryDrawTen') }} ·</span>
-                <span>{{
+                ><span>{{ t(embedded ? 'growth.mobileGrowth.ten' : 'growth.lotteryDrawTen') }}{{ embedded ? '' : ' ·' }}</span>
+                <span class="lt-cost"><img v-if="embedded" src="@/assets/growth/coin.svg" alt="" />{{
                   t('growth.lotteryCostLabel', { n: lottery.paid.tenCost.toLocaleString(locale) })
                 }}</span></BButton
               >
@@ -131,52 +153,58 @@
           <p v-if="drawError" class="lt-draw-error" role="alert">{{ drawError }}</p>
           <p v-if="readOnly">{{ t('growth.adminContextActionUnavailable') }}</p>
           <p v-else-if="isVisitor">{{ t('growth.lotteryVisitorTip') }}</p>
-          <p v-else-if="!activeModeEnabled">{{ t('growth.lotteryModeMaintenance') }}</p>
+          <p v-else-if="embedded ? !lottery.paid.enabled : !activeModeEnabled">{{ t('growth.lotteryModeMaintenance') }}</p>
         </div>
-        <footer class="lt-machine-footer"
+        <footer v-if="!embedded" class="lt-machine-footer"
           ><SvgIcon :src="icon.growth.ai" :size="17" /><span>{{ t('growth.lotteryAutoCreditHint') }}</span></footer
         >
       </section>
-      <section class="lt-side" :aria-label="t('growth.lotteryPoolTitle')">
-        <header class="lt-pool-head"
-          ><h3>{{ t(activePoolMode === 'free' ? 'growth.lotteryFreePoolTitle' : 'growth.lotteryPaidPoolTitle') }}</h3>
-          <BButton type="text" :aria-expanded="showOdds" aria-controls="lottery-odds" @click="showOdds = !showOdds"
-            >{{ t('growth.lotteryOdds')
-            }}<SvgIcon :src="icon.noteTree.chevron" :size="14" :class="{ 'is-open': showOdds }" /></BButton
-        ></header>
-        <div class="lt-pool-columns"
-          ><span>{{ t('growth.lotteryOddsPrize') }}</span
-          ><span>{{ t('growth.lotteryNormalOdds') }}</span
-          ><span v-if="showOdds && activePoolCountsPity">{{ t('growth.lotteryPityOdds') }}</span></div
-        >
-        <div
-          v-for="prize in activePool"
-          :key="prize.id"
-          class="lt-pool-item"
-          :class="{ 'show-pity': showOdds && activePoolCountsPity }"
-        >
-          <div
-            ><SvgIcon :src="prizeIcon(prize)" :size="21" /><span
-              >{{ label(prize)
-              }}<small v-if="prize.rare" class="lt-prize-rare">{{ t('growth.lotteryPityPoolBadge') }}</small></span
-            ></div
+      <component
+        :is="embedded ? BDrawer : 'div'"
+        v-bind="embedded ? { open: showOdds, title: t('growth.lotteryOdds'), mobileFullScreen: true, mobilePageHeader: true } : {}"
+        @close="showOdds = false"
+      >
+        <section v-for="pool in visiblePools" :key="pool.mode" class="lt-side" :aria-label="t('growth.lotteryPoolTitle')">
+          <header class="lt-pool-head"
+            ><h3>{{ t(pool.mode === 'free' ? 'growth.lotteryFreePoolTitle' : 'growth.lotteryPaidPoolTitle') }}</h3>
+            <BButton v-if="!embedded" type="text" :aria-expanded="showOdds" aria-controls="lottery-odds" @click="showOdds = !showOdds"
+              >{{ t('growth.lotteryOdds')
+              }}<SvgIcon :src="icon.noteTree.chevron" :size="14" :class="{ 'is-open': showOdds }" /></BButton
+          ></header>
+          <div class="lt-pool-columns"
+            ><span>{{ t('growth.lotteryOddsPrize') }}</span
+            ><span>{{ t('growth.lotteryNormalOdds') }}</span
+            ><span v-if="showOdds && pool.countsPity">{{ t('growth.lotteryPityOdds') }}</span></div
           >
-          <span>{{ formatRate(prize.normalRate ?? prize.rate) }}</span
-          ><span v-if="showOdds && activePoolCountsPity">{{
-            prize.pityRate ? formatRate(prize.pityRate) : t('growth.lotteryPityNotApplicable')
-          }}</span>
-        </div>
-        <p v-if="poolPermanentHint" class="lt-pool-note">{{ poolPermanentHint }}</p>
-        <p v-if="showOdds" id="lottery-odds" class="lt-pool-note">{{
-          t(activePoolCountsPity ? 'growth.lotteryPityExplanation' : 'growth.lotteryFreePoolHint', { n: pityEvery })
-        }}</p>
-        <p v-if="showOdds && activePoolHasMakeupCard && lottery.paid.overflowPolicy" class="lt-pool-note">{{
-          t('growth.lotteryOverflowPolicy', {
-            max: lottery.paid.overflowPolicy.maxInventory,
-            points: lottery.paid.overflowPolicy.compensationPoints,
-          })
-        }}</p>
-      </section>
+          <div
+            v-for="prize in pool.prizes"
+            :key="prize.id"
+            class="lt-pool-item"
+            :class="{ 'show-pity': showOdds && pool.countsPity }"
+          >
+            <div
+              ><SvgIcon :src="prizeIcon(prize)" :size="21" /><span
+                >{{ label(prize)
+                }}<small v-if="prize.rare" class="lt-prize-rare">{{ t('growth.lotteryPityPoolBadge') }}</small></span
+              ></div
+            >
+            <span>{{ formatRate(prize.normalRate ?? prize.rate) }}</span
+            ><span v-if="showOdds && pool.countsPity">{{
+              prize.pityRate ? formatRate(prize.pityRate) : t('growth.lotteryPityNotApplicable')
+            }}</span>
+          </div>
+          <p v-if="pool.hint" class="lt-pool-note">{{ pool.hint }}</p>
+          <p v-if="showOdds" :id="embedded ? undefined : 'lottery-odds'" class="lt-pool-note">{{
+            t(pool.countsPity ? 'growth.lotteryPityExplanation' : 'growth.lotteryFreePoolHint', { n: pityEvery })
+          }}</p>
+          <p v-if="showOdds && pool.hasCard && lottery.paid.overflowPolicy" class="lt-pool-note">{{
+            t('growth.lotteryOverflowPolicy', {
+              max: lottery.paid.overflowPolicy.maxInventory,
+              points: lottery.paid.overflowPolicy.compensationPoints,
+            })
+          }}</p>
+        </section>
+      </component>
     </div>
     <LotteryRecords ref="records" :revision="historyRevision" />
   </div>
@@ -188,6 +216,7 @@
   import { useRouter } from 'vue-router';
   import { useGrowth, type LotteryPrize } from '@/composables/useGrowth';
   import { bookmarkStore, useUserStore } from '@/store';
+  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
@@ -202,8 +231,8 @@
 
   const { t, locale } = useI18n();
   const router = useRouter();
-  const props = withDefaults(defineProps<{ readOnly?: boolean }>(), { readOnly: false });
-  const emit = defineEmits<{ 'focus-draw': [] }>();
+  const props = withDefaults(defineProps<{ readOnly?: boolean; embedded?: boolean }>(), { readOnly: false });
+  const emit = defineEmits<{ 'focus-draw': []; backpack: [] }>();
   const readOnly = computed(() => props.readOnly);
   const { lottery, lotteryError, loadLottery, draw } = useGrowth();
   const bookmark = bookmarkStore();
@@ -223,18 +252,25 @@
   const retryAllowed = ref(false);
   const pityTriggered = ref(false);
   const showOdds = ref(false);
-  const activePoolMode = ref<'free' | 'paid'>('free');
+  // 桌面按选中的奖池显示，手机共用揭晓舞台，跟随本次实际抽取方式。
+  const chosenPool = defineModel<'free' | 'paid'>('pool');
+  const defaultPool = ref<'free' | 'paid'>('free');
   const lastMode = ref<'free' | 'paid'>('free');
+  const activePoolMode = computed<'free' | 'paid'>({
+    get: () => props.embedded ? lastMode.value : chosenPool.value ?? defaultPool.value,
+    set: (value: 'free' | 'paid') => { chosenPool.value = value; },
+  });
   const visibleResults = computed(() => (lastMode.value === activePoolMode.value ? revealed.value : []));
   const visiblePhase = computed(() => (lastMode.value === activePoolMode.value ? revealPhase.value : 'idle'));
   const showPityTriggered = computed(() => pityTriggered.value && visiblePhase.value === 'result');
   const unresolved = computed(() => revealPhase.value === 'uncertain' && retryAllowed.value);
   const canSkip = computed(() => rolling.value && !animationSkipped.value && !motionReduced.value);
-  const isVisitor = computed(() => !user.id || user.id === 'visitor');
+  const isVisitor = computed(() => !user.id || user.id === 'visitor' || user.role === 'visitor');
   const canRetry = computed(() => unresolved.value && !rolling.value && !readOnly.value && !isVisitor.value);
   const points = computed(() => lottery.value?.points || 0);
   const pointsBeforeDraw = ref<number | null>(null);
   const displayedPoints = computed(() => (rolling.value ? (pointsBeforeDraw.value ?? points.value) : points.value));
+  defineExpose({ displayedPoints });
   const freeDaily = computed(() => lottery.value?.free.daily || 0);
   const freeRemaining = computed(() => lottery.value?.free.remaining || 0);
   const pityEvery = computed(() => lottery.value?.paid.pityEvery || 10);
@@ -251,21 +287,35 @@
   );
   const poolModeOptions = computed(() => [
     { key: 'free', label: t('growth.lotteryFreePoolTab'), disabled: rolling.value || unresolved.value },
-    { key: 'paid', label: t('growth.lotteryPaidPoolTab'), disabled: rolling.value || unresolved.value },
+    { key: 'paid', label: t(props.embedded ? 'growth.lotteryPaidPoolTitle' : 'growth.lotteryPaidPoolTab'), disabled: rolling.value || unresolved.value },
   ]);
-  const activePool = computed(() =>
-    activePoolMode.value === 'free' ? lottery.value?.free.pool || [] : lottery.value?.paid.pool || [],
-  );
+  const dailyHint = computed(() => {
+    if (isVisitor.value) return t('growth.lotteryVisitorTip');
+    if (!freeDaily.value) return t('growth.lotteryFreeLocked');
+    if (!lottery.value?.free.enabled) return t('growth.lotteryModeMaintenance');
+    return freeRemaining.value
+      ? t('growth.mobileGrowth.remaining', { n: freeRemaining.value })
+      : t('growth.lotteryFreeUsedUp');
+  });
   const activePoolCountsPity = computed(
     () => activePoolMode.value === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
   );
-  const activePoolHasMakeupCard = computed(() => activePool.value.some((prize) => prize.kind === 'card'));
-  const poolPermanentHint = computed(() => {
-    const hasAi = activePool.value.some((prize) => prize.kind === 'ai_pack');
-    const hasStorage = activePool.value.some((prize) => prize.kind === 'storage');
-    if (hasAi && hasStorage) return t('growth.lotteryPermanentHint');
-    if (hasAi) return t('growth.lotteryFreePermanentHint');
-    return hasStorage ? t('growth.lotteryStoragePermanentHint') : '';
+  const visiblePools = computed(() => {
+    const modes: Array<'paid' | 'free'> = props.embedded ? ['paid', 'free'] : [activePoolMode.value];
+    return modes.map((mode) => {
+      const prizes = lottery.value?.[mode].pool || [];
+      const hasAi = prizes.some(prize => prize.kind === 'ai_pack');
+      const hasStorage = prizes.some(prize => prize.kind === 'storage');
+      return {
+        mode,
+        prizes,
+        countsPity: mode === 'paid' || Boolean(lottery.value?.free.countsPaidPity),
+        hasCard: prizes.some(prize => prize.kind === 'card'),
+        hint: hasAi
+          ? t(hasStorage ? 'growth.lotteryPermanentHint' : 'growth.lotteryFreePermanentHint')
+          : hasStorage ? t('growth.lotteryStoragePermanentHint') : '',
+      };
+    });
   });
   const activeModeEnabled = computed(() =>
     activePoolMode.value === 'free' ? Boolean(lottery.value?.free.enabled) : Boolean(lottery.value?.paid.enabled),
@@ -293,7 +343,10 @@
     `${Number(rate || 0)
       .toFixed(2)
       .replace(/\.00$/, '')}%`;
-  const goBackpack = () => router.push({ path: '/growth', query: { section: 'rewards', reward: 'inventory' } });
+  function goBackpack() {
+    if (props.embedded) emit('backpack');
+    else void router.push({ path: '/growth', query: { section: 'rewards', reward: 'inventory' } });
+  }
   function canDraw(times: number) {
     if (rolling.value || unresolved.value || isVisitor.value || !lottery.value) return false;
     return (
@@ -323,7 +376,8 @@
   watch(
     () => lottery.value?.free.daily,
     (daily) => {
-      if (daily === 0 && !rolling.value && !unresolved.value) activePoolMode.value = 'paid';
+      // 权益刷新不能切走正在揭晓或等待确认的奖池。
+      if (daily === 0 && !rolling.value && !unresolved.value) defaultPool.value = 'paid';
     },
     { immediate: true },
   );
@@ -561,7 +615,7 @@
     max-width: .ui-layout(560px) [];
     margin-inline: auto;
   }
-  .lt-draw-button--ten {
+  .lt:not(.lt-assets) .lt-draw-button--ten {
     color: var(--chip-pin-fg);
     border: 1px solid var(--primary-color);
     background: var(--workspace-content);
@@ -718,4 +772,72 @@
     padding: .ui-space(12px) [] 0;
     font-size: .ui-font(13px) [];
   }
+  @import (reference) './mobile.less';
+  .lt-assets.lt {
+    gap: .ui-space(12px)[];
+    .lt-header {
+      .mobile-card();
+      padding-top: .ui-space(8px)[];
+      gap: .ui-space(8px)[];
+    }
+    .lt-heading h2 { .mobile-heading(); font-size: .ui-font(16px)[]; padding: 0; }
+    .lt-history-button.b_btn { .mobile-link(); }
+    .lt-daily {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: .ui-space(10px)[];
+      flex-wrap: wrap;
+      > div { flex: 1 1 .ui-layout(96px)[]; min-width: 0; }
+      img { width: .ui-layout(52px)[]; }
+      strong { font-size: .ui-font(15px)[]; }
+      p { font-size: .ui-font(12px)[]; color: var(--desc-color); margin: .ui-space(3px)[] 0 0; }
+      .b_btn { margin-inline-start: auto; flex: none; min-height: .ui-control(36px)[]; padding-inline: .ui-space(10px)[]; border-radius: 10px; }
+    }
+    .lt-layout { display: block; }
+    .lt-daily p, .lt-daily strong { overflow-wrap: anywhere; }
+    .lt-machine { border: 0; background: var(--surface-card-bg); border-radius: 16px; }
+    .lt-pool-art {
+      min-height: .ui-layout(200px)[];
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding-block: .ui-space(8px)[];
+      background: linear-gradient(0deg, #171445cc, transparent 22%), url('@/assets/growth/pool.svg') center / auto 100% no-repeat, #191740;
+      color: #fff;
+      .lt-machine-head { font-size: .ui-font(16px)[]; padding-inline: .ui-space(16px)[]; }
+      .b_btn { .mobile-link(); color: inherit; }
+      > span { font-size: .ui-font(13px)[]; text-align: center; text-shadow: 0 1px 4px #201454; }
+    }
+    .lt-paid-heading {
+      .mobile-heading();
+      border-top: 1px solid var(--surface-divider-color);
+      padding: .ui-space(14px)[] .ui-space(16px)[] 0;
+    }
+    .lt-paid-heading + .lt-pity-panel { margin-top: .ui-space(8px)[]; }
+    .lt-pity-panel { margin: .ui-space(18px)[] .ui-space(16px)[] .ui-space(10px)[]; }
+    .lt-pity-panel > div:first-child { font-size: .ui-font(14px)[]; line-height: 1.6; }
+    .lt-pity-panel span { color: var(--desc-color); }
+    .lt-progress { margin-top: .ui-space(10px)[]; }
+    .lt-draw-options { padding: 0 .ui-space(16px)[] .ui-space(18px)[]; }
+    .lt-paid-actions { gap: .ui-space(10px)[]; }
+    .lt-draw-button {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      gap: .ui-space(4px)[];
+      min-height: .ui-control(68px)[];
+      border-radius: 12px;
+      font-size: .ui-font(16px)[];
+      font-weight: 600;
+    }
+    .lt-cost {
+      display: inline-flex;
+      align-items: center;
+      gap: .ui-space(4px)[];
+      font-size: .ui-font(13px)[];
+      font-weight: 500;
+      img { width: .ui-layout(16px)[]; }
+    }
+  }
+  .lt-side + .lt-side { margin-top: .ui-space(12px)[]; }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <div class="aw">
+  <div ref="wallRoot" class="aw" :class="{ 'aw--mobile': mobile }">
     <div v-if="showHeading" class="aw-head">
       <span class="aw-title">{{ t('growth.achievementCollectionTitle') }}</span>
       <span v-if="(claimableCount || 0) > 0" class="aw-claimable">
@@ -16,14 +16,21 @@
       class="aw-filters"
       variant="pill"
       :options="filterOptions"
+      @select="categories = false"
     />
 
-    <InlineReceipt
-      v-if="result && !detailVisible && !visibleFamilies.some(group => byFamily(group).some(item => item.key === result?.key))"
-      v-model="result"
-    />
+    <InlineReceipt v-if="result && !detailVisible && (summary || !visibleFamilies.some(group => byFamily(group).some(item => item.key === result?.key)))" v-model="result" />
+    <slot v-if="summary" name="summary" :filter="selectFilter" :claim="onClaim" />
+    <template v-else>
+      <BButton v-if="mobile && categories" type="text" @click="categories = false">{{ t('growth.achievementCollectionTitle') }} · {{ t('common.back') }}</BButton>
     <div v-for="g in visibleFamilies" :key="g" class="aw-group">
-      <div class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
+      <BButton v-if="mobile && categories" type="text" class="aw-group-toggle" :aria-expanded="family === g" @click="family = family === g ? null : g">
+        {{ t(`growth.achievementFamily.${g}`) }}
+        <span>{{ byFamily(g).filter(a => a.unlocked).length }}/{{ byFamily(g).length }}</span>
+        <SvgIcon :src="icon.arrow_right" size="14" />
+      </BButton>
+      <div v-else class="aw-group-title">{{ t(`growth.achievementFamily.${g}`) }}</div>
+      <template v-if="!mobile || !categories || family === g">
       <p v-if="g === 'sharing'" class="aw-family-hint">{{ t('growth.publicContributionRule') }}</p>
       <div class="aw-grid">
         <div
@@ -33,7 +40,7 @@
           :class="[{ unlocked: a.unlocked }, achievementCardClass(a)]"
           :style="achievementVisualStyle(a.key, a.group)"
         >
-          <BButton class="aw-badge__main" :title="tipOf(a)" @click="openDetail(a)">
+          <BButton class="aw-badge__main" :title="conditionOf(a)" @click="openDetail(a)">
             <div class="aw-medal">
               <AchievementEmblem
                 :size="dimension(80, 'layout')"
@@ -113,6 +120,7 @@
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <div v-if="!visibleFamilies.length" class="aw-empty" role="status">
@@ -121,6 +129,8 @@
         t('growth.achievementViewAll')
       }}</BButton>
     </div>
+
+    </template>
 
     <!-- 成就详情 -->
     <BModal
@@ -210,8 +220,9 @@
 
 <script setup lang="ts">
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { achievementCondition } from '@/utils/growthOverview';
   import { useUiDensity } from '@/composables/useUiDensity';
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { Achievement } from '@/composables/useGrowth.ts';
   import type { AchievementFamily } from '@/config/achievements.ts';
@@ -241,6 +252,7 @@
       readOnly?: boolean;
       animated?: boolean;
       showHeading?: boolean;
+      mobile?: boolean;
     }>(),
     { readOnly: false, animated: true, showHeading: true },
   );
@@ -251,9 +263,13 @@
 
   type AchievementFilter = 'all' | 'claimable' | 'near' | 'unlocked';
   const activeFilter = ref<AchievementFilter>('all');
+  const categories = ref(false);
+  const family = ref<AchievementFamily | null>(null);
+  const summary = computed(() => props.mobile && activeFilter.value === 'all' && !categories.value);
+  watch(activeFilter, () => { categories.value = false; });
   const filterOptions = computed(() => [
     { key: 'all', label: t('growth.achFilterAll') },
-    { key: 'claimable', label: t('growth.achFilterClaimable') },
+    { key: 'claimable', label: props.mobile && props.claimableCount ? t('growth.achViewClaimableN', { n: props.claimableCount }) : t('growth.achFilterClaimable') },
     { key: 'near', label: t('growth.achFilterNear') },
     { key: 'unlocked', label: t('growth.achFilterUnlocked') },
   ]);
@@ -281,6 +297,15 @@
       if (!detail.value) detailVisible.value = false;
     },
   );
+  const wallRoot = ref<HTMLElement | null>(null);
+  async function selectFilter(key: 'near' | 'claimable' | 'categories') {
+    categories.value = key === 'categories';
+    activeFilter.value = key === 'categories' ? 'all' : key;
+    await nextTick();
+    const tab = wallRoot.value?.querySelector<HTMLElement>('.aw-filters [role="tab"][aria-selected="true"]');
+    tab?.focus({ preventScroll: true });
+    tab?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }
   defineExpose({ openDetail });
   const families: AchievementFamily[] = [
     'checkin',
@@ -320,11 +345,7 @@
     return a.target ? Math.min(100, Math.round((a.cur / a.target) * 100)) : 0;
   }
   function conditionOf(a: Achievement) {
-    const condition = t(`growth.achDesc.${a.key}`);
-    return a.minLevel ? t('growth.frameAchievementConditionWithLevel', { condition, level: a.minLevel }) : condition;
-  }
-  function tipOf(a: Achievement) {
-    return conditionOf(a);
+    return achievementCondition(a, t);
   }
   function achievementCardClass(a: Achievement) {
     const visual = achievementVisualFor(a.key, a.group);
@@ -437,6 +458,14 @@
     max-width: 100%;
     min-width: 0;
     overflow-x: auto;
+  }
+  html.light-note-mobile-rendering .aw-filters :deep(.tab) {
+    min-height: var(--ui-control-44, 44px);
+    // 跳到筛选结果时给吸顶的成长导航留出空间。
+    scroll-margin-top: calc(var(--ui-control-44, 44px) + var(--ui-space-16, 16px));
+  }
+  html.light-note-mobile-rendering .aw-filters :deep(.tab.is-active) {
+    color: var(--workspace-purple-text);
   }
   .aw-family-hint {
     margin: 0 0 var(--ui-space-12, 12px);
@@ -712,6 +741,47 @@
     .aw-bar-fill,
     .aw-badge {
       transition: none;
+    }
+  }
+
+  @import (reference) './mobile.less';
+  .aw.aw--mobile {
+    gap: .ui-space(12px)[];
+    .aw-filters {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0,1fr));
+      gap: .ui-space(6px)[];
+      :deep(.tab) {
+        justify-content: center;
+        min-width: 0;
+        font-size: .ui-font(13px)[];
+        padding: .ui-space(4px)[];
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: center;
+        background: var(--surface-card-bg);
+        &.is-active { background: var(--surface-card-hover-bg); color: var(--workspace-purple-text); }
+      }
+    }
+    .aw-group { .mobile-card(); }
+    .aw-badge:only-child {
+      grid-column: 1 / -1;
+      .aw-badge__main.b_btn { display: grid; text-align: left; }
+      .aw-copy { align-items: flex-start; }
+      .aw-frame-reward { flex-direction: row; }
+    }
+    .aw-condition { font-size: .ui-font(12px)[]; }
+    .aw-claim.b_btn { min-height: .ui-control(36px)[]; }
+    .aw-group-toggle {
+      width: 100%;
+      padding: 0;
+      text-align: start;
+      color: var(--text-color);
+      gap: .ui-space(6px)[];
+      white-space: normal;
+      span { margin-left: auto; color: var(--desc-color); }
+      &[aria-expanded="true"] :deep(svg) { transform: rotate(90deg); }
     }
   }
 </style>
