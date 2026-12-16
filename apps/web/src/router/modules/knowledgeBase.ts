@@ -3,7 +3,8 @@ import { RoleEnum } from '@/config/bookmarkCfg.ts';
 
 const knowledgeBaseRouter: RouteRecordRaw = {
   meta: {
-    title: '知识库',
+    title: 'AI 知识库',
+    localeSection: 'admin',
     requireAuth: true,
     roles: [RoleEnum.Root],
   },

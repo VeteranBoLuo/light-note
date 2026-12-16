@@ -45,6 +45,10 @@ export type AdminNavInput = {
   communityModerationTitle: string;
   supportManagementTitle: string;
   manorManagementTitle?: string;
+  assistantTitle?: string;
+  capabilityTitle?: string;
+  usageTitle?: string;
+  evaluationTitle?: string;
   agentAccessTitle?: string;
 };
 
@@ -78,7 +82,11 @@ export function buildAdminNav({
   communityModerationTitle,
   supportManagementTitle,
   manorManagementTitle = '庄园管理',
-  agentAccessTitle = '智能体接入',
+  assistantTitle,
+  capabilityTitle,
+  usageTitle,
+  evaluationTitle,
+  agentAccessTitle = 'MCP 接入管理',
 }: AdminNavInput): AdminNavEntry[] {
   return [
     {
@@ -129,6 +137,10 @@ export function buildAdminNav({
       icon: icons.ai,
       items: [
         { id: 'agentLog', title: 'AI 运行中心' },
+        ...(assistantTitle ? [{ id: 'assistantAdmin', title: assistantTitle }] : []),
+        ...(assistantTitle && capabilityTitle ? [{ id: 'aiCapabilities', title: capabilityTitle }] : []),
+        ...(assistantTitle && usageTitle ? [{ id: 'aiUsage', title: usageTitle }] : []),
+        ...(assistantTitle && evaluationTitle ? [{ id: 'aiEvaluations', title: evaluationTitle }] : []),
         { id: 'agentAccess', title: agentAccessTitle },
         { id: 'knowledgeBase', title: 'AI 知识库', path: EXTERNAL_PATHS.knowledgeBase, external: true },
       ],
@@ -215,7 +227,6 @@ export function adminNavTarget(item: AdminNavItem): string {
  * 不在这张表里的模块在手机上**没有路由**，列进菜单会点出 404。
  *
  * 故意不收录：
- * - knowledgeBase：双栏工作台（编辑器占满高度），手机屏放不下；
  * - pointsOps：无手机路由，且发放积分是需要核对的写操作，不适合在手机上顺手做。
  * - serverManagement：移动个人中心已有独立入口，手机后台不重复展示。
  */
@@ -226,7 +237,12 @@ const MOBILE_PATHS: Record<string, string> = {
   userMg: '/userMg',
   userOpinion: '/userOpinion',
   agentLog: '/agentLog',
+  assistantAdmin: '/assistantAdmin',
+  aiCapabilities: '/aiCapabilities',
+  aiUsage: '/aiUsage',
+  aiEvaluations: '/aiEvaluations',
   agentAccess: '/agentAccess',
+  knowledgeBase: '/knowledgeBase',
   productInsights: '/productInsights',
   conversion: '/conversion',
   supportManagement: '/supportManagement',

@@ -20,7 +20,7 @@
     </KeepAlive>
     <template v-if="panel !== 'access'">
       <div v-if="catalogLoading" class="agent-state">
-        <BLoading :loading="true" inline :title="t('agentIntegration.loading')" />
+        <BLoading delayed :loading="true" inline :title="t('agentIntegration.loading')" />
       </div>
       <div v-else-if="catalogError" class="agent-state" role="status">
         <p>{{ t('agentIntegration.loadFailed') }}</p>

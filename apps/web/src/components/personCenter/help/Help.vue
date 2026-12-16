@@ -6,15 +6,17 @@
       'is-landing': isLandingView,
     }"
   >
-    <div v-if="isCompactHelpLayout" class="help-mobile-header">
-      <BButton class="help-mobile-exit" :aria-label="t('help.exitToProfile')" @click="exitHelpCenter">
-        <SvgIcon :src="icon.arrow_left" size="18" />
-        <span>{{ t('help.exitToProfile') }}</span>
-      </BButton>
-      <span class="help-mobile-title">{{ t('help.title') }}</span>
+    <MobilePageHeader
+      v-if="isCompactHelpLayout"
+      :title="t('help.title')"
+      :back-label="t('help.exitToProfile')"
+      @back="exitHelpCenter"
+    >
       <div class="help-mobile-actions">
         <BTooltip :title="t('help.catalog')" :disabled="bookmark.isMobile">
           <BButton
+            type="ghost"
+            icon-only
             class="help-mobile-action"
             :class="{ active: isCompactCatalogOpen }"
             :aria-label="t('help.catalog')"
@@ -28,6 +30,8 @@
         </BTooltip>
         <BTooltip :title="t('help.outline')" :disabled="bookmark.isMobile">
           <BButton
+            type="ghost"
+            icon-only
             class="help-mobile-action"
             :class="{ active: isCompactOutlineOpen }"
             :aria-label="t('help.outline')"
@@ -40,7 +44,7 @@
           </BButton>
         </BTooltip>
       </div>
-    </div>
+    </MobilePageHeader>
     <div
       class="help-body"
       :class="{ 'help-body--catalog-open': isCompactHelpLayout && isCompactCatalogOpen && !isSearching }"
@@ -80,7 +84,7 @@
 
           <div class="help-catalog__label">{{ t('help.catalog') }}</div>
           <div v-if="!helpConfigLoaded" class="help-catalog-state">
-            <BLoading inline loading :title="t('help.loading')" />
+            <BLoading delayed inline loading :title="t('help.loading')" />
           </div>
           <div v-else-if="helpConfigError" class="help-catalog-state is-error">
             <span>{{ t('help.loadFailed') }}</span>
@@ -178,11 +182,15 @@
               @click="toggleAssistant"
             >
               <SvgIcon :src="icon.common.magicWand" size="17" />
-              <span class="help-workspace-tool__label">{{ t('help.aiEntry') }}</span>
+              <span class="help-workspace-tool__label">{{ t('aiGuide.help') }}</span>
             </BButton>
           </div>
         </header>
 
+        <div v-if="failure" class="help-guide-status" role="alert">
+          <span>{{ t('aiGuide.failed') }}</span>
+          <BButton size="small" @click="refreshGuides">{{ t('aiGuide.retry') }}</BButton>
+        </div>
         <section v-if="isSearching && !selectedFromSearch" class="search-results-panel" v-auto-scrollbar>
           <div class="search-results-header">
             <span class="search-results-count">{{ t('help.searchResults', { count: searchResults.length }) }}</span>
@@ -264,7 +272,7 @@
             </span>
           </div>
           <div v-if="!helpConfigLoaded" class="help-state-card">
-            <BLoading inline loading :title="t('help.loading')" />
+            <BLoading delayed inline loading :title="t('help.loading')" />
           </div>
           <div v-else-if="helpConfigError" class="help-state-card is-error" role="alert">
             <SvgIcon :src="icon.common.question" size="22" />
@@ -294,12 +302,17 @@
           </div>
         </section>
 
+        <div v-else-if="guideRoute && !activeGuide" class="help-state-card" role="status">
+          <span v-if="!failure">{{ checking ? checkHint : t('aiGuide.blocked') }}</span>
+          <BButton v-if="!checking && !failure && owner" @click="refreshGuides">{{ t('aiGuide.retry') }}</BButton>
+          <BButton type="text" @click="goToHelpHome">{{ t('help.title') }}</BButton>
+        </div>
         <div
           v-else
           id="view-body"
           class="help-editor"
           v-auto-scrollbar
-          :class="{ 'help-editor--search-active': selectedFromSearch }"
+          :class="{ 'help-editor--search-active': selectedFromSearch, 'is-guide': !!activeGuide }"
           @scroll="syncActiveOutline"
         >
           <BButton v-if="selectedFromSearch" class="search-back-bar" @click="backToSearchResults">
@@ -310,7 +323,14 @@
             <SvgIcon :src="icon.arrow_left" size="16" />
             <span>{{ t('help.backToSection', { name: activeSectionName }) }}</span>
           </BButton>
-          <article class="help-article-content" v-html="renderedContent"></article>
+          <GuideArticleView
+            v-if="activeGuide"
+            :guide="activeGuide"
+            :restricted="denied === checkId"
+            :checking="checking"
+            @try-it="tryGuide(activeGuide)"
+          />
+          <article v-else class="help-article-content" v-html="renderedContent"></article>
         </div>
       </main>
     </div>
@@ -372,6 +392,8 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import icon from '@/config/icon.ts';
@@ -393,6 +415,8 @@
   import { resolveAiSourceNavigation } from '@/utils/aiSourceNavigation';
   import { helpSourceArticleId } from '@/utils/aiSkillPresentation';
   import HelpOutlineList from './HelpOutlineList.vue';
+  import GuideArticleView from './GuideArticle.vue';
+  import { useGuideArticles, type GuideArticle } from './guideArticles';
   import { groupHelpArticles, normalizeHelpSection, type HelpArticle, type HelpSectionGroup } from './helpCatalog';
 
   type HelpOutlineItem = {
@@ -412,7 +436,16 @@
   useMobileTopBar(['help'], { ownTopBar: true, onBack: exitHelpCenter });
   const helpInfo: HelpArticle = { id: '', title: '', content: '' };
   const node = ref<HelpArticle>(helpInfo);
-  const serverOptions = ref<HelpArticle[]>([]);
+  const published = ref<HelpArticle[]>([]);
+  const { guides, checking, failure, denied, check, refresh: refreshGuides, owner } = useGuideArticles();
+  const checkHint = useLoadingHint(() => checking.value, 'help.loading');
+  const serverOptions = computed<HelpArticle[]>(() => [...guides.value, ...published.value]);
+  const activeGuide = computed(() => guides.value.find((a) => String(a.id) === checkId.value));
+  const guideRoute = computed(() => routeArticleId().startsWith('ai-guide-'));
+  function tryGuide(article: GuideArticle) {
+    isAssistantOpen.value = false;
+    void check(article, () => checkId.value === String(article.id) && routeArticleId() === checkId.value);
+  }
 
   const bookmark = bookmarkStore();
   const isCompactHelpLayout = computed(() => bookmark.isMobileDevice);
@@ -770,7 +803,7 @@
       if (res.status !== 200 || !Array.isArray(res.data)) {
         throw new Error('INVALID_HELP_CONFIG_RESPONSE');
       }
-      serverOptions.value = res.data;
+      published.value = res.data;
       helpConfigLoaded.value = true;
       openArticleFromRoute();
     } catch {
@@ -786,6 +819,7 @@
       unavailableArticleId = '';
       resetToIntro(isAnswerSourceNavigation.value);
       const sectionName = routeSectionName();
+      if (sectionName === t('aiGuide.heading') && (checking || failure)) return;
       if (sectionName && !catalogGroups.value.some((group) => group.name === sectionName)) {
         navigateToSection('', true);
         message.warning(t('help.sectionUnavailable'));
@@ -793,6 +827,11 @@
       return;
     }
     const target = serverOptions.value.find((item) => String(item.id) === articleId);
+    if (!target && guideRoute.value) {
+      node.value = helpInfo;
+      checkId.value = articleId;
+      return;
+    }
     if (!target) {
       resetToIntro(isAnswerSourceNavigation.value);
       navigateToArticle('', true);
@@ -803,12 +842,19 @@
       return;
     }
     unavailableArticleId = '';
+    if (guideRoute.value && target && checkId.value === articleId) {
+      node.value = target;
+      return;
+    }
     if (String(checkId.value) === articleId && (selectedFromSearch.value || !isSearching.value)) return;
     searchValue.value = '';
     selectedFromSearch.value = false;
     applyArticle(target, isAnswerSourceNavigation.value);
   }
 
+  watch([guides, checking], () => {
+    if (guideRoute.value || routeSectionName() === t('aiGuide.heading')) openArticleFromRoute();
+  });
   watch(
     () => [route.query.article, route.query.section],
     () => openArticleFromRoute(),
@@ -837,39 +883,6 @@
     background: var(--surface-page-bg);
   }
 
-  .help-mobile-header {
-    position: relative;
-    display: flex;
-    min-height: 40px;
-    flex: 0 0 40px;
-    align-items: center;
-  }
-
-  .help-mobile-exit.b_btn {
-    position: relative;
-    z-index: 1;
-    height: 36px;
-    padding: 0 8px;
-    gap: 5px;
-    border: 0 !important;
-    color: var(--text-color);
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .help-mobile-title {
-    position: absolute;
-    left: 50%;
-    max-width: 42%;
-    overflow: hidden;
-    transform: translateX(-50%);
-    color: var(--text-color);
-    font-size: 17px;
-    font-weight: 700;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .help-mobile-actions {
     position: relative;
     z-index: 1;
@@ -881,8 +894,8 @@
   }
 
   .help-mobile-action.b_btn {
-    width: 34px;
-    height: 34px;
+    width: var(--ui-control-44, 44px);
+    height: var(--ui-control-44, 44px);
     padding: 0;
     border: 1px solid transparent !important;
     border-radius: 9px;
@@ -1361,6 +1374,19 @@
     background: var(--card-background);
   }
 
+  .help-guide-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-10, 10px);
+    font-size: var(--ui-font-13, 13px);
+    color: var(--warning-color);
+  }
+  .help-editor.is-guide {
+    padding: clamp(var(--ui-space-16, 16px), 2.5vw, var(--ui-space-32, 32px));
+  }
   .help-article-content {
     width: 100%;
     max-width: 820px;
@@ -1453,9 +1479,10 @@
     height: 100%;
     min-height: 0;
     overflow: hidden;
-    padding: 10px 12px 18px;
+    padding: 0 0 var(--ui-space-18, 18px);
 
     .help-body {
+      margin-inline: var(--ui-space-12, 12px);
       display: flex;
       flex-direction: column;
       gap: 12px;

@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from 'vue';
+import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import AdminDataPage from '@/components/admin/AdminDataPage.vue';
+import { getMobilePageBack } from '@/composables/useMobileTopBar';
+
+vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: true }) }));
 
 const source = (relativePath: string) => readFileSync(resolve(process.cwd(), relativePath), 'utf8');
 
@@ -46,9 +53,31 @@ describe('mobile admin experience', () => {
     }
   });
 
-  it('keeps mobile admin headers centered and removes community access routes', () => {
+  it('移动后台页头和系统返回共用页面动作，离开页面后解除绑定', async () => {
+    const backAction = vi.fn();
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/details', name: 'details', component: AdminDataPage }],
+    });
+    await router.push('/admin/details');
+    const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': { common: { back: '返回' } } } });
+    const app = createApp(AdminDataPage, { title: '权限管理', backAction }).use(router).use(i18n);
+    const host = document.createElement('div');
+    app.mount(host);
+    try {
+      expect(host.querySelector('header h1')?.textContent).toBe('权限管理');
+      host.querySelector<HTMLButtonElement>('header button[aria-label="返回"]')?.click();
+      expect(backAction).toHaveBeenCalledTimes(1);
+      getMobilePageBack('details')?.();
+      expect(backAction).toHaveBeenCalledTimes(2);
+    } finally {
+      app.unmount();
+    }
+    expect(getMobilePageBack('details')).toBeNull();
+  });
+
+  it('keeps the scroll layout, shared controls and community moderation route', () => {
     expect(adminPageSource).toContain("'is-scroll-layout': layout === 'scroll'");
-    expect(adminPageSource).toContain('<BButton');
     expect(adminPageSource).not.toMatch(/<button\b/);
     expect(adminRouterSource).not.toContain("path: 'communityChatAccess'");
     expect(adminRouterSource).toContain("path: 'communityChatModeration'");

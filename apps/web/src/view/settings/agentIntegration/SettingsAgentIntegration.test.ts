@@ -37,7 +37,7 @@ it.each([
     );
     app.mount(host);
     try {
-      expect(host.textContent).toContain(messages.loading);
+      expect(host.textContent).not.toContain(messages.loading);
       await vi.waitFor(() => {
         expect(host.textContent).toContain(messages.allowedActions.replace('{actions}', actions));
         expect(host.textContent).not.toContain(messages.loading);

@@ -37,7 +37,7 @@
           <p v-if="grantsScope.length" class="agent-muted">{{
             t('agentIntegration.allowedActions', { actions: actionsLabel })
           }}</p>
-          <p v-else-if="catalogLoading" class="agent-muted">{{ t('agentIntegration.loading') }}</p>
+          <p v-else-if="catalogLoading" v-show="catalogHint" class="agent-muted">{{ catalogHint }}</p>
           <div v-else class="agent-state" role="status">
             <p>{{ t('agentIntegration.loadFailed') }}</p>
             <BButton size="small" @click="$emit('reloadCatalog')">{{ t('agentIntegration.retry') }}</BButton>
@@ -71,7 +71,7 @@
           >
             {{ t('agentIntegration.clearInactive') }}
           </BButton>
-          <BButton type="text" class="agent-action" :loading="loading" :disabled="clearing" @click="loadGrants()">
+          <BButton type="text" class="agent-action" :loading="!!grantsHint" :disabled="clearing || loading" :aria-busy="loading || undefined" @click="loadGrants()">
             {{ t('agentIntegration.refresh') }}
           </BButton>
         </div>
@@ -85,7 +85,7 @@
       >
       <p v-if="loadFailed" class="agent-state agent-error" role="status">{{ t('agentIntegration.loadFailed') }}</p>
       <div v-else-if="loading && !displayedGrants.length" class="agent-state">
-        <BLoading :loading="true" inline :title="t('agentIntegration.loading')" />
+        <BLoading delayed :loading="true" inline :title="t('agentIntegration.loading')" />
       </div>
       <p v-else-if="!displayedGrants.length" class="agent-state">{{ t('agentIntegration.noGrants') }}</p>
       <ul v-else class="agent-records">
@@ -309,6 +309,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
@@ -370,6 +371,8 @@
   const clearing = ref(false);
   const clearedCount = ref(0);
   const loading = ref(true);
+  const catalogHint = useLoadingHint(() => props.catalogLoading, 'agentIntegration.loading');
+  const grantsHint = useLoadingHint(() => loading.value, 'agentIntegration.loading');
   const loadFailed = ref(false);
   const grantDialog = ref(false);
   const showScope = ref(false);

@@ -4,6 +4,10 @@ import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import Admin from '@/view/admin/admin/Admin.vue';
+import CapabilityCenter from '@/view/admin/components/aiOperations/CapabilityCenter.vue';
+import ModelUsage from '@/view/admin/components/aiOperations/ModelUsage.vue';
+import EvaluationCenter from '@/view/admin/components/aiOperations/EvaluationCenter.vue';
+import AssistantManagement from '@/view/admin/components/aiOperations/AssistantManagement.vue';
 import AdminOverview from '@/view/admin/components/overview/AdminOverview.vue';
 import UserMg from '@/view/admin/components/userMg/UserMg.vue';
 import UserMgMobile from '@/view/admin/components/userMg/UserMgMobile.vue';
@@ -153,10 +157,71 @@ const response = (config: any, data: unknown, status = 200) => ({
   headers: {},
   config,
 });
+const accounts = ['南舟', '清禾', '星河', '晚风'].map((name, i) => ({ name, id: '100' + (32 + i * 17) }));
+let pilot = {
+  writeState: state === 'automatic' ? 'auto_pilot' : state === 'empty' || state === 'readonly' ? 'unavailable' : 'approval',
+  revision: 3,
+  ready: state !== 'empty',
+  enabled: state !== 'empty',
+  members: state === 'empty' ? [] : ['10032', '10066'],
+  accounts: state === 'restricted' ? [] : accounts,
+  verifiedRevision: ['restricted', 'empty'].includes(state) ? null : 1,
+  expiresAt: Date.UTC(2027, 0, 1),
+  model: 'deepseek-flash',
+  seconds: 60,
+  rounds: 3,
+  calls: 6,
+  tokenLimit: 12000,
+};
 let manorSummaryReads = 0;
 request.defaults.adapter = async (config) => {
   const body = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : config.data || {};
   const url = config.url || '';
+  if (/\/admin\/agent-access\/(?:users|grants|calls|quality)$/u.test(url) || url.startsWith('/api/knowledgeBase/')) {
+    const result = await fetch('/e2e/ai-center/' + url.split('/').pop(), { method: 'POST', body: JSON.stringify(body) });
+    return response(config, await result.json(), result.status);
+  }
+  if (url.includes('/ai-operations/assistant/')) {
+    const action = url.split('/ai-operations/assistant/')[1];
+    if (action !== 'change') {
+      if (state === 'offline') return response(config, null, 503);
+      // 浏览器夹具走同源隔离数据，由验收脚本应答。永不连接业务 API。
+      const result = await fetch('/e2e/ai-center/' + action, { method: 'POST', body: JSON.stringify(body) });
+      return response(config, await result.json(), result.status);
+    }
+  }
+  if (url.endsWith('/ai-operations/assistant')) {
+    if (state === 'offline') return response(config, null, 503);
+    const versions = [pilot.revision, pilot.revision - 1].map((revision) => ({
+      revision,
+      createdAt: Date.UTC(2026, 11, revision),
+      operator: 'Root',
+      reason: '调整本轮试点成员',
+      count: pilot.members.length,
+      enabled: pilot.enabled,
+      writeState: pilot.writeState,
+      tokenLimit: pilot.tokenLimit,
+    }));
+    return response(config, { ...pilot, versions });
+  }
+  if (url.endsWith('/ai-operations/assistant/change')) {
+    if (state === 'conflict' || body.revision !== pilot.revision) return response(config, null, 409);
+    if (state === 'failed') return response(config, null, 503);
+    if (body.action === 'resume_writes') pilot.writeState = 'approval';
+    if (body.action === 'pause_auto' && pilot.writeState === 'auto_pilot') pilot.writeState = 'auto_paused';
+    if (body.action === 'resume_auto' && pilot.writeState === 'auto_paused') pilot.writeState = 'auto_pilot';
+    if (['pause', 'pause_writes'].includes(body.action) && ['approval', 'auto_paused', 'auto_pilot'].includes(pilot.writeState))
+      pilot.writeState = 'paused';
+    if (body.members && (!body.members.length || body.members.some((id: string) => !pilot.members.includes(id))))
+      pilot.writeState = 'unavailable';
+    pilot = {
+      ...pilot,
+      revision: pilot.revision + 1,
+      members: body.members ?? pilot.members,
+      enabled: body.action === 'resume' || (body.action !== 'pause' && pilot.enabled && body.members?.length !== 0),
+    };
+    return response(config, { revision: pilot.revision });
+  }
   if (url.includes('/growth/admin/manor/')) {
     const fixture = createManorAdminFixture();
     const scenario = params.get('manor') || '';
@@ -395,6 +460,11 @@ const router = createRouter({
       path: '/admin',
       component: Admin,
       children: [
+        { path: 'agentAccess', component: () => import('@/view/admin/components/agentAccess/AdminAgentAccess.vue') },
+        { path: 'aiCapabilities', component: CapabilityCenter },
+        { path: 'aiUsage', component: ModelUsage },
+        { path: 'aiEvaluations', component: EvaluationCenter },
+        { path: 'assistantAdmin', component: AssistantManagement },
         { path: 'overview', component: AdminOverview },
         { path: 'userMg', component: UserMg },
         { path: 'operationLog', component: OperationLog },
@@ -403,6 +473,12 @@ const router = createRouter({
         { path: 'supportManagement', component: SupportManagement },
       ],
     },
+    { path: '/knowledgeBase', name: 'knowledgeBase', component: () => import('@/view/knowledgeBase/KnowledgeBase.vue') },
+    { path: '/agentAccess', component: () => import('@/view/admin/components/agentAccess/AdminAgentAccess.vue') },
+    { path: '/aiCapabilities', component: CapabilityCenter },
+    { path: '/aiUsage', component: ModelUsage },
+    { path: '/aiEvaluations', component: EvaluationCenter },
+    { path: '/assistantAdmin', component: AssistantManagement },
     { path: '/overview', component: AdminOverview },
     { path: '/userMg', component: UserMgMobile },
     { path: '/operationLog', component: OperationLog },
@@ -416,9 +492,19 @@ const router = createRouter({
 const navigationRouter = (await import('@/router')).default;
 navigationRouter.push = router.push.bind(router);
 navigationRouter.replace = router.replace.bind(router);
-const page = ['overview', 'userMg', 'operationLog', 'conversion', 'supportManagement'].includes(
-  params.get('page') || '',
-)
+const page = [
+  'knowledgeBase',
+  'agentAccess',
+  'aiCapabilities',
+  'aiUsage',
+  'aiEvaluations',
+  'assistantAdmin',
+  'overview',
+  'userMg',
+  'operationLog',
+  'conversion',
+  'supportManagement',
+].includes(params.get('page') || '')
   ? params.get('page')!
   : 'overview';
 const app = createApp({
@@ -442,6 +528,9 @@ app
   .use(router)
   .use(createI18n({ legacy: false, locale, fallbackLocale: 'zh-CN', messages: { 'zh-CN': zh, 'en-US': en } }));
 globalDirect(app);
-await router.push(`${mobile ? '' : '/admin'}/${page}`);
+await router.push({
+  path: `${mobile || page === 'knowledgeBase' ? '' : '/admin'}/${page}`,
+  query: page === 'knowledgeBase' && params.has('article') ? { article: params.get('article') } : {},
+});
 await router.isReady();
 app.mount('#app');

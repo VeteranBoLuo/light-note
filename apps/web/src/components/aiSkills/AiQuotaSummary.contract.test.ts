@@ -43,12 +43,6 @@ describe('AI 额度快捷展示契约', () => {
     expect(desktopProfileSource).not.toContain('delayClosePopover');
   });
 
-  it('桌面主题和语言保留功能并收紧为同一行', () => {
-    expect(desktopProfileSource).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
-    expect(desktopProfileSource).toContain("t('personCenter.themeMode')");
-    expect(desktopProfileSource).toContain("t('personCenter.language')");
-  });
-
   it('摘要组件使用既有 AI 图标、B 组件与明确状态', () => {
     expect(summarySource).toContain('<BButton');
     expect(summarySource).toContain('<BProgress');

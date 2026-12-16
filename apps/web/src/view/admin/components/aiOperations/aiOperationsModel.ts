@@ -145,3 +145,79 @@ export function chartHeight(value: unknown, maximum: unknown, minimum = 3) {
   if (!max || !amount) return 0;
   return Math.min(100, Math.max(minimum, Math.round((amount / max) * 1000) / 10));
 }
+
+interface AssistantAttempt {
+  executionId: string;
+  action: 'start' | 'continue' | 'amend' | 'clarify';
+  outcome:
+    | 'delivered'
+    | 'clarification'
+    | 'no_delivery'
+    | 'owner_stop'
+    | 'disconnected'
+    | 'task_changed'
+    | 'system_error'
+    | null;
+  accounting: 'pending' | 'discrepancy' | 'reconciled';
+  calls: number;
+  heldTokens: number;
+  chargedTokens: number;
+  expectedTokens?: number;
+  excessTokens?: number;
+}
+
+export interface AssistantTaskDetail {
+  execution: AiOperationsExecution;
+  assistantTrace: {
+    taskId: string;
+    taskVersion: number;
+    policyRevision: number;
+    state: 'running' | 'waiting' | 'completed' | 'paused' | 'stopped' | 'expired';
+    tokenLimit: number;
+    calls: number;
+    heldTokens: number;
+    chargedTokens: number;
+    attempts: AssistantAttempt[];
+  };
+  calls: Array<{
+    sequenceNo: number;
+    stageType: 'model_generation' | 'output_repair' | 'image_recognition';
+    provider: string | null;
+    model: string | null;
+    status: string;
+    usageStatus: 'reported' | 'missing';
+    billingScope: 'platform' | 'user';
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    durationMs: number;
+  }>;
+}
+
+// 切换只读同一原任务。若读取途中发生结算，不拼接不同版本的执行和汇总。
+export function matchesAssistantDetail(data: AssistantTaskDetail | null, id: string, taskId?: string) {
+  const trace = data?.assistantTrace;
+  if (
+    !trace?.taskId ||
+    (taskId && taskId !== trace.taskId) ||
+    !Array.isArray(trace.attempts) ||
+    !Array.isArray(data?.calls) ||
+    data.execution?.id !== id ||
+    data.execution.surface !== 'assistant'
+  )
+    return false;
+  const ids = new Set(trace.attempts.map((item) => item.executionId));
+  const current = trace.attempts.find((item) => item.executionId === id);
+  if (
+    !current ||
+    ids.size !== trace.attempts.length ||
+    current.chargedTokens !== data.execution.chargedTokens ||
+    current.calls !== data.execution.providerCallCount
+  )
+    return false;
+  return (['calls', 'chargedTokens', 'heldTokens'] as const).every(
+    (key) =>
+      trace.attempts.every((item) => Number.isSafeInteger(item[key]) && item[key] >= 0) &&
+      trace.attempts.reduce((sum, item) => sum + item[key], 0) === trace[key],
+  );
+}

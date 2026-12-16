@@ -72,6 +72,9 @@
   import { useI18n } from 'vue-i18n';
   import { adminNavTarget, buildAdminNav, resolveActiveNavId, type AdminNavItem } from '@/view/admin/admin/adminNav.ts';
 
+  import { useAssistantRoot } from '../components/aiOperations/assistantRoot';
+
+  const rootId = useAssistantRoot();
   const { t } = useI18n();
   const route = useRoute();
 
@@ -102,6 +105,10 @@
       communityModerationTitle: t('communityChatModerationAdmin.navTitle'),
       supportManagementTitle: t('adminSupport.title'),
       manorManagementTitle: t('manorAdmin.title'),
+      capabilityTitle: t('aiCenter.capabilities'),
+      usageTitle: t('modelUsage.title'),
+      evaluationTitle: t('aiCenter.evaluations'),
+      assistantTitle: rootId.value ? t('assistantAdmin.title') : undefined,
       agentAccessTitle: t('adminAgentAccess.title'),
     }),
   );
@@ -122,6 +129,10 @@
       apiLog: icon.infrastructure.logs,
       logCleanup: icon.userCenter.menu.trash,
       agentLog: icon.ai.ask,
+      assistantAdmin: icon.ai.conversations,
+      aiCapabilities: icon.settings.ai,
+      aiUsage: icon.settings.ai,
+      aiEvaluations: icon.infrastructure.overview,
       agentAccess: icon.settings.agent,
       knowledgeBase: icon.userCenter.menu.help,
       productInsights: icon.growth.rank,

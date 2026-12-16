@@ -6,7 +6,10 @@ import {
   resolveActiveNavId,
   type AdminNavEntry,
 } from './adminNav';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { RoleEnum } from '@/config/bookmarkCfg';
 import adminRouter from '@/router/modules/admin';
+import knowledgeBase from '@/router/modules/knowledgeBase';
 
 /**
  * 手机端常驻菜单应覆盖的路由。取自 router/modules/admin.ts 的顶级（扁平）路由
@@ -25,6 +28,7 @@ const MOBILE_ROUTES = new Set([
   '/communityChatModeration',
   '/agentLog',
   '/agentAccess',
+  '/knowledgeBase',
   '/productInsights',
   '/conversion',
   '/supportManagement',
@@ -46,12 +50,16 @@ const ICONS = {
   server: 'i-server',
 };
 
-function nav(pendingOpinion = 0, pendingSecurity = 0, pendingModeration = 0) {
+function nav(pendingOpinion = 0, pendingSecurity = 0, pendingModeration = 0, assistantTitle?: string) {
   return buildAdminNav({
     icons: ICONS,
     pendingOpinion,
     pendingSecurity,
     pendingModeration,
+    assistantTitle,
+    capabilityTitle:'AI 能力中心',
+    usageTitle: '模型与用量',
+    evaluationTitle:'AI 评测中心',
     actionCenterTitle: '待处理中心',
     adminAuditTitle: '管理员操作审计',
     productInsightsTitle: '产品运营分析',
@@ -300,11 +308,11 @@ describe('手机后台菜单', () => {
     }
   });
 
-  it('手机上不可达的模块不进手机菜单', () => {
+  it('手机支持独立知识库，仍排除不适用的模块', () => {
     const ids = mobile()
       .flatMap((group) => group.items)
       .map((item) => item.id);
-    expect(ids).not.toContain('knowledgeBase');
+    expect(ids).toContain('knowledgeBase');
     expect(ids).not.toContain('pointsOps');
   });
 
@@ -329,4 +337,50 @@ describe('社区治理后台路由', () => {
     expect(moderationMobileRoute?.meta?.requireAuth).toBe(true);
     expect(moderationMobileRoute?.meta?.roles).toHaveLength(1);
   });
+});
+
+it('仅本人 Root 获得官方助手管理入口，外部 MCP 仍有独立入口', () => {
+  const ids = (title?: string) => allItems(nav(0, 0, 0, title)).map((item) => item.id);
+  expect(ids()).not.toContain('assistantAdmin');
+  const root = ids('Assistant');
+  const i = root.indexOf('agentLog');
+  expect(root.slice(i, i + 6)).toEqual([
+    'agentLog',
+    'assistantAdmin',
+    'aiCapabilities',
+    'aiUsage',
+    'aiEvaluations',
+    'agentAccess',
+  ]);
+  for (const id of ['aiCapabilities', 'aiUsage', 'aiEvaluations']) {
+    expect(ids()).not.toContain(id);
+    expect(adminRouter.find((r) => r.path === id)?.meta?.roles).toHaveLength(1);
+    expect(adminRouter.find((r) => r.path === '/admin')?.children?.some((r) => r.path === id)).toBe(true);
+  }
+  expect(adminRouter.find((r) => r.path === 'assistantAdmin')?.meta?.roles).toHaveLength(1);
+  expect(adminRouter.find((r) => r.path === '/admin')?.children?.some((r) => r.path === 'assistantAdmin')).toBe(true);
+});
+
+it('M12 旧反馈链接在桌面和手机回到运行中心，七个管理入口保留本人 Root 路由限制', async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', children: [...adminRouter, knowledgeBase] }],
+  });
+  const visited: string[] = [];
+  // 在加载业务组件之前检查重定向后的实际目标与继承的权限。
+  router.beforeEach((to) => {
+    expect(to.meta).toMatchObject({ requireAuth: true, roles: [RoleEnum.Root] });
+    visited.push(to.path);
+    return false;
+  });
+  for (const prefix of ['/admin/', '/']) {
+    await router.push(prefix + 'aiFeedback');
+    expect(visited.at(-1)).toBe(prefix + 'agentLog');
+    for (const id of ['agentLog', 'assistantAdmin', 'aiCapabilities', 'aiUsage', 'aiEvaluations', 'agentAccess']) {
+      await router.push(prefix + id);
+      expect(visited.at(-1)).toBe(prefix + id);
+    }
+  }
+  await router.push('/knowledgeBase');
+  expect(visited.at(-1)).toBe('/knowledgeBase');
 });

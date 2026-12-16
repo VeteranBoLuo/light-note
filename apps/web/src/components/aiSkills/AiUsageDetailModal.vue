@@ -9,7 +9,7 @@
     fullscreen-mobile
   >
     <div v-if="loading && !detail" class="detail-state" role="status" aria-live="polite">
-      <BLoading inline :loading="true" :title="t('settings.ai.usage.detail.loading')" />
+      <BLoading delayed inline :loading="true" :title="t('settings.ai.usage.detail.loading')" />
     </div>
 
     <div v-else-if="errorCode && !detail" class="detail-state detail-state--error" role="alert">

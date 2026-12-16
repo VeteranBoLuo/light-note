@@ -1,5 +1,6 @@
 <template>
   <AdminDataPage
+    v-if="rootId"
     class="ai-operations-page"
     layout="scroll"
     :eyebrow="t('aiOperations.eyebrow')"
@@ -8,7 +9,7 @@
     :toolbar-hint="t('aiOperations.toolbarHint')"
   >
     <template #actions>
-      <BButton type="primary" :loading="refreshing" @click="refreshAll">
+      <BButton type="primary" :loading="!!refreshHint" :disabled="refreshing" :aria-busy="refreshing || undefined" @click="refreshAll">
         <SvgIcon v-if="!refreshing" :src="icon.infrastructure.refresh" size="15" aria-hidden="true" />
         {{ t('aiOperations.refresh') }}
       </BButton>
@@ -133,7 +134,7 @@
     </template>
 
     <template #summary>
-      <template v-if="!executions.length && listLoading">{{ t('aiOperations.executions.loadingCount') }}</template>
+      <template v-if="!executions.length && listLoading">{{ listHint }}</template>
       <template v-else-if="!executions.length && listError">{{
         t('aiOperations.executions.resultUnavailable')
       }}</template>
@@ -146,7 +147,7 @@
     </div>
 
     <BCard v-if="initialLoading" class="operations-state-card" variant="panel">
-      <BLoading inline :loading="true" :title="t('aiOperations.loading')" />
+      <BLoading delayed inline :loading="true" :title="t('aiOperations.loading')" />
     </BCard>
 
     <BCard v-else-if="initialError" class="operations-state-card operations-state-card--error" variant="panel">
@@ -280,11 +281,11 @@
             <h3 id="ai-operations-executions-title">{{ t('aiOperations.executions.title') }}</h3>
             <p>{{ t('aiOperations.executions.privacy') }}</p>
           </div>
-          <BLoading v-if="listLoading && executions.length" inline :loading="true" />
+          <BLoading delayed v-if="listLoading && executions.length" inline :loading="true" />
         </header>
 
         <BCard v-if="!executions.length && listLoading" class="operations-list-state" variant="panel">
-          <BLoading inline :loading="true" :title="t('aiOperations.loading')" />
+          <BLoading delayed inline :loading="true" :title="t('aiOperations.loading')" />
         </BCard>
 
         <BCard v-else-if="!executions.length" class="operations-list-state" variant="panel">
@@ -304,7 +305,7 @@
             :data="executions"
             :columns="columns"
             :row-clickable="true"
-            :loading="listLoading"
+            :loading="listLoading" :show-loading-indicator="!!listHint"
             :has-more="hasMore"
             :row-height="68"
             @load-more="loadMoreExecutions"
@@ -312,8 +313,8 @@
           >
             <template #bodyCell="{ column, record }">
               <div v-if="column.key === 'action'" class="operations-cell-main">
-                <strong>{{ actionLabel(record.labelKey) }}</strong>
-                <span>{{ moduleLabel(record.module) }} · {{ shortExecutionId(record.id) }}</span>
+                <strong>{{ actionLabel(record) }}</strong>
+                <span>{{ executionModule(record) }} · {{ shortExecutionId(record.id) }}</span>
               </div>
               <div v-else-if="column.key === 'actor'" class="operations-cell-main">
                 <strong>{{ actorName(record.actor) }}</strong>
@@ -346,11 +347,11 @@
               </time>
               <BTooltip
                 v-else-if="column.key === 'detail'"
-                :title="t('aiOperations.executions.openDetail', { action: actionLabel(record.labelKey) })"
+                :title="t('aiOperations.executions.openDetail', { action: actionLabel(record) })"
               >
                 <BButton
                   class="operations-row-action"
-                  :aria-label="t('aiOperations.executions.openDetail', { action: actionLabel(record.labelKey) })"
+                  :aria-label="t('aiOperations.executions.openDetail', { action: actionLabel(record) })"
                   @click.stop="openDetail(record)"
                 >
                   <SvgIcon :src="icon.ai.sourceArrow" size="15" aria-hidden="true" />
@@ -377,13 +378,13 @@
               </template>
               <div class="operations-mobile-row">
                 <div class="operations-mobile-row__head">
-                  <strong>{{ actionLabel(record.labelKey) }}</strong>
+                  <strong>{{ actionLabel(record) }}</strong>
                   <BChip :tone="aiOperationsStatusTone(record.status)" size="small">{{
                     statusLabel(record.status)
                   }}</BChip>
                 </div>
                 <span
-                  >{{ moduleLabel(record.module) }} ·
+                  >{{ executionModule(record) }} ·
                   {{ actorsDiffer(record) ? actorSubjectLabel(record) : actorName(record.actor) }} ·
                   {{ formatDateTime(record.createdAt) }}</span
                 >
@@ -407,7 +408,7 @@
             </MobileListRow>
           </MobileListSurface>
           <div class="operations-mobile-more">
-            <BButton v-if="hasMore" :loading="listLoading" @click="loadMoreExecutions">
+            <BButton v-if="hasMore" :loading="!!listHint" :disabled="listLoading" :aria-busy="listLoading || undefined" @click="loadMoreExecutions">
               {{ t('aiOperations.executions.loadMore') }}
             </BButton>
             <span v-else>{{ t('aiOperations.executions.noMore') }}</span>
@@ -425,7 +426,12 @@
     </template>
   </AdminDataPage>
 
+  <AssistantTaskDrawer
+    :execution-id="detailVisible && selectedExecution?.surface === 'assistant' ? selectedExecution.id : ''"
+    @close="detailVisible = false"
+  />
   <AiUsageDetailModal
+    v-if="selectedExecution?.surface !== 'assistant'"
     v-model:visible="detailVisible"
     :execution="selectedExecution"
     detail-endpoint="/api/admin/ai-operations/executions/detail"
@@ -433,12 +439,15 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
   import { useUiDensity } from '@/composables/useUiDensity';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
   import { apiBasePost } from '@/http/request';
   import { bookmarkStore } from '@/store';
+  import { useAssistantRoot } from './assistantRoot';
+  import AssistantTaskDrawer from './AssistantTaskDrawer.vue';
   import icon from '@/config/icon';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
   import AiUsageDetailModal from '@/components/aiSkills/AiUsageDetailModal.vue';
@@ -498,6 +507,7 @@
   const { dimension } = useUiDensity();
   const route = useRoute();
   const bookmark = bookmarkStore();
+  const rootId = useAssistantRoot();
   const tableRef = ref<InstanceType<typeof BTable> | null>(null);
   const overview = ref<AiOperationsOverview | null>(null);
   const overviewLoading = ref(false);
@@ -520,7 +530,7 @@
   let linkedExecutionHandled = false;
 
   const linkedExecutionId = String(route.query.executionId || '').trim();
-  const linkedKeyword = String(route.query.requestId || linkedExecutionId || '')
+  const linkedKeyword = String(route.query.requestId || linkedExecutionId || (route.query.capability ? 'cap:' + route.query.capability : ''))
     .trim()
     .slice(0, 80);
   const filters = reactive({
@@ -769,6 +779,7 @@
   }
 
   function openDetail(record: AiOperationsExecution) {
+    if (!rootId.value) return;
     selectedExecution.value = record;
     detailVisible.value = true;
   }
@@ -850,7 +861,12 @@
     return t(`settings.ai.usage.modules.${aiUsageModuleKey(module, true)}`);
   }
 
-  function actionLabel(labelKey: string) {
+  function executionModule(record: AiOperationsExecution) {
+    return record.surface === 'assistant' ? t('aiOperations.assistant.readOnly') : moduleLabel(record.module);
+  }
+
+  function actionLabel({ surface, labelKey }: AiOperationsExecution) {
+    if (surface === 'assistant') return t('aiOperations.assistant.name');
     return t(`settings.ai.usage.actions.${labelKey || 'otherAiAction'}`);
   }
 
@@ -906,20 +922,38 @@
     if (!visible) selectedExecution.value = null;
   });
 
-  onMounted(() => {
-    void Promise.all([
-      loadOverview({ preserve: false }),
-      loadExecutions({ reset: true, preserve: false }),
-      fetchBalance(false),
-    ]);
-  });
-
-  onBeforeUnmount(() => {
+  function invalidateRequests() {
     overviewSequence += 1;
     listSequence += 1;
     balanceSequence += 1;
     if (keywordTimer !== null) window.clearTimeout(keywordTimer);
-  });
+  }
+
+  // 切换身份立即撤下原账号的详情，迟到的请求不再回填列表或余额。
+  watch(
+    rootId,
+    (id, previous) => {
+      invalidateRequests();
+      detailVisible.value = false;
+      selectedExecution.value = null;
+      overview.value = null;
+      balance.value = null;
+      executions.value = [];
+      seenProviders.value = [];
+      if (previous) {
+        filters.keyword = '';
+        linkedExecutionHandled = true;
+      }
+      if (id) {
+        void Promise.all([loadOverview(), loadExecutions({ reset: true }), fetchBalance(false)]);
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  );
+
+  onBeforeUnmount(invalidateRequests);
+  const listHint = useLoadingHint(() => listLoading.value, 'aiOperations.executions.loadingCount');
+  const refreshHint = useLoadingHint(() => refreshing.value);
 </script>
 
 <style scoped lang="less">

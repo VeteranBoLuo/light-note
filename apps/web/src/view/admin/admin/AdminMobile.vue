@@ -73,6 +73,9 @@
     type AdminMobileMenuItem,
   } from '@/view/admin/admin/adminNav.ts';
 
+  import { useAssistantRoot } from '../components/aiOperations/assistantRoot';
+
+  const rootId = useAssistantRoot();
   const { t } = useI18n();
   const goBack = () => returnToPreviousPage(router, '/personCenter');
   const pendingOpinion = ref(0);
@@ -102,6 +105,10 @@
       communityModerationTitle: t('communityChatModerationAdmin.navTitle'),
       supportManagementTitle: t('adminSupport.title'),
       manorManagementTitle:t('manorAdmin.title'),
+      capabilityTitle: t('aiCenter.capabilities'),
+      usageTitle: t('modelUsage.title'),
+      evaluationTitle: t('aiCenter.evaluations'),
+      assistantTitle: rootId.value ? t('assistantAdmin.title') : undefined,
       agentAccessTitle: t('adminAgentAccess.title'),
     }),
   );
@@ -148,14 +155,10 @@
 
 <style lang="less" scoped>
   :deep(.phone-container) {
-    padding-inline: var(--mobile-page-gutter, 14px);
+    --phone-gutter: var(--mobile-page-gutter, 14px);
     background: var(--surface-page-bg);
   }
 
-  :deep(.phone-navigation),
-  :deep(.phone-body) {
-    width: calc(100% - 28px);
-  }
 
   :deep(.phone-body) {
     padding-top: 8px;

@@ -17,7 +17,7 @@
           t('settings.ai.usage.refresh')
         }}</BButton>
       </div>
-      <BLoading v-if="loading && !data" inline :loading="true" :title="t('settings.ai.usage.detail.loading')" />
+      <BLoading delayed v-if="loading && !data" inline :loading="true" :title="t('settings.ai.usage.detail.loading')" />
       <div v-if="error" role="alert" class="run-error">
         {{ t('settings.ai.usage.detail.errorDescription') }}
         <BButton size="small" @click="load">{{ t('settings.ai.usage.retry') }}</BButton>

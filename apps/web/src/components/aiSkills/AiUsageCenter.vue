@@ -33,7 +33,7 @@
     </div>
 
     <div v-else-if="loading && !data" class="usage-state usage-state--loading" role="status" aria-live="polite">
-      <BLoading inline :loading="true" :title="t('settings.ai.usage.loadingTitle')" />
+      <BLoading delayed inline :loading="true" :title="t('settings.ai.usage.loadingTitle')" />
     </div>
 
     <div v-else class="usage-details">

@@ -42,7 +42,7 @@
       </nav>
       <div class="agent-contract-detail">
         <div v-if="loading" class="agent-state">
-          <BLoading :loading="true" inline :title="t('agentIntegration.loading')" />
+          <BLoading delayed :loading="true" inline :title="t('agentIntegration.loading')" />
         </div>
         <div v-else-if="failed" class="agent-state" role="status">
           <p>{{ t('agentIntegration.loadFailed') }}</p>

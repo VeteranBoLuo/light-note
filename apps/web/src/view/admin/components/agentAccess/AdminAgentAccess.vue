@@ -1,13 +1,15 @@
 <template>
   <AdminDataPage
+    v-if="root"
+    class="center-page"
     appearance="workspace"
     layout="scroll"
-    :back-action="selected ? closeUser : undefined"
+    :back-action="selected ? closeUser : detail ? closeDetail : undefined"
     :title="selected ? userLabel(selected) : t('adminAgentAccess.title')"
     :subtitle="
       selected
         ? t('adminAgentAccess.userSummary', { id: selected.id, count: selected.grantCount })
-        : t('adminAgentAccess.subtitle')
+        : label('qualityIntro')
     "
   >
     <template v-if="selected && !mobile" #actions>
@@ -17,209 +19,238 @@
       </BButton>
     </template>
 
-    <template v-if="!selected" #metrics>
-      <li v-for="metric in metrics" :key="metric.key" class="admin-stat-card">
-        <span class="admin-stat-label">{{ t('adminAgentAccess.metrics.' + metric.key) }}</span>
-        <strong class="admin-stat-value">{{ metric.value == null ? '—' : n(metric.value) }}</strong>
-      </li>
+    <template v-else-if="!mobile" #actions>
+      <BButton type="text" trailing-chevron @click="catalog()">{{ label('catalog') }}</BButton>
+      <BButton :leading-icon="icon.infrastructure.refresh" @click="refresh">{{ label('refresh') }}</BButton>
     </template>
-
-    <section v-if="!selected" ref="usersPanel" class="agent-access-panel" :aria-label="t('adminAgentAccess.users')">
-      <div class="agent-access-bar">
-        <div class="agent-access-section-title">
-          <h3>{{ t('adminAgentAccess.users') }}</h3>
-          <span v-if="users.items.value.length" class="agent-access-secondary" aria-live="polite">
-            {{
-              t(users.hasMore.value ? 'adminAgentAccess.usersLoaded' : 'adminAgentAccess.usersCount', {
-                count: n(users.items.value.length),
-              })
-            }}
-          </span>
-        </div>
-        <div class="agent-access-controls agent-access-user-controls">
-          <BInput
-            v-model:value="keyword"
-            clearable
-            class="agent-access-search"
-            :maxlength="128"
-            :aria-label="t('adminAgentAccess.search')"
-            :placeholder="t('adminAgentAccess.search')"
-            @enter="reloadUsers"
-          />
-          <BSelect
-            v-model:value="accountState"
-            :options="accountOptions"
-            class="agent-access-select"
-            :aria-label="t('adminAgentAccess.accountStatus')"
-            @change="reloadUsers"
-          />
+    <div v-if="!selected && !detail" class="access-tabs">
+      <BTabs v-model:active-tab="section" :options="sections" />
+    </div>
+    <McpQuality
+      v-if="section === 'quality'"
+      ref="quality"
+      v-model:detail="detail"
+      @catalog="catalog"
+      @grants="
+        section = 'access';
+        detail = false;
+      "
+    />
+    <template v-else>
+      <div v-if="!selected" class="report-values panel">
+        <div v-for="metric in metrics" :key="metric.key">
+          <small>{{ mobile ? label(metric.key) : t('adminAgentAccess.metrics.' + metric.key) }}</small>
+          <strong>{{ metric.value == null ? '—' : n(metric.value) }}</strong>
         </div>
       </div>
-      <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
-      <AgentAccessRecords
-        :rows="users.items.value"
-        :columns="userColumns"
-        :mobile="mobile"
-        :label="t('adminAgentAccess.users')"
-        :empty="t('adminAgentAccess.emptyUsers')"
-        :loading="users.loading.value"
-        :failed="users.failed.value"
-        :has-more="users.hasMore.value"
-        @more="users.loadMore"
-        @retry="retry(users)"
-      >
-        <template #cell="{ row, field }">
-          <div v-if="field === 'user'" class="agent-access-identity">
-            <span class="agent-access-avatar" aria-hidden="true">{{ Array.from(userLabel(row))[0] }}</span>
-            <div class="agent-access-value"
-              ><strong>{{ userLabel(row) }}</strong
-              ><small>{{ row.id }}</small></div
-            >
-          </div>
-          <div v-else-if="field === 'counts'" class="agent-access-value">
-            <strong>{{ t('adminAgentAccess.grantNumber', { count: n(row.connected + row.pending) }) }}</strong>
-            <small>{{
-              row.connected || row.pending
-                ? t('adminAgentAccess.grantBreakdown', { connected: n(row.connected), pending: n(row.pending) })
-                : t('adminAgentAccess.inactiveOnly')
-            }}</small>
-          </div>
-          <span v-else-if="field === 'lastCall'" class="agent-access-time">{{ lastCallTime(row.lastCallAt) }}</span>
-          <BButton v-else type="text" :data-owner-id="row.id" @click="openUser(row)">
-            {{ t('adminAgentAccess.viewUser') }}
-            <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
-          </BButton>
-        </template>
-      </AgentAccessRecords>
-    </section>
 
-    <template v-else>
-      <p v-if="mobile" class="agent-access-detail-meta">
-        {{ t('adminAgentAccess.userSummary', { id: selected.id, count: selected.grantCount }) }}
-      </p>
-      <section class="agent-access-panel" :aria-label="t('adminAgentAccess.userDetail')">
-        <BTabs
-          v-model:active-tab="activeTab"
-          :options="tabOptions"
-          class="agent-access-tabs"
-          :aria-label="t('adminAgentAccess.userDetail')"
-        />
-        <div v-if="activeTab === 'grants'" role="tabpanel" :aria-label="t('adminAgentAccess.grants')">
-          <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
-          <AgentAccessRecords
-            :rows="grants.items.value"
-            :columns="grantColumns"
-            :mobile="mobile"
-            :label="t('adminAgentAccess.grants')"
-            :empty="t('adminAgentAccess.emptyGrants')"
-            :loading="grants.loading.value"
-            :failed="grants.failed.value"
-            :has-more="grants.hasMore.value"
-            @more="grants.loadMore"
-            @retry="retry(grants)"
-          >
-            <template #cell="{ row, field }">
-              <div v-if="field === 'grant'" class="agent-access-value">
-                <strong>{{ grantLabel(row) }}</strong>
-                <small :title="row.id"
-                  >{{ shortId(row.id) }} · {{ t('adminAgentAccess.createdAt', { time: time(row.createdAt) }) }}</small
-                >
-              </div>
-              <BChip v-else-if="field === 'state'" :tone="grantTone(row.state)">{{
-                t('adminAgentAccess.states.' + row.state)
-              }}</BChip>
-              <span v-else-if="field === 'expires'" class="agent-access-time">
-                {{ row.expiresAt ? time(row.expiresAt) : t('adminAgentAccess.permanent') }}
-              </span>
-              <span v-else-if="field === 'lastCall'" class="agent-access-time">{{ lastCallTime(row.lastCallAt) }}</span>
-              <BButton v-else type="text" @click="openGrantCalls(row.id)">
-                {{ t('adminAgentAccess.viewCalls') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
-              </BButton>
-            </template>
-          </AgentAccessRecords>
-        </div>
-        <div v-else role="tabpanel" :aria-label="t('adminAgentAccess.calls')">
-          <div class="agent-access-bar agent-access-call-bar">
-            <div class="agent-access-controls">
-              <label
-                ><span>{{ t('adminAgentAccess.grant') }}</span>
-                <BSelect
-                  v-model:value="grantId"
-                  :options="grantOptions"
-                  class="agent-access-select"
-                  :aria-label="t('adminAgentAccess.grant')"
-                />
-              </label>
-              <label
-                ><span>{{ t('adminAgentAccess.period') }}</span>
-                <BSelect
-                  v-model:value="days"
-                  :options="dayOptions"
-                  class="agent-access-select"
-                  :aria-label="t('adminAgentAccess.period')"
-                />
-              </label>
-              <label
-                ><span>{{ t('adminAgentAccess.result') }}</span>
-                <BSelect
-                  v-model:value="callResult"
-                  :options="resultOptions"
-                  class="agent-access-select"
-                  :aria-label="t('adminAgentAccess.result')"
-                />
-              </label>
-            </div>
-            <span v-if="calls.items.value.length" class="agent-access-secondary" aria-live="polite">
+      <section
+        v-if="!selected"
+        ref="usersPanel"
+        class="agent-access-panel account-list"
+        :aria-label="t('adminAgentAccess.users')"
+      >
+        <div class="agent-access-bar">
+          <div class="agent-access-section-title">
+            <h3>{{ t('adminAgentAccess.users') }}</h3>
+            <span v-if="users.items.value.length" class="agent-access-secondary" aria-live="polite">
               {{
-                t(calls.hasMore.value ? 'adminAgentAccess.callsLoaded' : 'adminAgentAccess.callsCount', {
-                  count: n(calls.items.value.length),
+                t(users.hasMore.value ? 'adminAgentAccess.usersLoaded' : 'adminAgentAccess.usersCount', {
+                  count: n(users.items.value.length),
                 })
               }}
             </span>
           </div>
-          <AgentAccessRecords
-            :rows="calls.items.value"
-            :columns="callColumns"
-            :mobile="mobile"
-            :label="t('adminAgentAccess.calls')"
-            :empty="t('adminAgentAccess.emptyCalls')"
-            :loading="calls.loading.value"
-            :failed="calls.failed.value"
-            :has-more="calls.hasMore.value"
-            @more="calls.loadMore"
-            @retry="retry(calls)"
-          >
-            <template #cell="{ row, field }">
-              <div v-if="field === 'tool'" class="agent-access-value">
-                <strong>{{ toolLabel(row) }}</strong>
-                <small v-if="toolLabel(row) !== row.tool"
-                  ><code>{{ row.tool }}</code></small
-                >
-              </div>
-              <div v-else-if="field === 'grant'" class="agent-access-value">
-                <span>{{ callGrantLabel(row.grantId) }}</span>
-                <small v-if="row.grantId" :title="row.grantId">{{ shortId(row.grantId) }}</small>
-              </div>
-              <div v-else-if="field === 'result'" class="agent-access-value">
-                <BChip :tone="row.outcome === 'ok' ? 'success' : 'danger'">
-                  {{ t(getMcpOutcomeLabelKey(row.outcome)) }}
-                </BChip>
-                <small v-if="row.outcome !== 'ok'"
-                  ><code>{{ row.outcome }}</code></small
-                >
-              </div>
-              <div v-else-if="field === 'time'" class="agent-access-value">
-                <span class="agent-access-time">{{ time(row.requestTime, true) }}</span>
-                <AdminRequestTrace v-if="!mobile" :request-id="row.requestId" />
-              </div>
-              <AdminRequestTrace v-else-if="field === 'request'" :request-id="row.requestId" />
-              <span v-else>{{ row.durationMs == null ? '—' : n(row.durationMs) + ' ms' }}</span>
-            </template>
-          </AgentAccessRecords>
+          <div class="agent-access-controls agent-access-user-controls">
+            <BInput
+              v-model:value="keyword"
+              clearable
+              class="agent-access-search"
+              :maxlength="128"
+              :aria-label="t('adminAgentAccess.search')"
+              :placeholder="t('adminAgentAccess.search')"
+              @enter="reloadUsers"
+            />
+            <BSelect
+              v-model:value="accountState"
+              :options="accountOptions"
+              class="agent-access-select"
+              :aria-label="t('adminAgentAccess.accountStatus')"
+              @change="reloadUsers"
+            />
+          </div>
         </div>
+        <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
+        <AgentAccessRecords
+          :rows="users.items.value"
+          :columns="userColumns"
+          :mobile="mobile"
+          :label="t('adminAgentAccess.users')"
+          :empty="t('adminAgentAccess.emptyUsers')"
+          :loading="users.loading.value"
+          :failed="users.failed.value"
+          :has-more="users.hasMore.value"
+          @more="users.loadMore"
+          @retry="retry(users)"
+        >
+          <template #cell="{ row, field }">
+            <div v-if="field === 'user'" class="agent-access-identity">
+              <span class="agent-access-avatar" aria-hidden="true">{{ Array.from(userLabel(row))[0] }}</span>
+              <div class="agent-access-value"
+                ><strong>{{ userLabel(row) }}</strong
+                ><small>{{ row.id }}</small></div
+              >
+            </div>
+            <div v-else-if="field === 'counts'" class="agent-access-value">
+              <strong v-if="!mobile">{{
+                t('adminAgentAccess.grantNumber', { count: n(row.connected + row.pending) })
+              }}</strong>
+              <small>{{
+                row.connected || row.pending
+                  ? t('adminAgentAccess.grantBreakdown', { connected: n(row.connected), pending: n(row.pending) })
+                  : t('adminAgentAccess.inactiveOnly')
+              }}</small>
+            </div>
+            <span v-else-if="field === 'lastCall'" class="agent-access-time">{{ lastCallTime(row.lastCallAt) }}</span>
+            <BButton v-else type="text" :data-owner-id="row.id" @click="openUser(row)">
+              {{ t('adminAgentAccess.viewUser') }}
+              <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+            </BButton>
+          </template>
+        </AgentAccessRecords>
       </section>
+
+      <template v-else>
+        <p v-if="mobile" class="agent-access-detail-meta">
+          {{ t('adminAgentAccess.userSummary', { id: selected.id, count: selected.grantCount }) }}
+        </p>
+        <section class="agent-access-panel" :aria-label="t('adminAgentAccess.userDetail')">
+          <BTabs
+            v-model:active-tab="activeTab"
+            :options="tabOptions"
+            class="agent-access-tabs"
+            :aria-label="t('adminAgentAccess.userDetail')"
+          />
+          <div v-if="activeTab === 'grants'" role="tabpanel" :aria-label="t('adminAgentAccess.grants')">
+            <p class="agent-access-activity-hint">{{ t('adminAgentAccess.lastCallHint') }}</p>
+            <AgentAccessRecords
+              :rows="grants.items.value"
+              :columns="grantColumns"
+              :mobile="mobile"
+              :label="t('adminAgentAccess.grants')"
+              :empty="t('adminAgentAccess.emptyGrants')"
+              :loading="grants.loading.value"
+              :failed="grants.failed.value"
+              :has-more="grants.hasMore.value"
+              @more="grants.loadMore"
+              @retry="retry(grants)"
+            >
+              <template #cell="{ row, field }">
+                <div v-if="field === 'grant'" class="agent-access-value">
+                  <strong>{{ grantLabel(row) }}</strong>
+                  <small :title="row.id"
+                    >{{ shortId(row.id) }} · {{ t('adminAgentAccess.createdAt', { time: time(row.createdAt) }) }}</small
+                  >
+                </div>
+                <BChip v-else-if="field === 'state'" :tone="grantTone(row.state)">{{
+                  t('adminAgentAccess.states.' + row.state)
+                }}</BChip>
+                <span v-else-if="field === 'expires'" class="agent-access-time">
+                  {{ row.expiresAt ? time(row.expiresAt) : t('adminAgentAccess.permanent') }}
+                </span>
+                <span v-else-if="field === 'lastCall'" class="agent-access-time">{{
+                  lastCallTime(row.lastCallAt)
+                }}</span>
+                <BButton v-else type="text" @click="openGrantCalls(row.id)">
+                  {{ t('adminAgentAccess.viewCalls') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+                </BButton>
+              </template>
+            </AgentAccessRecords>
+          </div>
+          <div v-else role="tabpanel" :aria-label="t('adminAgentAccess.calls')">
+            <div class="agent-access-bar agent-access-call-bar">
+              <div class="agent-access-controls">
+                <label
+                  ><span>{{ t('adminAgentAccess.grant') }}</span>
+                  <BSelect
+                    v-model:value="grantId"
+                    :options="grantOptions"
+                    class="agent-access-select"
+                    :aria-label="t('adminAgentAccess.grant')"
+                  />
+                </label>
+                <label
+                  ><span>{{ t('adminAgentAccess.period') }}</span>
+                  <BSelect
+                    v-model:value="days"
+                    :options="dayOptions"
+                    class="agent-access-select"
+                    :aria-label="t('adminAgentAccess.period')"
+                  />
+                </label>
+                <label
+                  ><span>{{ t('adminAgentAccess.result') }}</span>
+                  <BSelect
+                    v-model:value="callResult"
+                    :options="resultOptions"
+                    class="agent-access-select"
+                    :aria-label="t('adminAgentAccess.result')"
+                  />
+                </label>
+              </div>
+              <span v-if="calls.items.value.length" class="agent-access-secondary" aria-live="polite">
+                {{
+                  t(calls.hasMore.value ? 'adminAgentAccess.callsLoaded' : 'adminAgentAccess.callsCount', {
+                    count: n(calls.items.value.length),
+                  })
+                }}
+              </span>
+            </div>
+            <AgentAccessRecords
+              :rows="calls.items.value"
+              :columns="callColumns"
+              :mobile="mobile"
+              :label="t('adminAgentAccess.calls')"
+              :empty="t('adminAgentAccess.emptyCalls')"
+              :loading="calls.loading.value"
+              :failed="calls.failed.value"
+              :has-more="calls.hasMore.value"
+              @more="calls.loadMore"
+              @retry="retry(calls)"
+            >
+              <template #cell="{ row, field }">
+                <div v-if="field === 'tool'" class="agent-access-value">
+                  <strong>{{ toolLabel(row) }}</strong>
+                  <small v-if="toolLabel(row) !== row.tool"
+                    ><code>{{ row.tool }}</code></small
+                  >
+                </div>
+                <div v-else-if="field === 'grant'" class="agent-access-value">
+                  <span>{{ callGrantLabel(row.grantId) }}</span>
+                  <small v-if="row.grantId" :title="row.grantId">{{ shortId(row.grantId) }}</small>
+                </div>
+                <div v-else-if="field === 'result'" class="agent-access-value">
+                  <BChip :tone="row.outcome === 'ok' ? 'success' : 'danger'">
+                    {{ t(getMcpOutcomeLabelKey(row.outcome)) }}
+                  </BChip>
+                  <small v-if="row.outcome !== 'ok'"
+                    ><code>{{ row.outcome }}</code></small
+                  >
+                </div>
+                <div v-else-if="field === 'time'" class="agent-access-value">
+                  <span class="agent-access-time">{{ time(row.requestTime, true) }}</span>
+                  <AdminRequestTrace v-if="!mobile" :request-id="row.requestId" />
+                </div>
+                <AdminRequestTrace v-else-if="field === 'request'" :request-id="row.requestId" />
+                <span v-else>{{ row.durationMs == null ? '—' : n(row.durationMs) + ' ms' }}</span>
+              </template>
+            </AgentAccessRecords>
+          </div>
+        </section>
+      </template>
     </template>
   </AdminDataPage>
+  <p v-else role="alert">{{ label('denied') }}</p>
 </template>
 
 <script setup lang="ts">
@@ -255,6 +286,31 @@
   import { getMcpOutcomeLabelKey } from '@/utils/apiLogPresentation';
   import AgentAccessRecords from './AgentAccessRecords.vue';
 
+  import { useRouter } from 'vue-router';
+  import { useAssistantRoot } from '../aiOperations/assistantRoot';
+  import { useReportLabels } from '../aiOperations/useReport';
+  import McpQuality from './McpQuality.vue';
+  const root = useAssistantRoot(),
+    router = useRouter(),
+    { label } = useReportLabels();
+  const section = ref('access'),
+    detail = ref(false),
+    quality = ref<InstanceType<typeof McpQuality>>();
+  const sections = computed(() => ['access', 'quality'].map((key) => ({ key, label: label(key) })));
+  function catalog(tool?: string) {
+    if (root.value)
+      void router.push({ path: (mobile.value ? '/' : '/admin/') + 'aiCapabilities', query: tool ? { mcp: tool } : {} });
+  }
+  function closeDetail() {
+    quality.value?.close();
+  }
+  function refresh() {
+    if (section.value === 'quality') quality.value?.reload();
+    else {
+      appliedSearch = undefined;
+      reloadUsers();
+    }
+  }
   const { t, n, locale } = useI18n();
   const mobile = useMobileLayout();
   const keyword = ref('');
@@ -322,9 +378,9 @@
   });
   const userColumns = computed(() => ['user', 'counts', 'lastCall', 'action'].map(column));
   const grantColumns = computed(() => ['grant', 'state', 'expires', 'lastCall', 'action'].map(column));
-  const callColumns = computed(() => [
-    'tool', 'grant', 'result', 'time', 'duration', ...(mobile.value ? ['request'] : []),
-  ].map(column));
+  const callColumns = computed(() =>
+    ['tool', 'grant', 'result', 'time', 'duration', ...(mobile.value ? ['request'] : [])].map(column),
+  );
 
   const userLabel = (user: AgentAccessUser) => user.alias || t('adminAgentAccess.unnamedUser');
   const grantLabel = (grant: AgentAccessGrant) => grant.displayName || t('adminAgentAccess.unnamedGrant');
@@ -361,9 +417,11 @@
 
   let appliedSearch: string | undefined;
   function reloadUsers() {
+    if (!root.value || section.value !== 'access') return;
     const key = JSON.stringify([keyword.value.trim(), accountState.value]);
     if (appliedSearch === key) return;
     appliedSearch = key;
+    overview.value = undefined;
     void users.reload();
   }
 
@@ -402,10 +460,46 @@
   watch([activeTab, grantId, days, callResult], () => {
     if (selected.value && activeTab.value === 'calls') void calls.reload();
   });
-  reloadUsers();
+  watch(
+    [root, section],
+    ([owner], [previous]) => {
+      if (owner !== previous) {
+        keyword.value = '';
+        accountState.value = 'all';
+        grantId.value = 'all';
+      }
+      selected.value = null;
+      overview.value = undefined;
+      detail.value = false;
+      for (const list of [users, calls, grants]) {
+        list.cancel();
+        list.items.value = [];
+      }
+      appliedSearch = undefined;
+      reloadUsers();
+    },
+    { immediate: true, flush: 'sync' },
+  );
 </script>
 
 <style lang="less" scoped>
+  @import '../aiOperations/report.less';
+  .account-list :deep(.agent-mobile-fields) {
+    align-items: center;
+    gap: .ui-space(6px) [];
+    .is-wide {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .is-action {
+      grid-column: 2;
+      grid-row: 1;
+    }
+  }
+  .account-list .agent-access-time {
+    font-size: .ui-font(13px) [];
+  }
+
   .agent-access-panel {
     border: 1px solid var(--surface-border-color);
     border-radius: var(--ui-space-12, 12px);
@@ -464,7 +558,8 @@
   .agent-access-user-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    width: min(100%, calc(var(--ui-layout-240, 240px) + var(--ui-layout-160, 160px) + var(--ui-space-8, 8px)));
+    width: 100%;
+    flex: 1 1 100%;
   }
   .agent-access-select {
     max-width: 100%;

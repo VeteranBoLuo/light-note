@@ -1,5 +1,5 @@
 <template>
-  <BLoading v-if="loading && !rows.length" inline :loading="true" :title="t('adminAgentAccess.loading')" />
+  <BLoading delayed v-if="loading && !rows.length" inline :loading="true" :title="t('adminAgentAccess.loading')" />
   <div v-else-if="!rows.length && !failed" class="agent-records-notice" role="status">{{ empty }}</div>
   <template v-if="rows.length">
     <BTable v-if="!mobile" class="agent-records-table" :data="rows" :columns="columns" row-key="id">
