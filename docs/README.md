@@ -12,7 +12,7 @@
 | [design.md](./design.md)                                                   | 品牌、主题、组件、布局、交互状态和视觉验收                   | 全局设计系统或跨页面模式变化          |
 | [pitfalls.md](./pitfalls.md)                                               | 重要、反直觉且会复发的问题约束                               | 确认跨层根因且通用规范不足以防止复发  |
 | [release-acceptance.md](./release-acceptance.md)                           | 本地预览、发布门禁与上线流程                                 | 发布工具、门禁或回滚边界变化          |
-| [ai-skills.md](./ai-skills.md)                                             | 模块化 AI Skills、统一执行与计费边界                         | AI 协议、能力注册、执行或计费模型变化 |
+| [ai-skills.md](./ai-skills.md)                                             | 页面 AI、内置助手与 MCP 的授权边界，统一执行与计费 | AI 协议、权限、能力注册、执行或计费模型变化 |
 | [toolbox.md](./toolbox.md)                                                 | 知识工坊、持续工作区、处理工具、积分结算、成果及本地隐私边界 | 工具协议、任务、计费或产品规则变化    |
 | [browser-extension.md](./browser-extension.md)                             | 浏览器扩展的权限、认证、资源流程与验收                       | 扩展能力或权限变化                    |
 | [browser-extension-store-listing.md](./browser-extension-store-listing.md) | Chrome 商店提交文案与披露                                    | 商店展示、权限或数据使用变化          |
