@@ -119,13 +119,7 @@
     height: 100%;
   }
   .opinion-page--mobile :deep(.phone-container--embedded) {
-    padding: 0 var(--ui-space-20, 20px);
-  }
-  .opinion-page--mobile :deep(.phone-container--embedded .phone-navigation) {
-    height: var(--ui-layout-56, 56px);
-    flex-basis: var(--ui-layout-56, 56px);
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 600;
+    padding-bottom: 0;
   }
   .opinion-page--mobile :deep(.phone-container--embedded .phone-body) {
     padding-top: 0;

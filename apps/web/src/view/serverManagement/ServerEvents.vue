@@ -39,7 +39,7 @@
         <strong>{{ data?.filteredSummary[key === 'intent' ? 'intents' : key] ?? '—' }}</strong></span
       ></div
     >
-    <BLoading v-if="refreshing && !data" inline :loading="true" :title="t('serverManagement.eventsPage.loading')" />
+    <BLoading delayed v-if="refreshing && !data" inline :loading="true" :title="t('serverManagement.eventsPage.loading')" />
     <div v-if="error" class="events-error" role="status"
       ><SvgIcon :src="icon.message.warning" size="18" />{{
         data ? t('serverManagement.staleSnapshot') : t('serverManagement.snapshotUnavailable')
@@ -67,7 +67,7 @@
             ></article
           ></div
         >
-        <BTable v-else :data="data.items" :columns="columns" row-key="id" :loading="refreshing"
+        <BTable v-else :data="data.items" :columns="columns" row-key="id" :loading="refreshing" :show-loading-indicator="!!refreshHint"
           ><template #bodyCell="{ column, record }">
             <template v-if="column.key === 'time'">{{ formatTime(record.createTime) }}</template>
             <template v-else-if="column.key === 'action'">{{ actionLabel(record.action) }}</template>
@@ -113,6 +113,7 @@
   </InfraPage>
 </template>
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { isHostAgentServiceId } from '@lightnote/shared/host-agent-protocol';
@@ -313,6 +314,7 @@
       message.error(t('serverManagement.eventsPage.exportFailed'));
     }
   }
+  const refreshHint = useLoadingHint(() => refreshing.value);
 </script>
 <style scoped lang="less">
   .events-reason {

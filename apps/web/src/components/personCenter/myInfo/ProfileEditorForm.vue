@@ -1,22 +1,26 @@
 <template>
   <div class="unified-profile-form" :class="{ 'is-mobile-dialog': mobileDialog }">
     <div class="profile-form-body">
-      <header
+      <div
         class="profile-header"
         :class="{ 'has-cover': cover, 'is-night': cover?.dark, 'is-sail': cover?.animated === 'sail' }"
       >
         <ProfileBackgroundArt v-if="cover" :background-id="identityProfile.backgroundId" />
         <ProfileCoverAction v-if="cover" :disabled="saving" @change="openAppearance('background')" />
-        <div class="profile-toolbar">
-          <BButton v-if="isMobileLayout" type="text" icon-only :disabled="saving" :aria-label="t('common.back')" @click="requestClose()">
-            <SvgIcon :src="icon.toolbox.back" size="23" />
-          </BButton>
+        <MobilePageHeader
+          v-if="isMobileLayout"
+          class="profile-mobile-toolbar"
+          :title="t('myInfo.title')"
+          :back-disabled="saving"
+          @back="requestClose()"
+        />
+        <div v-else class="profile-toolbar">
           <h1>{{ t('myInfo.title') }}</h1>
-          <BButton v-if="!isMobileLayout" type="text" icon-only :disabled="saving" :aria-label="t('common.close')" @click="requestClose()">
+          <BButton type="text" icon-only :disabled="saving" :aria-label="t('common.close')" @click="requestClose()">
             <SvgIcon :src="icon.navigation.close" size="18" />
           </BButton>
         </div>
-      </header>
+      </div>
       <ProfileEditorIdentity
         :profile="identityProfile"
         :avatar-editable="!saving && !isGuest"
@@ -48,7 +52,7 @@
 
         <section class="community-profile-fields" v-if="user.id && user.role !== 'visitor'">
           <div v-if="!bioConflict && profile.ownLoading.value" class="profile-community-state"
-            ><BLoading inline loading :title="t('common.loading')"
+            ><BLoading delayed inline loading :title="t('common.loading')"
           /></div>
           <div v-else-if="!bioConflict && profile.ownError.value" class="profile-community-state" role="alert">
             <span>{{ t('communityChat.profile.ownLoadFailed') }}</span>
@@ -72,7 +76,7 @@
               <small>{{ bioLength }}/60</small>
             </label>
             <div v-if="bioConflict" ref="conflictPanel" class="profile-conflict" role="alert">
-              <span v-if="profile.ownLoading.value">{{ t('common.loading') }}</span>
+              <span v-if="profile.ownLoading.value">{{ profileHint }}</span>
               <template v-else-if="profile.ownError.value">
                 <span>{{ t('communityChat.profile.ownLoadFailed') }}</span>
                 <BButton type="text" @click="loadCommunity">{{ t('community.feed.retry') }}</BButton>
@@ -131,6 +135,8 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import type { AxiosError } from 'axios';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -174,6 +180,7 @@
     alias: alias.value,
     bio: bio.value,
   }));
+  const profileHint = useLoadingHint(() => profile.ownLoading.value);
   const savedAlias = ref(user.alias);
   const accountDirty = computed(() => alias.value !== savedAlias.value);
   const bioConflict = ref(false);
@@ -375,6 +382,7 @@
     display: block;
     padding-top: calc(100% * 467 / 1400);
   }
+  .profile-header.is-sail .profile-mobile-toolbar,
   .profile-header.is-sail .profile-toolbar {
     position: absolute;
     inset: 0 0 auto;
@@ -608,13 +616,16 @@
   html.light-note-mobile-rendering .unified-profile-form {
     --profile-gutter: var(--ui-space-20, 20px);
   }
-  html.light-note-mobile-rendering .profile-toolbar {
-    padding: var(--ui-space-8, 8px) var(--profile-gutter) var(--ui-space-8, 8px) var(--ui-space-6, 6px);
-    gap: var(--ui-space-4, 4px);
+  .profile-mobile-toolbar {
+    position: relative;
+    color: inherit;
   }
-  html.light-note-mobile-rendering .profile-toolbar > .b_btn:first-child {
-    width: var(--ui-control-44, 44px);
-    height: var(--ui-control-44, 44px);
+  .has-cover .profile-mobile-toolbar {
+    pointer-events: none;
+    :deep(.mobile-page-header__back) {
+      pointer-events: auto;
+    }
+    background: linear-gradient(var(--toolbar-tint), transparent);
   }
   html.light-note-mobile-rendering .unified-profile-form:not(.is-mobile-dialog) .profile-form-body {
     padding-bottom: calc(var(--ui-space-108, 108px) + env(safe-area-inset-bottom));

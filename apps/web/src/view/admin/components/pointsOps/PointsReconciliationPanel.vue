@@ -5,7 +5,7 @@
         <h2>异常与对账</h2>
         <p>发现问题只进入人工复核；系统不会自动改余额、自动封号或批量修复。</p>
       </div>
-      <BButton size="small" :loading="loading" @click="reload">重新扫描</BButton>
+      <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="reload">重新扫描</BButton>
     </div>
 
     <div class="points-recon__summary">
@@ -25,7 +25,7 @@
 
     <article class="points-recon__panel">
       <header><h3>余额差异</h3><span>基线 + 全量账本 = 预期余额</span></header>
-      <BTable :data="mismatchRows" :columns="mismatchColumns" row-key="userId" :loading="loading">
+      <BTable :data="mismatchRows" :columns="mismatchColumns" row-key="userId" :loading="loading" :show-loading-indicator="!!queryHint">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'action'">
             <BButton size="small" type="danger" @click="openCorrection(record)">创建纠正流水</BButton>
@@ -43,7 +43,7 @@
 
     <article class="points-recon__panel">
       <header><h3>规则异常</h3><span>仅提供线索，需结合用户与审计记录判断</span></header>
-      <BTable :data="anomalyRows" :columns="anomalyColumns" row-key="rowKey" :loading="loading" />
+      <BTable :data="anomalyRows" :columns="anomalyColumns" row-key="rowKey" :loading="loading" :show-loading-indicator="!!queryHint" />
     </article>
 
     <AdminRiskActionModal
@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import growthApi from '@/api/growthApi';
   import AdminRiskActionModal from '@/components/admin/AdminRiskActionModal.vue';
@@ -214,6 +215,7 @@
 
   defineExpose({ reload });
   onMounted(reload);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

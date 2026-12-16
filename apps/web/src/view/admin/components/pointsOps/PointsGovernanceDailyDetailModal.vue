@@ -56,7 +56,7 @@
         virtual
         :row-height="rowHeight"
         :overscan="8"
-        :loading="loading"
+        :loading="loading" :show-loading-indicator="!!queryHint"
         :loading-text="t('adminPointsGovernance.dailyDetail.loading')"
         :has-more="canAutoLoad"
         row-clickable
@@ -129,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import growthApi, {
@@ -315,6 +316,7 @@
     visible.value = false;
     emit('select-user', record.user);
   }
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less">

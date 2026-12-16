@@ -11,7 +11,7 @@
     @close="close"
   >
     <div class="user-360" v-auto-scrollbar>
-      <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
 
       <template v-else-if="detail">
         <header class="user-360__identity">

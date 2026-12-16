@@ -6,8 +6,8 @@
     :label="t('settings.ai.dailyBriefTitle')"
   >
     <template #feedback>
-      <p v-if="loading || error || !featureEnabled" class="brief-setting-description" :class="{ 'is-error': error }" :role="error ? 'status' : undefined">
-        {{ description }}
+      <p v-if="loading ? loadingHint : error || !featureEnabled" class="brief-setting-description" :class="{ 'is-error': error }" :role="error ? 'status' : undefined">
+        {{ loading && loadingHint === t('common.stillLoading') ? loadingHint : description }}
       </p>
     </template>
     <BButton type="text" class="brief-setting-toggle" :aria-expanded="expanded"
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -82,6 +83,7 @@
   const ownerKey = computed(() => writable.value ? [user.id, user.role].join('|') : '');
   const { enabled, autoUpdate, featureEnabled, loading, saving, error, description, load, setEnabled, setAutoUpdate } =
     useDailyBriefPreference({ ownerKey, writable });
+  const loadingHint = useLoadingHint(() => loading.value);
   const controlsDisabled = computed(() => loading.value || saving.value || !featureEnabled.value);
 
   watch(ownerKey, (owner) => {

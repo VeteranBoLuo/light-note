@@ -1,18 +1,14 @@
 <template>
-  <CommonContainer
-    :title="$t('personCenter.title')"
-    :show-back="false"
-    :show-navigation="!bookmark.isMobile"
-    embedded-mobile
-  >
+  <CommonContainer :show-back="false" header-in-content embedded-mobile>
     <div class="person-center-layout" :class="{ 'person-center-layout--mobile': bookmark.isMobile }">
-      <header class="profile-header" :class="{ 'on-dark': cover?.dark && !scrolled, 'is-scrolled': scrolled }">
-        <BButton class="profile-back" :aria-label="t('common.back')" @click="goBack">
-          <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
-        </BButton>
-        <h1>{{ t('personCenter.title') }}</h1>
+      <MobilePageHeader
+        class="profile-header"
+        :class="{ 'on-dark': cover?.dark && !scrolled, 'is-scrolled': scrolled }"
+        :title="t('personCenter.title')"
+        @back="goBack"
+      >
         <div v-if="user.role !== 'visitor'" class="profile-bell"><NotificationBell /></div>
-      </header>
+      </MobilePageHeader>
       <div
         ref="menuScrollElement"
         @scroll.passive="syncHeader"
@@ -122,7 +118,12 @@
           </div>
         </section>
         <section class="profile-section profile-resources">
-          <h2>{{ t('personCenter.myResources') }}</h2>
+          <div class="profile-resources__heading">
+            <h2>{{ t('personCenter.myResources') }}</h2>
+            <BButton v-if="!isGuest" type="text" size="small" trailing-chevron @click="router.push(inventoryRoute('overview'))">
+              {{ t('growth.inventoryTitle') }}
+            </BButton>
+          </div>
           <div class="profile-card__stats" :aria-label="t('personCenter.resourceOverview')">
             <div class="profile-card__stat">
               <strong>{{ formatCompactNumber(user.bookmarkTotal) }}</strong>
@@ -261,6 +262,7 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { useOwnRelations } from '@/composables/useOwnRelations';
   import ProfileSocialLinks from '@/components/personCenter/ProfileSocialLinks.vue';
   import NotificationBell from '@/components/notification/NotificationBell.vue';
@@ -495,43 +497,21 @@
     flex: 1 1 auto;
   }
 
-  :deep(.phone-container--embedded) {
-    padding: 0;
-  }
   :deep(.phone-container--embedded .phone-body) {
-    padding: 0;
     overflow: hidden;
   }
   .profile-header {
     position: absolute;
     inset: 0 0 auto;
     z-index: 2;
-    height: var(--ui-layout-56, 56px);
-    display: flex;
-    align-items: center;
-    padding: 0 var(--ui-space-10, 10px) 0 var(--ui-space-5, 5px);
-    color: var(--text-color);
     &.on-dark {
       color: white;
     }
     &.is-scrolled {
       background: var(--card-background);
-      border-bottom: 1px solid var(--surface-divider-color);
-    }
-    .profile-back {
-      padding: 0;
-      width: var(--ui-control-44, 44px);
-      height: var(--ui-control-44, 44px);
-      color: inherit;
-      background: transparent;
-    }
-    h1 {
-      margin: 0;
-      font-size: var(--ui-font-17, 17px);
-      font-weight: 600;
+      box-shadow: inset 0 -1px var(--surface-divider-color);
     }
     .profile-bell {
-      margin-left: auto;
       border-radius: 50%;
       background: color-mix(in srgb, var(--card-background) 70%, transparent);
     }
@@ -540,8 +520,8 @@
     }
     :deep(.nt-bell) {
       color: inherit;
-      width: var(--ui-control-36, 36px);
-      height: var(--ui-control-36, 36px);
+      width: var(--ui-control-44, 44px);
+      height: var(--ui-control-44, 44px);
     }
   }
   .profile-cover {
@@ -831,7 +811,19 @@
       font-size: var(--ui-font-13, 13px);
       font-weight: 500;
     }
+    .profile-resources__heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--ui-space-8, 8px);
+      .b_btn {
+        min-height: var(--ui-control-36, 36px);
+        padding-inline: 0;
+        color: var(--workspace-purple-text);
+      }
+    }
     &.profile-resources h2 {
+      margin: 0;
       font-size: var(--ui-font-16, 16px);
       color: var(--text-color);
       font-weight: 600;
@@ -927,7 +919,8 @@
       gap: var(--ui-space-6, 6px);
     }
     .profile-card__edit {
-      width: var(--ui-control-32, 32px);
+      width: var(--ui-control-44, 44px);
+      height: var(--ui-control-44, 44px);
       padding: 0;
       font-size: 0;
       gap: 0;

@@ -73,7 +73,7 @@
       :data="logList"
       :columns="logColumns"
       :row-clickable="true"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :has-more="hasMore"
       :row-height="48"
       @load-more="loadMore"
@@ -129,7 +129,7 @@
     content-class="admin-log-detail-content"
     fullscreen-mobile
   >
-    <BLoading v-if="detailLoading" loading :title="t('adminApiLog.detail.loading')" />
+    <BLoading delayed v-if="detailLoading" loading :title="t('adminApiLog.detail.loading')" />
     <div v-else-if="detailFailed" class="api-log-notice">
       <p role="alert">{{ t('adminApiLog.detail.loadFailed') }}</p>
       <BButton size="small" @click="openDetail(selectedRecord)">{{ t('common.retry') }}</BButton>
@@ -218,6 +218,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
@@ -474,6 +475,7 @@
     cancel();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

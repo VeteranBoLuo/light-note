@@ -59,7 +59,7 @@
       </article>
 
       <article class="points-campaign__panel points-campaign__list">
-        <header><h3>活动记录</h3><BButton size="small" :loading="loading" @click="reload">刷新</BButton></header>
+        <header><h3>活动记录</h3><BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="reload">刷新</BButton></header>
         <div v-if="campaigns.length" class="points-campaign__cards">
           <BButton
             v-for="campaign in campaigns"
@@ -153,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, reactive, ref } from 'vue';
   import growthApi from '@/api/growthApi';
   import AdminRiskActionModal from '@/components/admin/AdminRiskActionModal.vue';
@@ -435,6 +436,7 @@
 
   defineExpose({ reload });
   onMounted(reload);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

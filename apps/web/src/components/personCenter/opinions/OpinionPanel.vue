@@ -159,7 +159,7 @@
     </form>
 
     <section v-else class="opinion-history" :aria-label="t('personCenter.opinions.feedbackHistory')">
-      <BLoading :loading="loading && !appending" />
+      <BLoading delayed :loading="loading && !appending" />
       <MobileNoticeStrip
         v-if="historyFailed && !appendingFailed"
         tone="danger"
@@ -229,7 +229,7 @@
         <BButton class="opinion-retry" @click="fetchOpinionHistory(true)">{{ t('common.retry') }}</BButton>
       </MobileNoticeStrip>
       <div v-if="hasMore && !historyFailed" ref="loadMoreRef" class="opinion-history__more">
-        <BLoading :loading="appending" inline />
+        <BLoading delayed :loading="appending" inline />
       </div>
     </section>
   </div>

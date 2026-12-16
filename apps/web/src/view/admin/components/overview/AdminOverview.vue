@@ -7,12 +7,12 @@
         }}</label
       >
       <BTooltip :title="overviewContext">
-        <BButton size="small" :loading="loading" :aria-description="overviewContext" @click="refreshOverview"
+        <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" :aria-description="overviewContext" @click="refreshOverview"
           ><SvgIcon :src="icon.infrastructure.refresh" size="16" />{{ t('common.refresh') }}</BButton
         >
       </BTooltip>
     </template>
-    <BLoading v-if="loading && !data" inline loading :title="t('adminOverview.loading')" />
+    <BLoading delayed v-if="loading && !data" inline loading :title="t('adminOverview.loading')" />
     <div v-if="loadError" class="ov-load-error" role="alert"
       ><span>{{ data ? t('adminOverview.refreshFailed') : t('adminOverview.loadFailed') }}</span
       ><BButton size="small" @click="refreshOverview">{{ t('adminOverview.retry') }}</BButton></div
@@ -133,7 +133,7 @@
       <div class="ov-section-heading"
         ><h3>{{ t('adminWorkspace.trends') }}</h3
         ><div class="ov-trend-control"
-          ><BLoading v-if="trendLoading" inline loading :title="t('adminOverview.trendLoading')" /><span
+          ><BLoading delayed v-if="trendLoading" inline loading :title="t('adminOverview.trendLoading')" /><span
             v-else-if="trendError"
             class="ov-danger"
             role="alert"
@@ -245,6 +245,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { ref, computed, nextTick, onMounted } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { apiBasePost } from '@/http/request.ts';
@@ -696,6 +697,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

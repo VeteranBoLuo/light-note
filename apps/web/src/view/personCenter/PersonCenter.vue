@@ -52,69 +52,27 @@
               </BButton>
             </div>
           </div>
-        </div>
-        <div class="preferences">
-          <div class="theme-options" role="group" :aria-label="t('personCenter.themeMode')">
-            <BButton
-              v-for="option in themeMenuOptions"
-              :key="option.value"
-              block
-              :aria-pressed="(user.preferences.theme || 'system') === option.value"
-              @click="changeTheme(option.value)"
-            >
-              <SvgIcon size="16" :src="option.icon" />
-              {{ option.label }}
-            </BButton>
+          <div class="profile-asset-grid" role="group" :aria-label="t('personCenter.assetOverview')">
+            <PointsBalanceSummary
+              layout="inline"
+              :points="growthInfo?.points"
+              :loading="growthLoading"
+              entry-source="桌面个人中心"
+              @open-details="goPointsDetails"
+            />
+            <AiQuotaSummary
+              layout="inline"
+              :active="menuVisible"
+              entry-source="桌面个人中心"
+              @open-details="goAiQuotaDetails"
+            />
           </div>
-          <BPopover
-            v-model:open="languageOpen"
-            placement="bottom-right"
-            :get-popup-container="getSettingPopupContainer"
-          >
-            <BButton
-              class="language-switch"
-              :aria-label="t('personCenter.language') + ' ' + currentLanguage.label"
-              :aria-expanded="languageOpen"
-            >
-              <SvgIcon size="16" :src="icon.language" />
-              {{ currentLanguage.label }}
-              <SvgIcon class="chevron" size="12" :src="icon.arrow_right" />
-            </BButton>
-            <template #content>
-              <div class="language-options" role="group" :aria-label="t('personCenter.language')">
-                <BButton
-                  v-for="option in languages"
-                  :key="option.code"
-                  :aria-pressed="currentLanguage.code === option.code"
-                  @click="changeLanguage(option.code)"
-                >
-                  {{ option.label }}
-                  <SvgIcon v-if="currentLanguage.code === option.code" size="16" :src="icon.pwa.check" />
-                </BButton>
-              </div>
-            </template>
-          </BPopover>
         </div>
         <div class="stat-grid">
           <div v-for="stat in userStats" :key="stat.label" class="stat-card">
             <div class="stat-value" :title="String(stat.value)">{{ stat.value }}</div>
             {{ stat.label }}
           </div>
-        </div>
-        <div class="profile-asset-grid" :aria-label="t('personCenter.assetOverview')">
-          <PointsBalanceSummary
-            layout="inline"
-            :points="growthInfo?.points"
-            :loading="growthLoading"
-            entry-source="桌面个人中心"
-            @open-details="goPointsDetails"
-          />
-          <AiQuotaSummary
-            layout="inline"
-            :active="menuVisible"
-            entry-source="桌面个人中心"
-            @open-details="goAiQuotaDetails"
-          />
         </div>
         <div class="menu-grid">
           <BButton
@@ -212,7 +170,6 @@
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import userApi from '@/api/userApi.ts';
-  import { updatePreference, usePreferenceSaveState } from '@/utils/savePreference';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import {
     DESKTOP_PERSON_CENTER_PRIMARY_ENTRIES,
@@ -231,7 +188,6 @@
   const getPopupContainer = () => document.getElementById('tag-container');
   const menuCard = ref<HTMLElement | null>(null);
   const menuVisible = ref(false);
-  const languageOpen = ref(false);
   const userVisible = ref(false);
 
   const user = useUserStore();
@@ -254,7 +210,6 @@
   // 每次展开个人中心面板都强制拉最新成长:升级是后端异步发生的,确保徽章等级/红点及时刷新
   watch(menuVisible, (open) => {
     if (open) loadGrowth(true);
-    else languageOpen.value = false;
   });
 
   function openMenu(event: MouseEvent) {
@@ -292,22 +247,6 @@
     }
     navigateFromProfile(inventoryRoute('points'));
   }
-
-  function getSettingPopupContainer(trigger: HTMLElement) {
-    return trigger.closest<HTMLElement>('.preferences') || getPopupContainer();
-  }
-
-  const { pending } = usePreferenceSaveState();
-  const themeMenuOptions = computed(() => [
-    { value: 'system', label: t('personCenter.systemTheme'), icon: icon.pwa.desktop },
-    { value: 'day', label: t('navigation.light'), icon: icon.navigation.sun },
-    { value: 'night', label: t('navigation.dark'), icon: icon.navigation.moon },
-  ]);
-  const languages = [
-    { code: 'zh-CN', label: '中文' },
-    { code: 'en-US', label: 'English' },
-  ] as const;
-  const currentLanguage = computed(() => languages.find(({ code }) => code === user.preferences.lang) ?? languages[0]);
 
   const desktopPrimaryMenuOptions = computed(() =>
     signedIn.value
@@ -349,22 +288,6 @@
         },
       });
     }
-  }
-
-  function changeTheme(theme: string) {
-    if (pending('theme') || theme === (user.preferences.theme || 'system')) return;
-    updatePreference({ theme }).catch((err) => {
-      console.error('后台错误：' + err);
-    });
-  }
-
-  function changeLanguage(lang: 'zh-CN' | 'en-US') {
-    languageOpen.value = false;
-    menuCard.value?.querySelector<HTMLElement>('.language-switch')?.focus({ preventScroll: true });
-    if (pending('lang') || lang === currentLanguage.value.code) return;
-    updatePreference({ lang }).catch((err) => {
-      console.error('后台错误：' + err);
-    });
   }
 
   function zoomImage() {
@@ -450,17 +373,18 @@
 
   .user-top {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: var(--ui-space-8, 8px);
+    gap: var(--ui-space-10, 10px) var(--ui-space-8, 8px);
     margin: 0 calc(-1 * var(--ui-space-18, 18px));
-    padding: 0 var(--ui-space-16, 16px);
-    min-height: var(--ui-layout-112, 112px);
+    padding: var(--ui-space-26, 26px) var(--ui-space-16, 16px) var(--ui-space-4, 4px);
     background:
       linear-gradient(95deg, #f2f3ff 6%, #f6f6ff66 64%, transparent),
       linear-gradient(153deg, transparent 66%, #ffffff84 66.5% 79%, #ffffff2a 79.5%),
       linear-gradient(19deg, #dfe0ff 40%, #ecebff 40.3%, #e3e2ff 82%, #d5d5fe 82.3%);
-    color: #22253c;
+    --profile-fg: #22253c;
+    color: var(--profile-fg);
     --badge-color: #5248d4;
     --badge-bg: #6e67da20;
 
@@ -468,9 +392,10 @@
       .user-name {
         max-width: var(--ui-layout-110, 110px);
       }
-      min-height: var(--ui-layout-122, 122px);
       isolation: isolate;
-      background: #faf9f4;
+      --cover-base: #faf9f4;
+      --cover-shade: linear-gradient(90deg, #faf9f4, #faf9f4ed 45%, #faf9f4c9 62%, transparent 82%);
+      background: var(--cover-base);
       .profile-background-art {
         z-index: -1;
       }
@@ -489,14 +414,14 @@
         content: '';
         position: absolute;
         inset: 0;
-        background: linear-gradient(90deg, #faf9f4, #faf9f4ed 45%, #faf9f4c9 62%, transparent 82%);
+        background:
+          linear-gradient(0deg, var(--cover-base), transparent 48%),
+          var(--cover-shade);
       }
     }
     &.dark-cover {
-      background-color: #140e23;
-      &::before {
-        background: linear-gradient(90deg, #0f0c21f2, #160d25e0 44%, #13091aab 64%, transparent 80%);
-      }
+      --cover-base: #140e23;
+      --cover-shade: linear-gradient(90deg, #0f0c21f2, #160d25e0 44%, #13091aab 64%, transparent 80%);
     }
   }
 
@@ -507,7 +432,7 @@
   }
   [data-theme='night'] .user-top:not(.has-cover),
   .user-top.dark-cover {
-    color: #fff;
+    --profile-fg: #fff;
     --badge-color: #f6f3ff;
     --badge-bg: #ffffff20;
   }
@@ -519,6 +444,7 @@
     height: var(--ui-layout-58, 58px);
     margin: 0 var(--ui-space-7, 7px);
     padding: 0;
+    color: inherit;
     background: transparent;
     border-radius: 50%;
     box-shadow:
@@ -593,15 +519,6 @@
     }
   }
 
-  .preferences {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--ui-space-11, 11px) 0;
-    border-bottom: 1px solid var(--menu-line);
-  }
-  .preferences .b_btn,
-  .language-options .b_btn,
   .menu-grid .b_btn,
   .menu-footer .b_btn {
     gap: var(--ui-space-5, 5px);
@@ -615,70 +532,11 @@
       color: var(--workspace-purple-text);
     }
   }
-  .theme-options {
-    display: grid;
-    width: 66%;
-    grid-template-columns: 1.36fr 1fr 1fr;
-    padding: var(--ui-space-3, 3px);
-    gap: var(--ui-space-2, 2px);
-    color: var(--desc-color);
-    background: var(--menu-soft);
-    border-radius: 10px;
-    box-sizing: border-box;
-    .b_btn {
-      height: var(--ui-control-30, 30px);
-      white-space: nowrap;
-      &[aria-pressed='true'] {
-        background: var(--user-body-bg-color);
-        color: var(--workspace-purple-text);
-        font-weight: 600;
-        box-shadow:
-          0 1px 4px #282f5320,
-          0 0 0 1px #6a65bd22;
-      }
-    }
-  }
-  .preferences .language-switch {
-    font-size: var(--ui-font-13, 13px);
-    padding: 0 var(--ui-space-8, 8px);
-    gap: var(--ui-space-8, 8px);
-    height: var(--ui-control-34, 34px);
-    .chevron {
-      color: var(--desc-color);
-      transform: rotate(90deg);
-    }
-    &:hover,
-    &[aria-expanded='true'] {
-      background: var(--menu-soft);
-    }
-    &[aria-expanded='true'] .chevron {
-      transform: rotate(-90deg);
-    }
-  }
-  .language-options {
-    width: var(--ui-layout-144, 144px);
-    padding: var(--ui-space-5, 5px);
-    box-sizing: border-box;
-    font-size: var(--ui-font-13, 13px);
-    .b_btn {
-      width: 100%;
-      height: var(--ui-control-35, 35px);
-      padding: 0 var(--ui-space-11, 11px);
-      justify-content: space-between;
-      &:hover {
-        background: var(--menu-soft);
-      }
-      &[aria-pressed='true'] {
-        color: var(--workspace-purple-text);
-        background: var(--workspace-purple-selected);
-      }
-    }
-  }
-
   .stat-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin: var(--ui-space-15, 15px) 0 var(--ui-space-13, 13px);
+    padding: var(--ui-space-16, 16px) 0;
+    border-bottom: 1px solid var(--menu-line);
     text-align: center;
     line-height: 1.4;
     color: var(--desc-color);
@@ -697,17 +555,32 @@
     text-overflow: ellipsis;
   }
   .profile-asset-grid {
+    grid-column: 1 / -1;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-radius: 11px;
-    background: var(--menu-soft);
+    --text-color: var(--profile-fg);
+    --desc-color: color-mix(in srgb, var(--profile-fg) 72%, transparent);
+    --surface-border-color: color-mix(in srgb, var(--profile-fg) 18%, transparent);
     :deep(.is-inline.b_btn) {
-      min-height: var(--ui-control-43, 43px);
+      min-height: var(--ui-control-40, 40px);
       justify-content: center;
-      &:hover {
-        background: var(--menu-item-h-bg-color);
+      --focus-ring-color: var(--workspace-purple-text);
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: color-mix(in srgb, var(--profile-fg) 8%, transparent);
+        }
       }
     }
+  }
+  // 自定义封面的明暗独立于系统主题。
+  .has-cover .profile-asset-grid {
+    --person-center-menu-store-fg: #915900;
+    --workspace-purple-text: var(--badge-color);
+    --warning-color: var(--person-center-menu-store-fg);
+  }
+  .dark-cover .profile-asset-grid {
+    --person-center-menu-store-fg: #ffc36a;
+    --workspace-purple-text: #c4c1ff;
   }
   .profile-asset-grid,
   .menu-footer {
@@ -726,8 +599,8 @@
   .menu-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    row-gap: var(--ui-space-13, 13px);
-    margin: var(--ui-space-17, 17px) calc(-1 * var(--ui-space-6, 6px)) var(--ui-space-16, 16px);
+    row-gap: var(--ui-space-16, 16px);
+    margin: var(--ui-space-17, 17px) calc(-1 * var(--ui-space-6, 6px)) var(--ui-space-24, 24px);
     .menu-entry {
       flex-direction: column;
       justify-content: flex-start;

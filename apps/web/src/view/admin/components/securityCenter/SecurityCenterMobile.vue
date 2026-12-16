@@ -1,21 +1,14 @@
 <template>
   <CommonContainer :title="t('securityV2.title')" @back-click="goBack">
-    <template #navigation>
-      <div class="security-mobile-nav">
-        <BButton class="security-mobile-icon" :aria-label="t('securityV2.common.back')" @click="goBack"
-          ><SvgIcon :src="icon.arrow_left" size="22"
-        /></BButton>
-        <strong>{{ t('securityV2.title') }}</strong>
-        <span></span>
-        <BButton
-          icon-only
-          class="security-mobile-icon"
-          :aria-label="t('securityV2.common.refresh')"
-          :loading="loading"
-          @click="loadOverview"
-          ><SvgIcon :src="icon.cloudSpace.preview.rotate" size="20"
-        /></BButton>
-      </div>
+    <template #actions>
+      <BButton
+        type="ghost"
+        icon-only
+        :aria-label="t('securityV2.common.refresh')"
+        :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined"
+        @click="loadOverview"
+        ><SvgIcon :src="icon.cloudSpace.preview.rotate" size="20"
+      /></BButton>
     </template>
 
     <div class="security-mobile-content">
@@ -159,6 +152,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -346,6 +340,7 @@
     syncMobileRoute(route.query.tab, route.query.eventId);
     loadOverview();
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

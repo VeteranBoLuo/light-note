@@ -26,32 +26,29 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const sections = new Set(
-  (process.env.LIGHTNOTE_NAVIGATION_SECTIONS || 'entries,nested,direct,desktop,relations').split(','),
+  (process.env.LIGHTNOTE_NAVIGATION_SECTIONS || 'entries,nested,direct,desktop,relations,headers').split(','),
 );
 let scenarios = 0;
 let currentCase = '';
 let activePage;
+const pageBack = '.mobile-page-header__back';
 const entries = [
-  ['admin', 'personCenter.admin', '.admin-mobile-page', '.common-container-back'],
-  ['server', 'personCenter.serverManagement', '.infra-shell', '.infra-back'],
-  ['growth', 'growth.entry', '.growth-page', '.growth-mobile-back'],
-  ['store', 'entitlementStore.entry', '.store-page', '.mobile-top-bar__back'],
+  ['admin', 'personCenter.admin', '.admin-mobile-page', pageBack],
+  ['server', 'personCenter.serverManagement', '.infra-shell', pageBack],
+  ['growth', 'growth.entry', '.growth-page', pageBack],
+  ['membership', 'membership.center', '.membership-page', pageBack],
+  ['store', 'entitlementStore.entry', '.store-page', pageBack],
   ['search', 'personCenter.resourceCenter', '.search-center-route', '.resource-center-topbar__back'],
-  ['organize', 'organize.title', '.organize-center-route', '.mobile-top-bar__back'],
-  ['settings', 'settings.title', '.settings-page', '.settings-back'],
-  ['trash', 'trash.title', '.ptrash-shell', '.mobile-top-bar__back'],
-  ['community-profile', 'community.feed.profile', '.community-feed', '.mobile-top-bar__back'],
-  ['co-build', 'personCenter.coBuild', '.co-build-page', '.co-build-page .mobile-back'],
-  ['opinions', 'personCenter.feedback', '.opinion-page', '.common-container-back'],
-  ['help', 'personCenter.help', '.help-container', '.help-mobile-exit'],
-  ['updates', 'personCenter.changelog', '.logs-container', '.mobile-changelog-nav__back'],
-  [
-    'profile',
-    'personCenter.editProfile',
-    '.mobile-profile-page',
-    '.mobile-profile-page .profile-toolbar > button:first-child',
-  ],
-  ['campaign', 'autumn.entry', '.campaign-page', '.mobile-top-bar__back'],
+  ['organize', 'organize.title', '.organize-center-route', pageBack],
+  ['settings', 'settings.title', '.settings-page', pageBack],
+  ['trash', 'trash.title', '.ptrash-shell', pageBack],
+  ['community-profile', 'community.feed.profile', '.community-feed', pageBack],
+  ['co-build', 'personCenter.coBuild', '.co-build-page', pageBack],
+  ['opinions', 'personCenter.feedback', '.opinion-page', pageBack],
+  ['help', 'personCenter.help', '.help-container', pageBack],
+  ['updates', 'personCenter.changelog', '.logs-container', pageBack],
+  ['profile', 'personCenter.editProfile', '.mobile-profile-page', pageBack],
+  ['campaign', 'autumn.entry', '.campaign-page', pageBack],
 ];
 async function open(
   theme,
@@ -59,6 +56,7 @@ async function open(
   density = 'medium',
   initial = '/workbenches?renderProfile=mobile',
   role = 'root',
+  lang = 'zh-CN',
 ) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(15_000);
@@ -79,7 +77,7 @@ async function open(
           email: '',
           headPicture: '',
           storageUsed: 0,
-          preferences: { theme, lang: 'zh-CN', uiScale: density },
+          preferences: { theme, lang, uiScale: density },
         },
       };
     if (pathname === '/api/common/getHelpConfig')
@@ -204,11 +202,102 @@ async function back(page, selector, native) {
   else await page.locator(selector).first().click();
 }
 async function leaveProfile(page, native, source) {
-  await back(page, '.profile-back', native);
+  await back(page, pageBack, native);
   await page.waitForURL(origin + source);
   await page.locator('.person-center-layout').waitFor({ state: 'detached' });
 }
+// 同一视口连续换页，检查实际可点击区域、标题中点，以及不对称动作区是否挤压标题。
+async function headerGeometry(page) {
+  const headers = page.locator('.mobile-page-header:visible');
+  await headers.first().waitFor();
+  await page.evaluate(() =>
+    document.fonts.ready.then(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    ),
+  );
+  assert.equal(await headers.count(), 1, currentCase);
+  const { back, titleCenter, readable, separated } = await headers.evaluate((header) => {
+    const back = header.querySelector('.mobile-page-header__back').getBoundingClientRect();
+    const title = (header.querySelector('h1 button') || header.querySelector('h1')).getBoundingClientRect();
+    const actions = header.querySelector('.mobile-page-header__actions').getBoundingClientRect();
+    return {
+      back: [back.left, back.top, back.width, back.height],
+      titleCenter: (title.left + title.right) / 2,
+      readable: title.width > 0 && title.height > 0 && header.querySelector('h1').textContent.trim().length > 0,
+      separated: back.right <= title.left && title.right <= actions.left && actions.right <= innerWidth,
+    };
+  });
+  assert(back[2] >= 44 && back[3] >= 44, currentCase);
+  assert(readable && separated, currentCase);
+  assert(Math.abs(titleCenter - page.viewportSize().width / 2) < 0.5, currentCase);
+  return back;
+}
+
 try {
+  if (sections.has('headers')) {
+    for (const [width, theme, lang] of [
+      [390, 'day', 'zh-CN'],
+      [320, 'night', 'en-US'],
+      [767, 'day', 'zh-CN'],
+    ]) {
+      const page = await open(theme, width, 'medium', '/personCenter?renderProfile=mobile', 'root', lang);
+      await waitProfile(page);
+      if (width === 767) await page.setViewportSize({ width, height: 390 });
+      currentCase = `header/${width}/personCenter`;
+      const baseline = await headerGeometry(page);
+      for (const path of [
+        '/settings',
+        '/settings?section=appearance',
+        '/co-build',
+        '/co-build/navigation',
+        '/campaign/navigation',
+        '/growth',
+        '/growth?section=rewards&reward=inventory',
+        '/notifications',
+        '/help',
+        '/myInfo',
+        '/updateLogs',
+        '/opinions',
+        '/overview',
+        '/securityCenterMobile',
+        '/serverManagement/overview',
+        '/serverManagement/diagnostics',
+        '/toolbox/tasks',
+        '/toolbox/forms',
+        '/toolbox/translation',
+        '/toolbox/local-cutout',
+        '/toolbox/image_watermark_remover',
+        '/search/publications',
+        '/manage/editBookmark/add',
+        '/public-resources/fixture',
+        '/community/profile',
+        '/membership',
+        '/store',
+        '/organize',
+        '/todo/new',
+        '/manage/bookmarkMg',
+        '/noteLibrary/templates',
+        '/ptrash',
+      ]) {
+        currentCase = `header/${width}${path}`;
+        await navigate(page, path);
+        assert.deepEqual(await headerGeometry(page), baseline, currentCase);
+        if (path === '/campaign/navigation') {
+          // 活动页的商务按钮样式不能给公共返回键加底色或描边。
+          const transparent = await page.locator(pageBack + ':visible').evaluate((button) => {
+            const style = getComputedStyle(button);
+            return (
+              style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+              (style.borderTopWidth === '0px' || style.borderTopColor === 'rgba(0, 0, 0, 0)')
+            );
+          });
+          assert(transparent, currentCase);
+        }
+        scenarios++;
+      }
+      await page.close();
+    }
+  }
   if (sections.has('relations')) {
     currentCase = 'visitor/profile';
     const guest = await open('day', 390, 'medium', '/personCenter?renderProfile=mobile', 'visitor');
@@ -310,7 +399,7 @@ try {
         await page.locator('.mobile-top-bar__profile').click();
         await waitProfile(page);
         await enter(page, entries[0]);
-        await back(page, '.common-container-back', true);
+        await back(page, pageBack, true);
         await waitProfile(page);
         await leaveProfile(page, true, source);
         scenarios++;
@@ -330,17 +419,17 @@ try {
         entries.find((entry) => entry[0] === 'settings'),
       );
       await page.locator('.settings-index-row').first().click();
-      await page.locator('.settings-subhead-back').waitFor();
-      await back(page, '.settings-subhead-back', native);
+      await page.locator('.settings-index').waitFor({ state: 'hidden' });
+      await back(page, pageBack, native);
       await page.locator('.settings-index').waitFor();
-      await back(page, '.settings-back', native);
+      await back(page, pageBack, native);
       await waitProfile(page);
       await enter(page, entries[0]);
       for (const [target, root, selector] of [
-        ['/overview', '.admin-data-page', '.admin-data-page__back'],
-        ['/userMg', '.mobile-user-page', '.common-container-back'],
-        ['/userOpinion', '.mobile-user-opinion-page', '.common-container-back'],
-        ['/securityCenterMobile', '.security-mobile-content', '.security-mobile-icon'],
+        ['/overview', '.admin-data-page', pageBack],
+        ['/userMg', '.mobile-user-page', pageBack],
+        ['/userOpinion', '.mobile-user-opinion-page', pageBack],
+        ['/securityCenterMobile', '.security-mobile-content', pageBack],
       ]) {
         currentCase = `${native ? 'Android' : 'header'}/${target}`;
         await navigate(page, target);
@@ -349,7 +438,7 @@ try {
         await page.locator('.admin-mobile-page').waitFor();
         scenarios++;
       }
-      await back(page, '.common-container-back', native);
+      await back(page, pageBack, native);
       await waitProfile(page);
       await enter(
         page,
@@ -357,10 +446,10 @@ try {
       );
       currentCase = `${native ? 'Android' : 'header'}/co-build/detail`;
       await navigate(page, '/co-build/navigation');
-      await page.locator('.co-build-detail .mobile-back').waitFor();
-      await back(page, '.co-build-detail .mobile-back', native);
+      await page.locator('.co-build-detail').waitFor();
+      await back(page, pageBack, native);
       await page.locator('.co-build-page').waitFor();
-      await back(page, '.co-build-page .mobile-back', native);
+      await back(page, pageBack, native);
       await waitProfile(page);
       scenarios++;
       for (const [entryName, menu, labelKey, selection] of [
@@ -404,9 +493,10 @@ try {
   // 直接打开二级页、包括在模块内继续浏览后退出，都不能把子页留在个人中心前一条历史中。
   if (sections.has('direct'))
     for (const [initial, selector, module] of [
-      ['/admin', '.common-container-back'],
-      ['/help', '.help-mobile-exit', 'help'],
-      ['/serverManagement/overview', '.infra-back', 'server'],
+      ['/admin', pageBack],
+      ['/membership', pageBack],
+      ['/help', pageBack, 'help'],
+      ['/serverManagement/overview', pageBack, 'server'],
     ]) {
       currentCase = `direct/${initial}`;
       const page = await open('night', 390, 'medium', initial + '?renderProfile=mobile');
@@ -425,10 +515,24 @@ try {
     for (const theme of ['day', 'night'])
       for (const density of ['small', 'medium', 'large']) {
         currentCase = `PC/${theme}/${density}`;
-        const page = await open(theme, 1440, density, '/co-build');
+        const source = '/co-build?from=profile#list';
+        const page = await open(theme, 1440, density, source);
         await page.locator('.co-build-page').waitFor();
         assert.equal(await page.locator('.mobile-top-bar').count(), 0);
         await page.screenshot({ path: path.join(output, `co-build-pc-${theme}-${density}.png`) });
+        const avatar = page.locator('.navigation-right-area .navigation-icon').last();
+        await avatar.hover();
+        const menu = page.locator('.user-center-popover');
+        await menu.locator('.user-top .points-balance-summary').waitFor();
+        await menu.locator('.user-top .ai-quota-summary').waitFor();
+        assert.equal(await menu.getByRole('button', { name: /浅色|深色|中文/ }).count(), 0);
+        await menu.getByRole('button', { name: '会员中心', exact: true }).click();
+        await page.locator('.membership-page').getByRole('button', { name: '返回', exact: true }).click();
+        await page.waitForURL(origin + source);
+        await avatar.hover();
+        await menu.getByRole('button', { name: '设置', exact: true }).click();
+        await page.locator('#set-theme').waitFor();
+        await page.locator('[data-pref="lang"]').waitFor();
         scenarios++;
         await page.close();
       }

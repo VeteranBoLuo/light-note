@@ -33,7 +33,7 @@
             :items="refreshIntervalOptions.map((item) => ({ key: String(item.value), label: item.label }))"
             placement="bottom-right"
             @select="setRefreshInterval(Number($event))"
-            ><BButton :aria-label="t('serverManagement.refreshIntervalLabel')"
+            ><BButton type="ghost" icon-only :aria-label="t('serverManagement.refreshIntervalLabel')"
               ><SvgIcon :src="icon.common.more" size="16" /></BButton></BActionMenu
         ></template>
       </InfraModuleHeader>
@@ -59,11 +59,11 @@
       ></BCard
     >
     <template v-if="initialLoading">
-      <BLoading inline :loading="true" :title="t('serverManagement.loading')" />
-      <section class="server-management-metrics" aria-hidden="true">
+      <BLoading v-if="initialHint" inline :loading="true" :title="initialHint" />
+      <section v-show="initialHint" class="server-management-metrics" aria-hidden="true">
         <BCard v-for="index in 4" :key="index"><div class="server-management-skeleton"></div></BCard>
       </section>
-      <BCard aria-hidden="true"><div class="server-management-skeleton server-management-skeleton--large"></div></BCard>
+      <BCard v-if="initialHint" aria-hidden="true"><div class="server-management-skeleton server-management-skeleton--large"></div></BCard>
     </template>
 
     <BCard v-else-if="!isOnline" class="server-management-unavailable" variant="panel">
@@ -147,6 +147,7 @@
   </InfraPage>
 </template>
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, ref } from 'vue';
   import { formatBytes, formatRate, formatPercent } from './serverManagementFormat';
   import { useI18n } from 'vue-i18n';
@@ -183,6 +184,7 @@
     refresh,
     setRefreshInterval,
   } = useServerManagement();
+  const initialHint = useLoadingHint(() => initialLoading.value, 'serverManagement.loading');
   const metrics = computed(() => dashboard.value?.metrics);
   const host = computed(() => dashboard.value?.host);
   const refreshIntervalOptions = computed(() => [

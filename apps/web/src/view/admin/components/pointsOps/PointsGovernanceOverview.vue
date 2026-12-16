@@ -15,7 +15,7 @@
         <template v-if="rangeMode === 'custom'">
           <BInput v-model:value="customStartDate" type="date" aria-label="统计开始日期" />
           <BInput v-model:value="customEndDate" type="date" aria-label="统计结束日期" />
-          <BButton size="small" :loading="loading" @click="reload">应用</BButton>
+          <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="reload">应用</BButton>
         </template>
       </div>
     </div>
@@ -23,7 +23,7 @@
     <p v-if="loadError && data" class="points-health__refresh-error" role="alert">{{ loadError }}</p>
     <div v-else-if="loadError && !data" class="points-health__error" role="alert">
       <p>{{ loadError }}</p>
-      <BButton size="small" :loading="loading" @click="reload">{{ t('adminPointsGovernance.retry') }}</BButton>
+      <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="reload">{{ t('adminPointsGovernance.retry') }}</BButton>
     </div>
 
     <div v-if="data" class="points-health__metrics">
@@ -190,7 +190,7 @@
       </BTable>
       <p v-else class="points-health__empty">当前没有持有积分的普通账号。</p>
     </article>
-    <BLoading v-if="loading" :loading="true" inline class="points-health__loading" title="正在加载积分健康数据" />
+    <BLoading delayed v-if="loading" :loading="true" inline class="points-health__loading" title="正在加载积分健康数据" />
     <PointsGovernanceDailyDetailModal
       v-model:visible="dailyDetailVisible"
       :summary="activeTrend"
@@ -201,6 +201,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import growthApi, { type PointsGovernanceDailyDetailUser } from '@/api/growthApi';
@@ -404,6 +405,7 @@
 
   defineExpose({ reload });
   onMounted(reload);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

@@ -12,7 +12,7 @@
       </div>
       <p v-if="giftControl.reason">{{ giftControl.reason }}</p>
     </section>
-    <BLoading :loading="loading">
+    <BLoading delayed :loading="loading">
       <div class="security-control-columns">
         <section class="security-panel">
           <div class="security-panel-head">

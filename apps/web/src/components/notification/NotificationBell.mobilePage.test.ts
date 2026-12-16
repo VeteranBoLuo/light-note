@@ -126,7 +126,7 @@ describe('通知中心入口与筛选', () => {
     expect(mock.push).toHaveBeenCalledWith({ name: 'notifications' });
     cleanup();
     const page = await mount();
-    page.querySelector<HTMLButtonElement>('.nt-page__back')!.click();
+    page.querySelector<HTMLButtonElement>('.mobile-page-header__back')!.click();
     expect(mock.back).toHaveBeenCalled();
   });
 

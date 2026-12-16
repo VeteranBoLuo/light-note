@@ -2,7 +2,7 @@
   <aside class="settings-directory" :class="mobile ? 'settings-index' : 'settings-desktop-sidebar'">
     <div class="directory-sheet">
       <div class="directory-content auto-scrollbar" v-auto-scrollbar>
-        <header>
+        <header v-if="!mobile">
           <BButton type="text" class="settings-back" :aria-label="t('common.back')" @click="emit('back')">
             <SvgIcon :src="icon.arrow_left" size="18" aria-hidden="true" />
           </BButton>
@@ -291,12 +291,11 @@
     .vista {
       border-radius: 0;
     }
-    min-height: 100%;
     .directory-sheet {
       flex: auto;
     }
     .directory-content {
-      padding-top: var(--ui-space-16, 16px);
+      padding-top: var(--ui-space-12, 12px);
     }
     .directory-item.b_btn {
       font-size: var(--ui-font-15, 15px);

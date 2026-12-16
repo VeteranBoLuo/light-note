@@ -5,7 +5,7 @@
     </div>
     <div v-else class="settings-banner binding" :aria-busy="accountLoading">
       <span class="settings-symbol"><SvgIcon :src="icon.settings.account" size="22" aria-hidden="true" /></span>
-      <span v-if="accountLoading">{{ t('accountSettings.loading') }}</span>
+      <span v-if="accountLoading">{{ accountHint }}</span>
       <template v-else>
         <div class="binding-info">
           <strong>{{ acc.email || t('accountSettings.unbound') }}</strong>
@@ -48,7 +48,7 @@
         <div id="set-devices" class="field-head field-head--row">
           <span class="field-label">{{ t('accountSettings.devices') }}</span>
           <div class="sess-actions">
-            <BButton size="small" :loading="loading" @click="loadSessions">{{ t('accountSettings.refresh') }}</BButton>
+            <BButton size="small" :loading="!!sessionHint" :disabled="loading" :aria-busy="loading || undefined" @click="loadSessions">{{ t('accountSettings.refresh') }}</BButton>
             <BButton
               size="small"
               :loading="revoking"
@@ -61,7 +61,7 @@
         </div>
         <p v-if="sessionsError" role="alert" class="account-error">{{ sessionsError }}</p>
         <div v-if="!sessions.length && !sessionsError" class="sess-empty">{{
-          loading ? t('accountSettings.loading') : t('accountSettings.empty')
+          loading ? sessionHint : t('accountSettings.empty')
         }}</div>
         <div v-for="s in sessions" :key="s.id" class="sess-item" :class="{ 'is-current': s.current }">
           <span class="settings-symbol"
@@ -193,6 +193,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -216,6 +217,7 @@
   let generation = 0;
   const accountFailed = ref(false);
   const accountLoading = ref(true);
+  const accountHint = useLoadingHint(() => accountLoading.value, 'accountSettings.loading');
   const acc = ref({ email: '', githubBound: false, loginType: 'local', hasPassword: null as boolean | null });
   const passwordLabel = computed(() =>
     t(
@@ -272,6 +274,7 @@
   }
   const sessions = ref<Sess[]>([]);
   const loading = ref(false);
+  const sessionHint = useLoadingHint(() => loading.value, 'accountSettings.loading');
   const revoking = ref(false);
   const otherCount = computed(() => sessions.value.filter((s) => !s.current).length);
 
@@ -777,6 +780,16 @@
     }
     .deletion-actions :deep(.b_btn) {
       width: 100%;
+    }
+  }
+
+  html.light-note-mobile-rendering {
+    .account-field > .text_btn,
+    .sess-actions > .b_btn {
+      min-height: var(--ui-control-32, 32px);
+    }
+    .sess-revoke {
+      color: var(--workspace-purple-text);
     }
   }
 </style>

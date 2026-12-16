@@ -17,7 +17,7 @@
         {{ a('manage') }}<SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
       </RouterLink>
     </header>
-    <BLoading class="ov-manor-loading" :loading="loading && !data" :title="a('loading')">
+    <BLoading delayed class="ov-manor-loading" :loading="loading && !data" :title="a('loading')">
       <ul class="ov-manor-metrics">
         <li v-for="item in metrics" :key="item.key" class="ov-manor-metric">
           <span class="ov-manor-label">{{ item.label }}</span>
@@ -31,7 +31,7 @@
     </BLoading>
     <div v-if="notice" class="ov-manor-notice" role="status">
       <span>{{ notice }}</span>
-      <BButton type="text" size="small" :loading="loading" @click="refresh">{{ a('retry') }}</BButton>
+      <BButton type="text" size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="refresh">{{ a('retry') }}</BButton>
     </div>
     <div class="ov-manor-toolbar">
       <BButton
@@ -98,6 +98,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
   import { RouterLink } from 'vue-router';
   import { useI18n } from 'vue-i18n';
@@ -230,6 +231,7 @@
     controller?.abort();
   });
   defineExpose({ refresh });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

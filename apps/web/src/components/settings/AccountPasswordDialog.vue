@@ -7,7 +7,7 @@
     :close-disabled="saving || sending"
     @ok="submit"
   >
-    <BLoading v-if="loading" :loading="true" />
+    <BLoading delayed v-if="loading" :loading="true" />
     <div v-else-if="loadFailed" role="alert">
       {{ t('accountSettings.accountFailed') }}
       <BButton @click="loadAccount">{{ t('common.retry') }}</BButton>

@@ -11,7 +11,7 @@
     @close="requestClose"
   >
     <div v-if="loading" class="editor-loading">
-      <BLoading :loading="true" inline :title="t('common.loading')" />
+      <BLoading delayed :loading="true" inline :title="t('common.loading')" />
     </div>
 
     <div v-else class="update-log-editor">

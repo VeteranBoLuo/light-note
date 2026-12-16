@@ -15,14 +15,7 @@
         'is-full-desktop': bookmark.isDesktop,
       }"
     >
-      <!-- 移动端子页顶栏:只有「返回 + 当前分类」。不重复「设置 / 外观、语言…」那段大标题,
-           手机上纵向空间宝贵,标题已由这一行承担。 -->
-      <header v-if="isMobileSubPage" class="settings-subhead">
-        <BButton class="settings-subhead-back" :aria-label="t('common.back')" @click="goBack">
-          <svg-icon :src="icon.arrow_left" size="18" />
-        </BButton>
-        <h1 class="settings-subhead-title">{{ currentSectionTitle }}</h1>
-      </header>
+      <MobilePageHeader v-if="bookmark.isMobile" class="settings-subhead" :title="currentSectionTitle" @back="goBack" />
       <SettingsDirectory
         v-if="!isMobileSubPage"
         :mobile="bookmark.isMobile"
@@ -172,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { createPageReturn } from '@/utils/pageReturn';
   import SettingsAppearanceSection from './components/SettingsAppearanceSection.vue';
@@ -757,25 +751,10 @@
       border-radius: 6px;
     }
     .settings-subhead {
-      display: grid;
-      grid-template-columns: var(--ui-layout-44, 44px) minmax(0, 1fr) var(--ui-layout-44, 44px);
-      align-items: center;
       position: sticky;
       top: 0;
       z-index: 10;
       background: var(--card-background);
-      padding: var(--ui-space-8, 8px) 0;
-    }
-    .settings-subhead-title {
-      text-align: center;
-      font-size: var(--ui-font-18, 18px);
-      margin: 0;
-    }
-    .settings-subhead-back.b_btn {
-      width: var(--ui-layout-44, 44px);
-      height: var(--ui-layout-44, 44px);
-      border: 0;
-      background: transparent;
     }
     &.is-mobile {
       overflow-y: auto;
@@ -783,7 +762,7 @@
       padding: 0;
       background: var(--card-background);
       --agent-catalog-sticky-gap: var(--ui-space-8, 8px);
-      --settings-connection-sticky-offset: calc(var(--ui-layout-44, 44px) + 2 * var(--ui-space-8, 8px));
+      --settings-connection-sticky-offset: var(--ui-layout-56, 56px);
       .settings-container {
         min-height: 100%;
         display: flex;

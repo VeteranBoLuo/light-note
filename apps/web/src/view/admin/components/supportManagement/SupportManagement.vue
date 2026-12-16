@@ -69,7 +69,7 @@
         :options="orderPurposeOptions"
         @change="applySearch"
       />
-      <BButton v-if="!['overview', 'campaigns'].includes(activeTab)" :disabled="loading" @click="applySearch">{{
+      <BButton v-if="!['overview', 'campaigns'].includes(activeTab)" @click="applySearch">{{
         t('common.search')
       }}</BButton>
     </template>
@@ -101,7 +101,7 @@
       row-key="rowKey"
       :data="rows"
       :columns="columns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :pagination="true"
       :total="total"
       :current-page="page"
@@ -154,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
@@ -449,6 +450,7 @@
   }
 
   onMounted(() => void refresh());
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

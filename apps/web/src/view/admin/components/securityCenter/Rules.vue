@@ -11,7 +11,7 @@
     </div>
 
     <div class="security-v2-table-card security-quality-table">
-      <BTable :data="filteredRules" :columns="columns" row-key="ruleCode" :row-clickable="true" :loading="loading" @row-click="handleRuleRowClick">
+      <BTable :data="filteredRules" :columns="columns" row-key="ruleCode" :row-clickable="true" :loading="loading" :show-loading-indicator="!!queryHint" @row-click="handleRuleRowClick">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'rule'">
             <span class="security-event-title"><strong>{{ record.ruleCode }}</strong><small>{{ record.ruleName }} · {{ record.description || '-' }}</small></span>
@@ -100,6 +100,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, reactive, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -212,6 +213,7 @@
     if (res?.status === 200) { message.success(res.msg || t('securityV2.quality.saved')); drawerOpen.value = false; loadRules(); }
   }
   onMounted(loadRules);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

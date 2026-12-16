@@ -90,7 +90,7 @@
       :items="logList"
       item-key="id"
       :item-height="88"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :has-more="hasMore && !failed"
       @load-more="loadMore"
     >
@@ -115,7 +115,7 @@
       :data="logList"
       :columns="columns"
       :row-clickable="true"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :has-more="hasMore && !failed"
       :row-height="48"
       @load-more="loadMore"
@@ -213,6 +213,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { formatAdminDateTime, parseAdminDateTime, ADMIN_DEFAULT_TIME_ZONE } from '@/utils/adminDateTime';
   import { adminWorkspaceMessages } from '@/i18n/locales/adminWorkspace';
   import icon from '@/config/icon';
@@ -399,6 +400,7 @@
     clearTimer();
     cancel();
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

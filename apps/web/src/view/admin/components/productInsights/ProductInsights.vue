@@ -15,7 +15,7 @@
           :disabled="loading"
           @change="load()"
         />
-        <BButton size="small" :loading="loading" @click="load">{{ t('common.refresh') }}</BButton>
+        <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="load">{{ t('common.refresh') }}</BButton>
       </div>
     </template>
 
@@ -61,7 +61,7 @@
     <CoreUsageReport :days="periodDays" />
 
     <p v-if="loadFailed" class="product-insights__warning" role="alert">{{ t('adminProductInsights.loadFailed') }}</p>
-    <BLoading v-if="loading && !data" loading :title="t('adminProductInsights.loading')" />
+    <BLoading delayed v-if="loading && !data" loading :title="t('adminProductInsights.loading')" />
 
     <template v-else-if="data">
       <section class="product-insights__section" aria-labelledby="product-feature-adoption">
@@ -198,6 +198,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import CoreUsageReport from './CoreUsageReport.vue';
@@ -329,6 +330,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

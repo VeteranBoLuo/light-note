@@ -18,7 +18,7 @@
         </template>
         <BInput v-model:value="policyVersion" placeholder="获取策略版本" clearable />
         <BInput v-model:value="economyVersion" placeholder="消费经济版本" clearable />
-        <BButton size="small" :loading="loading" @click="reload">应用筛选</BButton>
+        <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="reload">应用筛选</BButton>
       </div>
     </div>
 
@@ -27,17 +27,17 @@
         <header
           ><h3>积分来源</h3><span>{{ data?.sources?.length || 0 }} 组</span></header
         >
-        <BTable :data="sourceRows" :columns="sourceColumns" row-key="rowKey" :loading="loading" />
+        <BTable :data="sourceRows" :columns="sourceColumns" row-key="rowKey" :loading="loading" :show-loading-indicator="!!queryHint" />
       </article>
       <article class="points-sources__panel">
         <header><h3>新版消费去向</h3><span>经济收据</span></header>
-        <BTable :data="destinationRows" :columns="destinationColumns" row-key="rowKey" :loading="loading" />
+        <BTable :data="destinationRows" :columns="destinationColumns" row-key="rowKey" :loading="loading" :show-loading-indicator="!!queryHint" />
       </article>
     </div>
 
     <article class="points-sources__panel">
       <header><h3>旧版消费流水</h3><span>兼容观察，不与新版收据重复合并</span></header>
-      <BTable :data="legacyRows" :columns="legacyColumns" row-key="rowKey" :loading="loading" />
+      <BTable :data="legacyRows" :columns="legacyColumns" row-key="rowKey" :loading="loading" :show-loading-indicator="!!queryHint" />
     </article>
 
     <article class="points-sources__panel">
@@ -45,7 +45,7 @@
         ><h3>商品表现</h3
         ><span>首次兑换用户有界样本（最多 {{ format(data?.productPerformanceMeta?.sampleLimit) }}）</span></header
       >
-      <BTable :data="productRows" :columns="productColumns" row-key="rowKey" :loading="loading" />
+      <BTable :data="productRows" :columns="productColumns" row-key="rowKey" :loading="loading" :show-loading-indicator="!!queryHint" />
       <p class="points-sources__footnote">
         AI 实耗率与空间真实增长需建立不可变使用归因后才展示；当前不使用余额倒推，避免给出错误结论。
       </p>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import growthApi from '@/api/growthApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -193,6 +194,7 @@
 
   defineExpose({ reload });
   onMounted(reload);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

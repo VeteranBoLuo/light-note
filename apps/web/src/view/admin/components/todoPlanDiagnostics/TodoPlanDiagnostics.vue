@@ -69,7 +69,7 @@
         @enter="load"
       />
       <BSelect v-model:value="status" class="todo-plan-diagnostics__status" :options="statusOptions" @change="load" />
-      <BButton type="primary" :loading="loading" @click="load">{{ t('common.refresh') }}</BButton>
+      <BButton type="primary" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="load">{{ t('common.refresh') }}</BButton>
     </template>
 
     <div v-if="bookmark.isMobile" class="todo-plan-diagnostics__cards">
@@ -110,7 +110,7 @@
       }}</p>
     </div>
 
-    <BTable v-else fill row-key="id" :data="series" :columns="columns" :loading="loading" :expanded-rows="expandedIds">
+    <BTable v-else fill row-key="id" :data="series" :columns="columns" :loading="loading" :show-loading-indicator="!!queryHint" :expanded-rows="expandedIds">
       <template #bodyCell="{ column, record }">
         <div v-if="column.key === 'series'" class="todo-plan-diagnostics__series-cell">
           <strong>{{ record.title }}</strong>
@@ -155,6 +155,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
@@ -302,6 +303,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

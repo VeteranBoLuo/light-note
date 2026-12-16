@@ -47,7 +47,7 @@
       />
       <BSelect v-model:value="draftViewMode" class="security-review-select" :options="viewOptions" />
       <BSelect v-model:value="draftConfidence" class="security-review-select" :options="confidenceOptions" />
-      <BButton type="primary" :loading="loading" @click="applyFilters">{{ t('securityV2.common.filter') }}</BButton>
+      <BButton type="primary" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="applyFilters">{{ t('securityV2.common.filter') }}</BButton>
     </div>
     <p class="security-review-mode-hint">
       {{ t(draftViewMode === 'raw' ? 'securityV2.review.rawModeHint' : 'securityV2.review.clusterModeHint') }}
@@ -98,7 +98,7 @@
         :row-clickable="true"
         :selectable="true"
         :selected-rows="selectedKeys"
-        :loading="loading"
+        :loading="loading" :show-loading-indicator="!!queryHint"
         @selection-change="handleSelectionChange"
         @row-click="openEvent"
       >
@@ -163,6 +163,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -427,6 +428,7 @@
       drawerOpen.value = Boolean(activeEventId.value);
     },
   );
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

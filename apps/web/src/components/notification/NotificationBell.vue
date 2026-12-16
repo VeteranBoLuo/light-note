@@ -1,24 +1,16 @@
 <template>
   <section v-if="page" class="nt-page" :class="isMobileLayout ? 'is-mobile-page' : 'is-desktop-page'">
-    <header :class="isMobileLayout ? 'nt-page__header' : 'nt-desktop-header'">
-      <BButton
-        v-if="isMobileLayout"
-        type="ghost"
-        icon-only
-        class="nt-page__back"
-        :aria-label="t('common.back')"
-        @click="leaveNotificationPage"
-      >
-        <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
-      </BButton>
-      <div class="nt-heading">
-        <span v-if="!isMobileLayout" class="nt-heading-icon" aria-hidden="true">
+    <component
+      :is="isMobileLayout ? MobilePageHeader : 'header'"
+      :class="isMobileLayout ? 'nt-page__header' : 'nt-desktop-header'"
+      v-bind="isMobileLayout ? { title: mobileTitle, onBack: leaveNotificationPage } : {}"
+    >
+      <div v-if="!isMobileLayout" class="nt-heading">
+        <span class="nt-heading-icon" aria-hidden="true">
           <SvgIcon :src="icon.settings.notification" size="21" />
         </span>
-        <h1>{{ t(isMobileLayout ? 'notification.title' : 'notification.pageTitle') }}</h1>
-        <span v-if="unreadTotal" class="nt-count" :aria-label="unreadLabel">{{
-          isMobileLayout ? shortCount : unreadLabel
-        }}</span>
+        <h1>{{ t('notification.pageTitle') }}</h1>
+        <span v-if="unreadTotal" class="nt-count" :aria-label="unreadLabel">{{ unreadLabel }}</span>
       </div>
       <div class="nt-actions">
         <BButton
@@ -39,7 +31,7 @@
           >{{ markLabel }}</BButton
         >
       </div>
-    </header>
+    </component>
     <NotificationCenterPanel
       v-bind="panelProps"
       v-on="panelEvents"
@@ -128,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import BrowserPushPrompt from './BrowserPushPrompt.vue';
   import NativeNotificationStatus from './NativeNotificationStatus.vue';
   import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -211,6 +204,10 @@
   if (props.page) useMobileTopBar(['notifications'], { ownTopBar: true, onBack: leaveNotificationPage });
 
   const shortCount = computed(() => (unreadTotal.value > 99 ? '99+' : unreadTotal.value));
+  const mobileTitle = computed(() => {
+    const title = t('notification.title');
+    return unreadTotal.value ? `${title} (${shortCount.value})` : title;
+  });
   const unreadLabel = computed(() => t('notification.unreadCount', { count: unreadTotal.value }));
   const bellLabel = computed(() =>
     [t('notification.title'), unreadTotal.value && unreadLabel.value].filter(Boolean).join(' · '),
@@ -961,7 +958,6 @@
   }
   .nt-head,
   .nt-desktop-header,
-  .nt-page__header,
   .nt-actions,
   .nt-heading {
     display: flex;
@@ -1040,57 +1036,13 @@
     opacity: 1;
     cursor: default;
   }
-  .nt-page__header {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    gap: var(--ui-space-4, 4px);
-    padding: 0 var(--ui-space-10, 10px);
-    min-height: var(--ui-space-54, 54px);
-    .nt-heading {
-      gap: var(--ui-space-5, 5px);
-    }
-    h1 {
-      font-size: var(--ui-font-17, 17px);
-    }
-    .nt-count {
-      padding: 0 var(--ui-space-5, 5px);
-      font-size: var(--ui-font-11, 11px);
-      line-height: var(--ui-space-20, 20px);
-    }
-    .nt-actions {
-      justify-self: end;
-      min-width: 0;
-      max-width: 100%;
-    }
-    .nt-page__markall {
-      font-size: var(--ui-font-13, 13px);
-      min-height: var(--ui-space-44, 44px);
-      height: auto;
-      line-height: 1.35;
-      padding: 0 var(--ui-space-4, 4px);
-      white-space: normal;
-      max-width: min(100%, var(--ui-space-104, 104px));
-    }
-    .nt-page__back {
-      min-width: var(--ui-space-44, 44px);
-      min-height: var(--ui-space-44, 44px);
-      color: var(--text-color);
-    }
-  }
-  @media (max-width: 380px) {
-    .nt-page__header {
-      grid-template-columns: 1fr auto 1fr;
-      .nt-heading {
-        justify-content: center;
-      }
-      h1 {
-        font-size: var(--ui-font-16, 16px);
-      }
-      .nt-page__markall {
-        max-width: min(100%, var(--ui-space-96, 96px));
-        font-size: var(--ui-font-12, 12px);
-      }
-    }
+  .nt-page__header .nt-page__markall.b_btn {
+    font-size: var(--ui-font-13, 13px);
+    height: var(--ui-control-44, 44px);
+    line-height: 1.35;
+    padding: 0 var(--ui-space-4, 4px);
+    white-space: normal;
+    max-width: var(--ui-space-96, 96px);
   }
   .nt-detail {
     display: flex;

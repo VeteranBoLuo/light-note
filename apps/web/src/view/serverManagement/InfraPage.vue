@@ -80,7 +80,7 @@
   }
   @media (max-width: 767px) {
     .infra-page__header {
-      padding: var(--ui-space-12, 12px);
+      padding: 0;
     }
     .infra-page__body {
       padding: var(--ui-space-16, 16px) var(--ui-space-12, 12px) var(--ui-space-24, 24px);

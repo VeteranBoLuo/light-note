@@ -29,7 +29,7 @@
 
     <template #content>
       <div class="admin-user-picker__panel" role="listbox">
-        <BLoading v-if="loading" :loading="true" inline title="正在搜索用户…" />
+        <BLoading delayed v-if="pending || loading" :loading="loading" inline title="正在搜索用户…" />
         <p v-else-if="keyword.trim().length < 1" class="admin-user-picker__empty">输入任意昵称、邮箱或 ID 开始搜索</p>
         <p v-else-if="!rows.length" class="admin-user-picker__empty">没有找到匹配用户</p>
         <template v-else>
@@ -76,6 +76,7 @@
   const keyword = ref('');
   const rows = ref<AdminUserSearchResult[]>([]);
   const loading = ref(false);
+  const pending = ref(false);
   const open = ref(false);
   const activeIndex = ref(0);
   const pickerRef = ref<HTMLElement | null>(null);
@@ -87,15 +88,16 @@
     rows.value = [];
     activeIndex.value = 0;
     window.clearTimeout(timer);
+    requestSequence++;
+    loading.value = false;
     const value = keyword.value.trim();
-    if (!value) {
-      loading.value = false;
-      return;
-    }
+    pending.value = !!value;
+    if (!value) return;
     timer = window.setTimeout(() => void search(value), 300);
   }
 
   async function search(value: string) {
+    pending.value = false;
     const sequence = ++requestSequence;
     loading.value = true;
     try {
@@ -141,6 +143,7 @@
 
   onMounted(() => document.addEventListener('mousedown', handleOutsidePointer, true));
   onBeforeUnmount(() => {
+    requestSequence++;
     window.clearTimeout(timer);
     document.removeEventListener('mousedown', handleOutsidePointer, true);
   });

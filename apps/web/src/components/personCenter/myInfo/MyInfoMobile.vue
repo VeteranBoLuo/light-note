@@ -1,7 +1,5 @@
 <template>
-  <CommonContainer class="mobile-profile-page" :title="t('myInfo.title')" @backClick="form?.requestClose()">
-    <!-- 保留 CommonContainer 的系统返回处理，工具栏随表单封面渲染。 -->
-    <template #navigation />
+  <CommonContainer class="mobile-profile-page" header-in-content @backClick="form?.requestClose()">
     <div class="mobile-profile-editor"
       ><ProfileEditorForm ref="form" @close="leave" @saved="saved" @navigate="navigate"
     /></div>
@@ -11,11 +9,9 @@
   import { ref } from 'vue';
   import { useRouter, onBeforeRouteLeave } from 'vue-router';
   import { returnToPreviousPage } from '@/utils/pageReturn';
-  import { useI18n } from 'vue-i18n';
   import CommonContainer from '@/components/base/BasicComponents/CommonContainer.vue';
   import ProfileEditorForm from './ProfileEditorForm.vue';
   const form = ref<InstanceType<typeof ProfileEditorForm>>();
-  const { t } = useI18n();
   const router = useRouter();
   let leaving = false;
   let resolveLeave: ((value: boolean) => void) | null = null;
@@ -51,25 +47,7 @@
     width: 100%;
     height: 100%;
   }
-  .mobile-profile-page :deep(.phone-container) {
-    padding: 0;
-  }
-  .mobile-profile-page :deep(.phone-navigation) {
-    display: none;
-  }
-  .mobile-profile-page :deep(.phone-body) {
-    position: relative;
-    top: auto;
-    flex: 1;
-    width: 100%;
-    height: auto;
-    min-height: 0;
-    padding-top: 0;
-  }
   .mobile-profile-editor {
-    box-sizing: border-box;
-    max-width: var(--ui-layout-640, 640px);
-    margin-inline: auto;
     background: var(--background-color);
     min-height: 100%;
   }

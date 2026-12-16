@@ -55,7 +55,7 @@
       :data="userList"
       :columns="userColumns"
       :row-clickable="true"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :has-more="hasMore && !failed"
       :remote-sort="true"
       :row-height="48"
@@ -203,6 +203,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, ref } from 'vue';
   import { parseAdminDateTime, ADMIN_DEFAULT_TIME_ZONE } from '@/utils/adminDateTime';
   import { adminWorkspaceMessages } from '@/i18n/locales/adminWorkspace';
@@ -384,6 +385,7 @@
           function: () => disableUser(record),
         },
   ];
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

@@ -155,6 +155,28 @@ describe('庄园管理按目标与修订展示真实结果', () => {
     expect(root.textContent).not.toContain('错误旧用户');
     expect(root.textContent).toContain('出售作物');
   });
+  it.each(['查询', '重置'])('翻页中点击%s，即使筛选未变也回到首页并忽略迟到的记录', async (action) => {
+    let finishSecondPage!: () => void;
+    const first = { items: [{ ...fixture.ops[0], alias: '首页玩家' }], nextCursor: 'second' };
+    api.ops.mockImplementation(async ({ cursor }) => {
+      if (!cursor) return first;
+      return new Promise((resolve) => {
+        finishSecondPage = () => resolve({ items: [{ ...fixture.ops[0], alias: '第二页玩家' }], nextCursor: null });
+      });
+    });
+    await mount('operations');
+    button('下一页').click();
+    await flush();
+    expect(api.ops.mock.calls[1][0].cursor).toBe('second');
+    button(action).click();
+    await flush();
+    finishSecondPage();
+    await flush();
+    expect(api.ops.mock.calls.map(([request]) => request.cursor)).toEqual([null, 'second', null]);
+    expect(button('上一页').disabled).toBe(true);
+    expect(root.textContent).toContain('首页玩家');
+    expect(root.textContent).not.toContain('第二页玩家');
+  });
   it('更换筛选失败时不把上个条件的玩家冒充为新结果', async () => {
     const router = await mount('players');
     expect(root.textContent).toContain('春风');

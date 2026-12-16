@@ -12,7 +12,7 @@
       />
     </template>
 
-    <BLoading v-if="initialLoading" inline :loading="true" :title="t('serverManagement.diagnosticsPage.running')" />
+    <BLoading delayed v-if="initialLoading" inline :loading="true" :title="t('serverManagement.diagnosticsPage.running')" />
     <BCard v-else-if="!data" class="diagnostics-state" variant="panel">
       <SvgIcon :src="icon.message.warning" size="25" aria-hidden="true" />
       <div>

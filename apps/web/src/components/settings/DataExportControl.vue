@@ -2,7 +2,7 @@
   <!-- 数据与备份：内嵌状态面板负责一键备份、进度与下载；弹框只用于自定义内容和查看未完成项目。 -->
   <div class="data-backup" :class="{ 'is-stacked': stacked }">
     <p v-if="error" role="alert" class="backup-error">{{ error }}</p>
-    <BLoading v-if="!ready" :loading="true" />
+    <BLoading delayed v-if="!ready" :loading="true" />
     <template v-else>
       <div class="backup-status" :data-state="state">
         <div class="folder-art" aria-hidden="true" v-if="!stacked"

@@ -14,7 +14,7 @@
       :description="t('entitlementJourney.description')"
     />
     <p>{{ t('entitlementJourney.costAssumptions') }}</p>
-    <div v-if="loading" class="campaign-admin__state"><BLoading inline loading /></div>
+    <div v-if="loading" class="campaign-admin__state"><BLoading delayed inline loading /></div>
     <div v-else-if="loadError" class="campaign-admin__state is-error">
       <span>{{ t('adminSupport.campaigns.loadFailed') }}</span>
       <BButton size="small" @click="loadCampaigns">{{ t('common.retry') }}</BButton>
@@ -210,7 +210,7 @@
     height="min(var(--ui-layout-680, 680px), 88vh)"
     :show-footer="false"
   >
-    <div v-if="grantsLoading" class="campaign-admin__state"><BLoading inline loading /></div>
+    <div v-if="grantsLoading" class="campaign-admin__state"><BLoading delayed inline loading /></div>
     <div v-else-if="grantsError" class="campaign-admin__state is-error">
       <span>{{ t('adminSupport.campaigns.grantsFailed') }}</span>
       <BButton size="small" @click="loadGrants">{{ t('common.retry') }}</BButton>

@@ -1,25 +1,27 @@
 <template>
   <CommonContainer :title="t('changelog.title')" @back-click="goBack">
-    <template #navigation>
-      <BButton class="mobile-changelog-nav__back" :aria-label="t('common.back')" @click="goBack">
-        <SvgIcon :src="icon.arrow_left" size="20" aria-hidden="true" />
+    <template #actions>
+      <BButton
+        type="ghost"
+        icon-only
+        class="mobile-changelog-nav__support"
+        :aria-label="t('entitlementStore.sponsor.title')"
+        v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
+        @click="openDonation"
+      >
+        <SvgIcon :src="icon.support.heart" size="17" aria-hidden="true" />
       </BButton>
-      <div class="mobile-changelog-nav__heading">
-        <strong class="mobile-changelog-nav__title">{{ t('changelog.title') }}</strong>
-        <BButton
-          class="mobile-changelog-nav__support"
-          size="small"
-          :aria-label="t('entitlementStore.sponsor.title')"
-          v-click-log="{ module: '更新日志', operation: '从更新日志打开支持轻笺' }"
-          @click="openDonation"
-        >
-          <SvgIcon :src="icon.support.heart" size="17" aria-hidden="true" />
-        </BButton>
-      </div>
-      <BButton v-if="user.role === 'root'" class="mobile-changelog-nav__create" :loading="creating" @click="createLog">
-        {{ t('changelog.newLog') }}
+      <BButton
+        v-if="user.role === 'root'"
+        type="ghost"
+        icon-only
+        :aria-label="t('changelog.newLog')"
+        :title="t('changelog.newLog')"
+        :loading="creating"
+        @click="createLog"
+      >
+        <SvgIcon :src="icon.common.plus" size="20" aria-hidden="true" />
       </BButton>
-      <span v-else class="mobile-changelog-nav__placeholder" aria-hidden="true"></span>
     </template>
     <div v-if="user.role === 'root' && !bookmark.isMobile" class="page-actions">
       <BButton
@@ -50,12 +52,16 @@
         <p class="intro-desc">{{ t('changelog.pageDesc') }}</p>
       </header>
 
-      <div v-if="loading" class="logs-state">
-        <BLoading :loading="true" inline :title="t('common.loading')" />
+      <div v-if="loadFailed" class="logs-state" role="alert">
+        {{ t('changelog.errorInfo') }}
+        <BButton size="small" @click="getLogs">{{ t('common.retry') }}</BButton>
       </div>
-      <div v-else-if="!logs.length" class="logs-state">{{ t('changelog.empty') }}</div>
+      <div v-if="loading && !logs.length" class="logs-state">
+        <BLoading delayed :loading="true" inline :title="t('common.loading')" />
+      </div>
+      <div v-else-if="!logs.length && !loadFailed" class="logs-state">{{ t('changelog.empty') }}</div>
 
-      <div v-else-if="bookmark.isMobile" class="mobile-changelog">
+      <div v-else-if="logs.length && bookmark.isMobile" class="mobile-changelog">
         <section v-if="latestPublishedLog" class="mobile-changelog__latest">
           <h2>{{ t('changelog.latestVersion') }}</h2>
           <article v-if="latestPublishedLog" class="mobile-latest-card">
@@ -138,7 +144,7 @@
         </section>
       </div>
 
-      <div v-else class="timeline" role="list">
+      <div v-else-if="logs.length" class="timeline" role="list">
         <article v-for="item in logs" :key="item.id" class="timeline-item" role="listitem">
           <div class="timeline-marker" aria-hidden="true">
             <span></span>
@@ -268,6 +274,7 @@
   const renderedContent = ref<Record<string, string>>({});
   const expandedIds = ref(new Set<string>());
   const loading = ref(false);
+  const loadFailed = ref(false);
   const creating = ref(false);
   const editorVisible = ref(false);
   const editingId = ref('');
@@ -281,6 +288,7 @@
   async function getLogs() {
     const sequence = ++loadSequence;
     loading.value = true;
+    loadFailed.value = false;
     try {
       let res = user.role === 'root' ? await listManagedUpdateLogs() : await listUpdateLogs();
       if (user.role === 'root' && res.status !== 200) {
@@ -300,8 +308,9 @@
       const first = latestPublishedLog.value || logs.value[0];
       expandedIds.value = first && !first.headings.length && !bookmark.isMobile ? new Set([first.id]) : new Set();
     } catch (error) {
+      if (sequence !== loadSequence) return;
       console.error(error);
-      message.error(t('changelog.errorInfo'));
+      loadFailed.value = true;
     } finally {
       if (sequence === loadSequence) loading.value = false;
     }
@@ -391,6 +400,13 @@
   onDeactivated(() => {
     donationVisible.value = false;
     donationOpened.value = false;
+  });
+  watch([() => user.id, () => user.role], () => {
+    // 管理员列表可能包含草稿，身份变化时不能沿用上一次结果。
+    logs.value = [];
+    renderedContent.value = {};
+    expandedIds.value.clear();
+    void getLogs();
   });
   onMounted(getLogs);
 </script>
@@ -701,41 +717,7 @@
     background: transparent;
   }
 
-  .mobile-changelog-nav__back,
-  .mobile-changelog-nav__create,
-  .mobile-changelog-nav__placeholder {
-    position: absolute;
-    top: 8px;
-    min-width: 44px;
-    height: 44px;
-  }
-
-  .mobile-changelog-nav__back {
-    left: 0;
-    padding: 0;
-    background: transparent !important;
-  }
-
-  .mobile-changelog-nav__create,
-  .mobile-changelog-nav__placeholder {
-    right: 0;
-  }
-
-  .mobile-changelog-nav__create {
-    width: auto;
-    padding-inline: 8px;
-    color: var(--primary-color);
-    background: transparent !important;
-    font-weight: 650;
-  }
-
-  .mobile-changelog-nav__heading {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-  }
-
-  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__support.b_btn) {
+  .mobile-changelog-nav__support.b_btn {
     width: var(--ui-control-44, 44px);
     min-width: var(--ui-control-44, 44px);
     min-height: var(--ui-control-44, 44px);
@@ -747,13 +729,8 @@
     box-shadow: none;
   }
 
-  .mobile-changelog-nav__heading :deep(.mobile-changelog-nav__support.b_btn:hover) {
+  .mobile-changelog-nav__support.b_btn:hover {
     background: var(--support-entry-hover-background) !important;
-  }
-
-  .mobile-changelog-nav__title {
-    font-size: var(--ui-font-18, 18px);
-    font-weight: 720;
   }
 
   .mobile-changelog h2 {
@@ -912,13 +889,8 @@
     }
 
     :deep(.phone-container) {
-      padding-inline: var(--mobile-page-gutter, 14px);
+      --phone-gutter: var(--mobile-page-gutter, 14px);
       background: var(--surface-page-bg);
-    }
-
-    :deep(.phone-navigation),
-    :deep(.phone-body) {
-      width: calc(100% - 28px);
     }
 
     :deep(.phone-body) {

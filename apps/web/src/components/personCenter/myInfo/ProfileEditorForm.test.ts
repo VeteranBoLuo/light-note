@@ -581,7 +581,8 @@ describe('profile editor layout and existing flows', () => {
     await flush();
     const status = host.querySelector<HTMLElement>('[role="status"]')!;
     expect(status).not.toBeNull();
-    expect(status.style.display).not.toBe('none');
+    expect(status.style.display).toBe('none');
+    await vi.waitFor(() => expect(status.style.display).not.toBe('none'));
     expect(status.textContent?.trim()).not.toBe('');
     input(host.querySelector('input')!, '加载时修改的昵称');
     await nextTick();

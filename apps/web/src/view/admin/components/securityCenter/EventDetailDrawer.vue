@@ -10,7 +10,7 @@
     @close="emit('close')"
   >
     <div class="security-detail-layout">
-      <BLoading v-if="loading" inline loading class="security-detail-loading" :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading class="security-detail-loading" :title="t('common.loading')" />
       <div v-else class="security-detail-body">
         <div class="security-detail-summary">
           <div class="security-detail-stat"

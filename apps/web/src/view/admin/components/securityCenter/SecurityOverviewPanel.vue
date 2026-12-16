@@ -1,5 +1,5 @@
 <template>
-  <BLoading :loading="loading" class="security-v2-page-loading">
+  <BLoading delayed :loading="loading" class="security-v2-page-loading">
     <div class="security-v2-page security-overview-v2">
       <header class="security-v2-header">
         <div>

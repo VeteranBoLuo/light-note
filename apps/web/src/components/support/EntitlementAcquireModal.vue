@@ -57,6 +57,7 @@
   const props = defineProps<{
     asset: 'ai' | 'storage';
     source?: string;
+    openPoints?: () => void;
     returnPath?: string;
     recoveryKey?: string;
     prompt?: string;
@@ -106,6 +107,11 @@
 
   function goToPoints() {
     begin('enter_points');
+    const openPoints = props.openPoints;
+    if (openPoints) {
+      void closeCurrentMobileOverlayThen(() => { visible.value = false; }, openPoints);
+      return;
+    }
     navigate({
       path: '/growth',
       query: { section: 'rewards', reward: 'shop' },

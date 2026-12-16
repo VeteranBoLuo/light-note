@@ -35,7 +35,7 @@
               </div>
             </template>
           </BPopover>
-          <BButton size="small" :loading="loading" @click="load(true)">{{ t('adminActivity.refresh') }}</BButton>
+          <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="load(true)">{{ t('adminActivity.refresh') }}</BButton>
         </div>
       </div>
       <p v-if="dateError" class="activity-drawer__error" role="alert">{{ t('adminActivity.invalidDate') }}</p>
@@ -51,7 +51,7 @@
       <p v-if="page?.historyUnavailable" class="activity-drawer__hint">
         {{ t('adminActivity.historyUnavailable', { date: page.startedAt.slice(0, 10) }) }}
       </p>
-      <BLoading
+      <BLoading delayed
         v-if="loading && (!page || page.date !== selectedDate)"
         inline
         loading
@@ -72,7 +72,7 @@
         :item-height="88"
         dynamic-height
         :overscan="3"
-        :loading="loading"
+        :loading="loading" :show-loading-indicator="!!queryHint"
         :has-more="page.hasMore && !error && page.date === selectedDate"
         :loading-text="t('adminActivity.loading')"
         role="list"
@@ -100,6 +100,7 @@
   </BDrawer>
 </template>
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -227,6 +228,7 @@
     cancel();
     if (midnightTimer !== undefined) clearTimeout(midnightTimer);
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 <style scoped lang="less">
   .activity-drawer {

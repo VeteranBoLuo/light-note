@@ -6,7 +6,7 @@
     layout="scroll"
   >
     <template #actions>
-      <BButton size="small" :loading="loading" @click="load">{{ t('common.refresh') }}</BButton>
+      <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="load">{{ t('common.refresh') }}</BButton>
     </template>
 
     <template #metrics>
@@ -54,7 +54,7 @@
       </BCard>
     </div>
 
-    <BLoading v-if="loading && !data" loading :title="t('adminGovernance.loading')" />
+    <BLoading delayed v-if="loading && !data" loading :title="t('adminGovernance.loading')" />
 
     <template v-else-if="data">
       <section class="admin-governance__section" aria-labelledby="governance-runtime-title">
@@ -331,6 +331,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import router from '@/router';
@@ -481,6 +482,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

@@ -9,7 +9,7 @@
         </div>
       </header>
 
-      <BLoading
+      <BLoading delayed
         v-if="loadingIdentity"
         :loading="true"
         inline

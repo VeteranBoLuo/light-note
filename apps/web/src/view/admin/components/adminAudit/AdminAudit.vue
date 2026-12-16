@@ -52,8 +52,8 @@
         :end="filters.endDate"
         @change="onDateRangeChange"
       />
-      <BButton type="primary" :loading="loading" @click="applyFilters">{{ t('adminAudit.filters.search') }}</BButton>
-      <BButton :disabled="loading" @click="resetFilters">{{ t('adminAudit.filters.reset') }}</BButton>
+      <BButton type="primary" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="applyFilters">{{ t('adminAudit.filters.search') }}</BButton>
+      <BButton @click="resetFilters">{{ t('adminAudit.filters.reset') }}</BButton>
     </template>
 
     <div v-if="bookmark.isMobile" class="admin-audit__cards">
@@ -97,7 +97,7 @@
       row-key="id"
       :data="items"
       :columns="columns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :pagination="true"
       :total="total"
       :current-page="currentPage"
@@ -174,6 +174,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
@@ -304,8 +305,9 @@
     detailVisible.value = false;
   }
 
+  let loadSequence = 0;
   async function load() {
-    if (loading.value) return;
+    const sequence = ++loadSequence;
     loading.value = true;
     try {
       const response: any = await getAdminOperationAudits({
@@ -313,15 +315,16 @@
         currentPage: currentPage.value,
         pageSize: pageSize.value,
       });
+      if (sequence !== loadSequence) return;
       if (response?.status !== 200) throw new Error(response?.msg || t('adminAudit.loadFailed'));
       items.value = Array.isArray(response.data?.items) ? response.data.items : [];
       total.value = Number(response.data?.total || 0);
       summary.value = response.data?.summary7d || {};
       actionCatalog.value = Array.isArray(response.data?.actionCatalog) ? response.data.actionCatalog : [];
     } catch (error: any) {
-      message.error(error?.message || t('adminAudit.loadFailed'));
+      if (sequence === loadSequence) message.error(error?.message || t('adminAudit.loadFailed'));
     } finally {
-      loading.value = false;
+      if (sequence === loadSequence) loading.value = false;
     }
   }
   function applyFilters() {
@@ -348,6 +351,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

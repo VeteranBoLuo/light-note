@@ -45,7 +45,7 @@
       </section>
 
       <div class="mobile-user-results">
-        <BLoading v-if="loading && !userList.length" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading && !userList.length" inline loading :title="t('common.loading')" />
         <BVirtualList
           v-else-if="userList.length"
           ref="listRef"
@@ -56,7 +56,7 @@
           item-key="id"
           :item-height="112"
           :overscan="5"
-          :loading="loading"
+          :loading="loading" :show-loading-indicator="!!queryHint"
           :loading-text="t('common.loading')"
           :has-more="hasMore && !failed"
           @load-more="loadMore"
@@ -177,6 +177,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import icon from '@/config/icon.ts';
@@ -331,6 +332,7 @@
       },
     );
   }
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

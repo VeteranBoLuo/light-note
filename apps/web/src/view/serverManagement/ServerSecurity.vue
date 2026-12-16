@@ -10,7 +10,7 @@
         @refresh="refresh"
       />
     </template>
-    <BLoading v-if="initialLoading" inline :loading="true" :title="t('serverManagement.loading')" />
+    <BLoading delayed v-if="initialLoading" inline :loading="true" :title="t('serverManagement.loading')" />
     <BCard v-else-if="!data" class="infra-state-card" variant="panel">
       <SvgIcon :src="icon.message.warning" size="24" /><div
         ><strong>{{ t('serverManagement.snapshotUnavailable') }}</strong

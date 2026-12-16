@@ -214,8 +214,12 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
       .sort();
 
     expect(containerQueryFiles).toEqual([
+      'components/cloudSpace/fieldList.vue',
+      'components/noteLibrary/library/NoteCard.vue',
+      'components/noteLibrary/library/NoteListItem.vue',
       'components/workbenches/WorkbenchGrowth.vue',
       'view/cloudSpace/cloudSpace.vue',
+      'view/noteLibrary/NoteLibrary.vue',
       'view/settings/components/SettingsNotificationSection.vue',
     ]);
     expect(containerTypeFiles).toEqual([
@@ -249,6 +253,43 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
     expect(compiled.errors).toEqual([]);
     return { descriptor, root: compiled.rawResult!.root };
   }
+
+  it.each([
+    ['components/cloudSpace/fieldList.vue', '1150px', '.file-list-summary', 'display', 'block'],
+    ['components/noteLibrary/library/NoteListItem.vue', '860px', '.note-row-end', 'grid-template-columns', 'var(--ui-layout-100, 100px)'],
+  ])('%s 的窄栏布局在不支持容器查询时也能按视口生效', (path, width, selector, property, value) => {
+    const { root } = compileScopedStyles(path, 'data-v-narrow');
+    const layouts = new Set<string>();
+    root.walkAtRules((at) => {
+      if (at.name !== 'container' && !(at.name === 'media' && at.params.includes(width))) return;
+      at.walkRules((rule) => {
+        if (!rule.selector.includes(selector + '[data-v-narrow]')) return;
+        rule.walkDecls(property, (decl) => {
+          if (decl.value === value) layouts.add(at.name);
+        });
+      });
+    });
+    expect(layouts).toEqual(new Set(['media', 'container']));
+  });
+
+  it('忽略容器查询时，笔记封面不跨列，图片保留正常文档流和卡片宽度', () => {
+    const grid = compileScopedStyles('view/noteLibrary/NoteLibrary.vue', 'data-v-notes').root;
+    const card = compileScopedStyles('components/noteLibrary/library/NoteCard.vue', 'data-v-notes').root;
+    const widths: string[] = [];
+    grid.walkRules((rule) => {
+      if (!rule.selector.includes('.note-cover-item')) return;
+      rule.walkDecls('grid-column', () => {
+        expect(rule.parent).toMatchObject({ type: 'atrule', name: 'container' });
+      });
+    });
+    card.walkRules((rule) => {
+      if (!rule.selector.endsWith('.note-preview-media[data-v-notes]')) return;
+      if (rule.parent?.type === 'atrule' && rule.parent.name === 'container') return;
+      rule.walkDecls('position', (decl) => { expect(decl.value).not.toBe('absolute'); });
+      rule.walkDecls('width', (decl) => { widths.push(decl.value); });
+    });
+    expect(widths).toContain('100%');
+  });
 
   it('忽略容器查询后，聊天通知选项仍按两列自适应，移动端保留触控高度', () => {
     const { root } = compileScopedStyles('view/settings/components/SettingsNotificationSection.vue', 'data-v-alerts');
@@ -286,7 +327,7 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
     expect(layout('.growth-next__copy')?.get('grid-template-columns')).toBe('minmax(0, 1fr)');
     expect(layout('.growth-next__meta')?.get('grid-area')).toBeUndefined();
     expect(layout('.growth-next__meta')?.get('flex-wrap')).toBe('wrap');
-    expect(layout('.growth-card--compact-today .growth-footer__summary')?.get('flex-wrap')).toBe('wrap');
+    expect(layout('.growth-footer__summary.has-claimable')?.get('flex-wrap')).toBe('wrap');
   });
 
   it('云空间容器查询只增强桌面数量排版，无查询时仍有完整的独立行回退', () => {
@@ -316,13 +357,15 @@ describe('移动浏览器与 App 渲染一致性门禁', () => {
       }
     });
     const countSelector = '.cloud-header-count[data-v-cloud-fallback]';
-    expect([...querySelectors]).toEqual([countSelector]);
+    const lineSelector = '.cloud-header-line[data-v-cloud-fallback]';
+    expect([...querySelectors]).toEqual([lineSelector]);
     expect([...containerOwners]).toEqual(['.cloud-space-page--desktop[data-v-cloud-fallback] .resource-page-heading']);
     expect(
       fallback.get('.cloud-space-page--desktop[data-v-cloud-fallback] .resource-page-title-row')?.get('flex-wrap'),
     ).toBe('wrap');
     const countFallback = fallback.get(countSelector);
-    expect(countFallback?.get('flex')?.trim().split(/\s+/u).at(-1)).toBe('100%');
+    expect(fallback.get(lineSelector)?.get('flex')?.trim().split(/\s+/u).at(-1)).toBe('100%');
+    expect(fallback.get(lineSelector)?.get('min-width')).toBe('0');
     expect(countFallback?.get('min-width')).toBe('0');
     expect(countFallback?.get('white-space')).toBe('nowrap');
     expect(countFallback?.get('overflow')).toBe('hidden');

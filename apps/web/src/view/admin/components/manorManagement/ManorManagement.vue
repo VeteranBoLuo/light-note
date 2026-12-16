@@ -13,7 +13,7 @@
         :tone="!runtime.deploymentEnabled ? 'neutral' : runtime.mode === 'maintenance' ? 'pending' : 'success'"
         >{{ !runtime.deploymentEnabled ? a('disabled') : a(runtime.mode) }}</BChip
       >
-      <BButton :loading="loading" @click="reload">{{ a('refresh') }}</BButton>
+      <BButton :loading="!!queryHint" :inert="loading || undefined" @click="reload">{{ a('refresh') }}</BButton>
     </template>
     <div class="manor-toolbar">
       <BTabs :active-tab="tab" :options="tabs" variant="line" @change="changeTab" />
@@ -55,8 +55,8 @@
           :options="actionOptions"
           :placeholder="a('allActions')"
         />
-        <BButton type="primary" :disabled="loading" @click="applySearch">{{ a('query') }}</BButton>
-        <BButton :disabled="loading" @click="resetSearch">{{ a('reset') }}</BButton>
+        <BButton type="primary" @click="applySearch">{{ a('query') }}</BButton>
+        <BButton @click="resetSearch">{{ a('reset') }}</BButton>
       </div>
       <p class="manor-muted">{{ tab === 'players' ? a('listHint') : a('recordHint') }}</p>
       <BTable
@@ -64,7 +64,7 @@
         :data="rows"
         :columns="columns"
         row-key="rowKey"
-        :loading="loading"
+        :loading="loading" :show-loading-indicator="!!queryHint"
         :pagination="tab === 'players'"
         :total="total"
         :current-page="page"
@@ -119,14 +119,14 @@
           <small>{{ time(row.updatedAt || row.createdAt) }}</small> </article
         ><p v-if="!loading && !rows.length">{{ a('empty') }}</p>
       </div>
-      <div v-if="tab === 'operations' || bookmark.isMobile" class="manor-pagination">
+      <div v-if="tab === 'operations' || bookmark.isMobile" class="manor-pagination" :inert="loading || undefined">
         <BButton
-          :disabled="loading || (tab === 'operations' ? !cursorStack.length : page <= 1)"
+          :disabled="tab === 'operations' ? !cursorStack.length : page <= 1"
           @click="previousPage"
           >{{ a('previous') }}</BButton
         >
         <span>{{ tab === 'players' ? page : cursorStack.length + 1 }}</span>
-        <BButton :disabled="loading || (tab === 'operations' ? !nextCursor : page * 20 >= total)" @click="nextPage">{{
+        <BButton :disabled="tab === 'operations' ? !nextCursor : page * 20 >= total" @click="nextPage">{{
           a('next')
         }}</BButton>
       </div>
@@ -267,6 +267,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { MANOR_COMMANDS } from '@lightnote/shared/manor';
@@ -332,6 +333,7 @@
     nextCursor = ref<string | null>(null),
     cursorStack = ref<Array<string | null>>([]);
   let cursor: string | null = null,
+    loadingCursor: string | null = null,
     generation = 0,
     controller: AbortController | null = null,
     playerGeneration = 0,
@@ -396,6 +398,7 @@
     controller?.abort();
     controller = new AbortController();
     const id = ++generation;
+    loadingCursor = cursor;
     loading.value = true;
     error.value = '';
     const input = {
@@ -438,7 +441,8 @@
   async function patchQuery(patch: Record<string, string | undefined>) {
     const changed = Object.entries(patch).some(([key, value]) => route.query[key] !== value);
     await router.replace({ query: { ...route.query, ...patch } });
-    if (!changed) await reload();
+    // 操作记录的游标不在 URL 中，重置到首页时也要替换在途的翻页请求。
+    if (!changed && (!loading.value || loadingCursor !== cursor)) await reload();
   }
   function changeTab(value: string) {
     cursor = null;
@@ -590,4 +594,5 @@
     controller?.abort();
     playerController?.abort();
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>

@@ -46,7 +46,7 @@ vi.mock('@/utils/common', () => ({
 }));
 
 vi.mock('@/components/base/BasicComponents/CommonContainer.vue', () => ({
-  default: { template: '<section><slot name="navigation" /><slot /></section>' },
+  default: { template: '<section><slot name="actions" /><slot /></section>' },
 }));
 
 vi.mock('@/components/personCenter/UpdateLogEditor.vue', () => ({

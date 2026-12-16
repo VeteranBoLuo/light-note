@@ -47,7 +47,7 @@
       fill
       :data="opinionList"
       :columns="opinionColumns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       row-key="id"
       :row-clickable="true"
       :pagination="true"
@@ -107,6 +107,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onMounted } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore } from '@/store';
@@ -180,6 +181,7 @@
   }
 
   onMounted(initialize);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style lang="less" scoped>

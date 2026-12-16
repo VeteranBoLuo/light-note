@@ -1,6 +1,6 @@
 <template>
   <div class="infra-attention" role="status">
-    <BLoading v-if="initialLoading" inline :loading="true" :title="t('serverManagement.diagnosticsPage.running')" />
+    <BLoading delayed v-if="initialLoading" inline :loading="true" :title="t('serverManagement.diagnosticsPage.running')" />
     <template v-else-if="data">
       <span :class="{ danger: data.summary.failed > 0 }">{{
         t('serverManagement.workspace.failedChecks', { count: data.summary.failed })

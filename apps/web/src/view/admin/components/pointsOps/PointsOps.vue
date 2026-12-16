@@ -14,7 +14,7 @@
         <BSwitch v-model:checked="hideInternal" :disabled="loading" @change="handleInternalFilterChange" />
         {{ t('adminApiLog.filters.hideInternal') }}
       </label>
-      <BButton size="small" :loading="loading" @click="refreshActive">刷新</BButton>
+      <BButton size="small" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="refreshActive">刷新</BButton>
     </template>
 
     <template v-if="governanceEnabled">
@@ -312,6 +312,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, nextTick, onMounted, ref,watch } from 'vue';
   import {useRoute} from 'vue-router';
   import { useI18n } from 'vue-i18n';
@@ -614,6 +615,7 @@
     if(typeof value==='string'&&value.length>0&&value.length<=64)openUser360({userId:value,alias:'',email:''});
   },{immediate:true});
   onMounted(loadOverview);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

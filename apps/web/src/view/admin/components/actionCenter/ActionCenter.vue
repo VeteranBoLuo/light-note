@@ -82,7 +82,7 @@
         :placeholder="t('adminActionCenter.searchPlaceholder')"
         @keyup.enter="load"
       />
-      <BButton type="primary" :loading="loading" @click="load">{{ t('common.refresh') }}</BButton>
+      <BButton type="primary" :loading="!!queryHint" :disabled="loading" :aria-busy="loading || undefined" @click="load">{{ t('common.refresh') }}</BButton>
     </template>
 
     <div v-if="unavailableSources.length" class="action-center__warning" role="status">
@@ -94,7 +94,7 @@
       }}</span>
     </div>
 
-    <BLoading v-if="loading && !hasLoaded" loading :title="t('adminActionCenter.loading')" />
+    <BLoading delayed v-if="loading && !hasLoaded" loading :title="t('adminActionCenter.loading')" />
 
     <template v-else>
       <section class="action-center__source-section" :aria-label="t('adminActionCenter.sourceSummary')">
@@ -337,7 +337,7 @@
       :mask-closable="!todoDiagnosticLoading"
       :esc-closable="!todoDiagnosticLoading"
     >
-      <BLoading v-if="todoDiagnosticLoading" loading :title="t('adminActionCenter.diagnostic.loading')" />
+      <BLoading delayed v-if="todoDiagnosticLoading" loading :title="t('adminActionCenter.diagnostic.loading')" />
       <div v-else-if="todoDiagnostic" class="action-center__diagnostic">
         <header class="action-center__diagnostic-heading">
           <div>
@@ -415,7 +415,7 @@
       :mask-closable="!filePreviewDiagnosticLoading"
       :esc-closable="!filePreviewDiagnosticLoading"
     >
-      <BLoading
+      <BLoading delayed
         v-if="filePreviewDiagnosticLoading"
         loading
         :title="t('adminActionCenter.filePreviewDiagnostic.loading')"
@@ -544,6 +544,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { imagePreviewMessageKey } from '@/utils/imagePreviewMessage';
   import { computed, onMounted, ref, watch } from 'vue';
@@ -1362,6 +1363,7 @@
   }
 
   onMounted(load);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

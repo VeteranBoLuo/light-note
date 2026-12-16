@@ -15,7 +15,7 @@
           <BSelect v-model:value="statusFilter" :options="statusOptions" @change="applyFilters" />
         </div>
 
-        <BLoading v-if="loading" loading :title="t('adminUserOpinion.loading')" />
+        <BLoading delayed v-if="loading" loading :title="t('adminUserOpinion.loading')" />
         <div v-else-if="!opinionList.length" class="mobile-user-opinion__empty">
           <strong>{{ t('adminUserOpinion.emptyTitle') }}</strong>
           <span>{{ t('adminUserOpinion.emptyHint') }}</span>

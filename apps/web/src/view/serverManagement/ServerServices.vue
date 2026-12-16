@@ -11,7 +11,7 @@
       />
     </template>
 
-    <BLoading v-if="initialLoading" inline :loading="true" :title="t('serverManagement.loading')" />
+    <BLoading delayed v-if="initialLoading" inline :loading="true" :title="t('serverManagement.loading')" />
     <BCard v-else-if="!data" class="infra-state-card" variant="panel">
       <SvgIcon :src="icon.message.warning" size="24" aria-hidden="true" />
       <div
@@ -238,7 +238,7 @@
         </div>
 
         <div v-if="logsLoading" class="service-logs__state">
-          <BLoading inline :loading="true" :title="t('serverManagement.logsLoading')" />
+          <BLoading delayed inline :loading="true" :title="t('serverManagement.logsLoading')" />
         </div>
         <div v-else-if="logsError && !logLines.length" class="service-logs__state is-error">
           <SvgIcon :src="icon.message.warning" size="22" />

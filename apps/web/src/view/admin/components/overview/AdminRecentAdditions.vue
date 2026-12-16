@@ -10,7 +10,7 @@
         <p>{{ sectionSubtitle }}</p>
       </div>
       <div class="admin-recent__controls">
-        <span v-if="loading && data" class="admin-recent__updating">{{ t('adminOverviewRecent.updating') }}</span>
+        <span v-if="updatingHint && data" class="admin-recent__updating">{{ updatingHint }}</span>
         <BSelect
           class="admin-recent__filter admin-recent__filter--period"
           :value="activeFilter.period"
@@ -35,7 +35,7 @@
         <template #title>
           <span class="admin-recent__card-title">{{ resourceCardTitle }}</span>
         </template>
-        <div v-if="resourceInitialLoading" class="admin-recent__skeleton-list">
+        <div v-if="resourceInitialLoading" v-show="resourceHint" class="admin-recent__skeleton-list">
           <div v-for="row in 6" :key="row" class="admin-recent__skeleton-row">
             <span></span>
             <div><i></i><i></i></div>
@@ -53,6 +53,7 @@
             :item-height="rowHeight"
             :overscan="8"
             :loading="resourceLoading"
+            :show-loading-indicator="!!resourceHint"
             :loading-text="t('adminOverviewRecent.loadingMore')"
             :has-more="resourceHasMore && !resourceAppendError"
             scroll-mode="ancestor"
@@ -113,7 +114,7 @@
             {{ t('adminOverviewRecent.userManagement') }}
           </BButton>
         </template>
-        <div v-if="userInitialLoading" class="admin-recent__skeleton-list">
+        <div v-if="userInitialLoading" v-show="userHint" class="admin-recent__skeleton-list">
           <div v-for="row in 6" :key="row" class="admin-recent__skeleton-row">
             <span></span>
             <div><i></i><i></i></div>
@@ -130,6 +131,7 @@
             :item-height="rowHeight"
             :overscan="8"
             :loading="userLoading"
+            :show-loading-indicator="!!userHint"
             :loading-text="t('adminOverviewRecent.loadingMore')"
             :has-more="userHasMore && !userAppendError"
             scroll-mode="ancestor"
@@ -170,6 +172,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import icon from '@/config/icon.ts';
@@ -231,6 +234,9 @@
   const userLoading = computed(() => props.userLoading ?? props.loading ?? false);
   const resourceError = computed(() => props.resourceError || '');
   const userError = computed(() => props.userError || '');
+  const resourceHint = useLoadingHint(() => resourceLoading.value);
+  const userHint = useLoadingHint(() => userLoading.value);
+  const updatingHint = useLoadingHint(() => !!props.loading, 'adminOverviewRecent.updating');
   const resourceInitialLoading = computed(() => resourceLoading.value && !recentResources.value.length);
   const userInitialLoading = computed(() => userLoading.value && !recentUsers.value.length);
   const resourceInitialError = computed(() => resourceError.value === 'initial' && !recentResources.value.length);
