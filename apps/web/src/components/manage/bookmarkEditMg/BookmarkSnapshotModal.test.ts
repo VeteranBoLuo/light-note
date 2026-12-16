@@ -23,10 +23,18 @@ vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
   default: messageMocks,
 }));
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+const confirm = vi.hoisted(() => vi.fn((options: { onOk: () => void }) => options.onOk()));
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({ default: { alert: confirm } }));
+vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
   default: {
-    props: { visible: Boolean },
-    template: '<div v-if="visible" class="modal-stub"><slot /></div>',
+    props: { open: Boolean },
+    template: '<div v-if="open"><slot name="header-actions"/><slot /></div>',
+  },
+}));
+vi.mock('@/components/base/BasicComponents/BActionMenu.vue', () => ({
+  default: {
+    props: ['items'],
+    template: `<div><button v-for="a in items" :key="a.key" :disabled="a.disabled" @click="$emit('select', a.key)">{{ a.label }}</button></div>`,
   },
 }));
 vi.mock('@/components/base/BasicComponents/BButton.vue', () => ({
@@ -106,7 +114,7 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     async (status) => {
       requestMocks.apiBasePost.mockResolvedValue({
         status: 200,
-        data: { archiveTask: { status, attempts: 3 } },
+        data: { content: status === 'succeeded' ? '正文' : null, archiveTask: { status, attempts: 3 } },
       });
       const host = mountModal();
       await vi.waitFor(() => expect(host.querySelector('[role="status"]')).not.toBeNull());
@@ -236,6 +244,24 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     expect(requestMocks.apiBasePost).toHaveBeenCalledWith('/api/bookmark/snapshot', { id: 'bookmark-1' });
   });
 
+  it('长摘要可折叠，标明摘要覆盖范围，重新归档确认前保留原文与摘要', async () => {
+    requestMocks.apiBasePost.mockResolvedValue({ status: 200, data: {
+      content: '正文'.repeat(3300), summaryInputLimit: 6000, summary: '结论\n- ' + '要点'.repeat(160),
+    } });
+    const host = mountModal();
+    await vi.waitFor(() => expect(host.querySelector('.bsnap-abstract')?.textContent).toBe('结论'));
+    expect(host.textContent).toContain('bookmarkMg.summaryScope');
+    const header = button(host, 'bookmarkMg.aiSummaryTitle');
+    header.click();
+    await nextTick();
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    confirm.mockImplementationOnce(() => {});
+    button(host, 'bookmarkMg.snapshotArchive').click();
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ content: 'bookmarkMg.archiveRefreshWarning' }));
+    expect(requestMocks.apiBasePost).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.bsnap-text')?.textContent).toHaveLength(6600);
+  });
+
   it('重新生成时保留原摘要和正文，避免重复提交，失败后恢复操作', async () => {
     const pending = deferred();
     requestMocks.apiBasePost.mockResolvedValueOnce({
@@ -250,7 +276,8 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     await nextTick();
 
     expect(requestMocks.apiBasePost).toHaveBeenCalledTimes(2);
-    expect(button(host, 'bookmarkMg.aiSummaryGenerating').disabled).toBe(true);
+    expect(host.textContent).toContain('bookmarkMg.aiSummaryGenerating');
+    expect(button(host, 'bookmarkMg.aiSummaryRefresh').disabled).toBe(true);
     expect(button(host, 'bookmarkMg.snapshotArchive').disabled).toBe(true);
     expect(host.textContent).toContain('网页全文');
     expect(host.textContent).toContain('旧摘要');
@@ -358,7 +385,7 @@ describe('BookmarkSnapshotModal 网页存档生命周期', () => {
     expect(host.textContent).toContain('bookmarkMg.archiveState_running');
     expect(host.textContent).toContain('organizeWorkspace.archiveWaitingPreview');
     expect(host.textContent).not.toContain('bookmarkMg.snapshotEmpty');
-    expect([...host.querySelectorAll('button')].filter((b) => b.disabled)).toHaveLength(2);
+    expect(host.querySelector('button:not(:disabled)')).toBeNull();
     await vi.advanceTimersByTimeAsync(2500);
     expect(host.textContent).toContain('后台读取正文');
     expect(host.textContent).toContain('bookmarkMg.archiveSourceRendered');

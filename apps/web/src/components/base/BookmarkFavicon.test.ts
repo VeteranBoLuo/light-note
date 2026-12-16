@@ -34,6 +34,31 @@ function mountFavicon(initialLoading = true) {
 }
 
 describe('BookmarkFavicon loading fallback', () => {
+  it('预览的临时标识随站点变化，不创建图片请求，并让已有图标优先显示', async () => {
+    const host = document.createElement('div');
+    const initial = ref('b');
+    const src = ref('');
+    const app = createApp(() => h(BookmarkFavicon, { fallbackInitial: initial.value, src: src.value }));
+    app.mount(host);
+    cleanup = () => app.unmount();
+
+    expect(host.textContent).toBe('b');
+    initial.value = 'g';
+    await nextTick();
+    expect(host.textContent).toBe('g');
+    expect(host.querySelector('img')).toBeNull();
+    src.value = '/uploads/bookmark-existing.png';
+    await nextTick();
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(src.value);
+    expect(host.textContent).toBe('');
+    host.querySelector('img')!.dispatchEvent(new Event('error'));
+    await nextTick();
+    expect(host.textContent).toBe('g');
+    src.value = 'blob:other-site';
+    await nextTick();
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(src.value);
+  });
+
   it('加载超过 30 秒后停止动画并显示通用图标', async () => {
     vi.useFakeTimers();
     const { host } = mountFavicon();

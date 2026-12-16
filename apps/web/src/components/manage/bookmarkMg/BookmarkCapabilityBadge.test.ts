@@ -19,6 +19,24 @@ afterEach(() => {
 });
 
 describe('BookmarkCapabilityBadge 交互契约', () => {
+  it.each([
+    [{ hasSnapshot: true }, 'bookmarkMg.readBody'],
+    [{ hasSnapshot: true, hasSummary: true }, 'bookmarkMg.readBothHint'],
+    [{ archiveStatus: 'failed' as const }, 'bookmarkMg.badgeArchiveFailed'],
+    [{ archiveStatus: 'pending' as const }, 'bookmarkMg.archiveState_pending'],
+  ] as const)('图标模式隐藏文案，同时为 %o 保留明确的无障碍名称', (state, label) => {
+    const host = document.createElement('div');
+    const app = createApp(() => h(BookmarkCapabilityBadge, {
+      bookmark: { id: '1', name: '示例', url: 'https://example.com', ...state },
+      compact: true,
+    }));
+    app.mount(host);
+    cleanup = () => app.unmount();
+    const trigger = host.querySelector('button');
+    expect(trigger?.textContent).toBe('');
+    expect(trigger?.getAttribute('aria-label')).toContain(label);
+  });
+
   it('鼠标与键盘激活都向 click 监听器传递真实事件', () => {
     const host = document.createElement('div');
     document.body.append(host);
@@ -36,7 +54,7 @@ describe('BookmarkCapabilityBadge 交互契约', () => {
       host.remove();
     };
 
-    const trigger = host.querySelector<HTMLElement>('[role="button"]');
+    const trigger = host.querySelector('button');
     trigger?.click();
     trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 

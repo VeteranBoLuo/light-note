@@ -10,28 +10,37 @@
     <div class="bookmark-edit-page">
       <div class="bookmark-edit-page__scroll">
         <BLoading :loading="loading">
-          <BookmarkEditorForm
-            v-model:bookmark-data="bookmarkData"
-            v-model:save-snapshot="saveSnapshot"
-            :handle-type="handleType"
-            :save-label="saveLabel"
-            :saving="saving"
-            :resolving-url="resolvingUrl"
-            :generating="generating"
-            :updated-fields="updatedFields"
-            :can-undo-meta="canUndoMeta"
-            :recognition-failure="recognitionFailure"
-            @undo-meta="undoBookmarkMeta"
-            :errors="fieldErrors"
-            :tag-options="tagOptions"
-            :show-actions="false"
-            @generate="generateBookmarkMeta"
-            @stop-generate="stopBookmarkMetaGeneration"
-            @submit="submit"
-            @cancel="requestCancel"
-            @tag-created="selectCreatedTag"
-            @view-snapshot="snapVisible = true"
-          />
+          <div class="bookmark-editor-layout">
+            <BookmarkEditorForm
+              v-model:bookmark-data="bookmarkData"
+              v-model:save-snapshot="saveSnapshot"
+              :handle-type="handleType"
+              :save-label="saveLabel"
+              :saving="saving"
+              :resolving-url="resolvingUrl"
+              :generating="generating"
+              :suggestions="suggestions"
+              @apply-suggestions="applySuggestions"
+              @dismiss-suggestions="dismissSuggestions"
+              :updated-fields="updatedFields"
+              :can-undo-meta="canUndoMeta"
+              :recognition-failure="recognitionFailure"
+              @undo-meta="undoBookmarkMeta"
+              :errors="fieldErrors"
+              :tag-options="tagOptions"
+              :show-actions="false"
+              @generate="generateBookmarkMeta"
+              @stop-generate="stopBookmarkMetaGeneration"
+              @submit="submit"
+              @cancel="requestCancel"
+              @tag-created="selectCreatedTag"
+              @view-snapshot="snapVisible = true"
+            />
+            <aside class="bookmark-preview">
+              <BookmarkShelf class="preview-heading">{{ $t('bookmarkMg.preview') }}</BookmarkShelf>
+              <TagCard :card-info="preview" preview />
+            </aside>
+          </div>
           <PublicResourceSavedSource v-if="isEdit && bookmarkId" :resource-id="bookmarkId" />
           <ResourceBacklinks v-if="isEdit && bookmarkId" target-type="bookmark" :target-id="bookmarkId" />
         </BLoading>
@@ -59,12 +68,19 @@
 </template>
 
 <script lang="ts" setup>
+  import { computed } from 'vue';
+  import { resolveBookmarkUrlInput } from '@lightnote/shared';
+  import { useI18n } from 'vue-i18n';
+  import BookmarkShelf from '@/components/home/BookmarkShelf.vue';
+  import TagCard from '@/components/home/TagCard.vue';
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BookmarkEditorForm from '@/components/manage/bookmarkEditMg/BookmarkEditorForm.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import ResourceBacklinks from '@/components/noteLibrary/detail/ResourceBacklinks.vue';
   import PublicResourceSavedSource from '@/components/publicResources/PublicResourceSavedSource.vue';
+  import { bookmarkStore } from '@/store';
+  import { useBookmarkPreviewIcon } from '@/composables/useBookmarkPreviewIcon';
   import { useBookmarkEditor } from '@/composables/useBookmarkEditor';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -72,12 +88,16 @@
   const {
     completionFailure,
     bookmarkData,
+    previewIconUrl,
     tagOptions,
     saveSnapshot,
     snapVisible,
     loading,
     resolvingUrl,
     generating,
+    suggestions,
+    applySuggestions,
+    dismissSuggestions,
     updatedFields,
     canUndoMeta,
     undoBookmarkMeta,
@@ -95,6 +115,24 @@
     requestCancel,
     selectCreatedTag,
   } = useBookmarkEditor();
+  const { t } = useI18n();
+  const bookmark = bookmarkStore();
+  const previewUrl = computed(() => resolveBookmarkUrlInput(bookmarkData.value.url, { allowTextExtraction: false }).canonicalUrl);
+  const iconUrl = useBookmarkPreviewIcon(
+    computed(() => bookmark.screenWidth >= 1000 && !loading.value ? previewUrl.value : ''),
+    previewIconUrl,
+    () => bookmark.bookmarkList,
+  );
+  const preview = computed(() => ({
+    ...bookmarkData.value,
+    url: previewUrl.value,
+    iconUrl: iconUrl.value,
+    name: bookmarkData.value.name.trim() || t('bookmarkMg.bookmarkName'),
+    tagList: bookmarkData.value.relatedTags.map((id) => ({
+      id,
+      name: tagOptions.value.find((tag) => tag.value === id)?.label || id,
+    })),
+  }));
 </script>
 
 <style lang="less" scoped>
@@ -117,6 +155,37 @@
     overscroll-behavior: contain;
   }
 
+  .bookmark-preview {
+    display: none;
+  }
+  @media (min-width: 1000px) {
+    .bookmark-editor-layout {
+      width: min(100%, var(--ui-layout-1200, 1200px));
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      gap: var(--ui-space-16, 16px);
+      align-items: start;
+    }
+    .bookmark-preview {
+      position: sticky;
+      top: var(--ui-space-16, 16px);
+      display: grid;
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-12, 12px);
+      padding: var(--ui-space-12, 12px);
+      border-radius: 14px;
+      background: var(--workspace-canvas);
+    }
+    .preview-heading {
+      --art-size: var(--ui-font-12, 12px);
+      padding: var(--ui-space-24, 24px) var(--ui-space-16, 16px);
+      font-size: var(--ui-font-16, 16px);
+      font-weight: 650;
+      color: var(--workspace-text);
+    }
+  }
   .bookmark-edit-page__footer {
     padding-top: var(--ui-space-6, 6px);
     border-top: 1px solid color-mix(in srgb, var(--surface-border-color) 65%, transparent);

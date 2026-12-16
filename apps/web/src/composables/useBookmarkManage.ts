@@ -9,50 +9,83 @@ import type { BookmarkInterface } from '@/config/bookmarkCfg.ts';
 import { loadBookmarkIconsProgressively, recordOperation } from '@/api/commonApi.ts';
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 
-export function useBookmarkManage() {
+import { mergeResourcePage, RESOURCE_LIST_PAGE_SIZE } from '@/utils/resourcePagination';
+
+export function useBookmarkManage(pageFilters?: () => Record<string, unknown>) {
   const { t } = useI18n();
   const user = useUserStore();
   const loading = ref(false);
   const hasLoaded = ref(false);
   const loadError = ref(false);
+  const hasMore = ref(false);
+  const moreError = ref(false);
+  let page = 0;
+  let loadedScope = '';
   const bookmarks = ref<BookmarkInterface[]>([]);
   const initialLoading = computed(() => !hasLoaded.value);
   const refreshing = computed(() => loading.value && hasLoaded.value);
   let requestSequence = 0;
   let activeRequests = 0;
 
-  async function reloadBookmarks(options: { refreshIcons?: boolean } = {}) {
-    const { refreshIcons = true } = options;
+  async function reloadBookmarks(options: { refreshIcons?: boolean; append?: boolean } = {}) {
+    const { refreshIcons = true, append = false } = options;
+    const filters = { userId: user.id, type: 'all', ...pageFilters?.() };
+    const scope = JSON.stringify(filters);
+    const changed = !!pageFilters && loadedScope !== scope;
+    if (append && (changed || !hasMore.value || loading.value)) return false;
+    if (changed) {
+      page = 0;
+      bookmarks.value = [];
+      hasMore.value = false;
+      hasLoaded.value = false;
+    }
     const requestId = ++requestSequence;
+    const isCurrent = () =>
+      requestId === requestSequence &&
+      (!pageFilters || scope === JSON.stringify({ userId: user.id, type: 'all', ...pageFilters() }));
     activeRequests += 1;
     loading.value = true;
-    loadError.value = false;
+    loadError.value = moreError.value = false;
+    const error = append ? moreError : loadError;
     try {
-      const response = await apiQueryPost('/api/bookmark/getBookmarkList', {
-        pageSize: -1,
-        filters: { userId: user.id, type: 'all' },
-      });
-      if (response.status !== 200) {
-        if (requestId === requestSequence) loadError.value = true;
-        return false;
+      // 刷新已加载的页，避免删除一条后原第 2 页开头的记录被跳过。
+      const first = append ? page + 1 : 1;
+      const last = append ? first : Math.max(1, page);
+      let incoming: BookmarkInterface[] = [];
+      let more = false;
+      let currentPage = first;
+      for (; currentPage <= last; currentPage++) {
+        const response = await apiQueryPost('/api/bookmark/getBookmarkList', {
+          ...(pageFilters ? { currentPage, pageSize: RESOURCE_LIST_PAGE_SIZE } : { pageSize: -1 }),
+          filters,
+        });
+        if (!isCurrent()) return false;
+        if (response.status !== 200) {
+          error.value = true;
+          return false;
+        }
+        incoming.push(...(response.data?.items || []));
+        more = Boolean(pageFilters && response.data?.hasMore);
+        if (!more || currentPage === last) break;
       }
-
-      if (requestId !== requestSequence) return false;
-      bookmarks.value = cloneDeep(response.data?.items || []);
-
-      if (!refreshIcons) return true;
-
-      loadBookmarkIconsProgressively(response.data?.items || [], (id, favicon) => {
-        const bookmark = bookmarks.value.find((item) => item.id === id);
-        if (bookmark) bookmark.iconUrl = favicon;
-      });
+      loadedScope = scope;
+      page = currentPage;
+      hasMore.value = more;
+      incoming = cloneDeep(incoming);
+      bookmarks.value = append ? mergeResourcePage(bookmarks.value, incoming) : incoming;
+      if (refreshIcons)
+        loadBookmarkIconsProgressively(incoming, (id, favicon) => {
+          if (loadedScope !== scope) return;
+          const bookmark = bookmarks.value.find((item) => item.id === id);
+          if (bookmark) bookmark.iconUrl = favicon;
+        });
       return true;
-    } catch (error) {
-      if (requestId === requestSequence) loadError.value = true;
-      throw error;
+    } catch (cause) {
+      if (isCurrent()) error.value = true;
+      throw cause;
     } finally {
       activeRequests = Math.max(0, activeRequests - 1);
-      if (requestId === requestSequence) hasLoaded.value = true;
+      if (isCurrent()) hasLoaded.value = true;
       loading.value = activeRequests > 0;
     }
   }
@@ -79,6 +112,8 @@ export function useBookmarkManage() {
     refreshing,
     loadError,
     bookmarks,
+    hasMore,
+    moreError,
     reloadBookmarks,
     confirmDeleteBookmark,
   };

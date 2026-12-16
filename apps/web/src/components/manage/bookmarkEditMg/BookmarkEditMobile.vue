@@ -18,6 +18,9 @@
         :saving="saving"
         :resolving-url="resolvingUrl"
         :generating="generating"
+        :suggestions="suggestions"
+        @apply-suggestions="applySuggestions"
+        @dismiss-suggestions="dismissSuggestions"
         :updated-fields="updatedFields"
         :can-undo-meta="canUndoMeta"
         :recognition-failure="recognitionFailure"
@@ -58,6 +61,9 @@
     loading,
     resolvingUrl,
     generating,
+    suggestions,
+    applySuggestions,
+    dismissSuggestions,
     updatedFields,
     canUndoMeta,
     undoBookmarkMeta,

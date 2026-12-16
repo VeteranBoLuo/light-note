@@ -79,6 +79,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     mockSkillSuccess({ name: '新结果', description: '新说明' });
     await state.generateBookmarkMeta();
     expect(state.recognitionFailure.value).toBeNull();
+    state.applySuggestions(['name']);
     expect(state.bookmarkData.value.name).toBe('新结果');
   });
 
@@ -97,17 +98,43 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     mockSkillSuccess({ name: 'N', description: 'D', matchedTagIds: ['t1', 'ghost'], newTags: [] });
     const t = setup([{ label: 'T1', value: 't1' }]);
     await t.generateBookmarkMeta();
+    expect(t.bookmarkData.value).toMatchObject({ name: '', description: '', relatedTags: [] });
+    expect(t.suggestions.value.map(item => item.text)).toEqual(['N', 'D']);
+    t.applySuggestions(['name', 'description']);
     expect(t.bookmarkData.value.name).toBe('N');
     expect(t.bookmarkData.value.description).toBe('D');
     expect(t.bookmarkData.value.relatedTags).toEqual(['t1']); // ghost 不在候选,被过滤
     expect(alertAlert).not.toHaveBeenCalled();
   });
 
-  it('直接覆盖已有内容，撤销准确恢复且不影响标签', async () => {
+  it('允许单选，保留手写内容，取消或改网址后旧建议失效', async () => {
+    const t = setup();
+    mockSkillSuccess({ name: '建议标题', description: '建议说明' });
+    t.bookmarkData.value.name = '我的标题';
+    await t.generateBookmarkMeta();
+    t.applySuggestions(['description']);
+    expect(t.bookmarkData.value).toMatchObject({ name: '我的标题', description: '建议说明' });
+    t.undoBookmarkMeta();
+    await t.generateBookmarkMeta();
+    t.bookmarkData.value.description = '手写';
+    expect(t.suggestions.value.map(item => item.field)).toEqual(['name']);
+    t.dismissSuggestions();
+    t.applySuggestions(['name']);
+    expect(t.bookmarkData.value.name).toBe('我的标题');
+    await t.generateBookmarkMeta();
+    t.bookmarkData.value.url = 'https://other.example';
+    t.applySuggestions(['name', 'description']);
+    expect(t.suggestions.value).toEqual([]);
+    expect(t.bookmarkData.value).toMatchObject({ name: '我的标题', description: '手写' });
+  });
+
+  it('确认后更新已有内容，撤销准确恢复且不影响标签', async () => {
     mockSkillSuccess({ name: 'AI 名称', description: 'AI 描述', matchedTagIds: ['t1'] });
     const t = setup([{ label: '标签', value: 't1' }]);
     t.bookmarkData.value.name = ' 原名称 ';
     await t.generateBookmarkMeta();
+    expect(t.bookmarkData.value.name).toBe(' 原名称 ');
+    t.applySuggestions(['name', 'description']);
     expect(t.bookmarkData.value.name).toBe('AI 名称');
     expect(t.updatedFields.value).toEqual(['name', 'description']);
     expect(alertAlert).not.toHaveBeenCalled();
@@ -126,6 +153,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     expect(t.canUndoMeta.value).toBe(false);
     mockSkillSuccess({ name: '', description: '描述' });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['description']);
     expect(t.bookmarkData.value.name).toBe('原文');
     expect(t.updatedFields.value).toEqual(['description']);
     t.bookmarkData.value.relatedTags = ['manual'];
@@ -134,6 +162,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     expect(t.canUndoMeta.value).toBe(false);
     mockSkillSuccess({ name: '新名称' });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['name']);
     t.bookmarkData.value.url = 'https://new.example';
     expect(t.canUndoMeta.value).toBe(false);
   });
@@ -142,11 +171,13 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     const t = setup();
     mockSkillSuccess({ name: '第一次' });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['name']);
     apiBasePost.mockRejectedValueOnce(new Error('failed'));
     await t.generateBookmarkMeta();
     expect(t.canUndoMeta.value).toBe(true);
     mockSkillSuccess({ name: '第二次' });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['name']);
     t.undoBookmarkMeta();
     expect(t.bookmarkData.value.name).toBe('第一次');
   });
@@ -172,6 +203,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     else t.stopBookmarkMetaGeneration();
     finish();
     await pending;
+    t.applySuggestions(['name', 'description']);
     expect(t.bookmarkData.value.name).toBe('');
     expect(t.bookmarkData.value.description).toBe(action === 'edit' ? '描述' : '');
     if (action !== 'edit') expect(alertAlert).not.toHaveBeenCalled();
@@ -182,6 +214,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
     const t = setup();
     mockSkillSuccess({ name: 'AI' });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['name']);
     let finish!: (value: any) => void;
     preflightBookmarkUrl.mockImplementationOnce(
       () =>
@@ -278,6 +311,7 @@ describe('useBookmarkMeta.generateBookmarkMeta', () => {
 
     mockSkillSuccess({ name: '本轮有效名称', description: '本轮有效说明', matchedTagIds: [], newTags: [] });
     await t.generateBookmarkMeta();
+    t.applySuggestions(['name', 'description']);
     expect(t.bookmarkData.value.relatedTags).toEqual(['manual']);
   });
 

@@ -65,8 +65,25 @@
           @retry="$emit('generate')"
           @manual="focusManualField"
         />
+        <div v-if="suggestions?.length" class="bookmark-suggestions">
+          <strong>{{ $t('bookmarkMg.reviewFields') }}</strong>
+          <BCheckbox
+            v-for="item in suggestions" :key="item.field" controlled
+            :checked="chosen.includes(item.field)" :disabled="saving"
+            @update:checked="setChosen(item.field, $event)"
+          >
+            <b>{{ $t(item.field === 'name' ? 'bookmarkMg.bookmarkName' : 'bookmarkMg.description') }}</b>
+            <span>{{ item.text }}</span>
+          </BCheckbox>
+          <div class="suggestion-actions">
+            <BButton size="small" :disabled="saving" @click="emit('dismissSuggestions')">{{ $t('common.cancel') }}</BButton>
+            <BButton size="small" type="primary" :disabled="!chosen.length || saving" @click="emit('applySuggestions', chosen)">
+              {{ $t('bookmarkMg.applyFields') }}
+            </BButton>
+          </div>
+        </div>
         <div class="bookmark-field__hints">
-          <div v-if="updatedFields.length" class="bookmark-meta-feedback" role="status">
+          <div v-if="!suggestions?.length && updatedFields.length" class="bookmark-meta-feedback" role="status">
             <span>{{
               $t(
                 updatedFields.length === 2
@@ -81,7 +98,7 @@
               $t('bookmarkMeta.undo')
             }}</BButton>
           </div>
-          <div v-else class="bookmark-ai-note">{{ $t('bookmarkEditor.aiHint') }}</div>
+          <div v-else-if="!suggestions?.length" class="bookmark-ai-note">{{ $t('bookmarkEditor.aiHint') }}</div>
           <!-- 编辑时:网页快照入口紧挨网址(快照存的就是该网址的正文),比原来藏在页面右上角更易发现 -->
           <BButton v-if="handleType === 'edit'" class="bookmark-snapshot-entry" @click="$emit('viewSnapshot')">
             <SvgIcon :src="icon.bookmarkManage.snapshot" size="14" color="currentColor" />
@@ -203,6 +220,7 @@
   import TagEditorDialog from '@/components/manage/tagEditMg/TagEditorDialog.vue';
   import BookmarkRecognitionNotice from '@/components/bookmark/BookmarkRecognitionNotice.vue';
   import type { BookmarkRecognitionFailure } from '@/utils/bookmarkRecognitionFailure';
+  import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -213,6 +231,7 @@
   import icon from '@/config/icon';
   import type { BookmarkEditorData, BookmarkEditorErrors, BookmarkTagOption } from '@/composables/useBookmarkEditor';
 
+  type TextField = 'name' | 'description';
   const props = withDefaults(
     defineProps<{
       mobile?: boolean;
@@ -222,7 +241,8 @@
       saving: boolean;
       resolvingUrl: boolean;
       generating: boolean;
-      updatedFields: ('name' | 'description')[];
+      suggestions?: { field: TextField; text: string }[];
+      updatedFields: TextField[];
       canUndoMeta: boolean;
       recognitionFailure?: BookmarkRecognitionFailure | null;
       errors: BookmarkEditorErrors;
@@ -244,6 +264,8 @@
   }
 
   const emit = defineEmits<{
+    applySuggestions: [fields: TextField[]];
+    dismissSuggestions: [];
     generate: [];
     undoMeta: [];
     stopGenerate: [];
@@ -253,6 +275,14 @@
     viewSnapshot: [];
   }>();
 
+  const chosen = ref<TextField[]>([]);
+  watch(() => props.suggestions, (items, previous) => {
+    const fields = (items || []).map(item => item.field);
+    chosen.value = previous?.length ? chosen.value.filter(field => fields.includes(field)) : fields;
+  }, { immediate: true });
+  function setChosen(field: TextField, checked: boolean) {
+    chosen.value = checked ? [...chosen.value, field] : chosen.value.filter(item => item !== field);
+  }
   const user = useUserStore();
   const tagDialogOpen = ref(false);
   const tagLimitReached = computed(() => bookmarkData.value.relatedTags.length >= BOOKMARK_TAG_LIMIT);
@@ -292,6 +322,19 @@
 </script>
 
 <style lang="less" scoped>
+  .bookmark-suggestions {
+    display: grid;
+    gap: var(--ui-space-10, 10px);
+    padding: var(--ui-space-14, 14px);
+    border-radius: 12px;
+    font-size: var(--ui-font-13, 13px);
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-text);
+    strong { color: var(--workspace-purple-text); }
+    .b-checkbox { align-items: flex-start; white-space: normal; }
+    :deep(.b-checkbox__label) { display: grid; gap: var(--ui-space-4, 4px); white-space: normal; overflow-wrap: anywhere; }
+  }
+  .suggestion-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ui-space-8, 8px); }
   .bookmark-meta-feedback {
     display: flex;
     align-items: center;

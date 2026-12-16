@@ -1,278 +1,298 @@
 <template>
-  <div
-    class="card-body"
-    :class="{
-      'is-selection-mode': selectionMode,
-      'is-selected': selected,
-    }"
-    :role="selectionMode ? 'button' : 'link'"
-    :aria-pressed="selectionMode ? selected : undefined"
-    tabindex="0"
-    @click="toNewPage"
-    @keydown.enter="toNewPage"
-    @keydown.space.prevent="toNewPage"
-  >
-    <div class="card-heading" :class="{ 'has-status-badges': !selectionMode && (isTop || cardInfo.isPending) }">
-      <div class="card-title">
-        <BookmarkFavicon
-          class="card-img-container"
-          :bookmark-id="cardInfo.id"
-          :src="cardInfo.iconUrl"
-          :loading="cardInfo.iconLoading"
-          :size="22"
-          :tile-size="34"
-        />
-        <div class="card-title-copy">
-          <span class="card-title-text">{{ cardInfo.name }}</span>
-          <span class="card-domain">{{ displayDomain }}</span>
-        </div>
-      </div>
-      <div v-if="!selectionMode && (isTop || cardInfo.isPending)" class="card-status-badges">
-        <PinBadge v-if="isTop" />
-        <InboxPendingBadge v-if="cardInfo.isPending" />
-      </div>
-    </div>
-    <div class="card-description">{{ cardInfo.description }}</div>
-    <div v-if="!selectionMode" class="footer-tag">
-      <ResourceTagChip
-        v-for="tag in cardInfo.tagList"
-        :key="tag.id || tag.name"
-        :tag="bookmark.tagsById.get(String(tag.id)) || tag"
-        show-detail-corner
-        max-width="var(--ui-layout-120, 120px)"
-        @click="handleToTagPage(tag)"
-        @detail="openTagDetail(tag)"
+  <div class="card-body" :class="{ compact, preview, 'is-selection-mode': selectionMode, 'is-selected': selected }">
+    <BButton
+      v-if="!preview"
+      class="card-open"
+      type="text"
+      :aria-label="cardInfo.name"
+      :aria-pressed="selectionMode ? selected : undefined"
+      :title="cardInfo.name"
+      @click="toNewPage"
+    />
+    <div class="card-heading">
+      <BookmarkFavicon
+        :bookmark-id="preview ? undefined : cardInfo.id"
+        :src="cardInfo.iconUrl"
+        :fallback-initial="preview ? displayDomain.charAt(0) : ''"
+        :loading="cardInfo.iconLoading"
+        :size="22"
+        :tile-size="34"
       />
+      <div class="card-title-copy">
+        <strong class="card-title-text">{{ cardInfo.name }}</strong>
+        <span class="card-domain">{{ displayDomain }}</span>
+      </div>
+      <template v-if="!selectionMode && !preview">
+        <PinBadge v-if="!compact && cardInfo.isTop" />
+        <InboxPendingBadge v-if="cardInfo.isPending" />
+        <div class="card-actions"><slot name="more" /></div>
+      </template>
     </div>
+    <template v-if="!compact">
+      <div v-if="cardInfo.description" class="card-description">{{ cardInfo.description }}</div>
+      <div v-if="!selectionMode && (tags.length || showArchive || bookmark.isMobile)" class="card-footer">
+        <span v-if="bookmark.isMobile && !preview" class="mobile-domain">{{ displayDomain }}</span>
+        <div v-if="tags.length && (!bookmark.isMobile || !showArchive)" class="footer-tag">
+          <ResourceTagChip
+            v-for="tag in visibleTags"
+            :key="tag.id || tag.name"
+            :tag="bookmark.tagsById.get(String(tag.id)) || tag"
+            :show-detail-corner="!preview"
+            :interactive="!preview"
+            max-width="var(--tag-limit, var(--ui-layout-120, 120px))"
+            @click="handleToTagPage(tag)"
+            @detail="router.push('/tag/' + tag.id)"
+          />
+          <span v-if="visibleTags.length < tags.length" :title="tags.map((tag) => tag.name).join(' · ')"
+            >+{{ tags.length - visibleTags.length }}</span
+          >
+        </div>
+        <BookmarkCapabilityBadge
+          v-if="showArchive"
+          class="card-archive"
+          :bookmark="cardInfo"
+          :compact="!bookmark.isMobile"
+          @click="emit('snapshot')"
+        />
+      </div>
+    </template>
   </div>
 </template>
 
 <script lang="ts" setup>
+  import { computed } from 'vue';
   import { bookmarkStore } from '@/store';
   import router from '@/router';
-  import { computed } from 'vue';
-  import { openBookmarkUrl } from '@/utils/openBookmark.ts';
-  import { recordOperation } from '@/api/commonApi.ts';
-  import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay.ts';
+  import type { BookmarkInterface, TagInterface } from '@/config/bookmarkCfg';
+  import { openBookmarkUrl } from '@/utils/openBookmark';
+  import { recordOperation } from '@/api/commonApi';
+  import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay';
+  import { hasArchiveBadge } from '@/composables/useBookmarkArchives';
   import InboxPendingBadge from '@/components/inbox/InboxPendingBadge.vue';
   import PinBadge from '@/components/base/PinBadge.vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
+  import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
 
   const bookmark = bookmarkStore();
-  const props = defineProps({
-    selectionMode: {
-      type: Boolean,
-      default: false,
-    },
-    selected: {
-      type: Boolean,
-      default: false,
-    },
-    cardInfo: {
-      type: Object as () => {
-        id?: string;
-        name: string;
-        description: string;
-        url: string;
-        tags: any;
-        tagList?: any;
-        isPending?: boolean;
-        iconUrl?: string;
-        iconLoading?: boolean;
-      },
-      default: () => ({
-        id: '',
-        name: '哔哩哔哩',
-        description: '哔哩哔哩 (゜-゜)つロ 干杯~-bilibili',
-        url: 'https://www.bilibili.com/',
-        tags: [],
-        tagList: undefined, // 你可以根据实际情况决定是否需要提供默认值
-      }),
-    },
-  });
-  const emit = defineEmits<{
-    select: [];
+  const props = defineProps<{
+    cardInfo: BookmarkInterface;
+    compact?: boolean;
+    preview?: boolean;
+    selectionMode?: boolean;
+    selected?: boolean;
   }>();
-
-  const isTop = computed(() => !!(props.cardInfo as any).isTop);
+  const emit = defineEmits<{ select: []; snapshot: [] }>();
   const displayDomain = computed(() => getBookmarkDisplayDomain(props.cardInfo.url));
+  const showArchive = computed(() => !props.preview && hasArchiveBadge(props.cardInfo));
+  const tags = computed(() => props.cardInfo.tagList || []);
+  const visibleTags = computed(() => (bookmark.isMobile ? tags.value.slice(0, 1) : tags.value));
 
   function toNewPage() {
-    if (props.selectionMode) {
-      emit('select');
-      return;
-    }
+    if (props.selectionMode) return emit('select');
     openBookmarkUrl(props.cardInfo.url, { resourceId: props.cardInfo.id });
     recordOperation({ module: '首页', operation: `点击书签卡片【${props.cardInfo.name}】` });
   }
 
-  function handleToTagPage(tag) {
+  function handleToTagPage(tag: TagInterface) {
+    if (props.preview) return;
     bookmark.type = 'normal';
-    router.push(`/home/${tag.id}`).then(() => {
-      bookmark.refreshData();
-    });
-  }
-
-  function openTagDetail(tag) {
-    if (!tag?.id) return;
-    router.push(`/tag/${tag.id}`);
+    bookmark.bookmarkSearch = '';
+    router.push('/home/' + tag.id).then(() => bookmark.refreshData());
   }
 </script>
 
 <style lang="less" scoped>
   @import (reference) '@/assets/css/workspace-surfaces.less';
   .card-body {
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 78%, transparent);
-    height: var(--ui-card-164, 164px);
-    border-radius: 13px;
-    padding: var(--ui-space-14, 14px) var(--ui-space-15, 15px);
-    box-sizing: border-box;
-    cursor: pointer;
     position: relative;
-    box-shadow: 0 10px 24px -24px color-mix(in srgb, var(--text-color) 38%, transparent);
-    transition:
-      border-color 0.2s,
-      box-shadow 0.2s;
-    &:hover {
-      border-color: color-mix(in srgb, var(--resource-bookmark-color, #615ced) 38%, var(--card-border-color));
-      box-shadow: 0 16px 30px -24px color-mix(in srgb, var(--resource-bookmark-color, #615ced) 70%, transparent);
-    }
-  }
-
-  .card-heading {
-    min-width: 0;
-
-    &.has-status-badges {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: 8px;
-      align-items: start;
-    }
-  }
-
-  .card-status-badges {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 5px;
-    margin-top: -6px;
-    margin-right: -7px;
-  }
-
-  .card-title {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: var(--ui-space-11, 11px);
-
-    .card-title-copy {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .card-title-text {
-      min-width: 0;
-      overflow: hidden;
-      color: var(--text-color);
-      font-size: var(--ui-font-15, 15px);
-      font-weight: 650;
-      line-height: var(--ui-layout-20, 20px);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  .card-domain {
-    overflow: hidden;
-    color: var(--desc-color);
-    font-size: var(--ui-font-10_5, 10.5px);
-    line-height: var(--ui-layout-14, 14px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .card-img-container {
-    cursor: move;
-  }
-
-  .card-description {
-    word-break: break-word;
-    overflow: hidden;
-    width: 100%;
-    font-size: var(--ui-font-12, 12px);
-    line-height: var(--ui-layout-18, 18px);
-    color: var(--desc-color);
-    margin-top: var(--ui-space-12, 12px);
-    height: calc(var(--ui-layout-18, 18px) * var(--bookmark-description-lines, 3));
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: var(--bookmark-description-lines, 3);
-    line-clamp: var(--bookmark-description-lines, 3);
-  }
-
-  .footer-tag {
-    position: absolute;
-    bottom: 9px;
-    display: flex;
-    gap: 8px;
-    max-width: calc(100% - 21px);
-    padding: 7px 7px 5px 0;
-    overflow: hidden;
-
-    .resource-tag-chip {
-      cursor: pointer;
-    }
-  }
-
-  /* padding 为 ResourceTagChip 的详情角标预留外溢空间，避免被 footer 的 overflow 裁切。 */
-
-  // Keep the standard card's original positioning. Only compact cards need
-  // a flow footer so shorter previews cannot collide with their tags.
-  html[data-density='compact'] .card-body {
     display: flex;
     flex-direction: column;
-    .card-heading {
-      flex-shrink: 0;
-    }
-    .card-description {
-      min-height: 0;
-      flex-shrink: 1;
-    }
-    .footer-tag {
-      position: static;
-      flex-shrink: 0;
-      margin-top: auto;
-      padding-bottom: 0;
+    gap: var(--ui-space-10, 10px);
+    box-sizing: border-box;
+    height: 100%;
+    padding: var(--ui-space-14, 14px);
+    border: 1px solid;
+    border-radius: 13px;
+    .workspace-content-surface();
+    &:focus-within {
+      border-color: var(--workspace-purple-text);
     }
   }
-
-  @media (max-width: 1023px) {
+  @media (hover: hover) and (pointer: fine) {
+    .card-body:not(.preview, .is-selected):hover {
+      background: var(--surface-card-hover-bg);
+      border-color: var(--workspace-purple-text);
+      box-shadow: var(--surface-hover-shadow);
+    }
+    .card-body:not(:hover, :focus-within) .card-actions :deep(.b-action-menu-anchor:not(.is-menu-open)) {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
     .card-body {
-      height: var(--ui-card-154, 154px);
-      &:hover {
-        box-shadow: none; /* 移除 :hover 状态下的阴影 */
-        border: 1px solid var(--card-border-color);
-        transform: none;
+      transition: background-color 0.16s, border-color 0.16s, box-shadow 0.16s;
+    }
+  }
+  // 整卡点击层必须始终透明，悬停、选中反馈由卡片自身绘制。
+  .card-body .card-open {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    z-index: 1;
+    &:focus-visible {
+      outline: 2px solid var(--workspace-purple-text);
+      outline-offset: -2px;
+    }
+  }
+  .card-actions,
+  .card-footer {
+    position: relative;
+    z-index: 2;
+  }
+  .card-heading,
+  .card-footer,
+  .footer-tag {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    min-width: 0;
+  }
+  .card-title-copy {
+    flex: 1;
+    min-width: 0;
+  }
+  .card-title-text,
+  .card-domain,
+  .mobile-domain,
+  .card-description {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--ui-font-12, 12px);
+    color: var(--workspace-muted);
+    line-height: 1.5;
+  }
+  .card-title-text {
+    font-size: var(--ui-font-15, 15px);
+    color: var(--workspace-text);
+  }
+  .card-description {
+    font-size: var(--ui-font-13, 13px);
+  }
+  .card-footer {
+    margin-top: auto;
+    pointer-events: none;
+    .card-archive,
+    .footer-tag > * {
+      pointer-events: auto;
+    }
+  }
+  .card-archive {
+    flex: none;
+    align-self: flex-end;
+    margin-inline-start: auto;
+  }
+  .footer-tag {
+    flex: 1;
+    flex-wrap: wrap;
+    font-size: var(--ui-font-12, 12px);
+    color: var(--workspace-muted);
+    gap: var(--ui-space-4, 4px);
+  }
+  .footer-tag :deep(.resource-tag-chip:not(:only-child)) {
+    --tag-limit: min(var(--ui-layout-120, 120px), calc((100% - var(--ui-space-4, 4px)) / 2));
+  }
+  .compact {
+    padding: var(--ui-space-10, 10px);
+    box-shadow: 0 3px 9px #2523500a;
+  }
+  .is-selection-mode .card-heading {
+    padding-right: var(--ui-space-24, 24px);
+  }
+  @media (max-width: 767px) {
+    .card-body:not(.preview) {
+      padding: var(--ui-space-10, 10px) var(--ui-space-4, 4px);
+      border-radius: 0;
+      border-color: transparent;
+      border-bottom-color: var(--workspace-border);
+      box-shadow: none;
+      .card-description {
+        display: none;
       }
     }
-
-    .footer-tag {
-      bottom: 8px;
+    .card-body:not(.preview, .compact, .is-selection-mode) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      gap: 0 var(--ui-space-8, 8px);
+      align-items: center;
+      .card-heading {
+        display: contents;
+      }
+      .card-heading > :first-child {
+        grid-area: 1 / 1 / 3 / 2;
+      }
+      .card-title-copy {
+        grid-area: 1 / 2;
+      }
+      .card-domain {
+        display: none;
+      }
+      .card-actions {
+        grid-area: 1 / 3 / 3 / 4;
+      }
+      .card-footer {
+        grid-area: 2 / 2;
+        justify-content: flex-start;
+        flex-wrap: nowrap;
+      }
+      .mobile-domain {
+        min-width: 0;
+      }
+      .footer-tag {
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+        max-width: 50%;
+        :deep(.resource-tag-chip) {
+          --tag-limit: var(--ui-layout-120, 120px);
+          flex-shrink: 1;
+        }
+      }
     }
-    .card-description {
-      height: 3.6em;
-      line-height: 1.2;
-      -webkit-line-clamp: var(--bookmark-description-lines, 3);
-      line-clamp: var(--bookmark-description-lines, 3);
+    .card-body.compact {
+      border: none;
+      background: transparent;
+      padding: var(--ui-space-4, 4px) 0 var(--ui-space-10, 10px);
+      .card-heading {
+        display: grid;
+        grid-template-columns: auto auto;
+        justify-items: center;
+        gap: 0;
+      }
+      .card-title-copy,
+      .inbox-pending-badge {
+        grid-column: 1 / -1;
+        max-width: calc(100% - var(--ui-space-8, 8px));
+      }
+      .card-title-text {
+        font-size: var(--ui-font-12, 12px);
+        font-weight: 500;
+      }
+      .card-domain {
+        display: none;
+      }
+      .card-actions {
+        grid-area: 1 / 2;
+      }
     }
-  }
-
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
-  .card-body {
-    .workspace-content-surface();
   }
 </style>

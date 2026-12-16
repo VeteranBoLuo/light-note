@@ -19,7 +19,7 @@ import {
 import { promises as fs } from 'fs';
 import { ensureNotVisitor, ensureUserOrAdminPolicy } from '../util/auth.js';
 import { grantExp } from '../util/growth.js';
-import { getBookmarkSnapshot, summarizeBookmark } from '../util/snapshot.js';
+import { getBookmarkSnapshot, summarizeBookmark, SUMMARY_INPUT_LIMIT } from '../util/snapshot.js';
 import {
   getHealthSummary,
   markLinkNormal,
@@ -570,7 +570,8 @@ export const getBookmarkList = async (req, res) => {
         )
       `);
       params.push(tagIds);
-    } else if (type === 'search') {
+    }
+    if (type === 'search' || (type === 'normal' && filters.tagId && filters.value)) {
       const keyword = String(filters.value || '')
         .trim()
         .slice(0, 200);
@@ -584,8 +585,8 @@ export const getBookmarkList = async (req, res) => {
             FROM resource_tag_relations tb2
             INNER JOIN tag t2 ON t2.id = tb2.tag_id
             WHERE tb2.resource_type = 'bookmark'
-              AND tb2.resource_id = b.id
-              AND t2.del_flag = 0
+              AND tb2.resource_id = b.id AND tb2.user_id = b.user_id
+              AND t2.user_id = b.user_id AND t2.del_flag = 0
               AND t2.name LIKE ?
           )
         )
@@ -850,7 +851,7 @@ export const getSnapshot = async (req, res) => {
     // 先读任务。若 Worker 恰好在两次查询之间提交，活动状态仍会触发下一次刷新。
     const status = await getBookmarkArchiveStatus(userId, id);
     const snap = await getBookmarkSnapshot(userId, id);
-    res.send(resultData({ ...snap, ...status }));
+    res.send(resultData({ ...snap, ...status, summaryInputLimit: SUMMARY_INPUT_LIMIT }));
   } catch (error) {
     console.error('[bookmark-archive] read failed code=%s', stableAgentErrorCode(error));
     res.send(resultData(null, 500, '获取存档失败，请稍后重试'));
@@ -873,8 +874,11 @@ export const addBookmark = async (req, res) => {
       nameConflict = null,
       ...bmBody
     } = req.body || {};
-    const idempotencyKey =
-      typeof rawIdempotencyKey === 'string' ? rawIdempotencyKey.trim().slice(0, 512) || null : null;
+    if (rawIdempotencyKey !== null &&
+        (typeof rawIdempotencyKey !== 'string' || !rawIdempotencyKey.trim() || rawIdempotencyKey.trim().length > 512)) {
+      return res.send(resultData({ errorCode: 'INVALID_IDEMPOTENCY_KEY' }, 400, '无效的操作号'));
+    }
+    const idempotencyKey = rawIdempotencyKey?.trim() ?? null;
     const tagSource = rawTagSource === 'browser_extension' ? 'browser_extension' : 'manual';
     const result = await createBookmark({
       userId,

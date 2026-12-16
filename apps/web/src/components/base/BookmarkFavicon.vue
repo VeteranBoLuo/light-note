@@ -1,6 +1,7 @@
 <template>
   <span class="bookmark-favicon" :style="faviconStyle" aria-hidden="true">
     <span v-if="resolvedLoading" class="bookmark-favicon__loading"></span>
+    <span v-else-if="fallbackInitial && (!resolvedSrc || failedSrc === resolvedSrc)" class="bookmark-favicon__initial">{{ fallbackInitial }}</span>
     <img v-else :src="resolvedSrc || icon.nullImg" alt="" @error="handleError" />
   </span>
 </template>
@@ -18,6 +19,7 @@
   const props = withDefaults(
     defineProps<{
       src?: string;
+      fallbackInitial?: string;
       bookmarkId?: string;
       size?: number;
       tileSize?: number;
@@ -39,6 +41,7 @@
   }));
   const runtimeState = computed(() => getBookmarkIconRuntimeState(props.bookmarkId));
   const resolvedSrc = computed(() => resolveBookmarkIconSource(props.bookmarkId, props.src));
+  const failedSrc = ref('');
   const loadingTimedOut = ref(false);
   let loadingTimeout: ReturnType<typeof setTimeout> | null = null;
   const requestedLoading = computed(
@@ -57,6 +60,7 @@
     [resolvedSrc, requestedLoading, () => runtimeState.value?.requestToken],
     ([source, loading]) => {
       clearLoadingTimeout();
+      failedSrc.value = '';
       loadingTimedOut.value = false;
       if (source || !loading) return;
       loadingTimeout = setTimeout(() => {
@@ -69,6 +73,10 @@
 
   function handleError(event: Event) {
     const image = event.currentTarget as HTMLImageElement;
+    if (props.fallbackInitial) {
+      failedSrc.value = image.getAttribute('src') || '';
+      return;
+    }
     if (image.getAttribute('src') !== icon.nullImg) image.src = icon.nullImg;
   }
 
@@ -97,6 +105,21 @@
     height: var(--bookmark-favicon-size);
     display: block;
     border-radius: calc(var(--bookmark-favicon-size) * 0.2);
+  }
+
+  .bookmark-favicon__initial {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--bookmark-favicon-size);
+    height: var(--bookmark-favicon-size);
+    border-radius: 28%;
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-14, 14px);
+    font-weight: 700;
+    line-height: 1;
+    text-transform: uppercase;
   }
 
   .bookmark-favicon img {

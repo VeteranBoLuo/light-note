@@ -5,21 +5,32 @@
     :class="{ 'bookmark-mobile-list--batch': batchMode }"
     :loading="initialLoading"
     :error="loadError"
-    :list-data="filteredRows"
-    :has-filters="archiveFilter !== 'all'"
-    @clear-filters="archiveFilter = 'all'"
+    :list-data="tableData"
+    v-model:search="keyword"
+    remote-search
+    :placeholder="t(tagId ? 'bookmarkMg.searchInTag' : 'home.searchBookmark')"
+    :has-filters="!!tagId || archiveFilter !== 'all'"
+    :has-more="hasMore"
+    :loading-more="loading"
+    :more-error="moreError"
+    @more="retryLoad(true)"
+    @clear-filters="clearFilters"
     :title="$t('bookmarkMg.title')"
     :subtitle="$t('bookmarkMg.subtitle')"
     :selected-keys="selectedIds"
     :show-actions="false"
     :show-header="false"
-    @add="router.push('/manage/editBookmark/add')"
+    @add="openAdd"
     @item-click="handleItemClick"
-    @retry="retryLoad"
+    @retry="retryLoad()"
     @visible-items-change="selectionVisible = $event"
   >
     <template #filter><BookmarkArchiveFilter v-model="archiveFilter" /></template>
     <template #before-list>
+      <BButton v-if="tagId" type="soft" class="scope-filter" @click="tagId = ''">
+        <span>{{ bookmark.tagsById.get(tagId)?.name || t('bookmarkMg.tagMatches') }}</span>
+        <SvgIcon :src="icon.common.close" size="14" />
+      </BButton>
       <InlineReceipt v-model="selection.store.receipt" />
       <BookmarkArchiveBatch ref="archiveBatch" :selection="selection" @refresh="reloadBookmarks({ refreshIcons: false })" />
     </template>
@@ -28,7 +39,8 @@
         <BookmarkFavicon :bookmark-id="data.id" :src="data.iconUrl" :size="20" :tile-size="38" />
         <span class="bookmark-item-copy">
           <span class="bookmark-item-name">{{ data.name }}</span>
-          <span v-if="hasArchiveBadge(data as BookmarkInterface)" class="bm-badges">
+          <span class="bookmark-domain">{{ getBookmarkDisplayDomain(data.url) }}</span>
+          <span v-if="!batchMode && hasArchiveBadge(data as BookmarkInterface)" class="bm-badges">
             <BookmarkCapabilityBadge
               :bookmark="data as BookmarkInterface"
               @click="handleBookmarkSnapshotClick({ id: String(data.id) })"
@@ -126,7 +138,9 @@
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const { canJoinProject, joinProject } = useProjectResourceAction();
   import { useResourceSelection } from '@/composables/useResourceSelection';
-  import { computed, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { bookmarkStore, useUserStore } from '@/store';
+  import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay';
   import { useI18n } from 'vue-i18n';
   import router from '@/router';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -137,7 +151,7 @@
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
   import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
   import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
-  import { type ArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
+  import { type ArchiveFilter, parseArchiveFilter, archiveLabelKey, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import PhoneListMg from '@/components/base/phoneComponents/PhoneListMg.vue';
   import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
@@ -162,18 +176,39 @@
 
   const { t } = useI18n();
 
+  const bookmark = bookmarkStore();
+  const user = useUserStore();
+  const query = router.currentRoute.value.query;
+  const tagId = ref(String(query.tag || ''));
+  const keyword = ref(String(query.q || ''));
+  const archiveFilter = ref<ArchiveFilter>(parseArchiveFilter(query.archive));
   const {
+    hasMore,
+    moreError,
     loading,
     initialLoading,
     loadError,
     bookmarks: tableData,
     reloadBookmarks,
     confirmDeleteBookmark,
-  } = useBookmarkManage();
+  } = useBookmarkManage(() => ({
+    type: tagId.value ? 'normal' : keyword.value.trim() ? 'search' : 'all',
+    value: keyword.value.trim(),
+    tagId: tagId.value,
+    includeDescendants: user.preferences.bookmarkIncludeDescendants === true,
+    archive: archiveFilter.value,
+  }));
   const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
-  const archiveFilter = defineModel<ArchiveFilter>('archiveFilter', { default: 'all' });
-  const filteredRows = computed(() => tableData.value.filter(row => matchesArchiveFilter(row, archiveFilter.value)));
-  useBookmarkArchives(tableData);
+  useBookmarkArchives(tableData, () => true, () => {
+    if (archiveFilter.value !== 'all') void retryLoad();
+  });
+  function clearFilters() {
+    archiveFilter.value = 'all';
+    tagId.value = '';
+  }
+  function openAdd() {
+    return router.push(tagId.value ? '/manage/editBookmark/add/' + tagId.value : '/manage/editBookmark/add');
+  }
   // 列表角标点击 → 弹出网页正文存档 / AI 摘要(与编辑页快照同一弹框)
   const snapVisible = ref(false);
   const snapBookmarkId = ref('');
@@ -235,9 +270,7 @@
     if (!item) return [];
     return [
       { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      ...(hasArchiveBadge(item)
-        ? [{ key: 'snapshot', label: t('bookmarkMg.badgeArchived'), icon: icon.contextMenu.archive }]
-        : []),
+      { key: 'snapshot', label: t(`bookmarkMg.${archiveLabelKey(item)}`), icon: item.hasSummary ? icon.ai.summary : icon.contextMenu.archive },
       ...(canJoinProject.value
         ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
         : []),
@@ -344,7 +377,7 @@
     },
     auxiliaryActionLabel: () => (batchMode.value ? '' : t('common.more')),
     auxiliaryActionIcon: () => icon.common.more,
-    onAdd: () => router.push('/manage/editBookmark/add'),
+    onAdd: openAdd,
     addLabel: () => t('common.add'),
     showAdd: () => !batchMode.value,
     addActionMode: () => 'icon',
@@ -529,18 +562,37 @@
       },
     });
   }
-  const retryLoad = async () => {
+  async function retryLoad(append = false) {
     try {
-      await reloadBookmarks();
+      await reloadBookmarks({ append });
     } catch {
       // 请求层负责统一提示，页面保留可重试错误状态。
     }
-  };
+  }
 
+  let searchTimer = 0;
+  watch([keyword, tagId, archiveFilter], ([value], [previous]) => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void retryLoad(), value !== previous ? 260 : 0);
+  });
+  onBeforeUnmount(() => window.clearTimeout(searchTimer));
   void retryLoad();
 </script>
 
 <style lang="less" scoped>
+  .scope-filter {
+    margin-top: var(--ui-space-8, 8px);
+    max-width: 100%;
+    align-self: flex-start;
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  .bookmark-domain {
+    color: var(--workspace-muted);
+    font-size: var(--ui-font-12, 12px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .bookmark-item-main {
     display: flex;
     flex: 1 1 auto;

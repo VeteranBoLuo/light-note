@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, reactive, ref, type EffectScope } from 'vue';
 import type { BookmarkInterface } from '@/config/bookmarkCfg';
 import { useUserStore } from '@/store';
-import { archiveOwner, archiveSubmitted, hasArchiveBadge, matchesArchiveFilter, useBookmarkArchives } from './useBookmarkArchives';
+import {
+  archiveLabelKey,
+  archiveOwner,
+  archiveSubmitted,
+  hasArchiveBadge,
+  matchesArchiveFilter,
+  summarySaved,
+  useBookmarkArchives,
+} from './useBookmarkArchives';
 
 const post = vi.hoisted(() => vi.fn());
 const user = reactive({ id: 'owner', role: 'user' });
@@ -35,6 +43,20 @@ describe('书签列表存档跟踪', () => {
     expect(rows.filter(r => matchesArchiveFilter(r, 'active')).map(r => r.id)).toEqual(['active']);
     expect(rows.filter(r => matchesArchiveFilter(r, 'failed')).map(r => r.id)).toEqual(['failed', 'old']);
     expect(rows.filter(r => matchesArchiveFilter(r, 'saved')).map(r => r.id)).toEqual(['old', 'saved']);
+  });
+
+  it('保存摘要后，只给同一账号、同一网址且已有正文的书签显示双状态', () => {
+    const rows = ref([{ ...row('a', 'succeeded'), hasSnapshot: true }, row('b', null)]);
+    scope.run(() => useBookmarkArchives(rows));
+    const owner = archiveOwner(useUserStore());
+    const [saved, missing] = rows.value;
+    summarySaved('other', saved.id, saved.url);
+    summarySaved(owner, saved.id, 'https://example.org/old');
+    summarySaved(owner, missing.id, missing.url);
+    expect(archiveLabelKey(saved)).toBe('readBody');
+    expect(hasArchiveBadge(missing)).toBe(false);
+    summarySaved(owner, saved.id, saved.url);
+    expect(archiveLabelKey(saved)).toBe('readBothHint');
   });
 
   it('只跟踪活动任务，更新失败保留旧正文，完成后停止请求', async () => {

@@ -22,6 +22,41 @@ await import('../util/common.js');
 const { normalizeBookmarkUrl } = await import('./bookmarkHandle.js');
 const source = readFileSync(new URL('./bookmarkHandle.js', import.meta.url), 'utf8');
 
+it('标签内搜索分页和总数使用同一用户、标签、关键词与存档筛选', async () => {
+  const { getBookmarkList } = await import('./bookmarkHandle.js');
+  const { default: pool } = await import('../db/index.js');
+  const query = vi.spyOn(pool, 'query').mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 20 }]]);
+  try {
+    const res = { send: vi.fn() };
+    const filters = { type: 'normal', tagId: 't', value: ' Vue ', archive: 'saved' };
+    await getBookmarkList({ user: { id: 'u' }, body: { currentPage: 2, pageSize: 20, filters } }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200, data: expect.objectContaining({ total: 20, items: [] }) }));
+    const [[listSql, page], [countSql, count]] = query.mock.calls;
+    expect(count).toEqual(['u', ['t'], '%Vue%', '%Vue%', '%Vue%']);
+    expect(page).toEqual([...count, 20, 20]);
+    const predicate = countSql.slice(countSql.indexOf('WHERE '));
+    expect(listSql).toContain(predicate);
+    expect(predicate).toContain('tbr.tag_id IN (?)');
+    expect(predicate).toContain('tb2.user_id = b.user_id');
+    expect(predicate).toContain('t2.user_id = b.user_id');
+    expect(predicate).toContain('t2.name LIKE ?');
+    expect(predicate).toContain('snapshot');
+  } finally {
+    query.mockRestore();
+  }
+});
+
+it('新增书签不能截断过长操作号或把无效操作号降级为无防重请求', async () => {
+  const { addBookmark } = await import('./bookmarkHandle.js');
+  for (const idempotencyKey of ['a'.repeat(513), '  ', 123]) {
+    const res = { send: vi.fn() };
+    await addBookmark({ user: { id: 'u', role: 'user' }, body: { url: 'https://example.org', idempotencyKey } }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
+      status: 400, data: { errorCode: 'INVALID_IDEMPOTENCY_KEY' },
+    }));
+  }
+});
+
 describe('书签存档状态批量读取', () => {
   it('批量进度按资源账号去重，失败原因码保留大小写，变更或删除归为跳过', async () => {
     const { getArchiveBatchProgress } = await import('./bookmarkHandle.js');

@@ -12,6 +12,7 @@
       :loading="loading"
       :has-more="hasMore"
       :paused="paused"
+      :show-loading-indicator="!!loadingText"
       :loading-text="loadingText"
       @load-more="$emit('load-more')"
     >

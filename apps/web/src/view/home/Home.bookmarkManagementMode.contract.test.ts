@@ -18,23 +18,19 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(homeSource).toContain('<BookmarkTable');
     expect(homeSource).toContain('v-if="bookmark.isDesktop"');
     expect(homeSource).toContain('v-show="desktopManagementMode"');
-    expect(homeSource).toContain('<ResourcePageShell\n      v-show="!desktopManagementMode"');
+    expect(homeSource).toContain('v-show="!desktopManagementMode"');
     expect(homeSource).not.toContain('v-if="desktopManagementMode"');
-    expect(homeSource).toContain("router.push('/manage/bookmarkMg')");
+    expect(homeSource).toContain("path: '/manage/bookmarkMg'");
   });
 
-  it('两个预挂载视图的开关都由 mode=manage 路由状态控制，切换事件只修改这一份状态', () => {
+  it('共用一个页头，浏览与管理由 mode=manage 路由状态控制', () => {
+    expect(homeSource.match(/<ResourcePageShell\b/g)).toHaveLength(1);
     expect(homeSource).toContain(':management-mode="desktopManagementMode"');
-    expect(homeSource).toContain('@management-mode-change="setDesktopManagementMode"');
-    expect(homeSource).toContain(':checked="desktopManagementMode"');
-    expect(homeSource).toContain('@change="setDesktopManagementMode"');
+    expect(homeSource).toContain(':aria-pressed="desktopManagementMode === mode"');
+    expect(homeSource).toContain('@click="setDesktopManagementMode(mode)"');
     expect(homeSource).toMatch(
       /function setDesktopManagementMode\(enabled: boolean\)[\s\S]*?enabled === desktopManagementMode\.value[\s\S]*?query\.mode = 'manage'[\s\S]*?delete query\.mode/u,
     );
-    expect(homeSource).not.toContain(':checked="false"');
-    expect(managementSource).toContain(':checked="managementMode"');
-    expect(managementSource).toContain("emit('management-mode-change', $event)");
-    expect(managementSource).not.toContain(':checked="true"');
   });
 
   it('管理分支复用首页分页结果，不在 /home 接入 pageSize -1 的全量读模型', () => {
@@ -52,8 +48,9 @@ describe('桌面书签浏览与管理合并契约', () => {
   });
 
   it('桌面管理模式保留全局统计与管理操作，并使用滚动续页', () => {
-    expect(managementSource).toContain('<section class="hero-stats-section"');
-    expect(managementSource).toContain('summarizeBookmarkCoverage(bookmark.tagList, externalLibraryTotal.value)');
+    expect(homeSource).toContain('summarizeBookmarkCoverage(bookmark.tagList,');
+    expect(homeSource).toContain('#item-coverage');
+    expect(managementSource).toContain('v-if="!embedded" class="hero-stats-section"');
     expect(managementSource).toContain('class="bookmark-ai-action"');
     expect(managementSource).toMatch(/<BActionButton\s+action="edit"/);
     expect(managementSource).toMatch(/<BActionButton\s+action="delete"/);

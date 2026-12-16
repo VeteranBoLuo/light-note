@@ -39,7 +39,7 @@ type BookmarkMetaPhase = 'idle' | 'resolving-url' | 'generating';
  * 书签「AI 生成名称/描述 + 推荐关联标签」逻辑，PC 端与移动端共用。
  *
  * 点击一次按钮：
- * 1. 生成书签名称、描述并回填；
+ * 1. 预览建议，用户选择要回填的名称和描述；
  * 2. 自动勾选 AI 从「你已有标签」中匹配到的标签（仅预选，点保存后才真正关联）；
  * 3. 已有标签都不合适时，弹框确认是否新建 AI 建议的标签，确认后创建并勾选。
  *
@@ -56,6 +56,17 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
   const generating = computed(() => phase.value === 'generating');
   let activeGeneration: ActiveGeneration | null = null;
   type TextField = 'name' | 'description';
+  const suggestions = ref<{ field: TextField; text: string }[]>([]);
+  let applyPending: ((fields: TextField[]) => void) | undefined;
+  function dismissSuggestions() {
+    suggestions.value = [];
+    applyPending = undefined;
+  }
+  function applySuggestions(fields: TextField[]) {
+    const apply = applyPending;
+    dismissSuggestions();
+    if (fields.length) apply?.(fields);
+  }
   const undoSnapshot = ref<Partial<Record<TextField, string>> | null>(null);
   const updatedFields = computed(() => Object.keys(undoSnapshot.value || {}) as TextField[]);
   const canUndoMeta = computed(() => updatedFields.value.length > 0 && phase.value === 'idle');
@@ -88,6 +99,8 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
       () => {
         if (internalWrite) return;
         editedFields.add(field);
+        suggestions.value = suggestions.value.filter((item) => item.field !== field);
+        if (!suggestions.value.length) dismissSuggestions();
         clearMetaUndo();
       },
       { flush: 'sync' },
@@ -98,6 +111,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
     () => {
       if (internalWrite) return;
       sessionVersion++;
+      dismissSuggestions();
       recognitionFailure.value = null;
       adoption.reset();
       stopBookmarkMetaGeneration({ notify: false });
@@ -166,6 +180,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
       message.warning(i18n.global.t('bookmarkMeta.fillUrlFirst'));
       return;
     }
+    dismissSuggestions();
     recognitionFailure.value = null;
     const controller = new AbortController();
     const version = ++sessionVersion;
@@ -219,47 +234,24 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
           bookmarkData.value.url = returnedUrl;
         });
       }
-      const generatedName = String(generatedData.name || '').trim();
-      const generatedDescription = String(generatedData.description || '').trim();
-      const selectedFields: TextField[] = [];
-      const snapshot: Partial<Record<TextField, string>> = {};
-      const generated = { name: generatedName, description: generatedDescription };
-      writeInternally(() => {
-        for (const field of ['name', 'description'] as const) {
-          if (editedFields.has(field) || !generated[field] || generated[field] === bookmarkData.value[field]) continue;
-          snapshot[field] = bookmarkData.value[field];
-          bookmarkData.value[field] = generated[field];
-          selectedFields.push(field);
-        }
-      });
-      if (selectedFields.length) undoSnapshot.value = snapshot;
-      if (editedFields.size) message.info(i18n.global.t('bookmarkMeta.manualEditsKept'));
-
-      // 只勾选确实存在于候选里的标签（后端已保证，这里再兜底一次，避免勾中不存在的 id 无法显示）
-      const validIds = new Set(tagOptions.value.map((o) => o.value));
-      const matched: string[] = (generatedData.matchedTagIds || []).filter((id: string) => validIds.has(id));
-      const tagsChanged = replaceGeneratedTags(matched);
-      adoption.filled(skillResponse.requestId, bookmarkData.value, selectedFields, tagsChanged ? aiSelectedTagIds : []);
-
-      recordOperation({ module: '书签详情', operation: `生成书签信息成功【${bookmarkData.value.url}】` });
-
-      const newTags: string[] = generatedData.newTags || [];
-      const inferred = skillResponse.result.metadataSource === 'inferred';
-      if (inferred) {
-        message.warning(i18n.global.t('bookmarkMeta.inferredWarning'));
-      } else if (matched.length) {
-        message.success(i18n.global.t('bookmarkMeta.genWithTags'));
-      } else if (newTags.length) {
-        message.success(i18n.global.t('bookmarkMeta.genNoTags'));
-      } else {
-        message.success(i18n.global.t('bookmarkMeta.genOnly'));
-      }
-      const availableTagSlots = Math.max(0, BOOKMARK_TAG_LIMIT - bookmarkData.value.relatedTags.length);
-      const creatableTags = [...new Set(newTags.map((name) => String(name || '').trim()).filter(Boolean))].slice(
-        0,
-        availableTagSlots,
+      const generated = {
+        name: String(generatedData.name || '').trim(),
+        description: String(generatedData.description || '').trim(),
+      };
+      const fields = (['name', 'description'] as const).filter(
+        (field) => !editedFields.has(field) && generated[field] && generated[field] !== bookmarkData.value[field],
       );
-      if (creatableTags.length) confirmCreateTags(creatableTags, version, skillResponse.requestId);
+      if (editedFields.size) message.info(i18n.global.t('bookmarkMeta.manualEditsKept'));
+      const inferred = skillResponse.result.metadataSource === 'inferred';
+      const apply = (chosen: TextField[]) => {
+        if (version !== sessionVersion) return;
+        applyGeneratedMeta(chosen, generated, generatedData, version, skillResponse.requestId, inferred);
+      };
+      if (!fields.length) apply([]);
+      else {
+        suggestions.value = fields.map((field) => ({ field, text: generated[field] }));
+        applyPending = apply;
+      }
     } catch (error: any) {
       if (isRequestCancelled(error, controller)) return;
       failRecognition(error);
@@ -268,7 +260,52 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
     }
   }
 
-  // 新标签属于账号级持久对象，必须显式确认；允许它与强相关已有标签同时出现。
+  function applyGeneratedMeta(
+    chosen: TextField[],
+    generated: Record<TextField, string>,
+    generatedData: Record<string, any>,
+    version: number,
+    requestId: string,
+    inferred: boolean,
+  ) {
+    const selectedFields: TextField[] = [];
+    const snapshot: Partial<Record<TextField, string>> = {};
+    writeInternally(() => {
+      for (const field of chosen) {
+        if (editedFields.has(field) || !generated[field] || generated[field] === bookmarkData.value[field]) continue;
+        snapshot[field] = bookmarkData.value[field];
+        bookmarkData.value[field] = generated[field];
+        selectedFields.push(field);
+      }
+    });
+    if (selectedFields.length) undoSnapshot.value = snapshot;
+
+    // 只勾选确实存在于候选里的标签（后端已保证，这里再兜底一次，避免勾中不存在的 id 无法显示）
+    const validIds = new Set(tagOptions.value.map((o) => o.value));
+    const matched: string[] = (generatedData.matchedTagIds || []).filter((id: string) => validIds.has(id));
+    const tagsChanged = replaceGeneratedTags(matched);
+    adoption.filled(requestId, bookmarkData.value, selectedFields, tagsChanged ? aiSelectedTagIds : []);
+
+    recordOperation({ module: '书签详情', operation: `生成书签信息成功【${bookmarkData.value.url}】` });
+
+    const newTags: string[] = generatedData.newTags || [];
+    if (inferred) {
+      message.warning(i18n.global.t('bookmarkMeta.inferredWarning'));
+    } else if (matched.length) {
+      message.success(i18n.global.t('bookmarkMeta.genWithTags'));
+    } else if (newTags.length) {
+      message.success(i18n.global.t('bookmarkMeta.genNoTags'));
+    } else {
+      message.success(i18n.global.t('bookmarkMeta.genOnly'));
+    }
+    const availableTagSlots = Math.max(0, BOOKMARK_TAG_LIMIT - bookmarkData.value.relatedTags.length);
+    const creatableTags = [...new Set(newTags.map((name) => String(name || '').trim()).filter(Boolean))].slice(
+      0,
+      availableTagSlots,
+    );
+    if (creatableTags.length) confirmCreateTags(creatableTags, version, requestId);
+  }
+
   function confirmCreateTags(names: string[], version: number, requestId: string) {
     const displayNames = names.join('、');
     Alert.alert({
@@ -338,6 +375,7 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
 
   function disposeBookmarkMeta() {
     sessionVersion++;
+    dismissSuggestions();
     stopBookmarkMetaGeneration({ notify: false });
     clearMetaUndo();
   }
@@ -346,6 +384,9 @@ export function useBookmarkMeta({ bookmarkData, tagOptions, refreshTags }: UseBo
     resolvingUrl,
     generating,
     generateBookmarkMeta,
+    suggestions,
+    applySuggestions,
+    dismissSuggestions,
     stopBookmarkMetaGeneration,
     updatedFields,
     canUndoMeta,

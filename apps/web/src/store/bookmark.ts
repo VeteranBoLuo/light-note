@@ -1,6 +1,7 @@
 import { bookmarkDirectoryCounts } from '@/utils/bookmarkTagTree';
 import { defineStore } from 'pinia';
 import { TagInterface } from '@/config/bookmarkCfg.ts';
+import type { ArchiveFilter } from '@/composables/useBookmarkArchives';
 import type { GlobalImageViewerOptions } from '@/types/imageViewer';
 import { trackConversion } from '@/utils/conversion';
 import { apiQueryPost } from '@/http/request.ts';
@@ -12,6 +13,8 @@ interface BookmarkState {
   tagData: Partial<TagInterface>;
   tagList: TagInterface[];
   bookmarkList: any[];
+  // 目录和筛选项先响应操作，内容区只使用与已返回列表配套的查询条件。
+  resultScope: { tag?: TagInterface; keyword: string; archive: ArchiveFilter } | null;
   noteList: any[];
   imgList: any[];
   refreshKey: boolean;
@@ -28,6 +31,7 @@ interface BookmarkState {
   authModalTab: '登录' | '注册' | '重置';
   authModalSource: string;
   viewerKey: string;
+  bookmarkSearchPending: boolean;
   bookmarkLoading: boolean;
   bookmarkLoadingMore: boolean;
   bookmarkPage: number;
@@ -48,6 +52,7 @@ export default defineStore('bookmark', {
     },
     tagList: [], // 标签列表
     bookmarkList: [], // 书签列表
+    resultScope: null,
     noteList: [],
     imgList: [],
     refreshKey: false,
@@ -63,6 +68,7 @@ export default defineStore('bookmark', {
     authModalTab: '登录' as '登录' | '注册' | '重置',
     authModalSource: 'unknown',
     viewerKey: '',
+    bookmarkSearchPending: false,
     bookmarkLoading: false,
     bookmarkLoadingMore: false,
     bookmarkPage: 0,
@@ -199,12 +205,14 @@ export default defineStore('bookmark', {
       };
       this.tagList = [];
       this.bookmarkList = [];
+      this.resultScope = null;
       this.refreshKey = false;
       this.refreshTagKey = false;
       this.tagRequestVersion += 1;
       this.tagLoading = false;
       this.type = 'all';
       this.bookmarkSearch = '';
+      this.bookmarkSearchPending = false;
       this.bookmarkLoading = false;
       this.bookmarkLoadingMore = false;
       this.bookmarkPage = 0;

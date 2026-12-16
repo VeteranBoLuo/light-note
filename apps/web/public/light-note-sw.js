@@ -66,10 +66,49 @@ async function cacheFirst(request) {
   return response;
 }
 
+// 预览仅让当前页面的 <img> 显示站点图标。一次性路径不含域名，不读写 Cache Storage。
+const PREVIEW_ICON_PATH = '/__light-note-sw/bookmark-icon/';
+const pendingIcons = new Map();
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'bookmark.previewIcon' || !event.ports?.[0] || !event.source?.id) return;
+  if (new URL(event.source.url).origin !== self.location.origin) return;
+  const host = event.data.host;
+  // 只接受主机名，排除 IP、端口、单段地址与常见内网后缀，路径固定为 /favicon.ico。
+  if (typeof host !== 'string' || host.length > 253 || !/^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(host)
+    || /\.(?:localhost|local|lan|home|internal|intranet|corp|arpa|onion|test|invalid)$/.test(host)) return;
+
+  const path = PREVIEW_ICON_PATH + crypto.randomUUID();
+  const port = event.ports[0];
+  const controller = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    pendingIcons.delete(path);
+    controller.abort();
+    port.close();
+  };
+  const timer = setTimeout(cancel, 5000);
+  port.onmessage = cancel;
+  pendingIcons.set(path, { clientId: event.source.id, host, signal: controller.signal });
+  port.postMessage(path);
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin === self.location.origin && requestUrl.pathname.startsWith(PREVIEW_ICON_PATH)) {
+    const preview = pendingIcons.get(requestUrl.pathname);
+    if (!preview || preview.clientId !== event.clientId || event.request.destination !== 'image' || event.request.mode !== 'no-cors') {
+      event.respondWith(Response.error());
+      return;
+    }
+    pendingIcons.delete(requestUrl.pathname);
+    // 不读取跨域响应内容，由浏览器直接解码，解析失败时页面继续显示首字母。
+    event.respondWith(fetch(`https://${preview.host}/favicon.ico`, {
+      mode: 'no-cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: preview.signal,
+    }));
+    return;
+  }
   if (isAssetRequest(event.request, requestUrl)) {
     event.respondWith(cacheFirst(event.request));
     return;

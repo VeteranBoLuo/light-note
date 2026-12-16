@@ -2,10 +2,10 @@
   <transition name="nudge-slide">
     <div v-if="visible" class="guest-browse-nudge">
       <span class="guest-browse-nudge__text">{{ $t('home.guestNudgeText') }}</span>
-      <BButton class="guest-browse-nudge__cta" type="primary" @click="register">
-        {{ $t('home.createAccount') }}
+      <BButton class="guest-browse-nudge__cta" type="text" size="inline" trailing-chevron @click="register">
+        {{ $t('home.registerAccount') }}
       </BButton>
-      <BButton class="guest-browse-nudge__close" :aria-label="$t('common.close')" @click="dismiss">
+      <BButton class="guest-browse-nudge__close" type="ghost" icon-only :aria-label="$t('common.close')" @click="dismiss">
         <SvgIcon :src="icon.common.close" size="16" aria-hidden="true" />
       </BButton>
     </div>
@@ -18,8 +18,9 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { nudgeVisible } from '@/composables/guestNudge';
 
-  // 游客被动浏览软触发:停留够久或滚动够多后,一次会话弹一次注册软邀请,把「看完就走」的游客接进转化闭环
+  // 移动端没有示例横幅，浏览一段时间后再提示，避免和操作引导或注册弹窗重叠。
   const SESSION_KEY = 'ln_browse_nudge';
   const DWELL_MS = 18000;
   const SCROLL_THRESHOLD = 800;
@@ -28,7 +29,8 @@
   const bookmark = bookmarkStore();
   const show = ref(false);
   const isGuest = computed(() => !user.visitorWorkspace && (!user.id || user.role === 'visitor'));
-  const visible = computed(() => show.value && isGuest.value);
+  const canPrompt = computed(() => isGuest.value && !nudgeVisible.value && !bookmark.isShowLogin);
+  const visible = computed(() => show.value && canPrompt.value);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let bindScrollTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollEl: HTMLElement | null = null;
@@ -49,7 +51,7 @@
   }
 
   function trigger() {
-    if (show.value || !isGuest.value || seen()) return;
+    if (show.value || !canPrompt.value || seen()) return;
     cleanup();
     show.value = true;
   }
@@ -70,15 +72,13 @@
   }
   function setupTriggers() {
     cleanup();
-    if (!isGuest.value || seen()) return;
+    if (!canPrompt.value || seen()) return;
     timer = setTimeout(trigger, DWELL_MS);
-    // ViewPanel 渲染后再拿滚动容器
+    // ViewPanel 渲染完成后绑定移动端滚动容器
     bindScrollTimer = setTimeout(() => {
       bindScrollTimer = null;
-      if (!isGuest.value || seen()) return;
-      scrollEl =
-        document.querySelector<HTMLElement>('.bookmark-page [data-mobile-resource-scroll]') ||
-        document.getElementById('view-panel');
+      if (!canPrompt.value || seen()) return;
+      scrollEl = document.querySelector<HTMLElement>('.bookmark-page [data-mobile-resource-scroll]');
       scrollEl?.addEventListener('scroll', onScroll, { passive: true });
     }, 0);
   }
@@ -93,9 +93,9 @@
     bookmark.openAuthModal('注册', 'browse_nudge');
   }
 
-  watch(isGuest, (guest) => {
+  watch(canPrompt, (enabled) => {
     show.value = false;
-    if (guest) setupTriggers();
+    if (enabled) setupTriggers();
     else cleanup();
   });
 
@@ -107,75 +107,33 @@
   .guest-browse-nudge {
     position: fixed;
     left: 50%;
-    bottom: var(--ui-space-24, 24px);
+    bottom: calc(var(--mobile-shell-bottom-height, 0px) + var(--ui-space-16, 16px));
     transform: translateX(-50%);
     z-index: 400;
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
-    max-width: calc(100vw - 32px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px) var(--ui-space-6, 6px) var(--ui-space-14, 14px);
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100% - var(--ui-space-24, 24px));
+    gap: var(--ui-space-4, 4px);
+    padding: var(--ui-space-4, 4px);
+    padding-inline-start: var(--ui-space-14, 14px);
     border-radius: 999px;
     background: var(--background-color);
-    color: var(--text-color);
-    border: 1px solid var(--card-border-color);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
-  }
-
-  @media (max-width: 767px) {
-    .guest-browse-nudge {
-      bottom: calc(var(--mobile-shell-bottom-height, 0px) + 16px);
-      gap: 12px;
-      padding: 10px 12px 10px 18px;
-    }
+    color: var(--workspace-text);
+    border: 1px solid var(--workspace-border);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
   }
   .guest-browse-nudge__text {
-    font-size: var(--ui-font-12, 12px);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: var(--ui-font-13, 13px);
+    text-wrap: balance;
   }
-  .guest-browse-nudge__cta {
-    flex: 0 0 auto;
-    min-height: var(--ui-control-32, 32px);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
-    color: #fff;
-    background: var(--primary-color);
-    padding: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
-    border-radius: 999px;
-    transition: opacity 0.2s;
+  .guest-browse-nudge__cta.b_btn {
+    min-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
   }
-  .guest-browse-nudge__cta:hover {
-    opacity: 0.9;
-  }
-  .guest-browse-nudge__close {
-    flex: 0 0 auto;
-    width: var(--ui-control-32, 32px);
-    min-width: var(--ui-control-32, 32px);
-    height: var(--ui-control-32, 32px);
-    padding: 0;
-    background: transparent !important;
-    color: var(--text-color);
-    opacity: 0.5;
-  }
-  .guest-browse-nudge__close:hover {
-    opacity: 0.85;
-  }
-  @media (max-width: 767px) {
-    .guest-browse-nudge__text {
-      font-size: 13px;
-    }
-    .guest-browse-nudge__cta {
-      min-height: 40px;
-      font-size: 13px;
-      padding: 6px 14px;
-    }
-    .guest-browse-nudge__close {
-      width: 40px;
-      min-width: 40px;
-      height: 40px;
-    }
+  .guest-browse-nudge__close.b_btn {
+    color: var(--workspace-muted);
+    border-radius: 50%;
   }
   .nudge-slide-enter-active,
   .nudge-slide-leave-active {

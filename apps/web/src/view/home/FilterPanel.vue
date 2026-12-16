@@ -1,6 +1,6 @@
 <template>
-  <div class="filter-panel">
-    <div v-if="bookmark.tagLoading" class="tag-skeleton-wrap">
+  <div class="filter-panel" :aria-busy="bookmark.tagLoading">
+    <div v-if="waitingForTags" v-show="tagHint" class="tag-skeleton-wrap" :aria-label="tagHint">
       <div class="skeleton-input"></div>
       <div class="skeleton-body"></div>
     </div>
@@ -19,7 +19,7 @@
           </b-input>
           <BookmarkScopeControl v-if="bookmark.isMobile" />
           <div v-if="!bookmark.isMobile" class="desktop-empty-tag-toggle">
-            <span>{{ $t(hideEmptyTags ? 'home.onlyTagsWithBookmarks' : 'home.showAllTags') }}</span>
+            <span>{{ $t('home.hideEmptyTags') }}</span>
             <BSwitch v-model:checked="hideEmptyTags" />
           </div>
           <div v-if="bookmark.isMobile" class="mobile-empty-tag-toggle">
@@ -168,7 +168,7 @@
       @saved="refreshEditedTag"
       @deleted="handleEditedTagDeleted"
     />
-    <footer v-if="!bookmark.tagLoading && !bookmark.isMobile" class="filter-panel-footer">
+    <footer v-if="!waitingForTags && !bookmark.isMobile" class="filter-panel-footer">
       <i18n-t v-if="dropHint" :keypath="dropHint.key" tag="div" class="tag-drop-feedback" role="status">
         <template #name><span class="tag-drop-name">{{ dropHint.name }}</span></template>
       </i18n-t>
@@ -191,6 +191,7 @@
   import DirectoryRows from '@/components/workspace/DirectoryRows.vue';
   import DirectoryGuides from '@/components/workspace/DirectoryGuides.vue';
   import { computed, inject, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { apiBasePost } from '@/http/request.ts';
   import { bookmarkStore, useUserStore } from '@/store';
@@ -228,6 +229,8 @@
   const tagName = ref('');
   const { t } = useI18n();
   const bookmark = bookmarkStore();
+  const waitingForTags = computed(() => bookmark.tagLoading && !bookmark.tagList.length);
+  const tagHint = useLoadingHint(() => waitingForTags.value);
   const user = useUserStore();
   const router = useRouter();
   const hideEmptyTags = computed({
@@ -420,7 +423,8 @@
   }
 
   async function openBookmarkTag(id: string) {
-    if (id === router.currentRoute.value.params?.id) {
+    bookmark.bookmarkSearch = '';
+    if (id === router.currentRoute.value.params?.id && !router.currentRoute.value.query.q) {
       bookmark.isFold = true;
       bookmark.refreshData();
     } else {

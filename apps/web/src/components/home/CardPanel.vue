@@ -1,6 +1,12 @@
 <template>
-  <div v-range-selection-scroll="rangeSelection" class="card-panel-wrap" :data-mobile-resource-scroll="bookmark.isMobile ? '' : null">
-    <div v-if="bookmark.bookmarkLoading || (!hasLoaded && !getBookList.length)" class="card-panel skeleton-panel">
+  <div
+    v-range-selection-scroll="rangeSelection"
+    class="card-panel-wrap"
+    :data-mobile-resource-scroll="bookmark.isMobile ? '' : null"
+  >
+    <TagInfo v-if="!batchMode" @reset="emit('reset')" />
+    <div v-if="!getBookList.length && waiting" v-show="hint" class="card-panel skeleton-panel" :aria-label="hint">
+      <span v-if="hint === t('common.stillLoading')" role="status">{{ hint }}</span>
       <div v-for="n in skeletonCount" :key="n" class="card-skeleton">
         <div class="skeleton-title">
           <div class="skeleton-avatar"></div>
@@ -14,87 +20,176 @@
         </div>
       </div>
     </div>
+    <BookmarkShelf v-else-if="!getBookList.length && plain" class="welcome">
+      <h2>{{ t('bookmarkMg.welcome') }}</h2>
+      <p>{{ t('bookmarkMg.welcomeHint') }}</p>
+      <div class="group-heading">
+        <BButton type="primary" @click="emit('add')">{{ t('home.addBookmark') }}</BButton>
+        <BButton v-if="bookmark.isDesktop" @click="emit('import')">{{ t('bookmarkMg.importBrowser') }}</BButton>
+      </div>
+    </BookmarkShelf>
     <div v-else-if="!getBookList.length" class="bookmark-empty-state">
-      <span class="bookmark-empty-icon">
-        <SvgIcon :src="icon.resource.bookmark" size="28" />
-      </span>
-      <!-- 区分「搜索无命中」与「新用户没数据」:搜索场景显示"新用户空态+添加书签"会造成数据丢失错觉 -->
+      <span class="bookmark-empty-icon"><SvgIcon :src="icon.resource.bookmark" size="28" /></span>
       <template v-if="searchKeyword">
-        <strong>{{ $t('home.noSearchMatch', { kw: searchKeyword }) }}</strong>
-        <BButton type="primary" class="empty-add-button" @click="router.push('/home')">
-          {{ $t('home.clearSearch') }}
-        </BButton>
+        <strong>{{ t('home.noSearchMatch', { kw: searchKeyword }) }}</strong>
+        <BButton v-if="resultTag" type="primary" @click="emit('search-all')">{{
+          t('bookmarkMg.searchEverywhere')
+        }}</BButton>
+        <BButton @click="emit('clear')">{{ t('home.clearSearch') }}</BButton>
       </template>
-      <template v-else-if="showChildBookmarks">
-        <strong>{{ $t('home.noBookmarks') }}</strong>
-        <BButton type="primary" class="empty-add-button" @click="showDescendantBookmarks">
-          {{ $t('bookmarkHierarchy.inChildren') }}
-        </BButton>
+      <template v-else-if="filteredByArchive">
+        <strong>{{ t('bookmarkMg.noFiltered') }}</strong>
+        <BButton @click="emit('reset')">{{ t('bookmarkMg.clearFilters') }}</BButton>
       </template>
       <template v-else>
-        <strong>{{ $t('home.noBookmarks') }}</strong>
-        <p>{{ $t('home.noBookmarksHint') }}</p>
-        <BButton type="primary" class="empty-add-button" @click="goAddBookmark">
-          {{ $t('home.addBookmark') }}
-        </BButton>
+        <strong>{{ t('home.noBookmarks') }}</strong>
+        <BButton v-if="showChildBookmarks" @click="showDescendantBookmarks">{{
+          t('bookmarkHierarchy.inChildren')
+        }}</BButton>
+        <BButton type="primary" @click="emit('add')">{{ t('home.addBookmark') }}</BButton>
       </template>
     </div>
-    <VueDraggable
-      v-else
-      :animation="200"
-      :disabled="sortDisabled"
-      ref="el"
-      :model-value="bookmark.bookmarkList"
-      class="card-panel"
-      id="card-panel"
-      @start="onDragStart"
-      @update:model-value="onDragReorder"
-      @end="onEnd"
-      :scroll-sensitivity="50"
-      :forceFallback="true"
-      :delay="50"
-    >
-      <div
-        v-for="item in getBookList"
-        v-range-select="{ controller: rangeSelection, key: String(item.id) }"
-        :key="item.id"
-        :data-bookmark-id="item.id"
-        class="bookmark-card-wrap"
-        :class="{
-          'card-locate-hl': locateId === item.id,
-          'bookmark-card-wrap--selected': batchMode && selectedIds.includes(String(item.id)),
-        }"
+    <template v-else>
+      <component
+        v-for="group in groups"
+        :key="group.key"
+        :is="group.hero ? BookmarkShelf : 'section'"
+        class="bookmark-group"
+        :inert="bookmark.bookmarkLoading || undefined"
+        :class="{ 'pin-group': group.pinned, 'single-group': single }"
       >
-        <BCheckbox
-          v-if="batchMode"
-          controlled
-          class="bookmark-card-checkbox"
-          :checked="selectedIds.includes(String(item.id))"
-          :aria-label="item.name"
-          @update:checked="emit('toggle-selection', String(item.id))"
-        />
-        <RightMenu v-if="!batchMode" :menu="menuFor(item)" @select="rightMenuClick($event, item)">
-          <TagCard :cardInfo="item" />
-        </RightMenu>
-        <TagCard
-          v-else
-          data-range-select="primary"
-          :cardInfo="item"
-          selection-mode
-          :selected="selectedIds.includes(String(item.id))"
-          @select="emit('toggle-selection', String(item.id))"
-        />
-      </div>
-    </VueDraggable>
+        <component
+          :is="group.banner ? BookmarkShelf : 'div'"
+          class="group-heading"
+          :class="{ 'mobile-secondary': bookmark.isMobile && !group.hero && plain, 'collection-banner': group.banner }"
+        >
+          <SvgIcon v-if="group.pinned" :src="icon.contextMenu.pin" size="16" />
+          <h2>{{ group.banner && isGuest ? t('home.guestDemoTitle') : group.title }}</h2>
+          <span>{{ group.count }}</span>
+          <BButton v-if="searchKeyword && bookmark.isMobile" type="text" @click="emit('clear')">
+            {{ t('home.clearSearch') }}
+          </BButton>
+          <span v-if="group.banner && isGuest" class="demo-hint">
+            <BButton type="text" size="inline" trailing-chevron @click="bookmark.openAuthModal('注册', 'home_demo_hint')">
+              {{ t('home.guestDemoLink') }}
+            </BButton>
+          </span>
+          <span v-else-if="group.banner" class="pin-hint">
+            <SvgIcon :src="icon.contextMenu.pin" size="15" aria-hidden="true" />
+            <span v-if="bookmark.isDesktop" class="pin-hover">{{ t('bookmarkMg.pinHint') }}</span>
+            <span class="pin-touch">{{ t('bookmarkMg.pinHintTouch') }}</span>
+          </span>
+          <BButton v-if="searchKeyword && resultTag" type="text" @click="emit('search-all')">
+            {{ t('bookmarkMg.searchEverywhere') }}
+          </BButton>
+        </component>
+        <VueDraggable
+          filter=".card-actions, .card-footer"
+          :prevent-on-filter="false"
+          :animation="200"
+          :disabled="sortDisabled"
+          :model-value="group.items"
+          class="card-panel"
+          :id="group.pinned ? 'pinned-panel' : 'card-panel'"
+          @start="onDragStart"
+          @update:model-value="onDragReorder"
+          @end="onEnd"
+          :scroll-sensitivity="50"
+          :forceFallback="true"
+          :delay="50"
+        >
+          <div
+            v-for="item in group.items"
+            v-range-select="{ controller: rangeSelection, key: String(item.id) }"
+            :key="item.id"
+            :data-bookmark-id="item.id"
+            class="bookmark-card-wrap"
+            :class="{
+              'card-locate-hl': locateId === item.id,
+              'bookmark-card-wrap--selected': batchMode && selectedIds.includes(String(item.id)),
+            }"
+          >
+            <BCheckbox
+              v-if="batchMode"
+              controlled
+              class="bookmark-card-checkbox"
+              :checked="selectedIds.includes(String(item.id))"
+              :aria-label="item.name"
+              @update:checked="emit('toggle-selection', String(item.id))"
+            />
+            <RightMenu v-if="!batchMode" :menu="menuFor(item)" @select="rightMenuClick($event, item)">
+              <TagCard :card-info="item" :compact="group.pinned" @snapshot="openArchive(item)">
+                <template #more>
+                  <BActionMenu
+                    v-if="bookmark.isDesktop"
+                    v-slot="{ open }"
+                    :items="menuFor(item)"
+                    :triggers="['click']"
+                    placement="bottom-right"
+                    @select="rightMenuClick($event, item)"
+                  >
+                    <BButton
+                      class="bookmark-card-more"
+                      icon-only
+                      type="ghost"
+                      size="small"
+                      :aria-label="t('bookmarkMg.cardActions')"
+                      :aria-expanded="open"
+                      aria-haspopup="menu"
+                    >
+                      <SvgIcon :src="icon.common.more" size="16" />
+                    </BButton>
+                  </BActionMenu>
+                  <BButton
+                    v-else
+                    class="bookmark-card-more"
+                    icon-only
+                    type="ghost"
+                    size="small"
+                    :aria-label="t('bookmarkMg.cardActions')"
+                    :aria-expanded="actionsOpen && activeItem?.id === item.id"
+                    aria-haspopup="dialog"
+                    @click="showActions(item)"
+                  >
+                    <SvgIcon :src="icon.common.more" size="16" />
+                  </BButton>
+                </template>
+              </TagCard>
+            </RightMenu>
+            <TagCard
+              v-else
+              data-range-select="primary"
+              :cardInfo="item"
+              selection-mode
+              :selected="selectedIds.includes(String(item.id))"
+              @select="emit('toggle-selection', String(item.id))"
+            />
+          </div>
+        </VueDraggable>
+        <div v-if="single && bookmark.isDesktop" class="single-import">
+          {{ t('bookmarkMg.moreFromBrowser') }}
+          <BButton type="text" @click="emit('import')">{{ t('bookmarkMg.importBrowser') }}</BButton>
+        </div>
+      </component>
+    </template>
+    <MobilePageActionsDrawer
+      v-if="!bookmark.isDesktop"
+      v-model:open="actionsOpen"
+      :actions="actions"
+      :title="activeItem?.name"
+      @action="activeItem && rightMenuClick($event.key, activeItem)"
+    />
+    <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapId" />
+    <BLoading v-if="getBookList.length && hint" class="both-center is-refreshing" loading :title="hint" />
     <div
       v-show="bookmark.bookmarkHasMore || bookmark.bookmarkLoadingMore"
       ref="loadMoreSentinel"
       class="bookmark-load-sentinel"
       aria-live="polite"
     >
-      <BLoading v-if="bookmark.bookmarkLoadingMore" inline loading :title="$t('common.loading')" />
+      <BLoading v-if="bookmark.bookmarkLoadingMore" inline :loading="!!moreHint" :title="moreHint" />
       <BButton v-else size="small" :disabled="isDragging || sortSaving" @click="emit('load-more')">
-        {{ $t('common.loadMore') }}
+        {{ t(loadMoreError ? 'bookmarkMg.retryPage' : 'common.loadMore') }}
       </BButton>
     </div>
     <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
@@ -107,6 +202,13 @@
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const { canJoinProject, joinProject } = useProjectResourceAction();
   import { VueDraggable, type DraggableEvent } from 'vue-draggable-plus';
+  import type { BookmarkInterface } from '@/config/bookmarkCfg';
+  import { archiveLabelKey, type ArchiveFilter } from '@/composables/useBookmarkArchives';
+  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
+  import MobilePageActionsDrawer from '@/components/mobile/MobilePageActionsDrawer.vue';
+  import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
+  import BookmarkShelf from './BookmarkShelf.vue';
+  import TagInfo from './TagInfo.vue';
   import TagCard from '@/components/home/TagCard.vue';
   import { bookmarkStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
@@ -119,6 +221,7 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import { copyTextToClipboard } from '@/utils/common.ts';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -136,23 +239,34 @@
   import BookmarkAiDialog from '@/components/manage/bookmarkMg/BookmarkAiDialog.vue';
   const bookmark = bookmarkStore();
   const user = useUserStore();
+  const isGuest = computed(() => !user.visitorWorkspace && (!user.id || user.role === 'visitor'));
   const route = useRoute();
   const { t } = useI18n();
   const { addResourcesToInbox, removeResourcesFromInbox } = useInboxEnqueue();
   const props = withDefaults(
     defineProps<{
+      archiveFilter?: ArchiveFilter;
+      active?: boolean;
+      loadMoreError?: boolean;
       rangeSelection?: RangeSelectionController;
       batchMode?: boolean;
       selectedIds?: string[];
       sortSaving?: boolean;
     }>(),
     {
+      archiveFilter: 'all',
+      active: true,
       batchMode: false,
       selectedIds: () => [],
       sortSaving: false,
     },
   );
   const emit = defineEmits<{
+    reset: [];
+    clear: [];
+    'search-all': [];
+    import: [];
+    add: [];
     'load-more': [];
     'toggle-selection': [id: string];
     'sort-bookmarks': [move: BookmarkSortMove, items: typeof bookmark.bookmarkList];
@@ -173,6 +287,9 @@
   }
   const sortDisabled = computed(
     () =>
+      !props.active ||
+      !!bookmark.bookmarkSearch ||
+      props.archiveFilter !== 'all' ||
       props.batchMode ||
       bookmark.isMobile ||
       (bookmark.type !== 'all' && !tagViewId.value) ||
@@ -187,6 +304,8 @@
 
   function requestNextPageIfVisible() {
     if (
+      !props.active ||
+      props.loadMoreError ||
       isDragging.value ||
       props.sortSaving ||
       !bookmark.bookmarkHasMore ||
@@ -211,7 +330,7 @@
     if (!sentinel || !root) return;
     loadMoreObserver = new IntersectionObserver(
       (entries) => {
-        if (!isDragging.value && !props.sortSaving && entries.some((entry) => entry.isIntersecting)) emit('load-more');
+        if (entries.some((entry) => entry.isIntersecting)) requestNextPageIfVisible();
       },
       { root, rootMargin: '0px 0px 360px', threshold: 0 },
     );
@@ -221,7 +340,7 @@
 
   onMounted(setupLoadMoreObserver);
   watch(
-    () => [bookmark.isMobile, bookmark.bookmarkList.length, bookmark.bookmarkHasMore],
+    () => [props.active, bookmark.isMobile, bookmark.bookmarkList.length, bookmark.bookmarkHasMore],
     () => {
       void setupLoadMoreObserver();
     },
@@ -240,29 +359,86 @@
   const getBookList = computed(() => {
     return bookmark.bookmarkList;
   });
-  // 书签搜索路由 /home/search/:value —— 用于空态区分"搜索无命中"与"真没有书签"
-  const searchKeyword = computed(() => String(route.params.value || '').trim());
-
-  // 「已加载过」标记:首次进入时 loading 还是 false、列表为空,若直接显示空状态会闪一下"暂无书签";
-  // 未加载过时统一显示骨架,只有真加载完(loading 由 true→false)且仍为空才显示空状态。
-  const hasLoaded = ref((bookmark.bookmarkList?.length ?? 0) > 0);
-  watch(
-    () => bookmark.bookmarkLoading,
-    (loading, prev) => {
-      if (prev && !loading) {
-        hasLoaded.value = true;
-      }
-    },
+  const resultTag = computed(() => bookmark.resultScope?.tag);
+  const searchKeyword = computed(() => bookmark.resultScope?.keyword ?? '');
+  const filteredByArchive = computed(() => !!bookmark.resultScope && bookmark.resultScope.archive !== 'all');
+  const plain = computed(
+    () => !resultTag.value && !searchKeyword.value && !filteredByArchive.value && !props.batchMode,
   );
+  const single = computed(() => plain.value && bookmark.bookmarkTotal === 1 && getBookList.value.length === 1);
+  const groups = computed(() => {
+    const all = getBookList.value;
+    const pinned = plain.value && !single.value ? all.filter((item) => item.isTop) : [];
+    const others = pinned.length ? all.filter((item) => !item.isTop) : all;
+    const title =
+      searchKeyword.value || filteredByArchive.value
+        ? t(resultTag.value ? 'bookmarkMg.tagMatches' : 'bookmarkMg.matches')
+        : pinned.length
+          ? t('bookmarkMg.others')
+          : resultTag.value
+            ? t('bookmarkMg.matches')
+            : t('home.allBookmarks');
+    const countingPins = bookmark.bookmarkHasMore && !others.length;
+    return [
+      {
+        key: 'pins',
+        items: pinned,
+        banner: false,
+        hero: true,
+        pinned: true,
+        title: t('bookmarkMg.pinned'),
+        count: String(pinned.length) + (countingPins ? '+' : ''),
+      },
+      {
+        key: 'rest',
+        items: others,
+        banner: plain.value && !pinned.length && !single.value && !bookmark.isMobile,
+        hero: single.value,
+        pinned: false,
+        title,
+        count: bookmark.bookmarkTotal - pinned.length,
+      },
+    ].filter((group) => group.items.length);
+  });
+
+  // 首次打开标签要先取目录，此时列表请求可能还没发出。
+  const waiting = computed(() => bookmark.bookmarkLoading || (bookmark.tagLoading && !bookmark.bookmarkPage));
+  const hint = useLoadingHint(() => waiting.value && !bookmark.bookmarkSearchPending);
+  const moreHint = useLoadingHint(() => bookmark.bookmarkLoadingMore);
   const skeletonCount = computed(() => (bookmark.isMobile ? 8 : 24));
 
-  // 首屏空状态引导:书签为空(含 seed 失败兜底)时引导添加第一个,而非一片空白
-  function goAddBookmark() {
-    router.push('/manage/editBookmark/add');
+  const snapVisible = ref(false);
+  const snapId = ref('');
+  const actionsOpen = ref(false);
+  const activeItem = ref<BookmarkInterface>();
+  const actions = computed(() =>
+    activeItem.value
+      ? menuFor(activeItem.value)
+          .filter((action) => !action.divider)
+          .map((action) => ({
+            ...action,
+            label: action.label || '',
+            primary: action.key === 'snapshot',
+            dividerBefore: action.danger,
+          }))
+      : [],
+  );
+  function showActions(item: BookmarkInterface) {
+    activeItem.value = item;
+    actionsOpen.value = true;
+  }
+  function openArchive(item: BookmarkInterface) {
+    snapId.value = item.id;
+    snapVisible.value = true;
   }
 
-  function menuFor(item: any) {
+  function menuFor(item: BookmarkInterface) {
     return [
+      {
+        key: 'snapshot',
+        label: t('bookmarkMg.' + archiveLabelKey(item)),
+        icon: item.hasSummary ? icon.ai.summary : icon.bookmarkManage.snapshot,
+      },
       {
         key: 'toggleTop',
         label: item.isTop ? t('common.unpin') : t('common.pin'),
@@ -285,6 +461,7 @@
   }
 
   function rightMenuClick(action: string, item: any) {
+    if (action === 'snapshot') return openArchive(item);
     if (action === 'joinProject') {
       joinProject([{ type: 'bookmark', id: String(item.id), title: item.name }]);
       return;
@@ -292,6 +469,7 @@
     const actionLabel = menuFor(item).find((menuItem: any) => menuItem.key === action)?.label || action;
     recordOperation({ module: '首页', operation: `右键${actionLabel}书签【${item.name}】` });
     if (action === 'toggleTop') {
+      if (blockGuestWrite('bookmark-sort')) return;
       apiBasePost('/api/bookmark/toggleBookmarkTop', { id: item.id }).then((res) => {
         if (res.status === 200) {
           message.success(res.data?.isTop ? t('common.pinned') : t('common.unpinned'));
@@ -325,6 +503,7 @@
       return;
     }
     if (action === 'delete') {
+      if (blockGuestWrite('delete-bookmark')) return;
       Alert.alert({
         title: t('common.defaultTitle'),
         content: t('home.delBookmarkConfirm', { name: item.name }),
@@ -367,7 +546,14 @@
 
   function onDragReorder(items: typeof bookmark.bookmarkList) {
     // The drag library reports its preview before the drop is checked against the current view.
-    if (activeDrag) activeDrag.reordered = items;
+    if (!activeDrag || !items.length) return;
+    const { source } = activeDrag;
+    activeDrag.reordered =
+      items.length === source.length
+        ? items
+        : items[0].isTop
+          ? [...items, ...source.filter((item) => !item.isTop)]
+          : [...source.filter((item) => item.isTop), ...items];
   }
 
   function onEnd() {
@@ -383,7 +569,8 @@
         drag.userId !== user.id ||
         drag.tagId !== tagViewId.value ||
         drag.source !== bookmark.bookmarkList
-      ) return;
+      )
+        return;
       const reordered = sortPinnedFirst(drag.reordered);
       const moved = drag.source.find((item) => String(item.id) === drag.id);
       if (!moved) return;
@@ -443,17 +630,114 @@
 </script>
 
 <style lang="less" scoped>
+  @import (reference) '@/assets/css/workspace-surfaces.less';
   .card-panel-wrap {
-    --bookmark-card-min-width: var(--ui-layout-260, 260px);
-
+    --bookmark-card-min-width: var(--ui-layout-240, 240px);
+    container-type: inline-size;
+    @supports (width: 1cqi) {
+      --bookmark-card-min-width: clamp(var(--ui-layout-240, 240px), 16cqi, var(--ui-layout-360, 360px));
+    }
     min-height: 100%;
+    flex: none;
     display: flex;
     flex-direction: column;
-    container-type: inline-size;
-
-    @supports (width: 1cqi) {
-      --bookmark-card-min-width: clamp(var(--ui-layout-260, 260px), 15cqi, var(--ui-layout-360, 360px));
+    background: var(--surface-page-bg);
+    gap: var(--ui-space-14, 14px);
+  }
+  .bookmark-group,
+  .welcome {
+    flex: none;
+    display: grid;
+    gap: var(--ui-space-12, 12px);
+    h2 {
+      font-size: var(--ui-font-16, 16px);
+      color: var(--workspace-text);
+      margin: 0;
     }
+  }
+  .group-heading,
+  .single-import {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
+    flex-wrap: wrap;
+    font-size: var(--ui-font-13, 13px);
+    color: var(--workspace-muted);
+    padding-inline: var(--ui-space-4, 4px);
+    > :first-child:not(h2) {
+      color: var(--workspace-purple-text);
+    }
+  }
+  @media (min-width: 768px) {
+    .bookmark-group:not(.pin-group, .single-group) {
+      flex: 1 0 auto;
+      grid-template-rows: auto 1fr;
+    }
+  }
+  .demo-hint,
+  .pin-hint {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ui-control-28, 28px);
+    gap: var(--ui-space-6, 6px);
+    margin-inline-start: var(--ui-space-6, 6px);
+    &::before {
+      content: '';
+      height: var(--ui-space-16, 16px);
+      margin-inline-end: var(--ui-space-4, 4px);
+      border-inline-start: 1px solid var(--workspace-border);
+    }
+  }
+  .pin-hint {
+    flex: 1;
+    min-width: 0;
+    text-wrap: balance;
+    > :first-child { flex: none; }
+  }
+  .pin-hover { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .pin-hover { display: inline; }
+    .pin-hover + .pin-touch { display: none; }
+  }
+  .collection-banner {
+    --art-size: var(--ui-font-10, 10px);
+    --art-width: 32%;
+    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
+    padding-right: 24%;
+    h2 {
+      font-size: var(--ui-font-18, 18px);
+    }
+  }
+  .welcome,
+  .single-group {
+    padding: var(--ui-space-32, 32px);
+    padding-right: 35%;
+    p {
+      color: var(--workspace-muted);
+      margin: 0;
+      font-size: var(--ui-font-14, 14px);
+    }
+    h2 {
+      font-size: var(--ui-font-20, 20px);
+    }
+  }
+  .pin-group {
+    padding: var(--ui-space-14, 14px);
+    padding-right: 23%;
+    .card-panel {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-180, 180px)), 1fr));
+    }
+  }
+  .single-group .card-panel,
+  .pin-group .card-panel {
+    padding: 0;
+    background: transparent;
+  }
+  .single-group .card-panel {
+    grid-template-columns: minmax(0, var(--ui-layout-400, 400px));
+  }
+  .bookmark-card-wrap :deep(.right-menu-anchor) {
+    height: 100%;
   }
 
   /* 定位高亮:被全局搜索定位到的书签卡片,脉冲描边几下引导视线 */
@@ -474,14 +758,36 @@
   .card-panel {
     margin-top: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--bookmark-card-min-width), 1fr));
-    padding: var(--ui-space-16, 16px);
-    gap: var(--ui-space-14, 14px);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--bookmark-card-min-width)), 1fr));
+    padding: var(--ui-space-10, 10px);
+    gap: var(--ui-space-10, 10px);
+    border-radius: 14px;
+    .workspace-canvas-surface();
     align-content: start;
   }
   .bookmark-card-wrap {
     position: relative;
     min-width: 0;
+  }
+  .bookmark-card-wrap .bookmark-card-more:enabled {
+    .highlight() {
+      color: var(--workspace-purple-text);
+      background-color: var(--workspace-content);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        .highlight();
+        border-color: color-mix(in srgb, var(--workspace-purple-text) 35%, transparent);
+      }
+    }
+    &:active,
+    &[aria-expanded='true'] {
+      .highlight();
+      border-color: currentColor;
+      @media (prefers-reduced-motion: no-preference) {
+        transition-duration: 60ms;
+      }
+    }
   }
   .bookmark-card-checkbox {
     position: absolute;
@@ -618,28 +924,7 @@
       left: 120%;
     }
   }
-  @media (max-width: 1200px) {
-    .card-panel {
-      grid-template-columns: repeat(auto-fill, minmax(var(--ui-card-260, 260px), 1fr));
-      gap: var(--ui-space-12, 12px);
-      padding: 0 var(--ui-space-12, 12px);
-    }
-  }
-  @media (max-width: 1000px) {
-    .card-panel {
-      justify-content: center;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: var(--ui-space-12, 12px);
-      padding: var(--ui-space-12, 12px);
-    }
-  }
-  .panel-loading {
-    :deep(.loading) {
-      top: 40% !important;
-    }
-  }
-
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .card-panel-wrap {
       height: 0;
       min-height: 0;
@@ -651,16 +936,44 @@
       -webkit-overflow-scrolling: touch;
     }
 
+    .welcome,
+    .single-group {
+      padding: var(--ui-space-16, 16px);
+      --art-size: var(--ui-font-10, 10px);
+    }
+    .single-group :deep(.card-body) {
+      border-radius: 12px;
+      padding-inline: var(--ui-space-10, 10px);
+    }
+    .welcome p {
+      width: 65%;
+    }
+    .mobile-secondary {
+      display: none;
+    }
     .card-panel {
       grid-template-columns: minmax(0, 1fr);
-      padding: var(--ui-space-2, 2px) var(--ui-space-2, 2px) var(--ui-space-12, 12px);
-      gap: var(--ui-space-12, 12px);
+      padding: 0;
+      gap: 0;
+      background: transparent;
     }
-  }
-
-  @media (min-width: 520px) and (max-width: 767px) {
-    .card-panel {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .pin-group {
+      padding: var(--ui-space-10, 10px);
+      padding-right: 28%;
+      --art-size: var(--ui-font-10, 10px);
+      --art-inset: 7%;
+      gap: 0;
+      .card-panel {
+        width: 100%;
+        // 每格容纳网站图标和更多按钮，窄屏自动减列，最多三列。
+        grid-template-columns: repeat(auto-fill, minmax(clamp(33.33%, var(--ui-layout-80, 80px), 100%), 1fr));
+        > div {
+          contain-intrinsic-size: var(--ui-layout-80, 80px);
+        }
+      }
+    }
+    .card-panel > div {
+      contain-intrinsic-size: var(--ui-layout-90, 90px);
     }
   }
 </style>

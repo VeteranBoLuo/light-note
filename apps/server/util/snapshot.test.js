@@ -92,6 +92,7 @@ describe('summarizeBookmark AI Gateway', () => {
         {
           bookmark_id: 'bookmark-1',
           title: '示例文章',
+          url: 'https://example.org',
           content: '正文内容',
           summary: null,
         },
@@ -101,7 +102,7 @@ describe('summarizeBookmark AI Gateway', () => {
 
   it('摘要模型调用经过禁用工具的统一 Gateway，并保留 trace', async () => {
     mocks.requestAi.mockResolvedValue({ content: '一句话摘要\n- 要点' });
-    mocks.poolQuery.mockResolvedValueOnce([{}]);
+    mocks.poolQuery.mockResolvedValueOnce([{ affectedRows: 1 }]);
 
     const result = await summarizeBookmark('user-1', 'bookmark-1', {
       trace: { traceId: 'trace-summary-1' },
@@ -124,7 +125,16 @@ describe('summarizeBookmark AI Gateway', () => {
       '一句话摘要\n- 要点',
       'bookmark-1',
       'user-1',
+      'https://example.org',
+      '正文内容',
+      '示例文章',
     ]);
+  });
+
+  it('生成期间正文被替换，不把旧摘要作为成功结果返回', async () => {
+    mocks.requestAi.mockResolvedValue({ content: '旧版本摘要' });
+    mocks.poolQuery.mockResolvedValueOnce([{ affectedRows: 0 }]);
+    expect(await summarizeBookmark('user-1', 'bookmark-1')).toMatchObject({ ok: false, reason: 'RESOURCE_CHANGED' });
   });
 
   it('只读管理员上下文可生成摘要，但不归档网页或写入摘要缓存', async () => {

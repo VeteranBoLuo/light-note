@@ -1,6 +1,8 @@
 <template>
   <ResourcePageShell
     class="bookmark-page-shell"
+    :class="{ 'bookmark-page-shell--embedded': embedded }"
+    :show-header="!embedded"
     :title="embedded ? $t('navigation.bookmark') : $t('bookmarkMg.title')"
     :subtitle="$t('bookmarkMg.subtitle')"
     accent="bookmark"
@@ -8,9 +10,6 @@
   >
     <template #feedback>
       <InlineReceipt v-if="!embedded || managementMode" v-model="selection.store.receipt" />
-    </template>
-    <template v-if="embedded" #meta>
-      <BookmarkScopeControl />
     </template>
     <template #actions>
       <BButton
@@ -48,14 +47,6 @@
         :disabled="selection.busy.value"
         @click="toggleSelectionMode"
       />
-      <div v-if="embedded" class="bookmark-mode-control">
-        <span>{{ $t('bookmarkMg.managementMode') }}</span>
-        <BSwitch
-          :checked="managementMode"
-          :aria-label="$t('bookmarkMg.exitManagementMode')"
-          @change="emit('management-mode-change', $event)"
-        />
-      </div>
     </template>
     <div
       class="bookmark-manage-page"
@@ -146,7 +137,7 @@
 
           <TagDirectoryRow
             :label="$t('bookmarkMg.filterAll')"
-            :count="embedded ? externalLibraryTotal : tableData.length"
+            :count="tableData.length"
             :icon-src="icon.resource.bookmark"
             tone="bookmark"
             :active="activeFilter === 'all'"
@@ -192,17 +183,17 @@
             <span class="bookmark-directory-section__label">{{ $t('bookmarkMg.directoryOther') }}</span>
             <TagDirectoryRow
               :label="$t('bookmarkMg.filterNoTag')"
-              :count="embedded ? '→' : untaggedBookmarkCount"
+              :count="untaggedBookmarkCount"
               :icon-src="icon.filterPanel.noTag"
               tone="muted"
               :active="activeFilter === 'noTag'"
-              @activate="embedded ? openUntaggedGovernance() : setBookmarkFilter('noTag')"
+              @activate="setBookmarkFilter('noTag')"
             />
           </div>
         </BCard>
 
         <div class="bookmark-results-column">
-          <section class="hero-stats-section" :aria-label="$t('bookmarkMg.statsLabel')">
+          <section v-if="!embedded" class="hero-stats-section" :aria-label="$t('bookmarkMg.statsLabel')">
             <div class="hero-stats">
               <BCard
                 v-for="stat in stats"
@@ -220,8 +211,13 @@
             </div>
           </section>
 
-          <BCard as="main" variant="panel" padding="16px" class="result-panel">
+          <BCard as="main" variant="panel" :padding="embedded ? '0' : '16px'" class="result-panel" :class="{ 'showing-table': viewMode === 'table' }" :aria-busy="loading || externalLoadingMore">
             <div class="result-toolbar">
+              <div v-if="embedded" class="management-context" :inert="loading || undefined">
+                <strong>{{ bookmark.resultScope?.tag?.name || t(bookmark.resultScope?.keyword ? 'bookmarkMg.matches' : 'home.allBookmarks') }}</strong>
+                <span>{{ resultSubtitle }}</span>
+                <BookmarkScopeControl v-if="bookmark.resultScope?.tag" :tag-id="bookmark.resultScope.tag.id" />
+              </div>
               <div class="result-toolbar-left">
                 <div class="view-toggle">
                   <BButton class="view-toggle-btn" :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
@@ -243,20 +239,19 @@
                   :active="selectionMode"
                   @click="toggleSelectionMode"
                 />
-                <b-input
+                <b-input v-if="!embedded"
                   v-model:value="tableSearchValue"
                   class="result-search"
                   :placeholder="$t('bookmarkMg.bookmarkSearch')"
-                  @enter="applyEmbeddedSearch"
-                  @input="handleEmbeddedSearchInput"
+                  clearable
                 >
                   <template #prefix>
                     <svg-icon :src="icon.navigation.search" size="16" />
                   </template>
                 </b-input>
-                <BookmarkArchiveFilter v-model="archiveFilter" />
+                <BookmarkArchiveFilter v-if="!embedded" v-model="archiveFilter" />
               </div>
-              <div class="result-toolbar-right">
+              <div v-if="!embedded" class="result-toolbar-right">
                 <div class="result-subtitle">{{ resultSubtitle }}</div>
               </div>
             </div>
@@ -296,8 +291,9 @@
             <!-- 首次请求只展示结构骨架，不提前渲染空状态。 -->
             <div
               v-else-if="initialLoading"
+              v-show="loadingHint"
               class="bookmark-skeleton"
-              :aria-label="$t('bookmarkMg.loadingState.title')"
+              :aria-label="loadingHint"
               aria-busy="true"
             >
               <div v-if="viewMode === 'card'" class="bookmark-grid bookmark-skeleton-grid">
@@ -348,9 +344,10 @@
               v-else-if="viewMode === 'card' && filteredBookmarks.length"
               :items="filteredBookmarks"
               :loading="loading || externalLoadingMore"
+              :inert="externalLoading || undefined"
               :has-more="embedded && externalHasMore && !externalLoadMoreError"
               :paused="embedded && !managementMode"
-              :loading-text="$t('common.loading')"
+              :loading-text="loadingHint"
               @load-more="emit('load-more')"
             >
               <template #default="{ item: bookmarkItem }">
@@ -464,10 +461,13 @@
               :data="filteredBookmarks"
               virtual
               :loading="loading || externalLoadingMore"
+              :inert="externalLoading || undefined"
+              :show-loading-indicator="!!loadingHint"
+              :loading-text="loadingHint"
               :has-more="embedded && managementMode && externalHasMore && !externalLoadMoreError"
               @load-more="emit('load-more')"
               :columns="tagColumns"
-              style="margin-top: var(--ui-space-10, 10px); width: 100%; height: calc(100% - var(--ui-layout-50, 50px))"
+              class="bookmark-table-view"
               :selectable="selectionMode"
               :selectedRows="selectedRows"
               preserve-selection
@@ -479,22 +479,25 @@
             >
               <template #bodyCell="{ column, text, record }">
                 <template v-if="column.key === 'name'">
-                  <div style="display: flex; align-items: center; gap: var(--ui-space-10, 10px)" :title="text">
+                  <div class="table-bookmark" :title="text">
                     <BookmarkFavicon
                       :bookmark-id="(record as BookmarkInterface).id"
                       :src="(record as BookmarkInterface).iconUrl"
                       :size="20"
                       :tile-size="28"
                     />
-                    <div class="text-hidden">{{ text }}</div>
-                    <BookmarkCapabilityBadge
-                      v-if="hasArchiveBadge(record as BookmarkInterface)"
-                      compact
-                      :bookmark="record as BookmarkInterface"
-                      @click="handleBookmarkSnapshotClick(record as BookmarkInterface)"
-                      v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
-                    />
+                    <span class="table-title">{{ text }}</span>
+                    <SvgIcon v-if="(record as BookmarkInterface).isTop" :src="icon.contextMenu.pin" size="14" :aria-label="t('bookmarkMg.pinned')" />
                   </div>
+                </template>
+                <template v-else-if="column.key === 'archive'">
+                  <BookmarkCapabilityBadge
+                    v-if="hasArchiveBadge(record as BookmarkInterface)"
+                    :bookmark="record as BookmarkInterface"
+                    @click="handleBookmarkSnapshotClick(record as BookmarkInterface)"
+                    v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
+                  />
+                  <span v-else class="result-subtitle">{{ t('bookmarkMg.archiveFilter.missing') }}</span>
                 </template>
                 <template v-else-if="column.key === 'tagList'">
                   <div class="flex-align-center-gap">
@@ -509,30 +512,29 @@
                   </div>
                 </template>
                 <template v-else-if="column.key === 'url'">
-                  <div class="text-hidden">
+                  <div class="table-domain">
                     <a
+                      :title="text"
                       :href="withProtocol(text)"
                       target="_blank"
                       rel="noopener noreferrer"
                       @click.stop="handleBookmarkUrlClick($event, record as BookmarkInterface)"
                       @auxclick.middle.stop="handleBookmarkUrlClick($event, record as BookmarkInterface)"
-                      >{{ text }}</a
+                      >{{ getBookmarkDisplayDomain(text) || text }}</a
                     >
                   </div>
                 </template>
                 <template v-else-if="column.key === 'operation'">
-                  <div v-if="!selectionMode" class="edit-tag-operation">
-                    <BActionButton
-                      action="edit"
-                      :tooltip="$t('common.edit')"
-                      @click="edit((record as BookmarkInterface).id)"
-                    />
-                    <BActionButton
-                      action="delete"
-                      :tooltip="$t('common.delete')"
-                      @click="handleDeleteTag(record as BookmarkInterface)"
-                    />
-                  </div>
+                  <BActionMenu
+                    v-if="!selectionMode"
+                    :items="rowActions(record as BookmarkInterface)"
+                    :triggers="['click']" placement="bottom-right"
+                    @select="handleRowAction($event, record as BookmarkInterface)"
+                  >
+                    <BButton type="ghost" icon-only size="small" :aria-label="t('bookmarkMg.cardActions')">
+                      <SvgIcon :src="icon.common.more" size="16" />
+                    </BButton>
+                  </BActionMenu>
                 </template>
               </template>
             </BTable>
@@ -704,7 +706,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
   import BCard from '@/components/base/BasicComponents/BCard.vue';
-  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
+  import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay';
   import router from '@/router';
   import { useRoute } from 'vue-router';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -716,7 +718,8 @@
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
   import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
-  import { type ArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
+  import { bookmarkTagDescendants, bookmarkTagTree } from '@/utils/bookmarkTagTree';
+  import { type ArchiveFilter, archiveLabelKey, parseArchiveFilter, matchesArchiveFilter, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import BookmarkVirtualGrid from './BookmarkVirtualGrid.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -730,6 +733,7 @@
   } from '@/components/base/BasicComponents/actionMenu';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { BookmarkInterface } from '@/config/bookmarkCfg.ts';
   import { recordOperation } from '@/api/commonApi.ts';
@@ -750,7 +754,6 @@
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
   import { useFeatureIntent } from '@/composables/useFeatureShortcuts';
-  import { summarizeBookmarkCoverage } from '@/utils/bookmarkCoverage';
   import ResourceOutcomeDrawer, {
     type ResourceOutcomeQuickAction,
     type ResourceOutcomeResource,
@@ -785,7 +788,7 @@
     },
   );
   const emit = defineEmits<{
-    'management-mode-change': [enabled: boolean];
+    'clear-filters': [];
     'load-more': [];
     'refresh-archives': [];
   }>();
@@ -801,13 +804,12 @@
   const tableData = computed(() => (props.embedded ? props.externalBookmarks : internalManage.bookmarks.value));
   const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
   const archiveFilter = defineModel<ArchiveFilter>('archiveFilter', { default: 'all' });
+  if (!props.embedded) archiveFilter.value = parseArchiveFilter(route.query.archive);
   const refreshArchiveList = () => {
     if (props.embedded) emit('refresh-archives');
     else void internalManage.reloadBookmarks({ refreshIcons: false });
   };
-  useBookmarkArchives(tableData, () => !props.embedded || props.managementMode, () => {
-    if (props.embedded && archiveFilter.value !== 'all') refreshArchiveList();
-  });
+  if (!props.embedded) useBookmarkArchives(tableData);
   const loading = computed({
     get: () => (props.embedded ? props.externalLoading || operationLoading.value : internalManage.loading.value),
     set: (value: boolean) => {
@@ -815,15 +817,15 @@
       else internalManage.loading.value = value;
     },
   });
+  const loadingHint = useLoadingHint(
+    () => (loading.value || props.externalLoadingMore) && !(props.embedded && bookmark.bookmarkSearchPending),
+  );
   const initialLoading = computed(() =>
     props.embedded
       ? props.externalLoading && props.externalBookmarks.length === 0
       : internalManage.initialLoading.value,
   );
   const loadError = computed(() => (props.embedded ? props.externalLoadError : internalManage.loadError.value));
-  const externalLibraryTotal = computed(() =>
-    Math.max(Number(user.bookmarkTotal || 0), Number(props.externalTotal || 0)),
-  );
   async function init(options: { refreshIcons?: boolean } = {}) {
     if (props.embedded) return props.reloadBookmarks?.(options) ?? true;
     return internalManage.reloadBookmarks(options);
@@ -913,14 +915,14 @@
     delete query.snapshot;
     void router.replace({ name: route.name || 'home', params: route.params, query });
   });
-  const viewMode = ref<'card' | 'table'>('card');
+  const viewMode = ref<'card' | 'table'>(props.embedded ? 'table' : 'card');
   const selectionMode = computed({
     get: () => selection.mode.value,
     set: (value) => {
       selection.mode.value = value;
     },
   });
-  const tableSearchValue = ref('');
+  const tableSearchValue = ref(props.embedded ? '' : String(route.query.q || ''));
   type ImportStage = 'idle' | 'reading' | 'importing' | 'refreshing';
   const importStage = ref<ImportStage>('idle');
   const importFileName = ref('');
@@ -943,17 +945,9 @@
   });
 
   type FilterValue = 'all' | string;
-  const activeFilter = ref<FilterValue>('all');
+  const activeFilter = ref<FilterValue>(props.embedded ? 'all' : String(route.query.tag || 'all'));
   const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu'];
-  watch(
-    [() => bookmark.type, () => (bookmark.tagData as any)?.id, () => bookmark.bookmarkSearch],
-    () => {
-      if (!props.embedded) return;
-      activeFilter.value = bookmark.type === 'normal' ? String((bookmark.tagData as any)?.id || 'all') : 'all';
-      tableSearchValue.value = bookmark.type === 'search' ? bookmark.bookmarkSearch : '';
-    },
-    { immediate: true },
-  );
+  defineExpose({ showImportExportModal: () => showImportExportModal(), checkHealth: () => { healthVisible.value = true; } });
 
   const handleSelectionChange = (selected: string[]) => {
     selectedRows.value = selected;
@@ -1093,7 +1087,10 @@
     if (props.embedded) return tableData.value;
     const keyword = tableSearchValue.value.trim().toLowerCase();
     if (!keyword) return tableData.value;
-    return tableData.value.filter((item) => item.name?.toLowerCase().includes(keyword));
+    return tableData.value.filter((item) =>
+      [item.name, item.description, ...(item.tagList || []).map(tag => tag.name)]
+        .some(field => field?.toLowerCase().includes(keyword)),
+    );
   });
 
   const filteredBookmarks = computed(() => {
@@ -1101,7 +1098,10 @@
     const data = filteredByKeyword.value.filter(row => matchesArchiveFilter(row, archiveFilter.value));
     if (activeFilter.value === 'all') return data;
     if (activeFilter.value === 'noTag') return data.filter((item) => !item.tagList?.length);
-    return data.filter((item) => item.tagList?.some((t) => t.id === activeFilter.value));
+    const tags = user.preferences.bookmarkIncludeDescendants
+      ? bookmarkTagDescendants(bookmarkTagTree(bookmark.tagList).children, activeFilter.value)
+      : new Set([activeFilter.value]);
+    return data.filter((item) => item.tagList?.some(tag => tags.has(tag.id)));
   });
   const hasActiveFilters = computed(() =>
     archiveFilter.value !== 'all' ||
@@ -1109,69 +1109,15 @@
   );
   const showLoadError = computed(() => loadError.value && tableData.value.length === 0);
 
-  function clearFilters(resetArchive = true) {
-    if (resetArchive) archiveFilter.value = 'all';
+  function clearFilters() {
+    if (props.embedded) return emit('clear-filters');
+    archiveFilter.value = 'all';
     tableSearchValue.value = '';
     activeFilter.value = 'all';
-    if (props.embedded) {
-      bookmark.bookmarkSearch = '';
-      bookmark.tagData = {};
-      bookmark.type = 'all';
-      void router.replace({ name: 'home', query: { mode: 'manage' } }).then(() => bookmark.refreshData());
-    }
   }
 
   function setBookmarkFilter(filter: FilterValue) {
     activeFilter.value = filter;
-    if (props.embedded) {
-      tableSearchValue.value = '';
-      bookmark.bookmarkSearch = '';
-      if (filter === 'all') {
-        bookmark.tagData = {};
-        bookmark.type = 'all';
-        void router.replace({ name: 'home', query: { mode: 'manage' } }).then(() => bookmark.refreshData());
-        return;
-      }
-      const tag = bookmark.tagList.find((item) => String(item.id) === String(filter));
-      if (!tag) return;
-      bookmark.tagData = tag;
-      bookmark.type = 'normal';
-      void router
-        .replace({ name: 'home:id', params: { id: tag.id }, query: { mode: 'manage' } })
-        .then(() => bookmark.refreshData());
-    }
-  }
-
-  function openUntaggedGovernance() {
-    void router.push({ name: 'organizeCenter', query: { issue: 'untagged', resourceType: 'bookmark' } });
-  }
-
-  let embeddedSearchTimer = 0;
-  function applyEmbeddedSearch() {
-    if (!props.embedded) return;
-    window.clearTimeout(embeddedSearchTimer);
-    const value = tableSearchValue.value.trim();
-    if (!value) {
-      clearFilters(false);
-      return;
-    }
-    activeFilter.value = 'all';
-    bookmark.tagData = {};
-    bookmark.bookmarkSearch = value;
-    bookmark.type = 'search';
-    void router
-      .replace({ name: 'home:search', params: { value }, query: { mode: 'manage' } })
-      .then(() => bookmark.refreshData());
-  }
-
-  function handleEmbeddedSearchInput(value: string) {
-    if (!props.embedded) return;
-    window.clearTimeout(embeddedSearchTimer);
-    if (!value.trim()) {
-      if (bookmark.type === 'search') clearFilters(false);
-      return;
-    }
-    embeddedSearchTimer = window.setTimeout(applyEmbeddedSearch, 280);
   }
 
   function bookmarkTagActionItems(): BActionMenuItem[] {
@@ -1282,36 +1228,6 @@
   ]);
 
   const stats = computed(() => {
-    if (props.embedded) {
-      const coverage = summarizeBookmarkCoverage(bookmark.tagList, externalLibraryTotal.value);
-      const valueOrPlaceholder = (value: number) => (initialLoading.value ? '—' : value);
-      return [
-        {
-          key: 'bookmark',
-          label: t('bookmarkMg.statTotal'),
-          value: valueOrPlaceholder(coverage.total),
-          desc: t('bookmarkMg.statTotalDesc'),
-        },
-        {
-          key: 'tag',
-          label: t('bookmarkMg.statTagTotal'),
-          value: valueOrPlaceholder(coverage.activeTagCount),
-          desc: t('bookmarkMg.statTagTotalDesc'),
-        },
-        {
-          key: 'note',
-          label: t('bookmarkMg.statWithTag'),
-          value: valueOrPlaceholder(coverage.taggedBookmarkCount),
-          desc: t('bookmarkMg.statWithTagDesc'),
-        },
-        {
-          key: 'file',
-          label: t('bookmarkMg.statNoTag'),
-          value: valueOrPlaceholder(coverage.untaggedBookmarkCount),
-          desc: t('bookmarkMg.statNoTagDesc'),
-        },
-      ];
-    }
     const uniqueTagIds = new Set<string>();
     tableData.value.forEach((item) => {
       item.tagList?.forEach((t) => uniqueTagIds.add(t.id));
@@ -1348,7 +1264,7 @@
 
   const resultSubtitle = computed(() => {
     if (isImporting.value) return importStatusTitle.value;
-    if (initialLoading.value) return t('bookmarkMg.loadingState.title');
+    if (initialLoading.value) return loadingHint.value;
     if (props.embedded) {
       return t('bookmarkMg.resultSubtitlePaged', {
         loaded: tableData.value.length,
@@ -1445,11 +1361,27 @@
     width?: string | number;
     ellipsis?: boolean;
   };
-  const tagColumns = ref<BookmarkColumn[]>([
-    { title: '书签', key: 'name', minWidth: 'var(--ui-layout-200, 200px)' },
-    { title: '网址', key: 'url', minWidth: 'var(--ui-layout-200, 200px)', ellipsis: true },
-    { title: '关联标签', key: 'tagList', minWidth: 'var(--ui-layout-180, 180px)' },
-    { title: '操作', key: 'operation', width: 'var(--ui-layout-90, 90px)' },
+  function rowActions(item: BookmarkInterface): BActionMenuItem[] {
+    return [
+      { key: 'snapshot', label: t('bookmarkMg.' + archiveLabelKey(item)), icon: item.hasSummary ? icon.ai.summary : icon.bookmarkManage.snapshot },
+      { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
+      { key: 'ask', label: t('bookmarkMg.aiUseBookmark'), icon: icon.ai.ask },
+      { key: 'divider', divider: true },
+      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
+    ];
+  }
+  function handleRowAction(key: string, item: BookmarkInterface) {
+    if (key === 'snapshot') handleBookmarkSnapshotClick(item);
+    if (key === 'edit') edit(item.id);
+    if (key === 'ask') openBookmarksInAi([item]);
+    if (key === 'delete') handleDeleteTag(item);
+  }
+  const tagColumns = computed<BookmarkColumn[]>(() => [
+    { title: t('navigation.bookmark'), key: 'name', minWidth: 'var(--ui-layout-160, 160px)' },
+    { title: t('bookmarkMg.domain'), key: 'url', minWidth: 'var(--ui-layout-140, 140px)', ellipsis: true },
+    { title: t('bookmarkMg.associatedTags'), key: 'tagList', minWidth: 'var(--ui-layout-160, 160px)' },
+    { title: t('bookmarkMg.snapshotTitle'), key: 'archive', minWidth: 'var(--ui-layout-140, 140px)' },
+    ...(selectionMode.value ? [] : [{ title: t('bookmarkMg.actionColumn'), key: 'operation', width: 'var(--ui-layout-76, 76px)' }]),
   ]);
 
   const edit = (id: string) => {
@@ -1550,7 +1482,7 @@
       filters.tagId = bookmark.tagData?.id;
       filters.includeDescendants = user.preferences.bookmarkIncludeDescendants === true;
     }
-    if (bookmark.type === 'search') filters.value = bookmark.bookmarkSearch;
+    if (bookmark.bookmarkSearch) filters.value = bookmark.bookmarkSearch;
 
     const all: BookmarkInterface[] = [];
     let currentPage = 1;
@@ -1840,7 +1772,6 @@
   });
 
   onUnmounted(() => {
-    window.clearTimeout(embeddedSearchTimer);
     iconBatchTracker.stopForUnmount();
   });
 </script>
@@ -1962,18 +1893,50 @@
     gap: var(--ui-space-6, 6px);
   }
 
-  .bookmark-mode-control {
-    height: var(--ui-control-36, 36px);
-    padding: 0 var(--ui-space-11, 11px);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid var(--resource-bookmark-color);
-    border-radius: 10px;
-    color: var(--resource-bookmark-color);
-    background: var(--card-background);
-    font-size: var(--ui-font-13, 13px);
-    white-space: nowrap;
+  .bookmark-page-shell--embedded {
+    padding: 0;
+    gap: 0;
+    .result-panel {
+      --b-card-background: var(--workspace-open-canvas);
+      display: flex;
+      flex-direction: column;
+      border: 0;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    .result-toolbar {
+      flex: none;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      border: 0;
+      padding: 0 0 var(--ui-space-10, 10px);
+      border-radius: 0;
+      margin: 0;
+      background: var(--surface-page-bg);
+    }
+    .management-context {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-10, 10px);
+      strong { font-size: var(--ui-font-16, 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      span { font-size: var(--ui-font-12, 12px); color: var(--workspace-muted); }
+    }
+    .bookmark-virtual-grid {
+      flex: 1 0 auto;
+      border-radius: 14px;
+      padding: var(--ui-space-12, 12px);
+      background: var(--workspace-canvas);
+    }
+  }
+
+  .result-panel.showing-table {
+    display: flex;
+    flex-direction: column;
+    .result-toolbar { flex: none; }
+    .bookmark-table-view { min-height: 0; flex: 1; height: auto; }
   }
 
   :deep(.resource-page-actions .resource-action) {
@@ -2245,9 +2208,32 @@
     flex: 1 1 auto;
   }
 
-  .bookmark-manage-page--batch .result-panel {
-    padding-bottom: var(--ui-space-76, 76px) !important;
-    scroll-padding-bottom: 76px;
+  .bookmark-manage-page--batch .content-layout {
+    padding-bottom: var(--ui-space-76, 76px);
+    box-sizing: border-box;
+  }
+  .table-bookmark {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+    gap: var(--ui-space-8, 8px);
+    align-items: center;
+    color: var(--workspace-purple-text);
+    > :not(.table-title) { flex-shrink: 0; }
+    .table-title { font-weight: 600; color: var(--workspace-text); }
+  }
+  .table-title, .table-domain {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--ui-font-14, 14px);
+  }
+  .table-domain a {
+    font-size: var(--ui-font-13, 13px);
+    color: var(--workspace-muted);
+    text-decoration: none;
+    &:hover, &:focus-visible { color: var(--workspace-purple-text); }
   }
 
   .result-panel :deep(.table-container) {
@@ -2365,7 +2351,6 @@
     flex-wrap: nowrap;
     gap: var(--ui-space-6, 6px);
     margin-top: var(--ui-space-6, 6px);
-    padding-left: var(--ui-space-45, 45px);
   }
 
   .bookmark-desc {
@@ -2423,6 +2408,11 @@
     flex-wrap: nowrap;
     gap: var(--ui-space-6, 6px);
     overflow: hidden;
+
+    :deep(.resource-tag-chip) {
+      flex-shrink: 1;
+      min-width: min(20%, var(--ui-layout-40, 40px));
+    }
   }
 
   .empty-inline {

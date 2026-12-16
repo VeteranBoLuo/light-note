@@ -183,7 +183,7 @@ export async function getBookmarkSnapshot(userId, bookmarkId) {
 
 // AI 一键摘要:基于已存快照正文经统一 AI Gateway 生成摘要,缓存到 summary 列。
 // 调用方可明确选择无快照时是否先归档；已有摘要且非 force 直接返回缓存(省 token)。正文截断到 ~6000 字喂模型。
-const SUMMARY_INPUT_LIMIT = 6000;
+export const SUMMARY_INPUT_LIMIT = 6000;
 export async function summarizeBookmark(
   userId,
   bookmarkId,
@@ -251,10 +251,14 @@ export async function summarizeBookmark(
   }
   if (!summary) return { ok: false, reason: 'empty', msg: '摘要生成失败' };
   if (persist) {
-    await pool.query(
-      'UPDATE bookmark_snapshot SET summary = ?, summary_at = CURRENT_TIMESTAMP, update_time = update_time WHERE bookmark_id = ? AND user_id = ?',
-      [summary, bookmarkId, userId],
+    // 生成期间可能已重新归档。旧文章的摘要不能写回新的存档。
+    const [result] = await pool.query(
+      `UPDATE bookmark_snapshot SET summary = ?, summary_at = CURRENT_TIMESTAMP, update_time = update_time
+       WHERE bookmark_id = ? AND user_id = ? AND BINARY url = BINARY ?
+         AND BINARY content = BINARY ? AND BINARY title <=> BINARY ?`,
+      [summary, bookmarkId, userId, snap.url, snap.content, snap.title ?? null],
     );
+    if (!result.affectedRows) return archiveFailure('RESOURCE_CHANGED');
   }
   return { ok: true, summary, cached: false };
 }

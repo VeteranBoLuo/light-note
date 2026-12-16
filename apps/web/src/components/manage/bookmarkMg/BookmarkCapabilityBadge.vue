@@ -1,10 +1,11 @@
 <template>
-  <BTooltip :title="tooltip">
-    <span
+  <BTooltip :title="tooltip" :always="compact">
+    <BButton
+      type="text"
+      size="small"
+      :icon-only="compact"
       class="bookmark-capability"
       :class="[`bookmark-capability--${tone}`, { 'bookmark-capability--compact': compact }]"
-      role="button"
-      tabindex="0"
       :aria-label="tooltip"
       @click.stop="emit('click', $event)"
       @keydown.enter.prevent.stop="emit('click', $event)"
@@ -12,12 +13,12 @@
     >
       <span class="bookmark-capability__icon" aria-hidden="true">
         <SvgIcon
-          :src="tone === 'failed' ? icon.message.warning : tone === 'pending' ? icon.message.info : icon.bookmarkManage.snapshot"
-          :size="compact ? 14 : 13"
+          :src="tone === 'failed' ? icon.message.warning : tone === 'pending' ? icon.message.info : bookmark.hasSummary ? icon.ai.summary : icon.bookmarkManage.snapshot"
+          :size="compact ? 18 : 14"
         />
       </span>
       <span v-if="!compact" class="bookmark-capability__label">{{ label }}</span>
-    </span>
+    </BButton>
   </BTooltip>
 </template>
 
@@ -25,6 +26,7 @@
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import type { BookmarkInterface } from '@/config/bookmarkCfg';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
@@ -38,10 +40,11 @@
   });
   const label = computed(() => {
     if (tone.value === 'failed') return t(props.bookmark.hasSnapshot ? 'bookmarkMg.badgeUpdateFailed' : 'bookmarkMg.badgeArchiveFailed');
-    return t(tone.value === 'pending' ? 'bookmarkMg.snapshotArchiving' : 'bookmarkMg.badgeArchived');
+    if (tone.value === 'pending') return t('bookmarkMg.reading');
+    return t(props.bookmark.hasSummary ? 'bookmarkMg.readBoth' : 'bookmarkMg.readBody');
   });
   const tooltip = computed(() => {
-    if (tone.value === 'snapshot') return t('bookmarkMg.badgeArchivedHint');
+    if (tone.value === 'snapshot') return t(props.bookmark.hasSummary ? 'bookmarkMg.readBothHint' : 'bookmarkMg.readBody');
     if (tone.value === 'pending') return t(`bookmarkMg.archiveState_${props.bookmark.archiveStatus}`);
     const key = `bookmarkMg.archiveFailure.${props.bookmark.archiveReason}`;
     return label.value + ' · ' + t(te(key) ? key : 'bookmarkMg.archiveFailureUnknown');
@@ -51,61 +54,46 @@
 </script>
 
 <style scoped lang="less">
-  .bookmark-capability {
-    --badge-color: var(--resource-bookmark-color);
-    --badge-accent: var(--primary-color);
+  .bookmark-capability.b_btn {
+    --badge-color: var(--workspace-purple-text);
+    --badge-bg: var(--workspace-purple-selected);
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-5, 5px);
     min-height: var(--ui-control-24, 24px);
-    padding: var(--ui-space-2, 2px) var(--ui-space-9, 9px) var(--ui-space-2, 2px) var(--ui-space-5, 5px);
-    border: 1px solid color-mix(in srgb, var(--badge-color) 24%, transparent);
-    border-radius: 999px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
     color: var(--badge-color);
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--badge-color) 13%, var(--card-background, var(--background-color))),
-      color-mix(in srgb, var(--badge-accent) 6%, var(--card-background, var(--background-color)))
-    );
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 13%, transparent);
-    font-size: var(--ui-font-11, 11px);
+    font-size: var(--ui-font-12, 12px);
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
-    transition:
-      transform 0.16s ease,
-      border-color 0.16s ease,
-      box-shadow 0.16s ease;
-
-    &:hover,
-    &:focus-visible {
-      transform: translateY(-1px);
-      border-color: color-mix(in srgb, var(--badge-color) 48%, transparent);
-      box-shadow:
-        inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
-        0 5px 12px color-mix(in srgb, var(--badge-color) 16%, transparent);
-      outline: none;
+    &.bookmark-capability--failed {
+      --badge-color: var(--chip-danger-fg);
+      --badge-bg: var(--chip-danger-bg);
     }
-
-    &:active {
-      transform: translateY(0) scale(0.96);
+    &.bookmark-capability--pending {
+      --badge-color: var(--chip-pending-fg);
+      --badge-bg: var(--chip-pending-bg);
+    }
+    &:is(:active, :focus-visible) {
+      color: var(--badge-color);
+      background: var(--badge-bg);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:not(:disabled):hover {
+        color: var(--badge-color);
+        background: var(--badge-bg);
+        box-shadow: inset 0 0 0 1px currentColor;
+      }
     }
   }
 
-  .bookmark-capability--failed {
-    --badge-color: var(--danger-color);
-    --badge-accent: var(--danger-color);
-    border-color: var(--danger-color);
-  }
-
-  .bookmark-capability--pending {
-    --badge-color: var(--primary-color);
-    --badge-accent: var(--resource-tag-color);
-  }
-
-  .bookmark-capability--compact {
+  .bookmark-capability--compact.b_btn {
+    background: var(--badge-bg);
     width: var(--ui-control-25, 25px);
     min-width: var(--ui-control-25, 25px);
     height: var(--ui-control-25, 25px);
@@ -122,7 +110,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--badge-color) 12%, transparent);
+    background: transparent;
     flex: none;
   }
 
@@ -137,8 +125,6 @@
   }
 
   html.light-note-mobile-rendering .bookmark-capability {
-    border-color: var(--badge-color);
-    background: var(--card-background);
-    box-shadow: none;
+    min-height: var(--ui-control-44, 44px);
   }
 </style>

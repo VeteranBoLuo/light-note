@@ -54,6 +54,33 @@ describe('useBookmarkManage loading state', () => {
     vi.clearAllMocks();
   });
 
+  it('翻页去重，续页失败保留当前页，筛选变化后忽略仍在返回的旧结果', async () => {
+    let value = 'first';
+    const state = useBookmarkManage(() => ({ type: 'normal', tagId: 'tag', value, archive: 'saved' }));
+    const result = (ids: string[], hasMore: boolean) => ({ status: 200, data: { items: ids.map(id => ({ id })), hasMore } });
+    mocks.apiQueryPost.mockResolvedValueOnce(result(['a'], true)).mockResolvedValueOnce({ status: 500 });
+    await state.reloadBookmarks();
+    await state.reloadBookmarks({ append: true });
+    expect(state.moreError.value).toBe(true);
+    expect(state.loadError.value).toBe(false);
+    expect(state.bookmarks.value).toEqual([{ id: 'a' }]);
+    mocks.apiQueryPost.mockResolvedValueOnce(result(['a', 'b'], true));
+    await state.reloadBookmarks({ append: true });
+    expect(mocks.apiQueryPost).toHaveBeenLastCalledWith('/api/bookmark/getBookmarkList', expect.objectContaining({
+      currentPage: 2, filters: expect.objectContaining({ value, tagId: 'tag', archive: 'saved' }),
+    }));
+    expect(state.bookmarks.value.map(item => item.id)).toEqual(['a', 'b']);
+    const stale = deferred<any>();
+    mocks.apiQueryPost.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(result(['d'], false));
+    const pending = state.reloadBookmarks({ append: true });
+    value = 'second';
+    await state.reloadBookmarks();
+    stale.resolve(result(['c'], true));
+    await pending;
+    expect(state.hasMore.value).toBe(false);
+    expect(state.bookmarks.value).toEqual([{ id: 'd' }]);
+  });
+
   it('首次请求完成前保持骨架态，完成后才允许显示列表或空状态', async () => {
     const request = deferred<any>();
     mocks.apiQueryPost.mockReturnValueOnce(request.promise);

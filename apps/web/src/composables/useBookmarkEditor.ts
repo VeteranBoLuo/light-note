@@ -102,6 +102,11 @@ export function useBookmarkEditor() {
     }
   }
 
+  // 同站编辑保留已保存的图标，其他站点的临时图标由预览组件单独处理。
+  const previewIconUrl = computed(() =>
+    isEdit.value && !hasBookmarkHostChanged(initialUrl.value, bookmarkData.value.url) ? bookmarkData.value.iconUrl : '',
+  );
+
   async function getTagSelect(): Promise<BookmarkTagOption[]> {
     const res = await apiQueryPost('/api/bookmark/queryTagList', {
       filters: { userId: user.id },
@@ -119,6 +124,9 @@ export function useBookmarkEditor() {
     generating,
     generateBookmarkMeta: generateMeta,
     stopBookmarkMetaGeneration,
+    suggestions,
+    applySuggestions,
+    dismissSuggestions,
     updatedFields,
     canUndoMeta,
     undoBookmarkMeta,
@@ -364,6 +372,7 @@ export function useBookmarkEditor() {
   return {
     completionFailure,
     bookmarkData,
+    previewIconUrl,
     tagOptions,
     saveSnapshot,
     snapVisible,
@@ -379,6 +388,9 @@ export function useBookmarkEditor() {
     saveLabel,
     saving,
     generateBookmarkMeta,
+    suggestions,
+    applySuggestions,
+    dismissSuggestions,
     updatedFields,
     canUndoMeta,
     undoBookmarkMeta,

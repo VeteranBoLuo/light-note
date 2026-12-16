@@ -1,89 +1,97 @@
 <template>
   <div class="bookmark-page">
-    <BookmarkTable
-      v-if="bookmark.isDesktop"
-      v-show="desktopManagementMode"
-      embedded
-      v-model:archive-filter="archiveFilter"
-      @refresh-archives="refreshArchiveList"
-      :external-bookmarks="bookmark.bookmarkList"
-      :external-total="bookmark.bookmarkTotal"
-      :external-loading="bookmark.bookmarkLoading"
-      :external-loading-more="bookmark.bookmarkLoadingMore"
-      :external-has-more="bookmark.bookmarkHasMore"
-      :external-load-error="bookmarkLoadError"
-      :external-load-more-error="bookmarkLoadMoreError"
-      :management-mode="desktopManagementMode"
-      :reload-bookmarks="reloadEmbeddedManagement"
-      @management-mode-change="setDesktopManagementMode"
-      @load-more="loadMoreBookmarks"
-    />
     <ResourcePageShell
-      v-show="!desktopManagementMode"
+      class="bookmark-shell"
       :title="$t('navigation.bookmark')"
-      :subtitle="pageSubtitle"
       accent="bookmark"
       layout="workspace"
+      :compact-header="!bookmark.isMobile"
       compact-mobile-heading
       :title-actionable="!bookmark.isMobile"
       @title-click="resetBookmarkView"
     >
       <template #feedback><InlineReceipt v-if="!desktopManagementMode" v-model="selection.store.receipt" /></template>
-      <template v-if="!bookmark.isMobile" #meta>
-        <BookmarkScopeControl />
+      <template v-if="!bookmark.isMobile" #title-prefix>
+        <SvgIcon class="bookmark-emblem" :src="icon.resource.bookmarkEmblem" size="36" aria-hidden="true" />
+      </template>
+      <template v-if="bookmark.isDesktop" #meta>
+        <div class="bookmark-modes" role="group" :aria-label="t('bookmarkMg.managementMode')">
+          <BButton v-for="mode in [false, true]" :key="String(mode)" type="ghost"
+            :aria-pressed="desktopManagementMode === mode" :disabled="selection.busy.value"
+            @click="setDesktopManagementMode(mode)">
+            {{ t(mode ? 'bookmarkMg.manage' : 'bookmarkMg.browse') }}
+          </BButton>
+        </div>
       </template>
       <template #actions>
-        <!-- 移动端不放第二个文本搜索框：找书签统一走顶栏全局搜索，
-             这里只保留标签筛选等结构化入口。桌面端仍有自己的搜索框。 -->
-        <div v-if="!bookmark.isMobile" class="bookmark-search-action">
-          <BInput
-            v-model:value="bookmarkSearchInput"
-            :placeholder="$t('home.searchBookmark')"
-            clearable
-            @enter="handleBookmarkSearch"
-            @input="handleBookmarkSearchInput"
-          >
-            <template #prefix>
-              <SvgIcon :src="icon.navigation.search" size="16" />
+        <template v-if="!bookmark.isMobile">
+          <div class="bookmark-query" role="search">
+            <BInput v-model:value="bookmarkSearchInput" class="bookmark-search-action"
+              :placeholder="searchPlaceholder"
+              clearable @enter="handleBookmarkSearch()" @input="handleBookmarkSearchInput">
+              <template #prefix><SvgIcon :src="icon.navigation.search" size="16" /></template>
+            </BInput>
+            <BookmarkArchiveFilter v-model="archiveFilter" compact />
+          </div>
+          <BActionMenu v-if="bookmark.isDesktop" :items="tools" :width="236" :triggers="['click']" placement="bottom-right" @select="runTool">
+            <template #default="{ open }">
+              <BTooltip :title="t('bookmarkMg.tools')" :disabled="open" always>
+                <BButton type="ghost" icon-only class="bookmark-tools" :aria-label="t('bookmarkMg.tools')" :aria-expanded="open">
+                  <SvgIcon :src="icon.common.more" size="20" />
+                </BButton>
+              </BTooltip>
             </template>
-          </BInput>
-        </div>
-        <BButton v-if="bookmark.isMobile" class="bookmark-filter-action" @click="bookmark.isFold = false">
-          <SvgIcon :src="icon.cloudSpace.filter" size="16" />
-          {{ $t('home.filterTags') }}
-        </BButton>
+            <template #item-coverage>
+              <div class="bookmark-overview">
+                <strong>{{ t('bookmarkMg.librarySummary') }}</strong>
+                <span>{{ t('bookmarkMg.statTagTotal') }}<b>{{ coverage.activeTagCount }}</b></span>
+                <span>{{ t('bookmarkMg.statWithTag') }}<b>{{ coverage.taggedBookmarkCount }} / {{ coverage.total }}</b></span>
+              </div>
+            </template>
+          </BActionMenu>
+          <BBatchToggle class="bookmark-batch-toggle" :active="batchMode" :disabled="selection.busy.value" @click="toggleDesktopBatch" />
+          <BButton type="primary" class="bookmark-add-action" :aria-label="t('navigation.newBookmark')" @click="openAddBookmark">
+            <SvgIcon :src="icon.common.add" size="16" />
+            {{ t(bookmark.isTablet ? 'common.add' : 'navigation.newBookmark') }}
+          </BButton>
+        </template>
+        <template v-else>
+          <BButton type="ghost" class="bookmark-filter-action" @click="bookmark.isFold = false">
+            <span>{{ bookmark.tagData?.name || t('home.allBookmarks') }}</span><SvgIcon :src="icon.pagination.chevron" size="12" />
+          </BButton>
+          <BButton v-if="archiveFilter !== 'all'" type="soft" @click="archiveFilter = 'all'">
+            {{ t('bookmarkMg.archiveFilter.' + archiveFilter) }} <SvgIcon :src="icon.common.close" size="12" />
+          </BButton>
+          <BButton v-else type="ghost" @click="bookmark.isFold = false">
+            <SvgIcon :src="icon.cloudSpace.filter" size="16" />{{ t('home.filterTags') }}
+          </BButton>
+        </template>
         <BButton v-if="!bookmark.isDesktop" class="bookmark-manage-action" @click="openBookmarkManagement">
-          <SvgIcon :src="icon.manage_categoryBtn_bookmark" size="16" />
-          {{ $t('navigation.bookmarkManagement') }}
+          {{ t('bookmarkMg.manage') }}
         </BButton>
-        <BButton
-          v-if="!bookmark.isMobile && !batchMode"
-          type="primary"
-          class="bookmark-add-action"
-          @click="openAddBookmark"
-        >
-          <SvgIcon :src="icon.common.add" size="16" />
-          {{ $t('navigation.newBookmark') }}
-        </BButton>
-        <BBatchToggle
-          v-if="!bookmark.isMobile"
-          class="bookmark-batch-toggle"
-          :active="batchMode"
-          :disabled="selection.busy.value"
-          @click="toggleDesktopBatch"
-        />
-        <div v-if="bookmark.isDesktop" class="bookmark-mode-control">
-          <span>{{ $t('bookmarkMg.managementMode') }}</span>
-          <BSwitch
-            :checked="desktopManagementMode"
-            :aria-label="$t('bookmarkMg.enterManagementMode')"
-            @change="setDesktopManagementMode"
-          />
-        </div>
       </template>
-
+      <BookmarkTable
+        v-if="bookmark.isDesktop"
+        ref="manager"
+        v-show="desktopManagementMode"
+        embedded
+        v-model:archive-filter="archiveFilter"
+        :external-bookmarks="bookmark.bookmarkList"
+        :external-total="bookmark.bookmarkTotal"
+        :external-loading="bookmark.bookmarkLoading"
+        :external-loading-more="bookmark.bookmarkLoadingMore"
+        :external-has-more="bookmark.bookmarkHasMore"
+        :external-load-error="bookmarkLoadError"
+        :external-load-more-error="bookmarkLoadMoreError"
+        :management-mode="desktopManagementMode"
+        :reload-bookmarks="reloadEmbeddedManagement"
+        @refresh-archives="refreshArchiveList"
+        @clear-filters="resetBookmarkView"
+        @load-more="loadMoreBookmarks"
+      />
       <BookmarkArchiveBatch v-if="!bookmark.isDesktop" ref="archiveBatch" :selection="selection" @refresh="refreshArchiveList" />
       <div
+        v-show="!desktopManagementMode"
         ref="workspaceRef"
         class="bookmark-workspace"
         @touchstart.passive="pullRefresh.onTouchStart"
@@ -92,12 +100,25 @@
         @touchcancel.passive="pullRefresh.onTouchCancel"
       >
         <BookmarkDirectoryPanel v-if="!bookmark.isMobile" />
-        <main class="bookmark-main-panel">
+        <main class="bookmark-main-panel" :aria-busy="bookmark.bookmarkLoading">
+          <div v-if="bookmarkLoadError" class="bookmark-load-error" role="alert">
+            <strong>{{ t('bookmarkMg.loadErrorTitle') }}</strong>
+            <BButton @click="retryBookmarks">{{ t('common.retry') }}</BButton>
+          </div>
           <ViewPanel
+            v-else
             :range-selection="rangeSelection"
             :batch-mode="batchMode"
             :selected-ids="selectedIds"
             :sort-saving="bookmarkSortSaving"
+            :archive-filter="archiveFilter"
+            :load-more-error="bookmarkLoadMoreError"
+            :active="!desktopManagementMode"
+            @clear="clearSearch"
+            @search-all="handleBookmarkSearch(true)"
+            @reset="resetBookmarkView"
+            @import="runTool('import')"
+            @add="openAddBookmark"
             @load-more="loadMoreBookmarks"
             @toggle-selection="toggleSelection"
             @sort-bookmarks="saveBookmarkOrder"
@@ -157,6 +178,7 @@
       placement="bottom"
       @close="bookmark.isFold = true"
     >
+      <BookmarkArchiveFilter v-model="archiveFilter" class="mobile-archive-filter" />
       <FilterPanel class="bookmark-mobile-filter" />
     </BDrawer>
     <MobilePageActionsDrawer
@@ -173,7 +195,7 @@
       :actions="mobileBatchActions"
       @action="handleBatchAction"
     />
-    <GuestBrowseNudge />
+    <GuestBrowseNudge v-if="bookmark.isMobile && !batchMode" />
   </div>
 </template>
 
@@ -183,10 +205,13 @@
   import { bookmarkDirectoryExpansionKey } from '@/composables/useTagDirectoryTree';
   import FilterPanel from '@/view/home/FilterPanel.vue';
   import BookmarkDirectoryPanel from '@/components/home/BookmarkDirectoryPanel.vue';
-  import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
+  import BookmarkArchiveFilter from '@/components/manage/bookmarkMg/BookmarkArchiveFilter.vue';
+  import { summarizeBookmarkCoverage } from '@/utils/bookmarkCoverage';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
+  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import ViewPanel from '@/view/home/ViewPanel.vue';
   import BookmarkArchiveBatch from '@/components/manage/bookmarkMg/BookmarkArchiveBatch.vue';
-  import type { ArchiveFilter } from '@/composables/useBookmarkArchives';
+  import { type ArchiveFilter, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import ResourceBatchActionBar from '@/components/resourceActions/ResourceBatchActionBar.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -204,7 +229,6 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSwitch from '@/components/base/BasicComponents/BSwitch.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
@@ -226,19 +250,46 @@
   const router = useRouter();
   const route = useRoute();
   const { t } = useI18n();
-  const MIN_SKELETON_MS = 100;
+  const manager = ref<InstanceType<typeof BookmarkTable>>();
+  const coverage = computed(() => summarizeBookmarkCoverage(bookmark.tagList, Math.max(user.bookmarkTotal || 0, bookmark.bookmarkList.length)));
+  const tools = computed(() => [
+    { key: 'import', label: t('bookmarkMg.importExport'), icon: icon.bookmarkManage.importExport },
+    { key: 'health', label: t('bookmarkMg.healthCheck'), icon: icon.bookmarkManage.healthCheck },
+    { key: 'line', divider: true },
+    { key: 'untagged', label: t('bookmarkMg.filterNoTag'), icon: icon.filterPanel.noTag },
+    { key: 'duplicate_bookmark', label: t('bookmarkMg.duplicateUrls'), icon: icon.cloudSpace.preview.copy },
+    { key: 'stats', divider: true },
+    { key: 'coverage' },
+  ]);
+  function runTool(key: string) {
+    if (key === 'import') return manager.value?.showImportExportModal();
+    if (key === 'health') return manager.value?.checkHealth();
+    if (key === 'untagged' || key === 'duplicate_bookmark')
+      void router.push({ name: 'organizeCenter', query: { issue: key, resourceType: 'bookmark' } });
+  }
   const BOOKMARK_SEARCH_DEBOUNCE_MS = 280;
   const isHomeDrawerLayout = computed(() => bookmark.isMobile);
   const includeDescendants = computed(() => user.preferences.bookmarkIncludeDescendants === true);
   watch(includeDescendants, () => {
     if (bookmark.type !== 'normal') return;
-    selectedIds.value = [];
     void loadCurrentBookmarkPage({ keepDrawer: true });
   });
   const bookmarkSearchInput = ref('');
+  const searchPlaceholder = computed(() => {
+    if (bookmark.isTablet && bookmark.screenWidth < 860) return t('common.search');
+    if (bookmark.type === 'normal') return t('bookmarkMg.searchInTag');
+    return t(bookmark.isDesktop ? 'home.searchBookmark' : 'bookmarkMg.searchShort');
+  });
   const archiveFilter = ref<ArchiveFilter>('all');
   const archiveBatch = ref<InstanceType<typeof BookmarkArchiveBatch>>();
-  watch(archiveFilter, () => void loadCurrentBookmarkPage());
+  watch(archiveFilter, () => {
+    if (bookmark.bookmarkSearchPending) handleBookmarkSearch();
+    else void loadCurrentBookmarkPage();
+    if (bookmark.isMobile) bookmark.isFold = true;
+  });
+  useBookmarkArchives(computed(() => bookmark.bookmarkList), () => true, () => {
+    if (archiveFilter.value !== 'all') refreshArchiveList();
+  });
   function refreshArchiveList() {
     if (!bookmark.bookmarkLoading && !bookmark.bookmarkLoadingMore)
       void loadCurrentBookmarkPage({ silent: true, preserveLoaded: true });
@@ -314,8 +365,8 @@
   const mobilePageActionsOpen = ref(false);
   const workspaceRef = ref<HTMLElement | null>(null);
   const desktopManagementMode = computed(() => bookmark.isDesktop && String(route.query.mode || '') === 'manage');
-  watch(desktopManagementMode, active => {
-    if (!active) archiveFilter.value = 'all';
+  watch(desktopManagementMode, (active) => {
+    if (!active && batchMode.value && !selection.busy.value) exitBatch();
   });
 
   /*
@@ -361,26 +412,10 @@
   let bookmarkRequestSequence = 0;
   let bookmarkViewDisposed = false;
 
-  const pageSubtitle = computed(() => {
-    const tagData = bookmark.tagData as any;
-    if (bookmark.type === 'normal' && tagData) {
-      return t('home.relatedInfo', {
-        bookmarks: bookmark.bookmarkTotal,
-        tags: tagData.relatedTagList?.length || 0,
-      });
-    }
-    if (bookmark.type === 'search') {
-      return t('home.searchSummary', {
-        keyword: bookmark.bookmarkSearch,
-        count: bookmark.bookmarkTotal,
-      });
-    }
-    return t('home.subtitle');
-  });
-
   function openBookmarkManagement() {
     if (!bookmark.isDesktop) {
-      router.push('/manage/bookmarkMg');
+      const tag = bookmark.type === 'normal' ? bookmark.tagData?.id : undefined;
+      router.push({ path: '/manage/bookmarkMg', query: { tag, q: bookmark.bookmarkSearch || undefined, archive: archiveFilter.value } });
       return;
     }
     setDesktopManagementMode(true);
@@ -395,7 +430,8 @@
   }
 
   function openAddBookmark() {
-    router.push('/manage/editBookmark/add');
+    const tagId = bookmark.type === 'normal' && bookmark.tagData?.id;
+    router.push(tagId ? '/manage/editBookmark/add/' + tagId : '/manage/editBookmark/add');
   }
 
   function resetBookmarkView() {
@@ -405,32 +441,52 @@
     bookmark.tagData = null;
     bookmark.type = 'all';
     bookmark.isFold = true;
-    router.replace('/home').then(() => bookmark.refreshData());
+    const changed = archiveFilter.value !== 'all';
+    archiveFilter.value = 'all';
+    router.replace({ name: 'home', query: desktopManagementMode.value ? { mode: 'manage' } : {} }).then(() => {
+      if (!changed) bookmark.refreshData();
+    });
+  }
+
+  // 两种书签视图共用请求序号。输入即作废旧查询，防抖结束后才计提示时间。
+  function beginBookmarkSearch() {
+    bookmarkRequestSequence++;
+    bookmark.bookmarkSearchPending = true;
+    bookmark.bookmarkLoading = true;
+    bookmark.bookmarkLoadingMore = false;
   }
 
   function handleBookmarkSearchInput(value: string) {
     window.clearTimeout(bookmarkSearchTimer);
     if (!value.trim()) {
-      if (bookmark.type === 'search') {
-        resetBookmarkView();
-      }
+      if (bookmark.bookmarkSearch) clearSearch();
+      else if (bookmark.bookmarkSearchPending) bookmark.refreshData();
       return;
     }
+    beginBookmarkSearch();
     bookmarkSearchTimer = window.setTimeout(() => {
       handleBookmarkSearch();
     }, BOOKMARK_SEARCH_DEBOUNCE_MS);
   }
 
-  function handleBookmarkSearch() {
+  function clearSearch() {
+    bookmarkSearchInput.value = '';
+    handleBookmarkSearch();
+  }
+
+  function handleBookmarkSearch(everywhere = false) {
     window.clearTimeout(bookmarkSearchTimer);
     const value = bookmarkSearchInput.value.trim();
-    if (!value) {
-      resetBookmarkView();
+    const query = desktopManagementMode.value ? { mode: 'manage' } : {};
+    const tagId = !everywhere && bookmark.type === 'normal' && route.params.id;
+    bookmark.bookmarkSearch = value;
+    if (tagId) {
+      void router.replace({ name: 'home:id', params: { id: tagId }, query: { ...query, q: value || undefined } }).then(() => bookmark.refreshData());
       return;
     }
-    bookmark.bookmarkSearch = value;
-    bookmark.type = 'search';
-    router.replace({ name: 'home:search', params: { value } }).then(() => bookmark.refreshData());
+    bookmark.tagData = null;
+    bookmark.type = value ? 'search' : 'all';
+    void router.replace(value ? { name: 'home:search', params: { value }, query } : { name: 'home', query }).then(() => bookmark.refreshData());
   }
 
   useMobileTopBar(['home', 'home:id', 'home:search'], {
@@ -622,8 +678,8 @@
 
   function getBookmarkRequestParams(type = bookmark.type) {
     if (type === 'normal') {
-      const tagId = (bookmark.tagData as any)?.id || route.params?.id;
-      return tagId ? { tagId, includeDescendants: includeDescendants.value } : null;
+      const tagId = route.params?.id || bookmark.tagData?.id;
+      return tagId ? { tagId, includeDescendants: includeDescendants.value, value: bookmark.bookmarkSearch || undefined } : null;
     }
     if (type === 'search') {
       return bookmark.bookmarkSearch ? { value: bookmark.bookmarkSearch } : null;
@@ -683,45 +739,43 @@
     }
   }
 
-  /**
-   * 按当前视图（全部 / 标签 / 搜索）重新取第一页。
-   *
-   * silent 供下拉刷新使用，与普通刷新的差别只有三处副作用：
-   * - 不清空列表与计数，也不进 loading —— 旧数据留在屏幕上，顶部指示器负责表达进度；
-   * - 不 scrollToTop：下拉本来就发生在顶部，滚动只会打断用户视线；
-   * - 不走最小骨架时长，那是为了骨架屏不闪，静默刷新没有骨架。
-   * 静默请求失败时不写入，旧列表与计数原样保留；普通请求失败则由嵌入管理页展示可重试状态。
-   */
+  // 主动切换时保留不可操作的旧卡片，成功后整页替换，失败后只显示目标的重试入口。
+  // 下拉刷新不打断已有查询，不改变滚动位置，失败时保留原数据。
   async function loadCurrentBookmarkPage(options: { silent?: boolean; preserveLoaded?: boolean; keepDrawer?: boolean } = {}) {
     const silent = Boolean(options.silent);
+    if (silent && (bookmark.bookmarkLoading || bookmark.bookmarkLoadingMore)) return false;
+    const owner = user.id;
     const loadedPages = options.preserveLoaded ? bookmark.bookmarkPage : 1;
     const filterParams = getBookmarkRequestParams();
     const requestSequence = ++bookmarkRequestSequence;
     bookmarkLoadMoreError.value = false;
     const requestType = bookmark.type;
+    const resultScope = {
+      tag: requestType === 'normal' ? bookmark.tagList?.find((item) => item.id === route.params.id) : undefined,
+      keyword: bookmark.bookmarkSearch.trim(),
+      archive: archiveFilter.value,
+    };
     if (!silent) {
+      window.clearTimeout(bookmarkSearchTimer);
+      bookmark.bookmarkSearchPending = false;
       bookmarkLoadError.value = false;
-      bookmark.bookmarkList = [];
-      bookmark.bookmarkPage = 0;
-      bookmark.bookmarkTotal = 0;
       bookmark.bookmarkHasMore = false;
       bookmark.bookmarkLoadingMore = false;
       // 请求成功且全部页完成前保持 false，避免把刷新时的临时空数组误判成「新用户没有书签」。
       bookmark.bookmarkAllLoaded = false;
       bookmark.bookmarkLoading = true;
     }
-    const loadingStart = Date.now();
     try {
       let result: Awaited<ReturnType<typeof fetchBookmarkList>> = null;
       if (requestType === 'normal') {
-        const tag = bookmark.tagList?.find((item) => item.id === route.params?.id);
+        const { tag } = resultScope;
         bookmark.tagData = tag;
         // 相关标签不再随列表接口下发(已改为按共同资源推导),仅为当前选中标签单独拉取一次
-        if (tag?.id) void loadRelatedTagsForCurrent(tag.id);
+        if (tag?.id && !tag.relatedTagList) void loadRelatedTagsForCurrent(tag.id);
         if (tag) {
-          result = await fetchBookmarkList('normal', { tagId: tag.id, includeDescendants: includeDescendants.value }, 1);
+          result = await fetchBookmarkList('normal', filterParams!, 1);
           // 静默刷新不该顺手改抽屉状态：那是「切换到某个标签」的行为
-          if (isHomeDrawerLayout.value && !silent && !options.keepDrawer) {
+          if (requestSequence === bookmarkRequestSequence && isHomeDrawerLayout.value && !silent && !options.keepDrawer) {
             bookmark.isFold = true;
           }
         }
@@ -747,8 +801,9 @@
           result = { ...next, items: mergeResourcePage(result.items, next.items) };
         }
       }
-      if (requestSequence !== bookmarkRequestSequence) return false;
+      if (requestSequence !== bookmarkRequestSequence || user.id !== owner) return false;
       if (result) {
+        bookmark.resultScope = resultScope;
         bookmark.bookmarkList = result.items;
         bookmark.bookmarkPage = result.page;
         bookmark.bookmarkTotal = result.total;
@@ -768,15 +823,15 @@
       console.warn('加载书签失败:', error);
       return false;
     } finally {
-      if (!silent) {
-        const elapsed = Date.now() - loadingStart;
-        if (elapsed < MIN_SKELETON_MS) {
-          await new Promise((resolve) => setTimeout(resolve, MIN_SKELETON_MS - elapsed));
+      if (!silent && requestSequence === bookmarkRequestSequence) {
+        if (bookmarkLoadError.value || user.id !== owner) {
+          bookmark.resultScope = user.id === owner ? resultScope : null;
+          bookmark.bookmarkList = [];
+          bookmark.bookmarkPage = 0;
+          bookmark.bookmarkTotal = 0;
         }
-        if (requestSequence === bookmarkRequestSequence) {
-          bookmark.bookmarkLoading = false;
-          void ensureLocatedBookmark(requestSequence);
-        }
+        bookmark.bookmarkLoading = false;
+        if (!bookmarkLoadError.value && user.id === owner) void ensureLocatedBookmark(requestSequence);
       }
     }
   }
@@ -851,9 +906,14 @@
   );
 
   watch(
-    () => bookmark.type,
-    (type) => {
-      if (type !== 'search') bookmarkSearchInput.value = '';
+    () => bookmark.bookmarkSearch,
+    (value) => { bookmarkSearchInput.value = value; },
+  );
+
+  watch(
+    () => route.params.id,
+    () => {
+      if (route.name === 'home:id') bookmark.bookmarkSearch = String(route.query.q || '');
     },
   );
 
@@ -862,6 +922,9 @@
     ([mode, isDesktop]) => {
       if (String(mode || '') !== 'manage' || isDesktop) return;
       const query = { ...route.query };
+      if (route.params.id) query.tag = route.params.id;
+      if (route.params.value) query.q = route.params.value;
+      if (archiveFilter.value !== 'all') query.archive = archiveFilter.value;
       delete query.mode;
       void router.replace({ path: '/manage/bookmarkMg', query });
     },
@@ -886,6 +949,12 @@
     { immediate: true },
   );
 
+  function retryBookmarks() {
+    if (bookmark.type === 'normal' && !bookmark.tagList.some((tag) => tag.id === route.params.id)) {
+      void queryTagList();
+    } else void loadCurrentBookmarkPage();
+  }
+
   // 查询标签列表。silent=true:已有缓存时的后台刷新——不显示骨架、不重复刷书签,仅把别处新增/删除的标签同步过来。
   async function queryTagList(silent = false) {
     const user = useUserStore();
@@ -894,7 +963,12 @@
       bookmark.refreshData();
     }
     const tags = await bookmark.loadTagList(requestedUserId, { showLoading: !silent });
-    if (!tags || String(user.id || '') !== requestedUserId) return;
+    if (bookmarkViewDisposed || String(user.id || '') !== requestedUserId) return;
+    if (!tags) {
+      if (!silent && !bookmark.tagLoading && bookmark.type === 'normal' && !bookmark.tagList.length)
+        bookmarkLoadError.value = true;
+      return;
+    }
 
     user.tagTotal = tags.length;
     if (!silent && bookmark.type === 'normal') {
@@ -903,11 +977,15 @@
   }
 
   onMounted(() => {
+    bookmark.resultScope = null;
     bookmark.bookmarkList = [];
+    bookmark.bookmarkPage = 0;
     if (!user.id) {
       user.role = 'visitor';
     }
     bookmark.type = 'all';
+    bookmark.bookmarkSearch = route.params.id ? String(route.query.q || '') : '';
+    bookmarkSearchInput.value = bookmark.bookmarkSearch;
     // 带有tagId刷新页面时
     if (route.params?.id) {
       bookmark.type = 'normal';
@@ -927,8 +1005,11 @@
 
   onBeforeUnmount(() => {
     bookmarkViewDisposed = true;
+    bookmark.bookmarkSearchPending = false;
     window.clearTimeout(bookmarkSearchTimer);
     bookmarkRequestSequence += 1;
+    bookmark.bookmarkLoading = false;
+    bookmark.bookmarkLoadingMore = false;
   });
 </script>
 
@@ -941,13 +1022,68 @@
     overflow: hidden;
   }
 
+  .bookmark-shell.resource-page-shell--compact-header {
+    padding: 0 var(--workspace-gutter) var(--ui-space-24, 24px);
+    :deep(.resource-page-header.is-compact) { padding-inline: 0; border: 0; }
+    :deep(.resource-page-heading) { flex: 0 0 auto; }
+    :deep(.resource-page-actions) { flex: 1; min-width: 0; }
+  }
+  .bookmark-emblem {
+    flex: none;
+    margin-inline-end: var(--ui-space-8, 8px);
+  }
+  .bookmark-query {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    max-width: var(--ui-layout-460, 460px);
+    margin-inline-start: auto;
+    margin-inline-end: var(--ui-space-4, 4px);
+    height: var(--ui-control-36, 36px);
+    box-sizing: border-box;
+    border-radius: 10px;
+    border: 1px solid var(--workspace-border);
+    background: var(--workspace-canvas);
+    color: var(--workspace-muted);
+    &:focus-within {
+      border-color: var(--bl-input-focus-border-color);
+      box-shadow: var(--bl-input-focus-shadow);
+      background: var(--bl-input-focus-bg-color);
+    }
+  }
   .bookmark-search-action {
-    width: var(--ui-layout-230, 230px);
+    flex: 1;
+    height: 100%;
+    min-width: 0;
+    --bl-input-bg-color: transparent;
+    --bl-input-hover-bg-color: transparent;
+    --bl-input-focus-bg-color: transparent;
+    :deep(.b-input) {
+      height: 100%;
+      border: 0;
+      outline: none;
+      box-shadow: none;
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      inset-block: var(--ui-space-8, 8px);
+      inset-inline-end: 0;
+      border-inline-end: 1px solid var(--workspace-border);
+    }
   }
 
-  .bookmark-search-action :deep(.b-input) {
-    height: var(--ui-control-36, 36px);
-    border-radius: 10px;
+  html.light-note-mobile-rendering .bookmark-shell {
+    --batch-toggle-height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+    .bookmark-query,
+    .bookmark-manage-action,
+    .bookmark-add-action {
+      height: var(--mobile-touch-size, var(--ui-control-44, 44px));
+    }
+    .bookmark-add-action {
+      min-width: auto;
+    }
   }
 
   .bookmark-manage-action,
@@ -965,23 +1101,52 @@
     box-sizing: border-box;
   }
 
-  .bookmark-mode-control {
-    height: var(--ui-control-36, 36px);
-    padding: 0 var(--ui-space-11, 11px);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-9, 9px);
-    border: 1px solid var(--surface-border-color, var(--card-border-color));
+  .bookmark-modes {
+    display: flex;
+    gap: var(--ui-space-2, 2px);
     border-radius: 10px;
-    color: var(--text-color);
-    background: var(--card-background);
-    font-size: var(--ui-font-13, 13px);
-    white-space: nowrap;
+    padding: var(--ui-space-3, 3px);
+    background: var(--workspace-canvas);
+    .b_btn {
+      border-radius: 8px;
+      height: var(--ui-control-30, 30px);
+      padding-inline: var(--ui-space-12, 12px);
+      color: var(--workspace-muted);
+      font-size: var(--ui-font-13, 13px);
+      &[aria-pressed='true'] {
+        .workspace-content-surface();
+        color: var(--workspace-purple-text);
+        border: 1px solid var(--workspace-border);
+        box-shadow: var(--surface-card-shadow);
+        font-weight: 600;
+      }
+    }
   }
-  .bookmark-batch-summary {
-    color: var(--desc-color);
+  .bookmark-tools.b_btn {
+    width: var(--ui-control-36, 36px);
+    height: var(--ui-control-36, 36px);
+    border-radius: 10px;
+    color: var(--workspace-muted);
+    background: var(--workspace-canvas);
+    &[aria-expanded='true'] {
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--workspace-purple-text);
+        background: var(--workspace-hover);
+      }
+    }
+  }
+  .bookmark-overview {
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    display: grid;
+    gap: var(--ui-space-8, 8px);
     font-size: var(--ui-font-13, 13px);
-    white-space: nowrap;
+    color: var(--workspace-muted);
+    span { display: flex; justify-content: space-between; }
+    b { color: var(--workspace-text); }
   }
 
   .bookmark-workspace {
@@ -999,9 +1164,15 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 72%, transparent);
-    border-radius: 14px;
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 38%, transparent);
+    position: relative;
+  }
+
+  .bookmark-load-error {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    height: 100%;
+    gap: var(--ui-space-12, 12px);
   }
 
   .bookmark-main-panel {
@@ -1014,11 +1185,17 @@
   }
 
   @media (max-width: 767px) {
-    .bookmark-filter-action,
-    .bookmark-manage-action {
-      flex: 1 1 0;
-      width: auto;
+    .bookmark-filter-action {
+      flex: 1;
+      justify-content: flex-start;
+      min-width: 0;
+      font-weight: 650;
+      padding: 0;
+      span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     }
+    .bookmark-shell :deep(.resource-page-actions .b_btn) { width: auto; min-height: var(--ui-control-44, 44px); }
+    .mobile-archive-filter { width: 100%; margin-bottom: var(--ui-space-10, 10px); }
+    .bookmark-mobile-filter { height: calc(100% - var(--ui-layout-60, 60px)); }
 
     .bookmark-workspace {
       height: 100%;
@@ -1054,12 +1231,8 @@
     }
   }
 
-  // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。
   .bookmark-main-panel {
     .workspace-canvas-surface();
-
-    @media (max-width: 767px) {
-      background: transparent;
-    }
+    @media (max-width: 767px) { background: transparent; }
   }
 </style>
