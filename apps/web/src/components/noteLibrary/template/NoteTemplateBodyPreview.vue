@@ -1,5 +1,5 @@
 <template>
-  <BLoading v-if="loading" inline loading :title="t('note.tplLoading')" />
+  <BLoading delayed v-if="loading" inline loading :title="t('note.tplLoading')" />
   <p v-else-if="failed" role="alert">{{ t('note.templateManager.detailFailed') }}</p>
   <div
     v-else-if="html"

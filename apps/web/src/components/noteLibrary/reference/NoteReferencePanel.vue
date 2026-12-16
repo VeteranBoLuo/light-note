@@ -38,29 +38,14 @@
       </div>
     </header>
 
-    <div v-if="!target" class="note-reference-panel__state">
-      <span class="note-reference-panel__state-icon" aria-hidden="true">
-        <SvgIcon :src="icon.noteTree.reference" size="22" />
-      </span>
-      <strong>{{ t('note.reference.emptyTitle') }}</strong>
-      <p>{{ t('note.reference.emptyDescription') }}</p>
-      <BPopover v-model:open="pickerOpen" trigger="click" placement="bottom-left" overlay-class-name="note-reference-picker-popover">
-        <BButton type="primary" class="note-reference-panel__choose">
-          <SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" />
-          {{ t('note.reference.choose') }}
-        </BButton>
-        <template #content>
-          <NoteReferencePicker
-            :owner-key="ownerKey"
-            :current-note-id="currentNoteId"
-            :current-target="target"
-            :recent="recent"
-            @select="choose"
-            @close="pickerOpen = false"
-          />
-        </template>
-      </BPopover>
-    </div>
+    <NoteReferencePicker
+      v-if="!target"
+      class="note-reference-panel__inline"
+      :owner-key="ownerKey"
+      :current-note-id="currentNoteId"
+      :recent="recent"
+      @select="choose"
+    />
 
     <div v-else-if="unavailable" class="note-reference-panel__state">
       <strong>{{ t(target.type === 'note' ? 'note.reference.noteUnavailable' : 'note.reference.fileUnavailable') }}</strong>
@@ -84,7 +69,7 @@
 
     <div v-else class="note-reference-panel__body note-reference-panel__file">
       <div v-if="fileLoading" class="note-reference-panel__loading">
-        <BLoading inline loading :title="t('common.loading')" />
+        <BLoading delayed inline loading :title="t('common.loading')" />
       </div>
       <FilePreview
         v-else-if="fileInfo"
@@ -262,6 +247,13 @@
     background: var(--card-background);
   }
 
+  .note-reference-panel__inline {
+    width: 100%;
+    height: 100%;
+    flex: 1;
+    min-height: 0;
+    padding: var(--ui-space-16, 16px);
+  }
   .note-reference-panel__head {
     display: flex;
     flex: 0 0 auto;
@@ -406,17 +398,6 @@
       font-size: var(--ui-font-13, 13px);
       line-height: 1.7;
     }
-  }
-
-  .note-reference-panel__state-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    border-radius: var(--ui-space-12, 12px);
-    color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
   }
 
   .note-reference-panel__choose.b_btn {

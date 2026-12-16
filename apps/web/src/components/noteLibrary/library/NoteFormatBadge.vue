@@ -1,32 +1,28 @@
 <template>
-  <BChip class="note-format-badge" tone="neutral" size="small" :title="label" :aria-label="label">
-    {{ short }}
+  <span v-if="expanded" class="note-format-line" :class="'is-' + normalizedType">
+    <SvgIcon :src="normalizedType === 'drawing' ? icon.resource.noteDrawing : normalizedType === 'markdown' ? icon.resource.noteMarkdown : icon.resource.noteHtml" size="16" aria-hidden="true" />
+    {{ displayName }}
+  </span>
+  <BChip v-else class="note-format-badge" tone="neutral" size="small" :title="label" :aria-label="label">
+    {{ descriptive ? displayName : short }}
   </BChip>
 </template>
 
 <script lang="ts" setup>
-  /**
-   * 笔记库里的格式标识（MD / HTML）。
-   *
-   * 文案与详情页编辑器的 .mode-pill 完全一致——用户在详情页已经认得这两个词，
-   * 列表里换成图标或纯色边框都要重新学一遍映射关系。
-   *
-   * 但**配色刻意不同**：详情页那个胶囊是可点的切换入口，所以用了彩色（紫/绿）；
-   * 这里只是信息，用中性色。一排 chip 里若有三种彩色（置顶绿、待整理紫、格式色），
-   * 反而谁都不突出。另外紫是 --primary-color、绿是 --resource-note-color（笔记这个
-   * 资源类型的代表色），拿来表示「格式」会和「这是一篇笔记」的语义打架。
-   */
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import { normalizeNoteType } from '@/utils/noteResourceRefs.ts';
 
-  const props = defineProps<{ type?: string | null }>();
+  const props = defineProps<{ type?: string | null; expanded?: boolean; descriptive?: boolean }>();
   const { t } = useI18n();
 
   // 与后端同一口径：normalizeNoteType 只把历史值 md 归一为 markdown，
   // 其余（含空值）都按富文本算——线上 339 篇 type 全部有值，空值分支只是兜底。
   const normalizedType = computed(() => normalizeNoteType(props.type));
+  const displayName = computed(() => normalizedType.value === 'drawing' ? t('note.drawingShort') : normalizedType.value === 'markdown' ? 'Markdown' : t('note.tplTypeHtml'));
   const short = computed(() => (normalizedType.value === 'drawing' ? 'DRAW' : normalizedType.value === 'markdown' ? 'MD' : 'HTML'));
   const label = computed(() =>
     normalizedType.value === 'drawing'
@@ -38,6 +34,17 @@
 </script>
 
 <style lang="less" scoped>
+  .note-format-line {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    white-space: nowrap;
+    > :first-child { color: var(--workspace-note-stat); }
+    &.is-markdown > :first-child { color: var(--primary-color); }
+    &.is-drawing > :first-child { color: var(--danger-color); }
+  }
   .note-format-badge {
     letter-spacing: 0.3px;
     // 数字/字母宽度一致，MD 与 HTML 混排时胶囊边缘不会看着忽宽忽窄

@@ -51,6 +51,7 @@
           class="note-tree-toggle"
           :class="{ 'is-expanded': expanded, 'is-loading': loading }"
           :disabled="!canToggle"
+          :aria-busy="loading || undefined"
           :aria-label="expanded ? t('note.treeCollapse') : t('note.treeExpand')"
           :aria-expanded="node.hasChildren ? expanded : undefined"
           @click.stop="emit('toggle', node)"
@@ -558,7 +559,7 @@
     }
 
     &.is-loading :deep(.icon-base64) {
-      animation: note-tree-pulse 700ms ease-in-out infinite alternate;
+      animation: note-tree-pulse 700ms ease-in-out 200ms infinite alternate;
     }
   }
 

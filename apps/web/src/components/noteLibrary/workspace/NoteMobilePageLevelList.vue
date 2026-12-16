@@ -24,9 +24,9 @@
     </nav>
 
     <div v-if="loading" class="note-mobile-page-level-list__loading">
-      <BLoading inline loading :title="t('common.loading')" />
+      <BLoading delayed inline :loading="!searchPending" :title="t('common.loading')" />
     </div>
-    <div v-else v-auto-scrollbar class="note-mobile-page-level-list__rows">
+    <div v-else v-auto-scrollbar class="note-mobile-page-level-list__rows" :inert="searchPending || undefined">
       <BButton v-if="!searchActive && levelParentId" class="note-mobile-page-level-list__up" @click="browseParent">
         <SvgIcon :src="icon.noteDetail.back" size="16" aria-hidden="true" />
         {{ t('note.parentLevel') }}
@@ -78,7 +78,10 @@
         </BButton>
       </div>
 
-      <p v-if="!visibleItems.length" class="note-mobile-page-level-list__empty">
+      <p v-if="!searchPending && (searchActive ? workspace.treeSearchError : workspace.treeError)" role="alert">
+        {{ t('note.treeLoadFailed') }}
+      </p>
+      <p v-else-if="!searchPending && !visibleItems.length" class="note-mobile-page-level-list__empty">
         {{ searchActive ? t('note.treeSearchEmpty') : t('note.noPagesAtLevel') }}
       </p>
     </div>
@@ -147,6 +150,7 @@
   const pageActionItem = ref<NoteTreeItem | null>(null);
   let searchTimer = 0;
 
+  const searchPending = ref(false);
   const searchActive = computed(() => Boolean(treeSearchKeyword.value.trim()));
   const levelKey = computed(() => levelParentId.value || NOTE_TREE_ROOT_KEY);
   const loading = computed(
@@ -297,7 +301,11 @@
 
   watch(searchValue, (keyword) => {
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => void workspace.searchTree(keyword), 180);
+    searchPending.value = keyword.trim() !== treeSearchKeyword.value.trim();
+    searchTimer = window.setTimeout(() => {
+      searchPending.value = false;
+      void workspace.searchTree(keyword);
+    }, 180);
   });
 
   onBeforeUnmount(() => window.clearTimeout(searchTimer));

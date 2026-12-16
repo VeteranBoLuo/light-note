@@ -136,7 +136,6 @@ describe('手绘笔记详情边界', () => {
     expect(drawingStyleSource).toContain('type="range"');
     expect(toolbarSource).not.toContain("t('note.drawingExportPng')");
     expect(toolbarSource).not.toContain("t('note.drawingExportJson')");
-    expect(noteHeaderSource).toContain("props.noteType === 'drawing' || !bookmark.isDesktop");
     expect(noteHeaderSource).toContain("emit('exportDrawing', 'png')");
     expect(noteHeaderSource).toContain("emit('exportDrawing', 'json')");
     expect(source).toContain('@export-drawing="exportDrawingNote"');

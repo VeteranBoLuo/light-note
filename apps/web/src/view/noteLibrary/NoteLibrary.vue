@@ -2,7 +2,7 @@
   <ResourcePageShell
     class="note-library-shell"
     :title="$t('note.title')"
-    :subtitle="$t('note.subtitle')"
+    :compact-header="!bookmark.isMobile"
     accent="note"
     layout="workspace"
     compact-mobile-heading
@@ -10,6 +10,9 @@
     @title-click="handleNoteLibraryTitleClick"
   >
     <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
+    <template #title-prefix>
+      <SvgIcon class="note-library-emblem" :src="icon.noteTree.libraryEmblem" size="40" aria-hidden="true" />
+    </template>
     <template #meta>
       <span class="note-count-chip">{{ $t('note.visibleCount', { total: noteTotal }) }}</span>
     </template>
@@ -32,9 +35,32 @@
         <ViewModeToggle compact />
       </div>
       <template v-else>
+        <div class="note-search" v-click-log="OPERATION_LOG_MAP.noteLibrary.searchNote">
+          <BInput :value="searchValue" @update:value="searchLibrary" :placeholder="$t('note.searchBody')" clearable>
+            <template #prefix>
+              <SvgIcon :src="icon.navigation.search" size="16" />
+            </template>
+          </BInput>
+        </div>
+        <TagFilterSelector :all-tags="visibleNoteTags" :show-counts="!currentParentId && !searchValue" />
+        <ViewModeToggle @choose="exitReading" />
+        <BBatchToggle
+          class="note-batch-toggle"
+          :title="$t(batchMode ? 'common.exitBatch' : 'common.batchActions')"
+          :active="batchMode"
+          @click="toggleBatchMode"
+        />
+        <BActionMenu :items="transferMenuItems" :triggers="['click']" @select="handleTransferMenu">
+          <template #default="{ open }">
+            <BButton type="ghost" icon-only class="note-action-button note-more-button"
+              :aria-expanded="open" aria-haspopup="menu" :aria-label="$t('noteTransfer.more')" :title="$t('noteTransfer.more')">
+              <SvgIcon :src="icon.common.more" size="16" aria-hidden="true" />
+            </BButton>
+          </template>
+        </BActionMenu>
         <BButton
           v-if="noteTreeReadEnabled"
-          type="primary"
+          :type="desktopPreviewOpen ? 'secondary' : 'primary'"
           class="note-action-button note-create-button note-root-create-button"
           @click="showRootNotePicker"
           v-click-log="OPERATION_LOG_MAP.noteLibrary.addNote"
@@ -42,33 +68,9 @@
           <SvgIcon :src="icon.common.add" size="16" />
           {{ $t('note.newNote') }}
         </BButton>
-        <BActionMenu :items="transferMenuItems" :triggers="['click']" @select="handleTransferMenu">
-          <template #default="{ open }">
-            <BButton class="note-action-button note-more-button" :aria-expanded="open" aria-haspopup="menu">
-              {{ $t('noteTransfer.more') }}
-              <SvgIcon
-                :src="icon.noteTree.chevron"
-                size="12"
-                class="note-more-chevron"
-                :class="{ 'is-open': open }"
-                aria-hidden="true"
-              />
-            </BButton>
-          </template>
-        </BActionMenu>
-        <ViewModeToggle />
-        <BBatchToggle class="note-batch-toggle" @click="toggleBatchMode" :active="batchMode" />
-        <TagFilterSelector :all-tags="visibleNoteTags" />
-        <div class="note-search" v-click-log="OPERATION_LOG_MAP.noteLibrary.searchNote">
-          <BInput v-model:value="searchValue" :placeholder="$t('note.searchNote')" clearable>
-            <template #prefix>
-              <SvgIcon :src="icon.navigation.search" size="16" />
-            </template>
-          </BInput>
-        </div>
         <BButton
           v-if="!noteTreeReadEnabled && (!currentParentId || noteTreeWriteEnabled)"
-          type="primary"
+          :type="desktopPreviewOpen ? 'secondary' : 'primary'"
           class="note-action-button note-create-button"
           @click="showNewNotePicker"
           v-click-log="OPERATION_LOG_MAP.noteLibrary.addNote"
@@ -116,6 +118,7 @@
             :children-by-parent="sidebarTreeChildrenByParent"
             :expanded-ids="sidebarTreeExpandedIds"
             :loading-keys="sidebarTreeLoadingKeys"
+            :initializing="!noteTreeFeaturesReady || treeInputPending"
             :motion-expansion-ids="treeMotionExpansionIds"
             :tree-error="sidebarTreeError"
             :search-value="treeSearchValue"
@@ -124,7 +127,7 @@
             :write-enabled="noteTreeWriteEnabled"
             :drag-enabled="treeDragEnabled && !treeMovePending"
             :search-active="treeSearchActive"
-            :search-loading="treeSearchLoading"
+            :search-loading="treeSearchLoading || treeInputPending"
             :search-match-count="treeSearchMatchCount"
             :drop-target-key="dragDropTarget?.key || ''"
             :drop-target-active="dragDropTargetActive"
@@ -163,7 +166,7 @@
         </aside>
       </template>
 
-      <div class="note-main-panel">
+      <div class="note-main-panel" :aria-busy="loading || refreshing || loadingMore">
         <NoteReadonlyPreview
           v-if="desktopPreviewOpen && previewNoteId"
           :key="noteCacheScope"
@@ -178,7 +181,9 @@
           :child-count="previewChildCount"
           :menu-options="previewMenuOptions"
           :outline-target="previewOutlineTarget"
-          @go-library="selectDirectory(null)"
+          :return-label="previewReturnLabel"
+          :return-icon-only="previewReturnIconOnly"
+          @close-preview="exitReading"
           @open-page="openBreadcrumbPage"
           @edit="openDirectoryPage(previewNoteId)"
           @browse-children="selectDirectory(previewNoteId)"
@@ -228,8 +233,7 @@
             <div class="note-directory-title-copy">
               <h2>{{ currentDirectoryTitle || $t('note.knowledgeRoot') }}</h2>
               <span v-if="hasActiveFilter">{{ $t('note.visibleCount', { total: noteTotal }) }}</span>
-              <span v-else-if="currentParentId">{{ $t('note.directoryOrderHint', { count: noteTotal }) }}</span>
-              <span v-else>{{ $t('note.rootDirectoryHint') }}</span>
+              <span v-else>{{ $t('note.directoryOrderHint', { count: noteTotal }) }}</span>
             </div>
             <div class="note-directory-actions">
               <BButton
@@ -279,8 +283,15 @@
           <span class="note-mobile-current-page-action">{{ $t('note.openPageBody') }}</span>
           <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
         </BButton>
+        <BLoading
+          v-if="!desktopPreviewOpen && listHint && (visibleDragNoteList.length || listHint === t('common.stillLoading'))"
+          class="both-center is-refreshing"
+          loading
+          :title="listHint"
+        />
         <div
-          v-if="!desktopPreviewOpen && loading && currentViewMode === 'card'"
+          v-if="!desktopPreviewOpen && loading && !visibleDragNoteList.length && currentViewMode === 'card'"
+          v-show="listHint"
           class="note-library-body note-card-skeleton-wrap"
           data-mobile-resource-scroll
         >
@@ -298,7 +309,7 @@
           v-else-if="!desktopPreviewOpen && currentViewMode === 'card' && visibleDragNoteList.length"
           v-auto-scrollbar
           v-range-selection-scroll="rangeSelection"
-          :disabled="!canDragNote"
+          :disabled="!canDragNote" :inert="loading || undefined"
           :sort="false"
           :animation="200"
           v-model="visibleDragNoteList"
@@ -318,7 +329,7 @@
           :fallback-tolerance="4"
         >
           <RightMenu
-            v-for="note in visibleDragNoteList"
+            v-for="(note, index) in visibleDragNoteList"
             v-range-select="{ controller: rangeSelection, key: String(note.id), group: 'list' }"
             :key="note.id"
             :data-note-sort-id="String(note.id)"
@@ -326,6 +337,7 @@
             :data-note-drop-title="note.title || $t('note.untitled')"
             :class="{
               'note-sort-item': true,
+              'note-cover-item': index === coverIndex,
               'note-drop-candidate': dragDropTarget?.key === String(note.id) && dragDropTarget?.position === 'inside',
               'note-drop-target':
                 dragDropTarget?.key === String(note.id) &&
@@ -355,7 +367,7 @@
           v-if="!desktopPreviewOpen && currentViewMode === 'list' && (loading || visibleDragNoteList.length)"
           class="note-library-body-list"
         >
-          <div v-if="loading" class="note-list note-list-skeleton-wrap" data-mobile-resource-scroll>
+          <div v-if="loading && !visibleDragNoteList.length" v-show="listHint" class="note-list note-list-skeleton-wrap" data-mobile-resource-scroll>
             <!--
               骨架高度要贴住真实行高,否则数据落地时列表会跳。
               桌面:标题 + 摘要两行(标签与摘要同占一行,不额外占高)。
@@ -378,7 +390,7 @@
             v-else
             v-auto-scrollbar
             v-range-selection-scroll="rangeSelection"
-            :disabled="!canDragNote"
+            :disabled="!canDragNote" :inert="loading || undefined"
             :sort="false"
             :animation="200"
             ref="el"
@@ -430,13 +442,17 @@
             </RightMenu>
           </VueDraggable>
         </div>
-        <div v-if="!desktopPreviewOpen && loadingMore" class="note-load-more">
-          <BLoading inline loading :title="$t('common.loading')" />
+        <div v-if="!desktopPreviewOpen && moreHint" class="note-load-more">
+          <BLoading inline loading :title="moreHint" />
         </div>
         <div v-if="!desktopPreviewOpen && !loading && !visibleDragNoteList.length" class="note-empty-state">
           <span class="note-empty-icon"><SvgIcon :src="icon.resource.note" size="28" /></span>
           <!-- 区分「搜索/标签筛选无命中」与「新用户没笔记」 -->
-          <template v-if="hasActiveFilter">
+          <template v-if="listError">
+            <strong role="alert">{{ t('note.loadFailed') }}</strong>
+            <BButton @click="reloadNotes()">{{ t('common.retry') }}</BButton>
+          </template>
+          <template v-else-if="hasActiveFilter">
             <strong>{{ $t(pendingOnly ? 'inbox.pendingFilterEmpty' : 'note.noFilterMatch') }}</strong>
             <BButton type="primary" class="note-create-button" @click="clearFilters">
               {{ $t('note.clearFilter') }}
@@ -671,6 +687,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import { useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
@@ -711,6 +728,7 @@
   import { useAndroidPullRefresh } from '@/composables/useAndroidPullRefresh';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import NoteCard from '@/components/noteLibrary/library/NoteCard.vue';
+  import { hasNoteImage } from '@/components/noteLibrary/library/notePreview';
   import NoteListItem from '@/components/noteLibrary/library/NoteListItem.vue';
   import TagFilterSelector from '@/components/noteLibrary/library/TagFilterSelector.vue';
   import NoteOutlineList from '@/components/noteLibrary/detail/NoteOutlineList.vue';
@@ -865,9 +883,9 @@
   const noteTreeSubtreeTrashEnabled = computed(
     () => noteTreeWriteEnabled.value && noteTreeFeatures.value.note_tree_subtree_trash,
   );
-  // 目录能力快照返回前先按账号的目录偏好渲染同尺寸标题栏，避免首屏骨架整体下移。
+
   const showDesktopDirectoryHeader = computed(
-    () => !bookmark.isMobile && (!noteTreeFeaturesReady.value || noteTreeReadEnabled.value),
+    () => !bookmark.isMobile && Boolean(currentParentId.value) && (!noteTreeFeaturesReady.value || noteTreeReadEnabled.value),
   );
   // Store 在 setup 时已从 localStorage 同步恢复展开偏好；展开用户先占住最终侧栏宽度，折叠用户维持单栏。
   const showNoteWorkspaceSidebar = computed(
@@ -959,11 +977,13 @@
   });
   const noteList = ref<any[]>([]);
   const visibleDragNoteList = ref<any[]>([]);
+  // 在原顺序中选首张带图笔记，不挪动置顶项，也不修改拖拽和范围选择顺序。
+  const coverIndex = computed(() => visibleDragNoteList.value.findIndex(hasNoteImage));
   const openingNoteId = ref('');
   // 首次列表请求要等待目录功能开关快照；默认进入加载态，避免请求启动前短暂误显空状态。
   const loading = ref(true);
   const loadingMore = ref(false);
-  // 只切标签时走软刷新:保留旧列表并降透明度,不整屏换骨架屏
+  // 同范围的缓存可继续使用，跨范围保留列表位置但暂停旧结果交互。
   const refreshing = ref(false);
   const initialTagSnapshot = noteLibraryCache.readTags(noteCacheScope.value);
   const noteTotal = ref(0);
@@ -974,8 +994,16 @@
   const searchValue = ref('');
   const treeSearchValue = ref('');
   const debouncedSearch = ref('');
+  const searchPending = computed(() => searchValue.value.trim().toLowerCase() !== debouncedSearch.value);
+  const listError = ref(false);
+  const listHint = useLoadingHint(() => loading.value && !searchPending.value && noteTreeFeaturesReady.value);
+  const moreHint = useLoadingHint(() => loadingMore.value);
+  let appliedListKey = '';
   const searchTimer = ref<number | null>(null);
   const treeSearchTimer = ref<number | null>(null);
+  const treeInputPending = computed(
+    () => treeSearchTimer.value !== null && treeSearchValue.value.trim() !== treeSearchKeyword.value.trim(),
+  );
   const treeSearchActive = computed(() => noteTreeReadEnabled.value && Boolean(treeSearchKeyword.value.trim()));
   const sidebarTreeChildrenByParent = computed(() =>
     treeSearchActive.value ? treeSearchChildrenByParent.value : childrenByParent.value,
@@ -1689,6 +1717,12 @@
   }
 
   watch(noteCacheScope, () => {
+    noteRequestSeq++;
+    appliedListKey = '';
+    noteList.value = [];
+    noteTotal.value = notePage.value = 0;
+    loading.value = true;
+    loadingMore.value = refreshing.value = noteHasMore.value = listError.value = false;
     desktopPreviewScrollSnapshots.clear();
     clearDesktopPreviewLocalState();
   }, { flush: 'sync' });
@@ -2237,6 +2271,8 @@
     if (!snapshot) return false;
     // 切换范围时若上一个请求还在途中，先让它失效，避免旧响应覆盖快照。
     noteRequestSeq += 1;
+    appliedListKey = currentListCacheKey.value;
+    listError.value = false;
     noteList.value = snapshot.items;
     noteTotal.value = snapshot.total;
     notePage.value = snapshot.page;
@@ -2248,6 +2284,8 @@
   }
 
   async function queryNotePage(targetPage: number, append = false, soft = false, preserveLoaded = false) {
+    if (searchPending.value) return false;
+    soft = soft && appliedListKey === currentListCacheKey.value && !listError.value;
     const loadedPages = preserveLoaded ? Math.max(1, notePage.value) : 1;
     const requestSeq = append ? noteRequestSeq : ++noteRequestSeq;
     const requestCacheKey = currentListCacheKey.value;
@@ -2260,11 +2298,11 @@
     const preservedHasMore = noteHasMore.value;
     if (append) loadingMore.value = true;
     else {
-      // soft 时不动 loading:模板继续渲染旧列表,避免切标签整屏闪骨架屏
-      if (soft) refreshing.value = true;
-      else loading.value = true;
+      listError.value = false;
+      refreshing.value = soft;
+      loading.value = !soft;
       loadingMore.value = false;
-      if (!returnScrollSnapshot && !preserveLoaded) {
+      if (!soft && !returnScrollSnapshot && !preserveLoaded) {
         notePage.value = 0;
         noteHasMore.value = false;
       }
@@ -2301,12 +2339,9 @@
         }
       }
       if (requestSeq !== noteRequestSeq) return false;
-      if (res.status !== 200) {
-        message.error(t('note.loadFailed'));
-        return false;
-      }
-
-      const pageItems = Array.isArray(res.data?.items) ? res.data.items : [];
+      if (res.status !== 200 || !Array.isArray(res.data?.items)) throw new Error('Invalid note list response');
+      appliedListKey = requestCacheKey;
+      const pageItems = res.data.items;
       noteTotal.value = Number(res.data?.total || 0);
       const preserveLoadedTail =
         Boolean(returnScrollSnapshot) && preservedPage > 1 && preservedItems.length > RESOURCE_LIST_PAGE_SIZE;
@@ -2331,8 +2366,14 @@
       });
       return true;
     } catch (error) {
+      if (requestSeq !== noteRequestSeq) return false;
       console.error('加载笔记列表失败:', error);
-      message.error(t('note.loadFailed'));
+      if (append || soft) message.error(t('note.loadFailed'));
+      else {
+        noteList.value = [];
+        noteTotal.value = 0;
+        listError.value = true;
+      }
       return false;
     } finally {
       if (requestSeq === noteRequestSeq) {
@@ -2349,7 +2390,7 @@
   }
 
   function loadMoreNotes() {
-    if (noteDragging.value || loading.value || loadingMore.value || !noteHasMore.value) return Promise.resolve(false);
+    if (noteDragging.value || loading.value || refreshing.value || loadingMore.value || !noteHasMore.value) return Promise.resolve(false);
     return queryNotePage(notePage.value + 1, true);
   }
 
@@ -2399,6 +2440,26 @@
   const hasActiveFilter = computed(
     () => pendingOnly.value || Boolean(debouncedSearch.value.trim()) || router.currentRoute.value.query.tag != null,
   );
+  const previewReturnLabel = computed(() => {
+    if (debouncedSearch.value.trim()) return t('note.searchMatches');
+    if (hasActiveFilter.value) return t('note.filterMatches');
+    return currentParentId.value ? currentDirectoryTitle.value || t('note.childList') : t('note.allNote');
+  });
+  const previewReturnIconOnly = computed(() => {
+    const directoryId = currentParentId.value;
+    if (!directoryId || hasActiveFilter.value) return false;
+    return directoryId === previewNoteId.value || previewBreadcrumb.value.some((item) => item.id === directoryId);
+  });
+
+  function exitReading() {
+    if (desktopPreviewOpen.value) void closePreview();
+  }
+
+  function searchLibrary(value: string) {
+    searchValue.value = value;
+    exitReading();
+  }
+
   function clearFilters() {
     searchValue.value = '';
     debouncedSearch.value = '';
@@ -2457,8 +2518,17 @@
       () => router.currentRoute.value.query._rt,
       currentParentId,
       pendingOnly,
+      searchPending,
+      noteCacheScope,
     ],
-    ([featuresReady, search, tag, refreshToken, parentId], previous) => {
+    ([featuresReady, search, , refreshToken], previous) => {
+      if (searchPending.value) {
+        // 输入即作废旧请求，防抖结束后再开始计算提示时间。
+        noteRequestSeq++;
+        loading.value = true;
+        loadingMore.value = refreshing.value = listError.value = false;
+        return;
+      }
       // 回库时路由先落地，等旧关键词清空后再查询，避免短暂显示根目录的搜索结果。
       if (!featuresReady || (returningToAllNotes && search)) return;
       const forceRefresh = Array.isArray(previous) && refreshToken !== previous[3];
@@ -2472,15 +2542,7 @@
           return;
         }
       }
-      // 只有"页面已有内容 + 本次仅标签变化"才软刷新;首屏、搜索和强制刷新仍用骨架屏
-      const onlyTagChanged =
-        Array.isArray(previous) &&
-        search === previous[1] &&
-        refreshToken === previous[3] &&
-        parentId === previous[4] &&
-        tag !== previous[2];
-      const soft = Boolean(cached) || (onlyTagChanged && visibleDragNoteList.value.length > 0);
-      void reloadNotes(soft);
+      void reloadNotes(Boolean(cached));
       if (bookmark.isMobile) {
         if (returnScrollSnapshot) scheduleMobileReturnScrollRestore(returnScrollSnapshot, false);
         else scheduleMobileListScrollReset();
@@ -3578,7 +3640,7 @@
   }
 
   .note-card-skeleton {
-    height: var(--ui-card-282, 282px);
+    height: var(--note-card-height);
     border: 1px solid var(--surface-border-color, var(--card-border-color));
     box-shadow: none;
   }
@@ -3794,6 +3856,31 @@
     }
   }
 
+  .note-library-emblem {
+    flex: none;
+    margin-right: var(--ui-space-8, 8px);
+  }
+
+  .note-library-shell :deep(.resource-page-header.is-compact) {
+    flex-wrap: wrap;
+    row-gap: var(--ui-space-8, 8px);
+  }
+
+  .note-library-shell :deep(.resource-page-header.is-compact .resource-page-heading) {
+    flex: 1 0 max-content;
+    white-space: nowrap;
+  }
+
+  .note-library-shell :deep(.resource-page-header.is-compact .resource-page-actions) {
+    flex: 1 0 min-content;
+    flex-wrap: nowrap;
+  }
+
+  .note-library-shell :deep(.resource-page-header.is-compact h1) {
+    font-size: var(--ui-font-26, 26px);
+    flex: none;
+  }
+
   .note-count-chip {
     height: var(--ui-layout-22, 22px);
     padding: 0 var(--ui-space-8, 8px);
@@ -3808,19 +3895,13 @@
   }
 
   .note-search {
+    min-width: var(--ui-layout-112, 112px);
     width: min(var(--ui-layout-220, 220px), 18vw);
   }
 
   .note-search :deep(.b-input) {
     height: var(--ui-control-36, 36px);
     border-radius: 10px;
-  }
-
-  .note-more-chevron {
-    flex: 0 0 auto;
-  }
-  .note-more-chevron.is-open {
-    transform: rotate(180deg);
   }
 
   .note-action-button {
@@ -3937,16 +4018,59 @@
     font-weight: 650;
   }
 
-  .note-create-button {
-    background: var(--resource-note-color, #00a884);
+  .note-library-shell :deep(.resource-page-header.is-compact) {
+    padding-inline: var(--ui-space-24, 24px);
+    border: 0;
   }
 
-  .note-create-button:hover {
-    background: color-mix(in srgb, var(--resource-note-color, #00a884) 88%, #ffffff);
+  .note-library-shell :deep(.resource-page-body) {
+    box-sizing: border-box;
+    padding: 0 var(--ui-space-24, 24px) var(--ui-space-20, 20px);
+  }
+
+  .note-action-button.note-create-button {
+    border: 1px solid transparent;
+    font-weight: 600;
+    &.secondary_btn { border-color: var(--workspace-border); }
+  }
+
+  .note-batch-toggle:not(.is-active) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .note-library-shell :deep(.view-mode-button.active) {
+    color: var(--workspace-purple-text);
+    box-shadow: inset 0 0 0 1px var(--workspace-border);
+  }
+
+  @media (max-width: 1024px) {
+    .note-batch-toggle.b_btn {
+      --batch-toggle-padding-x: 0;
+      width: var(--ui-control-36, 36px);
+    }
+
+    .note-library-shell :deep(.b-batch-toggle__labels) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1150px) {
+    .note-library-shell :deep(.view-mode-button .view-label) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .note-library-shell :deep(.resource-page-body) { padding: 0; }
   }
 
   .note-workspace {
+    --note-card-height: var(--ui-card-260, 260px);
     --note-card-min-width: var(--ui-layout-320, 320px);
+    @media (max-width: 767px) {
+      --note-card-height: var(--ui-card-240, 240px);
+    }
     --note-workspace-frame-color: color-mix(in srgb, var(--card-border-color) 72%, transparent);
     --note-workspace-divider-color: var(--note-workspace-frame-color);
     /* ui-density-fixed: 分隔线在侧栏内侧占 1px，把手中心内移半个线宽。 */
@@ -3964,7 +4088,7 @@
 
     @supports (width: 1cqi) {
       // 以工作区宽度自适应:1470 左右保持可读卡宽,2560 左右自然落到 6 列。
-      --note-card-min-width: clamp(var(--ui-layout-320, 320px), 15cqi, var(--ui-layout-460, 460px));
+      --note-card-min-width: clamp(var(--ui-layout-300, 300px), 17cqi, var(--ui-layout-460, 460px));
     }
   }
 
@@ -3980,6 +4104,7 @@
   }
 
   .note-main-panel {
+    container: note-main / inline-size;
     width: 100%;
     height: 100%;
     position: relative;
@@ -4139,15 +4264,21 @@
     flex: 1;
     min-height: 0;
     padding: var(--ui-space-14, 14px);
-    grid-template-columns: repeat(auto-fill, minmax(var(--note-card-min-width), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--note-card-min-width)), 1fr));
     gap: var(--ui-space-14, 14px);
     scrollbar-gutter: stable;
+  }
+
+  @container note-main (min-width: 760px) {
+    .note-library-body > .note-cover-item {
+      grid-column: span 2;
+    }
   }
 
   .note-library-body > * {
     min-width: 0;
     content-visibility: auto;
-    contain-intrinsic-size: 282px;
+    contain-intrinsic-size: var(--note-card-height);
   }
 
   .note-library-body-list {
@@ -4166,6 +4297,21 @@
     padding: 0 var(--ui-space-8, 8px) 0 var(--ui-space-4, 4px);
     box-sizing: border-box;
     scrollbar-gutter: stable;
+  }
+
+  @media (min-width: 768px) {
+    .note-library-body-list .note-list:not(.note-list-skeleton-wrap) {
+      padding: 0;
+      min-width: 0;
+      .note-sort-item {
+        background: var(--workspace-content);
+        border: 1px solid var(--workspace-border);
+        border-bottom: 0;
+        &:first-child { border-radius: 12px 12px 0 0; }
+        &:last-child { border-bottom: 1px solid var(--workspace-border); border-radius: 0 0 12px 12px; }
+        &:only-child { border-radius: 12px; }
+      }
+    }
   }
 
   .note-workspace--batch .note-library-body,

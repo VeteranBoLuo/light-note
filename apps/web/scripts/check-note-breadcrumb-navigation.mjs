@@ -108,6 +108,17 @@ try {
       const treeSearch = page.locator('.note-tree-search input');
       await search.fill('设计资料 26');
       await waitList('', 1);
+      const headerPosition = () => page.locator('.resource-page-title-action,.note-search,.note-tree-search,.note-root-create-button')
+        .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      const positions = await headerPosition();
+      await nav({ preview: '26' });
+      await waitPreview('', '26');
+      assert.deepEqual(await headerPosition(), positions, 'Reading keeps the library controls in place');
+      const returnButton = preview.locator('.note-readonly-preview__return');
+      assert.equal((await returnButton.innerText()).trim(), profile.english ? 'Search results' : '搜索结果');
+      await returnButton.click();
+      await waitList('', 1);
+      assert.equal(await search.inputValue(), '设计资料 26');
       await nav({ parent: '1', preview: '7', tag: 'null', pending: '1' });
       await waitPreview('1', '7');
       await treeSearch.fill('设计');
@@ -136,7 +147,7 @@ try {
       if (profile.parentMode === 'children') await waitList('1', 2);
       else await waitPreview('', '1');
       if (profile.parentMode === 'children') await page.locator('.note-directory-breadcrumbs button').first().click();
-      else await preview.locator('.note-readonly-preview__crumb').first().click();
+      else await returnButton.click();
       await waitList('', 26);
       if (!profile.directEdit) {
         // Both card and list items expose the title; scope by the stable note identity.
@@ -186,12 +197,17 @@ try {
       await page.locator('.note-batch-toggle').click();
       await nav({ parent: '1', preview: '7' });
       await waitPreview('1', '7');
+      await parentCrumb('1').waitFor();
+      assert.equal((await returnButton.innerText()).trim(), '', 'Do not repeat an ancestor in the return button');
+      const backToParent = profile.english ? 'Back to 设计资料 1' : '返回设计资料 1';
+      assert.equal(await returnButton.getAttribute('aria-label'), backToParent);
+      assert.equal(await returnButton.getAttribute('title'), backToParent);
       const treeBox = (id) => page.locator(`.note-tree-row[data-note-tree-node-id="${id}"]`).getByRole('checkbox');
       await treeBox('7').click();
       await treeBox('8').click();
       await assertSelection();
-      await preview.locator('.note-readonly-preview__crumb').first().click();
-      await waitList('', 26);
+      await returnButton.click();
+      await waitList('1', 2);
       await assertSelection();
       await nav({ parent: '1', preview: '7' });
       await waitPreview('1', '7');

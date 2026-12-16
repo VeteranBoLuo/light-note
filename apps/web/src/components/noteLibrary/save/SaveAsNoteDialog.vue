@@ -13,7 +13,7 @@
         ><SvgIcon :src="icon.toolbox.markdown" size="20" />{{ request.description }}</p
       >
       <p v-if="request.notice" class="save-note-context">{{ request.notice }}</p>
-      <BLoading v-if="initializing" inline loading />
+      <BLoading delayed v-if="initializing" inline loading />
       <template v-else-if="!unavailable">
         <label
           >{{ t('saveAsNote.noteTitle')
@@ -40,7 +40,7 @@
             <SvgIcon class="save-note-chevron" :src="icon.noteTree.chevron" size="16" :class="{ expanded: more }" />
           </BButton>
           <div v-if="more" class="save-note-extra">
-            <BLoading v-if="settingsLoading" inline loading />
+            <BLoading delayed v-if="settingsLoading" inline loading />
             <div v-else-if="settingsError" role="alert"
               >{{ t('saveAsNote.loadingFailed') }} <BButton @click="loadSettings">{{ t('common.retry') }}</BButton></div
             >

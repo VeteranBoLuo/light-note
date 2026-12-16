@@ -1,5 +1,6 @@
 <template>
   <section
+    v-show="error || loadingHint"
     class="note-detail-loading-state"
     :class="`note-detail-loading-state--${variant}`"
     :role="error ? 'alert' : 'status'"
@@ -45,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -70,6 +72,7 @@
     back: [];
     login: [];
   }>();
+  const loadingHint = useLoadingHint(() => !props.error);
   const titleKey = computed(() => {
     if (!props.error) return 'noteDetail.loadingTitle';
     if (props.loginRequired) return 'auth.resourceLogin.title';

@@ -57,7 +57,7 @@
           />
         </BButton>
 
-        <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
         <div v-else v-auto-scrollbar class="note-drawer-directory-list">
           <div
             v-for="item in items"

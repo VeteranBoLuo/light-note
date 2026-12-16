@@ -111,9 +111,12 @@
     </BDrawer>
   </template>
 
-  <BPopover v-else v-model:open="filterVisible" trigger="click" placement="bottom-right">
+  <BPopover v-else v-model:open="filterVisible" trigger="click" placement="bottom-left">
     <BButton
-      class="noteType-select"
+      ref="desktopTrigger"
+      class="noteType-select note-filter-trigger"
+      @keydown.down.prevent="openOptions"
+      @keydown.up.prevent="openOptions"
       :class="{
         active: filterVisible || tag !== undefined || pendingOnly,
         'is-compact': compact,
@@ -121,96 +124,82 @@
       }"
       :aria-expanded="filterVisible"
       :aria-label="`${t('note.tagsTab')}：${viewNoteFilter}${pendingOnly ? ' · ' + t('inbox.pendingBadge') : ''}`"
-      :title="viewNoteFilter"
+      :title="desktopFilterLabel"
       v-click-log="OPERATION_LOG_MAP.noteLibrary.filterNote"
     >
-      <SvgIcon :src="icon.resource.tag" :size="compact ? 18 : 16" aria-hidden="true" />
-      <span class="filter-label text-hidden">{{
-        pendingOnly
-          ? tag === undefined
-            ? t('inbox.pendingBadge')
-            : t('inbox.pendingBadge') + ' · ' + viewNoteFilter
-          : viewNoteFilter
-      }}</span>
-      <SvgIcon
-        class="filter-chevron"
-        :class="{ 'is-open': filterVisible }"
-        :src="icon.noteTree.chevron"
-        :size="compact ? 10 : 14"
-        aria-hidden="true"
-      />
+      <SvgIcon :src="icon.cloudSpace.filter" :size="compact ? 18 : 16" aria-hidden="true" />
+      <span class="filter-label text-hidden">{{ desktopFilterLabel }}</span>
     </BButton>
     <template #content>
-      <div class="filter-container" role="group" :aria-label="t('note.tagDirectory')">
-        <div class="fixed-section">
-          <div class="filter-title-row">
-            <strong class="filter-title">{{ t('note.filterTitle') }}</strong>
-            <BButton v-if="pendingOnly || tag !== undefined" class="clear-action" @click.stop="clearFilters">{{
-              t('note.filterClear')
-            }}</BButton>
-          </div>
-          <div class="pending-row">
-            <span>{{ t('inbox.pendingFilter') }}</span>
-            <BSwitch
-              :checked="pendingOnly"
-              controlled
-              :aria-label="t('inbox.pendingFilter')"
-              @change="setPendingOnly"
-            />
-          </div>
-
-          <div class="filter-header">
-            <BInput
-              class="tag-filter-input"
-              size="small"
-              :placeholder="$t('note.searchTag')"
-              v-model:value="keyword"
-              allow-clear
-            >
-              <template #prefix><SvgIcon :src="icon.navigation.search" :size="16" aria-hidden="true" /></template>
-            </BInput>
-          </div>
-
-          <BButton
-            v-if="!keyword.trim()"
-            class="filter-item"
-            :aria-pressed="tag === undefined"
-            :class="{ 'is-selected': tag === undefined }"
-            @click.stop="viewNote('all')"
-          >
-            <span>{{ $t('tagSpace.allTags') }}</span>
-            <SvgIcon v-if="tag === undefined" class="check-mark" :src="icon.filterPanel.check" size="16" />
-          </BButton>
-          <BButton
-            v-if="!keyword.trim()"
-            class="filter-item"
-            :aria-pressed="tag === 'null'"
-            :class="{ 'is-selected': tag === 'null' }"
-            @click.stop="viewNote('null')"
-          >
-            <span>{{ t('note.noTagNote') }}</span>
-            <SvgIcon v-if="tag === 'null'" class="check-mark" :src="icon.filterPanel.check" size="16" />
-          </BButton>
-          <div v-if="!keyword.trim()" class="divider"></div>
+      <div
+        ref="desktopPanel"
+        class="filter-container filter-desktop"
+        role="group"
+        :aria-label="t('note.filterTitle')"
+        @keydown="navigateOptions"
+      >
+        <div class="pending-row" :class="{ 'is-pending': pendingOnly }">
+          <SvgIcon :src="icon.contextMenu.inbox" size="17" aria-hidden="true" />
+          <span>{{ t('inbox.pendingFilter') }}</span>
+          <BSwitch
+            :checked="pendingOnly"
+            controlled
+            :aria-label="t('inbox.pendingFilter')"
+            @change="setPendingOnly"
+          />
         </div>
-
+        <BInput
+          v-if="showTagSearch"
+          v-model:value="keyword"
+          class="tag-filter-input"
+          size="small"
+          :placeholder="t('note.searchTag')"
+          :aria-label="t('note.searchTag')"
+          clearable
+        >
+          <template #prefix><SvgIcon :src="icon.navigation.search" size="15" aria-hidden="true" /></template>
+        </BInput>
         <div class="scrollable-section">
-          <div v-if="filteredTags.length === 0" class="filter-empty" role="status">
-            <SvgIcon :src="icon.navigation.search" :size="28" aria-hidden="true" />
-            <span>{{ t(keyword.trim() ? 'note.noMatchingTag' : 'note.noTag') }}</span>
-            <small v-if="keyword.trim()">{{ t('note.tryTagKeyword') }}</small>
+          <template v-if="!keyword.trim()">
+            <BButton
+              v-for="option in tagPresets"
+              :key="option.key"
+              type="ghost"
+              class="filter-item"
+              :aria-pressed="tag === option.value"
+              :class="{ 'is-selected': tag === option.value }"
+              @click.stop="viewNote(option.key)"
+            >
+              <SvgIcon :src="option.icon" size="17" aria-hidden="true" />
+              <span>{{ t(option.label) }}</span>
+              <SvgIcon v-if="tag === option.value" class="check-mark" :src="icon.filterPanel.check" size="16" />
+            </BButton>
+            <div v-if="allTags.length" class="filter-divider"></div>
+          </template>
+          <div v-else-if="!filteredTags.length" class="filter-empty" role="status">
+            <span>{{ t('note.noMatchingTag') }}</span>
+            <small>{{ t('note.tryTagKeyword') }}</small>
           </div>
           <BButton
             v-for="item in filteredTags"
             :key="item.id"
             :title="item.name"
+            type="ghost"
             class="filter-item"
             :aria-pressed="tag === item.id"
             :class="{ 'is-selected': tag === item.id }"
             @click.stop="viewNote(item.id)"
           >
-            <span class="tag-prefix" aria-hidden="true">#</span><span class="text-hidden">{{ item.name }}</span>
+            <span class="tag-prefix" aria-hidden="true">#</span>
+            <span class="text-hidden">{{ item.name }}</span>
             <SvgIcon v-if="tag === item.id" class="check-mark" :src="icon.filterPanel.check" size="16" />
+            <span v-else-if="showCounts && !pendingOnly && item.noteCount != null" class="tag-count">{{ item.noteCount }}</span>
+          </BButton>
+        </div>
+        <div v-if="pendingOnly || tag !== undefined" class="filter-footer">
+          <BButton type="ghost" class="clear-action" @click.stop="clearFilters">
+            <SvgIcon :src="icon.infrastructure.refresh" size="14" aria-hidden="true" />
+            {{ t('note.clearFilter') }}
           </BButton>
         </div>
       </div>
@@ -228,7 +217,7 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
-  import { computed, ref } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
@@ -236,7 +225,8 @@
 
   const props = withDefaults(
     defineProps<{
-      allTags?: Array<{ id: string; name: string }>;
+      allTags?: Array<{ id: string; name: string; noteCount?: number }>;
+      showCounts?: boolean;
       compact?: boolean;
     }>(),
     {
@@ -250,6 +240,37 @@
   const filterVisible = ref(false);
   const keyword = ref('');
   const bookmark = bookmarkStore();
+
+  const tagPresets = [
+    { key: 'all', value: undefined, label: 'tagSpace.allTags', icon: icon.filterPanel.list },
+    { key: 'null', value: 'null', label: 'note.noTagNote', icon: icon.filterPanel.noTag },
+  ] as const;
+  const desktopPanel = ref<HTMLElement>();
+  const desktopTrigger = ref<InstanceType<typeof BButton>>();
+  const showTagSearch = computed(() => bookmark.isMobile || props.allTags.length > 6);
+  watch([filterVisible, showTagSearch], ([open, searchable]) => {
+    if (!open || !searchable) keyword.value = '';
+  });
+
+  async function openOptions(event: KeyboardEvent) {
+    filterVisible.value = true;
+    await nextTick();
+    const panel = desktopPanel.value;
+    const current = panel?.querySelector<HTMLElement>('.filter-item.is-selected');
+    if (current) current.focus();
+    else navigateOptions(event);
+  }
+
+  function navigateOptions(event: KeyboardEvent) {
+    if (event.isComposing || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const options = Array.from(desktopPanel.value?.querySelectorAll<HTMLElement>('.filter-item') ?? []);
+    if (!options.length) return;
+    event.preventDefault();
+    const index = options.findIndex(option => option === document.activeElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const next = index < 0 ? (delta > 0 ? 0 : options.length - 1) : (index + delta + options.length) % options.length;
+    options[next]?.focus();
+  }
 
   const filteredTags = computed(() => {
     if (!keyword.value.trim()) return props.allTags;
@@ -269,6 +290,13 @@
   });
 
   const pendingOnly = computed(() => router.currentRoute.value.query.pending === '1');
+  const desktopFilterLabel = computed(() => {
+    if (pendingOnly.value) {
+      return tag.value === undefined ? t('inbox.pendingBadge') : [t('inbox.pendingBadge'), viewNoteFilter.value].join(' · ');
+    }
+    return tag.value === undefined ? t('note.filterAction') : viewNoteFilter.value;
+  });
+
   function setPendingOnly(value: boolean) {
     const query = { ...router.currentRoute.value.query };
     delete query.preview;
@@ -319,6 +347,8 @@
       }, navigate);
       return;
     }
+    filterVisible.value = false;
+    desktopTrigger.value?.$el.focus({ preventScroll: true });
     void navigate();
   }
 </script>
@@ -344,6 +374,18 @@
       border-color: var(--workspace-note-text);
       color: var(--workspace-note-text);
       background: var(--workspace-note-selected);
+    }
+  }
+
+  .note-filter-trigger.b_btn {
+    &:not(:hover, .active) { background: transparent; }
+    &[aria-expanded='false'] { border-color: transparent; }
+  }
+  @media (max-width: 1080px) {
+    .note-filter-trigger.b_btn {
+      width: var(--ui-control-36, 36px);
+      padding: 0;
+      .filter-label { display: none; }
     }
   }
 
@@ -484,17 +526,12 @@
       color: var(--desc-color);
     }
   }
-  .filter-title-row,
   .pending-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);
     min-height: var(--ui-control-36, 36px);
-  }
-  .filter-title {
-    font-size: var(--ui-font-14, 14px);
-    font-weight: 600;
   }
   .pending-row {
     padding-block: var(--ui-space-8, 8px);
@@ -525,6 +562,79 @@
     flex: 0 0 auto;
   }
 
+  .filter-desktop {
+    width: var(--ui-layout-260, 260px);
+    padding: var(--ui-space-8, 8px);
+    .pending-row,
+    .filter-item {
+      gap: var(--ui-space-10, 10px);
+      padding-inline: var(--ui-space-10, 10px);
+      font-size: var(--ui-font-14, 14px);
+      font-weight: 400;
+      > :first-child {
+        color: var(--workspace-muted);
+        flex: none;
+      }
+    }
+    .pending-row {
+      justify-content: flex-start;
+      flex: none;
+      padding-block: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+      margin-bottom: var(--ui-space-6, 6px);
+      :deep(.b-switch) { margin-left: auto; }
+      &.is-pending, &.is-pending > :first-child { color: var(--workspace-note-text); }
+    }
+    .tag-filter-input {
+      flex: none;
+      margin-block: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+    }
+    .scrollable-section {
+      flex: 0 1 auto;
+      margin-top: 0;
+      gap: var(--ui-space-2, 2px);
+    }
+    .filter-item {
+      --button-soft-fg: var(--workspace-note-text);
+      height: var(--ui-control-36, 36px);
+      &:hover:not(.is-selected) {
+        color: var(--workspace-text);
+        background: var(--workspace-hover) !important;
+      }
+      &.is-selected {
+        font-weight: 500;
+        > :first-child { color: currentColor; }
+      }
+    }
+    .tag-prefix {
+      width: var(--ui-layout-18, 18px);
+      text-align: center;
+      font-size: var(--ui-font-15, 15px);
+    }
+    .tag-count {
+      flex: none;
+      margin-left: auto;
+      color: var(--workspace-muted);
+      font-size: var(--ui-font-12, 12px);
+      font-variant-numeric: tabular-nums;
+    }
+    .filter-divider {
+      flex: none;
+      border-top: 1px solid var(--workspace-divider);
+      margin: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    }
+    .filter-footer {
+      border-top: 1px solid var(--workspace-divider);
+      margin-top: var(--ui-space-6, 6px);
+      padding-top: var(--ui-space-6, 6px);
+      display: flex;
+      justify-content: center;
+      .clear-action {
+        gap: var(--ui-space-6, 6px);
+        color: var(--workspace-muted);
+        &:hover { color: var(--workspace-note-text); }
+      }
+    }
+  }
   .clear-action--mobile {
     /* ui-density-fixed: Mobile header actions retain a 44px touch target. */
     min-height: var(--mobile-touch-size, 44px);

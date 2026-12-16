@@ -59,21 +59,22 @@
         @click="surface === 'detail' ? emit('goLibrary') : emit('select', null)"
       >
         <SvgIcon :src="icon.noteTree.root" size="17" aria-hidden="true" />
-        <span>{{ t('note.knowledgeRoot') }}</span>
+        <span>{{ t(surface === 'library' ? 'note.allNote' : 'note.knowledgeRoot') }}</span>
       </BButton>
 
       <div
         v-if="loadingKeys.has(NOTE_TREE_ROOT_KEY) && !rootItems.length"
+        v-show="treeHint"
         class="note-tree-loading"
         role="status"
-        :aria-label="t('common.loading')"
+        :aria-label="treeHint"
       >
         <div v-for="n in 8" :key="`tree-skeleton-${n}`" class="note-tree-skeleton-row">
           <span class="note-tree-skeleton-icon" aria-hidden="true"></span>
           <span class="note-tree-skeleton-line" aria-hidden="true"></span>
         </div>
       </div>
-      <ul v-else ref="treeScrollRef" v-auto-scrollbar class="note-tree-scroll">
+      <ul v-else ref="treeScrollRef" v-auto-scrollbar class="note-tree-scroll" :inert="searchLoading || undefined">
         <NoteTreeRow
           v-for="node in rootItems"
           :key="node.id"
@@ -116,7 +117,7 @@
       <p v-if="searchActive && !searchLoading && searchMatchCount === 0 && !treeError" class="note-tree-empty">
         {{ t('note.treeSearchEmpty') }}
       </p>
-      <p v-if="treeError" class="note-tree-error">{{ t('note.treeLoadFailed') }}</p>
+      <p v-if="treeError && !searchLoading" class="note-tree-error">{{ t('note.treeLoadFailed') }}</p>
     </div>
 
     <div v-if="activeTab === 'outline'" class="note-sidebar-outline">
@@ -126,6 +127,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import type { RangeSelectionController } from '@/composables/useRangeSelection';
   import { computed, nextTick, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -151,6 +153,7 @@
       surface?: 'library' | 'detail';
       childrenByParent?: Record<string, NoteTreeItem[]>;
       expandedIds?: Set<string>;
+      initializing?: boolean;
       loadingKeys?: Set<string>;
       motionExpansionIds?: Set<string>;
       treeError?: string;
@@ -231,6 +234,7 @@
     { key: 'outline', label: t('note.outlineTab'), disabled: props.surface !== 'detail' && !props.outlineEnabled },
   ]);
   const rootItems = computed(() => props.childrenByParent[NOTE_TREE_ROOT_KEY] || []);
+  const treeHint = useLoadingHint(() => !props.initializing && props.loadingKeys.has(NOTE_TREE_ROOT_KEY) && !rootItems.value.length);
   const treeScrollRef = ref<HTMLElement | null>(null);
   const pendingActiveRevealId = ref<string | null>(null);
   let activeRevealAttemptId = 0;

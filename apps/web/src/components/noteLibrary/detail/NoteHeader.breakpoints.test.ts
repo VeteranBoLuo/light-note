@@ -7,7 +7,7 @@ import zhCN from '@/i18n/locales/zh-CN';
 /**
  * 笔记详情顶栏在三个断点下的操作可达性。
  *
- * 桌面空间充足时直接展示历史版本 / 标签 / 导出；平板和手机仍通过更多菜单保证功能可达。
+ * 桌面和平板共用更多菜单，手机使用操作抽屉。
  */
 const layout = { isMobile: false, isTablet: false, isDesktop: true };
 
@@ -59,7 +59,7 @@ const { default: NoteHeader } = await import('./NoteHeader.vue');
 
 let cleanup: (() => void) | undefined;
 
-function mount(options: { isPending?: boolean; readonly?: boolean; onToggleInbox?: () => void } = {}) {
+function mount(options: { noteType?: 'drawing' | 'html'; isPending?: boolean; readonly?: boolean; onToggleInbox?: () => void } = {}) {
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({
@@ -75,7 +75,7 @@ function mount(options: { isPending?: boolean; readonly?: boolean; onToggleInbox
             content: '<p>x</p>',
             isPending: Boolean(options.isPending),
           },
-          noteType: 'html',
+          noteType: options.noteType ?? 'html',
           hasCatalog: true,
           onToggleInbox: options.onToggleInbox,
         });
@@ -122,18 +122,21 @@ describe('NoteHeader 断点下的操作可达性', () => {
     cleanup = undefined;
   });
 
-  it('桌面端把历史版本、标签与导出直接展示在顶栏', async () => {
+  it('桌面端通过更多菜单访问标签、历史、分享与导出，保留独立保存入口', async () => {
     const host = mount();
     await nextTick();
+    const labels = [...host.querySelectorAll('.dropdown-option-stub')].map(option => option.textContent);
+    for (const action of [zhCN.noteDetail.history.entry, zhCN.noteDetail.tags, zhCN.noteDetail.export, zhCN.noteShare.shareAction]) {
+      expect(labels.filter(label => label?.includes(action))).toHaveLength(1);
+    }
+    expect(host.querySelector('.note-header-title-icon--save')).not.toBeNull();
+  });
 
-    expect(reachableActions(host)).toEqual({ history: true, tag: true, export: true });
-    expect(host.querySelector('.note-header-title-icon--history')).not.toBeNull();
-    expect(host.querySelector('.note-header-title-icon--tag')).not.toBeNull();
-    expect(host.querySelector('.note-header-title-icon--export')).not.toBeNull();
-    const menuText = host.querySelector('.dropdown-stub')?.textContent || '';
-    expect(menuText).not.toContain(zhCN.noteDetail.history.entry);
-    expect(menuText).not.toContain(zhCN.noteDetail.tags);
-    expect(menuText).not.toContain(zhCN.noteDetail.export);
+  it('手绘笔记的更多菜单保留导出，不显示文本格式切换', async () => {
+    const host = mount({ noteType: 'drawing' });
+    await nextTick();
+    expect(host.querySelector('.dropdown-stub')?.textContent).toContain(zhCN.noteDetail.export);
+    expect(host.querySelector('.mode-pill')).toBeNull();
   });
 
   it('桌面端显示待整理胶囊，并在更多菜单提供取消或加入操作', async () => {

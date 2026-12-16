@@ -1,10 +1,10 @@
 <template>
   <section class="note-detail-side-panel">
     <header class="note-detail-side-panel__head">
-      <BTabs v-model:active-tab="tab" :options="tabs" variant="line">
+      <BTabs v-model:active-tab="tab" :options="tabs" variant="pill">
         <template #label="{ tab: item }">
           <span class="note-detail-side-panel__tab">
-            <SvgIcon :src="item.key === 'reference' ? icon.noteTree.reference : icon.ai.organize" size="14" aria-hidden="true" />
+            <SvgIcon :src="item.key === 'reference' ? icon.noteTree.reference : icon.common.magicWand" size="14" aria-hidden="true" />
             <span class="note-detail-side-panel__tab-text" :data-text="item.label">{{ item.label }}</span>
           </span>
         </template>
@@ -67,24 +67,14 @@
     align-items: center;
     gap: var(--ui-space-4, 4px);
     min-width: 0;
-    height: var(--ui-control-42, 42px);
+    height: var(--ui-control-52, 52px);
+    justify-content: space-between;
     padding: 0 var(--ui-space-8, 8px) 0 var(--ui-space-12, 12px);
     border-bottom: 1px solid var(--surface-border-color);
     box-sizing: border-box;
     background: var(--workspace-panel-bg-color);
 
-    // 页签下划线直接落在标题行下边框上，不再叠一条页签自带的轨道线。
-    :deep(.tab-container) {
-      flex: 1 1 auto;
-      align-self: stretch;
-      align-items: center;
-      gap: var(--ui-space-18, 18px);
-      min-width: 0;
-      /* ui-density-fixed: 下划线压住标题行 1px 边框 */
-      margin: 0 0 -1px;
-      padding: 0;
-      border-bottom: 0;
-    }
+    :deep(.tab-container) { min-width: 0; }
   }
 
   .note-detail-side-panel__tab {

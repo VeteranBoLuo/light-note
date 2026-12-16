@@ -20,7 +20,7 @@
       </BButton>
     </div>
     <div v-if="expanded" class="public-note-tree__children">
-      <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
       <PublicNoteTree
         v-for="child in children"
         v-else

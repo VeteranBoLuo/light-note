@@ -13,7 +13,7 @@
         <span>{{ t('note.moveTargetDepth', { depth: selectedDepth }) }}</span>
       </div>
 
-      <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
       <template v-else>
         <div v-auto-scrollbar class="note-directory-picker__list" role="listbox" :aria-label="t('note.moveTarget')">
           <BButton

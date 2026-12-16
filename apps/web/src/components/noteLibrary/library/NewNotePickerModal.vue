@@ -39,6 +39,7 @@
           v-for="mode in modes"
           :key="mode.type"
           class="new-note-picker__mode"
+          :class="'is-' + mode.type"
           @click="emit('selectBlank', mode.type)"
         >
           <div class="new-note-picker__mode-icon" aria-hidden="true">
@@ -59,12 +60,19 @@
       </div>
       <template v-if="!blankOnly">
         <div v-show="!mobilePreview" class="new-note-picker__tabs">
-          <BTabs v-model:active-tab="activeTab" variant="line" :options="tabOptions" />
+          <BTabs v-model:active-tab="activeTab" variant="pill" :options="tabOptions" />
           <BButton type="text" class="new-note-picker__manage" @click="emit('manage')">{{
             t('note.templateManager.title')
           }}</BButton>
         </div>
-        <div class="new-note-picker__body">
+        <div v-if="activeTab === 'mine' && myTemplatesState === 'success' && !myTemplates.length"
+          class="new-note-picker__status new-note-picker__empty">
+          <SvgIcon :src="icon.resource.note" size="30" aria-hidden="true" />
+          <strong>{{ t('note.picker.emptyTitle') }}</strong>
+          <p>{{ t('note.tplEmptyMine') }}</p>
+          <BButton type="primary" @click="emit('manage')">{{ t('note.templateManager.title') }}</BButton>
+        </div>
+        <div v-else class="new-note-picker__body">
           <aside v-show="!isMobile || !mobilePreview" class="new-note-picker__catalog">
             <template v-if="activeTab === 'builtin'">
               <BButton
@@ -85,12 +93,11 @@
               </BButton>
             </template>
             <template v-else>
-              <BLoading v-if="myTemplatesState === 'loading'" inline loading :title="t('note.tplLoading')" />
+              <BLoading delayed v-if="myTemplatesState === 'loading'" inline loading :title="t('note.tplLoading')" />
               <div v-else-if="myTemplatesState === 'error'" class="new-note-picker__status">
                 <p>{{ t('note.tplRetryDesc') }}</p
                 ><BButton @click="emit('retry')">{{ t('common.retry') }}</BButton>
               </div>
-              <p v-else-if="!myTemplates.length" class="new-note-picker__status">{{ t('note.tplEmptyMine') }}</p>
               <div v-else class="new-note-picker__mine-list">
                 <BButton
                   v-for="template in myTemplates"
@@ -136,7 +143,7 @@
                 <NoteTemplateBodyPreview :content="builtinContent" :type="activeBuiltin.type" />
               </div>
               <template v-else-if="activeTab === 'mine' && myTemplatesState === 'success' && selectedMine">
-                <BLoading v-if="detailLoading" inline loading :title="t('note.templateManager.detailLoading')" />
+                <BLoading delayed v-if="detailLoading" inline loading :title="t('note.templateManager.detailLoading')" />
                 <div v-else-if="detailError" class="new-note-picker__status" role="alert">
                   <p>{{ t('note.templateManager.detailFailed') }}</p>
                   <BButton @click="loadMineDetail(selectedMine)">{{ t('common.retry') }}</BButton>
@@ -152,7 +159,7 @@
                 v-else-if="myTemplatesState === 'loading' || myTemplatesState === 'error'"
                 class="new-note-picker__status"
               >
-                {{ t(myTemplatesState === 'loading' ? 'note.tplLoading' : 'note.tplRetryDesc') }}
+                <template v-if="myTemplatesState === 'error'">{{ t('note.tplRetryDesc') }}</template>
               </div>
               <div v-else class="new-note-picker__status">
                 <strong>{{ t('note.picker.emptyTitle') }}</strong>
@@ -163,7 +170,7 @@
               <p v-if="activeTab === 'builtin' && showExample" class="new-note-picker__example-hint">
                 {{ t('note.picker.exampleHint') }}
               </p>
-              <BButton class="new-note-picker__use" @click="useSelected">{{ t('note.templateManager.use') }}</BButton>
+              <BButton type="primary" class="new-note-picker__use" @click="useSelected">{{ t('note.templateManager.use') }}</BButton>
             </div>
           </section>
         </div>
@@ -430,7 +437,6 @@
     gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
     padding: var(--ui-space-14, 14px) var(--ui-space-24, 24px);
     background: var(--workspace-canvas);
-    background: color-mix(in srgb, var(--workspace-purple-selected) 48%, var(--workspace-open-canvas));
     border-bottom: 1px solid var(--workspace-border);
   }
   .new-note-picker__draft {
@@ -460,9 +466,16 @@
     white-space: normal;
     line-height: 1.5;
     border: 1px solid var(--workspace-border);
-    border-color: color-mix(in srgb, var(--workspace-purple-text) 18%, var(--workspace-border));
     border-radius: 10px;
-    background: var(--workspace-purple-selected);
+    background: var(--workspace-content);
+    &.is-html .new-note-picker__mode-icon { color: var(--workspace-note-stat); }
+    &.is-drawing .new-note-picker__mode-icon { color: var(--danger-color); }
+  }
+  .new-note-picker__empty {
+    margin: auto;
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-12, 12px);
   }
   .new-note-picker__mode-icon {
     display: grid;
@@ -471,8 +484,8 @@
     width: var(--ui-layout-36, 36px);
     height: var(--ui-layout-36, 36px);
     border-radius: 8px;
-    background: var(--primary-color);
-    color: white;
+    color: var(--workspace-purple-text);
+    background: color-mix(in srgb, currentColor 10%, transparent);
   }
   .new-note-picker__mode-arrow {
     flex: 0 0 auto;
@@ -493,6 +506,7 @@
     font-size: var(--ui-font-11, 11px);
   }
   .new-note-picker__tabs {
+    padding-block: var(--ui-space-6, 6px);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -700,11 +714,6 @@
     min-height: var(--ui-control-36, 36px);
     min-width: var(--ui-layout-96, 96px);
     padding: var(--ui-space-6, 6px) var(--ui-space-14, 14px);
-    border: 1px solid var(--workspace-border);
-    border-color: color-mix(in srgb, var(--workspace-purple-text) 22%, var(--workspace-border));
-    border-radius: 7px;
-    background: var(--background-color);
-    color: var(--workspace-purple-text);
     font-weight: 600;
     font-size: var(--ui-font-13, 13px);
     line-height: 1.4;
@@ -716,8 +725,7 @@
     outline-color: var(--focus-ring-color);
   }
   @media (hover: hover) and (pointer: fine) {
-    .new-note-picker__mode.b_btn:hover,
-    .new-note-picker__use.b_btn:hover {
+    .new-note-picker__mode.b_btn:hover {
       background: var(--surface-card-hover-bg);
       border-color: var(--workspace-purple-text);
     }
@@ -821,6 +829,7 @@
       padding-inline: var(--ui-space-5, 5px);
     }
     .new-note-picker__tabs {
+    padding-block: var(--ui-space-6, 6px);
       padding-inline: var(--ui-space-14, 14px);
       gap: var(--ui-space-8, 8px);
     }

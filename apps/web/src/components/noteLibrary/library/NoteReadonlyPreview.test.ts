@@ -85,14 +85,6 @@ describe('NoteReadonlyPreview', () => {
     );
   });
 
-  it('桌面预览轻微收紧标题区，且不在正文重复展示预览提示', () => {
-    expect(source).toMatch(
-      /\.note-readonly-preview__header\s*\{[\s\S]*min-height:\s*74px;[\s\S]*padding:\s*8px 16px;/u,
-    );
-    expect(source).toMatch(/\.note-readonly-preview__article\s*\{[\s\S]*width:\s*min\(100%, 1600px\);/u);
-    expect(source).not.toContain('note-readonly-preview__notice');
-  });
-
   it('手绘阅读态只保留外层阅读区滚动，可以抵达整张纸底部', () => {
     expect(source).toMatch(/\.note-readonly-preview__drawing\s*\{[\s\S]*min-height:\s*0;[\s\S]*height:\s*auto;/u);
   });

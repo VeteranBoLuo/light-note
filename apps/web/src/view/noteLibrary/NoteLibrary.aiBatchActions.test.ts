@@ -56,7 +56,7 @@ describe('笔记库批量 AI 操作语义', () => {
   it('首次列表请求启动前保持加载态，避免目录功能快照期间闪出空状态', () => {
     expect(source).toContain('const loading = ref(true);');
     expect(source).toMatch(
-      /v-if="!desktopPreviewOpen && loading && currentViewMode === 'card'"[\s\S]*?note-card-skeleton-wrap/,
+      /v-if="!desktopPreviewOpen && loading && !visibleDragNoteList.length && currentViewMode === 'card'"[\s\S]*?note-card-skeleton-wrap/,
     );
     expect(source).toContain('v-if="!desktopPreviewOpen && !loading && !visibleDragNoteList.length"');
   });
@@ -583,8 +583,8 @@ describe('笔记库页面树交互接线', () => {
     expect(breadcrumbStart).toBeGreaterThan(stablePanelStart);
     expect(keyedContentStart).toBeGreaterThan(breadcrumbStart);
     expect(detailSource).not.toContain('<Transition name="note-content-switch"');
-    expect(detailSource).toContain('v-if="canShowPrivateNavigation || (showInboxOrganizer && !bookmark.isMobile)"');
-    expect(detailSource).toContain('v-if="canShowPrivateNavigation"\n              class="note-detail-breadcrumb"');
+    expect(detailSource).toContain('v-if="bookmark.isMobile ? canShowPrivateNavigation : showInboxOrganizer"');
+    expect(detailSource).toContain('v-if="bookmark.isMobile && canShowPrivateNavigation"\n              class="note-detail-breadcrumb"');
     expect(detailSource).not.toContain('canShowPrivateNavigation && detailBreadcrumb.length');
     expect(detailSource).toContain('v-for="item in detailBreadcrumbTailDisplay"');
     expect(detailSource).toContain('class="note-detail-content"');

@@ -9,7 +9,7 @@
 
     <div ref="scrollRef" v-auto-scrollbar class="note-template-list__scroll">
       <div v-if="loading" class="note-template-list__status">
-        <BLoading inline loading :title="t('note.tplLoading')" />
+        <BLoading delayed inline loading :title="t('note.tplLoading')" />
       </div>
       <div v-else-if="error" class="note-template-list__status is-error">
         <strong>{{ t('note.templateManager.loadFailed') }}</strong>

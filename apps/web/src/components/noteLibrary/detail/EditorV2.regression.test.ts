@@ -36,7 +36,6 @@ const mobileRenderingStylesSource = readFileSync(
   resolve(process.cwd(), 'src/assets/css/mobile-rendering-baseline.less'),
   'utf8',
 );
-const aiReplySource = readFileSync(resolve(process.cwd(), 'src/components/noteLibrary/detail/AiReply.vue'), 'utf8');
 const noteDetailSource = readFileSync(resolve(process.cwd(), 'src/view/noteLibrary/NoteDetail.vue'), 'utf8');
 const templateContentEditorSource = readFileSync(
   resolve(process.cwd(), 'src/components/noteLibrary/template/NoteTemplateContentEditor.vue'),
@@ -415,18 +414,6 @@ describe('编辑器 V2 交互回归', () => {
     expect(selection).toContain('editor.selection.getContent() !== original');
     expect(selection).toContain('editor.undoManager.transact');
     expect(selection).toContain('editor.dom.encode(value)');
-  });
-
-  it('续写仍是右侧全文动作，读取完整笔记并要求保留原文后追加', () => {
-    const continuation = sourceBetween(aiReplySource, 'const ACTION_INSTRUCTION', 'const runAction');
-    expect(continuation).toContain('continueWrite');
-    expect(continuation).toContain('完整保留原文');
-    expect(continuation).toContain('原文 + 续写');
-    expect(aiReplySource).toContain(
-      "const sourceText = mode === 'followup' ? baseContent || '' : String(note?.content || '')",
-    );
-    expect(aiReplySource).toContain("skillId: 'note.transform_text'");
-    expect(aiReplySource).toContain('text: sourceText');
   });
 
   it('富文本 Mermaid 仅隐藏相邻源码视图，并保留按钮/双击编辑入口', () => {

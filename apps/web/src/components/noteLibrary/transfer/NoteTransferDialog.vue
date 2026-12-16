@@ -166,7 +166,7 @@
           >
         </ol>
         <div v-if="detailLoading" class="note-transfer__skeleton" aria-busy="true"
-          ><BLoading inline loading :title="t('noteTransfer.loadingTask')" /><div /><div /><div
+          ><BLoading delayed inline loading :title="t('noteTransfer.loadingTask')" /><div /><div /><div
         /></div>
         <div v-else-if="detailFailed" class="note-transfer__skeleton"
           ><p>{{ t('noteTransfer.failed') }}</p

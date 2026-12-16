@@ -21,7 +21,7 @@
         <BButton class="note-location-choice" :class="{ selected: !value }" :aria-pressed="!value" @click="select('')">
           {{ t('saveAsNote.root') }}
         </BButton>
-        <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
         <div v-else-if="error" class="note-location-error" role="alert">
           <span>{{ t('note.treeLoadFailed') }}</span
           ><BButton @click="loadTree">{{ t('common.retry') }}</BButton>

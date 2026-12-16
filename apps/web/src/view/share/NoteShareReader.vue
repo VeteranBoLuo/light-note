@@ -14,7 +14,7 @@
     </header>
 
     <main v-if="loading && !page.id" class="note-share-reader__center" aria-live="polite">
-      <BLoading inline loading :title="t('noteShare.loadingShare')" />
+      <BLoading delayed inline loading :title="t('noteShare.loadingShare')" />
     </main>
 
     <main v-else-if="requiresCode && !page.id" class="note-share-reader__center">
@@ -71,7 +71,7 @@
             />
           </template>
           <div v-else-if="outlineLoading" class="note-share-reader__outline-status" role="status">
-            <BLoading inline loading :title="t('common.loading')" />
+            <BLoading delayed inline loading :title="t('common.loading')" />
           </div>
           <div v-else-if="!headings.length" class="note-share-reader__outline-status" role="status">
             <p>{{ t('noteShare.emptyOutline') }}</p>
@@ -116,8 +116,8 @@
             <span v-if="page.updateTime">{{ t('noteShare.updatedAt', { time: formatDate(page.updateTime) }) }}</span>
           </div>
 
-          <div v-if="pageLoading" class="note-share-reader__page-loading">
-            <BLoading inline loading :title="t('common.loading')" />
+          <div v-if="pageLoading" v-show="pageHint" class="note-share-reader__page-loading">
+            <BLoading inline loading :title="pageHint" />
           </div>
           <DrawingNoteEditor
             v-else-if="page.type === 'drawing'"
@@ -168,7 +168,7 @@
         @open="openPageFromDrawer"
       />
       <div v-else-if="outlineLoading" class="note-share-reader__outline-status" role="status">
-        <BLoading inline loading :title="t('common.loading')" />
+        <BLoading delayed inline loading :title="t('common.loading')" />
       </div>
       <div v-else-if="!headings.length" class="note-share-reader__outline-status" role="status">
         <p>{{ t('noteShare.emptyOutline') }}</p>
@@ -188,6 +188,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -224,6 +225,7 @@
   const { t, locale } = useI18n();
   const loading = ref(false);
   const pageLoading = ref(false);
+  const pageHint = useLoadingHint(() => pageLoading.value);
   const requiresCode = ref(false);
   const accessCode = ref('');
   const errorMessage = ref('');

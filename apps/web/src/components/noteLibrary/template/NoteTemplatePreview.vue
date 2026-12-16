@@ -1,6 +1,6 @@
 <template>
   <section class="note-template-preview" aria-live="polite">
-    <BLoading
+    <BLoading delayed
       v-if="loading"
       class="note-template-preview__loading"
       inline

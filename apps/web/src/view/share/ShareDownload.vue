@@ -1,9 +1,9 @@
 <template>
   <div class="share-download" :class="{ 'is-mobile': bookmark.isMobile }">
     <div class="download-container">
-      <div v-if="loading && !file.fileName" class="loading-section" aria-live="polite">
+      <div v-if="loading && !file.fileName" v-show="loadingHint" class="loading-section" aria-live="polite">
         <div class="loading-card">
-          <BLoading inline loading :title="t('common.loading')" />
+          <BLoading inline loading :title="loadingHint" />
         </div>
       </div>
       <div v-else-if="errorCode && !requiresCode" class="file-info-section" role="alert">
@@ -21,7 +21,7 @@
         <div class="file-card">
           <div class="file-header">
             <div v-if="file.fileName" class="file-icon">
-              <SvgIcon :src="fileIcon" :size="bookmark.isMobile ? 48 : 56" aria-hidden="true" />
+              <SvgIcon :src="getFileIcon(file)" :size="bookmark.isMobile ? 48 : 56" aria-hidden="true" />
             </div>
             <div class="file-heading">
               <h2 class="file-title">{{ file.fileName || t('cloudSpace.share') }}</h2>
@@ -93,6 +93,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { copyFileShareUrl } from '@/utils/fileShareLinks';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import { ref, computed, reactive, onMounted } from 'vue';
@@ -102,8 +103,7 @@
   import { trackConversion } from '@/utils/conversion';
   import FilePreview from '@/components/FilePreview.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon.ts';
-  import { getCloudFileCategory } from '@/constants/cloudFileCategory.ts';
+  import { getFileIcon } from '@/utils/fileIcon';
   import { recordOperation } from '@/api/commonApi.ts';
   import { bookmarkStore } from '@/store';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -113,6 +113,7 @@
   const route = useRoute();
   const { t } = useI18n();
   const loading = ref(false);
+  const loadingHint = useLoadingHint(() => loading.value);
   const downloadSuccess = ref(false);
   const previewVisible = ref(false);
   const accessCode = ref('');
@@ -120,8 +121,6 @@
   const errorCode = ref('');
   const errorMessage = ref('');
   const token = computed(() => String(route.params.token || ''));
-
-  const fileIcon = computed(() => icon.cloudSpace.fileIcon[getCloudFileCategory(file)]);
 
   const file = reactive<{
     id: string;

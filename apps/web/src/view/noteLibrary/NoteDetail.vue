@@ -39,7 +39,45 @@
         @toggle-inbox="toggleNoteInbox"
         @share="openNoteShare(note)"
         @export-drawing="exportDrawingNote"
-      />
+      >
+        <template v-if="canShowPrivateNavigation" #path>
+          <nav class="editor-location" :aria-label="t('note.currentDirectory')">
+            <BButton type="ghost" @click="openLibraryRoot">{{ t('note.knowledgeRoot') }}</BButton>
+            <template v-for="item in detailBreadcrumbTailDisplay" :key="item.key">
+              <template v-if="item.kind !== 'ellipsis' && item.id !== note.id">
+                <span aria-hidden="true">/</span>
+                <BButton type="ghost" :title="item.title" @click="openBreadcrumbPage(item.id)">
+                  <span class="text-hidden">{{ item.title || t('note.untitled') }}</span>
+                </BButton>
+              </template>
+              <span v-else-if="item.kind === 'ellipsis'">/ …</span>
+            </template>
+            <span aria-hidden="true">/</span>
+            <BButton type="ghost" aria-current="page" :title="note.title" @click="titleInputRef?.focus()">
+              <span class="text-hidden">{{ note.title || t('note.untitled') }}</span>
+            </BButton>
+          </nav>
+        </template>
+        <template v-if="referenceAvailable && !(detailAiPresentation === 'overlay' ? detailAiOverlayOpen : aiPreferredOpen)" #tools>
+          <BTooltip
+            v-for="tab in panelEntries"
+            :key="tab.key"
+            :title="t(tab.label)"
+            :shortcut="tab.key === sidePanelTab ? getWorkspacePanelShortcutLabel('sidePanel') : undefined"
+          >
+            <BButton
+              type="ghost"
+              class="editor-panel-entry"
+              :aria-label="t(tab.label)"
+              :aria-keyshortcuts="tab.key === sidePanelTab ? getWorkspacePanelAriaKeyShortcut('sidePanel') : undefined"
+              @click="openEditorPanel(tab.key)"
+            >
+              <SvgIcon :src="tab.icon" size="17" aria-hidden="true" />
+              <span>{{ t(tab.label) }}</span>
+            </BButton>
+          </BTooltip>
+        </template>
+      </NoteHeader>
       <NoteWorkspaceShell
         class="note-body"
         :mobile="bookmark.isMobile"
@@ -52,6 +90,7 @@
         :sidebar-width="noteWorkspaceSidebarWidth"
         v-bind="sidePanelLayout"
         ai-resizable
+        external-ai-trigger
         panel-shortcuts
         @update:sidebar-open="noteWorkspace.setSidebarPreferredOpen($event)"
         @update:sidebar-overlay-open="setDetailSidebarOverlayOpen"
@@ -77,12 +116,13 @@
               :loading-keys="sidebarTreeLoadingKeys"
               :motion-expansion-ids="detailTreeMotionExpansionIds"
               :tree-error="sidebarTreeError"
+              :initializing="treeInputPending"
               :search-value="detailTreeSearchValue"
               :directory-enabled="noteTreeReadEnabled"
               :write-enabled="noteTreeWriteEnabled && !readonly"
               :drag-enabled="detailTreeDragEnabled && !treeMovePending"
               :search-active="treeSearchActive"
-              :search-loading="treeSearchLoading"
+              :search-loading="treeSearchLoading || treeInputPending"
               :search-match-count="treeSearchMatchCount"
               :drop-target-key="dragDropTarget?.key || ''"
               :drop-target-active="dragDropTargetActive"
@@ -134,11 +174,11 @@
           :inert="isNoteSwitching"
         >
           <div
-            v-if="canShowPrivateNavigation || (showInboxOrganizer && !bookmark.isMobile)"
+            v-if="bookmark.isMobile ? canShowPrivateNavigation : showInboxOrganizer"
             class="note-detail-breadcrumb-row"
           >
             <nav
-              v-if="canShowPrivateNavigation"
+              v-if="bookmark.isMobile && canShowPrivateNavigation"
               class="note-detail-breadcrumb"
               :aria-label="t('note.currentDirectory')"
               @click.self="openMobileNavigation()"
@@ -397,6 +437,10 @@
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { bookmarkStore, noteStore, useNoteLibraryCacheStore, useNoteWorkspaceStore, useUserStore } from '@/store';
+  import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
+  import { getWorkspacePanelAriaKeyShortcut, getWorkspacePanelShortcutLabel } from '@/config/keyboardShortcuts';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import icon from '@/config/icon';
   import NoteHeader from '@/components/noteLibrary/detail/NoteHeader.vue';
   import NoteDetailLoadingState from '@/components/noteLibrary/detail/NoteDetailLoadingState.vue';
   import Editor from '@/components/noteLibrary/detail/Editor.vue';
@@ -726,15 +770,18 @@
     if (detailAiPresentation.value === 'overlay') setDetailAiOverlayOpen(true);
   }
 
-  // 功能直达「笔记参考栏」：打开右侧面板并切到「参考」。目标笔记已跳过没有右侧面板的手绘笔记。
-  async function openReferencePanelFromShortcut() {
+  const panelEntries = [
+    { key: 'ai', icon: icon.common.magicWand, label: 'note.reference.aiTab' },
+    { key: 'reference', icon: icon.noteTree.reference, label: 'note.reference.tab' },
+  ] as const;
+  async function openEditorPanel(tab: NoteDetailSidePanelTab) {
     if (!referenceAvailable.value) return;
-    sidePanelTab.value = 'reference';
+    sidePanelTab.value = tab;
     noteWorkspace.setAiPreferredOpen(true);
     await nextTick();
     if (detailAiPresentation.value === 'overlay') setDetailAiOverlayOpen(true);
   }
-  useFeatureIntent('note-reference', () => openReferencePanelFromShortcut());
+  useFeatureIntent('note-reference', () => openEditorPanel('reference'));
 
   function openNoteInNewWindow(noteId: string) {
     window.open(router.resolve({ path: `/noteLibrary/${encodeURIComponent(noteId)}` }).href, '_blank', 'noopener');
@@ -786,6 +833,7 @@
   const detailTreeSearchValue = ref('');
   const detailTreeMotionExpansionIds = ref<Set<string>>(new Set());
   const detailTreeMotionCleanupTimers = new Map<string, number>();
+  const treeInputPending = ref(false);
   const treeSearchActive = computed(() => Boolean(treeSearchKeyword.value.trim()));
   const sidebarTreeChildrenByParent = computed(() =>
     treeSearchActive.value ? treeSearchChildrenByParent.value : childrenByParent.value,
@@ -1814,7 +1862,11 @@
 
   watch(detailTreeSearchValue, (value) => {
     window.clearTimeout(detailTreeSearchTimer);
-    detailTreeSearchTimer = window.setTimeout(() => void searchTree(value), 180);
+    treeInputPending.value = value.trim() !== treeSearchKeyword.value.trim();
+    detailTreeSearchTimer = window.setTimeout(() => {
+      treeInputPending.value = false;
+      void searchTree(value);
+    }, 180);
   });
 
   // —— 模板实例化(新建时从 query 读取模板并预填标题/正文) ——
@@ -2882,6 +2934,30 @@
   .note-container--mobile {
     --note-detail-header-height: 56px;
   }
+  .editor-location {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    gap: var(--ui-space-3, 3px);
+    color: var(--desc-color);
+    > span { white-space: nowrap; }
+    .b_btn {
+      min-width: 0;
+      max-width: var(--ui-layout-180, 180px);
+      padding: 0 var(--ui-space-6, 6px);
+      font-size: var(--ui-font-13, 13px);
+      color: var(--desc-color);
+      &:first-child { flex: none; }
+      &:last-child { color: var(--text-color); font-weight: 600; flex-shrink: 0.5; }
+    }
+  }
+  .editor-panel-entry.b_btn {
+    gap: var(--ui-space-6, 6px);
+    padding-inline: var(--ui-space-9, 9px);
+    color: var(--workspace-purple-text);
+    @media (max-width: 1199px) { > span:last-child { display: none; } }
+  }
   .note-body-title {
     height: var(--ui-layout-56, 56px);
     flex-shrink: 0;
@@ -2907,7 +2983,7 @@
       box-shadow: none !important;
       background: transparent !important;
       color: var(--bl-input-color);
-      font-size: var(--ui-font-21, 21px);
+      font-size: var(--ui-font-24, 24px);
       font-weight: 650;
 
       &:hover,
@@ -3090,7 +3166,7 @@
   }
 
   .editor-panel {
-    --note-editor-header-bg: var(--surface-panel-bg);
+    --note-editor-header-bg: var(--workspace-content);
 
     position: relative;
     flex: 1 1 auto;

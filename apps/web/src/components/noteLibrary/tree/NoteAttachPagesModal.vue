@@ -16,7 +16,7 @@
         </template>
       </BInput>
 
-      <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
       <template v-else>
         <div v-auto-scrollbar class="note-attach-list" role="listbox" :aria-label="t('note.attachPagesTitle')">
           <BButton

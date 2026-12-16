@@ -17,7 +17,7 @@ const samples = {
 const harness = `<!doctype html><html data-theme="day"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="display:block;min-width:0;box-sizing:border-box;width:100%;padding:16px;margin:0"><div id="editor" style="height:320px;width:100%"></div><main id="preview" class="note-rich-content"></main><script type="module">
 import { noteContentToHtml } from '/src/utils/common.ts';
 import { highlightNoteCodeBlocks } from '/src/utils/noteCodeHighlight.ts';
-import { createApp, h, ref, nextTick } from '/node_modules/.vite/deps/vue.js';
+import { createApp, h, ref, nextTick } from '/src/e2e/noteHarnessDeps.ts';
 import i18n, { setLocale } from '/src/i18n/index.ts';
 import MarkdownCodeMirror from '/src/components/noteLibrary/detail/MarkdownCodeMirror.vue';
 import '/src/assets/css/theme.less';

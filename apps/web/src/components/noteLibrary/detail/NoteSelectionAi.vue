@@ -7,10 +7,12 @@
   >
     <template #[contentSlot]>
       <div v-if="!expanded" class="selection-tools" @mousedown.prevent>
-        <BButton size="small" @click="expand">
-          <SvgIcon :src="icon.common.magicWand" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" /> AI
+        <BButton size="small" type="ghost" class="selection-ai-open" :aria-label="t('selectionAi.title')" @click="expand">
+          <SvgIcon :src="icon.common.magicWand" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" /> AI <SvgIcon :src="icon.noteTree.chevron" size="11" aria-hidden="true" />
         </BButton>
-        <BButton size="small" @click="copy(selection.text)">{{ t('selectionAi.copy') }}</BButton>
+        <BButton type="ghost" size="small" @click="copy(selection.text)">
+          <SvgIcon :src="icon.toolbox.copy" size="15" aria-hidden="true" /> {{ t('selectionAi.copy') }}
+        </BButton>
       </div>
       <section
         v-else
@@ -34,7 +36,7 @@
               :key="op"
               size="small"
               :aria-pressed="operation === op"
-              :type="operation === op ? 'primary' : undefined"
+              :type="operation === op ? 'soft' : 'ghost'"
               @click="choose(op)"
               >{{ t(op === 'explain' ? 'cloudSpace.previewPanel.explainAction' : 'selectionAi.' + op) }}</BButton
             >
@@ -357,6 +359,13 @@
   }
   .selection-tools {
     padding: var(--ui-space-4, 4px);
+  }
+  .selection-tools .b_btn {
+    gap: var(--ui-space-5, 5px);
+    height: var(--ui-control-30, 30px);
+    padding-inline: var(--ui-space-9, 9px);
+    font-size: var(--ui-font-13, 13px);
+    &.selection-ai-open, &[aria-pressed='true'] { color: var(--workspace-purple-text); background: var(--workspace-purple-selected); }
   }
   .selection-panel .selection-tools {
     padding: 0;

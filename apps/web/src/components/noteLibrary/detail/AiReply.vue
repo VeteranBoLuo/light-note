@@ -1,117 +1,34 @@
 <template>
   <div ref="containerRef" class="ai-container" :class="{ 'is-mobile': isMobileLayout }">
-    <div class="ai-note-meta">
-      <SvgIcon :src="icon.resource.note" aria-hidden="true" />
-      <span class="note-context-title" :title="note?.title">{{ note?.title || t('ai.reply.untitled') }}</span>
-      <span class="note-context-length">{{ textLength }} {{ t('ai.reply.wordCount') }}</span>
-    </div>
-
-    <section class="ai-quick-actions" :aria-label="t('ai.reply.quickTitle')">
-      <div class="section-heading">
-        <span>{{ t('ai.reply.quickTitle') }}</span>
-        <span class="section-hint">{{ t('ai.reply.quickHint') }}</span>
+    <section v-show="!showResult" class="ai-quick-actions" :aria-label="t('ai.reply.quickTitle')">
+      <div class="ai-scope">
+        <strong>{{ t('ai.reply.quickTitle') }}</strong>
+        <span><SvgIcon :src="icon.resource.note" size="15" aria-hidden="true" />{{ t('ai.reply.wholeNote') }}</span>
       </div>
       <div class="ai-actions">
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('polishFull')"
-          :title="t('ai.reply.actions.polishFull')"
-          v-click-log="{ module: '笔记-AI助手', operation: '润色全文' }"
-          >{{ t('ai.reply.actions.polishFull') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('optimizeTitle')"
-          :title="t('ai.reply.actions.optimizeTitle')"
-          v-click-log="{ module: '笔记-AI助手', operation: '优化标题' }"
-          >{{ t('ai.reply.actions.optimizeTitle') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('generateSummary')"
-          :title="t('ai.reply.actions.generateSummary')"
-          v-click-log="{ module: '笔记-AI助手', operation: '生成摘要' }"
-          >{{ t('ai.reply.actions.generateSummary') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('correctErrors')"
-          :title="t('ai.reply.actions.correctErrors')"
-          v-click-log="{ module: '笔记-AI助手', operation: '纠错与语病' }"
-          >{{ t('ai.reply.actions.correctErrors') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('continueWrite')"
-          :title="t('ai.reply.actions.continueWrite')"
-          v-click-log="{ module: '笔记-AI助手', operation: '续写扩展' }"
-          >{{ t('ai.reply.actions.continueWrite') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('translate')"
-          :title="t('ai.reply.actions.translate')"
-          v-click-log="{ module: '笔记-AI助手', operation: '翻译' }"
-          >{{ t('ai.reply.actions.translate') }}</BButton
-        >
-        <BButton
-          class="action-btn text-hidden"
-          :disabled="isLoading"
-          @click="runAction('outline')"
-          :title="t('ai.reply.actions.outline')"
-          v-click-log="{ module: '笔记-AI助手', operation: '生成大纲' }"
-          >{{ t('ai.reply.actions.outline') }}</BButton
-        >
+        <BButton v-for="(tool, index) in tools" :key="tool.key" class="action-btn" :class="{ 'is-row': index >= 4 }"
+          :disabled="isLoading" :aria-expanded="tool.key === 'translate' ? choosingLanguage : undefined"
+          @click="tool.key === 'translate' ? choosingLanguage = !choosingLanguage : runAction(tool.key)"
+          v-click-log="{ module: '笔记-AI助手', operation: tool.name }">
+          <SvgIcon :src="tool.icon" size="17" aria-hidden="true" />
+          {{ t('ai.reply.actions.' + tool.key) }}
+          <SvgIcon v-if="tool.key === 'translate'" class="ai-chevron" :src="icon.noteTree.chevron" size="12" aria-hidden="true" />
+        </BButton>
       </div>
+      <div v-if="choosingLanguage" class="ai-language">
+        <BSelect v-model:value="language" variant="compact" :options="languages" :aria-label="t('selectionAi.target')" />
+        <BButton type="secondary" @click="runAction('translate')">{{ t('ai.reply.actions.translate') }}</BButton>
+      </div>
+      <div v-if="!showResult && generationFeedback" class="generation-feedback" role="status">{{ generationFeedback.text }}</div>
     </section>
-
-    <section class="ai-input">
-      <BButton
-        type="text"
-        class="requirements-toggle"
-        :aria-expanded="requirementsExpanded"
-        :aria-controls="requirementsId"
-        @click="requirementsExpanded = !requirementsExpanded"
-      >
-        <SvgIcon
-          :src="icon.noteTree.chevron"
-          class="requirements-chevron"
-          :class="{ 'is-open': requirementsExpanded }"
-          aria-hidden="true"
-        />
-        <span>{{ t('ai.reply.inputLabel') }}</span>
-        <span v-if="!requirementsExpanded" class="requirements-summary">{{
-          t(prompt.trim() ? 'ai.reply.requirementsFilled' : 'ai.reply.addRequirement')
-        }}</span>
+    <div v-if="showResult" class="ai-scope">
+      <BButton type="ghost" :disabled="isLoading" @click="clearOutput">
+        <SvgIcon :src="icon.noteDetail.back" size="15" aria-hidden="true" />{{ t('ai.reply.quickTitle') }}
       </BButton>
-      <div v-show="requirementsExpanded" :id="requirementsId" class="requirements-fields">
-        <label :for="requirementsInputId" class="section-hint">{{ t('ai.reply.inputHint') }}</label>
-        <BInput
-          :id="requirementsInputId"
-          v-model:value="prompt"
-          type="textarea"
-          :rows="2"
-          :disabled="isLoading"
-          :placeholder="t('ai.reply.inputPlaceholder')"
-        />
-        <BButton
-          class="custom-process-btn"
-          type="secondary"
-          :disabled="isLoading || !prompt.trim()"
-          @click="generate('custom')"
-          v-click-log="{ module: '笔记-AI助手', operation: '自定义处理' }"
-          >{{ t('ai.reply.processButton') }}</BButton
-        >
-      </div>
-    </section>
+      <span v-if="prompt.trim() && resultAction !== 'custom'">{{ t('ai.reply.draftKept') }}</span>
+    </div>
 
-    <section class="ai-output" :aria-label="resultTitle">
+    <section v-if="showResult" class="ai-output" :aria-label="resultTitle">
       <div class="output-header">
         <div class="output-heading">
           <span class="result-title">{{ resultHeading }}</span>
@@ -139,16 +56,14 @@
             v-click-log="{ module: '笔记-AI助手', operation: '放大预览' }"
             ><SvgIcon :src="icon.ai.maximize" aria-hidden="true"
           /></BButton>
-          <BButton
-            v-if="!isLoading"
-            class="icon-btn"
-            icon-only
-            @click="clearOutput"
-            :title="t('ai.reply.clear')"
-            :aria-label="t('ai.reply.clear')"
-            v-click-log="{ module: '笔记-AI助手', operation: '清空输出' }"
-            ><SvgIcon :src="icon.noteDetail.deleteLine" aria-hidden="true"
-          /></BButton>
+          <BButton v-if="!isLoading && displayOutput && !copyOnly" class="icon-btn" icon-only
+            :title="t('selectionAi.copy')" :aria-label="t('selectionAi.copy')" @click="copySuggestion">
+            <SvgIcon :src="icon.toolbox.copy" aria-hidden="true" />
+          </BButton>
+          <BButton v-if="requestCompleted && !applied && !followupPrompt.trim()" class="icon-btn regenerate-btn" icon-only
+            :title="t('ai.reply.retry')" :aria-label="t('ai.reply.retry')" @click="retryGeneration">
+            <SvgIcon :src="icon.noteDetail.toolbar.repeat" aria-hidden="true" />
+          </BButton>
         </div>
       </div>
       <div class="output-reading">
@@ -177,9 +92,18 @@
           <span class="title-suggestion-label">{{ t('ai.reply.suggestedTitle') }}</span>
           <span class="title-suggestion-value">{{ suggestedTitle }}</span>
         </div>
+        <div v-if="paragraphChanges.length" class="output-body">
+          <section v-for="change in paragraphChanges" :key="change.start" class="paragraph-change">
+            <div class="paragraph-before">{{ change.before }}</div>
+            <div>{{ change.after }}</div>
+            <BButton type="soft" size="small" :disabled="!canApplyBody" @click="requestApply('body', change)">
+              {{ t('ai.reply.applyChange') }}
+            </BButton>
+          </section>
+        </div>
         <TypewriterOutput
+          v-else-if="displayOutput || (!isLoading && !generationFeedback)"
           ref="outputRef"
-          v-if="displayOutput || (!isLoading && !generationFeedback)"
           v-auto-scrollbar
           class="output-body"
           :typing-speed="16"
@@ -199,15 +123,35 @@
             v-click-log="{ module: '笔记-AI助手', operation: '替换标题' }"
             >{{ t('ai.reply.replaceTitle') }}</BButton
           >
+          <BButton v-if="copyOnly" type="primary" :disabled="!requestCompleted" @click="copySuggestion">
+            {{ t('selectionAi.copy') }}
+          </BButton>
           <BButton
-            v-if="resultFormat !== 'title' || hasBody"
+            v-else-if="resultFormat !== 'title' || hasBody"
             type="primary"
             :disabled="!canApplyBody"
             @click="requestApply('body')"
             v-click-log="{ module: '笔记-AI助手', operation: '插入到笔记' }"
-            >{{ t('ai.reply.replaceContent') }}</BButton
+            >{{ bodyLabel }}</BButton
           >
         </div>
+      </div>
+    </section>
+
+    <section v-show="!showResult || (requestCompleted && !applied)" class="ai-input">
+      <div class="ai-scope">
+        <strong>{{ t(showResult ? 'ai.reply.adjust' : 'ai.reply.inputLabel') }}</strong>
+        <span v-if="composer.trim()">{{ t('ai.reply.unsent') }}</span>
+      </div>
+      <BInput v-model:value="composer" type="textarea" :rows="2" :disabled="isLoading"
+        :aria-label="t(showResult ? 'ai.reply.adjust' : 'ai.reply.inputLabel')"
+        :placeholder="t(showResult ? 'ai.reply.followupPlaceholder' : 'ai.reply.inputPlaceholder')" @keydown="submitShortcut" />
+      <div class="ai-scope">
+        <span>{{ t(showResult ? 'ai.reply.basedOnSuggestion' : 'ai.reply.inputHint') }}</span>
+        <BButton class="custom-process-btn" type="primary" size="small" :disabled="isLoading || !composer.trim()"
+          @click="sendInstruction" v-click-log="{ module: '笔记-AI助手', operation: '自定义处理' }">
+          {{ t('ai.reply.processButton') }}
+        </BButton>
       </div>
     </section>
 
@@ -281,7 +225,7 @@
       </div>
       <template #footer="{ close }">
         <div class="ai-preview-footer" :class="{ 'is-mobile': isMobileLayout }">
-          <div class="ai-preview-followup">
+          <div v-if="!applied" class="ai-preview-followup">
             <BInput
               v-model:value="followupPrompt"
               :placeholder="t('ai.reply.followupPlaceholder')"
@@ -317,12 +261,15 @@
                 @click="requestApply('title')"
                 >{{ t('ai.reply.replaceTitle') }}</BButton
               >
+              <BButton v-if="copyOnly" type="primary" :disabled="!requestCompleted" @click="copySuggestion">
+                {{ t('selectionAi.copy') }}
+              </BButton>
               <BButton
-                v-if="resultFormat !== 'title' || hasBody"
+                v-else-if="resultFormat !== 'title' || hasBody"
                 type="primary"
                 :disabled="!canApplyBody"
                 @click="requestApply('body')"
-                >{{ t('ai.reply.replaceContent') }}</BButton
+                >{{ bodyLabel }}</BButton
               >
             </div>
           </div>
@@ -333,7 +280,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, getCurrentInstance, inject, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue';
+  import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import TypewriterOutput from '@/components/base/TypewriterOutput.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
@@ -345,6 +292,9 @@
   import icon from '@/config/icon';
   import { createAiSkillRequest, executeAiSkillStream } from '@/api/aiSkillApi';
   import { recordAiSkillApplied } from '@/api/aiTelemetry';
+  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import { TOOLBOX_TRANSLATION_LANGUAGES } from '@lightnote/shared/toolbox-protocol';
+  import { copyTextToClipboard } from '@/utils/clipboard';
   import { noteDisplayText } from '@/utils/common.ts';
   import { hasMeaningfulNoteContent } from '@/utils/noteTree';
   import DOMPurify from 'dompurify';
@@ -355,7 +305,7 @@
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { dimension } = useUiDensity();
   const isMobileLayout = useMobileLayout();
   const containerRef = ref<HTMLElement | null>(null);
@@ -373,9 +323,22 @@
   const triggerSave = inject<(() => void) | null>('triggerSave', null);
   const focusEditorToEnd = inject<(() => void) | null>('focusEditorToEnd', null);
   const prompt = ref('');
-  const requirementsExpanded = ref(false);
-  const requirementsId = `note-ai-requirements-${getCurrentInstance()?.uid}`;
-  const requirementsInputId = `${requirementsId}-input`;
+  const lastCustomInstruction = ref('');
+  const choosingLanguage = ref(false);
+  const language = ref('en');
+  const languages = computed(() => {
+    const names = new Intl.DisplayNames([locale.value], { type: 'language' });
+    return TOOLBOX_TRANSLATION_LANGUAGES.map(value => ({ value, label: names.of(value) || value }));
+  });
+  const tools = [
+    { key: 'polishFull', name: '润色全文', icon: icon.drawingNote.pen },
+    { key: 'correctErrors', name: '纠错与语病', icon: icon.organize.check },
+    { key: 'generateSummary', name: '生成摘要', icon: icon.ai.summary },
+    { key: 'optimizeTitle', name: '优化标题', icon: icon.noteDetail.toolbar.heading },
+    { key: 'continueWrite', name: '续写', icon: icon.noteDetail.toolbar.paragraph },
+    { key: 'translate', name: '翻译', icon: icon.toolbox.swap },
+    { key: 'outline', name: '生成大纲', icon: icon.noteDetail.toolbar.bulletList },
+  ];
   const resultAction = ref('');
   const followupPrompt = ref('');
   const outputFull = ref('');
@@ -427,12 +390,6 @@
     if (generationPhase.value === 'connecting') return t('ai.reply.connecting');
     if (generationPhase.value === 'slow') return t('ai.reply.responseSlow');
     return t('ai.reply.waitingFirstToken');
-  });
-
-  // 字数按"渲染后页面展示文本"计(html: DOM textContent; md: marked 渲染后取文本),与历史版本口径一致
-  const textLength = ref(0);
-  watchEffect(async () => {
-    textLength.value = (await noteDisplayText(note?.content || '', note?.type)).length;
   });
 
   // 放大弹框自动滚动:经典"贴底跟随"——每段新内容到来时,先测用户当前是否在底部附近(阈值 120px),
@@ -597,20 +554,39 @@
 
   // 部分动作需要给模型额外说明(泛化的"任务名"不足以表达期望)
   const ACTION_INSTRUCTION: Record<string, string> = {
-    continueWrite: '请在完整保留原文的前提下，顺着语义自然地往下续写 1～3 段，返回「原文 + 续写」拼接后的完整内容。',
-    translate: '请在中文与英文之间翻译（中文内容译成英文，英文内容译成中文，混合则以主要语言为准），保持段落结构。',
+    continueWrite: '接续原文写 1～3 段，只返回新增段落，不要重复原文。',
+    translate: '按指定目标语言翻译，保持原文结构。',
     outline: '请为内容提炼一份层级清晰的大纲（用标题层级和有序/无序列表）。',
   };
 
+  const applied = ref(false);
+  const applying = ref(false);
+  const sourceSnapshot = ref({ body: '', title: '', type: '' });
+  const showResult = computed(() => Boolean(resultAction.value));
+  const composer = computed({
+    get: () => showResult.value ? followupPrompt.value : prompt.value,
+    set(value: string) {
+      if (showResult.value) followupPrompt.value = value;
+      else prompt.value = value;
+    },
+  });
+  const sendInstruction = () => showResult.value ? runFollowup() : void generate('custom');
+  function submitShortcut(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.isComposing || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    sendInstruction();
+  }
+
   const runAction = (action: string) => {
     if (isLoading.value) return;
+    choosingLanguage.value = false;
     lastAction.value = action;
     generate('action');
   };
 
   // 放大预览里的「追问迭代」:基于当前生成结果继续修改,新版替换旧版
   const runFollowup = () => {
-    if (isLoading.value || !followupPrompt.value.trim() || !outputFull.value.trim()) return;
+    if (applied.value || isLoading.value || !followupPrompt.value.trim() || !outputFull.value.trim()) return;
     void generate('followup');
   };
 
@@ -623,6 +599,7 @@
 
   const retryGeneration = () => {
     if (isLoading.value) return;
+    if (lastGenerationMode.value === 'custom') prompt.value = lastCustomInstruction.value;
     void generate(lastGenerationMode.value);
   };
 
@@ -644,7 +621,7 @@
   };
 
   const skillInstruction = (action: string, requirement: string) => {
-    const fixed = action === 'outline' ? '生成层级清晰的大纲，保留原文事实。' : ACTION_INSTRUCTION[action] || '';
+    const fixed = ACTION_INSTRUCTION[action] || '';
     const format = isMarkdownNote.value
       ? '输出 Markdown 源文本并保留原有结构。'
       : '输出适配富文本编辑器的 HTML 片段，只使用 p、h1-h6、strong、em、ul、ol、li、blockquote 标签。';
@@ -652,14 +629,14 @@
   };
 
   const generate = async (mode: 'custom' | 'action' | 'followup' = 'action') => {
-    if (isLoading.value) return;
+    if (isLoading.value || applying.value) return;
     if (mode === 'custom' && !prompt.value.trim()) return;
     if (mode === 'followup' && (!followupPrompt.value.trim() || !outputFull.value.trim())) return;
     const action = mode === 'action' ? lastAction.value || 'custom' : 'custom';
     // 追问:在清空前抓取上一版结果与追问要求作为快照,格式沿用上一版
-    const baseContent = mode === 'followup' ? outputFull.value : undefined;
+    const baseContent = mode === 'followup' ? displayOutput.value : undefined;
     const followupReq = mode === 'followup' ? followupPrompt.value.trim() : '';
-    const requirement = mode === 'followup' ? followupReq : prompt.value.trim();
+    const requirement = mode === 'followup' ? followupReq : mode === 'custom' ? prompt.value.trim() : '';
     const expectedFormat = mode === 'followup' ? resultFormat.value || 'both' : actionConfig[action]?.format || 'both';
     const sourceText = mode === 'followup' ? baseContent || '' : String(note?.content || '');
     if (!hasMeaningfulNoteContent(sourceText, note?.type)) {
@@ -672,8 +649,14 @@
       return;
     }
     holdPreviewReadingHeight();
+    const previous = mode === 'followup' ? {
+      output: outputFull.value, requestId: completedRequestId.value, truncated: outputTruncated.value,
+    } : null;
     if (mode !== 'followup') {
+      applied.value = false;
+      sourceSnapshot.value = { body: sourceText, title: note?.title, type: note?.type };
       lastGenerationMode.value = mode;
+      if (mode === 'custom') lastCustomInstruction.value = requirement;
       resultAction.value = action;
     }
     resultFormat.value = expectedFormat;
@@ -684,7 +667,7 @@
     // 会因 previewTyped.length >= previewSource.length 卡住 pump,弹框要等新版长度追上旧版才更新
     previewTyped.value = '';
     previewSource.value = '';
-    if (mode === 'followup') followupPrompt.value = '';
+    followupPrompt.value = '';
     outputTruncated.value = false;
     generationFeedback.value = null;
     generationPhase.value = 'connecting';
@@ -697,7 +680,7 @@
     try {
       generationPhase.value = 'waiting';
       const operation = mode === 'followup' ? 'rewrite' : skillOperation(action);
-      const targetLanguage = operation === 'translate' ? (/\p{Script=Han}/u.test(sourceText) ? '英语' : '中文') : '';
+      const targetLanguage = operation === 'translate' ? language.value : '';
       const marker = expectedFormat === 'title' ? '【标题】\n' : '【正文】\n';
       outputFull.value = marker;
       const response = await executeAiSkillStream(
@@ -706,7 +689,7 @@
           input: {
             text: sourceText,
             operation,
-            instruction: skillInstruction(action, requirement),
+            instruction: skillInstruction(expectedFormat === 'title' ? 'optimizeTitle' : action, requirement),
             ...(targetLanguage ? { targetLanguage } : {}),
           },
           surface: 'note.detail',
@@ -730,7 +713,7 @@
           },
         },
       );
-      if (requestController.signal.aborted) return;
+      if (requestController.signal.aborted) throw new DOMException('Aborted', 'AbortError');
       if (response.result?.kind !== 'grounded_markdown') throw new Error('AI Skill 返回了不兼容的结果');
       const content = String(response.result.content || '').trim();
       if (!content) throw new Error('AI Skill 没有返回可用内容');
@@ -740,6 +723,7 @@
       // 合并 chunk 时出现极小差异，同时保留首字到达即展示的真实流式体验。
       outputFull.value = `${marker}${content}`;
       completedRequestId.value = response.requestId;
+      if (mode === 'custom' && prompt.value.trim() === requirement) prompt.value = '';
       requestCompleted.value = true;
     } catch (error: any) {
       console.error('AI 回复生成失败:', error);
@@ -760,6 +744,14 @@
         };
       }
     } finally {
+      if (previous && !requestCompleted.value) {
+        outputFull.value = previous.output;
+        completedRequestId.value = previous.requestId;
+        outputTruncated.value = previous.truncated;
+        followupPrompt.value = followupReq;
+        requestCompleted.value = true;
+        if (generationFeedback.value) generationFeedback.value.retryable = false;
+      }
       clearGenerationTimer();
       isLoading.value = false;
       generationPhase.value = 'idle';
@@ -866,16 +858,28 @@
     () => requestCompleted.value && Boolean(outputFull.value) && missingMarkers.value.length > 0,
   );
 
+  const sourceChanged = computed(() => {
+    const snapshot = sourceSnapshot.value;
+    return !!note && (snapshot.body !== note.content || snapshot.type !== note.type ||
+      (resultFormat.value === 'title' && snapshot.title !== note.title));
+  });
+  const copyOnly = computed(() => resultAction.value === 'translate');
+  const insertFirst = computed(() => ['generateSummary', 'outline'].includes(resultAction.value));
+  const append = computed(() => resultAction.value === 'continueWrite');
+  const bodyLabel = computed(() => t(insertFirst.value ? 'ai.reply.prepend' : append.value ? 'ai.reply.append' : 'ai.reply.replaceContent'));
   const canApplyTitle = computed(
-    () => requestCompleted.value && !isLoading.value && !formatInvalid.value && hasTitle.value,
+    () => requestCompleted.value && !isLoading.value && !formatInvalid.value && !applied.value && !sourceChanged.value && hasTitle.value,
   );
   const canApplyBody = computed(
-    () => requestCompleted.value && !isLoading.value && !formatInvalid.value && hasBody.value,
+    () => requestCompleted.value && !isLoading.value && !formatInvalid.value && !applied.value && !sourceChanged.value && hasBody.value,
   );
   const applyHint = computed(() =>
+    requestCompleted.value && copyOnly.value ? t('ai.reply.keepOriginal') :
+    requestCompleted.value && applied.value ? t('ai.reply.applied') :
+    requestCompleted.value && sourceChanged.value ? t('ai.reply.stale') :
     !requestCompleted.value || formatInvalid.value
       ? t('ai.reply.applyWaitingHint')
-      : t(resultFormat.value === 'title' ? 'ai.reply.titleApplyHint' : 'ai.reply.bodyApplyHint'),
+      : insertFirst.value || append.value ? t('ai.reply.keepOriginal') : t(resultFormat.value === 'title' ? 'ai.reply.titleApplyHint' : 'ai.reply.bodyApplyHint'),
   );
 
   // 展示正文结果而非协议标记；Markdown 笔记交给 TypewriterOutput 做增量 Markdown 渲染。
@@ -899,12 +903,55 @@
     { immediate: true },
   );
 
-  const applyResult = async (which: 'body' | 'title') => {
-    if (!note || !outputFull.value) return false;
+  async function copySuggestion() {
+    const text = isMarkdownNote.value || resultFormat.value === 'title' ? displayOutput.value : await noteDisplayText(displayOutput.value, 'html');
+    if (await copyTextToClipboard(text)) message.success(t('selectionAi.copied'));
+    else message.error(t('selectionAi.copyFailed'));
+  }
+
+  type ParagraphChange = { start: number; before: string; after: string };
+  // 只对齐结构一致的普通段落。保留原文偏移、换行与外层标签，不把渲染后的文本写回编辑器。
+  const paragraphChanges = computed<ParagraphChange[]>(() => {
+    if (!requestCompleted.value || outputTruncated.value || formatInvalid.value ||
+        !['polishFull', 'correctErrors', 'custom'].includes(resultAction.value)) return [];
+    const source = sourceSnapshot.value.body;
+    if (!source || source.length > 100_000) return [];
+    const suggestion = buildBodyContent();
+    const markdown = sourceSnapshot.value.type === 'markdown';
+    const blocks = (text: string) => {
+      if (markdown) {
+        if (/^\s*(?:[>#|*+-]|\d+[.)]\s|~~~)|[`<>]|\|/m.test(text)) return [];
+        return Array.from(text.matchAll(/[^\r\n]+/g), m => ({ start: m.index!, text: m[0] })).filter(b => b.text.trim());
+      }
+      if (text.includes('&')) return [];
+      if (text.replace(/<p>[^<>]*<\/p>/g, '').trim()) return [];
+      return Array.from(text.matchAll(/<p>([^<>]*)<\/p>/g), m => ({ start: m.index! + 3, text: m[1]! }));
+    };
+    const from = blocks(source);
+    const to = blocks(suggestion);
+    if (from.length < 2 || from.length !== to.length || from.length > 100) return [];
+    const changes: ParagraphChange[] = [];
+    const originals = new Set(from.map(block => block.text));
+    for (const [index, block] of from.entries()) {
+      const after = to[index]!.text;
+      if (block.text === after) continue;
+      if (!block.text.trim() || !after.trim() || originals.has(after)) return [];
+      changes.push({ start: block.start, before: block.text, after });
+    }
+    return changes;
+  });
+
+  const applyResult = async (which: 'body' | 'title', change?: ParagraphChange) => {
+    if (!note || !(which === 'body' ? canApplyBody.value : canApplyTitle.value)) return false;
     const requestId = completedRequestId.value;
     if (which === 'body') {
-      const content = buildBodyContent();
-      if (!content) return false;
+      const suggestion = buildBodyContent();
+      if (!suggestion) return false;
+      const gap = isMarkdownNote.value ? '\n\n' : '';
+      const content = change
+        ? note.content.slice(0, change.start) + change.after + note.content.slice(change.start + change.before.length)
+        : insertFirst.value ? suggestion + gap + note.content
+        : append.value ? note.content + gap + suggestion : suggestion;
       if (applyContentFromAi) {
         await applyContentFromAi(content, isMarkdownNote.value ? 'markdown' : 'html');
       } else {
@@ -920,7 +967,7 @@
         resourceType: 'note',
         resourceCount: 1,
       });
-      message.success(t('ai.reply.replacedBody'));
+      message.success(t(change ? 'ai.reply.applied' : insertFirst.value || append.value ? 'ai.reply.inserted' : 'ai.reply.replacedBody'));
       return true;
     }
 
@@ -943,10 +990,15 @@
     return true;
   };
 
-  const requestApply = (which: 'body' | 'title', closePreview = false) => {
+  const requestApply = (which: 'body' | 'title', change?: ParagraphChange) => {
     const apply = async () => {
-      const applied = await applyResult(which);
-      if (applied && closePreview) previewVisible.value = false;
+      if (applying.value) return;
+      applying.value = true;
+      try {
+        if (await applyResult(which, change)) applied.value = true;
+      } finally {
+        applying.value = false;
+      }
     };
     const runApply = () => {
       void apply().catch((error) => console.error('应用 AI 建议失败:', error));
@@ -967,6 +1019,7 @@
   };
 
   const clearOutput = () => {
+    followupPrompt.value = '';
     resultAction.value = '';
     outputFull.value = '';
     requestCompleted.value = false;
@@ -986,7 +1039,7 @@
   @import (reference) '@/assets/css/workspace-surfaces.less';
 
   .ai-container {
-    .workspace-canvas-surface();
+    .workspace-content-surface();
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-12, 12px);
@@ -999,134 +1052,69 @@
     color: var(--workspace-text);
   }
 
-  .ai-note-meta {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
-    padding-bottom: var(--ui-space-12, 12px);
-    border-bottom: 1px solid var(--workspace-divider);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .ai-note-meta > :first-child {
-    flex-shrink: 0;
-    color: var(--workspace-muted);
-  }
-  .note-context-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  .note-context-length {
-    flex-shrink: 0;
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-12, 12px);
-  }
-
   .ai-quick-actions {
-    flex: 0 0 auto;
+    flex: 1 0 auto;
   }
-  .section-heading {
+  .ai-scope, .ai-scope span, .ai-language {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
-    margin-bottom: var(--ui-space-8, 8px);
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
+    align-items: center;
+    gap: var(--ui-space-6, 6px);
+    min-width: 0;
   }
-  .section-hint {
-    color: var(--workspace-muted);
+  .ai-scope {
+    justify-content: space-between;
+    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
-    font-weight: 400;
-    line-height: 1.5;
+    strong { color: var(--text-color); font-size: var(--ui-font-14, 14px); }
   }
   .ai-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-  }
-  .action-btn {
-    &:enabled {
-      .workspace-content-surface();
-    }
-    &:disabled {
-      border-color: transparent;
-    }
-    flex: 0 1 auto;
-    max-width: 100%;
-    height: auto;
-    min-height: var(--ui-control-32, 32px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-10, 10px);
-    border-width: 1px;
-    border-style: solid;
-    border-radius: 8px;
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.35;
-    white-space: normal;
-  }
-  .action-btn:not(:disabled):hover {
-    background: var(--workspace-hover);
-    border-color: var(--workspace-purple-text);
-    color: var(--workspace-purple-text);
-  }
-  .ai-input {
-    flex: 0 0 auto;
-    min-width: 0;
-    border-top: 1px solid var(--workspace-divider);
-    border-bottom: 1px solid var(--workspace-divider);
-  }
-  .requirements-toggle {
-    display: flex;
-    gap: var(--ui-space-6, 6px);
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-control-32, 32px);
-    padding: var(--ui-space-6, 6px) 0;
-    color: var(--workspace-text);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 500;
-    line-height: 1.4;
-    text-align: left;
-    white-space: normal;
-  }
-  .requirements-chevron {
-    flex-shrink: 0;
-    transform: rotate(-90deg);
-    transition: transform 0.15s;
-  }
-  .requirements-chevron.is-open {
-    transform: rotate(0);
-  }
-  .requirements-summary {
-    margin-left: auto;
-    flex-shrink: 0;
-    color: var(--workspace-purple-text);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .requirements-fields {
+    margin-block: var(--ui-space-18, 18px) var(--ui-space-10, 10px);
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--ui-space-8, 8px);
-    padding-bottom: var(--ui-space-12, 12px);
   }
-  .requirements-fields :deep(.b-textarea) {
-    min-height: var(--ui-layout-56, 56px);
-    max-height: var(--ui-layout-120, 120px);
-    font-size: var(--ui-font-13, 13px);
-    resize: vertical;
-  }
-  .custom-process-btn {
-    justify-self: end;
-    font-size: var(--ui-font-12, 12px);
+  .action-btn.b_btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    height: auto;
+    min-height: var(--ui-control-46, 46px);
+    padding: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
+    gap: var(--ui-space-8, 8px);
+    white-space: normal;
+    text-align: left;
     border: 1px solid var(--workspace-border);
     background: var(--workspace-content);
+    font-size: var(--ui-font-14, 14px);
+    > :first-child { color: var(--workspace-purple-text); flex-shrink: 0; }
+    &.is-row {
+      grid-column: 1 / -1;
+      border-color: transparent;
+      background: transparent;
+      min-height: var(--ui-control-38, 38px);
+      &:nth-child(5) { margin-top: var(--ui-space-10, 10px); }
+    }
+    &:hover { color: var(--workspace-purple-text); background: var(--surface-hover-bg); }
   }
-
+  .ai-chevron { margin-left: auto; }
+  .ai-language > :first-child { flex: 1; min-width: 0; }
+  .ai-input {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    padding: var(--ui-space-12, 12px);
+    border: 1px solid var(--workspace-border);
+    border-radius: 12px;
+    background: var(--workspace-content);
+    &:focus-within { border-color: var(--primary-color); }
+  }
+  .ai-input :deep(.b-textarea) {
+    resize: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    background: transparent;
+    font-size: var(--ui-font-14, 14px);
+  }
   .ai-output {
     .workspace-content-surface();
     display: flex;
@@ -1223,6 +1211,18 @@
     padding: var(--ui-space-12, 12px);
     overflow: auto;
     box-sizing: border-box;
+  }
+  .paragraph-change {
+    display: grid;
+    gap: var(--ui-space-8, 8px);
+    padding-block: var(--ui-space-12, 12px);
+    font-size: var(--ui-font-14, 14px);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+
+    + .paragraph-change { border-top: 1px solid var(--workspace-divider); }
+    .paragraph-before { color: var(--desc-color); text-decoration: line-through; }
+    .b_btn { justify-self: end; }
   }
   .output-body :deep(.typewriter-content) {
     margin: 0;
@@ -1537,11 +1537,6 @@
     height: var(--ui-control-44, 44px);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .requirements-chevron {
-      transition: none;
-    }
-  }
 </style>
 
 <style lang="less">

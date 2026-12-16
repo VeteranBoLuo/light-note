@@ -9,7 +9,7 @@
         <span v-else>{{ t('note.moveSinglePageHint') }}</span>
       </div>
 
-      <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
       <template v-else>
         <div class="note-move-target-meta">
           <span>{{ t('note.moveTarget') }}</span>

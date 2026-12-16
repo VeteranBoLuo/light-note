@@ -5,18 +5,21 @@
     @pointerdown="prefetchNoteRoute"
     @focus="prefetchNoteRoute"
     class="note-card"
-    :class="{ 'is-selected': selected, 'is-batch-mode': batchMode }"
+    :class="{
+      'is-selected': selected,
+      'is-batch-mode': batchMode,
+      'is-text-preview': !isDrawingNote && !hasPreviewImage && !note.previewTable,
+    }"
     role="button"
     tabindex="0"
     v-click-log="{ module: '笔记库', operation: `打开笔记【${note.title}】` }"
   >
     <div class="note-title-row">
-      <div class="note-title" :title="note.title">{{ note.title }}</div>
+      <NoteFormatBadge :type="note.type" expanded />
       <PinBadge v-if="note.isTop" />
       <InboxPendingBadge v-if="note.isPending" />
-      <!-- 格式标识排在状态徽章之后：置顶/待整理是「要不要现在处理」，格式只是「打开后长什么样」 -->
-      <NoteFormatBadge :type="note.type" />
     </div>
+    <div class="note-title" :title="note.title">{{ note.title || $t('note.untitled') }}</div>
     <NoteParentLink
       v-if="parentPathText && parentTargetId"
       class="note-parent-path"
@@ -80,7 +83,7 @@
           <SvgIcon :src="icon.arrow_right" size="12" aria-hidden="true" />
         </BButton>
       </div>
-      <div class="note-time">{{ note['updateTime'] ?? note['createTime'] }}</div>
+      <div class="note-time" :title="note.updateTime || note.createTime">{{ cardTime }}</div>
     </div>
     <div v-if="batchMode" class="note-select-control">
       <b-checkbox
@@ -103,6 +106,7 @@
 <script lang="ts" setup>
   import { computed, defineAsyncComponent, ref, watch } from 'vue';
   import router from '@/router';
+  import { hasNoteImage, useNotePreviewTime } from './notePreview';
   import { bookmarkStore, useUserStore } from '@/store';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import InboxPendingBadge from '@/components/inbox/InboxPendingBadge.vue';
@@ -146,6 +150,7 @@
     afterImage: previewTextAfterImage,
   } = useNoteCardPreview(() => props.note, { maxLength: 300 });
 
+  const cardTime = useNotePreviewTime(() => props.note.updateTime || props.note.createTime);
   const bookmark = bookmarkStore();
   const user = useUserStore();
   const emit = defineEmits<{
@@ -171,9 +176,7 @@
   const drawingPreviewContent = computed(() => String(props.note?.content || props.note?.previewSummary || '').trim());
   const parentPathText = computed(() => getNoteParentPathText(props.note || {}));
   const parentTargetId = computed(() => getNoteParentTargetId(props.note || {}));
-  const hasPreviewImage = computed(
-    () => !isDrawingNote.value && Boolean(props.note?.imagePreview || props.note?.previewImageUrl),
-  );
+  const hasPreviewImage = computed(() => hasNoteImage(props.note));
 
   const MAX_VISIBLE_TAGS = 3;
   const visibleTags = computed(() => (props.note.tags || []).slice(0, MAX_VISIBLE_TAGS));
@@ -249,15 +252,15 @@
     --note-card-bg: var(--workspace-content);
     display: flex;
     flex-direction: column;
-    height: var(--ui-card-282, 282px);
+    height: var(--note-card-height, var(--ui-card-260, 260px));
     position: relative;
     border-radius: 12px;
     border: 1px solid var(--workspace-border);
-    padding: var(--ui-space-16, 16px) var(--ui-space-20, 20px);
+    padding: var(--ui-space-16, 16px);
     box-sizing: border-box;
     cursor: pointer;
     background: var(--note-card-bg);
-    box-shadow: var(--surface-card-shadow);
+    overflow: hidden;
     transition:
       box-shadow 0.2s ease,
       border-color 0.2s ease,
@@ -312,7 +315,8 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    flex: 1 1 auto;
+    flex: none;
+    margin-top: var(--ui-space-9, 9px);
     min-width: 0;
     max-width: 100%;
   }
@@ -329,7 +333,7 @@
     position: relative;
     box-sizing: border-box;
     color: var(--desc-color);
-    font-size: 13px;
+    font-size: var(--ui-font-14, 14px);
     line-height: 1.58;
     min-height: 0;
     overflow: hidden;
@@ -424,10 +428,11 @@
     flex: 0 0 auto;
     margin-top: auto;
     padding-top: var(--ui-space-12, 12px);
-    min-height: var(--ui-layout-54, 54px);
+    min-height: var(--ui-layout-26, 26px);
     display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
+    justify-content: space-between;
+    gap: var(--ui-space-6, 6px);
+    align-items: end;
   }
 
   .note-tags {
@@ -439,7 +444,6 @@
     width: auto;
     // padding-top 是给 hover 时上溢的角标留的(本行 overflow: hidden),
     // 原来用等量负 margin 抵消掉了,标签因此贴着正文;去掉负值让标签落到正文与日期中间。
-    // 卡片是固定 282px,这里多占的高度由正文区吸收,不会撑大卡片或改变网格
     padding: var(--ui-space-7, 7px) var(--ui-space-7, 7px) 0 0;
     box-sizing: border-box;
     min-height: var(--ui-layout-24, 24px);
@@ -574,12 +578,37 @@
       min-width: 0;
     }
 
-    .note-title {
-      flex: 1 1 auto;
-      min-width: 0;
+    .note-card.is-text-preview {
+      height: auto;
+
+      .note-preview-body .note-content {
+        height: auto;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 4;
+      }
     }
   }
 
+  @container note-main (min-width: 760px) {
+    .note-cover-item .note-card {
+      padding-inline: var(--ui-space-20, 20px) 48%;
+      padding-block: var(--ui-space-24, 24px);
+      .note-preview-media {
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: 48%;
+        height: 100%;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        mask-image: linear-gradient(to right, transparent, black 24%);
+      }
+      .note-preview-body.has-image .note-content--segment { -webkit-line-clamp: 4; }
+      .note-title { font-size: var(--ui-font-18, 18px); }
+      .note-select-control { background: var(--note-card-bg); border-radius: 5px; }
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .note-preview-image {
       transition: none;

@@ -7,7 +7,7 @@
       </div>
 
       <!-- 加载登录态 -->
-      <div v-if="loadingUser" class="qs-state">{{ $t('quickSave.loading') }}</div>
+      <div v-if="loadingUser" v-show="userHint" class="qs-state">{{ userHint }}</div>
 
       <!-- 未登录 -->
       <div v-else-if="!isLoggedIn" class="qs-state">
@@ -127,6 +127,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { onMounted, reactive, ref, watch } from 'vue';
   import { apiBaseGet, apiBasePost, apiQueryPost } from '@/http/request.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -163,6 +164,7 @@
   const MAX_TAGS = 4; // 与后端 addBookmark 上限一致
 
   const loadingUser = ref(true);
+  const userHint = useLoadingHint(() => loadingUser.value, 'quickSave.loading');
   const isLoggedIn = ref(false);
   const userId = ref('');
   const saving = ref(false);

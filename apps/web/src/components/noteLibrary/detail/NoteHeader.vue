@@ -81,6 +81,19 @@
             <SvgIcon :src="icon.noteDetail.back" />
           </BButton>
         </BTooltip>
+        <slot name="path" />
+        <span v-if="!readonly && noteType !== 'drawing'" class="mode-pill-group">
+          <BTooltip :title="$t('note.switchModeTooltip')">
+            <BButton type="ghost" class="mode-pill" :aria-label="$t('note.switchModeTooltip')" @click.stop="$emit('switchMode')">
+              {{ noteType === 'html' ? 'HTML' : 'MD' }}
+            </BButton>
+          </BTooltip>
+          <span v-if="hasBackup" style="margin-left: var(--ui-space-5, 5px)">
+            <BTooltip :title="$t('note.undoSwitchTitle')">
+              <BButton type="ghost" class="undo-switch-btn" :aria-label="$t('note.undoSwitchTitle')" @click.stop="$emit('undoSwitch')">↩</BButton>
+            </BTooltip>
+          </span>
+        </span>
         <div class="note-header-save-state" aria-live="polite">
           <span>{{ desktopSaveState }}</span>
           <BButton
@@ -100,18 +113,7 @@
       </div>
       <NoteInlineTags v-if="visibleTags.length" class="note-header-inline-tags" :tags="visibleTags" />
       <div class="note-header-actions flex-align-center">
-        <span v-if="!readonly && noteType !== 'drawing'" class="mode-pill-group">
-          <BTooltip :title="$t('note.switchModeTooltip')">
-            <span class="mode-pill" :class="`is-${noteType}`" @click.stop="$emit('switchMode')">
-              {{ noteType === 'html' ? 'HTML' : 'MD' }}
-            </span>
-          </BTooltip>
-          <span v-if="hasBackup" style="margin-left: var(--ui-space-5, 5px)">
-            <BTooltip :title="$t('note.undoSwitchTitle')">
-              <span class="undo-switch-btn" @click.stop="$emit('undoSwitch')">↩</span>
-            </BTooltip>
-          </span>
-        </span>
+        <slot name="tools" />
         <BTooltip v-if="!hasNavigation && hasCatalog && bookmark.isTablet" :title="$t('note.mobileNavigation')">
           <BButton
             class="note-header-title-icon note-header-tablet-catalog"
@@ -127,45 +129,6 @@
           target-type="note"
           :target-id="note.id"
         />
-        <BTooltip
-          v-if="bookmark.isDesktop && !readonly"
-          :title="$t('noteDetail.tagsWithCount', { count: visibleTags.length })"
-        >
-          <BButton
-            class="note-header-title-icon note-header-title-icon--tag"
-            :aria-label="$t('noteDetail.tagsWithCount', { count: visibleTags.length })"
-            @click="openTagConfig"
-          >
-            <SvgIcon :src="icon.manage_categoryBtn_tag" size="18" aria-hidden="true" />
-          </BButton>
-        </BTooltip>
-        <BTooltip v-if="bookmark.isDesktop && !readonly && note?.id" :title="$t('noteDetail.history.entry')">
-          <BButton
-            class="note-header-title-icon note-header-title-icon--history"
-            :aria-label="$t('noteDetail.history.entry')"
-            @click="openHistory"
-          >
-            <SvgIcon :src="icon.noteDetail.history" size="18" aria-hidden="true" />
-          </BButton>
-        </BTooltip>
-        <BTooltip v-if="bookmark.isDesktop && !readonly && note?.id" :title="$t('noteShare.shareAction')">
-          <BButton
-            class="note-header-title-icon note-header-title-icon--share"
-            :aria-label="$t('noteShare.shareAction')"
-            @click="$emit('share')"
-          >
-            <SvgIcon :src="icon.share" size="18" aria-hidden="true" />
-          </BButton>
-        </BTooltip>
-        <BTooltip v-if="bookmark.isDesktop && noteType !== 'drawing'" :title="$t('noteDetail.export')">
-          <BButton
-            class="note-header-title-icon note-header-title-icon--export"
-            :aria-label="$t('noteDetail.export')"
-            @click="openExport"
-          >
-            <SvgIcon :src="icon.noteDetail.exportLine" size="18" aria-hidden="true" />
-          </BButton>
-        </BTooltip>
         <BDropdown trigger="click" align="right" :menu-options="desktopMenuOptions">
           <BButton class="note-header-title-icon note-header-desktop-more" :aria-label="$t('common.more')">
             <SvgIcon :src="icon.common.more" size="18" aria-hidden="true" />
@@ -609,68 +572,46 @@
 
   const desktopMenuOptions = computed<HeaderMenuOption[]>(() => {
     const options: HeaderMenuOption[] = [];
-    if (!props.readonly && props.note?.id) {
-      options.push({
-        label: t(props.note.isPending ? 'inbox.removeExisting' : 'inbox.addExisting'),
-        icon: icon.contextMenu.inbox,
-        function: () => emit('toggleInbox'),
-      });
-      if (!bookmark.isDesktop) {
-        options.push({
-          label: t('noteShare.shareAction'),
-          icon: icon.share,
-          function: () => emit('share'),
-        });
-      }
-    }
-    // 桌面顶栏空间充足，标签、历史和导出直接展示；平板继续通过同一份菜单保证可达性。
-    if (!bookmark.isDesktop) {
+    if (!props.readonly) {
       options.push({
         label: t('noteDetail.tagsWithCount', { count: visibleTags.value.length }),
         icon: icon.manage_categoryBtn_tag,
         function: openTagConfig,
       });
-    }
-    if (!props.readonly) {
-      if (props.noteType !== 'drawing') {
-        options.push({
-          label: t('note.saveAsTemplate'),
-          icon: icon.noteDetail.template,
-          function: openSaveAsTemplate,
-        });
-      }
-      if (props.note?.id && !bookmark.isDesktop) {
-        options.push({
-          label: t('noteDetail.history.entry'),
-          icon: icon.noteDetail.history,
-          function: openHistory,
-        });
+      if (props.note?.id) {
+        options.push(
+          { label: t('noteDetail.history.entry'), icon: icon.noteDetail.history, function: openHistory },
+          { label: t('noteShare.shareAction'), icon: icon.share, function: () => emit('share') },
+        );
       }
     }
+    options.push({ label: t('noteDetail.export'), icon: icon.noteDetail.exportLine, function: openExport });
     if (props.noteType !== 'drawing') {
+      options.push({ divider: true });
+      if (!props.readonly) {
+        options.push({ label: t('note.saveAsTemplate'), icon: icon.noteDetail.template, function: openSaveAsTemplate });
+      }
       options.push({
         label: t('note.templateManager.title'),
         icon: icon.noteDetail.template,
         function: () => emit('manageTemplates'),
       });
     }
-    if (props.noteType === 'drawing' || !bookmark.isDesktop) {
-      options.push({
-        label: t('noteDetail.export'),
-        icon: icon.noteDetail.exportLine,
-        function: openExport,
-      });
-    }
     if (!props.readonly) {
-      options.push(
-        { divider: true },
-        {
-          label: t('noteDetail.delete'),
-          icon: icon.noteDetail.deleteLine,
-          danger: true,
-          function: () => emit('del'),
-        },
-      );
+      options.push({ divider: true });
+      if (props.note?.id) {
+        options.push({
+          label: t(props.note.isPending ? 'inbox.removeExisting' : 'inbox.addExisting'),
+          icon: icon.contextMenu.inbox,
+          function: () => emit('toggleInbox'),
+        });
+      }
+      options.push({
+        label: t('noteDetail.delete'),
+        icon: icon.noteDetail.deleteLine,
+        danger: true,
+        function: () => emit('del'),
+      });
     }
     return options;
   });
@@ -860,14 +801,41 @@
   }
   .note-header-leading {
     min-width: 0;
-    gap: var(--ui-space-20, 20px);
+    flex: 1;
+    gap: var(--ui-space-8, 8px);
+  }
+  .mode-pill-group {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    .b_btn {
+      min-width: 0;
+      height: var(--ui-control-24, 24px);
+      padding-inline: var(--ui-space-8, 8px);
+      font-size: var(--ui-font-11, 11px);
+      border-radius: 7px;
+      border: 0;
+      color: var(--desc-color);
+      background: var(--primary-btn-bg-color);
+      &:hover { color: var(--workspace-purple-text); background: var(--workspace-purple-selected); }
+    }
   }
   .note-header-inline-tags {
     margin-left: auto;
   }
   .note-header-actions {
     flex: 0 0 auto;
-    gap: var(--ui-space-20, 20px);
+    gap: var(--ui-space-6, 6px);
+  }
+  .note-header .note-header-title-icon.b_btn,
+  .note-header .back-icon.b_btn {
+    width: var(--ui-control-34, 34px);
+    height: var(--ui-control-34, 34px);
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border-color: transparent;
+    &:hover { background: var(--workspace-purple-selected); color: var(--workspace-purple-text); }
   }
   .note-header--tablet {
     gap: var(--ui-space-12, 12px);
@@ -1067,7 +1035,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #c0c0c0;
+    color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
   }
   .note-header-pending-badge {

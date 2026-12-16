@@ -1,7 +1,7 @@
 // Real Editor + CodeMirror browser regression; synthetic data only, all API calls blocked.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const origin = process.env.LIGHTNOTE_TEST_ORIGIN || 'http://localhost:5173';
@@ -18,14 +18,8 @@ page.on('pageerror', (error) => {
   errors.push(error.message);
   console.error('BROWSER', error.stack);
 });
-const browserHash = JSON.parse(
-  readFileSync(new URL('../node_modules/.vite/deps/_metadata.json', import.meta.url), 'utf8'),
-).browserHash;
 const fixture = `<!doctype html><html data-theme="day"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><script type="module">
-import {createApp,h,ref} from '/node_modules/.vite/deps/vue.js?v=${browserHash}';
-import {createPinia,setActivePinia} from '/node_modules/.vite/deps/pinia.js?v=${browserHash}';
-import {createRouter,createMemoryHistory} from '/node_modules/.vite/deps/vue-router.js?v=${browserHash}';
-import {EditorView} from '/node_modules/.vite/deps/@codemirror_view.js?v=${browserHash}';
+import { createApp, h, ref, createPinia, setActivePinia, createRouter, createMemoryHistory, EditorView } from '/src/e2e/noteHarnessDeps.ts';
 
 import i18n from '/src/i18n/index.ts';
 

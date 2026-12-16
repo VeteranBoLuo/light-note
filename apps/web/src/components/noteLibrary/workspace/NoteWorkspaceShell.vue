@@ -151,6 +151,7 @@
       mobile?: boolean;
       hasSidebar?: boolean;
       hasAi?: boolean;
+      externalAiTrigger?: boolean;
       sidebarOpen?: boolean;
       aiOpen?: boolean;
       sidebarOverlayOpen?: boolean;
@@ -250,7 +251,7 @@
           !sidebarOverlayVisible.value)),
   );
   const showMainAiTrigger = computed(
-    () => props.hasAi && effectiveAiPresentation.value !== 'hidden' && !aiVisible.value,
+    () => props.hasAi && !props.externalAiTrigger && effectiveAiPresentation.value !== 'hidden' && !aiVisible.value,
   );
   const sidebarDockedOpen = computed(() => effectiveSidebarPresentation.value === 'dock' && props.sidebarOpen);
   const mainMinWidthPx = computed(() => Math.max(0, props.mainMinWidth));

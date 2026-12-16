@@ -472,14 +472,14 @@
   :deep(.editor-toolbar-v2__button) {
     min-width: var(--ui-control-30, 30px);
     padding: 0 var(--ui-space-7, 7px);
-    border: 1px solid var(--surface-border-color) !important;
-    background: var(--surface-page-bg, var(--background-color));
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--text-color);
     opacity: 1;
   }
 
   :deep(.editor-toolbar-v2__button:hover:not(.disabled)) {
-    border-color: var(--surface-border-color) !important;
+    border-color: var(--workspace-border);
     background: var(--hover-background);
     color: var(--text-color);
   }
@@ -492,7 +492,7 @@
   }
 
   :deep(.editor-toolbar-v2__button.disabled) {
-    border-color: var(--surface-divider-color, var(--surface-border-color)) !important;
+    border-color: transparent;
     background: transparent;
     color: var(--button-disabled-fg);
   }

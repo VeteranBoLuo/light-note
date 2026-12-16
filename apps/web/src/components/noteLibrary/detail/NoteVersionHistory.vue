@@ -49,7 +49,7 @@
             <div class="empty-title">{{ $t('noteDetail.history.empty') }}</div>
             <div class="empty-hint">{{ $t('noteDetail.history.emptyHint') }}</div>
           </div>
-          <BLoading :loading="listLoading" style="position: absolute; inset: 0" />
+          <BLoading delayed :loading="listLoading" style="position: absolute; inset: 0" />
         </div>
       </div>
 
@@ -155,7 +155,7 @@
             </div>
           </div>
           <div v-else-if="!detailLoading" class="preview-empty">{{ $t('noteDetail.history.selectHint') }}</div>
-          <BLoading :loading="detailLoading" style="position: absolute; inset: 0" />
+          <BLoading delayed :loading="detailLoading" style="position: absolute; inset: 0" />
         </div>
       </div>
     </div>

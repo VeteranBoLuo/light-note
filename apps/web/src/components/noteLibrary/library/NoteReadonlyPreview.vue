@@ -3,11 +3,19 @@
     <header v-if="variant !== 'reference'" class="note-readonly-preview__header">
       <div class="note-readonly-preview__heading">
         <nav class="note-readonly-preview__breadcrumb" :aria-label="t('note.currentDirectory')">
-          <BButton size="small" class="note-readonly-preview__crumb" @click="emit('goLibrary')">
-            {{ t('note.knowledgeRoot') }}
+          <BButton
+            type="ghost"
+            class="note-readonly-preview__return"
+            :icon-only="returnIconOnly"
+            :title="t('note.backToScope', { target: returnLabel })"
+            :aria-label="t('note.backToScope', { target: returnLabel })"
+            @click="emit('closePreview')"
+          >
+            <SvgIcon :src="icon.noteDetail.back" size="16" aria-hidden="true" />
+            <span v-if="!returnIconOnly" class="text-hidden">{{ returnLabel }}</span>
           </BButton>
+          <span class="note-readonly-preview__divider" aria-hidden="true"></span>
           <template v-for="item in parentBreadcrumb" :key="item.id">
-            <span class="note-readonly-preview__crumb-separator" aria-hidden="true">/</span>
             <BButton
               size="small"
               class="note-readonly-preview__crumb"
@@ -16,29 +24,10 @@
             >
               {{ item.title || t('note.untitled') }}
             </BButton>
+            <SvgIcon class="note-readonly-preview__crumb-separator" :src="icon.noteTree.chevron" size="12" aria-hidden="true" />
           </template>
+          <strong class="note-readonly-preview__current text-hidden" :title="displayNote.title">{{ displayNote.title || t('note.untitled') }}</strong>
         </nav>
-        <div class="note-readonly-preview__title-row">
-          <h2>{{ displayNote.title || t('note.untitled') }}</h2>
-          <InboxPendingBadge v-if="previewPending" />
-          <BButton
-            v-if="childCount > 0"
-            class="note-readonly-preview__child-count"
-            :aria-label="t('note.browseChildPages')"
-            @click="emit('browseChildren')"
-          >
-            {{ t('note.childPagesCount', { count: childCount }) }}
-            <SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
-          </BButton>
-          <div class="note-readonly-preview__meta" :class="{ 'is-compact': bookmark.isMobile }">
-            <span class="note-readonly-preview__mode">
-              <SvgIcon :src="icon.cloudSpace.preview.sidebar" size="14" aria-hidden="true" />
-              {{ t('common.preview') }}
-            </span>
-            <NoteInlineTags v-if="previewTags.length" :tags="previewTags" :compact="bookmark.isMobile" />
-            <span v-if="displayTime && !bookmark.isMobile" class="note-readonly-preview__time">{{ displayTime }}</span>
-          </div>
-        </div>
       </div>
 
       <div class="note-readonly-preview__actions">
@@ -52,15 +41,15 @@
         >
           {{ t(selected ? 'note.pageSelected' : 'note.selectThisPage') }}
         </BCheckbox>
+        <BDropdown v-if="menuOptions.length" trigger="click" align="right" :menu-options="menuOptions">
+          <BButton type="ghost" class="note-readonly-preview__more" :aria-label="t('common.more')">
+            <SvgIcon :src="icon.common.more" size="17" aria-hidden="true" />
+          </BButton>
+        </BDropdown>
         <BButton type="primary" class="note-readonly-preview__edit" @click="emit('edit')">
           <SvgIcon :src="icon.card_edit" size="16" aria-hidden="true" />
           {{ t('common.edit') }}
         </BButton>
-        <BDropdown v-if="menuOptions.length" trigger="click" align="right" :menu-options="menuOptions">
-          <BButton class="note-readonly-preview__more" :aria-label="t('common.more')">
-            <SvgIcon :src="icon.common.more" size="17" aria-hidden="true" />
-          </BButton>
-        </BDropdown>
       </div>
     </header>
 
@@ -84,6 +73,24 @@
           </div>
         </template>
         <article v-else class="note-readonly-preview__article">
+          <div v-if="variant === 'library'" class="note-readonly-preview__title-row">
+            <h2>{{ displayNote.title || t('note.untitled') }}</h2>
+            <InboxPendingBadge v-if="previewPending" />
+            <BButton
+              v-if="childCount > 0"
+              class="note-readonly-preview__child-count"
+              :aria-label="t('note.browseChildPages')"
+              @click="emit('browseChildren')"
+            >
+              {{ t('note.childPagesCount', { count: childCount }) }}
+              <SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
+            </BButton>
+            <div class="note-readonly-preview__meta" :class="{ 'is-compact': bookmark.isMobile }">
+              <NoteFormatBadge :type="displayNote.type" expanded />
+              <NoteInlineTags v-if="previewTags.length" :tags="previewTags" :compact="bookmark.isMobile" />
+              <span v-if="displayTime && !bookmark.isMobile" class="note-readonly-preview__time">{{ displayTime }}</span>
+            </div>
+          </div>
           <DrawingNoteEditor
             v-if="displayNote.type === 'drawing'"
             class="note-readonly-preview__drawing"
@@ -164,6 +171,7 @@
   import ContentSelectionMenu from '@/components/ContentSelectionMenu.vue';
   import ResourceReferenceSummary from '@/components/resourcePicker/ResourceReferenceSummary.vue';
   import { bookmarkStore } from '@/store';
+  import NoteFormatBadge from './NoteFormatBadge.vue';
   import NoteInlineTags from '@/components/noteLibrary/NoteInlineTags.vue';
   import { useNoteTags } from '@/composables/useNoteTags';
   import { resolveResourceRoute } from '@/utils/resourceNavigation';
@@ -236,6 +244,8 @@
   const props = withDefaults(
     defineProps<{
       noteId: string;
+      returnLabel?: string;
+      returnIconOnly?: boolean;
       readingSelection?: boolean;
       batchMode?: boolean;
       selected?: boolean;
@@ -259,7 +269,7 @@
   );
   const emit = defineEmits<{
     selectNote: [checked: boolean];
-    goLibrary: [];
+    closePreview: [];
     openPage: [page: PreviewBreadcrumbItem];
     edit: [];
     browseChildren: [];
@@ -712,17 +722,18 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--card-background);
+    background: var(--workspace-content, var(--card-background));
   }
 
   .note-readonly-preview__header {
     flex: 0 0 auto;
-    min-height: var(--ui-control-74, 74px);
+    box-sizing: border-box;
+    min-height: var(--ui-control-52, 52px);
     padding: var(--ui-space-8, 8px) var(--ui-space-16, 16px);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--ui-space-20, 20px);
+    gap: var(--ui-space-10, 10px);
     border-bottom: 1px solid var(--surface-border-color);
   }
 
@@ -751,6 +762,26 @@
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
 
+    .note-readonly-preview__return {
+      max-width: 42%;
+      flex: 0 0 auto;
+      gap: var(--ui-space-6, 6px);
+      padding: 0 var(--ui-space-6, 6px);
+      color: var(--desc-color);
+      font-size: var(--ui-font-13, 13px);
+      &:hover { color: var(--primary-color); }
+    }
+    .note-readonly-preview__divider {
+      border-left: 1px solid var(--surface-border-color);
+      height: var(--ui-space-16, 16px);
+    }
+    .note-readonly-preview__current {
+      min-width: 0;
+      color: var(--text-color);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 600;
+    }
+
     .note-readonly-preview__crumb.b_btn {
       min-width: 0;
       max-width: var(--ui-layout-180, 180px);
@@ -771,24 +802,23 @@
     }
 
     .note-readonly-preview__crumb-separator {
+      transform: rotate(-90deg);
       flex: 0 0 auto;
     }
   }
 
   .note-readonly-preview__title-row {
-    min-width: 0;
+    flex-wrap: wrap;
     gap: var(--ui-space-10, 10px);
-    margin-top: var(--ui-space-3, 3px);
+    margin-bottom: var(--ui-space-24, 24px);
 
     h2 {
-      min-width: 0;
+      width: 100%;
       margin: 0;
-      overflow: hidden;
+      overflow-wrap: anywhere;
       color: var(--text-color);
-      font-size: var(--ui-font-20, 20px);
-      line-height: var(--ui-layout-28, 28px);
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-size: var(--ui-font-24, 24px);
+      line-height: 1.4;
     }
   }
 
@@ -822,20 +852,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .note-readonly-preview__mode {
-    flex: 0 0 auto;
-    min-height: var(--ui-layout-22, 22px);
-    padding: var(--ui-space-1, 1px) var(--ui-space-8, 8px);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-5, 5px);
-    border: 1px solid var(--resource-note-color, #00a884);
-    border-radius: 999px;
-    color: var(--resource-note-color, #00a884);
-    background: var(--resource-note-soft-bg, #e9f8f4);
-    font-weight: 650;
   }
 
   .note-readonly-preview__actions {
@@ -880,7 +896,7 @@
     min-height: 0;
     flex: 1 1 auto;
     overflow: auto;
-    padding: 22px clamp(24px, 5vw, 68px) 40px;
+    padding: var(--ui-space-28, 28px) clamp(var(--ui-space-24, 24px), 4vw, var(--ui-space-56, 56px)) var(--ui-space-40, 40px);
   }
 
   // 参考栏宽度与视口无关，不能沿用按 vw 放大的阅读留白。
@@ -895,7 +911,7 @@
   }
 
   .note-readonly-preview__article {
-    width: min(100%, 1600px);
+    width: min(100%, 96ch);
     margin: 0 auto;
     color: var(--text-color);
   }

@@ -24,6 +24,7 @@ vi.mock('@/components/inbox/InboxPendingBadge.vue', () => ({ default: { template
 vi.mock('@/components/base/PinBadge.vue', () => ({ default: { template: '<i />' } }));
 vi.mock('@/components/noteLibrary/library/NoteFormatBadge.vue', () => ({ default: { template: '<i />' } }));
 vi.mock('@/components/noteLibrary/drawing/DrawingNoteThumbnail.vue', () => ({
+  __esModule: true,
   default: { props: ['content'], template: '<div class="drawing-note-thumbnail-stub" />' },
 }));
 vi.mock('@/components/tag/ResourceTagChip.vue', () => ({ default: { template: '<i />' } }));
@@ -155,6 +156,26 @@ describe('笔记卡片缩略图', () => {
     cleanup?.();
     cleanup = null;
     document.body.innerHTML = '';
+  });
+
+  it('列表展示图片和手绘预览，纯文字笔记不占用缩略图位置', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = createApp({
+      render: () => h('div', [
+        h(NoteListItem, { note: { id: 'list-photo', type: 'html', previewImageUrl: '/thumbnail.webp' } }),
+        h(NoteListItem, { note: { id: 'list-sketch', type: 'drawing' } }),
+        h(NoteListItem, { note: { id: 'list-text', type: 'markdown' } }),
+      ]),
+    });
+    app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
+    app.directive('click-log', {});
+    app.mount(host);
+    cleanup = () => app.unmount();
+
+    await vi.waitFor(() => expect(host.querySelector('.note-row-media img')?.getAttribute('src')).toBe('/fixture-small.webp'));
+    expect(host.querySelectorAll('.note-row-media')).toHaveLength(2);
+    await vi.waitFor(() => expect(host.querySelector('.note-row-media .drawing-note-thumbnail-stub')).not.toBeNull());
   });
 
   it('独立懒加载压缩图，失败后保留占位并且不读取原图', async () => {

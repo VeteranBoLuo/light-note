@@ -79,7 +79,7 @@
           <h3>{{ t('noteShare.currentLinks') }} <span v-if="records.length && !nextCursor && !pageHistory.length">{{ records.length }}</span></h3>
           <BButton v-if="records.length && !trashedNotes" size="small" :disabled="loading || submitting" @click="formOpen = true">{{ t('noteShare.newLink') }}</BButton>
         </div>
-        <BLoading v-if="loading" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading" inline loading :title="t('common.loading')" />
         <BButton v-else-if="listFailed" @click="loadRecords()">{{ t('common.retry') }}</BButton>
         <p v-else-if="!records.length" class="note-share-modal__empty">{{ t(trashedNotes ? 'noteShare.noTrashedRecords' : 'noteShare.noLinks') }}</p>
         <article v-for="record in records" v-else :key="record.id" class="note-share-modal__record" :class="{ 'is-recent': record.id === recentId }">

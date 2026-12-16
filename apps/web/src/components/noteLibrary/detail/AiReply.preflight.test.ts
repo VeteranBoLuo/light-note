@@ -160,38 +160,84 @@ describe('笔记 AI 流式失败恢复', () => {
 });
 
 describe('笔记 AI 侧栏与预览操作', () => {
-  it('补充要求默认折叠，折叠后草稿仍用于快捷处理和自定义处理', async () => {
+  it('快捷处理不会发送自定义草稿，返回后可单独提交', async () => {
     mocks.execute.mockResolvedValue(complete);
     const view = mount('<p>原正文</p>');
-    const toggle = view.host.querySelector<HTMLButtonElement>('button[aria-controls]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    toggle.click();
-    await nextTick();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const input = view.host.querySelector<HTMLTextAreaElement>('.ai-input textarea')!;
     input.value = '请保留原有结构';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    toggle.click();
     await nextTick();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     view.click();
     await vi.waitFor(() =>
       expect(view.host.querySelector('.output-footer button')?.hasAttribute('disabled')).toBe(false),
     );
-    expect(mocks.execute.mock.calls[0][0].input.instruction).toContain('请保留原有结构');
-    toggle.click();
+    expect(mocks.execute.mock.calls[0][0].input.instruction).not.toContain('请保留原有结构');
+    view.host.querySelector<HTMLButtonElement>('.ai-container > .ai-scope button')!.click();
     await nextTick();
     expect(input.value).toBe('请保留原有结构');
     view.host.querySelector<HTMLButtonElement>('.custom-process-btn')!.click();
     await vi.waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(2));
     expect(mocks.execute.mock.calls[1][0].input.operation).toBe('rewrite');
     expect(mocks.execute.mock.calls[1][0].input.instruction).toContain('请保留原有结构');
+    await vi.waitFor(() => expect(view.host.querySelector('.regenerate-btn')).not.toBeNull());
+    view.host.querySelector<HTMLButtonElement>('.regenerate-btn')!.click();
+    await vi.waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(3));
+    expect(mocks.execute.mock.calls[2][0].input.instruction).toBe(mocks.execute.mock.calls[1][0].input.instruction);
+    await nextTick();
+    view.host.querySelector<HTMLButtonElement>('.ai-container > .ai-scope button')!.click();
+    await nextTick();
+    expect(input.value).toBe('');
+  });
+
+  it.each([
+    ['html', '<p>原段</p><p>原段</p>', '<p>甲</p><p>乙</p>', '<p>原段</p><p>乙</p>'],
+    ['markdown', '原段\r\n\r\n原段', '甲\n\n乙', '原段\r\n\r\n乙'],
+  ])('按位置采用第二段修改，不误改相同的第一段 %s', async (type, original, content, expected) => {
+    mocks.execute.mockResolvedValue({ ...complete, result: { ...complete.result, content } });
+    const view = mount(original, type);
+    view.click();
+    await vi.waitFor(() => expect(view.host.querySelectorAll('.paragraph-change')).toHaveLength(2));
+    view.host.querySelectorAll<HTMLButtonElement>('.paragraph-change button')[1].click();
+    expect(view.note.content).toBe(expected);
+  });
+
+  it('段落调序时仅提供全文预览，不按下标局部替换', async () => {
+    mocks.execute.mockResolvedValue({ ...complete, result: { ...complete.result, content: '<p>乙</p><p>甲</p>' } });
+    const view = mount('<p>甲</p><p>乙</p>');
+    view.click();
+    await vi.waitFor(() => expect(view.host.querySelector('.output-body')?.textContent).toContain('乙'));
+    expect(view.host.querySelector('.paragraph-change')).toBeNull();
+  });
+
+  it('生成期间改过的正文不会被旧建议覆盖', async () => {
+    mocks.execute.mockResolvedValue(complete);
+    const view = mount('<p>原正文</p>');
+    view.click();
+    view.note.content = '<p>新内容</p>';
+    await vi.waitFor(() => expect(view.host.textContent).toContain('已有的 AI 建议'));
+    const apply = view.host.querySelector<HTMLButtonElement>('.output-footer button')!;
+    expect(apply.disabled).toBe(true);
+    apply.click();
+    expect(view.note.content).toBe('<p>新内容</p>');
+  });
+
+  it.each([['generateSummary', true], ['outline', true], ['continueWrite', false]])('插入 %s 保留原文', async (key, first) => {
+    mocks.execute.mockResolvedValue(complete);
+    const view = mount('<p>原正文</p>');
+    Array.from(view.host.querySelectorAll<HTMLButtonElement>('.action-btn')).find(button => button.textContent?.includes(key))!.click();
+    await vi.waitFor(() => expect(view.host.textContent).toContain('已有的 AI 建议'));
+    view.host.querySelector<HTMLButtonElement>('.output-footer button')!.click();
+    expect(mocks.execute.mock.calls[0][0]).toMatchObject({
+      skillId: 'note.transform_text', input: { text: '<p>原正文</p>' },
+    });
+    const result = complete.result.content;
+    expect(view.note.content).toBe(first ? result + '<p>原正文</p>' : '<p>原正文</p>' + result);
   });
 
   it('仅标题结果展示并应用标题，不出现替换正文操作', async () => {
     mocks.execute.mockResolvedValue({ ...complete, result: { kind: 'grounded_markdown', content: '更清楚的新标题' } });
     const view = mount('<p>保留原正文</p>');
-    view.host.querySelectorAll<HTMLButtonElement>('.action-btn')[1].click();
+    view.host.querySelectorAll<HTMLButtonElement>('.action-btn')[3].click();
     await vi.waitFor(() =>
       expect(view.host.querySelector('.output-footer button')?.hasAttribute('disabled')).toBe(false),
     );
