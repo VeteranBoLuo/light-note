@@ -195,6 +195,17 @@
     }
   }
 
+  @media (min-width: 768px) and (max-width: 1199px) {
+    .resource-center-section-bar {
+      margin-left: 0;
+    }
+
+    .section-nav-item {
+      padding-inline: var(--ui-space-6, 6px);
+      gap: var(--ui-space-4, 4px);
+    }
+  }
+
   @media (max-width: 767px) {
     .resource-center-section-bar {
       width: 100%;

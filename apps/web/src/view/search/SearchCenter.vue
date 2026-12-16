@@ -41,6 +41,9 @@
       accent="neutral"
       layout="workspace"
     >
+      <template #title-prefix>
+        <SvgIcon class="resource-page-emblem" :src="icon.resource.centerEmblem" size="36" aria-hidden="true" />
+      </template>
       <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #actions>
         <BButton v-if="showPublicScope" class="publications-entry" @click="openPublications">
@@ -213,7 +216,8 @@
                   <BButton
                     type="ghost"
                     icon-only
-                    :loading="viewState.loading"
+                    :disabled="viewState.loading"
+                    :aria-busy="viewState.loading || undefined"
                     :aria-label="t('resourceCenter.refresh')"
                     @click="refreshData()"
                   >
@@ -299,7 +303,7 @@
             @preview="previewShelfItem"
             @browse="browseAll"
           >
-            <BLoading v-if="viewState.loading && !shelfItems.length" loading inline :title="t('common.loading')" />
+            <BLoading v-if="viewState.loading && !shelfItems.length" :loading="!!queryHint" inline :title="queryHint" />
             <div v-else-if="viewState.error && !homePickerOpen" class="result-error-state" role="alert">
               <p>{{ viewState.error.message }}</p
               ><BButton @click="refreshData()">{{ t('common.retry') }}</BButton>
@@ -309,7 +313,9 @@
               <BButton type="primary" @click="inbox.openQuickCapture()">{{ t('inbox.quickCapture') }}</BButton>
             </div>
           </SearchShelf>
-          <main v-else class="result-panel">
+          <main v-else class="result-panel" :aria-busy="viewState.loading || viewState.loadingMore">
+            <span v-if="shouldShowLoadingSkeleton && queryHint === t('common.stillLoading')" role="status">{{ queryHint }}</span>
+            <BLoading v-if="queryHint && !shouldShowLoadingSkeleton" class="both-center is-refreshing" loading :title="queryHint" />
             <p v-if="publicSearchFailed" class="search-public-failure" role="status"
               >{{ t('publicResources.publicFailed') }}
               <BButton size="small" @click="refreshData()">{{ t('publicResources.retry') }}</BButton></p
@@ -320,12 +326,13 @@
               v-range-selection-scroll="rangeSelection"
               ref="resultScrollRef"
               class="result-scroll-area"
+              :inert="viewState.loading || undefined"
               @touchstart.passive="pullRefresh.onTouchStart"
               @touchmove="pullRefresh.onTouchMove"
               @touchend.passive="pullRefresh.onTouchEnd"
               @touchcancel.passive="pullRefresh.onTouchCancel"
             >
-              <TagMatchStrip v-if="!shouldShowLoadingSkeleton" :items="viewState.tagMatches" :keyword="queryState.keyword" @open="openTagMatch" />
+              <TagMatchStrip v-if="!shouldShowLoadingSkeleton" :items="viewState.tagMatches" :keyword="resultKeyword" @open="openTagMatch" />
 
               <div
                 v-if="shouldShowLoadingSkeleton"
@@ -383,7 +390,7 @@
                       <SearchResultItem
                         :item="item"
                         :type-label="getSearchTypeLabel(t, item.type)"
-                        :keyword="queryState.keyword"
+                        :keyword="resultKeyword"
                         :inspected="!bookmark.isMobile && activeInspectedResourceKey === getItemSelectionKey(item)"
                         :selected="isItemSelected(item)"
                         :batch-mode="batchMode"
@@ -408,7 +415,7 @@
                 <BButton type="primary" @click="refreshData()">{{ t('common.retry') }}</BButton>
               </div>
 
-              <div v-else class="empty-state">
+              <div v-else-if="!viewState.loading" class="empty-state">
                 <div class="empty-orbit">
                   <SvgIcon :src="icon.navigation.phone_search" size="31" aria-hidden="true" />
                 </div>
@@ -452,7 +459,7 @@
                 ref="resultLoadSentinel"
                 class="result-load-sentinel"
               >
-                <BLoading v-if="viewState.loadingMore" inline loading :title="t('common.loading')" />
+                <BLoading v-if="viewState.loadingMore" inline :loading="!!appendHint" :title="appendHint" />
                 <BButton v-else size="small" @click="loadMoreResults">{{ t('common.loadMore') }}</BButton>
               </div>
               <div v-if="appendError" role="alert"
@@ -461,7 +468,7 @@
             </div>
           </main>
 
-          <aside v-if="!bookmark.isMobile && !exploring" v-auto-scrollbar class="resource-inspector-pane">
+          <aside v-if="!bookmark.isMobile && !exploring" v-auto-scrollbar class="resource-inspector-pane" :inert="viewState.loading || undefined">
             <PublicResourceReader
               v-if="inspectedResource?.origin === 'public'"
               :key="inspectedResource.id"
@@ -588,7 +595,7 @@
           <BButton :disabled="!hasActiveAdvancedFilters" @click="clearAdvancedFilters">
             {{ t('resourceCenter.clearFilters') }}
           </BButton>
-          <BButton type="primary" :loading="viewState.loading" @click="mobileFilterVisible = false">{{
+          <BButton type="primary" @click="mobileFilterVisible = false">{{
             t('resourceCenter.discover.apply', { count: filteredResultTotal })
           }}</BButton>
         </div>
@@ -691,7 +698,8 @@
       </template>
       <template #actions>
         <BButton
-          :disabled="selectionStore.busy || viewState.loading || (!allMatchingActive && !batchResultTotal)"
+          :disabled="selectionStore.busy || (!allMatchingActive && !batchResultTotal)"
+          :inert="viewState.loading || undefined"
           :title="allMatchingActive ? undefined : t('resourceSelection.matchingScope')"
           @click="toggleSelectAllMatching()"
           >{{ matchingActionLabel }}</BButton
@@ -782,6 +790,7 @@
   } from '@/api/search.ts';
   import { bookmarkStore, inboxStore, useUserStore } from '@/store';
   import { updatePreference } from '@/utils/savePreference';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { recordOperation } from '@/api/commonApi.ts';
   import SearchResultItemComp from '@/components/searchCenter/SearchResultItem.vue';
@@ -864,7 +873,6 @@
 
   const SEARCH_VIEW_STORAGE_KEY = 'resource-center-view-mode';
   const SEARCH_QUERY_KEYS = ['q', 'type', 'sort', 'view', 'tags', 'date', 'untagged', 'public', 'browse'] as const;
-  const SKELETON_DELAY_MS = 140;
   const syncTimer = ref<number | null>(null);
   const isRouteApplying = ref(false);
   const mobileFilterVisible = ref(false);
@@ -881,14 +889,12 @@
     set: (value) => (value ? selectionStore.start('search', buildNoteDetailRequestScope(user)) : selectionStore.end()),
   });
   const tagSearch = ref('');
-  const showLoadingSkeleton = ref(false);
   const browse = ref(false);
   const homePickerOpen = ref(false);
   const visits = ref<DeskVisit[]>([]);
   const historyCount = ref(0);
   const shelfItems = ref<DisplaySearchItem[]>([]);
   const popularTags = ref<string[]>([]);
-  let skeletonTimer: number | null = null;
   const resultScrollRef = ref<HTMLElement | null>(null);
 
   /*
@@ -968,7 +974,7 @@
     error: null,
   });
 
-  const refreshLoadedResults = () => loadData(true, SKELETON_DELAY_MS, false, true, true);
+  const refreshLoadedResults = () => loadData({ force: true, silent: true, preserveLoaded: true });
   const selectionSession = useResourceSelection(
     'search',
     computed(() => viewState.rawItems.filter((item) => item.origin !== 'public' && isTaggableResourceType(item.type))),
@@ -1026,18 +1032,21 @@
     { value: '365d', label: t('resourceCenter.date.day365') },
   ]);
 
-  const mappedItems = computed(() => mapDisplayItems(viewState.rawItems, queryState.keyword));
-  // 当前没有可复用结果时立即展示骨架屏，避免请求完成前短暂落入“没有匹配内容”空状态。
-  // 已经存在结果时仍保留延迟骨架，减少快速刷新造成的整块闪烁。
+  const fetchingResults = ref(false);
+  const queryHint = useLoadingHint(() => fetchingResults.value && viewState.loading);
+  const appendHint = useLoadingHint(() => viewState.loadingMore);
   const shouldShowLoadingSkeleton = computed(
-    () => viewState.loading && (!viewState.rawItems.length || showLoadingSkeleton.value),
+    () => !!queryHint.value && !viewState.rawItems.length && !viewState.tagMatches.length,
   );
-
+  // 请求期间沿用上次结果的分组和高亮词，避免新条件把旧列表提前过滤为空。
+  const resultKeyword = ref('');
+  const resultTypes = ref<SearchCenterType[]>([]);
+  const mappedItems = computed(() => mapDisplayItems(viewState.rawItems, resultKeyword.value));
   const selectedTypes = computed<SearchCenterType[]>(() =>
     queryState.types.length ? queryState.types : [...SEARCH_CENTER_TYPE_LIST],
   );
   // 搜索结果始终按资源类型分组；每组内部沿用服务端返回的相关度/排序顺序，避免搜索后丢失分组标题。
-  const visibleGroups = computed(() => buildVisibleGroups(mappedItems.value, selectedTypes.value));
+  const visibleGroups = computed(() => buildVisibleGroups(mappedItems.value, resultTypes.value));
 
   const allVisibleItems = computed(() => visibleGroups.value.flatMap((group) => group.items));
   const inspectedResourceKey = ref('');
@@ -1540,26 +1549,18 @@
     return { ...result, publicSearchFailed: usingPersonalFallback };
   }
 
-  /**
-   * @param silent 下拉刷新用：不进 loading、不排骨架屏定时器，旧结果留在屏幕上，
-   *   顶部指示器负责表达进度。游标仍要重置（刷新等于回到第一页），
-   *   但 rawItems 不清空，请求失败时结果原样保留。
-   */
-  async function loadData(
-    force = false,
-    skeletonDelayMs = SKELETON_DELAY_MS,
-    append = false,
-    silent = false,
-    preserveLoaded = false,
-  ) {
+  // 下拉刷新只用顶部指示器。重置游标，失败时恢复分页并保留原结果。
+  async function loadData({ force = false, append = false, silent = false, preserveLoaded = false } = {}) {
     const returnSnapshot = !append
       ? readSearchReturn(searchReturnScope.value, route.fullPath, effectiveView.value)
       : null;
     const loadedCount = returnSnapshot?.loadedCount ?? (preserveLoaded ? viewState.rawItems.length : 0);
+    if (silent && (viewState.loading || viewState.loadingMore)) return false;
     if (append && (exploring.value || viewState.loading || viewState.loadingMore || !viewState.hasMore)) return false;
     const loadingShelf = showShelf.value;
     const seq = append ? requestSeq : ++requestSeq;
     if (!append) {
+      fetchingResults.value = !silent;
       appendError.value = false;
       usingPersonalFallback = false;
       publicSearchFailed.value = false;
@@ -1587,11 +1588,6 @@
       viewState.error = null;
       viewState.nextCursor = null;
       viewState.hasMore = false;
-      showLoadingSkeleton.value = false;
-      if (skeletonTimer !== null) window.clearTimeout(skeletonTimer);
-      skeletonTimer = window.setTimeout(() => {
-        if (seq === requestSeq && viewState.loading) showLoadingSkeleton.value = true;
-      }, skeletonDelayMs);
     }
     try {
       await publicScope.ensure();
@@ -1662,6 +1658,10 @@
       }
       if (seq !== requestSeq) return false;
       const normalizedItems = normalizeSearchResultItems(res);
+      if (!append) {
+        resultKeyword.value = queryState.keyword;
+        resultTypes.value = [...selectedTypes.value];
+      }
       viewState.rawItems = append
         ? mergeResourcePage(viewState.rawItems, normalizedItems, (item) => getItemSelectionKey(item))
         : normalizedItems;
@@ -1683,7 +1683,6 @@
       if (returnSnapshot) {
         // The real result nodes must replace the loading skeleton before measuring anchors.
         viewState.loading = false;
-        showLoadingSkeleton.value = false;
         await nextTick();
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         if (
@@ -1747,9 +1746,7 @@
       return false;
     } finally {
       if (seq === requestSeq) {
-        if (skeletonTimer !== null) window.clearTimeout(skeletonTimer);
-        skeletonTimer = null;
-        showLoadingSkeleton.value = false;
+        fetchingResults.value = false;
         viewState.loading = false;
         viewState.loadingMore = false;
         if (loadSucceeded) void setupResultLoadObserver();
@@ -1762,7 +1759,7 @@
     return loadMoreResults();
   }
   function loadMoreResults() {
-    return loadData(false, 0, true);
+    return loadData({ append: true });
   }
 
   async function setupResultLoadObserver() {
@@ -1780,12 +1777,16 @@
     resultLoadObserver.observe(sentinel);
   }
 
+  let queryInterrupted = false;
   function syncQueryNow() {
     if (syncTimer.value) clearTimeout(syncTimer.value);
     syncTimer.value = null;
     const query = buildQueryPayload();
     if (isSameSearchQuery(query)) {
-      viewState.loading = false;
+      if (queryInterrupted) {
+        queryInterrupted = false;
+        void loadData();
+      } else if (!fetchingResults.value) viewState.loading = false;
       return;
     }
     viewState.loading = true;
@@ -1800,6 +1801,11 @@
 
   function syncQueryDebounced() {
     if (syncTimer.value) clearTimeout(syncTimer.value);
+    // 防抖内不接收上一个关键词的结果。若退回原 URL，需要补取被中断的查询。
+    if (fetchingResults.value) queryInterrupted = true;
+    fetchingResults.value = false;
+    requestSeq++;
+    viewState.loadingMore = false;
     if (queryState.keyword.trim()) browse.value = true;
     reconcileImplicitSortForKeyword();
     viewState.loading = true;
@@ -1982,7 +1988,7 @@
     if (!silent) viewState.loading = true;
     try {
       await nextTick();
-      await Promise.all([loadData(true, SKELETON_DELAY_MS, false, silent), publication.refresh()]);
+      await Promise.all([loadData({ force: true, silent }), publication.refresh()]);
     } catch (error) {
       if (silent) throw error;
     }
@@ -1991,7 +1997,7 @@
   useDeskChanges(user, ({ opened }) => {
     if (!showShelf.value || JSON.stringify(opened) === JSON.stringify(visits.value)) return;
     // 只更新首页，保留当前筛选、分页和检查器。
-    void loadData(true, SKELETON_DELAY_MS, false, true).catch(() => {});
+    void loadData({ force: true, silent: true }).catch(() => {});
   });
 
   function openItem(item: DisplaySearchItem) {
@@ -2514,7 +2520,8 @@
         summaryTotals.value = { bookmark: 0, note: 0, file: 0, tag: 0, todo: 0 };
         personalSummaryTotals.value = {};
       }
-      const priorTarget = dataTarget;
+      const priorTarget = queryInterrupted ? null : dataTarget;
+      queryInterrupted = false;
       applyRouteState(identityChanged);
       dataTarget = JSON.stringify([
         showShelf.value,
@@ -2536,7 +2543,7 @@
         return;
       }
       if (!identityChanged && priorTarget === dataTarget && !isInitialRouteLoad) {
-        viewState.loading = false;
+        if (!fetchingResults.value) viewState.loading = false;
         nextTick(() => {
           const root = resultScrollRef.value;
           const active = root?.querySelector<HTMLElement>('.result-item--inspected');
@@ -2553,7 +2560,7 @@
       if (isInitialRouteLoad) clearGlobalSearchCache();
       const force = isInitialRouteLoad || identityChanged;
       isInitialRouteLoad = false;
-      void loadData(force);
+      void loadData({ force });
     },
     { immediate: true },
   );
@@ -2624,7 +2631,6 @@
 
   onBeforeUnmount(() => {
     if (syncTimer.value) clearTimeout(syncTimer.value);
-    if (skeletonTimer !== null) window.clearTimeout(skeletonTimer);
     requestSeq += 1;
     resultLoadObserver?.disconnect();
   });
@@ -2735,7 +2741,7 @@
     column-gap: var(--ui-space-22, 22px);
     height: 100%;
     box-sizing: border-box;
-    padding: var(--ui-space-14, 14px) var(--ui-space-36, 36px) var(--ui-space-20, 20px);
+    padding: 0 var(--workspace-gutter) var(--ui-space-20, 20px);
     overflow: hidden;
     &.exploring {
       display: block;
@@ -3030,6 +3036,7 @@
   }
   .result-panel {
     .workspace-open-surface();
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -3103,8 +3110,15 @@
     }
   }
   @media (max-width: 1199px) {
+    .return-home {
+      margin-left: 0;
+      gap: var(--ui-space-4, 4px);
+
+      .b_btn {
+        padding-inline: var(--ui-space-4, 4px);
+      }
+    }
     .search-layout {
-      padding-inline: var(--ui-space-12, 12px);
       column-gap: var(--ui-space-12, 12px);
       --list-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) var(--ui-layout-108, 108px);
     }

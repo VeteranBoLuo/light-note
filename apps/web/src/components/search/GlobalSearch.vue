@@ -42,7 +42,7 @@
             ref="bodyRef"
             v-auto-scrollbar
             class="global-search-dialog__body"
-            :class="{ 'is-loading': loading }"
+            :class="{ 'is-loading': hint && !items.length }"
             :aria-busy="loading"
           >
             <section v-if="featureMatches.length" class="global-search-group global-search-features" data-gs-group>
@@ -84,7 +84,8 @@
               </div>
               <p v-else class="global-search-featured__empty">{{ t('featureShortcut.rootEmpty') }}</p>
             </section>
-            <div v-if="loading" class="global-search__loading" aria-hidden="true">
+            <BLoading v-if="hint && (items.length || hint === t('common.stillLoading'))" inline loading :title="hint" />
+            <div v-if="loading && !items.length" v-show="hint" class="global-search__loading" aria-hidden="true">
               <section v-for="group in 3" :key="group" class="global-search-group">
                 <h3 class="global-search__skeleton global-search__skeleton-heading"></h3>
                 <div v-for="row in 3" :key="row" class="global-search__skeleton-row">
@@ -105,7 +106,7 @@
             </div>
 
             <template v-else-if="suggestGroups.length">
-              <section v-for="group in suggestGroups" :key="group.type" class="global-search-group" data-gs-group>
+              <section v-for="group in suggestGroups" :key="group.type" class="global-search-group" data-gs-group :inert="loading || undefined">
                 <h3>{{ getGroupLabel(group.type) }}</h3>
                 <div
                   v-for="item in group.items"
@@ -123,7 +124,7 @@
                     <span class="global-search-result__dot" :class="`is-${item.type}`"></span>
                     <span class="global-search-result__main">
                       <span class="global-search-result__title-row">
-                        <span class="global-search-result__title" v-html="highlightKeyword(item.title, keyword, item.titleMatch)"></span>
+                        <span class="global-search-result__title" v-html="highlightKeyword(item.title, resultKeyword, item.titleMatch)"></span>
                         <span v-if="item.origin === 'public'" class="global-search-public-badge"
                           >{{ t('publicResources.public') }} · {{ item.publicResource?.author.name }}</span
                         >
@@ -135,13 +136,13 @@
                             show-hash
                             max-width="var(--ui-layout-100, 100px)"
                           >
-                            <template #label><span v-html="highlightKeyword(tag.name, keyword)"></span></template>
+                            <template #label><span v-html="highlightKeyword(tag.name, resultKeyword)"></span></template>
                           </ResourceTagChip>
                         </span>
                       </span>
                       <span
                         class="global-search-result__description"
-                        v-html="highlightKeyword(getItemDescription(item), keyword, false)"
+                        v-html="highlightKeyword(getItemDescription(item), resultKeyword, false)"
                       ></span>
                     </span>
                   </BButton>
@@ -199,10 +200,12 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import QuickSearchHeader from './QuickSearchHeader.vue';
   import { clearGlobalSearchCache } from '@/api/searchCache';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { useI18n } from 'vue-i18n';
   import { vAutoScrollbar } from '@/directives/autoScrollbar';
   import { useRoute, useRouter } from 'vue-router';
@@ -249,6 +252,8 @@
   const {
     items,
     loading,
+    fetching,
+    lastKeyword,
     failed: searchError,
     publicFailed,
     schedule,
@@ -259,13 +264,15 @@
     suggestLayout: 'grouped',
     allowPublicScope: true,
   });
+  const hint = useLoadingHint(() => fetching.value);
   const trimmedKeyword = computed(() => keyword.value.trim());
   /**
    * 有关键词时，组的先后按每组最匹配的那一条排（服务端已按相关度排序），组内条数与顺序不变；
    * 未输入时保持固定顺序，位置稳定、好记。
    */
+  const resultKeyword = computed(() => loading.value ? lastKeyword.value : keyword.value);
   const suggestGroups = computed(() => {
-    const searching = Boolean(trimmedKeyword.value);
+    const searching = Boolean(resultKeyword.value);
     const order = searching
       ? [...new Set([...items.value.map((item) => item.type), ...GROUP_ORDER])]
       : [...GROUP_ORDER];
@@ -305,10 +312,11 @@
   const placeholder = computed(() =>
     route.path.includes('/search') ? t('resourceCenter.continueSearch') : t('featureShortcut.placeholder'),
   );
-  const flatItems = computed(() => suggestGroups.value.flatMap((group) => group.items));
+  const flatItems = computed(() => loading.value ? [] : suggestGroups.value.flatMap((group) => group.items));
   /** 键盘导航顺序：功能（或最近上线）在前，资料在后。 */
   const navCount = computed(() => featureNavItems.value.length + flatItems.value.length);
   function navIndexOf(item: SearchResultItem) {
+    if (loading.value) return -1;
     const index = flatItems.value.indexOf(item);
     return index < 0 ? -1 : featureNavItems.value.length + index;
   }
@@ -470,12 +478,14 @@
     });
   }
   function openItem(item: SearchResultItem) {
+    if (loading.value) return;
     const from = route.fullPath;
     close({ restoreFocus: false });
     if (item.origin === 'public') navigateToSearchResult(router, item, { publicReturnPath: from });
     else navigateToSearchResult(router, item);
   }
   function locateItem(item: SearchResultItem) {
+    if (loading.value) return;
     close({ restoreFocus: false });
     recordOperation({
       module: '全局搜索',

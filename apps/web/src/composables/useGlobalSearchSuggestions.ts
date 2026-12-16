@@ -27,6 +27,7 @@ export function useGlobalSearchSuggestions(
   const publicFailed = ref(false);
   const items = ref<SearchResultItem[]>([]);
   const loading = ref(false);
+  const fetching = ref(false);
   const failed = ref(false);
   const hasMore = ref(false);
   const lastKeyword = ref('');
@@ -36,6 +37,7 @@ export function useGlobalSearchSuggestions(
   let controller: AbortController | null = null;
 
   function cancelPending() {
+    fetching.value = false;
     if (debounceTimer !== null) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
@@ -68,6 +70,7 @@ export function useGlobalSearchSuggestions(
     controller = new AbortController();
     const signal = controller.signal;
     loading.value = true;
+    fetching.value = true;
     failed.value = false;
 
     try {
@@ -119,7 +122,10 @@ export function useGlobalSearchSuggestions(
       lastKeyword.value = normalized;
       console.warn('[globalSearch] suggestions failed');
     } finally {
-      if (seq === requestSeq) loading.value = false;
+      if (seq === requestSeq) {
+        fetching.value = false;
+        loading.value = false;
+      }
     }
   }
 
@@ -132,6 +138,7 @@ export function useGlobalSearchSuggestions(
     cancelPending();
     requestSeq += 1;
     loading.value = true;
+    failed.value = publicFailed.value = false;
     debounceTimer = window.setTimeout(() => {
       debounceTimer = null;
       void run(normalized);
@@ -153,13 +160,14 @@ export function useGlobalSearchSuggestions(
       refresh: async () => {
         const keyword = lastKeyword.value;
         reset();
+        const revision = requestSeq;
         await publicScope.ensure(true);
-        await run(keyword);
+        if (revision === requestSeq) await run(keyword);
       },
     });
   }
 
-  onBeforeUnmount(cancelPending);
+  onBeforeUnmount(reset);
 
-  return { items, loading, failed, publicFailed, hasMore, lastKeyword, schedule, run, reset };
+  return { items, loading, fetching, failed, publicFailed, hasMore, lastKeyword, schedule, run, reset };
 }

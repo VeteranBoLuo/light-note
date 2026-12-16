@@ -16,14 +16,20 @@
       </InlineReceipt>
     </template>
     <template #actions>
-      <BButton type="text" :disabled="listLocked" @click="shareRecordsOpen = true">{{ $t('noteShare.trashedRecords') }}</BButton>
-      <BButton :loading="restoringAll" :disabled="!trashTotal || listLocked" @click="confirmRestoreAll">
+      <BButton type="text" :disabled="actionPending" @click="shareRecordsOpen = true">{{ $t('noteShare.trashedRecords') }}</BButton>
+      <BButton
+        :loading="restoringAll"
+        :disabled="!trashTotal || listLocked"
+        :aria-busy="restoringAll || refreshingTrash || undefined"
+        @click="confirmRestoreAll"
+      >
         {{ $t('trash.restoreAll') }}
       </BButton>
       <BButton
         type="secondary"
         class="trash-danger-outline"
         :loading="emptyingAll"
+        :aria-busy="emptyingAll || refreshingTrash || undefined"
         :disabled="!trashTotal || listLocked"
         @click="confirmEmptyAll"
       >
@@ -81,8 +87,8 @@
         </BInput>
       </div>
 
-      <BLoading :loading="loading || scopePending" class="trash-loading-area">
-        <div v-if="failed && !items.length" class="trash-empty-state" role="status">
+      <BLoading :loading="!!listHint" :title="listHint" class="trash-loading-area">
+        <div v-if="failed && !items.length && !scopePending" class="trash-empty-state" role="status">
           <SvgIcon :src="icon.message.warning" size="28" />
           <strong>{{ $t('trash.loadFailed') }}</strong>
           <BButton @click="retry">{{ $t('common.retry') }}</BButton>
@@ -95,10 +101,12 @@
         </div>
 
         <div
-          v-else-if="bookmark.isMobile"
+          v-else-if="bookmark.isMobile && items.length"
           ref="mobileScroll"
           v-auto-scrollbar
           class="trash-mobile-scroll"
+          :inert="loading || scopePending || undefined"
+          :aria-busy="loading || scopePending || loadingMore"
           @scroll.passive="checkMobileScroll"
         >
           <MobileListSurface class="trash-mobile-list" :aria-label="$t('trash.title')">
@@ -151,7 +159,7 @@
             </MobileListRow>
           </MobileListSurface>
           <div v-if="loadingMore" class="trash-list-feedback" role="status"
-            ><BLoading inline :loading="true" :title="$t('common.loading')"
+            ><BLoading inline :loading="!!moreHint" :title="moreHint"
           /></div>
           <div v-else-if="loadMoreFailed" class="trash-list-feedback" role="status">
             <span>{{ $t('trash.loadMoreFailed') }}</span
@@ -163,8 +171,10 @@
         </div>
 
         <BTable
-          v-else
+          v-else-if="items.length"
           class="trash-table"
+          :inert="loading || scopePending || undefined"
+          :aria-busy="loading || scopePending || loadingMore"
           :data="items"
           :columns="columns"
           row-key="key"
@@ -176,7 +186,8 @@
           :selected-rows="selectedIds"
           :selection-disabled="listLocked"
           :loading="loadingMore"
-          :loading-text="$t('common.loading')"
+          :show-loading-indicator="!!moreHint"
+          :loading-text="moreHint"
           :has-more="hasMore && !loadMoreFailed && !listLocked"
           @selection-change="selectedIds = $event"
           @load-more="loadMore"
@@ -322,6 +333,7 @@
 
 <script setup lang="ts">
   import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
@@ -391,6 +403,11 @@
     confirmEmptyAll,
   } = useTrash();
 
+  const listHint = useLoadingHint(() => loading.value);
+  const moreHint = useLoadingHint(() => loadingMore.value);
+  const refreshingTrash = computed(
+    () => !!trashTotal.value && !actionPending.value && !failed.value && (loading.value || scopePending.value),
+  );
   const hasQuery = computed(() => Boolean(filterType.value || keyword.value.trim()));
   const retentionText = computed(() => {
     const text =
@@ -451,7 +468,7 @@
         icon: icon.filterPanel.check,
         disabled: listLocked.value || !items.value.length,
       },
-      { key: 'share-records', label: t('noteShare.trashedRecords'), icon: icon.share, disabled: listLocked.value },
+      { key: 'share-records', label: t('noteShare.trashedRecords'), icon: icon.share, disabled: actionPending.value },
       {
         key: 'restore-all',
         label: t('trash.restoreAll'),
@@ -479,7 +496,7 @@
     leadingActionLabel: () => (mobileBatchMode.value ? t('common.cancel') : ''),
     showNotification: false,
     onAuxiliaryAction: () => {
-      if (listLocked.value) return;
+      if (actionPending.value || (mobileBatchMode.value && listLocked.value)) return;
       if (mobileBatchMode.value) toggleAllMobile();
       else {
         activeMobileItem.value = null;
@@ -697,12 +714,12 @@
     color: var(--workspace-purple-text, var(--primary-color));
   }
   .trash-delete.b_btn:enabled,
-  .trash-danger-outline.b_btn:where(:enabled, .loading) {
+  .trash-danger-outline.b_btn:where(:enabled, .loading, [aria-busy='true']) {
     color: var(--danger-color);
   }
   .trash-danger-outline.b_btn {
     --btn-padding: var(--ui-space-10, 10px);
-    &:where(:enabled, .loading) {
+    &:where(:enabled, .loading, [aria-busy='true']) {
       border-color: var(--danger-color);
       background: transparent;
     }

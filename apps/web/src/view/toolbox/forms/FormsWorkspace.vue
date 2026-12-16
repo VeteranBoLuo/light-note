@@ -54,7 +54,7 @@
       <p v-if="listError" class="collection-error" role="alert"
         >{{ listError }}<BButton @click="loadList">{{ t('collectionForms.retry') }}</BButton></p
       >
-      <BLoading v-else-if="listLoading && !forms.length" inline loading :title="t('collectionForms.loading')" />
+      <BLoading delayed v-else-if="listLoading && !forms.length" inline loading :title="t('collectionForms.loading')" />
       <template v-else-if="!forms.length">
         <p class="collection-muted" role="status">
           {{ t(hasListFilters || route.query.tagId ? 'collectionForms.noMatchingForms' : 'collectionForms.emptyForms') }}
@@ -81,7 +81,7 @@
       <p v-if="error" class="collection-error" role="alert"
         >{{ error }}<BButton @click="reloadCurrent">{{ t('collectionForms.reload') }}</BButton></p
       >
-      <BLoading v-if="loading && !form" inline loading :title="t('collectionForms.loadingForm')" />
+      <BLoading delayed v-if="loading && !form" inline loading :title="t('collectionForms.loadingForm')" />
       <div
         v-else-if="form && definition"
         class="collection-detail-content collection-stack"
@@ -266,7 +266,7 @@
             ><BButton @click="loadResponses">{{ t('collectionForms.retry') }}</BButton></div
           >
           <div v-if="!responses.length && !responseError" class="collection-records-empty" role="status">
-            <BLoading v-if="responsesLoading" inline loading :title="t('collectionForms.loadingResponses')" />
+            <BLoading delayed v-if="responsesLoading" inline loading :title="t('collectionForms.loadingResponses')" />
             <span v-else class="collection-empty-icon"><SvgIcon :src="icon.contextMenu.inbox" size="30" /></span>
             <h3 v-if="!responsesLoading">{{
               t(filteredResponses ? 'collectionForms.emptyResponses' : 'collectionForms.noResponsesYet')
@@ -2085,7 +2085,7 @@
   }
   @media (max-width: 767px) {
     .collection-page-header {
-      margin: var(--ui-space-10, 10px) var(--ui-space-16, 16px);
+      margin: 0;
     }
     .collection-detail {
       padding-top: var(--ui-space-4, 4px);

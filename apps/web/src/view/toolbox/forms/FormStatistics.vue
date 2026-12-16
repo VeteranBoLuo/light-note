@@ -6,9 +6,9 @@
         ><BButton :loading="loading" @click="load">{{ t('collectionForms.retry') }}</BButton></template
       ></ToolboxFeedback
     >
-    <ToolboxFeedback v-if="loading && !data" state="loading" :title="t('collectionForms.loadingStatistics')" />
+    <ToolboxFeedback v-if="loading && !data" state="loading" delayed :title="t('collectionForms.loadingStatistics')" />
     <template v-if="data">
-      <BLoading class="collection-stat-loading" :loading="loading" :title="t('collectionForms.loadingStatistics')">
+      <BLoading delayed class="collection-stat-loading" :loading="loading" :title="t('collectionForms.loadingStatistics')">
         <div class="collection-stat-summary">
           <div v-for="(key, index) in ['total', 'valid', 'spam']" :key="key"
             ><span>{{ t('collectionForms.' + ['allResponses', 'validResponses', 'spam'][index]) }}</span
@@ -154,7 +154,7 @@
             }}</BButton></template
           ></ToolboxFeedback
         >
-        <BLoading class="collection-text-results" :loading="textLoading" :title="t('common.loading')">
+        <BLoading delayed class="collection-text-results" :loading="textLoading" :title="t('common.loading')">
           <ToolboxFeedback v-if="!textLoading && !textRows.length && !textError">{{
             t('collectionForms.emptyTextAnswers')
           }}</ToolboxFeedback>

@@ -2,6 +2,7 @@
   <div
     ref="panelRef"
     class="resource-picker-panel"
+    :aria-busy="loading || loadingMore"
     :class="{
       'is-inline': inline,
       'has-search': showSearch,
@@ -37,7 +38,7 @@
       <BButton
         size="small"
         :loading="collecting"
-        :disabled="disabled || (selectAllMatching ? loading || !resultTotal : !selectableFlatItems.length)"
+        :disabled="disabled || staleResults || (selectAllMatching ? loading || !resultTotal : !selectableFlatItems.length)"
         @click="selectCurrentResults"
       >
         {{
@@ -52,6 +53,7 @@
     </div>
     <p v-if="collectionError" class="resource-picker-panel__load-error" role="alert">{{ collectionError }}</p>
 
+    <span v-if="searchHint && flatOptions.length" class="resource-picker-panel__hint" role="status">{{ searchHint }}</span>
     <div v-if="searchFailed" class="resource-picker-panel__load-error" role="alert">
       <span>{{ t('toolbox.workbench.resourceSearchFailed') }}</span>
       <BButton size="small" @click="retryInitialSearch">{{ t('common.retry') }}</BButton>
@@ -62,6 +64,7 @@
       ref="virtualListRef"
       class="resource-picker-panel__virtual-list"
       role="listbox"
+      :inert="staleResults || undefined"
       :items="virtualOptions"
       item-key="key"
       :total-count="virtualTotalCount"
@@ -69,7 +72,8 @@
       :gap="multiSelect ? 8 : 2"
       :overscan="7"
       :loading="loadingMore"
-      :loading-text="t('common.loading')"
+      :show-loading-indicator="!!moreHint"
+      :loading-text="moreHint"
       :has-more="hasMore && !loadMoreFailed"
       :scroll-mode="pageScroll ? 'ancestor' : 'self'"
       @load-more="loadMore"
@@ -133,7 +137,7 @@
         </BButton>
       </template>
     </BVirtualList>
-    <span v-else-if="virtualizedMode && loading" class="resource-picker-panel__hint">{{ t('ai.searching') }}</span>
+    <span v-else-if="virtualizedMode && loading" v-show="searchHint" class="resource-picker-panel__hint">{{ searchHint }}</span>
     <span v-else-if="virtualizedMode" class="resource-picker-panel__hint">{{ t('ai.noContext') }}</span>
 
     <div
@@ -142,6 +146,7 @@
       v-auto-scrollbar
       class="resource-picker-panel__results"
       role="listbox"
+      :inert="staleResults || undefined"
       @scroll.passive="handleResultsScroll"
     >
       <BButton
@@ -237,7 +242,7 @@
           </span>
         </BButton>
       </template>
-      <span v-if="loading && !flatOptions.length" class="resource-picker-panel__hint">{{ t('ai.searching') }}</span>
+      <span v-if="loading && !flatOptions.length" v-show="searchHint" class="resource-picker-panel__hint">{{ searchHint }}</span>
       <span v-else-if="!flatOptions.length" class="resource-picker-panel__hint">{{ t('ai.noContext') }}</span>
     </div>
     <div v-if="virtualizedMode && loadMoreFailed" class="resource-picker-panel__load-error" role="status">
@@ -248,6 +253,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -376,6 +382,7 @@
   const {
     results,
     loading,
+    debouncing,
     searchFailed,
     loadingMore,
     loadMoreFailed,
@@ -399,6 +406,8 @@
     exhaustive: props.exhaustive,
     singleTypePageSize: props.singleTypePageSize,
   });
+  const searchHint = useLoadingHint(() => loading.value && !debouncing.value, 'ai.searching');
+  const moreHint = useLoadingHint(() => loadingMore.value);
   const virtualizedMode = computed(
     () => props.exhaustive || (props.exhaustiveSingleType && (props.allowedTypes || []).length === 1),
   );
@@ -521,7 +530,7 @@
 
   async function moveActive(offset: number) {
     const optionCount = flatOptions.value.length;
-    if (!optionCount) return;
+    if (staleResults.value || !optionCount) return;
     activeIndex.value = (activeIndex.value + offset + optionCount) % optionCount;
     await nextTick();
     if (virtualizedMode.value) {
@@ -555,13 +564,13 @@
     props.disabled || (scopeSelected(item) ? !props.multiSelect : props.scopesDisabled === true);
 
   function chooseResource(item: ResourcePickerItem) {
-    if (resourceDisabled(item)) return;
+    if (staleResults.value || resourceDisabled(item)) return;
     if (props.multiSelect && resourceSelected(item)) emit('deselect', item);
     else emit('select', item);
   }
 
   function chooseScope(scope: AiScopeRef) {
-    if (scopeDisabled(scope)) return;
+    if (staleResults.value || scopeDisabled(scope)) return;
     if (props.multiSelect && scopeSelected(scope)) emit('deselect-scope', scope);
     else emit('select-scope', scope);
   }
@@ -583,13 +592,17 @@
     );
   });
 
+  // 置顶项已按新关键词在本地过滤，可直接选择。没有置顶项时才保留上次远端结果占位。
+  const remoteItems = computed(() => loading.value && pinned.value.length ? [] : results.value);
+  const staleResults = computed(() => loading.value && remoteItems.value.length > 0);
+
   // 结果已按类型顺序排好,这里只做切分;下标接在置顶项之后,供键盘线性导航
   const groups = computed(() => {
     const offset = pinned.value.length;
     const pinnedKeys = new Set(pinned.value.map((item) => `${item.type}:${item.id}`));
     const out: { type: string; items: { item: ResourcePickerItem; index: number }[] }[] = [];
     let index = offset;
-    results.value.forEach((item) => {
+    remoteItems.value.forEach((item) => {
       if (pinnedKeys.has(`${item.type}:${item.id}`)) return;
       const last = out[out.length - 1];
       const entry = { item, index };
@@ -611,7 +624,7 @@
   );
 
   async function selectCurrentResults() {
-    if (props.disabled || collecting.value) return;
+    if (staleResults.value || props.disabled || collecting.value) return;
     if (props.selectAllMatching && virtualizedMode.value) {
       collecting.value = true;
       emit('batch-loading', true);
@@ -646,7 +659,7 @@
 
   const scopeEntries = computed(() => {
     if (!props.includeNoteScopes) return [];
-    const candidates = [...pinned.value, ...results.value].filter((item) => item.type === 'note');
+    const candidates = [...pinned.value, ...remoteItems.value].filter((item) => item.type === 'note');
     const byId = new Map<string, ResourcePickerItem>();
     for (const item of candidates) {
       const previous = byId.get(item.id);

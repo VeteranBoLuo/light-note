@@ -25,7 +25,7 @@
             :aria-label="t('toolbox.itemDetail.todoStatus')"
           />
         </div>
-        <ToolboxFeedback v-if="loading && !todos.length" state="loading" compact :title="t('common.loading')" />
+        <ToolboxFeedback v-if="loading && !todos.length" state="loading" delayed compact :title="t('common.loading')" />
         <ToolboxFeedback v-else-if="!todos.length && !failure" compact>{{
           t('toolbox.itemDetail.noMatchingTodos')
         }}</ToolboxFeedback>
@@ -63,7 +63,7 @@
           >
         </ToolboxFeedback>
         <div v-else-if="cursor" ref="loadMoreTarget"
-          ><ToolboxFeedback v-if="loading" state="loading" compact :title="t('common.loading')"
+          ><ToolboxFeedback v-if="loading" state="loading" delayed compact :title="t('common.loading')"
         /></div>
       </template>
       <KeepAlive

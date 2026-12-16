@@ -139,7 +139,7 @@ describe('资源中心 2.0 工作区边界', () => {
     expect(source).toContain('class="group-header"');
     expect(source).toContain('ref="resultLoadSentinel"');
     expect(source).toMatch(/new IntersectionObserver\([\s\S]*?loadMoreResults\(\)/);
-    expect(source).toMatch(/function loadMoreResults\(\)[\s\S]*?loadData\(false, 0, true\)/);
+    expect(source).toMatch(/function loadMoreResults\(\)[\s\S]*?loadData\(\{ append: true \}\)/);
   });
 
   it('加载、错误、空状态都有独立反馈，空状态不再引导去标签管理', () => {

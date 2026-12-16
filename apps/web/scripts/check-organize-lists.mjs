@@ -131,7 +131,10 @@ try {
       assert.ok((await read(page)).calls.length >= 2, 'An underfilled first page continues automatically');
       await page.goto(`${base}&slow`);
       await page.waitForSelector('.organize-list-state[aria-busy="true"]');
+      const batch = page.locator('.organize-filter-bar__batch');
+      assert.ok(await batch.isDisabled(), 'No selectable rows during initial load');
       await settled(page);
+      assert.ok(await batch.isEnabled());
       await scrollBottom(page);
       await page.waitForSelector('.b-virtual-list__loading');
       if (process.env.LIGHTNOTE_SCREENSHOT_DIR)
@@ -139,6 +142,16 @@ try {
           path: `${process.env.LIGHTNOTE_SCREENSHOT_DIR}/${mobile ? 'mobile' : 'desktop'}-${theme}-loading.png`,
         });
       await settled(page);
+      await page.locator('.organize-filter-bar__search input').fill('无结果');
+      await page.locator('.organize-filter-bar__submit').click();
+      await page.waitForSelector('.organize-state--empty');
+      assert.ok(await batch.isDisabled());
+      await page.locator('.organize-filter-bar__submit').click();
+      await page.waitForSelector('.organize-list-state[aria-busy="true"]');
+      assert.ok(await batch.isDisabled(), 'Refreshing an empty list must not enable batch mode');
+      await settled(page);
+      assert.ok(await batch.isDisabled());
+      assert.equal(await batch.getAttribute('aria-pressed'), 'false');
       assert.deepEqual(errors, []);
       console.log(
         `PASS ${mobile ? 'mobile' : 'desktop'} ${theme}: 3 lists, virtualization, paging, error/retry, filter snapshot, empty`,

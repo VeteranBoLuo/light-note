@@ -83,7 +83,7 @@
     </div>
 
     <div class="toolbox-resource-selector__picker">
-      <BLoading
+      <BLoading delayed
         v-if="branchLoading"
         class="toolbox-resource-selector__loading"
         inline

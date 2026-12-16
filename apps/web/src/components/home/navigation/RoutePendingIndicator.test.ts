@@ -11,8 +11,8 @@ afterEach(() => {
 });
 
 const messages = {
-  routePending: { opening: '正在打开', openingPage: '正在打开页面', slow: '网络有点慢，仍在打开' },
-  navigation: { todo: '待办', note: '笔记' },
+  routePending: { opening: '正在打开', openingPage: '正在打开页面', slow: '还需要一点时间，请稍候' },
+  navigation: { todo: '待办', note: '笔记', tag: '标签' },
   mobileNavigation: { community: '社区' },
 };
 
@@ -50,12 +50,16 @@ describe('RoutePendingIndicator', () => {
     expect(admin.textContent).toContain('正在打开页面');
   });
 
-  it('其他页面使用通用文案，超过 3 秒才显示慢网提示', () => {
+  it.each(['tagMg', 'tagDetail'])('标签入口和重定向后的详情页都提示正在打开标签（%s）', (name) => {
+    expect(mount(name).textContent?.replace(/\s+/g, '')).toBe('正在打开标签');
+  });
+
+  it('其他页面使用通用文案，等待超过 3 秒才将补充提示加入状态区域', () => {
     const root = mount('settings');
     expect(root.querySelector('.route-pending__module')).toBeNull();
     expect(root.textContent).toContain('正在打开页面');
-    expect(root.classList.contains('is-slow')).toBe(false);
+    expect(root.textContent).not.toContain(messages.routePending.slow);
     cleanup?.();
-    expect(mount('settings', true).classList.contains('is-slow')).toBe(true);
+    expect(mount('settings', true).textContent).toContain(messages.routePending.slow);
   });
 });

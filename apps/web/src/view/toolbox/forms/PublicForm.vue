@@ -6,7 +6,7 @@
         t('collectionForms.returnToLightNote')
       }}</BButton>
     </header>
-    <ToolboxFeedback v-if="loading" state="loading" :title="t('collectionForms.opening')" />
+    <ToolboxFeedback v-if="loading" state="loading" delayed :title="t('collectionForms.opening')" />
     <section v-else-if="receipt" class="collection-card success-card" role="status"
       ><span class="success-symbol" aria-hidden="true"><SvgIcon :src="icon.organize.check" size="32" /></span
       ><h1>{{

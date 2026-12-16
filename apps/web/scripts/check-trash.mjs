@@ -140,7 +140,7 @@ try {
     await screenshot(page, width + '-batch');
     await finishList(page);
     assert(
-      (await page.locator(width === 1440 ? '.trash-batch-bar' : '.mobile-top-bar__title').textContent()).includes('1'),
+      (await page.locator(width === 1440 ? '.trash-batch-bar' : '.mobile-page-header__title').textContent()).includes('1'),
     );
     const last = await page.locator('.trash-name').filter({ hasText: '最后一项 777.pdf' }).boundingBox();
     const bar = await page.locator(width === 1440 ? '.trash-batch-bar' : '.trash-mobile-batch-bar').boundingBox();
@@ -284,7 +284,7 @@ try {
         await page.locator('.table-row .trash-delete').first().click();
       }
       await page.locator('.bAlert .b_btn').last().click();
-      const warning = page.getByText('已确认删除 0 项。有一批结果待核对，请查看回收站。', { exact: true });
+      const warning = page.getByText('暂时无法确认是否已删除。请先查看刷新后的列表，再决定是否重试。', { exact: true });
       await warning.waitFor();
       assert.equal(await page.locator('.b-message-error').count(), 0);
       await page.waitForFunction(() =>

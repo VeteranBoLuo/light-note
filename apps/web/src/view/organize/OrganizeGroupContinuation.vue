@@ -4,7 +4,7 @@
       <span role="alert">{{ error }}</span>
       <BButton :disabled="disabled" @click="$emit('retry')">{{ t('common.retry') }}</BButton>
     </template>
-    <BLoading v-else inline loading :title="t('organizeWorkspace.loading')" />
+    <BLoading v-else-if="loading" delayed inline loading :title="t('organizeWorkspace.loading')" />
   </div>
 </template>
 

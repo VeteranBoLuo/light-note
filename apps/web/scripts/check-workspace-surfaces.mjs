@@ -20,7 +20,7 @@ const cases = [
   { name: 'notes', stat: '.note-count-chip', statToken: '--workspace-note-stat', path: '/noteLibrary', canvas: '.note-workspace-shell', content: '.note-card', nav: '.note-tree-root.is-browse-scope' },
   { name: 'files', stat: '.cloud-folder-row--all .cloud-folder-row__count', statToken: '--workspace-file-stat', path: '/cloudSpace', lightCanvas: 'white', canvas: '.field-list', content: '.file-card, .field-item', nav: '.cloud-folder-row.is-current' },
   { name: 'todo', path: '/inbox?tab=todo', lightCanvas: 'white', canvas: '.inbox-content', content: '.todo-summary-card, .todo-item', nav: '.todo-workspace-sidebar button.active' },
-  { name: 'tags', path: '/tag/surface-fixture', canvas: '.tag-space-main', content: '.tag-content', nav: '.tag-directory-row.is-active' },
+  { name: 'tags', lightCanvas: 'white', path: '/tag/surface-fixture', canvas: '.tag-space-main', content: '.tag-content', nav: '.tag-directory-row.is-active' },
   { name: 'resources', path: '/search', lightCanvas: 'white', canvas: '.result-panel', content: '.result-item:not(.result-item--inspected):not(.result-item--selected)', nav: '.scope-tab.active small' },
   { name: 'workshop', path: '/toolbox?view=catalog', lightCanvas: 'white', canvas: '.toolbox-home', content: '.toolbox-tool-card', nav: '.toolbox-group-filter .b-chip--selected' },
 ];

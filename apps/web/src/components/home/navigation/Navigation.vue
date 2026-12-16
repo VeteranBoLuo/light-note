@@ -4,7 +4,6 @@
       'navigation',
       {
         'navigation-open-canvas': isCommunityRoute(route) || OPEN_CANVAS_ROUTE_NAMES.includes(String(route.name)),
-        'navigation-desk': pagePath === '/workbenches',
       },
     ]"
   >
@@ -282,7 +281,7 @@
   watch(
     () => bookmark.type,
     (val) => {
-      if (val !== 'search') {
+      if (val === 'all') {
         bookmark.bookmarkSearch = '';
       }
     },
@@ -296,10 +295,6 @@
       }
     },
   );
-
-  const pagePath = computed(() => {
-    return route.path;
-  });
 </script>
 
 <style lang="less" scoped>
@@ -527,23 +522,8 @@
   .navigation-tab > * {
     flex: none;
   }
-  .navigation-desk {
-    justify-content: center;
-
-    #navigation-container {
-      width: var(--desk-width, 100%);
-      padding-inline-end: 0;
-      gap: var(--ui-space-12, 12px);
-    }
-    .navigation-title {
-      flex: none;
-      width: clamp(var(--ui-layout-100, 100px), 8.5vw, var(--ui-layout-140, 140px));
-      padding-left: 0;
-    }
-  }
   @media (max-width: 960px) {
-    .navigation-title,
-    .navigation-desk .navigation-title {
+    .navigation-title {
       width: auto;
       margin-inline-end: var(--ui-space-16, 16px);
     }
@@ -569,12 +549,8 @@
     }
   }
   @media (max-width: 860px) {
-    .navigation-title,
-    .navigation-desk .navigation-title {
+    .navigation-title {
       margin-inline-end: 0;
-    }
-    .navigation-desk #navigation-container {
-      gap: var(--ui-space-6, 6px);
     }
     html[data-density='comfortable'] .navigation-tab {
       --nav-entry-gap: var(--ui-space-7, 7px);

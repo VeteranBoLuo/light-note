@@ -38,7 +38,7 @@
       </ToolboxPageHeader>
 
       <div v-if="loading && !job" class="toolbox-task__state"
-        ><BLoading inline loading :title="t('toolbox.task.loading')"
+        ><BLoading delayed inline loading :title="t('toolbox.task.loading')"
       /></div>
       <div v-else-if="loadFailed || !job" class="toolbox-task__state is-error" role="alert">
         <span>{{ t('toolbox.task.loadFailed') }}</span>
@@ -403,7 +403,7 @@
           :class="{ 'is-error': artifactLoadFailed }"
           :role="artifactLoadFailed ? 'alert' : 'status'"
         >
-          <BLoading v-if="artifactLoading" inline loading :title="t('toolbox.task.artifactLoading')" />
+          <BLoading delayed v-if="artifactLoading" inline loading :title="t('toolbox.task.artifactLoading')" />
           <template v-else>
             <span>{{
               artifactLoadFailed

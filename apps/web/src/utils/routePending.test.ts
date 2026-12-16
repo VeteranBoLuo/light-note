@@ -84,6 +84,25 @@ describe('导航等待状态', () => {
     void second;
   });
 
+  it('等待中切回当前页立即撤销高亮和等待层，不等前一次加载结束', async () => {
+    const { router, slow, pending } = await setup();
+    await router.push('/loaded?filter=recent');
+    const navigation = router.push('/todo');
+    await flush();
+    vi.advanceTimersByTime(ROUTE_PENDING_SHOW_DELAY);
+    expect(pending.visible.value).toBe(true);
+
+    await router.push(router.currentRoute.value.fullPath);
+    expect(pending.target.value).toBeNull();
+    expect(pending.visible.value).toBe(false);
+    vi.advanceTimersByTime(ROUTE_PENDING_SLOW_DELAY);
+    expect(pending.slow.value).toBe(false);
+
+    slow.resolve(page('Todo'));
+    expect(isNavigationFailure(await navigation, NavigationFailureType.cancelled)).toBe(true);
+    expect(router.currentRoute.value.fullPath).toBe('/loaded?filter=recent');
+  });
+
   it('分包加载失败时清除等待态，交给路由的统一错误处理', async () => {
     const { router, failing, pending } = await setup();
     const navigation = router.push('/broken').catch((error) => error);

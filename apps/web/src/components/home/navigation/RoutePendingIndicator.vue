@@ -15,14 +15,14 @@
     </div>
     <div class="route-pending__label">
       <span v-if="module" class="route-pending__module" aria-hidden="true">
-        <SvgIcon :src="module.icon" size="14" />
+        <SvgIcon :src="module.icon" size="20" />
       </span>
       <span v-if="module">
         {{ t('routePending.opening') }}<span class="route-pending__name">{{ t(module.labelKey) }}</span>
       </span>
       <span v-else>{{ t('routePending.openingPage') }}</span>
     </div>
-    <div class="route-pending__hint">{{ t('routePending.slow') }}</div>
+    <div class="route-pending__hint">{{ slow ? t('routePending.slow') : '' }}</div>
   </div>
 </template>
 
@@ -56,7 +56,7 @@
       return { labelKey: 'navigation.note', icon: icon.resource.note, color: 'var(--resource-note-color)' };
     if (name === 'cloudSpace')
       return { labelKey: 'navigation.cloudSpace', icon: icon.resource.file, color: 'var(--resource-file-color)' };
-    if (name === 'tagMg')
+    if (name === 'tagMg' || name === 'tagDetail')
       return { labelKey: 'navigation.tag', icon: icon.resource.tag, color: 'var(--resource-tag-color)' };
     if (name === 'inbox')
       return { labelKey: 'navigation.todo', icon: icon.noteDetail.toolbar.todo, color: 'var(--todo-module-color)' };
@@ -79,7 +79,6 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--ui-space-16, 16px);
     padding-bottom: 8vh;
     box-sizing: border-box;
     background: var(--background-color);
@@ -117,32 +116,30 @@
   .route-pending__label {
     display: inline-flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
+    margin-top: var(--ui-space-10, 10px);
+    gap: var(--ui-space-6, 6px);
     font-size: var(--ui-font-15, 15px);
     line-height: 1.5;
     color: var(--desc-color);
   }
 
   .route-pending__module {
-    display: inline-grid;
-    place-items: center;
-    width: var(--ui-layout-26, 26px);
-    height: var(--ui-layout-26, 26px);
-    border: 1px solid color-mix(in srgb, var(--route-pending-color) 32%, transparent);
-    border-radius: var(--ui-space-8, 8px);
+    display: inline-flex;
+    flex: none;
     color: var(--route-pending-color);
-    background: color-mix(in srgb, var(--route-pending-color) 12%, transparent);
   }
 
   .route-pending__name {
+    margin-inline-start: var(--ui-space-2, 2px);
     font-weight: 600;
     color: var(--text-color);
   }
 
   .route-pending__hint {
+    margin-top: var(--ui-space-8, 8px);
     min-height: var(--ui-space-20, 20px);
     font-size: var(--ui-font-13, 13px);
-    line-height: 1.5;
+    line-height: var(--ui-space-20, 20px);
     color: var(--desc-color);
     opacity: 0;
     transition: opacity 240ms ease;
@@ -205,6 +202,10 @@
 
     .route-pending__petal {
       animation: route-pending-breathe 2.4s ease-in-out infinite;
+    }
+
+    .route-pending__hint {
+      transition: none;
     }
   }
 

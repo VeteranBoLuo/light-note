@@ -573,7 +573,8 @@ it('切换资源时保留旧列表几何占位并禁用，响应回来后原位�
   await settle();
   expect(document.querySelector('.workspace-resource')?.textContent).toContain('旧资源');
   expect(document.querySelector('.workspace-list-shell [inert]')).not.toBeNull();
-  expect(document.querySelector('.workspace-switch-feedback')).not.toBeNull();
+  expect(document.querySelector('.workspace-switch-feedback')).toBeNull();
+  await vi.waitFor(() => expect(document.querySelector('.workspace-switch-feedback')).not.toBeNull());
   complete(ok({ ...run, items: [] }));
   await settle();
   expect(document.querySelector('.workspace-list-shell [inert]')).toBeNull();

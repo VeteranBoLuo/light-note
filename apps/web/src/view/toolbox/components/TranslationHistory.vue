@@ -43,7 +43,7 @@
           ><BButton :loading="loading" @click="load(failedAppend)">{{ t('common.retry') }}</BButton></template
         >
       </ToolboxFeedback>
-      <ToolboxFeedback v-else-if="loading" state="loading" compact :title="t('common.loading')" />
+      <ToolboxFeedback v-else-if="loading" state="loading" delayed compact :title="t('common.loading')" />
       <ToolboxFeedback v-else-if="!items.length" compact>{{
         t(keyword.trim() ? 'translation.historyNoMatches' : 'translation.historyEmpty')
       }}</ToolboxFeedback>

@@ -27,7 +27,7 @@
       ><BButton @click="loadLatest">{{ t('common.retry') }}</BButton></div
     >
     <div v-if="loading && !run" class="workspace-empty"
-      ><BLoading :loading="true" inline :title="t('organizeWorkspace.loading')"
+      ><BLoading delayed :loading="true" inline :title="t('organizeWorkspace.loading')"
     /></div>
     <div v-else-if="!run && !error" class="workspace-empty"
       ><h3>{{ t('organizeWorkspace.empty') }}</h3
@@ -68,27 +68,25 @@
               v-if="run.review?.retryFiles && ['completed', 'ended', 'failed', 'cancelled'].includes(run.status)"
               class="workspace-retry-files"
               :disabled="loading || draftBusy"
+              :aria-busy="(loading && !draftBusy) || undefined"
               @click="retryFiles"
               >{{ t('organizeFile.retry') }}</BButton
             >
             <BButton
               v-if="run.canPause"
-              :loading="controlAction === 'pause'"
-              :disabled="loading || controlling"
+              v-bind="runControlProps('pause')"
               @click="controlRun('pause')"
               >{{ t(run.runVersion === 3 ? 'organizeProgress.pauseAi' : 'organizeProgress.pauseProcessing') }}</BButton
             >
             <BButton
               v-if="run.canResume"
-              :loading="controlAction === 'resume'"
-              :disabled="loading || controlling"
+              v-bind="runControlProps('resume')"
               @click="controlRun('resume')"
               >{{ t(run.runVersion === 3 ? 'organizeProgress.resumeAi' : 'organizeLifecycle.resume') }}</BButton
             >
             <BButton
               v-if="run.canEnd || ((run.runVersion || 1) < 2 && queuedCount > 0)"
-              :disabled="loading || controlling"
-              :loading="controlAction === 'end'"
+              v-bind="runControlProps('end')"
               @click="cancelRemaining"
               >{{ t('organizeLifecycle.end') }}</BButton
             >
@@ -103,7 +101,7 @@
           v-else-if="loading"
           class="workspace-empty"
           :style="{ minHeight: bookmark.isMobile ? '360px' : 'var(--ui-layout-180, 180px)' }"
-          ><BLoading :loading="true" inline
+          ><BLoading delayed :loading="true" inline
         /></div>
         <p v-if="run.ruleRetrying" class="workspace-ai-warning" role="status">{{
           t('organizeLifecycle.ruleRetrying')
@@ -187,17 +185,16 @@
         :style="{ minHeight: `max(var(--ui-layout-240, 240px), ${listFloor}px)` }"
         :aria-busy="loading"
       >
-        <div v-if="switching && !pageError" class="workspace-switch-feedback" role="status">
-          <BLoading v-if="loading" :loading="true" inline />
-          <span>{{ pageError || t('organizeWorkspace.loading') }}</span>
+        <div v-if="switching && !pageError && loadingHint" class="workspace-switch-feedback" role="status">
+          <BLoading :loading="true" inline :title="loadingHint" />
         </div>
         <div
-          :class="{ 'is-switching': switching }"
+          :class="{ 'is-switching': switching && loadingHint }"
           :inert="switching || undefined"
           :aria-hidden="switching || undefined"
         >
           <div v-if="!resultGroups.length" class="workspace-empty">{{
-            t(loading ? 'organizeWorkspace.loading' : 'organizeWorkspace.noMatching')
+            loading ? loadingHint : t('organizeWorkspace.noMatching')
           }}</div>
           <section
             v-for="group in resultGroups"
@@ -624,6 +621,7 @@
   </section>
 </template>
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import BCollapse from '@/components/base/BasicComponents/BCollapse.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useRangeSelection } from '@/composables/useRangeSelection';
@@ -757,8 +755,18 @@
     listFloor = ref(0);
   const switching = ref(false),
     displayedKind = ref('all');
+  const loadingHint = useLoadingHint(() => loading.value, 'organizeWorkspace.loading');
   const controlling = ref(false);
-  const controlAction = ref<'pause' | 'resume' | 'end' | null>(null);
+  type RunControl = 'pause' | 'resume' | 'end';
+  const controlAction = ref<RunControl | null>(null);
+  function runControlProps(action: RunControl) {
+    const submitting = controlAction.value === action;
+    return {
+      loading: submitting,
+      disabled: loading.value || controlling.value,
+      'aria-busy': submitting || (loading.value && !controlling.value) || undefined,
+    };
+  }
   const initialStep = ref(0);
   const starting = ref(false);
   const startedPreview = ref<SuggestionRun | null>(null);
@@ -1575,7 +1583,7 @@
       onOk: () => controlRun('end'),
     });
   }
-  async function controlRun(action: 'pause' | 'resume' | 'end') {
+  async function controlRun(action: RunControl) {
     if (!run.value || controlling.value) return;
     const lifetime = viewLifetime;
     const id = run.value.id;
@@ -2259,7 +2267,7 @@
     min-height: var(--ui-layout-240, 240px);
   }
   .is-switching {
-    visibility: hidden;
+    opacity: 0.35;
     pointer-events: none;
   }
   .workspace-switch-feedback {

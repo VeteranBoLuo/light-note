@@ -1,5 +1,5 @@
 <template>
-  <BLoading :loading="loading" :title="t('organize.loading')" class="organize-list-state">
+  <BLoading delayed :loading="loading" :title="t('organize.loading')" class="organize-list-state">
     <div v-if="error && empty" class="organize-state organize-state--error" role="alert">
       <strong>{{ t('organize.loadFailedTitle') }}</strong>
       <span>{{ t('organize.loadFailedDescription') }}</span>

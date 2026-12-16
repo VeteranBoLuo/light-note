@@ -64,7 +64,9 @@ describe('共享快捷搜索', () => {
     mocks.fetch.mockResolvedValue({ items: [{ id: 'new', type: 'todo' }], hasMore: false });
     const search = setup();
     const old = search.run('旧');
+    expect(search.fetching.value).toBe(true);
     search.schedule('新');
+    expect(search.fetching.value).toBe(false);
     resolveOld({ items: [{ id: 'old', type: 'todo' }], hasMore: false });
     await old;
     expect(search.items.value).toEqual([]);

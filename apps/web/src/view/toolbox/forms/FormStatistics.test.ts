@@ -51,7 +51,9 @@ it('文本答案加载、空结果与错误互斥，失败提供重试入口', a
   await flush();
   button('collectionForms.viewText').click();
   await flush();
-  expect(host.querySelector('.drawer [role=status]')?.textContent).toContain('common.loading');
+  expect(host.querySelector('.drawer [aria-busy="true"]')).not.toBeNull();
+  expect(host.querySelector('.drawer [role=status]')).toBeNull();
+  await vi.waitFor(() => expect(host.querySelector('.drawer [role=status]')?.textContent).toContain('common.loading'));
   expect(host.textContent).not.toContain('collectionForms.emptyTextAnswers');
   resolve([]);
   await flush();

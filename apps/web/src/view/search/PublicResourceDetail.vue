@@ -4,20 +4,27 @@
     :title="t('publicResources.public')"
     accent="neutral"
     :show-header="false"
-    ><div ref="scrollRef" v-auto-scrollbar class="public-detail-scroll" tabindex="0">
+  >
+    <template v-if="mobile" #feedback>
+      <MobilePageHeader :title="t('publicResources.public')" @back="back" />
+    </template>
+    <div ref="scrollRef" v-auto-scrollbar class="public-detail-scroll" tabindex="0">
       <div class="public-detail-layout">
-        <nav class="public-detail-breadcrumb" :aria-label="t('publicResources.public')">
+        <nav v-if="!mobile" class="public-detail-breadcrumb" :aria-label="t('publicResources.public')">
           <BButton type="text" class="public-detail-back" @click="back">
             <SvgIcon :src="icon.noteDetail.back" size="16" />{{ t('common.back') }}
           </BButton>
           <span aria-hidden="true">/</span><span>{{ t('publicResources.public') }}</span>
         </nav>
         <PublicResourceReader :resource-id="String(route.params.id || '')" :scroll-container="scrollRef" @back="back" />
-      </div> </div
-  ></ResourcePageShell>
+      </div>
+    </div>
+  </ResourcePageShell>
 </template>
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { useI18n } from 'vue-i18n';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useRoute, useRouter } from 'vue-router';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -32,6 +39,7 @@
   const { t } = useI18n(),
     route = useRoute(),
     router = useRouter();
+  const mobile = useMobileLayout();
   trackSearchReturnNavigation(router);
   const scrollRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(scrollRef);
@@ -104,20 +112,8 @@
   @media (max-width: 767px) {
     .public-detail-layout {
       width: calc(100% - .ui-space(44px) []);
-      padding-top: 0;
+      padding-top: .ui-space(18px) [];
       padding-bottom: 0;
-    }
-    .public-detail-breadcrumb {
-      min-height: .ui-control(52px) [];
-      margin-bottom: .ui-space(22px) [];
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      background: var(--workspace-open-canvas);
-    }
-    .public-detail-back {
-      min-height: .ui-control(44px) [];
-      padding-inline: .ui-space(4px) [];
     }
   }
 </style>

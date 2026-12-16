@@ -237,21 +237,14 @@
       :open="bookmark.isMobile && detailVisible"
       :title="t('publicResources.content')"
       mobile-full-screen
-      mobile-centered-header
+      mobile-page-header
+      :close-label="t('publicResources.backList')"
       body-padding="0"
       :close-disabled="operationLocked"
       @close="detailVisible = false"
     >
-      <template #header-leading
-        ><BButton
-          icon-only
-          :disabled="operationLocked"
-          :aria-label="t('publicResources.backList')"
-          @click="detailVisible = false"
-          ><SvgIcon :src="icon.noteDetail.back" size="20" /></BButton
-      ></template>
       <template #header-actions
-        ><BButton icon-only :disabled="operationLocked" :aria-label="t('common.close')" @click="detailVisible = false"
+        ><BButton type="ghost" icon-only :disabled="operationLocked" :aria-label="t('common.close')" @click="detailVisible = false"
           ><SvgIcon :src="icon.common.close" size="18" /></BButton
       ></template>
       <ReadingPane v-if="detailVisible" />

@@ -8,14 +8,16 @@
         @back="returnHome"
       >
         <template #actions>
-          <BButton :loading="refreshing" :disabled="loading" @click="reload">{{ t('common.refresh') }}</BButton>
+          <BButton :loading="refreshing" :disabled="loading" :aria-busy="loading || undefined" @click="reload">
+            {{ t('common.refresh') }}
+          </BButton>
         </template>
       </ToolboxPageHeader>
       <div class="task-filters">
         <BTabs :active-tab="filter" :options="filters" variant="pill" @update:active-tab="changeFilter" />
         <span>{{ t('toolbox.taskList.order') }}</span>
       </div>
-      <BLoading v-if="loading && !items.length" loading :title="t('common.loading')" />
+      <BLoading delayed v-if="loading && !items.length" loading :title="t('common.loading')" />
       <div v-else-if="failed && !items.length" class="task-list-state" role="alert">
         <span>{{ t('toolbox.home.loadFailed') }}</span
         ><BButton @click="reload">{{ t('common.retry') }}</BButton>
@@ -57,7 +59,7 @@
         </article>
       </div>
       <div class="task-list-foot" role="status">
-        <BLoading v-if="loading && items.length" inline loading :title="t('common.loading')" />
+        <BLoading delayed v-if="loading && items.length" inline loading :title="t('common.loading')" />
         <template v-else-if="failed && items.length"
           ><span>{{ t(failedAppend ? 'toolbox.taskList.appendFailed' : 'toolbox.taskList.refreshFailed') }}</span
           ><BButton type="text" @click="failedAppend ? loadMore() : reload()">{{
@@ -343,7 +345,10 @@
   }
   @media (max-width: 767px) {
     .toolbox-tasks-page__inner {
-      padding: var(--ui-space-14, 14px);
+      padding: 0 var(--ui-space-14, 14px) var(--ui-space-14, 14px);
+    }
+    .toolbox-tasks-page__inner > :deep(.mobile-page-header) {
+      margin-inline: calc(-1 * var(--ui-space-14, 14px));
     }
     .task-filters {
       gap: var(--ui-space-6, 6px);

@@ -29,8 +29,4 @@
     min-height: 0;
     flex: 1 1 auto;
   }
-
-  .ptrash-shell :deep(.mobile-top-bar__title) {
-    text-align: center;
-  }
 </style>

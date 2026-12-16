@@ -6,6 +6,7 @@ import { featureShortcutZh } from '@/i18n/locales/featureShortcut';
 
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
+  pending: false,
   locate: vi.fn(),
   runFeature: vi.fn(),
   items: [] as any[],
@@ -38,7 +39,9 @@ vi.mock('@/utils/globalSearchNavigation', async (importOriginal) => ({
 vi.mock('@/composables/useGlobalSearchSuggestions', () => ({
   useGlobalSearchSuggestions: () => ({
     items: ref(state.items),
-    loading: ref(false),
+    loading: ref(state.pending),
+    fetching: ref(false),
+    lastKeyword: ref(''),
     failed: ref(false),
     publicFailed: ref(false),
     schedule: vi.fn(),
@@ -63,6 +66,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  state.pending = false;
   state.items = [];
   state.route = null;
   state.user = { role: 'user' };
@@ -507,4 +511,15 @@ it('键盘移动时滚动跟随：移出可视区的项刚好露出，回到第�
   await nextTick();
   await nextTick();
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+});
+
+it('切词期间按方向键和回车不打开上一轮资料', async () => {
+  state.pending = true;
+  state.items = [{ id: 'n1', type: 'note', title: 'aaa', description: '' }];
+  const input = await openAndType(mountSearch(), 'zzqanoresult');
+  key(input, 'ArrowDown');
+  await nextTick();
+  key(input, 'Enter');
+  await nextTick();
+  expect(state.navigate).not.toHaveBeenCalled();
 });

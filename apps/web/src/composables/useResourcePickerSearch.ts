@@ -99,6 +99,7 @@ export function useResourcePickerSearch(options: UseResourcePickerSearchOptions 
 
   const results = ref<ResourcePickerItem[]>([]);
   const loading = ref(false);
+  const debouncing = ref(false);
   const searchFailed = ref(false);
   const loadingMore = ref(false);
   const loadMoreFailed = ref(false);
@@ -116,6 +117,7 @@ export function useResourcePickerSearch(options: UseResourcePickerSearchOptions 
   let browseSort: 'relevance' | 'updated' = 'updated';
 
   function clearDebounce() {
+    debouncing.value = false;
     if (debounceTimer !== null) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
@@ -297,6 +299,11 @@ export function useResourcePickerSearch(options: UseResourcePickerSearchOptions 
   function search(keyword: string) {
     requestId += 1;
     clearDebounce();
+    // 切词即锁定旧候选，视觉提示只计算实际请求时间。
+    debouncing.value = true;
+    loading.value = true;
+    searchFailed.value = false;
+    loadingMore.value = loadMoreFailed.value = false;
     debounceTimer = window.setTimeout(() => void searchNow(keyword), debounceMs);
   }
 
@@ -329,6 +336,7 @@ export function useResourcePickerSearch(options: UseResourcePickerSearchOptions 
   return {
     results,
     loading,
+    debouncing,
     searchFailed,
     loadingMore,
     loadMoreFailed,

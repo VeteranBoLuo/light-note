@@ -1,7 +1,17 @@
 <template>
+  <MobilePageHeader
+    v-if="mobile && !nativeMobileBack"
+    :title="heading"
+    :back-label="backLabel || t('toolbox.back')"
+    @back="emit('back')"
+  >
+    <slot name="meta" />
+    <slot name="actions" />
+  </MobilePageHeader>
   <header
+    v-else
     class="toolbox-page-header"
-    :class="[`is-${presentation?.accent || 'violet'}`, { 'has-native-back': nativeMobileBack, 'is-compact': compact }]"
+    :class="[`is-${presentation?.accent || 'violet'}`, { 'is-compact': compact }]"
   >
     <div class="toolbox-page-header__identity">
       <BButton
@@ -24,7 +34,7 @@
         <span v-if="category" class="toolbox-page-header__category">{{ category }}</span>
         <div class="toolbox-page-header__title">
           <component :is="sectionTitle ? 'div' : 'h1'" class="toolbox-page-header__heading">
-            {{ title || (presentation ? t(`toolbox.tool.${toolId}.name`) : t('toolbox.title')) }}
+            {{ heading }}
           </component>
           <slot name="meta" />
         </div>
@@ -35,7 +45,9 @@
 </template>
 
 <script setup lang="ts">
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed } from 'vue';
+  import { useMobileLayout } from '@/composables/useMobileLayout';
   import { useI18n } from 'vue-i18n';
   import type { ToolboxToolId } from '@lightnote/shared/toolbox-protocol';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -63,6 +75,10 @@
     'writing_workspace', 'image_workbench', 'image_watermark_remover', 'ocr_to_text',
   ]);
   const presentation = computed(() => TOOLBOX_PRESENTATION[props.toolId as ToolboxToolId]);
+  const mobile = useMobileLayout();
+  const heading = computed(
+    () => props.title || (presentation.value ? t(`toolbox.tool.${props.toolId}.name`) : t('toolbox.title')),
+  );
 </script>
 
 <style scoped lang="less">
@@ -176,14 +192,8 @@
     .toolbox-page-header__identity::after,
     .toolbox-page-header__icon,
     .toolbox-page-header__art,
-    .toolbox-page-header__back .back-text,
-    .has-native-back .toolbox-page-header__back {
+    .toolbox-page-header__back {
       display: none;
-    }
-    .toolbox-page-header__back.b_btn {
-      width: var(--ui-control-40, 40px);
-      height: var(--ui-control-44, 44px);
-      padding: 0;
     }
     .toolbox-page-header__heading,
     .is-compact .toolbox-page-header__heading {

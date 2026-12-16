@@ -13,7 +13,7 @@
       @back="workspaceQuery ? leaveWorkspace() : emit('return-to-workshop')"
     />
     <div v-if="loading" class="knowledge-workspace__state">
-      <BLoading inline loading :title="t('toolbox.workspace.loading')" />
+      <BLoading delayed inline loading :title="t('toolbox.workspace.loading')" />
     </div>
 
     <div v-else-if="loadError" class="knowledge-workspace__state is-error" role="alert">
@@ -3071,7 +3071,7 @@
       }
       .workspace-detail-head {
         margin: 0;
-        padding: 0 var(--ui-space-8, 8px) 0 var(--ui-space-12, 12px);
+        padding: 0;
         height: var(--ui-layout-56, 56px);
         min-height: var(--ui-layout-56, 56px);
         box-sizing: border-box;
@@ -3186,6 +3186,7 @@
     border: 0;
     background: var(--workspace-content);
   }
+  .workspace-detail-head > .mobile-page-header,
   .workspace-detail-head > .toolbox-page-header {
     width: 100%;
   }
@@ -3194,7 +3195,7 @@
       gap: var(--ui-space-10, 10px);
     }
     .knowledge-workspace.has-project-rail .workspace-detail-head {
-      padding: var(--ui-space-10, 10px);
+      padding: 0;
     }
   }
 </style>

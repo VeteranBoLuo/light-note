@@ -4,7 +4,7 @@
     :class="[`is-${state}`, { 'is-compact': compact }]"
     :role="state === 'loading' ? undefined : state === 'error' ? 'alert' : 'status'"
   >
-    <BLoading v-if="state === 'loading'" inline loading :title="title" />
+    <BLoading v-if="state === 'loading'" :delayed="delayed" inline loading :title="title" />
     <template v-else>
       <SvgIcon
         v-if="state === 'error'"
@@ -25,7 +25,7 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  withDefaults(defineProps<{ state?: 'empty' | 'loading' | 'error'; title?: string; compact?: boolean }>(), {
+  withDefaults(defineProps<{ state?: 'empty' | 'loading' | 'error'; delayed?: boolean; title?: string; compact?: boolean }>(), {
     state: 'empty',
     title: '',
     compact: false,

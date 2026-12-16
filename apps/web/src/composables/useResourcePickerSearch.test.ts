@@ -18,6 +18,29 @@ const item = (type: string, id: string) => ({ type, id, title: `${type}-${id}` }
 describe('useResourcePickerSearch', () => {
   beforeEach(() => fetchGlobalSearchMock.mockReset());
 
+  it('防抖期间立即作废旧请求，重置后取消待发查询', async () => {
+    vi.useFakeTimers();
+    try {
+      const picker = useResourcePickerSearch({ debounceMs: 250 });
+      fetchGlobalSearchMock.mockResolvedValue({ items: [item('note', 'old')] } as any);
+      const old = picker.searchNow('old');
+      picker.search('new');
+      await old;
+      expect(picker.loading.value).toBe(true);
+      expect(picker.debouncing.value).toBe(true);
+      expect(picker.results.value).toEqual([]);
+      await vi.advanceTimersByTimeAsync(249);
+      expect(fetchGlobalSearchMock).toHaveBeenCalledTimes(1);
+      picker.reset();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(fetchGlobalSearchMock).toHaveBeenCalledTimes(1);
+      expect(picker.loading.value).toBe(false);
+      expect(picker.debouncing.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('waits for eligibility and ignores stale filter responses', async () => {
     fetchGlobalSearchMock.mockResolvedValue({ items: [item('note', '1'), item('note', '2')] } as any);
     let release!: (items: any[]) => void;

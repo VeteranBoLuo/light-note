@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue';
-import type { RouteLocationNormalized, Router } from 'vue-router';
+import { isNavigationFailure, NavigationFailureType, type RouteLocationNormalized, type Router } from 'vue-router';
 
 /** 已缓存的模块通常几十毫秒内切换完成，延迟出现避免每次首次切换都闪一下等待页。 */
 export const ROUTE_PENDING_SHOW_DELAY = 150;
@@ -52,7 +52,11 @@ export function installRoutePending(router: Router) {
       setTimeout(() => update(to, { slow: true }), ROUTE_PENDING_SLOW_DELAY),
     ];
   });
-  router.afterEach(finishNavigation);
+  router.afterEach((to, _from, failure) => {
+    // 等待中重新点击当前页会取消上一次导航，但重复跳转不经过 beforeEach。
+    if (isNavigationFailure(failure, NavigationFailureType.duplicated)) clear();
+    else finishNavigation(to);
+  });
   router.onError((_error, to) => finishNavigation(to));
 }
 

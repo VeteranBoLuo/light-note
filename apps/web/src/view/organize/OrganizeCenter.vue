@@ -11,6 +11,9 @@
       layout="workspace"
       :show-header="!bookmark.isMobile"
     >
+      <template #title-prefix>
+        <SvgIcon class="resource-page-emblem" :src="icon.resource.centerEmblem" size="36" aria-hidden="true" />
+      </template>
       <template #feedback><InlineReceipt v-model="selectionStore.receipt" /></template>
       <template #meta>
         <ResourceCenterSectionNav v-if="!bookmark.isMobile" />
@@ -87,7 +90,7 @@
                 <BButton size="small" type="primary" @click="refreshSummary">{{ t('organize.retry') }}</BButton>
               </div>
 
-              <BLoading
+              <BLoading delayed
                 v-else
                 class="organize-overview__loading"
                 :loading="organize.summaryLoading"
@@ -160,7 +163,8 @@
                 </BButton>
                 <BBatchToggle
                   class="organize-filter-bar__batch"
-                  :disabled="!untaggedBatchMode && (!untaggedItems.length || untaggedList.loading)"
+                  :disabled="!untaggedBatchMode && !untaggedItems.length"
+                  :inert="(!untaggedBatchMode && untaggedList.loading) || undefined"
                   @click="toggleUntaggedBatchMode"
                   :active="untaggedBatchMode"
                   style="--batch-toggle-height: var(--ui-control-32, 32px)"
@@ -187,15 +191,16 @@
                   :item-height="bookmark.isMobile ? 150 : 100"
                   :gap="10"
                   :loading="untaggedList.loading || untaggedList.loadingMore"
-                  :show-loading-indicator="!untaggedList.loading"
+                  :show-loading-indicator="!!untaggedHint"
                   :has-more="untaggedList.hasMore && !untaggedList.error && !restoringUntagged"
-                  :loading-text="t('organize.loading')"
+                  :loading-text="untaggedHint"
                   @load-more="loadUntagged(false)"
                 >
                   <template #default="{ item }">
                     <article
                       v-range-select="{ controller: rangeSelection, key: untaggedKey(item) }"
                       class="organize-resource-row"
+                      :inert="untaggedList.loading || undefined"
                       :data-untagged-resource-key="untaggedKey(item)"
                       :class="{
                         'is-batch-mode': untaggedBatchMode,
@@ -253,7 +258,7 @@
                   <h2>{{ currentTaskTitle }}</h2>
                   <p>{{ t('organize.duplicate.description') }}</p>
                 </div>
-                <BButton :loading="duplicateList.loading" @click="loadDuplicates(true)">{{
+                <BButton :disabled="duplicateList.loading" :aria-busy="duplicateList.loading || undefined" @click="loadDuplicates(true)">{{
                   t('organize.refresh')
                 }}</BButton>
               </header>
@@ -276,9 +281,9 @@
                   :item-height="bookmark.isMobile ? 150 : 100"
                   :gap="10"
                   :loading="duplicateList.loading || duplicateList.loadingMore"
-                  :show-loading-indicator="!duplicateList.loading"
+                  :show-loading-indicator="!!duplicateHint"
                   :has-more="duplicateList.hasMore && !duplicateList.error"
-                  :loading-text="t('organize.loading')"
+                  :loading-text="duplicateHint"
                   @load-more="loadDuplicates(false)"
                 >
                   <template #default="{ item: group }">
@@ -397,7 +402,7 @@
                 </div>
               </div>
               <div v-else-if="healthSummaryLoading" class="organize-health-scan is-loading">
-                <BLoading inline :loading="true" :title="t('organize.health.statusLoading')" />
+                <BLoading delayed inline :loading="true" :title="t('organize.health.statusLoading')" />
               </div>
               <div v-else-if="healthSummaryError" class="organize-health-scan is-error" role="alert">
                 <div class="organize-health-scan__heading">
@@ -432,9 +437,9 @@
                   :item-height="bookmark.isMobile ? 150 : 100"
                   :gap="10"
                   :loading="healthList.loading || healthList.loadingMore"
-                  :show-loading-indicator="!healthList.loading"
+                  :show-loading-indicator="!!healthHint"
                   :has-more="healthList.hasMore && !healthList.error"
-                  :loading-text="t('organize.loading')"
+                  :loading-text="healthHint"
                   @load-more="loadHealth(false)"
                 >
                   <template #default="{ item }">
@@ -501,7 +506,7 @@
       fullscreen-mobile
       @close="closeDuplicateModal"
     >
-      <BLoading :loading="duplicatePreviewLoading" :title="t('organize.loading')">
+      <BLoading delayed :loading="duplicatePreviewLoading" :title="t('organize.loading')">
         <div v-if="duplicatePreview" class="duplicate-review">
           <div class="duplicate-review__url">
             <span>{{ t('organize.duplicate.exactUrl') }}</span>
@@ -647,6 +652,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useResourceSelectionStore } from '@/store/resourceSelection';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
@@ -766,8 +772,11 @@
       : 'overview';
   });
   const untaggedList = computed(() => organize.lists.untagged);
+  const untaggedHint = useLoadingHint(() => untaggedList.value.loadingMore, 'organize.loading');
   const duplicateList = computed(() => organize.lists.duplicate_bookmark);
+  const duplicateHint = useLoadingHint(() => duplicateList.value.loadingMore, 'organize.loading');
   const healthList = computed(() => organize.lists.bookmark_health);
+  const healthHint = useLoadingHint(() => healthList.value.loadingMore, 'organize.loading');
   const untaggedItems = computed(() => untaggedList.value.items as UntaggedResourceItem[]);
   const untaggedVirtualItems = computed(() =>
     untaggedItems.value.map((item) => ({ ...item, virtualKey: untaggedKey(item) })),
@@ -1063,13 +1072,13 @@
         resourceType: untaggedType.value,
       };
     }
+    if (reset) selectedUntaggedKeys.value = [];
     const loaded = await organize.loadIssue('untagged', {
       reset,
       ...appliedUntaggedFilters.value,
       ...(snapshot ? { restoreCount: snapshot.loadedCount } : {}),
     });
     if (generation !== untaggedLoadGeneration) return;
-    if (reset) selectedUntaggedKeys.value = [];
     if (loaded && snapshot) {
       await nextTick();
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

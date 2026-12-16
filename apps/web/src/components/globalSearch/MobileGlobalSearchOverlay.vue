@@ -19,7 +19,7 @@
         @publish="openPublications"
       />
       <p v-if="publicFailed" class="gs-layer__public-error" role="status">{{ t('publicResources.publicFailed') }}</p>
-      <div v-auto-scrollbar class="gs-layer__body">
+      <div v-auto-scrollbar class="gs-layer__body" :aria-busy="loading">
         <template v-if="!trimmedKeyword">
           <section v-if="featuredEntries.length" class="gs-layer__section">
             <div class="gs-layer__section-head">
@@ -90,7 +90,8 @@
               @open="openFeature(match.feature)"
             />
           </section>
-          <div v-if="loading" class="gs-layer__skeleton" aria-hidden="true">
+          <BLoading v-if="hint && (items.length || hint === t('common.stillLoading'))" inline loading :title="hint" />
+          <div v-if="loading && !items.length" v-show="hint" class="gs-layer__skeleton" aria-hidden="true">
             <span v-for="index in 5" :key="`gs-skeleton-${index}`" class="gs-layer__skeleton-row"></span>
           </div>
 
@@ -100,7 +101,7 @@
             <BButton type="primary" @click="retry">{{ t('common.retry') }}</BButton>
           </div>
 
-          <template v-else-if="items.length">
+          <div v-else-if="items.length" :inert="loading || undefined">
             <div class="gs-layer__section-head gs-layer__section-head--tight">
               <span>{{ t('globalSearch.bestMatch') }}</span>
             </div>
@@ -108,14 +109,14 @@
               v-for="item in items"
               :key="`${item.origin || 'personal'}-${item.type}-${item.id}`"
               :item="item"
-              :keyword="trimmedKeyword"
+              :keyword="lastKeyword"
               @open="openItem"
               @locate="locateItem"
             />
             <BButton type="soft" block class="gs-layer__view-all" @click="submitFullSearch">
               {{ t('globalSearch.viewAll') }}
             </BButton>
-          </template>
+          </div>
 
           <div v-else class="gs-layer__state">
             <strong>{{ t('globalSearch.noResultTitle', { keyword: trimmedKeyword }) }}</strong>
@@ -131,10 +132,12 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import QuickSearchHeader from '@/components/search/QuickSearchHeader.vue';
   import { clearGlobalSearchCache } from '@/api/searchCache';
   import { usePublicResourceScope } from '@/store/publicResourceScope';
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -162,7 +165,7 @@
   const { open, keyword, recentKeywords, closeSearch, dismiss, rememberKeyword, clearRecentKeywords } =
     useMobileGlobalSearch();
   // 搜索层是全局单例，来源页按打开时所在路由的顶栏绑定决定
-  const { items, loading, failed, publicFailed, schedule, run, reset } = useGlobalSearchSuggestions(
+  const { items, loading, fetching, lastKeyword, failed, publicFailed, schedule, run, reset } = useGlobalSearchSuggestions(
     GLOBAL_SEARCH_TYPES,
     () => getMobileTopBarBinding(route.name)?.searchSourceType || '',
     { allowPublicScope: true },
@@ -180,6 +183,7 @@
     todo: icon.noteDetail.toolbar.todo,
   };
 
+  const hint = useLoadingHint(() => fetching.value);
   const trimmedKeyword = computed(() => keyword.value.trim());
   const bookmark = bookmarkStore();
   const featured = useFeaturedFeatures();
@@ -226,6 +230,7 @@
   }
 
   function openItem(item: SearchResultItem) {
+    if (loading.value) return;
     const snapshot = { ...item };
     rememberKeyword(trimmedKeyword.value);
     recordOperation({ module: '全局搜索', operation: `打开移动端搜索结果【${item.type}】` });
@@ -237,6 +242,7 @@
   }
 
   function locateItem(item: SearchResultItem) {
+    if (loading.value) return;
     const snapshot = { ...item };
     rememberKeyword(trimmedKeyword.value);
     recordOperation({ module: '全局搜索', operation: '定位移动端文件搜索结果' });

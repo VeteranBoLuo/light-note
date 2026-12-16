@@ -100,7 +100,7 @@
             </div>
           </header>
           <div v-if="overviewLoading" class="toolbox-home__state">
-            <BLoading inline loading :title="t('common.loading')" />
+            <BLoading delayed inline loading :title="t('common.loading')" />
           </div>
           <div v-else-if="overviewFailed" class="toolbox-home__state is-error" role="alert">
             <SvgIcon :src="icon.toolbox.audit" size="20" />
@@ -217,7 +217,7 @@
             }}</BButton>
           </header>
           <div v-if="catalogLoading" class="toolbox-home__state">
-            <BLoading inline loading :title="t('common.loading')" />
+            <BLoading delayed inline loading :title="t('common.loading')" />
           </div>
           <div v-else-if="catalogFailed" class="toolbox-home__state is-error" role="alert">
             <span
@@ -335,7 +335,7 @@
             </div>
 
             <div v-if="catalogLoading" class="toolbox-home__state">
-              <BLoading inline loading :title="t('common.loading')" />
+              <BLoading delayed inline loading :title="t('common.loading')" />
             </div>
             <div v-else-if="catalogFailed" class="toolbox-home__state is-error" role="alert">
               <span>{{ t('common.requestFailedDescription') }}</span>
