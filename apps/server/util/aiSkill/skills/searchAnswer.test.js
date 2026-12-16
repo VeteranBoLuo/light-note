@@ -33,11 +33,26 @@ describe('search.answer', () => {
     expect(searchPersonalKnowledge).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'user-1',
-        scope: { types: ['note'], resourceIds: [{ type: 'note', id: 'note-1' }] },
+        scope: { types: ['note'], resourceIds: context.resourceRefs },
       }),
     );
     expect(prepared.sources).toHaveLength(1);
     expect(prepared.messages[0].content).toContain('只能依据本轮证据');
+  });
+
+  it('页面未筛类型时保留原先的个人全类型检索，已选资源仍限定到本人选择', async () => {
+    const searchPersonalKnowledge = vi.fn().mockResolvedValue({ hits: [] });
+    for (const refs of [[], context.resourceRefs]) {
+      const input = searchAnswer.validateInput({ question: '纪要' });
+      await searchAnswer.prepare({
+        input,
+        context: { ...context, resourceRefs: refs },
+        dependencies: { searchPersonalKnowledge },
+      });
+      const { scope } = searchPersonalKnowledge.mock.calls.at(-1)[0];
+      expect(scope.types).toBeUndefined();
+      expect(scope.resourceIds).toEqual(refs.length ? refs : undefined);
+    }
   });
 
   it('零证据时确定性结束且不调用模型', async () => {

@@ -7,7 +7,7 @@ const sources = {
     metadata: `SELECT CAST(id AS CHAR) AS id,
       COALESCE(OCTET_LENGTH(title), 0) + IF(type = 'drawing', 0, COALESCE(OCTET_LENGTH(content), 0)) AS body_bytes
       FROM note WHERE create_by = ? AND del_flag = '0' ORDER BY update_time DESC, id ASC LIMIT 3000`,
-    body: `SELECT CAST(id AS CHAR) AS id, title, IF(type = 'drawing', '', content) AS content, type, update_time
+    body: `SELECT CAST(id AS CHAR) AS id, title, IF(type = 'drawing', '', content) AS content, type, update_time, revision
       FROM note WHERE create_by = ? AND del_flag = '0' AND id IN`,
   },
   bookmark: {

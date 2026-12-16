@@ -16,6 +16,7 @@ export function createBundle(documents, metadata = {}) {
       'resourceType',
       'resourceId',
       'resourceVersion',
+      'noteRevision',
       'chunkIndex',
       'title',
       'sectionTitle',

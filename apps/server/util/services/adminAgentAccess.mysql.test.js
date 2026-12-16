@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readAgentAccessCalls, readAgentAccessGrants, readAgentAccessUsers } from './adminAgentAccessService.js';
+import { readAgentAccessQuality, readAgentAccessCalls, readAgentAccessGrants, readAgentAccessUsers } from './adminAgentAccessService.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = 'agent_admin_' + randomUUID().replaceAll('-', '');
@@ -193,6 +193,65 @@ describe.skipIf(!socketPath)('Root 智能体接入查询（隔离 MySQL）', () 
       expect(result.items).toMatchObject([{ id: userId, lastCallAt: null }]);
       expect(reads).toBeLessThan(128);
     } finally {
+      connection.release();
+    }
+  });
+  it('按工具汇总保留日志，授权按所属账号和工具去重，未关联调用仍计数', async () => {
+    const connection = await db.getConnection();
+    await connection.beginTransaction();
+    try {
+      await connection.query('DELETE FROM api_logs');
+      const time = Date.UTC(2026, 11, 16, 4);
+      const at = Date.UTC(2026, 11, 9, 16);
+      const row = (outcome, grantId, stamp, ms = 40, name = 'get_note', user = 'owner') => [
+        randomUUID(),
+        user,
+        '/agent/v1/mcp',
+        'POST',
+        JSON.stringify({ name, grantId, outcome, args: 'private' }),
+        '127.0.0.1',
+        new Date(stamp),
+        ms,
+      ];
+      await connection.query(`INSERT INTO api_logs(id,user_id,url,method,req,ip,request_time,duration_ms) VALUES ?`, [
+        [
+          row('ok', firstGrant, at),
+          row('ok', firstGrant, at - 1000),
+          row('INVALID_ARGUMENTS', firstGrant, time, 100),
+          row('ok', pendingGrant, time, null),
+          row('private', secondGrant, time, 10),
+          row('ok', firstGrant, time + 1000),
+          row('protocol', firstGrant, time),
+          row('ok', firstGrant, time, 12, 'get_note', 'removed'),
+          row('ok', pendingGrant, time, null, 'query_todos', 'other'),
+          row('UNKNOWN_TOOL', null, time, 10, 'tools/call'),
+        ],
+      ]);
+      await connection.query('UPDATE agent_access_grants SET revoked_at=? WHERE id=?', [time, secondGrant]);
+      const data = await readAgentAccessQuality({ days: 7 }, { db: connection, now: time });
+      expect(data.dates[0]).toBe('2026-12-10');
+      expect(data.items).toHaveLength(3);
+      const note = data.items.find((i) => i.tool === 'get_note');
+      expect(note).toMatchObject({
+        calls: 4,
+        failed: 2,
+        avgMs: 50,
+        registered: true,
+        daily: [0, 0, 0, 0, 0, 0, 2],
+        grants: { connected: 1, pending: 0, revoked: 1, expired: 0 },
+      });
+      expect(note.reasons).toEqual(
+        expect.arrayContaining([
+          { code: 'INVALID_ARGUMENTS', count: 1 },
+          { code: 'TOOL_CALL_REJECTED', count: 1 },
+        ]),
+      );
+      expect(data.items.find((i) => i.tool === 'query_todos')).toMatchObject({ avgMs: null, grants: { pending: 1 } });
+      expect(JSON.stringify(data)).not.toMatch(/private|owner|grantId/);
+      const month = await readAgentAccessQuality({ days: 30 }, { db: connection, now: time });
+      expect(month.items.find((i) => i.tool === 'get_note').calls).toBe(5);
+    } finally {
+      await connection.rollback();
       connection.release();
     }
   });

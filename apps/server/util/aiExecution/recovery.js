@@ -1,6 +1,10 @@
+import { ASSISTANT_BILLING_VERSION } from '../aiAssistant/billingPolicy.js';
+import { finishAssistantExecution } from '../aiAssistant/settlement.js';
+import { expireAssistantReceipts, pauseAbandonedAssistantRuns } from '../aiAssistant/requestStore.js';
 import pool from '../../db/index.js';
 import * as aiQuota from '../aiQuota.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
+import { reconcileTodoMemberUses } from '../membershipToolUsage.js';
 import { AI_EXECUTION_BILLING_RULE_VERSION } from './policy.js';
 
 const RECOVERY_BATCH_SIZE = 100;
@@ -92,8 +96,12 @@ async function claimExpiredExecution(database, id) {
     [id, LEASE_EXPIRED_ERROR, id],
   );
   if (Number(result?.affectedRows || 0) !== 1) return null;
-  const [rows] = await database.query(`SELECT charged_tokens FROM ai_executions WHERE id = ? LIMIT 1`, [id]);
-  return { chargedTokens: Math.max(0, Number(rows[0]?.charged_tokens || 0)) };
+  // 扫描与认领之间可能有在途事务完成关联，以认领后同一行的实扣和预留号为准。
+  const [rows] = await database.query(
+    'SELECT charged_tokens, quota_reservation_key FROM ai_executions WHERE id = ? LIMIT 1',
+    [id],
+  );
+  return rows[0] || null;
 }
 
 async function settleRecoveredQuota(database, quota, row) {
@@ -136,25 +144,43 @@ export async function recoverExpiredAiExecutions({
 } = {}) {
   const limit = safeBatchSize(batchSize);
   const [rows] = await database.query(
-    `SELECT id, status, billing_policy, charged_tokens, quota_reservation_key
+    `SELECT id, status, billing_policy, charged_tokens, quota_reservation_key, billing_rule_version
        FROM ai_executions
-      WHERE (status = 'running' AND lease_expires_at <= CURRENT_TIMESTAMP)
+      WHERE (status = 'running' AND lease_expires_at <= CURRENT_TIMESTAMP AND billing_rule_version <= ?)
          OR (
            status <> 'running'
            AND quota_settlement_status = 'deferred'
            AND quota_reservation_key IS NOT NULL
-           AND (error_code = ? OR billing_rule_version = ?)
+           AND ((error_code = ? AND billing_rule_version <= ?) OR billing_rule_version = ? OR billing_rule_version = ?)
          )
       ORDER BY updated_at ASC, id ASC
       LIMIT ${limit}`,
-    [LEASE_EXPIRED_ERROR, AI_EXECUTION_BILLING_RULE_VERSION],
+    [
+      ASSISTANT_BILLING_VERSION,
+      LEASE_EXPIRED_ERROR,
+      AI_EXECUTION_BILLING_RULE_VERSION,
+      AI_EXECUTION_BILLING_RULE_VERSION,
+      ASSISTANT_BILLING_VERSION,
+    ],
   );
   const summary = { scanned: rows.length, recovered: 0, reconciled: 0, deferred: 0 };
   for (const row of rows) {
+    if (row.billing_rule_version === ASSISTANT_BILLING_VERSION) {
+      try {
+        const result = await finishAssistantExecution(row.id, null, null, database);
+        if (result.recovered) summary.recovered += 1;
+        if (result.settlement === 'reconciled') summary.reconciled += 1;
+        if (result.settlement === 'deferred') summary.deferred += 1;
+      } catch {
+        summary.deferred += 1;
+      }
+      continue;
+    }
     if (row.status === 'running') {
       const claimed = await claimExpiredExecution(database, row.id);
       if (!claimed) continue;
-      row.charged_tokens = claimed.chargedTokens;
+      row.charged_tokens = claimed.charged_tokens;
+      row.quota_reservation_key = claimed.quota_reservation_key;
       row.status = 'failed';
       summary.recovered += 1;
     }
@@ -175,6 +201,12 @@ export async function startAiExecutionRecoveryScheduler({
   const runRecovery = () => {
     if (recoveryInFlight) return recoveryInFlight;
     recoveryInFlight = recoverExpiredAiExecutions({ database, quota })
+      .then(async (summary) => {
+        await expireAssistantReceipts(database);
+        await pauseAbandonedAssistantRuns(database);
+        await reconcileTodoMemberUses(database);
+        return summary;
+      })
       .catch((error) => {
         console.error('[ai-execution-recovery] failed code=%s', stableAgentErrorCode(error));
         return null;

@@ -13,6 +13,19 @@ import { summarizeApiLogPayload } from '../logPolicy.js';
 import { buildRequestContext } from '../security/requestContext.js';
 
 describe('轻笺 MCP 工具契约', () => {
+  it('助手专用草稿不进入 MCP 目录，直接新增不接受助手模式或批准', () => {
+    for (const name of ['prepare_bookmarks', 'extract_todos', 'propose_todo', 'revise_draft']) {
+      expect(AGENT_TOOL_NAMES).not.toContain(name);
+    }
+    for (const name of ['create_todo', 'create_bookmark']) {
+      const tool = AGENT_TOOLS[name];
+      expect(tool.input.safeParse(tool.exampleInput).success).toBe(true);
+      for (const extra of [{ mode: 'auto_execute' }, { approved: true }, { modeVersion: 1 }]) {
+        expect(tool.input.safeParse({ ...tool.exampleInput, ...extra }).success).toBe(false);
+      }
+    }
+  });
+
   it('公开目录和 Root 说明源自同一注册表，脱敏样例符合模式', () => {
     expect(agentCatalog().map(({ name }) => name)).toEqual(AGENT_TOOL_NAMES);
     expect(toolContract('constructor')).toBeNull();
@@ -150,6 +163,15 @@ describe('轻笺 MCP 工具契约', () => {
     } finally {
       brief.mockRestore();
       review.mockRestore();
+    }
+  });
+
+  it.each(['search_resources', 'search_knowledge'])('R15 %s 未指定类型沿用默认值，显式空类型、未知类型和伪造范围拒绝', name => {
+    const { input } = AGENT_TOOLS[name];
+    const args = name === 'search_resources' ? { keyword: '项目' } : { query: '项目' };
+    expect(input.safeParse(args).success).toBe(true);
+    for (const extra of [{ types: [] }, { types: ['note', 'unknown'] }, { resourceIds: ['n58'] }]) {
+      expect(input.safeParse({ ...args, ...extra }).success).toBe(false);
     }
   });
 

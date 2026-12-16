@@ -45,8 +45,11 @@ it('旧入口与整理中心共享材料、提示词、参数及原文候选校�
   const result = await suggestResourceMetadata(snapshot, ['tags'], tags, prepared);
   expect(result.tags).toEqual(old.suggestions);
   expect(mocks.request.mock.calls[0]).toEqual(oldRequest);
+  expect(oldRequest[1].toolChoice).toEqual({ type: 'function', function: { name: 'suggest_bookmark_metadata' } });
   expect(mocks.estimate).toHaveBeenCalledWith(oldRequest[0], {
-    maxTokens: oldRequest[1].maxTokens, tools: oldRequest[1].tools,
+    maxTokens: oldRequest[1].maxTokens,
+    tools: oldRequest[1].tools,
+    toolChoice: oldRequest[1].toolChoice,
   });
   expect(result.title).toBeNull();
 });

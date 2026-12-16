@@ -11,7 +11,7 @@ function persistenceError(code) {
   return error;
 }
 
-async function inTransaction(database, operation) {
+export async function inTransaction(database, operation) {
   const connection = await database.getConnection();
   try {
     await connection.beginTransaction();
@@ -110,13 +110,17 @@ export async function renewAiExecutionLease(execution, database = pool) {
   if (!affectedExactlyOne(result)) throw persistenceError('AI_EXECUTION_LEASE_NOT_RENEWED');
 }
 
-export async function updateAiExecutionReservation(execution, database = pool) {
+export async function updateAiExecutionReservation(execution, database, reservationKey) {
   const [result] = await database.query(
-    'UPDATE ai_executions SET quota_reservation_key = ?, input_diagnostics_json = ? WHERE id = ?',
+    `UPDATE ai_executions SET quota_reservation_key = ?, input_diagnostics_json = ?
+      WHERE id = ? AND request_id = ? AND actor_user_id = ? AND status = 'running'
+        AND quota_reservation_key IS NULL AND lease_expires_at > CURRENT_TIMESTAMP`,
     [
-      execution.quotaHandle?.reservationKey || null,
+      reservationKey,
       execution.inputDiagnostics ? JSON.stringify(execution.inputDiagnostics) : null,
       execution.id,
+      execution.requestId,
+      execution.actorUserId,
     ],
   );
   if (!affectedExactlyOne(result)) throw persistenceError('AI_EXECUTION_RESERVATION_NOT_PERSISTED');
@@ -169,8 +173,8 @@ export async function settleAiExecution(execution, database = pool) {
   const [result] = await database.query(
     `UPDATE ai_executions
         SET status = ?, model_called = ?, provider_call_count = ?, prompt_tokens = ?, completion_tokens = ?,
-            provider_tokens = ?, charged_tokens = ?, usage_complete = ?, quota_settlement_status = ?,
-            quota_reservation_key = COALESCE(?, quota_reservation_key),
+            provider_tokens = ?, charged_tokens = ?, usage_complete = ?,
+            quota_settlement_status = IF(? = 'reservation_failed' AND quota_reservation_key IS NOT NULL, 'deferred', ?),
             error_code = ?, duration_ms = ?, lease_expires_at = NULL,
             updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND status = 'running'`,
@@ -186,7 +190,7 @@ export async function settleAiExecution(execution, database = pool) {
       // usage 也不能把用户主调用误标为估算；Provider 总量完整性仍保留在 Span 账本中。
       execution.missingBillableUsageSpans === 0 ? 1 : 0,
       execution.quotaSettlementStatus,
-      execution.quotaHandle?.reservationKey || null,
+      execution.quotaSettlementStatus,
       execution.errorCode,
       execution.durationMs,
       execution.id,

@@ -468,6 +468,33 @@ describe('AI quota abuse hardening', () => {
     });
   });
 
+  it('无版本的旧单仍从历史总计数扣减，修正只退原单', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'level');
+    const context = { userId: 'old-counter', userRole: 'user', requestId: 'old', reserveTokens: 120000 };
+    state.wallets.set(context.userId, 30000);
+    const old = await aiQuota.reserve({}, context);
+    const row = state.reservations.get(old.reservationKey);
+    const [subject] = JSON.parse(row.subjects_json);
+    delete subject.walletPolicy;
+    row.subjects_json = JSON.stringify([subject]);
+    state.usage.set(usageKey('user', context.userId, old.pk), { tokens: 120000, calls: 1 });
+    expect(await aiQuota.getStatus({}, context)).toMatchObject({ pendingReservedTokens: 120000, remaining: 130000 });
+    expect(await aiQuota.reconcile(old, 110000)).toBe(true);
+    expect(usageByType('user')).toEqual([{ tokens: 110000, calls: 1 }]);
+    await aiQuota.correctReconciledReservation(old, 90000);
+    expect(usageByType('user')).toEqual([{ tokens: 90000, calls: 1 }]);
+    expect(state.wallets.get(context.userId)).toBe(30000);
+  });
+
+  it('未知的核算版本保留原占用，不可按旧单释放', async () => {
+    const handle = await aiQuota.reserve({}, { userId: 'unknown-policy', userRole: 'user', requestId: 'unknown' });
+    const row = state.reservations.get(handle.reservationKey);
+    row.subjects_json = JSON.stringify([{ ...handle.subjects[0], walletPolicy: 'future' }]);
+    expect(await aiQuota.releaseReservation(handle)).toBe(false);
+    expect(state.reservations.get(handle.reservationKey).status).toBe('reserved');
+    expect(usageByType('user')).toEqual([{ tokens: 5000, calls: 1 }]);
+  });
+
   it('余额预留跨日仍显示在处理中，午夜不补发额度且按原账期结算', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

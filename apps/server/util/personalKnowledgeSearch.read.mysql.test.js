@@ -52,7 +52,7 @@ describe.skipIf(!socketPath)('private search file keyset reads (isolated MySQL)'
       ]);
     }
     await database.query(`CREATE TABLE note (id VARCHAR(36) PRIMARY KEY, title VARCHAR(255), content MEDIUMTEXT,
-      type VARCHAR(20), update_time DATETIME, create_by VARCHAR(36), del_flag INT)`);
+      type VARCHAR(20), update_time DATETIME, create_by VARCHAR(36), del_flag INT, revision INT DEFAULT 1)`);
     await database.query(`CREATE TABLE bookmark (id BIGINT PRIMARY KEY, name VARCHAR(255), url VARCHAR(255),
       description TEXT, create_time DATETIME, user_id VARCHAR(36), del_flag INT)`);
     await database.query(`CREATE TABLE bookmark_snapshot (bookmark_id BIGINT PRIMARY KEY, summary TEXT,
@@ -62,7 +62,7 @@ describe.skipIf(!socketPath)('private search file keyset reads (isolated MySQL)'
     await database.query(`CREATE TABLE tag (id INT PRIMARY KEY, user_id VARCHAR(36), del_flag INT, name VARCHAR(255))`);
     await database.query(`CREATE TABLE resource_tag_relations (resource_type VARCHAR(20), resource_id VARCHAR(36),
       user_id VARCHAR(36), tag_id INT)`);
-    await database.query(`INSERT INTO note VALUES ?`, [
+    await database.query(`INSERT INTO note (id,title,content,type,update_time,create_by,del_flag) VALUES ?`, [
       [
         ['n1', 'first', 'alpha evidence', 'markdown', '2026-09-02', 'owner', 0],
         ['n2', 'drawing title', 'private scene JSON', 'drawing', '2026-09-01', 'owner', 0],
@@ -147,7 +147,7 @@ describe.skipIf(!socketPath)('private search file keyset reads (isolated MySQL)'
 
   it('reads an oversized note alone and retains its tail without transferring other bodies with it', async () => {
     const large = 'large evidence '.repeat(90_000) + 'unique-tail';
-    await database.query('INSERT INTO note VALUES (?, ?, ?, ?, ?, ?, ?)', [
+    await database.query('INSERT INTO note VALUES (?, ?, ?, ?, ?, ?, ?, 1)', [
       'large',
       'large',
       large,

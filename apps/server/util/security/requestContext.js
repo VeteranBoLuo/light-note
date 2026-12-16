@@ -2,7 +2,7 @@ import { isHuaweiSubscriptionRequest } from '../huaweiPushPolicy.js';
 import { isBrowserPushSubscriptionRequest } from '../browserPushPolicy.js';
 import { sanitizeObject } from './payloadSanitizer.js';
 import { agentLogPath, isAgentIntegrationPath } from '../agentIntegration/requestPolicy.js';
-import { privateCommunityChatLogPath } from '../logPolicy.js';
+import { privateAiLogPath, privateCommunityChatLogPath, summarizeApiLogPayload } from '../logPolicy.js';
 
 export const getClientIp = (req) => {
   // 用 req.ip(trust proxy=1 下由 nginx 追加的 X-Forwarded-For 链末尾解析出的真实客户端 IP)，
@@ -15,14 +15,15 @@ export const getClientIp = (req) => {
 export const buildRequestContext = (req) => {
   const sourceIp = getClientIp(req);
   const privateCollection = /^\/(?:api\/)?toolbox\/forms(?:[/?]|$)/.test(req.path || req.url || '');
-  const privateAgent = isAgentIntegrationPath(req.path || req.url);
   const rawUrl = req.originalUrl || req.url || req.path || '';
+  const assistantPath = privateAiLogPath(rawUrl) || privateAiLogPath(req.path);
+  const privateAgent = Boolean(assistantPath) || isAgentIntegrationPath(req.path || req.url);
   const privateChatPath = privateCommunityChatLogPath(rawUrl) || privateCommunityChatLogPath(req.path);
   const privateCommunityChat = Boolean(privateChatPath);
   const body = privateCollection ? { collection: '[PRIVATE_COLLECTION_CONTENT]' } : req.body || {};
   const query = privateCollection ? {} : req.query || {};
   const payloadSummary = privateAgent
-    ? { payloadSummary: 'agent_integration' }
+    ? summarizeApiLogPayload(assistantPath || req.path || req.url)
     : privateCommunityChat
       ? { payloadSummary: 'community_direct_content_omitted' }
       : sanitizeObject({
@@ -35,15 +36,15 @@ export const buildRequestContext = (req) => {
   return {
     method: req.method,
     path: req.path || req.url || '',
-    originalUrl: privateAgent ? agentLogPath(rawUrl) : privateChatPath || (privateCollection ? rawUrl.split('?')[0] : rawUrl),
+    originalUrl: privateAgent ? assistantPath || agentLogPath(rawUrl) : privateChatPath || (privateCollection ? rawUrl.split('?')[0] : rawUrl),
     privateCollection,
     privateAgent,
     privateCommunityChat,
     sourceIp,
     xForwardedFor: req.headers['x-forwarded-for'] || '',
     userAgent: req.headers['user-agent'] || '',
-    userId: req.user?.id || req.headers['x-user-id'] || '',
-    role: req.user?.role || req.headers.role || '',
+    userId: req.user?.id || (!assistantPath && req.headers['x-user-id']) || '',
+    role: req.user?.role || (!assistantPath && req.headers.role) || '',
     visitorActor: req.user?.role === 'visitor' && req.user?.isAuthenticated === false,
     query,
     body,

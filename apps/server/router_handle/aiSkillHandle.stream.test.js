@@ -116,6 +116,35 @@ describe('executeAiSkillStreamRequest', () => {
     expect(response.frames.at(-1)).toContain('"needsContext":false');
   });
 
+  it('公开文章撤回时中止帮助问答，已有段落之后只发送可重新提问的错误', async () => {
+    const response = createResponse();
+    executeAiSkill.mockImplementationOnce(async (_, _req, deps) => {
+      return deps.callModel({
+        messages: [],
+        verifySources: async () => {
+          throw Object.assign(new Error('帮助文章已更新，请重新提问'), {
+            code: 'AI_SKILL_SCOPE_STALE',
+            status: 409,
+            details: '旧帮助材料',
+          });
+        },
+      });
+    });
+    callGroundedSkillModelStream.mockImplementationOnce(async ({ onDelta, verifySources }) => {
+      onDelta('已公开段落');
+      await verifySources();
+      onDelta('已撤回段落');
+    });
+    await executeAiSkillStreamRequest(createRequest('help.answer'), response);
+    expect(eventNames(response.frames)).toEqual(['start', 'delta', 'error']);
+    expect(JSON.parse(response.frames.at(-1).split('data: ')[1])).toEqual({
+      code: 'AI_SKILL_SCOPE_STALE',
+      status: 409,
+      message: '帮助文章已更新，请重新提问',
+    });
+    expect(response.end).toHaveBeenCalledOnce();
+  });
+
   it('拒绝把结构化或写入预览 Skill 伪装成通用流式接口', async () => {
     const request = createRequest('note.create_from_sources');
     const response = createResponse();

@@ -1,7 +1,25 @@
 import { AI_BILLING_ACTIONS } from './aiBillingCatalog.js';
 import { readAiInputDiagnostics } from './aiExecution/diagnostics.js';
+import { SPLIT_WALLET_POLICY } from './aiQuotaPolicy.js';
 
 const ACTIONS = new Set(AI_BILLING_ACTIONS.map((action) => action.id));
+
+// 旧日桶已包含余额。新单仅补本次预留对应的余额净支出，跨日退款归回原账期。
+export async function readQuotaUsage28d(database) {
+  const [[row]] = await database.query(
+    `SELECT
+      (SELECT COALESCE(SUM(tokens_used), 0) FROM ai_token_usage
+        WHERE subject_type = 'user' AND period_type = 'day'
+          AND period_key >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 27 DAY), '%Y%m%d'))
+      + (SELECT COALESCE(SUM(IF(l.entry_type = 'debit', 1, -1) * CAST(l.amount_tokens AS SIGNED)), 0)
+           FROM ai_token_reservations r JOIN ai_bonus_ledger l
+             ON l.source_ref = CONVERT(r.reservation_key USING utf8mb4) COLLATE utf8mb4_unicode_ci
+          WHERE r.period_key >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 27 DAY), '%Y%m%d')
+            AND l.source_type IN ('ai_usage', 'ai_usage_refund') AND l.policy_version = ?) AS tokens`,
+    [SPLIT_WALLET_POLICY],
+  );
+  return Number(row.tokens);
+}
 
 export function normalizeReservationReportOptions({ days = 90, limit = 20_000 } = {}) {
   days = Number(days);

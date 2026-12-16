@@ -70,6 +70,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'community', [
   ['GET', '/community/members'],
   ['POST', '/community/moderation/reports'],
   ['POST', '/community/posts'],
+  ['POST', '/community/posts/html'],
   ['POST', '/community/posts/withdraw'],
   ['POST', '/community/posts/state'],
   ['POST', '/community/posts/resolve'],
@@ -102,6 +103,7 @@ declare(ADMIN_POLICIES.READ, 'community', [
   ['GET', '/community/topics/:slug'],
   ['GET', '/community/posts'],
   ['GET', '/community/posts/:id'],
+  ['GET', '/community/posts/:id/html'],
   ['GET', '/community/posts/:postId/avatar'],
   ['GET', '/community/comments'],
   ['GET', '/community/comments/context'],
@@ -432,6 +434,17 @@ declare(ADMIN_POLICIES.READ, 'common', [
   ['GET', '/helpCenter/:id'],
   ['GET', '/sitemap.xml'],
 ]);
+declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'assistant', [
+  ['GET', '/assistant/entry'],
+  ['GET', '/assistant/guide'],
+  ['POST', '/assistant/material'],
+  ['GET', '/assistant/window'],
+  ['POST', '/assistant/preferences'],
+  ['POST', '/assistant/turns'],
+  ['GET', '/assistant/status'],
+  ['POST', '/assistant/respond'],
+  ['POST', '/assistant/stop'],
+]);
 declare(ADMIN_POLICIES.READ, 'ai_skill', [['GET', '/ai/skills/config']]);
 declare(ADMIN_POLICIES.AI_USE, 'ai_skill', [
   ['POST', '/ai/skills/execute'],
@@ -693,6 +706,18 @@ declare(ADMIN_POLICIES.READ, 'agent', [
 ]);
 
 declare(ADMIN_POLICIES.ADMIN_ONLY, 'admin', [
+  ['POST', '/admin/agent-access/users'],
+  ['POST', '/admin/agent-access/grants'],
+  ['POST', '/admin/agent-access/calls'],
+  ['POST', '/admin/agent-access/quality'],
+  ['POST', '/admin/ai-operations/assistant'],
+  ['POST', '/admin/ai-operations/assistant/change'],
+  ['POST', '/admin/ai-operations/assistant/capabilities'],
+  ['POST', '/admin/ai-operations/assistant/capabilities/change'],
+  ['POST', '/admin/ai-operations/assistant/capabilities/receipt'],
+  ['POST', '/admin/ai-operations/assistant/evaluations'],
+  ['POST', '/admin/ai-operations/assistant/usage'],
+  ['POST', '/admin/ai-operations/assistant/usage/balance'],
   ['POST', '/admin/ai-operations/overview'],
   ['POST', '/admin/ai-operations/executions/query'],
   ['POST', '/admin/ai-operations/executions/detail'],
@@ -803,6 +828,8 @@ declare(ADMIN_POLICIES.ADMIN_ONLY, 'admin', [
   ['POST', '/knowledgeBase/batchUpdateCategory'],
   ['POST', '/knowledgeBase/batchDelete'],
   ['POST', '/knowledgeBase/categories'],
+  ['POST', '/knowledgeBase/effects'],
+  ['POST', '/knowledgeBase/probe'],
   ['POST', '/featureRequest/admin/list'],
   ['POST', '/featureRequest/admin/create'],
   ['POST', '/featureRequest/admin/review'],
@@ -856,6 +883,7 @@ function resolvePolicy(method, path) {
     [/^\/community\/profiles\/[^/]+$/, '/community/profiles/:id'],
     [/^\/community\/images\/[^/]+$/, '/community/images/:id'],
     [/^\/community\/resources\/[^/]+$/, '/community/resources/:id'],
+    [/^\/community\/posts\/[^/]+\/html$/, '/community/posts/:id/html'],
     [/^\/community\/posts\/[^/]+\/avatar$/, '/community/posts/:postId/avatar'],
     [/^\/community\/profiles\/[^/]+\/avatar$/, '/community/profiles/:id/avatar'],
   ]) {

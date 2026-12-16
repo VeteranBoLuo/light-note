@@ -70,21 +70,27 @@ export async function callGroundedSkillModel({
   stream = false,
   onDelta,
   onReset,
+  verifySources,
+  onCitations,
 }) {
   if (sources.length) {
     const structuredTool = createGroundedAnswerTool(sources.length);
-    let publish = createGroundedStream({ sources, coverage, onDelta });
+    let publish = createGroundedStream({ sources, coverage, onDelta, verifySources });
     return callStructuredSkillModel({
       messages: withGroundedProtocol(messages),
       structuredTool,
       stream,
+      beforeRequest: verifySources,
       onToolCallDelta: (event) => publish(event),
       onReset: () => {
         onReset?.();
-        publish = createGroundedStream({ sources, coverage, onDelta });
+        publish = createGroundedStream({ sources, coverage, onDelta, verifySources });
       },
-      validateArguments: (args) =>
-        validateSkillResult(validateGroundedAnswerArguments(args, sources, coverage), resultValidator),
+      validateArguments: (args) => {
+        const result = validateSkillResult(validateGroundedAnswerArguments(args, sources, coverage), resultValidator);
+        onCitations?.(args.blocks.flatMap((block) => block.sourceIndexes));
+        return result;
+      },
       modelPolicy,
       trace,
       signal,
@@ -164,6 +170,8 @@ export async function callGroundedSkillModelStream({
   signal,
   onDelta,
   onReset,
+  verifySources,
+  onCitations,
 }) {
   if (sources.length) {
     return callGroundedSkillModel({
@@ -177,6 +185,8 @@ export async function callGroundedSkillModelStream({
       trace,
       signal,
       stream: true,
+      verifySources,
+      onCitations,
       onDelta,
       onReset,
     });

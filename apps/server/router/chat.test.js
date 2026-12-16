@@ -49,6 +49,10 @@ function previewRequest(body = {}) {
 }
 
 describe('AI 额度与用量只读身份', () => {
+  it('旧 chat 路由只保留额度与用量读取，不能重新接入助手执行或确认', () => {
+    expect([...mocks.routes.keys()].sort()).toEqual(['/aiQuota', '/aiUsage', '/aiUsageDetail']);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getStatus.mockResolvedValue({ dailyRemaining: 123 });

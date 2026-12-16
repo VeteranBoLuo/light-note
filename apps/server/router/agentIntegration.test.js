@@ -3,9 +3,12 @@ import express from 'express';
 import { afterEach, beforeAll, afterAll, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
+  query: vi.fn(),
+  policy: { revision: 1, settings: {} },
   grants: new Map(),
   catalog: {},
   statsTool: null,
+  createBookmark: null,
   receiveHint: null,
   publish: vi.fn(),
   recordOperation: vi.fn(async () => true),
@@ -17,7 +20,7 @@ const fixture = vi.hoisted(() => ({
   readLatestAgentCallsByGrant: vi.fn(),
 }));
 
-vi.mock('../db/index.js', () => ({ default: {} }));
+vi.mock('../db/index.js', () => ({ default: { query: (sql, ...args) => sql.includes('ai_capability_revisions') ? [[fixture.policy]] : fixture.query(sql, ...args) } }));
 vi.mock('../util/operationLog.js', () => ({ recordServerOperation: fixture.recordOperation }));
 vi.mock('../util/redisClient.js', () => ({
   default: {
@@ -58,6 +61,8 @@ vi.mock('../util/agentIntegration/callLogs.js', () => ({
 
 vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
   const original = await importOriginal();
+  fixture.createTodo = original.AGENT_TOOLS.create_todo;
+  fixture.createBookmark = original.AGENT_TOOLS.create_bookmark;
   fixture.catalog.whoami = original.AGENT_TOOLS.whoami;
   const stats = original.AGENT_TOOLS.get_resource_stats;
   fixture.statsTool = { ...stats, run: () => stats.exampleOutput };
@@ -68,6 +73,7 @@ vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
   };
 });
 
+import { signalCatalogChange } from '../util/agentIntegration/toolListEvents.js';
 import router, { authenticateAgentRequest } from './agentIntegration.js';
 
 const agents = [
@@ -85,6 +91,10 @@ beforeAll(async () => {
   app.use((req, _res, next) => {
     const user = req.get('X-Fixture-Website-User');
     if (user) req.user = { id: user, isAuthenticated: true, sessionId: 'fixture-session', role: 'user' };
+    if (user === 'root') req.user.role = 'root';
+    if (req.get('X-Fixture-Context') === 'delegated') req.adminContext = { id: 'delegation' };
+    if (req.get('X-Fixture-Context') === 'preview') req.isAdminPreview = true;
+    if (req.get('X-Fixture-Context') === 'mcp') req.agentAuthorization = { userId: user };
     next();
   });
   app.use((req, res, next) => {
@@ -110,6 +120,21 @@ afterAll(async () => {
 
 const modernVersion = '2026-07-28';
 
+it('网站登录和助手批准不能代替 MCP 授权', async () => {
+  const before = fixture.toolAudits.length;
+  const response = await fetch(baseUrl + '/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Fixture-Website-User': 'owner' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'create_todo', arguments: { title: '示例', approved: true, mode: 'auto_execute' } },
+    }),
+  });
+  expect(response.status).toBe(401);
+  expect(response.headers.get('www-authenticate')).toMatch(/^Bearer/u);
+  expect(fixture.toolAudits).toHaveLength(before);
+});
+
 it('游客可读取工具摘要，授权与接口说明仍要求网站会话', async () => {
   const response = await fetch(baseUrl + '/catalog');
   expect(response.status).toBe(200);
@@ -120,6 +145,32 @@ it('游客可读取工具摘要，授权与接口说明仍要求网站会话', a
   }
   expect((await fetch(baseUrl + '/grants')).status).toBe(403);
   expect((await fetch(baseUrl + '/catalog/whoami/contract')).status).toBe(403);
+});
+
+it('技术契约只对实时复核通过的 Root 本人开放，撤权后不可沿用先前结果', async () => {
+  const read = async (user, context = 'self') => {
+    const response = await fetch(baseUrl + '/catalog/whoami/contract', {
+      headers: { 'X-Fixture-Website-User': user, 'X-Fixture-Context': context },
+    });
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    return response.json();
+  };
+  fixture.query.mockReset();
+  const before = fixture.toolAudits.length;
+  for (const [user, context] of [['alice', 'self'], ['root', 'delegated'], ['root', 'preview'], ['root', 'mcp']]) {
+    const result = await read(user, context);
+    expect(result.status).toBe(403);
+    expect(result.data).toEqual({ code: user === 'alice' ? 'ROOT_REQUIRED' : 'WEBSITE_SESSION_REQUIRED' });
+  }
+  expect(fixture.query).not.toHaveBeenCalled();
+  fixture.query.mockResolvedValueOnce([[{ role: 'root', del_flag: 0 }]])
+    .mockResolvedValueOnce([[{ role: 'user', del_flag: 0 }]])
+    .mockResolvedValueOnce([[{ role: 'root', del_flag: 1 }]]);
+  expect(await read('root')).toMatchObject({ status: 200, data: { name: 'whoami', inputSchema: expect.any(Object) } });
+  expect(await read('root')).toMatchObject({ status: 403, data: null });
+  expect(await read('root')).toMatchObject({ status: 403, data: null });
+  expect(fixture.query).toHaveBeenCalledTimes(3);
+  expect(fixture.toolAudits).toHaveLength(before);
 });
 
 it('本人授权列表按授权 ID 补最近调用，连接状态沿用活动记录', async () => {
@@ -241,13 +292,49 @@ function rpc(authorization, method, { modern = true, params = {}, signal } = {})
 }
 
 async function rpcResult(response) {
+  return (await rpcEnvelope(response)).result;
+}
+
+async function rpcEnvelope(response) {
   expect(response.status).toBe(200);
   if (response.headers.get('content-type').includes('text/event-stream')) {
     const data = (await response.text()).split('\n').find((line) => line.startsWith('data: {'));
-    return JSON.parse(data.slice(6)).result;
+    return JSON.parse(data.slice(6));
   }
-  return (await response.json()).result;
+  return response.json();
 }
+
+it('MCP 收藏冲突给出可区分的公开错误，不能把原书签内容或操作号写入响应和审计', async () => {
+  const owner = agents[0];
+  fixture.grants.set(owner.authorization, { ...owner, role: 'user', expiresAt: null });
+  const tool = fixture.createBookmark;
+  try {
+    for (const [code, expected] of [
+      ['BOOKMARK_IDEMPOTENCY_CONFLICT', 'INVALID_ARGUMENTS'],
+      ['DUPLICATE_URL', 'DUPLICATE_BOOKMARK_URL'],
+      ['DUPLICATE_NAME', 'BOOKMARK_NAME_EXISTS'],
+    ]) {
+      fixture.catalog.create_bookmark = {
+        ...tool,
+        run: async () => { throw Object.assign(new Error('private-previous-bookmark'), { code }); },
+      };
+      const response = await rpc(owner.authorization, 'tools/call', {
+        params: { name: tool.name, arguments: tool.exampleInput },
+      });
+      const result = await rpcResult(response);
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        code: expected,
+        message: code === 'BOOKMARK_IDEMPOTENCY_CONFLICT' ? expect.stringMatching(/requestId.*核对/) : expect.any(String),
+      });
+      expect(result.content[0].text).not.toContain('private-previous-bookmark');
+      expect(result.content[0].text).not.toContain(tool.exampleInput.requestId);
+      expect(fixture.toolAudits.at(-1)).toEqual({ grantId: owner.id, name: tool.name, outcome: expected });
+    }
+  } finally {
+    delete fixture.catalog.create_bookmark;
+  }
+});
 
 it('MCP 工具日志区分成功、未知工具与 SDK 参数校验失败，只关联授权记录', async () => {
   const owner = agents[0];
@@ -314,6 +401,43 @@ async function openStream(authorization, modern) {
 const listChangeMethod = 'notifications/tools/list_changed';
 const changes = ({ events }) => events.filter((message) => message.method === listChangeMethod);
 
+it('入口停用同时刷新两代订阅，目录、直接调用和恢复都使用同一授权', async () => {
+  const agent = agents[0];
+  fixture.grants.set(agent.authorization, { ...agent, role: 'user', expiresAt: null });
+  fixture.catalog.create_todo = fixture.createTodo;
+  const streams = await Promise.all([true, false].map((v) => openStream(agent.authorization, v)));
+  try {
+    await expect.poll(() => streams.map((s) => changes(s).length)).toEqual([1, 1]);
+    fixture.policy = { revision: 2, settings: { 'mcp:create_todo/mcp': -2 } };
+    signalCatalogChange();
+    await expect.poll(() => streams.map((s) => changes(s).length)).toEqual([2, 2]);
+    const summary = await (await fetch(baseUrl + '/catalog')).json();
+    expect(summary.data.items.some((i) => i.name === 'create_todo')).toBe(false);
+    for (const modern of [true, false]) {
+      const list = await rpcResult(await rpc(agent.authorization, 'tools/list', { modern }));
+      expect(list.tools.map((t) => t.name)).toEqual(['whoami']);
+      const blocked = await rpcEnvelope(
+        await rpc(agent.authorization, 'tools/call', {
+          modern,
+          params: { name: 'create_todo', arguments: fixture.createTodo.exampleInput },
+        }),
+      );
+      expect(Boolean(blocked.error || blocked.result?.isError)).toBe(true);
+    }
+    fixture.policy = { revision: 3, settings: { 'mcp:create_todo/mcp': 3 } };
+    signalCatalogChange();
+    await expect.poll(() => streams.map((s) => changes(s).length)).toEqual([3, 3]);
+    expect((await rpcResult(await rpc(agent.authorization, 'tools/list'))).tools.map((t) => t.name)).toContain(
+      'create_todo',
+    );
+  } finally {
+    streams.forEach((s) => s.disconnect());
+    await Promise.all(streams.map((s) => s.closed));
+    delete fixture.catalog.create_todo;
+    fixture.policy = { revision: 1, settings: {} };
+  }
+});
+
 it('advertises additions and removals to the same bearer and signals on subscription', async () => {
   for (const agent of agents) {
     fixture.grants.set(agent.authorization, { ...agent, role: 'user', expiresAt: null });
@@ -370,6 +494,8 @@ it('advertises additions and removals to the same bearer and signals on subscrip
   expect(revoked.status).toBe(200);
   await reconnected.closed;
   expect((await rpc(owner.authorization, 'tools/list')).status).toBe(401);
+  const direct = await rpc(owner.authorization, 'tools/call', { params: { name: 'whoami', arguments: {} } });
+  expect(direct.status).toBe(401);
   expect((await rpc(sameAccount.authorization, 'tools/list')).status).toBe(200);
   expect((await rpc(otherAccount.authorization, 'tools/list')).status).toBe(200);
 

@@ -29,6 +29,8 @@ describe.skipIf(!socketPath)('MCP 资源统计（隔离 MySQL）', () => {
     const [[runtime]] = await db.query('SELECT @@global.skip_networking AS isolated');
     if (Number(runtime.isolated) !== 1) throw new Error('Isolated MySQL required');
     vi.spyOn(pool, 'query').mockImplementation((...args) => db.query(...args));
+    await db.query('CREATE TEMPORARY TABLE ai_capability_revisions (revision INT PRIMARY KEY, settings JSON)');
+    await db.query('INSERT INTO ai_capability_revisions VALUES (1,JSON_OBJECT())');
 
     for (const [table, owner, active] of [
       ['bookmark', 'user_id', 2],
@@ -109,8 +111,9 @@ describe.skipIf(!socketPath)('MCP 资源统计（隔离 MySQL）', () => {
     );
     pool.query.mockClear();
     expect((await call({})).result.structuredContent).toEqual(totals);
-    expect(pool.query).toHaveBeenCalledTimes(1);
-    expect(pool.query.mock.calls[0][0]).not.toContain('file_type');
+    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query.mock.calls[0][0]).toContain('ai_capability_revisions');
+    expect(pool.query.mock.calls[1][0]).not.toContain('file_type');
     expect((await call({ include: [] })).result.structuredContent).toEqual(totals);
     for (const args of [{ userId: 'other' }, { include: ['unknown'] }]) {
       const reply = await call(args);

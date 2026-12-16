@@ -943,6 +943,12 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     expect(
       await save(opts(B, { id: p.publicId, input: input({ expectedVersion: p.version + 1 }), ...canonicalCopies })),
     ).toMatchObject({ id: copy.id, existing: true });
+    await db.query("DELETE FROM bookmark WHERE user_id='b' AND id=?", [copy.id]);
+    expect(
+      await save(opts(B, { id: p.publicId, input: input({ expectedVersion: p.version + 1 }), ...canonicalCopies })),
+    ).toMatchObject({ id: copy.id, existing: false, inTrash: false });
+    expect((await db.query('SELECT resource_id FROM public_resource_saved_sources WHERE resource_id=?', [copy.id]))[0])
+      .toEqual([{ resource_id: copy.id }]);
     expect((await db.query("SELECT description FROM bookmark WHERE id='case-variant'"))[0][0].description).toBe(
       '私人说明',
     );

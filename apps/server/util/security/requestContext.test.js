@@ -55,3 +55,15 @@ it('自动处置只信任认证中间件的游客身份，不信任客户端角�
     buildRequestContext({ ...req, user: { id: 'trusted', role: 'user', isAuthenticated: true } }).visitorActor,
   ).toBe(false);
 });
+
+it.each(['/ai/skills/execute', '/ai/skills/stream', '/knowledgeBase/probe', '/admin/agent-access/quality'])(
+  '保留正常校验输入，事件摘要不复制问答内容与筛选值：%s',
+  (path) => {
+    const body = { input: { question: 'private' } };
+    const context = buildRequestContext({ path, method: 'POST', originalUrl: '/api' + path + '?q=private', body, headers: {referer:'private'} });
+    expect(context.body).toEqual(body);
+    expect(context.privateAgent).toBe(true);
+    expect(context.originalUrl).toBe(path);
+    expect(JSON.stringify([context.payloadSummary,context.headersSummary])).not.toContain('private');
+  },
+);

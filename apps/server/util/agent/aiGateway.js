@@ -56,11 +56,13 @@ function createDeadlineSignal(parentSignal, timeoutMs) {
   };
 }
 
-function serializedByteLength(value) {
+function estimateSerializedTokens(value, calibrated = false) {
   try {
-    return Buffer.byteLength(JSON.stringify(value) || '', 'utf8');
+    return estimateTextTokens(JSON.stringify(value), calibrated);
   } catch {
-    return 0;
+    const error = new Error('模型请求无法计量');
+    error.code = 'AI_GATEWAY_PAYLOAD_INVALID';
+    throw error;
   }
 }
 
@@ -72,10 +74,14 @@ function estimateTextTokens(value, calibrated = false) {
 function estimateMessageTokens(messages, calibrated = false) {
   let estimate = 0;
   for (const message of Array.isArray(messages) ? messages : []) {
-    estimate += 12 + estimateTextTokens(message?.role, calibrated) + estimateTextTokens(message?.name, calibrated);
-    const content = message?.content;
+    const { role, name, content, ...fields } = message ?? {};
+    estimate += 12 + estimateTextTokens(role, calibrated) + estimateTextTokens(name, calibrated);
+    // tool_calls 与 tool_call_id 不在 content 内。按传输结构计量，图片仍走下方按张估算。
+    if (Object.keys(fields).length) estimate += estimateSerializedTokens(fields, calibrated);
     if (!Array.isArray(content)) {
-      estimate += estimateTextTokens(content, calibrated);
+      estimate += content && typeof content === 'object'
+        ? estimateSerializedTokens(content, calibrated)
+        : estimateTextTokens(content, calibrated);
       continue;
     }
     for (const block of content) {
@@ -86,7 +92,7 @@ function estimateMessageTokens(messages, calibrated = false) {
       } else if (['text', 'input_text'].includes(type)) {
         estimate += estimateTextTokens(block?.text, calibrated);
       } else {
-        estimate += Math.ceil(serializedByteLength(block) / 3);
+        estimate += estimateSerializedTokens(block, calibrated);
       }
     }
   }
@@ -98,12 +104,14 @@ function estimateMessageTokens(messages, calibrated = false) {
  * 英文约 4 chars/token，按 3 bytes/token 再加固定协议余量可以覆盖两者的大多数情况。
  */
 export function estimateAiProviderTokens(messages, options = {}, { calibrated = reservationCalibrationEnabled() && getActiveAiExecution()?.skillId === 'note.transform_text' } = {}) {
-  const promptEstimate =
-    estimateMessageTokens(messages, calibrated) + Math.ceil(serializedByteLength(options.tools || []) / 3) + 256;
-  const outputEstimate = Number.isFinite(Number(options.maxTokens))
-    ? Math.max(1, Math.floor(Number(options.maxTokens)))
+  let promptEstimate = estimateMessageTokens(messages, calibrated) + estimateSerializedTokens(options.tools || []) + 256;
+  if (options.tools?.length) promptEstimate += estimateSerializedTokens(options.toolChoice ?? 'auto');
+  if (options.responseFormat) promptEstimate += estimateSerializedTokens(options.responseFormat);
+  const outputEstimate = Number.isFinite(options.maxTokens)
+    ? Math.max(1, Math.floor(options.maxTokens))
     : 1_024;
-  return Math.min(500_000, Math.max(1, promptEstimate + outputEstimate));
+  // 预留上限由额度层执行。截断实际需求会让超过上限的调用误过外发检查。
+  return promptEstimate + outputEstimate;
 }
 
 export function createAiGateway({
@@ -175,9 +183,10 @@ export function createAiGateway({
       deadline.dispose();
       throw error;
     }
-    const estimatedTokens = estimateAiProviderTokens(messages, clientOptions);
+    let estimatedTokens;
     let providerInfo = null;
     try {
+      estimatedTokens = estimateAiProviderTokens(messages, clientOptions);
       // 配置覆盖也必须通过模型白名单；拒绝时不占额度、不创建真实调用 Span。
       providerInfo = getActiveProviderInfo(clientOptions.providerOverride, clientOptions.modelOverride);
       if (activeExecution) {

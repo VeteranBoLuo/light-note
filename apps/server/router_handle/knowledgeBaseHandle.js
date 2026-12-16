@@ -1,8 +1,11 @@
+import { z } from 'zod';
+import { ensureRootRole } from '../util/rootRole.js';
+import { readHelpEffects, probePublicHelp, helpExamples } from '../util/services/helpEffects.js';
 import { resultData } from '../util/common.js';
 import pool from '../db/index.js';
 import { validateQueryParams } from '../util/request.js';
-import { upsertKnowledgeBase, updateKnowledgeBaseById } from '../util/services/knowledgeBaseService.js';
-import { invalidateKnowledgeCache } from '../util/knowledgeService.js';
+import { knowledgeSnapshotHash, upsertKnowledgeBase, updateKnowledgeBaseById } from '../util/services/knowledgeBaseService.js';
+import { helpVersion, invalidateKnowledgeCache } from '../util/knowledgeService.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { adminActionErrorResponse, beginAdminAction, finishAdminAction } from '../util/adminActionExecution.js';
 import { DEFAULT_HELP_SECTION, HELP_KNOWLEDGE_CATEGORY } from '../util/helpKnowledge.js';
@@ -19,7 +22,10 @@ const KNOWLEDGE_CLIENT_ERRORS = new Set([
   'TITLE_TOO_LONG',
 ]);
 
+const changed = (res) => res.send(resultData({ code: 'KNOWLEDGE_CHANGED' }, 409, '条目已变化，请重新核对后再更新'));
+
 const sendKnowledgeError = (res, error) => {
+  if (error?.code === 'KNOWLEDGE_CHANGED') return changed(res);
   const adminResponse = adminActionErrorResponse(error, '知识库操作失败');
   if (adminResponse.code !== 'ADMIN_ACTION_FAILED') {
     return res.send(resultData({ code: adminResponse.code }, adminResponse.status, adminResponse.message));
@@ -43,24 +49,26 @@ async function appendKnowledgeFailureAudit(context, error) {
   }
 }
 
-const ensureRootRole = async (req, res) => {
-  try {
-    const userId = req.user?.id;
-    if (!userId || req.user?.role !== 'root') {
-      res.send(resultData(null, 403, '无权限操作'));
-      return null;
+function readKnowledge(schema, read) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (!(await ensureRootRole(req, res))) return;
+    const input = schema.safeParse(req.body);
+    if (!input.success) return res.send(resultData(null, 400, '查询条件无效'));
+    try {
+      return res.send(resultData(await read(input.data)));
+    } catch {
+      return res.send(resultData(null, 503, '知识效果暂不可用'));
     }
-    const [userResult] = await pool.query('SELECT role,del_flag FROM user WHERE id = ? LIMIT 1', [userId]);
-    if (userResult.length === 0 || userResult[0].role !== 'root') {
-      res.send(resultData(null, 403, '仅root用户可操作'));
-      return null;
-    }
-    return userId;
-  } catch (e) {
-    res.send(resultData(null, 500, '服务器内部错误: ' + e.message));
-    return null;
-  }
-};
+  };
+}
+
+export const knowledgeEffects = readKnowledge(
+  z.strictObject({ days: z.union([z.literal(7), z.literal(30)]) }), ({ days }) => readHelpEffects(days),
+);
+export const probeKnowledge = readKnowledge(
+  z.strictObject({ example: z.enum(helpExamples) }), ({ example }) => probePublicHelp(example),
+);
 
 /** 查询知识库列表（带分类/状态筛选 + 分页） */
 export const listKnowledgeBase = async (req, res) => {
@@ -107,11 +115,11 @@ export const getKnowledgeBaseItem = async (req, res) => {
     if (!userId) return;
     const { id } = req.body;
     const [rows] = await pool.query(
-      'SELECT * FROM knowledge_base WHERE id = ? AND COALESCE(admin_archived, 0) = 0 LIMIT 1',
+      `SELECT *, ${helpVersion} AS version FROM knowledge_base WHERE id = ? AND COALESCE(admin_archived, 0) = 0 LIMIT 1`,
       [id],
     );
     if (!rows.length) return res.send(resultData(null, 404, '条目不存在'));
-    res.send(resultData(rows[0]));
+    res.send(resultData({ ...rows[0], snapshot: knowledgeSnapshotHash(rows[0]) }));
   } catch (e) {
     res.send(resultData(null, 500, '服务器内部错误: ' + e.message));
   }
@@ -140,7 +148,7 @@ export const searchKnowledgeBase = async (req, res) => {
 
     const [rows] = await pool.query(
       `SELECT id, title, content, status, category, help_section FROM knowledge_base ${where} ORDER BY CASE WHEN title LIKE ? THEN 0 ELSE 1 END, sort ASC LIMIT 50`,
-      ['%' + keyword.trim() + '%', ...params],
+      [...params, '%' + keyword.trim() + '%'],
     );
 
     // 在 JS 中提取关键字周围的上下文片段
@@ -187,6 +195,7 @@ export const createKnowledgeBase = async (req, res) => {
     const userId = await ensureRootRole(req, res);
     if (!userId) return;
     const { title, content, category, helpSection, status, type } = req.body;
+    if (status !== undefined && !['internal', 'public'].includes(status)) return res.send(resultData(null, 400, '状态无效'));
     const publishing = status === 'public';
     actionContext = await beginAdminAction(req, {
       action: publishing ? 'knowledge_base.publish' : 'knowledge_base.create',
@@ -224,13 +233,18 @@ export const updateKnowledgeBase = async (req, res) => {
   try {
     const userId = await ensureRootRole(req, res);
     if (!userId) return;
-    const { id, ...patch } = req.body;
+    const { id, snapshot, ...patch } = req.body;
     if (!id) return res.send(resultData(null, 400, '缺少 ID'));
     const [rows] = await pool.query(
-      'SELECT status, category, help_section FROM knowledge_base WHERE id = ? AND COALESCE(admin_archived, 0) = 0 LIMIT 1',
+      'SELECT * FROM knowledge_base WHERE id = ? AND COALESCE(admin_archived, 0) = 0 LIMIT 1',
       [id],
     );
     if (!rows.length) return res.send(resultData(null, 404, '条目不存在'));
+    const expectedSnapshot = knowledgeSnapshotHash(rows[0]);
+    if (snapshot !== undefined && snapshot !== expectedSnapshot) return changed(res);
+    if (patch.status !== undefined && !['public', 'internal'].includes(patch.status)) {
+      return res.send(resultData(null, 400, '状态无效'));
+    }
     const effectiveCategory = patch.category === undefined ? rows[0].category : String(patch.category || '').trim();
     if (effectiveCategory === HELP_KNOWLEDGE_CATEGORY && patch.helpSection === undefined) {
       patch.helpSection = rows[0].help_section;
@@ -238,7 +252,8 @@ export const updateKnowledgeBase = async (req, res) => {
     if (patch.helpSection !== undefined && patch.category === undefined) {
       patch.category = rows[0].category;
     }
-    const publishing = patch.status === 'public' && rows[0].status !== 'public';
+    const entersHelp = effectiveCategory === HELP_KNOWLEDGE_CATEGORY && rows[0].category !== HELP_KNOWLEDGE_CATEGORY;
+    const publishing = (patch.status ?? rows[0].status) === 'public' && (rows[0].status !== 'public' || entersHelp);
     actionContext = await beginAdminAction(req, {
       action: publishing ? 'knowledge_base.publish' : 'knowledge_base.update',
       targetId: id,
@@ -250,7 +265,7 @@ export const updateKnowledgeBase = async (req, res) => {
         contentLength: patch.content === undefined ? null : String(patch.content || '').length,
       },
     });
-    const result = await updateKnowledgeBaseById({ userId, id, patch, actionContext });
+    const result = await updateKnowledgeBaseById({ userId, id, patch, actionContext, expectedSnapshot });
     return res.send(resultData({ auditId: result.auditId, requestId: result.requestId }));
   } catch (e) {
     await appendKnowledgeFailureAudit(actionContext, e);
@@ -263,6 +278,7 @@ export const deleteKnowledgeBase = async (req, res) => {
   let actionContext = null;
   let connection = null;
   try {
+    if (!(await ensureRootRole(req, res))) return;
     const { id } = req.body;
     if (!id) return res.send(resultData(null, 400, '缺少 ID'));
     actionContext = await beginAdminAction(req, {
@@ -303,6 +319,7 @@ export const batchUpdateKnowledgeStatus = async (req, res) => {
   let actionContext = null;
   let connection = null;
   try {
+    if (!(await ensureRootRole(req, res))) return;
     const { ids, status } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) return res.send(resultData(null, 400, '请选择条目'));
     if (!['public', 'internal'].includes(status)) return res.send(resultData(null, 400, '状态无效'));
@@ -344,17 +361,20 @@ export const batchUpdateKnowledgeCategory = async (req, res) => {
   let actionContext = null;
   let connection = null;
   try {
+    if (!(await ensureRootRole(req, res))) return;
     const { ids, category } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) return res.send(resultData(null, 400, '请选择条目'));
-    if (!category?.trim()) return res.send(resultData(null, 400, '分类不能为空'));
+    const normalizedCategory = typeof category === 'string' ? category.trim() : '';
+    if (!normalizedCategory || normalizedCategory.length > 50) return res.send(resultData(null, 400, '分类无效'));
+    const entersHelp = normalizedCategory === HELP_KNOWLEDGE_CATEGORY;
     actionContext = await beginAdminAction(req, {
-      action: 'knowledge_base.update',
+      action: entersHelp ? 'knowledge_base.publish' : 'knowledge_base.update',
+      expectedConfirmText: entersHelp ? '确认发布知识' : null,
       targetId: `batch:${ids.length}`,
       metadata: { operation: 'batch_category', itemCount: ids.length },
     });
     connection = await pool.getConnection();
     await connection.beginTransaction();
-    const normalizedCategory = category.trim();
     const [result] = await connection.query(
       `UPDATE knowledge_base
        SET category = ?,
@@ -392,6 +412,7 @@ export const batchDeleteKnowledgeBase = async (req, res) => {
   let actionContext = null;
   let connection = null;
   try {
+    if (!(await ensureRootRole(req, res))) return;
     const { ids } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) return res.send(resultData(null, 400, '请选择条目'));
     actionContext = await beginAdminAction(req, {

@@ -63,8 +63,8 @@ export async function resolveAiSkillThread({ skill, request, context, database =
   const row = rows[0];
   assertThreadBinding(row, { skill, context });
   if (String(row.scope_digest) !== context.scopeDigest) {
-    // 标签资料被更新或移出时，保留本轮已核验的新范围，旧历史不进入请求。
-    if (skill.id === 'tag.ask') return newThread();
+    // 标签资料或公开帮助范围变化后仅沿用本轮已核验的新范围，旧历史不进入请求。
+    if (skill.id === 'tag.ask' || skill.id === 'help.answer') return newThread();
     throw aiSkillError('AI_SKILL_THREAD_SCOPE_CONFLICT', '能力或材料范围已变化，请重新开始本次处理', 409);
   }
   const limit = Math.max(1, Math.min(MAX_STORED_TURNS, Number(skill.contextPolicy.historyTurns) || 1));

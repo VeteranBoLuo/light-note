@@ -32,13 +32,14 @@ export default Object.freeze({
   validateInput: validateSearchAnswerInput,
   async prepare({ input, context, dependencies = {} }) {
     const searchKnowledge = dependencies.searchPersonalKnowledge || searchPersonalKnowledge;
-    const selectedRefs = context.resourceRefs.map(({ type, id }) => ({ type, id }));
+    const selectedRefs = context.resourceRefs.map(({ type, id, version }) => ({ type, id, version }));
     const search = await searchKnowledge({
       userId: context.identity.subjectUserId,
       query: input.question,
       limit: 10,
       scope: {
-        types: input.resourceTypes,
+        // 页面旧协议用 [] 表示未勾选筛选项。共享检索层只接受省略条件表示不限。
+        types: input.resourceTypes?.length ? input.resourceTypes : undefined,
         resourceIds: selectedRefs.length ? selectedRefs : undefined,
       },
     });

@@ -167,3 +167,61 @@ export async function readAgentAccessCalls(
     grantId: UUID.test(row.grant_id) ? row.grant_id : null,
   }));
 }
+
+// 与个人明细使用相同的外部 MCP 范围。按北京时间自然日分桶，授权在工具小计上去重，不能跨天相加。
+export async function readAgentAccessQuality({ days }, { db = pool, now = Date.now() } = {}) {
+  const offset = 8 * 3600000;
+  const start = Math.floor((now + offset) / DAY_MS) - days + 1;
+  const dates = Array.from({ length: days }, (_, i) => new Date((start + i) * DAY_MS).toISOString().slice(0, 10));
+  const states = ['connected', 'pending', 'revoked', 'expired'];
+  const counts = states.map((key) => `COUNT(DISTINCT IF(state='${key}',grant_id,NULL)) AS ${key}`);
+  const [rows] = await db.query(
+    `SELECT tool_name,bucket,reason,COUNT(*) AS calls,AVG(duration_ms) AS avg_ms,${counts.join(',')}
+       FROM (
+         SELECT ${CALL_NAME} AS tool_name, FLOOR((UNIX_TIMESTAMP(a.request_time)+28800)/86400) AS bucket,
+                CASE WHEN ${CALL_OUTCOME} IN (?) THEN ${CALL_OUTCOME} ELSE 'TOOL_CALL_REJECTED' END AS reason,
+                a.duration_ms, g.id AS grant_id,
+                CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked'
+                     WHEN ${DEADLINE} <= ? THEN 'expired'
+                     WHEN g.redeemed_at IS NOT NULL AND g.last_used_at IS NOT NULL THEN 'connected'
+                     ELSE 'pending' END AS state
+           FROM api_logs a JOIN user u ON u.id=a.user_id
+           LEFT JOIN agent_access_grants g ON g.id=BINARY ${CALL_GRANT} AND g.user_id=a.user_id
+          WHERE ${ACCOUNT} AND ${CALL_FILTER} AND a.request_time >= ?
+       ) logs GROUP BY tool_name,bucket,reason WITH ROLLUP`,
+    [
+      [...LOG_ONLY_OUTCOMES, ...Object.keys(AGENT_ERRORS)],
+      now,
+      ...callFilterParams(now),
+      new Date(start * DAY_MS - offset),
+    ],
+  );
+  const items = new Map();
+  for (const row of rows) {
+    const tool = row.tool_name;
+    if (tool == null) continue;
+    if (!items.has(tool))
+      items.set(tool, {
+        tool,
+        toolTitle: AGENT_TOOLS[tool]?.title ?? null,
+        registered: Object.hasOwn(AGENT_TOOLS, tool),
+        failed: 0,
+        daily: Array(days).fill(0),
+        reasons: [],
+      });
+    const item = items.get(tool);
+    if (row.bucket == null) {
+      item.calls = Number(row.calls);
+      item.avgMs = row.avg_ms == null ? null : Math.round(Number(row.avg_ms));
+      item.grants = Object.fromEntries(states.map((key) => [key, Number(row[key])]));
+    } else if (row.reason != null && row.reason !== 'ok') {
+      const count = Number(row.calls);
+      item.failed += count;
+      item.daily[Number(row.bucket) - start] += count;
+      const reason = item.reasons.find((r) => r.code === row.reason);
+      if (reason) reason.count += count;
+      else item.reasons.push({ code: row.reason, count });
+    }
+  }
+  return { dates, items: [...items.values()] };
+}

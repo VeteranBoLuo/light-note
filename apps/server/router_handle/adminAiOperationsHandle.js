@@ -1,4 +1,6 @@
-import { resultData } from '../util/common.js';
+import { resultData } from '../util/agent/data.js';
+import pool from '../db/index.js';
+import { canReadAiTechnicalDetails } from '../util/aiAssistant/access.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import {
   getAdminAiExecutionDetail,
@@ -6,8 +8,8 @@ import {
   queryAdminAiExecutions,
 } from '../util/services/adminAiOperationsService.js';
 
-function ensureRootActor(req, res) {
-  if (req.user?.role === 'root' && !req.adminContext) return true;
+async function ensureRootActor(req, res) {
+  if (await canReadAiTechnicalDetails(pool, req)) return true;
   res.status(403).send(resultData({ code: 'AI_OPERATIONS_ADMIN_REQUIRED' }, 403, '仅管理员本人可查看 AI 运行数据'));
   return false;
 }
@@ -27,31 +29,23 @@ function sendServiceError(res, error, scene) {
   return res.status(status).send(resultData({ code }, status, messages[code] || 'AI 运行数据暂不可用'));
 }
 
-export async function getAdminAiOperationsOverviewHandle(req, res) {
-  if (!ensureRootActor(req, res)) return;
+async function readOperations(req, res, scene, read) {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    return res.send(resultData(await getAdminAiOperationsOverview(req.body || {})));
+    if (!(await ensureRootActor(req, res))) return;
+    const data = await read();
+    if (!(await ensureRootActor(req, res))) return;
+    return res.send(resultData(data));
   } catch (error) {
-    return sendServiceError(res, error, 'overview');
+    return sendServiceError(res, error, scene);
   }
 }
 
-export async function queryAdminAiExecutionsHandle(req, res) {
-  if (!ensureRootActor(req, res)) return;
-  try {
-    return res.send(resultData(await queryAdminAiExecutions(req.body || {})));
-  } catch (error) {
-    return sendServiceError(res, error, 'executions');
-  }
-}
-
-export async function getAdminAiExecutionDetailHandle(req, res) {
-  if (!ensureRootActor(req, res)) return;
-  try {
-    return res.send(resultData(await getAdminAiExecutionDetail(req.body?.executionId)));
-  } catch (error) {
-    return sendServiceError(res, error, 'detail');
-  }
-}
+export const getAdminAiOperationsOverviewHandle = (req, res) =>
+  readOperations(req, res, 'overview', () => getAdminAiOperationsOverview(req.body || {}));
+export const queryAdminAiExecutionsHandle = (req, res) =>
+  readOperations(req, res, 'executions', () => queryAdminAiExecutions(req.body || {}));
+export const getAdminAiExecutionDetailHandle = (req, res) =>
+  readOperations(req, res, 'detail', () => getAdminAiExecutionDetail(req.body?.executionId));
 
 export const adminAiOperationsHandleInternals = Object.freeze({ ensureRootActor, sendServiceError });

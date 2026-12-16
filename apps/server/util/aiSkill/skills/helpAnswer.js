@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { aiQuotaMode, levelGiftsEnabled, platformDailyBriefEnabled } from '../../aiQuotaPolicy.js';
-import { retrieveHelpEvidence } from '../../knowledgeService.js';
+import { readPublicHelpVersions, retrieveHelpEvidence } from '../../knowledgeService.js';
 import pool from '../../../db/index.js';
 import { AI_LEVEL_GIFT_VERSIONS, levelGiftEntitlement, levelGiftSchedule, RANKS } from '../../growth.js';
 import { freeDrawsFor } from '../../pointsEconomyCatalog.js';
 import { AI_SKILL_PUBLIC_ROLES } from '../accessPolicy.js';
+import { aiSkillError } from '../errors.js';
 import { validateHelpAnswerInput } from '../inputValidators.js';
 
 const CURRENT_GROWTH_ENTITLEMENTS_SOURCE_ID = '52d9bd49-6bb0-4ac8-a4fb-65c2d80401c7';
@@ -100,6 +102,32 @@ function mergeHelpHits(currentEntitlements, retrievedHits, limit = 5) {
   );
 }
 
+async function planHelpContext({ context, database = pool }) {
+  const versions = await readPublicHelpVersions(database);
+  const scopeDigest = createHash('sha256').update(JSON.stringify([context.scopeDigest, ...versions])).digest('hex');
+  return {
+    ...context,
+    scopeDigest,
+    guardArticles(hits, hasHistory) {
+      const articles = hits.filter((hit) => !hit.runtimeGenerated);
+      if (articles.some(({ id, version }) => !version || versions.get(id) !== version)) throw staleHelp();
+      // 追问可能含之前任一篇公开文章的回答。首问只需复查本轮实际送出的文章。
+      const ids = hasHistory ? [...versions.keys()] : articles.map((article) => article.id);
+      if (!ids.length) return undefined;
+      return async () => {
+        const current = await readPublicHelpVersions(database, hasHistory ? null : ids);
+        if ((hasHistory && current.size !== versions.size) || ids.some((id) => current.get(id) !== versions.get(id))) {
+          throw staleHelp();
+        }
+      };
+    },
+  };
+}
+
+function staleHelp() {
+  return aiSkillError('AI_SKILL_SCOPE_STALE', '帮助文章已更新，请重新提问', 409);
+}
+
 export default Object.freeze({
   id: 'help.answer',
   version: 1,
@@ -117,6 +145,7 @@ export default Object.freeze({
   modelPolicy: Object.freeze({ temperature: 0.2, maxTokens: 2400 }),
   outputContract: Object.freeze({ kind: 'grounded_markdown', requireSources: true }),
   validateInput: validateHelpAnswerInput,
+  planContext: planHelpContext,
   async prepare({ input, context, dependencies = {} }) {
     const retrieveHelp = dependencies.retrieveHelp || retrieveHelpEvidence;
     const [retrievedHits, entitlements] = await Promise.all([
@@ -124,6 +153,7 @@ export default Object.freeze({
       currentGrowthEntitlementsHit(input.question, context?.identity, dependencies.database || pool),
     ]);
     const hits = mergeHelpHits(entitlements, retrievedHits);
+    dependencies.helpStats?.retrieved(hits);
     const sources = hits.map((hit, index) => ({
       id: `help:${hit.id}`,
       citationKey: String(index + 1),
@@ -145,6 +175,8 @@ export default Object.freeze({
       return {
         sources,
         coverage,
+        // 没有公开依据时不把过去的产品回答带入无来源的自由文本流。
+        omitHistory: true,
         messages: [
           {
             role: 'system',
@@ -164,6 +196,8 @@ export default Object.freeze({
     return {
       sources,
       coverage,
+      onCitations: dependencies.helpStats?.cited,
+      verifySources: context?.guardArticles?.(hits, Boolean(context.history?.length)),
       messages: [
         {
           role: 'system',

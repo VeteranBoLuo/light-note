@@ -4,7 +4,7 @@ const dbMock = vi.hoisted(() => ({ getConnection: vi.fn(), query: vi.fn() }));
 
 vi.mock('../db/index.js', () => ({ default: dbMock }));
 
-import { __testing, invalidatePersonalKnowledgeCache } from './personalKnowledgeSearch.js';
+import { __testing, invalidatePersonalKnowledgeCache, searchPersonalKnowledge } from './personalKnowledgeSearch.js';
 import { indexClient } from './personalSearchIndexClient.js';
 afterAll(() => indexClient.close());
 
@@ -78,6 +78,76 @@ describe('personal knowledge lexical index', () => {
     expect(scope.resourceIds).toBeInstanceOf(Set);
     expect(scope.resourceIds.size).toBe(0);
   });
+
+  it.each([
+    { types: [] },
+    { types: ['unknown'] },
+    { types: ['note', 'unknown'] },
+    { types: 'note' },
+    { types: null },
+    { resourceIds: [] },
+    { resourceIds: null },
+    { resourceIds: [null] },
+    { resourceIds: [{ type: 'note', id: '' }] },
+    { types: ['bookmark'], resourceIds: [{ type: 'note', id: 'n58' }] },
+  ])('R15 空、非法或无交集时在访问缓存和数据库前结束 %#', async (scope) => {
+    const result = await searchPersonalKnowledge({ userId: 'denied', query: '纪要', scope, fallbackSample: true });
+    expect(result).toEqual({ query: '纪要', hits: [], indexedChunks: 0 });
+    expect(dbMock.query).not.toHaveBeenCalled();
+    expect(dbMock.getConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(['selected', 'revoked', 'afterSearch', 'fallback', 'stale'])(
+    'R15 预热缓存后指定笔记只允许 n58，%s',
+    async (scenario) => {
+      const key = 'r15-' + scenario;
+      let checks = 0;
+      const generation = 0;
+      dbMock.query.mockImplementation(async (sql, params) => {
+        if (sql.includes('ai_content_generations')) return [[{ generation }]];
+        if (!sql.includes('FROM note') || params[0] !== key) throw Error('意外资料范围');
+        checks++;
+        if (scenario === 'revoked' || (scenario === 'afterSearch' && checks > 1)) return [[]];
+        return [[{ id: 'n58', revision: 2, update_time: '2026-12-01T00:00:00Z', resource_title: '纪要' }]];
+      });
+      const note = {
+        resourceType: 'note',
+        resourceId: 'n58',
+        noteRevision: 2,
+        resourceVersion: '2026-12-01T00:00:00.000Z',
+        title: '纪要',
+        content: '核对成本',
+      };
+      const others = [
+        { ...note, resourceId: 'n59' },
+        { ...note, resourceType: 'bookmark' },
+      ];
+      const searchCandidates = vi.fn().mockResolvedValue(scenario === 'fallback' ? [] : [...others, note]);
+      __testing.cache.set(key, {
+        builtAt: Date.now(),
+        localGeneration: 0,
+        persistentGeneration: 0,
+        index: { searchCandidates },
+        documents: [note, ...others],
+      });
+      try {
+        const scope = { types: ['note'], resourceIds: [{ type: 'note', id: 'n58' }] };
+        if (scenario === 'stale') scope.resourceIds[0].version = '2026-11-30T00:00:00.000Z';
+        const result = await searchPersonalKnowledge({ userId: key, query: '成本', scope, fallbackSample: true });
+        expect(result.hits.map((x) => x.sourceId)).toEqual(scenario === 'selected' ? ['note:n58'] : []);
+        expect(searchCandidates).toHaveBeenCalledTimes(['revoked', 'stale'].includes(scenario) ? 0 : 1);
+        if (scenario === 'selected') {
+          expect(searchCandidates.mock.calls[0][1].resourceIds).toEqual(new Set(['note:n58']));
+          expect(checks).toBe(2);
+        }
+        expect(result.indexedChunks).toBe(scenario === 'selected' ? 1 : 0);
+        expect(result.sampled).not.toBe(true);
+      } finally {
+        __testing.cache.delete(key);
+        dbMock.query.mockReset();
+      }
+    },
+  );
 
   it('weights an owned resource tag as searchable context', () => {
     const tagged = __testing.chunkResource({

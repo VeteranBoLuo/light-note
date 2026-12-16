@@ -1,5 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+// 文本覆盖保留文件记录和创建时间，只切换到新的冻结对象。编辑和草稿共用版本算法。
+export function cloudFileVersion(file, objectKey = file.obs_key) {
+  const fields = [String(file.id), objectKey, Number(file.file_size), file.file_type];
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+}
+
+export function publishedFileVersion(file, userId) {
+  const prefix = `files/${userId}/published/`;
+  if (cloudObjectOwner(file.obs_key) !== String(userId) || !file.obs_key.startsWith(prefix)) return null;
+  // 只有冻结上传和分片上传保证发布后不会原地覆盖。旧可变地址不能作确认依据。
+  const suffix = file.obs_key.slice(prefix.length);
+  if (!/^(?:[a-f0-9]{64}|multipart\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/u.test(suffix)) return null;
+  if (file.file_size == null || !Number.isSafeInteger(Number(file.file_size)) || Number(file.file_size) < 0) return null;
+  return cloudFileVersion(file);
+}
+
 export function cloudObjectOwner(objectKey) {
   const match = /^files\/([^/]+)\/(.+)$/u.exec(String(objectKey || ''));
   if (

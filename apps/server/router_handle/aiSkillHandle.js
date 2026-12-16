@@ -1,3 +1,6 @@
+import { trackHelpDelivery } from '../util/services/helpEffects.js';
+import pool from '../db/index.js';
+import { capabilityPolicy, permits } from '../util/aiAssistant/capabilityPolicy.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { persistDocumentSummary } from '../util/toolbox/documentSummary.js';
 import { resultData } from '../util/common.js';
@@ -12,12 +15,15 @@ import { publicAiExecutionErrorData, resolvePublicAiExecutionError } from '../ut
 import { recordAiProductEvent } from '../util/aiProductTelemetry.js';
 import { createRequestAbortContext } from '../util/requestAbort.js';
 
-export function getAiSkillsConfig(_req, res) {
+export async function getAiSkillsConfig(_req, res) {
+  const policy = await capabilityPolicy(pool).catch(() => null);
   const state = getAiProductFeatureState();
   return res.send(
     resultData({
       ...state,
-      availableSkills: listAiSkills({ includeInternal: false }).filter((skill) => state.skills[skill.domain] === true),
+      availableSkills: listAiSkills({ includeInternal: false }).filter((skill) =>
+        state.skills[skill.domain] === true &&
+        (skill.id !== 'note.extract_todos' || (policy && permits(policy, ['skill:note.extract_todos/page'])))),
     }),
   );
 }
@@ -28,7 +34,9 @@ export async function executeAiSkillRequest(req, res) {
   const abortContext = createRequestAbortContext(req, res);
   try {
     let persistedContent;
+    const helpStats = req.body?.skillId === 'help.answer' ? trackHelpDelivery(res) : null;
     const result = await executeAiSkill(req.body || {}, req, {
+      skillDependencies: { helpStats },
       commitValidatedResult: persistSummary
         ? async ({ response, input, request, context, summaryReservation }) => {
             const { content, ...receipt } = await persistDocumentSummary({
@@ -46,6 +54,7 @@ export async function executeAiSkillRequest(req, res) {
       signal: abortContext.signal,
     });
     abortContext.complete();
+    helpStats?.completed();
     return res.send(
       resultData(persistSummary ? { ...result, result: { ...result.result, content: persistedContent } } : result),
     );
@@ -85,6 +94,7 @@ export async function executeAiSkillStreamRequest(req, res) {
   res.flushHeaders?.();
   writeSse(res, 'start', { requestId: String(req.body?.requestId || '') });
   try {
+    const helpStats = req.body?.skillId === 'help.answer' ? trackHelpDelivery(res) : null;
     const streamAnswer = (options) => callGroundedSkillModelStream({
       ...options,
       signal: abortContext.signal,
@@ -95,6 +105,7 @@ export async function executeAiSkillStreamRequest(req, res) {
       recordTelemetry: recordAiProductEvent,
       signal: abortContext.signal,
       skillDependencies: {
+        helpStats,
         callFinalGroundedSkillModel: streamAnswer,
         callStructuredSkillModel: (options) => {
           let published = '';
@@ -120,6 +131,7 @@ export async function executeAiSkillStreamRequest(req, res) {
     });
     abortContext.complete();
     writeSse(res, 'complete', response);
+    if (!res.destroyed && !res.writableEnded) helpStats?.completed();
   } catch (error) {
     const disconnected = abortContext.signal.aborted || req.aborted || res.destroyed;
     if (!disconnected) {

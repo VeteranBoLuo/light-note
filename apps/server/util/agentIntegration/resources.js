@@ -1,12 +1,14 @@
+import { capabilityPolicy, mcpEnabled } from '../aiAssistant/capabilityPolicy.js';
 import { randomUUID } from 'node:crypto';
 import pool from '../../db/index.js';
 import { normalizeNoteType } from '@lightnote/shared';
 import { queryFiles } from '../services/resourceSearchService.js';
-import { applyOwnedNoteContentChange, createNote } from '../services/noteService.js';
+import { applyOwnedNoteContentChange, createNote, noteContentPage, readOwnedNoteRow } from '../services/noteService.js';
 import { createBookmark } from '../services/bookmarkService.js';
 import { editOwnedBookmark, readOwnedBookmark } from '../services/bookmarkEditService.js';
 import { todoReminderPauseJoinSql, v2ReminderAfterPauseSql } from '../services/todoReminderSql.js';
 import { batchSetTodoStatus, deleteTodo, restoreTodo, setTodoStatus, TodoBatchStatusConflict, updateTodo } from '../services/todoService.js';
+import { todoDueInstant } from '../services/todoDueDay.js';
 import { createSingleTodoPlan } from '../services/todoSingleTaskService.js';
 import { runResourceDeleteSideEffects, softDeleteResources } from '../services/resourceDeleteService.js';
 import { resolveOwnedCloudFolderScope } from '../services/cloudFolderTreeService.js';
@@ -70,6 +72,7 @@ export async function searchFiles({ keyword = '', pageSize = 10, offset = 0, fol
 async function readTodo(userId, id, database) {
   const [[row]] = await database.query(
     `SELECT id,title,description,status,priority,due_at,checklist,series_id,
+      DATE_FORMAT(due_at, '%Y-%m-%d %H:%i:%s') AS dueLocal, instance_timezone AS instanceTimezone,
       DATE_FORMAT((SELECT MIN(j.scheduled_at_utc) FROM todo_reminder_jobs j
          WHERE j.todo_id=t.id AND j.user_id=t.user_id AND j.status IN ('pending','processing') AND ${v2ReminderAfterPauseSql('j')}), '%Y-%m-%dT%H:%i:%sZ') AS nextReminderAt,
       DATE_FORMAT(IF(t.status='pending' AND t.instance_state='normal' AND reminder_pause.paused_until_utc > UTC_TIMESTAMP(), reminder_pause.paused_until_utc, NULL),
@@ -81,7 +84,17 @@ async function readTodo(userId, id, database) {
   return row;
 }
 
-function describeTodo(row) {
+// 只读工具没有“不确定”字段。缺时区和有歧义的时刻不能当作没有截止时间返回。
+export function todoDeadline(local, zone) {
+  if (local === null) return null;
+  try {
+    return todoDueInstant(local, zone).toString();
+  } catch {
+    throw new AgentAccessError('TOOL_UNAVAILABLE', 409, '无法核实部分待办的截止时刻，请缩小查询范围或在轻笺核对时区。');
+  }
+}
+
+function describeTodo(row, dueAt) {
   let entries = row.checklist;
   if (typeof entries === 'string') {
     try { entries = JSON.parse(entries); } catch { entries = []; }
@@ -92,7 +105,7 @@ function describeTodo(row) {
     description: row.description || '',
     status: row.status === 'completed' ? 'completed' : 'pending',
     priority: Number(row.priority ?? 1),
-    dueAt: row.due_at == null ? null : new Date(row.due_at).toISOString(),
+    dueAt,
     url: todoUrl(row.id),
     seriesId: row.series_id == null ? null : String(row.series_id),
     nextReminderAt: row.nextReminderAt ?? null,
@@ -103,17 +116,25 @@ function describeTodo(row) {
   };
 }
 
-export async function getTodo({ id }, { userId }, database = pool) {
-  const todo = describeTodo(await readTodo(userId, id, database));
+export async function getTodo({ id, action }, { userId }, database = pool) {
+  const row = await readTodo(userId, id, database);
+  // 现有写入回执仍按原契约构造，不能在创建已提交后因历史时区不明报告写入失败。
+  const dueAt = action === 'detail'
+    ? todoDeadline(row.dueLocal, row.instanceTimezone)
+    : row.due_at == null ? null : new Date(row.due_at).toISOString();
+  const todo = describeTodo(row, dueAt);
   const organization = await readTodoOrganization(database, userId, id);
   return { ...todo, ...organization };
 }
 
-export async function newTodo({ requestId, ...values }, { userId }) {
+export async function newTodo({ requestId, ...values }, { userId, capabilityRevision }) {
   if (values.remindAt) assertTodoPlanFeatureEnabled('singleSchedule');
-  const result = await inTransaction((connection) =>
-    createSingleTodoPlan(connection, userId, values, { idempotencyKey: 'mcp:' + requestId }),
-  );
+  const result = await inTransaction(async (connection) => {
+    const created = await createSingleTodoPlan(connection, userId, values, { idempotencyKey: 'mcp:' + requestId });
+    if (!mcpEnabled(await capabilityPolicy(connection, true), 'create_todo', capabilityRevision ?? 0))
+      throw new AgentAccessError('TOOL_UNAVAILABLE', 503, '此入口已暂停');
+    return created;
+  });
   return getTodo({ id: result.id }, { userId });
 }
 
@@ -171,30 +192,14 @@ async function restoreTrashedTodo({ id, trashId }, { userId }) {
 }
 
 async function readNote(userId, id) {
-  const [[row]] = await pool.query(
-    'SELECT id, title, type, content, revision FROM note WHERE id = ? AND create_by = ? AND del_flag = 0',
-    [id, userId],
-  );
+  const row = await readOwnedNoteRow(pool, userId, id);
   if (!row) throw unavailable();
   return row;
 }
 
-function describeNote(row, contentOffset) {
-  const type = normalizeNoteType(row.type);
-  const text = type === 'markdown' || type === 'html' ? row.content || '' : '';
-  return {
-    id: String(row.id),
-    title: row.title || '',
-    type,
-    revision: Math.max(1, Number(row.revision || 1)),
-    content: text.slice(contentOffset, contentOffset + NOTE_READ_LENGTH),
-    nextContentOffset: text.length > contentOffset + NOTE_READ_LENGTH ? contentOffset + NOTE_READ_LENGTH : null,
-    url: noteUrl(row.id),
-  };
-}
-
 export async function getNote({ id, contentOffset = 0 }, { userId }) {
-  return describeNote(await readNote(userId, id), contentOffset);
+  const row = await readNote(userId, id);
+  return { ...noteContentPage(row, contentOffset, NOTE_READ_LENGTH), url: noteUrl(row.id) };
 }
 
 export async function newNote({ title, markdown = '', requestId, parentId }, { userId, role }) {

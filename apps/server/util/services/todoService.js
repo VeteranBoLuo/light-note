@@ -482,7 +482,7 @@ async function loadSentReminderHistory(db, items, userId, matched) {
  * 待办列表的唯一查询入口。页面调用 full 视图；Agent 只能调用 summary 视图，
  * 因此待办说明和提醒邮箱不会进入模型上下文。
  */
-export async function listTodoPage(db, userId, input = {}) {
+export async function listTodoPage(db, userId, input = {}, { projectDeadline } = {}) {
   const { status, sort, keyword, due, ids, planDate, reminderAt, paginated, limit, offset, view, includeTotal } =
     normalizeTodoListOptions(input);
   const where = ['user_id = ?', VISIBLE_TODO_SQL];
@@ -529,6 +529,7 @@ export async function listTodoPage(db, userId, input = {}) {
   const fields =
     view === 'summary'
       ? `id, title, checklist, priority, status, start_at AS startAt, due_at AS dueAt,
+           ${projectDeadline ? "DATE_FORMAT(due_at, '%Y-%m-%d %H:%i:%s') AS dueLocal," : ''}
            completed_at AS completedAt, plan_version AS planVersion, series_id AS seriesId,
            occurrence_no AS occurrenceNo, DATE_FORMAT(occurrence_date, '%Y-%m-%d') AS occurrenceDate,
            instance_timezone AS instanceTimezone, ${ACTION_AT_SQL} AS actionAt, ${reminderPauseProjection}`
@@ -593,7 +594,7 @@ export async function listTodoPage(db, userId, input = {}) {
         priority: Number(item.priority || 0),
         status: item.status,
         startAt: item.startAt || null,
-        dueAt: item.dueAt || null,
+        dueAt: projectDeadline ? projectDeadline(item.dueLocal, item.instanceTimezone) : item.dueAt || null,
         actionAt: item.actionAt || null,
         planDate: todoPlanDate(item),
         completedAt: item.completedAt || null,

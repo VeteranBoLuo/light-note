@@ -103,7 +103,8 @@ export async function save({
     const options = {
       userId: user.id,
       userRole: user.role,
-      idempotencyKey: key,
+      // 公开副本用本事务的保存回执防重。副本编号只用于按版本定位，永久删除后可由新请求重新保存。
+      ...(note ? { idempotencyKey: key } : { publicCopyId: resourceId }),
       transactionConnection: c,
       afterCommit: (effect) => effects.push(effect),
       beforeCreate: async (connection) => {

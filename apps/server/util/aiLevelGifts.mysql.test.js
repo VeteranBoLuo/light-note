@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,15 +20,18 @@ vi.mock('./publicResources/growthMetrics.js', () => ({
 }));
 const { grantExp } = await import('./growth.js');
 const { ensureAiLevelGiftSchema } = await import('./aiLevelGiftSchema.js');
-const { AI_BONUS_WALLET_TABLE_SQL } = await import('./aiBonusWalletSchema.js');
+const { installAiAccountingSchema } = await import('../test-utils/aiAccountingSchema.js');
 const { grantOutstandingLevelGifts } = await import('./aiLevelGifts.js');
 const quota = await import('./aiQuota.js');
+const { recoverExpiredAiExecutions } = await import('./aiExecution/recovery.js');
+const { ensureAiExecutionQuotaReservation, runAiExecution } = await import('./aiExecution/service.js');
+const { defaultAiExecutionPersistence } = await import('./aiExecution/persistence.js');
 const { assessAiLevelGiftRisk } = await import('./aiLevelGiftRisk.js');
 const { recordAiGiftRegistration, preserveAiGiftRiskOnDeletion } = await import('./aiLevelGiftRiskFacts.js');
 const { insertAiExecution, insertAiProviderSpan } = await import('./aiExecution/persistence.js');
 const { runAiLevelGiftBackfill } = await import('./aiLevelGiftBackfill.js');
 const { getUserAiUsage, getUserAiUsageDetail } = await import('./aiUsageService.js');
-const { generateReservationReport } = await import('./aiQuotaReservationReport.js');
+const { generateReservationReport, readQuotaUsage28d } = await import('./aiQuotaReservationReport.js');
 const { localSqlStatements } = await import('./localSqlStatements.js');
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `ai_level_gifts_${randomUUID().replaceAll('-', '')}`;
@@ -49,42 +54,7 @@ describe.skipIf(!socketPath)('one-time AI gifts / reservations (isolated MySQL)'
       connectionLimit: 16,
       multipleStatements: true,
     });
-    await state.db.query(`CREATE TABLE user (
-      id varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY,
-      role varchar(16) NOT NULL DEFAULT 'user', del_flag varchar(1) NOT NULL DEFAULT '0',
-      create_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP, preferences JSON
-    ) ENGINE=InnoDB`);
-    for (const name of [
-      '20260708_growth.sql',
-      '20260708_ai_token_usage.sql',
-      '20260719_ai_quota_hardening.sql',
-      '20260823_ai_execution_ledger.sql',
-      '20260825_ai_execution_rule_versions_and_lease.sql',
-    ]) {
-      await state.db.query(await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8'));
-    }
-    await state.db.query('ALTER TABLE user_growth ADD ai_bonus_tokens bigint unsigned NOT NULL DEFAULT 0');
-    await state.db.query(
-      'ALTER TABLE ai_executions ADD input_diagnostics_json JSON NULL, ADD organize_run_id char(36) CHARACTER SET ascii COLLATE ascii_bin NULL, ADD organize_item_id char(36) CHARACTER SET ascii COLLATE ascii_bin NULL',
-    );
-    await state.db.query(
-      'CREATE TABLE organize_suggestion_runs (id char(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, user_id varchar(128), status varchar(32)) ENGINE=InnoDB',
-    );
-    await state.db.query(
-      "ALTER TABLE ai_provider_spans ADD billing_scope varchar(16) NOT NULL DEFAULT 'user', ADD trigger_code varchar(64) NULL, ADD sequence_no int DEFAULT 0, ADD estimated_tokens bigint DEFAULT 0",
-    );
-    await state.db.query(`CREATE TABLE security_account_restrictions (
-      id bigint AUTO_INCREMENT PRIMARY KEY, user_id varchar(64), restriction_type varchar(32),
-      status varchar(16), expires_at datetime NULL, scope_json JSON, reason varchar(500), created_by varchar(64), KEY idx_active(user_id,status)
-    ) ENGINE=InnoDB`);
-    await state.db.query(
-      `CREATE TABLE security_policy_audit (id bigint AUTO_INCREMENT PRIMARY KEY, policy_type varchar(40), policy_id bigint, action varchar(32), policy_version int, operator_id varchar(64), reason varchar(500), snapshot_json JSON)`,
-    );
-    await state.db.query(
-      `CREATE TABLE api_logs (id varchar(64) PRIMARY KEY, user_id varchar(64), url varchar(255), method varchar(16), ip varchar(255), del_flag int DEFAULT 0, request_time datetime DEFAULT CURRENT_TIMESTAMP)`,
-    );
-    for (const sql of AI_BONUS_WALLET_TABLE_SQL) await state.db.query(sql);
-    await ensureAiLevelGiftSchema(state.db);
+    await installAiAccountingSchema(state.db);
   }, 30000);
   beforeEach(async () => {
     vi.unstubAllEnvs();
@@ -219,6 +189,190 @@ describe.skipIf(!socketPath)('one-time AI gifts / reservations (isolated MySQL)'
     expect(await quota.reconcile(first, 0)).toBe(true);
     expect(await balance()).toBe(510000);
   });
+  it.each(['releaseFirst', 'chargeFirst', 'serial', 'walletOnly'])(
+    'B1 两笔预留分别核销日额度与余额 %s',
+    async (order) => {
+      const walletOnly = order === 'walletOnly';
+      vi.stubEnv('AI_LEVEL_GIFT_MODE', 'off');
+      vi.stubEnv('AI_DAILY_QUOTA_MODE', walletOnly ? 'off' : 'level');
+      await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,?)', [
+        userId,
+        walletOnly ? 200000 : 100000,
+      ]);
+      const status = () => quota.getStatusForUser(userId, 'user');
+      const hold = (requestId) => quota.reserve({}, { userId, userRole: 'user', requestId, reserveTokens: 100000 });
+      const first = await hold('page-A');
+      expect(first.reserved).toBe(100000);
+      if (order === 'serial') expect(await quota.reconcile(first, 0)).toBe(true);
+      const second = await hold('assistant-B');
+      expect(second.reserved).toBe(100000);
+      if (order !== 'serial')
+        expect(await status()).toMatchObject({ pendingReservedTokens: 200000, availableRemaining: 0 });
+
+      // 两笔结算在不同数据库会话上执行，分别控制哪笔先提交。
+      const a = await state.db.getConnection();
+      const b = await state.db.getConnection();
+      try {
+        expect(a.threadId).not.toBe(b.threadId);
+        const settle = (conn, handle, amount) =>
+          quota.reconcile(handle, amount, {
+            database: {
+              getConnection: async () => ({
+                query: conn.query.bind(conn),
+                beginTransaction: conn.beginTransaction.bind(conn),
+                rollback: conn.rollback.bind(conn),
+                commit: conn.commit.bind(conn),
+                release: () => {},
+              }),
+            },
+          });
+        if (order === 'chargeFirst') {
+          expect(await settle(b, second, 60000)).toBe(true);
+          expect
+            .soft(await status())
+            .toMatchObject({ pendingReservedTokens: 100000, remaining: 140000, availableRemaining: 40000 });
+        }
+        if (order !== 'serial') expect(await settle(a, first, 0)).toBe(true);
+        if (order !== 'chargeFirst') {
+          expect
+            .soft(await status())
+            .toMatchObject({ pendingReservedTokens: 100000, remaining: 200000, availableRemaining: 100000 });
+          expect(await settle(b, second, 60000)).toBe(true);
+        }
+      } finally {
+        a.release();
+        b.release();
+      }
+      const final = await status();
+      expect(final).toMatchObject({ remaining: 140000, availableRemaining: 140000, pendingReservedTokens: 0 });
+      const [ledger] = await state.db.query('SELECT status, actual_tokens FROM ai_token_reservations ORDER BY id');
+      expect(ledger).toEqual([
+        { status: 'reconciled', actual_tokens: 0 },
+        { status: 'reconciled', actual_tokens: 60000 },
+      ]);
+      expect(await Promise.all([quota.reconcile(first, 0), quota.reconcile(second, 60000)])).toEqual([true, true]);
+      expect(await status()).toEqual(final);
+      expect(await readQuotaUsage28d(state.db)).toBe(60000);
+    },
+  );
+
+  it('B1 同单跨两种额度，先退余额再退日额度，汇总不会重复计算', async () => {
+    vi.stubEnv('AI_LEVEL_GIFT_MODE', 'off');
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'level');
+    await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,100000)', [userId]);
+    const handle = await quota.reserve({}, { userId, userRole: 'user', requestId: 'mixed', reserveTokens: 150000 });
+    expect(await quota.reconcile(handle, 130000)).toBe(true);
+    expect(await readQuotaUsage28d(state.db)).toBe(130000);
+    await quota.correctReconciledReservation(handle, 120000);
+    expect(await balance()).toBe(80000);
+    await quota.correctReconciledReservation(handle, 70000);
+    expect(await quota.getStatusForUser(userId, 'user')).toMatchObject({ dailyUsed: 70000, bonusTokens: 100000 });
+    expect(await readQuotaUsage28d(state.db)).toBe(70000);
+    expect(await quota.releaseReservation(handle)).toBe(true);
+    expect(await readQuotaUsage28d(state.db)).toBe(0);
+  });
+
+  it('B1 余额不足只部分扣款时，后续修正只退真实扣过的数额', async () => {
+    vi.stubEnv('AI_LEVEL_GIFT_MODE', 'off');
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,1500)', [userId]);
+    const handle = await quota.reserve({}, { userId, userRole: 'user', requestId: 'overrun', reserveTokens: 1000 });
+    expect(await quota.reconcile(handle, 2000)).toBe(true);
+    expect(await readQuotaUsage28d(state.db)).toBe(1500);
+    await quota.correctReconciledReservation(handle, 1800);
+    expect(await balance()).toBe(0);
+    await quota.correctReconciledReservation(handle, 1200);
+    expect(await balance()).toBe(300);
+    expect(await quota.releaseReservation(handle)).toBe(true);
+    expect(await balance()).toBe(1500);
+    expect(await readQuotaUsage28d(state.db)).toBe(0);
+  });
+
+  it('B1 关联不到原执行时，预留与钱包扣款整体回滚', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    vi.stubEnv('AI_LEVEL_GIFT_MODE', 'off');
+    await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,100000)', [userId]);
+    const persistence = {
+      ...defaultAiExecutionPersistence,
+      updateAiExecutionReservation(task, conn, key) {
+        return defaultAiExecutionPersistence.updateAiExecutionReservation(
+          { ...task, requestId: randomUUID() },
+          conn,
+          key,
+        );
+      },
+    };
+    const start = () => ensureAiExecutionQuotaReservation();
+    await expect(
+      runAiExecution({ request: { user: { id: userId, role: 'user' } }, persistence }, start),
+    ).rejects.toMatchObject({ code: 'AI_EXECUTION_RESERVATION_LINK_FAILED' });
+    expect(await balance()).toBe(100000);
+    for (const table of ['ai_token_reservations', 'ai_token_usage', 'ai_bonus_ledger', 'ai_provider_spans']) {
+      const [[row]] = await state.db.query('SELECT COUNT(*) AS n FROM ' + table);
+      expect(Number(row.n)).toBe(0);
+    }
+  });
+
+  it('B1 数据库已提交但提交响应丢失时按原预留号回收', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    vi.stubEnv('AI_LEVEL_GIFT_MODE', 'off');
+    await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,100000)', [userId]);
+    const interrupted = {
+      async reserve(req, ctx) {
+        await quota.reserve(req, ctx);
+        throw Error('commit acknowledgement lost');
+      },
+    };
+    await expect(
+      runAiExecution({ request: { user: { id: userId, role: 'user' } } }, () => ensureAiExecutionQuotaReservation(), {
+        quota: interrupted,
+      }),
+    ).rejects.toThrow('acknowledgement');
+    expect(await balance()).toBe(95000);
+    expect(await recoverExpiredAiExecutions({ database: state.db })).toMatchObject({ reconciled: 1 });
+    expect(await balance()).toBe(100000);
+    expect(await recoverExpiredAiExecutions({ database: state.db })).toMatchObject({ scanned: 0 });
+  });
+
+  it.each(['beforeLink', 'afterCommit'])(
+    'B1 在 %s 强停，跨日恢复两轮不多扣不重发',
+    async (point) => {
+      await state.db.query('INSERT INTO user_growth (user_id,ai_bonus_tokens) VALUES (?,100000)', [userId]);
+      const child = spawnSync(
+        process.execPath,
+        [fileURLToPath(new URL('../test-utils/aiReservationCrash.js', import.meta.url)), schema, point],
+        {
+          env: { NODE_ENV: 'test', AI_DAILY_QUOTA_MODE: 'off', LIGHTNOTE_TEST_MYSQL_SOCKET: socketPath, TZ: 'UTC' },
+          timeout: 15000,
+          encoding: 'utf8',
+        },
+      );
+      const committed = point === 'afterCommit';
+      expect(child.status, child.stderr).toBe(committed ? 72 : 71);
+      const [reservations] = await state.db.query('SELECT reservation_key,period_key FROM ai_token_reservations');
+      expect(reservations).toHaveLength(committed ? 1 : 0);
+      const [[task]] = await state.db.query('SELECT status,quota_reservation_key FROM ai_executions');
+      expect(task).toEqual({ status: 'running', quota_reservation_key: reservations[0]?.reservation_key ?? null });
+      expect(await balance()).toBe(committed ? 95000 : 100000);
+      const recover = () => recoverExpiredAiExecutions({ database: state.db });
+      expect(await recover()).toEqual({ scanned: 1, recovered: 1, reconciled: Number(committed), deferred: 0 });
+      expect(await balance()).toBe(100000);
+      expect(await recover()).toEqual({ scanned: 0, recovered: 0, reconciled: 0, deferred: 0 });
+      expect(await balance()).toBe(100000);
+      const [holds] = await state.db.query('SELECT period_key,status,actual_tokens FROM ai_token_reservations');
+      expect(holds).toEqual(
+        committed ? [{ period_key: reservations[0].period_key, status: 'reconciled', actual_tokens: 0 }] : [],
+      );
+      const [refunds] = await state.db.query(
+        "SELECT amount_tokens FROM ai_bonus_ledger WHERE source_type='ai_usage_refund'",
+      );
+      expect(refunds).toEqual(committed ? [{ amount_tokens: 5000 }] : []);
+      const [spans] = await state.db.query('SELECT id FROM ai_provider_spans');
+      expect(spans).toEqual([]);
+    },
+    20000,
+  );
+
   it('real upgrades, AI reservations and backfill share the growth lock without duplicate gifts', async () => {
     vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
     await state.db.query('INSERT INTO user_growth (user_id,exp,level) VALUES (?,499,1)', [userId]);
@@ -749,9 +903,11 @@ describe.skipIf(!socketPath)('one-time AI gifts / reservations (isolated MySQL)'
     expect(handles.every((handle) => !handle.blocked)).toBe(true);
     expect(await balance()).toBe(0);
     const actual = [0, 1000, 2000, 3000, 4000, 5000];
-    await Promise.all(handles.map((handle, i) => quota.reconcile(handle, actual[i])));
-    await Promise.all(handles.map((handle, i) => quota.reconcile(handle, actual[i])));
-    expect(await balance()).toBe(105000);
+    for (let round = 0; round < 2; round++) {
+      const results = await Promise.all(handles.map((handle, i) => quota.reconcile(handle, actual[i])));
+      expect(results).toEqual(actual.map(() => true));
+      expect(await balance()).toBe(105000);
+    }
     expect(await receiptCount()).toBe(1);
   });
   it('backfill fails closed when a receipt changes after preview, without issuing later levels', async () => {

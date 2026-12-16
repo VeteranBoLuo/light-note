@@ -7,6 +7,7 @@ import { buildBundle, tokenize, INDEX_CACHE_POLICY } from './personalSearchIndex
 import { buildIsolatedIndex } from './personalSearchIndexClient.js';
 import { cleanText, chunkResource } from './personalKnowledgeText.js';
 import { createPersonalSearchPreprocessor } from './personalSearchPreprocessor.js';
+import { publishedFileVersion } from './services/cloudObjectPublication.js';
 
 const CACHE_TTL_MS = INDEX_CACHE_POLICY.ttlMs;
 const MAX_CACHED_USERS = INDEX_CACHE_POLICY.maxUsers;
@@ -258,6 +259,7 @@ async function loadDocumentsWithPreprocessor(userId, preprocessor) {
         resourceType: 'note',
         resourceId: note.id,
         version: versionOf(note.update_time),
+        noteRevision: note.revision,
         title: note.title || '无标题笔记',
         content: drawing ? note.title : note.content,
         contentType: drawing ? 'html' : note.type,
@@ -525,14 +527,42 @@ export function invalidatePersonalKnowledgeCache(userId, { database = pool, pers
   }
 }
 
+const knowledgeTypes = new Set(['note', 'bookmark', 'file', 'todo']);
+
+// 只有省略条件才表示不限。显式空集、非法类型和无交集都不能读取个人索引或触发兜底采样。
 function normalizeScope(scope = {}) {
-  const types = Array.isArray(scope.types)
-    ? new Set(scope.types.map(String).filter((type) => ['note', 'bookmark', 'file', 'todo'].includes(type)))
-    : null;
-  const resourceIds = Array.isArray(scope.resourceIds)
-    ? new Set(scope.resourceIds.map((item) => `${String(item.type)}:${String(item.id)}`))
-    : null;
-  return { types: types?.size ? types : null, resourceIds };
+  if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return null;
+  const { types, resourceIds } = scope;
+  if (
+    types !== undefined &&
+    (!Array.isArray(types) || !types.length || types.some((type) => !knowledgeTypes.has(type)))
+  )
+    return null;
+  const selected = types === undefined ? null : new Set(types);
+  if (resourceIds === undefined) return { types: selected, resourceIds: null };
+  if (!Array.isArray(resourceIds)) return null;
+  const ids = new Set();
+  for (const ref of resourceIds) {
+    if (
+      !knowledgeTypes.has(ref?.type) ||
+      !(typeof ref.id === 'string' || Number.isSafeInteger(ref.id)) ||
+      !String(ref.id).trim()
+    )
+      return null;
+    if (!selected || selected.has(ref.type)) ids.add(ref.type + ':' + ref.id);
+  }
+  return { types: selected, resourceIds: ids };
+}
+
+async function currentSelection(userId, refs, allowed) {
+  const selected = refs.filter((ref) => allowed.has(ref.type + ':' + ref.id));
+  const versions = await resolvePersonalKnowledgeResourceVersions({ userId, resourceRefs: selected });
+  const current = new Map(versions.map((ref) => [ref.type + ':' + ref.id, ref.version]));
+  for (const ref of selected) {
+    const key = ref.type + ':' + ref.id;
+    if (ref.version !== undefined && ref.version !== current.get(key)) current.delete(key);
+  }
+  return current;
 }
 
 function isInScope(result, scope) {
@@ -541,12 +571,18 @@ function isInScope(result, scope) {
   return true;
 }
 
-async function authoritativeResourceMetadata(userId, resourceType, resourceIds, database = pool, lockForShare = false) {
+async function authoritativeResourceMetadata(
+  userId,
+  resourceType,
+  resourceIds,
+  database,
+  { lockForShare = false, includeNoteRevision = false, requireFileVersion = false } = {},
+) {
   if (!resourceIds.length) return new Map();
   const placeholders = resourceIds.map(() => '?').join(',');
   let sql;
   if (resourceType === 'note') {
-    sql = `SELECT id, update_time, title AS resource_title FROM note
+    sql = `SELECT id, update_time, ${includeNoteRevision ? 'revision, ' : ''}title AS resource_title FROM note
            WHERE create_by = ? AND del_flag = 0 AND id IN (${placeholders})`;
   } else if (resourceType === 'bookmark') {
     sql = `SELECT b.id, COALESCE(s.update_time, b.create_time) AS update_time,
@@ -554,7 +590,8 @@ async function authoritativeResourceMetadata(userId, resourceType, resourceIds, 
              FROM bookmark b LEFT JOIN bookmark_snapshot s ON s.bookmark_id = b.id
             WHERE b.user_id = ? AND b.del_flag = 0 AND b.id IN (${placeholders})`;
   } else if (resourceType === 'file') {
-    sql = `SELECT id, create_time AS update_time, file_name AS resource_title FROM files
+    sql = `SELECT id, create_time AS update_time, file_name AS resource_title
+                  ${requireFileVersion ? ', obs_key, file_size, file_type' : ''} FROM files
            WHERE create_by = ? AND del_flag = 0 AND id IN (${placeholders})`;
   } else if (resourceType === 'todo') {
     sql = `SELECT id, update_time, title AS resource_title FROM todo_items
@@ -565,13 +602,22 @@ async function authoritativeResourceMetadata(userId, resourceType, resourceIds, 
   if (lockForShare) sql += ' LOCK IN SHARE MODE';
   try {
     const [rows] = await database.query(sql, [userId, ...resourceIds]);
-    return new Map(
-      rows.map((row) => [
-        String(row.id),
-        { version: versionOf(row.update_time), title: String(row.resource_title || '').slice(0, 255) },
-      ]),
-    );
+    const metadata = new Map();
+    for (const row of rows) {
+      const version = requireFileVersion && resourceType === 'file'
+        ? publishedFileVersion(row, userId)
+        : versionOf(row.update_time);
+      if (!version) continue;
+      metadata.set(String(row.id), {
+        version,
+        title: String(row.resource_title || '').slice(0, 255),
+        revision: row.revision,
+      });
+    }
+    return metadata;
   } catch (error) {
+    // 加锁调用属于上层事务。死锁可能已让事务整体回滚，不能吞错后继续结算。
+    if (lockForShare) throw error;
     console.error(
       '[personal-search] authoritative validation failed type=%s code=%s',
       resourceType,
@@ -583,7 +629,7 @@ async function authoritativeResourceMetadata(userId, resourceType, resourceIds, 
 }
 
 async function authoritativeResourceVersions(userId, resourceType, resourceIds, database = pool, lockForShare = false) {
-  const metadata = await authoritativeResourceMetadata(userId, resourceType, resourceIds, database, lockForShare);
+  const metadata = await authoritativeResourceMetadata(userId, resourceType, resourceIds, database, { lockForShare });
   return new Map([...metadata.entries()].map(([id, value]) => [id, value.version]));
 }
 
@@ -593,7 +639,7 @@ function groupPersonalKnowledgeResourceIds(resourceRefs) {
   for (const ref of refs) {
     const type = String(ref?.type || '');
     const id = String(ref?.id || '');
-    if (!id || !['note', 'bookmark', 'file', 'todo'].includes(type)) continue;
+    if (!id || !knowledgeTypes.has(type)) continue;
     const ids = idsByType.get(type) || new Set();
     ids.add(id);
     idsByType.set(type, ids);
@@ -631,6 +677,8 @@ export async function resolvePersonalKnowledgeResourceVersions({
 /** 工作区等需要同时保存权威标题快照的场景复用同一归属、版本与行锁查询。 */
 export async function resolvePersonalKnowledgeResourceMetadata({
   userId,
+  includeNoteRevision = false,
+  requireFileVersion = false,
   resourceRefs = [],
   database = pool,
   lockForShare = false,
@@ -640,7 +688,11 @@ export async function resolvePersonalKnowledgeResourceMetadata({
     await Promise.all(
       [...idsByType.entries()].map(async ([type, ids]) => [
         type,
-        await authoritativeResourceMetadata(String(userId || ''), type, [...ids], database, lockForShare),
+        await authoritativeResourceMetadata(String(userId || ''), type, [...ids], database, {
+          lockForShare,
+          includeNoteRevision,
+          requireFileVersion,
+        }),
       ]),
     ),
   );
@@ -648,7 +700,17 @@ export async function resolvePersonalKnowledgeResourceMetadata({
     const type = String(ref?.type || '');
     const id = String(ref?.id || '');
     const value = metadata.get(type)?.get(id);
-    return value ? [{ type, id, version: value.version, title: value.title }] : [];
+    return value
+      ? [
+          {
+            type,
+            id,
+            version: value.version,
+            title: value.title,
+            ...(includeNoteRevision && type === 'note' ? { revision: value.revision } : {}),
+          },
+        ]
+      : [];
   });
 }
 
@@ -659,17 +721,24 @@ async function validateAuthoritativeHits(userId, hits, database = pool) {
     ids.add(String(hit.id));
     idsByType.set(hit.type, ids);
   }
-  const versionsByType = new Map(
+  const current = new Map(
     await Promise.all(
       [...idsByType.entries()].map(async ([type, ids]) => [
         type,
-        await authoritativeResourceVersions(userId, type, [...ids], database),
+        await authoritativeResourceMetadata(userId, type, [...ids], database, { includeNoteRevision: true }),
       ]),
     ),
   );
-  return hits.filter(
-    (hit) => versionsByType.get(hit.type)?.get(String(hit.id)) === String(hit.resourceVersion || 'unknown'),
-  );
+  // 同秒更新不一定改变时间戳。缓存未失效时，旧修订的原句也不能交给调用方。
+  return hits
+    .filter((hit) => {
+      const source = current.get(hit.type)?.get(String(hit.id));
+      return (
+        source?.version === String(hit.resourceVersion || 'unknown') &&
+        (hit.type !== 'note' || (Number.isSafeInteger(source.revision) && source.revision === hit.noteRevision))
+      );
+    })
+    .map(({ noteRevision, ...hit }) => hit);
 }
 
 export async function searchPersonalKnowledge({ userId, query, limit = 8, scope = {}, fallbackSample = false }) {
@@ -680,7 +749,17 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
   const take = Math.max(1, Math.min(20, Number(limit) || 8));
   const key = String(userId);
   const normalizedScope = normalizeScope(scope);
+  const empty = { query: normalizedQuery, hits: [], indexedChunks: 0 };
+  if (!normalizedScope || normalizedScope.resourceIds?.size === 0) return empty;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    // 指定对象先核归属，缓存返回的每条片段再核版本。恢复或重试不得扩大原选集。
+    const selected = normalizedScope.resourceIds
+      ? await currentSelection(key, scope.resourceIds, normalizedScope.resourceIds)
+      : null;
+    if (selected) {
+      if (!selected.size) return empty;
+      normalizedScope.resourceIds = new Set(selected.keys());
+    }
     const bundle = await loadBundle(key);
     const results = await bundle.index.searchCandidates(normalizedQuery, normalizedScope, take);
     const seenPerResource = new Map();
@@ -688,6 +767,7 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
     for (const result of results) {
       if (!isInScope(result, normalizedScope)) continue;
       const resourceKey = `${result.resourceType}:${result.resourceId}`;
+      if (selected && selected.get(resourceKey) !== result.resourceVersion) continue;
       const count = seenPerResource.get(resourceKey) || 0;
       if (count >= 2) continue;
       seenPerResource.set(resourceKey, count + 1);
@@ -707,6 +787,7 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
         locator: result.locator || null,
         target: result.target || null,
         resourceVersion: result.resourceVersion,
+        noteRevision: result.noteRevision,
         coverage: result.coverage || null,
         score: Number(result.score || 0),
       });
@@ -717,16 +798,21 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
     const stale =
       bundle.localGeneration !== currentGeneration(key) ||
       (bundle.persistentGeneration != null && bundle.persistentGeneration !== afterPersistentGeneration);
-    if (stale && attempt === 0) {
-      evictBundle(key);
+    if (stale) {
+      if (cache.get(key) === bundle) evictBundle(key);
       scheduleCacheExpiry();
       continue;
     }
+    // 限定对象时不暴露全库规模，已撤权或版本变化的对象也不参与计数。
+    const available = selected ? new Set(verified.map((hit) => hit.sourceId)) : null;
+    const indexedChunks = available
+      ? bundle.documents.filter((doc) => available.has(doc.resourceType + ':' + doc.resourceId)).length
+      : bundle.documents.length;
     const hits = verified.slice(0, take).map((hit, index) => ({ ...hit, citationKey: String(index + 1) }));
     // 兜底(仅研究等归纳场景传 fallbackSample=true 时启用):关键词零命中、且未限定具体材料时,
     // 取一批最近内容样本,让"我的笔记都关于哪些方面"这类聚合问题也有材料可概括,而不是直接"没找到证据"。
     // 聊天问答不传此参数,保持"无匹配即老实说没有"的严格行为。
-    if (!hits.length && fallbackSample && !normalizedScope.resourceIds?.length) {
+    if (!hits.length && fallbackSample && !normalizedScope.resourceIds) {
       const sampleSeen = new Map();
       const sampleCandidates = [];
       for (const doc of bundle.documents) {
@@ -750,6 +836,7 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
           locator: doc.locator || null,
           target: doc.target || null,
           resourceVersion: doc.resourceVersion,
+          noteRevision: doc.noteRevision,
           coverage: doc.coverage || null,
           score: 0,
         });
@@ -760,10 +847,10 @@ export async function searchPersonalKnowledge({ userId, query, limit = 8, scope 
         .slice(0, take)
         .map((hit, index) => ({ ...hit, citationKey: String(index + 1) }));
       if (sampleHits.length) {
-        return { query: normalizedQuery, hits: sampleHits, indexedChunks: bundle.documents.length, sampled: true };
+        return { query: normalizedQuery, hits: sampleHits, indexedChunks, sampled: true };
       }
     }
-    return { query: normalizedQuery, hits, indexedChunks: bundle.documents.length };
+    return { query: normalizedQuery, hits, indexedChunks };
   }
   return { query: normalizedQuery, hits: [], indexedChunks: 0 };
 }

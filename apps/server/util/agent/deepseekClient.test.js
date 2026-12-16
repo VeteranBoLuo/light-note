@@ -215,6 +215,25 @@ describe('Agent LLM 供应商切换(AGENT_LLM_PROVIDER)', () => {
     expect(onToolCallDelta).toHaveBeenCalledTimes(3);
   });
 
+  it('流式工具回调异步拒绝时取消读取，不消费后续分片或把撤权错误改写为成功', async () => {
+    delete process.env.AGENT_LLM_PROVIDER;
+    process.env.DEEPSEEK_API_KEY = 'test-only';
+    const cancel = vi.fn();
+    const frame = JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{}' } }] } }] });
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(`data: ${frame}\n\ndata: ${frame}\n\ndata: [DONE]\n\n`));
+      },
+      cancel,
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(body));
+    const stale = Object.assign(new Error('已失效'), { code: 'AI_SKILL_SCOPE_STALE' });
+    const onToolCallDelta = vi.fn().mockRejectedValue(stale);
+    await expect(requestDeepSeekStream([], { onToolCallDelta })).rejects.toBe(stale);
+    expect(onToolCallDelta).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('DeepSeek 同步 Planner 显式关闭思考模式，允许强制指定计划工具', async () => {
     delete process.env.AGENT_LLM_PROVIDER;
     process.env.DEEPSEEK_API_KEY = 'test-key';

@@ -9,7 +9,7 @@ import { indexClient } from './personalSearchIndexClient.js';
 afterAll(() => indexClient.close());
 
 const TTL = 180_000;
-const note = { id: 'note-1', title: 'alpha', content: 'alpha memory', type: 'markdown', update_time: '2026-09-01' };
+const note = { id: 'note-1', revision: 1, title: 'alpha', content: 'alpha memory', type: 'markdown', update_time: '2026-09-01' };
 let documentLoads;
 
 function deferred() {

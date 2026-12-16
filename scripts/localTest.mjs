@@ -128,7 +128,7 @@ function prepareConfig() {
   const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ?? leaderboardRange('week', now).start;
   const nextMonth = leaderboardRange('month', now).end;
   const nextRewardMonth = openWeek && openWeek <= nextMonth ? nextMonth.slice(0, 7) : '';
-  const defaults = { LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'on', AI_DAILY_QUOTA_MODE: 'off',
+  const defaults = { AI_ASSISTANT_PILOT_USERS: '', LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'on', AI_DAILY_QUOTA_MODE: 'off',
     AI_DAILY_BRIEF_PLATFORM_BILLING: 'off', AI_RESERVATION_CALIBRATION_MODE: 'legacy', AI_DAILY_BRIEF_DAILY_QUOTA: '66000', POINTS_ECONOMY_C11_ENABLED: 'false',
     POINTS_ECONOMY_C13_ENABLED: 'true',
     POINTS_ECONOMY_C14_ENABLED: 'true',

@@ -25,6 +25,36 @@ function createRes() {
 }
 
 describe('adminRoutePolicyMiddleware', () => {
+  it.each(['readonly', 'maintain'])('助手入口、个人内容和任务控制均拒绝 %s 代管', (mode) => {
+    for (const [method, suffix] of [
+      ['GET', 'entry'],
+      ['GET', 'guide'],
+      ['POST', 'material'],
+      ['GET', 'window'],
+      ['POST', 'preferences'],
+      ['POST', 'turns'],
+      ['GET', 'status'],
+      ['POST', 'respond'],
+      ['POST', 'stop'],
+    ]) {
+      const next = vi.fn();
+      const res = createRes();
+      adminRoutePolicyMiddleware(createReq('/assistant/' + suffix, method, mode), res, next);
+      expect(next, suffix).not.toHaveBeenCalled();
+      expect(res.status, suffix).toHaveBeenCalledWith(403);
+    }
+  });
+
+  it.each(['readonly', 'maintain'])('模型与用量和余额只允许 Root 本人，拒绝 %s 代管', (mode) => {
+    for (const suffix of ['usage', 'usage/balance']) {
+      const next = vi.fn();
+      const res = createRes();
+      adminRoutePolicyMiddleware(createReq('/admin/ai-operations/assistant/' + suffix, 'POST', mode), res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  });
+
   it.each(['readonly', 'maintain'])('会员每日 AI 领取拒绝 %s 代管', (mode) => {
     const next = vi.fn(), res = createRes();
     adminRoutePolicyMiddleware(createReq('/support/membership/daily-ai', 'POST', mode), res, next);
@@ -94,6 +124,7 @@ describe('adminRoutePolicyMiddleware', () => {
       '/community/resources/resource',
       '/community/images/image',
       '/community/posts/post/avatar',
+      '/community/posts/post/html',
       '/community/profiles/person/avatar',
     ]) {
       const next = vi.fn();
@@ -105,6 +136,7 @@ describe('adminRoutePolicyMiddleware', () => {
       ['GET', '/community/posts/post/saved'],
       ['GET', '/community/unknown'],
       ['POST', '/community/posts'],
+      ['POST', '/community/posts/html'],
       ['PUT', '/community/moderation/posts/pin'],
       ['PUT', '/community-chat/rooms/general/read'],
       ['POST', '/community-chat/presence'],
@@ -127,6 +159,7 @@ describe('adminRoutePolicyMiddleware', () => {
     const dirname = path.dirname(fileURLToPath(import.meta.url));
     const routerDir = path.resolve(dirname, '../router');
     const prefixes = {
+      'assistant.js': '/assistant',
       'bookmark.js': '/bookmark',
       'adminAiOperations.js': '/admin/ai-operations',
       'chat.js': '/chat',

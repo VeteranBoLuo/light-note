@@ -1,3 +1,4 @@
+import { mockReservation } from '../../test-utils/aiReservation.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createAiGateway } from '../agent/aiGateway.js';
 import { getActiveAiExecution } from './context.js';
@@ -15,6 +16,26 @@ function createPersistence() {
 }
 
 describe('aiExecution', () => {
+  it.each([1500, 500_000])('含历史调用的请求超出 %i 预留时不外发，不创建 Span', async (reserved) => {
+    const persistence = createPersistence();
+    const quota = {
+      reserve: mockReservation({ reserved, reservationKey: 'history-test' }),
+      reconcile: vi.fn().mockResolvedValue(true),
+    };
+    const client = vi.fn();
+    const gateway = createAiGateway({ completeClient: client });
+    const history = [{ role: 'assistant', content: '', tool_calls: [
+      { id: 'call', type: 'function', function: { name: 'lookup', arguments: JSON.stringify({ q: '笺'.repeat(reserved) }) } },
+    ] }];
+    await expect(runAiExecution(
+      { request: { user: { id: 'owner', role: 'user' } }, persistence },
+      () => gateway.complete(history), { quota },
+    )).rejects.toMatchObject({ code: 'AI_QUOTA_INSUFFICIENT_FOR_REQUEST', availableTokens: reserved });
+    expect(client).not.toHaveBeenCalled();
+    expect(persistence.insertAiProviderSpan).not.toHaveBeenCalled();
+    expect(quota.reconcile).toHaveBeenCalledWith(expect.any(Object), 0, { aborted: false });
+  });
+
   it.each([
     ['DEEPSEEK_MODEL', 'model_generation'],
     ['AGENT_DEFAULT_MODEL', 'model_generation'],
@@ -66,7 +87,7 @@ describe('aiExecution', () => {
   it.each(['complete', 'stream'])('失败的 %s 调用仍按实际阶段供应商归属，且不虚构用量或扣费', async (method) => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ reservationKey: 'failed-call', reserved: 20_000 }),
+      reserve: mockReservation({ reservationKey: 'failed-call', reserved: 20_000 }),
       reconcile: vi.fn().mockResolvedValue({ charged: 0 }),
     };
     const error = Object.assign(new Error('upstream unavailable'), { code: 'AI_PROVIDER_ERROR' });
@@ -168,7 +189,7 @@ describe('aiExecution', () => {
   it('缓存命中或确定性动作不访问 Provider 时不占位，也不会被模型额度拦截', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: true, reserved: 0, reservationKey: 'unused' }),
+      reserve: mockReservation({ blocked: true, reserved: 0, reservationKey: 'unused' }),
       reconcile: vi.fn(),
     };
 
@@ -200,7 +221,7 @@ describe('aiExecution', () => {
   it('Context 解析后可在首次 Provider 前按权威材料规模更新阶段计划，开始调用后即锁定', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 20_000, reservationKey: 'dynamic-plan' }),
+      reserve: mockReservation({ blocked: false, reserved: 20_000, reservationKey: 'dynamic-plan' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn().mockResolvedValue({
@@ -267,7 +288,7 @@ describe('aiExecution', () => {
   it('最终没有可交付结果时记为失败、保留 Provider 用量，但退回用户额度', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'outcome-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'outcome-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -309,7 +330,7 @@ describe('aiExecution', () => {
   it('非协议类业务失败只要没有可交付结果，也退回用户额度', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'business-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'business-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -349,7 +370,7 @@ describe('aiExecution', () => {
   it('批量动作部分完成时保留结果，并按已发生用量结算', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'partial-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'partial-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -393,6 +414,7 @@ describe('aiExecution', () => {
       reserve: vi.fn(async (_request, options) => {
         const reserved = Number(options.reserveTokens || 0);
         if (reserved > availableTokens) return { blocked: true, reserved: 0, reservationKey: options.requestId };
+        await options.linkReservation({}, options.requestId);
         availableTokens -= reserved;
         return { blocked: false, reserved, reservationKey: options.requestId };
       }),
@@ -445,7 +467,7 @@ describe('aiExecution', () => {
   it('一次用户动作只占位和结算一次，并累计所有 Provider Span', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5000, reservationKey: 'r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5000, reservationKey: 'r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const completeClient = vi
@@ -499,7 +521,7 @@ describe('aiExecution', () => {
   it('并发 Provider 子调用共享第一次懒占位，额度拒绝发生在任何模型请求之前', async () => {
     const persistence = createPersistence();
     const blockedQuota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: true, reserved: 0, reservationKey: 'blocked' }),
+      reserve: mockReservation({ blocked: true, reserved: 0, reservationKey: 'blocked' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const blockedClient = vi.fn();
@@ -527,13 +549,13 @@ describe('aiExecution', () => {
     });
   });
 
-  it('额度占位无法关联根账本时失败关闭，并在 Provider 前按 0 释放', async () => {
+  it('额度占位无法关联根账本时失败关闭，事务内失败不重复退款', async () => {
     const persistence = createPersistence();
     persistence.updateAiExecutionReservation.mockRejectedValueOnce(
       Object.assign(new Error('temporary store failure'), { code: 'AI_EXECUTION_RESERVATION_NOT_PERSISTED' }),
     );
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'unlinked-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'unlinked-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn();
@@ -553,18 +575,40 @@ describe('aiExecution', () => {
     ).rejects.toMatchObject({ code: 'AI_EXECUTION_RESERVATION_LINK_FAILED', status: 503 });
 
     expect(client).not.toHaveBeenCalled();
-    expect(quota.reconcile).toHaveBeenCalledWith(expect.any(Object), 0, { aborted: false });
+    expect(quota.reconcile).not.toHaveBeenCalled();
     expect(persistence.settleAiExecution.mock.calls[0][0]).toMatchObject({
       status: 'failed',
       chargedTokens: 0,
-      quotaSettlementStatus: 'reconciled',
+      quotaSettlementStatus: 'reservation_failed',
     });
+  });
+
+  it.each([false, true])('预留未关联或返回了其他单号时，禁止调用模型和核销返回单（已关联 %s）', async (linked) => {
+    const persistence = createPersistence();
+    const quota = {
+      async reserve(_request, options) {
+        if (linked) await options.linkReservation({}, 'original');
+        return { blocked: false, reserved: 5000, reservationKey: 'other' };
+      },
+      reconcile: vi.fn(),
+    };
+    const client = vi.fn();
+    const gateway = createAiGateway({ completeClient: client, streamClient: vi.fn() });
+    await expect(
+      runAiExecution(
+        { request: { user: { id: 'u1', role: 'user' } }, persistence },
+        () => gateway.complete([]),
+        { quota },
+      ),
+    ).rejects.toMatchObject({ code: 'AI_EXECUTION_RESERVATION_LINK_FAILED', status: 503 });
+    expect(client).not.toHaveBeenCalled();
+    expect(quota.reconcile).not.toHaveBeenCalled();
   });
 
   it('并发子调用在首次占位返回后仍重新校验目录调用上限', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'limit-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'limit-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn().mockResolvedValue({
@@ -596,7 +640,7 @@ describe('aiExecution', () => {
   it('usage 缺失时按每个 Span 的请求前预算保守结算且不超过实际预占', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5000, reservationKey: 'r2' }),
+      reserve: mockReservation({ blocked: false, reserved: 5000, reservationKey: 'r2' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -624,7 +668,7 @@ describe('aiExecution', () => {
   it('Vision 技术失败转本地保底时释放缺失 usage 预算，后续摘要只结算真实用量', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'vision-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'vision-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const networkError = Object.assign(new Error('network failed'), { code: 'AI_NETWORK_ERROR' });
@@ -672,7 +716,7 @@ describe('aiExecution', () => {
   it('阶段计划允许一次图片识别后继续正文生成，不再被动作级单次上限误拦截', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 20_000, reservationKey: 'plan-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 20_000, reservationKey: 'plan-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn().mockResolvedValue({
@@ -714,7 +758,7 @@ describe('aiExecution', () => {
   it('阶段计划拒绝图片识别后直接伪造平台修复', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 20_000, reservationKey: 'plan-r2' }),
+      reserve: mockReservation({ blocked: false, reserved: 20_000, reservationKey: 'plan-r2' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn().mockResolvedValue({ content: 'ok', usageStatus: 'reported' });
@@ -752,7 +796,7 @@ describe('aiExecution', () => {
   it('长执行在租约窗口内先续期，再允许访问 Provider', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'lease-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'lease-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -815,7 +859,7 @@ describe('aiExecution', () => {
   it('内部协议修复记录 Provider 总用量但由平台承担，不重复扣用户额度', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5000, reservationKey: 'repair-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5000, reservationKey: 'repair-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi
@@ -881,7 +925,7 @@ describe('aiExecution', () => {
   it('每个批量子调用在 Provider 前认领预算，下一项超过实际预占时停止且不超扣', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 1_500, reservationKey: 'batch-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 1_500, reservationKey: 'batch-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const client = vi.fn().mockResolvedValue({
@@ -954,7 +998,7 @@ describe('aiExecution', () => {
   it('用户在 Provider 已完成后主动取消时，仍按已确认用量结算', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'aborted-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'aborted-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({
@@ -995,7 +1039,7 @@ describe('aiExecution', () => {
   it('系统额度执行失败时继续结算系统用量，不套用用户失败免扣', async () => {
     const persistence = createPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 5_000, reservationKey: 'system-r1' }),
+      reserve: mockReservation({ blocked: false, reserved: 5_000, reservationKey: 'system-r1' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const gateway = createAiGateway({

@@ -297,3 +297,13 @@ describe('API 日志的内部设备过滤', () => {
     expect(query.mock.calls[0][1][0].userId).toBe('root-1');
   });
 });
+
+it.each(['/ai/skills/execute', '/ai/skills/stream', '/knowledgeBase/probe', '/knowledgeBase/update', '/admin/agent-access/quality'])(
+  'AI 问答和管理入口不在 URL 或请求摘要留存问题、文章、筛选值：%s',
+  (path) => {
+    const url = '/api' + path + '/?query=private';
+    expect(sanitizeLogUrl(url)).toBe(path);
+    expect(summarizeApiLogPayload(url, { input: { question: 'private' }, content: 'private', keyword: 'private' }))
+      .toEqual({ payloadSummary: path.includes('agent-access') ? 'admin_agent_access' : 'assistant_content_omitted' });
+  },
+);

@@ -11,6 +11,11 @@ import { findWebsitePages } from '../util/agentIntegration/websiteLinks.js';
 import { AGENT_TOOLS } from '../util/agentIntegration/tools.js';
 import router, { authenticateAgentRequest } from './agentIntegration.js';
 
+vi.mock('../util/aiAssistant/capabilityPolicy.js', async (load) => ({
+  ...await load(),
+  capabilityPolicy: async () => ({ revision: 1, settings: {} }),
+}));
+
 vi.mock('../util/agentIntegration/grants.js', async (load) => ({
   ...await load(),
   requireAgentGrant: async () => ({ id: 'routing-fixture', userId: 'test', role: 'user', expiresAt: null }),

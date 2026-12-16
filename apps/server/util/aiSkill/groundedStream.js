@@ -1,7 +1,7 @@
 import { validateGroundedAnswerArguments } from './groundedOutput.js';
 
 /** Only complete, independently validated blocks leave the server; the complete tool call is still authoritative. */
-export function createGroundedStream({ sources, coverage, onDelta }) {
+export function createGroundedStream({ sources, coverage, onDelta, verifySources }) {
   let scanned = 0;
   let depth = 0;
   let inString = false;
@@ -10,7 +10,7 @@ export function createGroundedStream({ sources, coverage, onDelta }) {
   let count = 0;
   let chars = 0;
   let stopped = false;
-  return ({ index, name, arguments: input }) => {
+  return async ({ index, name, arguments: input }) => {
     if (stopped) return;
     if (index !== 0 || name !== 'submit_grounded_answer') {
       stopped = true;
@@ -39,21 +39,24 @@ export function createGroundedStream({ sources, coverage, onDelta }) {
       } else if (char === '}') {
         depth -= 1;
         if (depth !== 0 || start < 0) continue;
+        let result;
         try {
           const block = JSON.parse(input.slice(start, scanned + 1));
-          const result = validateGroundedAnswerArguments({ blocks: [block] }, sources, coverage);
+          result = validateGroundedAnswerArguments({ blocks: [block] }, sources, coverage);
           chars += result.content.length + (count ? 2 : 0);
           if (count >= 60 || chars > 60_000) {
             stopped = true;
             return;
           }
-          onDelta?.(`${count ? '\n\n' : ''}${result.content}`);
-          count += 1;
         } catch {
           // Invalid partial output is never published. Final validation owns the bounded repair.
           stopped = true;
           return;
         }
+        // 当前段可能已失去依据。撤权必须中止上游，不能按模型格式错误重试。
+        if (verifySources) await verifySources();
+        onDelta?.(`${count ? '\n\n' : ''}${result.content}`);
+        count += 1;
         start = -1;
       } else if (depth === 0 && char === ']') {
         stopped = true;

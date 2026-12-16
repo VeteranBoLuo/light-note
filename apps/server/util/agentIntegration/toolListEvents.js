@@ -16,6 +16,11 @@ const MAX_STREAMS = 500;
 const HEARTBEAT_MS = 15_000;
 let totalStreams = 0;
 
+const catalogChannel = 'catalog:all';
+export function signalCatalogChange() {
+  toolListChanges.publish([catalogChannel]);
+}
+
 export function signalAgentGrantChange(grantId) {
   toolListChanges.publish([grantId]);
 }
@@ -100,9 +105,14 @@ export function withAgentToolStream(req, res, serve) {
     }
 
     const unsubscribe = toolListChanges.subscribe(grantId, checkGrant);
+    const offCatalog = toolListChanges.subscribe(catalogChannel, () => {
+      sentRefresh = false;
+      void checkGrant();
+    });
     const close = () => {
       if (closed) return;
       closed = true;
+      offCatalog();
       unsubscribe();
       clearTimeout(expiryTimer);
       clearTimeout(retryTimer);

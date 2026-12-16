@@ -3,6 +3,7 @@ import { resultData } from '../util/agent/data.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { ensureRootRole } from '../util/rootRole.js';
 import {
+  readAgentAccessQuality,
   readAgentAccessCalls,
   readAgentAccessGrants,
   readAgentAccessUsers,
@@ -48,3 +49,8 @@ function rootRead(schema, read) {
 export const listAgentAccessUsers = rootRead(userFilters, readAgentAccessUsers);
 export const listAgentAccessGrants = rootRead(grantFilters, readAgentAccessGrants);
 export const listAgentAccessCalls = rootRead(callFilters, readAgentAccessCalls);
+
+export const agentAccessQuality = rootRead(
+  z.strictObject({ days: z.union([z.literal(7), z.literal(30)]) }),
+  readAgentAccessQuality,
+);

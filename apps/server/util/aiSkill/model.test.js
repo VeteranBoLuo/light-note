@@ -34,6 +34,19 @@ describe('grounded skill model', () => {
     expect(client).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])('只统计修复后通过校验的结构化来源（stream=%s）', async (stream) => {
+    const model = stream ? callGroundedSkillModelStream : callGroundedSkillModel;
+    const onCitations = vi.fn();
+    (stream ? requestAiStream : requestAi)
+      .mockResolvedValueOnce(groundedToolResponse([{ markdown: '错误', sourceIndexes: [4] }]))
+      .mockResolvedValueOnce(groundedToolResponse([
+        { markdown: '第一段', sourceIndexes: [2] },
+        { markdown: '第二段', sourceIndexes: [2] },
+      ]));
+    await model({ messages: [], sources: [{ id: 'first' }, { id: 'second' }], modelPolicy: { maxTokens: 500 }, onCitations });
+    expect(onCitations).toHaveBeenCalledExactlyOnceWith([2, 2]);
+  });
+
   it('把模型来源索引渲染成服务端权威引用，不再信任模型正文编号', async () => {
     requestAi.mockResolvedValueOnce(groundedToolResponse([{ markdown: '这是由材料支持的回答。', sourceIndexes: [1] }]));
     const result = await callGroundedSkillModel({
@@ -173,7 +186,7 @@ describe('grounded skill model', () => {
     const deltas = [];
     requestAiStream.mockImplementation(async (_messages, options) => {
       for (let i = 1; i <= args.length; i++)
-        options.onToolCallDelta({ index: 0, name: 'submit_grounded_answer', arguments: args.slice(0, i) });
+        await options.onToolCallDelta({ index: 0, name: 'submit_grounded_answer', arguments: args.slice(0, i) });
       expect(deltas).toHaveLength(2); // 在 Provider Promise 完成前已输出
       return response;
     });
@@ -187,13 +200,55 @@ describe('grounded skill model', () => {
     expect(requestAi).not.toHaveBeenCalled();
   });
 
+  it('帮助文章在两个合法段落间撤回时，即使同一帧已包含两段也不交付后半段', async () => {
+    const response = groundedToolResponse([
+      { markdown: '公开第一段', sourceIndexes: [1] },
+      { markdown: '已撤回第二段', sourceIndexes: [1] },
+    ]);
+    requestAiStream.mockImplementation(async (_, options) => {
+      await options.onToolCallDelta({ index: 0, ...response.toolCalls[0].function });
+      return response;
+    });
+    const output = [];
+    const verifySources = vi.fn(async () => {
+      await Promise.resolve();
+      if (output.length) throw Object.assign(new Error('已撤回'), { code: 'AI_SKILL_SCOPE_STALE' });
+    });
+    await expect(
+      callGroundedSkillModelStream({
+        messages: [],
+        sources: [{ id: 'article' }],
+        modelPolicy: { maxTokens: 500 },
+        verifySources,
+        onDelta: (value) => output.push(value),
+      }),
+    ).rejects.toMatchObject({ code: 'AI_SKILL_SCOPE_STALE' });
+    expect(output).toEqual(['公开第一段\n\n[1]']);
+    expect(verifySources).toHaveBeenCalledTimes(3);
+    expect(requestAiStream).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])('帮助文章撤回后，初次和修复请求都不能再把材料交给模型（stream=%s）', async (stream) => {
+    const model = stream ? callGroundedSkillModelStream : callGroundedSkillModel;
+    const client = stream ? requestAiStream : requestAi;
+    const options = { messages: [], sources: [{ id: 'article' }], modelPolicy: { maxTokens: 500 } };
+    const stale = Object.assign(new Error('已撤回'), { code: 'AI_SKILL_SCOPE_STALE' });
+    const verifySources = vi.fn().mockRejectedValue(stale);
+    await expect(model({ ...options, verifySources })).rejects.toBe(stale);
+    expect(client).not.toHaveBeenCalled();
+    client.mockResolvedValueOnce(groundedToolResponse([{ markdown: '坏引用', sourceIndexes: [2] }]));
+    verifySources.mockResolvedValueOnce(undefined);
+    await expect(model({ ...options, verifySources })).rejects.toBe(stale);
+    expect(client).toHaveBeenCalledOnce();
+  });
+
   it('坏来源不透传，修复重置草稿且只使用一次平台预算', async () => {
     const deltas = [];
     const invalid = groundedToolResponse([{ markdown: '不可信', sourceIndexes: [2] }]);
     const valid = groundedToolResponse([{ markdown: '已修复', sourceIndexes: [1] }]);
     requestAiStream
       .mockImplementationOnce(async (_m, options) => {
-        options.onToolCallDelta({
+        await options.onToolCallDelta({
           index: 0,
           name: 'submit_grounded_answer',
           arguments: invalid.toolCalls[0].function.arguments,
@@ -202,7 +257,7 @@ describe('grounded skill model', () => {
         return invalid;
       })
       .mockImplementationOnce(async (_m, options) => {
-        options.onToolCallDelta({
+        await options.onToolCallDelta({
           index: 0,
           name: 'submit_grounded_answer',
           arguments: valid.toolCalls[0].function.arguments,

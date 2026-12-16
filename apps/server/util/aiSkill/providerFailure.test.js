@@ -1,3 +1,4 @@
+import { mockReservation } from '../../test-utils/aiReservation.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runAiExecution } from '../aiExecution/service.js';
 import { callGroundedSkillModel } from './model.js';
@@ -40,7 +41,7 @@ describe('Skill 的真实 Gateway / Provider 失败边界', () => {
       ].map((name) => [name, vi.fn()]),
     );
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ reservationKey: 'request-1', reserved: 20_000 }),
+      reserve: mockReservation({ reservationKey: 'request-1', reserved: 20_000 }),
       reconcile: vi.fn().mockResolvedValue({ charged: 0 }),
     };
     const code = {

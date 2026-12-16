@@ -2,6 +2,7 @@ import pool from '../db/index.js';
 import { resultData, formatDateTime, insertData } from './common.js';
 import { isSelfTraffic, rememberInternalDevice } from './logExclude.js';
 import {
+  privateAiLogPath,
   extensionAuthorizationLogPath,
   privateCommunityChatLogPath,
   shouldSkipApiLog,
@@ -88,6 +89,8 @@ export function sanitizeSensitivePayload(value, depth = 0, seen = new WeakSet())
 }
 
 export function sanitizeLogUrl(value) {
+  const assistant = privateAiLogPath(value);
+  if (assistant) return assistant;
   const raw = String(value || '').slice(0, MAX_LOG_TEXT_LENGTH);
   if (!raw) return '';
   if (isAgentIntegrationPath(raw)) return agentLogPath(raw);
@@ -148,6 +151,7 @@ export async function logFunction(req, res, next) {
     }
     const sourceRequestPayload = req.method === 'GET' ? req.query : req.body;
     const agentIntegration = isAgentIntegrationPath(req.originalUrl);
+    const privateRequest = agentIntegration || privateAiLogPath(req.originalUrl);
     const extensionAuthorization = extensionAuthorizationLogPath(req.originalUrl);
     const rawRequestPayload = sanitizeSensitivePayload(summarizeApiLogPayload(req.originalUrl, sourceRequestPayload));
     const requestPayload = capLogPayload(
@@ -167,7 +171,7 @@ export async function logFunction(req, res, next) {
         try {
           // finish 时 Express 已完成路由匹配，只保存布尔结果。
           const routeMatched = Boolean(req.route);
-          const logSystem = agentIntegration ? buildApiLogSystem(null, { routeMatched }) : buildApiLogSystem(req, {
+          const logSystem = privateRequest ? buildApiLogSystem(null, { routeMatched }) : buildApiLogSystem(req, {
             routeMatched,
             fingerprint: req.headers['fingerprint'],
             ...(extensionAuthorization ? { runtime: API_LOG_RUNTIME.browserExtension } : {}),

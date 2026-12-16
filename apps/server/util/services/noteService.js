@@ -16,6 +16,30 @@ import { prepareOwnedNotePlacement } from './noteTreeService.js';
 import { sanitizePersistedNoteContent } from '../noteHtmlSanitizer.js';
 import { NOTE_CONTENT_MAX_LENGTH } from '../contentLimits.js';
 
+// 助手与外部工具各自验证入口和选材。取正文时始终在同一条查询中绑定本人、未删除和可选版本。
+export async function readOwnedNoteRow(database, userId, id, revision) {
+  const [[row]] = await database.query(
+    'SELECT id, title, type, content, revision FROM note WHERE id = ? AND create_by = ? AND del_flag = 0' +
+      (revision === undefined ? '' : ' AND revision = ?'),
+    revision === undefined ? [id, userId] : [id, userId, revision],
+  );
+  return row || null;
+}
+
+export function noteContentPage(row, offset, limit) {
+  const type = normalizeNoteType(row.type);
+  const text = type === 'markdown' || type === 'html' ? row.content || '' : '';
+  let end = Math.min(text.length, offset + limit);
+  // 不在代理对中间截断，续读位置仍使用 JavaScript UTF-16 偏移。
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+  return {
+    id: String(row.id), title: row.title || '', type,
+    revision: Math.max(1, Number(row.revision || 1)),
+    content: text.slice(offset, end),
+    nextContentOffset: end < text.length ? end : null,
+  };
+}
+
 const CREATABLE_NOTE_TYPES = new Set(['html', 'markdown', 'drawing']);
 const AI_EDITABLE_NOTE_TYPES = new Set(['html', 'markdown']);
 

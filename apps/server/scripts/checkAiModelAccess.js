@@ -15,30 +15,37 @@ export const ALLOWED_GATEWAY_IMPORTERS = Object.freeze([
   'apps/server/util/imageRecognition/deepseekVisionProvider.js',
   'apps/server/util/aiSkill/model.js',
   'apps/server/util/aiSkill/structuredModel.js',
+  'apps/server/util/aiAssistant/turn.js',
 ]);
 
-export const ALLOWED_AI_ENTRY_CALLERS = Object.freeze([]);
 const RAW_PROVIDER_IMPORTERS = Object.freeze({
   'apps/server/util/agent/aiGateway.js': new Set(['getActiveProviderInfo', 'requestDeepSeek', 'requestDeepSeekStream']),
   'apps/server/util/agent/aiGatewayGovernance.js': new Set(['getActiveProviderInfo']),
   'apps/server/util/aiExecution/service.js': new Set(['getActiveProviderInfo']),
 });
 
-function importsModule(source, fileName) {
-  const escaped = fileName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  return new RegExp(`(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*)['\"][^'\"]*${escaped}['\"]`, 'u').test(source);
+function importsModule(source, name) {
+  const specifier = String.raw`(?:from\s*|import\s*|(?:import|require)\s*\(\s*)['"\x60](?:[^'"\x60\n]*/)?`;
+  return new RegExp(specifier + name + String.raw`(?:\.[cm]?[jt]s)?['"\x60]`, 'u').test(source);
 }
 
-function importedProviderBindings(source) {
-  const bindings = new Set();
-  const matcher = /import\s*\{([^}]*)\}\s*from\s*['"][^'"]*deepseekClient\.js['"]/gu;
-  for (const match of source.matchAll(matcher)) {
-    for (const item of match[1].split(',')) {
-      const original = item.trim().split(/\s+as\s+/u)[0];
-      if (original) bindings.add(original);
-    }
-  }
-  return bindings;
+function hasForbiddenProviderImport(source, allowedBindings) {
+  if (!importsModule(source, 'deepseekClient')) return false;
+  if (!allowedBindings) return true;
+  // 只排除逐条核准的具名导入，余下的动态导入、转导出或命名空间仍需拒绝。
+  const remaining = source.replace(
+    /\bimport\s*\{([^{}]*)\}\s*from\s*['"](?:[^'"\n]*\/)?deepseekClient\.js['"]/gu,
+    (statement, names) => {
+      const bindings = names
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      return bindings.length && bindings.every((item) => allowedBindings.has(item.split(/\s+as\s+/u)[0]))
+        ? ''
+        : statement;
+    },
+  );
+  return importsModule(remaining, 'deepseekClient');
 }
 
 function walkFiles(directory, output = []) {
@@ -60,62 +67,44 @@ function isTestOrEvaluation(relative) {
   return /(?:^|\/)(?:__tests__|evaluation|e2e)(?:\/|$)/u.test(relative) || /\.(?:test|spec)\.[^.]+$/u.test(relative);
 }
 
-export function scanAiModelAccess(
-  root = REPO_ROOT,
-  { gatewayImporters = ALLOWED_GATEWAY_IMPORTERS, aiEntryCallers = ALLOWED_AI_ENTRY_CALLERS } = {},
-) {
+export function scanAiModelAccess(root = REPO_ROOT, { gatewayImporters = ALLOWED_GATEWAY_IMPORTERS } = {}) {
   const allowedGateway = new Set(gatewayImporters);
-  const allowedAiEntry = new Set(aiEntryCallers);
   const violations = [];
   const gatewayImportSnapshot = [];
   const aiEntrySnapshot = [];
-  const serverFiles = walkFiles(path.join(root, 'apps/server'));
-  for (const file of serverFiles) {
+  const files = ['apps/server', 'apps/web/src', 'packages/shared'].flatMap((dir) => walkFiles(path.join(root, dir)));
+  for (const file of files) {
     const relative = normalizeRelative(root, file);
     if (isTestOrEvaluation(relative)) continue;
     const source = fs.readFileSync(file, 'utf8');
-    const importsRawProvider = importsModule(source, 'deepseekClient.js');
-    if (importsRawProvider) {
-      const allowedBindings = RAW_PROVIDER_IMPORTERS[relative];
-      const bindings = importedProviderBindings(source);
-      const unsupportedBinding = [...bindings].find((binding) => !allowedBindings?.has(binding));
-      if (!allowedBindings || unsupportedBinding || bindings.size === 0) {
-        violations.push(`${relative}: 禁止绕过 AI Gateway 直接导入 Provider 客户端`);
-      }
+    if (hasForbiddenProviderImport(source, RAW_PROVIDER_IMPORTERS[relative])) {
+      violations.push(`${relative}: 禁止绕过 AI Gateway 直接导入 Provider 客户端`);
     }
     if (relative !== 'apps/server/util/agent/deepseekClient.js' && /\/chat\/completions/u.test(source)) {
       violations.push(`${relative}: Provider 地址只能由 deepseekClient.js 维护`);
     }
-    const importsGateway = importsModule(source, 'aiGateway.js');
-    if (importsGateway) {
+    if (importsModule(source, 'aiGateway')) {
       gatewayImportSnapshot.push(relative);
-      if (!allowedGateway.has(relative)) {
-        violations.push(`${relative}: 新增 AI Gateway 调用必须通过 Skill/AI Execution 评审`);
+      if (!relative.startsWith('apps/server/') || !allowedGateway.has(relative)) {
+        violations.push(`${relative}: 新增 AI Gateway 调用必须登记服务端调用方并归属统一 AI Execution`);
       }
     }
-  }
-
-  const webFiles = walkFiles(path.join(root, 'apps/web/src'));
-  for (const file of webFiles) {
-    const relative = normalizeRelative(root, file);
-    if (isTestOrEvaluation(relative) || relative === 'apps/web/src/utils/aiEntry.ts') continue;
-    const source = fs.readFileSync(file, 'utf8');
-    if (/\bopenAiAssistant\s*\(/u.test(source)) {
+    if (
+      relative.startsWith('apps/web/src/') &&
+      (/\bopenAiAssistant\b/u.test(source) || importsModule(source, 'aiEntry'))
+    ) {
       aiEntrySnapshot.push(relative);
-      if (!allowedAiEntry.has(relative)) {
-        violations.push(`${relative}: 禁止新增万能 AI 助手入口，请实现模块 Skill`);
-      }
+      violations.push(`${relative}: 旧助手入口已退役，请使用页面 Skill 或受限助手的独立入口`);
     }
   }
 
   const missingGatewaySnapshot = [...allowedGateway].filter((relative) => !gatewayImportSnapshot.includes(relative));
-  const missingAiEntrySnapshot = [...allowedAiEntry].filter((relative) => !aiEntrySnapshot.includes(relative));
+  for (const relative of missingGatewaySnapshot) violations.push(`${relative}: 请移除失效的 Gateway 调用授权`);
   return {
     violations,
     gatewayImportSnapshot: gatewayImportSnapshot.sort(),
     aiEntrySnapshot: aiEntrySnapshot.sort(),
     missingGatewaySnapshot: missingGatewaySnapshot.sort(),
-    missingAiEntrySnapshot: missingAiEntrySnapshot.sort(),
   };
 }
 
@@ -129,12 +118,6 @@ export function assertAiModelAccess(root = REPO_ROOT, options) {
   }
   return report;
 }
-
-export const aiModelAccessInternals = Object.freeze({
-  importsModule,
-  importedProviderBindings,
-  RAW_PROVIDER_IMPORTERS,
-});
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly) {

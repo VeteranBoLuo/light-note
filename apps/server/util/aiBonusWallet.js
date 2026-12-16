@@ -58,7 +58,10 @@ export async function lockAiBonusWallet(connection, userId) {
   if (!normalizedUserId || normalizedUserId === 'visitor' || normalizedUserId.length > 255) {
     throw walletError('AI_BONUS_USER_INVALID', '永久额度账号不合法', 400);
   }
-  await connection.query('INSERT IGNORE INTO user_growth (user_id) VALUES (?)', [normalizedUserId]);
+  // 同账号并发退款时，INSERT IGNORE 的共享锁会在后续 FOR UPDATE 相互等待升级。
+  await connection.query('INSERT INTO user_growth (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id', [
+    normalizedUserId,
+  ]);
   const [rows] = await connection.query('SELECT ai_bonus_tokens FROM user_growth WHERE user_id = ? FOR UPDATE', [
     normalizedUserId,
   ]);

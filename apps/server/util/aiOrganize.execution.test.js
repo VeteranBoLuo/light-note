@@ -1,3 +1,4 @@
+import { mockReservation } from '../test-utils/aiReservation.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./fetchWebMeta.js', () => ({
   EXPLICIT_WEB_READ_MAX_BYTES: 4194304,
@@ -40,7 +41,7 @@ function setup(client) {
     ].map((key) => [key, vi.fn()]),
   );
   const quota = {
-    reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 10000, reservationKey: 'reservation' }),
+    reserve: mockReservation({ blocked: false, reserved: 10000, reservationKey: 'reservation' }),
     reconcile: vi.fn().mockResolvedValue(true),
   };
   const gateway = gatewayModule.createAiGateway({ completeClient: client, streamClient: vi.fn() });

@@ -1,3 +1,4 @@
+import { PUBLIC_HELP_ARTICLE_CONDITION } from './helpKnowledge.js';
 import MiniSearch from 'minisearch';
 import pool from '../db/index.js';
 import {
@@ -147,7 +148,7 @@ async function loadSearchBundle(onlyPublic, helpOnly = false) {
 
   const loading = (async () => {
     const whereClause = helpOnly
-      ? " WHERE category = '帮助中心' AND status = 'public' AND COALESCE(admin_archived, 0) = 0"
+      ? ` WHERE ${PUBLIC_HELP_ARTICLE_CONDITION}`
       : onlyPublic
         ? " WHERE status = 'public' AND COALESCE(admin_archived, 0) = 0"
         : ' WHERE COALESCE(admin_archived, 0) = 0';
@@ -368,14 +369,25 @@ export async function retrieve(_userId, query, topK = 3, onlyPublic = true, { he
   }
 }
 
+// 标题、格式或正文同秒变更也会改变版本。只取摘要，旧索引只提供候选 ID。
+export const helpVersion = 'SHA2(JSON_ARRAY(title,type,content),256)';
+
+export async function readPublicHelpVersions(database, ids) {
+  const [rows] = await database.query(
+    `SELECT id, ${helpVersion} AS version FROM knowledge_base
+      WHERE ${PUBLIC_HELP_ARTICLE_CONDITION} ${ids ? 'AND id IN (?)' : ''} ORDER BY id`,
+    ids ? [ids] : [],
+  );
+  return new Map(rows.map(({ id, version }) => [String(id), version]));
+}
+
 /** 命中定位与阅读材料分开：普通帮助读全文，超长文章保留命中片段与按原顺序选取的章节。 */
 export async function retrieveHelpEvidence(_userId, query, topK = 5) {
   const hits = await retrieve(null, query, Math.min(5, topK), true, { helpOnly: true });
   if (!hits.length) return [];
   const [rows] = await pool.query(
-    `SELECT id, title, content, type FROM knowledge_base
-     WHERE id IN (${hits.map(() => '?').join(',')}) AND category = '帮助中心'
-       AND status = 'public' AND COALESCE(admin_archived, 0) = 0`,
+    `SELECT id, title, content, type, help_section, ${helpVersion} AS version FROM knowledge_base
+     WHERE id IN (${hits.map(() => '?').join(',')}) AND ${PUBLIC_HELP_ARTICLE_CONDITION}`,
     hits.map((hit) => hit.id),
   );
   const current = new Map(rows.map((row) => [String(row.id), row]));
@@ -407,6 +419,6 @@ export async function retrieveHelpEvidence(_userId, query, topK = 5) {
         }
       }
       remaining -= content.length;
-      return { ...hit, title: row.title, content, truncated };
+      return { ...hit, title: row.title, section: row.help_section, content, truncated, version: row.version };
     });
 }

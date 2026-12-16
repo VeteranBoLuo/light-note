@@ -466,7 +466,14 @@ export async function requestDeepSeekStream(messages, options = {}) {
           if (part.function?.name) call.function.name += part.function.name;
           if (part.function?.arguments) call.function.arguments += part.function.arguments;
           if (call.function.arguments.length > 200_000) throw new Error('Streamed tool arguments too large');
-          options.onToolCallDelta?.({ index, name: call.function.name, arguments: call.function.arguments });
+          if (options.onToolCallDelta) {
+            try {
+              await options.onToolCallDelta({ index, name: call.function.name, arguments: call.function.arguments });
+            } catch (error) {
+              await reader.cancel('tool_consumer_stopped').catch(() => {});
+              throw error;
+            }
+          }
         }
         const delta = chunk.choices?.[0]?.delta?.content || '';
         if (!delta) continue;

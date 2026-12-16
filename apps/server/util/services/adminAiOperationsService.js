@@ -1,3 +1,5 @@
+import { ASSISTANT_BILLING_VERSION } from '../aiAssistant/billingPolicy.js';
+import { readAssistantTrace } from '../aiAssistant/trace.js';
 import { readAiInputDiagnostics } from '../aiExecution/diagnostics.js';
 import { resolvePublicAiExecutionError } from '../aiExecution/publicError.js';
 import pool from '../../db/index.js';
@@ -114,7 +116,11 @@ function buildRootWhere(query, { includeProvider = true } = {}) {
     clauses.push(`(actor.role IS NULL OR actor.role NOT IN (${INTERNAL_ROLES.map(() => '?').join(', ')}))`);
     params.push(...INTERNAL_ROLES);
   }
-  if (query.keyword) {
+  if (/^cap:[a-z0-9_.]+$/u.test(query.keyword)) {
+    const capability = query.keyword.slice(4);
+    clauses.push('(e.skill_id = ? OR e.task_type = ?)');
+    params.push(capability, capability);
+  } else if (query.keyword) {
     const like = `%${query.keyword}%`;
     clauses.push(`(
       e.id LIKE ? OR e.request_id LIKE ? OR e.actor_user_id LIKE ? OR actor.alias LIKE ? OR actor.email LIKE ?
@@ -587,10 +593,15 @@ export async function getAdminAiExecutionDetail(executionId, database = pool) {
     const spans = Array.isArray(spanRows) ? spanRows : [];
     const summaries = aggregateExecutionSpans(spans.map((span) => ({ ...span, execution_id: normalizedId })));
     const execution = mapAdminExecution(row, summaries.get(normalizedId));
-    const waiveUserCharge = execution.status === 'failed' && execution.chargedTokens === 0;
+    const assistantTrace = execution.billingRuleVersion === ASSISTANT_BILLING_VERSION
+      ? await readAssistantTrace(database, normalizedId) : null;
+    const waiveUserCharge = (execution.status === 'failed' || assistantTrace?.attempts.some(
+      item => item.executionId === normalizedId && item.outcome === 'clarification'
+    )) && execution.chargedTokens === 0;
     return {
       execution,
-      inputDiagnostics: readAiInputDiagnostics(row.input_diagnostics_json, row.skill_id),
+      ...(assistantTrace ? { assistantTrace } : {}),
+      inputDiagnostics: execution.surface === 'assistant' ? null : readAiInputDiagnostics(row.input_diagnostics_json, row.skill_id),
       failure: execution.errorCode
         ? {
             code: execution.errorCode,

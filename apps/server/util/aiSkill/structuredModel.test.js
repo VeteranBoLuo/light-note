@@ -17,6 +17,7 @@ describe('structured skill model', () => {
     expect(estimateAiProviderTokens).toHaveBeenCalledWith(messages, {
       maxTokens: 1200,
       tools: [{ type: 'function', function: tool }],
+      toolChoice: { type: 'function', function: { name: tool.name } },
     });
     expect(requestAi).not.toHaveBeenCalled();
   });

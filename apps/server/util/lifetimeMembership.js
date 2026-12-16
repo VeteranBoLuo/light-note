@@ -14,10 +14,16 @@ export const MEMBER_PACKAGE = Object.freeze({
 export async function ensureMembershipSchema(db = pool) {
   const migration = await readFile(new URL('../migrations/20261208_lifetime_membership.sql', import.meta.url), 'utf8');
   for (const statement of localSqlStatements(migration)) await db.query(statement);
-  const bubbleMigration = await readFile(new URL('../migrations/20261210_membership_chat_bubble.sql', import.meta.url), 'utf8');
+  const migrations = await Promise.all(
+    ['20261210_membership_chat_bubble.sql', '20261215_todo_member_recovery.sql'].map((name) =>
+      readFile(new URL('../migrations/' + name, import.meta.url), 'utf8'),
+    ),
+  );
   const connection = await db.getConnection();
   try {
-    for (const statement of localSqlStatements(bubbleMigration)) await connection.query(statement);
+    for (const sql of migrations) {
+      for (const statement of localSqlStatements(sql)) await connection.query(statement);
+    }
   } finally {
     connection.release();
   }

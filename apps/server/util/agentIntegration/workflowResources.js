@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../aiAssistant/capabilityPolicy.js';
 import { BUILTIN_NOTE_BODIES } from '@lightnote/shared/note-templates';
 import { normalizeNoteType } from '@lightnote/shared';
 import pool from '../../db/index.js';
@@ -128,11 +129,16 @@ export async function previewPlan({ todoId, ...input }, { userId }) {
   };
 }
 
-export async function savePlan({ todoId, scope, previewHash, contextHash, requestId, ...input }, { userId }) {
+export async function savePlan({ todoId, scope, previewHash, contextHash, requestId, ...input }, { userId, capabilityRevision }) {
   checkPlanFeatures(input);
   const draft = { ...planInput(input), previewHash, idempotencyKey: 'mcp:plan:' + requestId };
-  const saved = await inTransaction((db) => {
-    if (!todoId) return createTodoPlan(db, userId, draft);
+  const saved = await inTransaction(async (db) => {
+    if (!todoId) {
+      const created = await createTodoPlan(db, userId, draft);
+      if (!permits(await capabilityPolicy(db, true), [sharedTodoWrite], capabilityRevision ?? 0))
+        throw businessError('TOOL_UNAVAILABLE', '新增待办已暂停', 503);
+      return created;
+    }
     const command = { ...draft, todoId, scope: scope ?? 'current', contextHash };
     return runIdempotentTodoMutation(db, userId, command, 'agent_update_plan', async () => {
       const current = await currentTodo(db, userId, todoId, true);

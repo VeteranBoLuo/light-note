@@ -1,3 +1,4 @@
+import { knowledgeQuery, resourceKeyword, resourceType, resourceTypes } from '../services/resourceReadContract.js';
 import { z } from 'zod';
 import { CLOUD_TEXT_EDIT_MAX_BYTES } from '@lightnote/shared/cloud-upload';
 import pool from '../../db/index.js';
@@ -16,7 +17,7 @@ const cloudFolderId = cloudId.describe('云空间文件夹 ID，从 list_cloud_f
 const text = z.string();
 const count = z.number().int().min(0);
 const timestamp = z.iso.datetime({ offset: true });
-const keyword = text.trim().max(200).optional().describe('搜索关键词，省略时返回列表。');
+const keyword = resourceKeyword.optional().describe('搜索关键词，省略时返回列表。');
 const pageSize = z.number().int().min(1).max(30).optional();
 const pageSizeOrAll = z.union([pageSize.unwrap(), z.literal(-1)]).optional();
 const offset = count.max(100_000).optional();
@@ -32,7 +33,6 @@ const cursor = text.min(1).max(2048).optional().describe('上一页的 nextCurso
 const pageNumber = count.min(1).max(1000).optional();
 const requestId = text.regex(/^[A-Za-z0-9_-]{8,64}$/u).describe('同一次操作的唯一标识，重试时复用。');
 const materialType = z.enum(['note', 'file', 'bookmark']);
-const resourceType = z.enum(['note', 'file', 'bookmark', 'todo']);
 const materialId = z.object({ type: materialType, id });
 const sampleId = '00000000-0000-4000-8000-000000000010';
 const sampleArtifactId = '00000000-0000-4000-8000-000000000011';
@@ -100,7 +100,7 @@ const treeErrors = [
 ];
 const searchFilters = {
   keyword,
-  types: z.array(resourceType).min(1).max(4).optional(),
+  types: resourceTypes,
   tagNames: z.array(text.trim().min(1).max(255)).max(12).optional(),
   tagState: z.literal('untagged').optional(),
   date: z.enum(['7d', '30d', '365d']).optional(),
@@ -265,8 +265,8 @@ export const additionalAgentTools = [
     '找本人资料的正文原句或出处，返回原文摘录和位置。检索笔记、书签正文、文件及待办中已索引的内容。',
     '在我的轻笺资料里找一下哪份文件提到了交付期限。',
     {
-      query: text.trim().min(1).max(500),
-      types: z.array(resourceType).min(1).max(4).optional(),
+      query: knowledgeQuery,
+      types: resourceTypes,
       limit: count.min(1).max(20).optional(),
     },
     z.object({

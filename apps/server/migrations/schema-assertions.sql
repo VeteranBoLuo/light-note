@@ -9,7 +9,11 @@ SELECT '[1] missing_table' AS check_name, expected.t AS detail FROM (
   UNION ALL SELECT 'ai_memories' UNION ALL SELECT 'ai_response_events'
   UNION ALL SELECT 'ai_product_events' UNION ALL SELECT 'ai_token_reservations'
   UNION ALL SELECT 'ai_executions' UNION ALL SELECT 'ai_provider_spans'
+  UNION ALL SELECT 'ai_help_daily'
+  UNION ALL SELECT 'ai_capability_revisions' UNION ALL SELECT 'ai_assistant_tasks' UNION ALL SELECT 'ai_assistant_commands' UNION ALL SELECT 'ai_assistant_policy_revisions'
+  UNION ALL SELECT 'ai_assistant_pilot_scopes' UNION ALL SELECT 'ai_assistant_preferences' UNION ALL SELECT 'ai_assistant_turns'
   UNION ALL SELECT 'ai_skill_threads' UNION ALL SELECT 'ai_skill_turns'
+  UNION ALL SELECT 'bookmark_create_receipts'
   UNION ALL SELECT 'ai_evaluation_runs'
   UNION ALL SELECT 'ai_agent_conversation_state' UNION ALL SELECT 'ai_agent_run'
   UNION ALL SELECT 'ai_agent_source_set' UNION ALL SELECT 'ai_agent_result_set'
@@ -17,6 +21,56 @@ SELECT '[1] missing_table' AS check_name, expected.t AS detail FROM (
 ) expected
 LEFT JOIN information_schema.tables a ON a.table_schema=DATABASE() AND a.table_name=expected.t
 WHERE a.table_name IS NULL;
+
+-- 助手登记与关联依赖精确的唯一键。仅检查同名索引无法发现漏列或普通索引。
+SELECT 'assistant_receipt_key' AS check_name, CONCAT(required_keys.tn,'.',required_keys.ix) AS detail
+FROM (
+  SELECT 'ai_assistant_tasks' tn, 'uk_assistant_owner_request' ix, 'user_id,request_id' cols
+  UNION ALL SELECT 'bookmark_create_receipts','PRIMARY','operation_hash'
+  UNION ALL SELECT 'ai_help_daily','PRIMARY','stat_day,article_id,version_hash'
+  UNION ALL SELECT 'ai_capability_revisions','PRIMARY','revision'
+  UNION ALL SELECT 'ai_capability_revisions','uk_capability_operation','operation_id'
+  UNION ALL SELECT 'ai_assistant_policy_revisions','PRIMARY','revision'
+  UNION ALL SELECT 'ai_assistant_policy_revisions','uk_assistant_publication','operation_id'
+  UNION ALL SELECT 'ai_assistant_pilot_scopes','PRIMARY','revision'
+  UNION ALL SELECT 'ai_assistant_preferences','PRIMARY','user_id'
+  UNION ALL SELECT 'ai_assistant_turns','uk_assistant_turn_task','task_id'
+  UNION ALL SELECT 'ai_assistant_turns','PRIMARY','seq'
+  UNION ALL SELECT 'ai_assistant_tasks','PRIMARY','task_id'
+  UNION ALL SELECT 'ai_assistant_commands','PRIMARY','task_id,command_id'
+  UNION ALL SELECT 'ai_assistant_commands','uk_assistant_run','run_id'
+  UNION ALL SELECT 'ai_assistant_commands','uk_assistant_execution','execution_id'
+) required_keys
+LEFT JOIN information_schema.statistics s
+  ON s.table_schema=DATABASE() AND s.table_name=required_keys.tn AND s.index_name=required_keys.ix
+GROUP BY required_keys.tn,required_keys.ix,required_keys.cols
+HAVING COUNT(s.index_name)=0 OR MAX(s.non_unique)<>0 OR COUNT(s.sub_part)>0
+    OR GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index)<>required_keys.cols;
+
+SELECT 'assistant_receipt_columns' AS check_name, expected.tn AS detail
+FROM (
+  SELECT 'ai_assistant_tasks' tn,
+    'task_id,user_id,request_id,token_limit,policy_revision,capability_revision,recovery_open,context_json,task_version,state_version,state,run_id,created_at' cols
+  UNION ALL SELECT 'ai_help_daily','stat_day,article_id,version_hash,questions,hits,citations'
+  UNION ALL SELECT 'ai_capability_revisions','revision,settings,operation_id,operator_id,request_hash,reason,target,created_at'
+  UNION ALL SELECT 'ai_assistant_pilot_scopes','revision,member_ids,reason,valid_until'
+  UNION ALL SELECT 'bookmark_create_receipts','operation_hash,user_id,request_hash,bookmark_id,is_duplicate,created_at'
+  UNION ALL SELECT 'ai_assistant_preferences','user_id,mode,mode_version,memory_text,memory_version,topic_version'
+  UNION ALL SELECT 'ai_assistant_turns','seq,task_id,user_id,thread_id,topic_version,mode_version,memory_version,messages'
+  UNION ALL SELECT 'ai_assistant_policy_revisions','revision,enabled,token_limit,reason_code,operator_id,created_at,operation_id,request_hash,write_state'
+  UNION ALL SELECT 'ai_assistant_commands',
+    'task_id,command_id,action,input_hash,run_id,execution_id,outcome,ended_at,delivery_json,created_at'
+) expected
+LEFT JOIN information_schema.columns c ON c.table_schema=DATABASE() AND c.table_name=expected.tn
+  AND FIND_IN_SET(c.column_name,expected.cols)>0
+GROUP BY expected.tn,expected.cols
+HAVING COUNT(c.column_name)<>1+LENGTH(expected.cols)-LENGTH(REPLACE(expected.cols,',',''));
+
+SELECT '[1] capability_initial_revision' AS check_name, 'ai_capability_revisions' AS detail
+FROM DUAL WHERE NOT EXISTS (
+  SELECT 1 FROM ai_capability_revisions WHERE revision=1 AND JSON_TYPE(settings)='OBJECT'
+    AND JSON_LENGTH(settings)=0 AND operation_id IS NULL
+);
 
 -- 2) 非 InnoDB / 非 utf8mb4 的 ai_ 表（期望 0 行）
 SELECT '[2] engine_or_charset' AS check_name, CONCAT(table_name,':',engine,':',table_collation) AS detail
@@ -4768,6 +4822,9 @@ WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABA
 SELECT 'membership_tool_usage' AS check_name, 'missing usage receipt primary key' AS detail FROM DUAL
 WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
   WHERE table_schema=DATABASE() AND table_name='membership_tool_uses' AND index_name='PRIMARY'),'') <> 'user_id,kind,request_id';
+SELECT 'membership_todo_recovery' AS check_name, 'missing pending workshop use index' AS detail FROM DUAL
+WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+  WHERE table_schema=DATABASE() AND table_name='membership_tool_uses' AND index_name='idx_member_use_recovery'),'') <> 'status,kind,request_id';
 SELECT 'membership_chat_bubble' AS check_name, 'missing lifetime_memberships.equipped_chat_bubble' AS detail FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
   AND column_name='equipped_chat_bubble' AND data_type='varchar' AND character_maximum_length=64

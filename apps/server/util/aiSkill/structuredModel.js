@@ -1,11 +1,16 @@
 import { estimateAiProviderTokens, requestAi, requestAiStream } from '../agent/aiGateway.js';
 import { aiSkillError } from './errors.js';
 
-export function estimateStructuredSkillModelTokens({ messages, structuredTool, modelPolicy }) {
-  return estimateAiProviderTokens(messages, {
+function structuredToolOptions(structuredTool, modelPolicy) {
+  return {
     maxTokens: modelPolicy.maxTokens,
     tools: [{ type: 'function', function: structuredTool }],
-  });
+    toolChoice: { type: 'function', function: { name: structuredTool.name } },
+  };
+}
+
+export function estimateStructuredSkillModelTokens({ messages, structuredTool, modelPolicy }) {
+  return estimateAiProviderTokens(messages, structuredToolOptions(structuredTool, modelPolicy));
 }
 
 function parseToolArguments(response, toolName) {
@@ -35,14 +40,13 @@ export async function callStructuredSkillModel({
   repairableErrorCodes = ['AI_SKILL_STRUCTURED_OUTPUT_MISSING', 'AI_SKILL_STRUCTURED_OUTPUT_INVALID'],
   buildRepairInstruction,
   beforeRequest,
+  complete = requestAi,
   stream = false,
   onToolCallDelta,
   onReset,
 }) {
   const options = {
-    tools: [{ type: 'function', function: structuredTool }],
-    toolChoice: { type: 'function', function: { name: structuredTool.name } },
-    maxTokens: modelPolicy.maxTokens,
+    ...structuredToolOptions(structuredTool, modelPolicy),
     temperature: modelPolicy.temperature,
     timeoutMs: modelPolicy.timeoutMs,
     trace,
@@ -50,7 +54,7 @@ export async function callStructuredSkillModel({
     ...(stream ? { onToolCallDelta } : {}),
   };
   await beforeRequest?.();
-  const requestModel = stream ? requestAiStream : requestAi;
+  const requestModel = stream ? requestAiStream : complete;
   let response = await requestModel(messages, options);
   let parsedArguments = null;
   try {

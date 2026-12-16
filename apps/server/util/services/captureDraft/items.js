@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiAssistant/capabilityPolicy.js';
 import { BOOKMARK_BATCH_MAX_CHARS, extractBookmarkBatch } from '@lightnote/shared';
 import pool from '../../../db/index.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
@@ -9,7 +10,7 @@ import { createBookmark, findSavedBookmarkUrls } from '../bookmarkService.js';
 import { singleTodoPlanDraft } from '../todoSingleTaskService.js';
 import { createTodoPlan, previewTodoPlan } from '../todoSeriesService.js';
 import { bookmarkFields, parse, todoFields } from './contract.js';
-import { checkSources, digest, stale } from './store.js';
+import { checkSources, stale } from './store.js';
 
 export async function bookmarkRows({ text }, resourceRefs, userId, deps) {
   const database = deps.database || pool;
@@ -71,8 +72,8 @@ function plan(fields, timezone) {
   return draft;
 }
 
-function preview(fields, timezone) {
-  const result = assertTodoPlanReady(previewTodoPlan(plan(fields, timezone)));
+export function preview(fields, timezone, fixedAtOffset) {
+  const result = assertTodoPlanReady(previewTodoPlan(plan(fields, timezone), { fixedAtOffset }));
   if (result.warnings.some((warning) => warning.code === 'DST_TIME_ADJUSTED'))
     throw aiSkillError('CAPTURE_INVALID_TIME', '当前时区不存在这个时间，请重新选择');
   return result.previewHash;
@@ -136,50 +137,74 @@ export function reviseRows(draft, changes) {
       selected: change.selected ?? row.selected,
       fields,
       receipt: null,
-      ...(bookmark ? {} : { previewHash: preview(fields, draft.timezone) }),
+      ...(bookmark ? {} : { previewHash: preview(fields, draft.timezone, draft.fixedAtOffset) }),
     });
   }
   return [...rows.values()];
 }
 
+// 只在调用方持有的业务事务内执行。调用方负责先校验来源、分配幂等号，以及提交后运行旁路。
+export async function insertCaptureItem(
+  connection,
+  row,
+  draft,
+  { userId, role },
+  idempotencyKey,
+  afterCommit,
+  deps = {},
+) {
+  let id;
+  if (draft.tool === 'prepare_bookmarks') {
+    const { name, description, tagIds, tagNames } = row.fields;
+    const result = await (deps.createBookmark || createBookmark)({
+      userId,
+      userRole: role,
+      idempotencyKey,
+      transactionConnection: connection,
+      afterCommit,
+      bookmark: { name, description, url: row.url },
+      tagIds,
+      tagNames,
+      saveSnapshot: false,
+    });
+    id = result.id;
+  } else {
+    assertTodoPlanFeatureEnabled('base');
+    if (row.fields.remindAt) assertTodoPlanFeatureEnabled('singleSchedule');
+    const input = { ...plan(row.fields, draft.timezone), previewHash: row.previewHash, idempotencyKey };
+    const create = deps.createTodoPlan || createTodoPlan;
+    const result = draft.tool === 'propose_todo' && draft.fixedAtOffset
+      ? await create(connection, userId, input, { fixedAtOffset: draft.fixedAtOffset })
+      : await create(connection, userId, input);
+    id = result.todoId;
+  }
+  if (!id) throw new Error('CAPTURE_RESULT_MISSING');
+  return { status: 'created', resourceId: String(id) };
+}
+
 // One domain transaction per item. Keep its identity stable across a lost Redis reply or a retry.
-export async function writeRow(row, draft, owner, deps) {
-  const { userId, role } = owner;
-  const idempotencyKey = digest([userId, draft.draftId, row.itemId]);
+export async function writeRow(row, draft, owner, deps, idempotencyKey, basis = 0) {
+  const { userId } = owner;
   const connection = await (deps.database || pool).getConnection();
   let afterCommit;
-  let id;
+  let receipt;
   let committing = false;
   try {
     await connection.beginTransaction();
     await checkSources(userId, draft.resourceRefs, deps, connection);
-    if (draft.tool === 'prepare_bookmarks') {
-      const { name, description, tagIds, tagNames } = row.fields;
-      const result = await (deps.createBookmark || createBookmark)({
-        userId,
-        userRole: role,
-        idempotencyKey,
-        transactionConnection: connection,
-        afterCommit: (run) => {
-          afterCommit = run;
-        },
-        bookmark: { name, description, url: row.url },
-        tagIds,
-        tagNames,
-        saveSnapshot: false,
-      });
-      id = result.id;
-    } else {
-      assertTodoPlanFeatureEnabled('base');
-      if (row.fields.remindAt) assertTodoPlanFeatureEnabled('singleSchedule');
-      const result = await (deps.createTodoPlan || createTodoPlan)(connection, userId, {
-        ...plan(row.fields, draft.timezone),
-        previewHash: row.previewHash,
-        idempotencyKey,
-      });
-      id = result.todoId;
-    }
-    if (!id) throw new Error('CAPTURE_RESULT_MISSING');
+    receipt = await insertCaptureItem(
+      connection,
+      row,
+      draft,
+      owner,
+      idempotencyKey,
+      (run) => {
+        afterCommit = run;
+      },
+      deps,
+    );
+    if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(connection, true), [sharedTodoWrite], basis))
+      throw aiSkillError('CAPTURE_WRITE_PAUSED', '新增待办已暂停或草稿已失效', 409);
     committing = true;
     await connection.commit();
     committing = false;
@@ -198,5 +223,5 @@ export async function writeRow(row, draft, owner, deps) {
     await Promise.resolve()
       .then(afterCommit)
       .catch(() => {});
-  return { status: 'created', resourceId: String(id) };
+  return receipt;
 }

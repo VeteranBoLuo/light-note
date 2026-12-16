@@ -3,12 +3,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({ verify: vi.fn(), read: vi.fn() }));
 vi.mock('../util/rootRole.js', () => ({ ensureRootRole: mock.verify }));
 vi.mock('../util/services/adminAgentAccessService.js', () => ({
+  readAgentAccessQuality: mock.read,
   readAgentAccessCalls: mock.read,
   readAgentAccessGrants: mock.read,
   readAgentAccessUsers: mock.read,
 }));
 
-import { listAgentAccessCalls, listAgentAccessGrants, listAgentAccessUsers } from './adminAgentAccessHandle.js';
+import { agentAccessQuality, listAgentAccessCalls, listAgentAccessGrants, listAgentAccessUsers } from './adminAgentAccessHandle.js';
 
 const root = { id: 'root', role: 'root' };
 function response() {
@@ -23,7 +24,7 @@ beforeEach(() => {
   mock.read.mockResolvedValue({ items: [] });
 });
 
-it.each([listAgentAccessUsers, listAgentAccessGrants, listAgentAccessCalls])('rejects non-Root and delegated access', async (read) => {
+it.each([agentAccessQuality, listAgentAccessUsers, listAgentAccessGrants, listAgentAccessCalls])('rejects non-Root and delegated access', async (read) => {
   for (const req of [{ user: { id: 'user', role: 'user' } }, { user: root, adminContext: { kind: 'preview' } }, {}]) {
     const res = response();
     await read(req, res);
@@ -46,4 +47,15 @@ it('revalidates the persisted Root role before any access and forbids unbounded 
   await listAgentAccessCalls({ user: root, body: { userId: 'some-user', days: 'all' } }, res);
   expect(mock.read).toHaveBeenCalledWith({ userId: 'some-user', days: 'all' });
   expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+});
+
+it('only accepts fixed windows for MCP quality without grant or account arguments', async () => {
+  for (const body of [{ days: 'all' }, { days: 7, userId: 'x' }, { days: 0 }]) {
+    const res = response();
+    await agentAccessQuality({ user: root, body }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+  }
+  expect(mock.read).not.toHaveBeenCalled();
+  await agentAccessQuality({ user: root, body: { days: 30 } }, response());
+  expect(mock.read).toHaveBeenCalledWith({ days: 30 });
 });

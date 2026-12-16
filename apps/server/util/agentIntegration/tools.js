@@ -1,3 +1,4 @@
+import { noteReadFields } from '../services/resourceReadContract.js';
 import { z } from 'zod';
 import { NOTE_CONTENT_MAX_LENGTH } from '../contentLimits.js';
 import { editOwnedBookmark } from '../services/bookmarkEditService.js';
@@ -359,16 +360,7 @@ export const AGENT_TOOLS = Object.freeze(
       '查看笔记',
       '读取笔记和版本号。按 nextContentOffset 继续读取，直至取得完整正文。',
       '打开轻笺里的「会议记录」。',
-      {
-        id,
-        contentOffset: z
-          .number()
-          .int()
-          .min(0)
-          .max(NOTE_CONTENT_MAX_LENGTH)
-          .optional()
-          .describe('正文起始位置，默认从头读取。'),
-      },
+      noteReadFields,
       note,
       exampleLookup,
       sampleNote,

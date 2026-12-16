@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { readQuotaUsage28d } from '../util/aiQuotaReservationReport.js';
 
 function quantiles(values) {
   const sorted = values.map(Number).filter(Number.isFinite).sort((a, b) => a - b);
@@ -87,11 +88,7 @@ try {
   report.aiBonusTokens = quantiles(activeWallets.map((row) => row.ai));
   report.storageBonusMb = quantiles(activeWallets.map((row) => row.storage));
   report.aiUsage28d = {
-    tokens: await scalar(
-      `SELECT COALESCE(SUM(tokens_used), 0) AS tokens FROM ai_token_usage
-        WHERE subject_type = 'user' AND period_type = 'day'
-          AND period_key >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 27 DAY), '%Y%m%d')`,
-    ),
+    tokens: await readQuotaUsage28d(pool),
     walletConsumptionMeasurable: false,
   };
 

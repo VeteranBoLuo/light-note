@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiAssistant/capabilityPolicy.js';
 import { AI_SKILL_PROTOCOL_VERSION } from '@lightnote/shared/ai-skill-protocol';
 import { actionIdempotencyUuid } from '../../agent/actionIdempotency.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
 import { executeAiSkill } from '../../aiSkill/runtime.js';
+import { resolveAiSkillContext } from '../../aiSkill/contextResolver.js';
+import { reconcileTodoMemberUses } from '../../membershipToolUsage.js';
+import pool from '../../../db/index.js';
 import {
   bookmarkInput,
   bookmarkOutput,
@@ -15,7 +19,7 @@ import {
   enrichInput,
 } from './contract.js';
 import { bookmarkRows, todoRows, reviseRows, finished, writeRow } from './items.js';
-import { checkSources, digest, identity, openDraft, stale } from './store.js';
+import { checkSources, digest, identity, openDraft, resolveCaptureVersions, stale } from './store.js';
 
 export { readInput, reviseInput, enrichInput, confirmInput, draftOutput } from './contract.js';
 
@@ -51,6 +55,7 @@ async function runPreview({ skillId, input, resourceRefs, timezone, bind }, cont
     },
     { user: context.req.user, headers },
     {
+      resolveContext: (args) => resolveAiSkillContext({ ...args, resolveResourceVersions: resolveCaptureVersions }),
       ...deps.ai,
       database: deps.database,
       signal: context.signal,
@@ -64,6 +69,18 @@ async function runPreview({ skillId, input, resourceRefs, timezone, bind }, cont
   return published;
 }
 
+async function recoverPreview(draft, owner, deps) {
+  if (draft.tool === 'extract_todos') {
+    try {
+      await reconcileTodoMemberUses(deps.database || pool, { userId: owner.userId, requestId: draft.aiRequestId });
+    } catch {
+      // The scheduler retries independently of the already authorized preview.
+      console.warn('[capture-draft] TODO_MEMBER_SETTLEMENT_DEFERRED');
+    }
+  }
+  return draft;
+}
+
 async function prepare(tool, raw, context, deps = {}) {
   const owner = identity(context);
   const bookmark = tool === 'prepare_bookmarks';
@@ -73,7 +90,7 @@ async function prepare(tool, raw, context, deps = {}) {
   const draftId = actionIdempotencyUuid(digest([owner.userId, owner.scopeId, tool, requestId]), 'capture');
   const store = await openDraft(owner, draftId, deps, digest([input, resourceRefs, timezone]));
   const replay = store.read();
-  if (replay) return replay;
+  if (replay) return recoverPreview(replay, owner, deps);
   try {
     const refs = await checkSources(owner.userId, resourceRefs, deps);
     const base = { timezone, resourceRefs: refs };
@@ -82,9 +99,11 @@ async function prepare(tool, raw, context, deps = {}) {
       await checkSources(owner.userId, refs, deps);
       return await store.publish({ ...base, ...result });
     }
+    // 预览本身不授予保存资格，发布前固定服务端受理时的版本。停用期间仍允许只读提取。
+    const { revision } = await capabilityPolicy(deps.database || pool);
     const skillId = (refs[0]?.type || 'toolbox') + '.extract_todos';
     return await runPreview({ skillId, input, ...base, bind: { draftId } }, context, deps, (response) =>
-      store.publish({ ...base, ...todoRows(response, timezone) }),
+      store.publish({ ...base, ...todoRows(response, timezone) }, undefined, revision),
     );
   } catch (error) {
     await store.discardClaim();
@@ -112,7 +131,8 @@ export const captureTools = Object.freeze({
 
 export async function readCaptureDraft(raw, context, deps = {}) {
   const { draftId } = parse(readInput, raw);
-  return (await openDraft(identity(context), draftId, deps)).read();
+  const owner = identity(context);
+  return recoverPreview((await openDraft(owner, draftId, deps)).read(), owner, deps);
 }
 
 export async function reviseCaptureDraft(raw, context, deps = {}) {
@@ -168,7 +188,6 @@ const retryCodes = new Set([
   'DUPLICATE_NAME',
   'TODO_PLAN_V2_DISABLED',
   'TODO_PREVIEW_STALE',
-  'TODO_IDEMPOTENCY_CONFLICT',
   'TODO_LIST_FORBIDDEN',
   'TODO_TAG_FORBIDDEN',
   'CAPTURE_SOURCE_STALE',
@@ -193,7 +212,9 @@ export async function confirmCaptureDraft(raw, context, deps = {}) {
     itemIds: selected.map((row) => row.itemId),
   });
   if (allowed !== true) throw aiSkillError('CAPTURE_CONFIRMATION_REQUIRED', '请先确认当前草稿', 403);
-  await store.claim('submit');
+  if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(deps.database || pool), [sharedTodoWrite], store.basis))
+    throw aiSkillError('CAPTURE_WRITE_PAUSED', '新增待办已暂停或草稿已失效，请重新生成', 409);
+  const { operations, recovering } = await store.claim('submit', selected);
   const items = [];
   for (const row of draft.items) {
     if (finished(row)) {
@@ -204,9 +225,13 @@ export async function confirmCaptureDraft(raw, context, deps = {}) {
     if (!row.selected) receipt = { status: row.saved ? 'duplicate' : 'skipped' };
     else {
       try {
-        receipt = await writeRow(row, draft, owner, deps);
+        receipt = await writeRow(row, draft, owner, deps, operations[row.itemId].id, store.basis);
       } catch (error) {
+        // 原结果不明时，再一次核对失败也不能把它转成可编辑的失败项。
         if (error.code === 'CAPTURE_COMMIT_UNKNOWN') throw error;
+        if (recovering || ['BOOKMARK_IDEMPOTENCY_CONFLICT', 'TODO_IDEMPOTENCY_CONFLICT'].includes(error.code)) {
+          throw aiSkillError('CAPTURE_COMMIT_UNKNOWN', '保存结果待核实，请核对原操作', 409);
+        }
         receipt =
           error.code === 'DUPLICATE_URL'
             ? { status: 'duplicate' }

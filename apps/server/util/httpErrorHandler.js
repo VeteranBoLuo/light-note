@@ -1,4 +1,5 @@
 import { L } from './common.js';
+import { assistantLogPath } from './logPolicy.js';
 
 // Express 默认错误页在 NODE_ENV 不是 production 时会回显堆栈和服务器路径。
 // 这里兜住路由没接住的异常（Body 解析失败、Express 5 自动转发的 async 拒绝等），统一返回低敏 JSON。
@@ -22,16 +23,18 @@ function firstStackFrame(error) {
 }
 
 export function httpErrorHandler(error, req, res, next) {
-  // 流式响应已开始写出时无法再改状态码，交给 Express 断开连接。
-  if (res.headersSent) return next(error);
+  const assistant = assistantLogPath(req.originalUrl || req.url || req.path);
+  // 私密请求的异常对象可能带有输入和工具参数，不能交给 Express 默认错误页打印。
+  if (res.headersSent && !assistant) return next(error);
   const status = httpStatusOf(error);
   console.error(
     '[http] 未处理异常 status=%d code=%s requestId=%s where=%s',
     status,
-    stableCode(error),
+    assistant ? 'ASSISTANT_REQUEST_FAILED' : stableCode(error),
     req.requestId || '-',
-    status >= 500 ? firstStackFrame(error) : '-',
+    !assistant && status >= 500 ? firstStackFrame(error) : '-',
   );
+  if (res.headersSent) return res.destroy();
   // 5xx 留空 msg，前端按当前语言显示“服务繁忙”。
   const msg =
     status === 413

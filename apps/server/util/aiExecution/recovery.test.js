@@ -9,6 +9,17 @@ import {
   stopAiExecutionRecoveryScheduler,
 } from './recovery.js';
 
+function recoveryDatabase(query) {
+  return {
+    query,
+    getConnection: async () => ({
+      query: async () => [[]],
+      beginTransaction: vi.fn(),
+      commit: vi.fn(),
+      release: vi.fn(),
+    }),
+  };
+}
 describe('AI Execution 过期租约回收', () => {
   afterEach(() => {
     stopAiExecutionRecoveryScheduler();
@@ -19,11 +30,9 @@ describe('AI Execution 过期租约回收', () => {
   it('原子认领 stale running、保留 Span 聚合并把预占退到 0', async () => {
     const query = vi
       .fn()
-      .mockResolvedValueOnce([
-        [{ id: 'e-1', status: 'running', billing_policy: 'user', quota_reservation_key: 'reservation-1' }],
-      ])
+      .mockResolvedValueOnce([[{ id: 'e-1', status: 'running', billing_policy: 'user', quota_reservation_key: null }]])
       .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[{ charged_tokens: 0 }]])
+      .mockResolvedValueOnce([[{ charged_tokens: 0, quota_reservation_key: 'reservation-1' }]])
       .mockResolvedValueOnce([{ affectedRows: 1 }]);
     const quota = { releaseReservation: vi.fn().mockResolvedValue(true) };
 
@@ -117,7 +126,7 @@ describe('AI Execution 过期租约回收', () => {
         ],
       ])
       .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([[{ charged_tokens: 42 }]])
+      .mockResolvedValueOnce([[{ charged_tokens: 42, quota_reservation_key: 'reservation-system' }]])
       .mockResolvedValueOnce([{ affectedRows: 1 }]);
     const quota = { reconcile: vi.fn().mockResolvedValue(true), releaseReservation: vi.fn() };
 
@@ -150,8 +159,16 @@ describe('AI Execution 过期租约回收', () => {
   it('调度器立即执行一次且只注册一个受限周期', async () => {
     vi.useFakeTimers();
     const query = vi.fn().mockResolvedValue([[]]);
-    const first = await startAiExecutionRecoveryScheduler({ database: { query }, quota: {}, intervalMs: 1 });
-    const duplicate = await startAiExecutionRecoveryScheduler({ database: { query }, quota: {}, intervalMs: 1 });
+    const first = await startAiExecutionRecoveryScheduler({
+      database: recoveryDatabase(query),
+      quota: {},
+      intervalMs: 1,
+    });
+    const duplicate = await startAiExecutionRecoveryScheduler({
+      database: recoveryDatabase(query),
+      quota: {},
+      intervalMs: 1,
+    });
     expect(first).toEqual({
       started: true,
       intervalMs: aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS,
@@ -164,13 +181,15 @@ describe('AI Execution 过期租约回收', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const query = vi.fn().mockRejectedValueOnce(new Error('temporary')).mockResolvedValue([[]]);
 
-    await expect(startAiExecutionRecoveryScheduler({ database: { query }, quota: {}, intervalMs: 1 })).resolves.toEqual(
-      {
-        started: true,
-        intervalMs: aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS,
-      },
-    );
+    await expect(
+      startAiExecutionRecoveryScheduler({ database: recoveryDatabase(query), quota: {}, intervalMs: 1 }),
+    ).resolves.toEqual({
+      started: true,
+      intervalMs: aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS,
+    });
     await vi.advanceTimersByTimeAsync(aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS);
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(query.mock.calls.at(-2)[0]).toContain('ai_assistant_tasks');
+    expect(query.mock.calls.at(-1)[0]).toContain('membership_tool_uses');
   });
 });

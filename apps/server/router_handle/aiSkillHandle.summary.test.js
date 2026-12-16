@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { beforeEach, it, expect, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ execute: vi.fn(), persist: vi.fn(), guard: vi.fn(() => true) }));
 vi.mock('../util/auth.js', () => ({ ensureNotVisitor: mocks.guard }));
@@ -9,7 +10,7 @@ vi.mock('../util/requestAbort.js', () => ({
 }));
 import { executeAiSkillRequest } from './aiSkillHandle.js';
 function res() {
-  return { send: vi.fn(), status: vi.fn().mockReturnThis() };
+  return Object.assign(new EventEmitter(), { send: vi.fn(), status: vi.fn().mockReturnThis() });
 }
 beforeEach(() => {
   vi.clearAllMocks();

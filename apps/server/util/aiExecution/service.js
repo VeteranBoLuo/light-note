@@ -1,3 +1,6 @@
+import { ASSISTANT_BILLING_VERSION, ASSISTANT_LEASE_MS, isTodoExtraction, validAssistantPayer } from '../aiAssistant/billingPolicy.js';
+import { authorizeAssistantDispatch, finishAssistantExecution } from '../aiAssistant/settlement.js';
+import { reserveAssistantTokens } from '../aiAssistant/requestBudget.js';
 import { readAiInputDiagnostics } from './diagnostics.js';
 import { estimateAiUsageCost } from '../aiCostPolicy.js';
 import crypto from 'node:crypto';
@@ -152,6 +155,7 @@ function createExecution(config, identity) {
 }
 
 async function ensureAiExecutionLease(execution) {
+  if (execution.assistant) return; // 绝对运行期限，不随每次调用续租。
   if (execution.leaseExpiresAt.getTime() - Date.now() > AI_EXECUTION_LEASE_RENEW_WINDOW_MS) return;
   execution.leaseExpiresAt = aiExecutionLeaseExpiry(Date.now(), execution.leaseMs);
   const renewed = await persistSafely(execution, 'renewAiExecutionLease', execution);
@@ -194,8 +198,26 @@ export async function runAiExecution(config, operation, dependencies = {}) {
   }
   const quota = dependencies.quota || aiQuota;
   const identity = resolveExecutionIdentity(config || {});
-  const execution = createExecution(config || {}, identity);
-  execution.quotaAdapter = quota;
+  const assistant = config?.assistant;
+  if (assistant && (!assistant.task || typeof assistant.verify !== 'function' ||
+      identity.subjectUserId !== assistant.task.userId ||
+      !validAssistantPayer(identity.billingPolicy, identity.actorUserId, identity.subjectUserId, config.skillId)))
+    throw Object.assign(new Error('助手执行缺少本人上下文'), { code: 'ASSISTANT_EXECUTION_UNVERIFIED' });
+  const execution = createExecution(assistant ? {
+    ...config,
+    requestId: crypto.randomUUID(),
+    leaseMs: ASSISTANT_LEASE_MS,
+    billingRuleVersion: ASSISTANT_BILLING_VERSION,
+    maxUserProviderCalls: isTodoExtraction(config.skillId) ? 2 : 3,
+    maxPlatformProviderCalls: isTodoExtraction(config.skillId) ? 1 : 0,
+    providerPlan: null,
+    persistence: defaultAiExecutionPersistence,
+  } : config || {}, identity);
+  if (!assistant && execution.billingRuleVersion === ASSISTANT_BILLING_VERSION) {
+    throw Object.assign(new Error('助手计费必须绑定原任务'), { code: 'ASSISTANT_EXECUTION_UNVERIFIED' });
+  }
+  execution.assistant = assistant;
+  execution.quotaAdapter = assistant ? { reserve: reserveAssistantTokens.bind(null, assistant.task) } : quota;
 
   const startedPersisted = await persistSafely(execution, 'insertAiExecution', execution);
   if (!startedPersisted) {
@@ -243,28 +265,70 @@ export async function runAiExecution(config, operation, dependencies = {}) {
     throw error;
   } finally {
     execution.durationMs = Date.now() - execution.startedAt;
-    const calculatedChargedTokens = calculateChargedTokens({
-      usage: execution.billableUsage,
-      missingUsageSpans: execution.missingBillableUsageSpans,
-      missingUsageTokens: execution.missingBillableUsageTokens,
-      reservedTokens: execution.quotaHandle?.reserved || 0,
+    if (assistant) {
+      let receipt;
+      try {
+        receipt = await finishAssistantExecution(execution.id, execution, result);
+      } catch (failure) {
+        // 核权或写回执失败只能在新事务里查原状态、释放尚未交付的预留。已提交的结果不能重扣或抹掉。
+        const failed = { ...execution, status: 'failed', errorCode: 'ASSISTANT_DELIVERY_UNVERIFIED' };
+        receipt = await finishAssistantExecution(execution.id, failed, null);
+        // 仅转发提交前已确定的排期失败。丢失 COMMIT 响应时始终查原任务。
+        if (assistant.saveAutomatic && ['reminder_past','reminder_off','channel_off','schedule_error'].includes(failure?.code))
+          throw Object.assign(new Error('待办与提醒未保存'), { code: 'ASSISTANT_' + failure.code.toUpperCase(), status:409 });
+      }
+      if (!caughtError && !receipt.accepted)
+        throw Object.assign(new Error('助手结果未交付'), { code: 'ASSISTANT_NOT_DELIVERED', status: 409 });
+    } else {
+      await finishStandardExecution(execution, quota, identity, caughtError, config.verifyDelivery);
+    }
+  }
+}
+
+async function finishStandardExecution(execution, quota, identity, caughtError, verifyDelivery) {
+  const calculatedChargedTokens = calculateChargedTokens({
+    usage: execution.billableUsage,
+    missingUsageSpans: execution.missingBillableUsageSpans,
+    missingUsageTokens: execution.missingBillableUsageTokens,
+    reservedTokens: execution.quotaHandle?.reserved || 0,
+  });
+  // 用户已经发起了有效请求，但最终没有形成可交付结果时，不消耗用户额度。
+  // Provider 真实用量仍完整保留在 Execution/Span 账本，独立调用上限与全局频控也不会放宽。
+  execution.chargedTokens = shouldWaiveFailedExecutionCharge(execution) ? 0 : calculatedChargedTokens;
+  if (execution.quotaHandle) {
+    const reconciled = await quota.reconcile(execution.quotaHandle, execution.chargedTokens, {
+      aborted: execution.status === 'aborted',
     });
-    // 用户已经发起了有效请求，但最终没有形成可交付结果时，不消耗用户额度。
-    // Provider 真实用量仍完整保留在 Execution/Span 账本，独立调用上限与全局频控也不会放宽。
-    execution.chargedTokens = shouldWaiveFailedExecutionCharge(execution) ? 0 : calculatedChargedTokens;
-    if (execution.quotaHandle) {
-      const reconciled = await quota.reconcile(execution.quotaHandle, execution.chargedTokens, {
-        aborted: execution.status === 'aborted',
-      });
-      execution.quotaSettlementStatus = reconciled ? 'reconciled' : 'deferred';
-    } else if (identity.billingPolicy !== 'none') {
-      // 没有访问 Provider 的缓存命中或确定性动作不需要占位，也不会被“额度已用完”错误拦截。
-      execution.quotaSettlementStatus = execution.quotaReservationPromise ? 'reservation_failed' : 'not_used';
+    execution.quotaSettlementStatus = reconciled ? 'reconciled' : 'deferred';
+  } else if (identity.billingPolicy !== 'none' && execution.quotaSettlementStatus !== 'blocked') {
+    // 没有访问 Provider 的缓存命中或确定性动作不需要占位，也不会被“额度已用完”错误拦截。
+    execution.quotaSettlementStatus = execution.quotaReservationPromise ? 'reservation_failed' : 'not_used';
+  }
+  // 预留结算可能与公开资料撤回交错。终态落库前按原单释放，无法确认时沿用失败对账。
+  if (!caughtError && verifyDelivery) {
+    try {
+      await verifyDelivery();
+    } catch (error) {
+      execution.status = 'failed';
+      execution.errorCode = stableAgentErrorCode(error);
+      if (shouldWaiveFailedExecutionCharge(execution)) {
+        execution.chargedTokens = 0;
+        if (execution.quotaHandle?.reservationKey) {
+          execution.quotaSettlementStatus = 'deferred';
+          try {
+            if (await quota.releaseReservation(execution.quotaHandle)) execution.quotaSettlementStatus = 'reconciled';
+          } catch {
+            // 保持 deferred，不用额度错误覆盖原来的交付失败。
+          }
+        }
+      }
+      await persistSafely(execution, 'settleAiExecution', execution);
+      throw error;
     }
-    await persistSafely(execution, 'settleAiExecution', execution);
-    if (!caughtError && execution.persistenceErrors.length) {
-      console.warn('[ai-execution] persistence degraded code=%s', execution.persistenceErrors.at(-1));
-    }
+  }
+  await persistSafely(execution, 'settleAiExecution', execution);
+  if (!caughtError && execution.persistenceErrors.length) {
+    console.warn('[ai-execution] persistence degraded code=%s', execution.persistenceErrors.at(-1));
   }
 }
 
@@ -328,7 +392,11 @@ export async function ensureAiExecutionQuotaReservation(execution = getActiveAiE
         error.status = 500;
         throw error;
       }
-      execution.quotaHandle = await quota.reserve(execution.quotaRequest, {
+      let linkedKey;
+      const linkFailure = () => Object.assign(new Error('AI Execution 额度占位关联失败'), {
+        code: 'AI_EXECUTION_RESERVATION_LINK_FAILED', status: 503,
+      });
+      const handle = await quota.reserve(execution.quotaRequest, {
         userId: execution.actorUserId,
         userRole: execution.userRole,
         requestId: execution.requestId,
@@ -336,24 +404,26 @@ export async function ensureAiExecutionQuotaReservation(execution = getActiveAiE
           execution.reservationTokens,
           Math.max(1, Math.floor(Number(options.estimatedTokens || 0))),
         ),
+        async linkReservation(connection, key) {
+          if (!connection || !key || linkedKey) throw linkFailure();
+          try {
+            await execution.persistence.updateAiExecutionReservation(execution, connection, key);
+            linkedKey = key;
+          } catch {
+            throw linkFailure();
+          }
+        },
       });
-      const reservationLinked = await persistSafely(execution, 'updateAiExecutionReservation', execution);
-      if (!reservationLinked && !execution.quotaHandle?.blocked) {
-        // reservation 与根账本没有建立关联时禁止访问 Provider。finally 会立即按 0 尝试释放，
-        // 终态写入也会再次携带 reservation key，供 deferred 回收器在瞬时故障恢复后接管。
-        const error = new Error('AI Execution 额度占位关联失败');
-        error.code = 'AI_EXECUTION_RESERVATION_LINK_FAILED';
-        error.status = 503;
-        throw error;
-      }
-      if (execution.quotaHandle?.blocked) {
+      if (handle?.blocked) {
         execution.quotaSettlementStatus = 'blocked';
         const error = new Error('今日 AI 额度已用完');
         error.code = AI_QUOTA_ERROR_CODES.EXHAUSTED;
         error.status = 429;
         throw error;
       }
-      return execution.quotaHandle;
+      if (!linkedKey || linkedKey !== handle?.reservationKey) throw linkFailure();
+      execution.quotaHandle = handle;
+      return handle;
     })();
   }
   return execution.quotaReservationPromise;
@@ -443,6 +513,7 @@ export async function authorizeAiProviderCall({
     commitPlannedStage();
     execution.platformProviderCallCount += 1;
     execution.providerCallCount += 1;
+    if (execution.assistant) await authorizeAssistantDispatch(execution);
     return { estimatedTokens: estimate, billingScope };
   }
   if (billingScope !== 'user') {
@@ -481,6 +552,7 @@ export async function authorizeAiProviderCall({
   commitPlannedStage();
   execution.userProviderCallCount += 1;
   execution.providerCallCount += 1;
+  if (execution.assistant) await authorizeAssistantDispatch(execution);
   return { estimatedTokens: estimate, billingScope };
 }
 

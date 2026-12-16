@@ -4,7 +4,7 @@ import redisClient from '../../redisClient.js';
 import { resolveAiIdentity } from '../../aiIdentity.js';
 import { AI_SKILL_AUTHENTICATED_ROLES } from '../../aiSkill/accessPolicy.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
-import { resolvePersonalKnowledgeResourceVersions } from '../../personalKnowledgeSearch.js';
+import { resolvePersonalKnowledgeResourceMetadata } from '../../personalKnowledgeSearch.js';
 import { reviewContent, parse } from './contract.js';
 
 export const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -37,9 +37,14 @@ export function identity({ req, scopeId } = {}) {
   return { userId: actorUserId, role: actorRole, scopeId };
 }
 
+export async function resolveCaptureVersions(options) {
+  const rows = await resolvePersonalKnowledgeResourceMetadata({ ...options, requireFileVersion: true });
+  return rows.map(({ type, id, version }) => ({ type, id, version }));
+}
+
 export async function checkSources(userId, refs, deps, connection) {
   if (!refs.length) return [];
-  const versions = await (deps.resolveVersions || resolvePersonalKnowledgeResourceVersions)({
+  const versions = await (deps.resolveVersions || resolveCaptureVersions)({
     userId,
     resourceRefs: refs,
     database: connection || deps.database || pool,
@@ -104,11 +109,14 @@ export async function openDraft(owner, draftId, deps, fingerprint) {
     async discardClaim() {
       if (!state.draft) await save(null);
     },
-    async publish({ reviewHash: _oldHash, ...content }, lastConfirmation) {
+    get basis() {
+      return state.basis ?? 0;
+    },
+    async publish({ reviewHash: _oldHash, ...content }, lastConfirmation, basis = state.basis) {
       const revision = (state.draft?.revision || 0) + 1;
       const normalized = parse(reviewContent, { ...content, draftId, revision });
       const draft = { ...normalized, reviewHash: digest([key, normalized]) };
-      await save({ fingerprint: state.fingerprint, draft, lastConfirmation });
+      await save({ fingerprint: state.fingerprint, draft, lastConfirmation, operations: state.operations, basis });
       return draft;
     },
     replay(revision, hash) {
@@ -120,8 +128,23 @@ export async function openDraft(owner, draftId, deps, fingerprint) {
       if (state.draft.revision !== revision || state.draft.reviewHash !== hash) throw stale();
       return state.draft;
     },
-    async claim(action) {
-      await save({ ...state, pending: { action, until: Date.now() + LEASE_MS } });
+    async claim(action, selected = []) {
+      // 在授权后、首次写入前原子记录操作号。编辑或勾选只改变草稿，不能提前获得执行资格。
+      const recovering = state.pending?.action === 'submit';
+      const operations = { ...state.operations };
+      for (const row of selected) {
+        const hash = digest([state.draft.tool, row.url, row.fields]);
+        const previous = operations[row.itemId];
+        if (previous?.hash === hash) continue;
+        if (recovering && previous) throw stale();
+        // 升级时仍在等待提交结果的旧版草稿只可用原号核对。
+        const id = !previous && (recovering || row.receipt?.status === 'failed')
+          ? digest([owner.userId, draftId, row.itemId])
+          : randomUUID();
+        operations[row.itemId] = { hash, id };
+      }
+      await save({ ...state, operations, pending: { action, until: Date.now() + LEASE_MS } });
+      return { operations, recovering };
     },
     async release() {
       if (state.pending) await save({ ...state, pending: undefined });

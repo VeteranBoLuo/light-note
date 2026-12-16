@@ -99,8 +99,7 @@ describe('aiExecution persistence', () => {
 
     await settleAiExecution(execution(), db);
     expect(db.query.mock.calls.at(-1)[0]).toContain('lease_expires_at = NULL');
-    expect(db.query.mock.calls.at(-1)[0]).toContain('quota_reservation_key = COALESCE');
-    expect(db.query.mock.calls.at(-1)[1]).toContain('reservation-1');
+    expect(db.query.mock.calls.at(-1)[1]).not.toContain('reservation-1');
   });
 
   it('Span 持久化调用顺序、计费归属和修复触发码，但不保存模型正文', async () => {

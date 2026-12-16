@@ -1,10 +1,12 @@
+import { capabilityPolicy, mcpEnabled, controls } from '../util/aiAssistant/capabilityPolicy.js';
+import pool from '../db/index.js';
 import { Router } from 'express';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
 import { resultData } from '../util/agent/data.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
-import { ensureRootRole } from '../util/rootRole.js';
+import { canReadAiTechnicalDetails } from '../util/aiAssistant/access.js';
 import { recordServerOperation } from '../util/operationLog.js';
 import { uploadOrigin } from '../util/uploadOrigin.js';
 import { readLatestAgentCallsByGrant } from '../util/agentIntegration/callLogs.js';
@@ -83,9 +85,15 @@ function trustedOrigin(req) {
 function websiteAccess(req) {
   if (
     !req.user?.isAuthenticated ||
+    !req.user.id ||
     !req.user.sessionId ||
     req.user.isDeletedOrDisabled ||
+    req.user.isBanned ||
     req.adminContext ||
+    req.adminActor ||
+    req.isAdminPreview ||
+    req.isVisitorWorkspace ||
+    (req.resourceUser && req.resourceUser.id !== req.user.id) ||
     req.user.role === 'visitor' ||
     req.agentAuthorization
   ) {
@@ -119,7 +127,12 @@ export async function authenticateAgentRequest(req, res, next) {
   try {
     if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
     const identity = await requireAgentGrant(req.get('Authorization'));
-    const grant = { ...identity, tools: AGENT_TOOL_NAMES };
+    const policy = await capabilityPolicy(pool);
+    const grant = {
+      ...identity,
+      capabilityRevision: policy.revision,
+      tools: AGENT_TOOL_NAMES.filter((name) => mcpEnabled(policy, name)),
+    };
     const requiredTool = upload ? 'prepare_note_import' : 'get_cloud_file';
     if (!isMcp && !Object.hasOwn(AGENT_TOOLS, requiredTool)) {
       throw new AgentAccessError('AGENT_SCOPE_REQUIRED', 403, '此授权未开放对应的文件传输操作。');
@@ -141,6 +154,8 @@ export async function authenticateAgentRequest(req, res, next) {
 }
 
 const domainErrorAliases = {
+  DUPLICATE_URL: 'DUPLICATE_BOOKMARK_URL',
+  DUPLICATE_NAME: 'BOOKMARK_NAME_EXISTS',
   BOOKMARK_NOT_FOUND: 'RESOURCE_NOT_FOUND',
   TODO_NOT_FOUND: 'RESOURCE_NOT_FOUND',
   FILE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
@@ -192,6 +207,7 @@ function makeMcpServer({ authInfo }) {
   );
   for (const tool of Object.values(AGENT_TOOLS)) {
     const { name } = tool;
+    if (!grant.tools.includes(name)) continue;
     server.registerTool(
       name,
       {
@@ -211,15 +227,27 @@ function makeMcpServer({ authInfo }) {
           !Object.keys(input).some((field) => field !== 'id' && field !== 'revision');
         try {
           if (emptyPatch) throw new AgentAccessError('INVALID_ARGUMENTS', 400, AGENT_ERRORS.INVALID_ARGUMENTS);
+          const check = async () => {
+            if (!mcpEnabled(await capabilityPolicy(pool), name, grant.capabilityRevision, input)) {
+              throw new AgentAccessError('TOOL_UNAVAILABLE', 503, AGENT_ERRORS.TOOL_UNAVAILABLE);
+            }
+          };
+          const managed = Object.hasOwn(controls, 'mcp:' + name) || (name === 'save_todo_plan' && !input.todoId);
+          if (managed) await check();
           const value = tool.output.parse(await tool.run(input, grant));
+          if (managed && tool.action === 'read') await check();
           Object.assign(audit, { name, outcome: 'ok' });
           return { structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] };
         } catch (error) {
-          const code = publicToolError(error, tool, input);
+          const requestConflict = name === 'create_bookmark' && error.code === 'BOOKMARK_IDEMPOTENCY_CONFLICT';
+          const code = requestConflict ? 'INVALID_ARGUMENTS' : publicToolError(error, tool, input);
+          const message = requestConflict
+            ? 'requestId 与原请求冲突或原结果无法核实，请先核对书签，勿自动重试。'
+            : AGENT_ERRORS[code];
           Object.assign(audit, { name, outcome: code });
           return {
             isError: true,
-            content: [{ type: 'text', text: JSON.stringify({ code, message: AGENT_ERRORS[code] }) }],
+            content: [{ type: 'text', text: JSON.stringify({ code, message }) }],
           };
         }
       },
@@ -346,7 +374,8 @@ router.get(
   '/catalog',
   safeEndpoint(async (req, res) => {
     if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
-    res.json(resultData({ items: agentCatalog() }));
+    const policy = await capabilityPolicy(pool);
+    res.json(resultData({ items: agentCatalog().filter(({ name }) => mcpEnabled(policy, name)) }));
   }),
 );
 router.get(
@@ -354,8 +383,8 @@ router.get(
   safeEndpoint(async (req, res) => {
     websiteAccess(req);
     if (req.user.role !== 'root') throw new AgentAccessError('ROOT_REQUIRED', 403, '仅 Root 可查看此接口说明。');
-    if (!(await ensureRootRole(req, res))) return;
-    const contract = toolContract(req.params.name);
+    if (!(await canReadAiTechnicalDetails(pool, req))) return res.status(403).json(resultData(null, 403, '仅 Root 本人可查看此接口说明。'));
+    const contract = mcpEnabled(await capabilityPolicy(pool), req.params.name) && toolContract(req.params.name);
     if (!contract) throw new AgentAccessError('TOOL_NOT_FOUND', 404, '工具不存在。');
     res.json(resultData(contract));
   }),

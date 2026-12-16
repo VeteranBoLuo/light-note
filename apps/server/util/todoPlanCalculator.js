@@ -352,6 +352,20 @@ function normalizeSingleStop(value, channels, timezone) {
   return { type };
 }
 
+// 仅适用于单个定点提醒。带偏移时必须还原成同一时区、同一墙上时间，不能让 DST 自动顺延。
+export function exactReminderTime(local, timezone, offset) {
+  try {
+    if (offset === undefined) return local.toZonedDateTime(timezone, { disambiguation: 'reject' });
+    if (typeof offset !== 'string' || !/^[+-]\d{2}:\d{2}$/u.test(offset)) throw new RangeError();
+    return Temporal.ZonedDateTime.from(
+      { timeZone: timezone, year: local.year, month: local.month, day: local.day, hour: local.hour, minute: local.minute, offset },
+      { disambiguation: 'reject', offset: 'reject', overflow: 'reject' },
+    );
+  } catch {
+    throw planError('TODO_REMINDER_OFFSET_INVALID', '请核对提醒时刻、时区和 UTC 偏移');
+  }
+}
+
 function normalizeSingleTaskReminder(input, timing, timezone) {
   const raw = input && typeof input === 'object' ? input : {};
   const mode = String(raw.mode || 'none');
@@ -685,7 +699,9 @@ function buildSingleOnceMoments(occurrence, reminder, timezone, warnings, nowIns
   } else if (once.type === 'fixed_at') {
     return getTodoFixedReminderTimes(once).map((value, index) => {
       const local = parsePlainDateTime(value, '固定提醒时间');
-      const fixedInstant = zonedFrom(local.toPlainDate(), local.toPlainTime(), timezone, warnings).toInstant();
+      const fixedInstant = (once.fixedOffset
+        ? exactReminderTime(local, timezone, once.fixedOffset)
+        : zonedFrom(local.toPlainDate(), local.toPlainTime(), timezone, warnings)).toInstant();
       return singleMoment(fixedInstant, timezone, nowInstant, index + 1);
     });
   }
@@ -861,6 +877,14 @@ export function calculateTodoPlan(input = {}, options = {}) {
     inferredTaskMode === 'single' && input.singleTaskReminder
       ? normalizeSingleTaskReminder(input.singleTaskReminder, timing, timezone)
       : normalizeReminder(input.reminder, timing);
+  // 仅由服务端已核实的调用方指定。把偏移计入预览哈希与持久化规则，保留原入口的默认语义。
+  if (options.fixedAtOffset !== undefined) {
+    const raw = input.singleTaskReminder?.once;
+    if (reminder.once?.type !== 'fixed_at' || !raw?.fixedAt || raw.fixedAts !== undefined)
+      throw planError('TODO_REMINDER_OFFSET_INVALID', '仅单个固定时刻可以指定偏移');
+    const local = parsePlainDateTime(raw.fixedAt, '固定提醒时间');
+    reminder.once.fixedOffset = exactReminderTime(local, timezone, options.fixedAtOffset).offset;
+  }
   const warnings = [];
   const originalAnchor = timing.anchorDate ? parsePlainDate(timing.anchorDate, '首项日期') : null;
   const restartFromToday =

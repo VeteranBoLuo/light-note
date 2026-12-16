@@ -48,6 +48,31 @@ export async function finishMemberUse(db, userId, kind, requestId, success) {
   return result.affectedRows;
 }
 
+// Cache entries contain a preview, never proof of delivery. Match the original member
+// reservation to its own terminal extraction, even after a restart or a change of day.
+export async function reconcileTodoMemberUses(db, original = null) {
+  const [rows] = await db.query(
+    `SELECT u.user_id, u.request_id, e.status, e.provider_call_count
+       FROM membership_tool_uses u
+       JOIN ai_executions e ON e.request_id = BINARY SUBSTRING(u.request_id, 7)
+        AND BINARY e.subject_user_id = BINARY u.user_id
+      WHERE u.status='reserved' AND u.kind='workshop' AND u.request_id LIKE 'todos:%'
+        AND e.billing_policy='system' AND e.actor_user_id='system:membership_workshop'
+        AND e.skill_id IN ('toolbox.extract_todos','note.extract_todos','file.extract_todos')
+        AND e.status IN ('success','partial','failed','aborted','quota_blocked')
+        ${original ? 'AND u.user_id=? AND u.request_id=?' : ''}
+      ORDER BY u.request_id, u.user_id LIMIT 100`,
+    original ? [original.userId, 'todos:' + original.requestId] : [],
+  );
+  let changed = 0;
+  for (const row of rows) {
+    const delivered = ['success', 'partial'].includes(row.status) && row.provider_call_count > 0;
+    // Only a transition out of reserved counts. A concurrent finisher may have won.
+    changed += await finishMemberUse(db, row.user_id, 'workshop', row.request_id, delivered);
+  }
+  return changed;
+}
+
 export async function reserveMemberSkill(userId, kind, requestId, db = pool) {
   const conn = await db.getConnection();
   try {

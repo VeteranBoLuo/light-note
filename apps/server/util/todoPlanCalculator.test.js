@@ -1064,3 +1064,25 @@ describe('多个固定日期时间提醒', () => {
     expect(() => calculateTodoPlan(fixedPlan(many, ['in_app', 'email']), { now: NOW })).toThrow(/上限/);
   });
 });
+
+it('单次提醒用显式偏移区分重复时刻，不能把不存在的时刻自动改成其他时刻', () => {
+  const at = (fixedAt, fixedAtOffset) =>
+    calculateTodoPlan(
+      {
+        taskMode: 'single',
+        title: '打车',
+        timing: { timezone: 'America/New_York' },
+        plan: { type: 'once' },
+        singleTaskReminder: { mode: 'once', channels: ['in_app'], once: { type: 'fixed_at', fixedAt } },
+      },
+      { now: NOW, fixedAtOffset },
+    );
+  const fall = '2027-11-07 01:30:00';
+  const first = at(fall, '-04:00');
+  const second = at(fall, '-05:00');
+  expect(first.previewHash).not.toBe(second.previewHash);
+  expect(first.reminderMoments[0].moments[0].scheduledAtUtc).toBe('2027-11-07 05:30:00');
+  expect(second.reminderMoments[0].moments[0].scheduledAtUtc).toBe('2027-11-07 06:30:00');
+  expect(() => at(fall, '+08:00')).toThrow();
+  expect(() => at('2027-03-14 02:30:00', '-05:00')).toThrow();
+});

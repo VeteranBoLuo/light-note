@@ -8,7 +8,7 @@ import { registerCloudImage, removeImageReferences } from '../imagePreview/refer
 import { bucketBaseUrl, buildObjectKey, getBoundedObjectBufferFromObs, putObjectBodyToObs } from '../obsClient.js';
 import { BYTES_PER_MB, getAccountedStorageBytes, getProjectedStorageBytes } from '../storageUsage.js';
 import { lockActiveUploadOwner, queueCloudObjectRetirement } from './cloudLegacyObjectLifecycle.js';
-import { cloudObjectOwner, lockCloudObjectForPublication } from './cloudObjectPublication.js';
+import { cloudFileVersion, cloudObjectOwner, lockCloudObjectForPublication } from './cloudObjectPublication.js';
 import { freezeCloudUpload, publishedUploadKey, trackCloudUpload } from './cloudUploadFinalization.js';
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -29,7 +29,7 @@ function sourceKey(file) {
 }
 
 function editVersion(file) {
-  return sha256(JSON.stringify([String(file.id), sourceKey(file), Number(file.file_size), file.file_type]));
+  return cloudFileVersion(file, sourceKey(file));
 }
 
 async function readOwnedTextFile(db, userId, id, lock = false) {
@@ -68,13 +68,15 @@ function decodeText(bytes) {
   return { content, bom, newline };
 }
 
-export async function openCloudTextEdit({ userId, id: requestedId, signal }) {
+export async function openCloudTextEdit({ userId, id: requestedId, signal, expectedVersion }, database = pool) {
   const id = fileId(requestedId);
-  const file = await readOwnedTextFile(pool, userId, id);
+  const file = await readOwnedTextFile(database, userId, id);
   const version = editVersion(file);
+  if (expectedVersion !== undefined && expectedVersion !== version) throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
   const bytes = await getBoundedObjectBufferFromObs(sourceKey(file), { maxBytes: CLOUD_TEXT_EDIT_MAX_BYTES, signal });
+  if (expectedVersion !== undefined && bytes.length !== Number(file.file_size)) throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
   // The file may have been replaced while OBS was sending the original bytes.
-  if (version !== editVersion(await readOwnedTextFile(pool, userId, id)))
+  if (version !== editVersion(await readOwnedTextFile(database, userId, id)))
     throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
 
   return {

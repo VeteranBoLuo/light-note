@@ -1,3 +1,4 @@
+import { mockReservation } from '../../test-utils/aiReservation.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createAiGateway } from '../agent/aiGateway.js';
@@ -45,6 +46,17 @@ function resolvedContext(scopeDigest) {
 }
 
 describe('executeAiSkill', () => {
+  it('页面 Skill 不接受助手模式、助手批准或 MCP 授权，执行和计费前拒绝', async () => {
+    const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+    const runExecution = vi.fn();
+    for (const extra of [{ mode: 'auto_execute' }, { approved: true }, { agentAuthorization: { id: 'other' } }]) {
+      await expect(executeAiSkill({ ...request(), ...extra }, { user }, { runExecution })).rejects.toMatchObject({
+        code: 'AI_SKILL_REQUEST_UNKNOWN_FIELD',
+      });
+    }
+    expect(runExecution).not.toHaveBeenCalled();
+  });
+
   it.each(['search.summarize_selected', 'search.compare_selected', 'tag.analyze', 'tag.ask', 'note.batch_summarize', 'note.batch_compare'])('%s uses ordinary billing when daily member uses are exhausted', async (skillId) => {
     const payload = { ...request(), skillId };
     const user = { id: 'u-1', role: 'user', isAuthenticated: true };
@@ -57,10 +69,64 @@ describe('executeAiSkill', () => {
     expect(runExecution.mock.calls[0][0].billingPolicy).toBe('user');
   });
 
+  it.each(['page', 'assistant', 'restored', 'delivery'])(
+    '笔记提取入口按来源复核，不能在重新开放后补发旧结果 %s',
+    async (stage) => {
+      let current = {
+        revision: 2,
+        settings: { ['skill:note.extract_todos/' + (stage === 'page' ? 'page' : 'assistant')]: -2 },
+      };
+      const database = { query: async () => [[current]] };
+      const user = { id: 'u-1', role: 'user', isAuthenticated: true };
+      const reserveMemberSkill = vi.fn().mockResolvedValue(false);
+      const commitValidatedResult = vi.fn();
+      const ref = { type: 'note', id: 'memo', version: 'v1' };
+      const model = vi.fn(async ({ beforeRequest, validateArguments }) => {
+        if (stage === 'restored') current = { revision: 4, settings: { 'skill:note.extract_todos/page': 4 } };
+        await beforeRequest();
+        if (stage === 'delivery') current = { revision: 3, settings: { 'skill:note.extract_todos/page': -3 } };
+        return validateArguments({ candidates: [] });
+      });
+      const run = executeAiSkill(
+        { ...request(), skillId: 'note.extract_todos', input: {}, scope: { resourceRefs: [ref] } },
+        { user, headers: {} },
+        {
+          database,
+          reserveMemberSkill,
+          commitValidatedResult,
+          assertDomainEnabled: () => {},
+          runExecution: async (_, execute) => execute(),
+          configureExecution: () => {},
+          resolveContext: async () => ({ ...resolvedContext('a'.repeat(64)), resourceRefs: [ref] }),
+          skillDependencies: {
+            loadExplicitResourceEvidence: async () => ({
+              evidence: '[1] 纪要',
+              sources: [{ id: 'memo', type: 'note', title: '纪要' }],
+              sourceTexts: { memo: '纪要' },
+              coverage: { complete: true, warnings: [] },
+            }),
+            callStructuredSkillModel: model,
+          },
+        },
+      );
+      if (stage === 'assistant') {
+        await expect(run).resolves.toMatchObject({ status: 'preview_ready' });
+        expect(commitValidatedResult).toHaveBeenCalledOnce();
+      } else {
+        await expect(run).rejects.toMatchObject({ code: 'AI_SKILL_DOMAIN_DISABLED' });
+        expect(commitValidatedResult).not.toHaveBeenCalled();
+        if (stage === 'page') {
+          expect(reserveMemberSkill).not.toHaveBeenCalled();
+          expect(model).not.toHaveBeenCalled();
+        }
+      }
+    },
+  );
+
   it('待办提取保留模型用量，空预览结算为零，有依据的草稿只结算一次', async () => {
     const persistence = createExecutionPersistence();
     const quota = {
-      reserve: vi.fn().mockResolvedValue({ blocked: false, reserved: 30000, reservationKey: 'todo-preview' }),
+      reserve: mockReservation({ blocked: false, reserved: 30000, reservationKey: 'todo-preview' }),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const provider = vi.fn().mockResolvedValue({
@@ -218,6 +284,62 @@ describe('executeAiSkill', () => {
     expect(callModel).not.toHaveBeenCalled();
   });
 
+  it.each(['model', 'reconcile', 'deferred', 'offline'])(
+    '帮助文章在 %s 时转内部，记录模型用量，撤回用户实扣或留给失败对账',
+    async (stage) => {
+      let visible = true;
+      const persistence = createExecutionPersistence();
+      const handle = { blocked: false, reserved: 30000, reservationKey: 'help-sample' };
+      const quota = {
+        reserve: mockReservation(handle),
+        reconcile: vi.fn(async () => {
+          visible = false;
+          return true;
+        }),
+        releaseReservation: vi.fn(async () => {
+          if (stage === 'offline') throw new Error('模拟断连');
+          return stage !== 'deferred';
+        }),
+      };
+      const provider = vi.fn(async () => {
+        if (stage === 'model') visible = false;
+        return { content: '回答', usage: { promptTokens: 9, completionTokens: 3, totalTokens: 12 }, usageStatus: 'reported' };
+      });
+      const gateway = createAiGateway({ completeClient: provider, streamClient: vi.fn() });
+      const hit = { id: 'a', title: '操作指南', version: 'a'.repeat(64), content: '示例' };
+      const operation = executeAiSkill(
+        request(),
+        { user: { id: 'u-1', role: 'user' }, headers: {}, body: {} },
+        {
+          assertDomainEnabled: vi.fn(),
+          persistence,
+          execution: { quota },
+          database: { query: async () => [visible ? [hit] : []] },
+          skillDependencies: { retrieveHelp: async () => [hit] },
+          resolveThread: async () => null,
+          appendTurn: vi.fn(),
+          callModel: async ({ messages, modelPolicy, verifySources }) => {
+            await verifySources();
+            await gateway.complete(messages, modelPolicy);
+            return { kind: 'grounded_markdown', content: '回答。\n\n[1]' };
+          },
+        },
+      );
+      await expect(operation).rejects.toMatchObject({ code: 'AI_SKILL_SCOPE_STALE' });
+      expect(provider).toHaveBeenCalledOnce();
+      expect(quota.reconcile.mock.calls.map(([, tokens]) => tokens)).toEqual([stage === 'model' ? 0 : 12]);
+      expect(quota.releaseReservation.mock.calls).toEqual(stage === 'model' ? [] : [[handle]]);
+      expect(persistence.settleAiExecution).toHaveBeenCalledOnce();
+      expect(persistence.settleAiExecution.mock.calls[0][0]).toMatchObject({
+        status: 'failed',
+        usage: { totalTokens: 12 },
+        chargedTokens: 0,
+        quotaSettlementStatus: ['deferred', 'offline'].includes(stage) ? 'deferred' : 'reconciled',
+        errorCode: 'AI_SKILL_SCOPE_STALE',
+      });
+    },
+  );
+
   it('帮助无命中仍调用模型，保留空来源且不返回误导告警或无效按钮', async () => {
     const callModel = vi.fn().mockResolvedValue({ kind: 'grounded_markdown', content: '你好！想了解轻笺的什么功能？' });
     const result = await executeAiSkill(
@@ -229,6 +351,7 @@ describe('executeAiSkill', () => {
         resolveContext: async () => resolvedContext('a'.repeat(64)),
         runExecution: async (_config, operation) => operation(),
         callModel,
+        database: { query: vi.fn().mockResolvedValue([[]]) },
         skillDependencies: { retrieveHelp: async () => [] },
         resolveThread: async () => null,
         appendTurn: vi.fn(),
@@ -661,10 +784,10 @@ describe('executeAiSkill', () => {
   it('固定产物交付失败时根 Execution 退款，重试成功只结算最终可交付结果', async () => {
     const persistence = createExecutionPersistence();
     const quota = {
-      reserve: vi
-        .fn()
-        .mockResolvedValueOnce({ blocked: false, reserved: 5_000, reservationKey: 'daily-failed' })
-        .mockResolvedValueOnce({ blocked: false, reserved: 5_000, reservationKey: 'daily-ready' }),
+      reserve: mockReservation(
+        { blocked: false, reserved: 5_000, reservationKey: 'daily-failed' },
+        { blocked: false, reserved: 5_000, reservationKey: 'daily-ready' },
+      ),
       reconcile: vi.fn().mockResolvedValue(true),
     };
     const provider = vi.fn().mockResolvedValue({

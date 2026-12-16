@@ -12,6 +12,49 @@ describe('Agent AI Gateway', () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([false, true])('正文为空时仍计入历史工具的名称、参数和关联 ID，校准=%s', (calibrated) => {
+    const estimate = (size, name = 'lookup', id = 'call') =>
+      estimateAiProviderTokens(
+        [{
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify({ text: '笺'.repeat(size) }) } }],
+        }],
+        {},
+        { calibrated },
+      );
+    const small = estimate(10);
+    expect(estimate(1000)).toBeGreaterThan(small);
+    expect(estimate(10000)).toBeGreaterThan(estimate(1000));
+    expect(estimate(10, 'lookup_in_project')).toBeGreaterThan(small);
+    expect(estimate(10, 'lookup', 'call_123456')).toBeGreaterThan(small);
+    const result = (id, text) => estimateAiProviderTokens([{ role: 'tool', tool_call_id: id, content: text }]);
+    expect(result('call_123456', '结果')).toBeGreaterThan(result('call', '结果'));
+    expect(result('call', '结果'.repeat(100))).toBeGreaterThan(result('call', '结果'));
+  });
+
+  it('工具定义、指定工具和输出预留分别计入请求预算', () => {
+    const tools = [{ type: 'function', function: { name: 'lookup', description: '检索对象'.repeat(100) } }];
+    const choice = { type: 'function', function: { name: 'lookup' } };
+    const base = estimateAiProviderTokens([], { maxTokens: 100 });
+    const withTools = estimateAiProviderTokens([], { tools, maxTokens: 100 });
+    expect(withTools).toBeGreaterThan(base);
+    expect(estimateAiProviderTokens([], { tools, maxTokens: 100, toolChoice: choice })).toBeGreaterThan(withTools);
+    expect(estimateAiProviderTokens([], { tools, maxTokens: 250 }) - withTools).toBe(150);
+  });
+
+  it('不能序列化的历史参数在外发前失败，日志不含原文', async () => {
+    const client = vi.fn();
+    const onTrace = vi.fn();
+    const call = { private: 'synthetic-private' };
+    call.loop = call;
+    await expect(createAiGateway({ completeClient: client }).complete(
+      [{ role: 'assistant', content: null, tool_calls: [call] }], { trace: { onTrace } },
+    )).rejects.toMatchObject({ code: 'AI_GATEWAY_PAYLOAD_INVALID' });
+    expect(client).not.toHaveBeenCalled();
+    expect(JSON.stringify(onTrace.mock.calls)).not.toContain('synthetic-private');
+  });
+
   it('为供应商调用生成无正文的 trace span', async () => {
     const client = vi.fn().mockResolvedValue({
       content: 'ok',

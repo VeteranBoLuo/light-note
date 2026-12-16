@@ -1,3 +1,4 @@
+import { capabilityPolicy, permits } from '../aiAssistant/capabilityPolicy.js';
 import pool from '../../db/index.js';
 import { getActiveAiExecution } from '../aiExecution/context.js';
 import { reserveMemberSkill, finishMemberUse } from '../membershipToolUsage.js';
@@ -84,6 +85,67 @@ function resolveInternalModelPolicy(modelPolicy = {}, overrides = {}) {
   return Object.freeze(resolved);
 }
 
+// 调用方已核实身份、范围和权益，并持有根执行。这里只负责模型处理和统一的出参校验。
+export async function invokePreparedSkill({
+  skill, request, scopedContext, input, prepared, callModel, signal, modelPolicyOverrides, complete, beforeRequest,
+}) {
+  const modelCalled = prepared.modelCalled !== false && !prepared.result;
+  const modelPolicy =
+    (typeof skill.resolveModelPolicy === 'function' ? skill.resolveModelPolicy(input) : null) ||
+    skill.modelPolicy;
+  const sources = prepared.sources || [];
+  const coverage = prepared.coverage || { complete: true, warnings: [] };
+  const invokeModel = prepared.callModel || callModel;
+  const modelResult = prepared.result
+    ? null
+    : await invokeModel({
+        messages: messagesWithBoundedHistory(
+          prepared.messages,
+          scopedContext.focused || prepared.omitHistory ? [] : scopedContext.history,
+        ),
+        sources,
+        coverage,
+        modelPolicy: resolveInternalModelPolicy(modelPolicy, modelPolicyOverrides),
+        outputPolicy: prepared.outputPolicy || {},
+        resultValidator: prepared.resultValidator,
+        resultRepairInstruction: prepared.resultRepairInstruction,
+        signal,
+        ...(complete ? { complete } : {}),
+        ...(beforeRequest ? { beforeRequest } : {}),
+        ...(prepared.verifySources ? { verifySources: prepared.verifySources } : {}),
+        onCitations: prepared.onCitations,
+        structuredTool: prepared.structuredTool,
+        validateArguments: prepared.validateArguments,
+        repairableErrorCodes: prepared.repairableErrorCodes,
+        buildRepairInstruction: prepared.buildRepairInstruction,
+        trace: {
+          traceId: request.requestId,
+          taskType: `skill_${skill.id.replace('.', '_')}`,
+          stage: `skill_${skill.id.replace('.', '_')}`,
+        },
+      });
+  const skillResult = prepared.result || (prepared.mapResult ? prepared.mapResult(modelResult) : modelResult);
+  return validateAiSkillResponse({
+    protocolVersion: AI_SKILL_PROTOCOL_VERSION,
+    requestId: request.requestId,
+    skillId: skill.id,
+    skillVersion: skill.version,
+    status: skill.effect === 'preview' ? 'preview_ready' : 'completed',
+    threadId: scopedContext.threadId,
+    scopeDigest: scopedContext.scopeDigest,
+    result: skillResult,
+    sources,
+    coverage,
+    availableActions: prepared.availableActions || [],
+    receipt: {
+      resourceCount: scopedContext.resourceRefs.length,
+      modelCalled,
+      writeCommitted: false,
+    },
+    error: null,
+  });
+}
+
 export async function executeAiSkill(rawRequest, req, dependencies = {}) {
   const request = validateAiSkillRequest(rawRequest);
   const resolveSkill = dependencies.resolveSkill || resolveAiSkill;
@@ -136,6 +198,17 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
   let reserved = false;
   let delivered = false;
   let providerCalled = false;
+  let verifyDelivery;
+  async function settleMembership(success) {
+    if (!reserved) return;
+    try {
+      await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, success);
+    } catch (error) {
+      if (!isExtraction) throw error;
+      // Recovery uses the execution ledger. Preserve the result or the original skill error.
+      console.warn('[ai-skill] TODO_MEMBER_SETTLEMENT_DEFERRED');
+    }
+  }
   void recordTelemetry('ai_skill_started');
   try {
     const internalCaller = String(dependencies.internalCaller || '');
@@ -144,6 +217,14 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
       throw aiSkillError('AI_SKILL_INTERNAL_ONLY', '该 AI 能力只能由对应的产品流程调用', 403);
     }
     assertDomainEnabled(skill.domain);
+    let basis;
+    const verifyEntry = skill.id === 'note.extract_todos' ? async () => {
+      const current = await capabilityPolicy(dependencies.database ?? pool);
+      basis ??= current.revision;
+      if (!permits(current, ['skill:note.extract_todos/page'], basis))
+        throw aiSkillError('AI_SKILL_DOMAIN_DISABLED', '笔记提取待办已暂停，请重新核对', 503);
+    } : undefined;
+    await verifyEntry?.();
     const workshopInput = kind === 'workshop' ? skill.validateInput(request.input) : null;
     if (kind && req?.user?.isAuthenticated && !req.adminContext && !internalCaller && actor === telemetryIdentity.subjectUserId) {
       const paidConfirmed = req.headers?.['x-membership-paid-confirmed'] === '1';
@@ -161,7 +242,9 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         }
       } else if (!paidConfirmed) {
         try {
-          reserved = await (dependencies.reserveMemberSkill || reserveMemberSkill)(actor, kind, memberRequestId);
+          reserved = dependencies.reserveMemberSkill
+            ? await dependencies.reserveMemberSkill(actor, kind, memberRequestId)
+            : await reserveMemberSkill(actor, kind, memberRequestId, dependencies.database || pool);
         } catch (error) {
           const exhausted = error.code === 'MEMBERSHIP_DAILY_LIMIT';
           if (!(exhausted && kind === 'resource')) {
@@ -184,6 +267,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         surface: request.client.surface,
         persistence: dependencies.persistence,
         resolveResultOutcome: resolveAiSkillResultOutcome,
+        ...(skill.id === 'help.answer' ? { verifyDelivery: () => verifyDelivery?.() } : {}),
         ...(reserved ? { billingPolicy: 'system', systemId: 'membership_' + kind } : {}),
         ...(internalExecutionOverrides.billingPolicy === 'system'
           ? {
@@ -207,6 +291,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
           threadId: thread?.id || null,
           history: thread?.history || Object.freeze([]),
         });
+        await verifyEntry?.();
         const prepared = await skill.prepare({
           input,
           context: scopedContext,
@@ -217,54 +302,13 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
             ...(dependencies.skillDependencies || {}),
           },
         });
-        const modelCalled = prepared.modelCalled !== false && !prepared.result;
-        const modelPolicy =
-          (typeof skill.resolveModelPolicy === 'function' ? skill.resolveModelPolicy(input) : null) ||
-          skill.modelPolicy;
-        const sources = prepared.sources || [];
-        const coverage = prepared.coverage || { complete: true, warnings: [] };
-        const invokeModel = prepared.callModel || callModel;
-        const modelResult = prepared.result
-          ? null
-          : await invokeModel({
-              messages: messagesWithBoundedHistory(prepared.messages, scopedContext.focused ? [] : scopedContext.history),
-              sources,
-              coverage,
-              modelPolicy: resolveInternalModelPolicy(modelPolicy, dependencies.modelPolicyOverrides),
-              outputPolicy: prepared.outputPolicy || {},
-              resultValidator: prepared.resultValidator,
-              resultRepairInstruction: prepared.resultRepairInstruction,
-              signal: dependencies.signal,
-              structuredTool: prepared.structuredTool,
-              validateArguments: prepared.validateArguments,
-              repairableErrorCodes: prepared.repairableErrorCodes,
-              buildRepairInstruction: prepared.buildRepairInstruction,
-              trace: {
-                traceId: request.requestId,
-                taskType: `skill_${skill.id.replace('.', '_')}`,
-                stage: `skill_${skill.id.replace('.', '_')}`,
-              },
-            });
-        const skillResult = prepared.result || (prepared.mapResult ? prepared.mapResult(modelResult) : modelResult);
-        const response = validateAiSkillResponse({
-          protocolVersion: AI_SKILL_PROTOCOL_VERSION,
-          requestId: request.requestId,
-          skillId: skill.id,
-          skillVersion: skill.version,
-          status: skill.effect === 'preview' ? 'preview_ready' : 'completed',
-          threadId: thread?.id || null,
-          scopeDigest: scopedContext.scopeDigest,
-          result: skillResult,
-          sources,
-          coverage,
-          availableActions: prepared.availableActions || [],
-          receipt: {
-            resourceCount: scopedContext.resourceRefs.length,
-            modelCalled,
-            writeCommitted: false,
-          },
-          error: null,
+        const response = await invokePreparedSkill({
+          skill, request, scopedContext, input, prepared, callModel,
+          signal: dependencies.signal, modelPolicyOverrides: dependencies.modelPolicyOverrides, beforeRequest: verifyEntry,
         });
+        await verifyEntry?.();
+        verifyDelivery = prepared.verifySources;
+        await verifyDelivery?.();
         // 固定产物必须在根 Execution 仍处于 running 时完成最终校验和租约围栏写入。
         // 钩子失败会让根 Execution 进入 failed 并按 0 结算，避免“已扣费但无产物”。
         if (typeof dependencies.commitValidatedResult === 'function') {
@@ -286,7 +330,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
           context: scopedContext,
           requestId: request.requestId,
           userText: input.question || input.instruction || '',
-          assistantText: resultText(skillResult),
+          assistantText: resultText(response.result),
           database: dependencies.database,
         });
         providerCalled = Number(getActiveAiExecution()?.providerCallCount || 0) > 0;
@@ -294,8 +338,10 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
       },
       dependencies.execution || {},
     );
+    // 历史追加和结算可能耗时。已撤回的帮助文章不再随最终响应交付。
+    await verifyDelivery?.();
     delivered = true;
-    if (reserved) await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, providerCalled && !emptyTodoPreview(result));
+    await settleMembership(providerCalled && !emptyTodoPreview(result));
     void recordTelemetry('ai_skill_completed', {
       durationMs: Date.now() - telemetryStartedAt,
       response: result,
@@ -303,7 +349,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
     });
     return result;
   } catch (error) {
-    if (reserved && !delivered) await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, false);
+    if (!delivered) await settleMembership(false);
     const scopeRejected = String(error?.code || '').startsWith('AI_SKILL_SCOPE_');
     void recordTelemetry(scopeRejected ? 'ai_skill_scope_rejected' : 'ai_skill_failed', {
       durationMs: Date.now() - telemetryStartedAt,

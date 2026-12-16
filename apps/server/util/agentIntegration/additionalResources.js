@@ -34,6 +34,7 @@ import {
   lightNoteUrl,
   noteUrl,
   todoUrl,
+  todoDeadline,
   unavailable,
 } from './resources.js';
 
@@ -108,7 +109,7 @@ export async function browseTodoItems({ cursor, pageSize = 10, tagId, ...filters
     view: 'summary',
     organization: true,
     includeTotal: true,
-  });
+  }, { projectDeadline: todoDeadline });
   return {
     items: items.map(
       ({ id, title, status, priority, dueAt, planDate, nextReminderAt, checklistProgress, listId, tags }) => ({
@@ -116,7 +117,7 @@ export async function browseTodoItems({ cursor, pageSize = 10, tagId, ...filters
         title,
         status,
         priority,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+        dueAt,
         nextReminderAt: nextReminderAt ? new Date(nextReminderAt).toISOString() : null,
         planDate: planDate || null,
         checklistProgress,

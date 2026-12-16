@@ -11,7 +11,7 @@ import { archiveBookmarkBackground } from '../snapshot.js';
 import { ensureTag } from './tagService.js';
 import { triggerResourceCreateEffects } from './resourceCreateEffects.js';
 import { inspectBookmarkUrl, requireBookmarkUrl } from '../bookmarkUrl.js';
-import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
+import { bookmarkOperation, claimBookmark, replayBookmark } from './bookmarkCreateReceipt.js';
 import { createBookmarkExactUrlHash } from './bookmarkExactUrlService.js';
 
 export function normalizeBookmarkUrl(value) {
@@ -48,12 +48,16 @@ export function shouldResetBookmarkIcon(existingUrl, nextUrl) {
   }
 }
 
-function cleanBookmarkFields(bookmark, { userId, url, name, description, id }) {
-  const fields = { ...(id ? { id } : {}), name, url, description, userId };
+function optionalFields(bookmark) {
+  const fields = {};
   if (bookmark?.iconUrl !== undefined) fields.iconUrl = bookmark.iconUrl;
   if (bookmark?.sort !== undefined && Number.isFinite(Number(bookmark.sort))) fields.sort = Number(bookmark.sort);
   if (bookmark?.isTop !== undefined) fields.isTop = Number(bookmark.isTop) === 1 ? 1 : 0;
-  const data = insertData(fields);
+  return fields;
+}
+
+function cleanBookmarkFields(fields, { userId, url, name, description, id }) {
+  const data = insertData({ ...(id ? { id } : {}), name, url, description, userId, ...fields });
   // Buffer 不能经过通用 key-transform（会被展开成普通对象），因此在转换后补入二进制列。
   data.url_exact_hash = createBookmarkExactUrlHash(url);
   return data;
@@ -110,28 +114,6 @@ function bookmarkServiceError(code, message, details = {}, httpStatus = 400) {
   return error;
 }
 
-async function findOwnedBookmarkById(db, { userId, bookmarkId }) {
-  const [rows] = await db.query(
-    'SELECT id, name, url FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0 LIMIT 1',
-    [bookmarkId, userId],
-  );
-  return rows[0] || null;
-}
-
-function formatIdempotentReplay(bookmark, { addToInbox = false, inbox = null } = {}) {
-  return {
-    id: bookmark.id,
-    name: bookmark.name,
-    url: bookmark.url,
-    tags: [],
-    duplicate: false,
-    idempotentReplay: true,
-    addedToInbox: Boolean(addToInbox),
-    ...(inbox ? { inbox } : {}),
-    snapshotScheduled: false,
-  };
-}
-
 export async function createBookmark({
   userId,
   userRole,
@@ -149,6 +131,7 @@ export async function createBookmark({
   request,
   suppressUserRewards = false,
   idempotencyKey = null,
+  publicCopyId = null,
   suffixDuplicateName = false,
   transactionConnection = null,
   afterCommit = null,
@@ -173,10 +156,23 @@ export async function createBookmark({
     throw bookmarkServiceError('TOO_MANY_TAGS', '最多选择 4 个标签');
   }
 
-  const idempotentBookmarkId = actionIdempotencyUuid(idempotencyKey, 'bookmark');
-  if (idempotentBookmarkId) {
-    const existing = await findOwnedBookmarkById(transactionConnection || pool, { userId, bookmarkId: idempotentBookmarkId });
-    if (existing) return formatIdempotentReplay(existing, { addToInbox });
+  const fields = optionalFields(bookmark);
+  if (publicCopyId && (!transactionConnection || idempotencyKey)) throw new Error('INVALID_PUBLIC_COPY');
+  const operation = idempotencyKey && bookmarkOperation(userId, idempotencyKey, {
+    url, name, description, fields,
+    tagIds: [...normalizedTagIds].sort(), tagNames: [...normalizedTagNames].sort(),
+    tagSource: normalizedTagNames.length || normalizedTagIds.length ? tagSource : null,
+    inbox: addToInbox ? [inboxSource, duplicateToInbox] : null,
+    captureMetadata, fillMetadata, saveSnapshot, suffixDuplicateName,
+  });
+  const replay = (result) => ({ ...result, addedToInbox: Boolean(addToInbox) });
+  if (operation) {
+    const existing = await replayBookmark(transactionConnection || pool, operation);
+    // 外层事务可能已有旧快照。只给命中项做当前读，避免为不存在的键持有间隙锁。
+    if (existing) {
+      const current = transactionConnection ? await replayBookmark(transactionConnection, operation, true) : existing;
+      return replay(current);
+    }
   }
 
   // 外网读取在事务及连接借出前完成，慢站点不占用数据库连接。
@@ -202,6 +198,7 @@ export async function createBookmark({
   let data;
   let attachedTagNames = [];
   let transactionError = null;
+  let brokenConnection = false;
   try {
     if (!transactionConnection) await connection.beginTransaction();
     if (beforeCreate) await beforeCreate(connection);
@@ -210,20 +207,12 @@ export async function createBookmark({
       [userId, url, url],
     );
     if (urlDuplicates.length) {
-      if (idempotentBookmarkId && String(urlDuplicates[0].id) === String(idempotentBookmarkId)) {
-        let inbox = null;
-        if (addToInbox) {
-          inbox = await enqueueResources(connection, {
-            userId,
-            items: [{ resourceType: 'bookmark', resourceId: String(urlDuplicates[0].id) }],
-            source: inboxSource,
-          });
+      if (operation && ((addToInbox && duplicateToInbox) || (captureMetadata && !addToInbox))) {
+        const existing = await claimBookmark(connection, operation, urlDuplicates[0].id, true);
+        if (existing) {
+          if (!transactionConnection) await connection.commit();
+          return replay(existing);
         }
-        if (!transactionConnection) await connection.commit();
-        return formatIdempotentReplay(
-          { ...urlDuplicates[0], url },
-          { addToInbox, inbox },
-        );
       }
       if (addToInbox && duplicateToInbox) {
         const inbox = await enqueueResources(connection, {
@@ -275,12 +264,19 @@ export async function createBookmark({
       name = availableName;
     }
 
-    data = cleanBookmarkFields(bookmark, {
+    if (operation) {
+      const existing = await claimBookmark(connection, operation, operation.id, false);
+      if (existing) {
+        if (!transactionConnection) await connection.commit();
+        return replay(existing);
+      }
+    }
+    data = cleanBookmarkFields(fields, {
       userId,
       url,
       name,
       description,
-      id: idempotentBookmarkId,
+      id: operation?.id ?? publicCopyId,
     });
     await connection.query('INSERT INTO bookmark SET ?', [withSearchName(data, 'name')]);
 
@@ -307,20 +303,25 @@ export async function createBookmark({
     }
     if (!transactionConnection) await connection.commit();
   } catch (error) {
-    if (!transactionConnection) await connection.rollback();
     transactionError = error;
+    if (!transactionConnection) {
+      try {
+        await connection.rollback();
+      } catch {
+        // COMMIT 可能已落库。丢弃失联连接，下面用独立连接核对，不能把未知事务归还池中。
+        brokenConnection = true;
+        connection.destroy();
+      }
+    }
   } finally {
-    if (!transactionConnection) connection.release();
+    if (!transactionConnection && !brokenConnection) connection.release();
   }
 
   if (transactionError && transactionConnection) throw transactionError;
-  if (transactionError && idempotentBookmarkId) {
-    try {
-      const existing = await findOwnedBookmarkById(pool, { userId, bookmarkId: idempotentBookmarkId });
-      if (existing) return formatIdempotentReplay(existing, { addToInbox });
-    } catch {
-      // 保留原始事务异常；调用方使用同一幂等键重试时仍能安全恢复。
-    }
+  // 初查后到校验名称/地址之间可能已有赢家提交。提交回包丢失也只按原收据核对。
+  if (transactionError && operation) {
+    const existing = await replayBookmark(pool, operation);
+    if (existing) return replay(existing);
   }
   if (transactionError) throw transactionError;
 

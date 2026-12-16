@@ -3,6 +3,8 @@ const router = express.Router();
 
 import * as kbHandle from '../router_handle/knowledgeBaseHandle.js';
 
+router.post('/effects', kbHandle.knowledgeEffects);
+router.post('/probe', kbHandle.probeKnowledge);
 router.post('/list', kbHandle.listKnowledgeBase);
 router.post('/get', kbHandle.getKnowledgeBaseItem);
 router.post('/search', kbHandle.searchKnowledgeBase);

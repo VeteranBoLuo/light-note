@@ -1,3 +1,5 @@
+export const SPLIT_WALLET_POLICY = 'ai-quota-v2';
+
 export function aiQuotaMode(env = process.env) {
   return String(env.AI_DAILY_QUOTA_MODE || '')
     .trim()

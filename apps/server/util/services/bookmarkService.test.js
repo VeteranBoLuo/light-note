@@ -179,18 +179,23 @@ describe('bookmarkService.createBookmark', () => {
   });
 
   it('同一幂等键重试直接恢复固定书签，不重复触发图标、快照或成长副作用', async () => {
-    pool.query.mockResolvedValueOnce([
-      [{ id: '1b1ce0ca-0ac7-5d70-a03f-a3cf782253b8', name: '已保存', url: 'https://example.com/' }],
-    ]);
-
-    const result = await createBookmark({
+    const request = {
       userId: 'user-1',
       bookmark: { url: 'https://example.com', name: '已保存' },
       idempotencyKey: 'browser-extension:retry-1',
       addToInbox: true,
       captureMetadata: true,
+      tagIds: ['t1', 't2'],
+    };
+    pool.query.mockResolvedValueOnce([[{ id: null, request_hash: null }]]);
+    const first = await createBookmark(request);
+    const [, params] = connection.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO bookmark_create_receipts'));
+    pool.query.mockResolvedValue([[{ ...first, request_hash: params[2], is_duplicate: 0, del_flag: 0 }]]);
+    vi.clearAllMocks();
+    const result = await createBookmark({ ...request, tagIds: ['t2', 't1', 't1'] });
+    await expect(createBookmark({ ...request, saveSnapshot: false })).rejects.toMatchObject({
+      code: 'BOOKMARK_IDEMPOTENCY_CONFLICT',
     });
-
     expect(result).toMatchObject({ idempotentReplay: true, addedToInbox: true, snapshotScheduled: false });
     expect(pool.getConnection).not.toHaveBeenCalled();
     expect(fetchWebMeta).not.toHaveBeenCalled();

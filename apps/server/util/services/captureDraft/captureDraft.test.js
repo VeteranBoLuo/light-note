@@ -1,3 +1,4 @@
+import { mockReservation } from '../../../test-utils/aiReservation.js';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { captureRedis } from '../../../test-utils/captureRedis.js';
@@ -48,10 +49,11 @@ function fixture(candidates = [task]) {
     newTags: ['新标签'],
     resolvedUrl: 'https://redirect.example.org',
   }));
-  const connection = { beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() };
+  const query = vi.fn(async () => [[{ revision: 1, settings: {} }]]);
+  const connection = { query, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() };
   const deps = {
     redis,
-    database: { getConnection: vi.fn(async () => connection), query: vi.fn(async () => [[]]) },
+    database: { getConnection: vi.fn(async () => connection), query },
     ai: {
       assertDomainEnabled: vi.fn(),
       runExecution: vi.fn(async (_config, run) => run()),
@@ -259,6 +261,56 @@ describe('capture preview contracts', () => {
     }
   });
 
+  it('R13 确认回滚后改名保留条目号，重新批准时换操作号，原样重试仍用新号', async () => {
+    const { context, deps, connection } = fixture();
+    const draft = await links({ requestId, text: 'https://example.org' }, context, deps);
+    const itemId = draft.items[0].itemId;
+    deps.createBookmark.mockRejectedValueOnce(new Error('rollback')).mockRejectedValueOnce(new Error('rollback'));
+    const failed = await confirmCaptureDraft(confirmation(draft), context, deps);
+    const changed = await reviseCaptureDraft(edit(failed, [{ itemId, fields: { name: '新标题' } }]), context, deps);
+    expect(changed.items[0].itemId).toBe(itemId);
+    await expect(confirmCaptureDraft(confirmation(failed), context, deps)).rejects.toMatchObject({ code: 'CAPTURE_STALE' });
+    context.authorizeWrite.mockResolvedValueOnce(false);
+    await expect(confirmCaptureDraft(confirmation(changed), context, deps)).rejects.toMatchObject({
+      code: 'CAPTURE_CONFIRMATION_REQUIRED',
+    });
+    expect(deps.createBookmark).toHaveBeenCalledOnce();
+    const again = await confirmCaptureDraft(confirmation(changed), context, deps);
+    const result = await confirmCaptureDraft(confirmation(again), context, deps);
+    expect(result.items[0].receipt.status).toBe('created');
+    expect(connection.rollback).toHaveBeenCalledTimes(2);
+    expect(connection.commit).toHaveBeenCalledOnce();
+    const [first, next, retry] = deps.createBookmark.mock.calls.map(([args]) => args.idempotencyKey);
+    expect(first).not.toBe(next);
+    expect(next).toBe(retry);
+    expect(JSON.stringify(result)).not.toContain(next);
+  });
+
+  it('原操作冲突与后续核对失败均保持冻结，不能改稿换号', async () => {
+    const { context, deps } = fixture();
+    const draft = await links({ requestId, text: 'https://example.org' }, context, deps);
+    deps.createBookmark
+      .mockRejectedValueOnce(Object.assign(new Error(), { code: 'BOOKMARK_IDEMPOTENCY_CONFLICT' }))
+      .mockRejectedValueOnce(new Error('offline'));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (const step of [1, 2]) {
+        await expect(confirmCaptureDraft(confirmation(draft), context, deps)).rejects.toMatchObject({
+          code: 'CAPTURE_COMMIT_UNKNOWN',
+        });
+        clock.mockReturnValue(now + step * 121000);
+        await expect(
+          reviseCaptureDraft(edit(draft, [{ itemId: draft.items[0].itemId, remove: true }]), context, deps),
+        ).rejects.toMatchObject({ code: 'CAPTURE_BUSY' });
+      }
+      const [first, retry] = deps.createBookmark.mock.calls;
+      expect(first[0].idempotencyKey).toBe(retry[0].idempotencyKey);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('retries only failed rows, reusing the domain idempotency key with independent transactions', async () => {
     const { context, deps, connection } = fixture();
     const draft = await links(
@@ -322,6 +374,36 @@ describe('source and billing boundaries', () => {
     expect(context.authorizeAi).not.toHaveBeenCalled();
   });
 
+  it('rolls back a confirmed draft if the shared creation gate changes inside the transaction', async () => {
+    const { context, deps, connection } = fixture();
+    const draft = await todos(input, context, deps);
+    const policy = { revision: 1, settings: {} };
+    deps.database.query.mockImplementation(async () => [[policy]]);
+    deps.createTodoPlan.mockImplementationOnce(async () => {
+      policy.revision = 3;
+      policy.settings = { 'flow:ai_create_todo/sharedWrite': 3 };
+      return { todoId: 'uncommitted' };
+    });
+    const result = await confirmCaptureDraft(confirmation(draft), context, deps);
+    expect(result.items[0].receipt.status).toBe('failed');
+    expect(connection.rollback).toHaveBeenCalledTimes(1);
+    expect(connection.commit).not.toHaveBeenCalled();
+    await expect(confirmCaptureDraft(confirmation(result), context, deps)).rejects.toMatchObject({
+      code: 'CAPTURE_WRITE_PAUSED',
+    });
+    expect(deps.createTodoPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the note entry before asking the model to extract tasks', async () => {
+    const { context, deps, model } = fixture();
+    const request = { requestId, resourceRefs: [{ type: 'note', id: 'doc1' }], sourceDate: input.sourceDate };
+    deps.database.query.mockResolvedValueOnce([[]]);
+    await expect(todos(request, context, deps)).rejects.toThrow('CAPABILITY_POLICY_UNAVAILABLE');
+    deps.database.query.mockResolvedValue([[{ revision: 2, settings: { 'skill:note.extract_todos/page': -2 } }]]);
+    await expect(todos(request, context, deps)).rejects.toMatchObject({ code: 'AI_SKILL_DOMAIN_DISABLED' });
+    expect(model).not.toHaveBeenCalled();
+  });
+
   it.each(['note', 'file'])(
     'extracts only from approved %s refs and leaves reminder suggestions inactive',
     async (type) => {
@@ -381,7 +463,7 @@ describe('source and billing boundaries', () => {
     }));
     const gateway = createAiGateway({ completeClient: provider, streamClient: vi.fn() });
     const quota = {
-      reserve: vi.fn(async () => ({ blocked: false, reserved: 30000, reservationKey: 'capture-test' })),
+      reserve: mockReservation({ blocked: false, reserved: 30000, reservationKey: 'capture-test' }),
       reconcile: vi.fn(async () => true),
     };
     delete deps.ai.runExecution;
