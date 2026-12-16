@@ -116,15 +116,16 @@
             />
             <div class="feed-loading-region feed-stream-region" :aria-busy="loading && !loadingMore">
               <CommunityFeedLoading
-                v-if="loading && !loadingMore"
+                v-if="feedHint"
                 :refreshing="posts.length > 0"
-                :label="t('community.feed.loading')"
+                :label="feedHint"
               />
               <div v-if="newAvailable" class="feed-new-notice" role="status">
                 <BButton class="feed-new" @click="filterChanged()">{{ t('community.feed.newAvailable') }}</BButton>
               </div>
               <BVirtualList
                 ref="feedList"
+                :inert="(loading && !loadingMore) || undefined"
                 :key="splitFeed ? 'column' : 'page'"
                 :items="posts"
                 item-key="publicId"
@@ -133,10 +134,10 @@
                 scroll-mode="ancestor"
                 :overscan="3"
                 :loading="loading"
-                :show-loading-indicator="loadingMore"
+                :show-loading-indicator="!!moreHint"
                 :paused="loading && !loadingMore"
                 :has-more="Boolean(cursor) && !moreFailed"
-                :loading-text="t('community.feed.loading')"
+                :loading-text="moreHint"
                 @load-more="loadMore"
               >
                 <template #default="{ item }"
@@ -199,7 +200,7 @@
           <BButton class="post-back" @click="backFromPost"
             ><SvgIcon :src="icon.arrow_left" size="16" />{{ t('common.back') }}</BButton
           >
-          <BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')">
+          <BLoading class="feed-loading-region" :loading="!!feedHint" :title="feedHint" :content-inert="loading && !loadingMore">
             <CommunityPostDiscussion
               v-if="detail"
               :key="detail.publicId"
@@ -253,7 +254,7 @@
             @change="managementTab==='publicResources' ? changeModerationSection(managementTab) : load()"
           />
           <p v-if="mode === 'moderation'">{{ t('community.feed.reviewHint') }}</p>
-          <BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')">
+          <BLoading class="feed-loading-region" :loading="!!feedHint" :title="feedHint" :content-inert="loading && !loadingMore">
             <BVirtualList
               :key="mode + managementTab"
               :items="managed"
@@ -263,10 +264,10 @@
               scroll-mode="ancestor"
               :overscan="3"
               :loading="loading"
-              :show-loading-indicator="loadingMore"
+              :show-loading-indicator="!!moreHint"
               :paused="loading && !loadingMore"
               :has-more="Boolean(cursor) && !error"
-              :loading-text="t('community.feed.loading')"
+              :loading-text="moreHint"
               @load-more="loadMore"
               ><template #default="{ item }"
                 ><article
@@ -336,7 +337,7 @@
                   <div class="feed-actions">
                     <template v-if="mode === 'manage' && managementTab === 'posts'"
                       ><BButton
-                        v-if="canWrite && !['removed', 'deleted'].includes(item.status)"
+                        v-if="canWrite && (!item.htmlRevision || user.role === 'root') && !['removed', 'deleted'].includes(item.status)"
                         @click="
                           editing = item;
                           editor = true;
@@ -394,7 +395,7 @@
         </template>
         <template v-if="mode === 'profile'">
           <h1 v-if="!mobileProfile && !profile">{{ t('community.feed.profile') }}</h1
-          ><BLoading class="feed-loading-region" :loading="loading && !loadingMore" :title="t('community.feed.loading')"
+          ><BLoading class="feed-loading-region" :loading="!!feedHint" :title="feedHint" :content-inert="loading && !loadingMore"
             ><template v-if="profile"
               ><div class="public-profile-card"
                 ><ChatUserProfileContent
@@ -530,9 +531,10 @@
                 scroll-mode="ancestor"
                 :overscan="3"
                 :loading="loadingMore"
+                :show-loading-indicator="!!moreHint"
                 :paused="loading && !loadingMore"
                 :has-more="Boolean(cursor) && !moreFailed"
-                :loading-text="t('community.feed.loading')"
+                :loading-text="moreHint"
                 @load-more="loadMore"
                 ><template #default="{ item }"
                   ><CommunityPostCard
@@ -588,6 +590,8 @@
       </BModal>
       <CommunityPostEditor
         v-if="editor"
+        ref="postEditor"
+        :resume-html="resumeHtml"
         :key="editing?.publicId || 'new'"
         :post="editing"
         :initial-topic="editorTopic || filters.topic"
@@ -660,11 +664,20 @@
     <BBackToTop v-if="['feed', 'detail'].includes(mode)" :target="scrollSurface" :label="t('community.feed.backToTop')" />
   </main>
 </template>
+<script lang="ts">
+  // Changing between the two application shells remounts the route. Hand off only
+  // the open editor, for this render cycle. Draft files stay in the account store.
+  let resizingHtmlEditor: {
+    path: string;
+    owner: string;
+    post: import('@/api/communityFeedApi').FeedPost | null;
+    topic: string;
+  } | undefined;
+</script>
 <script setup lang="ts">
   import PublicResourceModeration from './PublicResourceModeration.vue';
   import { useCommunityPreviewImages } from '@/composables/useCommunityPreviewImages';
   import { useCommunityPreview } from '@/composables/useCommunityPreview';
-  const { preview } = useCommunityPreview();
   import { communityTopicCover } from '@/config/communityTopicCovers';
   import CommunityRelations from '@/components/community/CommunityRelations.vue';
   import CommunityTopicManager from '@/components/community/CommunityTopicManager.vue';
@@ -684,6 +697,7 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BBackToTop from '@/components/base/BasicComponents/BBackToTop.vue';
   import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
   import { useUserStore } from '@/store';
@@ -720,11 +734,17 @@
   import { restoreCommunityFeed } from '@/utils/communityFeedRestore';
   import ChatUserProfileContent from '@/components/communityChat/ChatUserProfileContent.vue';
 
+  const { preview } = useCommunityPreview();
   const { t, locale } = useI18n(),
     route = useRoute(),
     router = useRouter(),
     user = useUserStore();
   const isMobile = useMobileLayout();
+  const initialMobile = isMobile.value;
+  const postEditor = ref<InstanceType<typeof CommunityPostEditor>>();
+  const resumeHtml = ref(false);
+  let handoff = resizingHtmlEditor;
+  resizingHtmlEditor = undefined;
   const mode = computed(() => String(route.meta.feedMode || 'feed')),
     authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const canViewLeaderboard = computed(() =>
@@ -830,6 +850,8 @@
   const communityLayout = ref<InstanceType<typeof CommunityLayout>>();
   const splitFeed = computed(() => mode.value === 'feed' && !isMobile.value);
   const scrollSurface = computed(() => splitFeed.value ? communityLayout.value?.content : surface.value);
+  const feedHint = useLoadingHint(() => loading.value && !loadingMore.value, 'community.feed.loading');
+  const moreHint = useLoadingHint(() => loadingMore.value, 'community.feed.loading');
   const streamPanel = ref<HTMLElement>();
   const keepStreamHeight = ref(false);
   watch(scrollSurface, (scroller, _, onCleanup) => {
@@ -846,7 +868,10 @@
     editor.value = true;
   }
   watch(editor, (open) => {
-    if (!open) editorTopic.value = '';
+    if (!open) {
+      editorTopic.value = '';
+      resumeHtml.value = false;
+    }
   });
   const managementOptions = computed(() =>
     (mode.value === 'manage'
@@ -1073,10 +1098,8 @@
     const current = ++generation;
     newAvailable.value = false;
     filters.topic = typeof route.params.slug === 'string' ? route.params.slug : '';
-    if (mode.value === 'feed' && !sameFeedFilters()) {
-      posts.value = [];
-      cursor.value = null;
-    }
+    // 同一身份下切换信息流只作废游标，保留不可操作的旧帖子直到新结果到达。
+    if (mode.value === 'feed' && !sameFeedFilters()) cursor.value = null;
     appliedFilters = { ...filters };
     moreFailed.value = false;
     loadingMore.value = false;
@@ -1090,6 +1113,10 @@
       const capabilities = await feedGet('feed/capabilities');
       if (current !== generation) return;
       caps.value = capabilities;
+      if (!capabilities.feedEnabled && mode.value === 'feed') {
+        posts.value = [];
+        cursor.value = null;
+      }
       rememberCommunityLayout(owner.value, Boolean(capabilities.feedEnabled));
       const [topics, own] = await Promise.all([
         caps.value.feedEnabled ? feedGet<any[]>('topics') : Promise.resolve([]),
@@ -1097,6 +1124,14 @@
       ]);
       if (current !== generation) return;
       topicRows.value = topics;
+      const previous = handoff;
+      handoff = undefined;
+      if (previous && previous.path === route.fullPath && previous.owner === owner.value &&
+          canWrite.value && user.role === 'root' && caps.value.imagesEnabled && !editor.value) {
+        editing.value = previous.post;
+        editorTopic.value = previous.topic;
+        resumeHtml.value = editor.value = true;
+      }
       if (route.params.slug) {
         const topic = await feedGet<FeedTopic>('topics/' + encodeURIComponent(String(route.params.slug)));
         if (current !== generation) return;
@@ -1450,6 +1485,10 @@
   }
   window.addEventListener('light-note:profile-saved', handleProfileSaved);
   onBeforeUnmount(() => {
+    if (initialMobile !== isMobile.value && editor.value && postEditor.value?.canResumeHtml) {
+      resizingHtmlEditor = { path: route.fullPath, owner: owner.value, post: editing.value, topic: editorTopic.value };
+      queueMicrotask(() => { resizingHtmlEditor = undefined; });
+    }
     window.removeEventListener('light-note:profile-saved', handleProfileSaved);
     stopOrigin();
     generation++;

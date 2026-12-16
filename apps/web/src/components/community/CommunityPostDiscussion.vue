@@ -3,7 +3,7 @@
     <CommunityPostCard :post="post" detail>
       <template #author-actions>
         <BButton
-          v-if="post.isOwn"
+          v-if="post.isOwn && (!post.htmlRevision || (user.role === 'root' && !user.adminContext))"
           type="text"
           class="post-edit-action"
           :disabled="editPending || !canWrite || post.locked"

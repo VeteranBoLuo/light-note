@@ -109,7 +109,7 @@
       row-key="id"
       :data="items"
       :columns="columns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       :pagination="true"
       :total="total"
       :current-page="currentPage"
@@ -254,6 +254,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { communityChatInlineEmojiToPlainText } from '@lightnote/shared/community-chat-inline-emojis';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -650,6 +651,7 @@
   }
 
   onMounted(loadAll);
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

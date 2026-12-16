@@ -27,6 +27,7 @@ export const COMMUNITY_FEED_TABLES = [
   'community_appeals',
   'community_post_images',
   'community_revision_images',
+  'community_revision_html',
   'community_resource_snapshots',
   'community_revision_resources',
   'community_comment_resources',
@@ -54,6 +55,8 @@ export async function ensureCommunityFeedSchema(db = pool) {
     (await readFile(new URL('../../migrations/20261030_community_image_previews.sql', import.meta.url), 'utf8')) +
     '\n' +
     (await readFile(new URL('../../migrations/20261124_community_comment_resources.sql', import.meta.url), 'utf8')) +
+    '\n' +
+    (await readFile(new URL('../../migrations/20261216_community_html_posts.sql', import.meta.url), 'utf8')) +
     '\n' +
     (await readFile(new URL('../../migrations/20261130_community_post_pinning.sql', import.meta.url), 'utf8'));
   const connection = db.getConnection ? await db.getConnection() : db;

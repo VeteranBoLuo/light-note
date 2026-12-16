@@ -12,14 +12,13 @@
           >{{ topic.reward.points }} <small>{{ t('community.feed.rewardPoints') }}</small></strong
         ></div
       >
-      <p>{{ t('community.feed.reward_' + state) }}</p>
+      <p :role="state === 'claimed' ? 'status' : undefined">{{ t('community.feed.reward_' + state) }}</p>
       <small v-if="!compact" class="task-reward-date">{{ period }} · {{ t('community.feed.rewardOnce') }}</small>
     </div>
-    <div class="task-reward-action">
+    <div v-if="state !== 'claimed' || preview" class="task-reward-action">
       <BButton v-if="state === 'claimable' && !preview" type="primary" :loading="busy" @click="claim">{{
         t('community.feed.claimReward')
       }}</BButton>
-      <span v-else-if="state === 'claimed'" class="task-reward-done">✓ {{ t('community.feed.rewardClaimed') }}</span>
       <BButton v-else-if="state === 'active' && !preview" @click="$emit('participate')"
         >{{ t('community.feed.joinTopic') }} →</BButton
       >
@@ -147,10 +146,8 @@
   .task-reward-action small {
     text-align: right;
   }
-  .task-reward-done {
-    color: var(--primary-color);
-    font-size: var(--ui-font-13, 13px);
-    white-space: nowrap;
+  .is-claimed .task-reward-copy p {
+    color: var(--success-color);
   }
   .task-reward-action p {
     color: var(--danger-color);

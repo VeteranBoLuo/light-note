@@ -43,7 +43,7 @@
       <template v-else-if="tab === 'history'"
         ><p v-if="historyError" role="alert"
           >{{ historyError }} <BButton @click="loadHistory(historyPage)">{{ t('publicResources.retry') }}</BButton></p
-        ><BLoading :loading="historyLoading"
+        ><BLoading delayed :loading="historyLoading"
           ><ol class="review-history"
             ><li v-for="action in actions" :key="action.publicId"
               ><strong>{{ t('publicResources.actions.' + action.action) }}</strong

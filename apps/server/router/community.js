@@ -1,3 +1,5 @@
+import { COMMUNITY_FEED_LIMITS } from '@lightnote/shared/community-feed';
+import { ensureRootRole } from '../util/rootRole.js';
 import multer from 'multer';
 import os from 'node:os';
 import express from 'express';
@@ -45,6 +47,19 @@ router.get('/posts/link-titles', feed.postLinkTitles);
 router.get('/posts/:id', feed.postDetail);
 router.get('/posts/:postId/avatar', feed.profileAvatar);
 router.post('/posts', writeLimit, feed.submitPost);
+const htmlUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: COMMUNITY_FEED_LIMITS.htmlBytes, files: 1, fields: 1, fieldSize: 64 * 1024 },
+}).single('file');
+router.post('/posts/html', writeLimit, async (req, res, next) => {
+  if (!(await ensureRootRole(req, res))) return;
+  htmlUpload(req, res, (error) => {
+    if (error || !req.file)
+      return res.status(400).send({ status: 400, data: { code: 'COMMUNITY_HTML_INVALID' }, msg: 'HTML 文件无效' });
+    next();
+  });
+}, feed.submitHtmlPost);
+router.get('/posts/:id/html', feed.htmlPost);
 router.post('/posts/withdraw', writeLimit, feed.withdrawPost);
 router.post('/posts/delete', writeLimit, feed.deletePost);
 router.post('/posts/state', writeLimit, feed.postState);

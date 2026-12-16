@@ -1,6 +1,7 @@
 export const COMMUNITY_FEED_LIMITS: Readonly<{
   resources: number;
   images: number;
+  htmlBytes: number;
   imageBytes: number;
   title: number;
   body: number;

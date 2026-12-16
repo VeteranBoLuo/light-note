@@ -1,9 +1,9 @@
 <template>
   <article
     class="feed-post community-post-card"
-    :class="{ 'is-detail': detail, 'is-preview': preview }"
+    :class="{ 'is-detail': detail, 'is-preview': preview, 'is-html': post.htmlRevision, 'phone-preview': phonePreview }"
     :data-post-id="post.publicId"
-    @click="!detail && !preview && shouldOpenCommunityPost($event) && router.push(postTarget())"
+    @click="shouldOpenCommunityPost($event) && openCard()"
   >
     <div v-if="post.author" class="post-author-row" :inert="preview">
       <BButton class="post-author" @click="router.push('/community/people/' + post.author.userPublicId)">
@@ -16,15 +16,19 @@
         />
         <span v-else class="post-avatar-fallback" aria-hidden="true">{{ Array.from(post.author.name || '?')[0] }}</span>
         <span class="post-author-copy"
-          ><strong>{{ post.author.name }} <MembershipBadge v-if="post.author.lifetimeMember" /></strong
+          ><strong
+            >{{ post.author.name }} <MembershipBadge v-if="post.author.lifetimeMember" />
+            <span v-if="post.htmlRevision" class="official">{{ t('community.feed.official') }}</span></strong
           ><span
-            ><time>{{ formatDate(post.publishedAt) }}</time
+            ><time>{{ preview && post.htmlRevision ? t('community.feed.justNow') : formatDate(post.publishedAt) }}</time
             ><span v-if="post.author.level"> · Lv.{{ post.author.level }}</span></span
           ></span
         >
       </BButton>
       <div class="post-labels"
-        ><span v-if="post.pinned && !preview" class="post-state">{{ t('community.feed.pinned') }}</span
+        ><span v-if="post.pinned && (!preview || post.htmlRevision)" class="post-state">{{
+          t('community.feed.pinned')
+        }}</span
         ><span v-if="featured" class="post-state">{{ t('community.feed.featuredTitle') }}</span
         ><span v-if="post.resolved" class="post-state">{{ t('community.feed.solved') }}</span
         ><span v-if="post.locked" class="post-state">{{ t('community.feed.locked') }}</span
@@ -32,10 +36,18 @@
       /></div>
     </div>
     <h2 v-if="post.title"
-      ><span v-if="detail || preview">{{ post.title }}</span
+      ><BButton v-if="post.htmlRevision" class="html-title" @click="openCard">{{ post.title }}</BButton
+      ><span v-else-if="detail || preview">{{ post.title }}</span
       ><RouterLink v-else :to="postTarget()">{{ post.title }}</RouterLink></h2
     >
-    <CommunityPostExcerpt v-if="!detail && !preview" :body="post.body" />
+    <template v-if="post.htmlRevision">
+      <p class="html-intro">{{ post.body }}</p>
+      <BButton class="html-cover" :aria-label="t('community.feed.readGuide')" @click="openCard">
+        <img v-if="imageSource(cover)" :src="imageSource(cover)" alt="" loading="lazy" />
+        <span v-else>{{ t('community.feed.htmlCover') }}</span>
+      </BButton>
+    </template>
+    <CommunityPostExcerpt v-else-if="!detail && !preview" :body="post.body" />
     <template v-else>
       <CommunityPostImages v-if="!inlineImages" :images="post.images" article />
       <CommunityPostBody v-if="inlineImages" :body="post.body" :images="post.images" :disable-links="preview" />
@@ -44,10 +56,11 @@
     <div :inert="preview">
       <CommunityPostResources :resources="post.resources" :class="{ 'feed-resource-grid': !detail }" />
     </div>
-    <CommunityPostImages v-if="!detail && !preview" :images="attachmentImages" />
-    <div class="feed-actions feed-meta" :inert="preview"
+    <CommunityPostImages v-if="!post.htmlRevision && !detail && !preview" :images="attachmentImages" />
+    <div class="feed-actions feed-meta" :inert="preview && !post.htmlRevision"
       ><RouterLink
         class="post-topic"
+        :inert="preview"
         v-for="topic in post.topics"
         :key="typeof topic === 'string' ? topic : topic.slug"
         :to="'/community/topics/' + (typeof topic === 'string' ? topic : topic.slug)"
@@ -55,27 +68,29 @@
       ><BButton
         v-if="!detail"
         class="post-like"
-        :disabled="!canLike || likePending"
+        :disabled="preview || !canLike || likePending"
         :aria-pressed="post.liked"
         :title="t(post.liked ? 'community.feed.liked' : 'community.feed.likes')"
         :aria-label="t(post.liked ? 'community.feed.unlike' : 'community.feed.likes') + ' · ' + (post.likeCount || 0)"
         @click="$emit('like', post)"
-        ><SvgIcon
-          :src="post.liked ? icon.coBuild.vote : icon.coBuild.voteOutline"
-          size="15"
-          aria-hidden="true"
-        />{{ post.likeCount || 0 }}</BButton
+        ><SvgIcon :src="post.liked ? icon.coBuild.vote : icon.coBuild.voteOutline" size="15" aria-hidden="true" />{{
+          post.likeCount || 0
+        }}</BButton
       ><BButton
         v-if="!detail"
         class="post-like"
+        :disabled="preview"
         :title="t('community.feed.comments')"
         :aria-label="t('community.feed.comments') + ' · ' + (post.commentCount || 0)"
         @click="router.push({ ...postTarget(), query: { ...postTarget().query, comments: '1' } })"
         ><SvgIcon :src="icon.ai.conversations" size="15" aria-hidden="true" />{{ post.commentCount || 0 }}</BButton
-      ></div
-    >
+      >
+      <BButton v-if="post.htmlRevision" class="html-read" @click="openCard">
+        {{ t('community.feed.readGuide') }} <SvgIcon :src="icon.arrow_right" size="14" /> </BButton
+    ></div>
     <small v-if="likeFailed" class="post-like-error" role="alert">{{ t('community.feed.likeFailed') }}</small>
     <slot />
+    <CommunityHtmlReader v-if="reading" :post="post" :title="post.title" @close="reading = false" />
   </article>
 </template>
 <script setup lang="ts">
@@ -89,28 +104,38 @@
   import CommunityMarkdown from './CommunityMarkdown.vue';
   import CommunityPostBody from './CommunityPostBody.vue';
   import CommunityPostExcerpt from './CommunityPostExcerpt.vue';
-  import { computed } from 'vue';
+  import { computed, defineAsyncComponent, ref } from 'vue';
   import { parseCommunityPostDocument } from '@lightnote/shared/community-feed';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { shouldOpenCommunityPost } from '@/utils/communityNavigation';
   import icon from '@/config/icon';
+  const CommunityHtmlReader = defineAsyncComponent(() => import('./CommunityHtmlReader.vue'));
   const props = defineProps<{
     post: FeedPost;
     detail?: boolean;
     preview?: boolean;
+    phonePreview?: boolean;
     featured?: boolean;
     canLike?: boolean;
     likePending?: boolean;
     likeFailed?: boolean;
   }>();
-  defineEmits<{ like: [post: FeedPost] }>();
+  const emit = defineEmits<{ like: [post: FeedPost]; read: [] }>();
+  const reading = ref(false);
+  const cover = computed(() => (props.post.htmlRevision ? props.post.images?.[0]?.url : undefined));
+  function openCard() {
+    if (props.post.htmlRevision) {
+      if (props.preview) emit('read');
+      else reading.value = true;
+    } else if (!props.detail && !props.preview) void router.push(postTarget());
+  }
   const document = computed(() => parseCommunityPostDocument(props.post.body));
   const inlineImages = computed(() => document.value.imageIds.length > 0);
   const attachmentImages = computed(() =>
     (props.post.images || []).filter((image) => !document.value.imageIds.includes(image.publicId)),
   );
-  const { imageSource } = useCommunityPreviewImages(() => [props.post.author?.avatar]);
+  const { imageSource } = useCommunityPreviewImages(() => [props.post.author?.avatar, cover.value]);
   const { t, locale } = useI18n();
   const router = useRouter();
   const route = useRoute();
@@ -319,6 +344,105 @@
     .community-post-card:not(.is-detail) .post-author img,
     .community-post-card:not(.is-detail) .post-avatar-fallback {
       position: static;
+    }
+  }
+  .community-post-card.is-html {
+    .official {
+      display: inline-block;
+      margin-left: var(--ui-space-4, 4px);
+      padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
+      font-size: var(--ui-font-11, 11px);
+      color: var(--workspace-purple-text);
+      background: var(--workspace-purple-selected);
+      border-radius: 4px;
+      vertical-align: middle;
+    }
+    .post-author-copy {
+      gap: var(--ui-space-8, 8px);
+    }
+    .html-cover,
+    .html-title,
+    .html-read {
+      height: auto;
+      padding: 0;
+      background: transparent;
+      border: none;
+      color: inherit;
+    }
+    .html-title {
+      font: inherit;
+      white-space: normal;
+      text-align: left;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+      &:hover {
+        color: var(--workspace-purple-text);
+      }
+    }
+    .html-intro {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow: hidden;
+      margin: 0 0 var(--ui-space-16, 16px);
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      color: var(--desc-color);
+      font-size: var(--ui-font-14, 14px);
+      line-height: 1.75;
+    }
+    .html-cover {
+      display: flex;
+      width: 100%;
+      aspect-ratio: 3;
+      background: var(--workspace-hover);
+      border-radius: var(--ui-space-12, 12px);
+      overflow: hidden;
+      color: var(--desc-color);
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      &:hover {
+        outline: 1px solid var(--workspace-purple-text);
+      }
+    }
+    .html-read {
+      margin-left: auto;
+      color: var(--workspace-purple-text);
+      font-size: var(--ui-font-13, 13px);
+      font-weight: 600;
+    }
+    .feed-meta {
+      font-size: var(--ui-font-12, 12px);
+    }
+    &.is-preview {
+      border: 0;
+    }
+    &.phone-preview {
+      padding-left: 0;
+      .post-author img,
+      .post-avatar-fallback {
+        position: static;
+      }
+      .feed-meta {
+        gap: var(--ui-space-8, 8px);
+      }
+    }
+    @media (max-width: 767px) {
+      .feed-meta {
+        gap: var(--ui-space-8, 8px);
+      }
+      .html-read {
+        font-size: var(--ui-font-12, 12px);
+      }
+      .post-author-copy {
+        gap: var(--ui-space-6, 6px);
+      }
+      .html-intro {
+        margin-bottom: var(--ui-space-12, 12px);
+      }
     }
   }
 </style>

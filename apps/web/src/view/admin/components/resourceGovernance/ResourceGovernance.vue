@@ -122,7 +122,7 @@
         v-if="!bookmark.isMobile"
         :data="findings"
         :columns="findingColumns"
-        :loading="loading"
+        :loading="loading" :show-loading-indicator="!!queryHint"
         row-key="id"
         :pagination="true"
         :total="findingTotal"
@@ -190,7 +190,7 @@
       v-else-if="activeTab === 'jobs' && !bookmark.isMobile"
       :data="jobs"
       :columns="jobColumns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       row-key="id"
       :pagination="true"
       :total="jobTotal"
@@ -269,7 +269,7 @@
       v-else-if="!bookmark.isMobile"
       :data="audits"
       :columns="auditColumns"
-      :loading="loading"
+      :loading="loading" :show-loading-indicator="!!queryHint"
       row-key="id"
       :pagination="true"
       :total="auditTotal"
@@ -427,6 +427,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
@@ -917,6 +918,7 @@
     if (searchTimer) window.clearTimeout(searchTimer);
     if (scanTimer) window.clearTimeout(scanTimer);
   });
+  const queryHint = useLoadingHint(() => loading.value);
 </script>
 
 <style scoped lang="less">

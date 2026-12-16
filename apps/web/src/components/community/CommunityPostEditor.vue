@@ -3,13 +3,30 @@
     :open="drawerOpen"
     full-screen
     :title="t(post ? 'community.feed.edit' : 'community.feed.newPost')"
-    :close-disabled="busy || uploading || pickingResource"
+    :mobile-full-screen="isHtml"
+    :mobile-page-header="isHtml"
+    :close-disabled="busy || uploading || pickingResource || htmlEditor?.busy"
     :mask-closable="false"
     :keyboard="false"
     body-padding="0"
     @close="requestClose"
   >
-    <template #header-actions>
+    <template v-if="isHtml && !isMobile && !post" #header-leading>
+      <BTabs variant="line" class="html-header-tabs" :options="modes" :active-tab="editorMode" @change="changeEditorMode" />
+    </template>
+    <template v-if="isHtml" #header-actions>
+      <span v-if="!isMobile && htmlEditor?.hasFile && htmlEditor.hasLocalChanges" class="draft-save-state" :class="{ saved: htmlEditor.saved }">
+        <i />{{ t(htmlEditor.saveFailed ? 'community.feed.htmlSaveFailed' :
+          htmlEditor.saved ? 'community.feed.draftSaved' : 'community.feed.htmlDraftSaving') }}
+      </span>
+      <BButton v-if="htmlEditor?.hasFile" :type="isMobile ? 'text' : 'ghost'"
+        :leading-icon="isMobile ? undefined : icon.noteDetail.toolbar.viewPreview" :disabled="htmlEditor.busy"
+        @click="htmlEditor.openReader()">{{ t('community.feed.htmlFull') }}</BButton>
+      <BButton v-if="!isMobile" type="primary" :disabled="!htmlEditor?.valid" @click="htmlEditor?.confirm()">
+        {{ t('community.feed.publishNext') }}
+      </BButton>
+    </template>
+    <template v-else #header-actions>
       <span class="draft-save-state" :class="{ saved: draftSaved }" :title="t('community.feed.localDraft')"
         ><i />{{ t(draftSaved ? 'community.feed.draftSaved' : 'community.feed.localDraft') }}</span
       >
@@ -26,7 +43,13 @@
         >{{ t('community.feed.publishNext') }}</BButton
       >
     </template>
+    <div v-if="isHtml && directPublish" class="html-workspace">
+      <BTabs v-if="isMobile && !post" variant="line" :options="modes" :active-tab="editorMode" @change="changeEditorMode" />
+      <CommunityHtmlEditor :key="owner" ref="htmlEditor" :mobile="isMobile" :post="post" :template-post="previewPost"
+        :topics="topics" :initial-topic="initialTopic" @saved="finishHtml" />
+    </div>
     <section
+      v-else-if="!post?.htmlRevision"
       class="community-writing"
       @paste="pasteImages"
       @dragover="allowFileDrop"
@@ -42,14 +65,11 @@
       <div class="writing-workspace" :class="{ 'has-materials': !isMobile && !preview }">
         <div class="writing-main">
           <div class="writing-paper">
-            <div v-if="!preview" class="writing-mode"
+            <div v-if="!preview" class="writing-mode" :class="{ 'has-html': modes.length > 2 }"
               ><BTabs
                 variant="line"
                 :active-tab="editorMode"
-                :options="[
-                  { key: 'rich', label: t('community.feed.richText') },
-                  { key: 'markdown', label: 'Markdown' },
-                ]"
+                :options="modes"
                 @change="changeEditorMode"
               />
               <div
@@ -366,6 +386,7 @@
   } from '@/utils/communityPostDraftStorage';
   const props = defineProps<{
     post?: FeedPost | null;
+    resumeHtml?: boolean;
     initialTopic?: string;
     initialImage?: File;
     imagesEnabled?: boolean;
@@ -399,10 +420,29 @@
     () => import('@/components/noteLibrary/detail/TinyMceEditorRuntime.vue'),
   );
   const markdownEditor = ref<MarkdownCodeMirrorExpose>();
+  const CommunityHtmlEditor = defineAsyncComponent(() => import('./CommunityHtmlEditor.vue'));
+  const htmlEditor = ref<InstanceType<typeof CommunityHtmlEditor>>();
   const editorMode = ref('rich');
+  const isHtml = computed(() => editorMode.value === 'html');
+  defineExpose({ canResumeHtml: computed(() => isHtml.value && !!htmlEditor.value && !htmlEditor.value.busy) });
+  const modes = computed(() => [
+    { key: 'rich', label: t('community.feed.richText') },
+    { key: 'markdown', label: 'Markdown' },
+    ...(directPublish.value && !props.post && props.imagesEnabled
+      ? [{ key: 'html', label: t('community.feed.htmlMode'), disabled: uploading.value }]
+      : []),
+  ]);
+  async function finishHtml(result: { status: string }) {
+    submitted = true;
+    const current = generation;
+    await closeCurrentMobileOverlayThen(() => { drawerOpen.value = false; }, () => {
+      if (current === generation) emit('saved', result);
+    });
+  }
   const richHtml = ref('');
   function changeEditorMode(mode: string) {
-    if (busy.value || mode === editorMode.value) return;
+    if (busy.value || htmlEditor.value?.busy || mode === editorMode.value || props.post?.htmlRevision) return;
+    if (mode === 'html' && (!directPublish.value || uploading.value || props.post)) return;
     if (mode === 'rich') richHtml.value = renderBody();
     editorMode.value = mode;
     bodyCaretActive = false;
@@ -812,7 +852,7 @@
     () => {
       generation++;
       submitted = false;
-      editorMode.value = 'rich';
+      editorMode.value = props.post?.htmlRevision || (props.resumeHtml && directPublish.value) ? 'html' : 'rich';
       richHtml.value = '';
       pickingResource.value = false;
       for (const item of draft.images) if (item.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
@@ -872,6 +912,7 @@
   watch(
     draft,
     () => {
+      if (props.post?.htmlRevision) return;
       try {
         writeCommunityPostDraft(
           key(),
@@ -894,6 +935,11 @@
   let exitPromptOpen = false;
   function finishClose(clear: boolean, onExit: () => void) {
     exitPromptOpen = false;
+    if (isHtml.value) {
+      if (htmlEditor.value?.hasFile) void htmlEditor.value.exit(clear).then(onExit);
+      else onExit();
+      return;
+    }
     if (clear) {
       for (const image of draft.images) void discardFeedImage(image.uploadId || image.publicId).catch(() => {});
       try {
@@ -908,11 +954,11 @@
       onExit();
       return;
     }
-    if (busy.value || uploading.value || pickingResource.value || exitPromptOpen) {
+    if (busy.value || htmlEditor.value?.busy || uploading.value || pickingResource.value || exitPromptOpen) {
       onStay();
       return;
     }
-    const hasContent = Boolean(
+    const hasContent = isHtml.value ? htmlEditor.value?.hasFile : Boolean(
       draft.title.trim() || draft.body.trim() || draft.images.length || draft.resources.length,
     );
     if (!hasContent) {
@@ -948,7 +994,7 @@
       ),
   );
   const previewAuthor = ref<FeedPost['author'] | null>(null);
-  watch(preview, async (open) => {
+  watch(() => preview.value || isHtml.value, async (open) => {
     if (!open || previewAuthor.value || props.post?.author) return;
     try {
       const response = await getCommunityChatOwnProfile();
@@ -956,7 +1002,7 @@
     } catch {
       /* Keep the local draft preview available while offline. */
     }
-  });
+  }, { immediate: true });
   const previewPost = computed<FeedPost>(() => ({
     publicId: '',
     kind: 'share',
@@ -1697,5 +1743,43 @@
       font-size: 0;
       gap: 0;
     }
+  }
+  .html-workspace {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    > .tab-container {
+      flex: none;
+      margin: 0;
+      height: var(--ui-control-44, 44px);
+      padding: 0 var(--ui-space-16, 16px);
+      border-bottom: 1px solid var(--workspace-divider);
+      overflow-x: auto;
+    }
+  }
+  @media (max-width: 767px) {
+    .writing-mode.has-html {
+      flex-wrap: wrap;
+      :deep(.tab-container) { max-width: 100%; overflow-x: auto; }
+    }
+  }
+  .html-header-tabs :deep(.tab.is-active), .html-workspace > .tab-container :deep(.tab.is-active) {
+    color: var(--workspace-purple-text);
+    font-weight: 600;
+  }
+  .html-header-tabs {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+    order: 0;
+    margin-left: var(--ui-space-24, 24px);
+    margin-right: auto;
+    padding-left: var(--ui-space-20, 20px);
+    border-left: 1px solid var(--workspace-border);
+  }
+  :global(.html-header-tabs + .b-drawer-title) { order: -1; }
+  @media (max-width: 1024px) {
+    .html-header-tabs ~ :deep(.b-drawer-header-actions .draft-save-state) { display: none; }
   }
 </style>

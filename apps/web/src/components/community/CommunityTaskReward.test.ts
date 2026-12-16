@@ -35,7 +35,9 @@ it.each(['active', 'claimable', 'claimed'])('shows %s reward state without allow
     await nextTick();
     await nextTick();
     expect(mocks.claim).toHaveBeenCalledWith(['community'], ['autumn']);
-    expect(host.textContent).toContain('community.feed.reward_claimed');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('community.feed.reward_claimed');
+    expect(host.textContent).not.toContain('community.feed.rewardClaimed');
+    expect(host.querySelector('button')).toBeNull();
     mocks.user.adminContext = { id: 'another-preview' };
     await nextTick();
     expect(host.textContent).toContain('community.feed.reward_claimable');

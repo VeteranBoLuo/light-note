@@ -232,7 +232,7 @@
       :open="bookmark.isMobile && detailVisible"
       :title="t('publicResources.content')"
       mobile-full-screen
-      mobile-centered-header
+      mobile-page-header
       body-padding="0"
       :close-disabled="locked"
       @close="detailVisible = false"

@@ -7,7 +7,7 @@
   >
     <div class="public-reader-paper">
       <div v-if="loading" class="public-reader-loading">
-        <BLoading inline loading :title="t('publicResources.loading')" />
+        <BLoading delayed inline loading :title="t('publicResources.loading')" />
       </div>
       <div v-else-if="loadError" class="public-reader-message" role="alert">
         <h1 v-if="!embedded">{{

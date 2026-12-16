@@ -1,3 +1,4 @@
+import { insertHtmlPost, prepareHtmlPost } from './htmlPosts.js';
 import { enqueuePostReview, reviewSchemaReady } from './reviewQueue.js';
 import { recordTaskAwards } from './taskRewards.js';
 import { bindResources, revisionResources, resourceDto } from './resources.js';
@@ -114,7 +115,7 @@ export async function publishRevision(c, post, revisionId, actor) {
     revisionId,
   });
 }
-export async function submitPost({ user, input, env = process.env, db = pool }) {
+export async function submitPost({ user, input, htmlFile, env = process.env, db = pool }) {
   strictFields(input, [
     'requestId',
     'postId',
@@ -128,6 +129,7 @@ export async function submitPost({ user, input, env = process.env, db = pool }) 
     'images',
     'resources',
     'contentVersion',
+    ...(htmlFile ? ['fileName', 'pinned'] : []),
   ]);
   let content;
   try {
@@ -135,7 +137,11 @@ export async function submitPost({ user, input, env = process.env, db = pool }) 
   } catch {
     fail('COMMUNITY_INVALID_INPUT');
   }
-  return transaction({ user, requestId: input.requestId, action: 'submitPost', input, env, db }, async (c, account) => {
+  if (htmlFile && user?.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
+  const html = htmlFile && prepareHtmlPost(htmlFile, input, content);
+  const receiptInput = html ? { ...input, documentHash: html.hash } : input;
+  return transaction({ user, requestId: input.requestId, action: 'submitPost', input: receiptInput, env, db }, async (c, account) => {
+    if (html && account.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
     await identity(c, user.id);
     await ensureProfile(c, user.id);
     let post;
@@ -143,6 +149,11 @@ export async function submitPost({ user, input, env = process.env, db = pool }) 
       post = await loadPost(c, input.postId, user, { owner: true, lock: true });
       if (post.author_id !== user.id) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
       expectedRevision(input.expectedRevision, post.row_revision);
+      const previousHtml = await first(c,
+        'SELECT 1 FROM community_revision_html h JOIN community_post_revisions r ON r.id=h.revision_id WHERE r.post_id=? LIMIT 1',
+        [post.id],
+      );
+      if (Boolean(previousHtml) !== Boolean(html)) fail('COMMUNITY_CLIENT_UPDATE_REQUIRED', 409);
       if (input.contentVersion !== 2) {
         const previous = await first(
           c,
@@ -174,6 +185,10 @@ export async function submitPost({ user, input, env = process.env, db = pool }) 
       post = { id: insert.insertId, public_id: id, author_id: user.id, row_revision: 1, status: 'pending_review' };
     }
     const revisionId = await insertRevision(c, post, content);
+    if (html) {
+      await insertHtmlPost(c, revisionId, input.fileName, html.bytes);
+      await updatePin(c, account, post, input.pinned);
+    }
     await c.query(
       "UPDATE community_posts SET pending_revision_id=?,status=IF(published_revision_id IS NULL,'pending_review',status) WHERE id=?",
       [revisionId, post.id],
@@ -287,6 +302,18 @@ export async function moderatePost({ user, input, env = process.env, db = pool }
     },
   );
 }
+async function updatePin(c, account, post, pinned) {
+  if (Boolean(post.pinned) !== pinned) {
+    await c.query('UPDATE community_posts SET pinned=? WHERE id=?', [Number(pinned), post.id]);
+    await audit(c, {
+      actor: account.id,
+      post,
+      action: pinned ? 'pin' : 'unpin',
+      reason: '',
+      notify: false,
+    });
+  }
+}
 export async function setPostPinned({ user, input, env = process.env, db = pool }) {
   strictFields(input, ['requestId', 'postId', 'pinned']);
   if (typeof input.pinned !== 'boolean') fail('COMMUNITY_INVALID_INPUT');
@@ -296,16 +323,7 @@ export async function setPostPinned({ user, input, env = process.env, db = pool 
       if (account.role !== 'root') fail('COMMUNITY_ACCESS_DENIED', 403);
       const post = await loadPost(c, input.postId, user, { lock: true });
       if (!post.published_revision_id) fail('COMMUNITY_CONTENT_UNAVAILABLE', 404);
-      if (Boolean(post.pinned) !== input.pinned) {
-        await c.query('UPDATE community_posts SET pinned=? WHERE id=?', [Number(input.pinned), post.id]);
-        await audit(c, {
-          actor: account.id,
-          post,
-          action: input.pinned ? 'pin' : 'unpin',
-          reason: '',
-          notify: false,
-        });
-      }
+      await updatePin(c, account, post, input.pinned);
       return { publicId: post.public_id, pinned: input.pinned };
     },
   );
@@ -349,6 +367,7 @@ export async function postDtos(db, rows, user) {
     images: imageRows
       .filter((i) => Number(i.revision_id) === Number(p.published_revision_id))
       .map((i) => imageDto(i, p.public_id, p.content_revision)),
+    ...(p.has_html ? { htmlRevision: Number(p.content_revision) } : {}),
     publicId: p.public_id,
     kind: p.kind,
     title: p.title,
@@ -381,7 +400,7 @@ export async function postDtos(db, rows, user) {
 }
 const POST_SOURCE =
   'FROM community_posts p JOIN community_post_revisions r ON r.id=p.published_revision_id JOIN user u ON u.id=p.author_id LEFT JOIN user_growth g ON g.user_id=u.id LEFT JOIN community_chat_user_identities i ON i.user_id=p.author_id LEFT JOIN community_post_user_states s ON s.post_id=p.id AND s.user_id=?';
-const POST_PROJECTION = `SELECT p.*,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY u.id) AS author_member,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
+const POST_PROJECTION = `SELECT p.*,EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS has_html,r.revision_no AS content_revision,r.kind,r.title,r.body,r.mentions,COALESCE(NULLIF(u.alias,''),'成员') AS author_name,u.role AS author_role,(u.head_picture IS NOT NULL AND u.head_picture<>'') AS has_avatar,g.exp AS author_exp,EXISTS(SELECT 1 FROM lifetime_memberships vip WHERE vip.user_id=BINARY u.id) AS author_member,g.equipped_title AS author_title,i.public_id AS user_public_id,i.community_id,s.liked,s.subscription ${POST_SOURCE}`;
 const PUBLISHED_POST_VISIBLE = `p.status='published' AND ${authorVisibleSql('p')} AND ${unblockedSql('p')}`;
 const PUBLISHED_POST_ORDER = 'p.published_at DESC,p.id DESC';
 export async function listPosts({ user, input = {}, env = process.env, db = pool }) {
@@ -517,7 +536,7 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
     params.push(before);
   }
   const [rows] = await db.query(
-    `SELECT p.id,r.id AS revisionId,r.revision_no AS contentRevision,p.public_id AS publicId,p.row_revision AS revision,p.locked,p.status,p.pending_revision_id AS pendingRevision,p.published_revision_id AS publishedRevision,r.kind,r.title,r.body,r.mentions,r.status AS revisionStatus FROM community_posts p JOIN community_post_revisions r ON r.post_id=p.id AND r.revision_no=(SELECT MAX(r2.revision_no) FROM community_post_revisions r2 WHERE r2.post_id=p.id) WHERE ${where} ORDER BY p.id DESC LIMIT ?`,
+    `SELECT p.id,p.pinned,EXISTS(SELECT 1 FROM community_revision_html h WHERE h.revision_id=r.id) AS hasHtml,r.id AS revisionId,r.revision_no AS contentRevision,p.public_id AS publicId,p.row_revision AS revision,p.locked,p.status,p.pending_revision_id AS pendingRevision,p.published_revision_id AS publishedRevision,r.kind,r.title,r.body,r.mentions,r.status AS revisionStatus FROM community_posts p JOIN community_post_revisions r ON r.post_id=p.id AND r.revision_no=(SELECT MAX(r2.revision_no) FROM community_post_revisions r2 WHERE r2.post_id=p.id) WHERE ${where} ORDER BY p.id DESC LIMIT ?`,
     [...params, limit + 1],
   );
   const items = [],
@@ -541,12 +560,13 @@ export async function ownPosts({ user, input = {}, env = process.env, db = pool,
   const reviews = new Map(reviewRows.map((review) => [String(review.revision_id), review]));
   const resourceRows = await revisionResources(db, revisionIds);
   const imageRows = await revisionImages(db, revisionIds);
-  for (const { id, revisionId, contentRevision, pendingRevision, publishedRevision, ...row } of selected) {
+  for (const { id, hasHtml, pinned, revisionId, contentRevision, pendingRevision, publishedRevision, ...row } of selected) {
     const topics = topicRows.filter((topic) => Number(topic.revision_id) === Number(revisionId));
     const review = reviews.get(String(revisionId));
     const reviewResult = review ? parseJson(review.result_json) : null;
     items.push({
       ...row,
+      ...(hasHtml ? { htmlRevision: Number(contentRevision), pinned: Boolean(pinned) } : {}),
       ...(moderation
         ? {
             review: review

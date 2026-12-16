@@ -1,7 +1,7 @@
 <template>
-  <div class="campaign-page commerce-surface">
+  <div class="campaign-page">
     <MobileTopBar v-if="bookmark.isMobile" />
-    <div v-auto-scrollbar class="campaign-page__scroll">
+    <div v-auto-scrollbar class="campaign-page__scroll commerce-surface">
       <BLoading v-if="loading && !presentation" loading :title="t('entitlementStore.loading')" />
       <div v-else-if="!presentation" class="campaign-page__state" role="status"
         ><h1>{{ t(hidden ? 'autumn.unavailable' : 'autumn.error') }}</h1

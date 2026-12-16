@@ -1,5 +1,5 @@
 <template>
-  <div v-if="visible" :class="{ 'feed-refresh': refreshing }">
+  <div :class="{ 'feed-refresh': refreshing }">
     <BLoading v-if="refreshing" inline :loading="true" :title="label" />
     <div v-else role="status" :aria-label="label">
       <div v-for="row in 3" :key="row" class="skeleton-post" aria-hidden="true">
@@ -14,23 +14,17 @@
 </template>
 
 <script setup lang="ts">
-  import { onMounted, onBeforeUnmount, ref } from 'vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
 
   defineProps<{ refreshing: boolean; label: string }>();
-  const visible = ref(false);
-  let delay: ReturnType<typeof setTimeout>;
-  onMounted(() => {
-    delay = setTimeout(() => {
-      visible.value = true;
-    }, 150);
-  });
-  onBeforeUnmount(() => clearTimeout(delay));
 </script>
 
 <style scoped>
   .feed-refresh {
     position: absolute;
+    z-index: 2;
+    padding-inline: var(--ui-space-8, 8px);
+    background: var(--menu-body-bg-color);
     inset-inline-end: 0;
     top: 0;
     pointer-events: none;

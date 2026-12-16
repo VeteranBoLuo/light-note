@@ -31,6 +31,11 @@ export async function purgeCommunityFeedData(connection, tables, userId) {
       `UPDATE community_posts SET status='withdrawn',${clearPin}pending_revision_id=NULL,solution_comment_id=NULL,row_revision=row_revision+1 WHERE author_id=?`,
       [userId],
     );
+    if (tables.has('community_revision_html') && tables.has('community_post_revisions'))
+      await connection.query(
+        'DELETE h FROM community_revision_html h JOIN community_post_revisions r ON r.id=h.revision_id JOIN community_posts p ON p.id=r.post_id WHERE p.author_id=?',
+        [userId],
+      );
     if (tables.has('community_post_revisions'))
       await connection.query(
         "UPDATE community_post_revisions r JOIN community_posts p ON p.id=r.post_id SET r.title='',r.body='',r.mentions=JSON_ARRAY(),r.status='withdrawn' WHERE p.author_id=?",

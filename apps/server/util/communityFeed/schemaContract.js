@@ -24,6 +24,10 @@ export const COMMUNITY_FEED_SCHEMA = {
       ['idx_comment', 'comment_id', 1],
     ],
   },
+  community_revision_html: {
+    columns: ['revision_id', 'chunk_no', 'file_name', 'document'],
+    indexes: [['PRIMARY', 'revision_id,chunk_no', 0]],
+  },
   community_posts: {
     columns: [
       'id',

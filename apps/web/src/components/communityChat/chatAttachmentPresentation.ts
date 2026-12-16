@@ -1,10 +1,5 @@
 import type { CommunityChatAttachment } from '@/api/communityChatApi';
-import icon from '@/config/icon';
-import { getCloudFileCategory } from '@/constants/cloudFileCategory';
-
-export function chatAttachmentIcon(attachment: CommunityChatAttachment) {
-  return icon.cloudSpace.fileIcon[getCloudFileCategory(attachment)] || icon.cloudSpace.fileIcon.other;
-}
+export { getFileIcon as chatAttachmentIcon } from '@/utils/fileIcon';
 
 function formatSize(bytes: number) {
   const value = Math.max(0, Number(bytes || 0));

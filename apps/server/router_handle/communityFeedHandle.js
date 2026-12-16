@@ -1,3 +1,4 @@
+import { readHtmlPost } from '../util/communityFeed/htmlPosts.js';
 import { savedPostResources } from '../util/communityFeed/saved.js';
 import * as resources from '../util/communityFeed/resources.js';
 import * as images from '../util/communityFeed/images.js';
@@ -8,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { resultData } from '../util/agent/data.js';
 import {
   CommunityFeedError,
+  fail,
+  parseJson,
   capabilities,
   operationReceipt,
   access,
@@ -80,6 +83,12 @@ export const topics = readHandle(topicService.listTopics),
   withdrawPost = handle(posts.withdrawPost),
   deletePost = handle(posts.deletePost),
   moderatePost = handle(posts.moderatePost);
+export const htmlPost = readHandle(readHtmlPost, (req) => ({ id: req.params.id }));
+export const submitHtmlPost = handle(posts.submitPost, (req) => {
+  const input = parseJson(req.body.metadata);
+  if (!input || !req.file) fail('COMMUNITY_HTML_INVALID');
+  return { input, htmlFile: req.file };
+});
 const setPostPinnedHandle = handle(posts.setPostPinned);
 export async function setPostPinned(req, res) {
   if (!(await ensureRootRole(req, res))) return;

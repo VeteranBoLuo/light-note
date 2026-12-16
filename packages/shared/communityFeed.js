@@ -8,6 +8,7 @@ export {
 export const COMMUNITY_FEED_LIMITS = Object.freeze({
   resources: 3,
   images: 9,
+  htmlBytes: 8 * 1024 * 1024,
   imageBytes: 5 * 1024 * 1024,
   title: 80,
   body: 4000,

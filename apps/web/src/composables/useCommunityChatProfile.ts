@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import { useProfileCardOpening } from '@/composables/useProfileCardOpening';
 import { feedGet } from '@/api/communityFeedApi';
 import {
   getCommunityChatMessageAuthorAchievements,
@@ -91,9 +92,8 @@ function normalizePublicProfile(value: CommunityChatAuthorProfile) {
  * 快速切换成员时旧请求覆盖当前名片。
  */
 export function useCommunityChatProfile() {
-  const visible = ref(false);
+  const { visible, open: showCard, close: closeCard } = useProfileCardOpening();
   const actionsProfile = ref<CommunityProfileActionsState | null>();
-  let openingGeneration = 0;
   const openKind = ref<'message' | 'own'>('message');
   const targetMessage = ref<CommunityChatMessage | null>(null);
   const sessionKey = ref(0);
@@ -175,54 +175,45 @@ export function useCommunityChatProfile() {
   }
 
   function openForMessage(message: CommunityChatMessage) {
-    const opening = ++openingGeneration;
     profileGeneration += 1;
     openKind.value = 'message';
     targetMessage.value = message;
     sessionKey.value += 1;
-    visible.value = false;
     resetSecondaryViews();
     profileError.value = false;
     actionsProfile.value = undefined;
     const cached = readCachedProfile(message.publicId);
     if (cached) {
       applyCachedProfile(cached);
-      visible.value = true;
+      showCard();
       return;
     }
     profile.value = null;
-    // 快请求直接展开完整名片。慢请求只打开一次，关闭后迟到的数据不会再打开弹层。
-    let delay: ReturnType<typeof setTimeout>;
-    const skeleton = new Promise<void>((resolve) => { delay = setTimeout(resolve, 150); });
-    void Promise.race([loadPublicProfile().catch(() => undefined), skeleton]).then(() => {
-      clearTimeout(delay);
-      if (opening === openingGeneration) visible.value = true;
-    });
+    showCard(loadPublicProfile());
   }
 
   function openOwnProfile() {
-    openingGeneration += 1;
+    profileGeneration++;
     actionsProfile.value = undefined;
     openKind.value = 'own';
     targetMessage.value = null;
     sessionKey.value += 1;
-    visible.value = true;
     resetSecondaryViews();
     profileError.value = false;
     if (ownProfile.value) {
       profile.value = ownProfile.value.publicPreview;
       profileLoading.value = false;
+      showCard();
       void loadOwnProfile({ force: true }).catch(() => undefined);
       return;
     }
     profile.value = null;
     profileLoading.value = true;
-    void loadOwnProfile().catch(() => undefined);
+    showCard(loadOwnProfile());
   }
 
   function closeProfile(options: { reset?: boolean; clearIdentityCache?: boolean } = {}) {
-    openingGeneration += 1;
-    visible.value = false;
+    closeCard();
     if (!options.reset) return;
     profileGeneration += 1;
     allAchievementsGeneration += 1;

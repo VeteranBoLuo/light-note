@@ -25,7 +25,7 @@
       />
     </div>
     <div class="inspector-reader" v-auto-scrollbar>
-      <BLoading v-if="loading" inline loading :title="t('publicResources.loading')" />
+      <BLoading delayed v-if="loading" inline loading :title="t('publicResources.loading')" />
       <p v-else-if="error" class="inspector-error" role="alert"
         >{{ t(publicResourceErrorKey(error)) }}
         <BButton @click="error === 'PUBLIC_RESOURCE_VERSION_CONFLICT' ? emit('refresh') : load()">{{

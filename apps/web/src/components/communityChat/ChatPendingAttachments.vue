@@ -16,7 +16,7 @@
         <img :src="attachment.url" :alt="t('communityChat.image.pendingAlt')" />
       </BButton>
       <div v-else class="chat-pending-attachment__file">
-        <SvgIcon :src="fileIcon(attachment)" size="28" aria-hidden="true" />
+        <SvgIcon :src="chatAttachmentIcon(attachment)" size="28" aria-hidden="true" />
         <span class="chat-pending-attachment__copy">
           <strong :title="attachment.fileName">{{ attachment.fileName }}</strong>
           <small v-if="attachment.state === 'uploading'">
@@ -60,7 +60,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { getCloudFileCategory } from '@/constants/cloudFileCategory';
+  import { chatAttachmentIcon } from './chatAttachmentPresentation';
 
   withDefaults(
     defineProps<{
@@ -76,11 +76,6 @@
     remove: [attachment: CommunityChatPendingAttachment];
   }>();
   const { t } = useI18n();
-
-  function fileIcon(attachment: CommunityChatPendingAttachment) {
-    const category = getCloudFileCategory(attachment);
-    return icon.cloudSpace.fileIcon[category] || icon.cloudSpace.fileIcon.other;
-  }
 
   function formatSize(bytes: number) {
     const value = Math.max(0, Number(bytes || 0));

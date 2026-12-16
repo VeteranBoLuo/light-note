@@ -1,3 +1,4 @@
+import { requestUuid } from '@/utils/requestUuid';
 import { apiBaseGet, apiBasePost, apiBasePut } from '@/http/request';
 import type {
   CommunityChatAuthorProfile,
@@ -64,6 +65,7 @@ export interface FeedAuthor {
   levelName?: string;
 }
 export interface FeedPost {
+  htmlRevision?: number;
   images?: FeedImage[];
   resources?: FeedResource[];
   publicId: string;
@@ -118,11 +120,16 @@ export async function feedGet<T = any>(
   return response.data;
 }
 /** Keep one request ID for an exact retry, including after an uncertain commit. */
-export function feedOperation(path: string, body: Record<string, any>, method: 'post' | 'put' = 'post') {
-  const input = { ...body, requestId: crypto.randomUUID() };
+export function feedOperation(path: string, body: Record<string, any>, method: 'post' | 'put' = 'post', file?: File) {
+  const input = { ...body, requestId: requestUuid() };
+  const upload = file ? new FormData() : null;
+  if (upload && file) {
+    upload.append('metadata', JSON.stringify(input));
+    upload.append('file', file, 'document.html');
+  }
   return async () => {
     try {
-      const response = await (method === 'put' ? apiBasePut : apiBasePost)('/api/community/' + path, input, {
+      const response = await (method === 'put' ? apiBasePut : apiBasePost)('/api/community/' + path, upload || input, {
         silent: true,
       });
       if (response.status !== 200)
@@ -134,6 +141,14 @@ export function feedOperation(path: string, body: Record<string, any>, method: '
       throw error;
     }
   };
+}
+
+export function getFeedHtml(post: FeedPost, signal?: AbortSignal) {
+  return feedGet<{ document: string; fileName?: string }>(
+    'posts/' + post.publicId + '/html',
+    { revision: post.htmlRevision },
+    { signal },
+  );
 }
 
 export async function uploadFeedImage(file: File, requestId: string): Promise<FeedImage> {

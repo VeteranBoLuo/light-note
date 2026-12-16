@@ -29,6 +29,7 @@
     () => import('@/components/communityChat/ChatUserProfileModal.vue'),
   );
   import { useUserStore } from '@/store';
+  import { useProfileCardOpening } from '@/composables/useProfileCardOpening';
   import { useCommunityChatUnread } from '@/composables/useCommunityChatUnread';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -39,8 +40,8 @@
     { locale, t } = useI18n();
   const authenticated = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const unread = useCommunityChatUnread();
-  const visible = ref(false),
-    loading = ref(false),
+  const { visible, open: showCard, close: closeCard } = useProfileCardOpening();
+  const loading = ref(false),
     failed = ref(false),
     session = ref(0);
   const profile = ref<(PublicUserCard & { feedEnabled: boolean }) | null>(null);
@@ -51,8 +52,7 @@
     id = publicId;
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     session.value++;
-    visible.value = true;
-    void load();
+    showCard(load());
   }
   async function load() {
     request?.abort();
@@ -122,7 +122,8 @@
     if (!open) request?.abort();
   });
   watch([() => user.id, () => user.role, () => user.adminContext?.id], () => {
-    visible.value = false;
+    request?.abort();
+    closeCard();
   });
   onBeforeUnmount(() => request?.abort());
   defineExpose({ open });

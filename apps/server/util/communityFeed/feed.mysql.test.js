@@ -1,3 +1,4 @@
+import { readHtmlPost } from './htmlPosts.js';
 import { ensureMembershipSchema } from '../lifetimeMembership.js';
 import { consumePostReview } from './reviewWorker.js';
 import { communityGrowthMetrics, communityWeekPosts } from './growthMetrics.js';
@@ -181,6 +182,45 @@ describe.skipIf(!socketPath)('P2 real database boundaries', () => {
         `测试成员${u.id}`,
         '{}',
       ]);
+  });
+  it('publishes immutable HTML only as Root, with revision-bound access, pinning and idempotent writes', async () => {
+    const cover = randomUUID();
+    await db.query(
+      "INSERT INTO community_post_images (public_id,owner_id,object_key,content_type,content_hash,file_size,width,height,status) VALUES (?,'root','test','image/png','abc',99,900,300,'ready')",
+      [cover],
+    );
+    const source = '<!doctype html><body><h1>指南</h1><script>document.title="OK"</script></body>';
+    const metadata = postInput({ kind: 'share', fileName: '指南.html', images: [cover], pinned: true });
+    const send = (user, input, document = source) =>
+      submitPost({ user, input, env, db, htmlFile: { buffer: Buffer.from(document) } });
+    await expect(send(A, metadata)).rejects.toMatchObject({ status: 403 });
+    await expect(send({ ...A, role: 'root' }, metadata)).rejects.toMatchObject({ status: 403 });
+    await expect(run(submitPost, ROOT, metadata)).rejects.toMatchObject({ code: 'COMMUNITY_INVALID_INPUT' });
+    for (const html of ['text', '<body><iframe></iframe>', '<body><script src="/other"></script>'])
+      await expect(send(ROOT, metadata, html)).rejects.toMatchObject({ code: 'COMMUNITY_HTML_INVALID' });
+    const post = await send(ROOT, metadata);
+    expect(await send(ROOT, metadata)).toEqual(post);
+    await expect(send(ROOT, metadata, source + 'x')).rejects.toMatchObject({ code: 'COMMUNITY_REQUEST_REUSED' });
+    const [card] = (await run(listPosts, B, {})).items;
+    expect(card).toMatchObject({ pinned: true, htmlRevision: 1, status: 'published' });
+    expect(JSON.stringify(card)).not.toContain('<script>');
+    expect((await run(ownPosts, ROOT, {})).items[0]).toMatchObject({ htmlRevision: 1, pinned: true });
+    const read = (revision, user = B) => readHtmlPost({ user, id: post.publicId, input: { revision }, env, db });
+    expect(await read(1)).toEqual({ document: source });
+    expect((await read(1, ROOT)).fileName).toBe(metadata.fileName);
+    const edit = { postId: post.publicId, expectedRevision: post.revision };
+    await expect(run(submitPost, ROOT, postInput(edit))).rejects.toMatchObject({ code: 'COMMUNITY_CLIENT_UPDATE_REQUIRED' });
+    // Split a multibyte character at the first boundary and exceed the default 4 MiB packet limit.
+    const large = '<body>' + 'a'.repeat(1024 * 1024 - 7) + '轻笺'.repeat(600000) + '</body>';
+    const updated = await send(ROOT, { ...metadata, ...edit, requestId: randomUUID(), pinned: false }, large);
+    await expect(read(1)).rejects.toMatchObject({ status: 404 });
+    const detail = await postDetail({ user: B, id: post.publicId, db, env });
+    expect(detail.pinned).toBe(false);
+    expect((await read(detail.htmlRevision)).document).toBe(large);
+    await run(withdrawPost, ROOT, input({ postId: post.publicId, expectedRevision: updated.revision }));
+    await expect(read(detail.htmlRevision)).rejects.toMatchObject({ status: 404 });
+    await purgeCommunityFeedData(db, new Set(COMMUNITY_FEED_TABLES), ROOT.id);
+    expect((await db.query('SELECT revision_id FROM community_revision_html'))[0]).toHaveLength(0);
   });
   const reviewEnv = { ...env, COMMUNITY_AI_REVIEW_ENABLED: 'true' };
   const reviewSubmit = (values = {}) => submitPost({ user: A, input: postInput(values), env: reviewEnv, db });

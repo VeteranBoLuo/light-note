@@ -48,6 +48,7 @@ const migrations = [
   '20261130_agent_reusable_setup.sql',
   '20261203_api_log_mcp_route_index.sql',
   '20261130_community_post_pinning.sql',
+  '20261216_community_html_posts.sql',
   '20261203_community_chat_expired_previews.sql',
   '20261204_community_direct_messages.sql',
   '20261207_community_direct_conversation_preferences.sql',

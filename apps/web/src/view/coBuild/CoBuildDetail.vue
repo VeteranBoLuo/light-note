@@ -5,12 +5,13 @@
     :class="{ 'is-mobile': bookmark.isMobile, 'is-stacked': !bookmark.isDesktop }"
     v-auto-scrollbar
   >
-    <header v-if="bookmark.isMobile" class="mobile-heading">
-      <BButton icon-only class="mobile-back" :aria-label="t('coBuild.detailBack')" @click="goBack"
-        ><SvgIcon :src="icon.arrow_left" size="20"
-      /></BButton>
-      <span>{{ t('coBuild.detailTitle') }}</span>
-    </header>
+    <MobilePageHeader
+      v-if="bookmark.isMobile"
+      class="mobile-heading"
+      :title="t('coBuild.detailTitle')"
+      :back-label="t('coBuild.detailBack')"
+      @back="goBack"
+    />
     <main class="detail-shell">
       <BButton v-if="!bookmark.isMobile" type="text" class="back-button" @click="goBack">
         <SvgIcon :src="icon.arrow_left" size="17" />{{ t('coBuild.detailBack') }}
@@ -21,7 +22,7 @@
           t('coBuild.retry')
         }}</BButton>
       </div>
-      <div v-if="loading && !detail" class="detail-loading" role="status" :aria-label="t('common.loading')"
+      <div v-if="loading && !detail" v-show="loadingHint" class="detail-loading" role="status" :aria-label="t('common.loading')"
         ><span /><span
       /></div>
       <template v-else-if="detail">
@@ -314,6 +315,8 @@
 </template>
 
 <script setup lang="ts">
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -360,6 +363,7 @@
   const pageRef = ref<HTMLElement | null>(null);
   useDensityScrollAnchor(pageRef);
   const loading = ref(true);
+  const loadingHint = useLoadingHint(() => loading.value);
   const loadError = ref(false);
   const saving = ref(false);
   const voting = ref(false);
@@ -1017,20 +1021,7 @@
       padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) var(--ui-space-32, 32px);
     }
     .mobile-heading {
-      display: grid;
-      grid-template-columns: var(--ui-layout-44, 44px) 1fr var(--ui-layout-44, 44px);
-      align-items: center;
-      height: var(--ui-layout-56, 56px);
-      padding: 0 var(--ui-space-12, 12px);
       background: var(--workspace-content);
-      font-size: var(--ui-font-18, 18px);
-      text-align: center;
-    }
-    .mobile-back.b_btn {
-      width: var(--ui-layout-44, 44px);
-      height: var(--ui-layout-44, 44px);
-      padding: 0;
-      background: transparent;
     }
     .request-article,
     .timeline-column {

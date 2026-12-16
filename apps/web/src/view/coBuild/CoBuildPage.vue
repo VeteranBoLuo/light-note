@@ -1,23 +1,18 @@
 <template>
   <div ref="pageRef" class="co-build-page" :class="{ 'is-mobile': bookmark.isMobile }" v-auto-scrollbar>
-    <header v-if="bookmark.isMobile" class="mobile-heading">
-      <BButton icon-only class="mobile-back" :aria-label="t('common.back')" @click="goBack">
-        <SvgIcon :src="icon.arrow_left" size="20" />
-      </BButton>
-      <h1>{{ t('coBuild.mobileTitle') }}</h1>
-      <div v-if="isRoot" class="mobile-actions">
-        <BActionMenu
-          :items="officialActions"
-          placement="bottom-right"
-          :aria-label="t('coBuild.moreActions')"
-          @select="openSubmit(true)"
-        >
-          <BButton icon-only class="mobile-more" :aria-label="t('coBuild.moreActions')">
-            <SvgIcon :src="icon.common.more" size="20" />
-          </BButton>
-        </BActionMenu>
-      </div>
-    </header>
+    <MobilePageHeader v-if="bookmark.isMobile" class="mobile-heading" :title="t('coBuild.mobileTitle')" @back="goBack">
+      <BActionMenu
+        v-if="isRoot"
+        :items="officialActions"
+        placement="bottom-right"
+        :aria-label="t('coBuild.moreActions')"
+        @select="openSubmit(true)"
+      >
+        <BButton icon-only class="mobile-more" :aria-label="t('coBuild.moreActions')">
+          <SvgIcon :src="icon.common.more" size="20" />
+        </BButton>
+      </BActionMenu>
+    </MobilePageHeader>
 
     <main class="co-build-shell">
       <header class="page-heading">
@@ -126,15 +121,17 @@
           <BButton type="text" :loading="loading" @click="loadData()">{{ t('coBuild.retry') }}</BButton>
         </div>
 
-        <div class="board-content" :aria-busy="loading">
-          <div v-if="loading && !items.length" class="board-loading" role="status" :aria-label="t('common.loading')">
+        <div class="board-content" :aria-busy="boardBusy">
+          <div v-if="boardBusy && !items.length" v-show="boardHint" class="board-loading" role="status" :aria-label="boardHint">
             <div v-for="index in 4" :key="index" class="loading-row" aria-hidden="true"><i /><span /><span /></div>
           </div>
           <div v-else-if="items.length" class="request-list">
+            <BLoading v-if="boardHint" inline loading :title="boardHint" />
             <article
               v-for="item in items"
               :key="item.id"
               class="request-row"
+              :inert="boardBusy || undefined"
               :class="{ 'has-vote': item.moderationStatus === 'published' }"
             >
               <BButton
@@ -143,7 +140,6 @@
                 class="vote-button"
                 :class="{ 'is-voted': Boolean(item.viewerVoted) }"
                 :loading="votingIds.has(item.id)"
-                :disabled="loading"
                 :aria-pressed="Boolean(item.viewerVoted)"
                 :aria-label="
                   t(item.viewerVoted ? 'coBuild.unvoteRequest' : 'coBuild.voteRequest', {
@@ -223,6 +219,9 @@
 </template>
 
 <script setup lang="ts">
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
   import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { getDirectContact } from '@/api/communityDirectApi';
@@ -326,6 +325,9 @@
   ]);
   const activeTab = ref<BoardTab>('public');
   const loading = ref(false);
+  const searchPending = ref(false);
+  const boardBusy = computed(() => loading.value || searchPending.value);
+  const boardHint = useLoadingHint(() => loading.value && !searchPending.value);
   const loadError = ref(false);
   const items = ref<FeatureRequestItem[]>([]);
   const total = ref(0);
@@ -462,21 +464,28 @@
     } catch {
       if (isCurrent()) loadError.value = true;
     } finally {
-      if (isCurrent()) loading.value = false;
+      if (isCurrent()) {
+        if (loadError.value) {
+          items.value = [];
+          total.value = 0;
+        }
+        loading.value = false;
+      }
     }
   }
   function cancelSearch() {
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = null;
+    searchPending.value = false;
   }
   function resetAndLoad() {
     cancelSearch();
     currentPage.value = 1;
-    items.value = [];
-    total.value = 0;
     void loadData();
   }
   function changeTab() {
+    items.value = [];
+    total.value = 0;
     Object.assign(filters, { keyword: '', category: '', progressStatus: '', moderationStatus: '' });
     resetAndLoad();
   }
@@ -484,6 +493,8 @@
     cancelSearch();
     // Invalidate an in-flight query immediately, not only when the debounce expires.
     ++loadGeneration;
+    searchPending.value = true;
+    loadError.value = false;
     searchTimer = setTimeout(resetAndLoad, 350);
   }
   function applyFilters() {
@@ -500,7 +511,6 @@
     returnToBoard();
     cancelSearch();
     currentPage.value = page;
-    items.value = [];
     void loadData();
   }
   function changePageSize(size: number) {
@@ -539,7 +549,7 @@
       openRegister();
       return;
     }
-    if (loading.value || votingIds.value.has(item.id)) return;
+    if (boardBusy.value || votingIds.value.has(item.id)) return;
     const account = user.id;
     const role = user.role;
     const queryGeneration = loadGeneration;
@@ -1015,38 +1025,14 @@
       padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) var(--ui-space-32, 32px);
     }
     .mobile-heading {
-      position: relative;
-      display: flex;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-      min-height: var(--ui-layout-56, 56px);
-      padding: 0 var(--ui-space-12, 12px);
       background: var(--workspace-content);
-      box-sizing: border-box;
     }
-    .mobile-heading h1 {
-      position: absolute;
-      left: 50%;
-      width: calc(100% - var(--ui-layout-120, 120px));
-      transform: translateX(-50%);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      margin: 0;
-      font-size: var(--ui-font-18, 18px);
-      line-height: 1.4;
-      text-align: center;
-    }
-    .mobile-back.b_btn,
     .mobile-more.b_btn {
       flex: none;
       width: var(--ui-layout-44, 44px);
       height: var(--ui-layout-44, 44px);
       padding: 0;
       background: transparent;
-    }
-    .mobile-actions {
-      margin-inline-start: auto;
     }
     .page-heading {
       margin-bottom: var(--ui-space-14, 14px);
