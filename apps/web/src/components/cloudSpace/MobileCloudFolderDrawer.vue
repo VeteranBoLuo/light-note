@@ -28,7 +28,7 @@
         <span class="mobile-cloud-folder-drawer__count">{{ allFileCount }}</span>
       </BButton>
 
-      <BLoading v-if="loading && !folders.length" inline loading :title="t('common.loading')" />
+      <BLoading v-if="loading && !folders.length" inline :loading="!!folderHint" :title="folderHint" />
       <template v-else>
         <DirectoryRows v-slot="{ item: folder, guides }" :branches="folderBranches">
           <div
@@ -100,6 +100,7 @@
   import { directoryBranches } from '@/utils/directoryGuides';
   import { activateDirectoryRow } from '@/utils/activateDirectoryRow';
   import { computed } from 'vue';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
@@ -128,6 +129,7 @@
     toggle: [folderId: string];
   }>();
   const { t } = useI18n();
+  const folderHint = useLoadingHint(() => props.open && props.loading && !props.folders.length);
   const expandedSet = computed(() => new Set(props.expandedIds.map(String)));
   const folderTreeMode = computed(() => props.folders.some((folder) => folder.parentId !== null));
   const visibleFolders = computed(() => flattenCloudFolderTree(props.folders, expandedSet.value));

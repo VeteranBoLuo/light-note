@@ -1,5 +1,7 @@
 import { createApp } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import icon from '@/config/icon';
+import { getFileIcon } from '@/utils/fileIcon';
 import ArchivePreview from './ArchivePreview.vue';
 
 const apiMocks = vi.hoisted(() => ({
@@ -9,9 +11,6 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('@/api/filePreviewApi.ts', () => apiMocks);
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('@/config/icon.ts', () => ({
-  default: { common: { important: 'important', folder: 'folder' }, cloudSpace: { fileIcon: { other: 'file' } } },
-}));
 vi.mock('@/components/base/BasicComponents/BButton.vue', () => ({
   default: { emits: ['click'], template: '<button type="button" @click="$emit(\'click\')"><slot /></button>' },
 }));
@@ -22,7 +21,7 @@ vi.mock('@/components/base/BasicComponents/BLoading.vue', () => ({
   default: { template: '<div class="loading-stub" />' },
 }));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
-  default: { template: '<span class="icon-stub" />' },
+  default: { props: ['src'], template: '<span class="icon-stub" :data-src="src" />' },
 }));
 
 const emptySummary = {
@@ -76,17 +75,20 @@ describe('ArchivePreview', () => {
       .mockResolvedValueOnce({
         directory: 'docs',
         query: '',
-        items: [],
-        total: 0,
+        items: [{ path: 'docs/index.html', name: 'index.html', isDirectory: false, size: 120 }],
+        total: 1,
         nextOffset: null,
         summary: emptySummary,
       });
 
     mountArchive({ fileId: '42' });
     await vi.waitFor(() => expect(document.body.querySelector('.archive-entry-action')).not.toBeNull());
+    const entryIcon = () => document.querySelector('.archive-entry-icon')?.getAttribute('data-src');
+    expect(entryIcon()).toBe(icon.common.folder);
     (document.body.querySelector('.archive-entry-action') as HTMLButtonElement).click();
 
     await vi.waitFor(() => expect(apiMocks.listOwnedArchivePreview).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(entryIcon()).toBe(getFileIcon({ fileName: 'index.html' })));
     expect(apiMocks.listOwnedArchivePreview.mock.calls[1]).toEqual([
       '42',
       { directory: 'docs', query: '', offset: 0, limit: 200 },

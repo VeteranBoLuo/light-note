@@ -63,10 +63,6 @@
   .cloud-folder-breadcrumb__link:not(:disabled):hover {
     color: var(--workspace-file-text);
   }
-  .cloud-folder-breadcrumb__link:not(:disabled):hover > span {
-    text-decoration: underline;
-    text-underline-offset: 0.15em;
-  }
   html.light-note-mobile-rendering .cloud-folder-breadcrumb__link.b_btn {
     min-height: var(--ui-control-32, 32px);
   }

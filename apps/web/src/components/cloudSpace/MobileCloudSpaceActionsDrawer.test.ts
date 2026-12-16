@@ -89,6 +89,7 @@ function mountDrawer(props: Record<string, unknown> = {}) {
           manageFoldersDescription: '新建子级、移动、重命名或删除文件夹',
           sort: '文件排序',
           sortDescription: '排序会作用于全部文件',
+          capacityLabel: '存储空间',
           sortLatest: '最近上传',
           sortEarliest: '最早上传',
           noFoldersToManage: '还没有文件夹，可以从上方新建',
@@ -182,6 +183,16 @@ describe('MobileCloudSpaceActionsDrawer', () => {
     await vi.waitFor(() => expect(onUpload).toHaveBeenCalledOnce());
   });
 
+  it('存储空间通过更多入口打开，等待抽屉退场后再显示详情', async () => {
+    const onStorage = vi.fn();
+    const host = mountDrawer({ onStorage });
+    pageAction(host, '存储空间').click();
+    await nextTick();
+    expect(onStorage).not.toHaveBeenCalled();
+    host.querySelector<HTMLButtonElement>('.end-close')!.click();
+    await vi.waitFor(() => expect(onStorage).toHaveBeenCalledOnce());
+  });
+
   it('在同一个抽屉内切换到命名表单并校验后提交去空格名称', async () => {
     const onCreateFolder = vi.fn();
     const host = mountDrawer({ onCreateFolder });
@@ -189,12 +200,12 @@ describe('MobileCloudSpaceActionsDrawer', () => {
 
     expect(host.querySelector('.drawer-stub')?.getAttribute('data-title')).toBe('云空间操作');
     const actions = host.querySelectorAll<HTMLButtonElement>('.mobile-page-actions__item');
-    expect(actions).toHaveLength(6);
+    expect(actions).toHaveLength(7);
     expect(host.querySelector('.is-create')).toBeNull();
     expect(host.querySelector('.mobile-page-actions__group')?.textContent).toBe('常用入口');
-    expect(actions[3].textContent).toContain('资源中心');
-    expect(actions[4].textContent).toContain('资源整理');
-    expect(actions[5].textContent).toContain('知识工坊');
+    expect(actions[4].textContent).toContain('资源中心');
+    expect(actions[5].textContent).toContain('资源整理');
+    expect(actions[6].textContent).toContain('知识工坊');
     expect(host.textContent).not.toContain('新建子级、移动、重命名或删除文件夹');
 
     pageAction(host, '文件夹管理').click();

@@ -87,6 +87,26 @@ function holdPuts() {
 }
 
 describe('全局上传会话', () => {
+  it('长时间等待慢文件时合并刷新已保存文件，完成后统一刷新目录和容量', async () => {
+    fixture.cloud.fileList = [];
+    fixture.cloud.refreshLoadedFiles = vi.fn().mockResolvedValue(true);
+    store.receiptHost = document.createElement('div');
+    put.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve({} as never), 5000)));
+    const pending = store.enqueue(photos(12));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.progress).toMatchObject({ success: 11, running: true });
+    expect(fixture.cloud.refreshLoadedFiles).toHaveBeenCalledTimes(1);
+    expect(fixture.cloud.refreshAfterFileMutation).not.toHaveBeenCalled();
+    store.dismissReceipt();
+    expect(store.remaining).toBe(1);
+    await finish(pending);
+    expect(fixture.cloud.refreshAfterFileMutation).toHaveBeenCalledTimes(1);
+    const pickerOwner = store.selectionOwner();
+    store.dismissReceipt();
+    expect(store.progress).toBeNull();
+    expect(store.selectionOwner()).toBe(pickerOwner);
+  });
+
   it('自动改名时保留未撞名的原名，并要求确认接口保留两份', async () => {
     const files = ['same.jpg', 'unique.jpg', 'same (1).jpg'].map((name) => new File(['photo'], name));
     post.mockResolvedValueOnce({
@@ -143,8 +163,11 @@ describe('全局上传会话', () => {
     expect(store.collapsed).toBe(true);
     const targets = post.mock.calls
       .filter(([url]) => url.endsWith('/confirmUpload'))
-      .map(([, data]) => (data as any).folderId);
-    expect(targets).toEqual(['folder-a', 'folder-a', 'folder-b']);
+      .flatMap(([, data]) => data.files.map((file: { fileName: string }) => [data.folderId, file.fileName]));
+    expect(targets).toEqual([
+      ...photos(30).map((file) => ['folder-a', file.name]),
+      ...photos(3, 'next').map((file) => ['folder-b', file.name]),
+    ]);
   });
 
   it('超过 5GB 时整个批次不入队、不请求签名，错误保留文件名称', async () => {

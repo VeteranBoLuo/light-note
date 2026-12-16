@@ -44,6 +44,11 @@ async function settled(page, expected) {
   );
   await page.getByRole('button', { name: /^(重试 |Retry )/ }).waitFor();
 }
+async function completed(page, count) {
+  const receipt = page.locator('.upload-receipt');
+  await receipt.getByRole('status').filter({ hasText: new RegExp(`已上传 ${count} 个文件|${count} files? uploaded`) }).waitFor();
+  await page.locator('.upload-progress').waitFor({ state: 'detached' });
+}
 async function checkSingleFile(profile) {
   const single = await open(profile);
   await single.evaluate(() => {
@@ -51,6 +56,7 @@ async function checkSingleFile(profile) {
     void window.__cloudUploadFixture.start(1, ['photo-3.jpg']);
   });
   await single.waitForFunction(() => window.__cloudUploadFixture.controls.active === 1);
+  await single.getByRole('progressbar').waitFor();
   assert.equal(await single.getByRole('progressbar').count(), 1, 'One file has one progress bar');
   const help = single.getByRole('button', { name: /^(上传说明|Upload details)$/ });
   await help.click();
@@ -60,10 +66,14 @@ async function checkSingleFile(profile) {
   assert.equal(await help.getAttribute('aria-expanded'), 'false');
   assert.equal(await single.locator('#cloud-upload-help').count(), 0);
   await settled(single, 0);
-  assert.equal(await single.getByRole('progressbar').count(), 1, 'Failed single file still has one progress bar');
+  assert.equal(await single.getByRole('progressbar').count(), 0, 'Retry state replaces the transfer percentage');
+  await single.locator('.file-status').filter({ hasText: /失败|Failed/ }).waitFor();
+  await single.getByRole('button', { name: /^(收起上传队列|Collapse upload queue)$/ }).click();
+  assert.equal(await single.getByRole('button', { name: /^(重试 |Retry )/ }).count(), 0);
+  await single.getByRole('button', { name: /^(展开上传队列|Expand upload queue)$/ }).click();
   const buttons = await single.locator('.upload-actions').getByRole('button').all();
-  const first = await buttons[0].boundingBox();
-  const second = await buttons[1].boundingBox();
+  const first = await buttons.at(-2).boundingBox();
+  const second = await buttons.at(-1).boundingBox();
   assert(first.x + first.width < second.x || first.y + first.height < second.y, 'Actions are separated');
   const name = `${profile.width}-${profile.theme}-${profile.density || 'mobile'}-${profile.lang || 'zh'}-${profile.renderProfile || 'auto'}`;
   await single.screenshot({ path: join(output, `${name}-single-failed.png`) });
@@ -71,21 +81,13 @@ async function checkSingleFile(profile) {
     Object.assign(window.__cloudUploadFixture.controls, { fail: false, putDelay: 10 });
   });
   await single.getByRole('button', { name: /^(重试 |Retry )/ }).click();
-  await single.getByText(/^(上传完成|Upload complete)$/).waitFor();
-  await single
-    .getByRole('status')
-    .filter({ hasText: /^(已上传 1 个文件|1 file uploaded)$/ })
-    .waitFor();
+  await completed(single, 1);
   assert.equal(await single.getByRole('progressbar').count(), 0, 'Completion shows a result instead of progress');
-  await single.getByRole('button', { name: /^(收起上传队列|Collapse upload queue)$/ }).click();
-  assert.equal(await single.locator('.upload-progress--collapsed .progress-track').count(), 0);
-  await single.getByRole('button', { name: /^(展开上传队列|Expand upload queue)$/ }).click();
-  assert.equal(await single.getByRole('progressbar').count(), 0);
-  await single
-    .locator('.upload-progress')
-    .getByRole('button', { name: /^(关闭|Close)$/ })
-    .click();
-  await single.locator('.upload-progress').waitFor({ state: 'hidden' });
+  const continueUpload = single.locator('.upload-receipt').getByRole('button', { name: /^(继续上传|Upload more)$/ });
+  if (profile.width < 768) await continueUpload.waitFor();
+  else assert.equal(await continueUpload.count(), 0, 'Desktop completion has no duplicate upload action');
+  await single.locator('.upload-receipt').getByRole('button', { name: /^(关闭|Close)$/ }).click();
+  await single.locator('.upload-receipt').waitFor({ state: 'hidden' });
   await single.close();
 }
 try {
@@ -113,12 +115,54 @@ try {
     });
     await page.getByRole('button', { name: /^(重试 |Retry )/ }).click();
     await page.waitForFunction(() => window.__cloudUploadFixture.controls.confirmed.size === 60);
-    await page.getByText(/^(上传完成|Upload complete)$/).waitFor();
+    await completed(page, 60);
     assert.equal(await page.evaluate(() => window.__cloudUploadFixture.controls.puts.length), 61);
     await page.screenshot({ path: join(output, `${name}-done.png`) });
     report.push({ profile, bounds, peak: await page.evaluate(() => window.__cloudUploadFixture.controls.peak) });
     await page.close();
   }
+  for (const profile of [{ width: 1440 }, { width: 390, renderProfile: 'mobile' }]) {
+    const rolling = await open(profile);
+    await rolling.evaluate(() => {
+      const x = window.__cloudUploadFixture;
+      x.controls.fail = false;
+      x.controls.beforePut = async (name) => {
+        if (name === 'movie.mp4') await new Promise((resolve) => { x.finishLast = resolve; });
+      };
+      const files = Array.from({ length: 100 }, (_, i) => new File(['photo'], `photo-${i}.jpg`, { type: 'image/jpeg' }));
+      files[2] = new File(['video'], 'movie.mp4', { type: 'video/mp4' });
+      Object.defineProperty(files[2], 'size', { value: 2 * 1024 ** 3 });
+      void x.upload.enqueue(files, 'album-a');
+    });
+    await rolling.getByText('已保存 99 / 100 个文件', { exact: true }).waitFor();
+    assert.equal(await rolling.locator('.file-progress-item').count(), 1);
+    assert.match(await rolling.locator('.file-progress-item').innerText(), /movie\.mp4/);
+    const stats = await rolling.evaluate(() => {
+      const { peak, puts, batches } = window.__cloudUploadFixture.controls;
+      return { peak, total: puts.length, unique: new Set(puts).size, batches };
+    });
+    assert.deepEqual(stats, { peak: 3, total: 100, unique: 100, batches: [20, 20, 20, 20, 20] });
+    await rolling.screenshot({ path: join(output, `rolling-${profile.width}.png`) });
+    await rolling.evaluate(() => {
+      const x = window.__cloudUploadFixture;
+      x.controls.beforeConfirm = () => new Promise((resolve) => { x.saveLast = resolve; });
+      x.finishLast();
+    });
+    await rolling.getByText('正在保存文件', { exact: true }).waitFor();
+    assert.doesNotMatch(await rolling.locator('.upload-progress').innerText(), /%|B\/s/);
+    await rolling.evaluate(() => window.__cloudUploadFixture.saveLast());
+    await completed(rolling, 100);
+    await rolling.evaluate(() => {
+      const x = window.__cloudUploadFixture;
+      x.controls.failCheck = true;
+      void x.start(1, ['extra.jpg']);
+    });
+    await rolling.getByText('文件未添加', { exact: true }).waitFor();
+    await rolling.locator('.upload-receipt').waitFor({ state: 'detached' });
+    assert.doesNotMatch(await rolling.locator('.upload-progress').innerText(), /已上传 100 个文件/);
+    await rolling.close();
+  }
+
   const page = await open({ controls: '' });
   // 一个稀疏测试文件的硬链接：真实 FileList 与 8MiB 元信息，不复制几千份内容。
   selectionFixtureDir = await mkdtemp(join(tmpdir(), 'lightnote-upload-selection-'));
@@ -165,7 +209,7 @@ try {
   await page.waitForFunction(() => window.__cloudUploadFixture.controls.confirmed.size === 3000, null, {
     timeout: 60000,
   });
-  await page.getByText('上传完成', { exact: true }).waitFor();
+  await completed(page, 3000);
   const result = await page.evaluate(() => {
     const x = window.__cloudUploadFixture.controls;
     const audit = window.__selectionAudit;
@@ -211,7 +255,7 @@ try {
     Object.assign(window.__cloudUploadFixture.controls, { quota: false, fail: false });
   });
   await quota.getByRole('button', { name: /^重试 / }).click();
-  await quota.getByText('上传完成', { exact: true }).waitFor();
+  await completed(quota, 60);
   await quota.close();
 
   const cancel = await open();
@@ -228,7 +272,7 @@ try {
     Object.assign(window.__cloudUploadFixture.controls, { fail: false, putDelay: 5 });
   });
   await cancel.getByRole('button', { name: /^重试 / }).click();
-  await cancel.getByText('上传完成', { exact: true }).waitFor();
+  await completed(cancel, 60);
   await cancel.close();
   const duplicates = await open();
   await duplicates.evaluate(() => {
@@ -238,7 +282,7 @@ try {
   await duplicates.getByText('本次选择或待上传队列中存在同名文件。自动改名后可全部保留，避免照片相互覆盖。').waitFor();
   assert.equal(await duplicates.getByRole('button', { name: '全部覆盖', exact: true }).count(), 0);
   await duplicates.getByRole('button', { name: '仅重名文件自动改名', exact: true }).click();
-  await duplicates.getByText('上传完成', { exact: true }).waitFor();
+  await completed(duplicates, 4);
   assert.deepEqual(await duplicates.evaluate(() => window.__cloudUploadFixture.controls.puts), [
     'same.jpg',
     'same (1).jpg',
@@ -266,7 +310,7 @@ try {
     window.__cloudUploadFixture.user.id = 'another-account';
   });
   await changing.waitForFunction(() => window.__cloudUploadFixture.controls.active === 0);
-  assert.equal(await changing.locator('.upload-progress').count(), 0);
+  await changing.locator('.upload-progress').waitFor({ state: 'detached' });
   assert.equal(await changing.evaluate(() => window.__cloudUploadFixture.controls.puts.length), 3);
   assert.equal(await changing.evaluate(() => window.__cloudUploadFixture.controls.confirmed.size), 0);
   await changing.close();
@@ -291,7 +335,7 @@ try {
     });
     await stale.waitForFunction(() => window.__cloudUploadFixture.controls.active === 1);
     await stale.getByRole('button', { name: '确定', exact: true }).click();
-    await stale.getByText('上传完成', { exact: true }).waitFor();
+    await completed(stale, 1);
     assert.equal(await stale.evaluate(() => window.__cloudUploadFixture.controls.confirmed.size), 1);
     await stale.close();
   }
@@ -324,7 +368,7 @@ try {
   await leaving.evaluate(() => {
     void window.__cloudUploadFixture.start(20, undefined, 'album-b', 60);
   });
-  await leaving.getByText('上传完成', { exact: true }).waitFor();
+  await completed(leaving, 80);
   assert.equal(await leaving.evaluate(() => window.__cloudUploadFixture.controls.confirmed.size), 80);
   assert.equal(await leaving.evaluate(() => window.__cloudUploadFixture.controls.peak), 3);
   assert.deepEqual(await leaving.evaluate(() => [...new Set(window.__cloudUploadFixture.controls.targets)]), [
@@ -348,7 +392,7 @@ try {
     await exiting.waitForFunction(() => window.__cloudUploadFixture.controls.active === 3);
     await exiting.evaluate((name) => window.dispatchEvent(new Event(name)), eventName);
     await exiting.waitForFunction(() => window.__cloudUploadFixture.controls.active === 0);
-    assert.equal(await exiting.locator('.upload-progress').count(), 0);
+    await exiting.locator('.upload-progress').waitFor({ state: 'detached' });
     assert.equal(await exiting.evaluate(() => window.__cloudUploadFixture.controls.confirmed.size), 0);
     await exiting.close();
   }
@@ -370,7 +414,7 @@ try {
     window.__cloudUploadFixture.controls.fail = false;
     void window.__cloudUploadFixture.start(1);
   });
-  await oversized.getByText('上传完成', { exact: true }).waitFor();
+  await completed(oversized, 1);
   assert.equal(await oversized.getByRole('alert').count(), 0);
   await oversized.close();
 
@@ -379,7 +423,7 @@ try {
     { name: 'picked-a.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture a') },
     { name: 'picked-b.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture b') },
   ]);
-  await picker.getByText('上传完成', { exact: true }).waitFor();
+  await completed(picker, 2);
   assert.deepEqual(await picker.evaluate(() => window.__cloudUploadFixture.controls.puts), [
     'picked-a.jpg',
     'picked-b.jpg',
@@ -406,7 +450,7 @@ try {
   });
   await mobileCreate.getByText('Other page', { exact: true }).waitFor();
   await mobileChooser.setFiles([{ name: 'from-create.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') }]);
-  await mobileCreate.getByText('上传完成', { exact: true }).waitFor();
+  await completed(mobileCreate, 1);
   assert.equal(await mobileCreate.locator('input[type=file]').count(), 1);
   assert.deepEqual(await mobileCreate.evaluate(() => window.__cloudUploadFixture.controls.targets), ['album-a']);
   await mobileCreate.close();
@@ -462,7 +506,7 @@ try {
   assert.equal(await mobile.evaluate(() => window.__cloudUploadFixture.controls.puts.length), 205);
   await mobile.screenshot({ path: join(output, 'mobile-append-failed.png') });
   await mobile.getByRole('button', { name: '重试 1 个文件', exact: true }).click();
-  await mobile.getByText('上传完成', { exact: true }).waitFor();
+  await completed(mobile, 205);
   assert.equal(await mobile.evaluate(() => window.__cloudUploadFixture.controls.puts.length), 206);
   assert.equal(await mobile.evaluate(() => window.__cloudUploadFixture.controls.targets.at(-1)), 'album-a');
   await mobile.close();
@@ -480,7 +524,7 @@ try {
   await collision.getByText(/本次选择或待上传队列中存在同名文件/).waitFor();
   assert.equal(await collision.getByRole('button', { name: '全部覆盖', exact: true }).count(), 0);
   await collision.getByRole('button', { name: '仅重名文件自动改名', exact: true }).click();
-  await collision.getByText('上传完成', { exact: true }).waitFor();
+  await completed(collision, 2);
   assert.deepEqual(await collision.evaluate(() => window.__cloudUploadFixture.controls.puts), [
     'same.jpg',
     'same (1).jpg',
@@ -507,7 +551,7 @@ try {
     'Completion of the previous upload must not unlock an unfinished name check',
   );
   await checkingAppend.waitForFunction(() => window.__cloudUploadFixture.controls.confirmed.size === 2);
-  await checkingAppend.getByText('上传完成', { exact: true }).waitFor();
+  await completed(checkingAppend, 2);
   assert.deepEqual(await checkingAppend.evaluate(() => window.__cloudUploadFixture.controls.puts), [
     'photo-0.jpg',
     'photo-1.jpg',

@@ -2,6 +2,7 @@
   <div
     ref="rootRef"
     class="cloud-text-card-preview"
+    :class="'cloud-text-card-preview--' + state.kind"
     style="pointer-events: none"
     aria-hidden="true"
     inert
@@ -9,30 +10,38 @@
     <div v-if="state.loading" class="cloud-text-card-preview__status">
       {{ t('cloudSpace.textPreviewLoading') }}
     </div>
-    <div v-else-if="state.error" class="cloud-text-card-preview__status">
-      {{ t('cloudSpace.previewPanel.loadFailed') }}
+    <div v-else-if="state.error || (!state.html && !state.text)" class="cloud-text-card-preview__status">
+      <SvgIcon :src="getFileIcon(fileInfo)" size="42" aria-hidden="true" />
+      {{ t(state.error ? 'cloudSpace.previewPanel.loadFailed' : 'cloudSpace.textPreviewEmpty') }}
     </div>
-    <iframe
-      v-else-if="state.kind === 'html'"
-      class="cloud-text-card-preview__frame"
-      style="pointer-events: none"
-      :srcdoc="state.html"
-      sandbox=""
-      tabindex="-1"
-      referrerpolicy="no-referrer"
-      title=""
-    />
-    <div
-      v-else-if="state.kind === 'markdown'"
-      class="cloud-text-card-preview__document"
-      v-html="state.html"
-      v-mermaid
-    ></div>
-    <pre v-else class="cloud-text-card-preview__plain">{{ state.text }}</pre>
+    <div v-else class="cloud-text-card-preview__paper">
+      <template v-if="state.kind === 'html'">
+        <div class="cloud-text-card-preview__chrome"><i></i><i></i><i></i></div>
+        <iframe
+          class="cloud-text-card-preview__frame"
+          style="pointer-events: none"
+          :srcdoc="createHtmlPreviewDocument(state.html)"
+          sandbox=""
+          tabindex="-1"
+          referrerpolicy="no-referrer"
+          title=""
+        />
+      </template>
+      <div
+        v-else-if="state.kind === 'markdown'"
+        class="cloud-text-card-preview__document"
+        v-html="state.html"
+        v-mermaid
+      ></div>
+      <pre v-else class="cloud-text-card-preview__plain">{{ state.text }}</pre>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import { getFileIcon } from '@/utils/fileIcon';
+  import { useUiDensity } from '@/composables/useUiDensity';
   import { withForegroundActivity } from '@/http/requestActivity';
   import { readTextPreviewSource } from '@/utils/textPreviewSource';
   import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
@@ -55,9 +64,10 @@
     text: string;
   };
 
-  const props = defineProps<{ fileInfo: CloudTextFile }>();
+  const props = defineProps<{ fileInfo: CloudTextFile; night?: boolean }>();
   const { t } = useI18n();
   const rootRef = ref<HTMLElement | null>(null);
+  const { dimension } = useUiDensity();
   const state = reactive({
     loading: true,
     error: false,
@@ -202,15 +212,23 @@
       element.removeAttribute('target');
     });
     template.content.querySelectorAll('input').forEach((element) => {
+      if (element.type !== 'checkbox') {
+        element.remove();
+        return;
+      }
+      element.closest('li')?.classList.add('preview-task');
       element.setAttribute('disabled', '');
       element.setAttribute('tabindex', '-1');
     });
-    return template.innerHTML;
+    return template.content.textContent?.trim() || template.content.querySelector('input') ? template.innerHTML : '';
   }
 
+  // 沙箱不继承宿主的主题和密度变量，仅传递受控的排版值。
   function createHtmlPreviewDocument(body: string): string {
+    const space = (size: number) => dimension(size) + 'px';
+    const font = (size: number) => dimension(size, 'font') + 'px';
     return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="${props.night ? 'night' : 'day'}">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -220,18 +238,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
       * { box-sizing: border-box; }
-      html, body { margin: 0; min-height: 100%; background: #fff; color: #20232d; }
-      body { padding: 12px 14px 20px; font: 14px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow: hidden; }
-      h1, h2, h3, h4, h5, h6 { margin: 0 0 8px; line-height: 1.3; font-size: 16px; }
-      p, ul, ol, blockquote, pre, table { margin: 0 0 8px; }
-      ul, ol { padding-left: 22px; }
-      li + li { margin-top: 3px; }
-      blockquote { padding-left: 10px; border-left: 3px solid #d9dbe7; color: #626776; }
-      pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-      pre { padding: 8px; border-radius: 6px; background: #f4f5f8; white-space: pre-wrap; }
+      html { background: transparent; color-scheme: light; }
+      html.night { color-scheme: dark; }
+      html, body { margin: 0; overflow: hidden; overflow-wrap: anywhere; }
+      body { padding: ${space(9)} ${space(16)}; font: ${font(13)}/1.58 system-ui, sans-serif; color: #48546e; }
+      h1, h2, h3, h4, h5, h6 { margin: 0 0 ${space(5)}; line-height: 1.35; font-size: ${font(14)}; color: #315ebd; }
+      h1 { font-size: ${font(16)}; color: #1b3f81; }
+      p, ul, ol, blockquote, pre, table { margin: 0 0 ${space(7)}; }
+      ul, ol { padding-left: ${space(18)}; }
+      blockquote { padding-left: ${space(9)}; border-left: ${space(3)} solid #a6c1ec; }
+      pre, code { font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; }
       table { width: 100%; border-collapse: collapse; }
-      th, td { padding: 4px 6px; border: 1px solid #e2e4eb; text-align: left; }
-      input { margin: 0 6px 0 0; vertical-align: -1px; }
+      th, td { padding: ${space(2)} ${space(7)}; border: 1px solid #a6b2c647; text-align: left; }
+      th { background: #8eaff219; }
+      @media(max-width: 190px) { body { font-size: ${font(11)}; padding: ${space(5)} ${space(10)}; } h1 { font-size: ${font(13)}; } :is(h2,h3,h4,h5,h6) { font-size: ${font(12)}; } }
+      .night body { color: #c8cbd7; }
+      .night h1 { color: #e1edff; }
+      .night :is(h2,h3,h4,h5,h6) { color: #b3d1ff; }
     </style>
   </head>
   <body>${body}</body>
@@ -239,9 +262,11 @@
   }
 
   function normalizePlainText(source: string): string {
-    const compact = source.replace(/\s+/g, ' ').trim();
-    if (!compact) return t('cloudSpace.textPreviewEmpty');
-    return compact.length > 360 ? `${compact.slice(0, 360)}…` : compact;
+    const text = source
+      .replace(/\r\n?/g, '\n')
+      .replace(/^(?:[ \t]*\n)+/, '')
+      .trimEnd();
+    return text.length > 360 ? `${text.slice(0, 360)}…` : text;
   }
 
   async function buildPreview(file: CloudTextFile): Promise<PreviewResult> {
@@ -251,12 +276,9 @@
       return { kind, html: '', text: normalizePlainText(source) };
     }
     const safeHtml = await sanitizeDocumentFragment(source, kind);
-    if (!safeHtml.trim()) {
-      return { kind: 'text', html: '', text: t('cloudSpace.textPreviewEmpty') };
-    }
     return {
       kind,
-      html: kind === 'html' ? createHtmlPreviewDocument(safeHtml) : safeHtml,
+      html: safeHtml,
       text: '',
     };
   }
@@ -264,7 +286,7 @@
   function resetState() {
     state.loading = true;
     state.error = false;
-    state.kind = 'text';
+    state.kind = previewKind(props.fileInfo);
     state.html = '';
     state.text = '';
   }
@@ -331,6 +353,7 @@
     },
   );
 
+  resetState();
   onMounted(observeVisibility);
   onBeforeUnmount(() => {
     loadVersion += 1;
@@ -343,97 +366,230 @@
   .cloud-text-card-preview {
     width: 100%;
     height: 100%;
+    box-sizing: border-box;
     overflow: hidden;
-    background: color-mix(in srgb, var(--card-background) 96%, var(--workspace-panel-bg-color));
-    color: var(--text-color);
+    background: var(--workspace-canvas);
+    color: var(--workspace-text);
     user-select: none;
+    font-size: var(--ui-font-13, 13px);
+    padding: var(--ui-space-14, 14px) 6% 0;
+    --paper: var(--workspace-content);
+  }
+
+  // 纸张上叠透明色，移动端和桌面均沿用同一主题底色。
+  .cloud-text-card-preview--html {
+    background: linear-gradient(120deg, rgba(113, 155, 236, 0.1), rgba(113, 155, 236, 0.26)), var(--paper);
+  }
+  .cloud-text-card-preview--markdown {
+    background: linear-gradient(115deg, rgba(97, 92, 237, 0.1), rgba(97, 92, 237, 0.19)), var(--paper);
+  }
+  .cloud-text-card-preview--text {
+    background: linear-gradient(125deg, rgba(202, 172, 112, 0.13), rgba(202, 172, 112, 0.26)), var(--paper);
+    .cloud-text-card-preview__paper {
+      border-top-right-radius: 0;
+      clip-path: polygon(
+        0 0,
+        calc(100% - var(--ui-space-18, 18px)) 0,
+        100% var(--ui-space-18, 18px),
+        100% 100%,
+        0 100%
+      );
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: var(--ui-space-18, 18px);
+        height: var(--ui-space-18, 18px);
+        border-radius: 0 0 0 0.28em;
+        background: rgba(202, 172, 112, 0.34);
+      }
+    }
   }
 
   .cloud-text-card-preview__status {
-    width: 100%;
-    height: 100%;
+    height: calc(100% - var(--ui-space-13, 13px));
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 14px;
+    gap: var(--ui-space-7, 7px);
     color: var(--desc-color);
-    font-size: 12px;
     text-align: center;
+    font-size: var(--ui-font-12, 12px);
   }
-
-  .cloud-text-card-preview__frame,
-  .cloud-text-card-preview__document,
-  .cloud-text-card-preview__plain {
-    width: 100%;
+  .cloud-text-card-preview__paper {
     height: 100%;
-    border: 0;
     overflow: hidden;
+    position: relative;
+    border-radius: 0.62em 0.62em 0 0;
+    box-shadow: var(--surface-card-shadow);
+    background: var(--paper);
+    &::after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0;
+      height: var(--ui-space-16, 16px);
+      background: linear-gradient(transparent, var(--paper));
+    }
   }
-
+  .cloud-text-card-preview__chrome {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-4, 4px);
+    height: var(--ui-space-20, 20px);
+    padding-left: var(--ui-space-13, 13px);
+    border-bottom: 1px solid var(--workspace-border);
+    i {
+      width: var(--ui-space-5, 5px);
+      height: var(--ui-space-5, 5px);
+      border-radius: 50%;
+      background: #f28e7c;
+      &:nth-child(2) {
+        background: #f8c662;
+      }
+      &:last-child {
+        background: #65ca98;
+      }
+    }
+  }
   .cloud-text-card-preview__frame {
     display: block;
-    background: #fff;
-  }
-
-  .cloud-text-card-preview__document {
-    padding: 12px 14px 20px;
-    background: var(--card-background);
-    color: var(--text-color);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .cloud-text-card-preview__document :deep(h1),
-  .cloud-text-card-preview__document :deep(h2),
-  .cloud-text-card-preview__document :deep(h3),
-  .cloud-text-card-preview__document :deep(h4),
-  .cloud-text-card-preview__document :deep(h5),
-  .cloud-text-card-preview__document :deep(h6) {
-    margin: 0 0 7px;
-    font-size: 15px;
-    line-height: 1.3;
-  }
-
-  .cloud-text-card-preview__document :deep(p),
-  .cloud-text-card-preview__document :deep(ul),
-  .cloud-text-card-preview__document :deep(ol),
-  .cloud-text-card-preview__document :deep(blockquote),
-  .cloud-text-card-preview__document :deep(pre),
-  .cloud-text-card-preview__document :deep(table) {
-    margin: 0 0 7px;
-  }
-
-  .cloud-text-card-preview__document :deep(ul),
-  .cloud-text-card-preview__document :deep(ol) {
-    padding-left: 20px;
-  }
-
-  .cloud-text-card-preview__document :deep(pre) {
-    padding: 7px;
-    border-radius: 6px;
-    background: var(--workspace-panel-bg-color);
-    white-space: pre-wrap;
-  }
-
-  .cloud-text-card-preview__document :deep(table) {
+    border: 0;
     width: 100%;
-    border-collapse: collapse;
+    height: 100%;
   }
+  .cloud-text-card-preview__document {
+    padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px) 0;
+    color: var(--workspace-text);
+    line-height: 1.62;
+    overflow-wrap: anywhere;
 
-  .cloud-text-card-preview__document :deep(th),
-  .cloud-text-card-preview__document :deep(td) {
-    padding: 3px 5px;
-    border: 1px solid var(--card-border-color);
-    text-align: left;
+    :deep(h1),
+    :deep(h2),
+    :deep(h3),
+    :deep(h4),
+    :deep(h5),
+    :deep(h6) {
+      margin: 0 0 var(--ui-space-6, 6px);
+      font-size: var(--ui-font-14, 14px);
+      font-weight: 650;
+      line-height: 1.36;
+    }
+    :deep(h1) {
+      border-left: 0.21em solid var(--primary-color);
+      padding-left: var(--ui-space-7, 7px);
+      font-size: var(--ui-font-16, 16px);
+    }
+    :deep(p),
+    :deep(ul),
+    :deep(ol),
+    :deep(blockquote),
+    :deep(pre),
+    :deep(table) {
+      margin: 0 0 var(--ui-space-7, 7px);
+    }
+    :deep(ul),
+    :deep(ol) {
+      padding-left: var(--ui-space-17, 17px);
+    }
+    :deep(li) {
+      line-height: 1.8;
+    }
+    :deep(li.preview-task) {
+      margin-left: calc(-1 * var(--ui-space-17, 17px));
+      list-style: none;
+    }
+    :deep(input[type='checkbox']) {
+      accent-color: var(--primary-color);
+      appearance: none;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 0.22em;
+      border: 1px solid var(--desc-color);
+      opacity: 1;
+      &:checked {
+        background: var(--primary-color);
+        border-color: transparent;
+        &::after {
+          content: '';
+          width: var(--ui-space-6, 6px);
+          height: var(--ui-space-3, 3px);
+          border-left: 1.5px solid white;
+          border-bottom: 1.5px solid white;
+          transform: translateY(-0.06em) rotate(-45deg);
+        }
+      }
+      margin: 0 var(--ui-space-5, 5px) 0 0;
+      vertical-align: middle;
+      width: var(--ui-space-12, 12px);
+      height: var(--ui-space-12, 12px);
+      font-size: inherit;
+    }
+    :deep(blockquote),
+    :deep(pre) {
+      padding: var(--ui-space-3, 3px) var(--ui-space-10, 10px);
+      background: var(--workspace-canvas);
+      border-radius: 0.25em;
+    }
+    :deep(blockquote) {
+      border-left: 0.22em solid var(--primary-color);
+    }
+    :deep(blockquote p) {
+      margin: 0;
+    }
+    :deep(pre) {
+      white-space: pre-wrap;
+    }
+    :deep(table) {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    :deep(th),
+    :deep(td) {
+      padding: var(--ui-space-3, 3px) var(--ui-space-5, 5px);
+      border: 1px solid var(--workspace-border);
+      text-align: left;
+    }
   }
-
   .cloud-text-card-preview__plain {
-    margin: 0;
-    padding: 13px 14px;
+    padding: 0;
+    border: 0;
+    margin: var(--ui-space-11, 11px) var(--ui-space-16, 16px) 0;
     box-sizing: border-box;
-    color: var(--desc-color);
-    font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--workspace-text);
+    font: inherit;
+    font-family: ui-monospace, Menlo, Consolas, 'PingFang SC', monospace;
+    line-height: 1.67;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    tab-size: 4;
+    background: repeating-linear-gradient(
+      transparent 0,
+      transparent calc(1.67em - 1px),
+      #bfb39436 calc(1.67em - 1px),
+      #bfb39436 1.67em
+    );
+  }
+  @media (max-width: 767px) {
+    .cloud-text-card-preview__document :deep(h1) {
+      font-size: var(--ui-font-13, 13px);
+    }
+    .cloud-text-card-preview__document :deep(:is(h2, h3, h4, h5, h6)) {
+      font-size: var(--ui-font-12, 12px);
+    }
+    .cloud-text-card-preview {
+      padding: var(--ui-space-8, 8px) 5% 0;
+      font-size: var(--ui-font-11, 11px);
+    }
+    .cloud-text-card-preview__document {
+      padding: var(--ui-space-8, 8px) var(--ui-space-11, 11px) 0;
+    }
+    .cloud-text-card-preview__plain {
+      margin: var(--ui-space-7, 7px) var(--ui-space-11, 11px) 0;
+    }
+    .cloud-text-card-preview__chrome {
+      height: var(--ui-space-16, 16px);
+    }
   }
 </style>

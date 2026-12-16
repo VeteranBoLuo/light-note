@@ -2,7 +2,7 @@ import axios from 'axios';
 import { apiBasePost } from '@/http/request';
 import { withForegroundActivity } from '@/http/requestActivity';
 import type { CloudUploadResult } from '@/api/cloudFileUploadApi';
-import { cloudUploadMode } from '@lightnote/shared/cloud-upload';
+import { CLOUD_UPLOAD_PART_BYTES, cloudUploadMode } from '@lightnote/shared/cloud-upload';
 import { createCloudMultipartUpload, createCloudPutLimiter } from './cloudMultipartUpload';
 
 export const CLOUD_UPLOAD_CONCURRENCY = 3;
@@ -10,6 +10,7 @@ export const CLOUD_UPLOAD_BATCH_SIZE = 20;
 export const CLOUD_UPLOAD_MOBILE_SELECTION_LIMIT = 100;
 const AUTO_RETRIES = 2;
 const PREVIEW_SIZE = 8;
+const CONFIRM_WINDOW_MS = 250;
 
 export type CloudUploadStatus =
   'queued' | 'preparing' | 'uploading' | 'merging' | 'confirming' | 'retrying' | 'success' | 'error';
@@ -43,10 +44,13 @@ export type CloudUploadSnapshot = {
   success: number;
   failed: number;
   pending: number;
+  saving: number;
+  transferring: number;
+  /** 按字节计算的传输进度，保存结果只看 success。 */
   overall: number;
   speed: number;
   blocked: '' | 'quota' | 'auth';
-  preview: Array<{ id: number; name: string; status: CloudUploadStatus; progress: number }>;
+  preview: Array<{ id: number; name: string; status: CloudUploadStatus; progress: number; uploaded: boolean }>;
 };
 
 function failure(response: any, fallback: string) {
@@ -115,27 +119,34 @@ export function createCloudUploadQueue(
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let transferred = 0;
-  let roundTasks: Task[] | undefined;
+  let appendToRound: ((added: Task[]) => void) | undefined;
   const putSlot = createCloudPutLimiter(CLOUD_UPLOAD_CONCURRENCY);
 
   function snapshot(): CloudUploadSnapshot {
     let success = 0,
       failed = 0,
+      saving = 0,
+      transferring = 0,
       loaded = 0,
       totalBytes = 0;
     const active: Task[] = [],
       errors: Task[] = [],
+      settling: Task[] = [],
       waiting: Task[] = [];
     for (const task of tasks) {
-      // 给零字节文件保留一个进度单位；只有确认入库才贡献完整进度。
+      // 零字节文件在 PUT 返回后记一个传输单位。
       const weight = Math.max(1, task.size);
       totalBytes += weight;
-      loaded += weight * (task.status === 'success' ? 1 : Math.min(task.progress, 99) / 100);
+      loaded += weight * (task.progress / 100);
+      if (task.status === 'uploading' && task.progress < 100) transferring++;
+      if (task.status === 'confirming') saving++;
       if (task.status === 'success') success++;
       else if (task.status === 'error') {
         failed++;
         if (errors.length < PREVIEW_SIZE) errors.push(task);
-      } else if (task.status === 'queued') {
+      } else if (task.status === 'confirming' || task.status === 'merging') {
+        if (settling.length < PREVIEW_SIZE) settling.push(task);
+      } else if (task.status === 'queued' || task.status === 'preparing') {
         if (waiting.length < PREVIEW_SIZE) waiting.push(task);
       } else if (active.length < PREVIEW_SIZE) active.push(task);
     }
@@ -145,14 +156,17 @@ export function createCloudUploadQueue(
       success,
       failed,
       pending: tasks.length - success - failed,
+      saving,
+      transferring,
       overall: totalBytes ? (loaded / totalBytes) * 100 : 0,
       speed: running ? transferred / Math.max(1, (Date.now() - startedAt) / 1000) : 0,
       blocked,
-      preview: [...active, ...errors, ...waiting].slice(0, PREVIEW_SIZE).map((task) => ({
+      preview: [...active, ...errors, ...settling, ...waiting].slice(0, PREVIEW_SIZE).map((task) => ({
         id: task.id,
         name: task.name,
         status: task.status,
         progress: task.progress,
+        uploaded: Boolean(task.uploaded),
       })),
     };
   }
@@ -235,7 +249,7 @@ export function createCloudUploadQueue(
     });
     notify();
   }
-  async function upload(task: Task) {
+  async function upload(task: Task, availableSlots: () => number) {
     if (cloudUploadMode(task.size) === 'invalid') {
       markError([task], new Error('UPLOAD_SIZE_INVALID'));
       return;
@@ -251,13 +265,14 @@ export function createCloudUploadQueue(
               if (disposed || controller?.signal.aborted) return;
               transferred += Math.max(0, loaded - lastLoaded);
               lastLoaded = loaded;
-              task.progress = Math.min(99, (loaded / Math.max(1, task.size)) * 100);
+              task.progress = Math.min(100, (loaded / Math.max(1, task.size)) * 100);
               notify();
             },
             (phase) => {
               task.status = phase;
               notify();
             },
+            availableSlots,
           ),
         );
         assertActive();
@@ -270,8 +285,9 @@ export function createCloudUploadQueue(
           expiresAt: Infinity,
         };
         task.uploaded = true;
-        task.progress = 99;
+        task.progress = 100;
         task.status = 'confirming';
+        notify();
       } catch (error) {
         markError([task], error);
       }
@@ -286,6 +302,7 @@ export function createCloudUploadQueue(
           assertActive();
           if (!task.info || task.status === 'error') throw new Error('UPLOAD_PREPARE_FAILED');
           task.status = 'uploading';
+          task.progress = 0;
           let lastLoaded = 0;
           try {
             await withForegroundActivity(() =>
@@ -301,7 +318,7 @@ export function createCloudUploadQueue(
                     if (disposed || controller?.signal.aborted) return;
                     transferred += Math.max(0, event.loaded - lastLoaded);
                     lastLoaded = event.loaded;
-                    task.progress = Math.min(99, (event.loaded / Math.max(1, event.total || task.size)) * 100);
+                    task.progress = Math.min(100, (event.loaded / Math.max(1, event.total || task.size)) * 100);
                     progressChanged();
                   },
                 }),
@@ -316,8 +333,9 @@ export function createCloudUploadQueue(
             throw error;
           }
           task.uploaded = true;
-          task.progress = 99;
+          task.progress = 100;
           task.status = 'confirming';
+          notify();
         },
         'uploading',
       );
@@ -397,62 +415,139 @@ export function createCloudUploadQueue(
     startedAt = Date.now();
     transferred = 0;
     controller = new AbortController();
-    // 本轮只领取等待项；只有显式重试才重置失败项。上传中追加的批次进入同一轮。
-    const remaining = tasks.filter((task) => task.status === 'queued' || (retryFailed && task.status === 'error'));
-    roundTasks = remaining;
-    remaining.forEach((task) => {
-      task.status = 'queued';
-      if (task.multipart?.wasCancelled()) {
-        task.uploaded = false;
-        task.info = undefined;
-        task.progress = 0;
+    const { signal } = controller;
+    const waiting = new Set<Task>();
+    const small = new Set<Task>();
+    const ready: Task[] = [];
+    let active = 0;
+    let activeLarge = 0;
+    let signing = false;
+    let saving = false;
+    let flush = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wake: (() => void) | undefined;
+
+    // 默认按选择顺序。当前两个名额都在传大文件时，第三个优先给不超过一个分片的小文件。
+    function enqueue(added: Task[]) {
+      for (const task of added) {
+        if (task.multipart?.wasCancelled()) {
+          task.uploaded = false;
+          task.info = undefined;
+          task.progress = 0;
+        }
+        if (task.uploaded) {
+          // 保存失败的原对象只重放确认，不再申请签名或传输。
+          task.status = 'confirming';
+          ready.push(task);
+          flush = true;
+        } else {
+          task.status = 'queued';
+          waiting.add(task);
+          if (task.size <= CLOUD_UPLOAD_PART_BYTES) small.add(task);
+        }
       }
-    });
+      wake?.();
+    }
+    function remove(task: Task) {
+      waiting.delete(task);
+      small.delete(task);
+    }
+    const availableSlots = () => Math.max(1, CLOUD_UPLOAD_CONCURRENCY - (active + waiting.size - 1));
+
+    async function sign(group: Task[]) {
+      signing = true;
+      try {
+        await prepare(group);
+      } catch (error) {
+        markError(group, error);
+      } finally {
+        for (const task of group) if (task.status === 'error') remove(task);
+        signing = false;
+        wake?.();
+      }
+    }
+    async function transfer(task: Task) {
+      const large = !small.has(task);
+      remove(task);
+      active++;
+      if (large) activeLarge++;
+      try {
+        await upload(task, availableSlots);
+        if (task.uploaded) ready.push(task);
+      } catch (error) {
+        markError([task], error);
+      } finally {
+        active--;
+        if (large) activeLarge--;
+        wake?.();
+      }
+    }
+
+    // 只预取下一组短期签名。已签名文件一有空位就开始传输，不等待上一组收尾。
+    function fill() {
+      while (waiting.size && !signal.aborted && !blocked) {
+        const candidates = activeLarge >= CLOUD_UPLOAD_CONCURRENCY - 1 && small.size ? small : waiting;
+        const next = candidates.values().next().value!;
+        if (!next.info && cloudUploadMode(next.size) === 'direct') {
+          if (!signing) {
+            const group: Task[] = [];
+            for (const task of candidates) {
+              if (task.folderId !== next.folderId || group.length === CLOUD_UPLOAD_BATCH_SIZE) break;
+              if (!task.info && cloudUploadMode(task.size) === 'direct') group.push(task);
+            }
+            void sign(group);
+          }
+          break;
+        }
+        if (active >= CLOUD_UPLOAD_CONCURRENCY) break;
+        void transfer(next);
+      }
+    }
+
+    // 确认独立串行，不能混用目标文件夹。正在确认的请求必须等到真实回执，即使用户取消。
+    async function save() {
+      saving = true;
+      let count = 1;
+      while (count < ready.length && count < CLOUD_UPLOAD_BATCH_SIZE && ready[count].folderId === ready[0].folderId)
+        count++;
+      const group = ready.splice(0, count).sort((a, b) => a.id - b.id);
+      if (!ready.length) {
+        clearTimeout(timer);
+        timer = undefined;
+        flush = false;
+      }
+      try {
+        await confirm(group);
+      } finally {
+        saving = false;
+        wake?.();
+      }
+    }
+
+    appendToRound = enqueue;
+    enqueue(tasks.filter((task) => task.status === 'queued' || (retryFailed && task.status === 'error')));
     notify(true);
     try {
-      for (let offset = 0; offset < remaining.length && !blocked;) {
-        assertActive();
-        // 不同批次可以选择不同文件夹；一个确认请求只能含同一目标。
-        let end = offset + 1;
-        while (
-          end < remaining.length &&
-          end - offset < CLOUD_UPLOAD_BATCH_SIZE &&
-          remaining[end].folderId === remaining[offset].folderId
-        )
-          end++;
-        const group = remaining.slice(offset, end);
-        offset = end;
-        // 先恢复上轮已传完但确认失败的对象，不能再次 PUT 或申请新对象键。
-        await confirm(group.filter((task) => task.uploaded));
-        if (blocked) break;
-        const pending = group.filter((task) => !task.uploaded);
-        try {
-          await prepare(pending.filter((task) => !task.info || task.info.expiresAt <= Date.now() + 5000));
-        } catch (error) {
-          markError(pending, error);
-          if (controller.signal.aborted) break;
-          continue;
+      for (;;) {
+        if (!signal.aborted && !blocked) {
+          if (ready.length && !saving && (flush || ready.length >= CLOUD_UPLOAD_BATCH_SIZE || (!waiting.size && !active)))
+            void save();
+          if (ready.length && !flush && !timer)
+            timer = setTimeout(() => {
+              flush = true;
+              wake?.();
+            }, CONFIRM_WINDOW_MS);
+          // 确认变慢时最多再缓冲一批，避免在容量或身份被拒绝前传完整个相册。
+          if (ready.length < CLOUD_UPLOAD_BATCH_SIZE) fill();
         }
-        let cursor = 0;
-        await Promise.all(
-          Array.from({ length: Math.min(CLOUD_UPLOAD_CONCURRENCY, pending.length) }, async () => {
-            while (cursor < pending.length && !controller!.signal.aborted && !blocked) {
-              const task = pending[cursor++];
-              if (task.status !== 'error') await upload(task);
-            }
-          }),
-        );
-        if (!controller.signal.aborted) await confirm(pending.filter((task) => task.uploaded));
+        if (!active && !signing && !saving) break;
+        // 追加、签名、单文件结束或合并窗口到期都可唤醒调度，无需轮询。
+        await new Promise<void>((resolve) => { wake = resolve; });
       }
-    } catch (error) {
-      if (!controller.signal.aborted)
-        markError(
-          remaining.filter((task) => task.status !== 'success'),
-          error,
-        );
     } finally {
+      clearTimeout(timer);
       running = false;
-      roundTasks = undefined;
+      appendToRound = undefined;
       tasks.forEach((task) => {
         if (!['success', 'error'].includes(task.status)) task.status = 'queued';
       });
@@ -476,7 +571,7 @@ export function createCloudUploadQueue(
         progress: 0,
       }));
       tasks.push(...added);
-      roundTasks?.push(...added);
+      appendToRound?.(added);
       notify(true);
     },
     reservedFileNames: () =>

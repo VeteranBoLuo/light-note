@@ -74,6 +74,7 @@ export default defineStore('dom', {
         pendingOnly: boolean;
         folder?: { id: string; name: string };
         searchFileName: string;
+        searchPending: boolean;
         loading: boolean;
         fileError: boolean;
         folderLoading: boolean;
@@ -107,6 +108,7 @@ export default defineStore('dom', {
         id: 'all',
       },
       searchFileName: '',
+      searchPending: false,
       loading: false,
       fileError: false,
       folderLoading: false,
@@ -125,6 +127,13 @@ export default defineStore('dom', {
     includeDescendants: () => useUserStore().preferences.cloudIncludeDescendants === true,
   },
   actions: {
+    beginSearchInput() {
+      // 防抖期间旧请求不可提交，也不把等待输入的时间算入慢请求。
+      this.fileRequestVersion++;
+      this.searchPending = true;
+      this.loading = true;
+      this.loadingMore = false;
+    },
     /**
      * 拉取当前文件夹/筛选下的文件。
      *
@@ -135,6 +144,8 @@ export default defineStore('dom', {
       const append = options.append === true;
       const silent = options.silent === true;
       if (append && (this.loading || this.loadingMore || !this.fileHasMore)) return false;
+      if (silent && this.loading) return false;
+      this.searchPending = false;
 
       const requestVersion = append ? this.fileRequestVersion : ++this.fileRequestVersion;
       const targetPage = append ? this.filePage + 1 : 1;
@@ -165,10 +176,8 @@ export default defineStore('dom', {
           sort: this.fileSort,
         }, { activity: append ? 'incremental' : 'foreground' });
         if (requestVersion !== this.fileRequestVersion) return false;
-        // 校验业务码:失败时保留旧列表并兜底为数组,避免 fileList 被置成 undefined 导致模板 .length 抛错。
         if (res?.status !== 200) {
           if (!append) this.fileError = true;
-          this.fileList = this.fileList ?? [];
           return false;
         }
 
@@ -184,6 +193,11 @@ export default defineStore('dom', {
         return false;
       } finally {
         if (requestVersion === this.fileRequestVersion) {
+          // 切换失败后不能在新目录中操作旧文件。下拉刷新和续页仍保留原列表。
+          if (!append && !silent && this.fileError) {
+            this.fileList = [];
+            this.fileTotal = 0;
+          }
           this.loading = false;
           this.loadingMore = false;
         }
@@ -362,6 +376,7 @@ export default defineStore('dom', {
         id: 'all',
       };
       this.searchFileName = '';
+      this.searchPending = false;
       this.pendingOnly = false;
       this.loading = options.showLoading === true;
       this.fileError = false;

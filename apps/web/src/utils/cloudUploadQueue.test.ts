@@ -49,6 +49,112 @@ async function finish(queue: ReturnType<typeof createCloudUploadQueue>) {
 }
 
 describe('云空间批量上传队列', () => {
+  it('前面连续多个大文件时仍给后面的小文件补位，跨签名批次且不超出并发上限', async () => {
+    const files = photos(64);
+    const largeCount = CLOUD_UPLOAD_BATCH_SIZE + 1;
+    for (const file of files.slice(0, largeCount)) Object.defineProperty(file, 'size', { value: 2 * 1024 ** 3 });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let active = 0, peak = 0;
+    put.mockImplementation(async (_url, file) => {
+      peak = Math.max(peak, ++active);
+      if (file.size > 1024 ** 3) await hold;
+      active--;
+      return {} as never;
+    });
+    const queue = createCloudUploadQueue(files, null, () => {});
+    const run = queue.run();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(queue.results().map((item) => item.taskId)).toEqual(files.slice(largeCount).map((_, i) => i + largeCount));
+    // 小文件清空后，第三个名额也能传大文件。
+    expect(queue.snapshot()).toMatchObject({ running: true, pending: largeCount, transferring: 3 });
+    release();
+    await run;
+    expect(peak).toBe(CLOUD_UPLOAD_CONCURRENCY);
+    expect(queue.snapshot().success).toBe(files.length);
+    expect(put).toHaveBeenCalledTimes(files.length);
+    expect(serial).toBe(files.length);
+    for (const [, body] of post.mock.calls) expect(body.files.length).toBeLessThanOrEqual(CLOUD_UPLOAD_BATCH_SIZE);
+  });
+
+  it('只有一个慢文件在传时，稍后追加到其他目录的文件立即开始并先保存', async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    put.mockImplementationOnce(async () => { await hold; return {} as never; });
+    const queue = createCloudUploadQueue(photos(1), 'video', () => {});
+    const run = queue.run();
+    await vi.advanceTimersByTimeAsync(100);
+    queue.append(photos(23).map((f) => new File([f], 'added-' + f.name)), 'photos');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(queue.snapshot()).toMatchObject({ success: 23, running: true, pending: 1 });
+    const folders = () => post.mock.calls.filter(([url]) => url.endsWith('/confirmUpload')).map(([, b]) => b.folderId);
+    expect(folders()).toEqual(['photos', 'photos']);
+    release();
+    await run;
+    expect(folders()).toEqual(['photos', 'photos', 'video']);
+    expect(new Set(confirmed).size).toBe(24);
+  });
+
+  it('同批慢文件不会卡住先传完的文件，确认回执到达后才计入成功', async () => {
+    let releaseTransfer!: () => void;
+    let releaseSave!: () => void;
+    const transfer = new Promise<void>((resolve) => { releaseTransfer = resolve; });
+    const save = new Promise<void>((resolve) => { releaseSave = resolve; });
+    put.mockImplementation(async (_url, file, options) => {
+      if (file.name === 'photo-11.jpg') {
+        options?.onUploadProgress?.({ loaded: 2, total: 5 } as any);
+        await transfer;
+      }
+      return {} as never;
+    });
+    post.mockImplementation(async (url, data) => {
+      if (url.endsWith('/confirmUpload')) await save;
+      return fixture(url, data);
+    });
+    const changes = vi.fn();
+    const queue = createCloudUploadQueue(photos(12), 'album-a', changes);
+    const run = queue.run();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/confirmUpload')).map(([, data]) => data.files.length)).toEqual([11]);
+    expect(queue.snapshot()).toMatchObject({ success: 0, saving: 11, transferring: 1 });
+    expect(queue.snapshot().preview[0]).toMatchObject({ name: 'photo-11.jpg', progress: 40 });
+    releaseSave();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({
+      success: 11, running: true, preview: [expect.objectContaining({ name: 'photo-11.jpg' })],
+    }));
+    releaseTransfer();
+    await run;
+    expect(confirmed).toHaveLength(12);
+    expect(new Set(confirmed).size).toBe(12);
+    expect(queue.snapshot()).toMatchObject({ success: 12, overall: 100, preview: [] });
+  });
+
+  it('传输与保存并行，前次确认未返回时不并发确认，取消后重试未保存的原对象', async () => {
+    let releaseSave!: () => void;
+    const save = new Promise<void>((resolve) => { releaseSave = resolve; });
+    put.mockImplementation(async (_url, file) => {
+      if (file.name === 'photo-3.jpg') await new Promise((resolve) => setTimeout(resolve, 450));
+      return {} as never;
+    });
+    post.mockImplementation(async (url, data) => {
+      if (url.endsWith('/confirmUpload')) await save;
+      return fixture(url, data);
+    });
+    const queue = createCloudUploadQueue(photos(4), null, () => {});
+    const run = queue.run();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(queue.snapshot()).toMatchObject({ saving: 4, success: 0, running: true });
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/confirmUpload'))).toHaveLength(1);
+    queue.cancel();
+    releaseSave();
+    await run;
+    expect(queue.snapshot()).toMatchObject({ success: 3, pending: 1 });
+    await finish(queue);
+    expect(put).toHaveBeenCalledTimes(4);
+    expect(confirmed).toEqual(['object-1', 'object-2', 'object-3', 'object-4']);
+  });
+
   it('上传中连续追加 30 批各 100 张，并发始终不超过 3，签名/确认每批最多 20 项，预览有界', async () => {
     let active = 0,
       peak = 0,
@@ -213,16 +319,25 @@ describe('云空间批量上传队列', () => {
     expect(put).toHaveBeenCalledTimes(25);
   });
 
-  it('取消时已提交的确认仍按真实结果计成功，其余批次不再启动', async () => {
+  it('取消后不再补位，已提交的确认读取真实结果，提前传完的对象重试时只补确认', async () => {
     const queue = createCloudUploadQueue(photos(25), null, () => {});
+    let startedAtCancel = 0;
     post.mockImplementation(async (url, data) => {
       const result = fixture(url, data);
-      if (url.endsWith('/confirmUpload')) queue.cancel();
+      if (url.endsWith('/confirmUpload') && !startedAtCancel) {
+        startedAtCancel = put.mock.calls.length;
+        queue.cancel();
+      }
       return result;
     });
     await finish(queue);
     expect(queue.snapshot()).toMatchObject({ success: 20, pending: 5, failed: 0 });
-    expect(put).toHaveBeenCalledTimes(20);
+    expect(startedAtCancel).toBeLessThanOrEqual(CLOUD_UPLOAD_BATCH_SIZE + CLOUD_UPLOAD_CONCURRENCY);
+    expect(put).toHaveBeenCalledTimes(startedAtCancel);
+    await finish(queue);
+    expect(put).toHaveBeenCalledTimes(25);
+    expect(new Set(confirmed).size).toBe(25);
+    expect(queue.snapshot().success).toBe(25);
   });
 
   it('同批确认中的单个业务冲突隔离处理，不阻塞其余对象', async () => {

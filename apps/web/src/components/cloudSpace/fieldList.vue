@@ -2,7 +2,12 @@
   <div
     ref="fieldListRef"
     class="field-list"
-    :class="{ 'field-list--batch-mode': batchMode }"
+    :aria-busy="cloud.loading || cloud.loadingMore"
+    :class="{
+      'field-list--batch-mode': batchMode,
+      'field-list--table': viewMode === 'table',
+      'field-list--direct': !showFolder,
+    }"
     @touchstart.passive="pullRefresh.onTouchStart"
     @touchmove="pullRefresh.onTouchMove"
     @touchend.passive="pullRefresh.onTouchEnd"
@@ -11,9 +16,12 @@
   >
     <InlineReceipt v-model="downloadResult" class="download-result" />
     <CloudVirtualGrid
+      ref="fileGrid"
       v-if="viewMode === 'card' && (cloud.loading || cloud.fileList.length)"
       class="file-card-grid"
+      :mobile="bookmark.isMobile"
       :items="cloud.fileList"
+      :inert="cloud.loading || undefined"
       :retained-keys="retainedFileKeys"
       :loading="cloud.loading || cloud.loadingMore"
       :has-more="cloud.fileHasMore"
@@ -30,6 +38,7 @@
           :tabindex="bookmark.isMobile || batchMode ? undefined : 0"
           @select="handleFileAction(item, $event)"
           :key="item.id"
+          @keydown.enter.self.prevent="onCardClick(item)"
           class="file-card"
           :data-cloud-file-id="item.id"
           :class="{
@@ -69,6 +78,7 @@
               :initial="item.imagePreview"
               :original-url="getCloudPreviewType(item) === 'image' ? item.fileUrl : undefined"
               :original-bytes="item.fileSize"
+              :placeholder-icon="getFileIcon(item)"
               class="file-card-thumb"
               :alt="item.fileName"
               loading="lazy"
@@ -83,10 +93,7 @@
             >
               <template #fallback>
                 <div class="file-card-placeholder file-card-placeholder--audio">
-                  <div class="file-card-placeholder-inner">
-                    <SvgIcon :src="icon.cloudSpace.fileIcon.audio" size="34" />
-                    <span>{{ getFilePreviewLabel(item) }}</span>
-                  </div>
+                  <SvgIcon :src="getFileIcon(item)" size="48" aria-hidden="true" />
                 </div>
               </template>
             </ManagedImagePreview>
@@ -99,10 +106,7 @@
             >
               <template #fallback>
                 <div class="file-card-placeholder file-card-placeholder--pdf">
-                  <div class="file-card-placeholder-inner">
-                    <SvgIcon :src="icon.cloudSpace.fileIcon.pdf" size="34" />
-                    <span>{{ getFilePreviewLabel(item) }}</span>
-                  </div>
+                  <SvgIcon :src="getFileIcon(item)" size="48" aria-hidden="true" />
                 </div>
               </template>
             </ManagedImagePreview>
@@ -113,6 +117,7 @@
                 :initial="item.imagePreview"
                 :alt="item.fileName"
                 media-kind="video"
+                :placeholder-icon="getFileIcon(item)"
               >
                 <template #overlay="{ state, hasPreview }">
                   <span v-if="hasPreview" class="file-card-video-play" aria-hidden="true">
@@ -125,11 +130,12 @@
               </ManagedImagePreview>
             </div>
             <div v-else-if="isTextFile(item)" class="file-card-text-preview">
-              <CloudTextCardPreview :file-info="item" />
+              <CloudTextCardPreview :file-info="item" :night="user.currentTheme === 'night'" />
             </div>
             <div v-else class="file-card-placeholder" :class="`file-card-placeholder--${getFileCategory(item)}`">
-              <div class="file-card-placeholder-inner">
-                <svg-icon :src="icon.cloudSpace.fileIcon[getFileCategory(item)]" size="34" />
+              <SvgIcon v-if="getFileFormatIcon(item)" :src="getFileIcon(item)" size="48" aria-hidden="true" />
+              <div v-else class="file-card-placeholder-inner">
+                <SvgIcon :src="getFileIcon(item)" size="34" aria-hidden="true" />
                 <span>{{ getFilePreviewLabel(item) }}</span>
               </div>
             </div>
@@ -141,82 +147,77 @@
               @click.stop="openFilePreview(item)"
               >{{ $t('cloudSpace.batchPreview') }}</BButton
             >
-            <BActionMenu
-              v-if="!batchMode && !bookmark.isMobile"
-              v-slot="{ open }"
-              class="file-card-more"
-              :items="desktopFileActions(item)"
-              :triggers="['click']"
-              placement="bottom-right"
-              :aria-label="$t('common.more')"
-              @click.stop="closeFileContext(item)"
-              @select="handleFileAction(item, $event)"
-            >
-              <BButton
-                class="file-more-button"
-                :class="{ 'file-more--on-cover': usesCornerActionScrim(item) }"
-                :aria-label="$t('common.more')"
-                :aria-expanded="open"
-                aria-haspopup="menu"
-                icon-only
-              >
-                <SvgIcon :src="icon.common.more" size="20" aria-hidden="true" />
-              </BButton>
-            </BActionMenu>
-            <BButton
-              v-else-if="!batchMode"
-              class="file-card-more mobile-file-more"
-              :class="{ 'file-more--on-cover': hasMediaCover(item) }"
-              :aria-label="$t('common.more')"
-              :aria-expanded="mobileFileActionsOpen && mobileActionFile?.id === item.id"
-              aria-haspopup="dialog"
-              @click.stop="openMobileFileActions(item)"
-            >
-              <SvgIcon :src="icon.common.more" size="20" aria-hidden="true" />
-            </BButton>
-            <div
-              v-if="!batchMode && (!bookmark.isMobile || hasMediaCover(item))"
-              class="file-card-overlay"
-              :class="{ 'file-card-overlay--corner': usesCornerActionScrim(item) }"
-            >
-              <BTooltip v-if="!bookmark.isMobile" :title="$t('cloudSpace.download')">
-                <svg-icon
-                  class="overlay-btn"
-                  :src="icon.cloudSpace.download"
-                  size="18"
-                  @click.stop="handleDownloadFile(item)"
-                />
-              </BTooltip>
-            </div>
-          </div>
-          <div class="file-card-body">
-            <div class="file-card-headline">
-              <span class="file-card-type" :class="`file-card-type--${getFileCategory(item)}`">{{
-                getFileTypeLabel(item)
-              }}</span>
+            <div v-if="(!batchMode && (item.isTop || item.isPending)) || isRangeAnchor(item)" class="file-card-flags">
               <PinBadge v-if="item.isTop" />
               <InboxPendingBadge v-if="item.isPending" />
               <span v-if="isRangeAnchor(item)" class="file-range-start">{{
                 $t('resourceSelection.range.startMark')
               }}</span>
-              <span class="file-card-size">{{ formatFileSize(item.fileSize) }}</span>
             </div>
+          </div>
+          <div class="file-card-body">
             <CloudFileCardIdentity
               :file-name="item.fileName"
-              :folder="fileFolder(item)"
-              :folder-path="fileFolderPath(item)"
+              :folder="showFolder ? fileFolder(item) : null"
+              :folder-path="showFolder ? fileFolderPath(item) : []"
               :disabled="batchMode || cloud.loading || selection.busy.value"
               @open-folder="filterFileFolder"
-            />
+            >
+              <template #format>
+                <SvgIcon
+                  v-if="!bookmark.isMobile"
+                  :src="getFileIcon(item)"
+                  size="30"
+                  class="file-format"
+                  aria-hidden="true"
+                />
+              </template>
+              <template #actions>
+                <BActionMenu
+                  v-if="!batchMode && !bookmark.isMobile"
+                  v-slot="{ open }"
+                  class="file-card-more"
+                  :items="desktopFileActions(item)"
+                  :triggers="['click']"
+                  placement="bottom-right"
+                  :aria-label="$t('common.more')"
+                  @click.stop="closeFileContext(item)"
+                  @select="handleFileAction(item, $event)"
+                >
+                  <BButton
+                    class="file-more-button"
+                    :aria-label="$t('common.more')"
+                    :aria-expanded="open"
+                    aria-haspopup="menu"
+                    icon-only
+                  >
+                    <SvgIcon :src="icon.common.more" size="20" aria-hidden="true" />
+                  </BButton>
+                </BActionMenu>
+              </template>
+            </CloudFileCardIdentity>
             <div class="file-card-meta">
-              <span class="meta-label">{{ $t('cloudSpace.uploadTime') }}</span>
-              <span class="text-hidden">{{ item.uploadTime || '-' }}</span>
-            </div>
-            <div class="file-card-meta">
-              <span class="meta-label">{{ $t('cloudSpace.relateTags') }}</span>
-              <span class="text-hidden">{{
-                item.tags?.length ? item.tags.map((tag) => tag.name).join(' / ') : '-'
-              }}</span>
+              <CloudFileTags
+                v-if="!bookmark.isMobile && item.tags?.length"
+                card
+                :tags="item.tags"
+                :batch-mode="batchMode"
+                @select="(tagId, event) => onFileTagClick(item, tagId, event)"
+              />
+              <span class="file-card-stats" :title="item.uploadTime">
+                {{ formatFileSize(item.fileSize) }} · {{ compactTime(item.uploadTime) }}
+              </span>
+              <BButton
+                v-if="bookmark.isMobile && !batchMode"
+                class="mobile-file-more"
+                icon-only
+                :aria-label="$t('common.more')"
+                :aria-expanded="mobileFileActionsOpen && mobileActionFile?.id === item.id"
+                aria-haspopup="dialog"
+                @click.stop="openMobileFileActions(item)"
+              >
+                <SvgIcon :src="icon.common.more" size="20" aria-hidden="true" />
+              </BButton>
             </div>
           </div>
         </BActionMenu>
@@ -249,7 +250,7 @@
       </div>
     </Teleport>
     <div v-if="viewMode === 'table' && !bookmark.isMobile" class="field-header">
-      <div class="flex-align-center-gap" :style="{ width: fieldNameWidth }">
+      <div class="flex-align-center-gap file-name-cell">
         <BTooltip :title="fileSortLabel('fileName')">
           <BButton
             class="field-sort-trigger"
@@ -276,7 +277,7 @@
         </BTooltip>
       </div>
       <div class="default-area" v-if="!bookmark.isMobile">
-        <div>{{ $t('cloudSpace.folder') }}</div>
+        <div v-if="showFolder">{{ $t('cloudSpace.folder') }}</div>
         <div>{{ $t('cloudSpace.relateTags') }}</div>
         <div v-for="column in metadataSortColumns" :key="column.field">
           <BTooltip class="field-sort-tooltip" :title="fileSortLabel(column.field)">
@@ -308,10 +309,12 @@
     </div>
     <BVirtualList
       v-if="viewMode === 'table' && (cloud.loading || cloud.fileList.length)"
+      ref="fileTable"
       class="file-container"
       data-mobile-resource-scroll
       :items="cloud.fileList"
-      :item-height="58"
+      :inert="cloud.loading || undefined"
+      :item-height="bookmark.isMobile ? 68 : 58"
       dynamic-height
       :retained-keys="retainedFileKeys"
       :loading="cloud.loading || cloud.loadingMore"
@@ -343,9 +346,10 @@
           "
           @dragstart="onFileDragStart($event, item)"
           @dragend="onFileDragEnd"
+          @keydown.enter.self.prevent="onListRowClick(item)"
           :key="item.id"
         >
-          <div class="flex-align-center" :style="{ position: 'relative', width: fieldNameWidth }">
+          <div class="flex-align-center file-name-cell">
             <span
               v-if="batchMode"
               class="row-checkbox"
@@ -361,18 +365,35 @@
                 :aria-label="item.fileName"
               />
             </span>
-            <div
-              v-if="!item.isRename"
-              class="file-label flex-align-center"
-              @click.stop="onFileLabelClick(item, $event)"
-            >
-              <svg-icon
-                :src="icon.cloudSpace.fileIcon[getFileCategory(item)]"
-                size="20"
-                style="min-width: var(--ui-layout-20, 20px)"
+            <div v-if="!item.isRename" class="file-label flex-align-center" @click.stop="onListRowClick(item, $event)">
+              <ManagedImagePreview
+                v-if="
+                  !batchMode && (isPreviewableImage(item) || (getFileCategory(item) === 'video' && item.imagePreview))
+                "
+                :source="{ sourceType: 'cloud_file', sourceId: String(item.id) }"
+                :initial="item.imagePreview"
+                :media-kind="getFileCategory(item) === 'video' ? 'video' : undefined"
+                :placeholder-icon="getFileIcon(item)"
+                class="file-list-thumbnail"
+                :alt="item.fileName"
+              >
+                <template #fallback>
+                  <SvgIcon :src="getFileIcon(item)" size="32" aria-hidden="true" />
+                </template>
+              </ManagedImagePreview>
+              <SvgIcon
+                v-else-if="!batchMode"
+                :src="getFileIcon(item)"
+                class="file-format"
+                size="32"
+                aria-hidden="true"
               />
               <div class="file-label-text">
                 <CloudFileName class="file-name" :file-name="item.fileName" />
+                <span class="file-list-summary text-hidden" :title="item.uploadTime">
+                  {{ fileFolder(item)?.name ? fileFolder(item)?.name + ' · ' : ''
+                  }}{{ formatFileSize(item.fileSize) }} · {{ compactTime(item.uploadTime) }}
+                </span>
                 <span v-if="item.isTop || item.isPending || isRangeAnchor(item)" class="file-status-badges">
                   <PinBadge v-if="item.isTop" />
                   <InboxPendingBadge v-if="item.isPending" />
@@ -390,6 +411,7 @@
               :disabled="isFileRenaming(item)"
               @click.stop
               @enter="submitReName(item)"
+              @keydown.esc.stop="cancelRename(item)"
             >
               <template #suffix>
                 <div class="flex-align-center-gap">
@@ -437,30 +459,14 @@
               @click.stop="closeFileContext(item)"
             >
               <BTooltip v-if="!bookmark.isMobile" :title="$t('cloudSpace.download')">
-                <svg-icon
-                  class="download-icon"
-                  :src="icon.cloudSpace.download"
-                  size="20"
+                <BButton
+                  class="file-more-button"
+                  icon-only
+                  :aria-label="$t('cloudSpace.download')"
                   @click="handleDownloadFile(item)"
-                />
-              </BTooltip>
-              <BTooltip :title="$t('common.reName')" v-if="!bookmark.isMobile">
-                <svg-icon
-                  class="download-icon"
-                  :src="icon.cloudSpace.rename"
-                  size="20"
-                  @click="handleReName(item)"
-                  v-click-log="{ module: '云空间', operation: `编辑文件名【${item.fileName}】` }"
-                />
-              </BTooltip>
-              <BTooltip v-if="!bookmark.isMobile" :title="$t('cloudSpace.relateTags')">
-                <svg-icon
-                  class="download-icon"
-                  :src="icon.manage_categoryBtn_tag"
-                  size="20"
-                  @click="openTagDialog(item)"
-                  v-click-log="{ module: '云空间', operation: `打开文件标签配置【${item.fileName}】` }"
-                />
+                >
+                  <SvgIcon :src="icon.cloudSpace.download" size="17" aria-hidden="true" />
+                </BButton>
               </BTooltip>
               <BActionMenu
                 v-if="!bookmark.isMobile"
@@ -485,7 +491,7 @@
             </div>
           </div>
           <div class="default-area" v-if="!bookmark.isMobile">
-            <div :title="fileFolder(item)?.fullPath">
+            <div v-if="showFolder" :title="fileFolder(item)?.fullPath">
               <CloudFolderBreadcrumb
                 v-if="fileFolder(item) && !batchMode"
                 class="file-table-folder"
@@ -504,16 +510,8 @@
                 @select="(tagId, event) => onFileTagClick(item, tagId, event)"
               />
             </div>
-            <div>{{
-              item.fileSize >= 1024 * 1024
-                ? Number(item.fileSize / (1024 * 1024))
-                    .toFixed(1)
-                    .replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' MB'
-                : Number(item.fileSize / 1024)
-                    .toFixed()
-                    .replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' KB'
-            }}</div>
-            <div v-if="!bookmark.isMobile" class="text-hidden" :title="item.uploadTime">{{ item.uploadTime }} </div>
+            <div>{{ formatFileSize(item.fileSize) }}</div>
+            <div class="text-hidden" :title="item.uploadTime">{{ compactTime(item.uploadTime) }}</div>
           </div>
         </BActionMenu>
       </template>
@@ -549,7 +547,7 @@
       >
         {{ $t('cloudSpace.scopeShowDescendants', { count: descendantFileCount }) }}
       </BButton>
-      <BButton v-else-if="hasFileFilters" class="file-empty-action" @click="clearFileFilters">
+      <BButton v-else-if="hasFileFilters" class="file-empty-action" @click="emit('clearFilters')">
         {{ $t('note.clearFilter') }}
       </BButton>
       <BButton
@@ -561,10 +559,10 @@
         {{ $t('cloudSpace.uploadFile') }}
       </BButton>
     </div>
-    <div v-if="cloud.loadingMore" class="file-load-more">
-      <BLoading inline loading :title="$t('common.loading')" />
+    <div v-if="moreHint" class="file-load-more">
+      <BLoading inline loading :title="moreHint" />
     </div>
-    <b-loading :loading="cloud.loading" class="both-center" />
+    <BLoading :loading="!!fileHint" :title="fileHint" class="both-center is-refreshing" />
 
     <BModal
       v-model:visible="batchDownloadChoiceVisible"
@@ -829,7 +827,9 @@
     <MobilePageActionsDrawer
       v-if="bookmark.isMobile"
       v-model:open="mobileFileActionsOpen"
+      plain
       :object-title="mobileActionFile?.fileName || $t('common.more')"
+      :object-icon="mobileActionFile ? getFileIcon(mobileActionFile) : undefined"
       :actions="mobileFileActions"
       @action="handleMobileFileAction"
     />
@@ -933,6 +933,7 @@
   import { useAndroidPullRefresh } from '@/composables/useAndroidPullRefresh';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import icon from '@/config/icon.ts';
+  import { getFileFormatIcon, getFileIcon } from '@/utils/fileIcon';
   import {
     deleteField,
     downloadField,
@@ -948,12 +949,13 @@
   import { submitAndroidBatchDownload } from '@/utils/androidBatchDownload.ts';
   import { submitBrowserBatchDownloads, triggerPreparedBrowserDownload } from '@/utils/browserBatchDownload.ts';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
+  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import dayjs from 'dayjs';
   import { useI18n } from 'vue-i18n';
   import {
     CLOUD_FILE_CATEGORY_LABEL_KEY,
     getCloudPreviewType,
     getCloudFileCategory,
-    isMarkdownFile,
   } from '@/constants/cloudFileCategory.ts';
   import { useRouter } from 'vue-router';
   import { recordOperation } from '@/api/commonApi.ts';
@@ -996,6 +998,7 @@
     'requestUpload',
     'filesDeleted',
     'showDescendants',
+    'clearFilters',
   ]);
 
   // 首屏空状态引导复用页面统一上传选择器，确保容量校验、重名处理和上传进度一致。
@@ -1003,6 +1006,8 @@
     emit('requestUpload');
   }
   const cloud = cloudSpaceStore();
+  const fileHint = useLoadingHint(() => cloud.loading && !cloud.searchPending);
+  const moreHint = useLoadingHint(() => cloud.loadingMore);
   const bookmark = bookmarkStore();
   const transferDockAvailable = ref(false);
   onMounted(() => {
@@ -1062,6 +1067,22 @@
       !cloud.fileError && !cloud.includeDescendants && !hasFileFilters.value && (props.descendantFileCount || 0) > 0,
   );
   const viewMode = computed(() => props.viewMode ?? 'table');
+  const fileTable = ref<InstanceType<typeof BVirtualList> | null>(null);
+  const fileGrid = ref<InstanceType<typeof CloudVirtualGrid> | null>(null);
+  watch(viewMode, async (mode, oldMode, onCleanup) => {
+    const anchor = oldMode === 'card' ? fileGrid.value?.captureFileAnchor() : fileTable.value?.captureScrollAnchor();
+    if (!anchor || !anchor.index || cloud.loading) return;
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    await nextTick();
+    if (cancelled || cloud.loading) return;
+    const index = cloud.fileList.findIndex((file) => String(file.id) === anchor.key);
+    if (index < 0) return;
+    if (mode === 'card') fileGrid.value?.scrollToFile(index);
+    else fileTable.value?.scrollToIndex(index, 'start');
+  });
 
   const batchMode = computed(() => props.batchMode ?? false);
   const foldersById = computed(() => new Map(cloud.folderList.map((folder) => [folder.id, folder])));
@@ -1109,32 +1130,34 @@
   const pinningFileIds = ref(new Set<string>());
   function fileActions(file: any): MobilePageActionItem[] {
     const actions: MobilePageActionItem[] = [
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
+      { key: 'download', label: t('cloudSpace.download'), icon: icon.cloudSpace.download },
+      { key: 'share', label: t('cloudSpace.share'), icon: icon.cloudSpace.share },
+      { key: 'rename', label: t('common.reName'), icon: icon.cloudSpace.rename },
+      { key: 'move', label: t('cloudSpace.moveFile'), icon: icon.cloudSpace.moveFile },
       {
         key: 'pin',
+        dividerBefore: true,
         label: t(file.isTop ? 'common.unpin' : 'common.pin'),
         icon: file.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
         disabled: user.adminContext?.mode === 'readonly' || pinningFileIds.value.has(String(file.id)),
       },
-      { key: 'rename', label: t('common.reName'), icon: icon.cloudSpace.rename },
-      { key: 'download', label: t('cloudSpace.download'), icon: icon.cloudSpace.download },
       { key: 'tags', label: t('cloudSpace.relateTags'), icon: icon.manage_categoryBtn_tag },
-      ...(isAiDocumentFileNameSupported(file.fileName)
-        ? [{ key: 'ai', label: t('cloudSpace.aiUseFile'), icon: icon.ai.organize }]
+      ...(canJoinProject.value
+        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
         : []),
-      { key: 'share', label: t('cloudSpace.share'), icon: icon.cloudSpace.share },
-      { key: 'move', label: t('cloudSpace.moveFile'), icon: icon.cloudSpace.moveFile },
       {
         key: 'inbox',
         label: file.isPending ? t('inbox.removeExisting') : t('inbox.addExisting'),
         icon: icon.contextMenu.inbox,
       },
+      ...(isAiDocumentFileNameSupported(file.fileName)
+        ? [{ key: 'ai', label: t('cloudSpace.aiUseFile'), icon: icon.ai.organize, dividerBefore: true }]
+        : []),
       { key: 'delete', label: t('common.delete'), icon: icon.noteDetail.delete, danger: true, dividerBefore: true },
     ];
     return actions.map((action) => ({
       ...action,
+      iconColor: action.danger ? undefined : action.key === 'ai' ? 'var(--workspace-purple-text)' : 'var(--catalog-color)',
       disabled: action.disabled || (user.adminContext?.mode === 'readonly' && !['download', 'ai'].includes(action.key)),
     }));
   }
@@ -1185,8 +1208,10 @@
     if (!file || !fileActions(file).some((action) => action.key === key && !action.disabled)) return;
     if (key === 'joinProject') joinProject([{ type: 'file', id: String(file.id), title: file.fileName }]);
     else if (key === 'pin') void toggleFilePin(file);
-    else if (key === 'rename') openRenameModal(file);
-    else if (key === 'download') void handleDownloadFile(file);
+    else if (key === 'rename') {
+      if (viewMode.value === 'table' && !bookmark.isMobile) handleReName(file);
+      else openRenameModal(file);
+    } else if (key === 'download') void handleDownloadFile(file);
     else if (key === 'tags') void openTagDialog(file);
     else if (key === 'ai') openFilesInAi([file]);
     else if (key === 'share') void handleShareFile(file.id, file.fileName, file.fileType);
@@ -1236,12 +1261,6 @@
       // 有文件正在重命名时刷新会把输入框里的内容冲掉
       cloud.fileList?.some((item: any) => item?.isRename) !== true,
   });
-
-  function clearFileFilters() {
-    cloud.searchFileName = '';
-    cloud.typeCheckValue = [...CLOUD_FILE_CATEGORY_ORDER];
-    cloud.pendingOnly = false;
-  }
 
   async function toggleFileInbox(file: any) {
     const resource = [{ resourceType: 'file' as const, resourceId: String(file.id) }];
@@ -1506,18 +1525,7 @@
       selectFile(item, event);
       return;
     }
-    if (!bookmark.isMobile) return;
-    recordOperation({ module: '云空间', operation: `预览文件【${item.fileName}】` });
-    emit('previewFile', item);
-  };
-
-  const onFileLabelClick = (item: any, event?: MouseEvent) => {
-    if (batchMode.value) {
-      selectFile(item, event);
-      return;
-    }
-    recordOperation({ module: '云空间', operation: `预览文件【${item.fileName}】` });
-    emit('previewFile', item);
+    if (!item.isRename) openFilePreview(item);
   };
 
   const onFileTagClick = (item: any, tagId: string, event?: MouseEvent) => {
@@ -1631,12 +1639,18 @@
     router.push(`/tag/${tagId}`);
   };
 
-  const fieldNameWidth = computed(() => {
-    if (bookmark.isMobile) {
-      return '100%';
-    }
-    return 'max(42%, var(--ui-layout-240, 240px))';
-  });
+  const showFolder = computed(() => cloud.folder.id === 'all' || cloud.includeDescendants);
+
+  function compactTime(value?: string) {
+    if (!value) return '–';
+    const date = dayjs(value);
+    if (!date.isValid()) return value;
+    const today = dayjs();
+    if (date.isSame(today, 'day')) return t('cloudSpace.uploadToday', { time: date.format('HH:mm') });
+    if (date.isSame(today.subtract(1, 'day'), 'day'))
+      return t('cloudSpace.uploadYesterday', { time: date.format('HH:mm') });
+    return date.format(date.isSame(today, 'year') ? 'MM-DD' : 'YYYY-MM-DD');
+  }
 
   const shareDescVisible = ref(false);
   const shareDescValue = ref('');
@@ -1686,7 +1700,9 @@
   const renamingFileIds = ref<Set<string>>(new Set());
   const renameModalSubmitting = computed(() => isFileRenaming(renameModalFile.value));
   const downloadResult = ref<Receipt | null>(null);
-  watch([() => user.id, () => user.adminContext], () => { downloadResult.value = null; });
+  watch([() => user.id, () => user.adminContext], () => {
+    downloadResult.value = null;
+  });
   const downloadProgress = ref({
     visible: false,
     percent: 0,
@@ -1700,6 +1716,7 @@
 
   function formatFileSize(bytes: number): string {
     if (!bytes || bytes < 0) return '0 KB';
+    if (bytes < 1024) return `${bytes} B`;
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
     return (bytes / 1024).toFixed(0) + ' KB';
   }
@@ -1711,16 +1728,6 @@
   // Older servers send no descriptor for PDFs; those cards keep the plain placeholder.
   function isPdfCover(file: any): boolean {
     return getFileCategory(file) === 'pdf' && !!file.imagePreview;
-  }
-
-  // Media covers can be any colour, and PDF pages are almost always white; keep the action readable on them.
-  function hasMediaCover(file: any): boolean {
-    return (
-      isPreviewableImage(file) ||
-      isPdfCover(file) ||
-      getFileCategory(file) === 'video' ||
-      /\.mp3$/i.test(file?.fileName || '')
-    );
   }
 
   function formatMediaDuration(value?: number | null): string {
@@ -1737,11 +1744,7 @@
   }
 
   function isTextFile(file: any): boolean {
-    return getFileCategory(file) === 'text' && !!file?.fileUrl;
-  }
-
-  function usesCornerActionScrim(file: any): boolean {
-    return hasMediaCover(file) || (isTextFile(file) && isMarkdownFile(file));
+    return getFileCategory(file) === 'text';
   }
 
   function getFilePreviewLabel(file: any): string {
@@ -2535,7 +2538,7 @@
     background: transparent;
   }
   .file-card.b-action-menu-anchor {
-    display: block;
+    display: flex;
   }
 
   @import (reference) '@/assets/css/workspace-surfaces.less';
@@ -2771,34 +2774,70 @@
     transition:
       background-color 0.18s,
       box-shadow 0.18s;
-    &:hover {
-      background: var(--cloud-file-list-row-hover-bg, var(--card-background));
-      .handle-btn {
-        opacity: 1;
-      }
-    }
-
-    &.field-item--selected {
-      background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 7%, var(--card-background));
-      box-shadow: inset 3px 0 0 var(--resource-file-color, #ff8a00);
-
-      &:hover {
-        background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 9%, var(--card-background));
-      }
-    }
+    position: relative;
+    cursor: pointer;
     .handle-btn {
       color: var(--desc-color);
-      opacity: 0;
       position: absolute;
-      right: 8px;
-      z-index: 1;
-      gap: var(--ui-space-10, 10px);
+      right: var(--ui-space-10, 10px);
+      top: 50%;
+      transform: translateY(-50%);
+      gap: var(--ui-space-4, 4px);
       flex-wrap: nowrap;
-      transition: opacity 0.2s;
-      div {
-        cursor: pointer;
-      }
     }
+  }
+  .field-item,
+  .field-header {
+    padding-right: var(--ui-layout-88, 88px);
+  }
+  .file-name-cell {
+    min-width: 0;
+    width: 44%;
+    padding-right: var(--ui-space-12, 12px);
+    box-sizing: border-box;
+  }
+  .field-list--direct .file-name-cell {
+    width: 55%;
+  }
+  .field-list--direct .default-area {
+    grid-template-columns: 1fr 0.78fr 1fr;
+  }
+  .file-list-thumbnail {
+    flex: none;
+    width: var(--ui-layout-36, 36px);
+    height: var(--ui-layout-36, 36px);
+    border-radius: 8px;
+    overflow: hidden;
+    :deep(img) {
+      object-fit: cover;
+    }
+    :deep(.managed-image-preview__badge) {
+      display: none;
+    }
+  }
+  .file-list-summary {
+    display: none;
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 400;
+    color: var(--desc-color);
+    max-width: 100%;
+  }
+  .file-format {
+    flex: none;
+  }
+  .file-label {
+    flex: 1;
+    min-width: 0;
+  }
+  .file-card-flags {
+    position: absolute;
+    top: var(--ui-space-8, 8px);
+    left: var(--ui-space-8, 8px);
+    display: flex;
+    gap: var(--ui-space-4, 4px);
+    padding: var(--ui-space-2, 2px);
+    background: var(--workspace-content);
+    border-radius: 6px;
   }
   .field-item-draggable {
     cursor: grab;
@@ -2807,7 +2846,7 @@
     }
   }
   .edit-file-input {
-    width: min(var(--ui-layout-400, 400px), calc(100% - var(--ui-layout-120, 120px)));
+    width: 100%;
 
     &.edit-file-input--saving {
       :deep(.b-input) {
@@ -2830,10 +2869,8 @@
     white-space: nowrap;
   }
   .file-label {
-    // 桌面端固定为下载、重命名、标签和更多四个操作预留空间，待整理角标不能压到按钮上。
-    width: calc(100% - var(--ui-layout-140, 140px));
-    min-width: 0;
-    align-items: flex-start;
+    align-items: center;
+    font-size: var(--ui-font-14, 14px);
     cursor: pointer;
     gap: var(--ui-space-8, 8px);
     color: var(--text-color);
@@ -2849,6 +2886,7 @@
   }
   .file-name {
     max-width: 100%;
+    flex: 1 1 auto;
   }
   .file-status-badges {
     display: inline-flex;
@@ -2863,7 +2901,7 @@
   }
   .default-area {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.7fr) minmax(0, 0.55fr) minmax(0, 0.9fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.68fr) minmax(0, 0.82fr);
     align-items: center;
     flex: 1;
     min-width: 0;
@@ -2971,26 +3009,36 @@
     flex-wrap: wrap;
     justify-content: flex-end !important;
   }
-  @media (max-width: 1400px) {
+  .compact-table() {
+    .field-header,
     .field-item {
-      .handle-btn {
-        opacity: 1 !important;
-      }
+      padding-left: var(--ui-space-8, 8px);
+    }
+    .file-name-cell,
+    .field-list--direct .file-name-cell {
+      width: 100%;
+      flex: 1;
+    }
+    .field-item .default-area,
+    .field-header .default-area {
+      display: none;
+    }
+    .file-label-text {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .file-name {
+      flex: none;
+    }
+    .file-list-summary {
+      display: block;
     }
   }
-  @media (max-width: 1024px) {
-    .field-header {
-      padding: 0 var(--ui-space-10, 10px) var(--ui-space-10, 10px) var(--ui-space-10, 10px);
-    }
-    .field-item {
-      padding: 0 var(--ui-space-10, 10px);
-      .handle-btn {
-        opacity: 1 !important;
-      }
-    }
-    .edit-file-input {
-      width: calc(100% - var(--ui-layout-92, 92px));
-    }
+  @container (max-width: 820px) {
+    .compact-table();
+  }
+  @media (min-width: 768px) and (max-width: 1150px) {
+    .compact-table();
   }
   @media (max-width: 767px) {
     .field-list {
@@ -3005,33 +3053,28 @@
     .batch-download-choice__option.b_btn {
       min-height: var(--ui-layout-92, 92px);
     }
-    .file-label {
-      // 为更多操作保留触控空间，状态另起一行，避免挤占文件名。
-      width: calc(100% - var(--ui-layout-54, 54px));
-      display: grid;
-      /* ui-density-fixed: 仅手机媒体规则使用的文件图标列，移动布局固定标准尺寸。 */
-      grid-template-columns: 20px minmax(0, 1fr);
-      padding: var(--ui-space-6, 6px) 0;
+    .compact-table();
+    .field-item {
+      min-height: var(--mobile-row-min-height);
+      contain-intrinsic-size: var(--mobile-row-min-height);
+      padding: var(--ui-space-10, 10px) var(--ui-layout-54, 54px) var(--ui-space-10, 10px) var(--ui-space-6, 6px);
+      .handle-btn {
+        right: 0;
+      }
     }
-    .field-item--batch .file-label {
-      flex: 1;
-      min-width: 0;
-      margin-right: var(--ui-space-60, 60px);
+    .field-item--batch {
+      padding-right: var(--ui-layout-64, 64px);
+    }
+    .field-item--selected {
+      border-radius: 8px;
+      border-bottom: var(--ui-space-3, 3px) solid var(--workspace-open-canvas);
+    }
+    .file-label {
+      font-size: var(--ui-font-15, 15px);
     }
     .batch-preview-button.b_btn {
       min-height: var(--ui-control-44, 44px);
       min-width: var(--ui-control-44, 44px);
-    }
-    .file-status-badges {
-      flex-basis: 100%;
-    }
-    .field-item--selected {
-      background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 4%, var(--card-background));
-      box-shadow: inset 2px 0 0 color-mix(in srgb, var(--resource-file-color, #ff8a00) 55%, transparent);
-
-      &:hover {
-        background: color-mix(in srgb, var(--resource-file-color, #ff8a00) 5%, var(--card-background));
-      }
     }
   }
   .file-tags-cell {
@@ -3046,7 +3089,7 @@
   // ── 卡片视图 ──
   .file-card-grid {
     display: block;
-    padding: var(--ui-space-14, 14px);
+    padding: 0;
     box-sizing: border-box;
     overflow-y: auto;
     height: 100%;
@@ -3062,7 +3105,8 @@
   .file-card {
     display: flex;
     flex-direction: column;
-    min-height: var(--ui-card-278, 278px);
+    min-width: 0;
+    box-sizing: border-box;
     border-radius: 13px;
     border: 1px solid var(--surface-border-color);
     cursor: pointer;
@@ -3236,82 +3280,13 @@
   .file-card-text-preview {
     width: 100%;
     height: 100%;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    background: color-mix(in srgb, var(--bl-input-noBorder-bg-color) 90%, #111318 10%);
-    border-top: 1px solid color-mix(in srgb, var(--folder-list-border-color) 80%, transparent);
   }
-
-  .file-card-text-preview :deep(.cloud-text-card-preview) {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  [data-theme='night'] .file-card-text-preview {
-    background: color-mix(in srgb, #1a1c22 86%, var(--bl-input-noBorder-bg-color) 14%);
-    border-top-color: color-mix(in srgb, #3b3f4a 78%, transparent);
-  }
-
-  .file-card:hover .file-card-overlay,
-  .file-card:focus-within .file-card-overlay,
-  .file-card-more.is-menu-open + .file-card-overlay {
-    opacity: 1;
-  }
-  .file-card:hover .file-card-more,
-  .file-card:focus-within .file-card-more,
-  .file-card-more.is-menu-open {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  .file-card-overlay {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    display: flex;
-    align-items: flex-start;
-    justify-content: flex-end;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-8, 8px);
-    padding-right: calc(var(--ui-space-4, 4px) + var(--ui-layout-28, 28px));
-    opacity: 0;
-    transition: opacity 0.2s ease;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.3) 0%, transparent 40%);
-    pointer-events: none;
-  }
-  .file-card-overlay--corner {
-    background: radial-gradient(
-      ellipse var(--ui-layout-92, 92px) var(--ui-layout-58, 58px) at top right,
-      var(--cloud-file-cover-action-scrim) 50%,
-      transparent
-    );
-  }
-
-  .overlay-btn {
-    color: var(--cloud-file-cover-action-color);
-    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5));
-    cursor: pointer;
-    transition: transform 0.18s ease;
-    pointer-events: auto;
-    &:hover {
-      transform: scale(1.15);
-    }
-  }
-
   .file-card-more {
-    position: absolute;
-    top: var(--ui-space-4, 4px);
-    right: var(--ui-space-4, 4px);
-    z-index: 2;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
+    flex: none;
+    margin-top: calc(-1 * var(--ui-space-4, 4px));
+    margin-right: calc(-1 * var(--ui-space-6, 6px));
+    color: var(--desc-color);
   }
-
   .mobile-file-more.b_btn {
     width: var(--ui-layout-44, 44px);
     min-width: var(--ui-layout-44, 44px);
@@ -3321,92 +3296,21 @@
     background: transparent;
     color: var(--text-color);
   }
-  .file-more--on-cover.b_btn {
-    color: var(--cloud-file-cover-action-color);
-
-    &:focus-visible {
-      outline-color: currentColor;
-    }
-
-    &:active,
-    &[aria-expanded='true'] {
-      background: var(--cloud-file-cover-action-active-bg);
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .file-more--on-cover.b_btn:hover {
-      background: var(--cloud-file-cover-action-active-bg);
-    }
-  }
-
-  .rename-modal-input {
-    margin-bottom: var(--ui-space-16, 16px);
-  }
-  .rename-modal-field {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-    margin-bottom: var(--ui-space-16, 16px);
-  }
-  .rename-modal-field .rename-modal-input {
-    margin-bottom: 0;
-    flex: 1;
-  }
-  .rename-modal-ext {
-    font-size: var(--ui-font-14, 14px);
-    color: #888;
-    white-space: nowrap;
-  }
-  .rename-modal-actions {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    justify-content: flex-end;
-  }
-
-  .overlay-menu {
-    pointer-events: auto;
-  }
-
   .file-card-body {
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px) var(--ui-space-13, 13px);
+    padding: var(--ui-space-13, 13px) var(--ui-space-14, 14px);
     box-sizing: border-box;
+    min-height: var(--ui-layout-124, 124px);
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-7, 7px);
-    min-height: var(--ui-layout-136, 136px);
+    flex: 1;
+    gap: var(--ui-space-6, 6px);
   }
-
-  .file-card-headline {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
+  .file-card:focus-visible,
+  .field-item:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
   }
-
-  .file-card-type {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--ui-space-2, 2px) var(--ui-space-8, 8px);
-    border-radius: 999px;
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 600;
-    color: color-mix(in srgb, var(--resource-file-color) 86%, var(--desc-color));
-    background: color-mix(in srgb, var(--resource-file-color) 9%, transparent);
-  }
-
-  .file-card-size {
-    margin-left: auto;
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
-    font-weight: 600;
-    opacity: 0.86;
-    max-width: 46%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .file-empty-state {
     min-height: 0;
     flex: 1;
@@ -3448,55 +3352,53 @@
   }
 
   .file-card-meta {
-    font-size: var(--ui-font-12, 12px);
-    color: var(--desc-color);
     display: flex;
     align-items: center;
-    gap: var(--ui-space-8, 8px);
-    line-height: 1.4;
+    margin-top: auto;
     min-width: 0;
-    min-height: var(--ui-layout-18, 18px);
+    gap: var(--ui-space-6, 6px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    white-space: nowrap;
+  }
+  .file-card-stats {
+    margin-left: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .file-card-meta .cloud-file-tags {
+    flex: 1 1 0;
   }
 
-  .meta-label {
-    flex: 0 0 auto;
-    color: var(--text-color);
-    opacity: 0.78;
-    font-weight: 600;
-  }
-
-  @media (max-width: 1400px) {
-    .file-card-overlay {
-      opacity: 1;
-    }
-    .file-card-more {
-      opacity: 1;
-      pointer-events: auto;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .field-list {
-      min-width: 0;
-    }
-    .file-card-grid {
-      padding: var(--ui-space-10, 10px);
-    }
-
-    .file-card {
-      min-height: var(--ui-layout-260, 260px);
-    }
-
+  @media (max-width: 767px) {
     .file-card-cover {
-      height: var(--ui-layout-128, 128px);
+      height: var(--ui-layout-96, 96px);
+    }
+    .file-card-body {
+      min-height: var(--ui-layout-104, 104px);
+      padding: var(--ui-space-8, 8px) var(--ui-space-9, 9px);
+    }
+    .file-card-meta {
+      font-size: var(--ui-font-11, 11px);
+      gap: 0;
+    }
+    .file-card-stats {
+      margin-left: 0;
+    }
+    .file-card-meta .mobile-file-more {
+      flex: none;
+      margin: calc(-1 * var(--ui-space-12, 12px)) calc(-1 * var(--ui-space-9, 9px)) calc(-1 * var(--ui-space-8, 8px))
+        auto;
     }
   }
-
   .batch-preview-button {
     flex: 0 0 auto;
   }
   .row-batch-preview {
     position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
     right: var(--ui-space-8, 8px);
   }
   .card-batch-preview {

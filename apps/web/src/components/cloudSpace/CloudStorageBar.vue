@@ -1,124 +1,117 @@
 <template>
-  <BPopover
-    v-bind="$attrs"
-    v-model:open="detailsOpen"
-    trigger="click"
-    placement="bottom-right"
-    overlay-class-name="cloud-storage-popover"
+  <BButton
+    v-if="!mobile"
+    class="storage-usage"
+    :class="statusClass"
+    :aria-label="t('cloudSpace.storageDetailsAria', { percent: usagePercent })"
+    aria-haspopup="dialog"
+    @click="openDetails()"
   >
-    <BButton
-      class="storage-usage"
-      :class="[statusClass, { 'storage-usage--compact': compact }]"
-      :aria-label="t('cloudSpace.storageDetailsAria', { percent: usagePercent })"
+    <img src="/brand-scenes/cloud-object.webp" alt="" class="storage-art" />
+    <span class="storage-title">{{ t('cloudSpace.capacityLabel') }}</span>
+    <span class="storage-percent">{{ t('cloudSpace.storageUsed') }} {{ usagePercent }}%</span>
+    <span
+      class="storage-bar"
+      role="progressbar"
+      :aria-label="t('cloudSpace.storageUsed')"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="Math.round(usagePercent)"
     >
-      <div class="storage-head">
-        <span class="storage-title">{{ t('cloudSpace.hasUsedSpace') }}</span>
-        <div class="storage-meta">
-          <span class="storage-value">{{ formattedUsed }} / {{ formattedMax }}</span>
-          <span class="storage-percent">{{ usagePercent }}%</span>
-        </div>
-      </div>
-      <div
-        class="storage-bar"
-        role="progressbar"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="Math.round(usagePercent)"
-      >
-        <div class="storage-bar-fill" :style="{ width: `${usagePercent}%` }"></div>
-      </div>
-      <div v-if="statusLabel" class="storage-status" role="status">
-        <SvgIcon :src="icon.message.warning" size="12" aria-hidden="true" />
-        {{ statusLabel }}
-      </div>
-    </BButton>
-
-    <template #content>
-      <section class="storage-detail-panel" :aria-label="t('cloudSpace.storageDetailsTitle')">
-        <header class="storage-detail-header">
-          <div class="storage-detail-icon" aria-hidden="true">
-            <SvgIcon :src="icon.growth.storage" size="19" />
-          </div>
-          <div>
-            <h3>{{ t('cloudSpace.storageDetailsTitle') }}</h3>
-            <p :class="{ 'is-shortfall': quotaShortfallMb > 0 }">{{ detailStatusText }}</p>
-          </div>
+      <span class="storage-bar-fill" :style="{ width: `${usagePercent}%` }"></span>
+    </span>
+    <span class="storage-value"
+      >{{ formattedUsed }} / {{ formattedMax }} <SvgIcon :src="icon.arrow_right" size="11" aria-hidden="true"
+    /></span>
+    <span v-if="statusLabel" class="storage-status" role="status">{{ statusLabel }}</span>
+  </BButton>
+  <BModal
+    v-model:visible="detailsOpen"
+    :title="t('cloudSpace.storageDetailsTitle')"
+    width="var(--ui-layout-460, 460px)"
+    :show-footer="false"
+  >
+    <section class="storage-detail-panel" :aria-label="t('cloudSpace.storageDetailsTitle')">
+      <div class="storage-overview">
+        <header class="storage-balance">
+          <img class="balance-art" src="/brand-scenes/cloud-object.webp" alt="" />
+          <span>{{ t('cloudSpace.storageRemaining') }}</span>
+          <strong>{{ formattedRemaining }}</strong>
+          <span v-if="!quotaShortfallMb" class="balance-status" :class="storageStatus">{{ detailStatusText }}</span>
         </header>
-
-        <div class="storage-detail-summary">
-          <div>
-            <span>{{ t('cloudSpace.storageUsed') }}</span>
-            <strong>{{ formattedUsed }}</strong>
-          </div>
-          <div>
-            <span>{{ t('cloudSpace.storageRemaining') }}</span>
-            <strong>{{ formattedRemaining }}</strong>
-          </div>
-          <div>
-            <span>{{ t('cloudSpace.storageTotal') }}</span>
-            <strong>{{ formattedMax }}</strong>
-          </div>
+        <p v-if="quotaShortfallMb" class="storage-shortfall" role="status">{{ detailStatusText }}</p>
+        <div class="usage-totals">
+          <span
+            >{{ t('cloudSpace.storageUsed') }} <b>{{ formattedUsed }}</b> · {{ usagePercent }}%</span
+          >
+          <span
+            >{{ t('cloudSpace.storageTotal') }} <b>{{ formattedMax }}</b></span
+          >
         </div>
-
-        <div class="storage-shared-note">
-          <SvgIcon :src="icon.message.info" size="14" aria-hidden="true" />
-          <span>{{ t('cloudSpace.storageSharedHint') }}</span>
+        <div class="usage-meter" aria-hidden="true">
+          <span v-if="usageRatio" :style="{ width: `${usageRatio * 100}%` }">
+            <i :style="{ width: `${trashShare}%` }"></i>
+          </span>
         </div>
-
-        <div class="storage-location-breakdown">
-          <div>
-            <span>{{ t('cloudSpace.storageActiveFiles') }}</span>
-            <strong>{{ formattedActiveSpace }}</strong>
-          </div>
-          <div>
-            <span>{{ t('cloudSpace.storageTrashFiles') }}</span>
-            <strong>{{ formattedTrashSpace }}</strong>
-          </div>
+        <div class="usage-legend">
+          <span
+            >{{ t('cloudSpace.storageActiveFiles') }}<b>{{ formattedActiveSpace }}</b></span
+          >
+          <span
+            >{{ t('cloudSpace.storageTrashFiles') }}<b>{{ formattedTrashSpace }}</b></span
+          >
         </div>
+      </div>
 
-        <BLoading v-if="growthLoading && !growth" inline loading :title="t('cloudSpace.storageLoading')" />
-        <div v-else-if="growth" class="storage-detail-breakdown">
-          <div>
-            <span>{{ t('cloudSpace.storageLevelCapacity', { level: growth.level }) }}</span>
-            <strong>{{ formattedBaseCapacity }}</strong>
-          </div>
-          <div>
-            <span>{{ t('cloudSpace.storagePermanentBonus') }}</span>
-            <strong class="is-bonus">+{{ formattedBonusCapacity }}</strong>
-          </div>
-        </div>
-
-        <div class="storage-detail-actions">
-          <BButton class="storage-option" @click="goToGrowthTasks">
-            <span class="storage-option-icon is-level" aria-hidden="true">
-              <SvgIcon :src="icon.growth.level" size="17" />
-            </span>
-            <span class="storage-option-copy">
-              <strong>{{ t('cloudSpace.storageUpgradeTitle') }}</strong>
-              <small>{{ upgradeDescription }}</small>
-            </span>
-            <SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
-          </BButton>
-
-          <BButton class="storage-option" @click="openAcquire">
-            <span class="storage-option-icon is-shop" aria-hidden="true">
-              <SvgIcon :src="icon.growth.coin" size="17" />
-            </span>
-            <span class="storage-option-copy">
-              <strong>{{ t('cloudSpace.storageAcquireTitle') }}</strong>
-              <small>{{ t('cloudSpace.storageAcquireDescription') }}</small>
-            </span>
-            <SvgIcon :src="icon.arrow_right" size="13" aria-hidden="true" />
-          </BButton>
-        </div>
-
-        <BButton class="storage-cleanup" @click="goToTrash">
+      <div class="storage-cleanup-row">
+        <span>{{ t('cloudSpace.storageSharedHint') }}</span>
+        <BButton type="text" class="storage-cleanup" @click="goToTrash">
           {{ t('cloudSpace.storageCleanup') }}
           <SvgIcon :src="icon.arrow_right" size="12" aria-hidden="true" />
         </BButton>
-      </section>
-    </template>
-  </BPopover>
+      </div>
+
+      <div class="storage-detail-actions">
+        <div class="storage-heading">
+          <h3>{{ t('cloudSpace.storageSources') }}</h3>
+          <BLoading v-if="growthLoading && !growth" inline loading :title="t('cloudSpace.storageLoading')" />
+        </div>
+        <BButton type="ghost" class="storage-option" @click="goToGrowthTasks">
+          <span class="storage-option-icon" aria-hidden="true">
+            <SvgIcon :src="icon.growth.level" size="21" />
+          </span>
+          <span class="storage-option-copy">
+            <span class="storage-option-title">
+              <strong>{{
+                growth
+                  ? t('cloudSpace.storageLevelCapacity', { level: growth.level })
+                  : t('cloudSpace.storageUpgradeTitle')
+              }}</strong>
+              <b v-if="growth">{{ formattedBaseCapacity }}</b>
+            </span>
+            <small>{{ upgradeDescription }}</small>
+          </span>
+          <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+        </BButton>
+
+        <BButton type="ghost" class="storage-option" @click="openAcquire">
+          <span class="storage-option-icon is-shop" aria-hidden="true">
+            <SvgIcon :src="icon.growth.coin" size="21" />
+          </span>
+          <span class="storage-option-copy">
+            <span class="storage-option-title">
+              <strong>{{
+                growth ? t('cloudSpace.storagePermanentBonus') : t('cloudSpace.storageAcquireTitle')
+              }}</strong>
+              <b v-if="growth">{{ growth.spaceBonusMb ? '+' : '' }}{{ formattedBonusCapacity }}</b>
+            </span>
+            <small>{{ t('cloudSpace.storageAcquireDescription') }}</small>
+          </span>
+          <SvgIcon :src="icon.arrow_right" size="14" aria-hidden="true" />
+        </BButton>
+      </div>
+    </section>
+  </BModal>
   <EntitlementAcquireModal v-model:visible="acquireVisible" asset="storage" />
 </template>
 
@@ -139,21 +132,12 @@
   import icon from '@/config/icon';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import BPopover from '@/components/base/BasicComponents/BPopover.vue';
+  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import EntitlementAcquireModal from '@/components/support/EntitlementAcquireModal.vue';
 
-  // 容量入口与权益弹窗是两个根节点，外部布局属性统一透传给可见的 BPopover 触发器。
-  defineOptions({ inheritAttrs: false });
-
-  withDefaults(
-    defineProps<{
-      compact?: boolean;
-    }>(),
-    {
-      compact: false,
-    },
-  );
+  defineProps<{ mobile?: boolean }>();
 
   const cloud = cloudSpaceStore();
   const router = useRouter();
@@ -166,6 +150,7 @@
   const usageRatio = computed(() => getCloudStorageUsageRatio(cloud.usedSpace, cloud.maxSpace));
 
   const usagePercent = computed(() => Number((usageRatio.value * 100).toFixed(1)));
+  const trashShare = computed(() => getCloudStorageUsageRatio(cloud.trashSpace, cloud.usedSpace) * 100);
   const storageStatus = computed(() => getCloudStorageStatus(usageRatio.value));
   const statusClass = computed(() => {
     if (storageStatus.value === 'low') return 'progress-red';
@@ -200,7 +185,8 @@
   const nextLevelCapacityGain = computed(() => getNextLevelCapacityGain(baseCapacity.value, nextRank.value?.spaceMb));
   const upgradeDescription = computed(() => {
     if (!growth.value) return t('cloudSpace.storageUpgradeDescription');
-    if (growth.value.isMax || !nextRank.value) return t('cloudSpace.storageUpgradeMaxLevel');
+    if (growth.value.isMax) return t('cloudSpace.storageUpgradeMaxLevel');
+    if (!nextRank.value) return t('cloudSpace.storageUpgradeDescription');
     return t('cloudSpace.storageUpgradeGain', {
       level: nextRank.value.level,
       capacity: formatStorageSize(nextLevelCapacityGain.value),
@@ -222,8 +208,14 @@
   }
 
   function closeAndNavigate(to: Parameters<typeof router.push>[0]) {
-    detailsOpen.value = false;
-    void router.push(to);
+    void closeCurrentMobileOverlayThen(
+      () => {
+        detailsOpen.value = false;
+      },
+      () => {
+        void router.push(to);
+      },
+    );
   }
 
   function goToGrowthTasks() {
@@ -231,8 +223,14 @@
   }
 
   function openAcquire() {
-    detailsOpen.value = false;
-    acquireVisible.value = true;
+    void closeCurrentMobileOverlayThen(
+      () => {
+        detailsOpen.value = false;
+      },
+      () => {
+        acquireVisible.value = true;
+      },
+    );
   }
 
   function goToTrash() {
@@ -243,126 +241,93 @@
 </script>
 
 <style lang="less" scoped>
-  .storage-usage {
+  .storage-usage.b_btn {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    width: var(--ui-layout-250, 250px);
-    min-width: var(--ui-layout-250, 250px);
+    align-items: flex-start;
+    gap: var(--ui-space-7, 7px);
     height: auto;
-    padding: var(--ui-space-3, 3px) 0;
-    gap: var(--ui-space-6, 6px);
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    font-size: var(--ui-font-12, 12px);
-    line-height: normal;
-    text-align: left;
-
-    &:hover {
-      background: transparent;
-    }
-  }
-
-  .storage-usage.storage-usage--compact {
+    flex: none;
     width: 100%;
     min-width: 0;
-    height: var(--ui-layout-40, 40px);
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
-    gap: var(--ui-space-5, 5px);
-    border-color: var(--surface-border-color);
-    border-radius: 10px;
-    background: var(--menu-body-bg-color);
-    box-sizing: border-box;
-
-    &:hover {
-      background: var(--menu-body-bg-color);
+    padding: var(--ui-space-16, 16px);
+    border-radius: 14px;
+    color: var(--text-color);
+    // 保留渐变层，仅过渡不透明底色，避免移入时先露出页面背景。
+    background-color: var(--workspace-purple-selected);
+    background-color: color-mix(in srgb, var(--workspace-purple-selected) 50%, var(--workspace-content));
+    background-image: linear-gradient(115deg, transparent, var(--workspace-purple-selected));
+    font-size: var(--ui-font-12, 12px);
+    font-weight: 450;
+    line-height: 1.35;
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background-color: var(--workspace-purple-selected);
+        color: var(--workspace-purple-text);
+      }
     }
-
-    .storage-head {
-      justify-content: flex-end;
-    }
-
-    .storage-title,
-    .storage-value,
-    .storage-status {
-      display: none;
-    }
-
-    .storage-meta {
-      width: 100%;
-      justify-content: flex-end;
-    }
-
-    .storage-percent {
-      min-width: 0;
-      font-size: var(--ui-font-11, 11px);
+    &:focus-visible {
+      background-color: var(--workspace-purple-selected);
+      color: var(--workspace-purple-text);
     }
   }
-
-  .storage-head,
-  .storage-meta {
+  .storage-art {
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    width: 74%;
+    height: 75%;
+    object-fit: cover;
+    top: -5%;
+    right: -11%;
+    mask-image: radial-gradient(ellipse at 57% 50%, black 35%, transparent 71%);
+  }
+  .storage-title {
+    font-weight: 650;
+    font-size: var(--ui-font-14, 14px);
+  }
+  .storage-percent {
+    margin-bottom: var(--ui-space-10, 10px);
+    color: var(--desc-color);
+  }
+  .storage-value {
+    width: 100%;
     display: flex;
     align-items: center;
-  }
-
-  .storage-head {
     justify-content: space-between;
-    width: 100%;
-    gap: var(--ui-space-10, 10px);
+    white-space: normal;
+    text-align: left;
   }
-
-  .storage-title {
-    color: var(--desc-color);
-    white-space: nowrap;
-  }
-
   .storage-status {
-    display: inline-flex;
-    align-self: flex-end;
-    align-items: center;
-    gap: var(--ui-space-3, 3px);
-    min-height: var(--ui-layout-16, 16px);
-    color: #9a6300;
-    font-size: var(--ui-font-11, 11px);
-    font-weight: 700;
-    white-space: nowrap;
+    color: var(--workspace-file-text);
   }
-
-  .storage-meta {
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
+  @media (max-height: 620px) {
+    .storage-usage.b_btn {
+      padding: var(--ui-space-10, 10px);
+      gap: var(--ui-space-4, 4px);
+    }
+    .storage-percent {
+      margin-bottom: 0;
+    }
+    .storage-art {
+      width: 58%;
+      height: 64%;
+    }
   }
-
-  .storage-value,
-  .storage-percent {
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .storage-value {
-    min-width: 0;
-    color: var(--text-color);
-    font-weight: 500;
-  }
-
-  .storage-percent {
-    min-width: var(--ui-layout-40, 40px);
-    text-align: right;
-    font-weight: 700;
-    color: var(--resource-file-color, #ff8a00);
-  }
-
   .storage-bar {
     position: relative;
     overflow: hidden;
     width: 100%;
-    height: 4px;
+    height: var(--ui-space-4, 4px);
     border-radius: 999px;
     background: #d7d7d9;
   }
 
   .storage-bar-fill {
+    display: block;
     height: 100%;
     border-radius: 999px;
     background: var(--resource-file-color, #ff8a00);
@@ -404,272 +369,275 @@
   :global([data-theme='night'] .storage-usage.progress-red .storage-status) {
     color: #ffabb2;
   }
-</style>
-
-<style lang="less">
-  .cloud-storage-popover {
-    width: min(var(--ui-layout-390, 390px), calc(100vw - var(--ui-layout-24, 24px)));
-    max-height: calc(100vh - 16px);
-    padding: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
   .storage-detail-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-14, 14px);
-    padding: var(--ui-space-16, 16px);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    color: var(--desc-color);
+    b {
+      color: var(--text-color);
+      font-weight: 600;
+      white-space: nowrap;
+    }
   }
 
-  .storage-detail-header {
+  .storage-overview {
+    --files: var(--resource-file-color);
+    --trash: var(--workspace-purple-text);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 14px;
+    padding: var(--ui-space-16, 16px) var(--ui-space-18, 18px);
+    background: var(--workspace-purple-selected);
+    background-image: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--background-color) 56%, transparent),
+      transparent
+    );
+    color: var(--workspace-muted);
+    color: color-mix(in srgb, var(--desc-color) 76%, var(--text-color));
+  }
+
+  .storage-balance {
+    position: relative;
+    display: grid;
+    justify-items: start;
+    gap: var(--ui-space-3, 3px);
+    margin-bottom: var(--ui-space-18, 18px);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 550;
+
+    strong {
+      font-size: min(var(--ui-font-32, 32px), 8vw);
+      line-height: 1.2;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      color: var(--text-color);
+    }
+  }
+
+  .balance-art {
+    position: absolute;
+    top: 50%;
+    right: calc(-1 * var(--ui-space-12, 12px));
+    transform: translateY(-50%);
+    width: 52%;
+    height: auto;
+    z-index: -1;
+    pointer-events: none;
+    mask-image: radial-gradient(ellipse 52% 53% at 54% 50%, black 56%, transparent 100%);
+  }
+
+  :global([data-theme='night'] .storage-detail-panel .balance-art) {
+    // 只保留玻璃面板的正面，避免白底插画在深色背景上留下光圈。
+    mask-image: none;
+    clip-path: inset(16% 17% 7% 27% round 9%);
+    opacity: 0.9;
+  }
+
+  .balance-status {
     display: flex;
     align-items: center;
-    gap: var(--ui-space-10, 10px);
+    gap: var(--ui-space-6, 6px);
+    font-size: var(--ui-font-12, 12px);
+    color: var(--success-color);
 
-    h3,
-    p {
-      margin: 0;
+    &::before {
+      content: '';
+      width: var(--ui-space-6, 6px);
+      height: var(--ui-space-6, 6px);
+      border-radius: 50%;
+      background: currentColor;
+    }
+    &.filling {
+      color: var(--warning-color);
+    }
+    &.low {
+      color: var(--danger-color);
+    }
+  }
+
+  .storage-shortfall {
+    margin: 0 0 var(--ui-space-10, 10px);
+    color: var(--danger-color);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 600;
+  }
+
+  .usage-totals,
+  .usage-legend,
+  .storage-cleanup-row,
+  .storage-heading,
+  .storage-option-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) var(--ui-space-8, 8px);
+  }
+
+  .usage-meter {
+    height: var(--ui-space-8, 8px);
+    margin: var(--ui-space-8, 8px) 0 var(--ui-space-12, 12px);
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--workspace-purple-text);
+      opacity: 0.14;
     }
 
-    h3 {
-      color: var(--text-color);
-      font-size: var(--ui-font-15, 15px);
-      line-height: 1.4;
+    span,
+    i {
+      display: block;
+      height: 100%;
     }
+    span {
+      position: relative;
+      background: var(--files);
+      min-width: var(--ui-space-2, 2px);
+      border-radius: inherit;
+      overflow: hidden;
+    }
+    i {
+      margin-left: auto;
+      background: var(--trash);
+    }
+  }
 
-    p {
-      margin-top: var(--ui-space-2, 2px);
-      color: var(--desc-color);
-      font-size: var(--ui-font-12, 12px);
-
-      &.is-shortfall {
-        color: #d12f3d;
-        font-weight: 700;
+  .usage-legend {
+    justify-content: flex-start;
+    column-gap: var(--ui-space-22, 22px);
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ui-space-6, 6px);
+      &::before {
+        content: '';
+        width: var(--ui-space-8, 8px);
+        height: var(--ui-space-8, 8px);
+        background: var(--files);
+        border-radius: 3px;
+      }
+      &:last-child::before {
+        background: var(--trash);
       }
     }
   }
 
-  .storage-detail-icon,
-  .storage-option-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    border-radius: 9px;
-  }
-
-  .storage-detail-icon {
-    width: var(--ui-layout-36, 36px);
-    height: var(--ui-layout-36, 36px);
-    color: var(--resource-file-color, #ff8a00);
-    border: 1px solid #f2aa52;
-    background: #fff7e8;
-  }
-
-  .storage-detail-summary {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    border: 1px solid var(--card-border-color);
-    border-radius: 10px;
-    overflow: hidden;
-
-    > div {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-3, 3px);
-      min-width: 0;
-      padding: var(--ui-space-10, 10px);
-    }
-
-    > div + div {
-      border-left: 1px solid var(--card-border-color);
-    }
-
+  .storage-cleanup-row {
+    margin: var(--ui-space-8, 8px) 0 var(--ui-space-14, 14px);
     span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    strong {
-      overflow: hidden;
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  .storage-detail-breakdown {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-    border: 1px solid var(--card-border-color);
-    border-radius: 10px;
-    background: var(--primary-btn-bg-color);
-
-    > div {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-2, 2px);
-    }
-
-    > div:last-child {
-      text-align: right;
-    }
-
-    span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    strong {
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-    }
-
-    .is-bonus {
-      color: var(--primary-color);
-    }
-  }
-
-  .storage-shared-note {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ui-space-7, 7px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
-    border: 1px solid var(--card-border-color);
-    border-radius: 9px;
-    color: var(--desc-color);
-    background: var(--workspace-panel-bg-color);
-    font-size: var(--ui-font-11, 11px);
-    line-height: 1.5;
-
-    svg {
-      flex: 0 0 auto;
-      margin-top: var(--ui-space-1, 1px);
-      color: var(--resource-file-color, #ff8a00);
-    }
-  }
-
-  .storage-location-breakdown {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-8, 8px);
-
-    > div {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--ui-space-10, 10px);
-      min-width: 0;
-      padding: var(--ui-space-8, 8px) var(--ui-space-10, 10px);
-      border: 1px solid var(--card-border-color);
-      border-radius: 9px;
-    }
-
-    span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
-    }
-
-    strong {
-      color: var(--text-color);
-      font-size: var(--ui-font-12, 12px);
-      white-space: nowrap;
-    }
-  }
-
-  .storage-detail-actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-  }
-
-  .storage-option.b_btn {
-    justify-content: flex-start;
-    width: 100%;
-    height: auto;
-    min-height: var(--ui-layout-54, 54px);
-    padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
-    border: 1px solid var(--card-border-color);
-    border-radius: 10px;
-    background: transparent;
-    text-align: left;
-
-    &:hover {
-      border-color: var(--primary-color);
-      background: var(--primary-btn-h-bg-color);
-    }
-
-    > svg:last-child {
-      flex: 0 0 auto;
-      color: var(--desc-color);
-    }
-  }
-
-  .storage-option-icon {
-    width: var(--ui-layout-32, 32px);
-    height: var(--ui-layout-32, 32px);
-    margin-right: var(--ui-space-10, 10px);
-    border: 1px solid var(--card-border-color);
-
-    &.is-level {
-      color: var(--primary-color);
-    }
-
-    &.is-shop {
-      color: #b56c00;
-    }
-  }
-
-  .storage-option-copy {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--ui-space-2, 2px);
-    min-width: 0;
-
-    strong {
-      color: var(--text-color);
-      font-size: var(--ui-font-13, 13px);
-      line-height: 1.35;
-    }
-
-    small {
-      overflow: hidden;
-      color: var(--desc-color);
-      font-size: var(--ui-font-11, 11px);
-      line-height: 1.4;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      flex: 1 1 var(--ui-layout-180, 180px);
     }
   }
 
   .storage-cleanup.b_btn {
-    align-self: center;
-    gap: var(--ui-space-4, 4px);
-    height: var(--ui-layout-26, 26px);
-    padding: 0 var(--ui-space-8, 8px);
-    color: var(--desc-color);
-    background: transparent;
-    font-size: var(--ui-font-12, 12px);
+    margin-left: auto;
+    gap: var(--ui-space-3, 3px);
+    font-size: inherit;
+    padding: 0;
+  }
 
-    &:hover {
-      color: var(--primary-color);
+  .storage-detail-actions {
+    border-top: 1px solid var(--surface-border-color);
+    padding-top: var(--ui-space-16, 16px);
+  }
+  .storage-heading {
+    margin-bottom: var(--ui-space-8, 8px);
+    h3 {
+      margin: 0;
+      font-size: var(--ui-font-15, 15px);
+      font-weight: 650;
+      color: var(--text-color);
     }
   }
 
-  [data-theme='night'] {
-    .storage-detail-icon {
-      color: #ffb04a;
-      background: #38260e;
-    }
+  .storage-option.b_btn {
+    width: 100%;
+    gap: var(--ui-space-12, 12px);
+    padding: var(--ui-space-12, 12px);
+    height: auto;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+    color: var(--desc-color);
+    border: 1px solid var(--surface-border-color);
+    border-radius: 12px;
 
-    .storage-option-icon.is-shop {
-      color: #f5b544;
+    & + & {
+      margin-top: var(--ui-space-8, 8px);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:not(:disabled):hover {
+        color: var(--workspace-purple-text);
+        background-color: var(--surface-card-hover-bg);
+        background-color: color-mix(in srgb, var(--surface-card-hover-bg) 64%, var(--workspace-purple-selected));
+        border-color: var(--workspace-purple-selected);
+        border-color: color-mix(in srgb, var(--workspace-purple-text) 32%, var(--surface-border-color));
+      }
+    }
+    &:focus-visible,
+    &:not(:disabled):active {
+      color: var(--workspace-purple-text);
+      background-color: var(--workspace-purple-selected);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  .storage-option-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--ui-layout-36, 36px);
+    height: var(--ui-layout-36, 36px);
+    border-radius: 10px;
+    background: var(--workspace-purple-selected);
+    color: var(--workspace-purple-text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+    &.is-shop {
+      color: var(--workspace-file-text);
+      background: var(--workspace-file-selected);
+    }
+  }
+
+  .storage-option-copy {
+    flex: 1;
+    min-width: 0;
+    small {
+      display: block;
+      font-size: var(--ui-font-12, 12px);
+      color: var(--desc-color);
+      margin-top: var(--ui-space-3, 3px);
+    }
+  }
+
+  .storage-option-title {
+    color: var(--text-color);
+    strong {
+      font-weight: 600;
+    }
+    b {
+      font-size: var(--ui-font-13, 13px);
+    }
+  }
+
+  @media (max-width: 767px) {
+    .storage-overview {
+      padding: var(--ui-space-14, 14px);
+    }
+    .usage-legend {
+      column-gap: var(--ui-space-12, 12px);
+    }
+    .storage-option.b_btn {
+      padding: var(--ui-space-10, 10px);
+      gap: var(--ui-space-8, 8px);
     }
   }
 </style>

@@ -20,9 +20,6 @@ describe('云空间目录树紧凑布局', () => {
     expect(desktopSource).toContain(
       'v-else-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"',
     );
-    expect(desktopSource).toContain(
-      'v-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"',
-    );
     expect(desktopSource).not.toContain('cloud-folder-row__root-marker');
     expect(desktopSource).not.toContain('cloud-folder-row__current-check');
     expect(mobileSource).not.toContain('mobile-cloud-folder-drawer__check');
@@ -97,7 +94,7 @@ describe('云空间目录树紧凑布局', () => {
     expect(desktopSource).toContain("t('cloudSpace.folderDropRelationInside')");
     expect(desktopSource).toContain("t('cloudSpace.folderDropRelationAfter')");
     expect(desktopSource).toContain(`:class="{ 'is-ready': Boolean(folderDropTarget) }"`);
-    expect(desktopSource).toContain('<BButton v-else class="cloud-folder-create"');
+    expect(desktopSource).toContain('@click="openCreateFolder(null)"');
     expect(desktopSource).toMatch(/\.cloud-folder-drop-hint \{\s+flex: 0 0 40px/u);
     expect(desktopSource).toContain('padding: 0 12px');
     expect(desktopSource).toMatch(/\.cloud-folder-drop-hint__target[\s\S]*?text-overflow: ellipsis/u);

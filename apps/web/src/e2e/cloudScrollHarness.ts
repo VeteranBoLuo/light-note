@@ -1,4 +1,4 @@
-import { createApp, h } from 'vue';
+import { createApp, defineAsyncComponent, h } from 'vue';
 import GlobalCloudUploadQueue from '@/components/cloudSpace/GlobalCloudUploadQueue.vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router';
@@ -7,7 +7,7 @@ import request from '@/http/request';
 import globalDirect from '@/config/globalDirect';
 import zh from '@/i18n/locales/zh-CN';
 import en from '@/i18n/locales/en-US';
-import { bookmarkStore, cloudSpaceStore, useUserStore } from '@/store';
+import { bookmarkStore, cloudSpaceStore, inboxStore, useUserStore } from '@/store';
 import { useResourceSelectionStore } from '@/store/resourceSelection';
 import { applyUiDensity } from '@/composables/useUiDensity';
 import { getMobileTopBarBinding } from '@/composables/useMobileTopBar';
@@ -227,10 +227,21 @@ for (const el of [document.documentElement, document.body, document.getElementBy
   el.style.margin = '0';
 }
 await router.push(scopeFixture ? '/cloudSpace?folderId=1' : '/cloudSpace');
+const QuickCaptureModal = defineAsyncComponent(() => import('@/components/inbox/QuickCaptureModal.vue'));
+const inbox = inboxStore();
 const app = createApp({
   setup() {
     useResourceSelectionRuntime();
-    return () => [h(GlobalCloudUploadQueue), h(RouterView), h(ResourceBatchTagsHost), h(ResourceSelectionDrawer)];
+    return () => [
+      h(GlobalCloudUploadQueue),
+      h(RouterView),
+      h(ResourceBatchTagsHost),
+      h(ResourceSelectionDrawer),
+      inbox.quickCaptureVisible && h(QuickCaptureModal, {
+        visible: true,
+        'onUpdate:visible': (visible: boolean) => { inbox.quickCaptureVisible = visible; },
+      }),
+    ];
   },
 });
 app
@@ -248,6 +259,7 @@ app.mount('#app');
 Object.assign(window, {
   __cloudBatchFixture: {
     applyUiDensity,
+    openQuickCapture: () => inbox.openQuickCapture('file', { autoDetectText: true }),
     requests: fixture.requests,
     selection: useResourceSelectionStore(),
     cloud: cloudSpaceStore(),

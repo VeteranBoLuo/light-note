@@ -58,6 +58,7 @@ try {
         assert(metrics.rows < 80);
         assert(metrics.overflow <= 2);
         await scroll(page, 'end');
+        await page.locator('.cloud-file-name[title="滚动验收资料 5000.zip"]').waitFor({ timeout: 3000 });
         assert((await visibleNames(page)).includes('滚动验收资料 5000.zip'));
         await scroll(page, 10000);
         for (const density of ['small', 'large', 'medium']) {
@@ -71,6 +72,18 @@ try {
           await page.waitForTimeout(250);
           assert((await visibleNames(page)).includes(before[0]), `${view} density anchor ${density}`);
           await page.screenshot({ path: `${output}/${view}-${width}-${theme}-${density}.png` });
+        }
+        if (view === 'table' && theme === 'day') {
+          for (const mode of ['card', 'table']) {
+            const [first] = await visibleNames(page);
+            const toggle = width < 768
+              ? page.locator('.mobile-view-switch')
+              : page.locator('.cloud-view-button').nth(mode === 'card' ? 0 : 1);
+            await toggle.click();
+            await page.locator(mode === 'card' ? '.file-card' : '.field-item').first().waitFor();
+            await page.waitForTimeout(250);
+            assert((await visibleNames(page)).includes(first), `switch to ${mode} keeps the reading file visible`);
+          }
         }
         if (width === 1280 && view === 'card') {
           for (const nextWidth of [1500, 900, 1280]) {

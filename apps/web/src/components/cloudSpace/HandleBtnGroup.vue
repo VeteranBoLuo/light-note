@@ -1,17 +1,17 @@
 <template>
   <BSpace :size="15">
-    <CloudStorageBar v-if="showControls && !bookmark.isMobile" />
     <BButton
       v-if="showControls"
       type="primary"
       class="upload-action"
-      :class="{ 'upload-action--mobile': bookmark.isMobile }"
+      :icon-only="!bookmark.isDesktop"
+      :leading-icon="bookmark.isDesktop ? icon.file_upload : undefined"
       :loading="upload.checking"
       :aria-label="t('cloudSpace.uploadFile')"
       @click="openFileDialog(cloud.folder.id === 'all' ? null : cloud.folder.id)"
     >
-      <SvgIcon :src="icon.file_upload" size="17" />
-      {{ bookmark.isDesktop ? t('cloudSpace.uploadFile') : '' }}
+      <template v-if="bookmark.isDesktop">{{ t('cloudSpace.uploadFile') }}</template>
+      <SvgIcon v-else :src="icon.file_upload" size="17" />
     </BButton>
   </BSpace>
 </template>
@@ -20,7 +20,6 @@
   import { useI18n } from 'vue-i18n';
   import { bookmarkStore, cloudSpaceStore } from '@/store';
   import useCloudUpload from '@/store/cloudUpload';
-  import CloudStorageBar from './CloudStorageBar.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BSpace from '@/components/base/BasicComponents/BSpace.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
@@ -39,23 +38,6 @@
 <style lang="less" scoped>
   .upload-action {
     height: var(--ui-layout-36, 36px);
-    padding: 0 var(--ui-space-14, 14px);
-    gap: var(--ui-space-7, 7px);
     border-radius: 10px;
-    background: var(--resource-file-color);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .upload-action:hover {
-      background: var(--resource-file-color);
-    }
-    .upload-action:not(:disabled):hover {
-      background: color-mix(in srgb, var(--resource-file-color) 88%, white);
-    }
-  }
-  .upload-action--mobile {
-    width: var(--ui-layout-34, 34px);
-    min-width: var(--ui-layout-34, 34px);
-    height: var(--ui-layout-34, 34px);
-    padding: 0;
   }
 </style>

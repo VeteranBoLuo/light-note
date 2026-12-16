@@ -77,7 +77,7 @@ try {
         },
         { color: defaultColor },
       );
-      assert.equal(await target.locator('span').evaluate((el) => getComputedStyle(el).textDecorationLine), 'underline');
+      assert.equal(await target.locator('span').evaluate((el) => getComputedStyle(el).textDecorationLine), 'none');
       await target.focus();
       await page.screenshot({ path: `${output}/${profile.width}-${profile.theme}-${profile.density}-focus.png` });
       await page.mouse.move(0, 0);

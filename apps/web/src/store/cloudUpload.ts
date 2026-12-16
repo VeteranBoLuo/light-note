@@ -32,6 +32,7 @@ export default defineStore('cloud-upload', () => {
   const checked = ref(0);
   const selectionTotal = ref(0);
   const selectionError = ref('');
+  const receiptHost = shallowRef<HTMLElement | null>(null);
   const collapsed = ref(false);
   const lastFolderId = ref<string | null>(null);
   const selectionLimit = computed(() =>
@@ -49,19 +50,53 @@ export default defineStore('cloud-upload', () => {
     generation++;
     checkController?.abort();
     checkController = undefined;
-    queue?.dispose();
-    queue = undefined;
-    progress.value = null;
     checking.value = false;
     checked.value = 0;
     selectionTotal.value = 0;
     selectionError.value = '';
+    resetQueue();
+  }
+  function resetQueue() {
+    queue?.dispose();
+    queue = undefined;
+    progress.value = null;
     collapsed.value = false;
     lastFolderId.value = null;
   }
+  function dismissReceipt() {
+    // 成功提示可能在系统选文件期间到期。保留同一身份下已经打开的选择器及其目录快照。
+    if (!checking.value && !selectionError.value && !progress.value?.running && !remaining.value) resetQueue();
+  }
   async function run(current: NonNullable<typeof queue>, retryFailed: boolean) {
     const before = new Set(current.results().map((item) => item.taskId));
-    await current.run(retryFailed);
+    // 长传输途中合并刷新当前可见的文件列表。目录、容量及操作记录仍按整轮收尾。
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const stop = watch(
+      () => progress.value?.success,
+      (count) => {
+        if (!count || !receiptHost.value || refreshTimer || !progress.value?.running || queue !== current) return;
+        refreshTimer = setTimeout(() => {
+          refreshTimer = undefined;
+          if (
+            queue !== current ||
+            !receiptHost.value ||
+            document.hidden ||
+            cloud.loading ||
+            cloud.loadingMore ||
+            cloud.draggingFile ||
+            cloud.fileList.some((file) => file.isRename)
+          )
+            return;
+          void cloud.refreshLoadedFiles();
+        }, 2000);
+      },
+    );
+    try {
+      await current.run(retryFailed);
+    } finally {
+      stop();
+      clearTimeout(refreshTimer);
+    }
     if (queue !== current) return;
     const added = current.results().filter((item) => !before.has(item.taskId));
     if (added.length) {
@@ -239,6 +274,8 @@ export default defineStore('cloud-upload', () => {
     checked,
     selectionTotal,
     selectionError,
+    receiptHost,
+    dismissReceipt,
     collapsed,
     lastFolderId,
     selectionLimit,

@@ -52,6 +52,51 @@ describe('queryFieldList 的静默模式', () => {
     expect(cloud.loading).toBe(false);
   });
 
+  it('切换时保留列表，过期失败不覆盖新结果，当前目录失败后清除旧文件', async () => {
+    const cloud = cloudSpaceStore();
+    const page = (id: string) => ({ status: 200, data: { items: [file(id)], page: 1, total: 1 } });
+    apiQueryPost.mockResolvedValueOnce(page('a'));
+    await cloud.queryFieldList();
+
+    let rejectOld!: () => void;
+    apiQueryPost.mockImplementationOnce(() => new Promise((resolve) => {
+      rejectOld = () => resolve({ status: 500 });
+    }));
+    const old = cloud.queryFieldList();
+    expect(cloud.loading).toBe(true);
+    expect(cloud.fileList).toEqual([file('a')]);
+    apiQueryPost.mockResolvedValueOnce(page('b'));
+    await cloud.queryFieldList();
+    rejectOld();
+    await old;
+    expect(cloud.fileList).toEqual([file('b')]);
+    expect(cloud.fileError).toBe(false);
+
+    apiQueryPost.mockResolvedValueOnce({ status: 500 });
+    await cloud.queryFieldList();
+    expect(cloud.fileError).toBe(true);
+    expect(cloud.fileList).toEqual([]);
+    expect(cloud.fileTotal).toBe(0);
+    expect(cloud.loading).toBe(false);
+  });
+
+  it('防抖期间忽略已发出的旧查询，下次正式请求解除等待', async () => {
+    const cloud = cloudSpaceStore();
+    apiQueryPost.mockResolvedValueOnce({ status: 200, data: { items: [file('old')] } });
+    const previous = cloud.queryFieldList();
+    cloud.beginSearchInput();
+    expect(await previous).toBe(false);
+    expect(cloud.fileList).toEqual([]);
+    expect(cloud.searchPending).toBe(true);
+    expect(cloud.loading).toBe(true);
+
+    apiQueryPost.mockResolvedValueOnce({ status: 200, data: { items: [file('new')] } });
+    await cloud.queryFieldList();
+    expect(cloud.searchPending).toBe(false);
+    expect(cloud.loading).toBe(false);
+    expect(cloud.fileList).toEqual([file('new')]);
+  });
+
   it('静默刷新失败时保留旧文件列表', async () => {
     const cloud = cloudSpaceStore();
     apiQueryPost.mockResolvedValueOnce({ status: 200, data: { items: [file('a'), file('b')], page: 1, total: 2 } });

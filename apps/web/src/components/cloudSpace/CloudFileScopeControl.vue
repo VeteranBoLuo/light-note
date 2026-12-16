@@ -11,13 +11,7 @@
     >
       <span v-if="!compact" class="cloud-scope-trigger-label">{{ label('scopeTriggerLabel') }}</span>
       <span class="cloud-scope-trigger-value">{{
-        label(
-          allFiles
-            ? 'scopeAll'
-            : includeDescendants
-              ? 'scopeDescendants'
-              : 'scopeCurrent',
-        )
+        kind && allFiles ? label('scopeAll') : scopeName(includeDescendants)
       }}</span>
       <SvgIcon :src="icon.pagination.chevron" size="12" aria-hidden="true" />
     </BButton>
@@ -43,14 +37,10 @@
         >
           <span class="cloud-scope-copy">
             <span class="cloud-scope-option-title"
-              >{{ label(value ? 'scopeDesktopTreeTitle' : 'scopeDirectTitle') }}
-              <small v-if="counts">{{
-                label('fileCount', { count: value ? counts.total : counts.direct })
-              }}</small>
+              >{{ kind ? label(value ? 'scopeDesktopTreeTitle' : 'scopeDirectTitle') : scopeName(value) }}
+              <small v-if="counts">{{ label('fileCount', { count: value ? counts.total : counts.direct }) }}</small>
             </span>
-            <span class="cloud-scope-hint">{{
-              label(value ? 'scopeDesktopTreeHint' : 'scopeDirectHint')
-            }}</span>
+            <span class="cloud-scope-hint">{{ label(value ? 'scopeDesktopTreeHint' : 'scopeDirectHint') }}</span>
           </span>
           <span class="cloud-scope-marker" aria-hidden="true">
             <SvgIcon v-if="includeDescendants === value" :src="icon.filterPanel.check" size="14" />
@@ -63,8 +53,14 @@
           }}</BButton>
         </div>
         <div class="cloud-scope-footer">
-          <p v-if="allFiles" class="cloud-scope-context">{{ label('scopeDesktopAllHint') }}</p>
-          <p>{{ label(localOnly ? 'scopeLocal' : 'scopeAccount') }}</p>
+          <template v-if="kind">
+            <p v-if="allFiles" class="cloud-scope-context">{{ label('scopeDesktopAllHint') }}</p>
+            <p>{{ label(localOnly ? 'scopeLocal' : 'scopeAccount') }}</p>
+          </template>
+          <template v-else>
+            <p :class="{ 'cloud-scope-context': localOnly }">{{ label('scopeCountHint') }}</p>
+            <p v-if="localOnly">{{ label('scopeLocal') }}</p>
+          </template>
         </div>
       </div>
     </template>
@@ -91,7 +87,11 @@
   const emit = defineEmits<{ change: [value: boolean]; retry: [] }>();
   const { t } = useI18n();
   const label = (key: string, values: Record<string, number> = {}) =>
-    t(`${props.kind === 'tag' ? 'tagResourceScope' : props.kind === 'bookmark' ? 'bookmarkHierarchy' : 'cloudSpace'}.${key}`, values);
+    t(
+      `${props.kind === 'tag' ? 'tagResourceScope' : props.kind === 'bookmark' ? 'bookmarkHierarchy' : 'cloudSpace'}.${key}`,
+      values,
+    );
+  const scopeName = (nested: boolean) => label(nested ? 'scopeDescendants' : 'scopeCurrent');
   const open = ref(false);
   const trigger = ref<InstanceType<typeof BButton> | null>(null);
   const menu = ref<HTMLElement | null>(null);
@@ -222,7 +222,9 @@
   .cloud-scope-menu--tag .cloud-scope-option.b_btn.is-selected {
     background: var(--workspace-tag-selected);
   }
-  .cloud-scope-menu--tag .cloud-scope-marker { color: var(--resource-tag-color); }
+  .cloud-scope-menu--tag .cloud-scope-marker {
+    color: var(--resource-tag-color);
+  }
   .cloud-scope-marker {
     display: inline-flex;
     align-items: center;

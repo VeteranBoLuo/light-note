@@ -1,17 +1,19 @@
 <template>
   <div class="file-card-identity">
-    <BTooltip class="file-card-name" :title="fileName" :aria-label="fileName">
-      <CloudFileName :file-name="fileName" />
-    </BTooltip>
-    <div class="file-card-folder-hint" :aria-hidden="!folder || undefined">
-      <div v-if="folder" class="file-card-folder" @click.stop @dragstart.stop.prevent>
-        <SvgIcon class="file-card-folder__icon" :src="icon.common.folderOutline" size="13" aria-hidden="true" />
-        <CloudFolderBreadcrumb
-          :folders="folderPath?.length ? folderPath : [folder]"
-          :disabled="disabled"
-          @open-folder="emit('openFolder', $event)"
-        />
-      </div>
+    <div class="file-card-headline">
+      <slot name="format" />
+      <BTooltip class="file-card-name" :title="fileName" :aria-label="fileName">
+        <CloudFileName :file-name="fileName" multiline />
+      </BTooltip>
+      <slot name="actions" />
+    </div>
+    <div v-if="folder" class="file-card-folder" @click.stop @dragstart.stop.prevent>
+      <SvgIcon class="file-card-folder__icon" :src="icon.common.folderOutline" size="13" aria-hidden="true" />
+      <CloudFolderBreadcrumb
+        :folders="folderPath?.length ? folderPath : [folder]"
+        :disabled="disabled"
+        @open-folder="emit('openFolder', $event)"
+      />
     </div>
   </div>
 </template>
@@ -42,16 +44,22 @@
     min-width: 0;
   }
 
+  .file-card-headline {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ui-space-7, 7px);
+    min-width: 0;
+  }
+
   .file-card-name {
+    display: block;
+    flex: 1;
+    max-height: calc(var(--ui-font-14, 14px) * 2.8);
+    overflow: hidden;
     min-width: 0;
     font-size: var(--ui-font-14, 14px);
     font-weight: 600;
     line-height: 1.4;
-  }
-
-  .file-card-folder-hint {
-    min-height: var(--ui-control-24, 24px);
-    min-width: 0;
   }
 
   .file-card-folder {
@@ -67,11 +75,22 @@
     line-height: 1.4;
   }
 
+  .file-card-folder :deep(.cloud-folder-breadcrumb) {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .file-card-folder :deep(.cloud-folder-breadcrumb__link > span) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .file-card-folder__icon {
     flex: 0 0 auto;
   }
-
-  html.light-note-mobile-rendering .file-card-folder-hint {
-    min-height: var(--ui-control-32, 32px);
+  @media (max-width: 767px) {
+    .file-card-name {
+      font-size: var(--ui-font-13, 13px);
+      max-height: calc(var(--ui-font-13, 13px) * 2.8);
+    }
   }
 </style>

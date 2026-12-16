@@ -2,44 +2,53 @@
   <ResourcePageShell
     :class="{ 'cloud-space-page--desktop': !bookmark.isMobile }"
     :title="$t('cloudSpace.title')"
-    :subtitle="$t('cloudSpace.subtitle')"
     accent="file"
     layout="workspace"
-    compact-mobile-heading
+    :show-header="!bookmark.isMobile"
+    :compact-header="!bookmark.isMobile"
+    :style="{ '--cloud-title-width': sidebar && !sidebar.collapsed ? sidebar.width + 'px' : undefined }"
     :title-actionable="!bookmark.isMobile"
     @title-click="resetCloudSpace"
   >
     <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
-    <template v-if="!bookmark.isMobile" #meta>
-      <CloudFileScopeControl
-        :include-descendants="cloud.includeDescendants"
-        :all-files="cloud.folder.id === 'all'"
-        :counts="currentFolderCounts"
-        :disabled="scopeDisabled"
-        :local-only="fileScope.localOnly.value"
-        :error="fileScope.error.value"
-        @change="changeFileScope"
-        @retry="fileScope.retry"
-      />
-      <CloudFileCountSummary
-        class="cloud-header-count"
-        :counts="currentFolderCounts"
-        :file-total="cloud.fileTotal"
-        :all-file-count="cloud.allFileCount"
-        :filtered="hasFileFilters"
-        :loading="cloud.loading || cloud.folderLoading"
-        :include-descendants="cloud.includeDescendants"
-        :folder-name="cloud.folder.name"
-        compact
-      />
+    <template #title-prefix>
+      <span class="cloud-emblem" aria-hidden="true"><SvgIcon :src="icon.resource.cloud" size="21" /></span>
     </template>
-    <template #actions>
-      <CloudStorageBar v-if="bookmark.isMobile" ref="mobileCloudStorageBar" compact class="mobile-cloud-storage" />
-      <BTooltip
-        v-if="!bookmark.isMobile"
-        class="cloud-sort-tooltip"
-        :title="`${$t('cloudSpace.sort')}：${cloudSortLabel}`"
-      >
+    <template v-if="!bookmark.isMobile" #meta>
+      <div class="cloud-header-line">
+        <strong :title="mobileCurrentFolderLabel" class="cloud-current-folder">{{ mobileCurrentFolderLabel }}</strong>
+        <CloudFileCountSummary
+          class="cloud-header-count"
+          :counts="currentFolderCounts"
+          :file-total="cloud.fileTotal"
+          :all-file-count="cloud.allFileCount"
+          :filtered="hasFileFilters"
+          :loading="cloud.loading || cloud.folderLoading"
+          :search-pending="cloud.searchPending"
+          :include-descendants="cloud.includeDescendants"
+          :folder-name="cloud.folder.name"
+          compact
+        />
+        <div ref="receiptHost" class="cloud-upload-feedback"></div>
+      </div>
+    </template>
+    <template v-if="!bookmark.isMobile" #actions>
+      <div class="cloud-search-action">
+        <BInput
+          v-model:value="cloud.searchFileName"
+          :placeholder="$t('cloudSpace.searchFile')"
+          :aria-label="$t('cloudSpace.searchFile')"
+          clearable
+          @input="onCloudSearchInput"
+          @enter="submitCloudSearch"
+        >
+          <template #prefix>
+            <SvgIcon :src="icon.navigation.search" size="16" />
+          </template>
+        </BInput>
+      </div>
+      <FileTypeFilter class="cloud-type-filter" />
+      <BTooltip class="cloud-sort-tooltip" :title="`${$t('cloudSpace.sort')}：${cloudSortLabel}`">
         <div class="cloud-sort-control">
           <BSelect
             class="cloud-sort-select"
@@ -55,64 +64,49 @@
       </BTooltip>
       <div class="cloud-view-toggle" :aria-label="$t('cloudSpace.viewMode')">
         <BTooltip :title="$t('note.cardView')">
-          <BButton class="cloud-view-button" :class="{ active: viewMode === 'card' }" @click="setViewMode('card')">
+          <BButton
+            class="cloud-view-button"
+            :class="{ active: viewMode === 'card' }"
+            :aria-label="$t('note.cardView')"
+            :aria-pressed="viewMode === 'card'"
+            @click="setViewMode('card')"
+          >
             <SvgIcon :src="icon.navigation.portal" size="15" />
             <span class="cloud-view-label">{{ $t('note.cardView') }}</span>
           </BButton>
         </BTooltip>
         <BTooltip :title="$t('note.listView')">
-          <BButton class="cloud-view-button" :class="{ active: viewMode === 'table' }" @click="setViewMode('table')">
+          <BButton
+            class="cloud-view-button"
+            :class="{ active: viewMode === 'table' }"
+            :aria-label="$t('note.listView')"
+            :aria-pressed="viewMode === 'table'"
+            @click="setViewMode('table')"
+          >
             <SvgIcon :src="icon.filterPanel.list" size="15" />
             <span class="cloud-view-label">{{ $t('note.listView') }}</span>
           </BButton>
         </BTooltip>
       </div>
       <BBatchToggle
-        v-if="!bookmark.isMobile"
         class="batch-toggle-btn"
         @click="toggleBatchMode"
         v-click-log="{ module: '云空间', operation: batchMode ? '退出批量操作' : '开启批量操作' }"
         :active="batchMode"
       />
-      <FileTypeFilter class="cloud-type-filter" />
-      <BButton
-        v-if="bookmark.isMobile"
-        class="mobile-cloud-search-toggle"
-        :class="{ active: mobileSearchOpen || Boolean(cloud.searchFileName) }"
-        :aria-label="$t('cloudSpace.searchFile')"
-        :aria-expanded="mobileSearchOpen"
-        aria-controls="mobile-cloud-search"
-        @click="toggleMobileSearch"
-      >
-        <SvgIcon :src="icon.navigation.search" size="18" />
-      </BButton>
-      <div v-if="!bookmark.isMobile" class="cloud-search-action">
-        <BInput
-          v-model:value="cloud.searchFileName"
-          :placeholder="$t('cloudSpace.searchFile')"
-          clearable
-          @input="onCloudSearchInput"
-          @enter="submitCloudSearch"
-        >
-          <template #prefix>
-            <SvgIcon :src="icon.navigation.search" size="16" />
-          </template>
-        </BInput>
-      </div>
-      <HandleBtnGroup
-        v-show="!bookmark.isMobile"
-        ref="handleBtnGroup"
-        class="header-handle-group"
-      />
+      <HandleBtnGroup class="header-handle-group" />
     </template>
 
+    <CloudStorageBar v-if="bookmark.isMobile" ref="mobileCloudStorageBar" mobile />
     <div
       ref="cloudContainerRef"
       class="cloud-container"
-      @dragover.prevent="onDragOver"
-      @dragenter.prevent="onDragEnter"
-      @dragleave.prevent="onDragLeave"
-      @drop.prevent="onDrop"
+      @dragenter.prevent
+      @dragover.capture="guardFileDrag"
+      @drop.capture="guardFileDrag"
+      @dragover="onDragOver"
+      @dragleave="onDragLeave"
+      @drop="onDrop"
     >
       <!-- 拖拽提示层 -->
       <div v-if="dragActive" class="drag-overlay">
@@ -129,45 +123,71 @@
           {{ t('inbox.complete') }}
         </BButton>
       </div>
-      <div v-if="bookmark.isMobile && mobileSearchOpen" id="mobile-cloud-search" class="mobile-cloud-search">
-        <BInput
-          ref="mobileSearchInput"
-          v-model:value="cloud.searchFileName"
-          :placeholder="$t('cloudSpace.searchFile')"
-          :aria-label="$t('cloudSpace.searchFile')"
-          clearable
-          @input="onCloudSearchInput"
-          @enter="submitCloudSearch"
-        >
-          <template #prefix>
-            <SvgIcon :src="icon.navigation.search" size="16" />
-          </template>
-        </BInput>
-      </div>
       <div v-if="bookmark.isMobile" class="mobile-folder-filter">
+        <div v-if="mobileSearchOpen" id="mobile-cloud-search" class="mobile-cloud-search">
+          <BInput
+            ref="mobileSearchInput"
+            v-model:value="cloud.searchFileName"
+            :placeholder="$t('cloudSpace.searchFile')"
+            :aria-label="$t('cloudSpace.searchFile')"
+            clearable
+            @input="onCloudSearchInput"
+            @enter="submitCloudSearch"
+          >
+            <template #prefix>
+              <SvgIcon :src="icon.navigation.search" size="16" />
+            </template>
+          </BInput>
+        </div>
+
+        <template v-else>
+          <BButton
+            class="mobile-folder-trigger"
+            :class="{ 'is-folder': cloud.folder.id !== 'all' }"
+            :aria-label="$t('cloudSpace.openFolderTree')"
+            @click="mobileFolderDrawerOpen = true"
+          >
+            <span class="cloud-emblem" aria-hidden="true"><SvgIcon :src="icon.resource.cloud" size="13" /></span>
+            <span class="mobile-folder-trigger__label">{{ mobileCurrentFolderLabel }}</span>
+            <SvgIcon :src="icon.noteTree.chevron" size="15" aria-hidden="true" />
+          </BButton>
+
+          <span class="mobile-cloud-count">{{
+            cloud.loading
+              ? '—'
+              : t(hasFileFilters ? 'cloudSpace.shortFound' : 'cloudSpace.shortCount', { count: cloud.fileTotal })
+          }}</span>
+        </template>
         <BButton
-          class="mobile-folder-trigger"
-          :class="{ 'is-folder': cloud.folder.id !== 'all' }"
-          :aria-label="$t('cloudSpace.openFolderTree')"
-          @click="mobileFolderDrawerOpen = true"
+          class="mobile-cloud-search-toggle"
+          :class="{ active: mobileSearchOpen || Boolean(cloud.searchFileName) }"
+          :aria-label="mobileSearchOpen ? t('common.close') : t('cloudSpace.searchFile')"
+          :aria-expanded="mobileSearchOpen"
+          aria-controls="mobile-cloud-search"
+          @click="toggleMobileSearch"
         >
-          <SvgIcon :src="icon.common.folder" size="18" aria-hidden="true" />
-          <span class="mobile-folder-trigger__label">{{ mobileCurrentFolderLabel }}</span>
-          <SvgIcon :src="icon.noteTree.chevron" size="15" aria-hidden="true" />
+          <SvgIcon :src="mobileSearchOpen ? icon.common.close : icon.navigation.search" size="18" />
         </BButton>
-        <CloudFileCountSummary
-          class="mobile-cloud-count"
-          :counts="currentFolderCounts"
-          :file-total="cloud.fileTotal"
-          :all-file-count="cloud.allFileCount"
-          :filtered="hasFileFilters"
-          :loading="cloud.loading || cloud.folderLoading"
-          :include-descendants="cloud.includeDescendants"
-          :folder-name="cloud.folder.name"
+
+        <FileTypeFilter
+          class="cloud-type-filter"
+          :sort-value="cloudSortValue"
+          :sort-options="cloudSortOptions"
+          @sort="changeCloudSort"
         />
+        <BButton
+          class="mobile-view-switch"
+          icon-only
+          :aria-label="t(viewMode === 'card' ? 'note.listView' : 'note.cardView')"
+          @click="setViewMode(viewMode === 'card' ? 'table' : 'card')"
+        >
+          <SvgIcon :src="viewMode === 'card' ? icon.filterPanel.list : icon.navigation.portal" size="18" />
+        </BButton>
       </div>
+      <div v-if="bookmark.isMobile" ref="receiptHost" class="cloud-upload-feedback"></div>
       <div class="content-area">
         <CloudFolderSidebar
+          ref="sidebar"
           v-if="!bookmark.isMobile"
           :current-folder="cloud.folder.id === 'all' ? '' : mobileCurrentFolderLabel"
         >
@@ -175,7 +195,22 @@
             :can-manage-tags="user.adminContext?.mode !== 'readonly'"
             @uploadFiles="onUploadFiles"
             @manage-tags="openFolderTags"
-          />
+          >
+            <template #scope>
+              <CloudFileScopeControl
+                compact
+                :include-descendants="cloud.includeDescendants"
+                :all-files="cloud.folder.id === 'all'"
+                :counts="currentFolderCounts"
+                :disabled="scopeDisabled"
+                :local-only="fileScope.localOnly.value"
+                :error="fileScope.error.value"
+                @change="changeFileScope"
+                @retry="fileScope.retry"
+              />
+            </template>
+            <template #storage><CloudStorageBar /></template>
+          </CloudFolder>
         </CloudFolderSidebar>
         <FieldList
           :view-mode="viewMode"
@@ -189,6 +224,7 @@
           @files-deleted="handleFilesDeleted"
           @exit-batch="toggleBatchMode"
           @request-upload="openCurrentFolderUpload"
+          @clear-filters="clearFileFilters"
         />
       </div>
     </div>
@@ -250,6 +286,7 @@
       v-model:open="mobilePageActionsOpen"
       :can-upload="user.adminContext?.mode !== 'readonly'"
       @upload="mobileUploadOpen = true"
+      @storage="openMobileStorageDetails(0)"
       :batch-mode="batchMode"
       :creating="mobileFolderCreating"
       :folders="cloud.folderList"
@@ -284,10 +321,15 @@
 <script lang="ts" setup>
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import icon from '@/config/icon';
+  import { isEditableShortcutTarget } from '@/config/keyboardShortcuts';
+  import { hasActiveModalLayer } from '@/utils/modalLayer';
+  import { useFileDropNavigationGuard } from '@/composables/useFileDropNavigationGuard';
   import { useResourceSelection } from '@/composables/useResourceSelection';
   import type { SelectedResource, SelectionOperation } from '@/store/resourceSelection';
   import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-  import { bookmarkStore, cloudSpaceStore, useUserStore } from '@/store';
+  import { bookmarkStore, cloudSpaceStore, inboxStore, useUserStore } from '@/store';
+  import { storeToRefs } from 'pinia';
+  import useCloudUpload from '@/store/cloudUpload';
   import HandleBtnGroup from '@/components/cloudSpace/HandleBtnGroup.vue';
   import CloudStorageBar from '@/components/cloudSpace/CloudStorageBar.vue';
   import CloudFileCountSummary from '@/components/cloudSpace/CloudFileCountSummary.vue';
@@ -345,6 +387,9 @@
   const { t } = useI18n();
   const bookmark = bookmarkStore();
   const cloud = cloudSpaceStore();
+  const inbox = inboxStore();
+  const upload = useCloudUpload();
+  const { receiptHost } = storeToRefs(upload);
   const user = useUserStore();
   const fileScope = useCloudFileScope();
   const scopeReady = ref(false);
@@ -419,12 +464,7 @@
 
   const CLOUD_SPACE_VIEW_STORAGE_KEY = 'cloud-space-view-mode';
 
-  interface HandleBtnGroupExposed {
-    uploadFiles: (files: any[], folderId?: string | null) => Promise<void>;
-    openFileDialog: (folderId?: string | null) => void;
-  }
-
-  const handleBtnGroup = ref<HandleBtnGroupExposed | null>(null);
+  const sidebar = ref<InstanceType<typeof CloudFolderSidebar> | null>(null);
   const mobileCloudStorageBar = ref<{ openDetails: (shortfallMb?: number) => void } | null>(null);
   const selection = useResourceSelection(
     'files',
@@ -434,33 +474,31 @@
     () => cloud.refreshLoadedFiles(),
   );
   const batchMode = selection.mode;
+  const renamingFile = computed(() => cloud.fileList.some((file) => file.isRename));
   const scopeDisabled = computed(
     () =>
       fileScope.loading.value ||
       fileScope.saving.value ||
       fileScope.error.value === 'load' ||
       selection.busy.value ||
-      cloud.fileList.some((file) => file.isRename),
+      renamingFile.value,
   );
   function changeFileScope(value: boolean) {
     if (scopeDisabled.value) return;
     void fileScope.save(value);
   }
   let appliedFileScope = cloud.includeDescendants;
-  watch(
-    [() => cloud.includeDescendants, () => selection.busy.value || cloud.fileList.some((file) => file.isRename)],
-    ([scope, busy]) => {
-      if (busy || scope === appliedFileScope) return;
-      appliedFileScope = scope;
-      if (!scopeReady.value || cloud.folder.id === 'all') return;
-      selection.clear();
-      clearSelectionKey.value++;
-      cloud.fileList = [];
-      cloud.fileTotal = 0;
-      void cloud.queryFieldList();
-    },
+  watch([() => cloud.includeDescendants, () => selection.busy.value || renamingFile.value], ([scope, busy]) => {
+    if (busy || scope === appliedFileScope) return;
+    appliedFileScope = scope;
+    if (!scopeReady.value || cloud.folder.id === 'all') return;
+    selection.clear();
+    clearSelectionKey.value++;
+    void cloud.queryFieldList();
+  });
+  const MobileCloudUploadEntry = defineAsyncComponent(
+    () => import('@/components/cloudSpace/MobileCloudUploadEntry.vue'),
   );
-  const MobileCloudUploadEntry = defineAsyncComponent(() => import('@/components/cloudSpace/MobileCloudUploadEntry.vue'));
   const mobileUploadOpen = ref(false);
   const mobilePageActionsOpen = ref(false);
   const mobileFolderDrawerOpen = ref(false);
@@ -524,6 +562,11 @@
       t('cloudSpace.sortLatest'),
   );
 
+  // 在页面统一刷新，避免切换端型时重复监听。变更排序自身已触发查询。
+  watch([() => cloud.typeCheckValue, () => cloud.pendingOnly, () => cloud.fileSort], (next, previous) => {
+    if (next[2] === previous[2]) void cloud.queryFieldList();
+  });
+
   async function changeCloudSort(value: string | number) {
     const [field, order] = String(value).split(':') as [CloudFileSortField, CloudFileSortOrder];
     if (!['createTime', 'fileName', 'fileSize'].includes(field) || !['asc', 'desc'].includes(order)) return;
@@ -545,6 +588,9 @@
     if (mobileSearchOpen.value) {
       await nextTick();
       mobileSearchInput.value?.focus();
+    } else if (cloud.searchFileName) {
+      cloud.searchFileName = '';
+      await submitCloudSearch();
     }
   }
   watch(
@@ -565,6 +611,7 @@
       void submitCloudSearch();
       return;
     }
+    cloud.beginSearchInput();
     cloudSearchTimer = window.setTimeout(() => void submitCloudSearch(), 220);
   }
 
@@ -701,6 +748,16 @@
     }
   }
 
+  function clearFileFilters() {
+    window.clearTimeout(cloudSearchTimer);
+    cloud.searchFileName = '';
+    mobileSearchOpen.value = false;
+    // 与搜索框的清空操作保持一致，保留正在浏览的目录及其他查询参数。
+    if (getRouteFileName()) void router.replace({ path: '/cloudSpace', query: routeQueryWith('fileName') });
+    cloud.pendingOnly = false;
+    cloud.typeCheckValue = [...CLOUD_FILE_CATEGORY_ORDER];
+  }
+
   async function resetCloudSpace() {
     window.clearTimeout(cloudSearchTimer);
     suppressRouteFileNameWatch = true;
@@ -717,18 +774,7 @@
       name: t('cloudSpace.allFile'),
       id: 'all',
     };
-    cloud.searchFileName = '';
-    const hadPendingFilter = cloud.pendingOnly;
-    cloud.pendingOnly = false;
-
-    const allTypes = [...CLOUD_FILE_CATEGORY_ORDER];
-    const alreadyShowingAllTypes =
-      cloud.typeCheckValue.length === allTypes.length && allTypes.every((type) => cloud.typeCheckValue.includes(type));
-    if (alreadyShowingAllTypes && !hadPendingFilter) {
-      cloud.queryFieldList();
-    } else if (!alreadyShowingAllTypes) {
-      cloud.typeCheckValue = allTypes;
-    }
+    clearFileFilters();
     await nextTick();
     suppressFolderRouteWatch = false;
   }
@@ -900,57 +946,71 @@
   }
 
   const onUploadFiles = ({ files, folderId }) => {
-    handleBtnGroup.value?.uploadFiles(files, folderId);
+    upload.enqueue(files, folderId);
   };
 
   function openCurrentFolderUpload() {
     const folderId = cloud.folder.id === 'all' ? null : String(cloud.folder.id);
-    handleBtnGroup.value?.openFileDialog(folderId);
+    upload.openPicker(folderId);
   }
 
-  // 拖拽事件处理
-  function isExternalFileDrag(event) {
-    const types = event?.dataTransfer?.types;
-    if (!types) return false;
-    return Array.from(types).includes('Files');
+  function ownsFileInput(target: EventTarget | null) {
+    if (isEditableShortcutTarget(target)) return true;
+    return (
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          '[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], .mobile-cloud-search',
+        ),
+      )
+    );
   }
 
-  function onDragOver(event) {
-    if (!isExternalFileDrag(event)) return;
-    dragActive.value = true;
-    event.dataTransfer.dropEffect = 'copy';
+  function shouldYieldFileInput(event: ClipboardEvent | DragEvent) {
+    // 预览独立于弹窗栈，快速添加还需覆盖异步挂载期。
+    if (inbox.quickCaptureVisible || previewVisible.value || renamingFile.value || hasActiveModalLayer()) return true;
+    if (ownsFileInput(event.composedPath()[0] ?? event.target)) return true;
+    // 粘贴可能派发到 body，拖放则只看实际落点，避免输入框残留的焦点挡住文件区。
+    return event.type === 'paste' && ownsFileInput(document.activeElement);
   }
 
-  function onDragEnter(event) {
-    if (!isExternalFileDrag(event)) return;
-    dragActive.value = true;
-  }
-
-  function onDragLeave(event) {
-    if (!isExternalFileDrag(event)) return;
-    // 检查是否完全离开容器
-    const relatedTarget = event.relatedTarget;
-    if (!relatedTarget || !event.currentTarget.contains(relatedTarget)) {
-      dragActive.value = false;
-    }
-  }
-
-  function onDrop(event) {
-    if (!isExternalFileDrag(event)) {
-      dragActive.value = false;
-      return;
-    }
+  // 在文件夹行处理外部文件之前统一拦截，内部移动文件、排序文件夹仍由原组件处理。
+  function guardFileDrag(event: DragEvent) {
+    if (!event.dataTransfer?.types.includes('Files') || !shouldYieldFileInput(event)) return;
     dragActive.value = false;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'none';
+  }
+
+  function onDragOver(event: DragEvent) {
+    // 文件夹行已通过 preventDefault 接管拖拽，保留它自己的目标提示。
+    dragActive.value = !event.defaultPrevented && Boolean(event.dataTransfer?.types.includes('Files'));
+    event.preventDefault();
+    if (dragActive.value && event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDragLeave(event: DragEvent) {
+    if (event.relatedTarget instanceof Node && cloudContainerRef.value?.contains(event.relatedTarget)) return;
+    dragActive.value = false;
+  }
+
+  function onDrop(event: DragEvent) {
+    dragActive.value = false;
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    if (!event.dataTransfer?.types.includes('Files')) return;
     const files = Array.from(event.dataTransfer.files);
     if (files.length) {
-      handleBtnGroup.value?.uploadFiles(files, cloud.folder.id === 'all' ? null : cloud.folder.id);
+      upload.enqueue(files, cloud.folder.id === 'all' ? null : cloud.folder.id);
     }
   }
 
-  // 粘贴事件处理
-  function onPaste(event) {
-    const clipboardData = event.clipboardData || (window as any).clipboardData;
-    const items = clipboardData.items;
+  useFileDropNavigationGuard();
+
+  function onPaste(event: ClipboardEvent) {
+    if (event.defaultPrevented || shouldYieldFileInput(event)) return;
+    const items = event.clipboardData?.items ?? (window as any).clipboardData?.items;
 
     if (items) {
       const files = [];
@@ -976,7 +1036,7 @@
       }
 
       if (files.length) {
-        handleBtnGroup.value?.uploadFiles(files, cloud.folder.id === 'all' ? null : cloud.folder.id);
+        upload.enqueue(files, cloud.folder.id === 'all' ? null : cloud.folder.id);
       }
     }
   }
@@ -994,7 +1054,11 @@
   // 预览相关状态
   const previewVisible = ref(false);
   const previewTextEditScope = computed(() =>
-    user.id && user.role && user.role !== 'visitor' && !user.adminContext && !user.visitorWorkspace &&
+    user.id &&
+    user.role &&
+    user.role !== 'visitor' &&
+    !user.adminContext &&
+    !user.visitorWorkspace &&
     (!previewFileInfo.createBy || previewFileInfo.createBy === user.id)
       ? cloudIdentityKey.value
       : '',
@@ -1213,61 +1277,151 @@
     if (bookmark.isMobile) {
       cloud.queryFolder();
     }
-    // 为window添加粘贴事件监听
     window.addEventListener('paste', onPaste);
   });
 
   onUnmounted(() => {
     initializationGeneration++;
-    // 移除window粘贴事件监听
     window.removeEventListener('paste', onPaste);
+    if (cloud.searchPending) {
+      cloud.searchPending = false;
+      cloud.loading = false;
+    }
     window.clearTimeout(cloudSearchTimer);
   });
 </script>
 
 <style lang="less" scoped>
   @import (reference) '@/assets/css/workspace-surfaces.less';
-  .cloud-space-page--desktop :deep(.resource-page-header) {
-    flex-wrap: wrap;
-  }
-
-  .cloud-space-page--desktop :deep(.resource-page-heading) {
-    flex: 1 1 var(--ui-layout-320, 320px);
-    container-type: inline-size;
-  }
-
-  .cloud-space-page--desktop :deep(.resource-page-title-row) {
-    flex-wrap: wrap;
-    row-gap: var(--ui-space-2, 2px);
-  }
-
-  .cloud-space-page--desktop :deep(.resource-page-title-row h1) {
-    flex: 0 0 auto;
+  .cloud-upload-feedback {
+    min-width: 0;
     max-width: 100%;
   }
-
-  // 数量默认独占标题下的一行，与「云空间」字样和说明文字左对齐。是否与标题同行只看标题区宽度、不看文字长短，
-  // 筛选或加载时「加载中」「找到 N 个文件」长短变化不会让标题区在一行和两行之间来回切换、带着整页跳动。
-  .cloud-header-count {
-    flex: 1 1 100%;
-    min-width: 0;
-    margin-left: var(--ui-space-17, 17px);
-    overflow: hidden;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-variant-numeric: tabular-nums;
+  .cloud-upload-feedback:empty {
+    display: none;
   }
 
-  @container (min-width: 560px) {
-    .cloud-header-count {
-      flex: 0 1 auto;
-      margin-left: 0;
+  .cloud-space-page--desktop.resource-page-shell--compact-header {
+    padding: 0 var(--workspace-gutter) var(--ui-space-24, 24px);
+  }
+  .cloud-space-page--desktop :deep(.resource-page-header.is-compact) {
+    padding-inline: 0;
+    border: 0;
+    flex-wrap: wrap;
+    row-gap: var(--ui-space-6, 6px);
+  }
+  .cloud-space-page--desktop :deep(.resource-page-heading) {
+    flex: 1 1 var(--ui-layout-440, 440px);
+    container-type: inline-size;
+  }
+  .cloud-space-page--desktop :deep(.resource-page-title-row) {
+    flex-wrap: wrap;
+    gap: var(--ui-space-4, 4px) 0;
+  }
+  .cloud-space-page--desktop :deep(.resource-page-title-row h1) {
+    // 默认让当前目录与文件区对齐，侧栏较宽时优先保留目录名和数量。
+    width: var(--cloud-title-width, var(--ui-layout-230, 230px));
+    min-width: max-content;
+    max-width: calc(100% - var(--ui-layout-200, 200px));
+  }
+  .cloud-space-page--desktop .cloud-emblem {
+    // 标题按钮会裁切溢出部分，需完整预留文件夹上沿的高度。
+    margin-top: var(--emblem-tab-height);
+    margin-inline-end: var(--ui-space-9, 9px);
+  }
+  .cloud-space-page--desktop :deep(.resource-page-actions) {
+    flex: 0 1 auto;
+  }
+  .cloud-emblem {
+    display: grid;
+    place-items: center;
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    --emblem-size: var(--ui-font-26, 26px);
+    --emblem-tab-height: calc(var(--emblem-size) * 0.38);
+    font-size: var(--emblem-size);
+    width: calc(var(--emblem-size) * 1.55);
+    height: calc(var(--emblem-size) * 0.94);
+    margin-top: calc(var(--emblem-size) * 0.33);
+    border-radius: 0.2em 0.2em 0.28em 0.28em;
+    background: linear-gradient(135deg, #ffda69, #ff9b10);
+    color: white;
+    &::before,
+    &::after {
+      position: absolute;
+      content: '';
+      left: 0;
+      z-index: -1;
+    }
+    &::before {
+      top: calc(-1 * var(--emblem-tab-height));
+      width: calc(var(--emblem-size) * 0.85);
+      height: calc(var(--emblem-size) * 0.43);
+      border-radius: 0.22em 0.28em 0 0;
+      background: #ffae1b;
+    }
+    &::after {
+      top: calc(var(--emblem-size) * -0.2);
+      right: 0;
+      height: calc(var(--emblem-size) * 0.42);
+      border-radius: 0.16em 0.16em 0 0;
+      background: linear-gradient(#ffd36a, #ffefbf 44%, #fff 48%, #fff 60%, transparent 62%);
     }
   }
-
+  .cloud-header-line {
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    min-width: 0;
+    gap: var(--ui-space-10, 10px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    font-variant-numeric: tabular-nums;
+  }
+  @container (min-width: 380px) {
+    .cloud-header-line {
+      flex: 1 1 0%;
+      margin-left: var(--ui-space-14, 14px);
+    }
+  }
+  .cloud-current-folder {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--ui-font-18, 18px);
+    color: var(--text-color);
+    max-width: 60%;
+  }
+  .cloud-header-count {
+    flex-shrink: 0;
+    min-width: 0;
+    max-width: 65%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .cloud-space-page--desktop :deep(.cloud-folder-tools .b-popover-trigger),
+  .cloud-space-page--desktop :deep(.cloud-scope-trigger-value) {
+    min-width: 0;
+  }
+  .cloud-space-page--desktop :deep(.cloud-scope-trigger.b_btn) {
+    min-width: 0;
+    height: auto;
+    min-height: var(--ui-control-30, 30px);
+    white-space: normal;
+    word-break: keep-all;
+    border: 0;
+    background: transparent;
+    padding: 0 var(--ui-space-2, 2px);
+    gap: var(--ui-space-4, 4px);
+    color: var(--desc-color);
+  }
+  .cloud-space-page--desktop :deep(.cloud-scope-trigger.b_btn:hover) {
+    background: var(--workspace-hover);
+    color: var(--text-color);
+  }
   .cloud-view-toggle {
     display: flex;
     gap: var(--ui-space-3, 3px);
@@ -1308,7 +1462,7 @@
     height: var(--ui-control-36, 36px);
   }
 
-  @media (max-width: 1550px) and (min-width: 768px) {
+  @media (max-width: 980px) and (min-width: 768px) {
     .cloud-sort-tooltip {
       flex: 0 0 var(--ui-layout-48, 48px);
     }
@@ -1351,39 +1505,37 @@
   }
 
   .cloud-view-button.active {
-    color: var(--resource-file-color, #ff8a00);
+    color: var(--workspace-purple-text);
     background: var(--menu-body-bg-color);
     box-shadow: 0 2px 7px rgba(15, 23, 42, 0.08);
   }
 
-  .mobile-cloud-search-toggle {
-    flex: 0 0 var(--ui-layout-44, 44px);
-    width: var(--ui-layout-44, 44px);
-    height: var(--ui-layout-44, 44px);
-    padding: 0;
-    border: 1px solid transparent;
-
-    &.active {
-      color: var(--resource-file-color);
-      border-color: var(--resource-file-color);
+  .mobile-cloud-search {
+    flex: 1;
+    min-width: 0;
+  }
+  .cloud-search-action {
+    width: clamp(var(--ui-layout-180, 180px), 17vw, var(--ui-layout-280, 280px));
+  }
+  .cloud-search-action :deep(.b-input) {
+    height: var(--ui-control-36, 36px);
+    border-radius: 10px;
+    background: var(--bl-input-noBorder-bg-color);
+    border-color: transparent;
+  }
+  @media (max-width: 1310px) and (min-width: 768px) {
+    .cloud-space-page--desktop :deep(.resource-page-actions) {
+      flex: 1 1 100%;
+      justify-content: flex-start;
+    }
+    .cloud-search-action {
+      flex: 1;
+      max-width: var(--ui-layout-360, 360px);
+    }
+    .header-handle-group {
+      margin-left: auto;
     }
   }
-
-  .mobile-cloud-search {
-    flex-shrink: 0;
-    min-width: 0;
-    margin-bottom: var(--ui-space-8, 8px);
-  }
-
-  .cloud-search-action {
-    width: var(--ui-layout-220, 220px);
-  }
-
-  .cloud-search-action :deep(.b-input) {
-    height: var(--ui-layout-36, 36px);
-    border-radius: 10px;
-  }
-
   .inbox-file-organizer {
     display: flex;
     align-items: center;
@@ -1447,84 +1599,75 @@
   }
 
   .mobile-folder-filter {
-    margin-top: var(--ui-space-4, 4px);
+    flex: none;
     display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-6, 6px);
-  }
-
-  .mobile-cloud-count {
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .mobile-cloud-storage {
-    display: flex;
-    min-width: var(--ui-layout-84, 84px);
-    flex: 1 1 auto;
-
-    :deep(.storage-usage) {
-      width: 100%;
-      min-width: 0;
-    }
-  }
-
-  .mobile-folder-trigger {
-    width: 100%;
     min-width: 0;
-    height: var(--ui-layout-40, 40px);
-    justify-content: flex-start;
-    gap: var(--ui-space-8, 8px);
-    padding: 0 var(--ui-space-11, 11px);
-    border: 1px solid var(--card-border-color);
-    border-radius: var(--mobile-control-radius, 10px);
+    align-items: center;
+    gap: var(--ui-space-2, 2px);
+  }
+  .mobile-folder-filter .b_btn {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .mobile-cloud-search-toggle,
+  .mobile-view-switch {
+    flex: none;
+    width: var(--ui-control-40, 40px);
+    height: var(--ui-control-44, 44px);
+    color: var(--desc-color);
+  }
+  .mobile-cloud-search-toggle.active {
+    color: var(--workspace-purple-text);
+  }
+  .mobile-folder-trigger {
+    max-width: 55%;
+    height: var(--ui-control-44, 44px);
+    gap: var(--ui-space-5, 5px);
     color: var(--text-color);
-    background: var(--menu-body-bg-color);
   }
-
-  .mobile-folder-trigger.is-folder {
-    border-color: var(--resource-file-color, #ff8a00);
-    color: var(--resource-file-color, #ff8a00);
+  .mobile-folder-trigger .cloud-emblem {
+    --emblem-size: var(--ui-font-16, 16px);
   }
-
   .mobile-folder-trigger__label {
     min-width: 0;
     overflow: hidden;
-    flex: 1 1 auto;
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
-    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: var(--ui-font-15, 15px);
+    font-weight: 600;
   }
-
-  html.light-note-mobile-rendering .mobile-folder-trigger.is-folder {
-    border-color: var(--resource-file-color, #ff8a00);
-    color: var(--resource-file-color, #ff8a00);
+  .mobile-cloud-count {
+    min-width: 0;
+    max-width: 34%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--desc-color);
+    flex: 1 0 auto;
+    font-size: var(--ui-font-12, 12px);
+    white-space: nowrap;
+    margin: 0 var(--ui-space-4, 4px);
   }
-
   .content-area :deep(.folder-list) {
     width: 100%;
-    padding: var(--ui-space-12, 12px);
+    padding: 0 var(--ui-space-14, 14px) 0 0;
     box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 72%, transparent);
-    border-radius: 14px;
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 38%, transparent);
+    border-right: 1px solid var(--workspace-divider);
   }
-
   .content-area :deep(.field-list) {
     min-width: 0;
     padding: 0;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--card-border-color) 72%, transparent);
-    border-radius: 14px;
-    box-shadow: 0 12px 30px -28px color-mix(in srgb, var(--text-color) 38%, transparent);
   }
-
+  .cloud-space-page--desktop .content-area :deep(.field-list--table) {
+    border: 1px solid var(--workspace-border);
+    border-radius: 14px;
+  }
   // 拖拽样式
   .drag-overlay {
+    // 提示层不能遮住文件夹或输入框，否则移动后无法识别真实落点。
+    pointer-events: none;
     position: absolute;
     top: 0;
     left: 0;
@@ -1551,85 +1694,6 @@
 
   .drag-content p {
     margin-top: var(--ui-space-16, 16px);
-  }
-
-  @media (max-width: 1000px) {
-    .mobile-folder-filter {
-      margin-top: 0;
-      margin-bottom: var(--ui-space-6, 6px);
-    }
-
-    .content-area {
-      flex: 1;
-      min-height: 0;
-    }
-
-    .content-area :deep(.field-list) {
-      border-radius: 12px;
-    }
-  }
-
-  @media (max-width: 767px) {
-    .cloud-search-action {
-      display: none;
-    }
-
-    .cloud-view-toggle {
-      min-width: 0;
-      height: var(--ui-layout-40, 40px);
-      box-sizing: border-box;
-      flex: 0 0 var(--ui-layout-76, 76px);
-    }
-
-    .cloud-view-button {
-      width: 100%;
-      min-width: 0;
-      height: var(--ui-layout-34, 34px);
-      gap: var(--ui-space-5, 5px);
-      flex: 1 1 0;
-    }
-
-    .cloud-view-button.active {
-      box-shadow: none;
-    }
-
-    .cloud-view-toggle :deep(.b-tooltip-wrap) {
-      min-width: 0;
-      flex: 1 1 0;
-    }
-
-    .cloud-view-label {
-      display: none;
-    }
-
-    .cloud-type-filter {
-      min-width: 0;
-      max-width: var(--ui-layout-112, 112px);
-      flex: 0 1 var(--ui-layout-112, 112px);
-    }
-
-    .cloud-type-filter :deep(.b-popover-trigger) {
-      display: flex;
-      width: 100%;
-      min-width: 0;
-    }
-
-    .cloud-type-filter :deep(.filter-button) {
-      width: 100%;
-      height: var(--ui-layout-40, 40px);
-      padding: 0 var(--ui-space-8, 8px);
-      gap: var(--ui-space-5, 5px);
-      font-size: var(--ui-font-12, 12px);
-    }
-
-    .header-handle-group {
-      margin-left: auto;
-    }
-
-    .content-area :deep(.field-list) {
-      border: 0;
-      box-shadow: none;
-    }
   }
 
   // 共享工作区表面：仅改变颜色，布局与滚动由原组件负责。

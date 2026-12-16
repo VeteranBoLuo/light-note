@@ -34,12 +34,8 @@ async function openScope(page, mobile) {
   await page.waitForTimeout(250);
 }
 async function choose(page, mobile, value) {
-  if (mobile) await page.locator('.mobile-cloud-scope [role=switch]').click();
-  else
-    await page
-      .locator('.cloud-scope-option')
-      .nth(value ? 1 : 0)
-      .click();
+  if (mobile) await page.locator('.mobile-cloud-scope .cloud-scope-trigger').click();
+  await page.locator('.cloud-scope-option').nth(value ? 1 : 0).click();
 }
 try {
   for (const profile of profiles) {
@@ -151,9 +147,9 @@ try {
       window.__cloudBatchFixture.controls.failNextPreferenceWrite = true;
     });
     await choose(page, mobile, false);
-    await page.locator(mobile ? '.mobile-cloud-scope__error' : '.cloud-scope-error').waitFor();
+    await page.locator('.cloud-scope-error').waitFor();
     await waitScope(page, true, 100);
-    await page.locator(mobile ? '.mobile-cloud-scope__error button' : '.cloud-scope-error button').click();
+    await page.locator('.cloud-scope-error button').click();
     await waitScope(page, false, 1);
     if (mobile) await page.keyboard.press('Escape');
     await page.reload();
@@ -255,7 +251,12 @@ try {
     await waitScope(allPage, false, 125);
     const contentTop = await allPage.locator('.content-area').evaluate((el) => el.getBoundingClientRect().top);
     await openScope(allPage, false);
-    await allPage.getByText('“全部文件”始终显示所有文件，此设置用于具体文件夹。', { exact: true }).waitFor();
+    const menu = allPage.locator('.cloud-scope-menu');
+    assert.equal(await menu.locator('.cloud-scope-title').innerText(), '文件夹显示范围');
+    assert.equal(await menu.locator('.cloud-scope-footer').innerText(), '文件夹旁的数字按所选范围统计。');
+    const selected = menu.getByRole('menuitemradio', { checked: true });
+    assert.equal(await selected.locator('.cloud-scope-option-title').innerText(), '仅当前文件夹');
+    assert.equal(await allPage.locator('.cloud-scope-trigger-value').innerText(), '仅当前文件夹');
     const trigger = await allPage.locator('.cloud-scope-trigger').boundingBox();
     const panel = await allPage.locator('.cloud-scope-popover').boundingBox();
     assert(trigger && panel && Math.abs(trigger.x - panel.x) <= 1, 'menu follows the left edge of its trigger');

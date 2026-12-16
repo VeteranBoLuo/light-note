@@ -14,12 +14,24 @@
       @drop.prevent="onDropAll"
       v-click-log="{ module: '云空间', operation: '查看全部文件' }"
     >
-      <span v-if="folderTreeMode" class="cloud-folder-row__chevron-placeholder" aria-hidden="true"></span>
-      <SvgIcon class="cloud-folder-row__folder-icon" size="17" :src="icon.common.folder" aria-hidden="true" />
+      <SvgIcon size="18" :src="icon.resource.cloud" aria-hidden="true" />
       <span class="cloud-folder-row__name">{{ t('cloudSpace.allFile') }}</span>
       <span class="cloud-folder-row__count">{{ cloud.allFileCount }}</span>
     </BButton>
 
+    <div class="cloud-folder-tools">
+      <span>{{ t('cloudSpace.folder') }}</span>
+      <slot name="scope" />
+      <BButton
+        class="cloud-folder-create"
+        icon-only
+        :title="t('cloudSpace.newFolder')"
+        :aria-label="t('cloudSpace.newFolder')"
+        @click="openCreateFolder(null)"
+      >
+        <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />
+      </BButton>
+    </div>
     <div v-if="cloud.folderLoading && !cloud.folderList.length" class="cloud-folder-skeleton" aria-hidden="true">
       <div v-for="index in 6" :key="index" class="cloud-folder-skeleton__row"></div>
     </div>
@@ -114,10 +126,7 @@
       <span v-else class="cloud-folder-drop-hint__plain">{{ folderDropHint.fullText }}</span>
     </p>
 
-    <BButton v-else class="cloud-folder-create" block @click="openCreateFolder(null)">
-      <SvgIcon :src="icon.common.plus" size="16" aria-hidden="true" />
-      <span>{{ t('cloudSpace.newFolder') }}</span>
-    </BButton>
+    <slot name="storage" />
 
     <!-- 浏览器文件选择能力没有对应 B 组件，仅保留不可见原生 input，由 BButton/菜单触发。 -->
     <input ref="folderUploadInput" type="file" multiple hidden @change="onFileSelect" />
@@ -219,7 +228,7 @@
   const expandedIds = computed(() => new Set(cloud.expandedFolderIds));
   const folderTreeMode = computed(() => cloud.folderList.some((folder) => folder.parentId !== null));
   const visibleFolders = computed(() => flattenCloudFolderTree(cloud.folderList, expandedIds.value));
-  const folderBranches = computed(() => directoryBranches(visibleFolders.value, folder => folder.hasChildren));
+  const folderBranches = computed(() => directoryBranches(visibleFolders.value, (folder) => folder.hasChildren));
   const folderFileTotals = computed(() => cloudFolderFileTotals(cloud.folderList));
   const folderDropHint = computed(() => {
     const target = folderDropTarget.value;
@@ -797,7 +806,9 @@
   .cloud-folder-row__chevron-icon {
     display: inline-flex;
     transform: rotate(-90deg);
-    @media (prefers-reduced-motion: no-preference) { transition: transform 0.18s ease; }
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 0.18s ease;
+    }
   }
 
   .cloud-folder-row__chevron.is-expanded .cloud-folder-row__chevron-icon {
@@ -830,13 +841,31 @@
     color: currentColor;
   }
 
-  .cloud-folder-create {
-    flex: 0 0 var(--ui-layout-40, 40px);
-    min-height: var(--ui-layout-40, 40px);
-    gap: var(--ui-space-7, 7px);
-    color: var(--resource-file-color, #ff8a00);
+  .cloud-folder-tools {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--ui-space-4, 4px);
+    padding-left: var(--ui-space-10, 10px);
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    > span {
+      margin-right: auto;
+    }
   }
-
+  .cloud-folder-create.b_btn {
+    flex-shrink: 0;
+    width: var(--ui-control-30, 30px);
+    height: var(--ui-control-30, 30px);
+    min-width: 0;
+    padding: 0;
+    color: var(--desc-color);
+    background: transparent;
+    &:hover {
+      background: var(--workspace-hover);
+      color: var(--workspace-file-text);
+    }
+  }
   .cloud-folder-drop-hint {
     flex: 0 0 var(--ui-layout-40, 40px);
     width: 100%;

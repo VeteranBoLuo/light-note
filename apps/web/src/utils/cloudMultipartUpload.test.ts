@@ -157,6 +157,30 @@ describe('保守分流与普通上传兼容', () => {
         .find((f) => f.multipartSessionId),
     ).toBeTruthy();
   });
+  it('分片长时间未返回时普通文件可跨批次完成，独占队列后恢复三路分片', async () => {
+    const basic = put.getMockImplementation()!;
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let parts = 0, peakParts = 0;
+    put.mockImplementation(async (...args) => {
+      if (!String(args[0]).includes('parts.test')) return basic(...args);
+      peakParts = Math.max(peakParts, ++parts);
+      await hold;
+      const response = await basic(...args);
+      parts--;
+      return response;
+    });
+    const photos = Array.from({ length: 41 }, (_, i) => new File(['a'], `photo-${i}.jpg`));
+    queue = createCloudUploadQueue([large().file, ...photos], '7', () => {});
+    const running = queue.run();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(queue.snapshot()).toMatchObject({ success: 41, running: true, pending: 1 });
+    expect(parts).toBe(1);
+    release();
+    await running;
+    expect(peakParts).toBe(3);
+    expect(queue.snapshot().success).toBe(42);
+  });
   it('分片失败重试只补该片；确认失败只重放保存，不重传任何分片', async () => {
     const basic = put.getMockImplementation()!;
     let failures = 0;

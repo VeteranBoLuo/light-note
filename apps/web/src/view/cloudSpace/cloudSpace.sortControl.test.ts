@@ -10,9 +10,9 @@ describe('云空间排序入口', () => {
     expect(source).toContain("{ value: 'createTime:asc', label: t('cloudSpace.sortEarliest') }");
   });
 
-  it('中等宽度桌面显示纯图标菜单入口，并通过悬停保留当前排序说明', () => {
+  it('窄屏桌面显示纯图标菜单入口，并通过悬停保留当前排序说明', () => {
     expect(source).toContain(':title="`${$t(\'cloudSpace.sort\')}：${cloudSortLabel}`"');
-    expect(source).toMatch(/@media \(max-width: 1550px\) and \(min-width: 768px\)/);
+    expect(source).toMatch(/@media \(max-width: 980px\) and \(min-width: 768px\)/);
     expect(source).toMatch(/\.cloud-sort-select :deep\(\.select-text\) \{\s*display: none;/);
     expect(source).toMatch(/\.cloud-sort-select :deep\(\.select-suffix\) \{\s*display: none;/);
   });

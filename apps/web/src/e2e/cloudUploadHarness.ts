@@ -40,6 +40,8 @@ const fixture = {
   fail: true,
   quota: false,
   putDelay: 25,
+  beforePut: undefined as ((name: string) => Promise<void>) | undefined,
+  beforeConfirm: undefined as (() => Promise<void>) | undefined,
   duplicate: false,
   delayCheck: 0,
   failCheck: false,
@@ -125,6 +127,7 @@ request.defaults.adapter = async (config) => {
         expiresIn: 900,
       }));
   } else if (url.endsWith('/confirmUpload')) {
+    await fixture.beforeConfirm?.();
     fixture.targets.push(body.folderId);
     data = body.files.map((file: any) => {
       fixture.confirmed.add(file.objectKey);
@@ -146,6 +149,7 @@ axios.defaults.adapter = async (config) => {
       multipart.get(part[1]).uploaded.set(Number(part[2]), file.size);
       return response;
     }
+    await fixture.beforePut?.(file.name);
     await new Promise<void>((resolve, reject) => {
       if (config.signal?.aborted) return reject(new CanceledError());
       const abort = () => {

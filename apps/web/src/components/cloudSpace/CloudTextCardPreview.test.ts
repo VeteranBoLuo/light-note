@@ -41,6 +41,7 @@ async function mountPreview(fileInfo: Record<string, unknown>) {
       return () => h(CloudTextCardPreview, { fileInfo });
     },
   });
+  app.directive('mermaid', {});
   app.mount(host);
   const result = {
     host,
@@ -75,6 +76,24 @@ afterEach(() => {
 });
 
 describe('CloudTextCardPreview', () => {
+  it('纯文本保留首行缩进和段落，标签样式的内容仍按原文显示', async () => {
+    mockTextResponse('\r\n  第一行\r\n\r\n  <b>第二行</b>');
+    const { host } = await mountPreview({
+      id: 'plain', fileName: '会议记录.txt', fileType: 'text/plain', fileUrl: '/notes.txt',
+    });
+    expect(host.querySelector('pre')?.textContent).toBe('  第一行\n\n  <b>第二行</b>');
+    expect(host.querySelector('b')).toBeNull();
+  });
+
+  it('HTML 仅有样式和脚本时展示空内容提示', async () => {
+    mockTextResponse('<style>body{color:red}</style><script>alert(1)</script>');
+    const { host } = await mountPreview({
+      id: 'empty', fileName: '空白.html', fileType: 'text/html', fileUrl: '/empty.html',
+    });
+    await vi.waitFor(() => expect(host.textContent).toContain('cloudSpace.textPreviewEmpty'));
+    expect(host.querySelector('iframe')).toBeNull();
+  });
+
   it('卡片直接读取 GBK 歌词字节，保留中文与时间戳', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([
       ...new TextEncoder().encode('[00:01]'), 0xd6, 0xd0, 0xce, 0xc4,

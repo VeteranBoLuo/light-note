@@ -139,6 +139,7 @@ export function createCloudMultipartUpload(source: File, folderId: string | null
     signal: AbortSignal,
     progress: (loaded: number) => void,
     phase: (state: 'uploading' | 'merging' | 'retrying') => void,
+    availableSlots = () => CLOUD_UPLOAD_PART_CONCURRENCY,
   ): Promise<State> {
     active(signal);
     if (disposed || !file) throw cancelled();
@@ -268,8 +269,10 @@ export function createCloudMultipartUpload(source: File, folderId: string | null
         const signedAt = Date.now();
         // 失败先 abort 同文件其他分片，再等待这些请求收尾；不会遗漏在途失败或提前开启下一轮。
         let firstError: unknown;
+        // 每轮签片时重新分配并发，给其他文件让出名额。实际 PUT 仍统一经过全局限流器。
+        const concurrency = Math.min(CLOUD_UPLOAD_PART_CONCURRENCY, numbers.length, availableSlots());
         await Promise.allSettled(
-          Array.from({ length: Math.min(CLOUD_UPLOAD_PART_CONCURRENCY, numbers.length) }, async () => {
+          Array.from({ length: concurrency }, async () => {
             try {
               while (cursor < tickets.length && !local.aborted) {
                 let ticket = tickets[cursor++];

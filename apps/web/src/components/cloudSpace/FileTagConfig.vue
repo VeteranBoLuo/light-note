@@ -13,7 +13,7 @@
       <div class="file-tag-config" :class="{ mobile: bookmark.isMobile }">
         <div class="panel file-panel">
           <div class="file-card">
-            <svg-icon :src="icon.cloudSpace.fileIcon[getFileCategory(file)]" size="34" class="file-icon" />
+            <svg-icon :src="getFileIcon(file)" size="34" class="file-icon" />
             <div class="file-info">
               <div class="file-name" :title="file?.fileName">{{ file?.fileName || '-' }}</div>
               <div class="file-desc">{{ t('cloudSpace.fileTagConfig.fileDesc') }}</div>
@@ -178,7 +178,7 @@
   import icon from '@/config/icon.ts';
   import { bookmarkStore, useUserStore } from '@/store';
   import { apiBasePost, apiQueryPost } from '@/http/request.ts';
-  import { getCloudFileCategory } from '@/constants/cloudFileCategory.ts';
+  import { getFileIcon } from '@/utils/fileIcon';
   import { recordOperation } from '@/api/commonApi.ts';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import InlineTagCreate from '@/components/tag/InlineTagCreate.vue';
@@ -260,10 +260,6 @@
       id: String(raw.id),
       name: raw.name ?? '',
     };
-  }
-
-  function getFileCategory(file: FileItem | null) {
-    return getCloudFileCategory({ category: file?.category });
   }
 
   async function fetchData() {

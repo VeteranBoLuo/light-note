@@ -1,13 +1,17 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import CloudFileTags from './CloudFileTags.vue';
 
 let cleanup: (() => void) | undefined;
-afterEach(() => cleanup?.());
+afterEach(() => {
+  cleanup?.();
+  vi.unstubAllGlobals();
+});
 
-function mountTags() {
+function mountTags(card = false) {
   const props = reactive({
+    card,
     tags: [
       { id: 'one', name: '项目资料' },
       { id: 'two', name: '很长的关联标签完整名称' },
@@ -41,7 +45,50 @@ function mountTags() {
   return { props, host, selected, more, visiblePanel, open };
 }
 
-it('单行只展示首个标签与剩余数量，展开后可选择完整标签并关闭浮层', async () => {
+it('卡片空间足够时可直接选第二个标签，变窄后折叠并更新数量', async () => {
+  let resize: () => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { props, host, selected, more } = mountTags(true);
+  await nextTick();
+  const slot = host.querySelector('.cloud-file-tags')!;
+  const pair = host.querySelector('.cloud-file-tags__measure')!;
+  const bounds = vi.spyOn(slot, 'getBoundingClientRect');
+  vi.spyOn(pair, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 150));
+  const chips = () => host.querySelectorAll<HTMLButtonElement>('.cloud-file-tags__visible');
+  bounds.mockReturnValue(new DOMRect(0, 0, 150));
+  resize!();
+  await nextTick();
+  expect(chips()).toHaveLength(2);
+  expect(more().textContent?.trim()).toBe('+1');
+  chips()[1].click();
+  expect(selected.map((item) => item.id)).toEqual(['two']);
+
+  bounds.mockReturnValue(new DOMRect(0, 0, 149.5));
+  resize!();
+  await nextTick();
+  expect(chips()).toHaveLength(1);
+  expect(more().textContent?.trim()).toBe('+2');
+
+  props.tags.pop();
+  await nextTick();
+  expect(more().textContent?.trim()).toBe('+1');
+  bounds.mockReturnValue(new DOMRect(0, 0, 180));
+  resize!();
+  await nextTick();
+  expect(chips()).toHaveLength(2);
+  expect(more()).toBeNull();
+});
+
+it('列表只展示首个标签与剩余数量，展开后可选择完整标签并关闭浮层', async () => {
   const { host, selected, more, open } = mountTags();
   expect(host.querySelectorAll('.resource-tag-chip')).toHaveLength(1);
   expect(more().textContent?.trim()).toBe('+2');

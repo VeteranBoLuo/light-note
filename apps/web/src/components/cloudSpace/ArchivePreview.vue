@@ -57,7 +57,7 @@
     <div v-else v-auto-scrollbar class="archive-list">
       <div v-for="entry in items" :key="entry.path" class="archive-entry">
         <SvgIcon
-          :src="entry.isDirectory ? icon.common.folder : icon.cloudSpace.fileIcon.other"
+          :src="entry.isDirectory ? icon.common.folder : getFileIcon({ fileName: entry.name })"
           size="22"
           class="archive-entry-icon"
         />
@@ -92,6 +92,7 @@
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { getFileIcon } from '@/utils/fileIcon';
   import {
     listCommunityChatArchivePreview,
     listOwnedArchivePreview,

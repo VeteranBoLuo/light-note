@@ -57,6 +57,15 @@
           <strong>{{ t('cloudSpace.manageFolders') }}</strong>
         </span>
       </BButton>
+      <BButton class="mobile-page-actions__item" role="menuitem" @click="handoff(() => emit('storage'))">
+        <span class="mobile-page-actions__icon" aria-hidden="true"
+          ><SvgIcon :src="icon.growth.storage" size="20"
+        /></span>
+        <span class="mobile-page-actions__copy"
+          ><strong>{{ t('cloudSpace.capacityLabel') }}</strong></span
+        >
+        <SvgIcon :src="icon.arrow_right" size="18" aria-hidden="true" />
+      </BButton>
       <BButton class="mobile-page-actions__item has-description" role="menuitem" @click="view = 'sort'">
         <span class="mobile-page-actions__icon" aria-hidden="true">
           <SvgIcon :src="icon.cloudSpace.sort" size="20" />
@@ -276,6 +285,7 @@
     'update:open': [open: boolean];
     batch: [];
     upload: [];
+    storage: [];
     sort: [value: string];
     'scope-change': [value: boolean];
     'scope-retry': [];

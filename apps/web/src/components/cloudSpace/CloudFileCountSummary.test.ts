@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zh from '@/i18n/locales/zh-CN-core';
@@ -6,7 +6,10 @@ import en from '@/i18n/locales/en-US-core';
 import CloudFileCountSummary from './CloudFileCountSummary.vue';
 
 let cleanup: (() => void) | undefined;
-afterEach(() => cleanup?.());
+afterEach(() => {
+  cleanup?.();
+  vi.useRealTimers();
+});
 
 function mountSummary(locale = 'zh-CN') {
   const props = ref({
@@ -74,6 +77,7 @@ describe('CloudFileCountSummary', () => {
   });
 
   it('查询中不把上一请求的数量显示为新筛选的结果，并保留已知目录统计', async () => {
+    vi.useFakeTimers();
     const { host, props } = mountSummary();
     props.value = {
       ...props.value,
@@ -84,6 +88,8 @@ describe('CloudFileCountSummary', () => {
       loading: true,
     };
     await nextTick();
+    expect(host.textContent).toBe('找到 — 个文件（当前范围共 9 个）');
+    await vi.advanceTimersByTimeAsync(200);
     expect(host.textContent).toBe(zh.common.loading);
     props.value.counts = null;
     await nextTick();

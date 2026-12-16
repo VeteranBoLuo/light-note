@@ -4,7 +4,7 @@
     <BVirtualList
       ref="listRef"
       :items="rows"
-      :item-height="278"
+      :item-height="mobile ? 202 : 268"
       :gap="gap"
       :overscan="2"
       dynamic-height
@@ -30,6 +30,7 @@
   import { useUiDensity } from '@/composables/useUiDensity';
 
   const props = defineProps<{
+    mobile?: boolean;
     items: Array<{ id: string | number; [key: string]: any }>;
     retainedKeys?: Array<string | number>;
     loading?: boolean;
@@ -40,7 +41,7 @@
   const probeRef = ref<HTMLElement | null>(null);
   const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
   const columns = ref(1);
-  const gap = ref(14);
+  const gap = ref(props.mobile ? 10 : 14);
   const regroupingFocusKey = ref<string | null>(null);
   const rows = computed(() => {
     const result = [];
@@ -80,6 +81,13 @@
       rowHeight: rect.height,
     };
   }
+  // 从列表切回网格时，使用重新分列后的行号，避免旧的列数测量把视口拉回顶部。
+  function scrollToFile(index: number) {
+    revision++;
+    listRef.value?.scrollToIndex(Math.floor(index / columns.value), 'start');
+  }
+  defineExpose({ captureFileAnchor, scrollToFile });
+
   let pendingAnchor: GridScrollAnchor | null = null;
   async function restoreFileAnchor(
     anchor: GridScrollAnchor,
@@ -128,7 +136,8 @@
     // number would silently discard those layout rules.
     const tracks = getComputedStyle(probe).gridTemplateColumns;
     const nextColumns = Math.max(1, tracks === 'none' ? 1 : tracks.split(/\s+/).length);
-    const nextGap = window.matchMedia('(max-width: 720px)').matches ? 12 : 14;
+    // BVirtualList 对 gap 统一换算密度，传入标准档间距。
+    const nextGap = window.matchMedia('(max-width: 767px)').matches ? 10 : 14;
     const anchor = pendingAnchor || captureFileAnchor();
     pendingAnchor = null;
     if (nextColumns === columns.value && nextGap === gap.value) return;
@@ -196,10 +205,10 @@
     visibility: hidden;
     pointer-events: none;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 767px) {
     .cloud-virtual-grid__row {
-      grid-template-columns: repeat(auto-fill, minmax(var(--ui-layout-220, 220px), 1fr));
-      gap: var(--ui-space-12, 12px);
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ui-layout-160, 160px)), 1fr));
+      gap: var(--ui-space-10, 10px);
     }
   }
 </style>

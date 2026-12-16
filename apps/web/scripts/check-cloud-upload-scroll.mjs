@@ -50,15 +50,130 @@ async function upload(page, name, count = 1) {
   );
   await page.waitForFunction((expected) => window.cloudFixtureStore.fileTotal === expected, total + count);
   await page
-    .locator('.upload-progress')
-    .getByText(/^(上传完成|Upload complete)$/)
+    .locator('.cloud-upload-feedback .upload-receipt')
+    .getByRole('status')
+    .filter({ hasText: `已上传 ${count} 个文件` })
     .waitFor();
   await page
-    .locator('.upload-progress')
+    .locator('.upload-receipt')
     .getByRole('button', { name: /^(关闭|Close)$/ })
     .click();
-  await page.locator('.upload-progress').waitFor({ state: 'hidden' });
+  await page.locator('.upload-receipt').waitFor({ state: 'hidden' });
   await settle(page);
+}
+async function dropFile(target, name) {
+  await target.evaluate(async (element, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['fixture'], name, { type: 'application/pdf' }));
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      const event = new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
+      element.dispatchEvent(event);
+      if (type !== 'dragenter' && !event.defaultPrevented) {
+        throw new Error(`${name}: browser default not prevented for ${type}`);
+      }
+      await Promise.resolve();
+    }
+  }, name);
+}
+
+async function assertNoUploadsSince(page, start) {
+  await settle(page);
+  const uploads = await page.evaluate((start) => window.__cloudBatchFixture.requests.slice(start)
+    .filter(({ url }) => /\/(checkFileNames|uploadFiles|confirmUpload)$/.test(url)).map(({ url }) => url), start);
+  assert.deepEqual(uploads, []);
+}
+
+async function checkInlineRenameDrop(page) {
+  await scroll(page, 0);
+  const row = page.locator('.field-item').first();
+  await row.hover();
+  await row.locator('.handle-btn .file-more-button').last().click();
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+  const start = await page.evaluate(() => window.__cloudBatchFixture.requests.length);
+  await dropFile(row.locator('.edit-file-input input'), 'rename.pdf');
+  await dropFile(page.locator('.cloud-folder-row--all'), 'rename-folder.pdf');
+  await assertNoUploadsSince(page, start);
+}
+
+async function checkCloudPasteAndDrop(page) {
+  const total = await page.evaluate(() => window.cloudFixtureStore.fileTotal);
+  const start = await page.evaluate(() => window.__cloudBatchFixture.requests.length);
+  const paste = (where) => page.evaluate((where) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['fixture'], where + '.pdf', { type: 'application/pdf' }));
+    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    if (where === 'opening') window.__cloudBatchFixture.openQuickCapture();
+    if (where === 'handled') event.preventDefault();
+    const target = where === 'focus' ? document.activeElement :
+      where === 'form' ? document.querySelector('.file-capture') : document.body;
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, where);
+  // 预览是独立全屏层，键盘焦点可能仍在背后的文件卡片。
+  await page.locator('.file-card').first().click();
+  const preview = page.locator('.fullscreen-preview');
+  await preview.waitFor();
+  await paste('body');
+  await dropFile(preview, 'preview-content.pdf');
+  await dropFile(page.locator('.cloud-container'), 'preview.pdf');
+  await preview.locator('.header-close-btn').click();
+  await preview.waitFor({ state: 'hidden' });
+
+  // 同时覆盖桌面弹窗、移动抽屉和焦点落回 body 的情况。
+  const mobile = page.viewportSize().width < 768;
+  await page.locator(mobile ? '.mobile-folder-trigger' : '.cloud-folder-create').click();
+  const dialog = page.locator('[role="dialog"]').filter({
+    has: page.locator(mobile ? '.mobile-cloud-folder-drawer' : '.cloud-folder-editor'),
+  });
+  await dialog.waitFor();
+  await paste('focus');
+  await dropFile(dialog, 'dialog.pdf');
+  await dropFile(page.locator(mobile ? '.b-drawer-mask' : '.mask-container').first(), 'backdrop.pdf');
+  await dropFile(page.locator(mobile ? '.cloud-container' : '.cloud-folder-row--all'), 'behind-dialog.pdf');
+  await page.evaluate(() => document.activeElement?.blur());
+  await paste('body');
+  await dialog.locator('.b-drawer-close,.modal-close').click();
+  await dialog.waitFor({ state: 'hidden' });
+
+  if (mobile) await page.locator('.mobile-cloud-search-toggle').click();
+  const search = page.locator(mobile ? '.mobile-cloud-search input' : '.cloud-search-action input');
+  await search.focus();
+  await dropFile(search, 'search.pdf');
+  for (const where of ['focus', 'body']) assert.equal(await paste(where), false, 'Leave native paste to the input');
+  await search.blur();
+  if (mobile) await page.locator('.mobile-cloud-search-toggle').click();
+
+  // 弹窗正在异步加载时不能触发底层上传。加载后分别覆盖标题栏、抽屉、空白处和表单。
+  await paste('opening');
+  const shell = page.locator('.quick-capture-shell');
+  await shell.locator('.file-capture__dropzone').waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('.quick-capture-shell') != null);
+  for (const where of ['focus', 'body', 'form']) assert.equal(await paste(where), true);
+  await shell.locator('.file-list__item').nth(2).waitFor();
+  assert.equal(await shell.locator('.file-list__item').count(), 3);
+  await dropFile(shell, 'outside-dropzone.pdf');
+  await dropFile(shell.locator('.file-capture__dropzone'), 'draft.pdf');
+  await shell.locator('.file-list__item').nth(3).waitFor();
+  assert.equal(await shell.locator('.file-list__item').count(), 4);
+  await shell.locator('.modal-close,.b-drawer-close').click();
+  await shell.waitFor({ state: 'hidden' });
+  await paste('handled');
+  await dropFile(page.locator('body'), 'page-background.pdf');
+  const textDropAllowed = await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '普通文字');
+    return ['dragover', 'drop'].every((type) =>
+      document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true })),
+    );
+  });
+  assert.equal(textDropAllowed, true);
+  await assertNoUploadsSince(page, start);
+  await paste('direct');
+  await page.waitForFunction((n) => window.cloudFixtureStore.fileTotal === n + 1, total);
+  assert.equal(await page.evaluate(() => window.__cloudBatchFixture.files[0].fileName), 'direct.pdf');
+  await dropFile(page.locator('.file-card').first(), 'direct-drop.pdf');
+  await page.waitForFunction((n) => window.cloudFixtureStore.fileTotal === n + 2, total);
+  assert.equal(await page.evaluate(() => window.__cloudBatchFixture.files[0].fileName), 'direct-drop.pdf');
 }
 try {
   for (const view of ['table', 'card']) {
@@ -140,6 +255,15 @@ try {
           console.log('PASS upload scroll', view, width, theme, density);
         }
         assert.equal(puts, width < 768 ? 6 : 18);
+        if (view === 'card') {
+          await checkCloudPasteAndDrop(page);
+          assert.equal(puts, width < 768 ? 8 : 20);
+          console.log('PASS cloud paste and drop', width, theme);
+        } else if (width >= 768) {
+          await checkInlineRenameDrop(page);
+          assert.equal(puts, 18);
+          console.log('PASS inline rename drop', width, theme);
+        }
         assert.deepEqual(errors, []);
         await page.close();
       }
