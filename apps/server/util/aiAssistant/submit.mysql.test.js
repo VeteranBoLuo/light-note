@@ -1623,6 +1623,42 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       expect((await send('preferences', change)).status).toBe(200);
       return { ...basis, modeVersion: 2, policyRevision, intent: 'new', supportsAutomatic: true };
     };
+    it('统一截止日按原请求时区预览，旧卡作废，缩减后仍需确认，保存不创建提醒', async () => {
+      const window = await chooseAuto(await seed('auto_pilot'));
+      const v = await ask('新增待办 取快递；新增待办 打印材料', [todo(), todo('打印材料')], { window });
+      expect(v.pending.items).toHaveLength(2);
+      for (const instruction of ['给三条加上周四截止', '只留第三项', '只留第二条并保存', '给两条加上周五提醒']) {
+        const r = await send('respond', revise(v, { instruction }, randomUUID()));
+        expect(await r.json()).toMatchObject({ code: 'ASSISTANT_DRAFT_INSTRUCTION' });
+        expect(await inspect()).toEqual(v);
+      }
+      const weekdays = '日一二三四五六';
+      const next = new Date(Date.now() + 32 * 3600000);
+      const dueAt = next.toISOString().slice(0, 10) + ' 23:59:00';
+      const edit = revise(v, { instruction: '给这两条待办加上周' + weekdays[next.getUTCDay()] + '截止' });
+      const dated = await (await send('respond', edit)).json();
+      expect(dated).toMatchObject({
+        state: 'waiting',
+        pending: { requireSelection: true, expiresAt: v.pending.expiresAt },
+      });
+      expect(dated.pending.items).toHaveLength(2);
+      for (const item of dated.pending.items)
+        expect(item).toMatchObject({ selected: false, dueAt, timezone: 'Asia/Singapore' });
+      expect(await (await send('respond', edit)).json()).toEqual(dated);
+      expect((await send('respond', accept(v, undefined, 'old'))).status).toBe(409);
+      const one = await (await send('respond', revise(dated, { instruction: '仅保留第二项' }))).json();
+      expect(one.pending.requireSelection).toBe(true);
+      expect(one.pending.items).toMatchObject([{ title: '打印材料', dueAt, selected: false }]);
+      expect(await inspect()).toEqual(one);
+      expect(await saved()).toEqual(empty);
+      expect((await send('respond', accept(one))).status).toBe(200);
+      expect(await saved()).toEqual({ links: [], todos: ['打印材料'] });
+      expect((await db.query("SELECT DATE_FORMAT(due_at, '%Y-%m-%d %H:%i:%s') AS dueAt FROM todo_items"))[0]).toEqual([
+        { dueAt },
+      ]);
+      expect(await jobs()).toEqual([]);
+      expect(completeClient).toHaveBeenCalledOnce();
+    });
     it.each([
       ['新增待办取快递', todo(), 'todo', ['取快递'], []],
       ['新建一条名叫‘读书’的待办', todo('读书'), 'todo', ['读书'], []],

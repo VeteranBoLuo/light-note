@@ -1008,6 +1008,23 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         ...tool(),
         toolCalls: [{ id: 'locate', type: 'function', function: { name, arguments: JSON.stringify(args) } }],
       });
+      it('选材在首轮外发前失效时提示重选，不能将旧资料传给模型', async () => {
+        await db.query("UPDATE note SET revision=revision+1 WHERE id='note-b'");
+        const reply = await send('turns', body);
+        expect(reply.status).toBe(409);
+        expect(await reply.json()).toMatchObject({ code: 'ASSISTANT_MATERIAL_STALE' });
+        expect(completeClient).not.toHaveBeenCalled();
+      });
+      it('搜索与正文不能混读，违规整批终止且不交付部分结果', async () => {
+        const output = search('search_resources', { keyword: '报价', types: ['note'] });
+        output.toolCalls.push(...reads('S1').toolCalls);
+        completeClient.mockResolvedValueOnce(output);
+        const reply = await send('turns', body);
+        expect(reply.status).toBe(409);
+        expect(await reply.json()).toMatchObject({ code: 'ASSISTANT_MATERIAL_STEP' });
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+        expect(completeClient).toHaveBeenCalledOnce();
+      });
       it('同名先等待本人点选，过期、未展示或另一类型的引用不能用，选后只读所选项', async () => {
         await db.query("UPDATE note SET title='报价纪要'");
         completeClient.mockResolvedValueOnce(search('search_resources', { keyword: '报价', types: ['note'] }));
@@ -1042,6 +1059,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           state: 'completed',
           result: { items: [{ id: 'note-b', excerpt: '建议周四交付，等待回复。' }] },
         });
+        expect(completeClient.mock.calls[1][1].tools.map((tool) => tool.function.name)).toEqual(['get_note']);
         expect(await (await send('respond', choose)).json()).toEqual(done);
         expect(completeClient).toHaveBeenCalledTimes(3);
         expect(JSON.stringify(completeClient.mock.calls.slice(1).map(([messages]) => messages))).not.toContain(
@@ -1146,7 +1164,9 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           },
         });
         const [messages, options] = completeClient.mock.calls[1];
-        expect(options.tools.map((item) => item.function.name)).toEqual([
+        expect(options.tools).toBeUndefined();
+        expect(options).toMatchObject({ toolChoice: 'none', responseFormat: { type: 'json_object' } });
+        expect(completeClient.mock.calls[0][1].tools.map((item) => item.function.name)).toEqual([
           'search_resources',
           'search_knowledge',
           'get_note',
@@ -1300,6 +1320,20 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(await resp.text()).not.toContain('私密标题');
       }
       expect(completeClient).toHaveBeenCalledOnce();
+    });
+    it('超出今日范围时不提供查询工具，即使模型仍然调用也不读清单或扣费', async () => {
+      const dispatch = vi.spyOn(todoQuery, 'prepareAssistantTodoQuery');
+      try {
+        completeClient.mockResolvedValueOnce(tool());
+        const reply = await send('turns', { ...selected, text: '列出下周三要完成的任务' });
+        expect(reply.status).toBe(409);
+        expect(await reply.json()).toMatchObject({ code: 'ASSISTANT_TODO_SCOPE' });
+        expect(completeClient.mock.calls[0][1].tools).toBeUndefined();
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+      } finally {
+        dispatch.mockRestore();
+      }
     });
     it.each(['complete', 'unclosed', 'brokenFrame', 'indexGap', 'duplicateId', 'missingId', 'length', 'partialSecond'])(
       'R16 通过实际入口检查整组调用 %s',

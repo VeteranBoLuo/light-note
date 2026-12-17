@@ -314,6 +314,10 @@ it('翻到前一页时发现另一端删除了记忆，丢弃旧快照并重新�
 it.each([
   [429, { data: { code: 'AI_ACTION_RATE_LIMITED' } }, 'quota'],
   [409, { code: 'ASSISTANT_TODO_INCOMPLETE' }, 'incomplete'],
+  [409, { code: 'ASSISTANT_TODO_SCOPE' }, 'todoScope'],
+  [409, { code: 'ASSISTANT_MATERIAL_STEP' }, 'invalidMaterialStep'],
+  [409, { code: 'ASSISTANT_MATERIAL_STALE' }, 'materialStale'],
+  [503, { code: 'ASSISTANT_INVALID_RESULT' }, 'invalidResult'],
 ] as const)('明确返回 %s 时保留用户输入，不进入未知回执状态', async (code, data, expected) => {
   const { ui } = session;
   await ui.open();

@@ -183,6 +183,9 @@
             }}
             · <bdi>{{ item.evidence.quote }}</bdi></small
           >
+          <small v-else-if="item.dueAt">
+            {{ t('assistant.draftDeadline', { time: item.dueAt.slice(0, 16), zone: item.timezone }) }}
+          </small>
           <small v-else>{{ t('assistant.noTime') }}</small>
         </div>
         <small v-if="saved(item)">{{ t('assistant.saveStatus.duplicate') }}</small>

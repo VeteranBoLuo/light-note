@@ -3,6 +3,7 @@ import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
 import { personalEvidence } from './personalEvidence.js';
 import { pendingEdit, resolveEdit, canShorten } from './draftReply.js';
 import { reminderRequest, reminderTime } from './reminder.js';
+import { todoRequestDate } from '../services/todoDueDay.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { extractBookmarkBatch } from '@lightnote/shared';
@@ -256,7 +257,13 @@ function allowed(req, prefs, task, items, suggestions = false, previewOnly = fal
           ? row !== items[0].row || draft.tool !== 'propose_todo' || row.timing !== 'reminder' || !draft.fixedAtOffset
           : !!draft.fixedAtOffset) ||
         row.fields.plannedAt ||
-        row.fields.dueAt ||
+        (row.fields.dueAt &&
+          (!items[0].requireSelection ||
+            draft.tool !== 'propose_todo' ||
+            draft.revision <= 1 ||
+            row.timing !== 'deadline' ||
+            row.fields.remindAt ||
+            !row.fields.dueAt.endsWith(' 23:59:00'))) ||
         row.fields.checklist?.length ||
         row.aiRequestId ||
         (row.owner && row.owner !== 'self'),
@@ -575,19 +582,37 @@ function originalTitles(items, skip) {
   return Object.fromEntries(items.filter((i) => i !== skip && i.beforeTitle).map((i) => [i.row.itemId, i.beforeTitle]));
 }
 
-// 本人改一项，保留条目标识和原到期时间。新决定覆盖整组，原选项不能迁移。
+// 编辑只更新预览，保留条目标识和原到期时间。新决定覆盖整组，原选项不能迁移。
 export async function reviseReview({ task, review, items }, data) {
   const edit = data.enableSelection && review.previewOnly ? {} : resolveEdit(items, data);
   if (!edit) return null;
   const drafts = [...new Set(items.map((i) => i.draft))];
-  if (edit.target && !applyEdit(items, edit)) return null;
+  if (edit.keep) {
+    for (const draft of drafts) {
+      const changes = draft.items
+        .filter((row) => row !== edit.keep.row)
+        .map(({ itemId }) => ({ itemId, remove: true }));
+      draft.items = reviseRows(draft, changes);
+      draft.revision++;
+    }
+  } else if (edit.weekday) {
+    const draft = drafts[0];
+    const date = todoRequestDate(task.requestedAt, draft.timezone);
+    const day = date.add({ days: (edit.weekday - date.dayOfWeek + 7) % 7 });
+    const due = reminderTime('23:59', day, draft.timezone);
+    if (!due || due.epochMs <= Date.now() || draft.items.every((row) => row.fields.dueAt === due.local))
+      throw Object.assign(Error('ASSISTANT_DRAFT_INSTRUCTION'), { code: 'ASSISTANT_DRAFT_INSTRUCTION' });
+    const changes = draft.items.map(({ itemId }) => ({ itemId, fields: { dueAt: due.local } }));
+    draft.items = reviseRows(draft, changes).map((row) => ({ ...row, timing: 'deadline' }));
+    draft.revision++;
+  } else if (edit.target && !applyEdit(items, edit)) return null;
   // 澄清、撤销澄清也换卡。批量删到只剩一项时仍要重新勾选。
   const meta =
     items.length > 1 || items[0].requireSelection || review.previewOnly
       ? {
           requireSelection: true,
           choice: edit.choice,
-          originalTitles: originalTitles(items, edit.reminderQuote ? null : edit.target),
+          originalTitles: originalTitles(edit.keep ? [edit.keep] : items, edit.reminderQuote ? null : edit.target),
         }
       : undefined;
   const next = { ...task, runId: randomUUID(), taskVersion: task.taskVersion + 1 };
@@ -703,6 +728,7 @@ export function displayReview(review, items, retry = false) {
           source: sourceNumber(draft, row),
         },
       }),
+      ...(row.fields.dueAt && { dueAt: row.fields.dueAt }),
       ...(row.fields.remindAt && {
         reminder: { local: row.fields.remindAt, offset: draft.fixedAtOffset, timezone: draft.timezone },
       }),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// 回复卡片只接受当前预览内的一处明确变更。本人决定、范围和提醒都有独立入口。
+// 一次回复只接受对当前卡片的一种明确变更。本人决定、范围和提醒都有独立入口。
 export const draftInstruction = z.string().trim().min(1).max(256);
 const position = z.int().min(1).max(120);
 export const pendingEdit = z.strictObject({
@@ -37,6 +37,35 @@ function invalid() {
 
 function parseInstruction(items, text) {
   const phrase = text.replace(/^(?:请帮我|帮我|请)\s*/u, '').replace(/[。！]$/u, '');
+  const keep = /^(?:只保留|仅保留|只留|keep only )\s*(.+)$/iu.exec(phrase);
+  if (keep) {
+    const matches = targets(items, keep[1]);
+    if (items.length < 2 || items.some((item) => item.row.saved) || matches.length !== 1) invalid();
+    return { keep: matches[0] };
+  }
+  // 只接收整张普通待办卡上的一个星期几。条数必须与正在查看的版本一致。
+  const deadline =
+    /^(?:给|将|把)(?:这)?([两一二三四五六七八九十\d]{1,3})条(?:待办)?(?:都)?(?:加上|设为|改为)(?:周|星期)([一二三四五六日天])截止$/u.exec(
+      phrase,
+    );
+  const english =
+    /^set (both|[1-9]\d{0,2}) tasks due (monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/iu.exec(phrase);
+  if (deadline || english) {
+    const number = (deadline ?? english)[1].toLowerCase();
+    const count = ['两', 'both'].includes(number) ? 2 : ordinal(number);
+    if (
+      count < 2 ||
+      count !== items.length ||
+      items.some(({ draft, row }) => draft !== items[0].draft || draft.tool !== 'propose_todo' || row.fields.remindAt)
+    )
+      invalid();
+    const index = deadline
+      ? '一二三四五六日'.indexOf(deadline[2].replace('天', '日'))
+      : ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].indexOf(
+          english[2].toLowerCase(),
+        );
+    return { weekday: index + 1 };
+  }
   const remove = /^(?:去掉|移除|删掉|remove )\s*(.+)$/iu.exec(phrase);
   const rename =
     /^(?:把|将)?(.{1,24}?)(?:的?标题改[成为]|改名为)\s*(.+)$/u.exec(phrase) ??

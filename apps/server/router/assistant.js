@@ -58,7 +58,7 @@ function failure(res, error) {
   if (error?.code === 'ASSISTANT_DRAFT_INSTRUCTION')
     return res.status(400).json({
       code: error.code,
-      message: '请指定一条可修改的草稿，移除或改标题。放弃整组请点取消。',
+      message: '请指定要保留、移除或改标题的条目，或指定整组普通待办的条数和截止星期。',
       retryable: false,
     });
   if (['ASSISTANT_REMINDER_PAST','ASSISTANT_REMINDER_OFF','ASSISTANT_CHANNEL_OFF','ASSISTANT_SCHEDULE_ERROR'].includes(error?.code))
@@ -77,6 +77,14 @@ function failure(res, error) {
   if (error instanceof z.ZodError)
     return res.status(400).json({ code: 'ASSISTANT_INVALID_INPUT', message: '请检查请求内容', retryable: false });
   if ([403, 404].includes(error?.status)) return res.status(404).json(unavailable);
+  if (error?.code === 'ASSISTANT_INVALID_RESULT')
+    return res.status(503).json({ code: error.code, message: '助手返回格式异常，未取得可核实的结果', retryable: false });
+  if (error?.code === 'ASSISTANT_MATERIAL_STALE')
+    return res.status(409).json({ code: error.code, message: '资料已变更或不可用，请重新选择', retryable: false });
+  if (error?.code === 'ASSISTANT_MATERIAL_STEP')
+    return res.status(409).json({ code: error.code, message: '资料读取步骤不匹配，请缩小范围后重试', retryable: false });
+  if (error?.code === 'ASSISTANT_TODO_SCOPE')
+    return res.status(409).json({ code: error.code, message: '仅支持查询选定清单今天到期且未完成的待办', retryable: false });
   if (error?.code === 'ASSISTANT_TODO_INCOMPLETE')
     return res.status(409).json({
       code: 'ASSISTANT_TODO_INCOMPLETE',

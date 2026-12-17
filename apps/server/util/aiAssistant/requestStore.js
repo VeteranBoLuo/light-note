@@ -261,6 +261,7 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
       context.supplements.push({
         text: data.text,
         listId: data.listId,
+        ...(data.selection && { selectedResource: true }),
         ...(timeAnswer && { timeAnswer: true }),
         ...(timeAnswer && data.supportsAutomatic && { supportsAutomatic: true }),
       });

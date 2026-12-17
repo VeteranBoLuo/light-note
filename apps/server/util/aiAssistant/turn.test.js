@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseAssistantResponse } from './turn.js';
+import { matchesTodayScope } from './todoQuery.js';
 import { titlePlan } from './draftReply.js';
 
 const args = JSON.stringify({ action: 'list', scope: 'today', status: 'pending' });
@@ -44,4 +45,30 @@ it.each([
   const tool = { ...call('a'), function: { name: 'revise_draft', arguments: JSON.stringify(data) } };
   const output = parseAssistantResponse({ ...response, toolCalls: [tool] }, plan.tools);
   expect(plan.result(output)).toBe(ok ? value : null);
+});
+
+it.each([
+  ['今天到期且未完成的待办', '', true],
+  ['看一下到期事项', '只查今日', true],
+  ['Pending tasks due today', '', true],
+  ['查待办', '第一份清单', false],
+  ['今天或明天', '', false],
+  ['今天', '改成周六', false],
+  ['今天下午到期', '', false],
+  ['不是今天到期的', '', false],
+  ['今天已完成的', '', false],
+  ['翻译“查询今天的任务”', '', false],
+  ['today and next week', '', false],
+])('用户范围 %s / %s 不能靠模型扩大', (text, reply, expected) => {
+  expect(matchesTodayScope({ original: { text }, supplements: [{ text: reply }] })).toBe(expected);
+});
+
+it('只兼容完整 JSON 围栏，不从叙述文字或工具参数中提取 JSON', () => {
+  const obj = { kind: 'answer', text: '答复' };
+  const content = '```json\n' + JSON.stringify(obj) + '\n```';
+  const stop = { finishReason: 'stop', toolCalls: [], content };
+  expect(parseAssistantResponse(stop)).toEqual(obj);
+  for (const bad of ['引文' + content, content + '结束', content + content, '普通文字', content.slice(0, -1)])
+    expect(() => parseAssistantResponse({ ...stop, content: bad })).toThrow();
+  expect(() => parseAssistantResponse({ ...response, toolCalls: [call('c', '```\n' + args + '\n```')] })).toThrow();
 });

@@ -5,6 +5,20 @@ import { readPendingTodoDay } from '../services/todoDueDay.js';
 
 const item = z.strictObject({ id: z.string().min(1).max(36), title: z.string().max(200), dueAt: z.iso.datetime() });
 
+// 模型只能请求一份固定的今日列表。选择清单只限定对象，不能把其他日期或筛选条件改写成今天。
+export function matchesTodayScope({ original, supplements }) {
+  const text = [original, ...supplements]
+    .map((message) => message.text)
+    .join('\n')
+    .normalize('NFKC');
+  if (!/今天|今日|\btoday\b/iu.test(text)) return false;
+  const otherDay =
+    /[昨明后前]天|明早|明晚|[明昨翌次隔]日|周|星期|礼拜|[本上下每这今][年月]|[0-9年月]+[年月日号]|[0-9]([-.:/]|点|时)|上午|下午|晚上|最近|未来|过去|每天|到今天|今天[之以]?[前后内起]|截至今天|中午|清晨|凌晨|傍晚|今晚|今早|今晨/iu;
+  const differentScope =
+    /[别勿非]|不[要查看含是用]|除[了外]|改成|换成|已(?:经)?完成|逾期|提醒|计划[日时]|优先级|翻译|举例|如果|假设|[「」“”"]|\b(?:not|except|tomorrow|yesterday|week\w*|month|tonight|morning|afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|overdue|before|after)\b/iu;
+  return !otherDay.test(text) && !differentScope.test(text);
+}
+
 export const assistantTodoQuery = Object.freeze({
   name: 'query_todos',
   operation: 'todo.list',

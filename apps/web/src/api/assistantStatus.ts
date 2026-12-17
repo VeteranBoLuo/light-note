@@ -19,7 +19,13 @@ export type ReviewItem = {
   beforeTitle?: string;
   shortenLimit?: 2048;
 } & (
-  | { kind: 'todo'; reminder?: Reminder; evidence?: { quote: string; source: number } }
+  | {
+      kind: 'todo';
+      dueAt?: string;
+      timezone?: string;
+      reminder?: Reminder;
+      evidence?: { quote: string; source: number };
+    }
   | { kind: 'bookmark'; url: string; saved: boolean; count: number; similar: boolean; source?: number | 'file' }
 );
 export interface Review {
@@ -122,7 +128,7 @@ function assistantHeaders(format: 'json' | 'stream' = 'json') {
 
 // 只展示当前端能完整说明的影响。未识别的版本或条目不可降级为普通的“继续”。
 const itemKeys = ['id', 'position', 'kind', 'title', 'selected', 'timezone', 'beforeTitle', 'shortenLimit'];
-const todoKeys = [...itemKeys, 'reminder', 'evidence'];
+const todoKeys = [...itemKeys, 'reminder', 'evidence', 'dueAt'];
 const bookmarkKeys = [...itemKeys, 'url', 'saved', 'count', 'similar', 'source'];
 function validReminder(item: Partial<Reminder>) {
   return (
@@ -171,6 +177,14 @@ function validReview(v: Review, retry = false) {
             i.shortenLimit === 2048 &&
             (i.kind === 'todo' || (!i.saved && i.source !== 'file')))) &&
         ((i.kind === 'todo' &&
+          (i.dueAt === undefined ||
+            (v.requireSelection === true &&
+              i.reminder === undefined &&
+              i.evidence === undefined &&
+              typeof i.timezone === 'string' &&
+              i.timezone.trim() &&
+              typeof i.dueAt === 'string' &&
+              /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) 23:59:00$/.test(i.dueAt))) &&
           (i.evidence === undefined ||
             (!i.reminder &&
               i.evidence &&
@@ -471,7 +485,7 @@ async function request(path: Command['path'] | 'entry' | 'material' | 'guide', s
   if (signal.aborted || currentAccount() !== owner) throw Error('ASSISTANT_UNAVAILABLE');
   if (!res.ok)
     throw Error(
-      [400, 403, 404, 409].includes(res.status)
+      [400, 403, 404, 409].includes(res.status) || (res.status === 503 && data?.code === 'ASSISTANT_INVALID_RESULT')
         ? String(data?.code || 'ASSISTANT_UNAVAILABLE')
         : 'ASSISTANT_INTERRUPTED',
     );

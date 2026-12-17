@@ -252,3 +252,43 @@ it('D6 指南只接受已审核的场景与入口配对，不接收自定义指�
     expect.objectContaining({ method: 'GET', cache: 'no-store' }),
   );
 });
+
+it('批量截止日需重新选择，拒绝缺少时区、混入提醒或来源的预览', async () => {
+  const row = {
+    id: 'a'.repeat(64),
+    position: 1,
+    kind: 'todo',
+    title: '排版',
+    selected: false,
+    dueAt: '2027-02-05 23:59:00',
+    timezone: 'Asia/Singapore',
+  };
+  const review = {
+    kind: 'review',
+    decisionId: 'd',
+    modeVersion: 1,
+    reviewHash: 'a'.repeat(64),
+    expiresAt: Date.now() + 60000,
+    requireSelection: true,
+    items: [row],
+  };
+  const read = (pending: object) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ ...view(1), result: undefined, state: 'waiting', pending })),
+    );
+    return observe('Q1');
+  };
+  await read(review);
+  expect(display).toHaveBeenLastCalledWith(expect.objectContaining({ pending: review }));
+  await expect(read({ ...review, requireSelection: undefined })).rejects.toThrow('ASSISTANT_UNAVAILABLE');
+  for (const patch of [
+    { timezone: '' },
+    { dueAt: '2027-02-05 08:59:00' },
+    { evidence: { source: 0, quote: '材料' } },
+    { reminder: { local: row.dueAt, timezone: row.timezone, offset: '+08:00' } },
+  ]) {
+    await expect(read({ ...review, items: [{ ...row, ...patch }] })).rejects.toThrow('ASSISTANT_UNAVAILABLE');
+    expect(display).toHaveBeenLastCalledWith(null);
+  }
+});
