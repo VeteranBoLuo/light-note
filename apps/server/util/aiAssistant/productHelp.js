@@ -17,7 +17,7 @@ export const helpDelivery = z.strictObject({
 async function articles(db, ids, lock = false) {
   const [rows] = await db.query(
     `SELECT id,title,type,content,${helpVersion} AS version FROM knowledge_base
-     WHERE ${PUBLIC_HELP_ARTICLE_CONDITION} AND id IN (?)${lock ? ' FOR SHARE' : ''}`,
+     WHERE ${PUBLIC_HELP_ARTICLE_CONDITION} AND id IN (?)${lock ? ' LOCK IN SHARE MODE' : ''}`,
     [ids],
   );
   return new Map(rows.map((row) => [String(row.id), row]));
