@@ -252,6 +252,8 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
       VALUES ('past','owner',?,'sent','2026-09-04 08:00:00')`,
       [ids[0]],
     );
+    // 历史标签必须保留原时间。用固定时间，避免同一秒内删除再插入也通过断言。
+    await admin.query("UPDATE todo_tag_relations SET create_time='2026-09-04 08:00:00' WHERE target_id=?", [ids[1]]);
     const snapshot = async () =>
       Promise.all(
         [

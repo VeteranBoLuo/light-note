@@ -1307,7 +1307,10 @@ export async function updateTodoPlan(connection, userId, input = {}, options = {
   if (scope === 'current' && current.series_id && preview.normalizedPlan.plan.type !== 'once') {
     throw serviceError('TODO_CURRENT_SCOPE_PLAN_INVALID', '仅修改当前实例时不能创建新的重复计划，请改选“当前及以后”');
   }
-  input = { ...(await readTodoOrganization(connection, userId, current.id)), ...input };
+  // 新建替代实例才需要继承归属。原位编辑只写显式传入的字段，避免重建未修改的标签关系。
+  if (scope !== 'current' || preview.normalizedPlan.plan.type !== 'once') {
+    input = { ...(await readTodoOrganization(connection, userId, current.id)), ...input };
+  }
   if (scope === 'current' && !current.series_id && preview.normalizedPlan.plan.type !== 'once') {
     queueNotificationSourceChange(connection, { kind: 'todo', ids: [current.id], userIds: [userId] });
     await connection.query(
