@@ -44,6 +44,13 @@ const clarify = {
   input: clarificationInput,
 };
 
+// 只有确实点选了候选才开放。复用标题证据，不接受模型提供的目标、标题或正文。
+const selectedTitle = {
+  name: 'selected_title',
+  description: '交付已点选的标题。只查找、定位或选定资料时使用，不读正文。',
+  input: z.strictObject({}),
+};
+
 // 和澄清一样是本轮的独立选择，不向工具目录开放，也不能和写操作混用。
 const helpTerm = z.string().trim().min(1).max(32);
 const lookupHelp = {
@@ -158,9 +165,10 @@ export function parseAssistantResponse(
     if (!args.success) throw invalid();
     return { id: call.data.id, name: call.data.function.name, arguments: args.data };
   });
-  const decision = calls.find(({ name }) => controls.some((tool) => name === tool.name));
+  const decision = calls.find(({ name }) => name === selectedTitle.name || controls.some((tool) => name === tool.name));
   if (decision) {
     if (calls.length !== 1) throw invalid();
+    if (decision.name === selectedTitle.name) return { kind: 'evidence', refs: ['E0'], unresolved: false };
     if (decision.name === reply.name) return { kind: 'answer', text: decision.arguments.text };
     if (decision.name === preference.name) return { kind: 'preference', scope: decision.arguments.scope };
     if (decision.name === notSupported.name) return { kind: 'unsupported' };
@@ -174,7 +182,10 @@ export function parseAssistantResponse(
 
 function modelOptions(tools) {
   return tools.length
-    ? { tools: tools.map(modelTool), toolChoice: tools.includes(reply) ? 'required' : 'auto' }
+    ? {
+        tools: tools.map(modelTool),
+        toolChoice: tools.includes(reply) || tools.includes(selectedTitle) ? 'required' : 'auto',
+      }
     : { responseFormat: { type: 'json_object' }, toolChoice: 'none' };
 }
 
@@ -188,7 +199,9 @@ function proposalScope(proposals) {
 function modelInput(context, selected, requestedAt, material, proposals) {
   const { original, supplements } = context;
   const today = selected && matchesTodayScope(context);
-  const tools = material?.tools ?? (today ? [assistantTodoQuery] : proposals.length ? [...proposals, ...controls] : []);
+  const tools = material?.selectedItem
+    ? [selectedTitle, ...material.tools, clarify]
+    : (material?.tools ?? (today ? [assistantTodoQuery] : proposals.length ? [...proposals, ...controls] : []));
   const personal = context.personal;
   const messages = [
     {

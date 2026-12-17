@@ -1432,7 +1432,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           selection: { type, id },
         };
       }
-      const titlesOnly = answer({ kind: 'evidence', refs: ['E0'], unresolved: false });
+      const titlesOnly = search('selected_title', {});
       it.each([1, 2])('选择候选第 %i 项只定位标题，恢复和重发不读正文或创建续问来源', async (position) => {
         const pending = await findDuplicates();
         const choice = chooseFrom(pending, position, '只定位，先别读内容');
@@ -1453,7 +1453,9 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(await (await send('respond', choice)).json()).toEqual(done);
         expect((await (await observe()).json()).result).toEqual(done.result);
         expect(completeClient).toHaveBeenCalledTimes(2);
-        const messages = completeClient.mock.calls[1][0];
+        const [messages, options] = completeClient.mock.calls[1];
+        expect(options.toolChoice).toBe('required');
+        expect(options.tools.map((item) => item.function.name)).toEqual(['selected_title', 'get_note', 'clarification']);
         expect(messages.at(-1)).toEqual({ role: 'user', content: choice.text });
         expect(JSON.stringify(messages)).not.toMatch(/note-[ab]|尚未确认|等待回复|titleHash/);
         await db.query("UPDATE note SET title='新标题' WHERE id=?", [choice.selection.id]);
@@ -1469,16 +1471,19 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
       });
 
-      it('尚未搜索或点选时不能凭空交付候选', async () => {
-        completeClient.mockResolvedValueOnce(titlesOnly);
-        expect((await send('turns', one)).ok).toBe(false);
-        expect(completeClient).toHaveBeenCalledOnce();
-      });
+      it.each([titlesOnly, answer({ kind: 'evidence', refs: ['E0'], unresolved: false })])(
+        '尚未搜索或点选时不能凭空交付候选 %#',
+        async (output) => {
+          completeClient.mockResolvedValueOnce(output);
+          expect((await send('turns', one)).ok).toBe(false);
+          expect(completeClient).toHaveBeenCalledOnce();
+        },
+      );
 
       it('点选后再澄清仍只交付原来的那一项', async () => {
         const choice = chooseFrom(await findDuplicates(), 2, '第二个');
         completeClient
-          .mockResolvedValueOnce(answer({ kind: 'clarification', reason: 'scope' }))
+          .mockResolvedValueOnce(search('clarification', { reason: 'scope' }))
           .mockResolvedValueOnce(titlesOnly);
         const waiting = await (await send('respond', choice)).json();
         expect(waiting.state).toBe('waiting');
@@ -1499,6 +1504,9 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
       });
 
       it.each([
+        ['夹带未选编号', search('selected_title', { id: 'S2' })],
+        ['同时选标题和阅读', { ...titlesOnly, toolCalls: [...titlesOnly.toolCalls, ...reads('S1').toolCalls] }],
+        ['已读却引用旧标题', reads('S1'), answer({ kind: 'evidence', refs: ['E0'], unresolved: false })],
         ['沿用原编号', reads('S2')],
         ['未读即引用正文', answer({ ...conclusion, refs: ['E1'] })],
         ['已读却退回标题', reads('S1'), titlesOnly],
@@ -1570,7 +1578,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           state: 'completed',
           result: { items: [{ id: 'note-b', excerpt: '建议周四交付，等待回复。' }] },
         });
-        expect(completeClient.mock.calls[1][1].tools.map((tool) => tool.function.name)).toEqual(['get_note']);
+        expect(completeClient.mock.calls[2][1].tools).toBeUndefined();
         expect(await (await send('respond', choose)).json()).toEqual(done);
         expect(completeClient).toHaveBeenCalledTimes(3);
         expect(JSON.stringify(completeClient.mock.calls.slice(1).map(([messages]) => messages))).not.toContain(
