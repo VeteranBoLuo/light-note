@@ -5,7 +5,13 @@ import { extractTokens, helpVersion, retrieve, splitKnowledgeContent } from '../
 // 和普通回答互斥。模型只提出检索词，不能给出文章 ID、正文、链接或自己的产品结论。
 export const helpChoice = z.strictObject({
   kind: z.literal('help'),
-  terms: z.array(z.string().trim().min(1).max(32)).min(2).max(4),
+  // 兼容把多个检索词用空格放在同一项的写法。仍按分词后的数量、长度和逐组命中校验。
+  terms: z
+    .array(z.string().trim().min(1).max(32))
+    .min(1)
+    .max(4)
+    .transform((terms) => (terms.length === 1 ? terms[0].split(/\s+/u) : terms))
+    .pipe(z.array(z.string()).min(2).max(4)),
 });
 export const helpDelivery = z.strictObject({
   kind: z.literal('help'),

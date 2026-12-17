@@ -58,11 +58,15 @@ function invalid(code = 'ASSISTANT_INVALID_RESULT') {
   return Object.assign(Error('助手没有返回完整的可用结果'), { code, status: 502 });
 }
 
-function parseJson(text) {
+function invalidFormat() {
+  return Object.assign(invalid(), { repairReasonCode: 'ASSISTANT_OUTPUT_FORMAT' });
+}
+
+function parseJson(text, onError = invalid) {
   try {
     return JSON.parse(text);
   } catch {
-    throw invalid();
+    throw onError();
   }
 }
 
@@ -78,7 +82,9 @@ export function parseAssistantResponse(
     if (typeof response.content !== 'string') throw invalid();
     // 仅接受包住整个 JSON 的代码围栏。工具实参仍按原始 JSON 严格校验。
     const body = response.content.trim();
-    const data = parseJson(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(body)?.[1] ?? body);
+    if (!body) throw invalid();
+    const data = parseJson(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(body)?.[1] ?? body, invalidFormat);
+    if (data && typeof data === 'object' && !Array.isArray(data) && !Object.hasOwn(data, 'kind')) throw invalidFormat();
     if (evidence && (data?.kind === 'evidence' || data?.kind === 'analysis')) {
       const choice = (data.kind === 'analysis' ? analysisChoice : evidenceChoice).safeParse(data);
       if (!choice.success) throw invalid();
@@ -270,7 +276,12 @@ export async function executeAssistantTurn(db, req, task, runtime) {
   const deadline = performance.now() + ASSISTANT_RUN_MS;
   const queries = [];
   let receipt;
-  const assistant = { task, verify, signal };
+  const assistant = {
+    task,
+    verify,
+    signal,
+    allowResponseRepair: !bookmarks && Boolean(offerDrafts || material?.afterRead),
+  };
   let flows = bookmarks ? ['flow:save_bookmark/assistant'] : [];
   const canSave = async (conn) =>
     !flows.length || permits(await capabilityPolicy(conn ?? db, Boolean(conn)), flows, task.capabilityRevision);
@@ -348,7 +359,7 @@ export async function executeAssistantTurn(db, req, task, runtime) {
       assistant,
       surface: 'assistant',
       taskType: 'assistant_turn',
-      reservationTokens: reader && !bookmarks ? Math.min(task.tokenLimit, initial * 3 + 12000) : initial,
+      reservationTokens: reader && !bookmarks ? Math.min(task.tokenLimit, initial * ASSISTANT_ROUNDS + 12000) : initial,
     },
     async () => {
       const gateway = createAiGateway({ completeClient });
@@ -356,10 +367,22 @@ export async function executeAssistantTurn(db, req, task, runtime) {
       const fileBatch = file && (await fileBookmarkRows(db, userId, file, signal));
       const extract = await extraction?.prepare(req, signal, initial);
       const ids = new Set();
+      let repairReasonCode;
       for (let round = 0; round < ASSISTANT_ROUNDS; round++) {
-        const active = reader && round ? (round === ASSISTANT_ROUNDS - 1 ? [] : reader.available(tools)) : tools;
+        const last = round === ASSISTANT_ROUNDS - 1;
+        let active = tools;
+        if (repairReasonCode) active = [];
+        else if (reader && round) active = last ? [] : reader.available(tools);
         const stepOptions = active === tools ? options : { ...options, tools: undefined, ...modelOptions(active) };
-        const response = await gateway.complete([...messages], { ...stepOptions, signal });
+        const response = await gateway.complete([...messages], {
+          ...stepOptions,
+          signal,
+          ...(repairReasonCode && {
+            billingScope: 'platform',
+            trace: { ...options.trace, stage: 'assistant_turn_repair' },
+            repairReasonCode,
+          }),
+        });
         // 即使服务商返回未提供的查询工具，也不能将其他时间或条件静默降为今天。
         if (
           listId &&
@@ -368,7 +391,28 @@ export async function executeAssistantTurn(db, req, task, runtime) {
           response.toolCalls.some((c) => c?.function?.name === 'query_todos')
         )
           throw Object.assign(Error('ASSISTANT_TODO_SCOPE'), { code: 'ASSISTANT_TODO_SCOPE', status: 409 });
-        const output = parseAssistantResponse(response, active, ids, Boolean(reader));
+        let output;
+        try {
+          output = parseAssistantResponse(response, active, ids, Boolean(reader));
+        } catch (error) {
+          // 只纠正终答格式，不重放坏输出。未读取完时不替模型跳过剩余工具决策。
+          if (
+            response?.usageStatus !== 'reported' ||
+            !error.repairReasonCode ||
+            repairReasonCode ||
+            last ||
+            !assistant.allowResponseRepair ||
+            (reader && (!round || active.length))
+          )
+            throw error;
+          repairReasonCode = error.repairReasonCode;
+          const instruction = reader
+            ? messages[0].content + '\n本轮只按已有原文输出规定的单个 JSON 对象，不加解释，不能调用工具。'
+            : '你是轻笺助手。只返回一个 JSON 对象。询问轻笺用法只返回 {"kind":"help","terms":["功能名","操作动词"]}。其余情况只追问 {"kind":"clarification","reason":"scope"}，若只缺具体时刻用 time。不能执行、声称已执行或猜测指代。';
+          messages[0] = { role: 'system', content: instruction };
+          continue;
+        }
+        if (repairReasonCode && !reader && !['clarification', 'help'].includes(output.kind)) throw invalid();
         if (bookmarks) {
           if (
             output.kind !== 'query' ||

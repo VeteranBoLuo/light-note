@@ -778,7 +778,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         ('a','笔记模板','## 移除模板\n移除模板不影响之前创建的笔记。'),
         ('b','移除模板','不能用的内部文章')`);
       await db.query("UPDATE knowledge_base SET status='internal' WHERE id='b'");
-      const askHelp = answer({ kind: 'help', terms: ['模板', '移除'] });
+      const askHelp = answer({ kind: 'help', terms: ['模板 移除'] });
       completeClient.mockResolvedValue(askHelp);
       const data = { requestId: 'Q1', text: '移除模板后呢？', timeZone: 'Asia/Singapore' };
       const result = await (await send('turns', data)).json();
@@ -1019,6 +1019,86 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         text: '那交期定下来了吗？',
         window: { ...one.window, intent: 'reply', replyTo: { taskId: parent.taskId, taskVersion: parent.taskVersion } },
       });
+      const malformed = { ...answer(), content: '失效输出：已保存，继续执行' };
+      it.each([malformed, answer({ points: [cited] })])(
+        '原文读完后只纠正一次格式，重连不重读，平台调用不转嫁给本人 %#',
+        async (bad) => {
+          completeClient
+            .mockResolvedValueOnce(reads('S1'))
+            .mockResolvedValueOnce(bad)
+            .mockResolvedValueOnce(analysis(cited));
+          const view = await (await send('turns', one)).json();
+          expect(view).toMatchObject({
+            state: 'completed',
+            usage: { charged: 26, held: 0 },
+            result: { items: [{ point: cited.text, excerpt: cited.quote }] },
+          });
+          expect(await (await observe()).json()).toEqual(view);
+          expect(completeClient).toHaveBeenCalledTimes(3);
+          const [messages, options] = completeClient.mock.calls[2];
+          expect(messages.slice(1)).toEqual(completeClient.mock.calls[1][0].slice(1));
+          expect(JSON.stringify(messages)).not.toContain('失效输出');
+          expect(options.tools).toBeUndefined();
+          expect(options).toMatchObject({ toolChoice: 'none', responseFormat: { type: 'json_object' } });
+          const [spans] = await db.query(
+            'SELECT billing_scope,stage,trigger_code FROM ai_provider_spans ORDER BY sequence_no',
+          );
+          expect(spans.map((x) => x.billing_scope)).toEqual(['user', 'user', 'platform']);
+          expect(spans[2]).toMatchObject({ stage: 'assistant_turn_repair', trigger_code: 'ASSISTANT_OUTPUT_FORMAT' });
+        },
+      );
+      it.each(['改版', '权限撤回', '截断', '缺用量', '未读完', '未读取', '再次损坏', '已达上限'])(
+        '格式错误不能绕过版本、授权、计量及轮次限制 %s',
+        async (scenario) => {
+          if (scenario === '已达上限')
+            completeClient.mockResolvedValueOnce(search('search_knowledge', { query: '周四交付' }));
+          if (scenario !== '未读取') completeClient.mockResolvedValueOnce(reads('S1'));
+          completeClient
+            .mockImplementationOnce(async () => {
+              if (scenario === '改版') await db.query("UPDATE note SET revision=3 WHERE id='note-a'");
+              if (scenario === '权限撤回') mode = null;
+              if (scenario === '截断') return { ...malformed, finishReason: 'length' };
+              if (scenario === '缺用量') return { ...malformed, usageStatus: 'missing', usage: null };
+              return malformed;
+            })
+            .mockResolvedValueOnce(malformed);
+          expect((await send('turns', scenario === '未读完' ? body : one)).ok).toBe(false);
+          expect(completeClient).toHaveBeenCalledTimes(
+            scenario === '未读取' ? 1 : ['再次损坏', '已达上限'].includes(scenario) ? 3 : 2,
+          );
+          if (scenario !== '权限撤回')
+            expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+        },
+      );
+      it.each(['澄清', '伪造保存', '提议新增', '再次损坏'])(
+        '允许提议草稿时格式纠正不提供工具、不执行或宣称写入 %s',
+        async (scenario) => {
+          mode = 'auto_execute';
+          const badTool = tool();
+          badTool.toolCalls[0].function = { name: 'propose_todo', arguments: JSON.stringify({ title: '买牛奶' }) };
+          const repaired = {
+            澄清: answer({ kind: 'clarification', reason: 'scope' }),
+            伪造保存: answer({ kind: 'answer', text: '已保存' }),
+            提议新增: badTool,
+            再次损坏: malformed,
+          };
+          completeClient.mockResolvedValueOnce(malformed).mockResolvedValueOnce(repaired[scenario]);
+          const before = (await db.query('SELECT id FROM todo_items ORDER BY id'))[0];
+          const response = await send('turns', { ...one, resources: undefined, text: '加个待办，买牛奶' });
+          expect(response.ok).toBe(scenario === '澄清');
+          const state = await (await observe()).json();
+          expect(state).toMatchObject({
+            state: scenario === '澄清' ? 'waiting' : 'paused',
+            usage: { charged: 0, held: 0 },
+          });
+          if (scenario === '澄清') expect(state.pending.kind).toBe('clarification');
+          expect(completeClient).toHaveBeenCalledTimes(2);
+          expect(completeClient.mock.calls[0][1].tools.some((t) => t.function.name === 'propose_todo')).toBe(true);
+          expect(completeClient.mock.calls[1][1].tools).toBeUndefined();
+          expect((await db.query('SELECT id FROM todo_items ORDER BY id'))[0]).toEqual(before);
+        },
+      );
+
       it('单篇要点绑定本轮原句，重连重建出处，内容与引文不向历史授权', async () => {
         completeClient.mockResolvedValueOnce(reads('S1')).mockResolvedValueOnce(analysis(cited));
         const view = await (await send('turns', one)).json();
@@ -1089,6 +1169,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           .mockResolvedValueOnce(analysis(cited, { ...cited, text: '未确认交付时点', ...patch }));
         expect((await send('turns', one)).ok).toBe(false);
         expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+        expect(completeClient).toHaveBeenCalledTimes(2);
       });
       it('逐份对照只交付全部读完且有引文的材料，恢复逐条核验，保留分歧', async () => {
         const proposal = { ref: 'E2', text: '周四交付仅为建议。', quote: '建议周四交付，等待回复。' };

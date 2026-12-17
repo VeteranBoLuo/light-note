@@ -1,4 +1,10 @@
-import { ASSISTANT_BILLING_VERSION, ASSISTANT_LEASE_MS, isTodoExtraction, validAssistantPayer } from '../aiAssistant/billingPolicy.js';
+import {
+  ASSISTANT_BILLING_VERSION,
+  ASSISTANT_LEASE_MS,
+  ASSISTANT_ROUNDS,
+  isTodoExtraction,
+  validAssistantPayer,
+} from '../aiAssistant/billingPolicy.js';
 import { authorizeAssistantDispatch, finishAssistantExecution } from '../aiAssistant/settlement.js';
 import { reserveAssistantTokens } from '../aiAssistant/requestBudget.js';
 import { readAiInputDiagnostics } from './diagnostics.js';
@@ -208,8 +214,8 @@ export async function runAiExecution(config, operation, dependencies = {}) {
     requestId: crypto.randomUUID(),
     leaseMs: ASSISTANT_LEASE_MS,
     billingRuleVersion: ASSISTANT_BILLING_VERSION,
-    maxUserProviderCalls: isTodoExtraction(config.skillId) ? 2 : 3,
-    maxPlatformProviderCalls: isTodoExtraction(config.skillId) ? 1 : 0,
+    maxUserProviderCalls: isTodoExtraction(config.skillId) ? 2 : ASSISTANT_ROUNDS,
+    maxPlatformProviderCalls: isTodoExtraction(config.skillId) || assistant.allowResponseRepair ? 1 : 0,
     providerPlan: null,
     persistence: defaultAiExecutionPersistence,
   } : config || {}, identity);
@@ -469,6 +475,9 @@ export async function authorizeAiProviderCall({
   const estimate = Math.max(1, Math.floor(Number(estimatedTokens || 1)));
   const plannedStage = execution.providerPlan ? resolveAiProviderPlanRule(execution.providerPlan, stage) : null;
   const assertPlannedStageAvailable = () => {
+    // 平台纠正也占助手轮数。额度占位可能让并发调用交错，等待前后都要检查。
+    if (execution.assistant && execution.providerCallCount >= ASSISTANT_ROUNDS)
+      throw Object.assign(new Error('助手调用次数超过上限'), { code: 'AI_EXECUTION_PROVIDER_CALL_LIMIT', status: 500 });
     if (!plannedStage) return;
     if (!plannedStage.rule) {
       const error = new Error('当前 AI 能力不允许该 Provider 阶段');

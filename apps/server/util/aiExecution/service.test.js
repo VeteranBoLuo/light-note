@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAiGateway } from '../agent/aiGateway.js';
 import { getActiveAiExecution } from './context.js';
 import { createAiProviderPlan } from './providerPlan.js';
-import { configureActiveAiExecution, runAiExecution } from './service.js';
+import { authorizeAiProviderCall, configureActiveAiExecution, runAiExecution } from './service.js';
 
 function createPersistence() {
   return {
@@ -16,6 +16,19 @@ function createPersistence() {
 }
 
 describe('aiExecution', () => {
+  it.each(['user', 'platform'])('助手三次额度共用，%s 不能在已满时再外发', async (billingScope) => {
+    const execution = {
+      assistant: {}, providerCallCount: 3,
+      userProviderCallCount: billingScope === 'user' ? 2 : 3,
+      platformProviderCallCount: billingScope === 'user' ? 1 : 0,
+      maxUserProviderCalls: 3, maxPlatformProviderCalls: 1,
+    };
+    await expect(authorizeAiProviderCall({ execution, billingScope })).rejects.toMatchObject({
+      code: 'AI_EXECUTION_PROVIDER_CALL_LIMIT',
+    });
+    expect(execution.providerCallCount).toBe(3);
+  });
+
   it.each([1500, 500_000])('含历史调用的请求超出 %i 预留时不外发，不创建 Span', async (reserved) => {
     const persistence = createPersistence();
     const quota = {

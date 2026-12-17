@@ -8,6 +8,15 @@ const args = JSON.stringify({ action: 'list', scope: 'today', status: 'pending' 
 const call = (id, params = args) => ({ id, type: 'function', function: { name: 'query_todos', arguments: params } });
 const response = { finishReason: 'tool_calls', toolCalls: [call('a'), call('b')] };
 
+it('公开帮助兼容单项内的多个检索词，但不放宽检索词数量或允许附带回答', () => {
+  const parse = (terms) =>
+    parseAssistantResponse({ finishReason: 'stop', toolCalls: [], content: JSON.stringify({ kind: 'help', terms }) });
+  expect(parse(['  删除待办清单  任务\t提醒 ']).terms).toEqual(['删除待办清单', '任务', '提醒']);
+  expect(parse(['AI 助手', '记忆']).terms).toEqual(['AI 助手', '记忆']);
+  for (const terms of [['模板'], ['一 二 三 四 五'], ['', '移除'], ['移'.repeat(33), '模板'], '模板 删除'])
+    expect(() => parse(terms)).toThrow();
+});
+
 it('完整的两项保留原顺序和编号', () => {
   expect(parseAssistantResponse(response).calls.map((item) => item.id)).toEqual(['a', 'b']);
 });
