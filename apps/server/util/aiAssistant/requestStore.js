@@ -1,5 +1,4 @@
 import { outsideSelection } from './ordinal.js';
-import { restoreMaterials } from './materials.js';
 import { capabilityPolicy } from './capabilityPolicy.js';
 import { windowInput, preferences, bindWindow } from './window.js';
 import { Temporal } from '@js-temporal/polyfill';
@@ -321,6 +320,8 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
         const chosen = context.original.resources?.find(matches);
         const index = candidates.items.findIndex(matches);
         if (data.selection && (!chosen || index < 0)) throw failure('ASSISTANT_SCOPE_CHANGED');
+        // 仅恢复候选资料时才加载内容服务。登记请求和恢复额度不依赖对象存储。
+        const { restoreMaterials } = await import('./materials.js');
         async function finishSelection(delivery) {
           const runId = randomUUID();
           await saveCommand(conn, task.taskId, commandId, action, hash, runId);

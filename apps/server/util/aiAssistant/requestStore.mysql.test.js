@@ -591,6 +591,7 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         {
           env: {
             NODE_ENV: 'test',
+            DOTENV_CONFIG_PATH: '/dev/null',
             AI_DAILY_QUOTA_MODE: 'off',
             AI_LEVEL_GIFT_MODE: 'off',
             LIGHTNOTE_TEST_MYSQL_SOCKET: socketPath,
