@@ -1643,6 +1643,51 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     expect(await saved()).toEqual(empty);
     expect(completeClient).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ['请把寄合同加进待办', todo('寄合同'), { title: '寄合同' }, { todos: ['寄合同'], links: [] }],
+    ['加个待办叫“复印资料”', todo('复印资料'), { title: '复印资料' }, { todos: ['复印资料'], links: [] }],
+    ['买牛奶，帮我记成待办', todo('买牛奶'), { title: '买牛奶' }, { todos: ['买牛奶'], links: [] }],
+    [A + ' 帮我存个书签', links(), { url: A }, { todos: [], links: [A] }],
+    ['麻烦把 ' + A + ' 加入收藏', links(), { url: A }, { todos: [], links: [A] }],
+  ])('口语提议 %s 只核对原文目标，恢复后本人批准才保存一次', async (text, proposal, fields, expected) => {
+    const first = await ask(text, [proposal]);
+    expect(first.pending).toMatchObject({ kind: 'review', items: [{ ...fields, selected: false }] });
+    expect(await saved()).toEqual(empty);
+    const restored = await inspect();
+    expect(restored.pending).toEqual(first.pending);
+    const command = accept(restored);
+    const done = await (await send('respond', command)).json();
+    expect(done.receipts).toMatchObject([{ status: 'created' }]);
+    expect((await (await send('respond', command)).json()).receipts).toEqual(done.receipts);
+    expect(await saved()).toEqual(expected);
+    expect(completeClient).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['请把归还车钥匙记成待办', [todo('钥匙')]],
+    ['别把取快递放入待办', [todo('别把取快递')]],
+    ['帮我把取快递放进待办，另外联系小周', [todo()]],
+    ['假设把取快递加入待办', [todo('假设把取快递')]],
+    ['帮我把取快递加入待办，先不执行', [todo()]],
+    ['把买菜和取信加到待办', [todo('买菜')]],
+    ['把买菜和取信加到待办', [todo('买菜和取信')]],
+    ['把取信记为待办，记得提醒我', [todo('取信')]],
+    ['别把取快递放入待办', [todo()]],
+    ['把取快递加到待办里', [todo(), todo()]],
+    ['把取快递加到待办里', [links()]],
+    ['如果需要请把 ' + A + ' 加入书签', [links()]],
+    ['“请把 ' + A + ' 加入书签”', [links()]],
+    ['请把 ' + A + ' 加入书签并分享', [links()]],
+    ['请把 ' + A + ' 和 ' + A + ' 放入书签', [links()]],
+    ['我的收藏 ' + A, [links()]],
+    ['在收藏里 ' + A, [links()]],
+    ['请把 ' + A + ' 放入待办', [links()]],
+    ['请把 ' + A + ' 放入书签；新增待办 取快递', [links()]],
+  ])('口语提议不能忽略条件、拼接、猜测或提交不完整的目标 %s', async (text, calls) => {
+    const view = await ask(text, calls);
+    expect(view.pending?.kind).not.toBe('review');
+    expect(view.receipts).toBeUndefined();
+    expect(await saved()).toEqual(empty);
+  });
   const mixed = () =>
     ask('收藏 ' + A + ' 和 ' + B + '；新增待办 取快递；新增待办 核对合同', [links(), todo(), todo('核对合同')]);
   it('B5 同号条目先换卡，跨端选定书签才移除，整组重新确认且只写本人选项', async () => {
@@ -1979,6 +2024,19 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       const view = await ask(text, [todo()], { window });
       expect(view.pending?.kind).not.toBe('review');
       expect(view.receipts).toBeUndefined();
+      expect(await saved()).toEqual(empty);
+    });
+    it.each([
+      ['请把取快递放入待办', todo(), false],
+      ['请把 ' + A + ' 放入书签', links(), false],
+      ['麻烦帮我收藏 ' + A + '，先别保存', links(), true],
+    ])('口语提议 %s 在自动档仍保留本人核对和预览限制', async (text, proposal, previewOnly) => {
+      const window = await chooseAuto(await seed('auto_pilot'));
+      const first = await ask(text, [proposal], { window });
+      expect(first.pending?.kind).toBe('review');
+      expect(Boolean(first.pending.previewOnly)).toBe(previewOnly);
+      expect(first.automatic).toBeUndefined();
+      if (previewOnly) expect((await send('respond', accept(first))).status).toBe(409);
       expect(await saved()).toEqual(empty);
     });
     it('P4-B 业务插入后连接中断，原事务撤销对象、回执和扣费', async () => {

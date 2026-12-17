@@ -61,7 +61,7 @@ export const creationTools = [
     name: 'prepare_bookmarks',
     flow: 'flow:save_bookmark/assistant',
     action: '收藏本条消息中的全部链接',
-    instruction: '仅用本条消息的完整链接，缺少网址请用户粘贴。',
+    instruction: '要求收藏且消息中已有网址时选 prepare_bookmarks 一次，由系统提取全部链接。缺少网址请用户粘贴。',
     description: '本人明确要求收藏消息内的全部链接时，生成书签预览。仅调用一次，不替用户勾选或保存。',
     input: z.strictObject({ sourceRef: z.literal('message') }),
   },
@@ -71,7 +71,7 @@ export const creationTools = [
     action: '新增普通待办或一次站内提醒',
     instruction: '提醒只摘录最终有效的时间原话，缺时刻用 time 追问，原问题只缺时刻时只摘录本人补充的时刻。',
     description:
-      '本人明确要求新增一项待办时逐字提供标题。指定一次站内提醒时 reminderQuote 只填有效的时间原话，如明早八点。每项调用一次，不保存。',
+      '本人要求新增待办时，从原话逐字摘录要做的事作为标题，去掉创建指令，保留任务动作。指定站内提醒时 reminderQuote 只填时间原话。每项调用一次，不保存。',
     input: z.strictObject({
       title: z.string().trim().min(1).max(200),
       reminderQuote: z.string().trim().min(1).max(64).optional(),
@@ -100,6 +100,27 @@ export function canReview(current, prefs, task) {
     current.tokenLimit === task.tokenLimit &&
     effectiveAssistantMode(current, prefs) !== 'view_only'
   );
+}
+
+const singleUrl = (url) => /^https?:\/\/[\x21-\x7e]+$/iu.test(url) && !/https?:\/\/.*https?:\/\//iu.test(url);
+// 同一目标若可能夹带条件、额外动作或目标，不能据模型划出的标题判断请求完整。
+const compoundTitle =
+  /[和与及并再或不别勿没若]|顺便|另外|然后|同时|接着|之后|翻译|引用|预览|能否|可否|如何|怎么|什么|帮我|新增|添加|保存|收藏|删除|修改|分享|发送|清单|标签|优先级/u;
+const timeOrQualifier = /[每点时]|本周|下周|周[一二三四五六日天]|明天|后天|今天|早上|上午|下午|晚上/u;
+
+function ordinaryTitle(title, named = false) {
+  if (
+    !title ||
+    (!named &&
+      /[?!]|别存|别建|勿建|勿存|能否|可否|能不能|假如|假设|先看|举例|举个例|翻译成|什么意思|怎么用|了吗|吗$/u.test(
+        title,
+      )) ||
+    /[，。？！、：“”「」]|如果|不要|先别|别保存|先不|取消|不需要|不用|仅预览|只预览|成功后|否则|查不到|要么|全部|提醒|截止|标签|每天|每周|每月|今天|明天|后天|明[早晚]|今[早晚]|下周|周[一二三四五六日天]|点钟|[零〇一二两三四五六七八九十]点|\d[:时点月]|\d{4}-\d{2}-\d{2}|https?:|(?:新增|添加|新建)待办/u.test(
+      title,
+    )
+  )
+    return false;
+  return true;
 }
 
 // 模型只提议。原始目标必须能从本人本轮逐项还原，不能从模型选择的子集反推用户只要这些。
@@ -134,17 +155,7 @@ function matchDirectRequest(text, calls) {
     const title = named
       ? (named[1] ?? named[2]).trim()
       : /^(?:请|帮我|请帮我)?(?:新增|新建|添加)(?:一条|一个)?待办[：:\s]*(.+)$/u.exec(clause)?.[1];
-    if (
-      !title ||
-      (!named &&
-        /[?!]|别存|别建|勿建|勿存|能否|可否|能不能|假如|假设|先看|举例|举个例|翻译成|什么意思|怎么用|了吗|吗$/u.test(
-          title,
-        )) ||
-      /[，。？！、：“”「」]|如果|不要|先别|别保存|先不|取消|不需要|不用|仅预览|只预览|成功后|否则|查不到|要么|全部|提醒|截止|标签|每天|每周|每月|今天|明天|后天|明[早晚]|今[早晚]|下周|周[一二三四五六日天]|点钟|[零〇一二两三四五六七八九十]点|\d[:时点月]|\d{4}-\d{2}-\d{2}|https?:|(?:新增|添加|新建)待办/u.test(
-        title,
-      )
-    )
-      return null;
+    if (!ordinaryTitle(title, named)) return null;
     namedTitle = Boolean(named);
     titles.push(title);
   }
@@ -157,6 +168,53 @@ function matchDirectRequest(text, calls) {
   )
     return null;
   return { titles, urls, namedTitle };
+}
+
+// 只核对模型已提议的一个普通目标。目标两侧独立检查，不能跨过目标拼词，也不授予自动写入权。
+function matchReviewTarget(text, calls) {
+  if (calls.length !== 1 || /[\r\n；;]/u.test(text)) return null;
+  const todo = calls[0].name === 'propose_todo';
+  if (!todo && calls[0].name !== 'prepare_bookmarks') return null;
+  const batch = extractBookmarkBatch(text);
+  if (batch.invalid || batch.duplicates || batch.items.length !== (todo ? 0 : 1)) return null;
+  const target = todo ? calls[0].arguments.title : batch.items[0].url;
+  if (todo) {
+    if (
+      !ordinaryTitle(target) ||
+      !/^[\p{L}\p{N} ]{2,}$/u.test(target) ||
+      compoundTitle.test(target) ||
+      timeOrQualifier.test(target) ||
+      /待办|仅|只|吗/u.test(target)
+    )
+      return null;
+  } else if (!singleUrl(target)) return null;
+
+  const literal = todo && text.includes('“' + target + '”') ? '“' + target + '”' : target;
+  const parts = text.split(literal);
+  if (parts.length !== 2) return null;
+
+  // 按角色核对，无固定语序。保留分隔，避免跨目标或跨动作拼词。未知成分可能是条件或漏项。
+  const tokens = todo
+    ? /(待办事项|待办)|(新增|新建|创建|添加|加|建|记|放)|叫/gu
+    : /(我的收藏|书签|收藏)|(添加|新增|保存|加|存|放)|(?:这个)?(?:网址|网页|链接)/gu;
+  const objects = [];
+  let actions = 0;
+  const rest = parts
+    .map((part) =>
+      part.replace(tokens, (_, object, action) => {
+        if (object) objects.push(object);
+        if (action) actions++;
+        return ' ';
+      }),
+    )
+    .join(' ');
+  if (objects.length !== 1) return null;
+  // “收藏”可以独立作动词。“在收藏里”只表示位置。
+  const residue = rest.replace(/请|麻烦|帮我|给我|我的|一下|一?[条个项]|[把将吧，,。！：: ]/gu, '');
+  if (actions === 0) {
+    if (objects[0] !== '收藏' || residue) return null;
+  } else if (actions !== 1 || /[^在进到入成里中为]/u.test(residue)) return null;
+  return todo ? { titles: [target], urls: [] } : { titles: [], urls: [target] };
 }
 
 // 带提醒的待办只允许一项。可在独立的下一句收藏链接，仍须逐句与工具整组对应。
@@ -323,12 +381,7 @@ function singleDirectRequest(task, original, supplements, calls, request) {
   )
     return false;
   if (supplements.length && (!request.explicitCreation || !supplements[0].supportsAutomatic)) return false;
-  if (request.urls.length)
-    return (
-      !supplements.length &&
-      /^https?:\/\/[\x21-\x7e]+$/iu.test(request.urls[0]) &&
-      !/https?:\/\/.*https?:\/\//iu.test(request.urls[0])
-    );
+  if (request.urls.length) return !supplements.length && singleUrl(request.urls[0]);
   const title = request.titles[0];
   // 有明确标题边界时按标题原文核对；口语中并列的多个动作即使被模型合为一项也不自动保存。
   if (request.namedTitle) return true;
@@ -337,9 +390,9 @@ function singleDirectRequest(task, original, supplements, calls, request) {
     actions?.length === 1 &&
     title.startsWith(actions[0]) &&
     /^\p{Script=Han}{2,16}$/u.test(title) &&
-    !/[和与及并再还或不别勿没若假例先只吗呢吧请建每点时]|本周|下周|周[一二三四五六日天]|顺便|另外|然后|同时|接着|之后|翻译|引用|预览|能否|可否|如何|怎么|什么|帮我|新增|添加|保存|收藏|删除|修改|分享|发送|清单|标签|优先级|明天|后天|今天|早上|上午|下午|晚上/u.test(
-      title,
-    )
+    !compoundTitle.test(title) &&
+    !timeOrQualifier.test(title) &&
+    !/[还假例先只吗呢吧请建]/u.test(title)
   );
 }
 
@@ -360,7 +413,7 @@ export async function prepareDirectReview(db, req, task, context, calls, policy,
   const message = draftCommand(original.text);
   const reply = supplements[0] && draftCommand(supplements[0].text);
   const previewOnly = message.previewOnly || Boolean(reply?.previewOnly);
-  const request = timed
+  const direct = timed
     ? matchTimedRequest(
         { ...original, text: message.command },
         reply ? [{ ...supplements[0], text: reply.command }] : [],
@@ -368,6 +421,7 @@ export async function prepareDirectReview(db, req, task, context, calls, policy,
         calls,
       )
     : matchDirectRequest(message.command, calls);
+  const request = direct ?? (!timed && matchReviewTarget(message.command, calls));
   if (!request) return timed ? { kind: 'clarification', reason: 'time' } : clarify;
   const prefs = await reviewPreferences(db, task.userId);
   const current = await policy(task.userId);
@@ -432,6 +486,7 @@ export async function prepareDirectReview(db, req, task, context, calls, policy,
   if (items.every((i) => i.row.saved)) return { kind: 'answer', text: '这些链接已经收藏，没有新增书签。' };
   const expiresAt = Date.now() + REVIEW_TTL_SECONDS * 1000;
   if (
+    direct &&
     bindAutomatic &&
     !previewOnly &&
     effectiveAssistantMode(current, prefs) === 'auto_execute' &&
