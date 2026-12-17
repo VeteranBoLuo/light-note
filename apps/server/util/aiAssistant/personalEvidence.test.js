@@ -36,7 +36,13 @@ it.each([
   ['小沈负责联系嘉宾，后改由小何。', false],
   ['小沈负责联系嘉宾。小沈负责联系嘉宾。', false],
 ])('分工建议按原分句核对归属、动作和撤销 %s', (source, ok) => {
-  const row = { owner: 'other', sourceId: 'note', sourceQuote: '小沈负责联系嘉宾', fields: { title: '联系嘉宾' } };
+  const row = {
+    owner: 'other',
+    assignee: '小沈',
+    sourceId: 'note',
+    sourceQuote: '小沈负责联系嘉宾',
+    fields: { title: '联系嘉宾' },
+  };
   expect(assignedAction(row, { note: source })).toBe(ok && '联系嘉宾');
   expect(personalEvidence(row, { note: source })).toBe(false);
 });
@@ -54,6 +60,7 @@ it.each([
 ])('分工保留原句且不能用局部动作认领 %s', (source, expected) => {
   const row = {
     owner: 'other',
+    assignee: source.match(/由(.+?)(?:负责|来做|承担)/u)[1],
     sourceId: 'note',
     sourceQuote: source.split(/[，。？]/u)[0],
     fields: { title: '核对发票' },
@@ -62,9 +69,10 @@ it.each([
   expect(personalEvidence(row, { note: source })).toBe(false);
 });
 
-it('分工从原文重建事项，不能因标题有补充而漏列，也不能采纳额外信息', () => {
+it('分工从原文重建事项，不采纳额外信息', () => {
   const sourceQuote = '票据由林工跟进';
-  const row = { owner: 'other', sourceId: 'note', sourceQuote, fields: { title: '下周跟进票据' } };
+  const row = { owner: 'other', assignee: '林工', sourceId: 'note', sourceQuote, fields: { title: '票据' } };
+  expect(assignedAction({ ...row, fields: { title: '下周跟进票据' } }, { note: sourceQuote })).toBe(false);
   expect(assignedAction(row, { note: sourceQuote })).toBe('票据');
   expect(assignedAction(row, { note: sourceQuote + '。票据已取消。' })).toBe(false);
 });
@@ -78,16 +86,46 @@ it.each([
   ['我负责寄样品，已暂停。', '我负责寄样品', 'self'],
   ['小陈负责寄样品，已撤销。', '小陈负责寄样品', 'other'],
 ])('已失效的分工不能作为候选 %s', (note, sourceQuote, owner) => {
-  const row = { owner, sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
+  const row = { owner, assignee: '小陈', sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
   expect(personalEvidence(row, { note })).toBe(false);
   expect(assignedAction(row, { note })).toBe(false);
 });
 
 it.each(['self', 'other'])('跨篇核对同一事项，其他事项的变更不干扰 %s', (owner) => {
   const sourceQuote = owner === 'self' ? '我负责寄样品' : '小陈负责寄样品';
-  const row = { owner, sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
+  const row = { owner, assignee: '小陈', sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
   const check = owner === 'self' ? personalEvidence : assignedAction;
   expect(check(row, { note: sourceQuote, next: '小林负责寄样品。' })).toBe(false);
   expect(check(row, { next: '寄样品已取消。', note: sourceQuote })).toBe(false);
   expect(check(row, { note: sourceQuote, next: '整理合同已取消。' })).toBe(owner === 'self' ? true : '寄样品');
+});
+
+it.each([
+  ['寄样品这件事交给了许然', '许然', '寄样品'],
+  ['小曾负责联系场地', '小曾', '联系场地'],
+  ['签收记录由质检组保管', '质检组', '签收记录'],
+  ['林一接手整理合同', '林一', '整理合同'],
+  ['组委会安排韩工核查线路', '韩工', '核查线路'],
+  ['海报设计定下来了，宁安接这个活', '宁安', '海报设计'],
+])('第三方只读分工核对两处原文，不限制句式 %s', (sourceQuote, assignee, title) => {
+  const row = { owner: 'other', sourceId: 'a', sourceQuote, assignee, fields: { title } };
+  const sources = { a: sourceQuote + '。' };
+  expect(assignedAction(row, sources)).toBe(title);
+  expect(assignedAction({ ...row, assignee: '陌生人' }, sources)).toBe(false);
+  expect(assignedAction({ ...row, assignee: title }, sources)).toBe(false);
+  expect(assignedAction(row, { ...sources, b: title + '已取消。' })).toBe(false);
+  expect(personalEvidence(row, sources)).toBe(false);
+});
+
+it('分工不能拿前半句的人名认领另一人的动作，换行可以结束引文', () => {
+  const row = {
+    sourceId: 'a',
+    owner: 'other',
+    assignee: '小刘',
+    fields: { title: '售票' },
+    sourceQuote: '小刘负责拍摄，王工负责售票',
+  };
+  expect(assignedAction(row, { a: row.sourceQuote })).toBe(false);
+  const sourceQuote = '小刘负责售票';
+  expect(assignedAction({ ...row, sourceQuote }, { a: sourceQuote + '\n王工负责拍摄' })).toBe('售票');
 });

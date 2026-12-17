@@ -111,6 +111,10 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect(result.text).toContain('完成状态和提醒保持不变');
     expect(await findProductHelp(db, ['清单', '删除'])).toEqual(reference);
     expect(await findProductHelp(db, ['清单删除', '任务处理'], '如果移除清单，任务会一起丢失吗？')).toEqual(reference);
+    const query = '在轻笺把清单删掉，会不会把任务一起删掉？';
+    expect(await findProductHelp(db, ['删除清单', '操作后果'], query)).toEqual(reference);
+    expect(await findProductHelp(db, ['删除清单', '虚构操作'], '删除清单的虚构操作会影响任务吗？')).toBeNull();
+    expect(await findProductHelp(db, ['删除清单', '操作后果'], '如果删掉本周计划会怎样？')).toBeNull();
     const moved = await findProductHelp(db, ['待办移出', '清单'], '把任务移出清单会怎样？');
     expect(moved?.id).toBe(reference.id);
     expect((await restoreProductHelp(db, moved)).text).toContain('移出清单的任务');

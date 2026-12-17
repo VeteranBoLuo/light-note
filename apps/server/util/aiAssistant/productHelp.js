@@ -40,6 +40,7 @@ export async function findProductHelp(db, terms, question) {
   if (!row) return null;
   const groups = keywords.map((word) => extractTokens(word).filter((token) => token.length >= 2));
   const tokens = extractTokens([query, ...keywords].join(' '));
+  const original = question ? extractTokens(query.toLowerCase()).filter((word) => word.length >= 2) : [];
   let best;
   splitKnowledgeContent(row.content, row.type).forEach(({ heading, content }, part) => {
     // 避免只在无关段落里碰巧提到几个通用词。
@@ -47,7 +48,24 @@ export async function findProductHelp(db, terms, question) {
     if (tokens.filter((token) => topic.includes(token)).length < 2) return;
     const section = (heading + '\n' + content).toLowerCase();
     const matches = groups.map((group) => group.filter((token) => section.includes(token)));
-    if (matches.some((group) => !group.length) || new Set(matches.flat()).size < 2) return;
+    if (new Set(matches.flat()).size < 2) return;
+    if (matches.some((group) => !group.length)) {
+      // 模型可能把抽象概括当成硬检索词。用户亲自给出的条件不可丢失。
+      // 只有完整主题命中小标题，且原问在该标题同时命中主题内、外两处依据，才允许舍弃额外概括。
+      if (!original.length || groups.some((group, i) => !matches[i].length && group.some((t) => original.includes(t))))
+        return;
+      const anchors = original.filter((word) => heading.toLowerCase().includes(word));
+      if (
+        !keywords.some(
+          (key) =>
+            key.length >= 4 &&
+            heading.toLowerCase().includes(key) &&
+            anchors.some((t) => key.includes(t)) &&
+            anchors.some((t) => !key.includes(t)),
+        )
+      )
+        return;
+    }
     const score = tokens.filter((token) => section.includes(token)).length;
     if (!best || score > best.score) best = { part, score };
   });

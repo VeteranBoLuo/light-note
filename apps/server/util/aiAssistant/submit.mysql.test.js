@@ -402,13 +402,11 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
         ['小余负责通知来宾', '通知来宾'],
         ['小许负责布置会场', '会场'],
       ].map(([sourceQuote, title]) => ({
-        ...candidate,
         sourceQuote,
         title,
+        assignee: sourceQuote.slice(0, 2),
         owner: 'other',
-        timing: 'none',
-        dateExpression: '',
-        timeExpression: '',
+        sourceCitation: 1,
       }));
       completeClient
         .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'selection' })))
@@ -436,12 +434,56 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       expect(await saved()).toEqual({ links: [], todos: [] });
     },
   );
+  it('只读分工按原文展示口语建议，伪造姓名和条件项不能进入可保存流程', async () => {
+    const cases = [
+      ['打包归闻秋管', '闻秋', '打包'],
+      ['小曾负责留样', '小曾', '留样'],
+      ['布置展台交给乔工', '许然', '布置展台'],
+      ['如果到货，方林负责验收', '方林', '验收'],
+    ];
+    const candidates = cases.map(([sourceQuote, assignee, title]) => ({
+      sourceCitation: 1,
+      sourceQuote,
+      title,
+      assignee,
+      owner: 'other',
+    }));
+    const resources = await selection([cases.map(([source]) => source).join('。')]);
+    policy.mockImplementation((userId) => ({
+      userId,
+      version: 1,
+      mode: 'auto_execute',
+      autoEnabled: true,
+      tokenLimit: 12000,
+    }));
+    completeClient
+      .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'selection' })))
+      .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates })));
+    const v = await (await send('turns', { ...extractBody, text: '按人整理任务', resources })).json();
+    expect(v.result).toMatchObject({
+      kind: 'suggestions',
+      items: [
+        { title: '打包', quote: cases[0][0], other: true },
+        { title: '留样', quote: cases[1][0], other: true },
+      ],
+    });
+    expect(v.pending).toBeUndefined();
+    expect((await inspect()).result).toEqual(v.result);
+    expect(await saved()).toEqual({ links: [], todos: [] });
+    expect(completeClient).toHaveBeenCalledTimes(2);
+  });
   it('粘贴分工无明确依据时零扣费，不能靠模型改派负责人', async () => {
     policy.mockImplementation((userId) => ({ userId, version: 1, mode: 'view_only', tokenLimit: 12000 }));
     completeClient
       .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'message' })))
       .mockResolvedValueOnce(
-        response(call('submit_todo_candidates', { candidates: [{ ...candidate, sourceQuote: '阿青负责核对合同' }] })),
+        response(
+          call('submit_todo_candidates', {
+            candidates: [
+              { sourceCitation: 1, title: '核对合同', owner: 'self', assignee: '我', sourceQuote: '阿青负责核对合同' },
+            ],
+          }),
+        ),
       );
     const view = await (await send('turns', { ...extractBody, text: '列出团队的待办：阿青负责核对合同。' })).json();
     expect(view).toMatchObject({
@@ -813,6 +855,39 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
   });
 
   const empty = { links: [], todos: [] };
+  it('开放提议草稿的回合统一走结构化选择，普通问答与操作互斥', async () => {
+    const v = await ask('翻译：添加待办', [call('reply', { text: 'Add a task' })]);
+    expect(completeClient.mock.calls[0][1].toolChoice).toBe('required');
+    expect(v.result).toEqual({ kind: 'answer', text: 'Add a task' });
+    expect(v.pending).toBeUndefined();
+    expect(await saved()).toEqual(empty);
+  });
+  it('长答复不受写工具小参数限制，超长工具实参仍不得执行', async () => {
+    const text = '这是译文。'.repeat(240);
+    const v = await ask('翻译成中文', [call('reply', { text })]);
+    expect(v.result).toEqual({ kind: 'answer', text });
+    const oversized = todo();
+    oversized.function.arguments += ' '.repeat(1024);
+    const next = await ask('新增待办 取快递', [oversized], { requestId: 'next' });
+    expect(next.code).toBe('ASSISTANT_INVALID_RESULT');
+    expect(await saved()).toEqual(empty);
+  });
+  it('未支持的操作返回固定未执行说明', async () => {
+    const v = await ask('删掉昨天的资料', [call('unsupported', {})]);
+    expect(v.result.text).toContain('没有更改');
+    expect(v.pending).toBeUndefined();
+    expect(await saved()).toEqual(empty);
+  });
+  it.each([call('reply', { text: '已处理' }), call('unsupported', {})])(
+    '禁止普通答复或未开放操作夹带写入 $function.name',
+    async (control) => {
+      completeClient.mockResolvedValueOnce(response(control, todo()));
+      const r = await send('turns', { ...extractBody, text: '新增待办 取快递' });
+      expect(r.ok).toBe(false);
+      expect((await inspect()).pending).toBeUndefined();
+      expect(await saved()).toEqual(empty);
+    },
+  );
   it.each(['time', 'scope'])('提议草稿时允许单独追问 %s，恢复不生成待办', async (reason) => {
     const v = await ask('周四提醒我', [call('clarification', { reason })]);
     expect(completeClient.mock.calls[0][1].tools.map((tool) => tool.function.name)).toContain('clarification');

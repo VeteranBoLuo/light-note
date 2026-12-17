@@ -1,6 +1,6 @@
 import { reviewEnabled } from './capabilityPolicy.js';
 import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
-import { assignedAction, personalEvidence } from './personalEvidence.js';
+import { personalEvidence } from './personalEvidence.js';
 import { pendingEdit, resolveEdit, canShorten } from './draftReply.js';
 import { reminderRequest, reminderTime } from './reminder.js';
 import { todoRequestDate } from '../services/todoDueDay.js';
@@ -525,11 +525,10 @@ export async function prepareExtractionReview(
 ) {
   const timezone = original.timeZone;
   const content = todoRows(response, timezone);
-  const rows = content.items.flatMap((row) => {
-    if (personalEvidence(row, sourceTexts)) return [row];
-    const title = team && suggestions && assignedAction(row, sourceTexts);
-    return title ? [{ ...row, fields: { ...row.fields, title } }] : [];
-  });
+  // 他人的两处原文由只读分工协议核对，仅能展示。本人仍须通过原有独立核验。
+  const rows = content.items.filter((row) =>
+    row.owner === 'other' ? team && suggestions : personalEvidence(row, sourceTexts),
+  );
   if (!rows.length && !links?.items.length)
     return { kind: 'empty_extraction', ...(links && { mixed: true }), ...(team && { team: true }) };
   const items = rows.map((row) => {
