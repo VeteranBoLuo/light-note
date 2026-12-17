@@ -115,6 +115,22 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect(await findProductHelp(db, ['删除清单', '操作后果'], query)).toEqual(reference);
     expect(await findProductHelp(db, ['删除清单', '虚构操作'], '删除清单的虚构操作会影响任务吗？')).toBeNull();
     expect(await findProductHelp(db, ['删除清单', '操作后果'], '如果删掉本周计划会怎样？')).toBeNull();
+    // 检索词即使能命中文章总标题和删除章节，也不能替原问补出删除动作。
+    for (const [question, terms] of [
+      ['如果添加一条归还图书的待办，会有提醒吗？', ['待办', '提醒']],
+      ['添加待办会默认设置提醒吗？', ['待办', '添加提醒']],
+      ['修改待办会改变提醒吗？', ['清单', '删除']],
+      ['分享待办时谁能看到提醒？', ['待办移出', '清单']],
+      ['把任务移出清单会怎样？', ['清单', '删除']],
+      ['如果添加待办任务，会怎样？', ['待办', '提醒']],
+      ['新建的待办清单是否会自动添加提醒？', ['待办清单', '提醒']],
+      ['待办清单修改后，任务的提醒会怎样变化？', ['清单', '修改提醒']],
+      ['我想把清单和任务一起共享，能设置提醒吗？', ['待办', '提醒']],
+      ['移出清单后提醒会消失吗？', ['清单', '移出']],
+    ]) {
+      expect(await findProductHelp(db, terms, question), question).toBeNull();
+    }
+    expect(await findProductHelp(db, ['待办', '提醒'], '删除待办清单会影响提醒吗？')).toEqual(reference);
     const moved = await findProductHelp(db, ['待办移出', '清单'], '把任务移出清单会怎样？');
     expect(moved?.id).toBe(reference.id);
     expect((await restoreProductHelp(db, moved)).text).toContain('移出清单的任务');
@@ -127,6 +143,8 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect(await findProductHelp(db, ['量子瞬移', '打开'], '怎么打开量子瞬移？')).toBeNull();
     // 翻译帮助同时提及永久会员、资料、删除历史。不能凭一个通用词认定主题相符。
     expect(await findProductHelp(db, ['资料', '删除'], '永久删除所有旧资料')).toBeNull();
+    const chats = await findProductHelp(db, ['聊天室', '提醒'], '怎么关闭聊天室的提醒？');
+    expect((await restoreProductHelp(db, chats)).text).toContain('提醒和未读');
     const templates = await findProductHelp(db, ['笔记模板', '删除'], '删除笔记模板会影响现有笔记吗？');
     expect((await restoreProductHelp(db, templates)).text).toContain('不会删除已经由它创建的笔记');
     await db.query('UPDATE knowledge_base SET content=? WHERE id=?', [
@@ -137,6 +155,31 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect((await findProductHelp(db, ['清单', '删除']))?.id).not.toBe(reference.id);
     expect(await findProductHelp(db, ['清单', '虚构操作测试'])).toBeNull();
     expect(await findProductHelp(db, ['清单', '清单'])).toBeNull();
+  });
+
+  it('问答型标题用前提区分同一种结果', async () => {
+    await db.query('INSERT INTO knowledge_base (id,title,content) VALUES (?,?,?)', [
+      'conditions',
+      '分组和颜色',
+      '## 合并分组后，颜色会保留吗？\n分组颜色按目标组保留。',
+    ]);
+    const terms = ['分组', '颜色'];
+    expect(await findProductHelp(db, terms, '拆开分组后颜色会保留吗？')).toBeNull();
+    const match = await findProductHelp(db, terms, '合并分组后颜色会保留吗？');
+    expect((await restoreProductHelp(db, match)).text).toContain('按目标组保留');
+  });
+
+  it('助手查公开帮助不把重叠分词当作两处命中，同分章节不按存储顺序猜测', async () => {
+    await db.query('INSERT INTO knowledge_base (id,title,content) VALUES (?,?,?)', [
+      'tie',
+      '百宝箱的编辑与查看',
+      '## 编辑甲组百宝箱\n百宝箱支持编辑甲组。\n## 编辑乙组百宝箱\n百宝箱支持编辑乙组。',
+    ]);
+    const terms = ['百宝箱', '编辑'];
+    expect(await findProductHelp(db, ['百宝箱', '甲组'], '百宝箱呢？')).toBeNull();
+    expect(await findProductHelp(db, terms, '编辑百宝箱呢？')).toBeNull();
+    const matched = await findProductHelp(db, terms, '怎么编辑乙组百宝箱？');
+    expect((await restoreProductHelp(db, matched)).text).toContain('支持编辑乙组');
   });
 
   it('M6 缓存命中和重建均重新限制公开帮助的内容及引用', async () => {
