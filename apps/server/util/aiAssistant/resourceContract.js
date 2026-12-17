@@ -72,7 +72,7 @@ export const analysisChoice = z.strictObject({
     .max(6),
 });
 const citation = z.strictObject({
-  text: pointText,
+  text: pointText.optional(),
   start: z.int().nonnegative(),
   length: z.int().min(2).max(300),
   hash: z.string().length(64),

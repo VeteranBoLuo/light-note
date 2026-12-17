@@ -110,6 +110,12 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect(result.text).toContain('未归类');
     expect(result.text).toContain('完成状态和提醒保持不变');
     expect(await findProductHelp(db, ['清单', '删除'])).toEqual(reference);
+    expect(await findProductHelp(db, ['清单删除', '任务处理'], '如果移除清单，任务会一起丢失吗？')).toEqual(reference);
+    const moved = await findProductHelp(db, ['待办移出', '清单'], '把任务移出清单会怎样？');
+    expect(moved?.id).toBe(reference.id);
+    expect((await restoreProductHelp(db, moved)).text).toContain('移出清单的任务');
+    expect(await findProductHelp(db, ['站内功能', '打开操作'], '怎么在轻笺中打开量子瞬移功能？')).toBeNull();
+    expect(await findProductHelp(db, ['量子瞬移', '打开'], '怎么打开量子瞬移？')).toBeNull();
     await db.query('UPDATE knowledge_base SET content=? WHERE id=?', [
       '## 第一节\n清单功能\n## 第二节\n删除功能',
       reference.id,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PUBLIC_HELP_ARTICLE_CONDITION } from '../helpKnowledge.js';
-import { helpVersion, retrieve, splitKnowledgeContent } from '../knowledgeService.js';
+import { extractTokens, helpVersion, retrieve, splitKnowledgeContent } from '../knowledgeService.js';
 
 // 和普通回答互斥。模型只提出检索词，不能给出文章 ID、正文、链接或自己的产品结论。
 export const helpChoice = z.strictObject({
@@ -14,40 +14,43 @@ export const helpDelivery = z.strictObject({
   part: z.int().nonnegative(),
 });
 
-async function articles(db, ids, lock = false) {
-  const [rows] = await db.query(
-    `SELECT id,title,type,content,${helpVersion} AS version FROM knowledge_base
-     WHERE ${PUBLIC_HELP_ARTICLE_CONDITION} AND id IN (?)${lock ? ' LOCK IN SHARE MODE' : ''}`,
-    [ids],
+async function article(db, id, lock = false) {
+  const [[row]] = await db.query(
+    `SELECT title,type,content,${helpVersion} AS version FROM knowledge_base
+     WHERE ${PUBLIC_HELP_ARTICLE_CONDITION} AND id=?${lock ? ' LOCK IN SHARE MODE' : ''}`,
+    [id],
   );
-  return new Map(rows.map((row) => [String(row.id), row]));
+  return row;
 }
 
-export async function findProductHelp(db, terms) {
+export async function findProductHelp(db, terms, question) {
   const keywords = [...new Set(terms.map((term) => term.toLowerCase()))];
   if (keywords.length < 2) return null;
-  // 缓存只定位候选。要求同一节能定位对象和操作，不能把两篇不同的文章拼成规则。
-  const hits = await retrieve(null, keywords.join(' '), 5, true, { helpOnly: true });
-  if (!hits.length) return null;
-  const current = await articles(
-    db,
-    hits.map((hit) => hit.id),
-  );
-  for (const { id } of hits) {
-    const row = current.get(id);
-    if (!row) continue;
-    const part = splitKnowledgeContent(row.content, row.type).findIndex(({ heading, content }) => {
-      const section = (heading + '\n' + content).toLowerCase();
-      return keywords.every((term) => section.includes(term));
-    });
-    if (part >= 0) return { kind: 'help', id, version: row.version, part };
-  }
-  return null;
+  // 原问题负责定位文章，模型的检索词只核对章节。不能让泛化后的词替换用户问的对象。
+  const query = question?.trim().slice(-512) || keywords.join(' ');
+  const [hit] = await retrieve(null, query, 1, true, { helpOnly: true });
+  if (!hit) return null;
+  const row = await article(db, hit.id);
+  if (!row) return null;
+  const groups = keywords.map((word) => extractTokens(word).filter((token) => token.length >= 2));
+  const tokens = extractTokens([query, ...keywords].join(' '));
+  let best;
+  splitKnowledgeContent(row.content, row.type).forEach(({ heading, content }, part) => {
+    // 避免只在无关段落里碰巧提到几个通用词。
+    const topic = (row.title + '\n' + heading).toLowerCase();
+    if (!tokens.some((token) => topic.includes(token))) return;
+    const section = (heading + '\n' + content).toLowerCase();
+    const matches = groups.map((group) => group.filter((token) => section.includes(token)));
+    if (matches.some((group) => !group.length) || new Set(matches.flat()).size < 2) return;
+    const score = tokens.filter((token) => section.includes(token)).length;
+    if (!best || score > best.score) best = { part, score };
+  });
+  return best ? { kind: 'help', id: hit.id, version: row.version, part: best.part } : null;
 }
 
 // 对外仍为纯文本回答。版本变化或撤回时不复用旧摘录，恢复也不再请求模型。
 export async function restoreProductHelp(db, { id, version, part }) {
-  const row = (await articles(db, [id], true)).get(id);
+  const row = await article(db, id, true);
   if (!row || row.version !== version) return null;
   const chunk = splitKnowledgeContent(row.content, row.type)[part];
   if (!chunk) return null;

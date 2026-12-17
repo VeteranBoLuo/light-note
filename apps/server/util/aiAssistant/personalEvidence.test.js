@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assignedEvidence, personalEvidence } from './personalEvidence.js';
+import { assignedAction, personalEvidence } from './personalEvidence.js';
 
 const matches = (source, title, sourceQuote = source) =>
   personalEvidence({ owner: 'self', sourceId: 'note', sourceQuote, fields: { title } }, { note: source });
@@ -37,7 +37,7 @@ it.each([
   ['小沈负责联系嘉宾。小沈负责联系嘉宾。', false],
 ])('分工建议按原分句核对归属、动作和撤销 %s', (source, ok) => {
   const row = { owner: 'other', sourceId: 'note', sourceQuote: '小沈负责联系嘉宾', fields: { title: '联系嘉宾' } };
-  expect(assignedEvidence(row, { note: source })).toBe(ok);
+  expect(assignedAction(row, { note: source })).toBe(ok && '联系嘉宾');
   expect(personalEvidence(row, { note: source })).toBe(false);
 });
 
@@ -58,6 +58,13 @@ it.each([
     sourceQuote: source.split(/[，。？]/u)[0],
     fields: { title: '核对发票' },
   };
-  expect(assignedEvidence(row, { note: source })).toBe(expected);
+  expect(assignedAction(row, { note: source })).toBe(expected && '核对发票');
   expect(personalEvidence(row, { note: source })).toBe(false);
+});
+
+it('分工从原文重建事项，不能因标题有补充而漏列，也不能采纳额外信息', () => {
+  const sourceQuote = '票据由林工跟进';
+  const row = { owner: 'other', sourceId: 'note', sourceQuote, fields: { title: '下周跟进票据' } };
+  expect(assignedAction(row, { note: sourceQuote })).toBe('票据');
+  expect(assignedAction(row, { note: sourceQuote + '。票据已取消。' })).toBe(false);
 });

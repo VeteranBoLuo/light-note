@@ -1113,6 +1113,22 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         await db.query("UPDATE note SET revision=revision+1 WHERE id='note-b'");
         expect(await (await observe()).text()).not.toContain(proposal.quote);
       });
+      it('多篇改写出现原文没有的数字，整组保留已核实原句，不展示错误改写或声称已经解决', async () => {
+        const proposal = { ref: 'E2', text: '周四交付 30 份。', quote: '建议周四交付，等待回复。' };
+        completeClient
+          .mockResolvedValueOnce(reads('S1', 'S2'))
+          .mockResolvedValueOnce(answer({ kind: 'analysis', points: [cited, proposal], unresolved: false }));
+        const view = await (await send('turns', body)).json();
+        expect(view.result).toMatchObject({
+          unresolved: true,
+          items: [{ excerpt: cited.quote }, { excerpt: proposal.quote }],
+        });
+        expect(view.result.items.every((item) => !item.point)).toBe(true);
+        expect((await (await observe()).json()).result).toEqual(view.result);
+        expect(JSON.stringify((await db.query('SELECT delivery_json FROM ai_assistant_commands'))[0])).not.toContain(
+          proposal.text,
+        );
+      });
       it('多篇比较不允许用单篇摘要跳过反例，资料改版后拒绝交付', async () => {
         completeClient.mockResolvedValueOnce(reads('S1', 'S2')).mockResolvedValueOnce(analysis(cited));
         expect((await send('turns', body)).ok).toBe(false);

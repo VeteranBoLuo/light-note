@@ -28,11 +28,11 @@ export function personalEvidence(row, sources) {
 }
 
 // 第三方只读建议须能在同一分句内核实具名主语和完整动作。不能用“没安排甲负责…”的后半句。
-export function assignedEvidence(row, sources) {
+export function assignedAction(row, sources) {
   const quote = row.sourceQuote;
   const title = row.fields.title;
   const source = sources[row.sourceId];
-  if (row.owner !== 'other' || !source || !quote.includes(title)) return false;
+  if (row.owner !== 'other' || !source) return false;
   const start = source.indexOf(quote);
   if (start < 0 || source.indexOf(quote, start + 1) !== -1) return false;
   const before = source
@@ -53,13 +53,16 @@ export function assignedEvidence(row, sources) {
   if (
     !actor ||
     actor.includes('谁') ||
-    action !== title ||
+    !title.includes(action) ||
     !quote.includes(clause) ||
     /我|本人|如果|是否|假设|取消|没|未|可能|待定|另行/u.test(clause)
   )
     return false;
-  return (
-    !source.split(boundary).some((s) => s.includes(title) && excluded.test(s)) &&
-    !/[?？]/u.test(source.charAt(start + clause.length))
-  );
+  if (
+    source.split(boundary).some((s) => s.includes(action) && excluded.test(s)) ||
+    /[?？]/u.test(source.charAt(start + clause.length))
+  )
+    return false;
+  // 分工只显示原句中的完整事项，不能把模型加上的动词、日期或其他细节带入建议。
+  return action;
 }

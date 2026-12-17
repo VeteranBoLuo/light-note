@@ -24,7 +24,7 @@ export function materialContext(resources, selected = false) {
         ...(single
           ? []
           : [
-              '对照时先读完所选各篇，每条仅解释对应原句，points 须覆盖每份原文，分别指出差异。analysis 要增加 unresolved 布尔字段，内容相互矛盾、提议未确认或不能定论时为 true。不能逐份引用时仅展示全部已读原文。',
+              '对照时先读完所选各篇，正文不写内部编号，每条仅解释对应原句，points 须覆盖每份原文，分别指出差异。analysis 要增加 unresolved 布尔字段，内容相互矛盾、提议未确认或不能定论时为 true。不能逐份引用时仅展示全部已读原文。',
             ]),
         '有下一段且有读取工具时按 nextContentOffset 续读。证据不足或需要用户说明时只返回 {"kind":"clarification","reason":"scope"}。',
       ].join('\n')
@@ -174,9 +174,19 @@ export function materialReader(db, userId, resources, refs, readScope) {
         const page = evidence.get(ref);
         const start = page?.text.indexOf(quote) ?? -1;
         const key = ref + ':' + text;
-        if (start < 0 || seen.has(key) || !supportedPoint(text, quote)) return null;
+        if (start < 0 || seen.has(key)) return null;
+        const supported = supportedPoint(text, quote);
+        if (!supported && !multiple) return null;
         seen.add(key);
-        items.push({ ...page.item, citation: { text, start, length: quote.length, hash: digest(quote) } });
+        // 逐份对照仍能交付全部原句。任何一条改写存疑时整组只列引文，不豁免数字或否定校验。
+        items.push({
+          ...page.item,
+          citation: { ...(supported && { text }), start, length: quote.length, hash: digest(quote) },
+        });
+      }
+      if (items.some(({ citation }) => !citation.text)) {
+        for (const { citation } of items) delete citation.text;
+        return receipt('passages', items, false, true);
       }
       const partial = offsets.get('S1') !== null;
       return receipt('passages', items, partial, partial || choice.unresolved === true);
@@ -249,8 +259,8 @@ export async function restoreMaterials(db, userId, delivery) {
       if (item.citation) {
         const { text, start, length, hash } = item.citation;
         const quote = source.excerpt.slice(start, start + length);
-        if (quote.length !== length || digest(quote) !== hash || !supportedPoint(text, quote)) return null;
-        source.point = text;
+        if (quote.length !== length || digest(quote) !== hash || (text && !supportedPoint(text, quote))) return null;
+        if (text) source.point = text;
         source.excerpt = quote;
       }
       source.offset = item.offset;
