@@ -384,32 +384,47 @@ async function insertItemRefs(connection, { todoIds, userId, refs }) {
   );
 }
 
+// 回执先于时效校验。即使提醒时间已过，也只读取原事务的结果。
+export async function readTodoPlanReceipt(connection, userId, input, keys, lock = false) {
+  const [rows] = await connection.query(
+    `SELECT request_hash AS requestHash, status, todo_id AS todoId, response_json AS responseJson
+       FROM todo_plan_requests WHERE user_id = ? AND idempotency_key IN (?)${lock ? ' LOCK IN SHARE MODE' : ''}`,
+    [userId, keys],
+  );
+  if (!rows.length) return null;
+  const [row] = rows;
+  if (rows.length !== 1 || !row.requestHash)
+    throw serviceError('TODO_RECEIPT_UNVERIFIED', '无法核实创建回执', 409);
+  if (row.requestHash !== requestHash(input))
+    throw serviceError('TODO_IDEMPOTENCY_CONFLICT', '同一幂等键对应的任务计划不同', 409);
+  if (row.status === 'processing')
+    throw serviceError('TODO_IDEMPOTENCY_PROCESSING', '该任务计划正在处理，请稍后重试', 409);
+  const receipt = parseJson(row.responseJson);
+  if (row.status !== 'succeeded' || !row.todoId || receipt?.todoId !== row.todoId)
+    throw serviceError('TODO_RECEIPT_UNVERIFIED', '无法核实创建回执', 409);
+  return receipt;
+}
+
 async function beginIdempotentRequest(connection, userId, input, hash) {
   const idempotencyKey = String(input?.idempotencyKey || '')
     .trim()
     .slice(0, 64);
   if (!idempotencyKey) throw serviceError('TODO_IDEMPOTENCY_REQUIRED', '缺少创建幂等键');
-  const [existingRows] = await connection.query(
-    `SELECT request_hash AS requestHash, status, response_json AS responseJson
-       FROM todo_plan_requests
-      WHERE user_id = ? AND idempotency_key = ? LIMIT 1 FOR UPDATE`,
-    [userId, idempotencyKey],
-  );
-  const existing = existingRows[0];
-  if (existing) {
-    if (existing.requestHash !== hash) {
-      throw serviceError('TODO_IDEMPOTENCY_CONFLICT', '同一幂等键对应的任务计划不同，请重新提交', 409);
-    }
-    if (existing.status === 'succeeded') return { replay: parseJson(existing.responseJson, {}) };
-    throw serviceError('TODO_IDEMPOTENCY_PROCESSING', '该任务计划正在处理，请稍后重试', 409);
-  }
   const row = insertData({
     userId,
     idempotencyKey,
     requestHash: hash,
     status: 'processing',
   });
-  await connection.query('INSERT INTO todo_plan_requests SET ?', [row]);
+  // 由唯一索引仲裁首次创建，避免并发先锁不存在的记录再互等插入。
+  try {
+    await connection.query('INSERT INTO todo_plan_requests SET ?', [row]);
+  } catch (error) {
+    if (error.code !== 'ER_DUP_ENTRY') throw error;
+    const replay = await readTodoPlanReceipt(connection, userId, input, [idempotencyKey], true);
+    if (!replay) throw error;
+    return { replay };
+  }
   return { requestId: row.id, idempotencyKey };
 }
 

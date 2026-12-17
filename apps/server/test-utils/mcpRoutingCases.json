@@ -1,4 +1,6 @@
 [
+  {"id": "create-in-list", "prompt": "在轻笺清单 list-a 里建一条名为“寄出样书”的普通待办，不设时间和提醒。", "tool": "create_todo", "arguments": {"title": "寄出样书", "listId": "list-a"}},
+  {"id": "title-hits", "prompt": "只在我的轻笺笔记里搜索“远航”，只取候选的编号、类型和标题，不要摘要和链接。", "tool": "search_resources", "arguments": {"types": ["note"], "keyword": "远航", "fields": "titles"}},
   {"id": "count", "prompt": "我在轻笺里没有描述的书签有多少个？只告诉我数量。", "tool": "search_resources", "arguments": {"result": "count", "hasDescription": false}},
   {"id": "list", "prompt": "把轻笺里没有描述的书签列给我看看。", "tool": "search_resources", "arguments": {"hasDescription": false}},
   {"id": "once", "prompt": "轻笺里这个每天重复的待办，本次实例 ID 为 td-17，系列 ID 为 series-9。仅把这一次提醒推迟到 2030 年 3 月 4 日下午 3 点（北京时间），以后照旧。", "tool": "set_todo_reminder", "arguments": {"action": "snooze", "id": "td-17", "at": "2030-03-04T07:00:00Z"}},

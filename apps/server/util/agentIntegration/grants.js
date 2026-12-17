@@ -70,10 +70,20 @@ function codeDeadline(row) {
   return row.expires_at ?? Number(row.created_at) + PERMANENT_CODE_LIFETIME_MS;
 }
 
-function deriveAccessToken(id, codeHash) {
-  const key = [process.env.AI_QUOTA_HASH_SECRET, process.env.SESSION_SECRET]
+function signingKey() {
+  return [process.env.AI_QUOTA_HASH_SECRET, process.env.SESSION_SECRET]
     .map((value) => value?.trim())
     .find((value) => value?.length >= 32);
+}
+
+export function signAgentPage(scope) {
+  const key = signingKey();
+  if (!key) throw new AgentAccessError('TOOL_UNAVAILABLE', 503, '分页配置不可用。');
+  return createHmac('sha256', key).update('light-note:agent:page:v1\0').update(JSON.stringify(scope)).digest('base64url');
+}
+
+function deriveAccessToken(id, codeHash) {
+  const key = signingKey();
   if (!key) return null;
   const purpose = codeHash ? 'light-note:agent:pending-manual:v1\0' : 'light-note:agent:access-token:v1\0';
   const token = createHmac('sha256', key).update(purpose).update(id).update(codeHash ?? '').digest('base64url');
@@ -263,7 +273,7 @@ export async function redeemAgentGrant(code, db = pool) {
   });
 }
 
-export async function requireAgentGrant(authorization, db = pool) {
+export async function requireAgentGrant(authorization, db = pool, lock = false) {
   const token = /^Bearer (\S+)$/iu.exec(String(authorization || ''))?.[1];
   if (!token || !TOKEN_PATTERN.test(token)) throw invalidGrant();
   const now = Date.now();
@@ -274,7 +284,7 @@ export async function requireAgentGrant(authorization, db = pool) {
       WHERE g.token_hash = ? AND g.revoked_at IS NULL
         AND (g.expires_at IS NULL OR g.expires_at > ?)
         AND (g.code_hash IS NULL OR g.redeemed_at IS NOT NULL OR COALESCE(g.expires_at, g.created_at + ${PERMANENT_CODE_LIFETIME_MS}) > ?)
-        AND ${ACTIVE_ACCOUNT_SQL}`,
+        AND ${ACTIVE_ACCOUNT_SQL}${lock ? ' LOCK IN SHARE MODE' : ''}`,
     [tokenHash, now, now],
   );
   if (!row) throw invalidGrant();

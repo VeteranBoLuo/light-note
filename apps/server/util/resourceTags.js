@@ -81,17 +81,17 @@ export const replaceTagResourceRelations = async (
   });
 };
 
-export const validateUserTags = async (connection, { tagIds = [], userId }) => {
+export const validateUserTags = async (connection, { tagIds = [], userId, lock = false }) => {
   const normalizedTagIds = normalizeTagIds(tagIds);
   if (!normalizedTagIds.length) return [];
 
   const placeholders = normalizedTagIds.map(() => '?').join(',');
   const [rows] = await connection.query(
-    `SELECT id FROM tag WHERE id IN (${placeholders}) AND user_id = ? AND del_flag = 0`,
+    `SELECT id FROM tag WHERE id IN (${placeholders}) AND user_id = ? AND del_flag = 0${lock ? ' LOCK IN SHARE MODE' : ''}`,
     [...normalizedTagIds, userId],
   );
 
-  if (rows.length !== normalizedTagIds.length) {
+  if (rows.length !== normalizedTagIds.length || (lock && rows.some((row) => !normalizedTagIds.includes(String(row.id))))) {
     throw new Error('包含无效标签');
   }
 

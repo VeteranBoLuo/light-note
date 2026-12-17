@@ -380,7 +380,10 @@ Root 的 AI 运行中心是统一 Execution/Span 账本上的平台治理读模�
 - `apps/server/util/agentIntegration/tools.js` 的工具定义生成 `tools/list`、网站目录和 Root 接口说明。工具以签发账号执行，复用站内领域服务。云空间容量查询与网页共用容量及回收站占用口径。`whoami` 默认返回账号、到期时间和工具数量，传 `includePermissions: true` 可取工具名清单。授权变更写后台操作日志。工具调用的 API 日志记录授权 ID、已登记工具名和结果码，覆盖工具不存在和参数校验失败，排除令牌、接入码、工具入参及资料正文。
 - 一个公开工具可按参数调用多个同类领域操作。服务端在分派前校验各分支的必填和互斥参数。工具级读写标记适用于其全部操作，退役工具名仅保留在历史调用查询中。
 - 个人笔记、书签和待办按类型调用 `search_resources`；多类型查询按请求中的类型顺序分页，客户端将 `nextCursor` 原样传回。文件专用查询使用 `query_cloud_files`。按标签或目录名等关键词查找用 `search` 模式，按目录、MIME 或大小浏览用 `list` 模式。两种模式都支持省略目录查全部、传 null 查未分类。
-- `search_resources` 复用同一组筛选条件列出明细或通过 `result: "count"` 只取总数。无标签统计包含整理页已忽略的资料，`view: "organize"` 沿用整理页的忽略规则、排序与游标。个人原文及出处用 `search_knowledge`，公开资料用 `search_public_resources`。
+- `search_resources` 复用同一组筛选条件列出明细或通过 `result: "count"` 只取总数。普通列表可用 `types` 限定类型，传 `fields: "titles"` 时只返回类型、ID 和标题，关键词匹配范围不变。无标签统计包含整理页已忽略的资料，`view: "organize"` 沿用整理页的忽略规则、排序与游标。个人原文及出处用 `search_knowledge`，公开资料用 `search_public_resources`。
+- `query_todos` 列表和 `search_resources` 普通列表新签发的游标有效期为 15 分钟，绑定账号、工具、筛选和位置，待办另核对总数。旧格式仅在原列表兼容，不能证明上一页的查询范围。每页独立鉴权，游标不保证数据快照。遇到 `PAGE_CURSOR_INVALID` 应丢弃已有分页结果，禁止拼接新旧页或据此批量写入。
+- `create_todo` 可传 `listId` 在创建事务内归入本人清单，省略时保持未归类。同账号按完整 `requestId` 派生创建键，兼查旧回执。同号同参取回原对象，异参拒绝，结果不明先核对，禁止换号补建。`listId` 表示当前归属，归属变化时 `createdListId` 标明原目标。
+- `create_todo` 和 `change_resource_tags` 提交前在原事务复核授权。标签操作保留原统计，按类型和 ID 去重后返回各对象实际变化的标签 ID。已满足、无法访问与本次改动分别标识。创建标签与关联资料分别核对，不能用标签创建成功推断资料已关联。
 - 批量移动文件与更新书签描述按明确的 ID 逐项提交，返回同序结果。失败项可用同一目标目录或描述重试。整批参数不合法或 ID 重复时，校验在第一笔写入之前失败。
 - 支持自选页长的 MCP 列表工具统一用 `pageSize` 指定每页条数，续页沿用各工具的 offset、cursor 或 page。`pageSize: -1` 在 `list_cloud_folders` 返回全部匹配目录，在 `query_tags` 的 `list` 操作返回符合关键词与空标签筛选的全部标签，在 `query_note_tree` 的 `children` 操作返回根层或指定笔记的全部直属子页面。全量查询从起点读取：offset 省略或为 0，按页码查询的 page 省略或为 1。正文截取长度和单次搜索结果上限沿用 `limit`。
 - `get_resource_stats` 一次返回本人正常区的书签、笔记、云文件、标签和待办总量。笔记含子页面和绘画，标签含空标签，待办按全部状态的正常实例计数。`include: ["fileTypes"]` 追加与工作台一致的文件分类计数，空分类返回 0，各分类之和等于文件总量。可同时选择 `storage` 获取配额、已用、剩余和回收站占用。

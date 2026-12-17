@@ -1114,7 +1114,26 @@ export async function queryGlobalMaterialItems({ userId, options, lang, selected
   };
 }
 
-export async function queryOrderedSearchItems({ userId, options, lang, selectedTypes, cursor, pageSize }) {
+// 只投影候选。助手提供已授权的 ID，MCP 通过同一分页入口限制本页行数。
+export async function queryResourceTitles(db, userId, type, options) {
+  const { keyword, sort, materialIds, pageSize, offset } = options;
+  if (materialIds && !materialIds.length) return [];
+  if (materialIds && !['note', 'bookmark', 'todo'].includes(type)) throw new Error('Unsupported resource scope');
+  if (!pageSize && !materialIds) throw new Error('Missing resource scope');
+  const { fromSql, whereSql, params, idColumn } = SEARCH_FILTER_BY_TYPE[type](userId, options);
+  const order = SEARCH_ORDER_DEFINITIONS[type];
+  const { sql, params: orderParams } = buildSearchOrder({ sort, keyword, ...order });
+  const title = type === 'bookmark' && materialIds
+    ? "COALESCE(NULLIF(b.name,''),NULLIF(b.url,''),'无标题书签')"
+    : order.titleColumn;
+  const [rows] = await db.query(
+    `SELECT ${idColumn} AS id, ${title} AS title FROM ${fromSql} WHERE ${whereSql} ORDER BY ${sql}${pageSize ? ' LIMIT ? OFFSET ?' : ''}`,
+    [...params, ...orderParams, ...(pageSize ? [pageSize, offset] : [])],
+  );
+  return rows.map((row) => ({ type, id: String(row.id), title: String(row.title || '') }));
+}
+
+export async function queryOrderedSearchItems({ userId, options, lang, selectedTypes, cursor, pageSize, titlesOnly = false }) {
   const orderedTypes = selectedTypes;
   let typeIndex = Math.max(0, orderedTypes.indexOf(cursor.type));
   let typeOffset = cursor.offset;
@@ -1129,19 +1148,10 @@ export async function queryOrderedSearchItems({ userId, options, lang, selectedT
     const queryType = SEARCH_QUERY_BY_TYPE[type];
     // 多取一条只用于判断当前类型是否仍有下一页；额外行不会进入响应，
     // 新游标按完整排序键续查；offset 保留供旧游标及元数据进度兼容。
-    const result = await queryType(
-      userId,
-      {
-        ...options,
-        pageSize: remaining + 1,
-        offset: typeOffset,
-        orderedSeekScope: seekScope,
-        cursorSeek: typeSeek,
-      },
-      lang,
-      true,
-      false,
-    );
+    const page = { ...options, pageSize: remaining + 1, offset: typeOffset };
+    const result = titlesOnly
+      ? { items: await queryResourceTitles(options.database || pool, userId, type, page) }
+      : await queryType(userId, { ...page, orderedSeekScope: seekScope, cursorSeek: typeSeek }, lang, true, false);
     const pageItems = result.items.slice(0, remaining);
     items.push(...pageItems);
     typeOffset += pageItems.length;

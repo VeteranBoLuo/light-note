@@ -13,6 +13,29 @@ import { summarizeApiLogPayload } from '../logPolicy.js';
 import { buildRequestContext } from '../security/requestContext.js';
 
 describe('轻笺 MCP 工具契约', () => {
+  it('待办创建只接收现有业务字段和可选清单，身份、操作号及权限不能由调用参数注入', () => {
+    const { exampleInput, input } = AGENT_TOOLS.create_todo;
+    expect(input.parse(exampleInput)).not.toHaveProperty('listId');
+    expect(input.parse({ ...exampleInput, listId: ' A ' }).listId).toBe('A');
+    for (const extra of [
+      { listId: ' ' }, { listId: null }, { listId: 'a'.repeat(65) },
+      { userId: 'owner' }, { verifyWrite: true }, { operationId: 'op' }, { tagIds: ['tag'] },
+    ]) expect(input.safeParse({ ...exampleInput, ...extra }).success).toBe(false);
+    const errors = toolContract('create_todo').errors.map(({ code }) => code);
+    expect(errors).toEqual(expect.arrayContaining([
+      'TODO_IDEMPOTENCY_CONFLICT', 'TODO_IDEMPOTENCY_PROCESSING', 'TODO_LIST_NOT_FOUND', 'TODO_RECEIPT_UNVERIFIED',
+    ]));
+  });
+
+  it('标题投影不能请求原文或混用计数、整理页，批量资料标签不能扩展到待办', () => {
+    const { input } = AGENT_TOOLS.search_resources;
+    for (const params of [
+      { fields: 'content' }, { fields: 'titles', result: 'count' }, { fields: 'titles', view: 'organize' },
+    ]) expect(input.safeParse(params).success).toBe(false);
+    const tags = AGENT_TOOLS.change_resource_tags;
+    expect(tags.input.safeParse({ ...tags.exampleInput, items: [{ type: 'todo', id: 'a' }] }).success).toBe(false);
+  });
+
   it('助手专用草稿不进入 MCP 目录，直接新增不接受助手模式或批准', () => {
     for (const name of ['prepare_bookmarks', 'extract_todos', 'propose_todo', 'revise_draft']) {
       expect(AGENT_TOOL_NAMES).not.toContain(name);

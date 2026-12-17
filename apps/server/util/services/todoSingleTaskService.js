@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { assertTodoPlanReady } from '../todoPlanCalculator.js';
-import { createTodoPlan, previewTodoPlan } from './todoSeriesService.js';
+import { createTodoPlan, previewTodoPlan, readTodoPlanReceipt } from './todoSeriesService.js';
 
 function localDateTime(value, timezone) {
   if (!value) return null;
@@ -51,8 +51,12 @@ export function singleTodoPlanDraft(values = {}) {
 }
 
 export async function createSingleTodoPlan(connection, userId, values, options = {}) {
-  const { idempotencyKey = crypto.randomUUID(), ...planOptions } = options;
+  const { idempotencyKey = crypto.randomUUID(), legacyKey, ...planOptions } = options;
   const draft = singleTodoPlanDraft(values);
+  if (legacyKey) {
+    const receipt = await readTodoPlanReceipt(connection, userId, draft, [idempotencyKey, legacyKey]);
+    if (receipt) return { ...receipt, id: receipt.todoId, replayed: true };
+  }
   const preview = assertTodoPlanReady(previewTodoPlan(draft, planOptions));
   const result = await createTodoPlan(
     connection,

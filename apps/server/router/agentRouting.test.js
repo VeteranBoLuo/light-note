@@ -119,11 +119,15 @@ it('使用完整工具目录，写入调用只进入记录器', async () => {
 
 it.each(cases)('预期调用符合当前工具契约 · $id', (sample) => {
   const args = { ...sample.arguments };
-  if (['set_todo_reminder', 'set_todo_series_pause'].includes(sample.tool)) args.requestId = 'routing-test-request';
+  if (['create_todo', 'set_todo_reminder', 'set_todo_series_pause'].includes(sample.tool)) args.requestId = 'routing-test-request';
   assertFirstCall(sample, { name: sample.tool, arguments: args });
 });
 
 it.each([
+  ['create-in-list', 'create_todo', { title: '寄出样书', requestId: 'routing-test-request' }],
+  ['create-in-list', 'create_todo', { title: '寄出样书', listId: 'list-b', requestId: 'routing-test-request' }],
+  ['title-hits', 'search_resources', { keyword: '远航', types: ['note'] }],
+  ['title-hits', 'search_resources', { keyword: '远航', fields: 'titles' }],
   ['count', 'search_resources', { hasDescription: false, result: 'list' }],
   ['list', 'search_resources', { hasDescription: false, date: '7d' }],
   ['mute', 'set_todo_series_pause', { action: 'pause', seriesId: 'series-9', requestId: 'routing-test-request' }],

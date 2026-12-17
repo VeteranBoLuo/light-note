@@ -108,7 +108,7 @@ const searchFilters = {
   titleState: z.literal('untitled').optional().describe('仅查笔记。匹配空白标题及中英文默认标题。'),
   noteType: z.enum(['text', 'markdown', 'html', 'drawing']).optional().describe('text 包含所有非绘画笔记。'),
 };
-const searchCursor = z.object({ type: resourceType, offset: count.max(100_000) });
+const searchCursor = z.object({ type: resourceType, offset: count.max(100_000), proof: text.max(128).optional() });
 const bookmarkEntry = named.extend({ url: text });
 const duplicateGroup = z.object({
   groupKey: hash,
@@ -171,7 +171,7 @@ export function defineTodoQuery(detail) {
       if (input.action === 'detail') return getTodo(input, grant);
       if (input.action === 'overview') return adapter.todoOverview(input, grant);
       return adapter.browseTodoItems(input, grant);
-    }, resourceMissing,
+    }, [...resourceMissing, 'PAGE_CURSOR_INVALID'],
   );
 }
 
@@ -243,7 +243,8 @@ export const additionalAgentTools = [
     '按标题、关键词、标签或日期找本人资料。result=count 只计数；tagState=untagged 查无标签资料，默认笔记、文件与书签。hasDescription 查书签，titleState 和 noteType 查笔记。整理页待打标签列表用 view=organize，沿用该页忽略项和排序。续页传回 nextCursor。查正文摘录用 search_knowledge，查公开内容用 search_public_resources。',
     '找一下我上周收集的、带「项目」标签的轻笺资料。',
     variantInput(
-      { ...searchFilters, result: z.literal('list').optional(), pageSize, cursor: searchCursor.optional() },
+      { ...searchFilters, result: z.literal('list').optional(), pageSize, cursor: searchCursor.optional(),
+        fields: z.literal('titles').optional().describe('仅定位时使用，只返回类型、ID、标题。用 types 限定资料类型。') },
       { ...searchFilters, result: z.literal('count') },
       { view: z.literal('organize'), type: materialType.optional(), keyword, pageSize, cursor },
     ),
@@ -251,12 +252,14 @@ export const additionalAgentTools = [
       z.object({ items: z.array(searchItem), nextCursor: searchCursor.nullable() }),
       z.object({ total: count }),
       cursorPage(itemLink.extend({ type: materialType })),
+      z.object({ items: z.array(z.strictObject({ id, type: resourceType, title: text })), nextCursor: searchCursor.nullable() }),
     ),
     { keyword: '会议', types: ['note', 'todo'] },
     { items: [searchExample], nextCursor: null },
     (input, grant) => input.view === 'organize'
       ? adapter.untaggedResources(input, grant)
       : adapter.searchAllResources(input, grant),
+    ['PAGE_CURSOR_INVALID'],
   ),
   read(
     'search',
@@ -457,7 +460,7 @@ export const additionalAgentTools = [
     'tag',
     'change_resource_tags',
     '给资料批量添加或移除标签',
-    '对明确选中的最多 30 条书签、笔记、文件添加或移除指定标签。返回实际改动和跳过数量。',
+    '给最多 30 条书签、笔记或文件添加或移除标签。核对 outcome 和各项实际变更，unavailable 不算成功，unchanged 表示已满足。',
     '给这几篇笔记加上「项目」标签。',
     { items: z.array(materialId).min(1).max(30), tagIds: z.array(id).min(1).max(8), action: z.enum(['add', 'remove']) },
     z.object({
@@ -466,6 +469,11 @@ export const additionalAgentTools = [
       invalidItemCount: count,
       affectedRelationCount: count,
       skippedRelationCount: count,
+      outcome: z.enum(['complete', 'partial', 'none']),
+      items: z.array(materialId.extend({
+        status: z.enum(['changed', 'unchanged', 'unavailable']),
+        changedTagIds: z.array(id),
+      })),
     }),
     { items: [{ type: 'note', id: sampleId }], tagIds: [sampleId], action: 'add' },
     {
@@ -474,6 +482,8 @@ export const additionalAgentTools = [
       invalidItemCount: 0,
       affectedRelationCount: 1,
       skippedRelationCount: 0,
+      outcome: 'complete',
+      items: [{ type: 'note', id: sampleId, status: 'changed', changedTagIds: [sampleId] }],
     },
     adapter.changeResourceTags,
     ['INVALID_TAGS'],
@@ -501,7 +511,7 @@ export const additionalAgentTools = [
     })),
     {}, emptyCursor,
     (input, grant) => input.groupKey ? adapter.duplicateBookmarkPreview(input, grant) : adapter.duplicateBookmarks(input, grant),
-    ['DUPLICATE_GROUP_CHANGED'],
+    ['DUPLICATE_GROUP_CHANGED', 'PAGE_CURSOR_INVALID'],
   ),
   read(
     'bookmark', 'query_bookmark_archive', '查询网页存档状态或正文',
@@ -566,6 +576,7 @@ export const additionalAgentTools = [
     {},
     { ...emptyCursor, total: 0, pendingTotal: 0 },
     adapter.inbox,
+    ['PAGE_CURSOR_INVALID'],
   ),
   update(
     'workspace',

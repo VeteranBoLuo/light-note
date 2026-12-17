@@ -130,6 +130,12 @@ export async function authenticateAgentRequest(req, res, next) {
     const policy = await capabilityPolicy(pool);
     const grant = {
       ...identity,
+      // 在写入事务结束前按原凭证复核，授权撤销或换发时不得提交。
+      async verifyWrite(connection) {
+        const current = await requireAgentGrant(req.get('Authorization'), connection, true);
+        if (current.userId !== identity.userId || current.id !== identity.id)
+          throw new AgentAccessError('TOOL_UNAVAILABLE', 403, AGENT_ERRORS.TOOL_UNAVAILABLE);
+      },
       capabilityRevision: policy.revision,
       tools: AGENT_TOOL_NAMES.filter((name) => mcpEnabled(policy, name)),
     };
@@ -154,6 +160,8 @@ export async function authenticateAgentRequest(req, res, next) {
 }
 
 const domainErrorAliases = {
+  SEARCH_CURSOR_INVALID: 'PAGE_CURSOR_INVALID',
+  ORGANIZE_CURSOR_INVALID: 'PAGE_CURSOR_INVALID',
   DUPLICATE_URL: 'DUPLICATE_BOOKMARK_URL',
   DUPLICATE_NAME: 'BOOKMARK_NAME_EXISTS',
   BOOKMARK_NOT_FOUND: 'RESOURCE_NOT_FOUND',

@@ -1,5 +1,6 @@
 import { capabilityPolicy, mcpEnabled } from '../aiAssistant/capabilityPolicy.js';
 import { randomUUID } from 'node:crypto';
+import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
 import pool from '../../db/index.js';
 import { normalizeNoteType } from '@lightnote/shared';
 import { queryFiles } from '../services/resourceSearchService.js';
@@ -34,15 +35,24 @@ export function unavailable() {
   return new AgentAccessError('RESOURCE_NOT_FOUND', 404, '资源不存在或无法访问。');
 }
 
-export async function inTransaction(work) {
+export async function inTransaction(work, commitErrorCode) {
   const connection = await pool.getConnection();
+  let committing = false;
   try {
     await connection.beginTransaction();
     const result = await work(connection);
+    committing = true;
     await connection.commit();
     return result;
   } catch (error) {
-    await connection.rollback();
+    // 连接可能随提交回执一起丢失，回滚失败不能遮盖原操作的状态。
+    try {
+      await connection.rollback();
+    } catch {
+      connection.destroy();
+    }
+    if (committing && commitErrorCode)
+      throw new AgentAccessError(commitErrorCode, 503, '事务提交结果待核对。');
     throw error;
   } finally {
     connection.release();
@@ -127,15 +137,26 @@ export async function getTodo({ id, action }, { userId }, database = pool) {
   return { ...todo, ...organization };
 }
 
-export async function newTodo({ requestId, ...values }, { userId, capabilityRevision }) {
+export async function newTodo({ requestId, ...values }, { userId, capabilityRevision, verifyWrite }) {
   if (values.remindAt) assertTodoPlanFeatureEnabled('singleSchedule');
   const result = await inTransaction(async (connection) => {
-    const created = await createSingleTodoPlan(connection, userId, values, { idempotencyKey: 'mcp:' + requestId });
+    const created = await createSingleTodoPlan(connection, userId, values, {
+      // 原键最长 68 位，旧库只保留前 64 位。旧键只查回执，新键使用完整请求号。
+      idempotencyKey: 'mcp:todo:' + actionIdempotencyUuid(requestId, 'mcp-create-todo'),
+      legacyKey: ('mcp:' + requestId).slice(0, 64),
+    });
     if (!mcpEnabled(await capabilityPolicy(connection, true), 'create_todo', capabilityRevision ?? 0))
       throw new AgentAccessError('TOOL_UNAVAILABLE', 503, '此入口已暂停');
+    await verifyWrite(connection);
     return created;
+  }, 'TODO_RECEIPT_UNVERIFIED');
+  // 读当前归属，不用旧快照冒充可访问的对象。已移动时另标原目标。
+  const current = await getTodo({ id: result.id }, { userId }).catch((error) => {
+    if (error.code === 'RESOURCE_NOT_FOUND') throw error;
+    throw new AgentAccessError('TODO_RECEIPT_UNVERIFIED', 503, '创建后未能核实待办详情。');
   });
-  return getTodo({ id: result.id }, { userId });
+  const createdListId = values.listId ?? null;
+  return current.listId === createdListId ? current : { ...current, createdListId };
 }
 
 export async function editTodo({ id, ...patch }, { userId }) {

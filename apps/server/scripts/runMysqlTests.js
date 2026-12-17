@@ -12,6 +12,7 @@ const suites = {
   'util/aiSkill/todoMembership.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiSkill/tagReadingScope.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/agentIntegration/grants.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
+  'util/agentIntegration/sharedTools.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/adminAgentAccess.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/aiLevelGifts.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/updateLogProductVersion.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

@@ -28,6 +28,7 @@ import { listTodoPage, queryTodoAttentionCounts, queryTodoPendingCount } from '.
 import { getToolboxArtifact, getToolboxCatalog, getToolboxJob, listToolboxHomeTasks } from '../toolbox/service.js';
 import { getCloudFile } from './cloud.js';
 import { AgentAccessError } from './grants.js';
+import { pageProof, verifyPage } from './continuation.js';
 import {
   cloudUrl,
   inTransaction,
@@ -55,11 +56,19 @@ export async function searchAllResources(input, { userId }) {
   const selectedTypes = [...new Set(types ?? inferredTypes)];
   if ((bookmarksOnly && selectedTypes.some((type) => type !== 'bookmark')) ||
       (notesOnly && selectedTypes.some((type) => type !== 'note')) ||
-      (tagState && tagNames.length) || (cursor && !selectedTypes.includes(cursor.type))) {
+      (tagState && tagNames.length)) {
     throw new AgentAccessError('INVALID_ARGUMENTS', 400, '筛选条件或游标与所选资源类型不一致。');
   }
   const options = { keyword, tagNames, untagged: Boolean(tagState), date, noteType, titleState,
     hasDescription, sort: keyword ? 'relevance' : 'latest' };
+  const titlesOnly = input.fields === 'titles';
+  const filters = [selectedTypes, options, titlesOnly];
+  if (cursor) {
+    if (!selectedTypes.includes(cursor.type)) throw new AgentAccessError('PAGE_CURSOR_INVALID', 400, '分页类型已变化。');
+    // 旧版只回传 type 和 offset。新增的精简投影从第一版起就要求完整游标。
+    if (cursor.proof !== undefined || titlesOnly)
+      verifyPage(userId, 'search_resources', filters, [cursor.type, cursor.offset], cursor.proof ?? '');
+  }
   if (result === 'count') {
     const results = await Promise.all(selectedTypes.map((type) =>
       SEARCH_QUERY_BY_TYPE[type](userId, options, 'zh-CN', false, true)));
@@ -71,16 +80,20 @@ export async function searchAllResources(input, { userId }) {
     selectedTypes,
     cursor: normalizeOrderedCursor(cursor, selectedTypes),
     pageSize,
+    titlesOnly,
   });
   return {
-    items: items.map(({ id, type, title, description, url, route }) => ({
+    items: titlesOnly ? items : items.map(({ id, type, title, description, url, route }) => ({
       id: String(id),
       type,
       title: title || '',
       description: description || '',
       url: type === 'bookmark' && !url ? lightNoteUrl(route) : resourceUrl(type, id, url),
     })),
-    nextCursor: nextCursor ? { type: nextCursor.type, offset: nextCursor.offset } : null,
+    nextCursor: nextCursor ? {
+      type: nextCursor.type, offset: nextCursor.offset,
+      proof: pageProof(userId, 'search_resources', filters, [nextCursor.type, nextCursor.offset]),
+    } : null,
   };
 }
 
@@ -100,16 +113,22 @@ export async function searchKnowledge({ query, types, limit }, { userId }) {
 }
 
 export async function browseTodoItems({ cursor, pageSize = 10, tagId, ...filters }, { userId }) {
+  const scope = Object.entries({ ...filters, tagId, status: filters.status ?? 'pending' }).sort();
+  // 原有 offset 游标没有分隔符，仍由领域层校验。新游标始终校验账号、筛选与有效期。
+  const [position, expected, ...proof] = cursor?.split('.') ?? [];
+  if (expected !== undefined) verifyPage(userId, 'query_todos', scope, [position, expected], proof.join('.'));
   const { items, total, nextCursor } = await listTodoPage(pool, userId, {
     ...filters,
     ...(tagId ? { tagIds: [tagId] } : {}),
-    cursor,
+    cursor: position,
     limit: pageSize,
     status: filters.status ?? 'pending',
     view: 'summary',
     organization: true,
     includeTotal: true,
   }, { projectDeadline: todoDeadline });
+  if (expected !== undefined && expected !== String(total))
+    throw new AgentAccessError('PAGE_CURSOR_INVALID', 400, '待办数量已变化。');
   return {
     items: items.map(
       ({ id, title, status, priority, dueAt, planDate, nextReminderAt, checklistProgress, listId, tags }) => ({
@@ -127,7 +146,9 @@ export async function browseTodoItems({ cursor, pageSize = 10, tagId, ...filters
       }),
     ),
     total,
-    nextCursor,
+    nextCursor: nextCursor
+      ? [nextCursor, total, pageProof(userId, 'query_todos', scope, [nextCursor, String(total)])].join('.')
+      : null,
   };
 }
 
@@ -395,10 +416,12 @@ export async function newTag({ name, description }, { userId }) {
   };
 }
 
-export async function changeResourceTags({ items, tagIds, action }, { userId }) {
-  const result = await inTransaction((connection) =>
-    batchWriteResourceTags(connection, { userId, items, tagIds, action }),
-  );
+export async function changeResourceTags({ items, tagIds, action }, { userId, verifyWrite }) {
+  const result = await inTransaction(async (connection) => {
+    const receipt = await batchWriteResourceTags(connection, { userId, items, tagIds, action, detailed: true });
+    await verifyWrite(connection);
+    return receipt;
+  });
   if (result.affectedRelationCount) await invalidatePersonalKnowledgeCache(userId).catch(() => {});
   return result;
 }
