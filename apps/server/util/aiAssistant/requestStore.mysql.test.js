@@ -1498,6 +1498,33 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(completeClient).toHaveBeenCalledTimes(2);
         expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
       });
+      it('只查正文片段时按搜索回执交付，重连不再读取或重复扣费', async () => {
+        completeClient
+          .mockResolvedValueOnce(search('search_knowledge', { query: '周四交付' }))
+          .mockResolvedValueOnce(answer({ kind: 'evidence', refs: ['E0'], unresolved: false }));
+        const done = await (await send('turns', { ...one, text: '找出提到周四交付的片段' })).json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          usage: { charged: 26, held: 0 },
+          result: {
+            coverage: 'excerpts',
+            items: [{ id: 'note-a', excerpt: expect.stringContaining('尚未确认') }],
+          },
+        });
+        expect((await (await observe()).json()).result).toEqual(done.result);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+      });
+      it('检索后仍可继续读原文时，不把无效文本当作片段或自动重试', async () => {
+        completeClient
+          .mockResolvedValueOnce(search('search_knowledge', { query: '周四交付' }))
+          .mockResolvedValueOnce(malformed);
+        const response = await send('turns', { ...one, text: '查找交付时间' });
+        expect(response.ok).toBe(false);
+        const view = await (await observe()).json();
+        expect(view).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+        expect(view.result).toBeUndefined();
+        expect(completeClient).toHaveBeenCalledTimes(2);
+      });
       it('先查正文，再按证据定位原文，三次共享预算、只交付一次', async () => {
         completeClient
           .mockResolvedValueOnce(search('search_knowledge', { query: '周四交付' }))
