@@ -3,8 +3,23 @@
 const subject =
   /^(?:(?:由)?(?:我|本人)(?:来负责|负责|需要|要|会|来|将|得|的待办[：:])|I (?:will|need to|am responsible for) )/iu;
 const excluded =
-  /(?:无需|不|禁止|委托|指派|转给|让|请他|请她|\b(?:not|won't|don't|cancelled|canceled|already)\b|取消|已完成|已经|暂缓|作废|如果|假设|是否|改由|转交|改成|改为|另由|交给|代替|帮我|替我|[?“”「」"？])/iu;
+  /(?:无需|不|禁止|委托|指派|转给|让|请他|请她|\b(?:not|won't|don't|cancelled|canceled|already)\b|取消|已(?:完成|经|暂停|撤销)|暂缓|作废|如果|假设|是否|改由|转交|改成|改为|另由|交给|代替|帮我|替我|[?“”「」"？])/iu;
 const boundary = /[.。\n；;！!？?]/u;
+
+// 核对本轮已授权的全部原文。多处提到同一动作时，一条引文不足以判断哪次分工仍有效。
+// 不按笔记选择顺序推断先后，也不让模型自行挑掉相冲突的后文。
+function singleAction(sources, action) {
+  let found = false;
+  for (const text of Object.values(sources)) {
+    for (const sentence of text.split(boundary)) {
+      const at = sentence.indexOf(action);
+      if (at < 0) continue;
+      if (found || excluded.test(sentence) || sentence.includes(action, at + action.length)) return false;
+      found = true;
+    }
+  }
+  return found;
+}
 
 export function personalEvidence(row, sources) {
   const quote = row.sourceQuote;
@@ -17,14 +32,13 @@ export function personalEvidence(row, sources) {
   if (before && !/^(?:[-*•]|\d+[、.)]|[今明后]天)[ \t]*$/u.test(before)) return false;
   const rest = source.slice(index);
   const sentence = rest.split(boundary, 1)[0];
-  if (/[?？]/u.test(rest.charAt(sentence.length)) || excluded.test(sentence)) return false;
+  if (/[?？]/u.test(rest.charAt(sentence.length))) return false;
   // 只接受第一分句内的完整动作或并列项。后半句可能已换人，截取标题也可能反转原意。
   const action = sentence.replace(subject, '').split(/[，,]/u, 1)[0].trim();
   if (/负责|[他她]来/u.test(action) || !quote.includes(action)) return false;
   if (action !== title && !action.split(/(?:以及|并且|、|和|并|\s+and\s+)/iu).some((t) => t.trim() === title))
     return false;
-  // 不能用省略后半句的引文隐藏取消。明确提及同一事项的撤销也会阻止预选为本人的候选。
-  return !source.split(boundary).some((s) => s.includes(title) && excluded.test(s));
+  return singleAction(sources, title);
 }
 
 // 第三方只读建议须能在同一分句内核实具名主语和完整动作。不能用“没安排甲负责…”的后半句。
@@ -52,17 +66,13 @@ export function assignedAction(row, sources) {
   const action = passive ? passive[1] : active?.[2];
   if (
     !actor ||
-    actor.includes('谁') ||
+    /谁|曾经?$/u.test(actor) ||
     !title.includes(action) ||
     !quote.includes(clause) ||
     /我|本人|如果|是否|假设|取消|没|未|可能|待定|另行/u.test(clause)
   )
     return false;
-  if (
-    source.split(boundary).some((s) => s.includes(action) && excluded.test(s)) ||
-    /[?？]/u.test(source.charAt(start + clause.length))
-  )
-    return false;
+  if (/[?？]/u.test(source.charAt(start + clause.length)) || !singleAction(sources, action)) return false;
   // 分工只显示原句中的完整事项，不能把模型加上的动词、日期或其他细节带入建议。
   return action;
 }

@@ -558,6 +558,22 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     }
     return refs;
   };
+  it.each([true, false])('跨篇核对后没有有效本人事项，不出卡或计费，会员 %s', async (member) => {
+    if (member) await join();
+    const resources = await selection([quote, '核对合同已暂停。']);
+    plan([candidate], 'request_approval', 'selection');
+    const data = { ...extractBody, text: '从纪要提取我的待办', resources };
+    const result = await (await send('turns', data)).json();
+    expect(completeClient).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      state: 'completed',
+      result: { kind: 'suggestions', items: [] },
+      usage: { charged: 0, held: 0, pending: false },
+    });
+    expect(result.pending).toBeUndefined();
+    expect(await uses()).toEqual([]);
+    expect(await saved()).toEqual({ links: [], todos: [] });
+  });
   it.each(['changed', 'membership', 'repair', 'disabled', 'restored'])(
     'B2 外发之间撤销来源或权益 %s，禁止后续调用并释放预留',
     async (cause) => {

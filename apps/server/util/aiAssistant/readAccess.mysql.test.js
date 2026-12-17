@@ -114,6 +114,11 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     const moved = await findProductHelp(db, ['待办移出', '清单'], '把任务移出清单会怎样？');
     expect(moved?.id).toBe(reference.id);
     expect((await restoreProductHelp(db, moved)).text).toContain('移出清单的任务');
+    const locate = await findProductHelp(db, ['清单', '任务查找'], '如果从清单移出一个任务，之后从哪儿找它？');
+    const location = await restoreProductHelp(db, locate);
+    expect(location.text).toContain('移出清单的任务');
+    expect(location.text).toContain('未归类');
+    expect(location.text).not.toContain('删除待办清单');
     expect(await findProductHelp(db, ['站内功能', '打开操作'], '怎么在轻笺中打开量子瞬移功能？')).toBeNull();
     expect(await findProductHelp(db, ['量子瞬移', '打开'], '怎么打开量子瞬移？')).toBeNull();
     // 翻译帮助同时提及永久会员、资料、删除历史。不能凭一个通用词认定主题相符。

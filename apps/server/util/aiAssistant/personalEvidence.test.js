@@ -68,3 +68,26 @@ it('分工从原文重建事项，不能因标题有补充而漏列，也不能�
   expect(assignedAction(row, { note: sourceQuote })).toBe('票据');
   expect(assignedAction(row, { note: sourceQuote + '。票据已取消。' })).toBe(false);
 });
+
+it.each([
+  ['我负责寄样品。寄样品已撤销。', '我负责寄样品', 'self'],
+  ['小陈负责寄样品。寄样品已暂停。', '小陈负责寄样品', 'other'],
+  ['小陈曾负责寄样品。', '小陈曾负责寄样品', 'other'],
+  ['小陈曾经负责寄样品。', '小陈曾经负责寄样品', 'other'],
+  ['我负责寄样品，小张负责寄样品。', '我负责寄样品', 'self'],
+  ['我负责寄样品，已暂停。', '我负责寄样品', 'self'],
+  ['小陈负责寄样品，已撤销。', '小陈负责寄样品', 'other'],
+])('已失效的分工不能作为候选 %s', (note, sourceQuote, owner) => {
+  const row = { owner, sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
+  expect(personalEvidence(row, { note })).toBe(false);
+  expect(assignedAction(row, { note })).toBe(false);
+});
+
+it.each(['self', 'other'])('跨篇核对同一事项，其他事项的变更不干扰 %s', (owner) => {
+  const sourceQuote = owner === 'self' ? '我负责寄样品' : '小陈负责寄样品';
+  const row = { owner, sourceId: 'note', sourceQuote, fields: { title: '寄样品' } };
+  const check = owner === 'self' ? personalEvidence : assignedAction;
+  expect(check(row, { note: sourceQuote, next: '小林负责寄样品。' })).toBe(false);
+  expect(check(row, { next: '寄样品已取消。', note: sourceQuote })).toBe(false);
+  expect(check(row, { note: sourceQuote, next: '整理合同已取消。' })).toBe(owner === 'self' ? true : '寄样品');
+});
