@@ -806,10 +806,13 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     expect(await saved()).toEqual(empty);
   });
   it.each([
+    [call('lookup_help', { feature: '笔记', operation: '删除' }), todo()],
+    [call('lookup_help', { feature: '笔记', operation: '删除', id: 'fake' })],
+    [call('lookup_help', { feature: '笔记', operation: '删除' }), call('clarification', { reason: 'scope' })],
     [call('clarification', { reason: 'time' }), todo()],
     [call('clarification', { reason: 'scope', candidates: [] })],
     [call('clarification', { reason: 'save' })],
-  ])('追问与写入混用或自行注入候选时拒绝整组 %#', async (...calls) => {
+  ])('公开帮助或追问混用其他操作、注入字段时拒绝整组 %#', async (...calls) => {
     await ask('帮我记一个取快递的待办', calls);
     expect(await inspect()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
     expect(await saved()).toEqual(empty);

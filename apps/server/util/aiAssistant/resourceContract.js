@@ -61,12 +61,17 @@ export const turnSelection = resourceSelection.or(z.tuple([fileSelection]));
 
 // 每条要点必须附一段可定位原句。留存交付的要点与位置，恢复时按原修订重建引文。
 const pointText = z.string().trim().min(1).max(200);
+const evidenceRef = z.string().regex(/^E[1-6]$/u);
+export const sentenceLimit = 32;
 export const analysisChoice = z.strictObject({
   kind: z.literal('analysis'),
   unresolved: z.boolean().optional(),
   points: z
     .array(
-      z.strictObject({ text: pointText, ref: z.string().regex(/^E[1-6]$/u), quote: z.string().trim().min(2).max(300) }),
+      z.union([
+        z.strictObject({ ref: evidenceRef, sentence: z.int().min(1).max(sentenceLimit) }),
+        z.strictObject({ ref: evidenceRef, text: pointText, quote: z.string().trim().min(2).max(300) }),
+      ]),
     )
     .min(1)
     .max(6),

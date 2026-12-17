@@ -34,6 +34,7 @@ it.each([
   { toolCalls: [call('a'), call('b', '{}')] },
   { toolCalls: [...Array.from({ length: 7 }, (_, i) => call(String(i)))] },
   { toolCalls: [{ ...call('a'), function: { name: 'create_todo', arguments: args } }] },
+  { finishReason: 'stop', toolCalls: [], content: '{"kind":"unsupported","text":"已保存"}' },
   { finishReason: 'stop', toolCalls: [], content: '{"kind":"todos"}' },
   { finishReason: 'stop', toolCalls: [], content: '{"kind":"help","terms":["模板","移除"],"text":"代答"}' },
   { finishReason: 'stop', toolCalls: [], content: '{"kind":"help","id":"fake","version":"fake","part":0}' },
