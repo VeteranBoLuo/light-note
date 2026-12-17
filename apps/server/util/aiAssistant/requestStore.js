@@ -250,14 +250,15 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
         (context.original.resources || (context.original.listIds && !context.original.listIds.includes(data.listId)))
       )
         throw failure('ASSISTANT_SCOPE_CHANGED');
-      if (action === 'clarify' && (context.original.resources || data.selection)) {
-        if (candidates || data.selection) {
-          const matches = (ref) => ref.type === data.selection?.type && ref.id === data.selection?.id;
-          const chosen = context.original.resources?.find(matches);
-          if (!chosen || !candidates?.items.some(matches)) throw failure('ASSISTANT_SCOPE_CHANGED');
-          // 只缩小本请求的原选集。不得用新的 ID 或版本替换本人看到的那一项。
-          context.original.resources = [chosen];
-        }
+      let selectedResource;
+      if (action === 'clarify' && (candidates || data.selection)) {
+        const matches = (ref) => ref.type === data.selection?.type && ref.id === data.selection?.id;
+        const chosen = context.original.resources?.find(matches);
+        const index = candidates?.items.findIndex(matches) ?? -1;
+        if (!chosen || index < 0) throw failure('ASSISTANT_SCOPE_CHANGED');
+        // ID 和版本来自原选集，显示顺序和标题摘要来自本人看到的那次搜索。补充文字不能替换它们。
+        context.original.resources = [chosen];
+        selectedResource = { position: index + 1, titleHash: candidates.items[index].titleHash };
       }
       if (context.original.window) {
         const [saved] = await conn.query(
@@ -269,7 +270,7 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
       context.supplements.push({
         text: data.text,
         listId: data.listId,
-        ...(data.selection && { selectedResource: true }),
+        ...(selectedResource && { selectedResource }),
         ...(timeAnswer && { timeAnswer: true }),
         ...(timeAnswer && data.supportsAutomatic && { supportsAutomatic: true }),
       });

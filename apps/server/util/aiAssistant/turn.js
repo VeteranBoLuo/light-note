@@ -302,10 +302,10 @@ export async function executeAssistantTurn(db, req, task, runtime) {
   const extraction = await extractionScope(db, task, context);
   const material =
     !extraction && original.resources
-      ? materialContext(
-          original.resources,
-          original.window?.intent === 'reply' || supplements.some((item) => item.selectedResource),
-        )
+      ? materialContext(original.resources, {
+          reply: original.window?.intent === 'reply',
+          selectedResource: supplements.findLast((item) => item.selectedResource)?.selectedResource,
+        })
       : null;
   const canPreview =
     original.protocolVersion === 2 &&
@@ -375,7 +375,7 @@ export async function executeAssistantTurn(db, req, task, runtime) {
     if (!listId || !(await canReadTodoSelection(database, userId, listId, todoIds))) return null;
     return { userId, listIds: [listId], todoIds };
   }
-  const reader = material && materialReader(db, userId, original.resources, material.refs, scope);
+  const reader = material && materialReader(db, userId, original.resources, material, scope);
   async function verify(stage, connection) {
     // 外发前核对即将提供的候选，返回后只复核实际选择，不让无关停用影响提交。
     const required = stage === 'provider' && proposals.length ? proposals.map((tool) => tool.flow) : flows;

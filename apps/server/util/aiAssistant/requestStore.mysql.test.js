@@ -1417,10 +1417,113 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
         expect(completeClient).toHaveBeenCalledOnce();
       });
-      it('同名先等待本人点选，过期、未展示或另一类型的引用不能用，选后只读所选项', async () => {
+      async function findDuplicates(input = { ...body, text: '找报价纪要' }) {
         await db.query("UPDATE note SET title='报价纪要'");
         completeClient.mockResolvedValueOnce(search('search_resources', { keyword: '报价', types: ['note'] }));
-        const pending = await (await send('turns', body)).json();
+        return (await send('turns', input)).json();
+      }
+      function chooseFrom(pending, position, text) {
+        const { type, id } = pending.pending.candidates[position - 1];
+        return {
+          ...command(pending, 'selection'),
+          pendingId: pending.pending.pendingId,
+          action: 'clarify',
+          text,
+          selection: { type, id },
+        };
+      }
+      const titlesOnly = answer({ kind: 'evidence', refs: ['E0'], unresolved: false });
+      it.each([1, 2])('选择候选第 %i 项只定位标题，恢复和重发不读正文或创建续问来源', async (position) => {
+        const pending = await findDuplicates();
+        const choice = chooseFrom(pending, position, '只定位，先别读内容');
+        completeClient.mockResolvedValueOnce(titlesOnly);
+        const done = await (await send('respond', choice)).json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          taskId: pending.taskId,
+          result: {
+            coverage: 'candidates',
+            more: false,
+            unresolved: false,
+            items: [{ ...choice.selection, title: '报价纪要' }],
+          },
+        });
+        expect(done.result.replySource).toBeUndefined();
+        expect(done.result.items[0].excerpt).toBeUndefined();
+        expect(await (await send('respond', choice)).json()).toEqual(done);
+        expect((await (await observe()).json()).result).toEqual(done.result);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+        const messages = completeClient.mock.calls[1][0];
+        expect(messages.at(-1)).toEqual({ role: 'user', content: choice.text });
+        expect(JSON.stringify(messages)).not.toMatch(/note-[ab]|尚未确认|等待回复|titleHash/);
+        await db.query("UPDATE note SET title='新标题' WHERE id=?", [choice.selection.id]);
+        expect((await (await observe()).json()).result).toBeUndefined();
+      });
+
+      it('点选项标题已变，即使版本相同也不再外发', async () => {
+        const choice = chooseFrom(await findDuplicates(), 2, '只显示这一篇');
+        await db.query("UPDATE note SET title='已更名' WHERE id=?", [choice.selection.id]);
+        completeClient.mockResolvedValueOnce(titlesOnly);
+        expect((await send('respond', choice)).ok).toBe(false);
+        expect(completeClient).toHaveBeenCalledOnce();
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+      });
+
+      it('尚未搜索或点选时不能凭空交付候选', async () => {
+        completeClient.mockResolvedValueOnce(titlesOnly);
+        expect((await send('turns', one)).ok).toBe(false);
+        expect(completeClient).toHaveBeenCalledOnce();
+      });
+
+      it('点选后再澄清仍只交付原来的那一项', async () => {
+        const choice = chooseFrom(await findDuplicates(), 2, '第二个');
+        completeClient
+          .mockResolvedValueOnce(answer({ kind: 'clarification', reason: 'scope' }))
+          .mockResolvedValueOnce(titlesOnly);
+        const waiting = await (await send('respond', choice)).json();
+        expect(waiting.state).toBe('waiting');
+        expect(waiting.pending.candidates).toBeUndefined();
+        const done = await (
+          await send('respond', {
+            ...command(waiting, 'further'),
+            action: 'clarify',
+            pendingId: waiting.pending.pendingId,
+            text: '只要标题',
+          })
+        ).json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          result: { coverage: 'candidates', items: [choice.selection] },
+        });
+        expect(completeClient).toHaveBeenCalledTimes(3);
+      });
+
+      it.each([
+        ['沿用原编号', reads('S2')],
+        ['未读即引用正文', answer({ ...conclusion, refs: ['E1'] })],
+        ['已读却退回标题', reads('S1'), titlesOnly],
+      ])('点选后模型%s，不交付也不扣费', async (_, first, second) => {
+        const choice = chooseFrom(await findDuplicates(), 2, '请读第二篇');
+        completeClient.mockResolvedValueOnce(first);
+        if (second) completeClient.mockResolvedValueOnce(second);
+        expect((await send('respond', choice)).ok).toBe(false);
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+        expect(completeClient).toHaveBeenCalledTimes(second ? 3 : 2);
+      });
+
+      it('点选后在模型返回时标题已变，不能交付旧标题', async () => {
+        const choice = chooseFrom(await findDuplicates(), 1, '只显示标题');
+        completeClient.mockImplementationOnce(async () => {
+          await db.query("UPDATE note SET title='新标题' WHERE id=?", [choice.selection.id]);
+          return titlesOnly;
+        });
+        expect((await send('respond', choice)).ok).toBe(false);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+      });
+
+      it('同名先等待本人点选，过期、未展示或另一类型的引用不能用，选后只读所选项', async () => {
+        const pending = await findDuplicates(body);
         expect(pending).toMatchObject({
           state: 'waiting',
           pending: { reason: 'scope' },
@@ -1428,13 +1531,8 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         });
         expect(pending.pending.candidates.map((item) => item.id).sort()).toEqual(['note-a', 'note-b']);
         expect(completeClient).toHaveBeenCalledTimes(1);
-        const choose = {
-          ...command(pending, 'selection'),
-          pendingId: pending.pending.pendingId,
-          action: 'clarify',
-          text: '选第二篇',
-          selection: { type: 'note', id: 'note-b' },
-        };
+        const position = pending.pending.candidates.findIndex((item) => item.id === 'note-b') + 1;
+        const choose = chooseFrom(pending, position, `我选择第 ${position} 项`);
         for (const patch of [
           { pendingId: 'old' },
           { selection: { type: 'note', id: 'note-z' } },
