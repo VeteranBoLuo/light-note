@@ -1,13 +1,18 @@
-import { assertDeepSeekFlashModel, DEFAULT_DEEPSEEK_MODEL } from './deepseekModelPolicy.js';
+import {
+  assertDeepSeekFlashModel,
+  DEFAULT_DEEPSEEK_MODEL,
+  OPENROUTER_FLASH_MODEL,
+  usesLocalOpenRouter,
+} from './deepseekModelPolicy.js';
 import { getAiModelPrice } from '../aiCostPolicy.js';
 /**
- * Agent LLM 客户端（OpenAI 兼容接口，支持 DeepSeek / 千问双供应商）
+ * Agent LLM 客户端。本机只用 OpenRouter，生产保留原供应商选择。
  *
  * 两个核心函数：
  * - requestDeepSeek：同步请求，用于 ReAct 循环中获取 tool_calls
  * - requestDeepSeekStream：流式请求，用于最终回答的逐字输出
  *
- * 供应商由 AGENT_LLM_PROVIDER 环境变量选择(默认 deepseek),用于 DeepSeek 出问题
+ * 生产供应商由 AGENT_LLM_PROVIDER 环境变量选择(默认 deepseek),用于 DeepSeek 出问题
  * (如 2026-07-02 那次账户余额不足导致的大面积响应变慢)时手动切到备用供应商:
  * 改 .env 里的 AGENT_LLM_PROVIDER + `pm2 restart app --update-env` 即可切换,
  * 无需改代码/重新部署。两家均已实测支持本项目 Agent 的工具调用(含并行多工具调用)
@@ -42,6 +47,16 @@ import { getAiModelPrice } from '../aiCostPolicy.js';
 
 // 供应商配置表:baseUrl/密钥与模型的环境变量名/默认模型；单价统一由 aiCostPolicy 管理
 const PROVIDERS = {
+  openrouter: {
+    baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    apiKeyEnv: 'OPENROUTER_API_KEY',
+    defaultModel: OPENROUTER_FLASH_MODEL,
+    noteAssistMaxTokens: 8192,
+    extraBody: {
+      provider: { allow_fallbacks: false, require_parameters: true },
+      reasoning: { effort: 'none' },
+    },
+  },
   deepseek: {
     baseUrl: 'https://api.deepseek.com/v1/chat/completions',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
@@ -83,7 +98,7 @@ function sanitizeJsonSchemaForDeepSeek(value) {
 }
 
 function providerCompatibleTools(cfg, tools) {
-  if (cfg.name !== 'deepseek' || !Array.isArray(tools)) return tools;
+  if (cfg.name === 'qwen' || !Array.isArray(tools)) return tools;
   return tools.map((tool) => ({
     ...tool,
     ...(tool?.function
@@ -100,15 +115,26 @@ function providerCompatibleTools(cfg, tools) {
 }
 
 function getProviderConfig(providerOverride) {
-  const name = providerOverride || process.env.AGENT_LLM_PROVIDER || 'deepseek';
-  const cfg = PROVIDERS[name];
-  if (!cfg) throw new Error(`未知的 AGENT_LLM_PROVIDER: ${name}（可选 ${Object.keys(PROVIDERS).join('/')}）`);
-  return { name, ...cfg };
+  const requested = providerOverride || process.env.AGENT_LLM_PROVIDER || 'deepseek';
+  if (!Object.hasOwn(PROVIDERS, requested)) throw new Error('未知的 AGENT_LLM_PROVIDER');
+  const local = usesLocalOpenRouter();
+  const routerRequested = requested === 'openrouter' || process.env.AGENT_LLM_PROVIDER === 'openrouter';
+  if (local ? requested === 'qwen' : routerRequested) {
+    throw Object.assign(new Error('当前运行环境禁止该模型通道'), {
+      code: 'AI_PROVIDER_NOT_ALLOWED', status: 503, retryable: false,
+    });
+  }
+  const name = local ? 'openrouter' : requested;
+  return { name, ...PROVIDERS[name] };
 }
 
 function getApiKey(cfg) {
-  const key = process.env[cfg.apiKeyEnv];
-  if (!key) throw new Error(`未配置 ${cfg.apiKeyEnv}，请检查 .env 文件`);
+  const key = process.env[cfg.apiKeyEnv]?.trim();
+  if (!key) {
+    throw Object.assign(new Error(`未配置 ${cfg.apiKeyEnv}`), {
+      code: 'AI_PROVIDER_NOT_CONFIGURED', status: 503, retryable: false,
+    });
+  }
   return key;
 }
 
@@ -177,8 +203,39 @@ async function readProviderResponse(res, cfg, signal) {
 }
 
 function getModel(cfg, modelOverride) {
+  if (cfg.name === 'openrouter') {
+    // 兼容内置助手与视觉调用的 Flash 别名，拒绝任意模型覆盖。
+    const model = String(modelOverride || process.env.DEEPSEEK_MODEL || cfg.defaultModel).trim();
+    if (model !== cfg.defaultModel) assertDeepSeekFlashModel(model);
+    return cfg.defaultModel;
+  }
   const model = String(modelOverride || process.env[cfg.modelEnv] || cfg.defaultModel).trim();
   return cfg.name === 'deepseek' ? assertDeepSeekFlashModel(model) : model;
+}
+
+// OpenRouter 的 HTTP 200 也可能承载上游错误。只接受固定版本及其目录中的 canonical_slug。
+function checkRouterResponse(data, required = false) {
+  if (data?.error || data?.choices?.[0]?.finish_reason === 'error') {
+    throw providerHttpError(PROVIDERS.openrouter, Number(data.error?.code) || 502);
+  }
+  if (!required && data?.model == null) return;
+  if (data?.model !== OPENROUTER_FLASH_MODEL && data?.model !== 'deepseek/deepseek-v4.1-flash-20261214') {
+    throw Object.assign(new Error('OpenRouter 返回的模型不匹配'), {
+      code: 'AI_PROVIDER_MODEL_MISMATCH', status: 502, retryable: false,
+    });
+  }
+}
+
+function providerUsage(cfg, usage) {
+  const router = cfg.name === 'openrouter';
+  const cached = router ? usage.prompt_tokens_details?.cached_tokens : usage.prompt_cache_hit_tokens;
+  return {
+    promptTokens: Number(usage.prompt_tokens || 0),
+    ...(cached != null ? { cachedPromptTokens: Number(cached) } : {}),
+    completionTokens: Number(usage.completion_tokens || 0),
+    totalTokens: Number(usage.total_tokens || 0),
+    ...(router && Number.isFinite(usage.cost) && usage.cost >= 0 ? { costUsd: usage.cost } : {}),
+  };
 }
 
 const NOTE_ASSIST_MIN_TOKENS = 1024;
@@ -202,6 +259,7 @@ export function getNoteAssistMaxTokens(cfg = getProviderConfig()) {
 export function getActiveProviderInfo(providerOverride, modelOverride) {
   const cfg = getProviderConfig(providerOverride);
   const model = getModel(cfg, modelOverride);
+  if (cfg.name === 'openrouter') getApiKey(cfg); // 缺密钥时在 Gateway 占用额度前停止
   return {
     provider: cfg.name,
     model,
@@ -286,6 +344,7 @@ export async function requestDeepSeek(messages, options = {}) {
 
   const res = await providerFetch(cfg.baseUrl, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -295,6 +354,7 @@ export async function requestDeepSeek(messages, options = {}) {
   });
 
   const data = await readProviderResponse(res, cfg, options.signal);
+  if (cfg.name === 'openrouter') checkRouterResponse(data, true);
   const msg = data?.choices?.[0]?.message;
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
     throw Object.assign(new Error('AI 服务返回了无效响应'), {
@@ -307,12 +367,7 @@ export async function requestDeepSeek(messages, options = {}) {
   return {
     content: msg?.content || '',
     toolCalls: msg?.tool_calls || [],
-    usage: {
-      promptTokens: usage.prompt_tokens || 0,
-      ...(usage.prompt_cache_hit_tokens != null ? { cachedPromptTokens: Number(usage.prompt_cache_hit_tokens) } : {}),
-      completionTokens: usage.completion_tokens || 0,
-      totalTokens: usage.total_tokens || 0,
-    },
+    usage: providerUsage(cfg, usage),
     usageStatus,
     provider: cfg.name,
     model: body.model,
@@ -356,6 +411,7 @@ export async function requestDeepSeekStream(messages, options = {}) {
     const signal = combineSignals([options.signal, idleController.signal]);
     const res = await providerFetch(cfg.baseUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -395,6 +451,7 @@ export async function requestDeepSeekStream(messages, options = {}) {
     let consumerStopReason = null;
     const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let finishReason = null;
+    let routerModelVerified = false;
 
     const normalizeConsumerStopReason = (value) => {
       if (value === true) return 'consumer_requested';
@@ -437,22 +494,21 @@ export async function requestDeepSeekStream(messages, options = {}) {
         try {
           chunk = JSON.parse(dataStr);
         } catch {
+          if (cfg.name === 'openrouter') throw providerHttpError(cfg, 502);
           continue; // 忽略无法解析的行
         }
 
+        if (cfg.name === 'openrouter') {
+          checkRouterResponse(chunk, !routerModelVerified);
+          routerModelVerified = true;
+        }
         if (chunk.error) {
           throw Object.assign(new Error(chunk.error.message || 'Provider stream error'), {
             upstream: upstreamDiagnostics(res, chunk.error),
           });
         }
 
-        if (chunk.usage) {
-          usage.promptTokens = Number(chunk.usage.prompt_tokens || 0);
-          if (chunk.usage.prompt_cache_hit_tokens != null)
-            usage.cachedPromptTokens = Number(chunk.usage.prompt_cache_hit_tokens);
-          usage.completionTokens = Number(chunk.usage.completion_tokens || 0);
-          usage.totalTokens = Number(chunk.usage.total_tokens || 0);
-        }
+        if (chunk.usage) Object.assign(usage, providerUsage(cfg, chunk.usage));
 
         if (chunk.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
 
@@ -499,6 +555,9 @@ export async function requestDeepSeekStream(messages, options = {}) {
         }
       }
     }
+    if (cfg.name === 'openrouter' && !consumerStopReason && !leakedToolCall && (!routerModelVerified || !finishReason)) {
+      throw providerHttpError(cfg, 502);
+    }
     if (consumerStopReason || leakedToolCall) {
       // 熔断发生在正常 Provider 终态之前；主动 cancel 才能真正停止上游生成与后续计费。
       await reader.cancel(consumerStopReason || 'tool_protocol_leak').catch(() => {});
@@ -518,6 +577,9 @@ export async function requestDeepSeekStream(messages, options = {}) {
       model,
       finishReason: consumerStopReason ? 'consumer_stop' : finishReason,
     };
+  } catch (error) {
+    if (cfg.name === 'openrouter') idleController.abort();
+    throw error;
   } finally {
     // fetch 建连阶段抛错同样必须清理；旧实现只覆盖 reader 循环，会留下一个多余计时器。
     clearTimeout(idleTimer);

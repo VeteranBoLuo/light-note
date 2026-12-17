@@ -129,6 +129,7 @@ function prepareConfig() {
   const nextMonth = leaderboardRange('month', now).end;
   const nextRewardMonth = openWeek && openWeek <= nextMonth ? nextMonth.slice(0, 7) : '';
   const defaults = { AI_ASSISTANT_PILOT_USERS: '', LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'on', AI_DAILY_QUOTA_MODE: 'off',
+    OPENROUTER_API_KEY: '',
     AI_DAILY_BRIEF_PLATFORM_BILLING: 'off', AI_RESERVATION_CALIBRATION_MODE: 'legacy', AI_DAILY_BRIEF_DAILY_QUOTA: '66000', POINTS_ECONOMY_C11_ENABLED: 'false',
     POINTS_ECONOMY_C13_ENABLED: 'true',
     POINTS_ECONOMY_C14_ENABLED: 'true',
@@ -164,7 +165,8 @@ function childEnv(config) {
   // 使用白名单继承系统运行环境；不继承任何线上服务凭据或数据库豁免。
   const env = {};
   for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'SYSTEMROOT', 'WINDIR']) if (process.env[key]) env[key] = process.env[key];
-  return { ...env, ...config };
+  // 非模型子进程不接收密钥。显式置空同时阻止 dotenv 从旧配置补入官方密钥。
+  return { ...env, ...config, DEEPSEEK_API_KEY: '', OPENROUTER_API_KEY: '' };
 }
 function run(label, executablePath, args, env, { persistent = true, cwd = root } = {}) {
   if (stopping) throw new Error('本机测试环境正在停止，已取消启动。');
@@ -335,9 +337,10 @@ async function serve(migrateOnly = false) {
     }
     await oneShot('schema', process.execPath, [path.join(serverDir, 'scripts/checkSchemaAssertions.js')], env);
     if (migrateOnly) { await shutdown(); return; }
-    const api = run('api', process.execPath, [path.join(serverDir, 'app.js')], env, { cwd: serverDir });
+    const serverEnv = { ...env, OPENROUTER_API_KEY: config.OPENROUTER_API_KEY };
+    const api = run('api', process.execPath, [path.join(serverDir, 'app.js')], serverEnv, { cwd: serverDir });
     await waitPort(ports.api, api);
-    for (const name of ['document', 'bookmarkIcon', 'resourceGovernance', 'browserPush', 'noteImport', 'dataExport']) run(`${name}-worker`, process.execPath, [path.join(serverDir, `${name}Worker.js`)], env, { cwd: serverDir });
+    for (const name of ['document', 'bookmarkIcon', 'resourceGovernance', 'browserPush', 'noteImport', 'dataExport']) run(`${name}-worker`, process.execPath, [path.join(serverDir, `${name}Worker.js`)], serverEnv, { cwd: serverDir });
     const web = run('web', executable('pnpm'), ['--filter', 'web', 'exec', 'vite', '--host', '127.0.0.1', '--port', String(ports.web), '--strictPort'], env);
     await waitPort(ports.web, web);
     await sleep(1500);

@@ -1,3 +1,22 @@
+import { resolveLightNoteRuntime } from '../databaseConnectionSafety.js';
+
+export const OPENROUTER_FLASH_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
+
+// 本机的助手、图片识别和修复调用即使显式指定 DeepSeek，也只能使用本机出口。
+// 未声明运行环境按项目默认的本地环境处理。单测保留官方协议的模拟覆盖。
+export function usesLocalOpenRouter(env = process.env) {
+  const { runtime } = resolveLightNoteRuntime(env);
+  if (runtime === 'test' && env.NODE_ENV === 'test' && env.LIGHTNOTE_LOCAL_TEST !== '1') return false;
+  const production = runtime === 'production';
+  if (
+    (production && (env.LIGHTNOTE_LOCAL_TEST === '1' || env.NODE_ENV === 'development')) ||
+    (!production && env.NODE_ENV === 'production')
+  ) {
+    throw Object.assign(new Error('AI 运行环境冲突'), { code: 'AI_PROVIDER_ENV_CONFLICT', retryable: false });
+  }
+  return !production;
+}
+
 // 官方 Flash 别名同时支持文本和图片；升级默认值只在此处维护。
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 export const DEEPSEEK_FLASH_MODELS = Object.freeze([

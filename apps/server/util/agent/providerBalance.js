@@ -1,3 +1,5 @@
+import { usesLocalOpenRouter } from './deepseekModelPolicy.js';
+
 const DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance';
 const CACHE_TTL_MS = 2 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 5000;
@@ -34,15 +36,14 @@ export function normalizeDeepSeekBalance(payload, fetchedAt = new Date()) {
 }
 
 export async function getDeepSeekBalance({ forceRefresh = false } = {}) {
-  const now = Date.now();
-  if (!forceRefresh && balanceCache && balanceCacheExpiresAt > now) return balanceCache;
-
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  const apiKey = usesLocalOpenRouter() ? null : process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
-    const error = new Error('未配置 DEEPSEEK_API_KEY');
+    const error = new Error('当前环境未启用 DeepSeek 官方余额查询');
     error.code = 'DEEPSEEK_BALANCE_NOT_CONFIGURED';
     throw error;
   }
+  const now = Date.now();
+  if (!forceRefresh && balanceCache && balanceCacheExpiresAt > now) return balanceCache;
 
   try {
     const response = await fetch(DEEPSEEK_BALANCE_URL, {
