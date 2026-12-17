@@ -1,3 +1,4 @@
+import { helpDelivery } from './productHelp.js';
 import { materialDelivery, reviewDelivery } from './resourceContract.js';
 import { hasAssistantAccess } from './access.js';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ import {
 // 私人待办只保存重新核验所需的定位与摘要，不在回执里复制待办标题。
 export const assistantDelivery = z.discriminatedUnion('kind', [
   materialDelivery,
+  helpDelivery,
   reviewDelivery,
   reviewDelivery.extend({ kind: z.literal('suggestions') }),
   z.strictObject({

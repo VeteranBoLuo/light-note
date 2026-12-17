@@ -1,3 +1,5 @@
+import { findProductHelp, restoreProductHelp } from './productHelp.js';
+import { buildHelpKnowledgeRefreshEntries } from '../helpKnowledgeRefreshContent.js';
 import { readFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { trackHelpDelivery, probePublicHelp, readHelpEffects } from '../services/helpEffects.js';
@@ -78,6 +80,44 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     await db.query(`INSERT INTO note (id, title, content, create_by, revision) VALUES
       ('n58', '星河路标', '私人内容，尚未通过报价', 'owner', 2),
       ('n59', '星河路标', '同名他人内容', 'other', 2)`);
+  });
+
+  it('用发版帮助库检索公开章节，变更或撤回后不能重用缓存正文，跨节不拼接规则', async () => {
+    const entries = buildHelpKnowledgeRefreshEntries({
+      ranks: Array.from({ length: 15 }, (_, i) => ({
+        level: i + 1,
+        aiTokenDaily: 50000,
+        spaceMb: 1024,
+        trashDays: 30,
+      })),
+      guestQuota: 50000,
+      makeupWindowDays: 30,
+      galaxyFrame: { cost: 9000, minLevel: 4 },
+    });
+    await db.query('INSERT INTO knowledge_base(id,title,content,type,category,status) VALUES ?', [
+      entries.map(({ title, content, type, category, status }, i) => [
+        String(i),
+        title,
+        content,
+        type,
+        category,
+        status,
+      ]),
+    ]);
+    const reference = await findProductHelp(db, ['清单', '删除']);
+    expect(reference).toMatchObject({ kind: 'help' });
+    const result = await restoreProductHelp(db, reference);
+    expect(result.text).toContain('未归类');
+    expect(result.text).toContain('完成状态和提醒保持不变');
+    expect(await findProductHelp(db, ['清单', '删除'])).toEqual(reference);
+    await db.query('UPDATE knowledge_base SET content=? WHERE id=?', [
+      '## 第一节\n清单功能\n## 第二节\n删除功能',
+      reference.id,
+    ]);
+    expect(await restoreProductHelp(db, reference)).toBeNull();
+    expect((await findProductHelp(db, ['清单', '删除']))?.id).not.toBe(reference.id);
+    expect(await findProductHelp(db, ['清单', '虚构操作测试'])).toBeNull();
+    expect(await findProductHelp(db, ['清单', '清单'])).toBeNull();
   });
 
   it('M6 缓存命中和重建均重新限制公开帮助的内容及引用', async () => {

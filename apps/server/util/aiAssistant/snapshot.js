@@ -1,5 +1,6 @@
 import { reminderStatus } from './reminder.js';
 import { saveReceipt } from './resourceContract.js';
+import { restoreProductHelp } from './productHelp.js';
 import { restoreMaterials } from './materials.js';
 import { canReview, reviewPreferences, displayReview, readReviewCache, verifyReview } from './review.js';
 import { inTransaction } from '../aiExecution/persistence.js';
@@ -142,6 +143,9 @@ export async function assistantSnapshot(db, req, requestId, policy) {
         if (!choices) return null;
         view.pending.candidates = choices.items;
       }
+    } else if (task.state === 'completed' && delivery.kind === 'help') {
+      view.result = await restoreProductHelp(conn, delivery);
+      if (!view.result) return null;
     } else if (task.state === 'completed' && delivery.kind !== 'clarification') {
       view.result =
         delivery.kind === 'materials'

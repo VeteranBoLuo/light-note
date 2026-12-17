@@ -45,12 +45,17 @@ export function assignedEvidence(row, sources) {
     .slice(start)
     .split(/[，,。！？；;\n]/u, 1)[0]
     .trim();
-  const match = /^(?:由)?([\p{L}\d·]{1,20}?)(?:负责|跟进|来负责|承担)\s*(.+)$/u.exec(clause);
+  // 先定位完整动作，再核对另一侧的责任人。两种语序都只接受整分句，不能从中间截取。
+  const active = /^(?:由)?([\p{L}\d·]{1,20}?)(?:负责|跟进|来负责|承担)\s*(.+)$/u.exec(clause);
+  const passive = /^(.+?)由([\p{L}\d·]{1,20}?)(?:来做|负责|跟进|承担)$/u.exec(clause);
+  const actor = passive ? passive[2] : active?.[1];
+  const action = passive ? passive[1] : active?.[2];
   if (
-    !match ||
-    /我|本人|如果|是否|假设|取消|没|未|可能/u.test(match[1]) ||
-    match[2] !== title ||
-    !quote.includes(clause)
+    !actor ||
+    actor.includes('谁') ||
+    action !== title ||
+    !quote.includes(clause) ||
+    /我|本人|如果|是否|假设|取消|没|未|可能|待定|另行/u.test(clause)
   )
     return false;
   return (

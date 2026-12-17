@@ -63,6 +63,7 @@ export const turnSelection = resourceSelection.or(z.tuple([fileSelection]));
 const pointText = z.string().trim().min(1).max(200);
 export const analysisChoice = z.strictObject({
   kind: z.literal('analysis'),
+  unresolved: z.boolean().optional(),
   points: z
     .array(
       z.strictObject({ text: pointText, ref: z.string().regex(/^E[1-6]$/u), quote: z.string().trim().min(2).max(300) }),

@@ -40,3 +40,24 @@ it.each([
   expect(assignedEvidence(row, { note: source })).toBe(ok);
   expect(personalEvidence(row, { note: source })).toBe(false);
 });
+
+it.each([
+  ['核对发票由晓宁负责', true],
+  ['核对发票由项目二组承担', true],
+  ['核对发票由林一来做', true],
+  ['核对发票由我负责', false],
+  ['核对发票由谁负责？', false],
+  ['核对发票由晓宁负责，后改由余明', false],
+  ['核对发票由晓宁负责。核对发票已取消。', false],
+  ['如果核对发票由晓宁负责', false],
+  ['整理并核对发票由晓宁负责', false],
+])('分工保留原句且不能用局部动作认领 %s', (source, expected) => {
+  const row = {
+    owner: 'other',
+    sourceId: 'note',
+    sourceQuote: source.split(/[，。？]/u)[0],
+    fields: { title: '核对发票' },
+  };
+  expect(assignedEvidence(row, { note: source })).toBe(expected);
+  expect(personalEvidence(row, { note: source })).toBe(false);
+});

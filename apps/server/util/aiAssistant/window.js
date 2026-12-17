@@ -240,7 +240,7 @@ export async function bindWindow(conn, task, data, prefs) {
 }
 
 function canContinue(delivery, resources) {
-  if (delivery?.kind === 'answer') return true;
+  if (delivery?.kind === 'answer' || delivery?.kind === 'help') return true;
   const source = passageSource(delivery);
   return Boolean(source && isDeepStrictEqual([source], resources));
 }

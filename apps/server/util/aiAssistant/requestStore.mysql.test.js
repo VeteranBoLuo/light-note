@@ -766,6 +766,36 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         body: JSON.stringify(body),
       });
     const observe = (opts = '') => send('status?requestId=Q1' + opts);
+    it('产品用法只交付同一节公开原文，回执不存正文，撤回后不能重放或靠旧索引继续回答', async () => {
+      await db.query(`CREATE TABLE knowledge_base (
+        id varchar(36) PRIMARY KEY, title varchar(255), content mediumtext, type varchar(40) DEFAULT 'markdown',
+        category varchar(50) DEFAULT '帮助中心', status varchar(20) DEFAULT 'public', admin_archived tinyint DEFAULT 0,
+        sort int DEFAULT 0, created_at datetime DEFAULT CURRENT_TIMESTAMP)`);
+      onTestFinished(async () => {
+        await db.query('DROP TABLE knowledge_base');
+      });
+      await db.query(`INSERT INTO knowledge_base(id,title,content) VALUES
+        ('a','笔记模板','## 移除模板\n移除模板不影响之前创建的笔记。'),
+        ('b','移除模板','不能用的内部文章')`);
+      await db.query("UPDATE knowledge_base SET status='internal' WHERE id='b'");
+      const askHelp = answer({ kind: 'help', terms: ['模板', '移除'] });
+      completeClient.mockResolvedValue(askHelp);
+      const data = { requestId: 'Q1', text: '移除模板后呢？', timeZone: 'Asia/Singapore' };
+      const result = await (await send('turns', data)).json();
+      expect(result.result).toEqual({ kind: 'answer', text: expect.stringContaining('不影响之前创建的笔记') });
+      expect((await (await observe()).json()).result).toEqual(result.result);
+      expect(JSON.stringify((await db.query('SELECT delivery_json FROM ai_assistant_commands'))[0])).not.toContain(
+        '不影响',
+      );
+      expect(completeClient).toHaveBeenCalledTimes(1);
+      await db.query("UPDATE knowledge_base SET content='改版后的原文' WHERE id='a'");
+      expect(await (await observe()).text()).not.toContain('不影响');
+      await db.query("UPDATE knowledge_base SET admin_archived=1 WHERE id='a'");
+      const retry = await (await send('turns', { ...data, requestId: 'Q2' })).json();
+      expect(retry.result.text).toContain('没有找到足够的依据');
+      expect(completeClient).toHaveBeenCalledTimes(2);
+    });
+
     describe('P3 同一窗口与私人偏好', () => {
       const load = async (headers = {}) => {
         const r = await send('window', undefined, headers);
@@ -1059,6 +1089,29 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
           .mockResolvedValueOnce(analysis(cited, { ...cited, text: '未确认交付时点', ...patch }));
         expect((await send('turns', one)).ok).toBe(false);
         expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+      });
+      it('逐份对照只交付全部读完且有引文的材料，恢复逐条核验，保留分歧', async () => {
+        const proposal = { ref: 'E2', text: '周四交付仅为建议。', quote: '建议周四交付，等待回复。' };
+        const result = (points) => answer({ kind: 'analysis', points, unresolved: true });
+        completeClient.mockResolvedValueOnce(reads('S1', 'S2')).mockResolvedValueOnce(result([cited, proposal]));
+        const view = await (await send('turns', body)).json();
+        expect(view.result).toMatchObject({
+          more: false,
+          unresolved: true,
+          items: [cited, proposal].map(({ text, quote }) => ({ point: text, excerpt: quote })),
+        });
+        expect(view.result.replySource).toBeUndefined();
+        expect((await (await observe()).json()).result).toEqual(view.result);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+        for (const [key, read] of [
+          ['omitted', reads('S1', 'S2')],
+          ['unread', reads('S1')],
+        ]) {
+          completeClient.mockResolvedValueOnce(read).mockResolvedValueOnce(result([cited]));
+          expect((await send('turns', { ...body, requestId: key })).ok).toBe(false);
+        }
+        await db.query("UPDATE note SET revision=revision+1 WHERE id='note-b'");
+        expect(await (await observe()).text()).not.toContain(proposal.quote);
       });
       it('多篇比较不允许用单篇摘要跳过反例，资料改版后拒绝交付', async () => {
         completeClient.mockResolvedValueOnce(reads('S1', 'S2')).mockResolvedValueOnce(analysis(cited));
