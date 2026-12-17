@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { parseAssistantResponse } from './turn.js';
 import { outsideSelection } from './ordinal.js';
 import { matchesTodayScope } from './todoQuery.js';
+import { materialContext } from './materials.js';
 import { titlePlan } from './draftReply.js';
 
 const args = JSON.stringify({ action: 'list', scope: 'today', status: 'pending' });
@@ -15,6 +16,16 @@ it('公开帮助兼容单项内的多个检索词，但不放宽检索词数量�
   expect(parse(['AI 助手', '记忆']).terms).toEqual(['AI 助手', '记忆']);
   for (const terms of [['模板'], ['一 二 三 四 五'], ['', '移除'], ['移'.repeat(33), '模板'], '模板 删除'])
     expect(() => parse(terms)).toThrow();
+});
+
+it('点选书签只能定位或澄清，不能借用笔记的阅读和问答', () => {
+  const { tools } = materialContext([{ type: 'bookmark', id: 'b' }], { selectedResource: { position: 2 } });
+  const parse = (result) => {
+    const fn = { name: 'resolve_selection', arguments: JSON.stringify({ result }) };
+    return parseAssistantResponse({ ...response, toolCalls: [{ ...call('selected'), function: fn }] }, tools);
+  };
+  for (const result of ['title_only', 'clarify']) expect(parse(result).calls[0].arguments).toEqual({ result });
+  for (const result of ['answer_from_text', 'show_text']) expect(() => parse(result)).toThrow();
 });
 
 it('完整的两项保留原顺序和编号', () => {

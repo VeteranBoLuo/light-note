@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { passageSource, sentenceLimit } from './resourceContract.js';
@@ -55,13 +56,24 @@ export function materialContext(resources, { reply, selectedResource } = {}) {
     return {
       ...common,
       selectedItem: { type, id, titleHash: selectedResource.titleHash },
-      tools: notes ? [resourceQueries.get_note] : [],
+      tools: [
+        {
+          name: 'resolve_selection',
+          description: '按用户要求交付所选资料。只指定所需结果，不填写目标或正文。',
+          input: z.strictObject({
+            result: notes
+              ? z.enum(['answer_from_text', 'show_text', 'title_only', 'clarify'])
+              : z.enum(['title_only', 'clarify']),
+          }),
+        },
+      ],
       instruction: [
         safety,
         ...binding,
-        '只选一个工具。用户改选、所指与点选冲突或不明确时用 clarification，reason 为 scope。',
-        '点选只确定对象。根据原请求和最新补充判断任务。定位标题用 selected_title。',
-        notes ? '只有需要正文时才调用 get_note 读取 S1。' : '书签只能定位标题，不能读取正文。',
+        '点选只确定对象。根据原请求和最新补充选择最终成果。若改选或所指与点选冲突，用 clarify。',
+        notes
+          ? '内容提问、总结或分析用 answer_from_text，直接展示原文用 show_text。只查找或明确不要正文时用 title_only。'
+          : '书签只能交付标题 title_only，需要正文时用 clarify。',
       ].join('\n'),
     };
   }
@@ -106,6 +118,7 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
   });
   // 沿用搜索结果的标题核验及交付路径。只有真正读过原文才能产生正文证据。
   let searchResult = selectedItem && receipt('candidates', [selectedItem]);
+  let expectedKind;
   // 标题搜索缩小候选范围。正文检索只定位片段，不改变用户已经选定的阅读范围。
   const readableSources = () => (searchResult?.coverage === 'candidates' ? searchResult.items : resources);
 
@@ -121,6 +134,7 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
   }
 
   function accepts(calls) {
+    if (selectedItem && !expectedKind) return calls.length === 1 && calls[0].name === 'resolve_selection';
     if (calls.some((call) => call.name !== 'get_note')) {
       if (calls.length !== 1 || evidence.size) return false;
       if (!reads.length) return !calls[0].arguments.offset;
@@ -138,6 +152,14 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
   }
 
   async function read(call) {
+    // 点选只绑定对象。用本次模型决策确定交付条件，正文仍通过已有 get_note 验权和分页。
+    if (call.name === 'resolve_selection') {
+      const selectedResult = call.arguments.result;
+      if (selectedResult === 'clarify') return { result: { kind: 'clarification', reason: 'scope' } };
+      if (selectedResult === 'title_only') return { result: searchResult };
+      expectedKind = selectedResult === 'answer_from_text' ? 'analysis' : 'evidence';
+      call = { name: 'get_note', arguments: { id: refs[0].id } };
+    }
     const args = { ...call.arguments };
     if (call.name === 'get_note') {
       const ref = resources[refs.findIndex(({ id, type }) => id === args.id && type === 'note')];
@@ -153,12 +175,15 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
       const { title, id, type, content, nextContentOffset } = page;
       offsets.set(call.arguments.id, nextContentOffset);
       const text = type === 'html' ? cleanText(content) : content;
-      const sentences = !args.contentOffset && nextContentOffset === null ? sentenceIndex(text) : null;
-      evidence.set(ref, {
-        text,
-        sentences,
-        item: { type: 'note', id, titleHash: digest(title), offset: args.contentOffset ?? 0 },
-      });
+      const item = { type: 'note', id, titleHash: digest(title), offset: args.contentOffset ?? 0 };
+      const complete = !args.contentOffset && nextContentOffset === null;
+      // 短篇原文可从回执直接重建，无需再把正文发给模型。
+      if (selectedItem && complete) {
+        if (!text.trim()) return { result: { kind: 'clarification', reason: 'scope' } };
+        if (expectedKind === 'evidence') return { result: receipt('passages', [item]) };
+      }
+      const sentences = complete ? sentenceIndex(text) : null;
+      evidence.set(ref, { text, sentences, item });
       return {
         feedback: {
           ref,
@@ -197,6 +222,8 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
   }
 
   function deliver(choice) {
+    // 点选后不能绕过交付选择。已承诺内容问答时，只能以核实过的原句或引文交付。
+    if (selectedItem && choice.kind !== expectedKind) return null;
     if (choice.kind === 'analysis') {
       if (!evidence.size) return null;
       const multiple = resources.length > 1;
@@ -266,6 +293,7 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
   function available(tools) {
     if (!reads.length) return tools;
     const readable = readableSources().some((item) => item.type === 'note' && offsets.get(alias(item)) !== null);
+    if (selectedItem) return readable ? [resourceQueries.get_note] : [];
     return tools.filter(({ name }) =>
       name === 'get_note' ? readable : name === 'search_resources' && nextPage && !evidence.size,
     );
