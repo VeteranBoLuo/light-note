@@ -49,17 +49,18 @@ export function materialContext(resources, { reply, selectedResource } = {}) {
         '有下一段且有读取工具时按 nextContentOffset 续读。证据不足或需要用户说明时只返回 {"kind":"clarification","reason":"scope"}。',
       ].join('\n')
     : null;
+  const common = { refs, afterRead };
   if (picked) {
     const [{ type, id }] = resources;
     return {
-      refs,
+      ...common,
       selectedItem: { type, id, titleHash: selectedResource.titleHash },
       tools: notes ? [resourceQueries.get_note] : [],
       instruction: [
         safety,
         ...binding,
-        '继续原请求，遵守用户补充的限制。E0 已定位这一项的标题。仅查找、定位或不需要正文时直接返回 {"kind":"evidence","refs":["E0"],"unresolved":false}。',
-        notes ? '明确需要阅读、回答内容或总结时，调用 get_note 读取 S1。' : '书签只能定位标题，不能读取正文。',
+        '先按原请求确定任务，再应用用户补充的修改。点选只消除重名，不代表要读正文，不必再次确认。如果只需查找，直接交付选中的标题 E0，返回 {"kind":"evidence","refs":["E0"],"unresolved":false}。',
+        notes ? '仅当任务需要读正文、回答内容或总结时调用 get_note 读取 S1。' : '书签只能定位标题，不能读取正文。',
         '指代与点选冲突或缺少必要信息时只返回 {"kind":"clarification","reason":"scope"}。非工具回复只返回一个 JSON 对象。',
       ].join('\n'),
     };
@@ -82,10 +83,9 @@ export function materialContext(resources, { reply, selectedResource } = {}) {
     '非工具回复必须是单个合法 JSON 对象，禁止普通文本。当前可用编号 ' + JSON.stringify(refs),
   ].join('\n');
   return {
-    afterRead,
+    ...common,
     tools: (reply || selectedResource) && single ? [resourceQueries.get_note] : tools,
     instruction,
-    refs,
   };
 }
 

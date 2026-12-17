@@ -232,7 +232,13 @@ function modelInput(context, selected, requestedAt, material, proposals) {
           { role: 'user', content: JSON.stringify(personal) },
         ]
       : []),
-    ...[original, ...supplements].map(({ text }) => ({ role: 'user', content: text })),
+    // 还原服务端实际发出的同名选择请求，避免连续的用户消息被当作一次新任务。
+    ...[original, ...supplements].flatMap(({ text, selectedResource }) => {
+      const input = { role: 'user', content: text };
+      return selectedResource && material?.selectedItem
+        ? [{ role: 'assistant', content: '找到多项同名资料，请点选其中一项。' }, input]
+        : [input];
+    }),
   ];
   const options = {
     maxTokens: ASSISTANT_OUTPUT_LIMIT,

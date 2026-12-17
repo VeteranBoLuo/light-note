@@ -1511,6 +1511,27 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(completeClient).toHaveBeenCalledTimes(second ? 3 : 2);
       });
 
+      it('点选后阅读沿用正文协议，格式修复不重读、不增加用户消耗', async () => {
+        const pending = await findDuplicates({ ...body, text: '找报价纪要，概括内容' });
+        const choice = chooseFrom(pending, 2, '我选择第 2 项');
+        completeClient
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(malformed)
+          .mockResolvedValueOnce(answer({ ...conclusion, refs: ['E1'] }));
+        const done = await (await send('respond', choice)).json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          usage: { charged: 26, held: 0 },
+          result: { coverage: 'passages', items: [choice.selection] },
+        });
+        expect(completeClient).toHaveBeenCalledTimes(4);
+        const [before, after, repaired] = completeClient.mock.calls.slice(1);
+        expect(before[0].slice(-3).map((msg) => msg.role)).toEqual(['user', 'assistant', 'user']);
+        expect(after[0][0]).not.toEqual(before[0][0]);
+        expect(repaired[0].slice(1)).toEqual(after[0].slice(1));
+        expect(repaired[1].toolChoice).toBe('none');
+      });
+
       it('点选后在模型返回时标题已变，不能交付旧标题', async () => {
         const choice = chooseFrom(await findDuplicates(), 1, '只显示标题');
         completeClient.mockImplementationOnce(async () => {
