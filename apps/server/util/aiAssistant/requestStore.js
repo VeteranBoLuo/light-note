@@ -1,10 +1,12 @@
 import { outsideSelection } from './ordinal.js';
+import { restoreMaterials } from './materials.js';
 import { capabilityPolicy } from './capabilityPolicy.js';
 import { windowInput, preferences, bindWindow } from './window.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { createHash, randomUUID } from 'node:crypto';
 import { isLifetimeMember } from '../lifetimeMembership.js';
-import { extractionRequest, fileBookmarkRequest, requiresConditionalSave, turnSelection } from './resourceContract.js';
+import { ASSISTANT_BILLING_VERSION } from './billingPolicy.js';
+import { extractionSource, fileBookmarkRequest, requiresConditionalSave, turnSelection } from './resourceContract.js';
 import { hasAssistantAccess } from './access.js';
 import { insertData, snakeCaseKeys } from '../agent/data.js';
 import { z } from 'zod';
@@ -31,6 +33,14 @@ const turn = z
     window: windowInput.optional(),
     protocolVersion: z.union([z.literal(1), z.literal(2)]).optional(),
     resources: turnSelection.optional(),
+    extractTodos: z.literal(true).optional(),
+    extractionApproval: z
+      .strictObject({
+        unit: z.enum(['workshop', 'tokens']),
+        limit: z.int().positive(),
+        ref: z.string().regex(/^[a-f0-9]{64}$/u),
+      })
+      .optional(),
     todoIds: z.array(assistantId.max(36)).max(50).optional(),
     listIds: z.array(assistantId.max(36)).max(50).optional(),
   })
@@ -54,9 +64,14 @@ const resume = z.discriminatedUnion('action', [
     action: z.literal('clarify'),
     supportsAutomatic: z.literal(true).optional(),
     pendingId: assistantId,
-    selection: z.strictObject({ type: z.enum(['note', 'bookmark']), id: assistantId }).optional(),
+    selection: z
+      .strictObject({ type: z.enum(['note', 'bookmark']), id: assistantId, labelOnly: z.literal(true).optional() })
+      .optional(),
     listId: assistantId.max(36).optional(),
-    text: z.string().trim().min(1).max(8000),
+    text: z.string().trim().min(1).max(8000).optional(),
+    position: z.int().min(1).max(16).optional(),
+    confirmSupplement: z.literal(true).optional(),
+    allowContent: z.literal(true).optional(),
   }),
 ]);
 
@@ -96,6 +111,32 @@ export function digest(taskId, action, parsed) {
     .digest('hex');
 }
 
+// 报价只校验这次明确动作的参数和费用，不能替代登录、现行权益或选材授权。
+// 从 MySQL 读取时同样先严格解析，避免 JSON 键顺序影响摘要。
+function extractionTerms(task, data, source, member) {
+  const { extractionApproval, ...input } = data;
+  const { userId, policyRevision, capabilityRevision, tokenLimit } = task;
+  const unit = member ? 'workshop' : 'tokens';
+  const limit = member ? 1 : tokenLimit;
+  if (!limit) throw failure('ASSISTANT_QUOTA', 429);
+  const skillId = source.pasted ? 'toolbox.extract_todos' : 'note.extract_todos';
+  const version = ASSISTANT_BILLING_VERSION;
+  const ref = digest(userId, 'extract_todos', [
+    input,
+    policyRevision,
+    capabilityRevision,
+    tokenLimit,
+    unit,
+    skillId,
+    version,
+  ]);
+  if (!extractionApproval)
+    throw Object.assign(failure('ASSISTANT_EXTRACTION_CONFIRM'), { quote: { unit, limit, ref } });
+  if (extractionApproval.unit !== unit || extractionApproval.limit !== limit || extractionApproval.ref !== ref)
+    throw failure('ASSISTANT_STALE_COMMAND');
+  return { version, skillId, payer: member ? 'system' : 'user' };
+}
+
 export async function isReplay(conn, taskId, commandId, hash) {
   const [rows] = await conn.query(
     'SELECT input_hash FROM ai_assistant_commands WHERE task_id=? AND command_id=? FOR UPDATE',
@@ -112,6 +153,15 @@ export async function saveCommand(conn, taskId, commandId, action, hash, runId) 
   ]);
 }
 
+// 请本人重选以及直接显示标题都只写本地回执。两者都没有模型执行或费用占位。
+async function recordScope(conn, taskId, runId, delivery) {
+  const waiting = delivery.kind === 'clarification';
+  await conn.query(
+    'UPDATE ai_assistant_commands SET outcome=?,delivery_json=?,ended_at=NOW(3) WHERE task_id=? AND run_id=?',
+    [waiting ? 'clarification' : 'delivered', JSON.stringify(delivery), taskId, runId],
+  );
+}
+
 // tokenLimit 由服务端从授权计算，不能从请求体透传。重放不覆盖原上限，不返回新的执行授权。
 export async function registerAssistantTurn(db, req, body, tokenLimit, policyRevision = 0) {
   const data = turn.parse(body);
@@ -125,14 +175,10 @@ export async function registerAssistantTurn(db, req, body, tokenLimit, policyRev
     const userId = await owner(conn, req, { lock: true });
     const prefs = data.window ? await preferences(conn, userId, true) : null;
     const runId = randomUUID();
-    // 第一次受理就固定费用来源。重放不覆盖原值，续跑不得因会员到期自动改扣个人额度。
-    const extractionPayer = extractionRequest(data)
-      ? (await isLifetimeMember(conn, userId))
-        ? 'system'
-        : 'user'
-      : undefined;
+    const source = extractionSource(data);
+    if ((data.extractTodos || data.extractionApproval) && !source) throw failure('ASSISTANT_EXTRACTION_UNAVAILABLE');
     // 用户给出的序号已超出本次选集，不用模型查找。澄清与登记在同一事务中完成。
-    const clarify = data.resources && outsideSelection(data.text, data.resources.length);
+    const clarify = !source && data.resources && outsideSelection(data.text, data.resources.length);
     const { id: taskId, ...values } = insertData({
       userId,
       requestId,
@@ -141,7 +187,7 @@ export async function registerAssistantTurn(db, req, body, tokenLimit, policyRev
       tokenLimit,
       policyRevision,
       capabilityRevision: (await capabilityPolicy(conn, true)).revision,
-      contextJson: JSON.stringify({ original: data, supplements: [], extractionPayer }),
+      contextJson: JSON.stringify({ original: data, supplements: [] }),
     });
     await conn.query('INSERT INTO ai_assistant_tasks SET ? ON DUPLICATE KEY UPDATE task_id=task_id', [
       { task_id: taskId, ...values },
@@ -154,15 +200,19 @@ export async function registerAssistantTurn(db, req, body, tokenLimit, policyRev
         throw failure('ASSISTANT_REGISTRATION_FAILED', 503);
       return { task, accepted: false };
     }
-    if (prefs && data.protocolVersion === 2 && !extractionPayer && requiresConditionalSave(data.text))
+    // 先查原命令再取当前权益，避免重放时重新报价。未同意时整个登记事务回滚。
+    if (source) {
+      const billing = extractionTerms(task, data, source, await isLifetimeMember(conn, userId));
+      await conn.query(
+        "UPDATE ai_assistant_tasks SET context_json=JSON_SET(context_json,'$.billing',CAST(? AS JSON)) WHERE task_id=?",
+        [JSON.stringify(billing), taskId],
+      );
+    }
+    if (prefs && data.protocolVersion === 2 && !source && requiresConditionalSave(data.text))
       throw failure('ASSISTANT_INDEPENDENT_ONLY', 400);
     if (prefs) await bindWindow(conn, task, data, prefs);
     await saveCommand(conn, taskId, '', 'start', hash, runId);
-    if (clarify)
-      await conn.query(
-        "UPDATE ai_assistant_commands SET outcome='clarification',delivery_json=?,ended_at=NOW(3) WHERE task_id=? AND run_id=?",
-        [JSON.stringify({ kind: 'clarification', reason: 'scope' }), taskId, runId],
-      );
+    if (clarify) await recordScope(conn, taskId, runId, { kind: 'clarification', reason: 'scope' });
     return { task, accepted: !clarify };
   });
 }
@@ -194,7 +244,7 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
       return { task, accepted: true };
     }
     if (await isReplay(conn, task.taskId, commandId, hash)) return { task, accepted: false };
-    let candidates;
+    let candidates, supplement;
     let amendSubmission = false;
     let timeAnswer = false;
     if (stopping) {
@@ -232,6 +282,7 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
       }
       timeAnswer = action === 'clarify' && active.delivery_json?.reason === 'time';
       candidates = active.delivery_json?.candidates;
+      supplement = active.delivery_json?.supplement;
     }
     if ((stopping || action === 'amend') && task.state === 'running') {
       await endRun(conn, task, stopping ? 'owner_stop' : 'task_changed');
@@ -244,31 +295,82 @@ async function acceptCommand(db, req, body, stopping, policyRevision) {
     }
     if (action === 'clarify' || (action === 'amend' && !amendSubmission)) {
       const context = await readAssistantContext(conn, task);
-      if (!context || context.supplements.length >= 3) throw failure('ASSISTANT_STALE_COMMAND');
+      if (!context || context.billing || context.extractionPayer || context.supplements.length >= 3)
+        throw failure('ASSISTANT_STALE_COMMAND');
       if (
         data.listId &&
         (context.original.resources || (context.original.listIds && !context.original.listIds.includes(data.listId)))
       )
         throw failure('ASSISTANT_SCOPE_CHANGED');
       let selectedResource;
-      if (action === 'clarify' && (candidates || data.selection)) {
+      let text = data.text;
+      // 已在执行或暂停的点选任务收到新文字时，回到本人看到的那份候选。不能沿用旧目标。
+      const previous = context.supplements.findLast((s) => s.selectedResource)?.selectedResource;
+      if (!candidates && previous && text) {
+        if (!previous.pendingId) throw failure('ASSISTANT_STALE_COMMAND');
+        const [[issued]] = await conn.query(
+          'SELECT delivery_json FROM ai_assistant_commands WHERE task_id=? AND run_id=?',
+          [task.taskId, previous.pendingId],
+        );
+        candidates = issued?.delivery_json?.candidates;
+        if (!candidates) throw failure('ASSISTANT_STALE_COMMAND');
+      }
+      if (candidates) {
+        if (data.listId || candidates.coverage !== 'candidates') throw failure('ASSISTANT_SCOPE_CHANGED');
         const matches = (ref) => ref.type === data.selection?.type && ref.id === data.selection?.id;
         const chosen = context.original.resources?.find(matches);
-        const index = candidates?.items.findIndex(matches) ?? -1;
-        if (!chosen || index < 0) throw failure('ASSISTANT_SCOPE_CHANGED');
-        // ID 和版本来自原选集，显示顺序和标题摘要来自本人看到的那次搜索。补充文字不能替换它们。
-        context.original.resources = [chosen];
-        selectedResource = { position: index + 1, titleHash: candidates.items[index].titleHash };
+        const index = candidates.items.findIndex(matches);
+        if (data.selection && (!chosen || index < 0)) throw failure('ASSISTANT_SCOPE_CHANGED');
+        async function finishSelection(delivery) {
+          const runId = randomUUID();
+          await saveCommand(conn, task.taskId, commandId, action, hash, runId);
+          await recordScope(conn, task.taskId, runId, delivery);
+          const completed = delivery.kind === 'materials';
+          await conn.query(
+            `UPDATE ai_assistant_tasks SET state=?,context_json=IF(?,NULL,context_json),
+             task_version=task_version+1,state_version=state_version+1,run_id=? WHERE task_id=?`,
+            [completed ? 'completed' : 'waiting', completed, runId, task.taskId],
+          );
+          return {
+            task: await readTask(conn, userId, requestId),
+            accepted: false,
+            ...(action === 'amend' && { supersededRunId: task.runId }),
+          };
+        }
+        // 文字只能产生新版待答项。无论措辞、语言或旧端 labelOnly 值如何，均不代表选中。
+        if (text) {
+          if (data.confirmSupplement || !(await restoreMaterials(conn, userId, candidates)))
+            throw failure('ASSISTANT_SCOPE_CHANGED');
+          return finishSelection({ kind: 'clarification', reason: 'scope', candidates, supplement: text });
+        }
+        if (
+          !chosen ||
+          data.position !== index + 1 ||
+          data.selection.labelOnly ||
+          data.supportsAutomatic ||
+          Boolean(supplement) !== Boolean(data.confirmSupplement)
+        )
+          throw failure('ASSISTANT_SCOPE_CHANGED');
+        const item = candidates.items[index];
+        const title = { ...candidates, resources: [chosen], items: [item], more: false, unresolved: false };
+        if (!(await restoreMaterials(conn, userId, title))) throw failure('ASSISTANT_MATERIAL_STALE');
+        // 点选目标不授予阅读权限。直接用本人所见的候选重建标题，不让模型替本人决定是否读取。
+        if (!data.allowContent) return finishSelection(title);
+        if (chosen.type !== 'note') throw failure('ASSISTANT_SCOPE_CHANGED');
+        selectedResource = { position: index + 1, titleHash: item.titleHash, pendingId: task.runId, ref: chosen };
+        text = supplement;
+      } else if (!text || data.selection || data.position || data.confirmSupplement || data.allowContent) {
+        throw failure('ASSISTANT_SCOPE_CHANGED');
       }
-      if (context.original.window) {
+      if (context.original.window && text) {
         const [saved] = await conn.query(
           "UPDATE ai_assistant_turns SET messages=JSON_ARRAY_APPEND(messages,'$',?) WHERE task_id=? AND user_id=?",
-          [data.text, task.taskId, userId],
+          [text, task.taskId, userId],
         );
         if (saved.affectedRows !== 1) throw failure('ASSISTANT_STALE_COMMAND');
       }
       context.supplements.push({
-        text: data.text,
+        text,
         listId: data.listId,
         ...(selectedResource && { selectedResource }),
         ...(timeAnswer && { timeAnswer: true }),
@@ -353,7 +455,21 @@ export async function readAssistantContext(db, task) {
         AND recovery_open=1 AND created_at>DATE_SUB(NOW(3),INTERVAL 24 HOUR)`,
     [task.taskId, task.userId, task.requestId, task.runId, task.taskVersion],
   );
-  return row?.context_json ?? null;
+  const context = row?.context_json;
+  if (context?.billing) {
+    const { billing, original } = context;
+    const parsed = turn.safeParse(original);
+    const source = parsed.success && extractionSource(parsed.data);
+    if (!source || !original.extractionApproval || context.extractionPayer) throw failure('ASSISTANT_STALE_COMMAND');
+    const expected = extractionTerms(task, parsed.data, source, billing.payer === 'system');
+    if (
+      billing.skillId !== expected.skillId ||
+      billing.version !== expected.version ||
+      billing.payer !== expected.payer
+    )
+      throw failure('ASSISTANT_STALE_COMMAND');
+  }
+  return context ?? null;
 }
 
 // 首发刚登记、预留还未关联时进程退出，不会留下可由账本扫描到的执行关联。

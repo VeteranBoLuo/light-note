@@ -4,10 +4,15 @@ import { ordinal } from './ordinal.js';
 // 一次回复只接受对当前卡片的一种明确变更。本人决定、范围和提醒都有独立入口。
 export const draftInstruction = z.string().trim().min(1).max(256);
 const position = z.int().min(1).max(120);
-export const pendingEdit = z.strictObject({
-  positions: z.tuple([position, position]),
-  title: z.string().trim().min(1).max(200).nullable(), // null 表示移出草稿
-});
+const title = z.string().trim().min(1).max(200).nullable(); // null 表示移出草稿
+export const pendingEdit = z.union([
+  z.strictObject({ itemIds: z.tuple([z.uuid(), z.uuid()]), title }),
+  z.strictObject({ positions: z.tuple([position, position]), title }), // 兼容尚在有效期内的旧卡
+]);
+
+export function editCandidate(item, choice) {
+  return choice.itemIds ? choice.itemIds.includes(item.row.itemId) : choice.positions.includes(item.position);
+}
 
 function targets(items, ref) {
   // # 明确指全卡编号。未指明类型的自然序号同时检查全卡和每组，不能按可编辑性替本人消歧。
@@ -78,7 +83,7 @@ function parseInstruction(items, text) {
   if (!candidates.length || candidates.length > 2) invalid();
   if (remove && items.filter((i) => !i.row.saved).length < 2) invalid();
   if (!candidates.some(({ row }) => !row.saved && (row.fields.name ?? row.fields.title) !== title)) invalid();
-  if (candidates.length === 2) return { choice: { positions: candidates.map((i) => i.position), title } };
+  if (candidates.length === 2) return { choice: { itemIds: candidates.map((i) => i.row.itemId), title } };
   return { target: candidates[0], title, remove: title === null };
 }
 
@@ -86,7 +91,7 @@ export function resolveEdit(items, data) {
   const choice = items[0].choice;
   if (choice) {
     if (data.targetId === 'cancel') return {};
-    const target = items.find((item) => item.id === data.targetId && choice.positions.includes(item.position));
+    const target = items.find((item) => item.id === data.targetId && editCandidate(item, choice));
     return target && { target, title: choice.title, remove: choice.title === null };
   }
   if (data.instruction) return parseInstruction(items, data.instruction);

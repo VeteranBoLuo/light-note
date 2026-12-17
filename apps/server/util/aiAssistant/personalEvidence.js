@@ -28,7 +28,7 @@ function singleAction(sources, action, personal) {
   return found;
 }
 
-export function personalEvidence(row, sources) {
+export function personalEvidence(row, sources, required) {
   const quote = row.sourceQuote;
   const title = row.fields.title;
   const source = sources[row.sourceId];
@@ -43,9 +43,11 @@ export function personalEvidence(row, sources) {
   // 只接受第一分句内的完整动作或并列项。后半句可能已换人，截取标题也可能反转原意。
   const action = sentence.replace(subject, '').split(/[，,]/u, 1)[0].trim();
   if (/负责|[他她]来/u.test(action) || !quote.includes(action)) return false;
-  if (action !== title && !action.split(/(?:以及|并且|、|和|并|\s+and\s+)/iu).some((t) => t.trim() === title))
-    return false;
-  return singleAction(sources, title, true);
+  const parts = action === title ? [title] : action.split(/(?:以及|并且|、|和|并|\s+and\s+)/iu).map((t) => t.trim());
+  if (!parts.includes(title) || !singleAction(sources, title, true)) return false;
+  // 引文若被拆成多项，必须在同一来源找齐全部同组候选，不能用别处的同名项补齐。
+  for (const part of parts) required?.add(JSON.stringify([row.sourceId, part]));
+  return true;
 }
 
 // 只读分工由模型标出两段原文。两段必须互不重叠、在同一条完整引文中，且不能掐掉否定前缀或后续条件。

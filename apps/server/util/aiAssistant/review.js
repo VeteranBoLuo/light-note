@@ -1,7 +1,7 @@
 import { permits, reviewEnabled } from './capabilityPolicy.js';
 import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
 import { personalEvidence } from './personalEvidence.js';
-import { pendingEdit, resolveEdit, canShorten } from './draftReply.js';
+import { editCandidate, pendingEdit, resolveEdit, canShorten } from './draftReply.js';
 import { reminderRequest, reminderTime } from './reminder.js';
 import { todoRequestDate } from '../services/todoDueDay.js';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { bookmarkRows, preview, reviseRows, todoRows } from '../services/capture
 import { bookmarkOutput, todoOutput } from '../services/captureDraft/contract.js';
 import { digest } from '../services/captureDraft/store.js';
 import { openCloudTextEdit } from '../services/cloudTextEditService.js';
-import { decideAssistantStep, effectiveAssistantMode } from './permissionPolicy.js';
+import { assistantId, decideAssistantStep, effectiveAssistantMode } from './permissionPolicy.js';
 import { currentResources } from './resourceQuery.js';
 import {
   draftCommand,
@@ -52,6 +52,16 @@ const cacheContent = z.union([
     drafts: group,
     requireSelection: z.literal(true),
     choice: pendingEdit.optional(),
+    destinations: z
+      .record(
+        z.uuid(),
+        z.strictObject({
+          id: assistantId.max(36),
+          name: z.string().min(1).max(80),
+          version: z.string().length(64),
+        }),
+      )
+      .optional(),
     originalTitles: z.record(z.uuid(), z.string().min(1).max(200)).optional(),
   }),
 ]);
@@ -160,14 +170,41 @@ function matchDirectRequest(text, calls) {
     titles.push(title);
   }
   const proposed = calls.filter((c) => c.name === 'propose_todo').map((c) => c.arguments.title);
+  const remaining = new Set(titles);
   if (
     proposed.length !== titles.length ||
-    proposed.some((t, i) => t !== titles[i]) ||
+    // 并行提议的顺序不表示条目身份。逐一消费本人原文中的独立目标，既不漏项也不重复认领。
+    proposed.some((t) => !remaining.delete(t)) ||
     calls.length !== titles.length + Number(urls.length > 0) ||
-    titles.length !== new Set(titles).size
+    remaining.size !== 0
   )
     return null;
   return { titles, urls, namedTitle };
+}
+
+// 只能证明原文中连续列举了哪些标题，不能证明句子两端的意图。此结果始终仅预览。
+// 逐段认领而非按模型返回顺序配对。首尾允许有说明文字，中间不得跨段、漏段或重用一项。
+function listedPreview(text, calls) {
+  if (calls.length < 2 || calls.some((call) => call.name !== 'propose_todo')) return null;
+  const parts = text.split(/[,，、;；\r\n]/u).map((part) => part.trim());
+  if (parts.length !== calls.length || extractBookmarkBatch(text).items.length) return null;
+  const titles = [];
+  const proposed = calls.map((call) => call.arguments.title);
+  for (const [index, part] of parts.entries()) {
+    const matches = proposed.filter((title) =>
+      index === 0 ? part.endsWith(title) : index === parts.length - 1 ? part.startsWith(title) : part === title,
+    );
+    const [title] = matches;
+    if (
+      matches.length !== 1 ||
+      !ordinaryTitle(title) ||
+      titles.includes(title) ||
+      text.indexOf(title) !== text.lastIndexOf(title)
+    )
+      return null;
+    titles.push(title);
+  }
+  return { titles, urls: [], previewOnly: true };
 }
 
 // 只核对模型已提议的一个普通目标。目标两侧独立检查，不能跨过目标拼词，也不授予自动写入权。
@@ -263,6 +300,7 @@ function entries(drafts, decisionId, edit) {
       row,
       position: ++position,
       choice: edit?.choice,
+      destination: edit?.destinations?.[row.itemId],
       beforeTitle: edit?.originalTitles?.[row.itemId],
       requireSelection: edit?.requireSelection,
       kind: draft.tool === 'prepare_bookmarks' ? 'bookmark' : 'todo',
@@ -283,6 +321,33 @@ function entries(drafts, decisionId, edit) {
 
 export async function validSources(conn, userId, draft) {
   return !draft.resourceRefs.length || Boolean(await currentResources(conn, userId, draft.resourceRefs, true));
+}
+
+// 只接受本人从原卡选中的清单。数据库时间精度为秒，名称本身也参与版本核对。
+export async function readDestinations(conn, userId, ids) {
+  if (!ids.length) return new Map();
+  const [rows] = await conn.query(
+    `SELECT id, name, color, UNIX_TIMESTAMP(create_time) AS created, UNIX_TIMESTAMP(update_time) AS updated
+     FROM todo_lists WHERE user_id=? AND id IN (?) ORDER BY id FOR UPDATE`,
+    [userId, [...new Set(ids)]],
+  );
+  return new Map(
+    rows.map(({ id, name, color, created, updated }) => [
+      id,
+      { id, name, version: digest([userId, id, name, color, created, updated]) },
+    ]),
+  );
+}
+
+export async function validDestinations(conn, userId, items) {
+  const expected = items.flatMap((item) => (item.destination ? [item.destination] : []));
+  if (!expected.length) return true;
+  const current = await readDestinations(
+    conn,
+    userId,
+    expected.map((ref) => ref.id),
+  );
+  return expected.every((ref) => current.get(ref.id)?.version === ref.version && current.get(ref.id).name === ref.name);
 }
 
 function sourceNumber(draft, row) {
@@ -309,7 +374,7 @@ function allowed(req, prefs, task, items, suggestions = false, previewOnly = fal
   if (
     !items.length ||
     items.some(
-      ({ draft, row }) =>
+      ({ draft, row, destination, kind, requireSelection }) =>
         !draft.complete ||
         (draft.tool === 'extract_todos' && (!inferred || !draft.modelCalled)) ||
         (draft.resourceRefs.length
@@ -321,7 +386,8 @@ function allowed(req, prefs, task, items, suggestions = false, previewOnly = fal
         row.fields.priority ||
         row.fields.tagIds.length ||
         row.fields.tagNames?.length ||
-        row.fields.listId ||
+        (row.fields.listId ?? null) !== (destination?.id ?? null) ||
+        (destination && (kind !== 'todo' || suggestions || !requireSelection || draft.revision <= 1)) ||
         (row.fields.remindAt
           ? row !== items[0].row || draft.tool !== 'propose_todo' || row.timing !== 'reminder' || !draft.fixedAtOffset
           : !!draft.fixedAtOffset) ||
@@ -412,7 +478,6 @@ export async function prepareDirectReview(db, req, task, context, calls, policy,
   const timed = calls.some((c) => c.arguments.reminderQuote) || supplements.length > 0;
   const message = draftCommand(original.text);
   const reply = supplements[0] && draftCommand(supplements[0].text);
-  const previewOnly = message.previewOnly || Boolean(reply?.previewOnly);
   const direct = timed
     ? matchTimedRequest(
         { ...original, text: message.command },
@@ -421,7 +486,12 @@ export async function prepareDirectReview(db, req, task, context, calls, policy,
         calls,
       )
     : matchDirectRequest(message.command, calls);
-  const request = direct ?? (!timed && matchReviewTarget(message.command, calls));
+  const request =
+    direct ??
+    (!timed &&
+      (matchReviewTarget(message.command, calls) ??
+        (original.window.intent !== 'reply' && listedPreview(message.command, calls))));
+  const previewOnly = Boolean(message.previewOnly || reply?.previewOnly || request?.previewOnly);
   if (!request) return timed ? { kind: 'clarification', reason: 'time' } : clarify;
   const prefs = await reviewPreferences(db, task.userId);
   const current = await policy(task.userId);
@@ -592,9 +662,18 @@ export async function prepareExtractionReview(
   const timezone = original.timeZone;
   const content = todoRows(response, timezone);
   // 他人的两处原文由只读分工协议核对，仅能展示。本人仍须通过原有独立核验。
+  const required = new Set();
   const rows = content.items.filter((row) =>
-    row.owner === 'other' ? team && suggestions : personalEvidence(row, sourceTexts),
+    row.owner === 'other' ? team && suggestions : personalEvidence(row, sourceTexts, required),
   );
+  if (!suggestions) {
+    const incomplete = rows.some((row) => !required.delete(JSON.stringify([row.sourceId, row.fields.title])));
+    if (incomplete || required.size)
+      throw Object.assign(Error('ASSISTANT_EXTRACTION_UNAVAILABLE'), {
+        code: 'ASSISTANT_EXTRACTION_UNAVAILABLE',
+        status: 409,
+      });
+  }
   if (!rows.length && !links?.items.length)
     return { kind: 'empty_extraction', ...(links && { mixed: true }), ...(team && { team: true }) };
   const items = rows.map((row) => {
@@ -661,12 +740,32 @@ function originalTitles(items, skip) {
   return Object.fromEntries(items.filter((i) => i !== skip && i.beforeTitle).map((i) => [i.row.itemId, i.beforeTitle]));
 }
 
+function destinations(items) {
+  return Object.fromEntries(
+    items
+      .filter((i) => i.destination && i.draft.items.some((r) => r.itemId === i.row.itemId))
+      .map((i) => [i.row.itemId, i.destination]),
+  );
+}
+
 // 编辑只更新预览，保留条目标识和原到期时间。新决定覆盖整组，原选项不能迁移。
-export async function reviseReview({ task, review, items }, data) {
+export async function reviseReview({ task, review, items, destination }, data) {
   const edit = data.enableSelection && review.previewOnly ? {} : resolveEdit(items, data);
   if (!edit) return null;
   const drafts = [...new Set(items.map((i) => i.draft))];
-  if (edit.keep) {
+  if ('listId' in data) {
+    const target = edit.target;
+    if (
+      target?.kind !== 'todo' ||
+      target.row.fields.listId === data.listId ||
+      (destination?.id ?? null) !== data.listId
+    )
+      return null;
+    const { draft, row } = target;
+    draft.items = reviseRows(draft, [{ itemId: row.itemId, fields: { listId: data.listId } }]);
+    draft.revision++;
+    target.destination = destination;
+  } else if (edit.keep) {
     for (const draft of drafts) {
       const changes = draft.items
         .filter((row) => row !== edit.keep.row)
@@ -687,11 +786,15 @@ export async function reviseReview({ task, review, items }, data) {
   } else if (edit.target && !applyEdit(items, edit)) return null;
   // 澄清、撤销澄清也换卡。批量删到只剩一项时仍要重新勾选。
   const meta =
-    items.length > 1 || items[0].requireSelection || review.previewOnly
+    'listId' in data || items.length > 1 || items[0].requireSelection || review.previewOnly
       ? {
           requireSelection: true,
           choice: edit.choice,
-          originalTitles: originalTitles(edit.keep ? [edit.keep] : items, edit.reminderQuote ? null : edit.target),
+          destinations: destinations(items),
+          originalTitles: originalTitles(
+            edit.keep ? [edit.keep] : items,
+            edit.reminderQuote || 'listId' in data ? null : edit.target,
+          ),
         }
       : undefined;
   const next = { ...task, runId: randomUUID(), taskVersion: task.taskVersion + 1 };
@@ -740,7 +843,7 @@ export async function intactReviewCache(task, review) {
   return !!raw && fingerprint(task, review, raw) === review.reviewHash;
 }
 
-export async function verifyReview(conn, req, task, review, prefs, raw, now) {
+export async function verifyReview(conn, req, task, review, prefs, raw, now, remaining) {
   if (
     !raw ||
     task.runId !== review.decisionId ||
@@ -757,6 +860,11 @@ export async function verifyReview(conn, req, task, review, prefs, raw, now) {
     : entries(parsed.data.drafts, review.decisionId, parsed.data);
   if (!(await reviewEnabled(conn, task, items, review.kind === 'suggestions'))) return null;
   if (!allowed(req, prefs, task, items, review.kind === 'suggestions', review.previewOnly)) return null;
+  // 已完成或未勾选的项只供对账，不再要求它们的目标仍可写。
+  const writing = remaining
+    ? items.filter((item) => remaining.some((r) => r.id === item.id && r.status === 'pending'))
+    : items;
+  if (!(await validDestinations(conn, task.userId, writing))) return null;
   return (await validSources(conn, task.userId, items[0].draft)) ? items : null;
 }
 
@@ -768,6 +876,7 @@ export function titleReview(task, { review, items, target }, value) {
   return cacheReview(task, drafts, review.modeVersion, review.expiresAt, {
     edit: {
       requireSelection: true,
+      destinations: destinations(items),
       originalTitles: { ...originalTitles(items), [target.row.itemId]: target.beforeTitle ?? text },
     },
     previewOnly: review.previewOnly,
@@ -783,10 +892,11 @@ export function displayReview(review, items, retry = false) {
     ...(choice && {
       choice: {
         title: choice.title,
-        targetIds: items.filter((item) => choice.positions.includes(item.position)).map((item) => item.id),
+        targetIds: items.filter((item) => editCandidate(item, choice)).map((item) => item.id),
       },
     }),
-    items: items.map(({ id, kind, row, draft, position, beforeTitle }) => ({
+    items: items.map(({ id, kind, row, draft, position, beforeTitle, destination }) => ({
+      ...(destination && { list: { id: destination.id, name: destination.name } }),
       ...(!retry &&
         !choice &&
         review.kind === 'review' &&

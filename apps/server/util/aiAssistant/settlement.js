@@ -34,6 +34,7 @@ export const assistantDelivery = z.discriminatedUnion('kind', [
   clarificationInput.extend({
     kind: z.literal('clarification'),
     candidates: materialDelivery.optional(),
+    supplement: z.string().min(1).max(8000).optional(),
   }),
   z.strictObject({
     kind: z.literal('todos'),

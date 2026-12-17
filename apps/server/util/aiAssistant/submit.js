@@ -1,4 +1,4 @@
-import { decideAssistantStep, effectiveAssistantMode } from './permissionPolicy.js';
+import { assistantId, decideAssistantStep, effectiveAssistantMode } from './permissionPolicy.js';
 import { reviewEnabled } from './capabilityPolicy.js';
 import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
 import { draftInstruction, canShorten } from './draftReply.js';
@@ -8,13 +8,15 @@ import { z } from 'zod';
 import { inTransaction } from '../aiExecution/persistence.js';
 import { insertCaptureItem } from '../services/captureDraft/items.js';
 import { target, owner, readTask, digest, isReplay, saveCommand } from './requestStore.js';
-import { reviewDelivery, saveReceipt } from './resourceContract.js';
+import { reviewDelivery, saveReceipt, sealReceipt } from './resourceContract.js';
 import {
   canReview,
   reviewPreferences,
   readReviewCache,
   verifyReview,
   validSources,
+  readDestinations,
+  validDestinations,
   reviseReview,
   titleReview,
 } from './review.js';
@@ -37,6 +39,7 @@ const response = z.union([
   z.strictObject({ ...decision, action: z.literal('revise'), instruction: draftInstruction }),
   z.strictObject({ ...decision, action: z.literal('revise'), targetId: itemId.or(z.literal('cancel')) }),
   z.strictObject({ ...decision, action: z.literal('reject') }),
+  z.strictObject({ ...decision, action: z.literal('revise'), itemId, listId: assistantId.max(36).nullable() }),
   z
     .strictObject({
       ...decision,
@@ -63,7 +66,7 @@ function conflict() {
 }
 
 // 按偏好、任务、命令的顺序加锁。Redis 只提供待核的不可变内容，不能充当批准或写入回执。
-async function consume(db, req, data, policy, signal, revision) {
+async function consume(db, req, data, policy, signal, revision, destinationVersion) {
   const raw = await readReviewCache(String(req.user.id), data.taskId, data).catch(() => null);
   return inTransaction(db, async (conn) => {
     const userId = await owner(conn, req, { lock: true });
@@ -88,7 +91,7 @@ async function consume(db, req, data, policy, signal, revision) {
     const previous = retry ? saveReceipt.safeParse(row?.delivery_json).data : null;
     if (
       retry &&
-      (!previous ||
+      (!previous?.integrity ||
         !['approve', 'retry_save'].includes(row.action) ||
         (!['system_error', 'disconnected', 'write_failed', 'interrupted', 'lease_expired'].includes(row.outcome) &&
           !(row.outcome === 'reminder_past' && edit && data.reminderQuote)))
@@ -100,7 +103,16 @@ async function consume(db, req, data, policy, signal, revision) {
       : task;
     const review = previous?.review ?? reviewDelivery.safeParse(row?.delivery_json).data;
     if (!review || review.decisionId !== data.decisionId || review.reviewHash !== data.reviewHash) conflict();
-    const items = await verifyReview(conn, req, original, review, prefs, raw, Number(row.nowMs));
+    const items = await verifyReview(
+      conn,
+      req,
+      original,
+      review,
+      prefs,
+      raw,
+      Number(row.nowMs),
+      edit ? undefined : previous?.items,
+    );
     if (!items || signal?.aborted) conflict();
     // 待消歧的卡只能明确选目标、放弃这次改稿或取消整卡，旧客户端也不能直接提交。
     if (data.action !== 'reject' && Boolean(items[0].choice) !== Boolean(data.targetId)) conflict();
@@ -111,7 +123,10 @@ async function consume(db, req, data, policy, signal, revision) {
       if (previous && (rewrite || !data.itemId || previous.items.some((i) => i.status !== 'pending'))) conflict();
       const target = rewrite && items.find((i) => i.id === data.itemId);
       if (rewrite && (!target || !canShorten(target.row, target.draft))) conflict();
-      if (!revision) return { editing: true, task, review, items, target };
+      const destination = data.listId ? (await readDestinations(conn, userId, [data.listId])).get(data.listId) : null;
+      if (data.listId && !destination) conflict();
+      if (!revision) return { editing: true, task, review, items, target, destination };
+      if (data.listId && destination.version !== destinationVersion) conflict();
       // AI 外发前先锁定唯一版本和失败时可恢复的原稿。手工改稿直接交付。
       await saveCommand(conn, task.taskId, data.commandId, data.action, hash, revision.decisionId);
       await conn.query(
@@ -147,16 +162,25 @@ async function consume(db, req, data, policy, signal, revision) {
         ))
     )
       conflict();
+    const receipt =
+      approve &&
+      sealReceipt({
+        kind: 'receipts',
+        review,
+        reviewVersion: original.taskVersion,
+        items: progress,
+        excluded:
+          previous?.excluded ??
+          items
+            .filter((item) => !selected.includes(item))
+            .map(({ position, row }) => ({ position, reason: row.saved ? 'already_saved' : 'unselected' })),
+      });
     await saveCommand(conn, task.taskId, data.commandId, data.action, hash, runId);
     await conn.query(
       `UPDATE ai_assistant_commands SET delivery_json=?,outcome=?,ended_at=IF(?,NULL,NOW(3))
       WHERE task_id=? AND command_id=?`,
       [
-        approve
-          ? JSON.stringify(
-              saveReceipt.parse({ kind: 'receipts', review, reviewVersion: original.taskVersion, items: progress }),
-            )
-          : null,
+        approve ? JSON.stringify(receipt) : null,
         approve ? null : 'rejected',
         approve,
         task.taskId,
@@ -168,7 +192,7 @@ async function consume(db, req, data, policy, signal, revision) {
       state=?,context_json=NULL WHERE task_id=?`,
       [runId, approve ? 'running' : 'stopped', task.taskId],
     );
-    return approve ? { task, review, runId, selected, progress, items } : null;
+    return approve ? { task, review, runId, selected, progress, items, integrity: receipt.integrity } : null;
   });
 }
 
@@ -205,8 +229,10 @@ async function halt(db, work, reason) {
 }
 
 // 自动与手动只在授权依据上不同，写对象、核对排期和提交后操作走同一条路径。
-async function saveItem(conn, req, userId, { row, draft }, operation, now) {
+async function saveItem(conn, req, userId, item, operation, now) {
+  const { row, draft } = item;
   let afterCommit;
+  if (!(await validDestinations(conn, userId, [item]))) conflict();
   if (!(await validSources(conn, userId, draft))) conflict();
   const instant = row.fields.remindAt ? await checkReminder(conn, userId, row, draft, now) : null;
   try {
@@ -220,6 +246,28 @@ async function saveItem(conn, req, userId, { row, draft }, operation, now) {
         afterCommit = run;
       },
     );
+    if (operation.kind === 'todo') {
+      const [[actual]] = await conn.query(
+        `SELECT title, list_id, status, DATE_FORMAT(due_at, '%Y-%m-%d %H:%i:%s') AS dueAt
+        FROM todo_items WHERE user_id=? AND id=? AND del_flag=0 FOR UPDATE`,
+        [userId, result.resourceId],
+      );
+      if (
+        !actual ||
+        actual.status !== 'pending' ||
+        actual.title !== row.fields.title ||
+        actual.list_id !== row.fields.listId ||
+        actual.dueAt !== row.fields.dueAt
+      )
+        conflict();
+    }
+    if (operation.kind === 'bookmark') {
+      const [[actual]] = await conn.query(
+        'SELECT name,url FROM bookmark WHERE id=? AND user_id=? AND del_flag=0 FOR UPDATE',
+        [result.resourceId, userId],
+      );
+      if (actual?.url !== row.url || actual.name !== row.fields.name) conflict();
+    }
     if (instant) operation.jobId = await verifyScheduledJob(conn, userId, result.resourceId, instant, row, draft);
     Object.assign(operation, result);
   } catch (error) {
@@ -258,6 +306,9 @@ export async function saveAutomatic(conn, req, task, policy, signal, raw, review
   if (
     draft.resourceRefs.length ||
     draft.revision !== 1 ||
+    items[0].requireSelection ||
+    items[0].destination ||
+    row.fields.listId ||
     row.saved ||
     (kind === 'bookmark' ? draft.tool !== 'prepare_bookmarks' || row.count !== 1 : draft.tool !== 'propose_todo')
   )
@@ -276,7 +327,7 @@ export async function saveAutomatic(conn, req, task, policy, signal, raw, review
   if (step !== 'auto_candidate' || signal.aborted) conflict();
   const operation = { kind, position, id, operationId: randomUUID(), status: 'pending' };
   const { instant, effect } = await saveItem(conn, req, userId, items[0], operation, now);
-  const receipt = saveReceipt.parse({ kind: 'receipts', review, reviewVersion: taskVersion, items: [operation] });
+  const receipt = sealReceipt({ kind: 'receipts', review, reviewVersion: taskVersion, items: [operation] });
   return { receipt, effect, reminderAt: instant?.epochMilliseconds };
 }
 
@@ -304,7 +355,7 @@ async function commitOne(db, req, work, index, policy, signal) {
     const operation = receipt?.items?.[index];
     if (
       !operation ||
-      receipt.kind !== 'receipts' ||
+      receipt.integrity !== work.integrity ||
       receipt.review?.decisionId !== review.decisionId ||
       receipt.review?.reviewHash !== review.reviewHash ||
       operation.kind !== selected[index].kind ||
@@ -318,12 +369,13 @@ async function commitOne(db, req, work, index, policy, signal) {
       conflict();
     const { instant, effect } = await saveItem(conn, req, userId, selected[index], operation, Number(command.nowMs));
     afterCommit = effect;
+    const updated = sealReceipt(receipt);
     const done = receipt.items.every((i) => i.status !== 'pending');
     const [saved] = await conn.query(
       `UPDATE ai_assistant_commands SET delivery_json=?,outcome=?,ended_at=IF(?,NOW(3),NULL)
       WHERE task_id=? AND run_id=? AND outcome IS NULL AND created_at>DATE_SUB(NOW(3),INTERVAL 120 SECOND)
       AND UNIX_TIMESTAMP(NOW(3))*1000<?`,
-      [JSON.stringify(receipt), done ? 'saved' : null, done, task.taskId, runId, review.expiresAt],
+      [JSON.stringify(updated), done ? 'saved' : null, done, task.taskId, runId, review.expiresAt],
     );
     if (saved.affectedRows !== 1)
       throw Object.assign(Error('ASSISTANT_SAVE_TIMEOUT'), { code: 'ASSISTANT_SAVE_TIMEOUT' });
@@ -337,6 +389,7 @@ async function commitOne(db, req, work, index, policy, signal) {
         throw Object.assign(Error('reminder_past'), { code: 'reminder_past' });
     }
     if (signal.aborted) conflict();
+    work.integrity = updated.integrity;
   });
   if (afterCommit)
     await Promise.resolve()
@@ -352,7 +405,7 @@ export async function respondToReview(db, req, policy, signal) {
     // 锁外写新的不可变缓存。重新加锁验原决定，若其他端先确认或修改，新缓存自然过期。
     const revision = await reviseReview(work, data);
     if (!revision) conflict();
-    await consume(db, req, data, policy, signal, revision);
+    await consume(db, req, data, policy, signal, revision, work.destination?.version);
   } else if (work) {
     for (let i = 0; i < work.selected.length; i++) {
       if (work.progress[i].status !== 'pending') continue;

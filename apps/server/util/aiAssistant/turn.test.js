@@ -2,11 +2,28 @@ import { expect, it } from 'vitest';
 import { parseAssistantResponse } from './turn.js';
 import { outsideSelection } from './ordinal.js';
 import { matchesTodayScope } from './todoQuery.js';
-import { titlePlan } from './draftReply.js';
+import { resolveEdit, titlePlan } from './draftReply.js';
 
 const args = JSON.stringify({ action: 'list', scope: 'today', status: 'pending' });
 const call = (id, params = args) => ({ id, type: 'function', function: { name: 'query_todos', arguments: params } });
 const response = { finishReason: 'tool_calls', toolCalls: [call('a'), call('b')] };
+
+it('S4 先消歧再换序，同名条目以原始身份为准，移到旧位置的第三项无权接受变更', () => {
+  const items = ['bookmark', 'todo', 'todo'].map((kind, index) => ({
+    id: 'view-' + index,
+    position: index + 1,
+    kind,
+    row: { itemId: 'row-' + index, fields: { title: '同名' } },
+  }));
+  const { choice } = resolveEdit(items, { instruction: '把第二条改名为寄样品' });
+  const reordered = [items[1], items[0], items[2]].map((item, index) => ({ ...item, choice, position: index + 1 }));
+  expect(resolveEdit(reordered, { targetId: items[0].id })).toBeUndefined();
+  expect(resolveEdit(reordered, { targetId: items[1].id })).toMatchObject({
+    target: { row: { itemId: 'row-1' } },
+    title: '寄样品',
+  });
+  expect(resolveEdit(reordered, { itemId: items[2].id, title: '替换' })).toBeUndefined();
+});
 
 it('公开帮助兼容单项内的多个检索词，但不放宽检索词数量或允许附带回答', () => {
   const parse = (terms) =>

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { readPendingTodoDay } from '../services/todoDueDay.js';
+import { readPendingTodoDay, todoRequestDate } from '../services/todoDueDay.js';
 
 const item = z.strictObject({ id: z.string().min(1).max(36), title: z.string().max(200), dueAt: z.iso.datetime() });
 
-// 模型只能请求一份固定的今日列表。选择清单只限定对象，不能把其他日期或筛选条件改写成今天。
+// 仅兼容旧的无日期调用，不参与目录生成。新调用按请求时区核对明确的截止日。
 export function matchesTodayScope({ original, supplements }) {
   const text = [original, ...supplements]
     .map((message) => message.text)
@@ -19,11 +19,20 @@ export function matchesTodayScope({ original, supplements }) {
   return !otherDay.test(text) && !differentScope.test(text);
 }
 
+const legacyInput = z.strictObject({
+  action: z.literal('list'),
+  scope: z.literal('today'),
+  status: z.literal('pending'),
+});
+const input = legacyInput.extend({ dueDate: z.iso.date() });
+const acceptedInput = input.or(legacyInput);
+
 export const assistantTodoQuery = Object.freeze({
   name: 'query_todos',
   operation: 'todo.list',
-  version: 1,
-  description: '列出已选清单今天到期且未完成的待办，包含今天已逾期的任务。不能查询其他范围。',
+  version: 2,
+  description:
+    '仅实际查询所选清单今天到期且未完成的待办，包含今天已逾期的任务。dueDate 填用户所指的当地截止日。其他范围不代查。',
   output: z.strictObject({
     status: z.literal('ok'),
     listId: z.string().min(1).max(36),
@@ -33,13 +42,22 @@ export const assistantTodoQuery = Object.freeze({
     refreshed: z.boolean(),
     items: z.array(item).max(50),
   }),
-  input: z.strictObject({ action: z.literal('list'), scope: z.literal('today'), status: z.literal('pending') }),
+  input,
+  legacyInput,
 });
+
+export function validTodoDate(args, requestedAt, timeZone) {
+  return args.dueDate === todoRequestDate(requestedAt, timeZone).toString();
+}
 
 // 目标和时间来自原请求，权限由服务端在每次读前重新核实。初读只保存在本次执行内。
 // 外发和交付分别串行调用 verify，不能直接沿用先前的正文或引用。
 export async function prepareAssistantTodoQuery(db, { userId, target, requestedAt, timeZone }, readScope, call) {
-  if (call?.name !== assistantTodoQuery.name || !assistantTodoQuery.input.safeParse(call.arguments).success) {
+  if (
+    call?.name !== assistantTodoQuery.name ||
+    !acceptedInput.safeParse(call.arguments).success ||
+    (call.arguments.dueDate && !validTodoDate(call.arguments, requestedAt, timeZone))
+  ) {
     throw Object.assign(Error('不支持的待办查询'), { code: 'ASSISTANT_TODO_QUERY_INVALID' });
   }
   const original = { userId, target: { ...target }, requestedAt, timeZone };

@@ -13,3 +13,17 @@ it('压缩完整保留历史限制和最近问答，对无法安全压缩的超�
   ]);
   expect(() => compactHistory(history, 1000)).toThrow();
 });
+
+it('N13 补充与改口保持原序，压缩多次也不带旧资料或批准依据', () => {
+  const restricted = ['先看第二份', '我改选第一份', '暂时不要保存'];
+  const history = [
+    { seq: 1, messages: ['请整理资料'], delivery_json: { text: '较早的答复'.repeat(1100) } },
+    { seq: 2, messages: restricted, delivery_json: { kind: 'materials', text: '旧正文', items: [{ title: '隐私' }] } },
+    { seq: 3, messages: ['继续'], delivery_json: { text: '只读建议' } },
+  ];
+  const compressed = compactHistory(history);
+  expect(compactHistory(history)).toEqual(compressed);
+  expect(compressed[1]).toEqual({ seq: 2, questions: restricted, source: 'S1' });
+  expect(compressed[2].answer).toBe('只读建议');
+  expect(() => compactHistory(history, 90)).toThrow();
+});

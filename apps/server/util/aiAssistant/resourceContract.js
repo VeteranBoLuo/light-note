@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { noteReadFields } from '../services/resourceReadContract.js';
 
@@ -62,6 +63,17 @@ export const turnSelection = resourceSelection.or(z.tuple([fileSelection]));
 // 每条要点必须附一段可定位原句。留存交付的要点与位置，恢复时按原修订重建引文。
 const pointText = z.string().trim().min(1).max(200);
 const evidenceRef = z.string().regex(/^E[1-6]$/u);
+// 只能指向本人问题中的连续文字。读完但没找到依据和确需本人消歧是不同结果。
+export const gapChoice = z.strictObject({
+  kind: z.literal('gap'),
+  reason: z.enum(['not_stated', 'ambiguous']),
+  subject: z.string().trim().min(1).max(80),
+  refs: z.array(evidenceRef).min(1).max(6),
+});
+export const titleChoice = z.strictObject({
+  kind: z.literal('titles'),
+  refs: z.array(z.string().min(1).max(3)).min(1).max(16),
+});
 export const sentenceLimit = 32;
 export const analysisChoice = z.strictObject({
   kind: z.literal('analysis'),
@@ -86,6 +98,7 @@ export const materialDelivery = z.strictObject({
   kind: z.literal('materials'),
   resources: resourceSelection,
   coverage: z.enum(['candidates', 'excerpts', 'passages']),
+  missingSubject: gapChoice.shape.subject.optional(),
   more: z.boolean(),
   unresolved: z.boolean(),
   items: z
@@ -139,7 +152,17 @@ export const reviewDelivery = z.strictObject({
 });
 
 // 仅保存不含正文的批准依据和各项业务回执，禁止用客户端字段重建原操作。
-export const saveReceipt = z.strictObject({
+const receiptContent = z.strictObject({
+  excluded: z
+    .array(
+      z.strictObject({
+        position: z.int().positive().max(120),
+        reason: z.enum(['unselected', 'already_saved']),
+      }),
+    )
+    .max(119)
+    .optional(),
+  integrity: z.string().length(64).optional(),
   kind: z.literal('receipts'),
   review: reviewDelivery,
   reviewVersion: z.int().positive(),
@@ -161,11 +184,42 @@ export const saveReceipt = z.strictObject({
     )
     .min(1)
     .max(120)
+    .refine((items) => new Set(items.map((i) => i.id)).size === items.length)
     .refine((items) => new Set(items.map((i) => i.operationId)).size === items.length)
     .refine((items) => items.every((i, index) => !index || i.position > items[index - 1].position)),
 });
 
-// 只提取本人所给的范围标记，登记请求与执行时用相同规则。原文中的命令不能改变本轮范围。
+// MySQL JSON 会重排对象键。按相同结构解析后对整批选项、操作号及进度做摘要，旧回执只允许查询。
+function checksum({ integrity, ...content }) {
+  return createHash('sha256').update(JSON.stringify(content)).digest('hex');
+}
+export function sealReceipt(value) {
+  const parsed = receiptContent.parse(value);
+  return { ...parsed, integrity: checksum(parsed) };
+}
+export const saveReceipt = receiptContent.refine((value) =>
+  value.integrity ? value.integrity === checksum(value) : !value.excluded,
+);
+
+// 专项入口由本人指定，不从措辞、历史或模型参数推断付款授权。
+// 显式入口只处理所选笔记或整段粘贴材料，默认仅预览。旧对话格式只可提出费用选项。
+export function extractionSource(original) {
+  if (!original.extractTodos) return extractionRequest(original);
+  const { window, protocolVersion, listIds, todoIds, resources, text } = original;
+  if (
+    protocolVersion !== 2 ||
+    !window ||
+    listIds ||
+    todoIds ||
+    window.intent === 'reply' ||
+    resources?.some((r) => r.type !== 'note') ||
+    resources?.length > 10
+  )
+    return null;
+  return { previewOnly: true, ...(!resources && { pasted: text }) };
+}
+
+// 兼容旧的提取范围与预览限制。此结果本身不授权专项执行。
 export function extractionRequest(original) {
   const { text, window, protocolVersion, listIds, todoIds } = original;
   if (protocolVersion !== 2 || !window || listIds || todoIds || (window.intent === 'reply' && original.resources))

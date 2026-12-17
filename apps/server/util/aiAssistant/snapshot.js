@@ -66,11 +66,13 @@ export async function assistantSnapshot(db, req, requestId, policy) {
       record.delivery_json?.kind === 'receipts';
     if (!task.pastWindow && (automatic || ['approve', 'retry_save'].includes(record?.action))) {
       const receipt = saveReceipt.safeParse(record.delivery_json).data;
-      if (!receipt) return null;
+      // 不完整的进度不能当作普通会话继续，也不能暴露其中未经核对的成功或失败。
+      if (!receipt) return { ...view, reconciling: true };
       if (automatic) {
         if (receipt.items.length !== 1 || receipt.items[0].status === 'pending') return null;
         view.automatic = true;
       }
+      if (receipt.excluded?.length) view.excluded = receipt.excluded;
       view.receipts = receipt.items.map(({ id, kind, status, resourceId, position }) => ({
         id,
         position,
@@ -85,11 +87,11 @@ export async function assistantSnapshot(db, req, requestId, policy) {
           view.receipts[0].reminder = await reminderStatus(conn, task.userId, receipt.items[0]);
       }
       if (task.state === 'stopped' || task.state === 'paused') view.reason = record.outcome;
-      if (interactive && raw && task.state === 'paused') {
+      if (interactive && raw && receipt.integrity && task.state === 'paused') {
         const original = { ...task, runId: receipt.review.decisionId, taskVersion: receipt.reviewVersion };
         const prefs = await reviewPreferences(conn, task.userId);
         if (canReview(await policy(task.userId, conn), prefs, task)) {
-          const items = await verifyReview(conn, req, original, receipt.review, prefs, raw, Date.now());
+          const items = await verifyReview(conn, req, original, receipt.review, prefs, raw, Date.now(), receipt.items);
           const remaining = receipt.items.filter((i) => i.status === 'pending');
           const visible = items?.filter((item) =>
             remaining.some((i) => i.id === item.id && i.kind === item.kind && i.position === item.position),
@@ -142,6 +144,7 @@ export async function assistantSnapshot(db, req, requestId, policy) {
         const choices = await restoreMaterials(conn, task.userId, delivery.candidates);
         if (!choices) return null;
         view.pending.candidates = choices.items;
+        if (delivery.supplement) view.pending.supplement = delivery.supplement;
       }
     } else if (task.state === 'completed' && delivery.kind === 'help') {
       view.result = await restoreProductHelp(conn, delivery);

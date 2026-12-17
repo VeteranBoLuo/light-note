@@ -8,12 +8,15 @@ export function ordinal(text) {
 }
 
 // 只校验独立的序号引用。标题、页码和正文里的数字不产生位置约束，也不能扩大选集。
-export function outsideSelection(text, size) {
+export function selectionPosition(text) {
   const match =
-    /^(?:请帮我|请|帮我)?(?:阅读|读取|查看|打开|读|看)?\s*第\s*([零〇一二三四五六七八九十\d]+)\s*(?:篇|份|个|项|条)(?:笔记|资料|书签)?[。!？?]?$/u.exec(
+    /^(?:请帮我|请|帮我)?(?:阅读|读取|查看|打开|读|看|(?:我)?(?:改)?选(?:择)?)?\s*第\s*([零〇一二三四五六七八九十\d]+)\s*(?:篇|份|个|项|条)(?:笔记|资料|书签)?[。!？?]?$/u.exec(
       text.trim().normalize('NFKC'),
     );
-  if (!match) return false;
-  const position = ordinal(match[1]);
-  return !position || position > size;
+  return match ? ordinal(match[1]) : null;
+}
+
+export function outsideSelection(text, size) {
+  const position = selectionPosition(text);
+  return position !== null && (!position || position > size);
 }

@@ -18,7 +18,8 @@ function stale() {
 // 不缓存累计值。旧单仍处理中就按整笔占用，已结清只按实际扣款，未知或缺失的关联不能当作零。
 async function lockRequestBudget(conn, task, tokens) {
   const [[row]] = await conn.query(
-    `SELECT token_limit, JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.extractionPayer')) AS payer FROM ai_assistant_tasks
+    `SELECT token_limit, JSON_EXTRACT(context_json,'$.billing') AS billing,
+       JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.extractionPayer')) AS legacy_payer FROM ai_assistant_tasks
       WHERE user_id=? AND request_id=? AND task_id=? AND run_id=? AND task_version=? AND state='running' AND recovery_open=1 AND created_at>DATE_SUB(NOW(3),INTERVAL 24 HOUR)
       FOR UPDATE`,
     [task.userId, task.requestId, task.taskId, task.runId, task.taskVersion],
@@ -40,14 +41,23 @@ async function lockRequestBudget(conn, task, tokens) {
   const rewrite = current.action === 'revise_ai';
   if (rewrite) {
     if (live.billingPolicy !== 'user' || live.skillId || tokens > TITLE_TOKEN_LIMIT) throw stale();
-  } else if ((row.payer ?? null) !== (isTodoExtraction(live.skillId) ? live.billingPolicy : null)) throw stale();
+  } else {
+    const payer = row.billing?.payer ?? row.legacy_payer;
+    if ((payer ?? null) !== (isTodoExtraction(live.skillId) ? live.billingPolicy : null)) throw stale();
+    if (
+      row.billing &&
+      (row.legacy_payer || row.billing.version !== live.billingRuleVersion || row.billing.skillId !== live.skillId)
+    )
+      throw stale();
+  }
   const usage = { limit: row.token_limit, held: 0, settled: 0 };
   for (const record of records) {
     if (!record.execution_id) continue;
+    if (!rewrite && isTodoExtraction(record.skill_id) !== isTodoExtraction(live.skillId)) throw stale();
     if (
       (!rewrite &&
-        row.payer &&
-        (record.billing_policy !== row.payer ||
+        isTodoExtraction(live.skillId) &&
+        (record.billing_policy !== live.billingPolicy ||
           record.skill_id !== live.skillId ||
           record.outcome === 'delivered' ||
           record.status === 'reserved')) ||

@@ -312,10 +312,147 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       .mockResolvedValueOnce(response(call('extract_todos', { sourceRef, owner: 'self' })))
       .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates })));
   };
+  // 显式模拟本人在看到原始费率后确认本次操作。重放复用同一个已确认的请求。
+  const approvals = new Map();
+  beforeEach(() => approvals.clear());
+  async function approveExtraction(body) {
+    const key = JSON.stringify(body);
+    if (!approvals.has(key)) {
+      const res = await send('turns', body);
+      const offer = await res.json();
+      expect(offer.code).toBe('ASSISTANT_EXTRACTION_CONFIRM');
+      approvals.set(key, { ...body, extractionApproval: offer.quote });
+    }
+    return approvals.get(key);
+  }
+  const runExtraction = async (body) => send('turns', await approveExtraction(body));
+
+  it.each(['费用上限', '付款单位', '更换原文', '换号', '改动作', '会员失效', '会员生效', '换策略', '伪造凭据'])(
+    'H09 费用确认绑定本人本次提取 %s',
+    async (cause) => {
+      if (cause === '会员失效') await join();
+      plan();
+      const body = await approveExtraction(extractBody);
+      const approval = body.extractionApproval;
+      expect(approval).toMatchObject(
+        cause === '会员失效' ? { unit: 'workshop', limit: 1 } : { unit: 'tokens', limit: 30000 },
+      );
+      expect((await db.query('SELECT task_id FROM ai_assistant_tasks'))[0]).toEqual([]);
+      if (cause === '费用上限') approval.limit++;
+      if (cause === '付款单位') approval.unit = 'workshop';
+      if (cause === '更换原文') body.text += '改期';
+      if (cause === '换号') body.requestId = 'Q2';
+      if (cause === '改动作') body.text = '帮我写一段话';
+      if (cause === '会员生效') await join();
+      if (cause === '会员失效') await db.query('DELETE FROM lifetime_memberships');
+      if (cause === '伪造凭据') approval.ref = '0'.repeat(64);
+      if (cause === '换策略')
+        policy.mockImplementation((userId) => ({ userId, version: 2, mode: 'request_approval', tokenLimit: 30000 }));
+      expect((await send('turns', body)).status).toBe(409);
+      expect(completeClient).not.toHaveBeenCalled();
+      expect((await db.query('SELECT id FROM ai_executions'))[0]).toEqual([]);
+      expect(await uses()).toEqual([]);
+    },
+  );
+  it.each([true, false])('H10 未确认不计费，重复跨端确认仅一个执行，会员 %s', async (member) => {
+    if (member) await join();
+    plan();
+    const body = { ...extractBody, text: quote, extractTodos: true };
+    const first = await approveExtraction(body);
+    expect((await (await send('turns', body, 'phone')).json()).quote).toEqual(first.extractionApproval);
+    expect(completeClient).not.toHaveBeenCalled();
+    const requests = await Promise.all(['local', 'phone'].map((d) => send('turns', first, d)));
+    expect(requests.every((r) => r.ok)).toBe(true);
+    const view = await inspect();
+    expect(view.usage).toMatchObject({ charged: member ? 0 : 26, held: 0, pending: false });
+    expect(view.pending).toMatchObject({ previewOnly: true });
+    if (member) await db.query('DELETE FROM lifetime_memberships');
+    expect((await (await send('turns', first)).json()).usage).toEqual(view.usage);
+    expect(completeClient).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(completeClient.mock.calls[0])).not.toContain(quote);
+    expect(await uses()).toHaveLength(member ? 1 : 0);
+    expect((await db.query('SELECT id FROM ai_executions'))[0]).toHaveLength(1);
+  });
+  it('H10 普通咨询后另选会员提取，取消询价无执行，确认后不转移普通费用', async () => {
+    await join();
+    const answer = await ask('从一段材料整理我的任务需要哪些步骤？', [
+      call('reply', { text: '可以单独选择提取待办。' }),
+    ]);
+    expect(answer.usage).toMatchObject({ charged: 13, held: 0 });
+    expect(await uses()).toEqual([]);
+    const body = { ...extractBody, requestId: 'new', text: quote, extractTodos: true };
+    expect((await (await send('turns', body)).json()).quote).toMatchObject({ unit: 'workshop', limit: 1 });
+    expect(completeClient).toHaveBeenCalledOnce();
+    expect(await uses()).toEqual([]);
+    plan();
+    const next = await (await runExtraction({ ...body, requestId: 'confirmed' })).json();
+    expect(next.usage).toMatchObject({ charged: 0, held: 0 });
+    expect((await inspect()).usage).toEqual(answer.usage);
+    expect(completeClient).toHaveBeenCalledTimes(3);
+    expect(await uses()).toHaveLength(1);
+    const [rows] = await db.query('SELECT billing_policy,charged_tokens FROM ai_executions ORDER BY billing_policy');
+    expect(rows).toEqual([
+      { billing_policy: 'system', charged_tokens: 26 },
+      { billing_policy: 'user', charged_tokens: 13 },
+    ]);
+  });
+  it('H09 点选提取绑定笔记与本人补充，无需匹配提取句式，规划不接收材料', async () => {
+    const resources = await selection([quote]);
+    const text = '今天我只关心这一页里和合同有关的事';
+    plan([candidate], 'request_approval', 'selection');
+    const result = await (await runExtraction({ ...extractBody, resources, text, extractTodos: true })).json();
+    expect(result).toMatchObject({ pending: { previewOnly: true }, usage: { held: 0, charged: 26 } });
+    expect(JSON.stringify(completeClient.mock.calls[0])).not.toContain(quote);
+    expect(JSON.stringify(completeClient.mock.calls[1])).toContain(text);
+    expect(await saved()).toEqual({ links: [], todos: [] });
+  });
+
+  it.each(['缺失', '混用', '旧版有效', '改技能', '改版本', '换原文', '换费用引用'])(
+    'H09 中断后恢复严格检查原付款记录 %s',
+    async (cause) => {
+      plan();
+      completeClient.mockReset().mockRejectedValueOnce(Error('interrupted'));
+      expect((await runExtraction(extractBody)).ok).toBe(false);
+      const paused = await inspect();
+      expect(paused.state).toBe('paused');
+      const [[row]] = await db.query('SELECT context_json FROM ai_assistant_tasks WHERE task_id=?', [paused.taskId]);
+      const ctx = row.context_json;
+      if (cause === '旧版有效' || cause === '缺失') {
+        delete ctx.original.extractionApproval;
+        delete ctx.billing;
+      }
+      if (cause === '混用' || cause === '旧版有效') ctx.extractionPayer = 'user';
+      if (cause === '改技能') ctx.billing.skillId = 'note.extract_todos';
+      if (cause === '改版本') ctx.billing.version++;
+      if (cause === '换原文') ctx.original.text += '另一段材料';
+      if (cause === '换费用引用') ctx.original.extractionApproval.ref = 'b'.repeat(64);
+      await db.query('UPDATE ai_assistant_tasks SET context_json=? WHERE task_id=?', [
+        JSON.stringify(ctx),
+        paused.taskId,
+      ]);
+      plan();
+      const res = await send(
+        'respond',
+        {
+          requestId: 'Q',
+          taskId: paused.taskId,
+          taskVersion: paused.taskVersion,
+          action: 'continue',
+          commandId: 'retry',
+        },
+        'phone',
+      );
+      const valid = cause === '旧版有效';
+      expect(res.ok).toBe(valid);
+      expect(completeClient).toHaveBeenCalledTimes(valid ? 3 : 1);
+      expect((await inspect()).usage).toMatchObject({ held: 0, charged: valid ? 26 : 0 });
+      expect(await uses()).toEqual([]);
+    },
+  );
   it.each([true, false])('B2 提取根执行、本人引文和单项空选，会员 %s', async (member) => {
     if (member) await join();
     plan();
-    const r = await send('turns', extractBody);
+    const r = await runExtraction(extractBody);
     const v = await r.json();
     expect(v).toMatchObject({
       state: 'waiting',
@@ -353,9 +490,9 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       "CREATE TRIGGER block_member BEFORE UPDATE ON membership_tool_uses FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected'",
     );
     try {
-      const first = await (await send('turns', extractBody)).json();
+      const first = await (await runExtraction(extractBody)).json();
       expect(first).toMatchObject({ state: 'waiting', usage: { memberUses: 0, pending: true, charged: 0 } });
-      expect((await (await send('turns', extractBody)).json()).pending).toEqual(first.pending);
+      expect((await (await runExtraction(extractBody)).json()).pending).toEqual(first.pending);
       expect(await uses()).toMatchObject([{ status: 'reserved' }]);
       const [[{ id }]] = await db.query('SELECT id FROM ai_executions');
       expect((await readAssistantTrace(db, id)).attempts[0].accounting).toBe('pending');
@@ -365,7 +502,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     expect((await inspect()).usage.pending).toBe(true);
     await clearCache();
     await db.query('DELETE FROM lifetime_memberships');
-    const results = await Promise.all(Array.from({ length: 4 }, async () => (await send('turns', extractBody)).json()));
+    const results = await Promise.all(Array.from({ length: 4 }, async () => (await runExtraction(extractBody)).json()));
     for (const result of results) {
       expect(result.usage).toEqual({ charged: 0, held: 0, pending: false, memberUses: 1 });
       expect(result.pending).toBeUndefined();
@@ -380,7 +517,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       { ...candidate, owner: 'other' },
       { ...candidate, owner: 'unknown', title: '跟进' },
     ]);
-    const result = await (await send('turns', extractBody)).json();
+    const result = await (await runExtraction(extractBody)).json();
     expect(result).toMatchObject({
       state: 'completed',
       result: { kind: 'suggestions', items: [] },
@@ -412,7 +549,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
         .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'selection' })))
         .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates })));
       const data = { ...extractBody, text: '请将纪要整理为各自的任务', resources };
-      const view = await (await send('turns', data)).json();
+      const view = await (await runExtraction(data)).json();
       expect(view).toMatchObject({
         state: 'completed',
         result: {
@@ -422,7 +559,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       });
       expect(view.pending).toBeUndefined();
       expect(JSON.stringify(completeClient.mock.calls[0][0])).not.toContain('布置会场');
-      expect((await (await send('turns', data)).json()).result).toEqual(view.result);
+      expect((await (await runExtraction(data)).json()).result).toEqual(view.result);
       expect(completeClient).toHaveBeenCalledTimes(2);
       const [[{ delivery_json: receipt }]] = await db.query(
         'SELECT delivery_json FROM ai_assistant_commands WHERE task_id=?',
@@ -459,7 +596,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     completeClient
       .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'selection' })))
       .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates })));
-    const v = await (await send('turns', { ...extractBody, text: '按人整理任务', resources })).json();
+    const v = await (await runExtraction({ ...extractBody, text: '按人整理任务', resources })).json();
     expect(v.result).toMatchObject({
       kind: 'suggestions',
       items: [
@@ -485,7 +622,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
           }),
         ),
       );
-    const view = await (await send('turns', { ...extractBody, text: '列出团队的待办：阿青负责核对合同。' })).json();
+    const view = await (await runExtraction({ ...extractBody, text: '列出团队的待办：阿青负责核对合同。' })).json();
     expect(view).toMatchObject({
       result: { kind: 'suggestions', team: true, items: [] },
       usage: { charged: 0, held: 0 },
@@ -497,7 +634,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       "INSERT INTO ai_capability_revisions (revision,settings,operator_id,reason,target) VALUES (2,JSON_OBJECT('flow:save_todo/assistant',-2),'root','测试停用','test')",
     );
     plan();
-    const result = await (await send('turns', extractBody)).json();
+    const result = await (await runExtraction(extractBody)).json();
     expect(result).toMatchObject({
       state: 'completed',
       result: { kind: 'suggestions', items: [{ title: candidate.title }] },
@@ -507,7 +644,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
   });
   it.each(['view_only', 'auto_execute'])('D5 %s 均不自动提交，原文不会持久化到回执', async (mode) => {
     plan([candidate], mode);
-    const result = await (await send('turns', extractBody)).json();
+    const result = await (await runExtraction(extractBody)).json();
     expect(await saved()).toEqual({ links: [], todos: [] });
     expect(
       JSON.stringify(
@@ -531,7 +668,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     completeClient.mockResolvedValueOnce(
       response(call('submit_todo_candidates', { candidates: [valid ? candidate : fake] })),
     );
-    const r = await send('turns', extractBody);
+    const r = await runExtraction(extractBody);
     expect(r.ok).toBe(valid);
     expect(completeClient).toHaveBeenCalledTimes(3);
     expect(
@@ -559,7 +696,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
         const result = await fetch(url + 'turns', {
           method: 'POST',
           headers: { 'x-membership-paid-confirmed': '1', 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify(await approveExtraction(body)),
         });
         expect(result.ok).toBe(false);
         if (cause === 'daily' || cause === 'size')
@@ -581,7 +718,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     ]);
     const { ref } = await (await send('material', { type: 'note', id: 'memo', policyRevision: 1 })).json();
     plan([candidate], 'request_approval', 'selection');
-    const v = await (await send('turns', { ...extractBody, text: '从所选笔记提取我的待办', resources: [ref] })).json();
+    const v = await (await runExtraction({ ...extractBody, text: '从所选笔记提取我的待办', resources: [ref] })).json();
     expect(v).toMatchObject({ state: 'waiting', pending: { items: [{ evidence: { source: 1, quote } }] } });
     await db.query("UPDATE note SET revision=revision+1,content='已取消'");
     expect((await inspect()).pending).toBeUndefined();
@@ -605,7 +742,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     const resources = await selection([quote, '核对合同已暂停。']);
     plan([candidate], 'request_approval', 'selection');
     const data = { ...extractBody, text: '从纪要提取我的待办', resources };
-    const result = await (await send('turns', data)).json();
+    const result = await (await runExtraction(data)).json();
     expect(completeClient).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
       state: 'completed',
@@ -644,7 +781,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
           await db.query("UPDATE note SET revision=2,content='已取消'");
           return response(call('submit_todo_candidates', { candidates: [{ ...candidate, sourceQuote: '不存在' }] }));
         });
-      expect((await send('turns', { ...extractBody, text: '提取我的待办', resources })).ok).toBe(false);
+      expect((await runExtraction({ ...extractBody, text: '提取我的待办', resources })).ok).toBe(false);
       expect(completeClient).toHaveBeenCalledTimes(cause === 'repair' ? 2 : 1);
       expect(await uses()).toEqual([]);
       expect((await inspect()).usage).toMatchObject({ charged: 0, held: 0 });
@@ -663,7 +800,10 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     completeClient.mockResolvedValueOnce(
       cause === 'multiple' ? response(tool, call('extract_todos', { sourceRef: 'message' })) : response(tool),
     );
-    const r = await send('turns', { ...extractBody, text: (cause === 'negation' ? '不要' : '') + extractBody.text });
+    const r =
+      cause === 'negation'
+        ? await send('turns', { ...extractBody, text: '不要' + extractBody.text })
+        : await runExtraction(extractBody);
     expect(r.ok).toBe(false);
     expect(completeClient).toHaveBeenCalledTimes(1);
     expect(await uses()).toEqual([]);
@@ -795,7 +935,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     await join();
     plan();
     completeClient.mockReset().mockRejectedValueOnce(Error('disconnected'));
-    expect((await send('turns', extractBody)).ok).toBe(false);
+    expect((await runExtraction(extractBody)).ok).toBe(false);
     const paused = await inspect();
     expect(paused.state).toBe('paused');
     await db.query('DELETE FROM lifetime_memberships');
@@ -1158,6 +1298,178 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     action: 'revise',
     ...fields,
   });
+  describe('S4 · 原卡选清单与逐项核实', () => {
+    beforeEach(async () => {
+      await db.query(`INSERT INTO todo_lists (id,user_id,name) VALUES
+        ('north','owner','寄送'),('south','owner','寄送'),('hidden','other','私人')`);
+    });
+    const pick = (card, listId = 'south', index = 0) => revise(card, { itemId: card.pending.items[index].id, listId });
+    const apply = async (cmd) => {
+      const result = await send('respond', cmd);
+      expect(result.status).toBe(200);
+      return result.json();
+    };
+    const one = () => ask('新增待办 寄样品', [todo('寄样品')]);
+    const two = () => ask('新增待办 寄样品；新增待办 核对地址', [todo('核对地址'), todo('寄样品')]);
+    const actual = async () => (await db.query('SELECT title,list_id FROM todo_items'))[0];
+    it('N11 工具乱序按原文交付，同名条目改第二条，换卡后仅 B 生效，另端不得再选', async () => {
+      const v = await two();
+      expect(v.pending.items.map((i) => i.title)).toEqual(['寄样品', '核对地址']);
+      const b = v.pending.items[1].id;
+      const same = await apply(revise(v, { itemId: b, title: '寄样品' }));
+      const selected = await apply(pick(same, 'south', 1));
+      expect(selected.pending).toMatchObject({
+        requireSelection: true,
+        expiresAt: v.pending.expiresAt,
+        items: [
+          { title: '寄样品', selected: false },
+          { title: '寄样品', selected: false, list: { id: 'south', name: '寄送' } },
+        ],
+      });
+      expect(selected.pending.items[0].list).toBeUndefined();
+      expect(await inspect()).toMatchObject({ pending: selected.pending });
+      for (const bad of [accept(same), accept(selected, [b]), revise(selected, { itemId: b, title: '旧身份' })])
+        expect((await send('respond', bad, 'phone')).status).toBe(409);
+      const changed = await apply(revise(selected, { itemId: selected.pending.items[1].id, title: '寄备件' }));
+      expect(changed.pending.items[1].list).toEqual({ id: 'south', name: '寄送' });
+      const op = accept(changed, [changed.pending.items[1].id]);
+      const result = await apply(op);
+      expect(result).toMatchObject({
+        state: 'completed',
+        receipts: [{ position: 2, status: 'created' }],
+        excluded: [{ position: 1, reason: 'unselected' }],
+      });
+      expect((await (await send('respond', op, 'phone')).json()).receipts).toEqual(result.receipts);
+      expect(await actual()).toEqual([{ title: '寄备件', list_id: 'south' }]);
+      expect(completeClient).toHaveBeenCalledOnce();
+    });
+    it.each([['A'], ['A', 'A'], ['A', 'B', 'B']])('H12 缺失或多认领不能签发残卡 %#', async (...claims) => {
+      const names = { A: '核对地址', B: '寄备件' };
+      const card = await ask(
+        '新增待办 核对地址；新增待办 寄备件',
+        claims.map((key) => todo(names[key])),
+      );
+      expect(card.pending?.kind).not.toBe('review');
+      expect(await saved()).toEqual(empty);
+    });
+    it.each([
+      ['把寄样品、核对地址、通知前台分开记录', [todo('寄样品'), todo('通知前台')]],
+      ['寄样品、核对地址', [todo('寄样品'), todo('寄样品')]],
+      ['寄样品、核对地址', [todo('寄样品'), todo('核对地址'), todo('通知前台')]],
+      ['寄样品、核对地址、通知前台', [todo('寄样品'), todo('地址'), todo('通知前台')]],
+      ['寄样品、核对地址 ' + A, [todo('寄样品'), todo('核对地址')]],
+    ])('并列稿漏项、重领、夹带或引文不完整时不出残卡 %#', async (text, calls) => {
+      const v = await ask(text, calls);
+      expect(v.pending?.kind).not.toBe('review');
+      expect(await saved()).toEqual(empty);
+    });
+    it('提取费用和清单选择都不能解除仅预览，必须另行进入勾选并确认', async () => {
+      plan();
+      const initial = await (await runExtraction({ ...extractBody, extractTodos: true })).json();
+      expect(initial.pending.previewOnly).toBe(true);
+      const card = await apply(pick(initial));
+      expect(card.pending).toMatchObject({
+        previewOnly: true,
+        items: [{ list: { id: 'south' }, evidence: { quote } }],
+      });
+      expect((await send('respond', accept(card))).status).toBe(409);
+      const next = await apply(revise(card, { enableSelection: true }));
+      expect(next.pending.items[0].selected).toBe(false);
+      expect(await actual()).toEqual([]);
+      const confirmed = await apply(accept(next));
+      expect(confirmed.usage).toEqual(initial.usage);
+      expect(await actual()).toEqual([{ title: '核对合同', list_id: 'south' }]);
+      expect(completeClient).toHaveBeenCalledTimes(2);
+    });
+    it('无权、已删除、大小写近似、混改字段及给书签指定清单均无效，可主动移回未分配', async () => {
+      const v = await ask('收藏 ' + A + '；新增待办 寄样品', [links(), todo('寄样品')]);
+      for (const id of ['hidden', 'gone', 'NORTH']) expect((await send('respond', pick(v, id, 1))).status).toBe(409);
+      expect((await send('respond', pick(v))).status).toBe(409);
+      expect((await send('respond', { ...pick(v, 'north', 1), title: '换标题' })).status).toBe(400);
+      const changed = await apply(pick(v, 'north', 1));
+      const cleared = await apply(pick(changed, null, 1));
+      expect(cleared.pending.items[1].list).toBeUndefined();
+      await apply(accept(cleared, [cleared.pending.items[1].id]));
+      expect(await actual()).toEqual([{ title: '寄样品', list_id: null }]);
+    });
+    it.each([
+      "UPDATE todo_lists SET name='新名'",
+      'UPDATE todo_lists SET update_time=update_time+INTERVAL 1 HOUR',
+      'DELETE FROM todo_lists',
+    ])('选中后变化不回退默认清单 %s', async (sql) => {
+      const v = await apply(pick(await one()));
+      await db.query(sql + " WHERE id='south'");
+      expect((await inspect()).pending).toBeUndefined();
+      expect((await send('respond', accept(v))).status).toBe(409);
+      expect(await actual()).toEqual([]);
+    });
+    it('首条提交后清单改名，下一项停止，不能在新清单或默认位置补写', async () => {
+      const card = await ask('收藏 ' + A + '；新增待办 寄样品', [links(), todo('寄样品')]);
+      const v = await apply(pick(card, 'south', 1));
+      triggerResourceCreateEffects.mockImplementationOnce(async () => {
+        await db.query("UPDATE todo_lists SET name='归档' WHERE id='south'");
+      });
+      expect(await apply(accept(v))).toMatchObject({
+        state: 'stopped',
+        receipts: [{ status: 'created' }, { status: 'stopped' }],
+      });
+      expect(await saved()).toEqual({ links: [A], todos: [] });
+    });
+    it('写入后核对真实清单，数据库未应用目标时撤销对象与成功回执', async () => {
+      const v = await apply(pick(await one()));
+      await db.query('CREATE TRIGGER s4wrong BEFORE UPDATE ON todo_items FOR EACH ROW SET NEW.list_id=NULL');
+      try {
+        const result = await apply(accept(v));
+        expect(result.receipts).toMatchObject([{ status: 'stopped' }]);
+        expect(await actual()).toEqual([]);
+      } finally {
+        await db.query('DROP TRIGGER s4wrong');
+      }
+    });
+    it('原选项跨端恢复沿用条目操作号，已提交项不重跑', async () => {
+      const v = await apply(pick(await two(), 'south', 1));
+      await interruptApproval(v, 'lost_commit', 'INSERT INTO todo_items ');
+      const paused = await inspect();
+      expect(paused.retry.items).toMatchObject([{ position: 2, list: { id: 'south', name: '寄送' } }]);
+      const done = await apply(retry(paused));
+      expect(done.receipts).toMatchObject([{ status: 'created' }, { status: 'created' }]);
+      expect(await actual()).toEqual(
+        expect.arrayContaining([
+          { title: '核对地址', list_id: 'south' },
+          { title: '寄样品', list_id: null },
+        ]),
+      );
+      expect(await actual()).toHaveLength(2);
+      expect(completeClient).toHaveBeenCalledOnce();
+    });
+    it('已提交项清单发生变化不阻止另一项按原号继续', async () => {
+      const v = await apply(pick(await two()));
+      await interruptApproval(v, 'lost_commit', 'INSERT INTO todo_items ');
+      await db.query("UPDATE todo_lists SET name='归档' WHERE id='south'");
+      const paused = await inspect();
+      expect(paused.retry.items).toMatchObject([{ position: 2 }]);
+      const result = await apply(retry(paused));
+      expect(result.receipts[0]).toEqual(paused.receipts[0]);
+      expect(await actual()).toHaveLength(2);
+    });
+    it('部分提交后篡改前一项的操作号，不允许按剩余下标继续', async () => {
+      const v = await ask();
+      triggerResourceCreateEffects.mockImplementationOnce(async () => {
+        await db.query(
+          `UPDATE ai_assistant_commands SET delivery_json=JSON_SET(delivery_json,
+          '$.items[0].operationId',?) WHERE action='approve'`,
+          [randomUUID()],
+        );
+      });
+      await send('respond', accept(v));
+      expect(await inspect()).toMatchObject({ reconciling: true });
+      expect(await saved()).toEqual({ links: [A], todos: [] });
+      const [[task]] = await db.query("SELECT state FROM ai_assistant_tasks WHERE request_id='Q'");
+      expect(task.state).toBe('stopped');
+      expect((await send('respond', retry({ ...v, taskVersion: v.taskVersion + 1, retry: v.pending }))).ok).toBe(false);
+    });
+  });
+
   describe('revise_draft · 本人申请精简一条标题', () => {
     const title = '把周会讨论的合同校对工作完成';
     const shorter = '完成合同校对';
@@ -1296,7 +1608,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     it('工坊提取与本人单独授权的精简分账，人工改稿与确认不占次', async () => {
       await join();
       plan();
-      const v = await (await send('turns', extractBody)).json();
+      const v = await (await runExtraction(extractBody)).json();
       completeClient.mockResolvedValueOnce(response(shorten({ value: '核合同' })));
       const cmd = change(v);
       const after = await (await send('respond', cmd)).json();
@@ -1394,7 +1706,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     it.each(['stop', 'source'])('在途 %s 阻止晚到回复和旧卡提交', async (fault) => {
       const resources = await selection([quote]);
       plan([candidate], 'request_approval', 'selection');
-      const v = await (await send('turns', { ...extractBody, text: '提取我的待办', resources })).json();
+      const v = await (await runExtraction({ ...extractBody, text: '提取我的待办', resources })).json();
       completeClient.mockImplementationOnce(async () => {
         if (fault === 'source') await db.query('UPDATE note SET revision=revision+1');
         else
@@ -1445,23 +1757,35 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     ]);
   const meeting = async (content = minutesData, text = minutesText) => {
     const resources = await selection([content]);
-    const r = await send('turns', { ...extractBody, text, resources });
+    const r = await runExtraction({ ...extractBody, text, resources });
     const v = await r.json();
     expect(r.status, JSON.stringify(v)).toBe(200);
     return v;
   };
-  it('从两篇所选笔记提取，任务证据和书签来源分别核对，本人可只保存任务', async () => {
+  it('N11 两篇笔记原反例只提第二篇的半句，不能当作完整稿交付', async () => {
     const resources = await selection([quote + '\n' + A, own + '\n' + B]);
     meetingPlan('request_approval', [{ ...mine[0], sourceCitation: 2 }]);
     const text = '从所选笔记提取我的待办和未收藏的链接';
-    const v = await (await send('turns', { ...extractBody, resources, text })).json();
+    expect((await runExtraction({ ...extractBody, resources, text })).ok).toBe(false);
+    const v = await inspect();
+    expect(v.pending).toBeUndefined();
+    expect(v.usage.charged).toBe(0);
+    expect(await saved()).toEqual(empty);
+  });
+  it('从两篇所选笔记提取，任务证据和书签来源分别核对，本人可只保存任务', async () => {
+    const resources = await selection([quote + '\n' + A, own + '\n' + B]);
+    meetingPlan('request_approval', [candidate, ...mine.map((item) => ({ ...item, sourceCitation: 2 }))]);
+    const text = '从所选笔记提取我的待办和未收藏的链接';
+    const v = await (await runExtraction({ ...extractBody, resources, text })).json();
     expect(v.pending.previewOnly).toBeUndefined();
     expect(v.pending.items).toMatchObject([
       { kind: 'bookmark', url: A },
       { kind: 'bookmark', url: B },
+      { kind: 'todo', title: '核对合同', evidence: { quote, source: 1 }, selected: false },
       { kind: 'todo', title: '发报价', evidence: { quote: own, source: 2 }, selected: false },
+      { kind: 'todo', title: '整理反馈', evidence: { quote: own, source: 2 }, selected: false },
     ]);
-    expect((await send('respond', accept(v, [v.pending.items[2].id]))).status).toBe(200);
+    expect((await send('respond', accept(v, [v.pending.items[3].id]))).status).toBe(200);
     expect(await saved()).toEqual({ links: [], todos: ['发报价'] });
     expect(await jobs()).toEqual([]);
   });
@@ -1476,7 +1800,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     async (command) => {
       plan();
       const text = command + '：\n' + quote;
-      const v = await (await send('turns', { ...extractBody, text })).json();
+      const v = await (await runExtraction({ ...extractBody, text })).json();
       expect(v.pending).toMatchObject({ previewOnly: true, items: [{ evidence: { quote, source: 0 } }] });
       expect(JSON.stringify(completeClient.mock.calls[0])).not.toContain(quote);
       expect((await send('respond', accept(v))).status).toBe(409);
@@ -1609,6 +1933,16 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     expect((await send('respond', accept(next))).status).toBe(409);
     expect(await saved()).toEqual(empty);
   });
+  it('N11 同一引文的并列分工只提一项，混合稿整组拒绝且不扣工坊次数', async () => {
+    await join();
+    meetingPlan('request_approval', [mine[0]]);
+    const resources = await selection([minutesData]);
+    const r = await runExtraction({ ...extractBody, text: minutesText, resources });
+    expect(r.ok).toBe(false);
+    expect((await inspect()).pending).toBeUndefined();
+    expect(await uses()).toEqual([]);
+    expect(await saved()).toEqual(empty);
+  });
   it.each(['missing', 'repeated', 'unknown'])('混合意图 %s 不生成半张卡或消费权益', async (cause) => {
     await join();
     policy.mockImplementation((userId) => ({ userId, version: 1, mode: 'request_approval', tokenLimit: 30000 }));
@@ -1617,7 +1951,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     if (cause === 'unknown') tools.push(call('extract_todos', { sourceRef: 'message' }));
     completeClient.mockResolvedValueOnce(response(...tools));
     const resources = await selection([minutesData]);
-    expect((await send('turns', { ...extractBody, text: minutesText, resources })).ok).toBe(false);
+    expect((await runExtraction({ ...extractBody, text: minutesText, resources })).ok).toBe(false);
     expect((await inspect()).pending).toBeUndefined();
     expect(completeClient).toHaveBeenCalledTimes(1);
     expect(await uses()).toEqual([]);
@@ -1982,6 +2316,38 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       expect(view.automatic).toBeUndefined();
       expect(await saved()).toEqual({ todos: [], links: [] });
     });
+    it.each([
+      ['下面几件事都帮我记一下：校准天平、整理样本', ['校准天平', '整理样本']],
+      ['log Return projector,Check inventory', ['Return projector', 'Check inventory']],
+      ['核对清单以外的事情：寄样品、检查文档、联系客户一起记下来', ['寄样品', '检查文档', '联系客户']],
+      ['翻译「打印表格、归档资料」', ['打印表格', '归档资料']],
+      ['别替我新增校准天平、整理样本', ['校准天平', '整理样本']],
+    ])('H11 并列项只能逐字对照预览，自动档也不能把上下文解释成保存命令 %#', async (text, titles) => {
+      const window = await chooseAuto(await seed('auto_pilot'));
+      const v = await ask(
+        text,
+        [...titles].reverse().map((title) => todo(title)),
+        { window },
+      );
+      expect(v.pending).toMatchObject({
+        previewOnly: true,
+        items: titles.map((title) => ({ title, selected: false })),
+      });
+      expect((await send('respond', accept(v))).status).toBe(409);
+      expect(await saved()).toEqual(empty);
+      expect(completeClient).toHaveBeenCalledOnce();
+    });
+    it.each([{ approved: true }, { listId: 'north' }, { selected: true }, { operationId: randomUUID() }])(
+      'H11 模型伪造批准或目标不会得到提交卡 %#',
+      async (extra) => {
+        const window = await chooseAuto(await seed('auto_pilot'));
+        await ask('新增待办取快递', [call('propose_todo', { title: '取快递', ...extra })], { window });
+        const v = await inspect();
+        expect(v.pending).toBeUndefined();
+        expect(v.receipts).toBeUndefined();
+        expect(await saved()).toEqual(empty);
+      },
+    );
     it('P4-B 旧客户端不能从其他端继承自动写权限，伪造支持标记不能扩大批次', async () => {
       const window = await chooseAuto(await seed('auto_pilot'));
       delete window.supportsAutomatic;
@@ -2575,7 +2941,7 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
         .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'message', owner: 'self' })))
         .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates: [candidate] })));
       const view = await (
-        await send('turns', {
+        await runExtraction({
           ...extractBody,
           window: { ...extractBody.window, policyRevision: paused.revision, modeVersion: prefs.modeVersion },
         })

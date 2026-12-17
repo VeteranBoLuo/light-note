@@ -16,7 +16,7 @@ import { loadExplicitResourceEvidence } from '../aiSkill/resourceEvidence.js';
 import { bookmarkRows } from '../services/captureDraft/items.js';
 import { assignedAction } from './personalEvidence.js';
 import { aiSkillError } from '../aiSkill/errors.js';
-import { extractionRequest } from './resourceContract.js';
+import { extractionSource } from './resourceContract.js';
 import { currentResources } from './resourceQuery.js';
 import { canReview, prepareExtractionReview, reviewPreferences, selectionLinkTool } from './review.js';
 
@@ -87,10 +87,14 @@ function teamReading(prepared, sources) {
 }
 
 // 只从本轮明确指令绑定计费范围。原文不进入工具选择，历史对话、偏好和材料里的命令都不授予提取权限。
-export async function extractionScope(db, task, { original, supplements, extractionPayer }) {
-  const source = extractionRequest(original);
-  if (!source && !extractionPayer) return null;
+export async function extractionScope(db, task, context) {
+  const { original, supplements, billing, extractionPayer: legacy } = context;
+  const source = extractionSource(original);
+  if (!source && !billing && !legacy && !original.extractionApproval && !original.extractTodos) return null;
+  // 旧任务只能使用首次受理的付款记录。缺失、混杂或变更不得转入普通个人预算。
+  const extractionPayer = billing?.payer ?? legacy;
   if (!source || supplements.length || !['user', 'system'].includes(extractionPayer)) throw unavailable();
+  if (!billing && (original.extractionApproval || original.extractTodos)) throw unavailable();
   const { pasted, withLinks, previewOnly, team } = source;
   const { text, resources = [], window } = original;
   if (
@@ -106,13 +110,18 @@ export async function extractionScope(db, task, { original, supplements, extract
   // 已停保存时只给建议。生成核对卡途中停用仍由交付检查拦截，不能临时降级旧卡。
   const saveKeys = ['flow:save_todo/assistant', ...(withLinks ? ['flow:save_bookmark/assistant'] : [])];
   const suggestionsOnly = team || !permits(initialPolicy, saveKeys, task.capabilityRevision);
-  const command = pasted ? text.slice(0, text.length - pasted.length).trim() : text;
+  const command = original.extractTodos
+    ? '从本轮指定材料提取本人待办，仅预览。'
+    : pasted
+      ? text.slice(0, text.length - pasted.length).trim()
+      : text;
   const input = {
     instruction: team
       ? command
       : '仅提取明确由本人负责的待办。引文从本人主语开始，包含完整肯定句，标题直接摘取句中动作。负责人不明、已取消、否定或属于他人的事项不列入。',
     ...(pasted && { text: pasted }),
   };
+  if (original.extractTodos && !pasted) input.instruction += '\n本人对本次提取的补充要求：' + text;
   const member = extractionPayer === 'system';
   if (member && (resources.length > 3 || input.text?.length > AI_TODO_EXTRACTION_MEMBER_CHARS))
     throw unavailable('ASSISTANT_MEMBER_SCOPE');

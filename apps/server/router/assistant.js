@@ -53,6 +53,8 @@ function failure(res, error) {
     return res
       .status(409)
       .json({ code: error.code, message: '请单选可读取的文本文件并要求收藏全部链接', retryable: false });
+  if (error?.code === 'ASSISTANT_EXTRACTION_CONFIRM')
+    return res.status(409).json({ code: error.code, quote: error.quote, retryable: false });
   if (error?.code === 'ASSISTANT_EXTRACTION_UNAVAILABLE')
     return res.status(409).json({ code: error.code, message: '请提供完整原文或重新选择笔记', retryable: false });
   if (error?.code === 'ASSISTANT_DRAFT_INSTRUCTION')
@@ -172,8 +174,8 @@ export function createAssistantRouter({ policy = readAssistantPolicy, completeCl
         : req.body?.action === 'revise_ai'
           ? await beginTitleRevision(pool, req, policy)
           : await continueAssistantTask(pool, req, req.body, current.version);
+      if (supersededRunId) running.get(supersededRunId)?.abort();
       if (accepted) {
-        if (supersededRunId) running.get(supersededRunId)?.abort();
         const controller = new AbortController();
         running.set(task.runId, controller);
         const disconnected = () => {
