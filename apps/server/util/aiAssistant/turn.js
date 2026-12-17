@@ -402,7 +402,7 @@ export async function executeAssistantTurn(db, req, task, runtime) {
           const feedback = [];
           for (const call of output.calls) {
             const step = await reader.read(call);
-            if (!step) throw invalid();
+            if (!step) throw invalid('ASSISTANT_EXECUTION_UNVERIFIED');
             if (step.result) {
               if (step.result.kind === 'clarification' && supplements.length >= 3) throw invalid();
               return step.result;

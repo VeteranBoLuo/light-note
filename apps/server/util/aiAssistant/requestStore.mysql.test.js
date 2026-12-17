@@ -1008,6 +1008,49 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         ...tool(),
         toolCalls: [{ id: 'locate', type: 'function', function: { name, arguments: JSON.stringify(args) } }],
       });
+      it('超出本轮范围的资料序号不转为搜索，原请求零费用等待本人补充', async () => {
+        const input = { ...body, text: '请查看第十二份资料' };
+        const wait = await (await send('turns', input)).json();
+        expect(wait).toMatchObject({
+          state: 'waiting',
+          pending: { kind: 'clarification', reason: 'scope' },
+          usage: { held: 0, charged: 0, pending: false },
+        });
+        expect(await (await send('turns', input)).json()).toEqual(wait);
+        expect(completeClient).not.toHaveBeenCalled();
+        expect((await db.query('SELECT id FROM ai_executions'))[0]).toEqual([]);
+        completeClient
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(answer({ ...conclusion, refs: ['E1'] }));
+        const done = await (
+          await send('respond', {
+            requestId: input.requestId,
+            taskId: wait.taskId,
+            taskVersion: wait.taskVersion,
+            commandId: 'correct-position',
+            action: 'clarify',
+            pendingId: wait.pending.pendingId,
+            text: '第一份',
+          })
+        ).json();
+        expect(done).toMatchObject({ taskId: wait.taskId, state: 'completed', result: { items: [{ id: 'note-a' }] } });
+        expect(completeClient).toHaveBeenCalledTimes(2);
+      });
+
+      it('断线后才返回的合法调用提示查询原任务，不归为格式错误', async () => {
+        completeClient.mockImplementationOnce(async () => {
+          const [[task]] = await db.query(
+            "SELECT task_id AS taskId,run_id AS runId,user_id AS userId,task_version AS taskVersion FROM ai_assistant_tasks WHERE state='running'",
+          );
+          expect(await pauseAssistantRun(db, task, { disconnected: true })).toBe(true);
+          return reads('S1');
+        });
+        const result = await send('turns', body);
+        expect(result.status).toBe(503);
+        expect(await result.json()).toMatchObject({ code: 'ASSISTANT_INTERRUPTED' });
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+        expect(completeClient).toHaveBeenCalledOnce();
+      });
       it('选材在首轮外发前失效时提示重选，不能将旧资料传给模型', async () => {
         await db.query("UPDATE note SET revision=revision+1 WHERE id='note-b'");
         const reply = await send('turns', body);

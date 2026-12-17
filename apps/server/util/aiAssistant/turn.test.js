@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseAssistantResponse } from './turn.js';
+import { outsideSelection } from './ordinal.js';
 import { matchesTodayScope } from './todoQuery.js';
 import { titlePlan } from './draftReply.js';
 
@@ -71,4 +72,16 @@ it('只兼容完整 JSON 围栏，不从叙述文字或工具参数中提取 JSO
   for (const bad of ['引文' + content, content + '结束', content + content, '普通文字', content.slice(0, -1)])
     expect(() => parseAssistantResponse({ ...stop, content: bad })).toThrow();
   expect(() => parseAssistantResponse({ ...response, toolCalls: [call('c', '```\n' + args + '\n```')] })).toThrow();
+});
+
+it.each([
+  ['打开第４篇笔记', true],
+  ['第零条', true],
+  ['帮我读第十一份', true],
+  ['第2个', false],
+  ['查看第1篇', false],
+  ['找标题含第四篇的资料', false],
+  ['查第二十页', false],
+])('仅识别独立的选材序号 %s', (text, outside) => {
+  expect(outsideSelection(text, 2)).toBe(outside);
 });

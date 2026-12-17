@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ordinal } from './ordinal.js';
 
 // 一次回复只接受对当前卡片的一种明确变更。本人决定、范围和提醒都有独立入口。
 export const draftInstruction = z.string().trim().min(1).max(256);
@@ -7,14 +8,6 @@ export const pendingEdit = z.strictObject({
   positions: z.tuple([position, position]),
   title: z.string().trim().min(1).max(200).nullable(), // null 表示移出草稿
 });
-
-function ordinal(text) {
-  if (/^[1-9]\d{0,2}$/u.test(text)) return Number(text);
-  const digit = (s) => '一二三四五六七八九'.indexOf(s) + 1;
-  if (/^[一二三四五六七八九]$/u.test(text)) return digit(text);
-  const tens = /^([二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(text);
-  return tens ? (tens[1] ? digit(tens[1]) : 1) * 10 + (tens[2] ? digit(tens[2]) : 0) : 0;
-}
 
 function targets(items, ref) {
   // # 明确指全卡编号。未指明类型的自然序号同时检查全卡和每组，不能按可编辑性替本人消歧。

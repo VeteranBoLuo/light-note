@@ -1,3 +1,4 @@
+import { outsideSelection } from './ordinal.js';
 import { capabilityPolicy } from './capabilityPolicy.js';
 import { windowInput, preferences, bindWindow } from './window.js';
 import { Temporal } from '@js-temporal/polyfill';
@@ -130,11 +131,13 @@ export async function registerAssistantTurn(db, req, body, tokenLimit, policyRev
         ? 'system'
         : 'user'
       : undefined;
+    // 用户给出的序号已超出本次选集，不用模型查找。澄清与登记在同一事务中完成。
+    const clarify = data.resources && outsideSelection(data.text, data.resources.length);
     const { id: taskId, ...values } = insertData({
       userId,
       requestId,
       runId,
-      state: 'running',
+      state: clarify ? 'waiting' : 'running',
       tokenLimit,
       policyRevision,
       capabilityRevision: (await capabilityPolicy(conn, true)).revision,
@@ -155,7 +158,12 @@ export async function registerAssistantTurn(db, req, body, tokenLimit, policyRev
       throw failure('ASSISTANT_INDEPENDENT_ONLY', 400);
     if (prefs) await bindWindow(conn, task, data, prefs);
     await saveCommand(conn, taskId, '', 'start', hash, runId);
-    return { task, accepted: true };
+    if (clarify)
+      await conn.query(
+        "UPDATE ai_assistant_commands SET outcome='clarification',delivery_json=?,ended_at=NOW(3) WHERE task_id=? AND run_id=?",
+        [JSON.stringify({ kind: 'clarification', reason: 'scope' }), taskId, runId],
+      );
+    return { task, accepted: !clarify };
   });
 }
 
