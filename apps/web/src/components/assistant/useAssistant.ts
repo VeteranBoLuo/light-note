@@ -370,6 +370,25 @@ export function useAssistant() {
       last.memoryVersion === (meta.memory && !ignoreMemory.value ? meta.memoryVersion : null)
     );
   });
+  // 预览只取本人最近一条原话。即使当时没有手写记忆，也要校验版本，防止删除后重新带出。
+  const memoryPreview = computed(() => {
+    const meta = windowData.value;
+    const last = turns.value.at(-1);
+    const result = current.value?.result;
+    if (
+      !compatible.value ||
+      !meta ||
+      !['request_approval', 'auto_execute'].includes(meta.effectiveMode ?? '') ||
+      ignoreMemory.value ||
+      last?.messages.length !== 1 ||
+      result?.kind !== 'answer' ||
+      result.memoryPreviewVersion !== meta.memoryVersion
+    )
+      return;
+    const text = last.messages[0].trim();
+    if (!text || text === meta.memory) return;
+    return meta.memory ? meta.memory + '\n' + text : text;
+  });
   // 只有本人点“追问这篇笔记”才带上原引用。普通输入和手选材料都不会隐式复用资料。
   const replyNote = computed(() => {
     const task = current.value;
@@ -577,6 +596,7 @@ export function useAssistant() {
     beginSupplement,
     cancelReply,
     replying,
+    memoryPreview,
     replyNote,
     open,
     close,

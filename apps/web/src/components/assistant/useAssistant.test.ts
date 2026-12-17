@@ -83,6 +83,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const commands = () => requests.map((r) => r.body).filter(Boolean);
+it('记忆预览保留现有内容和本人完整原话，超限也不截断，切换范围即失效', async () => {
+  const { ui } = session;
+  state.memory = '保留旧偏好';
+  const text = '希望以后都用' + '中文'.repeat(510);
+  finish('test', text);
+  state.turns[0].memoryVersion = state.memoryVersion;
+  status.result = { kind: 'answer', text: '此处不是记忆正文', memoryPreviewVersion: state.memoryVersion };
+  await ui.open();
+  expect(ui.memoryPreview.value).toBe(state.memory + '\n' + text);
+  expect(commands()).toEqual([]);
+  ui.ignoreMemory.value = true;
+  expect(ui.memoryPreview.value).toBeUndefined();
+  ui.ignoreMemory.value = false;
+  ui.newTopic.value = true;
+  expect(ui.memoryPreview.value).toBeUndefined();
+});
+it.each(['stale', 'view', 'supplement', 'plain'])('记忆预览不使用过期或不对应的消息 %s', async (kind) => {
+  finish('test', '帮我记住');
+  if (kind === 'view') state.effectiveMode = 'view_only';
+  if (kind === 'supplement') state.turns[0].messages.push('新补充');
+  if (kind !== 'plain')
+    status.result = { kind: 'answer', text: '提示', memoryPreviewVersion: kind === 'stale' ? 1 : 4 };
+  await session.ui.open();
+  expect(session.ui.memoryPreview.value).toBeUndefined();
+});
 it('问法只追加在原稿末尾，保留换行和空格，超限时不截断原稿或示例', () => {
   expect(withExample('', question)).toBe(question);
   expect(withExample('先核对  ', question)).toBe('先核对  \n' + question);

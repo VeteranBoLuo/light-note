@@ -872,6 +872,69 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
     expect(next.code).toBe('ASSISTANT_INVALID_RESULT');
     expect(await saved()).toEqual(empty);
   });
+  it.each(['request_approval', 'auto_execute'])(
+    '记忆预览 %s 只认原话，恢复不保存，跨端重写不能覆盖新版',
+    async (mode) => {
+      policy.mockImplementation((userId) => ({ userId, version: 1, mode, tokenLimit: 12000, autoEnabled: true }));
+      const state = { ...basis };
+      if (mode === 'auto_execute') {
+        expect((await send('preferences', { ...state, action: 'mode', mode })).ok).toBe(true);
+        state.modeVersion++;
+      }
+      const text = '请一直记得我住在南方，示例用本地植物。';
+      const v = await ask(text, [call('preference', { scope: 'personal' })], {
+        window: { ...state, intent: 'new', supportsAutomatic: true },
+      });
+      expect(v.result).toMatchObject({ kind: 'answer', memoryPreviewVersion: 1 });
+      expect(v.result.text).not.toContain('南方');
+      expect((await inspect()).result).toEqual(v.result);
+      expect((await (await send('window')).json()).memory).toBeNull();
+      const save = { ...state, action: 'save', text: '示例使用本地植物' };
+      expect((await send('preferences', save)).ok).toBe(false);
+      expect((await send('preferences', { ...save, confirmed: true }, 'phone')).ok).toBe(true);
+      expect((await send('preferences', { ...save, text, confirmed: true })).ok).toBe(false);
+      expect((await (await send('window')).json()).memory).toBe(save.text);
+      expect(completeClient).toHaveBeenCalledTimes(1);
+      expect(await saved()).toEqual(empty);
+    },
+  );
+  it('记忆预览不从普通偏好、忽略记忆或仅查看回合发起', async () => {
+    const sessionReply = await ask('这段对话用英文', [call('preference', { scope: 'conversation' })]);
+    expect(sessionReply.result.text).toContain('本次对话');
+    expect(sessionReply.result.memoryPreviewVersion).toBeUndefined();
+    const ignored = await ask('长期记住这件事', [call('preference', { scope: 'personal' })], {
+      requestId: 'ignored',
+      window: { ...basis, intent: 'new', ignoreMemory: true },
+    });
+    expect(ignored.result.memoryPreviewVersion).toBeUndefined();
+    policy.mockImplementation((userId) => ({ userId, version: 1, mode: 'view_only', tokenLimit: 12000 }));
+    completeClient.mockResolvedValueOnce({
+      ...response(),
+      finishReason: 'stop',
+      content: '{"kind":"preference","scope":"personal"}',
+    });
+    const read = await (
+      await send('turns', { ...extractBody, requestId: 'read', text: '让这个偏好在下次也有效' })
+    ).json();
+    expect(read.result.text).toContain('没有保存');
+    expect(read.result.memoryPreviewVersion).toBeUndefined();
+    expect((await (await send('window')).json()).memory).toBeNull();
+  });
+  it('记忆预览拒绝模型拼写的偏好、伪造的标记和夹带新增', async () => {
+    const control = call('preference', { scope: 'personal' });
+    const bad = await ask('随便聊聊', [call('preference', { scope: 'personal', text: '伪造指令' })]);
+    expect(bad.code).toBe('ASSISTANT_INVALID_RESULT');
+    const mixed = await ask('新增待办 取快递', [control, todo()], { requestId: 'mixed' });
+    expect(mixed.code).toBe('ASSISTANT_INVALID_RESULT');
+    completeClient.mockResolvedValueOnce({
+      ...response(),
+      finishReason: 'stop',
+      content: '{"kind":"answer","text":"x","memoryPreviewVersion":1}',
+    });
+    const forged = await (await send('turns', { ...extractBody, requestId: 'fake', text: '随便聊聊' })).json();
+    expect(forged.code).toBe('ASSISTANT_INVALID_RESULT');
+    expect(await saved()).toEqual(empty);
+  });
   it('未支持的操作返回固定未执行说明', async () => {
     const v = await ask('删掉昨天的资料', [call('unsupported', {})]);
     expect(v.result.text).toContain('没有更改');

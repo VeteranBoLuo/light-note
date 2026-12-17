@@ -1,31 +1,34 @@
 <template>
   <section class="preferences">
     <div class="line">
-      <strong>{{ t('assistant.preferences') }}</strong>
+      <strong>{{ t(preview ? 'assistant.previewMemory' : 'assistant.preferences') }}</strong>
       <BButton type="text" @click="emit('close')">{{ t('assistant.back') }}</BButton>
     </div>
-    <p>{{ t('assistant.trial') }}</p>
-    <p v-if="value.mode !== (value.effectiveMode ?? 'view_only')">{{
-      t('assistant.effectiveMode', { mode: t('assistant.' + (value.effectiveMode ?? 'view_only')) })
-    }}</p>
-    <BButton
-      v-for="mode in modes"
-      :key="mode"
-      class="choice"
-      :type="mode === value.mode ? 'soft' : 'text'"
-      :aria-pressed="mode === value.mode"
-      :disabled="mode === 'auto_execute' && !value.automaticAvailable"
-      @click="change(mode)"
-    >
-      <span>{{ t('assistant.' + mode) }}</span>
-      <small>{{
-        t(
-          mode === 'auto_execute' && value.automaticAvailable
-            ? 'assistant.automaticHint'
-            : 'assistant.' + mode + 'Hint',
-        )
-      }}</small>
-    </BButton>
+    <template v-if="!preview">
+      <p>{{ t('assistant.trial') }}</p>
+      <p v-if="value.mode !== (value.effectiveMode ?? 'view_only')">{{
+        t('assistant.effectiveMode', { mode: t('assistant.' + (value.effectiveMode ?? 'view_only')) })
+      }}</p>
+      <BButton
+        v-for="mode in modes"
+        :key="mode"
+        class="choice"
+        :type="mode === value.mode ? 'soft' : 'text'"
+        :aria-pressed="mode === value.mode"
+        :disabled="mode === 'auto_execute' && !value.automaticAvailable"
+        @click="change(mode)"
+      >
+        <span>{{ t('assistant.' + mode) }}</span>
+        <small>{{
+          t(
+            mode === 'auto_execute' && value.automaticAvailable
+              ? 'assistant.automaticHint'
+              : 'assistant.' + mode + 'Hint',
+          )
+        }}</small>
+      </BButton>
+    </template>
+    <p v-else>{{ t('assistant.previewMemoryHint') }}</p>
     <div class="line">
       <strong>{{ t('assistant.memory') }}</strong>
       <span v-if="excess > 0" role="alert" class="length-error">{{ t('assistant.overLimit', { n: excess }) }}</span>
@@ -41,7 +44,7 @@
       :placeholder="t('assistant.exampleMemory')"
     />
     <div class="line">
-      <BButton v-if="value.memory" type="text" class="danger" @click="remove">{{
+      <BButton v-if="value.memory && !preview" type="text" class="danger" @click="remove">{{
         t('assistant.deleteMemory')
       }}</BButton>
       <BButton
@@ -61,10 +64,10 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import { assistantTextLimits, type AssistantWindow, type Mode, type Setting } from '@/api/assistantStatus';
-  const props = defineProps<{ value: AssistantWindow }>();
+  const props = defineProps<{ value: AssistantWindow; preview?: string }>();
   const emit = defineEmits<{ close: []; update: [setting: Setting] }>();
   const { t } = useI18n();
-  const memo = ref(props.value.memory || '');
+  const memo = ref(props.preview ?? props.value.memory ?? '');
   const excess = computed(() => memo.value.length - assistantTextLimits.memory);
   const modes: Mode[] = ['view_only', 'request_approval', 'auto_execute'];
   let active = true;

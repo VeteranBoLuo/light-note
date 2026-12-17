@@ -3782,6 +3782,8 @@ export default {
     automaticHint: '明确要求新增单条待办或收藏一个链接时直接保存，可含你指定的站内提醒。批量或提取的内容仍需确认。',
     automaticReceipt: '自动执行结果',
     memory: '个人记忆',
+    previewMemory: '预览并编辑记忆',
+    previewMemoryHint: '已将你这次的原话放在末尾。请编辑为想长期保留的偏好，返回不会保存。',
     memoryHint: '保存后，助手会在对话中参考这段文字。修改或删除会清除用过旧记忆的对话。',
     exampleMemory: '例如，先给结论，日期用年月日表示。',
     deleteMemory: '删除记忆',

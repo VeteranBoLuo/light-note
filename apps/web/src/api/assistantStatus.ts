@@ -77,7 +77,7 @@ export interface AssistantSnapshot {
   }>;
   pending?: Review | { kind: 'clarification'; reason: 'scope' | 'time'; pendingId: string; candidates?: MaterialHit[] };
   result?:
-    | { kind: 'answer'; text: string }
+    | { kind: 'answer'; text: string; memoryPreviewVersion?: number }
     | {
         kind: 'suggestions';
         team?: true;

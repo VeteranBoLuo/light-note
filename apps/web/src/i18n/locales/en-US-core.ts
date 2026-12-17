@@ -3941,6 +3941,8 @@ export default {
     automaticHint: 'Save one explicitly requested task or bookmark immediately, including a requested in-app reminder. Review batches and extracted items first.',
     automaticReceipt: 'Automatic save result',
     memory: 'Personal memory',
+    previewMemory: 'Review and edit memory',
+    previewMemoryHint: 'Your message is at the end. Edit the text to keep only your preferences. Going back discards these edits.',
     memoryHint: 'Saved text is used in your conversations. Changing or deleting it also removes turns that used the previous memory.',
     exampleMemory: 'For example, start with the conclusion.',
     deleteMemory: 'Delete memory',

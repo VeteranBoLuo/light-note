@@ -23,7 +23,7 @@
         size="small"
         :disabled="busy || Boolean(unresolved)"
         :aria-label="t('assistant.preferences')"
-        @click="pane = pane === 'preferences' ? 'chat' : 'preferences'"
+        @click="pane = pane === 'preferences' || pane === 'memory' ? 'chat' : 'preferences'"
         >{{ t('assistant.' + (windowData.effectiveMode ?? 'view_only')) }} ⌄</BButton
       >
       <BButton
@@ -38,8 +38,9 @@
     </template>
     <div class="assistant-inner" :class="{ mobile }">
       <AssistantPreferences
-        v-if="pane === 'preferences' && windowData"
+        v-if="windowData && (pane === 'preferences' || (pane === 'memory' && memoryPreview))"
         :value="windowData"
+        :preview="pane === 'memory' ? memoryPreview : undefined"
         @update="save"
         @close="pane = 'chat'"
       />
@@ -90,6 +91,13 @@
               type="soft"
               @click="add(replyNote)"
               >{{ t('assistant.askNote') }}</BButton
+            >
+            <BButton
+              v-if="memoryPreview && current?.taskId === turn.taskId && !busy && !unresolved"
+              size="small"
+              type="soft"
+              @click="pane = 'memory'"
+              >{{ t('assistant.previewMemory') }}</BButton
             >
             <AssistantReview
               v-if="current?.taskId === turn.taskId && card"
@@ -318,6 +326,7 @@
     beginSupplement,
     cancelReply,
     replying,
+    memoryPreview,
     replyNote,
     open: load,
     close,
@@ -332,7 +341,10 @@
   const maximized = ref(false);
   const width = ref(560);
   const fullscreen = computed(() => props.mobile || maximized.value);
-  const pane = ref<'chat' | 'preferences' | 'sources'>('chat');
+  const pane = ref<'chat' | 'preferences' | 'memory' | 'sources'>('chat');
+  watch(memoryPreview, () => {
+    if (pane.value === 'memory') pane.value = 'chat';
+  });
   const pickList = ref(false);
   const historyHint = useLoadingHint(() => loading.value, 'assistant.loading');
   const busy = computed(() => loading.value || sending.value || stopping.value);
