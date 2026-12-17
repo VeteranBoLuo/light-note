@@ -21,6 +21,7 @@ export type ReviewItem = {
 } & (
   | {
       kind: 'todo';
+      list?: { id: string; name: string };
       dueAt?: string;
       timezone?: string;
       reminder?: Reminder;
@@ -47,6 +48,7 @@ export type ReviewAction =
   | { action: 'revise'; instruction: string }
   | { action: 'revise'; targetId: string }
   | { action: 'revise_ai'; itemId: string; personalTokenLimit: 2048 }
+  | { action: 'revise'; itemId: string; listId: string | null }
   | { action: 'revise'; itemId: string; title: string }
   | { action: 'revise'; itemId: string; reminderQuote: string }
   | { action: 'retry_save' };
@@ -67,6 +69,8 @@ export interface AssistantSnapshot {
   retry?: Review;
   reason?: string;
   automatic?: true;
+  reconciling?: true;
+  excluded?: Array<{ position: number; reason: 'unselected' | 'already_saved' }>;
   receipts?: Array<{
     position: number;
     id: string;
@@ -75,7 +79,15 @@ export interface AssistantSnapshot {
     resourceId?: string;
     reminder?: Partial<Reminder> & { status: (typeof deliveries)[number] };
   }>;
-  pending?: Review | { kind: 'clarification'; reason: 'scope' | 'time'; pendingId: string; candidates?: MaterialHit[] };
+  pending?:
+    | Review
+    | {
+        kind: 'clarification';
+        reason: 'scope' | 'time';
+        pendingId: string;
+        candidates?: MaterialHit[];
+        supplement?: string;
+      };
   result?:
     | { kind: 'answer'; text: string; memoryPreviewVersion?: number }
     | {
@@ -130,7 +142,7 @@ function assistantHeaders(format: 'json' | 'stream' = 'json') {
 
 // 只展示当前端能完整说明的影响。未识别的版本或条目不可降级为普通的“继续”。
 const itemKeys = ['id', 'position', 'kind', 'title', 'selected', 'timezone', 'beforeTitle', 'shortenLimit'];
-const todoKeys = [...itemKeys, 'reminder', 'evidence', 'dueAt'];
+const todoKeys = [...itemKeys, 'reminder', 'evidence', 'dueAt', 'list'];
 const bookmarkKeys = [...itemKeys, 'url', 'saved', 'count', 'similar', 'source'];
 function validReminder(item: Partial<Reminder>) {
   return (
@@ -179,6 +191,15 @@ function validReview(v: Review, retry = false) {
             i.shortenLimit === 2048 &&
             (i.kind === 'todo' || (!i.saved && i.source !== 'file')))) &&
         ((i.kind === 'todo' &&
+          (i.list === undefined ||
+            (v.requireSelection === true &&
+              i.list &&
+              Object.keys(i.list).length === 2 &&
+              typeof i.list.id === 'string' &&
+              /^[a-zA-Z0-9_-]{1,36}$/.test(i.list.id) &&
+              typeof i.list.name === 'string' &&
+              i.list.name.trim().length > 0 &&
+              i.list.name.length <= 80)) &&
           (i.dueAt === undefined ||
             (v.requireSelection === true &&
               i.reminder === undefined &&
@@ -243,6 +264,24 @@ function validReplySource(ref: Material['ref'], coverage: string, items: Materia
     items.every((i) => i.type === 'note' && i.id === ref.id && i.revision === ref.revision)
   );
 }
+function validClarification(p: Extract<AssistantSnapshot['pending'], { kind: 'clarification' }>) {
+  if (typeof p.pendingId !== 'string' || !p.pendingId || !['scope', 'time'].includes(p.reason)) return false;
+  if (!p.candidates) return p.candidates === undefined && p.supplement === undefined;
+  return (
+    p.reason === 'scope' &&
+    Array.isArray(p.candidates) &&
+    p.candidates.length > 0 &&
+    p.candidates.length <= 16 &&
+    p.candidates.every(
+      (c) =>
+        c && ['note', 'bookmark'].includes(c.type) && typeof c.id === 'string' && c.id && typeof c.title === 'string',
+    ) &&
+    new Set(p.candidates.map((c) => c.type + ':' + c.id)).size === p.candidates.length &&
+    (p.supplement === undefined ||
+      (typeof p.supplement === 'string' && !!p.supplement.trim() && p.supplement.length <= assistantTextLimits.message))
+  );
+}
+
 function valid(value: unknown): value is AssistantSnapshot {
   const view = value as AssistantSnapshot;
   return (
@@ -307,12 +346,26 @@ function valid(value: unknown): value is AssistantSnapshot {
             i.title.length <= 200,
         ))) &&
     (view.pending === undefined ||
-      (view.state === 'waiting' && (view.pending?.kind === 'clarification' || validReview(view.pending)))) &&
+      (view.state === 'waiting' &&
+        (view.pending?.kind === 'clarification' ? validClarification(view.pending) : validReview(view.pending)))) &&
     (view.automatic === undefined ||
       (view.automatic === true &&
         ['completed', 'stopped'].includes(view.state) &&
         view.receipts?.length === 1 &&
         ['created', 'duplicate', 'name_conflict'].includes(view.receipts[0]?.status))) &&
+    (view.reconciling === undefined ||
+      (view.reconciling === true && !view.pending && !view.result && !view.retry && !view.receipts)) &&
+    (view.excluded === undefined ||
+      (Array.isArray(view.excluded) &&
+        Array.isArray(view.receipts) &&
+        !view.automatic &&
+        view.excluded.every(
+          (entry, index, items) =>
+            entry &&
+            orderedPosition(items, index) &&
+            ['already_saved', 'unselected'].includes(entry.reason) &&
+            !view.receipts?.some((r) => r?.position === entry.position),
+        ))) &&
     (view.receipts === undefined ||
       (Array.isArray(view.receipts) &&
         view.receipts.length > 0 &&
@@ -463,6 +516,12 @@ export type Setting =
   | { action: 'forget'; taskId: string; taskVersion: number };
 
 type Target = Pick<AssistantSnapshot, 'requestId' | 'taskId' | 'taskVersion'>;
+export type ExtractionQuote = { unit: 'workshop' | 'tokens'; limit: number; ref: string };
+export class ExtractionConfirmation extends Error {
+  constructor(readonly quote: ExtractionQuote) {
+    super('ASSISTANT_EXTRACTION_CONFIRM');
+  }
+}
 type Command =
   | {
       path: 'turns';
@@ -471,6 +530,8 @@ type Command =
         text: string;
         timeZone: string;
         protocolVersion: 2;
+        extractTodos?: true;
+        extractionApproval?: ExtractionQuote;
         window: Basis & {
           intent: 'new' | 'reply' | 'switch';
           ignoreMemory: boolean;
@@ -490,9 +551,16 @@ type Command =
               action: 'clarify';
               pendingId: string;
               text: string;
-              selection?: MaterialKey;
               listId?: string;
               supportsAutomatic?: true;
+            }
+          | {
+              action: 'clarify';
+              pendingId: string;
+              selection: MaterialKey;
+              position: number;
+              confirmSupplement?: true;
+              allowContent?: true;
             }
           | { action: 'amend'; text: string; listId?: string }
         );
@@ -514,6 +582,19 @@ async function request(path: Command['path'] | 'entry' | 'material' | 'guide', s
   if (res.status === 429) throw Error('ASSISTANT_QUOTA');
   const data = await res.json();
   if (signal.aborted || currentAccount() !== owner) throw Error('ASSISTANT_UNAVAILABLE');
+  if (path === 'turns' && res.status === 409 && data?.code === 'ASSISTANT_EXTRACTION_CONFIRM') {
+    const q = data.quote;
+    if (
+      !q ||
+      !Number.isSafeInteger(q.limit) ||
+      q.limit <= 0 ||
+      !(q.unit === 'tokens' || (q.unit === 'workshop' && q.limit === 1)) ||
+      typeof q.ref !== 'string' ||
+      !/^[a-f0-9]{64}$/u.test(q.ref)
+    )
+      throw Error('ASSISTANT_CONFLICT');
+    throw new ExtractionConfirmation({ unit: q.unit, limit: q.limit, ref: q.ref });
+  }
   if (!res.ok)
     throw Error(
       [400, 403, 404, 409].includes(res.status) || (res.status === 503 && data?.code === 'ASSISTANT_INVALID_RESULT')

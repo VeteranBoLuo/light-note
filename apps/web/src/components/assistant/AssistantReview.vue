@@ -5,7 +5,7 @@
         t(
           card.choice
             ? 'assistant.whichItem'
-            : editing
+            : choosingList ? 'assistant.changeList' : editing
               ? 'assistant.editDraft'
               : retry
                 ? 'assistant.remaining'
@@ -14,7 +14,10 @@
                   : 'assistant.reviewTitle',
         )
       }}</strong>
-      <span v-if="!replying && !card.choice && !editing && !retry && multiple && !card.previewOnly" class="count">
+      <span
+        v-if="!replying && !card.choice && !editing && !choosingList && !retry && multiple && !card.previewOnly"
+        class="count"
+      >
         {{ t('assistant.reviewCount', { n: form.selected.length, total: eligible.length }) }}
       </span>
     </div>
@@ -33,6 +36,9 @@
           <span class="kind">{{ candidateLabel(item) }}</span>
           <strong
             ><bdi>{{ item.title }}</bdi></strong
+          >
+          <small v-if="item.kind === 'todo' && item.list"
+            ><bdi>{{ item.list.name }}</bdi> · {{ item.list.id }}</small
           >
           <small v-if="item.kind === 'bookmark' && item.title !== item.url">{{ item.url }}</small>
         </div>
@@ -53,6 +59,23 @@
           t('assistant.discardRevision')
         }}</BButton>
       </footer>
+    </template>
+    <template v-else-if="choosingList && choosingList.kind === 'todo'">
+      <strong
+        >#{{ choosingList.position }} · <bdi>{{ choosingList.title }}</bdi></strong
+      >
+      <AssistantSources
+        lists-only
+        :policy-revision="policyRevision"
+        :selected="[]"
+        :allow-file="false"
+        :destination="{ id: choosingList.list?.id, busy }"
+        @picked="(source) => source.kind === 'list' && setDestination(source.id)"
+        @close="listItem = ''"
+      />
+      <BButton v-if="choosingList.list" type="text" :disabled="busy" @click="setDestination(null)">{{
+        t('assistant.clearList')
+      }}</BButton>
     </template>
     <template v-else-if="reminder && (reschedule || form.newTime !== undefined)">
       <p>{{ card.items[0].title }}</p>
@@ -187,6 +210,23 @@
             {{ t('assistant.draftDeadline', { time: item.dueAt.slice(0, 16), zone: item.timezone }) }}
           </small>
           <small v-else>{{ t('assistant.noTime') }}</small>
+          <small v-if="item.kind === 'todo'" class="destination">
+            <span
+              >{{ t('assistant.lists') }} · <bdi>{{ item.list?.name ?? t('assistant.unassigned') }}</bdi></span
+            >
+            <BButton
+              v-if="!retry && !replying"
+              size="small"
+              type="text"
+              :disabled="busy"
+              :aria-label="t('assistant.changeList') + ' #' + item.position"
+              @click="listItem = item.id"
+              >{{ t('assistant.changeList') }}</BButton
+            >
+            <small v-if="item.list" :title="item.list.id">{{
+              item.list.id.length > 12 ? item.list.id.slice(0, 4) + '…' + item.list.id.slice(-6) : item.list.id
+            }}</small>
+          </small>
         </div>
         <small v-if="saved(item)">{{ t('assistant.saveStatus.duplicate') }}</small>
         <BButton
@@ -239,6 +279,7 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import AssistantSources from './AssistantSources.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
@@ -250,7 +291,13 @@
     type ReviewItem,
   } from '@/api/assistantStatus';
   const { t } = useI18n();
-  const props = defineProps<{ card: Review; retry: boolean; busy: boolean; reschedule: boolean }>();
+  const props = defineProps<{
+    card: Review;
+    policyRevision: number;
+    retry: boolean;
+    busy: boolean;
+    reschedule: boolean;
+  }>();
   const form = defineModel<ReviewForm>({ required: true });
   const titleExcess = computed(() => form.value.title.length - assistantTextLimits.title);
   const emit = defineEmits<{ decide: [action: ReviewAction, decisionId: string]; refresh: [] }>();
@@ -282,6 +329,15 @@
     eligible.value.filter((i) => !multiple.value || form.value.selected.includes(i.id)).map((i) => i.id),
   );
   const editing = computed(() => !props.retry && eligible.value.find((i) => i.id === form.value.editing));
+  const listItem = ref('');
+  const choosingList = computed(() =>
+    props.retry ? undefined : eligible.value.find((item) => item.id === listItem.value && item.kind === 'todo'),
+  );
+  function setDestination(listId: string | null) {
+    const item = choosingList.value;
+    if (item && item.kind === 'todo' && (item.list?.id ?? null) !== listId)
+      choose({ action: 'revise', itemId: item.id, listId });
+  }
   const expired = ref(false);
   watch(expired, (value) => {
     if (value && replying.value) form.value.instruction = undefined;
@@ -398,6 +454,15 @@
     :deep(.b_btn) {
       flex-shrink: 0;
     }
+  }
+  .destination,
+  .review-card > strong,
+  .info {
+    overflow-wrap: anywhere;
+  }
+  .review-card :deep(.choices) {
+    height: auto;
+    max-height: .ui-layout(320px) [];
   }
   .info strong {
     font-weight: 600;

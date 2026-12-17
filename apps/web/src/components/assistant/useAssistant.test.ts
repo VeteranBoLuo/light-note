@@ -265,7 +265,7 @@ it('首包前本人停止仅使用原号和新命令号，晚到的回答不覆�
   expect(ui.pendingText.value).toBe('');
   expect(ui.sending.value).toBe(false);
 });
-it('同名材料须明确选择，补充使用原任务凭证，不能携带新授权', async () => {
+it.each([true, false])('同名材料须明确选择，补充使用原任务凭证，不能携带新授权，已点选 %s', async (picked) => {
   const { ui } = session;
   finish('A');
   const item = { type: 'note' as const, id: 'abc' };
@@ -277,10 +277,8 @@ it('同名材料须明确选择，补充使用原任务凭证，不能携带新�
   };
   await ui.open();
   ui.text.value = '选第一项';
-  ui.beginSupplement();
-  await ui.submit();
-  expect(commands()).toHaveLength(0);
-  ui.beginSupplement(item);
+  ui.beginSupplement(picked ? item : undefined);
+  expect(ui.canExtract.value).toBe(false);
   await ui.submit();
   expect(commands()).toEqual([
     {
@@ -288,13 +286,124 @@ it('同名材料须明确选择，补充使用原任务凭证，不能携带新�
       taskId: 'task-A',
       taskVersion: 1,
       action: 'clarify',
-      selection: item,
       text: '选第一项',
       pendingId: 'p1',
       commandId: expect.any(String),
     },
   ]);
 });
+it.each([
+  ['我选择第 1 项', undefined, true],
+  ['I choose item 1', undefined, true],
+  ['我选择第 1 项', '以最新交期为准，给我摘要', false],
+  ['I choose item 1', 'I changed my mind. Only show the title.', false],
+])('自动点选文案与本人另写的补充分开发送 %#', async (label, edit, only) => {
+  const { ui } = session;
+  finish('A');
+  const item = { type: 'note' as const, id: 'abc' };
+  status = {
+    ...status,
+    state: 'waiting',
+    result: undefined,
+    pending: { kind: 'clarification', pendingId: 'p1', reason: 'scope', candidates: [{ ...item, title: '纪要' }] },
+  };
+  await ui.open();
+  ui.beginSupplement(item, label);
+  if (edit) ui.text.value = edit;
+  await ui.submit();
+  const [sent] = commands();
+  expect(sent.text).toBe(edit);
+  expect(sent.selection).toEqual(only ? item : undefined);
+  expect(sent.position).toBe(only ? 1 : undefined);
+  expect(sent.allowContent).toBeUndefined();
+  expect(sent.supportsAutomatic).toBeUndefined();
+});
+
+it.each(['原样', '编辑再改回'])('跨端恢复补充后仅原样点选可确认，%s', async (mode) => {
+  const { ui } = session;
+  finish('A');
+  const item = { type: 'note' as const, id: 'abc' };
+  const supplement = '换一份看标题';
+  status = {
+    ...status,
+    state: 'waiting',
+    result: undefined,
+    pending: {
+      kind: 'clarification',
+      pendingId: 'p2',
+      reason: 'scope',
+      supplement,
+      candidates: [{ ...item, title: '纪要' }],
+    },
+  };
+  await ui.open();
+  expect(ui.current.value?.pending).toMatchObject({ supplement });
+  const label = '我选择第 1 项';
+  ui.beginSupplement(item, label);
+  if (mode === '编辑再改回') {
+    ui.text.value = '新的指令';
+    ui.text.value = label;
+  }
+  await ui.submit(mode === '原样' ? 'read' : undefined);
+  const [sent] = commands();
+  if (mode === '原样') {
+    expect(sent.allowContent).toBe(true);
+    expect(sent).toMatchObject({ pendingId: 'p2', selection: item, position: 1, confirmSupplement: true });
+    expect(sent.text).toBeUndefined();
+  } else {
+    expect(sent.text).toBe(label);
+    expect(sent.selection).toBeUndefined();
+    expect(sent.confirmSupplement).toBeUndefined();
+  }
+});
+
+it.each(['同意', '关闭重开', '改内容', '忽略记忆', '丢失执行回包', '丢失询价回包', '非法单位'])(
+  '专项费用仅确认本轮有效报价，%s',
+  async (change) => {
+    const { ui } = session;
+    const quote = { unit: change === '非法单位' ? 'other' : 'tokens', limit: 30000, ref: 'a'.repeat(64) };
+    intercept = (path, body) => {
+      if (path !== 'turns') return;
+      if (!body.extractionApproval) {
+        if (change === '丢失询价回包') return Promise.reject(Error('offline'));
+        return Promise.resolve(Response.json({ code: 'ASSISTANT_EXTRACTION_CONFIRM', quote }, { status: 409 }));
+      }
+      if (change === '丢失执行回包') {
+        finish(body.requestId, body.text);
+        return Promise.reject(Error('offline'));
+      }
+    };
+    await ui.open();
+    ui.text.value = question;
+    const offer = await ui.submit('extractTodos');
+    expect(commands()).toHaveLength(1);
+    expect(commands()[0]).toMatchObject({ extractTodos: true, text: question });
+    expect(commands()[0].extractionApproval).toBeUndefined();
+    if (change === '非法单位' || change === '丢失询价回包') {
+      expect(offer).toBeUndefined();
+      expect(ui.text.value).toBe(question);
+      expect(ui.unresolved.value).toBeFalsy();
+      return;
+    }
+    if (!offer) throw Error('missing quote');
+    expect(offer.quote).toEqual(quote);
+    if (change === '关闭重开') {
+      ui.close();
+      await ui.open();
+    }
+    if (change === '改内容') ui.text.value += '明天';
+    if (change === '忽略记忆') ui.ignoreMemory.value = true;
+    await offer.start();
+    await offer.start();
+    if (change === '同意' || change === '丢失执行回包') {
+      expect(commands()).toHaveLength(2);
+      expect(commands()[1]).toEqual({ ...commands()[0], extractionApproval: quote });
+      expect(ui.current.value?.state).toBe('completed');
+      expect(ui.unresolved.value).toBeFalsy();
+    } else expect(commands()).toHaveLength(1);
+  },
+);
+
 it.each(['version', 'pending', 'removed'])('重开窗口后不把旧选择带到已变化的任务 %s', async (change) => {
   const { ui } = session;
   finish('A');
@@ -584,6 +693,66 @@ it.each(['expired', 'view_only', 'mode', 'invalid', 'preselected', 'hiddenImpact
     expect(commands()).toEqual([]);
   },
 );
+it('S4 清单选择只修改本人指定的待办，换卡清空勾选，旧端决定不能提交', async () => {
+  const { ui } = session;
+  const card = showReview();
+  await ui.open();
+  ui.reviewForm.value.selected = [idB];
+  const pick = { action: 'revise' as const, itemId: idB, listId: 'south' };
+  await ui.decide({ ...pick, itemId: idA }, card.decisionId);
+  await ui.decide({ ...pick, listId: '  ' }, card.decisionId);
+  await ui.decide({ ...pick, listId: null }, card.decisionId);
+  expect(commands()).toEqual([]);
+  intercept = (path) => {
+    if (path !== 'respond') return;
+    status = {
+      ...status,
+      taskVersion: 2,
+      stateVersion: 3,
+      pending: {
+        ...card,
+        decisionId: 'decision-B',
+        reviewHash: 'e'.repeat(64),
+        requireSelection: true,
+        items: card.items.map((i, index) =>
+          index ? { ...i, id: 'f'.repeat(64), list: { id: 'south', name: '收件' } } : i,
+        ),
+      },
+    };
+    return Promise.resolve(Response.json(status));
+  };
+  await ui.decide(pick, card.decisionId);
+  expect(ui.card.value?.items[1]).toMatchObject({ list: { id: 'south', name: '收件' } });
+  expect(ui.reviewForm.value.selected).toEqual([]);
+  await ui.decide({ action: 'approve', selectedIds: [idB] }, card.decisionId);
+  await ui.decide({ action: 'approve', selectedIds: [idB] }, 'decision-B');
+  expect(commands()).toEqual([
+    expect.objectContaining({ ...pick, decisionId: card.decisionId, reviewHash: card.reviewHash }),
+  ]);
+});
+it.each(['缺名称', '未换卡', '未知影响', '书签'])('S4 拒绝无法核对的清单卡 %s', async (fault) => {
+  const card = showReview();
+  const list = { id: 'south', name: fault === '缺名称' ? ' ' : '收件', ...(fault === '未知影响' && { write: true }) };
+  Object.assign(card.items[fault === '书签' ? 0 : 1], { list });
+  if (fault !== '未换卡') Object.assign(card, { requireSelection: true });
+  await session.ui.open();
+  expect(session.ui.card.value).toBeUndefined();
+  await session.ui.decide({ action: 'approve', selectedIds: [idB] }, card.decisionId);
+  expect(commands()).toEqual([]);
+});
+it('S4 待核实不重新规划或重新保存', async () => {
+  const { ui } = session;
+  showReview();
+  state.turns[0].state = 'paused';
+  status = { ...status, state: 'paused', pending: undefined, reconciling: true };
+  await ui.open();
+  expect(ui.current.value?.reconciling).toBe(true);
+  ui.beginSupplement();
+  expect(ui.supplement.value).toBe(false);
+  await ui.resume();
+  await ui.decide({ action: 'retry_save' }, 'decision-A');
+  expect(commands()).toEqual([]);
+});
 it('已保存一项的暂停任务不能通过模型继续，也不能直接改选。继续只发送原决定', async () => {
   const { ui } = session;
   const card = showReview();

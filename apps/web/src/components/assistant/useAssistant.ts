@@ -5,6 +5,7 @@ import {
   createAssistantWindow,
   createAssistantObserver,
   sendAssistant,
+  ExtractionConfirmation,
   type AssistantWindow,
   type AssistantSnapshot,
   type Material,
@@ -95,6 +96,21 @@ export function useAssistant() {
   const supplementTarget = shallowRef<{ taskId: string; taskVersion: number; pendingId?: string }>();
   const supplement = computed(() => !!supplementTarget.value);
   const selection = ref<MaterialKey>();
+  const canExtract = computed(
+    () =>
+      !supplement.value &&
+      sources.value.length <= 10 &&
+      sources.value.every((s) => s.kind === 'material' && s.ref.type === 'note' && !s.parent),
+  );
+  // 只认本地点击事件。即使编辑后又输入相同的显示文案，也属于手写补充。
+  const pickedPosition = ref<number>();
+  watch(
+    text,
+    () => {
+      pickedPosition.value = undefined;
+    },
+    { flush: 'sync' },
+  );
   const lifetime = new AbortController();
   let originalVersion = 0;
   let resolvingText = false;
@@ -131,6 +147,7 @@ export function useAssistant() {
   function matchesSupplement(task: AssistantSnapshot) {
     const bound = supplementTarget.value;
     return (
+      !task.reconciling &&
       !task.receipts &&
       task.pending?.kind !== 'review' &&
       bound?.taskId === task.taskId &&
@@ -140,16 +157,28 @@ export function useAssistant() {
   }
   function beginSupplement(item?: MaterialKey, message?: string) {
     const task = current.value;
-    if (!task || task.receipts || task.pending?.kind === 'review' || (!task.pending && task.state !== 'paused')) return;
+    if (
+      !task ||
+      task.reconciling ||
+      task.receipts ||
+      task.pending?.kind === 'review' ||
+      (!task.pending && task.state !== 'paused')
+    )
+      return;
     supplementTarget.value = { taskId: task.taskId, taskVersion: task.taskVersion, pendingId: task.pending?.pendingId };
     selection.value = item;
-    if (message) text.value = message;
+    if (item && message && (pickedPosition.value || !text.value.trim())) {
+      text.value = message;
+      pickedPosition.value =
+        (task.pending?.candidates?.findIndex((c) => c.type === item.type && c.id === item.id) ?? -1) + 1;
+    } else pickedPosition.value = undefined;
     sources.value = [];
     newTopic.value = false;
   }
   function cancelReply() {
     if (selection.value) text.value = '';
     selection.value = undefined;
+    pickedPosition.value = undefined;
     supplementTarget.value = undefined;
     sources.value = [];
   }
@@ -306,11 +335,19 @@ export function useAssistant() {
     }
   }
 
-  async function execute(command: Command, originalText = '') {
+  async function execute(
+    command: Command,
+    originalText = '',
+  ): Promise<{ quote: ExtractionConfirmation['quote']; start: () => Promise<void> } | void> {
     if (sending.value || loading.value || stopping.value || unresolved.value || !windowData.value || !visible.value)
       return;
     const ticket = ++commandVersion;
     const id = command.body.requestId;
+    const parent = activeId.value;
+    const basis = windowData.value;
+    const inputs = () =>
+      JSON.stringify([text.value, sources.value, newTopic.value, ignoreMemory.value, supplementTarget.value]);
+    const initial = inputs();
     watching++;
     observer.stop();
     activeId.value = id;
@@ -325,12 +362,43 @@ export function useAssistant() {
       if (originalText) clearDraft();
     } catch (e) {
       if (ticket !== commandVersion) return;
+      if (e instanceof ExtractionConfirmation && command.path === 'turns' && !command.body.extractionApproval) {
+        activeId.value = parent;
+        if (!visible.value || windowData.value !== basis || inputs() !== initial) return;
+        // 费用提示不登记任务。仅本次本人确认可发出原请求，关闭、换端、编辑、恢复均不续发。
+        return {
+          quote: e.quote,
+          start: async () => {
+            if (
+              ticket !== commandVersion ||
+              !visible.value ||
+              document.visibilityState === 'hidden' ||
+              windowData.value !== basis ||
+              activeId.value !== parent ||
+              inputs() !== initial
+            )
+              return;
+            await execute({ path: 'turns', body: { ...command.body, extractionApproval: e.quote } }, originalText);
+          },
+        };
+      }
       const code = (e as Error).message;
       if (code === 'ASSISTANT_REMINDER_TIME' || code === 'ASSISTANT_DRAFT_INSTRUCTION') {
         error.value = code === 'ASSISTANT_REMINDER_TIME' ? 'invalidReminder' : 'invalidInstruction';
         return;
       }
       failure = commandErrors.get(code) ?? 'interrupted';
+      if (
+        failure === 'interrupted' &&
+        command.path === 'turns' &&
+        command.body.extractTodos &&
+        !command.body.extractionApproval
+      ) {
+        // 显式询价在服务端不产生执行。回包丢失时可重新询价，不能把草稿卡在不存在的任务上。
+        activeId.value = parent;
+        error.value = failure;
+        return;
+      }
     } finally {
       if (ticket === commandVersion) {
         sending.value = false;
@@ -418,10 +486,13 @@ export function useAssistant() {
       source.ref.revision === note.ref.revision
     );
   });
-  async function submit() {
+  async function submit(action?: 'extractTodos' | 'read') {
+    const extractTodos = action === 'extractTodos';
+    if (action === 'read' && (!pickedPosition.value || selection.value?.type !== 'note')) return;
     const meta = windowData.value;
     const message = text.value.trim();
     if (!meta || !message || text.value.length > assistantTextLimits.message) return;
+    if (extractTodos && !canExtract.value) return;
     const automatic =
       meta.effectiveMode === 'auto_execute' && meta.automaticAvailable ? { supportsAutomatic: true as const } : {};
     if (
@@ -440,20 +511,31 @@ export function useAssistant() {
       if (!task || !matchesSupplement(task) || sources.value.some((s) => s.kind === 'material')) return;
       const base = { ...target(task), commandId: requestUuid(), text: message, ...(list ? { listId: list.id } : {}) };
       if (task.pending?.kind === 'clarification') {
-        if (task.pending.candidates?.length && !selection.value) return;
-        return execute(
-          {
-            path: 'respond',
-            body: {
-              ...base,
-              ...automatic,
-              action: 'clarify',
-              pendingId: task.pending.pendingId,
-              selection: selection.value,
+        const { pendingId, candidates, supplement: extra } = task.pending;
+        if (candidates?.length) {
+          const choice = selection.value;
+          if (list) return;
+          const position = pickedPosition.value;
+          const item = position && candidates[position - 1];
+          if (position !== undefined && (!item || item.type !== choice?.type || item.id !== choice.id)) return;
+          const details =
+            position && choice
+              ? {
+                  selection: choice,
+                  position,
+                  ...(extra && { confirmSupplement: true as const }),
+                  ...(action === 'read' && { allowContent: true as const }),
+                }
+              : { text: message };
+          return execute(
+            {
+              path: 'respond',
+              body: { ...target(task), commandId: base.commandId, action: 'clarify', pendingId, ...details },
             },
-          },
-          message,
-        );
+            message,
+          );
+        }
+        return execute({ path: 'respond', body: { ...base, ...automatic, action: 'clarify', pendingId } }, message);
       }
       if (task.state === 'paused') return execute({ path: 'respond', body: { ...base, action: 'amend' } }, message);
       return;
@@ -466,6 +548,7 @@ export function useAssistant() {
         body: {
           requestId: requestUuid(),
           protocolVersion: 2,
+          ...(extractTodos && { extractTodos: true as const }),
           text: message,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           window: {
@@ -475,8 +558,10 @@ export function useAssistant() {
             topicVersion,
             ignoreMemory: ignoreMemory.value,
             ...automatic,
-            intent: newTopic.value ? 'switch' : replying.value ? 'reply' : 'new',
-            ...(replying.value && task ? { replyTo: { taskId: task.taskId, taskVersion: task.taskVersion } } : {}),
+            intent: newTopic.value ? 'switch' : replying.value && !extractTodos ? 'reply' : 'new',
+            ...(replying.value && !extractTodos && task
+              ? { replyTo: { taskId: task.taskId, taskVersion: task.taskVersion } }
+              : {}),
           },
           ...(list ? { listIds: [list.id] } : resources.length ? { resources } : {}),
         },
@@ -526,7 +611,14 @@ export function useAssistant() {
     if (choice.action === 'revise' && 'itemId' in choice) {
       const item = eligible.find((i) => i.id === choice.itemId);
       if (!item) return;
-      if ('reminderQuote' in choice) {
+      if ('listId' in choice) {
+        if (
+          item.kind !== 'todo' ||
+          (item.list?.id ?? null) === choice.listId ||
+          (choice.listId !== null && !/^[a-zA-Z0-9_-]{1,36}$/.test(choice.listId))
+        )
+          return;
+      } else if ('reminderQuote' in choice) {
         if (item.kind !== 'todo' || !item.reminder || !choice.reminderQuote.trim()) return;
       } else if (!choice.title.trim() || choice.title.length > assistantTextLimits.title) return;
     }
@@ -538,7 +630,7 @@ export function useAssistant() {
   }
   function resume() {
     const task = current.value;
-    if (task?.state === 'paused' && !task.receipts)
+    if (task?.state === 'paused' && !task.reconciling && !task.receipts)
       return execute({ path: 'respond', body: { ...target(task), action: 'continue', commandId: requestUuid() } });
   }
   async function stop() {
@@ -592,6 +684,8 @@ export function useAssistant() {
     newTopic,
     awaiting,
     supplement,
+    canExtract,
+    pickedPosition,
     selection,
     beginSupplement,
     cancelReply,

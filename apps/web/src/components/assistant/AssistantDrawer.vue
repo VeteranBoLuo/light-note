@@ -100,11 +100,12 @@
               >{{ t('assistant.previewMemory') }}</BButton
             >
             <AssistantReview
-              v-if="current?.taskId === turn.taskId && card"
+              v-if="current?.taskId === turn.taskId && card && windowData"
               :key="card.decisionId"
               v-model="reviewForm"
               :card="card"
               :retry="!!current.retry"
+              :policy-revision="windowData.policyRevision"
               :reschedule="current.reason === 'reminder_past'"
               :busy="busy || !!unresolved"
               @decide="decide"
@@ -120,7 +121,9 @@
               >
                 {{ t(turn.state === 'waiting' ? 'assistant.waiting' : 'assistant.check') }}
               </BButton>
-              <template v-else-if="!sending && ['paused', 'waiting', 'running'].includes(current.state)">
+              <template
+                v-else-if="!sending && !current.reconciling && ['paused', 'waiting', 'running'].includes(current.state)"
+              >
                 <BButton
                   v-if="current.state === 'paused' && !current.receipts"
                   type="soft"
@@ -132,8 +135,7 @@
                   v-if="
                     !current.receipts &&
                     !supplement &&
-                    (current.state === 'paused' ||
-                      (current.pending?.kind === 'clarification' && !current.pending.candidates?.length))
+                    (current.state === 'paused' || current.pending?.kind === 'clarification')
                   "
                   type="soft"
                   :disabled="busy"
@@ -237,7 +239,7 @@
             :aria-invalid="messageExcess > 0"
             :submit-on-enter="!mobile"
             :placeholder="t(supplement ? 'assistant.supplement' : 'assistant.placeholder')"
-            @enter="send"
+            @enter="send()"
           />
           <div v-if="messageExcess > 0" role="alert" class="length-error">{{
             t('assistant.overLimit', { n: messageExcess })
@@ -257,16 +259,34 @@
               @click="showSources(false)"
               >{{ t('assistant.pick') }}</BButton
             >
+            <BButton v-if="canExtract" type="text" size="small" :disabled="!canSend" @click="send('extractTodos')">{{
+              t('assistant.extractAction')
+            }}</BButton>
             <BCheckbox v-if="windowData.memory && !supplement" v-model:checked="ignoreMemory">{{
               t('assistant.ignore')
             }}</BCheckbox>
+            <template v-if="pickedPosition">
+              <BButton size="small" type="soft" :disabled="!canSend" @click="send()">
+                {{ t('assistant.onlyTitle') }}
+              </BButton>
+              <BButton
+                v-if="selection?.type === 'note'"
+                size="small"
+                type="primary"
+                :disabled="!canSend"
+                @click="send('read')"
+              >
+                {{ t('assistant.readSelected') }}
+              </BButton>
+            </template>
             <BButton
+              v-else
               type="primary"
               class="send"
               icon-only
               :disabled="!canSend"
               :aria-label="t('assistant.send')"
-              @click="send"
+              @click="send()"
             >
               <SvgIcon :src="icon.ai.scrollUp" :size="18" />
             </BButton>
@@ -321,6 +341,8 @@
     ignoreMemory,
     newTopic,
     awaiting,
+    canExtract,
+    pickedPosition,
     supplement,
     selection,
     beginSupplement,
@@ -382,11 +404,7 @@
       messageExcess.value <= 0 &&
       text.value.trim() &&
       !busy.value &&
-      (!supplement.value ||
-        (current.value &&
-          (current.value.pending?.kind !== 'clarification' ||
-            !current.value.pending.candidates?.length ||
-            selection.value))),
+      (!supplement.value || current.value),
     ),
   );
   let position: number | undefined;
@@ -504,12 +522,27 @@
     await decide({ action: 'revise', instruction }, card.value.decisionId);
     if (error.value === 'invalidInstruction') revisionInput.value?.focus();
   }
-  async function send() {
+  async function send(action?: 'extractTodos' | 'read') {
     if (!canSend.value) return;
-    const work = submit();
+    const work = submit(action);
     jump();
-    await work;
+    const offer = await work;
     jump();
+    if (offer && props.open) {
+      const { quote, start } = offer;
+      Alert.alert({
+        title: t('assistant.extractAction'),
+        content: t(quote.unit === 'workshop' ? 'assistant.extractMember' : 'assistant.extractTokens', {
+          n: quote.limit,
+        }),
+        okText: t('assistant.extractConfirm'),
+        cancelText: t('common.cancel'),
+        onOk: async () => {
+          await start();
+          jump();
+        },
+      });
+    }
   }
   async function save(setting: Setting) {
     pane.value = 'chat';

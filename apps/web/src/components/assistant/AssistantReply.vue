@@ -1,6 +1,7 @@
 <template>
   <div class="response">
-    <template v-if="value.receipts">
+    <p v-if="value.reconciling" role="status">{{ t('assistant.reconcileOnly') }}</p>
+    <template v-else-if="value.receipts">
       <strong>{{ t(value.automatic ? 'assistant.automaticReceipt' : 'assistant.receiptTitle') }}</strong>
       <div v-for="item in value.receipts" :key="item.id" class="row">
         <div class="receipt">
@@ -16,6 +17,9 @@
           >
         </small>
       </div>
+      <small v-for="entry in value.excluded" :key="entry.position">
+        #{{ entry.position }} · {{ t('assistant.saveStatus.' + entry.reason) }}
+      </small>
       <small
         v-if="value.reason && ['reminder_past', 'reminder_off', 'channel_off', 'schedule_error'].includes(value.reason)"
         role="status"
@@ -35,7 +39,13 @@
           })
     }}</p>
     <template v-else-if="value.pending?.kind === 'clarification'">
-      <p>{{ t(value.pending.candidates?.length ? 'assistant.chooseOne' : 'assistant.' + value.pending.reason) }}</p>
+      <template v-if="value.pending.supplement">
+        <p class="copy">{{ value.pending.supplement }}</p>
+        <p>{{ t('assistant.reselect') }}</p>
+      </template>
+      <p v-else>{{
+        t(value.pending.candidates?.length ? 'assistant.chooseOne' : 'assistant.' + value.pending.reason)
+      }}</p>
       <template v-if="active">
         <BButton
           v-for="(item, index) in value.pending.candidates"

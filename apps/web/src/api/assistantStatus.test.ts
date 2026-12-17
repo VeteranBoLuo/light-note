@@ -30,6 +30,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(['重复候选', '空编号', '缺少候选', '非法类型', '空补充', '时间歧义'])(
+  'N14 不恢复损坏的选材卡 %s',
+  async (cause) => {
+    const candidate = { id: 'one', type: cause === '非法类型' ? 'other' : 'note', title: '示例' };
+    const pending = {
+      kind: 'clarification',
+      reason: cause === '时间歧义' ? 'time' : 'scope',
+      pendingId: cause === '空编号' ? '' : 'p1',
+      candidates: cause === '缺少候选' ? undefined : cause === '重复候选' ? [candidate, candidate] : [candidate],
+      supplement: cause === '空补充' ? '   ' : '仅看标题',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ ...view(2), state: 'waiting', result: undefined, pending })),
+    );
+    await expect(observe('Q1')).rejects.toThrow('ASSISTANT_UNAVAILABLE');
+    expect(display.mock.calls.flat().filter(Boolean)).toEqual([]);
+  },
+);
+
 it('全量流忽略重复和倒序，跳号及超前游标按服务端权威版本恢复，只查看不重发', async () => {
   const fetcher = vi
     .fn()

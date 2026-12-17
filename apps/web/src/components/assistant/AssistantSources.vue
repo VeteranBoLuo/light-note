@@ -4,10 +4,14 @@
       <BButton v-if="!listsOnly" :type="lists ? 'text' : 'soft'" @click="lists = false">{{
         t(allowFile ? 'assistant.materials' : 'assistant.files')
       }}</BButton>
-      <BButton :type="lists ? 'soft' : 'text'" @click="lists = true">{{ t('assistant.lists') }}</BButton>
-      <BButton type="text" class="back" @click="emit('close')">{{ t('assistant.back') }}</BButton>
+      <BButton v-if="!destination" :type="lists ? 'soft' : 'text'" @click="lists = true">{{
+        t('assistant.lists')
+      }}</BButton>
+      <BButton type="text" class="back" @click="emit('close')">{{
+        t(destination ? 'assistant.discard' : 'assistant.back')
+      }}</BButton>
     </div>
-    <p>{{ t(lists ? 'assistant.listHint' : 'assistant.fileHint') }}</p>
+    <p>{{ t(destination ? 'assistant.destinationHint' : lists ? 'assistant.listHint' : 'assistant.fileHint') }}</p>
     <p v-if="!lists && allowFile">{{ t('assistant.cloudHint') }}</p>
     <BInput
       v-if="!lists"
@@ -27,8 +31,12 @@
           :key="item.id"
           type="text"
           class="option"
+          :disabled="destination?.busy || destination?.id === item.id"
           @click="pick({ kind: 'list', id: item.id, title: item.name })"
-          >{{ item.name }}</BButton
+          ><span
+            ><bdi>{{ item.name }}</bdi
+            ><small v-if="destination">{{ item.id }}</small></span
+          ></BButton
         >
         <p v-if="!options.length">{{ t('assistant.none') }}</p>
       </template>
@@ -65,7 +73,13 @@
     type ResourcePickerItem,
   } from '@/composables/useResourcePickerSearch';
   import type { Source } from './useAssistant';
-  const props = defineProps<{ policyRevision: number; listsOnly: boolean; selected: Source[]; allowFile: boolean }>();
+  const props = defineProps<{
+    policyRevision: number;
+    listsOnly: boolean;
+    selected: Source[];
+    allowFile: boolean;
+    destination?: { id?: string; busy: boolean };
+  }>();
   const emit = defineEmits<{ picked: [value: Source]; close: [] }>();
   const { t } = useI18n();
   const lists = ref(props.listsOnly);
