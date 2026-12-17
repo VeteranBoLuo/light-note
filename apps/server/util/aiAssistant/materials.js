@@ -153,7 +153,12 @@ export function materialReader(db, userId, resources, { refs, selectedItem }, re
       const { title, id, type, content, nextContentOffset } = page;
       offsets.set(call.arguments.id, nextContentOffset);
       const text = type === 'html' ? cleanText(content) : content;
-      const sentences = !args.contentOffset && nextContentOffset === null ? sentenceIndex(text) : null;
+      const complete = !args.contentOffset && nextContentOffset === null;
+      // 只有完整的单篇为空才停下。长文首页可能只有空白，仍须允许按偏移继续读取。
+      if (resources.length === 1 && complete && !text.trim()) {
+        return { result: { kind: 'clarification', reason: 'scope' } };
+      }
+      const sentences = complete ? sentenceIndex(text) : null;
       evidence.set(ref, {
         text,
         sentences,

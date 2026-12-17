@@ -1540,6 +1540,82 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(repaired[1].toolChoice).toBe('none');
       });
 
+      it('点选后按原请求回答，用所选原句交付，重发不重读', async () => {
+        const pending = await findDuplicates({ ...body, text: '找报价纪要，交期是什么时候？' });
+        const pos = pending.pending.candidates.findIndex((item) => item.id === 'note-b') + 1;
+        const choice = chooseFrom(pending, pos, `我选择第 ${pos} 项`);
+        completeClient.mockResolvedValueOnce(reads('S1')).mockResolvedValueOnce(analysis({ ref: 'E1', sentence: 1 }));
+        const done = await (await send('respond', choice)).json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          usage: { held: 0, charged: 26 },
+          result: { coverage: 'passages', items: [{ ...choice.selection, excerpt: '建议周四交付，等待回复。' }] },
+        });
+        expect(await (await send('respond', choice)).json()).toEqual(done);
+        expect((await (await observe()).json()).result).toEqual(done.result);
+        expect(completeClient).toHaveBeenCalledTimes(3);
+        const [messages, options] = completeClient.mock.calls[2];
+        expect(options.tools).toBeUndefined();
+        expect(JSON.stringify(messages)).not.toContain('尚未确认');
+        expect(JSON.parse(messages.at(-1).content).sentences[1]).toEqual('建议周四交付，等待回复。');
+      });
+
+      it('直接选材遇到空白笔记时释放额度，不继续调用模型', async () => {
+        await db.query("UPDATE note SET content='   ' WHERE id='note-a'");
+        completeClient.mockResolvedValueOnce(reads('S1'));
+        const waiting = await (await send('turns', one)).json();
+        expect(waiting).toMatchObject({
+          state: 'waiting',
+          pending: { reason: 'scope' },
+          usage: { held: 0, charged: 0 },
+        });
+        expect(completeClient).toHaveBeenCalledOnce();
+      });
+
+      it.each(['', '   '])('点选的笔记没有可读正文时先澄清，不让模型猜也不扣费 %#', async (content) => {
+        await db.query('UPDATE note SET content=?', [content]);
+        const choice = chooseFrom(await findDuplicates(), 1, '读一下这篇');
+        completeClient
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(answer({ ...conclusion, refs: ['E1'] }));
+        const waiting = await (await send('respond', choice)).json();
+        expect(waiting).toMatchObject({
+          state: 'waiting',
+          usage: { held: 0, charged: 0 },
+          pending: { reason: 'scope' },
+        });
+        expect(waiting.result).toBeUndefined();
+        expect(await (await send('respond', choice)).json()).toEqual(waiting);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([true, false])('点选长文首页全空白仍只按原偏移续读，偏移正确 %s', async (valid) => {
+        await db.query('UPDATE note SET content=?', [' '.repeat(1799) + '📚周四交付。']);
+        const choice = chooseFrom(await findDuplicates(), 1, '交期是哪天？');
+        const next = search('get_note', { id: 'S1', contentOffset: valid ? 1799 : 1800 });
+        next.toolCalls[0].id = 'next';
+        completeClient.mockResolvedValueOnce(reads('S1')).mockResolvedValueOnce(next);
+        if (valid)
+          completeClient.mockResolvedValueOnce(analysis({ ref: 'E2', text: '周四交付。', quote: '周四交付。' }));
+        const result = await send('respond', choice);
+        const [messages, options] = completeClient.mock.calls[2];
+        expect(options.tools.map((tool) => tool.function.name)).toEqual(['get_note']);
+        expect(JSON.parse(messages.at(-1).content).nextContentOffset).toBe(1799);
+        if (!valid) {
+          expect(result.ok).toBe(false);
+          expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+          expect(completeClient).toHaveBeenCalledTimes(3);
+          return;
+        }
+        const done = await result.json();
+        expect(done).toMatchObject({
+          state: 'completed',
+          result: { coverage: 'passages', items: [{ ...choice.selection, offset: 1799, excerpt: '周四交付。' }] },
+        });
+        expect((await (await observe()).json()).result).toEqual(done.result);
+        expect(completeClient).toHaveBeenCalledTimes(4);
+      });
+
       it('点选后在模型返回时标题已变，不能交付旧标题', async () => {
         const choice = chooseFrom(await findDuplicates(), 1, '只显示标题');
         completeClient.mockImplementationOnce(async () => {
