@@ -4,7 +4,7 @@ import { hasAssistantAccess } from './access.js';
 import { capabilityPolicy, extractionKeys, permits } from './capabilityPolicy.js';
 import { DEFAULT_ASSISTANT_MODE, effectiveAssistantMode } from './permissionPolicy.js';
 import { assistantTodoQuery } from './todoQuery.js';
-import { creationTools } from './review.js';
+import { availableCreationTools } from './review.js';
 
 // 账号专属目录只投影经审核的场景与操作方式。公开帮助仍走公开知识库，试点场景不进入索引。
 export function guideScenes({ policy, controls, preferences, skills = getAiProductFeatureState().skills }) {
@@ -18,11 +18,7 @@ export function guideScenes({ policy, controls, preferences, skills = getAiProdu
       add('extract', 'assistant', canWrite && permits(controls, ['flow:save_todo/assistant']));
     }
     if (assistantTodoQuery.name === 'query_todos') add('today', 'assistant');
-    if (
-      canWrite &&
-      permits(controls, ['flow:save_bookmark/assistant']) &&
-      creationTools.some((t) => t.name === 'prepare_bookmarks')
-    ) {
+    if (canWrite && availableCreationTools(controls).some((t) => t.name === 'prepare_bookmarks')) {
       add('links', 'assistant', true);
     }
   }

@@ -255,6 +255,7 @@ export async function controlContext(db, publishing = false) {
 
 export function describeCapability(row, ctx) {
   const { id, entries, domain } = row;
+  const proposal = creationTools.find((tool) => id === 'tool:' + tool.name);
   const scopes = entries.map((entry) => {
     const managed = controls[id]?.includes(entry) ?? false;
     const stopped = managed && ctx.policy.settings[id + '/' + entry] < 0;
@@ -263,16 +264,17 @@ export function describeCapability(row, ctx) {
     if (id === extract && !ctx.skills.toolbox && !ctx.skills.note) blocked = 'domain';
     if (entry === 'assistant') {
       if (!ctx.pilotOpen) blocked = 'pilot';
-      else if (
-        !ctx.writable &&
-        (id.startsWith('flow:') ||
-          ['tool:propose_todo', 'tool:prepare_bookmarks', 'tool:revise_draft', confirm].includes(id))
-      )
+      else if (!ctx.writable && (id.startsWith('flow:') || proposal || ['tool:revise_draft', confirm].includes(id)))
         blocked = 'writes';
       else if (id.startsWith('skill:') && !permits(ctx.policy, [extract + '/assistant'])) blocked = 'tool';
     }
-    if (!blocked && [todo, 'mcp:create_todo'].includes(id) && !permits(ctx.policy, [sharedTodoWrite]))
+    if (
+      !blocked &&
+      ([todo, 'mcp:create_todo'].includes(id) || proposal?.flow === todo + '/assistant') &&
+      !permits(ctx.policy, [sharedTodoWrite])
+    )
       blocked = 'sharedWrite';
+    if (!blocked && proposal && !permits(ctx.policy, [proposal.flow])) blocked = 'flow';
     return { entry, managed, stopped, blocked };
   });
   const open = scopes.filter((s) => !s.stopped && !s.blocked).length;

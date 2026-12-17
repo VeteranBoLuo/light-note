@@ -2023,6 +2023,81 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       };
     };
     const change = (body) => changeCapability(db, { ...root, body });
+    it.each([
+      ['flow:save_todo', 'assistant', 'propose_todo', 'prepare_bookmarks'],
+      ['flow:save_bookmark', 'assistant', 'prepare_bookmarks', 'propose_todo'],
+      [sharedTodoFlow, 'sharedWrite', 'propose_todo', 'prepare_bookmarks'],
+    ])('停用 %s 后只给模型仍可用的直接新增工具，后台状态一致', async (id, entry, removed, remaining) => {
+      const policyRevision = await seed('approval');
+      await change(await prepareChange(id, [entry]));
+      const window = { ...basis, policyRevision, intent: 'new' };
+      const link = remaining === 'prepare_bookmarks';
+      const result = await ask(link ? '收藏 ' + A : '新增待办 取快递', [link ? links() : todo()], { window });
+      const tools = completeClient.mock.calls[0][1].tools.map((tool) => tool.function.name);
+      expect(tools).not.toContain(removed);
+      expect(tools).toContain(remaining);
+      expect(result.pending?.kind).toBe('review');
+      const { items } = await readCatalog(db);
+      expect(items.find((item) => item.id === 'tool:' + removed)).toMatchObject({
+        state: 'blocked',
+        scopes: [{ blocked: id === sharedTodoFlow ? 'sharedWrite' : 'flow' }],
+      });
+      expect((await (await send('guide')).json()).scenes.some((item) => item.key === 'links')).toBe(link);
+      expect(items.find((item) => item.id === 'tool:' + remaining).state).toBe('enabled');
+      expect(await saved()).toEqual(empty);
+    });
+    it('关闭两项直接新增后仍能回答，猜名调用失败且不计费', async () => {
+      const window = await chooseAuto(await seed('auto_pilot'));
+      for (const id of ['flow:save_todo', 'flow:save_bookmark']) await change(await prepareChange(id, ['assistant']));
+      const text = '新增待办 取快递';
+      completeClient.mockResolvedValueOnce({ ...response(), finishReason: 'stop', content: '{"kind":"unsupported"}' });
+      const answer = await (
+        await send('turns', { text, requestId: 'Q', timeZone: 'Asia/Singapore', protocolVersion, window })
+      ).json();
+      expect(answer.result?.text).toContain('没有更改');
+      expect(completeClient.mock.calls[0][1].tools).toBeUndefined();
+      const bad = await ask(text, [todo()], { window, requestId: 'bad' });
+      expect(bad.code).toBe('ASSISTANT_INVALID_RESULT');
+      const status = await (await send('status?requestId=bad&protocolVersion=2')).json();
+      expect(status).toMatchObject({ state: 'paused', usage: { held: 0, charged: 0 } });
+      expect(status.pending).toBeUndefined();
+      expect(await saved()).toEqual(empty);
+    });
+    it('恢复保存待办不向旧追问补发权限，新请求才可提议', async () => {
+      const window = { ...basis, policyRevision: await seed('approval'), intent: 'new' };
+      const waiting = await ask('明天提醒我取快递', [call('clarification', { reason: 'time' })], { window });
+      expect(waiting.pending.reason).toBe('time');
+      await change(await prepareChange('flow:save_todo', ['assistant']));
+      await change(await prepareChange('flow:save_todo', ['assistant'], false));
+      completeClient.mockResolvedValueOnce(response(call('unsupported', {})));
+      const follow = await send(
+        'respond',
+        {
+          action: 'clarify',
+          requestId: 'Q',
+          taskId: waiting.taskId,
+          taskVersion: waiting.taskVersion,
+          commandId: 'reply',
+          pendingId: waiting.pending.pendingId,
+          text: '早上八点',
+        },
+        'phone',
+      );
+      expect(follow.status).toBe(200);
+      expect(completeClient.mock.calls[1][1].tools.map((t) => t.function.name)).not.toContain('propose_todo');
+      const fresh = await ask('新增待办 取快递', [todo()], { requestId: 'fresh', window });
+      expect(completeClient.mock.calls[2][1].tools.map((t) => t.function.name)).toContain('propose_todo');
+      expect(fresh.pending?.kind).toBe('review');
+      expect(await saved()).toEqual(empty);
+    });
+    it('只停用一种直接新增时，混合指令不得部分自动执行', async () => {
+      const window = await chooseAuto(await seed('auto_pilot'));
+      await change(await prepareChange('flow:save_todo', ['assistant']));
+      const v = await ask('收藏 ' + A + '；新增待办 取快递', [links()], { window });
+      expect(v.pending?.kind).not.toBe('review');
+      expect(v.receipts).toBeUndefined();
+      expect(await saved()).toEqual(empty);
+    });
     it('M11 降回本人确认后保留撤权和共用停用，旧卡不可用且原费用不重算', async () => {
       const window = await chooseAuto(await seed('auto_pilot'));
       const first = await ask('新增待办取快递', [todo()], { window });

@@ -4010,6 +4010,7 @@ export default {
     blocked: '未开放',
     domainOff: '所属业务未开放',
     pilotOff: '试点未开放',
+    flowOff: '对应的保存流程已停用',
     writesOff: '当前批次不允许保存',
     toolOff: '提取工具已停用',
     none: '没有匹配项',

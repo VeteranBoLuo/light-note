@@ -4172,6 +4172,7 @@ export default {
     blocked: 'Unavailable',
     domainOff: 'Domain disabled',
     pilotOff: 'Pilot closed',
+    flowOff: 'Related save flow disabled',
     writesOff: 'Saving unavailable',
     toolOff: 'Extraction tool stopped',
     none: 'No matches',

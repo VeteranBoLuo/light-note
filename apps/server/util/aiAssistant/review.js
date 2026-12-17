@@ -1,4 +1,4 @@
-import { reviewEnabled } from './capabilityPolicy.js';
+import { permits, reviewEnabled } from './capabilityPolicy.js';
 import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
 import { personalEvidence } from './personalEvidence.js';
 import { pendingEdit, resolveEdit, canShorten } from './draftReply.js';
@@ -59,11 +59,17 @@ const cacheContent = z.union([
 export const creationTools = [
   {
     name: 'prepare_bookmarks',
+    flow: 'flow:save_bookmark/assistant',
+    action: '收藏本条消息中的全部链接',
+    instruction: '仅用本条消息的完整链接，缺少网址请用户粘贴。',
     description: '本人明确要求收藏消息内的全部链接时，生成书签预览。仅调用一次，不替用户勾选或保存。',
     input: z.strictObject({ sourceRef: z.literal('message') }),
   },
   {
     name: 'propose_todo',
+    flow: 'flow:save_todo/assistant',
+    action: '新增普通待办或一次站内提醒',
+    instruction: '提醒只摘录最终有效的时间原话，缺时刻用 time 追问，原问题只缺时刻时只摘录本人补充的时刻。',
     description:
       '本人明确要求新增一项待办时逐字提供标题。指定一次站内提醒时 reminderQuote 只填有效的时间原话，如明早八点。每项调用一次，不保存。',
     input: z.strictObject({
@@ -72,6 +78,11 @@ export const creationTools = [
     }),
   },
 ];
+
+// 业务能力的投影只用于缩小候选，执行与交付仍须复核。停用后重新开放不复活原请求。
+export function availableCreationTools(policy, basis) {
+  return creationTools.filter((tool) => permits(policy, [tool.flow], basis));
+}
 
 // 旧任务的确认权限只能读取已登记的版本，不能在缺失时补建默认设置。
 export async function reviewPreferences(conn, userId, lock = false) {
