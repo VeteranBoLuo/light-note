@@ -63,13 +63,21 @@
           >
         </div>
       </template>
-      <p v-else>{{ t(result.items.length ? 'assistant.suggestions' : 'assistant.noSuggestions') }}</p>
+      <p v-else>{{
+        t(
+          result.items.length
+            ? 'assistant.suggestions'
+            : result.team
+              ? 'assistant.noAssignments'
+              : 'assistant.noSuggestions',
+        )
+      }}</p>
       <div v-for="(item, index) in result.items" :key="index" class="row">
         <strong
           >{{ index + 1 }} · {{ t('assistant.todo') }} · <bdi>{{ item.title }}</bdi></strong
         >
         <small
-          >{{ t('assistant.assigneeSelf') }} ·
+          >{{ t(item.other ? 'assistant.assigneeOther' : 'assistant.assigneeSelf') }} ·
           {{ item.source ? t('assistant.noteQuote', { n: item.source }) : t('assistant.messageQuote') }} ·
           <bdi>{{ item.quote }}</bdi></small
         >
@@ -83,8 +91,16 @@
     </template>
     <template v-else-if="result?.kind === 'materials'">
       <div v-for="(item, index) in result.items" :key="index" class="row">
-        <strong>{{ item.title }}</strong
-        ><p v-if="item.excerpt" class="copy">{{ item.excerpt }}</p>
+        <template v-if="item.point">
+          <p class="copy">{{ item.point }}</p>
+          <small
+            ><bdi>{{ item.title }}</bdi> · <bdi>{{ item.excerpt }}</bdi></small
+          >
+        </template>
+        <template v-else
+          ><strong>{{ item.title }}</strong
+          ><p v-if="item.excerpt" class="copy">{{ item.excerpt }}</p></template
+        >
       </div>
       <p v-if="!result.items.length">{{ t('assistant.none') }}</p>
       <small v-if="result.more || result.unresolved">{{ t('assistant.partial') }}</small>

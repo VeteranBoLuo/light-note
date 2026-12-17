@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { passageSource } from './resourceContract.js';
 import { ASSISTANT_HISTORY_LIMIT } from './billingPolicy.js';
 import { z } from 'zod';
 import { inTransaction } from '../aiExecution/persistence.js';
@@ -216,7 +218,7 @@ export async function bindWindow(conn, task, data, prefs) {
         memoryVersion,
       ],
     );
-    if (parent?.delivery_json?.kind !== 'answer') conflict();
+    if (!canContinue(parent?.delivery_json, data.resources)) conflict();
     threadId = parent.thread_id;
     const [[last]] = await conn.query(
       'SELECT seq FROM ai_assistant_turns WHERE thread_id=? ORDER BY seq DESC LIMIT 1 FOR UPDATE',
@@ -237,13 +239,20 @@ export async function bindWindow(conn, task, data, prefs) {
   ]);
 }
 
+function canContinue(delivery, resources) {
+  if (delivery?.kind === 'answer') return true;
+  const source = passageSource(delivery);
+  return Boolean(source && isDeepStrictEqual([source], resources));
+}
+
 // 只在当前轮临时组装。完整保留用户原话与最近一轮，超预算先移除重复、再把早期回答压成有序引用。
 // 不持久化第二份摘要，不能完整保留限制时要求拆分。
 export function compactHistory(rows, limit = ASSISTANT_HISTORY_LIMIT) {
   const unique = rows.map(({ seq, messages, delivery_json }) => ({
     seq,
     questions: messages,
-    answer: delivery_json.text,
+    // 资料原文、生成的要点、旧的批准和定位符都不进历史，由本轮重新授权的读取提供证据。
+    ...(delivery_json.kind === 'materials' ? { source: 'S1' } : { answer: delivery_json.text }),
   }));
   const size = () => JSON.stringify(unique).length;
   if (size() > limit * 0.8) {
@@ -262,7 +271,7 @@ export function compactHistory(rows, limit = ASSISTANT_HISTORY_LIMIT) {
   return unique;
 }
 
-export async function personalInput(db, task) {
+export async function personalInput(db, task, resources) {
   const [[row]] = await db.query(
     `SELECT w.thread_id,w.seq,IF(w.memory_version IS NULL,NULL,p.memory_text) AS memory
        FROM ai_assistant_turns w JOIN ai_assistant_preferences p ON p.user_id=w.user_id
@@ -280,7 +289,7 @@ export async function personalInput(db, task) {
   );
   if (
     history.length > 50 ||
-    history.some((v) => !v.fresh || v.delivery_json?.kind !== 'answer') ||
+    history.some((v) => !v.fresh || !canContinue(v.delivery_json, resources)) ||
     (row.thread_id !== task.taskId && history[0]?.task_id !== row.thread_id)
   )
     conflict();

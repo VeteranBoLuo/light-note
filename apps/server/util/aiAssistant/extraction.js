@@ -29,7 +29,7 @@ export async function extractionScope(db, task, { original, supplements, extract
   const source = extractionRequest(original);
   if (!source && !extractionPayer) return null;
   if (!source || supplements.length || !['user', 'system'].includes(extractionPayer)) throw unavailable();
-  const { pasted, withLinks, previewOnly } = source;
+  const { pasted, withLinks, previewOnly, team } = source;
   const { text, resources = [], window } = original;
   if (
     pasted ? resources.length : !resources.length || resources.length > 10 || resources.some((r) => r.type !== 'note')
@@ -43,10 +43,13 @@ export async function extractionScope(db, task, { original, supplements, extract
   if (!enabled(initialPolicy)) throw unavailable();
   // 已停保存时只给建议。生成核对卡途中停用仍由交付检查拦截，不能临时降级旧卡。
   const saveKeys = ['flow:save_todo/assistant', ...(withLinks ? ['flow:save_bookmark/assistant'] : [])];
-  const suggestionsOnly = !permits(initialPolicy, saveKeys, task.capabilityRevision);
+  const suggestionsOnly = team || !permits(initialPolicy, saveKeys, task.capabilityRevision);
+  const command = pasted ? text.slice(0, text.length - pasted.length).trim() : text;
   const input = {
-    instruction:
-      '仅提取明确由本人负责的待办。引文从本人主语开始，包含完整肯定句，标题直接摘取句中动作。负责人不明、已取消、否定或属于他人的事项不列入。',
+    instruction: team
+      ? command +
+        '。仅列原文明确分配的事项，不凑数。每项逐字引用含负责人和完整动作的原分句，标题只摘取动作。具名他人标 other，不能当作本人。'
+      : '仅提取明确由本人负责的待办。引文从本人主语开始，包含完整肯定句，标题直接摘取句中动作。负责人不明、已取消、否定或属于他人的事项不列入。',
     ...(pasted && { text: pasted }),
   };
   const member = extractionPayer === 'system';
@@ -54,8 +57,10 @@ export async function extractionScope(db, task, { original, supplements, extract
     throw unavailable('ASSISTANT_MEMBER_SCOPE');
   const tool = {
     name: 'extract_todos',
-    description: '仅从本人本轮指定的材料提取有原文依据的本人待办，返回待核对的建议。不能创建或设置提醒。',
-    input: z.strictObject({ sourceRef: z.literal(sourceRef), owner: z.literal('self').optional() }),
+    description: team
+      ? '按原文分工提取各人的事项，仅返回建议。'
+      : '仅从本人本轮指定的材料提取有原文依据的本人待办，返回待核对的建议。不能创建或设置提醒。',
+    input: z.strictObject({ sourceRef: z.literal(sourceRef), ...(!team && { owner: z.literal('self').optional() }) }),
   };
   return {
     config: {
@@ -67,11 +72,13 @@ export async function extractionScope(db, task, { original, supplements, extract
       tools: withLinks ? [selectionLinkTool, tool] : [tool],
       instruction: withLinks
         ? '本轮需整理所选笔记中未收藏的链接和本人待办。一次按顺序各调用一次 prepare_bookmarks、extract_todos，来源都为 selection。只能生成预览，不能保存。'
-        : '本人明确要求从材料提取自己的待办时，只调用一次 extract_todos。材料由服务端传给工具，当前来源为 ' +
-          sourceRef +
-          '。不能根据指令生成待办或声称已经保存。',
+        : team
+          ? '只调用一次 extract_todos，从' + sourceRef + '提取有原文依据的分工建议。不要创建待办。'
+          : '本人明确要求从材料提取自己的待办时，只调用一次 extract_todos。材料由服务端传给工具，当前来源为 ' +
+            sourceRef +
+            '。不能根据指令生成待办或声称已经保存。',
     },
-    command: pasted ? text.slice(0, text.length - pasted.length).trim() : text,
+    command,
     async verify(database, lock) {
       assertAiSkillDomainEnabled(skill.domain);
       return (
@@ -141,6 +148,7 @@ export async function extractionScope(db, task, { original, supplements, extract
         const current = await policy(task.userId);
         if (!prefs || prefs.modeVersion !== window.modeVersion || !current) throw unavailable();
         return prepareExtractionReview(req, task, prefs, response, original, {
+          team,
           suggestions: suggestionsOnly || !canReview(current, prefs, task),
           links,
           previewOnly,

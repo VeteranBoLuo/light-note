@@ -6,7 +6,7 @@ import { getAdminContextToken } from '@/utils/authStorage';
 export const assistantTextLimits = { message: 8000, memory: 1000, instruction: 256, title: 200 } as const;
 
 export type MaterialKey = { type: 'note' | 'bookmark' | 'file'; id: string };
-type MaterialHit = MaterialKey & { title: string; excerpt?: string; revision?: number };
+type MaterialHit = MaterialKey & { title: string; excerpt?: string; revision?: number; point?: string };
 export type Material = { title: string; ref: MaterialKey & { version: string; revision?: number } };
 
 type Reminder = { local: string; timezone: string; offset: string };
@@ -80,11 +80,13 @@ export interface AssistantSnapshot {
     | { kind: 'answer'; text: string }
     | {
         kind: 'suggestions';
+        team?: true;
         links?: Array<{ title: string; source: number; url: string }>;
-        items: Array<{ title: string; quote: string; source: number }>;
+        items: Array<{ title: string; quote: string; source: number; other?: true }>;
       }
     | {
         kind: 'materials';
+        replySource?: Material['ref'];
         coverage: 'passages' | 'excerpts' | 'candidates';
         more: boolean;
         unresolved: boolean;
@@ -228,6 +230,19 @@ function validReview(v: Review, retry = false) {
         v.choice.targetIds.every((id) => v.items.some((i) => i.id === id))))
   );
 }
+function validReplySource(ref: Material['ref'], coverage: string, items: MaterialHit[]) {
+  return (
+    coverage === 'passages' &&
+    items.length > 0 &&
+    ref.type === 'note' &&
+    typeof ref.id === 'string' &&
+    !!ref.id &&
+    Number.isSafeInteger(ref.revision) &&
+    typeof ref.version === 'string' &&
+    Number.isFinite(Date.parse(ref.version)) &&
+    items.every((i) => i.type === 'note' && i.id === ref.id && i.revision === ref.revision)
+  );
+}
 function valid(value: unknown): value is AssistantSnapshot {
   const view = value as AssistantSnapshot;
   return (
@@ -242,6 +257,21 @@ function valid(value: unknown): value is AssistantSnapshot {
     (view.usage?.memberUses === undefined ||
       (Number.isSafeInteger(view.usage.memberUses) && view.usage.memberUses >= 0)) &&
     (view.result === undefined || view.state === 'completed') &&
+    (view.result?.kind !== 'materials' ||
+      (Array.isArray(view.result.items) &&
+        view.result.items.every(
+          (i) =>
+            i &&
+            typeof i.title === 'string' &&
+            (i.point === undefined ||
+              (typeof i.point === 'string' &&
+                i.point.trim() &&
+                i.point.length <= 200 &&
+                typeof i.excerpt === 'string' &&
+                i.excerpt.trim())),
+        ) &&
+        (!view.result.replySource ||
+          validReplySource(view.result.replySource, view.result.coverage, view.result.items)))) &&
     (view.result?.kind !== 'suggestions' ||
       (Array.isArray(view.result.items) &&
         view.result.items.length <= 20 &&
@@ -266,6 +296,7 @@ function valid(value: unknown): value is AssistantSnapshot {
           (i) =>
             i &&
             Number.isInteger(i.source) &&
+            (i.other === undefined || i.other === true) &&
             i.source >= 0 &&
             i.source <= 10 &&
             typeof i.quote === 'string' &&

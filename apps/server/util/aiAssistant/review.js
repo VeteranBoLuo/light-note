@@ -1,6 +1,6 @@
 import { reviewEnabled } from './capabilityPolicy.js';
 import { TITLE_TOKEN_LIMIT } from './billingPolicy.js';
-import { personalEvidence } from './personalEvidence.js';
+import { assignedEvidence, personalEvidence } from './personalEvidence.js';
 import { pendingEdit, resolveEdit, canShorten } from './draftReply.js';
 import { reminderRequest, reminderTime } from './reminder.js';
 import { todoRequestDate } from '../services/todoDueDay.js';
@@ -266,7 +266,9 @@ function allowed(req, prefs, task, items, suggestions = false, previewOnly = fal
             !row.fields.dueAt.endsWith(' 23:59:00'))) ||
         row.fields.checklist?.length ||
         row.aiRequestId ||
-        (row.owner && row.owner !== 'self'),
+        (row.owner &&
+          row.owner !== 'self' &&
+          !(suggestions && draft.tool === 'extract_todos' && row.owner === 'other')),
     )
   )
     return false;
@@ -444,7 +446,14 @@ export const selectionLinkTool = {
 export function selectedBookmarkPlan({ original, supplements }) {
   const { resources, protocolVersion, window } = original;
   const { command: text } = draftCommand(original.text);
-  if (protocolVersion !== 2 || !window || supplements.length || !resources?.length || resources.length > 10)
+  if (
+    protocolVersion !== 2 ||
+    !window ||
+    window.intent === 'reply' ||
+    supplements.length ||
+    !resources?.length ||
+    resources.length > 10
+  )
     return null;
   const notes =
     resources.every((ref) => ref.type === 'note') &&
@@ -512,12 +521,15 @@ export async function prepareExtractionReview(
   prefs,
   response,
   original,
-  { suggestions, links, previewOnly, sourceTexts },
+  { suggestions, links, previewOnly, sourceTexts, team },
 ) {
   const timezone = original.timeZone;
   const content = todoRows(response, timezone);
-  const rows = content.items.filter((row) => personalEvidence(row, sourceTexts));
-  if (!rows.length && !links?.items.length) return { kind: 'empty_extraction', ...(links && { mixed: true }) };
+  const rows = content.items.filter(
+    (row) => personalEvidence(row, sourceTexts) || (team && suggestions && assignedEvidence(row, sourceTexts)),
+  );
+  if (!rows.length && !links?.items.length)
+    return { kind: 'empty_extraction', ...(links && { mixed: true }), ...(team && { team: true }) };
   const items = rows.map((row) => {
     const fields = {
       title: row.fields.title,
@@ -724,6 +736,7 @@ export function displayReview(review, items, retry = false) {
         }),
       ...(draft.tool === 'extract_todos' && {
         evidence: {
+          ...(row.owner === 'other' && { other: true }),
           quote: row.sourceQuote,
           source: sourceNumber(draft, row),
         },

@@ -107,7 +107,12 @@ export async function assistantSnapshot(db, req, requestId, policy) {
     if (!parsed.success) return null;
     const delivery = parsed.data;
     if (delivery.kind === 'empty_extraction') {
-      view.result = { kind: 'suggestions', items: [], ...(delivery.mixed && { links: [] }) };
+      view.result = {
+        kind: 'suggestions',
+        items: [],
+        ...(delivery.mixed && { links: [] }),
+        ...(delivery.team && { team: true }),
+      };
     } else if (delivery.kind === 'suggestions') {
       if (!interactive || !raw || task.state !== 'completed') return view;
       const prefs = await reviewPreferences(conn, task.userId);

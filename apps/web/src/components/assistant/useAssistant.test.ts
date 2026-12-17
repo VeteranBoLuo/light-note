@@ -775,3 +775,46 @@ it('E6 确认后响应和首次查询均丢失，只能回查原号，不能猜�
   expect(ui.current.value?.receipts).toEqual(status.receipts);
   expect(commands()).toHaveLength(1);
 });
+
+it.each(['ask', 'unrelated', 'removed', 'changed'])(
+  '单篇引用须明确点选，移除或换代后不能暗中沿用 %s',
+  async (action) => {
+    const { ui } = session;
+    finish('A');
+    const ref = { id: 'n1', type: 'note' as const, version: '2026-12-14T11:00:00.000Z', revision: 4 };
+    status.result = {
+      kind: 'materials',
+      coverage: 'passages',
+      more: false,
+      unresolved: false,
+      replySource: ref,
+      items: [{ ...ref, title: 'PRIVATE', excerpt: 'SECRET', point: 'SUMMARY' }],
+    };
+    await ui.open();
+    expect(ui.replying.value).toBe(false);
+    expect(ui.replyNote.value?.title).toBe('PRIVATE');
+    if (action !== 'unrelated') ui.sources.value = [ui.replyNote.value!];
+    if (action === 'removed') ui.sources.value = [];
+    if (action === 'changed') {
+      ui.close();
+      state.modeVersion++;
+      await ui.open();
+    }
+    ui.text.value = question;
+    await ui.submit();
+    if (action === 'changed') {
+      expect(commands()).toHaveLength(0);
+      expect(ui.error.value).toBe('conflict');
+      return;
+    }
+    const sent = commands()[0];
+    if (action === 'ask') {
+      expect(sent.window).toMatchObject({ intent: 'reply', replyTo: { taskId: 'task-A', taskVersion: 1 } });
+      expect(sent.resources).toEqual([ref]);
+    } else {
+      expect(sent.window.intent).toBe('new');
+      expect(sent.resources).toBeUndefined();
+    }
+    expect(JSON.stringify(sent)).not.toMatch(/PRIVATE|SECRET|SUMMARY/);
+  },
+);

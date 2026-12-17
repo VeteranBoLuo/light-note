@@ -391,6 +391,65 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
       { status: 'failed', charged_tokens: 0 },
     ]);
   });
+  it.each(['view_only', 'request_approval', 'auto_execute'])(
+    '分工只给有依据的建议，%s 无法转成可提交项',
+    async (mode) => {
+      const resources = await selection(['小许负责布置会场，小安负责核查名单。小余负责通知来宾，已取消。']);
+      policy.mockImplementation((userId) => ({ userId, version: 1, mode, tokenLimit: 12000, autoEnabled: true }));
+      const candidates = [
+        ['小许负责布置会场', '布置会场'],
+        ['小安负责核查名单', '核查名单'],
+        ['小余负责通知来宾', '通知来宾'],
+        ['小许负责布置会场', '会场'],
+      ].map(([sourceQuote, title]) => ({
+        ...candidate,
+        sourceQuote,
+        title,
+        owner: 'other',
+        timing: 'none',
+        dateExpression: '',
+        timeExpression: '',
+      }));
+      completeClient
+        .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'selection' })))
+        .mockResolvedValueOnce(response(call('submit_todo_candidates', { candidates })));
+      const data = { ...extractBody, text: '请将纪要整理为各自的任务', resources };
+      const view = await (await send('turns', data)).json();
+      expect(view).toMatchObject({
+        state: 'completed',
+        result: {
+          kind: 'suggestions',
+          items: candidates.slice(0, 2).map((i) => ({ title: i.title, source: 1, quote: i.sourceQuote, other: true })),
+        },
+      });
+      expect(view.pending).toBeUndefined();
+      expect(JSON.stringify(completeClient.mock.calls[0][0])).not.toContain('布置会场');
+      expect((await (await send('turns', data)).json()).result).toEqual(view.result);
+      expect(completeClient).toHaveBeenCalledTimes(2);
+      const [[{ delivery_json: receipt }]] = await db.query(
+        'SELECT delivery_json FROM ai_assistant_commands WHERE task_id=?',
+        [view.taskId],
+      );
+      expect((await send('respond', accept({ ...view, pending: receipt }, ['a'.repeat(64)]))).ok).toBe(false);
+      await db.query('UPDATE note SET revision=revision+1');
+      expect((await inspect()).result).toBeUndefined();
+      expect(await saved()).toEqual({ links: [], todos: [] });
+    },
+  );
+  it('粘贴分工无明确依据时零扣费，不能靠模型改派负责人', async () => {
+    policy.mockImplementation((userId) => ({ userId, version: 1, mode: 'view_only', tokenLimit: 12000 }));
+    completeClient
+      .mockResolvedValueOnce(response(call('extract_todos', { sourceRef: 'message' })))
+      .mockResolvedValueOnce(
+        response(call('submit_todo_candidates', { candidates: [{ ...candidate, sourceQuote: '阿青负责核对合同' }] })),
+      );
+    const view = await (await send('turns', { ...extractBody, text: '列出团队的待办：阿青负责核对合同。' })).json();
+    expect(view).toMatchObject({
+      result: { kind: 'suggestions', team: true, items: [] },
+      usage: { charged: 0, held: 0 },
+    });
+    expect(await saved()).toEqual({ links: [], todos: [] });
+  });
   it('停用助手保存流程仍可新提取建议，不签发可提交的核对卡', async () => {
     await db.query(
       "INSERT INTO ai_capability_revisions (revision,settings,operator_id,reason,target) VALUES (2,JSON_OBJECT('flow:save_todo/assistant',-2),'root','测试停用','test')",

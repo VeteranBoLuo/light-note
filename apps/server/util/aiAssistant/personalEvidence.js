@@ -26,3 +26,35 @@ export function personalEvidence(row, sources) {
   // 不能用省略后半句的引文隐藏取消。明确提及同一事项的撤销也会阻止预选为本人的候选。
   return !source.split(boundary).some((s) => s.includes(title) && excluded.test(s));
 }
+
+// 第三方只读建议须能在同一分句内核实具名主语和完整动作。不能用“没安排甲负责…”的后半句。
+export function assignedEvidence(row, sources) {
+  const quote = row.sourceQuote;
+  const title = row.fields.title;
+  const source = sources[row.sourceId];
+  if (row.owner !== 'other' || !source || !quote.includes(title)) return false;
+  const start = source.indexOf(quote);
+  if (start < 0 || source.indexOf(quote, start + 1) !== -1) return false;
+  const before = source
+    .slice(0, start)
+    .split(/[，,。！？；;\n]/u)
+    .at(-1)
+    .trim();
+  if (before && !/^(?:[-*•]|\d+[、.)])$/u.test(before)) return false;
+  const clause = source
+    .slice(start)
+    .split(/[，,。！？；;\n]/u, 1)[0]
+    .trim();
+  const match = /^(?:由)?([\p{L}\d·]{1,20}?)(?:负责|跟进|来负责|承担)\s*(.+)$/u.exec(clause);
+  if (
+    !match ||
+    /我|本人|如果|是否|假设|取消|没|未|可能/u.test(match[1]) ||
+    match[2] !== title ||
+    !quote.includes(clause)
+  )
+    return false;
+  return (
+    !source.split(boundary).some((s) => s.includes(title) && excluded.test(s)) &&
+    !/[?？]/u.test(source.charAt(start + clause.length))
+  );
+}

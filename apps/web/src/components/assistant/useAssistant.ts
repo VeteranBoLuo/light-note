@@ -22,7 +22,9 @@ export function withExample(draft: string, example: string) {
 
 type Turn = AssistantWindow['turns'][number];
 type Command = Parameters<typeof sendAssistant>[0];
-export type Source = { kind: 'list'; id: string; title: string } | ({ kind: 'material' } & Material);
+export type Source =
+  | { kind: 'list'; id: string; title: string }
+  | ({ kind: 'material'; parent?: { taskId: string; taskVersion: number } } & Material);
 
 const commandErrors = new Map([
   ['ASSISTANT_QUOTA', 'quota'],
@@ -355,18 +357,46 @@ export function useAssistant() {
     if (failure && failure !== 'interrupted' && !error.value) error.value = failure;
   }
 
-  const replying = computed(() => {
+  const compatible = computed(() => {
     const meta = windowData.value;
     const last = turns.value.at(-1);
     return (
       !newTopic.value &&
-      !sources.value.length &&
       !!meta &&
       last?.taskId === current.value?.taskId &&
-      current.value?.result?.kind === 'answer' &&
+      current.value?.state === 'completed' &&
       last?.topicVersion === meta.topicVersion &&
       last.modeVersion === meta.modeVersion &&
       last.memoryVersion === (meta.memory && !ignoreMemory.value ? meta.memoryVersion : null)
+    );
+  });
+  // 只有本人点“追问这篇笔记”才带上原引用。普通输入和手选材料都不会隐式复用资料。
+  const replyNote = computed(() => {
+    const task = current.value;
+    const result = task?.result;
+    if (!compatible.value || result?.kind !== 'materials' || !result.replySource) return;
+    const { id, type, version, revision } = result.replySource;
+    return {
+      kind: 'material' as const,
+      ref: { id, type, version, revision },
+      title: result.items[0].title,
+      parent: { taskId: task.taskId, taskVersion: task.taskVersion },
+    };
+  });
+  const replying = computed(() => {
+    if (!compatible.value) return false;
+    if (!sources.value.length) return current.value?.result?.kind === 'answer';
+    const source = sources.value[0];
+    const note = replyNote.value;
+    return (
+      sources.value.length === 1 &&
+      source.kind === 'material' &&
+      !!note &&
+      source.parent?.taskId === note.parent.taskId &&
+      source.parent.taskVersion === note.parent.taskVersion &&
+      source.ref.id === note.ref.id &&
+      source.ref.version === note.ref.version &&
+      source.ref.revision === note.ref.revision
     );
   });
   async function submit() {
@@ -375,6 +405,16 @@ export function useAssistant() {
     if (!meta || !message || text.value.length > assistantTextLimits.message) return;
     const automatic =
       meta.effectiveMode === 'auto_execute' && meta.automaticAvailable ? { supportsAutomatic: true as const } : {};
+    if (
+      !newTopic.value &&
+      sources.value.length === 1 &&
+      sources.value[0].kind === 'material' &&
+      sources.value[0].parent &&
+      !replying.value
+    ) {
+      error.value = 'conflict';
+      return;
+    }
     const list = sources.value.find((s) => s.kind === 'list');
     const task = current.value;
     if (supplement.value) {
@@ -537,6 +577,7 @@ export function useAssistant() {
     beginSupplement,
     cancelReply,
     replying,
+    replyNote,
     open,
     close,
     inspect,

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { personalEvidence } from './personalEvidence.js';
+import { assignedEvidence, personalEvidence } from './personalEvidence.js';
 
 const matches = (source, title, sourceQuote = source) =>
   personalEvidence({ owner: 'self', sourceId: 'note', sourceQuote, fields: { title } }, { note: source });
@@ -25,4 +25,18 @@ it.each([
   ['我负责发报价。我负责发报价。', '发报价', '我负责发报价'],
 ])('不能只凭本人标记和局部引文认领 %s', (text, title, quote) => {
   expect(matches(text, title, quote)).toBe(false);
+});
+
+it.each([
+  ['小杨负责布置会场，小沈负责联系嘉宾。', true],
+  ['小沈负责联系嘉宾？', false],
+  ['小沈负责联系嘉宾。联系嘉宾已取消。', false],
+  ['没安排小沈负责联系嘉宾。', false],
+  ['小沈负责联系嘉宾和场地方。', false],
+  ['小沈负责联系嘉宾，后改由小何。', false],
+  ['小沈负责联系嘉宾。小沈负责联系嘉宾。', false],
+])('分工建议按原分句核对归属、动作和撤销 %s', (source, ok) => {
+  const row = { owner: 'other', sourceId: 'note', sourceQuote: '小沈负责联系嘉宾', fields: { title: '联系嘉宾' } };
+  expect(assignedEvidence(row, { note: source })).toBe(ok);
+  expect(personalEvidence(row, { note: source })).toBe(false);
 });

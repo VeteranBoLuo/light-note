@@ -33,7 +33,7 @@ import { assistantTodoQuery, canReadTodoSelection, matchesTodayScope, prepareAss
 import { assistantDelivery } from './settlement.js';
 
 import { materialContext, materialReader } from './materials.js';
-import { evidenceChoice } from './resourceContract.js';
+import { analysisChoice, evidenceChoice } from './resourceContract.js';
 
 function modelTool(tool) {
   const parameters = z.toJSONSchema(tool.input);
@@ -71,8 +71,8 @@ export function parseAssistantResponse(
     // 仅接受包住整个 JSON 的代码围栏。工具实参仍按原始 JSON 严格校验。
     const body = response.content.trim();
     const data = parseJson(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(body)?.[1] ?? body);
-    if (data?.kind === 'evidence' && evidence) {
-      const choice = evidenceChoice.safeParse(data);
+    if (evidence && (data?.kind === 'evidence' || data?.kind === 'analysis')) {
+      const choice = (data.kind === 'analysis' ? analysisChoice : evidenceChoice).safeParse(data);
       if (!choice.success) throw invalid();
       return choice.data;
     }
@@ -213,7 +213,7 @@ export async function executeAssistantTurn(db, req, task, runtime) {
     !extraction && original.resources
       ? materialContext(
           original.resources,
-          supplements.some((item) => item.selectedResource),
+          original.window?.intent === 'reply' || supplements.some((item) => item.selectedResource),
         )
       : null;
   const offerDrafts =
@@ -231,7 +231,8 @@ export async function executeAssistantTurn(db, req, task, runtime) {
     throw Object.assign(Error('ASSISTANT_FILE_SCOPE'), { code: 'ASSISTANT_FILE_SCOPE', status: 409 });
   if (bookmarks && !canReview(await policy(userId), await reviewPreferences(db, userId), task))
     throw Object.assign(Error('ASSISTANT_VIEW_ONLY'), { code: 'ASSISTANT_VIEW_ONLY', status: 409 });
-  if (original.window && !extraction && !bookmarks) context.personal = await personalInput(db, task);
+  if (original.window && !extraction && !bookmarks)
+    context.personal = await personalInput(db, task, original.resources);
   const plannerContext =
     extraction || bookmarks
       ? { original: { text: extraction?.command ?? original.text, timeZone: original.timeZone }, supplements: [] }
@@ -376,7 +377,7 @@ export async function executeAssistantTurn(db, req, task, runtime) {
           return output;
         }
         if (output.kind === 'answer' && !reader) return output;
-        if (output.kind === 'evidence' && reader) {
+        if ((output.kind === 'evidence' || output.kind === 'analysis') && reader) {
           const result = reader.deliver(output);
           if (!result) throw invalid();
           return result;
@@ -409,6 +410,8 @@ export async function executeAssistantTurn(db, req, task, runtime) {
             }
             feedback.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(step.feedback) });
           }
+          if (material.afterRead && output.calls[0].name === 'get_note')
+            messages[0] = { role: 'system', content: material.afterRead };
           messages.push(
             {
               role: 'assistant',

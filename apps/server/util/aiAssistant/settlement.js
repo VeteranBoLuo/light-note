@@ -17,7 +17,11 @@ export const assistantDelivery = z.discriminatedUnion('kind', [
   materialDelivery,
   reviewDelivery,
   reviewDelivery.extend({ kind: z.literal('suggestions') }),
-  z.strictObject({ kind: z.literal('empty_extraction'), mixed: z.literal(true).optional() }),
+  z.strictObject({
+    kind: z.literal('empty_extraction'),
+    mixed: z.literal(true).optional(),
+    team: z.literal(true).optional(),
+  }),
   z.strictObject({ kind: z.literal('answer'), text: z.string().min(1).max(16000) }),
   z.strictObject({
     kind: z.literal('clarification'),

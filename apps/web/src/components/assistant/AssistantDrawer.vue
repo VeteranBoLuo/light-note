@@ -84,6 +84,13 @@
               :selected="selection"
               @choose="choose"
             />
+            <BButton
+              v-if="replyNote && replyNote.parent.taskId === turn.taskId && !sources.length && !busy && !supplement"
+              size="small"
+              type="soft"
+              @click="add(replyNote)"
+              >{{ t('assistant.askNote') }}</BButton
+            >
             <AssistantReview
               v-if="current?.taskId === turn.taskId && card"
               :key="card.decisionId"
@@ -311,6 +318,7 @@
     beginSupplement,
     cancelReply,
     replying,
+    replyNote,
     open: load,
     close,
     inspect,

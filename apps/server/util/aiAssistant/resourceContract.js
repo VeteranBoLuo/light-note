@@ -59,7 +59,23 @@ export const resourceSelection = z
 // 云文件只进指定草稿流程，不能随资料检索、引用或续问扩大范围。
 export const turnSelection = resourceSelection.or(z.tuple([fileSelection]));
 
-// 回执只留引用、页位置和最终呈现的检索摘录。笔记原文与标题按原修订回读。
+// 每条要点必须附一段可定位原句。留存交付的要点与位置，恢复时按原修订重建引文。
+const pointText = z.string().trim().min(1).max(200);
+export const analysisChoice = z.strictObject({
+  kind: z.literal('analysis'),
+  points: z
+    .array(
+      z.strictObject({ text: pointText, ref: z.string().regex(/^E[1-6]$/u), quote: z.string().trim().min(2).max(300) }),
+    )
+    .min(1)
+    .max(6),
+});
+const citation = z.strictObject({
+  text: pointText,
+  start: z.int().nonnegative(),
+  length: z.int().min(2).max(300),
+  hash: z.string().length(64),
+});
 export const materialDelivery = z.strictObject({
   kind: z.literal('materials'),
   resources: resourceSelection,
@@ -74,10 +90,28 @@ export const materialDelivery = z.strictObject({
         offset: z.int().nonnegative().optional(),
         excerpt: z.string().max(1222).optional(),
         titleHash: z.string().length(64),
+        citation: citation.optional(),
       }),
     )
     .max(16),
 });
+
+// 可续问的唯一目标必须是实际读过原文的笔记，不把搜索结果或同名候选升级为授权。
+export function passageSource(delivery) {
+  if (
+    delivery?.kind !== 'materials' ||
+    delivery.coverage !== 'passages' ||
+    delivery.resources?.length !== 1 ||
+    !Array.isArray(delivery.items) ||
+    !delivery.items.length
+  )
+    return null;
+  const [ref] = delivery.resources;
+  return ref.type === 'note' &&
+    delivery.items.every((i) => i.type === 'note' && i.id === ref.id && i.offset !== undefined)
+    ? ref
+    : null;
+}
 
 export const evidenceChoice = z.strictObject({
   kind: z.literal('evidence'),
@@ -128,9 +162,13 @@ export const saveReceipt = z.strictObject({
 // 只提取本人所给的范围标记，登记请求与执行时用相同规则。原文中的命令不能改变本轮范围。
 export function extractionRequest(original) {
   const { text, window, protocolVersion, listIds, todoIds } = original;
-  if (protocolVersion !== 2 || !window || listIds || todoIds) return null;
-  // 混合指令由本人在材料外提出，不能从纪要内容或模型返参补出另一个目标。
+  if (protocolVersion !== 2 || !window || listIds || todoIds || (window.intent === 'reply' && original.resources))
+    return null;
   const { command, previewOnly } = draftCommand(text);
+  // 操作范围由用户在材料外给出。要求按人、数量或分工整理时只读，即使自动模式也不能切换到保存。
+  const header = /^([^：:\n]+)[：:\n]\s*([\s\S]+)$/u.exec(text);
+  const request = header ? draftCommand(header[1]) : { command, previewOnly };
+  // 混合指令由本人在材料外提出，不能从纪要内容或模型返参补出另一个目标。
   const notes =
     /^(?:请帮我|帮我|请)?(?:把|从|将)?(?:这篇|这些|所选|选中的)?(?:周会纪要|会议纪要|笔记|纪要|材料)(?:里|中)?的?/u.exec(
       command,
@@ -143,10 +181,17 @@ export function extractionRequest(original) {
       /^(?:整理|提取|列出)(?:我负责的(?:事情|事项|待办)|我的待办)(?:和|及|，|并) *(?:整理|提取|列出)?(?:没|未)收藏的链接$/u;
     if (linksFirst.test(goals) || todosFirst.test(goals)) return { withLinks: true, previewOnly };
   }
+  // 只在明确的提取命令里判定作用范围。其余材料问答仍由阅读工具处理。
+  const goal = request.command.slice(notes?.[0].length ?? 0).replace(/^(?:请帮我|请|帮我)/u, '');
+  const assignment =
+    /^(按人|按负责人)?(?:整理|提取|列出|归纳|拆分)(?:成|为|出)?(各自的|每个人的|大家的|团队的|分工|[一二两三四五六七八九十\d]+[条项个])?(?:待办(?:事项)?|任务)[。！]?$/u.exec(
+      goal,
+    );
+  if ((header || original.resources) && (assignment?.[1] || assignment?.[2])) {
+    return { team: true, ...(header && { pasted: header[2] }) };
+  }
   // 分隔符之后的原文不做指令清洗，选择工具时只发前面的要求。
-  const header = /^([^：:\n]+)[：:\n]\s*([\s\S]+)$/u.exec(text);
   if (header) {
-    const request = draftCommand(header[1]);
     if (
       /^(?:请帮我|请|帮我)?(?:从(?:以下|这段|下面的)?(?:会议纪要|纪要|原文|材料|文本)(?:里|中)?)?(?:提取|整理)(?:出)?(?:我的|本人)?待办(?:事项)?$/u.test(
         request.command,

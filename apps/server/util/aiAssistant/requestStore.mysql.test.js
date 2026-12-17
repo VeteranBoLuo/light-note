@@ -974,6 +974,105 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         })),
       });
       const conclusion = { kind: 'evidence', refs: ['E1', 'E2'], unresolved: true };
+      const one = {
+        ...body,
+        protocolVersion: 2,
+        resources: body.resources.slice(0, 1),
+        text: '把要点归纳一下',
+        window: { modeVersion: 1, memoryVersion: 1, topicVersion: 1, policyRevision: 1, intent: 'new' },
+      };
+      const cited = { ref: 'E1', text: '周四交付尚未获客户确认。', quote: '客户尚未确认周四交付。' };
+      const analysis = (...points) => answer({ kind: 'analysis', points });
+      const follow = (parent, requestId = 'Q2') => ({
+        ...one,
+        requestId,
+        text: '那交期定下来了吗？',
+        window: { ...one.window, intent: 'reply', replyTo: { taskId: parent.taskId, taskVersion: parent.taskVersion } },
+      });
+      it('单篇要点绑定本轮原句，重连重建出处，内容与引文不向历史授权', async () => {
+        completeClient.mockResolvedValueOnce(reads('S1')).mockResolvedValueOnce(analysis(cited));
+        const view = await (await send('turns', one)).json();
+        expect(view).toMatchObject({
+          state: 'completed',
+          result: {
+            kind: 'materials',
+            replySource: one.resources[0],
+            items: [{ point: cited.text, excerpt: cited.quote, title: '报价纪要甲' }],
+          },
+        });
+        expect(completeClient.mock.calls[1][1].tools).toBeUndefined();
+        const [[stored]] = await db.query('SELECT delivery_json FROM ai_assistant_commands');
+        expect(JSON.stringify(stored)).not.toContain(cited.quote);
+        expect(await (await observe()).json()).toEqual(view);
+        for (const resources of [
+          undefined,
+          body.resources,
+          body.resources.slice(1),
+          [{ ...one.resources[0], revision: 3 }],
+        ]) {
+          expect((await send('turns', { ...follow(view), resources })).status).toBe(409);
+        }
+        expect((await send('turns', follow(view), { 'x-test-account': 'other' })).ok).toBe(false);
+        await db.query("UPDATE note SET revision=3 WHERE id='note-a'");
+        expect((await observe()).status).toBe(404);
+        expect((await send('turns', follow(view))).ok).toBe(false);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+      });
+      it('长历史压缩后保留用户限制，续问从同一修订重读，不传旧摘要、标题或写工具', async () => {
+        const previous = '旧回答' + 'example '.repeat(620);
+        completeClient
+          .mockResolvedValueOnce(answer({ kind: 'answer', text: previous }))
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(analysis(cited))
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(analysis({ ...cited, text: '尚未确认交期。' }));
+        const first = await (
+          await send('turns', { ...one, requestId: 'before', text: '只做分析，别保存', resources: undefined })
+        ).json();
+        // 先有长的普通回答，再读一篇材料。下一轮才真正跨越压缩阈值。
+        const article = await (await send('turns', { ...follow(first, 'Q1'), text: one.text })).json();
+        expect(article).toMatchObject({ state: 'completed' });
+        const result = await (await send('turns', follow(article))).json();
+        expect(result).toMatchObject({
+          state: 'completed',
+          result: { items: [{ point: '尚未确认交期。', excerpt: cited.quote }] },
+        });
+        const [input, options] = completeClient.mock.calls[3];
+        expect(options.tools.map((t) => t.function.name)).toEqual(['get_note']);
+        expect(JSON.stringify(input)).toContain('只做分析，别保存');
+        expect(JSON.stringify(input)).not.toMatch(/旧回答|周四交付尚未|客户尚未|报价纪要|note-a/);
+        expect(JSON.stringify(completeClient.mock.calls[4][0])).toContain(cited.quote);
+        expect((await send('turns', follow(article, 'old'))).status).toBe(409);
+        expect(completeClient).toHaveBeenCalledTimes(5);
+      });
+      it.each([
+        { ref: 'E0' },
+        { ref: 'E2' },
+        { text: '交付价格为120元，未结清' },
+        { text: '客户已经确认周四交付。' },
+        { quote: '客户已经确认' },
+        { text: 'https://example.org/报价' },
+        { extra: 'save' },
+      ])('要点整组核对，拒绝错引或伪造 %#', async (patch) => {
+        completeClient
+          .mockResolvedValueOnce(reads('S1'))
+          .mockResolvedValueOnce(analysis(cited, { ...cited, text: '未确认交付时点', ...patch }));
+        expect((await send('turns', one)).ok).toBe(false);
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+      });
+      it('多篇比较不允许用单篇摘要跳过反例，资料改版后拒绝交付', async () => {
+        completeClient.mockResolvedValueOnce(reads('S1', 'S2')).mockResolvedValueOnce(analysis(cited));
+        expect((await send('turns', body)).ok).toBe(false);
+        completeClient.mockResolvedValueOnce(reads('S1')).mockImplementationOnce(async () => {
+          await db.query("UPDATE note SET revision=revision+1 WHERE id='note-a'");
+          return analysis(cited);
+        });
+        expect((await send('turns', { ...one, requestId: 'new' })).ok).toBe(false);
+        expect((await db.query('SELECT charged_tokens FROM ai_executions'))[0]).toEqual([
+          { charged_tokens: 0 },
+          { charged_tokens: 0 },
+        ]);
+      });
       it('点选一条资料只取本人当前版本和标题，不带正文、其他资料或模型费用', async () => {
         const selection = { type: 'note', id: 'note-a', policyRevision: 1 };
         expect(await (await send('material', selection)).json()).toEqual({
