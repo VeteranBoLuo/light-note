@@ -1117,7 +1117,13 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         const proposal = { ref: 'E2', text: '周四交付 30 份。', quote: '建议周四交付，等待回复。' };
         completeClient
           .mockResolvedValueOnce(reads('S1', 'S2'))
-          .mockResolvedValueOnce(answer({ kind: 'analysis', points: [cited, proposal], unresolved: false }));
+          .mockResolvedValueOnce(
+            answer({
+              kind: 'analysis',
+              points: [cited, proposal, { ...cited, text: '交付尚未确认' }],
+              unresolved: false,
+            }),
+          );
         const view = await (await send('turns', body)).json();
         expect(view.result).toMatchObject({
           unresolved: true,
@@ -1298,6 +1304,25 @@ describe.skipIf(!socketPath)('B1 / E1 原请求与命令回执', () => {
         expect(completeClient.mock.calls[2][1].toolChoice).toBe('none');
       });
 
+      it.each(['木星探测器', '客户尚未确认'])('正文未命中全部选材仍可逐篇对照 %s', async (query) => {
+        completeClient
+          .mockResolvedValueOnce(search('search_knowledge', { query }))
+          .mockResolvedValueOnce(reads('S1', 'S2'))
+          .mockResolvedValueOnce(answer(conclusion));
+        const done = await (await send('turns', body)).json();
+        expect(done.result.items.map((item) => item.id)).toEqual(['note-a', 'note-b']);
+        expect((await (await observe()).json()).result).toEqual(done.result);
+        expect(completeClient).toHaveBeenCalledTimes(3);
+      });
+      it.each(['search_resources', 'search_knowledge'])('搜索后拒绝读取范围外的笔记 %s', async (name) => {
+        const byTitle = name === 'search_resources';
+        completeClient
+          .mockResolvedValueOnce(search(name, byTitle ? { keyword: '纪要甲' } : { query: '木星探测器' }))
+          .mockResolvedValueOnce(reads('S1', byTitle ? 'S2' : 'S9'));
+        expect((await send('turns', body)).status).toBe(409);
+        expect(completeClient).toHaveBeenCalledTimes(2);
+        expect(await (await observe()).json()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+      });
       it('先查正文，再按证据定位原文，三次共享预算、只交付一次', async () => {
         completeClient
           .mockResolvedValueOnce(search('search_knowledge', { query: '周四交付' }))

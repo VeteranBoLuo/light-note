@@ -797,6 +797,23 @@ describe.skipIf(!socketPath)('P4-A 本人确认、逐项保存与账务隔离', 
   });
 
   const empty = { links: [], todos: [] };
+  it.each(['time', 'scope'])('提议草稿时允许单独追问 %s，恢复不生成待办', async (reason) => {
+    const v = await ask('周四提醒我', [call('clarification', { reason })]);
+    expect(completeClient.mock.calls[0][1].tools.map((tool) => tool.function.name)).toContain('clarification');
+    expect(v.pending).toMatchObject({ kind: 'clarification', reason });
+    expect((await inspect()).pending).toEqual(v.pending);
+    expect(completeClient).toHaveBeenCalledOnce();
+    expect(await saved()).toEqual(empty);
+  });
+  it.each([
+    [call('clarification', { reason: 'time' }), todo()],
+    [call('clarification', { reason: 'scope', candidates: [] })],
+    [call('clarification', { reason: 'save' })],
+  ])('追问与写入混用或自行注入候选时拒绝整组 %#', async (...calls) => {
+    await ask('帮我记一个取快递的待办', calls);
+    expect(await inspect()).toMatchObject({ state: 'paused', usage: { charged: 0, held: 0 } });
+    expect(await saved()).toEqual(empty);
+  });
   it.each(['view_only', 'request_approval', 'auto_execute'])(
     'R1 %s 条件批次整组拦截，改成独立请求才重新核对',
     async (mode) => {

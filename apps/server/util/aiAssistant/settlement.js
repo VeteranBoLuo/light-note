@@ -13,6 +13,8 @@ import {
   isTodoExtraction,
 } from './billingPolicy.js';
 
+export const clarificationInput = z.strictObject({ reason: z.enum(['time', 'scope']) });
+
 // 私人待办只保存重新核验所需的定位与摘要，不在回执里复制待办标题。
 export const assistantDelivery = z.discriminatedUnion('kind', [
   materialDelivery,
@@ -25,9 +27,8 @@ export const assistantDelivery = z.discriminatedUnion('kind', [
     team: z.literal(true).optional(),
   }),
   z.strictObject({ kind: z.literal('answer'), text: z.string().min(1).max(16000) }),
-  z.strictObject({
+  clarificationInput.extend({
     kind: z.literal('clarification'),
-    reason: z.enum(['time', 'scope']),
     candidates: materialDelivery.optional(),
   }),
   z.strictObject({

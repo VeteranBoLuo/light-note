@@ -116,6 +116,10 @@ describe.skipIf(!socketPath)('P2 资料访问与公开帮助', () => {
     expect((await restoreProductHelp(db, moved)).text).toContain('移出清单的任务');
     expect(await findProductHelp(db, ['站内功能', '打开操作'], '怎么在轻笺中打开量子瞬移功能？')).toBeNull();
     expect(await findProductHelp(db, ['量子瞬移', '打开'], '怎么打开量子瞬移？')).toBeNull();
+    // 翻译帮助同时提及永久会员、资料、删除历史。不能凭一个通用词认定主题相符。
+    expect(await findProductHelp(db, ['资料', '删除'], '永久删除所有旧资料')).toBeNull();
+    const templates = await findProductHelp(db, ['笔记模板', '删除'], '删除笔记模板会影响现有笔记吗？');
+    expect((await restoreProductHelp(db, templates)).text).toContain('不会删除已经由它创建的笔记');
     await db.query('UPDATE knowledge_base SET content=? WHERE id=?', [
       '## 第一节\n清单功能\n## 第二节\n删除功能',
       reference.id,

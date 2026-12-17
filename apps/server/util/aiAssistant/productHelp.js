@@ -38,7 +38,7 @@ export async function findProductHelp(db, terms, question) {
   splitKnowledgeContent(row.content, row.type).forEach(({ heading, content }, part) => {
     // 避免只在无关段落里碰巧提到几个通用词。
     const topic = (row.title + '\n' + heading).toLowerCase();
-    if (!tokens.some((token) => topic.includes(token))) return;
+    if (tokens.filter((token) => topic.includes(token)).length < 2) return;
     const section = (heading + '\n' + content).toLowerCase();
     const matches = groups.map((group) => group.filter((token) => section.includes(token)));
     if (matches.some((group) => !group.length) || new Set(matches.flat()).size < 2) return;
