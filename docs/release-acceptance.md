@@ -157,7 +157,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 书签创建回执
 
-即使助手未开通，快速保存、浏览器扩展和 MCP 也会使用该表。切换 API 前暂停相关写入并排空旧请求，显式执行[书签创建回执迁移](../apps/server/migrations/20261216_bookmark_create_receipts.sql)，运行 `pnpm --filter server check:schema`。旧书签不回填指纹，禁止从现有标题或网址推测原请求。切换后按[书签创建规则](./architecture.md#书签创建与重试)验证同号重发、同号改参、书签移入回收站及原有公开副本保存。回退时保留回执，禁止新旧写入逻辑并行。旧 API 不识别新回执和账号内编号时保持对应写入口关闭，先向前修复。
+快速保存、浏览器扩展和 MCP 共用该表。切换 API 前暂停相关写入并排空旧请求，显式执行[书签创建回执迁移](../apps/server/migrations/20261216_bookmark_create_receipts.sql)，运行 `pnpm --filter server check:schema`。旧书签不回填指纹，禁止从现有标题或网址推测原请求。切换后按[书签创建规则](./architecture.md#书签创建与重试)验证同号重发、同号改参、书签移入回收站及原有公开副本保存。回退时保留回执，禁止新旧写入逻辑并行。旧 API 不识别新回执和账号内编号时保持对应写入口关闭，先向前修复。
 
 ### 书签多级标签
 
@@ -188,17 +188,13 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 其他领域门禁
 
-内置助手按[任务和命令回执](../apps/server/migrations/20261215_ai_assistant_tasks.sql)、[短期上下文](../apps/server/migrations/20261215_ai_assistant_context.sql)、[试点修订](../apps/server/migrations/20261215_ai_assistant_policy.sql)、[试点范围与本人窗口](../apps/server/migrations/20261215_ai_assistant_window.sql)、[发布操作号与摘要](../apps/server/migrations/20261216_ai_assistant_publication.sql)、[独立写入状态](../apps/server/migrations/20261216_ai_assistant_writes.sql)、[能力入口修订](../apps/server/migrations/20261216_ai_capability_controls.sql)、[帮助问答日汇总](../apps/server/migrations/20261216_ai_help_daily.sql)依次执行，再运行 `check:schema`。旧修订的操作号保持空值。更新管理端前确认[高风险操作审计](../apps/server/migrations/20260809_admin_operation_audit.sql)可用，先换 API，再换 Web。旧表单没有确认和操作号会被拒绝。回退保留发布记录与审计，旧后端不能受理管理变更。核实[试点名单和启用修订](./ai-skills.md#内置助手试点与恢复)默认关闭，不能沿用页面 AI 开关或关闭额度保护。新表与旧 Agent 历史隔离，安装不开放助手。首次开通另需真实审批与授权。按批准范围配置各实例一致的环境上限，同一事务追加停用修订及关联的空名单、有效期、额度上限和审批原因。Root 核对后再分步加入成员和恢复。旧修订缺少范围时不得自动补全。
+先确认[高风险操作审计](../apps/server/migrations/20260809_admin_operation_audit.sql)可用，再依次执行[能力入口修订](../apps/server/migrations/20261216_ai_capability_controls.sql)和[帮助问答日汇总](../apps/server/migrations/20261216_ai_help_daily.sql)，运行 `pnpm --filter server check:schema`。确认能力初始修订 1 为空限制，保留所有后续修订。无需安装通用助手的任务、上下文或试点表。已有库保留历史数据，禁止删表、清账或重置修订。
+
+切换前运行 `pnpm --filter server check:release`，只读核对 `ai_executions` 中超出[当前结算版本](../apps/server/util/aiExecution/policy.js)的记录。发现仍在运行、待结或仍有关联预留的执行时停止切换，用原兼容版本核账，不得重放或交给低版本回收器。历史已结记录保留原版本。
 
 知识效果从新 API 开始采集，不回填历史提问。用合成问题试查确认只命中公开帮助且汇总不变。回退旧 API 时保留日汇总表，停止新增统计。MCP 质量页复用保留的调用日志，无须补录。
 
-首次开通、重新审批和更换构建前按[助手放量核验](#助手放量核验)检查。未批准试点的常规发布保持关闭。
-
-写入保持默认关闭，历史批次不回填权限。仅在确认链路通过验收、获得单独批准后，锁定并复核最新试点修订、构建、有效期、额度、撤权和已批准的精确名单。在同一事务中追加保留当前限制的修订与范围快照，记录审批依据和操作者，写入状态只能初始化为 `paused`。全部实例升级后由 Root 核对并单独恢复。停写后核对逐项回执，重开不得重放旧卡。自动资格只在单独批准的隔离批次验证，正常升级不得初始化或回填自动资格。恢复自动、停写及扩员的区别见[试点与恢复](./ai-skills.md#内置助手试点与恢复)。回退前先停自动与写入，核清在途执行和已提交回执，保留新修订。旧后端不得受理管理变更或接管未完成的写入。
-
-[能力入口限制](./ai-skills.md#助手能力与审计)也涉及页面专项 AI 和外部 MCP。确认初始修订 1 为空限制，保留已有后续修订与任务版本。全部 API 换版并核对目录、实际调用和回执后再开放变更。回退前先隔离无法执行当前限制的旧实例，禁止让旧版本绕过停用。不得清表或通过重跑初始化来恢复能力。验证共用新增停用时分别检查助手、站内确认服务及 MCP 的直接新增和按计划新建，确认手动新增与既有计划编辑仍正常。页面专项 AI 仅产出建议时，单独标明未做页面确认链路验收。
-
-回退到不认识范围表的代码前，必须先暂停并清空所有实例的环境名单，防止旧逻辑放大范围。部署与回退都要保留版本 4 的结算和回执清理能力。不能用旧回收器接管版本 4 的执行。停用前核对未结束任务、待核实用量和在途预留，保留原账与去重记录，不清库或重新派发请求。具体规则见[助手交付与核账](./ai-skills.md#助手交付与核账)。
+[能力入口限制](./ai-skills.md#能力管理与审计)由页面专项 AI 和外部 MCP 共用。先全量切换 API 与 Worker，复核目录、实际调用、回执与审计，再切换 Web 和开放管理变更。停用共用新增时，隔离验证草稿服务，复测 MCP 直接新增和按计划新建均被拒绝，手动新增与既有计划编辑仍正常。模拟策略不可用，验证目录、本人权限、非待办工具和受控操作的隔离。直接新增和保存计划时中途撤权必须回滚。回退前暂停管理变更，隔离不能执行当前限制的旧实例，保留原有回执和修订，禁止重跑初始化来恢复能力。
 
 切换 AI 额度分账前先暂停使用额度的 API 和 Worker 新任务，核对在途预留与待结执行。服务端与 Worker 同批更新，按[额度快照口径](./ai-skills.md#execution-与计费)验证并发预留、退款和汇总。无需改表或回填旧单。回退应用时保留兼容 `ai-quota-v2` 的结算和修正代码，旧程序会把余额部分再次从日计数中扣减。异常时暂停新调用并按原单核对，不直接改余额。
 
@@ -338,16 +334,6 @@ FCM 备用出口使用 `scripts/browser-push-relay/worker.mjs`，以独立托管
 
 - 部署引用 `root_all_messages_enabled` 的后端前，显式运行 `node scripts/migrateRootChatSubscription.js`，再运行 `check:schema`。该加法迁移可重复执行，保留用户已关闭的选择，不回填通知。
 - 先迁移、再发布后端和前端；复用现有正式 APK、设备绑定与已获批的华为 SUBSCRIPTION，不修改厂商控制台。回滚应用时可保留新增列。
-
-### 助手放量核验
-
-1. 评测前锁定候选提交与[评测条件](./ai-skills.md#助手试验基准)。在干净检出运行 `node apps/server/scripts/checkAssistantRollout.js --build "$(git rev-parse HEAD)"` 取得提交号与 Git 文件树清单的 SHA-256。脚本检查自身所在的检出，有暂存、未暂存或未跟踪的变更时拒绝生成标识。将输出保存在仓库外的待验目录。发布脚本复核 main 与 CI 后自动把同一标识写入服务端产物根目录的 `assistant-build.txt`。禁止手改标识或把日常开发构建作为放量依据。
-2. 有真实模型授权时，在隔离环境评测。审批人核验逐题结果、权限矩阵、R/B/E/D/M、桌面、移动、实体设备与回退记录。将已复核的候选逐题报告放在待验目录的 `.runtime/assistant-score.json`，独立批准的清单放在 `.runtime/assistant-review.json`。仅放行维护者可写，服务进程只需读取。不得提交或通过管理页面下发，不得写入账号原文、对话或凭据。
-3. [清单结构](../apps/server/util/aiAssistant/evaluation/rollout.js)中的 `inputs` 与 `version` 来自评测前的冻结清单，`fingerprint` 取离线对照的候选摘要，`checks` 各项分别填同批次已通过证据的 SHA-256。`issuedAt` 和 `validUntil` 使用毫秒时间戳。`approvalRevision` 和 `tokenLimit` 必须对应独立审批修订与额度。`members` 采用 `accountHash` 计算批准账号的摘要，`percent` 为 1 到 100 的整数。仅在指定名单内按比例筛选，100 仍受名单限制。
-4. 将候选构建标识置于待验目录根部的 `assistant-build.txt`，用 `node apps/server/scripts/checkAssistantRollout.js --check <待验目录>` 只读预检。保留输出的审批号、完整审批摘要 `approvalHash`、报告摘要 `fingerprint` 和有效期。任一项不符时保留原合格构建和范围。该命令只能核对文件。
-5. 获得独立批准后，按已复核的新修订号追加审批。首次建批时只允许一个审批写入方。后续与后台发布使用相同锁序，在同一事务先执行 `SELECT revision FROM ai_assistant_policy_revisions ORDER BY revision ASC LIMIT 1 FOR UPDATE`，再按 `ORDER BY revision DESC LIMIT 1 FOR UPDATE` 锁定最新修订。确认基准、限制与范围仍符合审批，新号必须大于现有最大修订。向 `ai_assistant_policy_revisions` 显式写入 `revision = approvalRevision`、`operation_id = NULL`、`request_hash = UNHEX(approvalHash)`，连同有效期和名单写入范围快照。使用已核准的十六进制审批摘要绑定参数，不能代入报告摘要。按上文[写入限制](#其他领域门禁)保留停用与撤权，新批次先保持暂停。冲突时回滚并重新核准，禁止覆盖旧修订、补填旧摘要或复用后台操作号。
-6. 在各实例分别安装文件并重启，在服务端目录运行 `node scripts/checkAssistantRollout.js`，逐项与预检输出比较。逐实例复核 Root 页的放量核验、成员、停用和数据库审批范围，再由 Root 明确恢复。审批摘要缺失或不匹配的实例不能放行，仍可对有效批次紧急停用或缩减名单。旧版实例须先退出流量，避免按旧规则验权。
-7. 回退先停用，保留最新撤权、独立停用、账本和回执。以新修订绑定重新核准的合格构建与范围，重做上述核验。不得用旧名单覆盖当前限制，不回滚数据库或重放任务。
 
 ## 上线授权
 

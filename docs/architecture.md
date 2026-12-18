@@ -363,7 +363,7 @@ HEIC/HEIF 原件保持原格式、名称、存储位置和容量语义。缩略�
 
 ### 模块化 AI Skills
 
-页面选择封闭 Skill，服务端 Registry 绑定资源、权限、历史、模型、输出与计费。所有模型访问经过统一 Gateway 与 AI Execution。内置助手的全局模式只约束助手，页面 AI 和外部 MCP 分别鉴权。详见 [AI 入口与授权边界](./ai-skills.md#产品边界)。
+页面选择封闭 Skill，服务端 Registry 绑定资源、权限、历史、模型、输出与计费。所有模型访问经过统一 Gateway 与 AI Execution。页面 AI 和外部 MCP 分别鉴权，共用[能力限制与审计](./ai-skills.md#能力管理与审计)。详见 [AI 入口与授权边界](./ai-skills.md#产品边界)。
 
 Root 的 AI 运行中心是统一 Execution/Span 账本上的平台治理读模型；个人用量与后台治理共用动作、调用和计费事实，管理员详情的入参摘要遵守 [AI Skills](./ai-skills.md#execution-与计费) 白名单边界，不恢复旧助手日志作为现行业务数据源。
 
