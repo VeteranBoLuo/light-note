@@ -16,6 +16,17 @@ const ids = (keyword: string, context = desktop) =>
   matchFeatureShortcuts(keyword, context, titleOf).map((match) => match.feature.id);
 
 describe('功能清单', () => {
+  it.each(['desktop', 'mobile'] as const)('%s 的待整理直达队列，整理保留总览', (platform) => {
+    const context = { platform, isGuest: false };
+    for (const query of ['待整理', 'unsorted', 'pending resources']) {
+      expect(matchFeatureShortcuts(query, context, titleOf)[0].feature.route).toEqual({
+        path: '/organize', query: { issue: 'pending' },
+      });
+    }
+    expect(matchFeatureShortcuts('整理', context, titleOf)[0].feature.route).toEqual({ path: '/organize' });
+    expect(ids('待整理', { platform, isGuest: true })).not.toContain('organize-pending');
+  });
+
   it('每项都有唯一 ID、可用图标和中英文案，服务端 ID 规则也能接受', () => {
     const seen = new Set<string>();
     for (const feature of FEATURE_SHORTCUTS) {

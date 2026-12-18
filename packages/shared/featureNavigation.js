@@ -186,7 +186,15 @@ export const featureShortcuts = [
     platforms: BOTH,
     requiresLogin: true,
     route: { path: '/organize' },
-    aliases: ['整理中心', '待整理', '整理建议', '失效书签', '重复书签', 'organize resources', 'bookmark health'],
+    aliases: ['整理中心', '整理建议', '失效书签', '重复书签', 'organize resources', 'bookmark health'],
+  },
+  {
+    id: 'organize-pending',
+    key: 'organizePending',
+    platforms: BOTH,
+    requiresLogin: true,
+    route: { path: '/organize', query: { issue: 'pending' } },
+    aliases: ['待整理', 'unsorted', 'pending resources'],
   },
   {
     id: 'publications',
@@ -355,8 +363,13 @@ export const featureShortcutItemsZh = {
   },
   organizeCenter: {
     title: '资源整理',
-    location: '资源整理',
+    location: '资源中心 › 整理',
     description: '查看整理建议、待整理资料和书签健康状态',
+  },
+  organizePending: {
+    title: '待整理',
+    location: '资源中心 › 整理 › 待整理',
+    description: '查看并整理已加入待整理的书签、笔记和文件',
   },
   publications: {
     title: '公开管理',

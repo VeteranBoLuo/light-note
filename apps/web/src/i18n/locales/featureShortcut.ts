@@ -206,8 +206,13 @@ export const featureShortcutEn: typeof featureShortcutZh = {
     },
     organizeCenter: {
       title: 'Organize resources',
-      location: 'Organize resources',
+      location: 'Resource center › Organize',
       description: 'Review suggestions, unsorted items and bookmark health',
+    },
+    organizePending: {
+      title: 'Unsorted items',
+      location: 'Resource center › Organize › Unsorted items',
+      description: 'Organize bookmarks, notes and files saved for later sorting',
     },
     publications: {
       title: 'Publications',

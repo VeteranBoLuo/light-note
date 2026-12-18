@@ -57,6 +57,7 @@ const presentation: Record<string, ShortcutPresentation> = {
   'pdf-workbench': { icon: icon.toolbox.pdf, mode: 'open' },
   'collection-forms': { icon: icon.toolbox.materialNote, mode: 'open' },
   'organize-center': { icon: icon.growth.organize, mode: 'open' },
+  'organize-pending': { icon: icon.growth.organize, mode: 'open' },
   'publications': { icon: icon.publicResources.publish, mode: 'open' },
   'community-feed': { icon: icon.navigation.portal, mode: 'open' },
   'community-chat': { icon: icon.ai.conversations, mode: 'open' },

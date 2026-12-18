@@ -229,7 +229,7 @@
                             {{ resourceTypeLabel(item.resourceType) }}
                           </span>
                         </div>
-                        <p>{{ item.summary || item.url || t('organize.untagged.noSummary') }}</p>
+                        <p>{{ untaggedSummary(item) }}</p>
                         <small>{{ formatDate(item.updatedAt || item.createdAt) }}</small>
                       </div>
                       <div v-if="!untaggedBatchMode" class="organize-resource-row__actions">
@@ -719,6 +719,7 @@
     trackUntaggedNoteReturn,
   } from '@/utils/untaggedNoteReturn';
   import icon from '@/config/icon';
+  import { CLOUD_FILE_CATEGORY_LABEL_KEY, fileExtensionLabel, getCloudFileCategory } from '@/constants/cloudFileCategory';
 
   type OrganizeView = 'overview' | 'pending' | 'ai_suggestions' | OrganizeIssueType;
 
@@ -1388,6 +1389,14 @@
 
   function resourceTypeLabel(type: OrganizeResourceType) {
     return t(`resourceCenter.types.${type}`);
+  }
+
+  function untaggedSummary(item: UntaggedResourceItem) {
+    if (item.resourceType !== 'file') return item.summary || item.url || t('organize.untagged.noSummary');
+    const category = getCloudFileCategory({ fileName: item.title, fileType: item.summary });
+    const label = t(CLOUD_FILE_CATEGORY_LABEL_KEY[category]);
+    const ext = fileExtensionLabel(item.title, item.summary);
+    return ext && ext !== label.toUpperCase() ? `${label} · ${ext}` : label;
   }
 
   function formatDate(value?: string | null) {
