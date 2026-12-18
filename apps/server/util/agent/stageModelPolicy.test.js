@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { agentModelStage, resolveAgentStageModelOptions } from './stageModelPolicy.js';
+import { resolveAgentStageModelOptions } from './stageModelPolicy.js';
 
-describe('Agent 分阶段模型策略', () => {
-  it('把 Compiler、Planner、Composer、Note Draft 映射到独立配置', () => {
-    expect(agentModelStage('image_recognition')).toBe('VISION');
-    expect(agentModelStage('intent_compiler_repair')).toBe('INTENT');
-    expect(agentModelStage('execution_planner_round_2')).toBe('PLANNER');
-    expect(agentModelStage('final')).toBe('COMPOSER');
-    expect(agentModelStage('note_draft_repair')).toBe('NOTE_DRAFT');
+describe('页面 AI 模型策略', () => {
+  it.each(['intent_compiler', 'execution_planner', 'note_draft', 'final'])('已退出的阶段 %s 不再单独选模型', (stage) => {
+    expect(resolveAgentStageModelOptions(stage, {
+      AGENT_INTENT_PROVIDER: 'qwen',
+      AGENT_PLANNER_MODEL: 'unused',
+      AGENT_NOTE_DRAFT_PROVIDER: 'qwen',
+      AGENT_COMPOSER_MODEL: 'unused',
+      AGENT_DEFAULT_MODEL: 'deepseek-flash',
+    })).toEqual({ stageGroup: 'default', providerOverride: 'deepseek', modelOverride: 'deepseek-flash' });
   });
 
   it('视觉阶段不继承全局文本备用供应商，并使用独立模型名', () => {
@@ -23,14 +25,14 @@ describe('Agent 分阶段模型策略', () => {
     });
   });
 
-  it('阶段配置优先，未配置时继承全局 Provider', () => {
+  it('文本配置优先，未配置时继承全局 Provider', () => {
     expect(
-      resolveAgentStageModelOptions('intent_compiler', {
+      resolveAgentStageModelOptions('skill_note_explain_excerpt', {
         AGENT_LLM_PROVIDER: 'deepseek',
-        AGENT_INTENT_PROVIDER: 'qwen',
-        AGENT_INTENT_MODEL: 'qwen-intent-test',
+        AGENT_DEFAULT_PROVIDER: 'qwen',
+        AGENT_DEFAULT_MODEL: 'qwen-text-test',
       }),
-    ).toEqual({ stageGroup: 'intent', providerOverride: 'qwen', modelOverride: 'qwen-intent-test' });
+    ).toEqual({ stageGroup: 'default', providerOverride: 'qwen', modelOverride: 'qwen-text-test' });
     expect(resolveAgentStageModelOptions('unknown', { AGENT_LLM_PROVIDER: 'qwen' })).toEqual({
       stageGroup: 'default',
       providerOverride: 'qwen',

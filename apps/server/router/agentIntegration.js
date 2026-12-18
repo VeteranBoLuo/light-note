@@ -1,4 +1,4 @@
-import { capabilityPolicy, mcpEnabled, controls } from '../util/aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, mcpControl, mcpEnabled } from '../util/aiCapabilities/capabilityPolicy.js';
 import pool from '../db/index.js';
 import { Router } from 'express';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
@@ -6,7 +6,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
 import { resultData } from '../util/agent/data.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
-import { canReadAiTechnicalDetails } from '../util/aiAssistant/access.js';
+import { canReadAiTechnicalDetails } from '../util/aiCapabilities/access.js';
 import { recordServerOperation } from '../util/operationLog.js';
 import { uploadOrigin } from '../util/uploadOrigin.js';
 import { readLatestAgentCallsByGrant } from '../util/agentIntegration/callLogs.js';
@@ -119,6 +119,16 @@ function recordGrantOperation(req, operation, id) {
   }).catch((error) => console.warn('[lightnote-mcp] operation log code=%s', stableAgentErrorCode(error)));
 }
 
+// 目录和 whoami 只披露能核实的工具。策略失效时受控入口关闭，不影响其他工具。
+async function readMcpPolicy() {
+  try {
+    return await capabilityPolicy(pool);
+  } catch (error) {
+    console.warn('[lightnote-mcp] policy unavailable code=%s', stableAgentErrorCode(error));
+    return null;
+  }
+}
+
 export async function authenticateAgentRequest(req, res, next) {
   res.set('Cache-Control', 'private, no-store');
   const isMcp = /^\/mcp\/?$/iu.test(req.path);
@@ -127,7 +137,11 @@ export async function authenticateAgentRequest(req, res, next) {
   try {
     if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
     const identity = await requireAgentGrant(req.get('Authorization'));
-    const policy = await capabilityPolicy(pool);
+    const method = isMcp ? req.body?.method : null;
+    const call = method === 'tools/call' ? req.body.params : null;
+    const needsPolicy = method === 'tools/list' || call?.name === 'whoami' ||
+      (typeof call?.name === 'string' && mcpControl(call.name, call.arguments));
+    const policy = needsPolicy ? await readMcpPolicy() : null;
     const grant = {
       ...identity,
       // 在写入事务结束前按原凭证复核，授权撤销或换发时不得提交。
@@ -136,7 +150,7 @@ export async function authenticateAgentRequest(req, res, next) {
         if (current.userId !== identity.userId || current.id !== identity.id)
           throw new AgentAccessError('TOOL_UNAVAILABLE', 403, AGENT_ERRORS.TOOL_UNAVAILABLE);
       },
-      capabilityRevision: policy.revision,
+      capabilityRevision: policy?.revision,
       tools: AGENT_TOOL_NAMES.filter((name) => mcpEnabled(policy, name)),
     };
     const requiredTool = upload ? 'prepare_note_import' : 'get_cloud_file';
@@ -235,12 +249,13 @@ function makeMcpServer({ authInfo }) {
           !Object.keys(input).some((field) => field !== 'id' && field !== 'revision');
         try {
           if (emptyPatch) throw new AgentAccessError('INVALID_ARGUMENTS', 400, AGENT_ERRORS.INVALID_ARGUMENTS);
+          // 按 SDK 校验后的参数复核，不能靠原始请求或目录状态授予权限。
+          const managed = mcpControl(name, input);
           const check = async () => {
-            if (!mcpEnabled(await capabilityPolicy(pool), name, grant.capabilityRevision, input)) {
+            if (!grant.capabilityRevision || !mcpEnabled(await capabilityPolicy(pool), name, grant.capabilityRevision, input)) {
               throw new AgentAccessError('TOOL_UNAVAILABLE', 503, AGENT_ERRORS.TOOL_UNAVAILABLE);
             }
           };
-          const managed = Object.hasOwn(controls, 'mcp:' + name) || (name === 'save_todo_plan' && !input.todoId);
           if (managed) await check();
           const value = tool.output.parse(await tool.run(input, grant));
           if (managed && tool.action === 'read') await check();
@@ -382,7 +397,7 @@ router.get(
   '/catalog',
   safeEndpoint(async (req, res) => {
     if (!trustedOrigin(req)) throw new AgentAccessError('ORIGIN_FORBIDDEN', 403, '请求来源不受支持。');
-    const policy = await capabilityPolicy(pool);
+    const policy = await readMcpPolicy();
     res.json(resultData({ items: agentCatalog().filter(({ name }) => mcpEnabled(policy, name)) }));
   }),
 );
@@ -392,7 +407,8 @@ router.get(
     websiteAccess(req);
     if (req.user.role !== 'root') throw new AgentAccessError('ROOT_REQUIRED', 403, '仅 Root 可查看此接口说明。');
     if (!(await canReadAiTechnicalDetails(pool, req))) return res.status(403).json(resultData(null, 403, '仅 Root 本人可查看此接口说明。'));
-    const contract = mcpEnabled(await capabilityPolicy(pool), req.params.name) && toolContract(req.params.name);
+    const name = req.params.name;
+    const contract = (!mcpControl(name) || mcpEnabled(await readMcpPolicy(), name)) && toolContract(name);
     if (!contract) throw new AgentAccessError('TOOL_NOT_FOUND', 404, '工具不存在。');
     res.json(resultData(contract));
   }),

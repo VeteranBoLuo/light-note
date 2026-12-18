@@ -275,6 +275,7 @@ describe('Agent LLM 供应商切换(AGENT_LLM_PROVIDER)', () => {
     const parameters = {
       type: 'object',
       properties: {
+        dueDate: { type: 'string', format: 'date', pattern: '^.+$' },
         blocks: {
           type: 'array',
           minItems: 1,
@@ -294,6 +295,7 @@ describe('Agent LLM 供应商切换(AGENT_LLM_PROVIDER)', () => {
 
     const requestBody = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
     const sentSchema = requestBody.tools[0].function.parameters;
+    expect(sentSchema.properties.dueDate).toEqual({ type: 'string', format: 'date', pattern: '^.+$' });
     expect(JSON.stringify(sentSchema)).not.toMatch(/minItems|maxItems|uniqueItems|maxLength/u);
     expect(sentSchema).toMatchObject({
       type: 'object',

@@ -27,7 +27,6 @@ import communityChatRouter from '../router/communityChat.js';
 import communityRouter from '../router/community.js';
 import supportRouter from '../router/support.js';
 import infraRouter from '../router/infra.js';
-import assistantRouter from '../router/assistant.js';
 import aiSkillsRouter from '../router/aiSkills.js';
 import organizeRouter from '../router/organize.js';
 import toolboxRouter from '../router/toolbox.js';
@@ -202,10 +201,6 @@ export const baseRouter = [
   {
     path: '/toolbox',
     router: toolboxRouter,
-  },
-  {
-    path: '/assistant',
-    router: assistantRouter,
   },
   {
     path: '/ai/skills',

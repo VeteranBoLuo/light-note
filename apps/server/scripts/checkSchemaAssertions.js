@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pool from '../db/index.js';
+import { hasUnsupportedPendingAiBilling } from '../util/aiExecution/policy.js';
 import { knowledgeManorSchemaReady } from '../util/services/knowledgeManorSchema.js';
 import { knowledgeManorAdminSchemaReady } from '../util/services/knowledgeManorAdminSchema.js';
 import { assertHuaweiPushInstallationSchema } from '../util/huaweiPushInstallationSchema.js';
@@ -59,6 +60,10 @@ try {
   } else {
     console.log('[schema-check] all assertions passed');
     if (args[0] === '--release') {
+      if (await hasUnsupportedPendingAiBilling(pool)) {
+        console.error('[release-check] unsupported pending AI billing, reconcile with the original version first');
+        process.exitCode = 1;
+      }
       const pending = await pendingPinyinTables(pool);
       if (pending.length) {
         console.error('[release-check] pending search pinyin: %s', pending.join(', '));

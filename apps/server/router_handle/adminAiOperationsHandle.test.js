@@ -29,11 +29,22 @@ describe('adminAiOperationsHandle', () => {
     query.mockReset().mockResolvedValue([[{ role: 'root', del_flag: 0 }]]);
   });
 
-  it('运行数据和名单走读取限流，试点变更单独走操作限流', () => {
-    for (const path of ['/overview', '/executions/query', '/executions/detail', '/assistant', '/assistant/change']) {
+  it('运行、能力和用量查询走读取限流，能力变更走操作限流', () => {
+    for (const path of [
+      '/overview',
+      '/executions/query',
+      '/executions/detail',
+      '/capabilities',
+      '/capabilities/change',
+      '/capabilities/receipt',
+      '/usage',
+      '/usage/balance',
+    ]) {
       const route = routes.stack.find((layer) => layer.route?.path === path)?.route;
       expect(route?.methods.post).toBe(true);
-      expect(route.stack[0].handle).toBe(path === '/assistant/change' ? aiActionRateLimiter : aiUsageReadRateLimiter);
+      expect(route.stack[0].handle).toBe(
+        path === '/capabilities/change' ? aiActionRateLimiter : aiUsageReadRateLimiter,
+      );
     }
   });
 

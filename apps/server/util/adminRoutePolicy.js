@@ -434,17 +434,6 @@ declare(ADMIN_POLICIES.READ, 'common', [
   ['GET', '/helpCenter/:id'],
   ['GET', '/sitemap.xml'],
 ]);
-declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'assistant', [
-  ['GET', '/assistant/entry'],
-  ['GET', '/assistant/guide'],
-  ['POST', '/assistant/material'],
-  ['GET', '/assistant/window'],
-  ['POST', '/assistant/preferences'],
-  ['POST', '/assistant/turns'],
-  ['GET', '/assistant/status'],
-  ['POST', '/assistant/respond'],
-  ['POST', '/assistant/stop'],
-]);
 declare(ADMIN_POLICIES.READ, 'ai_skill', [['GET', '/ai/skills/config']]);
 declare(ADMIN_POLICIES.AI_USE, 'ai_skill', [
   ['POST', '/ai/skills/execute'],
@@ -710,14 +699,11 @@ declare(ADMIN_POLICIES.ADMIN_ONLY, 'admin', [
   ['POST', '/admin/agent-access/grants'],
   ['POST', '/admin/agent-access/calls'],
   ['POST', '/admin/agent-access/quality'],
-  ['POST', '/admin/ai-operations/assistant'],
-  ['POST', '/admin/ai-operations/assistant/change'],
-  ['POST', '/admin/ai-operations/assistant/capabilities'],
-  ['POST', '/admin/ai-operations/assistant/capabilities/change'],
-  ['POST', '/admin/ai-operations/assistant/capabilities/receipt'],
-  ['POST', '/admin/ai-operations/assistant/evaluations'],
-  ['POST', '/admin/ai-operations/assistant/usage'],
-  ['POST', '/admin/ai-operations/assistant/usage/balance'],
+  ['POST', '/admin/ai-operations/capabilities'],
+  ['POST', '/admin/ai-operations/capabilities/change'],
+  ['POST', '/admin/ai-operations/capabilities/receipt'],
+  ['POST', '/admin/ai-operations/usage'],
+  ['POST', '/admin/ai-operations/usage/balance'],
   ['POST', '/admin/ai-operations/overview'],
   ['POST', '/admin/ai-operations/executions/query'],
   ['POST', '/admin/ai-operations/executions/detail'],

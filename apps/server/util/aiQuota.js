@@ -305,13 +305,10 @@ function normalizeReserveTokens(value) {
   return Math.min(MAX_RESERVE_TOKENS, Math.max(1, Math.floor(parsed)));
 }
 
-async function reserveSubjectsAtomic(subjects, pk, quotaReservationKey, requestedReserveTokens, { lockBudget, linkReservation }) {
+async function reserveSubjectsAtomic(subjects, pk, quotaReservationKey, requestedReserveTokens, { linkReservation }) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    // 助手先锁原请求并核实累计上限，避免在持有钱包锁时反向等待上一笔结算。
-    if (lockBudget && !ENFORCE) throw createQuotaError('AI_QUOTA_RESERVATION_INVALID', '助手需要开启额度保护');
-    if (lockBudget) await lockBudget(connection, requestedReserveTokens);
     const [insertResult] = await connection.query(
       `INSERT IGNORE INTO ai_token_reservations
         (reservation_key, period_key, status, subjects_json, reserved_tokens)
@@ -438,23 +435,7 @@ function normalizeActualTokens(value) {
   return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(parsed)));
 }
 
-// 助手在结算和只读反查时都校验来源，禁止仅凭状态或令牌总数认领其他请求的预留。
-export function verifiedQuotaSubject(reservation, key, {userId,requestId,system = false}) {
-  const actors=normalizeStoredSubjects(reservation.subjects_json);
-  const actor=actors[0];
-  if (actors.length !== 1 || actor.key !== userId || actor.reservedTokens !== reservation.reserved_tokens ||
-    !requestId || reservationKey({requestId}, actors, reservation.period_key) !== key) return null;
-  if (system) {
-    if (actor.type !== 'system' || actor.key !== 'system:membership_workshop' || actor.walletEnforced ||
-        actor.walletReserved || actor.dailyReserved !== actor.reservedTokens || actor.dailyAvailable < actor.dailyReserved)
-      return null;
-  } else if (actor.type !== 'user' || !actor.walletEnforced || actor.walletPolicy !== SPLIT_WALLET_POLICY) return null;
-  dailyCounterTokens(actor,actor.reservedTokens);
-  return actor;
-}
-
-// 助手把回执、执行终态与额度核销放在调用方持有的同一事务。页面仍通过 reconcile 自行管理事务。
-export async function reconcileQuotaInTransaction(connection, handle, actualTokens, expected) {
+async function reconcileQuotaInTransaction(connection, handle, actualTokens) {
   const [rows] = await connection.query(
     `SELECT status, period_key, subjects_json, reserved_tokens
        FROM ai_token_reservations
@@ -464,15 +445,6 @@ export async function reconcileQuotaInTransaction(connection, handle, actualToke
   );
   const reservation = rows[0];
   if (!reservation) throw createQuotaError('AI_QUOTA_RESERVATION_MISSING', 'AI 配额结算暂不可用');
-  if (expected) {
-    const subject=verifiedQuotaSubject(reservation,handle.reservationKey,expected);
-    if (reservation.status !== 'reserved' || !subject || !Number.isSafeInteger(actualTokens) || actualTokens < 0 || actualTokens > reservation.reserved_tokens)
-      throw createQuotaError('AI_QUOTA_RESERVATION_INVALID', 'AI 预留与原请求不匹配');
-    const [[counter]]=await connection.query(
-      "SELECT tokens_used FROM ai_token_usage WHERE subject_type=? AND subject_key=? AND period_type='day' AND period_key=? FOR UPDATE",
-      [subject.type,subject.key,reservation.period_key]);
-    if(!counter || Number(counter.tokens_used)<subject.dailyReserved) throw createQuotaError('AI_QUOTA_COUNTER_UPDATE_FAILED','原日额度占用不足');
-  }
   if (reservation.status !== 'reserved') {
     return ['reconciled', 'blocked'].includes(reservation.status);
   }
@@ -498,7 +470,7 @@ export async function reconcileQuotaInTransaction(connection, handle, actualToke
       );
       // 唯一键单行更新只会影响 0 或 1 行;GREATEST(0,...) 把已为 0 的计数继续钳到 0 时无变化→0 行,属合法 no-op,
       // 不应误判为结算失败(否则预留卡在 reserved)。仅 >1(理论不可能)才视为异常。方向保守:宁可少退、不放大额度。
-      if (expected ? updateResult?.affectedRows !== 1 : Number(updateResult?.affectedRows || 0) > 1) {
+      if (Number(updateResult?.affectedRows || 0) > 1) {
         throw createQuotaError('AI_QUOTA_COUNTER_UPDATE_FAILED', 'AI 配额结算暂不可用');
       }
     }
@@ -731,7 +703,7 @@ export async function reserve(req, ctx = {}) {
     };
   } catch (error) {
     if (['AI_QUOTA_DUPLICATE_REQUEST', 'AI_EXECUTION_RESERVATION_LINK_FAILED',
-      AI_QUOTA_ERROR_CODES.INSUFFICIENT_FOR_REQUEST, 'ASSISTANT_STALE_COMMAND', 'MEMBERSHIP_DAILY_LIMIT'].includes(error?.code)) throw error;
+      AI_QUOTA_ERROR_CODES.INSUFFICIENT_FOR_REQUEST, 'MEMBERSHIP_DAILY_LIMIT'].includes(error?.code)) throw error;
     logQuotaFailure('reserve_failed');
     throw createQuotaError('AI_QUOTA_UNAVAILABLE', 'AI 配额服务暂不可用，请稍后重试');
   }

@@ -8,7 +8,7 @@ import test from 'node:test';
 const checkScript = new URL('./check-deploy-release.sh', import.meta.url);
 const entryPoints = ['deploy.sh', 'deploy-web.sh', 'deploy-server.sh', 'deploy-host-agent.sh'];
 
-function fixture(t, withAssistant = false) {
+function fixture(t) {
   const repo = mkdtempSync(path.join(tmpdir(), 'lightnote-deploy-gate-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -21,13 +21,6 @@ function fixture(t, withAssistant = false) {
   mkdirSync(path.join(repo, 'scripts'));
   copyFileSync(checkScript, path.join(repo, 'scripts/check-deploy-release.sh'));
   for (const file of entryPoints) copyFileSync(new URL(file, import.meta.url), path.join(repo, 'scripts', file));
-  if (withAssistant) {
-    mkdirSync(path.join(repo, 'apps/server/scripts'), { recursive: true });
-    copyFileSync(
-      new URL('../apps/server/scripts/checkAssistantRollout.js', import.meta.url),
-      path.join(repo, 'apps/server/scripts/checkAssistantRollout.mjs'),
-    );
-  }
   writeFileSync(path.join(repo, 'source.txt'), 'tracked build source');
   git('add', '.');
   git('commit', '-m', 'fixture');
@@ -85,31 +78,6 @@ test('returns the verified main commit and checks the CI for that exact commit',
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), ctx.sha);
   assert.deepEqual(ctx.calls(), ['main', 'ci']);
-});
-
-test('助手评测构建标识只来自脚本所在的干净检出，拒绝改动和错误提交', (t) => {
-  const ctx = fixture(t, true);
-  const run = (sha = ctx.sha) => spawnSync(process.execPath, [
-    path.join(ctx.repo, 'apps/server/scripts/checkAssistantRollout.mjs'), '--build', sha,
-  ], { cwd: tmpdir(), encoding: 'utf8' });
-  const valid = run();
-  assert.equal(valid.status, 0, valid.stderr);
-  assert.equal(valid.stdout.slice(0, 40), ctx.sha);
-  assert.match(valid.stdout.trim().slice(40), /^\+sha256:[0-9a-f]{64}$/u);
-  const reject = (result) => {
-    assert.equal(result.status, 1);
-    assert.equal(result.stdout, '');
-    assert.doesNotMatch(result.stderr, /source\.txt|sample\.tmp/u);
-  };
-  reject(run('0'.repeat(40)));
-  writeFileSync(path.join(ctx.repo, 'source.txt'), 'uncommitted code');
-  reject(run());
-  ctx.git('add', 'source.txt');
-  reject(run());
-  ctx.git('restore', '--staged', '--worktree', 'source.txt');
-  writeFileSync(path.join(ctx.repo, 'sample.tmp'), 'local data');
-  reject(run());
-  assert.deepEqual(ctx.calls(), []);
 });
 
 test('every production entry exits before delivery on the wrong branch', (t) => {

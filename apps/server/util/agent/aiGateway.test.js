@@ -65,9 +65,9 @@ describe('Agent AI Gateway', () => {
     const onTrace = vi.fn();
     const gateway = createAiGateway({ completeClient: client, streamClient: vi.fn() });
     const result = await gateway.complete([{ role: 'user', content: '私密正文' }], {
-      trace: { traceId: 'trace-1', stage: 'planner', onTrace },
+      trace: { traceId: 'trace-1', stage: 'skill_note_transform_text', onTrace },
     });
-    expect(result.gatewayTrace).toMatchObject({ traceId: 'trace-1', stage: 'planner', provider: 'qwen' });
+    expect(result.gatewayTrace).toMatchObject({ traceId: 'trace-1', stage: 'skill_note_transform_text', provider: 'qwen' });
     expect(client).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({ toolChoice: 'none', signal: expect.any(AbortSignal) }),
@@ -79,15 +79,15 @@ describe('Agent AI Gateway', () => {
 
   it('按阶段下发独立 Provider/Model，未显式覆盖时不再只有全局开关', async () => {
     vi.stubEnv('AGENT_LLM_PROVIDER', 'deepseek');
-    vi.stubEnv('AGENT_INTENT_PROVIDER', 'qwen');
-    vi.stubEnv('AGENT_INTENT_MODEL', 'qwen-intent-test');
+    vi.stubEnv('AGENT_DEFAULT_PROVIDER', 'qwen');
+    vi.stubEnv('AGENT_DEFAULT_MODEL', 'qwen-text-test');
     try {
       const client = vi.fn().mockResolvedValue({ content: 'ok', usageStatus: 'reported' });
       const gateway = createAiGateway({ completeClient: client, streamClient: vi.fn() });
-      await gateway.complete([], { trace: { stage: 'intent_compiler' } });
+      await gateway.complete([], { trace: { stage: 'skill_note_explain_excerpt' } });
       expect(client).toHaveBeenCalledWith(
         [],
-        expect.objectContaining({ providerOverride: 'qwen', modelOverride: 'qwen-intent-test' }),
+        expect.objectContaining({ providerOverride: 'qwen', modelOverride: 'qwen-text-test' }),
       );
     } finally {
       vi.unstubAllEnvs();

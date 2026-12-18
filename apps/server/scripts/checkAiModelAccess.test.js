@@ -56,12 +56,11 @@ describe('checkAiModelAccess', () => {
     ]);
   });
 
-  it('允许既有网关、页面专项 AI、外部 MCP 与受限助手共存，不允许遗留迁移豁免', () => {
+  it('允许既有网关、页面专项 AI、外部 MCP 共存，不允许遗留迁移豁免', () => {
     const root = fixture({
       'apps/server/util/aiSkill/model.js': "import { requestAi } from '../agent/aiGateway.js';",
       'apps/server/router/agentIntegration.js': "import { AGENT_TOOLS } from '../util/agentIntegration/tools.js';",
       'apps/web/src/view/Feature.vue': '<script setup>executeAiSkill(input)</script>',
-      'apps/web/src/api/assistant.ts': "export const status = () => get('/assistant/status')",
       'apps/web/src/api/old.test.ts': 'openAiAssistant()',
     });
     const report = assertAiModelAccess(root, { gatewayImporters: ['apps/server/util/aiSkill/model.js'] });
@@ -72,6 +71,10 @@ describe('checkAiModelAccess', () => {
 
   it('旧助手不能靠恢复原文件、给入口改别名或传入旧白名单重新启用', () => {
     const files = {
+      'apps/web/src/api/assistant.ts': "export const status = () => get('/assistant/status')",
+      'apps/web/src/api/retired.ts': "export const pilot = () => post('/api/admin/ai-operations/assistant')",
+      'apps/web/src/view/Panel.vue': "const panel = import('@/components/assistant/AssistantHost.vue')",
+      'apps/web/src/view/Trial.vue': "import { status as load } from '@/api/assistantStatus'",
       'apps/web/src/utils/aiEntry.ts': 'export function openAiAssistant() {}',
       'apps/web/src/view/Legacy.vue': '<script setup>openAiAssistant()</script>',
       'apps/web/src/utils/alias.ts': "import { openAiAssistant as ask } from '@/utils/aiEntry'; ask()",
@@ -79,7 +82,7 @@ describe('checkAiModelAccess', () => {
     };
     const report = scanAiModelAccess(fixture(files), { gatewayImporters: [], aiEntryCallers: Object.keys(files) });
     expect(report.aiEntrySnapshot).toEqual(Object.keys(files).sort());
-    expect(report.violations).toHaveLength(4);
+    expect(report.violations).toHaveLength(Object.keys(files).length);
   });
 
   it('前端与共享包不能直接请求模型，合法的信息读取也不能掩盖第二次裸导入', () => {

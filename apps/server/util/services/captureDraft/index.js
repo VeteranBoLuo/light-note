@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiCapabilities/capabilityPolicy.js';
 import { AI_SKILL_PROTOCOL_VERSION } from '@lightnote/shared/ai-skill-protocol';
 import { actionIdempotencyUuid } from '../../agent/actionIdempotency.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
@@ -212,7 +212,7 @@ export async function confirmCaptureDraft(raw, context, deps = {}) {
     itemIds: selected.map((row) => row.itemId),
   });
   if (allowed !== true) throw aiSkillError('CAPTURE_CONFIRMATION_REQUIRED', '请先确认当前草稿', 403);
-  if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(deps.database || pool), [sharedTodoWrite], store.basis))
+  if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(deps.database || pool), sharedTodoWrite, store.basis))
     throw aiSkillError('CAPTURE_WRITE_PAUSED', '新增待办已暂停或草稿已失效，请重新生成', 409);
   const { operations, recovering } = await store.claim('submit', selected);
   const items = [];

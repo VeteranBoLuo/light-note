@@ -29,8 +29,6 @@ echo "📦  pnpm deploy(--legacy,含 @lightnote/shared)…"
 rm -rf "$OUT"
 pnpm --filter server deploy --prod --legacy "$OUT"
 bash "$DEPLOY_SCRIPT_DIR/check-deploy-release.sh" "$RELEASE_SHA" >/dev/null
-# 仅写入产物。审批与实测报告由受控发布流程单独保管，不随包分发。
-node "$DEPLOY_SCRIPT_DIR/../apps/server/scripts/checkAssistantRollout.js" --build "$RELEASE_SHA" > "$OUT/assistant-build.txt"
 
 # rsync --delete 会把服务器目录完全对齐成本地打包结果,任何只存在于服务器、未提交到 git 的改动
 # 都会被无声覆盖且无法找回。这里先在服务器本地做一次硬链接快照(不占用额外磁盘,滚动只保留最新 1 份),

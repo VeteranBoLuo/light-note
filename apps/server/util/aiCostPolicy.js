@@ -46,7 +46,7 @@ export function estimateAiUsageCost({ provider, model, usage = {}, at = Date.now
   );
 }
 export function getConservativeAiUnitCost(env = process.env, at = Date.now()) {
-  const stages = ['default', 'vision', 'intent_compiler', 'planner', 'note_draft', 'final'];
+  const stages = ['default', 'vision'];
   const values = stages.map((stage) => {
     const { providerOverride: provider, modelOverride } = resolveAgentStageModelOptions(stage, env);
     const model =

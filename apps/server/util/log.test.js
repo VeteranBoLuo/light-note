@@ -304,6 +304,6 @@ it.each(['/ai/skills/execute', '/ai/skills/stream', '/knowledgeBase/probe', '/kn
     const url = '/api' + path + '/?query=private';
     expect(sanitizeLogUrl(url)).toBe(path);
     expect(summarizeApiLogPayload(url, { input: { question: 'private' }, content: 'private', keyword: 'private' }))
-      .toEqual({ payloadSummary: path.includes('agent-access') ? 'admin_agent_access' : 'assistant_content_omitted' });
+      .toEqual({ payloadSummary: path.includes('agent-access') ? 'admin_agent_access' : 'ai_content_omitted' });
   },
 );

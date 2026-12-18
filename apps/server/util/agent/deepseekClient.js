@@ -87,13 +87,19 @@ const PROVIDERS = {
 // 避免合法的结构化 Skill 在请求进入模型前就被 4xx 拒绝。
 const DEEPSEEK_UNSUPPORTED_SCHEMA_KEYS = new Set(['minItems', 'maxItems', 'uniqueItems', 'maxLength']);
 
-function sanitizeJsonSchemaForDeepSeek(value) {
-  if (Array.isArray(value)) return value.map(sanitizeJsonSchemaForDeepSeek);
+function sanitizeJsonSchemaForDeepSeek(value, router, names = false) {
+  if (Array.isArray(value)) return value.map((item) => sanitizeJsonSchemaForDeepSeek(item, router));
   if (!value || typeof value !== 'object') return value;
+  // 属性表的键是业务字段名。OpenRouter 必选工具连单独的字符串 pattern 也会拒绝。
+  const constrained = router && value.type === 'string' && Object.hasOwn(value, 'pattern');
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => !DEEPSEEK_UNSUPPORTED_SCHEMA_KEYS.has(key))
-      .map(([key, item]) => [key, sanitizeJsonSchemaForDeepSeek(item)]),
+      .filter(([key]) => names || !DEEPSEEK_UNSUPPORTED_SCHEMA_KEYS.has(key))
+      .filter(([key]) => !constrained || (key !== 'format' && key !== 'pattern'))
+      .map(([key, item]) => [
+        key,
+        sanitizeJsonSchemaForDeepSeek(item, router, !names && (key === 'properties' || key === '$defs')),
+      ]),
   );
 }
 
@@ -106,7 +112,7 @@ function providerCompatibleTools(cfg, tools) {
           function: {
             ...tool.function,
             ...(tool.function.parameters
-              ? { parameters: sanitizeJsonSchemaForDeepSeek(tool.function.parameters) }
+              ? { parameters: sanitizeJsonSchemaForDeepSeek(tool.function.parameters, cfg.name === 'openrouter') }
               : {}),
           },
         }

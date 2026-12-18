@@ -1,5 +1,3 @@
-import { ASSISTANT_BILLING_VERSION } from '../aiAssistant/billingPolicy.js';
-import { readAssistantTrace } from '../aiAssistant/trace.js';
 import { readAiInputDiagnostics } from '../aiExecution/diagnostics.js';
 import { resolvePublicAiExecutionError } from '../aiExecution/publicError.js';
 import pool from '../../db/index.js';
@@ -593,14 +591,9 @@ export async function getAdminAiExecutionDetail(executionId, database = pool) {
     const spans = Array.isArray(spanRows) ? spanRows : [];
     const summaries = aggregateExecutionSpans(spans.map((span) => ({ ...span, execution_id: normalizedId })));
     const execution = mapAdminExecution(row, summaries.get(normalizedId));
-    const assistantTrace = execution.billingRuleVersion === ASSISTANT_BILLING_VERSION
-      ? await readAssistantTrace(database, normalizedId) : null;
-    const waiveUserCharge = (execution.status === 'failed' || assistantTrace?.attempts.some(
-      item => item.executionId === normalizedId && item.outcome === 'clarification'
-    )) && execution.chargedTokens === 0;
+    const waiveUserCharge = execution.status === 'failed' && execution.chargedTokens === 0;
     return {
       execution,
-      ...(assistantTrace ? { assistantTrace } : {}),
       inputDiagnostics: execution.surface === 'assistant' ? null : readAiInputDiagnostics(row.input_diagnostics_json, row.skill_id),
       failure: execution.errorCode
         ? {

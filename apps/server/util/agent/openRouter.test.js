@@ -79,6 +79,40 @@ describe('本机 Gateway 只经 OpenRouter 调用固定 Flash', () => {
     expect(onlyRouter()).toMatchObject({ stream: false, tools, tool_choice: 'required' });
   });
 
+  it('必选工具的联合参数兼容受限解码，保留类型、必填项、同名字段与原契约', async () => {
+    const date = { type: 'string', format: 'date', pattern: '^.+$' };
+    const separator = { type: 'string', pattern: '^[ -]{1,8}$', minLength: 1, description: '排版字符' };
+    const properties = {
+      dueDate: date,
+      separator,
+      format: { type: 'string' },
+      pattern: { type: 'string' },
+      maxLength: { type: 'integer' },
+    };
+    const branch = { type: 'object', properties, required: ['dueDate'], additionalProperties: false };
+    const parameters = {
+      type: 'object',
+      anyOf: [branch, { type: 'object', properties: { cursor: { type: 'string' } } }],
+    };
+    const tools = [{ type: 'function', function: { name: 'lookup', parameters } }];
+    const before = structuredClone(tools);
+    fetch.mockResolvedValue(
+      Response.json({ model, choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage }),
+    );
+    await gateway.complete(messages, { tools, toolChoice: 'required' });
+    const sent = onlyRouter().tools[0].function.parameters;
+    expect(sent.anyOf[0]).toEqual({
+      ...branch,
+      properties: {
+        ...properties,
+        dueDate: { type: 'string' },
+        separator: { type: 'string', minLength: 1, description: '排版字符' },
+      },
+    });
+    expect(sent.anyOf[1]).toEqual(parameters.anyOf[1]);
+    expect(tools).toEqual(before);
+  });
+
   it('视觉阶段覆盖也不改变流式出口，末帧单独上报用量', async () => {
     vi.stubEnv('AGENT_VISION_MODEL', 'deepseek-v4-flash-vision-exp');
     fetch.mockResolvedValue(
@@ -109,7 +143,7 @@ describe('本机 Gateway 只经 OpenRouter 调用固定 Flash', () => {
   });
 
   for (const method of ['complete', 'stream']) {
-    it.each([302, 401, 402, 429, 503, 504])(`${method} 收到 %i 不尝试第二个出口`, async (status) => {
+    it.each([302, 400, 401, 402, 429, 503, 504])(`${method} 收到 %i 不尝试第二个出口`, async (status) => {
       fetch.mockResolvedValue(new Response('{}', { status }));
       await expect(gateway[method](messages)).rejects.toThrow();
       onlyRouter();

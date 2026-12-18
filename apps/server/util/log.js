@@ -89,8 +89,8 @@ export function sanitizeSensitivePayload(value, depth = 0, seen = new WeakSet())
 }
 
 export function sanitizeLogUrl(value) {
-  const assistant = privateAiLogPath(value);
-  if (assistant) return assistant;
+  const privateAi = privateAiLogPath(value);
+  if (privateAi) return privateAi;
   const raw = String(value || '').slice(0, MAX_LOG_TEXT_LENGTH);
   if (!raw) return '';
   if (isAgentIntegrationPath(raw)) return agentLogPath(raw);

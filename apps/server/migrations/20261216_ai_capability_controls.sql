@@ -14,12 +14,3 @@ CREATE TABLE IF NOT EXISTS ai_capability_revisions (
 INSERT INTO ai_capability_revisions (revision,settings,operator_id,reason,target)
 SELECT 1,JSON_OBJECT(),'system','INITIAL','' FROM DUAL
  WHERE NOT EXISTS (SELECT 1 FROM ai_capability_revisions);
-SET @cap_ddl := IF(
-  EXISTS(SELECT 1 FROM information_schema.columns
-    WHERE table_schema=DATABASE() AND table_name='ai_assistant_tasks' AND column_name='capability_revision'),
-  'SELECT 1',
-  'ALTER TABLE ai_assistant_tasks ADD COLUMN capability_revision INT UNSIGNED NOT NULL DEFAULT 0'
-);
-PREPARE stmt FROM @cap_ddl;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;

@@ -10,7 +10,6 @@ const ADMIN_ACTION_DEFINITIONS = Object.freeze(
     ['user.delete', 'user', 'critical', true],
     ['user.restore', 'user', 'high', true],
     ['ai_capability.change', 'ai_capability', 'high', true],
-    ['ai_assistant.publish', 'ai_assistant_policy', 'high', true],
     ['ai_gifts.control', 'ai_level_gift_controls', 'high', true],
     ['growth.adjust', 'user_growth', 'high', true],
     ['manor.runtime_update', 'manor_runtime', 'high', true],

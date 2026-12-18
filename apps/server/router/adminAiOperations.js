@@ -1,9 +1,8 @@
-import { changeCapability, readChangeReceipt } from '../util/aiAssistant/capabilityManagement.js';
+import { changeCapability, readChangeReceipt } from '../util/aiCapabilities/capabilityManagement.js';
 import { readModelUsage, readModelBalance } from '../util/services/adminModelUsage.js';
-import { readCatalog } from '../util/aiAssistant/capabilityCatalog.js';
-import { readEvaluations } from '../util/aiAssistant/evaluation/reports.js';
+import { readCatalog } from '../util/aiCapabilities/capabilityCatalog.js';
 import { ensureRootRole } from '../util/rootRole.js';
-import { manageAssistant, requireRoot } from '../util/aiAssistant/management.js';
+import { requireRoot } from '../util/aiCapabilities/access.js';
 import pool from '../db/index.js';
 import { resultData } from '../util/agent/data.js';
 import { z } from 'zod';
@@ -44,16 +43,9 @@ const manage =
         .send(resultData(null, status, status === 409 ? '状态已变化，请刷新后重新核对' : '当前无法完成操作'));
     }
   };
-router.post('/assistant', aiUsageReadRateLimiter, manage(manageAssistant));
-router.post(
-  '/assistant/change',
-  aiActionRateLimiter,
-  manage((db, req) => manageAssistant(db, req, req.body ?? null), false),
-);
-router.post('/assistant/capabilities', aiUsageReadRateLimiter, manage(readCatalog));
-router.post('/assistant/capabilities/change', aiActionRateLimiter, manage(changeCapability, false));
-router.post('/assistant/capabilities/receipt', aiUsageReadRateLimiter, manage(readChangeReceipt, false));
-router.post('/assistant/evaluations', aiUsageReadRateLimiter, manage(readEvaluations));
-router.post('/assistant/usage', aiUsageReadRateLimiter, manage(readModelUsage, false));
-router.post('/assistant/usage/balance', aiUsageReadRateLimiter, manage(readModelBalance));
+router.post('/capabilities', aiUsageReadRateLimiter, manage(readCatalog));
+router.post('/capabilities/change', aiActionRateLimiter, manage(changeCapability, false));
+router.post('/capabilities/receipt', aiUsageReadRateLimiter, manage(readChangeReceipt, false));
+router.post('/usage', aiUsageReadRateLimiter, manage(readModelUsage, false));
+router.post('/usage/balance', aiUsageReadRateLimiter, manage(readModelBalance));
 export default router;

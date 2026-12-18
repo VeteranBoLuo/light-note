@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import mysql from 'mysql2/promise';
 import { installAiAccountingSchema } from '../../test-utils/aiAccountingSchema.js';
-import { installAssistantTables } from '../../test-utils/assistantTables.js';
 import { ensureMembershipSchema } from '../lifetimeMembership.js';
+import { hasUnsupportedPendingAiBilling, AI_EXECUTION_BILLING_RULE_VERSION } from '../aiExecution/policy.js';
 import { readModelUsage } from './adminModelUsage.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
@@ -18,7 +18,6 @@ describe.skipIf(!socketPath)('模型与用量 · 只读账本', () => {
     await admin.query('CREATE DATABASE ' + name + ' CHARACTER SET utf8mb4');
     db = mysql.createPool({ socketPath, user: 'root', database: name, multipleStatements: true });
     await installAiAccountingSchema(db);
-    await installAssistantTables(db);
     await ensureMembershipSchema(db);
   });
   afterAll(async () => {
@@ -47,7 +46,7 @@ describe.skipIf(!socketPath)('模型与用量 · 只读账本', () => {
     await db.query(
       `INSERT INTO ai_executions(id,request_id,actor_user_id,subject_user_id,billing_policy,surface,task_type,skill_id,billing_rule_version,
     status,model_called,provider_call_count,charged_tokens,quota_settlement_status,quota_reservation_key,created_at,input_diagnostics_json)
-    VALUES (?,?,?,'subject-secret',?,'assistant','assistant_turn',?,?,'success',1,?,?,?, ?,DATE_SUB(NOW(), INTERVAL ? DAY),JSON_OBJECT('private','never-disclose'))`,
+    VALUES (?,?,?,'subject-secret',?,'page','skill',?,?,'success',1,?,?,?, ?,DATE_SUB(NOW(), INTERVAL ? DAY),JSON_OBJECT('private','never-disclose'))`,
       [
         id,
         id,
@@ -65,7 +64,7 @@ describe.skipIf(!socketPath)('模型与用量 · 只读账本', () => {
     for (const [index, value] of calls.entries())
       await db.query(
         `INSERT INTO ai_provider_spans(id,execution_id,trace_id,stage,task_type,kind,provider,model,status,usage_status,estimated_cost,total_tokens)
-     VALUES (?,?,?,?,'assistant_turn','chat','deepseek','deepseek-flash','success',?,?,17)`,
+     VALUES (?,?,?,?,'skill','chat','deepseek','deepseek-flash','success',?,?,17)`,
         [
           randomUUID(),
           id,
@@ -82,6 +81,30 @@ describe.skipIf(!socketPath)('模型与用量 · 只读账本', () => {
       );
     return id;
   }
+  it('发布预检只拦截无法接管的在途执行、待结和未释放预留，已结历史仍可查', async () => {
+    await seed({ rule: AI_EXECUTION_BILLING_RULE_VERSION, pending: true });
+    const id = await seed({ rule: AI_EXECUTION_BILLING_RULE_VERSION + 1 });
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(false);
+    await db.query("UPDATE ai_executions SET status='running' WHERE id=?", [id]);
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(true);
+    for (const settlement of ['pending', 'deferred', 'reservation_failed']) {
+      await db.query("UPDATE ai_executions SET status='success',quota_settlement_status=? WHERE id=?", [settlement, id]);
+      expect(await hasUnsupportedPendingAiBilling(db)).toBe(true);
+    }
+    await db.query("UPDATE ai_executions SET status='failed',model_called=0 WHERE id=?", [id]);
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(false);
+    await db.query("UPDATE ai_executions SET quota_settlement_status='reconciled' WHERE id=?", [id]);
+    await db.query(
+      "INSERT INTO ai_token_reservations (reservation_key,period_key,status,subjects_json,reserved_tokens) VALUES (?,'20260101','reserved',JSON_ARRAY(),10)",
+      [id],
+    );
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(true);
+    await db.query("UPDATE ai_token_reservations SET status='pending' WHERE reservation_key=?", [id]);
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(true);
+    await db.query("UPDATE ai_token_reservations SET status='reconciled',actual_tokens=10 WHERE reservation_key=?", [id]);
+    expect(await hasUnsupportedPendingAiBilling(db)).toBe(false);
+    expect((await read({ executionId: id })).detail.id).toBe(id);
+  });
   it('空结果、错筛选和未知执行号不返回其他记录', async () => {
     expect((await read()).summary.calls).toBe(0);
     expect(await read({ executionId: randomUUID() })).toEqual({ detail: null });

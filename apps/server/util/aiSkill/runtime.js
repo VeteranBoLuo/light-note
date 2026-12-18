@@ -1,4 +1,4 @@
-import { capabilityPolicy, permits } from '../aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, permits } from '../aiCapabilities/capabilityPolicy.js';
 import pool from '../../db/index.js';
 import { getActiveAiExecution } from '../aiExecution/context.js';
 import { reserveMemberSkill, finishMemberUse } from '../membershipToolUsage.js';
@@ -221,7 +221,7 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
     const verifyEntry = skill.id === 'note.extract_todos' ? async () => {
       const current = await capabilityPolicy(dependencies.database ?? pool);
       basis ??= current.revision;
-      if (!permits(current, ['skill:note.extract_todos/page'], basis))
+      if (!permits(current, 'skill:note.extract_todos/page', basis))
         throw aiSkillError('AI_SKILL_DOMAIN_DISABLED', '笔记提取待办已暂停，请重新核对', 503);
     } : undefined;
     await verifyEntry?.();

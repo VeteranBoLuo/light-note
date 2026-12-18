@@ -3,19 +3,24 @@
 export const sharedTodoFlow = 'flow:ai_create_todo';
 export const sharedTodoWrite = sharedTodoFlow + '/sharedWrite';
 export const controls = Object.freeze({
-  'tool:extract_todos': ['assistant'],
-  'skill:note.extract_todos': ['assistant', 'page'],
-  [sharedTodoFlow]: ['sharedWrite'],
-  'flow:save_todo': ['assistant'],
-  'flow:save_bookmark': ['assistant'],
-  'mcp:create_todo': ['mcp'],
-  'mcp:query_todos': ['mcp'],
+  'skill:note.extract_todos': 'page',
+  [sharedTodoFlow]: 'sharedWrite',
+  'mcp:create_todo': 'mcp',
+  'mcp:query_todos': 'mcp',
 });
 
-const known = new Set(Object.entries(controls).flatMap(([id, entries]) => entries.map((e) => id + '/' + e)));
+const known = new Set(Object.entries(controls).map(([id, entry]) => id + '/' + entry));
+
+// 已升级的开发库可能保留这四种旧修订。只接受原始键，不能再发布，也不赋予调用权限。
+const retired = new Set([
+  'tool:extract_todos/assistant',
+  'skill:note.extract_todos/assistant',
+  'flow:save_todo/assistant',
+  'flow:save_bookmark/assistant',
+]);
 
 export async function capabilityPolicy(db, lock = false) {
-  // 发布独占首条，业务共享到提交。与试点一致，先正序范围读，避免 5.7 上等值锁升级死锁。
+  // 发布独占首条，业务共享到提交。先正序范围读，避免 5.7 上等值锁升级死锁。
   if (lock) {
     const publishing = lock === 'publish';
     const [[anchor]] = await db.query(
@@ -38,46 +43,38 @@ export async function capabilityPolicy(db, lock = false) {
     Object.getPrototypeOf(row.settings) !== Object.prototype ||
     Object.entries(row.settings).some(
       ([key, value]) =>
-        !known.has(key) || !Number.isInteger(value) || Math.abs(value) < 2 || Math.abs(value) > row.revision,
+        (!known.has(key) && !retired.has(key)) ||
+        !Number.isInteger(value) ||
+        Math.abs(value) < 2 ||
+        Math.abs(value) > row.revision,
     )
   ) {
     throw Object.assign(new Error('CAPABILITY_POLICY_UNAVAILABLE'), { status: 503 });
   }
-  return row;
+  // 旧修订留在原始记录中，发布下一版时不再复制已退出的入口。
+  const settings = Object.fromEntries(Object.entries(row.settings).filter(([key]) => known.has(key)));
+  return { revision: row.revision, settings };
 }
 
-export function permits(policy, keys, basis = policy.revision) {
+export function permits(policy, key, basis = policy.revision) {
   const available = (key) => known.has(key) && (policy.settings[key] ?? 0) >= 0 && (policy.settings[key] ?? 0) <= basis;
   return (
     Number.isInteger(basis) &&
     basis >= 0 &&
     basis <= policy.revision &&
-    keys.every(
-      (key) =>
-        available(key) &&
-        (!['flow:save_todo/assistant', 'mcp:create_todo/mcp'].includes(key) || available(sharedTodoWrite)),
-    )
+    available(key) &&
+    (key !== 'mcp:create_todo/mcp' || available(sharedTodoWrite))
   );
 }
 
-export function mcpEnabled(policy, name, basis, input) {
+export function mcpControl(name, input) {
   // 目录和修改已有计划保留此工具，只有明确的新建分支受共用限制。
-  if (name === 'save_todo_plan' && input && !input.todoId) return permits(policy, [sharedTodoWrite], basis ?? 0);
+  if (name === 'save_todo_plan' && input && !input.todoId) return sharedTodoWrite;
   const id = 'mcp:' + name;
-  return !Object.hasOwn(controls, id) || permits(policy, [id + '/mcp'], basis);
+  return controls[id] === 'mcp' ? id + '/mcp' : null;
 }
 
-export function extractionKeys(note) {
-  return ['tool:extract_todos/assistant', ...(note ? ['skill:note.extract_todos/assistant'] : [])];
-}
-
-export async function reviewEnabled(db, task, items, suggestions, lock = true) {
-  const keys = new Set();
-  for (const { draft, kind } of items) {
-    if (draft.tool === 'extract_todos') {
-      for (const key of extractionKeys(draft.resourceRefs.length > 0)) keys.add(key);
-    }
-    if (!suggestions) keys.add('flow:save_' + kind + '/assistant');
-  }
-  return permits(await capabilityPolicy(db, lock), [...keys], task.capabilityRevision);
+export function mcpEnabled(policy, name, basis, input) {
+  const key = mcpControl(name, input);
+  return !key || (policy != null && permits(policy, key, basis));
 }

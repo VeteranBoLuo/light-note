@@ -4,6 +4,7 @@ import { afterEach, beforeAll, afterAll, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
   query: vi.fn(),
+  readPolicy: vi.fn(),
   policy: { revision: 1, settings: {} },
   grants: new Map(),
   catalog: {},
@@ -20,7 +21,13 @@ const fixture = vi.hoisted(() => ({
   readLatestAgentCallsByGrant: vi.fn(),
 }));
 
-vi.mock('../db/index.js', () => ({ default: { query: (sql, ...args) => sql.includes('ai_capability_revisions') ? [[fixture.policy]] : fixture.query(sql, ...args) } }));
+vi.mock('../db/index.js', () => ({
+  default: {
+    query: (sql, ...args) => sql.includes('ai_capability_revisions')
+      ? fixture.readPolicy() ?? [[fixture.policy]]
+      : fixture.query(sql, ...args),
+  },
+}));
 vi.mock('../util/operationLog.js', () => ({ recordServerOperation: fixture.recordOperation }));
 vi.mock('../util/redisClient.js', () => ({
   default: {
@@ -62,6 +69,8 @@ vi.mock('../util/agentIntegration/callLogs.js', () => ({
 vi.mock('../util/agentIntegration/tools.js', async (importOriginal) => {
   const original = await importOriginal();
   fixture.createTodo = original.AGENT_TOOLS.create_todo;
+  fixture.queryTodos = original.AGENT_TOOLS.query_todos;
+  fixture.savePlan = original.AGENT_TOOLS.save_todo_plan;
   fixture.createBookmark = original.AGENT_TOOLS.create_bookmark;
   fixture.catalog.whoami = original.AGENT_TOOLS.whoami;
   const stats = original.AGENT_TOOLS.get_resource_stats;
@@ -397,6 +406,52 @@ async function openStream(authorization, modern) {
   }
   return { events, closed, disconnect: () => controller.abort() };
 }
+
+it.each([true, false])('策略故障只关闭受控调用，目录和本人权限一致，协议 modern=%s', async (modern) => {
+  const agent = agents[0];
+  fixture.grants.set(agent.authorization, { ...agent, role: 'user', name: '测试', expiresAt: null });
+  const save = vi.fn(() => fixture.savePlan.exampleOutput);
+  const denied = vi.fn();
+  Object.assign(fixture.catalog, {
+    create_todo: { ...fixture.createTodo, run: denied },
+    query_todos: { ...fixture.queryTodos, run: denied },
+    save_todo_plan: { ...fixture.savePlan, run: save },
+    get_resource_stats: fixture.statsTool,
+  });
+  const call = async (name, args) => rpcEnvelope(await rpc(agent.authorization, 'tools/call', {
+    modern, params: { name, arguments: args },
+  }));
+  fixture.readPolicy.mockReset().mockRejectedValue(new Error('policy storage unavailable'));
+  try {
+    const stats = await call('get_resource_stats', fixture.statsTool.exampleInput);
+    expect(stats.result.structuredContent).toEqual(fixture.statsTool.exampleOutput);
+    const plan = fixture.savePlan.exampleInput;
+    const edit = await call('save_todo_plan', { ...plan, todoId: 'existing', contextHash: 'a'.repeat(64) });
+    expect(edit.result.structuredContent).toEqual(fixture.savePlan.exampleOutput);
+    expect(fixture.readPolicy).not.toHaveBeenCalled();
+    const expected = ['get_resource_stats', 'save_todo_plan', 'whoami'];
+    const list = await rpcResult(await rpc(agent.authorization, 'tools/list', { modern }));
+    expect(list.tools.map((t) => t.name).sort()).toEqual(expected);
+    const who = await call('whoami', { includePermissions: true });
+    expect(who.result.structuredContent.permissions.sort()).toEqual(expected);
+    const summary = await (await fetch(baseUrl + '/catalog')).json();
+    const names = summary.data.items.map((row) => row.name);
+    expect(names).toContain('get_resource_stats');
+    expect(names).not.toContain('create_todo');
+    expect(names).not.toContain('query_todos');
+    for (const tool of [fixture.createTodo, fixture.queryTodos, fixture.savePlan]) {
+      const blocked = await call(tool.name, tool.exampleInput);
+      expect(Boolean(blocked.error || blocked.result?.isError)).toBe(true);
+    }
+    expect(denied).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledTimes(1);
+    fixture.readPolicy.mockReset();
+    expect((await call('save_todo_plan', plan)).result.structuredContent).toEqual(fixture.savePlan.exampleOutput);
+  } finally {
+    fixture.readPolicy.mockReset();
+    for (const key of ['create_todo', 'query_todos', 'save_todo_plan', 'get_resource_stats']) delete fixture.catalog[key];
+  }
+});
 
 const listChangeMethod = 'notifications/tools/list_changed';
 const changes = ({ events }) => events.filter((message) => message.method === listChangeMethod);

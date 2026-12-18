@@ -1,6 +1,3 @@
-import { ASSISTANT_BILLING_VERSION } from '../aiAssistant/billingPolicy.js';
-import { finishAssistantExecution } from '../aiAssistant/settlement.js';
-import { expireAssistantReceipts, pauseAbandonedAssistantRuns } from '../aiAssistant/requestStore.js';
 import pool from '../../db/index.js';
 import * as aiQuota from '../aiQuota.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
@@ -151,31 +148,19 @@ export async function recoverExpiredAiExecutions({
            status <> 'running'
            AND quota_settlement_status = 'deferred'
            AND quota_reservation_key IS NOT NULL
-           AND ((error_code = ? AND billing_rule_version <= ?) OR billing_rule_version = ? OR billing_rule_version = ?)
+           AND ((error_code = ? AND billing_rule_version <= ?) OR billing_rule_version = ?)
          )
       ORDER BY updated_at ASC, id ASC
       LIMIT ${limit}`,
     [
-      ASSISTANT_BILLING_VERSION,
+      AI_EXECUTION_BILLING_RULE_VERSION,
       LEASE_EXPIRED_ERROR,
       AI_EXECUTION_BILLING_RULE_VERSION,
       AI_EXECUTION_BILLING_RULE_VERSION,
-      ASSISTANT_BILLING_VERSION,
     ],
   );
   const summary = { scanned: rows.length, recovered: 0, reconciled: 0, deferred: 0 };
   for (const row of rows) {
-    if (row.billing_rule_version === ASSISTANT_BILLING_VERSION) {
-      try {
-        const result = await finishAssistantExecution(row.id, null, null, database);
-        if (result.recovered) summary.recovered += 1;
-        if (result.settlement === 'reconciled') summary.reconciled += 1;
-        if (result.settlement === 'deferred') summary.deferred += 1;
-      } catch {
-        summary.deferred += 1;
-      }
-      continue;
-    }
     if (row.status === 'running') {
       const claimed = await claimExpiredExecution(database, row.id);
       if (!claimed) continue;
@@ -202,8 +187,6 @@ export async function startAiExecutionRecoveryScheduler({
     if (recoveryInFlight) return recoveryInFlight;
     recoveryInFlight = recoverExpiredAiExecutions({ database, quota })
       .then(async (summary) => {
-        await expireAssistantReceipts(database);
-        await pauseAbandonedAssistantRuns(database);
         await reconcileTodoMemberUses(database);
         return summary;
       })

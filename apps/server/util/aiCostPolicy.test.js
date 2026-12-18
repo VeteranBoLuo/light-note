@@ -14,9 +14,10 @@ describe('AI 成本策略', () => {
   it('未知价格不伪装为零成本，阶段模型覆盖计入保守门禁', () => {
     expect(estimateAiUsageCost({ provider: 'deepseek', model: 'unknown' })).toBeNull();
     expect(getConservativeAiUnitCost({}, '2026-09-11T02:00:00Z')).toBeCloseTo(9.6);
-    expect(getConservativeAiUnitCost({ AGENT_COMPOSER_MODEL: 'deepseek-v4-pro' }, '2026-09-11T02:00:00Z')).toBeCloseTo(
+    expect(getConservativeAiUnitCost({ AGENT_DEFAULT_MODEL: 'deepseek-v4-pro' }, '2026-09-11T02:00:00Z')).toBeCloseTo(
       32.4,
     );
+    expect(getConservativeAiUnitCost({ AGENT_COMPOSER_MODEL: 'unknown' }, '2026-09-11T02:00:00Z')).toBeCloseTo(9.6);
     expect(getConservativeAiUnitCost({ AGENT_VISION_MODEL: 'unknown' })).toBeNull();
   });
 });
@@ -60,7 +61,7 @@ it('新 Flash 与旧别名使用新价格，Pro 保留独立价格而不重定�
     cached: 0.15,
     output: 13.5,
   });
-  expect(getConservativeAiUnitCost({ AGENT_COMPOSER_MODEL: 'deepseek-v4-pro' }, '2026-11-19T02:00:00Z')).toBeCloseTo(
+  expect(getConservativeAiUnitCost({ AGENT_DEFAULT_MODEL: 'deepseek-v4-pro' }, '2026-11-19T02:00:00Z')).toBeCloseTo(
     32.4,
   );
   expect(getAiModelPrice('deepseek', 'deepseek-flash', 'invalid')).toBeNull();

@@ -39,8 +39,7 @@ describe.skipIf(!socketPath)('共享工具经 MCP 协议与隔离 MySQL 的业�
     state.db = db = mysql.createPool({ socketPath, database: schema, user: 'root', multipleStatements: true });
     await db.query(`CREATE TABLE user (id varchar(255) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY,
       role varchar(32), alias varchar(255), del_flag char(1) DEFAULT '0');
-      INSERT INTO user(id,role) VALUES ('owner','user'),('other','user');
-      CREATE TABLE ai_assistant_tasks (id INT PRIMARY KEY)`);
+      INSERT INTO user(id,role) VALUES ('owner','user'),('other','user')`);
     const conn = await db.getConnection();
     try {
       await installTodoTestSchema(conn);
@@ -223,6 +222,25 @@ describe.skipIf(!socketPath)('共享工具经 MCP 协议与隔离 MySQL 的业�
     expect(await create(request({ listId: 'A' }), stale)).toMatchObject({ code: 'TOOL_UNAVAILABLE' });
     expect(await create(request(), stale)).toEqual({ http: 401 });
     expect(await counts()).toEqual(before);
+  });
+  it('按计划创建和编辑均在提交前复核凭证，撤销后回滚业务和回执', async () => {
+    const plan = { title: '预览后确认', anchorDate: '2035-06-06', timezone: 'Asia/Shanghai', reminderTime: '09:00' };
+    async function check(input) {
+      const stale = await grant('owner');
+      const { previewHash, contextHash } = await call('preview_todo_plan', input, stale);
+      expect(previewHash).toBeTruthy();
+      const command = { ...input, previewHash, contextHash, requestId: randomUUID() };
+      const before = await counts();
+      afterAuth = () => revokeAgentGrant('owner', stale.id, db);
+      expect(await call('save_todo_plan', command, stale)).toMatchObject({ code: 'TOOL_UNAVAILABLE' });
+      expect(await counts()).toEqual(before);
+      if (input.todoId) expect(await rows('SELECT title FROM todo_items WHERE id=?', input.todoId)).toEqual([{ title: plan.title }]);
+      const saved = await call('save_todo_plan', command);
+      expect(saved.id).toBeTruthy();
+      return saved.id;
+    }
+    const todoId = await check(plan);
+    expect(await check({ ...plan, todoId, title: '修改后的标题' })).toBe(todoId);
   });
   it('并发同号不同目标只有赢家能提交，另一清单没有孤立实例', async () => {
     const input = request({ title: '并发写入' });

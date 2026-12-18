@@ -2,9 +2,7 @@ import { z } from 'zod';
 import { inTransaction } from '../aiExecution/persistence.js';
 import { resolveAiUsageAction } from '../aiUsageService.js';
 import { getDeepSeekBalance } from '../agent/providerBalance.js';
-import { DEFAULT_DEEPSEEK_MODEL, DEEPSEEK_FLASH_MODELS } from '../agent/deepseekModelPolicy.js';
-import { ASSISTANT_HISTORY_LIMIT, ASSISTANT_OUTPUT_LIMIT } from '../aiAssistant/billingPolicy.js';
-import { pilotEnabled, pilotRevisions } from '../aiAssistant/pilot.js';
+import { DEEPSEEK_FLASH_MODELS } from '../agent/deepseekModelPolicy.js';
 import { adminCursorScope, decodeAdminListCursor, encodeAdminListCursor } from '../adminListCursor.js';
 
 const code = z.string().regex(/^[a-zA-Z0-9_.:-]{1,96}$/u);
@@ -69,7 +67,7 @@ function executions(where, detail = false) {
    GROUP BY e.id,r.id,dup.quota_reservation_key,u.user_id,u.kind,u.request_id`;
 }
 function label(ability) {
-  return ability === 'assistant_turn' ? 'assistant' : resolveAiUsageAction(ability, ability).labelKey;
+  return resolveAiUsageAction(ability, ability).labelKey;
 }
 const number = (v) => (v == null ? null : Number(v));
 const money = (n) => Math.round(n * 1e6) / 1e6;
@@ -225,7 +223,6 @@ export async function readModelUsage(database, req) {
     const abilities = rollup(rows, (r) => r.ability)
       .map((a) => ({ ...a, label: label(a.id) }))
       .sort((a, b) => b.cost - a.cost);
-    const [pilot] = await pilotRevisions(db);
     return {
       summary,
       daily: Array.from({ length: q.days }, (_, i) => {
@@ -240,10 +237,6 @@ export async function readModelUsage(database, req) {
       models: models.map((m) => ({ ...m, calls: Number(m.calls), priced: Number(m.priced), cost: Number(m.cost) })),
       policy: {
         allowed: DEEPSEEK_FLASH_MODELS,
-        assistant: DEFAULT_DEEPSEEK_MODEL,
-        history: ASSISTANT_HISTORY_LIMIT,
-        output: ASSISTANT_OUTPUT_LIMIT,
-        limit: pilotEnabled(pilot) ? pilot.token_limit : null,
       },
       ...(summary.issues ? await list(db, where, params, scope) : { items: [], next: null }),
     };

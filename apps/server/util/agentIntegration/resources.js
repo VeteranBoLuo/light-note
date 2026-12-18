@@ -1,4 +1,4 @@
-import { capabilityPolicy, mcpEnabled } from '../aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, mcpEnabled } from '../aiCapabilities/capabilityPolicy.js';
 import { randomUUID } from 'node:crypto';
 import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
 import pool from '../../db/index.js';

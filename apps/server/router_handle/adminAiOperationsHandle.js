@@ -1,6 +1,6 @@
 import { resultData } from '../util/agent/data.js';
 import pool from '../db/index.js';
-import { canReadAiTechnicalDetails } from '../util/aiAssistant/access.js';
+import { canReadAiTechnicalDetails } from '../util/aiCapabilities/access.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import {
   getAdminAiExecutionDetail,

@@ -68,15 +68,13 @@ function decodeText(bytes) {
   return { content, bom, newline };
 }
 
-export async function openCloudTextEdit({ userId, id: requestedId, signal, expectedVersion }, database = pool) {
+export async function openCloudTextEdit({ userId, id: requestedId, signal }) {
   const id = fileId(requestedId);
-  const file = await readOwnedTextFile(database, userId, id);
+  const file = await readOwnedTextFile(pool, userId, id);
   const version = editVersion(file);
-  if (expectedVersion !== undefined && expectedVersion !== version) throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
   const bytes = await getBoundedObjectBufferFromObs(sourceKey(file), { maxBytes: CLOUD_TEXT_EDIT_MAX_BYTES, signal });
-  if (expectedVersion !== undefined && bytes.length !== Number(file.file_size)) throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
   // The file may have been replaced while OBS was sending the original bytes.
-  if (version !== editVersion(await readOwnedTextFile(database, userId, id)))
+  if (version !== editVersion(await readOwnedTextFile(pool, userId, id)))
     throw editError('CLOUD_TEXT_EDIT_CONFLICT', 409);
 
   return {

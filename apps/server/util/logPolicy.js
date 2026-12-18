@@ -72,18 +72,17 @@ function normalizeApiPath(originalUrl) {
 }
 
 // 未知助手动作也默认私密，不能把动态路径或查询串当作审计标识。
-export function assistantLogPath(originalUrl) {
-  if (/^(?:https?:\/\/[^/?#]+)?(?:\/api)?\/admin\/ai-operations\/assistant(?:[/?#]|$)/iu.test(originalUrl)) return '/admin/ai-operations/assistant';
+export function privateOperationsLogPath(originalUrl) {
+  if (/^(?:https?:\/\/[^/?#]+)?(?:\/api)?\/admin\/ai-operations\/(?:capabilities|usage|assistant)(?:[/?#]|$)/iu.test(originalUrl)) return '/admin/ai-operations/private';
   const match = /^(?:https?:\/\/[^/?#]+)?(?:\/api)?(\/assistant(?:\/[^?#]*)?)(?:[?#]|$)/iu.exec(originalUrl);
   if (!match) return '';
-  const path = match[1].toLowerCase().replace(/\/$/u, '');
-  return /^\/assistant\/(?:turns|respond|status|stop|window|preferences|entry|guide|material)$/u.test(path) ? path : '/assistant';
+  return '/assistant';
 }
 
 // 输入、试查和后台筛选值不能进入日志。只改变记录内容，不改变请求标识与业务鉴权。
 export function privateAiLogPath(url) {
   const endpoint = /^(?:https?:\/\/[^/?#]+)?(?:\/api)?(\/(?:ai\/skills\/(?:execute|stream)|knowledgeBase\/(?:list|get|search|create|update|delete|batchUpdateStatus|batchUpdateCategory|batchDelete|categories|probe|effects)|admin\/agent-access\/(?:users|grants|calls|quality)))\/?(?:[?#]|$)/iu.exec(url);
-  return endpoint?.[1] || assistantLogPath(url);
+  return endpoint?.[1] || privateOperationsLogPath(url);
 }
 
 export function privateCommunityChatLogPath(originalUrl) {
@@ -128,7 +127,7 @@ function optionalScalar(value, maxLength = 255) {
  */
 export function summarizeApiLogPayload(originalUrl, payload) {
   const privatePath = privateAiLogPath(originalUrl);
-  if (privatePath) return { payloadSummary: /^\/admin\/agent-access\//iu.test(privatePath) ? 'admin_agent_access' : 'assistant_content_omitted' };
+  if (privatePath) return { payloadSummary: /^\/admin\/agent-access\//iu.test(privatePath) ? 'admin_agent_access' : 'ai_content_omitted' };
   if (isAgentIntegrationPath(originalUrl)) return { payloadSummary: 'agent_integration' };
   if (extensionAuthorizationLogPath(originalUrl)) return summarizeExtensionAuthorizationLog();
   if (['/user/github', '/user/github/bind'].includes(normalizeApiPath(originalUrl)))
@@ -179,7 +178,7 @@ export function summarizeApiLogPayload(originalUrl, payload) {
  */
 export function shouldSkipApiLog(originalUrl, method) {
   const url = String(originalUrl || '');
-  if (assistantLogPath(url)) return false;
+  if (privateOperationsLogPath(url)) return false;
   if (/\/(?:toolbox|public)\/forms(?:[/?]|$)/.test(url)) return true;
   if (API_LOG_SKIP_SUBSTRINGS.some((key) => url.includes(key))) return true;
   const path = normalizeApiPath(url);

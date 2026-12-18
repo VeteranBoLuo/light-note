@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { inTransaction } from '../aiExecution/persistence.js';
 import { beginAdminAction, finishAdminAction } from '../adminActionExecution.js';
-import { requireRoot } from './management.js';
+import { requireRoot } from './access.js';
 import { controls, sharedTodoFlow } from './capabilityPolicy.js';
 import { catalogDefinitions, describeCapability, controlContext } from './capabilityCatalog.js';
 
@@ -10,19 +10,14 @@ const receipt = z.strictObject({ operationId: z.string().regex(/^[a-zA-Z0-9-]{16
 const change = receipt
   .extend({
     id: z.enum(Object.keys(controls)),
-    entries: z
-      .array(z.enum(['page', 'assistant', 'mcp', 'sharedWrite']))
-      .min(1)
-      .max(2),
+    entries: z.tuple([z.string()]),
     confirmed: z.literal(true),
     revision: z.int().positive(),
     stamp: z.string().regex(/^[a-f0-9]{64}$/u),
     stop: z.boolean(),
     reason: z.string().trim().min(6).max(100),
   })
-  .refine(
-    ({ id, entries }) => new Set(entries).size === entries.length && entries.every((e) => controls[id].includes(e)),
-  );
+  .refine(({ id, entries }) => entries[0] === controls[id]);
 
 function conflict() {
   throw Object.assign(Error('CAPABILITY_CONFLICT'), { status: 409 });
@@ -50,14 +45,15 @@ export async function changeCapability(db, req) {
   const command = change.parse(req.body);
   const { id, entries, stop, reason, operationId, revision, stamp } = command;
   const hash = createHash('sha256')
-    .update(JSON.stringify([actor, id, entries.sort(), stop, reason, revision, stamp]))
+    .update(JSON.stringify([actor, id, entries, stop, reason, revision, stamp]))
     .digest();
   const previous = await lookup(db, actor, operationId, hash);
   if (previous) return previous;
   // 仅 MCP 变更需要目录通知，避免其他业务加载管理路由时启动 MCP 订阅模块。
   const events =
     id.startsWith('mcp:') || id === sharedTodoFlow ? await import('../agentIntegration/toolListEvents.js') : null;
-  const target = [id, entries.join('+'), stop ? 'stop' : 'restore'].join('/');
+  const [entry] = entries;
+  const target = [id, entry, stop ? 'stop' : 'restore'].join('/');
   const audit = await beginAdminAction(
     { user: req.user, ip: req.ip, requestId: operationId, body: command },
     { action: 'ai_capability.change', targetId: id, metadata: { target, fromRevision: revision } },
@@ -77,12 +73,9 @@ export async function changeCapability(db, req) {
       const live = describeCapability(row, ctx);
       if (live.stamp !== stamp) conflict();
       const next = revision + 1;
-      const settings = { ...ctx.policy.settings };
-      for (const entry of entries) {
-        const scope = live.scopes.find((s) => s.entry === entry);
-        if (!scope?.managed || scope.stopped === stop || (!stop && scope.blocked)) conflict();
-        settings[id + '/' + entry] = stop ? -next : next;
-      }
+      const scope = live.scopes.find((s) => s.entry === entry);
+      if (!scope?.managed || scope.stopped === stop || (!stop && scope.blocked)) conflict();
+      const settings = { ...ctx.policy.settings, [id + '/' + entry]: stop ? -next : next };
       await conn.query(
         'INSERT INTO ai_capability_revisions (revision,settings,operator_id,request_hash,reason,operation_id,target) VALUES (?,?,?,?,?,?,?)',
         [next, JSON.stringify(settings), actor, hash, reason, operationId, target],

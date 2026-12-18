@@ -1,12 +1,3 @@
-import {
-  ASSISTANT_BILLING_VERSION,
-  ASSISTANT_LEASE_MS,
-  ASSISTANT_ROUNDS,
-  isTodoExtraction,
-  validAssistantPayer,
-} from '../aiAssistant/billingPolicy.js';
-import { authorizeAssistantDispatch, finishAssistantExecution } from '../aiAssistant/settlement.js';
-import { reserveAssistantTokens } from '../aiAssistant/requestBudget.js';
 import { readAiInputDiagnostics } from './diagnostics.js';
 import { estimateAiUsageCost } from '../aiCostPolicy.js';
 import crypto from 'node:crypto';
@@ -121,7 +112,7 @@ function createExecution(config, identity) {
     skillId: normalizeIdentifier(config.skillId, '', 96) || null,
     skillVersion: config.skillVersion == null ? null : Math.max(1, Math.floor(Number(config.skillVersion) || 1)),
     startedAt,
-    billingRuleVersion: Math.max(1, Math.floor(Number(config.billingRuleVersion || AI_EXECUTION_BILLING_RULE_VERSION))),
+    billingRuleVersion: config.billingRuleVersion ?? AI_EXECUTION_BILLING_RULE_VERSION,
     validationRuleVersion: Math.max(
       1,
       Math.floor(Number(config.validationRuleVersion || AI_EXECUTION_VALIDATION_RULE_VERSION)),
@@ -161,7 +152,6 @@ function createExecution(config, identity) {
 }
 
 async function ensureAiExecutionLease(execution) {
-  if (execution.assistant) return; // 绝对运行期限，不随每次调用续租。
   if (execution.leaseExpiresAt.getTime() - Date.now() > AI_EXECUTION_LEASE_RENEW_WINDOW_MS) return;
   execution.leaseExpiresAt = aiExecutionLeaseExpiry(Date.now(), execution.leaseMs);
   const renewed = await persistSafely(execution, 'renewAiExecutionLease', execution);
@@ -204,26 +194,11 @@ export async function runAiExecution(config, operation, dependencies = {}) {
   }
   const quota = dependencies.quota || aiQuota;
   const identity = resolveExecutionIdentity(config || {});
-  const assistant = config?.assistant;
-  if (assistant && (!assistant.task || typeof assistant.verify !== 'function' ||
-      identity.subjectUserId !== assistant.task.userId ||
-      !validAssistantPayer(identity.billingPolicy, identity.actorUserId, identity.subjectUserId, config.skillId)))
-    throw Object.assign(new Error('助手执行缺少本人上下文'), { code: 'ASSISTANT_EXECUTION_UNVERIFIED' });
-  const execution = createExecution(assistant ? {
-    ...config,
-    requestId: crypto.randomUUID(),
-    leaseMs: ASSISTANT_LEASE_MS,
-    billingRuleVersion: ASSISTANT_BILLING_VERSION,
-    maxUserProviderCalls: isTodoExtraction(config.skillId) ? 2 : ASSISTANT_ROUNDS,
-    maxPlatformProviderCalls: isTodoExtraction(config.skillId) || assistant.allowResponseRepair ? 1 : 0,
-    providerPlan: null,
-    persistence: defaultAiExecutionPersistence,
-  } : config || {}, identity);
-  if (!assistant && execution.billingRuleVersion === ASSISTANT_BILLING_VERSION) {
-    throw Object.assign(new Error('助手计费必须绑定原任务'), { code: 'ASSISTANT_EXECUTION_UNVERIFIED' });
+  const execution = createExecution(config || {}, identity);
+  if (execution.billingRuleVersion !== AI_EXECUTION_BILLING_RULE_VERSION) {
+    throw Object.assign(new Error('不支持的 AI 计费版本'), { code: 'AI_EXECUTION_BILLING_VERSION_INVALID' });
   }
-  execution.assistant = assistant;
-  execution.quotaAdapter = assistant ? { reserve: reserveAssistantTokens.bind(null, assistant.task) } : quota;
+  execution.quotaAdapter = quota;
 
   const startedPersisted = await persistSafely(execution, 'insertAiExecution', execution);
   if (!startedPersisted) {
@@ -271,23 +246,7 @@ export async function runAiExecution(config, operation, dependencies = {}) {
     throw error;
   } finally {
     execution.durationMs = Date.now() - execution.startedAt;
-    if (assistant) {
-      let receipt;
-      try {
-        receipt = await finishAssistantExecution(execution.id, execution, result);
-      } catch (failure) {
-        // 核权或写回执失败只能在新事务里查原状态、释放尚未交付的预留。已提交的结果不能重扣或抹掉。
-        const failed = { ...execution, status: 'failed', errorCode: 'ASSISTANT_DELIVERY_UNVERIFIED' };
-        receipt = await finishAssistantExecution(execution.id, failed, null);
-        // 仅转发提交前已确定的排期失败。丢失 COMMIT 响应时始终查原任务。
-        if (assistant.saveAutomatic && ['reminder_past','reminder_off','channel_off','schedule_error'].includes(failure?.code))
-          throw Object.assign(new Error('待办与提醒未保存'), { code: 'ASSISTANT_' + failure.code.toUpperCase(), status:409 });
-      }
-      if (!caughtError && !receipt.accepted)
-        throw Object.assign(new Error('助手结果未交付'), { code: 'ASSISTANT_NOT_DELIVERED', status: 409 });
-    } else {
-      await finishStandardExecution(execution, quota, identity, caughtError, config.verifyDelivery);
-    }
+    await finishStandardExecution(execution, quota, identity, caughtError, config.verifyDelivery);
   }
 }
 
@@ -475,9 +434,6 @@ export async function authorizeAiProviderCall({
   const estimate = Math.max(1, Math.floor(Number(estimatedTokens || 1)));
   const plannedStage = execution.providerPlan ? resolveAiProviderPlanRule(execution.providerPlan, stage) : null;
   const assertPlannedStageAvailable = () => {
-    // 平台纠正也占助手轮数。额度占位可能让并发调用交错，等待前后都要检查。
-    if (execution.assistant && execution.providerCallCount >= ASSISTANT_ROUNDS)
-      throw Object.assign(new Error('助手调用次数超过上限'), { code: 'AI_EXECUTION_PROVIDER_CALL_LIMIT', status: 500 });
     if (!plannedStage) return;
     if (!plannedStage.rule) {
       const error = new Error('当前 AI 能力不允许该 Provider 阶段');
@@ -522,7 +478,6 @@ export async function authorizeAiProviderCall({
     commitPlannedStage();
     execution.platformProviderCallCount += 1;
     execution.providerCallCount += 1;
-    if (execution.assistant) await authorizeAssistantDispatch(execution);
     return { estimatedTokens: estimate, billingScope };
   }
   if (billingScope !== 'user') {
@@ -561,7 +516,6 @@ export async function authorizeAiProviderCall({
   commitPlannedStage();
   execution.userProviderCallCount += 1;
   execution.providerCallCount += 1;
-  if (execution.assistant) await authorizeAssistantDispatch(execution);
   return { estimatedTokens: estimate, billingScope };
 }
 

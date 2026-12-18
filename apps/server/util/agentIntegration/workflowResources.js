@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { capabilityPolicy, permits, sharedTodoWrite } from '../aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../aiCapabilities/capabilityPolicy.js';
 import { BUILTIN_NOTE_BODIES } from '@lightnote/shared/note-templates';
 import { normalizeNoteType } from '@lightnote/shared';
 import pool from '../../db/index.js';
@@ -129,22 +129,26 @@ export async function previewPlan({ todoId, ...input }, { userId }) {
   };
 }
 
-export async function savePlan({ todoId, scope, previewHash, contextHash, requestId, ...input }, { userId, capabilityRevision }) {
+export async function savePlan({ todoId, scope, previewHash, contextHash, requestId, ...input }, grant) {
+  const { userId, capabilityRevision } = grant;
   checkPlanFeatures(input);
   const draft = { ...planInput(input), previewHash, idempotencyKey: 'mcp:plan:' + requestId };
   const saved = await inTransaction(async (db) => {
     if (!todoId) {
       const created = await createTodoPlan(db, userId, draft);
-      if (!permits(await capabilityPolicy(db, true), [sharedTodoWrite], capabilityRevision ?? 0))
+      if (!permits(await capabilityPolicy(db, true), sharedTodoWrite, capabilityRevision ?? 0))
         throw businessError('TOOL_UNAVAILABLE', '新增待办已暂停', 503);
+      await grant.verifyWrite(db);
       return created;
     }
     const command = { ...draft, todoId, scope: scope ?? 'current', contextHash };
-    return runIdempotentTodoMutation(db, userId, command, 'agent_update_plan', async () => {
+    const updated = await runIdempotentTodoMutation(db, userId, command, 'agent_update_plan', async () => {
       const current = await currentTodo(db, userId, todoId, true);
       if (todoContext(current) !== contextHash) throw businessError('TODO_PREVIEW_STALE', '待办已更新，请重新预览。');
       return updateTodoPlan(db, userId, command);
     });
+    await grant.verifyWrite(db);
+    return updated;
   });
   const id = String(saved.todoId || todoId);
   return { id, seriesId: saved.seriesId ?? null, url: todoUrl(id) };

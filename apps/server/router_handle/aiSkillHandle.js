@@ -1,6 +1,6 @@
 import { trackHelpDelivery } from '../util/services/helpEffects.js';
 import pool from '../db/index.js';
-import { capabilityPolicy, permits } from '../util/aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, permits } from '../util/aiCapabilities/capabilityPolicy.js';
 import { ensureNotVisitor } from '../util/auth.js';
 import { persistDocumentSummary } from '../util/toolbox/documentSummary.js';
 import { resultData } from '../util/common.js';
@@ -23,7 +23,7 @@ export async function getAiSkillsConfig(_req, res) {
       ...state,
       availableSkills: listAiSkills({ includeInternal: false }).filter((skill) =>
         state.skills[skill.domain] === true &&
-        (skill.id !== 'note.extract_todos' || (policy && permits(policy, ['skill:note.extract_todos/page'])))),
+        (skill.id !== 'note.extract_todos' || (policy && permits(policy, 'skill:note.extract_todos/page')))),
     }),
   );
 }

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { installCapturePolicy } from '../../../test-utils/assistantTables.js';
+import { installCapturePolicy } from '../../../test-utils/capabilityTables.js';
 import { installTodoTestSchema } from '../../../test-utils/todoSchema.js';
 import { captureRedis } from '../../../test-utils/captureRedis.js';
 import { captureTools, confirmCaptureDraft, readCaptureDraft, reviseCaptureDraft } from './index.js';

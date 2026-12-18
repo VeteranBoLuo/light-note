@@ -15,7 +15,6 @@ export const ALLOWED_GATEWAY_IMPORTERS = Object.freeze([
   'apps/server/util/imageRecognition/deepseekVisionProvider.js',
   'apps/server/util/aiSkill/model.js',
   'apps/server/util/aiSkill/structuredModel.js',
-  'apps/server/util/aiAssistant/turn.js',
 ]);
 
 const RAW_PROVIDER_IMPORTERS = Object.freeze({
@@ -91,10 +90,13 @@ export function scanAiModelAccess(root = REPO_ROOT, { gatewayImporters = ALLOWED
     }
     if (
       relative.startsWith('apps/web/src/') &&
-      (/\bopenAiAssistant\b/u.test(source) || importsModule(source, 'aiEntry'))
+      (/\bopenAiAssistant\b/u.test(source) ||
+        importsModule(source, 'aiEntry') ||
+        importsModule(source, 'assistantStatus') ||
+        /['"\x60](?:@\/components\/assistant\/|\/(?:api\/)?(?:admin\/ai-operations\/)?assistant(?:[/?#]|['"\x60]))/u.test(source))
     ) {
       aiEntrySnapshot.push(relative);
-      violations.push(`${relative}: 旧助手入口已退役，请使用页面 Skill 或受限助手的独立入口`);
+      violations.push(`${relative}: 旧助手入口已退役，请使用页面 Skill`);
     }
   }
 

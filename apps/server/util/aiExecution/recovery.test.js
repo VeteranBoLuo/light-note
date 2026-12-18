@@ -188,8 +188,7 @@ describe('AI Execution 过期租约回收', () => {
       intervalMs: aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS,
     });
     await vi.advanceTimersByTimeAsync(aiExecutionRecoveryInternals.MIN_RECOVERY_INTERVAL_MS);
-    expect(query).toHaveBeenCalledTimes(4);
-    expect(query.mock.calls.at(-2)[0]).toContain('ai_assistant_tasks');
+    expect(query).toHaveBeenCalledTimes(3);
     expect(query.mock.calls.at(-1)[0]).toContain('membership_tool_uses');
   });
 });

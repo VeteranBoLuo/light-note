@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installCapturePolicy } from '../../test-utils/assistantTables.js';
+import { installCapturePolicy } from '../../test-utils/capabilityTables.js';
 import { installAiAccountingSchema } from '../../test-utils/aiAccountingSchema.js';
 import { captureRedis } from '../../test-utils/captureRedis.js';
 import { createAiGateway } from '../agent/aiGateway.js';

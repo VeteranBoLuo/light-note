@@ -10,8 +10,7 @@ SELECT '[1] missing_table' AS check_name, expected.t AS detail FROM (
   UNION ALL SELECT 'ai_product_events' UNION ALL SELECT 'ai_token_reservations'
   UNION ALL SELECT 'ai_executions' UNION ALL SELECT 'ai_provider_spans'
   UNION ALL SELECT 'ai_help_daily'
-  UNION ALL SELECT 'ai_capability_revisions' UNION ALL SELECT 'ai_assistant_tasks' UNION ALL SELECT 'ai_assistant_commands' UNION ALL SELECT 'ai_assistant_policy_revisions'
-  UNION ALL SELECT 'ai_assistant_pilot_scopes' UNION ALL SELECT 'ai_assistant_preferences' UNION ALL SELECT 'ai_assistant_turns'
+  UNION ALL SELECT 'ai_capability_revisions'
   UNION ALL SELECT 'ai_skill_threads' UNION ALL SELECT 'ai_skill_turns'
   UNION ALL SELECT 'bookmark_create_receipts'
   UNION ALL SELECT 'ai_evaluation_runs'
@@ -22,24 +21,13 @@ SELECT '[1] missing_table' AS check_name, expected.t AS detail FROM (
 LEFT JOIN information_schema.tables a ON a.table_schema=DATABASE() AND a.table_name=expected.t
 WHERE a.table_name IS NULL;
 
--- 助手登记与关联依赖精确的唯一键。仅检查同名索引无法发现漏列或普通索引。
-SELECT 'assistant_receipt_key' AS check_name, CONCAT(required_keys.tn,'.',required_keys.ix) AS detail
+-- 能力修订、帮助统计与书签回执依赖精确的唯一键。仅检查同名索引无法发现漏列或普通索引。
+SELECT 'shared_ai_key' AS check_name, CONCAT(required_keys.tn,'.',required_keys.ix) AS detail
 FROM (
-  SELECT 'ai_assistant_tasks' tn, 'uk_assistant_owner_request' ix, 'user_id,request_id' cols
-  UNION ALL SELECT 'bookmark_create_receipts','PRIMARY','operation_hash'
+  SELECT 'bookmark_create_receipts' tn,'PRIMARY' ix,'operation_hash' cols
   UNION ALL SELECT 'ai_help_daily','PRIMARY','stat_day,article_id,version_hash'
   UNION ALL SELECT 'ai_capability_revisions','PRIMARY','revision'
   UNION ALL SELECT 'ai_capability_revisions','uk_capability_operation','operation_id'
-  UNION ALL SELECT 'ai_assistant_policy_revisions','PRIMARY','revision'
-  UNION ALL SELECT 'ai_assistant_policy_revisions','uk_assistant_publication','operation_id'
-  UNION ALL SELECT 'ai_assistant_pilot_scopes','PRIMARY','revision'
-  UNION ALL SELECT 'ai_assistant_preferences','PRIMARY','user_id'
-  UNION ALL SELECT 'ai_assistant_turns','uk_assistant_turn_task','task_id'
-  UNION ALL SELECT 'ai_assistant_turns','PRIMARY','seq'
-  UNION ALL SELECT 'ai_assistant_tasks','PRIMARY','task_id'
-  UNION ALL SELECT 'ai_assistant_commands','PRIMARY','task_id,command_id'
-  UNION ALL SELECT 'ai_assistant_commands','uk_assistant_run','run_id'
-  UNION ALL SELECT 'ai_assistant_commands','uk_assistant_execution','execution_id'
 ) required_keys
 LEFT JOIN information_schema.statistics s
   ON s.table_schema=DATABASE() AND s.table_name=required_keys.tn AND s.index_name=required_keys.ix
@@ -47,19 +35,11 @@ GROUP BY required_keys.tn,required_keys.ix,required_keys.cols
 HAVING COUNT(s.index_name)=0 OR MAX(s.non_unique)<>0 OR COUNT(s.sub_part)>0
     OR GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index)<>required_keys.cols;
 
-SELECT 'assistant_receipt_columns' AS check_name, expected.tn AS detail
+SELECT 'shared_ai_columns' AS check_name, expected.tn AS detail
 FROM (
-  SELECT 'ai_assistant_tasks' tn,
-    'task_id,user_id,request_id,token_limit,policy_revision,capability_revision,recovery_open,context_json,task_version,state_version,state,run_id,created_at' cols
-  UNION ALL SELECT 'ai_help_daily','stat_day,article_id,version_hash,questions,hits,citations'
+  SELECT 'ai_help_daily' tn,'stat_day,article_id,version_hash,questions,hits,citations' cols
   UNION ALL SELECT 'ai_capability_revisions','revision,settings,operation_id,operator_id,request_hash,reason,target,created_at'
-  UNION ALL SELECT 'ai_assistant_pilot_scopes','revision,member_ids,reason,valid_until'
   UNION ALL SELECT 'bookmark_create_receipts','operation_hash,user_id,request_hash,bookmark_id,is_duplicate,created_at'
-  UNION ALL SELECT 'ai_assistant_preferences','user_id,mode,mode_version,memory_text,memory_version,topic_version'
-  UNION ALL SELECT 'ai_assistant_turns','seq,task_id,user_id,thread_id,topic_version,mode_version,memory_version,messages'
-  UNION ALL SELECT 'ai_assistant_policy_revisions','revision,enabled,token_limit,reason_code,operator_id,created_at,operation_id,request_hash,write_state'
-  UNION ALL SELECT 'ai_assistant_commands',
-    'task_id,command_id,action,input_hash,run_id,execution_id,outcome,ended_at,delivery_json,created_at'
 ) expected
 LEFT JOIN information_schema.columns c ON c.table_schema=DATABASE() AND c.table_name=expected.tn
   AND FIND_IN_SET(c.column_name,expected.cols)>0

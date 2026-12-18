@@ -1,5 +1,4 @@
 import pool from '../../../db/index.js';
-import { isAssistantOwner, stopCommand } from '../../aiAssistant/permissionPolicy.js';
 
 const CACHE_TTL_MS = 15_000;
 const cache = new Map();
@@ -52,10 +51,7 @@ export const restrictionBlocksRequest = (restrictions, req) => {
   const types = new Set((restrictions || []).map((item) => item.restriction_type));
   if (types.has('full_lock') || types.has('login_lock')) return true;
   if (types.has('write_lock') && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    // 仅允许进入本人停止处理器。目标、版本、是否已停止仍由原请求事务核实。
-    const ownStop = method === 'POST' && path === '/assistant/stop' && !types.has('ai_lock') &&
-      isAssistantOwner(req, req.user?.id) && stopCommand.safeParse(req.body).success;
-    if (!ownStop) return true;
+    return true;
   }
   const agentUpload = req.agentAuthorization && method === 'POST' && req.body?.method === 'tools/call' &&
     req.body?.params?.name === 'upload_cloud_file' && req.body.params.arguments?.action !== 'cancel';

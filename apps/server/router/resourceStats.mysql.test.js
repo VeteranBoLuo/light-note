@@ -109,11 +109,12 @@ describe.skipIf(!socketPath)('MCP 资源统计（隔离 MySQL）', () => {
         annotations: expect.objectContaining({ readOnlyHint: true }),
       }),
     );
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][0]).toContain('ai_capability_revisions');
     pool.query.mockClear();
     expect((await call({})).result.structuredContent).toEqual(totals);
-    expect(pool.query).toHaveBeenCalledTimes(2);
-    expect(pool.query.mock.calls[0][0]).toContain('ai_capability_revisions');
-    expect(pool.query.mock.calls[1][0]).not.toContain('file_type');
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][0]).not.toMatch(/ai_capability_revisions|file_type/u);
     expect((await call({ include: [] })).result.structuredContent).toEqual(totals);
     for (const args of [{ userId: 'other' }, { include: ['unknown'] }]) {
       const reply = await call(args);

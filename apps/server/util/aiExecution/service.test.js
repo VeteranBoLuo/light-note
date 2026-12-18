@@ -16,17 +16,14 @@ function createPersistence() {
 }
 
 describe('aiExecution', () => {
-  it.each(['user', 'platform'])('助手三次额度共用，%s 不能在已满时再外发', async (billingScope) => {
-    const execution = {
-      assistant: {}, providerCallCount: 3,
-      userProviderCallCount: billingScope === 'user' ? 2 : 3,
-      platformProviderCallCount: billingScope === 'user' ? 1 : 0,
-      maxUserProviderCalls: 3, maxPlatformProviderCalls: 1,
-    };
-    await expect(authorizeAiProviderCall({ execution, billingScope })).rejects.toMatchObject({
-      code: 'AI_EXECUTION_PROVIDER_CALL_LIMIT',
-    });
-    expect(execution.providerCallCount).toBe(3);
+  it.each([0, 2, 3.5, 4, '3'])('新执行拒绝非当前计费版本 %j，不登记或外发', async (billingRuleVersion) => {
+    const persistence = createPersistence();
+    const operation = vi.fn();
+    await expect(runAiExecution({
+      request: { user: { id: 'owner', role: 'user' } }, billingRuleVersion, persistence,
+    }, operation)).rejects.toMatchObject({ code: 'AI_EXECUTION_BILLING_VERSION_INVALID' });
+    expect(operation).not.toHaveBeenCalled();
+    expect(persistence.insertAiExecution).not.toHaveBeenCalled();
   });
 
   it.each([1500, 500_000])('含历史调用的请求超出 %i 预留时不外发，不创建 Span', async (reserved) => {
@@ -52,10 +49,6 @@ describe('aiExecution', () => {
   it.each([
     ['DEEPSEEK_MODEL', 'model_generation'],
     ['AGENT_DEFAULT_MODEL', 'model_generation'],
-    ['AGENT_INTENT_MODEL', 'intent_compiler'],
-    ['AGENT_PLANNER_MODEL', 'planner'],
-    ['AGENT_NOTE_DRAFT_MODEL', 'note_draft'],
-    ['AGENT_COMPOSER_MODEL', 'final'],
     ['AGENT_VISION_MODEL', 'image_recognition'],
     ['DEEPSEEK_VISION_MODEL', 'image_recognition'],
   ])('Pro 配置 %s 在额度占位与 Provider 外发前失败关闭', async (envKey, stage) => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiAssistant/capabilityPolicy.js';
+import { capabilityPolicy, permits, sharedTodoWrite } from '../../aiCapabilities/capabilityPolicy.js';
 import { BOOKMARK_BATCH_MAX_CHARS, extractBookmarkBatch } from '@lightnote/shared';
 import pool from '../../../db/index.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
@@ -203,7 +203,7 @@ export async function writeRow(row, draft, owner, deps, idempotencyKey, basis = 
       },
       deps,
     );
-    if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(connection, true), [sharedTodoWrite], basis))
+    if (draft.tool === 'extract_todos' && !permits(await capabilityPolicy(connection, true), sharedTodoWrite, basis))
       throw aiSkillError('CAPTURE_WRITE_PAUSED', '新增待办已暂停或草稿已失效', 409);
     committing = true;
     await connection.commit();

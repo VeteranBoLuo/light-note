@@ -16,14 +16,14 @@ export const buildRequestContext = (req) => {
   const sourceIp = getClientIp(req);
   const privateCollection = /^\/(?:api\/)?toolbox\/forms(?:[/?]|$)/.test(req.path || req.url || '');
   const rawUrl = req.originalUrl || req.url || req.path || '';
-  const assistantPath = privateAiLogPath(rawUrl) || privateAiLogPath(req.path);
-  const privateAgent = Boolean(assistantPath) || isAgentIntegrationPath(req.path || req.url);
+  const privateAiPath = privateAiLogPath(rawUrl) || privateAiLogPath(req.path);
+  const privateAgent = Boolean(privateAiPath) || isAgentIntegrationPath(req.path || req.url);
   const privateChatPath = privateCommunityChatLogPath(rawUrl) || privateCommunityChatLogPath(req.path);
   const privateCommunityChat = Boolean(privateChatPath);
   const body = privateCollection ? { collection: '[PRIVATE_COLLECTION_CONTENT]' } : req.body || {};
   const query = privateCollection ? {} : req.query || {};
   const payloadSummary = privateAgent
-    ? summarizeApiLogPayload(assistantPath || req.path || req.url)
+    ? summarizeApiLogPayload(privateAiPath || req.path || req.url)
     : privateCommunityChat
       ? { payloadSummary: 'community_direct_content_omitted' }
       : sanitizeObject({
@@ -36,15 +36,15 @@ export const buildRequestContext = (req) => {
   return {
     method: req.method,
     path: req.path || req.url || '',
-    originalUrl: privateAgent ? assistantPath || agentLogPath(rawUrl) : privateChatPath || (privateCollection ? rawUrl.split('?')[0] : rawUrl),
+    originalUrl: privateAgent ? privateAiPath || agentLogPath(rawUrl) : privateChatPath || (privateCollection ? rawUrl.split('?')[0] : rawUrl),
     privateCollection,
     privateAgent,
     privateCommunityChat,
     sourceIp,
     xForwardedFor: req.headers['x-forwarded-for'] || '',
     userAgent: req.headers['user-agent'] || '',
-    userId: req.user?.id || (!assistantPath && req.headers['x-user-id']) || '',
-    role: req.user?.role || (!assistantPath && req.headers.role) || '',
+    userId: req.user?.id || (!privateAiPath && req.headers['x-user-id']) || '',
+    role: req.user?.role || (!privateAiPath && req.headers.role) || '',
     visitorActor: req.user?.role === 'visitor' && req.user?.isAuthenticated === false,
     query,
     body,

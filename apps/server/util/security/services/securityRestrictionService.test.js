@@ -66,21 +66,3 @@ describe('restrictionBlocksRequest', () => {
     expect(restrictionBlocksRequest(restriction('full_lock'), { method: 'GET', path: '/bookmark/list' })).toBe(true);
   });
 });
-
-describe('仅写锁本人的助手停止例外', () => {
-  const current = {
-    method: 'POST', path: '/assistant/stop',
-    user: { id: 'owner', role: 'user', isAuthenticated: true, sessionId: 'session' },
-    body: { requestId: 'Q1', commandId: 'stop' },
-  };
-  it('只允许精确路径及停止载荷进入目标复核', () => {
-    const locked = restriction('write_lock');
-    expect(restrictionBlocksRequest(locked, current)).toBe(false);
-    for (const patch of [
-      { method: 'PUT' }, { path: '/assistant/stop/extra' }, { path: '/assistant/respond' },
-      { adminContext: {} }, { agentAuthorization: {} }, { user: null }, { body: { ...current.body, text: '继续' } },
-    ]) expect(restrictionBlocksRequest(locked, { ...current, ...patch })).toBe(true);
-    for (const type of ['login_lock', 'full_lock', 'ai_lock'])
-      expect(restrictionBlocksRequest([...locked, ...restriction(type)], current)).toBe(true);
-  });
-});

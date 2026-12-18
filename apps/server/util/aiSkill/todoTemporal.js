@@ -276,16 +276,3 @@ export const todoTemporalInternals = Object.freeze({
   DATE_ONLY_DEFAULT_TIME,
   MAX_RELATIVE_DAYS,
 });
-
-// 只解析明确到分钟的原话。提醒不能套用默认日末截止，不能把日期缺失或非法数字修正成另一时刻。
-export function parseReminderClock(text) {
-  const value = text.trim();
-  if (/^\d{1,2}:\d{2}$/u.test(value)) return parseTimeExpression(value);
-  const match = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(\d{1,2}|[零〇一二两三四五六七八九]|[一二]?十[一二三四五六七八九]?)[点时](半|一刻|三刻|\d{1,2}分?)?$/u.exec(value);
-  if (!match) throw invalidTemporal('请说明提醒时刻');
-  const [, period = '', number, minutes = ''] = match;
-  const hour = parseChineseInteger(number);
-  if (period && (hour > 12 || (hour === 12 && period !== '中午') || (hour === 0 && period !== '凌晨')))
-    throw invalidTemporal('请用 24 小时制说明提醒时间');
-  return parseTimeExpression(period + hour + '点' + minutes);
-}

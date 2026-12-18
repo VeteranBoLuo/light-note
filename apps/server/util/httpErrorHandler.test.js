@@ -14,15 +14,15 @@ function createRes({ headersSent = false } = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('httpErrorHandler', () => {
-  it.each(['turns', 'window', 'preferences'].flatMap((action) => [true, false].map((sent) => [action, sent])))(
-    '助手错误不输出原始错误码、正文和栈帧，动作 %s，已发头 %s',
+  it.each(['assistant/turns', 'admin/ai-operations/usage', 'admin/ai-operations/capabilities/change'].flatMap((action) => [true, false].map((sent) => [action, sent])))(
+    'AI 私密请求错误不输出原始错误码、正文和栈帧，动作 %s，已发头 %s',
     (action, headersSent) => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       const next = vi.fn();
       const res = { ...createRes({ headersSent }), destroy: vi.fn() };
       const failure = { code: 'B4_PRIVATE', message: 'B4_PRIVATE', stack: 'Error\n at B4_PRIVATE' };
-      httpErrorHandler(failure, { originalUrl: '/api/assistant/' + action, requestId: 'server-id' }, res, next);
-      expect(log.mock.calls[0].slice(1)).toEqual([500, 'ASSISTANT_REQUEST_FAILED', 'server-id', '-']);
+      httpErrorHandler(failure, { originalUrl: '/api/' + action, requestId: 'server-id' }, res, next);
+      expect(log.mock.calls[0].slice(1)).toEqual([500, 'PRIVATE_AI_REQUEST_FAILED', 'server-id', '-']);
       expect(next).not.toHaveBeenCalled();
       expect(res.destroy).toHaveBeenCalledTimes(headersSent ? 1 : 0);
       expect(res.json).toHaveBeenCalledTimes(headersSent ? 0 : 1);
