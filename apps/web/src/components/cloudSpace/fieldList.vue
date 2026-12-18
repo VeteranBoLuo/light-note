@@ -205,7 +205,7 @@
                 @select="(tagId, event) => onFileTagClick(item, tagId, event)"
               />
               <span class="file-card-stats" :title="item.uploadTime">
-                {{ formatFileSize(item.fileSize) }} · {{ compactTime(item.uploadTime) }}
+                {{ formatFileSize(item.fileSize) || '—' }} · {{ compactTime(item.uploadTime) }}
               </span>
               <BButton
                 v-if="bookmark.isMobile && !batchMode"
@@ -392,7 +392,7 @@
                 <CloudFileName class="file-name" :file-name="item.fileName" />
                 <span class="file-list-summary text-hidden" :title="item.uploadTime">
                   {{ fileFolder(item)?.name ? fileFolder(item)?.name + ' · ' : ''
-                  }}{{ formatFileSize(item.fileSize) }} · {{ compactTime(item.uploadTime) }}
+                  }}{{ formatFileSize(item.fileSize) || '—' }} · {{ compactTime(item.uploadTime) }}
                 </span>
                 <span v-if="item.isTop || item.isPending || isRangeAnchor(item)" class="file-status-badges">
                   <PinBadge v-if="item.isTop" />
@@ -510,7 +510,7 @@
                 @select="(tagId, event) => onFileTagClick(item, tagId, event)"
               />
             </div>
-            <div>{{ formatFileSize(item.fileSize) }}</div>
+            <div>{{ formatFileSize(item.fileSize) || '—' }}</div>
             <div class="text-hidden" :title="item.uploadTime">{{ compactTime(item.uploadTime) }}</div>
           </div>
         </BActionMenu>
@@ -734,7 +734,7 @@
     <ResourceBatchActionBar
       :show-mobile-project="false"
       selection-module="files"
-      :selection-visible-count="selection.visibleSelected.value"
+      :selection-hint="rangeSelection.selecting ? '' : batchSelectionScope || loadedSelectionHint"
       :open="batchMode"
       :mobile="bookmark.isMobile"
       :summary="batchActionSummary"
@@ -758,7 +758,7 @@
             :indeterminate="indeterminate"
             :disabled="selection.busy.value || cloud.loading || rangeSelection.selecting"
             :checked="selectAll"
-            :aria-label="$t(selectAll ? 'resourceOutcome.batch.unselectAll' : 'resourceOutcome.batch.selectAll')"
+            :aria-label="loadedSelectionHint || $t(selectAll ? 'resourceOutcome.batch.unselectAll' : 'resourceOutcome.batch.selectAll')"
             @change="(checked: boolean) => onToggleSelectAll({ target: { checked } })"
           />
         </span>
@@ -954,6 +954,7 @@
   import { useI18n } from 'vue-i18n';
   import {
     CLOUD_FILE_CATEGORY_LABEL_KEY,
+    formatFileSize,
     getCloudPreviewType,
     getCloudFileCategory,
   } from '@/constants/cloudFileCategory.ts';
@@ -1324,6 +1325,16 @@
   const outcomeFileSnapshot = ref<any[]>([]);
   watch(outcomeDrawerOpen, (open) => {
     if (!open) selection.finish();
+  });
+  // 只统计已加载的列表，列表外还可能包含筛选掉的文件或未加载的分页。
+  const batchSelectionScope = computed(() =>
+    !cloud.loading && selectedRows.value.length > selection.visibleSelected.value ? selection.detail.value : '',
+  );
+  const loadedSelectionHint = computed(() => {
+    const loaded = selection.candidates.value.length;
+    if (!loaded || !cloud.fileHasMore) return '';
+    const action = t(selectAll.value ? 'cloudSpace.unselectLoaded' : 'cloudSpace.selectLoaded', { loaded });
+    return cloud.fileTotal > loaded ? t('cloudSpace.loadedOfTotal', { action, total: cloud.fileTotal }) : action;
   });
   const batchActionSummary = computed(() =>
     selectedRows.value.length
@@ -1714,13 +1725,6 @@
   const getFileCategory = (file: { category?: string }) => getCloudFileCategory(file);
   const getFileTypeLabel = (file: { category?: string }) => t(CLOUD_FILE_CATEGORY_LABEL_KEY[getFileCategory(file)]);
 
-  function formatFileSize(bytes: number): string {
-    if (!bytes || bytes < 0) return '0 KB';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    return (bytes / 1024).toFixed(0) + ' KB';
-  }
-
   function isPreviewableImage(file: any): boolean {
     return getFileCategory(file) === 'image' && !!file.fileUrl;
   }
@@ -1916,6 +1920,7 @@
         <p class="b-alert-rich-content__lead"><strong>${escapeHtml(
           t('cloudSpace.confirmBatchDelete', { count: deletingIds.length }),
         )}</strong></p>
+        ${batchSelectionScope.value ? `<p><strong>${escapeHtml(batchSelectionScope.value)}</strong></p>` : ''}
         <p>${escapeHtml(t('cloudSpace.batchDeleteRecoverable'))}</p>
         <div class="b-alert-rich-content__list">
           <strong class="b-alert-rich-content__list-title">${escapeHtml(t('cloudSpace.fileList'))}</strong>
@@ -1955,7 +1960,7 @@
     }
 
     const op = await selection.prepare();
-    if (op) emit('moveField', op.items, op);
+    if (op) emit('moveField', op.items, op, batchSelectionScope.value);
   };
 
   const decodeSafeName = (name?: string) => {

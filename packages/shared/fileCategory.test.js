@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatFileSize,
   resolveFileCategory,
   resolveFilePreviewType,
   resolveFilePlaybackMimeType,
@@ -7,6 +8,18 @@ import {
 } from './fileCategory.js';
 import { FILE_CATEGORY_CASES } from './fileCategory.cases.js';
 import { resolveFilePreviewFormat } from './index.js';
+
+describe('file size labels', () => {
+  it.each([
+    [0, '0 B'], ['0', '0 B'], ['356', '356 B'], [1023, '1023 B'], [1024, '1 KB'],
+    [1024 ** 2, '1.0 MB'], [1024 ** 3, '1.0 GB'],
+  ])('%j bytes → %s', (value, label) => {
+    expect(formatFileSize(value)).toBe(label);
+  });
+  it.each([null, undefined, '', '  ', false, -1, '12 MB', NaN, Infinity])('unknown size %j is not zero', (value) => {
+    expect(formatFileSize(value)).toBe('');
+  });
+});
 
 describe('shared file formats', () => {
   it.each(FILE_CATEGORY_CASES)('%j → %s / %s', (file, category, preview) => {

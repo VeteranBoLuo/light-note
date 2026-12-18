@@ -35,6 +35,7 @@ export interface FileFormat extends FileCategoryRule {
 export declare const FILE_CATEGORY_ORDER: readonly FileCategory[];
 export declare const FILE_FORMATS: readonly FileFormat[];
 export declare const FILE_CATEGORY_RULES: readonly FileCategoryRule[];
+export declare function formatFileSize(value: unknown): string;
 export declare function normalizeFileCategoryField(value?: unknown): string;
 export declare function normalizeFileCategory(value?: unknown): FileCategory;
 export declare function normalizeFileMimeType(value?: unknown): string;

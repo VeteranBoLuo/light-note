@@ -116,6 +116,25 @@ try {
     await page.waitForFunction(() => window.__cloudBatchFixture && !window.__cloudBatchFixture.cloud.loading);
     await page.evaluate(() => window.__cloudBatchFixture.enterBatch());
     await checkbox(page, 1).waitFor();
+    // 翻页不扩大上一次全选的范围。数量取自已加载数据，与虚拟列表的渲染行数无关。
+    const all = page.locator('.batch-action-select-all [role=checkbox]');
+    const loaded = () => page.evaluate(() => window.__cloudBatchFixture.cloud.fileList.length);
+    const first = await loaded();
+    assert(first > 0 && first < 144);
+    const label = (n) => profile.lang ? `Select ${n} loaded · 144 total` : `全选已加载的 ${n} 项 · 共 144 项`;
+    assert.equal(await all.getAttribute('aria-label'), label(first));
+    await page.getByText(label(first), { exact: true }).waitFor();
+    await all.click();
+    assert.equal((await selected(page)).length, first);
+    await page.evaluate(() => window.__cloudBatchFixture.cloud.loadMoreFiles());
+    const second = await loaded();
+    assert(second > first && second < 144);
+    assert.equal((await selected(page)).length, first);
+    assert.equal(await all.getAttribute('aria-label'), label(second));
+    await all.click();
+    assert.equal((await selected(page)).length, second);
+    await all.click();
+    await checkSelection(page, []);
     await pick(page, 1);
     if (profile.mobile) {
       const toggle = page.locator('.range-selection-toggle');
@@ -132,6 +151,7 @@ try {
       assert.equal(await page.locator('.resource-batch-action-bar__mobile-more').isDisabled(), true);
       await screenshot(page, join(output, `${id}-start.png`));
       await reach(page, 144);
+      assert.doesNotMatch(await all.getAttribute('aria-label'), /已加载|loaded/);
       await page.locator('[data-mobile-resource-scroll]').evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });

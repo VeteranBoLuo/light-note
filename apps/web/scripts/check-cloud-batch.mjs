@@ -223,12 +223,28 @@ try {
   });
 
   const scoped = await newCase(profile);
+  const scopeText = '当前列表 36 项 · 其他已选 36 项';
+  assert.equal(await scoped.bar.getByText(/其他已选/).count(), 0);
   await scoped.page
     .getByRole('treeitem', { name: /^项目资料/ })
     .first()
     .click();
   await ready(scoped.page);
   assert.equal(await scoped.page.evaluate(() => window.__cloudBatchFixture.cloud.fileList.length), 36);
+  await scoped.bar.getByText(scopeText).waitFor();
+  await choose(scoped.page, scoped.bar, profile, 'move');
+  const moveTargets = scoped.page.locator('.move-file-targets');
+  await moveTargets.getByText(scopeText).waitFor();
+  await scoped.page.locator('.move-file-footer').getByRole('button', { name: '取消' }).click();
+  await moveTargets.waitFor({ state: 'hidden' });
+  await ready(scoped.page);
+  await scoped.bar.locator('.batch-action-delete').click();
+  const recycle = scoped.page.locator('.bAlert');
+  await recycle.getByText(scopeText).waitFor();
+  await recycle.getByRole('button', { name: '取消' }).click();
+  await recycle.waitFor({ state: 'hidden' });
+  await ready(scoped.page);
+  assert.equal(await scoped.page.evaluate(() => window.__cloudBatchFixture.selection.count), 72);
   await choose(scoped.page, scoped.bar, profile, 'complete');
   await ready(scoped.page);
   assert.equal(

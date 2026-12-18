@@ -195,6 +195,16 @@ export const FILE_CATEGORY_RULES = Object.freeze(
   }),
 );
 
+/** 云空间和搜索共用。数据库 BIGINT 也可能是字符串，缺少大小时不推断为空文件。 */
+export function formatFileSize(value) {
+  const bytes = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  if (!Number.isSafeInteger(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(0)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
 // 与数据库 TRIM 一致，首尾普通空格不参与识别，其余字符保留。
 export function normalizeFileCategoryField(value = '') {
   return String(value ?? '')

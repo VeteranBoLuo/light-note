@@ -9,6 +9,7 @@
     v-model:visible="visible"
   >
     <div class="move-file-targets">
+      <strong v-if="selectionScope">{{ selectionScope }}</strong>
       <BInput v-model:value="folderQuery" :placeholder="t('cloudSpace.searchMoveFolders')" clearable>
         <template #prefix>
           <SvgIcon :src="icon.navigation.search" aria-hidden="true" />
@@ -74,6 +75,7 @@
   );
   const { t } = useI18n();
   const props = defineProps({
+    selectionScope: { type: String, default: '' },
     selectionOperation: { type: Object as PropType<SelectionOperation | null>, default: null },
     files: {
       type: Array,

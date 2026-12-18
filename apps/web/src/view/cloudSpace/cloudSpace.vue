@@ -232,6 +232,7 @@
       v-model:visible="moveCfg.moveFileVisible"
       :files="moveCfg.files"
       :selection-operation="moveCfg.operation"
+      :selection-scope="moveCfg.scope"
       @moved="handleMoveDone"
     />
     <MobileCloudFolderDrawer
@@ -781,6 +782,7 @@
 
   const moveCfg = reactive({
     moveFileVisible: false,
+    scope: '',
     files: [],
     operation: null as SelectionOperation | null,
   });
@@ -1194,8 +1196,9 @@
     if (!isOrganizingFromInbox.value) await syncFileRoute('');
   }
 
-  function moveField(fileOrFiles: FileItem | FileItem[], operation: SelectionOperation | null = null) {
+  function moveField(fileOrFiles: FileItem | FileItem[], operation: SelectionOperation | null = null, scope = '') {
     moveCfg.operation = operation;
+    moveCfg.scope = scope;
     const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
     recordOperation({ module: '云空间', operation: `打开移动文件弹窗【${files.length}个】` });
     moveCfg.moveFileVisible = true;
