@@ -1930,9 +1930,16 @@
   const currentTypeLabel = computed(() =>
     inbox.filterType === 'all' ? t('inbox.all') : t(`inbox.${inbox.filterType}`),
   );
+  // 议程只列有日期的任务，statusTotals 统计同一筛选范围下的全部任务。
+  const emptyAgenda = computed(() => {
+    if (inbox.filterType !== 'todo' || todoView.value !== 'agenda') return null;
+    if (todo.statusTotals.pending > 0) return 'schedule';
+    return (todo.overview.allTotal ?? todo.pendingTotal) > 0 ? 'filtered' : null;
+  });
   const emptyStateTitle = computed(() => {
     if (inbox.filterType === 'todo') {
       if (todo.filters.scope === 'attention') return t('todoWorkspace.attentionEmptyTitle');
+      if (emptyAgenda.value === 'filtered') return t('todoWorkspace.agendaFiltered');
       if (todoView.value === 'agenda') return t('todoWorkspace.agendaEmpty');
       return todo.status === 'completed' ? t('inbox.todoCompletedEmptyTitle') : t('inbox.todoEmptyTitle');
     }
@@ -1943,6 +1950,7 @@
   const emptyStateDesc = computed(() => {
     if (inbox.filterType === 'todo') {
       if (todo.filters.scope === 'attention') return t('todoWorkspace.attentionEmptyHint');
+      if (emptyAgenda.value === 'filtered') return t('todoWorkspace.agendaFilteredHint');
       if (todoView.value === 'agenda') return t('todoWorkspace.agendaHint');
       return isMobileTodoPrimary.value ? t('inbox.todoPrimaryEmptyDesc') : t('inbox.todoEmptyDesc');
     }
@@ -1959,6 +1967,8 @@
   });
   const emptyStateAction = computed(() => {
     if (inbox.filterType === 'todo' && todo.filters.scope === 'attention') return t('todoWorkspace.viewAll');
+    if (emptyAgenda.value === 'schedule') return t('todoWorkspace.scheduleExisting');
+    if (emptyAgenda.value === 'filtered') return t('todoWorkspace.viewAll');
     if (inbox.filterType === 'all') return t('inbox.collectFirst');
     if (inbox.filterType === 'todo') return t('inbox.createTodo');
     return t('inbox.collectType', { type: currentTypeLabel.value });
@@ -2434,8 +2444,14 @@
   }
 
   function handleEmptyStateAction() {
-    if (inbox.filterType === 'todo' && todo.filters.scope === 'attention') {
+    if (inbox.filterType === 'todo' && (todo.filters.scope === 'attention' || emptyAgenda.value === 'filtered')) {
       void resetTodoView();
+      return;
+    }
+    if (emptyAgenda.value === 'schedule') {
+      todo.status = 'pending';
+      entryViewChange = true;
+      todoView.value = 'list';
       return;
     }
     if (isMobileTodoPrimary.value || inbox.filterType === 'todo') openTodoEditor();

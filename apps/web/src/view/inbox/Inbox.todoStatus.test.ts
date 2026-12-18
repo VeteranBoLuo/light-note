@@ -155,6 +155,45 @@ describe('待办页签请求与列表分组一致', () => {
   });
 });
 
+describe('议程空态', () => {
+  const nodes = ast.statements.filter((node) =>
+    (ts.isVariableStatement(node) && node.declarationList.declarations.some((item) =>
+      ['emptyAgenda', 'emptyStateAction'].includes(item.name.getText(ast)))) ||
+    (ts.isFunctionDeclaration(node) && node.name?.text === 'handleEmptyStateAction'),
+  );
+  const actions = ts.transpile(nodes.map((node) => node.getText(ast)).join('\n'), { target: ts.ScriptTarget.ES2022 });
+  it.each([
+    [0, 0, 'inbox.createTodo'],
+    [0, 2, 'todoWorkspace.viewAll'],
+    [1, 2, 'todoWorkspace.scheduleExisting'],
+  ] as const)('当前范围 %i 条未完成、全局 %i 条时执行 %s', (pending, total, expected) => {
+    const todo = useTodoStore();
+    todo.filters = { scope: 'all', tagIds: ['t1'], presentation: 'agenda' };
+    todo.keyword = '项目';
+    todo.statusTotals.pending = pending;
+    todo.overview.allTotal = total;
+    todo.pendingTotal = 0; // 独立的收件箱计数可能滞后
+    const view = ref('agenda');
+    const create = vi.fn();
+    const reset = vi.fn();
+    const action = new Function('computed', 'todo', 'todoView', 'openTodoEditor', 'resetTodoView', `
+      const t = key => key, inbox = {filterType: 'todo'}, isMobileTodoPrimary = {value: false};
+      let entryViewChange = false;
+      ${actions}
+      const label = emptyStateAction.value;
+      handleEmptyStateAction();
+      return { label, entryViewChange };
+    `)(computed, todo, view, create, reset);
+    expect(action.label).toBe(expected);
+    expect(create).toHaveBeenCalledTimes(total ? 0 : 1);
+    expect(reset).toHaveBeenCalledTimes(!pending && total ? 1 : 0);
+    expect(view.value).toBe(pending ? 'list' : 'agenda');
+    expect(action.entryViewChange).toBe(Boolean(pending));
+    expect(todo.filters.tagIds).toEqual(['t1']);
+    expect(todo.keyword).toBe('项目');
+  });
+});
+
 describe('连续处理', () => {
   function setup() {
     const todo = useTodoStore();
