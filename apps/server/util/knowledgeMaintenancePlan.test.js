@@ -100,6 +100,14 @@ describe('product help content manifest', () => {
       if (item.status === 'internal') expect(item.category).not.toBe('帮助中心');
     }
   });
+  it('预览新版选字指南时沿用原 PDF 文章，两个标题同时存在时禁止覆盖', () => {
+    const target = buildHelpKnowledgeRefreshEntries(facts).find((item) => item.key === 'pdf-excerpt');
+    const prior = { ...row, title: 'PDF 怎么选字、复制和摘录到笔记' };
+    const plan = buildKnowledgeMaintenancePlan([prior], [target]);
+    expect(plan.items[0]).toMatchObject({ action: 'update', before: { id: prior.id } });
+    expect(() => buildKnowledgeMaintenancePlan([prior, { ...row, id: 'second', title: target.title }], [target]))
+      .toThrow('KNOWLEDGE_TARGET_AMBIGUOUS');
+  });
   it('fails closed when runtime entitlements or product catalog facts are unavailable', () => {
     expect(() => buildHelpKnowledgeRefreshEntries({ ...facts, galaxyFrame: null })).toThrow('HELP_FACTS_INVALID');
     expect(() => buildHelpKnowledgeRefreshEntries({ ...facts, ranks: facts.ranks.slice(1) })).toThrow(

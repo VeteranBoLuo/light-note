@@ -212,10 +212,10 @@ function buildChineseSeed(siteUrl) {
           '    动态标签网络\n' +
           '      书签、笔记、文件自动关联\n' +
           '      可探索的知识图谱\n' +
-          '    轻笺AI助手\n' +
+          '    页面 AI 功能\n' +
           '      问答与翻译\n' +
           '      润色与整理\n' +
-          '      帮你建笔记、归档书签\n' +
+          '      给笔记拟标题、提取待办\n' +
           '    云空间\n' +
           '      PDF / Word / PPT 直传直看\n' +
           '      多端实时同步\n' +
@@ -402,10 +402,10 @@ function buildEnglishSeed(siteUrl) {
           '    Dynamic tags\n' +
           '      Bookmarks, notes and files linked\n' +
           '      An explorable knowledge graph\n' +
-          '    AI assistant\n' +
+          '    AI features\n' +
           '      Q&A and translation\n' +
           '      Polish and summarize\n' +
-          '      Creates notes and files bookmarks\n' +
+          '      Suggest note titles and extract tasks\n' +
           '    Cloud storage\n' +
           '      Preview PDF / Word / PPT\n' +
           '      Sync across devices\n' +
