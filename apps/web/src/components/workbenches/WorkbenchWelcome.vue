@@ -3,14 +3,17 @@
     <div class="copy">
       <div class="label">
         <span class="spark"><SvgIcon :src="icon.organize.spark" size="18" /></span>
-        <h2>{{ t('workbench.dailyBrief.title') }}</h2>
+        <h2>{{ t('workbench.desk.startTitle') }}</h2>
         <span class="badge">{{ t('workbench.desk.guide') }}</span>
       </div>
       <h3>{{ t('workbench.desk.welcome', { name: user.alias || user.userName || t('membership.account') }) }}</h3>
       <p>{{ t('workbench.desk.intro') }}</p>
-      <BButton type="primary" class="quick-start" aria-haspopup="dialog" @click="$emit('start')">
-        {{ t('workbench.desk.quickStart') }}
-      </BButton>
+      <div class="guide-actions">
+        <BButton type="primary" class="quick-start" aria-haspopup="dialog" @click="$emit('start')">
+          {{ t('workbench.desk.quickStart') }}
+        </BButton>
+        <BButton type="text" @click="$emit('dismiss')">{{ t('workbench.desk.skipGuide') }}</BButton>
+      </div>
     </div>
     <div class="fd-art" aria-hidden="true">
       <div class="fd-halo"></div><div class="fd-orbit"></div
@@ -32,7 +35,7 @@
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  defineEmits<{ start: [] }>();
+  defineEmits<{ start: []; dismiss: [] }>();
   const { t } = useI18n();
   const user = useUserStore();
 </script>
@@ -97,7 +100,11 @@
     line-height: 1.7;
     margin: 0;
   }
-  .quick-start {
+  .guide-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-8, 8px);
     margin-top: var(--ui-space-18, 18px);
   }
   html.light-note-mobile-rendering .quick-start {

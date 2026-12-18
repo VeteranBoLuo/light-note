@@ -3,7 +3,7 @@ import type { TaggableResourceType } from './globalSearchTypes';
 import type { ResourceReadIdentity } from './resourceReadScope';
 
 export type DeskVisit = { key: string; at: number };
-type DeskState = { pins: string[]; opened: DeskVisit[] };
+type DeskState = { pins: string[]; opened: DeskVisit[]; guideDismissed?: boolean };
 
 const storageKey = (owner: string) => 'workbench:desk:' + owner;
 const validKey = (key: unknown): key is string =>
@@ -28,6 +28,7 @@ export function readDesk(owner: string): DeskState {
   try {
     const data = JSON.parse(localStorage.getItem(storageKey(owner)) || '{}');
     return {
+      ...(data.guideDismissed === true ? { guideDismissed: true } : {}),
       pins: Array.isArray(data.pins) ? data.pins.filter(validKey).slice(0, 3) : [],
       opened: Array.isArray(data.opened)
         ? data.opened
@@ -50,7 +51,12 @@ function writeDesk(owner: string, state: DeskState) {
 
 export function saveDeskPins(user: ResourceReadIdentity, pins: string[]) {
   const owner = personalDeskOwner(user);
-  if (owner) writeDesk(owner, { pins, opened: readDesk(owner).opened });
+  if (owner) writeDesk(owner, { ...readDesk(owner), pins });
+}
+
+export function dismissDeskGuide(user: ResourceReadIdentity) {
+  const owner = personalDeskOwner(user);
+  if (owner) writeDesk(owner, { ...readDesk(owner), guideDismissed: true });
 }
 
 export function recordDeskVisit(user: ResourceReadIdentity, type: TaggableResourceType, id: string | number) {
@@ -58,10 +64,10 @@ export function recordDeskVisit(user: ResourceReadIdentity, type: TaggableResour
   const key = type + '-' + id;
   if (!owner || id == null || !validKey(key)) return;
   try {
-    const { pins, opened } = readDesk(owner);
+    const desk = readDesk(owner);
     writeDesk(owner, {
-      pins,
-      opened: [{ key, at: Date.now() }, ...opened.filter((entry) => entry.key !== key)].slice(0, visitLimit),
+      ...desk,
+      opened: [{ key, at: Date.now() }, ...desk.opened.filter((entry) => entry.key !== key)].slice(0, visitLimit),
     });
   } catch {
     // 禁用存储或空间不足不能阻断资源打开。

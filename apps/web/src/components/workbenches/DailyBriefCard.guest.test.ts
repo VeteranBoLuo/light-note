@@ -43,7 +43,8 @@ afterEach(() => {
 });
 
 function mount(locale = 'zh-CN', compact = false, formal = false, readOnly = false, strip = false) {
-  const props = reactive({ eligible: formal, ownerKey: formal ? 'owner' : 'visitor', readOnly, compact, strip });
+  const openSample = vi.fn();
+  const props = reactive({ onOpenSample: openSample, hasSampleNote: false, eligible: formal, ownerKey: formal ? 'owner' : 'visitor', readOnly, compact, strip });
   const host = document.createElement('div');
   document.body.append(host);
   const app = createApp({ render: () => h(DailyBriefCard, props) });
@@ -53,7 +54,7 @@ function mount(locale = 'zh-CN', compact = false, formal = false, readOnly = fal
     app.unmount();
     host.remove();
   };
-  return { host, props };
+  return { host, props, openSample };
 }
 
 const sample = {
@@ -124,6 +125,34 @@ describe.each(['zh-CN', 'en-US'])('今日简报额度提示：%s', (locale) => {
     }
 });
 describe('今日简报游客示例', () => {
+  it.each(['empty', 'failed'])('紧凑卡 %s 时可浏览及重试，不展示空日期或旧安排', async (state) => {
+    if (state === 'failed') mocks.visitor.mockRejectedValueOnce(new Error('offline'));
+    else mocks.visitor.mockResolvedValueOnce({ status: 200, data: { ...sample, brief: null, stale: true, dataDate: null } });
+    const { host, props, openSample } = mount('zh-CN', true);
+    await vi.waitFor(() => expect(host.textContent).toContain('浏览笔记库'));
+    expect(host.textContent).not.toMatch(/数据日期|上次的安排|查看完整简报/);
+    props.hasSampleNote = true;
+    await nextTick();
+    const buttons = host.querySelectorAll<HTMLButtonElement>('.daily-brief-card__onboarding-actions button');
+    expect(buttons[0].textContent).toContain('打开示例笔记');
+    buttons[0].click();
+    expect(openSample).toHaveBeenCalledOnce();
+    buttons[1].click();
+    await vi.waitFor(() => expect(host.textContent).toContain(sample.brief.headline));
+    expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
+  it('加载期间不显示失效提示，旧简报加载后展示真实日期', async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.visitor.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const { host } = mount('zh-CN', true);
+    await nextTick();
+    expect(host.textContent).not.toMatch(/重试|数据日期|上次的安排/);
+    resolve({ status: 200, data: { ...sample, stale: true } });
+    await vi.waitFor(() => expect(host.textContent).toContain(sample.dataDate));
+    expect(host.textContent).toContain('上次的安排');
+  });
+
   it('compact preview shows the complete recommendation and opens the supporting details', async () => {
     const { host } = mount('zh-CN', true);
     await vi.waitFor(() =>

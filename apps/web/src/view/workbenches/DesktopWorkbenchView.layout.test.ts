@@ -61,7 +61,7 @@ vi.doMock('@/components/workbenches/DailyBriefCard.vue', () => ({
     props: { starter: Boolean },
     methods: { refresh: vi.fn() },
     render(this: any) {
-      return this.starter ? h(Welcome, { onStart: () => this.$emit('onboardingCreate') }) : h('div', 'focus');
+      return this.starter ? h(Welcome, { onStart: () => this.$emit('onboardingCreate'), onDismiss: () => this.$emit('onboardingDismiss') }) : h('div', 'focus');
     },
   },
 }));
@@ -94,6 +94,35 @@ afterEach(() => {
   app.unmount();
 });
 describe('工作台首屏', () => {
+  it.each([false, true])('只有示例仍可快速开始，跳过仅作用于当前账号，手机=%s', async (mobile) => {
+    post.mockResolvedValue({ status: 200, data: { ...populated, showStarter: true } });
+    await render(mobile);
+    expect(host.textContent).toContain(zhCN.workbench.desk.quickStart);
+    host.querySelector<HTMLButtonElement>('.guide-actions button:last-child')!.click();
+    await flush();
+    expect(host.querySelector('.guide-actions')).toBeNull();
+    recordDeskVisit(user, 'note', 'n1');
+    user.id = 'other';
+    await flush();
+    expect(host.querySelector('.guide-actions')).not.toBeNull();
+    user.id = 'u';
+    await flush();
+    expect(host.querySelector('.guide-actions')).toBeNull();
+  });
+
+  it('有历史的空库不重复引导，同名标签按路径显示并打开对应 ID', async () => {
+    const hotTags = ['工作', '旅行'].map((name, id) => ({ id: String(id + 1), name: '资料', tagPath: [name, '资料'] }));
+    post.mockResolvedValueOnce({ status: 200, data: { emptyWorkspace: true, showStarter: false, hotTags } });
+    await render();
+    expect(host.querySelector('.guide-actions')).toBeNull();
+    expect(host.textContent).toContain('待处理 4');
+    const tags = host.querySelectorAll<HTMLButtonElement>('.tags button');
+    expect(tags[0].textContent).toContain('工作 / 资料');
+    expect(tags[1].textContent).toContain('旅行 / 资料');
+    tags[1].click();
+    expect(push).toHaveBeenCalledWith('/tag/2');
+  });
+
   it.each([false, true])('空账号从快速开始打开通用添加弹框，首次保存后原位更新继续工作，手机=%s', async (mobile) => {
     post.mockResolvedValueOnce({ status: 200, data: { emptyWorkspace: true } });
     await render(mobile);
@@ -102,7 +131,7 @@ describe('工作台首屏', () => {
     expect(heading).toBeDefined();
     expect(host.textContent).toContain(zhCN.workbench.desk.empty);
     expect(host.textContent).toContain('imports');
-    const start = Array.from(host.querySelectorAll('button')).find((el) => el.textContent === '快速开始');
+    const start = Array.from(host.querySelectorAll('button')).find((el) => el.textContent === zhCN.workbench.desk.quickStart);
     start!.click();
     expect(inbox.openQuickCapture).toHaveBeenCalledWith();
     inbox.captureRevision++;
@@ -110,7 +139,7 @@ describe('工作台首屏', () => {
     expect(host.textContent).toContain('focus');
     expect(host.contains(heading!)).toBe(true);
     expect(host.textContent).not.toContain('imports');
-    expect(host.textContent).not.toContain('快速开始');
+    expect(host.textContent).not.toContain(zhCN.workbench.desk.quickStart);
     expect(Array.from(host.querySelectorAll('.item strong'), (n) => n.textContent)).toEqual(['文件', '笔记']);
     host.querySelectorAll<HTMLButtonElement>('.item-main')[1].click();
     expect(push).toHaveBeenCalledWith({ path: '/noteLibrary/n1', query: { from: '/workbenches' } });
@@ -155,7 +184,7 @@ describe('工作台首屏', () => {
     post.mockResolvedValueOnce({ status: 200, data: { emptyWorkspace: true } });
     await render();
     expect(host.textContent).toContain('继续工作');
-    expect(host.textContent).not.toContain('快速开始');
+    expect(host.textContent).not.toContain(zhCN.workbench.desk.quickStart);
     expect(host.textContent).not.toContain('imports');
   });
   it('只读上下文不显示创建和固定操作', async () => {

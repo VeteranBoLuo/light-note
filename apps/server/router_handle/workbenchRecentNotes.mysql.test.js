@@ -1,3 +1,5 @@
+import { shouldShowStarter } from '../util/onboardingSeedFilter.js';
+import { withTagPaths } from '../util/services/tagHierarchy.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
@@ -11,7 +13,7 @@ const sql = source.slice(source.indexOf('async function queryRecentNotes(')).mat
 const schema = `q01_recent_test_${randomUUID().replaceAll('-', '')}`;
 let db;
 let created = false;
-describe.skipIf(!socketPath)('最近笔记真实 SQL', () => {
+describe.skipIf(!socketPath)('工作台真实 SQL', () => {
   beforeAll(async () => {
     if (!/^\/(?:private\/)?tmp\//.test(socketPath)) throw new Error('Temporary local socket required');
     db = await mysql.createConnection({ socketPath, user: 'root' });
@@ -53,6 +55,41 @@ describe.skipIf(!socketPath)('最近笔记真实 SQL', () => {
     if (created) await db.query(`DROP DATABASE ${schema}`);
     await db?.end();
   });
+  it('仅有示例或部分示例仍可引导，有过个人资料和已完成任务的账号不再引导', async () => {
+    const collation = 'CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
+    const seedSql = readFileSync(new URL('../migrations/20260723_onboarding_seed_resources.sql', import.meta.url), 'utf8');
+    await db.query(seedSql.split(';', 1)[0]);
+    await db.query(`CREATE TABLE user_growth_tasks (user_id VARCHAR(64), task_key VARCHAR(64), status VARCHAR(16)) ${collation}`);
+    await db.query(`CREATE TABLE bookmark (id VARCHAR(64), user_id VARCHAR(64)) ${collation}`);
+    await db.query(`CREATE TABLE files (id INT, create_by VARCHAR(64)) ${collation}`);
+    await db.query(`CREATE TABLE todo_items (id VARCHAR(64), user_id VARCHAR(64)) ${collation}`);
+    const starter = () => shouldShowStarter(db, 'new');
+    expect(await starter()).toBe(true);
+    for (const [type, sql] of [
+      ['note', "INSERT INTO note(id,create_by,del_flag) VALUES ('101','new',1)"],
+      ['bookmark', "INSERT INTO bookmark VALUES ('101','new')"],
+      ['file', "INSERT INTO files VALUES (101,'new')"],
+      ['todo', "INSERT INTO todo_items VALUES ('101','new')"],
+    ]) {
+      await db.query(sql);
+      expect(await starter()).toBe(false);
+      await db.query("INSERT INTO onboarding_seed_resources (user_id,resource_type,resource_id) VALUES ('new',?,'101')", [type]);
+      expect(await starter()).toBe(true);
+    }
+    await db.query("INSERT INTO user_growth_tasks VALUES ('old','first_note','completed')");
+    expect(await shouldShowStarter(db, 'old')).toBe(false);
+    expect(await starter()).toBe(true);
+  });
+
+  it('同名标签按本人的层级补路径，排除其他账号和已删除的父级', async () => {
+    await db.query('CREATE TABLE tag (id INT PRIMARY KEY, name VARCHAR(64), parent_id INT, user_id VARCHAR(64), del_flag INT)');
+    await db.query(`INSERT INTO tag VALUES (1,'项目',NULL,'u',0),(2,'同名',1,'u',0),
+      (3,'其他账号',NULL,'v',0),(4,'同名',3,'u',0),(5,'已删除',NULL,'u',1),(6,'同名',5,'u',0)`);
+    const tags = [2,4,6].map(id => ({ id, name: '同名' }));
+    expect((await withTagPaths(db, 'u', tags)).map(tag => tag.tagPath)).toEqual([['项目','同名'],['同名'],['同名']]);
+    expect(await withTagPaths(db, 'u', tags.slice(0, 1))).toEqual(tags.slice(0, 1));
+  });
+
   it('先选最新十篇，按 ID 稳定打破同时间并列，保留零标签并排除删除及其他账号', async () => {
     const [rows] = await db.query(sql, ['owner']);
     expect(rows.map((r) => r.id)).toEqual([

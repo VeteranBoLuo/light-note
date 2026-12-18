@@ -1,5 +1,9 @@
 <template>
-  <WorkbenchWelcome v-if="starter && showCard && !guestSample && !readOnly" @start="emit('onboardingCreate')" />
+  <WorkbenchWelcome
+    v-if="starter && eligible && !guestSample && !readOnly"
+    @start="emit('onboardingCreate')"
+    @dismiss="emit('onboardingDismiss')"
+  />
   <section v-else-if="strip && compact && showCard && !guestSample" class="desk-brief" :aria-busy="busy">
     <span class="desk-brief__icon" aria-hidden="true"><SvgIcon :src="icon.organize.spark" size="19" /></span>
     <BButton
@@ -65,24 +69,29 @@
         <SvgIcon :src="icon.infrastructure.refresh" size="18" aria-hidden="true" />
       </BButton>
     </header>
-    <div class="daily-brief-card__summary-copy">
+    <div v-if="guestSample && !displayBrief" class="daily-brief-card__summary-copy" role="status">
+      <BLoading v-if="visitorLoading" :loading="!!visitorHint" inline :title="visitorHint" />
+      <template v-else>
+        <p v-if="visitorFailed" class="daily-brief-card__refresh-error">{{ t('workbench.dailyBrief.sampleFailed') }}</p>
+        <p v-if="!readOnly" class="daily-brief-card__headline">{{ t('workbench.dailyBrief.sampleSignIn') }}</p>
+        <div class="daily-brief-card__onboarding-actions">
+          <BButton size="small" type="primary" @click="emit('openSample')">
+            {{ t(hasSampleNote ? 'workbench.dailyBrief.openSample' : 'workbench.dailyBrief.browseNotes') }}
+          </BButton>
+          <BButton size="small" type="text" @click="refreshVisitor">{{ t('common.retry') }}</BButton>
+        </div>
+      </template>
+    </div>
+    <div v-else class="daily-brief-card__summary-copy">
       <p class="daily-brief-card__headline">{{
         (displayBrief ? (!guestSample && briefInsights.length ? briefInsights[0].text : displayBrief.headline) : '') ||
-        (guestSample && visitorLoading ? visitorHint : t(
-          guestSample
-            ? visitorFailed
-                ? 'workbench.dailyBrief.sampleFailed'
-                : 'workbench.dailyBrief.sampleEmpty'
-            : errorMessage
-              ? 'workbench.dailyBrief.failedTitle'
-              : 'workbench.dailyBrief.subtitle',
-        ))
+        t(errorMessage ? 'workbench.dailyBrief.failedTitle' : 'workbench.dailyBrief.subtitle')
       }}</p>
       <p v-if="hasActivitySummary && briefInsights.length" class="daily-brief-card__activity">{{
         displayBrief?.headline
       }}</p>
-      <p v-if="guestSample && visitorState" class="daily-brief-card__sample-status"
-        >{{ t('workbench.dailyBrief.sampleMeta', { date: visitorState.dataDate || '—' })
+      <p v-if="guestSample && visitorState?.dataDate" class="daily-brief-card__sample-status"
+        >{{ t('workbench.dailyBrief.sampleMeta', { date: visitorState.dataDate })
         }}<span v-if="visitorState.stale"> · {{ t('workbench.dailyBrief.sampleStale') }}</span></p
       >
 
@@ -265,8 +274,8 @@
           <SvgIcon :src="icon.message.warning" size="14" />
           <span>{{ errorMessage || t('workbench.dailyBrief.refreshFailedHint') }}</span>
         </div>
-        <p v-if="guestSample" class="daily-brief-card__sample-status" role="status"
-          >{{ t('workbench.dailyBrief.sampleMeta', { date: visitorState?.dataDate || '—' })
+        <p v-if="guestSample && visitorState?.dataDate" class="daily-brief-card__sample-status" role="status"
+          >{{ t('workbench.dailyBrief.sampleMeta', { date: visitorState.dataDate })
           }}<span v-if="visitorState?.stale"> · {{ t('workbench.dailyBrief.sampleStale') }}</span
           ><span v-if="visitorFailed">
             · {{ t('workbench.dailyBrief.sampleFailed') }}
@@ -428,13 +437,22 @@
   import { resolveBriefSourceTarget, resolveBriefOrganizeActions } from '@/utils/dailyBriefNavigation';
 
   const props = withDefaults(
-    defineProps<{ eligible: boolean; ownerKey: string; readOnly?: boolean; compact?: boolean; starter?: boolean; strip?: boolean; visitor?: boolean }>(),
+    defineProps<{
+      eligible: boolean;
+      ownerKey: string;
+      readOnly?: boolean;
+      compact?: boolean;
+      starter?: boolean;
+      hasSampleNote?: boolean;
+      strip?: boolean;
+      visitor?: boolean;
+    }>(),
     {
       readOnly: false,
       compact: false,
     },
   );
-  const emit = defineEmits<{ onboardingCreate: [type?: ActionCaptureType] }>();
+  const emit = defineEmits<{ onboardingCreate: [type?: ActionCaptureType]; onboardingDismiss: []; openSample: [] }>();
   defineOptions({ inheritAttrs: false });
   const BriefInline = defineComponent({
     inheritAttrs: false,

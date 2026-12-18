@@ -282,6 +282,7 @@
           <div v-else-if="!serverOptions.length" class="help-state-card">
             <SvgIcon :src="icon.common.question" size="22" />
             <span>{{ t('help.noArticles') }}</span>
+            <BButton size="small" @click="router.push({ name: 'workbenches' })">{{ t('noteDetail.backToWorkbench') }}</BButton>
           </div>
           <div v-else class="help-topic-grid">
             <BButton

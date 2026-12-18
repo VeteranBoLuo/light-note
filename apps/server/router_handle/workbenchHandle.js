@@ -1,3 +1,5 @@
+import { shouldShowStarter } from '../util/onboardingSeedFilter.js';
+import { withTagPaths } from '../util/services/tagHierarchy.js';
 import { getVisitorBrief } from '../util/services/visitorBriefService.js';
 import pool from '../db/index.js';
 import { resultData } from '../util/common.js';
@@ -320,7 +322,8 @@ async function queryHotTags(userId) {
     `,
     [userId],
   );
-  return rows.map((item, index) => ({
+  const tags = await withTagPaths(pool, userId, rows);
+  return tags.map((item, index) => ({
     ...item,
     resourceTotal: Number(item.bookmarkCount || 0) + Number(item.noteCount || 0) + Number(item.fileCount || 0),
     index: index + 1,
@@ -485,7 +488,7 @@ async function queryDeskResources(userId, keys) {
 // 新工作台仅在打开统计或常用书签时运行趋势、文件分布和访问日志聚合。
 // 手机复用「今日」的轻量标题查询，文件详情交给云空间按需加载。
 async function sendDesk(req, res, userId, mobile) {
-  const [today, desk, [recentBookmarks], hotTags, notes, files] = await Promise.all([
+  const [today, desk, [recentBookmarks], hotTags, notes, files, showStarter] = await Promise.all([
     queryTodaySummary(userId, { desk: true, includeTotal: mobile }),
     queryDeskResources(userId, req.body.deskKeys),
     pool.query(
@@ -495,6 +498,9 @@ async function sendDesk(req, res, userId, mobile) {
     queryHotTags(userId),
     mobile ? queryTodayContinueItems(userId, 10) : queryRecentNotes(userId),
     mobile ? [] : queryRecentFiles(userId),
+    req.user.role === 'visitor' || req.user.adminContext
+      ? false
+      : shouldShowStarter(pool, userId).catch(() => false),
   ]);
   const recentNotes = mobile ? notes.filter(item => item.type === 'note').map(item => ({ ...item, updateTime: item.activeAt })) : notes;
   const recentFiles = mobile ? notes.filter(item => item.type === 'file').map(item => ({ ...item, fileName: item.title, uploadTime: item.activeAt })) : files;
@@ -509,7 +515,7 @@ async function sendDesk(req, res, userId, mobile) {
     emptyWorkspace = Number(rows[0]?.emptyWorkspace) === 1;
   }
   return res.send(resultData({
-    generatedAt: new Date().toISOString(), today, desk, recentBookmarks, hotTags, recentNotes, recentFiles, emptyWorkspace,
+    generatedAt: new Date().toISOString(), today, desk, recentBookmarks, hotTags, recentNotes, recentFiles, emptyWorkspace, showStarter,
   }));
 }
 

@@ -56,6 +56,9 @@
             compact
             strip
             :starter="starter"
+            :has-sample-note="Boolean(recentNoteTable[0]?.id)"
+            @open-sample="openSample"
+            @onboarding-dismiss="skipGuide"
             :eligible="Boolean(user.id && user.role !== 'visitor')"
             :owner-key="dailyBriefOwnerKey"
             :visitor="
@@ -78,7 +81,7 @@
                     @click="openTodaySummaryItem(organizeEntry.key)"
                   >
                     {{ t('workbench.desk.organize') }}
-                    <b v-if="organizeEntry.value">{{ displayCount(organizeEntry.value) }}</b>
+                    <b v-if="organizeEntry.value">{{ t('workbench.desk.attention', { count: displayCount(organizeEntry.value) }) }}</b>
                   </BButton>
                   <BButton type="secondary" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
                     {{ t('workbench.desk.stats') }}
@@ -87,10 +90,10 @@
               </header>
               <div v-if="pins.length" class="pins">
                 <div v-for="item in pins" :key="item.key" class="pin" :class="item.type">
-                  <BButton type="text" class="pin-main" @click="openContinueItem(item)">
+                  <BButton type="text" class="pin-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
                     <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
                     <span class="pin-copy"
-                      ><strong>{{ item.title }}</strong
+                      ><strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
                       ><small>{{ t('workbench.chart.' + item.type) }}</small></span
                     >
                   </BButton>
@@ -124,9 +127,9 @@
                     t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
                   }}</div>
                   <div v-for="item in activeContinueItems" :key="item.key" class="item" :class="item.type">
-                    <BButton type="text" class="item-main" :title="item.title" @click="openContinueItem(item)">
+                    <BButton type="text" class="item-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
                       <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
-                      <strong>{{ item.title }}</strong
+                      <strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
                       ><small>{{ item.description }}</small
                       ><time>{{ item.meta }}</time>
                     </BButton>
@@ -152,12 +155,13 @@
               <footer class="row tags" v-if="hotTagTable.length">
                 <span>{{ t('workbench.panel.popularTags') }}</span>
                 <BButton
-                  v-for="tag in hotTagTable.slice(0, mobile ? 2 : 5)"
-                  :key="tag.id"
+                  v-for="tag in visibleTags"
+                  :key="tag.raw.id"
+                  :title="tag.nameHint?.full || tag.title"
                   size="small"
                   type="text"
-                  @click="handleHotTagClick(tag)"
-                  ># {{ tag.name }}</BButton
+                  @click="handleHotTagClick(tag.raw)"
+                  ># {{ tag.nameHint ? tag.nameHint.short + ' / ' : '' }}{{ tag.title }}</BButton
                 >
                 <BButton
                   class="all-tags"
@@ -258,8 +262,8 @@
       >
         <div class="list">
           <div class="item" v-for="item in collection" :key="item.key" :class="item.type">
-            <BButton class="item-main" type="text" @click="openContinueItem(item)">
-              <span class="resource-icon"><SvgIcon :src="item.icon" size="16" /></span><strong>{{ item.title }}</strong
+            <BButton class="item-main" type="text" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
+              <span class="resource-icon"><SvgIcon :src="item.icon" size="16" /></span><strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
               ><time>{{ item.meta }}</time>
             </BButton>
             <BButton
@@ -323,13 +327,15 @@
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import WorkbenchTodos from '@/components/workbenches/WorkbenchTodos.vue';
   import WorkbenchImports from '@/components/workbenches/WorkbenchImports.vue';
-  import { deskOwnerKey, personalDeskOwner, readDesk, saveDeskPins, useDeskChanges } from '@/utils/deskHistory';
+  import { withNameHints, type ResourceNameHint } from '@/utils/resourceNameHints';
+  import { deskOwnerKey, dismissDeskGuide, personalDeskOwner, readDesk, saveDeskPins, useDeskChanges } from '@/utils/deskHistory';
   import './desk.less';
   const props = defineProps<{ mobile?: boolean }>();
   const WorkbenchCharts = defineAsyncComponent(() => import('@/components/workbenches/WorkbenchCharts.vue'));
   type ContinueTab = 'opened' | 'updated' | 'projects' | 'bookmarks';
 
   interface ContinueItem {
+    nameHint?: ResourceNameHint;
     key: string;
     type: ContinueItemType;
     title: string;
@@ -368,7 +374,8 @@
   const summaryLoading = computed(
     () => loadingWorkbench.value || (activeContinueTab.value === 'bookmarks' && extraLoading.value.bookmarks),
   );
-  const emptyWorkspace = ref(false);
+  const showStarter = ref(false);
+  const guideDismissed = ref(false);
 
   const workbenchError = ref<{ message: string; requestId?: string } | null>(null);
 
@@ -454,7 +461,15 @@
   const importResult = ref<Receipt | null>(null);
   watch(dailyBriefOwnerKey, () => { importResult.value = null; });
   const allowPins = computed(() => Boolean(personalDeskOwner(user)));
-  const starter = computed(() => allowPins.value && emptyWorkspace.value);
+  const starter = computed(() => allowPins.value && showStarter.value && !guideDismissed.value);
+  function skipGuide() {
+    guideDismissed.value = true;
+    try {
+      dismissDeskGuide(user);
+    } catch {
+      // 存储不可用时，至少在当前工作台隐藏。
+    }
+  }
   const organizeEntry = computed(() => ({ key: 'organize', value: organizer.attentionCount ?? inbox.pendingTotal }));
   const quickCreateActions = computed(
     () =>
@@ -518,20 +533,20 @@
         ].map((item) => [item.key, item]),
       ),
   );
-  const pins = computed(() => pinKeys.value.flatMap((key) => deskMap.value.get(key) || []));
+  const pins = computed(() => withNameHints(pinKeys.value.flatMap((key) => deskMap.value.get(key) || [])));
+  const visibleTags = computed(() => withNameHints(
+    hotTagTable.value.slice(0, props.mobile ? 2 : 5).map((raw) => ({ type: 'tag', title: raw.name, raw })),
+  ));
   const historyItems = computed(() =>
     opened.value.flatMap(({ key, at }) => {
       const item = deskMap.value.get(key);
       return item ? [{ ...item, meta: formatDateLabel(at) }] : [];
     }),
   );
-  const collection = computed(() =>
-    activeContinueTab.value === 'opened'
-      ? historyItems.value
-      : activeContinueTab.value === 'bookmarks'
-        ? frequent.value
-        : updated.value,
-  );
+  const collection = computed(() => {
+    if (activeContinueTab.value === 'opened') return withNameHints(historyItems.value);
+    return withNameHints(activeContinueTab.value === 'bookmarks' ? frequent.value : updated.value);
+  });
   const activeContinueItems = computed(() => collection.value.slice(0, props.mobile ? 4 : 7));
   function pinLabel(item: ContinueItem) {
     return t(pinKeys.value.includes(item.key) ? 'workbench.desk.unpin' : 'workbench.desk.pin') + ' · ' + item.title;
@@ -623,6 +638,12 @@
     inbox.openQuickCapture();
   }
 
+  function openSample() {
+    const note = recentNoteTable.value[0];
+    if (note?.id) openContinueItem(itemFor('note', note));
+    else void router.push('/noteLibrary');
+  }
+
   function openContinueItem(item: ContinueItem) {
     panel.value = null;
     if (item.type === 'note') {
@@ -693,12 +714,10 @@
       }
       workbenchError.value = null;
       const data = res.data || {};
-      emptyWorkspace.value =
-        data.emptyWorkspace === true ||
-        (data.emptyWorkspace === undefined &&
-          data.counts?.noteTotal === 0 &&
-          data.counts?.fileTotal === 0 &&
-          data.counts?.bookmarkTotal === 0);
+      showStarter.value =
+        data.showStarter ??
+        data.emptyWorkspace ??
+        (data.counts?.noteTotal === 0 && data.counts?.fileTotal === 0 && data.counts?.bookmarkTotal === 0);
       if (props.mobile) {
         inbox.todoOverdueTotal = Number(data.today?.overdueTotal || 0);
         inbox.todoDueTodayTotal = Number(data.today?.dueTodayTotal || 0);
@@ -844,6 +863,7 @@
   }
 
   useDeskChanges(user, (desk) => {
+    guideDismissed.value = Boolean(desk.guideDismissed);
     const previousKeys = new Set([...pinKeys.value, ...opened.value.map((entry) => entry.key)]);
     pinKeys.value = desk.pins;
     opened.value = desk.opened;
@@ -863,7 +883,7 @@
       extraRequest.stats++;
       extraRequest.bookmarks++;
       extraLoading.value = { stats: false, bookmarks: false };
-      emptyWorkspace.value = false;
+      showStarter.value = false;
       trendSummary.value = [];
       fileTypeSummary.value = [];
       recentFileTable.value = [];
@@ -874,6 +894,7 @@
       smartTodos.value = [];
       restored.value = { notes: [], files: [], bookmarks: [] };
       const desk = readDesk(personalDeskOwner(user));
+      guideDismissed.value = Boolean(desk.guideDismissed);
       pinKeys.value = desk.pins;
       opened.value = desk.opened;
       activeContinueTab.value = opened.value.length ? 'opened' : 'updated';
@@ -1117,6 +1138,14 @@
   }
   .pin .resource-icon {
     background: var(--card-background);
+  }
+  .name-hint {
+    display: block;
+    font-size: .ui-font(12px) [];
+    font-weight: 400;
+    color: var(--desc-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .item-main strong {
     flex: 1;
