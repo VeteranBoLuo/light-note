@@ -24,9 +24,12 @@
         :aria-current="inspected || undefined"
         @click="handlePrimaryClick"
       >
-        <span class="row-name" :title="typeLabel">
+        <span class="row-name" :title="item.nameHint?.full || typeLabel">
           <SearchArtwork :item="item" badge />
           <span class="row-title">
+            <span v-if="compact && (item.nameHint || compactFileMeta)" class="row-hint">
+              {{ item.nameHint?.short || compactFileMeta }}
+            </span>
             <template v-for="(segment, index) in titleSegments" :key="`lt-${index}`">
               <mark v-if="segment.highlight">{{ segment.text }}</mark>
               <span v-else>{{ segment.text }}</span>
@@ -34,7 +37,7 @@
           </span>
         </span>
         <TodoSearchMeta v-if="item.type === 'todo'" :item="item" />
-        <span v-else class="row-desc" :title="headerExtra">{{ headerExtra || typeLabel }}</span>
+        <span v-else-if="!compact" class="row-desc" :title="headerExtra">{{ headerExtra || typeLabel }}</span>
         <span class="row-tags" :class="{ 'row-meta--empty': !tagMetaText, 'is-public': item.origin === 'public' }"
           ><span v-html="tagMarkup"></span
         ></span>
@@ -57,6 +60,7 @@
       <BButton
         data-range-select="primary"
         class="result-click-area"
+        :title="item.nameHint?.full"
         :aria-current="inspected || undefined"
         @click="handlePrimaryClick"
       >
@@ -70,7 +74,7 @@
               </template>
             </h3>
             <BChip v-if="item.origin === 'public'" tone="neutral">{{ t('publicResources.public') }}</BChip>
-            <span v-else-if="headerExtra" class="item-extra">{{ headerExtra }}</span>
+            <span v-else-if="!compact && headerExtra" class="item-extra">{{ headerExtra }}</span>
           </header>
 
           <p v-if="descSegments.length" class="item-desc">
@@ -158,9 +162,13 @@
   }
 
   const titleSegments = computed(() => searchSegments(props.item.title, props.keyword, props.item.titleMatch));
-  const descSegments = computed(() =>
-    searchSegments(props.item.snippet || props.item.description || '', props.keyword, false),
+  const compactFileMeta = computed(() =>
+    props.compact && props.item.origin !== 'public' && props.item.type === 'file' ? props.item.fileMeta : '',
   );
+  const descSegments = computed(() => {
+    const description = props.item.snippet || props.item.description;
+    return searchSegments([compactFileMeta.value, description].filter(Boolean).join(' · '), props.keyword, false);
+  });
   const matchReasonText = computed(() => {
     const reason = props.item.matchReason;
     if (!reason) return '';
@@ -195,6 +203,7 @@
     props.item.updatedAtMs ? dayjs(props.item.updatedAtMs).format('YYYY-MM-DD') : updateMetaText.value,
   );
   const headerExtra = computed(() => {
+    if (props.item.nameHint) return props.view === 'list' ? props.item.nameHint.short : '';
     const { type, extra, domain, fileMeta, updatedAtText } = props.item;
     if (type === 'todo') return '';
     if (type === 'note') return getSearchNoteTypeLabel(t, props.item.raw?.type);
@@ -275,6 +284,13 @@
     &:focus-visible {
       outline-offset: -2px;
     }
+  }
+  .row-hint {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--ui-font-12, 12px);
+    color: var(--desc-color);
   }
   .result-click-area,
   .item-head,
@@ -444,7 +460,6 @@
     .row-name {
       gap: var(--ui-space-6, 6px);
     }
-    .item-extra,
     .match-reason {
       display: none;
     }
@@ -479,9 +494,6 @@
       }
       .todo-search-meta {
         grid-column: 1/3;
-      }
-      .row-desc {
-        display: none;
       }
       .row-tags {
         display: none;

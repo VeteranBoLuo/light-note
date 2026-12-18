@@ -28,6 +28,19 @@ export function tagPaths(rows) {
   return paths;
 }
 
+// 只为当前结果中的同名标签补充层级，不改变原始名称、排序或搜索匹配。
+export async function withTagPaths(db, userId, rows) {
+  const seen = new Set();
+  const repeated = new Set();
+  for (const { name } of rows) {
+    if (seen.has(name)) repeated.add(name);
+    seen.add(name);
+  }
+  if (!repeated.size) return rows;
+  const paths = tagPaths(await loadOwnedTagHierarchy(db, userId));
+  return rows.map(row => repeated.has(row.name) ? { ...row, tagPath: paths.get(String(row.id)) } : row);
+}
+
 export function descendantTagIds(rows, rootId) {
   const children = new Map();
   const visited = new Set([String(rootId)]);

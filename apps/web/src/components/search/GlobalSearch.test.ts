@@ -7,6 +7,8 @@ import { featureShortcutZh } from '@/i18n/locales/featureShortcut';
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   pending: false,
+  failed: false,
+  run: vi.fn(),
   locate: vi.fn(),
   runFeature: vi.fn(),
   items: [] as any[],
@@ -42,10 +44,10 @@ vi.mock('@/composables/useGlobalSearchSuggestions', () => ({
     loading: ref(state.pending),
     fetching: ref(false),
     lastKeyword: ref(''),
-    failed: ref(false),
+    failed: ref(state.failed),
     publicFailed: ref(false),
     schedule: vi.fn(),
-    run: vi.fn(),
+    run: state.run,
     reset: vi.fn(),
   }),
 }));
@@ -67,6 +69,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   state.pending = false;
+  state.failed = false;
   state.items = [];
   state.route = null;
   state.user = { role: 'user' };
@@ -129,7 +132,7 @@ it.each([
   host.querySelector<HTMLButtonElement>('button')!.click();
   await nextTick();
   expect(document.querySelector('.global-search-result__description')!.textContent).toBe('图片 · 位于 图片素材');
-  expect(document.querySelector('.global-search-result__extra')!.textContent?.trim()).toBe('0.34 MB');
+  expect(document.querySelector('.global-search-result__extra')!.textContent?.trim()).toBe('348 KB');
 });
 
 it('全局搜索在输入框和对话框按钮消费 Escape，输入法和长按不关闭，下层预览不接收事件', async () => {
@@ -321,6 +324,19 @@ async function openAndType(host: HTMLElement, value: string) {
 function key(target: Element, name: string) {
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 }
+
+it('失败后在原浮层重试当前搜索，键盘焦点回到搜索框', async () => {
+  state.failed = true;
+  const input = await openAndType(mountSearch(), '资料');
+  const retry = document.querySelector<HTMLButtonElement>('.global-search__retry')!;
+  state.run.mockClear();
+  retry.focus();
+  retry.click();
+  await nextTick();
+  expect(state.run).toHaveBeenCalledExactlyOnceWith('资料');
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('资料');
+});
 
 it('点击搜索用法后仍可输入，Escape 先收起示例，重新打开搜索不残留帮助', async () => {
   const host = mountSearch();

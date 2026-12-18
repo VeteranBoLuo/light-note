@@ -171,6 +171,21 @@ it('公开请求失败保留完整个人建议并明确标记公开数量未知'
   expect(search.publicFailed.value).toBe(false);
 });
 
+it('公开与个人搜索都失败时只显示故障，重试仍使用同一范围，零结果不报错', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  mocks.combined.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ items: [], hasMore: false });
+  mocks.fetch.mockRejectedValueOnce(new Error('timeout'));
+  const search = setup(true, 'grouped', true);
+  await search.run('资料');
+  expect(search.failed.value).toBe(true);
+  expect(search.publicFailed.value).toBe(false);
+  await search.run(search.lastKeyword.value);
+  expect(mocks.combined).toHaveBeenCalledTimes(2);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(search.failed.value).toBe(false);
+  expect(search.items.value).toEqual([]);
+});
+
 it('恢复前台先清除公开建议并重新校验，关闭后不再请求', async () => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   mocks.combined.mockResolvedValue({ items: [{ id: 'public', type: 'note', origin: 'public' }], hasMore: false });

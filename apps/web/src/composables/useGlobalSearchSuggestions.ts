@@ -1,3 +1,4 @@
+import { withNameHints } from '@/utils/resourceNameHints';
 import { fetchCombinedSearch } from '@/api/publicResources';
 import { usePublicResourceScope } from '@/store/publicResourceScope';
 import { onBeforeUnmount, ref, watch } from 'vue';
@@ -104,13 +105,13 @@ export function useGlobalSearchSuggestions(
           );
         } catch (error) {
           if (signal.aborted || seq !== requestSeq) return;
-          publicFailed.value = true;
           res = await personal();
+          if (seq === requestSeq) publicFailed.value = true;
         }
       } else res = await personal();
       if (seq !== requestSeq) return;
       const uniqueItems = dedupeSearchItems(res.items);
-      items.value = options.suggestLayout === 'grouped' ? uniqueItems : diversifySearchItems(uniqueItems);
+      items.value = withNameHints(options.suggestLayout === 'grouped' ? uniqueItems : diversifySearchItems(uniqueItems));
       hasMore.value = res.hasMore || res.items.length > items.value.length;
       lastKeyword.value = normalized;
     } catch (error) {

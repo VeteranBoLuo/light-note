@@ -13,6 +13,7 @@
         v-for="item in items"
         :key="item.id"
         class="tag-match-card"
+        :title="item.name"
         :aria-label="t('resourceCenter.tagMatches.open', { name: item.name })"
         @click="emit('open', item)"
       >

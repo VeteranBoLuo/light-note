@@ -1,3 +1,4 @@
+import type { ResourceNameHint } from '@/utils/resourceNameHints';
 import type { PublicResourceItem } from '@lightnote/shared/public-resources';
 import { apiBasePost, type RequestOptions } from '@/http/request.ts';
 import i18n from '@/i18n';
@@ -32,6 +33,7 @@ export interface SearchCursor {
 }
 
 export interface SearchResultItem {
+  nameHint?: ResourceNameHint;
   titleMatch?: { query: string; start: number; end: number; full: boolean };
   origin?: 'personal' | 'public';
   publicResource?: PublicResourceItem;

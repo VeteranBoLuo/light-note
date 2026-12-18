@@ -1,6 +1,6 @@
 <template>
   <div class="gs-suggestion-row">
-    <BButton class="gs-suggestion" :class="`gs-suggestion--${item.type}`" @click="emit('open', item)">
+    <BButton class="gs-suggestion" :title="item.nameHint?.full" :class="`gs-suggestion--${item.type}`" @click="emit('open', item)">
       <span class="gs-suggestion__badge" aria-hidden="true">
         <SvgIcon :src="typeIcon" size="17" />
       </span>
@@ -59,6 +59,7 @@
   const metaText = computed(() => {
     const typeLabel = t(`resourceCenter.types.${props.item.type}`);
     if (props.item.origin === 'public') return typeLabel;
+    if (props.item.nameHint) return typeLabel + ' · ' + props.item.nameHint.short;
     const detail = String(props.item.extra || props.item.description || '').trim();
     return detail ? `${typeLabel} · ${detail}` : typeLabel;
   });

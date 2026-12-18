@@ -1,3 +1,5 @@
+import { fileExtensionLabel, formatFileSize } from '@/constants/cloudFileCategory';
+import { withNameHints } from '@/utils/resourceNameHints';
 import type { SearchResultItem } from '@/api/search.ts';
 import type { GlobalSearchType } from '@/utils/globalSearchTypes';
 
@@ -65,35 +67,16 @@ function normalizeTagName(value: string): string {
   return value.replace(/^#\s*/, '').trim();
 }
 
-function formatFileSizeLikeCloudSpace(sizeInput: unknown): string {
-  const size = Number(sizeInput);
-  if (!Number.isFinite(size) || size <= 0) return '';
-  if (size >= 1024 * 1024) {
-    return (
-      Number(size / (1024 * 1024))
-        .toFixed(1)
-        .replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' MB'
-    );
-  }
-  return (
-    Number(size / 1024)
-      .toFixed()
-      .replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' KB'
-  );
-}
-
 function extractSelfTagName(item: SearchResultItem): string {
   const rawName = String(item.raw?.name || item.title || '').trim();
   return normalizeTagName(rawName);
 }
 
-function extractFileMeta(raw: any): string {
-  const ext = String(raw?.ext || raw?.suffix || raw?.fileType || raw?.file_type || '').trim();
-  const size = formatFileSizeLikeCloudSpace(raw?.fileSize ?? raw?.file_size);
-  if (ext && size) return `${ext.toUpperCase()} · ${size}`;
-  if (ext) return ext.toUpperCase();
-  if (size) return size;
-  return '';
+function extractFileMeta({ type, title, raw }: SearchResultItem): string {
+  if (type !== 'file') return '';
+  const ext = fileExtensionLabel(title, raw?.ext || raw?.suffix || raw?.fileType || raw?.file_type);
+  const size = formatFileSize(raw?.fileSize ?? raw?.file_size);
+  return [ext, size].filter(Boolean).join(' · ');
 }
 
 function extractDomain(url?: string): string {
@@ -119,7 +102,7 @@ function calcScore(item: SearchResultItem, keyword: string): number {
 }
 
 export function mapDisplayItems(items: SearchResultItem[], keyword: string): DisplaySearchItem[] {
-  return items.map((item, index) => {
+  return withNameHints(items).map((item, index) => {
     const rawTime = item.origin === 'public' ? item.publicResource?.publishedAt || '' : getRawTime(item.raw);
     const updatedAtMs = normalizeTimeValue(rawTime || (item.type === 'todo' ? '' : item.extra));
     const baseTags = [...extractTagNames(item.raw), ...(item.tags || []).map((tag) => tag.name)]
@@ -127,14 +110,22 @@ export function mapDisplayItems(items: SearchResultItem[], keyword: string): Dis
       .filter(Boolean);
     const selfTag = item.type === 'tag' ? extractSelfTagName(item) : '';
     const tagNames = Array.from(new Set([...baseTags, ...(selfTag ? [selfTag] : [])]));
+    // 没写说明时服务端会用完整网址作摘要。卡片和侧栏都只展示安全路径，打开仍使用原地址。
+    const hint = item.type === 'bookmark' ? item.nameHint : undefined;
+    const description = hint && !item.raw?.description ? hint.full : item.description;
+    const snippet = hint
+      ? [hint.short, item.raw?.description && (item.snippet || item.description)].filter(Boolean).join(' · ')
+      : item.snippet;
     return {
       ...item,
+      description,
+      snippet,
       originalIndex: index,
       updatedAtMs,
       updatedAtText: rawTime || '',
       tagNames,
       domain: extractDomain(item.url),
-      fileMeta: extractFileMeta(item.raw),
+      fileMeta: extractFileMeta(item),
       searchScore: calcScore(item, keyword),
     };
   });

@@ -15,7 +15,6 @@ vi.mock('../util/common.js', () => ({
   resultData: (data = null, status = 200, msg = '') => ({ data, status, msg }),
   formatDateTime: mocks.formatDateTime,
 }));
-vi.mock('../util/fileCategory.js', () => ({ resolveFileCategory: vi.fn() }));
 vi.mock('../util/resourceTags.js', () => ({
   normalizeTagIds: vi.fn(),
   validateUserTags: vi.fn(),
@@ -766,6 +765,18 @@ describe('globalSearch 快捷模式', () => {
     mocks.formatDateTime.mockImplementation(() => '2026-07-31 10:00:00');
   });
 
+  it.each(['zh-CN', 'en-US'])('文件摘要按字节展示，仍返回原始大小与格式 %s', async (lang) => {
+    const file = { id: 'f1', file_name: '清单.xls', file_type: 'application/vnd.ms-excel', file_size: '356' };
+    mocks.pool.query.mockImplementation(async (sql) => [sql.includes('FROM files') ? [file] : []]);
+    const res = createResponse();
+    await globalSearch({
+      user: { id: 'owner' },
+      headers: { 'x-lang': lang },
+      body: { mode: 'suggest', types: ['file'], keyword: '清单', includeMetadata: false },
+    }, res);
+    expect(res.send.mock.calls[0][0].data.items).toMatchObject([{ extra: 'Excel · 356 B', raw: file }]);
+  });
+
   it('快捷结果保留关键词摘要但省略正文与冗余分组，完整结果只提供检查器预览', async () => {
     const content = '<p>前缀 &lt;例&gt; &amp; ' + 'x'.repeat(200_000) + '正文末尾命中</p>';
     mocks.pool.query.mockImplementation(async (sql) => [
@@ -791,6 +802,25 @@ describe('globalSearch 快捷模式', () => {
     expect(preview.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')).toHaveLength(1800);
     expect(result.items[0].description).toContain(query.keyword);
     expect(result.groups[0].items[0].id).toBe('note-1');
+  });
+
+  it('同名标签建议保留原名、ID 和路由，只批量读取一次当前账号的层级', async () => {
+    const rows = [{ id: 'a', name: '资料', parent_id: 'p' }, { id: 'b', name: '资料', parent_id: 'q' }];
+    const owners = [];
+    mocks.pool.query.mockImplementation(async (sql, params) => {
+      if (sql.includes('FROM tag WHERE user_id=?')) {
+        owners.push(params[0]);
+        return [[...rows, { id: 'p', name: '旅行' }, { id: 'q', name: '工作' }]];
+      }
+      return [sql.includes('FROM tag t') ? rows : []];
+    });
+    const res = createResponse();
+    await globalSearch({ user: { id: 'owner' }, headers: {}, body: { mode: 'suggest', types: ['tag'], keyword: '资料' } }, res);
+    expect(owners).toEqual(['owner']);
+    expect(res.send.mock.calls[0][0].data.items).toMatchObject([
+      { id: 'a', title: '资料', route: '/tag/a', raw: { tagPath: ['旅行', '资料'] } },
+      { id: 'b', title: '资料', route: '/tag/b', raw: { tagPath: ['工作', '资料'] } },
+    ]);
   });
 
   it.each([

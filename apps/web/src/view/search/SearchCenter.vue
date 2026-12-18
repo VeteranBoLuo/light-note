@@ -316,7 +316,7 @@
           <main v-else class="result-panel" :aria-busy="viewState.loading || viewState.loadingMore">
             <span v-if="shouldShowLoadingSkeleton && queryHint === t('common.stillLoading')" role="status">{{ queryHint }}</span>
             <BLoading v-if="queryHint && !shouldShowLoadingSkeleton" class="both-center is-refreshing" loading :title="queryHint" />
-            <p v-if="publicSearchFailed" class="search-public-failure" role="status"
+            <p v-if="publicSearchFailed && !viewState.loading && !viewState.error" class="search-public-failure" role="status"
               >{{ t('publicResources.publicFailed') }}
               <BButton size="small" @click="refreshData()">{{ t('publicResources.retry') }}</BButton></p
             >
@@ -1140,8 +1140,12 @@
     if (syncTimer.value) clearTimeout(syncTimer.value);
     void router.push({ path: '/inbox', query: { tab: 'todo', todoSearch: queryState.keyword.trim() } });
   }
+  // 只在显示时区分统计不可用与真实零结果，批量操作仍使用数值。
+  function displayCount(count: number) {
+    return viewState.loading || viewState.error ? '—' : count;
+  }
   const filteredResultTotal = computed(() =>
-    selectedTypes.value.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0),
+    displayCount(selectedTypes.value.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0)),
   );
   const allMatchingActive = computed(() => allMatchingSummary.value?.mode === 'allMatching');
   const matchingActionLabel = computed(() =>
@@ -1303,12 +1307,12 @@
     {
       value: 'all' as const,
       label: t('resourceCenter.types.all'),
-      count: SEARCH_CENTER_TYPE_LIST.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0),
+      count: displayCount(SEARCH_CENTER_TYPE_LIST.reduce((sum, type) => sum + Number(summaryTotals.value[type] || 0), 0)),
     },
     ...SEARCH_CENTER_TYPE_LIST.map((type) => ({
       value: type,
       label: getSearchTypeLabel(t, type),
-      count: summaryTotals.value[type],
+      count: displayCount(summaryTotals.value[type]),
     })),
   ]);
 

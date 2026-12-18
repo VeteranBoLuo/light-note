@@ -21,7 +21,7 @@ const item: DisplaySearchItem = {
   searchScore: 0,
 };
 
-async function mountItem(view: ResourceView, selectable: boolean, result = item) {
+async function mountItem(view: ResourceView, selectable: boolean, result = item, compact = false) {
   const onOpen = vi.fn();
   const onToggleSelect = vi.fn();
   const onLocate = vi.fn();
@@ -34,6 +34,7 @@ async function mountItem(view: ResourceView, selectable: boolean, result = item)
         typeLabel: '笔记',
         keyword: '',
         view,
+        compact,
         selectable,
         onOpen,
         onToggleSelect,
@@ -70,6 +71,14 @@ afterEach(() => {
 });
 
 describe('SearchResultItem', () => {
+  it.each(['card', 'list'] as const)('紧凑视图 %s 把文件信息放入可见的副标题', async (view) => {
+    const file = { ...item, type: 'file' as const, title: '清单.md', fileMeta: 'MD · 356 B' };
+    const { host } = await mountItem(view, false, file, true);
+    expect(host.querySelector(view === 'card' ? '.item-desc' : '.row-hint')?.textContent).toContain(file.fileMeta);
+    expect(host.querySelector('.row-title, .item-title')?.textContent).toContain(file.title);
+    if (view === 'card') expect(host.querySelector('.item-desc')?.textContent).toContain(file.description);
+  });
+
   it.each(['list', 'card'] as const)(
     '公开结果即使收到 selectable=true 也只能打开，不能进入批量选择：%s',
     async (view) => {

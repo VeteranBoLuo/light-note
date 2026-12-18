@@ -7,14 +7,15 @@
       :tile-size="badge ? 24 : 34"
       :size="badge ? 19 : 26"
     />
-    <SvgIcon v-else-if="badge" :src="getSearchTypeIcon(item.type)" size="16" />
+    <SvgIcon v-else-if="badge || (item.type === 'file' && !extension)" :src="getSearchTypeIcon(item.type)" size="16" />
     <strong v-if="!badge && item.type === 'bookmark' && !local">{{ item.domain || item.title }}</strong>
-    <strong v-if="!badge && item.type === 'file'">{{ extension }}</strong>
+    <strong v-if="!badge && item.type === 'file' && extension">{{ extension }}</strong>
   </span>
 </template>
 
 <script setup lang="ts">
   import { computed } from 'vue';
+  import { fileExtensionLabel } from '@/constants/cloudFileCategory';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import type { DisplaySearchItem } from './searchUtils';
@@ -23,9 +24,7 @@
   const props = defineProps<{ item: DisplaySearchItem; badge?: boolean }>();
   const local = computed(() => ['localhost', '127.0.0.1', location.hostname].includes(props.item.domain));
   const alternate = computed(() => Array.from(props.item.id).reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 1);
-  const extension = computed(() =>
-    (props.item.title.match(/\.([a-z0-9]{1,8})$/i)?.[1] || props.item.category || props.item.title).toUpperCase(),
-  );
+  const extension = computed(() => fileExtensionLabel(props.item.title, props.item.raw?.ext || props.item.raw?.suffix));
 </script>
 
 <style scoped lang="less">

@@ -1,3 +1,4 @@
+import { withTagPaths } from './tagHierarchy.js';
 import { matchPinyin, pinyinQuery } from '@lightnote/shared/search-pinyin';
 import { pinyinAlternatives, pinyinRank } from '../searchPinyinSql.js';
 import pool from '../../db/index.js';
@@ -12,6 +13,7 @@ import {
 } from '../searchSeekPagination.js';
 import { formatDateTime } from '../dateTime.js';
 import { resolveFileCategory } from '../fileCategory.js';
+import { formatFileSize } from '@lightnote/shared/file-category';
 import { resolveOwnedNoteSearchMetadata } from './noteTreeService.js';
 import { appendResourceTagFilters } from './resourceInventoryService.js';
 
@@ -406,18 +408,13 @@ export function normalizeLang(value) {
   return value === 'en-US' ? 'en-US' : 'zh-CN';
 }
 
-export function formatFileSizeMb(value) {
-  if (!value) return '';
-  return `${(Number(value) / 1024 / 1024).toFixed(2)} MB`;
-}
-
 export function formatFileSearchExtra(item, lang) {
   const category = resolveFileCategory({
     fileName: item.file_name,
     fileType: item.file_type,
   });
   const categoryLabel = FILE_CATEGORY_LABELS[normalizeLang(lang)][category] || FILE_CATEGORY_LABELS['zh-CN'].other;
-  const size = formatFileSizeMb(item.file_size);
+  const size = formatFileSize(item.file_size);
   return [categoryLabel, size].filter(Boolean).join(' · ');
 }
 
@@ -840,7 +837,7 @@ export async function queryTags(userId, options, lang, includeItems, includeTota
       `,
       [...seek.selectParams, userId, ...params, ...seek.whereParams, ...order.params, ...seek.limitParams],
     );
-    rows = result;
+    rows = await withTagPaths(db, userId, result);
   }
   const [totalRows] = countPromise ? await countPromise : [[]];
   const text = getSearchText(lang);

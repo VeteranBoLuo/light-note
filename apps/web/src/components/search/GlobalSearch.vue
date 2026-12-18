@@ -118,6 +118,7 @@
                 >
                   <BButton
                     class="global-search-result__open"
+                    :title="item.nameHint?.full"
                     @click="openItem(item)"
                     v-click-log="{ module: '全局搜索', operation: `打开搜索建议【${item.type}:${item.title}】` }"
                   >
@@ -171,7 +172,7 @@
             </div>
             <div v-else class="global-search__empty">
               <span class="global-search__empty-icon"><SvgIcon :src="icon.navigation.search" size="26" /></span>
-              <strong>
+              <strong :role="searchError ? 'alert' : undefined">
                 {{
                   searchError
                     ? t('resourceCenter.searchError')
@@ -180,7 +181,10 @@
                       : t('resourceCenter.startSearch')
                 }}
               </strong>
-              <span v-if="trimmedKeyword && !searchError">{{ t('resourceCenter.emptyDesc') }}</span>
+              <BButton v-if="searchError" class="global-search__retry" size="small" @click="retrySearch">
+                {{ t('common.retry') }}
+              </BButton>
+              <span v-else-if="trimmedKeyword">{{ t('resourceCenter.emptyDesc') }}</span>
             </div>
           </div>
 
@@ -216,7 +220,7 @@
   import { type SearchResultItem } from '@/api/search';
   import { recordOperation } from '@/api/commonApi';
   import { getSearchTypeLabel } from '@/components/searchCenter/searchMeta';
-  import { CLOUD_FILE_CATEGORY_LABEL_KEY, getCloudFileCategory } from '@/constants/cloudFileCategory';
+  import { CLOUD_FILE_CATEGORY_LABEL_KEY, formatFileSize, getCloudFileCategory } from '@/constants/cloudFileCategory';
   import { useGlobalSearchSuggestions } from '@/composables/useGlobalSearchSuggestions';
   import { type GlobalSearchType } from '@/utils/globalSearchTypes';
   import { locateSearchResult, navigateToSearchResult, searchNavigationKey } from '@/utils/globalSearchNavigation';
@@ -324,6 +328,7 @@
     return getSearchTypeLabel(t, type);
   }
   function getItemDescription(item: SearchResultItem) {
+    if (item.nameHint) return item.nameHint.short;
     if (item.type !== 'file') return item.description || item.extra || '';
     const category = getCloudFileCategory({
       fileName: item.title,
@@ -336,8 +341,7 @@
   }
   function getItemExtra(item: SearchResultItem) {
     if (item.type !== 'file') return item.extra;
-    const size = Number(item.raw?.fileSize ?? item.raw?.file_size);
-    return Number.isFinite(size) && size > 0 ? `${(size / 1024 / 1024).toFixed(2)} MB` : '';
+    return formatFileSize(item.raw?.fileSize ?? item.raw?.file_size);
   }
   function isActiveItem(item: SearchResultItem) {
     return activeIndex.value >= 0 && navIndexOf(item) === activeIndex.value;
@@ -350,6 +354,12 @@
   function handleInput() {
     activeIndex.value = -1;
     schedule(keyword.value);
+  }
+  function retrySearch() {
+    if (!searchError.value || loading.value) return;
+    activeIndex.value = -1;
+    inputRef.value?.focus();
+    void run(keyword.value);
   }
   function syncNavigationLayer(opened: boolean) {
     document.querySelector('.navigation')?.classList.toggle('navigation--search-open', opened);
@@ -897,6 +907,9 @@
   }
   .global-search__empty strong {
     color: var(--text-color);
+  }
+  .global-search__retry {
+    margin-top: var(--ui-space-12, 12px);
   }
   .global-search__empty > span:last-child {
     margin-top: var(--ui-space-5, 5px);

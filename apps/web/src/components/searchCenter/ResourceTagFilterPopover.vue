@@ -97,7 +97,7 @@
     selected: string[];
     compact?: boolean;
     discovery?: boolean;
-    resultCount?: number;
+    resultCount?: number | string;
   }>();
 
   const emit = defineEmits<{
