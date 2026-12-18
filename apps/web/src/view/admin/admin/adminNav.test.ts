@@ -50,16 +50,14 @@ const ICONS = {
   server: 'i-server',
 };
 
-function nav(pendingOpinion = 0, pendingSecurity = 0, pendingModeration = 0, assistantTitle?: string) {
+function nav(pendingOpinion = 0, pendingSecurity = 0, pendingModeration = 0, isRoot = false) {
   return buildAdminNav({
     icons: ICONS,
     pendingOpinion,
     pendingSecurity,
     pendingModeration,
-    assistantTitle,
-    capabilityTitle:'AI 能力中心',
-    usageTitle: '模型与用量',
-    evaluationTitle:'AI 评测中心',
+    capabilityTitle: isRoot ? 'AI 能力中心' : undefined,
+    usageTitle: isRoot ? '模型与用量' : undefined,
     actionCenterTitle: '待处理中心',
     adminAuditTitle: '管理员操作审计',
     productInsightsTitle: '产品运营分析',
@@ -339,29 +337,24 @@ describe('社区治理后台路由', () => {
   });
 });
 
-it('仅本人 Root 获得官方助手管理入口，外部 MCP 仍有独立入口', () => {
-  const ids = (title?: string) => allItems(nav(0, 0, 0, title)).map((item) => item.id);
-  expect(ids()).not.toContain('assistantAdmin');
-  const root = ids('Assistant');
+it('仅本人 Root 获得能力与用量入口，外部 MCP 仍有独立入口', () => {
+  const ids = (isRoot = false) => allItems(nav(0, 0, 0, isRoot)).map((item) => item.id);
+  const root = ids(true);
   const i = root.indexOf('agentLog');
-  expect(root.slice(i, i + 6)).toEqual([
+  expect(root.slice(i, i + 4)).toEqual([
     'agentLog',
-    'assistantAdmin',
     'aiCapabilities',
     'aiUsage',
-    'aiEvaluations',
     'agentAccess',
   ]);
-  for (const id of ['aiCapabilities', 'aiUsage', 'aiEvaluations']) {
+  for (const id of ['aiCapabilities', 'aiUsage']) {
     expect(ids()).not.toContain(id);
     expect(adminRouter.find((r) => r.path === id)?.meta?.roles).toHaveLength(1);
     expect(adminRouter.find((r) => r.path === '/admin')?.children?.some((r) => r.path === id)).toBe(true);
   }
-  expect(adminRouter.find((r) => r.path === 'assistantAdmin')?.meta?.roles).toHaveLength(1);
-  expect(adminRouter.find((r) => r.path === '/admin')?.children?.some((r) => r.path === 'assistantAdmin')).toBe(true);
 });
 
-it('M12 旧反馈链接在桌面和手机回到运行中心，七个管理入口保留本人 Root 路由限制', async () => {
+it('M12 旧反馈链接在桌面和手机回到运行中心，五个管理入口保留本人 Root 路由限制', async () => {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', children: [...adminRouter, knowledgeBase] }],
@@ -376,7 +369,7 @@ it('M12 旧反馈链接在桌面和手机回到运行中心，七个管理入口
   for (const prefix of ['/admin/', '/']) {
     await router.push(prefix + 'aiFeedback');
     expect(visited.at(-1)).toBe(prefix + 'agentLog');
-    for (const id of ['agentLog', 'assistantAdmin', 'aiCapabilities', 'aiUsage', 'aiEvaluations', 'agentAccess']) {
+    for (const id of ['agentLog', 'aiCapabilities', 'aiUsage', 'agentAccess']) {
       await router.push(prefix + id);
       expect(visited.at(-1)).toBe(prefix + id);
     }

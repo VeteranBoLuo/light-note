@@ -10,9 +10,9 @@ const { post, success } = vi.hoisted(() => ({ post: vi.fn(), success: vi.fn() })
 vi.mock('@/http/request', () => ({ apiBasePost: post }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({ default: { success } }));
 vi.mock('@/components/noteLibrary/detail/Editor.vue', () => ({ default: { render: () => null } }));
-vi.mock('../admin/components/aiOperations/assistantRoot', async () => {
+vi.mock('../admin/components/aiOperations/aiRoot', async () => {
   const { ref } = await import('vue');
-  return { useAssistantRoot: () => ref('root') };
+  return { useAiRoot: () => ref('root') };
 });
 
 const article = {

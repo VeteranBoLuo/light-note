@@ -426,12 +426,7 @@
     </template>
   </AdminDataPage>
 
-  <AssistantTaskDrawer
-    :execution-id="detailVisible && selectedExecution?.surface === 'assistant' ? selectedExecution.id : ''"
-    @close="detailVisible = false"
-  />
   <AiUsageDetailModal
-    v-if="selectedExecution?.surface !== 'assistant'"
     v-model:visible="detailVisible"
     :execution="selectedExecution"
     detail-endpoint="/api/admin/ai-operations/executions/detail"
@@ -446,8 +441,7 @@
   import { useRoute } from 'vue-router';
   import { apiBasePost } from '@/http/request';
   import { bookmarkStore } from '@/store';
-  import { useAssistantRoot } from './assistantRoot';
-  import AssistantTaskDrawer from './AssistantTaskDrawer.vue';
+  import { useAiRoot } from './aiRoot';
   import icon from '@/config/icon';
   import AdminDataPage from '@/components/admin/AdminDataPage.vue';
   import AiUsageDetailModal from '@/components/aiSkills/AiUsageDetailModal.vue';
@@ -507,7 +501,7 @@
   const { dimension } = useUiDensity();
   const route = useRoute();
   const bookmark = bookmarkStore();
-  const rootId = useAssistantRoot();
+  const rootId = useAiRoot();
   const tableRef = ref<InstanceType<typeof BTable> | null>(null);
   const overview = ref<AiOperationsOverview | null>(null);
   const overviewLoading = ref(false);
@@ -862,11 +856,10 @@
   }
 
   function executionModule(record: AiOperationsExecution) {
-    return record.surface === 'assistant' ? t('aiOperations.assistant.readOnly') : moduleLabel(record.module);
+    return moduleLabel(record.module);
   }
 
   function actionLabel({ surface, labelKey }: AiOperationsExecution) {
-    if (surface === 'assistant') return t('aiOperations.assistant.name');
     return t(`settings.ai.usage.actions.${labelKey || 'otherAiAction'}`);
   }
 

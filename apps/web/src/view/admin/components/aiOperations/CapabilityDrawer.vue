@@ -17,15 +17,6 @@
           >
           <small>{{ label(kind(item)) }} · {{ code(item) }} · {{ label('version', { n: revision }) }}</small>
         </div>
-        <h4>{{ label('scope') }}</h4>
-        <BRadio
-          v-model:value="scope"
-          vertical
-          variant="card"
-          :disabled="locked"
-          :options="options"
-          :aria-label="label('scope')"
-        />
         <div>
           <h4>{{ label('impact') }}</h4>
           <div class="row"
@@ -75,41 +66,23 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
-  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
-  import { type Capability, tone, code, kind, choices, useCenterLabel, centerRequest } from './centers';
+  import { type Capability, tone, code, kind, changeEntry, useCenterLabel, centerRequest } from './centers';
   const props = defineProps<{ item: Capability; stop: boolean; revision: number }>();
   const emit = defineEmits<{ close: []; reload: []; denied: []; saved: [{ revision: number; operationId: string }] }>();
   const label = useCenterLabel();
   const { dimension } = useUiDensity();
   const impact = computed(() => (props.item.id === 'flow:ai_create_todo' ? 'sharedWrite' : kind(props.item)));
-  const options = computed(() =>
-    choices(props.item, props.stop).map((entries) => ({
-      value: entries.join('+'),
-      label: label(entries.length > 1 ? 'both' : entries[0]),
-      description: entries.length > 1 ? entries.map((e) => label(e)).join(' · ') : undefined,
-    })),
-  );
-  const scope = ref(options.value[0]?.value ?? ''),
-    reason = ref(''),
+  const scope = computed(() => changeEntry(props.item, props.stop));
+  const reason = ref(''),
     error = ref(''),
     busy = ref(false);
   const body = ref<HTMLElement>();
   const locked = computed(() => !!error.value || busy.value);
-  const entries = computed(() => scope.value.split('+'));
-  const description = computed(() => entries.value.map((e) => label(e)).join(' · '));
-  const unaffected = computed(() =>
-    [
-      ...props.item.scopes.filter((s) => !entries.value.includes(s.entry)).map((s) => label(s.entry)),
-      label(impact.value + 'Keep'),
-    ].join(' · '),
-  );
+  const description = computed(() => (scope.value ? label(scope.value) : ''));
+  const unaffected = computed(() => label(impact.value + 'Keep'));
   const valid = computed(
-    () =>
-      !locked.value &&
-      reason.value.trim().length >= 6 &&
-      reason.value.length <= 100 &&
-      options.value.some((o) => o.value === scope.value),
+    () => !locked.value && reason.value.trim().length >= 6 && reason.value.length <= 100 && !!scope.value,
   );
   let confirming = false,
     active = true;
@@ -161,7 +134,7 @@
               stamp: props.item.stamp,
               revision: props.revision,
               reason: reason.value.trim(),
-              entries: entries.value,
+              entries: [scope.value],
               stop: props.stop,
               confirmed: true,
             },

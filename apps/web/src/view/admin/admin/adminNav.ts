@@ -45,10 +45,8 @@ export type AdminNavInput = {
   communityModerationTitle: string;
   supportManagementTitle: string;
   manorManagementTitle?: string;
-  assistantTitle?: string;
   capabilityTitle?: string;
   usageTitle?: string;
-  evaluationTitle?: string;
   agentAccessTitle?: string;
 };
 
@@ -82,10 +80,8 @@ export function buildAdminNav({
   communityModerationTitle,
   supportManagementTitle,
   manorManagementTitle = '庄园管理',
-  assistantTitle,
   capabilityTitle,
   usageTitle,
-  evaluationTitle,
   agentAccessTitle = 'MCP 接入管理',
 }: AdminNavInput): AdminNavEntry[] {
   return [
@@ -137,10 +133,8 @@ export function buildAdminNav({
       icon: icons.ai,
       items: [
         { id: 'agentLog', title: 'AI 运行中心' },
-        ...(assistantTitle ? [{ id: 'assistantAdmin', title: assistantTitle }] : []),
-        ...(assistantTitle && capabilityTitle ? [{ id: 'aiCapabilities', title: capabilityTitle }] : []),
-        ...(assistantTitle && usageTitle ? [{ id: 'aiUsage', title: usageTitle }] : []),
-        ...(assistantTitle && evaluationTitle ? [{ id: 'aiEvaluations', title: evaluationTitle }] : []),
+        ...(capabilityTitle ? [{ id: 'aiCapabilities', title: capabilityTitle }] : []),
+        ...(usageTitle ? [{ id: 'aiUsage', title: usageTitle }] : []),
         { id: 'agentAccess', title: agentAccessTitle },
         { id: 'knowledgeBase', title: 'AI 知识库', path: EXTERNAL_PATHS.knowledgeBase, external: true },
       ],
@@ -237,10 +231,8 @@ const MOBILE_PATHS: Record<string, string> = {
   userMg: '/userMg',
   userOpinion: '/userOpinion',
   agentLog: '/agentLog',
-  assistantAdmin: '/assistantAdmin',
   aiCapabilities: '/aiCapabilities',
   aiUsage: '/aiUsage',
-  aiEvaluations: '/aiEvaluations',
   agentAccess: '/agentAccess',
   knowledgeBase: '/knowledgeBase',
   productInsights: '/productInsights',

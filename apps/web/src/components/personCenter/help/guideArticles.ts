@@ -1,53 +1,40 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { assistantGuide, type GuideScene } from '@/api/assistantStatus';
-import { useGuideBridge } from '@/components/assistant/guide';
+import useUserStore from '@/store/useUser';
+import { getAdminContextToken } from '@/utils/authStorage';
+import { loadFeatureState } from '@/composables/useAiSkillAvailability';
 import type { HelpArticle } from './helpCatalog';
+
+const pages = [
+  { key: 'explain', skillId: 'note.explain_excerpt' },
+  { key: 'title', skillId: 'note.transform_text' },
+] as const;
+type GuideScene = (typeof pages)[number];
 
 export type GuideArticle = HelpArticle & {
   scene: GuideScene;
   purpose: string;
-  prompt: string;
   steps: string[][];
   fee: string;
 };
 export const guideId = (scene: GuideScene) => 'ai-guide-' + scene.key;
 
 export function guideArticle(scene: GuideScene, l: (id: string) => string): GuideArticle {
-  const { key, entry, confirm } = scene;
-  const title = l(key + 'Title'),
-    purpose = l(key + 'Purpose');
-  const prompt = entry === 'assistant' ? l(key + 'Prompt') : '';
-  const steps =
-    entry === 'page'
-      ? [
-          ['open', key + 'Start'],
-          ['run', key + 'Run'],
-        ]
-      : key === 'today'
-        ? [
-            ['todayStart', 'todaySelect'],
-            ['verify', 'todayCheck'],
-          ]
-        : [
-            ['select', key === 'extract' ? 'notes' : 'linksSelect'],
-            ['verify', key + 'Check'],
-            ...(confirm ? [['confirm', key + 'Save']] : []),
-          ];
-  const fee =
-    entry === 'page'
-      ? l('pageFee')
-      : l(key === 'extract' ? 'extractFee' : 'modelFee') + (confirm ? ' ' + l('saveFee') : '');
-  const heading = l(entry === 'assistant' ? 'assistant' : key + 'Source');
+  const { key } = scene;
+  const title = l(key + 'Title');
+  const purpose = l(key + 'Purpose');
+  const steps = [
+    ['open', key + 'Start'],
+    ['run', key + 'Run'],
+  ];
+  const fee = l('pageFee');
+  const heading = l(key + 'Source');
   const translated = steps.map((pair) => pair.map(l));
-  // 只由本地审阅过的文案生成搜索摘要与大纲，服务端和链接均不能指定问法。
   const content =
     '<h1>' +
     title +
     '</h1><p>' +
     purpose +
-    ' ' +
-    prompt +
     '</p><h2>' +
     heading +
     '</h2><p>' +
@@ -61,7 +48,6 @@ export function guideArticle(scene: GuideScene, l: (id: string) => string): Guid
     id: guideId(scene),
     title,
     purpose,
-    prompt,
     steps: translated,
     helpSection: l('heading'),
     content,
@@ -70,22 +56,30 @@ export function guideArticle(scene: GuideScene, l: (id: string) => string): Guid
   };
 }
 export function useGuideArticles() {
-  const bridge = useGuideBridge(),
-    { t } = useI18n();
-  const owner = computed(() => bridge?.owner.value ?? '');
+  const { t } = useI18n();
+  const user = useUserStore();
+  const owner = computed(() =>
+    user.id &&
+    user.role !== 'visitor' &&
+    !user.adminPreview &&
+    !user.visitorWorkspace &&
+    !user.adminContext &&
+    !getAdminContextToken()
+      ? user.id
+      : '',
+  );
   const scenes = shallowRef<GuideScene[]>([]),
     checking = ref(false),
-    failure = ref(''),
-    denied = ref('');
+    failure = ref('');
   const guides = computed(() => scenes.value.map((scene) => guideArticle(scene, (id) => t('aiGuide.' + id))));
   let read: AbortController | undefined;
   function clear() {
     read?.abort();
     checking.value = false;
     scenes.value = [];
-    failure.value = denied.value = '';
+    failure.value = '';
   }
-  async function check(trial?: GuideArticle, active = () => true) {
+  async function check() {
     read?.abort();
     const account = owner.value;
     if (!account || document.hidden) {
@@ -94,17 +88,16 @@ export function useGuideArticles() {
     }
     const c = (read = new AbortController());
     checking.value = true;
-    failure.value = denied.value = '';
+    failure.value = '';
     try {
       if (!navigator.onLine) throw Error('offline');
-      const current = await assistantGuide(c.signal);
+      const state = await loadFeatureState();
       if (c.signal.aborted || account !== owner.value || document.hidden) return;
-      scenes.value = current;
-      if (trial && active()) {
-        const scene = current.find((s) => guideId(s) === trial.id && s.entry === 'assistant');
-        if (!scene || scene.confirm !== trial.scene.confirm || !bridge?.launch.value?.(scene.key))
-          denied.value = String(trial.id);
-      }
+      if (!state) throw Error('config unavailable');
+      scenes.value =
+        state.kernelEnabled && state.skills.note
+          ? pages.filter(({ skillId }) => state.availableSkills.some((s) => s.id === skillId))
+          : [];
     } catch {
       if (!c.signal.aborted) {
         scenes.value = [];
@@ -137,5 +130,5 @@ export function useGuideArticles() {
     window.removeEventListener('offline', refresh);
     document.removeEventListener('visibilitychange', refresh);
   });
-  return { guides, checking, failure, denied, check, refresh, owner };
+  return { guides, checking, failure, refresh, owner };
 }

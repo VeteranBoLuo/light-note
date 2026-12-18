@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch, type WatchSource } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { apiBasePost } from '@/http/request';
-import { useAssistantRoot } from './assistantRoot';
+import { useAiRoot } from './aiRoot';
 
 export function useReportLabels() {
   const { t } = useI18n();
@@ -14,7 +14,7 @@ export function useReportLabels() {
 
 // 切换周期、身份或重试时清空上轮结果。失效请求无法重新填回旧数据。
 export function useReport<T>(path: string, body: WatchSource<Record<string, unknown> | null>) {
-  const root = useAssistantRoot(),
+  const root = useAiRoot(),
     data = shallowRef<T>(),
     failed = ref(false),
     rev = ref(0);

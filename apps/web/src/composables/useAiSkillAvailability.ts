@@ -10,7 +10,7 @@ function skillDomain(skillId: string) {
   return String(skillId || '').split('.')[0] || '';
 }
 
-async function loadFeatureState() {
+export async function loadFeatureState() {
   if (cachedState && Date.now() - cachedAt < CACHE_TTL_MS) return cachedState;
   if (pending) return pending;
   pending = getAiSkillsConfig()

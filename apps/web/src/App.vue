@@ -51,12 +51,6 @@
       <ResourceProjectHost v-if="!publicStandaloneRoute" />
       <SaveAsNoteHost v-if="!publicStandaloneRoute" />
       <ResourceSelectionDrawer v-if="!publicStandaloneRoute" />
-      <AssistantHost
-        v-if="assistantOwner"
-        :key="assistantOwner"
-        :obscured="Boolean(bookmark.viewerKey || inbox.quickCaptureVisible || bookmark.isShowLogin)"
-        :bottom-nav="mobileBottomNavActive"
-      />
       <AdminContextBanner v-if="user.adminContext && !publicStandaloneRoute && !mobilePreviewActive" />
       <QuickCaptureModal
         v-if="inbox.quickCaptureVisible && !publicStandaloneRoute"
@@ -79,8 +73,6 @@
   import ResourceProjectHost from '@/components/resourceActions/ResourceProjectHost.vue';
   import ResourceBatchTagsHost from '@/components/resourceActions/ResourceBatchTagsHost.vue';
   import ResourceSelectionDrawer from '@/components/resourceActions/ResourceSelectionDrawer.vue';
-  import { provideAssistantGuide } from '@/components/assistant/guide';
-  import { currentAccount as assistantAccount } from '@/api/assistantStatus';
   import { useResourceSelectionRuntime } from '@/composables/useResourceSelection';
   import { useUserActivity } from '@/composables/useUserActivity';
   import type { ActionCaptureType } from '@/store/inbox';
@@ -333,8 +325,6 @@
     '/admin/agentLog': '/agentLog',
     '/admin/aiCapabilities': '/aiCapabilities',
     '/admin/aiUsage': '/aiUsage',
-    '/admin/aiEvaluations': '/aiEvaluations',
-    '/admin/assistantAdmin': '/assistantAdmin',
     '/admin/agentAccess': '/agentAccess',
     '/admin/aiFeedback': '/aiFeedback',
     '/admin/productInsights': '/productInsights',
@@ -369,8 +359,6 @@
     '/agentLog': '/admin/agentLog',
     '/aiCapabilities': '/admin/aiCapabilities',
     '/aiUsage': '/admin/aiUsage',
-    '/aiEvaluations': '/admin/aiEvaluations',
-    '/assistantAdmin': '/admin/assistantAdmin',
     '/agentAccess': '/admin/agentAccess',
     '/aiFeedback': '/admin/aiFeedback',
     '/productInsights': '/admin/productInsights',
@@ -419,17 +407,6 @@
     'noteShare',
   ];
   const applicationAuthStatus = ref<ApplicationAuthStatus>('pending');
-  const AssistantHost = defineAsyncComponent(() => import('@/components/assistant/AssistantHost.vue'));
-  const assistantOwner = computed(() => {
-    const route = router.currentRoute.value;
-    if (!appStartupReady.value || applicationAuthStatus.value !== 'ready' || resourceLoginVisible.value ||
-        publicStandaloneRoute.value || isAdminLoginPreview() ||
-        (route.name !== 'help' && identityOptionalRoutes.includes(String(route.name))) ||
-        /^\/(admin|serverManagement|share|login|register)(\/|$)/.test(route.path) ||
-        ['admin', 'serverManagement'].includes(String(route.meta.localeSection))) return '';
-    return assistantAccount();
-  });
-  provideAssistantGuide(assistantOwner);
   if (isAndroidApp) {
     // 其他应用分享进来的内容：身份确认后预填到「快速添加」，由用户确认保存。
     useAndroidIncomingShare({

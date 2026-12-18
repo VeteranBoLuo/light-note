@@ -326,9 +326,6 @@
           <GuideArticleView
             v-if="activeGuide"
             :guide="activeGuide"
-            :restricted="denied === checkId"
-            :checking="checking"
-            @try-it="tryGuide(activeGuide)"
           />
           <article v-else class="help-article-content" v-html="renderedContent"></article>
         </div>
@@ -416,7 +413,7 @@
   import { helpSourceArticleId } from '@/utils/aiSkillPresentation';
   import HelpOutlineList from './HelpOutlineList.vue';
   import GuideArticleView from './GuideArticle.vue';
-  import { useGuideArticles, type GuideArticle } from './guideArticles';
+  import { useGuideArticles } from './guideArticles';
   import { groupHelpArticles, normalizeHelpSection, type HelpArticle, type HelpSectionGroup } from './helpCatalog';
 
   type HelpOutlineItem = {
@@ -437,16 +434,11 @@
   const helpInfo: HelpArticle = { id: '', title: '', content: '' };
   const node = ref<HelpArticle>(helpInfo);
   const published = ref<HelpArticle[]>([]);
-  const { guides, checking, failure, denied, check, refresh: refreshGuides, owner } = useGuideArticles();
+  const { guides, checking, failure, refresh: refreshGuides, owner } = useGuideArticles();
   const checkHint = useLoadingHint(() => checking.value, 'help.loading');
   const serverOptions = computed<HelpArticle[]>(() => [...guides.value, ...published.value]);
   const activeGuide = computed(() => guides.value.find((a) => String(a.id) === checkId.value));
   const guideRoute = computed(() => routeArticleId().startsWith('ai-guide-'));
-  function tryGuide(article: GuideArticle) {
-    isAssistantOpen.value = false;
-    void check(article, () => checkId.value === String(article.id) && routeArticleId() === checkId.value);
-  }
-
   const bookmark = bookmarkStore();
   const isCompactHelpLayout = computed(() => bookmark.isMobileDevice);
   const checkId = ref('');

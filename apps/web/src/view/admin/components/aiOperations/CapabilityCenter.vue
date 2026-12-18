@@ -8,7 +8,6 @@
     :subtitle="label('root')"
   >
     <template #actions>
-      <BButton type="text" trailing-chevron @click="go('aiEvaluations')">{{ label('reports') }}</BButton>
       <BButton
         :leading-icon="icon.infrastructure.refresh"
         :disabled="action !== null"
@@ -90,7 +89,7 @@
               </div>
               <div class="actions">
                 <BButton
-                  v-if="choices(current, true).length"
+                  v-if="changeEntry(current, true)"
                   type="ghost"
                   tone="danger"
                   :leading-icon="icon.ai.pause"
@@ -100,7 +99,7 @@
                 >
                 <BButton
                   v-if="current.scopes.some((s) => s.stopped)"
-                  :disabled="busy || !choices(current, false).length"
+                  :disabled="busy || !changeEntry(current, false)"
                   :leading-icon="icon.ai.play"
                   @click="open(false, $event)"
                   >{{ label('restore') }}</BButton
@@ -182,10 +181,6 @@
                 ><h4 v-if="current.usage">{{ label('usage') }}</h4
                 ><small>{{ usage }}</small></div
               >
-              <div
-                ><h4>{{ label('tests') }}</h4
-                ><small>{{ current.tests || label('noTests') }}</small></div
-              >
               <div v-if="history.length"
                 ><h4>{{ label('recent') }}</h4>
                 <div v-for="h in history" :key="h.revision" class="row"
@@ -195,12 +190,6 @@
                   ></div
                 >
               </div>
-              <BButton
-                type="text"
-                trailing-chevron
-                @click="go('aiEvaluations', { case: current.tests.split(' ')[0] })"
-                >{{ label('reports') }}</BButton
-              >
             </template>
             <div class="bar bottom">
               <small>{{ label('version', { n: data.revision }) }}</small>
@@ -208,17 +197,10 @@
                 label('mcpRecords')
               }}</BButton>
               <BButton
-                v-else-if="kind(current) === 'policy'"
+                v-else-if="kind(current) === 'skill'"
                 type="text"
                 trailing-chevron
-                @click="go('assistantAdmin')"
-                >{{ label('manage') }}</BButton
-              >
-              <BButton
-                v-else
-                type="text"
-                trailing-chevron
-                @click="go('agentLog', { capability: kind(current) === 'skill' ? code(current) : 'assistant_turn' })"
+                @click="go('agentLog', { capability: code(current) })"
                 >{{ label('records') }}</BButton
               >
             </div>
@@ -251,7 +233,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import CapabilityDrawer from './CapabilityDrawer.vue';
-  import { useCenter, usePages, matches, kind, tone, code, choices, type Catalog, type Capability } from './centers';
+  import { useCenter, usePages, matches, kind, tone, code, changeEntry, type Catalog, type Capability } from './centers';
   const initial = { category: 'all', domain: 'all', entry: 'all', state: 'all', term: '' };
   const filters = reactive({ ...initial });
   const selectKeys = ['domain', 'entry', 'state'] as const,
@@ -277,7 +259,7 @@
   const current = computed(() => filtered.value.find((i) => i.id === selected.value));
   const managed = computed(() => current.value?.scopes.some((s) => s.managed));
   const shared = computed(() =>
-    ['mcp:create_todo', 'mcp:save_todo_plan', 'flow:save_todo', 'flow:ai_create_todo'].includes(selected.value),
+    ['mcp:create_todo', 'mcp:save_todo_plan', 'flow:ai_create_todo'].includes(selected.value),
   );
   const history = computed(() => data.value?.history.filter((h) => h.target.startsWith(selected.value + '/')) ?? []);
   const usage = computed(() => {
@@ -292,7 +274,7 @@
   });
   const tabs = computed(() => ['overview', 'contract', 'links', 'checks'].map((key) => ({ key, label: label(key) })));
   const categories = computed(() =>
-    ['all', 'tool', 'mcp', 'skill', 'flow', 'policy'].map((key) => ({
+    ['all', 'mcp', 'skill', 'flow'].map((key) => ({
       key,
       label: label(key) + (key === 'all' ? '' : '  ' + rows.value.filter((i) => kind(i) === key).length),
     })),
@@ -305,7 +287,7 @@
   }
   const options = computed(() => ({
     domain: optionsFor('domain', [...new Set(rows.value.map((i) => i.domain))]),
-    entry: optionsFor('entry', ['assistant', 'mcp', 'page', 'sharedWrite', 'internal']),
+    entry: optionsFor('entry', ['mcp', 'page', 'sharedWrite', 'internal']),
     state: optionsFor('state', ['enabled', 'partial', 'stopped', 'blocked']),
   }));
   function select(id: string, show = true) {

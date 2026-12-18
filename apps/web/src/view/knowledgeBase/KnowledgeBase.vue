@@ -263,7 +263,7 @@ import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
 import { useMobileTopBar } from '@/composables/useMobileTopBar';
 import { useMobileLayout } from '@/composables/useMobileLayout';
 import { createPageReturn } from '@/utils/pageReturn';
-import { useAssistantRoot } from '../admin/components/aiOperations/assistantRoot';
+import { useAiRoot } from '../admin/components/aiOperations/aiRoot';
 import { useReportLabels } from '../admin/components/aiOperations/useReport';
 import Alert from '@/components/base/BasicComponents/BModal/Alert';
 import BChip from '@/components/base/BasicComponents/BChip.vue';
@@ -286,7 +286,7 @@ const { t } = useI18n();
 const router = useRouter();
 const route = useRoute();
 const mobile = useMobileLayout(),
-  root = useAssistantRoot(),
+  root = useAiRoot(),
   { label } = useReportLabels();
 const exit = createPageReturn(router, '/admin');
 const tab = ref('list'),

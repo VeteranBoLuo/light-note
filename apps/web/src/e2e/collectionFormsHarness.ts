@@ -417,7 +417,7 @@ const router = createRouter({
     {
       path: '/f/:publicId',
       name: 'publicCollectionForm',
-      meta: { publicStandalone: true, hideAiAssistant: true, seoIndexable: false },
+      meta: { publicStandalone: true, seoIndexable: false },
       component: PublicForm,
     },
   ],

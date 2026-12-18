@@ -4,7 +4,7 @@ import { costSlices, usageDays, useModelUsage } from './modelUsage';
 
 const root = ref('owner');
 const request = vi.fn();
-vi.mock('./assistantRoot', () => ({ useAssistantRoot: () => root }));
+vi.mock('./aiRoot', () => ({ useAiRoot: () => root }));
 vi.mock('./centers', () => ({ centerRequest: (...args: unknown[]) => request(...args) }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/composables/useMobileLayout', () => ({ useMobileLayout: () => ref(false) }));

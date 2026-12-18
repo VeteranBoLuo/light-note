@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { useMobileLayout } from '@/composables/useMobileLayout';
 import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
 import { centerRequest } from './centers';
-import { useAssistantRoot } from './assistantRoot';
+import { useAiRoot } from './aiRoot';
 
 type Totals = {
   id: string;
@@ -54,7 +54,7 @@ type Usage = Page & {
   abilitiesFilter: { id: string; label: string }[];
   rules: number[];
   models: { provider: string | null; model: string | null; calls: number; priced: number; cost: number }[];
-  policy: { allowed: string[]; assistant: string; history: number; output: number; limit: number | null };
+  policy: { allowed: string[] };
 };
 type Balance = { available: boolean; amount: string | null; currency: string; stale: boolean; fetchedAt: string };
 
@@ -74,7 +74,7 @@ export function usageDays(rows: Usage['daily']) {
   }));
 }
 export function useModelUsage() {
-  const root = useAssistantRoot(),
+  const root = useAiRoot(),
     router = useRouter(),
     mobile = useMobileLayout();
   const data = shallowRef<Usage | null>(null),

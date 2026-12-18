@@ -21,7 +21,6 @@ describe('官网与应用入口路由', () => {
     const resolved = router.resolve('/browser-extension');
     expect(resolved.name).toBe('browserExtensionLanding');
     expect(resolved.meta.publicStandalone).toBe(true);
-    expect(resolved.meta.hideAiAssistant).toBe(true);
     expect(resolved.meta.seoIndexable).toBe(true);
     expect(resolved.meta.canonicalPath).toBe('/browser-extension');
   });
@@ -108,7 +107,6 @@ describe('官网与应用入口路由', () => {
     const resolved = router.resolve('/share/note?page=child#token=secret');
     expect(resolved.name).toBe('noteShare');
     expect(resolved.meta.publicStandalone).toBe(true);
-    expect(resolved.meta.hideAiAssistant).toBe(true);
     expect(resolved.meta.seoIndexable).toBe(false);
     expect(resolved.meta.mobileTopBar).toBe(false);
     expect(resolved.path).toBe('/share/note');

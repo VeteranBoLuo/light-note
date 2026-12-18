@@ -17,8 +17,6 @@ const state = params.get('state') || 'default';
 const theme = params.get('theme') === 'night' ? 'night' : 'day';
 const locale = params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN';
 const LINKED_EXECUTION_ID = '7bc4f1a8-0d1e-4c60-a9d3-1974332a7c4d';
-const FIRST_EXECUTION_ID = '482c1173-ef0b-4129-a11f-9f24804e84d1';
-const assistant = params.get('assistant');
 const now = Date.now();
 const requestCounts = new Map<string, number>();
 
@@ -79,93 +77,9 @@ function executionFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function assistantExecution(id: string) {
-  const initial = id === FIRST_EXECUTION_ID;
-  const pending = !initial && assistant === 'pending';
-  return executionFixture({
-    id,
-    surface: 'assistant',
-    actionId: 'other',
-    labelKey: 'otherAiAction',
-    module: 'other',
-    billingRuleVersion: 4,
-    providerCallCount: 1,
-    providerTokens: initial ? 572 : pending ? 0 : assistant === 'excess' ? 1136 : 1116,
-    chargedTokens: initial || pending ? 0 : 1116,
-    platformCoveredTokens: initial ? 572 : 0,
-    durationMs: initial ? 1200 : 2400,
-    usageComplete: !pending,
-    settlementAttention: pending,
-    ...(assistant === 'blocked'
-      ? {
-          status: 'failed',
-          providerCallCount: 0,
-          providerTokens: 0,
-          chargedTokens: 0,
-          platformCoveredTokens: 0,
-          quotaSettlementStatus: 'not_used',
-        }
-      : {}),
-  });
-}
-
-function assistantDetail(id: string) {
-  const execution = assistantExecution(id);
-  if (assistant === 'blocked') return { execution, calls: [] };
-  const waiting = assistant === 'waiting';
-  const pending = assistant === 'pending';
-  const initial = id === FIRST_EXECUTION_ID;
-  const attempts = (waiting ? [FIRST_EXECUTION_ID] : [FIRST_EXECUTION_ID, LINKED_EXECUTION_ID]).map(
-    (executionId, i) => ({
-      executionId,
-      action: i ? 'clarify' : 'start',
-      outcome: i ? 'delivered' : 'clarification',
-      calls: 1,
-      chargedTokens: assistantExecution(executionId).chargedTokens,
-      heldTokens: i && pending ? 1800 : 0,
-      accounting: !i ? 'reconciled' : pending ? 'pending' : assistant === 'issue' ? 'discrepancy' : 'reconciled',
-      expectedTokens: i ? 1116 : 0,
-      ...(i && assistant === 'excess' ? { excessTokens: 20 } : {}),
-    }),
-  );
-  return {
-    execution,
-    assistantTrace: {
-      taskId: '6a21de12-244b-4d02-9400-6fd4e22fc731',
-      taskVersion: attempts.length,
-      state: waiting ? 'waiting' : 'completed',
-      policyRevision: 3,
-      calls: attempts.length,
-      tokenLimit: 5000,
-      chargedTokens: waiting || pending ? 0 : 1116,
-      heldTokens: pending ? 1800 : 0,
-      attempts,
-    },
-    calls: [
-      {
-        sequenceNo: 1,
-        stageType: 'model_generation',
-        provider: 'deepseek',
-        model: 'deepseek-v4-flash',
-        status: 'success',
-        usageStatus: execution.usageComplete ? 'reported' : 'missing',
-        promptTokens: initial ? 540 : 1012,
-        completionTokens: initial ? 32 : assistant === 'excess' ? 124 : 104,
-        totalTokens: execution.providerTokens,
-        durationMs: execution.durationMs,
-        billingScope: initial ? 'platform' : 'user',
-      },
-    ],
-  };
-}
-
 function executionItems() {
   return [
-    ...(assistant
-      ? [assistantExecution(LINKED_EXECUTION_ID), assistantExecution(FIRST_EXECUTION_ID)].slice(
-          assistant === 'waiting' ? 1 : 0,
-        )
-      : [executionFixture()]),
+    executionFixture(),
     executionFixture({
       id: '2250b34d-2260-4f07-98f3-d387e0e91cd4',
       requestId: 'request-bookmark-summary-002',
@@ -429,7 +343,6 @@ function overviewFixture() {
 }
 
 function detailFixture(executionId: string) {
-  if (assistant && [LINKED_EXECUTION_ID, FIRST_EXECUTION_ID].includes(executionId)) return assistantDetail(executionId);
   const execution = executionItems().find((item) => item.id === executionId) || executionItems()[0];
   if (params.get('diagnostics') === 'bookmark')
     return {
@@ -583,8 +496,7 @@ const router = createRouter({
   history: createMemoryHistory(),
   routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
 });
-const linked = assistant === 'waiting' ? FIRST_EXECUTION_ID : LINKED_EXECUTION_ID;
-await router.push(state === 'detail' ? `/admin/agentLog?executionId=${linked}` : '/admin/agentLog');
+await router.push(state === 'detail' ? `/admin/agentLog?executionId=${LINKED_EXECUTION_ID}` : '/admin/agentLog');
 
 const pinia = createPinia();
 const app = createApp(AiOperationsCenterHarness);

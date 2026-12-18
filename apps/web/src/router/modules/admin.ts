@@ -123,20 +123,12 @@ const adminRouter: RouteRecordRaw[] = [
         component: () => import('@/view/admin/components/aiOperations/AiOperationsCenter.vue'),
       },
       {
-        path: 'assistantAdmin',
-        component: () => import('@/view/admin/components/aiOperations/AssistantManagement.vue'),
-      },
-      {
         path: 'aiCapabilities',
         component: () => import('@/view/admin/components/aiOperations/CapabilityCenter.vue'),
       },
       {
         path: 'aiUsage',
         component: () => import('@/view/admin/components/aiOperations/ModelUsage.vue'),
-      },
-      {
-        path: 'aiEvaluations',
-        component: () => import('@/view/admin/components/aiOperations/EvaluationCenter.vue'),
       },
       {
         path: 'agentAccess',
@@ -248,11 +240,6 @@ const adminRouter: RouteRecordRaw[] = [
     component: () => import('@/view/admin/components/aiOperations/AiOperationsCenter.vue'),
   },
   {
-    path: 'assistantAdmin',
-    meta: MOBILE_ADMIN_META,
-    component: () => import('@/view/admin/components/aiOperations/AssistantManagement.vue'),
-  },
-  {
     path: 'aiCapabilities',
     meta: MOBILE_ADMIN_META,
     component: () => import('@/view/admin/components/aiOperations/CapabilityCenter.vue'),
@@ -261,11 +248,6 @@ const adminRouter: RouteRecordRaw[] = [
     path: 'aiUsage',
     meta: MOBILE_ADMIN_META,
     component: () => import('@/view/admin/components/aiOperations/ModelUsage.vue'),
-  },
-  {
-    path: 'aiEvaluations',
-    meta: MOBILE_ADMIN_META,
-    component: () => import('@/view/admin/components/aiOperations/EvaluationCenter.vue'),
   },
   {
     path: 'agentAccess',

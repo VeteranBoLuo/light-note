@@ -287,10 +287,10 @@
   import AgentAccessRecords from './AgentAccessRecords.vue';
 
   import { useRouter } from 'vue-router';
-  import { useAssistantRoot } from '../aiOperations/assistantRoot';
+  import { useAiRoot } from '../aiOperations/aiRoot';
   import { useReportLabels } from '../aiOperations/useReport';
   import McpQuality from './McpQuality.vue';
-  const root = useAssistantRoot(),
+  const root = useAiRoot(),
     router = useRouter(),
     { label } = useReportLabels();
   const section = ref('access'),

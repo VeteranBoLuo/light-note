@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useMobileLayout } from '@/composables/useMobileLayout';
 import { apiBasePost } from '@/http/request';
-import { useAssistantRoot } from './assistantRoot';
+import { useAiRoot } from './aiRoot';
 
 export type Scope = { entry: string; managed: boolean; stopped: boolean; blocked: string };
 export type Capability = {
@@ -15,7 +15,6 @@ export type Capability = {
   input: unknown;
   output: unknown;
   errors?: string[];
-  tests: string;
   links: string[];
   guard: string;
   state: string;
@@ -28,33 +27,10 @@ export type Catalog = {
   items: Capability[];
   history: { revision: number; target: string; operator: string; reason: string; time: number }[];
 };
-export type Case = {
-  id: string;
-  title: string;
-  expected: string;
-  actual: string;
-  status: 'passed' | 'mismatch' | 'missing';
-};
-export type Report = {
-  batch: string;
-  browserBatch: string;
-  isolatedAutomatic?: boolean;
-  date: string;
-  stage: string;
-  build: string;
-  hashes: Record<string, string>;
-  cases: Case[];
-};
 export const kind = (row: Capability) => row.id.split(':')[0];
 export const code = (row: Capability) => row.id.split(':')[1];
 export const tone = (status: string) =>
-  status === 'enabled' || status === 'passed'
-    ? 'success'
-    : status === 'stopped' || status === 'mismatch'
-      ? 'danger'
-      : status === 'partial'
-        ? 'pending'
-        : 'neutral';
+  status === 'enabled' ? 'success' : status === 'stopped' ? 'danger' : status === 'partial' ? 'pending' : 'neutral';
 export function matches(
   item: Capability,
   filters: { category: string; term: string; domain: string; entry: string; state: string },
@@ -68,16 +44,13 @@ export function matches(
     [item.id, item.title, item.description].some((s) => s.toLowerCase().includes(term.trim().toLowerCase()))
   );
 }
-export function choices(item: Capability, stop: boolean) {
-  const available = item.scopes
-    .filter((s) => s.managed && s.stopped !== stop && (stop || !s.blocked))
-    .map((s) => s.entry);
-  const sets = available.map((e) => [e]);
-  if (available.length > 1) sets.push(available);
-  return sets;
+export function changeEntry(item: Capability, stop: boolean) {
+  const [scope] = item.scopes;
+  if (item.scopes.length !== 1 || !scope.managed || scope.stopped === stop || (!stop && scope.blocked)) return '';
+  return scope.entry;
 }
 export async function centerRequest<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
-  const result = await apiBasePost('/api/admin/ai-operations/assistant/' + path, body, { silent: true });
+  const result = await apiBasePost('/api/admin/ai-operations/' + path, body, { silent: true });
   if (result?.status !== 200 || !result.data) throw result;
   return result.data;
 }
@@ -86,7 +59,7 @@ export function useCenterLabel() {
   return (k: string, args: Record<string, string | number> = {}) => t('aiCenter.' + k, args);
 }
 export function useCenter<T>(path: string, clear: () => void) {
-  const root = useAssistantRoot(),
+  const root = useAiRoot(),
     data = shallowRef<T | null>(null),
     busy = ref(false),
     failed = ref(false);

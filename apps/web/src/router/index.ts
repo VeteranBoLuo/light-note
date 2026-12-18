@@ -51,7 +51,6 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '公开收集',
       publicStandalone: true,
-      hideAiAssistant: true,
       seoIndexable: false,
       mobileTopBar: false,
     },
@@ -137,7 +136,6 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '轻笺 · 随手收 — 浏览器扩展',
       publicStandalone: true,
-      hideAiAssistant: true,
       seoIndexable: true,
       canonicalPath: '/browser-extension',
     },
@@ -149,7 +147,6 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '授权轻笺浏览器插件',
       seoIndexable: false,
-      hideAiAssistant: true,
     },
     path: '/extension/authorize',
     name: 'extensionAuthorize',
@@ -181,7 +178,6 @@ export const routes: RouteRecordRaw[] = [
     meta: {
       title: '分享笔记',
       publicStandalone: true,
-      hideAiAssistant: true,
       seoIndexable: false,
       mobileTopBar: false,
     },

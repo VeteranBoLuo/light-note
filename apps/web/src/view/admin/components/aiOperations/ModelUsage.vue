@@ -126,15 +126,6 @@
               ><small>{{ l('allow') }}</small
               >{{ data.policy.allowed.join(' · ') }}</div
             >
-            <div class="row"
-              ><small>{{ l('assistant') }}</small
-              >{{ data.policy.assistant }}</div
-            >
-            <p>{{ l('limits', data.policy) }}</p>
-            <div class="row"
-              ><small>{{ l('budget') }}</small
-              >{{ data.policy.limit ? num(data.policy.limit) + ' Token' : l('closed') }}</div
-            >
           </div>
           <div v-if="data.models.length" class="panel"
             ><h3>{{ l('models') }}</h3>
@@ -273,11 +264,9 @@
   } = useModelUsage();
   const l = (key: string, args: Record<string, unknown> = {}) => t('modelUsage.' + key, args);
   const action = (a: { label: string; ability?: string; id?: string }) =>
-    a.label === 'assistant'
-      ? l('assistant')
-      : a.label === 'otherAiAction' || !te('settings.ai.usage.actions.' + a.label)
-        ? a.ability || a.id || l('other')
-        : t('settings.ai.usage.actions.' + a.label);
+    a.label === 'otherAiAction' || !te('settings.ai.usage.actions.' + a.label)
+      ? a.ability || a.id || l('other')
+      : t('settings.ai.usage.actions.' + a.label);
   const num = (n: number) => n.toLocaleString(locale.value);
   const money = (n: number) =>
     '¥ ' + n.toLocaleString(locale.value, { minimumFractionDigits: 2, maximumFractionDigits: 6 });

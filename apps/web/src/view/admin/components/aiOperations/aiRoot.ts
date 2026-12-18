@@ -2,7 +2,7 @@ import { computed } from 'vue';
 import { useUserStore } from '@/store';
 import { getAdminContextToken } from '@/utils/authStorage';
 
-export function useAssistantRoot() {
+export function useAiRoot() {
   const user = useUserStore();
   return computed(() =>
     user.role === 'root' &&

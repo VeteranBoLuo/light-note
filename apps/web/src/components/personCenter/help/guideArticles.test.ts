@@ -1,19 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createApp, nextTick, ref, shallowRef } from 'vue';
-import { guideArticle, useGuideArticles } from './guideArticles';
-import type { GuideScene } from '@/api/assistantStatus';
+import { createApp, nextTick, reactive } from 'vue';
+import { useGuideArticles } from './guideArticles';
 
-const owner = ref('A'),
-  read = vi.fn(),
-  launch = vi.fn(() => true);
-vi.mock('@/api/assistantStatus', () => ({ assistantGuide: (signal: AbortSignal) => read(signal) }));
-vi.mock('@/components/assistant/guide', () => ({ useGuideBridge: () => ({ owner, launch: shallowRef(launch) }) }));
+const user = reactive({ id: 'A', role: 'user', adminPreview: false });
+const read = vi.fn();
+vi.mock('@/store/useUser', () => ({ default: () => user }));
+vi.mock('@/utils/authStorage', () => ({ getAdminContextToken: () => '' }));
+vi.mock('@/composables/useAiSkillAvailability', () => ({ loadFeatureState: () => read() }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-const scene: GuideScene = { key: 'extract', entry: 'assistant', confirm: true };
+const state = {
+  kernelEnabled: true,
+  skills: { note: true },
+  availableSkills: [{ id: 'note.explain_excerpt' }, { id: 'note.transform_text' }],
+};
 let app: ReturnType<typeof createApp>;
 async function mount() {
   let view!: ReturnType<typeof useGuideArticles>;
-  read.mockResolvedValueOnce([scene]);
   app = createApp({
     setup() {
       view = useGuideArticles();
@@ -26,46 +28,52 @@ async function mount() {
 }
 afterEach(() => {
   app?.unmount();
-  owner.value = 'A';
+  Object.assign(user, { id: 'A', role: 'user', adminPreview: false });
   read.mockReset();
-  launch.mockClear();
   vi.restoreAllMocks();
 });
 
-it('D6 切号取消在途试用，旧响应不能带回问法或重新展示目录', async () => {
-  const pending = Promise.withResolvers<GuideScene[]>();
+it('按已启用的页面能力提供指南、目录和搜索正文', async () => {
+  read
+    .mockResolvedValueOnce(state)
+    .mockResolvedValueOnce({ ...state, availableSkills: state.availableSkills.slice(1) });
   const view = await mount();
-  read.mockReturnValueOnce(pending.promise).mockResolvedValueOnce([]);
-  const trial = view.check(view.guides.value[0]);
-  owner.value = 'B';
-  expect(view.guides.value).toEqual([]);
-  expect(read.mock.calls[1][0].aborted).toBe(true);
-  pending.resolve([scene]);
-  await trial;
-  expect(view.guides.value).toEqual([]);
-  expect(launch).not.toHaveBeenCalled();
+  expect(view.guides.value.map((g) => g.id)).toEqual(['ai-guide-explain', 'ai-guide-title']);
+  expect(view.guides.value[0].content).toContain('aiGuide.explainRun');
+  view.refresh();
+  await nextTick();
+  expect(view.guides.value.map((g) => g.id)).toEqual(['ai-guide-title']);
 });
-it('D6 断网不发请求，重试只传场景标识。关闭写入后旧试用失效', async () => {
-  const view = await mount(),
-    example = view.guides.value[0];
+it.each([{ kernelEnabled: false }, { skills: { note: false } }])('全局或领域关闭时隐藏指南 %o', async (flags) => {
+  read.mockResolvedValue({ ...state, ...flags });
+  expect((await mount()).guides.value).toEqual([]);
+});
+it('切号后旧响应不能恢复目录，预览、访客和未登录不发请求', async () => {
+  const pending = Promise.withResolvers<typeof state>();
+  read.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(null);
+  const view = await mount();
+  user.id = 'B';
+  pending.resolve(state);
+  await nextTick();
+  expect(view.guides.value).toEqual([]);
+  expect(view.failure.value).toBe('failed');
+  user.adminPreview = true;
+  user.role = 'visitor';
+  user.adminPreview = false;
+  user.id = '';
+  user.role = 'user';
+  view.refresh();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(view.failure.value).toBe('');
+});
+it('断网不发请求，恢复后可重新加载', async () => {
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  await view.check(example);
-  expect(read).toHaveBeenCalledTimes(1);
-  expect(view.failure.value).toBeTruthy();
-  online.mockReturnValue(true);
-  read.mockResolvedValueOnce([scene]).mockResolvedValueOnce([{ ...scene, confirm: false }]);
-  await view.check(example);
-  expect(launch).toHaveBeenCalledWith('extract');
-  await view.check(example);
-  expect(launch).toHaveBeenCalledTimes(1);
-  expect(view.denied.value).toBe(example.id);
-  expect(view.guides.value[0].steps).toHaveLength(2);
-  expect(view.guides.value[0].fee).not.toContain('saveFee');
-});
-it('页面专项只说明原有入口，助手场景已离开时不打开', async () => {
   const view = await mount();
-  read.mockResolvedValueOnce([scene]);
-  await view.check(view.guides.value[0], () => false);
-  expect(launch).not.toHaveBeenCalled();
-  expect(guideArticle({ key: 'title', entry: 'page', confirm: false }, (k) => k).prompt).toBe('');
+  expect(view.failure.value).toBe('failed');
+  expect(read).not.toHaveBeenCalled();
+  online.mockReturnValue(true);
+  read.mockResolvedValue(state);
+  window.dispatchEvent(new Event('online'));
+  await nextTick();
+  expect(view.guides.value).toHaveLength(2);
 });

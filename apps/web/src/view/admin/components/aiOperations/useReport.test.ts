@@ -5,7 +5,7 @@ import { useReport } from './useReport';
 const owner = ref('root');
 const post = vi.fn();
 vi.mock('@/http/request', () => ({ apiBasePost: (...args: unknown[]) => post(...args) }));
-vi.mock('./assistantRoot', () => ({ useAssistantRoot: () => owner }));
+vi.mock('./aiRoot', () => ({ useAiRoot: () => owner }));
 
 describe('Root 统计报告', () => {
   let scope = effectScope();
