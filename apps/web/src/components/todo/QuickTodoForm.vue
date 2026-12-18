@@ -4,7 +4,6 @@
       <span>{{ t('inbox.todoTitle') }}</span>
       <small v-if="!mobile">{{ t('inbox.quickTodoEnterHint') }}</small>
       <BInput
-        ref="titleInput"
         v-model:value="title"
         height="44px"
         :maxlength="200"
@@ -117,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, ref, watch } from 'vue';
+  import { computed, reactive, ref, toRefs, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
@@ -126,21 +125,21 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BTimePicker from '@/components/base/BasicComponents/BTimePicker.vue';
-  import type { TodoCreateInitialValues, TodoPriority, TodoQuickReminderPreset } from '@/api/todoApi';
+  import type { TodoCreateInitialValues, TodoQuickReminderPreset } from '@/api/todoApi';
   import { dueForTodoDatePreset, todoNowInTimezone } from '@/utils/todoPlanning';
+  import { createQuickTodoDraft } from './todoDraftNormalizer';
 
-  type DuePreset = 'none' | 'today' | 'tomorrow' | 'week';
+  type DuePreset = ReturnType<typeof createQuickTodoDraft>['duePreset'];
 
   const props = withDefaults(
     defineProps<{
       saving?: boolean;
-      resetKey?: number;
+      draft?: ReturnType<typeof createQuickTodoDraft>;
       mobile?: boolean;
       reminderPresetsEnabled?: boolean;
     }>(),
     {
       saving: false,
-      resetKey: 0,
       mobile: false,
       reminderPresetsEnabled: true,
     },
@@ -150,12 +149,9 @@
     details: [payload: TodoCreateInitialValues & { title: string }];
   }>();
   const { t } = useI18n();
-  const titleInput = ref<InstanceType<typeof BInput> | null>(null);
-  const title = ref('');
-  const priority = ref<TodoPriority>(1);
-  const duePreset = ref<DuePreset>('none');
-  const reminderPreset = ref<TodoQuickReminderPreset>('none');
-  const dailyReminderTime = ref('09:00');
+  const { title, priority, duePreset, reminderPreset, dailyReminderTime } = toRefs(
+    props.draft ?? reactive(createQuickTodoDraft()),
+  );
   const validationClock = ref(Date.now());
 
   const dueOptions = computed<Array<{ value: DuePreset; label: string }>>(() => [
@@ -185,10 +181,6 @@
   });
   const canSubmit = computed(() => Boolean(title.value.trim()) && !props.saving && !quickReminderError.value);
 
-  watch(
-    () => props.resetKey,
-    () => reset(),
-  );
   watch(duePreset, (value) => {
     validationClock.value = Date.now();
     if (value === 'none' && reminderPreset.value === 'before_due_1h') reminderPreset.value = 'none';
@@ -219,15 +211,6 @@
 
   function onDailyReminderOpenChange(open: boolean) {
     if (open) reminderPreset.value = 'daily';
-  }
-
-  function reset() {
-    title.value = '';
-    priority.value = 1;
-    duePreset.value = 'none';
-    reminderPreset.value = 'none';
-    dailyReminderTime.value = '09:00';
-    void nextTick(() => titleInput.value?.focus());
   }
 </script>
 

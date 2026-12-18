@@ -1,9 +1,12 @@
+import { discardQuickEditorDraft, quickCaptureOwner, readQuickEditorDraft } from '@/utils/quickCaptureEditor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import zhCN from '@/i18n/locales/zh-CN';
 import { apiBasePost } from '@/http/request';
 import { preflightBookmarkUrl } from '@/composables/useBookmarkUrlResolution';
+import Alert from '@/components/base/BasicComponents/BModal/Alert';
+import { createTodoPlanV2, previewTodoPlanV2 } from '@/api/todoApi';
 import { executeAiSkill } from '@/api/aiSkillApi';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 const account = reactive({ id: 'capture-test-user', adminContext: null });
@@ -62,17 +65,21 @@ vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
 
 // 外壳透传，输入与页签保留真实组件来验证事件链。
 vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: { name: 'BModalStub', props: ['visible'], template: '<div v-show="visible" class="shell"><slot /></div>' },
+  default: {
+    name: 'BModalStub',
+    props: ['visible'],
+    template: '<div v-show="visible" class="shell"><slot name="headerActions" /><slot /></div>',
+  },
 }));
 vi.mock('@/components/base/BasicComponents/BDrawer.vue', () => ({
-  default: { name: 'BDrawerStub', template: '<div><slot /></div>' },
+  default: { name: 'BDrawerStub', template: '<div class="shell"><slot name="header-actions" /><slot /></div>' },
 }));
 
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<i />' },
 }));
-vi.mock('@/components/todo/QuickTodoForm.vue', () => ({
-  default: { name: 'QuickTodoFormStub', template: '<div />' },
+vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({
+  default: { alert: vi.fn(), destroy: vi.fn() },
 }));
 vi.mock('@/components/todo/TodoEditorModal.vue', () => ({
   default: { name: 'TodoEditorModalStub', template: '<div />' },
@@ -98,7 +105,12 @@ function mount() {
   const visible = ref(true);
   const captured = vi.fn();
   const app = createApp({
-    render: () => h(QuickCaptureModal, { visible: visible.value, onCaptured: captured }),
+    render: () =>
+      h(QuickCaptureModal, {
+        visible: visible.value,
+        onCaptured: captured,
+        'onUpdate:visible': (value: boolean) => (visible.value = value),
+      }),
   });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } }));
   // 模板用了 v-click-log,不注册会在挂载时报未知指令
@@ -142,6 +154,27 @@ afterEach(() => {
 });
 
 describe('快速添加 · 正式创建笔记', () => {
+  it('仅有标题也能带草稿继续，交接只导航一次，不提前保存', async () => {
+    const { host, captured } = mount();
+    expect(host.querySelector('.capture-formal-note')?.textContent).toContain('选格式或模板');
+    const input = host.querySelector<HTMLInputElement>('#quick-note-title')!;
+    input.value = '旅行清单';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect(host.querySelector('.capture-formal-note')?.textContent).toContain('另建一篇');
+    const editor = host.querySelector<HTMLButtonElement>('.capture-handoff button')!;
+    editor.click();
+    editor.click();
+    await nextTick();
+    expect(push).toHaveBeenCalledTimes(1);
+    const { path, query } = push.mock.calls[0][0];
+    expect(path).toBe('/noteLibrary/add');
+    const owner = quickCaptureOwner(account);
+    expect(readQuickEditorDraft(query.captureDraft, owner)).toMatchObject({ title: '旅行清单', content: '' });
+    expect(captured).not.toHaveBeenCalled();
+    discardQuickEditorDraft(query.captureDraft, owner);
+  });
+
   it.each(['cancel', 'back', 'failed'])('%s 后恢复原笔记，不把内容带入新笔记', async (action) => {
     const { host, visible, captured } = mount();
     expect(host.querySelector('.capture-handoff')).toBeNull();
@@ -178,6 +211,148 @@ describe.each([false, true])('快速添加类型选择 · mobile=%s', (isMobile)
   beforeEach(() => {
     layout.isMobile = isMobile;
     layout.isDesktop = !isMobile;
+  });
+
+  function closePanel(host: HTMLElement) {
+    host.querySelector('.shell')!.dispatchEvent(new Event('close'));
+  }
+
+  it('关闭后仅桌面端同页恢复入口焦点', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    try {
+      opener.focus();
+      const { host } = mount();
+      opener.blur();
+      closePanel(host);
+      await nextTick();
+      expect(document.activeElement === opener).toBe(!isMobile);
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it.each(['title', 'body'])('关闭前保护单独填写的 %s，取消后保留，明确放弃才清空', async (field) => {
+    const { host, visible } = mount();
+    const selector = field === 'title' ? '#quick-note-title' : '#capture-note';
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    input.value = '还在编辑';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    input.focus();
+    closePanel(host);
+    closePanel(host);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    input.blur();
+    vi.mocked(Alert.alert).mock.calls[0][0].onCancel();
+    await nextTick();
+    expect(document.activeElement === input).toBe(!isMobile);
+    expect(visible.value).toBe(true);
+    expect(input.value).toBe('还在编辑');
+    host.querySelector<HTMLElement>('.capture-tab-label.is-bookmark')!.click();
+    await nextTick();
+    closePanel(host);
+    vi.mocked(Alert.alert).mock.calls[1][0].onOk();
+    await nextTick();
+    expect(visible.value).toBe(false);
+    visible.value = true;
+    await nextTick();
+    expect(host.querySelector<HTMLInputElement>(selector)?.value).toBe('');
+    closePanel(host);
+    expect(visible.value).toBe(false);
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+    expect(noteRequests()).toHaveLength(0);
+  });
+
+  it('跳转到待整理前也能取消，确认后只跳转一次', async () => {
+    const { host, visible } = mount();
+    await pasteText(host, '未保存');
+    const target = host.querySelector<HTMLButtonElement>('.capture-target')!;
+    target.click();
+    vi.mocked(Alert.alert).mock.calls[0][0].onCancel();
+    expect(push).not.toHaveBeenCalled();
+    expect(visible.value).toBe(true);
+    target.click();
+    vi.mocked(Alert.alert).mock.calls[1][0].onOk();
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(visible.value).toBe(false);
+  });
+
+  it('保存过程中不关闭，保存完成后直关，旧账号的确认不能关闭新面板', async () => {
+    const { host, visible } = mount();
+    await pasteText(host, '之前的笔记');
+    closePanel(host);
+    const stale = vi.mocked(Alert.alert).mock.calls[0][0];
+    account.id = 'other-owner';
+    await nextTick();
+    expect(Alert.destroy).toHaveBeenCalled();
+    visible.value = true;
+    await nextTick();
+    await pasteText(host, '新的笔记');
+    stale.onOk();
+    expect(visible.value).toBe(true);
+    let finish!: (result: any) => void;
+    vi.mocked(apiBasePost).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await clickSave(host);
+    closePanel(host);
+    expect(visible.value).toBe(true);
+    finish({ status: 200, data: { id: 'new' } });
+    await vi.waitFor(() => expect(host.querySelector('.capture-success')).not.toBeNull());
+    closePanel(host);
+    expect(visible.value).toBe(false);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('待办跨页签和创建失败时保留选项，成功继续添加和关闭重开都恢复默认值', async () => {
+    inbox.quickCaptureType = 'todo';
+    const { host, visible, captured } = mount();
+    const title = () => host.querySelector<HTMLInputElement>('.quick-todo-form__title input')!;
+    const click = async (selector: string) => {
+      host.querySelector<HTMLElement>(selector)!.click();
+      await nextTick();
+    };
+    const fill = () => {
+      title().value = '准备材料';
+      title().dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    fill();
+    await click('.quick-todo-form__date-options button:nth-child(3)');
+    await click('.quick-todo-form__reminder-options button:nth-child(2)');
+    if (!isMobile) await click('.quick-todo-form__priority-options [role="radio"]');
+    await click('.capture-tab-label.is-note');
+    await click('.capture-tab-label.is-todo');
+    expect(title().value).toBe('准备材料');
+    expect(host.querySelector('.quick-todo-form__date-options .is-active')?.textContent).toContain('明天');
+    expect(host.querySelector('.quick-todo-form__reminder-options .is-active')?.textContent).toContain('截止前');
+    if (!isMobile) expect(host.querySelector('[aria-checked="true"]')?.textContent).toContain('低');
+    vi.mocked(previewTodoPlanV2).mockResolvedValue({ status: 200, data: { previewHash: 'valid' } } as any);
+    vi.mocked(createTodoPlanV2)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 200, data: { todoId: 'saved' } } as any);
+    await click('.quick-todo-form__actions button:last-child');
+    await vi.waitFor(() => expect(message.error).toHaveBeenCalled());
+    expect(title().value).toBe('准备材料');
+    await click('.quick-todo-form__actions button:last-child');
+    await vi.waitFor(() => expect(captured).toHaveBeenCalledWith('todo'));
+    expect(vi.mocked(createTodoPlanV2).mock.calls[0][0]).toEqual(vi.mocked(createTodoPlanV2).mock.calls[1][0]);
+    await click('.capture-success__continue');
+    expect(title().value).toBe('');
+    expect(host.querySelector('.quick-todo-form__date-options button')?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.quick-todo-form__reminder-options button')?.getAttribute('aria-pressed')).toBe('true');
+    fill();
+    await nextTick();
+    expect(title().value).toBe('准备材料');
+    closePanel(host);
+    expect(visible.value).toBe(false);
+    await nextTick();
+    visible.value = true;
+    await nextTick();
+    expect(title().value).toBe('');
   });
 
   it('在工作台打开时阻止浏览器打开文件，关闭和卸载后释放监听', async () => {

@@ -1,6 +1,6 @@
 <template>
   <!-- 快速添加只承担低成本捕获；待办的完整字段转交独立抽屉。 -->
-  <component :is="shellComponent" v-bind="shellProps" @close="close" @update:visible="syncVisible">
+  <component :is="shellComponent" v-bind="shellProps" @close="requestExit()" @update:visible="syncVisible">
     <template v-if="!successText && (!isTodoCapture || pendingShare)" #[targetSlot]>
       <BButton
         class="capture-target"
@@ -8,12 +8,17 @@
         :leading-icon="bookmark.isMobile ? undefined : icon.contextMenu.inbox"
         trailing-chevron
         v-click-log="captureTargetLog"
-        @click="goCaptureTarget"
+        @click="requestExit(goCaptureTarget)"
       >
         {{ captureTargetLabel }}<span v-if="!isTodoCapture && inbox.pendingTotal"> · {{ displayPendingTotal }}</span>
       </BButton>
     </template>
-    <div class="capture-modal" :class="{ 'is-english': locale.startsWith('en') }" @paste="handlePaste">
+    <div
+      class="capture-modal"
+      :inert="!!confirmingExit"
+      :class="{ 'is-english': locale.startsWith('en') }"
+      @paste="handlePaste"
+    >
       <div v-if="!successText" class="capture-intro">
         <span class="capture-folder" aria-hidden="true">
           <span class="capture-folder__leaf"></span>
@@ -59,7 +64,7 @@
           v-if="shareSizeExceeded && canGoToCloudUpload && !fileSelectionTooLarge"
           type="text"
           size="small"
-          @click="goToCloudUpload"
+          @click="requestExit(goToCloudUpload)"
         >
           {{ t('inbox.goToCloudUpload') }}
         </BButton>
@@ -91,11 +96,11 @@
           <QuickTodoForm
             v-if="captureType === 'todo'"
             :saving="submitting"
-            :reset-key="todoFormKey"
+            :draft="quickTodo"
             :mobile="bookmark.isMobile"
             :reminder-presets-enabled="quickReminderPresetsEnabled"
             @submit="submitTodo"
-            @details="openTodoDetails"
+            @details="requestExit(() => openTodoDetails($event))"
           >
             <template v-if="todoDestination" #destination>
               <p class="capture-help">{{ t('inbox.quickTodoDestination') }} · {{ todoDestination }}</p>
@@ -123,7 +128,7 @@
                   :disabled="submitting || openingFormalNote"
                   @click="openFormalNote"
                 >
-                  {{ t('inbox.quickCapturePanels.note.formalCreate') }}
+                  {{ t(hasNoteDraft ? 'inbox.quickCapturePanels.note.anotherNote' : 'inbox.quickCapturePanels.note.formalCreate') }}
                   <SvgIcon :src="icon.ai.sourceExternal" size="14" aria-hidden="true" />
                 </BButton>
               </div>
@@ -200,13 +205,18 @@
                 }}
               </p>
             </div>
-            <div v-if="captureType === 'bookmark' || (captureType === 'note' && content.trim())" class="capture-handoff">
+            <div v-if="captureType === 'bookmark' || (captureType === 'note' && hasNoteDraft)" class="capture-handoff">
               <span class="capture-handoff__icon" aria-hidden="true">
                 <SvgIcon :src="icon.noteDetail.diagramTools.edit" size="20" />
               </span>
               <strong>{{ t(`inbox.quickCapturePanels.${captureType}.editorTitle`) }}</strong>
               <p class="capture-help">{{ t(`inbox.quickCapturePanels.${captureType}.editorHint`) }}</p>
-              <BButton type="secondary" trailing-chevron :disabled="submitting" @click="openFullEditor">
+              <BButton
+                type="secondary"
+                trailing-chevron
+                :disabled="submitting"
+                @click="captureType === 'note' ? openFullEditor() : requestExit(openFullEditor)"
+              >
                 {{ t(`inbox.quickCapturePanels.${captureType}.editorAction`) }}
               </BButton>
             </div>
@@ -220,7 +230,7 @@
                   :title="fileSizeWarningTitle"
                   :description="cloudUploadRecoveryText"
                 />
-                <BButton v-if="canGoToCloudUpload" type="text" size="small" @click="goToCloudUpload">
+                <BButton v-if="canGoToCloudUpload" type="text" size="small" @click="requestExit(goToCloudUpload)">
                   {{ t('inbox.goToCloudUpload') }}
                 </BButton>
               </div>
@@ -363,10 +373,16 @@
           >
         </div>
         <div class="capture-success__actions">
-          <BButton class="capture-success__link" size="small" @click="goInbox">{{ successTargetLabel }}</BButton>
-          <BButton class="capture-success__open" type="primary" size="small" @click="openCapturedResource">{{
-            t('inbox.openCaptured')
+          <BButton class="capture-success__link" size="small" @click="requestExit(goInbox)">{{
+            successTargetLabel
           }}</BButton>
+          <BButton
+            class="capture-success__open"
+            type="primary"
+            size="small"
+            @click="requestExit(openCapturedResource)"
+            >{{ t('inbox.openCaptured') }}</BButton
+          >
           <!-- 从其他应用分享进来时，保存后最常见的下一步是回到原应用，「完成」替代「继续添加」。 -->
           <BButton
             v-if="showShareFinish"
@@ -389,7 +405,7 @@
     :is="formalPicker"
     v-if="formalPicker"
     :visible="formalPickerVisible"
-    :draft-hint="content.trim() || displayTitle.trim() ? t('inbox.quickCapturePanels.note.draftHint') : ''"
+    :draft-hint="hasNoteDraft ? t('inbox.quickCapturePanels.note.draftHint') : ''"
     @cancel="finishFormalPicker()"
     @navigate="finishFormalPicker"
   />
@@ -403,10 +419,11 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
   import { resolveBookmarkUrlInput } from '@lightnote/shared';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
@@ -464,7 +481,7 @@
     previewTodoPlanV2,
     type TodoCreateInitialValues,
   } from '@/api/todoApi';
-  import { normalizeQuickTodoInitial } from '@/components/todo/todoDraftNormalizer';
+  import { createQuickTodoDraft, normalizeQuickTodoInitial } from '@/components/todo/todoDraftNormalizer';
   import { generateUUID } from '@/utils/common';
   import type { ActionCaptureType } from '@/store/inbox';
   import icon from '@/config/icon';
@@ -503,6 +520,9 @@
   const { t, locale } = useI18n();
   const router = useRouter();
   const bookmark = bookmarkStore();
+  // App 仅在打开时挂载快速添加，在 BModal 移动焦点前记录入口。
+  const opener = document.activeElement;
+  const openingPath = router.currentRoute.value.fullPath;
   const user = useUserStore();
   const captureOwner = computed(() => quickCaptureOwner(user));
   const inbox = inboxStore();
@@ -531,6 +551,7 @@
     if (captureType.value === 'file' && !files.value.length) return 'quick-capture-shell is-empty-file';
     return `quick-capture-shell is-${captureType.value}`;
   });
+  const confirmingExit = ref<'close' | 'navigate' | null>(null);
   const shellProps = computed(() =>
     bookmark.isMobile
       ? {
@@ -546,19 +567,25 @@
           // 快速添加包含尚未保存的文本、待办选项和文件。移动端统一只通过
           // 明确关闭按钮或系统返回退出，避免同一抽屉随草稿状态改变关闭规则。
           maskClosable: false,
+          closeDisabled: submitting.value,
+          // 返回时抽屉的历史项已弹出，取消确认后需要重新注册。
+          historyClosable: confirmingExit.value !== 'close',
         }
       : {
           visible: quickShellVisible.value,
           title: shellTitle.value,
+          initialFocus: '#capture-note, #capture-bookmark, .quick-todo-form__title input, .file-capture__dropzone',
           showFooter: false,
           modalClass: successText.value ? 'quick-capture-result' : 'quick-capture-shell',
           width: 'min(var(--ui-layout-660, 660px), 92vw)',
           maskClosable: !submitting.value,
+          closeDisabled: submitting.value,
         },
   );
 
   function syncVisible(next: boolean) {
-    visible.value = next;
+    if (next) visible.value = true;
+    else requestExit();
   }
 
   const content = ref('');
@@ -576,6 +603,7 @@
     content.value.trim() ? buildMarkdownNotePayload(content.value, t('inbox.untitledNote')).title : '',
   );
   const displayTitle = computed(() => noteTitle.value ?? defaultTitle.value);
+  const hasNoteDraft = computed(() => Boolean(content.value.trim() || noteTitle.value?.trim()));
   let editorTransfer: { token: string; source: string; owner: string } | null = null;
   const typeIcons = { ...icon.resource, todo: icon.todoWorkspace.checkSquare };
 
@@ -693,7 +721,8 @@
   const submitting = ref(false);
   const successText = ref('');
   const manualType = ref(inbox.quickCaptureTypeExplicit);
-  const todoFormKey = ref(0);
+  // 快速添加关闭时才丢弃表单，切换类型只卸载控件。
+  const quickTodo = reactive(createQuickTodoDraft());
   const todoDetailsVisible = ref(false);
   const quickReminderPresetsEnabled = ref(true);
   const todoDraft = ref<TodoCreateInitialValues | undefined>();
@@ -923,7 +952,6 @@
       void loadTodoPlanConfig();
       captureType.value = initialCaptureType();
       manualType.value = inbox.quickCaptureTypeExplicit;
-      if (captureType.value === 'todo') todoFormKey.value += 1;
     } else if (draft && pendingShare.value) {
       appendShareDraft(inbox.takeQuickCaptureShare());
       return;
@@ -1084,7 +1112,6 @@
     fileSelectionTooLarge.value = false;
     successText.value = '';
     capturedResource.value = null;
-    if (captureType.value === 'todo') todoFormKey.value += 1;
   }
 
   function detectType() {
@@ -1139,7 +1166,7 @@
     if (source === 'clipboard') additions.forEach((file) => pastedFileKeys.add(selectedFileKey(file)));
     const firstAddedIndex = files.value.length;
     files.value = [...files.value, ...additions];
-    captureType.value = 'file';
+    selectType('file');
     manualType.value = true;
     successText.value = '';
     capturedResource.value = null;
@@ -1454,6 +1481,7 @@
         id: String(res.data?.todoId || res.data?.id || ''),
         title: payload.title,
       };
+      Object.assign(quickTodo, createQuickTodoDraft());
       rememberQuickCaptureType(user, 'todo');
       successText.value = t('inbox.todoSaved');
       recordOperation(OPERATION_LOG_MAP.inbox.captureTodo);
@@ -1651,15 +1679,13 @@
     recordOperation(OPERATION_LOG_MAP.inbox.captureTodo);
     await refreshQuickCaptureStores('todo', captureWorkspaceActive('todo'), inbox, todo);
     emit('captured', 'todo');
-    todoDetailsVisible.value = false;
-    quickShellSuppressed.value = false;
-    visible.value = false;
+    closeAfterTodoDetails();
   }
 
   function closeAfterTodoDetails() {
     todoDetailsVisible.value = false;
     quickShellSuppressed.value = false;
-    visible.value = false;
+    closeToOpener();
   }
 
   async function goInbox() {
@@ -1712,7 +1738,6 @@
       captureType.value = files.value.length ? 'file' : detectInboxCaptureType(content.value);
       manualType.value = false;
     }
-    if (captureType.value === 'todo') todoFormKey.value += 1;
   }
 
   async function openCapturedResource() {
@@ -1739,6 +1764,8 @@
   function reset() {
     // 关闭弹窗即结束本次分享：未保存视为放弃，通知原生删除暂存（切换账号时已先行保留）。
     if (editorTransfer) discardQuickEditorDraft(editorTransfer.token, editorTransfer.owner);
+    if (confirmingExit.value) Alert.destroy();
+    confirmingExit.value = null;
     editorTransfer = null;
     formalSource = null;
     formalPicker.value = undefined;
@@ -1779,12 +1806,49 @@
     // 外壳抑制状态必须一起清掉，否则下次打开快速添加会拿到一个隐形的外壳
     quickShellSuppressed.value = false;
     todoDraft.value = undefined;
+    Object.assign(quickTodo, createQuickTodoDraft());
     captureType.value = initialCaptureType();
   }
 
-  function close() {
-    if (submitting.value) return;
+  function closeToOpener() {
     visible.value = false;
+    if (bookmark.isMobile || !(opener instanceof HTMLElement)) return;
+    void nextTick(() => {
+      if (opener.isConnected && router.currentRoute.value.fullPath === openingPath && document.activeElement === document.body) {
+        opener.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function requestExit(navigate?: () => void) {
+    if (submitting.value || confirmingExit.value) return;
+    const leave = navigate ?? closeToOpener;
+    const note = captureType.value === 'note' ? content.value : textDrafts.note;
+    if (pendingShare.value || (!note.trim() && !noteTitle.value?.trim())) return leave();
+
+    const generation = captureGeneration;
+    const previousFocus = document.activeElement;
+    confirmingExit.value = navigate ? 'navigate' : 'close';
+    Alert.alert({
+      title: t('inbox.discardQuickNote'),
+      content: t('todoWorkspace.discardHint'),
+      okText: t('todoWorkspace.discardAction'),
+      cancelText: t('todoWorkspace.keepEditing'),
+      okType: 'danger',
+      keyboard: true,
+      onOk: () => {
+        if (generation !== captureGeneration) return;
+        confirmingExit.value = null;
+        leave();
+      },
+      onCancel: () => {
+        if (generation !== captureGeneration) return;
+        confirmingExit.value = null;
+        if (!bookmark.isMobile && previousFocus instanceof HTMLElement) {
+          void nextTick(() => previousFocus.focus({ preventScroll: true }));
+        }
+      },
+    });
   }
 </script>
 
@@ -2630,6 +2694,9 @@
     }
     .is-english .capture-tab-label > * {
       display: none;
+    }
+    .capture-panel-intro {
+      grid-template-columns: max-content minmax(0, 1fr);
     }
     .is-english .capture-panel-actions {
       gap: var(--ui-space-6, 6px);

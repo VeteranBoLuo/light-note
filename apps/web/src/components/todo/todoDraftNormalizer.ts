@@ -5,6 +5,7 @@ import type {
   TodoPlanDraft,
   TodoPlanTiming,
   TodoPriority,
+  TodoQuickReminderPreset,
   TodoReminderV2Config,
   TodoReminderChannel,
   TodoResourceRefInput,
@@ -13,6 +14,16 @@ import type {
 import { todoTodayInTimezone } from '@/utils/todoPlanning';
 
 export { todoTodayInTimezone } from '@/utils/todoPlanning';
+
+export function createQuickTodoDraft() {
+  return {
+    title: '',
+    priority: 1 as TodoPriority,
+    duePreset: 'none' as 'none' | 'today' | 'tomorrow' | 'week',
+    reminderPreset: 'none' as TodoQuickReminderPreset,
+    dailyReminderTime: '09:00',
+  };
+}
 
 export type TodoEditorSection = 'checklist' | 'time' | 'reminder';
 
