@@ -10,6 +10,7 @@ vi.mock('@/http/request', () => ({
   apiBasePost: mocks.apiBasePost,
 }));
 
+import { getMembershipCenter } from './membershipApi';
 import {
   createLocalSupportCatalogPreview,
   getEntitlementStoreState,
@@ -172,6 +173,19 @@ describe('权益商店开发环境只读目录', () => {
     expect(catalog).toMatchObject({ catalogEnabled: false, packages: [] });
     expect(catalog.previewMode).toBeUndefined();
   });
+
+  it.each([{}, { authenticated: 'false' }])('无效的账号状态不能当作已登录或访客', async (data) => {
+    mocks.apiBaseGet.mockResolvedValueOnce({ status: 200, data });
+    await expect(getEntitlementStoreState()).rejects.toThrow('ENTITLEMENT_STORE_STATE_UNAVAILABLE');
+  });
+
+  it.each([null, { active: false, amount: 49.9 }, { active: false, amount: 49.9, providers: ['alipay'] }])(
+    '缺失权益数据或结算信息时不开放购买',
+    async (data) => {
+      mocks.apiBaseGet.mockResolvedValueOnce({ status: 200, data });
+      await expect(getMembershipCenter()).rejects.toThrow('Membership is unavailable');
+    },
+  );
 
   it('资源商店订单摘要从独立接口读取', async () => {
     mocks.apiBaseGet.mockResolvedValueOnce({

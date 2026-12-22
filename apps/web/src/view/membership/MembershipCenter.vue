@@ -3,12 +3,12 @@
     <template #actions>
       <BButton type="text" :leading-icon="icon.arrow_left" @click="goBack">{{ t('common.back') }}</BButton>
     </template>
-    <BLoading delayed v-if="!center && !error" inline loading :title="t('membership.loading')" />
+    <BLoading delayed v-if="!preview && !center && !error" inline loading :title="t('membership.loading')" />
     <div v-if="error" class="member-error" role="alert">
       {{ error }} <BButton type="text" @click="reload">{{ t('common.retry') }}</BButton>
     </div>
-    <div v-if="center" class="member-layout" :class="{ 'member-layout--wide': device.isDesktop }">
-      <template v-if="center.active">
+    <div v-if="preview || center" class="member-layout" :class="{ 'member-layout--wide': device.isDesktop }">
+      <template v-if="center?.active">
         <BCard class="member-pass" padding="0" radius="var(--ui-space-18, 18px)">
           <section class="identity" :aria-label="t('membership.title')">
             <ProfileBackgroundArt background-id="background_member_sail" class="pass-art" aria-hidden="true" />
@@ -97,12 +97,14 @@
                 type="text"
                 class="claim-one"
                 size="small"
-                :loading="manorLoading"
-                :disabled="busy || manorLoading"
-                :aria-label="t(manorLoading ? 'membership.loading' : 'membership.loadManor')"
+                :loading="loadingBenefits"
+                :disabled="busy || loadingBenefits"
+                :aria-label="t(loadingBenefits ? 'membership.loading' : 'membership.loadManor')"
                 @click="loadManor"
               >
-                <template v-if="!manorLoading">{{ t(device.isMobile ? 'common.retry' : 'membership.loadManor') }}</template>
+                <template v-if="!loadingBenefits">{{
+                  t(device.isMobile ? 'common.retry' : 'membership.loadManor')
+                }}</template>
               </BButton>
             </div>
             <div v-if="canClaimAll" class="panel-actions">
@@ -172,11 +174,29 @@
         <section class="member-card" :aria-label="t('membership.title')">
           <div class="card-copy">
             <h2>{{ t('membership.title') }}</h2>
-            <div class="offer-price"
-              ><strong>¥{{ center.amount.toFixed(2) }}</strong
-              ><span>{{ t('membership.terms') }}</span></div
+            <div class="offer-price">
+              <strong v-if="center">¥{{ center.amount.toFixed(2) }}</strong>
+              <span>{{ t('membership.terms') }}</span>
+            </div>
+            <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
+            <BButton
+              v-else-if="preview"
+              class="hero-buy"
+              type="primary"
+              @click="device.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath)"
             >
-            <BButton class="hero-buy" type="primary" :disabled="!providers.length" @click="checkout = true">
+              {{ t('membership.signIn') }}
+            </BButton>
+            <p v-else-if="!providers.length && !error" class="hero-meta" role="status">
+              {{
+                t(
+                  center?.providers.includes('alipay')
+                    ? 'entitlementStore.layout.desktopPayment'
+                    : 'entitlementStore.layout.noPayment',
+                )
+              }}
+            </p>
+            <BButton v-else-if="!error" class="hero-buy" type="primary" :disabled="!canBuy" @click="checkout = true">
               {{ t('membership.activate') }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
             </BButton>
           </div>
@@ -191,6 +211,7 @@
         <MembershipBenefitsComparison class="benefits" />
       </template>
       <EntitlementPurchaseProgress
+        v-if="center"
         ref="progress"
         hide-trigger
         :alipay-desktop="desktop"
@@ -234,7 +255,7 @@
         :account-name="name"
         :expected-benefit="{ aiTokens: 0, storageMb: memberStorage }"
         :providers="providers"
-        :can-confirm="!center.active && !!providers.length"
+        :can-confirm="canBuy"
         @confirm="pay"
       />
     </template>
@@ -289,9 +310,10 @@
   const user = useUserStore();
   const device = bookmarkStore();
 
+  const preview = computed(() => !user.id || user.role === 'visitor' || !!user.adminContext);
   const center = ref<MembershipCenterData | null>(null);
   const manor = ref<ManorSnapshot | null>(null);
-  const manorLoading = ref(false);
+  const loadingBenefits = ref(false);
   const progress = ref<InstanceType<typeof EntitlementPurchaseProgress>>();
   const error = ref('');
   const { dimension } = useUiDensity();
@@ -312,7 +334,20 @@
   const frame = ref(true);
   const background = ref(true);
   const desktop = computed(() => !device.isMobile && !device.isMobileDevice && !device.isTablet);
-  const providers = computed(() => center.value?.providers.filter((p) => p !== 'alipay' || desktop.value) ?? []);
+  const providers = computed(
+    () => center.value?.providers.filter((p) => p === 'afdian' || (p === 'alipay' && desktop.value)) ?? [],
+  );
+  const canBuy = computed(
+    () =>
+      !preview.value &&
+      !loadingBenefits.value &&
+      !error.value &&
+      center.value?.active === false &&
+      providers.value.length > 0,
+  );
+  watch(providers, (available) => {
+    if (!available.length || center.value?.active) checkout.value = false;
+  });
   const name = computed(() => user.alias || user.userName || t('membership.account'));
   const dailyAmount = computed(() => memberDailyTokens.toLocaleString(locale.value));
   const spaceAmount = memberStorage + ' MB';
@@ -362,27 +397,29 @@
   let generation = 0;
   async function reload() {
     const seq = ++generation;
-    manorLoading.value = true;
     error.value = '';
+    if (preview.value) return false;
+    loadingBenefits.value = true;
     try {
       const data = await getMembershipCenter();
       if (seq !== generation) return false;
       center.value = data;
     } catch {
       if (seq === generation) {
+        checkout.value = false;
         error.value = t('membership.loadFailed');
-        manorLoading.value = false;
+        loadingBenefits.value = false;
       }
       return false;
     }
     if (center.value?.active) return loadManor();
-    manorLoading.value = false;
+    loadingBenefits.value = false;
     manor.value = null;
     return false;
   }
   async function loadManor() {
     const seq = generation;
-    manorLoading.value = true;
+    loadingBenefits.value = true;
     try {
       const data = await getManor();
       if (seq !== generation) return false;
@@ -392,13 +429,14 @@
       if (seq === generation) manor.value = null;
       return false;
     } finally {
-      if (seq === generation) manorLoading.value = false;
+      if (seq === generation) loadingBenefits.value = false;
     }
   }
   watch(
-    () => [user.id, user.adminContext],
+    [() => user.id, () => user.role, () => user.adminContext],
     () => {
       clearReceipt();
+      loadingBenefits.value = false;
       center.value = null;
       manor.value = null;
       checkout.value = false;
@@ -507,14 +545,15 @@
   }
   function pay(provider: CheckoutPaymentProvider) {
     const c = center.value;
-    if (!c || !providers.value.includes(provider)) return;
+    if (!c || !canBuy.value || !providers.value.includes(provider)) return;
     const owner = user.id;
     void closeCurrentMobileOverlayThen(
       () => {
         checkout.value = false;
       },
       () => {
-        if (user.id === owner) progress.value?.start(c.skuId, c.catalogVersion, undefined, provider);
+        if (user.id === owner && center.value === c && canBuy.value && providers.value.includes(provider))
+          progress.value?.start(c.skuId, c.catalogVersion, undefined, provider);
       },
     );
   }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createApp, nextTick } from 'vue';
+import { createApp, nextTick, reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { manorModel } from '@lightnote/shared/manor';
 import zh from '@/i18n/locales/zh-CN';
@@ -10,28 +10,44 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@/api/membershipApi', () => api);
 vi.mock('@/api/manorApi', () => api);
+const user = reactive({ id: 'owner', role: 'user', adminContext: false });
+const device = reactive({ isMobile: true, isTablet: false, isMobileDevice: false, openAuthModal: vi.fn() });
 vi.mock('@/store', () => ({
-  useUserStore: () => ({ id: 'owner' }),
-  bookmarkStore: () => ({ isMobile: true }),
+  useUserStore: () => user,
+  bookmarkStore: () => device,
 }));
 vi.mock('@/composables/useManorAttention', () => ({ refreshManorAttention: vi.fn() }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
 vi.mock('@/composables/useGrowth', () => ({ useGrowth: () => ({ growth: { value: null }, load: vi.fn() }) }));
 vi.mock('@/composables/useAiQuotaStatus', () => ({ useAiQuotaStatus: () => ({ load: vi.fn() }) }));
-vi.mock('vue-router', () => ({ useRouter: () => ({}) }));
-vi.mock('@/components/support/CommercePageShell.vue', () => ({ default: { template: '<main><slot /></main>' } }));
+vi.mock('vue-router', () => ({ useRouter: () => ({ currentRoute: { value: { fullPath: '/membership?from=store' } } }) }));
+vi.mock('@/components/support/CommercePageShell.vue', () => ({ default: { template: '<main><slot /><slot name="overlays" /></main>' } }));
 vi.mock('@/components/support/EntitlementPurchaseProgress.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/view/entitlementStore/EntitlementCheckoutModal.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/view/entitlementStore/EntitlementCheckoutModal.vue', () => ({
+  default: { props: ['visible', 'providers', 'canConfirm'], template: '<output v-if="visible && canConfirm">{{ providers.join() }}</output>' },
+}));
+vi.mock('./MembershipAppearanceCard.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/ProfileBackgroundArt.vue', () => ({ default: { render: () => null } }));
 
 let app: ReturnType<typeof createApp>;
 afterEach(() => {
   app?.unmount();
+  Object.assign(user, { id: 'owner', role: 'user', adminContext: false });
+  Object.assign(device, { isMobile: true, isTablet: false, isMobileDevice: false });
   vi.resetAllMocks();
 });
 
 const { waterCap, memberWater } = manorModel.RULES;
+function renderPage() {
+  const host = document.createElement('div');
+  app = createApp(MembershipCenter);
+  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
+  app.component('RouterLink', { template: '<span><slot /></span>' });
+  app.mount(host);
+  return host;
+}
+
 async function mount(water = 0) {
   const dayKey = '20261216';
   const center = { dayKey, active: true, aiClaimed: false, providers: [] };
@@ -48,11 +64,7 @@ async function mount(water = 0) {
     state.memberSupply = { water: amount, seed: 1, fertilizer: 1 };
     return { state, result: { ...state.memberSupply, pendingWater: memberWater - amount } };
   });
-  const host = document.createElement('div');
-  app = createApp(MembershipCenter);
-  app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
-  app.component('RouterLink', { template: '<span><slot /></span>' });
-  app.mount(host);
+  const host = renderPage();
   await vi.waitFor(() => expect(host.querySelector('.claim-all')).not.toBeNull());
   const click = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!.click();
   const rewards = () => [...host.querySelectorAll('.claim-receipt__reward')].map(el => el.textContent?.trim());
@@ -95,4 +107,85 @@ it('补给失败时保留 AI 到账明细，重试只领取补给', async () => 
   expect(host.textContent).not.toContain('请查看庄园补给的领取状态');
   expect(api.claimDailyMemberAi).toHaveBeenCalledTimes(1);
   expect(api.runManorCommand).toHaveBeenCalledTimes(2);
+});
+
+const offer = { active: false, amount: 49.9, providers: ['alipay'] };
+
+it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', async () => {
+  user.role = 'visitor';
+  let resolve!: (data: typeof offer) => void;
+  api.getMembershipCenter.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+  const host = renderPage();
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(host.textContent).toContain(zh.membership.signIn);
+  expect(host.querySelector('.member-error, .offer-price strong')).toBeNull();
+  expect(api.getMembershipCenter).not.toHaveBeenCalled();
+  host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
+  expect(device.openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', '/membership?from=store');
+  user.role = 'user';
+  await nextTick();
+  expect(api.getMembershipCenter).toHaveBeenCalledTimes(1);
+  user.id = '';
+  await nextTick();
+  resolve(offer);
+  await nextTick();
+  await nextTick();
+  expect(host.textContent).toContain(zh.membership.signIn);
+  expect(host.querySelector('.offer-price strong')).toBeNull();
+  expect(api.getManor).not.toHaveBeenCalled();
+});
+
+it('代管不读取会员、不开登录或购买入口', () => {
+  user.adminContext = true;
+  const host = renderPage();
+  expect(host.textContent).toContain(zh.entitlementStore.layout.managedAccess);
+  expect(host.querySelector('.hero-buy, .member-error')).toBeNull();
+  expect(api.getMembershipCenter).not.toHaveBeenCalled();
+});
+
+it.each([
+  { mobile: true, tablet: false, providers: ['alipay'], hint: 'desktopPayment' },
+  { mobile: false, tablet: true, providers: ['alipay'], hint: 'desktopPayment' },
+  { mobile: false, tablet: false, providers: [], hint: 'noPayment' },
+] as const)('不可付款时按设备和渠道解释原因 $hint', async ({ mobile, tablet, providers, hint }) => {
+  device.isMobile = mobile;
+  device.isTablet = tablet;
+  api.getMembershipCenter.mockResolvedValue({ ...offer, providers });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.textContent).toContain(zh.entitlementStore.layout[hint]));
+  expect(host.querySelector('.hero-buy, .member-error')).toBeNull();
+});
+
+it.each([
+  { mobile: true, expected: 'afdian' },
+  { mobile: false, expected: 'alipay,afdian' },
+])('会员读取失败可重试，结算只传可用渠道 $expected', async ({ mobile, expected }) => {
+  device.isMobile = mobile;
+  api.getMembershipCenter.mockRejectedValueOnce(new Error()).mockResolvedValue({ ...offer, providers: ['alipay', 'afdian'] });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.textContent).toContain(zh.membership.loadFailed));
+  host.querySelector<HTMLButtonElement>('.member-error button')!.click();
+  await vi.waitFor(() => expect(host.querySelector('.hero-buy')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
+  await nextTick();
+  expect(host.querySelector('output')?.textContent).toBe(expected);
+  user.id = '';
+  await nextTick();
+  expect(host.querySelector('output, .offer-price strong')).toBeNull();
+});
+
+it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫码结算', async () => {
+  device.isMobile = false;
+  api.getMembershipCenter.mockResolvedValue(offer);
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelector('.hero-buy')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
+  await nextTick();
+  expect(host.querySelector('output')?.textContent).toBe('alipay');
+  device.isMobile = true;
+  await nextTick();
+  expect(host.textContent).toContain(zh.entitlementStore.layout.desktopPayment);
+  device.isMobile = false;
+  await nextTick();
+  expect(host.querySelector('output')).toBeNull();
 });

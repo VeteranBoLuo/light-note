@@ -4,9 +4,12 @@ import { createI18n } from 'vue-i18n';
 import { SUPPORT_PACKAGE_CATALOG, SUPPORT_PACKAGE_CATALOG_VERSION } from '@lightnote/shared';
 import zhCN from '@/i18n/locales/zh-CN';
 
-const routeState = vi.hoisted(() => ({ name: 'entitlementStore', query: {} as Record<string, string> }));
+const routeState = vi.hoisted(() => ({ name: 'entitlementStore', fullPath: '/store?category=combo', query: {} as Record<string, string> }));
 const mocks = vi.hoisted(() => ({
   getCatalog: vi.fn(),
+  beforeHandoff: vi.fn(),
+  device: { isMobile: false, openAuthModal: vi.fn() },
+  adminContext: false,
   getState: vi.fn(),
   getOrders: vi.fn(),
   createIntent: vi.fn<typeof import('@/api/supportApi').createCheckoutIntent>(async () => ({
@@ -41,6 +44,7 @@ vi.mock('@/utils/mobileOverlayHistory', () => ({
   closeCurrentMobileOverlayThen: async (close: () => void, next: () => void) => {
     close();
     await nextTick();
+    await mocks.beforeHandoff();
     return next();
   },
 }));
@@ -53,13 +57,14 @@ vi.mock('@/api/supportApi', () => ({
   queryCheckoutIntent: mocks.queryIntent,
   resumeCheckoutIntent: mocks.resumeIntent,
 }));
+vi.mock('@/components/mobile/MobileTopBar.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/api/membershipApi', () => ({
   getMembershipCenter: vi.fn(async () => ({ active: false, amount: 49.9 })),
 }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: mocks.recordOperation }));
 vi.mock('@/store', () => ({
-  bookmarkStore: () => ({ isMobile: false }),
-  useUserStore: () => ({ id: 'light-note-user-1', alias: '菠萝', userName: 'root' }),
+  bookmarkStore: () => mocks.device,
+  useUserStore: () => ({ adminContext: mocks.adminContext, id: 'light-note-user-1', alias: '菠萝', userName: 'root' }),
 }));
 vi.mock('vue-router', async (importOriginal) => {
   const original = await importOriginal<typeof import('vue-router')>();
@@ -172,6 +177,8 @@ async function mountStore() {
 describe('独立资源商店', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.device.isMobile = false;
+    mocks.adminContext = false;
     routeState.query = { category: 'combo' };
     mocks.getState.mockResolvedValue(state);
     mocks.getOrders.mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 });
@@ -496,6 +503,38 @@ describe('独立资源商店', () => {
     expect(mocks.getOrders).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { alipayPcAvailable: true, checkoutAvailable: false, hint: 'desktopPayment' },
+    { alipayPcAvailable: false, checkoutAvailable: false, hint: 'noPayment' },
+    { alipayPcAvailable: true, checkoutAvailable: true, hint: null },
+  ] as const)('手机按真实渠道展示可购买状态 $hint', async ({ alipayPcAvailable, checkoutAvailable, hint }) => {
+    mocks.device.isMobile = true;
+    mocks.getCatalog.mockResolvedValueOnce({
+      catalogEnabled: true,
+      checkoutEnabled: true,
+      packages: [{ ...comboPackage, alipayPcAvailable, checkoutAvailable }],
+      campaigns: [],
+    });
+    const host = await mountStore();
+    const action = host.querySelector<HTMLButtonElement>('.store-buy')!;
+    expect(action.disabled).toBe(Boolean(hint));
+    const summary = host.querySelector('.store-summary')?.textContent;
+    if (hint === 'desktopPayment') expect(host.querySelector('.tier-unavailable')?.textContent).toBe('仅电脑端');
+    if (hint) expect(summary).toContain(zhCN.entitlementStore.layout[hint]);
+    else expect(action.textContent).toContain('¥10');
+    expect(host.querySelector('.store-notice[role="alert"]')).toBeNull();
+    expect(mocks.createIntent).not.toHaveBeenCalled();
+  });
+
+  it('代管会话只读套餐，不请求购买状态', async () => {
+    mocks.adminContext = true;
+    const host = await mountStore();
+    await vi.waitFor(() => expect(host.textContent).toContain(zhCN.entitlementStore.layout.managedAccess));
+    expect(host.querySelector<HTMLButtonElement>('.store-buy')?.disabled).toBe(true);
+    expect(mocks.getState).not.toHaveBeenCalled();
+    expect(mocks.getOrders).not.toHaveBeenCalled();
+  });
+
   it('旧后端目录没有固定商品绑定时禁止购买', async () => {
     mocks.getCatalog.mockResolvedValueOnce({
       catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
@@ -524,7 +563,9 @@ describe('独立资源商店', () => {
     });
     const host = await mountStore();
     await vi.waitFor(() => expect(host.textContent).toContain('登录后购买'));
-    expect(host.querySelector<HTMLButtonElement>('.store-buy')?.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('.store-buy')!.click();
+    expect(mocks.device.openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', routeState.fullPath);
+    expect(mocks.createIntent).not.toHaveBeenCalled();
     expect(mocks.openCheckout).not.toHaveBeenCalled();
   });
 
@@ -536,6 +577,33 @@ describe('独立资源商店', () => {
     expect(host.textContent).not.toContain('登录后购买');
     expect(host.querySelector<HTMLButtonElement>('.store-buy')?.disabled).toBe(true);
     expect(mocks.openCheckout).not.toHaveBeenCalled();
+  });
+
+  it('确认后关闭弹窗期间目录已刷新，不能按旧商品信息发起支付', async () => {
+    const host = await mountStore();
+    host.querySelector<HTMLButtonElement>('.store-buy')?.click();
+    await nextTick();
+    const baseTime = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseTime + 31_000);
+    try {
+      mocks.getCatalog.mockResolvedValueOnce({
+        catalogVersion: 'support-packages-v4', catalogEnabled: true, checkoutEnabled: true,
+        packages: [{ ...comboPackage, checkoutAvailable: false }], campaigns: [],
+      });
+      let resume!: () => void;
+      mocks.beforeHandoff.mockReturnValueOnce(new Promise<void>((resolve) => { resume = resolve; }));
+      document.body.querySelector<HTMLButtonElement>('.checkout-modal__confirm')?.click();
+      await nextTick();
+      expect(mocks.beforeHandoff).toHaveBeenCalledOnce();
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(mocks.getCatalog).toHaveBeenCalledTimes(2));
+      await nextTick();
+      resume();
+      await nextTick();
+      expect(mocks.createIntent).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('后台恢复重新核验账号时暂停结算，不沿用旧的已登录状态继续下单', async () => {

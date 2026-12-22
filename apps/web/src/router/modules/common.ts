@@ -90,7 +90,7 @@ const commonRouter: RouteRecordRaw[] = [
     component: () => import('@/view/growth/AnnualReportPage.vue'),
   },
   {
-    meta: { title: '会员中心', requireAuth: true, roles: [RoleEnum.Root, RoleEnum.USER, RoleEnum.TEST] },
+    meta: { title: '会员中心', requireAuth: true, roles: ALL_ROLES },
     path: '/membership', name: 'membership', component: () => import('@/view/membership/MembershipCenter.vue'),
   },
   {

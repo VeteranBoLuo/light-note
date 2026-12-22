@@ -7330,6 +7330,7 @@ export default {
     merge: "Merge into a note",
   },
   membership: {
+    signIn: 'Sign in to check membership',
     rewardsAvailable: "Daily member rewards available",
     freeToolUses: 'VIP free uses {remaining}/{total}',
     center: "Membership",
@@ -7482,6 +7483,10 @@ export default {
       saving: 'Save ¥{amount}',
       permanentStorage: '{amount} permanent storage',
       catalogRefreshing: 'Updating packages',
+      desktopOnly: 'Desktop only',
+      desktopPayment: 'Open this page in a desktop browser to pay with Alipay QR.',
+      noPayment: 'No payment method is available. Please try again later.',
+      managedAccess: 'Purchase details and checkout are unavailable in managed sessions.',
       checkoutPaused: 'Purchase unavailable',
       historyAction: 'Order history',
       viewHistory: 'View records',

@@ -7082,6 +7082,7 @@ export default {
     merge: "合并成新笔记",
   },
   membership: {
+    signIn: '登录查看会员状态',
     rewardsAvailable: "今日有会员福利可领取",
     freeToolUses: 'VIP 免费次数 {remaining}/{total}',
     center: "会员中心",
@@ -7234,6 +7235,10 @@ export default {
       saving: '省 ¥{amount}',
       permanentStorage: '{amount} 永久云空间',
       catalogRefreshing: '正在更新套餐',
+      desktopOnly: '仅电脑端',
+      desktopPayment: '请用电脑浏览器打开此页，使用支付宝扫码付款。',
+      noPayment: '暂无可用的支付方式，请稍后再试。',
+      managedAccess: '代管期间无法查看购买信息或下单。',
       checkoutPaused: '暂不可购买',
       historyAction: '订单记录',
       viewHistory: '查看记录',

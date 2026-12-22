@@ -120,7 +120,8 @@ const EMPTY_STORE_STATE: EntitlementStoreState = {
 
 export async function getEntitlementStoreState(): Promise<EntitlementStoreState> {
   const response = await apiBaseGet('/api/support/store/state', undefined, { silent: true });
-  if (response.status !== 200 || !response.data) throw new Error('ENTITLEMENT_STORE_STATE_UNAVAILABLE');
+  if (response.status !== 200 || typeof response.data?.authenticated !== 'boolean')
+    throw new Error('ENTITLEMENT_STORE_STATE_UNAVAILABLE');
   return { ...EMPTY_STORE_STATE, ...(response.data as Partial<EntitlementStoreState>) };
 }
 

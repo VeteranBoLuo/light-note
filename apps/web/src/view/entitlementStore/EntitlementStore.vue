@@ -5,7 +5,7 @@
     :subtitle="t('entitlementStore.layout.subtitle')"
   >
     <template #actions>
-      <BButton type="secondary" class="store-history" @click="openOrderRecords()">
+      <BButton v-if="!user.adminContext" type="secondary" class="store-history" @click="openOrderRecords()">
         <SvgIcon :src="icon.noteDetail.history" size="16" aria-hidden="true" />
         {{ t('entitlementStore.layout.historyAction') }}
       </BButton>
@@ -21,7 +21,7 @@
       <BButton type="text" @click="returnToTask">{{ t('entitlementJourney.returnTask') }}</BButton>
     </BCard>
 
-    <div class="store-layout" :class="{ 'has-membership': showMembership }">
+    <div class="store-layout" :class="{ 'has-membership': personalAccess }">
       <BCard
         as="section"
         class="store-catalog"
@@ -102,10 +102,20 @@
                   >
                   <p>{{ t('entitlementStore.layout.policy.' + item.category) }}</p>
                 </template>
-                <template v-else>{{ actionLabel(item) }}</template>
+                <template v-else>{{ actionLabel(item, true) }}</template>
               </div>
             </div>
             <BButton
+              v-if="checkoutBlock(chosenItem) === 'loginRequired'"
+              class="store-buy"
+              size="large"
+              type="primary"
+              @click="bookmark.openAuthModal('登录', 'preview_guide', route.fullPath)"
+            >
+              {{ t('entitlementStore.loginRequired') }}
+            </BButton>
+            <BButton
+              v-else
               class="store-buy"
               size="large"
               type="primary"
@@ -128,7 +138,7 @@
         </template>
       </BCard>
       <div class="store-side">
-        <MembershipEntry v-if="showMembership" :active="membership?.active" :amount="membership?.amount" showcase />
+        <MembershipEntry v-if="personalAccess" :active="membership?.active" :amount="membership?.amount" showcase />
         <BCard
           as="section"
           class="store-support"
@@ -149,6 +159,7 @@
     </div>
     <div class="store-follow-up"><CampaignEntry /></div>
     <EntitlementPurchaseProgress
+      v-if="personalAccess"
       ref="purchaseProgress"
       hide-trigger
       :alipay-desktop="alipayDesktop"
@@ -238,12 +249,12 @@
   const bookmark = bookmarkStore();
   const alipayDesktop = computed(() => !bookmark.isMobile && !bookmark.isTablet && !bookmark.isMobileDevice);
   const user = useUserStore();
-  const showMembership = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
+  const personalAccess = computed(() => Boolean(user.id && user.role !== 'visitor' && !user.adminContext));
   const membership = ref<MembershipCenterData | null>(null);
   let membershipGeneration = 0;
   async function loadMembership() {
     const request = ++membershipGeneration;
-    if (!showMembership.value) return;
+    if (!personalAccess.value) return;
     try {
       const data = await getMembershipCenter();
       if (request === membershipGeneration) membership.value = data;
@@ -251,11 +262,6 @@
       // The membership center can retry a failed preview independently of the resource catalog.
     }
   }
-  watch([() => user.id, showMembership], ([owner, available], [previousOwner]) => {
-    membershipGeneration++;
-    membership.value = null;
-    if (available && owner === previousOwner) void loadMembership();
-  });
   const emptyStoreState: EntitlementStoreState = {
     authenticated: false,
     orderSyncAvailable: false,
@@ -355,39 +361,38 @@
     const providers = checkoutProviders(selectedItem.value);
     return providers.includes('alipay') && !providers.includes('afdian');
   });
-  function canCheckout(item: StoreItem) {
-    if (
-      !stateReady.value ||
-      stateLoading.value ||
-      stateError.value ||
-      catalogLoading.value ||
-      catalogError.value ||
-      !checkoutProviders(item).length ||
-      !storeState.value.authenticated
-    )
-      return false;
-    if ('limitReached' in item) return !item.limitReached && !item.hasActiveCheckout;
-    return item.firstPurchaseStatus !== 'login_required';
-  }
-  function actionLabel(item: StoreItem) {
+  function checkoutBlock(item: StoreItem) {
+    if (user.adminContext) return 'layout.managedAccess';
+    if (!stateReady.value || stateLoading.value) return 'stateLoading';
+    if (stateError.value) return 'stateUnavailable';
+    if (catalogError.value) return 'layout.checkoutPaused';
+    if (catalogLoading.value) return 'layout.catalogRefreshing';
+    if (!personalAccess.value || !storeState.value.authenticated) return 'loginRequired';
     if ('limitReached' in item) {
-      if (item.limitReached) return t('entitlementStore.limitReached');
-      if (item.hasActiveCheckout) return t('entitlementStore.checkoutPending');
+      if (item.limitReached) return 'limitReached';
+      if (item.hasActiveCheckout) return 'checkoutPending';
     }
-    if (!stateReady.value || stateLoading.value) return t('entitlementStore.stateLoading');
-    if (stateError.value) return t('entitlementStore.stateUnavailable');
-    if (catalogError.value) return t('entitlementStore.layout.checkoutPaused');
-    if (catalogLoading.value) return t('entitlementStore.layout.catalogRefreshing');
-    if (!checkoutProviders(item).length) return t('entitlementStore.layout.checkoutPaused');
-    if (!storeState.value.authenticated || (!('limitReached' in item) && item.firstPurchaseStatus === 'login_required'))
-      return t('entitlementStore.loginRequired');
-    return t('entitlementStore.layout.buy');
+    if (!checkoutProviders(item).length) {
+      return 'alipayPcAvailable' in item && item.alipayPcAvailable ? 'layout.desktopPayment' : 'layout.noPayment';
+    }
+    if ('firstPurchaseStatus' in item && item.firstPurchaseStatus === 'login_required') return 'loginRequired';
+    return '';
+  }
+  function canCheckout(item: StoreItem) {
+    return !checkoutBlock(item);
+  }
+  function actionLabel(item: StoreItem, detail = false) {
+    const reason = checkoutBlock(item);
+    if (!detail && reason === 'layout.desktopPayment') return t('entitlementStore.layout.desktopOnly');
+    if (!detail && (reason === 'layout.noPayment' || reason === 'layout.managedAccess'))
+      return t('entitlementStore.layout.checkoutPaused');
+    if (detail && reason === 'loginRequired') return t('entitlementStore.loginMessage');
+    return t('entitlementStore.' + (reason || 'layout.buy'));
   }
   function unavailableMessage(item: StoreItem) {
     if (stateError.value) return t('entitlementStore.stateLoadFailed');
-    if (!storeState.value.authenticated) return t('entitlementStore.loginMessage');
     if ('limitReached' in item && item.hasActiveCheckout) return t('entitlementStore.checkoutPendingMessage');
-    return t('entitlementStore.unavailable');
+    return canCheckout(item) ? t('entitlementStore.unavailable') : actionLabel(item, true);
   }
   function openCheckoutModal(item: StoreItem) {
     if (!canCheckout(item)) return message.warning(unavailableMessage(item));
@@ -404,13 +409,15 @@
     const skuId = 'campaignSkuId' in item ? item.campaignSkuId : item.skuId;
     const catalogVersion = 'catalogVersion' in item ? item.catalogVersion : String(catalog.value?.catalogVersion || '');
     const flowId = journey.value?.flowId;
+    const confirmedGeneration = catalogGeneration;
     const owner = user.id;
     void closeCurrentMobileOverlayThen(
       () => {
         checkoutModalVisible.value = false;
       },
       () => {
-        if (owner === user.id && canCheckout(item) && checkoutProviders(item).includes(provider))
+        if (owner !== user.id || confirmedGeneration !== catalogGeneration) return;
+        if (canCheckout(item) && checkoutProviders(item).includes(provider))
           return purchaseProgress.value?.start(skuId, catalogVersion, flowId, provider);
       },
     );
@@ -419,6 +426,7 @@
     returnToPreviousPage(router, bookmark.isMobile ? '/personCenter' : '/home');
   }
   function openOrderRecords() {
+    if (user.adminContext) return message.warning(t('entitlementStore.layout.managedAccess'));
     historyVisible.value = true;
   }
   function showOrder(intentId: string) {
@@ -501,8 +509,13 @@
   async function loadState() {
     const gen = ++stateGeneration;
     const owner = user.id;
-    stateLoading.value = true;
     stateError.value = false;
+    if (!personalAccess.value) {
+      stateReady.value = true;
+      stateLoading.value = false;
+      return;
+    }
+    stateLoading.value = true;
     try {
       const nextState = await getEntitlementStoreState();
       if (owner !== user.id || gen !== stateGeneration) return;
@@ -553,21 +566,19 @@
       if (['ai', 'storage', 'combo'].includes(category)) activeCategory.value = category as SupportPackageCategory;
     },
   );
-  watch(
-    () => user.id,
-    () => {
-      chosenSku.value = '';
-      journey.value = readEntitlementJourney(user.id);
-      donationVisible.value = false;
-      checkoutModalVisible.value = false;
-      historyVisible.value = false;
-      storeState.value = { ...emptyStoreState };
-      catalog.value = null;
-      selectedItem.value = null;
-      stateReady.value = false;
-      void refreshStore();
-    },
-  );
+  watch([() => user.id, personalAccess], () => {
+    membership.value = null;
+    chosenSku.value = '';
+    journey.value = readEntitlementJourney(user.id);
+    donationVisible.value = false;
+    checkoutModalVisible.value = false;
+    historyVisible.value = false;
+    storeState.value = { ...emptyStoreState };
+    catalog.value = null;
+    selectedItem.value = null;
+    stateReady.value = false;
+    void refreshStore();
+  });
   watch(activeCategory, (category) => {
     chosenSku.value = '';
     if (route.query.category !== category) void router.replace({ query: { ...route.query, category } });
