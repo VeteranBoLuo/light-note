@@ -1,7 +1,7 @@
 import { renameOwnedCloudFile, withPreparedCloudFileRename } from '../util/services/cloudFileRenameService.js';
 import pool from '../db/index.js';
 import { resultData, insertData, L } from '../util/common.js';
-import { buildSignedDownloadUrl } from '../router/file.js';
+import { buildSignedDownloadUrl } from '../util/obsClient.js';
 import { getFileExtension, resolveFileCategory } from '../util/fileCategory.js';
 import {
   queryTagsForResource,

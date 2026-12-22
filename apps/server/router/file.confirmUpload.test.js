@@ -78,7 +78,7 @@ vi.mock('../util/growth.js', () => ({
 vi.mock('../util/obsClient.js', () => ({
   bucketBaseUrl: 'https://bucket.example',
   buildObjectKey: (userId, fileName) => `files/${userId}/${fileName}`,
-  buildObjectUrl: (key) => `https://bucket.example/${key}`,
+  buildSignedDownloadUrl: () => 'https://signed.example',
   createDownloadSignedUrl: () => ({ url: 'https://signed.example' }),
   createUploadSignedUrl: mocks.createUploadSignedUrl,
   deleteObjectFromObs: mocks.deleteObjectFromObs,

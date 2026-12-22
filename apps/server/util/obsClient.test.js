@@ -37,6 +37,7 @@ const sdk = vi.hoisted(() => {
 vi.mock('esdk-obs-nodejs', () => ({ default: sdk.MockObsClient }));
 
 import {
+  buildSignedDownloadUrl,
   createDownloadSignedUrl,
   copyObjectInObs,
   getBoundedObjectBufferFromObs,
@@ -53,6 +54,17 @@ it.each([undefined, '', -1, '12', '0'])('HEAD 元数据缺失不能被默认为�
   const result = await getObjectMetadataFromObs('files/u/uploads/test');
   if (contentLength == null || contentLength === '') expect(result.contentLength).toBeNaN();
   else expect(result.contentLength).toBe(Number(contentLength));
+});
+
+it('列表与预览保留两小时内联地址，空对象键不签名', () => {
+  sdk.sign.mockClear();
+  expect(buildSignedDownloadUrl('')).toBeNull();
+  expect(sdk.sign).not.toHaveBeenCalled();
+  expect(buildSignedDownloadUrl('files/a.pdf')).toBe('https://obs.test/signed');
+  expect(sdk.sign.mock.lastCall[0]).toMatchObject({ Key: 'files/a.pdf', Method: 'GET', Expires: 7200 });
+  expect(sdk.sign.mock.lastCall[0]).not.toHaveProperty('QueryParams');
+  buildSignedDownloadUrl('files/b.pdf', 300);
+  expect(sdk.sign.mock.lastCall[0].Expires).toBe(300);
 });
 
 it('download signing uses the current display name while preview URLs stay inline', () => {

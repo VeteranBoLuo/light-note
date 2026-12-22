@@ -296,4 +296,11 @@ export const getObjectRangeFromObs = async (objectKey, start, end, { signal } = 
 
 export const buildObjectUrl = (objectKey) => `${bucketBaseUrl}/${objectKey}`;
 
+// 列表和预览会复用地址，保留两小时有效期。点击下载仍由调用方单独签发短期地址。
+export const buildSignedDownloadUrl = (objectKey, expires = 7200) => {
+  if (!objectKey) return null;
+  const { url } = createDownloadSignedUrl({ objectKey, expires });
+  return url || buildObjectUrl(objectKey);
+};
+
 export default obsClient;

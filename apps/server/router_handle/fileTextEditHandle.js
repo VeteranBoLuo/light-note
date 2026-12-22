@@ -1,6 +1,6 @@
 import bodyParser from 'body-parser';
 import { CLOUD_TEXT_EDIT_MAX_BYTES } from '@lightnote/shared/cloud-upload';
-import { buildSignedDownloadUrl } from '../router/file.js';
+import { buildSignedDownloadUrl } from '../util/obsClient.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { ensureUserOrAdminPolicy } from '../util/auth.js';
 import { L, resultData } from '../util/common.js';
