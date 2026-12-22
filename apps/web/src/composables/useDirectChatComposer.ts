@@ -306,6 +306,7 @@ export function useDirectChatComposer(options: {
     if (!session || session.sending || (target && !options.canPost.value)) return;
     if (session.draft.reply?.publicId === target?.publicId) return;
     session.draft.reply = target;
+    delete session.draft.stickerRequest;
     session.draft.requestId = '';
     persistDraft(session);
   }
@@ -396,6 +397,14 @@ export function useDirectChatComposer(options: {
       requestId = session.draft.requestId || requestUuid();
       session.draft.requestId = requestId;
     }
+    // 普通消息和表情各有重试号，但共享引用。重进会话后，两者都可能已换成新请求。
+    const textId = session.draft.requestId;
+    const stickerId = session.draft.stickerRequest?.requestId;
+    const matchingDraft = () => {
+      const draft = mounted ? session.draft : restoreDraft(session.key);
+      if (draft.requestId !== textId || draft.stickerRequest?.requestId !== stickerId) return;
+      return draft;
+    };
     persistDraft(session);
     pending.set(session.key, session);
     session.sending = true;
@@ -428,15 +437,15 @@ export function useDirectChatComposer(options: {
           cacheReeditImages(images, Number.isFinite(deadline) ? deadline - clockOffset : Date.now() + COMMUNITY_CHAT_REEDIT_WINDOW_MS);
         }
       }
-      const draft = mounted ? session.draft : restoreDraft(session.key);
-      if (sticker && draft.stickerRequest?.requestId === requestId) {
+      const draft = matchingDraft();
+      if (sticker && draft) {
         delete draft.stickerRequest;
         if (replyToPublicId && draft.reply?.publicId === replyToPublicId) {
           delete draft.reply;
           draft.requestId = '';
         }
         persistDraft({ ...session, draft });
-      } else if (!sticker && draft.requestId === requestId) {
+      } else if (draft) {
         const cleared = { ...emptyDraft(), stickerRequest: draft.stickerRequest };
         if (mounted) session.draft = cleared;
         persistDraft({ ...session, draft: cleared });
@@ -447,11 +456,12 @@ export function useDirectChatComposer(options: {
       }
     } catch (error: any) {
       const code = error?.response?.data?.data?.code || error?.data?.code;
-      if (code === 'DIRECT_REPLY_UNAVAILABLE' && session.draft.reply?.publicId === replyToPublicId) {
-        delete session.draft.reply;
-        session.draft.requestId = '';
-        delete session.draft.stickerRequest;
-        persistDraft(session);
+      const draft = matchingDraft();
+      if (code === 'DIRECT_REPLY_UNAVAILABLE' && replyToPublicId && draft?.reply?.publicId === replyToPublicId) {
+        delete draft.reply;
+        draft.requestId = '';
+        delete draft.stickerRequest;
+        persistDraft({ ...session, draft });
         session.error = t('communityChat.replyUnavailable');
       } else {
         session.error = t('communityDirect.failed');

@@ -50,6 +50,60 @@ afterEach(() => {
 });
 
 describe('私聊草稿', () => {
+  const reply = { publicId: 'reply', content: '原消息', authorName: '对方', status: 'active', hasImages: false };
+  const unavailable = { response: { data: { data: { code: 'DIRECT_REPLY_UNAVAILABLE' } } } };
+
+  it.each(['success', 'unavailable'])('重进后换引用并添加附件，旧请求 %s 不改变现有草稿', async (outcome) => {
+    const { composer } = mountComposer();
+    composer.changeText('旧内容');
+    composer.setReply(reply);
+    if (outcome === 'success') vi.mocked(sendDirectMessage).mockResolvedValueOnce({
+      status: 200, msg: '', data: { publicId: 'sent', content: '旧内容', isOwn: true, createdAt: '2026-12-15', attachments: [] },
+    });
+    else vi.mocked(sendDirectMessage).mockRejectedValueOnce(unavailable);
+    const pending = composer.send();
+    app!.unmount();
+    const next = mountComposer().composer;
+    next.changeText('新内容');
+    next.setReply({ ...reply, publicId: 'new' });
+    vi.mocked(uploadCommunityChatFile).mockResolvedValueOnce({
+      publicId: 'image', kind: 'image', fileName: 'new.png', fileSize: 1, fileType: 'image/png',
+      availability: 'available', expiresAt: null,
+    });
+    await next.upload([new File(['a'], 'new.png', { type: 'image/png' })]);
+    await pending;
+    expect(JSON.parse(sessionStorage.getItem(draftKey)!)).toMatchObject({
+      content: '新内容', reply: { publicId: 'new' }, files: [{ publicId: 'image' }],
+    });
+  });
+
+  it.each([false, true])('重进后改写并重发，旧引用失效不覆盖新草稿和重试号（表情=%s）', async (sticker) => {
+    const { composer } = mountComposer();
+    composer.changeText('旧内容');
+    composer.setReply(reply);
+    vi.mocked(sendDirectMessage).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(new Error('timeout'));
+    const pending = composer.send(sticker ? { source: 'official', key: 'smile' } : undefined);
+    app!.unmount();
+    const next = mountComposer().composer;
+    next.changeText('新内容');
+    const retry = next.send();
+    const requestId = vi.mocked(sendDirectMessage).mock.calls[1][1].clientRequestId;
+    await Promise.all([pending, retry]);
+    expect(JSON.parse(sessionStorage.getItem(draftKey)!)).toMatchObject({ content: '新内容', requestId, reply });
+    app!.unmount();
+    expect(mountComposer().composer.content.value).toBe('新内容');
+  });
+
+  it.each([false, true])('当前请求引用失效只移除引用，保留内容（表情=%s）', async (sticker) => {
+    const { composer } = mountComposer();
+    composer.changeText('留给重试');
+    composer.setReply(reply);
+    vi.mocked(sendDirectMessage).mockRejectedValueOnce(unavailable);
+    await composer.send(sticker ? { source: 'official', key: 'smile' } : undefined);
+    expect(composer.reply.value).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem(draftKey)!)).toEqual({ content: '留给重试', files: [], requestId: '' });
+  });
+
   it('编辑内容随账号和会话保存', () => {
     const { composer, owner, peerId } = mountComposer();
     composer.changeText('尚未发送的消息');
