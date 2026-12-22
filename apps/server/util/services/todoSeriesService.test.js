@@ -558,7 +558,7 @@ describe('todoSeriesService v2', () => {
 
     const callback = vi.fn();
     const db = {
-      query: vi.fn().mockResolvedValueOnce([
+      query: vi.fn().mockRejectedValueOnce({ code: 'ER_DUP_ENTRY' }).mockResolvedValueOnce([
         [
           {
             action: 'pause',

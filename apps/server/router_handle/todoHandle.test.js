@@ -82,14 +82,14 @@ describe('todoHandle', () => {
   it('旧版计划仅新写入提示刷新，已完成的同一请求仍返回原回执', async () => {
     const req = { user: { id: 'owner' }, body: { todoId: 'todo-1', idempotencyKey: 'original', title: '标题' } };
     const res = mockRes();
-    connection.query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([{ affectedRows: 1 }]);
+    connection.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
     await updateTodoV2(req, res);
     expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
       status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' }, msg: expect.stringContaining('刷新'),
     }));
     expect(connection.rollback).toHaveBeenCalledOnce();
-    const requestHash = connection.query.mock.calls[1][1][0].request_hash;
-    connection.query.mockResolvedValueOnce([[{
+    const requestHash = connection.query.mock.calls[0][1][0].request_hash;
+    connection.query.mockRejectedValueOnce({ code: 'ER_DUP_ENTRY' }).mockResolvedValueOnce([[{
       action: 'update', requestHash, status: 'succeeded', responseJson: JSON.stringify({ id: 'todo-1' }),
     }]]);
     await updateTodoV2(req, res);

@@ -7,7 +7,7 @@ import { localSqlStatements } from '../localSqlStatements.js';
 import { buildNewUserSeedContent, newUserSeedResourceId } from './newUserSeedService.js';
 import { upgradeLegacyTodoPlans } from './legacyTodoUpgradeService.js';
 import { upgradeInitialTodoPlans } from './initialTodoPlanUpgradeService.js';
-import { previewTodoPlan, updateTodoPlan } from './todoSeriesService.js';
+import { previewTodoPlan, runIdempotentTodoMutation, updateTodoPlan } from './todoSeriesService.js';
 import { listTodos, assertTodoEditVersion, updateTodo, restoreTodo } from './todoService.js';
 import { createSingleTodoPlan, singleTodoPlanDraft } from './todoSingleTaskService.js';
 import { exampleHash, rollVisitorExamples, VISITOR_EXAMPLE_VERSION } from './visitorExampleScheduleService.js';
@@ -54,6 +54,7 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
       'todo_reminder_jobs',
       'todo_reminder_rules',
       'todo_plan_requests',
+      'todo_plan_mutations',
       'todo_resource_refs',
       'todo_tag_relations',
       'todo_items',
@@ -67,6 +68,43 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
     }
     await admin.query("INSERT INTO user (id,role) VALUES ('owner','user'),('other','user'),('visitor','visitor')");
   });
+  it('并发首次提交按账号和操作号隔离，同参重放、异参冲突', async () => {
+    const write = vi.fn(async (value) => ({ value }));
+    async function pair(left, right) {
+      const connections = await Promise.all([db.getConnection(), db.getConnection()]);
+      try {
+        await Promise.all(connections.map(async (connection) => {
+          await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+          await connection.beginTransaction();
+        }));
+        return await Promise.all([left, right].map(async ([owner, idempotencyKey, value], i) => {
+          const connection = connections[i];
+          try {
+            const result = await runIdempotentTodoMutation(connection, owner, { idempotencyKey, value }, 'edit',
+              () => write(value));
+            await connection.commit();
+            return result;
+          } catch (error) {
+            await connection.rollback();
+            if (error.code !== 'TODO_IDEMPOTENCY_CONFLICT') throw error;
+            return error.code;
+          }
+        }));
+      } finally {
+        connections.forEach((connection) => connection.release());
+      }
+    }
+    const same = ['owner', 'a', 1];
+    expect(await pair(same, same)).toEqual(expect.arrayContaining([{ value: 1 }, { value: 1, replayed: true }]));
+    expect(write).toHaveBeenCalledTimes(1);
+    const conflict = await pair(['owner', 'b', 2], ['owner', 'b', 3]);
+    expect(conflict).toContain('TODO_IDEMPOTENCY_CONFLICT');
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(await pair(['owner', 'c', 4], ['owner', 'd', 5])).toEqual([{ value: 4 }, { value: 5 }]);
+    expect(await pair(same, ['other', 'a', 6])).toEqual([{ value: 1, replayed: true }, { value: 6 }]);
+    expect(write).toHaveBeenCalledTimes(5);
+  });
+
   async function seed(owner = 'owner', lang = 'zh-CN') {
     const content = buildNewUserSeedContent({ lang });
     const listId = randomUUID();

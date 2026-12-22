@@ -567,22 +567,25 @@ export async function runIdempotentTodoMutation(connection, userId, input, actio
       }),
     ),
   );
-  const [rows] = await connection.query(
-    `SELECT action, request_hash AS requestHash, status, response_json AS responseJson
-       FROM todo_plan_mutations
-      WHERE user_id = ? AND idempotency_key = ? LIMIT 1 FOR UPDATE`,
-    [userId, idempotencyKey],
-  );
-  const existing = rows[0];
-  if (existing) {
+  // 与创建回执一致，先让唯一键仲裁。重复请求只读取已提交结果，不重试业务回调。
+  const receipt = insertData({ userId, idempotencyKey, action, requestHash: hash, status: 'processing' });
+  try {
+    await connection.query('INSERT INTO todo_plan_mutations SET ?', [receipt]);
+  } catch (error) {
+    if (error.code !== 'ER_DUP_ENTRY') throw error;
+    const [[existing]] = await connection.query(
+      `SELECT action, request_hash AS requestHash, status, response_json AS responseJson
+         FROM todo_plan_mutations
+        WHERE user_id = ? AND idempotency_key = ? LIMIT 1 LOCK IN SHARE MODE`,
+      [userId, idempotencyKey],
+    );
+    if (!existing) throw error;
     if (existing.action !== action || existing.requestHash !== hash) {
       throw serviceError('TODO_IDEMPOTENCY_CONFLICT', '同一幂等键对应的操作不同，请重新提交', 409);
     }
     if (existing.status === 'succeeded') return { ...parseJson(existing.responseJson, {}), replayed: true };
     throw serviceError('TODO_IDEMPOTENCY_PROCESSING', '该操作正在处理，请稍后重试', 409);
   }
-  const receipt = insertData({ userId, idempotencyKey, action, requestHash: hash, status: 'processing' });
-  await connection.query('INSERT INTO todo_plan_mutations SET ?', [receipt]);
   const response = await callback();
   await connection.query(
     "UPDATE todo_plan_mutations SET status = 'succeeded', response_json = ?, update_time = NOW() WHERE id = ?",
