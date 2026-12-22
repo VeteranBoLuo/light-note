@@ -600,10 +600,10 @@
         scopeSelector: props.scopeSelector,
         surface: props.surface,
       });
-      const tagRequest = props.surface === 'tag_detail';
+      const usesResourceAllowance = props.surface === 'tag_detail' || resourceAnalysis.value;
       const executionOptions = {
         signal: requestController.signal,
-        dailyLimitConsent: tagRequest || resourceAnalysis.value ? true : undefined,
+        dailyLimitConsent: usesResourceAllowance ? true : undefined,
       };
       const result = props.streaming
         ? await executeAiSkillStream(payload, {
@@ -622,9 +622,8 @@
       if (resourceAnalysis.value) {
         hasResourceAnswer.value = Boolean(result.threadId && result.sources.length);
         if (!input.question) emit('analysis', result);
-        void resourceAllowance.refresh();
       }
-      if (tagRequest) void resourceAllowance.refresh();
+      if (usesResourceAllowance) void resourceAllowance.refresh();
       if (skillId === 'tag.ask' || skillId === 'tag.analyze') {
         if (result.result?.kind === 'grounded_markdown') lastTagAnswer = result;
         if (skillId === 'tag.analyze') threads.delete(`tag.ask@${scopeKey.value}`);
