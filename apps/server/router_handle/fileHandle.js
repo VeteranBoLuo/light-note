@@ -21,6 +21,7 @@ import {
   deleteOwnedCloudFolderTree,
   listOwnedCloudFolders,
   moveOwnedCloudFolder,
+  moveOwnedCloudFiles,
   renameOwnedCloudFolder,
 } from '../util/services/cloudFolderTreeService.js';
 
@@ -28,7 +29,14 @@ function sendFolderServiceError(req, res, error, fallback) {
   const status = Number(error?.status || 500);
   if (status >= 500) console.error('[file] cloud folder operation failed code=%s', stableAgentErrorCode(error));
   const message = status >= 500 ? fallback : String(error?.message || fallback).replace(/^[A-Z_]+:\s*/u, '');
-  return res.send(resultData({ code: error?.code || 'FOLDER_OPERATION_FAILED' }, status, message));
+  const data = { code: error?.code || 'FOLDER_OPERATION_FAILED' };
+  if (error?.code === 'FILE_SELECTION_STALE') {
+    data.unavailableIds = error.unavailableIds;
+    return res.send(
+      resultData(data, status, L(req, message, 'Some files are unavailable. Nothing was moved. Review the selection.')),
+    );
+  }
+  return res.send(resultData(data, status, message));
 }
 
 export const getFileInfo = async (req, res) => {
@@ -154,35 +162,22 @@ export const ensureFolder = async (req, res) => {
 // 文件关联文件夹
 export const associateFile = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
-  const connection = await pool.getConnection();
+  let connection;
   try {
-    const userId = req.user.id;
-    let { folderId, fileIds } = req.body;
-    if (!folderId) {
-      folderId = null;
-    }
-    if (!Array.isArray(fileIds) || fileIds.length === 0) {
-      return res.send(resultData(null, 400, 'fileIds 必须是一个非空数组'));
-    }
-    if (folderId) {
-      const [folderRows] = await connection.query(
-        `SELECT id FROM folders WHERE id = ? AND create_by = ? AND del_flag = 0`,
-        [folderId, userId],
-      );
-      if (folderRows.length === 0) {
-        return res.send(resultData(null, 404, '文件夹不存在或无权限'));
-      }
-    }
-    const placeholders = fileIds.map(() => '?').join(',');
-    const sql = `UPDATE files SET folder_id = ? WHERE id IN (${placeholders}) AND create_by = ?`;
-    const params = [folderId, ...fileIds, userId];
-    const [result] = await connection.query(sql, params);
-    res.send(resultData(result.affectedRows, 200, '关联成功'));
-  } catch (e) {
-    console.error('[file] associate file with folder failed code=%s', stableAgentErrorCode(e));
-    res.send(resultData(null, 500, '服务器暂时无法处理，请稍后重试'));
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const count = await moveOwnedCloudFiles(connection, {
+      userId: req.user.id,
+      folderId: req.body?.folderId,
+      fileIds: req.body?.fileIds,
+    });
+    await connection.commit();
+    return res.send(resultData(count));
+  } catch (error) {
+    await connection?.rollback();
+    return sendFolderServiceError(req, res, error, L(req, '移动失败，请稍后重试', 'Move failed. Try again later.'));
   } finally {
-    connection.release();
+    connection?.release();
   }
 };
 

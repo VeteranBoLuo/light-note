@@ -470,12 +470,18 @@
   async function moveSingleFileToFolder(fileId: string, sourceFolderId: string | null, targetFolderId: string | null) {
     if (blockGuestWrite('move-file') || !fileId || sourceFolderId === targetFolderId) return;
     try {
-      const response = await apiBasePost('/api/file/associateFile', { folderId: targetFolderId, fileIds: [fileId] });
+      const response = await apiBasePost(
+        '/api/file/associateFile',
+        { folderId: targetFolderId, fileIds: [fileId] },
+        { silent: true },
+      );
       if (response.status !== 200) {
         message.error(response.msg || t('cloudSpace.moveFailed'));
+        if (response.status === 409 || response.status === 404) await cloud.refreshAfterFileMutation();
         return;
       }
-      message.success(t('cloudSpace.moveSuccess'));
+      if (response.data === 0) message.info(t('cloudSpace.moveUnchanged'));
+      else message.success(t('cloudSpace.moveSuccess'));
       await cloud.refreshAfterFileMutation();
     } catch {
       message.error(t('cloudSpace.moveFailed'));

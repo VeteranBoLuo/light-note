@@ -117,11 +117,24 @@
       </div>
 
       <div v-if="showInboxFileOrganizer" class="inbox-file-organizer">
-        <InlineReceipt v-if="completionFailure" v-model="completionFailure" />
-        <span v-else>{{ t('inbox.completeFileHint') }}</span>
-        <BButton type="primary" size="small" :loading="completingInbox" @click="completeOrganizingFile">
-          {{ t('inbox.complete') }}
-        </BButton>
+        <span v-if="cloud.loading">{{ t('inbox.locatingFile') }}</span>
+        <template v-else-if="organizingFile?.isPending === false">
+          <span>{{ t('inbox.alreadyCompleted') }}</span>
+          <BButton size="small" @click="returnToPendingFiles">{{ t('noteDetail.backToOrganizer') }}</BButton>
+        </template>
+        <template v-else-if="organizingFile">
+          <InlineReceipt v-if="completionFailure" v-model="completionFailure" />
+          <span v-else>{{ t('inbox.completeFileHint', { name: organizingFile.fileName }) }}</span>
+          <BButton type="primary" size="small" :disabled="renamingFile" :loading="completingInbox" @click="completeOrganizingFile">
+            {{ t('inbox.complete') }}
+          </BButton>
+        </template>
+        <template v-else>
+          <span>{{ t('inbox.fileOutsideList') }}</span>
+          <BButton size="small" :loading="locatingFile" @click="locateOrganizingFile">
+            {{ t('inbox.locateFile') }}
+          </BButton>
+        </template>
       </div>
       <div v-if="bookmark.isMobile" class="mobile-folder-filter">
         <div v-if="mobileSearchOpen" id="mobile-cloud-search" class="mobile-cloud-search">
@@ -432,7 +445,8 @@
   }
 
   function syncFileRoute(fileId = '') {
-    if (getRouteFileId() === fileId) return Promise.resolve();
+    // 整理入口的 fileId 绑定待整理对象，预览其他文件不能替换它。
+    if (isOrganizingFromInbox.value || getRouteFileId() === fileId) return Promise.resolve();
     return router.replace({ path: '/cloudSpace', query: routeQueryWith('fileId', fileId) });
   }
 
@@ -455,11 +469,48 @@
     void router.replace({ path: '/cloudSpace', query });
   }
 
+  const organizingFile = computed(() => {
+    if (!showInboxFileOrganizer.value || cloud.loading || cloud.fileError) return null;
+    return cloud.fileList.find((file) => String(file.id) === organizingFileId.value);
+  });
+  const locatingFile = ref(false);
+
+  async function locateOrganizingFile() {
+    if (locatingFile.value || !showInboxFileOrganizer.value) return;
+    const id = organizingFileId.value;
+    const path = route.fullPath;
+    const identity = cloudIdentityKey.value;
+    locatingFile.value = true;
+    try {
+      const res = await apiBasePost('/api/file/getFileInfo', { id }, { silent: true }).catch(() => null);
+      if (path !== route.fullPath || identity !== cloudIdentityKey.value || !showInboxFileOrganizer.value) return;
+      const file = res?.status === 200 && res.data ? normalizeFileInfo(res.data) : null;
+      if (!file || file.id !== id || !file.fileName) {
+        message.warning(t(isResourceAccessFailure(res?.status) ? 'cloudSpace.fileUnavailable' : 'inbox.locateFailed'));
+        return;
+      }
+      window.clearTimeout(cloudSearchTimer);
+      cloud.pendingOnly = false;
+      cloud.typeCheckValue = [...CLOUD_FILE_CATEGORY_ORDER];
+      const query = routeQueryWith('fileName', file.fileName);
+      delete query.folderId;
+      cloud.searchFileName = file.fileName;
+      await router.replace({ query, hash: route.hash });
+      if (identity === cloudIdentityKey.value && id === organizingFileId.value) await initializeCloudSpace();
+    } finally {
+      locatingFile.value = false;
+    }
+  }
+
   async function completeOrganizingFile() {
-    if (!organizingFileId.value) return;
+    if (!organizingFile.value || organizingFile.value.isPending === false || renamingFile.value) return;
     const completed = await completeInboxResource('file', organizingFileId.value);
     if (!completed) return;
     message.success(t('inbox.completedSuccess'));
+    returnToPendingFiles();
+  }
+
+  function returnToPendingFiles() {
     router.push({ path: '/organize', query: { issue: 'pending', resourceType: 'file' } });
   }
 
@@ -1540,6 +1591,13 @@
     }
   }
   .inbox-file-organizer {
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    > button {
+      flex-shrink: 0;
+    }
     display: flex;
     align-items: center;
     justify-content: space-between;

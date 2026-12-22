@@ -1840,8 +1840,14 @@
       if (res.status === 200) {
         file.isRename = false;
         file.fileName = nextName;
-        if (cloud.searchFileName === previousName) {
+        const route = router.currentRoute.value;
+        const organizing = route.query.organize === 'inbox';
+        const followsTarget = route.query.fileId === String(file.id) && route.query.fileName === previousName;
+        if (cloud.searchFileName === previousName && (!organizing || followsTarget)) {
           cloud.searchFileName = nextName;
+          if (organizing) {
+            void router.replace({ query: { ...route.query, fileName: nextName }, hash: route.hash });
+          }
         }
         recordOperation({ module: '云空间', operation: `重命名文件成功【${nextName}】` });
         message.success(t('cloudSpace.renameSuccess'));

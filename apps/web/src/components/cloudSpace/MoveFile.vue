@@ -93,21 +93,37 @@
     if (!fileIds.length) return;
     moving.value = true;
     try {
-      const response = await apiBasePost('/api/file/associateFile', {
-        folderId: checkValue.value,
-        fileIds,
-      });
+      const response = await apiBasePost(
+        '/api/file/associateFile',
+        { folderId: checkValue.value, fileIds },
+        { silent: true },
+      );
       if (operation && !selection.isCurrent(operation)) return;
       if (response.status !== 200) {
         message.error(response.msg || t('cloudSpace.moveFailed'));
+        if (response.data?.code === 'FILE_SELECTION_STALE' || response.data?.code === 'FOLDER_NOT_FOUND') {
+          if (operation && Array.isArray(response.data.unavailableIds)) {
+            selection.removeConfirmed(
+              operation,
+              response.data.unavailableIds.map((id: number) => ({ id: String(id), type: 'file' as const })),
+            );
+          }
+          visible.value = false;
+          await cloud.refreshAfterFileMutation();
+        }
         return;
       }
-      recordOperation({ module: '云空间', operation: `移动文件成功【${fileIds.length}个】` });
-      const successMessage =
-        fileIds.length === 1
-          ? t('cloudSpace.moveSuccess')
-          : `${t('cloudSpace.batchMoveSuccess')} ${fileIds.length} ${t('cloudSpace.files')}`;
-      message.success(successMessage);
+      const moved = response.data;
+      if (moved === 0) {
+        message.info(t('cloudSpace.moveUnchanged'));
+      } else {
+        recordOperation({ module: '云空间', operation: `移动文件成功【${moved}个】` });
+        message.success(
+          fileIds.length === 1
+            ? t('cloudSpace.moveSuccess')
+            : `${t('cloudSpace.batchMoveSuccess')} ${moved} ${t('cloudSpace.files')}`,
+        );
+      }
       if (operation) {
         selection.removeConfirmed(
           operation,
@@ -115,7 +131,7 @@
         );
         selection.finish(operation);
       }
-      emit('moved');
+      if (moved > 0) emit('moved');
       visible.value = false;
       await cloud.refreshAfterFileMutation();
     } catch {

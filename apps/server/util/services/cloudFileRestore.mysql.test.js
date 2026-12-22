@@ -21,6 +21,7 @@ vi.mock('../aiDocument/service.js', () => ({ purgeDocumentSourcesForCloudFiles: 
 import { cleanupRenameStage } from './cloudFileRenameStaging.js';
 import { relocateCloudImage } from '../imagePreview/relocate.js';
 import { renameOwnedCloudFile, withPreparedCloudFileRename } from './cloudFileRenameService.js';
+import { moveOwnedCloudFiles } from './cloudFolderTreeService.js';
 import { restoreTrashResources } from './trashService.js';
 import { permanentlyDeleteOwnedCloudFiles } from './cloudFileDeletionService.js';
 import { cleanupLegacyCloudObject } from './cloudLegacyObjectLifecycle.js';
@@ -49,7 +50,9 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
       obs_key VARCHAR(512), del_flag INT, deleted_at DATETIME NULL,
       file_type VARCHAR(100), file_size BIGINT,
       KEY owner_name(create_by,file_name)) ENGINE=InnoDB`);
-    await state.db.query('ALTER TABLE files ADD directory VARCHAR(512) NULL');
+    await state.db.query('ALTER TABLE files ADD directory VARCHAR(512) NULL, ADD folder_id INT NULL');
+    await state.db.query('CREATE TABLE folders (id INT PRIMARY KEY,create_by VARCHAR(32),del_flag INT)');
+    await state.db.query("INSERT INTO folders VALUES (7,'u',0),(8,'other',0),(9,'u',1)");
     await state.db.query(
       'CREATE TABLE image_assets (id INT PRIMARY KEY, storage_kind VARCHAR(20), source_locator VARCHAR(512))',
     );
@@ -75,6 +78,38 @@ describe.skipIf(!socketPath)('文件恢复真实 MySQL', () => {
     if (created) await admin.query(`DROP DATABASE ${schema}`);
     await admin?.end();
   });
+  it('移动复核整批文件与目标目录，回收站位置不变，原地移动按零计', async () => {
+    await state.db.query('UPDATE files SET folder_id=7 WHERE id IN (1,2)');
+    await state.db.query("INSERT INTO files (id, create_by, del_flag) VALUES (4,'other',0),(5,'u',0)");
+    const c = await state.db.getConnection();
+    const move = (fileIds, folderId = null) => moveOwnedCloudFiles(c, { userId: 'u', folderId, fileIds });
+    try {
+      await c.beginTransaction();
+      for (const ids of [[2], [1, 2], [1, 4], [1, 99]]) {
+        await expect(move(ids)).rejects.toMatchObject({ code: 'FILE_SELECTION_STALE', unavailableIds: [ids.at(-1)] });
+      }
+      for (const folder of [8, 9, 999]) await expect(move([1], folder)).rejects.toMatchObject({ status: 404 });
+      await expect(move([1, 'bad'])).rejects.toMatchObject({ status: 400 });
+      expect((await c.query('SELECT folder_id FROM files WHERE id IN (1,2)'))[0]).toEqual([
+        { folder_id: 7 },
+        { folder_id: 7 },
+      ]);
+      expect(await move([1, '1'], '7')).toBe(0);
+      expect(await move([1, 5], 7)).toBe(1);
+      expect(await move([1, 5])).toBe(2);
+      expect(await move([1, 5])).toBe(0);
+      await c.commit();
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+    await restoreTrashResources({ userId: 'u', filters: { resourceType: 'file', id: '2' } });
+    expect((await state.db.query('SELECT folder_id,del_flag FROM files WHERE id=2'))[0][0]).toEqual({
+      folder_id: 7,
+      del_flag: 0,
+    });
+  });
+
   it.each([null, 'files/u/plan.png'])('重命名避让回收站原件，包括历史缺失键 %s', async (key) => {
     await state.db.query('UPDATE files SET obs_key=? WHERE id=3', [key]);
     state.copy.mockClear();

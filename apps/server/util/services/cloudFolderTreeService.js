@@ -470,6 +470,42 @@ export async function moveOwnedCloudFolder({
   });
 }
 
+// 与目录删除保持同一锁顺序。仅锁定目标目录和本次选择，不读取整棵目录树。
+export async function moveOwnedCloudFiles(connection, { userId, folderId, fileIds }) {
+  const isId = (id) => ['number', 'string'].includes(typeof id) && /^[1-9]\d*$/.test(String(id)) && Number.isSafeInteger(Number(id));
+  if (folderId != null && !isId(folderId)) {
+    throw serviceError('FOLDER_ID_INVALID', '文件夹 ID 无效');
+  }
+  const target = normalizeCloudFolderId(folderId, { nullable: true });
+  if (!Array.isArray(fileIds) || !fileIds.length || fileIds.length > MAX_EXPLICIT_RESOURCE_SELECTION ||
+      !fileIds.every(isId)) {
+    throw serviceError('FILE_SELECTION_INVALID', '请选择有效文件');
+  }
+  const ids = [...new Set(fileIds.map(Number))];
+  if (target !== null) {
+    const [folders] = await connection.query(
+      'SELECT id FROM folders WHERE id = ? AND create_by = ? AND del_flag = 0 FOR UPDATE',
+      [target, userId],
+    );
+    requireOwnedFolder(folders, target);
+  }
+  const [files] = await connection.query(
+    'SELECT id FROM files WHERE id IN (?) AND create_by = ? AND del_flag = 0 ORDER BY id FOR UPDATE',
+    [ids, userId],
+  );
+  if (files.length !== ids.length) {
+    const active = new Set(files.map((row) => Number(row.id)));
+    const error = serviceError('FILE_SELECTION_STALE', '部分文件已不可用，本次未移动任何文件，请重新核对选择', 409);
+    error.unavailableIds = ids.filter((id) => !active.has(id));
+    throw error;
+  }
+  const [result] = await connection.query(
+    'UPDATE files SET folder_id = ? WHERE id IN (?) AND create_by = ? AND del_flag = 0 AND NOT (folder_id <=> ?)',
+    [target, ids, userId, target],
+  );
+  return result.affectedRows;
+}
+
 export async function deleteEmptyOwnedCloudFolder({ userId, id, database = pool } = {}) {
   const normalizedId = normalizeCloudFolderId(id);
   return runLockedMutation({

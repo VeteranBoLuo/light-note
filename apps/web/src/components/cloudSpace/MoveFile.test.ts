@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock('@/http/request.ts', () => ({ apiBasePost: mocks.post }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: mocks.record }));
@@ -18,7 +19,7 @@ vi.mock('@/store', () => ({
   cloudSpaceStore: () => ({ folderList: [], refreshAfterFileMutation: mocks.refresh }),
 }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
-  default: { success: mocks.success, error: mocks.error },
+  default: { success: mocks.success, error: mocks.error, info: mocks.info },
 }));
 vi.mock('@/components/cloudSpace/CloudFolderPicker.vue', () => ({
   default: { render: () => h('div') },
@@ -85,7 +86,7 @@ async function mountMove({ files = [file(1), file('2', 'folder-b')], selectedFil
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.post.mockResolvedValue({ status: 200 });
+  mocks.post.mockResolvedValue({ status: 200, data: 1 });
   mocks.refresh.mockResolvedValue(true);
 });
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
@@ -100,7 +101,8 @@ describe('云文件移动后的选择状态', () => {
     expect(mocks.post).toHaveBeenCalledWith('/api/file/associateFile', {
       folderId: 'folder-a',
       fileIds: [1, '2'],
-    });
+    }, { silent: true });
+    expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ operation: '移动文件成功【1个】' }));
     expect(x.selection.items).toEqual([]);
     expect(x.selection.busy).toBe(false);
     expect(x.selection.module).toBe('files');
@@ -113,6 +115,34 @@ describe('云文件移动后的选择状态', () => {
       mode: 'explicit',
       items: [{ type: 'file', id: 'next' }],
     });
+  });
+
+  it('混合批次失效时不报成功，移除不可用选择，刷新后保留可操作项', async () => {
+    mocks.post.mockResolvedValueOnce({
+      status: 409, msg: '部分文件已不可用', data: { code: 'FILE_SELECTION_STALE', unavailableIds: [2] },
+    });
+    const x = await mountMove();
+    x.confirm();
+    await vi.waitFor(() => expect(x.visible.value).toBe(false));
+    expect(x.selection.busy).toBe(false);
+    expect(x.selection.items.map((item) => item.id)).toEqual(['1']);
+    expect(mocks.error).toHaveBeenCalledOnce();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(x.moved).not.toHaveBeenCalled();
+  });
+
+  it('原地移动不记录成功，清理本批次并同步目录', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: 0 });
+    const x = await mountMove();
+    x.confirm();
+    await vi.waitFor(() => expect(x.visible.value).toBe(false));
+    expect(x.selection.items).toEqual([]);
+    expect(mocks.info).toHaveBeenCalledOnce();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(x.moved).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it('成功时只移除实际提交的文件，其他目录的选择仍保留', async () => {
