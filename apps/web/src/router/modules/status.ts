@@ -8,15 +8,16 @@ const statusRouter: RouteRecordRaw[] = [
     meta: {
       roles: ALL_ROLES,
     },
-    component: () => import('@/components/base/PageResponse/404.vue'),
+    component: () => import('@/components/base/PageResponse/StatusPage.vue'),
   },
   {
     path: '/403',
     name: 'not-role',
+    props: { forbidden: true },
     meta: {
       roles: ALL_ROLES,
     },
-    component: () => import('@/components/base/PageResponse/403.vue'),
+    component: () => import('@/components/base/PageResponse/StatusPage.vue'),
   },
 ];
 

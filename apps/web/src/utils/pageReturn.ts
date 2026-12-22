@@ -1,16 +1,40 @@
 import type { RouteLocationRaw, Router } from 'vue-router';
+import { resolveRouteAuthDecision } from './authNavigationIntent';
 
 type ReturnTarget = RouteLocationRaw | (() => RouteLocationRaw);
+
+// 整页进入错误页时 Vue Router 没有 back。只采用浏览器能确认的紧邻同源记录，
+// 不根据 history.length 或 referrer 猜测（新标签也可能有 referrer）。
+function previousDocumentPath() {
+  const { navigation } = window as Window & {
+    navigation?: { currentEntry: { index: number } | null; entries(): { url: string | null }[] };
+  };
+  const index = navigation?.currentEntry?.index ?? 0;
+  const previous = index > 0 ? navigation?.entries()[index - 1]?.url : null;
+  if (!previous) return '';
+  const url = new URL(previous);
+  return url.origin === location.origin ? url.pathname + url.search + url.hash : '';
+}
 
 function internalPath(router: Router, value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/u.test(value))
     return '';
   try {
     const route = router.resolve(value);
-    return route.matched.length && route.name !== 'not-found' ? route.fullPath : '';
+    return route.matched.length && route.name !== 'not-found' && route.name !== 'not-role' ? route.fullPath : '';
   } catch {
     return '';
   }
+}
+
+export function returnFromStatusPage(router: Router, userRole: string) {
+  const path = internalPath(router, router.options.history.state.back ?? previousDocumentPath());
+  if (path) {
+    const roles = router.resolve(path).meta.roles;
+    const requiredRoles = Array.isArray(roles) ? roles : [];
+    if (resolveRouteAuthDecision({ requiredRoles, userRole }) === 'allow') return router.back();
+  }
+  void router.replace('/app');
 }
 
 function targetValue(target: ReturnTarget): RouteLocationRaw {

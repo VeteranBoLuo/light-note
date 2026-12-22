@@ -10,9 +10,9 @@
     <main class="not-found__main" aria-labelledby="not-found-title">
       <div class="not-found__body">
         <div class="not-found__copy">
-          <h1 id="not-found-title">{{ t('notFound.title') }}</h1>
+          <h1 id="not-found-title">{{ t(forbidden ? 'common.noPermission' : 'notFound.title') }}</h1>
           <p class="not-found__description">
-            <span>{{ t('notFound.description') }}</span>
+            <span>{{ t(forbidden ? 'notFound.forbiddenDescription' : 'notFound.description') }}</span>
             <span>{{ t('notFound.hint') }}</span>
           </p>
           <div class="not-found__actions">
@@ -30,7 +30,7 @@
           <div class="not-found__sheet not-found__sheet--back"></div>
           <div class="not-found__sheet not-found__sheet--front">
             <span class="not-found__fold"></span>
-            <span class="not-found__code">404</span>
+            <span class="not-found__code">{{ forbidden ? '403' : '404' }}</span>
             <span class="not-found__rule"></span>
             <span class="not-found__rule not-found__rule--short"></span>
             <span class="not-found__dot"></span>
@@ -42,6 +42,8 @@
 </template>
 
 <script setup lang="ts">
+  import { useUserStore } from '@/store';
+  import { returnFromStatusPage } from '@/utils/pageReturn';
   import { useI18n } from 'vue-i18n';
   import { RouterLink, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -50,23 +52,17 @@
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import icon from '@/config/icon';
 
+  defineProps<{ forbidden?: boolean }>();
   const { t } = useI18n();
   const router = useRouter();
+  const user = useUserStore();
   const isMobile = useMobileLayout();
 
   function goBack() {
-    const previous = router.options.history.state.back;
-    if (typeof previous === 'string' && previous.startsWith('/') && !previous.startsWith('//')) {
-      const target = router.resolve(previous);
-      if (target.matched.length && target.name !== 'not-found') {
-        router.back();
-        return;
-      }
-    }
-    void router.replace('/app');
+    returnFromStatusPage(router, user.role);
   }
 
-  useMobileTopBar(['not-found'], { ownTopBar: true, onBack: goBack });
+  useMobileTopBar(['not-found', 'not-role'], { ownTopBar: true, onBack: goBack });
 </script>
 
 <style scoped lang="less">

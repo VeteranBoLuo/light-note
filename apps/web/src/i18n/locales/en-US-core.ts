@@ -7795,6 +7795,7 @@ export default {
     },
   },
   notFound: {
+    forbiddenDescription: 'Check that you are signed in to an account with access to this page.',
     title: 'This page\ncan’t be found',
     description: 'There’s no page at this address.',
     hint: 'Go back, or return to Light Note to continue.',

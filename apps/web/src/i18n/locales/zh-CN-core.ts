@@ -7528,6 +7528,7 @@ export default {
     },
   },
   notFound: {
+    forbiddenDescription: '请确认当前登录的账号有权查看此页面。',
     title: '这一页，\n暂时找不到了',
     description: '这个地址没有对应的页面。',
     hint: '可以返回上一页，或回到轻笺继续。',

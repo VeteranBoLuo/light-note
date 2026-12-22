@@ -65,13 +65,29 @@
         font-size: 14px;
         line-height: 1.75;
       }
+
+      a {
+        display: inline-block;
+        margin-top: 1.25rem;
+        padding: 0.75rem 1.25rem;
+        border-radius: 0.75rem;
+        background: #615ced;
+        color: white;
+        text-decoration: none;
+      }
+
+      a:focus-visible {
+        outline: 2px solid white;
+        outline-offset: 3px;
+      }
     </style>
   </head>
   <body>
     <main>
       <img src="/icon-192.png?v=7" alt="轻笺" />
       <h1>网络暂时不可用</h1>
-      <p>轻笺会在网络恢复后继续工作，请检查网络连接并重新打开或刷新页面。</p>
+      <p>请检查网络连接，恢复后可重新加载当前页面。</p>
+      <a href="">重新加载</a>
     </main>
   </body>
 </html>

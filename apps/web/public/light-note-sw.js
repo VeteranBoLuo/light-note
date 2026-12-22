@@ -1,4 +1,4 @@
-const CACHE_NAME = 'light-note-pwa-v2';
+const CACHE_NAME = 'light-note-pwa-v3';
 const OFFLINE_URL = '/pwa-offline.html';
 const OFFLINE_ASSETS = [OFFLINE_URL, '/icon-192.png?v=7'];
 const OFFLINE_STATIC_PATHS = new Set(['/icon-192.png']);

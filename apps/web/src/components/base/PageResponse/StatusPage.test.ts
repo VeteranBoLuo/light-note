@@ -6,7 +6,9 @@ import { getMobilePageBack, handleMobilePageBack } from '@/composables/useMobile
 import zhCN from '@/i18n/locales/zh-CN';
 import enUS from '@/i18n/locales/en-US';
 import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-import NotFound from './404.vue';
+import statusRoutes from '@/router/modules/status';
+
+vi.mock('@/store', () => ({ useUserStore: () => ({ role: 'user' }) }));
 
 let cleanup: (() => void) | undefined;
 
@@ -14,6 +16,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function mountPage(paths = ['/missing'], locale = 'zh-CN') {
@@ -25,7 +28,8 @@ async function mountPage(paths = ['/missing'], locale = 'zh-CN') {
       { path: '/home', name: 'home', component: { template: '<p>Bookmarks</p>' } },
       { path: '/app', redirect: '/workbenches' },
       { path: '/workbenches', name: 'workbenches', component: { template: '<p>Workspace</p>' } },
-      { path: '/:catchAll(.*)', name: 'not-found', component: NotFound },
+      { path: '/admin', meta: { roles: ['root'] }, component: { template: '<p>Admin</p>' } },
+      ...statusRoutes,
     ],
   });
   for (const path of paths) await router.push(path);
@@ -108,4 +112,43 @@ describe('404 recovery navigation', () => {
     expect(host.querySelector('button')?.textContent).toContain(enUS.notFound.back);
     expect(host.querySelector('main')?.textContent).toContain(enUS.notFound.home);
   });
+});
+
+describe('403 recovery navigation', () => {
+  it('returns exactly one step and preserves the source filters', async () => {
+    const { host, router } = await mountPage(['/workbenches', '/home?folder=reading#saved', '/403']);
+    expect(host.querySelector('h1')?.textContent).toBe(zhCN.common.noPermission);
+    expect(host.querySelector('main')?.textContent).toContain('403');
+    host.querySelector<HTMLButtonElement>('button')!.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/home?folder=reading#saved'));
+  });
+
+  it.each([
+    [location.origin + '/home?folder=reading#saved', true],
+    [location.origin + '/403', false],
+    [location.origin + '/admin', false],
+    ['https://elsewhere.example/home', false],
+    [null, false],
+  ] as const)('checks the adjacent document when the router has no history (%s)', async (url, allowed) => {
+    const { host, router } = await mountPage(['/403']);
+    vi.stubGlobal('navigation', { currentEntry: { index: 1 }, entries: () => [{ url }] });
+    const back = vi.spyOn(router, 'back').mockImplementation(() => {});
+    host.querySelector<HTMLButtonElement>('button')!.click();
+    expect(back).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    if (!allowed) await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbenches'));
+  });
+
+  it.each([['/403'], ['/admin', '/403'], ['/missing', '/403'], ['/403', '/missing'], ['/403?a=1', '/403']].map((paths) => ({ paths })))(
+    'uses the app entry when history is empty or another status page (%s)',
+    async ({ paths }) => {
+      const { host, router } = await mountPage(paths, 'en-US');
+      if (paths.at(-1) === '/403') expect(host.textContent).toContain(enUS.notFound.forbiddenDescription);
+      expect(host.querySelector('main a')?.getAttribute('href')).toBe('/app');
+      const name = String(router.currentRoute.value.name);
+      const event = new Event('light-note-system-back', { cancelable: true });
+      expect(handleMobilePageBack(name, event)).toBe(true);
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbenches'));
+      expect(getMobilePageBack(name)).toBeNull();
+    },
+  );
 });
