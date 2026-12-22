@@ -1,4 +1,4 @@
-import { fileExtensionLabel, formatFileSize } from '@/constants/cloudFileCategory';
+import { formatFileMeta } from '@/constants/cloudFileCategory';
 import { withNameHints } from '@/utils/resourceNameHints';
 import type { SearchResultItem } from '@/api/search.ts';
 import type { GlobalSearchType } from '@/utils/globalSearchTypes';
@@ -55,6 +55,19 @@ function getRawTime(raw: any): string {
   );
 }
 
+// 详情按数据来源标注时间，列表的排序与日期筛选仍使用原来的 getRawTime。
+export function inspectorTime(item: SearchResultItem) {
+  if (item.origin === 'public') return { key: 'resourceCenter.publishedAt', value: item.publicResource?.publishedAt };
+  const raw = item.raw;
+  const created = raw?.createTime || raw?.create_time || raw?.createAt;
+  if (item.type === 'file') return { key: 'resourceCenter.uploadedAt', value: raw?.uploadTime || created };
+  if (item.type === 'bookmark') return { key: 'resourceCenter.bookmarkedAt', value: created };
+  const updated = raw?.updateTime || raw?.update_time || raw?.updatedAt || raw?.modifiedAt || raw?.lastModified;
+  return updated
+    ? { key: 'resourceCenter.updatedAt', value: updated }
+    : { key: 'resourceCenter.createdAt', value: created };
+}
+
 function extractTagNames(raw: any): string[] {
   const tags = toArray(raw?.tagList).concat(toArray(raw?.tags));
   return tags
@@ -70,13 +83,6 @@ function normalizeTagName(value: string): string {
 function extractSelfTagName(item: SearchResultItem): string {
   const rawName = String(item.raw?.name || item.title || '').trim();
   return normalizeTagName(rawName);
-}
-
-function extractFileMeta({ type, title, raw }: SearchResultItem): string {
-  if (type !== 'file') return '';
-  const ext = fileExtensionLabel(title, raw?.ext || raw?.suffix || raw?.fileType || raw?.file_type);
-  const size = formatFileSize(raw?.fileSize ?? raw?.file_size);
-  return [ext, size].filter(Boolean).join(' · ');
 }
 
 function extractDomain(url?: string): string {
@@ -101,7 +107,7 @@ function calcScore(item: SearchResultItem, keyword: string): number {
   return 0;
 }
 
-export function mapDisplayItems(items: SearchResultItem[], keyword: string): DisplaySearchItem[] {
+export function mapDisplayItems(items: SearchResultItem[], keyword: string, t?: (key: string) => string): DisplaySearchItem[] {
   return withNameHints(items).map((item, index) => {
     const rawTime = item.origin === 'public' ? item.publicResource?.publishedAt || '' : getRawTime(item.raw);
     const updatedAtMs = normalizeTimeValue(rawTime || (item.type === 'todo' ? '' : item.extra));
@@ -125,7 +131,14 @@ export function mapDisplayItems(items: SearchResultItem[], keyword: string): Dis
       updatedAtText: rawTime || '',
       tagNames,
       domain: extractDomain(item.url),
-      fileMeta: extractFileMeta(item),
+      fileMeta: item.type === 'file' && item.origin !== 'public'
+        ? formatFileMeta({
+            title: item.title,
+            fileSize: item.raw?.fileSize ?? item.raw?.file_size,
+            fileType: item.raw?.fileType || item.raw?.file_type,
+            ext: item.raw?.ext || item.raw?.suffix,
+          }, t)
+        : '',
       searchScore: calcScore(item, keyword),
     };
   });

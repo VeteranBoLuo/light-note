@@ -48,7 +48,7 @@ describe.skipIf(!socketPath)('简报工坊待处理状态 SQL（隔离 MySQL）'
       ['files', 'create_by'],
     ])
       await db.query(
-        `CREATE TABLE ${table}(id VARCHAR(64) PRIMARY KEY,${owner} VARCHAR(64),create_time DATETIME,update_time DATETIME,del_flag INT DEFAULT 0, name VARCHAR(255),title VARCHAR(255),description TEXT,content TEXT,url TEXT,type VARCHAR(32),file_name VARCHAR(255),file_type VARCHAR(32),folder_id INT)`,
+        `CREATE TABLE ${table}(id VARCHAR(64) PRIMARY KEY,${owner} VARCHAR(64),create_time DATETIME,update_time DATETIME,del_flag INT DEFAULT 0, name VARCHAR(255),title VARCHAR(255),description TEXT,content TEXT,url TEXT,type VARCHAR(32),file_name VARCHAR(255),file_type VARCHAR(32),file_size BIGINT,folder_id INT)`,
       );
     await db.query(`CREATE TABLE todo_items(id VARCHAR(64),user_id VARCHAR(64),del_flag INT DEFAULT 0,title VARCHAR(255),priority INT DEFAULT 1,
       due_at DATETIME,start_at DATETIME,occurrence_date DATE,status VARCHAR(16) DEFAULT 'pending',instance_state VARCHAR(16),series_id VARCHAR(64),recurrence_rule TEXT,plan_version INT NOT NULL DEFAULT 2)`);
@@ -185,7 +185,12 @@ describe.skipIf(!socketPath)('简报工坊待处理状态 SQL（隔离 MySQL）'
     expect((await summarizeUntaggedResources(db, options)).total).toBe(0);
     expect((await summarizePendingOrganizeReview(db, 'owner', options)).total).toBe(0);
     // 原资料与整理页仍可显示示例，过滤仅作用于简报读模型。
-    expect((await listInboxResources(db, { userId: 'owner', view: 'summary', includeCounts: false })).total).toBe(3);
+    await db.query("UPDATE files SET file_size=50, file_type='text/plain' WHERE id='seed'");
+    const summary = await listInboxResources(db, { userId: 'owner', view: 'summary', includeCounts: false });
+    expect(summary.total).toBe(3);
+    expect(summary.items.find((item) => item.resourceType === 'file')).not.toHaveProperty('fileSize');
+    const full = await listInboxResources(db, { userId: 'owner', includeCounts: false });
+    expect(full.items.find((item) => item.resourceType === 'file')).toMatchObject({ summary: 'text/plain', fileSize: 50 });
     expect((await summarizeUntaggedResources(db, { userId: 'owner' })).total).toBe(3);
     expect((await summarizePendingOrganizeReview(db, 'owner')).total).toBe(1);
     await db.query("INSERT INTO note SET id='mine',create_by='owner',title='示例',create_time='2026-10-22'");

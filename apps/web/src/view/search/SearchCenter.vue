@@ -356,7 +356,7 @@
               <template v-else-if="visibleGroups.length">
                 <div v-if="effectiveView==='list' && !bookmark.isMobile" class="columns">
                   <span>{{ t('resourceCenter.discover.name') }}</span><span>{{ t('resourceCenter.discover.format') }}</span>
-                  <span>{{t('resourceCenter.tags')}}</span><span>{{ t('resourceCenter.updatedAt') }}</span>
+                  <span>{{t('resourceCenter.tags')}}</span><span>{{ t('resourceCenter.dateLabel') }}</span>
                 </div>
                 <section v-for="group in visibleGroups" :key="group.type" class="result-group" :class="`is-${group.type}`">
                   <div
@@ -1041,7 +1041,7 @@
   // 请求期间沿用上次结果的分组和高亮词，避免新条件把旧列表提前过滤为空。
   const resultKeyword = ref('');
   const resultTypes = ref<SearchCenterType[]>([]);
-  const mappedItems = computed(() => mapDisplayItems(viewState.rawItems, resultKeyword.value));
+  const mappedItems = computed(() => mapDisplayItems(viewState.rawItems, resultKeyword.value, t));
   const selectedTypes = computed<SearchCenterType[]>(() =>
     queryState.types.length ? queryState.types : [...SEARCH_CENTER_TYPE_LIST],
   );
@@ -1603,7 +1603,7 @@
         visits.value = history;
         popularTags.value = shelf.popularTags || [];
         historyCount.value = shelf.historyCount || 0;
-        shelfItems.value = mapDisplayItems(normalizeSearchResultItems(shelf), '');
+        shelfItems.value = mapDisplayItems(normalizeSearchResultItems(shelf), '', t);
         viewState.tagOptions = shelf.tagOptions || [];
         viewState.rawItems = [];
         viewState.tagMatches = [];

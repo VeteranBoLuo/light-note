@@ -961,9 +961,9 @@
                   <dt>{{ t('inbox.collectedAt') }}</dt>
                   <dd>{{ inspectedInboxItem.collectedAt || '-' }}</dd>
                 </div>
-                <div>
+                <div v-if="inspectedInboxItem.resourceType === 'bookmark' && inspectedInboxItem.detail">
                   <dt>{{ t('inbox.resourceLocation') }}</dt>
-                  <dd>{{ inspectedInboxItem.detail || '-' }}</dd>
+                  <dd>{{ inspectedInboxItem.detail }}</dd>
                 </div>
               </dl>
               <div class="resource-inbox-inspector__actions">
@@ -1170,6 +1170,7 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
+  import { formatFileMeta } from '@/constants/cloudFileCategory';
   import { useRoute, useRouter } from 'vue-router';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
@@ -1713,7 +1714,11 @@
     inspectedInboxItem.value ? inbox.resourceKey(inspectedInboxItem.value) : '',
   );
   const inspectedInboxSummary = computed(() => {
-    const raw = inspectedInboxItem.value?.summary || '';
+    const item = inspectedInboxItem.value;
+    if (item?.resourceType === 'file') {
+      return formatFileMeta({ title: item.title, fileSize: item.fileSize, fileType: item.summary }, t);
+    }
+    const raw = item?.summary || '';
     const text = raw
       .replace(/<br\s*\/?>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
@@ -2876,11 +2881,10 @@
     openSwipeResourceKey.value = '';
     try {
       const completed = await inbox.complete([item]);
-      if (completed) {
-        recordOperation(OPERATION_LOG_MAP.inbox.completeOne);
-        message.success(t('inbox.completedSuccess'));
-        await nextTick(updateScrollFade);
-      }
+      if (completed === null) return message.warning(t('inbox.completeRetry'));
+      if (completed) recordOperation(OPERATION_LOG_MAP.inbox.completeOne);
+      message.success(t(completed ? 'inbox.completedSuccess' : 'inbox.alreadyCompleted'));
+      await nextTick(updateScrollFade);
     } finally {
       completingKey.value = '';
     }
@@ -2892,12 +2896,13 @@
     batchCompleting.value = true;
     try {
       const completed = await inbox.complete(selected);
+      if (completed === null) return message.warning(t('inbox.completeRetry'));
       if (completed) {
         recordOperation({ ...OPERATION_LOG_MAP.inbox.completeBatch, operation: `批量整理完成【${completed}项】` });
-        message.success(t('inbox.completedCount', { count: completed }));
-        if (usesExplicitResourceSelection.value) leaveResourceSelection();
-        await nextTick(updateScrollFade);
       }
+      message.success(completed ? t('inbox.completedCount', { count: completed }) : t('inbox.alreadyCompleted'));
+      if (usesExplicitResourceSelection.value) leaveResourceSelection();
+      await nextTick(updateScrollFade);
     } finally {
       batchCompleting.value = false;
     }

@@ -84,7 +84,7 @@ export interface TagSpaceResourceItem {
   url: string;
   iconUrl: string;
   fileType: string;
-  fileSize: number;
+  fileSize: number | null;
   folderName: string;
   createTime: string | null;
   updateTime: string | null;

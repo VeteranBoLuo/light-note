@@ -47,6 +47,10 @@ describe.skipIf(!socketPath)('tag subtree browsing', () => {
     }
   });
   const scope = { userId: '1', tagId: '1', includeDescendants: true, sort: 'added', pageSize: 2 };
+  it('does not report a missing file size as an empty file', async () => {
+    const { items } = await queryTagSpaceResources(db, { ...scope, pageSize: 10 });
+    expect(items.find((item) => item.type === 'file').fileSize).toBeNull();
+  });
   it('keeps direct counts separate, includes descendants on later directory pages and omits deleted or foreign links', async () => {
     const result = await queryTagSpaceList(db, {
       userId: '1',

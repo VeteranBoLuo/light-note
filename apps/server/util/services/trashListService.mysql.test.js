@@ -24,7 +24,7 @@ describe.skipIf(!socketPath)('回收站真实 MySQL 分页', () => {
       KEY owner_deleted(user_id,del_flag,deleted_at)
     ) CHARACTER SET utf8 COLLATE utf8_general_ci`);
     await database.query(`CREATE TABLE files (
-      id INT PRIMARY KEY, create_by VARCHAR(32), file_name VARCHAR(255), file_size BIGINT,
+      id INT PRIMARY KEY, create_by VARCHAR(32), file_name VARCHAR(255), file_size BIGINT, file_type VARCHAR(100),
       del_flag INT, deleted_at DATETIME(6), KEY owner_deleted(create_by,del_flag,deleted_at)
     ) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`);
     await database.query(`CREATE TABLE note (
@@ -68,6 +68,13 @@ describe.skipIf(!socketPath)('回收站真实 MySQL 分页', () => {
     await database?.end();
     if (created) await admin.query(`DROP DATABASE ${schema}`);
     await admin?.end();
+  });
+
+  it('保留无扩展名文件的类型，区分空文件和缺少大小的历史记录', async () => {
+    await database.query("UPDATE files SET file_type='text/plain', file_size=0 WHERE id=1 AND create_by='u'");
+    const { items } = await readTrashPage(database, 'u', { resourceType: 'file', pageSize: 100 });
+    expect(items.find((item) => item.id === '1')).toMatchObject({ file_type: 'text/plain', file_size: 0 });
+    expect(items.find((item) => item.id === '2').file_size).toBeNull();
   });
 
   it('跨异构字符集按全局稳定次序浏览 270 条，同时间与跨类型同 ID 均不重漏', async () => {

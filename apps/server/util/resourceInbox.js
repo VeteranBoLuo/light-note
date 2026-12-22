@@ -26,7 +26,7 @@ const RESOURCE_UNION_SQL = `
          CONVERT(b.name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS title,
          CONVERT(LEFT(COALESCE(b.description, ''), 1000) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS summary,
          CONVERT(b.url USING utf8mb4) COLLATE utf8mb4_unicode_ci AS detail,
-         b.create_time AS resource_create_time
+         b.create_time AS resource_create_time, NULL AS file_size
     FROM bookmark b WHERE b.user_id = ? AND b.del_flag = 0
   UNION ALL
   SELECT CONVERT('note' USING utf8) COLLATE utf8_general_ci,
@@ -35,7 +35,7 @@ const RESOURCE_UNION_SQL = `
          CONVERT(n.title USING utf8mb4) COLLATE utf8mb4_unicode_ci,
          CONVERT(LEFT(COALESCE(n.content, ''), 1000) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
          CONVERT(n.type USING utf8mb4) COLLATE utf8mb4_unicode_ci,
-         n.create_time
+         n.create_time, NULL
     FROM note n WHERE n.create_by = ? AND n.del_flag = 0
   UNION ALL
   SELECT CONVERT('file' USING utf8) COLLATE utf8_general_ci,
@@ -44,7 +44,7 @@ const RESOURCE_UNION_SQL = `
          CONVERT(f.file_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
          CONVERT(COALESCE(f.file_type, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci,
          CONVERT(CAST(COALESCE(f.folder_id, '') AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
-         f.create_time
+         f.create_time, f.file_size
     FROM files f WHERE f.create_by = ? AND f.del_flag = 0`;
 
 const RESOURCE_OWNERSHIP = Object.freeze({
@@ -147,7 +147,7 @@ export async function listInboxResources(db, { userId, ...input } = {}) {
           i.source, i.create_time AS collectedAt, r.title, r.resource_create_time AS resourceCreatedAt`
       : `i.resource_type AS resourceType, i.resource_id AS resourceId,
           i.source, i.create_time AS collectedAt,
-          r.title, r.summary, r.detail, r.resource_create_time AS resourceCreatedAt`;
+          r.title, r.summary, r.detail, r.file_size AS fileSize, r.resource_create_time AS resourceCreatedAt`;
   const fromParams = [ownerId, ownerId, ownerId, ...params];
   const pageSql = `SELECT ${selectedFields}
        ${fromSql}

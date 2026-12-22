@@ -48,6 +48,7 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { formatFileMeta } from '@/constants/cloudFileCategory';
   import icon from '@/config/icon';
   import type { TagSpaceResourceItem, TagSpaceResourceSort } from '@/api/tagSpace';
   import BookmarkFavicon from '@/components/base/BookmarkFavicon.vue';
@@ -85,10 +86,7 @@
         return props.item.url || resourceTypeLabel.value;
       }
     }
-    if (props.item.type === 'file') {
-      const fileType = isMarkdown.value ? 'Markdown' : String(props.item.fileType || t('tagSpace.file')).split('/').pop()?.toUpperCase();
-      return props.item.fileSize > 0 ? `${fileType} · ${formatFileSize(props.item.fileSize)}` : fileType;
-    }
+    if (props.item.type === 'file') return formatFileMeta(props.item, t);
     return props.item.folderName || resourceTypeLabel.value;
   });
   const timeLabel = computed(() => {
@@ -98,14 +96,6 @@
     if (Number.isNaN(date.getTime())) return String(raw);
     return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(date);
   });
-
-  function formatFileSize(bytes: number) {
-    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-    const value = bytes / 1024 ** index;
-    return `${value >= 10 || index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
-  }
 </script>
 
 <style scoped lang="less">

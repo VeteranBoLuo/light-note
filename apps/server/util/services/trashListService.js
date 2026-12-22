@@ -55,6 +55,7 @@ function branches(userId, types, keyword, { countOnly = false, includeTodoRecove
          ${includeTodoRecovery ? recoveryColumns + ',' : ''}
          DATE_FORMAT(COALESCE(t.deleted_at, '1000-01-01 00:00:00'), '%Y-%m-%d %H:%i:%s.%f') AS cursor_time,
          ${type === 'file' ? 't.file_size' : 'NULL'} AS file_size,
+         ${type === 'file' ? 't.file_type' : 'NULL'} AS file_type,
          ${type === 'todo' ? "DATE_FORMAT(t.occurrence_date, '%Y-%m-%d')" : 'NULL'} AS occurrence_date,
          ${
            type === 'note'

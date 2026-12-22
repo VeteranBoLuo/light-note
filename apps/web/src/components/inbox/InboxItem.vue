@@ -76,6 +76,7 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { formatFileMeta } from '@/constants/cloudFileCategory';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BChip from '@/components/base/BasicComponents/BChip.vue';
@@ -153,8 +154,10 @@
     },
   ]);
   const plainSummary = computed(() => {
+    const { resourceType, title, summary, fileSize } = props.item;
+    if (resourceType === 'file') return formatFileMeta({ title, fileSize, fileType: summary }, t);
     const node = document.createElement('div');
-    node.innerHTML = props.item.summary || '';
+    node.innerHTML = summary || '';
     return (node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180);
   });
   const formatTime = (value: string) =>

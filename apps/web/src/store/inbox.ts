@@ -190,22 +190,35 @@ export default defineStore('inbox', {
     },
     async complete(items: InboxResourceRef[]) {
       if (items.length === 0) return 0;
+      const owner = this.ownerId;
       let completed = 0;
-      try {
-        // 后端单次最多接收 50 项；全量列表下的“全选”需要在前端分批提交。
-        for (let index = 0; index < items.length; index += 50) {
-          const res = await completeInbox(items.slice(index, index + 50));
-          if (res.status !== 200) break;
-          completed += Number(res.data?.completed || 0);
-        }
-        if (completed > 0) {
-          await this.refreshList();
-        }
-        return completed;
-      } catch {
-        if (completed > 0) await this.refreshList();
-        return completed;
+      let confirmed = 0;
+      // 每批独立提交。成功但更新 0 项表示已处理，仍要清理旧列表和详情。
+      while (confirmed < items.length) {
+        const batch = items.slice(confirmed, confirmed + 50);
+        const res = await completeInbox(batch, { silent: true }).catch(() => null);
+        if (owner !== this.ownerId) return null;
+        if (res?.status !== 200) break;
+        confirmed += batch.length;
+        completed += Number(res.data?.completed || 0);
       }
+      if (!confirmed) return null;
+
+      const done = new Set(items.slice(0, confirmed).map((item) => this.resourceKey(item)));
+      const remaining = this.selectedKeys.filter((key) => !done.has(key));
+      const refreshed = await this.refreshList();
+      if (owner !== this.ownerId) return null;
+      if (!refreshed && this.loadFailed) {
+        // 回查失败时只移除服务端已确认的项，保留失败批次供重试。
+        this.items = this.items.filter((item) => !done.has(this.resourceKey(item)));
+        this.total = this.items.length;
+        this.selectedKeys = remaining;
+        await this.refreshCount();
+      } else if (refreshed && confirmed < items.length) {
+        const visible = new Set(this.items.map((item) => this.resourceKey(item)));
+        this.selectedKeys = remaining.filter((key) => visible.has(key));
+      }
+      return confirmed === items.length ? completed : null;
     },
   },
 });

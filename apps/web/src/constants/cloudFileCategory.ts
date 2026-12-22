@@ -1,4 +1,4 @@
-import { getFileCategoryExtension } from '@lightnote/shared/file-category';
+import { formatFileSize, getFileCategoryExtension, resolveFileCategory } from '@lightnote/shared/file-category';
 import { resolveFilePreviewType as getCloudPreviewType } from '@lightnote/shared/file-category';
 import { resolveFilePlaybackMimeType as getCloudMediaMimeType } from '@lightnote/shared/file-category';
 import type { FileCategory as CloudFileCategory } from '@lightnote/shared/file-category';
@@ -32,6 +32,16 @@ export function fileExtensionLabel(fileName: string, fallback?: string): string 
   const ext = getFileCategoryExtension(fileName, fallback);
   // 旧接口也可能传 MIME 或把长标题的后半段当成后缀。
   return /^[a-z0-9]{1,12}$/.test(ext) ? ext.toUpperCase() : '';
+}
+
+export function formatFileMeta(
+  file: { title: string; fileSize?: number | string | null; fileType?: string; ext?: string },
+  t?: (key: string) => string,
+): string {
+  const ext = fileExtensionLabel(file.title, file.ext || file.fileType);
+  const type = ext || t?.(CLOUD_FILE_CATEGORY_LABEL_KEY[resolveFileCategory({ fileName: file.title, fileType: file.fileType })]);
+  const size = formatFileSize(file.fileSize) || t?.('cloudSpace.sizeUnknown');
+  return [type, size].filter(Boolean).join(' · ');
 }
 
 export function isLegacyOfficeFile(file?: { fileName?: string; fileType?: string; ext?: string }): boolean {

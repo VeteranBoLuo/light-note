@@ -11,6 +11,7 @@ export interface InboxItem extends InboxResourceRef {
   title: string;
   summary: string;
   detail: string;
+  fileSize?: number | string | null;
   source: string;
   collectedAt: string;
   resourceCreatedAt: string;

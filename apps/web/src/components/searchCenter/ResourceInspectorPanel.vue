@@ -56,19 +56,21 @@
         <dt>{{ t('resourceCenter.noteType') }}</dt>
         <dd>{{ noteTypeLabel }}</dd>
       </div>
-      <div v-if="resource.type !== 'todo'">
-        <dt>{{ t(resource.type === 'note' ? 'resourceCenter.location' : 'resourceCenter.source') }}</dt>
-        <dd>
-          {{
-            resource.type === 'note'
-              ? resource.path || t('resourceCenter.rootLocation')
-              : resource.domain || resource.category || '-'
-          }}
-        </dd>
+      <div v-if="resource.type === 'note'">
+        <dt>{{ t('resourceCenter.location') }}</dt>
+        <dd>{{ resource.path || t('resourceCenter.rootLocation') }}</dd>
       </div>
-      <div>
-        <dt>{{ t('resourceCenter.updatedAt') }}</dt>
-        <dd>{{ resource.updatedAtText || resource.extra || '-' }}</dd>
+      <div v-else-if="resource.fileMeta">
+        <dt>{{ t('resourceCenter.fileInfo') }}</dt>
+        <dd>{{ resource.fileMeta }}</dd>
+      </div>
+      <div v-else-if="resource.domain">
+        <dt>{{ t('resourceCenter.source') }}</dt>
+        <dd>{{ resource.domain }}</dd>
+      </div>
+      <div v-if="time?.value">
+        <dt>{{ t(time.key) }}</dt>
+        <dd>{{ time.value }}</dd>
       </div>
       <div v-if="resource.tagNames.length">
         <dt class="resource-inspector-tags__label">{{ t('resourceCenter.tags') }}</dt>
@@ -158,7 +160,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import ResourceTagChip from '@/components/tag/ResourceTagChip.vue';
   import icon from '@/config/icon.ts';
-  import type { DisplaySearchItem } from '@/components/searchCenter/searchUtils.ts';
+  import { inspectorTime, type DisplaySearchItem } from '@/components/searchCenter/searchUtils.ts';
   import type { SearchPublicationAction } from '@/composables/useSearchResourcePublication';
 
   const props = withDefaults(
@@ -190,6 +192,7 @@
     publicationAction: [];
   }>();
   const { t } = useI18n();
+  const time = computed(() => props.resource && inspectorTime(props.resource));
   const canEditTodo = computed(() =>
     props.todoWritable && props.resource?.type === 'todo' && props.resource.origin !== 'public',
   );

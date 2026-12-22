@@ -135,7 +135,7 @@
               <template #subtitle>
                 <span class="trash-mobile-meta" :title="item.deletedAt">
                   {{ $t('trash.' + item.resourceType)
-                  }}<template v-if="item.resourceType === 'file'"> · {{ formatTrashSize(item.fileSize || 0) }}</template
+                  }}<template v-if="item.resourceType === 'file'"> · {{ fileMeta(item) }}</template
                   ><template v-if="item.resourceType === 'note' && Number(item.batchCount || 1) > 1">
                     · {{ $t('trash.noteBatchShort', { count: item.batchCount }) }}</template
                   ><template v-if="item.resourceType === 'todo' && item.occurrenceDate">
@@ -208,7 +208,7 @@
                 ><span class="trash-name-tail">{{ trashNameParts(record as TrashItem)[1] }}</span>
               </span>
               <span v-if="record.resourceType === 'file'" class="trash-name-meta">{{
-                formatTrashSize(record.fileSize || 0)
+                fileMeta(record as TrashItem)
               }}</span>
               <span
                 v-else-if="record.resourceType === 'note' && Number(record.batchCount || 1) > 1"
@@ -315,7 +315,7 @@
           <span
             >{{ $t('trash.' + activeMobileItem.resourceType)
             }}<template v-if="activeMobileItem.resourceType === 'file'">
-              · {{ formatTrashSize(activeMobileItem.fileSize || 0) }}</template
+              · {{ fileMeta(activeMobileItem) }}</template
             ></span
           >
           <span v-if="Number(activeMobileItem.batchCount || 1) > 1">{{
@@ -335,6 +335,7 @@
   import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
+  import { formatFileMeta } from '@/constants/cloudFileCategory';
   import { useRouter } from 'vue-router';
   import { bookmarkStore } from '@/store';
   import BTable from '@/components/base/BasicComponents/BTable/BTable.vue';
@@ -347,7 +348,6 @@
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
   import {
     formatTrashDeletedAt,
-    formatTrashSize,
     trashNameParts,
     useTrash,
     type TrashItem,
@@ -365,6 +365,8 @@
   const NoteShareModal = defineAsyncComponent(() => import('@/components/noteLibrary/share/NoteShareModal.vue'));
   const shareRecordsOpen = ref(false);
   const { t, locale } = useI18n();
+  const fileMeta = ({ name, fileType, fileSize }: TrashItem) =>
+    formatFileMeta({ title: name || '', fileType, fileSize }, t);
   const router = useRouter();
   const bookmark = bookmarkStore();
   const {

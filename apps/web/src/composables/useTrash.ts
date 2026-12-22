@@ -6,6 +6,7 @@ import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
 import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
 import { blockGuestWrite } from '@/composables/useGuestGuard';
 import { useGrowth } from '@/composables/useGrowth.ts';
+import { formatFileSize } from '@/constants/cloudFileCategory';
 import { useUserStore } from '@/store';
 import { recordOperation } from '@/api/commonApi.ts';
 import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
@@ -18,18 +19,12 @@ export interface TrashItem {
   resourceType: TrashResourceType;
   name?: string;
   deletedAt?: string;
-  fileSize?: number;
+  fileSize?: number | string | null;
+  fileType?: string;
   batchCount?: number;
   occurrenceDate?: string | null;
 }
 export type TrashEntry = Pick<TrashItem, 'id' | 'resourceType' | 'batchCount'>;
-
-export function formatTrashSize(bytes: number): string {
-  if (!bytes) return '0 KB';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
 
 export function getTrashStorageUsagePercent(bytes: number, quotaMb: number) {
   const quotaBytes = Math.max(1, (Number(quotaMb) || 1024) * 1024 * 1024);
@@ -95,7 +90,7 @@ export function useTrash() {
   let appliedFilters = { resourceType: '', keyword: '' };
 
   const retainDays = computed(() => growth.value?.trashDays || 30);
-  const trashFileSizeText = computed(() => (storageKnown.value ? formatTrashSize(trashFileSize.value) : '—'));
+  const trashFileSizeText = computed(() => (storageKnown.value ? formatFileSize(trashFileSize.value) : '—'));
   const trashFileSizePercent = computed(() =>
     getTrashStorageUsagePercent(trashFileSize.value, Number(growth.value?.spaceMb || cloud.maxSpace || 1024)),
   );
@@ -119,7 +114,6 @@ export function useTrash() {
       id: String(item.id),
       key: `${item.resourceType}:${item.id}`,
       deletedAt: typeof item.deletedAt === 'string' ? item.deletedAt : '',
-      fileSize: Number(item.fileSize || 0),
       batchCount: Math.max(1, Number(item.batchCount || 1)),
     }));
   const filters = () => ({ resourceType: filterType.value, keyword: keyword.value.trim() });

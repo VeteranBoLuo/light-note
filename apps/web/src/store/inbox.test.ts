@@ -156,9 +156,35 @@ describe('inbox store', () => {
     const item = { resourceType: 'note', resourceId: 'n1', title: '保留' } as any;
     store.items = [item];
     completeInbox.mockResolvedValueOnce({ status: 500, data: null });
-    await expect(store.complete([item])).resolves.toBe(0);
+    await expect(store.complete([item])).resolves.toBeNull();
     expect(store.items).toEqual([item]);
     expect(listInbox).not.toHaveBeenCalled();
+  });
+
+  it('另一端已完成时刷新列表并清除过期的选择', async () => {
+    const store = useInboxStore();
+    const item = { resourceType: 'file', resourceId: 'f' } as const;
+    store.selectedKeys = ['file:f'];
+    completeInbox.mockResolvedValueOnce({ status: 200, data: { completed: 0 } });
+    listInbox.mockResolvedValueOnce(successList([]));
+    await expect(store.complete([item])).resolves.toBe(0);
+    expect(listInbox).toHaveBeenCalledOnce();
+    expect(store.selectedKeys).toEqual([]);
+  });
+
+  it.each([true, false])('分批完成中断保留未确认项和选择，回查成功 %s', async (reload) => {
+    const store = useInboxStore();
+    const items = Array.from({ length: 51 }, (_, index) => ({
+      resourceType: 'note' as const, resourceId: String(index),
+    }));
+    store.items = items as any;
+    store.selectedKeys = items.map((item) => store.resourceKey(item));
+    completeInbox.mockResolvedValueOnce({ status: 200, data: { completed: 39 } })
+      .mockRejectedValueOnce(new Error('offline'));
+    listInbox.mockResolvedValueOnce(reload ? successList([items[50]]) : { status: 500 });
+    await expect(store.complete(items)).resolves.toBeNull();
+    expect(store.items).toEqual([items[50]]);
+    expect(store.selectedKeys).toEqual(['note:50']);
   });
 
   it('全选超过 50 项时按后端上限分批完成并只刷新一次', async () => {
@@ -202,7 +228,7 @@ describe('inbox store', () => {
     const item = { resourceType: 'note', resourceId: 'n1' } as any;
     store.items = [item];
     completeInbox.mockRejectedValueOnce(new Error('network error'));
-    await expect(store.complete([item])).resolves.toBe(0);
+    await expect(store.complete([item])).resolves.toBeNull();
     expect(store.items).toEqual([item]);
   });
 

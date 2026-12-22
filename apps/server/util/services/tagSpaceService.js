@@ -544,7 +544,7 @@ function normalizeResourceRow(row, keyword, tagsByResource) {
     url: type === 'bookmark' ? String(row?.url || '') : '',
     iconUrl: type === 'bookmark' ? String(row?.icon_url || '') : '',
     fileType: type === 'file' ? String(row?.file_type || '') : '',
-    fileSize: type === 'file' ? Math.max(0, Number(row?.file_size || 0)) : 0,
+    fileSize: type !== 'file' ? 0 : row.file_size == null ? null : Number(row.file_size),
     folderName: type === 'file' ? String(row?.folder_name || '') : '',
     createTime: row?.create_time || null,
     updateTime: row?.update_time || row?.create_time || null,
