@@ -236,7 +236,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 周报、年报的实时统计和通知任务都读取归档表和历史卡片记录。更新 API 或 Worker 前，先执行 [周报归档迁移](../apps/server/migrations/20261211_weekly_report_archives.sql) 和 [年报归档迁移](../apps/server/migrations/20261215_annual_report_archives.sql)，再执行[周报旧卡片迁移](../apps/server/migrations/20261222_weekly_report_previous_cards.sql)。新表只记录重建时保留的旧文件，无需回填。回滚保留该表。通过 `check:schema`，同步现有的[周报帮助文章](../apps/server/migrations/20261211_weekly_report_archive_help.sql) 和[年报帮助文章](../apps/server/scripts/seedAnnualReportKnowledge.js)。回滚应用时保留已保存的笔记、卡片和归档记录。
 
-2026 年报的[入口解除脚本](../scripts/lib/release-annual-report-hold.sh)随 API 部署执行。健康检查通过后，仅对内容校验一致的临时配置备份并解除屏蔽，验证站点响应已由 API 接管。切换失败时脚本尝试还原代理配置并中止发布，不会回退已启动的 API。核对年报入口和通知调度两项状态，回滚到旧开放规则前先恢复代理屏蔽。
+2026 年报的[入口解除脚本](../scripts/lib/release-annual-report-hold.sh)随 API 部署执行。健康检查通过后，仅对内容校验一致的临时配置备份并解除屏蔽，验证站点响应已由 API 接管。临时配置已不存在时也要通过匿名探针核验，确认没有屏蔽响应头且状态数据符合预期，无需重载。切换失败时脚本尝试还原代理配置并中止发布，不会回退已启动的 API。核对年报入口和通知调度两项状态，回滚到旧开放规则前先恢复代理屏蔽。
 
 笔记分享跨设备复制上线前先应用 `apps/server/migrations/20261210_note_share_owner_copy.sql` 并验证 Schema。所有 API 实例须使用相同且稳定的恢复密钥，优先 `NOTE_SHARE_RECOVERY_SECRET`，其次 `AI_QUOTA_HASH_SECRET` 或 `SESSION_SECRET`（至少 32 字符）。有效链接到期前保留原密钥配置。回滚应用可保留新增的可空列。
 

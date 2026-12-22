@@ -32,7 +32,8 @@ function fixture(t) {
     if [[ ! -f annual-report-2026-hold.conf && "$1" == "$FAIL_AT" ]]; then exit 1; fi
   `);
   stub('curl', `
-    printf 'HTTP/2 200\\r\\n'
+    if [[ "$FAIL_AT" == offline ]]; then exit 7; fi
+    if [[ "$FAIL_AT" == redirect ]]; then printf 'HTTP/2 302\\r\\n'; else printf 'HTTP/2 200\\r\\n'; fi
     if [[ -f annual-report-2026-hold.conf || "$FAIL_AT" == paused ]]; then
       printf 'X-LightNote-Annual-Entry: paused-2026\\r\\n'
     fi
@@ -58,6 +59,17 @@ test('releases only the known hold once and keeps its backup outside *.conf', t 
   assert.equal(readFileSync(backup, 'utf8'), original);
   assert.equal(run().status, 0);
   assert.equal(readFileSync(calls, 'utf8'), '-t\n-t\n-s reload\n');
+});
+
+test('missing file still requires a reachable anonymous API without a hold header', t => {
+  const { hold, run, calls } = fixture(t);
+  rmSync(hold);
+  for (const fail of ['paused', 'error', 'html', 'offline', 'redirect']) {
+    assert.notEqual(run(fail).status, 0, fail);
+  }
+  assert.notEqual(run('', '/usr/bin/false').status, 0);
+  assert.equal(run().status, 0);
+  assert.equal(existsSync(calls), false);
 });
 
 test('refuses a changed hold or failed API package verification before reloading', t => {
