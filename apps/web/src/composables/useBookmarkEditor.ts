@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
-import { apiBasePost, apiQueryPost } from '@/http/request';
+import { apiBasePost, apiQueryPost, postCheckedEdit } from '@/http/request';
 import { bookmarkStore, useUserStore } from '@/store';
 import message from '@/components/base/BasicComponents/BMessage/BMessage';
 import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -173,7 +173,12 @@ export function useBookmarkEditor() {
       )
     )
       return;
-    if (loading.value || saving.value || resolvingUrl.value || generating.value || !validate()) return;
+    if (loading.value || saving.value || resolvingUrl.value || generating.value) return;
+    if (!ready.value || !initialSignature.value) {
+      message.error(t('bookmarkEditor.missingEditBase'));
+      return;
+    }
+    if (!validate()) return;
 
     if (completionFailure.value && !isDirty.value && isOrganizingFromInbox.value) return finishOrganizing();
     submitting.value = true;
@@ -192,14 +197,26 @@ export function useBookmarkEditor() {
       const previousUrl = initialUrl.value;
       const previousIconUrl = bookmarkData.value.iconUrl || '';
       const params: Record<string, any> = JSON.parse(JSON.stringify(bookmarkData.value));
-      let endpoint = '/api/bookmark/updateBookmark';
+      let payload = params;
       if (handleType.value === 'add') {
-        endpoint = '/api/bookmark/addBookmark';
         params.userId = user.id;
         params.saveSnapshot = saveSnapshot.value;
+      } else {
+        const original = JSON.parse(initialSignature.value);
+        const editBase: Record<string, unknown> = {};
+        payload = { id: params.id, editBase };
+        for (const field of ['name', 'url', 'description', 'relatedTags']) {
+          if (JSON.stringify(original[field]) === JSON.stringify(params[field])) continue;
+          editBase[field] = original[field] ?? '';
+          payload[field] = params[field];
+        }
       }
-      const res = await apiBasePost(endpoint, params);
-      if (res.status !== 200) return;
+      const saveRequest = isEdit.value
+        ? postCheckedEdit('/api/bookmark/edit', payload)
+        : apiBasePost('/api/bookmark/addBookmark', payload);
+      // 请求层已提示断网、超时或服务异常，保留草稿与原始编辑基准。
+      const res = await saveRequest.catch(() => null);
+      if (res?.status !== 200) return;
       recordSavedAiAdoption(params);
       clearMetaUndo();
       recordOperation({
@@ -217,7 +234,7 @@ export function useBookmarkEditor() {
             { clearExisting: true },
           );
         }
-      } else {
+      } else if (payload.url !== undefined) {
         // 保存成功后立即发起后台校验，不阻塞返回列表；跨站点时旧图标不再继续冒充新站点图标。
         void refreshBookmarkIconAfterSave(
           { ...bookmarkData.value, iconUrl: previousIconUrl },
@@ -240,7 +257,7 @@ export function useBookmarkEditor() {
   }
 
   function requestCancel() {
-    router.back();
+    if (!saving.value) router.back();
   }
 
   function selectCreatedTag(id: string, name: string) {
@@ -288,18 +305,25 @@ export function useBookmarkEditor() {
 
   const takeMembershipDraft = useMembershipReturnDraft(
     () => quickCaptureOwner(user),
-    () => ({ data: bookmarkData.value, saveSnapshot: saveSnapshot.value, meta: captureMetaDraft() }),
+    () => ({
+      data: bookmarkData.value,
+      saveSnapshot: saveSnapshot.value,
+      meta: captureMetaDraft(),
+      initialSignature: initialSignature.value,
+      initialUrl: initialUrl.value,
+    }),
     () => !ready.value || saving.value || generating.value || resolvingUrl.value,
   );
 
   onBeforeRouteLeave((to) => {
+    if (saving.value && !allowLeave) return false;
     if (to.name === 'membership') return true;
     if (allowLeave || !isDirty.value) return true;
     return confirmDiscardChanges();
   });
 
   function handleBeforeUnload(event: BeforeUnloadEvent) {
-    if (allowLeave || !isDirty.value) return;
+    if (allowLeave || (!saving.value && !isDirty.value)) return;
     event.preventDefault();
     event.returnValue = '';
   }
@@ -343,17 +367,21 @@ export function useBookmarkEditor() {
             },
           }),
         ]);
-        if (detailRes.status === 200 && detailRes.data) {
-          bookmarkData.value = {
-            ...bookmarkData.value,
-            ...detailRes.data,
-            relatedTags: Array.isArray(tagRes.data) ? tagRes.data.map((data) => String(data.id)) : [],
-          };
-        }
+        if (detailRes.status !== 200 || !detailRes.data || tagRes.status !== 200 || !Array.isArray(tagRes.data)) return;
+        bookmarkData.value = {
+          ...bookmarkData.value,
+          ...detailRes.data,
+          relatedTags: tagRes.data.map((data) => String(data.id)),
+        };
       }
       markPristine();
       const draft = takeMembershipDraft();
       if (draft) {
+        // 会员页返回时保留草稿打开时的基准，不能把后台的新值当成原值。
+        if (handleType.value === 'edit') {
+          initialSignature.value = draft.initialSignature || '';
+          initialUrl.value = draft.initialUrl || '';
+        }
         bookmarkData.value = draft.data;
         saveSnapshot.value = draft.saveSnapshot;
         restoreMetaDraft(draft.meta);

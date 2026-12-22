@@ -92,7 +92,7 @@ export const validateUserTags = async (connection, { tagIds = [], userId, lock =
   );
 
   if (rows.length !== normalizedTagIds.length || (lock && rows.some((row) => !normalizedTagIds.includes(String(row.id))))) {
-    throw new Error('包含无效标签');
+    throw Object.assign(new Error('包含无效标签'), { code: 'INVALID_TAGS' });
   }
 
   return normalizedTagIds;

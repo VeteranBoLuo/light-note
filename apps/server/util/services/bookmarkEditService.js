@@ -26,16 +26,41 @@ export async function editOwnedBookmark({
   input,
   replaceTags = input.relatedTags !== undefined,
   requireOwnedTags = false,
+  editBase,
 }) {
   const patch = { ...input };
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     const [[owned]] = await connection.query(
-      'SELECT id, url FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0 FOR UPDATE',
+      'SELECT id, url, name, description FROM bookmark WHERE id = ? AND user_id = ? AND del_flag = 0 FOR UPDATE',
       [id, userId],
     );
     if (!owned) throw editError('BOOKMARK_NOT_FOUND', '无权限操作', 403);
+
+    // 网页只提交改动字段及其原值。互不相干的编辑可合并，同字段冲突不能静默覆盖。
+    if (editBase !== undefined) {
+      const conflict = () => editError('BOOKMARK_EDIT_CONFLICT', '书签已变更，请保留输入并重新打开后核对', 409);
+      for (const key of ['name', 'url', 'description']) {
+        if (patch[key] === undefined) continue;
+        if (typeof patch[key] !== 'string' || !Object.hasOwn(editBase || {}, key)) throw conflict();
+        if (patch[key] === (owned[key] ?? '')) delete patch[key];
+        else if ((editBase[key] ?? '') !== (owned[key] ?? '')) throw conflict();
+      }
+      if (replaceTags) {
+        if (!Array.isArray(editBase?.relatedTags) || !Array.isArray(patch.relatedTags)) throw conflict();
+        const [tags] = await connection.query(
+          `SELECT r.tag_id AS id FROM resource_tag_relations r
+            JOIN tag t ON t.id = r.tag_id AND t.user_id = r.user_id AND t.del_flag = 0
+           WHERE r.resource_type = 'bookmark' AND r.resource_id = ? AND r.user_id = ? FOR UPDATE`,
+          [id, userId],
+        );
+        const signature = (values) => JSON.stringify(values.map(String).sort());
+        const current = signature(tags.map((tag) => tag.id));
+        if (signature(patch.relatedTags) === current) replaceTags = false;
+        else if (signature(editBase.relatedTags) !== current) throw conflict();
+      }
+    }
 
     if (patch.name !== undefined) {
       const [[duplicate]] = await connection.query(
@@ -81,7 +106,14 @@ export async function editOwnedBookmark({
     if (replaceTags) {
       const tagIds = patch.relatedTags || [];
       if (!Array.isArray(tagIds) || tagIds.length > 4) throw editError('BOOKMARK_TAG_LIMIT', '最多选择4个关联标签');
-      if (requireOwnedTags) await validateUserTags(connection, { tagIds, userId });
+      if (requireOwnedTags) {
+        try {
+          await validateUserTags(connection, { tagIds, userId, lock: true });
+        } catch (error) {
+          if (error.code === 'INVALID_TAGS') throw editError(error.code, '标签已不可用，请重新选择');
+          throw error;
+        }
+      }
       await replaceResourceTagRelations(connection, {
         tagIds,
         resourceType: RESOURCE_TYPE.BOOKMARK,

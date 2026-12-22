@@ -372,6 +372,20 @@ export const apiBasePost = async (url: string, data?: any, options?: RequestOpti
   return handleErrorResponse(res.data, options?.silent);
 };
 
+// 编辑原值只发给支持并发校验的新路由。回滚时保留页面输入，不能向旧接口重投补丁。
+export async function postCheckedEdit(url: string, data: unknown, options?: Pick<RequestOptions, 'silent'>) {
+  try {
+    return await apiBasePost(url, data, options);
+  } catch (error) {
+    if (!axios.isAxiosError(error) || error.response?.status !== 404) throw error;
+    return handleErrorResponse({
+      status: 409,
+      data: { errorCode: 'CLIENT_REFRESH_REQUIRED' },
+      msg: i18n.global.t('http.editRefreshRequired'),
+    }, options?.silent);
+  }
+}
+
 export const apiBaseGet = async (url: string, params?: any, options?: RequestOptions): Promise<ApiResponse> => {
   const res = await request({
     url,

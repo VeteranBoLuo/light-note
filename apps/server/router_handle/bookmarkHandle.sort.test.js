@@ -17,7 +17,7 @@ vi.mock('../util/obsClient.js', () => ({
   buildObjectUrl: vi.fn(),
   getObjectMetadataFromObs: vi.fn(),
 }));
-const { updateTagSort, updateBookmarkSort } = await import('./bookmarkHandle.js');
+const { updateTagSort, updateBookmarkSort, updateBookmark } = await import('./bookmarkHandle.js');
 const id = (i) => '00000000-0000-0000-0000-' + String(i).padStart(12, '0');
 const items = (n) => Array.from({ length: n }, (_, i) => ({ id: id(i + 1), sort: n - i }));
 let c;
@@ -32,6 +32,15 @@ beforeEach(() => {
   };
   mocks.getConnection.mockResolvedValue(c);
 });
+it('旧版书签编辑缺少原值时明确提示刷新，不发起覆盖写入', async () => {
+  const res = { send: vi.fn() };
+  await updateBookmark({ user: { id: 'owner', role: 'user' }, body: { id: id(1), name: '旧页编辑' } }, res);
+  expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
+    status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' }, msg: expect.stringMatching(/复制.*刷新/),
+  }));
+  expect(mocks.getConnection).not.toHaveBeenCalled();
+});
+
 for (const [key, table, handler] of [
   ['tags', 'tag', updateTagSort],
   ['bookmarks', 'bookmark', updateBookmarkSort],

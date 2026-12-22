@@ -48,7 +48,7 @@
       <footer class="bookmark-edit-page__footer">
         <InlineReceipt v-model="completionFailure" />
         <div class="bookmark-edit-page__footer-inner">
-          <BButton class="bookmark-edit-page__cancel" @click="requestCancel">
+          <BButton class="bookmark-edit-page__cancel" :disabled="saving" @click="requestCancel">
             {{ $t('common.cancel') }}
           </BButton>
           <BButton

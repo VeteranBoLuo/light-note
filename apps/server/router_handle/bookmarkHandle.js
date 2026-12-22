@@ -921,17 +921,29 @@ export const addBookmark = async (req, res) => {
 
 export const updateBookmark = async (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
+  if (req.body?.editBase == null) {
+    return res.send(resultData({ errorCode: 'CLIENT_REFRESH_REQUIRED' }, 409, L(req,
+      '当前页面版本已过期，尚未保存。请复制修改内容，刷新后重新编辑。',
+      'This page is out of date. Copy your unsaved changes, refresh and edit again.')));
+  }
   const userId = (req.resourceUser || req.user).id;
   try {
     const updated = await editOwnedBookmark({
       userId,
       id: req.body.id,
-      input: req.body,
-      replaceTags: true,
+      input: Object.fromEntries(
+        Object.entries(req.body).filter(([key]) => ['name', 'url', 'description', 'relatedTags'].includes(key)),
+      ),
+      editBase: req.body.editBase,
+      requireOwnedTags: true,
     });
     return res.send(resultData(updated));
   } catch (error) {
     if (error instanceof BookmarkUrlError) return sendBookmarkUrlError(res, error);
+    if (error.code === 'BOOKMARK_EDIT_CONFLICT') {
+      return res.send(resultData({ errorCode: error.code }, 409, L(req,
+        error.message, 'This bookmark changed. Copy your edits and reopen it to review the latest version.')));
+    }
     if (error.status === 400 || error.status === 403) return res.send(resultData(null, error.status, error.message));
     console.error('[bookmark] update failed code=%s', stableAgentErrorCode(error));
     return res.send(resultData(null, 500, '服务器内部错误'));

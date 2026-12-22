@@ -1,6 +1,6 @@
 <template>
   <div class="bookmark-editor" :class="{ 'bookmark-editor--mobile': mobile }">
-    <section class="bookmark-editor__form">
+    <section class="bookmark-editor__form" :inert="saving">
       <div class="bookmark-field bookmark-field--url" :class="{ 'is-error': errors.url }">
         <div class="bookmark-field__heading">
           <label for="bookmark-editor-url">
@@ -13,11 +13,12 @@
             id="bookmark-editor-url"
             ref="urlInput"
             v-model:value="bookmarkData.url"
+            :disabled="saving"
             class="bookmark-url-input"
             theme="al-day"
             height="40px"
             :placeholder="$t('bookmarkEditor.urlPlaceholder')"
-            clearable
+            :clearable="!saving"
             @enter="$emit('generate')"
           />
           <BTooltip
@@ -115,10 +116,11 @@
           id="bookmark-editor-name"
           ref="nameInput"
           v-model:value="bookmarkData.name"
+          :disabled="saving"
           theme="al-day"
           height="40px"
           :placeholder="$t('bookmarkEditor.namePlaceholder')"
-          clearable
+          :clearable="!saving"
         />
         <span v-if="errors.name" class="bookmark-field__error">{{ errors.name }}</span>
       </div>
@@ -132,6 +134,7 @@
         </div>
         <BSelect
           v-model:value="bookmarkData.relatedTags"
+          :disabled="saving"
           class="bookmark-tag-select"
           variant="default"
           :aria-label="$t('bookmarkMg.relatedTag')"
@@ -173,6 +176,7 @@
         <BInput
           id="bookmark-editor-description"
           v-model:value="bookmarkData.description"
+          :disabled="saving"
           type="textarea"
           :rows="3"
           :maxlength="1000"
@@ -188,11 +192,11 @@
           <strong>{{ $t('bookmarkMg.saveSnapshotOpt') }}</strong>
           <span>{{ $t('bookmarkMg.saveSnapshotOptDesc') }}</span>
         </div>
-        <BSwitch v-model:checked="saveSnapshot" />
+        <BSwitch v-model:checked="saveSnapshot" :disabled="saving" />
       </div>
 
       <footer v-if="showActions" class="bookmark-editor__footer">
-        <BButton class="bookmark-editor__cancel-button" @click="$emit('cancel')">
+        <BButton class="bookmark-editor__cancel-button" :disabled="saving" @click="$emit('cancel')">
           {{ $t('common.cancel') }}
         </BButton>
         <BButton

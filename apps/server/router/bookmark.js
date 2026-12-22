@@ -51,6 +51,7 @@ router.post('/getBookmarkDetail', bookmarkHandle.getBookmarkDetail);
 router.post('/delBookmark', bookmarkHandle.delBookmark);
 
 router.post('/updateBookmark', bookmarkHandle.updateBookmark);
+router.post('/edit', bookmarkHandle.updateBookmark);
 
 
 router.post('/updateBookmarkSort', bookmarkHandle.updateBookmarkSort);

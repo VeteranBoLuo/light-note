@@ -10,7 +10,7 @@ import BookmarkEdit from './BookmarkEdit.vue';
 import BookmarkEditMobile from './BookmarkEditMobile.vue';
 
 const api = vi.hoisted(() => ({ apiBasePost: vi.fn(), apiQueryPost: vi.fn() }));
-vi.mock('@/http/request', () => api);
+vi.mock('@/http/request', () => ({ ...api, postCheckedEdit: api.apiBasePost }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { success: vi.fn() } }));
 vi.mock('@/components/noteLibrary/detail/ResourceBacklinks.vue', () => ({ default: { render: () => null } }));
@@ -42,7 +42,19 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
     status: 200,
     data: path.endsWith('/getBookmarkDetail') ? bookmark : [existing],
   }));
+  let finishCheck!: () => void;
+  let finishSave!: () => void;
+  const checked = new Promise<void>((resolve) => { finishCheck = resolve; });
+  const saved = new Promise<void>((resolve) => { finishSave = resolve; });
   api.apiBasePost.mockImplementation(async (path: string) => {
+    if (path.endsWith('/resolveUrl')) {
+      await checked;
+      return { status: 200, data: { canonicalUrl: bookmark.url } };
+    }
+    if (path.endsWith('/edit')) {
+      await saved;
+      return { status: 409, data: { errorCode: 'BOOKMARK_EDIT_CONFLICT' } };
+    }
     if (path.endsWith('/getTagEditorData')) {
       const resources = [bookmark, { id: 'b2', name: '其他书签' }].map(({ id, name }) => ({
         type: 'bookmark',
@@ -56,7 +68,10 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
   });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/manage/editBookmark/:id', component: mobile ? BookmarkEditMobile : BookmarkEdit }],
+    routes: [
+      { path: '/manage/editBookmark/:id', component: mobile ? BookmarkEditMobile : BookmarkEdit },
+      { path: '/other', component: { render: () => null } },
+    ],
   });
   const path = '/manage/editBookmark/b1';
   await router.push(path);
@@ -118,4 +133,23 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
     }),
   );
   expect(api.apiBasePost).toHaveBeenCalledTimes(3);
+  button('保存书签', host).click();
+  await vi.waitFor(() => expect(title.disabled).toBe(true));
+  expect(host.querySelector<HTMLInputElement>('#bookmark-editor-url')!.disabled).toBe(true);
+  expect(host.querySelector<HTMLTextAreaElement>('#bookmark-editor-description')!.disabled).toBe(true);
+  expect(trigger.getAttribute('aria-disabled')).toBe('true');
+  await router.push('/other');
+  expect(router.currentRoute.value.fullPath).toBe(path);
+  finishCheck();
+  await vi.waitFor(() => expect(api.apiBasePost).toHaveBeenCalledWith('/api/bookmark/edit', {
+    id: 'b1',
+    name: '未保存的书签',
+    relatedTags: ['old', 'new'],
+    editBase: { name: '原书签', relatedTags: ['old'] },
+  }));
+  expect(title.disabled).toBe(true);
+  finishSave();
+  await vi.waitFor(() => expect(title.disabled).toBe(false));
+  expect(title.value).toBe('未保存的书签');
+  expect(router.currentRoute.value.fullPath).toBe(path);
 });

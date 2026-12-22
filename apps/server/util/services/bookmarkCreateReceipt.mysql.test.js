@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionIdempotencyUuid } from '../agent/actionIdempotency.js';
+import { editOwnedBookmark } from './bookmarkEditService.js';
 import { createBookmark } from './bookmarkService.js';
 import { triggerResourceCreateEffects } from './resourceCreateEffects.js';
 import { enqueueResources } from '../resourceInbox.js';
@@ -13,6 +14,9 @@ vi.mock('../../db/index.js', () => ({
     query: (...args) => state.db.query(...args),
     getConnection: () => state.db.getConnection(),
   },
+}));
+vi.mock('../personalKnowledgeSearch.js', () => ({
+  invalidatePersonalKnowledgeCache: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../bookmarkIconBatchService.js', () => ({ createIconBatch: vi.fn() }));
 vi.mock('./resourceCreateEffects.js', () => ({ triggerResourceCreateEffects: vi.fn() }));
@@ -44,6 +48,10 @@ describe.skipIf(!socketPath)('R8 书签创建原始回执', () => {
     await db.query("INSERT INTO user VALUES('owner'),('other')");
     await db.query(`CREATE TABLE bookmark(id varchar(36) PRIMARY KEY,user_id varchar(255),name varchar(255),url varchar(255),
       description varchar(255),url_exact_hash BINARY(32),del_flag INT DEFAULT 0,search_pinyin VARCHAR(200),search_initials VARCHAR(200)) ENGINE=InnoDB`);
+    await db.query('CREATE TABLE tag (id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), del_flag INT DEFAULT 0)');
+    await db.query("INSERT INTO tag (id,user_id) VALUES ('a','owner'), ('b','owner'), ('c','other')");
+    await db.query(`CREATE TABLE resource_tag_relations (tag_id VARCHAR(36),resource_type VARCHAR(16),
+      resource_id VARCHAR(36),user_id VARCHAR(36),source VARCHAR(16), PRIMARY KEY(resource_id,tag_id))`);
     migration = await readFile(
       new URL('../../migrations/20261216_bookmark_create_receipts.sql', import.meta.url),
       'utf8',
@@ -60,6 +68,42 @@ describe.skipIf(!socketPath)('R8 书签创建原始回执', () => {
     await db.query('DELETE FROM bookmark_create_receipts');
     await db.query('DELETE FROM bookmark');
   });
+  it('并发编辑按原值合并不同字段，同一字段只有一方成功，标签冲突整笔回滚', async () => {
+    const { id } = await save();
+    const edit = (input, editBase) =>
+      editOwnedBookmark({ userId: 'owner', id, input, editBase, requireOwnedTags: true });
+    await Promise.all([
+      edit({ name: '新标题' }, { name: '链接甲' }),
+      edit({ description: '补充' }, { description: '' }),
+    ]);
+    expect((await db.query('SELECT name,description FROM bookmark WHERE id=?', [id]))[0][0]).toEqual({
+      name: '新标题',
+      description: '补充',
+    });
+    const edits = await Promise.allSettled(['甲', '乙'].map((name) => edit({ name }, { name: '新标题' })));
+    expect(edits.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(edits.find((result) => result.status === 'rejected').reason).toMatchObject({ status: 409 });
+    await edit({ relatedTags: ['a'] }, { relatedTags: [] });
+    await expect(
+      edit({ description: '应回滚', relatedTags: ['b'] }, { description: '补充', relatedTags: [] }),
+    ).rejects.toMatchObject({ code: 'BOOKMARK_EDIT_CONFLICT', status: 409 });
+    await expect(edit({ relatedTags: ['c'] }, { relatedTags: ['a'] })).rejects.toMatchObject({
+      status: 400, code: 'INVALID_TAGS',
+    });
+    // MCP 使用同一服务但不带网页编辑基准，标签失效也要返回契约中声明的错误。
+    await expect(editOwnedBookmark({
+      userId: 'owner', id, input: { relatedTags: ['c'] }, requireOwnedTags: true,
+    })).rejects.toMatchObject({ status: 400, code: 'INVALID_TAGS' });
+    expect((await db.query('SELECT description FROM bookmark WHERE id=?', [id]))[0][0].description).toBe('补充');
+    expect((await db.query('SELECT tag_id FROM resource_tag_relations WHERE resource_id=?', [id]))[0]).toEqual([
+      { tag_id: 'a' },
+    ]);
+    await edit({ relatedTags: [] }, { relatedTags: ['a'] });
+    await expect(edit({ name: '无基准' }, null)).rejects.toMatchObject({ status: 409 });
+    await db.query('UPDATE bookmark SET del_flag=1 WHERE id=?', [id]);
+    await expect(edit({ description: '不应成功' }, { description: '补充' })).rejects.toMatchObject({ status: 403 });
+  });
+
   it('同号只认原请求，后来改名、换网址、重跑迁移都不修改回执，回收站和永久删除不重建', async () => {
     const first = await save();
     await db.query("UPDATE bookmark SET url=?,name='改过的名称' WHERE id=?", [B, first.id]);

@@ -165,6 +165,7 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'bookmark', [
   ['POST', '/bookmark/addBookmark'],
   ['POST', '/bookmark/delBookmark'],
   ['POST', '/bookmark/updateBookmark'],
+  ['POST', '/bookmark/edit'],
   ['POST', '/bookmark/updateBookmarkSort'],
   ['POST', '/bookmark/toggleBookmarkTop'],
   ['POST', '/bookmark/importBookmarksHtml'],
