@@ -3,6 +3,22 @@ import pool from '../db/index.js';
 import { getGrowthCalendarContext } from './growthPreferences.js';
 
 export { MEMBER_TOOL_LIMITS };
+
+// 仅列出可按根执行恢复的专项。固定摘要随产物提交，工坊队列由 Worker 结算。
+export const MEMBER_SKILL_KINDS = Object.freeze({
+  'bookmark.parse_url': 'bookmark',
+  'tag.analyze': 'resource',
+  'tag.ask': 'resource',
+  'note.batch_summarize': 'resource',
+  'note.batch_compare': 'resource',
+  'search.summarize_selected': 'resource',
+  'search.compare_selected': 'resource',
+  'toolbox.extract_todos': 'workshop',
+  'note.extract_todos': 'workshop',
+  'file.extract_todos': 'workshop',
+});
+const skillsFor = (kind) => Object.keys(MEMBER_SKILL_KINDS).filter((id) => MEMBER_SKILL_KINDS[id] === kind);
+
 const unavailable = (code, message) => Object.assign(new Error(message), { code, status: 409 });
 
 export async function remainingMemberUses(db, userId, dayKey) {
@@ -48,27 +64,29 @@ export async function finishMemberUse(db, userId, kind, requestId, success) {
   return result.affectedRows;
 }
 
-// Cache entries contain a preview, never proof of delivery. Match the original member
-// reservation to its own terminal extraction, even after a restart or a change of day.
-export async function reconcileTodoMemberUses(db, original = null) {
+// 重读待办草稿只补原提取请求。定期回收覆盖所有可恢复专项，跨日仍记在原预留上。
+export async function reconcileSkillMemberUses(db, original = null) {
   const [rows] = await db.query(
-    `SELECT u.user_id, u.request_id, e.status, e.provider_call_count
+    `SELECT u.user_id, u.kind, u.request_id, e.status, e.provider_call_count
        FROM membership_tool_uses u
-       JOIN ai_executions e ON e.request_id = BINARY SUBSTRING(u.request_id, 7)
+       JOIN ai_executions e ON e.request_id = BINARY IF(u.kind='workshop', SUBSTRING(u.request_id, 7), u.request_id)
         AND BINARY e.subject_user_id = BINARY u.user_id
-      WHERE u.status='reserved' AND u.kind='workshop' AND u.request_id LIKE 'todos:%'
-        AND e.billing_policy='system' AND e.actor_user_id='system:membership_workshop'
-        AND e.skill_id IN ('toolbox.extract_todos','note.extract_todos','file.extract_todos')
+      WHERE u.status='reserved' AND e.billing_policy='system'
+        AND BINARY e.actor_user_id = BINARY CONCAT('system:membership_', u.kind)
+        AND ((u.kind='workshop' AND BINARY u.request_id LIKE 'todos:%' AND BINARY e.skill_id IN (?))
+          OR (u.kind='bookmark' AND BINARY e.skill_id IN (?))
+          OR (u.kind='resource' AND BINARY e.skill_id IN (?)))
         AND e.status IN ('success','partial','failed','aborted','quota_blocked')
-        ${original ? 'AND u.user_id=? AND u.request_id=?' : ''}
-      ORDER BY u.request_id, u.user_id LIMIT 100`,
-    original ? [original.userId, 'todos:' + original.requestId] : [],
+        ${original ? "AND u.kind='workshop' AND u.user_id=? AND u.request_id=?" : ''}
+      ORDER BY u.kind, u.request_id, u.user_id LIMIT 100`,
+    [skillsFor('workshop'), skillsFor('bookmark'), skillsFor('resource'),
+      ...(original ? [original.userId, 'todos:' + original.requestId] : [])],
   );
   let changed = 0;
   for (const row of rows) {
     const delivered = ['success', 'partial'].includes(row.status) && row.provider_call_count > 0;
     // Only a transition out of reserved counts. A concurrent finisher may have won.
-    changed += await finishMemberUse(db, row.user_id, 'workshop', row.request_id, delivered);
+    changed += await finishMemberUse(db, row.user_id, row.kind, row.request_id, delivered);
   }
   return changed;
 }

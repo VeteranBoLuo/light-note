@@ -1,7 +1,7 @@
 import pool from '../../db/index.js';
 import * as aiQuota from '../aiQuota.js';
 import { stableAgentErrorCode } from '../agent/logSafety.js';
-import { reconcileTodoMemberUses } from '../membershipToolUsage.js';
+import { reconcileSkillMemberUses } from '../membershipToolUsage.js';
 import { AI_EXECUTION_BILLING_RULE_VERSION } from './policy.js';
 
 const RECOVERY_BATCH_SIZE = 100;
@@ -187,7 +187,7 @@ export async function startAiExecutionRecoveryScheduler({
     if (recoveryInFlight) return recoveryInFlight;
     recoveryInFlight = recoverExpiredAiExecutions({ database, quota })
       .then(async (summary) => {
-        await reconcileTodoMemberUses(database);
+        await reconcileSkillMemberUses(database);
         return summary;
       })
       .catch((error) => {

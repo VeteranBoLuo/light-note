@@ -5,7 +5,7 @@ import { actionIdempotencyUuid } from '../../agent/actionIdempotency.js';
 import { aiSkillError } from '../../aiSkill/errors.js';
 import { executeAiSkill } from '../../aiSkill/runtime.js';
 import { resolveAiSkillContext } from '../../aiSkill/contextResolver.js';
-import { reconcileTodoMemberUses } from '../../membershipToolUsage.js';
+import { reconcileSkillMemberUses } from '../../membershipToolUsage.js';
 import pool from '../../../db/index.js';
 import {
   bookmarkInput,
@@ -72,7 +72,7 @@ async function runPreview({ skillId, input, resourceRefs, timezone, bind }, cont
 async function recoverPreview(draft, owner, deps) {
   if (draft.tool === 'extract_todos') {
     try {
-      await reconcileTodoMemberUses(deps.database || pool, { userId: owner.userId, requestId: draft.aiRequestId });
+      await reconcileSkillMemberUses(deps.database || pool, { userId: owner.userId, requestId: draft.aiRequestId });
     } catch {
       // The scheduler retries independently of the already authorized preview.
       console.warn('[capture-draft] TODO_MEMBER_SETTLEMENT_DEFERRED');

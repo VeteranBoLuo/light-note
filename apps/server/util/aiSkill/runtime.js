@@ -1,7 +1,7 @@
 import { capabilityPolicy, permits } from '../aiCapabilities/capabilityPolicy.js';
 import pool from '../../db/index.js';
 import { getActiveAiExecution } from '../aiExecution/context.js';
-import { reserveMemberSkill, finishMemberUse } from '../membershipToolUsage.js';
+import { MEMBER_SKILL_KINDS, reserveMemberSkill, finishMemberUse } from '../membershipToolUsage.js';
 import { isLifetimeMember } from '../lifetimeMembership.js';
 import {
   AI_SKILL_PROTOCOL_VERSION,
@@ -177,20 +177,8 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
         ...(extra.outcome ? { outcome: extra.outcome } : {}),
       },
     });
-  const kind = {
-    'bookmark.parse_url': 'bookmark',
-    'tag.analyze': 'resource',
-    'tag.ask': 'resource',
-    'note.batch_summarize': 'resource',
-    'note.batch_compare': 'resource',
-    'search.summarize_selected': 'resource',
-    'search.compare_selected': 'resource',
-    'toolbox.summarize_text': 'workshop',
-    'toolbox.extract_todos': 'workshop',
-    'note.extract_todos': 'workshop',
-    'file.extract_todos': 'workshop',
-  }[skill.id];
   const isSummary = skill.id === 'toolbox.summarize_text';
+  const kind = isSummary ? 'workshop' : MEMBER_SKILL_KINDS[skill.id];
   const isExtraction = kind === 'workshop' && !isSummary;
   const memberRequestId = isSummary ? `summary:${request.requestId}`
     : isExtraction ? `todos:${request.requestId}` : request.requestId;
@@ -204,9 +192,9 @@ export async function executeAiSkill(rawRequest, req, dependencies = {}) {
     try {
       await finishMembership(dependencies.database || pool, actor, kind, memberRequestId, success);
     } catch (error) {
-      if (!isExtraction) throw error;
+      if (isSummary) throw error;
       // Recovery uses the execution ledger. Preserve the result or the original skill error.
-      console.warn('[ai-skill] TODO_MEMBER_SETTLEMENT_DEFERRED');
+      console.warn('[ai-skill] MEMBER_SETTLEMENT_DEFERRED');
     }
   }
   void recordTelemetry('ai_skill_started');
