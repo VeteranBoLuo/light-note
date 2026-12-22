@@ -61,6 +61,8 @@ const {
   snoozeTodo,
   updatePreviewTodoV2,
   updateTodoV2,
+  updateTodo,
+  organizeTodos,
 } = await import('./todoHandle.js');
 
 const mockRes = () => ({ send: vi.fn() });
@@ -75,6 +77,71 @@ describe('todoHandle', () => {
     queryTodoPendingCount.mockResolvedValue(0);
     setTodoStatus.mockResolvedValue(1);
     connection.query.mockReset();
+  });
+
+  it('旧版计划仅新写入提示刷新，已完成的同一请求仍返回原回执', async () => {
+    const req = { user: { id: 'owner' }, body: { todoId: 'todo-1', idempotencyKey: 'original', title: '标题' } };
+    const res = mockRes();
+    connection.query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([{ affectedRows: 1 }]);
+    await updateTodoV2(req, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
+      status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' }, msg: expect.stringContaining('刷新'),
+    }));
+    expect(connection.rollback).toHaveBeenCalledOnce();
+    const requestHash = connection.query.mock.calls[1][1][0].request_hash;
+    connection.query.mockResolvedValueOnce([[{
+      action: 'update', requestHash, status: 'succeeded', responseJson: JSON.stringify({ id: 'todo-1' }),
+    }]]);
+    await updateTodoV2(req, res);
+    expect(res.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: 200, data: { id: 'todo-1', replayed: true },
+    }));
+    expect(connection.query).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [updateTodo, { id: 'todo-1', checklist: [] }],
+    [organizeTodos, { ids: ['todo-1'], scope: 'current', listId: null, tagIds: [] }],
+  ])('旧编辑请求缺版本时不写入 %s', async (handler, body) => {
+    const res = mockRes();
+    await handler({ user: { id: 'owner' }, body }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
+      status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' },
+    }));
+    expect(updateTodoItem).not.toHaveBeenCalled();
+    expect(connection.query).not.toHaveBeenCalled();
+  });
+
+  it('显式选择当前范围的批量整理仍能同时修改清单和标签', async () => {
+    const res = mockRes();
+    const ids = ['todo-1', 'todo-2'];
+    connection.query.mockResolvedValueOnce([ids.map(id => ({ id, status: 'pending' }))])
+      .mockResolvedValue([{ affectedRows: ids.length }]);
+    await organizeTodos({
+      user: { id: 'owner' }, body: { ids, scope: 'current', listId: null, tagIds: [] },
+    }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200, data: { affected: 2 } }));
+  });
+
+  it('新版整理路由即使请求丢失版本和部分字段也不能降级至普通更新', async () => {
+    const res = mockRes();
+    await organizeTodos({
+      route: { path: '/organization/edit' }, user: { id: 'owner' }, body: { ids: ['todo-1'], tagIds: [] },
+    }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({
+      status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' },
+    }));
+    expect(connection.query).not.toHaveBeenCalled();
+  });
+
+  it('带版本的清单仍做并发校验，清单以外的快速更新保持兼容', async () => {
+    for (const body of [{ checklist: [], editVersion: 'v1' }, { priority: 2 }]) {
+      const res = mockRes();
+      await updateTodo({ user: { id: 'owner' }, body: { id: 'todo-1', ...body } }, res);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200 }));
+      expect(updateTodoItem).toHaveBeenLastCalledWith(connection, 'owner', 'todo-1',
+        { id: 'todo-1', ...(body.checklist ? { checklist: [] } : { priority: 2 }) }, { editVersion: body.editVersion });
+    }
   });
 
   it('游客可只读预览自己的新版示例，不开启事务或写入', async () => {

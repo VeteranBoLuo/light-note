@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, h, nextTick, reactive, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createPinia } from 'pinia';
 import type { TodoItem } from '@/api/todoApi';
@@ -48,6 +48,7 @@ function mountPreview(focusRef = '', item: TodoItem = todo) {
   const onEdit = vi.fn();
   const onDelete = vi.fn();
   const onClosed = vi.fn();
+  const onLeaveForResource = vi.fn();
   const onUpdateChecklist = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
@@ -65,6 +66,7 @@ function mountPreview(focusRef = '', item: TodoItem = todo) {
           onEdit,
           onDelete,
           onClosed,
+          onLeaveForResource,
           onUpdateChecklist,
         });
     },
@@ -79,7 +81,7 @@ function mountPreview(focusRef = '', item: TodoItem = todo) {
     host.remove();
     document.querySelectorAll('.b-drawer-wrapper').forEach((element) => element.remove());
   };
-  return { visible, deleting, reopening, onReopen, onEdit, onDelete, onClosed, onUpdateChecklist };
+  return { visible, deleting, reopening, onReopen, onEdit, onDelete, onClosed, onLeaveForResource, onUpdateChecklist };
 }
 
 afterEach(() => {
@@ -100,6 +102,36 @@ describe('TodoPreviewDrawer', () => {
     expect(drawer.querySelector('.todo-subitems')?.textContent).toContain('检查关联资料');
     expect(drawer.querySelector('.todo-preview__schedule')?.textContent).toContain('提醒时间');
     expect(drawer.querySelector('.todo-resource-link__title')?.textContent).toBe('开发文档');
+  });
+
+  it('失效引用保留名称，可用数量、禁用状态和恢复后的标题同步变化', async () => {
+    const refs = reactive([
+      { type: 'file' as const, id: 'f', title: '', snapshotTitle: '计划.txt', available: false },
+      { type: 'note' as const, id: 'n', title: '进度', snapshotTitle: '进度', available: false },
+    ]);
+    mountPreview('file:f', { ...todo, resourceRefs: refs });
+    await nextTick();
+    const section = document.querySelector('.todo-preview__resources')!;
+    const hint = () => section.querySelector('.todo-preview__section-head span')?.textContent;
+    const links = () => [...section.querySelectorAll<HTMLButtonElement>('.todo-resource-link__open')];
+    expect(hint()).toBe('2 项暂不可用');
+    expect(links().every((button) => button.disabled)).toBe(true);
+    expect(links()[0].textContent).toContain('计划.txt已不可用');
+    links()[0].click();
+    expect(routerPush).not.toHaveBeenCalled();
+
+    Object.assign(refs[0], { available: true, title: '修改后的计划.txt' });
+    await nextTick();
+    expect(hint()).toBe('1 项可打开，1 项暂不可用');
+    expect(links().map((button) => button.disabled)).toEqual([false, true]);
+    expect(links()[0].getAttribute('aria-label')).toContain('修改后的计划.txt');
+    expect(links()[1].textContent).toContain('进度已不可用');
+
+    refs[1].available = true;
+    await nextTick();
+    expect(hint()).toBe('已定位到此引用');
+    expect(links().every((button) => !button.disabled)).toBe(true);
+    expect(section.textContent).not.toContain('不可用');
   });
 
   it('深链打开详情时定位并强调对应的参考资料', async () => {
@@ -183,7 +215,7 @@ describe('TodoPreviewDrawer', () => {
   });
 
   it('预览与编辑器内的关联资料都接入统一路由，并先安全关闭当前抽屉', async () => {
-    mountPreview();
+    const { onLeaveForResource, visible } = mountPreview();
     await nextTick();
 
     document.querySelector<HTMLButtonElement>('.todo-resource-link__open')!.click();
@@ -194,6 +226,9 @@ describe('TodoPreviewDrawer', () => {
       }),
     );
 
+    expect(visible.value).toBe(false);
+    expect(onLeaveForResource).toHaveBeenCalledWith(routerPush.mock.calls[0][0].query.from);
+    expect(onLeaveForResource).toHaveBeenCalledBefore(routerPush);
     expect(editorModalSource).toContain('@open-resource="openResourceRef"');
     expect(editorModalSource).toContain('closeCurrentMobileOverlayThen');
     expect(editorModalSource).toContain('resolveTodoResourceReturnPath(');

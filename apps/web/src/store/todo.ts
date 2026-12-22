@@ -446,16 +446,22 @@ export default defineStore('todo', {
       this.checklistPending[item.id] = true;
       delete this.checklistErrors[item.id];
       try {
-        const res = await updateTodo(item.id, { checklist });
+        const { editVersion } = item;
+        const res = await updateTodo(item.id, { checklist, editVersion }, { silent: true });
         const result = resolveTodoMutationResult(res, res.status === 200);
         if (owner !== this.ownerId) return false;
         if (result !== true) {
+          if (res.data?.errorCode === 'CLIENT_REFRESH_REQUIRED') return 'refresh';
+          if (res.data?.errorCode === 'TODO_EDIT_CONFLICT') return 'conflict';
           if (result === false) this.checklistErrors[item.id] = checklist;
           return result;
         }
-        item.checklist = checklist;
         const current = this.items.find((entry) => entry.id === item.id);
-        if (current) current.checklist = checklist;
+        for (const target of [item, current]) {
+          if (!target || target.editVersion !== editVersion) continue;
+          target.checklist = res.data?.checklist ?? checklist;
+          target.editVersion = res.data?.editVersion;
+        }
         return true;
       } catch {
         if (owner === this.ownerId) this.checklistErrors[item.id] = checklist;

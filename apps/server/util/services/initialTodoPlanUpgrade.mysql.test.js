@@ -8,7 +8,7 @@ import { buildNewUserSeedContent, newUserSeedResourceId } from './newUserSeedSer
 import { upgradeLegacyTodoPlans } from './legacyTodoUpgradeService.js';
 import { upgradeInitialTodoPlans } from './initialTodoPlanUpgradeService.js';
 import { previewTodoPlan, updateTodoPlan } from './todoSeriesService.js';
-import { restoreTodo } from './todoService.js';
+import { listTodos, assertTodoEditVersion, updateTodo, restoreTodo } from './todoService.js';
 import { createSingleTodoPlan, singleTodoPlanDraft } from './todoSingleTaskService.js';
 import { exampleHash, rollVisitorExamples, VISITOR_EXAMPLE_VERSION } from './visitorExampleScheduleService.js';
 
@@ -35,6 +35,7 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
       role varchar(16) NOT NULL DEFAULT 'user', del_flag varchar(1) NOT NULL DEFAULT '0'
     ) ENGINE=InnoDB`);
     await installTodoTestSchema(admin);
+    await admin.query('ALTER TABLE tag ADD name VARCHAR(255), ADD sort INT DEFAULT 0');
     for (const file of ['20260723_onboarding_seed_resources.sql', '20260909_visitor_examples.sql']) {
       const source = await readFile(new URL(`../../migrations/${file}`, import.meta.url), 'utf8');
       for (const sql of localSqlStatements(source).filter((sql) => /^CREATE TABLE\b/i.test(sql)))
@@ -109,6 +110,64 @@ describe.skipIf(!socketPath)('initial todo upgrade on isolated MySQL', () => {
   }
   const versions = async (ids) =>
     (await admin.query('SELECT id,plan_version FROM todo_items WHERE id IN (?) ORDER BY id', [ids]))[0];
+
+  it('列表勾选更新清单版本，不能覆盖旧清单或把别处改过的标题当作已读', async () => {
+    const [id] = await seed();
+    await upgradeInitialTodoPlans(db, { apply: true, now, userId: 'owner' });
+    const read = async () => (await listTodos(db, 'owner', { ids: [id], organization: true }))[0];
+    const { editVersion } = await read();
+    const checklist = [{ id: 'child', text: '核对车次', done: true }];
+    const checked = await updateTodo(admin, 'owner', id, { checklist }, { editVersion });
+    expect(checked.editVersion).toBe((await read()).editVersion);
+    await assertTodoEditVersion(admin, 'owner', id, checked.editVersion);
+    await expect(updateTodo(admin, 'owner', id, { checklist: [] }, { editVersion })).rejects.toMatchObject({
+      code: 'TODO_EDIT_CONFLICT',
+    });
+    expect((await read()).checklist).toEqual(checklist);
+    await admin.query("UPDATE todo_items SET title='新标题' WHERE id=?", [id]);
+    const unchecked = await updateTodo(admin, 'owner', id, { checklist: [] }, { editVersion: checked.editVersion });
+    await expect(assertTodoEditVersion(admin, 'owner', id, unchecked.editVersion)).rejects.toMatchObject({
+      code: 'TODO_EDIT_CONFLICT',
+    });
+    expect(await read()).toMatchObject({ title: '新标题', checklist: [] });
+  });
+
+  it('两端拿到相同预览后，旧待办版本不能覆盖较新的编辑或标签', async () => {
+    const [id] = await seed();
+    await upgradeInitialTodoPlans(db, { apply: true, now, userId: 'owner' });
+    const read = async () => (await listTodos(db, 'owner', { ids: [id], organization: true }))[0];
+    const { editVersion } = await read();
+    expect(editVersion).toBeTruthy();
+    const draft = singleTodoPlanDraft({ title: '改签去南站', dueAt: '2026-11-08 18:00:00' });
+    const { previewHash } = previewTodoPlan(draft, { now });
+    await admin.beginTransaction();
+    try {
+      await assertTodoEditVersion(admin, 'owner', id, editVersion);
+      await updateTodoPlan(admin, 'owner', { ...draft, todoId: id, scope: 'current', previewHash }, { now });
+      await admin.commit();
+    } finally {
+      await admin.rollback();
+    }
+    await expect(assertTodoEditVersion(admin, 'owner', id, editVersion)).rejects.toMatchObject({
+      code: 'TODO_EDIT_CONFLICT',
+    });
+    const edited = await read();
+    expect(edited.title).toBe('改签去南站');
+    await expect(assertTodoEditVersion(admin, 'owner', id, edited.editVersion)).resolves.toBeUndefined();
+    await expect(assertTodoEditVersion(admin, 'other', id, edited.editVersion)).rejects.toMatchObject({ status: 404 });
+    await admin.query("INSERT INTO tag (id,user_id) VALUES ('new-tag','owner')");
+    await admin.query(
+      "INSERT INTO todo_tag_relations (user_id,target_type,target_id,tag_id) VALUES ('owner','todo',?,'new-tag')",
+      [id],
+    );
+    await expect(assertTodoEditVersion(admin, 'owner', id, edited.editVersion)).rejects.toMatchObject({ status: 409 });
+    await admin.query("UPDATE todo_items SET status='completed' WHERE id=?", [id]);
+    await expect(assertTodoEditVersion(admin, 'owner', id, edited.editVersion)).rejects.toMatchObject({
+      code: 'TODO_COMPLETED_READ_ONLY',
+    });
+    await admin.query('UPDATE todo_items SET del_flag=1 WHERE id=?', [id]);
+    await expect(assertTodoEditVersion(admin, 'owner', id, edited.editVersion)).rejects.toMatchObject({ status: 404 });
+  });
 
   it.each(['zh-CN', 'en-US'])('dry-run and repeated application preserve IDs and original %s content', async (lang) => {
     const ids = await seed('owner', lang);

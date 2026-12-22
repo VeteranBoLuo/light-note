@@ -138,9 +138,7 @@
         >
           <div class="todo-preview__section-head">
             <h3>{{ t('inbox.todoResourceRefs', { count: item.resourceRefs.length }) }}</h3>
-            <span>{{
-              t(hasFocusedResource ? 'inbox.todoPreviewLocatedResource' : 'inbox.todoPreviewResourceHint')
-            }}</span>
+            <span v-if="resourceHint">{{ resourceHint }}</span>
           </div>
           <TodoResourceLinks
             :items="item.resourceRefs"
@@ -226,6 +224,7 @@
     'update-checklist': [item: TodoItem, checklist: TodoChecklistItem[]];
     'reminder-pause': [item: TodoItem, action: TodoReminderPauseAction];
     closed: [];
+    leaveForResource: [returnPath: string];
   }>();
   const { t, locale } = useI18n();
   const { pausedUntilLabel, pauseAction } = useTodoReminderPresentation(() => props.item);
@@ -240,6 +239,15 @@
   );
   const resourceSectionRef = ref<HTMLElement | null>(null);
   const normalizedFocusRef = computed(() => String(props.focusRef || '').trim());
+  const resourceHint = computed(() => {
+    const refs = props.item.resourceRefs || [];
+    const available = refs.filter((ref) => ref.available).length;
+    const unavailable = refs.length - available;
+    if (!available) return t('inbox.todoRefsUnavailable', { count: unavailable });
+    if (props.disabled) return '';
+    if (unavailable) return t('inbox.todoRefsMixed', { available, unavailable });
+    return t(hasFocusedResource.value ? 'inbox.todoPreviewLocatedResource' : 'inbox.todoPreviewResourceHint');
+  });
   const hasFocusedResource = computed(() =>
     Boolean(
       normalizedFocusRef.value &&
@@ -365,11 +373,12 @@
     const noteReturnPath = resolveTodoResourceReturnPath(router.currentRoute.value.fullPath, props.item.id, resource);
     const target = resolveResourceRoute(resource, { noteReturnPath });
     if (!target) return;
-    if (props.inline) return void router.push(target);
-    void closeCurrentMobileOverlayThen(
-      () => (visible.value = false),
-      () => router.push(target),
-    );
+    const navigate = () => {
+      emit('leaveForResource', noteReturnPath);
+      return router.push(target);
+    };
+    if (props.inline) return void navigate();
+    void closeCurrentMobileOverlayThen(() => (visible.value = false), navigate);
   }
 </script>
 
@@ -520,6 +529,7 @@
 
   .todo-preview__section-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-12, 12px);

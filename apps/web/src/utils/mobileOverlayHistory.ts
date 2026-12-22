@@ -7,6 +7,8 @@
  */
 
 export const MOBILE_OVERLAY_HISTORY_STATE_KEY = '__lnMobileOverlayId';
+// 业务路由已经为返回后的详情预留一格历史时，浮层直接接管，避免 pushState 清掉“前进”。
+export const RESERVED_MOBILE_OVERLAY = { [MOBILE_OVERLAY_HISTORY_STATE_KEY]: 'reserved' };
 
 export interface MobileOverlayHistoryHandle {
   readonly id: string;
@@ -14,6 +16,7 @@ export interface MobileOverlayHistoryHandle {
 
 interface MobileOverlayHistoryEntry extends MobileOverlayHistoryHandle {
   onBack: () => void;
+  routeEntry?: boolean;
   state: 'pending' | 'active' | 'closing' | 'released';
   fallbackTimer: number | null;
   releaseWaiters: Set<() => void>;
@@ -51,18 +54,17 @@ function activateEntry(entry: MobileOverlayHistoryEntry) {
   if (entry.state !== 'pending') return false;
   try {
     const currentState = window.history.state && typeof window.history.state === 'object' ? { ...window.history.state } : {};
+    entry.routeEntry = !entries.length && readOverlayId(currentState) === 'reserved';
     // Reloading while a layer is open preserves its history marker but not the
     // in-memory entry. Make that orphan the normal page before pushing a new
     // layer, otherwise Back lands on an unknown marker and cannot close it.
-    if (!entries.length && readOverlayId(currentState)) {
+    if (!entry.routeEntry && !entries.length && readOverlayId(currentState)) {
       delete currentState[MOBILE_OVERLAY_HISTORY_STATE_KEY];
       window.history.replaceState(currentState, '', window.location.href);
     }
-    window.history.pushState(
-      { ...currentState, [MOBILE_OVERLAY_HISTORY_STATE_KEY]: entry.id },
-      '',
-      window.location.href,
-    );
+    const state = { ...currentState, [MOBILE_OVERLAY_HISTORY_STATE_KEY]: entry.id };
+    if (entry.routeEntry) window.history.replaceState(state, '', window.location.href);
+    else window.history.pushState(state, '', window.location.href);
   } catch {
     entry.state = 'released';
     resolveReleaseWaiters(entry);
@@ -141,7 +143,8 @@ function handlePopState(event: PopStateEvent) {
     poppedEntries = entries.splice(0);
   }
 
-  if (poppedEntries.length) event.stopImmediatePropagation();
+  // 预留的条目有自己的路由位置。后退和前进都要让路由同步位置。
+  if (poppedEntries.length && !poppedEntries.some((entry) => entry.routeEntry)) event.stopImmediatePropagation();
   [...poppedEntries].reverse().forEach(invokeEntry);
   syncListener();
   flushPendingEntries();

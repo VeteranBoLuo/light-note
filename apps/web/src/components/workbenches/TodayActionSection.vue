@@ -428,6 +428,7 @@
 
   async function postponeV2SingleTodo(item: TodoItem, targetAt: string) {
     const draft = normalizeCurrentTodoPlanDraft(item, { dueAt: targetAt });
+    draft.editVersion = item.editVersion;
     const preview = await previewTodoPlanUpdateV2(item.id, 'current', draft);
     if (preview.status !== 200 || !preview.data?.previewHash) return preview;
     return updateTodoPlanV2(

@@ -388,8 +388,10 @@
       ),
     })),
   );
+  let editVersion: string | undefined;
   function buildDraft() {
     const payload = normalizeTodoCreateDraft(draft);
+    if (props.item) payload.editVersion = editVersion;
     if (props.item?.seriesId && scope.value === 'current' && draft.independentTasks.enabled)
       payload.plan = { type: 'once', pastPolicy: payload.plan.pastPolicy };
     return payload;
@@ -538,10 +540,11 @@
   );
 
   watch(
-    () => [props.item, props.initialValues, props.resetKey] as const,
+    [() => props.item?.id, () => props.item ? null : props.initialValues, () => props.resetKey],
     () => {
       displayedPreview.value = null;
       scope.value = 'current';
+      editVersion = props.item?.editVersion;
       reset(props.item, props.initialValues);
       resetMove();
       timeOpen.value = !!(startAt.value || dueAt.value);
@@ -727,7 +730,7 @@
       emit('submit', {
         kind: 'organization',
         scope: scope.value,
-        payload: { title: draft.task.title, listId: draft.task.listId, tagIds: draft.task.tagIds },
+        payload: { title: draft.task.title, listId: draft.task.listId, tagIds: draft.task.tagIds, editVersion },
       });
       return;
     }

@@ -180,6 +180,7 @@ async function queryTodayActionItems(userId, limits = {}) {
   } = limits;
   const [overdue, dueToday, inbox] = await Promise.all([
     listTodoPage(pool, userId, {
+      organization: true,
       status: 'pending',
       due: 'overdue',
       sort: 'due',
@@ -187,6 +188,7 @@ async function queryTodayActionItems(userId, limits = {}) {
       includeTotal,
     }).catch(() => null),
     listTodoPage(pool, userId, {
+      organization: true,
       status: 'pending',
       due: 'today',
       sort: 'due',

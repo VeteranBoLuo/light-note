@@ -19,17 +19,18 @@
         size="small"
         class="todo-resource-link__open"
         :disabled="disabled || !ref.available"
-        :title="ref.available ? ref.title : t('inbox.todoResourceUnavailable')"
+        :title="displayTitle(ref)"
         :aria-label="
-          ref.available
-            ? t('inbox.todoOpenResource', { type: t(`ai.sourceTypes.${ref.type}`), title: ref.title })
-            : t('inbox.todoResourceUnavailable')
+          ref.available && !disabled
+            ? t('inbox.todoOpenResource', { type: t(`ai.sourceTypes.${ref.type}`), title: displayTitle(ref) })
+            : undefined
         "
         @click.stop="emit('open', ref)"
       >
         <SvgIcon :src="resourceIcon(ref.type)" size="12" aria-hidden="true" />
         <span class="todo-resource-link__type">{{ t(`ai.sourceTypes.${ref.type}`) }}</span>
-        <span class="todo-resource-link__title">{{ displayTitle(ref) }}</span>
+        <span v-if="ref.title || ref.snapshotTitle" class="todo-resource-link__title">{{ displayTitle(ref) }}</span>
+        <span v-if="!ref.available" class="todo-resource-link__status">{{ t('inbox.todoResourceUnavailable') }}</span>
       </BButton>
       <BButton
         v-if="removable"
@@ -130,8 +131,14 @@
     --todo-resource-tone: var(--resource-file-color, #ff8a00);
   }
 
-  .todo-resource-link.is-unavailable {
-    opacity: 0.58;
+  .todo-resource-link.is-unavailable :deep(.b_btn.todo-resource-link__open) {
+    opacity: 1;
+    color: var(--desc-color);
+  }
+
+  .todo-resource-link__status {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   .todo-resource-link.is-focused {

@@ -137,6 +137,37 @@ describe('simple todo editor submission', () => {
       expect(submissions[0].payload.idempotencyKey).toBe(submissions[1].payload.idempotencyKey);
     expect(form.value!.isDirty()).toBe(true);
   });
+  it('重算预览和重复保存都绑定最初打开的编辑版本', async () => {
+    const item = {
+      id: 'a',
+      title: '改签',
+      status: 'pending',
+      planVersion: 2,
+      priority: 1,
+      checklist: [],
+      createdAt: '',
+      updatedAt: '',
+      editVersion: 'original',
+    } as TodoItem;
+    mocks.preview.mockResolvedValue(response('ready'));
+    const { form, setTitle, submissions } = mount(item);
+    await vi.advanceTimersByTimeAsync(300);
+    item.editVersion = 'remote';
+    await setTitle('改签去南站');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(mocks.preview).toHaveBeenLastCalledWith(
+      'a',
+      'current',
+      expect.objectContaining({ editVersion: 'original' }),
+    );
+    form.value!.submit();
+    form.value!.submit();
+    expect(submissions).toHaveLength(2);
+    for (const submission of submissions) {
+      expect(submission.payload).toMatchObject({ title: '改签去南站', editVersion: 'original', previewHash: 'ready' });
+    }
+  });
+
   it('内容修改原位更新，保留既有计划展示但旧校验不可提交', async () => {
     mocks.preview.mockResolvedValueOnce(response('ready')).mockImplementation(() => new Promise(() => {}));
     const { host, form, setTitle, submissions } = mount();

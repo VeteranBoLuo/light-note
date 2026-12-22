@@ -233,7 +233,7 @@ function requireMigratedTodo(row) {
     throw todoStatusError('TODO_UPGRADE_REQUIRED', '待办尚未完成升级，请稍后刷新再试', 409);
 }
 
-export async function updateTodo(connection, userId, id, values, { allowV2ContentPatch = false } = {}) {
+export async function updateTodo(connection, userId, id, values, { allowV2ContentPatch = false, editVersion } = {}) {
   const [rows] = await connection.query(
     'SELECT * FROM todo_items WHERE id = ? AND user_id = ? AND del_flag = 0 FOR UPDATE',
     [id, userId],
@@ -242,6 +242,11 @@ export async function updateTodo(connection, userId, id, values, { allowV2Conten
   if (!current) return null;
   if (current.status === 'completed') throw todoStatusError('TODO_COMPLETED_READ_ONLY', '已完成的待办不能编辑', 409);
   requireMigratedTodo(current);
+  // 列表勾选只会回写清单。比较锁内的清单，保留原有其他字段的版本，避免误认已读到其他端的编辑。
+  if (editVersion !== undefined && (typeof editVersion !== 'string' ||
+      editVersion.split('.')[1] !== checklistVersion(parseChecklist(current.checklist)))) {
+    throw todoStatusError('TODO_EDIT_CONFLICT', '待办清单已变更，请刷新后重试', 409);
+  }
   await writeTodoOrganization(connection, userId, [id], values);
   const keys = Object.keys(values || {}).filter((key) => !['id'].includes(key));
   const inlineKeys = new Set(['checklist', 'priority', 'listId', 'tagIds']);
@@ -281,6 +286,9 @@ export async function updateTodo(connection, userId, id, values, { allowV2Conten
     ],
   );
   await invalidatePersonalKnowledgeCache(userId, { database: connection });
+  if (editVersion && keys.length === 1 && keys[0] === 'checklist') {
+    return { id, checklist, editVersion: `${editVersion.split('.')[0]}.${checklistVersion(checklist)}` };
+  }
   return { id };
 }
 
@@ -478,6 +486,43 @@ async function loadSentReminderHistory(db, items, userId, matched) {
   return reminders;
 }
 
+function versionDigest(value) {
+  return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function checklistVersion(checklist) {
+  return versionDigest(checklist.map((entry) => [entry?.id, entry?.text, Boolean(entry?.done)]));
+}
+
+// 同一秒内也可能连续修改。只绑定编辑器会回写的事实，排除展示名、进度及投递状态。
+function todoEditVersion(item) {
+  const { nextAt, remainingCount, paused, ...reminder } = item.reminder || {};
+  const { progress, ...series } = item.series || {};
+  const content = [
+    item.id, item.title, item.description, item.priority,
+    item.startAt, item.dueAt, item.occurrenceDate, item.instanceTimezone,
+    item.seriesId, item.seriesVersion, series, reminder,
+    item.listId, (item.tags || []).map((tag) => tag.id).sort(),
+    item.resourceRefs.map(({ type, id }) => [type, id]),
+  ];
+  return `${versionDigest(content)}.${checklistVersion(item.checklist)}`;
+}
+
+export async function assertTodoEditVersion(connection, userId, id, version) {
+  if (typeof id !== 'string' || !id.trim()) throw todoStatusError('TODO_IDS_INVALID', '缺少待办 ID');
+  // 幂等回放先于此检查。锁住目标后才做第一次普通读，复用编辑页的单条完整投影。
+  const [[item]] = await connection.query(
+    `SELECT status FROM todo_items WHERE id = ? AND user_id = ? AND ${VISIBLE_TODO_SQL} FOR UPDATE`,
+    [id, userId],
+  );
+  if (!item) throw todoStatusError('TODO_NOT_FOUND', '待办不存在或无权操作', 404);
+  if (item.status === 'completed') throw todoStatusError('TODO_COMPLETED_READ_ONLY', '已完成的待办不能编辑', 409);
+  const [current] = await listTodos(connection, userId, { ids: [id], organization: true });
+  if (!version || current?.editVersion !== version) {
+    throw todoStatusError('TODO_EDIT_CONFLICT', '待办已变更，请复制需要保留的内容，刷新后重新编辑', 409);
+  }
+}
+
 /**
  * 待办列表的唯一查询入口。页面调用 full 视图；Agent 只能调用 summary 视图，
  * 因此待办说明和提醒邮箱不会进入模型上下文。
@@ -635,8 +680,12 @@ export async function listTodoPage(db, userId, input = {}, { projectDeadline } =
       resourceRefs: refMap.get(String(item.id)) || [],
     };
   });
+  const results = input.organization ? await hydrateTodoOrganization(db, userId, mappedItems) : mappedItems;
+  if (view === 'full' && input.organization) {
+    for (const item of results) item.editVersion = todoEditVersion(item);
+  }
   return {
-    items: input.organization ? await hydrateTodoOrganization(db, userId, mappedItems) : mappedItems,
+    items: results,
     total: includeTotal ? Number(countResult?.[0]?.[0]?.total || 0) : mappedItems.length,
     nextCursor: hasMore ? encodeOffsetCursor(TODO_PAGE_CURSOR_SCOPE, offset + items.length) : null,
   };

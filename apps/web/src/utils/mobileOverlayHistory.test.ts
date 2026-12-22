@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeCurrentMobileOverlayThen,
   MOBILE_OVERLAY_HISTORY_STATE_KEY,
+  RESERVED_MOBILE_OVERLAY,
   registerMobileOverlayHistory,
   releaseMobileOverlayHistory,
   requestMobileOverlayHistoryClose,
@@ -45,6 +46,20 @@ describe('mobileOverlayHistory', () => {
     expect(pageState).toEqual({ route: '/knowledge-manor', scroll: 18 });
     window.dispatchEvent(new PopStateEvent('popstate', { state: pageState }));
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('接管预留的详情条目时保留前进历史，并将路由切换交给路由器', () => {
+    window.history.replaceState({ ...RESERVED_MOBILE_OVERLAY, forward: '/noteLibrary/one' }, '', '/inbox');
+    const push = vi.spyOn(window.history, 'pushState');
+    const close = vi.fn();
+    registerMobileOverlayHistory(close);
+    expect(push).not.toHaveBeenCalled();
+    expect(window.history.state.forward).toBe('/noteLibrary/one');
+    const navigate = vi.fn();
+    window.addEventListener('popstate', navigate, { once: true });
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { current: '/noteLibrary/one' } }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledOnce();
   });
 
   it('主动关闭先消费占位，再通过同一个回调关闭界面', () => {

@@ -648,6 +648,7 @@
               >
                 <template #agenda-detail="{ item }">
                   <TodoPreviewDrawer
+                    @leave-for-resource="rememberTodoReturn"
                     inline
                     allow-complete
                     :item="item"
@@ -1040,6 +1041,7 @@
       @series-action="handleTodoSeriesAction"
     />
     <TodoPreviewDrawer
+      @leave-for-resource="rememberTodoReturn"
       v-if="previewTodo"
       v-model:visible="todoPreviewVisible"
       :item="previewTodo"
@@ -1127,6 +1129,7 @@
       </template>
     </BModal>
     <TodoEditorModal
+      @leave-for-resource="rememberTodoReturn"
       v-model:visible="todoEditorVisible"
       :item="editingTodo"
       :initial-section="todoEditorSection"
@@ -1163,7 +1166,7 @@
   import ResourceTagFilterPopover from '@/components/searchCenter/ResourceTagFilterPopover.vue';
   import { fetchSelectableTags } from '@/api/tagSpace';
   import { getTodoWorkspace, organizeTodos } from '@/api/todoApi';
-  import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+  import { closeCurrentMobileOverlayThen, RESERVED_MOBILE_OVERLAY } from '@/utils/mobileOverlayHistory';
   import { setResourceDragLabel } from '@/utils/resourceDragLabel';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
@@ -1500,8 +1503,22 @@
     if (route.query.attention === '1') return 'attention';
     return route.query.tab === 'todo' && route.query.todoEntry === 'pending' ? 'all' : null;
   });
+  function rememberTodoReturn(returnPath: string) {
+    if (route.path !== '/inbox' || !returnPath.startsWith('/inbox?')) return;
+    // 原浮层已退出。移动端预留它原来的位置，桌面端直接替换列表条目。
+    const state = { todoReturn: { owner: todoCalendarOwnerKey(user), mobile: bookmark.isMobile, ...captureDayOrigin() } };
+    if (bookmark.isMobile) router.options.history.push(returnPath, state);
+    else router.options.history.replace(returnPath, state);
+  }
+  function readTodoReturn() {
+    const saved = router.options.history.state.todoReturn as
+      | (ReturnType<typeof captureDayOrigin> & { owner: string; mobile: boolean })
+      | undefined;
+    if (route.query.todoId && route.query.focusRef && saved?.owner === todoCalendarOwnerKey(user)) return saved;
+  }
+  const todoReturn = readTodoReturn();
   const todoView = ref<TodoView>(
-    fromTodoSearch || requestedTodoScope.value ? 'list' : normalizeTodoView(user.preferences.todoView),
+    todoReturn?.view ?? (fromTodoSearch || requestedTodoScope.value ? 'list' : normalizeTodoView(user.preferences.todoView)),
   );
   // 视图切换期间，保留与已返回数据匹配的内容。日历需要先挂载才能报告可见日期范围。
   const displayedTodoView = computed<TodoView>(() => {
@@ -2127,7 +2144,12 @@
     else inbox.filterType = resolveCurrentResourceFilter();
     if (isTodoFocused.value) applyDefaultTodoSort();
     const requestedTodoId = String(route.query.todoId || '');
-    if (isTodoFocused.value) todo.status = requestedTodoId ? 'all' : 'pending';
+    if (isTodoFocused.value && todoReturn) {
+      inbox.keyword = todoReturn.keyword;
+      todo.status = todoReturn.status;
+      todo.sort = todoReturn.sort;
+      todo.filters = todoReturn.filters;
+    } else if (isTodoFocused.value) todo.status = requestedTodoId ? 'all' : 'pending';
     if (requestedTodoScope.value) {
       await applyTodoListEntry(requestedTodoScope.value);
     } else if (fromTodoSearch) {
@@ -2275,18 +2297,29 @@
     }
     if (!requestedTodo) {
       const res = await getTodoWorkspace({ ids: [todoId], status: 'all' });
-      requestedTodo = res.status === 200 ? res.data.items?.[0] : null;
-      if (!requestedTodo && (res.status === 200 || isResourceAccessFailure(res.status))) {
-        reportResourceLogin('inbox', path);
+      if (route.fullPath !== path) return;
+      requestedTodo = res.status === 200 ? res.data.items?.find((item) => item.id === todoId) : null;
+      if (!requestedTodo) {
+        if (res.status !== 200 && !isResourceAccessFailure(res.status)) return;
+        if (reportResourceLogin('inbox', path) || !route.query.focusRef) return;
+        message.warning(t('inbox.returnTodoUnavailable'));
       }
     }
-    if (!requestedTodo || route.fullPath !== path) return;
+    if (route.fullPath !== path) return;
     const requestedFocusRef = String(route.query.focusRef || '');
     const query = { ...route.query };
     delete query.todoId;
     delete query.focusRef;
-    await router.replace({ query, hash: route.hash });
-    openTodoPreview(requestedTodo, requestedFocusRef);
+    const returning = readTodoReturn();
+    if (returning && requestedTodo) {
+      // 保留详情条目直到关闭抽屉，允许前进到资料后再返回同一条引用。
+      if (returning.mobile && bookmark.isMobile) router.options.history.replace(path, RESERVED_MOBILE_OVERLAY);
+      openTodoPreview(requestedTodo, requestedFocusRef);
+      return;
+    }
+    if (await router.replace({ query, hash: route.hash, state: { todoReturn: null } })) return;
+    if (requestedTodo) openTodoPreview(requestedTodo, requestedFocusRef);
+    else if (returning?.mobile) router.back();
   }
 
   watch(
@@ -3015,6 +3048,13 @@
   }
   function clearTodoPreview() {
     if (todoPreviewVisible.value) return;
+    // 桌面端没有浮层历史占位，主动关掉详情后消费临时定位，刷新不再弹出。
+    if (route.path === '/inbox' && readTodoReturn()?.mobile === false) {
+      const query = { ...route.query };
+      delete query.todoId;
+      delete query.focusRef;
+      void router.replace({ query, hash: route.hash, state: { todoReturn: null } });
+    }
     run.reset();
     previewTodoId.value = '';
     previewTodoSeed.value = null;
@@ -3069,6 +3109,8 @@
     if (todo.checklistPending[item.id]) return;
     try {
       const result = await todo.updateChecklist(item, checklist);
+      if (result === 'refresh') message.error(t('http.editRefreshRequired'));
+      if (result === 'conflict') message.error(t('inbox.todoChecklistChanged'));
       if (result === false) message.error(t('inbox.todoSaveFailed'));
     } catch {
       message.error(t('inbox.todoSaveFailed'));

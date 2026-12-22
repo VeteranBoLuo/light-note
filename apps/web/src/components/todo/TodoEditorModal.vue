@@ -64,6 +64,7 @@
   const emit = defineEmits<{
     saved: [result: { id: string; title: string }];
     closed: [];
+    leaveForResource: [returnPath: string];
   }>();
   const { t } = useI18n();
   const router = useRouter();
@@ -124,15 +125,20 @@
     try {
       const res =
         submission.kind === 'organization'
-          ? await organizeTodos({
-              ids: [props.item!.id],
-              scope: submission.scope,
-              listId: submission.payload.listId,
-              tagIds: submission.payload.tagIds,
-            })
+          ? await organizeTodos(
+              {
+                ids: [props.item!.id],
+                editVersion: submission.payload.editVersion,
+                scope: submission.scope,
+                listId: submission.payload.listId,
+                tagIds: submission.payload.tagIds,
+              },
+              { silent: true },
+            )
           : props.item
-            ? await updateTodoPlanV2(props.item.id, submission.scope, submission.payload)
-            : await createTodoPlanV2(submission.payload);
+            ? await updateTodoPlanV2(props.item.id, submission.scope, submission.payload, { silent: true })
+            : await createTodoPlanV2(submission.payload, { silent: true });
+      if (String(res.status) === 'preview') return;
       if (res.status !== 200) throw new Error(res.msg || t('inbox.todoSaveFailed'));
       useTodoStore().organizationEpoch++;
       message.success(t('inbox.todoSaved'));
@@ -162,7 +168,10 @@
         visible.value = false;
         emit('closed');
       },
-      () => router.push(target),
+      () => {
+        emit('leaveForResource', noteReturnPath);
+        return router.push(target);
+      },
     );
   }
 

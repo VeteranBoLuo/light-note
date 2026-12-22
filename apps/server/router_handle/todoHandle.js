@@ -1,5 +1,4 @@
 import { todoWorkspaceGroups, todoWorkspaceGroupPage, todoWorkspaceSeriesPage } from '../util/services/todoWorkspaceService.js';
-import { listTodoPage } from '../util/services/todoService.js';
 import {
   listTodoLists,
   saveTodoList,
@@ -19,6 +18,8 @@ import {
   batchSetTodoStatus,
   deleteTodo as deleteTodoItem,
   listTodos,
+  listTodoPage,
+  assertTodoEditVersion,
   queryTodoPendingCount,
   reorderTodos,
   restoreTodo as restoreTodoItem,
@@ -72,6 +73,13 @@ function todoRequestError(code, message, status) {
   error.code = code;
   error.status = status;
   return error;
+}
+
+function requireEditVersion(req) {
+  if (typeof req.body?.editVersion === 'string' && req.body.editVersion.trim()) return;
+  throw todoRequestError('CLIENT_REFRESH_REQUIRED', L(req,
+    '当前页面版本已过期，尚未保存。请复制修改内容，刷新后重新编辑。',
+    'This page is out of date. Copy your unsaved changes, refresh and edit again.'), 409);
 }
 
 async function withTransaction(res, callback, { afterCommit } = {}) {
@@ -226,9 +234,12 @@ export async function updateTodoV2(req, res) {
     return sendTodoError(res, error);
   }
   return withTransaction(res, (connection) =>
-    runIdempotentTodoMutation(connection, req.user.id, req.body || {}, 'update', () =>
-      updateTodoPlan(connection, req.user.id, req.body || {}),
-    ),
+    runIdempotentTodoMutation(connection, req.user.id, req.body || {}, 'update', async () => {
+      // 已成功的旧请求必须先重放回执，只有首次写入才要求版本。
+      requireEditVersion(req);
+      await assertTodoEditVersion(connection, req.user.id, req.body.todoId, req.body.editVersion);
+      return updateTodoPlan(connection, req.user.id, req.body);
+    }),
   );
 }
 
@@ -291,7 +302,11 @@ export async function updateTodo(req, res) {
   const id = String(req.body?.id || '').trim();
   if (!id) return res.send(resultData(null, 400, '缺少待办 ID'));
   return withTransaction(res, async (connection) => {
-    const result = await updateTodoItem(connection, req.user.id, id, req.body || {});
+    const { editVersion, ...patch } = req.body;
+    if (patch.checklist !== undefined) requireEditVersion(req);
+    const result = await updateTodoItem(connection, req.user.id, id, patch, {
+      editVersion: patch.checklist !== undefined ? editVersion : undefined,
+    });
     if (!result) throw new Error('待办不存在或无权操作');
     return result;
   });
@@ -561,7 +576,19 @@ export async function removeList(req, res) {
 }
 export async function organizeTodos(req, res) {
   if (!ensureNotVisitor(req, res)) return;
-  return withTransaction(res, (connection) => updateTodoOrganization(connection, req.user.id, req.body || {}));
+  return withTransaction(res, async (connection) => {
+    const input = req.body || {};
+    // 旧编辑器同时替换指定范围的清单和标签。单独关联清单、批量整理仍用原协议。
+    const legacyEdit = input.ids?.length === 1 && input.scope && !input.tagMode &&
+      input.listId !== undefined && input.tagIds !== undefined;
+    if (req.route?.path === '/organization/edit' || legacyEdit || input.editVersion !== undefined) {
+      requireEditVersion(req);
+      if (!Array.isArray(input.ids) || input.ids.length !== 1)
+        throw todoRequestError('TODO_IDS_INVALID', '请选择一条待办', 400);
+      await assertTodoEditVersion(connection, req.user.id, input.ids[0], input.editVersion);
+    }
+    return updateTodoOrganization(connection, req.user.id, input);
+  });
 }
 
 export async function todoWorkspaceGroup(req, res) {

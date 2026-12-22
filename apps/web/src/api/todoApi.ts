@@ -1,5 +1,5 @@
 import type { TodoListSummary, TodoOrganizationPatch } from '@lightnote/shared';
-import { apiBasePost, type RequestOptions } from '@/http/request';
+import { apiBasePost, postCheckedEdit, type RequestOptions } from '@/http/request';
 
 export type TodoPriority = 0 | 1 | 2;
 export type TodoStatus = 'pending' | 'completed';
@@ -118,6 +118,7 @@ export interface TodoPlanConfig {
 }
 
 export interface TodoPlanDraft {
+  editVersion?: string;
   listId?: string | null;
   tagIds?: string[];
   title: string;
@@ -189,6 +190,7 @@ export interface TodoResourceRefView extends TodoResourceRefInput {
 }
 
 export interface TodoItem {
+  editVersion?: string;
   listId?: string | null;
   list?: TodoList | null;
   tags?: Array<{ id: string; name: string }>;
@@ -224,6 +226,7 @@ export interface TodoItem {
 }
 
 export interface TodoPayload {
+  editVersion?: string;
   listId?: string | null;
   tagIds?: string[];
   title: string;
@@ -246,7 +249,11 @@ export interface TodoCreateInitialValues extends Partial<
 }
 
 export type TodoEditorSubmission =
-  | { kind: 'organization'; scope: TodoPlanScope; payload: TodoOrganizationPatch & { title: string } }
+  | {
+      kind: 'organization';
+      scope: TodoPlanScope;
+      payload: TodoOrganizationPatch & { title: string; editVersion?: string };
+    }
   | { kind: 'v2'; scope: TodoPlanScope; payload: TodoPlanWritePayload };
 
 export const listTodos = (params: { status: TodoFilterStatus; keyword: string; sort: TodoSort }) =>
@@ -266,7 +273,7 @@ export const updateTodoPlanV2 = (
   scope: TodoPlanScope,
   payload: TodoPlanWritePayload,
   options?: { silent?: boolean },
-) => apiBasePost('/api/todo/v2/update', { todoId, scope, ...payload }, options);
+) => postCheckedEdit('/api/todo/v2/edit', { todoId, scope, ...payload }, options);
 export const pauseTodoSeriesV2 = (seriesId: string, idempotencyKey: string) =>
   apiBasePost('/api/todo/v2/series/pause', { seriesId, idempotencyKey });
 export const resumeTodoSeriesV2 = (seriesId: string, idempotencyKey: string) =>
@@ -276,7 +283,9 @@ export const skipTodoInstanceV2 = (todoId: string, idempotencyKey: string) =>
 export const deleteTodoPlanV2 = (todoId: string, scope: TodoPlanScope, idempotencyKey: string) =>
   apiBasePost('/api/todo/v2/delete', { todoId, scope, idempotencyKey });
 export const updateTodo = (id: string, payload: Partial<TodoPayload>, options?: { silent?: boolean }) =>
-  apiBasePost('/api/todo/update', { id, ...payload }, options);
+  payload.checklist !== undefined
+    ? postCheckedEdit('/api/todo/checklist', { id, ...payload }, options)
+    : apiBasePost('/api/todo/update', { id, ...payload }, options);
 export const completeTodo = (id: string, options?: { silent?: boolean }) =>
   apiBasePost('/api/todo/complete', { id }, options);
 export const reopenTodo = (id: string) => apiBasePost('/api/todo/reopen', { id });
@@ -316,9 +325,16 @@ export const saveTodoList = (input: { id?: string; name: string; color: string }
   apiBasePost('/api/todo/lists/save', input, options);
 export const removeTodoList = (id: string) => apiBasePost('/api/todo/lists/delete', { id });
 export const organizeTodos = (
-  input: TodoOrganizationPatch & { ids: string[]; scope?: TodoPlanScope; tagMode?: 'add' | 'remove' },
+  input: TodoOrganizationPatch & {
+    ids: string[];
+    editVersion?: string;
+    scope?: TodoPlanScope;
+    tagMode?: 'add' | 'remove';
+  },
   options?: { silent?: boolean },
-) => apiBasePost('/api/todo/organization', input, options);
+) => 'editVersion' in input
+  ? postCheckedEdit('/api/todo/organization/edit', input, options)
+  : apiBasePost('/api/todo/organization', input, options);
 
 export type TodoWorkspaceNode =
   | { kind: 'item'; key: string; item: TodoItem }

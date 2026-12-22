@@ -297,6 +297,7 @@ describe('工作台今日待办 · 明天再看', () => {
       {
         ...OVERDUE,
         planVersion: 2,
+        editVersion: 'frozen',
         seriesId: null,
         instanceTimezone: 'Asia/Shanghai',
         reminder: { version: 1, mode: 'none', channels: [] },
@@ -310,7 +311,7 @@ describe('工作台今日待办 · 明天再看', () => {
     expect(updateTodoPlanV2).toHaveBeenCalledWith(
       'todo-overdue',
       'current',
-      expect.objectContaining({ previewHash: 'preview-v2', idempotencyKey: expect.any(String) }),
+      expect.objectContaining({ editVersion: 'frozen', previewHash: 'preview-v2', idempotencyKey: expect.any(String) }),
       { silent: true },
     );
     expect(updateTodo).not.toHaveBeenCalled();

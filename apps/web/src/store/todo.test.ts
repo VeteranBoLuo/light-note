@@ -230,6 +230,24 @@ describe('workspace subitem safety', () => {
     expect(item.checklist[0].done).toBe(true);
     expect(store.checklistErrors.task).toBeUndefined();
   });
+  it('勾选沿用当前编辑版本，冲突不留可覆盖新内容的重试项', async () => {
+    const store = useTodoStore();
+    store.resetForOwner('owner');
+    const item = { id: 'task', status: 'pending', checklist: [], editVersion: 'before' } as any;
+    store.items = [{ ...item }];
+    const checklist = [{ id: 'one', text: '核对车次', done: true }];
+    updateTodo.mockResolvedValueOnce({ status: 200, data: { editVersion: 'after', checklist } });
+    expect(await store.updateChecklist(item, checklist)).toBe(true);
+    expect(updateTodo).toHaveBeenCalledWith('task', { editVersion: 'before', checklist }, { silent: true });
+    expect(store.items[0].editVersion).toBe('after');
+    updateTodo.mockResolvedValueOnce({ status: 409, data: { errorCode: 'TODO_EDIT_CONFLICT' } });
+    expect(await store.updateChecklist(item, [])).toBe('conflict');
+    updateTodo.mockResolvedValueOnce({ status: 409, data: { errorCode: 'CLIENT_REFRESH_REQUIRED' } });
+    expect(await store.updateChecklist(item, [])).toBe('refresh');
+    expect(updateTodo).toHaveBeenLastCalledWith('task', { editVersion: 'after', checklist: [] }, { silent: true });
+    expect(store.checklistErrors.task).toBeUndefined();
+    expect(item.checklist).toEqual(checklist);
+  });
   it('completed parents and responses from a previous owner cannot change children', async () => {
     const store = useTodoStore();
     store.resetForOwner('owner');
