@@ -24,7 +24,7 @@
                 'is-saving': effectiveSaveStatus === 'saving',
                 'is-pending': effectiveSaveStatus === 'pending',
                 'is-offline': effectiveSaveStatus === 'offline',
-                'is-error': effectiveSaveStatus === 'error',
+                'is-error': effectiveSaveStatus === 'error' || effectiveSaveStatus === 'unavailable',
               }"
             />
             <span class="note-header-mobile-status-label">{{ mobileSaveState }}</span>
@@ -95,7 +95,7 @@
           </span>
         </span>
         <div class="note-header-save-state" aria-live="polite">
-          <span>{{ desktopSaveState }}</span>
+          <span :title="mobileSaveStateDetail || undefined">{{ desktopSaveState }}</span>
           <BButton
             v-if="effectiveSaveStatus === 'offline' || effectiveSaveStatus === 'error'"
             size="small"
@@ -138,6 +138,7 @@
           <BButton
             class="note-header-title-icon note-header-title-icon--save"
             :aria-label="$t('noteDetail.saveVersion')"
+            :disabled="effectiveSaveStatus === 'unavailable'"
             @click="$emit('saveVersion')"
           >
             <SvgIcon :src="icon.noteDetail.saveLine" />
@@ -202,7 +203,7 @@
     updateTime: string;
     readonly: boolean;
     isStartEdit: boolean;
-    saveStatus?: 'saved' | 'pending' | 'saving' | 'offline' | 'error';
+    saveStatus?: 'saved' | 'pending' | 'saving' | 'offline' | 'error' | 'unavailable';
     note: any;
     noteType?: string;
     hasBackup?: boolean;
@@ -404,6 +405,7 @@
     if (effectiveSaveStatus.value === 'pending') return t('noteDetail.pendingSave');
     if (effectiveSaveStatus.value === 'offline') return t('noteDetail.offlineSave');
     if (effectiveSaveStatus.value === 'error') return t('noteDetail.saveFailed');
+    if (effectiveSaveStatus.value === 'unavailable') return t('noteDetail.saveUnavailable');
     if (!props.note?.id) return t('noteDetail.unsaved');
     const timestamp = formatMobileSaveTimestamp(props.updateTime);
     return timestamp ? t('noteDetail.savedCompact', timestamp) : t('noteDetail.saved');
@@ -412,6 +414,7 @@
   const mobileSaveStateDetail = computed(() => {
     if (effectiveSaveStatus.value === 'offline') return t('noteDetail.offlineSaveDetail');
     if (effectiveSaveStatus.value === 'error') return t('noteDetail.saveFailedDetail');
+    if (effectiveSaveStatus.value === 'unavailable') return t('noteDetail.saveUnavailableDetail');
     if (effectiveSaveStatus.value !== 'saved' || !props.note?.id || !props.updateTime) return '';
     return t('noteDetail.savedAt') + ' ' + props.updateTime;
   });
@@ -422,6 +425,7 @@
     if (effectiveSaveStatus.value === 'pending') return t('noteDetail.pendingSave');
     if (effectiveSaveStatus.value === 'offline') return t('noteDetail.offlineSave');
     if (effectiveSaveStatus.value === 'error') return t('noteDetail.saveFailed');
+    if (effectiveSaveStatus.value === 'unavailable') return t('noteDetail.saveUnavailable');
     if (!props.note?.id) return t('noteDetail.unsaved');
     return props.updateTime ? `${t('noteDetail.savedAt')} ${props.updateTime}` : t('noteDetail.saved');
   });

@@ -432,7 +432,7 @@
   import { trackSearchReturnNavigation } from '@/utils/searchReturnNavigation';
   import { resolveUntaggedReturnPath, trackUntaggedNoteReturn } from '@/utils/untaggedNoteReturn';
   import { cloneDeep } from 'lodash-es';
-  import { apiBasePost } from '@/http/request.ts';
+  import { apiBasePost, handleErrorResponse } from '@/http/request.ts';
   import Catalog from '@/components/noteLibrary/detail/Catalog.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
@@ -1359,7 +1359,7 @@
       note.content = normalizedContent;
     }
   });
-  const showInboxOrganizer = computed(() => !readonly.value && Boolean(note.id) && Boolean(note.isPending));
+  const showInboxOrganizer = computed(() => !readonly.value && !saveUnavailable.value && Boolean(note.id) && Boolean(note.isPending));
   function inputBlur() {
     if (note.title?.trim() && note.title !== note.lastTitle) {
       void syncHeaderTitle();
@@ -1397,7 +1397,8 @@
   }
 
   const isStartEdit = ref(false);
-  const saveStatus = ref<'saved' | 'pending' | 'saving' | 'offline' | 'error'>('saved');
+  const saveStatus = ref<'saved' | 'pending' | 'saving' | 'offline' | 'error' | 'unavailable'>('saved');
+  const saveUnavailable = computed(() => saveStatus.value === 'unavailable');
   const isLeaving = ref(false);
   const updateTime = ref('');
   const timer = ref<ReturnType<typeof setTimeout> | null>(null);
@@ -2156,21 +2157,29 @@
             title: note.title,
             scene: note.content,
             revision: note.revision,
-          });
+          }, { silent: true });
         } else {
           const params: any = cloneDeep(note);
           delete params.lastTitle;
           delete params.createBy;
           delete params.updateTime;
-          res = await apiBasePost('/api/note/updateNote', params);
+          res = await apiBasePost('/api/note/updateNote', params, { silent: true });
         }
         if (!isCurrentEditor()) return false;
+        if (res.status === 404 || res.status === 403) {
+          clearScheduledSave();
+          saveStatus.value = 'unavailable';
+          invalidateNoteReadCaches(note.id);
+          if (!isLeaving.value) message.warning(t('noteDetail.saveUnavailableDetail'));
+          return false;
+        }
         if (res.status === 409 && res.data?.code === 'NOTE_VERSION_CONFLICT') {
           const cloud = normalizeConflictVersion(res.data?.details?.current, note.id);
           if (cloud) openVersionConflict(cloud, currentNoteVersion());
           return false;
         }
         ok = res.status === 200;
+        if (!ok) handleErrorResponse(res);
         if (ok) {
           const nextRevision = Math.max(1, Number(res.data?.revision || note.revision || 1));
           note.revision = nextRevision;
@@ -2245,6 +2254,7 @@
       .catch(() => false)
       .then(async () => {
         if (scope !== noteCacheScope.value || scope !== draftScope || targetLoad !== noteLoadVersion) return false;
+        if (saveUnavailable.value) return false;
         if (version <= persistedSaveVersion) return true;
         const snapshotVersion = requestedSaveVersion;
         // 空白新建笔记没有需要落库的数据，允许直接离开，不因一次被取消的编辑而拦截用户。
@@ -2263,6 +2273,10 @@
   }
 
   function saveImmediately(isMsg?: boolean) {
+    if (saveUnavailable.value) {
+      if (isMsg) message.warning(t('noteDetail.saveUnavailableDetail'));
+      return Promise.resolve(false);
+    }
     if (!guardWrite(undefined, 'save-note')) {
       return Promise.resolve(false);
     }
@@ -2358,16 +2372,18 @@
   }
 
   async function retryPendingSave() {
+    if (saveUnavailable.value) return;
     if (!navigator.onLine) {
       saveStatus.value = 'offline';
       return;
     }
     if (requestedSaveVersion <= persistedSaveVersion) requestSaveVersion();
     const saved = await flushPendingSave();
-    if (!saved && navigator.onLine) message.error(t('noteDetail.saveFailed'));
+    if (!saved && navigator.onLine && !saveUnavailable.value) message.error(t('noteDetail.saveFailed'));
   }
 
   function handleNetworkOffline() {
+    if (saveUnavailable.value) return;
     if (requestedSaveVersion > persistedSaveVersion || isStartEdit.value) saveStatus.value = 'offline';
   }
 
@@ -2376,6 +2392,7 @@
   }
 
   function saveFunc(isMsg?: boolean) {
+    if (saveUnavailable.value) return;
     if (!guardWrite(undefined, 'save-note')) {
       return;
     }
@@ -2558,22 +2575,41 @@
     });
   }
 
-  async function persistBeforeLeave() {
+  async function keepUnavailableDraft() {
+    const snapshot = currentNoteVersion();
+    if (draftBaseline && sameNoteDraftContent(snapshot, draftBaseline)) return true;
+    const draft = localDraft;
+    if (draft && draftScope === noteCacheScope.value) {
+      // 上一次后台写入可能失败。离开前确认这一版实际写入成功，期间继续输入也不能丢失。
+      draft.stage(snapshot);
+      if (await draft.flush() && draft === localDraft && sameNoteDraftContent(snapshot, currentNoteVersion())) {
+        message.info(t('noteDetail.draftKept'));
+        return true;
+      }
+    }
+    message.error(t('noteDetail.draftKeepFailed'));
+    return false;
+  }
+
+  async function persistBeforeLeave(preflight = false) {
     captureDetailTreeScroll();
     // 目标笔记仍在读取时，屏幕上保留的是已经保存的上一份正文。
     if (!isReady.value || (isNoteSwitching.value && !draftScope && !contentAutosaveReady.value)) return true;
     captureTitleBeforeLeave();
+    // 页头返回先检查云端保存，最终由路由守卫验证本机草稿，只落盘一次。
+    if (saveUnavailable.value) return preflight || keepUnavailableDraft();
     void localDraft?.flush();
     // 返回发生在失焦事件之前时，主动把当前标题纳入保存队列；不能依赖事件时序。
     if (note.title?.trim() && note.title !== note.lastTitle && note.title !== latestRequestedTitle) {
       const titleSaved = await saveImmediately();
-      if (!titleSaved) {
+      if (!titleSaved && !saveUnavailable.value) {
         message.error(t('noteDetail.saveFailed'));
         return false;
       }
     }
     const saved = await flushPendingSave();
     if (!saved) {
+      if (saveUnavailable.value) return preflight || keepUnavailableDraft();
       message.error(t('noteDetail.saveFailed'));
     } else {
       seedCurrentNoteDetail();
@@ -2584,12 +2620,9 @@
   async function back() {
     if (isLeaving.value) return;
     isLeaving.value = true;
-    const saved = await persistBeforeLeave();
-    if (!saved) {
-      isLeaving.value = false;
-      return;
-    }
-    returnToSource();
+    const saved = await persistBeforeLeave(true);
+    if (!saved || saveUnavailable.value) isLeaving.value = false;
+    if (saved) returnToSource();
   }
 
   onBeforeRouteLeave(async (to) => {
