@@ -10194,6 +10194,7 @@ export default {
     descriptionPlaceholder: '记录这个网页值得收藏的原因或主要内容',
     saveBookmark: '保存书签',
     nameRequired: '请输入书签名称',
+    loadFailed: '书签资料未能加载，请重试。',
     missingEditBase: '无法核对原书签，请复制需要保留的内容后刷新页面',
     urlRequired: '请输入书签地址',
     discardTitle: '放弃未保存的更改？',

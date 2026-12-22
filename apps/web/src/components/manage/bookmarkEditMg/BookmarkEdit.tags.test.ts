@@ -34,6 +34,84 @@ function fill(input: HTMLInputElement, text: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+async function mountEditor(mobile: boolean) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/manage/editBookmark/:id', component: mobile ? BookmarkEditMobile : BookmarkEdit },
+      { path: '/membership', name: 'membership', component: { render: () => null } },
+      { path: '/other', component: { render: () => null } },
+    ],
+  });
+  const path = '/manage/editBookmark/b1';
+  await router.push(path);
+  const app = createApp(RouterView);
+  app.use(createPinia()).use(router).use(i18n);
+  app.provide(MOBILE_LAYOUT_CONTEXT, ref(mobile));
+  app.directive('click-log', {});
+  useUserStore().setUserInfo({ id: 'owner', role: 'user' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  app.mount(host);
+  cleanup = () => {
+    app.unmount();
+    host.remove();
+  };
+
+  return { host, router, path };
+}
+
+it.each([false, true])('未取齐书签详情和关联标签时只能重试，空标签可正常编辑（mobile=%s）', async (mobile) => {
+  let failure = 'detail';
+  api.apiQueryPost.mockImplementation(async (path: string) => {
+    if (failure === 'detail' && path.endsWith('/getBookmarkDetail')) return { status: 404 };
+    if (failure === 'tags' && path.endsWith('/getRelatedTag')) throw new Error('timeout');
+    if (failure === 'list' && path.endsWith('/queryTagList')) return { status: 503 };
+    return { status: 200, data: path.endsWith('/getBookmarkDetail')
+      ? { id: 'b1', name: '已加载', url: 'https://example.com/' } : [] };
+  });
+  const { host } = await mountEditor(mobile);
+  for (const next of ['tags', 'list', '']) {
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"] button')).toBeTruthy());
+    expect(host.querySelector('#bookmark-editor-name')).toBeNull();
+    failure = next;
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await nextTick();
+  }
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('#bookmark-editor-name')?.value).toBe('已加载'));
+  expect(api.apiBasePost).not.toHaveBeenCalled();
+});
+
+it('会员页返回遇到加载失败，重试后恢复原草稿和离开保护', async () => {
+  let offline = false;
+  api.apiQueryPost.mockImplementation(async (path: string) => {
+    if (offline) throw new Error('offline');
+    return { status: 200, data: path.endsWith('/getBookmarkDetail')
+      ? { id: 'b1', name: '原书签', url: 'https://example.com/' } : [] };
+  });
+  const { host, router, path } = await mountEditor(false);
+  const originalState = history.state;
+  const title = () => host.querySelector<HTMLInputElement>('#bookmark-editor-name');
+  try {
+    history.replaceState({ current: path }, '');
+    await vi.waitFor(() => expect(title()?.value).toBe('原书签'));
+    fill(title()!, '会员页前的草稿');
+    await router.push('/membership');
+    offline = true;
+    await router.push(path);
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"] button')).toBeTruthy());
+    expect(title()).toBeNull();
+    offline = false;
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await vi.waitFor(() => expect(title()?.value).toBe('会员页前的草稿'));
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+  } finally {
+    history.replaceState(originalState, '');
+  }
+});
+
 it.each([false, true])('在书签表单内取消或创建标签时保留草稿（mobile=%s）', async (mobile) => {
   if (mobile) vi.stubGlobal('innerWidth', 390);
   const existing = { id: 'old', name: '已有标签' };
@@ -66,28 +144,8 @@ it.each([false, true])('在书签表单内取消或创建标签时保留草稿�
     if (path.endsWith('/addTag')) return { status: 200, data: { id: 'new' } };
     throw new Error(path);
   });
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/manage/editBookmark/:id', component: mobile ? BookmarkEditMobile : BookmarkEdit },
-      { path: '/other', component: { render: () => null } },
-    ],
-  });
-  const path = '/manage/editBookmark/b1';
-  await router.push(path);
-  const app = createApp(RouterView);
-  app.use(createPinia()).use(router).use(i18n);
-  app.provide(MOBILE_LAYOUT_CONTEXT, ref(mobile));
-  app.directive('click-log', {});
-  useUserStore().setUserInfo({ id: 'owner', role: 'user' });
-  const host = document.createElement('div');
-  document.body.append(host);
-  app.mount(host);
-  cleanup = () => {
-    app.unmount();
-    host.remove();
-  };
-
+  const { host, router, path } = await mountEditor(mobile);
+  await vi.waitFor(() => expect(host.querySelector('[role="combobox"]')).toBeTruthy());
   const trigger = host.querySelector<HTMLElement>('[role="combobox"]')!;
   await vi.waitFor(() => expect(trigger.textContent).toContain(existing.name));
   const title = host.querySelector<HTMLInputElement>('#bookmark-editor-name')!;

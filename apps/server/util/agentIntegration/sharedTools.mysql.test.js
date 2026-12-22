@@ -68,6 +68,11 @@ describe.skipIf(!socketPath)('共享工具经 MCP 协议与隔离 MySQL 的业�
       'utf8',
     );
     await db.query(ddl.split(';')[0]);
+    await db.query(`CREATE TABLE bookmark (id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(64), name TEXT,
+      url TEXT, description TEXT, icon_url TEXT, icon_checked_at DATETIME, deleted_at DATETIME, is_top INT DEFAULT 0, sort INT, del_flag INT DEFAULT 0, create_time DATETIME)`);
+    await db.query(`INSERT INTO bookmark(id,user_id,name,url,description,sort,create_time) VALUES
+      ('b1','owner','书签甲','https://example.org/1','介绍甲',1,NOW()),
+      ('b2','owner','书签乙','https://example.org/2','介绍乙',2,NOW())`);
     owner = await grant('owner');
     second = await grant('owner');
     other = await grant('other');
@@ -297,11 +302,6 @@ describe.skipIf(!socketPath)('共享工具经 MCP 协议与隔离 MySQL 的业�
     expect(await read({ cursor: fresh.nextCursor })).toMatchObject(fail);
   });
   it('旧版搜索保留摘要与链接，原始游标和带校验的游标都能续页，精简投影不改变顺序', async () => {
-    await db.query(`CREATE TABLE bookmark (id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(64), name TEXT,
-      url TEXT, description TEXT, is_top INT DEFAULT 0, sort INT, del_flag INT DEFAULT 0, create_time DATETIME)`);
-    await db.query(`INSERT INTO bookmark(id,user_id,name,url,description,sort,create_time) VALUES
-      ('b1','owner','书签甲','https://example.org/1','介绍甲',1,NOW()),
-      ('b2','owner','书签乙','https://example.org/2','介绍乙',2,NOW())`);
     const legacy = (cursor) => call('search_resources', { types: ['bookmark'], pageSize: 1, cursor }, owner, false);
     const { items, nextCursor } = await legacy();
     expect(items).toEqual([
@@ -312,6 +312,20 @@ describe.skipIf(!socketPath)('共享工具经 MCP 协议与隔离 MySQL 的业�
     expect(await legacy({ type: 'bookmark', offset: 1 })).toEqual(next);
     const short = await call('search_resources', { types: ['bookmark'], fields: 'titles' });
     expect(short.items).toEqual([...items, ...next.items].map(({ id, type, title }) => ({ id, type, title })));
+  });
+  it('书签标签按顶级名称或准确 ID 更新，越权和失效标签同码且回滚其他字段', async () => {
+    await db.query("INSERT INTO tag(id,user_id,name,parent_id) VALUES ('parent','owner','根',NULL),('child','owner','子','parent')");
+    const edit = (patch) => call('update_bookmark', { id: 'b1', ...patch });
+    try {
+      expect(await edit({ tagNames: ['根'] })).toMatchObject({ tags: [{ id: 'parent' }] });
+      for (const invalid of [{ tagNames: ['子'] }, { tagIds: ['missing'] }, { tagIds: ['tx'] }]) {
+        expect(await edit({ ...invalid, description: '不应写入' })).toMatchObject({ code: 'INVALID_TAGS' });
+      }
+      expect(await edit({ tagIds: ['child'] })).toMatchObject({ tags: [{ id: 'child' }], description: '介绍甲' });
+      expect(await edit({ tagNames: [] })).toMatchObject({ tags: [] });
+    } finally {
+      await db.query("DELETE FROM tag WHERE id IN ('parent','child')");
+    }
   });
   it('精简查询保留类型、排序及账号范围，不输出正文、标签或地址，续页绑定检索条件', async () => {
     await db.query('INSERT INTO note (id,title,create_by,content,sort) VALUES ?', [

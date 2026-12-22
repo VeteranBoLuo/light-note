@@ -10532,6 +10532,7 @@ export default {
     descriptionPlaceholder: 'Note why this page matters or summarize its main content',
     saveBookmark: 'Save Bookmark',
     nameRequired: 'Please enter a bookmark name',
+    loadFailed: 'Could not load bookmark data. Please try again.',
     missingEditBase: 'The original bookmark could not be verified. Copy your edits and refresh the page.',
     urlRequired: 'Please enter a bookmark URL',
     discardTitle: 'Discard unsaved changes?',

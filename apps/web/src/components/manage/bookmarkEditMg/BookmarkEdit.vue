@@ -10,7 +10,11 @@
     <div class="bookmark-edit-page">
       <div class="bookmark-edit-page__scroll">
         <BLoading :loading="loading">
-          <div class="bookmark-editor-layout">
+          <div v-if="!loading && !ready" role="alert">
+            <p>{{ $t('bookmarkEditor.loadFailed') }}</p>
+            <BButton type="primary" @click="loadEditor">{{ $t('common.retry') }}</BButton>
+          </div>
+          <div v-if="ready" class="bookmark-editor-layout">
             <BookmarkEditorForm
               v-model:bookmark-data="bookmarkData"
               v-model:save-snapshot="saveSnapshot"
@@ -41,11 +45,11 @@
               <TagCard :card-info="preview" preview />
             </aside>
           </div>
-          <PublicResourceSavedSource v-if="isEdit && bookmarkId" :resource-id="bookmarkId" />
-          <ResourceBacklinks v-if="isEdit && bookmarkId" target-type="bookmark" :target-id="bookmarkId" />
+          <PublicResourceSavedSource v-if="ready && isEdit && bookmarkId" :resource-id="bookmarkId" />
+          <ResourceBacklinks v-if="ready && isEdit && bookmarkId" target-type="bookmark" :target-id="bookmarkId" />
         </BLoading>
       </div>
-      <footer class="bookmark-edit-page__footer">
+      <footer v-if="ready" class="bookmark-edit-page__footer">
         <InlineReceipt v-model="completionFailure" />
         <div class="bookmark-edit-page__footer-inner">
           <BButton class="bookmark-edit-page__cancel" :disabled="saving" @click="requestCancel">
@@ -93,6 +97,8 @@
     saveSnapshot,
     snapVisible,
     loading,
+    ready,
+    loadEditor,
     resolvingUrl,
     generating,
     suggestions,

@@ -47,7 +47,7 @@ describe.skipIf(!socketPath)('R8 书签创建原始回执', () => {
     await db.query('CREATE TABLE user(id VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_general_ci PRIMARY KEY)');
     await db.query("INSERT INTO user VALUES('owner'),('other')");
     await db.query(`CREATE TABLE bookmark(id varchar(36) PRIMARY KEY,user_id varchar(255),name varchar(255),url varchar(255),
-      description varchar(255),url_exact_hash BINARY(32),del_flag INT DEFAULT 0,search_pinyin VARCHAR(200),search_initials VARCHAR(200)) ENGINE=InnoDB`);
+      icon_url varchar(255),icon_checked_at datetime,description varchar(255),url_exact_hash BINARY(32),del_flag INT DEFAULT 0,search_pinyin VARCHAR(200),search_initials VARCHAR(200)) ENGINE=InnoDB`);
     await db.query('CREATE TABLE tag (id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), del_flag INT DEFAULT 0)');
     await db.query("INSERT INTO tag (id,user_id) VALUES ('a','owner'), ('b','owner'), ('c','other')");
     await db.query(`CREATE TABLE resource_tag_relations (tag_id VARCHAR(36),resource_type VARCHAR(16),
@@ -68,6 +68,17 @@ describe.skipIf(!socketPath)('R8 书签创建原始回执', () => {
     await db.query('DELETE FROM bookmark_create_receipts');
     await db.query('DELETE FROM bookmark');
   });
+  it('编辑时规范化主机，精确区分路径和查询值并排除自身', async () => {
+    const { id } = await save();
+    const edit = (url) => editOwnedBookmark({ userId: 'owner', id, input: { url } });
+    await db.query("INSERT INTO bookmark(id,url,name,user_id) VALUES('another',?,'原收藏','owner')", [A + '?q=One']);
+    await edit('https://EXAMPLE.ORG/A?q=One');
+    await edit(A + '?q=one');
+    await edit(A + '?q=one');
+    await expect(edit('https://EXAMPLE.ORG/a?q=One')).rejects.toMatchObject({ code: 'DUPLICATE_BOOKMARK_URL' });
+    expect((await db.query('SELECT url FROM bookmark WHERE id=?', [id]))[0][0].url).toBe(A + '?q=one');
+  });
+
   it('并发编辑按原值合并不同字段，同一字段只有一方成功，标签冲突整笔回滚', async () => {
     const { id } = await save();
     const edit = (input, editBase) =>

@@ -9,7 +9,12 @@
   >
     <template #feedback><InlineReceipt v-model="completionFailure" /></template>
     <BLoading :loading="loading" style="height: unset">
+      <div v-if="!loading && !ready" role="alert">
+        <p>{{ $t('bookmarkEditor.loadFailed') }}</p>
+        <BButton type="primary" @click="loadEditor">{{ $t('common.retry') }}</BButton>
+      </div>
       <BookmarkEditorForm
+        v-if="ready"
         v-model:bookmark-data="bookmarkData"
         v-model:save-snapshot="saveSnapshot"
         mobile
@@ -34,8 +39,8 @@
         @tag-created="selectCreatedTag"
         @view-snapshot="snapVisible = true"
       />
-      <PublicResourceSavedSource v-if="isEdit && bookmarkId" :resource-id="bookmarkId" />
-      <ResourceBacklinks v-if="isEdit && bookmarkId" target-type="bookmark" :target-id="bookmarkId" />
+      <PublicResourceSavedSource v-if="ready && isEdit && bookmarkId" :resource-id="bookmarkId" />
+      <ResourceBacklinks v-if="ready && isEdit && bookmarkId" target-type="bookmark" :target-id="bookmarkId" />
     </BLoading>
     <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="bookmarkId" />
   </ResourcePageShell>
@@ -45,6 +50,7 @@
   import InlineReceipt from '@/components/base/InlineReceipt.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BookmarkEditorForm from '@/components/manage/bookmarkEditMg/BookmarkEditorForm.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import ResourceBacklinks from '@/components/noteLibrary/detail/ResourceBacklinks.vue';
@@ -59,6 +65,8 @@
     saveSnapshot,
     snapVisible,
     loading,
+    ready,
+    loadEditor,
     resolvingUrl,
     generating,
     suggestions,

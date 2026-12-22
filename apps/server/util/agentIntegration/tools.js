@@ -278,7 +278,7 @@ const todoPatch = patch({ title: todoTitle, description: taskDescription, priori
 const tagNames = z
   .array(z.string().trim().min(1).max(255))
   .max(4)
-  .describe('当前账号已有的标签名称。与 tagIds 二选一，空数组清空关联。');
+  .describe('仅按当前账号已有的顶级标签名称匹配。子标签或重名标签请使用 tagIds。两者二选一，空数组清空关联。');
 const bookmarkPatch = patch({ name: title, url: bookmarkUrl, description: bookmarkDescription, tagIds, tagNames });
 
 export const AGENT_TOOLS = Object.freeze(

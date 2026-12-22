@@ -107,11 +107,14 @@ export function useBookmarkEditor() {
     isEdit.value && !hasBookmarkHostChanged(initialUrl.value, bookmarkData.value.url) ? bookmarkData.value.iconUrl : '',
   );
 
-  async function getTagSelect(): Promise<BookmarkTagOption[]> {
+  async function getTagSelect(required = false): Promise<BookmarkTagOption[]> {
     const res = await apiQueryPost('/api/bookmark/queryTagList', {
       filters: { userId: user.id },
     });
-    if (res.status !== 200 || !Array.isArray(res.data)) return [];
+    if (res.status !== 200 || !Array.isArray(res.data)) {
+      if (required) throw new Error('BOOKMARK_TAG_LIST_UNAVAILABLE');
+      return [];
+    }
     bookmark.tagList = res.data;
     tagOptions.value = res.data
       .filter((tag) => tag.id !== router.currentRoute.value.params.id)
@@ -341,11 +344,11 @@ export function useBookmarkEditor() {
     },
   );
 
-  onMounted(async () => {
-    window.addEventListener('beforeunload', handleBeforeUnload);
+  async function loadEditor() {
+    if (loading.value || ready.value) return;
     loading.value = true;
     try {
-      await getTagSelect();
+      await getTagSelect(isEdit.value);
       if (handleType.value === 'add') {
         const staged = readQuickEditorDraft(router.currentRoute.value.query.captureDraft, quickCaptureOwner(user));
         if (staged?.kind === 'bookmark') {
@@ -367,7 +370,10 @@ export function useBookmarkEditor() {
             },
           }),
         ]);
-        if (detailRes.status !== 200 || !detailRes.data || tagRes.status !== 200 || !Array.isArray(tagRes.data)) return;
+        if (
+          detailRes.status !== 200 || String(detailRes.data?.id) !== bookmarkId.value ||
+          tagRes.status !== 200 || !Array.isArray(tagRes.data)
+        ) return;
         bookmarkData.value = {
           ...bookmarkData.value,
           ...detailRes.data,
@@ -387,9 +393,17 @@ export function useBookmarkEditor() {
         restoreMetaDraft(draft.meta);
       }
       ready.value = true;
+    } catch {
+      // 基准未取齐时不展示空编辑器，也不消费会员页带回的草稿。
+      ready.value = false;
     } finally {
       loading.value = false;
     }
+  }
+
+  onMounted(() => {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    void loadEditor();
   });
 
   onBeforeUnmount(() => {
@@ -405,6 +419,8 @@ export function useBookmarkEditor() {
     saveSnapshot,
     snapVisible,
     loading,
+    ready,
+    loadEditor,
     resolvingUrl,
     generating,
     fieldErrors,

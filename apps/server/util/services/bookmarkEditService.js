@@ -74,8 +74,8 @@ export async function editOwnedBookmark({
     if (patch.url !== undefined) {
       patch.url = normalizeBookmarkUrl(patch.url);
       const [[duplicate]] = await connection.query(
-        'SELECT name FROM bookmark WHERE user_id = ? AND url = ? AND id <> ? AND del_flag = 0 LIMIT 1',
-        [userId, patch.url, id],
+        'SELECT name FROM bookmark WHERE user_id = ? AND url = ? AND BINARY url = BINARY ? AND id <> ? AND del_flag = 0 LIMIT 1',
+        [userId, patch.url, patch.url, id],
       );
       if (duplicate) throw editError('DUPLICATE_BOOKMARK_URL', `该网址已收藏为「${duplicate.name}」`);
       if (shouldResetBookmarkIcon(owned.url, patch.url)) {
