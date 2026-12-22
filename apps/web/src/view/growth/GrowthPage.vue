@@ -417,7 +417,7 @@
             </template>
           </template>
 
-          <PointsLeaderboard v-if="activeSection === 'leaderboard'" :mobile="bookmark.isMobile" />
+          <PointsLeaderboard v-if="activeSection === 'leaderboard'" :mobile="bookmark.isMobile" @weekly-rank="acceptWeeklyRank" />
 
           <template v-if="activeSection === 'rewards'">
             <section v-if="bookmark.isMobile && !mobileInventoryDetail" class="reward-summary">
@@ -866,7 +866,11 @@
   const growthV2Enabled = computed(() => growth.value?.features?.growthCenterV2 !== false);
   const pointsCenterEnabled = computed(() => growth.value?.features?.pointsCenter ?? import.meta.env.DEV);
   const leaderboardEnabled = computed(() => Boolean(growth.value?.features?.leaderboard) && !isAdminContext.value);
-  const weeklyRankOwner = computed(() => useWideDesktopLayout.value && leaderboardEnabled.value ? user.id : null);
+  const weeklyRankOwner = computed(() => leaderboardEnabled.value ? user.id : null);
+  const viewingCurrentWeek = computed(() =>
+    activeSection.value === 'leaderboard' && route.query.board !== 'month' &&
+    route.query.board !== 'total' && route.query.period !== 'previous',
+  );
   const weeklyRank = ref<number | null>();
   const weeklyRankLabel = computed(() => {
     if (weeklyRank.value === undefined) return undefined;
@@ -875,9 +879,18 @@
   });
   let weeklyRankRequest: AbortController | undefined;
 
+  function acceptWeeklyRank(rank: number | null | undefined) {
+    weeklyRankRequest?.abort();
+    weeklyRankRequest = undefined;
+    weeklyRank.value = rank;
+  }
+
   async function loadWeeklyRank() {
     const owner = weeklyRankOwner.value;
-    if (!owner || weeklyRankRequest) return;
+    if (!owner || !useWideDesktopLayout.value) return;
+    // 实时周榜会直接同步本人的完整名次，不另发侧栏查询与它竞争。
+    if (viewingCurrentWeek.value) return;
+    weeklyRankRequest?.abort();
     const request = new AbortController();
     weeklyRankRequest = request;
     try {
@@ -892,19 +905,24 @@
     }
   }
 
-  watch(weeklyRankOwner, () => {
-    weeklyRankRequest?.abort();
-    weeklyRankRequest = undefined;
-    weeklyRank.value = undefined;
+  watch(viewingCurrentWeek, (current) => {
+    // 直达周榜后立即切走时，榜单请求会被取消，侧栏还没有名次。
+    if (!current && weeklyRank.value === undefined && !weeklyRankRequest) void loadWeeklyRank();
+  });
+  watch([weeklyRankOwner, useWideDesktopLayout], ([owner], [previous]) => {
+    if (owner !== previous) acceptWeeklyRank(undefined);
     void loadWeeklyRank();
   }, { immediate: true });
+  watch(() => growth.value?.points, (points, previous) => {
+    if (points != null && previous != null && points > previous) void loadWeeklyRank();
+  });
   onBeforeUnmount(() => weeklyRankRequest?.abort());
   const claimableCount = computed(() => Number(claimable.value?.count || 0));
   const { achievementClaimableCount, claimSources, claimAllTooltip, snapshotClaimableBreakdown, claimReceipt } =
     useGrowthClaimFeedback(claimable);
   const { receipt, show: showReceipt, clear: clearReceipt, checkinResult, showCheckin } = useTransientClaimReceipt();
   const lowPressureMode = computed(() => Boolean(preferences.value?.lowPressureMode));
-  const freeLotteryRemaining = computed(() => Number(lottery.value?.freeRemaining || 0));
+  const freeLotteryRemaining = computed(() => Number(lottery.value?.free?.remaining ?? lottery.value?.freeRemaining ?? 0));
   const showFreeDrawHint = computed(
     () => growthV2Enabled.value && Boolean(preferences.value) && !lowPressureMode.value && freeLotteryRemaining.value > 0,
   );
@@ -1403,8 +1421,7 @@
   }
 
   const shouldLoadLottery = computed(() =>
-    (!bookmark.isMobile && activeSection.value === 'rewards') || mobileAsset.value === 'lottery' ||
-    (activeSection.value === 'overview' && useWideDesktopLayout.value),
+    useWideDesktopLayout.value || (!bookmark.isMobile && activeSection.value === 'rewards') || mobileAsset.value === 'lottery',
   );
   function loadPageContext() {
     if (!mobileInventoryDetail.value) loadGrowthChrome();

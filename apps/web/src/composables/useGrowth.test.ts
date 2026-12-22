@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   user: { id: 'user-a' },
   getShop: vi.fn(),
   buyShopItem: vi.fn(),
+  drawLottery: vi.fn(),
   equipFrame: vi.fn(),
   equipBackground: vi.fn(),
   getMyGrowth: vi.fn(),
@@ -18,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   getDashboard: vi.fn(),
   getClaimable: vi.fn(),
   claimAll: vi.fn(),
+  claimWeekly: vi.fn(),
+  claimAchievement: vi.fn(),
   getWeekly: vi.fn(),
 }));
 
@@ -32,6 +35,7 @@ vi.mock('@/api/growthApi.ts', () => ({
     getRanks: mocks.getRanks,
     getShop: mocks.getShop,
     buyShopItem: mocks.buyShopItem,
+    drawLottery: mocks.drawLottery,
     equipFrame: mocks.equipFrame,
     equipBackground: mocks.equipBackground,
     getGrowthTasks: mocks.getGrowthTasks,
@@ -43,6 +47,8 @@ vi.mock('@/api/growthApi.ts', () => ({
     getDashboard: mocks.getDashboard,
     getClaimable: mocks.getClaimable,
     claimAll: mocks.claimAll,
+    claimWeekly: mocks.claimWeekly,
+    claimAchievement: mocks.claimAchievement,
     getWeekly: mocks.getWeekly,
   },
 }));
@@ -141,6 +147,54 @@ describe('useGrowth load', () => {
     await store.load(true);
     await vi.waitFor(() => expect(store.ranks.value[0]).toMatchObject({ billingMode: 'daily_and_permanent', aiTokenDaily: 100000 }));
     expect(mocks.getRanks).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['weekly', 'achievement'])('%s 领奖后沿用成长回执，迟到的旧读不能回滚余额和领取状态', async (kind) => {
+    const store = useGrowth();
+    const oldGrowth = deferred<unknown>();
+    const oldWeek = deferred<unknown>();
+    const oldBag = deferred<unknown>();
+    mocks.getMyGrowth.mockResolvedValueOnce({ status: 200, data: { ...growth(1), points: 10, features: { leaderboard: true } } })
+      .mockReturnValueOnce(oldGrowth.promise);
+    mocks.getInventory.mockResolvedValueOnce({ status: 200, data: { assets: { points: 10 } } }).mockReturnValueOnce(oldBag.promise);
+    await Promise.all([store.load(), store.loadInventory()]);
+    const previous: Promise<unknown>[] = [store.load(true), store.loadInventory()];
+    const reply = { status: 200, data: { ok: true, growth: { ...growth(2), points: 100 } } };
+    if (kind === 'weekly') {
+      mocks.getWeekly.mockReturnValueOnce(oldWeek.promise)
+        .mockResolvedValueOnce({ status: 200, data: { challenges: [{ key: 'week', claimed: true }] } });
+      previous.push(store.loadWeekly());
+      mocks.claimWeekly.mockResolvedValueOnce(reply);
+    } else {
+      mocks.claimAchievement.mockResolvedValueOnce(reply);
+    }
+    const claim = kind === 'weekly' ? store.claimWeekly('week') : store.claimAchievement('star');
+    await Promise.resolve();
+    await Promise.resolve();
+    oldGrowth.resolve({ status: 200, data: { ...growth(1), points: 10 } });
+    oldWeek.resolve({ status: 200, data: { challenges: [{ key: 'week', claimed: false }] } });
+    oldBag.resolve({ status: 200, data: { assets: { points: 10 } } });
+    await Promise.all([claim, ...previous]);
+    expect(store.growth.value).toMatchObject({ points: 100, features: { leaderboard: true } });
+    expect(store.inventory.value?.assets.points).toBe(100);
+    expect(mocks.getMyGrowth).toHaveBeenCalledTimes(2);
+    if (kind === 'weekly') expect(store.weekly.value?.challenges[0].claimed).toBe(true);
+  });
+
+  it.each(['single', 'all'])('%s 领取后任务列表不能复用在途的旧请求', async (kind) => {
+    const store = useGrowth();
+    const slow = deferred<unknown>();
+    const tasks = (claimed: boolean) => ({ status: 200, data: { tasks: [{ taskKey: 'first_note', completed: true, claimed }] } });
+    mocks.getGrowthTasks.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(tasks(true));
+    const old = store.loadGrowthTasks(true);
+    const api = kind === 'single' ? mocks.claimGrowthTask : mocks.claimAll;
+    api.mockResolvedValueOnce({ status: 200, data: { ok: true, growth: growth(2) } });
+    const claim = kind === 'single' ? store.claimGrowthTask('first_note') : store.claimAllRewards();
+    await Promise.resolve();
+    await Promise.resolve();
+    slow.resolve(tasks(false));
+    await Promise.all([old, claim]);
+    expect(store.growthTasks.value).toMatchObject({ claimableCount: 0, claimedCount: 1 });
   });
 
   it('任务页与周挑战面板同时加载时合并请求，完成后允许刷新', async () => {
@@ -473,6 +527,8 @@ describe('个人装扮兑换与使用的请求边界', () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     mocks.user.id = 'background-user';
+    mocks.getMyGrowth.mockReset();
+    mocks.getLottery.mockReset();
     mocks.getMyGrowth.mockResolvedValue({ status: 200, data: growth(2) });
     mocks.getInventory.mockResolvedValue({ status: 200, data: { items: [], assets: {} } });
     mocks.getShop.mockReset();
@@ -485,6 +541,44 @@ describe('个人装扮兑换与使用的请求边界', () => {
       },
     });
   });
+  it.each(['shop', 'lottery'])('%s 成功后不能用操作前的余额覆盖新资产', async (source) => {
+    const api = useGrowth();
+    const slow = deferred<unknown>();
+    mocks.getMyGrowth.mockResolvedValueOnce({ status: 200, data: { ...growth(2), points: 2000 } })
+      .mockReturnValueOnce(slow.promise).mockResolvedValueOnce({ status: 200, data: { ...growth(2), points: 1400 } });
+    mocks.getLottery.mockResolvedValue({ status: 200, data: { points: 2000, economyVersion: 'c9', paid: { singleCost: 600 } } });
+    await Promise.all([api.load(), api.loadShop(), api.loadLottery()]);
+    const old = api.load(true);
+    api.shop.value!.protectCards = 2;
+    mocks.getShop.mockResolvedValueOnce({ status: 200, data: { points: 1400, protectCards: 2 } });
+    mocks.getLottery.mockResolvedValueOnce({ status: 200, data: { points: 1400 } });
+    const action = source === 'shop' ? mocks.buyShopItem : mocks.drawLottery;
+    action.mockResolvedValueOnce({ status: 200, data: { ok: true, points: 1400 } });
+    const spend = source === 'shop' ? api.buyItem('background_mountains') : api.draw(1);
+    await Promise.resolve();
+    slow.resolve({ status: 200, data: { ...growth(2), points: 2000 } });
+    await Promise.all([spend, old]);
+    expect(api.growth.value?.points).toBe(1400);
+    expect(api.lottery.value?.points).toBe(1400);
+    expect(api.shop.value?.points).toBe(1400);
+    expect(api.shop.value?.protectCards).toBe(2);
+    expect(api.inventory.value?.assets.points).toBe(1400);
+  });
+
+  it('重放购买回执时不将历史余额当成最新值', async () => {
+    const api = useGrowth();
+    mocks.getMyGrowth.mockResolvedValueOnce({ status: 200, data: { ...growth(2), points: 2000 } })
+      .mockResolvedValueOnce({ status: 503 });
+    await Promise.all([api.load(), api.loadShop()]);
+    mocks.getShop.mockResolvedValueOnce({ status: 503 });
+    mocks.buyShopItem.mockResolvedValueOnce({
+      status: 200, data: { ok: true, idempotent: true, itemId: 'background_mountains', points: 300, effect: { type: 'background' } },
+    });
+    await api.buyItem('background_mountains');
+    expect(api.growth.value?.points).toBe(2000);
+    expect(api.shop.value?.points).toBe(2000);
+  });
+
   it('按用户确认时的报价提交，不把旧预览悄悄替换成新报价', async () => {
     await useGrowth().loadShop();
     mocks.buyShopItem.mockResolvedValueOnce({ status: 409, data: { refresh: true } });

@@ -148,6 +148,7 @@
   import LeaderboardRules from './LeaderboardRules.vue';
 
   const props = defineProps<{ mobile: boolean }>();
+  const emit = defineEmits<{ weeklyRank: [rank: number | null | undefined] }>();
   const { t, locale } = useI18n();
   const user = useUserStore();
   const router = useRouter();
@@ -279,6 +280,7 @@
 
   const refresh = useForegroundRefresh({ refresh: () => load(true), canRefresh: () => !inflight });
   async function load(silent = false) {
+    const owner = viewer.value;
     const key = requestKey.value;
     const targetBoard = requestedBoard.value;
     const targetPeriod = requestedPeriod.value;
@@ -292,7 +294,7 @@
     }
     try {
       const result = await getPointsLeaderboard(targetBoard, targetPeriod, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || owner !== viewer.value || key !== requestKey.value) return;
       if (!result.previousAvailable) {
         snapshots.delete(targetBoard + ':previous');
         if (targetPeriod === 'previous') {
@@ -301,6 +303,9 @@
         }
       }
       displayed.value = { data: result, period: targetPeriod };
+      if (result.board === 'week' && targetPeriod === 'current' && result.phase === 'live') {
+        emit('weeklyRank', result.canParticipate === false ? undefined : result.mine?.rank ?? null);
+      }
       if (props.mobile && result.phase !== 'closing') snapshots.set(key, displayed.value);
       else snapshots.delete(key);
       error.value = false;

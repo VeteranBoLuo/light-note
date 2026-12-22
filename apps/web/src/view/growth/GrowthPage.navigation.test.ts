@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import { getPointsLeaderboard, getWeeklyLeaderboardRank, type LeaderboardData } from '@/api/pointsLeaderboardApi';
 import zh from '@/i18n/locales/zh-CN';
 import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
 import { resolveSettingsAndInventoryRedirect } from '@/router/settingsNavigation';
@@ -56,6 +57,7 @@ vi.mock('@/composables/useGrowth.ts', async () => {
     mocks.state[key] = vi.fn(async () => null);
   return { useGrowth: () => mocks.state };
 });
+vi.mock('@/api/pointsLeaderboardApi', () => ({ getWeeklyLeaderboardRank: vi.fn(), getPointsLeaderboard: vi.fn() }));
 vi.mock('@/composables/useForegroundRefresh', () => ({ useForegroundRefresh: vi.fn() }));
 vi.mock('@/composables/useMobileTopBar', () => ({ useMobileTopBar: vi.fn() }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: vi.fn() }));
@@ -119,6 +121,7 @@ async function mount(entry = '/growth') {
   const app = createApp({ render: () => h(RouterView) });
   app.use(router).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.directive('click-log', {});
+  app.directive('auto-scrollbar', {});
   app.mount(host);
   cleanup = () => {
     app.unmount();
@@ -153,6 +156,107 @@ afterEach(() => {
   vi.unstubAllGlobals();
   if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});
+
+describe('成长中心周榜名次', () => {
+  beforeEach(() => {
+    mocks.state.growth.value.features.leaderboard = true;
+    vi.mocked(useForegroundRefresh).mockReturnValue({ markLoaded: vi.fn() } as ReturnType<typeof useForegroundRefresh>);
+    vi.mocked(getWeeklyLeaderboardRank).mockReset().mockResolvedValue({ canParticipate: true, rank: 4 });
+    vi.mocked(getPointsLeaderboard).mockReset();
+  });
+  function boardData(rank: number | null, canParticipate = true): LeaderboardData {
+    return {
+      board: 'week', phase: 'live', range: null, previousAvailable: true, canParticipate,
+      rows: [], mine: rank === null ? null : { rank, score: 123, activeDays: 1, sources: {} },
+      total: 5, ownDays: 1, weekly: null, rules: { limit: 20, minimumScore: 100, minimumDays: 3, prizes: [] },
+    } as LeaderboardData;
+  }
+  it('直达本周只读取榜单，前台唤醒同步侧栏名次和免费抽奖提示', async () => {
+    vi.mocked(getPointsLeaderboard).mockResolvedValueOnce(boardData(4)).mockResolvedValueOnce(boardData(3));
+    mocks.state.loadLottery.mockClear();
+    mocks.state.preferences.value = { lowPressureMode: false };
+    mocks.state.lottery.value = { free: { remaining: 1 }, freeRemaining: 2 };
+    try {
+      const { host } = await mount('/growth?section=leaderboard');
+      expect(mocks.state.loadLottery).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('.growth-side-nav-hint')?.textContent).toContain('免费 1');
+      expect(host.querySelector('.growth-side-nav-meta--rank')?.textContent).toContain('4');
+      const wake = vi.mocked(useForegroundRefresh).mock.calls.slice(-2);
+      await Promise.all(wake.map(([options]) => options.refresh()));
+      await settle();
+      expect(mocks.state.loadLottery).toHaveBeenCalledTimes(2);
+      expect(host.querySelector('.growth-side-nav-meta--rank')?.textContent).toContain('3');
+      expect(getWeeklyLeaderboardRank).not.toHaveBeenCalled();
+    } finally {
+      mocks.state.preferences.value = null;
+      mocks.state.lottery.value = null;
+    }
+  });
+
+  it('直达周榜未返回就切到月榜，补读本周名次且忽略迟到的周榜', async () => {
+    let finish!: (data: LeaderboardData) => void;
+    vi.mocked(getPointsLeaderboard)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...boardData(2), board: 'month' });
+    const { host, router } = await mount('/growth?section=leaderboard');
+    await router.replace('/growth?section=leaderboard&board=month');
+    await settle();
+    finish(boardData(8));
+    await settle();
+    expect(host.querySelector('.my-rank')?.textContent).toContain('2');
+    expect(host.querySelector('.growth-side-nav-meta--rank')?.textContent).toContain('4');
+    expect(getWeeklyLeaderboardRank).toHaveBeenCalledTimes(1);
+  });
+
+  it('从任务进入周榜同步最新名次，其他周期不覆盖本周，未上榜与不可参榜分别处理', async () => {
+    const read = vi.mocked(getPointsLeaderboard);
+    read.mockResolvedValueOnce(boardData(3))
+      .mockResolvedValueOnce({ ...boardData(6), board: 'month' })
+      .mockResolvedValueOnce({ ...boardData(7), board: 'total' })
+      .mockResolvedValueOnce({ ...boardData(2), phase: 'settled' })
+      .mockResolvedValueOnce(boardData(null))
+      .mockResolvedValueOnce({ ...boardData(3), board: 'month' })
+      .mockResolvedValueOnce(boardData(null, false));
+    const { host, router } = await mount('/growth?section=tasks');
+    const side = () => host.querySelector('.growth-side-nav-meta--rank')?.textContent;
+    const show = async (board = 'week', period = 'current') => {
+      await router.replace({ query: { section: 'leaderboard', board, period } });
+      await settle();
+    };
+    expect(side()).toContain('4');
+    await show();
+    expect(host.querySelector('.my-rank')?.textContent).toContain('3');
+    expect(side()).toContain('3');
+    for (const key of ['month', 'total', 'week']) {
+      await show(key, key === 'week' ? 'previous' : 'current');
+      expect(side()).toContain('3');
+    }
+    await show();
+    expect(host.querySelector('.is-active .growth-side-nav-meta')?.textContent).toBe(zh.growth.leaderboard.unranked);
+    await show('month');
+    await show();
+    expect(host.querySelector('.is-active .growth-side-nav-meta')).toBeNull();
+    expect(getWeeklyLeaderboardRank).toHaveBeenCalledTimes(1);
+  });
+
+  it('迟到的侧栏响应不能覆盖已显示的实时名次，积分到账后重新核对周榜', async () => {
+    let finish!: (result: { canParticipate: boolean; rank: number }) => void;
+    vi.mocked(getWeeklyLeaderboardRank).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    vi.mocked(getPointsLeaderboard).mockResolvedValueOnce(boardData(3));
+    const { host, router } = await mount('/growth?section=tasks');
+    const side = () => host.querySelector('.growth-side-nav-meta--rank')?.textContent;
+    await router.replace('/growth?section=leaderboard');
+    await settle();
+    finish({ canParticipate: true, rank: 4 });
+    await settle();
+    expect(side()).toContain('3');
+    await router.replace('/growth?section=tasks');
+    vi.mocked(getWeeklyLeaderboardRank).mockResolvedValueOnce({ canParticipate: true, rank: 2 });
+    mocks.state.growth.value.points += 20;
+    await settle();
+    expect(side()).toContain('2');
+  });
 });
 
 describe('成长中心路由导航', () => {

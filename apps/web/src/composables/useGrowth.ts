@@ -414,11 +414,9 @@ let loadedOnce = false;
 let ranksLoaded = false;
 let ranksRequestVersion = 0;
 let ownerId: string | null = null; // 成长缓存归属的账号,切号即作废
-let growthTasksOwnerId: string | null = null; // 成长任务缓存单独归属，避免影响成长快照缓存
 let growthRequest: Promise<Growth | null> | null = null;
 let growthRequestOwnerId: string | null = null;
 let growthTasksRequest: Promise<GrowthTasksData | null> | null = null;
-let growthTasksRequestOwnerId: string | null = null;
 let growthRequestVersion = 0;
 let shopRequestVersion = 0;
 let inventoryRequestVersion = 0;
@@ -451,11 +449,9 @@ export function resetGrowth() {
   preferences.value = null;
   loadedOnce = false;
   ownerId = null;
-  growthTasksOwnerId = null;
   growthRequest = null;
   growthRequestOwnerId = null;
   growthTasksRequest = null;
-  growthTasksRequestOwnerId = null;
   growthRequestVersion += 1;
   dashboardRequestVersion += 1;
   claimableRequestVersion += 1;
@@ -480,15 +476,16 @@ export function resetGrowth() {
   claimingRewards.value = false;
 }
 
-// 积分余额单一事实源是 growth.points;商店/抽奖各自缓存了余额副本,
-// 任一动作改动积分后调用此函数把最新余额同步到已加载的视图,避免抽奖/商店余额滞后需刷新页面。
-function syncPointsToViews() {
-  const p = growth.value?.points;
+// 余额回执只覆盖资产视图里的余额字段，保留迟到响应中的物品、奖池和商品。
+let balanceRevision = 0;
+function syncPointsToViews(p = growth.value?.points) {
   if (typeof p !== 'number') return;
+  balanceRevision += 1;
+  if (inventory.value?.assets) inventory.value.assets.points = p;
   if (lottery.value) lottery.value.points = p;
   if (shop.value) {
     shop.value.points = p;
-    shop.value.protectCards = growth.value?.protectCards || 0;
+    if (growth.value?.protectCards != null) shop.value.protectCards = growth.value.protectCards;
   }
 }
 
@@ -507,6 +504,7 @@ function applyGrowthMutationSnapshot(snapshot: Growth) {
   invalidateGrowthRead();
   const features = snapshot.features ?? growth.value?.features;
   growth.value = features ? { ...snapshot, features } : snapshot;
+  syncPointsToViews();
   loadedOnce = true;
 }
 
@@ -536,9 +534,7 @@ function ensureGrowthOwner(uid: string) {
   claimableRequestVersion += 1;
   weeklyRequestVersion += 1;
   weeklyRequest = null;
-  growthTasksOwnerId = null;
   growthTasksRequest = null;
-  growthTasksRequestOwnerId = null;
   loading.value = false;
   growthError.value = false;
   dashboardLoading.value = false;
@@ -630,48 +626,46 @@ export function useGrowth() {
   async function loadGrowthTasks(force = false) {
     const uid = useUserStore().id || 'visitor';
     ensureGrowthOwner(uid);
-    if (growthTasksOwnerId !== uid) {
-      growthTasks.value = null;
-      growthTasksOwnerId = uid;
-      growthTasksRequest = null;
-      growthTasksRequestOwnerId = null;
-      growthTasksLoading.value = false;
-      growthTasksError.value = false;
-    }
     if (growthTasks.value && !force) return growthTasks.value;
-    if (growthTasksRequest && growthTasksRequestOwnerId === uid) return growthTasksRequest;
+    if (growthTasksRequest) return growthTasksRequest;
 
     growthTasksLoading.value = true;
     growthTasksError.value = false;
-    growthTasksRequestOwnerId = uid;
     const generation = ownerGeneration;
     const request = Promise.resolve().then(async () => {
+      const current = () => isCurrentGrowthOwner(uid, generation) && growthTasksRequest === request;
       try {
         const res = await growthApi.getGrowthTasks();
-        if (
-          isCurrentGrowthOwner(uid, generation) &&
-          growthTasksRequestOwnerId === uid &&
-          res?.status === 200 &&
-          res.data
-        ) {
-          growthTasks.value = normalizeGrowthTasks(res.data as GrowthTasksData);
-        } else if (isCurrentGrowthOwner(uid, generation) && growthTasksRequestOwnerId === uid) {
-          growthTasksError.value = true;
-        }
+        if (!current()) return null;
+        if (res?.status === 200 && res.data) growthTasks.value = normalizeGrowthTasks(res.data as GrowthTasksData);
+        else growthTasksError.value = true;
       } catch (err) {
+        if (!current()) return null;
         console.warn('加载成长任务失败:', err);
-        if (isCurrentGrowthOwner(uid, generation)) growthTasksError.value = true;
+        growthTasksError.value = true;
       } finally {
-        if (isCurrentGrowthOwner(uid, generation) && growthTasksRequest === request) {
+        if (growthTasksRequest === request) {
           growthTasksRequest = null;
-          growthTasksRequestOwnerId = null;
           growthTasksLoading.value = false;
         }
       }
-      return isCurrentGrowthOwner(uid, generation) ? growthTasks.value : null;
+      return growthTasks.value;
     });
     growthTasksRequest = request;
     return request;
+  }
+
+  function reloadTasksAfterClaim() {
+    // 领奖前的在途读取不再复用，迟到时按请求身份丢弃。
+    growthTasksRequest = null;
+    return loadGrowthTasks(true);
+  }
+
+  async function refreshClaimGrowth(snapshot?: Growth) {
+    if (snapshot) return applyGrowthMutationSnapshot(snapshot);
+    // 兼容不带成长快照的回执，不能复用领奖前的读取。
+    invalidateGrowthRead();
+    if (await load(true)) syncPointsToViews();
   }
 
   // 一次性成长任务只在用户主动点击后领取；成功后同步任务领取态与全局成长快照。
@@ -687,16 +681,7 @@ export function useGrowth() {
       if (res?.status === 200 && res.data?.ok) {
         // 领取请求返回期间若切换了账号，只把响应交给原调用方，不得覆盖新账号缓存。
         if (!isCurrentGrowthOwner(uid, generation)) return res;
-        if (res.data.growth) {
-          ownerId = uid;
-          applyGrowthMutationSnapshot(res.data.growth as Growth);
-        }
-        await Promise.all([
-          loadGrowthTasks(true),
-          res.data.growth ? Promise.resolve(growth.value) : load(true),
-          loadClaimable(),
-        ]);
-        syncPointsToViews();
+        await Promise.all([refreshClaimGrowth(res.data.growth), reloadTasksAfterClaim(), loadClaimable()]);
       }
       return res;
     } finally {
@@ -730,10 +715,7 @@ export function useGrowth() {
     const res = await growthApi.checkin();
     if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.growth) {
       applyGrowthMutationSnapshot(res.data.growth as Growth);
-      syncPointsToViews();
-      weeklyRequestVersion += 1;
-      weeklyRequest = null;
-      await Promise.all([loadInventory(), loadDashboard(), loadClaimable(), loadWeekly(),
+      await Promise.all([loadInventory(), loadDashboard(), loadClaimable(), reloadWeeklyAfterWrite(),
         ...(growth.value?.features?.manor ? [refreshManorAttention(true)] : [])]);
     }
     return res;
@@ -747,7 +729,6 @@ export function useGrowth() {
     const res = await growthApi.useProtectCard(date);
     if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.growth) {
       applyGrowthMutationSnapshot(res.data.growth as Growth);
-      syncPointsToViews();
       loadInventory(); // 补签卡数量变化 → 刷新背包
     }
     return res;
@@ -766,7 +747,6 @@ export function useGrowth() {
       if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok && res.data?.growth) {
         applyGrowthMutationSnapshot(res.data.growth as Growth);
         await Promise.all([loadDashboard(), loadClaimable()]);
-        syncPointsToViews();
       }
       return res;
     } finally {
@@ -792,6 +772,7 @@ export function useGrowth() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
     const version = ++shopRequestVersion;
+    const balanceAtStart = balanceRevision;
     const current = () => generation === ownerGeneration && version === shopRequestVersion;
     shopLoading.value = true;
     shopError.value = false;
@@ -800,6 +781,10 @@ export function useGrowth() {
       if (!current()) return null;
       if (res?.status === 200 && res.data) {
         const nextShop = res.data as Shop;
+        if (balanceAtStart !== balanceRevision && growth.value?.points != null) {
+          nextShop.points = growth.value.points;
+          nextShop.protectCards = growth.value.protectCards ?? nextShop.protectCards;
+        }
         shop.value = nextShop;
       } else {
         shopError.value = true;
@@ -818,14 +803,18 @@ export function useGrowth() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
     const version = ++inventoryRequestVersion;
+    const balanceAtStart = balanceRevision;
     const current = () => generation === ownerGeneration && version === inventoryRequestVersion;
     inventoryLoading.value = true;
     inventoryError.value = false;
     try {
       const res = await growthApi.getInventory();
       if (!current()) return null;
-      if (res?.status === 200 && res.data) inventory.value = res.data as Inventory;
-      else inventoryError.value = true;
+      if (res?.status === 200 && res.data) {
+        const next = res.data as Inventory;
+        if (balanceAtStart !== balanceRevision && growth.value?.points != null && next.assets) next.assets.points = growth.value.points;
+        inventory.value = next;
+      } else inventoryError.value = true;
     } catch (err) {
       console.warn('加载背包失败:', err);
       if (current()) inventoryError.value = true;
@@ -844,10 +833,23 @@ export function useGrowth() {
     return res;
   }
 
+  async function refreshAfterSpend(result: { points?: number; idempotent?: boolean }) {
+    invalidateGrowthRead();
+    // 重试可能重放历史订单，回执中的余额只对新交易有效。
+    if (!result.idempotent && typeof result.points === 'number') {
+      if (growth.value) growth.value.points = result.points;
+      syncPointsToViews(result.points);
+    }
+    if (await load(true) && !growthError.value) syncPointsToViews();
+  }
+
   // 购买商品:返回后端 result(ok/reason/msg/points);成功则刷新商店 + 成长快照(余额/卡数/称号变化)
   async function buyItem(itemId: string, quote?: { economyVersion: string; expectedCost: number }) {
     const uid = useUserStore().id || 'visitor';
+    ensureGrowthOwner(uid);
+    const generation = ownerGeneration;
     const currentShop = shop.value || (await loadShop());
+    if (!isCurrentGrowthOwner(uid, generation)) return null;
     const item =
       currentShop?.items.find((candidate) => candidate.id === itemId) ||
       currentShop?.frames?.find((candidate) => candidate.id === itemId);
@@ -862,20 +864,17 @@ export function useGrowth() {
     const requestPayload = pending.payload as typeof payload;
     try {
       const res = await growthApi.buyShopItem({ ...requestPayload, clientRequestId: pending.clientRequestId });
-      if (uid !== (useUserStore().id || 'visitor')) return null;
+      if (!isCurrentGrowthOwner(uid, generation)) return null;
       if (res?.status === 200) {
         completePointsEconomyRequest(uid, operation, requestPayload);
         if (res.data?.ok) {
           // 永久持有事实先按已确认收据更新；后续刷新失败也不会再次显示可兑换。
           if (res.data.effect?.type === 'background' && shop.value) {
-            if (growth.value) applyGrowthMutationSnapshot({ ...growth.value, points: res.data.points });
-            shop.value.points = res.data.points;
             shop.value.items = shop.value.items.map((entry) =>
               entry.id === res.data.itemId ? { ...entry, owned: true, canBuy: false } : entry,
             );
           }
-          await Promise.all([loadShop(), load(true), loadInventory()]);
-          syncPointsToViews();
+          await Promise.all([refreshAfterSpend(res.data), loadShop(), loadInventory()]);
         } else if (
           res.data?.reason === 'purchase_limit' ||
           res.data?.reason === 'card_max' ||
@@ -956,6 +955,7 @@ export function useGrowth() {
     ensureGrowthOwner(useUserStore().id || 'visitor');
     const generation = ownerGeneration;
     const version = ++lotteryRequestVersion;
+    const balanceAtStart = balanceRevision;
     const current = () => generation === ownerGeneration && version === lotteryRequestVersion;
     lotteryLoading.value = true;
     lotteryError.value = false;
@@ -964,6 +964,7 @@ export function useGrowth() {
       if (!current()) return null;
       if (res?.status === 200 && res.data) {
         const nextLottery = res.data as LotteryStatus;
+        if (balanceAtStart !== balanceRevision && growth.value?.points != null) nextLottery.points = growth.value.points;
         lottery.value = nextLottery;
       } else {
         lotteryError.value = true;
@@ -980,8 +981,10 @@ export function useGrowth() {
   // 抽奖:times=1 单抽 / 10 十连;free=true 用每日免费次数(单抽)。成功则刷新抽奖状态 + 成长快照
   async function draw(times: number, free = false) {
     const uid = useUserStore().id || 'visitor';
+    ensureGrowthOwner(uid);
+    const generation = ownerGeneration;
     const currentLottery = lottery.value || (await loadLottery());
-    if (!currentLottery?.economyVersion) return null;
+    if (!currentLottery?.economyVersion || !isCurrentGrowthOwner(uid, generation)) return null;
     const mode = free ? 'free' : 'paid';
     const normalizedTimes = free ? 1 : times === 10 ? 10 : 1;
     const expectedCost = free
@@ -1000,11 +1003,11 @@ export function useGrowth() {
     const requestPayload = pending.payload as typeof payload;
     try {
       const res = await growthApi.drawLottery({ ...requestPayload, clientRequestId: pending.clientRequestId });
+      if (!isCurrentGrowthOwner(uid, generation)) return null;
       if (res?.status === 200) {
         completePointsEconomyRequest(uid, operation, requestPayload);
         if (res.data?.ok) {
-          await Promise.all([loadLottery(), load(true), loadInventory()]);
-          syncPointsToViews();
+          await Promise.all([refreshAfterSpend(res.data), loadLottery(), loadInventory()]);
         }
       } else if (res?.status === 409) {
         if (res.data?.code !== 'IDEMPOTENCY_RESULT_PENDING') {
@@ -1032,10 +1035,9 @@ export function useGrowth() {
     try {
       const res = await growthApi.claimAchievement(key);
       if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok) {
-        const refreshes: Array<Promise<unknown>> = [loadDashboard(), load(true), loadClaimable()];
+        const refreshes: Array<Promise<unknown>> = [loadDashboard(), refreshClaimGrowth(res.data.growth), loadClaimable()];
         if (res.data.frameId) refreshes.push(loadShop());
         await Promise.all(refreshes);
-        syncPointsToViews();
       }
       return res;
     } finally {
@@ -1064,6 +1066,11 @@ export function useGrowth() {
     });
     return promise;
   }
+  function reloadWeeklyAfterWrite() {
+    weeklyRequest = null;
+    return loadWeekly();
+  }
+
   async function claimWeekly(key: string) {
     const uid = useUserStore().id || 'visitor';
     ensureGrowthOwner(uid);
@@ -1074,8 +1081,7 @@ export function useGrowth() {
     try {
       const res = await growthApi.claimWeekly(key);
       if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok) {
-        await Promise.all([loadWeekly(), load(true), loadClaimable()]);
-        syncPointsToViews();
+        await Promise.all([refreshClaimGrowth(res.data.growth), reloadWeeklyAfterWrite(), loadClaimable()]);
       }
       return res;
     } finally {
@@ -1118,15 +1124,12 @@ export function useGrowth() {
         scopes?.length ? { scopes, ...(communityKeys ? { keys: { community: communityKeys } } : {}) } : undefined,
       );
       if (isCurrentGrowthOwner(uid, generation) && res?.status === 200 && res.data?.ok) {
-        if (res.data.growth) {
-          applyGrowthMutationSnapshot(res.data.growth as Growth);
-        }
-        weeklyRequestVersion += 1;
-        weeklyRequest = null;
-        await Promise.all([loadDashboard(), loadGrowthTasks(true), loadWeekly(), loadClaimable(), loadInventory(),
-          ...(growth.value?.features?.manor ? [refreshManorAttention(true)] : [])]);
+        await Promise.all([
+          refreshClaimGrowth(res.data.growth), loadDashboard(), reloadTasksAfterClaim(),
+          reloadWeeklyAfterWrite(), loadClaimable(), loadInventory(),
+          ...(growth.value?.features?.manor ? [refreshManorAttention(true)] : []),
+        ]);
         if (Array.isArray(res.data.frames) && res.data.frames.length) await loadShop();
-        syncPointsToViews();
       }
       return res;
     } finally {
