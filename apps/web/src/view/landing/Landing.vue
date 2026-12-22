@@ -1,5 +1,5 @@
 <template>
-  <div class="landing" :data-theme="theme">
+  <div class="landing" :lang="locale" :data-theme="theme">
     <canvas ref="canvasRef" class="bg-canvas"></canvas>
 
     <div class="slides" ref="slidesRef" @scroll="onScroll">
@@ -99,13 +99,14 @@
                   </div>
                   <div class="win-url">
                     <SvgIcon :src="icon.cloudSpace.preview.globe" size="12" aria-hidden="true" />
-                    <span>{{ t('landing.brandShort') }} · {{ previewItems[previewIndex]?.label }}</span>
+                    <span>{{ t('landing.brandShort') }} · {{ previewItems[previewIndex].description }}</span>
                   </div>
                 </div>
-                <div class="mockup-carousel" :style="{ '--preview-aspect': currentPreviewAspect }">
+                <div class="mockup-carousel" :class="{ 'is-mobile-stage': previewKey === 'mobile' }">
                   <div class="mockup-slides" :style="{ transform: `translateX(-${previewIndex * 100}%)` }">
                     <div
-                      v-for="(item, itemIndex) in previewItems"
+                      v-for="item in previewItems"
+                      :aria-hidden="item.key !== previewKey"
                       :key="item.key"
                       :class="['mockup-screen', { 'is-mobile-preview': item.key === 'mobile' }]"
                     >
@@ -114,52 +115,37 @@
                         v-if="item.key === 'mobile'"
                         class="mobile-preview-stage"
                         role="img"
-                        :aria-label="item.label"
+                        :aria-label="item.description"
                       >
-                        <div class="mobile-preview-device mobile-preview-device--light">
+                        <div v-for="screen in ['today', 'library']" :key="screen" class="mobile-preview-device">
                           <img
-                            :src="item.src"
-                            :srcset="item.srcset"
-                            :sizes="item.sizes"
-                            :alt="item.label"
-                            :loading="itemIndex === previewIndex ? 'eager' : 'lazy'"
-                            fetchpriority="auto"
-                            decoding="async"
-                          />
-                        </div>
-                        <div class="mobile-preview-device mobile-preview-device--dark" aria-hidden="true">
-                          <img
-                            :src="item.src"
-                            :srcset="item.srcset"
-                            :sizes="item.sizes"
+                            :src="previewSrc(screen, 450)"
                             alt=""
-                            loading="lazy"
+                            :loading="item.key === previewKey ? 'eager' : 'lazy'"
                             decoding="async"
                           />
                         </div>
                       </div>
                       <img
                         v-else
-                        :src="item.src"
-                        :srcset="item.srcset"
-                        :sizes="item.sizes"
-                        :alt="item.label"
-                        :loading="itemIndex === previewIndex ? 'eager' : 'lazy'"
-                        fetchpriority="auto"
+                        :src="previewSrc(item.key, 900)"
+                        :srcset="`${previewSrc(item.key, 900)} 900w, ${previewSrc(item.key, 1800)} 1800w`"
+                        sizes="(max-width: 767px) calc(100vw - 48px), min(46vw, 900px)"
+                        :alt="item.description"
+                        :loading="item.key === previewKey ? 'eager' : 'lazy'"
                         decoding="async"
                       />
                     </div>
                   </div>
                 </div>
-                <div class="mockup-notch"></div>
-                <div class="carousel-dots" :aria-label="t('landing.previewNavigation')">
+                <div class="carousel-dots" role="group" :aria-label="t('landing.previewNavigation')">
                   <BButton
-                    v-for="(item, i) in previewItems"
+                    v-for="item in previewItems"
                     :key="item.key"
-                    :class="['carousel-dot', { active: previewIndex === i }]"
+                    :class="['carousel-dot', { active: previewKey === item.key }]"
                     :aria-label="item.label"
-                    :aria-pressed="previewIndex === i"
-                    @click="previewIndex = i"
+                    :aria-pressed="previewKey === item.key"
+                    @click="previewKey = item.key"
                     v-click-log="{ module: '官网首页', operation: '切换预览图' }"
                   >
                     <span class="dot-indicator"></span>
@@ -604,8 +590,6 @@
   const titleRef = ref<HTMLElement>();
   const cardRefs = ref<HTMLElement[]>([]);
   const current = ref(0);
-  // 手机首访默认先展示真实移动界面，桌面端仍以书签工作台开场。
-  const previewIndex = ref(bookmark.isMobile ? 3 : 0);
   const visible = ref({ 1: false, 2: false, 3: false, 4: false });
   const animating = ref(false);
   const contactLink = ref<HTMLAnchorElement>();
@@ -641,62 +625,21 @@
   let navigationFeedbackSlowTimer: number | null = null;
   let disposeLandingStartupPreload: (() => void) | null = null;
 
-  // 新版桌面截图是 2940x1770，共建页保留 2940x1846 旧图，移动端预览是就地生成的 1:1 舞台。
-  // 比例跟着每张预览走，窄屏才不会裁掉宽截图两侧或留出大片空白。
-  const DESKTOP_SHOT_ASPECT = '2940 / 1770';
-  const LEGACY_DESKTOP_SHOT_ASPECT = '2940 / 1846';
-  const MOBILE_STAGE_ASPECT = '1.16 / 1';
+  const previewLanguage = computed(() => (locale.value.toLowerCase().startsWith('zh') ? 'zh' : 'en'));
   const previewItems = computed(() => [
-    {
-      key: 'bookmark',
-      label: t('landing.tabBookmark'),
-      src: '/screenshots/bookmark-900.webp',
-      srcset: '/screenshots/bookmark-900.webp 900w, /screenshots/bookmark-1800.webp 1800w',
-      sizes: '(max-width: 767px) calc(100vw - 48px), min(46vw, 900px)',
-      aspect: DESKTOP_SHOT_ASPECT,
-    },
-    {
-      key: 'note',
-      label: t('landing.tabNote'),
-      src: '/screenshots/note1-900.webp',
-      srcset: '/screenshots/note1-900.webp 900w, /screenshots/note1-1800.webp 1800w',
-      sizes: '(max-width: 767px) calc(100vw - 48px), min(46vw, 900px)',
-      aspect: DESKTOP_SHOT_ASPECT,
-    },
-    {
-      key: 'cloud',
-      label: t('landing.tabCloud'),
-      src: '/screenshots/cloud-space-900.webp',
-      srcset: '/screenshots/cloud-space-900.webp 900w, /screenshots/cloud-space-1800.webp 1800w',
-      sizes: '(max-width: 767px) calc(100vw - 48px), min(46vw, 900px)',
-      aspect: DESKTOP_SHOT_ASPECT,
-    },
-    {
-      key: 'mobile',
-      label: t('landing.tabMobile'),
-      src: '/screenshots/mobile-900.webp',
-      srcset: '/screenshots/mobile-900.webp 900w',
-      sizes: '(max-width: 767px) 38vw, min(21vw, 420px)',
-      aspect: MOBILE_STAGE_ASPECT,
-    },
-    {
-      key: 'co-build',
-      label: t('landing.tabCoBuild'),
-      src: '/screenshots/require-900.webp',
-      srcset: '/screenshots/require-900.webp 900w, /screenshots/require-1800.webp 1800w',
-      sizes: '(max-width: 767px) calc(100vw - 48px), min(46vw, 900px)',
-      aspect: LEGACY_DESKTOP_SHOT_ASPECT,
-    },
+    { key: 'bookmark', label: t('landing.tabBookmark'), description: t('landing.previewBookmark') },
+    { key: 'tags', label: t('landing.tabTags'), description: t('landing.previewTags') },
+    { key: 'tasks', label: t('landing.tabTasks'), description: t('landing.previewTasks') },
+    { key: 'notes', label: t('landing.tabNote'), description: t('landing.previewNotes') },
+    { key: 'files', label: t('landing.tabCloud'), description: t('landing.previewFiles') },
+    { key: 'mobile', label: t('landing.tabMobile'), description: t('landing.previewMobile') },
   ]);
-
-  const currentPreviewAspect = computed(() => previewItems.value[previewIndex.value]?.aspect || MOBILE_STAGE_ASPECT);
-  const extensionScreenshot = computed(() =>
-    String(locale.value || '')
-      .toLowerCase()
-      .startsWith('zh')
-      ? extensionScreenshotZh
-      : extensionScreenshotEn,
-  );
+  const previewKey = ref(bookmark.isMobile ? 'mobile' : 'bookmark');
+  const previewIndex = computed(() => previewItems.value.findIndex((item) => item.key === previewKey.value));
+  function previewSrc(key: string, width: number) {
+    return `/screenshots/landing/${previewLanguage.value}-${key}-${width}.webp`;
+  }
+  const extensionScreenshot = computed(() => (previewLanguage.value === 'zh' ? extensionScreenshotZh : extensionScreenshotEn));
   const navLabels = computed(() => [
     t('landing.navCover'),
     t('landing.navCore'),
@@ -1457,7 +1400,7 @@
     padding: 5px 10px;
     background: rgba(255, 255, 255, 0.04);
     border-radius: 6px;
-    color: #666;
+    color: #c1bdcf;
     font-size: 11px;
     white-space: nowrap;
     overflow: hidden;
@@ -1469,8 +1412,11 @@
   .mockup-carousel {
     overflow: hidden;
     width: 100%;
-    aspect-ratio: var(--preview-aspect, 2940 / 1770);
+    aspect-ratio: 5 / 3;
     transition: aspect-ratio 0.32s ease;
+  }
+  .mockup-carousel.is-mobile-stage {
+    aspect-ratio: 1.16 / 1;
   }
   .mockup-slides {
     display: flex;
@@ -1512,8 +1458,7 @@
     position: relative;
     flex: 0 0 auto;
     height: 92%;
-    /* 与 mobile.png 里单台截图的真实像素比一致（587 × 1208），避免 object-fit: fill 拉伸变形 */
-    aspect-ratio: 587 / 1208;
+    aspect-ratio: 450 / 946;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: clamp(12px, 1.4vw, 20px);
@@ -1522,25 +1467,12 @@
       0 20px 44px rgba(0, 0, 0, 0.46),
       0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   }
-  .mobile-preview-device--light {
+  .mobile-preview-device:first-child {
     transform: translateY(-2%) rotate(-2deg);
   }
-  .mobile-preview-device--dark {
+  .mobile-preview-device:last-child {
     background: #202124;
     transform: translateY(2%) rotate(2deg);
-  }
-  .mobile-preview-device img {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 200%;
-    max-width: none;
-    height: 100%;
-    object-fit: fill;
-  }
-  /* 双联图两半严格等宽、无中缝，右半正好落在 -100%，不需要再补偿间隙像素 */
-  .mobile-preview-device--dark img {
-    left: -100%;
   }
   .screen-glare {
     position: absolute;
@@ -1555,33 +1487,13 @@
     pointer-events: none;
     z-index: 2;
   }
-  .mockup-notch {
-    height: 18px;
-    background: #1a1a2e;
-    border-radius: 0 0 8px 8px;
-    position: relative;
-  }
-  .mockup-notch::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 60px;
-    height: 4px;
-    background: #333;
-    border-radius: 2px;
-  }
   .carousel-dots {
-    position: absolute;
-    bottom: 5.5%;
-    left: 50%;
-    transform: translateX(-50%);
     display: flex;
-    width: max-content;
-    max-width: calc(100% - 16px);
-    gap: 6px;
-    z-index: 10;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: var(--ui-space-10, 10px) var(--ui-space-8, 8px);
+    gap: var(--ui-space-6, 6px);
+    background: #12121e;
   }
   .carousel-dot.b_btn {
     display: flex;
@@ -1731,6 +1643,14 @@
     animation: shimmer 5s ease-in-out infinite;
     line-height: 1.2;
     padding: 16px 0;
+  }
+  .landing:lang(en) .hero-brand {
+    /* ui-density-fixed: 官网英文品牌字标按首屏宽度缩放，保持与右侧预览的构图比例。 */
+    font-size: clamp(2.75rem, 4.5vw, 5rem);
+    letter-spacing: 0.015em;
+  }
+  .landing:lang(en) .hero-tagline {
+    letter-spacing: 0.12em;
   }
   .hero-tagline {
     display: block;
@@ -2168,7 +2088,7 @@
     min-height: var(--ui-control-44, 44px);
     color: #c1bdff;
     font-size: var(--ui-font-13, 13px);
-    text-decoration: underline;
+    text-decoration: none;
   }
   .feat-guide-link:hover,
   .feat-guide-link:focus-visible {
@@ -2695,6 +2615,9 @@
       gap: var(--ui-space-10, 10px);
       align-items: stretch;
     }
+    .landing:lang(en) .cover-text .hero-actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
     .hero-actions .btn-primary.b_btn,
     .hero-actions .btn-ghost.b_btn {
       min-width: 0;
@@ -2770,18 +2693,19 @@
       font-size: 10px;
     }
     .carousel-dots {
-      position: static;
       order: 1;
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       width: 100%;
       max-width: none;
       padding: 7px 8px 6px;
-      transform: none;
       gap: 2px;
       overflow: hidden;
       background: rgba(17, 17, 28, 0.98);
       border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .landing:lang(en) .carousel-dots {
+      grid-template-columns: 1.55fr repeat(5, minmax(0, 1fr));
     }
     .carousel-dot.b_btn {
       position: relative;
@@ -2837,8 +2761,6 @@
     }
     .mockup-carousel {
       order: 2;
-      /* 比例跟随当前预览：宽截图按自身比例撑高，移动端舞台保持 1.16:1 */
-      aspect-ratio: var(--preview-aspect, 1.16 / 1);
       background: #11111a;
       border-top: 1px solid rgba(255, 255, 255, 0.04);
     }
@@ -2876,9 +2798,6 @@
       box-shadow:
         0 16px 34px rgba(0, 0, 0, 0.5),
         0 0 0 1px rgba(255, 255, 255, 0.035) inset;
-    }
-    .mockup-notch {
-      display: none;
     }
     .section-badge {
       margin-bottom: 10px;
@@ -3135,7 +3054,7 @@
   }
   .contact-dialog__email a {
     color: var(--bl-input-focus-border-color);
-    text-decoration: underline;
+    text-decoration: none;
     overflow-wrap: anywhere;
   }
   .contact-dialog__email a:focus-visible {

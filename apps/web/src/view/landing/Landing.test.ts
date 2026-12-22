@@ -133,7 +133,10 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
 });
 
-async function mountLanding(authState: 'pending' | 'authenticated' | 'anonymous' | 'error' = 'authenticated') {
+async function mountLanding(
+  authState: 'pending' | 'authenticated' | 'anonymous' | 'error' = 'authenticated',
+  locale = 'zh-CN',
+) {
   const host = document.createElement('div');
   document.body.append(host);
   const authStatus = ref(authState);
@@ -154,7 +157,7 @@ async function mountLanding(authState: 'pending' | 'authenticated' | 'anonymous'
   app.use(
     createI18n({
       legacy: false,
-      locale: 'zh-CN',
+      locale,
       messages: {
         'zh-CN': {
           landing: {
@@ -272,6 +275,33 @@ describe('Landing 接管前点击补执行', () => {
 });
 
 describe('Landing CTA', () => {
+  it.each(['zh-CN', 'en-US'])('按界面语言切换预览，选择不同模块不触发应用跳转 (%s)', async (locale) => {
+    const host = await mountLanding('anonymous', locale);
+    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('.carousel-dot'));
+    const prefix = '/screenshots/landing/' + locale.slice(0, 2) + '-';
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
+    for (const [index, key] of ['bookmark', 'tags', 'tasks', 'notes', 'files', 'mobile'].entries()) {
+      tabs[index].click();
+      await nextTick();
+      expect(host.querySelectorAll('.carousel-dot[aria-pressed="true"]')).toHaveLength(1);
+      expect(tabs[index].getAttribute('aria-pressed')).toBe('true');
+      const active = host.querySelectorAll('.mockup-screen[aria-hidden="false"]');
+      expect(active).toHaveLength(1);
+      const images = active[0].querySelectorAll('img');
+      if (key === 'mobile') {
+        expect([...images].map((img) => img.getAttribute('src'))).toEqual([
+          prefix + 'today-450.webp',
+          prefix + 'library-450.webp',
+        ]);
+      } else {
+        expect(images[0].getAttribute('src')).toBe(prefix + key + '-900.webp');
+        expect(images[0].srcset).toContain(prefix + key + '-1800.webp 1800w');
+      }
+    }
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.bookmark.openAuthModal).not.toHaveBeenCalled();
+  });
+
   it('移动首屏保留独立账号入口，产品预览默认展示移动端', async () => {
     mocks.bookmark.isMobile = true;
     const host = await mountLanding('anonymous');

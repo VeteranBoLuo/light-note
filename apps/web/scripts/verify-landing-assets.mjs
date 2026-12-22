@@ -9,17 +9,13 @@ const screenshotRoot = path.join(webRoot, 'public/screenshots');
 const storeScreenshotRoot = path.join(webRoot, 'store-assets/chrome/screenshots');
 const extensionDisplayRoot = path.join(sourceRoot, 'assets/img/browser-extension');
 const maxAssetBytes = 128 * 1024;
-const expectedAssets = [
-  'bookmark-900.webp',
-  'bookmark-1800.webp',
-  'note1-900.webp',
-  'note1-1800.webp',
-  'cloud-space-900.webp',
-  'cloud-space-1800.webp',
-  'mobile-900.webp',
-  'require-900.webp',
-  'require-1800.webp',
-];
+const expectedAssets = ['zh', 'en'].flatMap((lang) => [
+  ...['bookmark', 'tags', 'tasks', 'notes', 'files'].flatMap((key) =>
+    [900, 1800].map((width) => `landing/${lang}-${key}-${width}.webp`),
+  ),
+  `landing/${lang}-today-450.webp`,
+  `landing/${lang}-library-450.webp`,
+]);
 
 const landingSource = await readFile(landingPath, 'utf8');
 const legacyRuntimeReferences = ['bookmark.png', 'note1.png', 'cloud-space.png', 'mobile.png', 'require.png'].filter(
