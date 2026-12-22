@@ -650,6 +650,24 @@ describe('快速保存异步阶段结束后的会话检查', () => {
 
 
 describe('快速笔记的命名和待整理选项', () => {
+  it.each([
+    ['AI_QUOTA_INSUFFICIENT_FOR_REQUEST', '可用约 12'],
+    ['AI_QUOTA_EXCEEDED', zhCN.aiQuotaOneTime.exhausted],
+    ['NETWORK_ERROR', zhCN.inbox.quickNamingFailed],
+  ])('拟题失败不覆盖原文，区分本次不足、余额用尽和一般故障 %s', async (code, hint) => {
+    const { host } = mount();
+    await pasteText(host, '保留这段笔记');
+    vi.mocked(executeAiSkill).mockRejectedValueOnce(Object.assign(new Error('internal'), {
+      code, billingMode: 'permanent_only', requiredTokens: 36, availableTokens: 12,
+    }));
+    host.querySelector<HTMLButtonElement>('.capture-title-row button')!.click();
+    await nextTick();
+    await nextTick();
+    expect(host.querySelector('#capture-note-hint')?.textContent).toContain(hint);
+    expect(host.querySelector<HTMLTextAreaElement>('#capture-note')?.value).toBe('保留这段笔记');
+    expect(noteRequests()).toHaveLength(0);
+  });
+
   it.each([true, false])('保存正文、采用的 AI 标题和待整理选择 %s', async (pending) => {
     const { host } = mount();
     await pasteText(host, '原文首行\n正文内容');

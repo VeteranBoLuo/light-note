@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
+import * as membership from '@/api/membershipApi';
+import * as http from '@/http/request';
+import { useUserStore } from '@/store';
+import { resetAiQuotaStatusCacheForTest } from '@/composables/useAiQuotaStatus';
+import zh from '@/i18n/locales/zh-CN';
 import { createI18n } from 'vue-i18n';
 import type { AiSkillResponse } from '@lightnote/shared/ai-skill-protocol';
 import type { AiSkillPanelAction } from './types';
@@ -29,6 +34,8 @@ vi.mock('@/composables/useAiSkillAvailability', () => ({
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIcon', render: () => null },
 }));
+
+vi.mock('@/view/membership/MemberToolAllowanceLink.vue', () => ({ default: { render: () => null } }));
 
 const { default: AiSkillPanel } = await import('./AiSkillPanel.vue');
 
@@ -78,7 +85,9 @@ function mountPromptPanel(overrides: Record<string, unknown> = {}) {
       locale: 'zh-CN',
       messages: {
         'zh-CN': {
-          personCenter: { aiQuotaLoginRequired: '登录后使用' },
+          aiGuide: zh.aiGuide,
+          toolbox: zh.toolbox,
+          personCenter: { aiQuotaSettling: zh.personCenter.aiQuotaSettling, aiQuotaLoginRequired: '登录后使用' },
           aiQuotaOneTime: { loginRequired: '登录后即可使用 AI，并领取符合条件的注册赠礼。' },
           aiQuotaErrors: {
             exhaustedTitle: 'AI 额度已用完',
@@ -125,6 +134,8 @@ async function enterPrompt(host: HTMLElement, value: string) {
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.restoreAllMocks();
+  resetAiQuotaStatusCacheForTest();
 });
 
 beforeEach(() => {
@@ -798,4 +809,32 @@ describe('资料问答抽屉', () => {
       expect(executeAiSkillStream).toHaveBeenCalledTimes(2);
     },
   );
+});
+
+describe('提交前的资料分析费用', () => {
+  it.each([2, 0, null])('会员本日剩余 %s，普通账号无次数，仅读取必要的余额', async (resource) => {
+    vi.spyOn(membership, 'getMembershipCenter').mockResolvedValue({
+      active: resource !== null, remaining: resource === null ? null : { resource, workshop: 0, bookmark: 0 },
+    } as membership.MembershipCenterData);
+    const readQuota = vi.spyOn(http, 'apiBasePost').mockResolvedValue({
+      status: 200, data: { quota: 200, used: 100, remaining: 100, pendingReservedTokens: 32, availableRemaining: 68 },
+    } as any);
+    const host = mountPromptPanel({ skillId: 'tag.ask', surface: 'tag_detail' });
+    const user = useUserStore();
+    user.id = 'ordinary';
+    user.role = 'user';
+    const text = () => host.querySelector('.ai-skill-panel__billing')?.textContent;
+    if (resource === 2) {
+      await vi.waitFor(() => expect(text()).toBe(zh.aiGuide.resourceFree));
+      expect(readQuota).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(text()).toContain('当前可用 68'));
+      expect(text()).toContain('临时预留 32');
+      expect(text()).toContain(resource === 0 ? zh.aiGuide.resourceUsed : zh.toolbox.workbench.aiQuotaActualUsage);
+    }
+    expect(executeAiSkill).not.toHaveBeenCalled();
+    user.role = 'visitor';
+    await nextTick();
+    expect(text()).toBeUndefined();
+  });
 });

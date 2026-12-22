@@ -426,6 +426,7 @@
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
+  import { getAiQuotaErrorPresentation } from '@/utils/aiQuotaErrorPresentation';
   import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
   import {
     createQuickCaptureReceipt,
@@ -653,8 +654,9 @@
       noteTitle.value = title.slice(0, 255);
       aiTitleRequestId.value = reply.requestId;
     } catch (error) {
-      if (!request.signal.aborted)
-        namingError.value = error instanceof Error ? error.message : t('inbox.quickNamingFailed');
+      if (request.signal.aborted) return;
+      const quotaError = getAiQuotaErrorPresentation(error, (key, params) => t(key, params));
+      namingError.value = quotaError?.message || t('inbox.quickNamingFailed');
     } finally {
       if (namingRequest === request) {
         naming.value = false;

@@ -151,7 +151,12 @@
                 :aria-label="t(row.label)"
                 :title="t('membership.freeToolUses', { remaining: row.remaining, total: row.limit })"
               />
+              <small class="tool-rule">{{ t(`membership.${row.key}Rule`) }}</small>
             </div>
+          </div>
+          <div class="tool-footer">
+            <span>{{ t('membership.resourceFallback') }}</span>
+            <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
           </div>
         </BCard>
         <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-perks-title">
@@ -208,7 +213,11 @@
             ><small>{{ t(item.label) }}</small></div
           >
         </BCard>
-        <MembershipBenefitsComparison class="benefits" />
+        <MembershipBenefitsComparison class="benefits">
+          <template #guide>
+            <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
+          </template>
+        </MembershipBenefitsComparison>
       </template>
       <EntitlementPurchaseProgress
         v-if="center"
@@ -302,6 +311,7 @@
   import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
   import MembershipAppearanceCard from './MembershipAppearanceCard.vue';
   import MembershipAppearanceScene from './MembershipAppearanceScene.vue';
+  import { useGuideArticles } from '@/components/personCenter/help/guideArticles';
   import MembershipBenefitsComparison from './MembershipBenefitsComparison.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import icon from '@/config/icon';
@@ -311,6 +321,10 @@
   const device = bookmarkStore();
 
   const preview = computed(() => !user.id || user.role === 'visitor' || !!user.adminContext);
+  const { guides } = useGuideArticles();
+  const guideTarget = computed(() =>
+    !preview.value && guides.value.length ? { name: 'help', query: { section: t('aiGuide.heading') } } : null,
+  );
   const center = ref<MembershipCenterData | null>(null);
   const manor = ref<ManorSnapshot | null>(null);
   const loadingBenefits = ref(false);
@@ -917,6 +931,25 @@
   .perks dd,
   .member-highlights small {
     color: var(--sub-text-color);
+    font-size: var(--ui-font-13, 13px);
+  }
+  .tool-rule,
+  .tool-footer {
+    display: block;
+    margin-top: var(--ui-space-8, 8px);
+    color: var(--sub-text-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.55;
+  }
+  .tool-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--ui-space-6, 6px);
+    margin-top: var(--ui-space-16, 16px);
+  }
+  .benefits .member-link {
+    margin-inline-start: auto;
     font-size: var(--ui-font-13, 13px);
   }
   .tools,

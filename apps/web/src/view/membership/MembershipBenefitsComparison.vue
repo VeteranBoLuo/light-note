@@ -9,6 +9,7 @@
       <header class="benefit-heading daily-heading">
         <span class="heading-icon"><SvgIcon :src="icon.todoWorkspace.calendar" size="18" aria-hidden="true" /></span>
         <h3 id="member-benefits-daily">{{ t('membership.daily') }}</h3>
+        <slot name="guide" />
       </header>
       <div class="daily-groups">
         <div v-for="group in dailyGroups" :key="group.id" class="daily-group">
@@ -41,6 +42,7 @@
               </tr>
             </tbody>
           </table>
+          <p v-if="group.id === 'member-benefits-work'" class="benefit-note">{{ t('membership.resourceFallback') }}</p>
           <p v-if="group.note" class="benefit-note">
             <SvgIcon :src="icon.manor.water" size="14" aria-hidden="true" />
             <span>{{ group.note }}</span>
@@ -134,7 +136,7 @@
           standard: t('membership.regularPricing'),
           amount: limit,
           suffix: t('membership.freeUseUnit'),
-          note: tool === 'workshop' ? t('membership.sharedToolNote') : undefined,
+          note: t(`membership.${tool}Rule`),
         })),
       ],
     },

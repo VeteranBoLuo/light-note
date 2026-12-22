@@ -327,6 +327,7 @@
           <GuideArticleView
             v-if="activeGuide"
             :guide="activeGuide"
+            @ask="toggleAssistant"
           />
           <article v-else class="help-article-content" v-html="renderedContent"></article>
         </div>
@@ -613,6 +614,8 @@
     navigateToArticle(String(item.id), false, activeSectionName.value);
   }
   function articlePreview(item: HelpArticle) {
+    const guide = guides.value.find((entry) => entry.id === item.id);
+    if (guide) return guide.purpose;
     const text = stripHtml(item.content || '');
     return text.length > 140 ? `${text.slice(0, 140)}…` : text;
   }
@@ -812,7 +815,7 @@
       unavailableArticleId = '';
       resetToIntro(isAnswerSourceNavigation.value);
       const sectionName = routeSectionName();
-      if (sectionName === t('aiGuide.heading') && (checking || failure)) return;
+      if (sectionName === t('aiGuide.heading') && (checking.value || failure.value)) return;
       if (sectionName && !catalogGroups.value.some((group) => group.name === sectionName)) {
         navigateToSection('', true);
         message.warning(t('help.sectionUnavailable'));

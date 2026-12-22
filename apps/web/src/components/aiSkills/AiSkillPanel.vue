@@ -6,16 +6,16 @@
   >
     <div v-if="review" class="sectioncap">
       <h2><SvgIcon :src="icon.ai.ask" size="20"/>{{title}}</h2>
-      <ReviewQuota tool="resource" :remaining="resourceAllowance.remaining.value"/>
+      <ReviewQuota tool="resource" :remaining="remaining"/>
     </div>
     <header v-if="showHeader" class="ai-skill-panel__header">
       <span class="ai-skill-panel__icon" aria-hidden="true">
         <SvgIcon :src="panelIcon" size="20" />
       </span>
       <span>
-        <span v-if="scopeInHeader || resourceAllowance.remaining.value !== null" class="ai-skill-panel__title-row">
+        <span v-if="scopeInHeader || remaining !== null" class="ai-skill-panel__title-row">
           <strong>{{ title }}</strong>
-          <MemberToolAllowanceLink v-if="resourceAllowance.remaining.value !== null" tool="resource" :remaining="resourceAllowance.remaining.value" />
+          <MemberToolAllowanceLink v-if="remaining !== null" tool="resource" :remaining="remaining" />
           <small v-if="scopeInHeader" class="ai-skill-panel__count" role="status">{{ displayedScope }}</small>
         </span>
         <strong v-else>{{ title }}</strong>
@@ -23,6 +23,7 @@
       </span>
     </header>
 
+    <small v-if="!review && billingHint" class="ai-skill-panel__billing">{{ billingHint }}</small>
     <div v-if="displayedScope && !scopeInHeader" :class="resourceConversation ? 'resource-scope-row' : 'panel-output'">
       <span class="ai-skill-panel__scope" role="status">{{ displayedScope }}</span>
       <BButton v-if="scopeAction" type="text" size="small" :disabled="interactionDisabled" @click="runAction(scopeAction)">
@@ -30,7 +31,7 @@
       </BButton>
     </div>
 
-    <div v-if="!review && skillAvailable && (menuActions.length || (!showHeader && resourceAllowance.remaining.value !== null))" class="ai-skill-panel__action-section">
+    <div v-if="!review && skillAvailable && (menuActions.length || (!showHeader && remaining !== null))" class="ai-skill-panel__action-section">
       <span v-if="actionsLabel" class="ai-skill-panel__actions-label">{{ actionsLabel }}</span>
       <div class="ai-skill-panel__actions">
         <BTooltip
@@ -43,7 +44,7 @@
             {{ actionLabel(action) }}
           </BButton>
         </BTooltip>
-        <MemberToolAllowanceLink v-if="!showHeader && resourceAllowance.remaining.value !== null" class="ai-skill-panel__member-count" tool="resource" :remaining="resourceAllowance.remaining.value" />
+        <MemberToolAllowanceLink v-if="!showHeader && remaining !== null" class="ai-skill-panel__member-count" tool="resource" :remaining="remaining" />
       </div>
     </div>
 
@@ -215,6 +216,7 @@
     <template v-if="review && skillAvailable">
       <Teleport :to="review" :disabled="!inTurn">
         <div class="composerArea">
+          <small v-if="billingHint" class="ai-skill-panel__billing">{{ billingHint }}</small>
           <div class="composer">
             <BInput
               v-model:value="prompt"
@@ -287,6 +289,7 @@
   import { createAiSkillRequest, executeAiSkill, executeAiSkillStream } from '@/api/aiSkillApi';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import MemberToolAllowanceLink from '@/view/membership/MemberToolAllowanceLink.vue';
+  import { formatAiQuotaTokens, useAiQuotaStatus } from '@/composables/useAiQuotaStatus';
   import { useMemberToolRemaining } from '@/composables/useMemberToolRemaining';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -381,17 +384,17 @@
     error: [error: { code: string; message: string }];
     'result-action': [action: Record<string, unknown>, response: AiSkillResponse];
   }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const user = useUserStore();
   const resourceAnalysis = computed(() =>
     ['note.batch_summarize', 'note.batch_compare', 'search.summarize_selected', 'search.compare_selected'].includes(
       props.skillId,
     ),
   );
-  const resourceAllowance = useMemberToolRemaining(
-    'resource',
-    () => resourceAnalysis.value || props.surface === 'tag_detail',
-  );
+  const usesResourceAllowance = computed(() => resourceAnalysis.value || props.surface === 'tag_detail');
+  const resourceAllowance = useMemberToolRemaining('resource', () => usesResourceAllowance.value);
+  const remaining = computed(() => resourceAllowance.unavailable.value ? null : resourceAllowance.remaining.value);
+  const quota = useAiQuotaStatus({ autoLoad: false });
   const presets = computed(() => {
     const tag = props.surface === 'tag_detail';
     const compare = props.actions.find((action) => action.id === 'compare');
@@ -500,7 +503,7 @@
   );
   const visibleActions = computed(() => {
     if (props.explicitRun && resourceAnalysis.value && !loading.value &&
-        (response.value || hasResourceAnswer.value || resourceAllowance.remaining.value === 0)) return props.actions;
+        (response.value || hasResourceAnswer.value || remaining.value === 0)) return props.actions;
     const autoRunId = autoRunAction.value?.id;
     return autoRunId ? props.actions.filter((action) => action.id !== autoRunId) : props.actions;
   });
@@ -524,6 +527,35 @@
     });
   });
   const skillAvailable = computed(() => feature.available.value);
+  const showBilling = computed(() =>
+    skillAvailable.value && !feature.loading.value && !quota.loginRequired.value &&
+    !user.adminContext && !user.adminPreview && !user.visitorWorkspace &&
+    (usesResourceAllowance.value || props.skillId === 'help.answer'),
+  );
+  const showBalance = computed(() => showBilling.value && (
+    !usesResourceAllowance.value || remaining.value === 0 ||
+    (!resourceAllowance.unavailable.value && resourceAllowance.membershipActive.value === false)
+  ));
+  watch(showBalance, (visible) => {
+    if (visible) void quota.load();
+  }, { immediate: true });
+  const billingHint = computed(() => {
+    if (!showBilling.value) return '';
+    if (remaining.value != null && remaining.value > 0) return t('aiGuide.resourceFree');
+    if (!showBalance.value) return t('aiGuide.resourceDefault');
+    const rule = remaining.value === 0 ? t('aiGuide.resourceUsed') : t('toolbox.workbench.aiQuotaActualUsage');
+    if (quota.unavailable.value) return rule + ' · ' + t('aiGuide.unknown');
+    const status = quota.status.value;
+    if (!status || quota.loading.value) return rule;
+    if (status.exempt) return t('settings.ai.quotaUnlimited');
+    const available = status.availableRemaining ?? status.remaining;
+    const amount = formatAiQuotaTokens(available, locale.value);
+    const parts = [rule, t('aiGuide.available', { amount })];
+    if (status.pendingReservedTokens) {
+      parts.push(t('personCenter.aiQuotaSettling', { amount: formatAiQuotaTokens(status.pendingReservedTokens, locale.value) }));
+    }
+    return parts.join(' · ');
+  });
   const panelDisabled = computed(() => props.disabled || feature.loading.value || !skillAvailable.value);
   const interactionDisabled = computed(() => panelDisabled.value || loading.value);
   const promptInteractionDisabled = computed(() => interactionDisabled.value || props.promptDisabled);
@@ -600,10 +632,9 @@
         scopeSelector: props.scopeSelector,
         surface: props.surface,
       });
-      const usesResourceAllowance = props.surface === 'tag_detail' || resourceAnalysis.value;
       const executionOptions = {
         signal: requestController.signal,
-        dailyLimitConsent: usesResourceAllowance ? true : undefined,
+        dailyLimitConsent: usesResourceAllowance.value ? true : undefined,
       };
       const result = props.streaming
         ? await executeAiSkillStream(payload, {
@@ -623,7 +654,7 @@
         hasResourceAnswer.value = Boolean(result.threadId && result.sources.length);
         if (!input.question) emit('analysis', result);
       }
-      if (usesResourceAllowance) void resourceAllowance.refresh();
+
       if (skillId === 'tag.ask' || skillId === 'tag.analyze') {
         if (result.result?.kind === 'grounded_markdown') lastTagAnswer = result;
         if (skillId === 'tag.analyze') threads.delete(`tag.ask@${scopeKey.value}`);
@@ -678,7 +709,11 @@
       emit('error', failure);
       return null;
     } finally {
-      if (current === sequence) loading.value = false;
+      if (current === sequence) {
+        loading.value = false;
+        if (usesResourceAllowance.value) void resourceAllowance.refresh();
+        if (showBalance.value) void quota.load({ force: true });
+      }
       if (controller === requestController) controller = null;
     }
   }
@@ -873,6 +908,16 @@
     background: var(--card-background);
   }
 
+  .ai-skill-panel__billing {
+    display: block;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .composerArea .ai-skill-panel__billing {
+    margin-bottom: var(--ui-space-6, 6px);
+  }
   .ai-skill-panel__header {
     display: flex;
     flex: 0 0 auto;

@@ -6,7 +6,7 @@
           <label for="bookmark-editor-url">
             {{ $t('bookmarkMg.bookmarkUrl') }} <span class="required-mark">*</span>
           </label>
-          <MemberToolAllowanceLink v-if="remaining !== null" tool="bookmark" :remaining="remaining" />
+          <MemberToolAllowanceLink v-if="!unavailable && remaining !== null" tool="bookmark" :remaining="remaining" />
         </div>
         <div class="bookmark-url-row">
           <BInput
@@ -99,7 +99,9 @@
               $t('bookmarkMeta.undo')
             }}</BButton>
           </div>
-          <div v-else-if="!suggestions?.length" class="bookmark-ai-note">{{ $t('bookmarkEditor.aiHint') }}</div>
+          <div v-else-if="!suggestions?.length" class="bookmark-ai-note">
+            {{ $t(unavailable ? 'quickSave.aiCostHint' : remaining === 0 ? 'quickSave.aiQuotaHint' : membershipActive === false ? 'quickSave.aiPaidHint' : 'bookmarkEditor.aiHint') }}
+          </div>
           <!-- 编辑时:网页快照入口紧挨网址(快照存的就是该网址的正文),比原来藏在页面右上角更易发现 -->
           <BButton v-if="handleType === 'edit'" class="bookmark-snapshot-entry" @click="$emit('viewSnapshot')">
             <SvgIcon :src="icon.bookmarkManage.snapshot" size="14" color="currentColor" />
@@ -255,7 +257,7 @@
     { mobile: false, showActions: true },
   );
 
-  const { remaining, refresh } = useMemberToolRemaining('bookmark');
+  const { remaining, membershipActive, unavailable, refresh } = useMemberToolRemaining('bookmark');
   watch(() => props.generating, (busy, wasBusy) => {
     if (wasBusy && !busy) void refresh();
   });

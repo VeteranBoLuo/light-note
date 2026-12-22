@@ -10,6 +10,10 @@ function skillDomain(skillId: string) {
   return String(skillId || '').split('.')[0] || '';
 }
 
+export function isSkillEnabled(state: AiProductFeatureState, id: string) {
+  return state.kernelEnabled && state.skills[skillDomain(id)] === true && state.availableSkills.some((skill) => skill.id === id);
+}
+
 export async function loadFeatureState() {
   if (cachedState && Date.now() - cachedAt < CACHE_TTL_MS) return cachedState;
   if (pending) return pending;
@@ -36,12 +40,7 @@ export function useAiSkillAvailability(skillId: MaybeRefOrGetter<string>) {
   const available = computed(() => {
     if (!state.value) return true;
     const id = String(toValue(skillId) || '');
-    const domain = skillDomain(id);
-    return Boolean(
-      state.value.kernelEnabled &&
-      state.value.skills[domain] === true &&
-      state.value.availableSkills.some((skill) => skill.id === id),
-    );
+    return isSkillEnabled(state.value, id);
   });
 
   onMounted(async () => {

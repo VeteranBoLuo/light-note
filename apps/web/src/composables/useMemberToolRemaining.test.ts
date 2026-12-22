@@ -33,9 +33,11 @@ it.each([1, 2])('%i 个面板初始化和回答结算各读取一次，旧请求
   read.mockRejectedValueOnce(new Error('offline'));
   await panels[0].refresh();
   for (const panel of panels) expect(panel.remaining.value).toBe(8);
+  for (const panel of panels) expect(panel.unavailable.value).toBe(true);
   read.mockResolvedValueOnce(center(7));
   await panels[0].refresh();
   for (const panel of panels) expect(panel.remaining.value).toBe(7);
+  for (const panel of panels) expect(panel.unavailable.value).toBe(false);
   expect(read).toHaveBeenCalledTimes(4);
 });
 

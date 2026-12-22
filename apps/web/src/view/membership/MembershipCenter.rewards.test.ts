@@ -8,6 +8,9 @@ import MembershipCenter from './MembershipCenter.vue';
 const api = vi.hoisted(() => ({
   getMembershipCenter: vi.fn(), claimDailyMemberAi: vi.fn(), getManor: vi.fn(), runManorCommand: vi.fn(),
 }));
+vi.mock('@/components/personCenter/help/guideArticles', () => ({
+  useGuideArticles: () => ({ guides: { value: [{ id: 'ai-guide-tag' }] } }),
+}));
 vi.mock('@/api/membershipApi', () => api);
 vi.mock('@/api/manorApi', () => api);
 const user = reactive({ id: 'owner', role: 'user', adminContext: false });
@@ -119,6 +122,8 @@ it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', asyn
   document.dispatchEvent(new Event('visibilitychange'));
   expect(host.textContent).toContain(zh.membership.signIn);
   expect(host.querySelector('.member-error, .offer-price strong')).toBeNull();
+  expect(host.textContent).not.toContain(zh.aiGuide.heading);
+  expect(host.textContent).toContain(zh.membership.resourceRule);
   expect(api.getMembershipCenter).not.toHaveBeenCalled();
   host.querySelector<HTMLButtonElement>('.hero-buy')!.click();
   expect(device.openAuthModal).toHaveBeenCalledWith('登录', 'preview_guide', '/membership?from=store');
@@ -188,4 +193,16 @@ it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫�
   device.isMobile = false;
   await nextTick();
   expect(host.querySelector('output')).toBeNull();
+});
+
+it('会员分别展示已用完与仍可用次数，并告知转扣规则和帮助入口', async () => {
+  api.getMembershipCenter.mockResolvedValue({
+    ...offer, active: true, aiClaimed: true, remaining: { bookmark: 2, workshop: 1, resource: 0 },
+  });
+  api.getManor.mockResolvedValue({ state: { adopted: false } });
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelector('.tool.exhausted')?.textContent).toContain(zh.membership.resource));
+  expect(host.querySelectorAll('.tool.exhausted')).toHaveLength(1);
+  expect(host.textContent).toContain(zh.membership.resourceFallback);
+  expect(host.textContent).toContain(zh.aiGuide.heading);
 });

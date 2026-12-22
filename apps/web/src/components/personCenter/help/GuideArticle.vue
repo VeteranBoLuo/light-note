@@ -18,19 +18,37 @@
         >{{ guide.fee }}</div
       >
     </div>
+    <BButton class="guide-action" type="primary" size="small" @click="openEntry">
+      {{ l(guide.scene.key + 'Action') }}
+    </BButton>
   </article>
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import { useRouter } from 'vue-router';
+  import useInboxStore from '@/store/inbox';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import type { GuideArticle } from './guideArticles';
-  defineProps<{ guide: GuideArticle }>();
+  const props = defineProps<{ guide: GuideArticle }>();
+  const emit = defineEmits<{ ask: [] }>();
+  const router = useRouter();
+  const inbox = useInboxStore();
+  function openEntry() {
+    const { target } = props.guide.scene;
+    if (target === 'quick-note') return inbox.openQuickCapture('note');
+    if (target === 'help-ask') return emit('ask');
+    void router.push(target);
+  }
   const { t } = useI18n();
   const l = (key: string) => t('aiGuide.' + key);
 </script>
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
+  .guide-action {
+    margin-top: .ui-space(18px) [];
+  }
   .ai-guide {
     max-width: .ui-layout(860px) [];
     margin: auto;

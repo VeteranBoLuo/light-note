@@ -1,12 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp, nextTick, reactive } from 'vue';
-import { useGuideArticles } from './guideArticles';
+import zh from '@/i18n/locales/zh-CN';
+import en from '@/i18n/locales/en-US';
+import { guideArticle, useGuideArticles } from './guideArticles';
 
 const user = reactive({ id: 'A', role: 'user', adminPreview: false });
 const read = vi.fn();
 vi.mock('@/store/useUser', () => ({ default: () => user }));
 vi.mock('@/utils/authStorage', () => ({ getAdminContextToken: () => '' }));
-vi.mock('@/composables/useAiSkillAvailability', () => ({ loadFeatureState: () => read() }));
+vi.mock('@/api/aiSkillApi', () => ({ getAiSkillsConfig: vi.fn() }));
+vi.mock(import('@/composables/useAiSkillAvailability'), async (original) => ({
+  ...(await original()),
+  loadFeatureState: () => read(),
+}));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const state = {
   kernelEnabled: true,
@@ -76,4 +82,46 @@ it('断网不发请求，恢复后可重新加载', async () => {
   window.dispatchEvent(new Event('online'));
   await nextTick();
   expect(view.guides.value).toHaveLength(2);
+});
+
+it('笔记关闭不影响其他领域，未开放的能力不出现在目录中', async () => {
+  const ids = ['note.explain_excerpt', 'tag.ask', 'search.compare_selected', 'search.summarize_selected', 'file.summarize', 'todo.breakdown'];
+  read.mockResolvedValue({
+    kernelEnabled: true,
+    skills: { note: false, tag: true, search: true, file: true, bookmark: true },
+    availableSkills: ids.map(id => ({ id })),
+  });
+  const { guides } = await mount();
+  expect(guides.value.map(g => g.scene.target)).toEqual(['/search', '/manage/tagMg', '/cloudSpace']);
+  expect(guides.value[0].fee).toBe('aiGuide.resourceFee');
+  expect(guides.value[1].fee).toBe('aiGuide.resourceFee');
+  expect(guides.value[2].fee).toBe('aiGuide.pageFee');
+});
+
+it.each(['search.summarize_selected', 'search.compare_selected'])('仅开启 %s 时不引导用户进入不可用的对比操作', async (id) => {
+  read.mockResolvedValue({ kernelEnabled: true, skills: { search: true }, availableSkills: [{ id }] });
+  const { guides } = await mount();
+  expect(guides.value).toHaveLength(0);
+});
+
+it('中英文指南都有入口、可搜索的操作说明和对应计费规则', async () => {
+  const ids = ['note.transform_text', 'note.explain_excerpt', 'note.batch_summarize', 'bookmark.parse_url',
+    'file.summarize', 'tag.ask', 'todo.breakdown', 'search.compare_selected', 'help.answer'];
+  read.mockResolvedValue({
+    kernelEnabled: true,
+    skills: Object.fromEntries(ids.map(id => [id.split('.')[0], true])),
+    availableSkills: [...ids, 'search.summarize_selected'].map(id => ({ id })),
+  });
+  const { guides } = await mount();
+  expect(guides.value.map(g => g.scene.skillId).sort()).toEqual(ids.sort());
+  for (const { scene } of guides.value) {
+    for (const strings of [zh.aiGuide, en.aiGuide]) {
+      const article = guideArticle(scene, key => strings[key as keyof typeof strings]);
+      expect(strings[`${scene.key}Action`]).toBeTruthy();
+      expect(article.steps.flat().every(Boolean)).toBe(true);
+      expect(article.content).toContain(article.steps[1][1]);
+      expect(article.content).toContain(strings[scene.fee]);
+      expect(article.content).not.toContain('undefined');
+    }
+  }
 });

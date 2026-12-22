@@ -30,6 +30,7 @@
         </header>
         <div class="selection-body">
           <blockquote>{{ selection.text }}</blockquote>
+          <small class="selection-cost">{{ t('toolbox.workbench.aiQuotaActualUsage') }}</small>
           <div class="selection-tools">
             <BButton
               v-for="op in operations"
@@ -302,6 +303,10 @@
     overflow-y: auto;
     overscroll-behavior-y: contain;
     padding: var(--ui-space-12, 12px);
+  }
+  .selection-cost {
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
   }
   .selection-body > * {
     flex-shrink: 0;
