@@ -58,6 +58,7 @@ export interface DirectRecall {
 export interface DirectPage {
   serverTime?: number;
   recalls?: DirectRecall[];
+  deletedIds?: string[];
   refreshRequired?: boolean;
   peer: DirectPeer;
   items: DirectMessage[];

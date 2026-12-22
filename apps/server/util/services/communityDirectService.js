@@ -435,7 +435,7 @@ export async function directMessages({ user, peerId, input = {}, env = process.e
       rows.reverse();
     }
   }
-  // 当前页以外仍可能有已加载的消息或引用。增量同步只返回撤回标识和时间。
+  // 当前页以外仍可能有已加载的消息或引用。本人删除与双方可见的撤回分别同步。
   if (input.recallsSince != null) {
     const since = Number(input.recallsSince);
     if (!Number.isSafeInteger(since) || since <= 0) throw invalid();
@@ -448,7 +448,15 @@ export async function directMessages({ user, peerId, input = {}, env = process.e
       [thread.id, new Date(start), p.me],
     );
     result.recalls = changes.slice(0, 200);
-    result.refreshRequired = changes.length > 200;
+    const [removed] = await db.query(
+      `SELECT m.public_id AS publicId FROM community_direct_message_deletions d
+       JOIN community_direct_messages m ON m.id=d.message_id
+       WHERE d.owner_public_id=? AND d.deleted_at>=? AND m.thread_id=?
+       ORDER BY d.deleted_at DESC LIMIT 201`,
+      [p.me, new Date(start), thread.id],
+    );
+    result.deletedIds = removed.slice(0, 200).map((row) => row.publicId);
+    result.refreshRequired = changes.length > 200 || removed.length > 200;
   }
   const files = await filesByMessage(db, rows);
   result.items = rows.map((row) => message(row, p, files));
@@ -861,7 +869,7 @@ export async function deleteDirectMessage({ user, peerId, messagePublicId, env =
     );
     if (!target) throw unavailable();
     const [removed] = await c.query(
-      'INSERT IGNORE INTO community_direct_message_deletions (message_id,owner_public_id) VALUES (?,?)',
+      'INSERT IGNORE INTO community_direct_message_deletions (message_id,owner_public_id,deleted_at) VALUES (?,?,NOW(3))',
       [target.id, p.me],
     );
     if (removed.affectedRows && !target.recalledAt && target.sender === p.target) {

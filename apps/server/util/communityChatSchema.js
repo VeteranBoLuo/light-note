@@ -560,6 +560,7 @@ export async function ensureCommunityDirectSchema() {
       '20261207_community_direct_message_actions.sql',
       '20261207_community_chat_message_batches.sql',
       '20261215_community_direct_recall.sql',
+      '20261222_community_direct_deletion_sync.sql',
     ]) {
       const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
       for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {

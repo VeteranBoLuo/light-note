@@ -4831,3 +4831,8 @@ WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
     AND index_name='idx_annual_snapshot'),'') <> 'user_id,data_end,poster_hash'
 OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
   AND table_name='annual_report_archives' AND column_name='file_id') <> 1;
+
+SELECT 'community_direct_deletion_sync' AS check_name, 'missing owner deletion timeline' AS detail FROM DUAL
+WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+  FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_message_deletions'
+    AND index_name='idx_direct_deletion_sync'),'') <> 'owner_public_id,deleted_at';

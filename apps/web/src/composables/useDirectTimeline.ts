@@ -22,7 +22,7 @@ export function useDirectTimeline(
   viewport: Ref<HTMLElement | null>,
   content: Ref<HTMLElement | null>,
   realtime: () => boolean,
-  onRecalled?: (id: string, item?: DirectMessage) => void,
+  onUnavailable?: (id: string, item: DirectMessage | undefined, deleted: boolean) => void,
 ) {
   const unread = useCommunityChatUnread();
   const peer = ref<DirectPeer>(),
@@ -85,8 +85,16 @@ export function useDirectTimeline(
     if (visible() && lastSeen === through && items.value[items.value.length - 1]?.publicId !== through)
       void acknowledge();
   }
-  function mergeLatest(page: DirectPage) {
+  function mergeLatest(page: DirectPage, preserve: boolean) {
     const overlap = items.value.findIndex((m) => m.publicId === page.items[0]?.publicId);
+    // 最新一页已越过阅读窗口时走现有历史翻页，不把有缺口的两段拼到一起。
+    if (
+      preserve && overlap < 0 && page.hasOlder && items.value.length && page.items.length &&
+      !page.items.some((item) => item.publicId === items.value[0].publicId)
+    ) {
+      historical.value = true;
+      return;
+    }
     if (overlap < 0) {
       items.value = page.items;
       hasOlder.value = page.hasOlder;
@@ -120,13 +128,19 @@ export function useDirectTimeline(
       });
   }
   // 后台刷新时也更新已加载的历史页，同时阻止较早的分页响应重新显示原文。
-  function applyRecalls(changes: DirectRecall[]) {
+  function applyRecalls(changes: DirectRecall[], deletedIds: string[] = []) {
     const added = changes.filter(({ publicId }) => !recalls.has(publicId));
-    if (!added.length) return;
+    const removed = deletedIds.filter((id) => !deletedMessageIds.has(id));
+    if (!added.length && !removed.length) return;
     const anchor = messageViewport.shouldFollowLatest() ? null : messageViewport.captureMessageViewportAnchor();
     for (const { publicId, recalledAt } of added) {
       recalls.set(publicId, recalledAt);
-      onRecalled?.(publicId, items.value.find((item) => item.publicId === publicId));
+      onUnavailable?.(publicId, items.value.find((item) => item.publicId === publicId), false);
+    }
+    for (const id of removed) {
+      deletedMessageIds.add(id);
+      if (selected.value === id) selected.value = '';
+      onUnavailable?.(id, items.value.find((item) => item.publicId === id), true);
     }
     items.value = visibleMessages(items.value);
     void nextTick(() => {
@@ -136,10 +150,7 @@ export function useDirectTimeline(
     });
   }
   function removeMessage(publicId: string) {
-    deletedMessageIds.add(publicId);
-    items.value = visibleMessages(items.value);
-    if (selected.value === publicId) selected.value = '';
-    void nextTick(() => messageViewport.reconcileGeometry({ immediateFollow: true }));
+    applyRecalls([], [publicId]);
   }
   async function load(
     range: Range = {},
@@ -181,13 +192,13 @@ export function useDirectTimeline(
       for (const { publicId, recalledAt } of data.items) {
         if (recalledAt) changes.set(publicId, { publicId, recalledAt });
       }
-      applyRecalls([...changes.values()]);
+      applyRecalls([...changes.values()], data.deletedIds);
       const page = { ...data, items: visibleMessages(data.items) };
       if (restore && !page.items.some((item) => item.publicId === restore.publicId)) return loadLatestAfterMissingAnchor();
       peer.value = page.peer;
       failed.value = false;
       const latest = !range.around && !range.before && !range.after;
-      if (historical.value && (background || (latest && navigationAtStart !== navigation))) return;
+      if (historical.value && items.value.length && (background || (latest && navigationAtStart !== navigation))) return;
       // 恢复阅读位置后，后台刷新可能在当前消息之前补入更早的记录。
       const anchor = background && !messageViewport.shouldFollowLatest()
         ? messageViewport.captureMessageViewportAnchor()
@@ -210,7 +221,7 @@ export function useDirectTimeline(
       } else {
         if (!background) selected.value = '';
         historical.value = false;
-        mergeLatest(page);
+        mergeLatest(page, background && !messageViewport.shouldFollowLatest());
       }
       await nextTick();
       if (current.signal.aborted || !active || !viewport.value) return;

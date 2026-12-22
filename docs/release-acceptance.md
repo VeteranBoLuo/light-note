@@ -147,6 +147,8 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 同一入口执行[私聊撤回迁移](../apps/server/migrations/20261215_community_direct_recall.sql)，为已有消息补充可空的撤回时间和会话内撤回索引。发布前验证双端撤回提示、撤回后的未读数和附件访问权限。回滚时保留撤回字段及过滤逻辑，防止旧版 API 再次返回已撤回内容。
 
+同一入口还执行[私信删除增量迁移](../apps/server/migrations/20261222_community_direct_deletion_sync.sql)，按本人和删除时间建索引，旧删除记录保留空时间。先升级 API，再发布 Web。同账号两端打开不同页，删除一条早期私信后，另一端应隐藏原文并清除引用，对方仍能查看。回滚可保留新增列和索引。
+
 ### 待办提醒暂停
 
 `20261113_todo_reminder_pauses.sql` 仅安装恢复期限表。待办工作区 Schema 安装入口在重启 API 前执行该迁移，`local:start` 同步登记并执行，`check:schema` 校验表与时间列。回滚时保留期限表，仍有效的暂停或积压须继续由支持暂停的版本处理。

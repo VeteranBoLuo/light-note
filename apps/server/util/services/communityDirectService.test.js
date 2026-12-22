@@ -47,6 +47,18 @@ vi.mock('../communityChat/realtimeBroker.js', async (original) => ({
 }));
 
 describe('私聊历史筛选', () => {
+  it('删除增量只按当前用户与当前会话查询，不作为撤回发送', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce([[peer]])
+      .mockResolvedValueOnce([[{ ...thread, databaseNow: new Date(12000) }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[{ publicId: clientRequestId }]]);
+    const page = await directMessages({ user, peerId, db: { query }, input: { recallsSince: 11000 } });
+    expect(page).toMatchObject({ deletedIds: [clientRequestId], recalls: [], refreshRequired: false });
+    expect(query).toHaveBeenLastCalledWith(expect.any(String), [mine, new Date(6000), thread.id]);
+  });
+
   it('文件名筛选只返回当前会话中匹配的附件，并保留过期状态', async () => {
     const file = { messageId: 55, publicId: attachment, fileName: '方案.txt', fileType: 'text/plain', fileSize: 30, availability: 'expired' };
     const query = vi.fn()

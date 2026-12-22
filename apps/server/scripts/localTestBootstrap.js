@@ -56,6 +56,7 @@ const migrations = [
   '20261207_community_direct_message_actions.sql',
   '20261207_community_chat_message_batches.sql',
   '20261215_community_direct_recall.sql',
+  '20261222_community_direct_deletion_sync.sql',
   '20261208_lifetime_membership.sql',
   '20261210_membership_chat_bubble.sql',
   '20261215_todo_member_recovery.sql',

@@ -228,3 +228,75 @@ it('翻看历史时撤回同步替换原文并清除引用，迟到的旧页不�
   expect(timeline.items.value[0].content).toBe('');
   expect(timeline.items.value[1].reply?.content).toBe('');
 });
+
+const directRow = (id: number) => ({
+  publicId: String(id), content: String(id), createdAt: '', attachments: [], isOwn: false,
+});
+
+it.each([39, 40, 41, 80])('离开底部时新增 %i 条保留阅读窗口，回最新页不拼接断层', async (count) => {
+  const { timeline, viewport } = await mountTimeline();
+  timeline.items.value = Array.from({ length: 80 }, (_, i) => directRow(i + 1));
+  timeline.onUserScrollIntent();
+  viewport.scrollTop = 230;
+  timeline.onScroll();
+  const items = Array.from({ length: 40 }, (_, i) => directRow(41 + count + i));
+  const response = { status: 200, msg: '', data: { peer: { userPublicId: 'peer' }, items, hasOlder: true } };
+  vi.mocked(getDirectMessages).mockResolvedValue(response);
+  await timeline.load({}, true);
+  expect(timeline.items.value[9].publicId).toBe('10');
+  expect(timeline.historical.value).toBe(count >= 40);
+  expect(timeline.items.value).toHaveLength(count < 40 ? 80 + count : 80);
+  await timeline.load();
+  expect(timeline.historical.value).toBe(false);
+  expect(timeline.items.value.slice(-40)).toEqual(items);
+  expect(new Set(timeline.items.value.map((row) => row.publicId)).size).toBe(timeline.items.value.length);
+});
+
+it('删除后从前一页补齐的消息与当前窗口重叠，仍在最新页', async () => {
+  const { timeline, viewport } = await mountTimeline();
+  timeline.items.value = Array.from({ length: 40 }, (_, i) => directRow(41 + i));
+  timeline.onUserScrollIntent();
+  viewport.scrollTop = 230;
+  timeline.onScroll();
+  const items = Array.from({ length: 40 }, (_, i) => directRow(40 + i));
+  vi.mocked(getDirectMessages).mockResolvedValueOnce({
+    status: 200, msg: '', data: { peer: { userPublicId: 'peer' }, items, hasOlder: true, deletedIds: ['80'] },
+  });
+  await timeline.load({}, true);
+  expect(timeline.historical.value).toBe(false);
+  expect(timeline.items.value).toEqual(items);
+});
+
+it('跨端仅本人删除同步到历史页、引用和选中项，旧分页不能恢复', async () => {
+  const { timeline } = await mountTimeline();
+  const original = directRow(1);
+  const reply = { ...directRow(2), reply: {
+    publicId: '1', status: 'active', content: '原文', authorName: '作者', hasImages: false,
+  } };
+  timeline.items.value = [original, reply, directRow(3)];
+  timeline.historical.value = true;
+  timeline.selected.value = '1';
+  vi.mocked(getDirectMessages).mockResolvedValueOnce({
+    status: 200, msg: '', data: { peer: {}, items: [], deletedIds: ['1', '3'] },
+  });
+  await timeline.load({}, true);
+  expect(timeline.selected.value).toBe('');
+  expect(timeline.items.value.map((row) => row.publicId)).toEqual(['2']);
+  expect(timeline.items.value[0].reply).toMatchObject({ status: 'unavailable', content: '' });
+  vi.mocked(getDirectMessages).mockResolvedValueOnce({
+    status: 200, msg: '', data: { peer: {}, items: [original] },
+  });
+  await timeline.load({ before: '2' });
+  expect(timeline.items.value.map((row) => row.publicId)).toEqual(['2']);
+});
+
+it('跟随最新时允许整页更新', async () => {
+  const { timeline } = await mountTimeline();
+  const items = Array.from({ length: 40 }, (_, i) => directRow(81 + i));
+  vi.mocked(getDirectMessages).mockResolvedValueOnce({
+    status: 200, msg: '', data: { peer: {}, items, hasOlder: true },
+  });
+  await timeline.load({}, true);
+  expect(timeline.items.value).toEqual(items);
+  expect(timeline.historical.value).toBe(false);
+});

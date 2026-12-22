@@ -328,7 +328,7 @@
     previewImage: [image: ChatImageViewerImage];
     previewFile: [attachment: CommunityChatAttachment, gallery: CommunityChatAttachment[]];
     reply: [target: CommunityChatMessageReply];
-    deleted: [publicId: string];
+    deleted: [publicId: string, attachmentIds: string[]];
     recall: [item: DirectMessage];
     recalled: [publicId: string, attachmentIds: string[]];
     clock: [serverTime: number];
@@ -347,12 +347,14 @@
   const {
     peer, items, busy, failed, hasOlder, historical, atBottom, followingLatest, selected, onScroll, onUserScrollIntent,
     scrollEnd, load, locate, beginSend, sent, removeMessage, applyRecalls, serverTime,
-  } = useDirectTimeline(`${user.id}:${user.role}`, props.peerId, viewport, lane, () => props.access.realtimeEnabled, (id, item) => {
+  } = useDirectTimeline(`${user.id}:${user.role}`, props.peerId, viewport, lane, () => props.access.realtimeEnabled, (id, item, deleted) => {
     if (mobileActionMessage.value?.publicId === id) {
       mobileActionMessage.value = undefined;
       mobileActionsOpen.value = false;
     }
-    emit('recalled', id, item?.attachments.map((a) => a.publicId) ?? []);
+    const files = item?.attachments.map((a) => a.publicId) ?? [];
+    if (deleted) emit('deleted', id, files);
+    else emit('recalled', id, files);
   });
   watch(serverTime, (time) => {
     if (time) emit('clock', time);
@@ -536,7 +538,6 @@
       if (!alive) return;
       if (response.status !== 200) throw new Error();
       removeMessage(publicId);
-      emit('deleted', publicId);
       void unread.refresh({ afterCurrent: true });
       message.success(t('communityChat.delete.success'));
     } catch {
