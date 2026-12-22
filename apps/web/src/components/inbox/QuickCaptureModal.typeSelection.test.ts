@@ -538,6 +538,8 @@ describe('通用入口的账号偏好', () => {
 describe('快速添加笔记重试', () => {
   it('响应丢失后的相同输入重试复用一次保存，继续添加相同正文是新操作', async () => {
     const saved = new Map<string, string>();
+    const closeError = vi.fn();
+    vi.mocked(message.error).mockReturnValueOnce(closeError);
     let loseResponse = true;
     vi.mocked(apiBasePost).mockImplementation(async (_url, body: any) => {
       const key = body.idempotencyKey || `unkeyed-${saved.size}`;
@@ -550,6 +552,7 @@ describe('快速添加笔记重试', () => {
     await clickSave(host);
     expect(host.querySelector('textarea')?.value).toBe('同一份资料');
     await clickSave(host);
+    expect(closeError).toHaveBeenCalledOnce();
     expect(saved.size).toBe(1);
     expect(noteRequests()[0].idempotencyKey).toBeTruthy();
     expect(noteRequests()[1].idempotencyKey).toBe(noteRequests()[0].idempotencyKey);

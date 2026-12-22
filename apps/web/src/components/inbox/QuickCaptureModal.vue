@@ -428,6 +428,7 @@
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import { createAiSkillRequest, executeAiSkill } from '@/api/aiSkillApi';
   import {
+    createQuickCaptureReceipt,
     discardQuickEditorDraft,
     quickCaptureOwner,
     readQuickEditorDraft,
@@ -482,7 +483,6 @@
     type TodoCreateInitialValues,
   } from '@/api/todoApi';
   import { createQuickTodoDraft, normalizeQuickTodoInitial } from '@/components/todo/todoDraftNormalizer';
-  import { generateUUID } from '@/utils/common';
   import type { ActionCaptureType } from '@/store/inbox';
   import icon from '@/config/icon';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
@@ -673,10 +673,18 @@
     },
     { flush: 'sync' },
   );
-  watch(captureType, cancelNaming, { flush: 'sync' });
+  let closeSaveError: (() => void) | undefined;
+  function dismissSaveError() {
+    closeSaveError?.();
+    closeSaveError = undefined;
+  }
+  watch(captureType, () => {
+    cancelNaming();
+    dismissSaveError();
+  }, { flush: 'sync' });
 
-  let noteOperation: { payload: string; key: string } | null = null;
-  let todoOperation: { payload: string; key: string } | null = null;
+  const noteOperation = createQuickCaptureReceipt('note');
+  const todoOperation = createQuickCaptureReceipt('todo');
   let captureGeneration = 0;
   let bookmarkPreflightController: AbortController | null = null;
   onBeforeUnmount(reset);
@@ -1055,7 +1063,7 @@
       cancelNaming();
       aiTitleRequestId.value = '';
       noteTitle.value = null;
-      noteOperation = null;
+      noteOperation.clear();
       uncertainNote.value = null;
     }
   }
@@ -1289,7 +1297,7 @@
       inboxSource: captureInboxSource.value,
       // 自动命名常与已有书签同名（同一网站的不同链接），按序号避让，避免第二条收藏直接失败。
       nameConflict: 'suffix',
-    });
+    }, { silent: true });
     if (generation !== captureGeneration) {
       throw Object.assign(new Error('Capture closed'), { code: 'CAPTURE_CANCELLED' });
     }
@@ -1314,14 +1322,9 @@
       addToInbox,
       inboxSource: captureInboxSource.value,
     };
-    // 同一输入重试时找回已提交结果，避免响应丢失后重复创建。
-    // 收据只保留在当前草稿内存中；关闭、继续添加或切号后结束本次操作。
-    const identity = JSON.stringify([captureOwner.value, payload]);
-    if (noteOperation?.payload !== identity) {
-      noteOperation = { payload: identity, key: `quick-capture:note:${generateUUID()}` };
-    }
+    const idempotencyKey = noteOperation.keyFor(captureOwner.value, payload);
     const requestTitleId = aiTitleRequestId.value;
-    const res = await apiBasePost('/api/note/addNote', { ...payload, idempotencyKey: noteOperation.key }).catch(
+    const res = await apiBasePost('/api/note/addNote', { ...payload, idempotencyKey }, { silent: true }).catch(
       (error) => {
         if (generation === captureGeneration) uncertainNote.value = { title: payload.title, content: payload.content };
         throw error;
@@ -1421,6 +1424,7 @@
     const addToInbox = queueChoices.value[kind];
     cancelNaming();
     if (blockGuestWrite('inbox-capture', t('inbox.guestPrompt'))) return;
+    dismissSaveError();
     submitting.value = true;
     try {
       const result =
@@ -1448,7 +1452,9 @@
       message.success(successText.value);
     } catch (error: any) {
       if (generation !== captureGeneration || error?.code === 'CAPTURE_CANCELLED') return;
-      if (error?.code !== 'BOOKMARK_URL_CANCELLED') message.error(error?.message || t('inbox.captureFailed'));
+      if (error?.code !== 'BOOKMARK_URL_CANCELLED') {
+        closeSaveError = message.error(error?.message || t('inbox.captureFailed'));
+      }
     } finally {
       if (generation === captureGeneration) submitting.value = false;
     }
@@ -1456,15 +1462,12 @@
 
   async function submitTodo(payload: TodoCreateInitialValues & { title: string }) {
     if (submitting.value || blockGuestWrite('todo-create', t('inbox.guestPrompt'))) return;
+    dismissSaveError();
     const generation = captureGeneration;
     submitting.value = true;
     try {
       const draft = normalizeQuickTodoInitial({ ...payload, ...todoContext.value });
-      const identity = JSON.stringify([captureOwner.value, draft]);
-      if (todoOperation?.payload !== identity) {
-        todoOperation = { payload: identity, key: generateUUID() };
-      }
-      const idempotencyKey = todoOperation.key;
+      const idempotencyKey = todoOperation.keyFor(captureOwner.value, draft);
       const preview = await previewTodoPlanV2(draft);
       if (generation !== captureGeneration) return;
       if (preview.status !== 200 || !preview.data?.previewHash) {
@@ -1491,7 +1494,7 @@
       message.success(successText.value);
     } catch (error: any) {
       if (generation !== captureGeneration) return;
-      message.error(error?.message || t('inbox.todoSaveFailed'));
+      closeSaveError = message.error(error?.message || t('inbox.todoSaveFailed'));
     } finally {
       if (generation === captureGeneration) submitting.value = false;
     }
@@ -1728,7 +1731,7 @@
   }
 
   function continueCapture() {
-    todoOperation = null;
+    todoOperation.clear();
     successText.value = '';
     capturedResource.value = null;
     // 分享内容已全部保存，之后手动添加的内容不再算作系统分享。
@@ -1762,6 +1765,7 @@
   }
 
   function reset() {
+    dismissSaveError();
     // 关闭弹窗即结束本次分享：未保存视为放弃，通知原生删除暂存（切换账号时已先行保留）。
     if (editorTransfer) discardQuickEditorDraft(editorTransfer.token, editorTransfer.owner);
     if (confirmingExit.value) Alert.destroy();
@@ -1793,8 +1797,8 @@
     folderChoices.value = [];
     foldersLoading.value = false;
     uncertainNote.value = null;
-    noteOperation = null;
-    todoOperation = null;
+    noteOperation.clear();
+    todoOperation.clear();
     content.value = '';
     files.value = [];
     pastedFileKeys.clear();

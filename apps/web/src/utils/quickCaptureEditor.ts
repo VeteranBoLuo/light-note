@@ -18,6 +18,23 @@ export function quickCaptureOwner(user: {
   return JSON.stringify([user.id, user.adminContext?.id, user.adminContext?.subjectUserId]);
 }
 
+// 每种草稿独立保留最后一次提交的键。只在同一账号重试相同内容时复用。
+export function createQuickCaptureReceipt(kind: 'note' | 'todo') {
+  let last: { identity: string; key: string } | undefined;
+  return {
+    keyFor(owner: string, payload: object) {
+      const identity = JSON.stringify([owner, payload]);
+      if (last?.identity !== identity) {
+        last = { identity, key: kind === 'note' ? `quick-capture:note:${generateUUID()}` : generateUUID() };
+      }
+      return last.key;
+    },
+    clear() {
+      last = undefined;
+    },
+  };
+}
+
 export function stageQuickEditorDraft(owner: string, draft: QuickEditorDraft) {
   active = { token: generateUUID(), owner, draft };
   try {

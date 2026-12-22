@@ -177,6 +177,7 @@ describe('快速添加 · 系统分享', () => {
         inboxSource: 'system_share',
         nameConflict: 'suffix',
       }),
+      { silent: true },
     );
     expect(completeAndroidShare).toHaveBeenCalledWith('a'.repeat(32));
     expect(buttonByText(host, zhCN.inbox.continueCapture)).toBeUndefined();
@@ -438,6 +439,7 @@ describe('快速添加 · 系统分享', () => {
     expect(apiBasePost).toHaveBeenCalledWith(
       '/api/note/addNote',
       expect.objectContaining({ content: '会议白板的说明', inboxSource: 'system_share' }),
+      { silent: true },
     );
     expect(completeAndroidShare).toHaveBeenCalledTimes(1);
     expect(buttonByText(host, zhCN.inbox.shareFinish)).toBeDefined();
