@@ -28,7 +28,8 @@ export const WEEKLY_REPORT_ITEM_LIMIT = 20;
 export const OWN_NOTE = `NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.note_id = n.id)
   AND NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.generated_directory_id = n.id)`;
 export const OWN_FILE = `NOT EXISTS (SELECT 1 FROM weekly_report_archives w WHERE w.file_id = f.id)
-  AND NOT EXISTS (SELECT 1 FROM annual_report_archives a WHERE a.file_id = f.id)`;
+  AND NOT EXISTS (SELECT 1 FROM annual_report_archives a WHERE a.file_id = f.id)
+  AND NOT EXISTS (SELECT 1 FROM weekly_report_previous_cards h WHERE h.file_id = f.id)`;
 
 const DAY_MS = 86_400_000;
 

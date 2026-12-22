@@ -32,7 +32,6 @@ export function isReportCard(card, maxBytes) {
 export async function saveReportBundle({
   userId,
   userRole,
-  existing,
   card,
   filename,
   folderName,
@@ -45,22 +44,18 @@ export async function saveReportBundle({
   record,
 }) {
   const quotaMB = await getUserSpaceMb(userId, userRole);
-  let objectKey;
-  let frozenUpload;
-  if (!existing?.fileId) {
-    const used = await getAccountedStorageBytes(pool, userId);
-    if (used + card.length > quotaMB * BYTES_PER_MB) {
-      throw archiveError('STORAGE_QUOTA_EXCEEDED', '云空间容量不足', 413);
-    }
-    objectKey = buildManagedCloudObjectKey(userId, filename);
-    // 先生成受生命周期管理的对象，再持有账号行锁。事务回滚的副本由现有清理任务回收。
-    await trackCloudUpload(pool, userId, objectKey);
-    frozenUpload = await freezeCloudUpload(pool, userId, objectKey, {
-      writePublishedObject: (key) => putObjectBodyToObs(key, card, 'image/png'),
-    });
-    if (frozenUpload.contentLength !== card.length)
-      throw archiveError('REPORT_CARD_STORAGE', '图片保存失败，请重试', 503);
+  const used = await getAccountedStorageBytes(pool, userId);
+  if (used + card.length > quotaMB * BYTES_PER_MB) {
+    throw archiveError('STORAGE_QUOTA_EXCEEDED', '云空间容量不足', 413);
   }
+  const objectKey = buildManagedCloudObjectKey(userId, filename);
+  // 先生成受生命周期管理的对象，再持有账号行锁。事务回滚的副本由现有清理任务回收。
+  await trackCloudUpload(pool, userId, objectKey);
+  const frozenUpload = await freezeCloudUpload(pool, userId, objectKey, {
+    writePublishedObject: (key) => putObjectBodyToObs(key, card, 'image/png'),
+  });
+  if (frozenUpload.contentLength !== card.length)
+    throw archiveError('REPORT_CARD_STORAGE', '图片保存失败，请重试', 503);
 
   const connection = await pool.getConnection();
   const effects = [];
@@ -77,22 +72,18 @@ export async function saveReportBundle({
       await connection.commit();
       return concurrentSave;
     }
-    fileId = current?.fileId;
-    if (!fileId) {
-      if (!frozenUpload) throw archiveError('REPORT_CARD_CHANGED', '原图片已移除，请重试保存', 409);
-      const folder = await ensureRootCloudFolder(connection, userId, folderName);
-      const file = await insertVerifiedCloudFile(connection, {
-        userId,
-        objectKey,
-        frozenUpload,
-        fileName: filename,
-        fileType: 'image/png',
-        folderId: folder.id,
-        quotaMB,
-      });
-      fileId = file.id;
-      await syncCloudImageById(connection, fileId);
-    }
+    const folder = await ensureRootCloudFolder(connection, userId, folderName);
+    const file = await insertVerifiedCloudFile(connection, {
+      userId,
+      objectKey,
+      frozenUpload,
+      fileName: filename,
+      fileType: 'image/png',
+      folderId: folder.id,
+      quotaMB,
+    });
+    fileId = file.id;
+    await syncCloudImageById(connection, fileId);
     let directoryId = null;
     if (draft) {
       const [[parent]] = await connection.query(
@@ -118,7 +109,7 @@ export async function saveReportBundle({
       });
       noteId = note.id;
     }
-    await record(connection, { noteId, fileId, directoryId });
+    await record(connection, { noteId, fileId, directoryId }, current);
     await connection.commit();
   } catch (error) {
     await connection.rollback().catch(() => {});

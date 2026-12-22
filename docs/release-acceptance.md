@@ -234,7 +234,7 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 上传冻结发布复用上述生命周期表，API 与文档 Worker 必须保留 `published/` 副本、冻结标记及原上传键的幂等映射。上线前验证同一签名重复 PUT 只改变暂存对象、容量按正式副本核算、旧客户端确认与回滚后清理；存量已入库对象不在启动时改写。回滚不能恢复将客户端可写对象直接入库的确认实现，也不能清空冻结标记后重新复制覆盖已发布对象。
 
-周报、年报的实时统计和通知任务都读取两张归档表。更新 API 或 Worker 前，先执行 [周报归档迁移](../apps/server/migrations/20261211_weekly_report_archives.sql) 和 [年报归档迁移](../apps/server/migrations/20261215_annual_report_archives.sql)，再通过 `check:schema`，同步现有的[周报帮助文章](../apps/server/migrations/20261211_weekly_report_archive_help.sql) 和[年报帮助文章](../apps/server/scripts/seedAnnualReportKnowledge.js)。回滚应用时保留已保存的笔记、卡片和归档记录。
+周报、年报的实时统计和通知任务都读取归档表和历史卡片记录。更新 API 或 Worker 前，先执行 [周报归档迁移](../apps/server/migrations/20261211_weekly_report_archives.sql) 和 [年报归档迁移](../apps/server/migrations/20261215_annual_report_archives.sql)，再执行[周报旧卡片迁移](../apps/server/migrations/20261222_weekly_report_previous_cards.sql)。新表只记录重建时保留的旧文件，无需回填。回滚保留该表。通过 `check:schema`，同步现有的[周报帮助文章](../apps/server/migrations/20261211_weekly_report_archive_help.sql) 和[年报帮助文章](../apps/server/scripts/seedAnnualReportKnowledge.js)。回滚应用时保留已保存的笔记、卡片和归档记录。
 
 2026 年报的[入口解除脚本](../scripts/lib/release-annual-report-hold.sh)随 API 部署执行。健康检查通过后，仅对内容校验一致的临时配置备份并解除屏蔽，验证站点响应已由 API 接管。切换失败时脚本尝试还原代理配置并中止发布，不会回退已启动的 API。核对年报入口和通知调度两项状态，回滚到旧开放规则前先恢复代理屏蔽。
 

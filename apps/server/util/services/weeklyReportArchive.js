@@ -9,10 +9,9 @@ function archiveError(code, message, status = 400) {
 
 async function readArchive(database, userId, start) {
   const [[row]] = await database.query(
-    `SELECT n.id AS noteId, n.del_flag AS trashed, f.id AS fileId
+    `SELECT n.id AS noteId, n.del_flag AS trashed, w.file_id AS fileId
        FROM weekly_report_archives w
        LEFT JOIN note n ON n.id = w.note_id AND n.create_by = w.user_id
-       LEFT JOIN files f ON f.id = w.file_id AND f.create_by = w.user_id AND f.del_flag = 0
       WHERE w.user_id = ? AND w.week_start = ?`,
     [userId, start],
   );
@@ -53,7 +52,6 @@ export async function saveWeeklyReportArchive({ userId, userRole, input, card })
   return saveReportBundle({
     userId,
     userRole,
-    existing,
     card,
     filename,
     folderName: '周报',
@@ -63,12 +61,19 @@ export async function saveWeeklyReportArchive({ userId, userRole, input, card })
     linkLabel: english ? 'Weekly report card' : '查看本周周报卡',
     readCurrent: (connection) => readArchive(connection, userId, start),
     replay: savedNote,
-    record: (connection, { noteId, fileId, directoryId }) =>
-      connection.query(
+    record: async (connection, { noteId, fileId, directoryId }, previous) => {
+      // 硬删除笔记后重新归档，保留旧图的生成来源，避免它重新计入用户上传量。
+      if (previous?.fileId) {
+        await connection.query('INSERT INTO weekly_report_previous_cards (file_id, user_id) VALUES (?, ?)', [
+          previous.fileId, userId,
+        ]);
+      }
+      await connection.query(
         `INSERT INTO weekly_report_archives (user_id, week_start, note_id, file_id, generated_directory_id)
        VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE note_id = VALUES(note_id), file_id = VALUES(file_id),
          generated_directory_id = COALESCE(VALUES(generated_directory_id), generated_directory_id)`,
         [userId, start, noteId, fileId, directoryId],
-      ),
+      );
+    },
   });
 }

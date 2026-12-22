@@ -105,6 +105,7 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     for (const path of [
       '../tag_db.sql',
       '../migrations/20261211_weekly_report_archives.sql',
+      '../migrations/20261222_weekly_report_previous_cards.sql',
       '../migrations/20261215_annual_report_archives.sql',
       '../migrations/20260722_note_resource_refs.sql',
       '../migrations/20260708_growth.sql',
@@ -412,6 +413,24 @@ describe.skipIf(!socketPath)('成长周报真实 MySQL / HTTP 联调', () => {
     expect((await save('新草稿')).data.replayed).toBe(true);
     const [[after]] = await state.db.query('SELECT content FROM note WHERE id=?', [a.data.noteId]);
     expect(after.content).toBe('手动编辑');
+    await state.db.query('UPDATE note SET del_flag=1 WHERE id=?', [a.data.noteId]);
+    expect((await save('不可覆盖')).status).toBe(409);
+    await state.db.query('DELETE FROM note WHERE id=?', [a.data.noteId]);
+    await state.db.query('UPDATE files SET del_flag=1 WHERE id=?', [record.fileId]);
+    const [first, second] = await Promise.all([save('重新生成'), save('重新生成')]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(first.data.noteId).toBe(second.data.noteId);
+    const [[rebuilt]] = await state.db.query(
+      'SELECT n.content, w.file_id AS fileId FROM weekly_report_archives w JOIN note n ON n.id=w.note_id WHERE w.note_id=?',
+      [first.data.noteId],
+    );
+    expect(rebuilt.fileId).not.toBe(record.fileId);
+    expect(rebuilt.content).toContain('重新生成');
+    expect(rebuilt.content).toContain('/cloudSpace?fileId=' + rebuilt.fileId);
+    await state.db.query('UPDATE files SET del_flag=0 WHERE id=?', [record.fileId]);
+    const [cards] = await state.db.query('SELECT id FROM files WHERE id IN (?) AND del_flag=0', [[record.fileId, rebuilt.fileId]]);
+    expect(cards).toHaveLength(2);
+    expect(await report()).toMatchObject({ notes: before.notes, files: before.files, items: before.items });
   });
 
   it.skipIf(realObs)('年度海报并发去重，拒绝笔记草稿，定稿后独立保存', async () => {

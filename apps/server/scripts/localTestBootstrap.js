@@ -62,6 +62,7 @@ const migrations = [
   '20261215_todo_member_recovery.sql',
   '20261210_note_share_owner_copy.sql',
   '20261211_weekly_report_archives.sql',
+  '20261222_weekly_report_previous_cards.sql',
   '20261215_annual_report_archives.sql',
   '20261216_ai_capability_controls.sql',
   '20261216_ai_help_daily.sql',

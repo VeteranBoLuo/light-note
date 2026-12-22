@@ -4832,6 +4832,12 @@ WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
 OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
   AND table_name='annual_report_archives' AND column_name='file_id') <> 1;
 
+SELECT 'weekly_report_previous_cards' AS check_name, 'missing previous card ownership' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+  AND table_name='weekly_report_previous_cards' AND column_name IN ('file_id','user_id')) <> 2
+OR NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE()
+  AND table_name='weekly_report_previous_cards' AND index_name='PRIMARY' AND column_name='file_id');
+
 SELECT 'community_direct_deletion_sync' AS check_name, 'missing owner deletion timeline' AS detail FROM DUAL
 WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
   FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='community_direct_message_deletions'

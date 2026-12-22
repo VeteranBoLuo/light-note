@@ -44,6 +44,7 @@ const DIRECT_DELETE_TABLES = Object.freeze([
   ['organize_ai_tag_batches', 'user_id'],
   ['workbench_daily_briefs', 'user_id'],
   ['weekly_report_archives', 'user_id'],
+  ['weekly_report_previous_cards', 'user_id'],
   ['annual_report_archives', 'user_id'],
   ['onboarding_seed_resources', 'user_id'],
   ['growth_events', 'user_id'],

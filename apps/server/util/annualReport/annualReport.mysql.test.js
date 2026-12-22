@@ -54,6 +54,7 @@ describe.skipIf(!socketPath)('年度报告真实 MySQL 聚合', () => {
     for (const path of [
       '../../tag_db.sql',
       '../../migrations/20261211_weekly_report_archives.sql',
+      '../../migrations/20261222_weekly_report_previous_cards.sql',
       '../../migrations/20261215_annual_report_archives.sql',
       '../../migrations/20260708_growth.sql',
       '../../migrations/20260715_todo_action_center.sql',
