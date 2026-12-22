@@ -21,6 +21,8 @@ export const listInbox = (params: {
   type: 'all' | InboxResourceType;
   keyword: string;
   sort: 'newest' | 'oldest';
+  limit: number;
+  afterId?: string;
 }) => apiBasePost('/api/inbox/list', params, { silent: true });
 
 export const countInbox = () => apiBasePost('/api/inbox/count', {}, { silent: true });

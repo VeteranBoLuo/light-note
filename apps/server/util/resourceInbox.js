@@ -122,6 +122,18 @@ export async function listInboxResources(db, { userId, ...input } = {}) {
   const { type, sort, keyword, paginated, limit, offset, view, includeTotal } = normalizeInboxListOptions(input);
   const where = [`i.user_id = ?`, `i.status = 'pending'`];
   const params = [ownerId];
+  // Web 连续翻页按时间和主键定位，避免前页被整理后偏移跳项；工具仍使用原有的 offset 游标。
+  const byId = paginated && input.afterId !== undefined;
+  if (byId && input.afterId !== null) {
+    if (typeof input.afterId !== 'string' || !input.afterId || input.afterId.length > 255) throw inboxListError();
+    const [[anchor]] = await db.query(
+      'SELECT CAST(create_time AS CHAR) AS collected FROM resource_inbox WHERE user_id = ? AND id = ?',
+      [ownerId, input.afterId],
+    );
+    if (!anchor) throw inboxListError();
+    where.push(`(i.create_time, i.id) ${sort === 'oldest' ? '>' : '<'} (?, ?)`);
+    params.push(anchor.collected, input.afterId);
+  }
   if (input.excludeOnboardingSeeds === true) {
     where.push(`NOT EXISTS(SELECT 1 FROM onboarding_seed_resources seed
       WHERE seed.user_id=i.user_id AND seed.resource_type=i.resource_type AND seed.resource_id=i.resource_id)`);
@@ -149,7 +161,7 @@ export async function listInboxResources(db, { userId, ...input } = {}) {
           i.source, i.create_time AS collectedAt,
           r.title, r.summary, r.detail, r.file_size AS fileSize, r.resource_create_time AS resourceCreatedAt`;
   const fromParams = [ownerId, ownerId, ownerId, ...params];
-  const pageSql = `SELECT ${selectedFields}
+  const pageSql = `SELECT ${byId ? 'i.id AS queueId, ' : ''}${selectedFields}
        ${fromSql}
       ORDER BY ${INBOX_SORT_SQL[sort]}${paginated ? ' LIMIT ? OFFSET ?' : ''}`;
   const pageParams = paginated ? [...fromParams, limit + 1, offset] : fromParams;
@@ -161,14 +173,14 @@ export async function listInboxResources(db, { userId, ...input } = {}) {
   const hasMore = paginated && rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return {
-    items: page.map((item) => ({
+    items: page.map(({ queueId, ...item }) => ({
       ...item,
       resourceType: normalizeResourceType(item.resourceType) || item.resourceType,
       resourceId: String(item.resourceId),
       title: item.title || '未命名资源',
     })),
     total: includeTotal ? Number(countResult?.[0]?.[0]?.total || 0) : page.length,
-    nextCursor: hasMore ? encodeOffsetCursor(INBOX_PAGE_CURSOR_SCOPE, offset + page.length) : null,
+    nextCursor: hasMore ? (byId ? page.at(-1).queueId : encodeOffsetCursor(INBOX_PAGE_CURSOR_SCOPE, offset + page.length)) : null,
     ...(counts || {}),
   };
 }

@@ -42,6 +42,9 @@ export default defineStore('inbox', {
     todoDueWeekTotal: 0,
     typeTotals: { bookmark: 0, note: 0, file: 0 } as TypeTotals,
     items: [] as InboxItem[],
+    nextCursor: '',
+    loadingMore: false,
+    listQuery: '',
     total: 0,
     loading: false,
     loadFailed: false,
@@ -88,6 +91,10 @@ export default defineStore('inbox', {
       this.todoDueWeekTotal = 0;
       this.typeTotals = { bookmark: 0, note: 0, file: 0 };
       this.items = [];
+      this.loading = false;
+      this.loadingMore = false;
+      this.listQuery = '';
+      this.nextCursor = '';
       this.total = 0;
       this.selectedKeys = [];
       this.quickCaptureVisible = false;
@@ -151,26 +158,37 @@ export default defineStore('inbox', {
     },
     // silent: 下拉刷新等场景不进 loading,避免旧列表被骨架屏替换。
     // 失败时不需要特殊处理 loadFailed —— 页面对"有数据 + 失败"已渲染为顶部横幅并保留列表。
-    async refreshList(options: { silent?: boolean } = {}) {
+    async refreshList(options: { silent?: boolean; append?: boolean } = {}) {
+      const type = this.filterType === 'todo' ? 'all' : this.filterType;
+      const sort = this.sort === 'oldest' ? 'oldest' : 'newest';
+      const keyword = this.keyword;
+      const query = JSON.stringify([type, sort, keyword]);
+      const afterId = options.append ? this.nextCursor : undefined;
+      if (options.append && (!afterId || this.listQuery !== query || this.loadingMore || this.loading)) return false;
       const requestId = ++this.requestId;
-      if (!options.silent) this.loading = true;
+      this.loadingMore = !!afterId;
+      this.loading = !afterId && !options.silent;
+      if (!afterId) this.nextCursor = '';
       this.loadFailed = false;
       try {
-        // 待办与待整理曾共用工具栏状态，运行时可能把待办排序值 `due` 串进来。
-        // 这里保留最后一道契约保护：待整理接口永远只发送自身支持的排序枚举。
-        const sort = this.sort === 'oldest' ? 'oldest' : 'newest';
-        const res = await listInbox({
-          type: this.filterType === 'todo' ? 'all' : this.filterType,
-          keyword: this.keyword,
-          sort,
-        });
+        const res = await listInbox({ type, keyword, sort, limit: 50, afterId });
         if (requestId !== this.requestId) return false;
-        if (res.status !== 200) {
+        if (res.status !== 200 || !Array.isArray(res.data?.items)) {
+          if (res.status === 400) this.nextCursor = '';
           this.loadFailed = true;
           return false;
         }
-        this.items = Array.isArray(res.data?.items) ? res.data.items : [];
-        this.total = Number(res.data?.total || 0);
+        const page: InboxItem[] = res.data.items;
+        if (afterId) {
+          const seen = new Set(this.items.map(this.resourceKey));
+          this.items.push(...page.filter((item) => !seen.has(this.resourceKey(item))));
+        } else {
+          this.items = page;
+          this.selectedKeys = [];
+        }
+        this.listQuery = query;
+        this.nextCursor = res.data.nextCursor || '';
+        this.total = this.items.length;
         this.pendingTotal = Number(res.data?.pendingTotal || 0);
         this.todoPendingTotal = Number(res.data?.todoPendingTotal || 0);
         this.actionTotal = Number(res.data?.actionTotal || this.pendingTotal + this.todoPendingTotal);
@@ -178,14 +196,19 @@ export default defineStore('inbox', {
         this.typeTotals = res.data?.typeTotals || { bookmark: 0, note: 0, file: 0 };
         this.countReady = true;
         this.countFailed = false;
-        this.selectedKeys = [];
         return true;
-      } catch {
-        // 前后端灰度发布或网络失败时保留当前列表，并吞掉组件生命周期中的未处理异常。
-        if (requestId === this.requestId) this.loadFailed = true;
+      } catch (error) {
+        if (requestId === this.requestId) {
+          this.loadFailed = true;
+          // 游标行被彻底删除时从首页重试，网络错误仍可重取当前页。
+          if ((error as { response?: { status?: number } })?.response?.status === 400) this.nextCursor = '';
+        }
         return false;
       } finally {
-        if (requestId === this.requestId) this.loading = false;
+        if (requestId === this.requestId) {
+          this.loading = false;
+          this.loadingMore = false;
+        }
       }
     },
     async complete(items: InboxResourceRef[]) {

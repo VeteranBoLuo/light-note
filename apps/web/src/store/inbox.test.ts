@@ -187,6 +187,22 @@ describe('inbox store', () => {
     expect(store.selectedKeys).toEqual(['note:50']);
   });
 
+  it('批量完成途中切号，旧响应不再继续提交或清理新账号的选择', async () => {
+    const store = useInboxStore();
+    store.resetForOwner('a');
+    const items = Array.from({ length: 51 }, (_, i) => ({ resourceType: 'note' as const, resourceId: String(i) }));
+    let finish!: (result: unknown) => void;
+    completeInbox.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = store.complete(items);
+    store.resetForOwner('b');
+    store.selectedKeys = ['note:new'];
+    finish({ status: 200, data: { completed: 50 } });
+    expect(await pending).toBeNull();
+    expect(completeInbox).toHaveBeenCalledOnce();
+    expect(listInbox).not.toHaveBeenCalled();
+    expect(store.selectedKeys).toEqual(['note:new']);
+  });
+
   it('全选超过 50 项时按后端上限分批完成并只刷新一次', async () => {
     const store = useInboxStore();
     const items = Array.from({ length: 51 }, (_, index) => ({
@@ -371,5 +387,64 @@ describe('inbox store', () => {
       expect(store.countReady).toBe(true);
       expect(store.countFailed).toBe(true);
     });
+  });
+});
+
+describe('待整理分页', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+  });
+  const rows = Array.from({ length: 51 }, (_, index) => ({ resourceType: 'note', resourceId: String(index) }));
+  it('加载更多保留勾选、去重，失败可重试，切换筛选从首页重新开始', async () => {
+    const inbox = useInboxStore();
+    listInbox.mockResolvedValueOnce(successList(rows.slice(0, 50), { nextCursor: 'last' }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(successList(rows.slice(49)))
+      .mockResolvedValueOnce(successList([]));
+    await inbox.refreshList();
+    inbox.selectedKeys = ['note:0'];
+    expect(await inbox.refreshList({ append: true })).toBe(false);
+    expect(inbox.items).toHaveLength(50);
+    expect(await inbox.refreshList({ append: true })).toBe(true);
+    expect(listInbox).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 50, afterId: 'last' }));
+    expect(inbox.items).toHaveLength(51);
+    expect(inbox.selectedKeys).toEqual(['note:0']);
+    expect(inbox.nextCursor).toBe('');
+    inbox.keyword = '另一个筛选';
+    await inbox.refreshList();
+    expect(listInbox).toHaveBeenLastCalledWith(expect.objectContaining({ afterId: undefined }));
+    expect(inbox.items).toEqual([]);
+    expect(inbox.selectedKeys).toEqual([]);
+  });
+  it('游标失效时保留已加载项，允许重新拉取首页', async () => {
+    const inbox = useInboxStore();
+    listInbox.mockResolvedValueOnce(successList(rows.slice(0, 50), { nextCursor: 'removed' }))
+      .mockRejectedValueOnce({ response: { status: 400 } })
+      .mockResolvedValueOnce(successList(rows.slice(1)));
+    await inbox.refreshList();
+    expect(await inbox.refreshList({ append: true })).toBe(false);
+    expect(inbox.items).toHaveLength(50);
+    expect(inbox.nextCursor).toBe('');
+    expect(await inbox.refreshList()).toBe(true);
+    expect(inbox.items[0].resourceId).toBe('1');
+  });
+  it('旧的追加请求不能覆盖新筛选，切换账号会清空翻页状态', async () => {
+    const inbox = useInboxStore();
+    let finish!: (page: unknown) => void;
+    listInbox.mockResolvedValueOnce(successList(rows.slice(0, 50), { nextCursor: 'last' }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(successList([], { nextCursor: 'other' }));
+    await inbox.refreshList();
+    const pending = inbox.refreshList({ append: true });
+    inbox.keyword = 'new';
+    await inbox.refreshList();
+    finish(successList(rows.slice(50)));
+    await pending;
+    expect(inbox.items).toEqual([]);
+    expect(inbox.nextCursor).toBe('other');
+    inbox.resetForOwner('b');
+    expect(inbox.nextCursor).toBe('');
+    expect(inbox.loadingMore).toBe(false);
   });
 });

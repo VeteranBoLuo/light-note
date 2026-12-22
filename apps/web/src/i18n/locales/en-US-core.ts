@@ -4799,6 +4799,8 @@ export default {
     locateFailed: 'Could not locate the file. Please retry.',
     locateFile: 'Locate file',
     alreadyCompleted: 'Already organized.',
+    loadMoreResources: 'Load more resources',
+    selectLoaded: 'Select all {count} loaded items',
     completeRetry: 'Could not confirm the result. Please retry.',
     returnTodoUnavailable: 'This task was deleted or is unavailable.',
     openResource: 'Open',

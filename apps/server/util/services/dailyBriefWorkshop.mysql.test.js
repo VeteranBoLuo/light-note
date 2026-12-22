@@ -139,6 +139,27 @@ describe.skipIf(!socketPath)('简报工坊待处理状态 SQL（隔离 MySQL）'
       ...values,
     });
   };
+  it.each(['oldest', 'newest'])('待整理 %s 同秒跨页，前页已处理也不跳项或越权', async (sort) => {
+    const options = { userId: 'owner', sort, limit: 50, afterId: null, includeTotal: false };
+    const page = (afterId) => listInboxResources(db, { ...options, afterId });
+    expect((await page(null)).nextCursor).toBeNull();
+    const ids = Array.from({ length: 51 }, (_, i) => String(i).padStart(3, '0'));
+    await db.query('INSERT INTO note (id,create_by,title) VALUES ?', [ids.map((id) => [id, 'owner', id])]);
+    await db.query('INSERT INTO resource_inbox VALUES ?', [
+      ids.map((id) => [id, 'owner', 'note', id, 'pending', 'manual', '2026-10-22']),
+    ]);
+    const first = await page(null);
+    expect(first.items).toHaveLength(50);
+    expect(first.items[0]).not.toHaveProperty('queueId');
+    expect(first.nextCursor).toBe(sort === 'oldest' ? '049' : '001');
+    await db.query("UPDATE resource_inbox SET status='completed' WHERE id=?", [first.items[0].resourceId]);
+    const last = await page(first.nextCursor);
+    expect(last.nextCursor).toBeNull();
+    expect(last.items.map((item) => item.resourceId)).toEqual([sort === 'oldest' ? '050' : '000']);
+    await expect(listInboxResources(db, { ...options, userId: 'other', afterId: first.nextCursor }))
+      .rejects.toMatchObject({ code: 'INBOX_LIST_PARAMS_INVALID' });
+  });
+
   it('注册赠送的三类资料、待办与整理关系不触发建议；用户新增同名资料后正常切换', async () => {
     const personalCalendar = dailyBriefServiceInternals.resolveCalendar(
       { timezone: 'Asia/Shanghai', locale: 'zh-CN' },

@@ -34,7 +34,7 @@
       @sort="toggleMobileResourceSort"
       @filter="cycleMobileResourceFilter"
       @cancel-selection="leaveResourceSelection"
-      @complete-selected="completeSelected"
+      @complete-selected="completeResources()"
       @delete-selected="confirmDelete(selectedItems, true)"
     />
 
@@ -531,7 +531,7 @@
             :indeterminate="someItemsSelected"
             @update:model-value="toggleSelectAll"
           >
-            {{ t('inbox.selectAll', { count: inbox.items.length }) }}
+            {{ t('inbox.selectLoaded', { count: inbox.items.length }) }}
           </BCheckbox>
           <div class="inbox-batch__actions">
             <span>{{ t('inbox.selectedCount', { count: selectedItems.length }) }}</span>
@@ -544,7 +544,7 @@
               type="primary"
               :disabled="!selectedItems.length || hasPendingOperation || resourceRangeSelection.selecting"
               :loading="batchCompleting"
-              @click="completeSelected"
+              @click="completeResources()"
             >
               {{ t('inbox.completeSelected') }}
             </BButton>
@@ -562,7 +562,10 @@
 
         <section v-if="pageLoadFailed && hasPageResult" class="inbox-error-banner">
           <span>{{ t('inbox.loadFailedDesc') }}</span>
-          <BButton size="small" @click="refreshList()">{{ t('inbox.retry') }}</BButton>
+          <BButton
+            size="small"
+            @click="!isTodoFocused && inbox.nextCursor ? inbox.refreshList({ append: true }) : refreshList()"
+          >{{ t('inbox.retry') }}</BButton>
         </section>
 
         <section
@@ -858,7 +861,7 @@
                     <InboxItem
                       :item="action.item"
                       :selectable="!usesExplicitResourceSelection || resourceSelectionMode"
-                      :selected="inbox.selectedKeys.includes(inbox.resourceKey(action.item))"
+                      :selected="selectedResourceKeys.has(action.key)"
                       :inspected="
                         (bookmark.isDesktop || resourceInspectorOpen) &&
                         activeInspectedInboxKey === inbox.resourceKey(action.item)
@@ -873,7 +876,7 @@
                       @update:swipe-open="updateResourceSwipe(action.item, $event)"
                       @select="toggleSelected(action.item, $event)"
                       @open="handleInboxItemOpen(action.item)"
-                      @complete="completeOne(action.item)"
+                      @complete="completeResources(action.item)"
                       @delete="confirmDelete([action.item])"
                     />
                   </div>
@@ -899,6 +902,12 @@
                   />
                 </template>
               </div>
+              <BButton
+                v-if="!isTodoFocused && inbox.nextCursor"
+                :loading="inbox.loadingMore"
+                :disabled="hasPendingOperation || pageLoading"
+                @click="inbox.refreshList({ append: true })"
+              >{{ t('inbox.loadMoreResources') }}</BButton>
               <BButton
                 v-if="isTodoFocused && displayedTodoView !== 'list' && todo.nextCursor"
                 :inert="todoResultsStale || todo.refreshing || undefined"
@@ -991,7 +1000,7 @@
                   type="secondary"
                   :disabled="hasPendingOperation || resourceSelectionMode"
                   :loading="completingKey === inbox.resourceKey(inspectedInboxItem)"
-                  @click="completeOne(inspectedInboxItem)"
+                  @click="completeResources(inspectedInboxItem)"
                 >
                   {{ t('inbox.complete') }}
                 </BButton>
@@ -1721,8 +1730,9 @@
     return embedded.value ? resolveResourceFilter(route.query.resourceType) : resolveRequestedFilter(route.query.tab);
   }
 
+  const selectedResourceKeys = computed(() => new Set(inbox.selectedKeys));
   const selectedItems = computed(() =>
-    inbox.items.filter((item) => inbox.selectedKeys.includes(inbox.resourceKey(item))),
+    inbox.items.filter((item) => selectedResourceKeys.value.has(inbox.resourceKey(item))),
   );
   const inspectedInboxItem = computed(
     () => inbox.items.find((item) => inbox.resourceKey(item) === inspectedInboxKey.value) || inbox.items[0] || null,
@@ -2908,35 +2918,32 @@
       });
     }
   }
-  async function completeOne(item: InboxItemType) {
+  async function completeResources(item?: InboxItemType) {
     if (hasPendingOperation.value || blockGuestWrite('inbox-complete', t('inbox.guestPrompt'))) return;
-    completingKey.value = inbox.resourceKey(item);
-    openSwipeResourceKey.value = '';
+    const items = item ? [item] : [...selectedItems.value];
+    if (!items.length) return;
+    const owner = inbox.ownerId;
+    if (item) {
+      completingKey.value = inbox.resourceKey(item);
+      openSwipeResourceKey.value = '';
+    } else {
+      batchCompleting.value = true;
+    }
     try {
-      const completed = await inbox.complete([item]);
+      const completed = await inbox.complete(items);
+      if (owner !== inbox.ownerId) return;
       if (completed === null) return message.warning(t('inbox.completeRetry'));
-      if (completed) recordOperation(OPERATION_LOG_MAP.inbox.completeOne);
-      message.success(t(completed ? 'inbox.completedSuccess' : 'inbox.alreadyCompleted'));
+      if (completed) {
+        recordOperation(item
+          ? OPERATION_LOG_MAP.inbox.completeOne
+          : { ...OPERATION_LOG_MAP.inbox.completeBatch, operation: `批量整理完成【${completed}项】` });
+      }
+      const label = item ? 'inbox.completedSuccess' : 'inbox.completedCount';
+      message.success(completed ? t(label, { count: completed }) : t('inbox.alreadyCompleted'));
+      if (!item && usesExplicitResourceSelection.value) leaveResourceSelection();
       await nextTick(updateScrollFade);
     } finally {
       completingKey.value = '';
-    }
-  }
-  async function completeSelected() {
-    if (hasPendingOperation.value || blockGuestWrite('inbox-complete', t('inbox.guestPrompt'))) return;
-    const selected = [...selectedItems.value];
-    if (!selected.length) return;
-    batchCompleting.value = true;
-    try {
-      const completed = await inbox.complete(selected);
-      if (completed === null) return message.warning(t('inbox.completeRetry'));
-      if (completed) {
-        recordOperation({ ...OPERATION_LOG_MAP.inbox.completeBatch, operation: `批量整理完成【${completed}项】` });
-      }
-      message.success(completed ? t('inbox.completedCount', { count: completed }) : t('inbox.alreadyCompleted'));
-      if (usesExplicitResourceSelection.value) leaveResourceSelection();
-      await nextTick(updateScrollFade);
-    } finally {
       batchCompleting.value = false;
     }
   }

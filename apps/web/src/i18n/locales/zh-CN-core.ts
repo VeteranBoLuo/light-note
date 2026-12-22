@@ -4608,6 +4608,8 @@ export default {
     locateFailed: '暂时无法定位文件，请重试。',
     locateFile: '重新定位',
     alreadyCompleted: '资料已处理。',
+    loadMoreResources: '加载更多资料',
+    selectLoaded: '全选已加载的 {count} 项',
     completeRetry: '未能确认整理结果，请重试。',
     returnTodoUnavailable: '这条待办已删除或无法访问。',
     openResource: '打开',

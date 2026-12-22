@@ -220,6 +220,13 @@ describe('inboxHandle 写事务', () => {
     );
   });
 
+  it('仅转发 Web 分页条件，不允许请求改写账号或选择内部投影', async () => {
+    await listInbox({ user: { id: 'u1' }, body: { userId: 'u2', limit: 50, afterId: 'a', view: 'summary' } }, mockRes());
+    expect(listInboxResources).toHaveBeenCalledWith(expect.anything(), {
+      userId: 'u1', limit: 50, afterId: 'a', includeTotal: false,
+    });
+  });
+
   it('非法筛选或排序由共享 Service 拒绝', async () => {
     const error = new Error('无效的筛选或排序参数');
     error.code = 'INBOX_LIST_PARAMS_INVALID';

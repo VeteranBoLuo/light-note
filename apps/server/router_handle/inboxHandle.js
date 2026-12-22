@@ -66,6 +66,7 @@ export async function listInbox(req, res) {
       type: req.body?.type,
       sort: req.body?.sort,
       keyword: req.body?.keyword,
+      ...(req.body?.limit !== undefined && { limit: req.body.limit, afterId: req.body.afterId ?? null }),
       includeTotal: false,
     });
     const counts = await withActionCounts(
