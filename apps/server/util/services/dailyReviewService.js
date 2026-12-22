@@ -375,17 +375,24 @@ export async function ensureDailyReviewToday(
   { calendar = null, db = pool, idFactory = () => insertData({}).id, loadCandidates = loadDailyReviewCandidates } = {},
 ) {
   const ownerId = normalizeUserId(userId);
-  // 必须在事务外解析日历。InnoDB REPEATABLE READ 下，事务内的普通偏好查询会先建立
-  // consistent snapshot；并发首次生成的输家即使随后用 FOR UPDATE 看见赢家 session，
-  // 再普通读取 items 仍可能停留在赢家提交前的空快照。
+  // 事务内首次普通读取必须在唯一键竞争结束后，避免提前固定看不到新条目的快照。
   const accountCalendar = await resolveCalendar(ownerId, calendar, db);
+  const ensureOnce = () => ensureDailyReviewTransaction(ownerId, accountCalendar, db, idFactory, loadCandidates);
+  try {
+    return await ensureOnce();
+  } catch (error) {
+    if (error?.code !== 'ER_LOCK_DEADLOCK') throw error;
+    return ensureOnce();
+  }
+}
+
+async function ensureDailyReviewTransaction(ownerId, accountCalendar, db, idFactory, loadCandidates) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
     const date = dateFromCalendar(accountCalendar);
     const sessionId = idFactory();
-    // 先竞争唯一键，再做锁定读；避免对不存在的 (user_id, review_date) 先加 gap lock，
-    // 使两个首次 ensure 互相等待甚至死锁。
+    // 先插入，避免对尚不存在的当日会话加间隙锁。
     let inserted = false;
     try {
       await connection.query(
@@ -400,8 +407,8 @@ export async function ensureDailyReviewToday(
     }
     let session = null;
     if (!inserted) {
-      // 唯一键竞争后的锁定读是 current read，可以读取已经提交的赢家及其条目。
-      session = await findSession(connection, ownerId, date, { forUpdate: true });
+      // 重复键已等到创建事务提交。复用会话无需把多个读者持有的共享锁升级成排他锁。
+      session = await findSession(connection, ownerId, date);
       if (!session) throw new DailyReviewError('DAILY_REVIEW_CONCURRENT_STATE_LOST', 409);
     } else {
       const loadedCandidates = await loadCandidates({

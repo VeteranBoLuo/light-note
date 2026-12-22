@@ -282,7 +282,7 @@ describe('daily review read and ensure', () => {
     expect(connection.release).toHaveBeenCalledTimes(1);
   });
 
-  it('并发 ensure 输家在 INSERT IGNORE 后锁读赢家，不再生成或改写固定列表', async () => {
+  it('并发 ensure 遇到重复键后直接读取已提交的会话，不升级锁或改写列表', async () => {
     const connection = createConnection(async (sql) => {
       if (sql.includes('INSERT INTO daily_content_review_sessions')) {
         throw Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' });
@@ -304,10 +304,24 @@ describe('daily review read and ensure', () => {
     });
 
     expect(connection.query.mock.calls[0][0]).toContain('INSERT INTO daily_content_review_sessions');
-    expect(connection.query.mock.calls[1][0]).toContain('FOR UPDATE');
+    expect(connection.query.mock.calls[1][0]).not.toContain('FOR UPDATE');
     expect(loadCandidates).not.toHaveBeenCalled();
     expect(review.timezone).toBe('Asia/Tokyo');
     expect(review.session.id).toBe(sessionId);
+  });
+
+  it('死锁回滚并释放连接后仅重试一次，连续死锁交给调用方处理', async () => {
+    const error = Object.assign(new Error('deadlock'), { code: 'ER_LOCK_DEADLOCK' });
+    const first = createConnection(async () => { throw error; });
+    const second = createConnection(async () => { throw error; });
+    const db = { getConnection: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second) };
+
+    await expect(ensureDailyReviewToday('user-1', { calendar, db })).rejects.toBe(error);
+    expect(db.getConnection).toHaveBeenCalledTimes(2);
+    expect(first.rollback).toHaveBeenCalledBefore(first.release);
+    expect(first.release).toHaveBeenCalledBefore(second.beginTransaction);
+    expect(second.rollback).toHaveBeenCalledOnce();
+    expect(second.release).toHaveBeenCalledOnce();
   });
 
   it('候选生成异常会回滚且不提交', async () => {

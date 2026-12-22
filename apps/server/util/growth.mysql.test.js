@@ -33,6 +33,7 @@ vi.mock('./growthAchievementState.js', () => ({
 }));
 vi.mock('./notification.js', () => ({ createNotification: vi.fn() }));
 
+const { ensureDailyReviewToday } = await import('./services/dailyReviewService.js');
 const { claimDailyMemberAi } = await import('./membershipCenter.js');
 const { creditAiBonusTokens } = await import('./aiBonusWallet.js');
 const { awardCreate, checkin, grantExp, getGrowth, useProtectCard } = await import('./growth.js');
@@ -87,6 +88,40 @@ describe.skipIf(!socketPath)('成长经验并发与账本（隔离 MySQL）', ()
       user_id VARCHAR(64), task_key VARCHAR(64), status VARCHAR(16), completed_at DATETIME,
       claimed_at DATETIME, PRIMARY KEY(user_id,task_key)) ENGINE=InnoDB`);
     await state.db.query('CREATE TABLE user (id VARCHAR(64) PRIMARY KEY, preferences JSON) ENGINE=InnoDB');
+  });
+
+  it('每日回顾并发首次生成、重复打开与空回顾均复用同一份有序快照', async () => {
+    const db = state.db;
+    await db.query(await readFile(new URL('../migrations/20260901_daily_review.sql', import.meta.url), 'utf8'));
+    await db.query(`
+      CREATE TABLE note (id VARCHAR(64),title VARCHAR(64),create_by VARCHAR(64),del_flag INT DEFAULT 0,create_time DATETIME)
+        DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      CREATE TABLE files (id INT,file_name VARCHAR(64),create_by VARCHAR(64),del_flag INT,create_time DATETIME)
+        DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      CREATE TABLE bookmark (id VARCHAR(64),name VARCHAR(64),url TEXT,user_id VARCHAR(64),del_flag INT,create_time DATETIME)
+        DEFAULT CHARSET=utf8;
+      CREATE TABLE tag (id VARCHAR(64),name VARCHAR(64),user_id VARCHAR(64),del_flag INT) DEFAULT CHARSET=utf8;
+      CREATE TABLE resource_tag_relations (tag_id VARCHAR(64),user_id VARCHAR(64),resource_type VARCHAR(16),resource_id VARCHAR(64))
+        DEFAULT CHARSET=utf8`);
+    await db.query("INSERT INTO note (id,title,create_by) VALUES ('a','A',?),('b','B',?)", [userId, userId]);
+    for (const ids of [['b', 'a'], []]) {
+      const loadCandidates = vi.fn(async () => ids.map((resourceId) => ({
+        resourceType: 'note', resourceId, resourceDate: '2025-01-01', reasonCode: 'buried',
+      })));
+      const owner = ids.length ? userId : 'empty';
+      const ensure = () => ensureDailyReviewToday(owner, { calendar, db, loadCandidates, idFactory: randomUUID });
+      let snapshot;
+      for (let round = 0; round < 3; round++) {
+        const results = await Promise.allSettled(Array.from({ length: 6 }, ensure));
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason;
+          snapshot ??= result.value;
+          expect(result.value).toEqual(snapshot);
+          expect(result.value.items.map((item) => item.resourceId)).toEqual(ids);
+        }
+      }
+      expect(loadCandidates).toHaveBeenCalledOnce();
+    }
   });
 
   beforeEach(async () => {
