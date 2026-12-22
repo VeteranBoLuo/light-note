@@ -295,8 +295,11 @@ export const login = async (req, res) => {
     const sid = await issueLoginSession(req, res, result[0], Boolean(rememberMe));
     const userInfo = await queryUserInfoById(result[0].id);
     res.send(resultData({ ...sanitizeUser(userInfo), sid }));
-  } catch (e) {
-    res.send(resultData(null, 400, L(req, '客户端请求异常：', 'Bad request: ') + e.message));
+  } catch (error) {
+    console.error('[login] 登录失败 code=%s', stableAgentErrorCode(error));
+    return res.send(
+      resultData(null, 500, L(req, '登录暂时失败，请稍后重试', 'Sign-in failed. Please try again later.')),
+    );
   }
 };
 

@@ -72,6 +72,7 @@ describe('登录设备会话归并', () => {
   it('同一稳定设备再次登录时原子替换旧 session', async () => {
     const connection = createConnection();
     connection.query
+      .mockResolvedValueOnce([[{ id: 'user-1' }]])
       .mockResolvedValueOnce([[{ sid: 'old-sid-a' }, { sid: 'old-sid-b' }]])
       .mockResolvedValueOnce([{}])
       .mockResolvedValueOnce([{}]);
@@ -88,16 +89,36 @@ describe('登录设备会话归并', () => {
 
     expect(result.sid).toMatch(/^[a-f0-9]{64}$/);
     expect(connection.beginTransaction).toHaveBeenCalledTimes(1);
-    expect(connection.query.mock.calls[0][0]).toContain('device_key = ?');
-    expect(connection.query.mock.calls[0][0]).toContain('FOR UPDATE');
-    expect(connection.query.mock.calls[0][1]).toEqual([
+    expect(connection.query.mock.calls[0]).toEqual([expect.stringContaining('FOR UPDATE'), ['user-1']]);
+    expect(connection.query.mock.calls[1][1]).toEqual([
       'user-1',
       getSessionDeviceKey('3f3cf0c1-8b0f-45c5-b52a-b6d5ed5da8ef'),
     ]);
-    expect(connection.query.mock.calls[1][0]).toContain('DELETE FROM user_sessions');
-    expect(connection.query.mock.calls[2][0]).toContain('device_key');
+    expect(connection.query.mock.calls[2]).toEqual([
+      expect.stringContaining('DELETE FROM user_sessions'),
+      [['old-sid-a', 'old-sid-b'], 'user-1'],
+    ]);
+    expect(connection.query.mock.calls[3][0]).toContain('device_key');
     expect(connection.commit).toHaveBeenCalledTimes(1);
     expect(connection.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('替换设备会话时插入失败，整笔回滚并释放账号锁，不降级签发', async () => {
+    const connection = createConnection();
+    const failure = Object.assign(new Error('insert failed'), { code: 'ER_LOCK_WAIT_TIMEOUT' });
+    connection.query
+      .mockResolvedValueOnce([[{ id: 'user-1' }]])
+      .mockResolvedValueOnce([[{ sid: 'previous' }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockRejectedValueOnce(failure);
+    getConnection.mockResolvedValueOnce(connection);
+    await expect(
+      createSession({ userId: 'user-1', deviceId: 'device-1234567890', maxAgeMs: 1000 }),
+    ).rejects.toBe(failure);
+    expect(connection.rollback).toHaveBeenCalledOnce();
+    expect(connection.commit).not.toHaveBeenCalled();
+    expect(connection.release).toHaveBeenCalledOnce();
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('无稳定设备标识的兼容客户端维持普通会话创建', async () => {

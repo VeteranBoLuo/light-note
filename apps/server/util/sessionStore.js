@@ -43,35 +43,40 @@ async function createDeviceBoundSession({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    if (validateAccount) {
-      const [[account]] = await connection.query('SELECT * FROM user WHERE id = ? LIMIT 1 FOR UPDATE', [userId]);
-      await validateAccount(account);
-    }
-    // 索引 idx_user_sessions_user_device_key 让同一账号同一设备的登录串行化。
-    // 历史版本可能已经留下多条同设备会话，所以先整体替换而不是只 UPDATE 第一条。
-    const [existingRows] = deviceKey
-      ? await connection.query(
-          `SELECT sid FROM user_sessions
-       WHERE user_id = ? AND device_key = ?
-       FOR UPDATE`,
-          [userId, deviceKey],
-        )
-      : [[]];
-    if (existingRows.length) {
-      await connection.query('DELETE FROM user_sessions WHERE user_id = ? AND device_key = ?', [userId, deviceKey]);
-    }
-    if (deviceKey)
+    // 先按账号主键串行签发。首次登录没有设备行可锁，按设备范围加锁会与并发插入互相等待。
+    const [[account]] = await connection.query(
+      validateAccount
+        ? 'SELECT * FROM user WHERE id = ? LIMIT 1 FOR UPDATE'
+        : 'SELECT id FROM user WHERE id = ? FOR UPDATE',
+      [userId],
+    );
+    if (validateAccount) await validateAccount(account);
+    if (!account) throw new Error('登录账号不存在');
+
+    if (deviceKey) {
+      // 拿到账号锁后再读旧会话，只按主键删除，兼容历史同设备多条记录。
+      const [existingRows] = await connection.query(
+        'SELECT sid FROM user_sessions WHERE user_id = ? AND device_key = ?',
+        [userId, deviceKey],
+      );
+      if (existingRows.length) {
+        await connection.query('DELETE FROM user_sessions WHERE sid IN (?) AND user_id = ?', [
+          existingRows.map((row) => row.sid),
+          userId,
+        ]);
+      }
       await connection.query(
         `INSERT INTO user_sessions (sid, user_id, role, expires_at, ip, user_agent, device_key)
        VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?, ?, ?)`,
         [sid, userId, role || 'visitor', maxAgeSeconds, ip, userAgent, deviceKey],
       );
-    else
+    } else {
       await connection.query(
         `INSERT INTO user_sessions (sid, user_id, role, expires_at, ip, user_agent)
        VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?, ?)`,
         [sid, userId, role || 'visitor', maxAgeSeconds, ip, userAgent],
       );
+    }
     await connection.commit();
   } catch (error) {
     try {

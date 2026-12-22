@@ -71,6 +71,7 @@ vi.mock('../util/extensionAuth.js', () => ({
 await import('../util/common.js');
 const {
   configPassword,
+  login,
   verifyCode,
   authorizeExtension,
   exchangeExtensionAuthorization,
@@ -89,6 +90,25 @@ function mockRes() {
 function compactSql(sql) {
   return String(sql).replace(/\s+/g, ' ').trim();
 }
+
+it('登录时会话签发失败不向客户端暴露数据库错误，也不重复签发', async () => {
+  query.mockReset().mockResolvedValueOnce([[{ id: 'user-1', role: 'user', login_password_set: 1 }]]);
+  verifyPassword.mockReset().mockResolvedValueOnce(true);
+  issueLoginSession
+    .mockReset()
+    .mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'ER_LOCK_DEADLOCK' }));
+  const res = mockRes();
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await login({ body: { email: 'fixture@example.com' }, headers: {} }, res);
+    expect(issueLoginSession).toHaveBeenCalledOnce();
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 500, data: null }));
+    expect(res.send.mock.calls[0][0].msg).not.toMatch(/internal detail|ER_LOCK_DEADLOCK/);
+    expect(log).toHaveBeenCalledWith(expect.any(String), 'ER_LOCK_DEADLOCK');
+  } finally {
+    log.mockRestore();
+  }
+});
 
 describe('浏览器插件授权 handler', () => {
   beforeEach(() => {

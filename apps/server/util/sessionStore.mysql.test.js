@@ -3,7 +3,7 @@ import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../db/index.js', () => ({ default: {} }));
 import dbProxy from '../db/index.js';
-import { createSession, getSession } from './sessionStore.js';
+import { createSession, getSession, getSessionDeviceKey, listUserSessions } from './sessionStore.js';
 
 const socketPath = process.env.LIGHTNOTE_TEST_MYSQL_SOCKET;
 const schema = `session_authority_${randomUUID().replaceAll('-', '')}`;
@@ -27,7 +27,7 @@ describe.skipIf(!socketPath)('会话撤销与续期（隔离 MySQL）', () => {
         expires_at DATETIME, create_time DATETIME DEFAULT CURRENT_TIMESTAMP, last_active_time DATETIME DEFAULT CURRENT_TIMESTAMP,
         ip VARCHAR(255), user_agent TEXT, device_key VARCHAR(64), INDEX(user_id,device_key)
       ) ENGINE=InnoDB;
-      INSERT INTO user VALUES ('owner',NULL,'original')`);
+      INSERT INTO user VALUES ('owner',NULL,'original'),('other',NULL,'original')`);
   });
   beforeEach(async () => {
     await db.query(`DELETE FROM user_sessions;
@@ -40,6 +40,33 @@ describe.skipIf(!socketPath)('会话撤销与续期（隔离 MySQL）', () => {
       if (created) await admin.query(`DROP DATABASE ${schema}`);
     } finally {
       await admin?.end();
+    }
+  });
+  it('并发首次登录和再次登录均成功，同设备只留一个新会话，不同设备与账号相互独立', async () => {
+    // 先建好四条连接，避免建连耗时把首次登录变成串行调用。
+    const connections = await Promise.all(Array.from({ length: 4 }, () => db.getConnection()));
+    connections.forEach((connection) => connection.release());
+    const phone = randomUUID();
+    const desktop = randomUUID();
+    const issue = (userId, deviceId) => createSession({ userId, deviceId, role: 'user', maxAgeMs: 60_000 });
+    for (let round = 0; round < 2; round++) {
+      const results = await Promise.allSettled([
+        issue('owner', phone),
+        issue('owner', phone),
+        issue('owner', desktop),
+        issue('other', phone),
+      ]);
+      expect(results.map((r) => r.reason?.code || r.status)).toEqual(Array(4).fill('fulfilled'));
+      const [first, second, pc, other] = results.map((r) => r.value.sid);
+      const sessions = await listUserSessions('owner');
+      expect(sessions).toHaveLength(3);
+      const active = (deviceId) => sessions.find((s) => s.device_key === getSessionDeviceKey(deviceId))?.sid;
+      expect([first, second].includes(active(phone))).toBe(true);
+      expect(active(desktop) === pc).toBe(true);
+      expect(sessions.some((s) => s.sid === 'sid')).toBe(true);
+      const independent = await listUserSessions('other');
+      expect(independent).toHaveLength(1);
+      expect(independent[0].sid === other).toBe(true);
     }
   });
   it('一分钟内只确认不写，超过一分钟才续期，同秒重复访问不误退出', async () => {
