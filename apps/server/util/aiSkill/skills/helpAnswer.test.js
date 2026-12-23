@@ -67,10 +67,65 @@ describe('help.answer', () => {
       input: { question: '怎么导出？' },
       dependencies: { retrieveHelp },
     });
-    expect(retrieveHelp).toHaveBeenCalledWith(null, '怎么导出？', 5, true);
+    expect(retrieveHelp).toHaveBeenCalledWith('怎么导出？', []);
     expect(prepared.sources[0].resourceType).toBe('help');
     expect(prepared.sources[0].target.path).toBe('/help?article=h-1');
     expect(prepared.messages[0].content).toContain('不能读取或推测用户的笔记');
+  });
+
+  it('追问带上最近几问找文章，超过三问或内容不合规时拒绝', async () => {
+    const input = helpAnswer.validateInput({ question: ' 手机上呢？ ', previousQuestions: ['怎么导出？'] });
+    const retrieveHelp = vi.fn().mockResolvedValue([{ id: 'h-1', title: '帮助', content: '公开说明' }]);
+    await helpAnswer.prepare({ input, dependencies: { retrieveHelp } });
+    expect(retrieveHelp).toHaveBeenCalledWith('手机上呢？', ['怎么导出？']);
+    expect(helpAnswer.validateInput({ question: '怎么导出？' }).previousQuestions).toEqual([]);
+    for (const previousQuestions of ['怎么导出？', ['一', '二', '三', '四'], [''], ['长'.repeat(501)]]) {
+      expect(() => helpAnswer.validateInput({ question: '手机上呢？', previousQuestions })).toThrow();
+    }
+  });
+
+  it.each([
+    ['没有命中文章', []],
+    ['文章没写到', [{ id: 'a', title: '意见反馈', content: '遇到故障时提交反馈。' }]],
+  ])('%s：只说帮助中心没有说明，不说轻笺没有这个功能，并给出反馈入口', async (_name, hits) => {
+    const prepared = await helpAnswer.prepare({
+      input: { question: '有会员吗？' },
+      dependencies: { retrieveHelp: vi.fn().mockResolvedValue(hits) },
+    });
+    expect(prepared.messages[0].content).toContain('不能说轻笺没有、不支持或没有入口');
+    expect(prepared.messages[0].content).toContain('https://boluo66.top/opinions');
+    expect(prepared.messages[0].content).not.toContain('${');
+  });
+
+  it.each([
+    ['好的，谢谢！', []],
+    ['OK, thanks', []],
+    ['嗯嗯，谢谢你', []],
+    [`${'嗯'.repeat(400)}怎么弄`, ['怎么导出？']],
+    ['好的，那手机上呢？', ['怎么导出？']],
+    ['行不行？', ['怎么导出？']],
+  ])('%s：只有纯寒暄不带前文', async (question, expected) => {
+    const retrieveHelp = vi.fn().mockResolvedValue([]);
+    await helpAnswer.prepare({ input: { question, previousQuestions: ['怎么导出？'] }, dependencies: { retrieveHelp } });
+    expect(retrieveHelp).toHaveBeenCalledWith(question, expected);
+  });
+
+  it('历史已失效时告诉模型前面问过什么，历史还在时不重复提供', async () => {
+    const input = { question: '满级呢？', previousQuestions: ['云空间有多大？'] };
+    const dependencies = { retrieveHelp: vi.fn().mockResolvedValue([{ id: 'h-1', title: '帮助', content: '公开说明' }]) };
+    const prompt = async (history) =>
+      (await helpAnswer.prepare({ input, context: { history }, dependencies })).messages[1].content;
+    expect(await prompt([])).toMatch(/^用户此前依次问过.*\n- 云空间有多大？\n\n问题：满级呢？/u);
+    expect(await prompt([{ role: 'user', content: '云空间有多大？' }])).toMatch(/^问题：满级呢？/u);
+  });
+
+  it('追问等级权益时同样以运行时规则为准，并给出全部等级', async () => {
+    const prepared = await helpAnswer.prepare({
+      input: { question: '满级呢？', previousQuestions: ['Lv.5 的云空间有多大？'] },
+      dependencies: { retrieveHelp: vi.fn().mockResolvedValue([]) },
+    });
+    expect(prepared.sources[0].title).toBe('当前成长等级权益');
+    expect(prepared.messages[1].content).toContain('Lv.15 文圣');
   });
 
   it.each(['你好', '不存在的功能', '帮我写一篇小说'])('无公开命中 %s 交给模型友好引导，不附加假来源与无效动作', async (question) => {

@@ -431,6 +431,7 @@ declare(ADMIN_POLICIES.CONTENT_DESTRUCTIVE, 'trash', [
 
 declare(ADMIN_POLICIES.READ, 'common', [
   ['POST', '/common/getHelpConfig'],
+  ['POST', '/common/searchHelp'],
   ['POST', '/common/resolveHelpSources'],
   ['GET', '/common/noticeSummary'],
   ['POST', '/json/getConfigByName'],

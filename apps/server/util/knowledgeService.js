@@ -48,7 +48,25 @@ const QUERY_ALIAS_RULES = [
   { pattern: /(?:帮助文档|使用文档|使用说明)/giu, append: ' 帮助中心' },
   { pattern: /(?:收藏夹|收藏网址)/giu, append: ' 书签' },
   { pattern: /共创/giu, append: ' 共建轻笺' },
+  { pattern: /夜间|暗黑|黑夜/giu, append: ' 深色 主题' },
+  { pattern: /字体大小|字号|界面大小/giu, append: ' 界面密度' },
+  { pattern: /充值|付费/giu, append: ' 购买额度' },
+  { pattern: /去重/giu, append: ' 重复书签' },
+  { pattern: /删除账[号户]|删号/giu, append: ' 注销账号' },
+  { pattern: /误删|删错/giu, append: ' 数据恢复 回收站' },
+  { pattern: /苹果/giu, append: ' iPhone 主屏幕' },
+  { pattern: /换手机|换电脑/giu, append: ' 同步' },
+  { pattern: /谷歌|火狐|\b(?:chrome|edge|firefox)\b/giu, append: ' 浏览器' },
+  { pattern: /收集表|问卷/giu, append: ' 公开收集' },
+  { pattern: /\bmd\b/giu, append: ' Markdown' },
+  { pattern: /\b(?:claude|cursor|chatgpt)\b/giu, append: ' 智能体 Codex' },
 ];
+
+// 搜索框里的口语问法不参与匹配：「怎么」在标题里太常见，会把不相干的文章顶到前面。
+const QUESTION_PHRASES =
+  /有什么用|是什么意思|是什么|怎么样|怎么办|怎么用|怎么|怎样|如何|为什么|什么|哪里|哪儿|在哪|能不能|能否|可以|是否|请问|吗|呢/gu;
+const HELP_SEARCH_LIMIT = 12;
+const HELP_EXCERPT_LENGTH = 90;
 
 function processTerm(term) {
   const normalized = String(term || '').toLowerCase();
@@ -292,13 +310,14 @@ function dedupeKnowledgeResults(results, topK) {
     const knowledgeId = String(result.knowledgeId || '');
     if (!knowledgeId || seen.has(knowledgeId)) continue;
     seen.add(knowledgeId);
-    const section = result.heading && result.heading !== result.title ? `${result.heading}\n` : '';
+    const heading = result.heading && result.heading !== result.title ? result.heading : '';
     deduped.push({
       id: knowledgeId,
       title: result.title || '',
       category: result.category || '',
       status: result.status || 'internal',
-      content: `${section}${result.content || ''}`.slice(0, 900),
+      heading,
+      content: `${heading ? `${heading}\n` : ''}${result.content || ''}`.slice(0, 900),
       score: result.score,
     });
     if (deduped.length >= topK) break;
@@ -369,6 +388,65 @@ export async function retrieve(_userId, query, topK = 3, onlyPublic = true, { he
   }
 }
 
+function helpSnippet(hit, article, terms, titleTerms) {
+  const title = hit.title.toLowerCase();
+  // 标题已经说明命中原因时，用文章开头作摘要，比命中的零散片段更好读。
+  const titled = titleTerms.length > 0 && titleTerms.every((term) => title.includes(term));
+  const heading = titled ? '' : hit.heading || '';
+  const source = titled
+    ? extractBlocks(article.content, article.type)
+        .filter((block) => !block.heading)
+        .map((block) => block.text)
+        .join(' ')
+    : hit.content.slice(heading.length);
+  const text = source
+    .replace(/\s*\(https?:[^)]*\)/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const lower = text.toLowerCase();
+  const positions = titled ? [] : terms.map((term) => lower.indexOf(term)).filter((index) => index >= 0);
+  const first = positions.length ? Math.min(...positions) : 0;
+  const from = first < 18 ? 0 : first - 12;
+  const excerpt = text.slice(from, from + HELP_EXCERPT_LENGTH).replace(/^[\s。，、；：！？”」）]+/u, '');
+  return { heading, excerpt: from ? `…${excerpt}` : excerpt };
+}
+
+/** 去掉“怎么、可以吗”这类问法并补上同义词，搜索框与帮助问答共用。 */
+function helpQuery(text) {
+  const plain = text.replace(QUESTION_PHRASES, ' ').trim() || text;
+  return { plain, query: expandQuery(plain) };
+}
+
+/** 帮助中心搜索框：与帮助问答共用公开帮助索引，只返回定位与摘要，不调用模型。 */
+export async function searchPublicHelp(keyword) {
+  const raw = String(keyword || '')
+    .trim()
+    .slice(0, 100);
+  if (!raw) return { terms: [], items: [] };
+  const phrase = raw.toLowerCase();
+  const { plain, query } = helpQuery(raw);
+  const typedTerms = [...new Set([...getProcessedQueryTerms(plain), phrase])];
+  const terms = [...new Set([...typedTerms, ...getProcessedQueryTerms(query)])];
+  const matched = await retrieve(null, query, HELP_SEARCH_LIMIT, true, { helpOnly: true });
+  const { rows } = await loadSearchBundle(true, true);
+  const articles = new Map(rows.map((row) => [String(row.id), { ...row, title: String(row.title || '') }]));
+  const titleIncludes = (term) => (article) => article.title.toLowerCase().includes(term);
+  const titleTerms = typedTerms.filter((term) => [...articles.values()].some(titleIncludes(term)));
+  // 单个字、英文词的前一两个字母还组不成检索词，按标题包含匹配，避免边输入边提示没有结果。
+  const hits = matched.length
+    ? matched
+    : [...articles.values()].filter(titleIncludes(phrase)).slice(0, HELP_SEARCH_LIMIT);
+  return {
+    terms,
+    items: hits
+      .filter((hit) => articles.has(String(hit.id)))
+      .map((hit) => ({
+        id: String(hit.id),
+        ...helpSnippet(hit, articles.get(String(hit.id)), terms, titleTerms),
+      })),
+  };
+}
+
 // 标题、格式或正文同秒变更也会改变版本。只取摘要，旧索引只提供候选 ID。
 export const helpVersion = 'SHA2(JSON_ARRAY(title,type,content),256)';
 
@@ -381,9 +459,29 @@ export async function readPublicHelpVersions(database, ids) {
   return new Map(rows.map(({ id, version }) => [String(id), version]));
 }
 
+const HELP_EVIDENCE_LIMIT = 5;
+// 追问时当前这句独占的篇数，其余按连同前文的查找结果补足。换了话题也能先找到新话题的文章。
+const HELP_OWN_HITS = 2;
+
+async function findHelpArticles(question, previousQuestions) {
+  const find = (text) => retrieve(null, text, HELP_EVIDENCE_LIMIT, true, { helpOnly: true });
+  const own = await find(helpQuery(question).query);
+  const linked = previousQuestions.length
+    ? await find(helpQuery([...previousQuestions, question].join('\n')).query)
+    : [];
+  // 去掉问法后词太少、什么都没找到时，仍按原话查找。
+  if (!own.length && !linked.length) return find(question);
+  const picked = new Map(own.slice(0, HELP_OWN_HITS).map((hit) => [hit.id, hit]));
+  for (const hit of [...linked, ...own]) {
+    if (picked.size >= HELP_EVIDENCE_LIMIT) break;
+    if (!picked.has(hit.id)) picked.set(hit.id, hit);
+  }
+  return [...picked.values()];
+}
+
 /** 命中定位与阅读材料分开：普通帮助读全文，超长文章保留命中片段与按原顺序选取的章节。 */
-export async function retrieveHelpEvidence(_userId, query, topK = 5) {
-  const hits = await retrieve(null, query, Math.min(5, topK), true, { helpOnly: true });
+export async function retrieveHelpEvidence(question, previousQuestions = []) {
+  const hits = await findHelpArticles(question, previousQuestions);
   if (!hits.length) return [];
   const [rows] = await pool.query(
     `SELECT id, title, content, type, help_section, ${helpVersion} AS version FROM knowledge_base
@@ -405,7 +503,7 @@ export async function retrieveHelpEvidence(_userId, query, topK = 5) {
       const truncated = fullText.length > budget;
       if (truncated) {
         // 不丢失检索命中；其余预算补充上下文，不能把截断误称为文章没有说明。
-        const terms = extractTokens(query);
+        const terms = extractTokens([...previousQuestions, question].join('\n'));
         const bestChapter =
           [...chapters].sort(
             (a, b) =>

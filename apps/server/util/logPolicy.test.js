@@ -45,6 +45,7 @@ describe('API 日志跳过策略', () => {
     '/inbox/count?source=navigation',
     '/api/notification/unreadCount',
     '/api/updateLog/list',
+    '/api/common/searchHelp', // 帮助搜索词不留存
     '/api/updateLog/image/log-1/release.webp',
     '/api/support/afdian/webhook',
     '/api/community-chat/access',

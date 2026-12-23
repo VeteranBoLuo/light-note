@@ -44,6 +44,14 @@ describe('请求字段安全策略', () => {
     expect(resolveRequestFieldPolicy(workspace,'query.sourceId')).toBeNull();
     workspace.query.q='字'.repeat(201);expect(resolveRequestFieldPolicy(workspace,'query.q')).toMatchObject({overBudget:true,trustedEnvelope:false});
   });
+  it('帮助搜索词按有界自由文本处理，不放行其他字段或路由', () => {
+    const context = { method: 'POST', path: '/api/common/searchHelp', body: { keyword: 'SELECT 和 <script> 怎么写', id: 'x' } };
+    expect(resolveRequestFieldPolicy(context, 'body.keyword')).toMatchObject({ maxSize: 100, trustedEnvelope: true });
+    expect(resolveRequestFieldPolicy(context, 'body.id')).toBeNull();
+    expect(resolveRequestFieldPolicy({ ...context, path: '/common/getHelpConfig' }, 'body.keyword')).toBeNull();
+    context.body.keyword = '字'.repeat(101);
+    expect(resolveRequestFieldPolicy(context, 'body.keyword')).toMatchObject({ overBudget: true, trustedEnvelope: false });
+  });
   it('项目卡片只对有界正文与证据解释放行自由文本，不豁免来源身份或超限内容', () => {
     const context = {method:'POST',path:'/api/toolbox/workspaces/project/board',body:{command:{title:'SELECT 研究问题',content:'<script> 作为研究引用',details:{evidence:[{resourceId:'source',explanation:'SELECT 与脚本只是证据中的文字'}]}}}};
     expect(resolveRequestFieldPolicy(context,'body.command.details.evidence.0.explanation')).toMatchObject({maxSize:1000,trustedEnvelope:true,skipSignatureRules:'*'});

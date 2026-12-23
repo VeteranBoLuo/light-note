@@ -257,7 +257,8 @@ describe('统一标签模块交互契约', () => {
     expect(detail.match(/skill-id="tag.ask"/gu)).toHaveLength(1);
     expect(detail).toContain(':show-grounding="false"');
     expect(detail).not.toContain(':auto-run-action-id=');
-    expect(detail).toContain('#result="{ response, result }"');
+    expect(detail).toContain('#result="{ response, result, typing }"');
+    expect(detail).toContain(':typing="typing"');
     expect(detail).toContain('persistAiMarkdownResultAsNote');
     expect(detail).toContain("t('aiSkills.saveAsNote')");
     expect(detail).toContain('openExpandedTagAnswer(response)');

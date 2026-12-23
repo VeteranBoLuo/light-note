@@ -63,6 +63,18 @@ afterEach(() => {
 });
 
 describe('AiSkillResultContent', () => {
+  it.each([
+    ['普通段落', '打开`设置`，再选导入', 'P'],
+    ['嵌套列表', '1. 打开设置\n   - 选择导入\n   - 选择文件', 'LI'],
+    ['代码块', '```js\nconst a = 1;\n```', 'CODE'],
+  ])('还没写完时，%s的光标跟在最后一个字后面', (_name, content, tag) => {
+    const host = mountResult({ kind: 'grounded_markdown', content }, false, { typing: true });
+    const caret = host.querySelectorAll('.ai-skill-result__caret');
+    expect(caret).toHaveLength(1);
+    expect(caret[0].parentElement?.tagName).toBe(tag);
+    expect(caret[0].nextSibling).toBeNull();
+  });
+
   it('长标题与复杂 Markdown 使用共享内容边界，不继承会撑出结果卡片的全局标题样式', () => {
     const title = '轻笺书签图标加载策略演进：从直连接口到静态托管的三次关键升级'.repeat(3);
     const host = mountResult({

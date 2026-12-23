@@ -527,7 +527,7 @@
           clear-prompt-on-send
           :show-grounding="false"
         >
-          <template #result="{ response, result }">
+          <template #result="{ response, result, typing }">
             <div class="tag-ai-result">
               <div class="tag-ai-result__tools">
                 <BButton
@@ -558,7 +558,7 @@
                   {{ t('aiSkills.saveAsNote') }}
                 </BButton>
               </div>
-              <AiSkillResultContent :result="result" :show-grounding="false" />
+              <AiSkillResultContent :result="result" :show-grounding="false" :typing="typing" />
             </div>
           </template>
         </AiSkillPanel>

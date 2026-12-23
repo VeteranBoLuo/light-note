@@ -3,7 +3,7 @@ import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import * as membership from '@/api/membershipApi';
 import * as http from '@/http/request';
-import { useUserStore } from '@/store';
+import { bookmarkStore, useUserStore } from '@/store';
 import { resetAiQuotaStatusCacheForTest } from '@/composables/useAiQuotaStatus';
 import zh from '@/i18n/locales/zh-CN';
 import { createI18n } from 'vue-i18n';
@@ -630,19 +630,17 @@ describe('AiSkillPanel 手动提问草稿', () => {
     expect(host.querySelector('.ai-skill-panel')?.classList.contains('is-sidebar')).toBe(true);
   });
 
-  it('显式启用后仅在回答成功时清空输入，并可同时隐藏引用角标与来源条', async () => {
+  it('关闭引用展示时隐藏角标与来源条', async () => {
     const response = completedResponse('help.answer');
     response.result = { kind: 'grounded_markdown', content: '满级每日额度为 80 万 [1]' };
     executeAiSkill.mockResolvedValueOnce(response);
-    const host = mountPromptPanel({ clearPromptOnSuccess: true, showGrounding: false });
-    const textarea = await enterPrompt(host, '不同等级的权益是什么？');
+    const host = mountPromptPanel({ showGrounding: false });
+    await enterPrompt(host, '不同等级的权益是什么？');
 
     const submit = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('提问'));
     submit?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(textarea.value).toBe('不同等级的权益是什么？');
     await flushExecution();
 
-    expect(textarea.value).toBe('');
     expect(host.textContent).toContain('满级每日额度为 80 万');
     expect(host.textContent).not.toContain('[1]');
     expect(host.textContent).not.toContain('来源 1');
@@ -682,7 +680,7 @@ describe('AiSkillPanel 手动提问草稿', () => {
 
   it('回答失败时保留原问题，方便修改或重试', async () => {
     executeAiSkill.mockRejectedValueOnce(Object.assign(new Error('暂时无法回答'), { code: 'HELP_FAILED' }));
-    const host = mountPromptPanel({ clearPromptOnSuccess: true });
+    const host = mountPromptPanel();
     const textarea = await enterPrompt(host, '怎么导出笔记？');
 
     const submit = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('提问'));
@@ -728,6 +726,235 @@ describe('AiSkillPanel 手动提问草稿', () => {
   );
 });
 
+describe('AiSkillPanel 连续问答', () => {
+  const chat = (overrides: Record<string, unknown> = {}) =>
+    mountPromptPanel({ clearPromptOnSend: true, keepTurns: true, composerVariant: 'chat', emptyText: '只查公开帮助', ...overrides });
+  const answer = (content: string, title: string) => ({
+    ...completedResponse('help.answer'),
+    threadId: 'thread-1',
+    result: { kind: 'grounded_markdown' as const, content },
+    sources: [{ sourceId: title, title }],
+  });
+  const ask = async (host: HTMLElement, value: string) => {
+    const textarea = await enterPrompt(host, value);
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    return textarea;
+  };
+  const texts = (host: HTMLElement, selector: string) =>
+    Array.from(host.querySelectorAll(selector)).map((item) => item.textContent?.trim());
+  const questions = (host: HTMLElement) => texts(host, '.ai-skill-panel__question');
+  const button = (host: HTMLElement, label: string) =>
+    Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes(label));
+
+  it('发送后问题立即移到对话里，追问时保留之前的回答、来源和提示', async () => {
+    const first = { ...answer('先导出再导入', '导入书签'), coverage: { warnings: ['resource_content_truncated'] } };
+    let finish!: (response: AiSkillResponse) => void;
+    executeAiSkill
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(answer('手机上也可以', '手机导出'));
+    const host = chat({ processingText: '正在整理回答' });
+    expect(host.textContent).toContain('只查公开帮助');
+
+    const textarea = await ask(host, '怎么导入书签？');
+    await nextTick();
+    expect(textarea.value).toBe('');
+    expect(questions(host)).toEqual(['怎么导入书签？']);
+    expect(host.textContent).toContain('正在整理回答');
+    expect(host.textContent).not.toContain('只查公开帮助');
+    finish(first);
+    await flushExecution();
+
+    await ask(host, '手机上呢？');
+    await flushExecution();
+    expect(questions(host)).toEqual(['怎么导入书签？', '手机上呢？']);
+    const answers = texts(host, '.ai-skill-panel__result');
+    expect(answers[0]).toContain('先导出再导入');
+    expect(answers[0]).toContain('aiSkills.coverage.resourceContentTruncated');
+    expect(answers[1]).toContain('手机上也可以');
+    expect(executeAiSkill.mock.calls.map(([request]) => request.threadId)).toEqual([null, 'thread-1']);
+    expect(executeAiSkill.mock.calls.map(([request]) => request.input)).toEqual([
+      { question: '怎么导入书签？' },
+      { question: '手机上呢？', previousQuestions: ['怎么导入书签？'] },
+    ]);
+  });
+
+  describe('本机保存', () => {
+    const key = (userId: string) => `ai-conversation:help.answer:${userId}`;
+    const saved = (userId: string) => JSON.parse(localStorage.getItem(key(userId)) || 'null');
+    const signIn = async (id: string, extra = {}) => {
+      Object.assign(useUserStore(), { id, role: 'user', ...extra });
+      await nextTick();
+    };
+    const reopen = async (userId: string) => {
+      cleanup?.();
+      const host = chat();
+      await signIn(userId);
+      await nextTick();
+      return host;
+    };
+    beforeEach(() => localStorage.clear());
+
+    it('再次打开恢复上次的问答并接着问，只带最近三问，最多留十轮', async () => {
+      let host = chat();
+      await signIn('account-a');
+      for (let i = 1; i <= 11; i++) {
+        executeAiSkill.mockResolvedValueOnce({
+          ...answer(`回答${i}`, '来源'),
+          sources: [{ sourceId: 'a', title: '导入书签', excerpt: '整篇文章' }],
+        });
+        await ask(host, `问题${i}`);
+        await flushExecution();
+      }
+      expect(executeAiSkill.mock.lastCall![0].input.previousQuestions).toEqual(['问题8', '问题9', '问题10']);
+      expect(saved('account-a').turns).toHaveLength(10);
+      expect(localStorage.getItem(key('account-a'))).not.toContain('整篇文章');
+
+      host = await reopen('account-a');
+      expect(questions(host)).toEqual(Array.from({ length: 10 }, (_, i) => `问题${i + 2}`));
+      expect(host.textContent).toContain('回答11');
+      executeAiSkill.mockResolvedValueOnce(answer('接上了', '来源'));
+      await ask(host, '再问一句');
+      await flushExecution();
+      expect(executeAiSkill.mock.lastCall![0]).toMatchObject({
+        threadId: 'thread-1',
+        input: { previousQuestions: ['问题9', '问题10', '问题11'] },
+      });
+    });
+
+    it('账号之间互不可见，访客和代看账号不保存', async () => {
+      executeAiSkill.mockResolvedValue(answer('先导出再导入', '导入书签'));
+      const host = chat();
+      await signIn('shared-visitor', { role: 'visitor' });
+      await ask(host, '访客的问题');
+      await flushExecution();
+      await signIn('account-b', { adminContext: { id: 'preview' } });
+      await ask(host, '代看时的问题');
+      await flushExecution();
+      expect(localStorage.length).toBe(0);
+
+      await signIn('account-a', { adminContext: null });
+      await ask(host, '账号 A 的问题');
+      await flushExecution();
+      await signIn('account-c');
+      expect(questions(host)).toEqual([]);
+      await signIn('account-a');
+      expect(questions(host)).toEqual(['账号 A 的问题']);
+    });
+
+    it('七天前的问答和损坏的内容不再恢复，并清掉', async () => {
+      executeAiSkill.mockResolvedValue(answer('先导出再导入', '导入书签'));
+      const host = chat();
+      await signIn('account-a');
+      await ask(host, '怎么导入书签？');
+      await flushExecution();
+      localStorage.setItem(key('account-a'), JSON.stringify({ ...saved('account-a'), savedAt: Date.now() - 7 * 86_400_000 }));
+      expect(questions(await reopen('account-a'))).toEqual([]);
+      expect(saved('account-a')).toBeNull();
+      localStorage.setItem(key('account-a'), JSON.stringify({ savedAt: Date.now(), turns: [{ question: '只有问题' }] }));
+      expect(questions(await reopen('account-a'))).toEqual([]);
+      expect(saved('account-a')).toBeNull();
+    });
+  });
+
+  it('停止后问题退回输入框并保留之前的问答，已经写了下一问时不覆盖', async () => {
+    executeAiSkill.mockResolvedValueOnce(answer('先导出再导入', '导入书签'));
+    const host = chat();
+    await ask(host, '怎么导入书签？');
+    await flushExecution();
+    executeAiSkill.mockImplementation(() => new Promise(() => {}));
+
+    const textarea = await ask(host, '写错的问题');
+    await nextTick();
+    button(host, '停止')!.click();
+    await nextTick();
+    expect(textarea.value).toBe('写错的问题');
+    expect(questions(host)).toEqual(['怎么导入书签？']);
+    expect(host.textContent).not.toContain('只查公开帮助');
+
+    await ask(host, '写错的问题');
+    await enterPrompt(host, '下一问');
+    button(host, '停止')!.click();
+    await nextTick();
+    expect(textarea.value).toBe('下一问');
+    expect(questions(host)).toEqual(['怎么导入书签？']);
+  });
+
+  it.each([
+    ['没发出去', { code: 'OFFLINE' }],
+    ['额度不足', { code: 'AI_QUOTA_EXCEEDED' }],
+    ['需要登录', { code: 'AI_QUOTA_EXCEEDED', billingMode: 'permanent_only' }],
+  ])('%s时把问题退回输入框，不留没有回答的提问', async (_label, cause) => {
+    executeAiSkill.mockRejectedValueOnce(Object.assign(new Error('暂时不可用'), cause));
+    const host = chat();
+    const textarea = await ask(host, '怎么导入书签？');
+    await flushExecution();
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+    expect(textarea.value).toBe('怎么导入书签？');
+    expect(questions(host)).toEqual([]);
+  });
+
+  it('其余失败把问题留在对话里，可以直接重试', async () => {
+    executeAiSkill
+      .mockRejectedValueOnce(Object.assign(new Error('暂时无法回答'), { code: 'HELP_FAILED' }))
+      .mockResolvedValueOnce(answer('先导出再导入', '导入书签'));
+    const host = chat();
+    const textarea = await ask(host, '怎么导入书签？');
+    await flushExecution();
+    expect(textarea.value).toBe('');
+    expect(questions(host)).toEqual(['怎么导入书签？']);
+    host.querySelector<HTMLButtonElement>('.ai-skill-panel__retry')!.click();
+    await flushExecution();
+    expect(questions(host)).toEqual(['怎么导入书签？']);
+    expect(host.textContent).toContain('先导出再导入');
+  });
+
+  it('首次识别出账号时保留已输入的内容，切换账号才清空', async () => {
+    executeAiSkill.mockResolvedValue(answer('先导出再导入', '导入书签'));
+    const host = chat();
+    const user = useUserStore();
+    const textarea = await enterPrompt(host, '网慢时先写好的问题');
+    Object.assign(user, { id: 'account-a', role: 'user' });
+    await nextTick();
+    expect(textarea.value).toBe('网慢时先写好的问题');
+
+    await ask(host, '怎么导入书签？');
+    await flushExecution();
+    await ask(host, '手机上呢？');
+    await flushExecution();
+    await enterPrompt(host, '还没发的内容');
+    user.id = 'account-b';
+    await nextTick();
+    expect(questions(host)).toEqual([]);
+    expect(textarea.value).toBe('');
+    expect(host.textContent).not.toContain('先导出再导入');
+  });
+
+  it('访客提问后可以就地登录，登录后问题还在，退出登录才清空', async () => {
+    executeAiSkill.mockRejectedValueOnce(
+      Object.assign(new Error('quota'), { code: 'AI_QUOTA_EXCEEDED', billingMode: 'permanent_only' }),
+    );
+    const host = chat();
+    const user = useUserStore();
+    Object.assign(user, { id: 'shared-visitor', role: 'visitor' });
+    const textarea = await ask(host, '怎么导入书签？');
+    await flushExecution();
+
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    const bookmark = bookmarkStore();
+    expect(bookmark.isShowLogin).toBe(true);
+    expect(bookmark.authModalTab).toBe('登录');
+
+    Object.assign(user, { id: 'account-a', role: 'user' });
+    await nextTick();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(textarea.value).toBe('怎么导入书签？');
+
+    Object.assign(user, { id: 'shared-visitor', role: 'visitor' });
+    await nextTick();
+    expect(textarea.value).toBe('');
+  });
+});
+
 describe('AiSkillPanel streaming', () => {
   it('完成前逐段展示，修复重置，成功后展示权威结果', async () => {
     let handlers: any;
@@ -742,10 +969,11 @@ describe('AiSkillPanel streaming', () => {
     const input = await enterPrompt(host, '如何部署');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flushExecution();
+    expect(host.textContent).toContain('处理中');
     handlers.onDelta('第一段');
     await nextTick();
     expect(host.textContent).toContain('第一段');
-    expect(host.textContent).toContain('处理中');
+    expect(host.textContent).not.toContain('处理中');
     handlers.onReset();
     await nextTick();
     expect(host.textContent).not.toContain('第一段');
@@ -757,6 +985,46 @@ describe('AiSkillPanel streaming', () => {
     expect(host.textContent).toContain('分析完成');
     expect(host.textContent).not.toContain('修复段');
     expect(host.querySelector('.ai-skill-panel__result')).toBe(resultContainer);
+  });
+  it('回答一次到齐时逐步写出，写完才给来源，期间可以接着问', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+    try {
+      const content = '导入书签的步骤。'.repeat(20);
+      executeAiSkillStream.mockImplementation(async (_request, callbacks) => {
+        callbacks.onDelta(content);
+        const response = completedResponse('help.answer');
+        return { ...response, result: { kind: 'grounded_markdown', content } };
+      });
+      const host = mountPromptPanel({ streaming: true, keepTurns: true, clearPromptOnSend: true });
+      const ask = async (text: string) => {
+        const input = await enterPrompt(host, text);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await vi.advanceTimersByTimeAsync(300);
+      };
+      const answers = () => Array.from(host.querySelectorAll('.ai-skill-panel__result'));
+      await ask('怎么导入');
+      const written = answers()[0].textContent!.trim();
+      expect(written.length).toBeGreaterThan(10);
+      expect(written.length).toBeLessThan(content.length);
+      expect(answers()[0].getAttribute('aria-busy')).toBe('true');
+      expect(host.querySelector('.ai-skill-result__caret')).not.toBeNull();
+      expect(host.textContent).not.toContain('处理中');
+      expect(host.textContent).not.toContain('来源 1');
+      expect(host.textContent).not.toContain('停止');
+
+      await ask('手机上呢');
+      expect(answers()[0].textContent).toContain(content);
+      expect(answers()[1].textContent!.trim().length).toBeLessThan(content.length);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(answers()[1].textContent).toContain(content);
+      expect(answers()[1].textContent).toContain('来源 1');
+      expect(answers()[1].getAttribute('aria-busy')).toBe('false');
+      expect(host.querySelector('.ai-skill-result__caret')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
   it('取消时清理中间结果并忽略迟到事件', async () => {
     let handlers: any;

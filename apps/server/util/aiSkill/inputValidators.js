@@ -39,8 +39,16 @@ export function validateSearchAnswerInput(input) {
 
 export function validateHelpAnswerInput(input) {
   const value = plainObject(input);
-  knownKeys(value, ['question']);
-  return Object.freeze({ question: question(value.question) });
+  knownKeys(value, ['question', 'previousQuestions']);
+  // 同一段对话里最近的几问，只用来找文章和理解省略。
+  const previousQuestions = value.previousQuestions ?? [];
+  if (!Array.isArray(previousQuestions) || previousQuestions.length > 3) {
+    throw aiSkillError('AI_SKILL_INPUT_INVALID', 'previousQuestions 必须是最多 3 项的数组');
+  }
+  return Object.freeze({
+    question: question(value.question),
+    previousQuestions: Object.freeze(previousQuestions.map(question)),
+  });
 }
 
 function optionalText(value, { label, maxLength, fallback = '' }) {

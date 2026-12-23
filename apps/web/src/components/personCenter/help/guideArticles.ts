@@ -29,38 +29,20 @@ export const guideId = (scene: GuideScene) => 'ai-guide-' + scene.key;
 
 export function guideArticle(scene: GuideScene, l: (id: string) => string): GuideArticle {
   const { key } = scene;
-  const title = l(key + 'Title');
-  const purpose = l(key + 'Purpose');
   const steps = [
     ['open', key + 'Start'],
     ['run', key + 'Run'],
   ];
-  const fee = l(scene.fee);
-  const heading = l(key + 'Source');
-  const translated = steps.map((pair) => pair.map(l));
-  const content =
-    '<h1>' +
-    title +
-    '</h1><p>' +
-    purpose +
-    '</p><h2>' +
-    heading +
-    '</h2><p>' +
-    translated.flat().join(' ') +
-    '</p><h2>' +
-    l('fee') +
-    '</h2><p>' +
-    fee +
-    '</p>';
   return {
     id: guideId(scene),
-    title,
-    purpose,
-    steps: translated,
+    title: l(key + 'Title'),
+    purpose: l(key + 'Purpose'),
+    steps: steps.map((pair) => pair.map(l)),
     helpSection: l('heading'),
-    content,
+    // 正文按步骤由 GuideArticle.vue 渲染，没有服务端 HTML。
+    content: '',
     scene,
-    fee,
+    fee: l(scene.fee),
   };
 }
 export function useGuideArticles() {
@@ -91,32 +73,34 @@ export function useGuideArticles() {
   async function check() {
     read?.abort();
     const account = owner.value;
-    if (!account || document.hidden) {
+    if (!account) {
       clear();
       return;
     }
     const c = (read = new AbortController());
-    checking.value = true;
+    // 已有指南时静默核实：正在读的内容不清空，失败也保留上一次核实的结果。
+    checking.value = !scenes.value.length;
     failure.value = '';
     try {
       if (!navigator.onLine) throw Error('offline');
       const state = await loadFeatureState();
-      if (c.signal.aborted || account !== owner.value || document.hidden) return;
+      if (c.signal.aborted || account !== owner.value) return;
       if (!state) throw Error('config unavailable');
       scenes.value = pages.filter((scene) =>
         isSkillEnabled(state, scene.skillId) && (!('panel' in scene) || isSkillEnabled(state, scene.panel)),
       );
     } catch {
-      if (!c.signal.aborted) {
-        scenes.value = [];
-        failure.value = 'failed';
-      }
+      if (!c.signal.aborted && !scenes.value.length) failure.value = 'failed';
     } finally {
       if (!c.signal.aborted) checking.value = false;
     }
   }
   function refresh() {
     void check();
+  }
+  // 切到后台时什么都不做，回到前台再核实。
+  function refreshWhenVisible() {
+    if (!document.hidden) refresh();
   }
   watch(
     owner,
@@ -130,13 +114,13 @@ export function useGuideArticles() {
     refresh();
     window.addEventListener('online', refresh);
     window.addEventListener('offline', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
   });
   onBeforeUnmount(() => {
     clear();
     window.removeEventListener('online', refresh);
     window.removeEventListener('offline', refresh);
-    document.removeEventListener('visibilitychange', refresh);
+    document.removeEventListener('visibilitychange', refreshWhenVisible);
   });
   return { guides, checking, failure, refresh, owner };
 }

@@ -32,6 +32,7 @@ const PASSIVE_API_PATHS = new Set([
   '/notification/browser/unsubscribe',
   '/common/recordUserActivity', // Activity is aggregated separately; never feed it into API statistics.
   '/common/recordResourceOpen', // Reuse milestones are separate; never retain resource IDs in API logs.
+  '/common/searchHelp', // 帮助搜索随输入触发，不留存搜索词。
   '/json/getConfigByName', // 公开配置读取（更新日志滚动发布兼容期间仍会回退调用）。
   '/updateLog/list', // 公开更新日志读取，页面与构建预渲染都会调用。
   '/updateLog/featured', // 快捷搜索打开时读取「最近上线」，属于被动展示。

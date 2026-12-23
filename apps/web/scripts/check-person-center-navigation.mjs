@@ -45,7 +45,7 @@ const entries = [
   ['community-profile', 'community.feed.profile', '.community-feed', pageBack],
   ['co-build', 'personCenter.coBuild', '.co-build-page', pageBack],
   ['opinions', 'personCenter.feedback', '.opinion-page', pageBack],
-  ['help', 'personCenter.help', '.help-container', pageBack],
+  ['help', 'personCenter.help', '.help-center', pageBack],
   ['updates', 'personCenter.changelog', '.logs-container', pageBack],
   ['profile', 'personCenter.editProfile', '.mobile-profile-page', pageBack],
   ['campaign', 'autumn.entry', '.campaign-page', pageBack],
@@ -84,9 +84,17 @@ async function open(
       result = {
         status: 200,
         data: [
-          { id: 'one', title: '导航说明一', section: '入门', content: '<p>本地验收文章一</p>' },
-          { id: 'two', title: '导航说明二', section: '入门', content: '<p>本地验收文章二</p>' },
+          { id: 'one', title: '导航说明一', helpSection: '入门', content: '<p>本地验收文章一</p>' },
+          { id: 'two', title: '导航说明二', helpSection: '入门', content: '<p>本地验收文章二</p>' },
         ],
+      };
+    if (pathname === '/api/common/searchHelp')
+      result = {
+        status: 200,
+        data: {
+          terms: ['导航说明'],
+          items: ['one', 'two'].map((id) => ({ id, heading: '', excerpt: '本地验收文章' })),
+        },
       };
     if (pathname === '/api/search/global')
       result = {
@@ -377,8 +385,27 @@ try {
             await page.locator('.infra-page__tabs button').nth(3).click();
           }
           if (entry[0] === 'help') {
+            const search = page.locator('.help-mobile__search input');
+            const results = page.locator('.help-mobile__row.is-article');
+            await search.fill('导航说明');
+            await results.nth(1).waitFor();
+            await results.first().click();
+            await page.locator('.help-article').waitFor();
+            await back(page, entry[3], native);
+            await results.nth(1).waitFor();
+            assert.equal(await search.inputValue(), '导航说明');
+            await page.goForward();
+            await page.locator('.help-article').waitFor();
+            await page.goBack();
+            await results.nth(1).waitFor();
+            await search.fill('');
+            // 文章逐级返回到帮助首页，再从首页退出模块。
             await navigate(page, '/help?article=one');
             await navigate(page, '/help?article=two');
+            await back(page, entry[3], native);
+            await page.waitForURL('**/help?article=one*');
+            await back(page, entry[3], native);
+            await search.waitFor();
           }
           if (!native && ['co-build', 'community-profile', 'server', 'campaign'].includes(entry[0]))
             await page.screenshot({ path: path.join(output, `${entry[0]}-${theme}.png`) });
@@ -501,7 +528,12 @@ try {
       currentCase = `direct/${initial}`;
       const page = await open('night', 390, 'medium', initial + '?renderProfile=mobile');
       await page.locator(selector).waitFor();
-      if (module === 'help') await navigate(page, '/help?article=two');
+      if (module === 'help') {
+        await navigate(page, '/help?article=two');
+        await page.locator('.help-article').waitFor();
+        await back(page, selector, true);
+        await page.locator('.help-mobile__search').waitFor();
+      }
       if (module === 'server') await page.locator('.infra-page__tabs button').nth(2).click();
       await back(page, selector, true);
       await waitProfile(page);

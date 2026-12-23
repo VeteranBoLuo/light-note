@@ -1,7 +1,16 @@
 <template>
   <section
     class="ai-skill-panel"
-    :class="[`is-${presentation}`, { 'has-reserved-result-space': reserveResultSpace, 'has-conversation': singleTurnConversation }]"
+    :class="[
+      `is-${presentation}`,
+      {
+        'has-reserved-result-space': reserveResultSpace,
+        'has-conversation': singleTurnConversation || keepTurns,
+        'keeps-turns': keepTurns,
+        'is-following-up': turns.length && submittedPrompt,
+        'is-answering': loading,
+      },
+    ]"
     :aria-label="title"
   >
     <div v-if="review" class="sectioncap">
@@ -23,7 +32,7 @@
       </span>
     </header>
 
-    <small v-if="!review && billingHint" class="ai-skill-panel__billing">{{ billingHint }}</small>
+    <small v-if="!review && composerVariant !== 'chat' && billingHint" class="ai-skill-panel__billing">{{ billingHint }}</small>
     <div v-if="displayedScope && !scopeInHeader" :class="resourceConversation ? 'resource-scope-row' : 'panel-output'">
       <span class="ai-skill-panel__scope" role="status">{{ displayedScope }}</span>
       <BButton v-if="scopeAction" type="text" size="small" :disabled="interactionDisabled" @click="runAction(scopeAction)">
@@ -63,6 +72,7 @@
         submit-on-enter
         @enter="runPrompt"
       />
+      <small v-if="composerVariant === 'chat' && billingHint" class="ai-skill-panel__billing">{{ billingHint }}</small>
       <BButton v-if="loading" class="ai-skill-panel__composer-action" @click="cancel">
         {{ t('aiSkills.stop') }}
       </BButton>
@@ -77,7 +87,22 @@
       </BButton>
     </div>
 
-    <div ref="conversation" :class="singleTurnConversation ? 'resource-conversation' : 'panel-output'">
+    <div ref="conversation" :class="singleTurnConversation || keepTurns ? 'resource-conversation' : 'panel-output'">
+      <template v-for="(turn, index) in turns" :key="index">
+        <div class="ai-skill-panel__question">{{ turn.question }}</div>
+        <div class="ai-skill-panel__result">
+          <AiSkillResultContent
+            :result="turn.response.result!"
+            :show-grounding="showGrounding"
+            :sources="turn.response.sources"
+            @source-select="emit('source-select', $event)"
+          />
+          <slot v-if="showGrounding && turn.response.sources.length" name="sources" :sources="turn.response.sources" />
+          <div v-if="coverageNotes(turn.response).length" class="ai-skill-panel__coverage">
+            <span v-for="note in coverageNotes(turn.response)" :key="note">{{ note }}</span>
+          </div>
+        </div>
+      </template>
       <div v-if="submittedPrompt" class="ai-skill-panel__question">{{ submittedPrompt }}</div>
 
       <div v-if="!feature.loading.value && !skillAvailable" class="ai-skill-panel__state is-unavailable" role="status">
@@ -130,6 +155,7 @@
             {{ t('aiSkills.retry') }}
           </BButton>
           <BButton v-if="quotaBlocked" @click="openAcquisition">{{ t('entitlementJourney.acquire') }}</BButton>
+          <BButton v-if="error.loginRequired" @click="openLogin">{{ t('auth.login') }}</BButton>
           <BButton
             v-if="autoRunAction && error.retryable && !(resourceConversation && submittedPrompt)"
             size="small"
@@ -145,23 +171,26 @@
         class="ai-skill-panel__result"
         :class="{ 'is-loading': loading }"
         aria-live="polite"
+        :aria-busy="answering"
       >
-        <template v-if="loading">
-          <p v-if="plainStream" class="ai-skill-panel__plain-stream">{{ streamContent }}</p>
-          <TypewriterOutput v-else-if="singleTurnConversation" class="resource-stream-text" :content="stripAiAnalysisCitations(streamContent)" markdown />
-          <AiSkillResultContent v-else :result="{ kind: 'grounded_markdown', content: streamContent }" :show-grounding="false" />
-          <BLoading inline loading :title="processingLabel" />
-        </template>
-        <slot v-else-if="response" name="result" :response="response" :result="response.result">
+        <p v-if="loading && plainStream" class="ai-skill-panel__plain-stream">{{ streamContent }}</p>
+        <AiSkillResultContent
+          v-else-if="loading"
+          typing
+          :result="{ kind: 'grounded_markdown', content: typedText }"
+          :show-grounding="false"
+        />
+        <slot v-else-if="response" name="result" :response="response" :result="shownResult!" :typing="typing">
           <AiSkillResultContent
-            :result="response.result"
+            :result="shownResult!"
+            :typing="typing"
             :show-grounding="showGrounding"
             :sources="response.sources"
             @source-select="emit('source-select', $event)"
           />
         </slot>
         <slot
-          v-if="!loading && response && showGrounding && response.sources.length"
+          v-if="!answering && response && showGrounding && response.sources.length"
           name="sources"
           :sources="response.sources"
         >
@@ -177,7 +206,7 @@
           </div>
         </slot>
         <div
-          v-if="!loading && response && (coverageSummary || coverageDetails.length || coverageWarnings.length)"
+          v-if="!answering && response && (coverageSummary || coverageDetails.length || coverageWarnings.length)"
           class="ai-skill-panel__coverage"
           :class="{ 'is-complete': response.coverage?.complete === true }"
           role="status"
@@ -188,7 +217,7 @@
         </div>
         <div
           v-if="
-            !loading && response && showResultActions && (response.availableActions.length || $slots['result-actions'])
+            !answering && response && showResultActions && (response.availableActions.length || $slots['result-actions'])
           "
           class="ai-skill-panel__result-actions"
         >
@@ -209,7 +238,7 @@
           </BButton>
         </div>
       </div>
-      <div v-else-if="emptyText" class="ai-skill-panel__state is-empty">
+      <div v-else-if="emptyText && !turns.length" class="ai-skill-panel__state is-empty">
         {{ emptyText }}
       </div>
     </div>
@@ -277,10 +306,8 @@
 </template>
 
 <script setup lang="ts">
-  import TypewriterOutput from '@/components/base/TypewriterOutput.vue';
-  import { stripAiAnalysisCitations } from '@/utils/aiAnalysisContent';
-  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-  import { useUserStore } from '@/store';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { bookmarkStore, useUserStore } from '@/store';
   import EntitlementAcquireModal from '@/components/support/EntitlementAcquireModal.vue';
   import { readEntitlementJourney, saveEntitlementJourney } from '@/utils/entitlementJourney';
   import { recordEntitlementEvent } from '@/api/entitlementEvents';
@@ -301,7 +328,14 @@
   import { aiResourceCountBucket, recordAiProductEvent } from '@/api/aiTelemetry';
   import { useAiSkillAvailability } from '@/composables/useAiSkillAvailability';
   import AiSkillResultContent from './AiSkillResultContent.vue';
+  import {
+    readSkillConversation,
+    removeSkillConversation,
+    writeSkillConversation,
+    type SkillTurn,
+  } from './skillConversation';
   import { previousTagFocus } from './tagQuestionFocus';
+  import { useTypedText } from './typedText';
   import ReviewQuota from './review/ReviewQuota.vue';
   import type { AiSkillPanelAction } from './types';
 
@@ -322,6 +356,7 @@
       promptKey?: string;
       placeholder?: string;
       submitLabel?: string;
+      processingText?: string;
       promptMaxLength?: number;
       promptRows?: number;
       presentation?: 'default' | 'sidebar';
@@ -339,8 +374,9 @@
       streaming?: boolean;
       plainStream?: boolean;
       showResultActions?: boolean;
-      clearPromptOnSuccess?: boolean;
       clearPromptOnSend?: boolean;
+      /** 保留问答供回看和追问，并按账号存在本机，下次打开接着问。配合 clearPromptOnSend 使用。 */
+      keepTurns?: boolean;
       reserveResultSpace?: boolean;
       disabled?: boolean;
       promptDisabled?: boolean;
@@ -355,6 +391,7 @@
       promptKey: 'question',
       placeholder: '',
       submitLabel: '',
+      processingText: '',
       promptMaxLength: 500,
       promptRows: 2,
       presentation: 'default',
@@ -368,7 +405,7 @@
       showGrounding: true,
       streaming: false,
       showResultActions: true,
-      clearPromptOnSuccess: false,
+      keepTurns: false,
       reserveResultSpace: false,
       disabled: false,
       promptDisabled: false,
@@ -426,7 +463,7 @@
   const answeringQuestion = ref(false);
   const processingLabel = computed(() => resourceAnalysis.value
     ? t(answeringQuestion.value ? 'aiSkills.answeringResource' : 'aiSkills.readingResources')
-    : t('aiSkills.processing'));
+    : props.processingText || t('aiSkills.processing'));
   const acquireVisible = ref(false);
   const quotaBlocked = ref(false);
   const recoveryKey = computed(() => JSON.stringify([props.skillId, props.resourceRefs, props.scopeSelector]));
@@ -435,14 +472,27 @@
     savedJourney?.recoveryKey === recoveryKey.value ? savedJourney.prompt || props.initialPrompt : props.initialPrompt,
   );
   let lastTagAnswer: AiSkillResponse | null = null;
+  const turns = ref<SkillTurn[]>([]);
   const submittedPrompt = ref('');
   const submittedAction = ref<AiSkillPanelAction | null>(null);
   const loading = ref(false);
   const streamContent = ref('');
+  const { text: typedText, typing } = useTypedText(
+    () => (props.plainStream ? '' : streamContent.value),
+    () => loading.value,
+  );
+  /** 请求结束后可能还在写，写完再给出来源和后续操作。 */
+  const answering = computed(() => loading.value || typing.value);
   const response = ref<AiSkillResponse | null>(props.initialResult || null);
-  const error = ref<{ code: string; message: string; title?: string; retryable: boolean } | null>(null);
+  const shownResult = computed(() => {
+    const result = response.value?.result;
+    return result && typing.value ? { ...result, content: typedText.value } : result;
+  });
+  const error = ref<{ code: string; message: string; title?: string; retryable: boolean; loginRequired?: boolean } | null>(null);
   watch(loading, (value) => emit('busy', value));
-  const inTurn = computed(() => Boolean(loading.value || submittedPrompt.value || response.value));
+  const inTurn = computed(() =>
+    Boolean(loading.value || submittedPrompt.value || response.value || turns.value.length),
+  );
   watch(inTurn, (value) => emit('turn', value), { immediate: true });
   const feature = useAiSkillAvailability(() => props.skillId);
   const threads = new Map<string, string>();
@@ -453,9 +503,9 @@
   const placeholder = computed(() => props.placeholder || t('aiSkills.promptPlaceholder'));
   const panelIcon = computed(() => props.iconSrc || icon.common.magicWand);
   const submitLabel = computed(() => props.submitLabel || t('aiSkills.send'));
-  const coverageWarnings = computed(() =>
-    formatAiSkillCoverageWarnings(response.value?.coverage?.warnings, (key) => t(key)),
-  );
+  const coverageNotes = (answer: SkillTurn['response'] | null) =>
+    formatAiSkillCoverageWarnings(answer?.coverage?.warnings, (key) => t(key));
+  const coverageWarnings = computed(() => coverageNotes(response.value));
   const effectiveResourceCount = computed(() => {
     const declared = Number(props.scopeResourceCount);
     return Number.isFinite(declared) && declared >= 0 ? Math.floor(declared) : props.resourceRefs.length;
@@ -527,9 +577,9 @@
     });
   });
   const skillAvailable = computed(() => feature.available.value);
+  const previewing = computed(() => Boolean(user.adminContext || user.adminPreview || user.visitorWorkspace));
   const showBilling = computed(() =>
-    skillAvailable.value && !feature.loading.value && !quota.loginRequired.value &&
-    !user.adminContext && !user.adminPreview && !user.visitorWorkspace &&
+    skillAvailable.value && !feature.loading.value && !quota.loginRequired.value && !previewing.value &&
     (usesResourceAllowance.value || props.skillId === 'help.answer'),
   );
   const showBalance = computed(() => showBilling.value && (
@@ -593,10 +643,17 @@
     stopped.value = true;
   }
 
+  /** 没有得到回答的问题退回输入框，已经写了下一问时不覆盖。 */
+  function returnQuestion() {
+    if (submittedAction.value || !submittedPrompt.value || prompt.value) return;
+    prompt.value = submittedPrompt.value;
+    if (props.keepTurns) submittedPrompt.value = '';
+  }
+
   function cancel() {
     const wasLoading = loading.value;
-    if (wasLoading && !submittedAction.value && submittedPrompt.value && !prompt.value) prompt.value = submittedPrompt.value;
-    if ((props.review || (resourceConversation.value && answeringQuestion.value)) && wasLoading) submittedPrompt.value = '';
+    if (wasLoading) returnQuestion();
+    if ((props.review || props.keepTurns || (resourceConversation.value && answeringQuestion.value)) && wasLoading) submittedPrompt.value = '';
     sequence += 1;
     controller?.abort();
     controller = null;
@@ -648,7 +705,8 @@
           })
         : await executeAiSkill(payload, executionOptions);
       if (current !== sequence || requestController.signal.aborted) return null;
-      streamContent.value = '';
+      streamContent.value =
+        props.streaming && result.result?.kind === 'grounded_markdown' ? String(result.result.content) : '';
       response.value = result;
       if (resourceAnalysis.value) {
         hasResourceAnswer.value = Boolean(result.threadId && result.sources.length);
@@ -660,18 +718,23 @@
         if (skillId === 'tag.analyze') threads.delete(`tag.ask@${scopeKey.value}`);
       }
       if (result.threadId) threads.set(threadKey, result.threadId);
+      if (props.keepTurns && result.result) {
+        writeSkillConversation(skillId, savedOwner.value, {
+          turns: [...turns.value, { question: submittedPrompt.value, response: result }],
+          threadId: result.threadId,
+        });
+      }
       emit('result', result);
       return result;
     } catch (cause: any) {
       if (current !== sequence || requestController.signal.aborted) return null;
       streamContent.value = '';
       if (recoverableThreadErrorCodes.has(String(cause?.code || ''))) threads.delete(threadKey);
-      if (!submittedAction.value && submittedPrompt.value && !prompt.value && ['NETWORK_ERROR', 'OFFLINE'].includes(cause?.code)) {
-        prompt.value = submittedPrompt.value;
-      }
       const quotaFailure = getAiQuotaErrorPresentation(cause, (key, params) => t(key, params));
+      // 没发出去，或要先登录、补充额度才能再问的，不提供原样重试，把问题还给用户。
+      if (quotaFailure || ['NETWORK_ERROR', 'OFFLINE'].includes(cause?.code)) returnQuestion();
       if (quotaFailure?.billingMode === 'permanent_only' && (!user.id || user.role === 'visitor' || user.id === 'visitor')) {
-        const failure = { code: quotaFailure.code, title: t('personCenter.aiQuotaLoginRequired'), message: t('aiQuotaOneTime.loginRequired'), retryable: false };
+        const failure = { code: quotaFailure.code, title: t('personCenter.aiQuotaLoginRequired'), message: t('aiQuotaOneTime.loginRequired'), retryable: false, loginRequired: true };
         quotaBlocked.value = false;
         error.value = failure;
         window.dispatchEvent(new CustomEvent('light-note:preview-blocked', { detail: { msg: failure.message } }));
@@ -736,13 +799,33 @@
     return execute(action.skillId || props.skillId, input);
   }
 
+  /** 把最后一个问题滚到对话顶部，回答从这里往下读。 */
+  function showLatestQuestion() {
+    const question = Array.from(conversation.value?.querySelectorAll('.ai-skill-panel__question') || []).pop();
+    if (!conversation.value || !question) return;
+    conversation.value.scrollTop +=
+      question.getBoundingClientRect().top - conversation.value.getBoundingClientRect().top;
+  }
+
   function sendSubmittedPrompt(value: string) {
     if (promptInteractionDisabled.value) return;
+    if (props.keepTurns && submittedPrompt.value && response.value?.result) {
+      turns.value.push({ question: submittedPrompt.value, response: response.value });
+    }
     submittedAction.value = null;
     submittedPrompt.value = value;
     response.value = null;
 
-    return execute(props.skillId, { ...props.initialInput, [props.promptKey]: value });
+    // 追问常省略主题，带上前几问，服务端才能找对文章。
+    const previousQuestions = turns.value.slice(-3).map((turn) => turn.question);
+    const running = execute(props.skillId, {
+      ...props.initialInput,
+      [props.promptKey]: value,
+      ...(previousQuestions.length ? { previousQuestions } : {}),
+    });
+    // 重试时只有 execute 会改动页面，要在它之后等更新，才能滚到位。
+    if (turns.value.length) void nextTick(showLatestQuestion);
+    return running;
   }
 
   async function runPrompt() {
@@ -754,9 +837,16 @@
     }
     const result = await execute(props.skillId, { ...props.initialInput, [props.promptKey]: value });
     if (resourceAnalysis.value && result?.status === 'completed') submittedPrompt.value = value;
-    if (result?.status === 'completed' && props.clearPromptOnSuccess && prompt.value.trim() === value) {
-      prompt.value = '';
-    }
+  }
+
+  /** 在当前页面登录，登录后接着提问。 */
+  function openLogin() {
+    bookmarkStore().openAuthModal('登录', 'write_ai', window.location.pathname + window.location.search);
+  }
+
+  /** 带入待用户确认的内容，不影响已有问答。 */
+  function fillPrompt(value: string) {
+    prompt.value = value;
   }
 
   function handleResultAction(action: Record<string, unknown>, result: AiSkillResponse) {
@@ -770,19 +860,51 @@
     });
   }
 
-  watch([() => user.id, () => props.skillId, scopeKey, initialInputKey, () => props.initialPrompt], () => {
-    cancel();
+  function resetAnswers() {
     lastTagAnswer = null;
     submittedAction.value = null;
     hasResourceAnswer.value = false;
     response.value = null;
     error.value = null;
     quotaBlocked.value = false;
+    turns.value = [];
     submittedPrompt.value = '';
-    prompt.value = props.initialPrompt;
-  });
+  }
+
+  const accountId = computed(() => (user.role === 'visitor' ? '' : user.id));
+  // 访客共用账号，管理员代看时也不是本人，都不在本机留下问答。
+  const savedOwner = computed(() => (previewing.value ? '' : accountId.value));
+
+  function restoreConversation() {
+    const saved = props.keepTurns ? readSkillConversation(props.skillId, savedOwner.value) : null;
+    if (!saved) return;
+    turns.value = saved.turns;
+    if (saved.threadId) threads.set(`${props.skillId}@${scopeKey.value}`, saved.threadId);
+    void nextTick(showLatestQuestion);
+  }
+
+  /** 清空问答和本机保存，已经写了一半的问题保留。 */
+  function startOver() {
+    submittedPrompt.value = '';
+    cancel();
+    resetAnswers();
+    threads.clear();
+    removeSkillConversation(props.skillId, savedOwner.value);
+  }
 
   watch(() => user.id, () => threads.clear());
+  watch([accountId, () => props.skillId, scopeKey, initialInputKey, () => props.initialPrompt], (current, previous) => {
+    // 刚登录或账号信息晚于页面返回时，已经写好的问题保留；换账号、退出或换了资料才清空。
+    if (!previous[0] && current.slice(1).every((value, index) => value === previous[index + 1])) {
+      if (error.value?.loginRequired) error.value = null;
+      if (!inTurn.value) restoreConversation();
+      return;
+    }
+    cancel();
+    resetAnswers();
+    prompt.value = props.initialPrompt;
+    restoreConversation();
+  });
 
   let handledAutoRunKey = '';
   watch(
@@ -804,14 +926,16 @@
     { immediate: true },
   );
 
-  onMounted(() => void recordAiProductEvent('ai_skill_opened', telemetryDimensions.value));
+  onMounted(() => {
+    void recordAiProductEvent('ai_skill_opened', telemetryDimensions.value);
+    restoreConversation();
+  });
   onBeforeUnmount(cancel);
   const showingError = computed(() => Boolean(error.value) && !loading.value && skillAvailable.value);
-  defineExpose({ execute, cancel, response, showingError });
+  defineExpose({ execute, cancel, fillPrompt, startOver, response, showingError });
 </script>
 
 <style scoped lang="less">
-  .resource-stream-text { overflow: visible; }
   .panel-output { display: contents; }
 
   .resource-scope-row {
@@ -839,6 +963,43 @@
     order: 0;
   }
   .ai-skill-panel.has-conversation .ai-skill-panel__composer { order: 3; }
+
+  /* 连续问答：问题靠右成气泡，回答直接铺在底色上，不再套一层框。 */
+  .ai-skill-panel.keeps-turns .resource-conversation > :is(.is-loading, .is-empty, .ai-skill-panel__result) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .ai-skill-panel.keeps-turns .resource-conversation > .ai-skill-panel__state.is-empty {
+    justify-content: flex-start;
+    font-size: var(--ui-font-13, 13px);
+    text-align: start;
+  }
+
+  /* 问题最多占一半高度，再长也能看到下面的进度和回答。 */
+  .ai-skill-panel.keeps-turns .resource-conversation > .ai-skill-panel__question {
+    max-width: 88%;
+    max-height: 50%;
+    overflow: auto;
+    font-size: var(--ui-font-14, 14px);
+    line-height: 1.6;
+    background: var(--workspace-purple-selected);
+  }
+
+  .ai-skill-panel.keeps-turns .ai-skill-panel__result + .ai-skill-panel__question {
+    margin-top: var(--ui-space-14, 14px);
+  }
+
+  /* 追问时平滑推上去，看得出之前的问答还在上方。再次打开时直接停在上次的位置。 */
+  @media (prefers-reduced-motion: no-preference) {
+    .ai-skill-panel.keeps-turns.is-answering .resource-conversation { scroll-behavior: smooth; }
+  }
+
+  /* 追问时下面留足一屏，新问题才能停在顶部，回答变长时不会把它顶走。 */
+  .ai-skill-panel.is-following-up .resource-conversation > :is(.is-loading, .ai-skill-panel__result):last-child {
+    min-height: calc(100% - var(--ui-layout-44, 44px));
+  }
 
   .ai-skill-panel__preview {
     min-width: 0;
@@ -1145,6 +1306,19 @@
     background: transparent !important;
     box-shadow: none !important;
     line-height: 1.6;
+  }
+
+  /* 盖住输入框底部留给按钮的一行，长问题滚动时不会和说明叠在一起；点这里仍能输入。 */
+  .ai-skill-panel__composer.is-chat .ai-skill-panel__billing {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    height: var(--ui-layout-50, 50px);
+    padding: 0 var(--ui-layout-80, 80px) 0 var(--ui-space-14, 14px);
+    box-sizing: border-box;
+    background: var(--workspace-panel-bg-color);
+    pointer-events: none;
   }
 
   .ai-skill-panel__composer.is-chat :deep(.b_btn) {

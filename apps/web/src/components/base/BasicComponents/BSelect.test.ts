@@ -130,6 +130,17 @@ describe('BSelect keyboard interaction', () => {
   });
 
   it.each([
+    ['默认 280px', undefined, '280px'],
+    ['选项固定、需要一眼看全时可以调高', 480, '480px'],
+    ['调得再高也不超出可视区', 2000, `${window.innerHeight - 4}px`],
+  ])('面板高度上限：%s', async (_, dropdownMaxHeight, expected) => {
+    const { host } = mountSelect(false, {}, 'single', { variant: 'compact', dropdownMaxHeight });
+    host.querySelector<HTMLElement>('[role="combobox"]')!.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(document.querySelector<HTMLElement>('.select-dropdown')!.style.maxHeight).toBe(expected);
+  });
+
+  it.each([
     ['', 500],
     ['600', 700],
     ['700', 800],

@@ -47,6 +47,8 @@ router.post('/analyzeImgUrl', commonHandle.analyzeImgUrl);
 
 router.post('/getHelpConfig', commonHandle.getHelpConfig);
 
+router.post('/searchHelp', commonHandle.searchHelp);
+
 router.post('/resolveHelpSources', commonHandle.resolveHelpSources);
 
 router.get('/noticeSummary', commonHandle.getNoticeSummary);

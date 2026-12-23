@@ -1,6 +1,11 @@
 <template>
   <teleport to="body">
-    <div class="auth-overlay" :class="{ 'auth-overlay--landing': isLanding }" @click.self="closeModal">
+    <div
+      class="auth-overlay"
+      :class="{ 'auth-overlay--landing': isLanding }"
+      data-drawer-keep-open
+      @click.self="closeModal"
+    >
       <section
         class="auth-card"
         :class="{ 'auth-card--reset': title === '重置', 'auth-card--compact': title === '注册' }"

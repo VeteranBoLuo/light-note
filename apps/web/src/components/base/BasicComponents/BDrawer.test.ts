@@ -32,6 +32,14 @@ describe('BDrawer compositor cleanup', () => {
     );
   });
 
+  it('keeps a left drawer off the left edge until it enters', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/components/base/BasicComponents/BDrawer.vue'), 'utf8');
+    const rule = source.match(/\n {2}\.b-drawer-panel--left\s*\{([^}]*)\}/u)?.[1];
+    expect(rule).toMatch(/right:\s*auto/u);
+    expect(rule).toMatch(/left:\s*0/u);
+    expect(rule).toMatch(/transform:\s*translateX\(-100%\)/u);
+  });
+
   it('can place the close control before a centered mobile title', async () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       callback(0);

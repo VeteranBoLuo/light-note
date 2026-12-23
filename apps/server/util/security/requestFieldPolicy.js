@@ -370,6 +370,7 @@ for (const [route, fields] of [
   ['POST /public-resources/moderation/:id/decide', { reason: 500 }],
   ['POST /public-resources/moderation/reports/:id', { reason: 500 }],
   ['POST /public-resources/search/combined', { keyword: 200 }],
+  ['POST /common/searchHelp', { keyword: 100 }],
 ])
   REQUEST_FIELD_POLICIES.set(
     route,

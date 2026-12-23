@@ -91,7 +91,7 @@ export async function readHelpEffects(days, database = pool, now = Date.now()) {
 
 export async function probePublicHelp(example) {
   if (!Object.hasOwn(examples, example)) throw new Error('INVALID_EXAMPLE');
-  const items = await retrieveHelpEvidence(null, examples[example]);
+  const items = await retrieveHelpEvidence(examples[example]);
   return {
     items: items.map(({ id, title, section, version, content }) => ({
       id,

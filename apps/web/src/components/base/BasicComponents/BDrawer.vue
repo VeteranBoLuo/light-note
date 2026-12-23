@@ -23,6 +23,7 @@
             'b-drawer-panel--fullscreen': fullScreen,
             'b-drawer-panel--mobile-fullscreen': mobileFullScreen,
             'b-drawer-panel--bottom': placement === 'bottom',
+            'b-drawer-panel--left': placement === 'left',
             'b-drawer-panel--with-handle': placement === 'bottom' && showHandle,
           },
         ]"
@@ -37,7 +38,7 @@
       >
         <span v-if="placement === 'bottom' && showHandle" class="b-drawer-handle" aria-hidden="true"></span>
         <div
-          v-if="resizable && !fullScreen"
+          v-if="resizable && !fullScreen && placement !== 'left'"
           class="b-drawer-resize-handle"
           role="separator"
           aria-orientation="vertical"
@@ -132,7 +133,7 @@
       title?: string;
       width?: string;
       height?: string;
-      placement?: 'right' | 'bottom';
+      placement?: 'right' | 'left' | 'bottom';
       maskClosable?: boolean;
       closeDisabled?: boolean;
       fullScreen?: boolean;
@@ -681,6 +682,13 @@
 
   .b-drawer-panel--fullscreen {
     .fullscreen-drawer();
+  }
+
+  .b-drawer-panel--left {
+    right: auto;
+    left: 0;
+    box-shadow: 4px 0 12px rgba(0, 0, 0, 0.15);
+    transform: translateX(-100%);
   }
 
   .b-drawer-panel--bottom {

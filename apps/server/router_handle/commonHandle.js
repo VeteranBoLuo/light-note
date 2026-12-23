@@ -20,6 +20,7 @@ import { getDeepSeekDailyBalanceChange } from '../util/agent/providerBalanceSnap
 import { resolveKnowledgeSourceTarget } from '../util/agent/sourceUtils.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { toPublicHelpArticle } from '../util/helpKnowledge.js';
+import { searchPublicHelp } from '../util/knowledgeService.js';
 import { processBookmarkIcons, isBookmarkIconCheckRecent } from '../util/bookmarkIconService.js';
 import {
   adminCursorScope,
@@ -1124,6 +1125,16 @@ export const getHelpConfig = async (req, res) => {
     // 公开接口:不把 SQL 错误细节返给游客,降级空数组 + 500
     console.error('[help] 获取帮助中心配置失败 code=%s', stableAgentErrorCode(e));
     res.send(resultData([], 500, '获取帮助中心内容失败'));
+  }
+};
+
+// 正文由 getHelpConfig 提供；这里随输入反复调用，只返回定位与摘要。
+export const searchHelp = async (req, res) => {
+  try {
+    res.send(resultData(await searchPublicHelp(req.body?.keyword), 200));
+  } catch (e) {
+    console.error('[help] 搜索帮助中心失败 code=%s', stableAgentErrorCode(e));
+    res.send(resultData(null, 500, '搜索帮助失败，请稍后重试'));
   }
 };
 

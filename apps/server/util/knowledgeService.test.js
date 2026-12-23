@@ -3,8 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const dbMocks = vi.hoisted(() => ({ query: vi.fn(), getConnection: vi.fn() }));
 vi.mock('../db/index.js', () => ({ default: dbMocks }));
 
-const { extractTokens, invalidateKnowledgeCache, retrieve, retrieveHelpEvidence, splitKnowledgeContent } =
-  await import('./knowledgeService.js');
+const {
+  extractTokens,
+  invalidateKnowledgeCache,
+  retrieve,
+  retrieveHelpEvidence,
+  searchPublicHelp,
+  splitKnowledgeContent,
+} = await import('./knowledgeService.js');
 
 const row = (overrides = {}) => ({
   id: 'knowledge-id',
@@ -253,7 +259,7 @@ describe('retrieveHelpEvidence', () => {
         '<h1>开源与自部署</h1><p>可以自部署。</p><h2>GitHub 仓库</h2><p><a href="https://example.com/repo">项目仓库</a></p><h2>部署步骤</h2><p>先安装依赖，再构建。</p>',
     });
     dbMocks.query.mockResolvedValueOnce([[article]]).mockResolvedValueOnce([[article]]);
-    const hits = await retrieveHelpEvidence(null, '自部署');
+    const hits = await retrieveHelpEvidence('自部署');
     expect(hits[0].content).toContain('https://example.com/repo');
     expect(hits[0].content).toContain('先安装依赖，再构建');
     expect(hits[0].truncated).toBe(false);
@@ -262,7 +268,7 @@ describe('retrieveHelpEvidence', () => {
     expect(dbMocks.query.mock.calls[1][0]).toContain('COALESCE(admin_archived, 0) = 0');
     expect(dbMocks.query.mock.calls[1][1]).toEqual(['knowledge-id']);
     dbMocks.query.mockResolvedValueOnce([[]]);
-    expect(await retrieveHelpEvidence(null, '自部署')).toEqual([]);
+    expect(await retrieveHelpEvidence('自部署')).toEqual([]);
   });
   it('超长材料守住预算且命中段落不丢失', async () => {
     vi.clearAllMocks();
@@ -271,9 +277,100 @@ describe('retrieveHelpEvidence', () => {
       content: '<h1>背景</h1><p>' + '其他内容。'.repeat(2000) + '</p><h2>部署</h2><p>部署需要构建网页。</p>',
     });
     dbMocks.query.mockResolvedValueOnce([[article]]).mockResolvedValueOnce([[article]]);
-    const hits = await retrieveHelpEvidence(null, '部署');
+    const hits = await retrieveHelpEvidence('部署');
     expect(hits[0].content).toContain('部署需要构建网页');
     expect(hits[0].content.length).toBeLessThanOrEqual(6000);
     expect(hits[0].truncated).toBe(true);
+  });
+});
+
+describe('retrieveHelpEvidence 追问', () => {
+  const article = (id, title, content) => row({ id, title, content: `<p>${content}</p>` });
+  const articles = [
+    article('import', '如何把浏览器书签导入轻笺', '在电脑浏览器导出书签文件，再上传导入。'),
+    article('export', '笔记导出', '单篇笔记可以导出为 PDF。'),
+    article('storage', '云空间容量与扩容', '云空间容量不足时可以清理文件。'),
+  ];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateKnowledgeCache();
+    dbMocks.query.mockImplementation(async (sql, ids) => [
+      Array.isArray(ids) ? articles.filter((item) => ids.includes(item.id)) : articles,
+    ]);
+  });
+  afterEach(() => {
+    dbMocks.query.mockReset();
+    invalidateKnowledgeCache();
+  });
+  const find = async (...args) => (await retrieveHelpEvidence(...args)).map((hit) => hit.id);
+
+  it('省略了主题的追问连同前面的问题一起找文章', async () => {
+    expect(await find('可以吗？')).toEqual([]);
+    expect(await find('可以吗？', ['怎么导入浏览器书签？'])).toContain('import');
+  });
+
+  it('换了话题时新话题的文章排在最前，前文的文章补在后面', async () => {
+    const ids = await find('笔记怎么导出？', ['云空间有多大？', '不够用怎么办？']);
+    expect(ids[0]).toBe('export');
+    expect(ids).toContain('storage');
+  });
+});
+
+describe('searchPublicHelp（帮助中心搜索框）', () => {
+  const articles = [
+    row({
+      id: 'import',
+      title: '如何把浏览器书签导入轻笺',
+      content: '<h1>导入书签</h1><p>支持 HTML 文件（<a href="https://example.com/x">说明</a>）。</p>',
+    }),
+    row({
+      id: 'trash',
+      title: '云空间容量与回收站',
+      content: `<h1>容量</h1><p>${'容量说明。'.repeat(20)}</p><h2>清理文件</h2><p>${'先核对文件。'.repeat(8)}误删的文件可以在回收站恢复。</p>`,
+    }),
+    row({ id: 'theme', title: '主题和语言', content: '<p>可以选择深色模式。</p>' }),
+    row({ id: 'howto', title: '积分怎么获得、怎么使用', content: '<p>完成任务获得积分。</p>' }),
+  ];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateKnowledgeCache();
+    dbMocks.query.mockResolvedValue([articles]);
+  });
+  afterEach(() => {
+    dbMocks.query.mockReset();
+    invalidateKnowledgeCache();
+  });
+
+  it('只查公开帮助；标题已说明命中时用文章开头作摘要，并去掉链接地址', async () => {
+    const { items } = await searchPublicHelp('导入书签');
+    expect(dbMocks.query.mock.calls[0][0]).toContain("category = '帮助中心' AND status = 'public'");
+    expect(items[0]).toEqual({ id: 'import', heading: '', excerpt: '支持 HTML 文件（说明）。' });
+  });
+
+  it('命中小节时返回小节名和命中处的文字', async () => {
+    const { items, terms } = await searchPublicHelp('误删恢复');
+    expect(items[0]).toMatchObject({ id: 'trash', heading: '清理文件' });
+    expect(items[0].excerpt).toMatch(/^….*误删的文件可以在回收站恢复/u);
+    expect(items[0].excerpt.length).toBeLessThanOrEqual(91);
+    expect(terms).toEqual(expect.arrayContaining(['误删', '恢复']));
+  });
+
+  it('口语问法不参与匹配，换一种说法也能找到', async () => {
+    expect((await searchPublicHelp('怎么导入书签')).items.map((item) => item.id)).toEqual(['import']);
+    expect((await searchPublicHelp('夜间模式')).items[0]?.id).toBe('theme');
+    // 去掉口语词后什么都不剩时，仍按原话查找。
+    expect((await searchPublicHelp('怎么')).items[0]?.id).toBe('howto');
+  });
+
+  it('单个字按标题匹配，空白与无关内容没有结果', async () => {
+    expect((await searchPublicHelp('书')).items.map((item) => item.id)).toEqual(['import']);
+    expect(await searchPublicHelp('  ')).toEqual({ terms: [], items: [] });
+    expect((await searchPublicHelp('火星天气')).items).toEqual([]);
+  });
+
+  it('同一批文章只读一次库', async () => {
+    await searchPublicHelp('书签');
+    await searchPublicHelp('主题');
+    expect(dbMocks.query).toHaveBeenCalledTimes(1);
   });
 });

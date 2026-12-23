@@ -43,6 +43,7 @@ vi.mock('../util/agent/providerBalanceSnapshot.js', () => ({
 // 直接首个 import commonHandle.js 会拿到未初始化的导出而报错。
 // 先按应用真实顺序 import common.js,让 commonHandle.js 作为叶子完成初始化,规避循环。
 await import('../util/common.js');
+const { invalidateKnowledgeCache } = await import('../util/knowledgeService.js');
 const {
   recordConversion,
   recordOperationLogs,
@@ -54,6 +55,7 @@ const {
   getNoticeSummary,
   getHelpConfig,
   resolveHelpSources,
+  searchHelp,
   getAdminOverviewSnapshot,
   getAdminOverviewRecent,
   getAdminOverviewTrend,
@@ -287,6 +289,45 @@ describe('recordConversion 白名单', () => {
       res,
     );
     expect(query.mock.calls[0][1][4]).toBe('add-bookmark');
+  });
+});
+
+describe('searchHelp 帮助中心搜索', () => {
+  beforeEach(() => {
+    query.mockReset();
+    invalidateKnowledgeCache();
+  });
+
+  it('返回定位与摘要，不带正文', async () => {
+    query.mockResolvedValueOnce([
+      [{ id: 'help-1', title: '笔记导出', content: '<p>打开笔记后导出。</p>', type: 'html', category: '帮助中心', status: 'public' }],
+    ]);
+    const res = mockRes();
+    await searchHelp({ body: { keyword: '导出笔记' } }, res);
+    expect(res.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 200,
+        data: expect.objectContaining({ items: [{ id: 'help-1', heading: '', excerpt: '打开笔记后导出。' }] }),
+      }),
+    );
+  });
+
+  it('空搜索词不查库', async () => {
+    const res = mockRes();
+    await searchHelp({ body: {} }, res);
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 200, data: { terms: [], items: [] } }));
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('读取失败时返回明确错误，不冒充没有结果，也不外泄细节', async () => {
+    query.mockRejectedValueOnce(new Error('SELECT secret'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = mockRes();
+    await searchHelp({ body: { keyword: '导出' } }, res);
+    const payload = res.send.mock.calls[0][0];
+    expect(payload.status).toBe(500);
+    expect(JSON.stringify(payload)).not.toContain('SELECT secret');
+    log.mockRestore();
   });
 });
 

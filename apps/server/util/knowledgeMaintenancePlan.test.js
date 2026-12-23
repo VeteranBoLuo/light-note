@@ -5,6 +5,7 @@ import {
   knowledgeMatches,
   knowledgeSnapshotHash,
 } from './knowledgeMaintenancePlan.js';
+import { SHARE_ALLOWED_DAYS, SHARE_DEFAULT_DAYS } from './sharePolicy.js';
 import { buildHelpKnowledgeRefreshEntries } from './helpKnowledgeRefreshContent.js';
 
 const row = {
@@ -99,6 +100,13 @@ describe('product help content manifest', () => {
       if (item.category === '帮助中心') expect(item.helpSection).toBeTruthy();
       if (item.status === 'internal') expect(item.category).not.toBe('帮助中心');
     }
+  });
+  it('笔记分享文章写的有效期与实际可选项一致', () => {
+    const { content } = buildHelpKnowledgeRefreshEntries(facts).find((item) => item.key === 'note-share');
+    expect([...content.matchAll(/(\d+) 天/gu)].map((match) => Number(match[1]))).toEqual([
+      ...SHARE_ALLOWED_DAYS,
+      SHARE_DEFAULT_DAYS,
+    ]);
   });
   it('预览新版选字指南时沿用原 PDF 文章，两个标题同时存在时禁止覆盖', () => {
     const target = buildHelpKnowledgeRefreshEntries(facts).find((item) => item.key === 'pdf-excerpt');

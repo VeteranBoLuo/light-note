@@ -39,13 +39,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('按已启用的页面能力提供指南、目录和搜索正文', async () => {
+it('按已启用的页面能力提供指南和目录', async () => {
   read
     .mockResolvedValueOnce(state)
     .mockResolvedValueOnce({ ...state, availableSkills: state.availableSkills.slice(1) });
   const view = await mount();
   expect(view.guides.value.map((g) => g.id)).toEqual(['ai-guide-explain', 'ai-guide-title']);
-  expect(view.guides.value[0].content).toContain('aiGuide.explainRun');
+  expect(view.guides.value[0].steps[1]).toEqual(['aiGuide.run', 'aiGuide.explainRun']);
   view.refresh();
   await nextTick();
   expect(view.guides.value.map((g) => g.id)).toEqual(['ai-guide-title']);
@@ -84,6 +84,47 @@ it('断网不发请求，恢复后可重新加载', async () => {
   expect(view.guides.value).toHaveLength(2);
 });
 
+it('切到后台不清空指南，回到前台静默核实', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  read.mockResolvedValue(state);
+  const view = await mount();
+  expect(view.guides.value).toHaveLength(2);
+
+  hidden.mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(view.guides.value).toHaveLength(2);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  const pending = Promise.withResolvers<typeof state>();
+  read.mockReturnValueOnce(pending.promise);
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(view.guides.value).toHaveLength(2);
+  expect(view.checking.value).toBe(false);
+  pending.resolve({ ...state, availableSkills: state.availableSkills.slice(1) });
+  await nextTick();
+  expect(view.guides.value.map((g) => g.id)).toEqual(['ai-guide-title']);
+});
+
+it('静默核实失败时保留上一次的结果，不提示失败', async () => {
+  read.mockResolvedValueOnce(state).mockResolvedValueOnce(null);
+  const view = await mount();
+  view.refresh();
+  await nextTick();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(view.guides.value).toHaveLength(2);
+  expect(view.failure.value).toBe('');
+});
+
+it('在后台标签页打开时也完成首次核实', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  read.mockResolvedValue(state);
+  const view = await mount();
+  expect(view.guides.value).toHaveLength(2);
+  expect(view.checking.value).toBe(false);
+});
+
 it('笔记关闭不影响其他领域，未开放的能力不出现在目录中', async () => {
   const ids = ['note.explain_excerpt', 'tag.ask', 'search.compare_selected', 'search.summarize_selected', 'file.summarize', 'todo.breakdown'];
   read.mockResolvedValue({
@@ -104,7 +145,7 @@ it.each(['search.summarize_selected', 'search.compare_selected'])('仅开启 %s 
   expect(guides.value).toHaveLength(0);
 });
 
-it('中英文指南都有入口、可搜索的操作说明和对应计费规则', async () => {
+it('中英文指南都有入口、用途、操作说明和对应计费规则', async () => {
   const ids = ['note.transform_text', 'note.explain_excerpt', 'note.batch_summarize', 'bookmark.parse_url',
     'file.summarize', 'tag.ask', 'todo.breakdown', 'search.compare_selected', 'help.answer'];
   read.mockResolvedValue({
@@ -119,9 +160,8 @@ it('中英文指南都有入口、可搜索的操作说明和对应计费规则'
       const article = guideArticle(scene, key => strings[key as keyof typeof strings]);
       expect(strings[`${scene.key}Action`]).toBeTruthy();
       expect(article.steps.flat().every(Boolean)).toBe(true);
-      expect(article.content).toContain(article.steps[1][1]);
-      expect(article.content).toContain(strings[scene.fee]);
-      expect(article.content).not.toContain('undefined');
+      expect(article.title && article.purpose).toBeTruthy();
+      expect(article.fee).toBe(strings[scene.fee]);
     }
   }
 });

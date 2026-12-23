@@ -225,6 +225,8 @@
       dropdownClassName?: string;
       /** Fit compact selectors to their options while retaining the trigger minimum width. */
       dropdownWidth?: 'content';
+      /** 下拉面板的高度上限（标准密度像素）。选项固定且需要一眼看全时调高，仍受可视区限制。 */
+      dropdownMaxHeight?: number;
       selectOnFocus?: boolean;
     }>(),
     {
@@ -243,6 +245,7 @@
       inputmode: 'text',
       maxlength: 0,
       dropdownClassName: '',
+      dropdownMaxHeight: 280,
       selectOnFocus: false,
     },
   );
@@ -694,12 +697,13 @@
       const gap = 4;
       const above = Math.max(0, Math.min(rTop, viewportBottom) - viewportTop - gap);
       const below = Math.max(0, viewportBottom - Math.max(rBottom, viewportTop) - gap);
+      const heightLimit = dimension(props.dropdownMaxHeight, 'layout');
       const preferredHeight = Math.min(
-        dimension(280, 'layout'),
+        heightLimit,
         panel.offsetHeight - options.offsetHeight + options.scrollHeight,
       );
       const placeAbove = below < preferredHeight && above > below;
-      const maxHeight = Math.min(placeAbove ? above : below, dimension(280, 'layout'));
+      const maxHeight = Math.min(placeAbove ? above : below, heightLimit);
       const top = placeAbove
         ? Math.min(rTop, viewportBottom) - Math.min(preferredHeight, maxHeight) - gap
         : Math.max(rBottom, viewportTop) + gap;

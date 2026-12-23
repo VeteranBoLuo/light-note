@@ -88,7 +88,13 @@
   type UnknownRecord = Record<string, unknown>;
 
   const props = withDefaults(
-    defineProps<{ result: SkillResult; showGrounding?: boolean; sources?: readonly Record<string, unknown>[] }>(),
+    defineProps<{
+      result: SkillResult;
+      showGrounding?: boolean;
+      sources?: readonly Record<string, unknown>[];
+      /** 回答还没写完，末尾显示光标。 */
+      typing?: boolean;
+    }>(),
     {
       showGrounding: true,
       sources: () => [],
@@ -97,7 +103,22 @@
   const emit = defineEmits<{ 'source-select': [source: Record<string, unknown>] }>();
   const { t } = useI18n();
 
-  const renderedContent = computed(() => {
+  const renderedContent = computed(() => (props.typing ? appendCaret(renderAnswer()) : renderAnswer()));
+
+  function appendCaret(html: string) {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    let end: Element = root;
+    while (end.lastElementChild?.matches('p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, pre > code')) {
+      end = end.lastElementChild;
+    }
+    const caret = document.createElement('i');
+    caret.className = 'ai-skill-result__caret';
+    end.append(caret);
+    return root.innerHTML;
+  }
+
+  function renderAnswer() {
     const content = textValue(props.result.content);
     if (!props.showGrounding || !props.sources.some((source) => source.resourceType === 'help'))
       return renderStreamingMarkdown(props.showGrounding ? content : stripAiAnalysisCitations(content));
@@ -140,7 +161,7 @@
       paragraph.remove();
     }
     return root.innerHTML;
-  });
+  }
   function openSource(event: MouseEvent) {
     const link = (event.target as HTMLElement)?.closest<HTMLAnchorElement>('a[data-source-index]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -214,6 +235,18 @@
     word-break: break-word;
     font-size: 14px;
     line-height: 1.75;
+  }
+
+  .ai-skill-result__markdown :deep(.ai-skill-result__caret) {
+    display: inline-block;
+    /* ui-density-fixed: 光标线宽，不随密度变化 */
+    width: 2px;
+    /* ui-density-fixed: 光标高度跟随字号 */
+    height: 1.1em;
+    /* ui-density-fixed: 光标与文字的细小间隔 */
+    margin-left: 2px;
+    background: var(--primary-color);
+    vertical-align: -0.15em;
   }
 
   .ai-skill-result__markdown :deep(.ai-inline-citation) {
