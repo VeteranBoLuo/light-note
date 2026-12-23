@@ -13,7 +13,6 @@ describe('书签管理兼容入口', () => {
     expect(resolveBookmarkManagementEntry({ query: { snapshot: 'bookmark-1' } }, 1440)).toEqual({
       name: 'home',
       query: { snapshot: 'bookmark-1', mode: 'manage' },
-      replace: true,
     });
   });
 
@@ -27,7 +26,6 @@ describe('书签管理兼容入口', () => {
     expect(resolveBookmarkManagementEntry({ query: {} }, 1280, false)).toEqual({
       name: 'home',
       query: { mode: 'manage' },
-      replace: true,
     });
   });
 
@@ -45,7 +43,7 @@ describe('标签入口', () => {
 
   const page = { render: () => null };
 
-  async function setup() {
+  async function setup(from = '/') {
     let resolveEntry!: (id: string) => void;
     vi.mocked(resolveTagSpaceEntryId).mockReturnValue(new Promise((resolve) => (resolveEntry = resolve)));
     const tagEntry = manageRouter.children!.find((route) => route.name === 'tagMg')!;
@@ -60,6 +58,7 @@ describe('标签入口', () => {
     });
     installRoutePending(router);
     await router.push('/');
+    if (from !== '/') await router.push(from);
     const navigation = router.push('/manage/tagMg');
     await vi.waitFor(() => expect(resolveTagSpaceEntryId).toHaveBeenCalled());
     const finish = async () => {
@@ -73,6 +72,13 @@ describe('标签入口', () => {
     const { router, finish } = await setup();
     await finish();
     expect(router.currentRoute.value.fullPath).toBe('/tag/tag-1');
+  });
+
+  it('从标签后退会回到来源页', async () => {
+    const { router, finish } = await setup('/inbox');
+    await finish();
+    router.back();
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('inbox'));
   });
 
   it('等待时改去别的页面，晚到的标签不会把人拉回来', async () => {

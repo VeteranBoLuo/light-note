@@ -11,10 +11,10 @@ export function resolveBookmarkManagementEntry(
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
 ) {
   if (resolveViewportDeviceType(viewportWidth, coarsePointer) !== 'desktop') return true;
+  // 不写 replace：沿用原跳转方式，否则会顶掉来源页，后退时跳过它。
   return {
     name: 'home',
     query: { ...(to.query || {}), mode: 'manage' },
-    replace: true,
   };
 }
 
@@ -38,7 +38,7 @@ const manageRouter: RouteRecordRaw = {
           const entryId = await resolveTagSpaceEntryId();
           // 查询期间用户可能已改去别处，此时不再重定向。
           if (!entryId || !isLatestNavigation(to)) return true;
-          return { name: 'tagDetail', params: { id: entryId }, replace: true };
+          return { name: 'tagDetail', params: { id: entryId } };
         } catch {
           return true;
         }

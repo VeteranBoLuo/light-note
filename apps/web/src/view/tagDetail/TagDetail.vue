@@ -90,7 +90,7 @@
         <strong>{{ t('tagSpace.detailLoadFailedTitle') }}</strong>
         <p>{{ t('tagSpace.detailLoadFailedDesc') }}</p>
         <div class="state-actions">
-          <BButton @click="router.push('/manage/tagMg')">{{ t('tagSpace.backToSpaces') }}</BButton>
+          <BButton @click="router.replace('/manage/tagMg')">{{ t('tagSpace.backToSpaces') }}</BButton>
           <BButton type="primary" @click="loadDetail()">{{ t('common.retry') }}</BButton>
         </div>
       </BCard>

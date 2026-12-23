@@ -29,13 +29,11 @@
     </header>
     <div class="desk-shell">
       <div v-if="workbenchError" class="workbench-error" role="alert" aria-live="assertive">
-        <div>
-          <strong>{{ t('common.requestFailed') }}</strong>
-          <span>{{ workbenchError.message }}</span>
-          <small v-if="workbenchError.requestId">
-            {{ t('common.requestIdLabel') }}: {{ workbenchError.requestId }}
-          </small>
-        </div>
+        <strong>{{ t('common.requestFailed') }}</strong>
+        <span>{{ workbenchError.message }}</span>
+        <small v-if="workbenchError.requestId">
+          {{ t('common.requestIdLabel') }}: {{ workbenchError.requestId }}
+        </small>
         <BButton
           :leading-icon="icon.infrastructure.refresh"
           type="text"
@@ -1438,7 +1436,14 @@
     color: var(--desc-color);
   }
   .workbench-error {
-    color: var(--danger-color);
+    display: grid;
+    justify-items: center;
+    gap: var(--ui-space-8, 8px);
+    padding-block: var(--ui-space-16, 16px);
+    overflow-wrap: anywhere;
+    strong {
+      color: var(--danger-color);
+    }
   }
   @media (max-width: 1080px) {
     .workbenches-container {
