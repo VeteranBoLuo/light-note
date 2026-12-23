@@ -13,6 +13,7 @@ interface RoutePendingState {
 
 const state = shallowRef<RoutePendingState | null>(null);
 let timers: ReturnType<typeof setTimeout>[] = [];
+let latestTarget: RouteLocationNormalized | null = null;
 
 function clear() {
   timers.forEach(clearTimeout);
@@ -44,6 +45,7 @@ function hasUnresolvedComponent(to: RouteLocationNormalized) {
 export function installRoutePending(router: Router) {
   router.beforeEach((to, from) => {
     clear();
+    latestTarget = to;
     // 首次进入由应用启动加载态负责。
     if (!from.matched.length || !hasUnresolvedComponent(to)) return;
     state.value = { to, visible: false, slow: false };
@@ -54,10 +56,20 @@ export function installRoutePending(router: Router) {
   });
   router.afterEach((to, _from, failure) => {
     // 等待中重新点击当前页会取消上一次导航，但重复跳转不经过 beforeEach。
-    if (isNavigationFailure(failure, NavigationFailureType.duplicated)) clear();
-    else finishNavigation(to);
+    if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+      clear();
+      latestTarget = null;
+    } else finishNavigation(to);
   });
   router.onError((_error, to) => finishNavigation(to));
+}
+
+/**
+ * 守卫等待异步结果后再重定向前，用它确认用户没有改去别处。
+ * Vue Router 不检查重定向是否过期，晚到的结果会覆盖之后的导航；过期时返回 true，由路由取消旧导航。
+ */
+export function isLatestNavigation(to: RouteLocationNormalized) {
+  return latestTarget === to;
 }
 
 export function useRoutePending() {

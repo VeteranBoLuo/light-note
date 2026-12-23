@@ -1,5 +1,6 @@
 import { RouteRecordRaw } from 'vue-router';
 import { ALL_ROLES } from '@/config/bookmarkCfg.ts';
+import { isLatestNavigation } from '@/utils/routePending';
 import { resolveTagSpaceEntryId } from '@/utils/tagSpaceNavigation';
 import { resolveViewportDeviceType } from '@/config/responsive';
 
@@ -35,7 +36,9 @@ const manageRouter: RouteRecordRaw = {
         if (String(to.query.create || '') === '1') return true;
         try {
           const entryId = await resolveTagSpaceEntryId();
-          return entryId ? { name: 'tagDetail', params: { id: entryId }, replace: true } : true;
+          // 查询期间用户可能已改去别处，此时不再重定向。
+          if (!entryId || !isLatestNavigation(to)) return true;
+          return { name: 'tagDetail', params: { id: entryId }, replace: true };
         } catch {
           return true;
         }
