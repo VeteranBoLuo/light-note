@@ -137,6 +137,8 @@
   );
 </script>
 <style scoped lang="less">
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+
   .comment-composer {
     margin: var(--ui-space-12, 12px) 0;
     padding: var(--ui-space-12, 12px);
@@ -147,14 +149,8 @@
   .comment-composer:focus-within {
     border-color: var(--primary-color);
   }
-  .comment-composer :deep(.chat-composer-input__plain .b-textarea),
-  .comment-composer :deep(.b-textarea),
-  .comment-composer :deep(.b-textarea:focus),
-  .comment-composer :deep(.b-textarea:hover) {
-    border: 0;
-    box-shadow: none;
-    background: transparent;
-    outline: none;
+  .comment-composer :deep(.chat-composer-input__plain .b-textarea) {
+    .workspace-bare-input();
     resize: none;
     height: var(--ui-layout-84, 84px);
     min-height: var(--ui-layout-84, 84px);
