@@ -4,7 +4,6 @@ import {
   closeStreamingMarkdown,
   renderAssistantMarkdown,
   renderStreamingMarkdown,
-  repairAiBareUrlBoundaries,
 } from './aiMessageRender';
 
 describe('AI 消息安全渲染', () => {
@@ -72,10 +71,21 @@ describe('AI 消息安全渲染', () => {
     expect(html).toContain('>https://example.com，完整标签</a>');
   });
 
-  it('裸链接边界修正拒绝非 HTTP 链接和自定义 href', () => {
-    expect(repairAiBareUrlBoundaries('<a href="/help">https://example.com），帮助</a>')).toContain(
-      '>https://example.com），帮助</a>',
+  it('网址后面的正文照常解析加粗，且不把转义字符写进页面', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderAssistantMarkdown(
+      '在待办（https://example.com/inbox?tab=todo&a=1）里选择“周期”，设置**首次提醒时间**和**重复间隔**；详见 https://example.com/help。',
     );
+    expect([...root.querySelectorAll('strong')].map((item) => item.textContent)).toEqual(['首次提醒时间', '重复间隔']);
+    expect([...root.querySelectorAll('a')].map((item) => item.getAttribute('href'))).toEqual([
+      'https://example.com/inbox?tab=todo&a=1',
+      'https://example.com/help',
+    ]);
+    expect(root.textContent).not.toMatch(/\*\*|&amp;/u);
+  });
+
+  it('没有域名的网址开头按原文显示', () => {
+    expect(renderAssistantMarkdown('网址以 https://，开头')).toContain('https://，开头');
   });
 });
 

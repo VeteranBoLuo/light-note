@@ -8,6 +8,15 @@ import { normalizeCodeLanguage, supportsCodeHighlight } from '@/config/codeLangu
 // AI 配置只作用于私有实例，不能让摘要、导出或笔记正文因模块加载顺序而执行高亮。
 const marked = configureMarkdownRenderer(new Marked());
 marked.use({
+  tokenizer: {
+    // GFM 会把紧随网址的中文标点和正文一起当成链接，后面的加粗等标记也就不再解析。
+    url(source) {
+      const bareUrl = /^https?:\/\/[^\s<]+/iu.exec(source)?.[0] || '';
+      const url = bareUrl.slice(0, Math.max(0, bareUrlSentenceBoundary(bareUrl)));
+      if (!/^https?:\/\/./iu.test(url)) return false;
+      return { type: 'link', raw: url, text: url, href: url, tokens: [{ type: 'text', raw: url, text: url }] };
+    },
+  },
   renderer: {
     code({ text, lang }) {
       const requested = normalizeCodeLanguage(lang);
@@ -53,26 +62,6 @@ const ALLOWED_TAGS = [
 
 const CJK_URL_SENTENCE_BOUNDARY = /[，。；：！？、）】》」』”’]/u;
 
-function canonicalHttpUrl(value: string) {
-  try {
-    const url = new URL(String(value || '').trim());
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
-function hrefMatchesBareUrlText(href: string, visibleText: string) {
-  if (!/^https?:\/\//iu.test(visibleText)) return false;
-  try {
-    if (href === visibleText || href === encodeURI(visibleText)) return true;
-  } catch {
-    return false;
-  }
-  const canonicalText = canonicalHttpUrl(visibleText);
-  return Boolean(canonicalText) && canonicalText === canonicalHttpUrl(href);
-}
-
 function bareUrlSentenceBoundary(value: string) {
   const cjkBoundary = CJK_URL_SENTENCE_BOUNDARY.exec(value)?.index ?? -1;
   let roundDepth = 0;
@@ -95,32 +84,6 @@ function bareUrlSentenceBoundary(value: string) {
     }
   }
   return cjkBoundary;
-}
-
-/**
- * marked 的 GFM 裸链接会把紧随 URL 的中文标点与正文一起吞进 href，例如
- * `https://example.com），标题…`。这里只修正“可见文字与 href 指向同一完整 URL”的
- * 自动链接；显式 Markdown 链接、代码和自定义文案链接保持原语义。
- */
-export function repairAiBareUrlBoundaries(html: string): string {
-  if (typeof document === 'undefined' || !html) return html;
-  const root = document.createElement('div');
-  root.innerHTML = html;
-  for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-    if (anchor.childElementCount > 0) continue;
-    const visibleText = String(anchor.textContent || '');
-    const originalHref = String(anchor.getAttribute('href') || '');
-    if (!hrefMatchesBareUrlText(originalHref, visibleText)) continue;
-    const boundary = bareUrlSentenceBoundary(visibleText);
-    if (boundary <= 0) continue;
-    const urlText = visibleText.slice(0, boundary);
-    if (!canonicalHttpUrl(urlText)) continue;
-    const trailingText = visibleText.slice(boundary);
-    anchor.textContent = urlText;
-    anchor.setAttribute('href', urlText);
-    anchor.after(document.createTextNode(trailingText));
-  }
-  return root.innerHTML;
 }
 
 /**
@@ -183,7 +146,7 @@ export function decorateAiCitations(html: string, citationKeys: string[] = [], a
 export function renderAssistantMarkdown(content: string, citationKeys: string[] = [], anchorScope = ''): string {
   try {
     const html = sanitizeMarkdownHtml(marked.parse(String(content || '')) as string);
-    return decorateAiCitations(repairAiBareUrlBoundaries(html), citationKeys, anchorScope);
+    return decorateAiCitations(html, citationKeys, anchorScope);
   } catch {
     return DOMPurify.sanitize(String(content || ''), { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }).replace(/\n/g, '<br>');
   }
@@ -268,7 +231,7 @@ export function createStreamingMarkdownRenderer(): (content: string) => string {
           const key = JSON.stringify(token);
           let rendered = previous.get(key) ?? next.get(key);
           if (rendered === undefined) {
-            rendered = repairAiBareUrlBoundaries(sanitizeMarkdownHtml(marked.parser([token]) as string));
+            rendered = sanitizeMarkdownHtml(marked.parser([token]) as string);
           }
           next.set(key, rendered);
           return rendered;
