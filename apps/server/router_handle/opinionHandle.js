@@ -22,6 +22,9 @@ function positiveInteger(value, fallback = 0) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+// 未登录访客共用同一个账号，按 user_id 过滤会让访客互相看到反馈和联系方式，只允许提交。
+const isSharedVisitor = (req) => req.user?.role === 'visitor';
+
 function requestId(req) {
   const current = String(req?.requestId || '').trim();
   return current ? current.slice(0, 64) : crypto.randomUUID();
@@ -129,6 +132,11 @@ export const getOpinionList = async (req, res) => {
 
   if (role !== 'root' && !currentUserId) {
     return res.send(resultData(null, 400, L(req, '缺少用户信息', 'Missing user information')));
+  }
+  if (isSharedVisitor(req)) {
+    return res.send(
+      resultData({ items: [], total: 0, summary: { pending_total: 0, replied_total: 0, viewed_total: 0 } }),
+    );
   }
 
   try {
@@ -365,6 +373,7 @@ export const markOpinionReplyViewed = async (req, res) => {
   if (ids.length > 100 || ids.some((id) => id.length > 255)) {
     return res.send(resultData(null, 400, L(req, '反馈标识不合法', 'Invalid feedback identifier')));
   }
+  if (isSharedVisitor(req)) return res.send(resultData({ affectedRows: 0 }));
 
   try {
     let sql = `
@@ -405,6 +414,9 @@ export const getOpinionNotice = async (req, res) => {
 
   if (!userId) {
     return res.send(resultData(null, 400, '缺少用户信息'));
+  }
+  if (isSharedVisitor(req)) {
+    return res.send(resultData({ pendingTotal: 0, unreadReplyTotal: 0, latestReply: null }));
   }
 
   try {

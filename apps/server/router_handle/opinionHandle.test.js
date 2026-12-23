@@ -27,8 +27,15 @@ vi.mock('../util/notification.js', () => ({ createNotification: mocks.createNoti
 vi.mock('../util/agent/logSafety.js', () => ({ stableAgentErrorCode: () => 'TEST_ERROR' }));
 vi.mock('../util/adminOperationAudit.js', () => ({ recordAdminOperationAudit: mocks.recordAudit }));
 
-const { delOpinion, getOpinionList, markOpinionReplyViewed, opinionHandleInternals, recordOpinion, replyOpinion } =
-  await import('./opinionHandle.js');
+const {
+  delOpinion,
+  getOpinionList,
+  getOpinionNotice,
+  markOpinionReplyViewed,
+  opinionHandleInternals,
+  recordOpinion,
+  replyOpinion,
+} = await import('./opinionHandle.js');
 
 function createResponse() {
   return { send: vi.fn() };
@@ -214,6 +221,30 @@ describe('opinion handler', () => {
       expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 400 }));
       expect(mocks.query).not.toHaveBeenCalled();
     });
+  });
+
+  it('never reads or updates feedback through the shared visitor account', async () => {
+    const user = { id: 'visitor-shared', role: 'visitor' };
+    const list = createResponse();
+    await getOpinionList({ user, body: { currentPage: 1, pageSize: 20, userId: 'user-1' } }, list);
+    expect(list.send).toHaveBeenCalledExactlyOnceWith({
+      status: 200,
+      msg: '',
+      data: { items: [], total: 0, summary: { pending_total: 0, replied_total: 0, viewed_total: 0 } },
+    });
+
+    const viewed = createResponse();
+    await markOpinionReplyViewed({ user, body: { ids: ['opinion-1'] } }, viewed);
+    expect(viewed.send).toHaveBeenCalledExactlyOnceWith({ status: 200, msg: '', data: { affectedRows: 0 } });
+
+    const notice = createResponse();
+    await getOpinionNotice({ user }, notice);
+    expect(notice.send).toHaveBeenCalledExactlyOnceWith({
+      status: 200,
+      msg: '',
+      data: { pendingTotal: 0, unreadReplyTotal: 0, latestReply: null },
+    });
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it('administrator reading history can only mark their own replies viewed', async () => {
