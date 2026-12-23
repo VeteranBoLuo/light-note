@@ -354,6 +354,20 @@ export default {
       <circle cx="9" cy="12" r="3" fill="#FFF"/>
       <path d="m14.5 24.5 7-7" stroke="#FFF" stroke-width="2.3" stroke-linecap="round"/>
     </svg>`,
+    cloudEmblem: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <defs>
+        <linearGradient id="body" x1="4" y1="9" x2="36" y2="41" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#FFDA69"/><stop offset="1" stop-color="#FF9B10"/>
+        </linearGradient>
+        <linearGradient id="sheet" x1="20" y1="7.7" x2="20" y2="14.4" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#FFD36A"/><stop offset=".71" stop-color="#FFEFBF"/><stop offset=".77" stop-color="#FFF"/>
+        </linearGradient>
+      </defs>
+      <path fill="#FFAE1B" d="M0 8.7A5.7 5.7 0 0 1 5.7 3h9.1a7.2 7.2 0 0 1 7.2 7.2V14H0Z"/>
+      <path fill="url(#body)" d="M0 12.8h40v17a7.2 7.2 0 0 1-7.2 7.2H7.2A7.2 7.2 0 0 1 0 29.8Z"/>
+      <path fill="url(#sheet)" d="M0 11.8a4.1 4.1 0 0 1 4.1-4.1h31.8a4.1 4.1 0 0 1 4.1 4.1v2.6H0Z"/>
+      <path transform="translate(9.6 14.5) scale(.87)" stroke="#FFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>
+    </svg>`,
     // 轻笺自研资源图标：统一 24 × 24、圆角线性轮廓，颜色由资源语义色控制。
     cloud: achievementGlyph('<path d="M7 19h10a5 5 0 0 0 .5-10 6.5 6.5 0 0 0-12.4 1.1A4.5 4.5 0 0 0 7 19Z"/>'),
     bookmark:

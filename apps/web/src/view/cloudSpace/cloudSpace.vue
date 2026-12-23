@@ -12,7 +12,7 @@
   >
     <template #feedback><InlineReceipt v-model="selection.store.receipt" /></template>
     <template #title-prefix>
-      <span class="cloud-emblem" aria-hidden="true"><SvgIcon :src="icon.resource.cloud" size="21" /></span>
+      <SvgIcon class="resource-page-emblem" :src="icon.resource.cloudEmblem" size="40" aria-hidden="true" />
     </template>
     <template v-if="!bookmark.isMobile" #meta>
       <div class="cloud-header-line">
@@ -160,7 +160,12 @@
             :aria-label="$t('cloudSpace.openFolderTree')"
             @click="mobileFolderDrawerOpen = true"
           >
-            <span class="cloud-emblem" aria-hidden="true"><SvgIcon :src="icon.resource.cloud" size="13" /></span>
+            <SvgIcon
+              class="mobile-folder-trigger__emblem"
+              :src="icon.resource.cloudEmblem"
+              size="25"
+              aria-hidden="true"
+            />
             <span class="mobile-folder-trigger__label">{{ mobileCurrentFolderLabel }}</span>
             <SvgIcon :src="icon.noteTree.chevron" size="15" aria-hidden="true" />
           </BButton>
@@ -1378,50 +1383,8 @@
     min-width: max-content;
     max-width: calc(100% - var(--ui-layout-200, 200px));
   }
-  .cloud-space-page--desktop .cloud-emblem {
-    // 标题按钮会裁切溢出部分，需完整预留文件夹上沿的高度。
-    margin-top: var(--emblem-tab-height);
-    margin-inline-end: var(--ui-space-9, 9px);
-  }
   .cloud-space-page--desktop :deep(.resource-page-actions) {
     flex: 0 1 auto;
-  }
-  .cloud-emblem {
-    display: grid;
-    place-items: center;
-    position: relative;
-    isolation: isolate;
-    flex: none;
-    --emblem-size: var(--ui-font-26, 26px);
-    --emblem-tab-height: calc(var(--emblem-size) * 0.38);
-    font-size: var(--emblem-size);
-    width: calc(var(--emblem-size) * 1.55);
-    height: calc(var(--emblem-size) * 0.94);
-    margin-top: calc(var(--emblem-size) * 0.33);
-    border-radius: 0.2em 0.2em 0.28em 0.28em;
-    background: linear-gradient(135deg, #ffda69, #ff9b10);
-    color: white;
-    &::before,
-    &::after {
-      position: absolute;
-      content: '';
-      left: 0;
-      z-index: -1;
-    }
-    &::before {
-      top: calc(-1 * var(--emblem-tab-height));
-      width: calc(var(--emblem-size) * 0.85);
-      height: calc(var(--emblem-size) * 0.43);
-      border-radius: 0.22em 0.28em 0 0;
-      background: #ffae1b;
-    }
-    &::after {
-      top: calc(var(--emblem-size) * -0.2);
-      right: 0;
-      height: calc(var(--emblem-size) * 0.42);
-      border-radius: 0.16em 0.16em 0 0;
-      background: linear-gradient(#ffd36a, #ffefbf 44%, #fff 48%, #fff 60%, transparent 62%);
-    }
   }
   .cloud-header-line {
     display: flex;
@@ -1688,8 +1651,8 @@
     gap: var(--ui-space-5, 5px);
     color: var(--text-color);
   }
-  .mobile-folder-trigger .cloud-emblem {
-    --emblem-size: var(--ui-font-16, 16px);
+  .mobile-folder-trigger__emblem {
+    flex: none;
   }
   .mobile-folder-trigger__label {
     min-width: 0;

@@ -1,5 +1,5 @@
 <template>
-  <div class="route-pending" :class="{ 'is-slow': slow }" role="status" aria-live="polite" :style="moduleStyle">
+  <div class="route-pending" :class="{ 'is-slow': slow }" role="status" aria-live="polite">
     <!-- 品牌主标识“笺结”逐片流转，属于多色、动态的品牌资产，不走单色静态图标的 SvgIcon。 -->
     <div class="route-pending__mark" aria-hidden="true">
       <svg viewBox="0 0 256 256">
@@ -15,7 +15,7 @@
     </div>
     <div class="route-pending__label">
       <span v-if="module" class="route-pending__module" aria-hidden="true">
-        <SvgIcon :src="module.icon" size="20" />
+        <SvgIcon :src="module.icon" :size="module.linear ? 20 : 24" />
       </span>
       <span v-if="module">
         {{ t('routePending.opening') }}<span class="route-pending__name">{{ t(module.labelKey) }}</span>
@@ -43,34 +43,29 @@
   interface PendingModule {
     labelKey: string;
     icon: string;
-    color: string;
+    /** 页头没有彩色标识的模块使用线性图标；彩色标识细节较多，显示得略大。 */
+    linear?: boolean;
   }
 
   // 只为常用一级入口展示模块身份；其余页面使用通用文案，避免为每个页面维护一份配置。
+  // 图标与模块页标题旁的彩色标识保持一致，打开前后看到的是同一个标识。
   function resolveModule(name: string): PendingModule | null {
-    if (name === 'workbenches')
-      return { labelKey: 'navigation.workbench', icon: icon.common.calendar, color: 'var(--primary-color)' };
+    if (name === 'workbenches') return { labelKey: 'navigation.workbench', icon: icon.resource.workbenchEmblem };
     if (['home', 'home:id', 'home:search'].includes(name))
-      return { labelKey: 'navigation.bookmark', icon: icon.resource.bookmark, color: 'var(--resource-bookmark-color)' };
+      return { labelKey: 'navigation.bookmark', icon: icon.resource.bookmarkEmblem };
     if (['noteLibrary', 'noteDetail'].includes(name))
-      return { labelKey: 'navigation.note', icon: icon.resource.note, color: 'var(--resource-note-color)' };
-    if (name === 'cloudSpace')
-      return { labelKey: 'navigation.cloudSpace', icon: icon.resource.file, color: 'var(--resource-file-color)' };
-    if (name === 'tagMg' || name === 'tagDetail')
-      return { labelKey: 'navigation.tag', icon: icon.resource.tag, color: 'var(--resource-tag-color)' };
-    if (name === 'inbox')
-      return { labelKey: 'navigation.todo', icon: icon.noteDetail.toolbar.todo, color: 'var(--todo-module-color)' };
-    if (name === 'searchCenter')
-      return { labelKey: 'navigation.resourceCenter', icon: icon.navigation.search, color: 'var(--primary-color)' };
-    if (name === 'growth')
-      return { labelKey: 'growth.pageTitle', icon: icon.userCenter.growth, color: 'var(--primary-color)' };
+      return { labelKey: 'navigation.note', icon: icon.noteTree.libraryEmblem };
+    if (name === 'cloudSpace') return { labelKey: 'navigation.cloudSpace', icon: icon.resource.cloudEmblem };
+    if (name === 'tagMg' || name === 'tagDetail') return { labelKey: 'navigation.tag', icon: icon.resource.tagEmblem };
+    if (name === 'inbox') return { labelKey: 'navigation.todo', icon: icon.todoWorkspace.emblem };
+    if (name === 'searchCenter') return { labelKey: 'navigation.resourceCenter', icon: icon.resource.centerEmblem };
+    if (name === 'growth') return { labelKey: 'growth.pageTitle', icon: icon.userCenter.growth, linear: true };
     if (name.startsWith('community') && !name.toLowerCase().includes('admin'))
-      return { labelKey: 'mobileNavigation.community', icon: icon.ai.conversations, color: 'var(--primary-color)' };
+      return { labelKey: 'mobileNavigation.community', icon: icon.ai.conversations, linear: true };
     return null;
   }
 
   const module = computed(() => resolveModule(String(props.target.name || '')));
-  const moduleStyle = computed(() => (module.value ? { '--route-pending-color': module.value.color } : undefined));
 </script>
 
 <style lang="less" scoped>
@@ -126,7 +121,7 @@
   .route-pending__module {
     display: inline-flex;
     flex: none;
-    color: var(--route-pending-color);
+    color: var(--primary-color);
   }
 
   .route-pending__name {
