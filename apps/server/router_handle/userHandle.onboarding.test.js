@@ -110,6 +110,20 @@ it('登录时会话签发失败不向客户端暴露数据库错误，也不重�
   }
 });
 
+it('被封账号登录不签发会话，返回 423 和前端识别封禁所需的申诉令牌', async () => {
+  const { createSession } = await import('../util/sessionStore.js');
+  createSession.mockResolvedValueOnce({ sid: 'appeal-fixture' });
+  query.mockReset().mockResolvedValueOnce([[{ id: 'user-1', role: 'user', del_flag: 1, login_password_set: 1 }]]);
+  verifyPassword.mockReset().mockResolvedValueOnce(true);
+  issueLoginSession.mockReset();
+  const res = mockRes();
+  await login({ body: { email: 'fixture@example.com' }, headers: {} }, res);
+  expect(issueLoginSession).not.toHaveBeenCalled();
+  expect(res.send).toHaveBeenCalledWith(
+    expect.objectContaining({ status: 423, data: { appealToken: 'appeal-fixture' } }),
+  );
+});
+
 describe('浏览器插件授权 handler', () => {
   beforeEach(() => {
     query.mockReset();

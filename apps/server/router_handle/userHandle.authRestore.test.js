@@ -124,6 +124,16 @@ describe('账号信息读取与登录恢复', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it('Root 只读预览停用账号时返回目标资料，不让 Root 的页面按封禁处理', async () => {
+    query.mockResolvedValue([[{ ...account, del_flag: 1 }]]);
+    const res = response();
+    await getUserInfo(request({ isAdminPreview: true, adminContext: { id: 'ctx', mode: 'readonly' } }), res);
+    expect(res.send).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 200, data: expect.objectContaining({ id: 'owner', adminPreview: true }) }),
+    );
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it('真正的账号读取故障保留失败状态，响应和日志不泄露原始异常', async () => {
     query.mockRejectedValue(
       Object.assign(new Error('SELECT private data password=do-not-log'), { code: 'ER_NO_SUCH_TABLE' }),

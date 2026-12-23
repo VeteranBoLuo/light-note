@@ -165,9 +165,9 @@
       } else if (errorCode.startsWith('CUSTOM_STICKER_')) {
         message.error(t('communityChat.sticker.compressFailed'));
       } else {
-        const responseMessage = String(error?.response?.data?.msg || error?.message || '');
-        const safeMessage = /request failed with status code/i.test(responseMessage) ? '' : responseMessage;
-        message.error(safeMessage || t('communityChat.sticker.uploadFailed'));
+        // 有响应却没有服务端说明（如网关拒绝）时，本面板的失败文案比请求层的通用兜底更具体。
+        const reason = error?.response ? error.response.data?.msg : error?.message;
+        message.error(reason || t('communityChat.sticker.uploadFailed'));
       }
     } finally {
       uploading.value = false;

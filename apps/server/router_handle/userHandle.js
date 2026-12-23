@@ -567,7 +567,8 @@ export const getUserInfo = async (req, res) => {
       res.send(resultData(null, 401, L(req, '用户不存在,请重新登录！', 'User not found. Please sign in again.')));
       return;
     }
-    if (Number(result.del_flag) === 1 && result.role !== 'root') {
+    // Root 可只读预览封禁账号；该限制针对目标账号，不能让 Root 自己的页面按封禁处理。
+    if (Number(result.del_flag) === 1 && result.role !== 'root' && !req.isAdminPreview) {
       res.send(
         resultData(
           null,

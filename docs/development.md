@@ -95,6 +95,7 @@ Vite 开发服务器的 REST、上传写入、受控原图读取、Worker 和实
 
 - API 统一返回 `resultData(data, status, msg)`。
 - 常用状态为 200、400、401、403、404、409、423、500；业务冲突使用稳定错误码。
+- 423 表示只读、锁定、维护等暂时限制，也用于账号封禁。前端只凭 `X-User-Banned: 1` 响应头或登录响应中的 `appealToken` 判定封禁，不得仅凭 423 退出登录；新增封禁响应必须带该头。
 - Handler 最外层保留 `try/catch`；提前响应后立即 `return`。
 - 客户端错误不得泄漏 raw `error.message`、stack、对象存储 key、临时路径、SQL 或 Provider 原文。
 - 主事务提交后的通知、成长、索引等旁路失败不得把成功请求改写为失败。

@@ -120,9 +120,9 @@ function notifyUserBanned(response?: any) {
   if ((response?.config?.url || '').includes('/user/appeal')) {
     return false;
   }
-  const status = response?.status || response?.data?.status;
-  const headerBanned = response?.headers?.['x-user-banned'] === '1';
-  if (status !== 423 && !headerBanned) {
+  // 423 也表示社区只读、帖子锁定、庄园维护等业务限制,不能单凭状态码退出登录。
+  // 真实封禁只有两种标识:鉴权中间件的 x-user-banned 头,以及登录被拒时下发的申诉令牌(该响应没有此头)。
+  if (response?.headers?.['x-user-banned'] !== '1' && !appealToken) {
     return false;
   }
   const msg = response?.data?.msg || i18n.global.t('http.banned');
@@ -344,6 +344,16 @@ request.interceptors.response.use(
       });
     }
 
+    // 服务端明确拒绝(4xx)时,页面展示的 error.message 用服务端说明代替 Axios 的英文占位;原始响应保留,业务错误码仍可读取。
+    // 网关等响应没有说明时用当前语言的状态文案,未登记的状态统一提示「暂不可用」。
+    // 须放在网络异常判断之后,避免说明里的文字被当成断网。
+    if (error.response) {
+      const reason = error.response.data?.msg;
+      error.message =
+        typeof reason === 'string' && reason.trim()
+          ? reason
+          : statusMessage(error.response.status) || i18n.global.t('http.status423');
+    }
     return Promise.reject(error);
   },
 );
@@ -448,10 +458,6 @@ export function handleErrorResponse(res: AxiosResponse['data'], silent = false):
     if (!authExpiredFlow) {
       window.dispatchEvent(new CustomEvent('light-note:preview-blocked', { detail: { msg: res.msg } }));
     }
-    return res;
-  }
-  if (res.status === 423) {
-    notifyUserBanned({ data: res, status: 423, headers: { 'x-user-banned': '1' } });
     return res;
   }
   const statusMsg = statusMessage(res.status);

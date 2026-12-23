@@ -331,6 +331,21 @@ describe('accountBanMiddleware', () => {
     expect(res.status).toHaveBeenCalledWith(423);
   });
 
+  // 前端只凭该头判定封禁，漏带会让被封账号停在原页面、看不到申诉入口。
+  it.each([
+    ['封禁快照', { id: 'user-1', role: 'user', isBanned: true }, []],
+    ['账号停用', { id: 'user-1', role: 'user', isDeletedOrDisabled: true }, []],
+    ['安全限制', { id: 'user-1', role: 'user' }, [{ restriction_type: 'full_lock' }]],
+  ])('%s的 423 都带 X-User-Banned 头', async (_label, user, restrictions) => {
+    query.mockResolvedValue([restrictions]);
+    const next = vi.fn();
+    const res = mockRes();
+    await accountBanMiddleware({ user, path: '/user/me', method: 'GET', headers: {} }, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(423);
+    expect(res.setHeader).toHaveBeenCalledWith('X-User-Banned', '1');
+  });
+
   it('封禁用户仍可走登录/登出等白名单', () => {
     for (const path of ['/user/login', '/user/logout', '/user/registerUser']) {
       const next = vi.fn();

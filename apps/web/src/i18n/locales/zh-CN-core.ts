@@ -10747,7 +10747,7 @@ export default {
   http: {
     status500: '服务器错误',
     status403: '服务器拒绝请求',
-    status423: '账号已被封禁',
+    status423: '当前操作暂不可用，请稍后重试',
     status401: '无权限，请登录',
     status400: '客户端请求异常',
     editRefreshRequired: '当前页面与服务版本不匹配，尚未保存。请复制修改内容，刷新后重新编辑。',

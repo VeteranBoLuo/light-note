@@ -4905,19 +4905,35 @@ describe('CommunityChatWorkspace', () => {
     expect(mocks.messageWarning).toHaveBeenCalledWith(zhCN.communityChat.sticker.compressedTooLarge);
   });
 
-  it('服务端拒绝图片画面尺寸时显示用户可执行的提示，不暴露技术错误', async () => {
-    mocks.bookmark.isMobile = true;
-    mocks.uploadCustomSticker.mockRejectedValue({
-      code: 'ERR_BAD_REQUEST',
-      response: {
-        status: 400,
-        data: {
+  it.each([
+    [
+      '服务端拒绝图片画面尺寸时显示用户可执行的提示',
+      {
+        code: 'ERR_BAD_REQUEST',
+        response: {
           status: 400,
-          msg: '自定义表情尺寸过大，请压缩后重试',
-          data: { code: 'CUSTOM_STICKER_DIMENSIONS_INVALID' },
+          data: {
+            status: 400,
+            msg: '自定义表情尺寸过大，请压缩后重试',
+            data: { code: 'CUSTOM_STICKER_DIMENSIONS_INVALID' },
+          },
         },
       },
-    });
+      zhCN.communityChat.sticker.dimensionsTooLarge,
+    ],
+    [
+      '网关拒绝上传且没有说明时显示表情上传失败，不用请求层的通用兜底',
+      { code: 'ERR_BAD_REQUEST', message: zhCN.http.status423, response: { status: 413, data: '<html>413</html>' } },
+      zhCN.communityChat.sticker.uploadFailed,
+    ],
+    [
+      '没有响应时沿用请求层的网络提示',
+      { code: 'NETWORK_ERROR', message: zhCN.http.networkUnstable },
+      zhCN.http.networkUnstable,
+    ],
+  ])('个人表情上传失败：%s', async (_label, failure, expected) => {
+    mocks.bookmark.isMobile = true;
+    mocks.uploadCustomSticker.mockRejectedValue(failure);
     const host = await mountWorkspace();
     host
       .querySelector<HTMLButtonElement>(
@@ -4941,8 +4957,7 @@ describe('CommunityChatWorkspace', () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await flushAsync();
 
-    expect(mocks.messageError).toHaveBeenCalledWith(zhCN.communityChat.sticker.dimensionsTooLarge);
-    expect(mocks.messageError).not.toHaveBeenCalledWith(expect.stringContaining('CUSTOM_STICKER'));
+    expect(mocks.messageError.mock.calls).toEqual([[expected]]);
   });
 
   it('支持上传安全图片并发送纯图片消息，同时提交新旧附件契约', async () => {

@@ -11101,7 +11101,7 @@ export default {
   http: {
     status500: 'Server error',
     status403: 'Request forbidden',
-    status423: 'Account banned',
+    status423: 'This action is temporarily unavailable. Please try again later.',
     status401: 'Not authorized, please log in',
     status400: 'Bad request',
     editRefreshRequired: 'This editor is incompatible with the server. Copy your unsaved changes, refresh and edit again.',
