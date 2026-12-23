@@ -140,6 +140,9 @@ export function summarizeApiLogPayload(originalUrl, payload) {
     return { payloadSummary: 'public_resource_content_omitted', requestId: optionalScalar(payload?.requestId) };
   if (path.startsWith('/community/'))
     return { payloadSummary: 'community_content_omitted', requestId: optionalScalar(payload?.requestId) };
+  // 场景留言只给开发者看，正文不进通用日志。
+  if (/^\/featureRequest\/addSceneNote\/?$/iu.test(path))
+    return { payloadSummary: 'feature_scene_note_omitted', id: optionalScalar(payload?.id) };
   if (path.startsWith('/note/imports/'))
     return {
       payloadSummary: 'note_import_omitted',

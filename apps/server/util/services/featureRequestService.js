@@ -29,6 +29,13 @@ export const FEATURE_PROGRESS_STATUSES = Object.freeze([
 const categorySet = new Set(FEATURE_REQUEST_CATEGORIES);
 const moderationSet = new Set(FEATURE_MODERATION_STATUSES);
 const progressSet = new Set(FEATURE_PROGRESS_STATUSES);
+// 还没有结果的建议；顺序就是看板上的排列顺序。
+const openProgress = Object.freeze(['in_progress', 'planned', 'evaluating']);
+const adminGroups = new Map([
+  ['pending', ['pending_review']],
+  ['public', ['published']],
+  ['closed', ['rejected', 'hidden', 'merged']],
+]);
 const publicSortSql = Object.freeze({
   updated: 'fr.update_time DESC',
   newest: 'fr.create_time DESC',
@@ -47,6 +54,14 @@ const cleanText = (value, maxLength) =>
   String(value || '')
     .trim()
     .slice(0, maxLength);
+function assertStillOpen(progressStatus) {
+  if (openProgress.includes(progressStatus)) return;
+  throw new FeatureRequestError(
+    'REQUEST_CLOSED',
+    progressStatus === 'released' ? '这条建议已经上线了' : '这条建议暂不考虑，已停止收集意见',
+    409,
+  );
+}
 const pageParams = (input = {}) => {
   const currentPage = Math.max(1, Math.floor(Number(input.currentPage) || 1));
   const pageSize = Math.min(40, Math.max(1, Math.floor(Number(input.pageSize) || 12)));
@@ -185,6 +200,30 @@ export async function listPublicFeatureRequests({ viewerUserId = '', filters = {
   };
 }
 
+/** 看板一次读出全部公开建议：未完成的带正文摘录，已上线和暂不考虑的只带标题行要用的字段。 */
+export async function listFeatureRequestBoard({ viewerUserId = '', keyword = '', db = pool }) {
+  const term = `%${cleanText(keyword, 100)}%`;
+  const [items] = await db.query(
+    `SELECT fr.id,fr.title,fr.category,fr.source_type,fr.progress_status,fr.vote_count,
+            CASE WHEN fr.progress_status IN (?) THEN LEFT(fr.content, 400) END AS content,
+            CASE WHEN fr.progress_status = 'released' THEN COALESCE(fr.released_at, fr.update_time) END AS released_at,
+            (fr.submitter_user_id = ?) AS viewer_is_owner,
+            EXISTS(
+              SELECT 1 FROM feature_request_votes fv
+              WHERE fv.request_id = fr.id AND fv.user_id = ?
+            ) AS viewer_voted
+       FROM feature_requests fr
+      WHERE fr.del_flag = 0 AND fr.moderation_status = 'published'
+        AND (fr.title LIKE ? OR fr.content LIKE ? OR fr.developer_reply LIKE ?)
+      ORDER BY FIELD(fr.progress_status, ?, 'released', 'declined'),
+               CASE WHEN fr.progress_status = 'released' THEN COALESCE(fr.released_at, fr.update_time) END DESC,
+               fr.vote_count DESC, fr.update_time DESC
+      LIMIT 500`,
+    [openProgress, viewerUserId, viewerUserId, term, term, term, openProgress],
+  );
+  return { items };
+}
+
 export async function listMyFeatureRequests({ userId, pagination = {}, db = pool }) {
   const { currentPage, pageSize, offset } = pageParams(pagination);
   const selected = requestSelect(userId);
@@ -205,9 +244,14 @@ export async function listAdminFeatureRequests({ filters = {}, pagination = {}, 
   const { currentPage, pageSize, offset } = pageParams(pagination);
   const moderationStatus = moderationSet.has(filters.moderationStatus) ? filters.moderationStatus : '';
   const progressStatus = progressSet.has(filters.progressStatus) ? filters.progressStatus : '';
+  const group = adminGroups.get(filters.group);
   const keyword = cleanText(filters.keyword, 100);
   const where = ['fr.del_flag = 0'];
   const params = [];
+  if (group) {
+    where.push('fr.moderation_status IN (?)');
+    params.push(group);
+  }
   if (moderationStatus) {
     where.push('fr.moderation_status = ?');
     params.push(moderationStatus);
@@ -236,11 +280,37 @@ export async function listAdminFeatureRequests({ filters = {}, pagination = {}, 
     ...row,
     submitter_avatar: Number(row.submitter_avatar) === 1 ? row.owner_avatar : null,
   }));
-  return { items, total: Number(countRow?.total || 0), currentPage, pageSize };
+  const result = { items, total: Number(countRow?.total || 0), currentPage, pageSize };
+  return group ? { ...result, counts: await countAdminGroups(keyword, db) } : result;
 }
 
-export async function getFeatureRequestDetail({ id, viewerUserId = '', viewerRole = 'visitor', db = pool }) {
-  const selected = requestSelect(viewerUserId, viewerRole === 'root');
+/** 各分组的数量随搜索词变化，搜索时能看出命中落在哪一组。 */
+async function countAdminGroups(keyword, db) {
+  const term = `%${keyword}%`;
+  const [rows] = await db.query(
+    `SELECT fr.moderation_status, COUNT(*) AS total
+       FROM feature_requests fr LEFT JOIN user u ON u.id = fr.submitter_user_id
+      WHERE fr.del_flag = 0 AND (fr.title LIKE ? OR fr.content LIKE ? OR u.alias LIKE ?)
+      GROUP BY fr.moderation_status`,
+    [term, term, term],
+  );
+  return Object.fromEntries(
+    [...adminGroups].map(([group, statuses]) => [
+      group,
+      rows.reduce((sum, row) => sum + (statuses.includes(row.moderation_status) ? Number(row.total) : 0), 0),
+    ]),
+  );
+}
+
+export async function getFeatureRequestDetail({
+  id,
+  viewerUserId = '',
+  viewerRole = 'visitor',
+  actorUserId = viewerUserId,
+  db = pool,
+}) {
+  const isRoot = viewerRole === 'root';
+  const selected = requestSelect(viewerUserId, isRoot);
   const [rows] = await db.query(
     `${selected.sql}
       WHERE fr.id = ? AND fr.del_flag = 0
@@ -255,7 +325,7 @@ export async function getFeatureRequestDetail({ id, viewerUserId = '', viewerRol
             CASE WHEN u.role = 'root' THEN 'developer' ELSE 'submitter' END AS actor_type
        FROM feature_request_updates fu
        LEFT JOIN user u ON u.id = fu.actor_user_id
-      WHERE fu.request_id = ? ORDER BY fu.create_time ASC`,
+      WHERE fu.request_id = ? AND fu.type <> 'scene_note' ORDER BY fu.create_time ASC`,
     [id],
   );
   let mergedTo = null;
@@ -267,7 +337,25 @@ export async function getFeatureRequestDetail({ id, viewerUserId = '', viewerRol
     );
     mergedTo = target || null;
   }
-  return { ...request, updates, mergedTo };
+  const detail = { ...request, updates, mergedTo, sceneNotes: [] };
+  if (isRoot || viewerUserId) detail.sceneNotes = await listSceneNotes(id, isRoot ? '' : viewerUserId, db);
+  if (isRoot && request.moderation_status === 'published') {
+    detail.followerCount = (await listFollowersToNotify(id, actorUserId, db)).length;
+  }
+  return detail;
+}
+
+/** 场景留言只给开发者看；登录用户只能看到自己写的，authorId 为空表示开发者读取全部。 */
+async function listSceneNotes(requestId, authorId, db) {
+  const [rows] = await db.query(
+    `SELECT fu.id,fu.content,fu.create_time,u.alias,u.head_picture AS avatar
+       FROM feature_request_updates fu
+       LEFT JOIN user u ON u.id = fu.actor_user_id
+      WHERE fu.request_id = ? AND fu.type = 'scene_note' ${authorId ? 'AND fu.actor_user_id = ?' : ''}
+      ORDER BY fu.create_time DESC LIMIT 200`,
+    authorId ? [requestId, authorId] : [requestId],
+  );
+  return rows;
 }
 
 export async function toggleFeatureRequestVote({ requestId, userId, db = pool }) {
@@ -275,11 +363,12 @@ export async function toggleFeatureRequestVote({ requestId, userId, db = pool })
   try {
     await connection.beginTransaction();
     const [[request]] = await connection.query(
-      `SELECT id FROM feature_requests
+      `SELECT progress_status FROM feature_requests
         WHERE id = ? AND del_flag = 0 AND moderation_status = 'published' FOR UPDATE`,
       [requestId],
     );
     if (!request) throw new FeatureRequestError('NOT_FOUND', '公开建议不存在', 404);
+    assertStillOpen(request.progress_status);
     const [[existing]] = await connection.query(
       'SELECT 1 AS voted FROM feature_request_votes WHERE request_id = ? AND user_id = ? LIMIT 1',
       [requestId, userId],
@@ -339,6 +428,37 @@ export async function addSubmitterFeatureUpdate({ requestId, userId, content, db
   return { requestId, content: text };
 }
 
+/** 其他用户补充的使用场景，只有开发者和本人能看到：不公开展示，也不改变建议的更新时间。 */
+export async function addFeatureSceneNote({ requestId, userId, content, db = pool }) {
+  const text = cleanText(content, 2000);
+  if (text.length < 2) throw new FeatureRequestError('CONTENT_REQUIRED', '请先写下使用场景');
+  const [[request]] = await db.query(
+    `SELECT submitter_user_id,progress_status FROM feature_requests
+      WHERE id = ? AND del_flag = 0 AND moderation_status = 'published' LIMIT 1`,
+    [requestId],
+  );
+  if (!request) throw new FeatureRequestError('NOT_FOUND', '公开建议不存在', 404);
+  if (request.submitter_user_id === userId) {
+    throw new FeatureRequestError('OWN_REQUEST', '自己提出的建议请直接补充说明', 409);
+  }
+  assertStillOpen(request.progress_status);
+  const updateId = generateUUID();
+  await db.query(
+    `INSERT INTO feature_request_updates
+      (id,request_id,type,content,actor_user_id,create_time)
+     VALUES (?,?,'scene_note',?,?,NOW())`,
+    [updateId, requestId, text, userId],
+  );
+  await notifyFeatureRequestAdmins({ requestId, updateId, event: 'scene_note', actorUserId: userId, db });
+  return { requestId, id: updateId };
+}
+
+const adminNotificationTitles = Object.freeze({
+  submitted: ['收到新的共建建议', 'New co-build suggestion'],
+  submitter_addition: ['用户补充了共建建议', 'Co-build suggestion updated'],
+  scene_note: ['有人说了使用场景', 'New use case on a suggestion'],
+});
+
 // 管理审核提醒独立于用户的共建进度订阅；只携带事件摘要，正文由详情接口重新鉴权。
 async function notifyFeatureRequestAdmins({ requestId, updateId, event, actorUserId, db }) {
   try {
@@ -350,18 +470,11 @@ async function notifyFeatureRequestAdmins({ requestId, updateId, event, actorUse
     const results = await Promise.allSettled(
       admins.map((admin) => {
         const en = admin.lang === 'en-US';
-        const submitted = event === 'submitted';
         return createNotification(
           admin.id,
           {
             type: 'feature_request',
-            title: submitted
-              ? en
-                ? 'New co-build suggestion'
-                : '收到新的共建建议'
-              : en
-                ? 'Co-build suggestion updated'
-                : '用户补充了共建建议',
+            title: adminNotificationTitles[event][en ? 1 : 0],
             content: en
               ? 'Open the suggestion to view its details and current status.'
               : '点击查看建议详情和当前处理状态。',
@@ -457,14 +570,17 @@ export async function adminReplyFeatureRequest({ requestId, content, actorUserId
   }
 }
 
+/** 进度、答复和更新说明链接一次保存；releaseUrl 未传时保留原链接，传空则清除。 */
 export async function adminUpdateFeatureProgress({
   requestId,
   progressStatus,
-  releaseUrl = '',
+  releaseUrl,
+  reply = '',
   actorUserId,
   db = pool,
 }) {
   if (!progressSet.has(progressStatus)) throw new FeatureRequestError('INVALID_STATUS', '无效的产品进度');
+  const replyText = cleanText(reply, 4000);
   const safeReleaseUrl = cleanText(releaseUrl, 500);
   if (safeReleaseUrl && !/^https?:\/\//i.test(safeReleaseUrl) && !safeReleaseUrl.startsWith('/')) {
     throw new FeatureRequestError('INVALID_RELEASE_URL', '更新日志链接格式不正确');
@@ -481,22 +597,36 @@ export async function adminUpdateFeatureProgress({
     await connection.query(
       `UPDATE feature_requests
           SET progress_status = ?,
-              release_url = CASE WHEN ? <> '' THEN ? ELSE release_url END,
-              released_at = CASE WHEN ? = 'released' THEN COALESCE(released_at,NOW()) ELSE released_at END,
+              release_url = CASE WHEN ? THEN release_url ELSE ? END,
+              released_at = CASE WHEN ? = 'released' THEN COALESCE(released_at,NOW()) ELSE NULL END,
+              developer_reply = CASE WHEN ? <> '' THEN ? ELSE developer_reply END,
               update_time = NOW()
         WHERE id = ?`,
-      [progressStatus, safeReleaseUrl, safeReleaseUrl, progressStatus, requestId],
+      [
+        progressStatus,
+        releaseUrl === undefined,
+        safeReleaseUrl || null,
+        progressStatus,
+        replyText,
+        replyText,
+        requestId,
+      ],
     );
-    await addTimeline(connection, {
-      requestId,
-      type: progressStatus === 'released' ? 'release' : 'status_change',
-      content: safeReleaseUrl,
-      fromStatus: request.progress_status,
-      toStatus: progressStatus,
-      actorUserId,
-    });
+    if (request.progress_status !== progressStatus) {
+      await addTimeline(connection, {
+        requestId,
+        type: progressStatus === 'released' ? 'release' : 'status_change',
+        content: safeReleaseUrl,
+        fromStatus: request.progress_status,
+        toStatus: progressStatus,
+        actorUserId,
+      });
+    }
+    if (replyText) {
+      await addTimeline(connection, { requestId, type: 'developer_reply', content: replyText, actorUserId });
+    }
     await connection.commit();
-    return { requestId, progressStatus, previousStatus: request.progress_status, releaseUrl: safeReleaseUrl };
+    return { requestId, progressStatus, previousStatus: request.progress_status, reply: replyText };
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -512,25 +642,47 @@ export async function adminDeleteFeatureRequestUpdate({ requestId, updateId, db 
     throw new FeatureRequestError('INVALID_UPDATE', '请选择要删除的进度记录');
   }
 
-  const [[update]] = await db.query(
-    `SELECT fu.id,fu.type
-       FROM feature_request_updates fu
-       JOIN feature_requests fr ON fr.id = fu.request_id
-      WHERE fu.id = ? AND fu.request_id = ? AND fr.del_flag = 0
-      LIMIT 1`,
-    [safeUpdateId, safeRequestId],
-  );
-  if (!update) throw new FeatureRequestError('UPDATE_NOT_FOUND', '进度记录不存在', 404);
-  if (['submitted', 'official_created'].includes(update.type)) {
-    throw new FeatureRequestError('PROTECTED_UPDATE', '首次提交记录不能删除', 409);
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[update]] = await connection.query(
+      `SELECT fu.id,fu.type
+         FROM feature_request_updates fu
+         JOIN feature_requests fr ON fr.id = fu.request_id
+        WHERE fu.id = ? AND fu.request_id = ? AND fr.del_flag = 0
+        LIMIT 1 FOR UPDATE`,
+      [safeUpdateId, safeRequestId],
+    );
+    if (!update) throw new FeatureRequestError('UPDATE_NOT_FOUND', '进度记录不存在', 404);
+    if (['submitted', 'official_created'].includes(update.type)) {
+      throw new FeatureRequestError('PROTECTED_UPDATE', '首次提交记录不能删除', 409);
+    }
+    await connection.query('DELETE FROM feature_request_updates WHERE id = ? AND request_id = ?', [
+      safeUpdateId,
+      safeRequestId,
+    ]);
+    if (['developer_reply', 'moderation'].includes(update.type)) {
+      // 最近一条答复还存在建议本身；删掉记录后换成剩下的最近一条，旧答复不再显示，也不会被搜到。
+      await connection.query(
+        `UPDATE feature_requests
+            SET developer_reply = (
+                  SELECT content FROM feature_request_updates
+                   WHERE request_id = ? AND type IN ('developer_reply','moderation') AND content <> ''
+                   ORDER BY create_time DESC LIMIT 1
+                ),
+                update_time = update_time
+          WHERE id = ?`,
+        [safeRequestId, safeRequestId],
+      );
+    }
+    await connection.commit();
+    return { requestId: safeRequestId, updateId: safeUpdateId, type: update.type };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-
-  const [result] = await db.query('DELETE FROM feature_request_updates WHERE id = ? AND request_id = ?', [
-    safeUpdateId,
-    safeRequestId,
-  ]);
-  if (!result?.affectedRows) throw new FeatureRequestError('UPDATE_NOT_FOUND', '进度记录不存在', 404);
-  return { requestId: safeRequestId, updateId: safeUpdateId, type: update.type };
 }
 
 export async function adminMergeFeatureRequest({ requestId, targetRequestId, content = '', actorUserId, db = pool }) {
@@ -574,17 +726,18 @@ export async function adminMergeFeatureRequest({ requestId, targetRequestId, con
   }
 }
 
+/** 只改标题、说明和模块；是否公开昵称由提出者决定，开发者编辑时保持不变。 */
 export async function adminEditFeatureRequest({ requestId, input, actorUserId, db = pool }) {
-  const draft = validateDraft(input);
+  const { title, content, category } = validateDraft(input);
   const [[request]] = await db.query('SELECT id FROM feature_requests WHERE id = ? AND del_flag = 0 LIMIT 1', [
     requestId,
   ]);
   if (!request) throw new FeatureRequestError('NOT_FOUND', '建议不存在', 404);
   await db.query(
     `UPDATE feature_requests
-        SET title = ?, content = ?, category = ?, show_identity = ?, update_time = NOW()
+        SET title = ?, content = ?, category = ?, update_time = NOW()
       WHERE id = ?`,
-    [draft.title, draft.content, draft.category, draft.showIdentity ? 1 : 0, requestId],
+    [title, content, category, requestId],
   );
   await db.query(
     `INSERT INTO feature_request_updates
@@ -592,7 +745,7 @@ export async function adminEditFeatureRequest({ requestId, input, actorUserId, d
      VALUES (?,?,'admin_edit',?,?,NOW())`,
     [generateUUID(), requestId, '开发者调整了公开描述', actorUserId],
   );
-  return { requestId, ...draft };
+  return { requestId, title, content, category };
 }
 
 const notificationCopy = (event, lang, data = {}) => {
@@ -617,14 +770,14 @@ const notificationCopy = (event, lang, data = {}) => {
       ? ['Suggested feature released', 'The requested feature is now available.']
       : ['建议功能已上线', '你关注的建议已经上线。'],
     declined: en
-      ? ['Suggestion status updated', 'The suggestion is not planned for now.']
-      : ['建议状态已更新', '这条建议当前暂不考虑，详情中可以查看说明。'],
+      ? ['Suggestion not planned for now', 'Open the suggestion to see more.']
+      : ['建议暂不考虑', '这条建议当前暂不考虑，详情中可以查看说明。'],
     rejected: en
       ? [
-          'Suggestion review completed',
+          'Suggestion not published',
           'This suggestion was not published. You can review its status in My suggestions.',
         ]
-      : ['建议审核完成', '这条建议暂未公开，你可以在“我的建议”中查看状态。'],
+      : ['建议暂未公开', '这条建议暂未公开，你可以在“我的建议”中查看状态。'],
     hidden: en
       ? ['Suggestion visibility updated', 'This suggestion is no longer publicly visible.']
       : ['建议展示状态已更新', '这条建议暂时不再公开展示。'],
@@ -632,37 +785,42 @@ const notificationCopy = (event, lang, data = {}) => {
       ? ['Suggestion is being evaluated', 'The suggestion returned to evaluation.']
       : ['建议正在评估', '这条建议已进入评估状态。'],
   };
-  return map[event] || map.evaluating;
+  const [title, body] = map[event] || map.evaluating;
+  // 附了答复就直接带上答复，标题已经说明状态。
+  return [title, cleanText(data.content, 240) || body];
 };
+
+async function listFollowersToNotify(requestId, excludeUserId, db) {
+  const [users] = await db.query(
+    `SELECT DISTINCT u.id,
+            COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.preferences, '$.lang')), 'zh-CN') AS lang,
+            COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.preferences, '$.notifyFeatureRequest')), 'true') AS notify_pref
+       FROM user u
+       JOIN (
+         SELECT submitter_user_id AS user_id FROM feature_requests WHERE id = ?
+         UNION
+         SELECT user_id FROM feature_request_votes WHERE request_id = ?
+       ) followers ON followers.user_id = u.id
+      WHERE u.del_flag = 0`,
+    [requestId, requestId],
+  );
+  return users.filter((item) => item.id !== excludeUserId && item.notify_pref !== 'false');
+}
 
 export async function notifyFeatureRequestFollowers({ requestId, event, content = '', excludeUserId = '', db = pool }) {
   try {
-    const [users] = await db.query(
-      `SELECT DISTINCT u.id,
-              COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.preferences, '$.lang')), 'zh-CN') AS lang,
-              COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.preferences, '$.notifyFeatureRequest')), 'true') AS notify_pref
-         FROM user u
-         JOIN (
-           SELECT submitter_user_id AS user_id FROM feature_requests WHERE id = ?
-           UNION
-           SELECT user_id FROM feature_request_votes WHERE request_id = ?
-         ) followers ON followers.user_id = u.id
-        WHERE u.del_flag = 0`,
-      [requestId, requestId],
-    );
+    const users = await listFollowersToNotify(requestId, excludeUserId, db);
     await Promise.all(
-      users
-        .filter((item) => item.id !== excludeUserId && item.notify_pref !== 'false')
-        .map((item) => {
-          const [title, notificationContent] = notificationCopy(event, item.lang, { content });
-          return createNotification(item.id, {
-            type: 'feature_request',
-            title,
-            content: notificationContent,
-            link: `/co-build/${requestId}`,
-            meta: { requestId, event },
-          });
-        }),
+      users.map((item) => {
+        const [title, notificationContent] = notificationCopy(event, item.lang, { content });
+        return createNotification(item.id, {
+          type: 'feature_request',
+          title,
+          content: notificationContent,
+          link: `/co-build/${requestId}`,
+          meta: { requestId, event },
+        });
+      }),
     );
   } catch (error) {
     console.error('[共建轻笺] 写入状态通知失败:', error.message);

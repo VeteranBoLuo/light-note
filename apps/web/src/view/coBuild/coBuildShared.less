@@ -1,71 +1,265 @@
-// Shared source, category and progress semantics for the board and its detail page.
-.co-build-semantics() {
-  .co-build-status {
-    --co-build-status-color: var(--desc-color);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-6, 6px);
-    width: fit-content;
-    max-width: 100%;
-    padding: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 999px;
-    color: var(--co-build-status-color);
-    background: color-mix(in srgb, var(--co-build-status-color) 7%, var(--workspace-content));
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-    white-space: nowrap;
+// 共建首页与详情共用的颜色和展开过渡。用 reference 导入，不生成全局选择器。
+@import (reference) '@/assets/css/scene-panel.less';
 
-    &::before {
-      content: '';
-      flex: none;
-      width: var(--ui-layout-6, 6px);
-      height: var(--ui-layout-6, 6px);
-      border-radius: 50%;
-      background: currentColor;
-    }
+.co-build-tokens() {
+  .workspace-panel-backdrop();
+  .scene-wash();
+  --scene-image: url('@/assets/img/coBuild/scene.svg');
+  --co-build-hover: #f8f7ff;
+  --co-build-track: #e1e3ee;
+  --co-build-experience: #0a78b5;
+  // 进度和勾选标记的实色，白色图标落在上面，两套主题共用。
+  --co-build-done: #7a72f0;
+  --co-build-line: #a9a3f6;
+  --co-build-released: #2b9a63;
+  --co-build-stopped: #9a9cab;
+  .scene-strong();
+  color: var(--workspace-text);
+  font-size: var(--ui-font-14, 14px);
+}
+.co-build-tokens-night() {
+  .scene-wash-night();
+  --scene-image: url('@/assets/img/coBuild/scene-night.svg');
+  --co-build-hover: #33343f;
+  --co-build-track: #474b57;
+  --co-build-experience: #5cc6f0;
+}
 
-    &.is-planned {
-      --co-build-status-color: var(--workspace-purple-text);
-    }
-    &.is-in_progress {
-      --co-build-status-color: var(--info-color);
-    }
-    &.is-released {
-      --co-build-status-color: var(--success-color);
-    }
-  }
+// 桌面外壳：面板随内容增高，页面本身滚动。
+.co-build-shell() {
+  max-width: calc(var(--ui-layout-1120, 1120px) + 2 * var(--ui-space-24, 24px));
+  margin: 0 auto;
+  padding: var(--ui-space-20, 20px) var(--ui-space-24, 24px) var(--ui-space-36, 36px);
+  box-sizing: border-box;
+}
+.co-build-columns() {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ui-layout-340, 340px);
+  min-height: var(--ui-layout-470, 470px);
+}
+.co-build-main() {
+  min-width: 0;
+  padding: var(--ui-space-26, 26px) var(--ui-space-40, 40px) var(--ui-space-30, 30px);
+}
+.co-build-rail() {
+  min-width: 0;
+  border-left: 1px solid var(--workspace-divider);
+  border-radius: 0 0 19px;
+  background: var(--workspace-canvas);
+}
+.co-build-rail-inner() {
+  position: sticky;
+  top: 0;
+  padding: var(--ui-space-26, 26px) var(--ui-space-18, 18px) var(--ui-space-20, 20px);
+}
+.co-build-rail-title() {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-8, 8px);
+  min-height: var(--ui-layout-34, 34px);
+  margin: 0;
+  padding: 0 var(--ui-space-12, 12px);
+  font-size: var(--ui-font-16, 16px);
+  font-weight: var(--scene-strong);
+  line-height: 1.5;
+}
 
-  .co-build-source,
-  .co-build-category,
-  .co-build-moderation {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-4, 4px);
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
+// 手机：固定页头、可滚动内容和底部主操作三段。
+.co-build-mobile() {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--workspace-content);
+}
+.co-build-scroll() {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+}
+.co-build-dock() {
+  position: relative;
+  flex: none;
+  padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px)
+    calc(var(--ui-space-12, 12px) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--workspace-divider);
+  background: var(--workspace-content);
+}
+
+// 输入框的名字只给读屏用，界面上由占位文字说明。
+.co-build-hidden-label() {
+  position: absolute;
+  /* ui-density-fixed: 仅供读屏识别的隐藏标签 */
+  width: 1px;
+  /* ui-density-fixed: 仅供读屏识别的隐藏标签 */
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.co-build-chip() {
+  flex: none;
+  padding: 0 var(--ui-space-8, 8px);
+  border-radius: 99px;
+  color: var(--workspace-purple-text);
+  background: var(--workspace-purple-selected);
+  font-size: var(--ui-font-12, 12px);
+  font-weight: 500;
+  line-height: var(--ui-layout-20, 20px);
+}
+// 半透明的同色底。移动基线会把 color-mix() 换成回退值，用伪元素保证两端一致。
+.co-build-tint(@radius) {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: @radius;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0.1;
   }
-  .co-build-source.is-official {
-    color: var(--warning-color);
+}
+// 整行可点：悬停底比内容宽一圈，垫在内容下面，不改变行内布局。
+.co-build-row-hover(@inset, @radius) {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: @inset;
+    z-index: -1;
+    border-radius: @radius;
+    background: var(--co-build-hover);
+    opacity: 0;
+    transition: opacity 0.15s ease;
   }
-  .co-build-category {
-    &[data-category='bookmark'] {
-      color: var(--workspace-purple-text);
-    }
-    &[data-category='note'] {
-      color: var(--workspace-note-text);
-    }
-    &[data-category='cloud'] {
-      color: var(--workspace-file-text);
-    }
-    &[data-category='tag'] {
-      color: var(--workspace-tag-text);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover::before {
+      opacity: 1;
     }
   }
-  .co-build-moderation {
-    padding: var(--ui-space-2, 2px) var(--ui-space-6, 6px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 5px;
+}
+// 正文与气泡：字号跟随页面，标题不放大，首尾不留多余空白。用在 .community-markdown 上。
+.co-build-markdown() {
+  font-size: var(--ui-font-15, 15px);
+
+  :deep(:is(h1, h2, h3, h4, h5, h6)) {
+    margin: var(--ui-space-20, 20px) 0 var(--ui-space-8, 8px);
+    font-size: var(--ui-font-16, 16px);
+  }
+  :deep(p),
+  :deep(ul),
+  :deep(ol) {
+    margin-bottom: var(--ui-space-12, 12px);
+  }
+  :deep(ul),
+  :deep(ol) {
+    padding-left: var(--ui-space-22, 22px);
+  }
+  :deep(li::marker) {
+    color: var(--workspace-muted);
+  }
+  :deep(> :first-child) {
+    margin-top: 0;
+  }
+  :deep(> :last-child) {
+    margin-bottom: 0;
+  }
+}
+// 自带外框的输入区：框里除了输入控件，还放提示、按钮或标签。
+.co-build-field(@radius) {
+  border: 1px solid var(--bl-input-border-color);
+  border-radius: @radius;
+  background: var(--bl-input-bg-color);
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+
+  &:focus-within {
+    border-color: var(--bl-input-focus-border-color);
+    outline: 1px solid var(--bl-input-focus-border-color);
+    outline-offset: -1px;
+    box-shadow: var(--bl-input-focus-shadow);
+  }
+  :deep(:is(.b-input, .b-textarea)) {
+    border: 0;
+    outline: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+// 进度圆点：走过的打勾，当前的是实心圆环，还没到的是空心圆。
+.co-build-dots(@selector, @empty) {
+  @{selector} {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: var(--ui-layout-14, 14px);
+    height: var(--ui-layout-14, 14px);
+    border-radius: 50%;
+    color: #fff;
+    background: @empty;
+    box-shadow: inset 0 0 0 2px var(--co-build-track);
+  }
+  .is-done @{selector} {
+    background: var(--co-build-done);
+    box-shadow: none;
+  }
+  .is-released @{selector} {
+    background: var(--co-build-released);
+    box-shadow: none;
+  }
+  .is-stopped @{selector} {
+    background: var(--co-build-stopped);
+    box-shadow: none;
+  }
+  .is-current @{selector} {
+    background: #fff;
+    box-shadow: inset 0 0 0 4px var(--button-primary-bg);
+  }
+}
+.co-build-focus-ring() {
+  outline: 2px solid var(--focus-ring-color, #615ced);
+  outline-offset: -2px;
+}
+// 展开与收起沿高度方向过渡，收起后不可聚焦。
+.co-build-fold() {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.2s ease,
+    visibility 0.2s;
+
+  // 裁切区左右各放宽一点，行的悬停底和焦点框不会被切掉。
+  > * {
+    min-height: 0;
+    margin-inline: calc(0px - var(--ui-space-12, 12px));
+    overflow: hidden;
+    padding-inline: var(--ui-space-12, 12px);
+  }
+  &.is-open {
+    grid-template-rows: 1fr;
+    visibility: visible;
+  }
+}
+// 展开按钮左右各留 4px 热区，使用处用等量的负外边距让文字与内容对齐。
+.co-build-fold-button() {
+  padding: 0 var(--ui-space-4, 4px);
+
+  .co-build-chevron {
+    transition: transform 0.2s ease;
+  }
+  &[aria-expanded='true'] .co-build-chevron {
+    transform: rotate(180deg);
   }
 }

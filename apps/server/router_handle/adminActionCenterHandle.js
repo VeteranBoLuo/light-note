@@ -304,7 +304,7 @@ async function loadFeatureRequestWork(limit) {
       score: number(row.vote_count),
       createdAt: row.create_time,
       updatedAt: row.update_time,
-      targetUrl: `/co-build?admin=1&requestId=${encodeURIComponent(row.id)}`,
+      targetUrl: `/co-build/${encodeURIComponent(row.id)}`,
     })),
   );
 }

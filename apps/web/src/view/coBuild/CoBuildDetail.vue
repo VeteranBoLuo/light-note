@@ -1,1063 +1,617 @@
 <template>
-  <div
+  <main
     ref="pageRef"
-    class="co-build-detail"
-    :class="{ 'is-mobile': bookmark.isMobile, 'is-stacked': !bookmark.isDesktop }"
     v-auto-scrollbar
+    class="co-build-detail"
+    :class="{ 'is-mobile': isMobile, 'is-tablet': bookmark.isTablet }"
+    :aria-busy="loading"
   >
-    <MobilePageHeader
-      v-if="bookmark.isMobile"
-      class="mobile-heading"
-      :title="t('coBuild.detailTitle')"
-      :back-label="t('coBuild.detailBack')"
-      @back="goBack"
-    />
-    <main class="detail-shell">
-      <BButton v-if="!bookmark.isMobile" type="text" class="back-button" @click="goBack">
-        <SvgIcon :src="icon.arrow_left" size="17" />{{ t('coBuild.detailBack') }}
-      </BButton>
-      <div v-if="loadError" class="detail-error" role="alert">
-        <span>{{ t(detail && !isCurrentDetail ? 'coBuild.detailSwitchFailed' : 'coBuild.detailLoadFailed') }}</span>
-        <BButton type="text" :loading="loading" :disabled="saving || voting" @click="loadDetail()">{{
-          t('coBuild.retry')
-        }}</BButton>
-      </div>
-      <div v-if="loading && !detail" v-show="loadingHint" class="detail-loading" role="status" :aria-label="t('common.loading')"
-        ><span /><span
-      /></div>
-      <template v-else-if="detail">
-        <BCard class="reading-surface" padding="0" :aria-busy="loading">
-          <div class="reading-grid">
-            <article class="request-article">
-              <div class="detail-meta">
-                <span class="co-build-source" :class="{ 'is-official': detail.sourceType === 'official' }">
-                  <SvgIcon
-                    :src="detail.sourceType === 'official' ? icon.coBuild.official : icon.coBuild.board"
-                    size="14"
-                  />
-                  {{ t(detail.sourceType === 'official' ? 'coBuild.sourceOfficial' : 'coBuild.sourceUser') }}
-                </span>
-                <span class="co-build-category" :data-category="detail.category">{{
-                  t(`coBuild.category.${detail.category}`)
-                }}</span>
-                <span class="co-build-status" :class="`is-${detail.progressStatus}`">{{
-                  t(`coBuild.progress.${detail.progressStatus}`)
-                }}</span>
-                <span v-if="detail.moderationStatus !== 'published'" class="co-build-moderation">{{
-                  t(`coBuild.moderation.${detail.moderationStatus}`)
-                }}</span>
-              </div>
+    <MobilePageHeader v-if="isMobile" :title="t('coBuild.detail.title')" @back="goBack" />
+    <div ref="viewRef" v-auto-scrollbar class="co-build-view">
+      <div class="co-build-panel">
+        <header v-if="detail || !isMobile" class="co-build-band">
+          <BButton v-if="!isMobile" type="text" size="inline" class="co-build-back" @click="goBack">
+            <SvgIcon :src="icon.arrow_left" size="16" aria-hidden="true" />{{ t('coBuild.title') }}
+          </BButton>
+          <div class="co-build-band__row">
+            <div v-if="detail" class="co-build-band__title">
               <h1>{{ detail.title }}</h1>
-              <div class="author-row"
-                ><span>{{ authorName }}</span
-                ><span aria-hidden="true">·</span
-                ><time :datetime="detail.createTime">{{ formatDate(detail.createTime) }}</time></div
-              >
-              <p class="detail-content">{{ detail.content }}</p>
-              <div v-if="detail.mergedTo" class="merged-banner">
-                <span>{{ t('coBuild.mergedInto', { title: detail.mergedTo.title }) }}</span>
-                <BButton :disabled="detailBusy" size="small" @click="router.push(`/co-build/${detail.mergedTo.id}`)">{{
-                  t('coBuild.openMerged')
-                }}</BButton>
+              <p class="co-build-byline">
+                <CoBuildAvatar :team="isOfficial" :src="authorAvatar" :icon-size="14" />
+                <span>{{ authorName }}</span>
+                <span>{{ t(`coBuild.category.${detail.category}`) }}</span>
+                <time :datetime="detail.createTime">{{ createdDay }}</time>
+              </p>
+            </div>
+            <template v-if="detail && !isMobile">
+              <div v-if="isOpen" class="co-build-band__support">
+                <CoBuildSupport :detail="detail" :quiet="isRoot" @toggle="vote" />
+                <span v-if="!isRoot">{{
+                  t(willBeNotified ? 'coBuild.detail.followingHint' : 'coBuild.detail.followHint')
+                }}</span>
               </div>
-              <section v-if="detail.developerReply" class="developer-reply" :aria-label="t('coBuild.developerReply')">
-                <h2><SvgIcon :src="icon.coBuild.official" size="16" />{{ t('coBuild.developerReply') }}</h2>
-                <p>{{ detail.developerReply }}</p>
-              </section>
-              <div class="detail-actions">
-                <BButton
-                  v-if="detail.moderationStatus === 'published'"
-                  class="support-button"
-                  :class="{ 'is-voted': Boolean(detail.viewerVoted) }"
-                  :aria-pressed="Boolean(detail.viewerVoted)"
-                  :loading="voting"
-                  :disabled="detailBusy"
-                  @click="toggleVote"
-                >
-                  <SvgIcon :src="detail.viewerVoted ? icon.coBuild.vote : icon.coBuild.voteOutline" size="18" />
-                  {{ t(detail.viewerVoted ? 'coBuild.voted' : 'coBuild.vote') }} · {{ detail.voteCount || 0 }}
-                </BButton>
-                <BButton v-if="detail.releaseUrl" type="primary" :disabled="detailBusy" @click="openReleaseUrl">{{
-                  t('coBuild.releaseLink')
-                }}</BButton>
-              </div>
-            </article>
-            <aside class="timeline-column" :aria-label="t('coBuild.timeline')">
-              <h2>{{ t('coBuild.timeline') }}</h2>
-              <ol v-if="detail.updates?.length" class="timeline-list">
-                <li
-                  v-for="update in detail.updates"
-                  :key="update.id"
-                  class="timeline-item"
-                  :class="{ 'is-developer': update.actorType === 'developer' }"
-                >
-                  <div class="timeline-body">
-                    <div class="timeline-meta">
-                      <time :datetime="update.createTime">{{ formatDate(update.createTime) }}</time>
-                      <BActionMenu
-                        v-if="isRoot && canDeleteTimelineUpdate(update)"
-                        :items="timelineActions"
-                        placement="bottom-right"
-                        :disabled="detailBusy || saving || Boolean(deletingUpdateId)"
-                        :aria-label="t('coBuild.timelineActions')"
-                        @select="confirmDeleteTimelineUpdate(update)"
-                      >
-                        <BButton
-                          icon-only
-                          class="timeline-more"
-                          :disabled="detailBusy || saving"
-                          :loading="deletingUpdateId === update.id"
-                          :aria-label="t('coBuild.timelineActionsAt', { time: formatDate(update.createTime) })"
-                        >
-                          <SvgIcon :src="icon.common.more" size="16" />
-                        </BButton>
-                      </BActionMenu>
-                    </div>
-                    <h3>{{ timelineTitle(update) }}</h3>
-                    <p v-if="update.content">{{ update.content }}</p>
-                    <span v-if="update.toStatus" class="timeline-status">{{ statusLabel(update.toStatus) }}</span>
-                  </div>
-                </li>
-              </ol>
-              <p v-else class="timeline-empty">{{ t('coBuild.timelineEmpty') }}</p>
-            </aside>
+              <span v-else-if="isReleased && detail.voteCount" class="co-build-band__count">{{
+                t('coBuild.detail.supportedCount', { count: detail.voteCount }, detail.voteCount)
+              }}</span>
+            </template>
           </div>
-        </BCard>
-
-        <BCard
-          v-if="canAddUpdate && isCurrentDetail"
-          class="addition-panel"
-          :title="t('coBuild.addUpdate')"
-          :padding="bookmark.isMobile ? 'var(--ui-space-16, 16px)' : 'var(--ui-space-24, 24px)'"
-        >
-          <BInput
-            v-model:value="addition"
-            type="textarea"
-            :rows="4"
-            :maxlength="2000"
-            :disabled="saving || detailBusy"
-            :aria-label="t('coBuild.addUpdate')"
-            :placeholder="t('coBuild.addUpdatePlaceholder')"
-          />
-          <div class="panel-actions"
-            ><BButton
-              type="primary"
-              :loading="saving"
-              :disabled="detailBusy || addition.trim().length < 2"
-              @click="saveAddition"
-              >{{ t('coBuild.addUpdate') }}</BButton
-            ></div
-          >
-        </BCard>
-
-        <BCard
-          v-if="isRoot && isCurrentDetail"
-          class="admin-panel"
-          :padding="bookmark.isMobile ? 'var(--ui-space-16, 16px)' : 'var(--ui-space-24, 24px)'"
-        >
-          <div class="admin-heading">
-            <h2><SvgIcon :src="icon.coBuild.official" size="19" />{{ t('coBuild.adminPanel') }}</h2>
-            <div class="admin-heading-actions">
-              <span>{{ t('coBuild.developerOnly') }}</span>
-              <BButton
-                type="text"
-                :aria-expanded="adminExpanded"
-                aria-controls="co-build-admin-body"
-                @click="adminExpanded = !adminExpanded"
+          <CoBuildTrack v-if="detail && isMobile" :detail="detail" />
+        </header>
+        <div class="co-build-columns" :class="{ 'is-plain': missing }">
+          <div class="co-build-main">
+            <MobileNoticeStrip
+              v-if="failed"
+              class="co-build-notice"
+              tone="danger"
+              :icon="icon.message.error"
+              :title="t('coBuild.detail.loadFailed')"
+            >
+              <BButton size="inline" :loading="loading" @click="load">{{ t('common.retry') }}</BButton>
+            </MobileNoticeStrip>
+            <p v-if="missing" class="co-build-missing">{{ t('coBuild.detail.notFound') }}</p>
+            <div v-else-if="!detail" class="co-build-loading"><BLoading delayed :loading="loading" /></div>
+            <template v-else>
+              <MobileNoticeStrip
+                v-if="detail.moderationStatus === 'merged' && detail.mergedTo"
+                class="co-build-notice"
+                :title="t('coBuild.detail.mergedInto', { title: detail.mergedTo.title })"
               >
-                {{ t(adminExpanded ? 'coBuild.collapse' : 'coBuild.expand') }}
-                <SvgIcon
-                  :src="icon.noteTree.chevron"
-                  size="14"
-                  class="collapse-icon"
-                  :class="{ 'is-open': adminExpanded }"
+                <BButton size="inline" @click="router.push(`/co-build/${detail.mergedTo.id}`)">{{
+                  t('coBuild.detail.openMerged')
+                }}</BButton>
+              </MobileNoticeStrip>
+              <CommunityMarkdown class="co-build-doc" :body="detail.content" />
+              <CoBuildConversation :detail="detail" :removable="isRoot" :disabled="locked" @remove="removeReply" />
+              <section v-if="writing" :key="`${detail.id}:${writing.kind}`" class="co-build-section">
+                <label class="co-build-section__title" :for="inputId">{{
+                  t(`coBuild.detail.${writing.kind}Title`)
+                }}</label>
+                <CoBuildMessage
+                  v-for="note in writing.notes"
+                  :key="note.id"
+                  :name="t('coBuild.detail.me')"
+                  :avatar="user.headPicture"
+                  :time="note.createTime"
+                  :content="note.content"
                 />
-              </BButton>
-            </div>
+                <CoBuildComposer
+                  :input-id="inputId"
+                  :placeholder="t(`coBuild.detail.${writing.kind}Placeholder`)"
+                  :hint="t(writing.hint)"
+                  :disabled="locked"
+                  :send="sendText"
+                />
+              </section>
+              <template v-if="isRoot">
+                <section v-if="detail.sceneNotes.length" class="co-build-section">
+                  <h2 class="co-build-section__title">
+                    {{ t('coBuild.admin.scenesTitle') }}<span>{{ detail.sceneNotes.length }}</span>
+                    <small>{{ t('coBuild.admin.scenesHint') }}</small>
+                  </h2>
+                  <article v-for="note in detail.sceneNotes" :key="note.id" class="co-build-scene">
+                    <CoBuildAvatar :src="note.avatar" />
+                    <div>
+                      <strong>{{ note.alias || t('coBuild.detail.anonymous') }}</strong>
+                      <time :datetime="note.createTime">{{ publicResourceDay(note.createTime, locale) }}</time>
+                      <p>{{ note.content }}</p>
+                    </div>
+                  </article>
+                </section>
+                <CoBuildAdminPanel :detail="detail" :disabled="locked" :run="run" @saved="load" />
+                <section v-if="isMobile" class="co-build-section">
+                  <h2 class="co-build-section__title">{{ t('coBuild.detail.progress') }}</h2>
+                  <CoBuildSteps
+                    removable
+                    :detail="detail"
+                    :disabled="locked"
+                    @changelog="openChangelog"
+                    @remove="removeStep"
+                  />
+                </section>
+              </template>
+            </template>
           </div>
-          <div v-show="adminExpanded" id="co-build-admin-body" class="admin-body">
-            <BTabs v-model:active-tab="adminTab" variant="line" :options="adminTabOptions" />
-            <div v-if="adminTab === 'review'" class="admin-form">
-              <p>{{ t('coBuild.reviewHint') }}</p>
-              <BInput
-                v-model:value="adminReply"
-                type="textarea"
-                :rows="4"
-                :maxlength="4000"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.reply')"
-                :placeholder="t('coBuild.replyPlaceholder')"
+          <aside v-if="!isMobile && !missing" class="co-build-rail">
+            <div v-if="detail" class="co-build-rail__inner">
+              <h2>{{ t('coBuild.detail.progress') }}</h2>
+              <CoBuildSteps
+                :removable="isRoot"
+                :detail="detail"
+                :disabled="locked"
+                @changelog="openChangelog"
+                @remove="removeStep"
               />
-              <div class="panel-actions panel-actions--wrap">
-                <BButton type="primary" :loading="saving" :disabled="detailBusy" @click="review('published')">{{
-                  t('coBuild.publish')
-                }}</BButton>
-                <BButton :disabled="saving || detailBusy" @click="review('rejected')">{{
-                  t('coBuild.reject')
-                }}</BButton>
-                <BButton type="danger" :disabled="saving || detailBusy" @click="review('hidden')">{{
-                  t('coBuild.hide')
-                }}</BButton>
-              </div>
             </div>
-            <div v-else-if="adminTab === 'reply'" class="admin-form">
-              <BInput
-                v-model:value="adminReply"
-                type="textarea"
-                :rows="5"
-                :maxlength="4000"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.reply')"
-                :placeholder="t('coBuild.replyPlaceholder')"
-              />
-              <div class="panel-actions"
-                ><BButton
-                  type="primary"
-                  :loading="saving"
-                  :disabled="detailBusy || !adminReply.trim()"
-                  @click="saveReply"
-                  >{{ t('coBuild.saveReply') }}</BButton
-                ></div
-              >
-            </div>
-            <div v-else-if="adminTab === 'progress'" class="admin-form progress-form">
-              <label class="form-field"
-                ><span>{{ t('coBuild.progressLabel') }}</span
-                ><BSelect
-                  variant="default"
-                  v-model:value="progressDraft"
-                  :options="progressOptions"
-                  :disabled="saving || detailBusy"
-                  :aria-label="t('coBuild.progressLabel')"
-              /></label>
-              <label class="form-field"
-                ><span>{{ t('coBuild.releaseUrl') }}</span
-                ><BInput
-                  v-model:value="releaseUrl"
-                  :maxlength="500"
-                  :disabled="saving || detailBusy"
-                  :aria-label="t('coBuild.releaseUrl')"
-                  :placeholder="t('coBuild.releaseUrlPlaceholder')"
-              /></label>
-              <BButton
-                type="primary"
-                :loading="saving"
-                :disabled="detailBusy || detail.moderationStatus !== 'published'"
-                @click="saveProgress"
-                >{{ t('coBuild.saveProgress') }}</BButton
-              >
-            </div>
-            <div v-else-if="adminTab === 'edit'" class="admin-form">
-              <BInput
-                v-model:value="editDraft.title"
-                :maxlength="160"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.titleLabel')"
-                :placeholder="t('coBuild.titlePlaceholder')"
-              />
-              <BInput
-                v-model:value="editDraft.content"
-                type="textarea"
-                :rows="6"
-                :maxlength="6000"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.contentLabel')"
-                :placeholder="t('coBuild.contentPlaceholder')"
-              />
-              <BSelect
-                variant="default"
-                v-model:value="editDraft.category"
-                :options="categoryOptions"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.categoryLabel')"
-              />
-              <div class="panel-actions"
-                ><BButton type="primary" :loading="saving" :disabled="detailBusy || !editValid" @click="saveEdit">{{
-                  t('coBuild.saveEdit')
-                }}</BButton></div
-              >
-            </div>
-            <div v-else class="admin-form">
-              <BInput
-                v-model:value="mergeTargetId"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.mergeTarget')"
-                :placeholder="t('coBuild.mergeTarget')"
-              />
-              <BInput
-                v-model:value="mergeContent"
-                type="textarea"
-                :rows="3"
-                :maxlength="2000"
-                :disabled="saving || detailBusy"
-                :aria-label="t('coBuild.mergeHint')"
-                :placeholder="t('coBuild.mergeHint')"
-              />
-              <div class="panel-actions"
-                ><BButton
-                  type="danger"
-                  :loading="saving"
-                  :disabled="detailBusy || detail.moderationStatus !== 'published' || !mergeTargetId.trim()"
-                  @click="saveMerge"
-                  >{{ t('coBuild.confirmMerge') }}</BButton
-                ></div
-              >
-            </div>
-          </div>
-        </BCard>
-      </template>
-      <div v-else-if="!loadError" class="not-found"
-        ><SvgIcon :src="icon.coBuild.board" size="32" /><h1>{{ t('coBuild.notFound') }}</h1
-        ><BButton @click="goBack">{{ t('coBuild.detailBack') }}</BButton></div
-      >
-    </main>
-  </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+    <div v-if="detail && dock" class="co-build-dock">
+      <CoBuildSupport v-if="dock === 'support'" :detail="detail" @toggle="vote" />
+      <BButton v-else type="soft" @click="openChangelog">{{ t('coBuild.detail.viewChangelog') }}</BButton>
+    </div>
+  </main>
 </template>
 
 <script setup lang="ts">
-  import { useLoadingHint } from '@/composables/useLoadingHint';
-  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
-  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { isAxiosError } from 'axios';
+  import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
-  import { useMobileTopBar } from '@/composables/useMobileTopBar';
-  import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
-  import { returnToPreviousPage } from '@/utils/pageReturn';
-  import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
-  import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import Alert from '@/components/base/BasicComponents/BModal/Alert';
-  import icon from '@/config/icon';
-  import { bookmarkStore, useUserStore } from '@/store';
   import {
     addFeatureRequestUpdate,
+    addFeatureSceneNote,
     deleteFeatureRequestUpdate,
-    editFeatureRequest,
     getFeatureRequestDetail,
-    mergeFeatureRequest,
-    replyFeatureRequest,
-    reviewFeatureRequest,
-    toggleFeatureRequestVote,
-    updateFeatureRequestProgress,
-    type FeatureRequestCategory,
     type FeatureRequestDetail,
-    type FeatureRequestModerationStatus,
-    type FeatureRequestProgressStatus,
-    type FeatureRequestUpdate,
   } from '@/api/featureRequestApi';
-  import { recordOperation } from '@/api/commonApi';
+  import BButton from '@/components/base/BasicComponents/BButton.vue';
+  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
+  import Alert from '@/components/base/BasicComponents/BModal/Alert';
+  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
+  import CommunityMarkdown from '@/components/community/CommunityMarkdown.vue';
+  import MobileNoticeStrip from '@/components/mobile/MobileNoticeStrip.vue';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
+  import { useDensityScrollAnchor } from '@/composables/useDensityScrollAnchor';
+  import { useMobileTopBar } from '@/composables/useMobileTopBar';
+  import icon from '@/config/icon';
+  import { bookmarkStore, useUserStore } from '@/store';
+  import { returnToPreviousPage } from '@/utils/pageReturn';
+  import { parseServerTime, publicResourceDay } from '@/utils/publicResourceTime';
+  import CoBuildAdminPanel from './CoBuildAdminPanel.vue';
+  import CoBuildAvatar from './CoBuildAvatar.vue';
+  import CoBuildComposer from './CoBuildComposer.vue';
+  import CoBuildConversation from './CoBuildConversation.vue';
+  import CoBuildMessage from './CoBuildMessage.vue';
+  import CoBuildSteps from './CoBuildSteps.vue';
+  import CoBuildSupport from './CoBuildSupport.vue';
+  import CoBuildTrack from './CoBuildTrack.vue';
+  import { logCoBuild, showRejection, useFeatureVote, type CoBuildRun } from './coBuildActions';
+  import { isOpenRequest } from './coBuildData';
 
-  type AdminTab = 'review' | 'reply' | 'progress' | 'edit' | 'merge';
   const { t, locale } = useI18n();
   const route = useRoute();
   const router = useRouter();
-  const goBack = () => returnToPreviousPage(router, '/co-build');
-  useMobileTopBar(['coBuildDetail'], { ownTopBar: true, onBack: goBack });
-  const user = useUserStore();
   const bookmark = bookmarkStore();
+  const user = useUserStore();
+  const inputId = useId();
   const pageRef = ref<HTMLElement | null>(null);
-  useDensityScrollAnchor(pageRef);
-  const loading = ref(true);
-  const loadingHint = useLoadingHint(() => loading.value);
-  const loadError = ref(false);
-  const saving = ref(false);
-  const voting = ref(false);
-  const deletingUpdateId = ref('');
-  const detail = ref<FeatureRequestDetail | null>(null);
-  const addition = ref('');
-  const adminTab = ref<AdminTab>('review');
-  const adminExpanded = ref(true);
-  const adminReply = ref('');
-  const progressDraft = ref<FeatureRequestProgressStatus>('evaluating');
-  const releaseUrl = ref('');
-  const mergeTargetId = ref('');
-  const mergeContent = ref('');
-  const editDraft = reactive({
-    title: '',
-    content: '',
-    category: 'experience' as FeatureRequestCategory,
-    showIdentity: true,
-  });
-  let loadGeneration = 0;
-  let actionGeneration = 0;
-  const isRoot = computed(() => user.role === 'root');
-  const isCurrentDetail = computed(() => detail.value?.id === String(route.params.id || ''));
-  const detailBusy = computed(() => loading.value || saving.value || voting.value || !isCurrentDetail.value);
-  const canAddUpdate = computed(
-    () =>
-      detail.value?.viewerIsOwner &&
-      !isRoot.value &&
-      ['pending_review', 'published'].includes(detail.value.moderationStatus),
-  );
-  const authorName = computed(() =>
-    !detail.value
-      ? ''
-      : detail.value.sourceType === 'official'
-        ? t('coBuild.teamName')
-        : detail.value.submitterAlias || t('coBuild.anonymous'),
-  );
-  const adminTabOptions = computed(() => [
-    { key: 'review', label: t('coBuild.review') },
-    { key: 'reply', label: t('coBuild.reply') },
-    { key: 'progress', label: t('coBuild.updateProgress') },
-    { key: 'edit', label: t('common.edit') },
-    { key: 'merge', label: t('coBuild.merge') },
-  ]);
-  const timelineActions = computed(() => [
-    { key: 'delete', label: t('coBuild.deleteTimeline'), icon: icon.table_delete, danger: true },
-  ]);
-  const categoryKeys: FeatureRequestCategory[] = ['bookmark', 'note', 'cloud', 'tag', 'ai', 'experience', 'other'];
-  const categoryOptions = computed(() =>
-    categoryKeys.map((value) => ({ value, label: t(`coBuild.category.${value}`) })),
-  );
-  const progressKeys: FeatureRequestProgressStatus[] = ['evaluating', 'planned', 'in_progress', 'released', 'declined'];
-  const progressOptions = computed(() =>
-    progressKeys.map((value) => ({ value, label: t(`coBuild.progress.${value}`) })),
-  );
-  const editValid = computed(() => editDraft.title.trim().length >= 4 && editDraft.content.trim().length >= 10);
+  const viewRef = ref<HTMLElement | null>(null);
+  const isMobile = computed(() => bookmark.isMobile);
+  const scroller = computed(() => (isMobile.value ? viewRef.value : pageRef.value));
+  useDensityScrollAnchor(scroller);
 
-  function syncDrafts(value: FeatureRequestDetail) {
-    progressDraft.value = value.progressStatus;
-    releaseUrl.value = value.releaseUrl || '';
-    Object.assign(editDraft, {
-      title: value.title,
-      content: value.content,
-      category: value.category,
-      showIdentity: Boolean(value.showIdentity),
-    });
-    adminReply.value = value.developerReply || '';
-  }
-  async function loadDetail(newTarget = false) {
-    const generation = ++loadGeneration;
-    const id = String(route.params.id || '');
-    const account = user.id;
-    const role = user.role;
-    const isCurrent = () =>
-      generation === loadGeneration &&
-      id === String(route.params.id || '') &&
-      account === user.id &&
-      role === user.role;
+  const detail = ref<FeatureRequestDetail | null>(null);
+  const loading = ref(false);
+  const failed = ref(false);
+  const missing = ref(false);
+  const saving = ref(false);
+  const requestId = computed(() => String(route.params.id || ''));
+
+  const isRoot = computed(() => user.role === 'root');
+  const isMember = computed(() => Boolean(user.id) && user.role !== 'visitor');
+  const isOfficial = computed(() => detail.value?.sourceType === 'official');
+  const isReleased = computed(
+    () => detail.value?.moderationStatus === 'published' && detail.value.progressStatus === 'released',
+  );
+  /** 还在推进的建议才能投票和补充。 */
+  const isOpen = computed(() => Boolean(detail.value) && isOpenRequest(detail.value!));
+  /** 提出者不用投票也会收到进展。 */
+  const willBeNotified = computed(() => Boolean(detail.value?.viewerVoted || detail.value?.viewerIsOwner));
+
+  const authorName = computed(() => {
+    if (isOfficial.value) return t('coBuild.detail.team');
+    if (detail.value?.viewerIsOwner) return t('coBuild.detail.me');
+    return detail.value?.submitterAlias || t('coBuild.fromUser');
+  });
+  const authorAvatar = computed(() => (detail.value?.viewerIsOwner ? user.headPicture : detail.value?.submitterAvatar));
+  const createdDay = computed(() =>
+    detail.value
+      ? new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(parseServerTime(detail.value.createTime))
+      : '',
+  );
+
+  /** 提出者写补充说明，其他人写自己的场景；开发者用下面的处理区答复。 */
+  const writing = computed(() => {
+    const item = detail.value;
+    if (!item || isRoot.value || !isMember.value) return null;
+    const pending = item.moderationStatus === 'pending_review';
+    if (!isOpen.value && !(pending && item.viewerIsOwner)) return null;
+    return item.viewerIsOwner
+      ? {
+          kind: 'addition' as const,
+          hint: `coBuild.detail.${pending ? 'additionPrivateHint' : 'additionPublicHint'}`,
+          notes: [],
+        }
+      : { kind: 'scene' as const, hint: 'coBuild.detail.sceneHint', notes: [...item.sceneNotes].reverse() };
+  });
+  /** 手机底部的主操作。开发者用页尾的处理区和完整进度，不需要。 */
+  const dock = computed(() => {
+    if (!isMobile.value || isRoot.value) return '';
+    if (isOpen.value) return 'support';
+    return isReleased.value && detail.value?.releaseUrl ? 'changelog' : '';
+  });
+
+  let reading = 0;
+  async function load() {
+    const current = ++reading;
+    const id = requestId.value;
     loading.value = true;
-    loadError.value = false;
+    failed.value = false;
     try {
       const res = await getFeatureRequestDetail(id);
-      if (!isCurrent()) return;
-      if (res?.status !== 200) {
-        if ([403, 404].includes(res?.status)) detail.value = null;
-        else loadError.value = true;
-        return;
-      }
-      const replacingTarget = detail.value?.id !== id;
+      if (current !== reading) return;
+      if (res?.status !== 200) throw new Error('CO_BUILD_DETAIL_FAILED');
+      const switched = Boolean(detail.value) && detail.value!.id !== id;
       detail.value = res.data as FeatureRequestDetail;
-      syncDrafts(detail.value);
-      if (newTarget || replacingTarget)
-        adminTab.value = detail.value.moderationStatus === 'published' ? 'progress' : 'review';
+      missing.value = false;
+      if (switched) scroller.value?.scrollTo({ top: 0 });
     } catch (error) {
-      if (!isCurrent()) return;
-      const status =
-        (error as { status?: number; response?: { status?: number } })?.status ||
-        (error as { response?: { status?: number } })?.response?.status;
-      if (status === 403 || status === 404) detail.value = null;
-      else loadError.value = true;
+      if (current !== reading) return;
+      missing.value = isAxiosError(error) && [403, 404].includes(error.response?.status || 0);
+      failed.value = !missing.value;
+      if (missing.value) detail.value = null;
     } finally {
-      if (isCurrent()) loading.value = false;
+      if (current === reading) loading.value = false;
     }
   }
-  function requireLogin() {
-    if (user.role !== 'visitor') return false;
-    bookmark.openAuthModal('注册', 'co_build_vote');
-    return true;
+
+  const { votingIds, toggleVote } = useFeatureVote(load);
+  // 正在切换到另一条、投票或保存时，页面上的其他操作都先停下。
+  const locked = computed(
+    () => saving.value || !detail.value || detail.value.id !== requestId.value || votingIds.has(detail.value.id),
+  );
+  function vote() {
+    if (!locked.value) void toggleVote(detail.value!);
   }
-  async function toggleVote() {
-    if (!detail.value || detailBusy.value || voting.value || requireLogin()) return;
+
+  // 切换建议或账号后，旧操作的结果不再影响当前页面。
+  let context = 0;
+  const run: CoBuildRun = async (id, action, operation, done) => {
     const target = detail.value;
-    const account = user.id;
-    const generation = actionGeneration;
-    voting.value = true;
-    try {
-      const res = await toggleFeatureRequestVote(target.id);
-      if (
-        res?.status !== 200 ||
-        target.id !== detail.value?.id ||
-        account !== user.id ||
-        generation !== actionGeneration
-      )
-        return;
-      detail.value.viewerVoted = Boolean(res.data?.voted);
-      detail.value.voteCount = Number(res.data?.voteCount || 0);
-      recordOperation({
-        module: '共建轻笺',
-        operation: `${res.data?.voted ? '支持需求' : '取消支持需求'}【${target.title.slice(0, 40)}】`,
-      });
-    } catch {
-      /* The request layer presents write failures. */
-    } finally {
-      if (generation === actionGeneration && target.id === detail.value?.id && account === user.id)
-        voting.value = false;
-    }
-  }
-  async function runAdminAction(id: string, action: () => Promise<unknown>, operation: string) {
-    if (!isRoot.value || saving.value || detailBusy.value || detail.value?.id !== id) return;
-    const generation = ++actionGeneration;
-    const account = user.id;
-    const title = detail.value.title;
+    if (locked.value || target?.id !== id) return false;
+    const current = context;
     saving.value = true;
     try {
-      const res = (await action()) as { status?: number };
-      if (res?.status !== 200 || generation !== actionGeneration || account !== user.id || detail.value?.id !== id)
-        return;
-      message.success(t('coBuild.adminSaved'));
-      recordOperation({ module: '共建轻笺', operation: `${operation}【${title.slice(0, 40)}】` });
-      await loadDetail();
-    } catch {
-      /* The request layer presents write failures. */
+      const res = await action();
+      if (res?.status !== 200) throw new Error('CO_BUILD_ACTION_FAILED');
+      logCoBuild(operation, target.title);
+      if (current !== context) return false;
+      message.success(done);
+      await load();
+      return true;
+    } catch (error) {
+      if (current === context) showRejection(error);
+      return false;
     } finally {
-      if (generation === actionGeneration) saving.value = false;
+      if (current === context) saving.value = false;
     }
+  };
+  function sendText(content: string) {
+    const { id } = detail.value!;
+    return writing.value?.kind === 'addition'
+      ? run(id, () => addFeatureRequestUpdate(id, content), '补充产品建议', t('coBuild.detail.additionSent'))
+      : run(id, () => addFeatureSceneNote(id, content), '说说使用场景', t('coBuild.detail.sceneSent'));
   }
-  function review(status: FeatureRequestModerationStatus) {
-    if (!detail.value) return;
-    const id = detail.value.id,
-      reply = adminReply.value.trim();
-    return runAdminAction(id, () => reviewFeatureRequest(id, status, reply), `审核建议为${status}`);
-  }
-  function saveReply() {
-    if (!detail.value || !adminReply.value.trim()) return;
-    const id = detail.value.id,
-      content = adminReply.value.trim();
-    return runAdminAction(id, () => replyFeatureRequest(id, content), '回复产品建议');
-  }
-  function saveProgress() {
-    if (!detail.value || detail.value.moderationStatus !== 'published') return;
-    const id = detail.value.id,
-      progress = progressDraft.value,
-      url = releaseUrl.value.trim();
-    return runAdminAction(id, () => updateFeatureRequestProgress(id, progress, url), `更新建议进度为${progress}`);
-  }
-  function saveEdit() {
-    if (!detail.value || !editValid.value) return;
-    const id = detail.value.id,
-      draft = { ...editDraft };
-    return runAdminAction(id, () => editFeatureRequest(id, draft), '编辑建议公开内容');
-  }
-  function saveMerge() {
-    if (
-      !detail.value ||
-      detailBusy.value ||
-      detail.value.moderationStatus !== 'published' ||
-      !mergeTargetId.value.trim()
-    )
-      return;
-    const id = detail.value.id,
-      target = mergeTargetId.value.trim(),
-      content = mergeContent.value.trim();
-    const context = actionGeneration;
+  const removeReply = (updateId: string) => confirmRemoval(updateId, 'Reply');
+  const removeStep = (updateId: string, status: string) => confirmRemoval(updateId, 'Step', status);
+  function confirmRemoval(updateId: string, kind: 'Reply' | 'Step', status = '') {
+    if (locked.value) return;
+    const { id } = detail.value!;
     Alert.alert({
-      title: t('coBuild.mergeConfirmTitle'),
-      content: t('coBuild.mergeConfirmContent'),
-      okText: t('coBuild.confirmMerge'),
-      onOk: () =>
-        context === actionGeneration
-          ? runAdminAction(id, () => mergeFeatureRequest(id, target, content), '合并产品建议')
-          : undefined,
-    });
-  }
-  async function saveAddition() {
-    if (!detail.value || !canAddUpdate.value || detailBusy.value || addition.value.trim().length < 2 || saving.value)
-      return;
-    const id = detail.value.id,
-      content = addition.value.trim(),
-      account = user.id;
-    const generation = ++actionGeneration;
-    saving.value = true;
-    try {
-      const res = await addFeatureRequestUpdate(id, content);
-      if (res?.status !== 200 || generation !== actionGeneration || detail.value?.id !== id || account !== user.id)
-        return;
-      addition.value = '';
-      message.success(t('coBuild.updateAdded'));
-      recordOperation({ module: '共建轻笺', operation: `补充产品建议【${detail.value.title.slice(0, 40)}】` });
-      await loadDetail();
-    } catch {
-      /* The request layer presents write failures. */
-    } finally {
-      if (generation === actionGeneration) saving.value = false;
-    }
-  }
-  function canDeleteTimelineUpdate(update: FeatureRequestUpdate) {
-    return !['submitted', 'official_created'].includes(update.type);
-  }
-  function confirmDeleteTimelineUpdate(update: FeatureRequestUpdate) {
-    if (
-      !detail.value ||
-      !isRoot.value ||
-      detailBusy.value ||
-      !canDeleteTimelineUpdate(update) ||
-      deletingUpdateId.value ||
-      saving.value
-    )
-      return;
-    const id = detail.value.id;
-    const context = actionGeneration;
-    Alert.alert({
-      title: t('coBuild.deleteTimelineTitle'),
-      content: t('coBuild.deleteTimelineConfirm'),
+      title: t(`coBuild.admin.delete${kind}Title`, { status }),
+      content: t(`coBuild.admin.delete${kind}Confirm`),
       okText: t('common.delete'),
-      onOk: async () => {
-        if (context !== actionGeneration || detail.value?.id !== id || detailBusy.value || !isRoot.value) return;
-        deletingUpdateId.value = update.id;
-        try {
-          await runAdminAction(id, () => deleteFeatureRequestUpdate(id, update.id), '删除共建进度记录');
-        } finally {
-          if (detail.value?.id === id) deletingUpdateId.value = '';
-        }
-      },
+      okType: 'danger',
+      onOk: () =>
+        run(id, () => deleteFeatureRequestUpdate(id, updateId), '删除共建进度记录', t('coBuild.admin.deleted')),
     });
   }
-  function openReleaseUrl() {
-    if (!detail.value?.releaseUrl || detailBusy.value) return;
-    const url = detail.value.releaseUrl;
+
+  function openChangelog() {
+    const url = detail.value?.releaseUrl;
+    if (!url) return;
     if (url.startsWith('/')) void router.push(url);
     else window.open(url, '_blank', 'noopener,noreferrer');
   }
-  function formatDate(value: string) {
-    if (!value) return '--';
-    const date = new Date(value.replace(' ', 'T'));
-    return Number.isNaN(date.getTime())
-      ? value
-      : new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+  function goBack() {
+    // 桌面的返回写着「共建轻笺」，从别处进来时也要回到看板；手机按系统习惯回到来处。
+    const previous = String(router.options.history.state.back || '');
+    if (isMobile.value || /^\/co-build(\?|$)/.test(previous)) returnToPreviousPage(router, '/co-build');
+    else void router.replace('/co-build');
   }
-  function timelineTitle(update: FeatureRequestUpdate) {
-    const key = `coBuild.timelineType.${update.type}`,
-      translated = t(key);
-    return translated === key ? t('coBuild.timelineType.status_change') : translated;
-  }
-  function statusLabel(status: string) {
-    return t(
-      `${progressKeys.includes(status as FeatureRequestProgressStatus) ? 'coBuild.progress' : 'coBuild.moderation'}.${status}`,
-    );
-  }
-  function resetTarget() {
-    ++actionGeneration;
+  useMobileTopBar(['coBuildDetail'], { ownTopBar: true, onBack: goBack });
+
+  watch([requestId, () => user.id, () => user.role], ([, userId, role], [, previousUser, previousRole]) => {
+    context += 1;
     saving.value = false;
-    voting.value = false;
-    deletingUpdateId.value = '';
-    addition.value = '';
-    mergeTargetId.value = '';
-    mergeContent.value = '';
-    adminReply.value = '';
-    adminExpanded.value = true;
-    void loadDetail(true);
-  }
-  watch(() => route.params.id, resetTarget);
-  watch(
-    () => [user.id, user.role],
-    () => {
-      detail.value = null;
-      resetTarget();
-    },
-  );
+    missing.value = false;
+    if (userId !== previousUser || role !== previousRole) detail.value = null;
+    void load();
+  });
   onMounted(() => {
-    void loadDetail(true);
-    recordOperation({ module: '共建轻笺', operation: '查看建议详情' });
+    void load();
+    logCoBuild('查看建议详情');
   });
   onBeforeUnmount(() => {
-    ++loadGeneration;
-    ++actionGeneration;
+    reading += 1;
+    context += 1;
   });
 </script>
 
 <style scoped lang="less">
-  @import (reference) '@/assets/css/workspace-surfaces.less';
   @import (reference) './coBuildShared.less';
+
   .co-build-detail {
-    .workspace-panel-backdrop();
-    .co-build-semantics();
+    .co-build-tokens();
     height: 100%;
     overflow: auto;
-    color: var(--workspace-text);
   }
-  .detail-shell {
-    width: 100%;
-    max-width: calc(var(--ui-layout-1200, 1200px) + 2 * var(--ui-space-24, 24px));
-    padding: var(--ui-space-24, 24px) var(--ui-space-24, 24px) var(--ui-space-48, 48px);
-    margin: 0 auto;
-    box-sizing: border-box;
+  html[data-theme='night'] .co-build-detail {
+    .co-build-tokens-night();
   }
-  .back-button {
-    padding-inline-start: 0;
-    gap: var(--ui-space-8, 8px);
-    margin-bottom: var(--ui-space-20, 20px);
-    color: var(--workspace-muted);
+  .co-build-view {
+    .co-build-shell();
   }
-  .back-button:hover,
-  .back-button:focus-visible {
-    color: var(--workspace-purple-text);
+  .co-build-panel {
+    .scene-panel();
   }
-  .reading-surface,
-  .admin-panel,
-  .addition-panel {
-    .workspace-content-surface();
-    border: 1px solid var(--workspace-border);
-    border-radius: 14px;
-    box-shadow: none;
+  @media (max-height: 800px) {
+    .co-build-view {
+      padding-top: var(--ui-space-12, 12px);
+    }
   }
-  .reading-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-340, 340px);
+
+  .co-build-band {
+    padding: var(--ui-space-18, 18px) var(--ui-space-40, 40px) var(--ui-space-24, 24px);
+    border-radius: 19px 19px 0 0;
+    background: var(--scene-wash);
   }
-  .request-article {
-    min-width: 0;
-    padding: var(--ui-space-32, 32px);
-  }
-  .detail-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-  }
-  .request-article h1 {
-    margin: var(--ui-space-18, 18px) 0 var(--ui-space-12, 12px);
-    font-size: var(--ui-font-28, 28px);
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-  .author-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-8, 8px);
-    font-size: var(--ui-font-13, 13px);
-    color: var(--workspace-muted);
-  }
-  .detail-content {
-    margin: var(--ui-space-28, 28px) 0 0;
-    font-size: var(--ui-font-15, 15px);
-    line-height: 1.9;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .developer-reply,
-  .merged-banner {
-    margin-top: var(--ui-space-24, 24px);
-    padding: var(--ui-space-16, 16px) var(--ui-space-18, 18px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 10px;
-    background: var(--workspace-purple-selected);
-  }
-  .developer-reply h2 {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    margin: 0;
-    color: var(--workspace-purple-text);
-    font-size: var(--ui-font-14, 14px);
-  }
-  .developer-reply h2 > :first-child {
-    color: var(--warning-color);
-  }
-  .developer-reply p {
-    margin: var(--ui-space-10, 10px) 0 0;
-    font-size: var(--ui-font-14, 14px);
-    line-height: 1.8;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .merged-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-    font-size: var(--ui-font-14, 14px);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  .detail-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-12, 12px);
-    margin-top: var(--ui-space-20, 20px);
-  }
-  .detail-actions .b_btn {
-    gap: var(--ui-space-6, 6px);
-  }
-  .support-button {
-    border: 1px solid var(--workspace-border);
-    background: var(--workspace-content);
-  }
-  .support-button.is-voted {
-    color: var(--workspace-purple-text);
-    border-color: var(--workspace-purple-text);
-    background: var(--workspace-purple-selected);
-  }
-  .timeline-column {
-    min-width: 0;
-    padding: var(--ui-space-28, 28px) var(--ui-space-24, 24px);
-    border-inline-start: 1px solid var(--workspace-divider);
-  }
-  .timeline-column > h2 {
-    margin: 0 0 var(--ui-space-24, 24px);
-    font-size: var(--ui-font-17, 17px);
-  }
-  .timeline-list {
-    list-style: none;
+  .co-build-back.b_btn {
+    gap: var(--ui-space-4, 4px);
+    margin-left: calc(0px - var(--ui-space-4, 4px));
     padding: 0;
-    margin: 0;
+    color: var(--scene-muted);
   }
-  .timeline-item {
-    position: relative;
-    padding: 0 0 var(--ui-space-24, 24px) var(--ui-space-24, 24px);
-  }
-  .timeline-item:last-child {
-    padding-bottom: 0;
-  }
-  .timeline-item::before {
-    content: '';
-    position: absolute;
-    top: var(--ui-space-6, 6px);
-    bottom: 0;
-    inset-inline-start: var(--ui-space-4, 4px);
-    border-inline-start: 1px solid var(--workspace-border);
-  }
-  .timeline-item:last-child::before {
-    display: none;
-  }
-  .timeline-item::after {
-    content: '';
-    position: absolute;
-    top: var(--ui-space-6, 6px);
-    inset-inline-start: 0;
-    width: var(--ui-layout-9, 9px);
-    height: var(--ui-layout-9, 9px);
-    border-radius: 50%;
-    background: var(--desc-color);
-  }
-  .timeline-item.is-developer::after {
-    background: var(--workspace-purple-text);
-  }
-  .timeline-meta {
+  .co-build-band__row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-8, 8px);
-    min-height: var(--ui-layout-24, 24px);
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-12, 12px);
+    gap: var(--ui-space-32, 32px);
+    // 有没有投票按钮、是否读取完成，头部高度都一样。
+    min-height: var(--ui-layout-72, 72px);
+    margin-top: var(--ui-space-8, 8px);
   }
-  .timeline-body h3 {
-    margin: var(--ui-space-4, 4px) 0 var(--ui-space-6, 6px);
-    font-size: var(--ui-font-14, 14px);
-    line-height: 1.5;
-  }
-  .timeline-body p {
-    margin: 0 0 var(--ui-space-8, 8px);
-    font-size: var(--ui-font-13, 13px);
-    color: var(--workspace-muted);
-    line-height: 1.7;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-  .timeline-status {
-    display: inline-block;
-    padding: var(--ui-space-2, 2px) var(--ui-space-8, 8px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 5px;
-    color: var(--workspace-purple-text);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .timeline-more.b_btn {
-    width: var(--ui-control-28, 28px);
-    height: var(--ui-control-28, 28px);
-    padding: 0;
-    background: transparent;
-  }
-  .timeline-empty {
-    color: var(--workspace-muted);
-    font-size: var(--ui-font-14, 14px);
-  }
-  .admin-panel,
-  .addition-panel {
-    margin-top: var(--ui-space-20, 20px);
-  }
-  .admin-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ui-space-12, 12px);
-  }
-  .admin-heading h2 {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    margin: 0;
-    font-size: var(--ui-font-18, 18px);
-  }
-  .admin-heading h2 > :first-child {
-    color: var(--workspace-purple-text);
-  }
-  .admin-heading-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12, 12px);
-    font-size: var(--ui-font-12, 12px);
-    color: var(--workspace-muted);
-  }
-  .admin-heading-actions .b_btn {
-    gap: var(--ui-space-6, 6px);
-  }
-  .collapse-icon.is-open {
-    transform: rotate(180deg);
-  }
-  .admin-body {
-    padding-top: var(--ui-space-16, 16px);
-  }
-  .admin-body :deep(.tab-container) {
-    max-width: 100%;
-    overflow-x: auto;
-    gap: var(--ui-space-8, 8px);
-  }
-  .admin-body :deep(.tab) {
-    flex: none;
-    padding: var(--ui-space-10, 10px) var(--ui-space-12, 12px);
-  }
-  .admin-form {
-    display: grid;
-    gap: var(--ui-space-14, 14px);
-    margin-top: var(--ui-space-20, 20px);
-  }
-  .admin-form > p {
-    margin: 0;
-    font-size: var(--ui-font-13, 13px);
-    color: var(--workspace-muted);
-    line-height: 1.7;
-  }
-  .progress-form {
-    grid-template-columns: var(--ui-layout-220, 220px) minmax(0, 1fr) auto;
-    align-items: end;
-  }
-  .form-field {
-    display: grid;
-    gap: var(--ui-space-8, 8px);
+  .co-build-band__title {
+    flex: 1;
     min-width: 0;
+  }
+  .co-build-band h1 {
+    margin: 0;
+    font-size: var(--ui-font-24, 24px);
+    font-weight: 700;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .co-build-byline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-4, 4px) var(--ui-space-10, 10px);
+    margin: var(--ui-space-8, 8px) 0 0;
+    color: var(--scene-muted);
     font-size: var(--ui-font-13, 13px);
-  }
-  .form-field :deep(.b-input),
-  .form-field :deep(.select-trigger) {
-    min-height: var(--ui-control-36, 36px);
-  }
-  .progress-form > .b_btn {
-    height: var(--ui-control-36, 36px);
-  }
-  .panel-actions {
-    display: flex;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: var(--ui-space-10, 10px);
-    margin-top: var(--ui-space-12, 12px);
-  }
-  .addition-panel :deep(.card-container-header) {
-    margin-bottom: var(--ui-space-16, 16px);
-  }
-  :deep(.b-textarea) {
-    resize: vertical;
-    font-family: inherit;
-    line-height: 1.7;
-  }
-  .detail-error {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ui-space-12, 12px);
-    padding: var(--ui-space-20, 20px);
-    color: var(--danger-color);
-    font-size: var(--ui-font-14, 14px);
-  }
-  .detail-loading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--ui-layout-340, 340px);
-    gap: var(--ui-space-24, 24px);
-    padding: var(--ui-space-32, 32px);
-    border: 1px solid var(--workspace-border);
-    border-radius: 14px;
-    background: var(--workspace-content);
-  }
-  .detail-loading span {
-    min-height: var(--ui-layout-400, 400px);
-    border-radius: 8px;
-    background: var(--workspace-hover);
-  }
-  .not-found {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    gap: var(--ui-space-20, 20px);
-    min-height: var(--ui-layout-400, 400px);
-    text-align: center;
-  }
-  .not-found h1 {
-    font-size: var(--ui-font-18, 18px);
-  }
-  .is-stacked {
-    .reading-grid,
-    .detail-loading {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .timeline-column {
-      border-inline-start: 0;
-      border-top: 1px solid var(--workspace-divider);
-    }
-  }
-  .is-mobile {
-    background: linear-gradient(var(--workspace-content) var(--ui-layout-56, 56px), var(--workspace-canvas) var(--ui-layout-180, 180px));
-    .detail-shell {
-      padding: var(--ui-space-12, 12px) var(--ui-space-12, 12px) var(--ui-space-32, 32px);
-    }
-    .mobile-heading {
+    line-height: var(--ui-layout-22, 22px);
+
+    .co-build-avatar {
+      width: var(--ui-layout-22, 22px);
+      height: var(--ui-layout-22, 22px);
       background: var(--workspace-content);
     }
-    .request-article,
-    .timeline-column {
-      padding: var(--ui-space-20, 20px) var(--ui-space-16, 16px);
+    // 名字、模块和日期之间的小圆点。
+    > * + * + *::before {
+      content: '';
+      display: inline-block;
+      width: var(--ui-space-3, 3px);
+      height: var(--ui-space-3, 3px);
+      margin-right: var(--ui-space-10, 10px);
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.6;
+      vertical-align: middle;
     }
-    .request-article h1 {
+  }
+  .co-build-band__support {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    gap: var(--ui-space-7, 7px);
+    color: var(--scene-muted);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.6;
+  }
+  .co-build-band__count {
+    flex: none;
+    color: var(--scene-muted);
+    font-size: var(--ui-font-13, 13px);
+  }
+
+  .co-build-columns {
+    .co-build-columns();
+  }
+  .co-build-columns.is-plain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .co-build-main {
+    .co-build-main();
+  }
+  .co-build-rail {
+    .co-build-rail();
+  }
+  .co-build-rail__inner {
+    .co-build-rail-inner();
+  }
+  .co-build-rail h2 {
+    .co-build-rail-title();
+    min-height: var(--ui-layout-28, 28px);
+  }
+  .co-build-loading {
+    position: relative;
+    min-height: var(--ui-layout-200, 200px);
+  }
+  .co-build-missing {
+    margin: 0;
+    padding: var(--ui-space-64, 64px) 0;
+    color: var(--workspace-muted);
+    text-align: center;
+  }
+  .co-build-notice {
+    margin-bottom: var(--ui-space-20, 20px);
+
+    .b_btn {
+      margin-top: var(--ui-space-6, 6px);
+      border: 1px solid currentColor;
+      color: inherit;
+      background: transparent;
+    }
+  }
+  .co-build-doc.community-markdown {
+    .co-build-markdown();
+  }
+  .co-build-section {
+    margin-top: var(--ui-space-28, 28px);
+    padding-top: var(--ui-space-22, 22px);
+    border-top: 1px solid var(--workspace-divider);
+
+    .co-build-message {
       margin-top: var(--ui-space-16, 16px);
-      font-size: var(--ui-font-22, 22px);
     }
-    .detail-content {
-      margin-top: var(--ui-space-22, 22px);
-      font-size: var(--ui-font-14, 14px);
+    .co-build-composer {
+      margin-top: var(--ui-space-10, 10px);
     }
-    .developer-reply,
-    .merged-banner {
-      padding: var(--ui-space-14, 14px);
+    .co-build-message + .co-build-composer {
+      margin-top: var(--ui-space-20, 20px);
     }
-    .admin-heading h2 {
-      font-size: var(--ui-font-16, 16px);
+    .co-build-steps {
+      padding-inline: 0;
     }
-    .admin-heading-actions {
-      gap: var(--ui-space-6, 6px);
+  }
+  .co-build-section__title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ui-space-8, 8px);
+    margin: 0;
+    font-size: var(--ui-font-15, 15px);
+    font-weight: var(--scene-strong);
+    line-height: 1.6;
+
+    span {
+      color: var(--workspace-muted);
+      font-weight: 500;
     }
-    .admin-body :deep(.tab) {
-      padding-inline: var(--ui-space-8, 8px);
+    small {
+      margin-left: auto;
+      color: var(--workspace-muted);
+      font-size: var(--ui-font-12, 12px);
+      font-weight: 400;
+    }
+  }
+  .co-build-scene {
+    display: flex;
+    gap: var(--ui-space-12, 12px);
+    margin-top: var(--ui-space-12, 12px);
+
+    .co-build-avatar {
+      width: var(--ui-layout-30, 30px);
+      height: var(--ui-layout-30, 30px);
+    }
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    strong {
+      margin-right: var(--ui-space-9, 9px);
       font-size: var(--ui-font-13, 13px);
+      font-weight: var(--scene-strong);
     }
-    .progress-form {
-      grid-template-columns: minmax(0, 1fr);
+    time {
+      color: var(--workspace-muted);
+      font-size: var(--ui-font-12, 12px);
     }
-    .progress-form > .b_btn {
-      justify-self: end;
+    p {
+      margin: var(--ui-space-1, 1px) 0 0;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
-    .timeline-more.b_btn {
-      width: var(--ui-layout-44, 44px);
-      height: var(--ui-layout-44, 44px);
+  }
+
+  .co-build-detail.is-tablet {
+    .co-build-columns:not(.is-plain) {
+      grid-template-columns: minmax(0, 1fr) var(--ui-layout-250, 250px);
+    }
+    .co-build-main,
+    .co-build-band {
+      padding-inline: var(--ui-space-24, 24px);
+    }
+  }
+
+  // 手机：导航栏与标题共用同一块渐变，正文从下方的白色面板接上。
+  .co-build-detail.is-mobile {
+    .co-build-mobile();
+    background: var(--scene-wash);
+
+    .co-build-view {
+      .co-build-scroll();
+      max-width: none;
+      margin: 0;
+      padding: 0;
+    }
+    .co-build-panel {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .co-build-band {
+      padding: var(--ui-space-4, 4px) var(--ui-space-16, 16px) var(--ui-space-20, 20px);
+      border-radius: 0;
+      background: transparent;
+    }
+    .co-build-band__row {
+      min-height: 0;
+      margin-top: 0;
+    }
+    .co-build-band h1 {
+      font-size: var(--ui-font-20, 20px);
+      line-height: 1.45;
+    }
+    .co-build-columns {
+      display: flex;
+      flex: 1 0 auto;
+      min-height: 0;
+    }
+    .co-build-main {
+      .scene-sheet();
+      flex: 1;
+      padding-bottom: var(--ui-space-24, 24px);
+    }
+    .co-build-section {
+      margin-top: var(--ui-space-24, 24px);
+    }
+    .co-build-dock {
+      .co-build-dock();
+    }
+    .co-build-dock .b_btn {
+      width: 100%;
+      height: var(--ui-control-46, 46px);
+      border-radius: 12px;
+      font-size: var(--ui-font-15, 15px);
+      font-weight: var(--scene-strong);
     }
   }
 </style>

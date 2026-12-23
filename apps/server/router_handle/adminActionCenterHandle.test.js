@@ -294,6 +294,7 @@ describe('后台统一待处理中心', () => {
     expect(res.body.data.work.items.find((item) => item.source === 'feature_request')).toMatchObject({
       ownerTeam: '产品共建',
       severity: 'high',
+      targetUrl: '/co-build/feature-1',
     });
     expect(res.body.data.work.items.find((item) => item.source === 'security')).toMatchObject({
       id: 'sec-1',

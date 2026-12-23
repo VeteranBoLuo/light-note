@@ -6,7 +6,12 @@ vi.mock('../notification.js', () => ({ createNotification: vi.fn() }));
 
 import { generateUUID } from '../agent/data.js';
 import { createNotification } from '../notification.js';
-import { createFeatureRequest, addSubmitterFeatureUpdate } from './featureRequestService.js';
+import {
+  addFeatureSceneNote,
+  addSubmitterFeatureUpdate,
+  createFeatureRequest,
+  notifyFeatureRequestFollowers,
+} from './featureRequestService.js';
 
 const input = { title: '测试共建建议', content: '这是用于验证管理员通知的建议内容。' };
 function fixture() {
@@ -133,5 +138,51 @@ describe('共建管理员通知', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(db.query).toHaveBeenCalledTimes(1);
     expect(createNotification).not.toHaveBeenCalled();
+  });
+});
+
+it('场景留言提醒管理员去看，但不带出内容', async () => {
+  const { db } = fixture();
+  db.query
+    .mockResolvedValueOnce([[{ submitter_user_id: 'author', progress_status: 'evaluating' }]])
+    .mockResolvedValueOnce([{}]);
+  await addFeatureSceneNote({ requestId: 'request', userId: 'other', content: '合同都是 PDF', db });
+  expect(createNotification).toHaveBeenCalledWith(
+    'admin',
+    expect.objectContaining({
+      title: '有人说了使用场景',
+      sourceId: 'uuid-1',
+      meta: { requestId: 'request', event: 'scene_note' },
+    }),
+    db,
+  );
+  expect(JSON.stringify(createNotification.mock.calls)).not.toContain('合同都是 PDF');
+});
+
+describe('共建进度通知', () => {
+  const notify = async (input) => {
+    const db = {
+      query: vi.fn().mockResolvedValue([
+        [
+          { id: 'root', lang: 'zh-CN', notify_pref: 'true' },
+          { id: 'voter', lang: 'zh-CN', notify_pref: 'true' },
+          { id: 'muted', lang: 'zh-CN', notify_pref: 'false' },
+        ],
+      ]),
+    };
+    await notifyFeatureRequestFollowers({ requestId: 'request', excludeUserId: 'root', db, ...input });
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    return createNotification.mock.calls[0];
+  };
+
+  it('标题说明状态，附了答复就带上答复', async () => {
+    const [userId, notice] = await notify({ event: 'planned', content: '下个版本先做搜索' });
+    expect(userId).toBe('voter');
+    expect(notice).toMatchObject({ title: '建议已进入计划', content: '下个版本先做搜索' });
+  });
+
+  it('没有答复时使用默认说明', async () => {
+    const [, notice] = await notify({ event: 'released' });
+    expect(notice).toMatchObject({ title: '建议功能已上线', content: '你关注的建议已经上线。' });
   });
 });

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../db/index.js', () => ({ default: {} }));
 vi.mock('../agent/data.js', () => ({ generateUUID: vi.fn() }));
 vi.mock('../notification.js', () => ({ createNotification: vi.fn() }));
-const { listPublicFeatureRequests, listAdminFeatureRequests } = await import('./featureRequestService.js');
+const { listAdminFeatureRequests, listFeatureRequestBoard, listPublicFeatureRequests } =
+  await import('./featureRequestService.js');
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => {
@@ -80,5 +81,37 @@ describe('管理员建议列表头像复用', () => {
     expect(result.items).toEqual([]);
     expect(result.total).toBe(3);
     expect(query.mock.calls[1][1]).toEqual(['published','%term%','%term%','%term%']);
+  });
+  it('按分组读取时，各组数量跟随搜索词，与当前分组无关', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[{ total: 2 }]])
+      .mockResolvedValueOnce([
+        [
+          { moderation_status: 'published', total: '18' },
+          { moderation_status: 'hidden', total: '1' },
+          { moderation_status: 'merged', total: '2' },
+        ],
+      ]);
+    const result = await listAdminFeatureRequests({ db: { query }, filters: { group: 'closed', keyword: 'term' } });
+    expect(query.mock.calls[1][1]).toEqual([['rejected', 'hidden', 'merged'], '%term%', '%term%', '%term%']);
+    expect(query.mock.calls[2][1]).toEqual(['%term%', '%term%', '%term%']);
+    expect(result).toMatchObject({ total: 2, counts: { pending: 0, public: 18, closed: 3 } });
+  });
+});
+
+describe('看板一次读取', () => {
+  it('只查一次公开建议，搜索覆盖标题、正文和开发者答复', async () => {
+    const query = vi.fn().mockResolvedValueOnce([[{ id: 'visible' }]]);
+    await expect(
+      listFeatureRequestBoard({ viewerUserId: 'viewer', keyword: ' 索引 ', db: { query } }),
+    ).resolves.toEqual({ items: [{ id: 'visible' }] });
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toContain("fr.moderation_status = 'published'");
+    expect(sql).toContain('fr.developer_reply LIKE ?');
+    const order = ['in_progress', 'planned', 'evaluating'];
+    expect(params).toEqual([order, 'viewer', 'viewer', '%索引%', '%索引%', '%索引%', order]);
   });
 });

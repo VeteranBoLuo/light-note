@@ -894,6 +894,8 @@ export default {
     voteOutline: achievementGlyph(
       '<path d="M8 10H4v10h4M8 10l5-7c2 0 3 2 2 5l-.4 2H20a1 1 0 0 1 1 1.3l-2 8A1 1 0 0 1 18 20H8V10Z"/>',
     ),
+    // 暂不考虑、未公开等没有继续推进的状态。
+    stopped: achievementGlyph('<path d="M6 12h12"/>'),
     vote: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M9 21H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h4zm2 0V9.74l3.12-6.24c.23-.46.8-.65 1.27-.42a3.5 3.5 0 0 1 1.84 4.08L16.7 9H20a2 2 0 0 1 1.94 2.49l-2 8A2 2 0 0 1 18 21z"/></svg>',
     official:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2l2.09 4.26L18.8 7l-3.4 3.31l.8 4.69L12 12.77L7.8 15l.8-4.69L5.2 7l4.71-.74zm-7 9.5l2 1.06V20l5-2l5 2v-7.44l2-1.06V23l-7-2.8L5 23z"/></svg>',

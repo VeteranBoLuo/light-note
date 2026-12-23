@@ -99,6 +99,7 @@ const AUTH_EXPIRED_SILENT_PATHS = [
   '/user/registerUser',
   '/user/sendEmail',
   '/user/verifyCode',
+  '/featureRequest/board',
   '/featureRequest/listPublic',
   '/featureRequest/getPublicDetail',
   '/community-chat/access',

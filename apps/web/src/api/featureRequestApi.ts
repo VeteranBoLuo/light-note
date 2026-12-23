@@ -39,34 +39,33 @@ export interface FeatureRequestUpdate {
   createTime: string;
 }
 
+/** 其他用户补充的使用场景：开发者能看到全部，其余人只会收到自己写的。 */
+export interface FeatureSceneNote {
+  id: string;
+  content: string;
+  createTime: string;
+  alias?: string | null;
+  avatar?: string | null;
+}
+
 export interface FeatureRequestDetail extends FeatureRequestItem {
   updates: FeatureRequestUpdate[];
   mergedTo?: { id: string; title: string } | null;
+  sceneNotes: FeatureSceneNote[];
+  /** 仅开发者可见：下一次更新会通知到的人数。 */
+  followerCount?: number;
 }
 
-export type FeatureRequestSummaryResponse = Partial<Record<FeatureRequestProgressStatus, number>> & {
-  inProgress?: number;
-};
-
-export interface FeatureRequestListResult {
-  items: FeatureRequestItem[];
-  total: number;
-  currentPage: number;
-  pageSize: number;
-  summary?: FeatureRequestSummaryResponse;
+/** 看板行：未完成的带正文摘录，已上线的带上线时间。 */
+export interface FeatureBoardItem extends Pick<
+  FeatureRequestItem,
+  'id' | 'title' | 'category' | 'sourceType' | 'progressStatus' | 'voteCount' | 'viewerIsOwner' | 'viewerVoted'
+> {
+  content: string | null;
+  releasedAt: string | null;
 }
 
-export function normalizeFeatureRequestSummary(
-  summary?: FeatureRequestSummaryResponse | null,
-): Record<FeatureRequestProgressStatus, number> {
-  return {
-    evaluating: Number(summary?.evaluating ?? 0),
-    planned: Number(summary?.planned ?? 0),
-    in_progress: Number(summary?.inProgress ?? summary?.in_progress ?? 0),
-    released: Number(summary?.released ?? 0),
-    declined: Number(summary?.declined ?? 0),
-  };
-}
+export type FeatureAdminGroup = 'pending' | 'public' | 'closed';
 
 export interface FeatureRequestDraft {
   title: string;
@@ -75,16 +74,8 @@ export interface FeatureRequestDraft {
   showIdentity?: boolean;
 }
 
-export const listPublicFeatureRequests = (params: {
-  currentPage: number;
-  pageSize: number;
-  filters: {
-    keyword?: string;
-    category?: string;
-    progressStatus?: string;
-    sort?: 'updated' | 'newest' | 'popular';
-  };
-}) => apiBasePost('/api/featureRequest/listPublic', params, { silent: true });
+export const getFeatureRequestBoard = (keyword = '') =>
+  apiBasePost('/api/featureRequest/board', { keyword }, { silent: true });
 
 export const getFeatureRequestDetail = (id: string) =>
   apiBasePost('/api/featureRequest/getPublicDetail', { id }, { silent: true });
@@ -99,10 +90,13 @@ export const toggleFeatureRequestVote = (id: string) => apiBasePost('/api/featur
 export const addFeatureRequestUpdate = (id: string, content: string) =>
   apiBasePost('/api/featureRequest/addSubmitterUpdate', { id, content });
 
+export const addFeatureSceneNote = (id: string, content: string) =>
+  apiBasePost('/api/featureRequest/addSceneNote', { id, content });
+
 export const listAdminFeatureRequests = (params: {
   currentPage: number;
   pageSize: number;
-  filters: { keyword?: string; moderationStatus?: string; progressStatus?: string };
+  filters: { group: FeatureAdminGroup; keyword?: string };
 }) => apiBasePost('/api/featureRequest/admin/list', params, { silent: true });
 
 export const createOfficialFeatureRequest = (draft: FeatureRequestDraft) =>
@@ -111,20 +105,17 @@ export const createOfficialFeatureRequest = (draft: FeatureRequestDraft) =>
 export const reviewFeatureRequest = (id: string, moderationStatus: FeatureRequestModerationStatus, reply = '') =>
   apiBasePost('/api/featureRequest/admin/review', { id, moderationStatus, reply });
 
-export const replyFeatureRequest = (id: string, content: string) =>
-  apiBasePost('/api/featureRequest/admin/reply', { id, content });
-
+/** 进度和答复一次保存。releaseUrl 不传时保留原链接，传空字符串才会清除。 */
 export const updateFeatureRequestProgress = (
   id: string,
-  progressStatus: FeatureRequestProgressStatus,
-  releaseUrl = '',
-) => apiBasePost('/api/featureRequest/admin/updateStatus', { id, progressStatus, releaseUrl });
+  change: { progressStatus: FeatureRequestProgressStatus; reply?: string; releaseUrl?: string },
+) => apiBasePost('/api/featureRequest/admin/updateStatus', { id, ...change });
 
 export const deleteFeatureRequestUpdate = (id: string, updateId: string) =>
   apiBasePost('/api/featureRequest/admin/deleteUpdate', { id, updateId });
 
-export const mergeFeatureRequest = (id: string, targetRequestId: string, content = '') =>
-  apiBasePost('/api/featureRequest/admin/merge', { id, targetRequestId, content });
+export const mergeFeatureRequest = (id: string, targetRequestId: string) =>
+  apiBasePost('/api/featureRequest/admin/merge', { id, targetRequestId });
 
 export const editFeatureRequest = (id: string, draft: FeatureRequestDraft) =>
   apiBasePost('/api/featureRequest/admin/edit', { id, ...draft });

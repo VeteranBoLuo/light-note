@@ -609,6 +609,7 @@ declare(ADMIN_POLICIES.READ, 'community_chat', [
 ]);
 
 declare(ADMIN_POLICIES.READ, 'feature_request', [
+  ['POST', '/featureRequest/board'],
   ['POST', '/featureRequest/listPublic'],
   ['POST', '/featureRequest/getPublicDetail'],
 ]);
@@ -617,6 +618,7 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'feature_request', [
   ['POST', '/featureRequest/listMine'],
   ['POST', '/featureRequest/toggleVote'],
   ['POST', '/featureRequest/addSubmitterUpdate'],
+  ['POST', '/featureRequest/addSceneNote'],
 ]);
 declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'notification', [['POST', '/notification/setReadState']]);
 declare(ADMIN_POLICIES.BACKGROUND_WRITE, 'notification', [

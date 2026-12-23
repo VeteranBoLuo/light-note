@@ -1,6 +1,7 @@
 import { resultData } from '../util/common.js';
 import {
   FeatureRequestError,
+  addFeatureSceneNote,
   addSubmitterFeatureUpdate,
   adminDeleteFeatureRequestUpdate,
   adminEditFeatureRequest,
@@ -11,6 +12,7 @@ import {
   createFeatureRequest,
   getFeatureRequestDetail,
   listAdminFeatureRequests,
+  listFeatureRequestBoard,
   listMyFeatureRequests,
   listPublicFeatureRequests,
   notifyFeatureRequestFollowers,
@@ -46,6 +48,20 @@ function requireRoot(req, res) {
   return user;
 }
 
+export async function board(req, res) {
+  try {
+    const currentViewer = viewer(req);
+    const data = await listFeatureRequestBoard({
+      viewerUserId: currentViewer.role === 'visitor' ? '' : currentViewer.id,
+      keyword: req.body?.keyword,
+    });
+    return res.send(resultData(data));
+  } catch (error) {
+    return sendError(res, error);
+  }
+}
+
+// 旧版页面仍在使用的分页列表，新页面改用 board；下一次发版后可以删除。
 export async function listPublic(req, res) {
   try {
     const currentViewer = viewer(req);
@@ -67,6 +83,7 @@ export async function getDetail(req, res) {
       id: String(req.body?.id || ''),
       viewerUserId: currentViewer.role === 'visitor' ? '' : currentViewer.id,
       viewerRole: actor(req).role || currentViewer.role || 'visitor',
+      actorUserId: actor(req).id,
     });
     return res.send(resultData(data));
   } catch (error) {
@@ -114,6 +131,21 @@ export async function addSubmitterUpdate(req, res) {
   if (!user) return;
   try {
     const data = await addSubmitterFeatureUpdate({
+      requestId: String(req.body?.id || ''),
+      userId: user.id,
+      content: req.body?.content,
+    });
+    return res.send(resultData(data));
+  } catch (error) {
+    return sendError(res, error);
+  }
+}
+
+export async function addSceneNote(req, res) {
+  const user = requireRegistered(req, res);
+  if (!user) return;
+  try {
+    const data = await addFeatureSceneNote({
       requestId: String(req.body?.id || ''),
       userId: user.id,
       content: req.body?.content,
@@ -196,13 +228,19 @@ export async function adminUpdateStatus(req, res) {
       requestId: String(req.body?.id || ''),
       progressStatus: req.body?.progressStatus,
       releaseUrl: req.body?.releaseUrl,
+      reply: req.body?.reply,
       actorUserId: root.id,
     });
-    notifyFeatureRequestFollowers({
-      requestId: data.requestId,
-      event: data.progressStatus,
-      excludeUserId: root.id,
-    }).catch(() => {});
+    // 一次保存只通知一次：进度有变化就发进度，附带答复；只写了答复才发答复。
+    const moved = data.previousStatus !== data.progressStatus;
+    if (moved || data.reply) {
+      notifyFeatureRequestFollowers({
+        requestId: data.requestId,
+        event: moved ? data.progressStatus : 'reply',
+        content: data.reply,
+        excludeUserId: root.id,
+      }).catch(() => {});
+    }
     return res.send(resultData(data));
   } catch (error) {
     return sendError(res, error);

@@ -24,6 +24,13 @@ it('私聊请求只保留操作类型，记录查询与回执直接跳过', () =
   expect(shouldSkipApiLog(prefix+'read','PUT')).toBe(true);
 });
 
+it('共建场景留言只记录建议编号，不保存内容', () => {
+  expect(summarizeApiLogPayload('/api/featureRequest/addSceneNote', { id: 'request-1', content: '合同都是 PDF' })).toEqual({
+    payloadSummary: 'feature_scene_note_omitted',
+    id: 'request-1',
+  });
+});
+
 describe('API 日志跳过策略', () => {
   it('管理员头像只豁免精确 GET，不豁免写方法和相似路径', () => {
     expect(shouldSkipApiLog('/api/user/admin/avatar?userId=target', 'GET')).toBe(true);

@@ -24,12 +24,14 @@ const featureCreateLimiter = rateLimit({
     res.status(429).send({ data: { code: 'RATE_LIMITED' }, status: 429, msg: '今天提交的建议较多，请明天再试' }),
 });
 
+router.post('/board', handle.board);
 router.post('/listPublic', handle.listPublic);
 router.post('/getPublicDetail', handle.getDetail);
 router.post('/create', featureCreateLimiter, handle.create);
 router.post('/listMine', handle.listMine);
 router.post('/toggleVote', featureWriteLimiter, handle.toggleVote);
 router.post('/addSubmitterUpdate', featureWriteLimiter, handle.addSubmitterUpdate);
+router.post('/addSceneNote', featureWriteLimiter, handle.addSceneNote);
 router.post('/admin/list', handle.listAdmin);
 router.post('/admin/create', handle.adminCreate);
 router.post('/admin/review', handle.adminReview);
