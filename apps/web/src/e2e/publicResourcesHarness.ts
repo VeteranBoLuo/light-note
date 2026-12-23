@@ -167,10 +167,19 @@ const moderationItems = Array.from({ length: 42 }, (_, index) => ({
   revision: 2,
   authorName: resource.author.name,
   createdAt: now,
-  isUpdate: true,
+  isUpdate: index % 3 === 0,
   aiStatus: aiEnabled ? 'done' : 'hold',
   ai: aiEnabled ? ai : null,
   reviewState: 'pending',
+}));
+const moderationHistory = ['submit', 'approve', 'submit'].map((action, index) => ({
+  publicId: 'action-' + index,
+  action,
+  actorName: action === 'approve' ? 'Root' : resource.author.name,
+  reason: '',
+  version: 2,
+  revision: index ? 1 : 2,
+  createdAt: now,
 }));
 const receipts = new Map<string, unknown>();
 const receiptLookups = new Map<string, number>();
@@ -240,7 +249,10 @@ request.defaults.adapter = async (config) => {
         updatedAt: now,
         sourceUnavailable:
           ownItems.find((i) => i.kind === source.kind && i.sourceId === source.sourceId)?.sourceUnavailable || false,
-        publication: ownItems.find((i) => i.kind === source.kind && i.sourceId === source.sourceId) || null,
+        publication:
+          (params.get('state') !== 'newcomer' &&
+            ownItems.find((i) => i.kind === source.kind && i.sourceId === source.sourceId)) ||
+          null,
       }))
       .filter((source) => !source.sourceUnavailable);
     const filtered = (params.get('state') === 'empty' ? [] : rows).filter(
@@ -248,30 +260,25 @@ request.defaults.adapter = async (config) => {
         (!query.kind || query.kind === 'all' || i.kind === query.kind) &&
         (!query.q || i.title.toLowerCase().includes(query.q.toLowerCase())),
     );
+    const priority = ['rejected', 'pending_review', 'published', 'withdrawn', 'removed'];
+    const groups: Record<string, (value?: string) => boolean> = {
+      all: () => true,
+      unpublished: (value) => !value,
+      submitted: (value) => !!value,
+      reviewing: (value) => ['ai_checking', 'pending_review'].includes(value || ''),
+    };
+    const inGroup = (key: string) =>
+      filtered.filter((i) =>
+        groups[key] ? groups[key](i.publication?.status) : i.publication?.status === key,
+      );
     const totals = Object.fromEntries(
-      ['all', 'unpublished', 'published', 'reviewing', 'rejected', 'withdrawn', 'removed'].map((key) => [
-        key,
-        key === 'all'
-          ? filtered.length
-          : filtered.filter((i) =>
-              key === 'unpublished'
-                ? !i.publication
-                : key === 'reviewing'
-                  ? ['ai_checking', 'pending_review'].includes(i.publication?.status || '')
-                  : i.publication?.status === key,
-            ).length,
-      ]),
+      [...Object.keys(groups), 'published', 'rejected', 'withdrawn', 'removed'].map((key) => [key, inGroup(key).length]),
     );
-    const matching = filtered.filter(
-      (i) =>
-        !query.status ||
-        query.status === 'all' ||
-        (query.status === 'unpublished'
-          ? !i.publication
-          : query.status === 'reviewing'
-            ? ['ai_checking', 'pending_review'].includes(i.publication?.status || '')
-            : i.publication?.status === query.status),
-    );
+    const matching = inGroup(query.status || 'all');
+    if (query.status === 'submitted')
+      matching.sort(
+        (x, y) => priority.indexOf(x.publication?.status || '') - priority.indexOf(y.publication?.status || ''),
+      );
     const page = Number(query.page) || 1,
       pageSize = Math.min(Number(query.pageSize) || 1000, 1000);
     data = {
@@ -330,12 +337,13 @@ request.defaults.adapter = async (config) => {
           title: item.title,
           revision: 2,
           status: item.status,
+          fingerprint: 'fixture-fingerprint-' + item.sourceId,
           body:
             item.kind === 'note'
               ? body + '\n\n' + (english ? 'This is the updated submission.' : '这是本次修改后提交的内容。')
               : '',
         },
-      ],
+      ].filter((row) => row.revision <= item.latestRevision),
     };
   } else if (path === 'public-resources/candidates') {
     const filtered = (
@@ -360,7 +368,7 @@ request.defaults.adapter = async (config) => {
       status = 404;
       code = 'PUBLIC_RESOURCE_SOURCE_UNAVAILABLE';
     } else if (publication?.status === 'removed') {
-      status = 423;
+      status = 409;
       code = 'PUBLIC_RESOURCE_REMOVED';
     } else if (
       unsupportedSources.has(input.sourceId) ||
@@ -561,23 +569,7 @@ request.defaults.adapter = async (config) => {
       hasMore: page * pageSize < rows.length,
     };
   } else if (path.endsWith('/history'))
-    data = {
-      items: [
-        {
-          publicId: 'action-1',
-          action: 'submit',
-          actorName: resource.author.name,
-          reason: '',
-          version: 2,
-          revision: 2,
-          createdAt: now,
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-      hasMore: false,
-    };
+    data = { items: moderationHistory, total: moderationHistory.length, page: 1, pageSize: 20, hasMore: false };
   else if (path.startsWith('public-resources/moderation/') && config.method === 'get') {
     const item = moderationItems.find((row) => row.publicId === path.split('/').pop()) || moderationItems[0];
     data = {
@@ -590,7 +582,7 @@ request.defaults.adapter = async (config) => {
       authorName: item.authorName,
       reason: '',
       latestRevision: 2,
-      publishedRevision: 1,
+      publishedRevision: item.isUpdate ? 1 : null,
       revisions: [
         {
           ...revision,
@@ -608,13 +600,15 @@ request.defaults.adapter = async (config) => {
           status: item.reviewState === 'pending' ? 'pending_review' : item.reviewState,
           body:
             item.kind === 'note'
-              ? material.body + '\n\n' + (english ? 'Additional advice for weekly reviews.' : '补充每周回顾的方法。')
+              ? material.body.replace(english ? 'Review useful notes each week' : '每周回顾', english ? 'Review notes twice a week' : '每周回顾两次') +
+                '\n\n' +
+                (english ? 'Additional advice for weekly reviews.' : '补充每周回顾的方法。')
               : '',
           url: item.kind === 'bookmark' ? 'https://example.org/knowledge' : '',
           description: item.kind === 'bookmark' ? body : '',
         },
-      ],
-      actions: [],
+      ].filter((row) => item.isUpdate || row.revision === 2),
+      actions: item.isUpdate ? moderationHistory : [],
       reports: [],
     };
   } else if (path.endsWith('/decide')) data = { publicId: id, version: 3 };

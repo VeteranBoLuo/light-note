@@ -1,6 +1,6 @@
 <template>
-  <article class="publication-content">
-    <header
+  <article class="publication-content" :class="{ 'is-bare': bare }">
+    <header v-if="!bare"
       ><span class="publication-content__icon" :class="`is-${material.kind}`"
         ><SvgIcon :src="icon.resource[material.kind]" size="26" /></span
       ><div
@@ -22,7 +22,8 @@
   import type { PublicationMaterial } from '@lightnote/shared/public-resources';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  defineProps<{ material: PublicationMaterial }>();
+  /** `bare` leaves the type and title to the surrounding page. */
+  defineProps<{ material: PublicationMaterial; bare?: boolean }>();
   const { t } = useI18n();
 </script>
 <style scoped lang="less">
@@ -70,6 +71,11 @@
     overflow-wrap: anywhere;
     line-height: 1.85;
     font-size: .ui-font(15px) [];
+  }
+  .is-bare .publication-content__text {
+    margin: 0;
+    line-height: 1.95;
+    font-size: .ui-font(16px) [];
   }
   .publication-content__url {
     display: block;

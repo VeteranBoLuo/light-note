@@ -7,12 +7,15 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   preview: vi.fn(),
   prepare: vi.fn(),
+  resolve: vi.fn(),
   send: vi.fn(),
   alert: vi.fn(),
-  info: vi.fn(),
   push: vi.fn(),
 }));
-vi.mock('@/store', () => ({ bookmarkStore: () => ({ isMobile: false }) }));
+vi.mock('@/store', () => ({
+  bookmarkStore: () => ({ isMobile: false }),
+  useUserStore: () => ({ id: 'a', role: 'user' }),
+}));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('@/store/publicResourceScope', () => ({ usePublicResourceScope: () => mocks.scope }));
 vi.mock('vue-router', async (load) => ({
@@ -28,13 +31,10 @@ vi.mock('@/api/publicResources', () => ({
   preparePublications: (...args: any[]) => mocks.prepare(...args),
   sendPublicResourceBatch: (...args: any[]) => mocks.send(...args),
   publicOperation: () => Object.assign(vi.fn(), { resolve: vi.fn() }),
-  resolvePublications: vi.fn(),
+  resolvePublications: (...args: any[]) => mocks.resolve(...args),
 }));
 vi.mock('@/components/base/BasicComponents/BModal/Alert', () => ({
   default: { alert: (...args: any[]) => mocks.alert(...args), destroy: vi.fn() },
-}));
-vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
-  default: { info: (...args: any[]) => mocks.info(...args) },
 }));
 vi.mock('@/components/base/BasicComponents/BVirtualList.vue', () => ({
   default: {
@@ -59,11 +59,34 @@ const rows = Array.from({ length: 3 }, (_, i) => ({
   sourceUnavailable: false,
   publication: null,
 }));
+let catalogue: any[] = [];
+const publication = (sourceId: string, status: string, revisions: [number | null, number | null]) => ({
+  publicId: 'publication-' + sourceId,
+  kind: 'note',
+  sourceId,
+  title: '笔记' + sourceId,
+  version: 1,
+  status,
+  reason: status === 'rejected' ? '请移除联系方式' : '',
+  oldVersionPublic: false,
+  updatedAt: '2026-10-22T10:00:00Z',
+  publishedAt: null,
+  pendingRevision: revisions[0],
+  publishedRevision: revisions[1],
+  latestRevision: 1,
+});
 const settle = async () => {
   for (let i = 0; i < 25; i++) await nextTick();
 };
+const listed = () => [...host.querySelectorAll<HTMLElement>('.publication-row')];
+const open = async (index: number) => {
+  listed()[index].querySelector('button')!.click();
+  await settle();
+};
+const checkbox = (label: string) => document.querySelector<HTMLElement>(`[role=checkbox][aria-label="${label}"]`)!;
+const batchToggle = () => host.querySelector<HTMLButtonElement>('.b-batch-toggle')!;
 const button = (text: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === text)!;
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === text)!;
 async function mount() {
   host = document.createElement('div');
   document.body.append(host);
@@ -74,7 +97,7 @@ async function mount() {
       locale: 'zh-CN',
       missingWarn: false,
       fallbackWarn: false,
-      messages: { 'zh-CN': { publicResources: publicResourcesZh, common: { search: '搜索' } } },
+      messages: { 'zh-CN': { publicResources: publicResourcesZh, common: { close: '关闭' } } },
     }),
   );
   app.directive('auto-scrollbar', {});
@@ -91,13 +114,22 @@ beforeEach(() => {
     caps: { enabled: true, submissionsEnabled: true },
     ensure: vi.fn(),
   });
-  mocks.get.mockResolvedValue({
-    items: rows,
-    totals: { all: 3, unpublished: 3 },
-    total: 3,
-    page: 1,
-    pageSize: 1000,
-    hasMore: false,
+  catalogue = rows.map((row) => ({ ...row }));
+  mocks.get.mockImplementation(async (path: string, query: any) => {
+    const own = catalogue.find((item) => path === 'own/' + item.publication?.publicId);
+    if (own)
+      return { publicId: own.publication.publicId, kind: own.kind, version: own.publication.version, revisions: [] };
+    const submitted = catalogue.filter((item) => item.publication),
+      unpublished = catalogue.filter((item) => !item.publication),
+      items = query.status === 'unpublished' ? unpublished : submitted;
+    return {
+      items,
+      totals: { submitted: submitted.length, unpublished: unpublished.length },
+      total: items.length,
+      page: 1,
+      pageSize: 1000,
+      hasMore: false,
+    };
   });
   mocks.preview.mockImplementation(async (_kind, id) => ({
     kind: 'note',
@@ -118,49 +150,102 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  vi.useRealTimers();
   app?.unmount();
-  host?.remove();
+  // The floating bar is teleported and may still be running its leave transition.
+  document.body.replaceChildren();
 });
-it('清空已提交的搜索立即恢复列表，编辑关键词不逐字请求', async () => {
+it('没提交过内容时直接列出可提交的资源和公开说明，不替用户预览', async () => {
   await mount();
-  const input = host.querySelector<HTMLInputElement>('.publications-filters input')!;
+  expect(mocks.get.mock.calls.map(([, query]) => query.status)).toEqual(['submitted', 'unpublished']);
+  expect(mocks.get.mock.calls[0]).toEqual(['workspace', expect.objectContaining({ page: 1, pageSize: 1000 })]);
+  expect(listed()).toHaveLength(3);
+  expect(document.body.textContent).toContain(publicResourcesZh.guide.review);
+  expect(mocks.preview).not.toHaveBeenCalled();
+});
+
+it('提交过内容时默认看已提交，并打开排在最前的一项', async () => {
+  catalogue[1].publication = publication('1', 'rejected', [null, null]);
+  await mount();
+  expect(mocks.get.mock.calls[0][1].status).toBe('submitted');
+  expect(listed()).toHaveLength(1);
+  expect(document.body.textContent).toContain('请移除联系方式');
+  expect(document.body.textContent).toContain('预览正文1');
+  expect(button('重新提交')).toBeDefined();
+});
+
+it('输入停顿后才搜索，拼音未上屏时不搜索，清空后恢复列表', async () => {
+  await mount();
+  vi.useFakeTimers();
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!;
   const type = async (value: string) => {
     input.value = value;
     input.dispatchEvent(new Event('input'));
     await settle();
   };
+  mocks.get.mockClear();
+  await type('笔');
   await type('笔记');
-  expect(mocks.get).toHaveBeenCalledTimes(1);
-  button('搜索').click();
+  expect(mocks.get).not.toHaveBeenCalled();
+  vi.runAllTimers();
   await settle();
-  expect(mocks.get).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ q: '笔记' }));
+  expect(mocks.get).toHaveBeenCalledExactlyOnceWith('workspace', expect.objectContaining({ q: '笔记' }));
+  input.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+  await type('笔记b');
+  vi.runAllTimers();
+  await settle();
+  expect(mocks.get).toHaveBeenCalledTimes(1);
+  input.value = '笔记本';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new Event('compositionend', { bubbles: true }));
+  vi.runAllTimers();
+  await settle();
+  expect(mocks.get).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ q: '笔记本' }));
   await type('');
-  expect(mocks.get).toHaveBeenCalledTimes(3);
+  vi.runAllTimers();
+  await settle();
   expect(mocks.get).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ q: '', page: 1 }));
 });
 
-it('首批取1000项元信息；勾选同步预览，提交前保留原列表且只作一次短确认', async () => {
+it('单项提交：打开后直接提交，确认一次，完成后给出结果并接着看下一项', async () => {
   await mount();
-  expect(mocks.get.mock.calls[0]).toEqual(['workspace', expect.objectContaining({ page: 1, pageSize: 1000 })]);
-  expect(mocks.preview).not.toHaveBeenCalled();
-  (host.querySelector('.publication-check [role=checkbox]') as HTMLElement).click();
-  await settle();
-  expect(host.textContent).toContain('预览正文0');
-  button('提交审核（1）').click();
+  await open(0);
+  expect(document.body.textContent).toContain('预览正文0');
+  button('提交审核').click();
   await settle();
   expect(mocks.alert).toHaveBeenCalledTimes(1);
   expect(mocks.send).not.toHaveBeenCalled();
-  expect(host.querySelectorAll('.publication-row-shell')).toHaveLength(3);
-  expect(host.textContent).toContain('预览正文0');
+  mocks.send.mockImplementationOnce(async (items) => {
+    catalogue[0].publication = publication('0', 'pending_review', [1, null]);
+    return { items: items.map((item: any) => ({ requestId: item.requestId, state: 'success', result: {} })) };
+  });
   mocks.alert.mock.calls[0][0].onOk();
   await settle();
   expect(mocks.prepare).toHaveBeenCalledTimes(1);
   expect(mocks.send).toHaveBeenCalledTimes(1);
-  expect(host.querySelectorAll('.publication-row-shell')).toHaveLength(3);
-  expect(host.textContent).toContain('已提交1项');
-  expect(host.textContent).not.toContain('正在校验');
+  expect(mocks.send.mock.calls[0][0]).toHaveLength(1);
+  expect(listed()).toHaveLength(2);
+  expect(document.body.textContent).toContain('已提交 1 项，等待审核');
+  expect(document.body.textContent).toContain('预览正文1');
+  button('查看').click();
+  await settle();
+  expect(mocks.get.mock.calls.filter(([path]) => path === 'workspace').at(-1)![1].status).toBe('reviewing');
 });
-it('未提交项留在原列表，查看后可返回完整资源，不另建结果页面', async () => {
+
+it('原稿在预览后又改过时不提交，直接在这一项里说明', async () => {
+  mocks.prepare.mockImplementationOnce(async (items) => ({
+    items: items.map((item: any) => ({ ...item, fingerprint: 'changed', expectedVersion: 0, code: '' })),
+  }));
+  await mount();
+  await open(0);
+  button('提交审核').click();
+  await settle();
+  expect(mocks.alert).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain(publicResourcesZh.materialChanged);
+  expect(mocks.preview).toHaveBeenCalledTimes(2);
+});
+
+it('批量提交未完成的项留在原列表并保持选中，可只看未完成项再返回', async () => {
   mocks.prepare.mockImplementationOnce(async (items) => ({
     items: items.map((item: any) => ({
       ...item,
@@ -170,39 +255,64 @@ it('未提交项留在原列表，查看后可返回完整资源，不另建结�
     })),
   }));
   await mount();
-  (host.querySelector('.publications-loaded [role=checkbox]') as HTMLElement).click();
+  batchToggle().click();
   await settle();
-  button('提交审核（3）').click();
+  checkbox('全选这 3 项').click();
   await settle();
-  expect(mocks.info).not.toHaveBeenCalled();
+  button('提交审核 3 项').click();
+  await settle();
+  expect(mocks.alert.mock.calls[0][0].title).toBe('提交 2 项审核？');
   mocks.alert.mock.calls[0][0].onOk();
   await settle();
-  expect(host.textContent).toContain('2项已完成，1项未完成');
+  expect(mocks.send.mock.calls[0][0]).toHaveLength(2);
+  expect(document.body.textContent).toContain('2 项已完成，1 项未完成');
+  expect(document.body.textContent).toContain(publicResourcesZh.textOnly);
   button('查看未完成项').click();
   await settle();
-  expect(host.querySelectorAll('.publication-row-shell')).toHaveLength(1);
-  expect(host.textContent).toContain(publicResourcesZh.textOnly);
+  expect(listed()).toHaveLength(1);
   button('返回全部资源').click();
   await settle();
-  expect(host.querySelectorAll('.publication-row-shell')).toHaveLength(3);
-  expect(button('提交审核（1）')).toBeDefined();
+  expect(listed()).toHaveLength(3);
+  expect(button('提交审核 1 项')).toBeDefined();
 });
-it('取消确认不投稿；切号使原确认回调失效', async () => {
+
+it('取消确认不投稿；切换账号后，原确认框不能再提交', async () => {
   await mount();
-  (host.querySelector('.publication-check [role=checkbox]') as HTMLElement).click();
+  await open(0);
+  button('提交审核').click();
   await settle();
-  button('提交审核（1）').click();
+  mocks.alert.mock.calls[0][0].onCancel();
   await settle();
-  const intent = mocks.alert.mock.calls[0][0];
+  expect(mocks.send).not.toHaveBeenCalled();
+  button('提交审核').click();
+  await settle();
+  const intent = mocks.alert.mock.calls[1][0];
   mocks.scope.eligible = false;
   mocks.scope.identity = 'b';
   await settle();
   intent.onOk();
   await settle();
   expect(mocks.send).not.toHaveBeenCalled();
-  expect(host.textContent).not.toContain('预览正文0');
+  expect(document.body.textContent).not.toContain('预览正文0');
 });
-it.each([true, false])('区分未重新送审与新提交，不把复用记录算作提交成功：全部复用=%s', async (allReused) => {
+
+it.each([
+  ['审核中', publication('0', 'pending_review', [1, null]), '撤回提交', '撤回这次提交？', '已撤回 1 项提交'],
+  ['已公开', publication('0', 'published', [null, 1]), '取消公开', '取消公开？', '已取消公开 1 项'],
+])('%s的内容按实际后果确认，完成后说明结果', async (_, record, action, title, result) => {
+  catalogue[0].publication = record;
+  mocks.resolve.mockResolvedValue({ items: [record], unavailableIds: [] });
+  await mount();
+  button(action).click();
+  await settle();
+  expect(mocks.alert.mock.calls[0][0]).toMatchObject({ title, okText: action });
+  mocks.alert.mock.calls[0][0].onOk();
+  await settle();
+  expect(mocks.send.mock.calls[0][0][0].path).toBe('own/publication-0/withdraw');
+  expect(document.body.textContent).toContain(result);
+});
+
+it.each([true, false])('不把未变化的内容算作提交成功：全部未变化=%s', async (allReused) => {
   mocks.send.mockImplementation(async (items) => ({
     items: items.map((item: any, index: number) => ({
       requestId: item.requestId,
@@ -211,21 +321,30 @@ it.each([true, false])('区分未重新送审与新提交，不把复用记录�
     })),
   }));
   await mount();
-  (host.querySelector('.publications-loaded [role=checkbox]') as HTMLElement).click();
+  batchToggle().click();
   await settle();
-  button('提交审核（3）').click();
+  checkbox('全选这 3 项').click();
+  await settle();
+  button('提交审核 3 项').click();
   await settle();
   mocks.alert.mock.calls[0][0].onOk();
   await settle();
-  const feedback = host.querySelector('.publications-actions-copy')!;
-  if (allReused) {
-    expect(feedback.querySelector('strong')?.textContent).toBe('内容未变化，未重新送审');
-    expect(feedback.textContent).toContain('仍沿用之前的提交记录，提交时间保持不变。');
-    expect(feedback.classList.contains('is-success')).toBe(false);
-    expect(mocks.info).toHaveBeenCalledExactlyOnceWith(publicResourcesZh.flow.unchangedNotice, 6);
-  } else {
-    expect(feedback.querySelector('strong')?.textContent).toBe('新提交1项，2项内容未变化、未重新送审');
-    expect(mocks.info).not.toHaveBeenCalled();
-  }
-  expect(feedback.textContent).not.toContain('已提交3项');
+  expect(document.body.textContent).toContain(
+    allReused ? publicResourcesZh.flow.unchanged : '新提交 1 项，2 项内容未变化、未重新送审',
+  );
+  expect(document.body.textContent).not.toContain('已提交 3 项');
+  expect(Boolean(button('查看'))).toBe(!allReused);
+});
+
+it('按 Esc 退出批量并清空选择', async () => {
+  await mount();
+  batchToggle().click();
+  await settle();
+  checkbox('选择资源：笔记0').click();
+  await settle();
+  expect(button('提交审核 1 项')).toBeDefined();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  expect(batchToggle().getAttribute('aria-pressed')).toBe('false');
+  expect(listed()[0].querySelector('[role=checkbox]')).toBeNull();
 });

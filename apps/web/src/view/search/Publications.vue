@@ -5,85 +5,76 @@
     :title="t('publicResources.title')"
     accent="neutral"
     layout="workspace"
+    compact-header
     show-back
+    :show-header="!bookmark.isMobile"
     @back="router.push('/search')"
   >
-    <div v-if="!scope.eligible" class="publications-message" role="status">{{ t('publicResources.unavailable') }}</div>
+    <template v-if="scope.eligible" #meta>
+      <BTabs v-model:active-tab="view" class="publications-views" v-bind="viewTabs" @change="changeView" />
+    </template>
+    <template v-if="scope.eligible" #actions>
+      <BButton v-if="selected || !guideShown" type="ghost" :aria-pressed="guideOpen" @click="guideOpen = !guideOpen">{{
+        t('publicResources.guide.open')
+      }}</BButton>
+      <PublicationFinder v-model:keyword="keyword" v-model:filter="filter" v-bind="finder" @search="reload" />
+      <BBatchToggle
+        :active="batch"
+        :disabled="operationLocked || unresolved || (!batch && !items.length)"
+        @click="toggleBatch"
+      />
+    </template>
+    <template #feedback>
+      <MobilePageHeader
+        v-if="bookmark.isMobile"
+        :title="mobileTitle"
+        :leading-label="canExitBatch ? t('publicResources.cancel') : undefined"
+        :back-disabled="operationLocked"
+        @back="canExitBatch ? toggleBatch() : router.push('/search')"
+      >
+        <BButton
+          v-if="batch"
+          type="text"
+          :disabled="operationLocked || unresolved || loading || !selectablePage.length"
+          @click="toggleLoaded"
+          >{{ t('publicResources.manage.' + (allPage ? 'unselectAll' : 'selectAll')) }}</BButton
+        >
+        <BButton
+          v-else-if="scope.eligible"
+          type="text"
+          :disabled="operationLocked || unresolved || !items.length"
+          @click="toggleBatch"
+          >{{ t('publicResources.manage.batch') }}</BButton
+        >
+      </MobilePageHeader>
+      <div v-if="bookmark.isMobile && scope.eligible" class="publications-mobile-tools">
+        <BTabs v-model:active-tab="view" class="publications-views" v-bind="viewTabs" @change="changeView" />
+        <PublicationFinder v-model:keyword="keyword" v-model:filter="filter" v-bind="finder" @search="reload" />
+      </div>
+    </template>
+    <p v-if="!scope.eligible" class="publications-message" role="status">{{ t('publicResources.unavailable') }}</p>
     <div v-else class="publications-workspace">
-      <p class="publications-intro">{{
-        t('publicResources.workspace.intro', { scope: t('publicResources.include') })
-      }}</p>
       <p v-if="scope.loaded && !scope.caps.submissionsEnabled" class="publications-notice" role="status">{{
         t('publicResources.batch.submissionsClosed')
       }}</p>
-      <div
-        v-if="selection.error.value || withdrawal.error.value || error"
-        class="publications-notice is-warning"
-        role="alert"
-      >
-        {{ t(publicResourceErrorKey(selection.error.value || withdrawal.error.value || error)) }}
+      <div v-if="pageError" class="publications-notice" role="alert">
+        <span>{{ t(publicResourceErrorKey(pageError)) }}</span>
         <BButton v-if="error" type="text" :disabled="operationLocked" @click="load()">{{
           t('publicResources.retry')
         }}</BButton>
       </div>
-      <BTabs
-        v-model:active-tab="status"
-        class="publications-status"
-        variant="pill"
-        :options="statusOptions"
-        :inert="operationLocked || undefined"
-        :aria-disabled="operationLocked || undefined"
-        @change="reload"
-      />
       <div class="publications-layout">
-        <BCard class="publications-list" padding="0">
-          <header class="publications-list-heading"
-            ><h2>{{ t('publicResources.workspace.myResources') }}</h2
-            ><span v-if="!error && (!loading || items.length)">{{
-              t('publicResources.flow.candidateCount', { count: failureOnly ? displayItems.length : total })
-            }}</span></header
-          >
-          <div class="publications-filters">
-            <BInput
-              v-model:value="keyword"
-              :placeholder="t('publicResources.workspace.search')"
-              clearable
-              :disabled="operationLocked"
-              @input="onKeywordInput"
-              @enter="reload"
-            />
-            <BSelect
-              variant="compact"
-              :leading-icon="icon.cloudSpace.filter"
-              :highlighted="kind !== 'all'"
-              :aria-label="t('resourceCenter.typeFilter')"
-              v-model:value="kind"
-              :options="kindOptions"
-              :disabled="operationLocked"
-              @change="reload"
-            />
-            <BButton :disabled="operationLocked" @click="reload">{{ t('common.search') }}</BButton>
-          </div>
-          <div class="publications-loaded">
-            <BCheckbox
-              controlled
-              :checked="allPage"
-              :indeterminate="somePage && !allPage"
-              :disabled="operationLocked || unresolved || loading || !!error || !selectablePage.length"
-              @change="toggleLoaded"
-              >{{ selectLabel }}</BCheckbox
-            >
-            <small>{{ t('publicResources.batch.limitHint', { count: batchLimit }) }}</small>
-          </div>
+        <section class="publications-list" :aria-label="viewTabs.options.find((option) => option.key === view)?.label">
           <BLoading v-if="loading && !items.length" inline loading :title="t('publicResources.loading')" />
           <BVirtualList
             v-if="displayItems.length"
             ref="listRef"
             class="publications-scroll"
-            :items="displayItems"
+            :class="{ 'has-bar': barOpen && !bookmark.isMobile }"
+            :items="listItems"
             item-key="key"
-            :item-height="80"
-            :gap="8"
+            :item-height="60"
+            :gap="2"
             dynamic-height
             :has-more="hasMore && !failureOnly && !moreError && !error"
             :loading="loading || loadingMore"
@@ -91,174 +82,154 @@
             @load-more="load(true)"
           >
             <template #default="{ item }">
-              <div
-                class="publication-row-shell"
-                :class="{
-                  'is-disabled': operationLocked,
-                  'is-selected': chosen.has(item.key),
-                  'is-current': selected && publicationKey(selected) === item.key,
-                  'range-selection-anchor': range.isAnchor(item.key),
-                }"
+              <BButton
+                v-if="item.guide"
+                class="publications-guide-link"
+                type="text"
+                tone="muted"
+                block
+                @click="openGuide"
+                >{{ t('publicResources.guide.open') }}</BButton
               >
-                <div v-range-selection="{ controller: range, key: item.key }" class="publication-check">
-                  <BCheckbox
-                    controlled
-                    :checked="chosen.has(item.key)"
-                    :disabled="operationLocked || unresolved || (!chosen.has(item.key) && !canSelectPublication(item))"
-                    :aria-label="t('publicResources.batch.selectResource', { title: item.title })"
-                    @change="toggleItem(item)"
-                  />
-                </div>
-                <BButton
-                  class="publication-row"
-                  :class="{ 'is-unavailable': item.sourceUnavailable || item.publication?.status === 'removed' }"
-                  :disabled="operationLocked"
-                  @click="rowAction(item, $event)"
-                >
-                  <span class="publication-row__icon" :class="'is-' + item.kind"
-                    ><SvgIcon :src="icon.resource[item.kind]" size="24"
-                  /></span>
-                  <span class="publication-row__copy"
-                    ><strong>{{ item.title }}</strong
-                    ><span>
-                      <small>{{ t('publicResources.' + item.kind) }} · {{ formatTime(item.updatedAt) }}</small>
-                      <small
-                        v-if="selected && publicationKey(selected) === item.key"
-                        class="publication-preview-label"
-                        >{{ t('publicResources.flow.previewing') }}</small
-                      >
-                      <BChip v-if="changed.get(item.key)" tone="pending" size="small">{{
-                        t('publicResources.changed')
-                      }}</BChip>
-                      <BChip v-if="item.publication?.oldVersionPublic" tone="neutral" size="small">{{
-                        t('publicResources.oldPublic')
-                      }}</BChip> </span
-                    ><small v-if="failures.get(item.key)" class="publication-row-error">{{
-                      t(publicResourceErrorKey(failures.get(item.key)!))
-                    }}</small></span
-                  >
-                  <BChip :tone="tone(item)" size="small">{{
-                    t('publicResources.' + (item.publication?.status || 'workspace.unpublished'))
-                  }}</BChip>
-                </BButton>
-              </div>
+              <PublicationRow
+                v-else
+                :row-key="item.key"
+                :kind="item.kind"
+                :title="item.title"
+                :current="!bookmark.isMobile && !!selected && publicationKey(selected) === item.key"
+                :selecting="batch"
+                :checked="chosen.has(item.key)"
+                :selectable="canSelectPublication(item)"
+                :disabled="operationLocked || (batch && unresolved)"
+                :range="range"
+                @activate="activate(item)"
+              >
+                <span v-if="failures.has(item.key)" class="publications-row-error">{{
+                  t(publicResourceErrorKey(failures.get(item.key)!))
+                }}</span>
+                <template v-else-if="item.publication">
+                  <span class="visually-hidden">{{ t('publicResources.' + item.kind) }}</span>
+                  <PublicationStatus :status="item.publication.status" class="publications-row-status" />{{
+                    rowDetail(item.publication)
+                  }}
+                </template>
+                <template v-else>{{ t('publicResources.' + item.kind) }} · {{ day(item.updatedAt) }}</template>
+              </PublicationRow>
             </template>
           </BVirtualList>
-          <div v-else-if="!loading && !error" class="publications-message"
-            ><h3>{{ t('publicResources.workspace.empty') }}</h3
-            ><p>{{ t('publicResources.workspace.emptyHint') }}</p></div
-          >
-          <div v-if="moreError" class="publications-message" role="alert"
-            ><p>{{ t('publicResources.error') }}</p
-            ><BButton @click="retryMore">{{ t('publicResources.retry') }}</BButton></div
-          >
-          <p class="publications-list-hint">{{ t('publicResources.flow.candidateHint') }}</p>
-        </BCard>
-        <BCard v-if="!bookmark.isMobile" class="publications-panel" padding="0"><ReadingPane /></BCard>
-      </div>
-      <p v-if="bookmark.isMobile && range.selecting" class="publications-range-guide" role="status">{{
-        t(range.hintKey)
-      }}</p>
-      <BCard v-else-if="bookmark.isMobile && selected && !detailVisible" class="publications-peek" padding="0"
-        ><ReadingPane compact
-      /></BCard>
-      <footer
-        v-if="!detailVisible"
-        class="publications-actions"
-        role="toolbar"
-        :aria-label="t('publicResources.batch.actions')"
-      >
-        <RangeSelectionHint :controller="range" />
-        <div
-          class="publications-actions-copy"
-          :class="{
-            'is-success': completed && !failed.length && !unresolved && !reusedOnly,
-            'is-warning': failed.length || unresolved,
-          }"
-          role="status"
-          aria-live="polite"
-        >
-          <strong>{{ summaryTitle }}</strong
-          ><small v-if="!operationLocked && !lastOperation" class="publications-selection-hint">{{
-            t('publicResources.flow.selectionHint')
-          }}</small>
-          <small v-else-if="operationLocked">{{
-            t(submission.preparing.value ? 'publicResources.flow.confirmNext' : 'publicResources.flow.resultHere')
-          }}</small>
-          <BButton v-else-if="failed.length" type="text" @click="viewFailures">{{
-            t(failureOnly ? 'publicResources.flow.backResources' : 'publicResources.flow.viewFailures')
-          }}</BButton>
-          <small v-else-if="!unresolved">{{
-            t(
-              lastOperation === 'withdraw'
-                ? 'publicResources.batch.withdrawResultHint'
-                : reusedOnly
-                  ? 'publicResources.unchangedSubmission'
-                  : 'publicResources.flow.reviewWaiting',
-            )
-          }}</small>
+          <div v-else-if="!loading && !error" class="publications-message">
+            <h3>{{ t(`publicResources.manage.${emptyKey}`) }}</h3>
+            <p>{{ t(`publicResources.manage.${emptyKey}Hint`) }}</p>
+            <BButton v-if="bookmark.isMobile" type="text" @click="openGuide">{{
+              t('publicResources.guide.open')
+            }}</BButton>
+          </div>
+          <div v-if="moreError" class="publications-message" role="alert">
+            <p>{{ t('publicResources.error') }}</p>
+            <BButton type="secondary" @click="retryMore">{{ t('publicResources.retry') }}</BButton>
+          </div>
+        </section>
+        <div v-if="!bookmark.isMobile" class="publications-panel" :class="{ 'has-bar': barOpen }">
+          <component :is="Reader" />
         </div>
-        <RangeSelectionToggle v-if="bookmark.isMobile" :controller="range" />
-        <BButton
-          v-if="!bookmark.isMobile"
-          type="text"
-          :disabled="operationLocked || unresolved || !chosen.size"
-          @click="clearSelection"
-          >{{ t('publicResources.batch.clear') }}</BButton
-        >
-        <div v-if="unresolved" class="publications-actions-buttons">
-          <BButton :disabled="operationLocked" @click="reconcile">{{
+      </div>
+      <PublicationActionBar
+        :open="barOpen"
+        :mobile="bookmark.isMobile"
+        :summary="
+          chosen.size
+            ? t('publicResources.batch.selected', { count: chosen.size })
+            : t('publicResources.manage.chooseHint')
+        "
+        :notice="notice.text"
+        :tone="notice.tone"
+        :range="batch && !unresolved ? range : undefined"
+      >
+        <template v-if="batch" #leading>
+          <BCheckbox
+            controlled
+            :checked="allPage"
+            :indeterminate="somePage && !allPage"
+            :disabled="operationLocked || unresolved || loading || !!error || !selectablePage.length"
+            :aria-label="selectLabel"
+            :title="selectLabel"
+            @change="toggleLoaded"
+          />
+        </template>
+        <template v-if="unresolved">
+          <BButton type="secondary" :disabled="operationLocked" @click="settle('reconcile')">{{
             t('publicResources.batch.checkResults', { count: unknownCount })
           }}</BButton>
-          <BButton v-if="retryableUnknown" type="primary" :disabled="operationLocked" @click="retryUnconfirmed">{{
-            t('publicResources.batch.retryUnconfirmed', { count: retryableUnknown })
-          }}</BButton>
-        </div>
-        <div v-else class="publications-actions-buttons">
           <BButton
-            class="publications-withdraw"
+            v-if="retryableUnknown"
+            type="primary"
+            :disabled="operationLocked"
+            @click="settle('retryUnconfirmed')"
+            >{{ t('publicResources.batch.retryUnconfirmed', { count: retryableUnknown }) }}</BButton
+          >
+        </template>
+        <template v-else-if="batch">
+          <BButton v-if="failures.size" type="ghost" :disabled="operationLocked" @click="viewFailures">{{
+            t(failureOnly ? 'publicResources.flow.backResources' : 'publicResources.flow.viewFailures')
+          }}</BButton>
+          <BButton
+            v-if="view === 'submitted'"
+            type="secondary"
             :disabled="operationLocked || !selection.withdrawalTargets.value.length"
-            @click="prepareWithdraw()"
+            @click="withdraw(selection.withdrawalTargets.value)"
             >{{
-              t('publicResources.workspace.cancelCount', { count: selection.withdrawalTargets.value.length })
+              selection.withdrawalTargets.value.length
+                ? t('publicResources.manage.withdrawCount', { count: selection.withdrawalTargets.value.length })
+                : t('publicResources.workspace.cancelPublic')
             }}</BButton
           >
           <BButton
             type="primary"
             :loading="submission.locked.value"
-            :disabled="operationLocked || !chosen.size || !scope.caps.submissionsEnabled"
-            @click="requestSubmission()"
-            >{{ t('publicResources.workspace.submitCount', { count: chosen.size }) }}</BButton
+            :disabled="operationLocked || !submitTargets.length || !scope.caps.submissionsEnabled"
+            @click="submit(submitTargets)"
+            >{{ submitLabel }}</BButton
           >
-        </div>
-      </footer>
+        </template>
+        <template v-else>
+          <BButton
+            v-if="view === 'unpublished' && operation?.kind === 'submit' && notice.tone === 'success'"
+            type="text"
+            @click="viewSubmitted"
+            >{{ t('publicResources.manage.view') }}</BButton
+          >
+          <BButton type="ghost" @click="clearResult">{{ t('common.close') }}</BButton>
+        </template>
+      </PublicationActionBar>
     </div>
     <BDrawer
       :open="bookmark.isMobile && detailVisible"
-      :title="t('publicResources.content')"
+      :title="t(guideOpen ? 'publicResources.guide.open' : 'publicResources.workspace.preview')"
       mobile-full-screen
       mobile-page-header
       :close-label="t('publicResources.backList')"
       body-padding="0"
       :close-disabled="operationLocked"
-      @close="detailVisible = false"
+      @close="closeDetail"
     >
-      <template #header-actions
-        ><BButton type="ghost" icon-only :disabled="operationLocked" :aria-label="t('common.close')" @click="detailVisible = false"
-          ><SvgIcon :src="icon.common.close" size="18" /></BButton
-      ></template>
-      <ReadingPane v-if="detailVisible" />
+      <template v-if="!guideOpen" #header-actions>
+        <BButton type="text" :disabled="operationLocked || selected?.sourceUnavailable" @click="openSource">{{
+          t('publicResources.manage.original')
+        }}</BButton>
+      </template>
+      <component :is="Reader" v-if="detailVisible" />
     </BDrawer>
   </ResourcePageShell>
 </template>
 <script setup lang="ts">
-  import { computed, defineComponent, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { onBeforeRouteLeave, useRouter } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import {
     PUBLIC_RESOURCE_LIMITS,
-    type PublicationWorkspaceItem,
     type PublicationOwnState,
+    type PublicationRecord,
+    type PublicationWorkspaceItem,
   } from '@lightnote/shared/public-resources';
   import { publicGet, type PublicPage } from '@/api/publicResources';
   import { bookmarkStore } from '@/store';
@@ -267,31 +238,31 @@
   import { usePublicationSubmission } from '@/composables/usePublicationSubmission';
   import { usePublicationWithdrawal } from '@/composables/usePublicationWithdrawal';
   import { useRangeSelection } from '@/composables/useRangeSelection';
-  import { vRangeSelect as vRangeSelection } from '@/directives/rangeSelection';
   import type { PublicBatchRow } from '@/composables/usePublicResourceBatch';
+  import { useEscapeExit } from '@/composables/useEscapeExit';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import type { ResourceListScrollAnchor } from '@/utils/resourceListScroll';
   import { publicResourceErrorKey } from '@/utils/publicResourceErrors';
+  import { publicResourceDay } from '@/utils/publicResourceTime';
   import { escapeHtml } from '@/utils/globalSearchHighlight';
   import ResourcePageShell from '@/components/base/ResourcePageShell.vue';
+  import MobilePageHeader from '@/components/mobile/MobilePageHeader.vue';
+  import PublicationActionBar from '@/components/publicResources/PublicationActionBar.vue';
+  import PublicationFinder from '@/components/publicResources/PublicationFinder.vue';
+  import PublicationGuide from '@/components/publicResources/PublicationGuide.vue';
   import PublicationReadingPane from '@/components/publicResources/PublicationReadingPane.vue';
-  import RangeSelectionHint from '@/components/resourceActions/RangeSelectionHint.vue';
-  import RangeSelectionToggle from '@/components/resourceActions/RangeSelectionToggle.vue';
+  import PublicationRow from '@/components/publicResources/PublicationRow.vue';
+  import PublicationStatus from '@/components/publicResources/PublicationStatus.vue';
+  import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BVirtualList from '@/components/base/BasicComponents/BVirtualList.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon';
+  type WorkspacePage = PublicPage<PublicationWorkspaceItem> & { totals: Record<string, number> };
   const { t, locale } = useI18n(),
     router = useRouter(),
     bookmark = bookmarkStore(),
@@ -302,64 +273,99 @@
     batchLimit = PUBLIC_RESOURCE_LIMITS.selection;
   const items = ref<PublicationWorkspaceItem[]>([]),
     totals = ref<Record<string, number>>({}),
-    total = ref(0),
     page = ref(1),
     keyword = ref(''),
-    kind = ref('all'),
-    status = ref('all'),
+    view = ref<'submitted' | 'unpublished'>('submitted'),
+    filter = ref('all'),
     loading = ref(false),
     error = ref(''),
     loadingMore = ref(false),
     moreError = ref(false),
     hasMore = ref(false);
-  const readerEpoch = ref(0);
-  const knownMaterials = new Map<string, string>();
-  const detailVisible = ref(false),
-    changed = ref(new Map<string, boolean | null>()),
+  /** Nothing has ever been submitted: explain the feature instead of previewing an arbitrary item. */
+  const newcomer = ref(false),
+    guideOpen = ref(false),
+    detailVisible = ref(false),
+    batch = ref(false),
     confirming = ref(false),
     failureOnly = ref(false),
-    lastOperation = ref<'' | 'submit' | 'withdraw'>('');
+    readerEpoch = ref(0);
+  /** Search or filter behind the current list, so an empty result can say why it is empty. */
+  const appliedQuery = ref('');
+  const knownMaterials = new Map<string, string>();
   const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
-  const submission = usePublicationSubmission(async (rows) => {
-    removeCompleted(rows, false);
-    await load();
-  });
-  const withdrawal = usePublicationWithdrawal(async (rows) => {
-    removeCompleted(rows, true);
-    await load();
-  }, updateChecked);
+  /** The last operation and the exact items it covered; its rows live in the matching composable. */
+  const operation = ref<{ kind: 'submit' | 'withdraw'; items: PublicationWorkspaceItem[]; recall?: boolean } | null>(
+      null,
+    ),
+    resultOpen = ref(false);
+  const submission = usePublicationSubmission((rows) => afterOperation(rows, false));
+  const withdrawal = usePublicationWithdrawal((rows) => afterOperation(rows, true), updateChecked);
   const operationLocked = computed(() => confirming.value || submission.locked.value || withdrawal.locked.value);
   const unknownCount = computed(() => submission.unknown.value.length + withdrawal.unknown.value.length);
   const unresolved = computed(() => unknownCount.value > 0);
+  /** Unconfirmed results keep the selection; leaving the page stays possible instead. */
+  const canExitBatch = computed(() => batch.value && !operationLocked.value && !unresolved.value);
   const retryableUnknown = computed(
     () => [...submission.unknown.value, ...withdrawal.unknown.value].filter((r) => r.checkedNotFound).length,
   );
   const resultRows = computed(() =>
-    lastOperation.value === 'withdraw'
-      ? withdrawal.batch.rows.value
-      : lastOperation.value === 'submit'
-        ? submission.rows.value
-        : [],
+    !operation.value ? [] : operation.value.kind === 'withdraw' ? withdrawal.batch.rows.value : submission.rows.value,
   );
-  const failed = computed(() => resultRows.value.filter((r) => r.state === 'failed'));
-  const completed = computed(() => resultRows.value.filter((r) => ['success', 'reused'].includes(r.state)).length);
-  const reusedCount = computed(() => resultRows.value.filter((r) => r.state === 'reused').length);
-  const reusedOnly = computed(() => completed.value > 0 && reusedCount.value === resultRows.value.length);
   const failures = computed(
     () =>
       new Map(
-        failed.value.map((row) => {
-          const item =
-            lastOperation.value === 'withdraw'
-              ? [...chosen.value.values()].find((item) => item.publication?.publicId === row.key)
-              : null;
-          return [item ? publicationKey(item) : row.key, row.code];
+        resultRows.value.flatMap((row) => {
+          if (row.state !== 'failed') return [];
+          const item = operation.value!.items.find(
+            (i) => row.key === (operation.value!.kind === 'withdraw' ? i.publication?.publicId : publicationKey(i)),
+          );
+          return item ? [[publicationKey(item), row.code] as const] : [];
         }),
       ),
   );
+  const notice = computed<{ text: string; tone: 'plain' | 'success' | 'warning' }>(() => {
+    const plain = (text: string) => ({ text, tone: 'plain' as const });
+    if (submission.preparing.value) return plain(t('publicResources.flow.preparing'));
+    if (submission.batch.busy.value) return plain(t('publicResources.flow.submitting'));
+    if (withdrawal.batch.busy.value) return plain(t('publicResources.flow.withdrawing'));
+    if (unresolved.value)
+      return { text: t('publicResources.batch.unknownSummary', { count: unknownCount.value }), tone: 'warning' };
+    if (!operation.value || !resultOpen.value) return plain('');
+    const done = resultRows.value.filter((row) => ['success', 'reused'].includes(row.state)).length,
+      reused = resultRows.value.filter((row) => row.state === 'reused').length,
+      failed = failures.value.size;
+    if (failed)
+      return {
+        text: done
+          ? t('publicResources.flow.partial', { done, failed })
+          : t('publicResources.manage.failedCount', { count: failed }),
+        tone: 'warning',
+      };
+    if (operation.value.kind === 'withdraw')
+      return {
+        text: t(`publicResources.manage.${operation.value.recall ? 'recalledCount' : 'withdrawnCount'}`, {
+          count: done,
+        }),
+        tone: 'success',
+      };
+    // Unchanged content keeps its earlier submission, so it is never reported as newly submitted.
+    if (reused && reused === done) return plain(t('publicResources.flow.unchanged'));
+    return {
+      text: reused
+        ? t('publicResources.flow.mixedSubmitted', { count: done - reused, kept: reused })
+        : t('publicResources.manage.submittedCount', { count: done }),
+      tone: 'success',
+    };
+  });
+  /** A lone failure is explained next to the item it belongs to instead of in a floating summary. */
+  const barOpen = computed(
+    () => batch.value || unresolved.value || (resultOpen.value && !!operation.value && !failures.value.size),
+  );
+  const pageError = computed(() => selection.error.value || withdrawal.error.value || error.value);
   const displayItems = computed(() =>
     (failureOnly.value
-      ? [...chosen.value.values()].filter((item) => failures.value.has(publicationKey(item)))
+      ? [...chosen.value.values()].filter((i) => failures.value.has(publicationKey(i)))
       : items.value
     ).map((item) => ({ ...item, key: publicationKey(item) })),
   );
@@ -375,6 +381,59 @@
       { count: selectablePage.value.length },
     ),
   );
+  /** Items already waiting for review have nothing to submit; everything else selected does. */
+  const submitTargets = computed(() =>
+    [...chosen.value.values()].filter(
+      (item) => !item.publication || ['rejected', 'withdrawn', 'published'].includes(item.publication.status),
+    ),
+  );
+  const submitLabel = computed(() => {
+    const count = submitTargets.value.length,
+      again = view.value === 'submitted';
+    if (count) return t(`publicResources.manage.${again ? 'resubmitCount' : 'submitCount'}`, { count });
+    return t(again ? 'publicResources.manage.resubmit' : 'publicResources.submitReview');
+  });
+  const mobileTitle = computed(() =>
+    !batch.value
+      ? t('publicResources.title')
+      : chosen.value.size
+        ? t('publicResources.batch.selected', { count: chosen.value.size })
+        : t('publicResources.manage.choose'),
+  );
+  const viewTabs = computed(() => ({
+    variant: 'pill' as const,
+    inert: operationLocked.value || unresolved.value || undefined,
+    options: [
+      { key: 'submitted', label: t('publicResources.manage.submitted'), badge: totals.value.submitted },
+      { key: 'unpublished', label: t('publicResources.manage.unsubmitted'), badge: totals.value.unpublished },
+    ],
+  }));
+  const finder = computed(() => ({
+    placeholder: t('publicResources.manage.search'),
+    states: view.value === 'submitted' ? ['rejected', 'reviewing', 'published', 'withdrawn', 'removed'] : [],
+    disabled: operationLocked.value,
+  }));
+  const guideShown = computed(
+    () => guideOpen.value || (!selected.value && !loading.value && !appliedQuery.value && !error.value),
+  );
+  // On phones the guide is the last line of the list instead of a permanent header button.
+  const listItems = computed(() =>
+    bookmark.isMobile && !batch.value && !hasMore.value
+      ? [...displayItems.value, { key: 'guide', guide: true }]
+      : displayItems.value,
+  );
+  const emptyKey = computed(() =>
+    appliedQuery.value ? 'noMatch' : view.value === 'submitted' ? 'noSubmitted' : 'noCandidate',
+  );
+  const day = (value: string | null) => publicResourceDay(value, locale.value);
+  function rowDetail(publication: PublicationRecord) {
+    if (['rejected', 'removed'].includes(publication.status) && publication.reason) return publication.reason;
+    if (publication.status === 'published')
+      return t('publicResources.publishedAt', { time: day(publication.publishedAt) });
+    return ['ai_checking', 'pending_review'].includes(publication.status)
+      ? t('publicResources.submittedAt', { time: day(publication.updatedAt) })
+      : day(publication.updatedAt);
+  }
   function applyRange(keys: readonly string[], previous?: ReadonlySet<string>) {
     const byKey = new Map(selectableItems.value.map((item) => [item.key, item]));
     const targets = keys.map((key) => byKey.get(key)!).filter(Boolean);
@@ -383,66 +442,21 @@
     return true;
   }
   const range = useRangeSelection({
-    active: () => scope.eligible,
+    active: () => scope.eligible && batch.value,
     mobile: () => bookmark.isMobile,
     blocked: () => operationLocked.value || loading.value || unresolved.value || !!error.value,
     groups: () => [{ id: 'default', keys: selectableItems.value.map((item) => item.key) }],
-    scope: () => `${scope.identity}:${status.value}:${kind.value}:${keyword.value}:${failureOnly.value}`,
+    scope: () => `${scope.identity}:${view.value}:${filter.value}:${keyword.value}:${failureOnly.value}`,
     apply: applyRange,
     desktopRange: {
       selected: () => new Set(chosen.value.keys()),
       replace: applyRange,
     },
   });
-  const summaryTitle = computed(() =>
-    submission.preparing.value
-      ? t('publicResources.flow.preparing')
-      : confirming.value || (operationLocked.value && !lastOperation.value)
-        ? t('publicResources.batch.selected', { count: chosen.value.size })
-        : operationLocked.value
-          ? t(
-              lastOperation.value === 'withdraw'
-                ? 'publicResources.flow.withdrawing'
-                : 'publicResources.flow.submitting',
-            )
-          : unresolved.value
-            ? t('publicResources.batch.unknownSummary', { count: unknownCount.value })
-            : failed.value.length
-              ? t('publicResources.flow.partial', { done: completed.value, failed: failed.value.length })
-              : completed.value && reusedCount.value && !reusedOnly.value && lastOperation.value === 'submit'
-                ? t('publicResources.flow.mixedSubmitted', {
-                    count: completed.value - reusedCount.value,
-                    kept: reusedCount.value,
-                  })
-                : completed.value
-                  ? t(
-                      reusedOnly.value && lastOperation.value === 'submit'
-                        ? 'publicResources.flow.unchanged'
-                        : lastOperation.value === 'withdraw'
-                          ? 'publicResources.batch.withdrawSummary'
-                          : 'publicResources.batch.submitSummary',
-                      { count: completed.value },
-                    )
-                  : t('publicResources.batch.selected', { count: chosen.value.size }),
-  );
-  const kindOptions = computed(() =>
-    ['all', 'note', 'bookmark'].map((value) => ({ value, label: t('publicResources.' + value) })),
-  );
-  const statusOptions = computed(() =>
-    ['all', 'unpublished', 'published', 'reviewing', 'rejected', 'withdrawn', 'removed'].map((key) => ({
-      key,
-      label: `${t('publicResources.' + (key === 'unpublished' ? 'workspace.unpublished' : key))} ${totals.value[key] ?? '—'}`,
-    })),
-  );
-  const formatTime = (value: string) => (value ? new Date(value).toLocaleDateString(locale.value) : '');
-  const tone = (item: PublicationWorkspaceItem) =>
-    item.publication?.status === 'published'
-      ? ('success' as const)
-      : ['removed', 'rejected'].includes(item.publication?.status || '')
-        ? ('danger' as const)
-        : ('neutral' as const);
   let generation = 0,
-    alertOpen = false;
+    alertOpen = false,
+    /** Until the first answer arrives, the opening view depends on whether anything was submitted. */
+    openingView = true;
   let failureAnchor: ResourceListScrollAnchor | null = null;
   useMobileTopBar(['publications'], {
     ownTopBar: true,
@@ -451,10 +465,11 @@
       void router.push('/search');
     },
   });
-  function removeCompleted(rows: PublicBatchRow[], byPublication: boolean) {
+  async function afterOperation(rows: PublicBatchRow[], byPublication: boolean) {
     const done = new Set(rows.filter((row) => ['success', 'reused'].includes(row.state)).map((row) => row.key));
     for (const [key, item] of chosen.value)
       if (done.has(byPublication ? item.publication?.publicId || '' : key)) chosen.value.delete(key);
+    await load();
   }
   function updateChecked(ids: string[], states: PublicationOwnState[]) {
     const byId = new Map(states.map((item) => [item.publicId, item]));
@@ -465,7 +480,16 @@
       else chosen.value.set(key, { ...item, publication: { ...item.publication, ...current } });
     }
   }
-  let appliedFilters = { kind: 'all', status: 'all', q: '' };
+  function currentFilters() {
+    const kind = ['note', 'bookmark'].includes(filter.value) ? filter.value : 'all';
+    return {
+      kind,
+      status: kind === 'all' && filter.value !== 'all' ? filter.value : view.value,
+      q: keyword.value.trim(),
+    };
+  }
+  let applied = currentFilters(),
+    fromTop = false;
   async function load(append = false) {
     if (
       !scope.eligible ||
@@ -486,27 +510,41 @@
       loadingMore.value = false;
       moreError.value = false;
       error.value = '';
-      appliedFilters = { kind: kind.value, status: status.value, q: keyword.value.trim() };
+      applied = currentFilters();
     }
     const lastPage = append ? page.value + 1 : page.value;
     try {
       const collected: PublicationWorkspaceItem[] = [];
-      let latest: (PublicPage<PublicationWorkspaceItem> & { totals: Record<string, number> }) | null = null;
+      let latest: WorkspacePage | null = null;
       for (let nextPage = append ? lastPage : 1; nextPage <= lastPage; nextPage++) {
-        const data = await publicGet<PublicPage<PublicationWorkspaceItem> & { totals: Record<string, number> }>(
-          'workspace',
-          { page: nextPage, pageSize: PUBLIC_RESOURCE_LIMITS.workspace, ...appliedFilters },
-        );
+        const data: WorkspacePage = await publicGet<WorkspacePage>('workspace', {
+          page: nextPage,
+          pageSize: PUBLIC_RESOURCE_LIMITS.workspace,
+          ...applied,
+        });
         if (current !== generation || identity !== scope.identity) return;
         collected.push(...data.items);
         latest = data;
         if (!data.hasMore) break;
       }
       if (!latest) return;
+      if (!applied.q && applied.kind === 'all') newcomer.value = !latest.totals.submitted;
+      if (openingView) {
+        openingView = false;
+        if (newcomer.value) {
+          view.value = 'unpublished';
+          return void (await load());
+        }
+      }
+      const position =
+        selected.value && !fromTop
+          ? items.value.findIndex((item) => publicationKey(item) === publicationKey(selected.value!))
+          : 0;
+      fromTop = false;
       totals.value = latest.totals;
-      total.value = latest.total;
       hasMore.value = latest.hasMore;
       page.value = latest.page;
+      appliedQuery.value = applied.q || (applied.kind === 'all' && applied.status === view.value ? '' : filter.value);
       items.value = append
         ? [...new Map([...items.value, ...collected].map((item) => [publicationKey(item), item])).values()]
         : collected;
@@ -515,10 +553,7 @@
           if (canSelectPublication(item)) chosen.value.set(publicationKey(item), item);
           else chosen.value.delete(publicationKey(item));
         }
-      const target = items.value.find(
-        (item) => selected.value && publicationKey(item) === publicationKey(selected.value),
-      );
-      if (target) selected.value = target;
+      syncReader(position);
     } catch (e) {
       if (current === generation) {
         if (append) moreError.value = true;
@@ -531,45 +566,80 @@
       }
     }
   }
+  /** Keep the open item, or move to its neighbour once it has left the list. */
+  function syncReader(position: number) {
+    const key = selected.value && publicationKey(selected.value),
+      target = items.value.find((item) => publicationKey(item) === key);
+    if (target) selected.value = target;
+    else if (batch.value && selected.value) return;
+    else if (bookmark.isMobile) {
+      selected.value = null;
+      if (!guideOpen.value) detailVisible.value = false;
+    } else
+      selected.value =
+        (!newcomer.value && items.value[Math.min(Math.max(position, 0), items.value.length - 1)]) || null;
+  }
   function retryMore() {
     moreError.value = false;
     void load(true);
   }
-  function onKeywordInput(value: string) {
-    if (!value && appliedFilters.q) reload();
-  }
   function reload() {
     if (operationLocked.value) return;
     page.value = 1;
-    failureOnly.value = false;
+    if (!unresolved.value) clearResult();
+    fromTop = true;
     range.reset();
     listRef.value?.scrollToTop();
     void load();
   }
-  function rowAction(item: PublicationWorkspaceItem, event?: MouseEvent) {
-    if (operationLocked.value) return;
-    if ((event?.shiftKey || range.selecting) && range.activate(publicationKey(item), 'default', !!event?.shiftKey))
-      return;
-    selection.focus(item);
+  function changeView() {
+    openingView = false;
+    // Types mean the same on both sides; states only exist for submitted items.
+    if (view.value === 'unpublished' && !['note', 'bookmark'].includes(filter.value)) filter.value = 'all';
+    selection.clear();
+    guideOpen.value = false;
+    reload();
   }
-  function toggleItem(item: PublicationWorkspaceItem) {
-    if (!operationLocked.value) selection.toggle(item);
+  function viewSubmitted() {
+    view.value = 'submitted';
+    keyword.value = '';
+    filter.value = 'reviewing';
+    changeView();
+  }
+  function clearResult() {
+    withdrawal.error.value = '';
+    operation.value = null;
+    resultOpen.value = false;
+    failureOnly.value = false;
+    failureAnchor = null;
+  }
+  function toggleBatch() {
+    if (batch.value ? !canExitBatch.value : operationLocked.value || unresolved.value) return;
+    batch.value = !batch.value;
+    selection.clear();
+    range.reset();
+    clearResult();
+    guideOpen.value = false;
+  }
+  function activate(item: PublicationWorkspaceItem) {
+    if (operationLocked.value) return;
+    guideOpen.value = false;
+    if (batch.value) {
+      // The previous result has been read once the selection changes; row reasons stay until the next operation.
+      resultOpen.value = false;
+      selection.toggle(item);
+      return;
+    }
+    if (!unresolved.value) clearResult();
+    selection.focus(item);
+    detailVisible.value = bookmark.isMobile;
   }
   function toggleLoaded() {
     if (operationLocked.value || unresolved.value || loading.value || error.value || !selectablePage.value.length)
       return;
+    resultOpen.value = false;
     if (selection.togglePage(selectablePage.value) && chosen.value.size && !selected.value)
       selection.focus(selectablePage.value[0]);
-  }
-  async function clearSelection() {
-    if (operationLocked.value || unresolved.value) return;
-    selection.clear();
-    range.reset();
-    lastOperation.value = '';
-    failureOnly.value = false;
-    await nextTick();
-    if (failureAnchor) listRef.value?.restoreScrollAnchor(failureAnchor);
-    failureAnchor = null;
   }
   async function viewFailures() {
     const open = !failureOnly.value;
@@ -581,82 +651,120 @@
     if (open) listRef.value?.scrollToTop();
     else if (failureAnchor) listRef.value?.restoreScrollAnchor(failureAnchor);
   }
-  async function requestSubmission() {
-    if (operationLocked.value || unresolved.value || !chosen.value.size || !scope.caps.submissionsEnabled) return;
-    const snapshot = [...chosen.value.values()].map((item) => ({ ...item })),
+  function openGuide() {
+    guideOpen.value = true;
+    detailVisible.value = true;
+  }
+  function closeDetail() {
+    detailVisible.value = false;
+    guideOpen.value = false;
+  }
+  /** Show the outcome: a finished batch closes itself, unfinished items stay selected with their reasons. */
+  function showResult() {
+    if (!operation.value) return;
+    resultOpen.value = true;
+    failureOnly.value = false;
+    // The original moved on after it was read: show what would be submitted now.
+    if (selected.value && failures.value.get(publicationKey(selected.value)) === 'PUBLIC_RESOURCE_MATERIAL_CHANGED')
+      readerEpoch.value++;
+    if (failures.value.size && !unresolved.value) return;
+    detailVisible.value = false;
+    if (!unresolved.value) {
+      batch.value = false;
+      selection.clear();
+    }
+  }
+  async function submit(targets: PublicationWorkspaceItem[]) {
+    if (operationLocked.value || unresolved.value || !targets.length || !scope.caps.submissionsEnabled) return;
+    const snapshot = targets.map((item) => ({ ...item })),
       identity = scope.identity;
     if (!submission.start(snapshot, knownMaterials)) return;
-    lastOperation.value = 'submit';
+    clearResult();
+    operation.value = { kind: 'submit', items: snapshot };
     const ready = await submission.prepare();
     if (identity !== scope.identity) return;
-    if (
-      selected.value &&
-      submission.failed.value.some(
-        (row) => row.key === publicationKey(selected.value!) && row.code === 'PUBLIC_RESOURCE_MATERIAL_CHANGED',
-      )
-    )
-      readerEpoch.value++;
-    if (!ready) return;
+    if (!ready) return showResult();
     const count = submission.preparedCount.value,
       excluded = snapshot.length - count;
+    confirm({
+      title: count > 1 ? 'submitTitleCount' : 'submitTitle',
+      hint: 'submitHint',
+      count,
+      note: excluded ? t('publicResources.flow.excluded', { count: excluded }) : '',
+      okText: t('publicResources.submitReview'),
+      onCancel: () => {
+        // Items that cannot be submitted keep their reasons in the list.
+        if (excluded) resultOpen.value = true;
+        else clearResult();
+      },
+      onOk: async () => {
+        if (identity !== scope.identity) return;
+        await submission.submit();
+        if (identity === scope.identity) showResult();
+      },
+    });
+  }
+  async function withdraw(targets: PublicationRecord[]) {
+    if (operationLocked.value || unresolved.value) return;
+    const identity = scope.identity,
+      ids = new Set(targets.map((item) => item.publicId)),
+      covered = [...items.value, ...chosen.value.values()].filter(
+        (i) => i.publication && ids.has(i.publication.publicId),
+      ),
+      intent = await withdrawal.prepare(targets);
+    if (!intent) return;
+    clearResult();
+    const recall = intent.items.every((item) => !item.publishedRevision),
+      key = recall ? 'recall' : 'withdraw';
+    confirm({
+      title: intent.count > 1 ? `${key}TitleCount` : `${key}Title`,
+      hint: `${key}Hint`,
+      count: intent.count,
+      danger: !recall,
+      okText: t(`publicResources.workspace.${recall ? 'cancelSubmission' : 'cancelPublic'}`),
+      onCancel: intent.cancel,
+      onOk: async () => {
+        if (identity !== scope.identity) return intent.cancel();
+        operation.value = { kind: 'withdraw', items: covered, recall };
+        await intent.run();
+        if (identity === scope.identity) showResult();
+      },
+    });
+  }
+  function confirm(options: {
+    title: string;
+    hint: string;
+    count: number;
+    note?: string;
+    danger?: boolean;
+    okText: string;
+    onCancel: () => void;
+    onOk: () => unknown;
+  }) {
+    const close = (next: () => unknown) => () => {
+      alertOpen = false;
+      confirming.value = false;
+      void next();
+    };
     confirming.value = true;
     alertOpen = true;
     Alert.alert({
-      title: t('publicResources.workspace.submitConfirm', { count }),
-      content: `<div class="b-alert-rich-content"><p>${escapeHtml(t('publicResources.flow.confirmHint'))}</p><p>${escapeHtml(t('publicResources.flow.privacyHint'))}</p>${excluded ? '<p>' + escapeHtml(t('publicResources.flow.excluded', { count: excluded })) + '</p>' : ''}</div>`,
-      okText: t('publicResources.workspace.confirmSubmit', { count }),
+      title: t('publicResources.manage.' + options.title, { count: options.count }),
+      content: `<div class="b-alert-rich-content">${[t('publicResources.manage.' + options.hint), options.note]
+        .filter(Boolean)
+        .map((text) => `<p>${escapeHtml(text!)}</p>`)
+        .join('')}</div>`,
+      okType: options.danger ? 'danger' : 'primary',
+      okText: options.okText,
       cancelText: t('publicResources.cancel'),
-      onCancel: () => {
-        alertOpen = false;
-        confirming.value = false;
-        lastOperation.value = '';
-        submission.reset();
-      },
-      onOk: async () => {
-        alertOpen = false;
-        confirming.value = false;
-        if (identity !== scope.identity) return;
-        lastOperation.value = 'submit';
-        failureOnly.value = false;
-        await submission.submit();
-        if (identity === scope.identity && lastOperation.value === 'submit' && reusedOnly.value)
-          message.info(t('publicResources.flow.unchangedNotice'), 6);
-      },
+      onCancel: close(options.onCancel),
+      onOk: close(options.onOk),
     });
   }
-  async function prepareWithdraw() {
-    if (operationLocked.value || unresolved.value) return;
-    const identity = scope.identity,
-      intent = await withdrawal.prepare(selection.withdrawalTargets.value);
-    if (!intent) return;
-    alertOpen = true;
-    Alert.alert({
-      title: t('publicResources.workspace.cancelConfirm', { count: intent.count }),
-      content: escapeHtml(t('publicResources.batch.withdrawConfirm')),
-      okType: 'danger',
-      okText: t('publicResources.batch.confirmWithdraw', { count: intent.count }),
-      cancelText: t('publicResources.cancel'),
-      onCancel: () => {
-        alertOpen = false;
-        intent.cancel();
-      },
-      onOk: () => {
-        alertOpen = false;
-        if (identity !== scope.identity) {
-          intent.cancel();
-          return;
-        }
-        lastOperation.value = 'withdraw';
-        failureOnly.value = false;
-        void intent.run();
-      },
-    });
-  }
-  async function reconcile() {
-    await (lastOperation.value === 'withdraw' ? withdrawal : submission).reconcile();
-  }
-  async function retryUnconfirmed() {
-    await (lastOperation.value === 'withdraw' ? withdrawal : submission).retryUnconfirmed();
+  async function settle(step: 'reconcile' | 'retryUnconfirmed') {
+    const identity = scope.identity;
+    await (operation.value?.kind === 'withdraw' ? withdrawal : submission)[step]();
+    if (identity === scope.identity && !unresolved.value) showResult();
   }
   function openSource() {
     const item = selected.value;
@@ -667,28 +775,31 @@
         : { path: '/home', query: { locate: item.sourceId } },
     );
   }
-  const ReadingPane = defineComponent({
-    props: { compact: Boolean },
-    setup: (props) => () =>
-      h(PublicationReadingPane, {
-        key: readerEpoch.value,
-        compact: props.compact,
-        item: selected.value,
-        disabled: operationLocked.value,
-        unresolved: unresolved.value,
-        onExpand: () => {
-          detailVisible.value = true;
-        },
-        onSource: openSource,
-        onRefresh: () => load(),
-        onChanged: (key: string, value: boolean | null) => changed.value.set(key, value),
-        onMaterial: (key: string, fingerprint: string) => knownMaterials.set(key, fingerprint),
-      }),
-  });
+  const Reader = () =>
+    guideShown.value
+      ? h(PublicationGuide)
+      : selected.value &&
+        h(PublicationReadingPane, {
+          key: readerEpoch.value,
+          item: selected.value,
+          mobile: bookmark.isMobile,
+          selecting: batch.value,
+          disabled: operationLocked.value || unresolved.value,
+          closed: !scope.caps.submissionsEnabled,
+          submitting: submission.locked.value,
+          failure: batch.value ? '' : failures.value.get(publicationKey(selected.value)),
+          onSource: openSource,
+          onSubmit: () => submit([selected.value!]),
+          onWithdraw: () => withdraw([selected.value!.publication!]),
+          onRefresh: () => load(),
+          onMaterial: (key: string, fingerprint: string) => knownMaterials.set(key, fingerprint),
+        });
+  useEscapeExit(() => canExitBatch.value && !range.selecting, toggleBatch);
   watch(
     () => bookmark.isMobile,
     (mobile) => {
       if (!mobile) detailVisible.value = false;
+      syncReader(0);
     },
   );
   watch(
@@ -702,7 +813,6 @@
       items.value = [];
       selected.value = null;
       totals.value = {};
-      total.value = 0;
       loading.value = scope.eligible;
       loadingMore.value = false;
       moreError.value = false;
@@ -712,14 +822,16 @@
       knownMaterials.clear();
       readerEpoch.value = 0;
       keyword.value = '';
-      kind.value = 'all';
-      status.value = 'all';
-      changed.value.clear();
+      filter.value = 'all';
+      view.value = 'submitted';
+      openingView = true;
+      newcomer.value = false;
+      appliedQuery.value = '';
+      guideOpen.value = false;
       detailVisible.value = false;
+      batch.value = false;
       confirming.value = false;
-      failureOnly.value = false;
-      failureAnchor = null;
-      lastOperation.value = '';
+      clearResult();
       range.reset();
       const identity = scope.identity;
       if (scope.eligible) {
@@ -746,4 +858,135 @@
     knownMaterials.clear();
   });
 </script>
-<style scoped lang="less" src="./publications-workspace.less"></style>
+<style scoped lang="less">
+  @import (reference) '@/assets/css/ui-density.less';
+  @import (reference) '@/assets/css/workspace-surfaces.less';
+  .publications-page {
+    .workspace-open-surface();
+    height: 100%;
+  }
+  .publications-page.is-mobile {
+    padding: 0;
+    gap: 0;
+  }
+  .publications-views {
+    margin: 0;
+  }
+  .publications-page:not(.is-mobile) .publications-views {
+    margin-inline-start: .ui-space(12px) [];
+  }
+  .publications-workspace {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    border-top: 1px solid var(--workspace-divider);
+  }
+  .publications-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 .ui-space(8px) [];
+    flex-shrink: 0;
+    margin: 0;
+    padding: .ui-space(8px) [] .ui-space(24px) [];
+    border-bottom: 1px solid var(--workspace-divider);
+    color: var(--warning-color);
+    font-size: .ui-font(13px) [];
+    line-height: 1.7;
+  }
+  .publications-layout {
+    display: grid;
+    grid-template-columns: clamp(.ui-layout(320px) [], 30vw, .ui-layout(420px) []) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+  .publications-list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-inline-end: 1px solid var(--workspace-divider);
+  }
+  .publications-panel {
+    min-width: 0;
+    min-height: 0;
+  }
+  .publications-scroll {
+    flex: 1;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: .ui-space(10px) [] .ui-space(12px) [] .ui-space(20px) [];
+  }
+  // 悬浮栏不占文档流，滚动到底时最后一项仍要完整露出。
+  .publications-scroll.has-bar {
+    padding-bottom: .ui-space(96px) [];
+  }
+  .publications-panel.has-bar {
+    --publication-reading-inset: .ui-space(96px) [];
+  }
+  .publications-row-status {
+    margin-inline-end: .ui-space(8px) [];
+  }
+  .publications-row-error {
+    color: var(--warning-color);
+  }
+  .publications-message {
+    padding: .ui-space(56px) [] .ui-space(24px) [];
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
+    line-height: 1.7;
+    text-align: center;
+  }
+  .publications-message h3 {
+    margin: 0;
+    color: var(--text-color);
+    font-size: .ui-font(15px) [];
+  }
+  .publications-message p {
+    margin: 0;
+  }
+  .publications-message .b_btn {
+    margin: .ui-space(8px) [] auto 0;
+  }
+  .visually-hidden {
+    position: absolute;
+    /* ui-density-fixed: 仅供读屏读取 */
+    width: 1px;
+    /* ui-density-fixed: 仅供读屏读取 */
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .publications-mobile-tools {
+    display: flex;
+    flex-direction: column;
+    gap: .ui-space(10px) [];
+    flex-shrink: 0;
+    padding: 0 .ui-space(16px) [] .ui-space(8px) [];
+  }
+  .publications-guide-link {
+    min-height: .ui-control(48px) [];
+  }
+  .is-mobile .publications-views :deep(.tab) {
+    flex: 1;
+    min-height: .ui-control(44px) [];
+    justify-content: center;
+  }
+  .is-mobile .publications-workspace {
+    border-top: 0;
+  }
+  .is-mobile .publications-notice {
+    padding-inline: .ui-space(16px) [];
+  }
+  .is-mobile .publications-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-mobile .publications-list {
+    border: 0;
+  }
+  .is-mobile .publications-scroll {
+    padding-inline: .ui-space(6px) [];
+  }
+</style>

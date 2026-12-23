@@ -4,6 +4,16 @@ import { PUBLIC_RESOURCE_LIMITS } from '@lightnote/shared/public-resources';
 
 const cast = (column) => `CONVERT(${column} USING utf8mb4) COLLATE utf8mb4_unicode_ci`;
 const liveNote = "n.del_flag=0 AND n.type IN ('html','md','markdown')";
+const states = ['unpublished', 'published', 'ai_checking', 'pending_review', 'rejected', 'withdrawn', 'removed'];
+/** Filters that cover several stored states. */
+const groups = {
+  all: states,
+  submitted: states.filter((state) => state !== 'unpublished'),
+  reviewing: ['ai_checking', 'pending_review'],
+};
+/** Submitted resources lead with what the author still has to act on, then what is waiting or live. */
+const priority = `CASE WHEN status='rejected' THEN 0 WHEN status IN ('ai_checking','pending_review') THEN 1
+  WHEN status='published' THEN 2 WHEN status='withdrawn' THEN 3 ELSE 4 END`;
 
 /** Candidate metadata only. Full material eligibility is checked on preview and submission. */
 export async function workspace({ user, input = {}, db = pool, env = process.env }) {
@@ -13,10 +23,10 @@ export async function workspace({ user, input = {}, db = pool, env = process.env
   const kind = input.kind || 'all',
     status = input.status || 'all',
     q = input.q || '';
-  const states = ['unpublished', 'published', 'ai_checking', 'pending_review', 'rejected', 'withdrawn', 'removed'];
+  const wanted = Object.hasOwn(groups, status) ? groups[status] : states.filter((state) => state === status);
   if (
     !['all', 'note', 'bookmark'].includes(kind) ||
-    !['all', 'reviewing', ...states].includes(status) ||
+    !wanted.length ||
     typeof q !== 'string' ||
     q.length > 200
   )
@@ -59,23 +69,14 @@ export async function workspace({ user, input = {}, db = pool, env = process.env
   }
   const from = `FROM (${projection}) catalogue WHERE ${filters.length ? filters.join(' AND ') : 'TRUE'}`;
   const totals = Object.fromEntries(states.map((key) => [key, 0]));
-  totals.all = 0;
-  totals.reviewing = 0;
   const [counts] = await db.query(`SELECT status,COUNT(*) AS count ${from} GROUP BY status`, params);
-  for (const row of counts) {
-    totals[row.status] = Number(row.count);
-    totals.all += Number(row.count);
-  }
-  totals.reviewing = totals.ai_checking + totals.pending_review;
-  const condition =
-    status === 'all'
-      ? ''
-      : status === 'reviewing'
-        ? " AND status IN ('ai_checking','pending_review')"
-        : ' AND status=?';
+  for (const row of counts) totals[row.status] = Number(row.count);
+  for (const [key, members] of Object.entries(groups))
+    totals[key] = members.reduce((sum, member) => sum + totals[member], 0);
   const [rows] = await db.query(
-    `SELECT * ${from}${condition} ORDER BY updated_at DESC,source_id DESC,kind ASC LIMIT ? OFFSET ?`,
-    [...params, ...(['all', 'reviewing'].includes(status) ? [] : [status]), pageSize, (page - 1) * pageSize],
+    `SELECT * ${from}${status === 'all' ? '' : ` AND status IN (${wanted.map(() => '?').join(',')})`}
+    ORDER BY ${status === 'submitted' ? `${priority},` : ''}updated_at DESC,source_id DESC,kind ASC LIMIT ? OFFSET ?`,
+    [...params, ...(status === 'all' ? [] : wanted), pageSize, (page - 1) * pageSize],
   );
   return {
     items: rows.map((row) => ({

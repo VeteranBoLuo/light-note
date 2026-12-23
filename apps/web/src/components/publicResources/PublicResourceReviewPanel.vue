@@ -1,342 +1,259 @@
 <template>
-  <div
+  <PublicationReadingLayout
+    v-if="current"
     class="public-review-panel"
-    :class="{ 'is-compact': compact, 'is-manual': !showAssessment, 'is-integrated': integrated }"
+    :title="current.title"
+    :meta="meta"
+    :mobile="mobile"
   >
-    <section class="public-review-material">
-      <div class="review-version"
-        ><BChip tone="neutral"
-          >{{
-            t(
-              'publicResources.' +
-                (report
-                  ? 'reportEvidence'
-                  : publishedView
-                    ? 'publicPreview'
-                    : displayRevision > 1
-                      ? 'updateSubmission'
-                      : 'newSubmission'),
-            )
-          }}
-          · V{{ displayRevision }}</BChip
-        ><span>{{ detail.authorName }}</span></div
-      >
-      <BTabs v-model:active-tab="tab" variant="line" :options="tabs" />
-      <template v-if="tab === 'content' && current">
-        <p v-if="report" class="review-warning"
-          >{{ t('publicResources.reportEvidence') }} · V{{ report.evidence.revision }}<br />{{ report.reason }}</p
-        >
-        <PublicResourceAiAssessment v-if="integrated" :assessment="assessment" :enabled="showAssessment" />
-        <PublicationContent :material="{ ...current, kind: detail.kind }" />
-        <p v-if="detail.kind === 'bookmark'" class="review-muted">{{ t('publicResources.linkScope') }}</p>
+    <template v-if="!selecting" #actions>
+      <template v-if="report">
+        <template v-if="report.status === 'pending'">
+          <BButton type="secondary" :disabled="busy" @click="emit('decision', 'dismiss')">{{
+            t('publicResources.dismiss')
+          }}</BButton>
+          <BButton type="danger" :disabled="busy" @click="emit('decision', 'removeReport')">{{
+            t('publicResources.remove')
+          }}</BButton>
+        </template>
       </template>
-      <div v-else-if="tab === 'compare'" class="review-comparison"
-        ><section
-          ><h3>{{ t('publicResources.oldVersion') }}</h3
-          ><PublicationContent v-if="published" :material="{ ...published, kind: detail.kind }" /><p v-else>{{
-            t('publicResources.noPrevious')
-          }}</p></section
-        ><section
-          ><h3>{{ t('publicResources.newVersion') }}</h3
-          ><PublicationContent v-if="latest" :material="{ ...latest, kind: detail.kind }" /></section
-      ></div>
-      <template v-else-if="tab === 'history'"
-        ><p v-if="historyError" role="alert"
-          >{{ historyError }} <BButton @click="loadHistory(historyPage)">{{ t('publicResources.retry') }}</BButton></p
-        ><BLoading delayed :loading="historyLoading"
-          ><ol class="review-history"
-            ><li v-for="action in actions" :key="action.publicId"
-              ><strong>{{ t('publicResources.actions.' + action.action) }}</strong
-              ><small>{{ action.actorName }} · {{ formatTime(action.createdAt) }} · V{{ action.revision || '—' }}</small
-              ><p v-if="action.reason">{{ action.reason }}</p></li
-            ></ol
-          ></BLoading
-        ><BPagination
+      <BButton v-else-if="detail.removed" type="secondary" :disabled="busy" @click="emit('decision', 'unlock')">{{
+        t('publicResources.unlock')
+      }}</BButton>
+      <BButton
+        v-else-if="publishedView && isPublic"
+        type="danger"
+        :disabled="busy"
+        @click="emit('decision', 'remove')"
+        >{{ t('publicResources.remove') }}</BButton
+      >
+      <template v-else-if="!publishedView && detail.hasPending && !detail.withdrawn">
+        <BButton type="secondary" :disabled="busy" @click="emit('decision', 'reject')">{{
+          t('publicResources.reject')
+        }}</BButton>
+        <BButton type="primary" :disabled="busy" @click="emit('decision', 'approve')">{{
+          t('publicResources.approve')
+        }}</BButton>
+      </template>
+    </template>
+    <template #notice>
+      <p v-if="failure" class="review-failure" role="alert">{{ failure }}</p>
+      <p v-if="attention" class="review-attention">{{ attention }}</p>
+      <div v-if="isUpdate || detail.actions.length > 1" class="review-context" :class="{ 'is-mobile': mobile }">
+        <span v-if="isUpdate">{{ t('publicResources.review.updateHint', { time: day(published!.createdAt) }) }}</span>
+        <BButton
+          v-if="isUpdate && !selecting"
+          class="review-link is-danger"
+          type="text"
+          size="inline"
+          :disabled="busy"
+          @click="emit('decision', 'remove')"
+          >{{ t('publicResources.review.takeDown') }}</BButton
+        >
+        <BButton
+          v-if="detail.actions.length > 1"
+          class="review-link"
+          type="text"
+          size="inline"
+          :aria-expanded="historyOpen"
+          @click="toggleHistory"
+          >{{ t('publicResources.history') }}</BButton
+        >
+        <BTabs v-if="isUpdate" v-model:active-tab="reading" class="review-reading" variant="pill" :options="readings" />
+      </div>
+      <div v-if="historyOpen" class="review-history">
+        <p v-if="historyError" role="alert"
+          >{{ t('publicResources.error') }}
+          <BButton type="text" @click="loadHistory(historyPage)">{{ t('publicResources.retry') }}</BButton></p
+        >
+        <ol :aria-busy="historyLoading">
+          <li v-for="action in actions" :key="action.publicId">
+            <time :datetime="action.createdAt">{{ day(action.createdAt, true) }}</time>
+            <span
+              >{{ action.actorName }} · {{ t('publicResources.actions.' + action.action)
+              }}{{ action.reason ? ' · ' + action.reason : '' }}</span
+            >
+          </li>
+        </ol>
+        <BPagination
           v-if="historyTotal > 20"
           :current="historyPage"
           :page-size="20"
           :total="historyTotal"
           @page-change="loadHistory"
-      /></template>
-    </section>
-    <aside class="public-review-assessment">
-      <PublicResourceAiAssessment v-if="!integrated" :assessment="assessment" :enabled="showAssessment" />
-      <p v-if="detail.reason" class="review-warning">{{ detail.reason }}</p>
-      <div class="review-actions">
-        <template v-if="report"
-          ><BButton :disabled="busy || report.status !== 'pending'" @click="emit('decision', 'dismiss')">{{
-            t('publicResources.dismiss')
-          }}</BButton
-          ><BButton
-            type="danger"
-            :disabled="busy || report.status !== 'pending'"
-            @click="emit('decision', 'removeReport')"
-            >{{ t('publicResources.remove') }}</BButton
-          ></template
-        >
-        <template v-else-if="!publishedView && detail.hasPending && !detail.removed && !detail.withdrawn"
-          ><BButton type="primary" :disabled="busy" @click="emit('decision', 'approve')">{{
-            t('publicResources.approve')
-          }}</BButton
-          ><BButton :disabled="busy" @click="emit('decision', 'reject')">{{
-            t('publicResources.reject')
-          }}</BButton></template
-        >
-        <BButton
-          v-if="!report && detail.publishedRevision && !detail.removed && !detail.withdrawn"
-          type="danger"
-          :disabled="busy"
-          @click="emit('decision', 'remove')"
-          >{{ t('publicResources.remove') }}</BButton
-        >
-        <BButton v-if="!report && detail.removed" :disabled="busy" @click="emit('decision', 'unlock')">{{
-          t('publicResources.unlock')
-        }}</BButton>
+        />
       </div>
-    </aside>
-  </div>
+    </template>
+    <PublicResourceAiAssessment v-if="aiEnabled || current.ai" :assessment="current" enabled />
+    <PublicationChanges v-if="isUpdate && reading === 'changes'" :previous="published!" :next="current" />
+    <PublicationContent v-else bare :material="{ ...current, kind: detail.kind }" />
+    <p v-if="detail.kind === 'bookmark'" class="review-scope">{{ t('publicResources.linkScope') }}</p>
+  </PublicationReadingLayout>
 </template>
 <script setup lang="ts">
-  import { computed, ref, watch, onBeforeUnmount } from 'vue';
+  import { computed, onBeforeUnmount, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import {
     publicGet,
-    type ModerationDetail,
     type ModerationAction,
-    type PublicReport,
+    type ModerationDetail,
     type PublicPage,
+    type PublicReport,
   } from '@/api/publicResources';
+  import { publicResourceDay } from '@/utils/publicResourceTime';
+  import PublicationChanges from './PublicationChanges.vue';
   import PublicationContent from './PublicationContent.vue';
+  import PublicationReadingLayout from './PublicationReadingLayout.vue';
   import PublicResourceAiAssessment from './PublicResourceAiAssessment.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BChip from '@/components/base/BasicComponents/BChip.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
-  import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BPagination from '@/components/base/BasicComponents/BPagination.vue';
+  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   const props = defineProps<{
-      detail: ModerationDetail;
-      report?: PublicReport | null;
-      busy?: boolean;
-      compact?: boolean;
-      aiEnabled?: boolean;
-      publishedView?: boolean;
-      integrated?: boolean;
-    }>(),
-    emit = defineEmits<{ decision: [action: string] }>(),
-    { t, locale } = useI18n();
-  const tab = ref('content'),
+    detail: ModerationDetail;
+    report?: PublicReport | null;
+    busy?: boolean;
+    mobile?: boolean;
+    /** Batch selection moves every decision to the shared bar. */
+    selecting?: boolean;
+    aiEnabled?: boolean;
+    publishedView?: boolean;
+    failure?: string;
+  }>();
+  const emit = defineEmits<{ decision: [action: string] }>();
+  const { t, locale } = useI18n();
+  const reading = ref('changes'),
     actions = ref<ModerationAction[]>([]),
+    historyOpen = ref(false),
     historyPage = ref(1),
     historyTotal = ref(0),
     historyLoading = ref(false),
-    historyError = ref('');
+    historyError = ref(false);
   let historyGeneration = 0;
-  const latest = computed(() => props.detail.revisions.find((r) => r.revision === props.detail.latestRevision)),
-    published = computed(() => props.detail.revisions.find((r) => r.revision === props.detail.publishedRevision)),
-    current = computed(() => props.report?.evidence || (props.publishedView ? published.value : latest.value));
-  const displayRevision = computed(() => current.value?.revision || props.detail.latestRevision);
-  const assessment = current;
-  const showAssessment = computed(() => props.aiEnabled || !!assessment.value?.ai);
-  const tabs = computed(() =>
-      ['content', 'compare', 'history'].map((key) => ({ key, label: t('publicResources.' + key) })),
-    ),
-    formatTime = (value: string) => new Date(value).toLocaleString(locale.value);
+  const byRevision = (revision: number | null) => props.detail.revisions.find((r) => r.revision === revision);
+  const published = computed(() => byRevision(props.detail.publishedRevision));
+  // A report is judged on the version that was reported, never on a later edit.
+  const current = computed(
+    () => props.report?.evidence || (props.publishedView ? published.value : byRevision(props.detail.latestRevision)),
+  );
+  const isPublic = computed(() => !!published.value && !props.detail.removed && !props.detail.withdrawn);
+  const isUpdate = computed(
+    () =>
+      !props.report &&
+      !props.publishedView &&
+      isPublic.value &&
+      props.detail.hasPending &&
+      props.detail.publishedRevision !== props.detail.latestRevision,
+  );
+  const attention = computed(() => props.report?.reason || (props.detail.removed ? props.detail.reason : ''));
+  const day = (value: string, withTime = false) => publicResourceDay(value, locale.value, withTime);
+  const meta = computed(() =>
+    [props.detail.authorName, day(current.value?.createdAt || '', true)].filter(Boolean).join(' · '),
+  );
+  const readings = computed(() =>
+    ['changes', 'full'].map((key) => ({ key, label: t('publicResources.review.' + key) })),
+  );
   async function loadHistory(page = 1) {
-    const current = ++historyGeneration;
+    const generation = ++historyGeneration;
     historyPage.value = page;
     historyLoading.value = true;
-    historyError.value = '';
+    historyError.value = false;
     try {
-      const data = await publicGet<PublicPage<ModerationAction>>('moderation/' + props.detail.publicId + '/history', {
+      const data = await publicGet<PublicPage<ModerationAction>>(`moderation/${props.detail.publicId}/history`, {
         page,
       });
-      if (current === historyGeneration) {
-        actions.value = data.items;
-        historyTotal.value = data.total;
-      }
+      if (generation !== historyGeneration) return;
+      actions.value = data.items;
+      historyTotal.value = data.total;
     } catch {
-      if (current === historyGeneration) historyError.value = t('publicResources.error');
+      if (generation === historyGeneration) historyError.value = true;
     } finally {
-      if (current === historyGeneration) historyLoading.value = false;
+      if (generation === historyGeneration) historyLoading.value = false;
     }
   }
+  function toggleHistory() {
+    historyOpen.value = !historyOpen.value;
+    if (historyOpen.value) void loadHistory();
+  }
   watch(
-    () => props.detail.publicId,
+    () => [props.detail.publicId, props.detail.version],
     () => {
       historyGeneration++;
-      tab.value = 'content';
-      actions.value = props.detail.actions;
+      historyOpen.value = false;
+      actions.value = [];
       historyTotal.value = 0;
+      reading.value = 'changes';
     },
-    { immediate: true },
   );
-  watch(tab, (value) => {
-    if (value === 'history') void loadHistory(1).catch(() => {});
-  });
   onBeforeUnmount(() => {
     historyGeneration++;
   });
 </script>
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
-  @import (reference) '@/assets/css/workspace-surfaces.less';
-  .public-review-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) .ui-layout(260px) [];
-    gap: .ui-space(20px) [];
-    min-width: 0;
-  }
-  .public-review-material {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .review-version {
-    display: flex;
-    gap: .ui-space(8px) [];
-    align-items: center;
-    margin-bottom: .ui-space(12px) [];
-  }
-  .public-review-assessment {
-    min-width: 0;
-    padding-left: .ui-space(20px) [];
-    border-left: 1px solid var(--workspace-border);
-  }
-  h3 {
-    margin: .ui-space(12px) [] 0;
-    font-size: .ui-font(16px) [];
-  }
-  h4 {
-    font-size: .ui-font(13px) [];
-    margin-top: .ui-space(20px) [];
-  }
   p {
     line-height: 1.7;
     overflow-wrap: anywhere;
   }
-  .review-muted,
-  .review-history small {
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-  }
-  .review-warning {
-    padding: .ui-space(12px) [];
-    border: 1px solid var(--warning-color);
-    border-radius: 10px;
-    color: var(--warning-color);
-  }
-  .review-categories,
-  .review-actions {
+  .review-context {
     display: flex;
-    gap: .ui-space(8px) [];
     flex-wrap: wrap;
+    align-items: center;
+    gap: .ui-space(4px) [] .ui-space(14px) [];
+    min-height: .ui-control(34px) [];
+    margin-top: .ui-space(10px) [];
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
+    line-height: 1.7;
   }
-  .review-actions {
-    flex-direction: column;
-    margin-top: .ui-space(24px) [];
-  }
-  blockquote {
-    margin: .ui-space(12px) [] 0;
-    padding: .ui-space(12px) [];
-    border-left: 2px solid var(--warning-color);
-    background: var(--workspace-canvas);
-  }
-  blockquote p {
-    margin: .ui-space(4px) [] 0;
-    white-space: pre-wrap;
-  }
-  .review-comparison {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: .ui-space(16px) [];
-  }
-  .review-comparison > section {
-    min-width: 0;
-  }
-  .review-history {
-    padding-left: .ui-space(20px) [];
-  }
-  .review-history li {
-    margin-bottom: .ui-space(16px) [];
-  }
-  .review-history small {
-    display: block;
-    margin-top: .ui-space(4px) [];
-  }
-  .is-compact {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .is-compact .public-review-assessment {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--workspace-border);
-  }
-  .is-compact .review-comparison {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .is-manual {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .is-manual .public-review-assessment {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--workspace-border);
-  }
-  .is-manual .review-actions {
-    flex-direction: row;
-    margin-top: .ui-space(16px) [];
-  }
-  @media (max-width: 767px) {
-    .is-compact {
-      padding: .ui-space(16px) [];
-      box-sizing: border-box;
-    }
-    .review-actions > .b_btn {
-      width: 100%;
-      height: .ui-control(44px) [];
-      line-height: 1.5;
-    }
-  }
-
-  .public-review-panel.is-integrated {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    gap: 0;
+  .review-link.b_btn {
+    height: auto;
     padding: 0;
+    line-height: inherit;
   }
-  .is-integrated .public-review-material {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: .ui-space(24px) [];
+  .review-link.is-danger:not(:disabled) {
+    color: var(--danger-color);
   }
-  .is-integrated .public-review-assessment {
-    flex-shrink: 0;
-    padding: .ui-space(12px) [] .ui-space(20px) [];
-    border-left: 0;
-    border-top: 1px solid var(--workspace-divider);
+  .review-context > .review-reading {
+    margin: 0 0 0 auto;
   }
-  .is-integrated .review-actions {
-    flex-direction: row;
-    justify-content: flex-end;
-    margin: 0;
+  .review-context.is-mobile > span {
+    flex-basis: 100%;
   }
-  .is-integrated .review-actions > .b_btn {
-    width: auto;
+  .review-failure {
+    margin: .ui-space(12px) [] 0 0;
+    color: var(--warning-color);
+    font-size: .ui-font(14px) [];
   }
-  .is-integrated :deep(.publication-content) {
-    max-width: .ui-layout(740px) [];
-    margin: 0 auto;
+  .review-attention {
+    margin: .ui-space(16px) [] 0 0;
+    padding: .ui-space(14px) [] .ui-space(18px) [];
+    border-radius: 12px;
+    background: var(--button-danger-wash);
+    font-size: .ui-font(14px) [];
   }
-  .is-integrated :deep(.publication-content h2) {
-    font-family: 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif;
-    font-size: .ui-font(28px) [];
+  .review-history,
+  .review-scope {
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
   }
-  .is-integrated :deep(.publication-content__text) {
+  .review-history ol {
+    margin: .ui-space(10px) [] 0 0;
+    padding: 0;
+    list-style: none;
     line-height: 2;
   }
-  .is-integrated .review-actions > .primary_btn {
-    order: 1;
+  .review-history li {
+    display: flex;
+    gap: .ui-space(16px) [];
+  }
+  .review-history time {
+    flex-shrink: 0;
+  }
+  .review-history span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .review-scope {
+    margin: .ui-space(24px) [] 0 0;
   }
 </style>

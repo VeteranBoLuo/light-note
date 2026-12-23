@@ -1,228 +1,242 @@
 <template>
-  <section class="publication-reading-pane" :class="{ 'is-compact': compact }">
-    <header class="reading-heading">
-      <div
-        ><h2 v-if="item" :title="item.title">{{ item.title }}</h2
-        ><small v-else>{{ t('publicResources.workspace.previewLabel') }}</small></div
+  <PublicationReadingLayout class="publication-reading-pane" :title="item.title" :meta="meta" :mobile="mobile">
+    <template v-if="!selecting" #actions>
+      <BButton v-if="!mobile" type="ghost" :disabled="disabled || item.sourceUnavailable" @click="emit('source')">{{
+        t('publicResources.openSource')
+      }}</BButton>
+      <BButton
+        v-if="publication && canWithdrawPublication(publication)"
+        type="secondary"
+        :disabled="disabled || error === 'PUBLIC_RESOURCE_VERSION_CONFLICT'"
+        @click="emit('withdraw')"
+        >{{
+          t(
+            publication.publishedRevision
+              ? 'publicResources.workspace.cancelPublic'
+              : 'publicResources.workspace.cancelSubmission',
+          )
+        }}</BButton
       >
       <BButton
-        v-if="item && !compact"
-        type="text"
-        :disabled="disabled || item.sourceUnavailable"
-        @click="emit('source')"
-        >{{ t('publicResources.openSource') }}</BButton
+        v-if="submitLabel"
+        type="primary"
+        :loading="submitting"
+        :disabled="disabled || closed || loading || !!error"
+        @click="emit('submit')"
+        >{{ t(submitLabel) }}</BButton
       >
-      <BButton v-if="compact" type="text" :disabled="disabled" @click="emit('expand')">{{
-        t('publicResources.workspace.expandPreview')
-      }}</BButton>
-    </header>
-    <PublicationInspector
-      v-if="item?.publication"
-      :item="item"
-      integrated
-      :compact="compact"
-      :disabled="disabled || unresolved"
-      @submit="emit('submit')"
-      @source="emit('source')"
-      @withdraw="emit('withdraw')"
-      @refresh="emit('refresh')"
-      @changed="(key, changed) => emit('changed', key, changed)"
-      @material="(key, fingerprint) => emit('material', key, fingerprint)"
-    />
-    <OriginalPreview
-      v-else-if="item"
-      :item="item"
-      :compact="compact"
-      @material="(key, fingerprint) => emit('material', key, fingerprint)"
-    />
-    <div v-else class="reading-empty"
-      ><SvgIcon :src="icon.share" size="30" /><h3>{{ t('publicResources.workspace.noSelection') }}</h3
-      ><p>{{ t('publicResources.workspace.selectHint') }}</p></div
-    >
-  </section>
+    </template>
+    <template #notice>
+      <p v-if="failure" class="publication-pane__error" role="alert">{{ t(publicResourceErrorKey(failure)) }}</p>
+      <p v-if="!publication" class="publication-pane__status">{{ t(`publicResources.manage.${item.kind}Scope`) }}</p>
+      <div v-else :class="{ 'publication-pane__attention': needsAttention }">
+        <div class="publication-pane__status">
+          <PublicationStatus :status="publication.status" />
+          <span v-if="!needsAttention">{{ statusText }}</span>
+          <!-- 只提交过一次时，状态行已经说完，不再给记录入口。 -->
+          <BButton
+            v-if="records.length > 1"
+            class="publication-pane__records-toggle"
+            type="text"
+            size="inline"
+            :aria-expanded="recordsOpen"
+            @click="recordsOpen = !recordsOpen"
+            >{{ t('publicResources.workspace.records') }}</BButton
+          >
+        </div>
+        <template v-if="needsAttention">
+          <p v-if="publication.reason">{{ publication.reason }}</p>
+          <p v-if="publication.status === 'removed'">{{ t('publicResources.removedHint') }}</p>
+          <p v-else-if="publication.oldVersionPublic">{{
+            t('publicResources.manage.oldVersion', { time: day(publication.publishedAt) })
+          }}</p>
+        </template>
+      </div>
+      <ol v-if="recordsOpen" class="publication-pane__records">
+        <li v-for="revision in records" :key="revision.revision"
+          ><time :datetime="revision.createdAt">{{ day(revision.createdAt, true) }}</time
+          ><span
+            >{{ t('publicResources.manage.record', { revision: revision.revision }) }} ·
+            {{ t(recordStatus(revision)) }}</span
+          ></li
+        >
+      </ol>
+    </template>
+    <BLoading v-if="loading" delayed inline loading :title="t('publicResources.loading')" />
+    <template v-else>
+      <div v-if="error" class="publication-pane__error" role="alert">
+        <span>{{ t(publicResourceErrorKey(error)) }}</span>
+        <BButton v-if="!isContentError" type="text" @click="recover">{{ t('publicResources.retry') }}</BButton>
+      </div>
+      <PublicationContent v-if="material" bare :material="{ ...material, kind: item.kind }" />
+    </template>
+  </PublicationReadingLayout>
 </template>
 <script setup lang="ts">
-  import { computed, defineComponent, h, watch } from 'vue';
+  import { computed, ref, toRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import type { PublicationWorkspaceItem } from '@lightnote/shared/public-resources';
-  import { usePublicationPreview } from '@/composables/usePublicationPreview';
+  import { canWithdrawPublication, type PublicationWorkspaceItem } from '@lightnote/shared/public-resources';
+  import type { PublicationRevision } from '@/api/publicResources';
+  import { usePublicationReader } from '@/composables/usePublicationReader';
+  import { publicationKey } from '@/composables/usePublicationSelection';
   import { publicResourceErrorKey } from '@/utils/publicResourceErrors';
+  import { publicResourceDay } from '@/utils/publicResourceTime';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon';
   import PublicationContent from './PublicationContent.vue';
-  import PublicationInspector from './PublicationInspector.vue';
-  defineProps<{ item: PublicationWorkspaceItem | null; compact?: boolean; disabled?: boolean; unresolved?: boolean }>();
+  import PublicationReadingLayout from './PublicationReadingLayout.vue';
+  import PublicationStatus from './PublicationStatus.vue';
+  const props = defineProps<{
+    item: PublicationWorkspaceItem;
+    mobile?: boolean;
+    /** Batch selection moves every operation to the shared bar. */
+    selecting?: boolean;
+    disabled?: boolean;
+    /** Submissions are paused; withdrawing stays available. */
+    closed?: boolean;
+    submitting?: boolean;
+    failure?: string;
+  }>();
   const emit = defineEmits<{
     source: [];
     submit: [];
     withdraw: [];
     refresh: [];
-    expand: [];
-    changed: [key: string, changed: boolean | null];
     material: [key: string, fingerprint: string];
   }>();
-  const { t } = useI18n();
-  const OriginalPreview = defineComponent({
-    props: { item: { type: Object as () => PublicationWorkspaceItem, required: true }, compact: Boolean },
-    emits: ['material'],
-    setup(props, { emit }) {
-      const preview = usePublicationPreview(computed(() => props.item));
-      watch(preview.material, (value) => {
-        if (value) emit('material', `${props.item.kind}:${props.item.sourceId}`, value.fingerprint);
-      });
-      return () =>
-        h('div', { class: 'original-preview' }, [
-          preview.loading.value
-            ? h(BLoading, { inline: true, loading: true, title: t('publicResources.loading') })
-            : preview.error.value
-              ? h('div', { class: 'reading-error', role: 'alert' }, [
-                  h('p', t(publicResourceErrorKey(preview.error.value))),
-                  h(BButton, { onClick: preview.retry }, () => t('publicResources.retry')),
-                ])
-              : preview.material.value
-                ? props.compact
-                  ? h(
-                      'p',
-                      { class: 'reading-excerpt' },
-                      preview.material.value.body || preview.material.value.description || preview.material.value.url,
-                    )
-                  : h(PublicationContent, { material: preview.material.value })
-                : null,
-          !props.compact && preview.material.value
-            ? h('p', { class: 'reading-note' }, t('publicResources.noChanges'))
-            : null,
-        ]);
-    },
+  const { t, locale } = useI18n();
+  const { detail, draft, loading, error, retry } = usePublicationReader(toRef(props, 'item'));
+  const recordsOpen = ref(false);
+  const publication = computed(() => props.item.publication);
+  const day = (value: string | null, withTime = false) => publicResourceDay(value, locale.value, withTime);
+  const meta = computed(
+    () =>
+      `${t('publicResources.' + props.item.kind)} · ${t('publicResources.updatedAt', { time: day(props.item.updatedAt) })}`,
+  );
+  const records = computed(() => [...(detail.value?.revisions || [])].sort((a, b) => b.revision - a.revision));
+  const latest = computed(() => records.value.find((r) => r.revision === publication.value?.latestRevision));
+  const material = computed(
+    () =>
+      draft.value ||
+      latest.value ||
+      records.value.find((r) => r.revision === publication.value?.publishedRevision) ||
+      null,
+  );
+  const needsAttention = computed(() => ['rejected', 'removed'].includes(publication.value?.status || ''));
+  const changed = computed(() => {
+    const p = publication.value;
+    if (!p || !draft.value) return false;
+    const current = p.pendingRevision || p.publishedRevision;
+    return records.value.find((r) => r.revision === current)?.fingerprint !== draft.value.fingerprint;
   });
+  const submitLabel = computed(() => {
+    const status = publication.value?.status;
+    if (!status) return 'publicResources.submitReview';
+    if (['rejected', 'withdrawn'].includes(status)) return 'publicResources.manage.resubmit';
+    // Live and waiting items only need an action once the original has moved on.
+    return status !== 'removed' && changed.value ? 'publicResources.manage.update' : '';
+  });
+  const statusText = computed(() => {
+    const p = publication.value!;
+    if (p.status === 'withdrawn') return t('publicResources.manage.hidden');
+    if (p.status === 'published')
+      return t(changed.value ? 'publicResources.manage.outdated' : 'publicResources.manage.live', {
+        time: day(p.publishedAt),
+      });
+    const waiting = t('publicResources.manage.waiting', { time: day(latest.value?.createdAt || p.updatedAt) });
+    return p.oldVersionPublic
+      ? `${waiting}${t('publicResources.manage.oldVersion', { time: day(p.publishedAt) })}`
+      : waiting;
+  });
+  const recordStatus = (revision: PublicationRevision) =>
+    'publicResources.' +
+    ({ approved: 'workspace.approved', pending_review: 'pending_review', rejected: 'rejected' }[revision.status] ||
+      'workspace.obsolete');
+  /** These describe the original itself: retrying without editing it cannot succeed. */
+  const isContentError = computed(() =>
+    [
+      'PUBLIC_RESOURCE_TEXT_ONLY',
+      'PUBLIC_RESOURCE_EMPTY',
+      'PUBLIC_RESOURCE_TOO_LARGE',
+      'PUBLIC_RESOURCE_INVALID_URL',
+      'PUBLIC_RESOURCE_READ_ONLY',
+      'PUBLIC_RESOURCE_REMOVED',
+      'PUBLIC_RESOURCE_SOURCE_UNAVAILABLE',
+    ].includes(error.value),
+  );
+  function recover() {
+    if (error.value === 'PUBLIC_RESOURCE_VERSION_CONFLICT') emit('refresh');
+    else void retry();
+  }
+  watch(
+    () => publicationKey(props.item),
+    () => {
+      recordsOpen.value = false;
+    },
+  );
+  watch(
+    draft,
+    (value) => {
+      if (value) emit('material', publicationKey(props.item), value.fingerprint);
+    },
+    { immediate: true },
+  );
 </script>
 <style scoped lang="less">
   @import (reference) '@/assets/css/ui-density.less';
-  .publication-reading-pane {
-    height: 100%;
-    min-height: 0;
+  .publication-pane__status {
     display: flex;
-    flex-direction: column;
-    color: var(--text-color);
-  }
-  .reading-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    gap: .ui-space(12px) [];
-    padding: .ui-space(10px) [] .ui-space(20px) [];
-    border-bottom: 1px solid var(--workspace-divider);
-  }
-  .reading-heading > div {
-    flex: 1;
-    min-width: 0;
-  }
-  .reading-heading small {
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .ui-space(2px) [] .ui-space(14px) [];
+    margin: .ui-space(12px) [] 0 0;
     color: var(--desc-color);
-    font-size: .ui-font(12px) [];
+    font-size: .ui-font(13px) [];
+    line-height: 1.7;
   }
-  .reading-heading h2 {
-    margin: 0;
+  .publication-pane__attention {
+    margin-top: .ui-space(16px) [];
+    padding: .ui-space(14px) [] .ui-space(18px) [];
+    border-radius: 12px;
+    background: var(--button-danger-wash);
     font-size: .ui-font(14px) [];
-    line-height: 1.5;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .reading-heading .b_btn {
-    flex-shrink: 0;
-  }
-  .original-preview {
-    overflow: auto;
-    flex: 1;
-    min-height: 0;
-    padding: .ui-space(16px) [] .ui-space(24px) [];
-  }
-  .original-preview > :deep(.publication-content) {
-    max-width: .ui-layout(740px) [];
-    margin: 0 auto;
-  }
-  .original-preview :deep(.publication-content h2) {
-    font-family: 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif;
-    font-size: .ui-font(30px) [];
-    line-height: 1.5;
-  }
-  .original-preview :deep(.publication-content__text) {
-    line-height: 2;
-  }
-  :deep(.reading-note) {
-    max-width: .ui-layout(740px) [];
-    margin: .ui-space(16px) [] auto 0;
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-    line-height: 1.7;
-  }
-  .reading-empty {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: .ui-space(32px) [];
-    text-align: center;
-    color: var(--desc-color);
-  }
-  .reading-empty :deep(.svg-icon) {
-    color: var(--workspace-purple-text);
-  }
-  .reading-empty h3 {
-    font-size: .ui-font(18px) [];
-    color: var(--text-color);
-    margin: .ui-space(20px) [] 0 .ui-space(8px) [];
-  }
-  .reading-empty p,
-  :deep(.reading-error) {
-    font-size: .ui-font(13px) [];
-    line-height: 1.8;
-  }
-  :deep(.reading-error) {
-    color: var(--warning-color);
-  }
-  .is-compact {
-    height: auto;
-  }
-  .is-compact .reading-heading {
-    padding: .ui-space(12px) [] .ui-space(16px) [];
-    border-bottom: 0;
-  }
-  .is-compact .reading-heading h2 {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .is-compact .original-preview {
-    padding: 0 .ui-space(16px) [] .ui-space(12px) [];
-    flex: initial;
-  }
-  :deep(.reading-excerpt) {
-    font-size: .ui-font(13px) [];
-    color: var(--desc-color);
-    line-height: 1.7;
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    white-space: pre-wrap;
+    line-height: 1.65;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 767px) {
-    .reading-heading {
-      padding: .ui-space(8px) [] .ui-space(16px) [];
-    }
-    .original-preview {
-      padding: .ui-space(16px) [];
-    }
-    .original-preview :deep(.publication-content h2) {
-      font-size: .ui-font(24px) [];
-    }
+  .publication-pane__attention p {
+    margin: .ui-space(4px) [] 0 0;
+  }
+  .publication-pane__attention .publication-pane__status {
+    margin: 0;
+  }
+  .publication-pane__records-toggle.b_btn {
+    height: auto;
+    padding: 0;
+    line-height: inherit;
+  }
+  .publication-pane__records {
+    margin: .ui-space(10px) [] 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
+    line-height: 2;
+  }
+  .publication-pane__records li {
+    display: flex;
+    gap: .ui-space(16px) [];
+  }
+  .publication-pane__error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .ui-space(4px) [] .ui-space(12px) [];
+    margin: .ui-space(12px) [] 0 0;
+    color: var(--warning-color);
+    font-size: .ui-font(14px) [];
+    line-height: 1.7;
+  }
+  .publication-reading__body > .publication-pane__error {
+    margin: 0 0 .ui-space(16px) [];
   }
 </style>

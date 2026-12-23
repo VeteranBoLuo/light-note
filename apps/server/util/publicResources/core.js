@@ -94,7 +94,8 @@ export async function ready(db, env, mode = 'read') {
   if (!(await publicResourceSchemaReady(db))) fail('UNAVAILABLE', 503);
   const f = flags(env);
   if (mode !== 'safety' && !f.enabled) fail('CLOSED', 503);
-  if (mode === 'submit' && !f.submissionsEnabled) fail('READ_ONLY', 423);
+  // Not 423: pages opened before the client fix still read it as a banned account and sign the user out.
+  if (mode === 'submit' && !f.submissionsEnabled) fail('READ_ONLY', 409);
 }
 export async function transaction(db, perform) {
   const c = await db.getConnection();

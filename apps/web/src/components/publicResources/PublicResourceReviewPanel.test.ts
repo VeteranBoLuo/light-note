@@ -35,18 +35,24 @@ it('已公开队列阅读当前公开版；待审队列阅读最新提交，举�
     createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': { publicResources: publicResourcesZh } } }),
   );
   app.component('svg-icon', { render: () => h('span') });
+  app.directive('auto-scrollbar', {});
   app.mount(host);
   await nextTick();
   expect(host.querySelector('article')?.textContent).toContain('当前公开正文');
-  expect(host.querySelector('.review-version')?.textContent).toContain('V1');
   expect(host.textContent).not.toContain('尚未公开的更新正文');
   expect([...host.querySelectorAll('button')].some((b) => b.textContent?.trim() === publicResourcesZh.approve)).toBe(
     false,
   );
   state.publishedView = false;
   await nextTick();
+  // An update opens on what changed; the reviewer can still read it in full.
+  expect(host.querySelector('ins')?.textContent).toContain('更新标题');
+  expect([...host.querySelectorAll('del')].at(-1)?.textContent).toContain('当前公开正文');
+  [...host.querySelectorAll<HTMLElement>('[role=tab]')]
+    .find((tab) => tab.textContent?.trim() === publicResourcesZh.review.full)!
+    .click();
+  await nextTick();
   expect(host.querySelector('article')?.textContent).toContain('尚未公开的更新正文');
-  expect(host.querySelector('.review-version')?.textContent).toContain('V2');
   expect([...host.querySelectorAll('button')].some((b) => b.textContent?.trim() === publicResourcesZh.approve)).toBe(
     true,
   );
@@ -57,5 +63,4 @@ it('已公开队列阅读当前公开版；待审队列阅读最新提交，举�
   };
   await nextTick();
   expect(host.querySelector('article')?.textContent).toContain('举报时的正文');
-  expect(host.querySelector('.review-version')?.textContent).toContain('V1');
 });

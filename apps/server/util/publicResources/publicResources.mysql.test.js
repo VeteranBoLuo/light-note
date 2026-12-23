@@ -515,6 +515,59 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     expect((await workspace(opts(A, { input: { q: '%' } }))).total).toBe(0);
     expect((await workspace(opts(B))).items).toHaveLength(0);
   });
+  it('groups everything submitted, leading with what the author must act on, across pages', async () => {
+    // [state, publication columns, hours since last change]
+    const cases = [
+      ['removed', { removed: 1, withdrawn: 1 }, 1],
+      ['withdrawn', { withdrawn: 1 }, 2],
+      ['published', { published: true }, 3],
+      ['pending_review', { pending: true }, 4],
+      ['rejected', { revision: 'rejected' }, 5],
+      ['rejected', { revision: 'rejected' }, 6],
+    ];
+    for (const [index, [, state, hours]] of cases.entries()) {
+      const id = 'state-' + index;
+      await db.query("INSERT INTO note(id,create_by,title,type,content) VALUES(?,'a',?,'html','<p>正文</p>')", [id, id]);
+      const p = await draft({ sourceId: id });
+      const [[row]] = await db.query('SELECT latest_revision_id AS revision FROM public_resource_publications WHERE public_id=?', [
+        p.publicId,
+      ]);
+      await db.query('UPDATE public_resource_revisions SET status=? WHERE id=?', [
+        state.revision || (state.published ? 'approved' : 'pending_review'),
+        row.revision,
+      ]);
+      await db.query(
+        'UPDATE public_resource_publications SET removed=?,withdrawn=?,published_revision_id=?,pending_revision_id=?,updated_at=DATE_SUB(NOW(6),INTERVAL ? HOUR) WHERE public_id=?',
+        [
+          state.removed || 0,
+          state.withdrawn || 0,
+          state.published ? row.revision : null,
+          state.pending ? row.revision : null,
+          hours,
+          p.publicId,
+        ],
+      );
+      await db.query('UPDATE note SET update_time=DATE_SUB(NOW(),INTERVAL 2 DAY) WHERE id=?', [id]);
+    }
+    const query = (page) => workspace(opts(A, { input: { status: 'submitted', page, pageSize: 4 } }));
+    const pages = [await query(1), await query(2)];
+    expect(pages.flatMap((page) => page.items.map((item) => [item.publication.status, item.sourceId]))).toEqual([
+      ['rejected', 'state-4'],
+      ['rejected', 'state-5'],
+      ['pending_review', 'state-3'],
+      ['published', 'state-2'],
+      ['withdrawn', 'state-1'],
+      ['removed', 'state-0'],
+    ]);
+    expect(pages[0]).toMatchObject({ total: 6, hasMore: true });
+    expect(pages[1]).toMatchObject({ total: 6, hasMore: false });
+    expect(pages[0].totals).toMatchObject({ all: 8, unpublished: 2, submitted: 6, reviewing: 1 });
+    // Other filters keep the plain most-recent order.
+    expect((await workspace(opts(A, { input: { status: 'rejected' } }))).items.map((i) => i.sourceId)).toEqual([
+      'state-4',
+      'state-5',
+    ]);
+  });
   it('does not offer arbitrary note types and validates bounded workspace filters', async () => {
     await db.query("INSERT INTO note(id,create_by,title,type,content) VALUES('drawing','a','画板','drawing','{}')");
     expect((await workspace(opts())).items.some((i) => i.sourceId === 'drawing')).toBe(false);
@@ -674,7 +727,7 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     );
     await expect(
       withdraw(opts(A, { id: fresh.publicId, input: input({ expectedVersion: removed.version }) })),
-    ).rejects.toMatchObject({ code: 'PUBLIC_RESOURCE_REMOVED' });
+    ).rejects.toMatchObject({ code: 'PUBLIC_RESOURCE_REMOVED', status: 409 });
     expect((await resolveOwn(opts(A, { input: { ids: [fresh.publicId] } }))).items[0].status).toBe('removed');
   });
   it('rechecks confirmed material; rejects client owner/body and stale previews', async () => {
@@ -771,6 +824,12 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
     await withdraw(opts(A, { id: p.publicId, input: input({ expectedVersion: resubmitted.version }) }));
     expect((await own(opts())).items[0].status).toBe('withdrawn');
   });
+  it('reports paused submissions as a conflict, because older clients read 423 as a banned account', async () => {
+    const paused = { ...env, PUBLIC_RESOURCES_SUBMISSIONS_ENABLED: 'false' };
+    await expect(
+      prepareBatch({ ...opts(A, { input: { items: [{ kind: 'note', sourceId: 'n1' }] } }), env: paused }),
+    ).rejects.toMatchObject({ code: 'PUBLIC_RESOURCE_READ_ONLY', status: 409 });
+  });
   it('sticky removal blocks resubmission; unlock only restores submission eligibility', async () => {
     const p = await publish();
     await decide(
@@ -779,7 +838,7 @@ describe.skipIf(!socketPath)('public resource transactional boundaries', () => {
         input: input({ expectedVersion: p.version, action: 'remove', reason: '不适合公开' }),
       }),
     );
-    await expect(draft()).rejects.toMatchObject({ code: 'PUBLIC_RESOURCE_REMOVED' });
+    await expect(draft()).rejects.toMatchObject({ code: 'PUBLIC_RESOURCE_REMOVED', status: 409 });
     await decide(opts(ROOT, { id: p.publicId, input: input({ expectedVersion: p.version + 1, action: 'unlock' }) }));
     await expect(detail(opts(B, { id: p.publicId }))).rejects.toMatchObject({ status: 404 });
     expect((await draft()).reused).toBe(false);

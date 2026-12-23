@@ -62,7 +62,7 @@ export async function preview({ user, input, db = pool, env = process.env }) {
     'SELECT public_id,version,removed FROM public_resource_publications WHERE owner_id=? AND kind=? AND source_id=?',
     [user.id, input.kind, input.sourceId],
   );
-  if (Number(p?.removed)) fail('REMOVED', 423);
+  if (Number(p?.removed)) fail('REMOVED', 409);
   return { ...material, publicationId: p?.public_id || null, expectedVersion: Number(p?.version || 0) };
 }
 export async function cancelPending(db, p) {
@@ -96,7 +96,7 @@ export async function submit({ user, input, db = pool, env = process.env, batchI
       'SELECT * FROM public_resource_publications WHERE owner_id=? AND kind=? AND source_id=? FOR UPDATE',
       [user.id, input.kind, input.sourceId],
     );
-    if (Number(p?.removed)) fail('REMOVED', 423);
+    if (Number(p?.removed)) fail('REMOVED', 409);
     // Same material has one authoritative outcome even with a new request ID.
     const latest = p?.latest_revision_id
       ? await first(c, 'SELECT * FROM public_resource_revisions WHERE id=?', [p.latest_revision_id])
@@ -304,7 +304,7 @@ export async function withdraw({ user, id, input, db = pool, env = process.env, 
     ]);
     if (!p) fail('UNAVAILABLE', 404);
     version(input.expectedVersion, p.version);
-    if (Number(p.removed)) fail('REMOVED', 423);
+    if (Number(p.removed)) fail('REMOVED', 409);
     if (Number(p.withdrawn) || (!p.published_revision_id && !p.pending_revision_id))
       return { publicId: p.public_id, version: Number(p.version), reused: true };
     if (p.published_revision_id) await persistPublicResourceAchievements(user.id, { db: c, env });

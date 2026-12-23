@@ -66,7 +66,7 @@ export async function prepareBatch({ user, input, db = pool, env = process.env }
         publication = publications.get(key);
       try {
         if (!source) fail('SOURCE_UNAVAILABLE', 404);
-        if (Number(publication?.removed)) fail('REMOVED', 423);
+        if (Number(publication?.removed)) fail('REMOVED', 409);
         if (source.too_large) fail('TOO_LARGE');
         const material = publicMaterial(item.kind, source);
         return {

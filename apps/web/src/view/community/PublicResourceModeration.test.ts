@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   send: vi.fn(),
   lookup: vi.fn(),
+  message: vi.fn(),
   user: {} as any,
   scope: {} as any,
 }));
@@ -57,7 +58,9 @@ vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
         p.visible ? h('section', { class: 'test-modal' }, [h('h2', p.title), slots.default?.()]) : null,
   },
 }));
-vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { success: vi.fn() } }));
+vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
+  default: { open: (...args: any[]) => mocks.message(...args) },
+}));
 import Moderation from './PublicResourceModeration.vue';
 let app: ReturnType<typeof createApp>, host: HTMLElement;
 const row = { publicId: 'public-id', title: '提交标题', kind: 'note', version: 1, revision: 1, authorName: '作者' };
@@ -74,7 +77,9 @@ const detail = {
 const settle = async () => {
   for (let i = 0; i < 20; i++) await nextTick();
 };
-const button = (label: string, root: ParentNode = host) =>
+const batchToggle = () => host.querySelector<HTMLButtonElement>('.b-batch-toggle')!;
+const rows = () => [...host.querySelectorAll<HTMLElement>('.publication-row')];
+const button = (label: string, root: ParentNode = document) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)!;
 async function mount() {
   host = document.createElement('div');
@@ -110,7 +115,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   app?.unmount();
-  host?.remove();
+  // The floating bar is teleported and may still be running its leave transition.
+  document.body.replaceChildren();
 });
 it('切换到空队列后，旧详情的迟到响应不能恢复审核按钮', async () => {
   let resolve!: (v: any) => void;
@@ -157,19 +163,24 @@ it('批准直接执行，不打开确认框；冲突后按刷新得到的新版�
   await settle();
   expect(mocks.send.mock.lastCall?.[0][0].body.expectedVersion).toBe(2);
 });
-it('勾选全部后批量批准；不通过仍须填写原因', async () => {
+it('全选后批量批准；不通过仍须填写原因', async () => {
   const second = { ...row, publicId: 'second', title: '第二项' };
   mocks.get.mockImplementation(async (path: string) =>
     path === 'moderation' ? { items: [row, second], total: 2 } : detail,
   );
   await mount();
-  (host.querySelector('.moderation-select-line [role=checkbox]') as HTMLElement).click();
+  batchToggle().click();
   await settle();
-  button('批准所选（2）').click();
+  document.querySelector<HTMLElement>('[role=checkbox][aria-label^=全选]')!.click();
+  await settle();
+  button('批准 2 项').click();
   await settle();
   expect(mocks.send).toHaveBeenCalledTimes(1);
   expect(mocks.send.mock.calls[0][0]).toHaveLength(2);
   expect(host.querySelector('.test-modal')).toBeNull();
+  // Everything succeeded, so the page leaves batch mode and says so once.
+  expect(batchToggle().getAttribute('aria-pressed')).toBe('false');
+  expect(mocks.message).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: '已批准 2 项' }));
   button(publicResourcesZh.reject).click();
   await settle();
   const modal = host.querySelector('.test-modal')!;
@@ -214,17 +225,56 @@ it('刷新不偷偷更新批量审批的所选版本，重看新版后才使用�
     };
   });
   await mount();
-  (host.querySelector('.moderation-select-line [role=checkbox]') as HTMLElement).click();
+  batchToggle().click();
   await settle();
-  button('批准所选（1）').click();
+  document.querySelector<HTMLElement>('[role=checkbox][aria-label^=全选]')!.click();
+  await settle();
+  button('批准 1 项').click();
   await settle();
   expect(host.textContent).toContain(publicResourcesZh.flow.reviewChanged);
-  button('批准所选（1）').click();
+  button('批准 1 项').click();
   await settle();
   expect(mocks.send.mock.lastCall?.[0][0].body.expectedVersion).toBe(1);
-  (host.querySelector('.moderation-row') as HTMLButtonElement).click();
+  // Reselecting opens the current submission, which is what the next approval then refers to.
+  rows()[0].querySelector('button')!.click();
   await settle();
-  button('批准所选（1）').click();
+  rows()[0].querySelector('button')!.click();
+  await settle();
+  expect(host.textContent).toContain('新正文');
+  button('批准 1 项').click();
   await settle();
   expect(mocks.send.mock.lastCall?.[0][0].body.expectedVersion).toBe(2);
+});
+
+it('处理完一项后接着看顶替它位置的下一项', async () => {
+  let queue = ['a', 'b', 'c'].map((id) => ({ ...row, publicId: id, title: '标题' + id }));
+  mocks.get.mockImplementation(async (path: string) => {
+    if (path === 'moderation') return { items: queue, total: queue.length };
+    const id = path.split('/').pop();
+    return { ...detail, publicId: id, revisions: [{ revision: 1, title: '标题' + id, body: '正文' + id }] };
+  });
+  await mount();
+  rows()[1].querySelector('button')!.click();
+  await settle();
+  expect(host.textContent).toContain('正文b');
+  mocks.send.mockImplementationOnce(async (entries: any[]) => {
+    queue = queue.filter((item) => item.publicId !== entries[0].key);
+    return { items: [{ requestId: entries[0].requestId, state: 'success', result: { publicId: 'b', version: 2 } }] };
+  });
+  button(publicResourcesZh.approve).click();
+  await settle();
+  expect(mocks.send.mock.calls[0][0]).toHaveLength(1);
+  expect(host.textContent).toContain('正文c');
+});
+
+it('没有待审时只说明一次，并可以直接去看已公开的资源', async () => {
+  mocks.get.mockImplementation(async (path: string, query: any) =>
+    path === 'moderation' ? { items: query.status === 'pending' ? [] : [row], total: 0 } : detail,
+  );
+  await mount();
+  expect(host.textContent).toContain(publicResourcesZh.review.empty);
+  button(publicResourcesZh.review.viewPublished).click();
+  await settle();
+  expect(mocks.get).toHaveBeenCalledWith('moderation', expect.objectContaining({ status: 'published' }));
+  expect(rows()).toHaveLength(1);
 });

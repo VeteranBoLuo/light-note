@@ -1,288 +1,268 @@
 <template>
   <main class="public-moderation" :class="{ 'is-mobile': bookmark.isMobile }">
-    <CommunityLayout
-      ><template #navigation><CommunityNavigation active="feed" /></template>
+    <CommunityLayout>
+      <template #navigation><CommunityNavigation active="feed" /></template>
       <section class="public-moderation-main">
-        <h1>{{ t('community.feed.moderation') }}</h1>
-        <BTabs
-          :active-tab="'publicResources'"
-          variant="line"
-          :options="sectionOptions"
-          :inert="locked || undefined"
-          @change="emit('section', String($event))"
-        />
-        <p class="moderation-subtitle">{{ t('publicResources.moderationIntro') }}</p>
-        <div v-if="!canReview" role="status">{{ t('publicResources.unavailable') }}</div>
-        <template v-else>
+        <header ref="headerRef" class="moderation-header">
+          <h1 class="community-page-title">{{ t('community.feed.moderation') }}</h1>
           <BTabs
-            v-model:active-tab="queue"
-            variant="pill"
-            :options="queueOptions"
+            active-tab="publicResources"
+            variant="line"
+            :options="sectionOptions"
             :inert="locked || undefined"
-            @change="reload()"
+            @change="emit('section', String($event))"
           />
-          <p v-if="error || selectionError" role="alert" class="moderation-error"
-            >{{ t(publicResourceErrorKey(error || selectionError)) }}
-            <BButton v-if="error" :disabled="locked" @click="load()">{{ t('publicResources.retry') }}</BButton></p
-          >
-          <div class="moderation-workspace">
-            <BCard class="moderation-queue" padding="0">
-              <header class="moderation-list-heading"
-                ><h2>{{
-                  t(
-                    'publicResources.' +
-                      (queue === 'pending'
-                        ? 'pendingQueue'
-                        : queue === 'reports'
-                          ? 'reports'
-                          : queue === 'removed'
-                            ? 'removedQueue'
-                            : 'publicQueue'),
-                  )
-                }}</h2
-                ><span v-if="!error && (!loading || items.length)">{{
-                  t('publicResources.flow.candidateCount', { count: total })
-                }}</span></header
+        </header>
+        <p v-if="!canReview" class="moderation-message" role="status">{{ t('publicResources.unavailable') }}</p>
+        <template v-else>
+          <div class="moderation-toolbar">
+            <div v-if="bookmark.isMobile && selecting" class="moderation-selection">
+              <BButton type="text" :disabled="locked || unresolved" @click="toggleSelecting">{{
+                t('publicResources.cancel')
+              }}</BButton>
+              <strong>{{
+                chosen.size
+                  ? t('publicResources.batch.selected', { count: chosen.size })
+                  : t('publicResources.manage.choose')
+              }}</strong>
+              <BButton type="text" :disabled="selectAllDisabled" @click="toggleAll">{{
+                t('publicResources.manage.' + (allSelected ? 'unselectAll' : 'selectAll'))
+              }}</BButton>
+            </div>
+            <BTabs
+              v-else
+              v-model:active-tab="queue"
+              class="moderation-queues"
+              variant="pill"
+              :options="queueOptions"
+              :inert="locked || unresolved || undefined"
+              @change="reload()"
+            />
+            <div v-if="queue !== 'reports'" class="moderation-tools">
+              <PublicationFinder
+                v-model:keyword="query"
+                v-model:filter="kind"
+                :placeholder="t('publicResources.flow.reviewSearch')"
+                :disabled="locked"
+                @search="reload"
+              />
+              <!-- 其他队列没有批量操作，留住位置，搜索框不左右移动。 -->
+              <div
+                v-if="!bookmark.isMobile"
+                class="moderation-batch"
+                :class="{ 'is-placeholder': queue !== 'pending' }"
+                :inert="queue !== 'pending' || undefined"
               >
-              <div v-if="queue !== 'reports'" class="moderation-filters"
-                ><BInput
-                  v-model:value="query"
-                  :disabled="locked"
-                  :placeholder="t('publicResources.flow.reviewSearch')"
-                  clearable
-                  @enter="reload"
-                /><BSelect
-                  variant="compact"
-                  :leading-icon="icon.cloudSpace.filter"
-                  :highlighted="kind !== 'all'"
-                  :aria-label="t('resourceCenter.typeFilter')"
-                  v-model:value="kind"
-                  :options="kindOptions"
-                  :disabled="locked"
-                  @change="reload"
-                /><BButton
-                  :disabled="locked"
-                  @click="reload"
-                  >{{ t('common.search') }}</BButton
-                ></div
+                <BBatchToggle
+                  :active="selecting"
+                  :disabled="locked || unresolved || (!selecting && !items.length)"
+                  @click="toggleSelecting"
+                />
+              </div>
+              <BButton
+                v-else-if="queue === 'pending' && !selecting"
+                type="text"
+                :disabled="locked || unresolved || !items.length"
+                @click="toggleSelecting"
+                >{{ t('publicResources.manage.batch') }}</BButton
               >
-              <div v-if="queue === 'pending'" class="moderation-select-line"
-                ><BCheckbox
-                  controlled
-                  :checked="allSelected"
-                  :indeterminate="someSelected && !allSelected"
-                  :disabled="locked || unresolved || loading || !!error || !selectionRange.length"
-                  @change="toggleAll"
-                  >{{ selectLabel }}</BCheckbox
-                ><small>{{ t('publicResources.batch.limitHint', { count: limit }) }}</small></div
-              >
+            </div>
+          </div>
+          <div v-if="error || selectionError" class="moderation-notice" role="alert">
+            <span>{{ t(publicResourceErrorKey(error || selectionError)) }}</span>
+            <BButton v-if="error" type="text" :disabled="locked" @click="load()">{{
+              t('publicResources.retry')
+            }}</BButton>
+          </div>
+          <div v-if="!items.length && !loading && !error" class="moderation-message">
+            <template v-if="appliedQuery">
+              <h2>{{ t('publicResources.manage.noMatch') }}</h2>
+              <p>{{ t('publicResources.manage.noMatchHint') }}</p>
+            </template>
+            <template v-else-if="queue === 'pending'">
+              <h2>{{ t('publicResources.review.empty') }}</h2>
+              <p>{{ t('publicResources.review.emptyHint') }}</p>
+              <BButton type="secondary" @click="showPublished">{{ t('publicResources.review.viewPublished') }}</BButton>
+            </template>
+            <h2 v-else>{{ t('publicResources.review.noItems') }}</h2>
+          </div>
+          <div v-else class="moderation-workspace">
+            <div class="moderation-queue">
               <BLoading v-if="loading && !items.length" inline loading :title="t('publicResources.loading')" />
               <BVirtualList
                 v-if="displayItems.length"
                 ref="listRef"
                 class="moderation-list"
+                :class="{ 'has-bar': barOpen && !bookmark.isMobile }"
                 :items="displayItems"
                 item-key="key"
-                :item-height="88"
-                :gap="8"
+                :item-height="60"
+                :gap="2"
                 dynamic-height
                 :loading="loading || loadingMore"
                 :has-more="queue === 'pending' && hasMore && !moreError && !error"
                 :loading-text="t('publicResources.loading')"
                 @load-more="load(true)"
               >
-                <template #default="{ item }"
-                  ><div
-                    class="moderation-row-shell"
-                    :class="{
-                      'is-chosen': chosen.has(item.publicId),
-                      'is-current': (selected?.reportId || selected?.publicId) === item.key,
-                      'range-selection-anchor': range.isAnchor(item.key),
-                    }"
+                <template #default="{ item }">
+                  <PublicationRow
+                    :row-key="item.key"
+                    :kind="item.kind"
+                    :title="item.title"
+                    :current="!bookmark.isMobile && !!selected && rowKey(selected) === item.key"
+                    :selecting="selecting"
+                    :checked="chosen.has(item.publicId)"
+                    :disabled="locked || loading || (selecting && unresolved)"
+                    :range="range"
+                    @activate="activate(item)"
                   >
-                    <div
-                      v-if="queue === 'pending'"
-                      v-range-selection="{ controller: range, key: item.key }"
-                      class="moderation-check"
-                      ><BCheckbox
-                        controlled
-                        :checked="chosen.has(item.publicId)"
+                    <span v-if="failures.has(item.publicId)" class="moderation-row-error">{{
+                      failureText(item.publicId)
+                    }}</span>
+                    <template v-else>{{ rowDetail(item) }}</template>
+                    <template v-if="queue === 'pending' && !selecting && !bookmark.isMobile" #trailing>
+                      <BButton
+                        type="secondary"
+                        icon-only
                         :disabled="locked || unresolved || loading"
-                        :aria-label="t('publicResources.batch.selectResource', { title: item.title })"
-                        @change="toggle(item)"
-                    /></div>
-                    <BButton class="moderation-row" :disabled="locked || loading" @click="rowAction(item, $event)"
-                      ><span class="moderation-type" :class="'is-' + item.kind"
-                        ><SvgIcon :src="icon.resource[item.kind]" size="22" /></span
-                      ><span class="moderation-row-copy"
-                        ><strong>{{ item.title }}</strong
-                        ><span>{{ item.authorName }} · V{{ item.revision }}</span
-                        ><small v-if="item.reason">{{ item.reason }}</small
-                        ><small v-else>{{
-                          t(
-                            item.ai
-                              ? item.ai.decision === 'pass'
-                                ? 'publicResources.aiPass'
-                                : 'publicResources.aiHold'
-                              : 'publicResources.flow.aiNotRun',
-                          )
-                        }}</small
-                        ><small v-if="failures.get(item.publicId)" class="moderation-row-error">{{
-                          t(
-                            failures.get(item.publicId) === 'PUBLIC_RESOURCE_VERSION_CONFLICT'
-                              ? 'publicResources.flow.reviewChanged'
-                              : publicResourceErrorKey(failures.get(item.publicId)!),
-                          )
-                        }}</small></span
-                      ></BButton
-                    >
-                    <BButton
-                      v-if="queue === 'pending'"
-                      class="moderation-approve-row"
-                      icon-only
-                      :disabled="locked || unresolved || loading"
-                      :aria-label="t('publicResources.flow.approveResource', { title: item.title })"
-                      :title="t('publicResources.approve')"
-                      @click="runReview([item], 'approve')"
-                      ><SvgIcon :src="icon.organize.check" size="20"
-                    /></BButton> </div
-                ></template>
+                        :aria-label="t('publicResources.flow.approveResource', { title: item.title })"
+                        :title="t('publicResources.approve')"
+                        @click="runReview([item], 'approve')"
+                        ><SvgIcon :src="icon.organize.check" size="17"
+                      /></BButton>
+                    </template>
+                  </PublicationRow>
+                </template>
               </BVirtualList>
-              <p v-else-if="!loading && !error" class="moderation-empty">{{ t('publicResources.reviewEmpty') }}</p>
-              <p v-if="moreError" class="moderation-error"
-                ><BButton @click="retryMore">{{ t('publicResources.retry') }}</BButton></p
-              >
+              <div v-if="moreError" class="moderation-message" role="alert">
+                <BButton type="secondary" @click="retryMore">{{ t('publicResources.retry') }}</BButton>
+              </div>
               <BPagination
                 v-if="queue !== 'pending' && total > 20"
+                class="moderation-pages"
                 :current="page"
                 :page-size="20"
                 :total="total"
                 @page-change="changePage"
               />
-              <p v-if="queue === 'pending'" class="moderation-list-hint">{{
-                t('publicResources.flow.reviewListHint')
-              }}</p>
-            </BCard>
-            <BCard v-if="!bookmark.isMobile" class="moderation-detail" padding="0"
-              ><BLoading :loading="detailLoading"
-                ><PublicResourceReviewPanel
-                  v-if="detail"
-                  :detail="detail"
-                  :report="selectedReport"
-                  :busy="locked || loading || unresolved"
-                  :published-view="queue === 'published'"
-                  compact
-                  integrated
-                  :ai-enabled="scope.caps.aiEnabled"
-                  @decision="startDecision"
-                /><p v-else class="moderation-empty">{{ t('publicResources.selectReview') }}</p></BLoading
-              ></BCard
-            >
+            </div>
+            <div v-if="!bookmark.isMobile" class="moderation-detail" :class="{ 'has-bar': barOpen }">
+              <component :is="Reader" />
+            </div>
           </div>
-          <p v-if="bookmark.isMobile && range.selecting" class="moderation-range-guide" role="status">{{
-            t(range.hintKey)
-          }}</p>
-          <div v-else-if="bookmark.isMobile && selected && !detailVisible" class="moderation-peek"
-            ><span>{{ selected.title }}</span
-            ><BButton type="text" @click="detailVisible = true">{{
-              t('publicResources.workspace.expandPreview')
-            }}</BButton></div
+          <PublicationActionBar
+            :open="barOpen"
+            :mobile="bookmark.isMobile"
+            :summary="
+              chosen.size
+                ? t('publicResources.batch.selected', { count: chosen.size })
+                : t('publicResources.manage.chooseHint')
+            "
+            :notice="notice"
+            :tone="unresolved || failures.size ? 'warning' : 'plain'"
+            :range="selecting && !unresolved ? range : undefined"
           >
-          <footer
-            v-if="queue === 'pending'"
-            class="moderation-actions"
-            role="toolbar"
-            :aria-label="t('publicResources.batch.actions')"
-            ><RangeSelectionHint :controller="range" />
-            <div class="moderation-summary" role="status" aria-live="polite"
-              ><strong>{{ summary }}</strong
-              ><small :class="{ 'is-selection-hint': !unresolved }">{{
-                t(unresolved ? 'publicResources.batch.unknown' : 'publicResources.flow.reviewSelectionHint')
-              }}</small></div
-            >
-            <RangeSelectionToggle v-if="bookmark.isMobile" :controller="range" />
-            <BButton v-else type="text" :disabled="locked || unresolved || !chosen.size" @click="clearSelection">{{
-              t('publicResources.batch.clear')
-            }}</BButton>
-            <div v-if="unresolved" class="moderation-batch-buttons"
-              ><BButton :disabled="locked" @click="checkResults">{{
+            <template v-if="selecting" #leading>
+              <BCheckbox
+                controlled
+                :checked="allSelected"
+                :indeterminate="someSelected && !allSelected"
+                :disabled="selectAllDisabled"
+                :aria-label="selectLabel"
+                :title="selectLabel"
+                @change="toggleAll"
+              />
+            </template>
+            <template v-if="unresolved">
+              <BButton type="secondary" :disabled="locked" @click="settle('reconcile')">{{
                 t('publicResources.batch.checkResults', { count: unknownRows.length })
-              }}</BButton
-              ><BButton v-if="retryableUnknown" type="primary" :disabled="locked" @click="retryUnconfirmed">{{
+              }}</BButton>
+              <BButton v-if="retryableUnknown" type="primary" :disabled="locked" @click="settle('retryUnconfirmed')">{{
                 t('publicResources.batch.retryUnconfirmed', { count: retryableUnknown })
-              }}</BButton></div
-            >
-            <div v-else class="moderation-batch-buttons"
-              ><BButton :disabled="locked || loading || !chosen.size" @click="openRejection([...chosen.values()])">{{
-                t('publicResources.flow.rejectSelected')
-              }}</BButton
-              ><BButton
+              }}</BButton>
+            </template>
+            <template v-else>
+              <BButton
+                type="secondary"
+                :disabled="locked || loading || !chosen.size"
+                @click="openRejection([...chosen.values()])"
+                >{{ t('publicResources.reject') }}</BButton
+              >
+              <BButton
                 type="primary"
                 :loading="batch.busy.value"
                 :disabled="locked || loading || !chosen.size"
                 @click="runReview([...chosen.values()], 'approve')"
-                >{{ t('publicResources.flow.approveSelected', { count: chosen.size }) }}</BButton
-              ></div
-            >
-          </footer>
+                >{{
+                  chosen.size
+                    ? t('publicResources.review.approveCount', { count: chosen.size })
+                    : t('publicResources.approve')
+                }}</BButton
+              >
+            </template>
+          </PublicationActionBar>
         </template>
       </section>
     </CommunityLayout>
     <BDrawer
       :open="bookmark.isMobile && detailVisible"
-      :title="t('publicResources.content')"
+      :title="
+        queue === 'pending'
+          ? t('publicResources.review.pendingCount', { count: total })
+          : queueOptions.find((option) => option.key === queue)?.label
+      "
       mobile-full-screen
       mobile-page-header
+      :close-label="t('publicResources.backList')"
       body-padding="0"
       :close-disabled="locked"
       @close="detailVisible = false"
-      ><BLoading :loading="detailLoading"
-        ><PublicResourceReviewPanel
-          v-if="detail"
-          :detail="detail"
-          :report="selectedReport"
-          :busy="locked || loading || unresolved"
-          :published-view="queue === 'published'"
-          compact
-          integrated
-          :ai-enabled="scope.caps.aiEnabled"
-          @decision="startDecision" /></BLoading
-    ></BDrawer>
+    >
+      <component :is="Reader" v-if="detailVisible" />
+    </BDrawer>
     <BModal
       v-model:visible="decisionVisible"
       :title="decisionTitle"
       :show-footer="false"
       width="var(--ui-layout-460, 460px)"
       :close-disabled="writer.busy.value"
-      ><div class="moderation-decision"
-        ><p>{{
-          decisionTargets.length
-            ? t('publicResources.batch.selected', { count: decisionTargets.length })
-            : decisionTarget?.title
-        }}</p
-        ><p v-if="decision === 'unlock'">{{ t('publicResources.unlockHint') }}</p
-        ><BInput
+    >
+      <div class="moderation-decision">
+        <p v-if="decisionTargets.length < 2" class="moderation-decision__title">{{
+          decisionTargets[0]?.title || decisionTarget?.title
+        }}</p>
+        <p v-if="decisionHint">{{ decisionHint }}</p>
+        <BInput
           v-if="requiresReason"
           v-model:value="reason"
           type="textarea"
           :maxlength="500"
           :placeholder="t('publicResources.reasonPlaceholder')"
           :aria-label="t('publicResources.authorReason')"
-        /><p v-if="decisionError" class="moderation-error" role="alert">{{ decisionError }}</p
-        ><BButton v-if="decisionStale" @click="refreshDecision">{{ t('publicResources.retry') }}</BButton
-        ><BButton
-          :type="['reject', 'remove', 'removeReport'].includes(decision) ? 'danger' : 'primary'"
-          :disabled="decisionStale || (requiresReason && !reason.trim())"
-          :loading="writer.busy.value"
-          @click="submitDecision"
-          >{{ decisionTitle }}</BButton
-        ></div
-      ></BModal
-    >
+        />
+        <p v-if="decisionError" class="moderation-row-error" role="alert">{{ decisionError }}</p>
+        <div class="moderation-decision__actions">
+          <BButton type="secondary" :disabled="writer.busy.value" @click="decisionVisible = false">{{
+            t('publicResources.cancel')
+          }}</BButton>
+          <BButton v-if="decisionStale" type="primary" @click="refreshDecision">{{
+            t('publicResources.retry')
+          }}</BButton>
+          <BButton
+            v-else
+            :type="requiresReason ? 'danger' : 'primary'"
+            :disabled="requiresReason && !reason.trim()"
+            :loading="writer.busy.value"
+            @click="submitDecision"
+            >{{ decisionLabel }}</BButton
+          >
+        </div>
+      </div>
+    </BModal>
   </main>
 </template>
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { onBeforeRouteLeave } from 'vue-router';
   import { useI18n } from 'vue-i18n';
   import { PUBLIC_RESOURCE_LIMITS } from '@lightnote/shared/public-resources';
@@ -299,14 +279,16 @@
   import { usePublicResourceScope } from '@/store/publicResourceScope';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { useRangeSelection } from '@/composables/useRangeSelection';
-  import { vRangeSelect as vRangeSelection } from '@/directives/rangeSelection';
+  import { useEscapeExit } from '@/composables/useEscapeExit';
   import { publicResourceErrorKey } from '@/utils/publicResourceErrors';
+  import { publicResourceDay } from '@/utils/publicResourceTime';
   import CommunityLayout from '@/components/community/CommunityLayout.vue';
   import CommunityNavigation from '@/components/community/CommunityNavigation.vue';
   import PublicResourceReviewPanel from '@/components/publicResources/PublicResourceReviewPanel.vue';
-  import RangeSelectionToggle from '@/components/resourceActions/RangeSelectionToggle.vue';
-  import RangeSelectionHint from '@/components/resourceActions/RangeSelectionHint.vue';
-  import BCard from '@/components/base/BasicComponents/BCard.vue';
+  import PublicationActionBar from '@/components/publicResources/PublicationActionBar.vue';
+  import PublicationFinder from '@/components/publicResources/PublicationFinder.vue';
+  import PublicationRow from '@/components/publicResources/PublicationRow.vue';
+  import BBatchToggle from '@/components/base/BasicComponents/BBatchToggle.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTabs from '@/components/base/BasicComponents/BTabs.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
@@ -314,14 +296,14 @@
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BVirtualList from '@/components/base/BasicComponents/BVirtualList.vue';
+  import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   defineProps<{ sectionOptions: { key: string; label: string }[] }>();
   const emit = defineEmits<{ section: [value: string] }>();
-  const { t } = useI18n(),
+  const { t, locale } = useI18n(),
     user = useUserStore(),
     bookmark = bookmarkStore(),
     writer = usePublicResourceWrite(),
@@ -346,6 +328,8 @@
     hasMore = ref(false),
     detailLoading = ref(false),
     detailVisible = ref(false),
+    selecting = ref(false),
+    appliedQuery = ref(false),
     error = ref('');
   const decision = ref(''),
     decisionVisible = ref(false),
@@ -361,8 +345,10 @@
       title: string;
       revision: number;
     } | null>(null);
-  const selectionError = ref('');
-  const lastAction = ref<'approve' | 'reject'>('approve');
+  const selectionError = ref(''),
+    /** The last batch result is shown until the reviewer changes the selection. */
+    resultOpen = ref(false),
+    headerRef = ref<HTMLElement | null>(null);
   const locked = computed(() => writer.busy.value || batch.busy.value || decisionVisible.value);
   const unknownRows = computed(() => batch.rows.value.filter((row) => row.state === 'unknown'));
   const unresolved = computed(() => unknownRows.value.length > 0);
@@ -370,7 +356,8 @@
   const failures = computed(
     () => new Map(batch.rows.value.filter((row) => row.state === 'failed').map((row) => [row.key, row.code])),
   );
-  const displayItems = computed(() => items.value.map((item) => ({ ...item, key: item.reportId || item.publicId })));
+  const rowKey = (item: ModerationQueueItem) => item.reportId || item.publicId;
+  const displayItems = computed(() => items.value.map((item) => ({ ...item, key: rowKey(item) })));
   const moderationByRow = computed(() => new Map(displayItems.value.map((item) => [item.key, item])));
   const selectionRange = computed(() => displayItems.value.slice(0, limit));
   const allSelected = computed(
@@ -382,24 +369,22 @@
       count: selectionRange.value.length,
     }),
   );
-  const summary = computed(() =>
-    batch.busy.value
-      ? t('publicResources.flow.reviewing')
-      : unresolved.value
-        ? t('publicResources.batch.unknownSummary', { count: unknownRows.value.length })
-        : failures.value.size
-          ? t('publicResources.flow.partial', {
-              done: batch.rows.value.filter((row) => row.state === 'success').length,
-              failed: failures.value.size,
-            })
-          : batch.rows.value.length
-            ? t(lastAction.value === 'approve' ? 'publicResources.flow.approved' : 'publicResources.flow.rejected', {
-                count: batch.rows.value.length,
-              })
-            : t('publicResources.batch.selected', { count: chosen.value.size }),
+  const selectAllDisabled = computed(
+    () => locked.value || unresolved.value || loading.value || !!error.value || !selectionRange.value.length,
   );
+  const barOpen = computed(() => selecting.value || unresolved.value);
+  const notice = computed(() => {
+    if (batch.busy.value) return t('publicResources.flow.reviewing');
+    if (unresolved.value) return t('publicResources.batch.unknownSummary', { count: unknownRows.value.length });
+    return selecting.value && resultOpen.value && failures.value.size
+      ? t('publicResources.flow.partial', {
+          done: batch.rows.value.length - failures.value.size,
+          failed: failures.value.size,
+        })
+      : '';
+  });
   const range = useRangeSelection({
-    active: () => canReview.value && queue.value === 'pending',
+    active: () => canReview.value && selecting.value,
     mobile: () => bookmark.isMobile,
     blocked: () => locked.value || loading.value || unresolved.value || !!error.value,
     groups: () => [{ id: 'default', keys: displayItems.value.map((item) => item.key) }],
@@ -419,25 +404,37 @@
   });
   const listRef = ref<InstanceType<typeof BVirtualList> | null>(null);
   const queueOptions = computed(() => [
-    { key: 'pending', label: t('publicResources.pendingQueue') },
+    { key: 'pending', label: t('publicResources.review.pending') },
     { key: 'published', label: t('publicResources.publicQueue') },
     { key: 'removed', label: t('publicResources.removedQueue') },
     { key: 'reports', label: t('publicResources.reports') },
   ]);
-  const kindOptions = computed(() =>
-    ['all', 'note', 'bookmark'].map((value) => ({ value, label: t('publicResources.' + value) })),
-  );
   const requiresReason = computed(() => ['reject', 'remove', 'removeReport'].includes(decision.value)),
-    decisionTitle = computed(() =>
+    decisionLabel = computed(() =>
       t('publicResources.' + ({ removeReport: 'remove' }[decision.value] || decision.value || 'reject')),
-    );
+    ),
+    decisionTitle = computed(() => {
+      const count = decisionTargets.value.length;
+      if (count) return t(`publicResources.review.${count > 1 ? 'rejectTitleCount' : 'rejectTitle'}`, { count });
+      return ['remove', 'removeReport'].includes(decision.value)
+        ? t('publicResources.review.removeTitle')
+        : decisionLabel.value;
+    }),
+    decisionHint = computed(() => {
+      if (decision.value === 'reject') return t('publicResources.review.rejectHint');
+      if (decision.value === 'unlock') return t('publicResources.unlockHint');
+      return requiresReason.value ? t('publicResources.review.removeHint') : '';
+    });
   let generation = 0,
     detailGeneration = 0,
     disposed = false,
+    fromTop = false,
+    lastAction: 'approve' | 'reject' = 'approve',
     applied = { status: 'pending', q: '', kind: 'all' };
   function applyRange(targets: ModerationQueueItem[], previous?: ReadonlySet<string>) {
     if (!addSelection(targets, previous)) return false;
-    if (targets.length) void select(targets[targets.length - 1], false);
+    resultOpen.value = false;
+    if (targets.length && !bookmark.isMobile) void select(targets[targets.length - 1]);
     return true;
   }
   function addSelection(targets: ModerationQueueItem[], previous?: ReadonlySet<string>) {
@@ -455,29 +452,55 @@
   function toggle(item: ModerationQueueItem) {
     if (locked.value || unresolved.value || loading.value) return;
     selectionError.value = '';
+    resultOpen.value = false;
     if (chosen.value.has(item.publicId)) chosen.value.delete(item.publicId);
     else if (!addSelection([item])) return;
-    void select(item, false);
+    if (!bookmark.isMobile) void select(item);
   }
   function toggleAll() {
-    if (locked.value || unresolved.value || loading.value) return;
+    if (selectAllDisabled.value) return;
+    resultOpen.value = false;
     if (allSelected.value) selectionRange.value.forEach((item) => chosen.value.delete(item.publicId));
     else addSelection(selectionRange.value);
   }
-  function clearSelection() {
-    if (locked.value || unresolved.value) return;
+  function stopSelecting() {
+    selecting.value = false;
     chosen.value.clear();
     selectionError.value = '';
     range.reset();
   }
-  function rowAction(item: ModerationQueueItem, event?: MouseEvent) {
-    if (locked.value || loading.value) return;
-    if (
-      (event?.shiftKey || range.selecting) &&
-      range.activate(item.reportId || item.publicId, 'default', !!event?.shiftKey)
-    )
-      return;
-    void select(item, false, true);
+  function toggleSelecting() {
+    if (locked.value || unresolved.value) return;
+    const next = !selecting.value;
+    stopSelecting();
+    batch.reset();
+    selecting.value = next;
+  }
+  function activate(item: ModerationQueueItem) {
+    if (selecting.value) toggle(item);
+    else if (!locked.value && !loading.value) void select(item, true, true);
+  }
+  function showPublished() {
+    queue.value = 'published';
+    reload();
+  }
+  function rowDetail(item: ModerationQueueItem) {
+    return [
+      item.authorName,
+      item.reason,
+      queue.value === 'pending' && item.isUpdate && t('publicResources.review.update'),
+      item.ai && t(item.ai.decision === 'pass' ? 'publicResources.aiPass' : 'publicResources.aiHold'),
+      publicResourceDay(item.createdAt, locale.value, true),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  function failureText(publicId: string) {
+    const code = failures.value.get(publicId);
+    if (!code) return '';
+    return t(
+      code === 'PUBLIC_RESOURCE_VERSION_CONFLICT' ? 'publicResources.flow.reviewChanged' : publicResourceErrorKey(code),
+    );
   }
   async function load(append = false) {
     if (
@@ -513,19 +536,25 @@
         if (!data.hasMore) break;
       }
       if (!latest) return;
+      // A handled resource leaves the queue, so reading continues with the one that took its place.
+      const key = selected.value && rowKey(selected.value),
+        position = fromTop ? 0 : items.value.findIndex((item) => rowKey(item) === key);
+      fromTop = false;
       total.value = latest.total;
       hasMore.value = latest.hasMore;
       page.value = latest.page || targetPage;
       items.value = append
-        ? [...new Map([...items.value, ...collected].map((item) => [item.reportId || item.publicId, item])).values()]
+        ? [...new Map([...items.value, ...collected].map((item) => [rowKey(item), item])).values()]
         : collected;
+      appliedQuery.value = !!applied.q || applied.kind !== 'all';
       // Explicit selections retain their revision/version until the reviewer reselects or rereads them.
       if (!append) {
-        const target =
-          items.value.find(
-            (item) => (item.reportId || item.publicId) === (selected.value?.reportId || selected.value?.publicId),
-          ) || items.value[0];
-        if (target) void select(target, false);
+        const reading = !bookmark.isMobile || detailVisible.value,
+          target =
+            reading &&
+            (items.value.find((item) => rowKey(item) === key) ||
+              items.value[Math.min(Math.max(position, 0), items.value.length - 1)]);
+        if (target) void select(target);
         else {
           selected.value = null;
           detail.value = null;
@@ -548,6 +577,7 @@
   function reload() {
     if (locked.value) return;
     page.value = 1;
+    fromTop = true;
     range.reset();
     listRef.value?.scrollToTop();
     void load();
@@ -601,6 +631,18 @@
     for (const row of batch.rows.value)
       if (row.state === 'success' || row.state === 'reused') chosen.value.delete(row.key);
     await load();
+    if (identity !== owner.value || disposed || unknownRows.value.length) return;
+    resultOpen.value = true;
+    if (failures.value.size) return;
+    // On phones the next submission's buttons are at the bottom, where messages appear by default.
+    message.open({
+      type: 'success',
+      placement: 'top',
+      content: t(`publicResources.review.${lastAction === 'approve' ? 'approvedCount' : 'rejectedCount'}`, {
+        count: batch.rows.value.length,
+      }),
+    });
+    stopSelecting();
   }
   async function runReview(targets: ModerationQueueItem[], action: 'approve' | 'reject', authorReason = '') {
     if (
@@ -613,7 +655,7 @@
     )
       return;
     const identity = owner.value;
-    lastAction.value = action;
+    lastAction = action;
     await batch.start(
       targets.map((item) => ({
         key: item.publicId,
@@ -627,14 +669,9 @@
     if (unknownRows.value.length) await batch.reconcile();
     await finishReview(identity);
   }
-  async function checkResults() {
+  async function settle(step: 'reconcile' | 'retryUnconfirmed') {
     const identity = owner.value;
-    await batch.reconcile();
-    await finishReview(identity);
-  }
-  async function retryUnconfirmed() {
-    const identity = owner.value;
-    await batch.retryUnconfirmed();
+    await batch[step]();
     await finishReview(identity);
   }
   function openRejection(targets: ModerationQueueItem[]) {
@@ -719,11 +756,22 @@
     decisionTarget.value = null;
     await load();
   }
-  watch(queue, () => {
-    chosen.value.clear();
-    selectionError.value = '';
-    range.reset();
-  });
+  const Reader = () =>
+    detail.value
+      ? h(PublicResourceReviewPanel, {
+          detail: detail.value,
+          report: selectedReport.value,
+          busy: locked.value || loading.value || unresolved.value,
+          mobile: bookmark.isMobile,
+          selecting: selecting.value,
+          publishedView: queue.value === 'published',
+          aiEnabled: scope.caps.aiEnabled,
+          failure: selecting.value ? '' : failureText(detail.value.publicId),
+          onDecision: startDecision,
+        })
+      : detailLoading.value && h(BLoading, { inline: true, loading: true, delayed: true });
+  useEscapeExit(() => selecting.value && !locked.value && !unresolved.value && !range.selecting, toggleSelecting);
+  watch(queue, stopSelecting);
   watch(
     owner,
     () => {
@@ -733,7 +781,7 @@
       detail.value = null;
       selected.value = null;
       selectedReport.value = null;
-      chosen.value.clear();
+      stopSelecting();
       total.value = 0;
       page.value = 1;
       error.value = '';
@@ -759,6 +807,12 @@
     refresh: load,
   });
   onBeforeRouteLeave(() => !locked.value);
+  // The active section comes last, so on phones the row starts scrolled to it.
+  onMounted(() => {
+    const tabs = headerRef.value?.querySelector<HTMLElement>('[role="tablist"]'),
+      active = tabs?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (tabs && active) tabs.scrollLeft = active.offsetLeft + active.offsetWidth - tabs.clientWidth;
+  });
   onBeforeUnmount(() => {
     disposed = true;
     generation++;
@@ -780,291 +834,213 @@
     height: 100%;
     min-height: 0;
   }
+  // 列表与正文各自滚动，宽屏也用满可用宽度。
+  .public-moderation :deep(.community-layout-main) {
+    max-width: none;
+    grid-template-rows: minmax(0, 1fr);
+  }
   .public-moderation :deep(.community-layout-content) {
     display: flex;
     min-height: 0;
-    padding: .ui-space(20px) [] .ui-space(24px) [];
+    padding: 0;
   }
   .public-moderation-main {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: .ui-space(12px) [];
     min-width: 0;
     min-height: 0;
-    flex: 1;
   }
-  h1 {
+  .moderation-header {
+    flex-shrink: 0;
+    padding: .ui-space(16px) [] .ui-space(24px) [] 0;
+  }
+  .moderation-header h1 {
+    margin: 0 0 .ui-space(8px) [];
     font-size: .ui-font(24px) [];
+    line-height: 1.4;
+  }
+  .moderation-header :deep(.tab-container),
+  .moderation-queues {
     margin: 0;
   }
-  .moderation-subtitle {
-    color: var(--desc-color);
+  .moderation-toolbar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: .ui-space(12px) [];
+    min-height: .ui-control(58px) [];
+    padding: 0 .ui-space(24px) [] 0 .ui-space(14px) [];
+    border-bottom: 1px solid var(--workspace-divider);
+  }
+  .moderation-tools {
+    display: flex;
+    align-items: center;
+    gap: .ui-space(8px) [];
+    min-width: 0;
+  }
+  .moderation-batch.is-placeholder {
+    opacity: 0;
+  }
+  .moderation-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 .ui-space(8px) [];
+    flex-shrink: 0;
+    padding: .ui-space(8px) [] .ui-space(24px) [];
+    border-bottom: 1px solid var(--workspace-divider);
+    color: var(--warning-color);
     font-size: .ui-font(13px) [];
-    line-height: 1.6;
-    margin: 0;
+    line-height: 1.7;
   }
   .moderation-workspace {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: .ui-space(18px) [];
+    grid-template-columns: clamp(.ui-layout(300px) [], 27vw, .ui-layout(390px) []) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     flex: 1;
     min-height: 0;
   }
-  .moderation-queue,
-  .moderation-detail {
-    .workspace-content-surface();
+  .moderation-queue {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    overflow: hidden;
-    border: 1px solid var(--workspace-border);
-    border-radius: 14px;
+    border-inline-end: 1px solid var(--workspace-divider);
   }
-  .moderation-detail :deep(.loader-container),
-  .moderation-detail :deep(.b-loading-content) {
-    height: 100%;
-    min-height: 0;
-  }
-  .moderation-list-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: .ui-space(14px) [] .ui-space(16px) [] .ui-space(8px) [];
-    gap: .ui-space(8px) [];
-  }
-  h2 {
-    margin: 0;
-    font-size: .ui-font(16px) [];
-  }
-  .moderation-list-heading span,
-  .moderation-select-line {
-    color: var(--desc-color);
-    font-size: .ui-font(12px) [];
-  }
-  .moderation-filters {
-    display: flex;
-    gap: .ui-space(8px) [];
-    padding: 0 .ui-space(16px) [] .ui-space(8px) [];
-  }
-  .moderation-filters > :first-child {
-    flex: 1;
+  .moderation-detail {
     min-width: 0;
-  }
-  .moderation-filters :deep(.b-select) {
-    width: .ui-layout(90px) [];
-  }
-  .moderation-select-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .ui-space(8px) [];
-    padding: 0 .ui-space(16px) [] .ui-space(10px) [];
-    border-bottom: 1px solid var(--workspace-divider);
-  }
-  .moderation-select-line small {
-    font-size: .ui-font(11px) [];
-    white-space: nowrap;
+    min-height: 0;
   }
   .moderation-list {
     flex: 1;
     min-height: 0;
-    padding: .ui-space(12px) [];
+    box-sizing: border-box;
+    padding: .ui-space(10px) [] .ui-space(12px) [] .ui-space(20px) [];
   }
-  .moderation-row-shell {
-    display: flex;
-    align-items: center;
-    gap: .ui-space(6px) [];
-    border: 1px solid var(--workspace-border);
-    border-radius: 10px;
-    padding: 0 .ui-space(8px) [];
+  // 悬浮栏不占文档流，滚动到底时最后一项仍要完整露出。
+  .moderation-list.has-bar {
+    padding-bottom: .ui-space(96px) [];
   }
-  .moderation-row-shell.is-chosen {
-    background: var(--workspace-purple-selected);
+  .moderation-detail.has-bar {
+    --publication-reading-inset: .ui-space(96px) [];
   }
-  .moderation-row-shell.is-current {
-    border-color: var(--workspace-purple-text);
-    box-shadow: inset .ui-space(2px) [] 0 var(--workspace-purple-text);
-  }
-  .moderation-row {
-    height: auto;
-    min-height: .ui-control(80px) [];
-    white-space: normal;
-    line-height: 1.5;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: .ui-space(10px) [];
-    flex: 1;
-    min-width: 0;
-    padding: .ui-space(10px) [] .ui-space(6px) [];
-    text-align: left;
-    background: transparent;
-    border: 0;
-  }
-  .moderation-row:hover {
-    background: transparent;
-  }
-  .moderation-row-copy {
-    display: flex;
-    flex-direction: column;
-    gap: .ui-space(3px) [];
-    min-width: 0;
-  }
-  .moderation-row strong {
-    font-size: .ui-font(14px) [];
-    overflow-wrap: anywhere;
-    color: var(--text-color);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .moderation-row-copy > span,
-  .moderation-row small {
-    color: var(--desc-color);
-    font-size: .ui-font(11px) [];
-    overflow-wrap: anywhere;
-  }
-  .moderation-type {
-    color: var(--resource-bookmark-color);
-    background: var(--workspace-purple-selected);
-    width: .ui-control(32px) [];
-    height: .ui-control(36px) [];
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .moderation-pages {
     flex-shrink: 0;
-  }
-  .moderation-type.is-note {
-    color: var(--resource-note-color);
-    background: var(--workspace-note-selected);
-  }
-  .moderation-check,
-  .moderation-approve-row {
-    flex-shrink: 0;
-  }
-  .moderation-approve-row {
-    color: var(--success-color);
-  }
-  .moderation-list-hint {
-    font-size: .ui-font(11px) [];
-    color: var(--desc-color);
-    padding: .ui-space(8px) [] .ui-space(16px) [];
+    padding: .ui-space(8px) [] .ui-space(12px) [];
     border-top: 1px solid var(--workspace-divider);
-    margin: 0;
   }
-  .moderation-empty {
-    color: var(--desc-color);
-    text-align: center;
-    padding: .ui-space(24px) [];
-    line-height: 1.7;
-  }
-  .moderation-error,
-  .moderation-row .moderation-row-error {
+  .moderation-row-error {
     color: var(--warning-color);
-    font-size: .ui-font(12px) [];
+  }
+  .moderation-message {
     margin: 0;
+    padding: .ui-space(96px) [] .ui-space(24px) [];
+    color: var(--desc-color);
+    font-size: .ui-font(13px) [];
+    line-height: 1.7;
+    text-align: center;
+  }
+  .moderation-message h2 {
+    margin: 0;
+    color: var(--text-color);
+    font-size: .ui-font(16px) [];
+  }
+  .moderation-message p {
+    margin: 0;
+  }
+  .moderation-message .b_btn {
+    margin: .ui-space(16px) [] auto 0;
+  }
+  .moderation-queue > .moderation-message {
+    padding-block: .ui-space(8px) [];
   }
   .moderation-decision {
     display: flex;
     flex-direction: column;
-    gap: .ui-space(16px) [];
-  }
-  .moderation-actions {
-    position: relative;
-    display: flex;
-    align-items: center;
     gap: .ui-space(12px) [];
-    flex-shrink: 0;
-    border: 1px solid var(--workspace-border);
-    border-radius: 12px;
-    padding: .ui-space(12px) [] .ui-space(16px) [];
-    background: var(--workspace-content);
-  }
-  .moderation-summary {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-    gap: .ui-space(2px) [];
     font-size: .ui-font(14px) [];
+    line-height: 1.7;
   }
-  .moderation-summary small {
-    color: var(--desc-color);
-    font-size: .ui-font(11px) [];
-  }
-  .moderation-batch-buttons {
-    display: flex;
-    gap: .ui-space(8px) [];
-  }
-  .moderation-peek,
-  .moderation-range-guide {
-    flex-shrink: 0;
-    border: 1px solid var(--workspace-border);
-    border-radius: 10px;
-    padding: .ui-space(8px) [] .ui-space(12px) [];
-    font-size: .ui-font(12px) [];
+  .moderation-decision p {
     margin: 0;
+    overflow-wrap: anywhere;
   }
-  .moderation-peek {
+  .moderation-decision__title {
+    font-weight: 600;
+  }
+  .moderation-decision__actions {
     display: flex;
-    align-items: center;
+    justify-content: flex-end;
+    gap: .ui-space(10px) [];
+    margin-top: .ui-space(4px) [];
+  }
+  .is-mobile .moderation-header {
+    padding: .ui-space(4px) [] .ui-space(16px) [] 0;
+  }
+  .is-mobile .moderation-header :deep(.tab-container) {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .is-mobile .moderation-header :deep(.tab) {
+    flex-shrink: 0;
+  }
+  .is-mobile .moderation-toolbar {
+    flex-direction: column;
+    align-items: stretch;
     gap: .ui-space(8px) [];
+    padding: .ui-space(10px) [] .ui-space(16px) [] .ui-space(6px) [];
+    border-bottom: 0;
   }
-  .moderation-peek > span {
+  // 进入批量后「批量」按钮收起，行高不变，列表不会上移。
+  .is-mobile .moderation-tools {
+    min-height: .ui-control(44px) [];
+  }
+  .is-mobile .moderation-tools > .publication-finder {
     flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
-  .moderation-range-guide {
-    border-color: var(--workspace-purple-text);
-    color: var(--workspace-purple-text);
+  .is-mobile .moderation-tools > .b_btn {
+    flex-shrink: 0;
+    min-height: .ui-control(44px) [];
+    margin-inline-end: calc(0px - .ui-space(8px) []);
   }
-  .is-mobile :deep(.community-layout-content) {
-    padding: .ui-space(12px) [];
+  .is-mobile .moderation-queues :deep(.tab) {
+    flex: 1;
+    min-height: .ui-control(44px) [];
+    justify-content: center;
+  }
+  .moderation-selection {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: .ui-control(44px) [];
+  }
+  .moderation-selection .b_btn {
+    min-height: .ui-control(44px) [];
+    justify-self: start;
+    padding-inline: .ui-space(4px) [];
+  }
+  .moderation-selection .b_btn:last-child {
+    justify-self: end;
+  }
+  .is-mobile .moderation-notice {
+    padding-inline: .ui-space(16px) [];
   }
   .is-mobile .moderation-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
-  .is-mobile .moderation-filters > .b_btn {
-    display: none;
+  .is-mobile .moderation-queue {
+    border: 0;
   }
-  .is-mobile .moderation-actions {
-    flex-wrap: wrap;
-    padding: .ui-space(10px) [];
-    gap: .ui-space(8px) [];
+  .is-mobile .moderation-list {
+    padding-inline: .ui-space(6px) [];
   }
-  .is-mobile .moderation-batch-buttons {
-    width: 100%;
-  }
-  .is-mobile .moderation-batch-buttons > .b_btn {
-    flex: 1;
-    min-height: .ui-control(44px) [];
-    height: auto;
-    white-space: normal;
-    line-height: 1.5;
-  }
-  .is-mobile .moderation-row-shell {
-    gap: .ui-space(2px) [];
-    padding-inline: .ui-space(4px) [];
-  }
-  .is-mobile .moderation-approve-row,
-  .is-mobile .moderation-check :deep(.b-checkbox) {
-    width: .ui-control(44px) [];
-    height: .ui-control(44px) [];
-    justify-content: center;
-  }
-  .is-mobile .moderation-row strong {
-    font-size: .ui-font(13px) [];
-  }
-  .is-mobile .moderation-type {
-    display: none;
-  }
-  .is-mobile .moderation-summary .is-selection-hint {
-    display: none;
+  // 弹窗挂在页面之外，不能依赖页面上的手机类名。
+  @media (max-width: 767px) {
+    .moderation-decision__actions .b_btn {
+      flex: 1;
+      height: .ui-control(44px) [];
+    }
   }
 </style>
