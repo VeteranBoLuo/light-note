@@ -30,7 +30,9 @@ const growthPageSource = source('src/view/growth/GrowthPage.vue');
 const tabsSource = source('src/components/base/BasicComponents/BTabs.vue');
 const navigationRightAreaSource = source('src/components/home/navigation/RightArea.vue');
 const mobileTopBarSource = source('src/components/mobile/MobileTopBar.vue');
-const opinionSource = source('src/components/personCenter/opinions/OpinionPanel.vue');
+const opinionSource = ['OpinionsPage', 'OpinionCompose', 'OpinionRecords', 'OpinionThread', 'OpinionDetailState']
+  .map((name) => source(`src/components/personCenter/opinions/${name}.vue`))
+  .join('\n');
 const passwordDialogSource = source('src/components/personCenter/myInfo/PassConfigDlg.vue');
 
 describe('mobile personal center experience', () => {
@@ -838,8 +840,8 @@ describe('mobile personal center experience', () => {
   it('uses the mobile feedback composition and B components without native controls', () => {
     expect(opinionSource).toContain('<MobileNoticeStrip');
     expect(opinionSource).toContain('<MobileStickyActionBar');
-    expect(opinionSource).toContain('opinionData.content.trim().length >= 6');
-    expect(opinionSource).toContain(':maxlength="500"');
+    expect(opinionSource).toContain('contentLength.value >= OPINION_CONTENT_MIN_LENGTH');
+    expect(opinionSource).toContain(':maxlength="OPINION_CONTENT_MAX_LENGTH"');
     expect(opinionSource).not.toMatch(/<(?:button|input|select|textarea|svg)\b/i);
   });
 });

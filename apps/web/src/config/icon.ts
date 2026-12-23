@@ -881,6 +881,13 @@ export default {
       'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik0xMCAyaDRhMiAyIDAgMCAxIDIgMnYyaDRhMiAyIDAgMCAxIDIgMnYxMWEyIDIgMCAwIDEtMiAySDRhMiAyIDAgMCAxLTItMlY4YzAtMS4xMS44OS0yIDItMmg0VjRjMC0xLjExLjg5LTIgMi0ybTQgNFY0aC00djJ6Ii8+PC9zdmc+',
   },
 
+  opinion: {
+    bug: achievementGlyph(
+      '<path d="M10.3 4.3 3.1 17a2 2 0 0 0 1.7 3h14.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0ZM12 9v4M12 16.5h.01"/>',
+    ),
+    send: achievementGlyph('<path d="M20.5 3.5 10 14M20.5 3.5 14 20.5 10 14l-6.5-4 17-6.5Z"/>'),
+  },
+
   coBuild: {
     board:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M9 21h6v-1.5H9zm3-19a7 7 0 0 0-4.3 12.52c.8.62 1.3 1.38 1.3 2.23V18h6v-1.25c0-.85.5-1.61 1.3-2.23A7 7 0 0 0 12 2m3.08 11.34C13.98 14.2 13.5 15.3 13.5 16.5h-3c0-1.2-.48-2.3-1.58-3.16A5.5 5.5 0 1 1 15.08 13.34"/></svg>',

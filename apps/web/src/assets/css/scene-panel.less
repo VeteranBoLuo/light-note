@@ -1,0 +1,109 @@
+// 带插画头图的整页面板，意见反馈与共建轻笺共用。用 reference 导入，不生成全局选择器。
+// 页面用 --scene-image 提供插画；这里只管渐变底、面板外框、头图和手机上接在头图下方的白色面板。
+@import (reference) './workspace-surfaces.less';
+
+.scene-wash() {
+  --scene-wash: linear-gradient(105deg, #eeecff, #f1edfd 52%, #fbf1ea);
+  // 渐变底比白底暗，副文字相应加深才够清楚。
+  --scene-muted: #5c5d6e;
+}
+.scene-wash-night() {
+  --scene-wash: linear-gradient(105deg, #37334c, #38334a 52%, #3a343e);
+  --scene-muted: #b9b8c8;
+}
+// 小标题和名字的字重。移动端把 700 以下都显示成常规，在那里用粗体保持层次。
+.scene-strong() {
+  --scene-strong: 600;
+
+  html.light-note-mobile-rendering & {
+    --scene-strong: 700;
+  }
+}
+.scene-panel() {
+  .workspace-content-surface();
+  box-sizing: border-box;
+  border: 1px solid var(--workspace-border);
+  border-radius: 20px;
+  box-shadow: var(--surface-raised-shadow);
+}
+.scene-hero() {
+  position: relative;
+  flex: none;
+  background: var(--scene-wash);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    background: var(--scene-image) right bottom / var(--ui-layout-640, 640px) auto no-repeat;
+    pointer-events: none;
+  }
+  > * {
+    position: relative;
+  }
+  h1 {
+    margin: 0;
+    font-size: var(--ui-font-30, 30px);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  p {
+    margin: var(--ui-space-8, 8px) 0 0;
+    color: var(--scene-muted);
+    line-height: 1.6;
+  }
+}
+.scene-hero-desktop() {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--ui-layout-156, 156px);
+  padding: 0 var(--ui-space-40, 40px);
+}
+// 窗口较矮时压缩头图，把高度留给内容；插画整体缩小，不裁掉主体。
+.scene-hero-short() {
+  height: var(--ui-layout-116, 116px);
+
+  &::before {
+    background-size: auto 100%;
+  }
+}
+// 手机上导航栏与头图共用同一块渐变，插画随屏宽缩放，左侧渐隐避开文字。
+.scene-hero-mobile(@art-width) {
+  height: var(--ui-layout-104, 104px);
+  padding: var(--ui-space-14, 14px) var(--ui-space-16, 16px) 0;
+  box-sizing: border-box;
+  background: transparent;
+
+  &::before {
+    // 底部多出的一截由白色面板的圆角盖住。
+    bottom: calc(0px - var(--ui-space-20, 20px));
+    width: 72%;
+    background-size: @art-width auto;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 27%);
+    mask-image: linear-gradient(90deg, transparent, #000 27%);
+  }
+  strong {
+    display: block;
+    font-size: var(--ui-font-22, 22px);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  p {
+    max-width: 46%;
+    margin-top: var(--ui-space-2, 2px);
+    font-size: var(--ui-font-13, 13px);
+  }
+}
+.scene-sheet() {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding: var(--ui-space-18, 18px) var(--ui-space-16, 16px) 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--workspace-content);
+}

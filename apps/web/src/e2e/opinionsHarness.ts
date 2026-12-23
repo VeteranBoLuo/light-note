@@ -3,7 +3,7 @@ import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import feedbackScreenshot from '@/assets/img/help/bookmark_mg.jpg';
-import OpinionsPage from '@/components/personCenter/opinions/OpinionsMobile.vue';
+import OpinionsPage from '@/components/personCenter/opinions/OpinionsPage.vue';
 import BViewer from '@/components/base/Viewer/BViewer.vue';
 import { bookmarkStore, useUserStore } from '@/store';
 import { applyUiDensity } from '@/composables/useUiDensity';
@@ -25,7 +25,7 @@ const items =
         {
           id: 'feedback-1',
           userId: 'fixture-user',
-          type: lang === 'zh-CN' ? '功能故障' : 'Function Fault',
+          type: '遇到问题',
           content:
             lang === 'zh-CN'
               ? '在书签管理页修改标签后，列表没有立即更新，需要刷新页面才能看到结果。'
@@ -72,10 +72,11 @@ request.defaults.adapter = async (config) => {
       failed = true;
       status = 500;
     }
+    const matched = body.filters?.opinionId ? items.filter((item) => item.id === body.filters.opinionId) : items;
     const offset = ((body.currentPage || 1) - 1) * (body.pageSize || 20);
     data = {
-      items: items.slice(offset, offset + (body.pageSize || 20)),
-      total: items.length,
+      items: structuredClone(matched.slice(offset, offset + (body.pageSize || 20))),
+      total: matched.length,
       summary: {
         pendingTotal: items.filter((item) => item.status === 'pending').length,
         repliedTotal: items.filter((item) => item.status === 'replied').length,
@@ -108,6 +109,7 @@ request.defaults.adapter = async (config) => {
     }
     data = { affectedRows };
   }
+  if (url.endsWith('/direct/contact')) data = { userPublicId: 'developer' };
   return {
     data: { status, data, msg: status === 200 ? '' : '暂时无法完成，请重试' },
     status: 200,
@@ -122,16 +124,37 @@ document.getElementById('app')!.style.cssText = 'width:100%;height:100vh';
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
-    { path: '/opinions', component: OpinionsPage },
+    { path: '/opinions', name: 'opinions', component: OpinionsPage },
+    { path: '/co-build', component: { template: '<div>CoBuild</div>' } },
+    { path: '/personCenter', component: { template: '<div>PersonCenter</div>' } },
+    { path: '/community/chat', component: { template: '<div>Chat</div>' } },
     { path: '/home', component: { template: '<div>Home</div>' } },
   ],
 });
-const app = createApp({ render: () => h('div', [h(RouterView), bookmark.viewerKey ? h(BViewer) : null]) });
+// 桌面端留出共享顶部导航的位置，与正式页面的可用高度一致。
+const app = createApp({
+  render: () =>
+    h(
+      'div',
+      {
+        style: {
+          height: '100%',
+          boxSizing: 'border-box',
+          paddingTop: bookmark.isMobile ? 0 : 'var(--ui-layout-60, 60px)',
+        },
+      },
+      [h(RouterView), bookmark.viewerKey ? h(BViewer) : null],
+    ),
+});
 app.use(createPinia());
 app.use(createI18n({ legacy: false, locale: lang, messages: { 'zh-CN': zh, 'en-US': en } }));
 app.use(router);
 const bookmark = bookmarkStore();
-useUserStore().$patch({ id: 'fixture-user', role: 'user', unreadOpinionReplyTotal: state === 'unread' ? 1 : 0 });
+useUserStore().$patch({
+  id: 'fixture-user',
+  role: params.get('role') === 'visitor' ? 'visitor' : 'user',
+  unreadOpinionReplyTotal: state === 'unread' ? 1 : 0,
+});
 function syncViewport() {
   bookmark.screenWidth = innerWidth;
   applyUiDensity(params.get('density'), bookmark.isMobileDevice);
@@ -143,9 +166,15 @@ function syncViewport() {
 syncViewport();
 window.addEventListener('resize', syncViewport);
 globalDirect(app);
-await router.push({ path: '/opinions', query: params.get('tab') === 'history' ? { tab: 'history' } : {} });
+await router.push({
+  path: '/opinions',
+  query: {
+    ...(params.get('tab') === 'history' ? { tab: 'history' } : {}),
+    ...(params.get('opinionId') ? { opinionId: params.get('opinionId') } : {}),
+  },
+});
 await router.isReady();
 app.mount('#app');
 Object.assign(window, {
-  opinionFixture: { calls, setDensity: (value: string) => applyUiDensity(value, bookmark.isMobileDevice) },
+  opinionFixture: { calls, router, setDensity: (value: string) => applyUiDensity(value, bookmark.isMobileDevice) },
 });

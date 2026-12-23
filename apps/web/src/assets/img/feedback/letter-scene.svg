@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" preserveAspectRatio="xMaxYMax slice">
+<defs>
+<linearGradient id="h1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d3fb"/><stop offset="1" stop-color="#e9e6fd"/></linearGradient>
+<linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9aff5"/><stop offset="1" stop-color="#d3ccfa"/></linearGradient>
+<linearGradient id="h3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f84ea"/><stop offset="1" stop-color="#a79df1"/></linearGradient>
+<radialGradient id="sun"><stop offset="0" stop-color="#ffe3c2"/><stop offset="1" stop-color="#fbc79b"/></radialGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ffe6cc" stop-opacity=".9"/><stop offset="1" stop-color="#ffe6cc" stop-opacity="0"/></radialGradient>
+<linearGradient id="env" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d73ee"/><stop offset="1" stop-color="#5b54e5"/></linearGradient>
+<linearGradient id="fl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9289f4"/><stop offset="1" stop-color="#776cee"/></linearGradient>
+<linearGradient id="fr" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b81f2"/><stop offset="1" stop-color="#6d63ea"/></linearGradient>
+<linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a59df8"/><stop offset="1" stop-color="#8479f0"/></linearGradient>
+<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".42" stop-color="#fff"/></linearGradient>
+<mask id="m"><rect width="640" height="180" fill="url(#fade)"/></mask>
+<filter id="s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#3d3594" flood-opacity=".28"/></filter>
+<filter id="s2" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#3d3594" flood-opacity=".2"/></filter>
+</defs>
+<g mask="url(#m)">
+<circle cx="520" cy="66" r="78" fill="url(#glow)"/><circle cx="520" cy="66" r="27" fill="url(#sun)"/>
+<path d="M0 132 70 104 128 122 206 78 262 108 330 66 398 106 462 76 530 112 590 84 640 104V180H0Z" fill="url(#h1)"/>
+<path d="M206 78 262 108 236 112 214 96ZM330 66 398 106 362 104 338 86ZM462 76 530 112 494 110 470 94Z" fill="#fff" opacity=".45"/>
+<path d="M0 156Q90 118 178 140T344 128T500 134T640 118V180H0Z" fill="url(#h2)"/>
+<path d="M0 180Q120 150 250 163T470 154T640 146V180Z" fill="url(#h3)"/>
+<g fill="#6b61d8"><path d="m556 154 8-26 8 26ZM574 152l6-19 6 19ZM604 150l9-29 9 29Z"/></g><g fill="#7d73e4"><path d="m232 162 6-19 6 19ZM248 163l5-14 5 14Z"/></g>
+</g>
+<g transform="translate(-14 26)"><path d="M436 72C462 40 492 92 470 98 446 104 456 52 520 40 540 36 556 36 572 38" fill="none" stroke="#8479f0" stroke-width="1.6" stroke-dasharray="4 5" stroke-linecap="round"/>
+<g filter="url(#s2)"><path d="M574 42 628 14 608 60 594 47Z" fill="#fff"/><path d="M628 14 594 47 591 62 601 53.5Z" fill="#a59df8"/><path d="M574 42 628 14 594 47Z" fill="#eeecff"/></g></g>
+<g filter="url(#s)" transform="rotate(-5 380 108)">
+<path d="M316 84 380 38 444 84V152a8 8 0 0 1-8 8H324a8 8 0 0 1-8-8Z" fill="url(#env)"/>
+<rect x="328" y="50" width="104" height="92" rx="6" fill="#fff"/>
+<rect x="340" y="63" width="42" height="6" rx="3" fill="#8479f0"/><rect x="340" y="76" width="80" height="4.5" rx="2.2" fill="#dcd8fb"/><rect x="340" y="86" width="72" height="4.5" rx="2.2" fill="#dcd8fb"/><rect x="340" y="96" width="50" height="4.5" rx="2.2" fill="#dcd8fb"/>
+<circle cx="414" cy="65" r="6" fill="#fbc79b"/>
+<path d="M316 86 372 124 320 158a8 8 0 0 1-4-6Z" fill="url(#fl)"/><path d="M444 86 388 124 440 158a8 8 0 0 0 4-6Z" fill="url(#fr)"/>
+<path d="M319 157 372 119Q380 113 388 119L441 157Q439 160 436 160H324Q321 160 319 157Z" fill="url(#fb)"/>
+</g>
+<g fill="#fff" opacity=".9"><path d="m300 48 2.4 6.6L309 57l-6.600 2.400L300 66l-2.400-6.600L291 57l6.600-2.400Z"/><path d="m462 118 1.800 4.700 4.700 1.800-4.700 1.800-1.800 4.700-1.800-4.700-4.700-1.800 4.700-1.800Z"/></g>
+</svg>

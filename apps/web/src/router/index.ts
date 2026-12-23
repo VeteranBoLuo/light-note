@@ -24,6 +24,7 @@ import inboxRouter from '@/router/modules/inbox.ts';
 import organizeRouter from '@/router/modules/organize.ts';
 import todoCreateRouter from '@/router/modules/todoCreate.ts';
 import coBuildRouter from '@/router/modules/coBuild.ts';
+import opinionsRouter from '@/router/modules/opinions.ts';
 import communityChatRouter, { communityRoutes } from '@/router/modules/communityChat.ts';
 import toolboxRouter from '@/router/modules/toolbox.ts';
 import { getRuntimeApplicationEntryPath } from '@/utils/appEntry.ts';
@@ -95,6 +96,7 @@ export const routes: RouteRecordRaw[] = [
       ...communityRoutes,
       ...toolboxRouter,
       ...coBuildRouter,
+      opinionsRouter,
       ...securityCenterRouter,
       notificationsRouter,
       notificationCenterRouter,

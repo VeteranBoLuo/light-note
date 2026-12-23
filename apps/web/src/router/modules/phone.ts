@@ -18,16 +18,6 @@ const phoneRouter: RouteRecordRaw[] = [
       requireAuth: true,
       roles: ALL_ROLES,
     },
-    path: '/opinions',
-    name: 'opinions',
-    component: () => import('@/components/personCenter/opinions/OpinionsMobile.vue'),
-  },
-  {
-    meta: {
-      keepAlive: true,
-      requireAuth: true,
-      roles: ALL_ROLES,
-    },
     path: '/myInfo',
     name: 'myInfo',
     component: () => import('@/components/personCenter/myInfo/MyInfoMobile.vue'),

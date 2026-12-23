@@ -12,9 +12,10 @@ const browser = await chromium.launch({
 });
 fs.mkdirSync(output, { recursive: true });
 const errors = [];
-const metrics = [];
-let scenarios = 0;
+const scenarios = [];
 const imageBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8T8AAAAASUVORK5CYII=';
+const imageFile = { name: 'screenshot.png', mimeType: 'image/png', buffer: Buffer.from(imageBase64, 'base64') };
+
 async function open(width = 1440, params = {}, height = 900) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -22,141 +23,164 @@ async function open(width = 1440, params = {}, height = 900) {
   await page.route(`${origin}/api/**`, (route) => route.abort());
   const query = new URLSearchParams({ ...params, ...(width < 768 ? { renderProfile: 'mobile' } : {}) });
   await page.goto(`${origin}/e2e/opinions.html?${query}`);
-  await page.locator('.opinion-panel').waitFor();
-  if (params.tab === 'history' && !['empty', 'error'].includes(params.state))
-    await page.locator('.opinion-history-entry').first().waitFor();
+  await page.locator('.opinion-page').waitFor();
   return page;
 }
+const scenario = (name, run) => scenarios.push({ name, run });
 const calls = (page, endpoint) =>
   page.evaluate((endpoint) => window.opinionFixture.calls.filter((call) => call.url.endsWith(endpoint)), endpoint);
+const location = (page) => page.evaluate(() => window.opinionFixture.router.currentRoute.value.fullPath);
+const waitLocation = (page, expected) =>
+  page.waitForFunction((value) => window.opinionFixture.router.currentRoute.value.fullPath === value, expected);
+const shot = async (page, name) => {
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(output, `${name}.png`) });
+};
 async function assertFits(page) {
-  const layout = await page.evaluate(() => {
-    const root = document.querySelector('.opinion-panel');
-    const rect = root.getBoundingClientRect();
-    return {
-      left: rect.left,
-      right: rect.right,
-      width: innerWidth,
-      scroll: root.scrollWidth,
-      client: root.clientWidth,
-    };
-  });
-  assert(layout.left >= 0 && layout.right <= layout.width + 1, JSON.stringify(layout));
-  assert(layout.scroll <= layout.client + 1, `horizontal overflow: ${JSON.stringify(layout)}`);
-}
-
-async function checkPasteArea(page) {
-  const target = page.locator('.opinion-paste-target');
-  let chooserCount = 0;
-  const countChooser = () => {
-    chooserCount++;
-  };
-  page.on('filechooser', countChooser);
-  await target.click();
-  assert.equal(await target.evaluate((el) => document.activeElement === el), true);
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Space');
-  await page.keyboard.type('This area only accepts images');
-  assert.equal(await target.textContent(), '');
-  await target.click({ button: 'right' });
-  await page.keyboard.press('Escape');
-  assert.equal(await target.evaluate((el) => document.activeElement === el), true);
-  assert.equal(chooserCount, 0, 'clicking the paste area must not open a file chooser');
-  await target.evaluate((el, base64) => {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }));
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
-  }, imageBase64);
-  await page.locator('.opinion-image').waitFor();
-  assert.equal(await page.locator('.opinion-paste-description').count(), 1);
-  await page.locator('.opinion-image__remove').click();
-  const chooserReady = page.waitForEvent('filechooser');
-  await page.locator('.opinion-upload-trigger').click();
-  const chooser = await chooserReady;
-  assert.equal(chooserCount, 1, 'the explicit choose-images button must open the file chooser once');
-  await chooser.setFiles({ name: 'selected.png', mimeType: 'image/png', buffer: Buffer.from(imageBase64, 'base64') });
-  assert.equal(
-    await target.evaluate((el) => document.activeElement === el),
-    false,
-    'file selection must keep focus separate from pasting',
+  const overflow = await page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll('.opinion-page, .opinion-page *')]
+      .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+      .filter((el) => el === document.documentElement || /auto|scroll/.test(getComputedStyle(el).overflowX))
+      .map((el) => `${el.className}: ${el.scrollWidth} > ${el.clientWidth}`),
   );
-  await page.locator('.opinion-image').waitFor();
-  await page.locator('.opinion-image__remove').click();
-  page.off('filechooser', countChooser);
-  await page.locator('h1').click();
+  assert.deepEqual(overflow, [], 'horizontal overflow');
+}
+async function assertInView(page, selector, height) {
+  const rect = await page.locator(selector).boundingBox();
+  assert(
+    rect && rect.y >= 0 && rect.y + rect.height <= height + 1,
+    `${selector} is not visible: ${JSON.stringify(rect)}`,
+  );
+  return rect;
 }
 
-try {
-  for (const width of [1440, 390, 320]) {
-    for (const theme of ['day', 'night']) {
-      for (const density of width === 1440 ? ['small', 'standard', 'large'] : ['large']) {
-        for (const tab of ['form', 'history']) {
-          const page = await open(width, { theme, density, tab });
-          await assertFits(page);
-          if (tab === 'form') {
-            const submit = page.locator('.opinion-compose [type=submit]');
-            assert.equal(await submit.isDisabled(), true);
-            const rect = await submit.boundingBox();
-            assert(rect && rect.y + rect.height <= 900, `submit not visible: ${width} ${density}`);
-            if (width < 768) {
-              assert.equal(await page.locator('html').getAttribute('data-density'), 'standard');
-              assert(rect.height >= 44);
-            } else {
-              await checkPasteArea(page);
-            }
-          } else {
-            assert.equal(await page.locator('.opinion-history-entry').count(), 2);
-            assert.equal(await page.locator('.opinion-mobile-actions').count(), 0);
-            const reply = page.locator('.opinion-reply p');
-            assert.equal(await reply.evaluate((el) => getComputedStyle(el).webkitLineClamp), 'none');
-          }
-          await page.waitForTimeout(350);
-          await page.screenshot({ path: path.join(output, `${width}-${theme}-${density}-${tab}.png`) });
-          await page.close();
-          scenarios++;
-        }
-      }
+// 尺寸、主题和密度：提交按钮始终可见，页面没有横向滚动。
+for (const [width, height, density, locale] of [
+  [1440, 900, 'small', 'zh-CN'],
+  [1440, 900, 'standard', 'zh-CN'],
+  [1440, 900, 'large', 'en-US'],
+  [1280, 720, 'large', 'zh-CN'],
+  [800, 1000, 'standard', 'en-US'],
+  [390, 844, 'large', 'zh-CN'],
+  [320, 568, 'large', 'en-US'],
+]) {
+  for (const theme of ['day', 'night']) {
+    scenario(`compose ${width} ${density} ${theme}`, async () => {
+      const page = await open(width, { theme, density, locale }, height);
+      await assertFits(page);
+      const submit = page.locator('.opinion-compose [type=submit]');
+      assert.equal(await submit.isDisabled(), true);
+      const rect = await assertInView(page, '.opinion-compose [type=submit]', height);
+      if (width < 768) assert(rect.height >= 44);
+      await page.locator('[role=radio]').nth(2).click();
+      await page.locator('.opinion-contact-toggle').click();
+      await page.locator('.opinion-contact input').fill('example@example.invalid');
+      await page.waitForTimeout(350);
+      await assertInView(page, '.opinion-compose [type=submit]', height);
+      const input = await page.locator('.opinion-contact input').boundingBox();
+      const button = await submit.boundingBox();
+      assert(input.y + input.height <= button.y + 1, 'contact field is hidden behind the submit bar');
+      await assertFits(page);
+      await shot(page, `${width}-${theme}-${density}-compose`);
+      await page.close();
+    });
+    scenario(`detail ${width} ${density} ${theme}`, async () => {
+      const page = await open(width, { theme, density, locale, tab: 'history', opinionId: 'feedback-1' }, height);
+      await page.locator('.opinion-message__reply').waitFor();
+      await assertFits(page);
+      assert.equal(await page.locator('.opinion-message__image').count(), 1);
+      await page.locator('.opinion-thread__next button').scrollIntoViewIfNeeded();
+      await assertInView(page, '.opinion-thread__next button', height);
+      await shot(page, `${width}-${theme}-${density}-detail`);
+      await page.close();
+    });
+  }
+}
+
+// 矮窗口：输入框和联系方式不滚动就能完整看到，切换类型时下方不移动，提示与标题同一行。
+for (const [width, height, density, role] of [
+  [1450, 723, 'standard', 'user'],
+  [1450, 723, 'large', 'user'],
+  [1280, 640, 'standard', 'user'],
+  [1450, 723, 'standard', 'visitor'],
+]) {
+  scenario(`short window ${width}x${height} ${density} ${role}`, async () => {
+    const page = await open(width, { density, role, state: 'empty' }, height);
+    const measure = () =>
+      page.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const middle = (selector) => rect(selector).top + rect(selector).height / 2;
+        const main = document.querySelector('.opinion-main');
+        return {
+          editorTop: rect('.opinion-editor').top,
+          covered: rect('.opinion-editor').bottom - rect('.opinion-footer').top,
+          hidden: main.scrollHeight - main.clientHeight,
+          tip: middle('.opinion-tip span') - middle('.opinion-kind-section .opinion-title'),
+          link: middle('.opinion-tip .b_btn') - middle('.opinion-tip span'),
+        };
+      });
+    const before = await measure();
+    await page.locator('[role=radio]').nth(2).click();
+    await page.waitForTimeout(300);
+    const after = await measure();
+    assert(after.covered <= 1 && after.hidden <= 1, `editor is covered: ${JSON.stringify(after)}`);
+    assert(Math.abs(after.editorTop - before.editorTop) < 1, 'switching type moved the editor');
+    assert(Math.abs(after.tip) <= 1 && Math.abs(after.link) <= 1, `tip is misaligned: ${JSON.stringify(after)}`);
+    await shot(page, `short-${width}x${height}-${density}-${role}`);
+    if (role === 'user' && density === 'standard' && height > 700) {
+      await page.locator('.opinion-contact-toggle').click();
+      await page.waitForTimeout(400);
+      assert((await measure()).hidden <= 1, 'contact field needs scrolling');
     }
-  }
-
-  // 窄屏英文、展开联系方式和图片添加/删除都使用真实基础组件。
-  for (const width of [320, 390]) {
-    const page = await open(width, { locale: 'en-US', theme: 'night', density: 'large' });
-    await page.locator('.opinion-contact-toggle').click();
-    await page.locator('.opinion-contact__input input').fill('example@example.invalid');
-    await page.locator('textarea').fill('A detailed feedback draft that should survive switching tabs.');
-    await page.locator('[role=tab]').nth(1).click();
-    await page.locator('.opinion-history-entry').first().waitFor();
-    await page.locator('[role=tab]').first().click();
-    assert.match(await page.locator('textarea').inputValue(), /survive switching tabs/);
-    assert.equal(await page.locator('.opinion-contact__input input').inputValue(), 'example@example.invalid');
-    await assertFits(page);
-    assert(
-      (await page.locator('[role=radio]').first().boundingBox()).height < 52,
-      'English label breaks inside a word',
-    );
-    await page.waitForTimeout(350);
-    await page.screenshot({ path: path.join(output, `${width}-night-english-contact.png`) });
     await page.close();
-    scenarios++;
-  }
+  });
+}
 
+for (const width of [1440, 390]) {
+  scenario(`guest ${width}`, async () => {
+    const page = await open(width, { role: 'visitor', state: 'unread', tab: 'history', opinionId: 'feedback-1' });
+    assert.equal(await page.locator('.opinion-record, .opinion-thread, .opinion-mine').count(), 0);
+    assert.match(await page.locator('.opinion-contact').innerText(), /未登录/);
+    await assertFits(page);
+    await shot(page, `guest-${width}`);
+    await page.locator('.opinion-content-input textarea').fill('访客提交的一条反馈内容');
+    await page.locator('.opinion-contact input').fill('guest@example.test');
+    await page.locator('[type=submit]').click();
+    await page.waitForFunction(() => !document.querySelector('.opinion-content-input textarea').value);
+    const [submission] = await calls(page, '/recordOpinion');
+    assert.equal(submission.data.phone, 'guest@example.test');
+    assert.equal(submission.data.type, '遇到问题');
+    assert.equal((await calls(page, '/getOpinionList')).length, 0);
+    assert.equal((await calls(page, '/markOpinionReplyViewed')).length, 0);
+    await page.close();
+  });
+}
+
+scenario('draft, images and retry', async () => {
   const page = await open(1440, { submitError: '1', slow: '1' });
-  await page.locator('textarea').fill('    ');
-  assert.equal(await page.locator('[type=submit]').isDisabled(), true);
-  await page.locator('textarea').fill('  建议保留最近使用的标签  ');
-  await page.locator('.opinion-contact-toggle').click();
-  await page.locator('.opinion-contact__input input').fill('feedback@example.invalid');
+  const text = page.locator('.opinion-content-input textarea');
+  const submit = page.locator('[type=submit]');
+  await text.fill('    ');
+  assert.equal(await submit.isDisabled(), true);
+  await text.fill('太短');
+  assert.match(await page.locator('.opinion-count').innerText(), /至少写 6 个字/);
+  assert.equal(await submit.isDisabled(), true);
+  await text.fill('  建议保留最近使用的标签  ');
   await page.locator('[role=radio]').first().focus();
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('[role=radio]').nth(1).getAttribute('aria-checked'), 'true');
-  const image = {
-    name: 'screenshot.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(imageBase64, 'base64'),
-  };
-  await page.locator('input[type=file]').setInputFiles(image);
+  assert.equal(await page.locator('.opinion-tip button').isVisible(), false);
+  await page.keyboard.press('ArrowRight');
+  // 去共建看一眼再回来，草稿仍在。
+  await page.locator('.opinion-tip button').click();
+  await waitLocation(page, '/co-build');
+  await page.evaluate(() => window.opinionFixture.router.back());
+  await text.waitFor();
+  assert.match(await text.inputValue(), /最近使用/);
+
+  const chooserReady = page.waitForEvent('filechooser');
+  await page.locator('.opinion-add-image').click();
+  await (await chooserReady).setFiles(imageFile);
   await page.locator('.opinion-image').waitFor();
   await page.locator('.opinion-image__preview').click();
   await page.locator('.b-image-viewer').waitFor();
@@ -164,128 +188,182 @@ try {
   await page.locator('.b-image-viewer').waitFor({ state: 'hidden' });
   await page.locator('.opinion-image__remove').click();
   assert.equal(await page.locator('.opinion-image').count(), 0);
-  // 拖放、粘贴与文件选择使用同一份草稿，保留上传区的按钮和说明。
-  for (const event of ['drop', 'paste']) {
-    await page
-      .locator(event === 'paste' ? '.opinion-paste-target' : '.opinion-upload-dropzone')
-      .evaluate((zone, event) => {
+
+  // 拖放、粘贴与文件选择使用同一份草稿，超过 3 张时保留已添加的。
+  const send = (event, count, withText = false) =>
+    page.locator('.opinion-content-input textarea').evaluate(
+      (el, [event, count, withText]) => {
         const transfer = new DataTransfer();
-        transfer.items.add(new File(['image'], `${event}.png`, { type: 'image/png' }));
-        zone.dispatchEvent(
+        for (let i = 0; i < count; i++) transfer.items.add(new File(['image'], `${i}.png`, { type: 'image/png' }));
+        if (withText) transfer.setData('text/plain', '表格内容');
+        const init = { bubbles: true, cancelable: true };
+        el.dispatchEvent(
           event === 'drop'
-            ? new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true })
-            : new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+            ? new DragEvent('drop', { ...init, dataTransfer: transfer })
+            : new ClipboardEvent('paste', { ...init, clipboardData: transfer }),
         );
-      }, event);
-    await page.waitForFunction(
-      (count) => document.querySelectorAll('.opinion-image').length === count,
-      event === 'drop' ? 1 : 2,
+      },
+      [event, count, withText],
     );
-    assert.equal(await page.locator('.opinion-upload-trigger').count(), 1);
-  }
-  await page.locator('[type=submit]').click();
-  assert.equal(await page.locator('[type=submit]').isDisabled(), true);
+  await send('paste', 1, true);
+  await send('drop', 1);
+  await page.waitForFunction(() => document.querySelectorAll('.opinion-image').length === 1);
+  await send('paste', 3);
+  await page.waitForFunction(() => document.querySelectorAll('.opinion-image').length === 3);
+  assert.equal(await page.locator('.opinion-add-image').isDisabled(), true);
+
+  await page.locator('.opinion-contact-toggle').click();
+  await page.locator('.opinion-contact input').fill('feedback@example.invalid');
+  // 查看记录再回来，草稿不丢。
+  await page.locator('.opinion-record').first().click();
+  await page.locator('.opinion-thread').waitFor();
+  await page.locator('.opinion-write').click();
+  assert.match(await text.inputValue(), /最近使用/);
+
+  await submit.click();
+  assert.equal(await submit.isDisabled(), true);
   await page.waitForFunction(() => document.querySelector('[type=submit]')?.getAttribute('aria-busy') === null);
-  assert.match(await page.locator('textarea').inputValue(), /最近使用/);
-  assert.equal(await page.locator('.opinion-image').count(), 2);
-  await page.locator('[type=submit]').click();
-  await page.locator('.opinion-history-entry').first().waitFor();
+  assert.match(await text.inputValue(), /最近使用/);
+  assert.equal(await page.locator('.opinion-image').count(), 3);
+  await submit.click();
+  await waitLocation(page, '/opinions?tab=history&opinionId=submitted');
+  await page.locator('.opinion-thread__waiting').waitFor();
   const submissions = await calls(page, '/recordOpinion');
   assert.equal(submissions.length, 2);
+  assert.equal(submissions[1].data.type, '功能建议');
   assert.equal(submissions[1].data.content, '建议保留最近使用的标签');
   assert.equal(submissions[1].data.phone, 'feedback@example.invalid');
-  assert.equal(JSON.parse(submissions[1].data.imgArray).length, 2);
-  await page.locator('[role=tab]').first().click();
-  assert.equal(await page.locator('textarea').inputValue(), '');
-  assert.equal(await page.locator('.opinion-contact__input').count(), 0);
+  assert.equal(JSON.parse(submissions[1].data.imgArray).length, 3);
+  await page.locator('.opinion-write').click();
+  assert.equal(await text.inputValue(), '');
+  assert.equal(await page.locator('.opinion-image').count(), 0);
   await page.close();
-  scenarios++;
+});
 
-  for (const state of ['empty', 'error', 'unread']) {
-    const page = await open(390, { state, tab: 'history', theme: 'night' });
-    if (state === 'empty') {
-      await page.locator('.opinion-empty').waitFor();
-      assert.equal(await page.locator('.opinion-history-entry').count(), 0);
-      await page.locator('.opinion-empty button').click();
-      await page.locator('textarea').waitFor();
-    } else if (state === 'error') {
-      await page.locator('.opinion-retry').click();
-      await page.locator('.opinion-history-entry').first().waitFor();
-      assert.equal(await page.locator('.opinion-retry').count(), 0);
-    } else {
-      assert.equal((await calls(page, '/markOpinionReplyViewed')).length, 1);
-      assert.equal((await calls(page, '/getOpinionList')).length, 2);
-      assert.equal(await page.locator('.tab-badge').count(), 0);
-    }
-    await assertFits(page);
+scenario('desktop unread and contact', async () => {
+  const page = await open(1440, { state: 'unread' });
+  await page.locator('.opinion-record').first().waitFor();
+  assert.equal(await page.locator('.opinion-badge').innerText(), '1');
+  assert.equal((await calls(page, '/markOpinionReplyViewed')).length, 0, 'listing must not mark replies as read');
+  await page.locator('.opinion-record').nth(1).click();
+  await page.locator('.opinion-thread__waiting').waitFor();
+  assert.equal(await page.locator('.opinion-thread__next').count(), 0);
+  assert.equal((await calls(page, '/markOpinionReplyViewed')).length, 0);
+  await page.locator('.opinion-record').first().click();
+  await page.locator('.opinion-badge').waitFor({ state: 'detached' });
+  assert.deepEqual((await calls(page, '/markOpinionReplyViewed'))[0].data.ids, ['feedback-1']);
+  assert.match(await page.locator('.opinion-record').first().innerText(), /已回复/);
+  await page.locator('.opinion-thread__next button').click();
+  await waitLocation(page, '/community/chat?peer=developer');
+  await page.close();
+});
+
+scenario('desktop legacy notification link', async () => {
+  const page = await open(1440, { state: 'unread', tab: 'history' });
+  await waitLocation(page, '/opinions?tab=history&opinionId=feedback-1');
+  await page.locator('.opinion-message__reply').waitFor();
+  await page.close();
+});
+
+scenario('mobile navigation', async () => {
+  const page = await open(390, { state: 'unread' });
+  await page.locator('.opinion-content-input textarea').fill('写到一半去看回复');
+  await page.locator('.opinion-mine').click();
+  await page.locator('.opinion-record').first().waitFor();
+  assert.equal((await calls(page, '/markOpinionReplyViewed')).length, 0);
+  await shot(page, '390-list');
+  await page.locator('.opinion-record').first().click();
+  await page.locator('.opinion-message__reply').waitFor();
+  // 系统返回与页头返回都逐层退回。
+  await page.evaluate(() => window.opinionFixture.router.back());
+  await waitLocation(page, '/opinions?tab=history');
+  assert.match(await page.locator('.opinion-record').first().innerText(), /已回复/);
+  await page.locator('.mobile-page-header button').first().click();
+  await waitLocation(page, '/opinions');
+  assert.equal(await page.locator('.opinion-content-input textarea').inputValue(), '写到一半去看回复');
+  assert.equal(await page.locator('.opinion-mine .opinion-badge').count(), 0);
+  await page.locator('[type=submit]').click();
+  await waitLocation(page, '/opinions?tab=history');
+  await page.waitForFunction(() => document.querySelectorAll('.opinion-record').length === 3);
+  await page.close();
+});
+
+for (const width of [1440, 390]) {
+  scenario(`missing ${width}`, async () => {
+    const page = await open(width, { tab: 'history', opinionId: 'deleted' });
+    await waitLocation(page, width < 768 ? '/opinions?tab=history' : '/opinions');
     await page.close();
-    scenarios++;
-  }
-
-  // 同一数据和视口对比三档容量；长列表必须自动续页并保持完整正文。
-  for (const density of ['small', 'standard', 'large']) {
-    const page = await open(1440, { density, tab: 'history', state: 'many' });
-    metrics.push(
-      await page.locator('.opinion-history-entry').evaluateAll(
-        (entries, density) => ({
-          density,
-          visible: entries.filter((entry) => {
-            const r = entry.getBoundingClientRect();
-            return r.top >= 0 && r.bottom <= innerHeight;
-          }).length,
-        }),
-        density,
-      ),
-    );
-    await page.locator('.opinion-page').evaluate(async (el) => {
-      for (let i = 0; i < 10; i++) {
-        el.scrollTop = el.scrollHeight;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    });
-    assert.equal(await page.locator('.opinion-history-entry').count(), 45);
-    assert.equal((await calls(page, '/getOpinionList')).length, 3);
-    await page.close();
-    scenarios++;
-  }
-  assert(metrics[0].visible > metrics[1].visible, `compact capacity did not improve: ${JSON.stringify(metrics)}`);
-
-  for (const [width, height] of [
-    [320, 568],
-    [844, 390],
-  ]) {
-    for (const theme of ['day', 'night']) {
-      const page = await open(width, { theme, density: 'large', renderProfile: 'mobile' }, height);
-      await page.locator('textarea').fill('小屏幕下仍然可以填写并提交反馈。');
-      await page.locator('.opinion-contact-toggle').click();
-      await page.locator('.opinion-contact__input input').fill('small-screen@example.invalid');
-      const submit = page.locator('[type=submit]');
-      await submit.scrollIntoViewIfNeeded();
-      const rect = await submit.boundingBox();
-      assert(rect && rect.y >= 0 && rect.y + rect.height <= height + 1, `short viewport: ${width}x${height}`);
-      await assertFits(page);
-      await page.close();
-      scenarios++;
-    }
-  }
-  const switching = await open(1440, { tab: 'history', state: 'many' });
-  await switching.locator('.opinion-page').evaluate((el) => {
-    el.scrollTop = 600;
   });
-  const firstVisible = () =>
-    switching
-      .locator('.opinion-history-entry')
-      .evaluateAll(
-        (entries) => entries.find((entry) => entry.getBoundingClientRect().bottom > 0)?.textContent?.split('：')[0],
-      );
-  const anchor = await firstVisible();
-  await switching.evaluate(() => window.opinionFixture.setDensity('small'));
-  await switching.waitForTimeout(150);
-  assert.equal(await firstVisible(), anchor, 'density change lost the current feedback');
-  await switching.close();
-  scenarios++;
-  assert.equal(errors.length, 0, errors.join('\n'));
-  console.log(JSON.stringify({ scenarios, densityCapacity: metrics, errors, screenshots: output }, null, 2));
-} finally {
-  await browser.close();
+  scenario(`empty ${width}`, async () => {
+    const page = await open(width, { state: 'empty', tab: 'history', theme: 'night' });
+    await page.locator('.opinion-empty').waitFor();
+    await assertFits(page);
+    await shot(page, `empty-${width}`);
+    if (width < 768) await page.locator('.opinion-empty button').click();
+    await page.locator('.opinion-content-input textarea').waitFor();
+    assert.equal(await location(page), '/opinions');
+    await page.close();
+  });
+  scenario(`error ${width}`, async () => {
+    const page = await open(width, { state: 'error', tab: 'history' });
+    await page.locator('.opinion-retry').waitFor();
+    await shot(page, `error-${width}`);
+    await page.locator('.opinion-retry').click();
+    await page.locator('.opinion-record').first().waitFor();
+    assert.equal(await page.locator('.opinion-retry').count(), 0);
+    await page.close();
+  });
+  scenario(`paging ${width}`, async () => {
+    const page = await open(width, { tab: 'history', state: 'many' });
+    await page.locator('.opinion-record').first().waitFor();
+    const scroller = page.locator(width < 768 ? '.opinion-mobile-scroll' : '.opinion-rail__list');
+    for (let i = 0; i < 20 && (await page.locator('.opinion-record').count()) < 45; i++) {
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await page.waitForTimeout(100);
+    }
+    assert.equal(await page.locator('.opinion-record').count(), 45);
+    const lists = (await calls(page, '/getOpinionList')).filter((call) => !call.data.filters.opinionId);
+    assert.equal(lists.length, 3);
+    if (width >= 768) {
+      // 切换密度后仍停在同一条附近。
+      await scroller.evaluate((el) => {
+        el.scrollTop = 900;
+      });
+      const first = () =>
+        page.locator('.opinion-record').evaluateAll((rows) => {
+          const top = document.querySelector('.opinion-rail__list').getBoundingClientRect().top;
+          return rows.findIndex((row) => row.getBoundingClientRect().bottom > top);
+        });
+      await page.waitForTimeout(100);
+      const anchor = await first();
+      await page.evaluate(() => window.opinionFixture.setDensity('small'));
+      await page.waitForTimeout(200);
+      assert(Math.abs((await first()) - anchor) <= 1, 'density change lost the current feedback');
+    }
+    await page.close();
+  });
 }
+
+const failures = [];
+const queue = [...scenarios];
+await Promise.all(
+  Array.from({ length: 5 }, async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      // 页面脚本卡死时 evaluate 不会自行超时，单个场景最多等 60 秒。
+      let timer;
+      const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('scenario timed out')), 60_000);
+      });
+      await Promise.race([item.run(), limit])
+        .catch((error) => failures.push(`${item.name}: ${error.message}`))
+        .finally(() => clearTimeout(timer));
+    }
+  }),
+);
+console.log(JSON.stringify({ scenarios: scenarios.length, failures, errors, screenshots: output }, null, 2));
+if (failures.length || errors.length) process.exitCode = 1;
+// 多个 Chrome 并发退出时 close() 偶尔不返回，结果已输出，不再无限等待。
+await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 5_000))]);
+process.exit();

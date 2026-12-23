@@ -314,7 +314,7 @@ export const replyOpinion = async (req, res) => {
           type: 'opinion_reply',
           title: '你的反馈收到新回复',
           content: replyContent,
-          link: '/opinions?tab=history&markViewed=1',
+          link: `/opinions?tab=history&opinionId=${encodeURIComponent(notificationTarget.opinionId)}`,
           meta: { opinionId: notificationTarget.opinionId },
         });
         notificationCreated = true;

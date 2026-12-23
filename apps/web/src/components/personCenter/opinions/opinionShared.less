@@ -1,0 +1,42 @@
+// 反馈表单与详情共用的类型图标和截图缩略图。用 reference 导入，不生成全局选择器。
+.opinion-kind-icons() {
+  :deep(.opinion-kind-icon) {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ui-layout-40, 40px);
+    height: var(--ui-layout-40, 40px);
+    overflow: hidden;
+    border-radius: 12px;
+    color: var(--warning-color);
+  }
+  // 移动基线会把 color-mix() 换成回退值，这里用半透明的同色底保证两端一致。
+  :deep(.opinion-kind-icon::before) {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0.11;
+  }
+  :deep(.opinion-kind-icon.is-bug) {
+    color: var(--danger-color);
+  }
+  :deep(.opinion-kind-icon.is-idea) {
+    color: var(--success-color);
+  }
+}
+.opinion-thumbnail() {
+  width: var(--ui-layout-104, 104px);
+  height: var(--ui-layout-68, 68px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  background: var(--workspace-canvas);
+}
+.opinion-thumbnail-image() {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
