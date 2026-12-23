@@ -2914,12 +2914,8 @@
       flex: 1;
       min-width: 0;
     }
-    :deep(.b-input),
-    :deep(.b-input:focus) {
-      background: transparent;
-      border: 0;
-      box-shadow: none;
-      outline: none;
+    :deep(.b-input) {
+      .workspace-bare-input();
       font-size: var(--ui-font-15, 15px);
       width: 100%;
     }

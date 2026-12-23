@@ -1108,11 +1108,10 @@
     &:focus-within { border-color: var(--primary-color); }
   }
   .ai-input :deep(.b-textarea) {
+    .workspace-bare-input();
     resize: none;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    background: transparent;
+    // BInput 内联预留前后缀空间，这里让文字与上方标题对齐。
+    padding: 0 !important;
     font-size: var(--ui-font-14, 14px);
   }
   .ai-output {
