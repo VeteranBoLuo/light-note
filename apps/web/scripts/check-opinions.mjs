@@ -16,6 +16,25 @@ const scenarios = [];
 const imageBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8T8AAAAASUVORK5CYII=';
 const imageFile = { name: 'screenshot.png', mimeType: 'image/png', buffer: Buffer.from(imageBase64, 'base64') };
 
+/** 外框负责描边和底色；里面的输入控件聚焦后仍要透明，否则会盖住外框圆角。 */
+async function assertBareInput(page, selector) {
+  await page.locator(selector).focus();
+  await page.waitForTimeout(300);
+  const style = await page.locator(selector).evaluate((el) => {
+    const { backgroundColor, borderTopWidth, boxShadow, outlineColor, outlineStyle } = getComputedStyle(el);
+    return {
+      backgroundColor,
+      borderTopWidth,
+      boxShadow,
+      outline: outlineStyle === 'none' ? 'transparent' : outlineColor,
+    };
+  });
+  assert.equal(style.backgroundColor, 'rgba(0, 0, 0, 0)', `${selector} covers its frame`);
+  assert.equal(style.borderTopWidth, '0px');
+  assert.equal(style.boxShadow, 'none');
+  assert.match(style.outline, /^(transparent|rgba\(0, 0, 0, 0\))$/);
+}
+
 async function open(width = 1440, params = {}, height = 900) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -72,6 +91,7 @@ for (const [width, height, density, locale] of [
       assert.equal(await submit.isDisabled(), true);
       const rect = await assertInView(page, '.opinion-compose [type=submit]', height);
       if (width < 768) assert(rect.height >= 44);
+      await assertBareInput(page, '.opinion-content-input textarea');
       await page.locator('[role=radio]').nth(2).click();
       await page.locator('.opinion-contact-toggle').click();
       await page.locator('.opinion-contact input').fill('example@example.invalid');

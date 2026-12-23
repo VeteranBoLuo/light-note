@@ -55,6 +55,25 @@ const shot = async (page, name) => {
 const rect = (page, selector) => page.locator(selector).first().boundingBox();
 const near = (a, b, message) => assert(Math.abs(a - b) <= 1, `${message}: ${a} / ${b}`);
 
+/** 外框负责描边和底色；里面的输入控件聚焦后仍要透明，否则会盖住外框圆角。 */
+async function assertBareInput(page, selector) {
+  await page.locator(selector).focus();
+  await page.waitForTimeout(300);
+  const style = await page.locator(selector).evaluate((el) => {
+    const { backgroundColor, borderTopWidth, boxShadow, outlineColor, outlineStyle } = getComputedStyle(el);
+    return {
+      backgroundColor,
+      borderTopWidth,
+      boxShadow,
+      outline: outlineStyle === 'none' ? 'transparent' : outlineColor,
+    };
+  });
+  assert.equal(style.backgroundColor, 'rgba(0, 0, 0, 0)', `${selector} covers its frame`);
+  assert.equal(style.borderTopWidth, '0px');
+  assert.equal(style.boxShadow, 'none');
+  assert.match(style.outline, /^(transparent|rgba\(0, 0, 0, 0\))$/);
+}
+
 /** 滚动容器没有横向滚动，文字不越出所在的栏。 */
 async function assertFits(page) {
   const problems = await page.evaluate(() => {
@@ -177,6 +196,7 @@ for (const [width, height, density, locale] of [
       await shot(page, `detail-${label}`);
       // 输入框完整可见，不被底部操作栏遮住。
       await page.locator('.co-build-composer textarea').fill('通勤时用手机查资料，只记得里面的一句话。');
+      await assertBareInput(page, '.co-build-composer textarea');
       await page.locator('.co-build-composer .b_btn').scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
       const composer = await assertInView(page, '.co-build-composer', height);
@@ -438,6 +458,7 @@ for (const width of [1440, 390]) {
     const page = await open(width, { view: 'detail', role: 'root' });
     const panel = page.locator('.co-build-admin-panel');
     await panel.locator('[role=radio]', { hasText: '已上线' }).click();
+    await assertBareInput(page, '.co-build-admin-panel__link input');
     await panel.locator('textarea').fill('现在可以搜到 PDF 里的文字了。');
     await panel.scrollIntoViewIfNeeded();
     assert.match(await panel.innerText(), /会通知 12 人/);

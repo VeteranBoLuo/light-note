@@ -98,6 +98,19 @@
     font-size: var(--ui-font-13, 13px);
   }
 }
+// 外框自带描边和底色时，里面的输入控件不再画自己的。BInput 悬停和聚焦的样式优先级更高，
+// 只写 background: transparent 会被盖回实色，挡住外框圆角，所以连同各状态的变量一起清掉。
+.scene-bare-input() {
+  --bl-input-bg-color: transparent;
+  --bl-input-hover-bg-color: transparent;
+  --bl-input-focus-bg-color: transparent;
+  --bl-input-disabled-bg-color: transparent;
+  --bl-input-focus-border-color: transparent;
+  --bl-input-focus-shadow: none;
+
+  border: 0;
+  outline: 0;
+}
 .scene-sheet() {
   position: relative;
   display: flex;

@@ -323,6 +323,7 @@
 </script>
 
 <style scoped lang="less">
+  @import (reference) '@/assets/css/scene-panel.less';
   @import (reference) './opinionShared.less';
 
   .opinion-compose {
@@ -481,13 +482,10 @@
     padding: 0 var(--ui-space-6, 6px);
   }
   .opinion-content-input :deep(.b-textarea) {
+    .scene-bare-input();
     flex: 1;
     min-height: var(--ui-layout-76, 76px);
     padding-block: var(--ui-space-14, 14px) var(--ui-space-8, 8px);
-    border: 0;
-    outline: 0;
-    background: transparent;
-    box-shadow: none;
     resize: none;
     font-size: var(--ui-font-15, 15px);
     line-height: 1.75;
