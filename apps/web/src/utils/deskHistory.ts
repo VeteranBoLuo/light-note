@@ -5,7 +5,11 @@ import type { ResourceReadIdentity } from './resourceReadScope';
 export type DeskVisit = { key: string; at: number };
 type DeskState = { pins: string[]; opened: DeskVisit[]; guideDismissed?: boolean };
 
+/** 账号上次打开工作台时的版面。只有数量和开关，不含资料内容，供下次首屏预留位置。 */
+export type DeskShape = { rows: number; todos: number; tags: boolean; starter: boolean; member: boolean };
+
 const storageKey = (owner: string) => 'workbench:desk:' + owner;
+const shapeKey = (owner: string) => 'workbench:shape:' + owner;
 const validKey = (key: unknown): key is string =>
   typeof key === 'string' && /^(bookmark|note|file)-[\w-]{1,64}$/.test(key);
 const visitLimit = 12;
@@ -47,6 +51,35 @@ function writeDesk(owner: string, state: DeskState) {
   localStorage.setItem(key, JSON.stringify(state));
   // storage 只通知其他标签页，当前页面的工作台和查找首页也需要同步。
   window.dispatchEvent(new CustomEvent('light-note-desk-change', { detail: key }));
+}
+
+/** 没有记录时按新账号自带示例资料的样子预留，这也是游客和代管视图的默认版面。 */
+export function readDeskShape(user: ResourceReadIdentity): DeskShape {
+  const owner = personalDeskOwner(user);
+  let saved: Partial<DeskShape> = {};
+  try {
+    saved = (owner && JSON.parse(localStorage.getItem(shapeKey(owner)) || 'null')) || {};
+  } catch {
+    // 记录损坏或存储不可用时使用默认版面。
+  }
+  const count = (value: unknown, fallback: number) => (Number.isInteger(value) ? Math.max(0, value as number) : fallback);
+  return {
+    rows: count(saved.rows, Infinity),
+    todos: count(saved.todos, Infinity),
+    tags: saved.tags !== false,
+    starter: saved.starter === true,
+    member: saved.member === true,
+  };
+}
+
+export function saveDeskShape(user: ResourceReadIdentity, shape: DeskShape) {
+  const owner = personalDeskOwner(user);
+  if (!owner) return;
+  try {
+    localStorage.setItem(shapeKey(owner), JSON.stringify(shape));
+  } catch {
+    // 存储不可用时，下次仍用默认版面。
+  }
 }
 
 export function saveDeskPins(user: ResourceReadIdentity, pins: string[]) {

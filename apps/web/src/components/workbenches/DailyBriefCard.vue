@@ -18,7 +18,7 @@
       <strong>{{ t('workbench.desk.focus') }}</strong>
       {{ t('workbench.desk.details') }}
     </BButton>
-    <span class="desk-brief__text">{{ focusText }}</span>
+    <span class="desk-brief__text"><i v-if="!focusText" class="desk-bone" aria-hidden="true"></i>{{ focusText }}</span>
     <BButton
       v-if="focusAction"
       type="secondary"
@@ -70,7 +70,18 @@
       </BButton>
     </header>
     <div v-if="guestSample && !displayBrief" class="daily-brief-card__summary-copy" role="status">
-      <BLoading v-if="visitorLoading" :loading="!!visitorHint" inline :title="visitorHint" />
+      <template v-if="visitorLoading">
+        <p class="daily-brief-card__headline" aria-hidden="true"><i class="desk-bone"></i></p>
+        <p class="daily-brief-card__sample-status">
+          <template v-if="visitorPhase === 'slow'">{{ t('common.stillLoading') }}</template>
+          <i v-else class="desk-bone" aria-hidden="true"></i>
+        </p>
+        <aside class="daily-brief-card__preview-recommendation" aria-hidden="true">
+          <strong><i class="desk-bone"></i></strong>
+          <p><i class="desk-bone"></i></p>
+        </aside>
+        <BButton size="small" class="daily-brief-card__view-brief desk-bone-action" disabled />
+      </template>
       <template v-else>
         <p v-if="visitorFailed" class="daily-brief-card__refresh-error">{{ t('workbench.dailyBrief.sampleFailed') }}</p>
         <p v-if="!readOnly" class="daily-brief-card__headline">{{ t('workbench.dailyBrief.sampleSignIn') }}</p>
@@ -413,7 +424,7 @@
 </template>
 
 <script setup lang="ts">
-  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { useLoadingHint, useLoadingPhase } from '@/composables/useLoadingHint';
   import { computed, defineComponent, ref, watch } from 'vue';
   import { AI_QUOTA_ERROR_CODES } from '@lightnote/shared/ai-quota-protocol';
   import type { ActionCaptureType } from '@/store/inbox';
@@ -480,6 +491,7 @@
     refresh: refreshVisitor,
   } = useVisitorBrief({ enabled: () => guestSample.value, owner: () => props.ownerKey, locale: () => locale.value });
   const visitorHint = useLoadingHint(() => visitorLoading.value);
+  const visitorPhase = useLoadingPhase(() => visitorLoading.value);
   const readOnly = computed(() => props.readOnly);
   const { state, loading, updating, errorCode, confirmedCurrent, refreshAfterChange, update } = useDailyBrief({
     eligible: () => props.eligible && !guestSample.value,
@@ -495,6 +507,7 @@
   const briefUpdating = computed(() => updating.value || state.value?.status === 'generating');
   const busy = computed(() => loading.value || briefUpdating.value);
   const briefHint = useLoadingHint(() => loading.value && !briefUpdating.value);
+  const briefPhase = useLoadingPhase(() => loading.value && !briefUpdating.value);
   const showCard = computed(
     () =>
       guestSample.value ||
@@ -705,7 +718,7 @@
   }
   const focusAction = computed(() => !readOnly.value && briefInsights.value.length && !insightChanged(briefInsights.value[0]) ? organizeActions(briefInsights.value[0])[0] : undefined);
   const focusText = computed(() => (briefInsights.value[0] && insightChanged(briefInsights.value[0]) ? t('workbench.desk.changed') : '') || briefInsights.value[0]?.text || displayBrief.value?.headline || statusText.value ||
-    (loading.value ? briefHint.value : t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : 'workbench.dailyBrief.subtitle')));
+    (loading.value ? (briefPhase.value === 'slow' ? t('common.stillLoading') : '') : t(errorMessage.value ? 'workbench.dailyBrief.failedTitle' : 'workbench.dailyBrief.subtitle')));
   function openBriefRoute(route: RouteLocationRaw) {
     if (!detailsVisible.value || !mobileLayout.value) return void router.push(route);
     const owner = props.ownerKey;

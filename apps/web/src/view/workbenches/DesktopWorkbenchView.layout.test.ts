@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, reactive, ref, type App } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { recordDeskVisit } from '@/utils/deskHistory';
+import { readDeskShape, recordDeskVisit, saveDeskPins, saveDeskShape } from '@/utils/deskHistory';
 import zhCN from '@/i18n/locales/zh-CN';
 
 const user = reactive({ id: 'u', role: 'user', adminContext: null as null | { mode: string } });
@@ -13,6 +13,7 @@ const inbox = reactive({
 });
 const post = vi.fn();
 const push = vi.fn();
+const growth = ref<null | { memberActive: boolean }>(null);
 const stub = { render: () => null };
 vi.doMock('@/store', () => ({
   useUserStore: () => user,
@@ -25,7 +26,7 @@ vi.doMock('vue-router', () => ({ useRouter: () => ({ push, currentRoute: ref({ f
 vi.doMock('@/composables/useManorAttention', () => ({ useManorAttention: () => ({}) }));
 vi.doMock('@/composables/useGrowth', () => ({
   useGrowth: () => ({
-    growth: ref(null),
+    growth,
     loadDashboard: vi.fn(),
     loadGrowthTasks: vi.fn(),
     loadClaimable: vi.fn(),
@@ -50,7 +51,13 @@ vi.doMock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({ defaul
 vi.doMock('@/components/base/BasicComponents/BDrawer.vue', () => ({ default: stub }));
 vi.doMock('@/components/base/BasicComponents/BTabs.vue', () => ({ default: stub }));
 vi.doMock('@/components/base/BasicComponents/BMessage/BMessage', () => ({ default: { info: vi.fn() } }));
-for (const component of ['WorkshopProjectEntry', 'WorkbenchGrowth', 'DailyReviewCard', 'WorkbenchTodos']) {
+vi.doMock('@/components/workbenches/WorkbenchGrowth.vue', () => ({
+  default: { props: ['memberHint'], template: '<div class="growth" :data-member="memberHint"></div>' },
+}));
+vi.doMock('@/components/workbenches/WorkbenchTodos.vue', () => ({
+  default: { props: ['placeholders'], template: '<div class="todos" :data-placeholders="placeholders"></div>' },
+}));
+for (const component of ['WorkshopProjectEntry', 'DailyReviewCard']) {
   vi.doMock('@/components/workbenches/' + component + '.vue', () => ({ default: stub }));
 }
 for (const component of ['DailyQuests', 'GrowthTasks'])
@@ -88,6 +95,7 @@ beforeEach(() => {
   user.adminContext = null;
   user.role = 'user';
   inbox.captureRevision = 0;
+  growth.value = null;
   post.mockResolvedValue({ status: 200, data: populated });
 });
 afterEach(() => {
@@ -212,5 +220,109 @@ describe('工作台首屏', () => {
     host.querySelector<HTMLButtonElement>('.links button:last-child')!.click();
     await flush();
     expect(post.mock.calls.at(-1)?.[1]).toEqual({ section: 'stats' });
+  });
+});
+
+describe('首屏占位', () => {
+  let respond: (value: unknown) => void;
+  const shape = { rows: 9, todos: 3, tags: true, starter: false, member: false };
+  const count = (selector: string) => host.querySelectorAll(selector).length;
+  const data = (selector: string, key: string) => host.querySelector<HTMLElement>(selector)!.dataset[key];
+  beforeEach(() => {
+    post.mockImplementation(() => new Promise((resolve) => (respond = resolve)));
+  });
+
+  it.each([
+    { mobile: false, rows: 7, tags: 4 },
+    { mobile: true, rows: 4, tags: 2 },
+  ])('接口返回前就有完整版面，返回后换成内容，手机=$mobile', async ({ mobile, rows, tags }) => {
+    await render(mobile);
+    expect(host.querySelector('.desk-body')!.getAttribute('aria-busy')).toBe('true');
+    expect(host.textContent).toContain('继续工作');
+    expect(count('.links button')).toBe(2);
+    expect(count('.item.placeholder')).toBe(rows);
+    expect(count('.tags > .desk-bone')).toBe(tags);
+    expect(count('.growth, .todos')).toBe(2);
+    expect(host.querySelector('.empty')).toBeNull();
+    respond({ status: 200, data: populated });
+    await flush();
+    expect(count('.desk-bone')).toBe(0);
+    expect(count('.item')).toBe(2);
+    expect(host.querySelector('.desk-body')!.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('按账号上次的资料数量、标签、会员和固定项预留，切换账号后跟着换', async () => {
+    saveDeskShape(user, { rows: 2, todos: 0, tags: false, starter: false, member: true });
+    saveDeskPins(user, ['note-n1']);
+    await render();
+    expect(count('.item.placeholder')).toBe(2);
+    expect(count('.pin.placeholder')).toBe(1);
+    expect(host.querySelector('.tags')).toBeNull();
+    expect(data('.todos', 'placeholders')).toBe('0');
+    expect(data('.growth', 'member')).toBe('true');
+    user.id = 'other';
+    await flush();
+    expect(count('.item.placeholder')).toBe(7);
+    expect(count('.pin.placeholder')).toBe(0);
+    expect(count('.tags')).toBe(1);
+    expect(data('.growth', 'member')).toBe('false');
+  });
+
+  it('上次还在新手阶段时直接显示欢迎区，跳过引导后不再显示', async () => {
+    saveDeskShape(user, { ...shape, starter: true });
+    await render();
+    expect(host.querySelector('.guide-actions')).not.toBeNull();
+    host.querySelector<HTMLButtonElement>('.guide-actions button:last-child')!.click();
+    await flush();
+    expect(host.querySelector('.guide-actions')).toBeNull();
+    app.unmount();
+    await render();
+    expect(host.querySelector('.guide-actions')).toBeNull();
+  });
+
+  it('资料和成长都返回后才记录版面，只存数量和开关', async () => {
+    await render();
+    respond({ status: 200, data: { ...populated, hotTags: [{ id: 't', name: '私人标签' }] } });
+    await flush();
+    expect(localStorage.length).toBe(0);
+    growth.value = { memberActive: true };
+    await flush();
+    expect(readDeskShape(user)).toEqual({ rows: 2, todos: 0, tags: true, starter: false, member: true });
+    expect(JSON.stringify(localStorage)).not.toMatch(/私人标签|笔记|文件/);
+  });
+
+  it('刷新时保留原内容，不再换回占位', async () => {
+    await render();
+    respond({ status: 200, data: populated });
+    await flush();
+    inbox.captureRevision++;
+    await flush();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(count('.desk-bone')).toBe(0);
+    expect(count('.item')).toBe(2);
+  });
+
+  it('首次请求失败后收起占位并提供重试，不说成没有资料', async () => {
+    await render();
+    respond({ status: 500 });
+    await flush();
+    expect(count('.desk-bone')).toBe(0);
+    expect(host.querySelector('.empty')).toBeNull();
+    expect(host.textContent).toContain(zhCN.common.retry);
+  });
+
+  it('超过 3 秒仍未返回时说明还在加载', async () => {
+    vi.useFakeTimers();
+    try {
+      const mounting = render();
+      await vi.advanceTimersByTimeAsync(2900);
+      await mounting;
+      expect(host.textContent).not.toContain(zhCN.common.stillLoading);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(host.querySelector('.list [role=status]')?.textContent).toContain(zhCN.common.stillLoading);
+      expect(count('.item.placeholder')).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

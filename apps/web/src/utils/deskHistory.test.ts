@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope } from 'vue';
-import { personalDeskOwner, readDesk, recordDeskVisit, saveDeskPins, useDeskChanges } from './deskHistory';
+import {
+  personalDeskOwner,
+  readDesk,
+  readDeskShape,
+  recordDeskVisit,
+  saveDeskPins,
+  saveDeskShape,
+  useDeskChanges,
+} from './deskHistory';
 
 const user = { id: 'u1', role: 'user' };
 const owner = personalDeskOwner(user);
@@ -65,5 +73,38 @@ describe('个人资料访问历史', () => {
     }
     recordDeskVisit(user, 'file', '1');
     expect(update).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('上次打开工作台的版面', () => {
+  const shape = { rows: 2, todos: 0, tags: false, starter: false, member: true };
+  const fallback = { rows: Infinity, todos: Infinity, tags: true, starter: false, member: false };
+
+  it('按账号记住，没有记录或记录损坏时按资料齐全的版面预留', () => {
+    expect(readDeskShape(user)).toEqual(fallback);
+    saveDeskShape(user, shape);
+    expect(readDeskShape(user)).toEqual(shape);
+    expect(readDeskShape({ ...user, id: 'u2' })).toEqual(fallback);
+    for (const broken of ['{', 'null', '[]', '{"rows":"9","todos":null,"tags":1,"member":"yes"}']) {
+      localStorage.setItem('workbench:shape:' + owner, broken);
+      expect(readDeskShape(user)).toEqual(fallback);
+    }
+  });
+
+  it('游客、访客空间和代管既不写入，也不读取账号本人的版面', () => {
+    saveDeskShape(user, shape);
+    for (const context of [{ role: 'visitor' }, { visitorWorkspace: true }, { adminContext: { mode: 'readonly' } }]) {
+      saveDeskShape({ ...user, ...context }, { ...shape, rows: 5 });
+      expect(readDeskShape({ ...user, ...context })).toEqual(fallback);
+    }
+    expect(localStorage.length).toBe(1);
+    expect(readDeskShape(user)).toEqual(shape);
+  });
+
+  it('存储不可用时不影响页面', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    expect(() => saveDeskShape(user, shape)).not.toThrow();
   });
 });

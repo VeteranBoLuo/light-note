@@ -77,6 +77,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { readDeskShape, saveDeskShape } from '@/utils/deskHistory';
   import { computed, reactive, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { cloneDeep } from 'lodash-es';
@@ -165,6 +166,8 @@
       markLoggedIn();
       persistAndroidAuthSession();
       user.setUserInfo(res.data);
+      // 新账号首次进入工作台直接显示欢迎区，不必等接口返回后再换版面。
+      saveDeskShape(user, { ...readDeskShape(user), starter: true });
       const registeredUserId = String(user.id || '');
       const tags = await bookmark.loadTagList(registeredUserId, { showLoading: false });
       if (tags && String(user.id || '') === registeredUserId) {

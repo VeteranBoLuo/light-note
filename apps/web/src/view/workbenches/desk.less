@@ -1,4 +1,5 @@
 @import (reference) '@/assets/css/ui-density.less';
+@import (reference) '@/assets/css/skeleton.less';
 .desk-base {
   --desk-columns: minmax(0, 1fr) clamp(var(--ui-layout-332, 332px), 30%, var(--ui-layout-410, 410px));
   --desk-gap: var(--ui-space-18, 18px);
@@ -9,6 +10,27 @@
   --desk-background: var(--background-color);
   font-size: .ui-font(16px) [];
   color: var(--text-color);
+}
+// 首屏占位条。放在真实结构的文字位置，行高由所在元素决定，加载前后不改变布局。
+.desk-bone {
+  display: inline-block;
+  width: 40%;
+  /* ui-density-fixed: 跟随所在文字的字号，字号已随密度变化 */
+  height: 0.75em;
+  border-radius: 0.4em;
+  vertical-align: middle;
+}
+.desk-base i.desk-bone {
+  box-shadow: none;
+  .skeleton-fill();
+}
+// 工作台深色卡片偏亮，通用占位色会和底色混在一起。
+html[data-theme='night'] .desk-base i.desk-bone {
+  background: #ffffff26;
+}
+// 占住行尾按钮的位置，尺寸随端型和密度由按钮自身决定。
+.desk-base .desk-bone-action {
+  visibility: hidden;
 }
 html[data-theme='day'] .desk-base {
   --desk-background: #f8f9fc;

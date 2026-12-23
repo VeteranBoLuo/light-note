@@ -49,7 +49,7 @@
       </div>
 
       <InlineReceipt v-model="importResult" />
-      <div class="desk-body">
+      <div class="desk-body" :aria-busy="firstLoad">
         <div class="workbench-brief" :class="{ starter }">
           <DailyBriefCard
             ref="dailyBriefCardRef"
@@ -68,126 +68,149 @@
             @onboarding-create="openQuickCapture"
           />
         </div>
-        <div v-if="!generatedAt && summaryLoading" v-show="summaryHint" class="empty" role="status">{{ summaryHint }}</div>
-        <template v-else>
-          <div class="desk-main">
-            <section class="continue-panel" :class="{ 'with-tags': hotTagTable.length > 0 }">
-              <header class="row">
-                <h2>{{ t('workbench.desk.resume') }}</h2>
-                <div class="links">
-                  <BButton
-                    type="secondary"
-                    :leading-icon="icon.growth.organize"
-                    @click="openTodaySummaryItem(organizeEntry.key)"
-                  >
-                    {{ t('workbench.desk.organize') }}
-                    <b v-if="organizeEntry.value">{{ t('workbench.desk.attention', { count: displayCount(organizeEntry.value) }) }}</b>
-                  </BButton>
-                  <BButton type="secondary" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
-                    {{ t('workbench.desk.stats') }}
-                  </BButton>
+        <div class="desk-main">
+          <section class="continue-panel" :class="{ 'with-tags': showTags }">
+            <header class="row">
+              <h2>{{ t('workbench.desk.resume') }}</h2>
+              <div class="links">
+                <BButton
+                  type="secondary"
+                  :leading-icon="icon.growth.organize"
+                  @click="openTodaySummaryItem(organizeEntry.key)"
+                >
+                  {{ t('workbench.desk.organize') }}
+                  <b v-if="organizeEntry.value">{{ t('workbench.desk.attention', { count: displayCount(organizeEntry.value) }) }}</b>
+                </BButton>
+                <BButton type="secondary" :leading-icon="icon.growth.rank" aria-haspopup="dialog" @click="panel = 'stats'">
+                  {{ t('workbench.desk.stats') }}
+                </BButton>
+              </div>
+            </header>
+            <div v-if="firstLoad && pinKeys.length" class="pins" aria-hidden="true">
+              <div v-for="key in pinKeys" :key="key" class="pin placeholder">
+                <div class="pin-main">
+                  <i class="desk-bone resource-icon"></i>
+                  <span class="pin-copy"
+                    ><strong><i class="desk-bone"></i></strong><small><i class="desk-bone"></i></small
+                  ></span>
                 </div>
-              </header>
-              <div v-if="pins.length" class="pins">
-                <div v-for="item in pins" :key="item.key" class="pin" :class="item.type">
-                  <BButton type="text" class="pin-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
+              </div>
+            </div>
+            <div v-else-if="pins.length" class="pins">
+              <div v-for="item in pins" :key="item.key" class="pin" :class="item.type">
+                <BButton type="text" class="pin-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
+                  <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
+                  <span class="pin-copy"
+                    ><strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
+                    ><small>{{ t('workbench.chart.' + item.type) }}</small></span
+                  >
+                </BButton>
+                <BButton
+                  type="text"
+                  icon-only
+                  size="small"
+                  :aria-label="t('workbench.desk.unpin')"
+                  @click="togglePin(item)"
+                >
+                  <SvgIcon :src="icon.contextMenu.unpin" size="15" />
+                </BButton>
+              </div>
+            </div>
+            <div class="row tabs">
+              <BTabs v-model:active-tab="activeContinueTab" variant="pill" :options="continueTabOptions" />
+              <BButton type="text" tone="muted" size="small" trailing-chevron @click="openActiveCollection">{{
+                t(mobile ? 'workbench.desk.all' : 'workbench.panel.viewAll')
+              }}</BButton>
+            </div>
+            <WorkshopProjectEntry
+              v-show="activeContinueTab === 'projects'"
+              inline
+              tab-panel
+              @state="projectEntryVisible = $event.visible"
+            />
+            <template v-if="activeContinueTab !== 'projects'">
+              <div class="list" :aria-busy="summaryLoading">
+                <template v-if="listPending">
+                  <div v-for="n in placeholderRows" :key="n" class="item placeholder">
+                    <div v-if="n === placeholderRows && listPhase === 'slow'" class="item-main" role="status">
+                      {{ t('common.stillLoading') }}
+                    </div>
+                    <div v-else class="item-main" aria-hidden="true">
+                      <i class="desk-bone resource-icon"></i>
+                      <strong><i class="desk-bone"></i></strong><small><i class="desk-bone"></i></small
+                      ><time><i class="desk-bone"></i></time>
+                    </div>
+                    <BButton v-if="allowPins" class="desk-bone-action" type="text" icon-only size="small" disabled />
+                  </div>
+                </template>
+                <div v-else-if="generatedAt && !activeContinueItems.length" class="empty">{{
+                  t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
+                }}</div>
+                <div v-for="item in activeContinueItems" :key="item.key" class="item" :class="item.type">
+                  <BButton type="text" class="item-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
                     <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
-                    <span class="pin-copy"
-                      ><strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
-                      ><small>{{ t('workbench.chart.' + item.type) }}</small></span
-                    >
+                    <strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
+                    ><small>{{ item.description }}</small
+                    ><time>{{ item.meta }}</time>
                   </BButton>
                   <BButton
+                    v-if="allowPins"
                     type="text"
+                    class="pin-button"
                     icon-only
                     size="small"
-                    :aria-label="t('workbench.desk.unpin')"
+                    :aria-pressed="pinKeys.includes(item.key)"
+                    :aria-label="pinLabel(item)"
+                    :title="pinLabel(item)"
                     @click="togglePin(item)"
                   >
-                    <SvgIcon :src="icon.contextMenu.unpin" size="15" />
+                    <SvgIcon
+                      :src="pinKeys.includes(item.key) ? icon.contextMenu.unpin : icon.contextMenu.pin"
+                      size="15"
+                    />
                   </BButton>
                 </div>
               </div>
-              <div class="row tabs">
-                <BTabs v-model:active-tab="activeContinueTab" variant="pill" :options="continueTabOptions" />
-                <BButton type="text" tone="muted" size="small" trailing-chevron @click="openActiveCollection">{{
-                  t(mobile ? 'workbench.desk.all' : 'workbench.panel.viewAll')
-                }}</BButton>
-              </div>
-              <WorkshopProjectEntry
-                v-show="activeContinueTab === 'projects'"
-                inline
-                tab-panel
-                @state="projectEntryVisible = $event.visible"
-              />
-              <template v-if="activeContinueTab !== 'projects'">
-                <div class="list" :aria-busy="summaryLoading">
-                  <div v-if="summaryLoading && !activeContinueItems.length" v-show="summaryHint" class="empty">{{ summaryHint }}</div>
-                  <div v-else-if="!activeContinueItems.length" class="empty">{{
-                    t(activeContinueTab === 'opened' ? 'workbench.desk.noHistory' : 'workbench.desk.empty')
-                  }}</div>
-                  <div v-for="item in activeContinueItems" :key="item.key" class="item" :class="item.type">
-                    <BButton type="text" class="item-main" :title="item.nameHint?.full || item.title" @click="openContinueItem(item)">
-                      <span class="resource-icon"><SvgIcon :src="item.icon" size="17" /></span>
-                      <strong><span v-if="item.nameHint" class="name-hint">{{ item.nameHint.short }}</span>{{ item.title }}</strong
-                      ><small>{{ item.description }}</small
-                      ><time>{{ item.meta }}</time>
-                    </BButton>
-                    <BButton
-                      v-if="allowPins"
-                      type="text"
-                      class="pin-button"
-                      icon-only
-                      size="small"
-                      :aria-pressed="pinKeys.includes(item.key)"
-                      :aria-label="pinLabel(item)"
-                      :title="pinLabel(item)"
-                      @click="togglePin(item)"
-                    >
-                      <SvgIcon
-                        :src="pinKeys.includes(item.key) ? icon.contextMenu.unpin : icon.contextMenu.pin"
-                        size="15"
-                      />
-                    </BButton>
-                  </div>
-                </div>
+            </template>
+            <footer class="row tags" v-if="showTags">
+              <span>{{ t('workbench.panel.popularTags') }}</span>
+              <template v-if="firstLoad">
+                <i v-for="n in mobile ? 2 : 4" :key="n" class="desk-bone" aria-hidden="true"></i>
               </template>
-              <footer class="row tags" v-if="hotTagTable.length">
-                <span>{{ t('workbench.panel.popularTags') }}</span>
-                <BButton
-                  v-for="tag in visibleTags"
-                  :key="tag.raw.id"
-                  :title="tag.nameHint?.full || tag.title"
-                  size="small"
-                  type="text"
-                  @click="handleHotTagClick(tag.raw)"
-                  ># {{ tag.nameHint ? tag.nameHint.short + ' / ' : '' }}{{ tag.title }}</BButton
-                >
-                <BButton
-                  class="all-tags"
-                  type="text"
-                  size="small"
-                  tone="muted"
-                  trailing-chevron
-                  @click="router.push('/manage/tagMg')"
-                  >{{ t('workbench.panel.manageTags') }}</BButton
-                >
-              </footer>
-            </section>
-            <WorkbenchImports v-if="starter" :key="dailyBriefOwnerKey" @imported="importResult = $event" />
-          </div>
-          <aside>
-            <WorkbenchGrowth :key="dailyBriefOwnerKey" desk @tasks="panel = 'tasks'" />
-            <WorkbenchTodos
-              :key="dailyBriefOwnerKey"
-              :total="inbox.todoPendingTotal"
-              :todos="smartTodos"
-              :read-only="growthReadOnly"
-              @refresh="refreshTodayActions"
-            />
-            <DailyReviewCard desk compact :read-only="growthReadOnly" />
-          </aside>
-        </template>
+              <BButton
+                v-for="tag in visibleTags"
+                :key="tag.raw.id"
+                :title="tag.nameHint?.full || tag.title"
+                size="small"
+                type="text"
+                @click="handleHotTagClick(tag.raw)"
+                ># {{ tag.nameHint ? tag.nameHint.short + ' / ' : '' }}{{ tag.title }}</BButton
+              >
+              <BButton
+                class="all-tags"
+                type="text"
+                size="small"
+                tone="muted"
+                trailing-chevron
+                @click="router.push('/manage/tagMg')"
+                >{{ t('workbench.panel.manageTags') }}</BButton
+              >
+            </footer>
+          </section>
+          <WorkbenchImports v-if="starter" :key="dailyBriefOwnerKey" @imported="importResult = $event" />
+        </div>
+        <aside>
+          <WorkbenchGrowth :key="dailyBriefOwnerKey" desk :member-hint="shape.member" @tasks="panel = 'tasks'" />
+          <WorkbenchTodos
+            :key="dailyBriefOwnerKey"
+            :total="inbox.todoPendingTotal"
+            :todos="smartTodos"
+            :placeholders="firstLoad ? shape.todos : 0"
+            :read-only="growthReadOnly"
+            @refresh="refreshTodayActions"
+          />
+          <DailyReviewCard desk compact :read-only="growthReadOnly" />
+        </aside>
       </div>
       <slot />
       <BDrawer :open="panel === 'tasks'" :title="t('growth.pageTitle')" width="min(36em,96vw)" @close="panel = null">
@@ -289,7 +312,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-  import { useLoadingHint } from '@/composables/useLoadingHint';
+  import { useLoadingPhase } from '@/composables/useLoadingHint';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
   import type { TodoItem } from '@/api/todoApi';
   import WorkshopProjectEntry from '@/components/workbenches/WorkshopProjectEntry.vue';
@@ -328,7 +351,16 @@
   import WorkbenchTodos from '@/components/workbenches/WorkbenchTodos.vue';
   import WorkbenchImports from '@/components/workbenches/WorkbenchImports.vue';
   import { withNameHints, type ResourceNameHint } from '@/utils/resourceNameHints';
-  import { deskOwnerKey, dismissDeskGuide, personalDeskOwner, readDesk, saveDeskPins, useDeskChanges } from '@/utils/deskHistory';
+  import {
+    deskOwnerKey,
+    dismissDeskGuide,
+    personalDeskOwner,
+    readDesk,
+    readDeskShape,
+    saveDeskPins,
+    saveDeskShape,
+    useDeskChanges,
+  } from '@/utils/deskHistory';
   import './desk.less';
   const props = defineProps<{ mobile?: boolean }>();
   const WorkbenchCharts = defineAsyncComponent(() => import('@/components/workbenches/WorkbenchCharts.vue'));
@@ -374,6 +406,7 @@
   const summaryLoading = computed(
     () => loadingWorkbench.value || (activeContinueTab.value === 'bookmarks' && extraLoading.value.bookmarks),
   );
+  const shape = ref(readDeskShape(user));
   const showStarter = ref(false);
   const guideDismissed = ref(false);
 
@@ -483,7 +516,6 @@
   const pinKeys = ref<string[]>([]);
   const opened = ref<{ key: string; at: number }[]>([]);
   const activeContinueTab = ref<ContinueTab>('updated');
-  const summaryHint = useLoadingHint(() => summaryLoading.value);
   watch(projectEntryVisible, (visible) => {
     if (!visible && activeContinueTab.value === 'projects') activeContinueTab.value = 'updated';
   });
@@ -547,7 +579,36 @@
     if (activeContinueTab.value === 'opened') return withNameHints(historyItems.value);
     return withNameHints(activeContinueTab.value === 'bookmarks' ? frequent.value : updated.value);
   });
-  const activeContinueItems = computed(() => collection.value.slice(0, props.mobile ? 4 : 7));
+  const rowLimit = computed(() => (props.mobile ? 4 : 7));
+  const activeContinueItems = computed(() => collection.value.slice(0, rowLimit.value));
+  // 首屏还没有任何结果时，标题、页签和按钮照常显示，只给未到的内容预留位置。刷新时保留原内容。
+  const firstLoad = computed(() => !generatedAt.value && loadingWorkbench.value);
+  const listPending = computed(
+    () =>
+      !activeContinueItems.value.length &&
+      (firstLoad.value || (activeContinueTab.value === 'bookmarks' && extraLoading.value.bookmarks)),
+  );
+  const listPhase = useLoadingPhase(() => listPending.value);
+  const placeholderRows = computed(() => {
+    const tab = activeContinueTab.value;
+    const expected = tab === 'opened' ? opened.value.length : tab === 'updated' ? shape.value.rows : rowLimit.value;
+    return Math.max(1, Math.min(expected, rowLimit.value));
+  });
+  const showTags = computed(() => (firstLoad.value ? shape.value.tags : hotTagTable.value.length > 0));
+  watch(
+    () =>
+      generatedAt.value &&
+      growth.value && {
+        rows: updated.value.length,
+        todos: smartTodos.value.length,
+        tags: hotTagTable.value.length > 0,
+        starter: showStarter.value,
+        member: Boolean(growth.value.memberActive),
+      },
+    (next) => {
+      if (next) saveDeskShape(user, next);
+    },
+  );
   function pinLabel(item: ContinueItem) {
     return t(pinKeys.value.includes(item.key) ? 'workbench.desk.unpin' : 'workbench.desk.pin') + ' · ' + item.title;
   }
@@ -883,7 +944,8 @@
       extraRequest.stats++;
       extraRequest.bookmarks++;
       extraLoading.value = { stats: false, bookmarks: false };
-      showStarter.value = false;
+      shape.value = readDeskShape(user);
+      showStarter.value = shape.value.starter;
       trendSummary.value = [];
       fileTypeSummary.value = [];
       recentFileTable.value = [];
@@ -1136,7 +1198,7 @@
     color: var(--tone);
     background: color-mix(in srgb, var(--tone) 10%, var(--card-background));
   }
-  .pin .resource-icon {
+  .pin:not(.placeholder) .resource-icon {
     background: var(--card-background);
   }
   .name-hint {
@@ -1194,6 +1256,41 @@
   }
   .item-main {
     min-height: .ui-layout(60px) [];
+  }
+  .placeholder {
+    --tone: var(--desc-color);
+    pointer-events: none;
+    [role='status'],
+    small,
+    time {
+      color: var(--desc-color);
+    }
+    strong .desk-bone {
+      width: 34%;
+    }
+    &:nth-child(3n + 2) strong .desk-bone {
+      width: 24%;
+    }
+    &:nth-child(3n) strong .desk-bone {
+      width: 42%;
+    }
+    time .desk-bone {
+      width: .ui-layout(72px) [];
+    }
+    .pin-copy {
+      flex: 1;
+      strong .desk-bone {
+        width: 70%;
+      }
+    }
+  }
+  // 移动渲染基线下资料图标没有底块，占位只留图标大小。
+  html.light-note-mobile-rendering .item.placeholder .resource-icon {
+    transform: scale(0.6);
+  }
+  .tags > .desk-bone {
+    width: .ui-layout(64px) [];
+    height: .ui-layout(20px) [];
   }
   // 常用标签占用一行时收紧桌面资料行距，保留相同的资料数量。
   @media (min-width: 768px) {
@@ -1483,6 +1580,12 @@
     }
     .tags button:nth-child(n + 4):not(.all-tags) {
       display: none;
+    }
+    .item.placeholder strong .desk-bone {
+      width: 72%;
+    }
+    .item.placeholder:nth-child(even) strong .desk-bone {
+      width: 90%;
     }
     .tabs {
       flex-wrap: nowrap;

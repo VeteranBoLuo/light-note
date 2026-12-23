@@ -1,0 +1,16 @@
+// 加载占位色块，只管外观，尺寸由使用处决定。以 (reference) 方式导入。
+.skeleton-fill() {
+  background: rgba(120, 120, 120, 0.18);
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  @keyframes skeleton-pulse {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

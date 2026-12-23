@@ -69,8 +69,8 @@
     </div>
 
     <div v-if="props.desk" class="desk-metrics">
-      <BButton type="text" @click="$emit('tasks')"><span>{{ t('workbench.desk.daily') }}</span><strong>{{ dailyProgress.completed }} / {{ dailyProgress.total }}</strong></BButton>
-      <div><span>{{ t('workbench.desk.ai') }}</span><strong>{{ permanentOnly ? permanentBalanceDisplay : dailyQuotaDisplay }}</strong></div>
+      <BButton type="text" @click="$emit('tasks')"><span>{{ t('workbench.desk.daily') }}</span><strong><i v-if="!claimableData && !claimableError" class="desk-bone"></i><template v-else>{{ dailyProgress.completed }} / {{ dailyProgress.total }}</template></strong></BButton>
+      <div><span>{{ t('workbench.desk.ai') }}</span><strong><i v-if="quotaReading" class="desk-bone"></i><template v-else>{{ permanentOnly ? permanentBalanceDisplay : dailyQuotaDisplay }}</template></strong></div>
       <div><span>{{ t('growth.assetPointsLabel') }}</span><strong>{{ pointsDisplay }}</strong></div>
     </div>
     <template v-if="props.expanded">
@@ -236,6 +236,38 @@
       </div>
     </div>
   </div>
+  <div
+    v-else-if="props.desk && !growthError"
+    class="growth-card growth-card--desk"
+    :class="{ 'growth-card--member': props.memberHint }"
+    aria-busy="true"
+  >
+    <div class="growth-overview" aria-hidden="true">
+      <div class="growth-header">
+        <div class="growth-identity">
+          <i class="desk-bone growth-badge"></i>
+          <div class="growth-meta growth-meta--pending">
+            <div class="growth-name"><strong><i class="desk-bone"></i></strong></div>
+            <span><i class="desk-bone"></i></span>
+          </div>
+        </div>
+      </div>
+      <div class="growth-progress-copy">
+        <i class="desk-bone"></i>
+        <BButton type="text" size="small" trailing-chevron class="desk-bone-action" disabled />
+      </div>
+      <div class="growth-progress"></div>
+    </div>
+    <div class="desk-metrics">
+      <div v-for="label in ['workbench.desk.daily', 'workbench.desk.ai', 'growth.assetPointsLabel']" :key="label">
+        <span>{{ t(label) }}</span><strong aria-hidden="true"><i class="desk-bone"></i></strong>
+      </div>
+    </div>
+    <div class="growth-footer" aria-hidden="true">
+      <i class="desk-bone"></i>
+      <BButton type="text" size="small" class="desk-bone-action" disabled />
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -267,6 +299,8 @@
       expanded?: boolean;
       desk?: boolean;
       compactToday?: boolean;
+      /** 上次打开时是会员，加载中先用会员卡底色，避免整卡变色。 */
+      memberHint?: boolean;
     }>(),
     {
       expanded: false,
@@ -281,6 +315,7 @@
   const readOnly = computed(() => Boolean(user.adminContext));
   const {
     growth: g,
+    growthError,
     claimable: claimableData,
     claimableLoading,
     claimableError,
@@ -1053,6 +1088,19 @@
   .desk-metrics strong {
     font-size: .ui-font(15px)[];
     color: var(--text-color);
+  }
+  .desk-metrics .desk-bone {
+    width: .ui-layout(44px)[];
+  }
+  .growth-meta--pending .desk-bone {
+    width: .ui-layout(76px)[];
+  }
+  .growth-meta--pending strong .desk-bone {
+    width: .ui-layout(44px)[];
+  }
+  // 会员卡头部是深色底，通用占位色看不清。
+  .growth-card--member .growth-overview i.desk-bone {
+    background: #ffffff38;
   }
   .growth-card--desk .growth-actions button {
     min-width: 0;

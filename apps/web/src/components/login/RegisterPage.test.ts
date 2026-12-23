@@ -8,18 +8,28 @@ import { apiBasePost } from '@/http/request';
 import { createGithubAuthorizationUrl } from '@/utils/githubOAuth';
 import zhCN from '@/i18n/locales/zh-CN-core';
 import enUS from '@/i18n/locales/en-US-core';
+import { readDeskShape } from '@/utils/deskHistory';
 import RegisterPage from './RegisterPage.vue';
 
+const user = vi.hoisted(() => ({
+  id: '',
+  role: 'visitor',
+  preferences: {},
+  setUserInfo: (data: object) => void Object.assign(user, data),
+}));
 vi.mock('@/store', () => ({
-  bookmarkStore: () => ({ authModalSource: 'nav' }),
-  useUserStore: () => ({}),
+  bookmarkStore: () => ({ authModalSource: 'nav', loadTagList: vi.fn(), refreshTag: vi.fn() }),
+  useUserStore: () => user,
 }));
 vi.mock('@/http/request', () => ({ apiBasePost: vi.fn() }));
 vi.mock('@/api/commonApi', () => ({ recordOperation: vi.fn() }));
 vi.mock('@/utils/conversion', () => ({ trackConversion: vi.fn() }));
 vi.mock('@/router', () => ({ default: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock('@/i18n', () => ({ setLocale: vi.fn() }));
-vi.mock('@/utils/androidBridge', () => ({ persistAndroidAuthSession: vi.fn() }));
+vi.mock('@/utils/androidBridge', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  persistAndroidAuthSession: vi.fn(),
+}));
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { template: '<span />' },
 }));
@@ -145,4 +155,16 @@ describe('邮箱注册昵称必填', () => {
     expect(message.warning).not.toHaveBeenCalled();
     expect(apiBasePost).not.toHaveBeenCalled();
   });
+});
+
+it('注册成功后记下新手版面，首次打开工作台直接显示欢迎区', async () => {
+  vi.mocked(apiBasePost).mockResolvedValue({ status: 200, data: { id: 'new-user', role: 'user' } } as any);
+  const { host, vm } = mount();
+  await fill(host, 'email', 'new@example.com');
+  await fill(host, 'password', 'secret123');
+  await fill(host, 'alias', '轻笺用户');
+  await vm.handleRegister();
+  expect(message.success).toHaveBeenCalled();
+  expect(readDeskShape(user).starter).toBe(true);
+  expect(readDeskShape({ ...user, id: 'someone-else' }).starter).toBe(false);
 });

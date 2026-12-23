@@ -14,6 +14,7 @@
     </header>
     <TodayActionSection
       :todos="todos"
+      :placeholders="placeholders"
       :inbox-items="[]"
       :show-header="false"
       desk
@@ -53,6 +54,8 @@
   const props = defineProps<{
     todos: TodoItem[];
     total: number;
+    /** 首屏待办还没返回时预留的行数。 */
+    placeholders?: number;
     readOnly: boolean;
   }>();
   defineEmits<{ refresh: [] }>();

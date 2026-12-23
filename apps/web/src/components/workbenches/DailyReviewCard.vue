@@ -222,7 +222,10 @@
     </template>
 
     <template v-else-if="compact && !inline && !isTerminal">
-      <div v-if="loading && !review" class="daily-review__summary-state" role="status">
+      <div v-if="desk && loading && !review" class="desk-review-item is-pending" role="status" :aria-label="t('growth.dailyReviewLoading')">
+        <strong><i class="desk-bone"></i></strong><span><i class="desk-bone"></i></span>
+      </div>
+      <div v-else-if="loading && !review" class="daily-review__summary-state" role="status">
         <BLoading delayed inline :loading="true" :title="t('growth.dailyReviewLoading')" />
       </div>
       <div v-else-if="error && !review" class="daily-review__summary-state is-error" role="alert">
@@ -1584,6 +1587,19 @@
     inset: 0 0 0 75%;
     background: url('@/assets/img/workbenches/review-book.svg') right bottom / contain no-repeat;
     pointer-events: none;
+  }
+  // 结果可能是空清单，等待时不先放配图。最低高度与空清单一致。
+  .desk-review-item.is-pending {
+    min-height: var(--ui-layout-52, 52px);
+    justify-items: stretch;
+    align-content: center;
+    margin-top: 0;
+  }
+  .desk-review-item.is-pending::after {
+    display: none;
+  }
+  .desk-review-item.is-pending span .desk-bone {
+    width: 72%;
   }
   .desk-review-item strong {
     max-width: 100%;

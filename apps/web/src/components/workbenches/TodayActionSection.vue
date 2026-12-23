@@ -1,6 +1,6 @@
 <template>
   <section
-    v-show="!desk || visibleTodos.length > 0"
+    v-show="!desk || placeholderRows > 0 || visibleTodos.length > 0"
     class="today-actions"
     :class="{ 'today-actions--contained': contained, 'today-actions--compact-empty': compactEmpty }"
     :aria-label="t('workbench.today.actionsTitle')"
@@ -12,26 +12,13 @@
       </div>
     </header>
 
-    <div v-if="loading" class="today-actions__content today-actions__loading">
-      <div class="today-actions__skeleton-group">
-        <div class="today-actions__skeleton-head">
-          <span class="skeleton-block skeleton-group-title"></span>
-          <span class="skeleton-block skeleton-group-count"></span>
-        </div>
-        <div class="today-actions__skeleton-rows">
-          <div
-            v-for="index in contained ? CONTAINED_ACTION_LIMIT : 3"
-            :key="`today-action-skeleton-${index}`"
-            class="today-actions__skeleton-row"
-          >
-            <span class="skeleton-block skeleton-row-icon"></span>
-            <span class="skeleton-row-copy">
-              <span class="skeleton-block skeleton-row-title"></span>
-              <span class="skeleton-block skeleton-row-subtitle"></span>
-            </span>
-            <span class="skeleton-row-actions">
-              <span class="skeleton-block skeleton-row-button"></span>
-            </span>
+    <div v-if="placeholderRows" class="today-actions__content" aria-hidden="true">
+      <div class="today-actions__group">
+        <div class="today-actions__rows">
+          <div v-for="n in placeholderRows" :key="n" class="today-action-row today-action-row--placeholder">
+            <span class="today-action-row__check"><i class="desk-bone"></i></span>
+            <div class="today-action-row__main"><i class="desk-bone"></i></div>
+            <BButton v-if="!user.adminContext" class="desk-bone-action" type="text" icon-only size="small" disabled />
           </div>
         </div>
       </div>
@@ -273,7 +260,8 @@
       inboxTotal?: number;
       todos: TodoItem[];
       inboxItems: WorkbenchInboxItem[];
-      loading?: boolean;
+      /** 首屏待办还没返回时预留的行数。 */
+      placeholders?: number;
       showHeader?: boolean;
       contained?: boolean;
       desk?: boolean;
@@ -281,6 +269,7 @@
       showEmptyAction?: boolean;
     }>(),
     {
+      placeholders: 0,
       showHeader: true,
       contained: false,
       compactEmpty: false,
@@ -337,8 +326,10 @@
    * 始终给待整理保留一条；移动端继续走页面主滚动并展示接口返回的全部明细。
    */
   const CONTAINED_ACTION_LIMIT = 4;
+  const DESK_TODO_LIMIT = 3;
+  const placeholderRows = computed(() => Math.min(props.placeholders, DESK_TODO_LIMIT));
   const visibleTodos = computed(() => {
-    if (props.desk) return localTodos.value.slice(0, 3);
+    if (props.desk) return localTodos.value.slice(0, DESK_TODO_LIMIT);
     if (!props.contained) return localTodos.value;
     const todoLimit = localInbox.value.length ? CONTAINED_ACTION_LIMIT - 1 : CONTAINED_ACTION_LIMIT;
     return localTodos.value.slice(0, todoLimit);
@@ -681,15 +672,6 @@
       var(--menu-body-bg-color, var(--card-background));
   }
 
-  .today-actions--contained .today-actions__loading {
-    padding: 0;
-    box-sizing: border-box;
-  }
-
-  .today-actions--contained .today-actions__skeleton-head {
-    display: none;
-  }
-
   .today-actions__header {
     display: flex;
     align-items: baseline;
@@ -774,6 +756,19 @@
     box-sizing: border-box;
     justify-content: center;
     flex: 0 0 var(--ui-layout-28, 28px);
+  }
+
+  .today-action-row--placeholder .today-action-row__check {
+    display: flex;
+
+    .desk-bone {
+      width: var(--ui-layout-16, 16px);
+      height: var(--ui-layout-16, 16px);
+    }
+  }
+
+  .today-action-row--placeholder:nth-child(2) .today-action-row__main .desk-bone {
+    width: 56%;
   }
 
   .today-action-row__icon {
@@ -1019,108 +1014,6 @@
     border-color: var(--success-color, #07865c);
     background: var(--card-background);
     box-shadow: none;
-  }
-
-  .today-actions__loading {
-    display: block;
-  }
-
-  .today-actions__skeleton-group {
-    overflow: hidden;
-    border: 1px solid var(--card-border-color);
-    border-radius: 14px;
-    background: var(--menu-body-bg-color, var(--background-color));
-  }
-
-  .today-actions--contained .today-actions__skeleton-group {
-    border: 0;
-    border-radius: 0;
-  }
-
-  .today-actions__skeleton-head {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    min-height: var(--ui-layout-33, 33px);
-    padding: var(--ui-space-8, 8px) var(--ui-space-14, 14px);
-    box-sizing: border-box;
-    border-bottom: 1px solid var(--surface-divider-color, var(--card-border-color));
-  }
-
-  .skeleton-group-title {
-    width: var(--ui-layout-52, 52px);
-    height: 12px;
-  }
-
-  .skeleton-group-count {
-    width: var(--ui-layout-24, 24px);
-    height: var(--ui-layout-18, 18px);
-    border-radius: 999px;
-  }
-
-  .today-actions__skeleton-row {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-10, 10px);
-    min-height: var(--ui-layout-64, 64px);
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-    box-sizing: border-box;
-  }
-
-  .today-actions__skeleton-row + .today-actions__skeleton-row {
-    border-top: 1px solid var(--surface-divider-color, var(--card-border-color));
-  }
-
-  .skeleton-block {
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--text-color) 8%, transparent);
-    animation: today-skeleton-pulse 1.4s ease-in-out infinite;
-  }
-
-  .skeleton-row-icon {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    flex: 0 0 auto;
-  }
-
-  .skeleton-row-copy {
-    min-width: 0;
-    flex: 1 1 auto;
-    display: grid;
-    gap: var(--ui-space-5, 5px);
-  }
-
-  .skeleton-row-title {
-    width: min(58%, var(--ui-layout-460, 460px));
-    height: 12px;
-  }
-
-  .skeleton-row-subtitle {
-    width: min(22%, var(--ui-layout-150, 150px));
-    height: 9px;
-  }
-
-  .skeleton-row-actions {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    flex: 0 0 auto;
-  }
-
-  .skeleton-row-button {
-    width: var(--ui-layout-28, 28px);
-    height: var(--ui-layout-28, 28px);
-    border-radius: 50%;
-  }
-
-  @keyframes today-skeleton-pulse {
-    0%,
-    100% {
-      opacity: 0.55;
-    }
-
-    50% {
-      opacity: 1;
-    }
   }
 
   @media (max-width: 767px) {

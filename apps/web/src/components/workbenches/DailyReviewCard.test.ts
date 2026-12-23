@@ -160,6 +160,19 @@ describe('DailyReviewCard', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('工作台首次读取用占位条预留当前条目的位置，返回后换成资料', async () => {
+    loading.value = true;
+    const host = mountCard(false, true, false, true);
+    const pending = host.querySelector('.desk-review-item[role="status"]')!;
+    expect(pending.getAttribute('aria-label')).toBe(zhCN.growth.dailyReviewLoading);
+    expect(pending.querySelectorAll('.desk-bone')).toHaveLength(2);
+    review.value = snapshot();
+    loading.value = false;
+    await settle();
+    expect(host.querySelector('.desk-bone')).toBeNull();
+    expect(host.querySelector('.desk-review-item')?.textContent).toContain('第一条笔记');
+  });
+
   it('首次读取显示局部加载和错误重试，访客不渲染空卡', async () => {
     loading.value = true;
     const loadingHost = mountCard();
