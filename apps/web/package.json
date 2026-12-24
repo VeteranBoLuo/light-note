@@ -46,7 +46,7 @@
     "@vue-office/docx": "^1.6.3",
     "@vue-office/excel": "1.7.14",
     "@vue-office/pptx": "^1.0.1",
-    "axios": "^1.21.0",
+    "axios": "^1.22.0",
     "dayjs": "^1.11.11",
     "dompurify": "^3.5.0",
     "exceljs": "^4.4.0",
