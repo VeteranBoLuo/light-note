@@ -7,6 +7,7 @@ import {
 } from './knowledgeMaintenancePlan.js';
 import { SHARE_ALLOWED_DAYS, SHARE_DEFAULT_DAYS } from './sharePolicy.js';
 import { buildHelpKnowledgeRefreshEntries } from './helpKnowledgeRefreshContent.js';
+import { FREE_OCR_POLICY } from './toolbox/freeOcr.js';
 
 const row = {
   id: 'existing-id',
@@ -115,6 +116,17 @@ describe('product help content manifest', () => {
     expect(plan.items[0]).toMatchObject({ action: 'update', before: { id: prior.id } });
     expect(() => buildKnowledgeMaintenancePlan([prior, { ...row, id: 'second', title: target.title }], [target]))
       .toThrow('KNOWLEDGE_TARGET_AMBIGUOUS');
+  });
+  it('工坊文章沿用原来的条目，写的识别上限与实际规则一致', () => {
+    const target = buildHelpKnowledgeRefreshEntries(facts).find((item) => item.key === 'workshop');
+    const prior = { ...row, title: '如何使用知识工坊，以及积分和 AI 额度怎样计算' };
+    expect(buildKnowledgeMaintenancePlan([prior], [target]).items[0]).toMatchObject({
+      action: 'update',
+      before: { id: prior.id },
+    });
+    const { maxFiles, maxPages, maxBytes, dailyPages } = FREE_OCR_POLICY;
+    expect(target.content).toContain(`扫描件转文字：最多 ${maxFiles} 个文件`);
+    expect(target.content).toContain(`每次合计 ${maxPages} 页、${maxBytes / 1024 / 1024} MB，每天 ${dailyPages} 页`);
   });
   it('fails closed when runtime entitlements or product catalog facts are unavailable', () => {
     expect(() => buildHelpKnowledgeRefreshEntries({ ...facts, galaxyFrame: null })).toThrow('HELP_FACTS_INVALID');
