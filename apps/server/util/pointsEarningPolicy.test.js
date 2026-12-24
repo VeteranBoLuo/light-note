@@ -5,6 +5,7 @@ import {
   POINTS_EARNING_C6_POLICY_VERSION,
   POINTS_EARNING_C8_POLICY_VERSION,
   POINTS_EARNING_C8_SNAPSHOT_MARKER,
+  POINTS_EARNING_C9_POLICY_VERSION,
   POINTS_EARNING_C5_MIGRATION_MARKERS,
   POINTS_EARNING_POLICY_VERSION,
   applyAchievementEarningPolicy,
@@ -118,6 +119,42 @@ describe('pointsEarningPolicy', () => {
       .mockResolvedValueOnce([baseMarkers])
       .mockResolvedValueOnce([[{ migration_key: POINTS_EARNING_C8_SNAPSHOT_MARKER }]]);
     await expect(assertPointsEarningActivationReady({ db, runtime })).resolves.toBe(true);
+  });
+
+  it('C9 从完整自然日起只调低签到，任务、周挑战和成就沿用 C8', () => {
+    const runtime = { ...c8Runtime(), c9EffectiveDay: '20261225' };
+    expect(earningPolicyVersionForDay('20261224', runtime)).toBe(POINTS_EARNING_C8_POLICY_VERSION);
+    expect(earningPolicyVersionForDay('20261225', runtime)).toBe(POINTS_EARNING_C9_POLICY_VERSION);
+    expect(earningPolicyVersionForDay('20261225', c8Runtime())).toBe(POINTS_EARNING_C8_POLICY_VERSION);
+    expect(earningPolicyVersionForWeek('202652', runtime)).toBe(POINTS_EARNING_C8_POLICY_VERSION);
+    expect(
+      [1, 2, 3, 4, 5, 6, 400].map((streak) => checkinPointsForStreak(streak, POINTS_EARNING_C9_POLICY_VERSION)),
+    ).toEqual([8, 9, 10, 11, 12, 12, 12]);
+    const previous = getEarningPolicySnapshot(POINTS_EARNING_C8_POLICY_VERSION);
+    const current = getEarningPolicySnapshot(POINTS_EARNING_C9_POLICY_VERSION);
+    expect(current).toMatchObject({ daily: previous.daily, weekly: previous.weekly, stableWeekMaximum: 309 });
+    expect(
+      applyAchievementEarningPolicy({ key: 'streak_365', reward: 800 }, POINTS_EARNING_C9_POLICY_VERSION).reward,
+    ).toBe(250);
+    expect(dailyClaimRef('20261225', 3, POINTS_EARNING_C9_POLICY_VERSION)).toBe('daily:c9:20261225:3');
+    expect(earningWritesEnabled(POINTS_EARNING_C9_POLICY_VERSION, runtime)).toBe(true);
+    expect(earningWritesEnabled(POINTS_EARNING_C9_POLICY_VERSION, { ...runtime, c8Enabled: false })).toBe(false);
+  });
+
+  it('C9 不改已锁定的当天规则，生效日早于 C8 时拒绝启动', async () => {
+    const runtime = { ...c8Runtime(), c9EffectiveDay: '20261225' };
+    const db = { query: vi.fn().mockResolvedValue([[{ policyVersion: POINTS_EARNING_C8_POLICY_VERSION }]]) };
+    expect(await resolvePointsEarningPeriodVersion('day', '20261225', { db, lock: true, runtime })).toBe(
+      POINTS_EARNING_C8_POLICY_VERSION,
+    );
+    for (const invalid of [
+      { ...runtime, c9EffectiveDay: '20261025' },
+      { ...runtime, c8EffectiveDay: null },
+    ]) {
+      await expect(
+        assertPointsEarningActivationReady({ db: { query: vi.fn() }, runtime: invalid }),
+      ).rejects.toThrow('POINTS_EARNING_C9_BOUNDARY_REQUIRED');
+    }
   });
 
   it('固定 C5 版本与完整数值快照', () => {

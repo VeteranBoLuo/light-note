@@ -173,6 +173,49 @@ describe.skipIf(!socketPath)('one-time AI gifts / reservations (isolated MySQL)'
     expect(await balance()).toBe(4190000);
     expect(await receiptCount()).toBe(15);
   });
+  it('each account keeps the table of its registration time; moving or clearing the start time keeps issued gifts', async () => {
+    const [before, after, moved] = ['cohort-before', 'cohort-after', 'cohort-moved'];
+    await state.db.query(
+      "INSERT INTO user(id,create_time) VALUES (?,'2026-12-24 23:59:59'),(?,'2026-12-25 00:00:00'),(?,'2026-12-24 12:00:00')",
+      [before, after, moved],
+    );
+    await state.db.query('INSERT INTO user_growth (user_id,exp) VALUES (?,2700),(?,0),(?,500)', [before, after, moved]);
+    const load = async (effectiveAt) => {
+      vi.stubEnv('AI_LEVEL_GIFTS_V2_EFFECTIVE_AT', effectiveAt);
+      vi.resetModules();
+      return import('./aiLevelGifts.js');
+    };
+    const local = (value) => new Date(value).toISOString();
+    try {
+      const switched = await load(local('2026-12-25T00:00:00'));
+      expect(await switched.grantOutstandingLevelGifts(before)).toMatchObject({
+        version: 'ai-level-gifts-v1', creditedTokens: 510000,
+      });
+      expect(await switched.grantOutstandingLevelGifts(after)).toMatchObject({
+        version: 'ai-level-gifts-v2', creditedTokens: 50000,
+      });
+      await state.db.query('UPDATE user_growth SET exp=50000 WHERE user_id IN (?,?)', [before, after]);
+      expect((await switched.grantOutstandingLevelGifts(before)).creditedTokens).toBe(4190000 - 510000);
+      expect((await switched.grantOutstandingLevelGifts(after)).creditedTokens).toBe(1200000 - 50000);
+      expect((await switched.grantOutstandingLevelGifts(after)).creditedTokens).toBe(0);
+
+      // 生效时间提前：已领的两档照旧有效，之后的等级按新表发。
+      expect((await switched.grantOutstandingLevelGifts(moved)).creditedTokens).toBe(200000);
+      await state.db.query('UPDATE user_growth SET exp=1000 WHERE user_id=?', [moved]);
+      const earlier = await load(local('2026-12-01T00:00:00'));
+      expect(await earlier.inspectLevelGifts(state.db, moved)).toMatchObject({ issuedTokens: 200000, missingTokens: 20000 });
+      expect(await earlier.grantOutstandingLevelGifts(moved)).toMatchObject({
+        version: 'ai-level-gifts-v2', creditedTokens: 20000,
+      });
+      // 清空生效时间：按新表领过的账号仍能正常读取。
+      const cleared = await load('');
+      expect(await cleared.inspectLevelGifts(state.db, after)).toMatchObject({
+        status: 'up_to_date', issuedTokens: 1200000,
+      });
+    } finally {
+      vi.resetModules();
+    }
+  });
   it('AI reservation and gifting compete safely; refunding concurrent reservations leaves gifts intact', async () => {
     await state.db.query('INSERT INTO user_growth (user_id,exp) VALUES (?,2700)', [userId]);
     const request = { headers: {}, ip: '127.0.0.1' };

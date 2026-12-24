@@ -20,8 +20,12 @@ import pool from '../db/index.js';
 import { grantItem } from './items.js';
 import { earnPoints, getAchievementFrameByKey } from './points.js';
 import { createNotification } from './notification.js';
-import { adminAdjustGrowth, getMakeupCandidateDays, levelForExp, rankOf, RANKS, MAX_LEVEL, MAKEUP_WINDOW_DAYS, STREAK_MILESTONES, ACHIEVEMENTS, meetsAchievementRequirement, useProtectCard, claimAchievement, getGrowthDashboard, getActivityHeatmap, hashRef, grantExp, getGrowth, getDailyQuestState, checkin, generateGrowthNudges } from './growth.js';
-import { POINTS_EARNING_C6_POLICY_VERSION, POINTS_EARNING_C8_POLICY_VERSION } from './pointsEarningPolicy.js';
+import { adminAdjustGrowth, getMakeupCandidateDays, levelForExp, rankOf, RANKS, MAX_LEVEL, MAKEUP_WINDOW_DAYS, STREAK_MILESTONES, streakMilestonesFor, ACHIEVEMENTS, meetsAchievementRequirement, useProtectCard, claimAchievement, getGrowthDashboard, getActivityHeatmap, hashRef, grantExp, getGrowth, getDailyQuestState, checkin, generateGrowthNudges } from './growth.js';
+import {
+  POINTS_EARNING_C6_POLICY_VERSION,
+  POINTS_EARNING_C8_POLICY_VERSION,
+  POINTS_EARNING_C9_POLICY_VERSION,
+} from './pointsEarningPolicy.js';
 
 function accountCalendar(dayKey, makeupDays = []) {
   return {
@@ -78,6 +82,16 @@ describe('growth 段位表', () => {
       [30, 2],
       [100, 3],
       [365, 5],
+    ]);
+  });
+
+  it('C9 只下调里程碑的积分和空间，补签卡张数不变', () => {
+    expect(streakMilestonesFor(POINTS_EARNING_C8_POLICY_VERSION)).toBe(STREAK_MILESTONES);
+    expect(streakMilestonesFor(POINTS_EARNING_C9_POLICY_VERSION)).toEqual([
+      { days: 7, points: 50, cards: 1 },
+      { days: 30, points: 150, storageMb: 128, cards: 2 },
+      { days: 100, points: 400, storageMb: 512, cards: 3 },
+      { days: 365, points: 1200, storageMb: 1024, cards: 5 },
     ]);
   });
 });
@@ -246,6 +260,43 @@ describe('连签里程碑补签卡发放', () => {
       earnPoints.mockReset();
     },
   );
+
+  it.each([
+    { dayKey: '20261224', policyVersion: POINTS_EARNING_C8_POLICY_VERSION, daily: 20, points: 300 },
+    { dayKey: '20261225', policyVersion: POINTS_EARNING_C9_POLICY_VERSION, daily: 12, points: 150 },
+  ])('$dayKey 连签满 30 天，签到和里程碑都按当天规则到账', async ({ dayKey, policyVersion, daily, points }) => {
+    vi.clearAllMocks();
+    vi.stubEnv('POINTS_EARNING_C5_ENABLED', 'true');
+    vi.stubEnv('POINTS_EARNING_C8_ENABLED', 'true');
+    vi.stubEnv('POINTS_EARNING_C8_EFFECTIVE_DAY', '20261024');
+    vi.stubEnv('POINTS_EARNING_C9_EFFECTIVE_DAY', '20261225');
+    const previous = String(Number(dayKey) - 1);
+    const row = { exp: 0, level: 1, streak: 29, last_checkin_date: previous, points: 0 };
+    const conn = {
+      beginTransaction: vi.fn(),
+      commit: vi.fn(),
+      rollback: vi.fn(),
+      release: vi.fn(),
+      query: vi.fn(async (sql) => {
+        if (sql.includes('SELECT exp')) return [[row]];
+        if (sql.includes('AS serverOffset')) return [[{ serverOffset: 480 }]];
+        if (sql.includes('SUM(amount)')) return [[{ used: 0 }]];
+        if (sql.includes('COUNT(DISTINCT day)')) return [[{ total: 30 }]];
+        if (sql.startsWith('SELECT')) return [[]];
+        return [{ affectedRows: 1, insertId: 1 }];
+      }),
+    };
+    pool.getConnection.mockResolvedValue(conn);
+    earnPoints.mockResolvedValue(true);
+    const result = await checkin('user-1', { userRole: 'user', calendar: accountCalendar(dayKey, [previous]) });
+    expect(result).toMatchObject({ ok: true, streak: 30, milestone: { days: 30, points } });
+    const earned = Object.fromEntries(
+      earnPoints.mock.calls.map(([, amount, reason, , , options]) => [reason, [amount, options?.policyVersion]]),
+    );
+    expect(earned.checkin).toEqual([daily, policyVersion]);
+    expect(earned.streak_milestone).toEqual([points, policyVersion]);
+    earnPoints.mockReset();
+  });
 });
 
 describe('每日经验上限与一次性奖励隔离', () => {
@@ -614,6 +665,26 @@ describe('游客成长数据隔离', () => {
       weekActiveDays: 0,
       weeklyTarget: 0,
     });
+  });
+});
+
+describe('未登录时的等级赠礼', () => {
+  it('展示现在注册适用的赠礼表，不沿用旧账号的数额', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    vi.stubEnv('AI_LEVEL_GIFTS_V2_EFFECTIVE_AT', '2020-01-01T00:00:00+08:00');
+    vi.resetModules();
+    try {
+      const growth = await import('./growth.js');
+      for (const actor of [[null], ['visitor'], ['visitor-shared-id', { userRole: 'visitor' }]]) {
+        expect(await growth.getGrowth(...actor)).toMatchObject({
+          aiLevelGift: { version: 'ai-level-gifts-v2', tokens: 50000 },
+          aiNextLevelGift: { version: 'ai-level-gifts-v2', tokens: 20000 },
+        });
+      }
+      expect(growth.levelGiftEntitlement(15, null)).toMatchObject({ version: 'ai-level-gifts-v1', tokens: 850000 });
+    } finally {
+      vi.resetModules();
+    }
   });
 });
 

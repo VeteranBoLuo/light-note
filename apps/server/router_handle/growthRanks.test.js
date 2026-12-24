@@ -40,4 +40,26 @@ describe('rank table billing and gift contract', () => {
     });
     expect(database.query).not.toHaveBeenCalled();
   });
+  it('shows the gift table a new registration would get to readers who are not signed in', async () => {
+    vi.stubEnv('AI_DAILY_QUOTA_MODE', 'off');
+    vi.stubEnv('AI_LEVEL_GIFTS_V2_EFFECTIVE_AT', '2020-01-01T00:00:00+08:00');
+    vi.resetModules();
+    try {
+      const handle = await import('./growthHandle.js');
+      const gifts = async (user) => {
+        const res = { send: vi.fn() };
+        await handle.getRanks({ user }, res);
+        const { data } = res.send.mock.calls[0][0];
+        return [data[0].aiLevelGift.tokens, data[14].aiLevelGift.cumulativeTokens];
+      };
+      for (const guest of [undefined, { id: 'visitor' }, { id: 'visitor-shared-id', role: 'visitor' }]) {
+        expect(await gifts(guest)).toEqual([50000, 1200000]);
+      }
+      expect(database.query).not.toHaveBeenCalled();
+      database.query.mockResolvedValue([[{ create_time: new Date('2019-12-31T00:00:00Z') }]]);
+      expect(await gifts({ id: 'rank-user', role: 'user' })).toEqual([120000, 4190000]);
+    } finally {
+      vi.resetModules();
+    }
+  });
 });

@@ -1,6 +1,6 @@
 import pool from '../db/index.js';
 import { creditAiBonusTokens } from './aiBonusWallet.js';
-import { levelForExp, levelGiftSchedule, lockGrowthAccount } from './growth.js';
+import { issuedLevelGiftTokens, levelForExp, levelGiftSchedule, lockGrowthAccount } from './growth.js';
 import { levelGiftsEnabled } from './aiQuotaPolicy.js';
 
 const empty = (status, reason = null) => ({ status, reason, gifts: [], creditedTokens: 0 });
@@ -51,14 +51,13 @@ export async function inspectLevelGifts(connection, userId, { lock = false } = {
       WHERE user_id = ? AND idempotency_key IN (${keys.map(() => '?').join(',')})${current}`,
     [account.id, ...keys],
   );
-  const expected = new Map(keys.map((key, index) => [key, schedule.tokens[index]]));
   if (
     receipts.some(
       (row) =>
         row.entry_type !== 'credit' ||
         row.source_type !== 'level_gift' ||
-        Number(row.amount_tokens) !== expected.get(row.idempotency_key) ||
-        row.policy_version !== schedule.version,
+        Number(row.amount_tokens) !==
+          issuedLevelGiftTokens(row.policy_version, keys.indexOf(row.idempotency_key) + 1),
     )
   ) {
     throw Object.assign(new Error('AI_LEVEL_GIFT_RECEIPT_INVALID'), {

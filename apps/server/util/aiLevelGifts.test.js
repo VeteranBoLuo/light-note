@@ -147,6 +147,19 @@ describe('one-time level gifts', () => {
     expect(creditAiBonusTokens).not.toHaveBeenCalled();
     expect(receipts.size).toBe(1);
   });
+  it('checks each receipt against its own table, so a gift from the other published version never blocks the account', async () => {
+    const { conn, receipts } = fixture({ exp: 500 });
+    receipts.set('ai-level-gift:L1', {
+      idempotency_key: 'ai-level-gift:L1',
+      entry_type: 'credit',
+      source_type: 'level_gift',
+      amount_tokens: 50000,
+      policy_version: 'ai-level-gifts-v2',
+    });
+    expect(await ensureLevelGifts(conn, 'account')).toMatchObject({ status: 'granted', creditedTokens: 80000 });
+    receipts.get('ai-level-gift:L1').amount_tokens = 120000;
+    await expect(ensureLevelGifts(conn, 'account')).rejects.toMatchObject({ code: 'AI_LEVEL_GIFT_RECEIPT_INVALID' });
+  });
   it('registration side transaction commits valid gifts but rolls back ineligible account placeholders', async () => {
     const valid = fixture();
     await grantOutstandingLevelGifts('account', { database: { getConnection: async () => valid.conn } });

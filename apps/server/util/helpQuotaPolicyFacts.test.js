@@ -55,6 +55,8 @@ describe('target help facts', () => {
     expect(entries.some((entry) => entry.content.includes('等待每日周期重置'))).toBe(false);
     expect(entries.some((entry) => entry.content.includes('游客公开 AI 能力当前按设备每日'))).toBe(false);
     expect(entries.find((item) => item.key === 'entitlements').content).toContain('85 万 tokens | 419 万 tokens');
+    for (const key of ['quota-faq', 'entitlements'])
+      expect(entries.find((item) => item.key === key).content).toContain('更早注册的仍按注册时的数额领取');
     expect(buildHelpKnowledgeRefreshEntries(facts).find((item) => item.key === 'quota-faq').content).toContain(
       '每日周期重置',
     );

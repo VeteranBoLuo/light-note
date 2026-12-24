@@ -78,19 +78,26 @@ export const RANKS = [
 ];
 
 export const MAX_LEVEL = 15;
-// 首次上线前已确认的整张赠礼表；后续发布新版本时追加，不原地修改旧版本。
+// 已发布的整张赠礼表；新版本只追加，不原地修改旧版本。
+const LEVEL_GIFT_TABLES = Object.freeze({
+  'ai-level-gifts-v1': Object.freeze(
+    [12, 8, 9, 10, 12, 14, 16, 18, 22, 26, 32, 40, 50, 65, 85].map((value) => value * 10_000),
+  ),
+  'ai-level-gifts-v2': Object.freeze(
+    [5, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20].map((value) => value * 10_000),
+  ),
+});
+const levelGiftVersion = (version, effectiveFrom) =>
+  Object.freeze({ version, effectiveFrom, tokens: LEVEL_GIFT_TABLES[version] });
 export const AI_LEVEL_GIFT_VERSIONS = Object.freeze([
-  Object.freeze({
-    version: 'ai-level-gifts-v1',
-    effectiveFrom: null,
-    tokens: Object.freeze([12, 8, 9, 10, 12, 14, 16, 18, 22, 26, 32, 40, 50, 65, 85].map((value) => value * 10_000)),
-  }),
-  ...(process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT ? [Object.freeze({
-    version: 'ai-level-gifts-v2',
-    effectiveFrom: process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT,
-    tokens: Object.freeze([5, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20].map(value => value * 10_000)),
-  })] : []),
+  levelGiftVersion('ai-level-gifts-v1', null),
+  ...(process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT
+    ? [levelGiftVersion('ai-level-gifts-v2', process.env.AI_LEVEL_GIFTS_V2_EFFECTIVE_AT)]
+    : []),
 ]);
+
+/** 已发收据按它自己的版本核对，调整或清空生效时间不影响已领取的赠礼。 */
+export const issuedLevelGiftTokens = (version, level) => LEVEL_GIFT_TABLES[version]?.[level - 1];
 
 export function levelGiftSchedule(registeredAt, versions = AI_LEVEL_GIFT_VERSIONS) {
   const timestamp = new Date(registeredAt || 0).getTime();
@@ -150,7 +157,7 @@ const HEATMAP_ACTIVITY_TYPES = ['bookmark', 'note', 'file', 'todo', 'organize', 
 
 // 游客在 user 表中有固定的共享账号 ID，并不一定等于字面量 "visitor"。
 // 所有成长数据都必须以角色为准隔离，避免游客继承共享账号的历史成长/奖励记录。
-function isVisitorGrowthActor(userId, userRole = null) {
+export function isVisitorGrowthActor(userId, userRole = null) {
   return !userId || userId === 'visitor' || userRole === 'visitor';
 }
 
@@ -527,7 +534,8 @@ export async function getGrowth(userId, { userRole = null, db = pool, calendar =
   let equippedChatBubble = null;
   let memberActive = false;
   let storageBonus = 0;
-  let registeredAt = null;
+  // 未登录时展示现在注册能拿到的赠礼。
+  let registeredAt = isGuest ? new Date() : null;
   if (!isGuest) {
     if (levelGiftsEnabled() || aiQuotaMode() === 'permanent_only') {
       const [[account]] = await db.query('SELECT create_time FROM user WHERE id = ? LIMIT 1', [userId]);

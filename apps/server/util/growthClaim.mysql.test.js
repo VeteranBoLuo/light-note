@@ -170,20 +170,22 @@ describe.skipIf(!socketPath)('签到、统一领取与庄园共用原子奖励�
   }
 
   it.each([
-    { c8: false, points: 55 },
-    { c8: true, points: 30 },
-  ])('签到自动结算已达成阶段，旧/新策略、重试与跨入口不重复 %j', async ({ c8, points }) => {
+    { c8: false, points: 55, daily: 40 },
+    { c8: true, points: 30, daily: 15 },
+    { c8: true, c9: true, points: 23, daily: 15 },
+  ])('签到自动结算已达成阶段，旧/新策略、重试与跨入口不重复 %j', async ({ c8, c9, points, daily }) => {
     if (c8) {
       vi.stubEnv('POINTS_EARNING_C8_ENABLED', 'true');
       vi.stubEnv('POINTS_EARNING_C8_EFFECTIVE_DAY', calendar.dayKey);
       vi.stubEnv('POINTS_EARNING_C8_EFFECTIVE_WEEK', calendar.weekKey);
     }
+    if (c9) vi.stubEnv('POINTS_EARNING_C9_EFFECTIVE_DAY', calendar.dayKey);
     await prepare();
     const result = await checkin(owner, { userRole: 'user' });
     expect(result).toMatchObject({
       expGained: 21,
       pointsEarned: points,
-      dailyRewards: { claimed: 2, exp: 15, points: points - 15 },
+      dailyRewards: { claimed: 2, exp: 15, points: daily },
     });
     expect(await questLogs()).toHaveLength(2);
     const claims = await Promise.all(Array.from({ length: 6 }, () => claimGrowthRewards(owner)));

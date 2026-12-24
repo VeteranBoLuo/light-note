@@ -6,6 +6,7 @@ import {
   useProtectCard,
   adminAdjustGrowth,
   RANKS,
+  isVisitorGrowthActor,
   levelGiftEntitlement,
   markNoticesRead,
 } from '../util/growth.js';
@@ -323,8 +324,9 @@ export const claimDailyBonus = async (req, res) => {
 // GET /growth/ranks —— 段位表(前端「段位路线」总览用;公开只读,单一事实源)
 export const getRanks = async (req, res) => {
   try {
-    let registeredAt = null;
-    if (req.user?.id && req.user.id !== 'visitor') {
+    // 未登录时展示现在注册能拿到的赠礼。
+    let registeredAt = new Date();
+    if (!isVisitorGrowthActor(req.user?.id, req.user?.role)) {
       const [[account]] = await pool.query('SELECT create_time FROM user WHERE id = ? LIMIT 1', [req.user.id]);
       registeredAt = account?.create_time;
     }
