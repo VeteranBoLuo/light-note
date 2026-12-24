@@ -6,13 +6,14 @@
  * 口径以 apps/server/util/dataExport/ 与 packages/shared/dataExport.js 为准，调整时同步本文件。
  * 用法：node scripts/seedDataBackupKnowledge.js（随「数据与备份」上线执行）
  */
+import { pathToFileURL } from 'node:url';
 import pool from '../db/index.js';
 import { upsertKnowledgeBase } from '../util/services/knowledgeBaseService.js';
 
 const LEGACY_TITLE = '个人数据导出与导入备份：包含什么、不包含什么';
 const ARTICLE_TITLE = '数据与备份：一键备份包含什么、保留多久';
 
-const ENTRIES = [
+export const ENTRIES = [
   {
     title: ARTICLE_TITLE,
     category: '帮助中心',
@@ -99,10 +100,12 @@ async function main() {
   console.log(`[knowledge] 完成，共 ${ENTRIES.length} 条`);
 }
 
-main()
-  .then(() => pool.end())
-  .catch(async (error) => {
-    console.error('[knowledge] 写入失败:', error?.message || error);
-    await pool.end().catch(() => {});
-    process.exitCode = 1;
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then(() => pool.end())
+    .catch(async (error) => {
+      console.error('[knowledge] 写入失败:', error?.message || error);
+      await pool.end().catch(() => {});
+      process.exitCode = 1;
+    });
+}

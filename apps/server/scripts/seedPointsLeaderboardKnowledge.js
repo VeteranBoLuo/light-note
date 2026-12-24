@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import pool from '../db/index.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
 import { LEADERBOARD_STORAGE_TRIAL_VERSION, leaderboardRewardRules } from '../util/leaderboardPolicy.js';
@@ -27,18 +28,23 @@ const entry = {
 月榜发奖期以页面公告为准。满 ${monthly.minimumScore} 榜分且至少有 ${monthly.minimumDays} 个有效日后，按达标玩家的榜单顺序争取前 ${monthly.prizes.length} 个奖位。前三位分别获 ${monthly.prizes.slice(0, 3).join('、')} 积分，第 4–6 位各获 ${monthly.prizes[3]} 积分，第 7–10 位各获 ${monthly.prizes[6]} 积分。扩容试行期前三位还分别获得 ${storageTrial.storagePrizes.join('、')} MB 永久云空间，以该期奖励卡为准。周奖和月奖均在结算后自动到账，可在背包获得记录查看。总榜展示历史排名。`,
 };
 
-try {
-  if (process.argv.includes('--apply')) {
-    const [[root]] = await pool.query("SELECT id FROM user WHERE role = 'root' AND del_flag = 0 ORDER BY create_time LIMIT 1");
-    if (!root) throw new Error('KNOWLEDGE_OWNER_MISSING');
-    await upsertKnowledgeBase({ userId: root.id, input: entry });
-    console.log('[leaderboard-knowledge] saved %s', entry.title);
-  } else {
-    console.log('[leaderboard-knowledge] %s', entry.title);
+/** 本机启动时也用这份内容，见 localTestKnowledge.js。 */
+export const ENTRIES = [entry];
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    if (process.argv.includes('--apply')) {
+      const [[root]] = await pool.query("SELECT id FROM user WHERE role = 'root' AND del_flag = 0 ORDER BY create_time LIMIT 1");
+      if (!root) throw new Error('KNOWLEDGE_OWNER_MISSING');
+      await upsertKnowledgeBase({ userId: root.id, input: entry });
+      console.log('[leaderboard-knowledge] saved %s', entry.title);
+    } else {
+      console.log('[leaderboard-knowledge] %s', entry.title);
+    }
+  } catch (error) {
+    console.error('[leaderboard-knowledge] failed code=%s', stableAgentErrorCode(error));
+    process.exitCode = 1;
+  } finally {
+    await pool.end();
   }
-} catch (error) {
-  console.error('[leaderboard-knowledge] failed code=%s', stableAgentErrorCode(error));
-  process.exitCode = 1;
-} finally {
-  await pool.end();
 }

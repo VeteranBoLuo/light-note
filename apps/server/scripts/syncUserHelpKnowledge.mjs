@@ -1,15 +1,13 @@
 import { parseHelpPolicyTarget, selectHelpPolicyFacts, assertHelpPolicyFacts } from '../util/helpQuotaPolicyFacts.js';
-import { aiQuotaMode, levelGiftsEnabled, platformDailyBriefEnabled } from '../util/aiQuotaPolicy.js';
 /** Explicit, reviewable product-knowledge maintenance; no startup hook or automatic publication. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import pool from '../db/index.js';
 import redis from '../util/redisClient.js';
-import { AI_LEVEL_GIFT_VERSIONS, RANKS } from '../util/growth.js';
-import { getStatusForUser } from '../util/aiQuota.js';
-import { ECONOMY_CATALOGS, getActiveEconomyCatalog } from '../util/pointsEconomyCatalog.js';
-import { MAKEUP_WINDOW_DAYS } from '@lightnote/shared';
+import { AI_LEVEL_GIFT_VERSIONS } from '../util/growth.js';
+import { ECONOMY_CATALOGS } from '../util/pointsEconomyCatalog.js';
+import { readHelpKnowledgeFacts } from '../util/helpKnowledgeFacts.js';
 import { buildHelpKnowledgeRefreshEntries } from '../util/helpKnowledgeRefreshContent.js';
 import {
   assertKnowledgePlanCurrent,
@@ -54,20 +52,6 @@ async function readRows() {
   );
   if (rows.length > 500) throw new Error('KNOWLEDGE_SCOPE_TOO_LARGE');
   return rows;
-}
-async function readFacts() {
-  const catalog = getActiveEconomyCatalog();
-  const frame = catalog.frameItems.find((item) => item.id === 'frame_galaxy');
-  return {
-    ranks: RANKS.map(({ level, aiTokenDaily, spaceMb, trashDays }) => ({ level, aiTokenDaily, spaceMb, trashDays })),
-    guestQuota: (await getStatusForUser(null, 'visitor')).quota,
-    makeupWindowDays: MAKEUP_WINDOW_DAYS,
-    galaxyFrame: frame && { cost: frame.cost, minLevel: frame.minLevel },
-    economyVersion: catalog.version,
-    billingMode: aiQuotaMode(), levelGiftMode: levelGiftsEnabled() ? 'on' : 'off',
-    platformDailyBrief: platformDailyBriefEnabled(),
-    giftVersion: AI_LEVEL_GIFT_VERSIONS.at(-1).version, levelGifts: [...AI_LEVEL_GIFT_VERSIONS.at(-1).tokens],
-  };
 }
 async function receipts() {
   try {
@@ -262,15 +246,15 @@ try {
   if (mode !== '--preview') await stateDirectory();
   if (['--apply', '--verify', '--restore'].includes(mode)) {
     const plan = await load('plan.json');
-    if (mode === '--verify') { assertHelpPolicyFacts(plan, await readFacts()); await verify(plan); }
-    else if (mode === '--restore') { assertHelpPolicyFacts(plan, await readFacts(), { restore: true }); await restore(plan); }
+    if (mode === '--verify') { assertHelpPolicyFacts(plan, await readHelpKnowledgeFacts()); await verify(plan); }
+    else if (mode === '--restore') { assertHelpPolicyFacts(plan, await readHelpKnowledgeFacts(), { restore: true }); await restore(plan); }
     else {
-      const facts = await readFacts();
+      const facts = await readHelpKnowledgeFacts();
       assertHelpPolicyFacts(plan, facts);
       await apply(plan, buildHelpKnowledgeRefreshEntries(facts), facts);
     }
   } else {
-    const previousFacts = await readFacts();
+    const previousFacts = await readHelpKnowledgeFacts();
     const facts = selectHelpPolicyFacts(previousFacts, target, { catalogs: ECONOMY_CATALOGS, schedules: AI_LEVEL_GIFT_VERSIONS });
     const plan = {
       targetFacts: facts, previousFacts,

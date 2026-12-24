@@ -5,13 +5,14 @@
  * 数值以 packages/shared/manorModel.js 的现行规则为准，调整规则时同步本文件。
  * 用法：node scripts/seedKnowledgeManorKnowledge.js（仅在庄园开放获准上线时执行）
  */
+import { pathToFileURL } from 'node:url';
 import pool from '../db/index.js';
 import { upsertKnowledgeBase } from '../util/services/knowledgeBaseService.js';
 import { manorModel } from '@lightnote/shared/manor';
 
 const [oneTaskWater, twoTaskWater, threeTaskWater] = manorModel.RULES.dailyWaterTiers;
 
-const ENTRIES = [
+export const ENTRIES = [
   {
     title: '知识庄园是什么，怎么玩',
     category: '帮助中心',
@@ -113,10 +114,12 @@ async function main() {
   console.log(`[knowledge] 完成，共 ${ENTRIES.length} 条`);
 }
 
-main()
-  .then(() => pool.end())
-  .catch(async (error) => {
-    console.error('[knowledge] 写入失败:', error?.message || error);
-    await pool.end().catch(() => {});
-    process.exitCode = 1;
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then(() => pool.end())
+    .catch(async (error) => {
+      console.error('[knowledge] 写入失败:', error?.message || error);
+      await pool.end().catch(() => {});
+      process.exitCode = 1;
+    });
+}

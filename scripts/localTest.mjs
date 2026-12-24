@@ -125,7 +125,8 @@ function prepareConfig() {
   let source = readFileSync(envFile, 'utf8');
   const env = parseEnv(source);
   const now = new Date();
-  const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ?? leaderboardRange('week', now).start;
+  const thisWeek = leaderboardRange('week', now).start;
+  const openWeek = env.POINTS_LEADERBOARD_OPEN_WEEK ?? thisWeek;
   const nextMonth = leaderboardRange('month', now).end;
   const nextRewardMonth = openWeek && openWeek <= nextMonth ? nextMonth.slice(0, 7) : '';
   const defaults = { LIGHTNOTE_LOCAL_PORT_OFFSET: String(portOffset), AI_LEVEL_GIFT_MODE: 'on', AI_DAILY_QUOTA_MODE: 'off',
@@ -135,11 +136,14 @@ function prepareConfig() {
     POINTS_ECONOMY_C14_ENABLED: 'true',
     POINTS_ECONOMY_C15_ENABLED: 'true',
     POINTS_EARNING_C9_EFFECTIVE_DAY: '20261208',
-    AI_LEVEL_GIFTS_V2_EFFECTIVE_AT: '2026-12-08T00:00:00+08:00',
+    AI_LEVEL_GIFTS_V2_EFFECTIVE_AT: '2026-01-01T00:00:00+08:00',
     POINTS_ECONOMY_C12_ENABLED: 'true',
     AI_GIFT_NETWORK_REGISTRATION_LIMIT: '3', AI_GIFT_GLOBAL_REGISTRATION_LIMIT: '20', AI_GIFT_NEW_ACCOUNT_TOKEN_LIMIT: '500000',
     SUPPORT_PACKAGES_AFDIAN_PRODUCTS: '{}',
     POINTS_LEADERBOARD_OPEN_WEEK: openWeek,
+    // 周榜从当周起发奖，和月榜一样能在本机看到奖励；榜单没开放时留空。
+    POINTS_LEADERBOARD_FIRST_REWARD_WEEK: openWeek && (openWeek > thisWeek ? openWeek : thisWeek),
+    POINTS_LEADERBOARD_REWARDS_ENABLED: 'true',
     POINTS_LEADERBOARD_MONTHLY_REWARD_MONTH: nextRewardMonth,
     POINTS_LEADERBOARD_MONTHLY_STORAGE_REWARD_MONTH: nextRewardMonth,
     // 保留历史消费目录和积分获取边界，现有本机配置优先。
@@ -152,9 +156,13 @@ function prepareConfig() {
     POINTS_ECONOMY_C8_ENABLED: 'true', POINTS_ECONOMY_C9_ENABLED: 'true', POINTS_ECONOMY_C10_ENABLED: 'true',
     POINTS_POINTS_CENTER_ENABLED: 'true', POINTS_ADMIN_GOVERNANCE_V2_ENABLED: 'true', POINTS_CAMPAIGN_ENABLED: 'true',
     POINTS_CAMPAIGN_MAX_RECIPIENTS: '500', POINTS_CAMPAIGN_MAX_POINTS_PER_USER: '1000', POINTS_CAMPAIGN_MAX_TOTAL_POINTS: '500000' };
+  // 本机按 2.0 开发，所有账号都用新赠礼表：早先自动写入的 12 月 8 日随之升级，自行改过的值保留。
+  const superseded = { AI_LEVEL_GIFTS_V2_EFFECTIVE_AT: '2026-12-08T00:00:00+08:00' };
   for (const [key, value] of Object.entries(defaults)) {
-    if (env[key] !== undefined) continue;
-    source += `${source.endsWith('\n') ? '' : '\n'}${key}=${JSON.stringify(value)}\n`;
+    if (env[key] !== undefined && env[key] !== superseded[key]) continue;
+    const line = `${key}=${JSON.stringify(value)}`;
+    if (env[key] !== undefined) source = source.replace(new RegExp(`^${key}=.*$`, 'm'), line);
+    else source += `${source.endsWith('\n') ? '' : '\n'}${line}\n`;
     env[key] = value;
   }
   privateWrite(envFile, source);

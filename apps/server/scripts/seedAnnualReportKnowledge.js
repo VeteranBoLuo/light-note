@@ -5,10 +5,11 @@
  * 时间与口径以 packages/shared/annualReport.js 和 util/annualReport/rules.js 为准，调整时同步本文件。
  * 用法：node scripts/seedAnnualReportKnowledge.js（随年度报告上线执行）
  */
+import { pathToFileURL } from 'node:url';
 import pool from '../db/index.js';
 import { upsertKnowledgeBase } from '../util/services/knowledgeBaseService.js';
 
-const ENTRIES = [
+export const ENTRIES = [
   {
     title: '年度报告：在哪里看、分享与统计口径',
     category: '帮助中心',
@@ -68,10 +69,12 @@ async function main() {
   console.log(`[knowledge] 完成，共 ${ENTRIES.length} 条`);
 }
 
-main()
-  .then(() => pool.end())
-  .catch(async (error) => {
-    console.error('[knowledge] 写入失败:', error?.message || error);
-    await pool.end().catch(() => {});
-    process.exitCode = 1;
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then(() => pool.end())
+    .catch(async (error) => {
+      console.error('[knowledge] 写入失败:', error?.message || error);
+      await pool.end().catch(() => {});
+      process.exitCode = 1;
+    });
+}

@@ -16,7 +16,7 @@ export const RICH_MEDIA_HELP_ENTRY = Object.freeze({
 Markdown 中以受控 HTML 结构保存，预览会显示一图一文；在富文本与 Markdown 间切换及导出 HTML 时保留受支持布局。普通图片仍可独立插入，不会自动变成图文组合。删除或替换前注意已有文字，并使用编辑器撤销恢复误操作。`,
 });
 
-/** Current product guides. Explicit maintenance only; never imported by application startup. */
+/** 现行功能帮助。线上只按需维护，应用启动不引用；本机测试环境由 scripts/localTestKnowledge.js 写进本机库。 */
 export function buildHelpKnowledgeRefreshEntries({ ranks, guestQuota, makeupWindowDays, galaxyFrame, billingMode = 'daily_and_permanent', levelGifts = [], economyVersion = null, platformDailyBrief = false }) {
   const permanentOnly = billingMode === 'permanent_only';
   if (

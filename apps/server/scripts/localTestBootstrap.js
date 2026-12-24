@@ -176,6 +176,13 @@ try {
     await pool.query('INSERT INTO local_test_migrations (name) VALUES (?)', [todoPlanUpgrade]);
     console.log('[local-bootstrap] todo plan upgrade %s', JSON.stringify(result));
   }
+  try {
+    const { localHelpEntries, syncLocalHelpKnowledge } = await import('./localTestKnowledge.js');
+    console.log('[local-bootstrap] help articles %s', JSON.stringify(await syncLocalHelpKnowledge(await localHelpEntries(process.env.SITE_URL))));
+  } catch (error) {
+    // 帮助没更新不影响其他功能验收，留下原因后继续启动。
+    console.error('[local-bootstrap] help articles failed code=%s', error?.code || error?.message);
+  }
   console.log('[local-bootstrap] ready; credentials remain in .local-test/accounts.json');
 } catch (error) {
   console.error('[local-bootstrap] failed code=%s', error?.code || 'BOOTSTRAP_FAILED');
