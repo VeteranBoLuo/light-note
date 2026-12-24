@@ -2,7 +2,7 @@
   <!-- 点菜单时保留正文选区。 -->
   <div
     class="pdf-excerpt-bar"
-    :class="{ 'is-mobile': mobile, 'is-done': status !== 'idle' }"
+    :class="{ 'is-mobile': mobile, 'is-stacked': mobile && aiAvailable && mode !== 'copy', 'is-done': status !== 'idle' }"
     role="toolbar"
     :aria-label="t('cloudSpace.previewPanel.pdfExcerptActions')"
     @mousedown.prevent
@@ -41,10 +41,16 @@
         <SvgIcon :src="icon.resource.note" size="16" aria-hidden="true" />
         <span>{{ t('cloudSpace.previewPanel.pdfExcerptToNote') }}</span>
       </BButton>
-      <BButton v-if="canExplain" class="pdf-excerpt-bar__action pdf-excerpt-bar__explain" @click="emit('explain')">
-        <SvgIcon :src="icon.common.magicWand" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
-        <span>{{ t('cloudSpace.previewPanel.explainAction') }}</span>
-      </BButton>
+      <template v-if="aiAvailable">
+        <BButton class="pdf-excerpt-bar__action pdf-excerpt-bar__explain" @click="emit('ask-ai', 'explain')">
+          <SvgIcon :src="icon.common.magicWand" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
+          <span>{{ t('cloudSpace.previewPanel.explainAction') }}</span>
+        </BButton>
+        <BButton class="pdf-excerpt-bar__action pdf-excerpt-bar__translate" @click="emit('ask-ai', 'translate')">
+          <SvgIcon :src="icon.language" size="16" color="var(--focus-ring-color, var(--primary-color))" aria-hidden="true" />
+          <span>{{ t('selectionAi.translate') }}</span>
+        </BButton>
+      </template>
       <template v-if="!mobile || mode === 'copy'">
         <span v-if="mode !== 'copy'" class="pdf-excerpt-bar__divider" aria-hidden="true" />
         <BButton class="pdf-excerpt-bar__action" @click="emit('copy')">
@@ -88,6 +94,7 @@
   import {
     pdfExcerptNoteTitle,
     type ContentExcerpt,
+    type ExcerptAiAction,
     type PdfExcerptFile,
     type PdfExcerptNoteTarget,
   } from '@/utils/pdfExcerpt';
@@ -103,12 +110,13 @@
     file?: PdfExcerptFile;
     /** 插入进行中，主按钮不可重复点击。 */
     busy?: boolean;
-    canExplain?: boolean;
+    /** 可以解释和翻译：登录用户看自己的内容。 */
+    aiAvailable?: boolean;
   }>();
 
   const emit = defineEmits<{
     copy: [];
-    explain: [];
+    'ask-ai': [action: ExcerptAiAction];
     insert: [];
     undo: [];
     /** 选笔记浮层打开或正在跳转期间，搜索框会拿走焦点和选区，预览需要保留这次摘录。 */
@@ -272,6 +280,24 @@
     border-radius: 10px;
     /* ui-density-fixed: 手机底部主操作按钮文字，手机固定标准密度 */
     font-size: 15px;
+  }
+
+  // 手机上同时有摘录、解释、翻译和复制时横排放不下，改为图标在上、文字在下，四个等宽。
+  .pdf-excerpt-bar.is-mobile.is-stacked {
+    /* ui-density-fixed: 手机底部操作栏，320px 宽也要放下四个按钮 */
+    gap: 6px;
+  }
+
+  .is-mobile.is-stacked :deep(.pdf-excerpt-bar__action.b_btn) {
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    /* ui-density-fixed: 手机底部操作按钮，手机固定标准密度 */
+    gap: 3px;
+    padding: 0;
+    /* ui-density-fixed: 手机底部操作按钮文字，手机固定标准密度 */
+    font-size: 12px;
+    line-height: 1.2;
   }
 
   .is-mobile .pdf-excerpt-bar__done {

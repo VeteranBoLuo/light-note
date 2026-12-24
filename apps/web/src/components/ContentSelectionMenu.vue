@@ -9,8 +9,8 @@
     :excerpt="selectedExcerpt"
     :file="excerpt?.file"
     :busy="excerptBusy"
-    :can-explain="Boolean(explanationScope)"
-    @explain="openExplanation"
+    :ai-available="Boolean(explanationScope)"
+    @ask-ai="openExplanation"
     @copy="copyExcerpt"
     @insert="insertExcerpt"
     @undo="undoExcerpt"
@@ -21,9 +21,10 @@
     :excerpt="explanation.excerpt"
     :mobile="explanation.mobile"
     :style="explanation.mobile ? undefined : explanationInsets"
+    :action="explanation.action"
     :resource-type="source.type"
-    :cached="answers.get(explanation.key)"
-    @resolved="cacheExplanation"
+    :recall="recallAnswer"
+    @resolved="cacheAnswer"
     @close="closeExplanation"
   />
 </template>
@@ -46,7 +47,7 @@
   import useUserStore from '@/store/useUser';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import { copyTextToClipboard } from '@/utils/clipboard';
-  import type { ContentExcerpt, PdfExcerptHandler } from '@/utils/pdfExcerpt';
+  import type { ContentExcerpt, ExcerptAiAction, PdfExcerptHandler } from '@/utils/pdfExcerpt';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
   import PdfExcerptBar from './cloudSpace/PdfExcerptBar.vue';
 
@@ -77,7 +78,8 @@
       ? JSON.stringify([props.source.type, props.source.id, user.id, user.adminContext?.id, locale.value])
       : '';
   });
-  const explanation = shallowRef<{ excerpt: ContentExcerpt; key: string; mobile: boolean } | null>(null);
+  // 解释和翻译共用一张卡片。
+  const explanation = shallowRef<{ excerpt: ContentExcerpt; action: ExcerptAiAction; mobile: boolean } | null>(null);
   const explanationInsets = shallowRef<CSSProperties>({});
   const answers = new Map<string, AiSkillResponse>();
   let selectedRange: Range | null = null;
@@ -152,12 +154,12 @@
     };
   }
 
-  function openExplanation() {
+  function openExplanation(action: ExcerptAiAction) {
     const excerpt = selectedExcerpt.value;
     if (!explanationScope.value || !excerpt || explanation.value) return;
     explanation.value = {
       excerpt,
-      key: JSON.stringify([excerpt.pageStart, excerpt.pageEnd, excerpt.text]),
+      action,
       mobile: isMobileLayout.value,
     };
     positionExplanation();
@@ -167,11 +169,19 @@
     }
   }
 
-  function cacheExplanation(response: AiSkillResponse) {
+  /** variant 区分解释和各语言的译文，切回看过的语言不重复扣额度。 */
+  function answerKey(variant: string) {
+    const excerpt = explanation.value?.excerpt;
+    return JSON.stringify([variant, excerpt?.pageStart, excerpt?.pageEnd, excerpt?.text]);
+  }
+  function recallAnswer(variant: string) {
+    return answers.get(answerKey(variant));
+  }
+  function cacheAnswer(variant: string, response: AiSkillResponse) {
     if (!explanation.value) return;
     const oldest = answers.keys().next();
     if (answers.size >= 8 && !oldest.done) answers.delete(oldest.value);
-    answers.set(explanation.value.key, response);
+    answers.set(answerKey(variant), response);
   }
 
   function dismissExplanation() {
@@ -184,6 +194,7 @@
 
   function closeExplanation() {
     if (!explanation.value) return false;
+    const { action } = explanation.value;
     dismissExplanation();
     if (selectedRange && props.content?.contains(selectedRange.commonAncestorContainer)) {
       const selection = window.getSelection();
@@ -191,7 +202,7 @@
       selection?.addRange(selectedRange);
       updateExcerptBarPosition(selectedRange);
       void nextTick(() =>
-        excerptBarRef.value?.$el?.querySelector('.pdf-excerpt-bar__explain')?.focus({ preventScroll: true }),
+        excerptBarRef.value?.$el?.querySelector(`.pdf-excerpt-bar__${action}`)?.focus({ preventScroll: true }),
       );
     }
     return true;
@@ -228,10 +239,9 @@
     const width = bar?.offsetWidth || parseFloat(style.getPropertyValue('--ui-layout-220')) || 220;
     const height = bar?.offsetHeight || parseFloat(style.getPropertyValue('--ui-control-40')) || 40;
     const y = top - height - gap >= view.top ? top - height - gap : Math.min(bottom + gap, view.bottom - height - gap);
-    const x = Math.min(
-      Math.max(gap, (left + right) / 2 - width / 2 - base.left),
-      Math.max(gap, base.width - width - gap),
-    );
+    // 正文列放不下整行按钮时靠右对齐，向左盖住 PDF 缩略图，不让右侧按钮被切掉。
+    const maxX = base.width - width - gap;
+    const x = Math.min(Math.max(gap, (left + right) / 2 - width / 2 - base.left), maxX);
     excerptBarPosition.value = { left: Math.round(x), top: Math.round(y - base.top) };
   }
 
@@ -302,6 +312,8 @@
   }
   function handleOutsidePointerDown(event: PointerEvent) {
     if (!selectedExcerpt.value || props.source?.type !== 'note' || explanation.value?.mobile || !(event.target instanceof Node)) return;
+    // 卡片里的语言下拉和额度弹窗挂在 body 上，点它们不算离开卡片。
+    if (explanation.value && !document.getElementById('app')?.contains(event.target)) return;
     if (!props.workspace?.contains(event.target)) {
       dismissExplanation();
       clearExcerpt();

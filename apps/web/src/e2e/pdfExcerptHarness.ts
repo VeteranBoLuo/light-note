@@ -104,6 +104,14 @@ const fixtureAdapter: NonNullable<typeof request.defaults.adapter> = async (conf
     data = { pendingShortcut: { count: 0 }, totals: { findingTotal: 0 } };
   } else if (path === '/api/note/queryNoteImportTasks') {
     data = { items: [], total: 0, hasMore: false };
+  } else if (path === '/api/ai/skills/config') {
+    // 选段解释和翻译的流式结果不走这里，验收脚本需拦截 /api/ai/skills/stream。
+    const ids = ['note', 'file'].flatMap((domain) => [`${domain}.explain_excerpt`, `${domain}.translate_excerpt`]);
+    data = {
+      kernelEnabled: true,
+      skills: { note: true, file: true },
+      availableSkills: ids.map((id) => ({ id, version: 1, domain: id.split('.')[0], effect: 'read' })),
+    };
   } else if (path === '/api/note/resolveResourceRefs') {
     data = {
       refs: (body.refs || []).map((ref: { type: string; id: string }) => ({

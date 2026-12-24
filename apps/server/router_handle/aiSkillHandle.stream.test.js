@@ -60,7 +60,7 @@ describe('executeAiSkillStreamRequest', () => {
     vi.clearAllMocks();
   });
 
-  it.each(['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
+  it.each(['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.translate_excerpt', 'note.translate_excerpt'])('%s 建立 SSE，并按 start/delta/reset/complete 顺序透传', async (skillId) => {
     const request = createRequest(skillId);
     const response = createResponse();
     const completed = {

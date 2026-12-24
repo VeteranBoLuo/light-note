@@ -1,8 +1,10 @@
 import { createGroundedResourceSkill, mapGroundedMarkdownToNotePreview } from './resourceSkillFactory.js';
 import { createExplainExcerptSkill } from './explainExcerptSkill.js';
+import { createTranslateExcerptSkill } from './translateExcerptSkill.js';
 
 export const noteSkills = Object.freeze([
   createExplainExcerptSkill('note'),
+  createTranslateExcerptSkill('note'),
   createGroundedResourceSkill({
     id: 'note.batch_summarize',
     domain: 'note',

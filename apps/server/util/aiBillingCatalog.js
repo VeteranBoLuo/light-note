@@ -144,6 +144,12 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     taskTypes: ['skill_file_explain_excerpt'],
   }),
   tokenAction({
+    id: 'file.translate_excerpt',
+    module: 'file',
+    labelKey: 'fileTranslateExcerpt',
+    taskTypes: ['skill_file_translate_excerpt'],
+  }),
+  tokenAction({
     id: 'file.summarize',
     module: 'file',
     labelKey: 'fileSummarize',
@@ -190,6 +196,12 @@ export const AI_BILLING_ACTIONS = Object.freeze([
     module: 'note',
     labelKey: 'noteExplainExcerpt',
     taskTypes: ['skill_note_explain_excerpt'],
+  }),
+  tokenAction({
+    id: 'note.translate_excerpt',
+    module: 'note',
+    labelKey: 'noteTranslateExcerpt',
+    taskTypes: ['skill_note_translate_excerpt'],
   }),
   tokenAction({
     id: 'note.transform_text',

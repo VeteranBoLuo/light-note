@@ -47,7 +47,8 @@
             <BSelect
               variant="compact"
               :leading-icon="icon.cloudSpace.filter"
-              v-model:value="language"
+              :value="language"
+              @update:value="pickLanguage"
               :options="languages"
               :aria-label="t('selectionAi.target')"
               dropdown-class-name="selection-ai-language"
@@ -107,7 +108,6 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { AI_EXCERPT_MAX_CHARS, type AiSkillResponse } from '@lightnote/shared/ai-skill-protocol';
-  import { TOOLBOX_TRANSLATION_LANGUAGES } from '@lightnote/shared/toolbox-protocol';
   import AiSkillPanel from '@/components/aiSkills/AiSkillPanel.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
@@ -118,6 +118,7 @@
   import icon from '@/config/icon';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import { recordAiSkillApplied } from '@/api/aiTelemetry';
+  import { readTargetLanguage, rememberTargetLanguage, targetLanguageOptions } from '@/utils/selectionTranslation';
 
   const props = defineProps<{ selection: NoteTextSelection; touch: boolean; expanded: boolean }>();
   const emit = defineEmits<{ close: []; expand: [] }>();
@@ -160,30 +161,19 @@
         },
   );
 
-  const storeKey = 'lightnote.note-selection.target-language';
-  function initialLanguage() {
-    try {
-      const last = localStorage.getItem(storeKey);
-      if (last && TOOLBOX_TRANSLATION_LANGUAGES.includes(last)) return last;
-    } catch {}
-    return /\p{Script=Han}/u.test(props.selection.text) ? 'en' : locale.value.startsWith('zh') ? 'zh-CN' : 'en';
-  }
-  const language = ref(initialLanguage());
-  const languages = computed(() => {
-    const names = new Intl.DisplayNames([locale.value], { type: 'language' });
-    return TOOLBOX_TRANSLATION_LANGUAGES.map((value) => ({ value, label: names.of(value) || value }));
-  });
-  watch(language, (value) => {
+  const language = ref(readTargetLanguage(props.selection.text, locale.value));
+  const languages = computed(() => targetLanguageOptions(locale.value));
+  function pickLanguage(value: string) {
+    language.value = value;
     input.value = undefined;
-    try {
-      localStorage.setItem(storeKey, value);
-    } catch {}
-  });
+    rememberTargetLanguage(props.selection.text, value);
+  }
   watch(
     () => props.selection,
     () => {
       input.value = undefined;
       operation.value = undefined;
+      language.value = readTargetLanguage(props.selection.text, locale.value);
       updateAnchor();
     },
   );

@@ -21,6 +21,14 @@ const NO_SIGNATURE_RULE_EXEMPTIONS = Object.freeze([]);
 const DAILY_REVIEW_ITEM_ACTIONS = new Set(['open', 'open_tag_space', 'snooze_7d', 'dismiss']);
 const DAILY_REVIEW_SESSION_ACTIONS = new Set(['skip_today', 'resume_today']);
 const ORGANIZE_RESOURCE_TYPES = new Set(['bookmark', 'note', 'file', 'tag']);
+// 用户从正文里选中的文字，可能正好是命令或代码。
+const AI_SELECTED_TEXT_SKILLS = new Set([
+  'note.transform_text',
+  'note.explain_excerpt',
+  'file.explain_excerpt',
+  'note.translate_excerpt',
+  'file.translate_excerpt',
+]);
 
 const utf8Length = (value) => Buffer.byteLength(String(value ?? ''), 'utf8');
 
@@ -313,8 +321,8 @@ const REQUEST_FIELD_POLICIES = new Map([
         policy({
           semantic: 'ai-note-transform-text',
           maxSize: AI_SKILL_NOTE_TRANSFORM_MAX_TEXT_CHARS,
-          accepts: (_value, context) => String(context?.body?.skillId || '') === 'note.transform_text',
-          // 笔记原文只会作为模型输入和预览结果处理，不会进入命令、路径或模板执行器。
+          accepts: (_value, context) => AI_SELECTED_TEXT_SKILLS.has(String(context?.body?.skillId || '')),
+          // 选中的原文只会作为模型输入和预览结果处理，不会进入命令、路径或模板执行器。
           skipSignatureRules: '*',
         }),
       ],

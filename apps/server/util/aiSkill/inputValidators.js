@@ -1,4 +1,5 @@
 import { AI_EXCERPT_MAX_CHARS } from '@lightnote/shared/ai-skill-protocol';
+import { TOOLBOX_TRANSLATION_LANGUAGES } from '@lightnote/shared/toolbox-protocol';
 import { aiSkillError } from './errors.js';
 import { extractMinimumOutputCharacters } from '../aiOutputLength.js';
 import { AI_SKILL_NOTE_TRANSFORM_MAX_TEXT_CHARS } from './limits.js';
@@ -112,15 +113,29 @@ export function validateTodoDraftInput(input) {
   return Object.freeze({ instruction });
 }
 
-export function validateExcerptInput(input) {
-  const value = plainObject(input);
-  knownKeys(value, ['text']);
+function excerptText(value) {
   const text = typeof value.text === 'string' ? value.text.trim() : '';
-  if (!text) throw aiSkillError('AI_SKILL_TEXT_REQUIRED', '请选择要解释的文字');
+  if (!text) throw aiSkillError('AI_SKILL_TEXT_REQUIRED', '请选择要处理的文字');
   if (text.length > AI_EXCERPT_MAX_CHARS) {
     throw aiSkillError('AI_SKILL_TEXT_TOO_LONG', `选段最多 ${AI_EXCERPT_MAX_CHARS} 个字符，请缩短选区`);
   }
-  return Object.freeze({ text });
+  return text;
+}
+
+export function validateExcerptInput(input) {
+  const value = plainObject(input);
+  knownKeys(value, ['text']);
+  return Object.freeze({ text: excerptText(value) });
+}
+
+export function validateTranslateExcerptInput(input) {
+  const value = plainObject(input);
+  knownKeys(value, ['text', 'targetLanguage']);
+  const text = excerptText(value);
+  if (!TOOLBOX_TRANSLATION_LANGUAGES.includes(value.targetLanguage)) {
+    throw aiSkillError('AI_SKILL_TARGET_LANGUAGE_INVALID', '请选择支持的目标语言');
+  }
+  return Object.freeze({ text, targetLanguage: value.targetLanguage });
 }
 
 export function validateTodoBreakdownInput(input) {

@@ -7,6 +7,9 @@ export interface ContentExcerpt {
   pageEnd?: number;
 }
 
+/** 选段可以主动请求的 AI 处理，与服务端 `*.explain_excerpt`、`*.translate_excerpt` 对应。 */
+export type ExcerptAiAction = 'explain' | 'translate';
+
 export interface PdfExcerptSource {
   fileId: string;
   fileName: string;

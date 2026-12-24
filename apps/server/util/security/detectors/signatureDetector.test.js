@@ -325,9 +325,16 @@ describe('业务载荷语义检测', () => {
     );
   });
 
-  it.each(['/ai/skills/execute', '/api/ai/skills/stream/'])('AI 笔记原文中的 shell 命令不作为命令注入：%s', (path) => {
+  it.each([
+    ['/ai/skills/execute', 'note.transform_text'],
+    ['/api/ai/skills/stream/', 'note.transform_text'],
+    ['/ai/skills/stream', 'note.explain_excerpt'],
+    ['/ai/skills/stream', 'file.explain_excerpt'],
+    ['/ai/skills/stream', 'note.translate_excerpt'],
+    ['/ai/skills/stream', 'file.translate_excerpt'],
+  ])('AI 选段原文中的 shell 命令不作为命令注入：%s %s', (path, skillId) => {
     const body = {
-      skillId: 'note.transform_text',
+      skillId,
       input: { text: '先执行 sudo apt update && sudo apt full-upgrade -y，再安装面板。' },
     };
     expect(detectRequestSignatures(path, body)).not.toContainEqual(

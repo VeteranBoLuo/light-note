@@ -80,7 +80,7 @@ function writeSse(res, event, data) {
  * 仅开放已接入增量展示与最终校验的能力；结构化写入草稿仍走普通 JSON。
  */
 export async function executeAiSkillStreamRequest(req, res) {
-  if (!['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.explain_excerpt', 'note.explain_excerpt', 'routine.weekly_report'].includes(String(req.body?.skillId || ''))) {
+  if (!['note.transform_text', 'help.answer', 'tag.ask', 'tag.analyze', 'search.summarize_selected', 'search.compare_selected', 'note.batch_summarize', 'note.batch_compare', 'file.explain_excerpt', 'note.explain_excerpt', 'file.translate_excerpt', 'note.translate_excerpt', 'routine.weekly_report'].includes(String(req.body?.skillId || ''))) {
     return res.status(400).send(resultData({ code: 'AI_SKILL_STREAM_UNSUPPORTED' }, 400, '该 AI 能力暂不支持流式输出'));
   }
   const abortContext = createRequestAbortContext(req, res);

@@ -1,8 +1,10 @@
 import { createExplainExcerptSkill } from './explainExcerptSkill.js';
+import { createTranslateExcerptSkill } from './translateExcerptSkill.js';
 import { createGroundedResourceSkill, mapGroundedMarkdownToNotePreview } from './resourceSkillFactory.js';
 
 export const fileSkills = Object.freeze([
   createExplainExcerptSkill('file'),
+  createTranslateExcerptSkill('file'),
   createGroundedResourceSkill({
     id: 'file.summarize',
     domain: 'file',

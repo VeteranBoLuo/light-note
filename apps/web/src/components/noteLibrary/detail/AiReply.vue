@@ -293,7 +293,7 @@
   import { createAiSkillRequest, executeAiSkillStream } from '@/api/aiSkillApi';
   import { recordAiSkillApplied } from '@/api/aiTelemetry';
   import BSelect from '@/components/base/BasicComponents/BSelect.vue';
-  import { TOOLBOX_TRANSLATION_LANGUAGES } from '@lightnote/shared/toolbox-protocol';
+  import { targetLanguageOptions } from '@/utils/selectionTranslation';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import { noteDisplayText } from '@/utils/common.ts';
   import { hasMeaningfulNoteContent } from '@/utils/noteTree';
@@ -326,10 +326,7 @@
   const lastCustomInstruction = ref('');
   const choosingLanguage = ref(false);
   const language = ref('en');
-  const languages = computed(() => {
-    const names = new Intl.DisplayNames([locale.value], { type: 'language' });
-    return TOOLBOX_TRANSLATION_LANGUAGES.map(value => ({ value, label: names.of(value) || value }));
-  });
+  const languages = computed(() => targetLanguageOptions(locale.value));
   const tools = [
     { key: 'polishFull', name: '润色全文', icon: icon.drawingNote.pen },
     { key: 'correctErrors', name: '纠错与语病', icon: icon.organize.check },
