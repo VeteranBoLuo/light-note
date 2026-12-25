@@ -26,9 +26,10 @@ const fixture = () => ({
 async function mount() {
   host = document.createElement('div');
   document.body.append(host);
-  const props = reactive({ summary: fixture(), onRefresh: vi.fn(), onSelect: vi.fn() });
+  const props = reactive({ summary: fixture(), autoCheck: null as any, onRefresh: vi.fn(), onSelect: vi.fn() });
   app = createApp({ render: () => h(Dashboard, props as any) });
   app.component('SvgIcon', SvgIcon);
+  app.component('RouterLink', { props: ['to'], template: '<a :href="to"><slot /></a>' });
   app.use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zh } }));
   app.mount(host);
   await nextTick();
@@ -57,6 +58,21 @@ it('总览横幅进入 AI 整理建议', async () => {
   card.querySelector<HTMLButtonElement>('button')!.click();
   expect(props.onSelect).toHaveBeenCalledWith('ai_suggestions');
 });
+it('横幅按会员状态说明自动检测，状态未知时不显示入口', async () => {
+  const props = await mount();
+  const link = () => host.querySelector<HTMLAnchorElement>('.auto-check');
+  expect(link()).toBeNull();
+  for (const [state, text] of [
+    ['member_only', '会员自动检测书签'],
+    ['on', '书签自动检测中'],
+    ['off', '自动检测已关闭'],
+  ]) {
+    props.autoCheck = state;
+    await nextTick();
+    expect(link()!.textContent).toContain(text);
+    expect(link()!.getAttribute('href')).toBe('/membership');
+  }
+});
 it('使用全量构成和检测分母，不将未完成的检测舍入为 100%', async () => {
   const { summary } = await mount();
   const breakdown = () => [...host.querySelectorAll('.breakdown span')].map((el) => el.textContent);
@@ -78,6 +94,17 @@ it('分类独立计数，显示重复组和下限，区分加载失败与零项'
   expect(host.querySelector('.untagged')?.textContent).toContain('统计暂不可用');
   expect(host.querySelector('.pending')?.textContent).toContain('当前没有待整理资源');
 });
+it('还有书签没检测时说明数量，全部检测过才说没有问题', async () => {
+  const { summary } = await mount();
+  const card = () => host.querySelector('.bookmark_health')!.textContent;
+  expect(card()).toContain('还有 1 个没检测');
+  summary.issues.bookmarkHealth.unchecked = 0;
+  await nextTick();
+  expect(card()).toContain('暂未发现问题');
+  Object.assign(summary.issues.bookmarkHealth, { findingCount: 3, unchecked: 1 });
+  await nextTick();
+  expect(card()).toContain('核对无法访问的链接');
+});
 it('缺少类型统计时不推算比例、不伪装为零，其他统计仍展示', async () => {
   const props = await mount();
   (props.summary.issues.untagged as any).typeTotals = null;
@@ -86,4 +113,14 @@ it('缺少类型统计时不推算比例、不伪装为零，其他统计仍展�
   expect(host.textContent).toContain('类型统计暂不可用');
   expect(host.textContent).toContain('232 / 233');
   expect(host.textContent).toContain('191');
+});
+it('跳到别处、本机或内网、尚未检测只在有数量时列出', async () => {
+  const { summary } = await mount();
+  const labels = ['跳到别处', '本机或内网', '尚未检测'];
+  Object.assign(summary.issues.bookmarkHealth, { movedCount: 0, localCount: 0, unchecked: 0 });
+  await nextTick();
+  for (const label of labels) expect(host.textContent).not.toContain(label);
+  Object.assign(summary.issues.bookmarkHealth, { movedCount: 2, localCount: 2, unchecked: 2 });
+  await nextTick();
+  for (const label of labels) expect(host.textContent).toContain(`${label}2`);
 });

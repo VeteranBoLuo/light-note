@@ -1,99 +1,54 @@
 <template>
-  <section
-    class="membership-benefits"
-    :class="{ 'membership-benefits--wide': device.isDesktop }"
-    aria-labelledby="member-benefits-title"
-  >
-    <h2 id="member-benefits-title">{{ t('membership.comparison') }}</h2>
-    <BCard as="section" class="daily-benefits" padding="0" aria-labelledby="member-benefits-daily">
-      <header class="benefit-heading daily-heading">
-        <span class="heading-icon"><SvgIcon :src="icon.todoWorkspace.calendar" size="18" aria-hidden="true" /></span>
-        <h3 id="member-benefits-daily">{{ t('membership.daily') }}</h3>
-        <slot name="guide" />
-      </header>
-      <div class="daily-groups">
-        <div v-for="group in dailyGroups" :key="group.id" class="daily-group">
-          <table :aria-labelledby="group.id">
-            <colgroup>
-              <col class="benefit-label-col" />
-              <col class="benefit-standard-col" />
-              <col />
-            </colgroup>
-            <thead>
-              <tr>
-                <th :id="group.id" scope="col">{{ group.title }}</th>
-                <th scope="col">{{ t('membership.standard') }}</th>
-                <th scope="col" class="member-column">{{ t('membership.lifetimeLabel') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in group.rows" :key="row.label">
-                <th scope="row">{{ row.label }}</th>
-                <td>{{ row.standard }}</td>
-                <td>
-                  <div class="member-value">
-                    <div class="value-line">
-                      <strong v-if="row.amount !== undefined">{{ row.amount }}</strong
-                      ><span v-if="row.suffix">{{ row.suffix }}</span>
-                    </div>
-                    <small v-if="row.note">{{ row.note }}</small>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="group.id === 'member-benefits-work'" class="benefit-note">{{ t('membership.resourceFallback') }}</p>
-          <p v-if="group.note" class="benefit-note">
-            <SvgIcon :src="icon.manor.water" size="14" aria-hidden="true" />
-            <span>{{ group.note }}</span>
-          </p>
-        </div>
-      </div>
-    </BCard>
-
-    <div class="other-benefits">
-      <BCard
-        v-for="group in otherGroups"
-        :key="group.id"
-        as="section"
-        class="benefit-card"
-        padding="var(--ui-space-14, 14px)"
-        :aria-labelledby="group.id"
-      >
-        <header class="benefit-heading">
-          <span class="heading-icon"><SvgIcon :src="group.icon" size="16" aria-hidden="true" /></span>
-          <h3 :id="group.id">{{ group.title }}</h3>
-        </header>
-        <div v-for="row in group.rows" :key="row.label" class="paired-benefit">
-          <h4>
-            {{ row.label }}
-            <span v-if="row.appearance" class="appearance-thumbnail" aria-hidden="true"></span>
-          </h4>
-          <dl class="benefit-pair">
-            <div class="standard-value">
-              <dt>{{ t('membership.standard') }}</dt>
-              <dd>{{ row.standard }}</dd>
-            </div>
-            <div class="member-value">
-              <dt>{{ t('membership.lifetimeLabel') }}</dt>
-              <dd>
-                <div class="value-line">
-                  <strong v-if="row.amount !== undefined">{{ row.amount }}</strong
-                  ><span v-if="row.suffix">{{ row.suffix }}</span>
-                </div>
-                <small v-if="row.note">{{ row.note }}</small>
-              </dd>
-            </div>
-          </dl>
-        </div>
-        <div v-if="group.note" class="paired-benefit benefit-guide">
-          <h4>{{ t('membership.makeupGuide') }}</h4>
-          <p>{{ group.note }}</p>
-        </div>
-      </BCard>
-    </div>
-    <p class="benefit-note">{{ t('membership.coming') }}</p>
-  </section>
+  <BCard as="section" class="benefits-table" padding="0" radius="var(--ui-space-18, 18px)">
+    <table>
+      <colgroup>
+        <col />
+        <col class="standard-col" />
+        <col class="member-col" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col"
+            ><h2>{{ t('membership.comparison') }}</h2></th
+          >
+          <th scope="col">{{ t('membership.standard') }}</th>
+          <th scope="col" class="member"
+            ><SvgIcon :src="icon.growth.crown" size="18" aria-hidden="true" />{{ t('membership.lifetimeLabel') }}</th
+          >
+        </tr>
+      </thead>
+      <tbody v-for="group in groups" :key="group.title">
+        <tr class="group">
+          <th scope="rowgroup" colspan="2"
+            ><span><SvgIcon :src="group.icon" size="18" aria-hidden="true" />{{ group.title }}</span></th
+          >
+          <td class="member"></td>
+        </tr>
+        <tr v-for="row in group.rows" :key="row.name">
+          <th scope="row">
+            <div
+              ><span>{{ row.name }}</span
+              ><small v-if="row.hint">{{ row.hint }}</small></div
+            >
+          </th>
+          <td>{{ row.standard }}</td>
+          <td class="member">
+            <i18n-t :keypath="`membership.${row.member}`" scope="global">
+              <template #n
+                ><b>{{ row.n }}</b></template
+              >
+            </i18n-t>
+          </td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <td :colspan="$slots.action ? 2 : 3">{{ t('membership.resourceFallback') }}<slot name="guide" /></td>
+          <td v-if="$slots.action" class="member"><slot name="action" /></td>
+        </tr>
+      </tfoot>
+    </table>
+  </BCard>
 </template>
 
 <script setup lang="ts">
@@ -104,122 +59,102 @@
   import BCard from '@/components/base/BasicComponents/BCard.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
-  import { bookmarkStore } from '@/store';
   import { memberDailyTokens, memberStorage, memberToolLimits } from './membershipBenefits';
+  import { dailySupplies } from './memberSupplies';
 
-  type Benefit = {
-    label: string;
-    standard: string;
-    amount?: number | string;
-    suffix?: string;
-    note?: string;
-    appearance?: boolean;
-  };
-  type BenefitGroup = { id: string; title: string; rows: Benefit[]; note?: string };
+  // member 是会员权益的文案 key，其中的数字单独加粗。
+  type Benefit = { name: string; hint?: string; standard: string; member: string; n?: number | string };
 
   const { t, n } = useI18n();
-  const device = bookmarkStore();
-
-  const dailyGroups = computed<BenefitGroup[]>(() => [
+  const groups = computed<{ title: string; icon: string; rows: Benefit[] }[]>(() => [
     {
-      id: 'member-benefits-work',
-      title: t('membership.workBenefits'),
+      title: t('membership.groupWork'),
+      icon: icon.ai.organize,
       rows: [
         {
-          label: t('membership.dailyAi'),
+          name: t('membership.dailyAi'),
+          hint: t('membership.dailyAiHint'),
           standard: t('membership.notIncluded'),
-          amount: '+' + n(memberDailyTokens),
-          note: t('membership.permanentAi'),
+          member: 'aiPerDay',
+          n: n(memberDailyTokens),
         },
-        ...Object.entries(memberToolLimits).map(([tool, limit]) => ({
-          label: t(tool === 'workshop' ? 'membership.workshopBenefit' : 'membership.' + tool),
+        {
+          name: t('membership.autoCheck'),
+          hint: t('membership.autoCheckHint'),
+          standard: t('membership.manualCheck'),
+          member: 'weeklyCheck',
+        },
+        ...(['bookmark', 'resource', 'workshop'] as const).map((tool) => ({
+          name: t(`membership.${tool}`),
+          hint: t(`membership.${tool}Rule`),
           standard: t('membership.regularPricing'),
-          amount: limit,
-          suffix: t('membership.freeUseUnit'),
-          note: t(`membership.${tool}Rule`),
+          member: 'freePerDay',
+          n: memberToolLimits[tool],
         })),
       ],
     },
     {
-      id: 'member-benefits-manor',
-      title: t('membership.manorBenefits'),
+      title: t('membership.groupSpace'),
+      icon: icon.growth.storage,
       rows: [
         {
-          label: t('membership.manorSupply'),
-          standard: t('membership.manorSupplyStandard'),
-          suffix: t('membership.manorSupplyMember', { water: manorModel.RULES.memberWater }),
-        },
-        {
-          label: t('membership.freeFishing'),
-          standard: t('membership.uses', { count: manorModel.RULES.dailyFree }),
-          amount: manorModel.dailyCastLimit({ memberActive: true }),
-          suffix: t('membership.useUnit'),
-        },
-        {
-          label: t('growth.dailySurprise'),
-          standard: t('membership.surpriseStandard'),
-          amount: '+1',
-          suffix: t('membership.oneUseUnit'),
-        },
-      ],
-      note: t('membership.supplyRemainderNote'),
-    },
-  ]);
-
-  const otherGroups = computed<(BenefitGroup & { icon: string })[]>(() => [
-    {
-      id: 'member-benefits-monthly',
-      title: t('membership.monthly'),
-      icon: icon.growth.checkin,
-      rows: [
-        {
-          label: t('membership.card'),
-          standard: t('membership.redeem'),
-          amount: 1,
-          suffix: t('membership.cardUnit'),
-          note: t('membership.cardFirstDelivery'),
-        },
-      ],
-      note: t('growth.inventoryMakeupHint', { n: MAKEUP_WINDOW_DAYS }),
-    },
-    {
-      id: 'member-benefits-activation',
-      title: t('membership.atActivation'),
-      icon: icon.growth.reward,
-      rows: [
-        {
-          label: t('membership.storage'),
+          name: t('membership.storage'),
+          hint: t('membership.storageHint'),
           standard: t('membership.expand'),
-          amount: memberStorage,
-          suffix: 'MB',
-          note: t('membership.storageActivationNote'),
+          member: 'storageAdded',
+          n: memberStorage,
         },
         {
-          label: t('membership.appearance'),
-          standard: t('membership.availableAppearance'),
-          suffix: t('membership.exclusiveAppearance'),
-          appearance: true,
+          name: t('membership.trash'),
+          hint: t('membership.trashHint'),
+          standard: t('membership.byLevel'),
+          member: 'trashDays',
+          n: 180,
+        },
+        {
+          name: t('membership.noteHistory'),
+          hint: t('membership.noteHistoryHint'),
+          standard: t('membership.noteVersions', { n: 20 }),
+          member: 'noteVersions',
+          n: 100,
         },
       ],
     },
     {
-      id: 'member-benefits-ongoing',
-      title: t('membership.longTerm'),
-      icon: icon.contextMenu.archive,
+      title: t('membership.groupManor'),
+      icon: icon.growth.tenure,
       rows: [
         {
-          label: t('membership.trash'),
-          standard: t('membership.byLevel'),
-          amount: 180,
-          suffix: t('membership.dayUnit'),
-          note: t('membership.trashRetentionNote'),
+          name: t('membership.appearance'),
+          hint: t('membership.appearanceHint'),
+          standard: t('membership.notIncluded'),
+          member: 'included',
         },
         {
-          label: t('membership.noteHistory'),
-          standard: t('membership.historyStandard'),
-          amount: 100,
-          suffix: t('membership.versionUnit'),
-          note: t('membership.perNote'),
+          name: t('membership.manorSupply'),
+          hint: t('membership.supplyHint', dailySupplies),
+          standard: t('membership.manorSupplyStandard'),
+          member: 'supplyPerDay',
+          n: 1,
+        },
+        {
+          name: t('membership.freeFishing'),
+          standard: t('membership.perDay', { n: manorModel.RULES.dailyFree }),
+          member: 'perDay',
+          n: manorModel.dailyCastLimit({ memberActive: true }),
+        },
+        {
+          name: t('growth.dailySurprise'),
+          standard: t('membership.surpriseStandard'),
+          member: 'surprisePerDay',
+          n: 1,
+        },
+        {
+          name: t('membership.card'),
+          hint: t('membership.cardHint', { days: MAKEUP_WINDOW_DAYS }),
+          standard: t('membership.redeem'),
+          member: 'cardPerMonth',
+          n: 1,
         },
       ],
     },
@@ -227,253 +162,197 @@
 </script>
 
 <style scoped lang="less">
-  .membership-benefits {
-    --benefit-member-bg: #fbf3e5;
-    --benefit-member-text: #714527;
-    min-width: 0;
-  }
-  html[data-theme='night'] .membership-benefits {
-    --benefit-member-bg: #48382f;
-    --benefit-member-text: #f1d0a0;
-  }
-  .membership-benefits h2 {
-    margin: 0 0 var(--ui-space-12, 12px);
-    font-size: var(--ui-font-22, 22px);
-    line-height: 1.35;
-  }
-  .daily-benefits {
+  .benefits-table {
+    --member-bg: #fdf7ec;
+    --member-line: #f2e5ce;
+    --member-text: #6d4224;
+    // 表头要吸在滚动容器顶部，clip 只裁圆角、不另建滚动层；旧浏览器退回普通表头。
     overflow: hidden;
+    overflow: clip;
   }
-  .benefit-heading {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    margin-bottom: var(--ui-space-10, 10px);
+  html[data-theme='night'] .benefits-table {
+    --member-bg: #3c3130;
+    --member-line: #51423d;
+    --member-text: #f1d0a0;
   }
-  .benefit-heading h3 {
-    margin: 0;
-    font-size: var(--ui-font-17, 17px);
-    font-weight: 650;
-    line-height: 1.35;
-  }
-  .daily-heading {
-    padding: var(--ui-space-12, 12px) var(--ui-space-16, 16px);
-    margin: 0;
-    background: linear-gradient(100deg, var(--workspace-purple-selected), var(--card-background) 82%);
-    border-bottom: 1px solid var(--surface-border-color);
-  }
-  .daily-heading h3 {
-    font-size: var(--ui-font-18, 18px);
-  }
-  .heading-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    inline-size: var(--ui-layout-32, 32px);
-    block-size: var(--ui-layout-32, 32px);
-    border-radius: var(--ui-space-8, 8px);
-    background: var(--workspace-purple-selected);
-    color: var(--workspace-purple-text);
-  }
-  .daily-groups,
-  .other-benefits {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .membership-benefits--wide .daily-groups {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .daily-group {
-    min-width: 0;
-    padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
-  }
-  .daily-group + .daily-group {
-    border-top: 1px solid var(--surface-divider-color);
-  }
-  .membership-benefits--wide .daily-group + .daily-group {
-    border-top: 0;
-    border-inline-start: 1px solid var(--surface-divider-color);
-  }
-  .daily-group table {
+  table {
     width: 100%;
-    table-layout: fixed;
     border-spacing: 0;
+    table-layout: fixed;
   }
-  .benefit-label-col {
-    width: 36%;
+  .standard-col {
+    width: 21%;
   }
-  .benefit-standard-col {
-    width: 26%;
+  .member-col {
+    width: 34%;
   }
-  .daily-group th,
-  .daily-group td {
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px) var(--ui-space-6, 6px) 0;
+  th,
+  td {
+    padding: var(--ui-space-10, 10px) var(--ui-space-28, 28px);
     text-align: start;
     vertical-align: middle;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  .daily-group tr > :last-child {
-    padding-inline-end: 0;
-  }
-  .daily-group tr > :first-child {
-    padding-inline-start: var(--ui-space-8, 8px);
-  }
-  .daily-group thead th {
-    padding-block: var(--ui-space-8, 8px);
-    border-block: 1px solid var(--surface-border-color);
-    background: var(--workspace-purple-selected);
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 650;
-  }
-  .daily-group thead th:first-child {
-    border-inline-start: 1px solid var(--surface-border-color);
-    border-start-start-radius: var(--ui-space-8, 8px);
-    border-end-start-radius: var(--ui-space-8, 8px);
-    color: var(--workspace-purple-text);
     font-size: var(--ui-font-14, 14px);
-    font-weight: 700;
-  }
-  .daily-group thead .member-column {
-    border-inline-end: 1px solid var(--surface-border-color);
-    border-start-end-radius: var(--ui-space-8, 8px);
-    border-end-end-radius: var(--ui-space-8, 8px);
-    color: var(--benefit-member-text);
-    padding-inline: var(--ui-space-8, 8px);
-  }
-  .daily-group tbody tr:first-child > * {
-    padding-block-start: var(--ui-space-8, 8px);
-  }
-  .daily-group tbody tr + tr > * {
-    border-top: 1px solid var(--surface-divider-color);
-  }
-  .daily-group tbody th {
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
-  }
-  .daily-group tbody td:first-of-type {
-    color: var(--sub-text-color);
-    font-size: var(--ui-font-12, 12px);
-  }
-  .member-value {
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
-    border-radius: var(--ui-space-8, 8px);
-    background: var(--benefit-member-bg);
-    color: var(--benefit-member-text);
+    font-weight: 400;
+    line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .value-line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--ui-space-4, 4px);
-    align-items: baseline;
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 600;
+  td {
+    color: var(--sub-text-color);
   }
-  .value-line strong {
+  .member {
+    background: var(--member-bg);
+    color: var(--member-text);
+    font-weight: 500;
+  }
+  .member b {
     font-size: var(--ui-font-18, 18px);
-    line-height: 1.25;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .member-value small {
-    display: block;
-    margin-top: var(--ui-space-2, 2px);
-    font-size: var(--ui-font-12, 12px);
+  thead th {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    height: var(--ui-control-40, 40px);
+    border-bottom: 1px solid var(--surface-divider-color);
+    background: var(--card-background);
+    color: var(--sub-text-color);
+  }
+  h2 {
+    margin: 0;
+    color: var(--text-color);
+    font-size: var(--ui-font-20, 20px);
     line-height: 1.4;
   }
-  .other-benefits {
-    gap: var(--ui-space-12, 12px);
-    margin-top: var(--ui-space-12, 12px);
-  }
-  .membership-benefits--wide .other-benefits {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .benefit-card,
-  .benefit-guide {
-    display: flex;
-    flex-direction: column;
-  }
-  .benefit-guide,
-  .benefit-guide p {
-    flex: 1;
-  }
-  .benefit-guide p {
-    display: flex;
-    align-items: center;
-    margin: 0;
-    padding: var(--ui-space-8, 8px);
-    border-radius: var(--ui-space-8, 8px);
-    background: var(--surface-panel-bg);
-    color: var(--sub-text-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .paired-benefit + .paired-benefit {
-    border-top: 1px solid var(--surface-divider-color);
-    padding-top: var(--ui-space-8, 8px);
-    margin-top: var(--ui-space-8, 8px);
-  }
-  .paired-benefit h4 {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-8, 8px);
-    margin: 0 0 var(--ui-space-6, 6px);
-    font-size: var(--ui-font-13, 13px);
+  thead .member {
+    border-bottom-color: transparent;
+    background: linear-gradient(100deg, #2b1933, #472c45);
+    color: #ffe5b5;
+    font-size: var(--ui-font-15, 15px);
     font-weight: 600;
-    line-height: 1.45;
+    letter-spacing: 0.02em;
+
+    > :first-child {
+      display: inline-block;
+      margin-inline-end: var(--ui-space-8, 8px);
+      vertical-align: -3px;
+    }
   }
-  .appearance-thumbnail {
-    display: inline-block;
-    flex: none;
-    inline-size: var(--ui-layout-56, 56px);
-    block-size: var(--ui-layout-18, 18px);
-    border-radius: var(--ui-space-4, 4px);
-    background: #321b34 url('@/assets/profile-backgrounds/member-sail-scene-v2.webp') 76% center / cover;
+  tbody tr:not(.group) > * {
+    box-sizing: border-box;
+    height: var(--ui-control-48, 48px);
   }
-  .benefit-pair {
-    display: grid;
-    grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
-    gap: var(--ui-space-8, 8px);
-    margin: 0;
+  tbody tr + tr > * {
+    border-top: 1px solid var(--surface-divider-color);
   }
-  .standard-value {
-    padding: var(--ui-space-6, 6px) var(--ui-space-8, 8px);
-    border-radius: var(--ui-space-8, 8px);
-    background: var(--surface-panel-bg);
-    overflow-wrap: anywhere;
+  tbody tr + tr > .member {
+    border-top-color: var(--member-line);
   }
-  .benefit-pair dt,
-  .benefit-note {
+  tbody .group + tr > * {
+    border-top: 0;
+  }
+  .group th {
+    padding-block: var(--ui-space-22, 22px) var(--ui-space-8, 8px);
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-8, 8px);
+      color: var(--workspace-purple-text);
+      font-weight: 600;
+    }
+  }
+  th[scope='row'] {
+    color: var(--text-color);
+    font-size: var(--ui-font-15, 15px);
+    font-weight: 600;
+
+    small {
+      display: block;
+      margin-top: var(--ui-space-1, 1px);
+      color: var(--sub-text-color);
+      font-size: var(--ui-font-12, 12px);
+      font-weight: 400;
+    }
+  }
+  tfoot td {
+    padding-block: var(--ui-space-20, 20px);
+    border-top: 1px solid var(--surface-divider-color);
     font-size: var(--ui-font-12, 12px);
-    color: var(--sub-text-color);
+
+    &.member {
+      border-top-color: var(--member-line);
+    }
+    :slotted(.member-link) {
+      margin-inline-start: var(--ui-space-12, 12px);
+      font-size: var(--ui-font-12, 12px);
+    }
   }
-  .benefit-pair .member-value dt {
-    color: var(--benefit-member-text);
+  @media (min-width: 1100px) {
+    th[scope='row'] {
+      > div {
+        display: grid;
+        grid-template-columns: var(--ui-layout-148, 148px) minmax(0, 1fr);
+        align-items: baseline;
+        gap: var(--ui-space-12, 12px);
+      }
+      small {
+        margin: 0;
+        font-size: var(--ui-font-13, 13px);
+      }
+    }
   }
-  .benefit-pair dd {
-    margin: var(--ui-space-4, 4px) 0 0;
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.45;
+  .is-mobile .benefits-table {
+    .standard-col {
+      width: 25%;
+    }
+    .member-col {
+      width: 35%;
+    }
+    th,
+    td {
+      padding: var(--ui-space-10, 10px) var(--ui-space-6, 6px) var(--ui-space-10, 10px) var(--ui-space-12, 12px);
+      font-size: var(--ui-font-13, 13px);
+    }
+    tbody td:not(.member),
+    thead th:nth-child(2) {
+      padding-inline: var(--ui-space-4, 4px);
+      font-size: var(--ui-font-12, 12px);
+    }
+    h2 {
+      font-size: var(--ui-font-17, 17px);
+    }
+    .member b {
+      font-size: var(--ui-font-16, 16px);
+    }
+    th[scope='row'] {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .group th {
+      padding-block: var(--ui-space-18, 18px) var(--ui-space-8, 8px);
+    }
+    tfoot td {
+      padding: var(--ui-space-14, 14px) var(--ui-space-12, 12px);
+    }
+    tfoot :slotted(.member-link) {
+      display: flex;
+      width: fit-content;
+      min-height: var(--ui-control-40, 40px);
+      margin: 0 0 calc(-1 * var(--ui-space-10, 10px));
+    }
   }
-  .benefit-pair .member-value small {
-    color: var(--sub-text-color);
-  }
-  .benefit-note {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ui-space-6, 6px);
-    margin: var(--ui-space-10, 10px) 0 0;
-    line-height: 1.5;
-  }
-  .benefit-note > :first-child:not(span) {
-    flex: none;
-    color: var(--workspace-purple-text);
-  }
-  html.light-note-mobile-rendering .daily-group {
-    padding-inline: var(--ui-space-10, 10px);
-  }
-  html.light-note-mobile-rendering .daily-group :is(th, td):not(:last-child) {
-    padding-inline-end: var(--ui-space-6, 6px);
+  @media (max-width: 340px) {
+    .is-mobile .benefits-table {
+      .member-col {
+        width: 36%;
+      }
+      tbody .member {
+        padding-inline: var(--ui-space-10, 10px) var(--ui-space-2, 2px);
+        font-size: var(--ui-font-12, 12px);
+      }
+      .member b {
+        font-size: var(--ui-font-14, 14px);
+      }
+    }
   }
 </style>

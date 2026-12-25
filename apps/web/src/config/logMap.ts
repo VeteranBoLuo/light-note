@@ -43,7 +43,7 @@ export const OPERATION_LOG_MAP = {
     toAddBtn: '添加书签',
     exportToExcel: '导出书签',
     importExport: '打开书签导入导出',
-    healthCheck: '打开死链体检',
+    organize: '打开整理书签',
     aiOrganize: '打开智能打标签',
     viewSnapshot: '查看网页正文存档',
     viewSummary: '查看书签 AI 摘要',

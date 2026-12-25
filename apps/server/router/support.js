@@ -24,6 +24,8 @@ const adminActionLimiter = limiter({ prefix: 'afdian-admin-action', windowMs: 10
 router.post('/events', readLimiter, handle.events);
 router.get('/membership', readLimiter, handle.membershipCenter);
 router.post('/membership/daily-ai', readLimiter, handle.claimMemberAi);
+router.get('/membership/auto-check', readLimiter, handle.memberAutoCheck);
+router.post('/membership/auto-check', readLimiter, handle.memberAutoCheckUpdate);
 router.get('/store/state', readLimiter, handle.storeState);
 router.get('/store/orders', readLimiter, handle.storeOrders);
 router.get('/campaign-entry', readLimiter, handle.campaignEntry);

@@ -28,9 +28,21 @@
           <slot v-if="i === 0" name="suffix" />
         </div>
       </div>
-      <BButton v-if="value.details" type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
-        {{ t(expanded ? 'common.collapse' : 'common.receiptDetails') }}
-      </BButton>
+      <div v-if="value.action || value.details" class="receipt-actions">
+        <BButton
+          v-if="value.action"
+          class="receipt-next"
+          type="text"
+          size="small"
+          trailing-chevron
+          @click="value.action.run"
+        >
+          {{ value.action.label }}
+        </BButton>
+        <BButton v-if="value.details" type="text" size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ t(expanded ? 'common.collapse' : 'common.receiptDetails') }}
+        </BButton>
+      </div>
       <div v-if="expanded && value.details" class="receipt-hint">{{ value.details }}</div>
       <slot />
     </div>
@@ -47,6 +59,8 @@
     details?: string;
     tone?: 'success' | 'warning' | 'info';
     persistent?: boolean;
+    /** 结果之后的下一步 */
+    action?: { label: string; run: () => void };
   }
 </script>
 <script setup lang="ts">
@@ -132,6 +146,15 @@
   .receipt-part {
     max-width: 100%;
     flex: none;
+  }
+  .receipt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  /* 抵消文字按钮的内边距，与上方结果左对齐 */
+  .receipt-next {
+    margin-inline-start: calc(var(--ui-space-4, 4px) * -1);
   }
   .receipt-hint {
     color: var(--desc-color);

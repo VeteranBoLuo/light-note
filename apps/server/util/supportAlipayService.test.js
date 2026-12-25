@@ -95,6 +95,21 @@ describe('轻笺支付宝收款', () => {
     expect(db.getConnection).not.toHaveBeenCalled();
   });
 
+  it('支付宝全量开放后普通账号可为会员下单，已是会员则拒绝', async () => {
+    const env = { ...sandbox, LIGHTNOTE_RUNTIME_ENV: 'production', SUPPORT_ALIPAY_MODE: 'production',
+      SUPPORT_ALIPAY_SITE_ORIGIN: 'https://boluo66.top', SUPPORT_ALIPAY_PRODUCTION_ENABLED: 'true' };
+    const request = { skuId: 'lifetime-member', catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION, env };
+    const reachedOrder = new Error('REACHED_ORDER');
+    const buyer = { query: vi.fn().mockResolvedValue([[]]), getConnection: vi.fn().mockRejectedValue(reachedOrder) };
+    await expect(createSupportAlipayCheckout({ ...request, userId: 'anyone', db: buyer, getClient: () => ({}) }))
+      .rejects.toBe(reachedOrder);
+    const member = { query: vi.fn().mockResolvedValue([[{ user_id: 'member' }]]), getConnection: vi.fn() };
+    await expect(createSupportAlipayCheckout({ ...request, userId: 'member', db: member })).rejects.toMatchObject({
+      code: 'MEMBERSHIP_ALREADY_ACTIVE',
+    });
+    expect(member.getConnection).not.toHaveBeenCalled();
+  });
+
   it('拒绝超出首版单笔额度的套餐，无需创建订单', async () => {
     const db = { getConnection: vi.fn() };
     await expect(

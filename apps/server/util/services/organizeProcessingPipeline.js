@@ -441,6 +441,25 @@ async function duplicateItem(db, job) {
     );
   });
 }
+const HEALTH_REASON_TEXT = {
+  http_missing: '网站提示网页不存在',
+  page_missing: '网页写着内容不存在或已删除',
+  domain_missing: '隔几天再查，仍然查不到这个域名',
+  domain_unconfirmed: '暂时查不到这个域名，几天后会自动再查一次',
+  dns_error: '域名解析出错',
+  timeout: '连接超时',
+  connection: '连接被网站拒绝或中断',
+  certificate: '网站证书有问题',
+  server_error: '网站服务器报错',
+  redirect: '网页跳转异常',
+  invalid_url: '网址格式不支持检查',
+  other: '没有得到明确结果',
+};
+const HEALTH_STATE_TEXT = {
+  alive: '网址可以访问',
+  user_normal: '已由你标记正常，本次保留该决定',
+  local: '本机或内网地址，不检查',
+};
 async function processDirectResult(db, job, dependencies) {
   const source = await (dependencies.source || readCurrentSuggestionSource)(
     db,
@@ -472,18 +491,17 @@ async function processDirectResult(db, job, dependencies) {
     const state = health?.effectiveStatus || 'unknown';
     suggestion = {
       kind: 'bookmark_health',
-      status: state === 'suspect' ? 'pending' : ['alive', 'user_normal'].includes(state) ? 'not_applicable' : 'info',
+      status: state === 'suspect' ? 'pending' : HEALTH_STATE_TEXT[state] ? 'not_applicable' : 'info',
       before: null,
       after: null,
       action: 'bookmark_health',
+      ...(state === 'moved' ? { healthFilter: 'moved' } : {}),
       reason:
         state === 'suspect'
-          ? `网址疑似失效（${health.observedCode}），可进入失效检查进一步确认`
-          : state === 'user_normal'
-            ? '已由你标记正常，本次保留该决定'
-            : state === 'alive'
-              ? '网址可以访问'
-              : '暂时无法判断网址状态，网络超时不视为失效',
+          ? `疑似失效：${HEALTH_REASON_TEXT[health.reason]}。可进入失效检查确认`
+          : state === 'moved'
+            ? `能打开，但会跳到 ${new URL(health.redirectUrl).hostname}。可进入失效检查看看要不要换网址`
+            : HEALTH_STATE_TEXT[state] || `无法判断：${HEALTH_REASON_TEXT[health?.reason || 'other']}。不算失效`,
     };
   } else {
     const draft = await (dependencies.archive || prepareOrganizeArchive)(job.user_id, source);

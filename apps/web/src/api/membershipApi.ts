@@ -37,3 +37,38 @@ export async function claimDailyMemberAi(): Promise<{ dayKey: string; awarded: n
   if (response.status !== 200) throw new Error('Membership reward is unavailable');
   return response.data;
 }
+
+export interface BookmarkAutoCheck {
+  enabled: boolean;
+  total: number;
+  checkedToday: number;
+  /** 第一遍已经查了多少个；查完后为 null。 */
+  firstRunChecked: number | null;
+  suspect: number;
+  /** 能打开，但停在另一个网站。 */
+  moved: number;
+  unknown: number;
+  archived: number;
+  lastCheckedAt: string | null;
+  recent: {
+    id: string;
+    name: string;
+    url: string;
+    iconUrl: string | null;
+    suspect: boolean;
+    changedAt: string;
+    hasSnapshot: boolean;
+  }[];
+}
+
+export async function getBookmarkAutoCheck(): Promise<BookmarkAutoCheck> {
+  const response = await apiBaseGet('/api/support/membership/auto-check', undefined, { silent: true });
+  if (response.status !== 200) throw new Error('Automatic link checks are unavailable');
+  return response.data;
+}
+
+export async function setBookmarkAutoCheck(enabled: boolean): Promise<BookmarkAutoCheck> {
+  const response = await apiBasePost('/api/support/membership/auto-check', { enabled }, { silent: true });
+  if (response.status !== 200) throw new Error('Automatic link checks could not be saved');
+  return response.data;
+}

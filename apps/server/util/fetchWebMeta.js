@@ -29,6 +29,9 @@ const DEFAULT_MAX_CONTENT_BYTES = 1.5 * 1024 * 1024; // 元信息等轻量调用
 export const EXPLICIT_WEB_READ_MAX_BYTES = 4 * 1024 * 1024; // 用户主动读取或分析网页时的统一预算
 const ABSOLUTE_MAX_CONTENT_BYTES = EXPLICIT_WEB_READ_MAX_BYTES; // 所有调用都必须保留绝对内存上限
 const MAX_REDIRECTS = 3;
+const HEALTH_MAX_REDIRECTS = 20; // 健康检查与浏览器的跳转上限一致；整条跳转链仍受同一个总时限约束
+const HEALTH_CONTENT_BYTES = 256 * 1024; // 失效检查读取网页的上限；更大的网页不会只是一张提示页
+const MISSING_PAGE_TEXT_LIMIT = 300; // 提示页只有几句话；讲解 404 的文章标题也可能叫“404 Not Found”，但正文很长
 const BODY_TEXT_LIMIT = 2000; // 正文摘录上限，够 LLM 判断即可，避免 prompt 过长
 // 统一用浏览器 UA(抓正文 + 探活):爬虫 UA(如 LightNoteBot)会被知乎等反爬站直接 403,反而抓不到正文;
 // 浏览器 UA 命中率更高(个别站如 CSDN 对无 cookie 的浏览器 UA 反而更严,属可接受的个别情况)。
@@ -115,6 +118,35 @@ function readBoundedBody(body, { maxBytes, timeoutMs, signal }) {
     body.on('error', (error) => finish(error));
     body.on('close', () => finish(Object.assign(new Error('网页响应提前结束'), { code: 'ECONNRESET' })));
   });
+}
+
+/**
+ * Node's family selection can cancel IPv4 after 250ms, then fail immediately on an
+ * unreachable IPv6 route. Give validated IPv4 the remaining original request budget
+ * once; this does not extend the timeout or bypass DNS checks.
+ */
+async function getWithIpv4Fallback(url, options) {
+  const started = Date.now();
+  try {
+    return await axios.get(url, options);
+  } catch (error) {
+    const failures = error?.cause?.errors || error?.errors || [];
+    const remaining = options.timeout - (Date.now() - started);
+    if (
+      options.signal?.aborted ||
+      remaining <= 100 ||
+      !failures.some((failure) => failure.code === 'ENETUNREACH' && isIP(String(failure.address || '')) === 6) ||
+      !failures.some((failure) => failure.code === 'ETIMEDOUT' && isIP(String(failure.address || '')) === 4)
+    ) {
+      throw error;
+    }
+    return axios.get(url, {
+      ...options,
+      httpAgent: guardedIpv4HttpAgent,
+      httpsAgent: guardedIpv4HttpsAgent,
+      timeout: remaining,
+    });
+  }
 }
 
 function isXiaohongshuHost(hostname) {
@@ -408,6 +440,39 @@ export function classifyWebPageSnapshot({
   return 'EMPTY_CONTENT';
 }
 
+// 标题按站点名常用的分隔符拆段，某一段整体就是一句“页面不存在”才算；
+// “如何设计 404 页面”“Nginx 404 Not Found 解决办法”这类文章标题不会命中。
+// 标题只是线索：“404 Not Found - HTTP | MDN”是正常文章，调用方还要核对正文长度。
+const TITLE_SEPARATOR = /[|｜_–—·•»-]/u;
+const MISSING_CODE_TITLE = /^(?:http\s*)?(?:error\s*)?(?:404|410)(?:\s*(?:error|page|错误|页面|页))*$/iu;
+const MISSING_TITLE_LEAD =
+  /^(?:(?:(?:http\s*)?(?:error\s*)?(?:404|410)(?:\s*error)?|很?抱歉|对不起|(?:温馨)?提示|sorry|oops)[\s:：,，.。!！~～]*)+/iu;
+const MISSING_SUBJECT_ZH =
+  '(?:(?:您|你|当前)?(?:所|要|想)*(?:访问|浏览|查看|请求|查找|寻找|找|打开)的)?(?:该|此|这个|这篇)?' +
+  '(?:网页|页面|页|网址|链接|内容|文章|帖子|主题|视频|文件|资源|分享|商品|網頁|頁面)';
+const MISSING_REMOVED_ZH =
+  '(?:已经?(?:被(?:作者|原作者|发布者|用户|管理员|平台)?)?|被(?:作者|原作者|发布者|用户|管理员|平台)?)(?:删除|移除|下架|失效|过期)';
+const MISSING_STATE_ZH = `(?:可能)?(?:不存在|不见|找不到|无法找到|未找到|没有找到|走丢|丢失|${MISSING_REMOVED_ZH})了?`;
+const MISSING_PHRASES = [
+  new RegExp(`^${MISSING_SUBJECT_ZH}${MISSING_STATE_ZH}(?:[，,、或]*${MISSING_STATE_ZH})*$`, 'u'),
+  new RegExp(`^(?:找不到|未找到|没有找到|没找到|无法找到)了?${MISSING_SUBJECT_ZH}$`, 'u'),
+  /^(?:not found|(?:the |this )?(?:requested )?(?:page|content|article|post|file|document|link|url|resource)(?: you(?:['’]re| are| were)? (?:looking for|requested))? (?:(?:was |is |could |can)?not (?:be )?found|(?:couldn|can|wasn|isn)['’]t (?:be )?found|(?:does not|doesn['’]t|no longer) exists?|(?:is )?(?:not|no longer) available|isn['’]t available|has been (?:removed|deleted)))$/iu,
+];
+
+export function isMissingPageTitle(title) {
+  const whole = String(title || '')
+    .trim()
+    .slice(0, 200);
+  if (MISSING_CODE_TITLE.test(whole)) return true;
+  return whole.split(TITLE_SEPARATOR).some((segment) => {
+    const phrase = segment
+      .trim()
+      .replace(MISSING_TITLE_LEAD, '')
+      .replace(/[\s.。!！~～…]+$/u, '');
+    return MISSING_PHRASES.some((pattern) => pattern.test(phrase));
+  });
+}
+
 const READABLE_CANDIDATE_SELECTORS = [
   'article',
   'main',
@@ -692,7 +757,7 @@ export async function fetchWebMeta(
   const started = Date.now();
   const remainingTimeout = () => Math.max(1, timeout - (Date.now() - started));
   try {
-    const requestOptions = {
+    const resp = await getWithIpv4Fallback(target.href, {
       timeout,
       maxRedirects: MAX_REDIRECTS,
       // 流式读取并在预算处截断；正文由 readBoundedBody 读取。
@@ -709,30 +774,7 @@ export async function fetchWebMeta(
         'Upgrade-Insecure-Requests': '1',
       },
       signal,
-    };
-    let resp;
-    try {
-      resp = await axios.get(target.href, requestOptions);
-    } catch (error) {
-      const failures = error?.cause?.errors || error?.errors || [];
-      const remaining = timeout - (Date.now() - started);
-      // Node's family selection can cancel IPv4 after 250ms, then fail immediately
-      // on an unreachable IPv6 route. Give validated IPv4 the remaining original
-      // request budget once; this does not extend the timeout or bypass DNS checks.
-      if (
-        !signal?.aborted &&
-        failures.some((failure) => failure.code === 'ENETUNREACH' && isIP(String(failure.address || '')) === 6) &&
-        failures.some((failure) => failure.code === 'ETIMEDOUT' && isIP(String(failure.address || '')) === 4) &&
-        remaining > 100
-      ) {
-        resp = await axios.get(target.href, {
-          ...requestOptions,
-          httpAgent: guardedIpv4HttpAgent,
-          httpsAgent: guardedIpv4HttpsAgent,
-          timeout: remaining,
-        });
-      } else throw error;
-    }
+    });
     responseUrl = axiosResponseUrl(resp, target.href);
     contentType = resp.headers?.['content-type'] || '';
     // 只处理 HTML/文本，二进制（PDF/图片等）直接放弃
@@ -883,16 +925,40 @@ export async function fetchWebMeta(
   return normalized;
 }
 
+/** 读出网页标题，并判断它是否只是一张“页面不存在”提示页；读不到或拿不准时维持“能打开”。 */
+async function inspectHealthPage(response, timeoutMs) {
+  const contentType = String(response.headers?.['content-type'] || '');
+  if (contentType && !/text\/html|application\/xhtml/iu.test(contentType)) return {};
+  try {
+    const buffer = await readBoundedBody(response.data, { maxBytes: HEALTH_CONTENT_BYTES, timeoutMs });
+    const html = decodeBuffer(buffer, detectCharset(contentType, buffer));
+    const title = extractTitle(html);
+    // 没读完整就不知道正文有多长，不能凭标题或开头一段下结论。
+    if (buffer.length >= HEALTH_CONTENT_BYTES) return { title };
+    const bodyText = extractReadableBodyText(html, BODY_TEXT_LIMIT);
+    return {
+      title,
+      missing:
+        bodyText.length < MISSING_PAGE_TEXT_LIMIT &&
+        (isMissingPageTitle(title) || classifyWebPageSnapshot({ bodyText }) === 'NOT_FOUND'),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /**
- * 死活探测(死链检测用)。返回 { status, code }:
- *  - 'suspect':服务器对该 URL 返回 404/410。**不等于真失效**——单页应用(SPA)深层路由、
- *              被删的子页、或托管未做 SPA 兜底,都会让"浏览器能开、服务器直取却 404"。故仅标"疑似",由用户确认。
- *  - 'alive':2xx/3xx,以及 401/403/429/412/400/5xx(站点存在,只是反爬/限流/鉴权/临时错)
- *  - 'unknown':超时 / 连接错 / 证书错 / 无效 URL(拿不到结论,绝不判失效,避免误报)
- *  - 'skip':内网/被 SSRF 拦截
- * 流式请求:拿到状态码即丢弃响应体,不下载正文。复用 fetchWebMeta 的 guardedLookup agents 做 SSRF 防护。
+ * 死活探测（保存书签与失效检查共用）。返回 { status, code }：
+ *  - 'suspect'：404/410、域名查不到，或（仅失效检查）网页写着“页面不存在”。都只是“疑似”：单页应用深层路由、
+ *    临时解析异常也会这样，由调用方决定是否需要再次确认。
+ *  - 'alive'：2xx/3xx，以及 401/403/412/429 等（网站在，只是不接受自动访问）。
+ *  - 'unknown'：5xx、超时、连接或证书错误、跳转过多、网址无效。拿不到结论，绝不判失效。
+ *  - 'skip'：本机、内网或被 SSRF 规则拦截的地址。
+ *
+ * 默认拿到状态码就丢弃正文，保存书签时不能多等。forHealthCheck 供后台失效检查使用：
+ * 多跟几次跳转，并读取网页内容确认不是“页面不存在”提示页；跳到别的地址时附带新网页的标题。
  */
-export async function checkUrlLiveness(rawUrl, { timeout = LIVENESS_TIMEOUT } = {}) {
+export async function checkUrlLiveness(rawUrl, { timeout = LIVENESS_TIMEOUT, forHealthCheck = false } = {}) {
   let input = String(rawUrl || '').trim();
   if (!input) return { status: 'unknown', code: 'EMPTY' };
   if (!/^https?:\/\//i.test(input)) input = 'https://' + input;
@@ -904,10 +970,11 @@ export async function checkUrlLiveness(rawUrl, { timeout = LIVENESS_TIMEOUT } = 
     if (code === 'BLOCKED_HOST') return { status: 'skip', code: 'BLOCKED' };
     return { status: 'suspect', code: code === 'UNSUPPORTED_PROTOCOL' ? 'PROTO' : code };
   }
+  const started = Date.now();
   try {
-    const resp = await axios.get(target.href, {
+    const resp = await getWithIpv4Fallback(target.href, {
       timeout,
-      maxRedirects: MAX_REDIRECTS,
+      maxRedirects: forHealthCheck ? HEALTH_MAX_REDIRECTS : MAX_REDIRECTS,
       validateStatus: () => true, // 接受所有状态码,自行按 code 判定
       httpAgent: guardedHttpAgent,
       httpsAgent: guardedHttpsAgent,
@@ -921,13 +988,24 @@ export async function checkUrlLiveness(rawUrl, { timeout = LIVENESS_TIMEOUT } = 
     const code = resp.status;
     const responseUrl = axiosResponseUrl(resp, target.href);
     const resolvedUrl = resolveFetchedUrl(target.href, responseUrl);
-    resp.data?.destroy?.(); // 拿到状态码即丢弃响应体,不下载
+    const page =
+      forHealthCheck && code >= 200 && code < 300
+        ? await inspectHealthPage(resp, timeout - (Date.now() - started))
+        : {};
+    discardResponseBody(resp.data);
     if (code === 404 || code === 410) return { status: 'suspect', code }; // 仅疑似,交用户确认(SPA/子页删除都可能)
-    return { status: 'alive', code, ...(resolvedUrl && resolvedUrl !== target.href ? { resolvedUrl } : {}) };
+    if (page.missing) return { status: 'suspect', code: 'SOFT_404' };
+    return {
+      status: code >= 500 && code < 600 ? 'unknown' : 'alive',
+      code,
+      ...(resolvedUrl && resolvedUrl !== target.href
+        ? { resolvedUrl, ...(page.title ? { title: page.title } : {}) }
+        : {}),
+    };
   } catch (e) {
     if (String(e?.message || '').includes('BLOCKED_PRIVATE_IP')) return { status: 'skip', code: 'BLOCKED' };
     const code = e?.code || 'ERR';
-    // 域名不存在(DNS NXDOMAIN)= 基本可判失效;超时/连接重置/拒绝/证书错 = 未知不判(避免误报)
+    // 保存书签时据此提醒用户核对网址；失效检查会隔几天再确认一次，不凭单次结果下结论。
     if (code === 'ENOTFOUND') return { status: 'suspect', code };
     return { status: 'unknown', code };
   }

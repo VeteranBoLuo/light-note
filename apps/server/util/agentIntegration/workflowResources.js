@@ -339,7 +339,7 @@ export async function queryBookmarkArchive({ action, id, offset = 0, limit = 20_
 export async function checkBookmark({ id }, { userId }) {
   const result = await recheckBookmarkHealth(userId, id);
   if (result.reason === 'not_found') throw unavailable();
-  return { id, ok: result.ok, status: String(result.item?.status || result.observation?.status || 'unknown') };
+  return { id, ok: result.ok, status: String(result.item?.effectiveStatus || result.observation?.status || 'unknown') };
 }
 
 export async function resolveDuplicates({ groupKey, requestId, ...payload }, { userId }) {

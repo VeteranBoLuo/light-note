@@ -337,12 +337,6 @@ async function serve(migrateOnly = false) {
     await waitPort(ports.smtp, run('mail', executable('mailpit'), ['--listen', `127.0.0.1:${ports.mail}`, '--smtp', `127.0.0.1:${ports.smtp}`, '--database', path.join(stateDir, 'mail.db'), '--disable-version-check', '--quiet'], env));
     await waitPort(ports.favicon, run('favicon', process.execPath, [path.join(serverDir, 'scripts/localTestFavicon.js')], env, { cwd: serverDir }));
     await oneShot('bootstrap', process.execPath, [path.join(serverDir, 'scripts/localTestBootstrap.js')], env);
-    if (env.MEMBERSHIP_CHECKOUT_USER_IDS === undefined) {
-      const localAccounts = JSON.parse(readFileSync(path.join(stateDir, 'accounts.json'), 'utf8'));
-      env.MEMBERSHIP_CHECKOUT_USER_IDS = localAccounts
-        .filter((account) => ['user', 'test', 'root'].includes(account.role))
-        .map((account) => account.id).join(',');
-    }
     await oneShot('schema', process.execPath, [path.join(serverDir, 'scripts/checkSchemaAssertions.js')], env);
     if (migrateOnly) { await shutdown(); return; }
     const serverEnv = { ...env, OPENROUTER_API_KEY: config.OPENROUTER_API_KEY };

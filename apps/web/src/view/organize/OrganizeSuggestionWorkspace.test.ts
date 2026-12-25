@@ -8,6 +8,7 @@ import zh from '@/i18n/locales/zh-CN';
 const navigation = vi.hoisted(() => ({ currentRoute: { value: { query: {} as Record<string, string> } } }));
 const api = vi.hoisted(() => ({
   replace: vi.fn().mockResolvedValue(undefined),
+  push: vi.fn(),
   alert: vi.fn(),
   previewRun: vi.fn(),
   previewFileRetry: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('@/api/tagSpace', () => ({ fetchSelectableTags: vi.fn().mockResolvedValu
 vi.mock('vue-router', () => ({
   useRouter: () => ({
     currentRoute: navigation.currentRoute,
-    push: vi.fn(),
+    push: api.push,
     replace: api.replace,
     resolve: (route: any) => ({
       href: route.path + (route.query ? '?' + new URLSearchParams(route.query).toString() : ''),
@@ -1551,6 +1552,41 @@ it.each([
   expect(document.querySelector(`.group-${group} .workspace-resource`)?.textContent).toContain('待完善笔记');
   expect(document.querySelector(`.group-${group === 'manual' ? 'priority' : 'manual'}`)).toBeNull();
   expect(document.body.textContent).toContain('标题相同但正文不同，不建议删除');
+});
+
+it.each([
+  ['info', undefined, { issue: 'bookmark_health', health: 'unknown' }],
+  ['info', 'moved', { issue: 'bookmark_health', health: 'moved' }],
+  ['pending', undefined, { issue: 'bookmark_health' }],
+])('失效检查建议进入能找到该书签的列表：%s %s', async (status, healthFilter, query) => {
+  const data = {
+    ...result(),
+    items: [
+      {
+        id: 'old-site',
+        ruleStatus: 'completed',
+        aiStatus: 'completed',
+        resource: { type: 'bookmark', id: 'old-site', title: '旧网址', source: { folder: '' }, guards: {} },
+        suggestions: [
+          {
+            id: 'health',
+            kind: 'bookmark_health',
+            status,
+            healthFilter,
+            action: 'bookmark_health',
+            before: null,
+            after: null,
+            reason: '连接超时',
+          },
+        ],
+      },
+    ],
+  };
+  api.listRuns.mockResolvedValue(ok([data]));
+  api.getRun.mockResolvedValue(ok(data));
+  await mount();
+  button('查看失效检查').click();
+  expect(api.push).toHaveBeenCalledWith({ path: '/organize', query });
 });
 
 const progressLane = (patch = {}) => ({

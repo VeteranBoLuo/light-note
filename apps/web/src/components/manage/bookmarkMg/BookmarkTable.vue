@@ -25,11 +25,11 @@
       <BButton
         class="resource-action"
         type="secondary"
-        :leading-icon="icon.bookmarkManage.healthCheck"
-        @click="healthVisible = true"
-        v-click-log="OPERATION_LOG_MAP.bookmarkMg.healthCheck"
+        :leading-icon="icon.ai.organize"
+        @click="openOrganizeCenter"
+        v-click-log="OPERATION_LOG_MAP.bookmarkMg.organize"
       >
-        {{ $t('bookmarkMg.healthCheck') }}
+        {{ $t('bookmarkMg.organize') }}
       </BButton>
       <BButton
         class="resource-action resource-action--primary"
@@ -610,7 +610,6 @@
         @replace="importHTMLFileInput?.open()"
         @confirm="confirmHTMLImport"
       />
-      <LinkHealthModal v-model:visible="healthVisible" />
       <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapBookmarkId" />
       <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
       <ResourceBatchActionBar
@@ -714,7 +713,6 @@
   import BookmarkDirectoryPanel from '@/components/home/BookmarkDirectoryPanel.vue';
   import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
   import icon from '@/config/icon.ts';
-  import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
   import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
@@ -879,7 +877,6 @@
       exportSnapshot = null;
     }
   });
-  const healthVisible = ref(false);
   watch(outcomeDrawerOpen, (outcome) => {
     if (!outcome) selection.finish();
   });
@@ -948,7 +945,11 @@
   type FilterValue = 'all' | string;
   const activeFilter = ref<FilterValue>(props.embedded ? 'all' : String(route.query.tag || 'all'));
   const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu'];
-  defineExpose({ showImportExportModal: () => showImportExportModal(), checkHealth: () => { healthVisible.value = true; } });
+  defineExpose({ showImportExportModal: () => showImportExportModal() });
+
+  function openOrganizeCenter() {
+    void router.push({ name: 'organizeCenter' });
+  }
 
   const handleSelectionChange = (selected: string[]) => {
     selectedRows.value = selected;
@@ -1620,7 +1621,7 @@
   };
   async function finishImport(data: ImportSummary | undefined, session: number) {
     importStage.value = 'refreshing';
-    const result = bookmarkImportReceipt(t, data || {});
+    const result = bookmarkImportReceipt(t, data || {}, openOrganizeCenter);
     try {
       await refreshAfterBookmarkImport(data?.iconBatch, startIconBatchTracking, async (options) => {
         if (await init(options) === false) throw new Error('BOOKMARK_REFRESH_FAILED');

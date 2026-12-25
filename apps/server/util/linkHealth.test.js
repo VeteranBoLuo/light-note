@@ -94,19 +94,15 @@ const fake = vi.hoisted(() => {
     if (text.includes('SELECT COUNT(*) AS total FROM bookmark')) {
       return [[{ total: state.bookmarks.length }]];
     }
-    if (text.includes('SELECT COUNT(*) AS checked')) {
-      const values = [...state.health.values()];
+    if (text.startsWith('SELECT h.observed_status AS observedStatus')) {
       return [
-        [
-          {
-            checked: values.length,
-            user_normal: 0,
-            alive: values.filter((item) => item.status === 'alive').length,
-            suspect: values.filter((item) => item.status === 'suspect').length,
-            unknown: values.filter((item) => item.status === 'unknown').length,
-            last_checked_at: values.length ? '2026-09-01 10:00:00' : null,
-          },
-        ],
+        [...state.health.values()].map((item) => ({
+          observedStatus: item.status,
+          observedCode: item.code,
+          userOverride: null,
+          count: 1,
+          lastCheckedAt: '2026-09-01 10:00:00',
+        })),
       ];
     }
     if (text.startsWith('SELECT b.id, b.name')) {
@@ -115,9 +111,9 @@ const fake = vi.hoisted(() => {
           .filter((bookmark) => state.health.get(bookmark.id)?.status === 'suspect')
           .map((bookmark) => ({
             ...bookmark,
+            observedStatus: 'suspect',
             observedCode: state.health.get(bookmark.id)?.code,
             checkedAt: '2026-09-01 10:00:00',
-            effectiveStatus: 'suspect',
             hasSnapshot: 0,
           })),
       ];
@@ -167,7 +163,7 @@ const fake = vi.hoisted(() => {
       return [bookmark ? [{ id: bookmark.id, url: bookmark.url }] : []];
     }
     if (text.startsWith('INSERT INTO bookmark_health')) {
-      const bookmarkId = params[5];
+      const bookmarkId = params[7];
       const failures = Number(state.healthWriteFailures.get(bookmarkId) || 0);
       if (failures > 0) {
         state.healthWriteFailures.set(bookmarkId, failures - 1);

@@ -140,6 +140,13 @@ export async function ensureOrganizeSchema() {
       checked_url_hash BINARY(32) DEFAULT NULL,
       user_override VARCHAR(16) DEFAULT NULL,
       override_at DATETIME DEFAULT NULL,
+      last_alive_at DATETIME DEFAULT NULL,
+      dns_missing_since DATETIME DEFAULT NULL,
+      suspect_changed_at DATETIME DEFAULT NULL,
+      redirect_url VARCHAR(255) DEFAULT NULL,
+      redirect_title VARCHAR(255) DEFAULT NULL,
+      redirect_kept TINYINT NOT NULL DEFAULT 0,
+      replaced_url VARCHAR(255) DEFAULT NULL,
       PRIMARY KEY (bookmark_id),
       KEY idx_user_status (user_id, status),
       KEY idx_bookmark_health_observed (user_id, observed_status, checked_at)
@@ -196,6 +203,13 @@ export async function ensureOrganizeSchema() {
   await addColumnIfMissing('bookmark_health', 'checked_url_hash', 'BINARY(32) DEFAULT NULL AFTER `observed_code`');
   await addColumnIfMissing('bookmark_health', 'user_override', 'VARCHAR(16) DEFAULT NULL AFTER `checked_url_hash`');
   await addColumnIfMissing('bookmark_health', 'override_at', 'DATETIME DEFAULT NULL AFTER `user_override`');
+  await addColumnIfMissing('bookmark_health', 'last_alive_at', 'DATETIME DEFAULT NULL AFTER `override_at`');
+  await addColumnIfMissing('bookmark_health', 'dns_missing_since', 'DATETIME DEFAULT NULL AFTER `last_alive_at`');
+  await addColumnIfMissing('bookmark_health', 'suspect_changed_at', 'DATETIME DEFAULT NULL AFTER `dns_missing_since`');
+  await addColumnIfMissing('bookmark_health', 'redirect_url', 'VARCHAR(255) DEFAULT NULL AFTER `suspect_changed_at`');
+  await addColumnIfMissing('bookmark_health', 'redirect_title', 'VARCHAR(255) DEFAULT NULL AFTER `redirect_url`');
+  await addColumnIfMissing('bookmark_health', 'redirect_kept', 'TINYINT NOT NULL DEFAULT 0 AFTER `redirect_title`');
+  await addColumnIfMissing('bookmark_health', 'replaced_url', 'VARCHAR(255) DEFAULT NULL AFTER `redirect_kept`');
   if (!(await indexExists('bookmark_health', 'idx_bookmark_health_observed'))) {
     await pool.query(
       'ALTER TABLE `bookmark_health` ADD KEY `idx_bookmark_health_observed` (`user_id`, `observed_status`, `checked_at`)',

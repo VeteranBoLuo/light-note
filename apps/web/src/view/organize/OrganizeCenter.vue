@@ -100,6 +100,7 @@
                   :summary="summary"
                   :error="organize.summaryError"
                   :active-run="Boolean(aiNavLabel)"
+                  :auto-check="user.adminContext ? null : summary?.bookmarkAutoCheck"
                   @select="selectOverviewTask"
                   @refresh="refreshSummary"
                 />
@@ -328,8 +329,8 @@
             <section v-else-if="activeView === 'bookmark_health'" class="organize-issue-view">
               <header class="organize-view-heading organize-view-heading--compact">
                 <div>
-                  <h2>{{ currentTaskTitle }}</h2>
-                  <p>{{ t('organize.health.description') }}</p>
+                  <h2>{{ healthTitle }}</h2>
+                  <p>{{ t(`organize.health.descriptions.${healthFilter}`) }}</p>
                 </div>
                 <BButton
                   type="primary"
@@ -364,19 +365,28 @@
                     <span>{{ t('organize.health.canLeave') }}</span>
                   </div>
                 </template>
-                <div v-else-if="healthRunFinished" class="organize-health-scan__results">
-                  <div>
+                <div
+                  v-if="healthScanRunning || healthRunFinished || healthSummary.checked > 0"
+                  class="organize-health-scan__results"
+                  :class="`has-${healthFilters.length + 1}`"
+                  role="group"
+                  :aria-label="t('organize.health.results')"
+                >
+                  <div class="organize-health-result">
                     <strong>{{ healthNormalCount }}</strong>
                     <span>{{ t('organize.health.resultNormal') }}</span>
                   </div>
-                  <div>
-                    <strong>{{ healthSummary.suspectCount }}</strong>
-                    <span>{{ t('organize.health.resultSuspect') }}</span>
-                  </div>
-                  <div>
-                    <strong>{{ healthSummary.unknown }}</strong>
-                    <span>{{ t('organize.health.resultUnknown') }}</span>
-                  </div>
+                  <BButton
+                    v-for="filter in healthFilters"
+                    :key="filter.key"
+                    type="ghost"
+                    class="organize-health-result"
+                    :aria-pressed="healthFilter === filter.key"
+                    @click="selectHealthFilter(filter.key)"
+                  >
+                    <strong>{{ filter.count }}</strong>
+                    <span>{{ filter.label }}</span>
+                  </BButton>
                 </div>
                 <p
                   v-if="
@@ -414,17 +424,13 @@
                 </div>
               </div>
 
-              <div class="organize-health-note" role="note">
-                <SvgIcon :src="icon.bookmarkManage.healthCheck" size="17" aria-hidden="true" />
-                <span>{{ t('organize.health.rule') }}</span>
-              </div>
-
               <OrganizeIssueListState
                 :loading="healthList.loading"
                 :error="healthList.error"
                 :empty="!healthItems.length"
-                :empty-title="t('organize.health.emptyTitle')"
-                :empty-description="t('organize.health.emptyDescription')"
+                :empty-pending="healthEmptyState.pending"
+                :empty-title="healthEmptyState.title"
+                :empty-description="healthEmptyState.description"
                 @retry="loadHealth(true)"
               >
                 <BVirtualList
@@ -434,7 +440,7 @@
                   role="list"
                   scroll-mode="ancestor"
                   dynamic-height
-                  :item-height="bookmark.isMobile ? 150 : 100"
+                  :item-height="bookmark.isMobile ? 190 : 120"
                   :gap="10"
                   :loading="healthList.loading || healthList.loadingMore"
                   :show-loading-indicator="!!healthHint"
@@ -443,36 +449,109 @@
                   @load-more="loadHealth(false)"
                 >
                   <template #default="{ item }">
-                    <article class="organize-health-row" role="listitem">
+                    <article
+                      class="organize-health-row"
+                      :class="{ 'is-suspect': item.effectiveStatus === 'suspect', 'is-handled': item.handled }"
+                      role="listitem"
+                    >
                       <span class="organize-health-row__status" aria-hidden="true">
-                        <SvgIcon :src="icon.message.warning" size="19" />
+                        <SvgIcon :src="healthRowIcon(item)" size="19" />
                       </span>
                       <div class="organize-health-row__body">
                         <div class="organize-health-row__heading">
                           <strong>{{ item.name || t('inbox.untitled') }}</strong>
-                          <span class="organize-status-chip is-suspect">
-                            {{ t('organize.health.httpCode', { code: item.observedCode || '-' }) }}
-                          </span>
-                          <span v-if="item.hasSnapshot" class="organize-status-chip">
-                            {{ t('organize.health.hasSnapshot') }}
-                          </span>
+                          <BChip
+                            v-if="!['local', 'moved'].includes(item.effectiveStatus)"
+                            :tone="item.effectiveStatus === 'suspect' ? 'danger' : 'neutral'"
+                          >
+                            {{ itemReasonLabel(item) }}
+                          </BChip>
                         </div>
-                        <p>{{ item.url }}</p>
-                        <small>{{ t('organize.health.checkedAt', { time: formatDate(item.checkedAt) }) }}</small>
+                        <p v-if="item.handled" role="status">
+                          <template v-if="item.duplicated">
+                            {{ t('organize.health.moved.duplicated') }}
+                            <BButton type="text" @click="selectView('duplicate_bookmark')">{{
+                              t('organize.health.moved.merge')
+                            }}</BButton>
+                          </template>
+                          <template v-else-if="item.handled === 'replace'">{{
+                            t('organize.health.moved.replaced', { url: item.redirectUrl })
+                          }}</template>
+                          <template v-else>{{ t('organize.health.moved.kept') }}</template>
+                        </p>
+                        <dl v-else-if="item.effectiveStatus === 'moved'" class="organize-health-row__moved">
+                          <dt>{{ t('organize.health.moved.from') }}</dt>
+                          <dd
+                            ><span :title="item.url">{{ item.url }}</span></dd
+                          >
+                          <dt>{{ t('organize.health.moved.to') }}</dt>
+                          <dd>
+                            <b v-if="item.redirectTitle">{{ item.redirectTitle }}</b>
+                            <span :title="item.redirectUrl">{{ item.redirectUrl }}</span>
+                          </dd>
+                        </dl>
+                        <template v-else>
+                          <p>{{ item.url }}</p>
+                          <span v-if="reasonHint(item.reason)" class="organize-health-row__reason">
+                            {{ reasonHint(item.reason) }}
+                          </span>
+                          <small>
+                            <span>{{ t('organize.health.checkedAt', { time: formatDate(item.checkedAt) }) }}</span>
+                            <span v-if="item.lastAliveAt">
+                              {{ t('organize.health.lastAliveAt', { time: formatDate(item.lastAliveAt) }) }}
+                            </span>
+                          </small>
+                        </template>
                       </div>
-                      <div class="organize-health-row__actions">
+                      <div v-if="item.handled" class="organize-health-row__actions">
+                        <BButton
+                          size="small"
+                          :loading="checkingHealthIds.has(item.id)"
+                          @click="resolveMoved(item, 'undo')"
+                        >
+                          {{ t('common.undo') }}
+                        </BButton>
+                      </div>
+                      <div v-else class="organize-health-row__actions">
                         <BButton
                           size="small"
                           @click="openBookmarkUrl(item.url, { resourceId: item.id, forceNewTab: true })"
                         >
                           {{ t('organize.open') }}
                         </BButton>
-                        <BButton size="small" :loading="checkingHealthIds.has(item.id)" @click="recheckHealth(item)">
-                          {{ t('organize.health.recheck') }}
+                        <BButton
+                          v-if="item.hasSnapshot"
+                          size="small"
+                          @click="openArchive(item.id)"
+                          v-click-log="OPERATION_LOG_MAP.bookmarkMg.viewSnapshot"
+                        >
+                          {{ t('organize.health.viewArchive') }}
                         </BButton>
-                        <BButton size="small" type="primary" @click="markHealthNormal(item)">
-                          {{ t('organize.health.markNormal') }}
-                        </BButton>
+                        <template v-if="item.effectiveStatus === 'moved'">
+                          <BButton
+                            size="small"
+                            :disabled="checkingHealthIds.has(item.id)"
+                            @click="resolveMoved(item, 'keep')"
+                          >
+                            {{ t('organize.health.moved.keep') }}
+                          </BButton>
+                          <BButton
+                            size="small"
+                            type="primary"
+                            :disabled="checkingHealthIds.has(item.id)"
+                            @click="replaceMoved(item)"
+                          >
+                            {{ t('organize.health.moved.replace') }}
+                          </BButton>
+                        </template>
+                        <template v-else-if="item.effectiveStatus !== 'local'">
+                          <BButton size="small" :loading="checkingHealthIds.has(item.id)" @click="recheckHealth(item)">
+                            {{ t('organize.health.recheck') }}
+                          </BButton>
+                          <BButton size="small" type="primary" @click="markHealthNormal(item)">
+                            {{ t('organize.health.markNormal') }}
+                          </BButton>
+                        </template>
                       </div>
                     </article>
                   </template>
@@ -639,6 +718,7 @@
       :actions="mobileUntaggedActions"
       @action="handleMobileUntaggedAction"
     />
+    <BookmarkSnapshotModal v-model:visible="archiveVisible" :bookmark-id="archiveBookmarkId" />
     <ResourceBatchTagsDrawer
       v-if="tagDrawerSnapshot"
       :selection="tagDrawerSnapshot.selection"
@@ -655,6 +735,7 @@
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useResourceSelectionStore } from '@/store/resourceSelection';
   import InlineReceipt, { type Receipt } from '@/components/base/InlineReceipt.vue';
+  import { useBookmarkHealthReason } from '@/composables/useBookmarkHealthReason';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import { arrayRangeOptions, useRangeSelection } from '@/composables/useRangeSelection';
   import { vRangeSelect, vRangeSelectionScroll } from '@/directives/rangeSelection';
@@ -688,6 +769,7 @@
   import OrganizeIssueListState from '@/view/organize/OrganizeIssueListState.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import Inbox from '@/view/inbox/Inbox.vue';
+  import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import { openBookmarkUrl } from '@/utils/openBookmark';
   import { bookmarkStore, organizeStore, useUserStore } from '@/store';
   import {
@@ -698,11 +780,14 @@
     markBookmarkHealthNormal,
     recheckBookmarkHealth,
     resolveDuplicateBookmarks,
+    resolveMovedBookmark,
     startBookmarkHealthScan,
+    type BookmarkHealthFilter,
     type BookmarkHealthScanStatus,
     type BookmarkHealthSummary,
     type BookmarkHealthItem,
     type DuplicateBookmarkGroup,
+    type MovedBookmarkAction,
     type OrganizeIssueType,
     type OrganizeResourceType,
     type UntaggedResourceItem,
@@ -719,11 +804,15 @@
     trackUntaggedNoteReturn,
   } from '@/utils/untaggedNoteReturn';
   import icon from '@/config/icon';
+  import { OPERATION_LOG_MAP } from '@/config/logMap';
   import { CLOUD_FILE_CATEGORY_LABEL_KEY, fileExtensionLabel, getCloudFileCategory } from '@/constants/cloudFileCategory';
 
+  /** 处理完的「跳到别处」书签留在原位，方便撤销；重新加载列表后消失。 */
+  type HealthRow = BookmarkHealthItem & { handled?: 'replace' | 'keep'; duplicated?: boolean };
   type OrganizeView = 'overview' | 'pending' | 'ai_suggestions' | OrganizeIssueType;
 
   const { t, locale } = useI18n();
+  const { itemReasonLabel, reasonHint } = useBookmarkHealthReason();
   const route = useRoute();
   const router = useRouter();
   trackUntaggedNoteReturn(router);
@@ -794,7 +883,7 @@
     ...arrayRangeOptions(() => selectedUntaggedKeys.value, (keys) => (selectedUntaggedKeys.value = keys)),
   });
   const duplicateGroups = computed(() => duplicateList.value.items as DuplicateBookmarkGroup[]);
-  const healthItems = computed(() => healthList.value.items as BookmarkHealthItem[]);
+  const healthItems = computed(() => healthList.value.items as HealthRow[]);
   const healthScan = computed(() => healthSummary.value?.scan || null);
   const healthRunStatus = computed<BookmarkHealthScanStatus>(
     () => healthScan.value?.status || healthSummary.value?.runStatus || 'idle',
@@ -811,6 +900,48 @@
   const healthNormalCount = computed(
     () => Number(healthSummary.value?.alive || 0) + Number(healthSummary.value?.userNormal || 0),
   );
+  const healthFilter = computed<BookmarkHealthFilter>(() => {
+    const value = String(route.query.health) as BookmarkHealthFilter;
+    return ['moved', 'unknown', 'local'].includes(value) ? value : 'suspect';
+  });
+  // 多数人没有跳到别处、本机或内网的书签，只在有数量或正在查看时才占一格。
+  const healthFilters = computed(() => {
+    const summary = healthSummary.value;
+    const filters: Array<{ key: BookmarkHealthFilter; label: string; count: number }> = [
+      { key: 'suspect', label: t('organize.health.resultSuspect'), count: Number(summary?.suspectCount || 0) },
+      { key: 'moved', label: t('organize.health.resultMoved'), count: Number(summary?.moved || 0) },
+      { key: 'unknown', label: t('organize.health.resultUnknown'), count: Number(summary?.unknown || 0) },
+      { key: 'local', label: t('organize.health.resultLocal'), count: Number(summary?.local || 0) },
+    ];
+    return filters.filter(
+      ({ key, count }) => key === 'suspect' || key === 'unknown' || count > 0 || healthFilter.value === key,
+    );
+  });
+  const currentHealthFilter = computed(
+    () => healthFilters.value.find((filter) => filter.key === healthFilter.value) || healthFilters.value[0],
+  );
+  const healthTitle = computed(() =>
+    healthSummary.value?.checked
+      ? `${currentHealthFilter.value.label} · ${currentHealthFilter.value.count}`
+      : currentHealthFilter.value.label,
+  );
+  const healthEmptyState = computed(() => {
+    const unknown = Number(healthSummary.value?.unknown || 0);
+    const pending = healthScanRunning.value
+      ? 'running'
+      : healthSummary.value && !healthSummary.value.checked
+        ? 'unchecked'
+        : null;
+    const key = `organize.health.empty.${pending || healthFilter.value}`;
+    return {
+      pending: Boolean(pending),
+      title: t(`${key}.title`),
+      description:
+        !pending && healthFilter.value === 'suspect' && unknown > 0
+          ? t('organize.health.emptyWithUnknown', { count: unknown })
+          : t(`${key}.description`),
+    };
+  });
   const healthActionDisabled = computed(
     () =>
       healthScanStarting.value ||
@@ -1019,15 +1150,26 @@
   function selectView(view: OrganizeView) {
     const currentRouteView = String(route.query.issue || 'overview');
     const targetRouteView = view === 'overview' ? 'overview' : view;
-    if (currentRouteView === targetRouteView) return;
+    if (currentRouteView === targetRouteView && !route.query.health) return;
     const query = { ...route.query };
     delete query._rt;
+    delete query.health;
     delete query.organizeSelection;
     delete query.review;
     delete query.runId;
     delete query.resourceType;
     if (view === 'overview') delete query.issue;
     else query.issue = view;
+    void router.replace({ path: '/organize', query });
+  }
+
+  function selectHealthFilter(filter: BookmarkHealthFilter) {
+    // 检测还在进行时，再点一次当前数字可以取到最新结果。
+    if (filter === healthFilter.value) return void loadHealth(true);
+    const query = { ...route.query };
+    delete query._rt;
+    if (filter === 'suspect') delete query.health;
+    else query.health = filter;
     void router.replace({ path: '/organize', query });
   }
 
@@ -1157,7 +1299,7 @@
   }
 
   async function loadHealth(reset: boolean) {
-    await organize.loadIssue('bookmark_health', { reset });
+    await organize.loadIssue('bookmark_health', { reset, kind: healthFilter.value });
   }
 
   function stopHealthPolling() {
@@ -1182,7 +1324,7 @@
     if (!silent || !healthSummary.value) healthSummaryLoading.value = true;
     healthSummaryError.value = false;
     try {
-      const response = await getBookmarkHealth({ includeSuspect: false });
+      const response = await getBookmarkHealth();
       if (generation !== healthRequestGeneration) return false;
       if (response.status !== 200 || !response.data) {
         healthSummaryError.value = true;
@@ -1191,6 +1333,14 @@
       healthSummary.value = response.data as BookmarkHealthSummary;
       if (wasRunning && !healthScanRunning.value) {
         await Promise.all([loadHealth(true), refreshSummary()]);
+      } else if (
+        healthScanRunning.value &&
+        !healthItems.value.length &&
+        !healthList.value.loading &&
+        currentHealthFilter.value.count > 0
+      ) {
+        // 检测中先把首批结果列出来；列表已有内容时等结束再更新，避免打断正在看的位置。
+        await loadHealth(true);
       }
       return true;
     } catch {
@@ -1520,17 +1670,39 @@
     });
   }
 
+  function showRecheckResult(item: BookmarkHealthItem | null, observedStatus?: string) {
+    const status = item?.effectiveStatus;
+    const reason = itemReasonLabel(item || { reason: null });
+    if (status === 'alive' || status === 'user_normal') message.success(t('organize.health.recheckResult.alive'));
+    else if (status === 'local') message.info(t('organize.health.recheckResult.local'));
+    else if (status === 'moved') message.info(t('organize.health.recheckResult.moved'));
+    else if (status !== 'suspect') message.info(t('organize.health.recheckResult.unknown', { reason }));
+    // 网站明确说过网页不存在，这次只是没连上，原来的判断仍然有效。
+    else if (observedStatus === 'unknown' && item?.reason !== 'domain_missing')
+      message.info(t('organize.health.recheckResult.kept'));
+    else message.warning(t('organize.health.recheckResult.suspect', { reason }));
+  }
+
   async function recheckHealth(item: BookmarkHealthItem) {
     checkingHealthIds.value = new Set([...checkingHealthIds.value, item.id]);
+    const filter = healthFilter.value;
     try {
       const response = await recheckBookmarkHealth(item.id);
       if (response.status !== 200) {
         message.error(response.msg || t('organize.actionFailed'));
         return;
       }
-      const status = String(response.data?.observation?.status || 'unknown');
-      message.success(t(`organize.health.recheckResult.${status}`));
-      await Promise.all([loadHealth(true), refreshSummary(), refreshHealthScan({ silent: true })]);
+      const current = (response.data?.item || null) as BookmarkHealthItem | null;
+      showRecheckResult(current, response.data?.observation?.status);
+      // 只更新这一行，翻到后面的列表不会被重新加载打回开头。
+      const isItem = (entry: unknown) => (entry as BookmarkHealthItem).id === item.id;
+      if (current?.effectiveStatus === filter) organize.replaceIssueItem('bookmark_health', isItem, current);
+      else organize.removeIssueItems('bookmark_health', isItem);
+      await Promise.all([
+        healthFilter.value === filter ? null : loadHealth(true),
+        refreshSummary(),
+        refreshHealthScan({ silent: true }),
+      ]);
     } catch (error) {
       message.error(actionErrorMessage(error));
     } finally {
@@ -1538,6 +1710,55 @@
       next.delete(item.id);
       checkingHealthIds.value = next;
     }
+  }
+
+  function healthRowIcon(item: HealthRow) {
+    if (item.handled) return icon.organize.check;
+    if (item.effectiveStatus === 'moved') return icon.ai.sourceExternal;
+    return item.effectiveStatus === 'suspect' ? icon.message.warning : icon.message.info;
+  }
+
+  async function resolveMoved(item: HealthRow, action: MovedBookmarkAction) {
+    checkingHealthIds.value = new Set([...checkingHealthIds.value, item.id]);
+    try {
+      const response = await resolveMovedBookmark(item.id, action);
+      if (response.status !== 200) {
+        message.error(response.msg || t('organize.actionFailed'));
+        return;
+      }
+      const next: HealthRow = {
+        ...item,
+        handled: action === 'undo' ? undefined : action,
+        duplicated: Boolean(response.data?.duplicated),
+      };
+      organize.replaceIssueItem('bookmark_health', (entry) => (entry as HealthRow).id === item.id, next);
+      // 数字在后台更新；等它会让刚出现的“撤销”先转圈，看起来像正在撤销。
+      void Promise.allSettled([refreshSummary(), refreshHealthScan({ silent: true })]);
+    } catch (error) {
+      message.error(actionErrorMessage(error));
+    } finally {
+      const next = new Set(checkingHealthIds.value);
+      next.delete(item.id);
+      checkingHealthIds.value = next;
+    }
+  }
+
+  function replaceMoved(item: HealthRow) {
+    if (!item.hasSnapshot) return void resolveMoved(item, 'replace');
+    Alert.alert({
+      title: t('organize.health.moved.confirmTitle'),
+      content: t('organize.health.moved.confirmArchive'),
+      okText: t('organize.health.moved.replace'),
+      cancelText: t('common.cancel'),
+      onOk: () => resolveMoved(item, 'replace'),
+    });
+  }
+
+  const archiveVisible = ref(false);
+  const archiveBookmarkId = ref('');
+  function openArchive(id: string) {
+    archiveBookmarkId.value = id;
+    archiveVisible.value = true;
   }
 
   async function markHealthNormal(item: BookmarkHealthItem) {
@@ -1595,7 +1816,7 @@
   });
 
   watch(
-    () => [route.query.issue, route.query._rt, bookmark.isDesktop],
+    () => [route.query.issue, route.query.health, route.query._rt, bookmark.isDesktop],
     async () => {
       if (!mounted) return;
       void scrollMobileNavigationToActive();
@@ -1988,8 +2209,7 @@
     color: var(--resource-file-color, #f59e0b);
   }
 
-  .organize-status-chip.is-blocked,
-  .organize-status-chip.is-suspect {
+  .organize-status-chip.is-blocked {
     border-color: var(--danger-color, #dc3f4f);
     color: var(--danger-color, #dc3f4f);
     background: var(--card-background);
@@ -2066,8 +2286,7 @@
 
   .organize-health-scan__heading > div > span,
   .organize-health-scan__coverage,
-  .organize-health-scan__progress-copy span,
-  .organize-health-scan__results span {
+  .organize-health-scan__progress-copy span {
     color: var(--desc-color);
     font-size: var(--ui-font-12, 12px);
     line-height: 1.45;
@@ -2096,20 +2315,57 @@
     gap: var(--ui-space-8, 8px);
   }
 
-  .organize-health-scan__results > div {
+  .organize-health-scan__results.has-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .organize-health-scan__results.has-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .organize-health-result,
+  .organize-health-result.b_btn {
     min-width: 0;
+    width: 100%;
+    height: auto;
     display: grid;
+    align-content: start;
+    justify-content: start;
     gap: var(--ui-space-2, 2px);
     padding: var(--ui-space-9, 9px) var(--ui-space-10, 10px);
-    border: 1px solid var(--surface-border-color);
+    border: 1px solid transparent;
     border-radius: 10px;
+    box-sizing: border-box;
+    color: var(--text-color);
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+  }
+
+  // “正常”没有可看的列表，保持纯数字；能点开的才有边框和底色。
+  .organize-health-result.b_btn[aria-pressed='false'] {
+    border-color: var(--surface-border-color);
     background: var(--workspace-panel-bg-color);
   }
 
-  .organize-health-scan__results strong {
-    color: var(--text-color);
+  .organize-health-result strong {
     font-size: var(--ui-font-18, 18px);
     font-variant-numeric: tabular-nums;
+  }
+
+  .organize-health-result span {
+    font-size: var(--ui-font-12, 12px);
+  }
+
+  .organize-health-result:not([aria-pressed='true']) span {
+    color: var(--desc-color);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .organize-health-result.b_btn[aria-pressed='false']:hover {
+      border-color: var(--primary-color);
+    }
   }
 
   .organize-health-scan__stale {
@@ -2123,7 +2379,6 @@
     font-size: var(--ui-font-12, 12px);
   }
 
-  .organize-health-note,
   .organize-inline-warning {
     flex: 0 0 auto;
     display: flex;
@@ -2154,10 +2409,99 @@
     height: var(--ui-layout-30, 30px);
     display: grid;
     place-items: center;
-    border: 2px solid var(--danger-color, #dc3f4f);
+    border: 2px solid var(--surface-border-color);
     border-radius: 50%;
-    color: var(--danger-color, #dc3f4f);
+    color: var(--desc-color);
     background: var(--card-background);
+  }
+
+  .organize-health-row.is-suspect .organize-health-row__status {
+    border-color: var(--danger-color, #dc3f4f);
+    color: var(--danger-color, #dc3f4f);
+  }
+
+  .organize-health-row__reason {
+    display: block;
+    margin-bottom: var(--ui-space-4, 4px);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.45;
+  }
+
+  .organize-health-row__body small {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--ui-space-12, 12px);
+  }
+
+  .organize-health-row__moved {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ui-space-3, 3px) var(--ui-space-10, 10px);
+    margin: var(--ui-space-4, 4px) 0 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-12, 12px);
+    line-height: 1.55;
+
+    dd {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: var(--ui-space-10, 10px);
+      min-width: 0;
+      margin: 0;
+    }
+
+    b {
+      min-width: 0;
+      color: var(--text-color);
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    span {
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .organize-health-row.is-handled {
+    align-items: center;
+    padding-block: var(--ui-space-12, 12px);
+
+    /* 处理后只剩“撤销”，窄屏也放在右侧同一行。 */
+    .organize-health-row__actions {
+      grid-column: auto;
+    }
+
+    .organize-health-row__status {
+      border-color: var(--success-color);
+      color: var(--success-color);
+    }
+
+    p {
+      margin: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    p .b_btn {
+      position: relative;
+      display: inline;
+      height: auto;
+      padding: 0;
+      font-size: inherit;
+      font-weight: 600;
+      line-height: inherit;
+    }
+
+    /* 文字按钮跟在句子后面，可点范围向四周放大。 */
+    p .b_btn::after {
+      position: absolute;
+      inset: calc(-1 * var(--ui-space-12, 12px)) calc(-1 * var(--ui-space-8, 8px));
+      content: '';
+    }
   }
 
   .organize-list-retry {
@@ -2369,7 +2713,6 @@
       grid-column: 2 / -1;
       justify-content: flex-start;
     }
-
   }
 
   @media (max-width: 767px) {
@@ -2500,8 +2843,17 @@
       gap: 3px;
     }
 
-    .organize-health-scan__results {
-      grid-template-columns: repeat(3, minmax(74px, 1fr));
+    .organize-health-scan__results:is(.has-4, .has-5) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* 五项时“正常”单独占一行，其余两两并排。 */
+    .organize-health-scan__results.has-5 > :first-child {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: baseline;
+      gap: var(--ui-space-6, 6px);
+      padding-block: var(--ui-space-2, 2px);
     }
 
     .organize-resource-row,
@@ -2527,6 +2879,12 @@
       grid-template-columns: 32px minmax(0, 1fr);
     }
 
+    /* 原因标签较长，换到下一行，不挤掉书签名称。 */
+    .organize-health-row__heading {
+      flex-wrap: wrap;
+      row-gap: var(--ui-space-4, 4px);
+    }
+
     .organize-resource-row__actions,
     .organize-duplicate-card__actions,
     .organize-health-row__actions {
@@ -2539,6 +2897,10 @@
     .organize-duplicate-card__actions :deep(.b_btn),
     .organize-health-row__actions :deep(.b_btn) {
       min-height: 38px;
+    }
+
+    .organize-health-row.is-handled {
+      grid-template-columns: var(--ui-layout-32, 32px) minmax(0, 1fr) auto;
     }
 
     .duplicate-review__members {

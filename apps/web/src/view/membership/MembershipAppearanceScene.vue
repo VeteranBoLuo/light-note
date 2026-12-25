@@ -23,19 +23,16 @@
   import { bookmarkStore } from '@/store';
   import icon from '@/config/icon';
 
-  const props = withDefaults(
-    defineProps<{ avatar?: string; frame?: boolean; background?: boolean; name?: string; prominent?: boolean }>(),
-    {
-      frame: true,
-      background: true,
-    },
-  );
+  withDefaults(defineProps<{ avatar?: string; frame?: boolean; background?: boolean; name?: string }>(), {
+    frame: true,
+    background: true,
+  });
 
   const { t } = useI18n();
   const device = bookmarkStore();
   const { dimension } = useUiDensity();
   const portraitSize = computed(() => {
-    const base = props.prominent ? 60 : device.isMobile ? 38 : device.isTablet ? 44 : 54;
+    const base = device.isMobile ? 38 : device.isTablet ? 44 : 54;
     return dimension(base, 'layout');
   });
 </script>

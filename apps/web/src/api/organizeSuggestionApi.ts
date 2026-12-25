@@ -1,7 +1,7 @@
 import type { OrganizeOutcomeCounts } from '@lightnote/shared/organize-progress';
 import type { OrganizeOverview } from '@lightnote/shared/organize-progress';
 import { apiBaseGet, apiBasePost } from '@/http/request';
-import type { OrganizeAiSuggestionTag } from './organizeApi';
+import type { BookmarkHealthFilter, OrganizeAiSuggestionTag } from './organizeApi';
 export type ResourceType = 'bookmark' | 'note' | 'file' | 'tag';
 export type CheckKind =
   'tags' | 'title' | 'description' | 'tag_merge' | 'bookmark_health' | 'empty' | 'duplicate' | 'archive' | 'tag_icon';
@@ -67,6 +67,8 @@ export interface WorkspaceSuggestion {
   archivePreview?: { status: 'ready'; title: string; charCount: number; generatedAt: string; excerpt?: string };
   applied?: unknown;
   action?: string;
+  /** 失效检查结果在整理中心对应的列表。 */
+  healthFilter?: BookmarkHealthFilter;
   members?: SuggestionMember[];
 }
 export interface SuggestionChange {

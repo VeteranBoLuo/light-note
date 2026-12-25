@@ -50,6 +50,24 @@ describe('organize store', () => {
     expect(store.lists.untagged.loading).toBe(false);
   });
 
+  it('同一筛选刷新时保留旧结果，换了筛选才先清空', async () => {
+    const page = (id: string) => ({ status: 200, data: { items: [{ id }], nextCursor: null, hasMore: false } });
+    mocks.getOrganizeIssueList.mockResolvedValueOnce(page('old'));
+    const store = useOrganizeStore();
+    await store.loadIssue('bookmark_health', { reset: true, kind: 'suspect' });
+
+    const refresh = deferred<any>();
+    mocks.getOrganizeIssueList.mockReturnValueOnce(refresh.promise);
+    const refreshing = store.loadIssue('bookmark_health', { reset: true, kind: 'suspect' });
+    expect(store.lists.bookmark_health.items).toHaveLength(1);
+    refresh.resolve(page('fresh'));
+    await refreshing;
+
+    mocks.getOrganizeIssueList.mockRejectedValueOnce(new Error('offline'));
+    await store.loadIssue('bookmark_health', { reset: true, kind: 'unknown' });
+    expect(store.lists.bookmark_health).toMatchObject({ items: [], error: true });
+  });
+
   it('切换账号会清除摘要、列表、加载态并使在途响应失效', async () => {
     const pending = deferred<any>();
     mocks.getOrganizeIssueList.mockReturnValueOnce(pending.promise);

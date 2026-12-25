@@ -22,6 +22,7 @@ import { grantExp } from '../util/growth.js';
 import { getBookmarkSnapshot, summarizeBookmark, SUMMARY_INPUT_LIMIT } from '../util/snapshot.js';
 import {
   getHealthSummary,
+  listBookmarkHealthMarks,
   markLinkNormal,
   startFullCheck,
   resetHealth,
@@ -631,6 +632,13 @@ export const getBookmarkList = async (req, res) => {
       }
     } catch (error) {
       console.warn('[书签角标] 快照标记回填失败(忽略):', error.message);
+    }
+
+    try {
+      const marks = await listBookmarkHealthMarks(userId, (result || []).map((item) => item.id));
+      for (const item of result) Object.assign(item, { isBroken: false, movedTo: null }, marks.get(item.id));
+    } catch (error) {
+      console.warn('[书签角标] 失效标记回填失败(忽略):', error.message);
     }
 
     try {

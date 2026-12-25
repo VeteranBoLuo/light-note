@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   healthRows: [],
+  queryMember: vi.fn(),
   queryPendingCount: vi.fn(),
   listInboxResources: vi.fn(),
   getHealthSummary: vi.fn(),
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../db/index.js', () => ({
   default: {
-    query: vi.fn(async () => [mocks.healthRows]),
+    query: vi.fn(async (sql) => (sql.includes('lifetime_memberships') ? mocks.queryMember() : [mocks.healthRows])),
   },
 }));
 vi.mock('../resourceInbox.js', () => ({
@@ -41,6 +42,7 @@ describe('organizeSummaryService', () => {
       { id: 'bookmark-2', checkedAt: '2026-08-31 12:00:00' },
       { id: 'bookmark-3', checkedAt: '2026-08-31 11:00:00' },
     ];
+    mocks.queryMember.mockResolvedValue([[]]);
     mocks.queryPendingCount.mockResolvedValue({
       pendingTotal: 7,
       typeTotals: { bookmark: 3, note: 2, file: 2 },
@@ -93,6 +95,7 @@ describe('organizeSummaryService', () => {
       total: 8,
       alive: 2,
       unknown: 1,
+      local: 1,
       userNormal: 1,
       unchecked: 3,
       running: true,
@@ -135,6 +138,7 @@ describe('organizeSummaryService', () => {
       coverage: { checked: 5, total: 8 },
       alive: 2,
       unknownCount: 1,
+      localCount: 1,
       userNormalCount: 1,
       unchecked: 3,
       running: true,
@@ -201,6 +205,20 @@ describe('organizeSummaryService', () => {
     expect(mocks.getHealthSummary).toHaveBeenCalledWith('user-1', { includeSuspect: false });
     expect(JSON.stringify(result.previews)).not.toContain('private-preview-detail');
     expect(JSON.stringify(result.previews)).not.toContain('不应进入总览响应的正文摘要');
+  });
+
+  it('书签自动检测区分普通账号、开启和关闭，读取失败时不猜', async () => {
+    const state = async () => (await getOrganizeSummary('user-1')).bookmarkAutoCheck;
+
+    expect(await state()).toBe('member_only');
+    mocks.queryMember.mockResolvedValueOnce([[{ enabled: 1 }]]);
+    expect(await state()).toBe('on');
+    mocks.queryMember.mockResolvedValueOnce([[{ enabled: 0 }]]);
+    expect(await state()).toBe('off');
+    mocks.queryMember.mockRejectedValueOnce(new Error('member unavailable'));
+    const result = await getOrganizeSummary('user-1');
+    expect(result.bookmarkAutoCheck).toBeNull();
+    expect(result.issues.bookmarkHealth.state).toBe('ready');
   });
 
   it('单类治理查询失败时保留其他结果并显式标记部分不可用', async () => {

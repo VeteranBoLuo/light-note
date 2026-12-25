@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const axiosGet = vi.hoisted(() => vi.fn());
 vi.mock('axios', () => ({ default: { get: (...args) => axiosGet(...args) } }));
 
-const { checkUrlLiveness, classifyWebPageSnapshot, extractReadableBodyText, fetchWebMeta } =
+const { checkUrlLiveness, classifyWebPageSnapshot, extractReadableBodyText, fetchWebMeta, isMissingPageTitle } =
   await import('./fetchWebMeta.js');
 
 /** 模拟按需下载的超大网页：头部与正文在前，其后是大量内联脚本，记录实际被读取的字节数。 */
@@ -557,6 +557,164 @@ describe('fetchWebMeta', () => {
         'https://www.xiaohongshu.com/explore/6a753a7c00000000050305b0?xsec_token=token-value%3D&xsec_source=app_share',
     });
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('checkUrlLiveness', () => {
+  const HTML = { 'content-type': 'text/html; charset=utf-8' };
+  const respond = (html, { status = 200, headers = HTML } = {}) =>
+    axiosGet.mockResolvedValueOnce({ status, headers, data: Readable.from([Buffer.from(html)]) });
+  const check = () => checkUrlLiveness('https://example.com/post', { forHealthCheck: true });
+
+  beforeEach(() => {
+    axiosGet.mockReset();
+  });
+
+  it('网站自身报错算无法判断，拒绝自动访问仍算能打开', async () => {
+    for (const [status, expected] of [
+      [500, 'unknown'],
+      [521, 'unknown'],
+      [403, 'alive'],
+      [429, 'alive'],
+      [999, 'alive'],
+      [404, 'suspect'],
+      [410, 'suspect'],
+    ]) {
+      respond('', { status });
+      await expect(check()).resolves.toEqual({ status: expected, code: status });
+    }
+  });
+
+  it('返回 200 但标题或正文写着网页不存在时判为疑似失效', async () => {
+    respond('<html><head><title>您访问的页面不存在!</title></head><body>返回首页</body></html>');
+    await expect(check()).resolves.toEqual({ status: 'suspect', code: 'SOFT_404' });
+    respond('<html><body><div id="js_content">该内容已被发布者删除</div></body></html>');
+    await expect(check()).resolves.toEqual({ status: 'suspect', code: 'SOFT_404' });
+  });
+
+  it('跳到别的地址时附带新网页的标题；网站拒绝访问时不带，那可能只是验证页', async () => {
+    const redirect = (status, title) =>
+      axiosGet.mockResolvedValueOnce({
+        status,
+        headers: HTML,
+        data: Readable.from([Buffer.from(`<title>${title}</title><p>${'正文 '.repeat(200)}</p>`)]),
+        request: { res: { responseUrl: 'https://new.example.org/post' } },
+      });
+    redirect(200, '新网站 &amp; 首页');
+    await expect(check()).resolves.toEqual({
+      status: 'alive',
+      code: 200,
+      resolvedUrl: 'https://new.example.org/post',
+      title: '新网站 & 首页',
+    });
+    redirect(403, 'Client Challenge');
+    await expect(check()).resolves.toEqual({
+      status: 'alive',
+      code: 403,
+      resolvedUrl: 'https://new.example.org/post',
+    });
+  });
+
+  it('正常文章、验证页和非网页文件都不会被当成网页不存在', async () => {
+    respond(`<html><head><title>如何设计 404 页面</title></head><body><article>${'正文 '.repeat(200)}</article></body></html>`);
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+    // 讲解 404 的文章标题和提示页一样，区别是正文很长。
+    respond(
+      `<html><head><title>404 Not Found - HTTP | MDN</title></head><body><main>${'该状态码表示服务器找不到资源。'.repeat(40)}</main></body></html>`,
+    );
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+    respond('<html><head><title>安全验证</title></head><body>请完成人机验证</body></html>');
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+    respond('页面不存在', { headers: { 'content-type': 'application/pdf' } });
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+  });
+
+  it('网页太大读不完整、或一直读不完时，都按能打开处理', async () => {
+    const page = largeHtmlStream({
+      head: '<title>404 Not Found</title>',
+      article: '<p>该内容已被作者删除</p>',
+      paddingBytes: 2 * 1024 * 1024,
+    });
+    axiosGet.mockResolvedValueOnce({ status: 200, headers: HTML, data: page.stream });
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+    expect(page.bytesServed()).toBeLessThan(512 * 1024);
+    expect(page.stream.destroyed).toBe(true);
+
+    const stalled = new Readable({ read() {} });
+    axiosGet.mockResolvedValueOnce({ status: 200, headers: HTML, data: stalled });
+    await expect(
+      checkUrlLiveness('https://example.com/slow', { forHealthCheck: true, timeout: 30 }),
+    ).resolves.toEqual({ status: 'alive', code: 200 });
+    expect(stalled.destroyed).toBe(true);
+  });
+
+  it('保存书签时只看状态码，不读取网页内容', async () => {
+    const body = Readable.from([Buffer.from('<title>页面不存在</title>')]);
+    const read = vi.spyOn(body, 'read');
+    axiosGet.mockResolvedValueOnce({ status: 200, headers: HTML, data: body });
+    await expect(checkUrlLiveness('https://example.com/post')).resolves.toEqual({ status: 'alive', code: 200 });
+    expect(read).not.toHaveBeenCalled();
+    expect(body.destroyed).toBe(true);
+  });
+
+  it('IPv6 不通且 IPv4 被提前中断时，用剩余时间改走 IPv4 再试一次', async () => {
+    axiosGet.mockRejectedValueOnce({
+      code: 'ETIMEDOUT',
+      cause: {
+        errors: [
+          { code: 'ETIMEDOUT', address: '93.184.216.34' },
+          { code: 'ENETUNREACH', address: '2606:4700:4700::1111' },
+        ],
+      },
+    });
+    respond('<title>正常网页</title>');
+    await expect(check()).resolves.toEqual({ status: 'alive', code: 200 });
+    expect(axiosGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('本机与内网地址跳过，跳转途中遇到内网地址也一样', async () => {
+    await expect(checkUrlLiveness('http://localhost:3000')).resolves.toEqual({ status: 'skip', code: 'BLOCKED' });
+    expect(axiosGet).not.toHaveBeenCalled();
+    axiosGet.mockRejectedValueOnce({
+      code: 'ERR_FR_REDIRECTION_FAILURE',
+      message: 'Redirected request failed: BLOCKED_PRIVATE_IP',
+    });
+    await expect(check()).resolves.toEqual({ status: 'skip', code: 'BLOCKED' });
+  });
+});
+
+describe('isMissingPageTitle', () => {
+  it.each([
+    '您访问的页面不存在!',
+    '页面不存在_百度搜索',
+    '百度网盘-链接不存在',
+    '404',
+    '404 - Page Not Found',
+    'Page not found | GitHub',
+    '抱歉，您访问的页面不存在',
+    '无法找到该页',
+    '该内容已被作者删除',
+    '链接已失效 - 夸克网盘',
+    'This page isn’t available',
+    '頁面不存在',
+    '小红书 - 你访问的页面不见了',
+  ])('识别提示页标题：%s', (title) => {
+    expect(isMissingPageTitle(title)).toBe(true);
+  });
+
+  it.each([
+    '',
+    '提示',
+    '如何设计 404 页面',
+    'Nginx 404 Not Found 解决办法',
+    'HTTP 404 - 维基百科',
+    '文件删除 - Python 教程',
+    '链接失效怎么办 - 帮助中心',
+    'Vue Router 404 页面不存在 - 掘金',
+    '不存在的骑士 - 豆瓣',
+    '已删除文件恢复教程',
+  ])('不误伤普通文章标题：%s', (title) => {
+    expect(isMissingPageTitle(title)).toBe(false);
   });
 });
 

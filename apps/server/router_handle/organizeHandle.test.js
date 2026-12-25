@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listBookmarkHealthIssues: vi.fn(),
   listOrganizeKnowledgeStructureIssues: vi.fn(),
   startFullCheck: vi.fn(),
+  replaceMovedBookmark: vi.fn(),
 }));
 
 vi.mock('../db/index.js', () => ({
@@ -42,13 +43,18 @@ vi.mock('../util/linkHealth.js', () => ({
   startFullCheck: mocks.startFullCheck,
   unmarkLinkNormal: vi.fn(),
 }));
+vi.mock('../util/services/movedBookmarkService.js', () => ({
+  replaceMovedBookmark: mocks.replaceMovedBookmark,
+  keepMovedBookmark: vi.fn(),
+  undoMovedBookmark: vi.fn(),
+}));
 vi.mock('../util/services/organizeSuppressionService.js', () => ({
   deleteOrganizeSuppression: vi.fn(),
   ORGANIZE_SUPPRESSION_TYPES: { UNTAGGED: 'untagged.ignore', DUPLICATE: 'duplicate.ignore' },
   upsertOrganizeSuppression: vi.fn(),
 }));
 
-const { ignoreUntagged, listIssues, startHealthScan, summary } =
+const { ignoreUntagged, listIssues, resolveMoved, startHealthScan, summary } =
   await import('./organizeHandle.js');
 
 function mockRes() {
@@ -80,6 +86,46 @@ describe('organizeHandle', () => {
     expect(mocks.listOrganizeKnowledgeStructureIssues).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'target-1', kind: 'empty', limit: '20' }),
     );
+  });
+
+  it('失效检查列表把筛选传给查询，并沿用当前资源主体', async () => {
+    mocks.listBookmarkHealthIssues.mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
+    const req = {
+      user: { id: 'root-1', role: 'root' },
+      resourceUser: { id: 'target-1', role: 'user' },
+      query: { kind: 'unknown', limit: '20', cursor: 'next' },
+      params: { issueType: 'bookmark_health' },
+    };
+
+    await listIssues(req, mockRes());
+
+    expect(mocks.listBookmarkHealthIssues).toHaveBeenCalledWith('target-1', {
+      status: 'unknown',
+      limit: '20',
+      cursor: 'next',
+    });
+  });
+
+  it('跳到别处的处理沿用当前资源主体，游客不能改，未知操作和已变化的书签返回明确状态', async () => {
+    mocks.replaceMovedBookmark.mockResolvedValueOnce({ duplicated: true });
+    const call = async (action, resourceUser = { id: 'target-1', role: 'user' }) => {
+      const res = mockRes();
+      await resolveMoved({ user: { id: 'root-1', role: 'root' }, resourceUser, params: { bookmarkId: 'b', action } }, res);
+      return res;
+    };
+    expect((await call('replace')).send).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 200, data: { duplicated: true } }),
+    );
+    expect(mocks.replaceMovedBookmark).toHaveBeenCalledWith('target-1', 'b');
+    expect((await call('constructor')).status).toHaveBeenCalledWith(400);
+    mocks.replaceMovedBookmark.mockRejectedValueOnce(
+      Object.assign(new Error('changed'), { code: 'BOOKMARK_HEALTH_CHANGED', status: 409 }),
+    );
+    expect((await call('replace')).status).toHaveBeenCalledWith(409);
+    mocks.replaceMovedBookmark.mockClear();
+    mocks.ensureNotVisitor.mockReturnValueOnce(false);
+    await call('replace', { id: 'visitor', role: 'visitor' });
+    expect(mocks.replaceMovedBookmark).not.toHaveBeenCalled();
   });
 
   it('只读接口使用 resourceUser，游客也可以浏览自己的只读示例', async () => {

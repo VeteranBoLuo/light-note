@@ -13,6 +13,7 @@ type IssueItem = UntaggedResourceItem | DuplicateBookmarkGroup | BookmarkHealthI
 
 interface IssueListState {
   items: IssueItem[];
+  kind: string;
   cursor: string | null;
   hasMore: boolean;
   loading: boolean;
@@ -25,6 +26,7 @@ interface IssueListState {
 function emptyListState(): IssueListState {
   return {
     items: [],
+    kind: '',
     cursor: null,
     hasMore: false,
     loading: false,
@@ -109,8 +111,11 @@ export default defineStore('organize', {
         list.loading = true;
         list.loadingMore = false;
         list.error = false;
-        // A return refresh must not expose pre-edit resources after a failed query.
-        if (restoring) list.items = [];
+        // A return refresh must not expose pre-edit resources after a failed query,
+        // and results of another kind must not appear under the current title.
+        const kind = options.kind || '';
+        if (restoring || kind !== list.kind) list.items = [];
+        list.kind = kind;
       } else {
         list.loadingMore = true;
       }
@@ -158,6 +163,9 @@ export default defineStore('organize', {
     },
     removeIssueItems(issueType: OrganizeIssueType, predicate: (item: IssueItem) => boolean) {
       this.lists[issueType].items = this.lists[issueType].items.filter((item) => !predicate(item));
+    },
+    replaceIssueItem(issueType: OrganizeIssueType, predicate: (item: IssueItem) => boolean, next: IssueItem) {
+      this.lists[issueType].items = this.lists[issueType].items.map((item) => (predicate(item) ? next : item));
     },
   },
 });

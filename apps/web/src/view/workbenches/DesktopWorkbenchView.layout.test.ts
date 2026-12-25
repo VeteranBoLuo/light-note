@@ -72,7 +72,13 @@ vi.doMock('@/components/workbenches/DailyBriefCard.vue', () => ({
     },
   },
 }));
-vi.doMock('@/components/workbenches/WorkbenchImports.vue', () => ({ default: { render: () => h('div', 'imports') } }));
+vi.doMock('@/components/workbenches/WorkbenchImports.vue', () => ({
+  default: {
+    render(this: any) {
+      return h('div', { class: 'imports', onClick: () => this.$emit('imported', { text: '导入完成' }) }, 'imports');
+    },
+  },
+}));
 const { default: Desk } = await import('./DesktopWorkbenchView.vue');
 let app: App;
 let host: HTMLElement;
@@ -116,6 +122,18 @@ describe('工作台首屏', () => {
     user.id = 'u';
     await flush();
     expect(host.querySelector('.guide-actions')).toBeNull();
+  });
+
+  it('导入入口在页面底部，完成后把顶部的结果滚进视野', async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    post.mockResolvedValue({ status: 200, data: { ...populated, showStarter: true } });
+    await render();
+    host.querySelector<HTMLElement>('.imports')!.click();
+    await flush();
+    const receipt = host.querySelector('.inline-receipt')!;
+    expect(receipt.textContent).toContain('导入完成');
+    expect(scrollIntoView.mock.instances).toEqual([receipt]);
   });
 
   it('有历史的空库不重复引导，同名标签按路径显示并打开对应 ID', async () => {

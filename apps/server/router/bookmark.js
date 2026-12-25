@@ -75,6 +75,7 @@ router.post('/summarize', aiActionRateLimiter, bookmarkHandle.doSummarizeBookmar
 
 
 
+// 旧版网页的检查弹窗仍在调用，新版统一使用 /organize/bookmark-health；线上零调用后连同处理函数一起删除。
 router.post('/health/checkAll', bookmarkHandle.doCheckAllHealth);
 
 router.post('/health/reset', bookmarkHandle.doResetHealth);

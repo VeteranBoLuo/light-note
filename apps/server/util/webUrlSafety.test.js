@@ -1,7 +1,10 @@
+import http from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 const dnsLookup = vi.hoisted(() => vi.fn());
 vi.mock('node:dns', () => ({ lookup: (...args) => dnsLookup(...args) }));
 import {
+  guardedHttpAgent,
+  guardedIpv4HttpAgent,
   isBlockedNetworkAddress,
   lookupPublicAddresses,
   guardedPublicLookup,
@@ -54,6 +57,29 @@ describe('webUrlSafety', () => {
     await expect(lookupPublicAddresses('example.com', { lookup })).rejects.toMatchObject({
       code: 'BLOCKED_PRIVATE_IP',
     });
+  });
+
+  it('网址直接写成内网 IP 时不经过 DNS，建连前仍会拦截', async () => {
+    const reached = vi.fn();
+    const server = http.createServer((_request, response) => {
+      reached();
+      response.end('internal');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const request = (host, agent) =>
+      new Promise((resolve, reject) => {
+        http.get({ host, port, agent }, resolve).on('error', reject);
+      });
+    try {
+      for (const host of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '169.254.169.254']) {
+        await expect(request(host, guardedHttpAgent)).rejects.toMatchObject({ code: 'BLOCKED_PRIVATE_IP' });
+      }
+      await expect(request('127.0.0.1', guardedIpv4HttpAgent)).rejects.toMatchObject({ code: 'BLOCKED_PRIVATE_IP' });
+      expect(reached).not.toHaveBeenCalled();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('IPv6 解析支持压缩写法和 IPv4 尾段', () => {

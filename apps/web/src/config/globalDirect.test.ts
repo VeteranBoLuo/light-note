@@ -21,7 +21,7 @@ describe('v-click-log', () => {
 
   it('使用标准 click 事件记录，覆盖触摸与键盘触发路径', () => {
     const el = document.createElement('button') as any;
-    const value = { module: '书签管理', operation: '打开死链体检' };
+    const value = { module: '书签管理', operation: '打开整理书签' };
 
     clickLogDirective.mounted(el, { value });
     el.click();

@@ -2,7 +2,7 @@ import { MEMBER_DAILY_AI_TOKENS } from '@lightnote/shared';
 import { creditAiBonusTokens } from './aiBonusWallet.js';
 import { lockGrowthAccount } from './growth.js';
 import pool from '../db/index.js';
-import { MEMBER_PACKAGE, isLifetimeMember, mayBuyMembership } from './lifetimeMembership.js';
+import { MEMBER_PACKAGE, isLifetimeMember } from './lifetimeMembership.js';
 import { getSupportPackageFeatureState, readAfdianPackageProducts } from './afdianSupportPackageCatalog.js';
 import { getSupportAlipayConfig, canOpenAlipayCheckout } from './supportAlipayConfig.js';
 import { getGrowthCalendarContext } from './growthPreferences.js';
@@ -12,7 +12,8 @@ export async function getMembershipCenter(userId, { db = pool, env = process.env
   const [[membership]] = await db.query('SELECT activated_at FROM lifetime_memberships WHERE user_id=?', [userId]);
   const feature = getSupportPackageFeatureState(env);
   const providers = [];
-  if (!membership && mayBuyMembership(userId, env)) {
+  // 会员对全部登录账号开放，能否付款只由各支付渠道的开放范围决定。
+  if (!membership) {
     if (feature.grantEnabled && canOpenAlipayCheckout(getSupportAlipayConfig(env), userId)) providers.push('alipay');
     if (feature.checkoutEnabled && readAfdianPackageProducts(env).has(feature.catalogVersion + '/' + MEMBER_PACKAGE.skuId)) providers.push('afdian');
   }

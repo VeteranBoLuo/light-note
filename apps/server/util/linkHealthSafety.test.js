@@ -23,7 +23,8 @@ vi.mock('../db/index.js', () => {
     if (text.startsWith('INSERT INTO bookmark_health')) {
       const next = { status: params[2], code: params[3], urlHash: params[4], userOverride: null };
       const sameUrl = Boolean(state.health?.urlHash?.equals(next.urlHash));
-      if (state.health && sameUrl && next.status === 'unknown') {
+      // 更新规则由 linkHealth.mysql.test.js 在真实数据库上验证，这里只保留“网站说过不存在就不被一次失败抹掉”。
+      if (sameUrl && state.health.status === 'suspect' && next.status === 'unknown') {
         state.health.urlHash = next.urlHash;
       } else {
         state.health = {
@@ -35,15 +36,14 @@ vi.mock('../db/index.js', () => {
     }
     if (text.startsWith('SELECT b.id, b.name')) {
       if (!state.health || !state.health.urlHash.equals(hash(state.bookmark.url))) return [[]];
-      const effectiveStatus = state.health.userOverride === 'normal' ? 'user_normal' : state.health.status;
       return [
         [
           {
             ...state.bookmark,
+            observedStatus: state.health.status,
             observedCode: state.health.code,
             checkedAt: '2026-08-31 10:00:00',
             userOverride: state.health.userOverride,
-            effectiveStatus,
             hasSnapshot: 0,
           },
         ],
@@ -124,7 +124,11 @@ describe('linkHealth 安全观测语义', () => {
 
     const result = await recheckBookmarkHealth('user-1', 'bookmark-1');
 
-    expect(result.item).toMatchObject({ effectiveStatus: 'unknown', userOverride: null });
+    expect(result.item).toMatchObject({
+      effectiveStatus: 'unknown',
+      reason: 'domain_unconfirmed',
+      userOverride: null,
+    });
     expect(state.health.urlHash.equals(hash(state.bookmark.url))).toBe(true);
   });
 });

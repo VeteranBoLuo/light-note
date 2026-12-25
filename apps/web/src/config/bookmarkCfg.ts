@@ -28,6 +28,8 @@ export interface BookmarkInterface {
   archiveStatus?: 'pending' | 'running' | 'retry_wait' | 'failed' | 'succeeded' | null;
   archiveReason?: string | null;
   hasSummary?: boolean; // 是否已有 AI 摘要
+  isBroken?: boolean; // 最近一次检查时网页打不开
+  movedTo?: string | null; // 最近一次检查时会跳到的另一个网站
   [key: string]: any;
 }
 

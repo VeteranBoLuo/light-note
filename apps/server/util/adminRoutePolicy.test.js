@@ -346,6 +346,7 @@ describe('adminRoutePolicyMiddleware', () => {
       ['POST', '/organize/bookmark-health/bookmark-1/recheck'],
       ['POST', '/organize/bookmark-health/bookmark-1/mark-normal'],
       ['DELETE', '/organize/bookmark-health/bookmark-1/mark-normal'],
+      ['POST', '/organize/bookmark-health/bookmark-1/moved/replace'],
     ]) {
       const readonlyNext = vi.fn();
       const readonlyRes = createRes();

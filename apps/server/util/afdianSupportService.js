@@ -1,4 +1,4 @@
-import { MEMBER_SKU, isLifetimeMember, mayBuyMembership } from './lifetimeMembership.js';
+import { MEMBER_SKU, isLifetimeMember } from './lifetimeMembership.js';
 import crypto from 'node:crypto';
 import {
   AFDIAN_ORDER_PURPOSE,
@@ -141,8 +141,8 @@ export async function createAfdianPackageCheckoutIntent({
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-    if (normalizedSkuId === MEMBER_SKU && (!mayBuyMembership(normalizedUserId, env) || await isLifetimeMember(connection, normalizedUserId))) {
-      throw afdianError('MEMBERSHIP_CHECKOUT_UNAVAILABLE', '该账号当前无法开通会员', 409);
+    if (normalizedSkuId === MEMBER_SKU && (await isLifetimeMember(connection, normalizedUserId))) {
+      throw afdianError('MEMBERSHIP_ALREADY_ACTIVE', '这个账号已经是永久会员，无需再次购买', 409);
     }
     const existing = await reusePendingAfdianCheckout(connection, {
       userId: normalizedUserId,

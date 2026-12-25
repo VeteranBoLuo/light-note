@@ -20,7 +20,7 @@
       />
       <div class="card-title-copy">
         <strong class="card-title-text">{{ cardInfo.name }}</strong>
-        <span class="card-domain">{{ displayDomain }}</span>
+        <span class="card-domain" :class="{ broken: cardInfo.isBroken }">{{ subtitle }}</span>
       </div>
       <template v-if="!selectionMode && !preview">
         <PinBadge v-if="!compact && cardInfo.isTop" />
@@ -31,7 +31,9 @@
     <template v-if="!compact">
       <div v-if="cardInfo.description" class="card-description">{{ cardInfo.description }}</div>
       <div v-if="!selectionMode && (tags.length || showArchive || bookmark.isMobile)" class="card-footer">
-        <span v-if="bookmark.isMobile && !preview" class="mobile-domain">{{ displayDomain }}</span>
+        <span v-if="bookmark.isMobile && !preview" class="mobile-domain" :class="{ broken: cardInfo.isBroken }">{{
+          subtitle
+        }}</span>
         <div v-if="tags.length && (!bookmark.isMobile || !showArchive)" class="footer-tag">
           <ResourceTagChip
             v-for="tag in visibleTags"
@@ -66,6 +68,7 @@
   import type { BookmarkInterface, TagInterface } from '@/config/bookmarkCfg';
   import { openBookmarkUrl } from '@/utils/openBookmark';
   import { recordOperation } from '@/api/commonApi';
+  import { useI18n } from 'vue-i18n';
   import { getBookmarkDisplayDomain } from '@/utils/bookmarkUrlDisplay';
   import { hasArchiveBadge } from '@/composables/useBookmarkArchives';
   import InboxPendingBadge from '@/components/inbox/InboxPendingBadge.vue';
@@ -84,7 +87,13 @@
     selected?: boolean;
   }>();
   const emit = defineEmits<{ select: []; snapshot: [] }>();
+  const { t } = useI18n();
   const displayDomain = computed(() => getBookmarkDisplayDomain(props.cardInfo.url));
+  const subtitle = computed(() => {
+    const { isBroken, movedTo } = props.cardInfo;
+    if (isBroken) return t('bookmarkMg.broken');
+    return movedTo ? t('bookmarkMg.movedTo', { domain: getBookmarkDisplayDomain(movedTo) }) : displayDomain.value;
+  });
   const showArchive = computed(() => !props.preview && hasArchiveBadge(props.cardInfo));
   const tags = computed(() => props.cardInfo.tagList || []);
   const visibleTags = computed(() => (bookmark.isMobile ? tags.value.slice(0, 1) : tags.value));
@@ -180,6 +189,11 @@
     font-size: var(--ui-font-12, 12px);
     color: var(--workspace-muted);
     line-height: 1.5;
+  }
+  .card-domain.broken,
+  .mobile-domain.broken {
+    color: var(--warning-color);
+    font-weight: 600;
   }
   .card-title-text {
     font-size: var(--ui-font-15, 15px);

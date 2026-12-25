@@ -12,10 +12,12 @@ export function bookmarkImportReceipt(
     boundRelations?: number;
     skippedInvalidUrls?: number;
   },
+  organize: () => void,
 ): Receipt {
+  const created = Number(data.createdBookmarks || 0);
   const skipped = Number(data.skippedInvalidUrls || 0);
   return {
-    text: t('common.importCounts', { created: data.createdBookmarks || 0, updated: data.updatedBookmarks || 0 }),
+    text: t('common.importCounts', { created, updated: data.updatedBookmarks || 0 }),
     hint: skipped ? t('common.importSkipped', { count: skipped }) : undefined,
     details: t('common.importStats', {
       parsed: data.parsedTotal || 0,
@@ -23,6 +25,8 @@ export function bookmarkImportReceipt(
       links: data.boundRelations || 0,
     }),
     tone: skipped ? 'warning' : 'success',
+    // 有新书签时给出整理入口，保留到用户处理或关闭。
+    ...(created ? { action: { label: t('bookmarkMg.organize'), run: organize }, persistent: true } : {}),
   };
 }
 

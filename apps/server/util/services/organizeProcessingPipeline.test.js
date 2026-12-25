@@ -333,9 +333,18 @@ it('手动应用解决图标失败，但不消除其他尚未完成的检查', a
   expect(outcomes.get('icon').work).toEqual([{ kind: 'analysis', lane: 'ai', status: 'failed', resolved: true }]);
   expect(outcomes.get('mixed').work[0].resolved).toBe(false);
 });
-it.each(['suspect', 'alive', 'unknown', 'user_normal'])(
-  '失效检查复用观测并尊重有效状态 %s',
-  async (effectiveStatus) => {
+it.each([
+  ['suspect', 'http_missing', 'pending', '网站提示网页不存在'],
+  ['suspect', 'domain_missing', 'pending', '仍然查不到这个域名'],
+  ['unknown', 'timeout', 'info', '连接超时'],
+  ['unknown', 'certificate', 'info', '证书'],
+  ['moved', null, 'info', '会跳到 www.example.org'],
+  ['local', 'local', 'not_applicable', '本机或内网地址'],
+  ['alive', null, 'not_applicable', '可以访问'],
+  ['user_normal', null, 'not_applicable', '标记正常'],
+])(
+  '失效检查复用观测并写明原因 %s/%s',
+  async (effectiveStatus, reason, status, text) => {
     const bookmark = buildSnapshot('bookmark', { id: 'b', name: '网页', url: 'https://example.com' });
     const db = directDb('bookmark_health', (sql) =>
       sql.startsWith('SELECT * FROM organize_suggestion_items')
@@ -346,16 +355,19 @@ it.each(['suspect', 'alive', 'unknown', 'user_normal'])(
     await runOrganizeDirect('w', db, {
       source: async () => bookmark,
       health,
-      healthItem: async () => ({ effectiveStatus, observedCode: '404' }),
+      healthItem: async () => ({ effectiveStatus, reason, redirectUrl: 'https://www.example.org/a' }),
     });
     expect(health).toHaveBeenCalledWith('u', { id: 'b', url: 'https://example.com' }, { db });
     const values = db.query.mock.calls.find(([sql]) =>
       sql.startsWith('UPDATE organize_suggestions SET status=?,payload_json=?'),
     )[1];
-    expect(values[0]).toBe(
-      effectiveStatus === 'suspect' ? 'pending' : effectiveStatus === 'unknown' ? 'info' : 'not_applicable',
-    );
-    expect(JSON.parse(values[1])).toMatchObject({ kind: 'bookmark_health', action: 'bookmark_health' });
+    expect(values[0]).toBe(status);
+    expect(JSON.parse(values[1])).toMatchObject({
+      kind: 'bookmark_health',
+      action: 'bookmark_health',
+      reason: expect.stringContaining(text),
+      ...(effectiveStatus === 'moved' ? { healthFilter: 'moved' } : {}),
+    });
   },
 );
 it('免费图标与同义标签分析可同时排队，缓存命中不能吞掉合并任务', async () => {

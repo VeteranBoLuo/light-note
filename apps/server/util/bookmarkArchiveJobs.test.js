@@ -194,7 +194,7 @@ describe('persistent bookmark archives', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([[]]);
     expect(await claimBookmarkArchive()).toBeNull();
-    expect(mocks.query.mock.calls[1][0]).toMatch(/^\s*UPDATE bookmark_archive_jobs SET status = 'failed'/u);
+    expect(mocks.query.mock.calls[1][0]).toMatch(/^\s*UPDATE bookmark_archive_jobs SET status = IF\(source = 'auto', 'auto_failed', 'failed'\)/u);
   });
   it('claims with a unique token and includes expired leases for restart recovery', async () => {
     mocks.query
@@ -214,7 +214,7 @@ describe('persistent bookmark archives', () => {
       .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[{ count: 100 }]]);
     expect(await enqueueBookmarkArchive('u', 'b')).toMatchObject({ ok: false, reason: 'QUEUE_FULL' });
-    expect(mocks.connectionQuery.mock.calls[4][1]).toEqual(['b', 'u', job.url, 'failed', 'QUEUE_FULL']);
+    expect(mocks.connectionQuery.mock.calls[4][1]).toEqual(['b', 'u', job.url, 'failed', 'QUEUE_FULL', 0]);
     expect(mocks.commit).toHaveBeenCalledTimes(1);
   });
   it('batch retry does not reset a task another request has already queued', async () => {

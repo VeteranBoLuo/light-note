@@ -29,7 +29,7 @@ vi.mock('@/components/support/EntitlementPurchaseProgress.vue', () => ({ default
 vi.mock('@/view/entitlementStore/EntitlementCheckoutModal.vue', () => ({
   default: { props: ['visible', 'providers', 'canConfirm'], template: '<output v-if="visible && canConfirm">{{ providers.join() }}</output>' },
 }));
-vi.mock('./MembershipAppearanceCard.vue', () => ({ default: { render: () => null } }));
+vi.mock('./MembershipAutoCheck.vue', () => ({ default: { template: '<i class="auto-check" />' } }));
 vi.mock('@/components/growth/AvatarFramePreview.vue', () => ({ default: { render: () => null } }));
 vi.mock('@/components/growth/ProfileBackgroundArt.vue', () => ({ default: { render: () => null } }));
 
@@ -121,7 +121,7 @@ it('访客只读权益，登录后刷新，退出时丢弃迟到的结果', asyn
   const host = renderPage();
   document.dispatchEvent(new Event('visibilitychange'));
   expect(host.textContent).toContain(zh.membership.signIn);
-  expect(host.querySelector('.member-error, .offer-price strong')).toBeNull();
+  expect(host.querySelector('.member-error, .offer-price strong, .auto-check')).toBeNull();
   expect(host.textContent).not.toContain(zh.aiGuide.heading);
   expect(host.textContent).toContain(zh.membership.resourceRule);
   expect(api.getMembershipCenter).not.toHaveBeenCalled();
@@ -179,6 +179,30 @@ it.each([
   expect(host.querySelector('output, .offer-price strong')).toBeNull();
 });
 
+it('对比表说明自动检测和每项数量，电脑上末尾也能开通', async () => {
+  device.isMobile = false;
+  api.getMembershipCenter.mockResolvedValue(offer);
+  const host = renderPage();
+  await vi.waitFor(() => expect(host.querySelectorAll('.hero-buy')).toHaveLength(2));
+  const rows = Object.fromEntries(
+    [...host.querySelectorAll('tbody tr:not(.group)')].map((row) => [
+      row.querySelector('th span')!.textContent,
+      [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim()),
+    ]),
+  );
+  expect(Object.keys(rows)).toHaveLength(13);
+  expect(rows[zh.membership.autoCheck]).toEqual(['手动检查', '每周自动查']);
+  expect(rows[zh.membership.dailyAi]).toEqual(['无', '每天 5,000']);
+  expect(rows[zh.membership.bookmark]).toEqual(['正常计费', '每天免费 20 次']);
+  expect(rows[zh.membership.freeFishing]).toEqual(['每天 3 次', '每天 5 次']);
+  host.querySelectorAll<HTMLButtonElement>('.hero-buy')[1].click();
+  await nextTick();
+  expect(host.querySelector('output')?.textContent).toBe('alipay');
+  device.isMobile = true;
+  await nextTick();
+  expect(host.querySelector('.hero-buy')).toBeNull();
+});
+
 it('结算中切换为仅支持手机的布局后，关闭不可用的电脑扫码结算', async () => {
   device.isMobile = false;
   api.getMembershipCenter.mockResolvedValue(offer);
@@ -202,6 +226,7 @@ it('会员分别展示已用完与仍可用次数，并告知转扣规则和帮�
   api.getManor.mockResolvedValue({ state: { adopted: false } });
   const host = renderPage();
   await vi.waitFor(() => expect(host.querySelector('.tool.exhausted')?.textContent).toContain(zh.membership.resource));
+  expect(host.querySelector('.auto-check')).not.toBeNull();
   expect(host.querySelectorAll('.tool.exhausted')).toHaveLength(1);
   expect(host.textContent).toContain(zh.membership.resourceFallback);
   expect(host.textContent).toContain(zh.aiGuide.heading);

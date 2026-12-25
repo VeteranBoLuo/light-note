@@ -46,6 +46,36 @@ it('标签内搜索分页和总数使用同一用户、标签、关键词与存�
   }
 });
 
+it('列表标出打不开和会跳到别处的书签，检测结果读取失败时仍返回书签', async () => {
+  const { getBookmarkList } = await import('./bookmarkHandle.js');
+  const { default: pool } = await import('../db/index.js');
+  let health = async () => [[
+    { id: 'dead', isBroken: 1, movedTo: null },
+    { id: 'moved', isBroken: 0, movedTo: 'https://new.example.org/' },
+  ]];
+  const query = vi.spyOn(pool, 'query').mockImplementation(async (sql) => {
+    if (sql.includes('bookmark_health')) return health();
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 2 }]];
+    return sql.includes('SELECT\n        b.*') ? [[{ id: 'dead' }, { id: 'moved' }, { id: 'fine' }]] : [[]];
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const list = async () => {
+    const res = { send: vi.fn() };
+    await getBookmarkList({ user: { id: 'u' }, body: { filters: { type: 'all' } } }, res);
+    return res.send.mock.calls[0][0].data.items.map(({ id, isBroken, movedTo }) => [id, isBroken, movedTo]);
+  };
+  try {
+    expect(await list()).toEqual([
+      ['dead', true, null], ['moved', false, 'https://new.example.org/'], ['fine', false, null],
+    ]);
+    health = async () => { throw new Error('health unavailable'); };
+    expect(await list()).toEqual(['dead', 'moved', 'fine'].map((id) => [id, undefined, undefined]));
+  } finally {
+    query.mockRestore();
+    warn.mockRestore();
+  }
+});
+
 it('新增书签不能截断过长操作号或把无效操作号降级为无防重请求', async () => {
   const { addBookmark } = await import('./bookmarkHandle.js');
   for (const idempotencyKey of ['a'.repeat(513), '  ', 123]) {

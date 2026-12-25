@@ -61,8 +61,12 @@ request.defaults.adapter = async (config) => {
           ...common,
           id: `health-${i}`,
           name: title,
+          effectiveStatus: 'suspect',
           observedCode: '404',
+          reason: 'http_missing',
           checkedAt: common.updatedAt,
+          lastAliveAt: null,
+          hasSnapshot: false,
         };
       return {
         ...common,
@@ -80,7 +84,19 @@ request.defaults.adapter = async (config) => {
       totals: { findingTotal: total * 3 },
       issues: { untagged: summary, duplicateBookmark: summary, bookmarkHealth: summary },
     };
-  } else if (url.includes('/health')) data = null;
+  } else if (url.endsWith('/bookmark-health'))
+    data = {
+      total,
+      checked: total,
+      alive: 0,
+      userNormal: 0,
+      suspectCount: total,
+      unknown: 0,
+      local: 0,
+      unchecked: 0,
+      runStatus: 'succeeded',
+      scan: null,
+    };
   return { config, status: 200, statusText: 'OK', headers: {}, data: { status: 200, data } };
 };
 const router = createRouter({

@@ -68,7 +68,9 @@ export interface OrganizeSummary {
     bookmarkHealth: OrganizeIssueSummary & {
       coverage?: { checked: number; total: number } | null;
       alive?: number | null;
+      movedCount?: number | null;
       unknownCount?: number | null;
+      localCount?: number | null;
       userNormalCount?: number | null;
       unchecked?: number | null;
       running?: boolean | null;
@@ -79,6 +81,8 @@ export interface OrganizeSummary {
       lastCheckedAt?: string | null;
     };
   };
+  /** 普通账号为 member_only，读取失败时为 null。 */
+  bookmarkAutoCheck?: 'on' | 'off' | 'member_only' | null;
   previews?: {
     pending: OrganizeOverviewPreview<PendingOverviewItem>;
     untagged: OrganizeOverviewPreview<UntaggedOverviewItem>;
@@ -132,13 +136,34 @@ export interface DuplicateBookmarkGroup {
   members: DuplicateBookmarkMember[];
 }
 
+export type BookmarkHealthFilter = 'suspect' | 'moved' | 'unknown' | 'local';
+export type BookmarkHealthReason =
+  | 'http_missing'
+  | 'page_missing'
+  | 'domain_missing'
+  | 'domain_unconfirmed'
+  | 'dns_error'
+  | 'timeout'
+  | 'connection'
+  | 'certificate'
+  | 'server_error'
+  | 'redirect'
+  | 'invalid_url'
+  | 'local'
+  | 'other';
+
 export interface BookmarkHealthItem {
   id: string;
   name: string;
   url: string;
-  observedCode?: string;
-  checkedAt?: string;
-  effectiveStatus: 'suspect' | 'alive' | 'unknown' | 'unchecked' | 'user_normal';
+  observedCode?: string | null;
+  checkedAt?: string | null;
+  lastAliveAt?: string | null;
+  effectiveStatus: BookmarkHealthFilter | 'alive' | 'unchecked' | 'user_normal';
+  /** 能打开但停在另一个网站时的新网址；新标题只在读得到网页时才有。 */
+  redirectUrl?: string | null;
+  redirectTitle?: string | null;
+  reason: BookmarkHealthReason | null;
   hasSnapshot: boolean;
 }
 
@@ -166,7 +191,9 @@ export interface BookmarkHealthSummary {
   checked: number;
   alive: number;
   suspectCount: number;
+  moved: number;
   unknown: number;
+  local: number;
   userNormal: number;
   unchecked: number;
   running: boolean;
@@ -177,7 +204,6 @@ export interface BookmarkHealthSummary {
   lastCheckedAt?: string | null;
   pollAfterMs?: number;
   scan: BookmarkHealthScan | null;
-  suspect: BookmarkHealthItem[];
 }
 
 export interface OrganizeAiSuggestionTag {
@@ -219,10 +245,15 @@ export const resolveDuplicateBookmarks = (
 export const ignoreDuplicateBookmarks = (groupKey: string) =>
   apiBasePost(`/api/organize/duplicate-bookmarks/${groupKey}/ignore`, {}, { silent: true });
 
-export const getBookmarkHealth = ({ includeSuspect = true }: { includeSuspect?: boolean } = {}) =>
-  apiBaseGet('/api/organize/bookmark-health', { includeSuspect: includeSuspect ? 1 : 0 }, { silent: true });
+/** 只取统计与检测进度，书签明细由分页列表读取。 */
+export const getBookmarkHealth = () =>
+  apiBaseGet('/api/organize/bookmark-health', { includeSuspect: 0 }, { silent: true });
 export const startBookmarkHealthScan = () => apiBasePost('/api/organize/bookmark-health/scan', {}, { silent: true });
 export const recheckBookmarkHealth = (bookmarkId: string) =>
   apiBasePost(`/api/organize/bookmark-health/${bookmarkId}/recheck`, {}, { silent: true });
+/** replace 换成新网址，keep 保留原网址，undo 撤销这两种处理。 */
+export type MovedBookmarkAction = 'replace' | 'keep' | 'undo';
+export const resolveMovedBookmark = (bookmarkId: string, action: MovedBookmarkAction) =>
+  apiBasePost(`/api/organize/bookmark-health/${bookmarkId}/moved/${action}`, {}, { silent: true });
 export const markBookmarkHealthNormal = (bookmarkId: string) =>
   apiBasePost(`/api/organize/bookmark-health/${bookmarkId}/mark-normal`, {}, { silent: true });

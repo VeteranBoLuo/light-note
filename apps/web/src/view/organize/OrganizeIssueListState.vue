@@ -6,8 +6,8 @@
       <BButton size="small" type="primary" @click="emit('retry')">{{ t('organize.retry') }}</BButton>
     </div>
     <div v-else-if="empty && !loading" class="organize-state organize-state--empty">
-      <span class="organize-state__mark" aria-hidden="true">
-        <SvgIcon :src="icon.message.success" size="25" />
+      <span class="organize-state__mark" :class="{ 'is-pending': emptyPending }" aria-hidden="true">
+        <SvgIcon :src="emptyPending ? icon.message.info : icon.message.success" size="25" />
       </span>
       <strong>{{ emptyTitle }}</strong>
       <span>{{ emptyDescription }}</span>
@@ -33,6 +33,8 @@
       loading?: boolean;
       error?: boolean;
       empty?: boolean;
+      /** 还没有结论（未检测或检测中），不能显示成“没有问题”的对勾。 */
+      emptyPending?: boolean;
       emptyTitle?: string;
       emptyDescription?: string;
     }>(),
@@ -40,6 +42,7 @@
       loading: false,
       error: false,
       empty: false,
+      emptyPending: false,
       emptyTitle: '',
       emptyDescription: '',
     },
@@ -87,6 +90,11 @@
     color: var(--success-color, #00a884);
     font-size: var(--ui-font-21, 21px);
     font-weight: 800;
+  }
+
+  .organize-state__mark.is-pending {
+    border-color: var(--surface-border-color);
+    color: var(--desc-color);
   }
 
   .organize-state--error {

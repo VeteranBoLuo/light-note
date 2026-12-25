@@ -114,7 +114,10 @@
       if (res.status !== 200) throw new Error(res.msg || t('bookmarkHierarchy.importFailed'));
       file.value = undefined;
       clearGlobalSearchCache();
-      emit('imported', bookmarkImportReceipt(t, res.data || {}));
+      emit(
+        'imported',
+        bookmarkImportReceipt(t, res.data || {}, () => void router.push({ name: 'organizeCenter' })),
+      );
       void bookmarks.loadTagList(owner, { showLoading: false });
       inbox.notifyCaptured('bookmark');
     } catch (error) {

@@ -57,6 +57,13 @@ describe('桌面书签浏览与管理合并契约', () => {
     expect(managementSource).toContain('class="bookmark-manage-load-more"');
   });
 
+  it('整理类操作只有一个入口，统一进入整理中心', () => {
+    const tools = homeSource.slice(homeSource.indexOf('const tools ='), homeSource.indexOf('const BOOKMARK_SEARCH_DEBOUNCE_MS'));
+    expect([...tools.matchAll(/key: '(\w+)', label/g)].map(([, key]) => key)).toEqual(['import', 'organize']);
+    expect(tools).toContain("router.push({ name: 'organizeCenter' })");
+    expect(managementSource).toContain("router.push({ name: 'organizeCenter' })");
+  });
+
   it('浏览态和嵌入管理态复用同一套标签目录，不因模式切换替换侧栏', () => {
     const directorySource = read('components/home/BookmarkDirectoryPanel.vue');
     const filterSource = read('view/home/FilterPanel.vue');

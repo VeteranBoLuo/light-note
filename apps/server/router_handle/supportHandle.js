@@ -1,3 +1,4 @@
+import { getBookmarkAutoCheck, setBookmarkAutoCheck } from '../util/bookmarkAutoCheck.js';
 import { claimDailyMemberAi, getMembershipCenter } from '../util/membershipCenter.js';
 import {
   getCampaignPresentation,
@@ -113,6 +114,25 @@ export async function membershipCenter(req, res) {
   if (!ensurePrivateSupportAccess(req, res)) return;
   try {
     return res.set('Cache-Control', 'no-store').send(resultData(await getMembershipCenter(req.user.id)));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+
+export async function memberAutoCheck(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  try {
+    return res.set('Cache-Control', 'no-store').send(resultData(await getBookmarkAutoCheck(req.user.id)));
+  } catch (error) {
+    return sendError(req, res, error);
+  }
+}
+
+export async function memberAutoCheckUpdate(req, res) {
+  if (!ensurePrivateSupportAccess(req, res)) return;
+  if (typeof req.body?.enabled !== 'boolean') return res.status(400).send(resultData(null, 400, '请选择打开或关闭'));
+  try {
+    return res.send(resultData(await setBookmarkAutoCheck(req.user.id, req.body.enabled)));
   } catch (error) {
     return sendError(req, res, error);
   }

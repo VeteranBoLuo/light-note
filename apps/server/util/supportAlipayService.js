@@ -1,4 +1,4 @@
-import { MEMBER_SKU, isLifetimeMember, mayBuyMembership } from './lifetimeMembership.js';
+import { MEMBER_SKU, isLifetimeMember } from './lifetimeMembership.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AlipaySdk } from 'alipay-sdk';
@@ -121,8 +121,8 @@ export async function createSupportAlipayCheckout({
   if (catalogVersion !== SUPPORT_PACKAGE_CATALOG_VERSION) {
     throw afdianError('SUPPORT_CATALOG_VERSION_STALE', '套餐版本已变化，请刷新页面', 409);
   }
-  if (skuId === MEMBER_SKU && (!mayBuyMembership(userId, env) || await isLifetimeMember(db, userId))) {
-    throw afdianError('MEMBERSHIP_CHECKOUT_UNAVAILABLE', '该账号当前无法开通会员', 409);
+  if (skuId === MEMBER_SKU && (await isLifetimeMember(db, userId))) {
+    throw afdianError('MEMBERSHIP_ALREADY_ACTIVE', '这个账号已经是永久会员，无需再次购买', 409);
   }
   const sku = getSupportPackage(skuId);
   if (!sku || sku.firstPurchaseScope !== 'none' || sku.amount > ALIPAY_PC_MAX_AMOUNT) {

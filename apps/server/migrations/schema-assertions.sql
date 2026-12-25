@@ -3267,6 +3267,13 @@ FROM (
   SELECT 'bookmark_health', 'checked_url_hash' UNION ALL
   SELECT 'bookmark_health', 'user_override' UNION ALL
   SELECT 'bookmark_health', 'override_at' UNION ALL
+  SELECT 'bookmark_health', 'last_alive_at' UNION ALL
+  SELECT 'bookmark_health', 'dns_missing_since' UNION ALL
+  SELECT 'bookmark_health', 'suspect_changed_at' UNION ALL
+  SELECT 'bookmark_health', 'redirect_url' UNION ALL
+  SELECT 'bookmark_health', 'redirect_title' UNION ALL
+  SELECT 'bookmark_health', 'redirect_kept' UNION ALL
+  SELECT 'bookmark_health', 'replaced_url' UNION ALL
   SELECT 'bookmark_health_scan_jobs', 'run_id' UNION ALL
   SELECT 'bookmark_health_scan_jobs', 'lease_expires_at' UNION ALL
   SELECT 'bookmark_health_scan_jobs', 'processed' UNION ALL
@@ -4799,6 +4806,10 @@ WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DA
 SELECT 'membership_monthly_card' AS check_name, 'missing account, order or monthly delivery cursor' AS detail FROM DUAL
 WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
   AND column_name IN ('user_id','support_order_id','activated_at','next_card_month')) <> 4;
+SELECT 'membership_auto_check' AS check_name, 'missing bookmark auto check switch or schedule' AS detail FROM DUAL
+WHERE (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lifetime_memberships'
+  AND ((column_name='auto_check_enabled' AND is_nullable='NO' AND column_default='1')
+    OR (column_name='auto_check_next_at' AND is_nullable='NO') OR column_name='auto_check_first_done_at')) <> 3;
 SELECT 'membership_tool_usage' AS check_name, 'missing usage receipt primary key' AS detail FROM DUAL
 WHERE COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
   WHERE table_schema=DATABASE() AND table_name='membership_tool_uses' AND index_name='PRIMARY'),'') <> 'user_id,kind,request_id';

@@ -104,6 +104,31 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('爱发电 v5 套餐结算意图', () => {
+  it('绑定会员商品后普通账号可下单，已是会员则拒绝且不生成订单', async () => {
+    const memberProducts = { ...products, [`${SUPPORT_PACKAGE_CATALOG_VERSION}/lifetime-member`]: { planId: PLAN_ID, skuId: 'c'.repeat(32) } };
+    const request = {
+      userId: 'user-1', skuId: 'lifetime-member', catalogVersion: SUPPORT_PACKAGE_CATALOG_VERSION,
+      env: { ...env, SUPPORT_PACKAGES_AFDIAN_PRODUCTS: JSON.stringify(memberProducts) },
+    };
+    const connect = (member) => {
+      const connection = connectionFor();
+      const query = connection.query.getMockImplementation();
+      connection.query.mockImplementation(async (sql, ...rest) =>
+        String(sql).includes('FROM lifetime_memberships') ? [member ? [{ user_id: 'user-1' }] : []] : query(sql, ...rest));
+      return connection;
+    };
+    const inserted = (connection) =>
+      connection.query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO support_checkout_intents'));
+    const buyer = connect(false);
+    const order = await createAfdianPackageCheckoutIntent({ ...request, db: { getConnection: async () => buyer } });
+    expect(JSON.parse(new URL(order.url).searchParams.get('sku'))).toEqual([{ sku_id: 'c'.repeat(32), count: 1 }]);
+    expect(inserted(buyer)).toBe(true);
+    const member = connect(true);
+    await expect(createAfdianPackageCheckoutIntent({ ...request, db: { getConnection: async () => member } }))
+      .rejects.toMatchObject({ code: 'MEMBERSHIP_ALREADY_ACTIVE' });
+    expect(inserted(member)).toBe(false);
+  });
+
   it('取消活动订单仅清除自己的占位，重复请求仍成功且不再写入', async () => {
     const row = { id: CAMPAIGN_ID, campaign_sku_id: CAMPAIGN_SKU_ID, intent_status: 'issued', unused: 1 };
     const connection = connectionFor({ cancelRow: row });

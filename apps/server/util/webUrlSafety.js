@@ -207,12 +207,34 @@ export function guardedPublicLookup(hostname, options, callback) {
     .catch((error) => callback(error));
 }
 
-export const guardedHttpAgent = new http.Agent({ lookup: guardedPublicLookup });
-export const guardedHttpsAgent = new https.Agent({ lookup: guardedPublicLookup });
+/**
+ * 目标直接写成 IP 时 Node 建连不会调用 lookup，这里在建连前补上同一套校验。
+ * 重定向沿用同一个 agent，因此“公网地址跳到内网 IP”也会在这里被拦下。
+ */
+const withAddressGuard = (Agent) =>
+  class extends Agent {
+    createConnection(options, callback) {
+      const host = String(options?.host || '').replace(/^\[|\]$/gu, '');
+      if (net.isIP(host) && isBlockedNetworkAddress(host)) {
+        callback(safetyError('BLOCKED_PRIVATE_IP'));
+        return undefined;
+      }
+      return super.createConnection(options, callback);
+    }
+  };
+const GuardedHttpAgent = withAddressGuard(http.Agent);
+const GuardedHttpsAgent = withAddressGuard(https.Agent);
+
+export const guardedHttpAgent = new GuardedHttpAgent({ lookup: guardedPublicLookup });
+export const guardedHttpsAgent = new GuardedHttpsAgent({ lookup: guardedPublicLookup });
 // Only used after a dual-stack attempt aborts IPv4 early and IPv6 is unreachable.
 // DNS still validates every returned address before selecting the IPv4 connection.
-export const guardedIpv4HttpAgent = new http.Agent({ lookup: guardedPublicLookup, family: 4, autoSelectFamily: false });
-export const guardedIpv4HttpsAgent = new https.Agent({
+export const guardedIpv4HttpAgent = new GuardedHttpAgent({
+  lookup: guardedPublicLookup,
+  family: 4,
+  autoSelectFamily: false,
+});
+export const guardedIpv4HttpsAgent = new GuardedHttpsAgent({
   lookup: guardedPublicLookup,
   family: 4,
   autoSelectFamily: false,

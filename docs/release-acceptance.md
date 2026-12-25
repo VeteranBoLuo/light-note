@@ -134,11 +134,13 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 
 ### 永久会员
 
-后端部署在 `check:schema` 前通过 `scripts/ensureMembershipSchema.js` 幂等安装 [会员与每日权益用量表](../apps/server/migrations/20261208_lifetime_membership.sql)及成长偏好的奖励时区字段，本机启动复用同一安装逻辑。先更新 API，再更新 Web。正式验收先只对指定账号开放会员购买，核对支付回调、订单状态和会员发放记录。回滚时保留会员表与已入账记录。
+后端部署在 `check:schema` 前通过 `scripts/ensureMembershipSchema.js` 幂等安装 [会员与每日权益用量表](../apps/server/migrations/20261208_lifetime_membership.sql)及成长偏好的奖励时区字段，本机启动复用同一安装逻辑。先更新 API，再更新 Web。会员购买没有单独名单，开放范围跟随支付渠道。先用支付宝验收账号真实购买一次，核对支付回调、订单状态和会员发放记录，再设 `SUPPORT_ALIPAY_PRODUCTION_ENABLED=true` 并重启 API，让所有账号可在电脑上购买，资源商店套餐与赞助的支付宝同时全量开放。爱发电购买需在 `SUPPORT_PACKAGES_AFDIAN_PRODUCTS` 绑定同价的会员商品 `support-packages-v5/lifetime-member`，结算和发放开启时对全部登录账号生效。回滚时保留会员表与已入账记录。
 
 同一安装入口补齐 [聊天气泡字段](../apps/server/migrations/20261210_membership_chat_bubble.sql)。前后端就绪后核对普通账号只能预览、会员启用或恢复默认后公共聊天室和私聊中的其他用户可见，以及原有会员默认气泡的兼容性。回滚时保留当前装扮选择。
 
 同一入口幂等安装[待办提取会员结算索引](../apps/server/migrations/20261215_todo_member_recovery.sql)，无需改写历史记录。启动回收 Worker 前确认 `check:schema` 通过，回滚时可保留索引。
+
+同一入口还安装[书签自动检测字段](../apps/server/migrations/20261224_membership_auto_check.sql)，已有会员默认开启并从第一遍开始。该功能依赖[书签失效检查原因](#书签失效检查原因)的字段，两者一起安装后再更新 API 与资源治理 Worker，最后更新 Web。发布后用会员验收账号核对第一遍进度、书签标记和关闭后停止检测。回滚时保留新增字段；旧 Worker 不识别自动存档的失败状态，会把它显示为普通失败，须先停止新 Worker 再回滚。
 
 ### 社区私聊
 
@@ -165,6 +167,12 @@ pnpm local:stop    # 停止应用和依赖，保留本地数据
 ### 书签多级标签
 
 上线前先执行 [书签标签层级迁移](../apps/server/migrations/20261203_bookmark_tag_hierarchy.sql)，再运行 `pnpm --filter server check:schema`，通过后更新 API 和 Web。迁移保留历史标签及其资源关系，历史标签仍位于顶层。本机启动自动应用同一迁移。回滚时保留层级字段与既有数据，旧 API 使用原来的账号级名称查找，因此出现嵌套同名标签后需回滚到支持同级唯一性的版本。
+
+### 书签失效检查原因
+
+依次执行 [检查原因迁移](../apps/server/migrations/20261223_bookmark_health_reasons.sql) 和 `pnpm --filter server check:schema`，更新 API 与资源治理 Worker 后再更新 Web。该迁移同时加入“跳到别处”需要的新网址、新标题、不用换和被换掉的网址四列，不处理历史结果，旧书签下次检测时才会标出。启动时的结构检查只补齐新增列；把历史 5xx 结果由正常改为无法判断只在迁移中完成，不能省略。迁移可重复执行，不改用户的“标记正常”。本机启动自动应用同一迁移，回滚应用时保留新增列。
+
+发布后用包含本机地址、不存在的网页和不存在的域名的隔离账号检测一次，核对各项数量之和等于已检测数，且疑似失效和无法判断每条都有原因。再放一个会跳到别的网站的书签，试一次换成新网址和撤销。已满 3 天的历史“域名查不到”会由 Worker 自动复查，疑似失效数量随之增加属于预期。
 
 ### 更新日志产品版本
 

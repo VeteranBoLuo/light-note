@@ -121,7 +121,6 @@
     :actions="mobileBatchActions"
     @action="handleMobileBatchAction"
   />
-  <LinkHealthModal v-model:visible="healthVisible" />
   <BookmarkSnapshotModal v-model:visible="snapVisible" :bookmark-id="snapBookmarkId" />
   <BookmarkAiDialog v-model:visible="bookmarkAiVisible" :bookmarks="bookmarkAiItems" />
   <ResourceOutcomeDrawer
@@ -154,7 +153,6 @@
   import { type ArchiveFilter, parseArchiveFilter, archiveLabelKey, hasArchiveBadge, useBookmarkArchives } from '@/composables/useBookmarkArchives';
   import BookmarkCapabilityBadge from '@/components/manage/bookmarkMg/BookmarkCapabilityBadge.vue';
   import PhoneListMg from '@/components/base/phoneComponents/PhoneListMg.vue';
-  import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import { useBookmarkManage } from '@/composables/useBookmarkManage.ts';
   import type { BookmarkInterface } from '@/config/bookmarkCfg.ts';
@@ -239,7 +237,6 @@
   const pageActionsOpen = ref(false);
   const mobilePageActionsOpen = ref(false);
   const mobileBatchActionsOpen = ref(false);
-  const healthVisible = ref(false);
   const activeBookmark = ref<BookmarkInterface | null>(null);
   const bookmarkAiVisible = ref(false);
   const bookmarkAiItems = ref<BookmarkInterface[]>([]);
@@ -255,10 +252,10 @@
   });
   const pageActions = computed<MobilePageActionItem[]>(() => [
     {
-      key: 'health',
-      label: t('bookmarkMg.healthCheck'),
-      description: t('bookmarkMg.healthDesc'),
-      icon: icon.bookmarkManage.healthCheck,
+      key: 'organize',
+      label: t('bookmarkMg.organize'),
+      description: t('bookmarkMg.organizeDesc'),
+      icon: icon.ai.organize,
     },
     {
       key: 'batch',
@@ -420,15 +417,15 @@
       enterBatch();
       return;
     }
-    if (action.key !== 'health') return;
+    if (action.key !== 'organize') return;
 
     await closeCurrentMobileOverlayThen(
       () => {
         pageActionsOpen.value = false;
       },
       () => {
-        healthVisible.value = true;
-        void recordOperation(OPERATION_LOG_MAP.bookmarkMg.healthCheck);
+        void recordOperation(OPERATION_LOG_MAP.bookmarkMg.organize);
+        void router.push({ name: 'organizeCenter' });
       },
     );
   }

@@ -231,6 +231,7 @@
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
   import { useMobileTopBar } from '@/composables/useMobileTopBar';
   import { RESOURCE_LIST_PAGE_SIZE, mergeResourcePage, type BookmarkSortMove } from '@/utils/resourcePagination';
   import ResourceBatchActionsDrawer from '@/components/resourceActions/ResourceBatchActionsDrawer.vue';
@@ -254,18 +255,16 @@
   const coverage = computed(() => summarizeBookmarkCoverage(bookmark.tagList, Math.max(user.bookmarkTotal || 0, bookmark.bookmarkList.length)));
   const tools = computed(() => [
     { key: 'import', label: t('bookmarkMg.importExport'), icon: icon.bookmarkManage.importExport },
-    { key: 'health', label: t('bookmarkMg.healthCheck'), icon: icon.bookmarkManage.healthCheck },
-    { key: 'line', divider: true },
-    { key: 'untagged', label: t('bookmarkMg.filterNoTag'), icon: icon.filterPanel.noTag },
-    { key: 'duplicate_bookmark', label: t('bookmarkMg.duplicateUrls'), icon: icon.cloudSpace.preview.copy },
+    { key: 'organize', label: t('bookmarkMg.organize'), icon: icon.ai.organize },
     { key: 'stats', divider: true },
     { key: 'coverage' },
   ]);
   function runTool(key: string) {
     if (key === 'import') return manager.value?.showImportExportModal();
-    if (key === 'health') return manager.value?.checkHealth();
-    if (key === 'untagged' || key === 'duplicate_bookmark')
-      void router.push({ name: 'organizeCenter', query: { issue: key, resourceType: 'bookmark' } });
+    if (key === 'organize') {
+      void recordOperation(OPERATION_LOG_MAP.bookmarkMg.organize);
+      void router.push({ name: 'organizeCenter' });
+    }
   }
   const BOOKMARK_SEARCH_DEBOUNCE_MS = 280;
   const isHomeDrawerLayout = computed(() => bookmark.isMobile);

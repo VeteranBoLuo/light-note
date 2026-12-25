@@ -46,7 +46,7 @@
         </BButton>
       </div>
 
-      <InlineReceipt v-model="importResult" />
+      <InlineReceipt ref="importReceipt" v-model="importResult" />
       <div class="desk-body" :aria-busy="firstLoad">
         <div class="workbench-brief" :class="{ starter }">
           <DailyBriefCard
@@ -491,6 +491,15 @@
   ]);
   const importResult = ref<Receipt | null>(null);
   watch(dailyBriefOwnerKey, () => { importResult.value = null; });
+  // 导入卡片在页面底部，结果在顶部，小屏上要滚回来才看得到。
+  const importReceipt = ref<InstanceType<typeof InlineReceipt>>();
+  watch(
+    importResult,
+    (receipt) => {
+      if (receipt) importReceipt.value?.$el.scrollIntoView({ block: 'nearest' });
+    },
+    { flush: 'post' },
+  );
   const allowPins = computed(() => Boolean(personalDeskOwner(user)));
   const starter = computed(() => allowPins.value && showStarter.value && !guideDismissed.value);
   function skipGuide() {

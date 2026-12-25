@@ -24,6 +24,7 @@ router.post('/bookmark-health/scan', organizeHandle.startHealthScan);
 router.post('/bookmark-health/:bookmarkId/recheck', organizeHandle.recheckHealth);
 router.post('/bookmark-health/:bookmarkId/mark-normal', organizeHandle.markHealthNormal);
 router.delete('/bookmark-health/:bookmarkId/mark-normal', organizeHandle.unmarkHealthNormal);
+router.post('/bookmark-health/:bookmarkId/moved/:action', organizeHandle.resolveMoved);
 
 router.post('/suggestions/previews', localProcessingRateLimiter, suggestions.preview);
 router.get('/suggestions/runs', suggestions.list);

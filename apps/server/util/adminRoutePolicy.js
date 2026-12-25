@@ -361,6 +361,7 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'organize', [
   ['POST', '/organize/bookmark-health/:bookmarkId/recheck'],
   ['POST', '/organize/bookmark-health/:bookmarkId/mark-normal'],
   ['DELETE', '/organize/bookmark-health/:bookmarkId/mark-normal'],
+  ['POST', '/organize/bookmark-health/:bookmarkId/moved/:action'],
 ]);
 declare(ADMIN_POLICIES.CONTENT_WRITE, 'visitor_organize_suggestions', [
   ['POST', '/organize/suggestions/runs/:id/apply-batch'],
@@ -559,6 +560,8 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'support', [
   ['GET', '/support/checkout'],
   ['GET', '/support/membership'],
   ['POST', '/support/membership/daily-ai'],
+  ['GET', '/support/membership/auto-check'],
+  ['POST', '/support/membership/auto-check'],
   ['POST', '/support/donations'],
   ['POST', '/support/checkout-intents'],
   ['GET', '/support/checkout-intents/:intentId'],
@@ -961,6 +964,9 @@ function resolvePolicy(method, path) {
   if (/^\/organize\/bookmark-health\/[^/]+\/(?:recheck|mark-normal)$/.test(path)) {
     const action = path.split('/').pop();
     return routePolicies.get(`${method} /organize/bookmark-health/:bookmarkId/${action}`);
+  }
+  if (/^\/organize\/bookmark-health\/[^/]+\/moved\/[^/]+$/.test(path)) {
+    return routePolicies.get(`${method} /organize/bookmark-health/:bookmarkId/moved/:action`);
   }
   if (/^\/infra\/logs\/[^/]+$/.test(path)) {
     return routePolicies.get(`${method} /infra/logs/:serviceId`);

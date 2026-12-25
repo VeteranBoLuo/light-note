@@ -16,6 +16,11 @@ import {
   resolveDuplicateBookmarkGroup,
   unignoreDuplicateBookmarkGroup,
 } from '../util/services/bookmarkDuplicateService.js';
+import {
+  keepMovedBookmark,
+  replaceMovedBookmark,
+  undoMovedBookmark,
+} from '../util/services/movedBookmarkService.js';
 import { getOrganizeSummary } from '../util/services/organizeSummaryService.js';
 import { listOrganizeKnowledgeStructureIssues } from '../util/services/knowledgeStructureOrganizeService.js';
 import {
@@ -104,6 +109,7 @@ export async function listIssues(req, res) {
       return res.send(
         resultData(
           await listBookmarkHealthIssues(current.id, {
+            status: req.query.kind,
             cursor: req.query.cursor,
             limit: req.query.limit,
           }),
@@ -296,6 +302,24 @@ export async function unmarkHealthNormal(req, res) {
   if (!current) return;
   try {
     return res.send(resultData(await unmarkLinkNormal(current.id, req.params.bookmarkId)));
+  } catch (error) {
+    return sendError(res, error);
+  }
+}
+
+const MOVED_ACTIONS = new Map([
+  ['replace', replaceMovedBookmark],
+  ['keep', keepMovedBookmark],
+  ['undo', undoMovedBookmark],
+]);
+
+export async function resolveMoved(req, res) {
+  const current = requireWrite(req, res);
+  if (!current) return;
+  try {
+    const action = MOVED_ACTIONS.get(req.params.action);
+    if (!action) throw Object.assign(new Error('不支持的操作'), { code: 'MOVED_ACTION_INVALID', status: 400 });
+    return res.send(resultData(await action(current.id, req.params.bookmarkId)));
   } catch (error) {
     return sendError(res, error);
   }

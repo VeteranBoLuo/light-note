@@ -72,6 +72,7 @@ export async function getOrganizeSummary(userId) {
     pendingPreviewResult,
     untaggedPreviewResult,
     healthPreviewResult,
+    memberResult,
   ] = await Promise.allSettled([
     queryPendingCount(pool, userId),
     getUntaggedSummary(pool, { userId }),
@@ -94,6 +95,7 @@ export async function getOrganizeSummary(userId) {
       limit: PREVIEW_LIMITS.untagged,
     }),
     listBookmarkHealthIssues(userId, { limit: PREVIEW_LIMITS.bookmarkHealth }),
+    pool.query('SELECT auto_check_enabled AS enabled FROM lifetime_memberships WHERE user_id = ?', [userId]),
   ]);
 
   const affectedKeys = new Set();
@@ -174,7 +176,9 @@ export async function getOrganizeSummary(userId) {
       hasMore: false,
       coverage: { checked: Number(summary.checked || 0), total: Number(summary.total || 0) },
       alive: Number(summary.alive || 0),
+      movedCount: Number(summary.moved || 0),
       unknownCount: Number(summary.unknown || 0),
+      localCount: Number(summary.local || 0),
       userNormalCount: Number(summary.userNormal || 0),
       unchecked: Number(summary.unchecked || 0),
       running: Boolean(summary.running),
@@ -192,7 +196,9 @@ export async function getOrganizeSummary(userId) {
       ...failedIssue('BOOKMARK_HEALTH_SUMMARY_FAILED'),
       coverage: null,
       alive: null,
+      movedCount: null,
       unknownCount: null,
+      localCount: null,
       userNormalCount: null,
       unchecked: null,
       running: null,
@@ -243,6 +249,12 @@ export async function getOrganizeSummary(userId) {
         }))
       : failedPreview('BOOKMARK_HEALTH_PREVIEW_FAILED');
 
+  let bookmarkAutoCheck = null;
+  if (memberResult.status === 'fulfilled') {
+    const [[member]] = memberResult.value;
+    bookmarkAutoCheck = !member ? 'member_only' : member.enabled ? 'on' : 'off';
+  }
+
   return {
     pendingShortcut,
     totals: {
@@ -252,6 +264,7 @@ export async function getOrganizeSummary(userId) {
       hasMore: !exact,
     },
     issues: { untagged, duplicateBookmark, bookmarkHealth },
+    bookmarkAutoCheck,
     previews: {
       pending: pendingPreview,
       untagged: untaggedPreview,

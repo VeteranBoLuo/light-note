@@ -49,6 +49,14 @@ export function useOrganizeTasks(getSummary: () => OrganizeSummary | null | unde
         description: t('organize.summaryView.healthMetric'),
       },
     ] as const;
+    const unchecked = issues?.bookmarkHealth.unchecked;
+    const clearHint = (key: string) => {
+      if (key === 'pending') return t('organize.overview.pendingEmpty');
+      // 还有书签没检测时，不能说没有问题。
+      if (key === 'bookmark_health' && unchecked)
+        return t('organize.summaryView.uncheckedMetric', { count: unchecked.toLocaleString(locale.value) });
+      return t('organize.summaryView.clear');
+    };
     return tasks.map(({ source, value, ...task }) => {
       const ready = source?.state === 'ready' && value != null;
       const more = source && 'hasMore' in source && source.hasMore;
@@ -56,7 +64,7 @@ export function useOrganizeTasks(getSummary: () => OrganizeSummary | null | unde
       const hint = !ready
         ? t('organize.summaryView.unavailable')
         : value === 0 && !more
-          ? t(task.key === 'pending' ? 'organize.overview.pendingEmpty' : 'organize.summaryView.clear')
+          ? clearHint(task.key)
           : task.description;
       return { ...task, count, hint };
     });

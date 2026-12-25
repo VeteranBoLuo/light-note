@@ -211,7 +211,15 @@
       >
       <BButton
         v-if="suggestion.action === 'bookmark_health'"
-        @click="router.push({ path: '/organize', query: { issue: 'bookmark_health' } })"
+        @click="
+          router.push({
+            path: '/organize',
+            query: {
+              issue: 'bookmark_health',
+              ...(suggestion.status === 'info' ? { health: suggestion.healthFilter || 'unknown' } : {}),
+            },
+          })
+        "
         >{{ t('organizeWorkspace.resolveHealth') }}</BButton
       >
       <BButton

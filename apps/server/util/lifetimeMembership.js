@@ -15,9 +15,11 @@ export async function ensureMembershipSchema(db = pool) {
   const migration = await readFile(new URL('../migrations/20261208_lifetime_membership.sql', import.meta.url), 'utf8');
   for (const statement of localSqlStatements(migration)) await db.query(statement);
   const migrations = await Promise.all(
-    ['20261210_membership_chat_bubble.sql', '20261215_todo_member_recovery.sql'].map((name) =>
-      readFile(new URL('../migrations/' + name, import.meta.url), 'utf8'),
-    ),
+    [
+      '20261210_membership_chat_bubble.sql',
+      '20261215_todo_member_recovery.sql',
+      '20261224_membership_auto_check.sql',
+    ].map((name) => readFile(new URL('../migrations/' + name, import.meta.url), 'utf8')),
   );
   const connection = await db.getConnection();
   try {
@@ -27,10 +29,6 @@ export async function ensureMembershipSchema(db = pool) {
   } finally {
     connection.release();
   }
-}
-
-export function mayBuyMembership(userId, env = process.env) {
-  return Boolean(userId && String(env.MEMBERSHIP_CHECKOUT_USER_IDS || '').split(',').map(id => id.trim()).includes(String(userId)));
 }
 
 export async function isLifetimeMember(db, userId) {

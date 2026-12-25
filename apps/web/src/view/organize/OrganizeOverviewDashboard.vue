@@ -8,10 +8,17 @@
       <p
         >{{ t('organize.summaryView.aiDescription') }}<span>{{ t('organize.summaryView.aiConfirmation') }}</span></p
       >
-      <BButton type="primary" class="ai-action" @click="emit('select', 'ai_suggestions')">
-        {{ activeRun ? t('organize.summaryView.aiContinue') : t('organize.summaryView.aiAction') }}
-        <span aria-hidden="true">→</span>
-      </BButton>
+      <div class="ai-actions">
+        <BButton type="primary" class="ai-action" @click="emit('select', 'ai_suggestions')">
+          {{ activeRun ? t('organize.summaryView.aiContinue') : t('organize.summaryView.aiAction') }}
+          <span aria-hidden="true">→</span>
+        </BButton>
+        <RouterLink v-if="autoCheck" class="auto-check" to="/membership">
+          <SvgIcon v-if="autoCheck === 'member_only'" :src="icon.growth.crown" size="14" aria-hidden="true" />
+          {{ t('organize.summaryView.' + autoCheckLabels[autoCheck]) }}
+          <span aria-hidden="true">→</span>
+        </RouterLink>
+      </div>
     </header>
     <p v-if="error" class="summary-warning" role="status">{{ t('organize.staleSummaryHint') }}</p>
     <section>
@@ -126,9 +133,11 @@
     summary: OrganizeSummary | null;
     error?: boolean;
     activeRun?: boolean;
+    autoCheck?: OrganizeSummary['bookmarkAutoCheck'];
   }>();
   const emit = defineEmits<{ select: [view: 'pending' | 'ai_suggestions' | OrganizeIssueType]; refresh: [] }>();
   const { t, locale } = useI18n();
+  const autoCheckLabels = { on: 'autoCheckOn', off: 'autoCheckOff', member_only: 'autoCheckMember' };
   const metrics = useOrganizeTasks(() => props.summary);
   const updatedAt = computed(() => {
     const date = new Date(props.summary?.generatedAt || '');
@@ -183,7 +192,27 @@
       { label: t('organize.views.bookmarkHealth'), value: health?.findingCount, color: 'var(--warning-color)' },
       { label: t('organize.overview.healthUserNormal'), value: health?.userNormalCount, color: 'var(--primary-color)' },
       { label: t('organize.overview.healthUnknown'), value: health?.unknownCount, color: 'var(--desc-color)' },
-      { label: t('organize.overview.healthUnchecked'), value: health?.unchecked, color: 'var(--workspace-border)' },
+      ...(health?.movedCount
+        ? [
+            {
+              label: t('organize.health.resultMoved'),
+              value: health.movedCount,
+              color: 'var(--workbench-insight-log-accent)',
+            },
+          ]
+        : []),
+      ...(health?.localCount
+        ? [{ label: t('organize.overview.healthLocal'), value: health.localCount, color: 'var(--info-color)' }]
+        : []),
+      ...(health?.unchecked === 0
+        ? []
+        : [
+            {
+              label: t('organize.overview.healthUnchecked'),
+              value: health?.unchecked,
+              color: 'var(--workspace-border)',
+            },
+          ]),
     ];
   });
 </script>
@@ -267,6 +296,24 @@
     height: 92%;
     width: 39%;
     object-fit: contain;
+  }
+  .ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-6, 6px) var(--ui-space-18, 18px);
+  }
+  .auto-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4, 4px);
+    color: var(--workspace-purple-text);
+    font-size: var(--ui-font-13, 13px);
+    font-weight: 600;
+    text-decoration: none;
+    &:hover {
+      color: var(--primary-color);
+    }
   }
   .ai-action.b_btn {
     gap: var(--ui-space-10, 10px);
@@ -536,7 +583,8 @@
         line-height: 1.6;
         max-width: var(--ui-layout-120, 120px);
       }
-      p span {
+      p span,
+      .auto-check {
         display: none;
       }
     }

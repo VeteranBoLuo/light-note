@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import pool from '../db/index.js';
 import { checkUrlLiveness } from './fetchWebMeta.js';
+import { movedSiteUrl } from './movedSite.js';
 import { createBookmarkExactUrlHash } from './services/bookmarkExactUrlService.js';
 
-const BATCH = 25;
+export const HEALTH_CHECK_BATCH = 25;
+const BATCH = HEALTH_CHECK_BATCH;
 const CONCURRENCY = 4;
 const MAX_ATTEMPTS = 3;
 const SCAN_LEASE_MINUTES = 5;
 const ACTIVE_SCAN_STATUSES = new Set(['pending', 'running']);
+const MISSING_DOMAIN_CONFIRM_DAYS = 3;
+const MISSING_DOMAIN_POLL_MS = 60 * 60 * 1000;
+const REDIRECT_TITLE_LIMIT = 255;
+const checkBookmarkUrl = (url) => checkUrlLiveness(url, { forHealthCheck: true });
 
-async function runPool(items, worker) {
+export async function runHealthPool(items, worker) {
   let index = 0;
   const results = new Array(items.length);
   const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
@@ -22,18 +28,74 @@ async function runPool(items, worker) {
   return results;
 }
 
-function normalizeObservation(result) {
+function normalizeObservation(result, url) {
   const code = String(result?.code ?? result?.status ?? 'ERR').slice(0, 32);
-  if (result?.status === 'alive') return { status: 'alive', code };
-  // 首版只把外部服务器明确返回的 404 / 410 作为疑似失效；DNS、格式、协议与网络失败均为未知。
-  if (result?.status === 'suspect' && ['404', '410'].includes(code)) return { status: 'suspect', code };
+  if (result?.status === 'alive') {
+    const redirectUrl = movedSiteUrl(url, result.resolvedUrl);
+    if (!redirectUrl) return { status: 'alive', code };
+    const redirectTitle = [...String(result.title || '')].slice(0, REDIRECT_TITLE_LIMIT).join('') || null;
+    return { status: 'alive', code, redirectUrl, redirectTitle };
+  }
+  // 单次检测只有“网站明确说网页不存在”才算疑似失效；域名查不到要隔几天再次确认，其余失败一律无法判断。
+  if (result?.status === 'suspect' && ['404', '410', 'SOFT_404'].includes(code)) return { status: 'suspect', code };
   return { status: 'unknown', code };
 }
 
+const UNKNOWN_REASONS = [
+  ['domain_unconfirmed', /^ENOTFOUND$/u],
+  ['server_error', /^5\d\d$/u],
+  ['timeout', /^(?:ECONNABORTED|ETIMEDOUT|ESOCKETTIMEDOUT)$/u],
+  ['certificate', /CERT|SIGNATURE|SSL|TLS|^EPROTO$/u],
+  ['redirect', /REDIRECT/u],
+  ['connection', /^(?:ECONN|EHOST|ENET|EPIPE)/u],
+  ['dns_error', /^(?:EAI_|ESERVFAIL|EREFUSED|DNS_)/u],
+  ['invalid_url', /URL|PROTO|PORT|^EMPTY$/u],
+];
+
+/**
+ * 检测结果对用户的含义只在这里推导：接口、列表、汇总与整理建议都用同一份状态和原因，页面负责翻译。
+ * 本机与内网地址服务器本来就访问不到，单独成一类，不混进“无法判断”。
+ */
+function describeHealth({ observedStatus, observedCode, userOverride, moved }) {
+  const code = String(observedCode || '');
+  if (!observedStatus) return { effectiveStatus: 'unchecked', reason: null };
+  if (userOverride === 'normal') return { effectiveStatus: 'user_normal', reason: null };
+  if (observedStatus === 'alive') return { effectiveStatus: Number(moved) ? 'moved' : 'alive', reason: null };
+  if (observedStatus === 'suspect') {
+    const reason = code === 'ENOTFOUND' ? 'domain_missing' : /^\d+$/u.test(code) ? 'http_missing' : 'page_missing';
+    return { effectiveStatus: 'suspect', reason };
+  }
+  if (code === 'BLOCKED') return { effectiveStatus: 'local', reason: 'local' };
+  return {
+    effectiveStatus: 'unknown',
+    reason: UNKNOWN_REASONS.find(([, pattern]) => pattern.test(code))?.[0] || 'other',
+  };
+}
+
+// 网页能打开，但最后停在另一个网站，用户还没决定要不要换网址。
+const MOVED = 'h.redirect_url IS NOT NULL AND h.redirect_kept = 0';
+const SAME_URL = 'checked_url_hash <=> VALUES(checked_url_hash)';
+const NEXT_STATUS = `IF(
+  ${SAME_URL} AND VALUES(observed_status) = 'unknown'
+    AND ((observed_status = 'suspect' AND NOT (observed_code <=> 'ENOTFOUND'))
+      OR COALESCE(dns_missing_since <= CURRENT_TIMESTAMP - INTERVAL ${MISSING_DOMAIN_CONFIRM_DAYS} DAY, 0)),
+  'suspect',
+  VALUES(observed_status)
+)`;
+
+/**
+ * 写入一次检测结果。同一网址的规则（SET 从左到右求值，后面的表达式依赖前面已算好的列）：
+ * - last_alive_at：离开“能打开”时记下最后一次成功的时间；
+ * - dns_missing_since：连续查不到域名的起点，中间出现任何其他结果就清空；
+ * - 网站说过网页不存在的，之后一次无法判断不会抹掉它；以前正常的则会被替换，避免打不开的网址一直显示正常；
+ * - 域名连续查不到满 MISSING_DOMAIN_CONFIRM_DAYS 天才转为疑似失效，之后只要能查到就不再保留；
+ * - suspect_changed_at：最近一次变成打不开、或从打不开恢复的时间，状态没变时保留原值；
+ * - redirect_kept：用户选择保留原网址后不再提示，网址变化才重新开始；replaced_url 只用来撤销换网址，再次检测后失效。
+ */
 export async function saveBookmarkHealthObservation(
   userId,
   bookmark,
-  { db = pool, checkLiveness = checkUrlLiveness } = {},
+  { db = pool, checkLiveness = checkBookmarkUrl } = {},
 ) {
   let rawResult;
   try {
@@ -41,42 +103,62 @@ export async function saveBookmarkHealthObservation(
   } catch {
     rawResult = { status: 'unknown', code: 'ERR' };
   }
-  const observation = normalizeObservation(rawResult);
+  const observation = normalizeObservation(rawResult, bookmark.url);
   const urlHash = createBookmarkExactUrlHash(bookmark.url);
   if (!urlHash) return { saved: false, ...observation };
   const [result] = await db.query(
     `INSERT INTO bookmark_health
-       (bookmark_id, user_id, status, note, checked_at, observed_status, observed_code, checked_url_hash)
-     SELECT b.id, b.user_id, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?
+       (bookmark_id, user_id, status, note, checked_at, observed_status, observed_code, checked_url_hash,
+        redirect_url, redirect_title, suspect_changed_at)
+     SELECT b.id, b.user_id, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?,
+            ${observation.status === 'suspect' ? 'CURRENT_TIMESTAMP' : 'NULL'}
        FROM bookmark b
       WHERE b.id = ? AND b.user_id = ? AND b.del_flag = 0 AND b.url_exact_hash = ?
      ON DUPLICATE KEY UPDATE
-       user_override = IF(checked_url_hash <=> VALUES(checked_url_hash), user_override, NULL),
-       override_at = IF(checked_url_hash <=> VALUES(checked_url_hash), override_at, NULL),
-       observed_status = IF(
-         VALUES(observed_status) = 'unknown' AND checked_url_hash <=> VALUES(checked_url_hash),
-         observed_status,
-         VALUES(observed_status)
+       user_override = IF(${SAME_URL}, user_override, NULL),
+       override_at = IF(${SAME_URL}, override_at, NULL),
+       last_alive_at = IF(
+         ${SAME_URL},
+         IF(observed_status = 'alive', checked_at, last_alive_at),
+         NULL
        ),
+       dns_missing_since = IF(
+         ${SAME_URL} AND VALUES(observed_code) = 'ENOTFOUND' AND observed_code = 'ENOTFOUND',
+         COALESCE(dns_missing_since, checked_at),
+         NULL
+       ),
+       suspect_changed_at = IF(
+         (${SAME_URL} AND observed_status = 'suspect') = (${NEXT_STATUS} = 'suspect'),
+         IF(${SAME_URL}, COALESCE(suspect_changed_at, IF(observed_status = 'suspect', checked_at, NULL)), NULL),
+         CURRENT_TIMESTAMP
+       ),
+       observed_status = ${NEXT_STATUS},
        observed_code = IF(
-         VALUES(observed_status) = 'unknown' AND checked_url_hash <=> VALUES(checked_url_hash),
+         VALUES(observed_status) = 'unknown' AND observed_status = 'suspect',
          observed_code,
          VALUES(observed_code)
        ),
-       status = IF(
-         VALUES(observed_status) = 'unknown' AND checked_url_hash <=> VALUES(checked_url_hash),
-         status,
-         VALUES(status)
-       ),
-       note = IF(
-         VALUES(observed_status) = 'unknown' AND checked_url_hash <=> VALUES(checked_url_hash),
-         note,
-         VALUES(note)
-       ),
+       status = observed_status,
+       note = observed_code,
+       redirect_kept = IF(${SAME_URL}, redirect_kept, 0),
+       redirect_url = VALUES(redirect_url),
+       redirect_title = VALUES(redirect_title),
+       replaced_url = NULL,
        checked_url_hash = VALUES(checked_url_hash),
        checked_at = CURRENT_TIMESTAMP,
        user_id = VALUES(user_id)`,
-    [observation.status, observation.code, observation.status, observation.code, urlHash, bookmark.id, userId, urlHash],
+    [
+      observation.status,
+      observation.code,
+      observation.status,
+      observation.code,
+      urlHash,
+      observation.redirectUrl || null,
+      observation.redirectTitle || null,
+      bookmark.id,
+      userId,
+      urlHash,
+    ],
   );
   return { saved: Number(result?.affectedRows || 0) > 0, ...observation };
 }
@@ -282,11 +364,10 @@ async function claimScanBatch(workerId, { db = pool } = {}) {
         WHERE status = 'pending'
            OR (status = 'running' AND lease_owner = ?)
            OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < NOW()))
-        ORDER BY CASE WHEN status = 'running' AND lease_owner = ? THEN 0 ELSE 1 END,
-                 create_time ASC
+        ORDER BY COALESCE(heartbeat_at, create_time) ASC
         LIMIT 1
         FOR UPDATE`,
-      [workerId, workerId],
+      [workerId],
     );
     const row = rows[0];
     if (!row) {
@@ -411,48 +492,86 @@ async function persistScanBatch(job, results, workerId, { db = pool } = {}) {
 }
 
 /**
- * 资源治理 Worker 每次只处理一个至多 25 项的持久批次；单批内部最多 4 条并发。
+ * 资源治理 Worker 每次只处理一个至多 25 项的持久批次；单批内部最多 4 条并发。多人同时检查时每人一批轮流来。
  * 返回 true 表示本轮领取或收尾了任务，false 表示当前没有可处理任务。
  */
-export async function processBookmarkHealthScanBatch(workerId, { db = pool, checkLiveness = checkUrlLiveness } = {}) {
+export async function processBookmarkHealthScanBatch(workerId, { db = pool, checkLiveness = checkBookmarkUrl } = {}) {
   const claimed = await claimScanBatch(workerId, { db });
   if (!claimed) return false;
   if (claimed.finished) return true;
-  const results = await runPool(claimed.items, (bookmarkId) =>
+  const results = await runHealthPool(claimed.items, (bookmarkId) =>
     processScanItem(claimed.job, bookmarkId, { db, checkLiveness }),
   );
   await persistScanBatch(claimed.job, results, workerId, { db });
   return true;
 }
 
-function effectiveStatusSql(alias = 'h') {
-  return `CASE
-    WHEN ${alias}.checked_url_hash IS NULL THEN 'unchecked'
-    WHEN ${alias}.user_override = 'normal' THEN 'user_normal'
-    WHEN ${alias}.observed_status = 'suspect' THEN 'suspect'
-    WHEN ${alias}.observed_status = 'alive' THEN 'alive'
-    ELSE 'unknown'
-  END`;
+/**
+ * 供 Worker 循环调用：每小时找一次“域名查不到”已满几天的书签自动再查。
+ * 每条复查后必然转为疑似失效、恢复正常或换成其他原因，不会反复入选；一批装满时下一轮接着处理。
+ */
+export function createMissingDomainPoller({ db = pool, checkLiveness = checkBookmarkUrl, now = Date.now } = {}) {
+  let nextAt = 0;
+  return async () => {
+    if (now() < nextAt) return false;
+    nextAt = now() + MISSING_DOMAIN_POLL_MS;
+    const [rows] = await db.query(
+      `SELECT h.user_id AS userId, b.id, b.url
+         FROM bookmark_health h
+         INNER JOIN bookmark b
+           ON b.id = h.bookmark_id AND b.user_id = h.user_id AND b.url_exact_hash = h.checked_url_hash
+        WHERE h.observed_status = 'unknown' AND h.observed_code = 'ENOTFOUND' AND h.user_override IS NULL
+          AND COALESCE(h.dns_missing_since, h.checked_at) <= CURRENT_TIMESTAMP - INTERVAL ? DAY
+          AND b.del_flag = 0
+        ORDER BY h.checked_at ASC
+        LIMIT ${BATCH}`,
+      [MISSING_DOMAIN_CONFIRM_DAYS],
+    );
+    const results = await runHealthPool(rows, (row) =>
+      saveBookmarkHealthObservation(row.userId, row, { db, checkLiveness }),
+    );
+    if (rows.length === BATCH && results.some((result) => result.saved)) nextAt = 0;
+    return rows.length > 0;
+  };
+}
+
+const HEALTH_ITEM_COLUMNS = `b.id, b.name, b.url, h.observed_status AS observedStatus, h.observed_code AS observedCode,
+            h.checked_at AS checkedAt, h.last_alive_at AS lastAliveAt, h.user_override AS userOverride,
+            h.redirect_url AS redirectUrl, h.redirect_title AS redirectTitle, (${MOVED}) AS moved,
+            (SELECT COUNT(*) FROM bookmark_snapshot snapshot
+              WHERE snapshot.bookmark_id = b.id AND snapshot.user_id = b.user_id) AS hasSnapshot`;
+
+function healthItem({ observedStatus, moved, ...row }) {
+  return {
+    ...row,
+    ...describeHealth({ observedStatus, observedCode: row.observedCode, userOverride: row.userOverride, moved }),
+    hasSnapshot: Number(row.hasSnapshot || 0) > 0,
+  };
 }
 
 export async function getBookmarkHealthItem(userId, bookmarkId, db = pool) {
   const [rows] = await db.query(
-    `SELECT b.id, b.name, b.url, h.observed_code AS observedCode, h.checked_at AS checkedAt,
-            h.user_override AS userOverride, ${effectiveStatusSql()} AS effectiveStatus,
-            (SELECT COUNT(*) FROM bookmark_snapshot snapshot
-              WHERE snapshot.bookmark_id = b.id AND snapshot.user_id = b.user_id) AS hasSnapshot
+    `SELECT ${HEALTH_ITEM_COLUMNS}
        FROM bookmark b
        LEFT JOIN bookmark_health h
          ON h.bookmark_id = b.id AND h.user_id = b.user_id AND h.checked_url_hash = b.url_exact_hash
       WHERE b.id = ? AND b.user_id = ? AND b.del_flag = 0 LIMIT 1`,
     [bookmarkId, userId],
   );
-  const row = rows[0];
-  if (!row) return null;
-  return { ...row, hasSnapshot: Number(row.hasSnapshot || 0) > 0 };
+  return rows[0] ? healthItem(rows[0]) : null;
 }
 
-export async function listBookmarkHealthIssues(userId, { limit = 50, cursor = null } = {}) {
+const HEALTH_LIST_CONDITIONS = {
+  suspect: "h.observed_status = 'suspect'",
+  moved: `h.observed_status = 'alive' AND ${MOVED}`,
+  unknown: "h.observed_status = 'unknown' AND NOT (h.observed_code <=> 'BLOCKED')",
+  local: "h.observed_status = 'unknown' AND h.observed_code = 'BLOCKED'",
+};
+
+export async function listBookmarkHealthIssues(userId, { status = 'suspect', limit = 50, cursor = null } = {}) {
+  const condition = Object.hasOwn(HEALTH_LIST_CONDITIONS, status)
+    ? HEALTH_LIST_CONDITIONS[status]
+    : HEALTH_LIST_CONDITIONS.suspect;
   const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 50);
   let decoded = null;
   if (cursor) {
@@ -473,21 +592,18 @@ export async function listBookmarkHealthIssues(userId, { limit = 50, cursor = nu
   if (decoded) params.push(decoded.time, decoded.time, decoded.id);
   params.push(pageSize + 1);
   const [rows] = await pool.query(
-    `SELECT b.id, b.name, b.url, h.observed_code AS observedCode, h.checked_at AS checkedAt,
-            h.user_override AS userOverride, ${effectiveStatusSql()} AS effectiveStatus,
-            (SELECT COUNT(*) FROM bookmark_snapshot snapshot
-              WHERE snapshot.bookmark_id = b.id AND snapshot.user_id = b.user_id) AS hasSnapshot
+    `SELECT ${HEALTH_ITEM_COLUMNS}
        FROM bookmark b
        INNER JOIN bookmark_health h
          ON h.bookmark_id = b.id AND h.user_id = b.user_id AND h.checked_url_hash = b.url_exact_hash
-      WHERE b.user_id = ? AND b.del_flag = 0 AND h.observed_status = 'suspect' AND h.user_override IS NULL
+      WHERE b.user_id = ? AND b.del_flag = 0 AND ${condition} AND h.user_override IS NULL
             ${cursorWhere}
       ORDER BY h.checked_at DESC, b.id DESC
       LIMIT ?`,
     params,
   );
   const hasMore = rows.length > pageSize;
-  const items = rows.slice(0, pageSize).map((row) => ({ ...row, hasSnapshot: Number(row.hasSnapshot || 0) > 0 }));
+  const items = rows.slice(0, pageSize).map(healthItem);
   const last = items[items.length - 1];
   return {
     items,
@@ -506,45 +622,68 @@ export async function listBookmarkHealthIssues(userId, { limit = 50, cursor = nu
   };
 }
 
+/** 书签列表用的标记：打不开、会跳到哪个新网址，与整理中心的疑似失效和跳到别处同一口径。 */
+export async function listBookmarkHealthMarks(userId, ids, db = pool) {
+  if (!ids.length) return new Map();
+  const [rows] = await db.query(
+    `SELECT b.id, h.observed_status = 'suspect' AS isBroken, h.redirect_url AS movedTo
+       FROM bookmark b
+       INNER JOIN bookmark_health h
+         ON h.bookmark_id = b.id AND h.user_id = b.user_id AND h.checked_url_hash = b.url_exact_hash
+      WHERE b.user_id = ? AND b.id IN (?) AND h.user_override IS NULL
+        AND ((${HEALTH_LIST_CONDITIONS.suspect}) OR (${HEALTH_LIST_CONDITIONS.moved}))`,
+    [userId, ids],
+  );
+  return new Map(rows.map(({ id, isBroken, movedTo }) => [id, { isBroken: Boolean(isBroken), movedTo }]));
+}
+
 export async function getHealthSummary(userId, { includeSuspect = true } = {}) {
   const [[totalRow]] = await pool.query(
     `SELECT COUNT(*) AS total FROM bookmark
       WHERE user_id = ? AND del_flag = 0 AND url IS NOT NULL AND url <> ''`,
     [userId],
   );
-  const [[counts]] = await pool.query(
-    `SELECT COUNT(*) AS checked,
-            SUM(h.user_override = 'normal') AS user_normal,
-            SUM(h.user_override IS NULL AND h.observed_status = 'alive') AS alive,
-            SUM(h.user_override IS NULL AND h.observed_status = 'suspect') AS suspect,
-            SUM(h.user_override IS NULL AND h.observed_status = 'unknown') AS unknown,
-            MAX(h.checked_at) AS last_checked_at
+  const [groups] = await pool.query(
+    `SELECT h.observed_status AS observedStatus, h.observed_code AS observedCode, h.user_override AS userOverride,
+            (${MOVED}) AS moved, COUNT(*) AS count, MAX(h.checked_at) AS lastCheckedAt
        FROM bookmark_health h
        INNER JOIN bookmark b
          ON b.id = h.bookmark_id AND b.user_id = h.user_id AND b.url_exact_hash = h.checked_url_hash
-      WHERE h.user_id = ? AND b.del_flag = 0 AND b.url IS NOT NULL AND b.url <> ''`,
+      WHERE h.user_id = ? AND b.del_flag = 0 AND b.url IS NOT NULL AND b.url <> ''
+      GROUP BY h.observed_status, h.observed_code, h.user_override, moved`,
     [userId],
   );
+  const counts = { alive: 0, suspect: 0, moved: 0, unknown: 0, local: 0, user_normal: 0 };
+  let checked = 0;
+  let lastCheckedAt = null;
+  for (const group of groups) {
+    const { effectiveStatus } = describeHealth(group);
+    const count = Number(group.count || 0);
+    checked += count;
+    counts[effectiveStatus] += count;
+    if (!lastCheckedAt || group.lastCheckedAt > lastCheckedAt) lastCheckedAt = group.lastCheckedAt;
+  }
   const suspectList = includeSuspect ? await listBookmarkHealthIssues(userId, { limit: 50 }) : { items: [] };
   const run = await getScanRow(userId);
   const scan = scanPayload(run);
   const running = Boolean(scan?.running);
   const total = Number(totalRow?.total || 0);
-  const checked = Number(counts?.checked || 0);
   return {
     total,
     checked,
-    alive: Number(counts?.alive || 0),
-    suspectCount: Number(counts?.suspect || 0),
-    unknown: Number(counts?.unknown || 0),
-    userNormal: Number(counts?.user_normal || 0),
+    alive: counts.alive,
+    suspectCount: counts.suspect,
+    moved: counts.moved,
+    unknown: counts.unknown,
+    local: counts.local,
+    userNormal: counts.user_normal,
     unchecked: Math.max(total - checked, 0),
     running,
     runId: scan?.id || 'latest',
     runStatus: scan?.status || (checked >= total && total > 0 ? 'succeeded' : 'idle'),
     startedAt: scan?.startedAt || null,
     completedAt: scan?.completedAt || null,
-    lastCheckedAt: counts?.last_checked_at || null,
+    lastCheckedAt,
     pollAfterMs: 2500,
     scan,
     suspect: suspectList.items.map((item) => ({
@@ -576,10 +715,10 @@ export async function resetHealth(userId) {
         run.run_id,
       ]);
     }
-    // “标记正常”是用户决定，系统重置只清除观测事实；覆盖决定只会在 URL 变化或用户撤销时失效。
+    // “标记正常”和“不用换”是用户决定，系统重置只清除观测事实；这些决定只会在 URL 变化或用户撤销时失效。
     await connection.query(
       `DELETE FROM bookmark_health
-        WHERE user_id = ? AND user_override IS NULL`,
+        WHERE user_id = ? AND user_override IS NULL AND redirect_kept = 0`,
       [userId],
     );
     await connection.commit();
@@ -598,7 +737,7 @@ export async function markLinkNormal(userId, bookmarkId) {
      INNER JOIN bookmark b
        ON b.id = h.bookmark_id AND b.user_id = h.user_id AND b.url_exact_hash = h.checked_url_hash
         SET h.user_override = 'normal', h.override_at = CURRENT_TIMESTAMP
-      WHERE h.bookmark_id = ? AND h.user_id = ? AND b.del_flag = 0 AND h.observed_status = 'suspect'`,
+      WHERE h.bookmark_id = ? AND h.user_id = ? AND b.del_flag = 0 AND h.observed_status IN ('suspect', 'unknown')`,
     [bookmarkId, userId],
   );
   return { ok: Number(result?.affectedRows || 0) > 0 };

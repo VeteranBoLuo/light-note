@@ -128,6 +128,7 @@
             />
           </section>
         </BCard>
+        <MembershipAutoCheck />
         <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-uses-title">
           <header class="panel-heading">
             <h2 id="member-uses-title">{{ t('membership.usedTitle') }}</h2>
@@ -159,7 +160,12 @@
             <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
           </div>
         </BCard>
-        <BCard as="section" class="member-panel" :padding="panelPadding" aria-labelledby="member-perks-title">
+        <BCard
+          as="section"
+          class="member-panel member-wide"
+          :padding="panelPadding"
+          aria-labelledby="member-perks-title"
+        >
           <header class="panel-heading">
             <h2 id="member-perks-title">{{ t('membership.perks') }}</h2>
             <RouterLink class="member-link" :to="inventoryRoute('overview')">
@@ -176,46 +182,63 @@
         </BCard>
       </template>
       <template v-else>
-        <section class="member-card" :aria-label="t('membership.title')">
-          <div class="card-copy">
-            <h2>{{ t('membership.title') }}</h2>
-            <div class="offer-price">
-              <strong v-if="center">¥{{ center.amount.toFixed(2) }}</strong>
-              <span>{{ t('membership.terms') }}</span>
+        <BCard class="member-pass member-offer" padding="0" radius="var(--ui-space-18, 18px)">
+          <section class="identity" :aria-label="t('membership.title')">
+            <ProfileBackgroundArt background-id="background_member_sail" class="pass-art" aria-hidden="true" />
+            <div class="offer-copy">
+              <h2>{{ t('membership.title') }}</h2>
+              <p class="offer-price">
+                <strong v-if="center">¥{{ center.amount.toFixed(2) }}</strong>
+                <span>{{ t('membership.terms') }}</span>
+              </p>
+              <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
+              <BButton
+                v-else-if="offerAction"
+                class="hero-buy"
+                type="primary"
+                :disabled="!preview && !canBuy"
+                @click="startOffer"
+              >
+                {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+              </BButton>
+              <p v-else-if="!error" class="hero-meta" role="status">
+                {{
+                  t(
+                    center?.providers.includes('alipay')
+                      ? 'entitlementStore.layout.desktopPayment'
+                      : 'entitlementStore.layout.noPayment',
+                  )
+                }}
+              </p>
             </div>
-            <p v-if="user.adminContext" class="hero-meta">{{ t('entitlementStore.layout.managedAccess') }}</p>
-            <BButton
-              v-else-if="preview"
-              class="hero-buy"
-              type="primary"
-              @click="device.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath)"
-            >
-              {{ t('membership.signIn') }}
-            </BButton>
-            <p v-else-if="!providers.length && !error" class="hero-meta" role="status">
-              {{
-                t(
-                  center?.providers.includes('alipay')
-                    ? 'entitlementStore.layout.desktopPayment'
-                    : 'entitlementStore.layout.noPayment',
-                )
-              }}
-            </p>
-            <BButton v-else-if="!error" class="hero-buy" type="primary" :disabled="!canBuy" @click="checkout = true">
-              {{ t('membership.activate') }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
-            </BButton>
-          </div>
-        </section>
-        <MembershipAppearanceCard :avatar="user.headPicture" :featured="device.isDesktop" />
-        <BCard as="section" class="member-highlights" padding="0" :aria-label="t('membership.highlights')">
-          <div v-for="item in highlights" :key="item.label"
-            ><strong>{{ item.value }}</strong
-            ><small>{{ t(item.label) }}</small></div
-          >
+            <figure class="offer-look">
+              <AvatarFramePreview
+                :src="user.headPicture || icon.communityChat.defaultAvatar"
+                :size="dimension(device.isMobile ? 46 : 84, 'layout')"
+                frame-id="frame_member_sail"
+                pause-when-offscreen
+              />
+              <figcaption>{{ t('membership.appearance') }}<small>{{ t('membership.included') }}</small></figcaption>
+            </figure>
+          </section>
+          <ul class="offer-highlights" :aria-label="t('membership.highlights')">
+            <li v-for="item in highlights" :key="item.title">
+              <span class="reward-icon"><SvgIcon :src="item.icon" size="24" aria-hidden="true" /></span>
+              <div>
+                <strong>{{ item.title }}</strong>
+                <small>{{ item.hint }}</small>
+              </div>
+            </li>
+          </ul>
         </BCard>
-        <MembershipBenefitsComparison class="benefits">
+        <MembershipBenefitsComparison class="member-wide">
           <template #guide>
             <RouterLink v-if="guideTarget" class="member-link" :to="guideTarget">{{ t('aiGuide.heading') }} →</RouterLink>
+          </template>
+          <template v-if="offerAction && !device.isMobile" #action>
+            <BButton class="hero-buy" type="primary" :disabled="!preview && !canBuy" @click="startOffer">
+              {{ t(offerAction) }} <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
+            </BButton>
           </template>
         </MembershipBenefitsComparison>
       </template>
@@ -282,7 +305,6 @@
     claimDailyMemberAi,
     getMembershipCenter,
     type MembershipCenterData,
-    type MembershipTool,
   } from '@/api/membershipApi';
   import { inventoryRoute } from '@/utils/inventoryNavigation';
   import { returnToPreviousPage } from '@/utils/pageReturn';
@@ -309,8 +331,8 @@
   import CommercePageShell from '@/components/support/CommercePageShell.vue';
   import EntitlementPurchaseProgress from '@/components/support/EntitlementPurchaseProgress.vue';
   import EntitlementCheckoutModal from '@/view/entitlementStore/EntitlementCheckoutModal.vue';
-  import MembershipAppearanceCard from './MembershipAppearanceCard.vue';
   import MembershipAppearanceScene from './MembershipAppearanceScene.vue';
+  import MembershipAutoCheck from './MembershipAutoCheck.vue';
   import { useGuideArticles } from '@/components/personCenter/help/guideArticles';
   import MembershipBenefitsComparison from './MembershipBenefitsComparison.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
@@ -359,6 +381,16 @@
       center.value?.active === false &&
       providers.value.length > 0,
   );
+  // 主视觉和对比表末尾共用同一个操作；代管、读取失败或当前设备不能付款时没有。
+  const offerAction = computed(() => {
+    if (user.adminContext || error.value) return null;
+    if (preview.value) return 'membership.signIn';
+    return providers.value.length ? 'membership.activate' : null;
+  });
+  function startOffer() {
+    if (preview.value) device.openAuthModal('登录', 'preview_guide', router.currentRoute.value.fullPath);
+    else checkout.value = true;
+  }
   watch(providers, (available) => {
     if (!available.length || center.value?.active) checkout.value = false;
   });
@@ -368,7 +400,7 @@
   const toolIcons = { bookmark: icon.resource.bookmark, workshop: icon.toolbox.home, resource: icon.ai.organize };
   const panelPadding = computed(() => (device.isMobile ? '16px' : '22px 26px 28px'));
   const toolRows = computed(() =>
-    (Object.keys(memberToolLimits) as MembershipTool[]).map((key) => ({
+    (['bookmark', 'resource', 'workshop'] as const).map((key) => ({
       key,
       label: 'membership.' + key,
       limit: memberToolLimits[key],
@@ -391,8 +423,28 @@
     { icon: icon.growth.reward, title: t('membership.extras'), details: [t('membership.extraUses')] },
   ]);
   const highlights = computed(() => [
-    { value: dailyAmount.value, label: 'membership.aiHighlight' },
-    { value: spaceAmount, label: 'membership.storageHighlight' },
+    {
+      icon: icon.growth.ai,
+      title: t('membership.aiHighlight', { n: dailyAmount.value }),
+      hint: t('membership.aiHighlightHint'),
+    },
+    {
+      icon: icon.bookmarkManage.healthCheck,
+      title: t('membership.autoCheck'),
+      hint: t('membership.autoCheckHighlightHint'),
+    },
+    {
+      icon: icon.growth.storage,
+      title: t('membership.storageHighlight', { n: memberStorage }),
+      hint: t('membership.storageHighlightHint'),
+    },
+    {
+      icon: icon.ai.organize,
+      title: t('membership.freeHighlight', {
+        n: Object.values(memberToolLimits).reduce((sum, limit) => sum + limit, 0),
+      }),
+      hint: t('membership.freeHighlightHint'),
+    },
   ]);
   const supplies = computed(() => memberSupplies(manor.value?.state));
   const canClaimAll = computed(() => center.value?.aiClaimed === false && supplies.value.collectible);
@@ -636,63 +688,16 @@
   }
   .member-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-14, 14px);
   }
-  .member-pass,
-  .member-panel,
-  .member-highlights,
-  .benefits {
-    grid-column: 1 / -1;
-  }
-  .member-card {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    min-height: var(--ui-layout-220, 220px);
-    padding: var(--ui-space-24, 24px) var(--ui-space-32, 32px);
-    border: 1px solid #c3916d90;
-    border-radius: var(--ui-space-16, 16px);
-    box-sizing: border-box;
-    color: #fff4e1;
-    background:
-      linear-gradient(106deg, #25192ef0 10%, #322440bf 52%, #3d305382),
-      url('@/assets/profile-backgrounds/member-card.webp') right 57% / cover;
-  }
   .member-layout--wide {
-    row-gap: var(--ui-space-18, 18px);
-    grid-template-columns: minmax(0, 11fr) minmax(0, 14fr);
-
-    .member-card {
-      min-height: 0;
-      padding: var(--ui-space-18, 18px) var(--ui-space-28, 28px);
-      background:
-        linear-gradient(104deg, #24182ff5 9%, #35283de3 52%, #3b2d42a3),
-        url('@/assets/profile-backgrounds/member-card.webp') right 57% / cover;
-    }
-    .card-copy h2 {
-      font-size: var(--ui-font-30, 30px);
-      letter-spacing: 0.025em;
-    }
-    .offer-price {
-      margin-block: var(--ui-space-8, 8px) var(--ui-space-12, 12px);
-    }
-    .offer-price strong {
-      font-size: var(--ui-font-28, 28px);
-    }
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ui-space-18, 18px);
   }
-  .card-copy {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .card-copy h2 {
-    margin: 0;
-    font:
-      600 var(--ui-font-34, 34px)/1.18 'Songti SC',
-      'Noto Serif SC',
-      Georgia,
-      serif;
-    letter-spacing: 0.035em;
+  .member-pass,
+  .member-wide {
+    grid-column: 1 / -1;
   }
   .member-kicker,
   .hero-meta {
@@ -710,26 +715,14 @@
     display: block;
     margin-top: var(--ui-space-10, 10px);
   }
-  .offer-price {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
-    margin: var(--ui-space-10, 10px) 0 var(--ui-space-16, 16px);
-    color: #f1d8b3;
-  }
-  .offer-price strong {
-    font:
-      650 var(--ui-font-32, 32px)/1.15 Georgia,
-      serif;
-    color: #fff1d8;
-    font-variant-numeric: lining-nums;
-  }
   .hero-buy.b_btn {
-    gap: var(--ui-space-8, 8px);
+    min-height: var(--ui-control-40, 40px);
+    padding-inline: var(--ui-space-22, 22px);
+    gap: var(--ui-space-6, 6px);
     background: #f2d9a9;
     color: #371f22;
     border: 1px solid #f6d9a7;
+    font-weight: 600;
   }
   .hero-buy.b_btn:hover:not(:disabled) {
     background: #fde9be;
@@ -822,6 +815,111 @@
       &:hover {
         background: #563b52;
       }
+    }
+  }
+  // 未开通时沿用会员卡，主视觉换成价格、装扮和四项核心权益。
+  .member-offer {
+    .identity {
+      grid-template-columns: minmax(0, 1fr);
+      min-height: var(--ui-layout-240, 240px);
+    }
+    .identity h2 {
+      overflow: visible;
+      color: #fff4e1;
+      font-size: var(--ui-font-34, 34px);
+      letter-spacing: 0.04em;
+      white-space: normal;
+    }
+    .hero-meta {
+      margin: 0;
+      color: #f1d8b3;
+      line-height: 1.6;
+    }
+  }
+  .offer-copy {
+    // 右侧留给居中的头像框，长标题换行。
+    max-width: calc(50% - var(--ui-layout-80, 80px));
+  }
+  .offer-price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-4, 4px) var(--ui-space-12, 12px);
+    margin: var(--ui-space-12, 12px) 0 var(--ui-space-18, 18px);
+    color: #f1d8b3;
+    font-size: var(--ui-font-14, 14px);
+
+    strong {
+      color: #ffe2ac;
+      font-size: var(--ui-font-34, 34px);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+    }
+  }
+  .offer-look {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    transform: translate(-50%, -50%);
+
+    figcaption {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-8, 8px);
+      margin-top: var(--ui-space-2, 2px);
+      color: #ffe2ac;
+      font-size: var(--ui-font-14, 14px);
+      font-weight: 600;
+      white-space: nowrap;
+      text-shadow: 0 1px 4px #240d22;
+    }
+    small {
+      padding: var(--ui-space-1, 1px) var(--ui-space-7, 7px);
+      border: 1px solid #8f6865;
+      border-radius: 99px;
+      background: #3d2436;
+      font-size: var(--ui-font-11, 11px);
+      font-weight: 500;
+    }
+  }
+  .offer-highlights {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--ui-space-16, 16px);
+    margin: 0;
+    padding: var(--ui-space-20, 20px) var(--ui-space-28, 28px);
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: var(--ui-space-12, 12px);
+      min-width: 0;
+    }
+    div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      display: block;
+      font-size: var(--ui-font-15, 15px);
+      line-height: 1.5;
+    }
+    small {
+      display: block;
+      color: var(--sub-text-color);
+      font-size: var(--ui-font-12, 12px);
+      line-height: 1.6;
+    }
+  }
+  @media (max-width: 1099px) {
+    .is-tablet .offer-look small {
+      display: none;
     }
   }
   .panel-heading,
@@ -928,15 +1026,14 @@
   .panel-heading small,
   .reward-copy small,
   .remaining small,
-  .perks dd,
-  .member-highlights small {
+  .perks dd {
     color: var(--sub-text-color);
     font-size: var(--ui-font-13, 13px);
   }
   .tool-rule,
   .tool-footer {
     display: block;
-    margin-top: var(--ui-space-8, 8px);
+    margin-top: var(--ui-space-6, 6px);
     color: var(--sub-text-color);
     font-size: var(--ui-font-13, 13px);
     line-height: 1.55;
@@ -948,20 +1045,15 @@
     gap: var(--ui-space-6, 6px);
     margin-top: var(--ui-space-16, 16px);
   }
-  .benefits .member-link {
-    margin-inline-start: auto;
-    font-size: var(--ui-font-13, 13px);
-  }
   .tools,
   .perks {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-space-32, 32px);
+    gap: var(--ui-space-16, 16px);
     margin: var(--ui-space-20, 20px) 0 0;
   }
   .tool-row {
     font-size: var(--ui-font-15, 15px);
-    margin-bottom: var(--ui-space-12, 12px);
+    margin-bottom: var(--ui-space-6, 6px);
     > :first-child {
       color: var(--workspace-purple-text);
       flex-shrink: 0;
@@ -976,7 +1068,7 @@
     font-variant-numeric: tabular-nums;
     strong {
       color: var(--workspace-purple-text);
-      font-size: var(--ui-font-24, 24px);
+      font-size: var(--ui-font-20, 20px);
     }
   }
   .exhausted .remaining strong {
@@ -1039,9 +1131,6 @@
     .perks > div + div {
       padding: 0;
       border: none;
-    }
-    .tools {
-      gap: var(--ui-space-16, 16px);
     }
     .claim-one.b_btn,
     .panel-actions .claim-all.b_btn,
@@ -1115,9 +1204,6 @@
     .reward-copy strong {
       font-size: var(--ui-font-15, 15px);
     }
-    .tools {
-      grid-template-columns: minmax(0, 1fr);
-    }
     .perks > div {
       display: block;
     }
@@ -1132,27 +1218,6 @@
       text-wrap: pretty;
       margin-top: var(--ui-space-4, 4px);
     }
-    .tool-row {
-      margin-bottom: var(--ui-space-8, 8px);
-    }
-  }
-  .member-highlights {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    text-align: center;
-  }
-  .member-highlights div {
-    display: grid;
-    gap: var(--ui-space-2, 2px);
-    padding: var(--ui-space-10, 10px) var(--ui-space-6, 6px);
-  }
-  .member-highlights div + div {
-    border-inline-start: 1px solid var(--surface-divider-color);
-  }
-  .member-highlights strong {
-    color: var(--workspace-purple-text);
-    font-size: var(--ui-font-22, 22px);
-    font-variant-numeric: tabular-nums;
   }
   .appearance-actions {
     display: flex;
@@ -1177,26 +1242,81 @@
     flex: 1 0 auto;
     min-height: var(--ui-control-44, 44px);
   }
-  .is-mobile {
-    .member-layout {
-      grid-template-columns: minmax(0, 1fr);
+  // 手机上价格和付款说明在上，下方留给完整画面和头像框。
+  .is-mobile .member-offer {
+    .identity {
+      min-height: 0;
+      padding: var(--ui-space-20, 20px) var(--ui-space-18, 18px) 28%;
     }
-    .member-card {
-      min-height: var(--ui-layout-168, 168px);
-      padding: var(--ui-space-16, 16px) var(--ui-space-18, 18px);
+    .identity .pass-art {
+      inset: auto 0 0;
+      width: 100%;
+      height: auto;
+      mask-image: linear-gradient(180deg, transparent, #000 38%);
     }
-    .card-copy h2 {
+    .identity h2 {
       font-size: var(--ui-font-26, 26px);
     }
-    .offer-price {
-      margin: var(--ui-space-6, 6px) 0 var(--ui-space-10, 10px);
-    }
-    .offer-price strong,
-    .member-highlights strong {
-      font-size: var(--ui-font-20, 20px);
+    .hero-meta {
+      font-size: var(--ui-font-13, 13px);
     }
     .hero-buy.b_btn {
       min-height: var(--ui-control-44, 44px);
+    }
+    .offer-copy {
+      max-width: none;
+    }
+    .offer-price {
+      margin-block: var(--ui-space-8, 8px);
+    }
+    .offer-price strong {
+      font-size: var(--ui-font-28, 28px);
+    }
+    .offer-look {
+      top: auto;
+      bottom: 3%;
+      left: var(--ui-space-14, 14px);
+      flex-direction: row;
+      gap: var(--ui-space-4, 4px);
+      transform: none;
+    }
+    .offer-look figcaption {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--ui-space-2, 2px);
+      font-size: var(--ui-font-13, 13px);
+    }
+    .offer-highlights {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--ui-space-16, 16px) var(--ui-space-10, 10px);
+      padding: var(--ui-space-16, 16px) var(--ui-space-14, 14px);
+    }
+    .offer-highlights li {
+      align-items: flex-start;
+      gap: var(--ui-space-8, 8px);
+    }
+    .offer-highlights strong {
+      font-size: var(--ui-font-14, 14px);
+    }
+    .reward-icon {
+      width: var(--ui-layout-32, 32px);
+      height: var(--ui-layout-32, 32px);
+      border-radius: var(--ui-space-10, 10px);
+    }
+  }
+  @media (max-width: 340px) {
+    .is-mobile .member-offer {
+      .identity {
+        padding-bottom: 32%;
+      }
+      .offer-highlights strong {
+        font-size: var(--ui-font-13, 13px);
+      }
+      .reward-icon {
+        width: var(--ui-layout-22, 22px);
+        height: var(--ui-layout-22, 22px);
+        background: none;
+      }
     }
   }
 </style>
