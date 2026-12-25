@@ -16,7 +16,6 @@
       </InlineReceipt>
     </template>
     <template #actions>
-      <BButton type="text" :disabled="actionPending" @click="shareRecordsOpen = true">{{ $t('noteShare.trashedRecords') }}</BButton>
       <BButton
         :loading="restoringAll"
         :disabled="!trashTotal || listLocked"
@@ -302,7 +301,6 @@
         >{{ $t('trash.permanentDeleteShort') }}</BButton
       >
     </MobileStickyActionBar>
-    <NoteShareModal v-if="shareRecordsOpen" v-model:visible="shareRecordsOpen" trashed-notes />
     <MobilePageActionsDrawer
       v-model:open="mobileActionsOpen"
       :object-title="activeMobileItem ? $t('trash.itemActions') : $t('trash.title')"
@@ -332,7 +330,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useLoadingHint } from '@/composables/useLoadingHint';
   import { useI18n } from 'vue-i18n';
   import { formatFileMeta } from '@/constants/cloudFileCategory';
@@ -362,8 +360,6 @@
   import { returnToPreviousPage } from '@/utils/pageReturn';
   import { recordOperation } from '@/api/commonApi';
 
-  const NoteShareModal = defineAsyncComponent(() => import('@/components/noteLibrary/share/NoteShareModal.vue'));
-  const shareRecordsOpen = ref(false);
   const { t, locale } = useI18n();
   const fileMeta = ({ name, fileType, fileSize }: TrashItem) =>
     formatFileMeta({ title: name || '', fileType, fileSize }, t);
@@ -470,7 +466,6 @@
         icon: icon.filterPanel.check,
         disabled: listLocked.value || !items.value.length,
       },
-      { key: 'share-records', label: t('noteShare.trashedRecords'), icon: icon.share, disabled: actionPending.value },
       {
         key: 'restore-all',
         label: t('trash.restoreAll'),
@@ -537,14 +532,10 @@
       selectedIds.value = [];
       mobileBatchMode.value = true;
     } else if (action.key === 'restore-all') confirmRestoreAll();
-    else if (action.key === 'share-records') shareRecordsOpen.value = true;
     else if (action.key === 'empty-all') confirmEmptyAll();
     else if (action.key === 'restore-item' && item) confirmRestore(item);
     else if (action.key === 'delete-item' && item) confirmDelete(item);
   }
-  watch(scopePending, (pending) => {
-    if (pending) shareRecordsOpen.value = false;
-  });
   // Appending pages must never exit batch mode or clear existing selections.
   watch(selectionResetVersion, () => {
     mobileBatchMode.value = false;

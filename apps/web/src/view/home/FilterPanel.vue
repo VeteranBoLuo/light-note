@@ -209,6 +209,7 @@
   import { useTagDeletion } from '@/composables/useTagDeletion';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import BList from '@/components/base/BasicComponents/BList.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
@@ -308,15 +309,16 @@
     String(router.currentRoute.value.query.mode || '') === 'manage' ? { mode: 'manage' } : {},
   );
   const tagMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu'];
-  const tagContextMenu = computed<BActionMenuItem[]>(() => [
-    { key: 'addBookmark', label: t('home.menuAddBookmark'), icon: icon.manage_categoryBtn_bookmark },
-    { key: 'addChild', label: t('bookmarkHierarchy.addChild'), icon: icon.common.plus },
-    ...(canMoveTags.value ? [{ key: 'move', label: t('bookmarkHierarchy.moveTag'), icon: icon.noteTree.move }] : []),
-    { key: 'rename', label: t('common.reName'), icon: icon.cloudSpace.rename },
-    { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-    { key: 'tag-actions-divider', divider: true },
-    { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-  ]);
+  const tagContextMenu = computed<BActionMenuItem[]>(() =>
+    resourceActionMenu(t, {
+      rename: true,
+      edit: true,
+      move: canMoveTags.value,
+      createChild: { key: 'addChild', label: t('bookmarkHierarchy.addChild') },
+      addBookmark: true,
+      delete: true,
+    }),
+  );
 
   const newName = ref('');
   const renameVisible = ref(false);

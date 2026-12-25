@@ -1,0 +1,31 @@
+export const treePickerZh = {
+  retry: '重新加载',
+  expand: '展开「{name}」',
+  collapse: '收起「{name}」',
+  noMatch: '没有找到「{keyword}」',
+  current: '当前位置',
+  moving: '正在移动',
+  placement: '放置位置',
+  before: '放在前面',
+  after: '放在后面',
+  movedTo: '移动后位于',
+  beforeSuffix: '，排在「{name}」前面',
+  afterSuffix: '，排在「{name}」后面',
+  confirmMove: '移动到这里',
+};
+
+export const treePickerEn = {
+  retry: 'Reload',
+  expand: 'Expand “{name}”',
+  collapse: 'Collapse “{name}”',
+  noMatch: 'No match for “{keyword}”',
+  current: 'Current location',
+  moving: 'Moving',
+  placement: 'Placement',
+  before: 'Place before',
+  after: 'Place after',
+  movedTo: 'New location:',
+  beforeSuffix: ', before “{name}”',
+  afterSuffix: ', after “{name}”',
+  confirmMove: 'Move here',
+};

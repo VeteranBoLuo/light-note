@@ -177,6 +177,7 @@
   import CloudFolderMoveModal from '@/components/cloudSpace/CloudFolderMoveModal.vue';
   import CloudFolderClearModal from '@/components/cloudSpace/CloudFolderClearModal.vue';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import type {
     BActionMenuItem,
     BActionMenuSource,
@@ -277,28 +278,19 @@
   );
 
   function folderMenuItems(folder: CloudFolderNode): BActionMenuItem[] {
-    return [
-      {
+    return resourceActionMenu(t, {
+      rename: true,
+      tags: props.canManageTags && { label: t('cloudSpace.folderTagsAction') },
+      move: true,
+      createChild: {
         key: 'new-child',
         label: t('cloudSpace.newSubfolder'),
-        icon: icon.common.plus,
         disabled: folder.depth >= cloud.folderMaxDepth,
       },
-      { key: 'upload', label: t('cloudSpace.uploadFile'), icon: icon.file_upload },
-      ...(props.canManageTags
-        ? [{ key: 'tags', label: t('cloudSpace.folderTagsAction'), icon: icon.resource.tag }]
-        : []),
-      { key: 'move', label: t('cloudSpace.moveFolder'), icon: icon.noteTree.move },
-      { key: 'rename', label: t('common.reName'), icon: icon.cloudSpace.rename },
-      { key: 'folder-actions-divider', divider: true },
-      {
-        key: 'clear-files',
-        label: t('cloudSpace.clearFolderFilesAction'),
-        icon: icon.table_delete,
-        danger: true,
-      },
-      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-    ];
+      upload: true,
+      clearFiles: { key: 'clear-files' },
+      delete: true,
+    });
   }
 
   function normalizeFolderId(folderId?: string | null) {

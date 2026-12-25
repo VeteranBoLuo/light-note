@@ -1,9 +1,3 @@
-import {
-  buildFileShareUrl,
-  copyFileShareUrl,
-  rememberFileShareToken,
-  forgetFileShareToken,
-} from '@/utils/fileShareLinks';
 import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
 import i18n from '@/i18n';
 import cloudSpaceStore from '@/store/cloudSpace';
@@ -84,80 +78,6 @@ export async function deleteField(id: number | string) {
     message.error(i18n.global.t('common.deleteFailedRetry'));
     return false;
   }
-}
-
-export interface FileShareInput {
-  description?: string;
-  expiresInDays?: 1 | 7 | 30;
-  accessCode?: string;
-  maxAccessCount?: number | null;
-  maxDownloadCount?: number | null;
-}
-
-export interface FileShareRecord {
-  id: string;
-  fileId: number | string;
-  fileName: string;
-  tokenHint: string;
-  description: string;
-  requiresCode: boolean;
-  expiresAt: string;
-  maxAccessCount: number | null;
-  maxDownloadCount: number | null;
-  accessCount: number;
-  downloadCount: number;
-  lastAccessAt: string | null;
-  lastDownloadAt: string | null;
-  revokedAt: string | null;
-  createTime: string;
-  state: string;
-}
-
-async function presentFileShareLink(data: { id: string; token: string; replacedShareId?: string }) {
-  if (data.replacedShareId) forgetFileShareToken(data.replacedShareId);
-  rememberFileShareToken(data.id, data.token, data.token.slice(-8));
-  const shareUrl = buildFileShareUrl(data.token);
-  if (await copyFileShareUrl(data.token)) message.success(i18n.global.t('common.shareLinkCopied'));
-  else message.warning(i18n.global.t('cloudSpace.shareCopyFailed'));
-  return { ...data, shareUrl };
-}
-
-// 创建独立分享记录；令牌只在创建/轮换成功时返回一次。
-export async function shareField(id: number | string, options: FileShareInput = {}) {
-  try {
-    const res = await apiBasePost('/api/file/share/create', { fileId: id, ...options });
-    if (res.status !== 200 || !res.data?.token) {
-      throw new Error(res.data?.errorCode || 'FILE_SHARE_CREATE_FAILED');
-    }
-    return await presentFileShareLink(res.data);
-  } catch (error) {
-    console.error('分享失败:', error);
-    message.error(i18n.global.t('common.shareLinkFailed'));
-    throw error;
-  }
-}
-
-export async function listFileShares(fileId?: number | string): Promise<FileShareRecord[]> {
-  const res = await apiBasePost('/api/file/share/list', fileId ? { fileId } : {});
-  if (res.status !== 200 || !Array.isArray(res.data)) {
-    throw new Error(res.data?.errorCode || 'FILE_SHARE_LIST_FAILED');
-  }
-  return res.data;
-}
-
-export async function revokeFileShare(shareId: string) {
-  const res = await apiBasePost('/api/file/share/revoke', { shareId });
-  if (res.status !== 200) throw new Error(res.data?.errorCode || 'FILE_SHARE_REVOKE_FAILED');
-  forgetFileShareToken(shareId);
-  return true;
-}
-
-export async function rotateFileShare(shareId: string, options: FileShareInput = {}) {
-  const res = await apiBasePost('/api/file/share/rotate', { shareId, ...options });
-  if (res.status !== 200 || !res.data?.token) {
-    throw new Error(res.data?.errorCode || 'FILE_SHARE_ROTATE_FAILED');
-  }
-  return presentFileShareLink(res.data);
 }
 
 export async function resolveFileShare(token: string, accessCode = '') {

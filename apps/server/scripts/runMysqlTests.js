@@ -78,6 +78,7 @@ const suites = {
   'util/services/toolboxPinnedToolsService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'util/services/resourceReuseService.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'router_handle/noteLibraryHandle.persistence.mysql.test.js': 'P01_TEST_MYSQL_SOCKET',
+  'router_handle/shareLifecycle.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'router_handle/workbenchRecentNotes.mysql.test.js': 'Q01_TEST_MYSQL_SOCKET',
   'router_handle/adminRecentTodos.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',
   'router_handle/adminLists.mysql.test.js': 'LIGHTNOTE_TEST_MYSQL_SOCKET',

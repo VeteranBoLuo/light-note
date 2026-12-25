@@ -144,3 +144,62 @@ export function canMoveNoteSubtreeToDepth(targetParentDepth: number, subtreeRela
   const normalizedMaxDepth = Math.trunc(Number(maxDepth) || 0);
   return normalizedMaxDepth > 0 && parentDepth + 1 + relativeDepth <= normalizedMaxDepth;
 }
+
+export type NoteMovePlacement = 'inside' | 'before' | 'after';
+export interface NoteMoveTarget {
+  parentId: string | null;
+  previousId: string | null;
+  nextId: string | null;
+  /** 移动后所在层级，顶层为 1。 */
+  depth: number;
+}
+
+/** 移动弹窗的唯一规则来源：返回 null 表示该位置不可用（自身分支、超出层级或位置没有变化）。 */
+export function createNoteMovePlanner(
+  items: NoteTreeItem[],
+  notes: Array<{ id?: unknown; parentId?: unknown }>,
+  maxDepth: number,
+) {
+  const flat = flattenNoteTree(items);
+  const byId = new Map(flat.map((item) => [item.id, item]));
+  const parentOf = (item: { parentId?: unknown } | undefined) => String(item?.parentId || '').trim() || null;
+  const movingIds = [...new Set(notes.map((note) => String(note?.id || '').trim()).filter(Boolean))];
+  const moving = new Set(movingIds);
+  const descendants = new Set<string>();
+  let relativeDepth = 0;
+  for (const id of movingIds) {
+    const depth = byId.get(id)?.depth || 0;
+    for (const childId of collectNoteDescendantIds(items, id)) {
+      descendants.add(childId);
+      relativeDepth = Math.max(relativeDepth, (byId.get(childId)?.depth || 0) - depth);
+    }
+  }
+  const blocked = new Set([...movingIds, ...descendants]);
+  const parents = new Set(notes.map((note) => parentOf(byId.get(String(note?.id || '')) || note)));
+  /** undefined 表示批量选择来自不同位置，没有共同的当前位置。 */
+  const currentParentId = parents.size === 1 ? [...parents][0] : undefined;
+  const single = movingIds.length === 1 ? byId.get(movingIds[0]) : undefined;
+  const siblings = single ? flat.filter((item) => parentOf(item) === parentOf(single)) : [];
+
+  function plan(targetId: string | null, placement: NoteMovePlacement): NoteMoveTarget | null {
+    const target = targetId ? byId.get(targetId) : undefined;
+    if (!movingIds.length || (targetId && (!target || blocked.has(targetId)))) return null;
+    if (placement !== 'inside' && (!target || target.invalidParent || movingIds.length > 1)) return null;
+    const parentId = placement === 'inside' ? targetId : parentOf(target);
+    const parentDepth = !target ? 0 : placement === 'inside' ? target.depth : target.depth - 1;
+    if (!canMoveNoteSubtreeToDepth(parentDepth, relativeDepth, maxDepth)) return null;
+    if (placement === 'inside' && parentId === currentParentId) return null;
+    if (placement !== 'inside' && single && target && parentOf(single) === parentId && single.isTop === target.isTop) {
+      const offset = siblings.indexOf(target) - siblings.indexOf(single);
+      if (offset === (placement === 'before' ? 1 : -1)) return null;
+    }
+    return {
+      parentId,
+      previousId: placement === 'after' ? targetId : null,
+      nextId: placement === 'before' ? targetId : null,
+      depth: parentDepth + 1,
+    };
+  }
+
+  return { flat, movingIds, moving, descendants, currentParentId, single, plan };
+}

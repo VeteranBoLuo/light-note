@@ -13,11 +13,11 @@
     <template #content>
       <div class="b-datetime-panel">
         <header class="b-datetime-panel__header">
-          <BButton size="small" :title="t('common.previous')" @click="moveMonth(-1)">
+          <BButton size="small" :title="t('common.previous')" :disabled="!canMoveMonth(-1)" @click="moveMonth(-1)">
             <SvgIcon :src="icon.arrow_left" size="16" aria-hidden="true" />
           </BButton>
           <strong>{{ monthLabel }}</strong>
-          <BButton size="small" :title="t('common.next')" @click="moveMonth(1)">
+          <BButton size="small" :title="t('common.next')" :disabled="!canMoveMonth(1)" @click="moveMonth(1)">
             <SvgIcon :src="icon.arrow_right" size="16" aria-hidden="true" />
           </BButton>
         </header>
@@ -30,6 +30,7 @@
             :key="day.key"
             size="small"
             class="b-datetime-day"
+            :disabled="!isSelectable(day.value)"
             :class="{
               'is-outside': !day.currentMonth,
               'is-selected': isSelected(day.value),
@@ -95,7 +96,8 @@
 
         <p v-if="mode === 'range'" class="b-datetime-range-hint">{{ rangeHint }}</p>
         <footer class="b-datetime-panel__footer">
-          <BButton size="small" @click="clearValue">{{ t('common.clear') }}</BButton>
+          <BButton v-if="clearable" size="small" @click="clearValue">{{ t('common.clear') }}</BButton>
+          <span v-else></span>
           <div>
             <BButton size="small" @click="open = false">{{ t('common.cancel') }}</BButton>
             <BButton size="small" type="primary" :disabled="!canApply" @click="applyValue">
@@ -124,12 +126,19 @@
       disabled?: boolean;
       showTime?: boolean;
       startRangeEmpty?: boolean;
+      /** 可选日期范围，YYYY-MM-DD，含首尾两天。 */
+      min?: string;
+      max?: string;
+      clearable?: boolean;
     }>(),
     {
       mode: 'single',
       placeholder: '',
       disabled: false,
       showTime: true,
+      min: '',
+      max: '',
+      clearable: true,
     },
   );
   const value = defineModel<string>('value', { default: '' });
@@ -235,7 +244,9 @@
     const defaultDate = toDatePart(current);
     const defaultHour = String(current.getHours()).padStart(2, '0');
     const defaultMinute = String(current.getMinutes()).padStart(2, '0');
-    draftStartDate.value = start.date || (mode.value === 'range' && props.startRangeEmpty ? '' : defaultDate);
+    draftStartDate.value =
+      start.date ||
+      ((mode.value === 'range' && props.startRangeEmpty) || !isSelectable(defaultDate) ? '' : defaultDate);
     draftStartHour.value = start.hour || defaultHour;
     draftStartMinute.value = normalizeMinute(start.minute || defaultMinute);
     draftEndDate.value = end.date;
@@ -245,8 +256,17 @@
     startMinuteValid.value = true;
     endHourValid.value = true;
     endMinuteValid.value = true;
-    const anchor = parseLocalDate(start.date || defaultDate);
+    const anchor = parseLocalDate(start.date || (props.min > defaultDate ? props.min : defaultDate));
     viewMonth.value = startOfMonth(anchor);
+  }
+
+  function isSelectable(date: string) {
+    return (!props.min || date >= props.min) && (!props.max || date <= props.max);
+  }
+
+  function canMoveMonth(step: number) {
+    const month = toDatePart(new Date(viewMonth.value.getFullYear(), viewMonth.value.getMonth() + step, 1)).slice(0, 7);
+    return (!props.min || month >= props.min.slice(0, 7)) && (!props.max || month <= props.max.slice(0, 7));
   }
 
   function moveMonth(step: number) {
@@ -378,6 +398,7 @@
     width: 100%;
     min-height: var(--ui-control-38, 38px);
     justify-content: flex-start;
+    gap: var(--ui-space-8, 8px);
     overflow: hidden;
     text-align: left;
   }

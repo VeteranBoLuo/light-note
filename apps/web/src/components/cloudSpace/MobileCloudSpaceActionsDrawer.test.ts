@@ -75,7 +75,8 @@ function mountDrawer(props: Record<string, unknown> = {}) {
     locale: 'zh-CN',
     messages: {
       'zh-CN': {
-        common: { back: '返回', close: '关闭', cancel: '取消', delete: '删除', batchActions: '批量操作' },
+        common: { back: '返回', close: '关闭', cancel: '取消', delete: '删除', reName: '重命名', batchActions: '批量操作' },
+        note: { moveThisPage: '移动到…' },
         mobileNavigation: zhCN.mobileNavigation,
         navigation: { resourceCenter: '资源中心', toolbox: '知识工坊' },
         organize: { title: '资源整理' },
@@ -418,7 +419,7 @@ describe('MobileCloudSpaceActionsDrawer', () => {
     host.querySelector<HTMLButtonElement>('.mobile-folder-manager__action')?.click();
     await nextTick();
     [...document.querySelectorAll<HTMLButtonElement>('.b-action-menu__item')]
-      .find((button) => button.textContent?.includes('移动文件夹'))
+      .find((button) => button.textContent?.includes('移动到…'))
       ?.click();
     expect(onMoveFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'folder-1', fullPath: '工作' }));
   });

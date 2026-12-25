@@ -3,8 +3,10 @@ import { deriveScrypt } from './asyncScrypt.js';
 
 export const SHARE_DEFAULT_DAYS = 7;
 export const SHARE_ALLOWED_DAYS = Object.freeze([1, 7, 30]);
+export const SHARE_CUSTOM_MAX_DAYS = 365;
 export const SHARE_MAX_LIMIT = 10000;
 export const SHARE_EVENT_RETENTION_DAYS = 90;
+const DAY_SECONDS = 24 * 60 * 60;
 
 export function createShareToken() {
   return crypto.randomBytes(32).toString('base64url');
@@ -49,13 +51,34 @@ export function normalizeOptionalShareLimit(value, errorCode) {
   return normalized;
 }
 
-export function normalizeBaseShareInput(input = {}) {
-  const expiresInDays = Number(input.expiresInDays ?? SHARE_DEFAULT_DAYS);
-  if (!SHARE_ALLOWED_DAYS.includes(expiresInDays)) {
-    const error = new Error('SHARE_EXPIRY_INVALID');
-    error.code = 'SHARE_EXPIRY_INVALID';
-    throw error;
+function shareExpiryError() {
+  const error = new Error('SHARE_EXPIRY_INVALID');
+  error.code = 'SHARE_EXPIRY_INVALID';
+  return error;
+}
+
+/**
+ * 有效期统一换算成“从现在起的秒数”，由数据库用 NOW() 相加，避免依赖连接时区。
+ * 常用天数传 expiresInDays；自定义到期时间传带时区的 expiresAt，最晚为一年后的当天。
+ */
+export function normalizeShareExpiry(input = {}, now = Date.now()) {
+  if (input.expiresAt === undefined || input.expiresAt === null || input.expiresAt === '') {
+    const expiresInDays = Number(input.expiresInDays ?? SHARE_DEFAULT_DAYS);
+    if (!SHARE_ALLOWED_DAYS.includes(expiresInDays)) throw shareExpiryError();
+    return expiresInDays * DAY_SECONDS;
   }
+  const raw = String(input.expiresAt);
+  const time = /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(raw) ? Date.parse(raw) : Number.NaN;
+  const seconds = Math.ceil((time - now) / 1000);
+  // 选择的是“一年后的今天”当天结束，因此上限比整 365 天多留一天。
+  if (!Number.isFinite(seconds) || seconds < 60 || seconds > (SHARE_CUSTOM_MAX_DAYS + 1) * DAY_SECONDS) {
+    throw shareExpiryError();
+  }
+  return seconds;
+}
+
+export function normalizeBaseShareInput(input = {}) {
+  const expiresInSeconds = normalizeShareExpiry(input);
 
   const description = String(input.description || '').trim();
   if (description.length > 200) {
@@ -71,7 +94,7 @@ export function normalizeBaseShareInput(input = {}) {
     throw error;
   }
 
-  return { description, accessCode, expiresInDays };
+  return { description, accessCode, expiresInSeconds };
 }
 
 export function hashShareVisitorIp(ip, shareId) {

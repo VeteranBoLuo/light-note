@@ -1,41 +1,31 @@
 <template>
-  <BModal
-    :title="t('cloudSpace.moveFileTitle')"
-    :mask-closable="false"
-    :close-disabled="moving"
-    width="min(var(--ui-layout-520, 520px), 88vw)"
-    height="min(var(--ui-layout-620, 620px), 78vh)"
-    @ok="moveFile"
+  <BModalSheet
     v-model:visible="visible"
+    :title="title"
+    height="min(var(--ui-layout-600, 600px), 88vh)"
+    :close-disabled="moving"
+    initial-focus=".tree-picker__search input"
   >
-    <div class="move-file-targets">
-      <strong v-if="selectionScope">{{ selectionScope }}</strong>
-      <BInput v-model:value="folderQuery" :placeholder="t('cloudSpace.searchMoveFolders')" clearable>
-        <template #prefix>
-          <SvgIcon :src="icon.navigation.search" aria-hidden="true" />
-        </template>
-      </BInput>
-      <CloudFolderPicker
-        v-model:selected-id="checkValue"
-        :folders="cloud.folderList"
-        :matching-ids="matchingFolderIds"
-        :top-level-label="t('cloudSpace.unfiledFiles')"
-        :disabled-label="t('cloudSpace.moveFolderTargetDisabled')"
-        :empty-label="t('cloudSpace.noFoldersToManage')"
-        :ariaLabel="t('cloudSpace.moveFileTarget')"
-      />
-    </div>
+    <TreePicker
+      v-model:selected="selected"
+      :nodes="nodes"
+      tone="file"
+      :label="t('cloudSpace.moveFileTarget')"
+      :search-placeholder="t('cloudSpace.searchMoveFolders')"
+      :reveal="[currentFolderId]"
+      :disabled="moving"
+    />
+    <TreeDestination :path="destinationPath" :hint="t('cloudSpace.moveFileTarget')" />
     <template #footer>
-      <div class="move-file-footer">
-        <BSpace>
-          <BButton :disabled="moving" @click="visible = false">{{ t('common.cancel') }}</BButton>
-          <BButton type="primary" :loading="moving" :disabled="targetHidden" @click="moveFile">
-            {{ t('common.confirm') }}
-          </BButton>
-        </BSpace>
-      </div>
+      <BModalActions>
+        <template v-if="selectionScope" #hint>{{ selectionScope }}</template>
+        <BButton type="secondary" :disabled="moving" @click="visible = false">{{ t('common.cancel') }}</BButton>
+        <BButton type="primary" :loading="moving" :disabled="!selected.length" @click="moveFile">
+          {{ t('treePicker.confirmMove') }}
+        </BButton>
+      </BModalActions>
     </template>
-  </BModal>
+  </BModalSheet>
 </template>
 
 <script lang="ts" setup>
@@ -44,35 +34,22 @@
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSpace from '@/components/base/BasicComponents/BSpace.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BModalActions from '@/components/base/BasicComponents/BModal/BModalActions.vue';
+  import BModalSheet from '@/components/base/BasicComponents/BModal/BModalSheet.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
-  import CloudFolderPicker from '@/components/cloudSpace/CloudFolderPicker.vue';
-  import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
-  import icon from '@/config/icon';
+  import TreeDestination from '@/components/treePicker/TreeDestination.vue';
+  import TreePicker from '@/components/treePicker/TreePicker.vue';
+  import { TREE_ROOT_ID } from '@/components/treePicker/treePicker';
   import { cloudSpaceStore } from '@/store';
   import { apiBasePost } from '@/http/request.ts';
   import { recordOperation } from '@/api/commonApi.ts';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
+  import { cloudFolderPath, cloudFolderPickerNodes } from './cloudFolderPicker';
 
   const cloud = cloudSpaceStore();
   const selection = useResourceSelectionStore();
   const moving = ref(false);
-  const checkValue = ref<string | null>(null);
-  const folderQuery = ref('');
-  const matchingFolderIds = computed(() => {
-    const keyword = folderQuery.value.trim().normalize('NFC').toLowerCase();
-    if (!keyword) return undefined;
-    return new Set(
-      cloud.folderList
-        .filter((folder) => folder.name.normalize('NFC').toLowerCase().includes(keyword))
-        .map((folder) => folder.id),
-    );
-  });
-  const targetHidden = computed(
-    () => checkValue.value !== null && matchingFolderIds.value?.has(checkValue.value) === false,
-  );
+  const selected = ref<string[]>([]);
   const { t } = useI18n();
   const props = defineProps({
     selectionScope: { type: String, default: '' },
@@ -83,10 +60,30 @@
     },
   });
   const emit = defineEmits(['moved']);
-  const visible = defineModel('visible');
+  const visible = defineModel<boolean>('visible', { default: false });
+
+  const title = computed(() =>
+    props.files.length === 1
+      ? t('cloudSpace.moveNamedTitle', { name: (props.files[0] as any)?.fileName || '' })
+      : t('cloudSpace.moveFilesTitle', { count: props.files.length }),
+  );
+  /** 所选文件都在同一处时才有“当前位置”；undefined 表示来自不同文件夹。 */
+  const currentFolderId = computed(() => {
+    const ids = new Set(props.files.map((file: any) => String(file?.folderId ?? '').trim() || null));
+    return ids.size === 1 ? [...ids][0] : undefined;
+  });
+  const nodes = computed(() =>
+    visible.value
+      ? cloudFolderPickerNodes(cloud.folderList, t('cloudSpace.unfiledFiles'), (id) =>
+          id === currentFolderId.value ? t('treePicker.current') : '',
+        )
+      : [],
+  );
+  const destinationPath = computed(() => cloudFolderPath(nodes.value, selected.value[0], t('cloudSpace.unfiledFiles')));
 
   async function moveFile() {
-    if (moving.value || targetHidden.value || blockGuestWrite('move-file')) return;
+    const target = selected.value[0];
+    if (moving.value || !target || blockGuestWrite('move-file')) return;
     const operation = props.selectionOperation;
     if (operation && !selection.isCurrent(operation)) return;
     const fileIds = props.files?.map((file: any) => file.id).filter(Boolean) || [];
@@ -95,7 +92,7 @@
     try {
       const response = await apiBasePost(
         '/api/file/associateFile',
-        { folderId: checkValue.value, fileIds },
+        { folderId: target === TREE_ROOT_ID ? null : target, fileIds },
         { silent: true },
       );
       if (operation && !selection.isCurrent(operation)) return;
@@ -144,27 +141,8 @@
   watch(
     () => visible.value,
     (open) => {
-      folderQuery.value = '';
+      selected.value = [];
       if (!open && props.selectionOperation) selection.finish(props.selectionOperation);
-      if (!open || props.files.length === 0) return;
-      const firstFolderId = (props.files[0] as any)?.folderId;
-      checkValue.value = firstFolderId == null || String(firstFolderId).trim() === '' ? null : String(firstFolderId);
     },
   );
 </script>
-
-<style scoped>
-  .move-file-targets {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-    max-height: 100%;
-  }
-
-  .move-file-footer {
-    display: flex;
-    justify-content: flex-end;
-    flex-shrink: 0;
-    padding: 0 var(--ui-space-20, 20px) var(--ui-space-16, 16px);
-  }
-</style>

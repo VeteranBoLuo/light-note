@@ -5,6 +5,7 @@ import {
   hashShareAccessCode,
   hashShareToken,
   normalizeFileShareInput,
+  normalizeShareExpiry,
   verifyShareAccessCode,
 } from './fileSharePolicy.js';
 
@@ -25,13 +26,33 @@ describe('file share policy', () => {
 
   it('defaults to seven days and validates limits and access code shape', () => {
     expect(normalizeFileShareInput({})).toMatchObject({
-      expiresInDays: 7,
+      expiresInSeconds: 7 * 86400,
       maxAccessCount: null,
       maxDownloadCount: null,
     });
     expect(() => normalizeFileShareInput({ expiresInDays: 365 })).toThrow('SHARE_EXPIRY_INVALID');
     expect(() => normalizeFileShareInput({ accessCode: '12' })).toThrow('SHARE_ACCESS_CODE_INVALID');
     expect(() => normalizeFileShareInput({ maxDownloadCount: 0 })).toThrow('SHARE_DOWNLOAD_LIMIT_INVALID');
+  });
+
+  it('自定义到期时间按绝对时刻换算，拒绝过去、超过一年和没有时区的时间', () => {
+    const now = Date.parse('2026-12-25T14:20:00+08:00');
+    expect(normalizeShareExpiry({ expiresAt: '2026-12-26T23:59:00+08:00' }, now)).toBe((33 * 60 + 39) * 60);
+    expect(normalizeShareExpiry({ expiresAt: '2026-12-26T15:59:00.000Z', expiresInDays: 1 }, now)).toBe(
+      (33 * 60 + 39) * 60,
+    );
+    // 一年后的同一天 23:59 可选，再晚一天不行。
+    expect(normalizeShareExpiry({ expiresAt: '2027-12-25T23:59:00+08:00' }, now)).toBeGreaterThan(365 * 86400);
+    for (const expiresAt of [
+      '2027-12-26T23:59:00+08:00',
+      '2026-12-25T14:20:30+08:00',
+      '2026-12-01T00:00:00Z',
+      '2027-01-01 23:59:00',
+      'forever',
+      0,
+    ]) {
+      expect(() => normalizeShareExpiry({ expiresAt }, now)).toThrow('SHARE_EXPIRY_INVALID');
+    }
   });
 
   it('distinguishes revoked, expired, deleted and exhausted shares', () => {

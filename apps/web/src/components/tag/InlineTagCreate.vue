@@ -19,7 +19,7 @@
         :placeholder="t('tagInlineCreate.placeholder')"
         :disabled="submitting"
         @enter="submit"
-        @keydown.esc="collapse"
+        @keydown.esc.stop="collapse"
       />
       <div class="inline-tag-create__actions">
         <b-button
@@ -55,10 +55,9 @@
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import { apiBasePost } from '@/http/request';
   import { blockGuestWrite } from '@/composables/useGuestGuard';
   import { bookmarkStore } from '@/store';
+  import { useTagCreate } from './useTagCreate';
 
   export interface InlineCreatableTag {
     id: string;
@@ -90,7 +89,7 @@
   const { t } = useI18n();
   const bookmark = bookmarkStore();
   const expanded = ref(false);
-  const submitting = ref(false);
+  const { creating: submitting, createTag } = useTagCreate();
   const name = ref('');
   const inputRef = ref<InstanceType<typeof BInput> | null>(null);
 
@@ -129,31 +128,12 @@
       return;
     }
 
-    submitting.value = true;
-    try {
-      const res = await apiBasePost('/api/bookmark/addTag', { name: trimmed });
-      if (res.status === 200 && res.data?.id) {
-        emit('created', { id: String(res.data.id), name: trimmed });
-        expanded.value = false;
-        name.value = '';
-        return;
-      }
-      /*
-       * 并发创建或本地列表过期时仍会撞重名。后端把错误码拼进了 msg
-       * （`'服务器内部错误: ' + error.message`），只能包含匹配；
-       * 认出来就交给父组件刷新列表，别让用户对着一句「服务器内部错误」发愣。
-       */
-      if (String(res.msg || '').includes('TAG_DUPLICATE')) {
-        message.warning(t('tagInlineCreate.duplicate'));
-        emit('stale');
-        return;
-      }
-      message.error(t('tagInlineCreate.failed'));
-    } catch (error) {
-      console.error('内联创建标签失败:', error);
-      message.error(t('tagInlineCreate.failed'));
-    } finally {
-      submitting.value = false;
+    const created = await createTag(trimmed);
+    if (created === 'duplicate') emit('stale');
+    else if (created) {
+      emit('created', created);
+      expanded.value = false;
+      name.value = '';
     }
   }
 

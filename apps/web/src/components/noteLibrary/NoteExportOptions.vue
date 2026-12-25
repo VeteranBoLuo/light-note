@@ -1,42 +1,23 @@
 <template>
   <div class="note-export-options" :class="{ 'is-mobile': mobile }" :aria-busy="busy">
-    <div class="export-settings">
-      <div class="export-field export-method-field">
-        <span class="export-label">{{ t('noteExportSettings.packaging') }}</span>
-        <BTabs
-          v-model:active-tab="packaging"
-          :options="methods"
-          variant="segment"
-          class="export-methods"
-          :inert="busy || undefined"
-          :aria-disabled="busy || undefined"
-          :aria-label="t('noteExportSettings.packaging')"
-        />
-      </div>
-      <div class="export-field export-format-field">
-        <label class="export-label" :for="formatId">{{ t('noteExportSettings.format') }}</label>
-        <BSelect
-          variant="row"
-          :leading-icon="icon.resource.file"
-          :id="formatId"
-          v-model:value="format"
-          :disabled="busy"
-          :options="formats"
-          :aria-label="t('noteExportSettings.format')"
-        />
-      </div>
+    <div class="export-field">
+      <strong>{{ t('noteExportSettings.packaging') }}</strong>
+      <BRadio
+        v-model:value="packaging"
+        variant="segment"
+        block
+        :options="methods"
+        :disabled="busy"
+        :aria-label="t('noteExportSettings.packaging')"
+      />
     </div>
-    <p class="export-muted export-summary" role="status">{{
-      settings.packaging === 'merged'
-        ? t('noteExportSettings.mergedHint', {
-            count: notes.length,
-            format: format === 'markdown' ? 'Markdown' : format.toUpperCase(),
-          })
-        : t('noteExportSettings.archiveHint', { count: notes.length })
-    }}</p>
+    <div class="export-field">
+      <strong>{{ t('noteExportSettings.format') }}</strong>
+      <NoteExportFormats v-model="format" :formats="formats" :disabled="busy" />
+    </div>
     <template v-if="settings.packaging === 'merged'">
       <div class="export-field export-name-field">
-        <label class="export-label" :for="nameId">{{ t('noteExportSettings.exportName') }}</label>
+        <label :for="nameId">{{ t('noteExportSettings.exportName') }}</label>
         <BInput
           :id="nameId"
           :value="settings.exportName"
@@ -44,7 +25,6 @@
           :disabled="busy"
           @update:value="updateTitleSettings({ exportName: String($event ?? '') })"
         />
-        <span class="export-muted">{{ t('noteExportSettings.nameHint') }}</span>
       </div>
       <div class="export-title-options">
         <BCheckbox
@@ -64,7 +44,7 @@
       </div>
       <p v-if="drawings.length" class="export-error" role="alert">{{
         t('noteExportSettings.drawingBlocked', {
-          titles: drawings.map((n) => n.title || t('noteExportSettings.unnamed')).join('、'),
+          titles: drawings.map((n) => n.title || t('noteExportSettings.unnamed')).join(locale.startsWith('zh') ? '、' : ', '),
         })
       }}</p>
       <div class="export-order-heading">
@@ -95,7 +75,6 @@
           </BTooltip>
         </div>
       </div>
-      <p class="export-muted export-order-hint">{{ t('noteExportSettings.orderHint') }}</p>
       <VueDraggable
         v-model="orderedNotes"
         :disabled="busy"
@@ -150,10 +129,8 @@
         </div>
       </VueDraggable>
     </template>
-    <p class="export-muted export-format-hint">{{
-      t(
-        `noteExportSettings.${format === 'original' ? 'originalHint' : format === 'markdown' ? 'markdownHint' : format === 'pdf' ? 'pdfHint' : 'linksHint'}`,
-      )
+    <p v-else-if="drawings.length && format !== 'original'" class="export-notice" role="status">{{
+      t('noteExportSettings.drawingSkipped', { count: drawings.length })
     }}</p>
   </div>
 </template>
@@ -162,24 +139,23 @@
   import { useI18n } from 'vue-i18n';
   import { VueDraggable } from 'vue-draggable-plus';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BTabs from '@/components/base/BasicComponents/BTabs.vue';
+  import BRadio from '@/components/base/BasicComponents/BRadio.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
+  import NoteExportFormats from './transfer/NoteExportFormats.vue';
   import {
     noteExportFormat,
     type BatchExportNote,
-    type NoteBatchExportMode,
+    type NoteExportCard,
     type NoteExportSettings,
   } from '@/utils/noteBatchExport';
   const props = defineProps<{ notes: BatchExportNote[]; busy?: boolean }>();
   const settings = defineModel<NoteExportSettings>({ required: true });
-  const { t } = useI18n();
-  const formatId = useId();
+  const { t, locale } = useI18n();
   const nameId = useId();
   function updateTitleSettings(
     value: Partial<Pick<NoteExportSettings, 'exportName' | 'showDocumentTitle' | 'keepNoteTitles'>>,
@@ -187,17 +163,17 @@
     if (!props.busy) settings.value = { ...settings.value, ...value };
   }
   const mobile = useMobileLayout();
-  const methods = computed(() => ['archive', 'merged'].map((key) => ({ key, label: t(`noteExportSettings.${key}`) })));
+  const methods = computed(() => ['archive', 'merged'].map((value) => ({ value, label: t(`noteExportSettings.${value}`) })));
   const packaging = computed({
     get: () => settings.value.packaging,
-    set: (value: string) => {
+    set: (value: string | number) => {
       if (!props.busy && (value === 'archive' || value === 'merged'))
         settings.value = { ...settings.value, packaging: value };
     },
   });
   const format = computed({
-    get: () => noteExportFormat(settings.value),
-    set: (value: NoteBatchExportMode) => {
+    get: (): NoteExportCard => noteExportFormat(settings.value),
+    set: (value: NoteExportCard) => {
       if (props.busy || (settings.value.packaging === 'merged' && value === 'original')) return;
       settings.value = {
         ...settings.value,
@@ -205,12 +181,9 @@
       };
     },
   });
-  const formats = computed(() => [
-    ...(settings.value.packaging === 'archive' ? [{ label: t('noteExportSettings.original'), value: 'original' }] : []),
-    { label: 'HTML', value: 'html' },
-    { label: 'Markdown', value: 'markdown' },
-    { label: 'PDF', value: 'pdf' },
-  ]);
+  const formats = computed<NoteExportCard[]>(() =>
+    settings.value.packaging === 'merged' ? ['pdf', 'html', 'markdown'] : ['pdf', 'html', 'markdown', 'original'],
+  );
   const drawings = computed(() => props.notes.filter((n) => n.type === 'drawing'));
   const orderedNotes = computed({
     get: () => {
@@ -232,86 +205,21 @@
 </script>
 <style scoped lang="less">
   .note-export-options {
-    --export-control-height: var(--ui-control-38, 38px);
     display: flex;
     flex-direction: column;
     gap: var(--ui-space-16, 16px);
     min-width: 0;
     color: var(--text-color);
   }
-  .export-settings {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ui-space-20, 20px);
-  }
   .export-field {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-9, 9px);
+    gap: var(--ui-space-8, 8px);
     min-width: 0;
+    font-size: var(--ui-font-13, 13px);
   }
-  .export-method-field {
-    flex: 1;
-  }
-  .export-format-field {
-    flex: 0 0 var(--ui-layout-160, 160px);
-  }
-  .export-label {
+  .export-field label {
     color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.5;
-  }
-  .export-methods.tab-container.is-segment {
-    height: var(--export-control-height);
-    box-sizing: border-box;
-    border: 1px solid var(--surface-border-color);
-    border-radius: 8px;
-    padding: var(--ui-space-3, 3px);
-    gap: var(--ui-space-3, 3px);
-    background: var(--primary-btn-bg-color);
-  }
-  .export-methods.tab-container.is-segment :deep(.tab) {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    min-width: 0;
-    min-height: 0;
-    height: 100%;
-    padding: 0 var(--ui-space-8, 8px);
-    border: 1px solid transparent;
-    border-radius: 5px;
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.3;
-    text-align: center;
-    background: transparent;
-    box-shadow: none;
-  }
-  .export-methods.tab-container.is-segment :deep(.tab.is-active) {
-    color: var(--primary-color);
-    border-color: var(--surface-border-color);
-    background: var(--background-color);
-    box-shadow: none;
-  }
-  .export-methods[aria-disabled='true'] {
-    pointer-events: none;
-    opacity: 0.55;
-  }
-  .export-format-field :deep(.select-trigger) {
-    box-sizing: border-box;
-    height: var(--export-control-height);
-    min-height: var(--export-control-height);
-    border: 1px solid var(--surface-border-color);
-    border-radius: 8px;
-    font-size: var(--ui-font-13, 13px);
-  }
-  .export-name-field :deep(.b-input) {
-    height: var(--export-control-height);
-    box-sizing: border-box;
-    border-radius: 8px;
-    border: 1px solid var(--surface-border-color);
-    font-size: var(--ui-font-13, 13px);
   }
   .export-title-options {
     display: flex;
@@ -325,15 +233,6 @@
   }
   .is-mobile .export-title-options :deep(.b-checkbox) {
     min-height: 44px;
-  }
-  .export-muted {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-12, 12px);
-    line-height: 1.65;
-  }
-  .export-summary {
-    margin-top: calc(-1 * var(--ui-space-4, 4px));
   }
   .export-order-heading {
     display: flex;
@@ -358,10 +257,6 @@
     align-items: center;
     gap: var(--ui-space-2, 2px);
     flex-shrink: 0;
-  }
-  .export-order-hint {
-    margin-top: calc(-1 * var(--ui-space-16, 16px));
-    padding-right: var(--ui-space-78, 78px);
   }
   .export-order {
     border-top: 1px solid var(--surface-border-color);
@@ -443,9 +338,6 @@
   .export-row-chosen {
     background: var(--primary-btn-bg-color);
   }
-  .export-format-hint {
-    padding-top: var(--ui-space-2, 2px);
-  }
   .export-error {
     margin: 0;
     font-size: var(--ui-font-13, 13px);
@@ -453,16 +345,11 @@
     color: var(--error-color);
     overflow-wrap: anywhere;
   }
-  .is-mobile {
-    --export-control-height: 44px;
-  }
-  .is-mobile .export-settings {
-    flex-direction: column;
-    gap: 14px;
-  }
-  .is-mobile .export-field {
-    width: 100%;
-    flex: auto;
+  .export-notice {
+    margin: 0;
+    color: var(--desc-color);
+    font-size: var(--ui-font-13, 13px);
+    line-height: 1.6;
   }
   .is-mobile .export-row {
     gap: 4px;
@@ -478,8 +365,5 @@
   .is-mobile .export-icon-action {
     width: 44px;
     height: 44px;
-  }
-  .is-mobile .export-order-hint {
-    padding-right: 94px;
   }
 </style>

@@ -6,6 +6,7 @@ import {
   hashShareVisitorIp,
   normalizeBaseShareInput,
   normalizeOptionalShareLimit,
+  normalizeShareExpiry,
   verifyShareAccessCode,
 } from './sharePolicy.js';
 
@@ -16,6 +17,7 @@ export {
   hashShareAccessCode,
   hashShareToken,
   hashShareVisitorIp,
+  normalizeShareExpiry,
   verifyShareAccessCode,
 };
 

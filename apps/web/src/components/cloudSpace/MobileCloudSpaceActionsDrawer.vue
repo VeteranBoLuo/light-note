@@ -230,6 +230,7 @@
   import CloudFileScopeControl from './CloudFileScopeControl.vue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import type { CloudFolderNode } from '@/types/cloudFolder';
   import { flattenCloudFolderTree, normalizeCloudFolderList } from '@/utils/cloudFolderTree';
   import {
@@ -466,27 +467,14 @@
   }
 
   function folderActionItems(folder: CloudFolderNode): BActionMenuItem[] {
-    return [
-      {
-        key: 'new-child',
-        label: t('cloudSpace.newSubfolder'),
-        icon: icon.common.plus,
-        disabled: folder.depth >= props.maxDepth,
-      },
-      ...(props.canManageTags
-        ? [{ key: 'tags', label: t('cloudSpace.folderTagsAction'), icon: icon.resource.tag }]
-        : []),
-      { key: 'move', label: t('cloudSpace.moveFolder'), icon: icon.noteTree.move },
-      { key: 'rename', label: t('cloudSpace.renameFolder'), icon: icon.table_edit },
-      { key: 'folder-actions-divider', divider: true },
-      {
-        key: 'clear-files',
-        label: t('cloudSpace.clearFolderFilesAction'),
-        icon: icon.table_delete,
-        danger: true,
-      },
-      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-    ];
+    return resourceActionMenu(t, {
+      rename: true,
+      tags: props.canManageTags && { label: t('cloudSpace.folderTagsAction') },
+      move: true,
+      createChild: { key: 'new-child', label: t('cloudSpace.newSubfolder'), disabled: folder.depth >= props.maxDepth },
+      clearFiles: { key: 'clear-files' },
+      delete: true,
+    });
   }
 
   function handleFolderAction(action: string, folder: CloudFolderNode) {

@@ -17,20 +17,16 @@ vi.mock('@/components/base/BasicComponents/BMessage/BMessage', () => ({
 vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
   default: { name: 'SvgIconStub', template: '<i aria-hidden="true" />' },
 }));
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', async () => {
+vi.mock('@/components/base/BasicComponents/BModal/BModalSheet.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return {
     default: defineComponent({
-      name: 'BModalStub',
-      props: { visible: Boolean },
-      emits: ['ok'],
-      setup(props, { emit, slots }) {
+      name: 'BModalSheetStub',
+      props: { visible: Boolean, title: String },
+      setup(props, { slots }) {
         return () =>
           props.visible
-            ? h('section', { class: 'modal-stub' }, [
-                slots.default?.(),
-                h('button', { class: 'modal-ok', onClick: () => emit('ok') }, 'ok'),
-              ])
+            ? h('section', { class: 'modal-stub' }, [h('h2', props.title), slots.default?.(), slots.footer?.()])
             : null;
       },
     }),
@@ -38,6 +34,11 @@ vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', async () => {
 });
 
 import NoteAttachPagesModal from './NoteAttachPagesModal.vue';
+
+const row = (host: HTMLElement, text: string) =>
+  [...host.querySelectorAll<HTMLElement>('.tree-picker__row')].find((item) => item.textContent?.includes(text))!;
+const target = (host: HTMLElement, text: string) => row(host, text).querySelector<HTMLElement>('.tree-picker__target')!;
+const primary = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.b-modal-actions .primary_btn')!;
 
 async function flushUi() {
   await Promise.resolve();
@@ -129,12 +130,16 @@ describe('NoteAttachPagesModal', () => {
     cleanup = () => app.unmount();
     await flushUi();
 
-    const rows = [...host.querySelectorAll<HTMLButtonElement>('.note-attach-row')];
-    expect(rows.find((row) => row.textContent?.includes('目标目录'))?.disabled).toBe(true);
-    expect(rows.find((row) => row.textContent?.includes('已有子页面'))?.disabled).toBe(true);
-    rows.find((row) => row.textContent?.includes('待关联页面'))!.click();
+    expect(host.querySelector('h2')?.textContent).toBe('添加页面到「目标目录」');
+    expect(target(host, '目标目录').getAttribute('aria-disabled')).toBe('true');
+    host.querySelector<HTMLButtonElement>('.tree-picker__toggle[aria-expanded]')!.click();
     await nextTick();
-    host.querySelector<HTMLButtonElement>('.modal-ok')!.click();
+    expect(target(host, '已有子页面').getAttribute('aria-disabled')).toBe('true');
+    expect(primary(host).disabled).toBe(true);
+    target(host, '待关联页面').click();
+    await nextTick();
+    expect(primary(host).textContent).toContain('添加 1 篇');
+    primary(host).click();
     await flushUi();
 
     expect(attached).toHaveBeenCalledWith({ affectedCount: 1 });

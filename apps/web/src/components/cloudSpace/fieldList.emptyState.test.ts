@@ -29,7 +29,7 @@ describe('cloud file empty state layout', () => {
 
   it('移动端文件操作抽屉只提供当前文件的模块 AI，不进入全局助手', () => {
     const mobileActionsSource = source.match(
-      /function fileActions\(file: any\): MobilePageActionItem\[\] \{([\s\S]*?)\n  \}/,
+      /function fileActions\(file: any\): BActionMenuItem\[\] \{([\s\S]*?)\n  \}/,
     )?.[1];
     const mobileHandlerSource = source.match(
       /function handleFileAction\(file: any, key: string\) \{([\s\S]*?)\n  \}/,
@@ -46,7 +46,7 @@ describe('cloud file empty state layout', () => {
   });
 
   it('桌面卡片与列表的更多菜单都复用单文件分析能力，并按文件支持范围显示', () => {
-    expect(source.match(/:items="desktopFileActions\(item\)"/g)).toHaveLength(4);
+    expect(source.match(/:items="fileActions\(item\)"/g)).toHaveLength(4);
     expect(source).toContain('isAiDocumentFileNameSupported(file.fileName)');
     expect(source).toContain("label: t('cloudSpace.aiUseFile')");
     expect(source).toContain('handleFileAction(mobileActionFile.value, action.key)');

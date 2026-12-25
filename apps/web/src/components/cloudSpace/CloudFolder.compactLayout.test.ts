@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 const componentRoot = resolve(process.cwd(), 'src/components/cloudSpace');
 const desktopSource = readFileSync(resolve(componentRoot, 'CloudFolder.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
 const mobileSource = readFileSync(resolve(componentRoot, 'MobileCloudFolderDrawer.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
-const pickerSource = readFileSync(resolve(componentRoot, 'CloudFolderPicker.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
 const moveFileSource = readFileSync(resolve(componentRoot, 'MoveFile.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
 const fileListSource = readFileSync(resolve(componentRoot, 'fieldList.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
 const pageSource = readFileSync(resolve(process.cwd(), 'src/view/cloudSpace/cloudSpace.vue'), 'utf8').replace(/var\(--ui-(?:space|control|layout|font|card)-\d+, (\d+px)\)/g, '$1');
@@ -23,7 +22,6 @@ describe('云空间目录树紧凑布局', () => {
     expect(desktopSource).not.toContain('cloud-folder-row__root-marker');
     expect(desktopSource).not.toContain('cloud-folder-row__current-check');
     expect(mobileSource).not.toContain('mobile-cloud-folder-drawer__check');
-    expect(pickerSource).not.toContain('cloud-folder-picker__check');
     expect(desktopSource).not.toContain('position: absolute;\n    left: calc(4px');
     expect(desktopSource).not.toContain('.folder-list.is-tree-mode .cloud-folder-row--all');
     expect(desktopSource).toContain('(var(--cloud-folder-depth, 1) - 1) * 16px');
@@ -72,7 +70,7 @@ describe('云空间目录树紧凑布局', () => {
   it('文件夹操作在桌面和中宽布局均可通过悬停或右键打开，拖拽支持跨层排序、移入和返回第一层', () => {
     expect(desktopSource).toContain("const folderMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu']");
     expect(desktopSource).not.toContain('class="cloud-folder-row__actions"');
-    expect(desktopSource).toContain("{ key: 'move', label: t('cloudSpace.moveFolder'), icon: icon.noteTree.move }");
+    expect(desktopSource).toMatch(/resourceActionMenu\(t, \{[\s\S]*?move: true,/);
     expect(desktopSource).not.toContain(':disabled="!bookmark.isDesktop');
     expect(desktopSource).toContain(':draggable="!bookmark.isTouchDevice"');
     expect(desktopSource).not.toContain(':draggable="bookmark.isDesktop"');

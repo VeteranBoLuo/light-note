@@ -1,5 +1,6 @@
 import { apiBasePost, type ApiResponse } from '@/http/request';
 import { copyTextToClipboard } from '@/utils/clipboard';
+import type { ShareExpiryInput } from '@/utils/shareExpiry';
 
 const NOTE_SHARE_SESSION_KEY = 'light-note:note-share-reading-session';
 const NOTE_SHARE_OWNER_LINKS_KEY = 'light-note:note-share-owner-links';
@@ -98,13 +99,12 @@ export function saveNoteShareSessionTicket(token: string, accessTicket: string, 
 
 export type NoteShareScope = 'single' | 'subtree';
 
-export interface NoteShareInput {
+export type NoteShareInput = ShareExpiryInput & {
   scopeType: NoteShareScope;
   description?: string;
-  expiresInDays?: 1 | 7 | 30;
   accessCode?: string;
   maxAccessCount?: number | null;
-}
+};
 
 export interface NoteShareRecord {
   canCopy: boolean;
@@ -185,7 +185,7 @@ export async function copyNoteShareUrl(token: string, pageId?: string) {
 }
 
 export async function createNoteShare(rootNoteId: string, input: NoteShareInput) {
-  return requireSuccess<{ id: string; token: string; scopeType: NoteShareScope; expiresInDays: number }>(
+  return requireSuccess<{ id: string; token: string; scopeType: NoteShareScope }>(
     await apiBasePost('/api/note/share/create', { rootNoteId, ...input }, { silent: true }),
     'NOTE_SHARE_CREATE_FAILED',
   );
@@ -196,9 +196,9 @@ export interface NoteShareCursor {
   id: string;
 }
 
-export async function listNoteShares(rootNoteId: string, trashedNotes: boolean, cursor: NoteShareCursor | null) {
+export async function listNoteShares(rootNoteId: string, cursor: NoteShareCursor | null) {
   return requireSuccess<{ items: NoteShareRecord[]; nextCursor: NoteShareCursor | null }>(
-    await apiBasePost('/api/note/share/list', { rootNoteId, trashedNotes, paged: true, cursor }, { silent: true }),
+    await apiBasePost('/api/note/share/list', { rootNoteId, paged: true, cursor }, { silent: true }),
     'NOTE_SHARE_LIST_FAILED',
   );
 }
@@ -224,9 +224,24 @@ export async function deleteNoteShare(shareId: string) {
   );
 }
 
-export async function rotateNoteShare(shareId: string, input: NoteShareInput) {
+export async function clearInactiveNoteShares(rootNoteId: string) {
+  requireSuccess(
+    await apiBasePost('/api/note/share/clear-inactive', { rootNoteId }, { silent: true }),
+    'NOTE_SHARE_CLEAR_FAILED',
+  );
+}
+
+export async function updateNoteShareExpiry(shareId: string, expiry: ShareExpiryInput) {
+  requireSuccess(
+    await apiBasePost('/api/note/share/expiry', { shareId, ...expiry }, { silent: true }),
+    'NOTE_SHARE_EXPIRY_FAILED',
+  );
+}
+
+/** 换新链接沿用原来的范围、有效期、访问码和次数限制，旧链接立即失效。 */
+export async function rotateNoteShare(shareId: string) {
   return requireSuccess<{ id: string; token: string; replacedShareId: string }>(
-    await apiBasePost('/api/note/share/rotate', { shareId, ...input }, { silent: true }),
+    await apiBasePost('/api/note/share/rotate', { shareId, keepSettings: true }, { silent: true }),
     'NOTE_SHARE_ROTATE_FAILED',
   );
 }

@@ -254,6 +254,8 @@ declare(ADMIN_POLICIES.ACCOUNT_WRITE, 'note', [
   ['POST', '/note/share/create'],
   ['POST', '/note/share/revoke'],
   ['POST', '/note/share/delete'],
+  ['POST', '/note/share/clear-inactive'],
+  ['POST', '/note/share/expiry'],
   ['POST', '/note/share/copy'],
   ['POST', '/note/share/rotate'],
 ]);
@@ -307,6 +309,9 @@ declare(ADMIN_POLICIES.CONTENT_WRITE, 'file', [
   ['POST', '/file/updateFileTags'],
   ['POST', '/file/share/create'],
   ['POST', '/file/share/revoke'],
+  ['POST', '/file/share/delete'],
+  ['POST', '/file/share/clear-inactive'],
+  ['POST', '/file/share/expiry'],
   ['POST', '/file/share/rotate'],
 ]);
 

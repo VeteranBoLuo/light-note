@@ -32,6 +32,8 @@
         @move="forwardPageAction('move', $event)"
         @rename="forwardPageAction('rename', $event)"
         @share="forwardPageAction('share', $event)"
+        @import="forwardPageAction('import', $event)"
+        @export="forwardPageAction('export', $event)"
         @delete="forwardPageAction('delete', $event)"
       />
       <Catalog
@@ -55,6 +57,8 @@
   import NoteMobilePageLevelList from './NoteMobilePageLevelList.vue';
   import type { NoteTreeItem } from '@/types/noteTree';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
+
+  type PageAction = 'create' | 'attach' | 'toggleTop' | 'move' | 'rename' | 'share' | 'import' | 'export' | 'delete';
 
   const props = withDefaults(
     defineProps<{
@@ -80,7 +84,7 @@
     (event: 'update:open', value: boolean): void;
     (event: 'openPage', id: string): void;
     (event: 'markdownHeadingClick', index: number): void;
-    (event: 'create' | 'attach' | 'toggleTop' | 'move' | 'rename' | 'share' | 'delete', node: NoteTreeItem): void;
+    (event: PageAction, node: NoteTreeItem): void;
   }>();
   const { t } = useI18n();
   const activeTab = ref<'pages' | 'outline'>(props.initialTab);
@@ -96,10 +100,7 @@
     );
   }
 
-  async function forwardPageAction(
-    action: 'create' | 'attach' | 'toggleTop' | 'move' | 'rename' | 'share' | 'delete',
-    node: NoteTreeItem,
-  ) {
+  async function forwardPageAction(action: PageAction, node: NoteTreeItem) {
     await closeCurrentMobileOverlayThen(
       () => emit('update:open', false),
       () => emit(action, node),

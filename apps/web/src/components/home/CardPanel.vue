@@ -228,6 +228,7 @@
   import { useInboxEnqueue } from '@/composables/useInboxEnqueue';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import {
@@ -411,18 +412,7 @@
   const snapId = ref('');
   const actionsOpen = ref(false);
   const activeItem = ref<BookmarkInterface>();
-  const actions = computed(() =>
-    activeItem.value
-      ? menuFor(activeItem.value)
-          .filter((action) => !action.divider)
-          .map((action) => ({
-            ...action,
-            label: action.label || '',
-            primary: action.key === 'snapshot',
-            dividerBefore: action.danger,
-          }))
-      : [],
-  );
+  const actions = computed(() => (activeItem.value ? toMobilePageActions(menuFor(activeItem.value)) : []));
   function showActions(item: BookmarkInterface) {
     activeItem.value = item;
     actionsOpen.value = true;
@@ -433,31 +423,16 @@
   }
 
   function menuFor(item: BookmarkInterface) {
-    return [
-      {
-        key: 'snapshot',
-        label: t('bookmarkMg.' + archiveLabelKey(item)),
-        icon: item.hasSummary ? icon.ai.summary : icon.bookmarkManage.snapshot,
-      },
-      {
-        key: 'toggleTop',
-        label: item.isTop ? t('common.unpin') : t('common.pin'),
-        icon: item.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-      },
-      { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      { key: 'copyLink', label: t('common.copyLink'), icon: icon.cloudSpace.preview.copy },
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
-      { key: 'analyzeBookmark', label: t('bookmarkMg.aiUseBookmark'), icon: icon.ai.summary },
-      {
-        key: 'toggleInbox',
-        label: item.isPending ? t('inbox.removeExisting') : t('inbox.addExisting'),
-        icon: icon.contextMenu.inbox,
-      },
-      { key: 'bookmark-actions-divider', divider: true },
-      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-    ];
+    return resourceActionMenu(t, {
+      pin: { key: 'toggleTop', active: item.isTop },
+      edit: true,
+      ask: { key: 'analyzeBookmark', label: t('bookmarkMg.aiUseBookmark') },
+      joinProject: canJoinProject.value,
+      inbox: { key: 'toggleInbox', active: item.isPending },
+      archive: { key: 'snapshot', label: t('bookmarkMg.' + archiveLabelKey(item)) },
+      copyLink: true,
+      trash: { key: 'delete' },
+    });
   }
 
   function rightMenuClick(action: string, item: any) {

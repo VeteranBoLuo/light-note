@@ -1,5 +1,7 @@
+import type { NoteTreeItem } from '@/types/noteTree';
 import { describe, expect, it } from 'vitest';
 import {
+  createNoteMovePlanner,
   canMoveNoteSubtreeToDepth,
   collectNoteDescendantIds,
   collectVisibleNoteTreeItems,
@@ -135,5 +137,42 @@ describe('noteTree 前端纯函数', () => {
     expect(hasMeaningfulNoteContent('   \n\t', 'markdown')).toBe(false);
     expect(hasMeaningfulNoteContent('## 标题', 'markdown')).toBe(true);
     expect(hasMeaningfulNoteContent('{invalid drawing', 'drawing')).toBe(true);
+  });
+});
+
+describe('页面移动规则', () => {
+  const page = (id: string, parentId: string | null, children: NoteTreeItem[] = [], isTop = false) =>
+    ({ id, parentId, title: id, childCount: children.length, hasChildren: !!children.length, isTop, sort: 0, children }) as NoteTreeItem;
+  const tree = [page('p', null, [page('p1', 'p'), page('p2', 'p', [page('p21', 'p2')])]), page('q', null, [], true), page('r', null)];
+
+  it('排除自身分支、当前位置和没有变化的顺序', () => {
+    const { plan, descendants, currentParentId } = createNoteMovePlanner(tree, [{ id: 'p2' }], 8);
+    expect([...descendants]).toEqual(['p21']);
+    expect(currentParentId).toBe('p');
+    expect(plan('p2', 'inside')).toBeNull();
+    expect(plan('p21', 'before')).toBeNull();
+    // 留在原父级不带锚点会被排到末尾，因此不作为可选位置。
+    expect(plan('p', 'inside')).toBeNull();
+    expect(plan('p1', 'after')).toBeNull();
+    expect(plan('p1', 'before')).toEqual({ parentId: 'p', previousId: null, nextId: 'p1', depth: 2 });
+    expect(plan(null, 'inside')).toEqual({ parentId: null, previousId: null, nextId: null, depth: 1 });
+    expect(plan('q', 'inside')?.depth).toBe(2);
+  });
+
+  it('按整棵子树判断层级上限；相邻但会改变置顶状态时仍可移动', () => {
+    const { plan } = createNoteMovePlanner(tree, [{ id: 'p2' }], 2);
+    expect(plan('r', 'inside')).toBeNull();
+    expect(plan('r', 'after')?.depth).toBe(1);
+    expect(createNoteMovePlanner(tree, [{ id: 'r' }], 8).plan('q', 'after')).toMatchObject({ previousId: 'q' });
+  });
+
+  it('批量只能移入；来自不同位置时没有当前位置', () => {
+    const same = createNoteMovePlanner(tree, [{ id: 'q' }, { id: 'r' }], 8);
+    expect(same.plan(null, 'inside')).toBeNull();
+    expect(same.plan('p', 'before')).toBeNull();
+    expect(same.plan('p', 'inside')?.parentId).toBe('p');
+    const mixed = createNoteMovePlanner(tree, [{ id: 'q' }, { id: 'p1' }], 8);
+    expect(mixed.currentParentId).toBeUndefined();
+    expect(mixed.plan(null, 'inside')?.parentId).toBeNull();
   });
 });

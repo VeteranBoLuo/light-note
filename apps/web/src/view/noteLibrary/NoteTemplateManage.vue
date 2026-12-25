@@ -214,7 +214,7 @@
   const editorRef = ref<{ resetBaseline: () => void } | null>(null);
   const limitReached = computed(() => templates.value.length >= NOTE_TEMPLATE_LIMIT);
   const mobileActions = computed<MobilePageActionItem[]>(() => [
-    { key: 'edit', label: t('common.edit'), icon: icon.card_edit },
+    { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
     {
       key: 'duplicate',
       label: t('note.templateManager.duplicate'),
@@ -222,7 +222,7 @@
       disabled: limitReached.value,
       loading: duplicating.value,
     },
-    { key: 'delete', label: t('common.delete'), icon: icon.noteDetail.delete, danger: true, dividerBefore: true },
+    { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true, dividerBefore: true },
   ]);
   const desktopMenuItems = computed<BActionMenuItem[]>(() =>
     mobileActions.value

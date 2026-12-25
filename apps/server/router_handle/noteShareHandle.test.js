@@ -32,7 +32,17 @@ vi.mock('../util/services/noteShareService.js', () => {
   };
 });
 
-const { getNoteShareImage, getNoteSharePage, deleteNoteShare, copyOwnerNoteShare, rotateNoteShare, listNoteShares, resolveNoteShare } = await import('./noteShareHandle.js');
+const {
+  clearInactiveNoteShares,
+  copyOwnerNoteShare,
+  deleteNoteShare,
+  getNoteShareImage,
+  getNoteSharePage,
+  listNoteShares,
+  resolveNoteShare,
+  rotateNoteShare,
+  updateNoteShareExpiry,
+} = await import('./noteShareHandle.js');
 
 function mockRes() {
   const res = { headers: new Map(), body: null };
@@ -91,7 +101,80 @@ describe('owner share deletion', () => {
   });
 });
 
+describe('owner share expiry', () => {
+  const request = (body = {}) => ({
+    user: { id: 'owner-1' },
+    body: { shareId: 'share-1', expiresInDays: 30, ...body },
+    headers: {},
+  });
+
+  it.each([
+    ['active', {}, true],
+    ['expired', { expires_at: new Date(0) }, true],
+    ['revoked', { status: 'revoked', revoked_at: new Date() }, false],
+    ['access_limit_reached', { access_count: 2, max_access_count: 2 }, false],
+    ['expired and exhausted', { expires_at: new Date(0), access_count: 2, max_access_count: 2 }, false],
+    ['note_unavailable', { root_del_flag: 1 }, false],
+  ])('%s：仅有效或单纯过期的链接可以改有效期', async (_state, changes, allowed) => {
+    vi.clearAllMocks();
+    mocks.connection.query.mockResolvedValueOnce([[activeShareRow(changes)]]).mockResolvedValue([{ affectedRows: 1 }]);
+    const res = mockRes();
+    await updateNoteShareExpiry(request(), res);
+    expect(mocks.connection.query.mock.calls[0]).toEqual([expect.stringContaining('FOR UPDATE'), ['share-1', 'owner-1']]);
+    expect(res.body.status).toBe(allowed ? 200 : 409);
+    const update = mocks.connection.query.mock.calls.find(([sql]) => sql.startsWith('UPDATE note_shares SET expires_at'));
+    expect(update?.[1]).toEqual(allowed ? [30 * 86400, 'share-1'] : undefined);
+    expect(mocks.connection[allowed ? 'commit' : 'rollback']).toHaveBeenCalledOnce();
+  });
+
+  it('有效期不合法时不占用数据库连接', async () => {
+    vi.clearAllMocks();
+    const res = mockRes();
+    await updateNoteShareExpiry(request({ expiresAt: '2000-01-01T00:00:00Z' }), res);
+    expect(res.body).toMatchObject({ status: 400, data: { errorCode: 'SHARE_EXPIRY_INVALID' } });
+    expect(mocks.pool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it('清除失效记录只作用于本人这篇笔记，且由数据库判断是否失效', async () => {
+    vi.clearAllMocks();
+    mocks.pool.query.mockResolvedValueOnce([{ affectedRows: 3 }]);
+    const res = mockRes();
+    await clearInactiveNoteShares({ user: { id: 'owner-1' }, body: { rootNoteId: 'root-1' }, headers: {} }, res);
+    expect(mocks.pool.query.mock.calls[0][0]).toContain('expires_at <= NOW()');
+    expect(mocks.pool.query.mock.calls[0][1]).toEqual(['root-1', 'owner-1']);
+    expect(res.body.data).toEqual({ deleted: 3 });
+    const missing = mockRes();
+    await clearInactiveNoteShares({ user: { id: 'owner-1' }, body: {}, headers: {} }, missing);
+    expect(missing.body.status).toBe(400);
+    expect(mocks.pool.query).toHaveBeenCalledOnce();
+  });
+});
+
 describe('owner share copy and rotation', () => {
+  it('换新链接沿用原范围、访问码摘要、次数和剩余时间', async () => {
+    vi.clearAllMocks();
+    vi.stubEnv('NOTE_SHARE_RECOVERY_SECRET', 'x'.repeat(32));
+    const row = activeShareRow({
+      access_code_hash: 'scrypt$salt$hash',
+      max_access_count: 10,
+      access_count: 3,
+      expires_at: new Date(Date.now() + 3600_000),
+    });
+    mocks.connection.query.mockResolvedValueOnce([[row]]).mockResolvedValue([{ affectedRows: 1 }]);
+    const res = mockRes();
+    await rotateNoteShare(
+      { user: { id: 'owner-1' }, body: { shareId: 'share-1', keepSettings: true }, headers: {} },
+      res,
+    );
+    expect(res.body).toMatchObject({ status: 200, data: { replacedShareId: 'share-1' } });
+    const [, params] = mocks.connection.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO note_shares'));
+    expect(params.slice(1, 4)).toEqual(['root-1', 'owner-1', 'subtree']);
+    expect(params.slice(7)).toEqual(['只读资料', 'scrypt$salt$hash', expect.any(Number), 10]);
+    expect(params[9]).toBeGreaterThan(3590);
+    expect(params[9]).toBeLessThanOrEqual(3600);
+    vi.unstubAllEnvs();
+  });
+
   it.each([copyOwnerNoteShare, rotateNoteShare])('rejects a share revoked by an earlier transaction', async (action) => {
     vi.clearAllMocks();
     mocks.connection.query.mockResolvedValueOnce([[activeShareRow({ status: 'revoked' })]]);

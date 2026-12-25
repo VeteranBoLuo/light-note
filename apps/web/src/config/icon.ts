@@ -411,6 +411,14 @@ export default {
       <path fill="#FFDA72" d="M24 29h7v3h-7z"/>
     </svg>`,
     root: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="M12 20.5v-7.25M12 13.25c0-3.6 2.15-5.75 6.45-6.45c-.15 4.2-2.3 6.35-6.45 6.45ZM12 15.5c0-3.1-1.85-4.95-5.55-5.55c.1 3.65 1.95 5.5 5.55 5.55Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 20.5h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".62"/></svg>',
+    stopShare: achievementGlyph('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>'),
+    // 添加已有页面：文档加号；导入到此页面：箭头进入文档。
+    attachPage: achievementGlyph(
+      '<path d="M11 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5h6L18.5 9v2.5M13 3.5V9h5.5M17.5 14.5v6M14.5 17.5h6"/>',
+    ),
+    importPage: achievementGlyph(
+      '<path d="M5.5 9V5A1.5 1.5 0 0 1 7 3.5h6L18.5 9v10a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19v-1M13 3.5V9h5.5M2.5 13.5h9M8.5 10.5l3 3-3 3"/>',
+    ),
     chevron:
       '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path d="m6.5 9l5.5 5.5L17.5 9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     openPage:
@@ -792,6 +800,10 @@ export default {
 
   // 知识工坊：与外链开发者工具 `toolkit` 分域，避免产品能力与开发者资源误用同一语义。
   toolbox: {
+    // 加入项目：项目看板；放大镜留给「调研」类工具。
+    joinProject: achievementGlyph(
+      '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M8 8v8M12 8v4.5M16 8v6.5"/>',
+    ),
     // 图案绕中心缩小 10%，描边补偿缩放以保持原有粗细；外层尺寸仍由 SvgIcon 控制。
     home: '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g transform="translate(1.2 1.2) scale(0.9)" fill="none" stroke="currentColor" stroke-width="1.888889" stroke-linecap="round" stroke-linejoin="round"><path d="m14.2 5.2 3.6-3.6a1.4 1.4 0 0 1 2 0l2.6 2.6a1.4 1.4 0 0 1 0 2L9.2 19.4l-5.3 1.3 1.3-5.3 5.6-5.6M16 3.4l4.6 4.6M5.2 15.4l4 4"/><path d="M7.8 10.8a5 5 0 0 1-5.7-6.5l3 3 2.8-2.8-3-3a5 5 0 0 1 6.5 5.7M14.7 13.7l6 6a1.5 1.5 0 0 1-2.1 2.1l-6-6"/></g></svg>',
     materialNote:

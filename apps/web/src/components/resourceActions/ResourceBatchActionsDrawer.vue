@@ -40,7 +40,7 @@
           {
             key: 'joinProject',
             label: t('toolbox.project.join'),
-            icon: icon.toolbox.research,
+            icon: icon.toolbox.joinProject,
             disabled: !canJoinSelection.value,
           },
         ]

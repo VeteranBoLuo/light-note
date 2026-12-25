@@ -40,6 +40,6 @@ describe('笔记详情待整理状态', () => {
     expect(headerSource).toContain('<InboxPendingBadge v-if="note?.id && note?.isPending"');
     expect(headerSource).toContain("key: 'toggleInbox'");
     expect(headerSource).toContain("toggleInbox: () => emit('toggleInbox')");
-    expect(headerSource).toContain("function: () => emit('toggleInbox')");
+    expect(headerSource).toContain('function: menuActionHandlers[item.key]');
   });
 });

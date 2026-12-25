@@ -1,9 +1,7 @@
 <template>
   <NoteTransferShell
     v-model:visible="visible"
-    :title="t(mode === 'export' ? 'noteTransfer.export' : 'noteTransfer.importCenter')"
-    :width="dialogWidth"
-    :export-mode="mode === 'export'"
+    :title="t('noteTransfer.importCenter')"
     :busy="busy"
     :can-back="backStack.length > 0"
     @back="goBack"
@@ -43,62 +41,7 @@
       >
       <p v-if="stale" class="note-transfer__notice" role="status">{{ t('noteTransfer.stale') }}</p>
       <p v-if="error" class="note-transfer__error" role="alert">{{ error }}</p>
-      <template v-if="mode === 'export'">
-        <div class="note-transfer__subject">
-          <span class="note-transfer__symbol"><SvgIcon :src="icon.resource.note" size="24" /></span>
-          <div
-            ><strong>{{ exportNode?.title }}</strong
-            ><p class="note-transfer__muted">{{
-              scope ? t('noteTransfer.count', { count: scope.count }) : t('noteTransfer.checking')
-            }}</p></div
-          >
-        </div>
-        <div class="note-transfer__fields">
-          <div class="note-transfer__field"
-            ><label>{{ t('noteTransfer.scope') }}</label
-            ><BSelect
-              variant="default"
-              :aria-label="t('noteTransfer.scope')"
-              v-model:value="includeDescendants"
-              :disabled="busy"
-              :options="scopeOptions"
-              @change="loadScope"
-            /></div>
-          <div v-if="includeDescendants === 'self'" class="note-transfer__field"
-            ><label>{{ t('noteTransfer.format') }}</label
-            ><BSelect
-              variant="default"
-              :aria-label="t('noteTransfer.format')"
-              v-model:value="format"
-              :disabled="busy"
-              :options="formatOptions"
-            /></div>
-        </div>
-        <NoteExportOptions
-          v-if="includeDescendants === 'subtree' && scope && scope.count <= scope.limit"
-          v-model="exportSettings"
-          :notes="scope.nodes || []"
-          :busy="busy"
-        />
-        <p v-if="busy && mode === 'export'" role="status">{{
-          t('noteExportSettings.preparing', { completed: exportCompleted, total: scope?.count || 0 })
-        }}</p>
-        <BButton v-if="!scope && !busy" @click="loadScope">{{ t('noteExportSettings.reloadScope') }}</BButton>
-        <p
-          v-if="scope?.drawingCount && (includeDescendants === 'self' || exportSettings.packaging === 'archive')"
-          class="note-transfer__notice"
-          >{{ t('noteTransfer.drawing', { count: scope.drawingCount }) }}</p
-        >
-        <p v-if="scope && scope.count > scope.limit" class="note-transfer__error">{{
-          t('noteTransfer.limit', { count: scope.limit })
-        }}</p>
-        <p
-          v-if="includeDescendants === 'self' || exportSettings.packaging === 'archive'"
-          class="note-transfer__muted"
-          >{{ t('noteTransfer.exportTip') }}</p
-        >
-      </template>
-      <template v-else-if="mode === 'records'">
+      <template v-if="mode === 'records'">
         <div class="note-transfer__retention">
           <BButton :aria-expanded="retentionOpen" @click="retentionOpen = !retentionOpen">{{
             t('noteTransfer.retentionTitle')
@@ -322,19 +265,6 @@
           >{{ t('noteTransfer.clearHistory') }}</BButton
         >
         <BButton :disabled="busy" @click="visible = false">{{ t('noteTransfer.close') }}</BButton>
-        <BButton
-          v-if="mode === 'export'"
-          type="primary"
-          :disabled="
-            busy ||
-            !scope ||
-            scope.count > scope.limit ||
-            (includeDescendants === 'subtree' && exportSettings.packaging === 'merged' && !!scope.drawingCount)
-          "
-          :loading="busy"
-          @click="exportNotes"
-          >{{ t('noteTransfer.exportStart') }}</BButton
-        >
         <template v-if="mode === 'import' && task">
           <BButton v-if="canDismiss" class="note-transfer__dismiss" :disabled="busy" @click="dismissTask">
             {{
@@ -414,14 +344,12 @@
   import { apiBasePost } from '@/http/request';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import NoteTransferShell from './NoteTransferShell.vue';
-  import NoteExportOptions from '../NoteExportOptions.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BLoading from '@/components/base/BasicComponents/BLoading.vue';
   import NoteImportProgress from './NoteImportProgress.vue';
   import NoteImportResult from './NoteImportResult.vue';
   import NoteImportWarnings from './NoteImportWarnings.vue';
   import BInput from '@/components/base/BasicComponents/BInput.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BCheckbox from '@/components/base/BasicComponents/BCheckbox.vue';
   import BUpload from '@/components/base/BasicComponents/BUpload.vue';
   import Alert from '@/components/base/BasicComponents/BModal/Alert';
@@ -429,22 +357,7 @@
   import NoteDirectoryPicker from '../tree/NoteDirectoryPicker.vue';
   import { NOTE_IMPORT_EXTENSIONS, NOTE_IMPORT_LIMITS } from '@lightnote/shared/note-transfer';
   import type { NoteImportItem, NoteImportTask } from '@lightnote/shared/note-transfer';
-  import {
-    buildBatchNoteExportArchive,
-    buildBatchNoteExportEntries,
-    buildMergedNoteExport,
-    createNoteExportSettings,
-    noteExportFormat,
-    orderNotesForMergedExport,
-  } from '@/utils/noteBatchExport';
-  import type { NoteBatchExportMode } from '@/utils/noteBatchExport';
-  import { buildNoteExportPaths } from '@/utils/noteExportPaths';
-  import { buildExportFileName, deliverGeneratedFile } from '@/utils/fileDelivery';
-  import { isLightNoteAndroidApp } from '@/utils/androidBridge';
-  import { deliverExportViaAndroidBridge } from '@/utils/androidFileExport';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
-  import { recordOperation } from '@/api/commonApi';
-  import { OPERATION_LOG_MAP } from '@/config/logMap';
   const user = useUserStore();
   const device = bookmarkStore();
   watch(
@@ -461,11 +374,11 @@
   const visible = ref(false),
     busy = ref(false),
     error = ref(''),
-    mode = ref<'import' | 'records' | 'export'>('import');
+    mode = ref<'import' | 'records'>('import');
   const contentRef = ref<HTMLElement>();
   const retentionOpen = ref(false);
   type ViewSnapshot = {
-    mode: 'import' | 'records' | 'export';
+    mode: 'import' | 'records';
     task: NoteImportTask | null;
     parentId: string | null;
     parentLabel: string;
@@ -531,18 +444,7 @@
     () =>
       `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><style>body{font:16px/1.7 sans-serif;overflow-wrap:anywhere}img{max-width:100%}table{max-width:100%}</style>${previewContent.value}`,
   );
-  const exportNode = ref<{ id: string; title?: string } | null>(null),
-    includeDescendants = ref('self'),
-    format = ref<NoteBatchExportMode>('original'),
-    scope = ref<any>(null);
-  const exportSettings = ref(createNoteExportSettings());
-  const exportCompleted = ref(0);
   const dragging = ref(false);
-  const dialogWidth = computed(() =>
-    mode.value === 'import' && task.value && !['uploading', 'expired', 'failed'].includes(task.value.status)
-      ? 'min(var(--ui-layout-800, 800px), 94vw)'
-      : 'min(var(--ui-layout-600, 600px), 94vw)',
-  );
   function importDisplayStatus(current: {
     status: string;
     uploadBytes?: number;
@@ -567,16 +469,6 @@
   let pendingUploadTaskId: string | null = null;
   let generation = 0,
     timer: ReturnType<typeof setTimeout> | undefined;
-  const scopeOptions = computed(() => [
-    { label: t('noteTransfer.self'), value: 'self' },
-    ...(scope.value?.descendantCount ? [{ label: t('noteTransfer.subtree'), value: 'subtree' }] : []),
-  ]);
-  const formatOptions = computed(() => [
-    { label: t('noteTransfer.original'), value: 'original' },
-    { label: 'Markdown', value: 'markdown' },
-    { label: 'HTML', value: 'html' },
-    { label: 'PDF', value: 'pdf' },
-  ]);
   const formatTime = (value: string) => new Date(value).toLocaleString(locale.value);
   async function call(action: string, data: any = {}) {
     if (['start', 'stop', 'parse'].includes(action)) {
@@ -627,7 +519,6 @@
     pickerVisible.value = false;
     parentId.value = null;
     parentLabel.value = '';
-    scope.value = null;
     error.value = '';
   }
   function openImport(id: string | null = null) {
@@ -963,179 +854,6 @@
       () => router.push({ name: 'noteDetail', params: { id } }),
     );
   }
-  async function openExport(node: { id: string; title?: string }) {
-    reset();
-    mode.value = 'export';
-    exportNode.value = { ...node };
-    includeDescendants.value = 'self';
-    format.value = 'original';
-    visible.value = true;
-    await loadScope();
-    if (scope.value?.descendantCount) {
-      includeDescendants.value = 'subtree';
-      await loadScope();
-    }
-  }
-  async function loadScope() {
-    const g = generation;
-    scope.value = null;
-    await guard(async () => {
-      const r = await apiBasePost(
-        '/api/note/previewExportScope',
-        { rootNoteId: exportNode.value?.id, includeDescendants: includeDescendants.value === 'subtree' },
-        { silent: true },
-      );
-      if (r.status !== 200) throw new Error();
-      if (g === generation) {
-        scope.value = r.data;
-        exportSettings.value = createNoteExportSettings(
-          r.data.nodes || [],
-          exportNode.value?.title || t('note.untitled'),
-        );
-        exportCompleted.value = 0;
-      }
-    });
-  }
-  async function exportNotes() {
-    const node = exportNode.value;
-    const g = generation;
-    if (!node || !scope.value || scope.value.count > scope.value.limit) return;
-    const settings = { ...exportSettings.value, orderedIds: [...exportSettings.value.orderedIds] };
-    const subtree = includeDescendants.value === 'subtree';
-    const merged = subtree && settings.packaging === 'merged';
-    if (merged && scope.value.drawingCount) return;
-    const snapshots = (scope.value.nodes || []).map((n: any) => ({ ...n }));
-    const selectedFormat = subtree ? noteExportFormat(settings) : format.value;
-    const current = () => g === generation && visible.value;
-    exportCompleted.value = 0;
-    await guard(async () => {
-      const r = await apiBasePost(
-        '/api/note/getNotesForExport',
-        {
-          rootNoteId: node.id,
-          includeDescendants: includeDescendants.value === 'subtree',
-          scopeToken: scope.value.scopeToken,
-        },
-        { silent: true },
-      );
-      if (g !== generation) return;
-      if (r.status === 409) {
-        scope.value = null;
-        error.value = t('noteTransfer.exportChanged');
-        return;
-      }
-      if (r.status !== 200) throw new Error();
-      const notes = r.data.notes;
-      const options = {
-        fallbackTitle: t('note.untitled'),
-        lang: locale.value,
-        onProgress: (completed: number) => {
-          if (current()) exportCompleted.value = completed;
-        },
-      };
-      let orderedNotes = notes;
-      if (merged) {
-        try {
-          orderedNotes = orderNotesForMergedExport(notes, snapshots, settings.orderedIds);
-        } catch {
-          error.value = t('noteExportSettings.changed');
-          return;
-        }
-      }
-      let fileName: string, content: string | Blob, extension: string, failed: string[];
-      if (merged) {
-        const result = await buildMergedNoteExport(orderedNotes, settings.mergedFormat, {
-          ...options,
-          title: settings.exportName.trim() || settings.defaultName,
-          showDocumentTitle: settings.showDocumentTitle,
-          keepNoteTitles: settings.keepNoteTitles,
-          isCurrent: current,
-        });
-        if (!current()) return;
-        if (!result.file) {
-          error.value = t('noteExportSettings.failed');
-          return;
-        }
-        ({ content, fileName } = result.file);
-        extension = result.file.format;
-        failed = [];
-      } else if (subtree) {
-        const archive = await buildBatchNoteExportArchive(notes, selectedFormat, {
-          ...options,
-          paths: buildNoteExportPaths(notes, node.id, selectedFormat),
-        });
-        failed = archive.failedNoteIds;
-        if (!archive.blob) throw new Error();
-        content = archive.blob;
-        extension = 'zip';
-        fileName = buildExportFileName(node.title || '', t('note.untitled'), 'zip');
-      } else {
-        const result = await buildBatchNoteExportEntries(notes, format.value, options);
-        failed = result.failedNoteIds;
-        const entry = result.entries[0];
-        if (!entry) throw new Error();
-        content = entry.content;
-        extension = entry.format;
-        fileName = entry.fileName;
-      }
-      if (g !== generation) return;
-      if (failed.length)
-        error.value = t('noteTransfer.omitted', {
-          titles: notes
-            .filter((n: any) => failed.includes(n.id))
-            .map((n: any) => n.title)
-            .join(', '),
-        });
-      const mimeType = (
-        {
-          zip: 'application/zip',
-          html: 'text/html',
-          md: 'text/markdown',
-          json: 'application/json',
-          pdf: 'application/pdf',
-        } as Record<string, string>
-      )[extension];
-      if (isLightNoteAndroidApp()) {
-        const result = await deliverExportViaAndroidBridge({
-          noteId: node.id,
-          content,
-          fileName,
-          format: extension as any,
-          mimeType,
-          isCurrent: current,
-        });
-        if (!current()) return;
-        if (result.ok === false) {
-          error.value = result.message || t('noteExportSettings.failed');
-          return;
-        }
-      } else {
-        const result = await deliverGeneratedFile({
-          content,
-          fileName,
-          mimeType,
-          isCurrent: current,
-          preferShare: device.isMobile || device.isTablet,
-        });
-        if (!current()) return;
-        if (result === 'cancelled') return;
-        if (result === 'unavailable') throw new Error();
-      }
-      if (current()) {
-        const exportedCount = notes.length - failed.length;
-        message.success(t('noteExportSettings.started', { count: exportedCount }));
-        recordOperation({
-          ...OPERATION_LOG_MAP.noteLibrary.exportDirectory,
-          operation: `导出笔记目录成功【${exportedCount}篇/${subtree ? settings.packaging : 'self'}/${selectedFormat}】`,
-        });
-      }
-    });
-    if (current() && !scope.value) {
-      const notice = error.value;
-      await loadScope();
-      if (notice) error.value = notice;
-    }
-  }
   watch(visible, (open) => {
     if (!open) {
       generation++;
@@ -1161,7 +879,7 @@
       if (visible.value && !detailLoading.value) contentRef.value?.focus({ preventScroll: true });
     },
   );
-  defineExpose({ openImport, openRecords, openExport });
+  defineExpose({ openImport, openRecords });
 </script>
 <style scoped lang="less">
   .note-transfer__navigation {
@@ -1493,42 +1211,6 @@
   .note-transfer__file-meta > :last-child {
     white-space: nowrap;
   }
-  .note-transfer__subject {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-12, 12px);
-    padding-bottom: var(--ui-space-18, 18px);
-    border-bottom: 1px solid var(--surface-border-color);
-  }
-  .note-transfer__subject strong {
-    font-size: var(--ui-font-16, 16px);
-    overflow-wrap: anywhere;
-  }
-  .note-transfer__symbol {
-    display: grid;
-    place-items: center;
-    width: var(--ui-layout-46, 46px);
-    height: var(--ui-layout-46, 46px);
-    border-radius: 12px;
-    background: var(--chip-success-bg);
-    color: var(--workspace-note-text);
-    flex-shrink: 0;
-  }
-  .note-transfer__fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--ui-space-16, 16px);
-  }
-  .note-transfer__field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
-  }
-  .note-transfer__field label {
-    font-size: var(--ui-font-12, 12px);
-    font-weight: 500;
-  }
   .note-transfer__notice {
     padding: var(--ui-space-12, 12px) var(--ui-space-14, 14px);
     border-radius: 8px;
@@ -1670,9 +1352,6 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
-  }
-  .note-transfer.is-mobile .note-transfer__fields {
-    grid-template-columns: minmax(0, 1fr);
   }
   .note-transfer__footer.is-mobile {
     flex-wrap: wrap;

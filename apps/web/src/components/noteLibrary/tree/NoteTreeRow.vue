@@ -158,6 +158,7 @@
   import type { BActionMenuItem, BActionMenuTrigger } from '@/components/base/BasicComponents/actionMenu';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import icon from '@/config/icon';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import { NOTE_TREE_ROOT_KEY } from '@/composables/useNoteTree';
   import type { NoteTreeItem } from '@/types/noteTree';
   import type { NoteTreeDropPosition } from '@/utils/noteTreeDrop';
@@ -252,97 +253,24 @@
   const showEdgeDrop = computed(() => showDropBefore.value || showDropAfter.value);
   const actionMenuTriggers: BActionMenuTrigger[] = ['hover', 'contextmenu'];
   // 编辑页额外提供参考与新窗口打开；当前正在编辑的那篇不能参考自己。
-  const referenceMenuItems = computed<BActionMenuItem[]>(() => {
-    if (!referenceContext) return [];
-    const isCurrent = referenceContext.currentNoteId.value === props.node.id;
-    return [
-      ...(isCurrent
-        ? []
-        : [
-            {
-              key: 'reference',
-              label: referenced.value ? t('note.reference.cancel') : t('note.reference.referenceThisNote'),
-              icon: icon.noteTree.reference,
-            },
-          ]),
-      { key: 'open-window', label: t('note.reference.openInNewWindow'), icon: icon.noteTree.openPage },
-      { key: 'note-tree-reference-divider', divider: true },
-    ];
-  });
-  const actionMenuItems = computed<BActionMenuItem[]>(() => [
-    ...referenceMenuItems.value,
-    ...(props.node.hasChildren
-      ? [
-          {
-            key: 'browse-children',
-            label: t('note.browseChildPages'),
-            icon: icon.noteTree.chevron,
-          },
-        ]
-      : []),
-    ...(props.writeEnabled
-      ? [
-          {
-            key: 'toggle-top',
-            label: props.node.isTop ? t('common.unpin') : t('common.pin'),
-            icon: props.node.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-          },
-          {
-            key: 'create',
-            label: t('note.newChildPage'),
-            icon: icon.common.add,
-          },
-          {
-            key: 'import',
-            label: t('noteTransfer.importHere'),
-            icon: icon.file_upload,
-          },
-          {
-            key: 'attach',
-            label: t('note.addExistingPages'),
-            icon: icon.noteTree.move,
-          },
-        ]
-      : []),
-    ...(props.writeEnabled
-      ? [
-          {
-            key: 'rename',
-            label: t('note.renamePage'),
-            icon: icon.cloudSpace.rename,
-          },
-          {
-            key: 'move',
-            label: t('note.moveThisPage'),
-            icon: icon.noteTree.move,
-          },
-        ]
-      : []),
-    ...(props.writeEnabled
-      ? [
-          {
-            key: 'share',
-            label: t('noteShare.shareAction'),
-            icon: icon.share,
-          },
-        ]
-      : []),
-    { key: 'export', label: t('noteTransfer.export'), icon: icon.noteDetail.exportLine },
-    ...(props.writeEnabled
-      ? [
-          {
-            key: 'note-tree-actions-divider',
-            divider: true,
-          },
-          {
-            key: 'delete',
-            label: t('note.moveToTrash'),
-            icon: icon.table_delete,
-            danger: true,
-          },
-        ]
-      : []),
-  ]);
+  const actionMenuItems = computed<BActionMenuItem[]>(() =>
+    resourceActionMenu(t, {
+      browseChildren: props.node.hasChildren && { key: 'browse-children' },
+      reference: Boolean(referenceContext && referenceContext.currentNoteId.value !== props.node.id) && {
+        ...(referenced.value && { label: t('note.reference.cancel') }),
+      },
+      openWindow: Boolean(referenceContext) && { key: 'open-window' },
+      pin: props.writeEnabled && { key: 'toggle-top', active: props.node.isTop },
+      rename: props.writeEnabled,
+      move: props.writeEnabled,
+      createChild: props.writeEnabled && { key: 'create' },
+      attach: props.writeEnabled,
+      import: props.writeEnabled,
+      share: props.writeEnabled,
+      export: true,
+      trash: props.writeEnabled && { key: 'delete' },
+    }),
+  );
 
   function handleActionMenuSelect(action: string) {
     const actions: Record<string, () => void> = {

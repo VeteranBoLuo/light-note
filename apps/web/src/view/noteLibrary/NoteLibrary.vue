@@ -148,7 +148,7 @@
             @rename="openRenameNote"
             @share="openNoteShare"
             @import="transferDialog?.openImport($event.id)"
-            @export="transferDialog?.openExport($event)"
+            @export="openNoteExport"
             @delete="deleteSingleNote"
             @search="treeSearchValue = $event"
             @drag-start="onTreeDragStart"
@@ -470,7 +470,7 @@
                 class="note-attach-button"
                 @click="openAttachPages(currentDirectoryNode)"
               >
-                <SvgIcon :src="icon.noteTree.move" size="15" aria-hidden="true" />
+                <SvgIcon :src="icon.cloudSpace.moveFile" size="15" aria-hidden="true" />
                 {{ $t('note.addExistingPages') }}
               </BButton>
             </div>
@@ -515,15 +515,7 @@
       :completed="batchExportCompleted"
       @export="exportSelectedNotes"
     />
-    <ActionCardModal
-      v-if="singleNoteExportModalVisible"
-      v-model:visible="singleNoteExportModalVisible"
-      mask-closable
-      :title="$t('noteDetail.exportNote')"
-      width="min(var(--ui-layout-680, 680px), 88vw)"
-      :sections="singleNoteExportSections"
-      :note="$t('noteDetail.exportNoteDesc')"
-    />
+    <NoteExportDialog v-if="exportNote" v-model:visible="exportVisible" :note="exportNote" />
 
     <ResourceBatchActionBar
       :range-selection="rangeSelection"
@@ -611,11 +603,13 @@
       :quick-actions="noteOutcomeQuickActions"
       surface="note_library"
     />
-    <NoteTagConfig
+    <ResourceTagsModal
       v-if="tagConfigVisible && activeTagNote"
       v-model:visible="tagConfigVisible"
-      :note="activeTagNote"
-      @saveTag="handleNoteTagsSaved"
+      type="note"
+      :resource-id="activeTagNote.id"
+      @saved="handleNoteTagsSaved"
+      @renamed="init"
     />
     <NoteMoveModal
       v-if="noteTreeWriteEnabled && (activeMoveNote || activeMoveNotes.length)"
@@ -656,8 +650,8 @@
       @toggle-top="toggleTreeNoteTop"
       @move="openMoveNote"
       @share="openNoteShare"
-            @import="transferDialog?.openImport($event.id)"
-            @export="transferDialog?.openExport($event)"
+      @import="transferDialog?.openImport($event.id)"
+      @export="openNoteExport"
       @delete="deleteSingleNote"
     />
     <MobilePageActionsDrawer
@@ -695,8 +689,9 @@
   import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const transferMenuItems = computed(() => [
-    ...(user.adminContext?.mode === 'readonly' ? [] : [{ key: 'import', label: t('noteTransfer.import'), icon: icon.file_upload }]),
-    { key: 'divider', divider: true },
+    ...(user.adminContext?.mode === 'readonly'
+      ? []
+      : [{ key: 'import', label: t('noteTransfer.import'), icon: icon.noteTree.importPage }]),
     { key: 'templates', label: t('note.templateManager.title'), icon: icon.noteDetail.template },
   ]);
   function refreshAfterImport() { noteLibraryCache.markListsStale(noteCacheScope.value); void Promise.all([reloadNotes(true), refreshTree()]); }
@@ -709,6 +704,7 @@
   const { canJoinProject, joinProject } = useProjectResourceAction();
   import { MAX_NOTE_BATCH_ACTION_ITEMS } from '@lightnote/shared/resource-selection';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { useRouter } from 'vue-router';
   import { useNoteLibraryNavigation } from '@/composables/useNoteLibraryNavigation';
@@ -791,7 +787,6 @@
     noteExportFormat,
     orderNotesForMergedExport,
     type BatchExportNote,
-    type NoteBatchExportMode,
   } from '@/utils/noteBatchExport';
   import {
     RESOURCE_LIST_PAGE_SIZE,
@@ -832,14 +827,16 @@
   const NoteBatchExportDialog = createDeferredLibraryFeature(
     () => import('@/components/noteLibrary/NoteBatchExportDialog.vue'),
   );
-  const ActionCardModal = createDeferredLibraryFeature(() => import('@/components/base/ActionCardModal.vue'));
+  const NoteExportDialog = createDeferredLibraryFeature(
+    () => import('@/components/noteLibrary/transfer/NoteExportDialog.vue'),
+  );
   const NewNotePickerModal = createDeferredLibraryFeature(
     () => import('@/components/noteLibrary/library/NewNotePickerModal.vue'),
   );
   const NoteReadonlyPreview = createDeferredLibraryFeature(
     () => import('@/components/noteLibrary/library/NoteReadonlyPreview.vue'),
   );
-  const NoteTagConfig = defineAsyncComponent(() => import('@/components/noteLibrary/detail/NoteTagConfig.vue'));
+  const ResourceTagsModal = defineAsyncComponent(() => import('@/components/tag/ResourceTagsModal.vue'));
 
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -1093,9 +1090,8 @@
   const batchExportSettings = ref(createNoteExportSettings());
   const batchExportError = ref('');
   const batchExportCompleted = ref(0);
-  const singleNoteExportModalVisible = ref(false);
-  const singleNoteExporting = ref(false);
-  const activeExportNote = ref<any | null>(null);
+  const exportVisible = ref(false);
+  const exportNote = ref<{ id: string; title?: string; type?: string; childCount?: number } | null>(null);
   const batchInboxMutating = ref(false);
   const outcomeDrawerOpen = ref(false);
   const outcomeResources = ref<ResourceOutcomeResource[]>([]);
@@ -1380,39 +1376,19 @@
     }
   }
   function menuForNote(note: any) {
-    return [
-      {
-        key: 'toggleTop',
-        label: note.isTop ? t('common.unpin') : t('common.pin'),
-        icon: note.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-      },
-      { key: 'relateTags', label: t('note.relateTags'), icon: icon.manage_categoryBtn_tag },
-      {
-        key: 'toggleInbox',
-        label: note.isPending ? t('inbox.removeExisting') : t('inbox.addExisting'),
-        icon: icon.contextMenu.inbox,
-      },
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
-      { key: 'aiSummary', label: t('materialReview.title'), icon: icon.ai.summary },
-      ...(noteTreeWriteEnabled.value
-        ? [
-            { key: 'createChild', label: t('note.newChildPage'), icon: icon.common.add },
-            { key: 'attach', label: t('note.addExistingPages'), icon: icon.noteTree.move },
-            { key: 'move', label: t('note.moveThisPage'), icon: icon.noteTree.move },
-          ]
-        : []),
-      { key: 'share', label: t('noteShare.shareAction'), icon: icon.share },
-      {
-        key: 'export',
-        label: t('noteDetail.export'),
-        icon: icon.noteDetail.exportLine,
-        disabled: singleNoteExporting.value,
-      },
-      { key: 'note-actions-divider', divider: true },
-      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-    ];
+    return resourceActionMenu(t, {
+      pin: { key: 'toggleTop', active: note.isTop },
+      rename: true,
+      tags: { key: 'relateTags' },
+      move: noteTreeWriteEnabled.value,
+      createChild: noteTreeWriteEnabled.value,
+      ask: { key: 'aiSummary' },
+      joinProject: canJoinProject.value,
+      inbox: { key: 'toggleInbox', active: note.isPending },
+      share: true,
+      export: true,
+      trash: { key: 'delete' },
+    });
   }
 
   const previewMenuOptions = computed(() => {
@@ -1818,39 +1794,20 @@
   const currentDirectoryMenuOptions = computed(() => {
     const note = currentDirectoryNode.value;
     if (!note) return [];
-    return [
-      {
-        label: t('note.renamePage'),
-        icon: icon.cloudSpace.rename,
-        function: () => openRenameNote(note),
-      },
-      ...(noteTreeWriteEnabled.value
-        ? [
-            {
-              label: t('note.addExistingPages'),
-              icon: icon.noteTree.move,
-              function: () => openAttachPages(note),
-            },
-            {
-              label: t('note.moveThisPage'),
-              icon: icon.noteTree.move,
-              function: () => openMoveNote(note),
-            },
-          ]
-        : []),
-      {
-        label: t('noteShare.shareAction'),
-        icon: icon.share,
-        function: () => openNoteShare(note),
-      },
-      { key: 'current-directory-actions-divider', divider: true },
-      {
-        label: t('note.moveToTrash'),
-        icon: icon.table_delete,
-        danger: true,
-        function: () => deleteSingleNote(note),
-      },
-    ];
+    const handlers: Record<string, () => void> = {
+      rename: () => openRenameNote(note),
+      attach: () => openAttachPages(note),
+      move: () => openMoveNote(note),
+      share: () => openNoteShare(note),
+      trash: () => deleteSingleNote(note),
+    };
+    return resourceActionMenu(t, {
+      rename: true,
+      move: noteTreeWriteEnabled.value,
+      attach: noteTreeWriteEnabled.value,
+      share: true,
+      trash: true,
+    }).map((item) => (item.divider ? item : { ...item, function: handlers[item.key] }));
   });
 
   function openRenameNote(note: any) {
@@ -2027,6 +1984,7 @@
       return;
     }
     if (action === 'toggleTop') toggleNoteTop(note);
+    else if (action === 'rename') openRenameNote(note);
     else if (action === 'relateTags') openNoteTagConfig(note);
     else if (action === 'toggleInbox') toggleNoteInbox(note);
     else if (action === 'aiSummary') openNoteAi(note);
@@ -2035,7 +1993,7 @@
     else if (action === 'attach') openAttachPages(note);
     else if (action === 'move') openMoveNote(note);
     else if (action === 'share') openNoteShare(note);
-    else if (action === 'export') openSingleNoteExport(note);
+    else if (action === 'export') openNoteExport(note);
     else if (action === 'delete') deleteSingleNote(note);
   }
 
@@ -2043,6 +2001,7 @@
     action:
       | 'more'
       | 'toggleTop'
+      | 'rename'
       | 'relateTags'
       | 'toggleInbox'
       | 'aiSummary'
@@ -2722,7 +2681,9 @@
     ...(user.adminContext?.mode === 'readonly'
       ? []
       : [mobileCreateAction(t, 'note', currentParentId.value && noteTreeWriteEnabled.value ? t('note.newChildPage') : undefined)]),
-    ...(user.adminContext?.mode === 'readonly' ? [] : [{ key: 'import', label: t('noteTransfer.import'), icon: icon.file_upload }]),
+    ...(user.adminContext?.mode === 'readonly'
+      ? []
+      : [{ key: 'import', label: t('noteTransfer.import'), icon: icon.noteTree.importPage }]),
     {
       key: 'templates',
       label: t('note.templateManager.title'),
@@ -2737,29 +2698,13 @@
   ]);
   const mobileNoteActions = computed<MobilePageActionItem[]>(() => {
     if (!activeMobileNote.value) return [];
-    let dividerBefore = false;
-    return menuForNote(activeMobileNote.value).flatMap((item: any) => {
-      if (item.divider) {
-        dividerBefore = true;
-        return [];
-      }
-      const action: MobilePageActionItem = {
-        key: item.key,
-        label: item.label,
-        icon: item.icon,
-        disabled: Boolean(item.disabled),
-        danger: Boolean(item.danger),
-        dividerBefore,
-      };
-      dividerBefore = false;
-      return [action];
-    });
+    return toMobilePageActions(menuForNote(activeMobileNote.value));
   });
   const mobileBatchActions = computed<MobilePageActionItem[]>(() => [
     {
       key: 'outcome',
       label: t('materialReview.title'),
-      icon: icon.common.magicWand,
+      icon: icon.ai.summary,
       disabled: selectedVisibleCount.value < 1,
     },
     {
@@ -2777,7 +2722,7 @@
     {
       key: 'manageTags',
       label: t('resourceCenter.manageResourceTags'),
-      icon: icon.resource.tag,
+      icon: icon.manage_categoryBtn_tag,
       disabled: selectedVisibleCount.value < 1,
     },
     ...(noteTreeWriteEnabled.value
@@ -2785,7 +2730,7 @@
           {
             key: 'move',
             label: t('note.movePages'),
-            icon: icon.noteTree.move,
+            icon: icon.cloudSpace.moveFile,
             disabled: selectedVisibleCount.value < 1,
           },
         ]
@@ -2793,7 +2738,7 @@
     {
       key: 'export',
       label: t('note.batchExport'),
-      icon: icon.cloudSpace.download,
+      icon: icon.noteDetail.exportLine,
       disabled: selectedVisibleCount.value < 1 || batchExporting.value,
     },
     {
@@ -2805,7 +2750,7 @@
     {
       key: 'delete',
       label: t('note.deleteSelected'),
-      icon: icon.noteDetail.delete,
+      icon: icon.table_delete,
       danger: true,
       disabled: selectedVisibleCount.value < 1,
     },
@@ -2816,7 +2761,7 @@
           {
             key: 'move',
             label: t('note.movePages'),
-            icon: icon.noteTree.move,
+            icon: icon.cloudSpace.moveFile,
             function: openBatchMove,
           },
         ]
@@ -2831,7 +2776,7 @@
     {
       key: 'export',
       label: t('note.batchExport'),
-      icon: icon.cloudSpace.download,
+      icon: icon.noteDetail.exportLine,
       function: openBatchExportModal,
     },
   ]);
@@ -3097,138 +3042,11 @@
     });
   }
 
-  function openSingleNoteExport(note: any) {
-    const noteId = String(note?.id || '').trim();
-    if (!noteId || singleNoteExporting.value) return;
-    activeExportNote.value = { ...note, id: noteId };
-    singleNoteExportModalVisible.value = true;
-  }
-
-  const singleNoteExportSections = computed(() => [
-    {
-      key: 'format',
-      title: '',
-      actions:
-        activeExportNote.value?.type === 'drawing'
-          ? [
-              {
-                key: 'original',
-                label: t('note.drawingExportJson'),
-                description: t('note.drawingExportJsonDesc'),
-                onClick: () => void exportSingleNote('original'),
-              },
-            ]
-          : [
-              {
-                key: 'pdf',
-                label: t('noteDetail.exportAsPdf'),
-                description: t('noteDetail.exportAsPdfDesc'),
-                onClick: () => void exportSingleNote('pdf'),
-              },
-              {
-                key: 'html',
-                label: t('noteDetail.exportAsHtml'),
-                description: t('noteDetail.exportAsHtmlDesc'),
-                onClick: () => void exportSingleNote('html'),
-              },
-              {
-                key: 'markdown',
-                label: t('noteDetail.exportAsMd'),
-                description: t('noteDetail.exportAsMdDesc'),
-                onClick: () => void exportSingleNote('markdown'),
-              },
-            ],
-    },
-  ]);
-
-  const singleNoteExportMimeTypes = {
-    html: 'text/html',
-    md: 'text/markdown',
-    pdf: 'application/pdf',
-    json: 'application/json',
-  } as const;
-
-  async function deliverSingleNoteExport(
-    entry: { fileName: string; format: keyof typeof singleNoteExportMimeTypes; content: string | Blob },
-    noteId: string,
-  ) {
-    const mimeType = singleNoteExportMimeTypes[entry.format];
-    if (isLightNoteAndroidApp()) {
-      const outcome = await deliverExportViaAndroidBridge({
-        noteId,
-        content: entry.content,
-        fileName: entry.fileName,
-        format: entry.format,
-        mimeType,
-      });
-      if (outcome.ok === true) return true;
-      message.warning(
-        outcome.reason === 'too_large'
-          ? outcome.message || t('noteDetail.exportTooLargeInApp')
-          : outcome.message || t('noteDetail.exportUnavailableInApp'),
-      );
-      return false;
-    }
-
-    const result = await deliverGeneratedFile({
-      content: entry.content,
-      fileName: entry.fileName,
-      mimeType,
-      preferShare: bookmark.isMobile || bookmark.isTablet,
-    });
-    if (result === 'cancelled') return false;
-    if (result === 'unavailable') {
-      message.warning(t('noteDetail.exportUnavailableInApp'));
-      return false;
-    }
-    message.success(t(result === 'shared' ? 'noteDetail.exportShared' : 'noteDetail.exportDownloaded'));
-    return true;
-  }
-
-  async function exportSingleNote(mode: NoteBatchExportMode) {
-    const target = activeExportNote.value;
-    const noteId = String(target?.id || '').trim();
-    if (!noteId || singleNoteExporting.value) return;
-    singleNoteExportModalVisible.value = false;
-    singleNoteExporting.value = true;
-    const closePreparing = message.loading(t('noteDetail.exportPreparing'), 0);
-    let preparingClosed = false;
-    const stopPreparing = () => {
-      if (preparingClosed) return;
-      preparingClosed = true;
-      closePreparing();
-    };
-    try {
-      const response = await apiBasePost('/api/note/getNotesForExport', { ids: [noteId] }, { silent: true });
-      const note = response.status === 200 && Array.isArray(response.data?.notes) ? response.data.notes[0] : null;
-      if (!note) {
-        message.error(response.msg || t('noteDetail.exportFailed'));
-        return;
-      }
-      const { buildBatchNoteExportEntries } = await import('@/utils/noteBatchExport');
-      const { entries } = await buildBatchNoteExportEntries([note], mode, {
-        fallbackTitle: t('noteDetail.unnamedDoc'),
-        lang: locale.value,
-      });
-      const entry = entries[0];
-      if (!entry) {
-        message.error(t('noteDetail.exportFailed'));
-        return;
-      }
-      stopPreparing();
-      const delivered = await deliverSingleNoteExport(entry, noteId);
-      if (!delivered) return;
-      recordOperation({
-        module: '笔记库',
-        operation: `导出笔记成功【${note.title || target.title || noteId}/${entry.format}】`,
-      });
-    } catch (error) {
-      console.error('单篇笔记导出失败:', error);
-      message.error(t('noteDetail.exportFailed'));
-    } finally {
-      stopPreparing();
-      singleNoteExporting.value = false;
-    }
+  function openNoteExport(note: any) {
+    if (!note?.id) return;
+    const { id, title, childCount } = note;
+    exportNote.value = { id: String(id), title, type: note.type || note.noteType, childCount };
+    exportVisible.value = true;
   }
 
   async function deliverBatchExportFile(

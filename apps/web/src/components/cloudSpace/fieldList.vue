@@ -31,7 +31,7 @@
         <BActionMenu
           v-range-select="{ controller: rangeSelection, key: String(item.id) }"
           :ref="(menu) => setFileContextMenu(item.id, menu)"
-          :items="desktopFileActions(item)"
+          :items="fileActions(item)"
           :triggers="['contextmenu']"
           :disabled="bookmark.isMobile || batchMode || Boolean(item.isRename)"
           :aria-label="item.fileName"
@@ -177,7 +177,7 @@
                   v-if="!batchMode && !bookmark.isMobile"
                   v-slot="{ open }"
                   class="file-card-more"
-                  :items="desktopFileActions(item)"
+                  :items="fileActions(item)"
                   :triggers="['click']"
                   placement="bottom-right"
                   :aria-label="$t('common.more')"
@@ -326,7 +326,7 @@
         <BActionMenu
           v-range-select="{ controller: rangeSelection, key: String(item.id) }"
           :ref="(menu) => setFileContextMenu(item.id, menu)"
-          :items="desktopFileActions(item)"
+          :items="fileActions(item)"
           :triggers="['contextmenu']"
           :disabled="bookmark.isMobile || batchMode || Boolean(item.isRename)"
           :aria-label="item.fileName"
@@ -470,7 +470,7 @@
               </BTooltip>
               <BActionMenu
                 v-if="!bookmark.isMobile"
-                :items="desktopFileActions(item)"
+                :items="fileActions(item)"
                 :triggers="['click']"
                 placement="bottom-right"
                 :aria-label="$t('common.more')"
@@ -603,133 +603,12 @@
       </div>
     </BModal>
 
-    <b-modal
-      v-model:visible="shareDescVisible"
-      :title="$t('cloudSpace.share')"
-      width="var(--ui-layout-600, 600px)"
-      :show-footer="false"
-      fullscreen-mobile
-    >
-      <div class="share-desc-body" :class="{ 'is-mobile': bookmark.isMobile }">
-        <strong class="share-target-name">{{ shareTarget?.fileName }}</strong>
-        <div class="share-limit-grid">
-          <div>
-            <label class="share-field-label">{{ $t('cloudSpace.shareExpiry') }}</label>
-            <BSelect
-              variant="row"
-              :leading-icon="icon.todoWorkspace.clock"
-              :aria-label="t('cloudSpace.shareExpiry')"
-              v-model:value="shareExpiresInDays"
-              :options="shareExpiryOptions"
-            />
-          </div>
-          <div>
-            <label class="share-field-label">{{ $t('cloudSpace.shareAccessCode') }}</label>
-            <BInput
-              v-model:value="shareAccessCode"
-              :maxlength="12"
-              :placeholder="$t('cloudSpace.shareCodePlaceholder')"
-              autocomplete="off"
-            />
-          </div>
-        </div>
-        <div class="share-limit-grid">
-          <div>
-            <label class="share-field-label">{{ $t('cloudSpace.shareAccessLimit') }}</label>
-            <b-input
-              v-model:value="shareMaxAccessCount"
-              type="number"
-              :placeholder="$t('cloudSpace.shareLimitPlaceholder')"
-            />
-          </div>
-          <div>
-            <label class="share-field-label">{{ $t('cloudSpace.shareDownloadLimit') }}</label>
-            <b-input
-              v-model:value="shareMaxDownloadCount"
-              type="number"
-              :placeholder="$t('cloudSpace.shareLimitPlaceholder')"
-            />
-          </div>
-        </div>
-        <b-input v-model:value="shareDescValue" :maxlength="200" :placeholder="$t('cloudSpace.shareDescPlaceholder')" />
-        <div class="share-desc-actions">
-          <b-button :loading="shareSubmitting" type="primary" @click="submitShare">{{
-            $t('cloudSpace.share')
-          }}</b-button>
-          <b-button :disabled="shareSubmitting" @click="closeShareDialog">{{ $t('common.cancel') }}</b-button>
-        </div>
-        <div v-if="lastShareUrl" class="share-new-link" role="status">
-          <p>{{ $t('cloudSpace.shareNewLinkReady') }}</p>
-          <div class="share-new-link-row">
-            <BInput v-model:value="lastShareUrl" readonly />
-            <BButton @click="copyLastShareLink">{{ $t('cloudSpace.shareCopyLink') }}</BButton>
-          </div>
-        </div>
-        <section class="share-records" :aria-label="$t('cloudSpace.shareCurrentLinks')">
-          <h4>{{ $t('cloudSpace.shareCurrentLinks') }}</h4>
-          <BLoading v-if="shareRecordsLoading" inline loading :title="$t('common.loading')" />
-          <p v-else-if="visibleShareRecords.length === 0" class="share-records-empty">
-            {{ $t(inactiveShareCount ? 'cloudSpace.shareNoActiveLinks' : 'cloudSpace.shareNoCurrentLinks') }}
-          </p>
-          <article v-for="record in visibleShareRecords" v-else :key="record.id" class="share-record">
-            <div class="share-record-head">
-              <strong>{{ formatShareState(record.state) }}</strong>
-              <span>{{ formatShareDate(record.expiresAt) }}</span>
-            </div>
-            <div class="share-record-meta">
-              <span>{{
-                $t('cloudSpace.shareVisits', {
-                  current: record.accessCount,
-                  limit: record.maxAccessCount ?? $t('cloudSpace.shareUnlimited'),
-                })
-              }}</span>
-              <span>{{
-                $t('cloudSpace.shareDownloads', {
-                  current: record.downloadCount,
-                  limit: record.maxDownloadCount ?? $t('cloudSpace.shareUnlimited'),
-                })
-              }}</span>
-            </div>
-            <div v-if="record.state === 'active'" class="share-record-actions">
-              <BButton
-                size="small"
-                :disabled="record.state !== 'active' || shareSubmitting"
-                @click="copyShareRecord(record)"
-              >
-                {{ $t('cloudSpace.shareCopyLink') }}
-              </BButton>
-              <BButton
-                size="small"
-                :disabled="record.state !== 'active' || shareSubmitting"
-                @click="confirmRotateShare(record.id)"
-              >
-                {{ $t('cloudSpace.shareRotate') }}
-              </BButton>
-              <BButton
-                size="small"
-                type="danger"
-                :disabled="record.state !== 'active' || shareSubmitting"
-                @click="confirmRevokeShare(record.id)"
-              >
-                {{ $t('cloudSpace.shareRevoke') }}
-              </BButton>
-            </div>
-          </article>
-          <BButton
-            v-if="inactiveShareCount"
-            class="share-history-toggle"
-            :aria-expanded="showShareHistory"
-            @click="showShareHistory = !showShareHistory"
-          >
-            {{
-              $t(showShareHistory ? 'cloudSpace.shareHideHistory' : 'cloudSpace.shareShowHistory', {
-                count: inactiveShareCount,
-              })
-            }}
-          </BButton>
-        </section>
-      </div>
-    </b-modal>
+    <FileShareModal
+      v-if="shareFile"
+      v-model:visible="shareVisible"
+      :file="shareFile"
+      @close="shareFile = null"
+    />
 
     <ResourceBatchActionBar
       :show-mobile-project="false"
@@ -861,11 +740,13 @@
       </template>
     </AiSkillDialog>
 
-    <FileTagConfig
+    <ResourceTagsModal
       v-if="tagModalVisible"
       v-model:visible="tagModalVisible"
-      :file="activeTagFile"
-      @saved="cloud.queryFieldList"
+      type="file"
+      :resource-id="activeTagFile?.id"
+      @saved="cloud.queryFieldList()"
+      @renamed="cloud.queryFieldList({ silent: true })"
     />
 
     <b-modal
@@ -909,8 +790,6 @@
   import { vRangeSelect } from '@/directives/rangeSelection';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
   import ManagedImagePreview from '@/components/imagePreview/ManagedImagePreview.vue';
-  import { readFileShareToken, copyFileShareUrl, buildFileShareUrl } from '@/utils/fileShareLinks';
-  import { copyTextToClipboard } from '@/utils/clipboard';
   import { useProjectResourceAction } from '@/composables/useProjectResourceAction';
   const { canJoinProject, joinProject } = useProjectResourceAction();
   import { useResourceSelection } from '@/composables/useResourceSelection';
@@ -921,7 +800,6 @@
   import BDropdown from '@/components/base/BasicComponents/BDropdown.vue';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BTooltip from '@/components/base/BasicComponents/BTooltip.vue';
-  import BSelect from '@/components/base/BasicComponents/BSelect.vue';
   import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
   import type { BActionMenuItem } from '@/components/base/BasicComponents/actionMenu';
@@ -933,17 +811,12 @@
   import { useAndroidPullRefresh } from '@/composables/useAndroidPullRefresh';
   import { useForegroundRefresh } from '@/composables/useForegroundRefresh';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import { getFileFormatIcon, getFileIcon } from '@/utils/fileIcon';
   import {
     deleteField,
     downloadField,
-    listFileShares,
     requestAndroidDownloadWithReceipt,
-    revokeFileShare,
-    rotateFileShare,
-    shareField,
-    type FileShareInput,
-    type FileShareRecord,
   } from '@/http/common.ts';
   import { hasAndroidBridge } from '@/utils/androidBridge.ts';
   import { submitAndroidBatchDownload } from '@/utils/androidBatchDownload.ts';
@@ -989,7 +862,8 @@
   import { aiResourceCountBucket, recordAiProductEvent } from '@/api/aiTelemetry';
   import { escapeHtml } from '@/utils/globalSearchHighlight';
 
-  const FileTagConfig = defineAsyncComponent(() => import('@/components/cloudSpace/FileTagConfig.vue'));
+  const ResourceTagsModal = defineAsyncComponent(() => import('@/components/tag/ResourceTagsModal.vue'));
+  const FileShareModal = defineAsyncComponent(() => import('@/components/cloudSpace/FileShareModal.vue'));
 
   const { t } = useI18n();
   const emit = defineEmits([
@@ -1127,40 +1001,24 @@
   );
   const mobileFileActionsOpen = ref(false);
   const mobileActionFile = ref<any | null>(null);
-  const mobileFileActions = computed(() => (mobileActionFile.value ? fileActions(mobileActionFile.value) : []));
+  const mobileFileActions = computed(() =>
+    mobileActionFile.value ? toMobilePageActions(fileActions(mobileActionFile.value)) : [],
+  );
   const pinningFileIds = ref(new Set<string>());
-  function fileActions(file: any): MobilePageActionItem[] {
-    const actions: MobilePageActionItem[] = [
-      { key: 'download', label: t('cloudSpace.download'), icon: icon.cloudSpace.download },
-      { key: 'share', label: t('cloudSpace.share'), icon: icon.cloudSpace.share },
-      { key: 'rename', label: t('common.reName'), icon: icon.cloudSpace.rename },
-      { key: 'move', label: t('cloudSpace.moveFile'), icon: icon.cloudSpace.moveFile },
-      {
-        key: 'pin',
-        dividerBefore: true,
-        label: t(file.isTop ? 'common.unpin' : 'common.pin'),
-        icon: file.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-        disabled: user.adminContext?.mode === 'readonly' || pinningFileIds.value.has(String(file.id)),
-      },
-      { key: 'tags', label: t('cloudSpace.relateTags'), icon: icon.manage_categoryBtn_tag },
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
-      {
-        key: 'inbox',
-        label: file.isPending ? t('inbox.removeExisting') : t('inbox.addExisting'),
-        icon: icon.contextMenu.inbox,
-      },
-      ...(isAiDocumentFileNameSupported(file.fileName)
-        ? [{ key: 'ai', label: t('cloudSpace.aiUseFile'), icon: icon.ai.organize, dividerBefore: true }]
-        : []),
-      { key: 'delete', label: t('common.delete'), icon: icon.noteDetail.delete, danger: true, dividerBefore: true },
-    ];
-    return actions.map((action) => ({
-      ...action,
-      iconColor: action.danger ? undefined : action.key === 'ai' ? 'var(--workspace-purple-text)' : 'var(--catalog-color)',
-      disabled: action.disabled || (user.adminContext?.mode === 'readonly' && !['download', 'ai'].includes(action.key)),
-    }));
+  function fileActions(file: any): BActionMenuItem[] {
+    const readonly = user.adminContext?.mode === 'readonly';
+    return resourceActionMenu(t, {
+      pin: { active: file.isTop, disabled: readonly || pinningFileIds.value.has(String(file.id)) },
+      rename: { disabled: readonly },
+      tags: { disabled: readonly },
+      move: { disabled: readonly },
+      ask: isAiDocumentFileNameSupported(file.fileName) && { key: 'ai', label: t('cloudSpace.aiUseFile') },
+      joinProject: canJoinProject.value && { disabled: readonly },
+      inbox: { active: file.isPending, disabled: readonly },
+      share: { disabled: readonly },
+      download: true,
+      trash: { key: 'delete', disabled: readonly },
+    });
   }
   const fileContextMenus = new Map<string, { close: () => void }>();
   function setFileContextMenu(id: string | number, menu: unknown) {
@@ -1169,12 +1027,6 @@
   }
   function closeFileContext(file: any) {
     fileContextMenus.get(String(file.id))?.close();
-  }
-  function desktopFileActions(file: any): BActionMenuItem[] {
-    return fileActions(file).flatMap((action) => [
-      ...(action.dividerBefore ? [{ key: `${action.key}-divider`, divider: true }] : []),
-      action,
-    ]);
   }
   async function toggleFilePin(file: any) {
     const id = String(file.id);
@@ -1215,7 +1067,7 @@
     } else if (key === 'download') void handleDownloadFile(file);
     else if (key === 'tags') void openTagDialog(file);
     else if (key === 'ai') openFilesInAi([file]);
-    else if (key === 'share') void handleShareFile(file.id, file.fileName, file.fileType);
+    else if (key === 'share') handleShareFile(file.id, file.fileName);
     else if (key === 'move') emit('moveField', [file]);
     else if (key === 'inbox') void toggleFileInbox(file);
     else if (key === 'delete') handleDelFile(file);
@@ -1663,27 +1515,8 @@
     return date.format(date.isSame(today, 'year') ? 'MM-DD' : 'YYYY-MM-DD');
   }
 
-  const shareDescVisible = ref(false);
-  const shareDescValue = ref('');
-  const shareExpiresInDays = ref<1 | 7 | 30>(7);
-  const shareAccessCode = ref('');
-  const shareMaxAccessCount = ref('');
-  const shareMaxDownloadCount = ref('');
-  const shareSubmitting = ref(false);
-  const shareTarget = ref<{ id: string; fileName?: string; fileType?: string } | null>(null);
-  const shareRecordsLoading = ref(false);
-  const shareRecords = ref<FileShareRecord[]>([]);
-  const lastShareUrl = ref('');
-  const showShareHistory = ref(false);
-  const inactiveShareCount = computed(() => shareRecords.value.filter((record) => record.state !== 'active').length);
-  const visibleShareRecords = computed(() =>
-    shareRecords.value.filter((record) => showShareHistory.value || record.state === 'active'),
-  );
-  const shareExpiryOptions = computed(() => [
-    { value: 1, label: t('cloudSpace.shareExpiryOneDay') },
-    { value: 7, label: t('cloudSpace.shareExpirySevenDays') },
-    { value: 30, label: t('cloudSpace.shareExpiryThirtyDays') },
-  ]);
+  const shareVisible = ref(false);
+  const shareFile = ref<{ id: string; fileName: string } | null>(null);
   const batchDownloadChoiceVisible = ref(false);
   const batchDownloadChoiceFiles = ref<any[]>([]);
   watch([batchDownloadChoiceVisible, batchDownloadLoading], ([open, loading]) => {
@@ -2284,151 +2117,13 @@
     batchDownloadChoiceVisible.value = true;
   };
 
-  function resetShareForm() {
-    shareDescValue.value = '';
-    shareExpiresInDays.value = 7;
-    shareAccessCode.value = '';
-    shareMaxAccessCount.value = '';
-    shareMaxDownloadCount.value = '';
-  }
-
-  function normalizeShareLimit(value: string) {
-    const normalized = String(value || '').trim();
-    return normalized ? Number(normalized) : null;
-  }
-
-  function currentShareInput(): FileShareInput {
-    return {
-      description: shareDescValue.value.trim(),
-      expiresInDays: shareExpiresInDays.value,
-      accessCode: shareAccessCode.value.trim(),
-      maxAccessCount: normalizeShareLimit(shareMaxAccessCount.value),
-      maxDownloadCount: normalizeShareLimit(shareMaxDownloadCount.value),
-    };
-  }
-
-  async function loadShareRecords() {
-    if (!shareTarget.value) return;
-    shareRecordsLoading.value = true;
-    try {
-      shareRecords.value = await listFileShares(shareTarget.value.id);
-    } catch {
-      message.error(t('cloudSpace.shareLoadFailed'));
-    } finally {
-      shareRecordsLoading.value = false;
-    }
-  }
-
-  async function handleShareFile(id, fileName, fileType) {
-    recordOperation({ module: '云空间', operation: `打开文件分享弹窗【${fileName}】` });
-    lastShareUrl.value = '';
-    showShareHistory.value = false;
-    shareTarget.value = { id, fileName, fileType };
-    resetShareForm();
-    shareRecords.value = [];
-    shareDescVisible.value = true;
-    await loadShareRecords();
-  }
-
-  const closeShareDialog = () => {
-    if (shareSubmitting.value) return;
-    shareDescVisible.value = false;
-    shareTarget.value = null;
-    lastShareUrl.value = '';
-    shareRecords.value = [];
-    resetShareForm();
-  };
-
-  const submitShare = async () => {
+  function handleShareFile(id: string, fileName: string) {
     if (blockGuestWrite('share-file')) return;
-    if (!shareTarget.value) return;
-    try {
-      shareSubmitting.value = true;
-      const result = await shareField(shareTarget.value.id, currentShareInput());
-      lastShareUrl.value = result.shareUrl;
-      recordOperation({ module: '云空间', operation: `分享文件成功【${shareTarget.value.fileName}】` });
-      resetShareForm();
-      await loadShareRecords();
-    } catch (error) {
-      // 错误已在 shareField 中处理
-    } finally {
-      shareSubmitting.value = false;
-    }
-  };
-
-  function formatShareDate(value: string) {
-    return value ? new Date(value).toLocaleString() : '-';
+    recordOperation({ module: '云空间', operation: `打开文件分享弹窗【${fileName}】` });
+    shareFile.value = { id, fileName };
+    shareVisible.value = true;
   }
 
-  function formatShareState(state: string) {
-    const labels: Record<string, string> = {
-      active: t('cloudSpace.shareActive'),
-      revoked: t('cloudSpace.shareRevoke'),
-      expired: t('cloudSpace.shareUnavailableTitle'),
-      file_unavailable: t('cloudSpace.shareUnavailableTitle'),
-      access_limit_reached: t('cloudSpace.shareUnavailableTitle'),
-      download_limit_reached: t('cloudSpace.shareUnavailableTitle'),
-    };
-    return labels[state] || state;
-  }
-
-  function confirmRevokeShare(shareId: string) {
-    Alert.alert({
-      title: t('cloudSpace.alertTitle'),
-      content: t('cloudSpace.shareRevokeConfirm'),
-      onOk: async () => {
-        shareSubmitting.value = true;
-        try {
-          await revokeFileShare(shareId);
-          lastShareUrl.value = '';
-          message.success(t('cloudSpace.shareRevoked'));
-          await loadShareRecords();
-        } catch {
-          message.error(t('cloudSpace.shareManageFailed'));
-        } finally {
-          shareSubmitting.value = false;
-        }
-      },
-    });
-  }
-
-  async function copyLastShareLink() {
-    const copied = await copyTextToClipboard(lastShareUrl.value);
-    if (copied) message.success(t('common.shareLinkCopied'));
-    else message.warning(t('cloudSpace.shareCopyFailed'));
-  }
-
-  async function copyShareRecord(record: FileShareRecord) {
-    const token = readFileShareToken(record.id, record.tokenHint);
-    if (!token) {
-      confirmRotateShare(record.id, true);
-      return;
-    }
-    lastShareUrl.value = buildFileShareUrl(token);
-    if (await copyFileShareUrl(token)) message.success(t('common.shareLinkCopied'));
-    else message.warning(t('cloudSpace.shareCopyFailed'));
-  }
-
-  function confirmRotateShare(shareId: string, missingOriginal = false) {
-    Alert.alert({
-      title: t('cloudSpace.alertTitle'),
-      content: t(missingOriginal ? 'cloudSpace.shareCopyUnavailable' : 'cloudSpace.shareRotateConfirm'),
-      onOk: async () => {
-        shareSubmitting.value = true;
-        try {
-          const result = await rotateFileShare(shareId, currentShareInput());
-          lastShareUrl.value = result.shareUrl;
-          message.success(t('cloudSpace.shareRotated'));
-          resetShareForm();
-          await loadShareRecords();
-        } catch {
-          message.error(t('cloudSpace.shareManageFailed'));
-        } finally {
-          shareSubmitting.value = false;
-        }
-      },
-    });
-  }
   const originalName = ref('');
   const originalExt = ref('');
   function canDragFile(file) {
@@ -2924,101 +2619,6 @@
       padding-right: min(var(--ui-space-12, 12px), 10%);
       overflow-wrap: anywhere;
     }
-  }
-  .share-desc-body {
-    &.is-mobile {
-      padding: var(--ui-space-16, 16px);
-      box-sizing: border-box;
-    }
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-12, 12px);
-  }
-  .share-target-name {
-    overflow-wrap: anywhere;
-    color: var(--text-color);
-  }
-  .share-new-link-row {
-    display: flex;
-    gap: var(--ui-space-8, 8px);
-    min-width: 0;
-    > :first-child {
-      flex: 1;
-      min-width: 0;
-    }
-    > :last-child {
-      flex: 0 0 auto;
-    }
-  }
-  .share-history-toggle {
-    margin-top: var(--ui-space-10, 10px);
-  }
-  .share-field-label {
-    color: var(--text-color);
-    font-size: var(--ui-font-13, 13px);
-    font-weight: 600;
-  }
-  .share-limit-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--ui-space-12, 12px);
-    > div {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ui-space-8, 8px);
-      min-width: 0;
-    }
-  }
-  .share-desc-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--ui-space-10, 10px);
-  }
-  .share-new-link {
-    display: grid;
-    gap: var(--ui-space-10, 10px);
-    min-width: 0;
-    p {
-      margin: 0;
-      color: var(--desc-color);
-      font-size: var(--ui-font-13, 13px);
-    }
-  }
-  .share-records {
-    margin-top: var(--ui-space-4, 4px);
-    padding-top: var(--ui-space-12, 12px);
-    border-top: 1px solid var(--surface-divider-color);
-    h4 {
-      margin: 0 0 var(--ui-space-8, 8px);
-      color: var(--text-color);
-    }
-  }
-  .share-records-empty {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-  }
-  .share-record {
-    display: grid;
-    gap: var(--ui-space-8, 8px);
-    padding: var(--ui-space-10, 10px) 0;
-    border-bottom: 1px solid var(--surface-divider-color);
-    .share-record-head,
-    .share-record-meta,
-    .share-record-actions {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: var(--ui-space-8, 8px);
-    }
-    span {
-      color: var(--desc-color);
-      font-size: var(--ui-font-12, 12px);
-    }
-  }
-  .share-record-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end !important;
   }
   .compact-table() {
     .field-header,

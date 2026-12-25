@@ -11,6 +11,7 @@ import {
   hashShareAccessCode,
   hashShareToken,
   hashShareVisitorIp,
+  normalizeShareExpiry,
   verifyShareAccessCode,
 } from '../util/sharePolicy.js';
 import { openOwnerToken, sealOwnerToken } from '../util/noteShareOwnerToken.js';
@@ -141,11 +142,14 @@ function shareInputError(req, res, error) {
 async function insertNoteShare(connection, { rootNoteId, ownerUserId, input }) {
   const token = createShareToken();
   const shareId = generateUUID();
+  // 换新链接沿用原设置时直接复制访问码摘要；访问码原文从不保存，也不需要用户重填。
+  const accessCodeHash =
+    input.accessCodeHash === undefined ? await hashShareAccessCode(input.accessCode) : input.accessCodeHash;
   await connection.query(
     `INSERT INTO note_shares
        (id, root_note_id, owner_user_id, scope_type, token_hash, token_hint, token_sealed, description,
         access_code_hash, expires_at, max_access_count, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), ?, 'active')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?, 'active')`,
     [
       shareId,
       rootNoteId,
@@ -155,8 +159,8 @@ async function insertNoteShare(connection, { rootNoteId, ownerUserId, input }) {
       token.slice(-8),
       sealOwnerToken(shareId, token),
       input.description,
-      await hashShareAccessCode(input.accessCode),
-      input.expiresInDays,
+      accessCodeHash,
+      input.expiresInSeconds,
       input.maxAccessCount,
     ],
   );
@@ -193,7 +197,6 @@ export async function createNoteShare(req, res) {
         id: created.shareId,
         token: created.token,
         scopeType: input.scopeType,
-        expiresInDays: input.expiresInDays,
       }),
     );
   } catch (error) {
@@ -330,11 +333,65 @@ export async function deleteNoteShare(req, res) {
   }
 }
 
+export async function clearInactiveNoteShares(req, res) {
+  const rootNoteId = String(req.body?.rootNoteId || '').trim();
+  if (!rootNoteId || rootNoteId.length > 255) {
+    return res.send(resultData(null, 400, L(req, '笔记 ID 无效', 'The note ID is invalid')));
+  }
+  try {
+    const [result] = await pool.query(
+      `DELETE FROM note_shares
+        WHERE root_note_id = ? AND owner_user_id = ?
+          AND (status <> 'active' OR revoked_at IS NOT NULL OR expires_at <= NOW()
+               OR (max_access_count IS NOT NULL AND access_count >= max_access_count))`,
+      [rootNoteId, req.user.id],
+    );
+    return res.send(resultData({ deleted: result.affectedRows }));
+  } catch (error) {
+    console.error('[note-share] clear inactive failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '清除分享记录失败', 'Could not clear the share records')));
+  }
+}
+
+export async function updateNoteShareExpiry(req, res) {
+  const shareId = String(req.body?.shareId || '').trim();
+  let connection;
+  try {
+    const expiresInSeconds = normalizeShareExpiry(req.body || {});
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.query(
+      `${NOTE_SHARE_SELECT} WHERE s.id = ? AND s.owner_user_id = ? FOR UPDATE`,
+      [shareId, req.user.id],
+    );
+    // 已过期的链接可以重新开启；停止分享、次数用完或笔记已删除时，改有效期也打不开。
+    if (!rows.length || getNoteShareState({ ...rows[0], expires_at: null }) !== 'active') {
+      await connection.rollback();
+      return publicError(req, res, 409, 'NOTE_SHARE_INACTIVE', '这条链接已不能继续使用，请新建链接', 'This link can no longer be used. Create a new one.');
+    }
+    await connection.query(
+      'UPDATE note_shares SET expires_at = DATE_ADD(NOW(), INTERVAL ? SECOND), update_time = NOW() WHERE id = ?',
+      [expiresInSeconds, shareId],
+    );
+    await appendShareEvent(connection, req, shareId, 'expiry_changed', 'succeeded');
+    await connection.commit();
+    return res.send(resultData({ updated: true }));
+  } catch (error) {
+    if (connection) await connection.rollback();
+    if (shareInputError(req, res, error)) return;
+    console.error('[note-share] update expiry failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '修改有效期失败，请稍后重试', 'Could not update the expiry')));
+  } finally {
+    connection?.release();
+  }
+}
+
 export async function rotateNoteShare(req, res) {
   const connection = await pool.getConnection();
   let transactionStarted = false;
   try {
-    const input = normalizeNoteShareInput(req.body || {});
+    const keepSettings = req.body?.keepSettings === true;
+    const requested = keepSettings ? null : normalizeNoteShareInput(req.body || {});
     const shareId = String(req.body?.shareId || '').trim();
     await connection.beginTransaction();
     transactionStarted = true;
@@ -363,7 +420,13 @@ export async function rotateNoteShare(req, res) {
     const created = await insertNoteShare(connection, {
       rootNoteId: rows[0].root_note_id,
       ownerUserId: req.user.id,
-      input,
+      input: requested || {
+        scopeType: rows[0].scope_type,
+        description: rows[0].description || '',
+        accessCodeHash: rows[0].access_code_hash,
+        expiresInSeconds: Math.max(1, Math.round((new Date(rows[0].expires_at).getTime() - Date.now()) / 1000)),
+        maxAccessCount: rows[0].max_access_count,
+      },
     });
     await appendShareEvent(connection, req, shareId, 'rotated', 'succeeded');
     await connection.commit();

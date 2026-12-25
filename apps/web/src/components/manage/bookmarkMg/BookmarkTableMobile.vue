@@ -159,6 +159,7 @@
   import { useBookmarkManage } from '@/composables/useBookmarkManage.ts';
   import type { BookmarkInterface } from '@/config/bookmarkCfg.ts';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import message from '@/components/base/BasicComponents/BMessage/BMessage.ts';
   import { batchDeleteSearchResources, clearGlobalSearchCache } from '@/api/search.ts';
@@ -268,21 +269,15 @@
   const mobilePageActions = computed<MobilePageActionItem[]>(() => {
     const item = activeBookmark.value;
     if (!item) return [];
-    return [
-      { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      { key: 'snapshot', label: t(`bookmarkMg.${archiveLabelKey(item)}`), icon: item.hasSummary ? icon.ai.summary : icon.contextMenu.archive },
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
-      { key: 'ai', label: t('bookmarkMg.aiUseBookmark'), icon: icon.settings.ai },
-      {
-        key: 'delete',
-        label: t('common.delete'),
-        icon: icon.table_delete,
-        danger: true,
-        dividerBefore: true,
-      },
-    ];
+    return toMobilePageActions(
+      resourceActionMenu(t, {
+        edit: true,
+        ask: { key: 'ai', label: t('bookmarkMg.aiUseBookmark') },
+        joinProject: canJoinProject.value,
+        archive: { key: 'snapshot', label: t(`bookmarkMg.${archiveLabelKey(item)}`) },
+        trash: { key: 'delete' },
+      }),
+    );
   });
   const selectedBookmarkItems = computed(() =>
     selection.items.value.map((item) => ({ ...item, name: item.name || item.title, url: item.url || '' })),

@@ -9,7 +9,7 @@ vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
 
 let cleanup: (() => void) | undefined;
 
-function mountPicker(initialValue: string, props: { showTime?: boolean } = {}) {
+function mountPicker(initialValue: string, props: { showTime?: boolean; min?: string; max?: string; clearable?: boolean } = {}) {
   const value = ref(initialValue);
   const host = document.createElement('div');
   document.body.append(host);
@@ -80,6 +80,26 @@ describe('BDateTimePicker time input', () => {
     await nextTick();
 
     expect(value.value).toBe('2026-08-13');
+  });
+
+  it('限定日期范围时，范围外的日期和月份都不能选', async () => {
+    mountPicker('2027-03-20', { showTime: false, min: '2027-03-10', max: '2027-03-25', clearable: false });
+    document.querySelector<HTMLButtonElement>('.b-datetime-trigger')!.click();
+    await nextTick();
+    await nextTick();
+    const day = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('.b-datetime-day:not(.is-outside)')].find(
+        (item) => item.textContent?.trim() === label,
+      )!;
+    expect([day('9').disabled, day('10').disabled, day('25').disabled, day('26').disabled]).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    const [previous, next] = document.querySelectorAll<HTMLButtonElement>('.b-datetime-panel__header button');
+    expect([previous.disabled, next.disabled]).toEqual([true, true]);
+    expect(document.querySelector('.b-datetime-panel__footer')?.textContent).not.toContain('清除');
   });
 
   it('复用通用聚焦全选能力，让日期时间组合中的时分都有明确选中底色', async () => {

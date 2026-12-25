@@ -774,6 +774,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import RightMenu from '@/components/base/RightMenu.vue';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import {
     batchAddSearchResourcesToInbox,
     batchDeleteSearchResources,
@@ -1323,29 +1324,15 @@
       icon: icon.noteTree.openPage,
     };
     if (item.origin === 'public' || item.type === 'todo') return [openItem];
-    const deleteItem = {
-      key: 'delete',
-      label: t('common.delete'),
-      icon: icon.table_delete,
-      danger: true,
-    };
-    return [
-      openItem,
-      ...(item.type === 'bookmark'
-        ? [{ key: 'readArchive', label: t('resourceCenter.readArchive'), icon: icon.bookmarkManage.snapshot }]
-        : []),
-      ...(item.type === 'file'
-        ? [{ key: 'locate', label: t('resourceCenter.locateFile'), icon: icon.toolbox.locate }]
-        : []),
-      { key: 'resource-open-divider', divider: true },
-      ...(canJoinProject.value
-        ? [{ key: 'joinProject', label: t('toolbox.project.join'), icon: icon.toolbox.research }]
-        : []),
-      { key: 'ai', label: t('resourceCenter.analyzeResourceMenu'), icon: icon.ai.organize },
-      { key: 'addInbox', label: t('inbox.addExisting'), icon: icon.contextMenu.inbox },
-      { key: 'resource-actions-divider', divider: true },
-      deleteItem,
-    ];
+    return resourceActionMenu(t, {
+      openPage: openItem,
+      locate: item.type === 'file',
+      ask: { key: 'ai', label: t('resourceCenter.analyzeResourceMenu') },
+      joinProject: canJoinProject.value,
+      inbox: { key: 'addInbox' },
+      archive: item.type === 'bookmark' && { key: 'readArchive' },
+      trash: { key: 'delete' },
+    });
   }
 
   function isTypeFilterActive(type: SearchCenterType | 'all') {

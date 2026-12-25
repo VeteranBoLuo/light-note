@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n';
 import { selectionResource, useResourceSelectionStore } from '@/store/resourceSelection';
 
 const mocks = vi.hoisted(() => ({
+  folders: ['folder-a', 'folder-b', 'folder-t'].map((id) => ({ id, name: id, parentId: null, depth: 1, sort: 0 })),
   post: vi.fn(),
   refresh: vi.fn(),
   record: vi.fn(),
@@ -16,15 +17,13 @@ vi.mock('@/http/request.ts', () => ({ apiBasePost: mocks.post }));
 vi.mock('@/api/commonApi.ts', () => ({ recordOperation: mocks.record }));
 vi.mock('@/composables/useGuestGuard', () => ({ blockGuestWrite: () => false }));
 vi.mock('@/store', () => ({
-  cloudSpaceStore: () => ({ folderList: [], refreshAfterFileMutation: mocks.refresh }),
+  cloudSpaceStore: () => ({ folderList: mocks.folders, refreshAfterFileMutation: mocks.refresh }),
 }));
 vi.mock('@/components/base/BasicComponents/BMessage/BMessage.ts', () => ({
   default: { success: mocks.success, error: mocks.error, info: mocks.info },
 }));
-vi.mock('@/components/cloudSpace/CloudFolderPicker.vue', () => ({
-  default: { render: () => h('div') },
-}));
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/components/base/BasicComponents/BModal/BModalSheet.vue', () => ({
   default: {
     props: ['visible'],
     setup(props: { visible: boolean }, { slots }: { slots: Record<string, () => unknown> }) {
@@ -68,6 +67,7 @@ async function mountMove({ files = [file(1), file('2', 'folder-b')], selectedFil
       messages: { 'zh-CN': { common: { confirm: '确认', cancel: '取消' } } },
     }),
   );
+  app.directive('auto-scrollbar', {});
   app.mount(host);
   cleanups.push(() => {
     app.unmount();
@@ -75,12 +75,19 @@ async function mountMove({ files = [file(1), file('2', 'folder-b')], selectedFil
   });
   visible.value = true;
   await nextTick();
+  const target = (name: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('.tree-picker__target')].find((item) => item.textContent?.includes(name))!;
+  const disabledBeforePick = host.querySelector<HTMLButtonElement>('.primary_btn')!.disabled;
+  target('folder-t').click();
+  await nextTick();
   return {
+    target,
+    disabledBeforePick,
     selection,
     visible,
     moved,
     confirm: () => host.querySelector<HTMLButtonElement>('.primary_btn')!.click(),
-    cancel: () => host.querySelector<HTMLButtonElement>('.default_btn')!.click(),
+    cancel: () => host.querySelector<HTMLButtonElement>('.b-modal-actions .b_btn:not(.primary_btn)')!.click(),
   };
 }
 
@@ -92,6 +99,14 @@ beforeEach(() => {
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
 describe('云文件移动后的选择状态', () => {
+  it('打开时不预选目标；同一文件夹内的文件标出当前位置且不能原地移动', async () => {
+    const same = await mountMove({ files: [file(1), file(2)] });
+    expect(same.disabledBeforePick).toBe(true);
+    expect(same.target('folder-a').disabled).toBe(true);
+    const mixed = await mountMove();
+    expect(mixed.target('folder-a').disabled).toBe(false);
+  });
+
   it('跨目录选中的文件移动成功后取消勾选，下一批只包含新选择', async () => {
     const x = await mountMove();
     const session = x.selection.session;
@@ -99,7 +114,7 @@ describe('云文件移动后的选择状态', () => {
     await vi.waitFor(() => expect(x.visible.value).toBe(false));
 
     expect(mocks.post).toHaveBeenCalledWith('/api/file/associateFile', {
-      folderId: 'folder-a',
+      folderId: 'folder-t',
       fileIds: [1, '2'],
     }, { silent: true });
     expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ operation: '移动文件成功【1个】' }));

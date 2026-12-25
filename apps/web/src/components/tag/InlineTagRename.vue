@@ -8,7 +8,7 @@
       :maxlength="NAME_MAX_LENGTH"
       :disabled="submitting"
       @enter="submit"
-      @keydown.esc="$emit('cancel')"
+      @keydown.esc.stop="$emit('cancel')"
     />
     <div class="inline-tag-rename__actions">
       <b-button
@@ -105,7 +105,7 @@
 
     submitting.value = true;
     try {
-      const res = await apiBasePost('/api/bookmark/updateTag', { id: props.tag.id, name: trimmed });
+      const res = await apiBasePost('/api/bookmark/updateTag', { id: props.tag.id, name: trimmed }, { silent: true });
       if (res.status === 200) {
         emit('renamed', { id: props.tag.id, name: trimmed });
         return;
@@ -157,6 +157,13 @@
     }
     .inline-tag-rename__actions {
       justify-content: flex-end;
+
+      .b_btn {
+        /* ui-density-fixed: 只在手机宽度生效，手机不使用界面密度。 */
+        min-width: 64px;
+        /* ui-density-fixed: 手机触控区域不随界面密度变小。 */
+        min-height: var(--mobile-touch-size, 44px);
+      }
     }
   }
 </style>

@@ -95,7 +95,7 @@ describe('InlineTagRename', () => {
     await nextTick();
 
     // 不传 bookmarkList/noteList/fileList，后端就不会重写关联
-    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/updateTag', { id: 'tag-1', name: 'SSL 证书' });
+    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/updateTag', { id: 'tag-1', name: 'SSL 证书' }, { silent: true });
     expect(events.renamed).toEqual([{ id: 'tag-1', name: 'SSL 证书' }]);
   });
 
@@ -133,7 +133,7 @@ describe('InlineTagRename', () => {
     await nextTick();
     await nextTick();
 
-    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/updateTag', { id: 'tag-1', name: 'ssl' });
+    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/updateTag', { id: 'tag-1', name: 'ssl' }, { silent: true });
   });
 
   it('空名不提交', async () => {

@@ -3,15 +3,7 @@ import { createApp, h, nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { noteExportSettingsZh } from '@/i18n/locales/noteExportSettings';
 import { createNoteExportSettings, noteExportFormat } from '@/utils/noteBatchExport';
-vi.mock('@/components/base/BasicComponents/BSelect.vue', () => ({
-  default: {
-    props: ['value', 'options', 'disabled'],
-    emits: ['update:value'],
-    template:
-      '<select :disabled="disabled" :value="value" @change="$emit(\'update:value\', $event.target.value)"><option v-for="o in options" :value="o.value">{{o.label}}</option></select>',
-  },
-}));
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
+vi.mock('@/components/base/BasicComponents/BModal/BModalSheet.vue', () => ({
   default: {
     props: ['visible'],
     template: '<section v-if="visible"><slot/><slot name="footer"/></section>',
@@ -47,7 +39,7 @@ function mount(items = notes) {
     createI18n({
       legacy: false,
       locale: 'zh',
-      messages: { zh: { noteExportSettings: noteExportSettingsZh, note: { batchExportTitle: '批量导出笔记' } } },
+      messages: { zh: { noteExportSettings: noteExportSettingsZh, noteTransfer: { export: '导出' }, common: { cancel: '取消' } } },
     }),
   );
   app.directive('auto-scrollbar', {});
@@ -57,7 +49,7 @@ function mount(items = notes) {
     host.remove();
   };
   const click = async (text: string) => {
-    const button = [...host.querySelectorAll<HTMLElement>('button, [role=tab]')].find((b) =>
+    const button = [...host.querySelectorAll<HTMLElement>('button')].find((b) =>
       (b.getAttribute('aria-label') || b.textContent?.trim() || '').startsWith(text),
     );
     expect(button).toBeTruthy();
@@ -68,14 +60,11 @@ function mount(items = notes) {
 }
 describe('export configuration', () => {
   it('starts with the majority format and preserves a manual override across method changes', async () => {
-    const { click, host, settings } = mount(notes.map((note) => ({ ...note, type: 'markdown' })));
+    const { click, settings } = mount(notes.map((note) => ({ ...note, type: 'markdown' })));
     await click('合并为一个文件');
     expect(noteExportFormat(settings.value)).toBe('markdown');
-    const select = host.querySelector('select')!;
-    select.value = 'pdf';
-    select.dispatchEvent(new Event('change'));
-    await nextTick();
-    await click('分别导出');
+    await click('PDF');
+    await click('每篇一个文件');
     await click('合并为一个文件');
     expect(noteExportFormat(settings.value)).toBe('pdf');
   });
@@ -84,12 +73,9 @@ describe('export configuration', () => {
     expect(noteExportFormat(settings.value)).toBe('original');
     await click('合并为一个文件');
     expect(noteExportFormat(settings.value)).toBe('html');
-    expect([...host.querySelectorAll('option')].map((n) => n.value)).not.toContain('original');
-    const select = host.querySelector('select')!;
-    select.value = 'markdown';
-    select.dispatchEvent(new Event('change'));
-    await nextTick();
-    await click('分别导出');
+    expect(host.textContent).not.toContain('原格式');
+    await click('Markdown');
+    await click('每篇一个文件');
     expect(noteExportFormat(settings.value)).toBe('original');
     await click('合并为一个文件');
     expect(noteExportFormat(settings.value)).toBe('markdown');
@@ -115,7 +101,7 @@ describe('export configuration', () => {
       showDocumentTitle: true,
       keepNoteTitles: false,
     });
-    await click('分别导出');
+    await click('每篇一个文件');
     await click('合并为一个文件');
     expect(host.querySelector<HTMLInputElement>('.export-name-field input')!.value).toBe('九月学习记录');
     busy.value = true;
@@ -149,7 +135,7 @@ describe('export configuration', () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('草图');
     expect(settings.value.orderedIds).toHaveLength(3);
     expect(exported).not.toHaveBeenCalled();
-    await click('分别导出');
+    await click('每篇一个文件');
     await click('导出');
     expect(exported).toHaveBeenCalledOnce();
   });

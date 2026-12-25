@@ -27,8 +27,10 @@ describe('公开分享目录写入确认', () => {
   it('移动与关联已有页面也只显示同一个分享暴露确认', () => {
     const move = read('src/components/noteLibrary/tree/NoteMoveModal.vue');
     const attach = read('src/components/noteLibrary/tree/NoteAttachPagesModal.vue');
-    expect(move).toMatch(/'\/api\/note\/moveNoteNodes',[\s\S]*?\{ silent: true \},\s*\)/);
-    expect(move).toMatch(/'\/api\/note\/moveNoteNode',[\s\S]*?\{ silent: true \},\s*\)/);
+    // 单页与批量移动共用一次请求，接口按数量选择。
+    expect(move).toMatch(
+      /'\/api\/note\/moveNoteNodes' : '\/api\/note\/moveNoteNode',[\s\S]*?\{ silent: true \},\s*\)/,
+    );
     expect(attach).toContain('{ silent: true }');
   });
 });

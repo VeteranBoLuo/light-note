@@ -137,8 +137,8 @@
               @move="openMoveSelf"
               @rename="openRenamePage"
               @share="openNoteShare"
-            @import="transferDialog?.openImport($event.id)"
-            @export="transferDialog?.openExport($event)"
+              @import="transferDialog?.openImport($event.id)"
+              @export="openNoteExport"
               @delete="deleteSidebarPage"
               @go-library="openLibraryRoot"
               @search="detailTreeSearchValue = $event"
@@ -325,8 +325,8 @@
         @move="openMoveSelf"
         @rename="openRenamePage"
         @share="openNoteShare"
-            @import="transferDialog?.openImport($event.id)"
-            @export="transferDialog?.openExport($event)"
+        @import="transferDialog?.openImport($event.id)"
+        @export="openNoteExport"
         @delete="deleteSidebarPage"
         @markdown-heading-click="scrollToMarkdownHeading"
       />
@@ -404,6 +404,7 @@
       @overwrite="overwriteConflictWithLocal"
     />
   <NoteTransferDialog ref="transferDialog" @changed="refreshAfterImport" />
+  <NoteExportDialog v-if="exportNote" v-model:visible="exportVisible" :note="exportNote" />
   </div>
 </template>
 
@@ -515,6 +516,12 @@
   import { confirmNoteCreateShareExposure, confirmNoteShareExposure } from '@/utils/noteShareExposure';
 
   const transferDialog = ref<InstanceType<typeof NoteTransferDialog> | null>(null);
+  const exportVisible = ref(false);
+  const exportNote = ref<NoteTreeItem | null>(null);
+  function openNoteExport(node: NoteTreeItem) {
+    exportNote.value = node;
+    exportVisible.value = true;
+  }
   const createDeferredDetailFeature = (loader: () => Promise<any>) =>
     defineAsyncComponent({
       loader,
@@ -522,6 +529,9 @@
       delay: 280,
       suspensible: false,
     });
+  const NoteExportDialog = createDeferredDetailFeature(
+    () => import('@/components/noteLibrary/transfer/NoteExportDialog.vue'),
+  );
   const NoteVersionHistory = createDeferredDetailFeature(
     () => import('@/components/noteLibrary/detail/NoteVersionHistory.vue'),
   );

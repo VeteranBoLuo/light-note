@@ -1,23 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, ref } from 'vue';
+import { createApp, h } from 'vue';
 
-vi.mock('@/components/base/BasicComponents/BModal/BModal.vue', () => ({
-  default: {
-    name: 'BModalStub',
-    props: ['visible'],
-    template: '<section v-if="visible"><slot /></section>',
-  },
-}));
-vi.mock('@/components/base/SvgIcon/src/SvgIcon.vue', () => ({
-  default: { name: 'SvgIconStub', template: '<i />' },
-}));
-vi.mock('@/store', () => ({
-  bookmarkStore: () => ({ isMobile: false }),
+vi.mock('@/components/base/BasicComponents/BModal/BModalSheet.vue', () => ({
+  default: { props: ['visible', 'title'], template: '<section v-if="visible" :aria-label="title"><slot /></section>' },
 }));
 
 const { default: ActionCardModal } = await import('./ActionCardModal.vue');
 
-describe('ActionCardModal 区块标题操作', () => {
+describe('ActionCardModal', () => {
   let cleanup: (() => void) | null = null;
 
   afterEach(() => {
@@ -26,35 +16,31 @@ describe('ActionCardModal 区块标题操作', () => {
     document.body.innerHTML = '';
   });
 
-  it('标题操作独立于卡片网格渲染', () => {
+  it('卡片是可聚焦的按钮，点击只执行对应操作', () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const visible = ref(true);
-    const manage = vi.fn();
+    const exportHtml = vi.fn();
+    const importHtml = vi.fn();
     const app = createApp({
       render: () =>
         h(ActionCardModal, {
-          visible: visible.value,
-          'onUpdate:visible': (value: boolean) => (visible.value = value),
-          title: '新建笔记',
+          visible: true,
+          title: '导入导出',
+          note: '互相迁移请选择 HTML',
           sections: [
-            {
-              key: 'mine',
-              title: '我的模板',
-              headerAction: { label: '模板管理', onClick: manage },
-              actions: [{ key: 'template-1', label: '项目复盘' }],
-            },
+            { key: 'export', title: '导出', actions: [{ key: 'a', label: '导出 HTML', description: '通用格式', onClick: exportHtml }] },
+            { key: 'import', title: '导入', actions: [{ key: 'b', label: '导入 HTML', description: '从浏览器导入', onClick: importHtml }] },
           ],
         }),
     });
     app.mount(host);
     cleanup = () => app.unmount();
 
-    const headerAction = host.querySelector<HTMLButtonElement>('.section-header-action');
-    expect(headerAction?.textContent).toContain('模板管理');
-    expect(host.querySelectorAll('.cards-grid .action-card')).toHaveLength(1);
-    expect(host.querySelector('.cards-grid')?.contains(headerAction!)).toBe(false);
-    headerAction!.click();
-    expect(manage).toHaveBeenCalledOnce();
+    const cards = [...host.querySelectorAll<HTMLButtonElement>('button')];
+    expect(cards.map((card) => card.querySelector('strong')?.textContent)).toEqual(['导出 HTML', '导入 HTML']);
+    cards[1].click();
+    expect(importHtml).toHaveBeenCalledOnce();
+    expect(exportHtml).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('互相迁移请选择 HTML');
   });
 });

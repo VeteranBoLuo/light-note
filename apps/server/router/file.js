@@ -963,6 +963,18 @@ router.post('/share/revoke', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return fileShareHandle.revokeFileShare(req, res);
 });
+router.post('/share/delete', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return fileShareHandle.deleteFileShare(req, res);
+});
+router.post('/share/clear-inactive', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return fileShareHandle.clearInactiveFileShares(req, res);
+});
+router.post('/share/expiry', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return fileShareHandle.updateFileShareExpiry(req, res);
+});
 router.post('/share/rotate', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return fileShareHandle.rotateFileShare(req, res);

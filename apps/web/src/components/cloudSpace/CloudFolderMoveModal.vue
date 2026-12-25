@@ -1,101 +1,93 @@
 <template>
-  <component :is="shellComponent" v-bind="shellProps" v-on="shellListeners">
-    <div class="cloud-folder-move">
-      <p class="cloud-folder-move__hint">
-        {{ t('cloudSpace.moveFolderHint', { name: folder?.name || '' }) }}
-      </p>
-      <CloudFolderPicker
-        v-model:selected-id="selectedParentId"
-        :folders="cloud.folderList"
-        :disabled-ids="disabledIds"
-        :top-level-label="t('cloudSpace.moveToTopLevel')"
-        :disabled-label="t('cloudSpace.moveFolderTargetDisabled')"
-        :empty-label="t('cloudSpace.noFoldersToManage')"
-        :ariaLabel="t('cloudSpace.moveFolderTarget')"
-      />
-      <div v-if="bookmark.isMobile" class="cloud-folder-move__footer">
-        <BButton type="primary" :loading="saving" @click="moveFolder">{{ t('common.confirm') }}</BButton>
-        <BButton :disabled="saving" @click="close">{{ t('common.cancel') }}</BButton>
-      </div>
-    </div>
-  </component>
+  <BModalSheet
+    v-model:visible="visible"
+    :title="t('cloudSpace.moveNamedTitle', { name: folder?.name || '' })"
+    height="min(var(--ui-layout-600, 600px), 88vh)"
+    :close-disabled="saving"
+    initial-focus=".tree-picker__search input"
+  >
+    <TreePicker
+      v-model:selected="selected"
+      :nodes="nodes"
+      tone="file"
+      :label="t('cloudSpace.moveFolderTarget')"
+      :search-placeholder="t('cloudSpace.searchMoveFolders')"
+      :reveal="[folder?.id]"
+      :disabled="saving"
+    />
+    <TreeDestination :path="destinationPath" :hint="t('cloudSpace.moveFolderTarget')" />
+    <template #footer>
+      <BModalActions>
+        <template v-if="descendantCount" #hint>
+          {{ t('cloudSpace.moveWithSubfolders', { count: descendantCount }) }}
+        </template>
+        <BButton type="secondary" :disabled="saving" @click="visible = false">{{ t('common.cancel') }}</BButton>
+        <BButton type="primary" :disabled="!selected.length" :loading="saving" @click="moveFolder">
+          {{ t('treePicker.confirmMove') }}
+        </BButton>
+      </BModalActions>
+    </template>
+  </BModalSheet>
 </template>
 
 <script lang="ts" setup>
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
-  import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
+  import BModalActions from '@/components/base/BasicComponents/BModal/BModalActions.vue';
+  import BModalSheet from '@/components/base/BasicComponents/BModal/BModalSheet.vue';
   import message from '@/components/base/BasicComponents/BMessage/BMessage';
-  import CloudFolderPicker from '@/components/cloudSpace/CloudFolderPicker.vue';
+  import TreeDestination from '@/components/treePicker/TreeDestination.vue';
+  import TreePicker from '@/components/treePicker/TreePicker.vue';
+  import { TREE_ROOT_ID, type TreePickerNode } from '@/components/treePicker/treePicker';
   import { apiBasePost } from '@/http/request';
-  import { bookmarkStore, cloudSpaceStore } from '@/store';
+  import { cloudSpaceStore } from '@/store';
   import type { CloudFolderNode } from '@/types/cloudFolder';
-  import { collectCloudFolderDescendantIds, cloudFolderSubtreeRelativeDepth } from '@/utils/cloudFolderTree';
+  import {
+    cloudFolderDropBlockReason,
+    collectCloudFolderDescendantIds,
+    type CloudFolderNestBlockReason,
+  } from '@/utils/cloudFolderTree';
   import { recordOperation } from '@/api/commonApi';
+  import { cloudFolderPath, cloudFolderPickerNodes } from './cloudFolderPicker';
 
   const props = defineProps<{ folder: CloudFolderNode | null }>();
   const visible = defineModel<boolean>('visible', { default: false });
   const emit = defineEmits<{ moved: [] }>();
   const { t } = useI18n();
-  const bookmark = bookmarkStore();
   const cloud = cloudSpaceStore();
-  const selectedParentId = ref<string | null>(null);
+  const selected = ref<string[]>([]);
   const saving = ref(false);
 
-  const shellComponent = computed(() => (bookmark.isMobile ? BDrawer : BModal));
-  const shellProps = computed(() =>
-    bookmark.isMobile
-      ? {
-          open: visible.value,
-          title: t('cloudSpace.moveFolder'),
-          placement: 'bottom' as const,
-          height: 'min(82dvh, 680px)',
-          bodyPadding: '12px 12px 0',
-          maskClosable: false,
-        }
-      : {
-          visible: visible.value,
-          title: t('cloudSpace.moveFolder'),
-          width: 'min(520px, 88vw)',
-          height: 'min(620px, 78vh)',
-          maskClosable: false,
-        },
+  const descendantCount = computed(() =>
+    props.folder ? collectCloudFolderDescendantIds(cloud.folderList, props.folder.id).size : 0,
   );
-  const shellListeners = computed(() =>
-    bookmark.isMobile
-      ? { close }
-      : { ok: moveFolder, close, 'update:visible': (next: boolean) => (visible.value = next) },
-  );
-
-  const disabledIds = computed(() => {
-    if (!props.folder) return [];
-    const result = collectCloudFolderDescendantIds(cloud.folderList, props.folder.id);
-    result.add(props.folder.id);
-    const relativeDepth = cloudFolderSubtreeRelativeDepth(cloud.folderList, props.folder.id);
-    for (const candidate of cloud.folderList) {
-      if (candidate.depth + 1 + relativeDepth > cloud.folderMaxDepth) result.add(candidate.id);
-    }
-    return [...result];
+  const nodes = computed<TreePickerNode[]>(() => {
+    const folder = props.folder;
+    if (!folder || !visible.value) return [];
+    const reasons: Record<Exclude<CloudFolderNestBlockReason, null>, string> = {
+      unchanged: t('treePicker.current'),
+      cycle: t('cloudSpace.moveBlockedDescendant'),
+      depth: t('cloudSpace.moveBlockedDepth', { count: cloud.folderMaxDepth }),
+      duplicate: t('cloudSpace.moveBlockedDuplicate'),
+      invalid: t('cloudSpace.moveFolderTargetDisabled'),
+    };
+    return cloudFolderPickerNodes(cloud.folderList, t('cloudSpace.topLevel'), (id) => {
+      if (id === folder.id) return t('treePicker.moving');
+      const reason = cloudFolderDropBlockReason(cloud.folderList, folder.id, id, cloud.folderMaxDepth);
+      return reason ? reasons[reason] : '';
+    });
   });
-
-  function close() {
-    if (!saving.value) visible.value = false;
-  }
+  const destinationPath = computed(() => cloudFolderPath(nodes.value, selected.value[0], t('cloudSpace.topLevel')));
 
   async function moveFolder() {
-    if (!props.folder || saving.value || disabledIds.value.includes(String(selectedParentId.value || ''))) return;
-    const currentParentId = props.folder.parentId || null;
-    if (currentParentId === selectedParentId.value) {
-      visible.value = false;
-      return;
-    }
+    const target = selected.value[0];
+    if (!props.folder || saving.value || !target) return;
     saving.value = true;
     try {
       const response = await apiBasePost(
         '/api/file/moveFolder',
-        { id: props.folder.id, parentId: selectedParentId.value },
+        { id: props.folder.id, parentId: target === TREE_ROOT_ID ? null : target },
         { silent: true },
       );
       if (response?.status !== 200) {
@@ -114,38 +106,7 @@
     }
   }
 
-  watch(
-    () => visible.value,
-    (open) => {
-      if (open) selectedParentId.value = props.folder?.parentId || null;
-    },
-  );
+  watch(visible, () => {
+    selected.value = [];
+  });
 </script>
-
-<style lang="less" scoped>
-  .cloud-folder-move {
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ui-space-10, 10px);
-  }
-
-  .cloud-folder-move__hint {
-    margin: 0;
-    color: var(--desc-color);
-    font-size: var(--ui-font-13, 13px);
-    line-height: 1.5;
-  }
-
-  .cloud-folder-move__footer {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--ui-space-10, 10px);
-    padding: var(--ui-space-8, 8px) 0 max(var(--ui-space-16, 16px), env(safe-area-inset-bottom));
-  }
-
-  .cloud-folder-move__footer :deep(.b_btn) {
-    width: 100%;
-    min-height: var(--ui-layout-44, 44px);
-  }
-</style>

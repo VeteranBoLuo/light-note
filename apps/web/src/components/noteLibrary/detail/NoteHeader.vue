@@ -146,19 +146,19 @@
         </BTooltip>
       </div>
     </template>
-    <NoteTagConfig
+    <ResourceTagsModal
       v-if="tagConfDlgVisible"
       v-model:visible="tagConfDlgVisible"
-      :note="note"
-      @saveTag="handleTagSaved"
+      type="note"
+      :resource-id="note.id"
+      @saved="handleTagSaved"
+      @renamed="fetchNoteTags"
     />
-    <ActionCardModal
+    <NoteExportDialog
       v-if="exportModalVisible"
       v-model:visible="exportModalVisible"
-      maskClosable
-      :title="$t('noteDetail.exportNote')"
-      :sections="exportSections"
-      :note="$t('noteDetail.exportNoteDesc')"
+      :note="{ id: note.id, title: note.title, type: noteType, childCount }"
+      :export-current="exportCurrent"
     />
     <MobilePageActionsDrawer
       v-if="bookmark.isMobile"
@@ -174,11 +174,11 @@
   import NoteInlineTags from '@/components/noteLibrary/NoteInlineTags.vue';
   import { useNoteTags } from '@/composables/useNoteTags';
   import icon from '@/config/icon.ts';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import { bookmarkStore } from '@/store';
   import { defineAsyncComponent, ref, watch } from 'vue';
   import { OPERATION_LOG_MAP } from '@/config/logMap.ts';
-  import Alert from '@/components/base/BasicComponents/BModal/Alert.ts';
   import BButton from '@/components/base/BasicComponents/BButton.vue';
   import BDropdown from '@/components/base/BasicComponents/BDropdown.vue';
   import BPopover from '@/components/base/BasicComponents/BPopover.vue';
@@ -193,11 +193,12 @@
   import { buildExportFileName, canSaveGeneratedFile, deliverGeneratedFile } from '@/utils/fileDelivery';
   import { isLightNoteAndroidApp } from '@/utils/androidBridge';
   import { deliverExportViaAndroidBridge, type NoteExportFormat } from '@/utils/androidFileExport';
+  import type { NoteExportCard } from '@/utils/noteBatchExport';
   import { copyTextToClipboard } from '@/utils/clipboard';
   import { closeCurrentMobileOverlayThen } from '@/utils/mobileOverlayHistory';
 
-  const NoteTagConfig = defineAsyncComponent(() => import('@/components/noteLibrary/detail/NoteTagConfig.vue'));
-  const ActionCardModal = defineAsyncComponent(() => import('@/components/base/ActionCardModal.vue'));
+  const ResourceTagsModal = defineAsyncComponent(() => import('@/components/tag/ResourceTagsModal.vue'));
+  const NoteExportDialog = defineAsyncComponent(() => import('@/components/noteLibrary/transfer/NoteExportDialog.vue'));
 
   const props = defineProps<{
     updateTime: string;
@@ -213,14 +214,6 @@
     pageTreeWritable?: boolean;
     backLabel?: string;
   }>();
-
-  interface HeaderMenuOption {
-    label?: string;
-    icon?: string;
-    danger?: boolean;
-    divider?: boolean;
-    function?: () => void;
-  }
 
   const { t, locale } = useI18n();
   const emit = defineEmits([
@@ -361,9 +354,6 @@
     exportModalVisible.value = false;
     mobileActionsOpen.value = false;
   });
-  const openExportModal = () => {
-    exportModalVisible.value = true;
-  };
 
   const { tags: visibleTags, refresh: fetchNoteTags } = useNoteTags(
     () => props.note?.id,
@@ -441,7 +431,7 @@
   }
 
   function openExport() {
-    openExportModal();
+    exportModalVisible.value = true;
     recordOperation(OPERATION_LOG_MAP.note.exportNote);
   }
 
@@ -455,103 +445,31 @@
     return title ? `${t('mobileNavigation.moreActions')} · ${title}` : t('mobileNavigation.moreActions');
   });
 
-  const mobileActionItems = computed<MobilePageActionItem[]>(() => {
-    const options: MobilePageActionItem[] = [];
-
-    if (props.hasNavigation) {
-      if (Number(props.childCount || 0) > 0) {
-        options.push({
-          key: 'browseChildren',
-          label: t('note.browseChildPages'),
-          icon: icon.noteTree.sidebarOpen,
-        });
-      }
-      if (!props.readonly && props.pageTreeWritable) {
-        options.push(
-          {
-            key: 'createChild',
-            label: t('note.newChildPage'),
-            icon: icon.common.add,
-          },
-          {
-            key: 'attachPages',
-            label: t('note.addExistingPages'),
-            icon: icon.noteTree.move,
-          },
-          {
-            key: 'movePage',
-            label: t('note.moveThisPageUnderAnother'),
-            icon: icon.noteTree.move,
-          },
-        );
-      }
-    }
-
-    if (!props.readonly && props.note?.id) {
-      options.push({
-        key: 'toggleInbox',
-        label: t(props.note.isPending ? 'inbox.removeExisting' : 'inbox.addExisting'),
-        icon: icon.contextMenu.inbox,
-      });
-      options.push({
-        key: 'share',
-        label: t('noteShare.shareAction'),
-        icon: icon.share,
-      });
-    }
-
-    options.push({
-      key: 'tags',
-      label: t('noteDetail.tagsWithCount', { count: visibleTags.value.length }),
-      icon: icon.manage_categoryBtn_tag,
-      dividerBefore: options.length > 0,
+  // 导出与 readonly 无关：只读笔记同样允许留档，手绘也统一从页面“更多”进入。
+  function headerActions(mobile: boolean) {
+    const writable = !props.readonly;
+    const saved = writable && Boolean(props.note?.id);
+    const drawing = props.noteType === 'drawing';
+    const treeWritable = mobile && props.hasNavigation && writable && props.pageTreeWritable;
+    return resourceActionMenu(t, {
+      browseChildren: mobile && props.hasNavigation && Number(props.childCount || 0) > 0,
+      tags: (mobile || writable) && { label: t('noteDetail.tagsWithCount', { count: visibleTags.value.length }) },
+      move: treeWritable && { key: 'movePage' },
+      createChild: treeWritable,
+      attach: treeWritable && { key: 'attachPages' },
+      inbox: saved && { key: 'toggleInbox', active: props.note.isPending },
+      history: saved,
+      saveTemplate: writable && !drawing && { key: 'saveAsTemplate' },
+      manageTemplates: !drawing,
+      share: saved,
+      export: true,
+      trash: writable && { key: 'delete' },
     });
+  }
 
-    if (!props.readonly) {
-      if (props.noteType !== 'drawing') {
-        options.push({
-          key: 'saveAsTemplate',
-          label: t('note.saveAsTemplate'),
-          icon: icon.noteDetail.template,
-        });
-      }
-      if (props.note?.id) {
-        options.push({
-          key: 'history',
-          label: t('noteDetail.history.entry'),
-          icon: icon.noteDetail.history,
-        });
-      }
-    }
+  const mobileActionItems = computed(() => toMobilePageActions(headerActions(true)));
 
-    if (props.noteType !== 'drawing') {
-      options.push({
-        key: 'manageTemplates',
-        label: t('note.templateManager.title'),
-        icon: icon.noteDetail.template,
-      });
-    }
-
-    // 导出与 readonly 无关：只读笔记同样允许留档，手绘也统一从页面“更多”进入。
-    options.push({
-      key: 'export',
-      label: t('noteDetail.export'),
-      icon: icon.noteDetail.exportLine,
-    });
-
-    if (!props.readonly) {
-      options.push({
-        key: 'delete',
-        label: t('noteDetail.delete'),
-        icon: icon.noteDetail.deleteLine,
-        danger: true,
-        dividerBefore: true,
-      });
-    }
-    return options;
-  });
-
-  const mobileActionHandlers: Record<string, () => void> = {
+  const menuActionHandlers: Record<string, () => void> = {
     browseChildren: () => emit('browseChildren'),
     createChild: () => emit('createChild'),
     attachPages: () => emit('attachPages'),
@@ -567,219 +485,120 @@
   };
 
   async function handleMobileAction(action: MobilePageActionItem) {
-    const run = mobileActionHandlers[action.key];
+    const run = menuActionHandlers[action.key];
     if (!run) return;
     await closeCurrentMobileOverlayThen(() => {
       mobileActionsOpen.value = false;
     }, run);
   }
 
-  const desktopMenuOptions = computed<HeaderMenuOption[]>(() => {
-    const options: HeaderMenuOption[] = [];
-    if (!props.readonly) {
-      options.push({
-        label: t('noteDetail.tagsWithCount', { count: visibleTags.value.length }),
-        icon: icon.manage_categoryBtn_tag,
-        function: openTagConfig,
-      });
-      if (props.note?.id) {
-        options.push(
-          { label: t('noteDetail.history.entry'), icon: icon.noteDetail.history, function: openHistory },
-          { label: t('noteShare.shareAction'), icon: icon.share, function: () => emit('share') },
-        );
-      }
-    }
-    options.push({ label: t('noteDetail.export'), icon: icon.noteDetail.exportLine, function: openExport });
-    if (props.noteType !== 'drawing') {
-      options.push({ divider: true });
-      if (!props.readonly) {
-        options.push({ label: t('note.saveAsTemplate'), icon: icon.noteDetail.template, function: openSaveAsTemplate });
-      }
-      options.push({
-        label: t('note.templateManager.title'),
-        icon: icon.noteDetail.template,
-        function: () => emit('manageTemplates'),
-      });
-    }
-    if (!props.readonly) {
-      options.push({ divider: true });
-      if (props.note?.id) {
-        options.push({
-          label: t(props.note.isPending ? 'inbox.removeExisting' : 'inbox.addExisting'),
-          icon: icon.contextMenu.inbox,
-          function: () => emit('toggleInbox'),
-        });
-      }
-      options.push({
-        label: t('noteDetail.delete'),
-        icon: icon.noteDetail.deleteLine,
-        danger: true,
-        function: () => emit('del'),
-      });
-    }
-    return options;
-  });
+  const desktopMenuOptions = computed(() =>
+    headerActions(false).map((item) => (item.divider ? item : { ...item, function: menuActionHandlers[item.key] })),
+  );
 
-  const exportToPDF = async () => {
-    Alert.alert({
-      title: t('cloudSpace.alertTitle'),
-      content: t('noteDetail.confirmExportPdf'),
-      async onOk() {
-        exportModalVisible.value = false;
-        // 富文本(html)导出编辑器 DOM .note-editor-body;Markdown 导出渲染后的 .md-preview。
-        // 原来写死 .note-editor-body,MD 笔记该元素根本不存在 → 导出空白。
-        // 另:MD 纯编辑视图下 .md-preview 被 v-show 隐藏(offsetHeight=0,html2canvas 截不到),提示用户切视图。
-        const isMd = props.noteType === 'markdown';
-        const selector = isMd ? '.md-preview' : '.note-editor-body';
-        const el = document.querySelector(selector) as HTMLElement | null;
-        if (!el || el.offsetHeight === 0) {
-          message.warning(isMd ? t('noteDetail.exportPdfTip') : t('noteDetail.noExportContent'));
-          return;
-        }
-        // PDF 是二进制,没有剪贴板降级:只有服务端中转也走不通时才提前拦住,
-        // 免得白跑一遍几秒的长图渲染。中转可用时照常导出。
-        if (!canSaveExportFile() && !canExportViaAppBridge()) {
+  async function exportToPDF() {
+    // 富文本(html)导出编辑器 DOM .note-editor-body;Markdown 导出渲染后的 .md-preview。
+    // 原来写死 .note-editor-body,MD 笔记该元素根本不存在 → 导出空白。
+    // 另:MD 纯编辑视图下 .md-preview 被 v-show 隐藏(offsetHeight=0,html2canvas 截不到),提示用户切视图。
+    const isMd = props.noteType === 'markdown';
+    const selector = isMd ? '.md-preview' : '.note-editor-body';
+    const el = document.querySelector(selector) as HTMLElement | null;
+    if (!el || el.offsetHeight === 0) {
+      message.warning(isMd ? t('noteDetail.exportPdfTip') : t('noteDetail.noExportContent'));
+      return;
+    }
+    // PDF 是二进制,没有剪贴板降级:只有服务端中转也走不通时才提前拦住,
+    // 免得白跑一遍几秒的长图渲染。中转可用时照常导出。
+    if (!canSaveExportFile() && !canExportViaAppBridge()) {
+      message.warning(t('noteDetail.exportPdfUnavailableInApp'));
+      return;
+    }
+    const title = props.note.title || t('noteDetail.unnamedDoc');
+    // 手机上渲染长笔记要几秒,没有反馈会被当成没点上
+    const closeRendering = message.loading(t('noteDetail.exportPdfRendering'), 0);
+    try {
+      // jsPDF + html2canvas/canvg 体积很大，只在用户确认导出 PDF 后加载；
+      // 普通打开笔记不再为一个低频导出动作额外下载两百多 KB gzip 运行时。
+      const { generatePdfBlob } = await import('@/utils/htmlToPdf.ts');
+      const blob = await generatePdfBlob(selector);
+      closeRendering();
+      const pdfFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'pdf');
+      const pdfOperation = `导出PDF成功【${title}】`;
+      if (!canSaveExportFile()) {
+        // 中转也没成时必须给提示:用户已经等了几秒渲染,静默返回会被当成按钮坏了
+        if (!(await handleExportInApp(blob, pdfFileName, 'application/pdf', 'pdf', pdfOperation))) {
           message.warning(t('noteDetail.exportPdfUnavailableInApp'));
-          return;
         }
-        const title = props.note.title || t('noteDetail.unnamedDoc');
-        // 手机上渲染长笔记要几秒,没有反馈会被当成没点上
-        const closeRendering = message.loading(t('noteDetail.exportPdfRendering'), 0);
-        try {
-          // jsPDF + html2canvas/canvg 体积很大，只在用户确认导出 PDF 后加载；
-          // 普通打开笔记不再为一个低频导出动作额外下载两百多 KB gzip 运行时。
-          const { generatePdfBlob } = await import('@/utils/htmlToPdf.ts');
-          const blob = await generatePdfBlob(selector);
-          closeRendering();
-          const pdfFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'pdf');
-          const pdfOperation = `导出PDF成功【${title}】`;
-          if (!canSaveExportFile()) {
-            // 中转也没成时必须给提示:用户已经等了几秒渲染,静默返回会被当成按钮坏了
-            if (!(await handleExportInApp(blob, pdfFileName, 'application/pdf', 'pdf', pdfOperation))) {
-              message.warning(t('noteDetail.exportPdfUnavailableInApp'));
-            }
-            return;
-          }
-          await deliverExportFile(blob, pdfFileName, 'application/pdf', pdfOperation);
-        } catch (error) {
-          closeRendering();
-          console.error('PDF 导出失败:', error);
-          message.error(t('noteDetail.exportFailed'));
-        }
-      },
-    });
-  };
+        return;
+      }
+      await deliverExportFile(blob, pdfFileName, 'application/pdf', pdfOperation);
+    } catch (error) {
+      closeRendering();
+      console.error('PDF 导出失败:', error);
+      message.error(t('noteDetail.exportFailed'));
+    }
+  }
 
-  const exportToHTML = async () => {
-    Alert.alert({
-      title: t('cloudSpace.alertTitle'),
-      content: t('noteDetail.confirmExportHtml'),
-      async onOk() {
-        exportModalVisible.value = false;
-        const title = props.note.title || t('noteDetail.unnamedDoc');
-        const content = props.note.content || '';
-        const { buildNoteExportHtml, inlineMermaidForExport, renderMarkdownForExport } =
-          await import('@/utils/noteExport');
-        // md 笔记的 content 是 Markdown 源码,直接塞进 <body> 只会显示 `#`、`- [ ]` 原文,
-        // 必须先按站内同口径渲染成 HTML。
-        // 富文本笔记的正文已经是 HTML,但里面的 mermaid 源码块同样要在导出时渲染成内联 SVG
-        // ——导出文件跑不了 JS,不预渲染就只剩一段图表源码。
-        const body =
-          props.noteType === 'markdown'
-            ? await renderMarkdownForExport(content)
-            : await inlineMermaidForExport(content);
-        const html = buildNoteExportHtml(title, body);
-        const htmlFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'html');
-        const htmlOperation = `导出HTML成功【${title}】`;
-        if (!canSaveExportFile()) {
-          // 先试服务端中转落成真文件,不行才退回剪贴板
-          if (await handleExportInApp(html, htmlFileName, 'text/html', 'html', htmlOperation)) return;
-          await copyExportContent(html);
-          return;
-        }
-        await deliverExportFile(html, htmlFileName, 'text/html', htmlOperation);
-      },
-    });
-  };
+  async function exportToHTML() {
+    const title = props.note.title || t('noteDetail.unnamedDoc');
+    const content = props.note.content || '';
+    const { buildNoteExportHtml, inlineMermaidForExport, renderMarkdownForExport } =
+      await import('@/utils/noteExport');
+    // md 笔记的 content 是 Markdown 源码,直接塞进 <body> 只会显示 `#`、`- [ ]` 原文,
+    // 必须先按站内同口径渲染成 HTML。
+    // 富文本笔记的正文已经是 HTML,但里面的 mermaid 源码块同样要在导出时渲染成内联 SVG
+    // ——导出文件跑不了 JS,不预渲染就只剩一段图表源码。
+    const body =
+      props.noteType === 'markdown'
+        ? await renderMarkdownForExport(content)
+        : await inlineMermaidForExport(content);
+    const html = buildNoteExportHtml(title, body);
+    const htmlFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'html');
+    const htmlOperation = `导出HTML成功【${title}】`;
+    if (!canSaveExportFile()) {
+      // 先试服务端中转落成真文件,不行才退回剪贴板
+      if (await handleExportInApp(html, htmlFileName, 'text/html', 'html', htmlOperation)) return;
+      await copyExportContent(html);
+      return;
+    }
+    await deliverExportFile(html, htmlFileName, 'text/html', htmlOperation);
+  }
 
-  const exportToMarkdown = async () => {
-    Alert.alert({
-      title: t('cloudSpace.alertTitle'),
-      content: t('noteDetail.confirmExportMd'),
-      async onOk() {
-        exportModalVisible.value = false;
-        const title = props.note.title || t('noteDetail.unnamedDoc');
-        const [{ buildNoteExportMarkdown }, { createNoteTurndownService }] = await Promise.all([
-          import('@/utils/noteExport'),
-          import('@/utils/noteHtmlToMarkdown'),
-        ]);
-        const turndownService = createNoteTurndownService();
-        // md 笔记的 content 已经是 Markdown:再过一遍 turndown(HTML→MD)会把语法逐个
-        // 转义成 \# / \*\*、并吃掉换行压成一行,只有 html 笔记才需要转换。
-        const markdown = buildNoteExportMarkdown(title, props.note.content || '', props.noteType || 'html', (html) =>
-          turndownService.turndown(html),
-        );
-        const mdFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'md');
-        const mdOperation = `导出Markdown成功【${title}】`;
-        if (!canSaveExportFile()) {
-          // 先试服务端中转落成真文件,不行才退回剪贴板
-          if (await handleExportInApp(markdown, mdFileName, 'text/markdown', 'md', mdOperation)) return;
-          await copyExportContent(markdown);
-          return;
-        }
-        await deliverExportFile(markdown, mdFileName, 'text/markdown', mdOperation);
-      },
-    });
-  };
+  async function exportToMarkdown() {
+    const title = props.note.title || t('noteDetail.unnamedDoc');
+    const [{ buildNoteExportMarkdown }, { createNoteTurndownService }] = await Promise.all([
+      import('@/utils/noteExport'),
+      import('@/utils/noteHtmlToMarkdown'),
+    ]);
+    const turndownService = createNoteTurndownService();
+    // md 笔记的 content 已经是 Markdown:再过一遍 turndown(HTML→MD)会把语法逐个
+    // 转义成 \# / \*\*、并吃掉换行压成一行,只有 html 笔记才需要转换。
+    const markdown = buildNoteExportMarkdown(title, props.note.content || '', props.noteType || 'html', (html) =>
+      turndownService.turndown(html),
+    );
+    const mdFileName = buildExportFileName(title, t('noteDetail.unnamedDoc'), 'md');
+    const mdOperation = `导出Markdown成功【${title}】`;
+    if (!canSaveExportFile()) {
+      // 先试服务端中转落成真文件,不行才退回剪贴板
+      if (await handleExportInApp(markdown, mdFileName, 'text/markdown', 'md', mdOperation)) return;
+      await copyExportContent(markdown);
+      return;
+    }
+    await deliverExportFile(markdown, mdFileName, 'text/markdown', mdOperation);
+  }
 
-  const exportSections = computed(() => [
-    {
-      key: 'export',
-      title: '',
-      actions:
-        props.noteType === 'drawing'
-          ? [
-              {
-                key: 'png',
-                label: t('note.drawingExportPng'),
-                description: t('note.drawingExportPngDesc'),
-                onClick: () => {
-                  exportModalVisible.value = false;
-                  emit('exportDrawing', 'png');
-                },
-              },
-              {
-                key: 'json',
-                label: t('note.drawingExportJson'),
-                description: t('note.drawingExportJsonDesc'),
-                onClick: () => {
-                  exportModalVisible.value = false;
-                  emit('exportDrawing', 'json');
-                },
-              },
-            ]
-          : [
-              {
-                key: 'pdf',
-                label: t('noteDetail.exportAsPdf'),
-                description: t('noteDetail.exportAsPdfDesc'),
-                onClick: exportToPDF,
-              },
-              {
-                key: 'html',
-                label: t('noteDetail.exportAsHtml'),
-                description: t('noteDetail.exportAsHtmlDesc'),
-                onClick: exportToHTML,
-              },
-              {
-                key: 'markdown',
-                label: t('noteDetail.exportAsMd'),
-                description: t('noteDetail.exportAsMdDesc'),
-                onClick: exportToMarkdown,
-              },
-            ],
-    },
-  ]);
+  /** 导出编辑中的内容，包括还没保存的改动。 */
+  async function exportCurrent(format: NoteExportCard) {
+    if (format === 'png' || format === 'json') return emit('exportDrawing', format);
+    try {
+      if (format === 'pdf') await exportToPDF();
+      else if (format === 'html') await exportToHTML();
+      else await exportToMarkdown();
+    } catch (error) {
+      console.error('笔记导出失败:', error);
+      message.error(t('noteDetail.exportFailed'));
+    }
+  }
 </script>
 <style lang="less">
   .note-header {

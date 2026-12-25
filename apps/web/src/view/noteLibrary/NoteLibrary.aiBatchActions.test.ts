@@ -68,7 +68,7 @@ describe('笔记库批量 AI 操作语义', () => {
     expect(source).toContain("$t('bookmarkMg.aiOrganizeBtn')");
     expect(source).toContain("key: 'outcome'");
     expect(source).toContain("key: 'smartOrganize'");
-    expect(source).toContain('icon: icon.common.magicWand');
+    expect(source).toContain('icon: icon.ai.summary');
     expect(source).toContain('icon: icon.ai.organize');
     expect(source).toContain('<ResourceOutcomeDrawer');
     expect(source).not.toContain("key: 'assistant'");
@@ -83,7 +83,7 @@ describe('笔记库批量 AI 操作语义', () => {
   });
 
   it('单篇笔记的桌面右键与移动菜单共用 AI 总结入口', () => {
-    expect(source).toMatch(/function menuForNote\(note: any\)[\s\S]*key: 'aiSummary'[\s\S]*icon: icon\.ai\.summary/);
+    expect(source).toMatch(/function menuForNote\(note: any\)[\s\S]*ask: \{ key: 'aiSummary' \}/);
     expect(source).toMatch(/action === 'aiSummary'[\s\S]*openNoteAi\(note\)/);
     expect(source).toMatch(/function openNoteAi\(note: any\)[\s\S]*outcomeDrawerOpen.value = true/);
     expect(source).toMatch(/const mobileNoteActions = computed[\s\S]*menuForNote\(activeMobileNote\.value\)/);
@@ -445,17 +445,17 @@ describe('笔记库页面树交互接线', () => {
   });
 
   it('页面菜单和详情入口均可关联已有页面', () => {
-    expect(source).toContain("{ key: 'attach', label: t('note.addExistingPages')");
+    expect(source).toContain('attach: () => openAttachPages(note)');
+    expect(treeRowSource).toContain('attach: props.writeEnabled');
     expect(source).toContain('<NoteAttachPagesModal');
     expect(source).toContain('@attach="openAttachPages"');
   });
 
   it('桌面与移动目录菜单都把目标页面交给统一分享弹窗', () => {
-    expect(treeRowSource).toContain("key: 'share'");
-    expect(treeRowSource).toContain("label: t('noteShare.shareAction')");
+    expect(treeRowSource).toContain('share: props.writeEnabled');
     expect(noteLibrarySidebarSource).toContain('@share="emit(\'share\', $event)"');
-    expect(noteDirectoryDrawerSource).toContain("key: 'share'");
-    expect(mobilePageListSource).toContain("key: 'share'");
+    expect(noteDirectoryDrawerSource).toContain('share: props.writeEnabled');
+    expect(mobilePageListSource).toContain('share: props.writeEnabled');
     expect(mobileNavigationDrawerSource).toContain('@share="forwardPageAction(\'share\', $event)"');
     expect(source).toContain('@share="openNoteShare"');
     expect(detailSource).toContain('@share="openNoteShare"');
@@ -649,14 +649,10 @@ describe('笔记库页面树交互接线', () => {
     expect(mobileNavigationDrawerSource).toMatch(/\.note-mobile-navigation-drawer__pages,[\s\S]*?flex: 1 1 auto/);
   });
 
-  it('单篇笔记的右键、详情更多和移动端更多共用同一导出入口，并直接交付所选格式', () => {
-    expect(source).toMatch(/key: 'export',[\s\S]{0,140}label: t\('noteDetail\.export'\)/);
-    expect(source).toContain("else if (action === 'export') openSingleNoteExport(note)");
-    expect(source).toContain(':sections="singleNoteExportSections"');
-    expect(source).toContain('buildBatchNoteExportEntries([note], mode');
-    expect(source).toContain('deliverSingleNoteExport(entry, noteId)');
-    expect(source).toContain('icon: icon.noteDetail.exportLine');
-    expect(icon.noteDetail.exportLine).toBeTruthy();
-    expect(icon.noteDetail.exportLine).not.toBe(icon.nullImg);
+  it('卡片、页面树和批量操作各用一套统一的导出弹窗', () => {
+    expect(source).toContain("else if (action === 'export') openNoteExport(note)");
+    expect(source.match(/@export="openNoteExport"/g)).toHaveLength(2);
+    expect(source).toContain('<NoteExportDialog v-if="exportNote"');
+    expect(source).toContain('<NoteBatchExportDialog');
   });
 });

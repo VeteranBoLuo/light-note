@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { createI18n } from 'vue-i18n';
 import NoteTransferDialog from '@/components/noteLibrary/transfer/NoteTransferDialog.vue';
+import NoteExportDialog from '@/components/noteLibrary/transfer/NoteExportDialog.vue';
 import NoteTreeRow from '@/components/noteLibrary/tree/NoteTreeRow.vue';
 import BActionMenu from '@/components/base/BasicComponents/BActionMenu.vue';
 import BButton from '@/components/base/BasicComponents/BButton.vue';
@@ -129,6 +130,7 @@ const router = createRouter({
 const app = createApp({
   setup() {
     const dialog = ref<any>(null);
+    const exportVisible = ref(false);
     const store = bookmarkStore();
     const sync = () => {
       store.screenWidth = innerWidth;
@@ -152,7 +154,7 @@ const app = createApp({
           },
           { default: () => h(BButton, {}, () => '更多') },
         ),
-        h(BButton, { onClick: () => dialog.value.openExport(node) }, () => '目录导出'),
+        h(BButton, { onClick: () => (exportVisible.value = true) }, () => '目录导出'),
         h('ul', { style: 'padding:16px;width:280px' }, [
           h(NoteTreeRow as any, {
             node,
@@ -163,10 +165,15 @@ const app = createApp({
             writeEnabled: true,
             dragEnabled: false,
             onImport: () => dialog.value.openImport(node.id),
-            onExport: () => dialog.value.openExport(node),
+            onExport: () => (exportVisible.value = true),
           }),
         ]),
         h(NoteTransferDialog, { ref: dialog }),
+        h(NoteExportDialog, {
+          note: node,
+          visible: exportVisible.value,
+          'onUpdate:visible': (value: boolean) => (exportVisible.value = value),
+        }),
       ]);
   },
 });

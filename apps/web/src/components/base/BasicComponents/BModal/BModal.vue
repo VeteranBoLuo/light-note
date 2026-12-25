@@ -344,6 +344,9 @@
   }
 
   .modal-title {
+    /* 长标题在内部换行或省略，不把关闭按钮挤出弹窗。 */
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: var(--ui-font-16, 16px);
     font-weight: 600;
     color: var(--text-color);

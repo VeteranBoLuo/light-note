@@ -1,20 +1,5 @@
 <template>
-  <BModal
-    v-if="exportMode"
-    :visible="visible"
-    @update:visible="emit('update:visible', $event)"
-    :title="title"
-    :width="width"
-    :close-disabled="busy"
-    :mask-closable="!busy"
-    :esc-closable="!busy"
-    :history-closable="!busy"
-    fullscreen-mobile
-  >
-    <slot /><template #footer><slot name="footer" /></template>
-  </BModal>
   <BDrawer
-    v-else
     :open="visible"
     :title="title"
     width="var(--ui-layout-760, 760px)"
@@ -34,7 +19,6 @@
 </template>
 <script setup lang="ts">
   import { nextTick, onBeforeUnmount, watch } from 'vue';
-  import BModal from '@/components/base/BasicComponents/BModal/BModal.vue';
   import BDrawer from '@/components/base/BasicComponents/BDrawer.vue';
   import { useMobileLayout } from '@/composables/useMobileLayout';
   import {
@@ -45,8 +29,6 @@
   const props = defineProps<{
     visible: boolean;
     title: string;
-    width: string;
-    exportMode: boolean;
     busy: boolean;
     canBack: boolean;
   }>();
@@ -62,13 +44,13 @@
     }
     // One drawer history entry survives internal navigation; nested previews retain their own entries.
     void nextTick(() => {
-      if (props.visible && mobile.value && !props.exportMode && !handle) handle = registerMobileOverlayHistory(onBack);
+      if (props.visible && mobile.value && !handle) handle = registerMobileOverlayHistory(onBack);
     });
   }
   watch(
-    () => [props.visible, props.exportMode, mobile.value],
+    () => [props.visible, mobile.value],
     () => {
-      if (props.visible && !props.exportMode && mobile.value) {
+      if (props.visible && mobile.value) {
         if (!handle) handle = registerMobileOverlayHistory(onBack);
       } else {
         releaseMobileOverlayHistory(handle);

@@ -7,12 +7,12 @@ describe('note share policy', () => {
       scopeType: 'single',
       description: '',
       accessCode: '',
-      expiresInDays: 7,
+      expiresInSeconds: 7 * 86400,
       maxAccessCount: null,
     });
     expect(normalizeNoteShareInput({ scopeType: 'subtree', expiresInDays: 30, maxAccessCount: 8 })).toMatchObject({
       scopeType: 'subtree',
-      expiresInDays: 30,
+      expiresInSeconds: 30 * 86400,
       maxAccessCount: 8,
     });
     expect(() => normalizeNoteShareInput({ scopeType: 'workspace' })).toThrow('NOTE_SHARE_SCOPE_INVALID');

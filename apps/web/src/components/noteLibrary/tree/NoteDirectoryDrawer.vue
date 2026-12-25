@@ -117,6 +117,7 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import icon from '@/config/icon';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import { apiBasePost } from '@/http/request';
   import type { NoteBreadcrumbItem, NoteTreeItem, NoteTreeQueryResult } from '@/types/noteTree';
   import { getNoteTreePageColor, getNoteTreePageIcon } from '@/utils/noteTreePresentation';
@@ -239,57 +240,19 @@
   const directoryActionOptions = computed<MobilePageActionItem[]>(() => {
     const node = directoryActionNode.value;
     if (!node) return [];
-    return [
-      {
-        key: 'openPage',
-        label: t('note.openPageBody'),
-        icon: icon.noteTree.openPage,
-      },
-      ...(props.writeEnabled
-        ? [
-            {
-              key: 'toggleTop',
-              label: node.isTop ? t('common.unpin') : t('common.pin'),
-              icon: node.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-            },
-            {
-              key: 'create',
-              label: t('note.newChildPage'),
-              icon: icon.common.add,
-            },
-            {
-              key: 'import', label: t('noteTransfer.importHere'), icon: icon.file_upload,
-            },
-            {
-              key: 'attach',
-              label: t('note.addExistingPages'),
-              icon: icon.noteTree.move,
-            },
-            {
-              key: 'move',
-              label: t('note.moveThisPage'),
-              icon: icon.noteTree.move,
-            },
-            {
-              key: 'share',
-              label: t('noteShare.shareAction'),
-              icon: icon.share,
-            },
-          ]
-        : []),
-      { key: 'export', label: t('noteTransfer.export'), icon: icon.noteDetail.exportLine },
-      ...(props.writeEnabled
-        ? [
-            {
-              key: 'delete',
-              label: t('note.moveToTrash'),
-              icon: icon.table_delete,
-              danger: true,
-              dividerBefore: true,
-            },
-          ]
-        : []),
-    ];
+    return toMobilePageActions(
+      resourceActionMenu(t, {
+        openPage: true,
+        pin: props.writeEnabled && { key: 'toggleTop', active: node.isTop },
+        move: props.writeEnabled,
+        createChild: props.writeEnabled && { key: 'create' },
+        attach: props.writeEnabled,
+        import: props.writeEnabled,
+        share: props.writeEnabled,
+        export: true,
+        trash: props.writeEnabled && { key: 'delete' },
+      }),
+    );
   });
 
   function openDirectoryActions(node: NoteTreeItem) {

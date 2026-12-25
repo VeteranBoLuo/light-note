@@ -1824,13 +1824,13 @@
       {
         key: 'list',
         label: t('todoWorkspace.moveToList'),
-        icon: icon.organize.check,
+        icon: icon.cloudSpace.moveFile,
         disabled: disabled || todo.status === 'completed',
       },
       {
         key: 'tags',
         label: t('todoWorkspace.modifyTags'),
-        icon: icon.organize.check,
+        icon: icon.manage_categoryBtn_tag,
         disabled: disabled || todo.status === 'completed',
       },
     ];

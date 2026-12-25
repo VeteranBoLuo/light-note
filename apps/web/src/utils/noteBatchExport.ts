@@ -1,6 +1,8 @@
 import { buildExportFileName } from '@/utils/fileDelivery';
 
 export type NoteBatchExportMode = 'original' | 'html' | 'markdown' | 'pdf';
+/** 界面上可选的格式：手绘单篇另有图片和原始文件两种。 */
+export type NoteExportCard = NoteBatchExportMode | 'png' | 'json';
 export type NoteBatchExportFileFormat = 'html' | 'md' | 'pdf' | 'json';
 
 export interface BatchExportNote {
@@ -191,6 +193,25 @@ export function createNoteExportSettings(
 }
 export function noteExportFormat(settings: NoteExportSettings): NoteBatchExportMode {
   return settings.packaging === 'merged' ? settings.mergedFormat : settings.archiveFormat;
+}
+/** 手绘不能合并，也只能以原格式导出；整批都导不出来时不允许开始。 */
+export function canExportNotes(notes: BatchExportNote[], settings: NoteExportSettings) {
+  const drawings = notes.filter((note) => note.type === 'drawing').length;
+  if (settings.packaging === 'merged') return notes.length > 0 && !drawings;
+  return notes.length > 0 && (settings.archiveFormat === 'original' || drawings < notes.length);
+}
+/** 页脚说明：先说怎么打包，再说所选格式要留意什么。单篇导出不传 packaging。 */
+export function noteExportHint(
+  t: (key: string) => string,
+  locale: string,
+  format: NoteExportCard,
+  packaging?: 'subtree' | NoteExportPackaging,
+) {
+  const keys: string[] = packaging ? [`${packaging}Hint`] : [];
+  if (format === 'markdown') keys.push('markdownHint');
+  else if (format === 'html' || format === 'original') keys.push('linksHint');
+  else if (format === 'pdf' && packaging) keys.push('pdfHint');
+  return keys.map((key) => t(`noteExportSettings.${key}`)).join(locale.startsWith('zh') ? '，' : '. ');
 }
 const normalizeExportType = (type?: string | null) => (type === 'md' ? 'markdown' : type || 'html');
 

@@ -480,7 +480,7 @@ describe('adminRoutePolicyMiddleware', () => {
 
   it('笔记公开分享不允许管理员代替目标用户创建、撤销或轮换', () => {
     for (const mode of ['readonly', 'maintain']) {
-      for (const path of ['/note/share/create', '/note/share/revoke', '/note/share/delete', '/note/share/copy', '/note/share/rotate']) {
+      for (const path of ['/note/share/create', '/note/share/revoke', '/note/share/delete', '/note/share/copy', '/note/share/rotate', '/note/share/expiry', '/note/share/clear-inactive']) {
         const next = vi.fn();
         const res = createRes();
         adminRoutePolicyMiddleware(createReq(path, 'POST', mode), res, next);

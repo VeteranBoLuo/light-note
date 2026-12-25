@@ -337,7 +337,7 @@ describe('NoteTreeRow 显式页面操作', () => {
     clickOption(zhCN.note.newChildPage);
     clickOption(zhCN.note.addExistingPages);
     clickOption(zhCN.common.unpin);
-    clickOption(zhCN.note.renamePage);
+    clickOption(zhCN.common.reName);
     clickOption(zhCN.note.moveThisPage);
     clickOption(zhCN.noteShare.shareAction);
     clickOption(zhCN.note.moveToTrash);

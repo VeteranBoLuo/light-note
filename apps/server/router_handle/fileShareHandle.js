@@ -12,6 +12,7 @@ import {
   hashShareToken,
   hashShareVisitorIp,
   normalizeFileShareInput,
+  normalizeShareExpiry,
   verifyShareAccessCode,
 } from '../util/fileSharePolicy.js';
 import { stableAgentErrorCode } from '../util/agent/logSafety.js';
@@ -111,7 +112,7 @@ function shareInputError(req, res, error) {
     SHARE_EXPIRY_INVALID: ['分享有效期无效', 'The share expiry is invalid'],
     SHARE_DESCRIPTION_TOO_LONG: ['分享说明不能超过 200 个字符', 'The share description is too long'],
     SHARE_ACCESS_CODE_INVALID: [
-      '提取码需为 4～12 位字母或数字',
+      '访问码需为 4～12 位字母或数字',
       'The access code must contain 4–12 letters or digits',
     ],
     SHARE_ACCESS_LIMIT_INVALID: ['访问次数限制需为 1～10000', 'The access limit must be between 1 and 10000'],
@@ -126,11 +127,13 @@ function shareInputError(req, res, error) {
 async function insertShare(connection, { fileId, ownerUserId, input }) {
   const token = createShareToken();
   const shareId = generateUUID();
+  const accessCodeHash =
+    input.accessCodeHash === undefined ? await hashShareAccessCode(input.accessCode) : input.accessCodeHash;
   await connection.query(
     `INSERT INTO file_shares
        (id, file_id, owner_user_id, token_hash, token_hint, description, access_code_hash,
         expires_at, max_access_count, max_download_count, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), ?, ?, 'active')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?, ?, 'active')`,
     [
       shareId,
       fileId,
@@ -138,8 +141,8 @@ async function insertShare(connection, { fileId, ownerUserId, input }) {
       hashShareToken(token),
       token.slice(-8),
       input.description,
-      await hashShareAccessCode(input.accessCode),
-      input.expiresInDays,
+      accessCodeHash,
+      input.expiresInSeconds,
       input.maxAccessCount,
       input.maxDownloadCount,
     ],
@@ -172,7 +175,6 @@ export async function createFileShare(req, res) {
       resultData({
         id: created.shareId,
         token: created.token,
-        expiresInDays: input.expiresInDays,
       }),
     );
   } catch (error) {
@@ -227,10 +229,90 @@ export async function revokeFileShare(req, res) {
   }
 }
 
+export async function deleteFileShare(req, res) {
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const shareId = String(req.body?.shareId || '');
+    const [rows] = await connection.query(
+      `${SHARE_SELECT} WHERE s.id = ? AND s.owner_user_id = ? FOR UPDATE`,
+      [shareId, req.user.id],
+    );
+    if (!rows.length || getFileShareState(rows[0]) === 'active') {
+      await connection.rollback();
+      return res.send(resultData(null, 404, L(req, '没有可删除的分享记录', 'No eligible share record was found to delete')));
+    }
+    await connection.query('DELETE FROM file_shares WHERE id = ? AND owner_user_id = ?', [shareId, req.user.id]);
+    await connection.commit();
+    return res.send(resultData({ deleted: true }));
+  } catch (error) {
+    if (connection) await connection.rollback();
+    console.error('[file-share] delete failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '删除分享记录失败', 'Could not delete the share record')));
+  } finally {
+    connection?.release();
+  }
+}
+
+export async function clearInactiveFileShares(req, res) {
+  const fileId = Number(req.body?.fileId);
+  if (!Number.isInteger(fileId) || fileId < 1) {
+    return res.send(resultData(null, 400, L(req, '文件 ID 无效', 'The file ID is invalid')));
+  }
+  try {
+    const [result] = await pool.query(
+      `DELETE FROM file_shares
+        WHERE file_id = ? AND owner_user_id = ?
+          AND (status <> 'active' OR revoked_at IS NOT NULL OR expires_at <= NOW()
+               OR (max_access_count IS NOT NULL AND access_count >= max_access_count)
+               OR (max_download_count IS NOT NULL AND download_count >= max_download_count))`,
+      [fileId, req.user.id],
+    );
+    return res.send(resultData({ deleted: result.affectedRows }));
+  } catch (error) {
+    console.error('[file-share] clear inactive failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '清除分享记录失败', 'Could not clear the share records')));
+  }
+}
+
+export async function updateFileShareExpiry(req, res) {
+  let connection;
+  try {
+    const expiresInSeconds = normalizeShareExpiry(req.body || {});
+    const shareId = String(req.body?.shareId || '');
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.query(
+      `${SHARE_SELECT} WHERE s.id = ? AND s.owner_user_id = ? FOR UPDATE`,
+      [shareId, req.user.id],
+    );
+    if (!rows.length || getFileShareState({ ...rows[0], expires_at: null }) !== 'active') {
+      await connection.rollback();
+      return publicError(req, res, 409, 'FILE_SHARE_INACTIVE', '这条链接已不能继续使用，请新建链接', 'This link can no longer be used. Create a new one.');
+    }
+    await connection.query(
+      'UPDATE file_shares SET expires_at = DATE_ADD(NOW(), INTERVAL ? SECOND), update_time = NOW() WHERE id = ?',
+      [expiresInSeconds, shareId],
+    );
+    await appendShareEvent(connection, req, shareId, 'expiry_changed', 'succeeded');
+    await connection.commit();
+    return res.send(resultData({ updated: true }));
+  } catch (error) {
+    if (connection) await connection.rollback();
+    if (shareInputError(req, res, error)) return;
+    console.error('[file-share] update expiry failed code=%s', stableAgentErrorCode(error));
+    return res.send(resultData(null, 500, L(req, '修改有效期失败，请稍后重试', 'Could not update the expiry')));
+  } finally {
+    connection?.release();
+  }
+}
+
 export async function rotateFileShare(req, res) {
   const connection = await pool.getConnection();
   try {
-    const input = normalizeFileShareInput(req.body || {});
+    const keepSettings = req.body?.keepSettings === true;
+    const requested = keepSettings ? null : normalizeFileShareInput(req.body || {});
     const shareId = String(req.body?.shareId || '');
     await connection.beginTransaction();
     const [rows] = await connection.query(
@@ -243,6 +325,10 @@ export async function rotateFileShare(req, res) {
       await connection.rollback();
       return res.send(resultData(null, 404, L(req, '分享或文件不存在', 'The share or file was not found')));
     }
+    if (keepSettings && getFileShareState(rows[0]) !== 'active') {
+      await connection.rollback();
+      return publicError(req, res, 409, 'FILE_SHARE_INACTIVE', '分享已失效，请刷新列表', 'This share is no longer active');
+    }
     await connection.query(
       `UPDATE file_shares
        SET status = 'revoked', revoked_at = COALESCE(revoked_at, NOW()), update_time = NOW()
@@ -252,7 +338,13 @@ export async function rotateFileShare(req, res) {
     const created = await insertShare(connection, {
       fileId: rows[0].file_id,
       ownerUserId: req.user.id,
-      input,
+      input: requested || {
+        description: rows[0].description || '',
+        accessCodeHash: rows[0].access_code_hash,
+        expiresInSeconds: Math.max(1, Math.round((new Date(rows[0].expires_at).getTime() - Date.now()) / 1000)),
+        maxAccessCount: rows[0].max_access_count,
+        maxDownloadCount: rows[0].max_download_count,
+      },
     });
     await appendShareEvent(connection, req, shareId, 'rotated', 'succeeded');
     await connection.commit();
@@ -306,13 +398,13 @@ async function authorizePublicShare(req, res, { eventType, countColumn, previewO
     if (row.access_code_hash && !String(req.body?.accessCode || '').trim()) {
       await appendShareEvent(connection, req, row.id, eventType, 'code_required');
       await connection.commit();
-      publicError(req, res, 403, 'SHARE_CODE_REQUIRED', '请输入提取码', 'Enter the access code');
+      publicError(req, res, 403, 'SHARE_CODE_REQUIRED', '请输入访问码', 'Enter the access code');
       return null;
     }
     if (!(await verifyShareAccessCode(req.body?.accessCode, row.access_code_hash))) {
       await appendShareEvent(connection, req, row.id, eventType, 'code_invalid');
       await connection.commit();
-      publicError(req, res, 403, 'SHARE_CODE_INVALID', '提取码错误', 'The access code is incorrect');
+      publicError(req, res, 403, 'SHARE_CODE_INVALID', '访问码错误', 'The access code is incorrect');
       return null;
     }
     const previewFile = { fileName: row.file_name, fileType: row.file_type };

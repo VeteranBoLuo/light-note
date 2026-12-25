@@ -128,6 +128,14 @@ router.post('/share/delete', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return noteShareHandle.deleteNoteShare(req, res);
 });
+router.post('/share/clear-inactive', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return noteShareHandle.clearInactiveNoteShares(req, res);
+});
+router.post('/share/expiry', (req, res) => {
+  if (!ensureNotVisitor(req, res)) return;
+  return noteShareHandle.updateNoteShareExpiry(req, res);
+});
 router.post('/share/rotate', (req, res) => {
   if (!ensureNotVisitor(req, res)) return;
   return noteShareHandle.rotateNoteShare(req, res);

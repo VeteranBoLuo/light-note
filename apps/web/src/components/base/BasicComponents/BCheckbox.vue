@@ -150,7 +150,7 @@
     background: transparent;
   }
 
-  .b-checkbox:hover .b-checkbox__inner {
+  .b-checkbox:not(.is-disabled):hover .b-checkbox__inner {
     border-color: var(--primary-color);
   }
 

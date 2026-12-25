@@ -641,6 +641,7 @@
   import { openBookmarkUrl } from '@/utils/openBookmark';
   import { forgetTagSpaceId, readLastTagSpaceId, rememberTagSpaceId } from '@/utils/tagSpaceNavigation';
   import icon from '@/config/icon';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import { buildResourceReadScope } from '@/utils/resourceReadScope';
   import TagDirectoryBatch from '@/components/tagSpace/TagDirectoryBatch.vue';
   import { blockGuestWrite, useGuestGuard } from '@/composables/useGuestGuard';
@@ -1268,28 +1269,12 @@
   }
 
   function tagDirectoryActionItems(target: TagSpaceSummary): BActionMenuItem[] {
-    return [
-      {
-        key: 'open',
-        label: t('tagSpace.openTagSpace'),
-        icon: icon.resource.tag,
-        disabled: String(target.id) === displayedTagId.value,
-      },
-      {
-        key: 'addBookmark',
-        label: t('tagSpace.addBookmarkToTag'),
-        icon: icon.manage_categoryBtn_bookmark,
-      },
-      { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      { key: 'tag-directory-divider', divider: true },
-      {
-        key: 'delete',
-        label: t('common.delete'),
-        icon: icon.table_delete,
-        danger: true,
-        disabled: tagMutationBusy.value,
-      },
-    ];
+    return resourceActionMenu(t, {
+      openTagSpace: { key: 'open', disabled: String(target.id) === displayedTagId.value },
+      edit: true,
+      addBookmark: { label: t('tagSpace.addBookmarkToTag') },
+      delete: { disabled: tagMutationBusy.value },
+    });
   }
 
   function handleDirectoryTagAction(action: string, target: TagSpaceSummary, source: BActionMenuSource) {

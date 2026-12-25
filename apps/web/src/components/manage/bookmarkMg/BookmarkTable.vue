@@ -715,6 +715,7 @@
   import BookmarkScopeControl from '@/components/home/BookmarkScopeControl.vue';
   import icon from '@/config/icon.ts';
   import LinkHealthModal from '@/components/manage/bookmarkMg/LinkHealthModal.vue';
+  import { resourceActionMenu } from '@/utils/resourceActionMenu';
   import BookmarkSnapshotModal from '@/components/manage/bookmarkEditMg/BookmarkSnapshotModal.vue';
   import BookmarkArchiveBatch from './BookmarkArchiveBatch.vue';
   import BookmarkArchiveFilter from './BookmarkArchiveFilter.vue';
@@ -1362,13 +1363,12 @@
     ellipsis?: boolean;
   };
   function rowActions(item: BookmarkInterface): BActionMenuItem[] {
-    return [
-      { key: 'snapshot', label: t('bookmarkMg.' + archiveLabelKey(item)), icon: item.hasSummary ? icon.ai.summary : icon.bookmarkManage.snapshot },
-      { key: 'edit', label: t('common.edit'), icon: icon.table_edit },
-      { key: 'ask', label: t('bookmarkMg.aiUseBookmark'), icon: icon.ai.ask },
-      { key: 'divider', divider: true },
-      { key: 'delete', label: t('common.delete'), icon: icon.table_delete, danger: true },
-    ];
+    return resourceActionMenu(t, {
+      edit: true,
+      ask: { label: t('bookmarkMg.aiUseBookmark') },
+      archive: { key: 'snapshot', label: t('bookmarkMg.' + archiveLabelKey(item)) },
+      trash: { key: 'delete' },
+    });
   }
   function handleRowAction(key: string, item: BookmarkInterface) {
     if (key === 'snapshot') handleBookmarkSnapshotClick(item);

@@ -50,3 +50,25 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
   return copyViaExecCommand(value);
 }
+
+/**
+ * 复制一段还在请求中的文本。WebKit 只允许在点击手势内发起剪贴板写入，先把 Promise 交给剪贴板，
+ * 不支持时等文本返回后再按普通方式复制。文本请求失败时抛出原错误，复制失败返回 false。
+ */
+export async function copyPendingText(text: Promise<string>): Promise<boolean> {
+  let write: Promise<boolean> | undefined;
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    try {
+      const content = text.then((value) => new Blob([value], { type: 'text/plain' }));
+      void content.catch(() => {});
+      write = navigator.clipboard.write([new ClipboardItem({ 'text/plain': content })]).then(
+        () => true,
+        () => false,
+      );
+    } catch {
+      // 不支持延迟内容的浏览器走下面的普通复制。
+    }
+  }
+  const value = await text;
+  return (await write) || copyTextToClipboard(value);
+}

@@ -1,18 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { noteExportSettingsZh } from '@/i18n/locales/noteExportSettings';
 import { noteTransferZh } from '@/i18n/locales/noteTransfer';
 const userState = reactive({ id: 'test' });
 const api = vi.hoisted(() => vi.fn());
-const delivery = vi.hoisted(() => vi.fn(async (_file: any) => 'downloaded'));
-const recordOperation = vi.hoisted(() => vi.fn());
-vi.mock('@/utils/fileDelivery', async (importOriginal) => ({
-  ...(await importOriginal<any>()),
-  deliverGeneratedFile: delivery,
-}));
-vi.mock('@/utils/androidBridge', () => ({ isLightNoteAndroidApp: () => false }));
-vi.mock('@/api/commonApi', () => ({ recordOperation }));
 const confirmAlert = vi.hoisted(() => vi.fn());
 vi.mock('@/http/request', () => ({ apiBasePost: api }));
 vi.mock('@/store', () => ({ useUserStore: () => userState, bookmarkStore: () => ({ isMobile: false }) }));
@@ -81,7 +72,6 @@ function mount() {
       messages: {
         'zh-CN': {
           noteTransfer: noteTransferZh,
-          noteExportSettings: noteExportSettingsZh,
           note: { untitled: '未命名笔记' },
         },
       },
@@ -268,172 +258,6 @@ it('returns from a task detail to history before returning to the original new i
   click(host, '返回导入笔记');
   await settle();
   expect(host.querySelector('.note-transfer__drop')).toBeTruthy();
-});
-
-describe('directory merged export', () => {
-  const notes = [
-    { id: 'root', title: 'Root', type: 'html', content: '<p>First</p>' },
-    { id: 'child', title: 'Child', type: 'markdown', content: 'Second' },
-  ];
-  function exportApi() {
-    vi.useRealTimers();
-    delivery.mockClear();
-    recordOperation.mockClear();
-    api.mockImplementation(async (url, data) => {
-      if (url.endsWith('previewExportScope'))
-        return {
-          status: 200,
-          data: {
-            nodes: data.includeDescendants ? notes : notes.slice(0, 1),
-            scopeToken: 'locked',
-            count: data.includeDescendants ? 2 : 1,
-            descendantCount: 1,
-            drawingCount: 0,
-            limit: 100,
-          },
-        };
-      return { status: 200, data: { notes } };
-    });
-  }
-  it('uses a scope token, merges in the visible order, and retries without losing configuration', async () => {
-    exportApi();
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    click(host, '反转顺序');
-    await settle();
-    api.mockImplementationOnce(async () => ({ status: 200, data: { notes: notes.slice(0, 1) } }));
-    click(host, '开始导出');
-    await vi.waitFor(() => expect(host.textContent).toContain(noteExportSettingsZh.changed));
-    expect(delivery).not.toHaveBeenCalled();
-    expect([...host.querySelectorAll('.export-note strong')].map((n) => n.textContent)).toEqual(['Child', 'Root']);
-    click(host, '开始导出');
-    await vi.waitFor(() => expect(delivery).toHaveBeenCalledOnce());
-    expect(recordOperation).toHaveBeenCalledOnce();
-    expect(recordOperation).toHaveBeenCalledWith({
-      module: '笔记库',
-      operation: '导出笔记目录成功【2篇/merged/html】',
-    });
-    const file = delivery.mock.calls[0][0] as any;
-    expect(file.fileName).toBe('Folder.html');
-    expect(file.content.indexOf('Second')).toBeLessThan(file.content.indexOf('First'));
-    expect(
-      api.mock.calls.some(([url, data]) => url.endsWith('getNotesForExport') && data.scopeToken === 'locked'),
-    ).toBe(true);
-  });
-  it('passes custom naming and title choices to the merged file and resets on reopening', async () => {
-    exportApi();
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    const input = host.querySelector<HTMLInputElement>('.export-name-field input')!;
-    expect(input.placeholder).toBe('Folder');
-    input.value = '汇编';
-    input.dispatchEvent(new Event('input'));
-    await nextTick();
-    const checks = host.querySelectorAll<HTMLElement>('.export-title-options [role=checkbox]');
-    checks[0].click();
-    await nextTick();
-    checks[1].click();
-    await settle();
-    click(host, '开始导出');
-    await vi.waitFor(() => expect(delivery).toHaveBeenCalledOnce());
-    const file = delivery.mock.calls[0][0] as any;
-    expect(file.fileName).toBe('汇编.html');
-    const doc = new DOMParser().parseFromString(file.content, 'text/html');
-    expect([...doc.querySelectorAll('h1')].map((n) => n.textContent)).toEqual(['汇编']);
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    expect(host.querySelector<HTMLInputElement>('.export-name-field input')!.value).toBe('');
-    expect(
-      [...host.querySelectorAll('.export-title-options [role=checkbox]')].map((n) => n.getAttribute('aria-checked')),
-    ).toEqual(['false', 'true']);
-  });
-  it('blocks drawings, keeps the full scope, and resets options on reopening', async () => {
-    exportApi();
-    const drawingNotes = [...notes, { id: 'draw', title: '草图', type: 'drawing' }];
-    api.mockImplementation(async (url, data) => ({
-      status: 200,
-      data: {
-        nodes: data.includeDescendants ? drawingNotes : notes.slice(0, 1),
-        scopeToken: 'locked',
-        count: data.includeDescendants ? 3 : 1,
-        descendantCount: 2,
-        drawingCount: data.includeDescendants ? 1 : 0,
-        limit: 100,
-      },
-    }));
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    expect(host.textContent).toContain('草图');
-    const button = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('开始导出'))!;
-    expect(button.disabled).toBe(true);
-    expect(host.querySelectorAll('.export-row')).toHaveLength(3);
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    expect(host.querySelector('[role=tab][aria-selected="true"]')?.textContent).toContain('分别导出');
-  });
-  it('invalidates late responses after an account switch and prevents duplicate requests', async () => {
-    exportApi();
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    let resolve!: (value: any) => void;
-    api.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
-    click(host, '开始导出');
-    await settle();
-    click(host, '开始导出');
-    await settle();
-    expect(api.mock.calls.filter(([url]) => url.endsWith('getNotesForExport'))).toHaveLength(1);
-    userState.id = 'other';
-    await settle();
-    resolve({ status: 200, data: { notes } });
-    await settle();
-    expect(delivery).not.toHaveBeenCalled();
-    expect(recordOperation).not.toHaveBeenCalled();
-    expect(host.querySelector('.export-order')).toBeNull();
-  });
-  it('stops on an invalid scope token and requires a fresh confirmation', async () => {
-    exportApi();
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    api.mockImplementationOnce(async () => ({ status: 409 }));
-    click(host, '开始导出');
-    await vi.waitFor(() => expect(host.textContent).toContain(noteTransferZh.exportChanged));
-    expect(delivery).not.toHaveBeenCalled();
-    expect(api.mock.calls.filter(([url]) => url.endsWith('getNotesForExport'))).toHaveLength(1);
-  });
-  it('does not deliver a late response after unmount', async () => {
-    exportApi();
-    const { host, dialog } = mount();
-    await dialog.value.openExport({ id: 'root', title: 'Folder' });
-    await settle();
-    click(host, '合并为一个文件');
-    await settle();
-    let resolve!: (value: any) => void;
-    api.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
-    click(host, '开始导出');
-    await settle();
-    cleanup();
-    cleanup = () => {};
-    resolve({ status: 200, data: { notes } });
-    await settle();
-    expect(delivery).not.toHaveBeenCalled();
-  });
 });
 
 it('recovers a received upload after its response is lost without creating another task', async () => {

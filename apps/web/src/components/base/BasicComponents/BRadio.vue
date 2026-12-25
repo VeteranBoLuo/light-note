@@ -2,7 +2,7 @@
   <div
     v-if="vertical || variant !== 'default'"
     class="b-radio-options"
-    :class="{ 'is-segment': variant === 'segment', 'is-card': variant === 'card' }"
+    :class="{ 'is-segment': variant === 'segment', 'is-card': variant === 'card', 'is-block': block }"
     role="radiogroup"
     :aria-label="ariaLabel"
   >
@@ -50,10 +50,12 @@
       options?: { value: string | number; label: string; description?: string; disabled?: boolean }[];
       vertical?: boolean;
       variant?: 'default' | 'segment' | 'card';
+      /** 分段控件铺满容器宽度，各项等宽。 */
+      block?: boolean;
       disabled?: boolean;
       ariaLabel?: string;
     }>(),
-    { value: '', options: () => [], vertical: false, ariaLabel: '', variant: 'default', disabled: false },
+    { value: '', options: () => [], vertical: false, ariaLabel: '', variant: 'default', block: false, disabled: false },
   );
   const focusIndex = computed(() => {
     const selected = props.options.findIndex((option) => option.value === props.value && !option.disabled);
@@ -191,6 +193,10 @@
     padding: var(--ui-space-3, 3px);
     border-radius: 10px;
     background: var(--surface-panel-bg);
+  }
+  .b-radio-options.is-segment.is-block {
+    display: grid;
+    width: 100%;
   }
   .is-segment .b-radio-option.b_btn {
     align-items: center;

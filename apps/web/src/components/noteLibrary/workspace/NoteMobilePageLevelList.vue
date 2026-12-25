@@ -1,5 +1,5 @@
 <template>
-  <section class="note-mobile-page-level-list">
+  <section v-bind="$attrs" class="note-mobile-page-level-list">
     <BInput
       v-model:value="searchValue"
       class="note-mobile-page-level-list__search"
@@ -104,10 +104,13 @@
   import SvgIcon from '@/components/base/SvgIcon/src/SvgIcon.vue';
   import MobilePageActionsDrawer, { type MobilePageActionItem } from '@/components/mobile/MobilePageActionsDrawer.vue';
   import icon from '@/config/icon';
+  import { resourceActionMenu, toMobilePageActions } from '@/utils/resourceActionMenu';
   import useNoteWorkspaceStore, { NOTE_TREE_ROOT_KEY } from '@/store/noteWorkspace';
   import type { NoteBreadcrumbItem, NoteTreeItem } from '@/types/noteTree';
   import { getNoteTreePageColor, getNoteTreePageIcon } from '@/utils/noteTreePresentation';
 
+  // 操作抽屉与列表并列为根节点，外部样式类需要明确落到列表上。
+  defineOptions({ inheritAttrs: false });
   const props = withDefaults(
     defineProps<{
       open?: boolean;
@@ -137,6 +140,8 @@
     move: [node: NoteTreeItem];
     rename: [node: NoteTreeItem];
     share: [node: NoteTreeItem];
+    import: [node: NoteTreeItem];
+    export: [node: NoteTreeItem];
     delete: [node: NoteTreeItem];
   }>();
   const { t } = useI18n();
@@ -208,66 +213,20 @@
   const pageActionOptions = computed<MobilePageActionItem[]>(() => {
     const item = pageActionItem.value;
     if (!item) return [];
-    return [
-      ...(item.hasChildren
-        ? [
-            {
-              key: 'browse',
-              label: t('note.browseChildPages'),
-              icon: icon.noteTree.sidebarOpen,
-            },
-          ]
-        : []),
-      ...(props.writeEnabled
-        ? [
-            {
-              key: 'toggleTop',
-              label: item.isTop ? t('common.unpin') : t('common.pin'),
-              icon: item.isTop ? icon.contextMenu.unpin : icon.contextMenu.pin,
-            },
-            {
-              key: 'create',
-              label: t('note.newChildPage'),
-              icon: icon.common.add,
-            },
-            {
-              key: 'attach',
-              label: t('note.addExistingPages'),
-              icon: icon.noteTree.move,
-            },
-            {
-              key: 'rename',
-              label: t('note.renamePage'),
-              icon: icon.cloudSpace.rename,
-            },
-            {
-              key: 'move',
-              label: t('note.moveThisPage'),
-              icon: icon.noteTree.move,
-            },
-          ]
-        : []),
-      ...(props.writeEnabled
-        ? [
-            {
-              key: 'share',
-              label: t('noteShare.shareAction'),
-              icon: icon.share,
-            },
-          ]
-        : []),
-      ...(props.writeEnabled
-        ? [
-            {
-              key: 'delete',
-              label: t('note.moveToTrash'),
-              icon: icon.table_delete,
-              danger: true,
-              dividerBefore: true,
-            },
-          ]
-        : []),
-    ];
+    return toMobilePageActions(
+      resourceActionMenu(t, {
+        browseChildren: item.hasChildren && { key: 'browse' },
+        pin: props.writeEnabled && { key: 'toggleTop', active: item.isTop },
+        rename: props.writeEnabled,
+        move: props.writeEnabled,
+        createChild: props.writeEnabled && { key: 'create' },
+        attach: props.writeEnabled,
+        import: props.writeEnabled,
+        share: props.writeEnabled,
+        export: true,
+        trash: props.writeEnabled && { key: 'delete' },
+      }),
+    );
   });
 
   function openPageActions(item: NoteTreeItem) {
@@ -285,6 +244,8 @@
     else if (action.key === 'rename') emit('rename', item);
     else if (action.key === 'move') emit('move', item);
     else if (action.key === 'share') emit('share', item);
+    else if (action.key === 'import') emit('import', item);
+    else if (action.key === 'export') emit('export', item);
     else if (action.key === 'delete') emit('delete', item);
   }
 
@@ -359,8 +320,7 @@
 
   .note-mobile-page-level-list__row {
     min-height: 54px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 42px 42px;
+    display: flex;
     align-items: center;
     border-bottom: 1px solid var(--surface-border-color);
     color: var(--text-color);
@@ -378,6 +338,7 @@
   }
 
   .note-mobile-page-level-list__title {
+    flex: 1 1 0;
     min-width: 0;
     min-height: 52px;
     padding: 0 8px;
@@ -402,8 +363,11 @@
 
   .note-mobile-page-level-list__enter,
   .note-mobile-page-level-list__more {
-    width: 38px;
-    height: 38px;
+    flex: none;
+    /* ui-density-fixed: 手机触控区不随桌面密度缩小 */
+    width: 44px;
+    /* ui-density-fixed: 手机触控区不随桌面密度缩小 */
+    height: 44px;
     padding: 0;
     color: var(--desc-color);
     border: 0;

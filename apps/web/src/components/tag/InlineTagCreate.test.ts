@@ -113,9 +113,10 @@ describe('InlineTagCreate', () => {
     confirmButton(host).click();
     await nextTick();
     await nextTick();
+    await nextTick();
 
     // 名字提交前 trim
-    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/addTag', { name: '读书笔记' });
+    expect(apiBasePost).toHaveBeenCalledWith('/api/bookmark/addTag', { name: '读书笔记' }, { silent: true });
     expect(events.created).toEqual([{ id: 'tag-new', name: '读书笔记' }]);
     expect(host.querySelector('input')).toBeNull();
   });
